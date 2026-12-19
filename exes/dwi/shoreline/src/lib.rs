@@ -112,6 +112,10 @@ pub struct Options {
     pub slm_power: f64,
     /// Align each shell's mean to the b0 mean after the estimation.
     pub peas: bool,
+    /// Restrict post-estimation shell alignment to translation along the phase-encoding axis
+    /// when `anchor_shells` is on, interspersed b0 volumes bracket the shell, and all volumes
+    /// in the shell share one PE axis and polarity.
+    pub peas_pe_only: bool,
     pub b0_threshold: f64,
     /// The slice (acquisition) axis.
     pub slice_axis: usize,
@@ -242,6 +246,7 @@ impl Default for Options {
             gn_tolerance: 0.05,
             slm_power: 1.0,
             peas: true,
+            peas_pe_only: false,
             b0_threshold: 50.0,
             slice_axis: 2,
             mask_output: true,
@@ -1972,6 +1977,12 @@ pub fn run(
             ctx.domain.expand(grid.voxels(), &full)
         };
         let b0_mean = mean_of(&ctx.b0);
+        let mask_voxels: Vec<usize> = ctx
+            .domain
+            .mask
+            .iter()
+            .map(|&c| ctx.domain.voxels[c])
+            .collect();
         let mut distinct: Vec<f64> = ctx.dwi.iter().map(|&v| groups[v]).collect();
         distinct.sort_by(f64::total_cmp);
         distinct.dedup();
@@ -1983,14 +1994,28 @@ pub fn run(
                 .filter(|&v| groups[v] == shell)
                 .collect();
             let shell_mean = mean_of(&members);
-            let a = peas::register(grid, &b0_mean, &shell_mean, &ctx.domain.voxels);
+            let pe_axis = shell_pe_axis_if_anchored(
+                &ctx.b0,
+                &input.acquisitions,
+                options.anchor_shells,
+                options.peas_pe_only,
+                &members,
+            );
+            let a = match pe_axis {
+                Some(axis) => peas::register_axis(grid, &b0_mean, &shell_mean, &mask_voxels, axis),
+                None => peas::register(grid, &b0_mean, &shell_mean, &mask_voxels),
+            };
             let name = if shell == POOLED {
                 format!("shells with fewer than {POOL_BELOW} volumes")
             } else {
                 format!("shell {shell}")
             };
+            let scope = match pe_axis {
+                Some(axis) => format!(" (PE axis {axis})"),
+                None => String::new(),
+            };
             log(format!(
-                "PEAS {name}: translation {:.3} {:.3} {:.3} mm, rotation {:.3} {:.3} {:.3} deg",
+                "PEAS {name}{scope}: translation {:.3} {:.3} {:.3} mm, rotation {:.3} {:.3} {:.3} deg",
                 a.translation[0],
                 a.translation[1],
                 a.translation[2],
@@ -2312,6 +2337,38 @@ fn set_mbs(ctx: &Context, splines: &[mbs::Spline; 2]) {
     *ctx.mbs.write().unwrap() = Some(std::sync::Arc::new(fields));
 }
 
+/// When `peas_pe_only` and `anchor_shells` are enabled and interspersed `b0` volumes bracket at
+/// least half of `members` (sharing one phase-encoding axis and polarity), their 6-DOF head
+/// trajectory is already fixed to the `b0` trajectory; only a constant PE-axis shift remains
+/// unobservable.
+fn shell_pe_axis_if_anchored(
+    b0: &[usize],
+    acquisitions: &[Acquisition],
+    anchor_shells: bool,
+    peas_pe_only: bool,
+    members: &[usize],
+) -> Option<usize> {
+    if !peas_pe_only || !anchor_shells || b0.len() < 2 || members.is_empty() {
+        return None;
+    }
+    let first_b0 = b0[0];
+    let last_b0 = *b0.last()?;
+    let bracketed = members
+        .iter()
+        .filter(|&&v| v > first_b0 && v < last_b0)
+        .count();
+    if bracketed * 2 < members.len() {
+        return None;
+    }
+    let first = acquisitions[members[0]];
+    members
+        .iter()
+        .all(|&v| {
+            acquisitions[v].pe_axis == first.pe_axis && acquisitions[v].pe_sign == first.pe_sign
+        })
+        .then_some(first.pe_axis)
+}
+
 /// The diffusion-weighted volumes are registered to predictions made from each other, so
 /// a movement they share (by shell) moves the predictions with them and is barely
 /// observable. The head does not know which volume is a b0 volume: on average over a shell,
@@ -2614,4 +2671,53 @@ pub fn rotate_bvecs(bvecs: &[[f64; 3]], params: &[VolumeParams], flip_x: bool) -
             [f * r[0], r[1], r[2]]
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shell_pe_axis_if_anchored_checks_bracketing_and_uniform_axis() {
+        let acq = |pe_axis| Acquisition {
+            pe_axis,
+            pe_sign: 1.0,
+            readout_time: 0.05,
+        };
+        let acqs = vec![acq(1); 8];
+        // Interspersed b0s bracket all DWI members on axis 1 with uniform polarity.
+        assert_eq!(
+            shell_pe_axis_if_anchored(&[0, 4, 7], &acqs, true, true, &[1, 2, 3, 5, 6]),
+            Some(1)
+        );
+        // peas_pe_only off -> full 6-DOF PEAS.
+        assert_eq!(
+            shell_pe_axis_if_anchored(&[0, 4, 7], &acqs, true, false, &[1, 2, 3, 5, 6]),
+            None
+        );
+        // anchor_shells off -> full 6-DOF PEAS.
+        assert_eq!(
+            shell_pe_axis_if_anchored(&[0, 4, 7], &acqs, false, true, &[1, 2, 3, 5, 6]),
+            None
+        );
+        // b0s only at the start -> not bracketed.
+        assert_eq!(
+            shell_pe_axis_if_anchored(&[0, 1], &acqs, true, true, &[2, 3, 4, 5]),
+            None
+        );
+        // Mixed PE axes across members -> full 6-DOF PEAS.
+        let mut mixed_axis = acqs.clone();
+        mixed_axis[5] = acq(0);
+        assert_eq!(
+            shell_pe_axis_if_anchored(&[0, 4, 7], &mixed_axis, true, true, &[1, 2, 3, 5, 6]),
+            None
+        );
+        // Mixed PE polarities across members -> full 6-DOF PEAS.
+        let mut mixed_sign = acqs;
+        mixed_sign[5].pe_sign = -1.0;
+        assert_eq!(
+            shell_pe_axis_if_anchored(&[0, 4, 7], &mixed_sign, true, true, &[1, 2, 3, 5, 6]),
+            None
+        );
+    }
 }

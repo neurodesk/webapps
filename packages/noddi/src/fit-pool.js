@@ -2,15 +2,16 @@
 // app's Web Workers and the command line's worker threads run the same chunks through the same
 // handler (fit-worker.js), so both fit every voxel with the same inputs.
 import { CHUNK_VOXELS, chunks, emptyMaps, gatherChunk, isEveryVolume, maskIndices, scatterChunk } from "./pipeline.js";
-import { NODDI_METHODS } from "./wasm.js";
+import { AMICO_DIRECTION_FITS, NODDI_METHODS } from "./wasm.js";
 
 /**
  * Fits the selected tensor backend and optional NODDI on the same input and mask in both hosts.
  * `dtifit(input, signal)` runs the shared dtifit preparation on the host's niimath runtime;
  * `spawn` and `workers` select the host's chunk workers. `onStage` reports dtifit or chunk fitting.
  */
-export async function fitVolume({ input, mask, tensorFit = "wls", noddi, method = "amico", dtifit, signal, onStage, onProgress, spawn, workers }) {
+export async function fitVolume({ input, mask, tensorFit = "wls", directionFit = "wls", noddi, method = "amico", dtifit, signal, onStage, onProgress, spawn, workers }) {
   if (!NODDI_METHODS.includes(method)) throw new Error("NODDI method is amico, dmipy or toolbox.");
+  if (!AMICO_DIRECTION_FITS.includes(directionFit)) throw new Error("directionFit must be wls or ols.");
   signal?.throwIfAborted();
   const indices = maskIndices(mask);
   const niimath = tensorFit === "niimath-dtifit";
@@ -39,6 +40,7 @@ export async function fitVolume({ input, mask, tensorFit = "wls", noddi, method 
     bvals: input.bvals,
     bvecs: input.bvecs,
     weighted: tensorFit === "wls",
+    directionFit,
     tensor: !niimath,
     noddi,
     method,
@@ -58,7 +60,7 @@ export async function fitVolume({ input, mask, tensorFit = "wls", noddi, method 
  * @param workers how many workers to start at most
  * @returns {Promise<{ tensor: Record<string, Float32Array> | null, noddi: Record<string, Float32Array> | null }>}
  */
-function fitChunks({ data, voxels, volumes, indices, bvals, bvecs, weighted, tensor = true, noddi, method, signal, onProgress, spawn, workers: count }) {
+function fitChunks({ data, voxels, volumes, indices, bvals, bvecs, weighted, directionFit = "wls", tensor = true, noddi, method, signal, onProgress, spawn, workers: count }) {
   const work = chunks(indices, CHUNK_VOXELS);
   const tensorMaps = tensor ? emptyMaps("tensor", voxels) : null;
   const noddiMaps = noddi ? emptyMaps("noddi", voxels) : null;
@@ -103,7 +105,7 @@ function fitChunks({ data, voxels, volumes, indices, bvals, bvecs, weighted, ten
         if (done === work.length) finish();
         else send(worker);
       };
-      worker.postMessage({ type: "init", bvals, bvecs, weighted, tensor, noddi, method });
+      worker.postMessage({ type: "init", bvals, bvecs, weighted, directionFit, tensor, noddi, method });
     }
   });
 }

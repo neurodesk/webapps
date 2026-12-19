@@ -70,6 +70,15 @@ struct Shell {
     volumes: Vec<usize>,
 }
 
+/// Which dipy tensor fit estimates the voxel's principal fibre direction before AMICO's
+/// dictionary fit. `Wls` matches AMICO 1.5.4; `Ols` matches dipy's `fit_method="OLS"`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DirectionFit {
+    #[default]
+    Wls,
+    Ols,
+}
+
 /// The atoms for one acquisition: zonal coefficients per shell, the normalisation and the
 /// isotropic atom. models.NODDI.generate and resample.
 pub struct Dictionary {
@@ -89,6 +98,7 @@ pub struct Dictionary {
     kappa: Vec<f64>,
     icvf: Vec<f64>,
     design: Design,
+    direction_fit: DirectionFit,
 }
 
 /// The maps of one voxel.
@@ -183,6 +193,7 @@ impl Dictionary {
             kappa,
             icvf,
             design: Design::new(&gradients),
+            direction_fit: DirectionFit::default(),
         };
         let at_dir0 = dict.atoms(tables::LUT_DIR0);
         dict.norms = (0..N_WM)
@@ -196,6 +207,12 @@ impl Dictionary {
             })
             .collect();
         Ok(dict)
+    }
+
+    /// Selects the tensor fit used by `direction` (`DirectionFit::Wls` by default).
+    pub fn with_direction_fit(mut self, direction_fit: DirectionFit) -> Self {
+        self.direction_fit = direction_fit;
+        self
     }
 
     pub fn volumes(&self) -> usize {
@@ -236,10 +253,13 @@ impl Dictionary {
         out
     }
 
-    /// The fibre direction AMICO uses: the principal eigenvector of dipy's WLS tensor fit of
-    /// all volumes of the normalised signal.
+    /// The fibre direction AMICO uses: the principal eigenvector of dipy's tensor fit of
+    /// all volumes of the normalised signal (WLS by default, or OLS via `with_direction_fit`).
     pub fn direction(&self, y: &[f64]) -> Option<[f64; 3]> {
-        self.design.fit_dipy_wls(y).map(|t| t.evecs[0])
+        match self.direction_fit {
+            DirectionFit::Wls => self.design.fit_dipy_wls(y).map(|t| t.evecs[0]),
+            DirectionFit::Ols => self.design.fit_dipy_ols(y).map(|t| t.evecs[0]),
+        }
     }
 
     /// Normalises one voxel's samples by the mean b0 (Evaluation.load_data with
@@ -597,5 +617,66 @@ fn watson_hindered_diffusion_coeff(d_par: f64, d_perp: f64, kappa: f64) -> [f64;
             (-d_par_m_perp + 2.0 * d_perp * kappa + d_par_m_perp * factor) / (2.0 * kappa),
             (d_par_m_perp + 2.0 * (d_par + d_perp) * kappa - d_par_m_perp * factor) / (4.0 * kappa),
         ]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn multi_shell_scheme() -> (Vec<f64>, Vec<[f64; 3]>) {
+        let mut bvals = vec![0.0, 0.0];
+        let mut bvecs = vec![[0.0, 0.0, 0.0]; 2];
+        for i in 0..30 {
+            let z = 1.0 - (2.0 * (i as f64 + 0.5)) / 30.0;
+            let r = (1.0 - z * z).sqrt();
+            let phi = i as f64 * 2.399963229728653;
+            bvals.push(if i % 2 == 0 { 1000.0 } else { 2000.0 });
+            bvecs.push([r * phi.cos(), r * phi.sin(), z]);
+        }
+        (bvals, bvecs)
+    }
+
+    #[test]
+    fn ols_direction_fit_matches_on_clean_signal_and_differs_on_clamped_noise() {
+        let (bvals, bvecs) = multi_shell_scheme();
+        let wls = Dictionary::new(&bvals, &bvecs).unwrap();
+        let ols = Dictionary::new(&bvals, &bvecs)
+            .unwrap()
+            .with_direction_fit(DirectionFit::Ols);
+        let signal: Vec<f64> = bvals
+            .iter()
+            .zip(&bvecs)
+            .map(|(&b, g)| {
+                let d = 1.7e-3 * g[0] * g[0] + 0.3e-3 * (g[1] * g[1] + g[2] * g[2]);
+                1000.0 * (-b * d).exp()
+            })
+            .collect();
+        let (fit_wls, dir_wls) = wls.fit_voxel(&signal);
+        let (fit_ols, dir_ols) = ols.fit_voxel(&signal);
+        let dot: f64 = dir_wls.iter().zip(dir_ols).map(|(a, b)| a * b).sum();
+        assert!((dot.abs() - 1.0).abs() < 1e-6);
+        assert!((fit_wls.od - fit_ols.od).abs() < 1e-6);
+
+        // Corrupt a high-b sample to near-zero so dipy's log-space clamping separates OLS and WLS.
+        let mut noisy = signal;
+        for (i, &b) in bvals.iter().enumerate() {
+            if b == 2000.0 && bvecs[i][0].abs() > 0.7 {
+                noisy[i] = 0.0;
+                break;
+            }
+        }
+        let (_, d_wls) = wls.fit_voxel(&noisy);
+        let (_, d_ols) = ols.fit_voxel(&noisy);
+        let noisy_dot: f64 = d_wls
+            .iter()
+            .zip(d_ols)
+            .map(|(a, b)| a * b)
+            .sum::<f64>()
+            .abs();
+        assert!(
+            noisy_dot < 0.999,
+            "expected clamped b=2000 sample to separate OLS and WLS, dot={noisy_dot}"
+        );
     }
 }

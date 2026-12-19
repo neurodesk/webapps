@@ -83,12 +83,15 @@ export async function loadNoddi(source) {
   }
 
   /**
-   * Prepares an AMICO NODDI fit for one gradient table. Throws when NODDI cannot run on it
-   * (fewer than two shells, no b0).
+   * Prepares a NODDI fit for one gradient table. Throws when NODDI cannot run on it
+   * (fewer than two shells, no b0). For `method: 'amico'`, `directionFit` selects the tensor
+   * fit used for the fibre direction (`'wls'` default matches AMICO 1.5.4; `'ols'` matches
+   * dipy `fit_method='OLS'`).
    * @returns {{ fit: (data: Float32Array, voxels: number, mask?: Uint8Array|null) => Record<string, Float32Array>, free: () => void }}
    */
-  function noddiModel(bvals, bvecs, { method = 'amico' } = {}) {
+  function noddiModel(bvals, bvecs, { method = 'amico', directionFit = 'wls' } = {}) {
     if (!NODDI_METHODS.includes(method)) throw new Error('NODDI method is amico, dmipy or toolbox.');
+    if (!AMICO_DIRECTION_FITS.includes(directionFit)) throw new Error('directionFit must be wls or ols.');
     const prefix = method === 'amico' ? 'noddi' : method;
     const create = wasm[`${prefix}_new`];
     const fitModel = wasm[`${prefix}_fit`];
@@ -98,7 +101,9 @@ export async function loadNoddi(source) {
     const v = copyIn(g.bvecs);
     let dict;
     try {
-      dict = create(b.ptr, v.ptr, g.n);
+      dict = method === 'amico' && directionFit === 'ols'
+        ? wasm.noddi_new_with_direction(b.ptr, v.ptr, g.n, 1)
+        : create(b.ptr, v.ptr, g.n);
     } finally {
       b.free();
       v.free();
@@ -159,6 +164,9 @@ export async function loadNoddi(source) {
  * The two nonlinear fits report voxel diagnostics.
  */
 export const NODDI_METHODS = Object.freeze(['amico', 'dmipy', 'toolbox']);
+
+/** Tensor fits AMICO can use for the voxel fibre direction. */
+export const AMICO_DIRECTION_FITS = Object.freeze(['wls', 'ols']);
 
 /** Maps that a NODDI model's `fit` returns, in the order the module writes them. */
 export const NODDI_MAPS = ['ICVF', 'ISOVF', 'OD', 'dirx', 'diry', 'dirz'];

@@ -159,16 +159,11 @@ pub unsafe extern "C" fn dti_fit(
 /// direction x, y, z.
 pub const NODDI_OUTPUTS: usize = 6;
 
-/// Builds the AMICO dictionary for a gradient table. Returns null, with a message, when NODDI
-/// cannot run on it. Free it with `noddi_free`.
-///
-/// # Safety
-/// See `gradients`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn noddi_new(
+fn make_dictionary(
     bvals: *const f64,
     bvecs: *const f64,
     n: usize,
+    direction_fit: dwi_amico::DirectionFit,
 ) -> *mut dwi_amico::Dictionary {
     let made = unsafe { gradients(bvals, bvecs, n) }
         .and_then(|g| g.check_noddi().map(|_| g))
@@ -178,7 +173,7 @@ pub unsafe extern "C" fn noddi_new(
                 .chunks_exact(3)
                 .map(|g| [g[0], g[1], g[2]])
                 .collect();
-            dwi_amico::Dictionary::new(b, &v)
+            dwi_amico::Dictionary::new(b, &v).map(|d| d.with_direction_fit(direction_fit))
         });
     match made {
         Ok(d) => Box::into_raw(Box::new(d)),
@@ -189,8 +184,43 @@ pub unsafe extern "C" fn noddi_new(
     }
 }
 
+/// Builds the AMICO dictionary for a gradient table (WLS fibre direction, AMICO 1.5.4
+/// default). Returns null, with a message, when NODDI cannot run on it. Free with `noddi_free`.
+///
 /// # Safety
-/// `dict` must come from `noddi_new` and not be freed already.
+/// See `gradients`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn noddi_new(
+    bvals: *const f64,
+    bvecs: *const f64,
+    n: usize,
+) -> *mut dwi_amico::Dictionary {
+    make_dictionary(bvals, bvecs, n, dwi_amico::DirectionFit::Wls)
+}
+
+/// Builds the AMICO dictionary with a selectable fibre-direction tensor fit (`ols == 0` for
+/// WLS, non-zero for OLS as AMICO 2.x / dipy `fit_method="OLS"`). Returns null, with a
+/// message, when NODDI cannot run on it. Free it with `noddi_free`.
+///
+/// # Safety
+/// See `gradients`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn noddi_new_with_direction(
+    bvals: *const f64,
+    bvecs: *const f64,
+    n: usize,
+    ols: u32,
+) -> *mut dwi_amico::Dictionary {
+    let fit = if ols != 0 {
+        dwi_amico::DirectionFit::Ols
+    } else {
+        dwi_amico::DirectionFit::Wls
+    };
+    make_dictionary(bvals, bvecs, n, fit)
+}
+
+/// # Safety
+/// `dict` must come from `noddi_new` or `noddi_new_with_direction` and not be freed already.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn noddi_free(dict: *mut dwi_amico::Dictionary) {
     if !dict.is_null() {

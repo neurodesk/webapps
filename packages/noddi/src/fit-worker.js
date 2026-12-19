@@ -22,7 +22,7 @@ export function fitWorkerHandler(wasm, post) {
       if (message.type === "init") {
         api = await loadNoddi(wasm());
         settings = message;
-        model = message.noddi ? api.noddiModel(message.bvals, message.bvecs, { method: message.method }) : null;
+        model = message.noddi ? api.noddiModel(message.bvals, message.bvecs, { method: message.method, directionFit: message.directionFit }) : null;
         post({ type: "ready" });
         return;
       }

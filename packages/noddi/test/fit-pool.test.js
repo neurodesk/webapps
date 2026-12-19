@@ -39,11 +39,12 @@ for (const method of ['amico', 'dmipy', 'toolbox']) {
       terminate() { terminated = true; },
     };
     const pending = fitVolume({
-      input, mask: Uint8Array.of(1), noddi: true, method, tensorFit: 'wls',
+      input, mask: Uint8Array.of(1), noddi: true, method, tensorFit: 'wls', directionFit: 'ols',
       workers: 1, spawn: () => worker, signal: controller.signal,
       onProgress: (fraction) => progress.push(fraction),
     });
     assert.equal(sent[0].method, method);
+    assert.equal(sent[0].directionFit, 'ols');
     const rejected = assert.rejects(pending, (error) => error === reason);
     controller.abort(reason);
     // A host may have queued delivery before terminate() discarded its worker.
@@ -55,3 +56,16 @@ for (const method of ['amico', 'dmipy', 'toolbox']) {
     assert.deepEqual(sent.map((message) => message.type), ['init']);
   });
 }
+
+test('fitVolume rejects an invalid directionFit before running dtifit or starting workers', async () => {
+  let dtifitCalled = false;
+  await assert.rejects(
+    fitVolume({
+      ...options,
+      directionFit: 'invalid',
+      dtifit: async () => { dtifitCalled = true; return { FA: Float32Array.of(0.8) }; },
+    }),
+    /wls or ols/,
+  );
+  assert.equal(dtifitCalled, false);
+});
