@@ -1,0 +1,23 @@
+{
+  "name": "omop-fhir-bridge",
+  "version": "0.1.20261219",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node ../../scripts/theme-app-dist.mjs --app omop-fhir-bridge",
+    "preview": "vite preview",
+    "test": "node ../../scripts/check-app-js.mjs .",
+    "test:e2e": "playwright test",
+    "lint": "node ../../scripts/lint.mjs --workspace"
+  },
+  "dependencies": {
+    "@neurodesk/omop-core": "workspace:*",
+    "@neurodesk/webapp-components": "workspace:*"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.44.0",
+    "vite": "^6.3.2"
+  }
+}

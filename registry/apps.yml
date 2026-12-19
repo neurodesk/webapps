@@ -6108,6 +6108,7 @@ apps:
     anatomy: [any]
     modalities: [clinical-ehr, tabular]
     inputs: [omop-cdm, zip, csv, tsv, parquet]
+    result_inputs: [zip, csv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -6134,6 +6135,7 @@ apps:
     anatomy: [any]
     modalities: [clinical-ehr, tabular]
     inputs: [omop-cdm, zip, csv, tsv, parquet, json]
+    result_inputs: [zip]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -6160,6 +6162,7 @@ apps:
     anatomy: [any]
     modalities: [clinical-ehr, tabular]
     inputs: [omop-cdm, zip, csv, tsv, parquet, json]
+    result_inputs: [zip]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -6186,6 +6189,7 @@ apps:
     anatomy: [any]
     modalities: [clinical-ehr, tabular]
     inputs: [omop-cdm, zip, csv, tsv, parquet, json]
+    result_inputs: [zip]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -6212,6 +6216,7 @@ apps:
     anatomy: [any]
     modalities: [clinical-ehr, tabular]
     inputs: [omop-cdm, zip, csv, tsv, parquet]
+    result_inputs: [zip]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -6238,6 +6243,7 @@ apps:
     anatomy: [any]
     modalities: [clinical-ehr, tabular]
     inputs: [omop-cdm, zip, csv, tsv, parquet]
+    result_inputs: [zip]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -6264,6 +6270,7 @@ apps:
     anatomy: [any]
     modalities: [clinical-ehr, tabular]
     inputs: [omop-cdm, zip, csv, tsv, parquet]
+    result_inputs: [zip, csv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -6290,6 +6297,7 @@ apps:
     anatomy: [any]
     modalities: [clinical-ehr, tabular]
     inputs: [omop-cdm, zip, csv, tsv, parquet]
+    result_inputs: [zip, csv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -6316,6 +6324,7 @@ apps:
     anatomy: [any]
     modalities: [clinical-ehr, tabular]
     inputs: [omop-cdm, zip, csv, tsv, parquet]
+    result_inputs: [zip, csv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -6342,6 +6351,7 @@ apps:
     anatomy: [any]
     modalities: [clinical-ehr, tabular]
     inputs: [omop-cdm, zip, csv, tsv, parquet]
+    result_inputs: [zip]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -6368,6 +6378,7 @@ apps:
     anatomy: [any]
     modalities: [clinical-ehr, tabular]
     inputs: [omop-cdm, zip, csv, tsv, parquet]
+    result_inputs: [zip]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -6394,6 +6405,7 @@ apps:
     anatomy: [any]
     modalities: [clinical-ehr, tabular]
     inputs: [omop-cdm, zip, csv, tsv, parquet]
+    result_inputs: [zip]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -6447,6 +6459,7 @@ apps:
     anatomy: [any]
     modalities: [clinical-ehr, tabular]
     inputs: [omop-cdm, zip, csv, tsv, parquet]
+    result_inputs: [zip]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -6473,6 +6486,7 @@ apps:
     anatomy: [any]
     modalities: [clinical-ehr, tabular]
     inputs: [omop-cdm, zip, csv, tsv, parquet]
+    result_inputs: [zip]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -6499,6 +6513,7 @@ apps:
     anatomy: [any]
     modalities: [clinical-ehr, tabular]
     inputs: [omop-cdm, zip, csv, tsv, parquet]
+    result_inputs: [zip]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -6525,6 +6540,7 @@ apps:
     anatomy: [any]
     modalities: [clinical-ehr, tabular]
     inputs: [omop-cdm, zip, csv, tsv, parquet]
+    result_inputs: [zip, csv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -6551,6 +6567,7 @@ apps:
     anatomy: [any]
     modalities: [clinical-ehr, tabular]
     inputs: [omop-cdm, zip, csv, tsv, parquet]
+    result_inputs: [zip, csv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -6603,6 +6620,7 @@ apps:
     anatomy: [any]
     modalities: [clinical-ehr, tabular]
     inputs: [omop-cdm, zip, csv, tsv, parquet]
+    result_inputs: [zip]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -6629,6 +6647,7 @@ apps:
     anatomy: [any]
     modalities: [clinical-ehr, tabular]
     inputs: [omop-cdm, zip, csv, tsv, parquet]
+    result_inputs: [zip]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -6655,6 +6674,7 @@ apps:
     anatomy: [any]
     modalities: [clinical-ehr, tabular]
     inputs: [omop-cdm, zip, csv, tsv, parquet]
+    result_inputs: [zip]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -6708,6 +6728,114 @@ apps:
     anatomy: [brain]
     modalities: [fnirs]
     inputs: [snirf]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: omop-sql-studio
+    path: omop-sql-studio
+    catalog: omop
+    title: OMOP SQL Workbench
+    description: Run read-only OHDSI SQL queries on OMOP CDM tables.
+    categories: [etl-vocabulary]
+    keywords: [OMOP, SQL, SqlRender, DuckDB, query, analytics, CDM, OHDSI]
+    anatomy: [any]
+    modalities: [clinical-ehr, tabular]
+    inputs: [omop-cdm, zip, csv, tsv, parquet]
+    result_inputs: [zip, csv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: omop-fhir-bridge
+    path: omop-fhir-bridge
+    catalog: omop
+    title: FHIR R4 → OMOP CDM
+    description: Convert HL7 FHIR R4 Bundle and NDJSON exports to OMOP v5.4.
+    categories: [etl-vocabulary]
+    keywords: [OMOP, FHIR, HL7, R4, NDJSON, ETL, conversion, US Core, OHDSI]
+    anatomy: [any]
+    modalities: [clinical-ehr, tabular]
+    inputs: [json, zip]
+    result_inputs: [zip]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: omop-phenotype-eval
+    path: omop-phenotype-eval
+    catalog: omop
+    title: Phenotype Validation & Eval
+    description: Estimate phenotype sensitivity, specificity, PPV and F1.
+    categories: [cohort-phenotyping]
+    keywords: [OMOP, phenotype, validation, PheValuator, sensitivity, specificity, PPV, Rogan-Gladen, kappa, OHDSI]
+    anatomy: [any]
+    modalities: [clinical-ehr, tabular]
+    inputs: [omop-cdm, zip, csv, tsv, parquet]
+    result_inputs: [zip]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: omop-oncology
+    path: omop-oncology
+    catalog: omop
+    title: Oncology Episodes & Regimens
+    description: Build OHDSI oncology regimens, lines and v5.4 episodes.
+    categories: [cohort-phenotyping]
+    keywords: [OMOP, oncology, episode, episode_event, regimen, lines of therapy, TTNT, v5.4, OHDSI]
+    anatomy: [any]
+    modalities: [clinical-ehr, tabular]
+    inputs: [omop-cdm, zip, csv, tsv, parquet]
+    result_inputs: [zip]
     handoff: none
     hardware: cpu
     legacy_domain: null

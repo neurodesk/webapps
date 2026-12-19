@@ -1,0 +1,109 @@
+{
+  "schemaVersion": 2,
+  "app": "omop-phenotype-eval",
+  "title": "Phenotype Validation & Eval",
+  "description": "Estimate phenotype sensitivity, specificity, PPV and F1.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Evaluate OMOP phenotype accuracy against a reference cohort",
+      "description": "Computes Wilson 95% confidence intervals for sensitivity, specificity, PPV, NPV, F1, Cohen's kappa, MCC, Rogan-Gladen adjusted prevalence and an occurrence threshold sweep.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:dataset",
+          "formats": [
+            "zip",
+            "csv",
+            "tsv",
+            "parquet"
+          ],
+          "description": "OMOP CDM ZIP archive with person and clinical event tables.",
+          "minimum": 1,
+          "maximum": 64
+        }
+      },
+      "parameters": {
+        "candidateDomain": {
+          "type": "string",
+          "default": "drug_era",
+          "enum": [
+            "condition_occurrence",
+            "drug_exposure",
+            "drug_era",
+            "procedure_occurrence",
+            "measurement"
+          ],
+          "description": "OMOP domain table for the candidate phenotype."
+        },
+        "candidateConceptIds": {
+          "type": "string",
+          "default": "1322184",
+          "description": "Candidate phenotype concept_id(s)."
+        },
+        "referenceDomain": {
+          "type": "string",
+          "default": "condition_occurrence",
+          "enum": [
+            "condition_occurrence",
+            "drug_exposure",
+            "drug_era",
+            "procedure_occurrence",
+            "measurement"
+          ],
+          "description": "OMOP domain table for the reference cohort."
+        },
+        "referenceConceptIds": {
+          "type": "string",
+          "default": "381316",
+          "description": "Optional explicit reference concept_id(s); leave blank for self-referential xSpec/xSens proxy."
+        },
+        "minOccurrences": {
+          "type": "integer",
+          "default": 1,
+          "minimum": 1,
+          "maximum": 20,
+          "description": "Minimum distinct event days required for the candidate phenotype."
+        },
+        "xSpecMinOccurrences": {
+          "type": "integer",
+          "default": 5,
+          "minimum": 2,
+          "maximum": 20,
+          "description": "Minimum distinct event days for the xSpec high-specificity reference proxy."
+        },
+        "minCellCount": {
+          "type": "integer",
+          "default": 5,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Small-cell suppression threshold for 2x2 counts and metrics."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "sweepCsv": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

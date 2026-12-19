@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>OMOP SQL Workbench — SciGet</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">OMOP CDM tables</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file">
+            <input type="file" id="datasetInput" data-neurodesk-input="dataset" multiple accept=".zip,.csv,.tsv,.parquet,.gz" aria-label="Choose OMOP bundle or tables" />
+            <span>Choose OMOP ZIP or tables</span>
+          </label>
+          <p class="nd-file-info" id="fileInfo" hidden></p>
+          <p class="nd-hint">Read-only SQL over loaded OMOP CDM tables.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">SQL query</summary>
+        <div class="nd-section-content">
+          <label class="nd-field" for="templateId">
+            <span>OHDSI query template</span>
+            <select id="templateId">
+              <option value="top_conditions">Top conditions by patient count</option>
+              <option value="top_drugs">Top drug exposures by patient count</option>
+              <option value="person_demographics">Person demographics by gender</option>
+              <option value="visit_mix">Visit volume by care setting</option>
+              <option value="measurement_summary">Numeric measurement summary</option>
+              <option value="obs_period_coverage">Observation period coverage</option>
+              <option value="custom">Custom SELECT SQL</option>
+            </select>
+          </label>
+          <label class="nd-field" for="customSql">
+            <span>Custom SELECT SQL (optional)</span>
+            <textarea id="customSql" rows="4" placeholder="SELECT * FROM @cdmDatabaseSchema.person LIMIT 25"></textarea>
+          </label>
+          <details class="nd-sidebar-section">
+            <summary class="nd-section-title">Parameters &amp; suppression</summary>
+            <div class="nd-section-content">
+              <label class="nd-field" for="cdmSchema">
+                <span>@cdmDatabaseSchema</span>
+                <input id="cdmSchema" type="text" value="cdm" />
+              </label>
+              <label class="nd-field" for="maxRows">
+                <span>Max rows</span>
+                <input id="maxRows" type="number" min="1" max="5000" step="1" value="500" />
+              </label>
+              <label class="nd-field" for="minCellCount">
+                <span>Small-cell suppression threshold</span>
+                <input id="minCellCount" type="number" min="0" max="100" step="1" value="5" />
+              </label>
+            </div>
+          </details>
+          <button class="nd-btn nd-btn-primary" id="runButton" type="button" disabled>Run SQL query</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <p class="nd-viewer-empty" id="emptyState">Drop an OMOP CDM archive here, or choose an example to run read-only OHDSI SQL queries locally.</p>
+        <section class="nd-viewer-report" id="report" aria-label="OMOP SQL Workbench workspace" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span class="nd-viewer-info-primary" id="viewerInfo"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+    <template id="privacyContent">
+      <p>Read-only OHDSI SqlRender templating and pure-JavaScript SQL execution run strictly inside your browser. Small-cell suppression masks all non-key columns in small groups for grouped/aggregate queries; row-level SELECT results are unsuppressed and can be downloaded or handed off locally to other OMOP webapps on the same host.</p>
+    </template>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

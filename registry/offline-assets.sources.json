@@ -14921,6 +14921,116 @@
         "bytes": 1971,
         "kind": "attribution"
       }
+    ],
+    "omop-sql-studio": [
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/+esm",
+        "kind": "runtime-cdn",
+        "sha256": "dafc0c81f18d85686264cd081af9a2053d0b291a55241ff1c9367d86663ff4a1",
+        "bytes": 26815
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-browser-eh.worker.js",
+        "kind": "runtime-cdn",
+        "sha256": "107f554b8311552239b5cc4d6f2ab9a76a3d62eab588943cafe924cca1cec23f",
+        "bytes": 771557
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-eh.wasm",
+        "kind": "runtime-cdn",
+        "sha256": "5c11d89272279142ddc69be39d35a4f9b290f859ca1e78a0c41691fc62a87bd5",
+        "bytes": 33504918
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/Synthea27NjParquet_5.4.zip",
+        "sha256": "456cbf60024dddab17a2ff68f4001872200cf3a24c32cb5ce2db79b52ef20a48",
+        "bytes": 2717412,
+        "kind": "example"
+      }
+    ],
+    "omop-fhir-bridge": [
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/+esm",
+        "kind": "runtime-cdn",
+        "sha256": "dafc0c81f18d85686264cd081af9a2053d0b291a55241ff1c9367d86663ff4a1",
+        "bytes": 26815
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-browser-eh.worker.js",
+        "kind": "runtime-cdn",
+        "sha256": "107f554b8311552239b5cc4d6f2ab9a76a3d62eab588943cafe924cca1cec23f",
+        "bytes": 771557
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-eh.wasm",
+        "kind": "runtime-cdn",
+        "sha256": "5c11d89272279142ddc69be39d35a4f9b290f859ca1e78a0c41691fc62a87bd5",
+        "bytes": 33504918
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/51881ac1d4297f4a608adf94f52ea2b822fce7cd/omop/clinical-examples-v3/mimic_iv_demo_fhir_r4.zip",
+        "sha256": "c8e4f42a92dea4bde6c374dc77a7ae484ddf3c4484b8096c249f23077ab5869c",
+        "bytes": 1924339,
+        "kind": "example"
+      }
+    ],
+    "omop-phenotype-eval": [
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/+esm",
+        "kind": "runtime-cdn",
+        "sha256": "dafc0c81f18d85686264cd081af9a2053d0b291a55241ff1c9367d86663ff4a1",
+        "bytes": 26815
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-browser-eh.worker.js",
+        "kind": "runtime-cdn",
+        "sha256": "107f554b8311552239b5cc4d6f2ab9a76a3d62eab588943cafe924cca1cec23f",
+        "bytes": 771557
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-eh.wasm",
+        "kind": "runtime-cdn",
+        "sha256": "5c11d89272279142ddc69be39d35a4f9b290f859ca1e78a0c41691fc62a87bd5",
+        "bytes": 33504918
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852,
+        "kind": "example"
+      }
+    ],
+    "omop-oncology": [
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/+esm",
+        "kind": "runtime-cdn",
+        "sha256": "dafc0c81f18d85686264cd081af9a2053d0b291a55241ff1c9367d86663ff4a1",
+        "bytes": 26815
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-browser-eh.worker.js",
+        "kind": "runtime-cdn",
+        "sha256": "107f554b8311552239b5cc4d6f2ab9a76a3d62eab588943cafe924cca1cec23f",
+        "bytes": 771557
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-eh.wasm",
+        "kind": "runtime-cdn",
+        "sha256": "5c11d89272279142ddc69be39d35a4f9b290f859ca1e78a0c41691fc62a87bd5",
+        "bytes": 33504918
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e3f36e611007d458578f0a583e1376beabb2784e/omop/clinical-examples-v3/synthea_breast_cancer_omop.zip",
+        "sha256": "4da903d5ad3ad165c9308bb4a27617709b1a5bffec5e0841c9672cb74d4e4e4a",
+        "bytes": 297063,
+        "kind": "example"
+      }
     ]
   },
   "exclusions": [],

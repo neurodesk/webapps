@@ -37,7 +37,6 @@ mountOmopWorkspace({
       out.migratedZip = {
         description: 'Migrated OMOP CDM archive (row-level ZIP)',
         file: new File([result.migratedZipBytes], `${stem}_migrated_${result.details.targetVersion}.zip`, { type: 'application/zip' }),
-        handoffFile: null,
         viewable: false,
       };
     }

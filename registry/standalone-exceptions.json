@@ -172,5 +172,9 @@
   "omop-survival": "Survival & Competing Risks runs through the browser OMOP workspace and its automation contract",
   "omop-utilization": "Healthcare Utilization & LOS runs through the browser OMOP workspace and its automation contract",
   "omop-note-deid": "Clinical Note De-ID & NLP runs through the browser OMOP workspace and its automation contract",
-  "fnirs-explorer": "fNIRS Explorer runs through the browser fNIRS workspace and its automation contract"
+  "fnirs-explorer": "fNIRS Explorer runs through the browser fNIRS workspace and its automation contract",
+  "omop-sql-studio": "OMOP SQL Workbench runs through the browser OMOP workspace and its automation contract",
+  "omop-fhir-bridge": "FHIR R4 → OMOP CDM runs through the browser OMOP workspace and its automation contract",
+  "omop-phenotype-eval": "Phenotype Validation & Eval runs through the browser OMOP workspace and its automation contract",
+  "omop-oncology": "Oncology Episodes & Regimens runs through the browser OMOP workspace and its automation contract"
 }
