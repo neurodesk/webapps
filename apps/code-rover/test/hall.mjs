@@ -20,11 +20,12 @@ const scenarios = await build({
 });
 const browser = await chromium.launch();
 const host = await browser.newPage({ serviceWorkers: 'block' });
-let rejoined;
+let rejoined, admission;
 host.on('websocket', socket => socket.on('framereceived', ({ payload }) => {
   if (typeof payload !== 'string' || !payload.startsWith('{')) return;
-  const timing = JSON.parse(payload).readiness?.rejoined;
-  if (timing) rejoined = timing;
+  const timing = JSON.parse(payload).readiness;
+  if (timing?.rejoined) rejoined = timing.rejoined;
+  if (timing?.admission) admission = timing.admission;
 }));
 try {
   await host.goto(base + '?live=1');
@@ -106,7 +107,10 @@ try {
             if (s.rows || s.pending || s.host || s.term || s.support || s.readiness || (s.phase === 'vote' && (s.counts || s.reason))) {
               window.traffic.errors.push('unexpected disclosure');
             }
-            if (s.phase === 'lobby') seat.ready = true;
+            if (s.phase === 'lobby' && !seat.ready) {
+              seat.ready = true;
+              client.send({ type: 'ready', value: 'paper' });
+            }
             if (s.campaign?.kind === 'reasons') {
               const e=s.campaign;
               if(!e.closed && (e.scores || 'key' in e.card || 'answer' in e.card))window.traffic.errors.push('early crew scores');
@@ -344,6 +348,8 @@ try {
   await host.locator('#sealCampaign').click();
   await host.locator('#campaignStage').filter({hasText:'Answer'}).waitFor({timeout:45000});
   console.log(total,'pre-lecture checks counted without publishing early answers');
+  assert.ok(admission?.n === total && admission.median >= 1 && admission.p90 >= admission.median);
+  console.log('Seat assignment to first readiness message (seconds)', admission);
   await host.locator('#deskLabel').click();
   await host.locator('#campaignGame').selectOption('gallery');
   await host.locator('#launchCampaign').click();
