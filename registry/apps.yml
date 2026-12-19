@@ -6567,3 +6567,29 @@ apps:
       shared_runtime: false
       browser_test: true
       release: false
+
+  - id: cartilage-t1rho
+    path: cartilage-t1rho
+    catalog: msk
+    title: Cartilage T1rho
+    description: Map cartilage T1rho, T2 relaxation, and laminar depth.
+    categories: [quantitative-mri]
+    keywords: [cartilage, T1rho, T2, spin-lock, TSL, osteoarthritis, knee, articular, laminar, DOSMA, relaxometry, MSK]
+    anatomy: [whole-body]
+    modalities: [mri]
+    inputs: [dicom, nifti]
+    hardware: cpu
+    legacy_domain: null
+    runtime: react-vite
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false

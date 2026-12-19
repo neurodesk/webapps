@@ -1,0 +1,174 @@
+{
+  "schemaVersion": 2,
+  "app": "cartilage-t1rho",
+  "title": "Cartilage T1rho",
+  "description": "Map articular cartilage T1rho and T2 relaxation times, compartment summaries, and optional bilaminar depth profiles from 4D MRI.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Compute cartilage relaxation maps",
+      "description": "Fit voxelwise mono-exponential NLLS, baseline-offset NLLS, or log-linear OLS relaxation decay curves (T1rho or T2) across 4D spin-lock or multi-echo cartilage MRI, compute compartment ROI statistics, and optionally stratify deep vs superficial zones when a subchondral bone mask is provided.",
+      "mode": "batch",
+      "inputs": {
+        "image": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti"
+          ],
+          "description": "4D multi-TSL (T1rho) or multi-TE (T2) magnitude cartilage MRI volume (NIfTI-1, >= 3 frames)",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "mask": {
+          "source": "files",
+          "type": "neuro:label-map",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Optional 3D binary or multi-label cartilage compartment mask on the same voxel grid (NIfTI-1)",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "bone_mask": {
+          "source": "files",
+          "type": "neuro:label-map",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Optional 3D subchondral bone mask on the same voxel grid for deep vs superficial laminar depth analysis (NIfTI-1)",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "contrast": {
+          "type": "string",
+          "enum": [
+            "t1rho",
+            "t2"
+          ],
+          "default": "t1rho",
+          "description": "Relaxation contrast: T1rho (spin-lock times, TSL) or T2 (echo times, TE)"
+        },
+        "timesMs": {
+          "type": "string",
+          "default": "",
+          "description": "Comma- or whitespace-separated spin-lock times (TSL) or echo times (TE) in ms, one per 4D frame"
+        },
+        "model": {
+          "type": "string",
+          "enum": [
+            "mono_nls",
+            "mono_offset_nls",
+            "mono_loglinear"
+          ],
+          "default": "mono_nls",
+          "description": "Decay model: 2-parameter mono-exponential NLLS, 3-parameter baseline-offset NLLS (S0*exp(-t/T)+C, C>=0), or log-linear OLS"
+        },
+        "dropFirstEcho": {
+          "type": "string",
+          "enum": [
+            "no",
+            "yes"
+          ],
+          "default": "no",
+          "description": "Exclude the shortest time point (Echo 1) before fitting to reduce stimulated-echo bias in multi-echo spin-echo T2"
+        },
+        "r2Threshold": {
+          "type": "number",
+          "default": 0.7,
+          "minimum": 0,
+          "maximum": 0.99,
+          "description": "Minimum signal-space R^2 required to retain a fitted voxel in relaxation maps and ROI statistics"
+        },
+        "minTimeMs": {
+          "type": "number",
+          "default": 1,
+          "minimum": 0.1,
+          "maximum": 100,
+          "description": "Lower physiological relaxation-time bound (ms); voxels clamping at bounds are flagged and excluded"
+        },
+        "maxTimeMs": {
+          "type": "number",
+          "default": 250,
+          "minimum": 10,
+          "maximum": 2000,
+          "description": "Upper physiological relaxation-time bound (ms); voxels clamping at bounds are flagged and excluded"
+        },
+        "backgroundFraction": {
+          "type": "number",
+          "default": 0.05,
+          "minimum": 0,
+          "maximum": 0.5,
+          "description": "Fraction of first-frame P99 intensity used for automatic foreground masking when no cartilage mask is supplied"
+        }
+      },
+      "artifacts": {
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "decay_curve": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "relaxation_time_ms": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "relaxation_rate_s": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "s0_amplitude": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "r2_map": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "fit_status_map": {
+          "type": "neuro:label-map",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "offset_map": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "laminar_zone_map": {
+          "type": "neuro:label-map",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

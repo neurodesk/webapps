@@ -7192,3 +7192,39 @@ apps:
         title: Units of measure in clinical information systems
         reference: "Schadow G, McDonald CJ, Suico JG, Föhring U, Tolxdorff T. Units of measure in clinical information systems. Journal of the American Medical Informatics Association. 1999;6(2):151–162."
         doi: 10.1136/jamia.1999.0060151
+
+  cartilage-t1rho:
+    packages:
+      - { name: "@neurodesk/cartilage-t1rho", url: https://github.com/neurodesk/webapps/tree/main/packages/cartilage-t1rho, role: multi-bracket variable-projection T1rho/T2 relaxometry, compartment statistics, and 3D anisotropic bilaminar EDT engine }
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local NIfTI/DICOM processing, interactive charts, and reports }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: slice and relaxation map previews }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: shared DICOM/NIfTI reader }
+    citations:
+      - group: Articular cartilage T1rho and T2 relaxometry
+        title: Articular cartilage T1rho relaxation and proteoglycan degradation
+        reference: "Duvvuri U, Reddy R, Patel SD, Kaufman JH, Kneeland JB, Leigh JS. T1ρ-relaxation in articular cartilage: Effects of enzymatic degradation. Magnetic Resonance in Medicine. 1997;38(6):863–867."
+        doi: 10.1002/mrm.1910380602
+      - group: Articular cartilage T1rho and T2 relaxometry
+        title: In-vivo cartilage T1rho and T2 quantification in osteoarthritis
+        reference: "Li X, Benjamin Ma C, Link TM, Castillo DD, Blumenkrantz G, Lozano J, Carballido-Gamio J, Ries M, Majumdar S. In vivo T1ρ and T2 mapping of articular cartilage in osteoarthritis of the knee using 3 T MRI. Osteoarthritis and Cartilage. 2007;15(7):789–797."
+        doi: 10.1016/j.joca.2007.01.011
+      - group: Laminar depth profiling and distance transforms
+        title: Spatial and laminar depth variation of articular cartilage T2
+        reference: "Dardzinski BJ, Mosher TJ, Li S, Van Slyke MA, Smith MB. Spatial variation of T2 in human articular cartilage. Radiology. 1997;205(2):546–550."
+        doi: 10.1148/radiology.205.2.9356643
+      - group: Laminar depth profiling and distance transforms
+        title: Exact linear-time Euclidean distance transform
+        reference: "Felzenszwalb PF, Huttenlocher DP. Distance transforms of sampled functions. Theory of Computing. 2012;8(19):415–428."
+        doi: 10.4086/toc.2012.v008a019
+      - group: Quantitative MRI reference frameworks
+        title: DOSMA open-source musculoskeletal MRI analysis framework
+        reference: "Desai AD, Barbieri M, Mazzoli V, Rubin E, Black MS, Watkins LE, Gold GE, Hargreaves BA, Chaudhari AS. DOSMA: A deep-learning, open-source framework for musculoskeletal MRI analysis. Proceedings of the 27th Annual Meeting of ISMRM. 2019; Abstract 1135."
+        url: https://cds.ismrm.org/protected/19MProceedings/PDFfiles/1135.html
+      - group: Quantitative MRI reference frameworks
+        title: qMRLab open-source quantitative MRI toolbox
+        reference: "Karakuzu A, Boudreau M, Duval T, Boshkovski T, Leppert IR, Cabana JF, Gagnon I, Beliveau P, Pike GB, Cohen-Adad J, Stikov N. qMRLab: Quantitative MRI analysis, under one umbrella. Journal of Open Source Software. 2020;5(53):2343."
+        doi: 10.21105/joss.02343
+      - group: Example datasets
+        title: Human articular cartilage CW-T1rho dispersion dataset (Zenodo 10533668, CC BY 4.0)
+        reference: "Pala S, Paajanen A, Ristaniemi A, Nippolainen E, Afara IO, Nykänen O, Nissi MJ. Measurement of T1ρ dispersion with compressed sensing and magnetization prepared radial bSSFP in spontaneous human osteoarthritis. Magnetic Resonance in Medicine. 2024;92(5):2127–2139."
+        doi: 10.1002/mrm.30206

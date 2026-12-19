@@ -14753,6 +14753,38 @@
         "bytes": 764576,
         "kind": "example"
       }
+    ],
+    "cartilage-t1rho": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/10761b770b5f185e5c495c1f079642bd023feefe/cartilage-t1rho/human_femoral_cartilage_t1rho_500hz.nii.gz",
+        "sha256": "3e0a80a3b3591fab111bcc07a4ec8da1731aebb13b989591dcceabdaa77df584",
+        "bytes": 930368,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/10761b770b5f185e5c495c1f079642bd023feefe/cartilage-t1rho/human_femoral_cartilage_mask.nii.gz",
+        "sha256": "910ae6bae79596427f15f48c9af46e20a01866975493f946a09e9564d5e57047",
+        "bytes": 241,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/10761b770b5f185e5c495c1f079642bd023feefe/cartilage-t1rho/human_tibial_cartilage_t1rho_200hz.nii.gz",
+        "sha256": "817aeff843d5e0bd21aa52347169a1d16b37d00f02d7c447433023d560add659",
+        "bytes": 930072,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/10761b770b5f185e5c495c1f079642bd023feefe/cartilage-t1rho/human_tibial_cartilage_mask.nii.gz",
+        "sha256": "e3a8b01bc557cc35a33ec2e7d88eb52b3ebd54b6b05bac4b42a82adb501f47a7",
+        "bytes": 226,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/10761b770b5f185e5c495c1f079642bd023feefe/cartilage-t1rho/README.md",
+        "sha256": "92cfd0e17db6039a42a8056d43db4a8f31c67d83d5f5e17deb494f37fadc8391",
+        "bytes": 2458,
+        "kind": "attribution"
+      }
     ]
   },
   "exclusions": [],

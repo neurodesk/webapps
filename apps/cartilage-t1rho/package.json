@@ -1,0 +1,25 @@
+{
+  "name": "cartilage-t1rho",
+  "version": "0.1.20261219",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node ../../scripts/theme-app-dist.mjs --app cartilage-t1rho",
+    "preview": "vite preview --port 4173 --strictPort",
+    "test": "pnpm --filter @neurodesk/cartilage-t1rho test && node --test test/*.test.js",
+    "test:e2e": "playwright test",
+    "lint": "node ../../scripts/lint.mjs --workspace"
+  },
+  "dependencies": {
+    "@neurodesk/analysis-workspace": "workspace:*",
+    "@neurodesk/cartilage-t1rho": "workspace:*",
+    "@neurodesk/runtime-support": "workspace:*",
+    "@neurodesk/webapp-components": "workspace:*"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.59.1",
+    "vite": "^6.4.3"
+  }
+}

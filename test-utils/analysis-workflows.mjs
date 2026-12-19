@@ -258,6 +258,22 @@ const checks = {
     near(roi2.voxels, 50013, 1);
     near(roi2.mean_hu, -374.2, 0.1);
   },
+  "cartilage-t1rho": (rows) => {
+    assert.equal(rows.length, 3);
+    assert.equal(rows[0].compartment, "All Cartilage");
+    near(rows[0].mask_voxels, 1404, 1);
+    near(rows[0].valid_voxels, 1404, 1);
+    near(rows[0].retained_pct, 100, 0.1);
+    near(rows[0].t1rho_median_ms, 77.54, 0.05);
+    near(rows[0].t1rho_mean_ms, 74.78, 0.05);
+    near(rows[0].r2_median, 0.9792, 0.001);
+    const roi1 = rows.find((r) => r.compartment === "ROI 1");
+    const roi2 = rows.find((r) => r.compartment === "ROI 2");
+    near(roi1.valid_voxels, 418, 1);
+    near(roi1.t1rho_median_ms, 82.02, 0.05);
+    near(roi2.valid_voxels, 986, 1);
+    near(roi2.t1rho_median_ms, 73.67, 0.05);
+  },
 };
 
 export const analysisApps = Object.keys(checks);
@@ -395,6 +411,13 @@ const imageReferences = {
     aeration_map: [[0, 0], [256140, 2], [327321, 3]],
     air_fraction_map: [[0, 0], [256140, 0.484], [327321, 0.143]],
     lung_mask: [[0, 0], [256140, 1], [327321, 2]],
+  },
+  "cartilage-t1rho": {
+    dims: [192, 192, 1],
+    relaxation_time_ms: [[0, 0], [14917, 104.692978], [20014, 94.040428]],
+    relaxation_rate_s: [[0, 0], [14917, 9.551739], [20014, 10.633724]],
+    r2_map: [[0, 0], [14917, 0.978851], [20014, 0.981475]],
+    fit_status_map: [[0, 0], [14917, 1], [20014, 1]],
   },
 };
 
