@@ -4,6 +4,18 @@ import { pendingWindow } from './retention.js';
 import { dueForLater } from './follow-up.js';
 import { nextWeek } from './recall.js';
 
+// Some questions rely on a particular program. Keep unrelated code out of short concept checks.
+export function predictionSource(lesson) {
+  if (lesson.hunt)
+    return lesson.starter
+      .split('\n')
+      .map((line, i) => i + 1 + ' | ' + line)
+      .join('\n');
+  if (lesson.custom) return '';
+  if (lesson.week === 1) return lesson.starter.split('\n').slice(1).join('\n');
+  return [7, 8, 12].includes(lesson.week) ? lesson.starter : '';
+}
+
 // A device bookmark only. Drafts, evidence and scores stay in the existing journal.
 const key = 'engg1001:rover:place';
 const resumable = [

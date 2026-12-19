@@ -1,4 +1,4 @@
-import {bookmark,validPlace} from './student-path.js';
+import {bookmark,validPlace,predictionSource} from './student-path.js';
 import {pipComparison} from './pip-compare.js';
 import {personalCoach} from './flight-coach.js';
 import {schedule} from './field-test.js';
@@ -156,7 +156,7 @@ function earn(badge) {
   player.data[badge] = true;
   player.save();
 }
-const games = arcade({ player, view, select, current: () => current, notebook, awards, toolbar, busy: () => Boolean(attempt), earn,
+const games = arcade({ player, view, select, current: () => current, notebook, awards, toolbar, sidebar, busy: () => Boolean(attempt), earn,
   stopCell: () => attempt?.abort() });
 const author = builder({ view, select, notebook, busy: () => Boolean(attempt) });
 const flight = mars({ player, notebook, progress, awards, view, explain: explainError });
@@ -334,20 +334,24 @@ function choosePrediction(i) {
   }
   predict(i);
   if(current.week&&!live.context())place({mode:current.hunt?'hunt':'mission',w:current.week});
-  if(!current.hunt && current.week===1){
+  if(!record.solved && !current.hunt && current.week===1){
     drive(1,7/12,false,true);
     $('meter').textContent='7 / 12 m';
   }
+  $('lessonExplanation').hidden = !right;
+  if (!right) {
+    // Keep the question and hint in sight. Students can retry or go straight to coding.
+    $('predictionStep').open = true;
+    $('choices').children[i].focus({ preventScroll: true });
+    return;
+  }
   writeCode();
-  const reason=$('lessonExplanation');
-  reason.hidden=false;
-  reason.className=right?'rover-success':'rover-goal';
-  reason.textContent=(right?'Correct. ':'Look again. ')+current.predict[3];
+  $('lessonExplanation').textContent = 'Correct. ' + current.predict[3];
 }
 function predict(selected) {
   const [question, options, correct, reason] = current.predict;
   $('question').textContent = question;
-  $('questionStarter').textContent=current.hunt?current.starter:'';
+  $('questionStarter').textContent = predictionSource(current);
   const right = selected === correct;
   if (right && !record.predicted) {
     record.predicted = true;
@@ -439,7 +443,7 @@ function openMission(mission,guided=false,choice) {
   $('meter').textContent = mission.target ? '0 / 12 m' : '';
   drive(mission.week || 1, 0);
   $('lessonExplanation').hidden=true;
-  const asking=guided&&!record.predicted&&!record.solved&&record.code==null&&choice===undefined;
+  const asking = guided && !record.predicted && !record.solved && record.code == null;
   $('predictionStep').open=asking;
   $('predictionStep').querySelector('summary').textContent=asking?'Make a prediction':'Predict the result';
   $('predictionStep').ontoggle=()=>{if(!$('predictionStep').open)$('codeStep').hidden=false};
@@ -447,7 +451,8 @@ function openMission(mission,guided=false,choice) {
   $('goCode').hidden=!asking;
   $('missionExtras').open=$('codeTools').open=$('lessonHelp').open=false;
   view('mission');
-  if(choice!==undefined)choosePrediction(choice);
+  if (choice !== undefined) choosePrediction(choice);
+  else if (asking) $('predictionStep').querySelector('summary').focus({ preventScroll: true });
   $('mission').scrollTop = 0;
   const url = new URL(location.href);
   for (const key of ['today','arcade','voyage','mars','lab','learn','quiz','builder','project'])url.searchParams.delete(key);

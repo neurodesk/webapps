@@ -62,7 +62,7 @@ export function staffTools(send) {
           type: 'application/json',
         }),
       );
-      info.textContent = 'Open Live → Tutor desk on the other device and load this file. Keep it private.';
+      info.textContent = 'Open Staff → Create or manage a class → Tutor desk on the other device and load this file. Keep it private.';
     },
     reset() {
       room = null;

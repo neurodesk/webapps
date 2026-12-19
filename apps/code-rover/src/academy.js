@@ -366,7 +366,7 @@ export function creator(panel, { player, week: w, execute, view, stop }) {
           player.save();
         }),
         action('stopMaker', 'Stop', stop),
-        action('creatorJoin', 'Open Live', () => view('live')),
+        action('creatorJoin', 'Join class', () => view('live')),
       ),
       output,
       result,

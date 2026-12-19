@@ -310,12 +310,12 @@ function friends(panel, { view, open, player }) {
     box(
       node('strong', 'Escape Lab and Code Battles'),
       note('Join a room together. The host launches either game in Classroom campaign.'),
-      action('playCampus', 'Open Live', () => view('live')),
+      action('playCampus', 'Join class', () => view('live')),
     ),
     clubs,
     note('Use the same club across sessions. Your first round entry fixes it for the room.'),
     group(
-      action('friendJoin', 'Join or host a room', () => {
+      action('friendJoin', 'Join with this club', () => {
         record.club = +clubs.querySelector('select').value;
         player.save();
         view('live');
@@ -324,7 +324,7 @@ function friends(panel, { view, open, player }) {
     ),
     box(
       node('strong', 'Hosting a game'),
-      note('Create a room and share its QR code. Open Classroom campaign and launch a game.'),
+      note('Choose Staff → Create or manage a class. Create a room and share its QR code, then launch a game in Classroom campaign.'),
       note(
         'Try Settlement league, Debugging outbreak or the Championship final. A second device can join as a player.',
       ),
@@ -437,12 +437,17 @@ export function todayPanel(deps) {
     if(!matchMedia('(prefers-reduced-motion: reduce)').matches)panel.animate?.([{opacity:.4,transform:'translateY(4px)'},{opacity:1,transform:'translateY(0)'}],{duration:180});
     function selectStudio(i) {
       selectedStudio = i;
+      deps.place({ mode: 'studio', w: week, index: i });
       const url = new URL(location.href);
       url.searchParams.set('project', i + 1);
       history.replaceState(null, '', url);
     }
     cleanup = (mode==='home'?home:start[mode])(panel, { ...deps, week, index, mode, execute, open, stop, selectedStudio, selectStudio });
-    panel.oninput=()=>deps.place({mode,w:week,index:mode==='studio'?selectedStudio:index});
+    // A notebook may have resumed a different project from the one suggested by the week.
+    panel.oninput = (event) => {
+      if (event.target.id === 'studioSelect') return;
+      deps.place({ mode, w: week, index: mode === 'studio' ? Number($('studioSelect').value) : index });
+    };
     if(mode==='book')deps.place({mode,w:week});
     $('today').scrollTop = 0;
     if (matchMedia('(max-width: 780px)').matches && mode!=='home')

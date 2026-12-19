@@ -45,7 +45,8 @@ test('mission, XP, paint, hints, persistence, notebook and private reset', async
   await page.click('#predictionStep > summary');
   await page.locator('#choices button').first().click();
   await expect(page.locator('#reason')).toContainText('Try again');
-  await page.click('#predictionStep > summary');
+  await expect(page.locator('#reason')).toBeVisible();
+  await expect(page.locator('#lessonExplanation')).toBeHidden();
   await page.locator('#choices button').nth(1).click();
   await expect(page.locator('#xp')).toContainText('10 XP');
   await execute(page);

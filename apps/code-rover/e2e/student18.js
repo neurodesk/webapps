@@ -37,8 +37,12 @@ test('A first prediction leads to a working Python edit, explanation and next le
   await expect(page.locator('#output')).toHaveText('12');
   await expect(page.locator('#meter')).toHaveText('12 / 12 m');
   await expect(page.locator('#feedback')).toContainText(missions[0].why);
+  await page.click('#predictionStep > summary');
+  await page.locator('#choices button').nth(1).click();
+  await expect(page.locator('#meter')).toHaveText('12 / 12 m');
   await page.click('#advance');
   await expect(page.locator('#title')).toHaveText(missions[1].title);
+  await expect(page.locator('#predictionStep > summary')).toBeFocused();
   await expect(page.locator('#codeStep')).toBeHidden();
   await expect(page.locator('#choices button')).toHaveCount(3);
   await page.press('#goCode', 'Enter');
@@ -52,7 +56,7 @@ test('Study mode keeps the draft through navigation and staff controls have a se
   await page.goto('./?today=home&week=3');
   await page.click('#quietStudy');
   await expect(page.locator('#startLandscape')).toBeHidden();
-  await page.click('#predictHome0');
+  await page.click('#predictHome1');
   await expect(page.locator('#landscape')).toBeHidden();
   const input = page.locator('#editor .cm-content');
   await input.click();
@@ -133,4 +137,35 @@ test('Four destinations at 320 px, keyboard activity search and all-week access'
   await page.click('[data-view=paper]');
   await page.click('#prepare');
   await expect(page.locator('#todayMode')).toHaveValue('mix');
+});
+
+test('Week 8 shows the NumPy data before answering, keeps a retry open and numbers Bug Hunt lines', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 730 });
+  const m = missions[7];
+  await page.goto('./?today=home&week=8');
+  await expect(page.locator('#dayChoices pre')).toHaveText(m.starter);
+  await page.press('#predictHome1', 'Enter');
+  const starter = page.locator('#questionStarter');
+  await expect(starter).toBeVisible();
+  await expect(starter).toHaveText(m.starter);
+  await expect(page.locator('#reason')).toContainText('Try again');
+  await expect(page.locator('#choices button').nth(1)).toBeFocused();
+  await expect(page.locator('#lessonExplanation')).toBeHidden();
+  await expect(page.locator('#codeStep')).toBeHidden();
+  await page.locator('#choices button').nth(m.predict[2]).press('Enter');
+  await expect(page.locator('#lessonExplanation')).toContainText(m.predict[3]);
+  await expect(page.locator('#editor')).toBeVisible();
+  await page.click('[data-view=mission]');
+  await page.getByText('Exercises and projects', { exact: true }).click();
+  await page.click('#practiceBug');
+  await expect(starter).toBeVisible();
+  await expect(starter).toContainText('1 | ');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(321);
+  await page.goto('./?today=course&week=12');
+  await page.click('#startLesson');
+  await expect(starter).toBeVisible();
+  await expect(starter).toHaveText(missions[11].starter);
+  await expect(page.locator('#codeStep')).toBeHidden();
 });

@@ -1,5 +1,5 @@
 import { action, box, codeBlock, disclose, group, node, note, $ } from './study-tools.js';
-import { nextStep } from './student-path.js';
+import { nextStep, predictionSource } from './student-path.js';
 import { missions } from './missions.js';
 import { reviewLabel } from './review-lab.js';
 import { pendingMock } from './exam-lab.js';
@@ -79,7 +79,8 @@ export function makeHome(modes) {
       choices.setAttribute('role', 'group');
       choices.setAttribute('aria-label', ask.textContent);
       const exercise = box(ask);
-      if (first) exercise.append(codeBlock(lesson.starter.split('\n').slice(1).join('\n')));
+      const source = predictionSource(lesson);
+      if (source) exercise.append(codeBlock(source));
       exercise.append(
         choices,
         note(

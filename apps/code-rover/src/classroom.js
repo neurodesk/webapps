@@ -301,7 +301,7 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
     qr.make();
     $('joinQr').src = qr.createDataURL(8, 32);
     $('qrCode').textContent = room;
-    $('qrHint').textContent = 'Or open ' + location.host + ' → Live and enter';
+    $('qrHint').textContent = 'Or open ' + location.host + ' → Join class and enter';
     $('live').scrollTop = 0;
   }
   $('showQr').onclick = () => project($('joinPanel').hidden);
@@ -444,7 +444,7 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
       term.units.some(Boolean) || term.modules?.some(Boolean) || term.lessons.length ||
       term.closedChecks?.length || term.forecasts?.length || term.habitat || term.rally?.length || term.heats?.length || term.works
     ))
-      message += ' Export your semester backup from Tutor before leaving this computer.';
+      message += ' Export your semester backup from Staff before leaving this computer.';
     staff.reset();
     share.clear();
     tools.clear();

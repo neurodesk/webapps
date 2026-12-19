@@ -71,7 +71,7 @@ export function classStudio(initial) {
     ),
     info,
     note(
-      'For an interactive replay, open Live → Classroom campaign → Code along. Record the published steps and add pauses for students to solve.',
+      'For an interactive replay, use Staff to create a room, then open Classroom campaign → Code along. Record the published steps and add pauses for students to solve.',
     ),
   );
 }

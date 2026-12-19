@@ -218,7 +218,7 @@ export function classroomTools({ warmed, project,openPractice,player,awards, sen
     if(mode==='demo'&&page)return campaign.launch(mode,week,undefined,{page});
     if(mode==='opinion'||mode==='brief'){
       page??=starterPage(mode);
-      if(!readyPage(mode,page)){alert('Complete this presentation step in Tutor before presenting.');return false;}
+      if(!readyPage(mode,page)){alert('Complete this presentation step in Staff before presenting.');return false;}
       return send({type:'slide',week,step,part:mode,page});
     }
     if (titleOf(mode)) return campaign.launch(mode,week);
@@ -295,7 +295,7 @@ export function classroomTools({ warmed, project,openPractice,player,awards, sen
         },
       ),
       note(
-        'Uses Round mission and the colony goal in Tutor. Students send numeric outputs only. Opening a new event closes the current activity.',
+        'Uses Round mission and the colony goal in Staff. Students send numeric outputs only. Opening a new event closes the current activity.',
       ),
       action('launchGame', 'Launch event', () => play(selected, Number($('liveWeek').value))),
     );

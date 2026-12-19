@@ -69,11 +69,19 @@ test('visiting a notebook or a paper prompt cannot pin a new week to an empty dr
   await p.goto('./?today=studio&week=2');
   await expect(picker).toHaveValue('0');
   await p.selectOption('#studioSelect', '2');
+  await p.click('[data-view=today]');
+  await p.click('#startDay');
+  await expect(picker).toHaveValue('2');
   await p.reload();
   await expect(picker).toHaveValue('2');
   await p.goto('./?today=studio');
   await expect(picker).toHaveValue('3');
   await expect(p.locator('#studioCell0')).toHaveValue('n = 77');
+  await p.fill('#studioCell0', 'n = 98');
+  await p.click('[data-view=today]');
+  await p.click('#startDay');
+  await expect(picker).toHaveValue('3');
+  await expect(p.locator('#studioCell0')).toHaveValue('n = 98');
 });
 
 test('the solar project generates its figure in a fresh notebook kernel', async ({ page: p }) => {

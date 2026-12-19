@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { nextStep, bookmark, validPlace, destination } from '../src/student-path.js';
+import { missions } from '../src/missions.js';
+import { hunts } from '../src/bugs.js';
+import { nextStep, bookmark, validPlace, destination, predictionSource } from '../src/student-path.js';
 import { today } from '../src/study-bank.js';
 
 test('Home starts with a lesson, ignores empty rows and resumes real work across weeks', () => {
@@ -75,4 +77,18 @@ test('Student navigation groups deep links without renaming course activities', 
   for (const id of ['book', 'studio', 'course', 'fieldwork']) assert.equal(destination(id), 'mission');
   for (const id of ['campus', 'play', 'simulator', 'track']) assert.equal(destination(id), 'arcade');
   for (const id of ['after', 'mistakes', 'revise', 'journey', 'mock']) assert.equal(destination(id), 'paper');
+});
+
+test('Show the referenced program and number each original line for all fourteen repairs', () => {
+  for (const w of [7, 8, 12]) assert.equal(predictionSource(missions[w - 1]), missions[w - 1].starter);
+  for (const hunt of hunts) {
+    const lines = predictionSource(hunt).split('\n');
+    const correct = Number(hunt.predict[1][hunt.predict[2]].split(' ')[1]);
+    const original = hunt.starter.split('\n');
+    assert.deepEqual(
+      lines,
+      original.map((line, i) => i + 1 + ' | ' + line),
+    );
+    assert.notEqual(original[correct - 1], hunt.solution.split('\n')[correct - 1]);
+  }
 });

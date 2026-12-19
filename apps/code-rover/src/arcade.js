@@ -5,7 +5,7 @@ import { garage } from './garage.js';
 import { simulator } from './exam.js';
 
 const $ = id => document.getElementById(id);
-export function arcade({ player, view, select, current, notebook, awards, toolbar, busy, earn, stopCell }) {
+export function arcade({ player, view, select, current, notebook, awards, toolbar, sidebar, busy, earn, stopCell }) {
   const car = landscape($('puzzleArt'));
   const showGarage = garage(player, view);
   const names = ['scramble', 'exam', 'garage'];
@@ -37,14 +37,19 @@ export function arcade({ player, view, select, current, notebook, awards, toolba
     }
   }
   $('stopArcade').onclick = stop;
+  let restoreTools = false;
   const exam = simulator({ execute, stop, earn, lock(active) {
-    if (active) stopCell();
-    $('controls').inert = $('arcadeTabs').inert = active;
-    for (const tab of toolbar.querySelectorAll('[data-view]')) tab.inert = active;
-    $('arcadeTabs').hidden = active;
-    $('xp').hidden = active;
-    if (active) $('xp').after($('examClock'));
-    else $('examTitle').after($('examClock'));
+    if (active) {
+      stopCell();
+      restoreTools = !$('controls').hidden;
+      sidebar(false);
+    } else if (restoreTools) {
+      sidebar(true);
+      restoreTools = false;
+    }
+    // Keep the countdown with its exam title, independently of progress or navigation.
+    $('controls').inert = $('arcadeTabs').inert = toolbar.inert = active;
+    $('arcadeTabs').hidden = toolbar.hidden = active;
   } });
 
   function refresh() {

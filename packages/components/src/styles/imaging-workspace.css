@@ -223,6 +223,9 @@ nd-imaging-brand {
 /* A document can use the whole workspace while its optional tools are closed. */
 .nd-imaging-controls[hidden] ~ .nd-imaging-viewer { grid-column: 1 / -1; }
 .nd-viewer-toolbar.nd-reading-toolbar .nd-view-tab { font-size: 0.94rem; min-width: 44px; min-height: 44px; }
+@media (pointer: coarse) {
+  .nd-imaging-workspace:has(.nd-reading-toolbar) details > summary { min-height: 44px; box-sizing: border-box; }
+}
 
 /* A viewer composed from toolbar + canvas + info + console stacks vertically. */
 .nd-imaging-viewer:has(> .nd-viewer-canvas-wrapper) {

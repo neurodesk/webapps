@@ -239,7 +239,7 @@ export function projectorPage(token) {
       action('fullScreen', 'Full screen', () => {if(document.fullscreenElement)document.exitFullscreen?.();else document.documentElement.requestFullscreen?.().catch(()=>{});}));
     const grid = node('div', '', 'rover-grid');
     const body = node('div', '', 'rover-stack');
-    const join = box(joinImage, node('strong', location.host + ' → Live'), node('strong', s.room, 'rover-title'));
+    const join = box(joinImage, node('strong', location.host + ' → Join class'), node('strong', s.room, 'rover-title'));
     const applyWide=()=>{
       join.hidden=wide;
       root.className=wide?'nd-report-presentation rover-block':'rover-lab rover-block';
