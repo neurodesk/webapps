@@ -10,6 +10,7 @@ import { DIALOG_FORBIDDEN, loadStandalone, validateStandalone } from '../scripts
 import { catalogWorkflowApps, ciWorkflowApps, cpuWorkflowApps, hardwareWorkflowApps, modelWorkflowApps } from '../scripts/desktop/ci-apps.mjs';
 import { prepareWorkflow, workflowApps } from '../scripts/desktop/workflows.mjs';
 import { openStandalone } from '../packages/components/src/ui/renderStandalone.js';
+import { expectedComputeServerHeading } from './standalone-downloads.smoke.mjs';
 import { portableCommand, releasePlatform } from '../scripts/lib/portable-command.mjs';
 import { externalCatalog, nativeReleases, portableSpecs } from '../scripts/lib/native-releases.mjs';
 import { applyScannerReleases, importScannerRelease, loadScannerReleases, scannerEntriesByApp, scannerPlatforms } from '../scripts/lib/scanner-releases.mjs';
@@ -402,6 +403,32 @@ test('histo2mri Standalone shows Docker compute server (optional GPU) and histo2
   const containers = dialog.root.querySelector('#standalone-neurodesk').parentElement;
   assert.match(containers.textContent, /docker pull vnmd\/histo2mri_0\.2\.0:20261216/);
   assert.match(containers.textContent, /curl -fLO https:\/\/neurocontainers\.neurodesk\.workers\.dev\/histo2mri_0\.2\.0_20261216\.simg/);
+  dom.window.close();
+});
+
+test('deployed standalone smoke expects the same compute-server heading that openStandalone renders', async () => {
+  const catalog = await loadStandalone(await loadAppsRegistry());
+  const dom = new JSDOM('<html><body></body></html>');
+  const cases = [
+    ...Object.entries(catalog.apps)
+      .filter(([, app]) => app.computeServer)
+      .map(([id, app]) => [id, app]),
+    ['docker-cpu', {
+      downloads: [],
+      containers: [{ id: 'demo', label: 'Demo', dockerImage: 'vnmd/demo:1', url: 'https://hub.docker.com/r/vnmd/demo' }],
+      computeServer: {
+        name: 'neurodesk-compute',
+        documentation: 'https://github.com/neurodesk/webapps/tree/main/exes/compute-server',
+        tool: 'demo',
+        gpu: 'none',
+      },
+    }],
+  ];
+  for (const [label, app] of cases) {
+    const dialog = openStandalone({ title: label, app, scanners: catalog.scanners }, dom.window.document);
+    assert.equal(dialog.root.querySelector('#standalone-compute')?.textContent, expectedComputeServerHeading(app.computeServer), label);
+    dialog.root.remove();
+  }
   dom.window.close();
 });
 
