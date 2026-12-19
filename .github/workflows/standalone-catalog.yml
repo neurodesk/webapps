@@ -127,6 +127,11 @@ jobs:
           done
           echo "could not push the catalog after 5 attempts" >&2
           exit 1
+      - name: Refresh the signed scanner catalog
+        if: steps.commit.outputs.pushed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api "repos/$GITHUB_REPOSITORY/dispatches" -f event_type=scanner-catalog
       # Only redeploy when this run actually committed a catalog change; deploy-pages.yml's
       # concurrency queue coalesces concurrent runs without dropping the latest main.
       - name: Redeploy the site

@@ -1,0 +1,109 @@
+name: scanner-catalog
+
+# Builds, Ed25519-signs, verifies against registry/scanner-catalog.pub.pem, and publishes
+# scanner-catalog.json + scanner-catalog.json.sig to the rolling `scanner-catalog` GitHub Release.
+# Only CLI archives whose embedded `scanner.json` is present, canonical UTF-8 LF, and matches the
+# archive SHA-256 and identity in registry/standalone.json are included.
+on:
+  schedule:
+    - cron: '17 12 * * *'
+  repository_dispatch:
+    types: [scanner-catalog]
+  workflow_dispatch:
+    inputs:
+      strict:
+        description: Fail if any declared scanner app archive lacks an embedded scanner.json
+        type: boolean
+        default: false
+      publish:
+        description: Upload signed scanner-catalog.json and .sig to the rolling scanner-catalog release
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scanner-catalog
+  cancel-in-progress: false
+
+env:
+  ONNXRUNTIME_NODE_INSTALL: skip
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 22.22.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Generate and verify scanner-catalog.json from released archives
+        id: generate
+        env:
+          STRICT: ${{ inputs.strict && '1' || '0' }}
+        run: |
+          mkdir -p dist/scanner-catalog
+          args=(generate --verify-archives --key-id neurodesk-scanner-2026 --generated-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --out dist/scanner-catalog/scanner-catalog.json)
+          if [ "$STRICT" = "1" ]; then
+            args+=(--strict)
+          fi
+          node scripts/scanner-catalog.mjs "${args[@]}"
+          count=$(node -p "Object.keys(require('./dist/scanner-catalog/scanner-catalog.json').apps || {}).length")
+          echo "app_count=${count}" >> "$GITHUB_OUTPUT"
+          echo "Verified ${count} scanner-compatible apps from released archives"
+      - name: Sign and verify scanner-catalog.json with Ed25519
+        if: steps.generate.outputs.app_count != '0'
+        env:
+          SCANNER_CATALOG_SIGNING_KEY: ${{ secrets.SCANNER_CATALOG_SIGNING_KEY }}
+        run: |
+          node scripts/scanner-catalog.mjs sign \
+            --catalog dist/scanner-catalog/scanner-catalog.json \
+            --key-env SCANNER_CATALOG_SIGNING_KEY \
+            --key-id neurodesk-scanner-2026 \
+            --out dist/scanner-catalog/scanner-catalog.json.sig
+          cp registry/scanner-catalog.pub.pem dist/scanner-catalog/scanner-catalog.pub.pem
+          node scripts/scanner-catalog.mjs verify \
+            --catalog dist/scanner-catalog/scanner-catalog.json \
+            --sig dist/scanner-catalog/scanner-catalog.json.sig \
+            --pub dist/scanner-catalog/scanner-catalog.pub.pem
+          (cd dist/scanner-catalog && sha256sum scanner-catalog.json scanner-catalog.json.sig scanner-catalog.pub.pem > scanner-catalog.sha256)
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: scanner-catalog
+          path: dist/scanner-catalog/
+          retention-days: 14
+      - name: Publish signed catalog to rolling scanner-catalog release
+        if: steps.generate.outputs.app_count != '0' && (github.event_name != 'workflow_dispatch' || inputs.publish)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="scanner-catalog"
+          notes="Signed Neurodesk scanner-console catalog (${{ steps.generate.outputs.app_count }} verified apps, keyId neurodesk-scanner-2026). Verify with registry/scanner-catalog.pub.pem."
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release edit "$tag" --notes "$notes"
+            gh release upload "$tag" \
+              dist/scanner-catalog/scanner-catalog.json \
+              dist/scanner-catalog/scanner-catalog.json.sig \
+              dist/scanner-catalog/scanner-catalog.pub.pem \
+              dist/scanner-catalog/scanner-catalog.sha256 \
+              --clobber
+          else
+            gh release create "$tag" \
+              --target main \
+              --title "Neurodesk Scanner Catalog" \
+              --notes "$notes" \
+              dist/scanner-catalog/scanner-catalog.json \
+              dist/scanner-catalog/scanner-catalog.json.sig \
+              dist/scanner-catalog/scanner-catalog.pub.pem \
+              dist/scanner-catalog/scanner-catalog.sha256
+          fi

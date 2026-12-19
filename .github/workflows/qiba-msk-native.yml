@@ -1,0 +1,163 @@
+name: qiba-msk-native
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+    paths:
+      - '.github/actions/windows-signing/**'
+      - 'scripts/windows-signing.ps1'
+      - 'scripts/lib/windows_signing.py'
+      - 'scripts/lib/linux_abi.py'
+      - '.github/workflows/qiba-msk-native.yml'
+      - 'exes/qiba-msk/**'
+  push:
+    branches: [main]
+    paths:
+      - '.github/actions/windows-signing/**'
+      - 'scripts/windows-signing.ps1'
+      - 'scripts/lib/windows_signing.py'
+      - 'scripts/lib/linux_abi.py'
+      - '.github/workflows/qiba-msk-native.yml'
+      - 'exes/qiba-msk/**'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Create or update the qiba-msk-v<version> GitHub Release with verified portable archives
+        type: boolean
+        default: false
+
+concurrency:
+  group: qiba-msk-native-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  WINDOWS_SIGNING_ENABLED: ${{ github.event_name != 'pull_request' && vars.WINDOWS_SIGNING_ENABLED || 'false' }}
+  AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+  AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+  AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+  AZURE_ARTIFACT_SIGNING_ENDPOINT: ${{ vars.AZURE_ARTIFACT_SIGNING_ENDPOINT }}
+  AZURE_ARTIFACT_SIGNING_ACCOUNT: ${{ vars.AZURE_ARTIFACT_SIGNING_ACCOUNT }}
+  AZURE_ARTIFACT_SIGNING_PROFILE: ${{ vars.AZURE_ARTIFACT_SIGNING_PROFILE }}
+
+jobs:
+  # Release bookkeeping (changelogs, version bumps) runs this workflow neither
+  # for a pull request nor for a push to main (scripts/lib/workflow-gate.mjs).
+  gate:
+    if: (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft'))
+    uses: ./.github/workflows/pr-gate.yml
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    with:
+      workflow: qiba-msk-native
+
+  portable:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    name: ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            platform: linux-x64
+          - os: windows-latest
+            platform: windows-x64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/windows-signing
+        if: runner.os == 'Windows'
+        with:
+          enabled: ${{ github.event_name != 'pull_request' && vars.WINDOWS_SIGNING_ENABLED || 'false' }}
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          endpoint: ${{ vars.AZURE_ARTIFACT_SIGNING_ENDPOINT }}
+          account: ${{ vars.AZURE_ARTIFACT_SIGNING_ACCOUNT }}
+          profile: ${{ vars.AZURE_ARTIFACT_SIGNING_PROFILE }}
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+        with:
+          components: clippy, rustfmt
+      - name: Check formatting, lint and tests
+        working-directory: exes/qiba-msk
+        shell: bash
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+          cargo build --locked --release
+          py=$(command -v python3 || command -v python)
+          "$py" scripts/test_portable_release.py
+      - name: Package and verify portable archive
+        working-directory: exes/qiba-msk
+        shell: bash
+        run: |
+          py=$(command -v python3 || command -v python)
+          "$py" scripts/portable_release.py package ${{ matrix.platform }}
+          "$py" scripts/portable_release.py verify ${{ matrix.platform }}
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: qiba-msk-${{ matrix.platform }}-archive
+          path: |
+            exes/qiba-msk/dist/qiba-msk-*-${{ matrix.platform }}.zip
+            exes/qiba-msk/dist/qiba-msk-*-${{ matrix.platform }}.zip.sha256
+            exes/qiba-msk/dist/qiba-msk-*-${{ matrix.platform }}.zip.validation.txt
+            exes/qiba-msk/dist/qiba-msk-*-${{ matrix.platform }}.tar.gz
+            exes/qiba-msk/dist/qiba-msk-*-${{ matrix.platform }}.tar.gz.sha256
+            exes/qiba-msk/dist/qiba-msk-*-${{ matrix.platform }}.tar.gz.validation.txt
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    needs: [portable]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          pattern: qiba-msk-*-x64-archive
+          path: exes/qiba-msk/dist/portable
+          merge-multiple: true
+      - name: Verify checksums and Windows signature policy
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' exes/qiba-msk/Cargo.toml)
+          for asset in "qiba-msk-$version-linux-x64.tar.gz" "qiba-msk-$version-windows-x64.zip"; do
+            test -f "exes/qiba-msk/dist/portable/$asset"
+            test -f "exes/qiba-msk/dist/portable/$asset.sha256"
+            test -f "exes/qiba-msk/dist/portable/$asset.validation.txt"
+            (cd exes/qiba-msk/dist/portable && sha256sum -c "$asset.sha256")
+          done
+          python3 scripts/lib/windows_signing.py verify "exes/qiba-msk/dist/portable/qiba-msk-$version-windows-x64.zip"
+      - name: Create or update qiba-msk GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' exes/qiba-msk/Cargo.toml)
+          tag="qiba-msk-v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" exes/qiba-msk/dist/portable/* --clobber
+          else
+            gh release create "$tag" \
+              --target "$GITHUB_SHA" \
+              --title "qiba-msk v$version" \
+              --generate-notes \
+              exes/qiba-msk/dist/portable/*
+          fi
