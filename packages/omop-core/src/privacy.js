@@ -122,3 +122,13 @@ export function daysBetween(startUtcMs, endUtcMs) {
   if (startUtcMs === null || endUtcMs === null) return null;
   return Math.round((endUtcMs - startUtcMs) / 86_400_000);
 }
+
+const RAW_INTEGER_COL_RE = /^(?:.*_id|id|year|yob|year_of_birth|birth_year|stratum_1)$/i;
+
+export function formatOmopTableCell(value, header) {
+  if (typeof value === 'number') {
+    const rawInt = RAW_INTEGER_COL_RE.test(String(header ?? '').trim()) && Number.isInteger(value);
+    return rawInt ? String(value) : formatNumber(value);
+  }
+  return value === null || value === undefined || value === '' ? '—' : String(value);
+}

@@ -23,5 +23,26 @@
         "bytes": 6861852
       }
     ]
+  },
+  {
+    "id": "gibleed-cohort-diagnostics-bundle",
+    "label": "OHDSI CohortDiagnostics CSV · Precomputed bundle",
+    "description": "Precomputed OHDSI CohortDiagnostics CSV tables (cohort_count.csv, incidence_rate.csv and cohort_overlap.csv) for in-observation Celecoxib (1,800), Diclofenac (830) and GI Hemorrhage (479) cohorts derived from Eunomia GiBleed (Apache-2.0).",
+    "expectedResult": "Imports 36 CohortDiagnostics summary rows (3 cohort counts, 30 age/sex incidence strata and 3 pairwise overlap comparisons).",
+    "license": "Apache-2.0",
+    "automation": {
+      "parameters": {
+        "minCellCount": 5
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "gibleed_cohort_diagnostics_bundle.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/02806917f13d90b140d2d5a7e8e0c60399a47a39/omop/clinical-examples-v4/gibleed_cohort_diagnostics_bundle.zip",
+        "sha256": "b263a27037b08723d9caf2d19045a68ad8f02a98a28077cf4d03f7fe34d0d2b9",
+        "bytes": 1180
+      }
+    ]
   }
 ]

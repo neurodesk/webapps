@@ -223,7 +223,7 @@ export function buildPatientTimeline(bundle, {
     transferCsv: toCsv(headers, allRows, { spreadsheetSafe: false }),
     stats: {
       'Gender': genderLabel,
-      'Birth Year': birthYear ?? '—',
+      'Birth Year': birthYear !== null ? String(birthYear) : '—',
       'Age at Index': ageAtIndex !== null ? `${ageAtIndex} y` : '—',
       'Index Date': indexMs !== null ? formatIsoDate(indexMs) : '—',
       'Clinical Events': events.length,

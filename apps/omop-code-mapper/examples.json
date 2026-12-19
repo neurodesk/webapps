@@ -1,14 +1,14 @@
 [
   {
     "id": "mimic-iv-demo-lab-codes",
-    "label": "MIMIC-IV Clinical Demo v2.2 · Hospital lab codes to LOINC",
-    "description": "Maps 498 local hospital lab codes (d_labitems + observed frequencies from PhysioNet MIMIC-IV Demo v2.2, ODbL 1.0) against OHDSI Eunomia OMOP LOINC concepts (Apache-2.0) via TF-IDF lexical ranking.",
-    "expectedResult": "Produces a Usagi-style review queue of suggested, needs-review and unmapped hospital lab codes and exports a draft source_to_concept_map.csv.",
+    "label": "MIMIC-IV Clinical Demo v2.2 · Hospital lab codes to OMOP",
+    "description": "Maps 498 local hospital lab codes (d_labitems + observed frequencies from PhysioNet MIMIC-IV Demo v2.2, ODbL-1.0) against combined PhysioNet MIMIC-IV Demo OMOP v0.9 and OHDSI Eunomia standard Measurement concepts via TF-IDF lexical ranking.",
+    "expectedResult": "Produces a Usagi-style review queue (46 suggested, 72 needs-review, 380 unmapped at min cell 5) and exports a draft source_to_concept_map.csv.",
     "license": "ODbL-1.0 / Apache-2.0",
     "automation": {
       "parameters": {
         "domain": "Measurement",
-        "minScore": 0.6,
+        "minScore": 0.55,
         "unmappedOnly": false,
         "sourceVocabularyId": "MIMIC_LAB"
       }
@@ -16,10 +16,10 @@
     "files": [
       {
         "role": "dataset",
-        "name": "mimic_iv_demo_lab_codes.zip",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bfc6742372b707ed1edd59dd03dc1394cbf75c9f/omop/clinical-examples-v1/mimic_iv_demo_lab_codes.zip",
-        "sha256": "58be3130e47d6cb049143f9f2ef46e477a3507ba638dcf41eb6dbae9292aab0a",
-        "bytes": 25283
+        "name": "mimic_iv_demo_lab_codes_expanded.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/02806917f13d90b140d2d5a7e8e0c60399a47a39/omop/clinical-examples-v4/mimic_iv_demo_lab_codes_expanded.zip",
+        "sha256": "452d1046035088a3ee2c018d7e271c1422ebbf350219e6d6d01b614e7e0ca888",
+        "bytes": 19590
       }
     ]
   },

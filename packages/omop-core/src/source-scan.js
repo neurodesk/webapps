@@ -20,7 +20,8 @@ const IDENTIFIER_COL_RE = /(?:^id$|_id$|person_source_value|mrn|ssn|email|phone|
 const OMOP_TABLE_HINTS = [
   { pattern: /(?:patient|person|demo|subject)/i, target: 'person' },
   { pattern: /(?:obs.*period|enroll|eligib|member)/i, target: 'observation_period' },
-  { pattern: /(?:visit|encounter|admit|inpatient|outpatient)/i, target: 'visit_occurrence' },
+  { pattern: /(?:icustay|icu_stay|visit_detail|ward_stay)/i, target: 'visit_detail' },
+  { pattern: /(?:visit|encounter|admit|admission|admiss|inpatient|outpatient)/i, target: 'visit_occurrence' },
   { pattern: /(?:cond|diag|icd|problem|disease)/i, target: 'condition_occurrence' },
   { pattern: /(?:drug|med|rx|prescrip|dispens|pharm)/i, target: 'drug_exposure' },
   { pattern: /(?:proc|cpt|surg|oper)/i, target: 'procedure_occurrence' },

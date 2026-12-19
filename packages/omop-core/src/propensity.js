@@ -236,7 +236,30 @@ export function weightedSmd(tVals, tW, cVals, cW, isBinary = false) {
 }
 
 /**
- * Greedy nearest-neighbor 1:k caliper matching on logit(PS) without replacement (Austin 2011).
+ * Deterministic Fisher-Yates shuffle (Mulberry32) so caliper matching order never systematically
+ * depletes one tail of the propensity-score distribution when arms differ in size.
+ */
+function deterministicShuffle(items, seed) {
+  const arr = items.slice();
+  let state = (seed >>> 0) || 1;
+  for (let i = arr.length - 1; i > 0; i -= 1) {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    const rand = ((t ^ (t >>> 14)) >>> 0) / 0x100000000;
+    const j = Math.floor(rand * (i + 1));
+    const tmp = arr[i];
+    arr[i] = arr[j];
+    arr[j] = tmp;
+  }
+  return arr;
+}
+
+/**
+ * Nearest-neighbor 1:k caliper matching on logit(PS) without replacement (Austin 2011).
+ * For 1:1 matching when controls are scarcer than targets, iterates the shuffled smaller arm
+ * so every matched pair achieves minimal PS distance across the full common support.
+ * For 1:k (k > 1) matching, uses round-robin passes over deterministically shuffled targets.
  */
 function greedyCaliperMatch(y, logitPs, { ratio = 1, caliperSd = 0.2 } = {}) {
   const n = logitPs.length;
@@ -247,22 +270,55 @@ function greedyCaliperMatch(y, logitPs, { ratio = 1, caliperSd = 0.2 } = {}) {
   const targets = [];
   const controls = [];
   for (let i = 0; i < n; i += 1) {
-    if (y[i] === 1) targets.push({ idx: i, lp: logitPs[i] });
+    if (y[i] === 1) targets.push({ idx: i, lp: logitPs[i], used: false });
     else controls.push({ idx: i, lp: logitPs[i], used: false });
   }
-  // Deterministic ordering by logit(PS) then original index
-  targets.sort((a, b) => a.lp - b.lp || a.idx - b.idx);
-  controls.sort((a, b) => a.lp - b.lp || a.idx - b.idx);
 
+  const seed = ((n * 2654435761) ^ (targets.length * 40503) ^ (controls.length * 12289)) >>> 0;
   const weights = new Float64Array(n);
   const stratum = new Int32Array(n);
   let matchedTargets = 0;
   let matchedControls = 0;
   let pairId = 1;
 
-  for (const t of targets) {
-    const chosen = [];
-    for (let k = 0; k < ratio; k += 1) {
+  let reverseMatched = false;
+  if (ratio === 1 && controls.length < targets.length) {
+    // 1:1 symmetric matching from the smaller comparator arm (analogous to CohortMethod allowReverseMatch)
+    // eliminates PS-tail depletion on asymmetric cohorts.
+    reverseMatched = true;
+    const orderedControls = deterministicShuffle(controls, seed);
+    for (const c of orderedControls) {
+      let bestIdx = -1;
+      let bestDist = caliper + 1e-12;
+      for (let j = 0; j < targets.length; j += 1) {
+        if (targets[j].used) continue;
+        const dist = Math.abs(targets[j].lp - c.lp);
+        if (dist <= caliper && dist < bestDist) {
+          bestDist = dist;
+          bestIdx = j;
+        }
+      }
+      if (bestIdx < 0) continue;
+      targets[bestIdx].used = true;
+      matchedTargets += 1;
+      matchedControls += 1;
+      weights[targets[bestIdx].idx] = 1;
+      weights[c.idx] = 1;
+      stratum[targets[bestIdx].idx] = pairId;
+      stratum[c.idx] = pairId;
+      pairId += 1;
+    }
+    return { weights, stratum, caliper, matchedTargets, matchedControls, reverseMatched };
+  }
+
+  const orderedTargets = deterministicShuffle(targets, seed);
+  const chosenByTarget = orderedTargets.map(() => []);
+
+  // Round-robin passes so every target gets its closest 1st match before any target claims 2nd..kth
+  for (let pass = 0; pass < ratio; pass += 1) {
+    for (let ti = 0; ti < orderedTargets.length; ti += 1) {
+      const t = orderedTargets[ti];
+      if (pass > 0 && chosenByTarget[ti].length < pass) continue;
       let bestIdx = -1;
       let bestDist = caliper + 1e-12;
       for (let j = 0; j < controls.length; j += 1) {
@@ -273,24 +329,28 @@ function greedyCaliperMatch(y, logitPs, { ratio = 1, caliperSd = 0.2 } = {}) {
           bestIdx = j;
         }
       }
-      if (bestIdx < 0) break;
+      if (bestIdx < 0) continue;
       controls[bestIdx].used = true;
-      chosen.push(controls[bestIdx].idx);
-    }
-    if (chosen.length > 0) {
-      matchedTargets += 1;
-      matchedControls += chosen.length;
-      weights[t.idx] = 1;
-      stratum[t.idx] = pairId;
-      const ctrlW = 1 / chosen.length;
-      for (const cIdx of chosen) {
-        weights[cIdx] = ctrlW;
-        stratum[cIdx] = pairId;
-      }
-      pairId += 1;
+      chosenByTarget[ti].push(controls[bestIdx].idx);
     }
   }
-  return { weights, stratum, caliper, matchedTargets, matchedControls };
+
+  for (let ti = 0; ti < orderedTargets.length; ti += 1) {
+    const chosen = chosenByTarget[ti];
+    if (!chosen.length) continue;
+    const t = orderedTargets[ti];
+    matchedTargets += 1;
+    matchedControls += chosen.length;
+    weights[t.idx] = 1;
+    stratum[t.idx] = pairId;
+    const ctrlW = 1 / chosen.length;
+    for (const cIdx of chosen) {
+      weights[cIdx] = ctrlW;
+      stratum[cIdx] = pairId;
+    }
+    pairId += 1;
+  }
+  return { weights, stratum, caliper, matchedTargets, matchedControls, reverseMatched };
 }
 
 /**
@@ -451,6 +511,7 @@ export function runPropensityBalance(bundle, params = {}) {
   let weights = new Float64Array(n);
   let matchStratum = new Int32Array(n);
   let caliperUsed = null;
+  let reverseMatched = false;
   let methodLabel = '';
 
   if (method === 'match_1_to_1' || method === 'match_1_to_k') {
@@ -459,6 +520,7 @@ export function runPropensityBalance(bundle, params = {}) {
     weights = res.weights;
     matchStratum = res.stratum;
     caliperUsed = Number(res.caliper.toFixed(4));
+    reverseMatched = Boolean(res.reverseMatched);
     methodLabel = `1:${ratio} Caliper Match`;
   } else if (method === 'iptw_att') {
     methodLabel = 'IPTW (ATT)';
@@ -617,6 +679,7 @@ export function runPropensityBalance(bundle, params = {}) {
       auc: armsSuppressed ? null : auc,
       equipoisePct: armsSuppressed ? null : equipoisePct,
       caliperUsed,
+      reverseMatched,
       retainedTarget: suppressSmallCell(retainedT, minCellCount),
       retainedComparator: suppressSmallCell(retainedC, minCellCount),
       essTarget: armsSuppressed ? null : Number(essT.toFixed(1)),
@@ -634,6 +697,6 @@ export function runPropensityBalance(bundle, params = {}) {
           items: loveItems,
         }
       : null,
-    note: `Fitted L2 logistic PS model across ${activeCovs.length} covariates (${converged ? 'converged' : 'max iterations reached'}; AUC ${armsSuppressed ? '—' : auc}, equipoise ${armsSuppressed ? '—' : `${equipoisePct}%`}). Send the adjusted CSV to Survival Analysis or Logistic Regression via Open in another webapp.`,
+    note: `Fitted L2 logistic PS model across ${activeCovs.length} covariates (${converged ? 'converged' : 'max iterations reached'}; AUC ${armsSuppressed ? '—' : auc}, equipoise ${armsSuppressed ? '—' : `${equipoisePct}%`}).${reverseMatched ? ' Because the comparator arm is smaller than the target arm, 1:1 caliper matching anchored on the smaller comparator arm (CohortMethod allowReverseMatch style; common-support ATC estimand).' : ''} Send the adjusted CSV to Survival Analysis or Logistic Regression via Open in another webapp.`,
   };
 }

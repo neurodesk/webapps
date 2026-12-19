@@ -1,14 +1,25 @@
 import { tableAccessor } from './loader.js';
 import { toCsv } from './privacy.js';
 
-function parseConceptIdList(text) {
+function parseConceptIdList(text, fieldLabel = 'Concept IDs') {
   if (!text) return [];
+  const raw = String(text).trim();
+  if (!raw) return [];
   const ids = [];
-  for (const part of String(text).split(/[\s,;]+/)) {
+  const invalid = [];
+  for (const part of raw.split(/[\s,;]+/)) {
     const trimmed = part.trim();
     if (!trimmed) continue;
+    if (!/^\d+$/.test(trimmed)) {
+      invalid.push(trimmed);
+      continue;
+    }
     const n = Number(trimmed);
-    if (Number.isInteger(n) && n >= 0) ids.push(n);
+    if (Number.isSafeInteger(n) && n >= 0) ids.push(n);
+    else invalid.push(trimmed);
+  }
+  if (invalid.length) {
+    throw new Error(`${fieldLabel} must contain numeric concept IDs only (invalid: ${invalid.slice(0, 5).join(', ')}). Use Search text for keyword queries.`);
   }
   return [...new Set(ids)];
 }
@@ -140,8 +151,8 @@ export function exploreVocabulary(bundle, {
     }
   }
 
-  const seeds = parseConceptIdList(seedConceptIds);
-  const excludes = parseConceptIdList(excludeConceptIds);
+  const seeds = parseConceptIdList(seedConceptIds, 'Seed concept IDs');
+  const excludes = parseConceptIdList(excludeConceptIds, 'Exclude concept IDs');
   const expressionItems = [];
   const warnings = [];
   const mode = (seeds.length > 0 || importedSet) ? 'concept-set' : 'search';
@@ -150,8 +161,15 @@ export function exploreVocabulary(bundle, {
     if (importedSet) {
       warnings.push(`Loaded Concept Set JSON "${importedSet.name}" was ignored because Seed concept IDs were provided. Clear Seed concept IDs to resolve the JSON.`);
     }
+    const missingSeeds = [];
+    let validSeedCount = 0;
     for (const id of seeds) {
       const c = byId.get(id);
+      if (byId.size > 0 && !c) {
+        missingSeeds.push(id);
+        continue;
+      }
+      validSeedCount += 1;
       expressionItems.push({
         concept: {
           CONCEPT_ID: id,
@@ -167,8 +185,18 @@ export function exploreVocabulary(bundle, {
         includeMapped: Boolean(includeMapped),
       });
     }
+    if (missingSeeds.length) {
+      warnings.push(`Seed concept ID(s) not found in loaded concept table: ${missingSeeds.join(', ')}.`);
+      if (validSeedCount === 0) {
+        throw new Error(`None of the requested seed concept ID(s) (${missingSeeds.join(', ')}) exist in the loaded concept table.`);
+      }
+    }
     for (const id of excludes) {
       const c = byId.get(id);
+      if (byId.size > 0 && !c) {
+        warnings.push(`Excluded concept ID ${id} was not found in loaded concept table.`);
+        continue;
+      }
       expressionItems.push({
         concept: {
           CONCEPT_ID: id,

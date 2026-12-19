@@ -14312,6 +14312,12 @@
         "sha256": "456cbf60024dddab17a2ff68f4001872200cf3a24c32cb5ce2db79b52ef20a48",
         "bytes": 2717412,
         "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/02806917f13d90b140d2d5a7e8e0c60399a47a39/omop/clinical-examples-v4/mimic_iv_demo_dqd_results.zip",
+        "sha256": "f663cf7139709fc9185b74a62e0131bf897e42935b0f820d296d38681c6022f6",
+        "bytes": 215254,
+        "kind": "example"
       }
     ],
     "omop-vocab": [
@@ -14476,9 +14482,9 @@
         "kind": "example"
       },
       {
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bfc6742372b707ed1edd59dd03dc1394cbf75c9f/omop/clinical-examples-v1/mimic_iv_demo_lab_codes.zip",
-        "sha256": "58be3130e47d6cb049143f9f2ef46e477a3507ba638dcf41eb6dbae9292aab0a",
-        "bytes": 25283,
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/02806917f13d90b140d2d5a7e8e0c60399a47a39/omop/clinical-examples-v4/mimic_iv_demo_lab_codes_expanded.zip",
+        "sha256": "452d1046035088a3ee2c018d7e271c1422ebbf350219e6d6d01b614e7e0ca888",
+        "bytes": 19590,
         "kind": "example"
       }
     ],
@@ -14506,6 +14512,12 @@
         "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
         "bytes": 6861852,
         "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/02806917f13d90b140d2d5a7e8e0c60399a47a39/omop/clinical-examples-v4/gibleed_achilles_precomputed.zip",
+        "sha256": "c2c9a30003f9718a406604dc178447cf85293484579ab7de809bbc4acaaa9958",
+        "bytes": 13197,
+        "kind": "example"
       }
     ],
     "omop-cohort-diagnostics": [
@@ -14531,6 +14543,12 @@
         "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
         "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
         "bytes": 6861852,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/02806917f13d90b140d2d5a7e8e0c60399a47a39/omop/clinical-examples-v4/gibleed_cohort_diagnostics_bundle.zip",
+        "sha256": "b263a27037b08723d9caf2d19045a68ad8f02a98a28077cf4d03f7fe34d0d2b9",
+        "bytes": 1180,
         "kind": "example"
       }
     ],

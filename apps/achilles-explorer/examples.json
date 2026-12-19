@@ -21,5 +21,27 @@
         "bytes": 6861852
       }
     ]
+  },
+  {
+    "id": "gibleed-achilles-precomputed",
+    "label": "OHDSI Achilles CSV · Precomputed achilles_results bundle",
+    "description": "Precomputed OHDSI achilles_results.csv and achilles_results_dist.csv tables derived from Eunomia GiBleed (Apache-2.0) exercising precomputed Achilles CSV import mode.",
+    "expectedResult": "Loads 301 precomputed achilles_results rows across 10 unique Achilles analysis IDs (2,694 persons) with distribution quantiles and complementary small-cell suppression.",
+    "license": "Apache-2.0",
+    "automation": {
+      "parameters": {
+        "topN": 12,
+        "minCellCount": 5
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "gibleed_achilles_precomputed.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/02806917f13d90b140d2d5a7e8e0c60399a47a39/omop/clinical-examples-v4/gibleed_achilles_precomputed.zip",
+        "sha256": "c2c9a30003f9718a406604dc178447cf85293484579ab7de809bbc4acaaa9958",
+        "bytes": 13197
+      }
+    ]
   }
 ]
