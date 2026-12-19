@@ -2257,35 +2257,35 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "1.4.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/deface-v1.4.20261119/deface-1.4.20261119-linux-x64.tar.gz",
-          "sha256": "24572d44271aada75ab638d085024792a0dc26e96ef1e22d6a9152435f07b123",
-          "bytes": 83774011,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/deface-v1.4.20261119/deface-1.4.20261119-linux-x64.tar.gz.validation.txt",
+          "version": "1.6.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/deface-v1.6.20261219/deface-1.6.20261219-linux-x64.tar.gz",
+          "sha256": "d424fce33506200332dfe2981553d56e175830ddcd8f1a2838470050a1a0b1fe",
+          "bytes": 90416750,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/deface-v1.6.20261219/deface-1.6.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf deface-1.4.20261119-linux-x64.tar.gz\n./deface-1.4.20261119-linux-x64/deface head.nii.gz results"
+          "command": "tar -xzf deface-1.6.20261219-linux-x64.tar.gz\n./deface-1.6.20261219-linux-x64/deface head.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "1.4.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/deface-v1.4.20261119/deface-1.4.20261119-macos-arm64.pkg",
-          "sha256": "e83a952e456d1429554863b26c2743faf7b98cab278e87dfcbb658e59aab8d58",
-          "bytes": 77449907,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/deface-v1.4.20261119/deface-1.4.20261119-macos-arm64.pkg.validation.txt",
+          "version": "1.6.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/deface-v1.6.20261219/deface-1.6.20261219-macos-arm64.pkg",
+          "sha256": "53e6d280ffb715d23303aeb87724f92b1addcc713cafc20fc10d078459b9c743",
+          "bytes": 84241204,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/deface-v1.6.20261219/deface-1.6.20261219-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg deface-1.4.20261119-macos-arm64.pkg -target /\ndeface self-check\ndeface head.nii.gz results"
+          "command": "sudo installer -pkg deface-1.6.20261219-macos-arm64.pkg -target /\ndeface self-check\ndeface head.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "1.4.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/deface-v1.4.20261119/deface-1.4.20261119-windows-x64.zip",
-          "sha256": "c4509c4dd7f5ee268e193630b7ddeb1c1145e868f0cb80935ec73548d20fe84e",
-          "bytes": 75400042,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/deface-v1.4.20261119/deface-1.4.20261119-windows-x64.zip.validation.txt",
+          "version": "1.6.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/deface-v1.6.20261219/deface-1.6.20261219-windows-x64.zip",
+          "sha256": "c0df001daf48d913cf5e22a481d7972a0a370c90746c71db7229238ee0a2db1e",
+          "bytes": 82517494,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/deface-v1.6.20261219/deface-1.6.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\deface-1.4.20261119-windows-x64.zip -DestinationPath .\n.\\deface-1.4.20261119-windows-x64\\deface.exe head.nii.gz results"
+          "command": "Expand-Archive -Path .\\deface-1.6.20261219-windows-x64.zip -DestinationPath .\n.\\deface-1.6.20261219-windows-x64\\deface.exe head.nii.gz results"
         }
       ],
       "containers": []
