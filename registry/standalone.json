@@ -6473,6 +6473,13 @@
       "assets": [],
       "downloads": [],
       "containers": []
+    },
+    "pc-flow": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
     }
   },
   "scanners": {

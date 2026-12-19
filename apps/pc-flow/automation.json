@@ -1,0 +1,153 @@
+{
+  "schemaVersion": 2,
+  "app": "pc-flow",
+  "title": "PC-MRI Flow Quantification",
+  "description": "2D cine phase-contrast MRI blood and CSF flow analysis",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Quantify PC-MRI flow",
+      "description": "Quantify blood or CSF flow from single-slice 2D cine phase-contrast MRI with explicit phase decoding, magnitude-weighted static-tissue polynomial background correction, 2D plus temporal aliasing unwrapping, dynamic 4D or static 3D ROI analysis, and sign-separated multi-vessel auto-detection.",
+      "mode": "batch",
+      "inputs": {
+        "phase": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti"
+          ],
+          "description": "4D single-slice phase-contrast velocity or phase NIfTI/DICOM series (X x Y x 1 x frames)",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "magnitude": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Optional 4D modulus/magnitude cine series (required for background correction, unwrapping, and auto-detection)",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "mask": {
+          "source": "files",
+          "type": "neuro:label-map",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Optional 3D static or 4D dynamic integer vessel lumen ROI mask (NIfTI)",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "phaseEncoding": {
+          "type": "string",
+          "enum": [
+            "cm_s",
+            "radians",
+            "siemens_signed_4096",
+            "siemens_signed_2048",
+            "siemens_unsigned_4096"
+          ],
+          "default": "cm_s",
+          "description": "Explicit phase-to-velocity encoding convention"
+        },
+        "vencCmS": {
+          "type": "string",
+          "default": "",
+          "description": "Velocity encoding limit (VENC) in cm/s"
+        },
+        "backgroundOrder": {
+          "type": "string",
+          "enum": [
+            "none",
+            "constant",
+            "linear",
+            "quadratic"
+          ],
+          "default": "linear",
+          "description": "Static-tissue 2D polynomial background phase-offset correction order"
+        },
+        "unwrapAliasing": {
+          "type": "string",
+          "enum": [
+            "off",
+            "on"
+          ],
+          "default": "off",
+          "description": "Enable 2D plus temporal phase aliasing unwrapping"
+        },
+        "rrIntervalMs": {
+          "type": "number",
+          "default": 1000,
+          "minimum": 100,
+          "maximum": 5000,
+          "description": "Assumed cardiac RR interval in milliseconds for stroke volume integration"
+        },
+        "vesselThresholdPct": {
+          "type": "number",
+          "default": 15,
+          "minimum": 5,
+          "maximum": 80,
+          "description": "Minimum temporal RMS velocity (% of VENC) for automatic vessel detection"
+        },
+        "minVesselAreaMm2": {
+          "type": "number",
+          "default": 4,
+          "minimum": 0.5,
+          "maximum": 500,
+          "description": "Minimum connected vessel lumen area in mm^2 for automatic detection"
+        }
+      },
+      "artifacts": {
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "waveforms": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "mean_velocity": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "peak_speed": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "background_offset": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "lumen_mask": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

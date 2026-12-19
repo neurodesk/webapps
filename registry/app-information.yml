@@ -7565,3 +7565,46 @@ apps:
         reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
         doi: 10.1016/j.jneumeth.2016.03.001
         code: https://github.com/rordenlab/dcm2niix
+
+  pc-flow:
+    about:
+      - "PC-MRI Flow Quantification measures blood and CSF flow from single-slice 2D cine phase-contrast MRI in the browser. It supports explicit phase-to-velocity decoding (cm/s, radians, Siemens signed ±4096 / ±2048, and unsigned 0–4095 without automatic unit guessing), magnitude-weighted static-tissue 2D polynomial background phase-offset correction (constant, linear, or quadratic) with steady-flow exclusion and ROI prediction-SE fallback guards, 2D plus temporal phase aliasing unwrapping with periodic loop-closure checks, and dynamic 4D ROI, static 3D multi-label ROI, or sign-separated multi-vessel auto-detection."
+      - "Outputs include per-vessel mean flow (mL/min), mean lumen area (mm²), periodic stroke volumes (net, positive, negative, and bidirectional fraction), both flow-weighted and frame-mean velocities, directional peak velocities, Gosling flow pulsatility index (PI), flow resistive index (RI), per-frame cardiac waveforms, and NIfTI velocity, peak-speed, background-offset, and lumen-mask maps. Stroke volumes assume the entered RR interval (default 1000 ms = 60 bpm) when heart rate is not coded in NIfTI headers. Outputs are for research use only and not for clinical diagnosis."
+    packages:
+      - { name: "@neurodesk/pc-flow", url: "https://github.com/neurodesk/webapps/tree/main/packages/pc-flow", role: "2D cine PC-MRI velocity decoding, static-tissue polynomial background correction, 2D+temporal unwrapping, sign-separated vessel detection, and flow quantification engine" }
+      - { name: "Neurodesk Analysis Workspace", url: "https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace", role: "shared slice viewer, NIfTI/DICOM I/O, and analysis workspace shell" }
+      - { name: "dcm2niix (WebAssembly)", url: "https://github.com/rordenlab/dcm2niix", role: "in-browser DICOM to NIfTI conversion" }
+    citations:
+      - group: Phase-contrast MRI physics and background correction
+        title: Three-Direction Phase-Contrast MR Velocity Encoding
+        reference: "Pelc NJ, Bernstein MA, Shimakawa A, Glover GH. Encoding strategies for three-direction phase-contrast MR imaging of flow. Journal of Magnetic Resonance Imaging. 1991;1(4):405–413."
+        doi: 10.1002/jmri.1880010404
+      - group: Phase-contrast MRI physics and background correction
+        title: Static-Tissue Background Velocity Offset Correction
+        reference: "Walker PG, Cranney GB, Scheidegger MB, Waseleski G, Pohost GM, Yoganathan AP. Semiautomated method for noise reduction and background phase error correction in MR phase velocity data. Journal of Magnetic Resonance Imaging. 1993;3(3):521–530."
+        doi: 10.1002/jmri.1880030315
+      - group: Phase-contrast MRI physics and background correction
+        title: Temporal Phase Unwrapping for Cine Phase-Contrast MRI
+        reference: "Xiang QS. Temporal phase unwrapping for CINE velocity imaging. Journal of Magnetic Resonance Imaging. 1995;5(5):529–534."
+        doi: 10.1002/jmri.1880050509
+      - group: Phase-contrast MRI physics and background correction
+        title: Multicenter Velocity Offset Error Study
+        reference: "Gatehouse PD, Rolf MP, Graves MJ, et al. Flow measurement by cardiovascular magnetic resonance: a multi-centre multi-vendor study of background phase offset errors that can compromise the accuracy of derived regurgitant or shunt flow measurements. Journal of Cardiovascular Magnetic Resonance. 2010;12(1):5."
+        doi: 10.1186/1532-429X-12-5
+      - group: Phase-contrast MRI physics and background correction
+        title: 4D Flow Cardiovascular Magnetic Resonance Consensus Statement
+        reference: "Dyverfeldt P, Bissell M, Barker AJ, et al. 4D flow cardiovascular magnetic resonance consensus statement. Journal of Cardiovascular Magnetic Resonance. 2015;17(1):72."
+        doi: 10.1186/s12968-015-0174-5
+      - group: Hemodynamic indices
+        title: Gosling Pulsatility Index (with Pourcelot Resistive Index)
+        reference: "Gosling RG, King DH. Arterial assessment by Doppler-shift ultrasound. Proceedings of the Royal Society of Medicine. 1974;67(6 Pt 1):447–449. (Flow Resistive Index follows Pourcelot L. INSERM. 1974;34:213–240.)"
+        doi: 10.1177/00359157740676P113
+      - group: Example dataset
+        title: PCMCalculator 3-T Neck 2D Cine Phase-Contrast MRI Dataset (MIT)
+        reference: "Vestergaard MB. MarkVestergaard/PCMCalculator (source commit 4e47bff20d0a7818a7d0402bf2b54ac148a57ab8; Zenodo concept archive)."
+        doi: 10.5281/zenodo.18712355
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix

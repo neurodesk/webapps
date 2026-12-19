@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PC-MRI Flow Quantification — Neurodesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Inputs</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <div class="nd-field">
+            <label for="phaseInput">Phase-contrast velocity / phase (4D NIfTI)</label>
+            <div id="phaseSlot"></div>
+            <p class="nd-file-info" id="phaseFiles" hidden></p>
+            <button id="phaseClear" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear phase</button>
+          </div>
+          <div class="nd-field">
+            <label for="magnitudeInput">Optional modulus / magnitude (4D NIfTI)</label>
+            <div id="magnitudeSlot"></div>
+            <p class="nd-file-info" id="magnitudeFiles" hidden></p>
+            <button id="magnitudeClear" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear magnitude</button>
+          </div>
+          <div class="nd-field">
+            <label for="maskInput">Optional vessel ROI mask (3D or 4D NIfTI)</label>
+            <div id="maskSlot"></div>
+            <p class="nd-file-info" id="maskFiles" hidden></p>
+            <button id="maskClear" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear mask</button>
+          </div>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Processing</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="phaseEncoding">
+              Phase encoding
+              <span
+                class="nd-info-icon"
+                tabindex="0"
+                role="button"
+                aria-label="About phase encoding"
+                data-tooltip="Select how voxel intensities encode velocity: cm/s (Philips/GE), radians (−π to +π), or 12-bit Siemens signed/unsigned raw phase. Automatic guessing is disabled."
+              >i</span>
+            </label>
+            <select id="phaseEncoding">
+              <option value="cm_s" selected>Velocity in cm/s (Philips / GE)</option>
+              <option value="radians">Phase in radians (−π to +π)</option>
+              <option value="siemens_signed_4096">Siemens signed (±4096)</option>
+              <option value="siemens_signed_2048">Siemens signed (±2048)</option>
+              <option value="siemens_unsigned_4096">Siemens unsigned (0–4095, center 2048)</option>
+            </select>
+          </div>
+
+          <div class="nd-field">
+            <label for="vencCmS">
+              VENC (cm/s)
+              <span
+                class="nd-info-icon"
+                tabindex="0"
+                role="button"
+                aria-label="About VENC"
+                data-tooltip="Velocity encoding limit in cm/s. Required for raw phase decoding and phase aliasing unwrapping; validates velocity bounds when cm/s input is given."
+              >i</span>
+            </label>
+            <input id="vencCmS" type="text" inputmode="decimal" placeholder="e.g. 100" value="" />
+          </div>
+
+          <div class="nd-field">
+            <label for="backgroundOrder">
+              Background correction
+              <span
+                class="nd-info-icon"
+                tabindex="0"
+                role="button"
+                aria-label="About background correction"
+                data-tooltip="Magnitude-weighted static-tissue polynomial fit (Walker 1993, Gatehouse 2010) with steady-flow exclusion and ROI prediction-SE fallback guard. Requires magnitude image."
+              >i</span>
+            </label>
+            <select id="backgroundOrder">
+              <option value="linear" selected>Linear plane (order 1)</option>
+              <option value="constant">Constant offset (order 0)</option>
+              <option value="quadratic">Quadratic surface (order 2)</option>
+              <option value="none">None (uncorrected)</option>
+            </select>
+          </div>
+
+          <div class="nd-field">
+            <label for="unwrapAliasing">
+              Aliasing unwrapping
+              <span
+                class="nd-info-icon"
+                tabindex="0"
+                role="button"
+                aria-label="About aliasing unwrapping"
+                data-tooltip="Global end-diastole temporal unwrapping plus static-tissue-seeded 2D spatial consistency. Requires magnitude image and VENC. Flags rapid-step loop failures."
+              >i</span>
+            </label>
+            <select id="unwrapAliasing">
+              <option value="off" selected>Off</option>
+              <option value="on">On (2D + temporal)</option>
+            </select>
+          </div>
+
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">More settings</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="rrIntervalMs">Assumed RR interval (ms)</label>
+                <input id="rrIntervalMs" type="number" min="100" max="5000" step="10" value="1000" />
+              </div>
+              <div class="nd-field">
+                <label for="vesselThresholdPct">Auto-vessel threshold (% VENC)</label>
+                <input id="vesselThresholdPct" type="number" min="5" max="80" step="1" value="15" />
+              </div>
+              <div class="nd-field">
+                <label for="minVesselAreaMm2">Min vessel area (mm²)</label>
+                <input id="minVesselAreaMm2" type="number" min="0.5" max="500" step="0.5" value="4" />
+              </div>
+            </div>
+          </details>
+
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Quantify flow</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" aria-label="PC-MRI velocity and flow viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Choose a 4D phase-contrast cine series or an example.</p>
+        <section class="nd-viewer-report" id="report" aria-label="PC-MRI flow results" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <input id="plane" type="range" min="0" step="1" aria-label="Plane" hidden />
+        <span id="location" class="nd-viewer-info-primary"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progressBar" hidden></progress>
+      <button id="cancelButton" class="nd-status-cancel" type="button" aria-label="Cancel" hidden>&times;</button>
+    </footer>
+
+    <template id="privacyTemplate">
+      <p>
+        All phase-contrast decoding, background phase-offset fitting, unwrapping, and hemodynamic
+        quantification run locally in your browser inside a Web Worker. No MRI series, masks, or
+        flow results leave your device.
+      </p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

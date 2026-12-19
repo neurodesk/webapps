@@ -292,6 +292,15 @@ const checks = {
     near(rows[0].t2star_median_ms, 19.006, 0.05);
     near(rows[0].fit_r2_median, 0.9731, 0.002);
   },
+  "pc-flow": (rows) => {
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].vessel, "ROI 1");
+    near(rows[0].mean_flow_ml_min, 227.532, 0.05);
+    near(rows[0].mean_area_mm2, 13.603, 0.01);
+    near(rows[0].peak_pos_vel_cm_s, 66.422, 0.05);
+    near(rows[0].flow_pi, 1.0422, 0.002);
+    near(rows[0].flow_ri, 0.6405, 0.002);
+  },
 };
 
 export const analysisApps = Object.keys(checks);
@@ -451,6 +460,13 @@ const imageReferences = {
     fit_r2: [[0, 0], [35000, 0.830432], [42000, 0.986828]],
     usable_mask: [[0, 0], [35000, 1], [42000, 1]],
     validity_mask: [[0, 0], [35000, 1], [42000, 1]],
+  },
+  "pc-flow": {
+    dims: [400, 400, 1],
+    mean_velocity: [[0, 0], [87742, 3.288328], [88938, 42.090366]],
+    peak_speed: [[0, 0], [87742, 11.584277], [88938, 66.313492]],
+    background_offset: [[0, 0], [87742, -0.350619], [88938, -0.317848]],
+    lumen_mask: [[0, 0], [87742, 1], [88938, 1]],
   },
 };
 
