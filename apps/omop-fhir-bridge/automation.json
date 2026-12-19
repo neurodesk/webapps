@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 2,
+  "app": "omop-fhir-bridge",
+  "title": "FHIR R4 → OMOP CDM",
+  "description": "Convert HL7 FHIR R4 Bundle and NDJSON exports to OMOP v5.4.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Convert HL7 FHIR R4 resources into OMOP CDM v5.4 tables",
+      "description": "Maps HL7 FHIR R4 Bundle JSON or Bulk NDJSON resources into OMOP CDM v5.4 tables locally and generates a mapping audit and unmapped codes worklist.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:dataset",
+          "formats": [
+            "zip",
+            "json",
+            "ndjson"
+          ],
+          "description": "FHIR R4 Bundle JSON, NDJSON file, or ZIP archive of FHIR R4 resources.",
+          "minimum": 1,
+          "maximum": 32
+        }
+      },
+      "parameters": {
+        "includeSourceValues": {
+          "type": "boolean",
+          "default": true,
+          "description": "Preserve FHIR source codes in OMOP *_source_value columns."
+        },
+        "minCellCount": {
+          "type": "integer",
+          "default": 5,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Small-cell suppression threshold for aggregate mapping counts."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "omopZip": {
+          "type": "file:dataset",
+          "mediaType": "application/zip",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "unmappedCsv": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

@@ -1354,6 +1354,38 @@
       "users": 0,
       "pageViews": 0,
       "countries": []
+    },
+    {
+      "id": "omop-sql-studio",
+      "path": "omop-sql-studio",
+      "title": "OMOP SQL Workbench",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "omop-fhir-bridge",
+      "path": "omop-fhir-bridge",
+      "title": "FHIR R4 → OMOP CDM",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "omop-phenotype-eval",
+      "path": "omop-phenotype-eval",
+      "title": "Phenotype Validation & Eval",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "omop-oncology",
+      "path": "omop-oncology",
+      "title": "Oncology Episodes & Regimens",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
     }
   ]
 }

@@ -7368,3 +7368,86 @@ apps:
         title: FRESH Audio fNIRS Dataset (OpenNeuro ds005964 v1.0.0, CC0)
         reference: "Luke R, Shader M, McAlpine D. FRESH Audio Dataset. OpenNeuro. 2025; ds005964 v1.0.0."
         doi: 10.18112/openneuro.ds005964.v1.0.0
+  omop-sql-studio:
+    about:
+      - "OMOP SQL Workbench executes read-only OHDSI SqlRender-parameterized SQL templates and custom SELECT queries (JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT/OFFSET) in a pure-JavaScript in-memory SQL engine (with DuckDB-WASM used for Parquet table decoding), enforcing small-cell suppression on grouped queries and exporting reproducible SQL and CSV results."
+    packages:
+      - { name: "@neurodesk/omop-core", url: https://github.com/neurodesk/webapps/tree/main/packages/omop-core, role: "pure-JavaScript read-only OMOP SQL executor and SqlRender parameter engine" }
+      - { name: "@duckdb/duckdb-wasm", url: https://duckdb.org/, role: "in-browser Parquet table decoding" }
+    citations:
+      - group: OMOP Common Data Model
+        title: Observational Health Data Sciences and Informatics (OHDSI)
+        reference: "Hripcsak G, Duke JD, Shah NH, Reich CG, Huser V, Schuemie MJ, et al. Observational Health Data Sciences and Informatics (OHDSI): Opportunities for Observational Researchers. Studies in Health Technology and Informatics. 2015;216:574–578."
+        doi: 10.3233/978-1-61499-564-7-574
+      - group: Embedded Parquet Reader
+        title: "DuckDB: an Embeddable Analytical Database"
+        reference: "Raasveldt M, Mühleisen H. DuckDB: an Embeddable Analytical Database. Proceedings of the 2019 International Conference on Management of Data (SIGMOD). 2019:1981–1984."
+        doi: 10.1145/3299869.3320212
+
+  omop-fhir-bridge:
+    about:
+      - "FHIR R4 → OMOP CDM converts HL7 FHIR R4 Bundle JSON and Bulk Data NDJSON archives (Patient, Encounter, Condition, Medication, MedicationRequest, Procedure and Observation including vital-sign component panels) into OMOP CDM v5.4 CSV tables locally in browser memory, packaging a handoff-ready v5.4 ZIP archive and an unmapped-code worklist."
+    packages:
+      - { name: "@neurodesk/omop-core", url: https://github.com/neurodesk/webapps/tree/main/packages/omop-core, role: "local HL7 FHIR R4 to OMOP CDM v5.4 converter and mapping auditor" }
+      - { name: "@duckdb/duckdb-wasm", url: https://duckdb.org/, role: "in-browser Parquet table reading" }
+    citations:
+      - group: FHIR Interoperability
+        title: "SMART on FHIR: a standards-based, interoperable apps platform for electronic health records"
+        reference: "Mandel JC, Kreda DA, Mandl KD, Kohane IS, Ramoni RB. SMART on FHIR: a standards-based, interoperable apps platform for electronic health records. Journal of the American Medical Informatics Association. 2016;23(5):899–908."
+        doi: 10.1093/jamia/ocv189
+      - group: OMOP Common Data Model
+        title: Observational Health Data Sciences and Informatics (OHDSI)
+        reference: "Hripcsak G, Duke JD, Shah NH, Reich CG, Huser V, Schuemie MJ, et al. Observational Health Data Sciences and Informatics (OHDSI): Opportunities for Observational Researchers. Studies in Health Technology and Informatics. 2015;216:574–578."
+        doi: 10.3233/978-1-61499-564-7-574
+      - group: Example Data (ODbL 1.0)
+        title: "MIMIC-IV Clinical Database Demo on FHIR"
+        reference: "Bennett A, Ulrich H, Wiedekopf J, Szul P, Grimes J, Johnson A. MIMIC-IV Clinical Database Demo on FHIR (example built from v2.1.0; all-versions PhysioNet DOI). PhysioNet. 2025. Licensed under Open Data Commons Open Database License (ODbL) v1.0."
+        doi: 10.13026/vphg-y548
+      - group: Clinical Healthcare Data
+        title: "MIMIC-IV, a freely accessible electronic health record dataset"
+        reference: "Johnson AEW, Bulgarelli L, Shen L, Gayles A, Shammout A, Horng S, et al. MIMIC-IV, a freely accessible electronic health record dataset. Scientific Data. 2023;10:1."
+        doi: 10.1038/s41597-022-01899-x
+
+  omop-phenotype-eval:
+    about:
+      - "Phenotype Validation & Eval evaluates candidate OMOP phenotype algorithms against independent reference concepts (or an explicit self-referential xSpec/xSens proxy cohort) locally, computing Wilson 95% confidence intervals for Sensitivity, Specificity, PPV and NPV, F1, Cohen's kappa, Matthews Correlation Coefficient, Rogan–Gladen prevalence and differencing-safe occurrence-threshold sweeps with strict 2×2 small-cell suppression."
+    packages:
+      - { name: "@neurodesk/omop-core", url: https://github.com/neurodesk/webapps/tree/main/packages/omop-core, role: "local OMOP phenotype diagnostic evaluation and Rogan-Gladen prevalence engine" }
+      - { name: "@duckdb/duckdb-wasm", url: https://duckdb.org/, role: "in-browser Parquet table reading" }
+    citations:
+      - group: Phenotype Evaluation
+        title: "PheValuator: Development and evaluation of a phenotype algorithm evaluator"
+        reference: "Swerdel JN, Hripcsak G, Ryan PB. PheValuator: Development and evaluation of a phenotype algorithm evaluator. Journal of Biomedical Informatics. 2019;97:103258."
+        doi: 10.1016/j.jbi.2019.103258
+      - group: Misclassification-Adjusted Prevalence
+        title: Estimating prevalence from the results of a screening test
+        reference: "Rogan WJ, Gladen B. Estimating prevalence from the results of a screening test. American Journal of Epidemiology. 1978;107(1):71–76."
+        doi: 10.1093/oxfordjournals.aje.a112510
+      - group: Binomial Confidence Intervals
+        title: Probable inference, the law of succession, and statistical inference
+        reference: "Wilson EB. Probable inference, the law of succession, and statistical inference. Journal of the American Statistical Association. 1927;22(158):209–212."
+        doi: 10.1080/01621459.1927.10502953
+      - group: Agreement Statistics
+        title: A coefficient of agreement for nominal scales
+        reference: "Cohen J. A coefficient of agreement for nominal scales. Educational and Psychological Measurement. 1960;20(1):37–46."
+        doi: 10.1177/001316446002000104
+      - group: Binary Classification Correlation
+        title: Comparison of the predicted and observed secondary structure of T4 phage lysozyme
+        reference: "Matthews BW. Comparison of the predicted and observed secondary structure of T4 phage lysozyme. Biochimica et Biophysica Acta (BBA) - Protein Structure. 1975;405(2):442–451."
+        doi: 10.1016/0005-2795(75)90109-9
+
+  omop-oncology:
+    about:
+      - "Oncology Episodes & Regimens audits existing OMOP CDM v5.4 episode tables (filtering to Treatment Regimen concept 32531 without modifying source tables) or derives OHDSI Oncology Extension systemic therapy regimens, cycles and lines of therapy (1L, 2L, 3L+) from drug exposures/eras locally in browser memory, computing duration, cycle counts and time-to-next-treatment (TTNT) while exporting OMOP v5.4 episode.csv and episode_event.csv archives."
+    packages:
+      - { name: "@neurodesk/omop-core", url: https://github.com/neurodesk/webapps/tree/main/packages/omop-core, role: "local OHDSI Oncology Extension regimen and v5.4 episode builder" }
+      - { name: "@duckdb/duckdb-wasm", url: https://duckdb.org/, role: "in-browser Parquet table reading" }
+    citations:
+      - group: OMOP Oncology Extension
+        title: Extending the OMOP Common Data Model and Standardized Vocabularies to Support Observational Cancer Research
+        reference: "Belenkaya R, Gurley MJ, Golozar A, Dymshyts D, Miller RT, Williams AE, et al. Extending the OMOP Common Data Model and Standardized Vocabularies to Support Observational Cancer Research. JCO Clinical Cancer Informatics. 2021;5:12–20."
+        doi: 10.1200/CCI.20.00079
+      - group: OMOP Common Data Model
+        title: Observational Health Data Sciences and Informatics (OHDSI)
+        reference: "Hripcsak G, Duke JD, Shah NH, Reich CG, Huser V, Schuemie MJ, et al. Observational Health Data Sciences and Informatics (OHDSI): Opportunities for Observational Researchers. Studies in Health Technology and Informatics. 2015;216:574–578."
+        doi: 10.3233/978-1-61499-564-7-574

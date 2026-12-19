@@ -1,0 +1,29 @@
+[
+  {
+    "id": "eunomia-gibleed-clopidogrel-cva-phenotype",
+    "label": "OHDSI Eunomia GiBleed · Clopidogrel vs CVA phenotype",
+    "description": "Evaluates a cross-domain Clopidogrel drug proxy (drug_era 1322184) against an independent Cerebrovascular accident diagnosis reference (condition_occurrence 381316) across 2,694 patients in GiBleed (Apache-2.0).",
+    "expectedResult": "Reports Sensitivity (77.2%), Specificity (94.0%), PPV (53.9%), F1 (0.635), Cohen's kappa (0.595), MCC (0.607) and a differencing-safe occurrence threshold sweep.",
+    "license": "Apache-2.0",
+    "automation": {
+      "parameters": {
+        "candidateDomain": "drug_era",
+        "candidateConceptIds": "1322184",
+        "referenceDomain": "condition_occurrence",
+        "referenceConceptIds": "381316",
+        "minOccurrences": 1,
+        "xSpecMinOccurrences": 5,
+        "minCellCount": 5
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "GiBleed_5.3.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852
+      }
+    ]
+  }
+]

@@ -1,0 +1,52 @@
+[
+  {
+    "id": "eunomia-gibleed-top-conditions",
+    "label": "OHDSI Eunomia GiBleed · Top conditions SQL",
+    "description": "Runs a read-only LEFT JOIN + GROUP BY query across 65,332 condition rows and concept names in OHDSI Eunomia GiBleed (Apache-2.0).",
+    "expectedResult": "Returns the top 25 OMOP conditions ordered by distinct patients (Osteoarthritis 2,694; Viral sinusitis 2,686) with rendered SQL.",
+    "license": "Apache-2.0",
+    "automation": {
+      "parameters": {
+        "templateId": "top_conditions",
+        "customSql": "",
+        "cdmSchema": "cdm",
+        "maxRows": 500,
+        "minCellCount": 5
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "GiBleed_5.3.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852
+      }
+    ]
+  },
+  {
+    "id": "eunomia-synthea-demographics",
+    "label": "OHDSI Eunomia Synthea v5.4 · Demographics SQL",
+    "description": "Queries Parquet person and concept tables in OHDSI Eunomia Synthea v5.4 (Apache-2.0) by gender and birth-year range.",
+    "expectedResult": "Returns gender-grouped person counts and birth-year bounds from Synthea v5.4 Parquet.",
+    "license": "Apache-2.0",
+    "automation": {
+      "parameters": {
+        "templateId": "person_demographics",
+        "customSql": "",
+        "cdmSchema": "cdm",
+        "maxRows": 500,
+        "minCellCount": 5
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "Synthea27NjParquet_5.4.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/Synthea27NjParquet_5.4.zip",
+        "sha256": "456cbf60024dddab17a2ff68f4001872200cf3a24c32cb5ce2db79b52ef20a48",
+        "bytes": 2717412
+      }
+    ]
+  }
+]

@@ -1,0 +1,24 @@
+[
+  {
+    "id": "mimic-iv-demo-fhir-r4",
+    "label": "MIMIC-IV Demo on FHIR v2.1.0 · 29,455 R4 resources",
+    "description": "Real PhysioNet MIMIC-IV Clinical Database Demo on FHIR v2.1.0 (ODbL 1.0): 100 patients, 275 encounters, 4,506 conditions, 17,552 medication requests, 722 procedures and 6,300 vital-sign observations.",
+    "expectedResult": "Converts 29,455 FHIR R4 resources into 10 OMOP CDM v5.4 CSV tables (30,720 rows, 99.0% LOINC-mapped vitals) and packages a handoff-ready v5.4 ZIP.",
+    "license": "ODbL-1.0",
+    "automation": {
+      "parameters": {
+        "includeSourceValues": true,
+        "minCellCount": 5
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "mimic_iv_demo_fhir_r4.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/51881ac1d4297f4a608adf94f52ea2b822fce7cd/omop/clinical-examples-v3/mimic_iv_demo_fhir_r4.zip",
+        "sha256": "c8e4f42a92dea4bde6c374dc77a7ae484ddf3c4484b8096c249f23077ab5869c",
+        "bytes": 1924339
+      }
+    ]
+  }
+]
