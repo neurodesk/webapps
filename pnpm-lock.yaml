@@ -4032,6 +4032,28 @@ importers:
         specifier: 2.9.0
         version: 2.9.0
 
+  apps/r2star-iron:
+    dependencies:
+      '@neurodesk/analysis-workspace':
+        specifier: workspace:*
+        version: link:../../packages/analysis-workspace
+      '@neurodesk/r2star-iron':
+        specifier: workspace:*
+        version: link:../../packages/r2star-iron
+      '@neurodesk/runtime-support':
+        specifier: workspace:*
+        version: link:../../packages/runtime-support
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.4.1
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
   apps/radiomics:
     dependencies:
       '@neurodesk/analysis-workspace':
@@ -6226,6 +6248,8 @@ importers:
       '@playwright/test':
         specifier: 1.64.0
         version: 1.64.0
+
+  packages/r2star-iron: {}
 
   packages/read-mapper:
     dependencies:

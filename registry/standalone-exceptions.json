@@ -177,5 +177,6 @@
   "omop-fhir-bridge": "FHIR R4 → OMOP CDM runs through the browser OMOP workspace and its automation contract",
   "omop-phenotype-eval": "Phenotype Validation & Eval runs through the browser OMOP workspace and its automation contract",
   "omop-oncology": "Oncology Episodes & Regimens runs through the browser OMOP workspace and its automation contract",
-  "b1-b0-mapping": "B1+ & B0 Field Mapping runs through the browser analysis workspace and its automation contract"
+  "b1-b0-mapping": "B1+ & B0 Field Mapping runs through the browser analysis workspace and its automation contract",
+  "r2star-iron": "R2* & Iron runs through the browser analysis workspace and its automation contract"
 }

@@ -1,0 +1,175 @@
+{
+  "schemaVersion": 2,
+  "app": "r2star-iron",
+  "title": "R2* & Iron",
+  "description": "Multi-echo GRE R2*, T2* and liver iron (LIC) mapping",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Compute R2* map",
+      "description": "Fit voxelwise R2* (s^-1) and T2* (ms) relaxometry maps from 4D multi-echo GRE magnitude MRI using mono-exponential NLLS, second-moment noncentral-chi (SQEXP), constant-offset, automated R^2 tail truncation, or weighted log-linear models, with optional field-matched hepatic LIC calibrations.",
+      "mode": "batch",
+      "inputs": {
+        "image": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti"
+          ],
+          "description": "4D multi-echo GRE magnitude NIfTI volume (X x Y x Z x echoes)",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "mask": {
+          "source": "files",
+          "type": "neuro:label-map",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Optional binary or integer ROI label mask on the same 3D voxel grid",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "echoTimesMs": {
+          "type": "string",
+          "default": "",
+          "description": "Comma-separated strictly increasing echo times in milliseconds matching dim[4]"
+        },
+        "model": {
+          "type": "string",
+          "enum": [
+            "mono_exp",
+            "sqexp",
+            "offset",
+            "truncation",
+            "wls_loglin"
+          ],
+          "default": "mono_exp",
+          "description": "Multi-echo signal decay fitting model"
+        },
+        "licCalibration": {
+          "type": "string",
+          "enum": [
+            "none",
+            "hernando_2023_15t",
+            "hernando_2023_289t",
+            "hernando_2023_30t",
+            "wood_2005_15t",
+            "hankins_2009_15t",
+            "garbowski_2014_15t"
+          ],
+          "default": "none",
+          "description": "Optional field-matched hepatic R2*-to-LIC calibration (mg Fe/g dry weight)"
+        },
+        "maskThresholdPct": {
+          "type": "number",
+          "default": 8,
+          "minimum": 0,
+          "maximum": 95,
+          "description": "Automatic foreground mask threshold as percentage of 99th-percentile first-echo intensity (ignored when ROI mask is provided)"
+        },
+        "r2MaxS1": {
+          "type": "number",
+          "default": 2000,
+          "minimum": 100,
+          "maximum": 5000,
+          "description": "Upper R2* fitting bound in s^-1"
+        },
+        "minR2": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 0.99,
+          "description": "Optional minimum signal-space R^2 goodness-of-fit filter (0 disables filtering)"
+        },
+        "truncationR2Target": {
+          "type": "number",
+          "default": 0.995,
+          "minimum": 0.8,
+          "maximum": 0.9999,
+          "description": "Target R^2 for automated tail truncation (truncation model only)"
+        },
+        "minEchoes": {
+          "type": "integer",
+          "default": 3,
+          "minimum": 3,
+          "maximum": 32,
+          "description": "Minimum number of retained echoes for automated tail truncation (truncation model only)"
+        }
+      },
+      "artifacts": {
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "r2star_s1": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "t2star_ms": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "s0": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "fit_r2": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "noise_floor": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "echoes_used": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "lic_mg_g": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "usable_mask": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "validity_mask": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

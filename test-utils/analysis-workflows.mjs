@@ -283,6 +283,15 @@ const checks = {
     near(rows[0].b1_relative_median, 0.892493, 0.002);
     near(rows[0].b1_raw_median, 0.905017, 0.002);
   },
+  "r2star-iron": (rows) => {
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].region, "whole_mask");
+    near(rows[0].eligible_voxels, 70336, 1);
+    near(rows[0].valid_voxels, 70334, 1);
+    near(rows[0].r2star_median_s1, 52.609, 0.05);
+    near(rows[0].t2star_median_ms, 19.006, 0.05);
+    near(rows[0].fit_r2_median, 0.9731, 0.002);
+  },
 };
 
 export const analysisApps = Object.keys(checks);
@@ -434,6 +443,14 @@ const imageReferences = {
     b1_raw: [[0, 0], [185900, 1.130319], [162566, 0.963546]],
     usable_mask: [[0, 0], [185900, 1], [162566, 1]],
     validity_mask: [[0, 0], [185900, 1], [162566, 1]],
+  },
+  "r2star-iron": {
+    dims: [128, 128, 5],
+    r2star_s1: [[0, 0], [35000, 62.267342], [42000, 51.757992]],
+    t2star_ms: [[0, 0], [35000, 16.059782], [42000, 19.320688]],
+    fit_r2: [[0, 0], [35000, 0.830432], [42000, 0.986828]],
+    usable_mask: [[0, 0], [35000, 1], [42000, 1]],
+    validity_mask: [[0, 0], [35000, 1], [42000, 1]],
   },
 };
 

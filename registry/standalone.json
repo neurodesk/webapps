@@ -6466,6 +6466,13 @@
       "assets": [],
       "downloads": [],
       "containers": []
+    },
+    "r2star-iron": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
     }
   },
   "scanners": {

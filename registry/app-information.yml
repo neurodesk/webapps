@@ -7506,3 +7506,62 @@ apps:
         reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
         doi: 10.1016/j.jneumeth.2016.03.001
         code: https://github.com/rordenlab/dcm2niix
+
+  r2star-iron:
+    about:
+      - "R2* & Iron computes voxelwise R2* (s^-1) and T2* (ms) relaxation maps from 4D multi-echo gradient-echo (GRE) magnitude NIfTI volumes (stack per-echo 3D volumes along the 4th dimension before loading) using scale-invariant 1D Variable Projection (VarPro) across five estimators: 2-parameter mono-exponential NLLS, second-moment noncentral-chi noise-floor NLLS (SQEXP), constant-offset NLLS, R2-guided automated tail truncation with a slow-decay safeguard, and centered y^2-weighted log-linear regression. Flat zero-rate voxels (R2* = 0) are marked valid in R2*, excluded from T2* and LIC summaries (with t2star_finite_voxels reported in the table), and written as 0 in exported t2star_ms.nii and lic_mg_g.nii."
+      - "Optional field-matched hepatic R2*-to-LIC calibrations (Hernando 2023 at 1.5 T, 2.89 T, and 3.0 T; Wood 2005, Hankins 2009, and Garbowski 2014 at 1.5 T) report liver iron concentration in mg Fe/g dry weight and umol Fe/g dry weight (IUPAC Fe = 55.845 g/mol). Published calibrations were derived with specific fitting and reconstruction models (Hernando: complex confounder-corrected; Wood: constant offset; Hankins: noise subtraction, rounded published coefficients 0.028 R2* - 0.45; Garbowski: truncated T2*), and magnitude-only fits assume fat-free tissue or nominal in-phase echoes (use Dixon Fat-Water for fat-water separated PDFF + R2*). Outputs are for research use only and not for clinical diagnosis."
+    packages:
+      - { name: "@neurodesk/r2star-iron", url: "https://github.com/neurodesk/webapps/tree/main/packages/r2star-iron", role: "multi-echo GRE R2*, T2*, second-moment SQEXP, offset, truncation, WLS, and hepatic LIC relaxometry engine" }
+      - { name: "Neurodesk Analysis Workspace", url: "https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace", role: "shared slice viewer, NIfTI/DICOM I/O, and analysis workspace shell" }
+      - { name: "dcm2niix (WebAssembly)", url: "https://github.com/rordenlab/dcm2niix", role: "in-browser DICOM to NIfTI conversion" }
+    citations:
+      - group: Multi-echo R2* noise-floor and truncation models
+        title: Variable Projection (VarPro) Nonlinear Least Squares
+        reference: "Golub GH, Pereyra V. The differentiation of pseudo-inverses and nonlinear least squares problems whose variables separate. SIAM Journal on Numerical Analysis. 1973;10(2):413–432."
+        doi: 10.1137/0710036
+      - group: Multi-echo R2* noise-floor and truncation models
+        title: Second-Moment Noncentral-Chi Noise-Corrected R2* Relaxometry (SQEXP)
+        reference: "Feng Y, He T, Gatehouse PD, Li X, Alam MH, Pennell DJ, Chen W, Firmin DN. Improved MRI R2* relaxometry of iron-loaded liver with noise correction. Magnetic Resonance in Medicine. 2013;70(6):1765–1774."
+        doi: 10.1002/mrm.24607
+      - group: Multi-echo R2* noise-floor and truncation models
+        title: Automated Truncation Method for T2* Relaxometry
+        reference: "He T, Zhang J, Carpenter JP, Feng Y, Smith GC, Pennell DJ, Firmin DN. Automated truncation method for myocardial T2* measurement in thalassemia. Journal of Magnetic Resonance Imaging. 2013;37(2):479–483."
+        doi: 10.1002/jmri.23780
+      - group: Multi-echo R2* noise-floor and truncation models
+        title: Truncation vs Offset Comparison in Iron-Overloaded T2* MRI
+        reference: "He T, Gatehouse PD, Smith GC, Mohiaddin RH, Pennell DJ, Firmin DN. Myocardial T2* measurements in iron-overloaded thalassemia: An in vivo study to investigate optimal methods of quantification. Magnetic Resonance in Medicine. 2008;60(5):1082–1089."
+        doi: 10.1002/mrm.21744
+      - group: Hepatic iron (LIC) calibrations and guidelines
+        title: Multicenter 1.5-T and 3.0-T Liver Iron R2* Calibration
+        reference: "Hernando D, Zhao R, Yuan Q, et al. Multicenter Reproducibility of Liver Iron Quantification with 1.5-T and 3.0-T MRI. Radiology. 2023;306(2):e213256."
+        doi: 10.1148/radiol.213256
+      - group: Hepatic iron (LIC) calibrations and guidelines
+        title: ESGAR/SAR Consensus Guidelines on Liver Iron MRI
+        reference: "Reeder SB, Yokoo T, França M, et al. Quantification of Liver Iron Overload with MRI: Review and Guidelines from the ESGAR and SAR. Radiology. 2023;307(1):e221856."
+        doi: 10.1148/radiol.221856
+      - group: Hepatic iron (LIC) calibrations and guidelines
+        title: Wood 1.5-T R2* Liver Iron Calibration and Constant-Offset Model
+        reference: "Wood JC, Enriquez C, Ghugre N, Tyzka JM, Carson S, Nelson MD, Coates TD. MRI R2 and R2* mapping accurately estimates hepatic iron concentration in transfusion-dependent thalassemia and sickle cell disease patients. Blood. 2005;106(4):1460–1465."
+        doi: 10.1182/blood-2004-10-3982
+      - group: Hepatic iron (LIC) calibrations and guidelines
+        title: Hankins 1.5-T R2* Liver Iron Calibration
+        reference: "Hankins JS, McCarville MB, Loeffler RB, et al. R2* magnetic resonance imaging of the liver in patients with iron overload. Blood. 2009;113(20):4853–4855."
+        doi: 10.1182/blood-2008-12-191643
+      - group: Hepatic iron (LIC) calibrations and guidelines
+        title: Garbowski 1.5-T T2* Biopsy Calibration
+        reference: "Garbowski MW, Carpenter JP, Smith G, Roughton M, Alam MH, He T, Pennell DJ, Porter JB. Biopsy-based calibration of T2* magnetic resonance for estimation of liver iron concentration and comparison with R2 Ferriscan. Journal of Cardiovascular Magnetic Resonance. 2014;16(1):40."
+        doi: 10.1186/1532-429X-16-40
+      - group: Example datasets
+        title: UKRIN-MAPS Siemens 3-T In-Phase Abdominal T2* Dataset
+        reference: "Daniel AJ. Example T2* data acquired on a Siemens scanner [Data set]. Zenodo. 2021."
+        doi: 10.5281/zenodo.4762501
+      - group: Example datasets
+        title: Quantitative Study Group 3-T FeCl3/NiCl2 T2* Phantom Dataset
+        reference: "Tatman B. Quantitative Study Group: T2* [Data set]. Zenodo. 2024."
+        doi: 10.5281/zenodo.10868361
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix

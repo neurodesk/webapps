@@ -6879,3 +6879,30 @@ apps:
       shared_runtime: false
       browser_test: true
       release: false
+  - id: r2star-iron
+    path: r2star-iron
+    catalog: msk
+    also_in: [neuro, preclinical]
+    title: R2* & Iron
+    description: Multi-echo GRE R2*, T2* and liver iron (LIC) mapping
+    categories: [quantitative-mri]
+    keywords: [R2*, T2*, iron, LIC, liver iron concentration, multi-echo GRE, relaxometry, SQEXP, noise floor, truncation, Hernando, Wood, Garbowski, Feng, MRI]
+    anatomy: [whole-body, brain, any]
+    modalities: [mri]
+    inputs: [dicom, nifti]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: react-vite
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
