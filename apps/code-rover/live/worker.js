@@ -58,7 +58,7 @@ export default {
       if (!allowed.ok) return json({ error: 'Please wait a minute before opening another class.' }, 429);
       for (let i = 0; i < 3; i++) {
         const id = code();
-        const result = await room(id).fetch('https://internal/create');
+        const result = await room(id).fetch('https://internal/create', {headers:{'X-Course-Rehearsal':request.headers.get('X-Course-Rehearsal')==='1'?'1':'0'}});
         if (result.ok) return json({ code: id, key: await result.text() });
       }
       return json({ error: 'Please try creating a room again.' }, 503);
@@ -149,6 +149,7 @@ export class Classroom {
       }
       if (this.room || this.closed) return new Response(null, { status: 409 });
       this.room = newRoom(crypto.randomUUID(), now);
+      if(req.headers.get('X-Course-Rehearsal')==='1') this.room.practiceRoom=true;
       this.save('room', this.room);
       this.schedule();
       return new Response(this.room.host);
@@ -242,6 +243,7 @@ export class Classroom {
     const online = new Set(clients.map(([, a]) => a.id));
     const report = summary(this.room, seats, online, now);
     const lesson = publicLesson(this.room, seats);
+    if(this.room.practiceRoom) lesson.practiceRoom=true;
     lesson.colony = board(this.room,seats);
     lesson.season = season(this.room);
     const voyage = voyageReport(this.room,seats);

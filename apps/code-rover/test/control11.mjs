@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { chromium, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { connectedRounds } from '../src/connected-games.js';
 import { worldStages } from '../src/world.js';
 import { dispatchRounds } from '../src/dispatch.js';
 import { semesterKey } from '../src/save-keys.js';
@@ -205,6 +206,35 @@ try {
       await see(student, '#campaignStage', '10 semester spares engaged · 4 reserve systems.');
     }
     console.log(kind, 'verified in', Math.round((Date.now() - start) / 1000), 's');
+  }
+  for(const kind of ['relayRescue','roverConvoy']){
+    await host.selectOption('#campaignGame',kind);
+    await host.click('#launchCampaign');
+    for(let i=0;i<3;i++){
+      await Promise.all([student,host,display].map(p=>see(p,'body',connectedRounds[kind][i])));
+      await expect(display.locator('#campaignPython,#connectedResult,#lessonPulse')).toHaveCount(0);
+      if(!i){
+        await student.click('#runCampaign');
+        await see(student,'#connectedResult','Return');
+      }
+      await student.fill('#campaignPython',kind==='relayRescue'?
+        '# PRIVATE_LAB\ndef control(load):\n    return min(9,load+2)':
+        '# PRIVATE_LAB\ndef drive(slope,load,dust):\n    return max(1,4-slope-load*'+(i===1?2:1)+'-dust*'+(i===2?2:1)+')');
+      await student.click('#runCampaign');
+      await see(student,'#campaignStage','Every decision matches');
+      await student.click('#sendCampaign');
+      await see(host,'#campaignStage','1 submitted');
+      await host.click('#sealCampaign');
+    }
+    await see(student,'#campaignStage',kind==='relayRescue'?'Final reserve':'Practice race');
+    await see(display,'body',kind==='relayRescue'?'Final reserve':'Practice race');
+    if(kind==='relayRescue'){
+      await student.getByRole('slider',{name:'Replay settled shifts'}).press('Home');
+      await see(student,'#campaignStage','hour 1');
+      await student.locator('#campaignStage canvas').first().press('ArrowRight');
+    }
+    assert(await student.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),kind+' overflow');
+    console.log(kind,'settled with private Python and projector in',Math.round((Date.now()-start)/1000),'s');
   }
   for (const kind of ['floodWatch', 'designStorm']) {
     await host.selectOption('#campaignGame', kind);

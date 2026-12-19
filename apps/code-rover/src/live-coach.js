@@ -1,4 +1,5 @@
-import {controlPad} from './teaching-desk.js';
+import {sessionGuide} from './connected-session.js';
+import {findings,controlPad} from './teaching-desk.js';
 import {starterPage,readyPage} from './deck.js';
 import {decisionPanel} from './lesson-flow.js';
 import {tutorMap} from './studio-ui.js';
@@ -175,6 +176,7 @@ export function classroomTools({ warmed, project,openPractice,player,awards, sen
   let unlock,
     selected = 'colony',
     discipline = 0;
+  const guide=sessionGuide(label,findings);
   const pilot=navigation(label, suggestion=>advance(suggestion));
   const book = semester(begin, current, active);
   const campaign = liveCampaign(send, book, notebook, refreshPlan,player,openPractice,awards,warmed);
@@ -183,12 +185,12 @@ export function classroomTools({ warmed, project,openPractice,player,awards, sen
   const twin=director(),resources=node('div','','rover-stack');
   let launchWeek,touch;
   $('liveWeek').addEventListener('change', () => touch?.refresh());
-  function begin(lesson,projected=false) {
+  function begin(lesson,projected=false,practice=false) {
     if (active() || pending) return;
     if(projected === true){project();launchWeek=lesson.week}
     pending = structuredClone(lesson);
     view('live');
-    startRoom();
+    startRoom(practice);
   }
   $('startScheduled').onclick = () => begin(book.nearest());
   function play(mode, week, project = discipline,page) {
@@ -304,10 +306,10 @@ export function classroomTools({ warmed, project,openPractice,player,awards, sen
       $('desk').open=true;
     }
     $('supportDesk').before(resources,twin.panel);
-    $('sessionTools').replaceChildren(group(next, restart),pilot.panel, gamesBox);
+    $('sessionTools').replaceChildren(group(next, restart),guide.clockPanel,pilot.panel, gamesBox);
   }
   function planUpdate(s) {
-    book.receive(s);
+    if(!s.practiceRoom) book.receive(s);
     if (waiting && (s.round !== waiting.round || (s.segment?.id || 0) !== waiting.step)) {
       cursor=waiting.next;
       if(waiting.evidence)guided.add(waiting.evidence);
@@ -321,6 +323,7 @@ export function classroomTools({ warmed, project,openPractice,player,awards, sen
   function refreshPlan() {
     const busy = !!waiting || campaign.sealing();
     pilot.update(state, plan, cursor, busy, guided);
+    guide.update(state,plan,cursor);
     const playable = ['results', 'lobby'].includes(state.phase);
     $('gameSettings').hidden = !playable;
     $('followPlan').disabled = busy;
@@ -436,7 +439,7 @@ export function classroomTools({ warmed, project,openPractice,player,awards, sen
           if(!e?.closed||e.id!==s.campaign.id||!state.host||state.hold||waiting)return;
           campaign.launch('demo',e.week,undefined,{page:code});
         });
-        $('touchSurface').replaceChildren(touch.pad);
+        $('touchSurface').replaceChildren(guide.desk,touch.pad);
         const prior = book.prior(s.expires);
         if (!s.season && prior.some(Boolean))
           send({ type: 'carry', goal: book.goal(), prior, cups: book.cups(s.expires) });
@@ -520,6 +523,7 @@ export function classroomTools({ warmed, project,openPractice,player,awards, sen
     screen.update(event, s.me);
   }
   function clear() {
+    guide.clear();
     pilot.clear();
     guided.clear();
     tape.clear();
@@ -534,6 +538,7 @@ export function classroomTools({ warmed, project,openPractice,player,awards, sen
     if (state?.host)
       try {
         sessionStorage.removeItem('engg1001:plan:' + state.expires);
+        sessionStorage.removeItem('engg1001:cue:' + state.expires);
         sessionStorage.removeItem('engg1001:pilot:'+state.expires);
         sessionStorage.removeItem('engg1001:observations:'+state.expires);
       } catch {
@@ -548,6 +553,7 @@ export function classroomTools({ warmed, project,openPractice,player,awards, sen
   return {
     update,
     clear,
+    suspend:guide.suspend,
     refreshOffer:campaign.refreshOffer,
     init: book.init,
     stop: () => {voyage.stop();campaign.stop();},

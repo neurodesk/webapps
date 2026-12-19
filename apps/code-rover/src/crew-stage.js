@@ -1,6 +1,8 @@
 import { node, action, box, note, codeBlock, group } from './study-tools.js';
 import {lectureBoard,lectureEntry} from './interactive-stage.js';
 import { isSystems } from './systems-lab.js';
+import {connectedGame} from './connected-games.js';
+import {connectedBoard} from './connected-stage.js';
 import {isWorld} from './world.js';
 import {worldBoard} from './world-panel.js';
 import { dispatchGame } from './dispatch.js';
@@ -149,6 +151,7 @@ function screen(e) {
   );
 }
 export function gameBoard(e) {
+  if(connectedGame(e.kind))return connectedBoard(e);
   if(isWorld(e.kind))return worldBoard(e);
   if(isSystems(e.kind)||dispatchGame(e.kind))return systemsBoard(e);
   if(inOrbital(e.kind))return orbitBoard(e);

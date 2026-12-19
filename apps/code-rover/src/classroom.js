@@ -1,3 +1,4 @@
+import {connectedGame} from './connected-games.js';
 import { isWorld } from './world.js';
 import { classroomEdition, outdated } from './edition.js';
 import {rememberStage} from './class-reel.js';
@@ -243,7 +244,12 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
   const lecture = seminar(send, joinField);
   const staff=staffTools(send);
   const share=studentShare(send);
-  const client = roomClient({ consultAck:share.ack,tutorFile:staff.file,update, status, exit, pairEvent: pairs.incoming,
+  const client = roomClient({ firstCommit(id,stage){
+    const e=state?.campaign;
+    if(!state?.host||!connected||e?.id!==id||e.stage!==stage||e.closed||state.hold)return;
+    const counter=$('campaignStage').querySelector('[data-info]');
+    if(counter)counter.textContent='1 submitted';
+  }, consultAck:share.ack,tutorFile:staff.file,update, status, exit, pairEvent: pairs.incoming,
     press(button){
       if(!connected||!state?.host)return;
       const target=$(({pause:'pauseLive',next:'advancePlan',round:'roundControl',seal:'sealCampaign'})[button]);
@@ -252,7 +258,7 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
       target.click();
     }
   });
-  const tools = classroomTools({warmed,project:lecture.display,openPractice,player,awards,send,view,joinFlight,endFlight,current,notebook,startRoom:()=>$('createRoom').click(),
+  const tools = classroomTools({warmed,project:lecture.display,openPractice,player,awards,send,view,joinFlight,endFlight,current,notebook,startRoom:openRoom,
     active:()=>Boolean(state || pending)});
   const taskFor = s => s.custom ? custom : activity(s.week, s.hunt);
   const matching = () => state?.week && current() === taskFor(state);
@@ -306,7 +312,7 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
   };
 
   const classroomImports = (s) =>
-    isWorld(s.campaign?.kind) && s.campaign.week >= 8
+    connectedGame(s.campaign?.kind)?[]:isWorld(s.campaign?.kind) && s.campaign.week >= 8
       ? ['numpy']
       : (s.campaign ? activity(s.campaign.week, false) : taskFor(s))?.imports || [];
   function warmed() {
@@ -355,6 +361,7 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
     }
     if (!online) {
       lecture.suspend();
+      tools.suspend();
       if(event?.kind==='grandprix' && $('campaignFeedback')?.textContent==='Waiting for confirmation…')
         $('campaignFeedback').textContent='Connection lost. Check your receipt after reconnecting. If there is none, review and resubmit.';
     }
@@ -497,9 +504,9 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
 
   function update(s, id) {
     if(s.me||s.host)rememberStage(s);
-    if (s.me && !s.host) recordLesson(player,s);
+    if (s.me && !s.host && !s.practiceRoom) recordLesson(player,s);
     const reconnect = !connected;
-    const reheat = reconnect || isWorld(state?.campaign?.kind)!==isWorld(s.campaign?.kind) || state?.campaign?.week!==s.campaign?.week || state?.quiet !== s.quiet || !!state?.hold!==!!s.hold;
+    const reheat = reconnect || connectedGame(state?.campaign?.kind)!==connectedGame(s.campaign?.kind) || isWorld(state?.campaign?.kind)!==isWorld(s.campaign?.kind) || state?.campaign?.week!==s.campaign?.week || state?.quiet !== s.quiet || !!state?.hold!==!!s.hold;
     const changed = !state || state.phase !== s.phase || state.round !== s.round;
     const justPassed = !state?.me?.passed && s.me?.passed;
     if (changed) custom = s.assignment ? customMission(s.assignment, s) : null;
@@ -573,7 +580,7 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
     $('qrOnline').textContent = s.locked ? 'Joining locked · Unlock joining to admit students' : s.online + ' online';
     show('studentActions', !s.host && s.phase === 'code');
     const who = s.host ? 'Lecturer' : s.me.name + (s.me.crew ? ' · Crew ' + s.me.crew : '');
-    $('classIdentity').textContent = who + ' · ' + (s.round ? 'Round ' + s.round : 'Lobby');
+    $('classIdentity').textContent = (s.practiceRoom?'Rehearsal · ':'') + who + ' · ' + (s.round ? 'Round ' + s.round : 'Lobby');
     $('classTitle').textContent = s.week ? 'Week ' + s.week + (s.hunt ? ' · Bug Hunt · ' : ' · ') + (s.title || task.title) : 'Rover rally';
     $('playRound').textContent = s.hunt ? 'Open Bug Hunt' : 'Open coding mission';
     $('classCode').textContent = 'Room ' + id;
@@ -659,7 +666,8 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
     client.join(code);
   };
 
-  $('createRoom').onclick = async () => {
+  $('createRoom').onclick = () => openRoom();
+  async function openRoom(practice=false) {
     busy(true);
     status('Opening a room…');
     pending = new AbortController();
@@ -669,7 +677,7 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
       if (signal.aborted) return;
       if (!compatible) return exit(outdated);
       const response = await fetch('/api/class', {
-        method: 'POST', headers: { 'X-Code-Rover': 'create', 'X-Classroom-Edition': classroomEdition }, signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+        method: 'POST', headers: { 'X-Code-Rover': 'create', 'X-Classroom-Edition': classroomEdition, ...(practice?{'X-Course-Rehearsal':'1'}:{}) }, signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
       });
       if (signal.aborted) return;
       if (response.status === 409) return exit(outdated);
@@ -681,7 +689,7 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
     } finally {
       if (pending?.signal === signal) pending = null;
     }
-  };
+  }
   $('saveKey').onclick = () => {
     if (state?.host) downloadFile(client.backup());
   };

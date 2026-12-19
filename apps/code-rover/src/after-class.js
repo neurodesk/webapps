@@ -46,7 +46,7 @@ export function mergeReviews(a = [], b = []) {
   return [...byKey.values()].sort((x, y) => y[1] - x[1] || y[0] - x[0]).slice(0, 12);
 }
 export function recordLesson(player, s, day = today()) {
-  if (s.host || !s.me || !s.expires) return;
+  if (s.practiceRoom || s.host || !s.me || !s.expires) return;
   const e = s.campaign;
   const segment = s.segment?.part !== 'off' && s.segment;
   const w =

@@ -1,4 +1,5 @@
 import { action, box, group, codeBlock, note, node, disclose, status } from './study-tools.js';
+import {returnPanel} from './control-review.js';
 import { today, topic } from './study-bank.js';
 import { transferCase } from './systems-lab.js';
 import { recordReview, reviewList } from './after-class.js';
@@ -42,6 +43,7 @@ export function reviewLab(panel, { week: w, open, player }) {
       'Private, ungraded practice on this device. A new problem opens seven calendar days after you attend a lecture. A later retry keeps your first result. Turn on saving or export your progress to keep this list.',
     ),
   );
+  panel.append(returnPanel(player));
   if (!list.length) panel.append(note('Join a live class and open an activity to start your schedule.'));
   function prompt(id, q, mark) {
     const input = entry(id, 'My prediction');
@@ -258,12 +260,20 @@ export function debugTalk(w, prior, open) {
   return disclose('Debug with Pip · predict, explain and retry', talk);
 }
 
-export function curatedNotebook(data, projects, clips, description) {
+export function curatedNotebook(data, projects, clips, description, weeks=[]) {
   const book = notebookExport(data, projects);
   const text = (source) => ({ cell_type: 'raw', metadata: {}, source });
   book.cells.unshift(text('My ENGG1001 engineering portfolio\n' + description));
   if (clips)
     book.cells.push(text('My local lecture demonstrations and notes'), ...JSON.parse(reelNotebook()).cells);
+  for(const w of new Set(weeks)){
+    if(!Number.isInteger(w)||w<1||w>14)continue;
+    const row=data['lens-'+w]||{};
+    for(const [title,source] of [['Mission',data['week-'+w]?.code],['Field model',row.fieldCode],['Test bench',row.tests]]){
+      if(!source?.trim())continue;
+      book.cells.push(text('Week '+w+' · '+topic(w)+' · '+title+'\nSaved draft. Run only after checking dependencies and inputs.'),{cell_type:'code',source,outputs:[],execution_count:null,metadata:{}});
+    }
+  }
   return book;
 }
 export function curate(player) {
@@ -273,15 +283,16 @@ export function curate(player) {
       'Choose projects and demonstrations. Each project includes setup and your current drafts, with starter code for untouched steps. Check for personal details before sharing.',
     ),
   );
-  const opts = [];
+  const opts = [],weeks=[];
   const preview = disclose('Preview the selected cells');
   const alert = status('portfolioMessage');
   const actionBtn = action('exportExhibits', 'Download selected work', () => {
     const book = current();
     if (book.cells.length < 2) {
-      alert.textContent = 'Select at least one project or demonstration.';
+      alert.textContent = 'Select at least one project, week or demonstration.';
       return;
     }
+    if(new Blob([JSON.stringify(book)]).size>4000000){alert.textContent='Choose fewer cells to keep this file under 4 MB.';return}
     downloadFile(
       new File([JSON.stringify(book)], 'ENGG1001-engineering-showcase.ipynb', {
         type: 'application/x-ipynb+json',
@@ -294,6 +305,7 @@ export function curate(player) {
       opts.flatMap((x, i) => (x.checked && i < studios.length ? [i] : [])),
       opts[studios.length]?.checked,
       summary.value,
+      weeks.filter(x=>x.checked).map(x=>+x.value),
     );
   }
   function refresh() {
@@ -326,6 +338,14 @@ export function curate(player) {
   );
   if (classClips().length) option(studios.length, 'My lecture demonstrations and notes from this tab');
   else controls.append(note('Attend a published demo or slide to include your lecture examples.'));
+  for(let w=1;w<=14;w++){
+    const r=player.data['lens-'+w];
+    if(![player.data['week-'+w]?.code,r?.fieldCode,r?.tests].some(c=>c?.trim()))continue;
+    const control=node('input'),label=node('label','Week '+w+' · '+topic(w)+' · saved mission, field model and test bench drafts');
+    control.type='checkbox';control.value=String(w);control.id='portfolioWeek'+w;control.onchange=refresh;
+    label.prepend(control);weeks.push(control);controls.append(label);
+  }
+  if(weeks.length)controls.append(action('choosePortfolioWeeks','Select all saved teaching weeks',()=>{weeks.forEach(c=>c.checked=true);refresh()}));
   summary.oninput = refresh;
   controls.append(summary, alert, preview, actionBtn);
   refresh();

@@ -25,6 +25,26 @@ export function settlementView(world, compact = false, live) {
     close = false;
   let centres=live?.sites?.map(point),frame,clock=0;
   function paint(prism, shadow) {
+    // The two service corridors and the fourteen battery stacks sit outside the building plots.
+    if(live?.works){
+      const [power,water,traffic,radio]=live.carry||[6,0,0,0];
+      const signal=[power?gold:metal,water?'#ff625e':glass,traffic?'#ff625e':ivory,radio?'#ff625e':glass];
+      for(const side of [-1,1]){
+        prism(0,.015,side*7.84,11.4,.12,.09,signal[side===1?0:2]);
+        prism(side*11,.015,0,.12,7.9,.09,signal[side===1?1:3]);
+      }
+      for(const [i,n] of [...live.works].entries()){
+        const x=(i%7-3)*3.1,z=i<7?8.45:-8.45;
+        prism(x,0,z,.77,.4,.2,metal);
+        for(let b=0;b<+n;b++)prism(x,.21+b*.41,z,.66,.34,.35,b%2?ivory:signal[0]);
+      }
+      for(const d of [-1,1]){
+        prism(11,0,d*7.65,.84,.84,1.8,signal[1],10);
+        prism(11,1.8,d*7.65,.9,.9,.32,metal,10,.72);
+        prism(-11,0,d*7.65,.45,.45,3.3,ivory,6,.24);
+        for(let i=0;i<3;i++)prism(-11,2.4+i*.45,d*7.65,.72-i*.2,.72-i*.2,.14,signal[3],8);
+      }
+    }
     for(const [i,[u,v]] of (centres||[]).entries()){
      const x=u+(i%2?1:-1)*.88,z=v+(i>1?.92:-.92);
      const colour=[gold,glass,ivory,metal][i];
@@ -105,6 +125,7 @@ export function settlementView(world, compact = false, live) {
   }
   const update = (a,next) => {
     if (a !== world&&!live) pos = a[0];
+    if(next?.carry&&live)live.carry=next.carry;
     if(next?.sites){
       live=next;
       const from=centres,to=next.sites.map(point);

@@ -48,11 +48,11 @@ export function portability(player, refresh) {
       keep.checked = true;
       labelRecall.append(
         keep,
-        node('span', ' Combine seven-day checks, after-class reviews, revision schedules and city links from this device and the backup.'),
+        node('span', ' Combine seven- and 28-day checks, paper self-marks, after-class reviews, revision schedules and city links from this device and the backup.'),
       );
       labelRecall.hidden = !Object.entries(player.data).some(
         ([id, r]) => (id.startsWith('trail-') && (r.recall || r.previewed))
-          || (id.startsWith('lens-') && (r.reviews?.length || r.grid || r.study || r.network))
+          || (id.startsWith('lens-') && (r.reviews?.length || r.returns?.length || r.papers?.length || r.grid || r.study || r.network))
           || (id.startsWith('flight-') && r.application?.[2]),
       );
       confirmation.append(

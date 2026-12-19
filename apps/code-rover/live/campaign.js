@@ -1,3 +1,5 @@
+import {connectedGame} from '../src/connected-games.js';
+import {validAtlas} from '../src/mission-control.js';
 import {validWorks} from '../src/world.js';
 import {validDispatch} from './dispatch.js';
 import {validGrid} from '../src/systems-lab.js';
@@ -63,7 +65,7 @@ export function campaignAction(room, seat, m, seats, online, random, now=Date.no
     if (
       !index(week - 1, 14) ||
       !Number.isInteger(week) ||
-      !titleOf(kind) || (m.works!==undefined && (kind!=='marsWorks'||!validWorks(m.works))) || !validDispatch(m) || (m.grid!==undefined&&!validGrid(m.grid)) || !validOrbit(m) || (m.page!==undefined&&(kind!=='demo'||!usableDemo(m.page))) ||
+      !titleOf(kind) || (connectedGame(kind)&&m.atlas!==undefined&&!validAtlas(m.atlas)) || (m.works!==undefined && ((kind!=='marsWorks'&&!connectedGame(kind))||!validWorks(m.works))) || !validDispatch(m) || (m.grid!==undefined&&!validGrid(m.grid)) || !validOrbit(m) || (m.page!==undefined&&(kind!=='demo'||!usableDemo(m.page))) ||
       (kind==='universe' && m.road!==undefined && !(typeof m.road==='string' && /^[0-4]{14}$/.test(m.road))) || !validStudio(m) || !validGame(m) || !validControl(m) || (kind==='spaceport'&&m.modules!==undefined&&!validModules(m.modules)) || !validStart(m) || (m.season!==undefined&&!validTable(m.season)) ||
       step >= 500 ||
       !index(m.earlier, 16384)

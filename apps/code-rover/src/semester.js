@@ -1,3 +1,4 @@
+import {connectedPlan,pilotBrief} from './connected-session.js';
 import {presentation} from './flight-director.js';
 import {validSites} from './mission-control.js';
 import {validGrid,joinGrid} from './systems-lab.js';
@@ -11,7 +12,7 @@ import {trialLines} from './odyssey-live.js';
 import { validCup,validFixtures,validTrials,combineFixtures,resultsFor } from './odyssey-live.js';
 import {snapshotLink} from './settlement-view.js';
 import {kits,matchedReview} from './teaching-kit.js';
-import {sharedMap} from './live-expedition.js';
+import {cityModel} from './connected-stage.js';
 import {validAtlas,atlasFor} from './mission-control.js';
 import {conceptPanel,tutorPractice,dressRehearsal} from './academy-teaching.js';
 import {combineModules,validModules} from './academy-data.js';
@@ -373,7 +374,7 @@ export function semester(start, current, active) {
       }catch{feedback.textContent='Could not merge. End any active class and choose a valid cup file under 1 MB with consistent room results.'}
     };
     const latest=Object.keys(data.records).sort().at(-1);
-    summary.append(semesterEvidence(data));
+    summary.append(semesterEvidence(data,findings));
     if(latest)summary.append(classHeat(findings(data.records[latest]),data.records[latest].covered?.at(-1)||1,'last'));
     const colony=settlement(data.records);
     summary.append(disclose('Mars civilisation · '+bonus(colony)+' / 42 upgrades',note('Best successful shifts by teaching week'),codeBlock([...colony].map((v,i)=>'W'+(i+1)+' · '+v).join('   '))));
@@ -406,7 +407,8 @@ export function semester(start, current, active) {
     const trials=Object.values(data.records).flatMap(r=>r.trials||[]);
     if(trials.length)summary.append(disclose('Explanation comparisons · matched volunteers',note('Each group needs five completers. Participation and drop-out can affect results. No causal conclusions.'),...trials.slice(-42).map(r=>box(node('strong','Week '+r[0]),...trialLines(r).map(note)))));
     const atlas=savedMap();
-    if(/[1-9a]/.test(atlas))summary.append(disclose('Shared Mars · saved class map',sharedMap(atlas),snapshotLink(atlas)));
+    const works=settlement(data.records);
+    if(/[1-9a]/.test(atlas)||/[1-3]/.test(works))summary.append(disclose('Shared Mars · saved class map',cityModel({atlas,works}),note('Snapshot links include buildings only.'),snapshotLink(atlas)));
     summary.append(reflection(data.records),matchedReview(data),conceptPanel(data),recoveryPanel(data,start,active,feedback),courseReport(data));
     const applied=Object.values(data.records).flatMap(r=>r.applications||[]);
     if(applied.length)summary.append(disclose('Learning transfer · matched responses',...applied.slice(-42).reverse().map(transferBoard)));
@@ -607,6 +609,16 @@ export function semester(start, current, active) {
     editor.replaceChildren(
       field('lectureWeek', 'Plan a week', topics, week, (n) => configure(Number(n))),
       node('strong',lectures[week-1][0]),
+      group(action('connectedLaunch','Teach Week '+week+' with timed cues',()=>{
+        if(active()){feedback.textContent='Finish the current class first.';return}
+        start({week,steps:connectedPlan(week),discipline:dataForWeek.discipline,when:''},true);
+      }),action('startRehearsal','Rehearse Week 8 in a separate room',()=>{
+        if(active()){feedback.textContent='Finish the current class first.';return}
+        start({week:8,steps:['intro','check','demo','floodWatch','designStorm','explain','retry','paper','exit'],discipline:0,when:''},true,true);
+      })),
+      note('Opens the projector and a room. You advance each step. Rehearsals stay out of semester results.'),
+      note(connectedPlan(week).map(id=>choices.find(c=>c[0]===id)?.[1]||id).join(' → ')),
+      pilotBrief(),
       semesterBoard(plan,week,choices,configure,swap=>{
         if(active()){feedback.textContent='Finish the current lecture before swapping plans.';return;}
         save({swap});
@@ -766,7 +778,7 @@ export function semester(start, current, active) {
   }
   let last = '';
   function receive(s) {
-    if (!s.term || !s.host) return;
+    if (!s.term || !s.host || s.practiceRoom) return;
     const id = String(s.expires);
     const covered=new Set(data.records[id]?.covered || []);
     for(const w of [s.week,s.segment?.week,s.voyage?.week,s.campaign?.week,s.hold?.week]){

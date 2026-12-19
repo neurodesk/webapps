@@ -9,6 +9,7 @@ import {
   exchange,
   settlement,
 } from './world.js';
+import {validTrials,trialLines} from './odyssey-live.js';
 import { minutes } from './autopilot.js';
 import { stages } from './festival.js';
 import { topic, traceCard } from './study-bank.js';
@@ -151,10 +152,11 @@ export function learningReport(data) {
   if (lines.length === 2) lines.push('No matched group of at least three responses.');
   lines.push(
     '',
-    'Separate class checks · different groups, including repeat responses. Initial, follow-up and delayed (7+ days).',
+    'Separate class checks · initial | follow-up | days 7–27 | day 28 or later. Clock starts at the first eligible initial check. Groups and participants may differ. A repeated difficulty is a reason to investigate, not an individual diagnosis.',
   );
   for (let w = 1; w <= 14; w++) {
     const counts = [
+      [0, 0],
       [0, 0],
       [0, 0],
       [0, 0],
@@ -165,12 +167,19 @@ export function learningReport(data) {
     const first = Math.min(...checks.filter((x) => x.level === 0).map((x) => x.day));
     for (const x of checks) {
       if (x.level === 2 && x.day < first + 7) continue;
-      counts[x.level][0] += x.correct;
-      counts[x.level][1] += x.votes;
+      const band=x.level===2&&x.day>=first+28?3:x.level;
+      counts[band][0] += x.correct;
+      counts[band][1] += x.votes;
     }
+    const revisit=counts[1][1] && counts[1][0]*10>=7*counts[1][1] && counts.slice(2).some(([ok,n])=>n>=3&&ok*10<n*7);
+    if(revisit)lines.push('W'+w+' · check for a returning difficulty. Compare the later prompt with the follow-up.');
     lines.push(
       'W' + w + ' · ' + topic(w) + ' · ' + counts.map(([ok, n]) => (n ? ok + '/' + n : '—')).join(' | '),
     );
+  }
+  lines.push('', 'Two explanations · voluntary participation. Both approaches need five completed pairs. No winner is inferred.');
+  for(const record of Object.values(data.records)){
+    for(const r of record.trials||[])if(validTrials([r]))lines.push('Week '+r[0],...trialLines(r));
   }
   lines.push('', 'Mars best shifts per week · ' + [...settlement(data.records)].join(' '));
   return lines.join('\n');

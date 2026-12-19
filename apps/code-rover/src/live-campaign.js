@@ -1,3 +1,4 @@
+import {connectedGame} from './connected-games.js';
 import {isWorld} from './world.js';
 import {worldControls} from './world-panel.js';
 import {plants,lessonTypes} from './dispatch.js';
@@ -289,7 +290,8 @@ export function liveCampaign(send, book, notebook, refreshPlan, player, openPrac
     if (sealing()) return false;
     if(kind==='grandTour')setup.telemetry=1;
     if(inLecture(kind))setup.clubs=book.standings(week,eventIndex(kind));
-    if(kind==='marsWorks')setup.works=book.works(state.expires);
+    if(connectedGame(kind))setup.atlas=book.atlas(state.expires);
+    if(kind==='marsWorks'||connectedGame(kind))setup.works=book.works(state.expires);
     if(kind==='universe')setup.road=book.horizon(state.expires);
     if(kind==='lifeline')setup.routes=book.routes();
     if(kind==='compare'){

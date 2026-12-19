@@ -6,6 +6,7 @@ import { semesterKey, progressKey } from '../src/save-keys.js';
 import { application } from '../src/field-revision.js';
 
 import './living12.js';
+import './connected13.js';
 test.use({ reducedMotion: 'reduce' });
 async function narrow(p) {
   expect(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBeTruthy();

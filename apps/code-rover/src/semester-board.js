@@ -187,10 +187,26 @@ export function classHeat(items, week, prefix = 'desk') {
   );
   return block;
 }
-export function semesterEvidence(data) {
+export function semesterEvidence(data,findings) {
   const report = learningReport(data);
+  const evidence=Object.keys(data.records).sort().flatMap(id=>findings(data.records[id]));
+  const details=note('');
+  let week=evidence.at(-1)?.week||1;
+  function focus(){
+    return latestEvidence(evidence.filter(r=>r.week===week)).filter(r=>r.hits*10<r.n*7).slice(0,5);
+  }
+  function choose(w){
+    week=Number(w);
+    const topics=focus().map(r=>r.label);
+    details.textContent=topics.length?'Practice targets · '+topics.join(' · '):'No current check below 70% with three replies. The sheet uses general practice for this week.';
+  }
+  choose(week);
+  const pack=key=>save('ENGG1001-W'+week+(key?'-key':'-practice'),revisionPack(focus(),week,key));
   return disclose(
     'Initial, follow-up and delayed recall',
+    node('strong','Weekly practice from completed checks'),
+    field('packWeek','Revision week',weeks,week,choose),details,
+    group(action('weekSheet','Download student sheet',()=>pack(false)),action('weekKey','Download separate lecturer key',()=>pack(true))),
     codeBlock(report),
     action('compareRecall', 'Download semester teaching report', () =>
       save('ENGG1001-semester-report', report),

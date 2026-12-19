@@ -1,3 +1,4 @@
+import {validReturns,mergeReturns,validPapers,mergePapers} from './control-review.js';
 import {mergeReviews,validReviews} from './after-class.js';
 import {joinGrid,validGrid} from './systems-lab.js';
 import {faster,replayOf} from './telemetry.js';
@@ -74,6 +75,8 @@ export function validated(raw, strict = true) {
         else if(k==='fieldCode'){check(typeof v==='string'&&v.length<=3200);row[k]=v;}
         else if(k==='fieldFlags')row[k]=count(v,255);
         else if(k==='grid'){check(validGrid(v));row[k]=v.slice();}
+        else if(k==='returns'){check(validReturns(v));row[k]=mergeReturns(v);}
+        else if(k==='papers'){check(validPapers(v));row[k]=mergePapers(v);}
         else if(k==='reviews'){check(validReviews(v));row[k]=mergeReviews(v);}
         else if(k==='stars')row[k]=count(v,16383);
         else if(k==='systems')row[k]=count(v,63);
@@ -256,6 +259,8 @@ export function merge(progress, incoming, baseline = {}, partial = false) {
         else if(key==='lens-1'&&k==='study')row[k]=mergeSchedule(row[k],v,baseline[key]?.study);
         else if(key.startsWith('lens-')&&k==='practice')row[k]=combineAttempts(row[k],v);
         else if(key.startsWith('lens-')&&k==='grid')row[k]=joinGrid(row[k],v);
+        else if(key.startsWith('lens-')&&k==='returns')row[k]=mergeReturns(row[k],v);
+        else if(key.startsWith('lens-')&&k==='papers')row[k]=mergePapers(row[k],v);
         else if(key.startsWith('lens-')&&k==='reviews')row[k]=mergeReviews(row[k],v);
         else if(key.startsWith('lens-') && ['faults','badges','stars','systems','fieldFlags'].includes(k)) row[k]=(row[k]||0)|v;
         else if(key.startsWith('lens-') && k==='route'){
@@ -341,8 +346,8 @@ function localWork(raw) {
 export function withRecall(backup,current){
   const next=structuredClone(backup);
   for(const [id,v] of Object.entries(current)){
-    if(id.startsWith('lens-')&&(v.reviews||v.grid||v.study||v.network)){
-      merge(next,{[id]:{...(v.reviews?{reviews:v.reviews}:{}),...(v.grid?{grid:v.grid}:{}),...(v.study?{study:v.study}:{}),...(v.network?{network:v.network}:{})}});
+    if(id.startsWith('lens-')&&(v.reviews||v.grid||v.study||v.network||v.returns||v.papers)){
+      merge(next,{[id]:{...(v.returns?{returns:v.returns}:{}),...(v.papers?{papers:v.papers}:{}),...(v.reviews?{reviews:v.reviews}:{}),...(v.grid?{grid:v.grid}:{}),...(v.study?{study:v.study}:{}),...(v.network?{network:v.network}:{})}});
     }
     if(id.startsWith('flight-') && v.application?.[2])merge(next,{[id]:{application:v.application}});
     if(id.startsWith('trail-')&&(v.recall||v.previewed))merge(next,{[id]:{...(v.recall?{recall:v.recall}:{}),...(v.previewed?{previewed:true}:{})}});

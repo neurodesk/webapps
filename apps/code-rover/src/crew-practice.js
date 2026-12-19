@@ -206,7 +206,9 @@ import {isSystems,systemsExercise} from './systems-lab.js';
 import {inOrbital,orbitExercise} from './orbit-games.js';
 import {inLecture,lectureExercise} from './interactive.js';
 import {inCampus, campusExercise} from './campus-games.js';
+import {connectedGame,connectedPractice} from './connected-games.js';
 export function stageExercise(kind, stage, w) {
+  if(connectedGame(kind))return {...connectedPractice(kind,stage,w),follow:'Change one input and explain how the result affects the next step.'};
   if(isWorld(kind))return worldPractice(kind,stage,w);
   if(dispatchGame(kind))return drillFor(kind,stage,w);
   if(isSystems(kind))return systemsExercise(kind,stage,w);

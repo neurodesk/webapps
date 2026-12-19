@@ -1,0 +1,235 @@
+import { action, box, codeBlock, disclose, group, node, note, status } from './study-tools.js';
+import { terrain, combineAtlas } from './mission-control.js';
+import { garages } from './festival.js';
+import { settlementView } from './settlement-view.js';
+import {
+  baseline,
+  drive,
+  cascade,
+  connectedRounds,
+  programme,
+  rule,
+  sensors,
+  starter,
+  stations,
+  validPolicy,
+} from './connected-games.js';
+import { personalReplay } from './control-review.js';
+
+const stateLine = (row) =>
+  'Reserve ' +
+  row[0] +
+  ' · water faults ' +
+  row[1] +
+  ' · transit backlog ' +
+  row[2] +
+  ' · radio faults ' +
+  row[3];
+export function cityModel(e) {
+  const rover = e.kind === 'roverConvoy',
+    map = terrain(e.atlas);
+  const start = [0, 7, 14, 21],
+    model = settlementView(map, false, {
+      works: e.works,
+      carry: e.carry,
+      ...(rover ? { sites: start } : {}),
+    });
+  const steps = (e.history || []).flatMap((v, i) =>
+    Array.from({ length: rover ? 16 : 6 }, (_, t) => [i, t, rover ? v.map((r) => r[t]) : v[t]]),
+  );
+  const legend = node('strong', e.carry ? stateLine(e.carry) : '');
+  const panel = box(
+    model.panel,
+    legend,
+    note(
+      'Weekly batteries · ' +
+        [...e.works].join(' · ') +
+        ' / three levels each. North and south stacks show Weeks 1–7 and 8–14.',
+    ),
+  );
+  if (steps.length) {
+    const scrub = node('input');
+    scrub.type = 'range';
+    scrub.min = '1';
+    scrub.max = scrub.value = String(steps.length);
+    scrub.setAttribute('aria-label', 'Replay settled shifts');
+    const label = ([i, t, row]) =>
+      connectedRounds[e.kind][i] +
+      ' · ' +
+      (rover ? 'second ' : 'hour ') +
+      (t + 1) +
+      ' · ' +
+      (rover ? row.map((x, j) => garages[j] + ' ' + x + ' m').join(' · ') : stateLine(row));
+    function show() {
+      const frame = steps[+scrub.value - 1],
+        row = frame[2];
+      legend.textContent = label(frame);
+      // Each lane runs along one row. Position is scaled to the 64 m physical maximum.
+      model.update(
+        map,
+        rover
+          ? { works: e.works, sites: row.map((x, j) => j * 7 + Math.round((6 * x) / 64)) }
+          : { carry: row },
+      );
+    }
+    scrub.oninput = show;
+    panel.append(
+      scrub,
+      group(
+        action('', 'Previous', () => {
+          scrub.stepDown();
+          show();
+        }),
+        action('', 'Next', () => {
+          scrub.stepUp();
+          show();
+        }),
+      ),
+      disclose('Read the replay as text', ...steps.map((s) => note(label(s)))),
+    );
+    show();
+  }
+  return panel;
+}
+export function connectedBoard(e) {
+  const rover = e.kind === 'roverConvoy';
+  const banner = node('div');
+  banner.dataset.celebrate = '';
+  const card = box(
+    node('strong', (e.closed ? 'Results' : e.stage + 1 + ' / 3') + ' · ' + e.prompt.title),
+    banner,
+  );
+  if (e.reveal) card.append(node('strong', e.reveal));
+  if (e.board) card.append(node('strong', e.board.map((r) => garages[r.club] + ' ' + r.points).join(' · ')));
+  if (!e.closed) card.append(codeBlock(e.prompt.code));
+  if (e.closed) card.append(node('strong', e.ending));
+  if (!rover)
+    card.append(
+      note(
+        'Six hours per shift. Reserve and faults carry forward. Three replies per desk, at least half fully correct overall and a healthy network earn construction.',
+      ),
+      disclose(
+        'Network rules · synthetic units',
+        note(
+          'Average each desk setting to the nearest integer. A desk below three replies gets reference settings. Each unit of error costs one reserve or adds one fault. Each hour the supply recovers two units, plus one reserve unit on a cold restart. Each service clears two faults. Fault counts stay between zero and four.',
+        ),
+        note(
+          'Any radio fault costs one unit. More than two transit delays cost another. An empty reserve adds three pump faults. More than one water fault adds three transit delays. More than one delay adds three radio faults. Each upgraded week adds one unit to capacity, from six up to ten.',
+        ),
+      ),
+    );
+  card.append(cityModel(e));
+  return card;
+}
+export function connectedEntry({ e, me, entry, area, output, run, stop, submit, contribute, player }) {
+  const j = (me.id - 1) % 4,
+    rover = e.kind === 'roverConvoy',
+    cell = area('campaignPython', 'Your Python controller'),
+    summary = status('connectedResult'),
+    review = node('div');
+  cell.value = starter(e);
+  const data = rover
+    ? Array.from({ length: 12 }, (_, i) => sensors(i).join(',')).join('  ')
+    : e.prompt.demand.join('  ');
+  let version = 0,
+    values;
+  const test = action('runCampaign', rover ? 'Test rover' : 'Test controller', async () => {
+    const id = ++version;
+    submit.disabled = test.disabled = true;
+    values = null;
+    review.replaceChildren();
+    summary.textContent = '';
+    const res = await run(programme(e, cell.value), output);
+    if (id !== version || !cell.isConnected) return;
+    test.disabled = false;
+    if (!res) return;
+    if (!validPolicy(e.kind, res.samples)) {
+      summary.textContent = rover
+        ? 'Return one integer speed from 0 to 4 for each of the 12 combinations.'
+        : 'Return six whole settings from 0 to 9.';
+      return;
+    }
+    values = res.samples;
+    if (rover) {
+      const race = drive(e, values);
+      summary.textContent =
+        'Trial · ' +
+        race.rows.at(-1)[3] +
+        ' / ' +
+        race.rows.at(-1)[4] +
+        ' m · ' +
+        (race.ok ? 'Target met.' : 'Below 90%.');
+      review.append(
+        personalReplay(
+          player,
+          e.week,
+          race.rows.map(([i, v, s, x, b]) => [
+            1,
+            e.stage,
+            i,
+            v,
+            s,
+            'Sensors ' + sensors(i).join(', ') + ' · distance ' + x + ' / ' + b + ' m',
+          ]),
+        ),
+      );
+    } else {
+      const expected = baseline(e, j);
+      const trial = cascade(
+        e,
+        stations.map((_, index) => (index === j ? values : baseline(e, index))),
+      );
+      summary.textContent = 'Reference partners · ' + stateLine(trial.rows.at(-1));
+      review.append(
+        personalReplay(
+          player,
+          e.week,
+          values.map((v, h) => [
+            0,
+            e.stage * 4 + j,
+            e.prompt.demand[h],
+            v,
+            expected[h],
+            'Load ' + e.prompt.demand[h] + ' · ' + stateLine(trial.rows[h]),
+          ]),
+        ),
+      );
+    }
+    submit.disabled = false;
+  });
+  cell.oninput = () => {
+    version++;
+    stop();
+    values = null;
+    submit.disabled = true;
+    test.disabled = false;
+    summary.textContent = output.textContent = '';
+    review.replaceChildren();
+  };
+  submit.disabled = true;
+  submit.textContent = rover ? 'Enter this heat' : 'Send six controls';
+  submit.onclick = () => {
+    if (values) contribute({ values });
+  };
+  entry.append(
+    node('strong', rover ? garages[j] + ' · autonomous rover' : stations[j] + ' desk'),
+    node('p', rule(e, j)),
+    note(
+      rover
+        ? 'Sensor order · slope, load, dust. One decision per combination. Only numbers travel. Standings need three entries from each crew every heat.'
+        : 'Only six settings travel. Group outcomes can reveal unanimous choices.',
+    ),
+    codeBlock(data),
+    cell,
+    group(test, action('cancelConnected', 'Stop test', stop)),
+    summary,
+    review,
+  );
+  const keep = action('saveClassCity', 'Keep this map on this device', () => {
+    const row = (player.data['lens-' + e.week] ??= {});
+    row.atlas = combineAtlas(row.atlas, e.atlas);
+    player.save();
+    keep.textContent = 'Class map added to your local record';
+  });
+  entry.append(keep);
+}

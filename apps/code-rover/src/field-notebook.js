@@ -3,6 +3,7 @@ import {revisionPlanner} from './revision-planner.js';
 import { topic } from './study-bank.js';
 import { notebookQueue, drill } from './learning-data.js';
 import { mockTopics } from './paper-partner.js';
+import {logError} from './control-review.js';
 import { revisionLevel, application, combineAttempts } from './field-revision.js';
 import { reviewList } from './after-class.js';
 
@@ -200,6 +201,7 @@ export function practiceBook(panel, { week: w, player, open }) {
         if (!first) {
           r[2] = value === q.answer ? 2 : 1;
           r[5] = value;
+          if(r[2]===1)logError(player,w,[3,w-1,seed,value]);
         } else if (value === q.answer) r[4] = 1;
       });
       if (value !== q.answer) result.textContent = 'Check the highlighted rule and retry.';

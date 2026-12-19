@@ -34,7 +34,7 @@ export function waitingForAck(action, s) {
   if (s.voyage.kind === 'return') return !(p.voyager.mask & (1 << action.part));
   return !p.voyager.sent;
 }
-export function roomClient({ update, status, exit, pairEvent, tutorFile, press, consult,consultAck }) {
+export function roomClient({ update, firstCommit, status, exit, pairEvent, tutorFile, press, consult,consultAck }) {
   let session, ws, retry, heartbeat, tick;
   const pending = new Map();
   let failures = 0;
@@ -99,8 +99,8 @@ export function roomClient({ update, status, exit, pairEvent, tutorFile, press, 
       if(state.firstEntry){
         const e=snapshot?.campaign, first=state.firstEntry;
         if(session.host && e && e.id===first.id && e.stage===first.stage && !snapshot.hold && !e.closed && e.entries===0){
-          snapshot={...snapshot,now:state.now,campaign:{...e,entries:1,participants:first.participants}};
-          update(snapshot,session.code);
+          // Update the private counter only. The normal batch publishes to the rest of the room.
+          firstCommit?.(e.id,e.stage);
         }
         return;
       }

@@ -1,4 +1,5 @@
 import { node, box, action, field, group, note, status, codeBlock, disclose } from './study-tools.js';
+import {personalReplay} from './control-review.js';
 import { palette } from './voyage-art.js';
 import {
   jobs,
@@ -7,6 +8,7 @@ import {
   worldStages,
   controlProgram,
   stormProfile,
+  demandFor,
   policyText,
   targets,
   evaluatePlan,
@@ -411,7 +413,7 @@ export function worldEntry({ e, me, entry, area, output, run, stop, submit, cont
   const j = (me.id - 1) % 4,
     w = e.world,
     cell = area('campaignPython', 'Python controller for ' + jobs[j]),
-    summary = status('controllerSummary');
+    summary = status('controllerSummary'), comparison=node('div');
   cell.value = policyText(w.weather, j, e.week);
   const target = targets(w.weather, j);
   let amount = 0,
@@ -442,6 +444,7 @@ export function worldEntry({ e, me, entry, area, output, run, stop, submit, cont
     ),
   );
   const test = action('runCampaign', 'Test controller', async () => {
+    comparison.replaceChildren();
     const request = ++serial;
     plan = null;
     submit.disabled = test.disabled = true;
@@ -463,6 +466,7 @@ export function worldEntry({ e, me, entry, area, output, run, stop, submit, cont
       ...(e.kind === 'designStorm' ? stormProfile(w.challenge) : {}),
       works: e.kind === 'marsWorks' ? w.works : undefined,
     });
+    comparison.append(personalReplay(player,e.week,trial.ticks.map((tick,h)=>[2,j,demandFor(w.weather[h],j),plan[h],target[h],'Hour '+(h+1)+' · water '+tick.water+' · charge '+tick.charge+' · queue '+tick.queue])));
     summary.textContent =
       (e.kind === 'designStorm'
         ? 'Trial · ' + options[w.challenge][1] + ' · '
@@ -479,6 +483,7 @@ export function worldEntry({ e, me, entry, area, output, run, stop, submit, cont
     serial++;
     stop();
     summary.textContent = output.textContent = '';
+    comparison.replaceChildren();
     plan = null;
     submit.disabled = true;
     test.disabled = false;
@@ -519,5 +524,5 @@ export function worldEntry({ e, me, entry, area, output, run, stop, submit, cont
         ),
       ),
     );
-  entry.append(market, group(test, action('cancelController', 'Stop test', stop)), summary);
+  entry.append(market, group(test, action('cancelController', 'Stop test', stop)), summary, comparison);
 }

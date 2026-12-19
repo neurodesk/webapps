@@ -12,6 +12,7 @@ import {
   status,
 } from './study-tools.js';
 import { createSchedule, networkQuestion } from './revision-plan.js';
+import {paperSupport,mergePapers} from './control-review.js';
 import { revisionLevel } from './field-revision.js';
 import { worlds } from './world.js';
 
@@ -96,7 +97,8 @@ export function revisionPlanner(player, w, open) {
     const student = box(node('strong', 'Network engineering · ' + chosen.length * 4 + ' marks')),
       guide = box(node('strong', 'Private marking guide')),
       score = status('paperTotal');
-    const marks = [];
+    const marks = [], sections=[];
+    const stamp=Date.now();
     const origin = (q, context) =>
       context
         ? 'Extension of ' + worlds[context[0]][1] + ', hour ' + (context[1] + 1) + ' with changed readings.'
@@ -110,12 +112,16 @@ export function revisionPlanner(player, w, open) {
       const row = data['lens-' + week],
         q = networkQuestion(week, v + i * 53, row?.network);
       const b = writing(week, 1 + ((v + i * 3) % 20));
+      const support=paperSupport(data,week);
       const heading = 'W' + week + ' · ' + q.title;
+      const own=[];
+      sections.push({week,support,own});
       student.append(
         node('strong', heading),
         note(origin(q, row?.network)),
         node('p', 'A · ' + q.question),
         node('p', 'B · ' + b.prompt),
+        ...(support?[note(support===2?'Guided · '+q.why+' Sketch the inputs and trace each update.':'Planning cue · write the units and test a boundary.')]:[note('Independent paper practice')]),
         codeBlock('\n\n\n'),
       );
       const part = box(node('strong', heading), note('A · ' + q.working + ' → ' + q.answer + '. ' + q.why));
@@ -133,19 +139,33 @@ export function revisionPlanner(player, w, open) {
         mark.type = 'checkbox';
         mark.onchange = refresh;
         label.prepend(mark);
-        marks.push(mark);
+        marks.push(mark);own.push(mark);
         part.append(label);
       }
+      const attempt=node('input'),label=node('label','I attempted this topic on paper');
+      attempt.type='checkbox';attempt.id='attemptPaper'+week;label.prepend(attempt);part.prepend(label);
+      sections.at(-1).attempt=attempt;
       guide.append(part);
     }
     refresh();
     const reveal = action('markNetwork', 'Finish writing and open the walkthrough', () => {
-      mock.append(guide, score);
+      const record=action('keepPaperMarks','Save self-marks for attempted topics',()=>{
+        const selected=sections.filter(s=>s.attempt.checked);
+        if(!selected.length){feedback.textContent='Tick the topics you attempted. Blank topics keep their earlier record.';return}
+        for(const {week,own,support} of selected){
+          const row=data['lens-'+week]??={};
+          row.papers=mergePapers(row.papers,[[stamp,own.filter(c=>c.checked).length,support]]);
+        }
+        player.save();
+        record.disabled=true;guide.querySelectorAll('input').forEach(c=>c.disabled=true);
+        feedback.textContent='Self-marks saved for '+selected.length+' topics. Full marks remove one cue next time. Below three restores guidance.';
+      });
+      mock.append(guide, score,record);
       reveal.disabled = true;
     });
     mock.replaceChildren(
       note(
-        'Prioritised from recent errors, overdue checks and missing practice. Write on paper. Ticks are temporary.',
+        'Prioritised from recent errors, overdue checks and missing practice. Write on paper. Save self-marks after checking attempted topics to adjust support.',
       ),
       student,
       group(

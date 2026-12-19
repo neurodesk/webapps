@@ -68,6 +68,19 @@ def evaluate(code, expr='None'):
     return json.dumps([output.getvalue().strip(), result])
 `);
 const run = (code, expr) => JSON.parse(py.runPython(`evaluate(${JSON.stringify(code)}, ${JSON.stringify(expr || 'None')})`));
+import {programme as connectedProgram,starter as connectedStarter,validPolicy,baseline as servicePlan,limit as safeLimit,drive as driveConnected} from '../src/connected-games.js';
+for(let week=1;week<=14;week++)for(let stage=0;stage<3;stage++)for(const kind of ['relayRescue','roverConvoy']){
+ const rover=kind==='roverConvoy', e={kind,week,stage,prompt:{demand:rover?Array.from({length:16},(_,i)=>i%12):[1,3,5,6,7,8]}};
+ assert(!validPolicy(kind,run(connectedProgram(e,connectedStarter(e)),'samples')[1]));
+ for(let j=0;j<(rover?1:4);j++){
+  const ref=rover?Array.from({length:12},(_,i)=>safeLimit(i,stage)):servicePlan(e,j);
+  const code=week<3?'plan = '+JSON.stringify(ref):rover?'def drive(slope,load,dust):\n    return max(1,4-slope-load*'+(stage===1?2:1)+'-dust*'+(stage===2?2:1)+')':'def control(load):\n    return min(9,load+'+[2,stage===1?3:1,0,stage===2?3:1][j]+')';
+  const table=run(connectedProgram(e,code),'samples')[1];
+  assert.deepEqual(table,ref);
+  if(rover)assert.equal(driveConnected(e,table).points,100);
+ }
+}
+console.log('210 emergency desk and rover programs agreed with the room. All 84 untouched starters refused.');
 import {testContract,testRunner} from '../src/test-bench.js';
 import {controlProgram,policyText,targets,forecast,worlds} from '../src/world.js';
 for(let w=1;w<=14;w++){
