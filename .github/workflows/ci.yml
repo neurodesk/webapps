@@ -561,7 +561,10 @@ jobs:
     # Due when the site was built; a skipped build leaves nothing to check.
     if: needs.composite-site.result == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Full-catalogue runs include webmcp-interaction.smoke.mjs across 240+ apps (~36+ min)
+    # alongside interface workflows, scan pickers and mobile layouts (~9 min), which exceeded 45 min
+    # (ci run 50437573754).
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
