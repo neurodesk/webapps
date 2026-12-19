@@ -1,5 +1,17 @@
 # topofit
 
+## 0.18.20261219
+
+### Minor Changes
+
+- Add Wave-4 MRI scanner console bindings (`scanner.json` + CLI `--report`) for `calmar`, `niimath`, `topofit`, and `vesselcharter`, and fix single-series `input.4d-dwi` scanner descriptors for `dwi2trx`, `hmc`, and `noddi` so all 32 scanner apps install cleanly in Philips PRIDE v0.3.1 and GE SIGNAWorks v0.2.1.
+
+### Patch Changes
+
+- c9681fd: Upgrade TopoFit to `@niivue/niimath@1.4.20261114` and export printable binary STL surfaces through the fluent `Niimath` worker API instead of calling Emscripten `callMain` directly and round-tripping mz3 through `readMz3`/`writeStl`.
+- Updated dependencies
+  - @neurodesk/topofit@0.18.20261219
+
 ## 0.17.20261124
 
 ### Minor Changes

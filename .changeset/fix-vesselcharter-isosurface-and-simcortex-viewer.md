@@ -1,6 +1,4 @@
 ---
-"@neurodesk/vesselcharter": patch
-"vesselcharter": patch
 "simcortex": patch
 ---
 

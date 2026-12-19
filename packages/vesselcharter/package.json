@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/vesselcharter",
-  "version": "0.1.20261126",
+  "version": "0.2.20261219",
   "description": "3D blood vessel morphometry, centerline graph extraction and branching characterisation for browsers and the command line",
   "type": "module",
   "license": "MIT",
