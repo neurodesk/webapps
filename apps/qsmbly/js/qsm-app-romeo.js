@@ -39,7 +39,12 @@ function transferable(...items) {
 
 /** Simple markdown → HTML for methods text (headings, paragraphs, lists). */
 function renderMarkdown(md) {
-  return md
+  return String(md ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;')
     // Protect literal scientific asterisks (T2*, R2*) so they aren't paired into
     // markdown italics by the emphasis pass below. &#42; renders as a literal '*'.
     // (The raw/copyable text keeps the plain 'T2*'.)

@@ -22,6 +22,15 @@ import { summarizeMarkers } from '../vendor/seedseg/src/nnunet.js';
 import { detectionsHint } from './app/detections.js';
 import { clearResultsAfterEditing, isEditableStage, markerLabelNames, replaceWithEdit, stageLabel } from './app/mask-edit.js';
 
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
 class SeedSegApp {
   constructor() {
     // NiiVue
@@ -29,7 +38,7 @@ class SeedSegApp {
       ...Config.VIEWER_CONFIG,
       onLocationChange: (data) => {
         const el = document.getElementById('intensity');
-        if (el) el.innerHTML = data.string;
+        if (el) el.textContent = data.string;
       }
     });
 
@@ -493,9 +502,10 @@ class SeedSegApp {
     }
     html += '<div class="file-triage-drop' + (t1w.length === 0 ? ' empty' : '') + '" data-bucket="t1w">';
     for (let i = 0; i < t1w.length; i++) {
+      const safeName = escapeHtml(t1w[i].name);
       html += `<div class="file-triage-card" draggable="true" data-bucket="t1w" data-index="${i}">
         <svg class="file-triage-card-grip" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="5" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="19" r="1"/></svg>
-        <span class="file-triage-card-name" title="${t1w[i].name}">${t1w[i].name}</span>
+        <span class="file-triage-card-name" title="${safeName}">${safeName}</span>
         <button class="file-triage-card-preview" data-bucket="t1w" data-index="${i}" title="Preview"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
         <button class="file-triage-card-delete" data-bucket="t1w" data-index="${i}" title="Remove">&times;</button>
       </div>`;
@@ -511,9 +521,10 @@ class SeedSegApp {
     </div>`;
     html += '<div class="file-triage-drop' + (other.length === 0 ? ' empty' : '') + '" data-bucket="other">';
     for (let i = 0; i < other.length; i++) {
+      const safeName = escapeHtml(other[i].name);
       html += `<div class="file-triage-card" draggable="true" data-bucket="other" data-index="${i}">
         <svg class="file-triage-card-grip" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="5" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="19" r="1"/></svg>
-        <span class="file-triage-card-name" title="${other[i].name}">${other[i].name}</span>
+        <span class="file-triage-card-name" title="${safeName}">${safeName}</span>
         <button class="file-triage-card-preview" data-bucket="other" data-index="${i}" title="Preview"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
         <button class="file-triage-card-delete" data-bucket="other" data-index="${i}" title="Remove">&times;</button>
       </div>`;
@@ -1073,11 +1084,13 @@ class SeedSegApp {
       if (footer) footer.style.display = '';
     } catch (error) {
       if (body) {
-        body.innerHTML = `
-          <div class="dicompare-error">
-            <p>Validation failed: ${error.message}</p>
-          </div>
-        `;
+        body.innerHTML = '';
+        const errBox = document.createElement('div');
+        errBox.className = 'dicompare-error';
+        const p = document.createElement('p');
+        p.textContent = `Validation failed: ${error?.message ?? String(error)}`;
+        errBox.appendChild(p);
+        body.appendChild(errBox);
       }
       console.error('dicompare validation error:', error);
     }

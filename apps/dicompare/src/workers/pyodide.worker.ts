@@ -229,6 +229,22 @@ json.dumps({
   const versions = JSON.parse(versionResult);
   console.log(`[Worker] Ready - Python ${versions.pyodide}, dicompare ${versions.dicompare}`);
 
+  // Prevent untrusted schema validation rules executed inside Pyodide from exfiltrating clinical DICOM data.
+  const blockNetwork = (name: string) => () => {
+    throw new Error(`${name} is disabled inside the dicompare worker after initialization`);
+  };
+  for (const name of ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'importScripts'] as const) {
+    try {
+      Object.defineProperty(self, name, {
+        value: blockNetwork(name),
+        configurable: false,
+        writable: false,
+      });
+    } catch {
+      // Non-configurable global in a host test harness.
+    }
+  }
+
   reportProgress('Ready', 100);
   return { pyodideVersion: versions.pyodide, dicompareVersion: versions.dicompare };
 }

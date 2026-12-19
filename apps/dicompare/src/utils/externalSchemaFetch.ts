@@ -7,9 +7,21 @@
  * Returns the raw JSON string on success.
  */
 export async function fetchExternalSchema(url: string): Promise<string> {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error(`Invalid schema URL "${url}".`);
+  }
+  const isLoopbackHttp = parsed.protocol === 'http:' && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1');
+  if (parsed.protocol !== 'https:' && !isLoopbackHttp) {
+    throw new Error(`External schema URLs must use https: (got "${parsed.protocol}").`);
+  }
+
   let response: Response;
   try {
-    response = await fetch(url, {
+    response = await fetch(parsed.href, {
+      credentials: 'omit',
       headers: { 'Accept': 'application/json' },
     });
   } catch {

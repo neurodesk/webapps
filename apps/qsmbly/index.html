@@ -44,23 +44,6 @@
   <link rel="stylesheet" href="vendor/webapp-components/src/styles/base.css">
   <link rel="stylesheet" href="css/modern-styles.css">
 
-  <!-- Cross-project "ecosystem bar", shown atop the app
-       (canonical source: QSMxT/qsmxt.github.io → qsm-nav.js). -->
-  <script>
-    (function () {
-      if (document.documentElement.hasAttribute("data-neurodesk-offline")) return;
-      var s = document.createElement("script");
-      var local = location.hostname === "localhost" || location.hostname === "127.0.0.1";
-      s.src = local ? "/qsm-nav.js" : "https://qsmxt.github.io/qsm-nav.js";
-      // This page is cross-origin isolated (COEP, for wasm threads), which blocks
-      // no-cors subresources. GitHub Pages sends Access-Control-Allow-Origin: *,
-      // so request it with CORS or the bar silently fails to load.
-      s.crossOrigin = "anonymous";
-      s.dataset.current = "bly"; // mounts at the top of <body>, pinned above the app
-      document.head.appendChild(s);
-    })();
-  </script>
-
   <!-- NiiVue -->
   <script type="module">
     import { Niivue, NVImage } from "./niivue/index.js";
@@ -3277,6 +3260,5 @@
     }
 
   </style>
-<!-- Cloudflare Web Analytics --><script defer src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "2b2a798e37144db68fce59dd84c8c1c4"}'></script><!-- End Cloudflare Web Analytics -->
 </body>
 </html>

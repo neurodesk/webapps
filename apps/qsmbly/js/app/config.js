@@ -471,4 +471,7 @@ export function getVoxelBasedDefaults(voxelSize = [1, 1, 1], maskDims = null) {
   };
 }
 
-export const DICOMPARE_BASE = 'https://webapps.neurodesk.org/dicompare';
+export const DICOMPARE_BASE =
+  typeof location !== 'undefined' && /\/qsmbly(?:\/|$)/.test(location.pathname)
+    ? new URL('../dicompare', location.href).href.replace(/\/$/, '')
+    : 'https://webapps.neurodesk.org/dicompare';
