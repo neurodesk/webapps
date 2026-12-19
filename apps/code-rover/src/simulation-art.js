@@ -58,9 +58,43 @@ function vehicle(prism, p, yaw, colour, size = 1) {
   part(-0.24, 0, 0.5, 0.025, 0.025, 0.29, ink);
   part(-0.24, 0, 0.79, 0.072, 0.072, 0.065, colour);
 }
+// Public city paths contain mean cumulative jobs, never private controller settings.
+// Each crew builds one tower and moves a tram toward the full forecast target.
+function cityProgress(prism, shadow, strip, values, total) {
+  strip(0, 0, 23, 1.3, ink);
+  for (let j = 0; j < 8; j++) {
+    const x = j * 3 - 10.5;
+    prism(x, 0, 6.5, 1.7, 1.6, 1.3 + ((j * 7) % 5) * 0.49, steel, 4, 0.83);
+  }
+  values.forEach((value, i) => {
+    const x = -8.1 + i * 5.4;
+    const ratio = value / total;
+    const level = ratio * 6;
+    const colour = colours[i];
+    shadow(x, 2, 2.2, 1.8);
+    prism(x, 0, 2, 2, 1.8, 0.6, ink, 8);
+    for (let j = 0; j < 8; j++) {
+      const y = 0.6 + j * 0.75;
+      prism(x, y, 2, 1.52, 1.35, 0.7, steel, 8);
+      if (level > j * 0.75) prism(x, y, 2, 1.56, 1.4, Math.min(0.68, level - j * 0.75), colour, 8);
+    }
+    prism(x, 6.6, 2, 1.72, 1.5, 0.15, white, 8);
+    prism(x, 6.75, 2, 0.53, 0.53, 0.36, colour, 8);
+    strip(x, -4.2, 1.5, 7.6, ink);
+    for (const side of [-1, 1]) strip(x + side * 0.5, -4.2, 0.08, 7.6, ice);
+    const z = -7.5 + 6.4 * ratio;
+    strip(x, -7.5 + 3.2 * ratio, 0.66, 6.4 * ratio, colour);
+    prism(x, 0.07, z, 0.87, 1.08, 0.6, colour);
+    prism(x, 0.67, z, 0.69, 0.8, 0.16, white);
+  });
+}
 export function scene(canvas, e) {
   const draw = renderer(canvas);
-  if (!isRace(e))
+  if (!isRace(e)) {
+    const total = e.prompt.demand.reduce((sum, _, i) => {
+      const [, , water, trips, calls] = inputs(e, i);
+      return sum + water + trips + calls;
+    }, 0);
     return (time, index, values, camera, stats) => {
       const powered = stats?.available > 0;
       const health = [
@@ -70,6 +104,7 @@ export function scene(canvas, e) {
         stats?.backlog === 0,
       ];
       const paint = (prism, shadow, strip) => {
+        if (!stats) return cityProgress(prism, shadow, strip, values, total);
         for (const side of [-1, 1]) {
           strip(0, side * 4, 16, 1.4, ink);
           strip(side * 7, 0, 1.4, 9, ink);
@@ -81,7 +116,7 @@ export function scene(canvas, e) {
         for (let i = 0; i < 4; i++) {
           const x = (i % 2 ? 1 : -1) * 5,
             z = i > 1 ? 2 : -2;
-          const signal = stats ? (health[i] ? mint : alarm) : gold;
+          const signal = health[i] ? mint : alarm;
           shadow(x, z, 1.9, 1.6);
           prism(x, 0, z, 1.9, 1.55, 0.42, ink, 8);
           prism(x, 0.42, z, 1.6, 1.35, 1.6, white, i % 2 ? 10 : 4, 0.85);
@@ -108,6 +143,7 @@ export function scene(canvas, e) {
         weather: inputs(e, index)[1] === 0 ? 2 : 0,
       });
     };
+  }
   const { length, point } = terrain(e);
   return (time, index, values, camera) => {
     const photo = camera === 3;

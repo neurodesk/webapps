@@ -104,7 +104,7 @@ export function predictionPanel(p, s, send, run) {
       'rover-title',
     ),
   );
-  card.id = 'predictionPanel';
+  card.id = 'livePredictionPanel';
   if (p.topic === 0)
     card.append(
       node(

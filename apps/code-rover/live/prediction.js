@@ -1,5 +1,6 @@
 import { problem, question, mistake } from '../src/prediction.js';
 import { visibleStep } from './seminar.js';
+import { activeCampaign } from './campaign.js';
 import { suspend } from './expedition.js';
 
 export function predict(room, id, seat, m, now) {
@@ -12,10 +13,10 @@ export function predict(room, id, seat, m, now) {
     return false;
   const p = room.prediction;
   if (m.type === 'predictPause') {
-    if (id !== 0 || room.hold || m.stage !== (room.campaign?.stage ?? null)) return false;
-    const q = question(room.campaign, m);
-    if (!q || (m.topic < 2 && m.week !== room.campaign.week) || !suspend(room, 'pause', now, m.week))
-      return false;
+    const active = activeCampaign(room);
+    if (id !== 0 || room.hold || m.stage !== (active?.stage ?? null)) return false;
+    const q = question(active, m);
+    if (!q || (m.topic < 2 && m.week !== active.week) || !suspend(room, 'pause', now, m.week)) return false;
     room.prediction = { ...q, id: room.pauseId, week: m.week, counts: q.topic >= 3 ? [0, 0] : [0, 0, 0] };
     return true;
   }

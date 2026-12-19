@@ -236,7 +236,7 @@ test('A paused reconnect waits for resume to resend a ballot and a check complet
     const disconnected = socket;
     window.dispatchEvent(new Event('online'));
     // Queued answers take priority within the short network-return window.
-    t.mock.timers.tick(800);
+    t.mock.timers.tick(3200);
     assert.notEqual(socket, disconnected);
     socket.deliver({ ...voting, hold: { mode: 'pause' } });
     socket.deliver({ ...voting, hold: { mode: 'paper' } });

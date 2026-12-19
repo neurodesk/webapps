@@ -231,7 +231,7 @@ test('A network return gives staff priority, then queued student answers, with i
   );
   assert.equal(
     returnDelay(false, true, () => 0.9),
-    720,
+    2880,
   );
   assert.equal(
     returnDelay(false, false, () => 0.9),

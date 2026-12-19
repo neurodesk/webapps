@@ -42,7 +42,7 @@ import {
 import { explain } from '../src/recall.js';
 import { formula } from '../src/lesson.js';
 
-const current = (r) =>
+export const activeCampaign = (r) =>
   ['lobby', 'results'].includes(r.phase) && r.campaign?.id === r.segment?.id ? r.campaign : null;
 const index = (i, n) => Number.isInteger(i) && i >= 0 && i < n;
 const played = (s, e) =>
@@ -110,7 +110,7 @@ export function campaignAction(room, seat, m, seats, online, random, now=Date.no
     if (kind === 'diagnose') e.correct = [0, 0, 0];
     return 'room';
   }
-  const e = current(room);
+  const e = activeCampaign(room);
   if(e&&m.type==='react'&&m.stage===e.stage)return react(room,e,seat,m);
   if (!e || e.closed || m.stage !== e.stage) return false;
   const kind = e.kind;
@@ -198,14 +198,14 @@ export function campaignAction(room, seat, m, seats, online, random, now=Date.no
   return 'both';
 }
 export function ownCampaign(r, s) {
-  const e = current(r);
+  const e = activeCampaign(r);
   return { cadet: e ? { sent: played(s, e), contributed: s.cadet?.id === e.id, ...(isCrewGame(e.kind)?privateCrew(e,s):festivalSeat(e,s)),...gameSeat(e,s),...studioSeat(e,s), ...fleetSeat(e,s), ...ownLeague(e,s),...(isAcademy(e.kind)?academySeat(e,s,s.cadet?.id===e.id?s.cadet:null):inClass(e.kind)?campusSeat(e,s):{}) } : null };
 }
 export function campaignTerm(r) {
   return { ...(r.habitat?{habitat:r.habitat}:{}),...(r.rally?.length?{rally:r.rally}:{}),...(r.heats?.length?{heats:r.heats}:{}), ...(r.forecasts?.length?{forecasts:r.forecasts}:{}),...(r.closedChecks?.length?{closedChecks:r.closedChecks}:{}), ...(r.works?{works:r.works}:{}), ...(r.grid?{grid:r.grid.slice()}:{}), ...(r.stars?{stars:r.stars}:{}),...(r.meet?.length?{meet:r.meet}:{}),...(r.stationBits?{stationBits:r.stationBits}:{}),...(r.raceTable?.length?{raceTable:r.raceTable}:{}), ...(r.championship?.length?{championship:r.championship}:{}), ...(r.horizon?{horizon:r.horizon}:{}), ...(r.signals?.length?{signals:r.signals}:{}), ...(r.sites?{sites:[...r.sites]}:{}),...(r.labReport?.length?{labReport:r.labReport}:{}),...(r.fixtures?.length?{fixtures:r.fixtures}:{}),...(r.trials?.length?{trials:r.trials}:{}),...(r.atlas?{atlas:r.atlas}:{}),...(r.branches?.length?{branches:r.branches}:{}), ...(r.modules?{modules:r.modules}:{}), ...(r.shields?{shields:r.shields}:{}),...(r.applications?.length?{applications:r.applications}:{}),...(r.league?{league:r.league}:{}), ...(r.trends?.length?{trends:r.trends}:{}), ...(r.pulses?.length ? {pulses:r.pulses}:{}), ...(r.relays ? { relays: r.relays } : {}), ...(r.surveys?.length ? { surveys: r.surveys } : {}) };
 }
 export function campaignReport(room, seats, online) {
-  const e = current(room);
+  const e = activeCampaign(room);
   if (!e) return { public: null };
   const view = { ...e },
     desk = {};

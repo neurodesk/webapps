@@ -253,6 +253,15 @@ export function simulationBoard(e) {
   if (e.finish) {
     card.append(
       note('Final round · mean progress per crew. The championship uses points from all three rounds.'),
+      ...(!isRace(e)
+        ? [
+            note(
+              'Towers from left to right · ' +
+                garages.join(' · ') +
+                '. Lit floors and tram positions show jobs served against the full eight-hour demand.',
+            ),
+          ]
+        : []),
       shots(e, e.finish, garages, null, e.prompt.demand.length - 1, true),
     );
   }
@@ -366,7 +375,7 @@ export function simEntry({ e, entry, area, output, run, stop, submit, contribute
     submit.textContent = 'Send controller decisions';
     submit.disabled = true;
     submit.onclick = () => {
-      if (values) contribute({ values });
+      if (values && !submit.disabled && contribute({ values })) submit.disabled = true;
     };
   } else
     controls.append(
@@ -386,7 +395,7 @@ export function simEntry({ e, entry, area, output, run, stop, submit, contribute
     controls,
     info,
     review,
-    sheetPanel(e),
+    sheetPanel(e, submit ? 'saveLiveSheet' : 'saveFieldSheet'),
   );
   if (submit)
     entry.append(note('Only numbers travel. Crew standings require three entries per crew in every round.'));

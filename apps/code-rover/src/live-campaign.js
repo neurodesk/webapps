@@ -436,8 +436,9 @@ export function liveCampaign(send, book, notebook, refreshPlan, player, openPrac
     if(!host&&e.kind==='football'&&e.closed&&state.me?.cadet?.matchPoints!=null)workspace.append(note('My match score · '+state.me.cadet.matchPoints+' / 100'));
     const submit = action('sendCampaign', 'Submit', () => {});
     const contribute = (payload) => {
-      if (!transmit('contribute', payload)) output.textContent = 'Reconnect and try again.';
-      else output.textContent = 'Waiting for confirmation…';
+      const sent = transmit('contribute', payload);
+      output.textContent = sent ? 'Waiting for confirmation…' : 'Reconnect and try again.';
+      return sent;
     };
     let onUpdate = () => {},
       disable = () => {},

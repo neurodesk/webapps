@@ -42,7 +42,7 @@ export function retryDelay(failures,staff,busy,random=Math.random){
 }
 // A restored campus link should not cause another simultaneous handshake burst.
 export function returnDelay(staff, hasAnswer, random = Math.random) {
-  return staff ? 0 : Math.floor(random() * (hasAnswer ? 800 : 5000));
+  return staff ? 0 : Math.floor(random() * (hasAnswer ? 3200 : 5000));
 }
 export function roomClient({ update, firstCommit, status, exit, pairEvent, tutorFile, press, consult,consultAck }) {
   let session, ws, retry, heartbeat, tick;

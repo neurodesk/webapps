@@ -76,23 +76,28 @@ test('Simulator 17 · pause, anonymous vote, correction, projector, draft and re
           await expect(p.locator('body')).toContainText(rounds[i], { timeout: 18500 });
         const draft = controller({ kind, week: 8 }, true) + '\nprint("MY_LOCAL_TRIAL")';
         await a.fill('#campaignPython', draft);
+        await expect(a.locator('#saveLiveSheet')).toHaveCount(1);
         if (!i) {
           await host.click('#presentPredict');
           await host.click('#predictPause');
-          await expect(display.locator('#predictionPanel')).toBeVisible();
-          await expect(display.locator('#predictionPanel')).not.toContainText('Result =');
+          for (const p of [host, a, display]) await expect(p.locator('#livePredictionPanel')).toBeVisible();
+          for (const p of [host, a]) await expect(p.locator('#predictionPanel')).toHaveCount(1);
+          await expect(host.locator('#predictionStatus')).toHaveText('0 replies');
+          await expect(display.locator('#livePredictionPanel')).not.toContainText('Result =');
           await Promise.all(peers.map((p) => p.click('#predictOption0')));
           await expect(host.locator('#predictionStatus')).toContainText('3 replies', { timeout: 17000 });
           await a.reload();
           await expect(a.locator('#predictionStatus')).toContainText('Reply recorded.', { timeout: 15000 });
           await host.click('#closePrediction');
-          await expect(display.locator('#predictionPanel')).toContainText('3 replies', { timeout: 13000 });
+          await expect(display.locator('#livePredictionPanel')).toContainText('3 replies', {
+            timeout: 13000,
+          });
           await host.click('#runCorrection');
-          await expect(display.locator('#predictionPanel')).toContainText('Python output', {
+          await expect(display.locator('#livePredictionPanel')).toContainText('Python output', {
             timeout: 95000,
           });
           await host.click('#resumePrediction');
-          await expect(display.locator('#predictionPanel')).toHaveCount(0);
+          await expect(display.locator('#livePredictionPanel')).toHaveCount(0);
           await a.fill('#campaignPython', draft);
         }
         await a.click('#runCampaign');
@@ -111,6 +116,27 @@ test('Simulator 17 · pause, anonymous vote, correction, projector, draft and re
       }
       await expect(host.locator('#campaignStage')).toContainText('Practice only', { timeout: 10000 });
     }
+    // Every standard lecture moves from a demo to a slide. With the desk shut,
+    // the authenticated lecturer still needs the count, including after reload.
+    await host.selectOption('#campaignGame', 'demo');
+    await host.click('#launchCampaign');
+    await expect(host.locator('#broadcastDemo')).toBeVisible();
+    await host.click('#slide-check');
+    await expect(a.locator('#responseCard0')).toBeVisible();
+    await host.click('#presentPredict');
+    await host.click('#deskLabel');
+    await expect(host.locator('#desk')).not.toHaveAttribute('open', '');
+    await host.click('#predictPause');
+    await expect(host.locator('#livePredictionPanel')).toContainText('Change in stock');
+    await expect(host.locator('#predictionStatus')).toHaveText('0 replies');
+    await Promise.all(peers.map((p) => p.click('#predictOption1')));
+    await expect(host.locator('#predictionStatus')).toHaveText('3 replies', { timeout: 16000 });
+    await expect(display.locator('#predictionStatus')).toBeEmpty();
+    await host.reload();
+    await expect(host.locator('#predictionStatus')).toHaveText('3 replies', { timeout: 18000 });
+    await host.click('#closePrediction');
+    await host.click('#resumePrediction');
+    await expect(a.locator('#responseCard0')).toBeVisible();
     expect(errors).toEqual([]);
   } finally {
     host.once('dialog', (d) => d.accept());

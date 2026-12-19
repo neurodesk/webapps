@@ -304,8 +304,8 @@ export class Classroom {
         report.host.slowLinks=report.stage.slowLinks=clients.filter(([,a])=>a.id&&a.slow).length;
         report.host.readiness=report.stage.readiness=readiness(clients.map(([,a])=>a));
         if(this.room.remote)report.stage.remoteTag=report.host.remoteTag=remoteFrame(this.room,true).tag;
+        if(this.room.prediction)report.stage.predictCount=report.host.predictCount=this.room.prediction.counts.reduce((a,b)=>a+b,0);
         if (auth.dashboard) {
-          if(this.room.prediction)report.host.predictCount=this.room.prediction.counts.reduce((a,b)=>a+b,0);
           report.host.remoteStatus=!this.room.remote?'off':sockets.some(([,a])=>a.tutor==='remote')?'connected':'invited';
           report.host.staff=(this.room.tutors||[]).map((key,i)=>!key?'off':sockets.some(([,a])=>a.tutor===i+1)?'online':'invited');
           report.host.campaignDesk=campaign.desk;

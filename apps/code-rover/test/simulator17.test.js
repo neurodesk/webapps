@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { campaignAction, campaignTerm } from '../live/campaign.js';
 import { screenCampaign } from '../src/campaign.js';
 import { legalPlan, scenario, examplePlan, simulate, simulations, comparePlans } from '../src/simulator.js';
+import { Classroom } from '../live/worker.js';
+import { newRoom, newSeat } from '../live/engine.js';
 import { predict, ownForecast } from '../live/prediction.js';
 import { publicPrediction, problem, mistake } from '../src/prediction.js';
 import { suspend } from '../live/expedition.js';
@@ -106,6 +108,60 @@ test('Worker recomputes submitted plans. Only four sizeable crews throughout ear
         assert.deepEqual(view.finish[0], view.finish[3]);
       }
     }
+});
+test('A previous demo cannot block slide or round predictions or supply inactive sensor data', () => {
+  for (const phase of ['lobby', 'results', 'vote', 'code']) {
+    const step = ['vote', 'code'].includes(phase) ? 0 : 4;
+    const room = {
+      phase,
+      weeks: [],
+      segment: { part: 'explain', week: 6, id: 4 },
+      campaign: { id: 3, week: 4, kind: 'demo', stage: 0 },
+    };
+    const msg = {
+      type: 'predictPause',
+      round: 0,
+      phase,
+      step,
+      pauseId: 0,
+      stage: null,
+      week: 6,
+      topic: 2,
+      x: 11,
+      y: 2,
+    };
+    assert(!predict(room, 0, null, { ...msg, stage: 0 }, 100));
+    assert(!predict(room, 0, null, { ...msg, topic: 0, tick: 0 }, 100));
+    assert(predict(room, 0, null, msg, 100));
+    assert.equal(room.prediction.week, 6);
+    assert.equal(room.prediction.topic, 2);
+  }
+});
+test('Only the connected lecturer gets the open reply count with the desk open or shut', () => {
+  for (const dashboard of [false, true]) {
+    const frames = [];
+    const sockets = [0, 1].map((id) => ({
+      readyState: 1,
+      deserializeAttachment: () => ({ id, dashboard, fresh: true }),
+      serializeAttachment() {},
+      send: (raw) => (frames[id] = JSON.parse(raw)),
+    }));
+    const c = new Classroom({
+      getWebSockets: (label) => (label ? [] : sockets),
+      storage: { sql: { exec: () => ({ toArray: () => [] }) } },
+    });
+    c.room = newRoom('host', Date.now());
+    c.add('student', newSeat(1));
+    c.room.hold = { mode: 'pause', week: 8 };
+    c.room.prediction = { id: 1, topic: 2, x: 10, y: 2, week: 8, counts: [0, 0, 0] };
+    for (const n of [0, 1, 2, 3]) {
+      c.room.prediction.counts[1] = n;
+      c.broadcast();
+      assert.equal(frames[0].predictCount, n);
+      assert(!Object.hasOwn(frames[1], 'predictCount'));
+      assert(!Object.hasOwn(frames[1].prediction, 'counts'));
+    }
+  }
 });
 test('Frozen poll is role and step bound, accepts a single retriable answer and releases only eligible totals', () => {
   for (const topic of [0, 1, 2, 3, 4])
