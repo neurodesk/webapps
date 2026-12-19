@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "app": "cardiac-cine",
+  "pythonImage": "python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016",
+  "hfDatasetCommit": "f94ea8c11cfe7ec77e677ade00e9ebac823b3cf8",
+  "upstreamSha256": {
+    "Mouse1.h5": "6eca604800d592e00392d3bf70e04a500da7d2e346633771114c4246aa936028",
+    "SCD_IMAGES_05.zip": "e65a818fe89c665c344317222a052360e210936c81f89ceb9d36e8e3c6e2d6e9",
+    "scd_manualcontours.zip": "93d8e06dfa53fc384e78810aeac86c336b5bdecbff1c9c175ec9254851cc2162"
+  },
+  "gates": {
+    "gate1_mouse": {
+      "passed": true,
+      "maxScalarDiff": 1.7763568394002505e-14,
+      "maxWallEdVoxelDiffMm": 0,
+      "maxWallEsVoxelDiffMm": 0,
+      "edFrame": 0,
+      "esFrame": 8,
+      "edvUl": 74.67,
+      "esvUl": 22.68,
+      "svUl": 51.99,
+      "efPct": 69.6264,
+      "massEdMg": 114.0615,
+      "massEsMg": 124.761,
+      "meanEdWallMm": 0.99518,
+      "meanEsWallMm": 1.48699,
+      "wallThickeningPct": 49.4199,
+      "endoEquivRadiusChangePct": -45.3417,
+      "midEquivRadiusChangePct": -25.1308,
+      "holesFilledEd": 40
+    },
+    "gate2_sunnybrook": {
+      "passed": true,
+      "maxScalarDiff": 1.4210854715202004e-14,
+      "edFrame": 19,
+      "esFrame": 7,
+      "edvMl": 112.3936,
+      "esvMl": 43.6206,
+      "svMl": 68.773,
+      "efPct": 61.1895,
+      "coLMin": 4.6078,
+      "massEdG": 90.614,
+      "meanEdWallMm": 7.34337,
+      "endoEquivRadiusChangePct": -32.8633,
+      "pairedEndoSlices": 8,
+      "edOnlyLvSlices": [
+        8
+      ]
+    },
+    "gate3_phantoms": {
+      "passed": true,
+      "maxDiscreteDiff": 0,
+      "ahaInvarianceCombinationsPassed": 24,
+      "fullCyclePerMlS": 186,
+      "fullCyclePfrMlS": 186,
+      "incompleteCyclePfrMlS": 186,
+      "incompletePeriodicWrapped": false
+    },
+    "gate4_contracts": {
+      "passed": true,
+      "checksPassed": [
+        "single_frame_labeled",
+        "constant_volume",
+        "non_integer_mask",
+        "singular_affine",
+        "swapped_topology_warning",
+        "bsa_indexing"
+      ]
+    }
+  }
+}

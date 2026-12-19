@@ -1983,6 +1983,24 @@ try {
     await page.locator('#taskSection > summary').tap();
     await expect(page.locator('#vencCmS')).toHaveValue('150');
   });
+  await check('cardiac-cine', async (page) => {
+    await expect(page.locator('#statusText')).toHaveText('Drag and drop files', { timeout: 60000 });
+    await expect(page.locator('#technicalLog')).toHaveClass(/collapsed/);
+    await expect(page.locator('#runButton')).toBeDisabled();
+    const advanced = page.locator('#advancedSettings > summary');
+    await expect(page.locator('#myocardialDensity')).toBeHidden();
+    await advanced.tap();
+    await page.locator('#myocardialDensity').fill('1.06');
+    await advanced.tap();
+    await expect(page.locator('#myocardialDensity')).toBeHidden();
+    await advanced.tap();
+    await expect(page.locator('#myocardialDensity')).toHaveValue('1.06');
+    await page.locator('#heartRateBpm').fill('72');
+    await page.locator('#taskSection > summary').tap();
+    await expect(page.locator('#heartRateBpm')).toBeHidden();
+    await page.locator('#taskSection > summary').tap();
+    await expect(page.locator('#heartRateBpm')).toHaveValue('72');
+  });
 } finally { await browser.close(); await site.close(); }
 if (failures.length) throw new Error(failures.join('\n'));
 requireChecked(checked, selection, 'Interface workflows');

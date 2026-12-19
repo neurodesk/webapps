@@ -1,0 +1,13 @@
+{
+  "name": "@neurodesk/cardiac-cine",
+  "version": "0.1.20261219",
+  "description": "Pure-JavaScript 4D short-axis cardiac cine MRI ventricular function, myocardial mass, radial wall thickness, and regional sector analysis.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
+}

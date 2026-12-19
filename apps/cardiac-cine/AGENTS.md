@@ -1,0 +1,11 @@
+# apps/cardiac-cine
+
+4D short-axis cardiac cine MRI ventricular function, myocardial mass, radial wall thickness, and regional sector analysis (`@neurodesk/cardiac-cine`) running on `@neurodesk/analysis-workspace`.
+
+## Invariants
+
+- **Whole-stack disk summation vs paired-slice descriptors:** Global volumetry (EDV, ESV, SV, EF, myocardial mass) always sums over **all** slices at each phase. Paired-slice geometric descriptors (systolic wall thickening, endocardial/mid-wall equivalent-radius shortening) explicitly report `pairedSlices / totalEdSlices`, flag basal descent / through-plane motion when unmatched slices exist, and never claim material tissue-point correspondence or feature-tracking strain (`Ecc`/`Err`).
+- **Physical-space radial chord wall thickness:** Measures radial wall thickness via 360 midpoint rays in the orthonormal 2D affine slice plane after topology cleanup (largest 4-connected LV cavity with enclosed papillary holes filled + myocardial components 4-adjacent to the cleaned cavity; raw voxels stay untouched for Simpson mass). Open rings (`<75%` coverage) are flagged while averaging only the intact myocardial arc.
+- **Gated anatomical AHA 17-segment naming:** Default mode reports strictly geometric sectors (`orientationSource = "geometric_only"`). Anatomical AHA 17-segment names require explicit opt-in (`anatomicalAha = "on"`), explicitly confirmed `sliceOrder` (`apex_to_base` or `base_to_apex`, never `auto`), and either an RV mask (using the determinant-corrected 3D RAS normal) or an explicit `septalAngleDeg`.
+- **Timing & PER/PFR discipline:** Frame spacing uses explicit `frameDurationMs` or coded NIfTI `pixdim[4]` (never derived from `heartRateBpm`). Periodic wraparound is used only when `T * dt` matches `60 / HR` within 10%; otherwise non-periodic one-sided boundary differences are used, with PER restricted to systole and PFR to diastole. Never fabricate a default heart rate for CO.
+- **Primary scan Undo & parameter reset:** Replacing the primary cine clears the companion mask, resets acquisition parameters, offers Undo across page drop, slot drop, and file-picker replacement (verified against displayed filenames), and withdraws Undo immediately once analysis starts.

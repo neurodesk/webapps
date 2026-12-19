@@ -301,6 +301,14 @@ const checks = {
     near(rows[0].flow_pi, 1.0422, 0.002);
     near(rows[0].flow_ri, 0.6405, 0.002);
   },
+  "cardiac-cine": (rows) => {
+    const byMetric = new Map(rows.map((r) => [r.Metric, Number(r.Value)]));
+    near(byMetric.get("LV End-Diastolic Volume (EDV)"), 74.67, 0.05);
+    near(byMetric.get("LV End-Systolic Volume (ESV)"), 22.68, 0.05);
+    near(byMetric.get("LV Ejection Fraction (EF)"), 69.63, 0.05);
+    near(byMetric.get("LV Myocardial Mass (ED)"), 114.06, 0.05);
+    near(byMetric.get("Systolic Wall Thickening"), 49.42, 0.05);
+  },
 };
 
 export const analysisApps = Object.keys(checks);
@@ -467,6 +475,12 @@ const imageReferences = {
     peak_speed: [[0, 0], [87742, 11.584277], [88938, 66.313492]],
     background_offset: [[0, 0], [87742, -0.350619], [88938, -0.317848]],
     lumen_mask: [[0, 0], [87742, 1], [88938, 1]],
+  },
+  "cardiac-cine": {
+    dims: [128, 128, 10],
+    ed_segmentation: [[0, 0], [7751, 1], [38719, 1]],
+    wall_thickness_ed: [[0, 0], [23233, 0.635646], [54464, 0.894858]],
+    wall_thickness_es: [[0, 0], [24127, 0.911592], [55223, 1.556177]],
   },
 };
 

@@ -1,0 +1,188 @@
+{
+  "schemaVersion": 2,
+  "app": "cardiac-cine",
+  "title": "Cardiac Cine",
+  "description": "4D short-axis cardiac cine MRI ventricular function, myocardial mass, radial wall thickness, and regional sector analysis",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Quantify cardiac cine function",
+      "description": "Compute whole-stack disk-summation ventricular volumes, ejection fraction, myocardial mass, optional cardiac output and PER/PFR, physical-space radial wall thickness, systolic wall thickening, equivalent-radius shortening, and regional sector or gated AHA 17-segment metrics from 4D short-axis cine MRI and segmentation masks.",
+      "mode": "batch",
+      "inputs": {
+        "cine": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti"
+          ],
+          "description": "4D short-axis cardiac cine MRI volume (X x Y x slices x frames, NIfTI)",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "mask": {
+          "source": "files",
+          "type": "neuro:label-map",
+          "formats": [
+            "nifti"
+          ],
+          "description": "4D short-axis cardiac segmentation mask matching the cine grid (LV blood pool, myocardium, optional RV)",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "labelConvention": {
+          "type": "string",
+          "enum": [
+            "standard_lv",
+            "acdc",
+            "mnms",
+            "custom"
+          ],
+          "default": "standard_lv",
+          "description": "Integer label mapping preset for LV blood pool, myocardium, and optional RV"
+        },
+        "unitScale": {
+          "type": "string",
+          "enum": [
+            "clinical",
+            "preclinical"
+          ],
+          "default": "clinical",
+          "description": "Display unit scale for volume, mass, and cardiac output (clinical mL/g/L-min or preclinical uL/mg/mL-min)"
+        },
+        "heartRateBpm": {
+          "type": "string",
+          "default": "",
+          "description": "Optional measured heart rate in beats per minute for cardiac output calculation"
+        },
+        "lvLabel": {
+          "type": "number",
+          "default": 2,
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "Custom LV blood-pool integer label ID"
+        },
+        "myoLabel": {
+          "type": "number",
+          "default": 1,
+          "minimum": 0,
+          "maximum": 65535,
+          "description": "Custom LV myocardium integer label ID (0 if absent)"
+        },
+        "rvLabel": {
+          "type": "number",
+          "default": 3,
+          "minimum": 0,
+          "maximum": 65535,
+          "description": "Custom RV blood-pool integer label ID (0 if absent)"
+        },
+        "edFrame": {
+          "type": "string",
+          "default": "auto",
+          "description": "End-diastolic frame index (0-based integer or auto)"
+        },
+        "esFrame": {
+          "type": "string",
+          "default": "auto",
+          "description": "End-systolic frame index (0-based integer or auto)"
+        },
+        "frameDurationMs": {
+          "type": "string",
+          "default": "",
+          "description": "Optional explicit frame duration in ms for full-cycle PER/PFR dynamics"
+        },
+        "bsaM2": {
+          "type": "string",
+          "default": "",
+          "description": "Optional body surface area in m^2 for BSA-indexed clinical metrics"
+        },
+        "myocardialDensity": {
+          "type": "number",
+          "default": 1.05,
+          "minimum": 0.9,
+          "maximum": 1.2,
+          "description": "Myocardial tissue density in g/mL (SCMR standard: 1.05)"
+        },
+        "sliceOrder": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "apex_to_base",
+            "base_to_apex"
+          ],
+          "default": "auto",
+          "description": "Short-axis slice ordering along Z (auto infers base from larger ED cavity area)"
+        },
+        "anatomicalAha": {
+          "type": "string",
+          "enum": [
+            "off",
+            "on"
+          ],
+          "default": "off",
+          "description": "Enable anatomical AHA 17-segment naming (requires confirmed sliceOrder and RV mask or septalAngleDeg)"
+        },
+        "septalAngleDeg": {
+          "type": "string",
+          "default": "",
+          "description": "Optional angle in degrees from voxel +i toward +j in the physical slice plane pointing from LV center toward the interventricular septum (anterior/inferior chirality derived from confirmed sliceOrder and NIfTI affine)"
+        }
+      },
+      "artifacts": {
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "slices": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "sectors": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "time_volume": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "ed_segmentation": {
+          "type": "neuro:label-map",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "wall_thickness_ed": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "wall_thickness_es": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}
