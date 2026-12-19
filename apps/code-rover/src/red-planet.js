@@ -115,25 +115,40 @@ export function renderer(canvas) {
       c.ellipse(a, b, (w * focal) / depth, (d * focal) / depth, 0.05, 0, tau);
       c.fill();
     }
-    shadow(x - 0.3, z, 1.83, 0.61);
+    // Project coplanar lane paint before the raised geometry. Depth sorting the
+    // centre of a full-length strip can otherwise hide vehicles near its ends.
+    function groundStrip(x, z, span, width, fill) {
+      const corners = [[-1,-1],[1,-1],[1,1],[-1,1]].map(([i,j]) =>
+        view([x + i * span / 2, 0, z + j * width / 2]));
+      if (corners.some(p => p[2] < 0.45)) return;
+      c.fillStyle = fill;
+      c.beginPath();
+      for (const [u,v] of corners) c.lineTo(u,v);
+      c.closePath();
+      c.fill();
+    }
+    if (!city?.hideRover) shadow(x - 0.3, z, 1.83, 0.61);
     if (!city) shadow(0, 4, 6, 1.12);
-    for (let i = 0; i < 8; i++) {
-      for (const sign of [-1, 1]) {
-        const u = x + sign * 0.86 * cos(angle) - (2 + 0.48 * i) * sin(angle),
-          v = z - sign * 0.86 * sin(angle) - (2 + 0.48 * i) * cos(angle);
-        const [a, b, d] = view([u, 0, v]);
-        if (d > 1) {
-          c.fillStyle = 'rgba(107,46,39,.33)';
-          c.fillRect(a - 110 / d, b, 220 / d, 43 / d);
+    if (!city?.hideRover) {
+      for (let i = 0; i < 8; i++) {
+        for (const sign of [-1, 1]) {
+          const u = x + sign * 0.86 * cos(angle) - (2 + 0.48 * i) * sin(angle),
+            v = z - sign * 0.86 * sin(angle) - (2 + 0.48 * i) * cos(angle);
+          const [a, b, d] = view([u, 0, v]);
+          if (d > 1) {
+            c.fillStyle = 'rgba(107,46,39,.33)';
+            c.fillRect(a - 110 / d, b, 220 / d, 43 / d);
+          }
         }
       }
     }
     for (let i = 0; i < 43; i++) {
       const [u, v] = [17 * cos(i * 9.1), 16 * sin(i * 2.3)];
       const r = 0.14 + (i % 6) * 0.08;
+      if (city?.circuit && Math.abs(u) < 11 && Math.abs(v) < 6.5) continue;
       if (Math.hypot(u - x, v - z) > 2) prism(u, 0, v, r, r, r * 0.7, i % 2 ? '#994441' : '#b2553e', 5, 0.45);
     }
-    if (city) city.paint(prism,shadow);
+    if (city) city.paint(prism,shadow,groundStrip);
     else {
     // The central spaceport and two modular habitats.
     for (const dir of [-1, 1]) {

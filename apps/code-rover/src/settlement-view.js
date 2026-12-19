@@ -28,7 +28,7 @@ export function settlementView(world, compact = false, live) {
     angle = live?.crewLabels ? -0.08 : -0.23,
     close = false;
   let centres=raceLanes(live),frame,clock=0;
-  function paint(prism, shadow) {
+  function paint(prism, shadow, groundStrip) {
     // The two service corridors and the fourteen battery stacks sit outside the building plots.
     if(live?.works){
       const [power,water,traffic,radio]=live.carry||[6,0,0,0];
@@ -47,9 +47,9 @@ export function settlementView(world, compact = false, live) {
       if(live.crewLabels){
         for(let j=0;j<4;j++){
          const z=(1.5-j)*3.1;
-         prism(0,.01,z,19.7,1.32,.04,metal);
-         for(let i=0;i<=16;i++)prism((i/16*6-3)*3.1,.06,z-.56,.08,.19,.06,ivory);
-         prism(9.35,.06,z,.15,1.21,.02,gold);
+         groundStrip(0,z,20.6,2.1,metal);
+         for(let i=0;i<=16;i++)groundStrip((i/16*6-3)*3.1,z-.76,.11,.32,ivory);
+         groundStrip(9.3,z,.15,2.1,gold);
         }
       }else if(live.carry){
         // Tank depth, signal lamps and train position follow the settled readings.
@@ -78,9 +78,9 @@ export function settlementView(world, compact = false, live) {
     for(const [i,[u,v]] of (centres||[]).entries()){
      const x=live?.crewLabels?u:u+(i%2?1:-1)*.88,z=live?.crewLabels?v:v+(i>1?.92:-.92);
      const colour=live?.crewLabels?['#458dff','#ffc444','#36e0a3','#ff735e'][i]:[gold,glass,ivory,metal][i];
-     if(live?.crewLabels)prism((x-9.3)/2,.06,z,Math.max(.05,9.3+x),.36,.05,colour);
+     if(live?.crewLabels)groundStrip((x-9.3)/2,z,Math.max(0,9.3+x),.46,colour);
      shadow(x,z,.71,.36);
-     for(const dir of [-1,1])for(const side of [-1,1])prism(x+dir*.42,.03,z+side*.35,.22,.23,.3,metal,6);
+     for(const dir of [-1,1])for(const side of [-1,1])prism(x+dir*.42,.03,z+side*.42,.26,.24,.35,live?.crewLabels?ivory:metal,6);
      prism(x,.27,z,.93,.66,.35,colour);
      if(live?.crewLabels){
        prism(x+.37,.5,z,.52,.61,.21,glass);
