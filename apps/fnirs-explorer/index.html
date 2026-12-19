@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>fNIRS Explorer — Neurodesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Inputs</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <div class="nd-field">
+            <label for="recordingInput">fNIRS recording (SNIRF)</label>
+            <div id="recordingSlot"></div>
+            <p class="nd-file-info" id="recordingFiles" hidden></p>
+            <button id="recordingClear" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear recording</button>
+          </div>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Processing</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="selectedCondition">Condition</label>
+            <select id="selectedCondition">
+              <option value="auto" selected>Auto (primary task)</option>
+            </select>
+          </div>
+          <div class="nd-field">
+            <label class="nd-checkbox-label">
+              <input id="applyTddr" type="checkbox" checked />
+              <span>TDDR motion repair</span>
+            </label>
+          </div>
+          <div class="nd-field">
+            <label class="nd-checkbox-label">
+              <input id="applyShortChannel" type="checkbox" checked />
+              <span>Short-channel regression</span>
+            </label>
+          </div>
+          <div class="nd-field">
+            <label for="sciThreshold">Minimum SCI threshold</label>
+            <input id="sciThreshold" type="number" min="0" max="0.99" step="0.05" value="0.7" />
+          </div>
+          <div class="nd-field">
+            <label for="highpassHz">High-pass cutoff (Hz)</label>
+            <input id="highpassHz" type="number" min="0" max="1" step="0.005" value="0.01" />
+          </div>
+          <div class="nd-field">
+            <label for="lowpassHz">Low-pass cutoff (Hz)</label>
+            <input id="lowpassHz" type="number" min="0" max="5" step="0.05" value="0.2" />
+          </div>
+
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">More settings</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="ppf">Partial pathlength factor (PPF)</label>
+                <input id="ppf" type="number" min="0.1" max="15" step="0.5" value="6" />
+              </div>
+              <div class="nd-field">
+                <label for="shortChannelMaxMm">Short-channel cutoff (mm)</label>
+                <input id="shortChannelMaxMm" type="number" min="0" max="25" step="1" value="15" />
+              </div>
+              <div class="nd-field">
+                <label for="lengthUnit">Optode length unit</label>
+                <select id="lengthUnit">
+                  <option value="auto" selected>Auto (from SNIRF)</option>
+                  <option value="m">Meters (m)</option>
+                  <option value="cm">Centimeters (cm)</option>
+                  <option value="mm">Millimeters (mm)</option>
+                </select>
+              </div>
+              <div class="nd-field">
+                <label for="epochStartSec">Epoch start / baseline (s)</label>
+                <input id="epochStartSec" type="number" min="-10" max="0" step="0.5" value="-2" />
+              </div>
+              <div class="nd-field">
+                <label for="epochEndSec">Epoch end (s)</label>
+                <input id="epochEndSec" type="number" min="2" max="60" step="1" value="15" />
+              </div>
+              <div class="nd-field">
+                <label for="taskWindowStartSec">Task window start (s)</label>
+                <input id="taskWindowStartSec" type="number" min="0" max="30" step="0.5" value="3" />
+              </div>
+              <div class="nd-field">
+                <label for="taskWindowEndSec">Task window end (s)</label>
+                <input id="taskWindowEndSec" type="number" min="1" max="60" step="0.5" value="10" />
+              </div>
+              <div class="nd-field">
+                <label for="filterOrder">Butterworth order</label>
+                <input id="filterOrder" type="number" min="1" max="6" step="1" value="4" />
+              </div>
+            </div>
+          </details>
+
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Analyze fNIRS</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" class="nd-plot-canvas" aria-label="fNIRS visualization"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Choose a SNIRF recording or an example.</p>
+        <section class="nd-viewer-report" id="report" aria-label="fNIRS channel metrics" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span id="location" class="nd-viewer-info-primary"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progressBar" hidden></progress>
+      <button id="cancelButton" class="nd-status-cancel" type="button" aria-label="Cancel" hidden>&times;</button>
+    </footer>
+
+    <template id="privacyTemplate">
+      <p>
+        All SNIRF HDF5 decoding, optical density conversion, Scalp Coupling Index QC, TDDR motion repair,
+        short-channel regression, Modified Beer-Lambert Law modeling, filtering, and event-locked HRF averaging run
+        locally in your browser inside a Web Worker. No recordings leave your device, and SNIRF metadata tags such as
+        SubjectID, DateOfBirth, sex, or acquisition timestamps are never read into summaries, tables, or exported
+        provenance files. Free-text SNIRF stimulus names are preserved as recorded when exporting event tables.
+      </p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

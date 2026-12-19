@@ -271,6 +271,7 @@ Paths in this table are relative to the repository root. Existing implementation
 | `omop-survival` | No default batch equivalent | Interactive Cox PH, Grambsch–Therneau Schoenfeld test, Greenwood RMST and Aalen–Johansen competing-risks engine; shared primitives live in `@neurodesk/omop-core`. |
 | `omop-utilization` | No default batch equivalent | Interactive OMOP visit-rate (Byar 95% CI), length-of-stay and 30-day readmission profiler; shared primitives live in `@neurodesk/omop-core`. |
 | `omop-note-deid` | No default batch equivalent | Interactive browser-memory HIPAA Safe Harbor clinical note PHI auditor, redactor and `note_nlp` coverage workspace (`local_mounts: disabled`); shared primitives live in `@neurodesk/omop-core`. |
+| `fnirs-explorer` | No default batch equivalent | Interactive browser SNIRF fNIRS inspection, SCI QC, TDDR, short-channel regression, MBLL, and event-locked HRF workspace (`packages/fnirs-explorer`); MNE-Python and MNE-NIRS provide the batch command-line reference. |
 
 ## Greedy release gates
 

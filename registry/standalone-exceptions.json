@@ -171,5 +171,6 @@
   "omop-cdm-migrator": "CDM v5.3 ↔ v5.4 Migrator runs through the browser OMOP workspace and its automation contract",
   "omop-survival": "Survival & Competing Risks runs through the browser OMOP workspace and its automation contract",
   "omop-utilization": "Healthcare Utilization & LOS runs through the browser OMOP workspace and its automation contract",
-  "omop-note-deid": "Clinical Note De-ID & NLP runs through the browser OMOP workspace and its automation contract"
+  "omop-note-deid": "Clinical Note De-ID & NLP runs through the browser OMOP workspace and its automation contract",
+  "fnirs-explorer": "fNIRS Explorer runs through the browser fNIRS workspace and its automation contract"
 }

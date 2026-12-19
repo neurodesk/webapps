@@ -671,6 +671,16 @@ const REQUIRED_METHODS = {
     '10.21105/joss.02343',
     '10.1002/mrm.30206',
   ],
+  'fnirs-explorer': [
+    '10.1007/BF02447083',
+    '10.1117/1.NPh.1.2.025001',
+    '10.1016/j.neuroimage.2018.09.025',
+    '10.1088/0967-3334/35/4/717',
+    '10.1364/JOSAA.22.001874',
+    '10.1117/1.NPh.10.1.013509',
+    '10.18112/openneuro.ds005963.v1.0.0',
+    '10.18112/openneuro.ds005964.v1.0.0',
+  ],
 };
 
 test('every registered app has app information with packages and cited methods', () => {

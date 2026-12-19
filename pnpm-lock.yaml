@@ -2071,6 +2071,25 @@ importers:
         specifier: ^5.0.0
         version: 5.4.21(@types/node@24.13.3)(lightningcss@1.32.0)
 
+  apps/fnirs-explorer:
+    dependencies:
+      '@neurodesk/fnirs-explorer':
+        specifier: workspace:*
+        version: link:../../packages/fnirs-explorer
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+      h5wasm:
+        specifier: 0.11.1
+        version: 0.11.1
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.0.0
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
   apps/forecast-studio:
     dependencies:
       '@neurodesk/datascience-core':
@@ -5748,6 +5767,15 @@ importers:
       '@fireants/fireants':
         specifier: 0.1.20260913
         version: 0.1.20260913
+
+  packages/fnirs-explorer:
+    dependencies:
+      '@neurodesk/eeg-explorer':
+        specifier: workspace:*
+        version: link:../eeg-explorer
+      h5wasm:
+        specifier: 0.11.1
+        version: 0.11.1
 
   packages/genomics-core:
     dependencies:
@@ -11405,6 +11433,14 @@ packages:
 
   guid-typescript@1.0.9:
     resolution: {integrity: sha512-Y8T4vYhEfwJOTbouREvG+3XDsjr8E3kIr7uf+JZ0BYloFsttiHU0WfvANVsR7TxNUJa/WpCnw/Ino/p+DeBhBQ==}
+
+  h5wasm@0.11.1:
+    resolution: {integrity: sha512-Q1dGlEFah+ulsRn1tMUjhnIk1jknhRsWMxNtkvCDFW9T5tsr7bOcFhPQ82wIpqCaIfyW524jn3/DmWtnoJEGPg==}
+    peerDependencies:
+      h5wasm-plugins: ^0.4.0
+    peerDependenciesMeta:
+      h5wasm-plugins:
+        optional: true
 
   hamt-sharding@3.0.8:
     resolution: {integrity: sha512-pEh4hYa4ZyDJ2jWBTz7MVqTTGC3va3iEIMDJfbCKskR9rzHRd8HVwUyH5nLiLxK6VCFWIJ4vnlAEn4Hwx49Rbg==}
@@ -19796,6 +19832,8 @@ snapshots:
   graceful-fs@4.2.11: {}
 
   guid-typescript@1.0.9: {}
+
+  h5wasm@0.11.1: {}
 
   hamt-sharding@3.0.8:
     dependencies:

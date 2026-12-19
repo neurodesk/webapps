@@ -1,0 +1,25 @@
+{
+  "name": "fnirs-explorer",
+  "version": "0.1.20261219",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node ../../scripts/theme-app-dist.mjs --app fnirs-explorer",
+    "preview": "vite preview",
+    "test": "pnpm --filter @neurodesk/fnirs-explorer test",
+    "test:e2e": "playwright test",
+    "test:offline": "node test/offline.mjs",
+    "lint": "node ../../scripts/lint.mjs --workspace"
+  },
+  "dependencies": {
+    "@neurodesk/fnirs-explorer": "workspace:*",
+    "@neurodesk/webapp-components": "workspace:*",
+    "h5wasm": "0.11.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.59.1",
+    "vite": "^6.0.0"
+  }
+}

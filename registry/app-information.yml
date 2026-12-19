@@ -7320,3 +7320,51 @@ apps:
         title: "MIMIC-IV, a freely accessible electronic health record dataset"
         reference: "Johnson AEW, Bulgarelli L, Shen L, Gayles A, Shammout A, Horng S, et al. MIMIC-IV, a freely accessible electronic health record dataset. Scientific Data. 2023;10:1."
         doi: 10.1038/s41597-022-01899-x
+
+  fnirs-explorer:
+    about:
+      - "fNIRS Explorer analyzes continuous-wave SNIRF (.snirf, .snirf.gz) functional near-infrared spectroscopy recordings locally in your browser. It parses HDF5 SNIRF containers via WebAssembly, computes optical density, evaluates cardiac-band (0.7–1.5 Hz) Scalp Coupling Index (SCI) channel quality, applies TDDR motion artifact repair and wavelength-matched nearest short-channel regression, converts optical density to oxy-, deoxy-, and total hemoglobin concentration changes (µM) via the Modified Beer-Lambert Law, bandpass filters, and computes event-locked HRF block averages and 2D scalp/probe montages."
+      - "SNIRF metadata tags such as SubjectID, DateOfBirth, sex, and acquisition timestamps are ignored and never written into summaries, CSV exports, or provenance JSON. When declared optode units produce physically implausible separations under automatic detection, optical density, SCI, and TDDR still run while quantitative µM conversion is withheld until units are confirmed."
+    packages:
+      - { name: "@neurodesk/fnirs-explorer", url: "https://github.com/neurodesk/webapps/tree/main/packages/fnirs-explorer", role: "SNIRF reader, optical density, cardiac-band SCI, TDDR, wavelength-matched short-channel regression, Prahl/OMLC MBLL, and HRF engine" }
+      - { name: "@neurodesk/eeg-explorer", url: "https://github.com/neurodesk/webapps/tree/main/packages/eeg-explorer", role: "shared zero-phase Butterworth zpk2sos and sosfiltfilt filter cascade" }
+      - { name: "h5wasm (NIST)", url: "https://github.com/usnistgov/h5wasm", role: "WebAssembly HDF5 container wrapper (National Institute of Standards and Technology)" }
+      - { name: "HDF5 (The HDF Group)", url: "https://www.hdfgroup.org/solutions/hdf5/", role: "libhdf5 C library compiled into h5wasm for SNIRF HDF5 decoding" }
+      - { name: "Canvas 2D", url: "https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API", role: "interactive HRF curves, 2D optode montage, and continuous trace rendering" }
+    citations:
+      - group: Optical modeling and hemoglobin spectroscopy
+        title: Modified Beer-Lambert Law for near-infrared tissue spectroscopy
+        reference: "Cope M, Delpy DT. System for long-term measurement of cerebral blood and tissue oxygenation on newborn infants by near infra-red transillumination. Medical & Biological Engineering & Computing. 1988;26(3):289–294."
+        doi: 10.1007/BF02447083
+      - group: Optical modeling and hemoglobin spectroscopy
+        title: Tabulated molar extinction coefficients for hemoglobin in water (Prahl / OMLC)
+        reference: "Prahl S. Optical Absorption of Hemoglobin. Oregon Medical Laser Center (OMLC). 1998."
+        url: https://omlc.org/spectra/hemoglobin/summary.html
+      - group: Channel quality control and motion repair
+        title: Scalp Coupling Index (cardiac-band adaptation of Pollonini et al. 2014)
+        reference: "Pollonini L, Olds C, Abaya H, Bortfeld H, Beauchamp MS, Oghalai JS. Auditory cortex activation to natural speech and simulated cochlear implant speech measured with functional near-infrared spectroscopy. Neurophotonics. 2014;1(2):025001."
+        doi: 10.1117/1.NPh.1.2.025001
+      - group: Channel quality control and motion repair
+        title: Temporal Derivative Distribution Repair (TDDR)
+        reference: "Fishburn FA, Ludlum RS, Vaidya CJ, Medvedev AV. Temporal Derivative Distribution Repair (TDDR): A motion correction method for fNIRS. NeuroImage. 2019;184:171–179."
+        doi: 10.1016/j.neuroimage.2018.09.025
+      - group: Short-channel systemic regression
+        title: Short-separation optical density regression for systemic physiology removal
+        reference: "Scholkmann F, Kleiser S, Metz AJ, Zimmermann R, Mata Pavia J, Wolf U, Wolf M. A review on continuous wave functional near-infrared spectroscopy and imaging instrumentation and methodology. Physiological Measurement. 2014;35(4):717–731."
+        doi: 10.1088/0967-3334/35/4/717
+      - group: Short-channel systemic regression
+        title: Direct characterization and removal of superficial interference with short-separation channels
+        reference: "Saager RB, Berger AJ. Direct characterization and removal of interfering absorption trends in two-layer turbid media. Journal of the Optical Society of America A. 2005;22(9):1874–1882."
+        doi: 10.1364/JOSAA.22.001874
+      - group: Data format standard
+        title: Shared Near Infrared Spectroscopy Format (SNIRF)
+        reference: "Tucker S, Dubb J, Kura S, von Lühmann A, Franke R, Horschig JM, Powell S, Oostenveld R, Lührs M, Delaire É, Azzag K, Luke R, Boas DA, Yücel MA. Introduction to the Shared Near Infrared Spectroscopy Format. Neurophotonics. 2023;10(1):013509."
+        doi: 10.1117/1.NPh.10.1.013509
+      - group: Example datasets
+        title: FRESH Motor fNIRS Dataset (OpenNeuro ds005963 v1.0.0, CC0)
+        reference: "Mesquita RC. FRESH Motor Dataset. OpenNeuro. 2025; ds005963 v1.0.0."
+        doi: 10.18112/openneuro.ds005963.v1.0.0
+      - group: Example datasets
+        title: FRESH Audio fNIRS Dataset (OpenNeuro ds005964 v1.0.0, CC0)
+        reference: "Luke R, Shader M, McAlpine D. FRESH Audio Dataset. OpenNeuro. 2025; ds005964 v1.0.0."
+        doi: 10.18112/openneuro.ds005964.v1.0.0
