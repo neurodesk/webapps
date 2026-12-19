@@ -6431,6 +6431,13 @@
       "assets": [],
       "downloads": [],
       "containers": []
+    },
+    "b1-b0-mapping": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
     }
   },
   "scanners": {

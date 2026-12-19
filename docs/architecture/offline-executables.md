@@ -30,6 +30,7 @@ Paths in this table are relative to the repository root. Existing implementation
 
 | App | Useful batch operation | Existing code and next work |
 | --- | --- | --- |
+| `b1-b0-mapping` | No separate command line | B1+ & B0 Field Mapping runs through the browser analysis workspace and its automation contract. |
 | `cest-mri` | No separate command line | CEST-MRI runs through the browser analysis workspace and its automation contract. |
 | `lung-ct-densitometry` | No separate command line | Lung CT Densitometry runs through the browser analysis workspace and its automation contract. |
 | `cartilage-t1rho` | No separate command line | Cartilage T1rho runs through the browser analysis workspace and its automation contract. |

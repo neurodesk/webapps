@@ -7368,3 +7368,53 @@ apps:
         title: FRESH Audio fNIRS Dataset (OpenNeuro ds005964 v1.0.0, CC0)
         reference: "Luke R, Shader M, McAlpine D. FRESH Audio Dataset. OpenNeuro. 2025; ds005964 v1.0.0."
         doi: 10.18112/openneuro.ds005964.v1.0.0
+
+  b1-b0-mapping:
+    about:
+      - "B1+ & B0 Field Mapping computes 3D MRI transmit radiofrequency field (B1+) maps via Actual Flip-Angle Imaging (AFI), the Double-Angle Method (DAM), and Bloch-Siegert phase shift, as well as static magnetic field (B0) off-resonance maps from dual-echo gradient-echo phase data with congruent 3D Laplacian or magnitude-sorted (sunwrap) phase unwrapping."
+      - "Exported relative B1+ maps (b1_relative.nii) use dimensionless ratios suitable for T1 Mapping, Magnetization Transfer MRI, and Myelin Water Imaging. Exported B0 maps in ppm (b0_ppm.nii) together with binary usable_mask.nii match CEST-MRI external B0 map inputs. All processing runs locally inside a browser Web Worker."
+    packages:
+      - { name: "@neurodesk/b1-b0-mapping", url: "https://github.com/neurodesk/webapps/tree/main/packages/b1-b0-mapping", role: "AFI, DAM, Bloch-Siegert B1+, dual-echo B0, 3D FFT Laplacian and magnitude-sorted phase unwrapping, and masked Gaussian smoothing engine" }
+      - { name: "Neurodesk Analysis Workspace", url: "https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace", role: "shared slice viewer, NIfTI/DICOM I/O, and analysis workspace shell" }
+      - { name: "dcm2niix (WebAssembly)", url: "https://github.com/rordenlab/dcm2niix", role: "in-browser DICOM to NIfTI conversion" }
+      - { name: "qMRLab laplacianUnwrap (BSD-2-Clause)", url: "https://github.com/qMRLab/qMRLab", role: "3D discrete Laplacian unwrapping reference (Job G. Bouwman, 2014)" }
+      - { name: "sunwrap (MIT)", url: "https://github.com/qMRLab/qMRLab", role: "magnitude-sorted 3D phase unwrapping reference (Maier et al., 2015, MD Anderson Cancer Center)" }
+    citations:
+      - group: Transmit B1+ mapping
+        title: Actual Flip-Angle Imaging (AFI)
+        reference: "Yarnykh VL. Actual flip-angle imaging in the pulsed steady state: a method for rapid three-dimensional mapping of the transmitted radiofrequency field. Magnetic Resonance in Medicine. 2007;57(1):192–200."
+        doi: 10.1002/mrm.21120
+      - group: Transmit B1+ mapping
+        title: Double-Angle Method (DAM)
+        reference: "Insko EK, Bolinger L. Mapping of the radiofrequency field. Journal of Magnetic Resonance, Series A. 1993;103(1):82–85."
+        doi: 10.1006/jmra.1993.1133
+      - group: Transmit B1+ mapping
+        title: Bloch-Siegert Shift B1+ Mapping
+        reference: "Sacolick LI, Wiesinger F, Hancu I, Vogel MW. B1 mapping by Bloch-Siegert shift. Magnetic Resonance in Medicine. 2010;63(5):1315–1322."
+        doi: 10.1002/mrm.22357
+      - group: Static B0 mapping and phase unwrapping
+        title: Dual-Echo B0 Field Mapping
+        reference: "Jezzard P, Balaban RS. Correction for geometric distortion in echo planar images from B0 field variations. Magnetic Resonance in Medicine. 1995;34(1):65–73."
+        doi: 10.1002/mrm.1910340111
+      - group: Static B0 mapping and phase unwrapping
+        title: 3D Discrete Laplacian Phase Unwrapping
+        reference: "Schofield MA, Zhu Y. Fast phase unwrapping algorithm for interferometric applications. Optics Letters. 2003;28(14):1194–1196."
+        doi: 10.1364/OL.28.001194
+      - group: Static B0 mapping and phase unwrapping
+        title: Magnitude-Sorted 3D Phase Unwrapping (sunwrap)
+        reference: "Maier F, Fuentes D, Weinberg JS, Hazle JD, Stafford RJ. Robust phase unwrapping for MR temperature imaging using a magnitude-sorted list, multi-clustering algorithm. Magnetic Resonance in Medicine. 2015;73(4):1662–1668."
+        doi: 10.1002/mrm.25279
+      - group: Reference software and datasets
+        title: qMRLab
+        reference: "Karakuzu A, Boudreau M, Duval T, et al. qMRLab: Quantitative MRI analysis, under one umbrella. Journal of Open Source Software. 2020;5(53):2343."
+        doi: 10.21105/joss.02343
+        code: https://github.com/qMRLab/qMRLab
+      - group: Reference software and datasets
+        title: NARPS OpenNeuro Dataset (ds001734 v1.0.5)
+        reference: "Botvinik-Nezer R, Iwanir R, Holzmeister F, et al. fMRI data of mixed gambles from the Neuroimaging Analysis Replication and Prediction Study. Scientific Data. 2019;6:106."
+        doi: 10.1038/s41597-019-0113-7
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix

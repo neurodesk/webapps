@@ -172,5 +172,6 @@
   "omop-survival": "Survival & Competing Risks runs through the browser OMOP workspace and its automation contract",
   "omop-utilization": "Healthcare Utilization & LOS runs through the browser OMOP workspace and its automation contract",
   "omop-note-deid": "Clinical Note De-ID & NLP runs through the browser OMOP workspace and its automation contract",
-  "fnirs-explorer": "fNIRS Explorer runs through the browser fNIRS workspace and its automation contract"
+  "fnirs-explorer": "fNIRS Explorer runs through the browser fNIRS workspace and its automation contract",
+  "b1-b0-mapping": "B1+ & B0 Field Mapping runs through the browser analysis workspace and its automation contract"
 }

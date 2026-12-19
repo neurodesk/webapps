@@ -1,0 +1,14 @@
+{
+  "name": "@neurodesk/b1-b0-mapping",
+  "version": "0.1.20261219",
+  "description": "Quantitative MRI B1+ (AFI, DAM, Bloch-Siegert) and Dual-Echo B0 field mapping engine",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "lint": "node ../../scripts/lint.mjs --workspace"
+  }
+}

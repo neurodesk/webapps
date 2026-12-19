@@ -1,0 +1,237 @@
+{
+  "schemaVersion": 2,
+  "app": "b1-b0-mapping",
+  "title": "B1+ & B0 Field Mapping",
+  "description": "Map MRI transmit B1+ (AFI, DAM, Bloch-Siegert) and B0.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Compute field map",
+      "description": "Compute MRI transmit B1+ maps (AFI, DAM, Bloch-Siegert shift) or dual-echo B0 off-resonance maps (Hz and ppm) with congruent 3D Laplacian or magnitude-sorted (sunwrap) phase unwrapping and masked Gaussian smoothing.",
+      "mode": "batch",
+      "inputs": {
+        "primary": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Primary scan (AFI TR1/4D, DAM alpha/4D, Bloch-Siegert +omega/diff, or B0 phase/phasediff)",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "secondary": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Second volume (AFI TR2, DAM 2*alpha, Bloch-Siegert -omega, or B0 echo-2 phase)",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "magnitude": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Optional magnitude reference for B0 or Bloch-Siegert masking and sunwrap",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "mask": {
+          "source": "files",
+          "type": "neuro:label-map",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Optional binary or integer ROI label mask on the same voxel grid",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "b1_afi",
+            "b1_dam",
+            "b1_bloch_siegert",
+            "b0_dual_echo"
+          ],
+          "default": "b1_afi",
+          "description": "Field mapping method"
+        },
+        "nominalFlipDeg": {
+          "type": "number",
+          "default": 60,
+          "minimum": 5,
+          "maximum": 175,
+          "description": "Nominal excitation flip angle in degrees (AFI / DAM)"
+        },
+        "tr1Ms": {
+          "type": "number",
+          "default": 20,
+          "minimum": 0.5,
+          "maximum": 5000,
+          "description": "AFI short repetition time TR1 (ms)"
+        },
+        "tr2Ms": {
+          "type": "number",
+          "default": 100,
+          "minimum": 1,
+          "maximum": 10000,
+          "description": "AFI long repetition time TR2 (ms, must exceed TR1)"
+        },
+        "bsPhaseInput": {
+          "type": "string",
+          "enum": [
+            "pair",
+            "difference"
+          ],
+          "default": "pair",
+          "description": "Bloch-Siegert phase input layout (pair of +/-omega or pre-subtracted difference)"
+        },
+        "bsPolarity": {
+          "type": "string",
+          "enum": [
+            "positive",
+            "negative"
+          ],
+          "default": "positive",
+          "description": "Bloch-Siegert phase-difference sign convention"
+        },
+        "bsConstantRadPerUt2": {
+          "type": "number",
+          "default": 0.007401,
+          "minimum": 0.000001,
+          "maximum": 10,
+          "description": "Single-pulse Bloch-Siegert constant K_BS in rad/uT^2 (rad/G^2 divided by 10000)"
+        },
+        "nominalB1Ut": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 500,
+          "description": "Optional nominal peak B1+ (uT) for relative Bloch-Siegert scaling (0 = peak uT only)"
+        },
+        "deltaTeMs": {
+          "type": "number",
+          "default": 2.46,
+          "minimum": 0.05,
+          "maximum": 100,
+          "description": "Dual-echo time difference deltaTE = TE2 - TE1 (ms)"
+        },
+        "fieldStrengthT": {
+          "type": "number",
+          "default": 3,
+          "minimum": 0.05,
+          "maximum": 21,
+          "description": "Static field strength B0 in Tesla for Hz-to-ppm conversion"
+        },
+        "phaseUnits": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "radians",
+            "siemens_signed",
+            "siemens_unsigned"
+          ],
+          "default": "auto",
+          "description": "Phase volume unit scaling"
+        },
+        "unwrapMethod": {
+          "type": "string",
+          "enum": [
+            "laplacian_congruent",
+            "sunwrap",
+            "laplacian",
+            "none"
+          ],
+          "default": "laplacian_congruent",
+          "description": "3D phase unwrapping algorithm for dual-echo B0 or Bloch-Siegert"
+        },
+        "maskThresholdFraction": {
+          "type": "number",
+          "default": 0.1,
+          "minimum": 0,
+          "maximum": 0.95,
+          "description": "Automatic foreground mask threshold as fraction of 99th-percentile magnitude"
+        },
+        "smoothingFwhmMm": {
+          "type": "number",
+          "default": 6,
+          "minimum": 0,
+          "maximum": 40,
+          "description": "Normalized masked Gaussian smoothing FWHM in mm (0 = off)"
+        }
+      },
+      "artifacts": {
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "b1_relative": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "b1_raw": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "b1_ut": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "b0_hz": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "b0_ppm": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "unwrapped_phase_rad": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "usable_mask": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "validity_mask": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

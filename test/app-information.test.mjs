@@ -681,6 +681,17 @@ const REQUIRED_METHODS = {
     '10.18112/openneuro.ds005963.v1.0.0',
     '10.18112/openneuro.ds005964.v1.0.0',
   ],
+  'b1-b0-mapping': [
+    '10.1002/mrm.21120',
+    '10.1006/jmra.1993.1133',
+    '10.1002/mrm.22357',
+    '10.1002/mrm.1910340111',
+    '10.1364/OL.28.001194',
+    '10.1002/mrm.25279',
+    '10.21105/joss.02343',
+    '10.1038/s41597-019-0113-7',
+    '10.1016/j.jneumeth.2016.03.001',
+  ],
 };
 
 test('every registered app has app information with packages and cited methods', () => {

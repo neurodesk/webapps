@@ -274,6 +274,15 @@ const checks = {
     near(roi2.valid_voxels, 986, 1);
     near(roi2.t1rho_median_ms, 73.67, 0.05);
   },
+  "b1-b0-mapping": (rows) => {
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].region, "Whole Mask");
+    near(rows[0].masked_voxels, 140281, 1);
+    near(rows[0].valid_voxels, 135408, 1);
+    near(rows[0].out_of_domain_voxels, 4873, 1);
+    near(rows[0].b1_relative_median, 0.892493, 0.002);
+    near(rows[0].b1_raw_median, 0.905017, 0.002);
+  },
 };
 
 export const analysisApps = Object.keys(checks);
@@ -418,6 +427,13 @@ const imageReferences = {
     relaxation_rate_s: [[0, 0], [14917, 9.551739], [20014, 10.633724]],
     r2_map: [[0, 0], [14917, 0.978851], [20014, 0.981475]],
     fit_status_map: [[0, 0], [14917, 1], [20014, 1]],
+  },
+  "b1-b0-mapping": {
+    dims: [88, 128, 32],
+    b1_relative: [[0, 0], [185900, 1.127062], [162566, 1.003552]],
+    b1_raw: [[0, 0], [185900, 1.130319], [162566, 0.963546]],
+    usable_mask: [[0, 0], [185900, 1], [162566, 1]],
+    validity_mask: [[0, 0], [185900, 1], [162566, 1]],
   },
 };
 
