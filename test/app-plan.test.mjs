@@ -2509,6 +2509,19 @@ test('a standalone catalog change selects the apps whose entries changed', async
   }));
   assert.deepEqual(suite.selected, []);
   assert.equal(suite.site, true);
+  // Updating a top-level scanner platform selects only apps declaring that platform
+  // (plus downstream rules such as QSMbly -> Brain extraction).
+  const openrecon = plan(edit((value) => {
+    value.scanners.openrecon.guideUrl = 'https://github.com/neurodesk/openrecon/#updated';
+  }));
+  const expectedOpenrecon = Object.entries(JSON.parse(text).apps)
+    .filter(([, app]) => Boolean(app.scanners?.openrecon))
+    .map(([id]) => id);
+  const expectedWithQsmblyRule = [...new Set([...expectedOpenrecon, ...(expectedOpenrecon.includes('qsmbly') ? ['brain-extraction'] : [])])].sort();
+  assert.ok(expectedOpenrecon.length > 0 && expectedOpenrecon.length < registry.apps.length);
+  assert.deepEqual(openrecon.selected.map((app) => app.id).sort(), expectedWithQsmblyRule);
+  assert.equal(openrecon.site, true);
+  assert.equal(openrecon.siteCode, false);
   // Every themed build validates the whole catalog, so an invalid entry breaks every app.
   const invalid = plan(edit((value) => {
     value.apps.lcmodel.downloads[0].sha256 = 'not-a-checksum';
@@ -2683,7 +2696,7 @@ test('the shell and its tests read only their own app entry of the standalone ca
     'scripts/lib/standalone.mjs': 'validates the whole catalog, then copies it',
     'scripts/lib/vite-app-config.mjs': 'links it in the dev shell',
     'scripts/dev-server.mjs': 'serves it to static apps',
-    'site/app-shell.js': 'renders catalog.apps[metadata.id] and shared catalog.scanners (routed as shared by standaloneImpact)',
+    'site/app-shell.js': 'renders catalog.apps[metadata.id] and catalog.scanners (scoped to apps declaring changed scanner platforms by standaloneImpact)',
     'test-utils/standalone-dialog.mjs': 'checks catalog.apps[id]',
     // A comment saying the shell renders the dialog.
     'apps/disconnectome/src/main.js': 'names it in a comment',
@@ -2697,6 +2710,9 @@ test('the shell and its tests read only their own app entry of the standalone ca
   for (const [file, pattern] of [['site/app-shell.js', /catalog\.(?!apps\[metadata\.id\]|scanners\b)/], ['test-utils/standalone-dialog.mjs', /catalog\.(?!apps\[id\])/]]) {
     assert.doesNotMatch(await readFile(join(repoRoot, file), 'utf8'), pattern, `${file} reads more than its own entry`);
   }
+  const renderStandalone = await readFile(join(repoRoot, 'packages/components/src/ui/renderStandalone.js'), 'utf8');
+  assert.match(renderStandalone, /activeScanners = appScanners \? SCANNER_ORDER\.filter\(id => Boolean\(appScanners\[id\]\)\) : \[\]/);
+  assert.deepEqual([...renderStandalone.matchAll(/(?<!\.)\bscanners\b(?:\?\.|\.|\[)[^)\s;,}]+/g)].map((match) => match[0]), ['scanners?.[id]']);
 });
 
 // What `pnpm release` writes: changelogs, version-only manifests and the

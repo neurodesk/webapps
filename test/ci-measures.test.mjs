@@ -380,8 +380,33 @@ test('exhausting the cap on earlier pull request runs still keeps the window mea
   assert.doesNotMatch(result.stdout, NO_JUNK);
 });
 
+test('exhausting the cap on non-ci workflow runs still keeps ci, cancelled and merge to live measures', async (t) => {
+  // Deploys (3), merged PRs (2), lateRuns list (1), ciJobs run 1 (2), lateRuns run 30 (1) = 9 requests.
+  // Remaining non-ci runs 4-8 exhaust cap 10, leaving ci, cancelled and merge-to-live available.
+  const result = await reportWith(t, { args: ['--max-requests', '10'] });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.requests.length, 10);
+  assert.match(result.stdout, /\| Fixed-job share of ready, whole-catalogue and all pull request ci runs \| -, 0%, 0% \| - \|/);
+  assert.match(result.stdout, /\| Ready to green of whole-catalogue runs, median and 90th percentile \| 40 and 40 min over 1 runs \| - \|/);
+  assert.match(result.stdout, /\| Merge to live, median and maximum \| 130 and 130 min over 1 of 1 pushes \| - \|/);
+  assert.match(result.stdout, /\| Job minutes of cancelled runs \| 0 in 0 runs, 0 of them in pull request ci runs \| - \|/);
+  assert.match(result.stdout, /\| Runs that tested nothing \| unavailable: the request cap of 10 was reached \| - \|/);
+  assert.match(result.stdout, /\| Job minutes per merged pull request, median \| unavailable: the request cap of 10 was reached \| - \|/);
+  assert.match(result.stdout, /Job minutes by role unavailable: the request cap of 10 was reached\./);
+  assert.doesNotMatch(result.stdout, NO_JUNK);
+});
+
+test('action_required runs do not spend job-listing requests and count as jobless', async (t) => {
+  const result = await reportWith(t, { mode: ['action-req'] });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.requests.length, 16);
+  assert.match(result.stdout, /\| Runs that tested nothing \| 1 of 7 \(14%\): 0 skipped, 1 no job, 0 report only, 0 plan or gate only \| - \|/);
+  assert.doesNotMatch(result.stdout, /unavailable/);
+  assert.doesNotMatch(result.stdout, NO_JUNK);
+});
+
 test('the measures send at most --max-requests requests, concurrent job listings included', async (t) => {
-  // 16 is what the window needs without a retry; 9 stops two requests into the six concurrent job listings.
+  // 16 is what the window needs without a retry; 9 stops before the six concurrent non-ci job listings finish.
   for (const cap of [0, 1, 5, 9, 17]) {
     const result = await reportWith(t, { args: ['--max-requests', String(cap)] });
     assert.equal(result.status, 0, result.stderr);
@@ -392,7 +417,7 @@ test('the measures send at most --max-requests requests, concurrent job listings
       assert.equal(result.requests.length, 16);
       assert.doesNotMatch(result.stdout, /unavailable/);
     } else {
-      assert.match(result.stdout, new RegExp(`\\| Job minutes of cancelled runs \\| unavailable: the request cap of ${cap} was reached \\| - \\|`));
+      assert.match(result.stdout, new RegExp(`\\| Runs that tested nothing \\| unavailable: the request cap of ${cap} was reached \\| - \\|`));
     }
     assert.doesNotMatch(result.stdout, NO_JUNK);
   }

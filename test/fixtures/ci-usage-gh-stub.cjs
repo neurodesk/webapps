@@ -3,6 +3,7 @@
 // arguments as one JSON line to GH_STUB_LOG, and changes its answers by the
 // words in GH_STUB_MODE:
 //   over          three whole-catalogue runs of one pull request: over budget
+//   action-req    adds an unapproved fork run (`conclusion: 'action_required'`) whose jobs must not be listed
 //   fail-jobs     job listings answer as a secondary rate limit does
 //   fallback-502  per_page=100 job listings for run 1 steadily answer HTTP 502
 //   hang-jobs     job listings never answer
@@ -52,6 +53,7 @@ if (args[0] === 'api' && args[1] === 'graphql') {
   print({ count: 45, plans: [{ name: 'app-plan', steps: [{ name: 'Whole catalogue selected', conclusion: 'success' }] }] });
 } else if (/\/runs\/\d+\/jobs\?/.test(path)) {
   const id = Number(/\/runs\/(\d+)\//.exec(path)[1]);
+  if (modes.has('action-req') && id === 9) fail('unexpected job listing for action_required run 9');
   const perPage = Number(/[?&]per_page=(\d+)/.exec(path)?.[1] ?? 30);
   if (modes.has('fail-jobs')) fail('gh: You have exceeded a secondary rate limit (HTTP 403)');
   if (modes.has('hang-jobs')) hang();
@@ -75,6 +77,7 @@ if (args[0] === 'api' && args[1] === 'graphql') {
   const ids = modes.has('over') ? [1, 2, 3] : [1];
   for (const id of ids) print(run({ id }));
   for (const id of [4, 5, 6, 7, 8]) print(run({ id, name: 'ants-native', event: 'push', head_branch: 'main', head_sha: 'b'.repeat(40), pull_requests: [], updated_at: '2026-11-18T09:05:00Z' }));
+  if (modes.has('action-req')) print(run({ id: 9, name: 'noddi-native', event: 'pull_request', conclusion: 'action_required', head_repository: 'fork/webapps', pull_requests: [], updated_at: '2026-11-18T09:00:00Z' }));
 } else if (path.startsWith('repos/neurodesk/webapps/actions/runs?') && path.includes('branch=feature')) {
   // #864's run before the window.
   listing(1, 100, () => run({ id: 20, created_at: '2026-11-17T10:00:00Z', run_started_at: '2026-11-17T10:00:00Z', updated_at: '2026-11-17T10:20:00Z' }));

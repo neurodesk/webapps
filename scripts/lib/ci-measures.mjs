@@ -460,19 +460,20 @@ export function checkRecords(kind, records) {
 }
 
 // The data each measure reads beyond the window's runs, which every measure
-// reads. The report collects the jobs, the merged pull requests (with their
-// runs outside the window and those runs' jobs) and the deploys under a
-// request cap.
+// reads. The report collects the jobs in priority order (`ciJobs`, `lateRuns`,
+// `deploys`, `cancelledJobs`, `otherJobs`, then `pullRequests` history) under
+// a request cap so `ci`, `mergeToLive` and `cancelled` measures remain
+// available even when a high-volume day exhausts the cap on other workflows.
 const SOURCES = Object.freeze({
-  minutes: ['jobs'],
-  perMergedPullRequest: ['jobs', 'pullRequests', 'lateRuns'],
-  fixedShare: ['jobs'],
-  readyToGreen: ['jobs'],
-  includingRetries: ['jobs'],
-  failures: ['jobs'],
-  mergeToLive: ['deploys', 'jobs', 'lateRuns'],
-  idle: ['jobs'],
-  cancelled: ['jobs'],
+  minutes: ['jobs', 'ciJobs', 'cancelledJobs', 'otherJobs'],
+  perMergedPullRequest: ['jobs', 'ciJobs', 'cancelledJobs', 'otherJobs', 'pullRequests', 'lateRuns'],
+  fixedShare: ['jobs', 'ciJobs'],
+  readyToGreen: ['jobs', 'ciJobs'],
+  includingRetries: ['jobs', 'ciJobs'],
+  failures: ['jobs', 'ciJobs'],
+  mergeToLive: ['deploys', 'jobs', 'ciJobs', 'lateRuns'],
+  idle: ['jobs', 'ciJobs', 'cancelledJobs', 'otherJobs'],
+  cancelled: ['jobs', 'ciJobs', 'cancelledJobs'],
 });
 
 // `runs` are the window's runs, `earlierRuns` the runs before it of the pull
