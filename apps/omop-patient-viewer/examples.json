@@ -1,0 +1,25 @@
+[
+  {
+    "id": "eunomia-person-1-timeline",
+    "label": "OHDSI Eunomia GiBleed · Person 1 (celecoxib index)",
+    "description": "Multi-domain clinical timeline for synthetic patient 1 aligned to celecoxib initiation (1118084) in OHDSI EunomiaDatasets GiBleed (Apache-2.0).",
+    "expectedResult": "Displays 90 chronological events across 6 OMOP clinical domains aligned to Day 0 (1982-08-12).",
+    "license": "Apache-2.0",
+    "automation": {
+      "parameters": {
+        "personId": "1",
+        "indexConceptId": "1118084",
+        "domains": "all"
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "GiBleed_5.3.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852
+      }
+    ]
+  }
+]

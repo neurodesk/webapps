@@ -1,0 +1,25 @@
+[
+  {
+    "id": "eunomia-gibleed-achilles",
+    "label": "OHDSI Eunomia GiBleed · Local Achilles summary",
+    "description": "Computes core OHDSI Achilles analyses (demographics, observation duration distribution, calendar-year enrollment and top concepts per domain) across 2,694 persons in GiBleed (Apache-2.0).",
+    "expectedResult": "Produces Achilles characterization results for 2,694 persons across 5 clinical domains with observation duration quantiles.",
+    "license": "Apache-2.0",
+    "automation": {
+      "parameters": {
+        "focusDomain": "Condition",
+        "topN": 12,
+        "minCellCount": 0
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "GiBleed_5.3.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852
+      }
+    ]
+  }
+]

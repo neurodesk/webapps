@@ -1,0 +1,26 @@
+[
+  {
+    "id": "eunomia-gibleed-privacy-audit",
+    "label": "OHDSI Eunomia GiBleed · Safe Harbor & k-anonymity audit",
+    "description": "Audits 2,694 synthetic patients in OHDSI EunomiaDatasets GiBleed (Apache-2.0) for HIPAA Safe Harbor indicators, quasi-identifier k-anonymity and complementary small-cell suppression.",
+    "expectedResult": "Flags UUID keys in person_source_value, exact DOB elements and small equivalence classes without echoing raw identifiers, and outputs a suppressed Gender × Age cross-tab.",
+    "license": "Apache-2.0",
+    "automation": {
+      "parameters": {
+        "kThreshold": 5,
+        "minCellCount": 5,
+        "generalizeBirthYear": true,
+        "maxDateShiftDays": 30
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "GiBleed_5.3.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852
+      }
+    ]
+  }
+]

@@ -1,0 +1,48 @@
+[
+  {
+    "id": "mimic-iv-demo-ehr",
+    "label": "MIMIC-IV Clinical Demo v2.2 · Raw hospital EHR tables",
+    "description": "Six verbatim non-OMOP hospital EHR tables (patients, admissions, diagnoses_icd, d_labitems, prescriptions, icustays) from PhysioNet MIMIC-IV Clinical Database Demo v2.2 (DOI 10.13026/dp1f-ex47, ODbL 1.0).",
+    "expectedResult": "Profiles 6 raw EHR tables and 60 columns, infers 10 timestamp columns, identifies candidate keys and OMOP CDM table targets, redacts identifiers and generates starter ETL SQL.",
+    "license": "ODbL-1.0",
+    "automation": {
+      "parameters": {
+        "minCellCount": 5,
+        "maxValuesPerColumn": 10,
+        "maxSampleRows": 50000
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "mimic_iv_demo_ehr_tables.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bfc6742372b707ed1edd59dd03dc1394cbf75c9f/omop/clinical-examples-v1/mimic_iv_demo_ehr_tables.zip",
+        "sha256": "b8fd6c752d75a69a11ac00495969dd8c2c7fbaa89070bb4751b3cf96b85c2fe8",
+        "bytes": 660492
+      }
+    ]
+  },
+  {
+    "id": "eunomia-gibleed-scan",
+    "label": "OHDSI Eunomia GiBleed · Multi-table OMOP CDM scan",
+    "description": "Profile all 37 tables and columns in OHDSI EunomiaDatasets GiBleed (Apache-2.0) with WhiteRabbit-style frequency censoring (>= 5).",
+    "expectedResult": "Profiles 37 tables and 395 columns, detecting ISO date formats, key candidates and starter OMOP ETL SQL.",
+    "license": "Apache-2.0",
+    "automation": {
+      "parameters": {
+        "minCellCount": 5,
+        "maxValuesPerColumn": 10,
+        "maxSampleRows": 50000
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "GiBleed_5.3.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852
+      }
+    ]
+  }
+]

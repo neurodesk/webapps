@@ -248,6 +248,24 @@ Paths in this table are relative to the repository root. Existing implementation
 | `cell-atlas` | No default batch equivalent | Interactive single-cell 10x MatrixMarket UMAP embedding and marker dotplot explorer; shared CSR matrix primitives live in `@neurodesk/genomics-core`. |
 | `block-map` | No default batch equivalent | Interactive minimap2 PAF comparative synteny dotplot and chromosome ribbon viewer; shared PAF primitives live in `@neurodesk/genomics-core`. |
 | `spatial-map` | No default batch equivalent | Interactive 2D spatial transcriptomics tissue expression map and Moran's I autocorrelation explorer; shared spatial primitives live in `@neurodesk/genomics-core`. |
+| `omop-inspector` | No default batch equivalent | Local browser OMOP CDM v5.3/v5.4 schema, coverage and unmapped-concept inspector; shared OMOP primitives live in `@neurodesk/omop-core`. |
+| `omop-dqd` | No default batch equivalent | Local browser Kahn-framework OMOP data quality checker and OHDSI DQD JSON viewer; shared rules live in `@neurodesk/omop-core`. |
+| `omop-vocab` | No default batch equivalent | Interactive local Athena vocabulary search and ATLAS Concept Set resolver; shared vocabulary primitives live in `@neurodesk/omop-core`. |
+| `omop-cohort-builder` | No default batch equivalent | Interactive local OMOP cohort builder, Circe JSON evaluator and DuckDB SQL generator; shared cohort engine lives in `@neurodesk/omop-core`. |
+| `omop-patient-viewer` | No default batch equivalent | Interactive multi-domain OMOP clinical patient timeline viewer for phenotype review; shared timeline primitives live in `@neurodesk/omop-core`. |
+| `omop-table1` | No default batch equivalent | Local comparative Table 1, Charlson Comorbidity Index, Austin SMD and feature matrix extractor; shared extraction primitives live in `@neurodesk/omop-core`. |
+| `omop-source-scan` | No default batch equivalent | Interactive WhiteRabbit-style pre-ETL schema scanner with small-cell frequency censoring and DuckDB ETL skeleton export; shared primitives live in `@neurodesk/omop-core`. |
+| `omop-code-mapper` | No default batch equivalent | Interactive Usagi-style lexical TF-IDF and concept_code matcher exporting OMOP `source_to_concept_map.csv`; shared primitives live in `@neurodesk/omop-core`. |
+| `achilles-explorer` | No default batch equivalent | Interactive OHDSI Achilles database characterization explorer and `achilles_results` viewer; shared primitives live in `@neurodesk/omop-core`. |
+| `omop-cohort-diagnostics` | No default batch equivalent | Interactive OMOP Cohort Diagnostics workspace for temporal characterization, overlap and stratified Byar incidence rates; shared primitives live in `@neurodesk/omop-core`. |
+| `omop-era-builder` | No default batch equivalent | Interactive OHDSI `drug_era`/`condition_era` builder with ingredient rollup, stockpiling and PDC/MPR adherence summaries; shared primitives live in `@neurodesk/omop-core`. |
+| `omop-propensity` | No default batch equivalent | Interactive CohortMethod-Lite propensity score, caliper matching, IPTW and before/after Love plot workspace; shared primitives live in `@neurodesk/omop-core`. |
+| `omop-disclosure-audit` | No default batch equivalent | Interactive browser-memory HIPAA Safe Harbor, k-anonymity and complementary small-cell suppression auditor (`local_mounts: disabled`); shared primitives live in `@neurodesk/omop-core`. |
+| `omop-treatment-pathways` | No default batch equivalent | Interactive OHDSI TreatmentPatterns sequential pathway tracer, combination merger and Sankey transition exporter; shared primitives live in `@neurodesk/omop-core`. |
+| `omop-sccs` | No default batch equivalent | Interactive Farrington conditional Poisson Self-Controlled Case Series (SCCS) safety engine; shared primitives live in `@neurodesk/omop-core`. |
+| `omop-plp` | No default batch equivalent | Interactive OHDSI Patient-Level Prediction L2 logistic trainer, DeLong AUROC CI and calibration evaluator; shared primitives live in `@neurodesk/omop-core`. |
+| `omop-meta-calibration` | No default batch equivalent | Interactive DerSimonian–Laird meta-analysis and OHDSI Schuemie empirical null calibration studio; shared primitives live in `@neurodesk/omop-core`. |
+| `omop-lab-harmonizer` | No default batch equivalent | Interactive OMOP measurement unit auditor and UCUM conventional/SI harmonizer; shared primitives live in `@neurodesk/omop-core`. |
 
 ## Greedy release gates
 

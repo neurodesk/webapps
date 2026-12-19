@@ -1,0 +1,473 @@
+import { readGenomicsPalette, setCanvasHitRegions } from '@neurodesk/genomics-core/plots';
+
+function setupCanvas(canvas, height) {
+  const rect = canvas.getBoundingClientRect();
+  const cssWidth = Math.max(320, Math.round(rect.width || 720));
+  const cssHeight = Math.max(220, height);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.round(cssWidth * dpr);
+  canvas.height = Math.round(cssHeight * dpr);
+  canvas.style.height = `${cssHeight}px`;
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { ctx, width: cssWidth, height: cssHeight };
+}
+
+function truncate(text, max) {
+  const s = String(text ?? '');
+  return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+}
+
+function drawHbar(canvas, plot, palette) {
+  const items = plot.items ?? [];
+  const rowH = 26;
+  const padTop = 38;
+  const padBottom = 34;
+  const padLeft = 180;
+  const padRight = 64;
+  const { ctx, width, height } = setupCanvas(canvas, padTop + padBottom + Math.max(4, items.length) * rowH);
+  const plotW = Math.max(120, width - padLeft - padRight);
+  const maxVal = plot.maxValue ?? Math.max(1, ...items.map(i => Number(i.value) || 0));
+
+  ctx.fillStyle = palette.surface;
+  ctx.fillRect(0, 0, width, height);
+  ctx.fillStyle = palette.text;
+  ctx.font = '600 13px system-ui, -apple-system, sans-serif';
+  ctx.fillText(plot.title ?? '', 14, 22);
+
+  const regions = [];
+  items.forEach((item, idx) => {
+    const y = padTop + idx * rowH;
+    const val = Number(item.value) || 0;
+    const barW = Math.max(2, (val / maxVal) * plotW);
+
+    ctx.fillStyle = palette.textMuted;
+    ctx.font = '12px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(truncate(item.label, 26), padLeft - 10, y + 16);
+
+    ctx.fillStyle = palette.primary;
+    ctx.fillRect(padLeft, y + 4, barW, rowH - 10);
+
+    ctx.fillStyle = palette.text;
+    ctx.textAlign = 'left';
+    ctx.fillText(Number.isInteger(val) ? val.toLocaleString('en-US') : String(val), padLeft + barW + 6, y + 16);
+
+    regions.push({
+      kind: 'rect',
+      x: padLeft,
+      y: y + 4,
+      w: Math.max(barW, 24),
+      h: rowH - 10,
+      label: `${item.label}: ${val}`,
+    });
+  });
+
+  ctx.strokeStyle = palette.border;
+  ctx.beginPath();
+  ctx.moveTo(padLeft, padTop);
+  ctx.lineTo(padLeft, height - padBottom);
+  ctx.stroke();
+
+  ctx.fillStyle = palette.textDim;
+  ctx.font = '11px system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(plot.xLabel ?? '', padLeft + plotW / 2, height - 10);
+
+  setCanvasHitRegions(canvas, { regions });
+}
+
+function drawLovePlot(canvas, plot, palette) {
+  const items = plot.items ?? [];
+  const hasAfter = items.some(i => i.afterSmd !== undefined && i.afterSmd !== null);
+  const rowH = 26;
+  const padTop = hasAfter ? 48 : 38;
+  const padBottom = 38;
+  const padLeft = 220;
+  const padRight = 40;
+  const { ctx, width, height } = setupCanvas(canvas, padTop + padBottom + Math.max(5, items.length) * rowH);
+  const plotW = Math.max(140, width - padLeft - padRight);
+  const allSmds = items.flatMap(i => [Number(i.smd), ...(i.afterSmd != null ? [Number(i.afterSmd)] : [])]).filter(v => Number.isFinite(v));
+  const maxAbs = Math.max(0.25, ...allSmds.map(v => Math.abs(v))) * 1.15;
+  const xOf = v => {
+    const clamped = Number.isFinite(v) ? v : (v > 0 ? maxAbs : -maxAbs);
+    return padLeft + ((clamped + maxAbs) / (2 * maxAbs)) * plotW;
+  };
+
+  ctx.fillStyle = palette.surface;
+  ctx.fillRect(0, 0, width, height);
+  ctx.fillStyle = palette.text;
+  ctx.font = '600 13px system-ui, -apple-system, sans-serif';
+  ctx.fillText(plot.title ?? 'Covariate balance (SMD)', 14, 22);
+
+  if (hasAfter) {
+    ctx.font = '11px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.strokeStyle = palette.textMuted;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(padLeft + 6, 36, 4.5, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = palette.textMuted;
+    ctx.fillText('Unadjusted', padLeft + 16, 40);
+
+    ctx.fillStyle = palette.primary;
+    ctx.beginPath();
+    ctx.arc(padLeft + 96, 36, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = palette.text;
+    ctx.fillText(plot.afterLabel ?? 'Adjusted', padLeft + 106, 40);
+  }
+
+  // Reference lines at 0 and ±0.1
+  ctx.strokeStyle = palette.border;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(xOf(0), padTop);
+  ctx.lineTo(xOf(0), height - padBottom);
+  ctx.stroke();
+
+  ctx.save();
+  ctx.setLineDash([4, 4]);
+  ctx.strokeStyle = palette.qualityMid;
+  for (const bound of [-0.1, 0.1]) {
+    if (Math.abs(bound) <= maxAbs) {
+      ctx.beginPath();
+      ctx.moveTo(xOf(bound), padTop);
+      ctx.lineTo(xOf(bound), height - padBottom);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+
+  const fmtSmd = v => (Number.isFinite(v) ? v.toFixed(3) : (v > 0 ? '∞' : '-∞'));
+  const regions = [];
+  items.forEach((item, idx) => {
+    const y = padTop + idx * rowH + rowH / 2;
+    const smd = Number(item.smd) || 0;
+    const x = xOf(smd);
+
+    ctx.fillStyle = palette.textMuted;
+    ctx.font = '11px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(truncate(item.label, 32), padLeft - 10, y + 4);
+
+    if (hasAfter && item.afterSmd != null) {
+      const aSmd = Number(item.afterSmd);
+      const ax = xOf(aSmd);
+      ctx.strokeStyle = palette.border;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(ax, y);
+      ctx.stroke();
+
+      // Unadjusted hollow circle
+      ctx.fillStyle = palette.surface;
+      ctx.strokeStyle = palette.textMuted;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Adjusted filled circle
+      ctx.fillStyle = Math.abs(aSmd) > 0.1 ? palette.qualityLow : palette.qualityHigh;
+      ctx.beginPath();
+      ctx.arc(ax, y, 5, 0, Math.PI * 2);
+      ctx.fill();
+
+      regions.push({
+        kind: 'point',
+        x: ax,
+        y,
+        r: 9,
+        label: `${item.label}: before ${fmtSmd(smd)} → after ${fmtSmd(aSmd)}`,
+      });
+    } else {
+      ctx.strokeStyle = palette.border;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(xOf(0), y);
+      ctx.lineTo(x, y);
+      ctx.stroke();
+
+      ctx.fillStyle = Math.abs(smd) > 0.1 ? palette.qualityLow : palette.qualityHigh;
+      ctx.beginPath();
+      ctx.arc(x, y, 5, 0, Math.PI * 2);
+      ctx.fill();
+
+      regions.push({
+        kind: 'point',
+        x,
+        y,
+        r: 8,
+        label: `${item.label}: SMD = ${fmtSmd(smd)}${Math.abs(smd) > 0.1 ? ' (imbalanced)' : ''}`,
+      });
+    }
+  });
+
+  ctx.fillStyle = palette.textDim;
+  ctx.font = '11px system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  for (const tick of [-maxAbs, -0.1, 0, 0.1, maxAbs]) {
+    ctx.fillText(tick.toFixed(2), xOf(tick), height - 18);
+  }
+  ctx.fillText('Standardized Mean Difference (dashed lines at ±0.1)', padLeft + plotW / 2, height - 4);
+
+  setCanvasHitRegions(canvas, { regions });
+}
+
+function drawTimeline(canvas, plot, palette) {
+  const tracks = plot.tracks ?? [];
+  const points = plot.points ?? [];
+  const trackH = 34;
+  const padTop = 38;
+  const padBottom = 38;
+  const padLeft = 110;
+  const padRight = 28;
+  const { ctx, width, height } = setupCanvas(canvas, padTop + padBottom + Math.max(4, tracks.length) * trackH);
+  const plotW = Math.max(160, width - padLeft - padRight);
+
+  const days = points.flatMap(p => [p.day, p.endDay]);
+  const minDay = Math.min(0, ...days);
+  const maxDay = Math.max(1, ...days);
+  const span = Math.max(1, maxDay - minDay);
+  const xOf = d => padLeft + ((d - minDay) / span) * plotW;
+
+  const trackColors = [
+    palette.strandFwd,
+    palette.sigUp,
+    palette.primary,
+    palette.qualityHigh,
+    palette.strandRev,
+    palette.baseC,
+    palette.qualityMid,
+    palette.textMuted,
+  ];
+
+  ctx.fillStyle = palette.surface;
+  ctx.fillRect(0, 0, width, height);
+  ctx.fillStyle = palette.text;
+  ctx.font = '600 13px system-ui, -apple-system, sans-serif';
+  ctx.fillText(plot.title ?? 'Patient timeline', 14, 22);
+
+  // Track guides & labels
+  const trackY = new Map();
+  tracks.forEach((name, idx) => {
+    const y = padTop + idx * trackH + trackH / 2;
+    trackY.set(name, { y, color: trackColors[idx % trackColors.length] });
+    ctx.strokeStyle = palette.border;
+    ctx.beginPath();
+    ctx.moveTo(padLeft, y);
+    ctx.lineTo(width - padRight, y);
+    ctx.stroke();
+
+    ctx.fillStyle = palette.textMuted;
+    ctx.font = '12px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(name, padLeft - 10, y + 4);
+  });
+
+  // Day 0 vertical index line
+  const xZero = xOf(0);
+  ctx.save();
+  ctx.setLineDash([4, 3]);
+  ctx.strokeStyle = palette.primary;
+  ctx.beginPath();
+  ctx.moveTo(xZero, padTop - 4);
+  ctx.lineTo(xZero, height - padBottom + 4);
+  ctx.stroke();
+  ctx.restore();
+
+  const regions = [];
+  for (const pt of points) {
+    const meta = trackY.get(pt.track);
+    if (!meta) continue;
+    const x1 = xOf(pt.day);
+    const x2 = xOf(pt.endDay);
+    ctx.fillStyle = meta.color;
+    ctx.strokeStyle = meta.color;
+    if (x2 - x1 >= 3) {
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(x1, meta.y);
+      ctx.lineTo(x2, meta.y);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.arc(x1, meta.y, 4, 0, Math.PI * 2);
+    ctx.fill();
+
+    regions.push({
+      kind: 'point',
+      x: x1,
+      y: meta.y,
+      r: 7,
+      label: pt.label,
+    });
+  }
+
+  ctx.fillStyle = palette.textDim;
+  ctx.font = '11px system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(`Day ${minDay}`, xOf(minDay), height - 18);
+  ctx.fillText('Day 0 (Index)', xZero, height - 18);
+  ctx.fillText(`Day ${maxDay}`, xOf(maxDay), height - 18);
+  ctx.fillText('Days relative to index date', padLeft + plotW / 2, height - 4);
+
+  setCanvasHitRegions(canvas, { regions });
+}
+
+function drawForestPlot(canvas, plot, palette) {
+  const items = (plot.items ?? []).filter(i => Number.isFinite(i.estimate) && i.estimate > 0);
+  const rowH = 28;
+  const padTop = 38;
+  const padBottom = 38;
+  const padLeft = 210;
+  const padRight = 135;
+  const { ctx, width, height } = setupCanvas(canvas, padTop + padBottom + Math.max(4, items.length) * rowH);
+  const plotW = Math.max(140, width - padLeft - padRight);
+
+  const logs = [];
+  for (const it of items) {
+    logs.push(Math.log(it.estimate));
+    if (Number.isFinite(it.lower) && it.lower > 0) logs.push(Math.log(it.lower));
+    if (Number.isFinite(it.upper) && it.upper > 0) logs.push(Math.log(it.upper));
+  }
+  const maxAbsLog = Math.min(Math.log(1000), Math.max(Math.log(2), ...logs.map(v => Math.abs(v))) * 1.15);
+  const xOfLog = lv => {
+    const clamped = Math.max(-maxAbsLog, Math.min(maxAbsLog, lv));
+    return padLeft + ((clamped + maxAbsLog) / (2 * maxAbsLog)) * plotW;
+  };
+  const xOf = val => xOfLog(Math.log(Math.max(1e-6, val)));
+
+  ctx.fillStyle = palette.surface;
+  ctx.fillRect(0, 0, width, height);
+  ctx.fillStyle = palette.text;
+  ctx.font = '600 13px system-ui, -apple-system, sans-serif';
+  ctx.fillText(plot.title ?? 'Effect estimates (95% CI)', 14, 22);
+
+  // Null effect vertical reference line at RR/IRR = 1.0
+  const xNull = xOf(1);
+  ctx.save();
+  ctx.setLineDash([4, 4]);
+  ctx.strokeStyle = palette.textMuted;
+  ctx.lineWidth = 1.25;
+  ctx.beginPath();
+  ctx.moveTo(xNull, padTop - 4);
+  ctx.lineTo(xNull, height - padBottom + 4);
+  ctx.stroke();
+  ctx.restore();
+
+  const regions = [];
+  items.forEach((item, idx) => {
+    const y = padTop + idx * rowH + rowH / 2;
+    const isSummary = Boolean(item.summary);
+    const est = Number(item.estimate);
+    const hasLo = Number.isFinite(item.lower);
+    const hasHi = Number.isFinite(item.upper);
+    const minVisible = Math.exp(-maxAbsLog);
+    const maxVisible = Math.exp(maxAbsLog);
+    const lo = hasLo ? Math.max(minVisible, Number(item.lower)) : est;
+    const hi = hasHi ? Math.min(maxVisible, Number(item.upper)) : est;
+    const loClipped = hasLo && Number(item.lower) < minVisible;
+    const hiClipped = hasHi && Number(item.upper) > maxVisible;
+    const xEst = xOf(est);
+    const xLo = xOf(lo);
+    const xHi = xOf(hi);
+
+    ctx.fillStyle = isSummary ? palette.text : palette.textMuted;
+    ctx.font = isSummary ? '600 11px system-ui, -apple-system, sans-serif' : '11px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(truncate(item.label, 30), padLeft - 10, y + 4);
+
+    if (isSummary) {
+      // Pooled / calibrated summary diamond
+      ctx.fillStyle = palette.primary;
+      ctx.beginPath();
+      ctx.moveTo(xLo, y);
+      ctx.lineTo(xEst, y - 6);
+      ctx.lineTo(xHi, y);
+      ctx.lineTo(xEst, y + 6);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      ctx.strokeStyle = palette.textMuted;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(xLo, y);
+      ctx.lineTo(xHi, y);
+      ctx.stroke();
+
+      if (loClipped) {
+        ctx.beginPath();
+        ctx.moveTo(xLo + 5, y - 4);
+        ctx.lineTo(xLo, y);
+        ctx.lineTo(xLo + 5, y + 4);
+        ctx.stroke();
+      }
+      if (hiClipped) {
+        ctx.beginPath();
+        ctx.moveTo(xHi - 5, y - 4);
+        ctx.lineTo(xHi, y);
+        ctx.lineTo(xHi - 5, y + 4);
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = (Number(item.lower) > 1 || Number(item.upper) < 1) ? palette.primary : palette.text;
+      ctx.fillRect(xEst - 4, y - 4, 8, 8);
+    }
+
+    const fmtBound = v => (Number.isFinite(v) ? v.toFixed(2) : '—');
+    const ciText = `${est.toFixed(2)} (${fmtBound(item.lower)}–${fmtBound(item.upper)})`;
+    ctx.fillStyle = isSummary ? palette.text : palette.textMuted;
+    ctx.textAlign = 'left';
+    ctx.fillText(ciText, padLeft + plotW + 8, y + 4);
+
+    regions.push({
+      kind: 'point',
+      x: xEst,
+      y,
+      r: 10,
+      label: `${item.label}: ${ciText}`,
+    });
+  });
+
+  ctx.strokeStyle = palette.border;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(padLeft, height - padBottom);
+  ctx.lineTo(padLeft + plotW, height - padBottom);
+  ctx.stroke();
+
+  ctx.fillStyle = palette.textDim;
+  ctx.font = '11px system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  const candidateTicks = maxAbsLog > Math.log(25)
+    ? [0.01, 0.1, 1, 10, 100, 500]
+    : [0.25, 0.5, 1, 2, 4, 8, 16];
+  const tickVals = candidateTicks.filter(v => Math.abs(Math.log(v)) <= maxAbsLog + 0.01);
+  for (const tv of tickVals) {
+    ctx.fillText(String(tv), xOf(tv), height - 18);
+  }
+  ctx.fillText(plot.xLabel ?? 'Rate / Risk Ratio (log scale, dashed line = 1.0)', padLeft + plotW / 2, height - 4);
+
+  setCanvasHitRegions(canvas, { regions });
+}
+
+export function drawOmopChart(canvas, plot) {
+  if (!canvas || !plot) return;
+  const palette = readGenomicsPalette(canvas.ownerDocument);
+  if (plot.kind === 'love') drawLovePlot(canvas, plot, palette);
+  else if (plot.kind === 'timeline') drawTimeline(canvas, plot, palette);
+  else if (plot.kind === 'forest') drawForestPlot(canvas, plot, palette);
+  else drawHbar(canvas, plot, palette);
+}
+
+export async function exportChartPng(canvas, appName) {
+  const blob = await new Promise((resolve, reject) => {
+    canvas.toBlob(b => (b ? resolve(b) : reject(new Error('Could not export plot PNG.'))), 'image/png');
+  });
+  return new File([blob], `${appName}_plot.png`, { type: 'image/png' });
+}

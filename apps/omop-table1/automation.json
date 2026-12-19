@@ -1,0 +1,119 @@
+{
+  "schemaVersion": 2,
+  "app": "omop-table1",
+  "title": "Cohort Table 1 & Features",
+  "description": "Extract Table 1, SMDs, Charlson scores and feature CSVs.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Extract cohort Table 1 and features",
+      "description": "Build a target vs comparator Table 1 with Austin Standardized Mean Differences, Charlson (1987) comorbidity indices, baseline utilization counts and follow-up time-to-event outcomes censored at observation period end or death, plus an analysis-ready patient feature CSV.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:dataset",
+          "formats": [
+            "zip",
+            "csv",
+            "tsv",
+            "parquet"
+          ],
+          "description": "An OMOP CDM ZIP archive or table files.",
+          "minimum": 1,
+          "maximum": 64
+        }
+      },
+      "parameters": {
+        "cohortDomain": {
+          "type": "string",
+          "default": "drug_era",
+          "enum": [
+            "drug_era",
+            "drug_exposure",
+            "condition_occurrence",
+            "procedure_occurrence",
+            "cohort"
+          ],
+          "description": "OMOP domain table defining target and comparator cohort entry, or 'cohort' to read cohort_definition_id."
+        },
+        "targetConceptIds": {
+          "type": "string",
+          "default": "1118084",
+          "description": "Comma-separated concept_id (or cohort_definition_id) values defining the target cohort."
+        },
+        "comparatorConceptIds": {
+          "type": "string",
+          "default": "1124300",
+          "description": "Optional comma-separated concept_id (or cohort_definition_id) values defining the comparator cohort."
+        },
+        "outcomeConceptIds": {
+          "type": "string",
+          "default": "192671",
+          "description": "Optional comma-separated concept_id values defining the follow-up outcome across clinical tables."
+        },
+        "lookbackDays": {
+          "type": "integer",
+          "default": 365,
+          "minimum": 0,
+          "maximum": 3650,
+          "description": "Baseline lookback window in days prior to index date."
+        },
+        "priorObsDays": {
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 3650,
+          "description": "Minimum continuous observation days required prior to index date."
+        },
+        "followUpDays": {
+          "type": "integer",
+          "default": 365,
+          "minimum": 1,
+          "maximum": 3650,
+          "description": "Maximum follow-up horizon in days after index date."
+        },
+        "excludePriorOutcome": {
+          "type": "boolean",
+          "default": false,
+          "description": "Exclude subjects with an outcome event on or before index date."
+        },
+        "includeDescendants": {
+          "type": "boolean",
+          "default": true,
+          "description": "Expand target, comparator and outcome concepts via concept_ancestor."
+        },
+        "minCellCount": {
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Suppress non-zero Table 1 counts strictly below this threshold."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "table1": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

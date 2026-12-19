@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 2,
+  "app": "omop-code-mapper",
+  "title": "Code Mapping Reviewer",
+  "description": "Map local source codes to OMOP concepts with TF-IDF.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Match source codes to standard OMOP concepts",
+      "description": "Usagi-style local matcher combining exact concept_code lookup, Maps to resolution and TF-IDF cosine/Jaccard lexical similarity. Exports a review CSV and a draft OMOP CDM source_to_concept_map.csv requiring human review.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:dataset",
+          "formats": [
+            "zip",
+            "csv",
+            "tsv",
+            "parquet"
+          ],
+          "description": "An OMOP CDM ZIP archive or raw source-code CSV paired with Athena concept.csv.",
+          "minimum": 1,
+          "maximum": 64
+        }
+      },
+      "parameters": {
+        "domain": {
+          "type": "string",
+          "default": "all",
+          "description": "Optional target OMOP domain filter (or all)."
+        },
+        "minScore": {
+          "type": "number",
+          "default": 0.6,
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Minimum match score (0-1) required for SUGGESTED status (human review required before ETL)."
+        },
+        "unmappedOnly": {
+          "type": "boolean",
+          "default": false,
+          "description": "Restrict OMOP table extraction to unmapped records (concept_id = 0)."
+        },
+        "sourceVocabularyId": {
+          "type": "string",
+          "default": "LOCAL_SOURCE",
+          "description": "source_vocabulary_id written to source_to_concept_map.csv."
+        },
+        "minCellCount": {
+          "type": "integer",
+          "default": 5,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Suppress and redact raw source values with frequency strictly below this threshold."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "stcm": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

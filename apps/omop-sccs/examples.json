@@ -1,0 +1,28 @@
+[
+  {
+    "id": "eunomia-celecoxib-gibleed-sccs",
+    "label": "OHDSI Eunomia GiBleed · Celecoxib → GI Hemorrhage SCCS",
+    "description": "Fits a Farrington conditional Poisson Self-Controlled Case Series for Celecoxib (1118084) exposure (+30d risk window) and GI Hemorrhage (192671) in GiBleed (Apache-2.0).",
+    "expectedResult": "Reports exposed vs unexposed events, person-years, conditional MLE IRR with 95% CI, p-value and a forest plot.",
+    "license": "Apache-2.0",
+    "automation": {
+      "parameters": {
+        "exposureDomain": "drug_era",
+        "exposureConceptIds": "1118084",
+        "outcomeDomain": "condition_occurrence",
+        "outcomeConceptIds": "192671",
+        "riskWindowEndOffset": 30,
+        "minCellCount": 5
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "GiBleed_5.3.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852
+      }
+    ]
+  }
+]

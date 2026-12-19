@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 2,
+  "app": "omop-dqd",
+  "title": "OMOP Data Quality",
+  "description": "Run Kahn conformance, completeness and plausibility checks.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Run OMOP data quality checks",
+      "description": "Evaluate relational conformance, completeness and temporal/atemporal plausibility across local OMOP CDM tables, or inspect an OHDSI DataQualityDashboard JSON report.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:dataset",
+          "formats": [
+            "zip",
+            "csv",
+            "tsv",
+            "parquet",
+            "json"
+          ],
+          "description": "An OMOP CDM ZIP archive, table files or an OHDSI DQD JSON file.",
+          "minimum": 1,
+          "maximum": 64
+        }
+      },
+      "parameters": {
+        "unmappedThresholdPct": {
+          "type": "number",
+          "default": 5,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Maximum allowed unmapped (concept_id = 0) percentage before failing a completeness check."
+        },
+        "minCellCount": {
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Suppress non-zero counts strictly below this threshold (0 disables)."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "dqd": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

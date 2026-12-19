@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Concept Set Explorer — SciGet</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Vocabulary or concept set</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file">
+            <input type="file" id="datasetInput" data-neurodesk-input="dataset" multiple accept=".zip,.csv,.tsv,.parquet,.json,.gz" aria-label="Choose Athena vocabulary or Concept Set JSON" />
+            <span>Choose vocabulary or Concept Set JSON</span>
+          </label>
+          <p class="nd-file-info" id="fileInfo" hidden></p>
+          <p class="nd-hint">OMOP ZIP, Athena CONCEPT CSV/Parquet or ATLAS JSON.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Search and concept set</summary>
+        <div class="nd-section-content">
+          <label class="nd-field" for="seedConceptIds">
+            <span>Seed concept IDs (comma-separated)</span>
+            <input id="seedConceptIds" type="text" placeholder="e.g. 1125315" value="" />
+          </label>
+          <label class="nd-field" for="excludeConceptIds">
+            <span>Exclude concept IDs</span>
+            <input id="excludeConceptIds" type="text" placeholder="Optional IDs to exclude" value="" />
+          </label>
+          <label class="nd-check" for="includeDescendants">
+            <input id="includeDescendants" type="checkbox" checked />
+            <span>Include descendants (concept_ancestor)</span>
+          </label>
+          <label class="nd-check" for="excludeDescendants">
+            <input id="excludeDescendants" type="checkbox" />
+            <span>Exclude descendants of excluded IDs</span>
+          </label>
+          <label class="nd-check" for="includeMapped">
+            <input id="includeMapped" type="checkbox" checked />
+            <span>Include mapped source codes (Maps to)</span>
+          </label>
+          <details class="nd-sidebar-section">
+            <summary class="nd-section-title">Text search filters</summary>
+            <div class="nd-section-content">
+              <label class="nd-field" for="query">
+                <span>Search name or code</span>
+                <input id="query" type="text" placeholder="e.g. sinusitis, RxNorm" value="" />
+              </label>
+              <label class="nd-field" for="domain">
+                <span>Domain</span>
+                <select id="domain">
+                  <option value="all">All domains</option>
+                  <option value="Condition">Condition</option>
+                  <option value="Drug">Drug</option>
+                  <option value="Measurement">Measurement</option>
+                  <option value="Procedure">Procedure</option>
+                  <option value="Observation">Observation</option>
+                  <option value="Visit">Visit</option>
+                </select>
+              </label>
+              <label class="nd-check" for="standardOnly">
+                <input id="standardOnly" type="checkbox" />
+                <span>Standard concepts only (S)</span>
+              </label>
+            </div>
+          </details>
+          <button class="nd-btn nd-btn-primary" id="runButton" type="button" disabled>Resolve concepts</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <p class="nd-viewer-empty" id="emptyState">Drop Athena vocabulary tables, an OMOP ZIP or a Concept Set JSON here, or choose an example.</p>
+        <section class="nd-viewer-report" id="report" aria-label="Concept Set Explorer workspace" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span class="nd-viewer-info-primary" id="viewerInfo"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+    <template id="privacyContent">
+      <p>Your Athena vocabulary tables and concept sets stay in this browser. Only the optional open Eunomia example or Parquet runtime is downloaded. Licensed vocabularies are never uploaded or redistributed.</p>
+    </template>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

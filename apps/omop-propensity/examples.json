@@ -1,0 +1,28 @@
+[
+  {
+    "id": "eunomia-celecoxib-vs-diclofenac-ps",
+    "label": "OHDSI Eunomia GiBleed · Celecoxib vs Diclofenac 1:1 PS match",
+    "description": "Fits an L2-regularized logistic propensity score model for Celecoxib (1118084) vs Diclofenac (1124300) in GiBleed (Apache-2.0) and performs 1:1 logit-PS caliper matching.",
+    "expectedResult": "Reports propensity AUC, Walker preference-score equipoise, before/after Austin SMDs and a matched feature CSV ready for Survival Analysis.",
+    "license": "Apache-2.0",
+    "automation": {
+      "parameters": {
+        "cohortDomain": "drug_era",
+        "targetConceptIds": "1118084",
+        "comparatorConceptIds": "1124300",
+        "outcomeConceptIds": "192671",
+        "method": "match_1_to_1",
+        "caliperSd": 0.2
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "GiBleed_5.3.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852
+      }
+    ]
+  }
+]

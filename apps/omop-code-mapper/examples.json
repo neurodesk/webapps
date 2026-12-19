@@ -1,0 +1,50 @@
+[
+  {
+    "id": "mimic-iv-demo-lab-codes",
+    "label": "MIMIC-IV Clinical Demo v2.2 · Hospital lab codes to LOINC",
+    "description": "Maps 498 local hospital lab codes (d_labitems + observed frequencies from PhysioNet MIMIC-IV Demo v2.2, ODbL 1.0) against OHDSI Eunomia OMOP LOINC concepts (Apache-2.0) via TF-IDF lexical ranking.",
+    "expectedResult": "Produces a Usagi-style review queue of suggested, needs-review and unmapped hospital lab codes and exports a draft source_to_concept_map.csv.",
+    "license": "ODbL-1.0 / Apache-2.0",
+    "automation": {
+      "parameters": {
+        "domain": "Measurement",
+        "minScore": 0.6,
+        "unmappedOnly": false,
+        "sourceVocabularyId": "MIMIC_LAB"
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "mimic_iv_demo_lab_codes.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bfc6742372b707ed1edd59dd03dc1394cbf75c9f/omop/clinical-examples-v1/mimic_iv_demo_lab_codes.zip",
+        "sha256": "58be3130e47d6cb049143f9f2ef46e477a3507ba638dcf41eb6dbae9292aab0a",
+        "bytes": 25283
+      }
+    ]
+  },
+  {
+    "id": "eunomia-gibleed-code-map",
+    "label": "OHDSI Eunomia GiBleed · Condition source value audit",
+    "description": "Audits ICD-10-CM and SNOMED condition_source_value codes from OHDSI EunomiaDatasets GiBleed (Apache-2.0) against its local OMOP vocabulary.",
+    "expectedResult": "Matches source codes (including ICD-10 K92.2 via Maps to) to standard SNOMED concepts and exports source_to_concept_map.csv.",
+    "license": "Apache-2.0",
+    "automation": {
+      "parameters": {
+        "domain": "Condition",
+        "minScore": 0.6,
+        "unmappedOnly": false,
+        "sourceVocabularyId": "EUNOMIA_SRC"
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "GiBleed_5.3.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852
+      }
+    ]
+  }
+]

@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Self-Controlled Case Series — SciGet</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">OMOP CDM dataset</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file">
+            <input type="file" id="datasetInput" data-neurodesk-input="dataset" multiple accept=".zip,.csv,.tsv,.parquet,.gz" aria-label="Choose OMOP bundle or tables" />
+            <span>Choose OMOP bundle or tables</span>
+          </label>
+          <p class="nd-file-info" id="fileInfo" hidden></p>
+          <p class="nd-hint">OMOP CDM ZIP, CSV, TSV or Parquet archive for SCCS modeling.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Exposure &amp; outcome</summary>
+        <div class="nd-section-content">
+          <label class="nd-field" for="exposureDomain">
+            <span>Exposure domain</span>
+            <select id="exposureDomain">
+              <option value="drug_era">Drug Era</option>
+              <option value="drug_exposure">Drug Exposure</option>
+            </select>
+          </label>
+          <label class="nd-field" for="exposureConceptIds">
+            <span>Exposure concept IDs</span>
+            <input id="exposureConceptIds" type="text" placeholder="e.g. 1118084" value="1118084" />
+          </label>
+          <label class="nd-field" for="outcomeDomain">
+            <span>Outcome domain</span>
+            <select id="outcomeDomain">
+              <option value="condition_occurrence">Condition Occurrence</option>
+              <option value="procedure_occurrence">Procedure Occurrence</option>
+              <option value="drug_exposure">Drug Exposure</option>
+            </select>
+          </label>
+          <label class="nd-field" for="outcomeConceptIds">
+            <span>Outcome concept IDs</span>
+            <input id="outcomeConceptIds" type="text" placeholder="e.g. 192671" value="192671" />
+          </label>
+          <details class="nd-sidebar-section">
+            <summary class="nd-section-title">Risk windows &amp; suppression</summary>
+            <div class="nd-section-content">
+              <label class="nd-field" for="riskWindowStartOffset">
+                <span>Risk start offset (days)</span>
+                <input id="riskWindowStartOffset" type="number" min="-90" max="365" step="1" value="0" />
+              </label>
+              <label class="nd-field" for="riskWindowEndOffset">
+                <span>Post-exposure risk extension (days)</span>
+                <input id="riskWindowEndOffset" type="number" min="0" max="365" step="1" value="30" />
+              </label>
+              <label class="nd-field" for="preExposureDays">
+                <span>Pre-exposure diagnostic window (days)</span>
+                <input id="preExposureDays" type="number" min="0" max="180" step="1" value="0" />
+              </label>
+              <label class="nd-field" for="naivePeriodDays">
+                <span>Observation naive period (days)</span>
+                <input id="naivePeriodDays" type="number" min="0" max="730" step="1" value="0" />
+              </label>
+              <label class="nd-check" for="firstOutcomeOnly">
+                <input id="firstOutcomeOnly" type="checkbox" checked />
+                <span>First observed outcome per case only</span>
+              </label>
+              <label class="nd-check" for="includeDescendants">
+                <input id="includeDescendants" type="checkbox" checked />
+                <span>Expand concepts via concept_ancestor</span>
+              </label>
+              <label class="nd-field" for="minCellCount">
+                <span>Small-cell suppression threshold</span>
+                <input id="minCellCount" type="number" min="0" max="100" step="1" value="5" />
+              </label>
+            </div>
+          </details>
+          <button class="nd-btn nd-btn-primary" id="runButton" type="button" disabled>Fit SCCS model</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <p class="nd-viewer-empty" id="emptyState">Drop an OMOP CDM archive here, or choose an example to fit a Farrington Self-Controlled Case Series model.</p>
+        <section class="nd-viewer-report" id="report" aria-label="Self-Controlled Case Series workspace" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span class="nd-viewer-info-primary" id="viewerInfo"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+    <template id="privacyContent">
+      <p>SCCS modeling runs strictly inside your browser. Complementary small-cell suppression applies to the aggregate IRR report only; the optional case person-time windows CSV is patient-level and unsuppressed.</p>
+    </template>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

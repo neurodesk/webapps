@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Patient Timeline Viewer — SciGet</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">OMOP CDM dataset</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file">
+            <input type="file" id="datasetInput" data-neurodesk-input="dataset" multiple accept=".zip,.csv,.tsv,.parquet,.gz" aria-label="Choose OMOP bundle or tables" />
+            <span>Choose OMOP bundle or tables</span>
+          </label>
+          <p class="nd-file-info" id="fileInfo" hidden></p>
+          <p class="nd-hint">OMOP ZIP/tables plus optional cohort.csv for Day 0.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Patient timeline</summary>
+        <div class="nd-section-content">
+          <label class="nd-field" for="personId">
+            <span>Person ID</span>
+            <input id="personId" type="text" list="personIdList" placeholder="First person if blank" value="" />
+            <datalist id="personIdList"></datalist>
+          </label>
+          <label class="nd-field" for="indexConceptId">
+            <span>Index concept ID (Day 0)</span>
+            <input id="indexConceptId" type="text" placeholder="Optional concept_id" value="" />
+          </label>
+          <label class="nd-field" for="cohortDefinitionId">
+            <span>Cohort definition ID (Day 0)</span>
+            <input id="cohortDefinitionId" type="text" placeholder="Optional cohort_definition_id" value="" />
+          </label>
+          <label class="nd-field" for="domains">
+            <span>Clinical domain filter</span>
+            <select id="domains">
+              <option value="all">All domains</option>
+              <option value="Visit">Visit</option>
+              <option value="Condition">Condition</option>
+              <option value="Drug Era">Drug Era</option>
+              <option value="Drug">Drug</option>
+              <option value="Procedure">Procedure</option>
+              <option value="Measurement">Measurement</option>
+              <option value="Observation">Observation</option>
+              <option value="Death">Death</option>
+            </select>
+          </label>
+          <button class="nd-btn nd-btn-primary" id="runButton" type="button" disabled>Build timeline</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <p class="nd-viewer-empty" id="emptyState">Drop an OMOP CDM archive here, or choose an example to inspect a patient timeline.</p>
+        <section class="nd-viewer-report" id="report" aria-label="Patient Timeline Viewer workspace" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span class="nd-viewer-info-primary" id="viewerInfo"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+    <template id="privacyContent">
+      <p>Patient timelines render strictly inside this browser. Person IDs and clinical events are never uploaded or saved to browser storage. Handle downloaded timeline CSVs as clinical data.</p>
+    </template>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

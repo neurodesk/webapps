@@ -65,6 +65,13 @@
         "pageViews": 0
       },
       "countries": []
+    },
+    "omop": {
+      "totals": {
+        "users": 0,
+        "pageViews": 0
+      },
+      "countries": []
     }
   },
   "apps": [
@@ -1168,6 +1175,150 @@
       "id": "k-means",
       "path": "k-means",
       "title": "K-Means",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "omop-inspector",
+      "path": "omop-inspector",
+      "title": "OMOP CDM Inspector",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "omop-dqd",
+      "path": "omop-dqd",
+      "title": "OMOP Data Quality",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "omop-vocab",
+      "path": "omop-vocab",
+      "title": "Concept Set Explorer",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "omop-cohort-builder",
+      "path": "omop-cohort-builder",
+      "title": "OMOP Cohort Builder",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "omop-patient-viewer",
+      "path": "omop-patient-viewer",
+      "title": "Patient Timeline Viewer",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "omop-table1",
+      "path": "omop-table1",
+      "title": "Cohort Table 1 & Features",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "omop-source-scan",
+      "path": "omop-source-scan",
+      "title": "Source Schema Scanner",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "omop-code-mapper",
+      "path": "omop-code-mapper",
+      "title": "Code Mapping Reviewer",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "achilles-explorer",
+      "path": "achilles-explorer",
+      "title": "Achilles Explorer",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "omop-cohort-diagnostics",
+      "path": "omop-cohort-diagnostics",
+      "title": "Cohort Diagnostics",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "omop-era-builder",
+      "path": "omop-era-builder",
+      "title": "Drug & Condition Eras",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "omop-propensity",
+      "path": "omop-propensity",
+      "title": "Propensity & Balance",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "omop-disclosure-audit",
+      "path": "omop-disclosure-audit",
+      "title": "Privacy & Disclosure Audit",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "omop-treatment-pathways",
+      "path": "omop-treatment-pathways",
+      "title": "Treatment Pathways",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "omop-sccs",
+      "path": "omop-sccs",
+      "title": "Self-Controlled Case Series",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "omop-plp",
+      "path": "omop-plp",
+      "title": "Patient-Level Prediction",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "omop-meta-calibration",
+      "path": "omop-meta-calibration",
+      "title": "Network Meta & Calibration",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "omop-lab-harmonizer",
+      "path": "omop-lab-harmonizer",
+      "title": "Measurement & Unit Auditor",
       "users": 0,
       "pageViews": 0,
       "countries": []

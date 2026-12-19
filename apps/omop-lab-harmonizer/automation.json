@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 2,
+  "app": "omop-lab-harmonizer",
+  "title": "Measurement & Unit Auditor",
+  "description": "Audit OMOP measurement units, ranges and UCUM conversions.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Audit OMOP measurements and harmonize UCUM units",
+      "description": "Audits OMOP measurement tables or raw lab CSVs for missing numeric values, missing unit_concept_id, multi-unit mixing, reference-range excursions and physiological plausibility, and exports UCUM-harmonized values (conventional or SI units).",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:dataset",
+          "formats": [
+            "zip",
+            "csv",
+            "tsv",
+            "parquet"
+          ],
+          "description": "An OMOP CDM archive with measurement.csv or a lab CSV with test_name, value and unit columns.",
+          "minimum": 1,
+          "maximum": 64
+        }
+      },
+      "parameters": {
+        "targetUnitSystem": {
+          "type": "string",
+          "default": "conventional",
+          "enum": [
+            "conventional",
+            "si"
+          ],
+          "description": "Target clinical unit system for UCUM harmonization (conventional US or SI)."
+        },
+        "conceptIds": {
+          "type": "string",
+          "default": "",
+          "description": "Optional comma-separated measurement_concept_id filter (blank = all concepts)."
+        },
+        "minCellCount": {
+          "type": "integer",
+          "default": 5,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Suppress non-zero counts strictly below this threshold and omit extremes."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "harmonized": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

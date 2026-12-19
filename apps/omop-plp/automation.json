@@ -1,0 +1,153 @@
+{
+  "schemaVersion": 2,
+  "app": "omop-plp",
+  "title": "Patient-Level Prediction",
+  "description": "Train and validate L2 logistic clinical prediction models.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Train and validate an OMOP patient-level prediction model",
+      "description": "OHDSI PatientLevelPrediction workflow: splits the at-risk target population into stratified train/test sets, performs zero-leakage train-only feature selection and standardization, fits L2-regularized logistic regression, and evaluates held-out DeLong AUROC, AUPRC, Brier score and calibration.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:dataset",
+          "formats": [
+            "zip",
+            "csv",
+            "tsv",
+            "parquet"
+          ],
+          "description": "An OMOP CDM ZIP archive or table files.",
+          "minimum": 1,
+          "maximum": 64
+        }
+      },
+      "parameters": {
+        "targetDomain": {
+          "type": "string",
+          "default": "condition_occurrence",
+          "enum": [
+            "condition_occurrence",
+            "drug_era",
+            "drug_exposure",
+            "procedure_occurrence",
+            "cohort"
+          ],
+          "description": "OMOP domain defining target at-risk population entry."
+        },
+        "targetConceptIds": {
+          "type": "string",
+          "default": "80180",
+          "description": "Target population concept_id or cohort_definition_id values."
+        },
+        "outcomeConceptIds": {
+          "type": "string",
+          "default": "192671",
+          "description": "Outcome concept_id values predicted during time-at-risk."
+        },
+        "tarEndDays": {
+          "type": "integer",
+          "default": 365,
+          "minimum": 1,
+          "maximum": 3650,
+          "description": "Time-at-risk prediction horizon after index date (days)."
+        },
+        "lookbackDays": {
+          "type": "integer",
+          "default": 365,
+          "minimum": 0,
+          "maximum": 3650,
+          "description": "Baseline predictor lookback window before index date (days)."
+        },
+        "priorObsDays": {
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 3650,
+          "description": "Minimum prior continuous observation before index date (days)."
+        },
+        "testFraction": {
+          "type": "number",
+          "default": 0.25,
+          "minimum": 0.1,
+          "maximum": 0.5,
+          "description": "Fraction of subjects held out in the stratified test set."
+        },
+        "regularization": {
+          "type": "number",
+          "default": 1,
+          "minimum": 0.01,
+          "maximum": 100,
+          "description": "L2 ridge penalty lambda for logistic regression."
+        },
+        "topCovariates": {
+          "type": "integer",
+          "default": 10,
+          "minimum": 0,
+          "maximum": 25,
+          "description": "Number of top train-prevalent binary condition/drug predictors added to the model."
+        },
+        "seed": {
+          "type": "integer",
+          "default": 42,
+          "minimum": 0,
+          "maximum": 999999,
+          "description": "Deterministic random seed for stratified train/test split."
+        },
+        "requireTimeAtRisk": {
+          "type": "boolean",
+          "default": true,
+          "description": "Exclude non-outcome subjects lost to follow-up before completing the prediction horizon (tarEndDays - 1)."
+        },
+        "excludePriorOutcome": {
+          "type": "boolean",
+          "default": true,
+          "description": "Exclude subjects with prior outcome during baseline lookback."
+        },
+        "includeDescendants": {
+          "type": "boolean",
+          "default": true,
+          "description": "Expand concepts via concept_ancestor."
+        },
+        "minCellCount": {
+          "type": "integer",
+          "default": 5,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Suppress calibration bin counts strictly below this threshold."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "calibration": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "predictions": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

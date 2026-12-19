@@ -1,0 +1,28 @@
+[
+  {
+    "id": "eunomia-oa-nsaid-pathways",
+    "label": "OHDSI Eunomia GiBleed · Osteoarthritis analgesic pathways",
+    "description": "Traces sequential analgesic and NSAID therapy pathways (Celecoxib, Diclofenac, Acetaminophen, Ibuprofen, Aspirin) after Osteoarthritis diagnosis (80180) in GiBleed (Apache-2.0).",
+    "expectedResult": "Reports ordered multi-line treatment pathways, combination therapies, switching rates and Sankey-ready transition CSV with small-cell roll-up.",
+    "license": "Apache-2.0",
+    "automation": {
+      "parameters": {
+        "targetDomain": "condition_occurrence",
+        "targetConceptIds": "80180",
+        "eventDomain": "drug_era",
+        "eventConceptIds": "1118084,1124300,1125315,1177480,1112807",
+        "combinationWindow": 30,
+        "minCellCount": 5
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "GiBleed_5.3.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852
+      }
+    ]
+  }
+]

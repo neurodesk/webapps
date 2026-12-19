@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Treatment Pathways — SciGet</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">OMOP CDM dataset</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file">
+            <input type="file" id="datasetInput" data-neurodesk-input="dataset" multiple accept=".zip,.csv,.tsv,.parquet,.gz" aria-label="Choose OMOP bundle or tables" />
+            <span>Choose OMOP bundle or tables</span>
+          </label>
+          <p class="nd-file-info" id="fileInfo" hidden></p>
+          <p class="nd-hint">OMOP CDM ZIP, CSV, TSV or Parquet archive for pathway tracing.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Pathway definition</summary>
+        <div class="nd-section-content">
+          <label class="nd-field" for="targetDomain">
+            <span>Target cohort domain</span>
+            <select id="targetDomain">
+              <option value="condition_occurrence">Condition Occurrence</option>
+              <option value="drug_era">Drug Era</option>
+              <option value="drug_exposure">Drug Exposure</option>
+              <option value="cohort">Cohort table (cohort_definition_id)</option>
+              <option value="all_persons">All persons in CDM</option>
+            </select>
+          </label>
+          <label class="nd-field" for="targetConceptIds">
+            <span>Target concept or cohort IDs</span>
+            <input id="targetConceptIds" type="text" placeholder="e.g. 80180" value="80180" />
+          </label>
+          <label class="nd-field" for="eventDomain">
+            <span>Treatment event domain</span>
+            <select id="eventDomain">
+              <option value="drug_era">Drug Era</option>
+              <option value="drug_exposure">Drug Exposure</option>
+              <option value="procedure_occurrence">Procedure Occurrence</option>
+            </select>
+          </label>
+          <label class="nd-field" for="eventConceptIds">
+            <span>Treatment concept IDs (blank = top 8)</span>
+            <input id="eventConceptIds" type="text" placeholder="e.g. 1118084,1124300,1125315" value="1118084,1124300,1125315,1177480,1112807" />
+          </label>
+          <details class="nd-sidebar-section">
+            <summary class="nd-section-title">Combination &amp; suppression</summary>
+            <div class="nd-section-content">
+              <label class="nd-field" for="combinationWindow">
+                <span>Combination window (days)</span>
+                <input id="combinationWindow" type="number" min="0" max="365" step="1" value="30" />
+              </label>
+              <label class="nd-field" for="minEraDuration">
+                <span>Minimum era duration (days)</span>
+                <input id="minEraDuration" type="number" min="1" max="365" step="1" value="1" />
+              </label>
+              <label class="nd-field" for="maxPathLength">
+                <span>Maximum treatment lines</span>
+                <input id="maxPathLength" type="number" min="1" max="8" step="1" value="4" />
+              </label>
+              <label class="nd-check" for="collapseRepeats">
+                <input id="collapseRepeats" type="checkbox" checked />
+                <span>Collapse consecutive identical lines</span>
+              </label>
+              <label class="nd-check" for="allowBeforeIndex">
+                <input id="allowBeforeIndex" type="checkbox" />
+                <span>Include eras starting before index date</span>
+              </label>
+              <label class="nd-check" for="includeDescendants">
+                <input id="includeDescendants" type="checkbox" checked />
+                <span>Expand concepts via concept_ancestor</span>
+              </label>
+              <label class="nd-field" for="minCellCount">
+                <span>Small-cell roll-up threshold</span>
+                <input id="minCellCount" type="number" min="0" max="100" step="1" value="5" />
+              </label>
+            </div>
+          </details>
+          <button class="nd-btn nd-btn-primary" id="runButton" type="button" disabled>Trace treatment pathways</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <p class="nd-viewer-empty" id="emptyState">Drop an OMOP CDM archive here, or choose an example to trace sequential treatment pathways.</p>
+        <section class="nd-viewer-report" id="report" aria-label="Treatment Pathways workspace" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span class="nd-viewer-info-primary" id="viewerInfo"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+    <template id="privacyContent">
+      <p>Treatment pathway tracing runs locally inside your browser. Rare pathways strictly below the small-cell threshold are rolled up with complementary protection before export.</p>
+    </template>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

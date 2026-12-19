@@ -1,0 +1,28 @@
+[
+  {
+    "id": "eunomia-oa-gibleed-plp",
+    "label": "OHDSI Eunomia GiBleed · Predict GI Hemorrhage in Osteoarthritis",
+    "description": "Trains and validates an L2-regularized logistic clinical prediction model for 365-day GI Hemorrhage (192671) following Osteoarthritis (80180) in GiBleed (Apache-2.0).",
+    "expectedResult": "Reports held-out DeLong AUROC with 95% CI, AUPRC, Brier score, calibration slope/E:O, risk-decile calibration table and predictor odds ratios.",
+    "license": "Apache-2.0",
+    "automation": {
+      "parameters": {
+        "targetDomain": "condition_occurrence",
+        "targetConceptIds": "80180",
+        "outcomeConceptIds": "192671",
+        "tarEndDays": 365,
+        "testFraction": 0.25,
+        "minCellCount": 5
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "GiBleed_5.3.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852
+      }
+    ]
+  }
+]

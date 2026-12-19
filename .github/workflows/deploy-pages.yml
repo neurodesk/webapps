@@ -187,6 +187,8 @@ jobs:
             dist-sites/genomics.wrangler.json
             dist-sites/datascience
             dist-sites/datascience.wrangler.json
+            dist-sites/omop
+            dist-sites/omop.wrangler.json
             dist-sites/hub
             dist-sites/hub.wrangler.json
           if-no-files-found: error

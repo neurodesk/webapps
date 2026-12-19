@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>OMOP Cohort Builder — SciGet</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">OMOP CDM dataset</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file">
+            <input type="file" id="datasetInput" data-neurodesk-input="dataset" multiple accept=".zip,.csv,.tsv,.parquet,.json,.gz" aria-label="Choose OMOP bundle and optional Circe JSON" />
+            <span>Choose OMOP bundle or Circe JSON</span>
+          </label>
+          <p class="nd-file-info" id="fileInfo" hidden></p>
+          <p class="nd-hint">OMOP ZIP/tables plus optional OHDSI Circe JSON.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Cohort definition</summary>
+        <div class="nd-section-content">
+          <label class="nd-field" for="entryDomain">
+            <span>Entry domain</span>
+            <select id="entryDomain">
+              <option value="drug_era">Drug Era</option>
+              <option value="drug_exposure">Drug Exposure</option>
+              <option value="condition_occurrence">Condition Occurrence</option>
+              <option value="condition_era">Condition Era</option>
+              <option value="procedure_occurrence">Procedure Occurrence</option>
+              <option value="measurement">Measurement</option>
+              <option value="visit_occurrence">Visit Occurrence</option>
+            </select>
+          </label>
+          <label class="nd-field" for="entryConceptIds">
+            <span>Entry concept IDs</span>
+            <input id="entryConceptIds" type="text" placeholder="Blank uses attached Circe JSON" value="" />
+          </label>
+          <label class="nd-field" for="priorObsDays">
+            <span>Prior observation (days)</span>
+            <input id="priorObsDays" type="number" min="0" max="3650" step="1" value="365" />
+          </label>
+          <details class="nd-sidebar-section">
+            <summary class="nd-section-title">Inclusion, age and exit</summary>
+            <div class="nd-section-content">
+              <label class="nd-field" for="cohortDefinitionId">
+                <span>Cohort definition ID</span>
+                <input id="cohortDefinitionId" type="number" min="1" max="999999" step="1" value="1" />
+              </label>
+              <label class="nd-field" for="minAge">
+                <span>Minimum age at index</span>
+                <input id="minAge" type="number" min="0" max="120" step="1" value="18" />
+              </label>
+              <label class="nd-field" for="maxAge">
+                <span>Maximum age at index</span>
+                <input id="maxAge" type="number" min="0" max="120" step="1" value="120" />
+              </label>
+              <label class="nd-check" for="includeDescendants">
+                <input id="includeDescendants" type="checkbox" checked />
+                <span>Expand entry descendants</span>
+              </label>
+              <label class="nd-check" for="firstEventOnly">
+                <input id="firstEventOnly" type="checkbox" checked />
+                <span>Limit to earliest event per person</span>
+              </label>
+              <label class="nd-field" for="inclusionMode">
+                <span>Additional criterion</span>
+                <select id="inclusionMode">
+                  <option value="none">None</option>
+                  <option value="require">Require event in window</option>
+                  <option value="exclude">Exclude event in window</option>
+                </select>
+              </label>
+              <label class="nd-field" for="inclusionDomain">
+                <span>Criterion domain</span>
+                <select id="inclusionDomain">
+                  <option value="condition_occurrence">Condition Occurrence</option>
+                  <option value="drug_era">Drug Era</option>
+                  <option value="drug_exposure">Drug Exposure</option>
+                  <option value="procedure_occurrence">Procedure Occurrence</option>
+                  <option value="measurement">Measurement</option>
+                </select>
+              </label>
+              <label class="nd-field" for="inclusionConceptIds">
+                <span>Criterion concept IDs</span>
+                <input id="inclusionConceptIds" type="text" placeholder="Optional concept IDs" value="" />
+              </label>
+              <label class="nd-field" for="inclusionWindowStart">
+                <span>Window start (days from index)</span>
+                <input id="inclusionWindowStart" type="number" min="-3650" max="3650" step="1" value="-365" />
+              </label>
+              <label class="nd-field" for="inclusionWindowEnd">
+                <span>Window end (days from index)</span>
+                <input id="inclusionWindowEnd" type="number" min="-3650" max="3650" step="1" value="0" />
+              </label>
+              <label class="nd-field" for="exitStrategy">
+                <span>Cohort exit strategy</span>
+                <select id="exitStrategy">
+                  <option value="observation_period">End of observation period</option>
+                  <option value="fixed_days">Fixed days after index</option>
+                  <option value="event_end">End of entry event</option>
+                </select>
+              </label>
+              <label class="nd-field" for="fixedExitDays">
+                <span>Fixed exit duration (days)</span>
+                <input id="fixedExitDays" type="number" min="1" max="3650" step="1" value="365" />
+              </label>
+              <label class="nd-field" for="minCellCount">
+                <span>Small-cell suppression threshold</span>
+                <input id="minCellCount" type="number" min="0" max="100" step="1" value="0" />
+              </label>
+            </div>
+          </details>
+          <button class="nd-btn nd-btn-primary" id="runButton" type="button" disabled>Build cohort</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <p class="nd-viewer-empty" id="emptyState">Drop an OMOP CDM archive here, or choose an example to build a cohort.</p>
+        <section class="nd-viewer-report" id="report" aria-label="OMOP Cohort Builder workspace" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span class="nd-viewer-info-primary" id="viewerInfo"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+    <template id="privacyContent">
+      <p>Your OMOP tables and cohort outputs stay in this browser. Only the optional example archive or Parquet runtime is downloaded. Exported cohort CSVs contain subject_id and cohort dates.</p>
+    </template>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

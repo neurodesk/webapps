@@ -1,0 +1,46 @@
+[
+  {
+    "id": "mimic-iv-demo-labs",
+    "label": "MIMIC-IV Clinical Demo v2.2 · 95,246 ICU lab measurements",
+    "description": "Real Beth Israel Deaconess Medical Center ICU laboratory measurements from PhysioNet MIMIC-IV Clinical Database Demo v2.2 (DOI 10.13026/dp1f-ex47, ODbL 1.0): 95,246 numeric measurements across 318 analytes with reference ranges and multi-unit mixing (MCHC, D-Dimer, Protein/Creatinine Ratio).",
+    "expectedResult": "Detects 4 multi-unit analytes, converts Free Calcium (mmol/L to mg/dL) in conventional mode or thousands of Creatinine/Glucose/Urea/Hemoglobin rows in SI mode, flags reference-range excursions and exports harmonized CSV.",
+    "license": "ODbL-1.0",
+    "automation": {
+      "parameters": {
+        "targetUnitSystem": "si",
+        "minCellCount": 5
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "mimic_iv_demo_labs.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bfc6742372b707ed1edd59dd03dc1394cbf75c9f/omop/clinical-examples-v1/mimic_iv_demo_labs.zip",
+        "sha256": "14ff1617a93f7e25b1545fee0d84b447839501a29558826bb65112cd3e9dea0d",
+        "bytes": 764576
+      }
+    ]
+  },
+  {
+    "id": "eunomia-measurement-unit-audit",
+    "label": "OHDSI Eunomia GiBleed · OMOP CDM measurement audit",
+    "description": "Audits 44,053 measurement records across 55 LOINC/SNOMED concepts in OHDSI Eunomia GiBleed (Apache-2.0) for numeric completeness and missing-value profiling.",
+    "expectedResult": "Reports record volumes, person counts and NULL_NUMERIC status across all 55 OMOP measurement concepts.",
+    "license": "Apache-2.0",
+    "automation": {
+      "parameters": {
+        "targetUnitSystem": "conventional",
+        "minCellCount": 5
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "GiBleed_5.3.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852
+      }
+    ]
+  }
+]

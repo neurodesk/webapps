@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 2,
+  "app": "omop-cohort-diagnostics",
+  "title": "Cohort Diagnostics",
+  "description": "Inspect incidence rates, overlap and temporal profiles.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Run OMOP Cohort Diagnostics",
+      "description": "Evaluate local OMOP cohorts or imported OHDSI CohortDiagnostics CSVs across index event breakdown, 5-window temporal characterization (-365..-31, -30..-1, 0, 1..30, 31..365 days), cohort overlap and age/sex-stratified incidence rates per 1,000 person-years with Byar 95% CIs.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:dataset",
+          "formats": [
+            "zip",
+            "csv",
+            "tsv",
+            "parquet"
+          ],
+          "description": "An OMOP CDM archive/tables or OHDSI CohortDiagnostics CSV bundle.",
+          "minimum": 1,
+          "maximum": 64
+        }
+      },
+      "parameters": {
+        "cohortDomain": {
+          "type": "string",
+          "default": "drug_era",
+          "enum": [
+            "drug_era",
+            "drug_exposure",
+            "condition_occurrence",
+            "procedure_occurrence",
+            "cohort"
+          ],
+          "description": "OMOP domain table defining target and comparator cohorts."
+        },
+        "targetConceptIds": {
+          "type": "string",
+          "default": "1118084",
+          "description": "Comma-separated concept_id or cohort_definition_id values for the target cohort."
+        },
+        "comparatorConceptIds": {
+          "type": "string",
+          "default": "1124300",
+          "description": "Optional comparator concept_id or cohort_definition_id values for cohort overlap."
+        },
+        "includeDescendants": {
+          "type": "boolean",
+          "default": true,
+          "description": "Expand concepts via concept_ancestor."
+        },
+        "minCellCount": {
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Suppress non-zero strata counts strictly below this threshold."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "incidence": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

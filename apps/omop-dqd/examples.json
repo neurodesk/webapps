@@ -1,0 +1,34 @@
+[
+  {
+    "id": "eunomia-gibleed-53",
+    "label": "OHDSI Eunomia GiBleed · 2,694 persons (CDM v5.3)",
+    "description": "Synthetic Synthea OMOP CDM v5.3.1 dataset published by OHDSI EunomiaDatasets (Apache-2.0) evaluated across Kahn conformance, completeness and plausibility rules.",
+    "expectedResult": "Evaluates 91 quality checks (88 pass, 3 temporal/referential flags in GiBleed).",
+    "license": "Apache-2.0",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "GiBleed_5.3.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852
+      }
+    ]
+  },
+  {
+    "id": "eunomia-synthea-54-parquet",
+    "label": "OHDSI Eunomia Synthea · CDM v5.4 Parquet",
+    "description": "Synthetic Synthea OMOP CDM v5.4 Parquet archive published by OHDSI EunomiaDatasets (Apache-2.0), verified locally via DuckDB-WASM.",
+    "expectedResult": "Runs Kahn conformance, completeness and plausibility checks across CDM v5.4 Parquet tables.",
+    "license": "Apache-2.0",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "Synthea27NjParquet_5.4.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/Synthea27NjParquet_5.4.zip",
+        "sha256": "456cbf60024dddab17a2ff68f4001872200cf3a24c32cb5ce2db79b52ef20a48",
+        "bytes": 2717412
+      }
+    ]
+  }
+]

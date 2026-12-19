@@ -1,0 +1,99 @@
+{
+  "schemaVersion": 2,
+  "app": "omop-era-builder",
+  "title": "Drug & Condition Eras",
+  "description": "Build OMOP drug/condition eras and compute PDC/MPR.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Build OMOP drug or condition eras",
+      "description": "Construct OHDSI-standard drug_era (ingredient rollup via concept_ancestor, configurable persistence gap and stockpiling) or condition_era tables, and compute exact interval-union PDC and MPR adherence metrics.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:dataset",
+          "formats": [
+            "zip",
+            "csv",
+            "tsv",
+            "parquet"
+          ],
+          "description": "An OMOP CDM archive or drug_exposure/condition_occurrence tables.",
+          "minimum": 1,
+          "maximum": 64
+        }
+      },
+      "parameters": {
+        "eraType": {
+          "type": "string",
+          "default": "drug_era",
+          "enum": [
+            "drug_era",
+            "condition_era"
+          ],
+          "description": "OMOP derived era table to construct."
+        },
+        "persistenceDays": {
+          "type": "integer",
+          "default": 30,
+          "minimum": 0,
+          "maximum": 365,
+          "description": "Maximum allowed gap in days between consecutive exposures within one era."
+        },
+        "rollupToIngredient": {
+          "type": "boolean",
+          "default": true,
+          "description": "Roll drug_exposure concepts up to RxNorm Ingredient via concept_ancestor."
+        },
+        "stockpile": {
+          "type": "boolean",
+          "default": false,
+          "description": "Push overlapping drug refills forward to preserve overlapping supply."
+        },
+        "maxStockpileDays": {
+          "type": "integer",
+          "default": 90,
+          "minimum": 0,
+          "maximum": 365,
+          "description": "Maximum forward shift in days when stockpiling is enabled."
+        },
+        "conceptIds": {
+          "type": "string",
+          "default": "",
+          "description": "Optional comma-separated concept_id filter."
+        },
+        "minCellCount": {
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Suppress non-zero adherence summary counts strictly below this threshold."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "adherence": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

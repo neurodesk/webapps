@@ -19,6 +19,24 @@ const information = await loadAppInformation(registry);
 // Methods each app implements, by DOI or URL. Add a line when an app gains a
 // method; the entry must then be cited in registry/app-information.yml.
 const REQUIRED_METHODS = {
+  'omop-inspector': ['10.3233/978-1-61499-564-7-574', '10.1136/amiajnl-2011-000376', '10.1145/3299869.3320212'],
+  'omop-dqd': ['10.13063/2327-9214.1244', '10.1093/jamia/ocab132'],
+  'omop-vocab': ['10.1093/jamia/ocad247', '10.3233/978-1-61499-564-7-574'],
+  'omop-cohort-builder': ['10.3233/978-1-61499-564-7-574', '10.1136/amiajnl-2011-000376'],
+  'omop-patient-viewer': ['10.3233/978-1-61499-564-7-574', '10.1136/amiajnl-2011-000376'],
+  'omop-table1': ['10.1002/sim.3697', '10.1016/0021-9681(87)90171-8', '10.3233/978-1-61499-564-7-574'],
+  'omop-source-scan': ['10.3233/978-1-61499-564-7-574', '10.1136/amiajnl-2011-000376', '10.1145/3299869.3320212'],
+  'omop-code-mapper': ['10.1093/jamia/ocad247', '10.1016/0306-4573(88)90021-0'],
+  'achilles-explorer': ['10.13063/2327-9214.1239', '10.3233/978-1-61499-564-7-574'],
+  'omop-cohort-diagnostics': ['10.3233/978-1-61499-564-7-574', '10.1136/amiajnl-2011-000376'],
+  'omop-era-builder': ['10.1345/aph.1H018', '10.3233/978-1-61499-564-7-574'],
+  'omop-propensity': ['10.1093/biomet/70.1.41', '10.1002/sim.3697', '10.1002/pst.433', '10.2147/CER.S40357'],
+  'omop-disclosure-audit': ['10.1142/S0218488502001648', '10.3233/978-1-61499-564-7-574'],
+  'omop-treatment-pathways': ['10.1073/pnas.1510502113', '10.1016/j.cmpb.2022.107081'],
+  'omop-sccs': ['10.2307/2533328', '10.1136/bmj.i4515'],
+  'omop-plp': ['10.1093/jamia/ocy032', '10.2307/2531595', '10.1097/EDE.0b013e3181c30fb2'],
+  'omop-meta-calibration': ['10.1016/0197-2456(86)90046-2', '10.1002/sim.5925', '10.1073/pnas.1708282114'],
+  'omop-lab-harmonizer': ['10.1373/49.4.624', '10.1136/jamia.1999.0060151'],
   'table-join': ['10.1145/362384.362685'],
   'table-stack': ['10.1145/362384.362685', '10.18637/jss.v059.i10'],
   'data-wrangler': ['10.18637/jss.v059.i10'],
@@ -646,7 +664,7 @@ test('every registered app has app information with packages and cited methods',
         }
       }
     }
-    assert.ok(info.packages.some((item) => /niivue|zarrita|pyodide|rust|mp4-muxer|onnx runtime|canvas 2d|neurodesk analysis workspace|fast-png|^csv-parse$/i.test(item.name)), `${app.id} names its runtime`);
+    assert.ok(info.packages.some((item) => /niivue|zarrita|pyodide|rust|mp4-muxer|onnx runtime|duckdb-wasm|canvas 2d|neurodesk analysis workspace|fast-png|^csv-parse$/i.test(item.name)), `${app.id} names its runtime`);
     const cited = info.citations.map((item) => `${item.doi ?? ''} ${item.url ?? ''} ${item.code ?? ''} ${item.title}`).join('\n');
     for (const method of REQUIRED_METHODS[app.id] ?? []) {
       assert.ok(cited.includes(method), `${app.id} must cite ${method}`);
