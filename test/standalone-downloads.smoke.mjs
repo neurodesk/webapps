@@ -35,6 +35,16 @@ async function waitForStableIsolation(page) {
   }
 }
 
+function expectedComputeServerHeading(computeServer) {
+  if (computeServer.runner === 'slurm') return 'Compute server · Slurm cluster';
+  if (computeServer.tool && computeServer.tool !== 'nesvor') {
+    return computeServer.gpu === 'optional'
+      ? 'Compute server · Linux with Docker (optional NVIDIA GPU)'
+      : 'Compute server · Linux with Docker';
+  }
+  return 'Compute server · Linux with NVIDIA GPU';
+}
+
 async function verifyApp(browser, app) {
   const context = await browser.newContext();
   try {
@@ -80,7 +90,7 @@ async function verifyApp(browser, app) {
     assert.equal(sections.includes('Command line'), downloads.length > 0, `${app.id}: lists a command line exactly when it has released one`);
     const computeServer = catalog.apps[app.id].computeServer;
     if (computeServer) {
-      assert.equal(sections[0], computeServer.runner === 'slurm' ? 'Compute server · Slurm cluster' : 'Compute server · Linux with NVIDIA GPU');
+      assert.equal(sections[0], expectedComputeServerHeading(computeServer));
       await expect(dialog.locator('#standalone-compute')).toBeVisible();
     } else if (catalog.apps[app.id].containers.length) {
       assert.equal(sections[0], 'Neurodesk containers');
