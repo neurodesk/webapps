@@ -1,19 +1,24 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash, createPublicKey } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import test from 'node:test';
+import { deflateRawSync, gzipSync } from 'node:zlib';
 import { loadAppContract } from '../scripts/lib/app-automation.mjs';
 import { repoRoot } from '../scripts/lib/apps-registry.mjs';
 import {
   buildScannerDescriptor,
+  canonicalJsonBytes,
   descriptorSha256,
   expandScannerCommand,
   validateScannerDescriptor,
 } from '../scripts/lib/scanner-descriptor.mjs';
 import {
   buildScannerCatalog,
+  extractScannerJsonFromArchive,
   generateEd25519Keypair,
   signScannerCatalog,
   verifyScannerCatalog,
@@ -215,4 +220,163 @@ test('shared scanner.json conformance fixtures pass/fail identically', async () 
     const bad = JSON.parse(await readFile(join(fixtureDir, badFile), 'utf8'));
     assert.throws(() => validateScannerDescriptor(bad), `${badFile} must be rejected`);
   }
+});
+
+function makeTarGz(entries) {
+  const blocks = [];
+  for (const [name, content] of entries) {
+    const body = Buffer.isBuffer(content) ? content : Buffer.from(content, 'utf8');
+    const hdr = Buffer.alloc(512, 0);
+    hdr.write(name, 0, Math.min(name.length, 100), 'utf8');
+    hdr.write('0000644\0', 100, 8, 'ascii');
+    hdr.write('0000000\0', 108, 8, 'ascii');
+    hdr.write('0000000\0', 116, 8, 'ascii');
+    hdr.write(`${body.length.toString(8).padStart(11, '0')}\0`, 124, 12, 'ascii');
+    hdr.write('00000000000\0', 136, 12, 'ascii');
+    hdr.fill(0x20, 148, 156);
+    hdr[156] = 0x30; // '0' regular file
+    hdr.write('ustar\0', 257, 6, 'ascii');
+    hdr.write('00', 263, 2, 'ascii');
+    let sum = 0;
+    for (let i = 0; i < 512; i++) sum += hdr[i];
+    hdr.write(`${sum.toString(8).padStart(6, '0')}\0 `, 148, 8, 'ascii');
+    blocks.push(hdr, body);
+    const pad = (512 - (body.length % 512)) % 512;
+    if (pad) blocks.push(Buffer.alloc(pad, 0));
+  }
+  blocks.push(Buffer.alloc(1024, 0));
+  return gzipSync(Buffer.concat(blocks));
+}
+
+function makeZip(entries) {
+  const localParts = [];
+  const cdParts = [];
+  let offset = 0;
+  for (const [name, content] of entries) {
+    const nameBuf = Buffer.from(name, 'utf8');
+    const raw = Buffer.isBuffer(content) ? content : Buffer.from(content, 'utf8');
+    const comp = deflateRawSync(raw);
+    const lfh = Buffer.alloc(30);
+    lfh.writeUInt32LE(0x04034b50, 0);
+    lfh.writeUInt16LE(20, 4);
+    lfh.writeUInt16LE(8, 8);
+    lfh.writeUInt32LE(comp.length, 18);
+    lfh.writeUInt32LE(raw.length, 22);
+    lfh.writeUInt16LE(nameBuf.length, 26);
+    localParts.push(lfh, nameBuf, comp);
+
+    const cd = Buffer.alloc(46);
+    cd.writeUInt32LE(0x02014b50, 0);
+    cd.writeUInt16LE(20, 4);
+    cd.writeUInt16LE(20, 6);
+    cd.writeUInt16LE(8, 10);
+    cd.writeUInt32LE(comp.length, 20);
+    cd.writeUInt32LE(raw.length, 24);
+    cd.writeUInt16LE(nameBuf.length, 28);
+    cd.writeUInt32LE(offset, 42);
+    cdParts.push(cd, nameBuf);
+    offset += lfh.length + nameBuf.length + comp.length;
+  }
+  const cdBuf = Buffer.concat(cdParts);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(cdBuf.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  return Buffer.concat([...localParts, cdBuf, eocd]);
+}
+
+test('buildScannerCatalog --verify-archives reads embedded scanner.json and skips archives without one', async (t) => {
+  const scratch = await mkdtemp(join(tmpdir(), 'scanner-catalog-verify-test-'));
+  t.after(() => rm(scratch, { recursive: true, force: true }));
+
+  const n4Contract = await loadAppContract({ id: 'n4' }, '0.7.20261219');
+  const linuxDesc = buildScannerDescriptor({
+    contract: n4Contract,
+    version: '0.7.20261219',
+    target: 'linux-x64',
+    executable: 'n4',
+    archiveLayout: 'single-top-dir',
+  });
+  const winDesc = buildScannerDescriptor({
+    contract: n4Contract,
+    version: '0.7.20261219',
+    target: 'windows-x64',
+    executable: 'n4.exe',
+    archiveLayout: 'single-top-dir',
+  });
+
+  const tarPath = join(scratch, 'n4-linux-x64.tar.gz');
+  const zipPath = join(scratch, 'n4-windows-x64.zip');
+  const legacyZipPath = join(scratch, 'bison-windows-x64.zip');
+  const crlfZipPath = join(scratch, 'n4-crlf-windows-x64.zip');
+  await writeFile(tarPath, makeTarGz([['n4-0.7.20261219/scanner.json', canonicalJsonBytes(linuxDesc)]]));
+  await writeFile(zipPath, makeZip([['n4-0.7.20261219/scanner.json', canonicalJsonBytes(winDesc)]]));
+  await writeFile(legacyZipPath, makeZip([['bison/README.md', 'no descriptor here\n']]));
+  await writeFile(
+    crlfZipPath,
+    makeZip([['n4-0.7.20261219/scanner.json', canonicalJsonBytes(winDesc).toString('utf8').replace(/\n/g, '\r\n')]]),
+  );
+
+  const sha = async (file) => createHash('sha256').update(await readFile(file)).digest('hex');
+  const extractedTar = await extractScannerJsonFromArchive(tarPath, 'single-top-dir');
+  assert.deepEqual(extractedTar, canonicalJsonBytes(linuxDesc));
+  const extractedZip = await extractScannerJsonFromArchive(zipPath, 'single-top-dir');
+  assert.deepEqual(extractedZip, canonicalJsonBytes(winDesc));
+
+  const standalone = {
+    repository: 'neurodesk/webapps',
+    apps: {
+      n4: {
+        downloads: [
+          { kind: 'cli', platform: 'linux-x64', version: '0.7.20261219', url: pathToFileURL(tarPath).href, sha256: await sha(tarPath), bytes: 10 },
+          { kind: 'cli', platform: 'windows-x64', version: '0.7.20261219', url: pathToFileURL(zipPath).href, sha256: await sha(zipPath), bytes: 10 },
+        ],
+      },
+      bison: {
+        downloads: [
+          { kind: 'cli', platform: 'windows-x64', version: '0.2.20261119', url: pathToFileURL(legacyZipPath).href, sha256: await sha(legacyZipPath), bytes: 10 },
+        ],
+      },
+    },
+  };
+
+  const warnings = [];
+  const verified = await buildScannerCatalog({
+    standalone,
+    verifyArchives: true,
+    strict: false,
+    generatedAt: '2026-12-19T00:00:00Z',
+    logger: { warn: (msg) => warnings.push(msg) },
+  });
+  assert.deepEqual(Object.keys(verified.apps), ['n4']);
+  assert.equal(verified.apps.n4.archives.length, 2);
+  assert.equal(verified.generatedAt, '2026-12-19T00:00:00Z');
+  assert.equal(warnings.length, 1);
+
+  await assert.rejects(
+    () => buildScannerCatalog({ standalone, verifyArchives: true, strict: true, logger: { warn: () => {} } }),
+    /Strict archive verification failed/,
+  );
+
+  const crlfStandalone = {
+    repository: 'neurodesk/webapps',
+    apps: {
+      n4: {
+        downloads: [
+          { kind: 'cli', platform: 'windows-x64', version: '0.7.20261219', url: pathToFileURL(crlfZipPath).href, sha256: await sha(crlfZipPath), bytes: 10 },
+        ],
+      },
+    },
+  };
+  await assert.rejects(
+    () => buildScannerCatalog({ standalone: crlfStandalone, verifyArchives: true, logger: { warn: () => {} } }),
+    /not canonical UTF-8 LF JSON/,
+  );
+
+  // Committed production signing public key parses cleanly as Ed25519 SPKI PEM.
+  const pubPem = await readFile(join(repoRoot, 'registry/scanner-catalog.pub.pem'), 'utf8');
+  const pubKey = createPublicKey(pubPem);
+  assert.equal(pubKey.asymmetricKeyType, 'ed25519');
 });
