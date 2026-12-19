@@ -16,7 +16,7 @@ ndarray = "0.16"
 wasm-bindgen = "0.2"
 
 [dev-dependencies]
-ndarray-npy = "0.9"
+ndarray-npy = { version = "0.9", default-features = false }
 ndarray = "0.16"
 
 [package.metadata.wasm-pack.profile.release]
