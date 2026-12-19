@@ -7228,3 +7228,95 @@ apps:
         title: Human articular cartilage CW-T1rho dispersion dataset (Zenodo 10533668, CC BY 4.0)
         reference: "Pala S, Paajanen A, Ristaniemi A, Nippolainen E, Afara IO, Nykänen O, Nissi MJ. Measurement of T1ρ dispersion with compressed sensing and magnetization prepared radial bSSFP in spontaneous human osteoarthritis. Magnetic Resonance in Medicine. 2024;92(5):2127–2139."
         doi: 10.1002/mrm.30206
+
+  omop-cdm-migrator:
+    about:
+      - "CDM v5.3 ↔ v5.4 Migrator diffs local OMOP CDM tables against the OHDSI v5.3.1 and v5.4 specifications in browser memory, renames visit admission/discharge columns, adds v5.4 columns (including cdm_version_concept_id and typed episode/episode_event tables), emits reproducible DuckDB/ANSI SQL for in-place database migration and optionally packages a normalized migrated ZIP archive."
+    packages:
+      - { name: "@neurodesk/omop-core", url: https://github.com/neurodesk/webapps/tree/main/packages/omop-core, role: "local OMOP CDM v5.3.1 ↔ v5.4 schema diff, SQL generator and ZIP packager" }
+      - { name: "@duckdb/duckdb-wasm", url: https://duckdb.org/, role: "in-browser Parquet table reading" }
+    citations:
+      - group: OMOP Common Data Model
+        title: Observational Health Data Sciences and Informatics (OHDSI)
+        reference: "Hripcsak G, Duke JD, Shah NH, Reich CG, Huser V, Schuemie MJ, et al. Observational Health Data Sciences and Informatics (OHDSI): Opportunities for Observational Researchers. Studies in Health Technology and Informatics. 2015;216:574–578."
+        doi: 10.3233/978-1-61499-564-7-574
+      - group: OMOP Common Data Model
+        title: "Validation of a common data model for active safety surveillance research"
+        reference: "Overhage JM, Ryan PB, Reich CG, Hartzema AG, Stang PE. Validation of a common data model for active safety surveillance research. Journal of the American Medical Informatics Association. 2012;19(1):54–60."
+        doi: 10.1136/amiajnl-2011-000376
+
+  omop-survival:
+    about:
+      - "Survival & Competing Risks fits covariate-adjusted Cox proportional hazards models (Breslow partial likelihood with Harrell's C-index), multivariate Grambsch–Therneau Schoenfeld proportional-hazards diagnostics, log-rank tests, cause-specific Greenwood restricted mean survival time (RMST) and Aalen–Johansen cumulative incidence functions treating death as a competing risk locally in your browser."
+    packages:
+      - { name: "@neurodesk/omop-core", url: https://github.com/neurodesk/webapps/tree/main/packages/omop-core, role: "local Cox PH, Schoenfeld PH test, Greenwood RMST and Aalen-Johansen CIF engine" }
+      - { name: "@duckdb/duckdb-wasm", url: https://duckdb.org/, role: "in-browser Parquet table reading" }
+    citations:
+      - group: Survival Analysis
+        title: Regression models and life-tables
+        reference: "Cox DR. Regression models and life-tables. Journal of the Royal Statistical Society: Series B (Methodological). 1972;34(2):187–202."
+        doi: 10.1111/j.2517-6161.1972.tb00899.x
+      - group: Survival Analysis
+        title: Covariance analysis of censored survival data
+        reference: "Breslow N. Covariance analysis of censored survival data. Biometrics. 1974;30(1):89–99."
+        doi: 10.2307/2529620
+      - group: Survival Analysis
+        title: Nonparametric estimation from incomplete observations
+        reference: "Kaplan EL, Meier P. Nonparametric estimation from incomplete observations. Journal of the American Statistical Association. 1958;53(282):457–481."
+        doi: 10.1080/01621459.1958.10501452
+      - group: Survival Analysis
+        title: Asymptotically efficient rank invariant test procedures
+        reference: "Peto R, Peto J. Asymptotically efficient rank invariant test procedures. Journal of the Royal Statistical Society: Series A (General). 1972;135(2):185–207."
+        doi: 10.2307/2344317
+      - group: Proportional Hazards Diagnostics
+        title: Proportional hazards tests and diagnostics based on weighted residuals
+        reference: "Grambsch PM, Therneau TM. Proportional hazards tests and diagnostics based on weighted residuals. Biometrika. 1994;81(3):515–526."
+        doi: 10.1093/biomet/81.3.515
+      - group: Concordance & Discrimination
+        title: Evaluating the yield of medical tests
+        reference: "Harrell FE Jr, Califf RM, Pryor DB, Lee KL, Rosati RA. Evaluating the yield of medical tests. JAMA. 1982;247(18):2543–2546."
+        doi: 10.1001/jama.1982.03320430047030
+      - group: Competing Risks
+        title: "Estimation of failure probabilities in the presence of competing risks: new representations of old estimators"
+        reference: "Gooley TA, Leisenring W, Crowley J, Storer BE. Estimation of failure probabilities in the presence of competing risks: new representations of old estimators. Statistics in Medicine. 1999;18(6):695–706."
+        doi: "10.1002/(SICI)1097-0258(19990330)18:6<695::AID-SIM60>3.0.CO;2-O"
+      - group: Restricted Mean Survival Time
+        title: "Restricted mean survival time: an alternative to the hazard ratio for the design and analysis of randomized trials with a time-to-event outcome"
+        reference: "Royston P, Parmar MKB. Restricted mean survival time: an alternative to the hazard ratio for the design and analysis of randomized trials with a time-to-event outcome. BMC Medical Research Methodology. 2013;13:152."
+        doi: 10.1186/1471-2288-13-152
+
+  omop-utilization:
+    about:
+      - "Healthcare Utilization & LOS profiles OMOP visit_occurrence, death-truncated unioned observation_period, death and optional cost tables locally to estimate visits per 1,000 person-years with Byar 95% Poisson confidence intervals, length-of-stay medians/IQRs and episode-merged all-cause inpatient readmission rates (excluding in-hospital deaths, overlapping/same-day transfers and discharges lacking post-discharge follow-up) with complementary small-cell suppression."
+    packages:
+      - { name: "@neurodesk/omop-core", url: https://github.com/neurodesk/webapps/tree/main/packages/omop-core, role: "local OMOP visit rate, LOS and readmission profiling engine" }
+      - { name: "@duckdb/duckdb-wasm", url: https://duckdb.org/, role: "in-browser Parquet table reading" }
+    citations:
+      - group: OMOP Common Data Model
+        title: Observational Health Data Sciences and Informatics (OHDSI)
+        reference: "Hripcsak G, Duke JD, Shah NH, Reich CG, Huser V, Schuemie MJ, et al. Observational Health Data Sciences and Informatics (OHDSI): Opportunities for Observational Researchers. Studies in Health Technology and Informatics. 2015;216:574–578."
+        doi: 10.3233/978-1-61499-564-7-574
+      - group: Poisson Rate Intervals
+        title: A simple method to calculate the confidence interval of a standardized mortality ratio (SMR)
+        reference: "Ulm K. A simple method to calculate the confidence interval of a standardized mortality ratio (SMR). American Journal of Epidemiology. 1990;131(2):373–375."
+        doi: 10.1093/oxfordjournals.aje.a115507
+      - group: Clinical Healthcare Data
+        title: "MIMIC-IV, a freely accessible electronic health record dataset"
+        reference: "Johnson AEW, Bulgarelli L, Shen L, Gayles A, Shammout A, Horng S, et al. MIMIC-IV, a freely accessible electronic health record dataset. Scientific Data. 2023;10:1."
+        doi: 10.1038/s41597-022-01899-x
+
+  omop-note-deid:
+    about:
+      - "Clinical Note De-ID & NLP audits OMOP note titles, note_text and note_nlp tables locally in browser memory against HIPAA Safe Harbor free-text PHI patterns (without echoing raw PHI or lexical_variant values in aggregate reports), quantifies existing de-identification markers and exports redacted note_scrubbed.csv files as a first-pass de-identification aid. Local folder mounts and cross-app handoff are disabled."
+    packages:
+      - { name: "@neurodesk/omop-core", url: https://github.com/neurodesk/webapps/tree/main/packages/omop-core, role: "local HIPAA Safe Harbor free-text PHI auditor, redactor and note_nlp coverage engine" }
+      - { name: "@duckdb/duckdb-wasm", url: https://duckdb.org/, role: "in-browser Parquet table reading" }
+    citations:
+      - group: Clinical De-Identification
+        title: Automated de-identification of free-text medical records
+        reference: "Neamatullah I, Douglass MM, Lehman LH, Reisner A, Villarroel M, Long WJ, et al. Automated de-identification of free-text medical records. BMC Medical Informatics and Decision Making. 2008;8:32."
+        doi: 10.1186/1472-6947-8-32
+      - group: Clinical Healthcare Data
+        title: "MIMIC-IV, a freely accessible electronic health record dataset"
+        reference: "Johnson AEW, Bulgarelli L, Shen L, Gayles A, Shammout A, Horng S, et al. MIMIC-IV, a freely accessible electronic health record dataset. Scientific Data. 2023;10:1."
+        doi: 10.1038/s41597-022-01899-x

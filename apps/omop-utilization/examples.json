@@ -1,0 +1,46 @@
+[
+  {
+    "id": "mimic-iv-demo-visits",
+    "label": "MIMIC-IV Demo OMOP v0.9 · 852 hospital visits across 6 settings",
+    "description": "Real Beth Israel Deaconess Medical Center visits from PhysioNet MIMIC-IV Demo in OMOP CDM v0.9 (DOI 10.13026/p1f5-7x35, ODbL 1.0): 100 patients, 852 visits across 6 care settings and 15 deaths.",
+    "expectedResult": "Reports visits per 1,000 person-years with Byar 95% CIs, median/IQR length of stay across all 6 settings and 30-day readmission audit.",
+    "license": "ODbL-1.0",
+    "automation": {
+      "parameters": {
+        "readmissionWindowDays": 30,
+        "minCellCount": 5
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "mimic_iv_demo_visits.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e8f339694f3a628986e111f0134db1415efc91cf/omop/clinical-examples-v2/mimic_iv_demo_visits.zip",
+        "sha256": "0d910c4123a576b45d6f22854c2b6dc723e2c0c0be902978d470a1f4dc00bb60",
+        "bytes": 51031
+      }
+    ]
+  },
+  {
+    "id": "eunomia-gibleed-visits",
+    "label": "OHDSI Eunomia GiBleed · Inpatient utilization",
+    "description": "Profiles 1,037 inpatient visits across 2,694 patients in OHDSI EunomiaDatasets GiBleed (Apache-2.0).",
+    "expectedResult": "Reports inpatient visit rates per 1,000 person-years, LOS distribution and 30-day readmission rate.",
+    "license": "Apache-2.0",
+    "automation": {
+      "parameters": {
+        "readmissionWindowDays": 30,
+        "minCellCount": 5
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "GiBleed_5.3.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852
+      }
+    ]
+  }
+]

@@ -210,7 +210,7 @@ try {
   const cohortMiniOmopZip = buildCohortMiniOmopZip();
   for (const { id } of apps.filter(app => app.catalog === 'omop')) {
     await check(id, async page => {
-      const fixtureZip = id === 'omop-plp' || id === 'omop-meta-calibration' ? cohortMiniOmopZip : miniOmopZip;
+      const fixtureZip = id === 'omop-plp' || id === 'omop-meta-calibration' || id === 'omop-survival' ? cohortMiniOmopZip : miniOmopZip;
       await page.locator('#datasetInput').setInputFiles(fixtureZip);
       const run = page.locator('#runButton');
       await expect(page.locator('#fileInfo')).toHaveText(fixtureZip.name, { timeout: 30_000 });

@@ -1,0 +1,29 @@
+[
+  {
+    "id": "eunomia-celecoxib-diclofenac-survival",
+    "label": "OHDSI Eunomia GiBleed · Celecoxib vs Diclofenac survival",
+    "description": "Fits covariate-adjusted Cox PH, Grambsch-Therneau PH diagnostics, 365-day RMST and Aalen-Johansen CIF for Celecoxib (1118084) vs Diclofenac (1124300) on GI Hemorrhage (192671) in GiBleed (Apache-2.0).",
+    "expectedResult": "Reports adjusted HR (1.23, 95% CI 1.00–1.51), log-rank p (0.004), Schoenfeld PH test p, 365-day RMST difference and step CIF curves.",
+    "license": "Apache-2.0",
+    "automation": {
+      "parameters": {
+        "cohortDomain": "drug_era",
+        "targetConceptIds": "1118084",
+        "comparatorConceptIds": "1124300",
+        "outcomeConceptIds": "192671",
+        "followUpDays": 365,
+        "adjustCovariates": true,
+        "minCellCount": 5
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "GiBleed_5.3.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852
+      }
+    ]
+  }
+]

@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CDM v5.3 ↔ v5.4 Migrator — SciGet</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">OMOP CDM dataset</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file">
+            <input type="file" id="datasetInput" data-neurodesk-input="dataset" multiple accept=".zip,.csv,.tsv,.parquet,.gz" aria-label="Choose OMOP bundle or tables" />
+            <span>Choose OMOP ZIP or tables</span>
+          </label>
+          <p class="nd-file-info" id="fileInfo" hidden></p>
+          <p class="nd-hint">OMOP CDM v5.3 or v5.4 archive for schema diff, SQL and migration.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Migration settings</summary>
+        <div class="nd-section-content">
+          <label class="nd-field" for="targetVersion">
+            <span>Target OMOP CDM version</span>
+            <select id="targetVersion">
+              <option value="5.4">CDM v5.4 (upgrade from v5.3.1)</option>
+              <option value="5.3">CDM v5.3.1 (downgrade from v5.4)</option>
+            </select>
+          </label>
+          <details class="nd-sidebar-section">
+            <summary class="nd-section-title">Options &amp; suppression</summary>
+            <div class="nd-section-content">
+              <label class="nd-check" for="includeEmptyV54Tables">
+                <input id="includeEmptyV54Tables" type="checkbox" checked />
+                <span>Add empty v5.4 episode tables</span>
+              </label>
+              <label class="nd-check" for="exportMigratedZip">
+                <input id="exportMigratedZip" type="checkbox" checked />
+                <span>Build migrated ZIP archive</span>
+              </label>
+              <label class="nd-field" for="minCellCount">
+                <span>Small-cell suppression threshold</span>
+                <input id="minCellCount" type="number" min="0" max="100" step="1" value="5" />
+              </label>
+            </div>
+          </details>
+          <button class="nd-btn nd-btn-primary" id="runButton" type="button" disabled>Audit &amp; migrate schema</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <p class="nd-viewer-empty" id="emptyState">Drop an OMOP CDM archive here, or choose an example to audit and migrate between CDM v5.3.1 and v5.4.</p>
+        <section class="nd-viewer-report" id="report" aria-label="OMOP CDM Migrator workspace" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span class="nd-viewer-info-primary" id="viewerInfo"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+    <template id="privacyContent">
+      <p>Schema auditing, DDL generation and OMOP ZIP migration run strictly inside your browser. Small-cell suppression applies to the aggregate schema-diff audit report only; the optional migrated OMOP ZIP archive is row-level, unsuppressed and excluded from cross-app handoff.</p>
+    </template>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

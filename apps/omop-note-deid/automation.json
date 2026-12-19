@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 2,
+  "app": "omop-note-deid",
+  "title": "Clinical Note De-ID & NLP",
+  "description": "Audit and scrub HIPAA text PHI in OMOP clinical notes.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Audit and scrub clinical note text PHI and summarize note_nlp",
+      "description": "Scans OMOP note tables or raw clinical text CSVs for HIPAA Safe Harbor identifiers (SSNs, emails, phones, MRNs, dates, ages >89, ZIPs, addresses, names) and pre-existing de-ID markers, exports scrubbed notes CSV and summarizes optional note_nlp entities.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:dataset",
+          "formats": [
+            "zip",
+            "csv",
+            "tsv",
+            "parquet"
+          ],
+          "description": "OMOP archive with note / note_nlp tables or a clinical text CSV (note_text / comments).",
+          "minimum": 1,
+          "maximum": 64
+        }
+      },
+      "parameters": {
+        "redactDates": {
+          "type": "boolean",
+          "default": true,
+          "description": "Redact calendar dates with month and day."
+        },
+        "redactNames": {
+          "type": "boolean",
+          "default": true,
+          "description": "Redact honorific clinician and patient names."
+        },
+        "minCellCount": {
+          "type": "integer",
+          "default": 5,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Small-cell suppression threshold."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "scrubbedNotes": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

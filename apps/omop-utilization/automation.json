@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 2,
+  "app": "omop-utilization",
+  "title": "Healthcare Utilization & LOS",
+  "description": "Profile OMOP visit rates, length of stay and readmissions.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Profile OMOP visit utilization, length of stay, readmissions and cost",
+      "description": "Profiles OMOP visit_occurrence care settings with visits per 1,000 person-years (exact Byar 95% CIs), mean/median/IQR length of stay, 30-day all-cause hospital readmissions excluding in-hospital deaths and transfers, optional cost medians, and complementary small-cell suppression.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:dataset",
+          "formats": [
+            "zip",
+            "csv",
+            "tsv",
+            "parquet"
+          ],
+          "description": "OMOP CDM archive containing visit_occurrence and optional observation_period, death and cost tables.",
+          "minimum": 1,
+          "maximum": 64
+        }
+      },
+      "parameters": {
+        "readmissionWindowDays": {
+          "type": "integer",
+          "default": 30,
+          "minimum": 1,
+          "maximum": 365,
+          "description": "Days after inpatient discharge to count an all-cause hospital readmission."
+        },
+        "minCellCount": {
+          "type": "integer",
+          "default": 5,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Small-cell suppression threshold."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

@@ -267,6 +267,10 @@ Paths in this table are relative to the repository root. Existing implementation
 | `omop-plp` | No default batch equivalent | Interactive OHDSI Patient-Level Prediction L2 logistic trainer, DeLong AUROC CI and calibration evaluator; shared primitives live in `@neurodesk/omop-core`. |
 | `omop-meta-calibration` | No default batch equivalent | Interactive DerSimonian–Laird meta-analysis and OHDSI Schuemie empirical null calibration studio; shared primitives live in `@neurodesk/omop-core`. |
 | `omop-lab-harmonizer` | No default batch equivalent | Interactive OMOP measurement unit auditor and UCUM conventional/SI harmonizer; shared primitives live in `@neurodesk/omop-core`. |
+| `omop-cdm-migrator` | No default batch equivalent | Interactive OMOP CDM v5.3.1 ↔ v5.4 schema auditor, DuckDB/ANSI migration SQL generator and ZIP packager; shared primitives live in `@neurodesk/omop-core`. |
+| `omop-survival` | No default batch equivalent | Interactive Cox PH, Grambsch–Therneau Schoenfeld test, Greenwood RMST and Aalen–Johansen competing-risks engine; shared primitives live in `@neurodesk/omop-core`. |
+| `omop-utilization` | No default batch equivalent | Interactive OMOP visit-rate (Byar 95% CI), length-of-stay and 30-day readmission profiler; shared primitives live in `@neurodesk/omop-core`. |
+| `omop-note-deid` | No default batch equivalent | Interactive browser-memory HIPAA Safe Harbor clinical note PHI auditor, redactor and `note_nlp` coverage workspace (`local_mounts: disabled`); shared primitives live in `@neurodesk/omop-core`. |
 
 ## Greedy release gates
 

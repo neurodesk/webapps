@@ -27,6 +27,10 @@
     "./plp": "./src/plp.js",
     "./meta-calibration": "./src/meta-calibration.js",
     "./lab-harmonizer": "./src/lab-harmonizer.js",
+    "./cdm-migrator": "./src/cdm-migrator.js",
+    "./survival": "./src/survival.js",
+    "./utilization": "./src/utilization.js",
+    "./note-deid": "./src/note-deid.js",
     "./charts": "./src/charts.js",
     "./worker": "./src/worker.js",
     "./workspace": "./src/workspace.js"

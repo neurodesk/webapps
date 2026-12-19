@@ -1,0 +1,116 @@
+{
+  "schemaVersion": 2,
+  "app": "omop-survival",
+  "title": "Survival & Competing Risks",
+  "description": "Cox PH, Schoenfeld test, RMST and Aalen-Johansen CIF.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Fit Cox PH, RMST and Aalen-Johansen competing-risks survival analysis",
+      "description": "Compares target vs comparator OMOP cohorts with unadjusted and covariate-adjusted Breslow Cox PH, Grambsch-Therneau Schoenfeld proportional hazards test, Mantel-Haenszel log-rank test, Greenwood RMST and Aalen-Johansen competing-risks cumulative incidence.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:dataset",
+          "formats": [
+            "zip",
+            "csv",
+            "tsv",
+            "parquet"
+          ],
+          "description": "OMOP CDM archive containing person, observation_period, drug/condition tables and optional death.",
+          "minimum": 1,
+          "maximum": 64
+        }
+      },
+      "parameters": {
+        "cohortDomain": {
+          "type": "string",
+          "enum": [
+            "drug_era",
+            "drug_exposure",
+            "condition_occurrence",
+            "cohort"
+          ],
+          "default": "drug_era",
+          "description": "OMOP table defining target and comparator cohort entry."
+        },
+        "targetConceptIds": {
+          "type": "string",
+          "default": "1118084",
+          "description": "Target exposure concept_id(s)."
+        },
+        "comparatorConceptIds": {
+          "type": "string",
+          "default": "1124300",
+          "description": "Comparator exposure concept_id(s)."
+        },
+        "outcomeConceptIds": {
+          "type": "string",
+          "default": "192671",
+          "description": "Primary outcome condition concept_id(s)."
+        },
+        "followUpDays": {
+          "type": "integer",
+          "default": 365,
+          "minimum": 7,
+          "maximum": 3650,
+          "description": "Follow-up horizon in days for RMST and CIF."
+        },
+        "priorObsDays": {
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 3650,
+          "description": "Minimum prior observation days before index."
+        },
+        "adjustCovariates": {
+          "type": "boolean",
+          "default": true,
+          "description": "Adjust Cox PH model for age, sex, Charlson score and prior conditions."
+        },
+        "excludePriorOutcome": {
+          "type": "boolean",
+          "default": true,
+          "description": "Exclude subjects with the outcome prior to index."
+        },
+        "includeDescendants": {
+          "type": "boolean",
+          "default": true,
+          "description": "Expand concepts via concept_ancestor."
+        },
+        "minCellCount": {
+          "type": "integer",
+          "default": 5,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Small-cell suppression threshold."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "cifTable": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

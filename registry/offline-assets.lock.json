@@ -9004,6 +9004,20 @@
       "contentType": "text/plain; charset=utf-8",
       "kind": "attribution",
       "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e8f339694f3a628986e111f0134db1415efc91cf/omop/clinical-examples-v2/mimic_iv_demo_visits.zip": {
+      "sha256": "0d910c4123a576b45d6f22854c2b6dc723e2c0c0be902978d470a1f4dc00bb60",
+      "bytes": 51031,
+      "contentType": "application/zip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e8f339694f3a628986e111f0134db1415efc91cf/omop/clinical-examples-v2/mimic_iv_demo_clinical_notes.zip": {
+      "sha256": "a366102fbcd487eed6ac358fa7e88fb82fbbc2f29a2ea1137533f933a5eaed35",
+      "bytes": 230290,
+      "contentType": "application/zip",
+      "kind": "example",
+      "dependencies": []
     }
   },
   "apps": {
@@ -11797,6 +11811,32 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/10761b770b5f185e5c495c1f079642bd023feefe/cartilage-t1rho/human_tibial_cartilage_t1rho_200hz.nii.gz",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/10761b770b5f185e5c495c1f079642bd023feefe/cartilage-t1rho/human_tibial_cartilage_mask.nii.gz",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/10761b770b5f185e5c495c1f079642bd023feefe/cartilage-t1rho/README.md"
+    ],
+    "omop-cdm-migrator": [
+      "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/+esm",
+      "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-browser-eh.worker.js",
+      "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-eh.wasm",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/Synthea27NjParquet_5.4.zip"
+    ],
+    "omop-survival": [
+      "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/+esm",
+      "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-browser-eh.worker.js",
+      "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-eh.wasm",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip"
+    ],
+    "omop-utilization": [
+      "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/+esm",
+      "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-browser-eh.worker.js",
+      "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-eh.wasm",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e8f339694f3a628986e111f0134db1415efc91cf/omop/clinical-examples-v2/mimic_iv_demo_visits.zip",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip"
+    ],
+    "omop-note-deid": [
+      "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/+esm",
+      "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-browser-eh.worker.js",
+      "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-eh.wasm",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e8f339694f3a628986e111f0134db1415efc91cf/omop/clinical-examples-v2/mimic_iv_demo_clinical_notes.zip"
     ]
   }
 }
