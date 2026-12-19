@@ -195,16 +195,14 @@ def verify_archive(platform, version, dist_dir, skip_exec=False):
 
         exe = extracted / spec["executable"]
         if platform == "linux-x64":
-            abi = linux_abi.check_tree_abi(
+            abi_problems = linux_abi.linux_abi_problems(
                 extracted,
                 max_glibc=linux_abi.NODE_CLI_MAX_GLIBC,
                 max_glibcxx=linux_abi.NODE_CLI_MAX_GLIBCXX,
             )
-            lines.append(
-                "linux_abi: PASS "
-                f"(max GLIBC={abi.get('max_glibc') or 'none'}, "
-                f"max GLIBCXX={abi.get('max_glibcxx') or 'none'})"
-            )
+            if abi_problems:
+                raise RuntimeError("Linux ABI baseline check failed:\n" + "\n".join(abi_problems))
+            lines.append("linux_abi: PASS")
         if not skip_exec:
             exe.chmod(0o755)
             out = subprocess.run(
