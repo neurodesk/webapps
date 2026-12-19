@@ -4,6 +4,16 @@ import { appUrl, catalogApps, findCatalog, loadAppsRegistry } from '../scripts/l
 import { CATALOG_JSON_SCHEMA_VERSION, buildCatalogJson, renderCatalogJson } from '../scripts/lib/catalog-json.mjs';
 import { loadStandalone } from '../scripts/lib/standalone.mjs';
 
+const TOP_LEVEL_KEYS = ['schemaVersion', 'catalog', 'categories', 'apps'];
+const CATALOG_KEYS = ['id', 'host', 'title', 'heading', 'description'];
+const CATEGORY_KEYS = ['id', 'title', 'description'];
+const REQUIRED_APP_KEYS = [
+  'id', 'path', 'title', 'description', 'url', 'canonical', 'catalog',
+  'categories', 'inputs', 'modalities', 'anatomy', 'hardware',
+  'remoteCompute', 'hasCli', 'handoff', 'keywords',
+];
+const OPTIONAL_APP_KEYS = new Set(['resultInputs', 'localMounts']);
+
 test('catalog.json emits every app of a projected catalogue with public metadata only', async () => {
   const registry = await loadAppsRegistry();
   const standalone = await loadStandalone(registry);
@@ -13,6 +23,8 @@ test('catalog.json emits every app of a projected catalogue with public metadata
     const payload = buildCatalogJson(registry, standalone, catalog);
 
     assert.equal(payload.schemaVersion, CATALOG_JSON_SCHEMA_VERSION);
+    assert.deepEqual(Object.keys(payload), TOP_LEVEL_KEYS);
+    assert.deepEqual(Object.keys(payload.catalog), CATALOG_KEYS);
     assert.equal(payload.catalog.id, catalog.id);
     assert.equal(payload.catalog.host, catalog.host);
     assert.deepEqual(
@@ -25,9 +37,14 @@ test('catalog.json emits every app of a projected catalogue with public metadata
       payload.categories.map(({ id }) => id).sort(),
       [...expectedCategoryIds].sort(),
     );
+    for (const category of payload.categories) {
+      assert.deepEqual(Object.keys(category), CATEGORY_KEYS);
+    }
 
     for (const entry of payload.apps) {
       const source = expectedApps.find(({ id }) => id === entry.id);
+      const keys = Object.keys(entry);
+      assert.deepEqual(keys.filter((key) => !OPTIONAL_APP_KEYS.has(key)), REQUIRED_APP_KEYS);
       assert.equal(entry.url, appUrl(registry, source, catalog));
       assert.equal(entry.canonical, appUrl(registry, source));
       assert.equal(entry.catalog, source.catalog);
