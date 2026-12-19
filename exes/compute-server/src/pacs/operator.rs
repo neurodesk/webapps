@@ -8,11 +8,11 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio_util::sync::CancellationToken;
 
 use crate::auth::Sessions;
@@ -23,6 +23,7 @@ pub const SOCKET_NAME: &str = "pacs-operator.sock";
 pub const SOCKET_ENDPOINT_FILE: &str = "pacs-operator.endpoint";
 pub const RUNTIME_MODE_FILE: &str = "runtime-mode.json";
 const MAX_DIRECT_SOCKET_PATH_BYTES: usize = 95;
+const MAX_OPERATOR_REQUEST_BYTES: u64 = 64 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -91,6 +92,9 @@ pub enum OperatorRequest {
         operator: String,
         remediation_status: String,
     },
+    RotatePairingCode {
+        token: String,
+    },
 }
 
 /// Operator RPC response returned over `<data-dir>/pacs-operator.sock`.
@@ -101,6 +105,50 @@ pub struct OperatorResponse {
     pub result: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+}
+
+#[cfg(unix)]
+fn secure_fallback_socket_dir(owner_uid: u32) -> io::Result<PathBuf> {
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+
+    if let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .filter(|p| p.is_dir())
+    {
+        if let Ok(meta) = std::fs::symlink_metadata(&dir) {
+            if !meta.file_type().is_symlink()
+                && meta.uid() == owner_uid
+                && (meta.permissions().mode() & 0o077) == 0
+            {
+                return Ok(dir);
+            }
+        }
+    }
+    let private_dir = std::env::temp_dir().join(format!("nd-pacs-u{owner_uid}"));
+    if !private_dir.exists() {
+        let mut builder = std::fs::DirBuilder::new();
+        builder.mode(0o700);
+        match builder.create(&private_dir) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+    }
+    let meta = std::fs::symlink_metadata(&private_dir)?;
+    if meta.file_type().is_symlink()
+        || !meta.is_dir()
+        || meta.uid() != owner_uid
+        || (meta.permissions().mode() & 0o077) != 0
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!(
+                "refusing insecure operator socket directory {}",
+                private_dir.display()
+            ),
+        ));
+    }
+    Ok(private_dir)
 }
 
 pub fn socket_path(data_dir: &Path) -> PathBuf {
@@ -119,6 +167,15 @@ pub fn socket_path(data_dir: &Path) -> PathBuf {
         .take(12)
         .map(|b| format!("{b:02x}"))
         .collect();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if let Ok(owner_uid) = std::fs::metadata(data_dir).map(|m| m.uid()) {
+            if let Ok(dir) = secure_fallback_socket_dir(owner_uid) {
+                return dir.join(format!("op-{short}.sock"));
+            }
+        }
+    }
     let runtime_root = std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
         .filter(|p| p.is_dir())
@@ -141,16 +198,34 @@ pub fn start_listener(
     data_dir: &Path,
     sessions: Arc<Sessions>,
     pacs: Option<Arc<PacsStore>>,
+    pairing_token: Arc<RwLock<String>>,
     shutdown: CancellationToken,
 ) -> io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
     use tokio::net::UnixListener;
 
-    let path = socket_path(data_dir);
+    let endpoint_file = data_dir.join(SOCKET_ENDPOINT_FILE);
+    let owner_uid = std::fs::metadata(data_dir)?.uid();
+    let direct = data_dir.join(SOCKET_NAME);
+    let path = if direct.as_os_str().len() <= MAX_DIRECT_SOCKET_PATH_BYTES {
+        direct
+    } else {
+        let canonical = std::fs::canonicalize(data_dir).unwrap_or_else(|_| data_dir.to_path_buf());
+        let digest = ring::digest::digest(
+            &ring::digest::SHA256,
+            canonical.to_string_lossy().as_bytes(),
+        );
+        let short: String = digest
+            .as_ref()
+            .iter()
+            .take(12)
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        secure_fallback_socket_dir(owner_uid)?.join(format!("op-{short}.sock"))
+    };
     let _ = std::fs::remove_file(&path);
     let listener = UnixListener::bind(&path)?;
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
-    let endpoint_file = data_dir.join(SOCKET_ENDPOINT_FILE);
     std::fs::write(&endpoint_file, path.to_string_lossy().as_bytes())?;
     std::fs::set_permissions(&endpoint_file, std::fs::Permissions::from_mode(0o600))?;
 
@@ -162,15 +237,24 @@ pub fn start_listener(
                 _ = shutdown.cancelled() => break,
                 accepted = listener.accept() => {
                     let Ok((stream, _)) = accepted else { continue };
+                    let Ok(cred) = stream.peer_cred() else { continue };
+                    if cred.uid() != owner_uid {
+                        tracing::warn!(peer_uid = cred.uid(), owner_uid, "rejected unauthorized operator socket peer");
+                        continue;
+                    }
                     let sessions = sessions.clone();
                     let pacs = pacs.clone();
+                    let pairing_token = pairing_token.clone();
                     tokio::spawn(async move {
                         let (reader, mut writer) = stream.into_split();
                         let mut line = String::new();
-                        let mut buf = BufReader::new(reader);
-                        if buf.read_line(&mut line).await.is_ok() && !line.trim().is_empty() {
+                        let mut buf = BufReader::new(reader.take(MAX_OPERATOR_REQUEST_BYTES + 1));
+                        if buf.read_line(&mut line).await.is_ok()
+                            && (line.len() as u64) <= MAX_OPERATOR_REQUEST_BYTES
+                            && !line.trim().is_empty()
+                        {
                             let resp = match serde_json::from_str::<OperatorRequest>(line.trim()) {
-                                Ok(req) => handle_request(req, &sessions, pacs.as_ref()).await,
+                                Ok(req) => handle_request(req, &sessions, pacs.as_ref(), &pairing_token).await,
                                 Err(e) => OperatorResponse {
                                     ok: false,
                                     result: None,
@@ -197,6 +281,7 @@ pub fn start_listener(
     _data_dir: &Path,
     _sessions: Arc<Sessions>,
     _pacs: Option<Arc<PacsStore>>,
+    _pairing_token: Arc<RwLock<String>>,
     _shutdown: CancellationToken,
 ) -> io::Result<()> {
     Ok(())
@@ -206,7 +291,31 @@ async fn handle_request(
     req: OperatorRequest,
     sessions: &Sessions,
     pacs: Option<&Arc<PacsStore>>,
+    pairing_token: &RwLock<String>,
 ) -> OperatorResponse {
+    if let OperatorRequest::RotatePairingCode { token } = req {
+        let trimmed = token.trim();
+        if trimmed.is_empty() {
+            return OperatorResponse {
+                ok: false,
+                result: None,
+                error: Some("pairing code must not be empty".into()),
+            };
+        }
+        if let Ok(mut guard) = pairing_token.write() {
+            *guard = trimmed.to_string();
+            return OperatorResponse {
+                ok: true,
+                result: Some(json!({ "status": "rotated" })),
+                error: None,
+            };
+        }
+        return OperatorResponse {
+            ok: false,
+            result: None,
+            error: Some("pairing token lock poisoned".into()),
+        };
+    }
     let Some(store) = pacs else {
         return OperatorResponse {
             ok: false,
@@ -293,6 +402,7 @@ async fn handle_request(
         } => store
             .resolve_protected_delivery(&record_id, &operator, &remediation_status)
             .map_err(|e| e.message),
+        OperatorRequest::RotatePairingCode { .. } => unreachable!(),
     };
     match result {
         Ok(val) => OperatorResponse {
