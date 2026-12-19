@@ -6906,3 +6906,30 @@ apps:
       shared_runtime: false
       browser_test: true
       release: false
+  - id: pc-flow
+    path: pc-flow
+    catalog: msk
+    also_in: [neuro, preclinical]
+    title: PC-MRI Flow Quantification
+    description: 2D cine phase-contrast MRI blood and CSF flow analysis
+    categories: [quantitative-mri]
+    keywords: [phase contrast, PC-MRI, cine flow, velocity, VENC, background correction, eddy current, phase unwrapping, stroke volume, pulsatility, resistive index, MRI]
+    anatomy: [neck, whole-body, brain, any]
+    modalities: [mri]
+    inputs: [dicom, nifti]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: react-vite
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false

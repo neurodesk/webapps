@@ -1,0 +1,83 @@
+[
+  {
+    "id": "neck-carotid-roi",
+    "label": "Neck Carotid Artery (4D Dynamic ROI)",
+    "description": "Philips 3T 2D cine PC-MRI neck slice (400x400x1x28, 0.6x0.6x8.0 mm, VENC 100 cm/s) with 4D dynamic carotid ROI from MarkVestergaard/PCMCalculator (MIT).",
+    "expectedResult": "Linear background correction (-0.330 cm/s at ROI, 7,486 static pixels) yields mean flow 227.53 mL/min, mean area 13.60 mm^2, peak velocity 66.42 cm/s, flow PI 1.042, and flow RI 0.640.",
+    "source": "MarkVestergaard/PCMCalculator (commit 4e47bff20d0a7818a7d0402bf2b54ac148a57ab8, Zenodo 18712355)",
+    "license": "MIT",
+    "citation": "Vestergaard MB. MarkVestergaard/PCMCalculator. Zenodo. 2026. doi:10.5281/zenodo.18712355",
+    "attributionUrl": "https://doi.org/10.5281/zenodo.18712355",
+    "files": [
+      {
+        "role": "phase",
+        "name": "neck_pc_velocity.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5e761108b54e15077da78ae7d1b11adf137e0c37/pc-flow/examples/neck_pc_velocity.nii.gz",
+        "sha256": "d3ccb40d7d2ea6ed045f4f7616a5e1e7a529b9327dd1d170bc7ccdb2bb9cbff7",
+        "bytes": 876324
+      },
+      {
+        "role": "magnitude",
+        "name": "neck_pc_modulus.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5e761108b54e15077da78ae7d1b11adf137e0c37/pc-flow/examples/neck_pc_modulus.nii.gz",
+        "sha256": "f3f9b7c00cb57c758db9463abe087c62ae4d2441c598d2f62f33af4c72b69893",
+        "bytes": 948637
+      },
+      {
+        "role": "mask",
+        "name": "neck_pc_carotid_roi4d.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5e761108b54e15077da78ae7d1b11adf137e0c37/pc-flow/examples/neck_pc_carotid_roi4d.nii.gz",
+        "sha256": "3dd53f0301945f0fa32ac8f6b98b64bab3cfedb35b620cc04755a918b556dd44",
+        "bytes": 5131
+      }
+    ],
+    "automation": {
+      "operation": "analyze",
+      "parameters": {
+        "phaseEncoding": "cm_s",
+        "vencCmS": "100",
+        "backgroundOrder": "linear",
+        "unwrapAliasing": "off",
+        "rrIntervalMs": 1000
+      }
+    }
+  },
+  {
+    "id": "neck-multivessel-auto",
+    "label": "Neck Multi-Vessel Auto-Detection",
+    "description": "Same 3T 2D cine PC-MRI neck slice analyzed without a manual ROI using sign-separated multi-vessel detection, linear background correction, and aliasing unwrapping.",
+    "expectedResult": "Detects 8 sign-separated vessels including the dominant jugular vein (-320.42 mL/min) and bilateral carotid arteries (+233.85 and +210.48 mL/min, matching carotid-flow with r > 0.999).",
+    "source": "MarkVestergaard/PCMCalculator (commit 4e47bff20d0a7818a7d0402bf2b54ac148a57ab8, Zenodo 18712355)",
+    "license": "MIT",
+    "citation": "Vestergaard MB. MarkVestergaard/PCMCalculator. Zenodo. 2026. doi:10.5281/zenodo.18712355",
+    "attributionUrl": "https://doi.org/10.5281/zenodo.18712355",
+    "files": [
+      {
+        "role": "phase",
+        "name": "neck_pc_velocity.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5e761108b54e15077da78ae7d1b11adf137e0c37/pc-flow/examples/neck_pc_velocity.nii.gz",
+        "sha256": "d3ccb40d7d2ea6ed045f4f7616a5e1e7a529b9327dd1d170bc7ccdb2bb9cbff7",
+        "bytes": 876324
+      },
+      {
+        "role": "magnitude",
+        "name": "neck_pc_modulus.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5e761108b54e15077da78ae7d1b11adf137e0c37/pc-flow/examples/neck_pc_modulus.nii.gz",
+        "sha256": "f3f9b7c00cb57c758db9463abe087c62ae4d2441c598d2f62f33af4c72b69893",
+        "bytes": 948637
+      }
+    ],
+    "automation": {
+      "operation": "analyze",
+      "parameters": {
+        "phaseEncoding": "cm_s",
+        "vencCmS": "100",
+        "backgroundOrder": "linear",
+        "unwrapAliasing": "on",
+        "rrIntervalMs": 1000,
+        "vesselThresholdPct": 15,
+        "minVesselAreaMm2": 4
+      }
+    }
+  }
+]

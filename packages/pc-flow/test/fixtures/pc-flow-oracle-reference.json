@@ -1,0 +1,215 @@
+{
+  "schema": "pc-flow-oracle-reference-v1",
+  "pythonImage": "python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016",
+  "hfCommit": "5e761108b54e15077da78ae7d1b11adf137e0c37",
+  "upstreamCommit": "4e47bff20d0a7818a7d0402bf2b54ac148a57ab8",
+  "upstreamCsvSha256": "d355410ba4cd3f5602005f04d1d271ef17a207d714d69f567bf6977ab151e89c",
+  "pixelAreaMm2": 0.36000002176048385,
+  "pcmScaleFactor": 1.0015083905898006,
+  "gate1": {
+    "uncorrectedMeanFlowMlMin": 224.8306538880913,
+    "uncorrectedMeanAreaMm2": 13.602857965092566,
+    "uncorrectedPeakVelocityCmS": 66.09334564208984,
+    "uncorrectedFlowPI": 1.0497498102759375,
+    "uncorrectedFlowRI": 0.6431633384951796,
+    "float64MaxFlowDiffMlMin": 0.0,
+    "csvReconciledMaxFlowDiffMlMin": 4.257424097886542e-05,
+    "csvReconciledMaxVelDiffCmS": 3.9481488087744765e-06,
+    "csvReconciledMaxAreaDiffMm2": 8.048733981524947e-07,
+    "upstreamCsvMeanFlowMlMin": 225.16978345598494
+  },
+  "gate2": {
+    "real": {
+      "constant": {
+        "staticPixelCount": 7488,
+        "maskDiffs": 0,
+        "maxSurfaceDiffCmS": 9.43689570931383e-16,
+        "meanFlowMlMin": 227.82956303779403,
+        "meanAreaMm2": 13.602857965092566,
+        "peakPositiveVelocityCmS": 66.46078180359338,
+        "flowPulsatilityIndex": 1.0415057315226026,
+        "flowResistiveIndex": 0.6402540130769414,
+        "meanBgAtRoiCmS": -0.3674361615035369,
+        "maxPredSeCmS": 0.012448186442147971
+      },
+      "linear": {
+        "staticPixelCount": 7486,
+        "maskDiffs": 0,
+        "maxSurfaceDiffCmS": 1.5543122344752192e-15,
+        "meanFlowMlMin": 227.532337329858,
+        "meanAreaMm2": 13.602857965092566,
+        "peakPositiveVelocityCmS": 66.42187207632135,
+        "flowPulsatilityIndex": 1.042221092916325,
+        "flowResistiveIndex": 0.6404916863167078,
+        "meanBgAtRoiCmS": -0.33027596046151303,
+        "maxPredSeCmS": 0.016002610351438476
+      },
+      "quadratic": {
+        "staticPixelCount": 7495,
+        "maskDiffs": 0,
+        "maxSurfaceDiffCmS": 1.5543122344752192e-15,
+        "meanFlowMlMin": 228.21126273143568,
+        "meanAreaMm2": 13.602857965092566,
+        "peakPositiveVelocityCmS": 66.50836844599971,
+        "flowPulsatilityIndex": 1.0401062004369435,
+        "flowResistiveIndex": 0.6397330794314194,
+        "meanBgAtRoiCmS": -0.4121082932527849,
+        "maxPredSeCmS": 0.026426158805576843
+      }
+    },
+    "syntheticQuadraticFlowErrMlMin": 0.0,
+    "steadyContaminationOffsetErrCmS": 0.0,
+    "extrapolationGuards": [
+      {
+        "name": "thin_strip_100x3",
+        "requestedOrder": "quadratic",
+        "appliedOrder": "constant",
+        "downgraded": true
+      },
+      {
+        "name": "small_patch_8x8",
+        "requestedOrder": "quadratic",
+        "appliedOrder": "constant",
+        "downgraded": true
+      }
+    ]
+  },
+  "gate3": {
+    "realRewrap": {
+      "100": {
+        "meanFlowMlMin": 224.8306538880913,
+        "maxRoiErrCmS": 0,
+        "anchorFrame": 1,
+        "unwrappedPixelCount": 0,
+        "loopFailedPixelsInRoi": 0
+      },
+      "45": {
+        "meanFlowMlMin": 224.8306538880913,
+        "maxRoiErrCmS": 0,
+        "anchorFrame": 0,
+        "unwrappedPixelCount": 96,
+        "loopFailedPixelsInRoi": 0
+      },
+      "40": {
+        "meanFlowMlMin": 224.8306538880913,
+        "maxRoiErrCmS": 0,
+        "anchorFrame": 0,
+        "unwrappedPixelCount": 129,
+        "loopFailedPixelsInRoi": 0
+      },
+      "35": {
+        "meanFlowMlMin": 224.8306538880913,
+        "maxRoiErrCmS": 0,
+        "anchorFrame": 0,
+        "unwrappedPixelCount": 161,
+        "loopFailedPixelsInRoi": 0
+      },
+      "30": {
+        "meanFlowMlMin": 181.7849370004448,
+        "maxRoiErrCmS": 60,
+        "anchorFrame": 0,
+        "unwrappedPixelCount": 152,
+        "loopFailedPixelsInRoi": 4
+      }
+    },
+    "syntheticParabolic": [
+      {
+        "name": "parabolic_130_110cos_peak240",
+        "maxErrCmS": 2.842170943040401e-14,
+        "anchorFrame": 14,
+        "loopFailedPixelCount": 0
+      },
+      {
+        "name": "parabolic_180_60cos_diastole120",
+        "maxErrCmS": 2.842170943040401e-14,
+        "anchorFrame": 0,
+        "loopFailedPixelCount": 0
+      }
+    ]
+  },
+  "gate4": {
+    "vesselCount": 8,
+    "maskDiffPixels": 0,
+    "maxFlowDiffMlMin": 5.684341886080802e-14,
+    "vessels": [
+      {
+        "labelId": 1,
+        "dominantDirection": "negative",
+        "meanFlowMlMin": -320.4183272064817,
+        "meanAreaMm2": 12.600000761616931,
+        "peakSpeedCmS": 86.5998735261841,
+        "flowPulsatilityIndex": 0.46927224475221957,
+        "flowResistiveIndex": 0.3830944124154635
+      },
+      {
+        "labelId": 2,
+        "dominantDirection": "positive",
+        "meanFlowMlMin": 233.84897469440506,
+        "meanAreaMm2": 14.040000848658867,
+        "peakSpeedCmS": 66.7725025371817,
+        "flowPulsatilityIndex": 0.8557457508254288,
+        "flowResistiveIndex": 0.5769944718987379
+      },
+      {
+        "labelId": 3,
+        "dominantDirection": "positive",
+        "meanFlowMlMin": 210.47941619608108,
+        "meanAreaMm2": 11.88000071809597,
+        "peakSpeedCmS": 66.42187207632135,
+        "flowPulsatilityIndex": 0.8844844043866005,
+        "flowResistiveIndex": 0.5825086115130828
+      },
+      {
+        "labelId": 4,
+        "dominantDirection": "positive",
+        "meanFlowMlMin": 96.95247785866623,
+        "meanAreaMm2": 7.560000456970159,
+        "peakSpeedCmS": 50.60147524934323,
+        "flowPulsatilityIndex": 0.9828885133636327,
+        "flowResistiveIndex": 0.5928808620844003
+      },
+      {
+        "labelId": 5,
+        "dominantDirection": "positive",
+        "meanFlowMlMin": 94.42290006479472,
+        "meanAreaMm2": 8.280000500491129,
+        "peakSpeedCmS": 53.614812718843886,
+        "flowPulsatilityIndex": 1.6593851966881523,
+        "flowResistiveIndex": 0.7677460626908936
+      },
+      {
+        "labelId": 6,
+        "dominantDirection": "positive",
+        "meanFlowMlMin": 80.0342773656844,
+        "meanAreaMm2": 6.120000369928222,
+        "peakSpeedCmS": 51.87139075944747,
+        "flowPulsatilityIndex": 0.8845230549949774,
+        "flowResistiveIndex": 0.5735420414105263
+      },
+      {
+        "labelId": 7,
+        "dominantDirection": "negative",
+        "meanFlowMlMin": -56.33193176360705,
+        "meanAreaMm2": 5.7600003481677415,
+        "peakSpeedCmS": 31.379068571325885,
+        "flowPulsatilityIndex": 1.1576071045077987,
+        "flowResistiveIndex": 0.7811809823232934
+      },
+      {
+        "labelId": 8,
+        "dominantDirection": "positive",
+        "meanFlowMlMin": 42.305361274224786,
+        "meanAreaMm2": 4.320000261125808,
+        "peakSpeedCmS": 42.045408064757225,
+        "flowPulsatilityIndex": 1.8903570959242908,
+        "flowResistiveIndex": 0.8049209819408741
+      }
+    ],
+    "carotidFlowCrossCheck": {
+      "leftMeanFlowCarotidFlowMlMin": 231.31382770046912,
+      "rightMeanFlowCarotidFlowMlMin": 211.02944036596494,
+      "leftWaveformCorr": 1.0,
+      "rightWaveformCorr": 0.999943894249584
+    }
+  }
+}

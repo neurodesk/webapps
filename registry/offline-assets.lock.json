@@ -9072,6 +9072,27 @@
       "contentType": "application/gzip",
       "kind": "example",
       "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5e761108b54e15077da78ae7d1b11adf137e0c37/pc-flow/examples/neck_pc_velocity.nii.gz": {
+      "sha256": "d3ccb40d7d2ea6ed045f4f7616a5e1e7a529b9327dd1d170bc7ccdb2bb9cbff7",
+      "bytes": 876324,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5e761108b54e15077da78ae7d1b11adf137e0c37/pc-flow/examples/neck_pc_modulus.nii.gz": {
+      "sha256": "f3f9b7c00cb57c758db9463abe087c62ae4d2441c598d2f62f33af4c72b69893",
+      "bytes": 948637,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5e761108b54e15077da78ae7d1b11adf137e0c37/pc-flow/examples/neck_pc_carotid_roi4d.nii.gz": {
+      "sha256": "3dd53f0301945f0fa32ac8f6b98b64bab3cfedb35b620cc04755a918b556dd44",
+      "bytes": 5131,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
     }
   },
   "apps": {
@@ -11934,6 +11955,11 @@
     "r2star-iron": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5c077a639d649198db711ae2a51fc4f00b8417e5/r2star-iron/examples/abdomen_inphase_3t_12echo.nii.gz",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5c077a639d649198db711ae2a51fc4f00b8417e5/r2star-iron/examples/iron_fecl3_vials_3t_11echo.nii.gz"
+    ],
+    "pc-flow": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5e761108b54e15077da78ae7d1b11adf137e0c37/pc-flow/examples/neck_pc_velocity.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5e761108b54e15077da78ae7d1b11adf137e0c37/pc-flow/examples/neck_pc_modulus.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5e761108b54e15077da78ae7d1b11adf137e0c37/pc-flow/examples/neck_pc_carotid_roi4d.nii.gz"
     ]
   }
 }

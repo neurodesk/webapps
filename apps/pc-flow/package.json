@@ -1,0 +1,25 @@
+{
+  "name": "pc-flow",
+  "version": "0.1.20261219",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node ../../scripts/theme-app-dist.mjs --app pc-flow",
+    "preview": "vite preview --host 127.0.0.1 --port 4173",
+    "lint": "node ../../scripts/lint.mjs --workspace",
+    "test": "pnpm --filter @neurodesk/pc-flow test && node --test test/*.test.js",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "@neurodesk/analysis-workspace": "workspace:*",
+    "@neurodesk/pc-flow": "workspace:*",
+    "@neurodesk/runtime-support": "workspace:*",
+    "@neurodesk/webapp-components": "workspace:*"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.59.1",
+    "vite": "^6.4.1"
+  }
+}

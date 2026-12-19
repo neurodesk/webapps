@@ -710,6 +710,16 @@ const REQUIRED_METHODS = {
     '10.5281/zenodo.10868361',
     '10.1016/j.jneumeth.2016.03.001',
   ],
+  'pc-flow': [
+    '10.1002/jmri.1880010404',
+    '10.1002/jmri.1880030315',
+    '10.1002/jmri.1880050509',
+    '10.1186/1532-429X-12-5',
+    '10.1186/s12968-015-0174-5',
+    '10.1177/00359157740676P113',
+    '10.5281/zenodo.18712355',
+    '10.1016/j.jneumeth.2016.03.001',
+  ],
 };
 
 test('every registered app has app information with packages and cited methods', () => {

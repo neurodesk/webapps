@@ -1965,6 +1965,24 @@ try {
     await page.locator('#taskSection > summary').tap();
     await expect(page.locator('#echoTimesMs')).toHaveValue('4, 8, 12, 16');
   });
+  await check('pc-flow', async (page) => {
+    await expect(page.locator('#statusText')).toHaveText('Drag and drop files', { timeout: 60000 });
+    await expect(page.locator('#technicalLog')).toHaveClass(/collapsed/);
+    await expect(page.locator('#runButton')).toBeDisabled();
+    const advanced = page.locator('#advancedSettings > summary');
+    await expect(page.locator('#rrIntervalMs')).toBeHidden();
+    await advanced.tap();
+    await page.locator('#rrIntervalMs').fill('850');
+    await advanced.tap();
+    await expect(page.locator('#rrIntervalMs')).toBeHidden();
+    await advanced.tap();
+    await expect(page.locator('#rrIntervalMs')).toHaveValue('850');
+    await page.locator('#vencCmS').fill('150');
+    await page.locator('#taskSection > summary').tap();
+    await expect(page.locator('#vencCmS')).toBeHidden();
+    await page.locator('#taskSection > summary').tap();
+    await expect(page.locator('#vencCmS')).toHaveValue('150');
+  });
 } finally { await browser.close(); await site.close(); }
 if (failures.length) throw new Error(failures.join('\n'));
 requireChecked(checked, selection, 'Interface workflows');
