@@ -240,6 +240,24 @@ const checks = {
     near(roi1.mtr_asym_mean_pct, 2.322, 0.02);
     near(roi3.mtr_asym_mean_pct, -1.272, 0.02);
   },
+  "lung-ct-densitometry": (rows) => {
+    assert.equal(rows.length, 3);
+    assert.equal(rows[0].region, "Whole Lung");
+    near(rows[0].voxels, 134931, 1);
+    near(rows[0].volume_ml, 0.3703, 0.001);
+    near(rows[0].mass_g, 0.2341, 0.001);
+    near(rows[0].mean_hu, -386.7, 0.1);
+    near(rows[0].perc15_hu, -493.0, 0.5);
+    near(rows[0].normally_aerated_pct, 38.78, 0.05);
+    near(rows[0].poorly_aerated_pct, 57.8, 0.05);
+    near(rows[0].non_aerated_pct, 3.41, 0.05);
+    const roi1 = rows.find((r) => r.region === "ROI 1");
+    const roi2 = rows.find((r) => r.region === "ROI 2");
+    near(roi1.voxels, 84918, 1);
+    near(roi1.mean_hu, -394.07, 0.1);
+    near(roi2.voxels, 50013, 1);
+    near(roi2.mean_hu, -374.2, 0.1);
+  },
 };
 
 export const analysisApps = Object.keys(checks);
@@ -371,6 +389,12 @@ const imageReferences = {
     mtr_rex_pct: [[0, 0], [2014, 11.210068], [984, -6.671993]],
     b0_ppm: [[0, 0], [2014, -0.039316], [984, -0.175122]],
     z_target: [[0, 0], [2014, 0.435551], [984, 0.402901]],
+  },
+  "lung-ct-densitometry": {
+    dims: [134, 105, 126],
+    aeration_map: [[0, 0], [256140, 2], [327321, 3]],
+    air_fraction_map: [[0, 0], [256140, 0.484], [327321, 0.143]],
+    lung_mask: [[0, 0], [256140, 1], [327321, 2]],
   },
 };
 

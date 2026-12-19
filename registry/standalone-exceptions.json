@@ -147,5 +147,6 @@
   "mt-mri": "Magnetization Transfer MRI runs through the browser analysis workspace and its automation contract",
   "myelin-water": "Myelin Water Imaging runs through the browser analysis workspace and its automation contract",
   "dsc-mri": "DSC-MRI Brain Perfusion runs through the browser analysis workspace and its automation contract",
-  "cest-mri": "CEST-MRI runs through the browser analysis workspace and its automation contract"
+  "cest-mri": "CEST-MRI runs through the browser analysis workspace and its automation contract",
+  "lung-ct-densitometry": "Lung CT Densitometry runs through the browser analysis workspace and its automation contract"
 }
