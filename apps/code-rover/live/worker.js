@@ -224,6 +224,11 @@ export class Classroom {
       if (this.room.phase === 'code') {
         this.room.phase = 'results';
         this.room.deadline = 0;
+      } else if (visibleStep(this.room) && this.room.segment.part !== 'off') {
+        // The final slide may be an exit ticket with no subsequent transition.
+        const previous = this.room.segment;
+        this.room.segment = { id: previous.id + 1, week: previous.week, part: 'off' };
+        finishCheck(this.room, previous, this.seats.values());
       }
     } else {
       if (now >= this.room.expires) return this.end();
@@ -634,7 +639,7 @@ export class Classroom {
     const auth = ws.deserializeAttachment();
     if (!auth) return;
     const seat = this.seats.get(auth.id);
-    if (seat && !seat.turns.length) {
+    if (seat && !seat.offline) {
       seat.offline = Date.now();
       this.save(seat.key, seat);
     }

@@ -33,14 +33,16 @@ export function pacing(s) {
   const e = s.campaign;
   if (e?.kind === 'compare')
     return 'Optional comparison. Allow thinking time without a participation target.';
+  if (e?.closed) return 'Check the released results and discuss one changed input.';
+  if (e?.kind === 'demo')
+    return 'Walk through one line and ask for a prediction before publishing the next edit.';
   const n = e
     ? e.entries
-    : s.segment?.part === 'check' || s.segment?.part === 'retry'
+    : ['check', 'retry', 'exit', 'opinion'].includes(s.segment?.part)
       ? s.responses?.n
       : ['vote', 'revote'].includes(s.phase)
         ? s.voted
         : null;
-  if (e?.closed) return 'Check the released results and discuss one changed input.';
   if (!Number.isInteger(n) || s.online < 3) return 'Ask for a prediction before showing the worked example.';
   if (n * 2 < s.online) return 'Give another minute. Ask students to explain the first step to a neighbour.';
   if (n * 5 < 4 * s.online) return 'Most have started. Invite a second approach before closing.';

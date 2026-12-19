@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { finishCheck } from '../live/seminar.js';
+import { Classroom } from '../live/worker.js';
+import { change, newRoom, newSeat } from '../live/engine.js';
 import { readiness } from '../live/expedition.js';
 import { retryDelay } from '../src/room-client.js';
 import { weekSignals, recovery, pacing, debrief } from '../src/adaptive-desk.js';
@@ -41,6 +43,77 @@ test('Private map uses completed checks, suppresses small groups and replaces a 
   assert.match(pacing({ hold: true }), /Paused/);
   assert.match(pacing({ campaign: { kind: 'compare' } }), /Optional/);
   assert.match(pacing({ slowLinks: 3 }), /paper/);
+});
+function classroom(frames = []) {
+  const host = {
+    readyState: 1,
+    deserializeAttachment: () => ({ id: 0 }),
+    send: (raw) => frames.push(JSON.parse(raw)),
+    close() {},
+  };
+  const c = new Classroom({
+    getWebSockets: (label) => (label ? [] : [host]),
+    storage: {
+      sql: { exec: () => ({ toArray: () => [] }) },
+      deleteAll: async () => {},
+      deleteAlarm: async () => {},
+    },
+  });
+  c.room = newRoom('host', Date.now());
+  return c;
+}
+test('Ending and expiring a room deliver the last eligible slide once, even before a scheduled broadcast', async () => {
+  for (const part of ['check', 'retry', 'exit']) {
+    for (const expiry of [false, true]) {
+      for (const n of [2, 3]) {
+        const frames = [],
+          c = classroom(frames);
+        c.room.segment = { id: 2, week: 8, part };
+        for (let id = 1; id <= n; id++) {
+          const seat = newSeat(id);
+          seat.reply = { step: 2, correct: part === 'exit' ? [true, true, id !== 1] : [id !== 1] };
+          c.add('key' + id, seat);
+        }
+        if (expiry) {
+          c.room.expires = Date.now() - 1;
+          await c.alarm();
+        } else await c.end();
+        assert.equal(frames.length, 1);
+        assert.equal(frames[0].segment.part, 'off');
+        const kind = ['check', 'retry', 'exit'].indexOf(part);
+        assert.deepEqual(frames[0].term.closedChecks ?? [], n < 3 ? [] : [[8, kind, 3, 2]]);
+      }
+    }
+  }
+});
+test('Disconnect after a classic vote records time away without making the returning seat reclaimable', () => {
+  const c = classroom(),
+    seat = newSeat(1);
+  c.add('key', seat);
+  const now = Date.now();
+  assert.ok(change(c.room, null, { type: 'start', week: 1, minutes: 2, round: 0, phase: 'lobby' }, now));
+  assert.ok(change(c.room, seat, { type: 'vote', choice: 0, round: 1, phase: 'vote' }, now));
+  const socket = { close() {}, deserializeAttachment: () => ({ id: 1 }) };
+  try {
+    c.webSocketClose(socket);
+    assert.ok(seat.offline >= now);
+    const away = seat.offline;
+    c.webSocketError(socket);
+    assert.equal(seat.offline, away);
+    c.reclaim(away + 61000);
+    assert.equal(c.seats.get(1), seat);
+    assert.equal(c.keys.get('key'), 1);
+  } finally {
+    clearTimeout(c.pending);
+  }
+});
+test('Pacing distinguishes a demonstration from slides that take responses', () => {
+  assert.match(pacing({ online: 12, campaign: { kind: 'demo', entries: 0 } }), /one line/);
+  for (const part of ['check', 'retry', 'exit', 'opinion']) {
+    const state = { online: 12, segment: { part } };
+    assert.match(pacing({ ...state, responses: { n: 12 } }), /80%/);
+    assert.match(pacing({ ...state, responses: { n: 3 } }), /another minute/);
+  }
 });
 test('Readiness statistics omit staff and small samples. Returning idle devices spread out.', () => {
   const samples = [0, 1, 2, 3].map((id) => ({ id, startup: id * 5, rejoined: id * 10 }));

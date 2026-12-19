@@ -25,7 +25,7 @@ For an incorrect mission, select **Explain this run step by step**. For a Python
 
 ### Pilot and recovery
 
-**Venue rehearsal pending.** Use a separate Week 8 rehearsal room with 20–30 volunteers. The 50-minute script covers 12 essential observations. Leave the other 15 for follow-up sessions. Check the physical projector, screen reader, back row, touch input, campus Wi-Fi, cold phone NumPy, reconnects and paper fallback. Save both the pilot record and the private improvement report before closing. A simulated room cannot establish venue readiness.
+**Venue rehearsal pending.** Use a separate Week 8 rehearsal room with 20–30 volunteers. The 50-minute script covers 12 essential observations. Leave the other 15 for follow-up sessions. Check the physical projector, screen reader, back row, touch input, campus Wi-Fi, cold phone NumPy, reconnects and paper fallback. Use **Close slide** on the exit ticket before downloading the pilot record and private improvement report. Ending the room also saves the last eligible check to the lecturer’s semester record when connected. A simulated room cannot establish venue readiness.
 
 The private desk displays median and 90th percentile timings when at least three current student connections have a sample. Startup measures a waiting-to-ready transition. Time away measures a detected disconnect through rejoining. Both include network delay, omit unobserved transitions and can change as devices leave. Pending submissions and staff reconnect promptly on network return. Other devices spread their retries. Keep the class open long enough to check receipts.
 

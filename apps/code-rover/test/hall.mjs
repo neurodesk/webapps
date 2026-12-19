@@ -20,6 +20,12 @@ const scenarios = await build({
 });
 const browser = await chromium.launch();
 const host = await browser.newPage({ serviceWorkers: 'block' });
+let rejoined;
+host.on('websocket', socket => socket.on('framereceived', ({ payload }) => {
+  if (typeof payload !== 'string' || !payload.startsWith('{')) return;
+  const timing = JSON.parse(payload).readiness?.rejoined;
+  if (timing) rejoined = timing;
+}));
 try {
   await host.goto(base + '?live=1');
   await host.locator('#createRoom').click();
@@ -97,7 +103,7 @@ try {
           status() {},
           exit(m) { if (!m.includes('ended')) window.traffic.errors.push(m); },
           update(s) {
-            if (s.rows || s.pending || s.host || s.term || s.support || (s.phase === 'vote' && (s.counts || s.reason))) {
+            if (s.rows || s.pending || s.host || s.term || s.support || s.readiness || (s.phase === 'vote' && (s.counts || s.reason))) {
               window.traffic.errors.push('unexpected disclosure');
             }
             if (s.phase === 'lobby') seat.ready = true;
@@ -481,6 +487,7 @@ try {
   console.log(total,'unique colony contributions accepted');
   await host.locator('#roundControl').click();
   await all('voted');
+  rejoined = undefined;
   const restart = Date.now();
   await Promise.all(cohorts.map(p => p.evaluate(() => {
     window.reconnecting = true;
@@ -491,6 +498,9 @@ try {
   await host.waitForFunction(n => document.querySelector('#classGoal').textContent.includes(n + ' of ' + n), total);
   await host.locator('#roundControl').click();
   await all('scored');
+  assert.ok(rejoined?.n >= 3 && rejoined.median >= 1 && rejoined.p90 >= rejoined.median,
+    'The lecturer should receive aggregate time away even after a classic vote');
+  console.log('Rejoin timing after voting (seconds)', rejoined);
   const results = await Promise.all(cohorts.map(p => p.evaluate(() =>
     ({ ...window.traffic, times: window.students.map(s => s.delay) }))));
   assert.deepEqual(results.flatMap(r => r.errors), []);
