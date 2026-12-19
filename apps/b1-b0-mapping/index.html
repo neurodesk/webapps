@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>B1+ &amp; B0 Field Mapping — Neurodesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Inputs</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <div class="nd-field">
+            <label id="primaryLabel" for="primaryInput">AFI TR1 volume (or 4D TB1AFI)</label>
+            <div id="primarySlot"></div>
+            <p class="nd-file-info" id="primaryFiles" hidden></p>
+            <button id="primaryClear" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear primary</button>
+          </div>
+          <div class="nd-field">
+            <label id="secondaryLabel" for="secondaryInput">AFI TR2 volume (omit if 4D)</label>
+            <div id="secondarySlot"></div>
+            <p class="nd-file-info" id="secondaryFiles" hidden></p>
+            <button id="secondaryClear" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear secondary</button>
+          </div>
+          <div class="nd-field">
+            <label for="magnitudeInput">Optional magnitude reference</label>
+            <div id="magnitudeSlot"></div>
+            <p class="nd-file-info" id="magnitudeFiles" hidden></p>
+            <button id="magnitudeClear" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear magnitude</button>
+          </div>
+          <div class="nd-field">
+            <label for="maskInput">Optional ROI label mask</label>
+            <div id="maskSlot"></div>
+            <p class="nd-file-info" id="maskFiles" hidden></p>
+            <button id="maskClear" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear mask</button>
+          </div>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Processing</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="mode">Mapping method</label>
+            <select id="mode">
+              <option value="b1_afi" selected>B1+ Actual Flip-Angle (AFI)</option>
+              <option value="b1_dam">B1+ Double-Angle Method (DAM)</option>
+              <option value="b1_bloch_siegert">B1+ Bloch-Siegert Shift</option>
+              <option value="b0_dual_echo">B0 Dual-Echo Field Map</option>
+            </select>
+          </div>
+
+          <div class="nd-field">
+            <label for="nominalFlipDeg">Nominal flip angle (°)</label>
+            <input id="nominalFlipDeg" type="number" min="5" max="175" step="any" value="60" />
+          </div>
+          <div class="nd-field">
+            <label for="tr1Ms">TR1 (ms)</label>
+            <input id="tr1Ms" type="number" min="0.5" max="5000" step="any" value="20" />
+          </div>
+          <div class="nd-field">
+            <label for="tr2Ms">TR2 (ms)</label>
+            <input id="tr2Ms" type="number" min="1" max="10000" step="any" value="100" />
+          </div>
+
+          <div class="nd-field">
+            <label for="bsPhaseInput">Bloch-Siegert phase input</label>
+            <select id="bsPhaseInput">
+              <option value="pair" selected>Two phase images (+ω and -ω)</option>
+              <option value="difference">Pre-subtracted ±ω difference (φ(+ω) − φ(−ω))</option>
+            </select>
+          </div>
+          <div class="nd-field">
+            <label for="bsPolarity">Bloch-Siegert polarity</label>
+            <select id="bsPolarity">
+              <option value="positive" selected>Positive (+Δφ)</option>
+              <option value="negative">Negative (-Δφ)</option>
+            </select>
+          </div>
+          <div class="nd-field">
+            <label for="bsConstantRadPerUt2">
+              K<sub>BS</sub> (rad/µT²)
+              <span
+                class="nd-info-icon"
+                tabindex="0"
+                role="button"
+                aria-label="About Bloch-Siegert constant"
+                data-tooltip="Sequence-specific single-pulse K_BS in rad/uT^2 (divide rad/G^2 by 10000; default 0.007401 matches Sacolick 8 ms Fermi at 4 kHz)."
+              >i</span>
+            </label>
+            <input id="bsConstantRadPerUt2" type="number" min="0.000001" max="10" step="any" value="0.007401" />
+          </div>
+          <div class="nd-field">
+            <label for="nominalB1Ut">
+              Nominal peak B1+ (µT, 0 = off)
+              <span
+                class="nd-info-icon"
+                tabindex="0"
+                role="button"
+                aria-label="About nominal B1+"
+                data-tooltip="Optional nominal peak B1+ in uT to also export relative B1+ = B1_peak / B1_nom. Leave 0 to export calibrated peak B1+ (uT) only."
+              >i</span>
+            </label>
+            <input id="nominalB1Ut" type="number" min="0" max="500" step="any" value="0" />
+          </div>
+
+          <div class="nd-field">
+            <label for="deltaTeMs">Echo-time difference ΔTE (ms)</label>
+            <input id="deltaTeMs" type="number" min="0.05" max="100" step="any" value="2.46" />
+          </div>
+          <div class="nd-field">
+            <label for="fieldStrengthT">Field strength B0 (T)</label>
+            <input id="fieldStrengthT" type="number" min="0.05" max="21" step="any" value="3" />
+          </div>
+          <div class="nd-field">
+            <label for="unwrapMethod">Phase unwrapping</label>
+            <select id="unwrapMethod">
+              <option value="laplacian_congruent" selected>2π-congruent 3D Laplacian (preserves DC)</option>
+              <option value="sunwrap">Magnitude-sorted (sunwrap, 26-conn)</option>
+              <option value="laplacian">Laplacian (approximate, relative)</option>
+              <option value="none">None (already unwrapped)</option>
+            </select>
+          </div>
+
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">More settings</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="phaseUnits">Phase units</label>
+                <select id="phaseUnits">
+                  <option value="auto" selected>Auto (radians or Siemens 12-bit)</option>
+                  <option value="radians">Radians (-π to π)</option>
+                  <option value="siemens_signed">Siemens signed (-4096 to 4094)</option>
+                  <option value="siemens_unsigned">Siemens unsigned (0 to 4095)</option>
+                </select>
+              </div>
+              <div class="nd-field">
+                <label for="maskThresholdFraction">Auto-mask threshold (×p99)</label>
+                <input id="maskThresholdFraction" type="number" min="0" max="0.95" step="0.01" value="0.1" />
+              </div>
+              <div class="nd-field">
+                <label for="smoothingFwhmMm">Masked Gaussian FWHM (mm)</label>
+                <input id="smoothingFwhmMm" type="number" min="0" max="40" step="0.5" value="6" />
+              </div>
+            </div>
+          </details>
+
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Compute field map</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" aria-label="Field map slice viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Choose inputs or an example.</p>
+        <section class="nd-viewer-report" id="report" aria-label="Field mapping results" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <input id="plane" type="range" min="0" step="1" aria-label="Plane" hidden />
+        <span id="location" class="nd-viewer-info-primary"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progressBar" hidden></progress>
+      <button id="cancelButton" class="nd-status-cancel" type="button" aria-label="Cancel" hidden>&times;</button>
+    </footer>
+
+    <template id="privacyTemplate">
+      <p>
+        All B1+ (AFI, DAM, Bloch-Siegert) and dual-echo B0 field-mapping calculations run locally in your
+        browser inside a Web Worker. No MRI volumes, phase maps, masks, or outputs leave your device.
+      </p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

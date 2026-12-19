@@ -1929,6 +1929,24 @@ try {
     await page.locator('#taskSection > summary').tap();
     await expect(page.locator('#highpassHz')).toHaveValue('0.02');
   });
+  await check('b1-b0-mapping', async (page) => {
+    await expect(page.locator('#statusText')).toHaveText('Drag and drop files', { timeout: 60000 });
+    await expect(page.locator('#technicalLog')).toHaveClass(/collapsed/);
+    await expect(page.locator('#runButton')).toBeDisabled();
+    const advanced = page.locator('#advancedSettings > summary');
+    await expect(page.locator('#smoothingFwhmMm')).toBeHidden();
+    await advanced.tap();
+    await page.locator('#smoothingFwhmMm').fill('4');
+    await advanced.tap();
+    await expect(page.locator('#smoothingFwhmMm')).toBeHidden();
+    await advanced.tap();
+    await expect(page.locator('#smoothingFwhmMm')).toHaveValue('4');
+    await page.locator('#tr2Ms').fill('120');
+    await page.locator('#taskSection > summary').tap();
+    await expect(page.locator('#tr2Ms')).toBeHidden();
+    await page.locator('#taskSection > summary').tap();
+    await expect(page.locator('#tr2Ms')).toHaveValue('120');
+  });
 } finally { await browser.close(); await site.close(); }
 if (failures.length) throw new Error(failures.join('\n'));
 requireChecked(checked, selection, 'Interface workflows');
