@@ -146,7 +146,89 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "VesselCharter",
+        "description": "3D blood vessel diameter mapping, centerline skeleton and vascular morphometry from a binary vessel mask",
+        "selfCheck": {
+          "args": [
+            "self-check"
+          ],
+          "minFreeRamMiB": 1024
+        },
+        "invocation": {
+          "args": [
+            "{input:vessels}",
+            "{output_dir}",
+            "--report",
+            "{report}"
+          ],
+          "optionArgs": {
+            "fillHoles": {
+              "true": [
+                "--fill-holes",
+                "true"
+              ],
+              "false": [
+                "--fill-holes",
+                "false"
+              ]
+            },
+            "pruneContainedSpurs": {
+              "true": [
+                "--prune-contained-spurs",
+                "true"
+              ],
+              "false": [
+                "--prune-contained-spurs",
+                "false"
+              ]
+            }
+          },
+          "timeoutSecs": 600,
+          "capabilities": [
+            "input.3d-nifti"
+          ],
+          "reportFlag": "--report"
+        },
+        "inputs": [
+          {
+            "role": "vessels",
+            "kind": "volume",
+            "required": true,
+            "allowEnhancedMr": true,
+            "minContrasts": 1
+          }
+        ],
+        "outputs": [
+          {
+            "role": "diameter-map",
+            "encoding": "intensity-image",
+            "seriesDescription": "VesselCharter diameter map",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\VESSEL_DIAM",
+            "derivationDescription": "Derived from VesselCharter 3D blood vessel medial-axis diameter mapping (display-scaled, not quantitative)",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "allowEmptyMask": false,
+            "required": true
+          },
+          {
+            "role": "skeleton-labels",
+            "encoding": "label-map",
+            "seriesDescription": "VesselCharter skeleton",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\VESSEL_SKEL",
+            "derivationDescription": "Derived from VesselCharter 3D blood vessel centerline skeleton labels",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "allowEmptyMask": false,
+            "required": true
+          }
+        ]
+      }
     }
   }
 }

@@ -94,24 +94,32 @@ export async function characterize({
   const vesselBytes = await readFile(resolve(input));
   const brainMaskBytes = brainMask ? await readFile(resolve(brainMask)) : null;
 
+  const requireBinary = parameters.maskThreshold === undefined;
   const { result, artifacts } = await characterizeVesselNifti({
     vesselBytes,
     brainMaskBytes,
     parameters: settings,
+    requireBinary,
     baseName: basename(input),
     onProgress: (_fraction, message) => onProgress(message),
   });
 
   await mkdir(destination, { recursive: true });
   const written = [];
+  const writtenArtifacts = [];
   for (const artifact of Object.values(artifacts)) {
-    await writeAtomically(join(destination, artifact.name), artifact.bytes);
+    const fullPath = join(destination, artifact.name);
+    await writeAtomically(fullPath, artifact.bytes);
     written.push(artifact.name);
+    if (artifact.role) {
+      writtenArtifacts.push({ role: artifact.role, path: fullPath });
+    }
   }
 
   return {
     output: destination,
     files: written,
+    artifacts: writtenArtifacts,
     summary: result.summary,
   };
 }

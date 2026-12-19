@@ -161,11 +161,6 @@
             "role": "sidecar",
             "kind": "sidecar",
             "required": false
-          },
-          {
-            "role": "mask",
-            "kind": "volume",
-            "required": false
           }
         ],
         "invocation": {
@@ -187,10 +182,6 @@
             "sidecar": [
               "--sidecar",
               "{input:sidecar}"
-            ],
-            "mask": [
-              "--mask",
-              "{input:mask}"
             ]
           },
           "optionArgs": {

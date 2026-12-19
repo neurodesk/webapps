@@ -86,6 +86,12 @@ jobs:
       id-token: write
     with:
       package: packages/niimath
+      allowed_app_paths: |
+        apps/niimath/automation.json
+        apps/niimath/examples.json
+        apps/niimath/index.html
+        apps/niimath/main.js
+        apps/niimath/package.json
       targets: >-
         [{"os": "ubuntu-22.04", "platform": "linux-x64"},
          {"os": "windows-latest", "platform": "windows-x64"},

@@ -10,6 +10,26 @@ const niimathRoot = new URL('./', import.meta.resolve('@niivue/niimath/niimath.j
 const niimathPackage = JSON.parse(await readFile(new URL('../package.json', niimathRoot), 'utf8'));
 export const NIIMATH_VERSION = niimathPackage.version;
 
+/** Named single-token filter presets for scanner consoles (no whitespace, no host file reads). */
+export const SCANNER_PRESETS = Object.freeze({
+  'smooth-1mm': ['-s', '1'],
+  'smooth-2mm': ['-s', '2'],
+  'smooth-3mm': ['-s', '3'],
+  'smooth-4mm': ['-s', '4'],
+  fmedian: ['-fmedian'],
+  unsharp: ['-unsharp', '1', '0.5'],
+  sobel: ['-sobel'],
+  otsu: ['-otsu', '3'],
+  binarize: ['-bin'],
+});
+
+export function presetOperations(name) {
+  if (!Object.hasOwn(SCANNER_PRESETS, name)) {
+    throw new Error(`Unknown niimath preset "${name}". Supported presets: ${Object.keys(SCANNER_PRESETS).join(', ')}.`);
+  }
+  return [...SCANNER_PRESETS[name]];
+}
+
 // The web app always asks for float output (ImageProcessor's default); -odt overrides it.
 const DEFAULT_OUTPUT_TYPE = 'float';
 

@@ -1,13 +1,15 @@
 #!/usr/bin/env node
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 import { prepareLesion, mapLesion, downloadModels, checkInstallation } from '../src/node.js';
 import packageJson from '../package.json' with { type: 'json' };
 
 const help = `calmar ${packageJson.version}
 Usage:
-  calmar prepare T1.nii[.gz] OUTPUT [--cache-dir DIR] [--threads N]
-  calmar prepare CT.nii[.gz] OUTPUT --modality ct --model FILE.onnx [--cache-dir DIR] [--threads N]
+  calmar prepare T1.nii[.gz] OUTPUT [--cache-dir DIR] [--threads N] [--offline] [--report FILE]
+  calmar prepare CT.nii[.gz] OUTPUT --modality ct --model FILE.onnx [--cache-dir DIR] [--threads N] [--offline] [--report FILE]
   calmar map LESION.nii[.gz] OUTPUT --reviewed [--atlas schaefer400|yeo7] [--structural T1.nii.gz]
-             [--threshold QUANTILE] [--min-cluster N] [--cache-dir DIR]
+             [--threshold QUANTILE] [--min-cluster N] [--cache-dir DIR] [--offline]
   calmar download-models [--cache-dir DIR]
   calmar self-check
 Prepare stops at a native-space candidate that requires human review.
@@ -28,7 +30,7 @@ try {
     const positional = [];
     const accepted =
       command === 'prepare'
-        ? ['--cache-dir', '--threads', '--modality', '--model']
+        ? ['--cache-dir', '--threads', '--modality', '--model', '--report']
         : command === 'map'
         ? ['--structural', '--cache-dir', '--atlas', '--threshold', '--min-cluster', '--threads']
         : command === 'download-models'
@@ -39,6 +41,11 @@ try {
       if (arg === '--reviewed' && command === 'map') {
         if (options.reviewed) throw new Error('Repeated option --reviewed.');
         options.reviewed = true;
+        continue;
+      }
+      if (arg === '--offline' && ['prepare', 'map'].includes(command)) {
+        if (options.offline) throw new Error('Repeated option --offline.');
+        options.offline = true;
         continue;
       }
       if (arg.startsWith('-')) {
@@ -53,6 +60,7 @@ try {
           '--min-cluster': 'minCluster',
           '--modality': 'modality',
           '--model': 'model',
+          '--report': 'report',
         }[arg];
         if (key in options) throw new Error(`Repeated option ${arg}.`);
         options[key] = argv.shift();
@@ -60,11 +68,30 @@ try {
     }
     if (['prepare', 'map'].includes(command)) {
       if (positional.length !== 2) throw new Error('Provide an input image and output directory.');
-      options.input = positional[0];
-      options.output = positional[1];
-      console.log(
-        JSON.stringify(await (command === 'prepare' ? prepareLesion : mapLesion)(options), null, 2)
-      );
+      const { report, ...runOptions } = options;
+      runOptions.input = positional[0];
+      runOptions.output = positional[1];
+      const result = await (command === 'prepare' ? prepareLesion : mapLesion)(runOptions);
+      if (report && command === 'prepare') {
+        const reportPath = resolve(report);
+        const outputDir = resolve(runOptions.output);
+        await mkdir(dirname(reportPath), { recursive: true });
+        await writeFile(
+          reportPath,
+          `${JSON.stringify(
+            {
+              schemaVersion: 1,
+              app: 'calmar',
+              operation: 'prepare-lesion',
+              artifacts: [{ role: 'candidate', path: join(outputDir, 'candidate-lesion.nii') }],
+            },
+            null,
+            2
+          )}\n`,
+          'utf8'
+        );
+      }
+      console.log(JSON.stringify(result, null, 2));
     } else {
       if (positional.length) throw new Error('Unexpected positional argument.');
       console.log(

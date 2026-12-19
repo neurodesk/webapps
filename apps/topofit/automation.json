@@ -233,7 +233,57 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "TopoFit",
+        "description": "Cortical surface reconstruction with volumetric cortical ribbon QC overlay",
+        "selfCheck": {
+          "args": [
+            "self-check"
+          ],
+          "minFreeRamMiB": 4096
+        },
+        "invocation": {
+          "args": [
+            "{input:image}",
+            "{output_dir}",
+            "--threads",
+            "{threads}",
+            "--offline",
+            "--report",
+            "{report}"
+          ],
+          "timeoutSecs": 3600,
+          "capabilities": [
+            "input.3d-nifti"
+          ],
+          "reportFlag": "--report"
+        },
+        "inputs": [
+          {
+            "role": "image",
+            "required": true,
+            "allowEnhancedMr": true,
+            "minContrasts": 1,
+            "modalityHint": "t1w"
+          }
+        ],
+        "outputs": [
+          {
+            "role": "qc",
+            "encoding": "intensity-image",
+            "seriesDescription": "TopoFit cortical QC",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\TOPOFIT_QC",
+            "derivationDescription": "Derived from TopoFit cortical surface reconstruction QC image (T1w with burned-in white and pial contours)",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "allowEmptyMask": false,
+            "required": true
+          }
+        ]
+      }
     }
   }
 }

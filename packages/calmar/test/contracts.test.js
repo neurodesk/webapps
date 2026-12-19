@@ -35,6 +35,8 @@ test('command parser refuses unknown, repeated and missing-value flags', () => {
   for (const args of [
     ['prepare', 'input', 'output', '--threads', '4', '--threads', '2'],
     ['prepare', 'input', 'output', '--threads'],
+    ['prepare', 'input', 'output', '--report'],
+    ['prepare', 'input', 'output', '--offline', '--offline'],
     ['map', 'input', 'output', '--reviewed', '--reviewed'],
     ['map', 'input', 'output', '--deepisles'],
     ['download-models', 'extra'],
