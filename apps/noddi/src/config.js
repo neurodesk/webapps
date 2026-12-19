@@ -2,5 +2,5 @@
 // without a browser (see test/config.test.js).
 export const APP = Object.freeze({
   id: "noddi",
-  version: "0.8.20261212",
+  version: "0.9.20261219",
 });

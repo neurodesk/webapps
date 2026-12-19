@@ -8,6 +8,8 @@
 
 ### Patch Changes
 
+- @neurodesk/sdc@0.7.20261219
+- @neurodesk/limbstack@0.2.20261219
 - 01f30e4: Add semi-automatic editable limb compartment body masking and fix two live-browser issues found during real multi-stack validation:
   - Generate an automatic whole-limb compartment body mask from stitched FSE (scaled Otsu thresholding + 2D slice hole-filling + 3D largest connected component, benchmarked at >0.99 Dice vs manual 3D Slicer masks), expose it in the Output list with the interactive MaskEditor for manual touch-ups, and apply it across UTE dES background suppression and DTI processing/synthesis.
   - Serve the MuscleMap whole-body v1.4 ONNX checkpoint from Hugging Face (`neurodeskorg/webapps`) with browser CORS support instead of GitHub Releases.

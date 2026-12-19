@@ -1,6 +1,6 @@
 {
   "name": "hmc",
-  "version": "0.5.20261212",
+  "version": "0.6.20261219",
   "private": true,
   "type": "module",
   "license": "Apache-2.0 AND BSD-3-Clause AND BSD-2-Clause AND MIT",

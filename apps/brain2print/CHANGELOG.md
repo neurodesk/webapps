@@ -1,5 +1,16 @@
 # brain2print
 
+## 0.7.20261219
+
+### Minor Changes
+
+- Enable the shared responsive inline viewer contrast controls (Min/Max, W/L, Auto, Reset, and time-sliced background refinement) across 53 NiiVue webapps.
+
+### Patch Changes
+
+- Updated dependencies [5f9182d]
+  - @neurodesk/brain2print@0.7.20261219
+
 ## 0.6.20261124
 
 ### Minor Changes

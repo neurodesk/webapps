@@ -1,7 +1,5 @@
 ---
 "@neurodesk/webapp-components": patch
-"browserqc": patch
-"dwi2trx": patch
 "surfannotate": patch
 ---
 

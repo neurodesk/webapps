@@ -1,5 +1,15 @@
 # easy-mp2rage
 
+## 0.9.20261219
+
+### Patch Changes
+
+- Add Stage 2 PACS archive workflow support for Easy-MP2RAGE T1 mapping (`#988`): shared classic single-frame `SourceContext` builder and per-frame affine-to-source-plane validator (`@neurodesk/webapp-components/pacs`), pure allowlisted `derivedMR` DICOM serializer with mandatory decoded pixel round-trip self-check and read-back verifier, shared `nd-pacs-panel` study browser and pre-send review dialog (`@neurodesk/webapp-components/elements/pacs-panel`), and opt-in PACS retrieve and return wiring in Easy-MP2RAGE while preserving local browser-only processing and downloads.
+- Stage 3 PACS destination qualification (#988): add gateway read-back pixel/geometry/identity/units/coercion verification (`VerificationMethod::ReadBack`), destination/viewer product metadata and `allowedCoercions` validation, operator `record-viewer-confirmation` over `operator.sock`, `--strict-origins` isolated CORS mode, enhanced browser Local Network Access / CORS / desktop `NEURODESK_COMPUTE_ORIGINS` diagnostics and read-back/viewer UI status, and credential rejection in desktop compute origin parsing.
+- 5ae840d: Reject DICOM stacks with uneven slice spacing, unequal frame counts across positions, or inconsistent slice dimensions before constructing the volume.
+- Updated dependencies [5f9182d]
+  - @neurodesk/easy-mp2rage@0.9.20261219
+
 ## 0.8.20261124
 
 ### Patch Changes
