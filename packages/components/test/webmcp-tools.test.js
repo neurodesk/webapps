@@ -10,8 +10,8 @@ import { exposeWebMcp } from '../src/webmcp/page.js';
 import { createAgentPrompts } from '../src/ui/agentPrompt.js';
 import { createToolInputs, INTERACTIONS, PERSON_INPUT } from '../src/webmcp/tool-inputs.js';
 import { schemaIssues, unsupportedKeywords } from '../src/webmcp/schema.js';
-import { NIIVUE_METHODS, NIIVUE_PARAMETERS } from '../src/webmcp/niivue-methods.js';
-import { coreHandlers } from '@niivue/nv-mcp/browser';
+import { NIIVUE_METHODS, NIIVUE_PARAMETERS, niivueAddresses } from '../src/webmcp/niivue-methods.js';
+import { coreHandlers, LABEL_TABLES } from '@niivue/nv-mcp/browser';
 import { CORE_SCHEMAS } from '@niivue/nv-mcp/server';
 
 const appsDir = new URL('../../../apps/', import.meta.url);
@@ -727,6 +727,27 @@ test('every method viewers_niivue offers is audited against the pinned nv-mcp so
   assert.deepEqual(Object.fromEntries(offered), Object.fromEntries(Object.entries(NIIVUE_AUDIT).map(([method, [kind]]) => [method, kind])));
   for (const method of ['set_slide', 'set_signal', 'load_document']) assert.equal(NIIVUE_METHODS[method], 'denied', `${method} edits annotations or loads a document that names further addresses`);
   assert.equal(NIIVUE_METHODS.load_signal, 'denied', 'NiiVue reads a signal\'s format from its address, so it cannot take the approved bytes');
+});
+
+test('niivueAddresses agrees with nv-mcp LABEL_TABLES so no unapproved labels value can trigger fetch', async t => {
+  for (const builtin of LABEL_TABLES) {
+    assert.deepEqual(niivueAddresses({ labels: builtin }), [], `${builtin} is a built-in label table, not an external address`);
+  }
+  for (const schemePrefixed of ['https:attacker.example', 'https://attacker.example/labels.json', 'data:application/json,{}', './labels.json']) {
+    assert.deepEqual(niivueAddresses({ labels: schemePrefixed }), [schemePrefixed], `${schemePrefixed} requires explicit user fetch consent`);
+  }
+  const originalFetch = globalThis.fetch;
+  let fetchCalls = 0;
+  globalThis.fetch = async () => {
+    fetchCalls += 1;
+    throw new Error('fetch must not be called for unapproved labels');
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+  const handlers = coreHandlers({ view: { volumes: [{ name: 't1.nii', id: 'v0' }], addColormap() {}, updateGLVolume() {} } });
+  for (const slashless of ['https:attacker.example', 'labels.json', 'unknown-table']) {
+    await assert.rejects(() => handlers.set_volume({ volume: 0, labels: slashless }), /Unknown label table/);
+  }
+  assert.equal(fetchCalls, 0);
 });
 
 // The parameters of each offered method that viewers_niivue refuses, with why; every other parameter

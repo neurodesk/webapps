@@ -288,6 +288,8 @@ if (typeof window === 'undefined') {
         headers.set("Cross-Origin-Embedder-Policy", coepCredentialless ? "credentialless" : "require-corp");
         if (!coepCredentialless) headers.set("Cross-Origin-Resource-Policy", "cross-origin");
         headers.set("Cross-Origin-Opener-Policy", "same-origin");
+        if (!headers.has("X-Content-Type-Options")) headers.set("X-Content-Type-Options", "nosniff");
+        if (!headers.has("Referrer-Policy")) headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
         const nullBodyStatus = response.status === 204 || response.status === 205 || response.status === 304;
         return new Response(nullBodyStatus ? null : response.body, {
             status: response.status,

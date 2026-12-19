@@ -250,6 +250,8 @@ test('runtime bodies persist across worker restarts and retain WASM MIME and iso
   assert.equal(downloaded.headers.get('Content-Type'), 'application/wasm');
   assert.equal(downloaded.headers.get('Cross-Origin-Opener-Policy'), 'same-origin');
   assert.equal(downloaded.headers.get('Cross-Origin-Embedder-Policy'), 'require-corp');
+  assert.equal(downloaded.headers.get('X-Content-Type-Options'), 'nosniff');
+  assert.equal(downloaded.headers.get('Referrer-Policy'), 'strict-origin-when-cross-origin');
   assert.equal((await first.fetch(fixture.assetUrl)).status, 200);
   assert.equal(first.calls.filter(call => call.url === fixture.assetUrl).length, 1);
   assert.equal(first.calls.find(call => call.url === fixture.manifestUrl).init.cache, 'no-store');
