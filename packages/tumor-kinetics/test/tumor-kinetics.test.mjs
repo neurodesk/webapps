@@ -1,0 +1,365 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  analyzeGridGeometry,
+  analyzeGrowthKinetics,
+  analyzeTumorKinetics,
+  extractComponents3D,
+  measureComponentMorphometry,
+  parseTargetLabels,
+  parseTimepoints,
+} from '../src/index.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const FIXTURE = JSON.parse(
+  fs.readFileSync(path.join(__dirname, 'fixtures', 'tumor-kinetics-oracle-reference.json'), 'utf8'),
+);
+
+const EYE_AFFINE = [
+  [1, 0, 0, 0],
+  [0, 1, 0, 0],
+  [0, 0, 1, 0],
+  [0, 0, 0, 1],
+];
+
+function drawBox(arr, shape, x0, x1, y0, y1, z0, z1, val = 1) {
+  const [nx, ny] = shape;
+  const nxy = nx * ny;
+  for (let k = z0; k <= z1; k += 1) {
+    for (let j = y0; j <= y1; j += 1) {
+      for (let i = x0; i <= x1; i += 1) {
+        arr[i + nx * j + nxy * k] = val;
+      }
+    }
+  }
+}
+
+test('sheared affine computes exact slice separation via determinant over in-plane cross norm', () => {
+  // 2 x 0.5 x 1 mm voxel volume = 1 mm^3, with 6 mm through-plane shear (||a2|| = sqrt(37) ≈ 6.083)
+  const sheared = [
+    [-2, 0, 6, 0],
+    [0, -0.5, 0, 100],
+    [0, 0, 1, 0],
+    [0, 0, 0, 1],
+  ];
+  const g = analyzeGridGeometry([32, 32, 16], sheared);
+  assert.equal(g.axialAxis, 2);
+  assert.ok(Math.abs(g.voxelVolumeMm3 - 1.0) < 1e-12);
+  assert.ok(Math.abs(g.sliceSeparationMm - 1.0) < 1e-12);
+  assert.equal(g.thickSliceWarning, false);
+
+  // Reformatted thick-slice scan: in-plane spacing 6 mm triggers thickSliceWarning
+  const reformattedThick = [
+    [6, 0, 0, 0],
+    [0, 1, 0, 0],
+    [0, 0, 1, 0],
+    [0, 0, 0, 1],
+  ];
+  const gThick = analyzeGridGeometry([16, 16, 16], reformattedThick);
+  assert.equal(gThick.thickSliceWarning, true);
+
+  // 45-degree oblique tie between axes 1 and 2 breaks deterministically to axis 2 with obliqueTie flag
+  const s = Math.SQRT1_2;
+  const oblique = [
+    [1, 0, 0, 0],
+    [0, s, -s, 0],
+    [0, s, s, 0],
+    [0, 0, 0, 1],
+  ];
+  const gObl = analyzeGridGeometry([16, 16, 16], oblique);
+  assert.equal(gObl.obliqueTie, true);
+  assert.equal(gObl.axialAxis, 2);
+});
+
+test('all 48 axis permutations and flips preserve volumes, 2D diameters, products, and centroid shift', () => {
+  const shape = [24, 22, 14];
+  const f0 = new Uint8Array(shape[0] * shape[1] * shape[2]);
+  const f1 = new Uint8Array(shape[0] * shape[1] * shape[2]);
+  drawBox(f0, shape, 4, 15, 4, 12, 3, 7, 2); // 12 x 9 x 5 -> L = sqrt(11^2 + 8^2)
+  drawBox(f1, shape, 6, 19, 5, 16, 4, 9, 2);
+  const affine = [
+    [-1, 0, 0, 23],
+    [0, -1, 0, 21],
+    [0, 0, 1, 0],
+    [0, 0, 0, 1],
+  ];
+  const ref = analyzeTumorKinetics([f0, f1], shape, affine, { timepoints: [0, 60], targetLabels: '2' });
+
+  const perms = [
+    [0, 1, 2],
+    [0, 2, 1],
+    [1, 0, 2],
+    [1, 2, 0],
+    [2, 0, 1],
+    [2, 1, 0],
+  ];
+  for (const perm of perms) {
+    for (let mask = 0; mask < 8; mask += 1) {
+      const flips = [mask & 1 ? -1 : 1, mask & 2 ? -1 : 1, mask & 4 ? -1 : 1];
+      const pShape = [shape[perm[0]], shape[perm[1]], shape[perm[2]]];
+      const pAff = [
+        [0, 0, 0, 0],
+        [0, 0, 0, 0],
+        [0, 0, 0, 0],
+        [0, 0, 0, 1],
+      ];
+      for (let r = 0; r < 3; r += 1) {
+        let trans = affine[r][3];
+        for (let d = 0; d < 3; d += 1) {
+          const colVal = affine[r][perm[d]];
+          if (flips[d] === 1) {
+            pAff[r][d] = colVal;
+          } else {
+            pAff[r][d] = -colVal;
+            trans += colVal * (pShape[d] - 1);
+          }
+        }
+        pAff[r][3] = trans;
+      }
+      const pFrames = [f0, f1].map((src) => {
+        const dst = new Uint8Array(pShape[0] * pShape[1] * pShape[2]);
+        const pnxy = pShape[0] * pShape[1];
+        const cnxy = shape[0] * shape[1];
+        const pIdx = [0, 0, 0];
+        for (let q2 = 0; q2 < pShape[2]; q2 += 1) {
+          pIdx[perm[2]] = flips[2] === 1 ? q2 : pShape[2] - 1 - q2;
+          for (let q1 = 0; q1 < pShape[1]; q1 += 1) {
+            pIdx[perm[1]] = flips[1] === 1 ? q1 : pShape[1] - 1 - q1;
+            for (let q0 = 0; q0 < pShape[0]; q0 += 1) {
+              pIdx[perm[0]] = flips[0] === 1 ? q0 : pShape[0] - 1 - q0;
+              const v = src[pIdx[0] + shape[0] * pIdx[1] + cnxy * pIdx[2]];
+              if (v) dst[q0 + pShape[0] * q1 + pnxy * q2] = v;
+            }
+          }
+        }
+        return dst;
+      });
+      const res = analyzeTumorKinetics(pFrames, pShape, pAff, { timepoints: [0, 60], targetLabels: '2' });
+      assert.ok(Math.abs(res.response.visits[0].sum1dMm - ref.response.visits[0].sum1dMm) < 1e-9);
+      assert.ok(Math.abs(res.response.visits[0].sum2dMm2 - ref.response.visits[0].sum2dMm2) < 1e-9);
+      assert.ok(Math.abs(res.spatial.centroidShiftMm - ref.spatial.centroidShiftMm) < 1e-9);
+      assert.ok(Math.abs(res.spatial.dice - ref.spatial.dice) < 1e-12);
+    }
+  }
+});
+
+test('growth kinetics recovers Exponential, Gompertz, Logistic, and Decay and flags degenerate or ill-conditioned fits', () => {
+  const t7 = [0, 20, 40, 60, 80, 100, 120];
+  const expFit = analyzeGrowthKinetics(t7, t7.map((t) => 2.0 * Math.exp(0.02 * t)));
+  assert.ok(Math.abs(expFit.models.exponential.params.v0Ml - 2.0) < 1e-4);
+  assert.ok(Math.abs(expFit.models.exponential.params.ratePerDay - 0.02) < 1e-5);
+  assert.ok(Math.abs(expFit.models.exponential.params.vdtDays - Math.LN2 / 0.02) < 1e-3);
+
+  const gompFit = analyzeGrowthKinetics(
+    t7,
+    t7.map((t) => 20.0 * Math.exp(Math.log(1 / 20) * Math.exp(-0.04 * t))),
+  );
+  assert.equal(gompFit.modelSelection.selectedModel, 'gompertz');
+  assert.ok(Math.abs(gompFit.models.gompertz.params.carryingCapacityMl - 20.0) < 1e-2);
+  assert.ok(Math.abs(gompFit.models.gompertz.params.betaPerDay - 0.04) < 1e-4);
+
+  const logFit = analyzeGrowthKinetics(t7, t7.map((t) => 20.0 / (1 + 19 * Math.exp(-0.06 * t))));
+  assert.equal(logFit.modelSelection.selectedModel, 'logistic');
+  assert.ok(Math.abs(logFit.models.logistic.params.carryingCapacityMl - 20.0) < 1e-2);
+  assert.ok(Math.abs(logFit.models.logistic.params.ratePerDay - 0.06) < 1e-4);
+
+  const decFit = analyzeGrowthKinetics(t7, t7.map((t) => 10.0 * Math.exp(-0.03 * t)));
+  assert.ok(Math.abs(decFit.models.exponential.params.ratePerDay + 0.03) < 1e-5);
+  assert.equal(decFit.models.gompertz.eligible, false);
+  assert.equal(decFit.models.logistic.eligible, false);
+
+  // Degenerate [1, 0, 3] hits parameter bounds, is flagged unidentifiable, and is NOT selected by BIC
+  const degen = analyzeGrowthKinetics([0, 1, 2], [1, 0, 3]);
+  assert.equal(degen.models.exponential.boundHit, true);
+  assert.equal(degen.models.exponential.identifiable, false);
+  assert.equal(degen.modelSelection.selectedModel, null);
+
+  // Disappearance and regrowth [1, 0, 1, 1] is flagged non-monotonic
+  const regrow = analyzeGrowthKinetics([0, 10, 20, 30], [1, 0, 1, 1]);
+  assert.equal(regrow.nonMonotonic, true);
+
+  // Overflowing weeks conversion is rejected cleanly
+  assert.throws(() => parseTimepoints('0, 1e308', 2, 'weeks'), /overflow/);
+
+  // Early-phase perturbed logistic has ill-conditioned carrying capacity
+  const tEarly = [0, 1, 2, 3, 4, 5, 6];
+  const ill = analyzeGrowthKinetics(
+    tEarly,
+    tEarly.map((t, i) => 20 / (1 + 19 * Math.exp(-0.06 * t)) + (i % 2 === 0 ? 0.001 : -0.001)),
+  );
+  assert.equal(ill.models.logistic.carryingCapacityIllConditioned, true);
+
+  // Constant volume returns R^2 = null cleanly without NaN
+  const flat = analyzeGrowthKinetics([0, 30, 60], [5, 5, 5]);
+  assert.equal(flat.models.exponential.r2, null);
+});
+
+test('response tracking separates baseline non-targets from new lesions, guards CR against residual voxels, and applies RECIST 1.1 split/coalesce rules', () => {
+  // 1. Exact -65% floating-point boundary: (0.021 - 0.060)/0.060 = -0.6499999999999999
+  const sh = [30, 30, 10];
+  const fR0 = new Uint8Array(9000);
+  const fR1 = new Uint8Array(9000);
+  drawBox(fR0, sh, 5, 16, 5, 9, 2, 2); // 60 voxels = 0.060 mL
+  drawBox(fR1, sh, 5, 11, 5, 7, 2, 2); // 21 voxels = 0.021 mL
+  const rBoundary = analyzeTumorKinetics([fR0, fR1], sh, EYE_AFFINE, {
+    timepoints: [0, 30],
+    targetLabels: '1',
+  });
+  assert.equal(rBoundary.response.visits[1].volTargetCategory, 'PR');
+
+  // 2. Six unchanged measurable baseline lesions with maxTargets=5: 6th is tracked as non-target, NOT new lesion
+  const sh6 = [120, 40, 10];
+  const f6 = new Uint8Array(sh6[0] * sh6[1] * sh6[2]);
+  for (let m = 0; m < 6; m += 1) {
+    drawBox(f6, sh6, 2 + m * 19, 13 + m * 19, 5, 16, 2, 4);
+  }
+  const r6 = analyzeTumorKinetics([f6, new Uint8Array(f6)], sh6, EYE_AFFINE, {
+    timepoints: [0, 30],
+    targetLabels: '1',
+    maxTargets: 5,
+  });
+  assert.equal(r6.response.baselineTargets.length, 5);
+  assert.equal(r6.response.baselineNonTargetCount, 1);
+  assert.equal(r6.response.visits[1].newLesions.count, 0);
+  assert.equal(r6.response.visits[1].recistCategory, 'SD');
+
+  // 3. Residual 1-voxel speck (L=0, P=0) must NOT trigger CR AND staying identical on visit 3 must NOT flip PR -> PD
+  const f0 = new Uint8Array(9000);
+  const f1 = new Uint8Array(9000);
+  const f2 = new Uint8Array(9000);
+  const f3 = new Uint8Array(9000);
+  drawBox(f0, sh, 5, 16, 5, 16, 2, 4);
+  f1[10 + 30 * 10 + 900 * 3] = 1;
+  f2[10 + 30 * 10 + 900 * 3] = 1; // identical residual mask on next visit!
+  const rResid = analyzeTumorKinetics([f0, f1, f2, f3], sh, EYE_AFFINE, {
+    timepoints: [0, 30, 60, 90],
+    targetLabels: '1',
+  });
+  assert.equal(rResid.response.visits[1].recistCategory, 'PR');
+  assert.equal(rResid.response.visits[1].rano2dCategory, 'PR');
+  assert.equal(rResid.response.visits[2].recistCategory, 'PR');
+  assert.equal(rResid.response.visits[2].rano2dCategory, 'PR');
+  assert.equal(rResid.response.visits[3].recistCategory, 'CR');
+  assert.equal(rResid.response.visits[3].rano2dCategory, 'CR');
+
+  // 3b. Target disappearance with persistent baseline non-target OR sub-threshold new lesion downgrades CR -> PR
+  const shNT = [60, 30, 10];
+  const nt0 = new Uint8Array(60 * 30 * 10);
+  drawBox(nt0, shNT, 5, 16, 5, 16, 2, 4); // measurable target
+  drawBox(nt0, shNT, 40, 44, 5, 9, 2, 4); // 5x5 non-target (< 10 mm)
+  const nt1 = new Uint8Array(60 * 30 * 10);
+  // Target disappears; non-target shifts 3 mm without voxel overlap -> tracked as non-target, downgraded to PR (not CR, not PD!)
+  drawBox(nt1, shNT, 46, 50, 5, 9, 2, 4);
+  const rNT = analyzeTumorKinetics([nt0, nt1], shNT, EYE_AFFINE, {
+    timepoints: [0, 30],
+    targetLabels: '1',
+  });
+  assert.equal(rNT.response.visits[1].newLesions.count, 0);
+  assert.equal(rNT.response.visits[1].recistCategory, 'PR');
+  assert.equal(rNT.response.visits[1].rano2dCategory, 'PR');
+  assert.equal(rNT.response.visits[1].volTargetCategory, 'PR');
+
+  // 3c. Optimal bipartite centroid matching: two competing targets both stay matched (no false new lesion / PD)
+  const shBip = [80, 40, 10];
+  const b0 = new Uint8Array(80 * 40 * 10);
+  drawBox(b0, shBip, 10, 20, 10, 20, 2, 4); // Target 1 centered at x=15
+  drawBox(b0, shBip, 24, 34, 10, 20, 2, 4); // Target 2 centered at x=29
+  const b1 = new Uint8Array(80 * 40 * 10);
+  // Comp A at x=22 (d=7 to T1, d=7 to T2) & Comp B at x=36 (d=21 > 15 to T1, d=7 to T2):
+  // Greedy picking (T2, A) would orphan T1; optimal bipartite assigns (T1->A, T2->B)!
+  drawBox(b1, shBip, 21, 23, 14, 16, 7, 8); // shifted in z (no voxel overlap)
+  drawBox(b1, shBip, 35, 37, 14, 16, 7, 8);
+  const rBip = analyzeTumorKinetics([b0, b1], shBip, EYE_AFFINE, {
+    timepoints: [0, 30],
+    targetLabels: '1',
+  });
+  assert.equal(rBip.response.visits[1].newLesions.count, 0);
+  assert.equal(rBip.response.visits[1].perTarget.filter((t) => t.status === 'tracked').length, 2);
+
+  // 4. Split (§4.3.2 sum), coalesce (counted once), genuine new lesion -> PD, and bestResponseBeforePd stops at PD
+  const shSC = [80, 40, 10];
+  const sc0 = new Uint8Array(shSC[0] * shSC[1] * shSC[2]);
+  drawBox(sc0, shSC, 5, 25, 5, 16, 2, 4);
+  drawBox(sc0, shSC, 30, 42, 5, 16, 2, 4);
+  const sc1 = new Uint8Array(shSC[0] * shSC[1] * shSC[2]);
+  drawBox(sc1, shSC, 5, 13, 5, 16, 2, 4);
+  drawBox(sc1, shSC, 17, 25, 5, 16, 2, 4);
+  drawBox(sc1, shSC, 30, 42, 5, 16, 2, 4);
+  const sc2 = new Uint8Array(shSC[0] * shSC[1] * shSC[2]);
+  drawBox(sc2, shSC, 5, 42, 5, 16, 2, 4);
+  drawBox(sc2, shSC, 55, 67, 5, 16, 2, 4);
+  const sc3 = new Uint8Array(shSC[0] * shSC[1] * shSC[2]); // later disappearance AFTER PD
+  const rSC = analyzeTumorKinetics([sc0, sc1, sc2, sc3], shSC, EYE_AFFINE, {
+    timepoints: [0, 30, 60, 90],
+    targetLabels: '1',
+  });
+  assert.equal(rSC.response.visits[1].splitEventCount, 1);
+  assert.equal(rSC.response.visits[2].coalesceEventCount, 1);
+  assert.equal(rSC.response.visits[2].newLesions.count, 1);
+  assert.equal(rSC.response.visits[2].recistCategory, 'PD');
+  // bestResponseBeforePd must stop at PD (visit 1 was SD/PD, never counting visit 3's post-PD CR!)
+  assert.notEqual(rSC.response.summary.recist1d.bestResponseBeforePd, 'CR');
+});
+
+test('validates integer masks, strictly increasing timepoints, weeks conversion, and empty masks', () => {
+  assert.deepEqual(parseTimepoints('0, 2, 4', 3, 'weeks').days, [0, 14, 28]);
+  assert.deepEqual(parseTargetLabels('2, 1, 2'), { mode: 'subset', labels: [1, 2] });
+  assert.throws(() => parseTimepoints('0, 10, 10', 3, 'days'), /strictly increasing/);
+  assert.throws(() => parseTargetLabels('0'), /positive integers/);
+
+  const badMask = new Float64Array(8);
+  badMask[0] = 1.00000001;
+  assert.throws(
+    () => analyzeTumorKinetics([badMask, new Float64Array(8)], [2, 2, 2], EYE_AFFINE, { timepoints: [0, 10] }),
+    /non-integer/,
+  );
+
+  // Completely empty study returns NE cleanly without crashing
+  const empty = analyzeTumorKinetics([new Uint8Array(64), new Uint8Array(64)], [4, 4, 4], EYE_AFFINE, {
+    timepoints: [0, 30],
+    targetLabels: '2',
+  });
+  assert.equal(empty.response.summary.recist1d.finalResponse, 'NE');
+  assert.equal(empty.spatial.dice, null);
+  assert.equal(empty.spatial.centroidShiftMm, null);
+});
+
+test('hollow ring cross-section measures outer envelope and reports hollowCenter flag', () => {
+  const shape = [40, 40, 6];
+  const mask = new Uint8Array(shape[0] * shape[1] * shape[2]);
+  const cx = 20;
+  const cy = 20;
+  for (let k = 1; k <= 4; k += 1) {
+    for (let j = 0; j < 40; j += 1) {
+      for (let i = 0; i < 40; i += 1) {
+        const r = Math.hypot(i - cx, j - cy);
+        if (r >= 10 && r <= 12) mask[i + 40 * j + 1600 * k] = 1;
+      }
+    }
+  }
+  const geom = analyzeGridGeometry(shape, EYE_AFFINE);
+  const comps = extractComponents3D(mask, geom);
+  assert.equal(comps.length, 1);
+  const morph = measureComponentMorphometry(comps[0], geom);
+  assert.equal(morph.recistHollowCenter, true);
+  assert.ok(morph.recistL >= 23.5 && morph.recistL <= 24.5);
+  assert.ok(morph.ranoW >= 23.5 && morph.ranoW <= 24.5);
+});
+
+test('committed container oracle fixture encodes verified PROTEAS P17a and P08 benchmarks', () => {
+  assert.equal(FIXTURE.hfDatasetCommit, '722f00b9f4ae6d369cf4597147be3176e5170ea8');
+  assert.equal(FIXTURE.cases.p17a.baselineTargetCount, 1);
+  assert.equal(FIXTURE.cases.p17a.baselineNonTargetCount, 2);
+  assert.equal(FIXTURE.cases.p17a.summary.recist1d.finalResponse, 'PD');
+  assert.equal(FIXTURE.cases.p17a.summary.rano2d.finalResponse, 'PD');
+  assert.equal(FIXTURE.cases.p17a.kinetics.modelSelection.selectedModel, 'logistic');
+  assert.equal(FIXTURE.cases.p08.baselineTargetCount, 3);
+  assert.equal(FIXTURE.cases.p08.summary.recist1d.finalResponse, 'PR');
+  assert.equal(FIXTURE.cases.p08.summary.rano2d.finalResponse, 'PR');
+  assert.equal(FIXTURE.cases.p08.summary.volumetricTarget.finalResponse, 'PR');
+  assert.equal(FIXTURE.gate3.reindexing48.maxLDiff48 <= 1e-9, true);
+  assert.equal(Math.abs(FIXTURE.gate3.anisoSheared.sliceSeparationMm - 1.0) < 1e-12, true);
+});

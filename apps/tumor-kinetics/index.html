@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tumor Kinetics — Neurodesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Inputs</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <div class="nd-field">
+            <label for="masksInput">Longitudinal tumor masks (4D or 3D NIfTI)</label>
+            <div id="masksSlot"></div>
+            <p class="nd-file-info" id="masksFiles" hidden></p>
+            <button id="masksClear" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear masks</button>
+          </div>
+          <div class="nd-field">
+            <label for="referenceInput">Reference anatomy (3D/4D NIfTI, optional)</label>
+            <div id="referenceSlot"></div>
+            <p class="nd-file-info" id="referenceFiles" hidden></p>
+            <button id="referenceClear" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear reference</button>
+          </div>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Processing</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="timepoints">
+              Visit timepoints
+              <span
+                class="nd-info-icon"
+                tabindex="0"
+                role="button"
+                aria-label="About visit timepoints"
+                data-tooltip="Strictly increasing visit times matching the mask time frames (e.g. 0, 52, 140, 233, 322). Required for specific growth rate (SGR), doubling time (VDT), and nonlinear growth fits."
+              >i</span>
+            </label>
+            <input id="timepoints" type="text" placeholder="e.g. 0, 52, 140, 233, 322" value="" />
+          </div>
+
+          <div class="nd-field">
+            <label for="timeUnit">
+              Time unit
+              <span
+                class="nd-info-icon"
+                tabindex="0"
+                role="button"
+                aria-label="About time unit"
+                data-tooltip="Unit of the supplied visit timepoints. Weeks are converted to days (x 7) so growth rates (%/day) and doubling times (days) stay comparable."
+              >i</span>
+            </label>
+            <select id="timeUnit">
+              <option value="days" selected>Days</option>
+              <option value="weeks">Weeks</option>
+            </select>
+          </div>
+
+          <div class="nd-field">
+            <label for="targetLabels">
+              Target label IDs
+              <span
+                class="nd-info-icon"
+                tabindex="0"
+                role="button"
+                aria-label="About target label IDs"
+                data-tooltip="Label(s) tracked for response and kinetics: all non-zero labels, or comma-separated positive integers (e.g. 2 for enhancing tumor in PROTEAS; 3 or 4 for enhancing tumor in BraTS; 1,2 for PROTEAS tumor core). All labels are still tabulated in Compartments."
+              >i</span>
+            </label>
+            <input id="targetLabels" type="text" placeholder="all, 2, or 1,2" value="all" />
+          </div>
+
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">More settings</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="minMeasurableMm">
+                  Min measurable diameter (mm)
+                  <span
+                    class="nd-info-icon"
+                    tabindex="0"
+                    role="button"
+                    aria-label="About minimum measurable diameter"
+                    data-tooltip="Baseline target measurability floor in mm. Clinical RECIST 1.1, RANO-BM, and RANO 2.0 use 10 mm (or 2 x slice separation if thicker). Lower for preclinical small-animal tumors."
+                  >i</span>
+                </label>
+                <input id="minMeasurableMm" type="number" min="0" max="100" step="0.5" value="10" />
+              </div>
+
+              <div class="nd-field">
+                <label for="maxTargets">
+                  Max target lesions (1–5)
+                  <span
+                    class="nd-info-icon"
+                    tabindex="0"
+                    role="button"
+                    aria-label="About maximum target lesions"
+                    data-tooltip="Maximum baseline measurable targets summed at follow-up (up to 5 per RANO-BM / RECIST 1.1 total; RECIST 1.1 uses up to 2 per organ; RANO 2.0 uses 2–3). Remaining baseline lesions are tracked separately as non-targets."
+                  >i</span>
+                </label>
+                <input id="maxTargets" type="number" min="1" max="5" step="1" value="5" />
+              </div>
+            </div>
+          </details>
+
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Analyze kinetics</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" aria-label="Longitudinal tumor change map viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Choose a 4D longitudinal tumor mask (or 3D mask series), or an example.</p>
+        <section class="nd-viewer-report" id="report" aria-label="Tumor kinetics results" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <input id="plane" type="range" min="0" step="1" aria-label="Plane" hidden />
+        <span id="location" class="nd-viewer-info-primary"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progressBar" hidden></progress>
+      <button id="cancelButton" class="nd-status-cancel" type="button" aria-label="Cancel" hidden>&times;</button>
+    </footer>
+
+    <template id="privacyTemplate">
+      <p>
+        All longitudinal tumor mask loading, 3D volumetry, 2D axial morphometry, nonlinear growth modeling, and
+        change-map export run locally in your browser. Neither scans nor masks leave your device; example datasets
+        are fetched only when you choose one.
+      </p>
+    </template>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

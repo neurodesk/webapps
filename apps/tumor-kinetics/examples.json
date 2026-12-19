@@ -1,0 +1,74 @@
+[
+  {
+    "id": "proteas-p17a-enlarging",
+    "label": "Enlarging brain metastasis (PROTEAS P17a, 5 visits)",
+    "description": "Longitudinal skull-stripped BraTS-space post-FSRT cerebellar breast-cancer brain metastasis (240x240x155x5, 1 mm isotropic, elapsed days 0, 52, 140, 233, 322) with neuroradiologist-refined 3-label segmentations (1=Necrosis, 2=Enhancing, 3=Edema) and baseline T1c MRI (PROTEAS Zenodo 23171182).",
+    "expectedResult": "Enhancing tumor (label 2) enlarges from 7.75 to 18.14 mL (+134.1%; peak 19.50 mL at day 233) with 1 tracked target and 2 baseline non-targets: 1D diameter 32.28 -> 40.45 mm (PD), 2D product 668 -> 1227 mm^2 (PD), 3D volumetric PD, exponential SGR +0.265%/d (VDT 261.9 d), sigmoidal logistic/Gompertz fit R^2 0.933/0.920 (weak preference dBIC 0.85), and baseline-to-final Dice 0.511 (centroid shift 3.66 mm).",
+    "source": "PROTEAS Longitudinal Brain Metastases MRI Dataset (Flouri et al., Zenodo 10.5281/zenodo.23171182, concept 10.5281/zenodo.15499111, subject P17a), lossless 4D stack with reconstructed qform and scrubbed headers",
+    "license": "CC-BY-4.0",
+    "citation": "Flouri D, Papanikas CP, Manikis GC, Ioannou E, Karaoli G, Papageorgiou E, et al. A longitudinal MRI dataset of brain metastases with tumor segmentations, clinical & radiomics data. Scientific Data. 2025; doi:10.1038/s41597-025-06131-0 (Dataset: Zenodo doi:10.5281/zenodo.23171182)",
+    "attributionUrl": "https://huggingface.co/datasets/neurodeskorg/webapps/tree/722f00b9f4ae6d369cf4597147be3176e5170ea8/tumor-kinetics",
+    "files": [
+      {
+        "role": "masks",
+        "name": "proteas_p17a_masks_4d.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/722f00b9f4ae6d369cf4597147be3176e5170ea8/tumor-kinetics/proteas_p17a_masks_4d.nii.gz",
+        "sha256": "3b29b7dd3741015d0e77cf5cd8d912d5f0308202e377e0d536f4177cf609bc0b",
+        "bytes": 86750
+      },
+      {
+        "role": "reference",
+        "name": "proteas_p17a_t1c_baseline.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/722f00b9f4ae6d369cf4597147be3176e5170ea8/tumor-kinetics/proteas_p17a_t1c_baseline.nii.gz",
+        "sha256": "e8cc2196f4926441b5ad8cb52b1ded7fa03c30b0c20b910451a20062fad8b55d",
+        "bytes": 1932601
+      }
+    ],
+    "automation": {
+      "operation": "analyze",
+      "parameters": {
+        "timepoints": "0, 52, 140, 233, 322",
+        "timeUnit": "days",
+        "targetLabels": "2",
+        "minMeasurableMm": 10,
+        "maxTargets": 5
+      }
+    }
+  },
+  {
+    "id": "proteas-p08-regressing",
+    "label": "Multi-lesion regressing metastases (PROTEAS P08, 5 visits)",
+    "description": "Longitudinal skull-stripped BraTS-space post-SRS NSCLC brain metastases (240x240x155x5, 1 mm isotropic, elapsed days 0, 48, 105, 193, 329) with 3 measurable baseline lesions across 3-label segmentations (1=Necrosis, 2=Enhancing, 3=Edema) and baseline T1c MRI (PROTEAS Zenodo 23171182).",
+    "expectedResult": "Enhancing tumor (label 2, 3 tracked targets) regresses from 14.26 to 1.52 mL (-89.3%) after transient day-48 enlargement: target 1 resolves completely by day 193, 1D sum 74.45 -> 24.71 mm (-66.8%, PR), 2D sum 1511 -> 231 mm^2 (-84.7%, PR), 3D volumetric PR, exponential SGR -0.726%/d (halving time 95.5 d, non-monotonic flagged), and baseline-to-final Dice 0.095.",
+    "source": "PROTEAS Longitudinal Brain Metastases MRI Dataset (Flouri et al., Zenodo 10.5281/zenodo.23171182, concept 10.5281/zenodo.15499111, subject P08), lossless 4D stack with reconstructed qform and scrubbed headers",
+    "license": "CC-BY-4.0",
+    "citation": "Flouri D, Papanikas CP, Manikis GC, Ioannou E, Karaoli G, Papageorgiou E, et al. A longitudinal MRI dataset of brain metastases with tumor segmentations, clinical & radiomics data. Scientific Data. 2025; doi:10.1038/s41597-025-06131-0 (Dataset: Zenodo doi:10.5281/zenodo.23171182)",
+    "attributionUrl": "https://huggingface.co/datasets/neurodeskorg/webapps/tree/722f00b9f4ae6d369cf4597147be3176e5170ea8/tumor-kinetics",
+    "files": [
+      {
+        "role": "masks",
+        "name": "proteas_p08_masks_4d.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/722f00b9f4ae6d369cf4597147be3176e5170ea8/tumor-kinetics/proteas_p08_masks_4d.nii.gz",
+        "sha256": "69a921b612d070d074e3b0d191f92c34775be737f0a585a5d65f7b02e743907e",
+        "bytes": 78273
+      },
+      {
+        "role": "reference",
+        "name": "proteas_p08_t1c_baseline.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/722f00b9f4ae6d369cf4597147be3176e5170ea8/tumor-kinetics/proteas_p08_t1c_baseline.nii.gz",
+        "sha256": "e31dc540924dbe32d21510052328ac98c2ea7b9f4d25b0595754d505dbaff497",
+        "bytes": 1989688
+      }
+    ],
+    "automation": {
+      "operation": "analyze",
+      "parameters": {
+        "timepoints": "0, 48, 105, 193, 329",
+        "timeUnit": "days",
+        "targetLabels": "2",
+        "minMeasurableMm": 10,
+        "maxTargets": 5
+      }
+    }
+  }
+]

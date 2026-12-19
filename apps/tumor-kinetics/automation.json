@@ -1,0 +1,112 @@
+{
+  "schemaVersion": 2,
+  "app": "tumor-kinetics",
+  "title": "Tumor Kinetics",
+  "description": "Longitudinal tumor 3D volumetry, threshold-derived RECIST 1.1 / RANO-BM / RANO 2.0 tracking, growth kinetics, and spatial change mapping",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Analyze tumor kinetics",
+      "description": "Compute longitudinal 3D compartment volumetry, tracked multi-lesion 1D/2D/3D threshold-derived response trajectories (RECIST 1.1 / RANO-BM / RANO 2.0 equivalents), interval and endpoint SGR/VDT, nonlinear Exponential/Gompertz/Logistic growth fits with BIC model comparison, and a 3D baseline-vs-final spatial change map from a 4D longitudinal tumor label mask or ordered 3D masks.",
+      "mode": "batch",
+      "inputs": {
+        "masks": {
+          "source": "files",
+          "type": "neuro:label-map",
+          "formats": [
+            "nifti"
+          ],
+          "description": "4D co-registered longitudinal tumor label mask NIfTI (X x Y x Z x T, T >= 2) or ordered 3D mask NIfTI files on an identical spatial grid",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "reference": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Optional 3D or 4D co-registered anatomical reference MRI/CT matching the mask grid",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "timepoints": {
+          "type": "string",
+          "default": "",
+          "description": "Strictly increasing visit times matching the mask frame count (comma- or space-separated, e.g. 0, 52, 140, 233, 322)"
+        },
+        "timeUnit": {
+          "type": "string",
+          "enum": [
+            "days",
+            "weeks"
+          ],
+          "default": "days",
+          "description": "Unit of the supplied visit timepoints (days or weeks)"
+        },
+        "targetLabels": {
+          "type": "string",
+          "default": "all",
+          "description": "Target label IDs to track (all non-zero labels, or comma-separated positive integers such as 2 or 1,2)"
+        },
+        "minMeasurableMm": {
+          "type": "number",
+          "default": 10,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Minimum baseline measurable lesion diameter in mm (10 mm for clinical RECIST 1.1 / RANO-BM / RANO 2.0; lower for preclinical small-animal tumors)"
+        },
+        "maxTargets": {
+          "type": "number",
+          "default": 5,
+          "minimum": 1,
+          "maximum": 5,
+          "description": "Maximum number of measurable baseline target lesions tracked (up to 5 per RANO-BM / RECIST 1.1 total; 2-3 per RANO 2.0)"
+        }
+      },
+      "artifacts": {
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "visits": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "compartments": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "kinetics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "change_map": {
+          "type": "neuro:label-map",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

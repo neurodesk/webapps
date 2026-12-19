@@ -727,6 +727,16 @@ const REQUIRED_METHODS = {
     '10.1016/j.jocmr.2026.102706',
     '10.1016/j.jneumeth.2016.03.001',
   ],
+  'tumor-kinetics': [
+    '10.1016/j.ejca.2008.10.026',
+    '10.1016/S1470-2045(15)70057-4',
+    '10.1200/JCO.23.01059',
+    '10.1158/0008-5472.CAN-06-3822',
+    '10.1371/journal.pcbi.1003800',
+    '10.1038/bjc.1964.55',
+    '10.1038/s41597-025-06131-0',
+    '10.1016/j.jneumeth.2016.03.001',
+  ],
 };
 
 test('every registered app has app information with packages and cited methods', () => {

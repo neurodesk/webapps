@@ -1,0 +1,981 @@
+{
+  "schemaVersion": 1,
+  "hfDatasetCommit": "722f00b9f4ae6d369cf4597147be3176e5170ea8",
+  "dockerImage": "python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016",
+  "pinnedAssets": {
+    "proteas_p17a_masks_4d.nii.gz": "3b29b7dd3741015d0e77cf5cd8d912d5f0308202e377e0d536f4177cf609bc0b",
+    "proteas_p17a_t1c_baseline.nii.gz": "e8cc2196f4926441b5ad8cb52b1ded7fa03c30b0c20b910451a20062fad8b55d",
+    "proteas_p08_masks_4d.nii.gz": "69a921b612d070d074e3b0d191f92c34775be737f0a585a5d65f7b02e743907e",
+    "proteas_p08_t1c_baseline.nii.gz": "e31dc540924dbe32d21510052328ac98c2ea7b9f4d25b0595754d505dbaff497"
+  },
+  "cases": {
+    "p17a": {
+      "geometry": {
+        "shape": [
+          240,
+          240,
+          155
+        ],
+        "voxelVolumeMm3": 1,
+        "voxelVolumeMl": 0.001,
+        "axialAxis": 2,
+        "inPlaneAxes": [
+          0,
+          1
+        ],
+        "sliceSeparationMm": 1,
+        "inPlaneSpacingsMm": [
+          1,
+          1
+        ],
+        "columnSpacingsMm": [
+          1,
+          1,
+          1
+        ],
+        "obliqueTie": false,
+        "thickSliceWarning": false
+      },
+      "compartments": {
+        "1": [
+          0.723,
+          0.436,
+          2.624,
+          1.633,
+          1.049
+        ],
+        "2": [
+          7.7490000000000006,
+          8.114,
+          13.555,
+          19.5,
+          18.14
+        ],
+        "3": [
+          65.362,
+          44.607,
+          64.212,
+          68.1,
+          57.648
+        ]
+      },
+      "baselineTargetCount": 1,
+      "baselineNonTargetCount": 2,
+      "summary": {
+        "recist1d": {
+          "bestResponseBeforePd": "SD",
+          "finalResponse": "PD",
+          "nadirMm": 32.01562118716424,
+          "nadirDay": 52
+        },
+        "rano2d": {
+          "bestResponseBeforePd": "SD",
+          "finalResponse": "PD",
+          "nadirMm2": 615.9999999999999,
+          "nadirDay": 52
+        },
+        "volumetricTarget": {
+          "bestResponseBeforePd": "SD",
+          "finalResponse": "PD",
+          "nadirMl": 7.603,
+          "nadirDay": 0
+        },
+        "volumetricTotal": {
+          "bestResponseBeforePd": "SD",
+          "finalResponse": "PD",
+          "nadirMl": 7.7490000000000006,
+          "nadirDay": 0
+        }
+      },
+      "visits": [
+        {
+          "day": 0,
+          "totalMaskVolumeMl": 7.7490000000000006,
+          "trackedTargetVolumeMl": 7.603,
+          "sum1dMm": 32.28002478313795,
+          "sum2dMm2": 668.0000000000002,
+          "recistCategory": "Baseline",
+          "rano2dCategory": "Baseline",
+          "volTargetCategory": "Baseline",
+          "volTotalCategory": "Baseline",
+          "newLesionCount": 0,
+          "perTarget": [
+            {
+              "targetId": 1,
+              "status": "tracked",
+              "matchedComponentCount": 1,
+              "coalesced": false,
+              "voxelCount": 7603,
+              "volumeMl": 7.603,
+              "recistL": 32.28002478313795,
+              "ranoL": 31.016124838541646,
+              "ranoW": 21.537184399319983,
+              "ranoProduct": 668.0000000000002,
+              "recistSlice": 19,
+              "ranoSlice": 25
+            }
+          ]
+        },
+        {
+          "day": 52,
+          "totalMaskVolumeMl": 8.114,
+          "trackedTargetVolumeMl": 7.954,
+          "sum1dMm": 32.01562118716424,
+          "sum2dMm2": 615.9999999999999,
+          "recistCategory": "SD",
+          "rano2dCategory": "SD",
+          "volTargetCategory": "SD",
+          "volTotalCategory": "SD",
+          "newLesionCount": 0,
+          "perTarget": [
+            {
+              "targetId": 1,
+              "status": "tracked",
+              "matchedComponentCount": 1,
+              "coalesced": false,
+              "voxelCount": 7954,
+              "volumeMl": 7.954,
+              "recistL": 32.01562118716424,
+              "ranoL": 30.463092423455635,
+              "ranoW": 20.22119066039727,
+              "ranoProduct": 615.9999999999999,
+              "recistSlice": 32,
+              "ranoSlice": 29
+            }
+          ]
+        },
+        {
+          "day": 140,
+          "totalMaskVolumeMl": 13.555,
+          "trackedTargetVolumeMl": 13.385,
+          "sum1dMm": 38.600518131237564,
+          "sum2dMm2": 995.9999999999994,
+          "recistCategory": "PD",
+          "rano2dCategory": "PD",
+          "volTargetCategory": "PD",
+          "volTotalCategory": "PD",
+          "newLesionCount": 0,
+          "perTarget": [
+            {
+              "targetId": 1,
+              "status": "tracked",
+              "matchedComponentCount": 1,
+              "coalesced": false,
+              "voxelCount": 13385,
+              "volumeMl": 13.385,
+              "recistL": 38.600518131237564,
+              "ranoL": 36.124783736376884,
+              "ranoW": 27.571099311441657,
+              "ranoProduct": 995.9999999999994,
+              "recistSlice": 32,
+              "ranoSlice": 28
+            }
+          ]
+        },
+        {
+          "day": 233,
+          "totalMaskVolumeMl": 19.5,
+          "trackedTargetVolumeMl": 19.5,
+          "sum1dMm": 39.698866482558415,
+          "sum2dMm2": 1383.9999999999995,
+          "recistCategory": "PD",
+          "rano2dCategory": "PD",
+          "volTargetCategory": "PD",
+          "volTotalCategory": "PD",
+          "newLesionCount": 0,
+          "perTarget": [
+            {
+              "targetId": 1,
+              "status": "tracked",
+              "matchedComponentCount": 1,
+              "coalesced": false,
+              "voxelCount": 19500,
+              "volumeMl": 19.5,
+              "recistL": 39.698866482558415,
+              "ranoL": 38.2099463490856,
+              "ranoW": 36.22093544324278,
+              "ranoProduct": 1383.9999999999995,
+              "recistSlice": 31,
+              "ranoSlice": 25
+            }
+          ]
+        },
+        {
+          "day": 322,
+          "totalMaskVolumeMl": 18.14,
+          "trackedTargetVolumeMl": 17.978,
+          "sum1dMm": 40.44749683231337,
+          "sum2dMm2": 1227,
+          "recistCategory": "PD",
+          "rano2dCategory": "PD",
+          "volTargetCategory": "PD",
+          "volTotalCategory": "PD",
+          "newLesionCount": 0,
+          "perTarget": [
+            {
+              "targetId": 1,
+              "status": "tracked",
+              "matchedComponentCount": 1,
+              "coalesced": false,
+              "voxelCount": 17978,
+              "volumeMl": 17.978,
+              "recistL": 40.44749683231337,
+              "ranoL": 38.3275357934736,
+              "ranoW": 32.01353738501845,
+              "ranoProduct": 1227,
+              "recistSlice": 22,
+              "ranoSlice": 26
+            }
+          ]
+        }
+      ],
+      "kinetics": {
+        "nonMonotonic": true,
+        "endpoint": {
+          "totalDays": 322,
+          "sgrPerDay": 0.002641477148773843,
+          "sgrPctPerDay": 0.26414771487738425,
+          "vdtDays": 262.4089255823015,
+          "halvingTimeDays": null
+        },
+        "intervals": [
+          {
+            "fromVisit": 0,
+            "toVisit": 1,
+            "fromDay": 0,
+            "toDay": 52,
+            "dtDays": 52,
+            "fromVolumeMl": 7.7490000000000006,
+            "toVolumeMl": 8.114,
+            "sgrPerDay": 0.0008851377308161981,
+            "sgrPctPerDay": 0.08851377308161981,
+            "vdtDays": 783.0952815905661,
+            "halvingTimeDays": null
+          },
+          {
+            "fromVisit": 1,
+            "toVisit": 2,
+            "fromDay": 52,
+            "toDay": 140,
+            "dtDays": 88,
+            "fromVolumeMl": 8.114,
+            "toVolumeMl": 13.555,
+            "sgrPerDay": 0.005831414979163333,
+            "sgrPctPerDay": 0.5831414979163333,
+            "vdtDays": 118.86432075862918,
+            "halvingTimeDays": null
+          },
+          {
+            "fromVisit": 2,
+            "toVisit": 3,
+            "fromDay": 140,
+            "toDay": 233,
+            "dtDays": 93,
+            "fromVolumeMl": 13.555,
+            "toVolumeMl": 19.5,
+            "sgrPerDay": 0.003910311641065293,
+            "sgrPctPerDay": 0.3910311641065293,
+            "vdtDays": 177.26136538087025,
+            "halvingTimeDays": null
+          },
+          {
+            "fromVisit": 3,
+            "toVisit": 4,
+            "fromDay": 233,
+            "toDay": 322,
+            "dtDays": 89,
+            "fromVolumeMl": 19.5,
+            "toVolumeMl": 18.14,
+            "sgrPerDay": -0.0008123036054237143,
+            "sgrPctPerDay": -0.08123036054237143,
+            "vdtDays": -853.3104813666134,
+            "halvingTimeDays": 853.3104813666134
+          }
+        ],
+        "modelSelection": {
+          "criterion": "BIC",
+          "selectedModel": "logistic",
+          "runnerUpModel": "gompertz",
+          "deltaBic": 0.8476797712630599,
+          "weakModelEvidence": true
+        },
+        "models": {
+          "exponential": {
+            "eligible": true,
+            "converged": true,
+            "identifiable": true,
+            "boundHit": false,
+            "params": {
+              "v0Ml": 8.643839037733919,
+              "ratePerDay": 0.0026465702643468244,
+              "sgrPctPerDay": 0.2646570264346824,
+              "vdtDays": 261.90394031764527,
+              "halvingTimeDays": null
+            },
+            "sse": 21.8062270468049,
+            "rmse": 2.0883595019442844,
+            "r2": 0.8176379299060346,
+            "r2Adj": 0.7568505732080462,
+            "aic": 13.363788304606057,
+            "bic": 12.19210204190836,
+            "aicc": 37.36378830460606
+          },
+          "gompertz": {
+            "eligible": true,
+            "converged": true,
+            "identifiable": true,
+            "boundHit": false,
+            "params": {
+              "v0Ml": 6.597443185948718,
+              "carryingCapacityMl": 21.775250981239274,
+              "betaPerDay": 0.007171888900467507,
+              "initialSgrPctPerDay": 0.856389423493352,
+              "inflectionVolumeMl": 8.010667162346206,
+              "inflectionDay": 24.7335058115601
+            },
+            "sse": 9.561143568205404,
+            "rmse": 1.3828335813253454,
+            "r2": 0.9200416500378035,
+            "r2Adj": 0.840083300075607,
+            "aic": 11.241347137902315,
+            "bic": 9.679098787638717,
+            "aicc": null
+          },
+          "logistic": {
+            "eligible": true,
+            "converged": true,
+            "identifiable": true,
+            "boundHit": false,
+            "params": {
+              "v0Ml": 6.5476733942753444,
+              "carryingCapacityMl": 20.382037993275702,
+              "ratePerDay": 0.01115647847103705,
+              "inflectionVolumeMl": 10.191018996637851,
+              "inflectionDay": 67.0503606932805
+            },
+            "sse": 8.070144482377724,
+            "rmse": 1.270444369689419,
+            "r2": 0.9325106424598367,
+            "r2Adj": 0.8650212849196734,
+            "aic": 10.393667366639256,
+            "bic": 8.831419016375657,
+            "aicc": null
+          }
+        }
+      },
+      "spatial": {
+        "baselineVolumeMl": 7.7490000000000006,
+        "finalVolumeMl": 18.14,
+        "persistentVolumeMl": 6.617,
+        "expandedVolumeMl": 11.523,
+        "regressedVolumeMl": 1.1320000000000001,
+        "netVolumeChangeMl": 10.391,
+        "netVolumeChangePct": 134.09472189959993,
+        "persistentVoxels": 6617,
+        "expandedVoxels": 11523,
+        "regressedVoxels": 1132,
+        "dice": 0.5111823554405346,
+        "jaccard": 0.3433478621834786,
+        "baselineCentroidMm": [
+          -134.53452058330106,
+          74.4080526519551,
+          20.955478126209833
+        ],
+        "finalCentroidMm": [
+          -131.9869349503859,
+          73.73599779492832,
+          23.499779492833518
+        ],
+        "centroidShiftMm": 3.6626929617553583,
+        "changeMapSha256": "c46a6b4d452d4af001110023656104b962180d1d31c92cdb3b89822c4fc83b35"
+      },
+      "warnings": [
+        "One or more target lesions have a hollow/ring cross-section (longest diameter midpoint outside the enhancing label); 2D diameters measure the outer enhancing envelope across the central cavity.",
+        "One or more unassigned follow-up components were smaller than the 10.0 mm measurability floor and were not classified as measurable new-lesion PD.",
+        "Volume trajectory is non-monotonic (contains both growth and shrinkage intervals); whole-course exponential rates summarize net trend and should be interpreted alongside per-interval SGR.",
+        "Model preference between logistic and gompertz is weak (\u0394BIC = 0.85 < 2.0); do not over-interpret biological growth-law selection."
+      ]
+    },
+    "p08": {
+      "geometry": {
+        "shape": [
+          240,
+          240,
+          155
+        ],
+        "voxelVolumeMm3": 1,
+        "voxelVolumeMl": 0.001,
+        "axialAxis": 2,
+        "inPlaneAxes": [
+          0,
+          1
+        ],
+        "sliceSeparationMm": 1,
+        "inPlaneSpacingsMm": [
+          1,
+          1
+        ],
+        "columnSpacingsMm": [
+          1,
+          1,
+          1
+        ],
+        "obliqueTie": false,
+        "thickSliceWarning": false
+      },
+      "compartments": {
+        "1": [
+          3.4330000000000003,
+          3.556,
+          1.826,
+          1.618,
+          0
+        ],
+        "2": [
+          14.261000000000001,
+          17.019000000000002,
+          5.472,
+          2.641,
+          1.524
+        ],
+        "3": [
+          8.196,
+          16.256,
+          119.455,
+          16.527,
+          21.684
+        ]
+      },
+      "baselineTargetCount": 3,
+      "baselineNonTargetCount": 0,
+      "summary": {
+        "recist1d": {
+          "bestResponseBeforePd": "PR",
+          "finalResponse": "PR",
+          "nadirMm": 24.709097815841773,
+          "nadirDay": 329
+        },
+        "rano2d": {
+          "bestResponseBeforePd": "PR",
+          "finalResponse": "PR",
+          "nadirMm2": 230.99999999999983,
+          "nadirDay": 329
+        },
+        "volumetricTarget": {
+          "bestResponseBeforePd": "PR",
+          "finalResponse": "PR",
+          "nadirMl": 1.524,
+          "nadirDay": 329
+        },
+        "volumetricTotal": {
+          "bestResponseBeforePd": "PR",
+          "finalResponse": "PR",
+          "nadirMl": 1.524,
+          "nadirDay": 329
+        }
+      },
+      "visits": [
+        {
+          "day": 0,
+          "totalMaskVolumeMl": 14.261000000000001,
+          "trackedTargetVolumeMl": 14.261000000000001,
+          "sum1dMm": 74.44669888315565,
+          "sum2dMm2": 1511,
+          "recistCategory": "Baseline",
+          "rano2dCategory": "Baseline",
+          "volTargetCategory": "Baseline",
+          "volTotalCategory": "Baseline",
+          "newLesionCount": 0,
+          "perTarget": [
+            {
+              "targetId": 1,
+              "status": "tracked",
+              "matchedComponentCount": 1,
+              "coalesced": false,
+              "voxelCount": 11540,
+              "volumeMl": 11.540000000000001,
+              "recistL": 43.56604182158393,
+              "ranoL": 43.56604182158393,
+              "ranoW": 25.54742073099206,
+              "ranoProduct": 1113.0000000000002,
+              "recistSlice": 74,
+              "ranoSlice": 74
+            },
+            {
+              "targetId": 2,
+              "status": "tracked",
+              "matchedComponentCount": 1,
+              "coalesced": false,
+              "voxelCount": 2365,
+              "volumeMl": 2.365,
+              "recistL": 17.46424919657298,
+              "ranoL": 17.08800749063506,
+              "ranoW": 15.21534913549695,
+              "ranoProduct": 259.9999999999996,
+              "recistSlice": 93,
+              "ranoSlice": 94
+            },
+            {
+              "targetId": 3,
+              "status": "tracked",
+              "matchedComponentCount": 1,
+              "coalesced": false,
+              "voxelCount": 356,
+              "volumeMl": 0.356,
+              "recistL": 13.416407864998739,
+              "ranoL": 13.416407864998739,
+              "ranoW": 10.285912696499054,
+              "ranoProduct": 138.00000000000028,
+              "recistSlice": 78,
+              "ranoSlice": 78
+            }
+          ]
+        },
+        {
+          "day": 48,
+          "totalMaskVolumeMl": 17.019000000000002,
+          "trackedTargetVolumeMl": 17.019,
+          "sum1dMm": 73.10358514604498,
+          "sum2dMm2": 1412,
+          "recistCategory": "SD",
+          "rano2dCategory": "SD",
+          "volTargetCategory": "SD",
+          "volTotalCategory": "SD",
+          "newLesionCount": 0,
+          "perTarget": [
+            {
+              "targetId": 1,
+              "status": "tracked",
+              "matchedComponentCount": 1,
+              "coalesced": false,
+              "voxelCount": 11049,
+              "volumeMl": 11.049,
+              "recistL": 38.600518131237564,
+              "ranoL": 38.27531841800928,
+              "ranoW": 21.92013116225924,
+              "ranoProduct": 839.0000000000001,
+              "recistSlice": 70,
+              "ranoSlice": 69
+            },
+            {
+              "targetId": 2,
+              "status": "tracked",
+              "matchedComponentCount": 1,
+              "coalesced": false,
+              "voxelCount": 5738,
+              "volumeMl": 5.738,
+              "recistL": 24.20743687382041,
+              "ranoL": 23.769728648009426,
+              "ranoW": 20.235822087951377,
+              "ranoProduct": 480.9999999999998,
+              "recistSlice": 83,
+              "ranoSlice": 84
+            },
+            {
+              "targetId": 3,
+              "status": "tracked",
+              "matchedComponentCount": 1,
+              "coalesced": false,
+              "voxelCount": 232,
+              "volumeMl": 0.232,
+              "recistL": 10.295630140987,
+              "ranoL": 10.295630140987,
+              "ranoW": 8.935829933686833,
+              "ranoProduct": 92.00000000000003,
+              "recistSlice": 77,
+              "ranoSlice": 77
+            }
+          ]
+        },
+        {
+          "day": 105,
+          "totalMaskVolumeMl": 5.472,
+          "trackedTargetVolumeMl": 5.472,
+          "sum1dMm": 54.87384739260432,
+          "sum2dMm2": 828.0000000000008,
+          "recistCategory": "SD",
+          "rano2dCategory": "SD",
+          "volTargetCategory": "SD",
+          "volTotalCategory": "SD",
+          "newLesionCount": 0,
+          "perTarget": [
+            {
+              "targetId": 1,
+              "status": "tracked",
+              "matchedComponentCount": 1,
+              "coalesced": false,
+              "voxelCount": 1123,
+              "volumeMl": 1.123,
+              "recistL": 22.20360331117452,
+              "ranoL": 21.400934559032695,
+              "ranoW": 14.999344963863535,
+              "ranoProduct": 321.00000000000017,
+              "recistSlice": 69,
+              "ranoSlice": 70
+            },
+            {
+              "targetId": 2,
+              "status": "tracked",
+              "matchedComponentCount": 1,
+              "coalesced": false,
+              "voxelCount": 4142,
+              "volumeMl": 4.142,
+              "recistL": 22.47220505424423,
+              "ranoL": 21.95449840010015,
+              "ranoW": 19.72260955859622,
+              "ranoProduct": 433.00000000000057,
+              "recistSlice": 85,
+              "ranoSlice": 86
+            },
+            {
+              "targetId": 3,
+              "status": "tracked",
+              "matchedComponentCount": 1,
+              "coalesced": false,
+              "voxelCount": 207,
+              "volumeMl": 0.20700000000000002,
+              "recistL": 10.198039027185569,
+              "ranoL": 10.198039027185569,
+              "ranoW": 7.2562970001128235,
+              "ranoProduct": 74.00000000000014,
+              "recistSlice": 73,
+              "ranoSlice": 73
+            }
+          ]
+        },
+        {
+          "day": 193,
+          "totalMaskVolumeMl": 2.641,
+          "trackedTargetVolumeMl": 2.641,
+          "sum1dMm": 33.55395652717846,
+          "sum2dMm2": 494.00000000000034,
+          "recistCategory": "PR",
+          "rano2dCategory": "PR",
+          "volTargetCategory": "PR",
+          "volTotalCategory": "PR",
+          "newLesionCount": 0,
+          "perTarget": [
+            {
+              "targetId": 1,
+              "status": "resolved",
+              "matchedComponentCount": 0,
+              "coalesced": false,
+              "voxelCount": 0,
+              "volumeMl": 0,
+              "recistL": 0,
+              "ranoL": 0,
+              "ranoW": 0,
+              "ranoProduct": 0,
+              "recistSlice": null,
+              "ranoSlice": null
+            },
+            {
+              "targetId": 2,
+              "status": "tracked",
+              "matchedComponentCount": 1,
+              "coalesced": false,
+              "voxelCount": 2384,
+              "volumeMl": 2.384,
+              "recistL": 21.470910553583888,
+              "ranoL": 21.470910553583888,
+              "ranoW": 17.465491231223353,
+              "ranoProduct": 375.00000000000034,
+              "recistSlice": 90,
+              "ranoSlice": 90
+            },
+            {
+              "targetId": 3,
+              "status": "tracked",
+              "matchedComponentCount": 1,
+              "coalesced": false,
+              "voxelCount": 257,
+              "volumeMl": 0.257,
+              "recistL": 12.083045973594572,
+              "ranoL": 12.083045973594572,
+              "ranoW": 9.848510074368178,
+              "ranoProduct": 119,
+              "recistSlice": 76,
+              "ranoSlice": 76
+            }
+          ]
+        },
+        {
+          "day": 329,
+          "totalMaskVolumeMl": 1.524,
+          "trackedTargetVolumeMl": 1.524,
+          "sum1dMm": 24.709097815841773,
+          "sum2dMm2": 230.99999999999983,
+          "recistCategory": "PR",
+          "rano2dCategory": "PR",
+          "volTargetCategory": "PR",
+          "volTotalCategory": "PR",
+          "newLesionCount": 0,
+          "perTarget": [
+            {
+              "targetId": 1,
+              "status": "resolved",
+              "matchedComponentCount": 0,
+              "coalesced": false,
+              "voxelCount": 0,
+              "volumeMl": 0,
+              "recistL": 0,
+              "ranoL": 0,
+              "ranoW": 0,
+              "ranoProduct": 0,
+              "recistSlice": null,
+              "ranoSlice": null
+            },
+            {
+              "targetId": 2,
+              "status": "tracked",
+              "matchedComponentCount": 1,
+              "coalesced": false,
+              "voxelCount": 817,
+              "volumeMl": 0.8170000000000001,
+              "recistL": 10.816653826391969,
+              "ranoL": 10.816653826391969,
+              "ranoW": 9.984603532054123,
+              "ranoProduct": 108,
+              "recistSlice": 90,
+              "ranoSlice": 92
+            },
+            {
+              "targetId": 3,
+              "status": "tracked",
+              "matchedComponentCount": 1,
+              "coalesced": false,
+              "voxelCount": 707,
+              "volumeMl": 0.707,
+              "recistL": 13.892443989449804,
+              "ranoL": 13.341664064126334,
+              "ranoW": 9.219239774649083,
+              "ranoProduct": 122.99999999999983,
+              "recistSlice": 76,
+              "ranoSlice": 79
+            }
+          ]
+        }
+      ],
+      "kinetics": {
+        "nonMonotonic": true,
+        "endpoint": {
+          "totalDays": 329,
+          "sgrPerDay": -0.006796930338875914,
+          "sgrPctPerDay": -0.6796930338875914,
+          "vdtDays": -101.97944454357597,
+          "halvingTimeDays": 101.97944454357597
+        },
+        "intervals": [
+          {
+            "fromVisit": 0,
+            "toVisit": 1,
+            "fromDay": 0,
+            "toDay": 48,
+            "dtDays": 48,
+            "fromVolumeMl": 14.261000000000001,
+            "toVolumeMl": 17.019000000000002,
+            "sgrPerDay": 0.0036833714220397885,
+            "sgrPctPerDay": 0.36833714220397884,
+            "vdtDays": 188.18280893760428,
+            "halvingTimeDays": null
+          },
+          {
+            "fromVisit": 1,
+            "toVisit": 2,
+            "fromDay": 48,
+            "toDay": 105,
+            "dtDays": 57,
+            "fromVolumeMl": 17.019000000000002,
+            "toVolumeMl": 5.472,
+            "sgrPerDay": -0.019906775205127906,
+            "sgrPctPerDay": -1.9906775205127907,
+            "vdtDays": -34.81966181952933,
+            "halvingTimeDays": 34.81966181952933
+          },
+          {
+            "fromVisit": 2,
+            "toVisit": 3,
+            "fromDay": 105,
+            "toDay": 193,
+            "dtDays": 88,
+            "fromVolumeMl": 5.472,
+            "toVolumeMl": 2.641,
+            "sgrPerDay": -0.008278256215968798,
+            "sgrPctPerDay": -0.8278256215968798,
+            "vdtDays": -83.73106152753051,
+            "halvingTimeDays": 83.73106152753051
+          },
+          {
+            "fromVisit": 3,
+            "toVisit": 4,
+            "fromDay": 193,
+            "toDay": 329,
+            "dtDays": 136,
+            "fromVolumeMl": 2.641,
+            "toVolumeMl": 1.524,
+            "sgrPerDay": -0.004042788059195152,
+            "sgrPctPerDay": -0.40427880591951515,
+            "vdtDays": -171.45276240326552,
+            "halvingTimeDays": 171.45276240326552
+          }
+        ],
+        "modelSelection": {
+          "criterion": "BIC",
+          "selectedModel": "exponential",
+          "runnerUpModel": null,
+          "deltaBic": null,
+          "weakModelEvidence": false
+        },
+        "models": {
+          "exponential": {
+            "eligible": true,
+            "converged": true,
+            "identifiable": true,
+            "boundHit": false,
+            "params": {
+              "v0Ml": 16.592878013471015,
+              "ratePerDay": -0.007260631406281739,
+              "sgrPctPerDay": -0.7260631406281739,
+              "vdtDays": -95.46651548242065,
+              "halvingTimeDays": 95.46651548242065
+            },
+            "sse": 40.860954566465985,
+            "rmse": 2.858704411668544,
+            "r2": 0.7930279212788409,
+            "r2Adj": 0.724037228371788,
+            "aic": 16.503685192818473,
+            "bic": 15.331998930120776,
+            "aicc": 40.50368519281847
+          },
+          "gompertz": {
+            "eligible": false
+          },
+          "logistic": {
+            "eligible": false
+          }
+        }
+      },
+      "spatial": {
+        "baselineVolumeMl": 14.261000000000001,
+        "finalVolumeMl": 1.524,
+        "persistentVolumeMl": 0.554,
+        "expandedVolumeMl": 0.97,
+        "regressedVolumeMl": 13.707,
+        "netVolumeChangeMl": -12.737000000000002,
+        "netVolumeChangePct": -89.3135123764112,
+        "persistentVoxels": 554,
+        "expandedVoxels": 970,
+        "regressedVoxels": 13707,
+        "dice": 0.07019322141273361,
+        "jaccard": 0.03637318626485457,
+        "baselineCentroidMm": [
+          -79.83914171516724,
+          147.0390575695954,
+          78.32718603183507
+        ],
+        "finalCentroidMm": [
+          -92.86154855643045,
+          88.1975065616798,
+          84.64960629921259
+        ],
+        "centroidShiftMm": 60.59607415496369,
+        "changeMapSha256": "3b4574faa37eee0659c079caf61a7c5b4f4edcd249a96738a26f6a0e8fc216a8"
+      },
+      "warnings": [
+        "One or more target lesions have a hollow/ring cross-section (longest diameter midpoint outside the enhancing label); 2D diameters measure the outer enhancing envelope across the central cavity.",
+        "Volume trajectory is non-monotonic (contains both growth and shrinkage intervals); whole-course exponential rates summarize net trend and should be interpreted alongside per-interval SGR."
+      ]
+    }
+  },
+  "gate2": {
+    "expExact": {
+      "params": {
+        "v0Ml": 2,
+        "ratePerDay": 0.02,
+        "sgrPctPerDay": 2,
+        "vdtDays": 34.657359027997266,
+        "halvingTimeDays": null
+      },
+      "r2": 1
+    },
+    "gompExact": {
+      "params": {
+        "v0Ml": 1,
+        "carryingCapacityMl": 20,
+        "betaPerDay": 0.04,
+        "initialSgrPctPerDay": 11.982929094215963,
+        "inflectionVolumeMl": 7.357588823428847,
+        "inflectionDay": 27.42971750912372
+      },
+      "selected": "gompertz"
+    },
+    "logExact": {
+      "params": {
+        "v0Ml": 1,
+        "carryingCapacityMl": 20,
+        "ratePerDay": 0.06,
+        "inflectionVolumeMl": 10,
+        "inflectionDay": 49.07398298610734
+      },
+      "selected": "logistic"
+    },
+    "decExact": {
+      "params": {
+        "v0Ml": 10,
+        "ratePerDay": -0.03,
+        "sgrPctPerDay": -3,
+        "vdtDays": -23.104906018664845,
+        "halvingTimeDays": 23.104906018664845
+      },
+      "gompEligible": false
+    },
+    "degenExp": {
+      "identifiable": false,
+      "boundHit": true
+    },
+    "perturbedLog": {
+      "cond": 2924636.58722549,
+      "illCond": true
+    },
+    "roundNeg65": "PR",
+    "sixPersistentLesions": {
+      "baselineTargets": 5,
+      "baselineNonTargets": 1,
+      "newLesionsAtFu": 0,
+      "recistAtFu": "SD"
+    },
+    "residualNonCr": [
+      "PR",
+      "PR",
+      "CR"
+    ],
+    "splitCoalesceNew": {
+      "splitEventsV1": 1,
+      "sum1dV1": 43.4817616135706,
+      "coalesceEventsV2": 1,
+      "newLesionsV2": 1,
+      "recistV2": "PD"
+    }
+  },
+  "gate3": {
+    "reindexing48": {
+      "maxVolDiff48": 0,
+      "maxLDiff48": 0,
+      "maxPDiff48": 9.094947017729282e-13,
+      "maxShiftDiff48": 0
+    },
+    "rigid30": {
+      "volDiff": 0,
+      "lDiff": 0,
+      "pDiff": 0,
+      "shiftDiff": 3.552713678800501e-15,
+      "unitEquivMaxDiff": 0
+    },
+    "anisoSheared": {
+      "sliceSeparationMm": 1,
+      "volumeMl": 7.603,
+      "recistL": 62.16309194369276,
+      "ranoProduct": 580.0000000000006
+    }
+  }
+}

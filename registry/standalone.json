@@ -6487,6 +6487,13 @@
       "assets": [],
       "downloads": [],
       "containers": []
+    },
+    "tumor-kinetics": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
     }
   },
   "scanners": {

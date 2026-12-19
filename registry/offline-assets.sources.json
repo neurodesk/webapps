@@ -15153,6 +15153,32 @@
         "bytes": 4648,
         "kind": "example"
       }
+    ],
+    "tumor-kinetics": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/722f00b9f4ae6d369cf4597147be3176e5170ea8/tumor-kinetics/proteas_p17a_masks_4d.nii.gz",
+        "sha256": "3b29b7dd3741015d0e77cf5cd8d912d5f0308202e377e0d536f4177cf609bc0b",
+        "bytes": 86750,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/722f00b9f4ae6d369cf4597147be3176e5170ea8/tumor-kinetics/proteas_p17a_t1c_baseline.nii.gz",
+        "sha256": "e8cc2196f4926441b5ad8cb52b1ded7fa03c30b0c20b910451a20062fad8b55d",
+        "bytes": 1932601,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/722f00b9f4ae6d369cf4597147be3176e5170ea8/tumor-kinetics/proteas_p08_masks_4d.nii.gz",
+        "sha256": "69a921b612d070d074e3b0d191f92c34775be737f0a585a5d65f7b02e743907e",
+        "bytes": 78273,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/722f00b9f4ae6d369cf4597147be3176e5170ea8/tumor-kinetics/proteas_p08_t1c_baseline.nii.gz",
+        "sha256": "e31dc540924dbe32d21510052328ac98c2ea7b9f4d25b0595754d505dbaff497",
+        "bytes": 1989688,
+        "kind": "example"
+      }
     ]
   },
   "exclusions": [],
