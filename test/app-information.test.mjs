@@ -650,6 +650,14 @@ const REQUIRED_METHODS = {
     '10.1038/sdata.2018.294',
     '10.1038/s41598-022-05868-7',
   ],
+  'cartilage-t1rho': [
+    '10.1002/mrm.1910380602',
+    '10.1016/j.joca.2007.01.011',
+    '10.1148/radiology.205.2.9356643',
+    '10.4086/toc.2012.v008a019',
+    '10.21105/joss.02343',
+    '10.1002/mrm.30206',
+  ],
 };
 
 test('every registered app has app information with packages and cited methods', () => {

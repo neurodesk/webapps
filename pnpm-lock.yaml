@@ -750,6 +750,28 @@ importers:
         specifier: ^5.0.0
         version: 5.4.21(@types/node@24.13.3)(lightningcss@1.32.0)
 
+  apps/cartilage-t1rho:
+    dependencies:
+      '@neurodesk/analysis-workspace':
+        specifier: workspace:*
+        version: link:../../packages/analysis-workspace
+      '@neurodesk/cartilage-t1rho':
+        specifier: workspace:*
+        version: link:../../packages/cartilage-t1rho
+      '@neurodesk/runtime-support':
+        specifier: workspace:*
+        version: link:../../packages/runtime-support
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.4.3
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
   apps/cbct-ceph:
     dependencies:
       '@neurodesk/dental-core':
@@ -5326,6 +5348,8 @@ importers:
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../components
+
+  packages/cartilage-t1rho: {}
 
   packages/cellpose:
     dependencies:

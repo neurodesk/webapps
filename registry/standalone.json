@@ -6198,6 +6198,13 @@
       "assets": [],
       "downloads": [],
       "containers": []
+    },
+    "cartilage-t1rho": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
     }
   },
   "scanners": {

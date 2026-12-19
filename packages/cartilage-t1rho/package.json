@@ -1,0 +1,14 @@
+{
+  "name": "@neurodesk/cartilage-t1rho",
+  "version": "0.1.20261219",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "lint": "node ../../scripts/lint.mjs --workspace"
+  }
+}

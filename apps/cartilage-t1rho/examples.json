@@ -1,0 +1,70 @@
+[
+  {
+    "id": "human-femoral-cartilage-t1rho-500hz",
+    "label": "Human femoral cartilage T1rho (500 Hz, 9.4 T)",
+    "license": "CC-BY-4.0",
+    "description": "Intact ex-vivo human femoral condyle osteochondral cartilage plugs (BK04 R2 1 & BK04 R2 2; Pala & Paajanen et al., Magnetic Resonance in Medicine 2024, doi:10.1002/mrm.30206, Zenodo 10533668, CC BY 4.0): 192 × 192 × 1 × 7 float32 magnitude CW-T1rho radial bSSFP at 500 Hz spin-lock amplitude (TSL = 0, 4, 8, 16, 32, 64, 128 ms; 0.0729 × 0.0729 × 1.0 mm) paired with the two-plug cartilage ROI mask.",
+    "expectedResult": "Across 1,404 retained cartilage voxels (100% at R² ≥ 0.7, mono-exponential NLLS), pooled median T1rho is 77.54 ms (mean 74.78 ± 21.47 ms, median R² = 0.9792), with ROI 1 (418 vox) median 82.02 ms and ROI 2 (986 vox) median 73.67 ms — matching DOSMA v0.1.2 within 0.001 ms median and Pala et al.'s complex CS reference (77.11 ms) within 0.43 ms.",
+    "files": [
+      {
+        "role": "image",
+        "name": "human_femoral_cartilage_t1rho_500hz.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/10761b770b5f185e5c495c1f079642bd023feefe/cartilage-t1rho/human_femoral_cartilage_t1rho_500hz.nii.gz",
+        "sha256": "3e0a80a3b3591fab111bcc07a4ec8da1731aebb13b989591dcceabdaa77df584",
+        "bytes": 930368
+      },
+      {
+        "role": "mask",
+        "name": "human_femoral_cartilage_mask.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/10761b770b5f185e5c495c1f079642bd023feefe/cartilage-t1rho/human_femoral_cartilage_mask.nii.gz",
+        "sha256": "910ae6bae79596427f15f48c9af46e20a01866975493f946a09e9564d5e57047",
+        "bytes": 241
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "contrast": "t1rho",
+        "timesMs": "0, 4, 8, 16, 32, 64, 128",
+        "model": "mono_nls",
+        "dropFirstEcho": "no",
+        "r2Threshold": 0.7,
+        "minTimeMs": 1,
+        "maxTimeMs": 250
+      }
+    }
+  },
+  {
+    "id": "human-tibial-cartilage-t1rho-200hz",
+    "label": "Human tibial cartilage T1rho (200 Hz, 9.4 T)",
+    "license": "CC-BY-4.0",
+    "description": "Paired ex-vivo human tibial plateau osteochondral cartilage plugs (BK04 R6 8 spontaneous OA & BK04 R6 13 intact; Pala & Paajanen et al., Magnetic Resonance in Medicine 2024, doi:10.1002/mrm.30206, Zenodo 10533668, CC BY 4.0): 192 × 192 × 1 × 7 float32 magnitude CW-T1rho at 200 Hz spin-lock amplitude (TSL = 0, 4, 8, 16, 32, 64, 128 ms), paired with the two-plug cartilage ROI mask.",
+    "expectedResult": "Across 1,750 of 1,789 retained cartilage voxels (97.8% at R² ≥ 0.7, mono-exponential NLLS), pooled median T1rho at 200 Hz is 57.33 ms (ROI 1 median 56.99 ms, ROI 2 median 57.44 ms), matching DOSMA v0.1.2 within 0.002 ms median.",
+    "files": [
+      {
+        "role": "image",
+        "name": "human_tibial_cartilage_t1rho_200hz.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/10761b770b5f185e5c495c1f079642bd023feefe/cartilage-t1rho/human_tibial_cartilage_t1rho_200hz.nii.gz",
+        "sha256": "817aeff843d5e0bd21aa52347169a1d16b37d00f02d7c447433023d560add659",
+        "bytes": 930072
+      },
+      {
+        "role": "mask",
+        "name": "human_tibial_cartilage_mask.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/10761b770b5f185e5c495c1f079642bd023feefe/cartilage-t1rho/human_tibial_cartilage_mask.nii.gz",
+        "sha256": "e3a8b01bc557cc35a33ec2e7d88eb52b3ebd54b6b05bac4b42a82adb501f47a7",
+        "bytes": 226
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "contrast": "t1rho",
+        "timesMs": "0, 4, 8, 16, 32, 64, 128",
+        "model": "mono_nls",
+        "dropFirstEcho": "no",
+        "r2Threshold": 0.7,
+        "minTimeMs": 1,
+        "maxTimeMs": 250
+      }
+    }
+  }
+]

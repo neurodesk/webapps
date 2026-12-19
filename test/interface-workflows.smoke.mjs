@@ -1881,6 +1881,24 @@ try {
     await page.locator('#taskSection > summary').tap();
     await expect(page.locator('#hyperHu')).toHaveValue('-850');
   });
+  await check('cartilage-t1rho', async (page) => {
+    await expect(page.locator('#statusText')).toHaveText('Drag and drop files', { timeout: 60000 });
+    await expect(page.locator('#technicalLog')).toHaveClass(/collapsed/);
+    await expect(page.locator('#runButton')).toBeDisabled();
+    const advanced = page.locator('#advancedSettings > summary');
+    await expect(page.locator('#r2Threshold')).toBeHidden();
+    await advanced.tap();
+    await page.locator('#r2Threshold').fill('0.85');
+    await advanced.tap();
+    await expect(page.locator('#r2Threshold')).toBeHidden();
+    await advanced.tap();
+    await expect(page.locator('#r2Threshold')).toHaveValue('0.85');
+    await page.locator('#timesMs').fill('0, 10, 20, 40, 80');
+    await page.locator('#taskSection > summary').tap();
+    await expect(page.locator('#timesMs')).toBeHidden();
+    await page.locator('#taskSection > summary').tap();
+    await expect(page.locator('#timesMs')).toHaveValue('0, 10, 20, 40, 80');
+  });
 } finally { await browser.close(); await site.close(); }
 if (failures.length) throw new Error(failures.join('\n'));
 requireChecked(checked, selection, 'Interface workflows');
