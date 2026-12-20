@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/tumour-report",
-  "version": "0.2.20261219",
+  "version": "0.2.20261220",
   "description": "Raidionics brain tumour segmentation and standardized anatomical characterization for browsers and Node.js",
   "type": "module",
   "license": "Apache-2.0",

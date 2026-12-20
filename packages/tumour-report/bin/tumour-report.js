@@ -165,15 +165,14 @@ try {
       onProgress: (text) => console.error(text),
     });
     if (values.report) {
+      const { outputNames } = await import('../src/results.js');
+      const roleByName = new Map(
+        Object.entries(outputNames(report.caseLabel)).map(([role, fileName]) => [fileName, role]),
+      );
       const artifacts = [];
       for (const name of report.files) {
-        const path = join(report.output, name);
-        if (name.endsWith('_tumour-mask.nii.gz')) artifacts.push({ role: 'tumourMask', path });
-        else if (name.endsWith('_brain-mask.nii.gz')) artifacts.push({ role: 'brainMask', path });
-        else if (name.endsWith('_tumour-mask-mni.nii.gz')) artifacts.push({ role: 'tumourMaskMni', path });
-        else if (name.endsWith('_report.json')) artifacts.push({ role: 'reportJson', path });
-        else if (name.endsWith('_lesions.tsv')) artifacts.push({ role: 'lesionsTsv', path });
-        else if (name.endsWith('_summary.tsv')) artifacts.push({ role: 'summaryTsv', path });
+        const role = roleByName.get(name);
+        if (role) artifacts.push({ role, path: join(report.output, name) });
       }
       await writeFile(resolve(values.report), `${JSON.stringify({
         schemaVersion: 1,
