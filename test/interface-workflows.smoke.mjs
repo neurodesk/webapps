@@ -552,11 +552,17 @@ try {
     await expect(page.locator('#results')).not.toHaveAttribute('open','');
     const processing = page.getByText('Processing settings', {exact:true});
     await processing.tap();
-    await expect(page.locator('#synthsrBackend')).toHaveValue('webgpu');
-    await page.locator('#synthsrBackend').selectOption('wasm');
+    const software = await page.evaluate(async () => {
+      const adapter = await navigator.gpu?.requestAdapter();
+      return !adapter || (adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter) === true;
+    });
+    const defaultBackend = software ? 'wasm' : 'webgpu';
+    const alternateBackend = software ? 'webgpu' : 'wasm';
+    await expect(page.locator('#synthsrBackend')).toHaveValue(defaultBackend);
+    await page.locator('#synthsrBackend').selectOption(alternateBackend);
     await processing.tap();
     await processing.tap();
-    await expect(page.locator('#synthsrBackend')).toHaveValue('wasm');
+    await expect(page.locator('#synthsrBackend')).toHaveValue(alternateBackend);
     await processing.tap();
     await page.locator('#movingInput').setInputFiles(nifti('anatomical.nii'));
     await expect(page.locator('#runButton')).toBeEnabled();

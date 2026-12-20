@@ -246,7 +246,7 @@ nd-imaging-brand {
   transition: background var(--nd-transition-fast), border-color var(--nd-transition-fast);
 }
 
-.nd-imaging-controls button:where(:not(.nd-info-icon)):hover:not(:disabled) {
+.nd-imaging-controls button:where(:not(.nd-info-icon):not(.nd-btn-primary)):hover:not(:disabled) {
   background: var(--nd-color-border);
   border-color: var(--nd-color-primary);
 }
@@ -1426,7 +1426,7 @@ nd-result-list {
 .nd-legend-volume { color: var(--nd-color-text-muted); font-variant-numeric: tabular-nums; text-align: right; }
 
 /* Viewer colour-scale legend strip: continuous gradient + ticks, or inline categorical swatches. */
-.nd-viewer-legend { display: flex; flex-direction: column; gap: var(--nd-space-xs); padding: var(--nd-space-xs) var(--nd-space-md); background: var(--nd-color-surface); border-top: 1px solid var(--nd-color-border); flex-shrink: 0; }
+.nd-viewer-legend { display: flex; flex-direction: column; gap: var(--nd-space-xs); max-height: min(28vh, 200px); overflow-y: auto; padding: var(--nd-space-xs) var(--nd-space-md); background: var(--nd-color-surface); border-top: 1px solid var(--nd-color-border); flex-shrink: 0; }
 .nd-viewer-legend-header { display: flex; justify-content: space-between; align-items: baseline; gap: var(--nd-space-sm); font-size: 0.7rem; color: var(--nd-color-text-muted); }
 .nd-viewer-legend-title { font-weight: 600; color: var(--nd-color-text); }
 .nd-viewer-legend-ramp { height: 10px; border: 1px solid var(--nd-color-border); border-radius: var(--nd-radius-sm); }

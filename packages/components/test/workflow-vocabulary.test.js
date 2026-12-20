@@ -29,6 +29,12 @@ test('numeric table cells keep each number on one line and scroll instead', asyn
   assert.match(css, /\.nd-table-scroll \{[^}]*overflow-x: auto/);
 });
 
+test('viewer legends bound their height and sidebar button hover spares primary actions', async () => {
+  const css = await readFile(new URL('../src/styles/imaging-workspace.css', import.meta.url), 'utf8');
+  assert.match(css, /\.nd-viewer-legend \{[^}]*max-height:[^;]+;[^}]*overflow-y: auto/);
+  assert.match(css, /\.nd-imaging-controls button:where\(:not\(\.nd-info-icon\):not\(\.nd-btn-primary\)\):hover:not\(:disabled\)/);
+});
+
 test('createFileField produces the shared scan picker contract', () => {
   const document = dom();
   const field = createFileField({ id: 'imageInput', text: 'Drop NIfTI or DICOM files' }, document);

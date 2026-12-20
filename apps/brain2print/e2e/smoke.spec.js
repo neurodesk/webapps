@@ -223,3 +223,20 @@ test("the scan picker converts DICOM and retains mesh settings", async ({ page }
   await page.locator("[data-neurodesk-theme-toggle]").click();
   await page.screenshot({ path: testInfo.outputPath("dicom-light.png"), fullPage: true });
 });
+
+test("clicking cancel during segmentation resets status, progress and controls", async ({ page }) => {
+  await page.context().route("**/brainchop/**/models/*.bin", () => {});
+  await page.goto("/");
+  await expect(page.locator("#imageInput")).toBeEnabled({ timeout: 30000 });
+  await page.setInputFiles("#imageInput", fixture);
+  await expect(page.locator("#segmentButton")).toBeEnabled({ timeout: 30000 });
+  await page.locator("#segmentButton").click();
+  await expect(page.locator("#cancelButton")).toBeVisible({ timeout: 10000 });
+  await expect(page.locator("#segmentButton")).toBeDisabled();
+  await page.locator("#cancelButton").click();
+  await expect(page.locator("#statusText")).toHaveText("Cancelled");
+  await expect(page.locator("#statusText")).not.toHaveClass(/error/);
+  await expect(page.locator("#progress")).toHaveJSProperty("value", 0);
+  await expect(page.locator("#cancelButton")).toBeHidden();
+  await expect(page.locator("#segmentButton")).toBeEnabled();
+});

@@ -9,6 +9,7 @@ import { createMaskEditor } from '@neurodesk/webapp-components/elements/mask-edi
 import { readImageFiles, runDcm2niix } from '@neurodesk/runtime-support/dcm2niix-client';
 import { registerAppAutomation, registerViewer, createNiivueAdapter } from '@neurodesk/webapp-components/automation';
 import { readVolume } from '@neurodesk/synthsr';
+import { chooseBrowserBackend } from '@neurodesk/synthsr/browser';
 import { zip } from 'fflate';
 import './styles.css';
 
@@ -490,10 +491,18 @@ $('viewSelect').onchange = () => {
 
 async function normalize({
   scanInputs = inputs,
-  settings = { ct: $('ct').checked, keepSynth: $('keepSynth').checked, synthsrBackend: $('synthsrBackend').value, mindgrabBackend: $('mindgrabBackend').value, normalization: $('normalization').value },
+  settings = null,
   signal,
   progress = () => {},
 } = {}) {
+  await initialization;
+  const resolvedSettings = settings ?? {
+    ct: $('ct').checked,
+    keepSynth: $('keepSynth').checked,
+    synthsrBackend: $('synthsrBackend').value,
+    mindgrabBackend: $('mindgrabBackend').value,
+    normalization: $('normalization').value,
+  };
   if (!scanInputs.primary) throw new Error('Choose a primary image.');
   if (busy) throw new Error('Wait for the current operation to finish.');
   signal?.throwIfAborted();
@@ -523,7 +532,7 @@ async function normalize({
     'pathological-registration': 'Aligning pathological modality to primary scan…',
     synthsr: 'Synthesizing T1…',
     mindgrab: 'Extracting brain with MindGrab…',
-    registration: `Registering to MNI with ${settings.normalization === 'greedy' ? 'Greedy' : 'ANTs'}…`,
+    registration: `Registering to MNI with ${resolvedSettings.normalization === 'greedy' ? 'Greedy' : 'ANTs'}…`,
     resampling: 'Warping input images…',
   };
   try {
@@ -561,7 +570,7 @@ async function normalize({
         input: scanInputs.primary,
         lesion: scanInputs.lesion,
         pathological: scanInputs.pathological,
-        ...settings,
+        ...resolvedSettings,
         modelBase: import.meta.env.VITE_SYNCRO_MODEL_BASE,
         mindgrabAssetPath: new URL('mindgrab/', base).href,
         templateURL: template.url,
@@ -674,6 +683,14 @@ $('download').onclick = () => {
   zipTask = cancel;
 };
 
+const initialization = (async () => {
+  // navigator.gpu can exist without a usable adapter (headless or blocklisted GPUs); check the adapter, not the API.
+  const adapter = navigator.gpu ? await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }).catch(() => null) : null;
+  if (chooseBrowserBackend(adapter) === 'webgpu') return;
+  $('synthsrBackend').value = 'wasm';
+  setStatus('Ready · WebGPU unavailable or software-only; SynthSR CPU fallback selected');
+})();
+
 rebuildViewItems();
 window.addEventListener('pagehide', () => {
   importAbort?.abort();
@@ -690,6 +707,7 @@ registerAppAutomation({
   convertDicom: runDcm2niix,
   operations: {
     normalize: async ({ inputs: supplied, parameters, signal, progress }) => {
+      await initialization;
       signal.throwIfAborted();
       if (busy) throw new Error('Wait for the current operation to finish.');
       exampleControl.cancel();

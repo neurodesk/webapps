@@ -2,7 +2,7 @@ import examples from '../examples.json'
 import { applyLabelColormap, createExampleSelector } from '@neurodesk/webapp-components/ui'
 import '@neurodesk/webapp-components/styles/imaging-workspace.css'
 import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-imaging-workspace'
-import { bindFileDrop, createInfoDialog, createConsole, createViewerToolbar } from '@neurodesk/webapp-components/ui'
+import { bindFileDrop, createInfoDialog, createConsole, createViewerToolbar, ProgressManager } from '@neurodesk/webapp-components/ui'
 import { runDcm2niix, readImageFiles } from '@neurodesk/runtime-support/dcm2niix-client'
 import NiiVueGPU, { SLICE_TYPE } from '@niivue/niivue'
 import mindsnapColormap from './mindsnap-colormap.json'
@@ -31,6 +31,7 @@ let segmentation = null
 let series = []
 let busy = false
 let extension = null
+let activeAbort = null
 
 mountImagingWorkspace({
   controls: '#controls',
@@ -43,6 +44,7 @@ mountImagingWorkspace({
 })
 const log = createConsole({ id: 'technicalLog' })
 $('viewer').append(log)
+const progressBar = new ProgressManager()
 const info = createInfoDialog()
 $('aboutBtn').onclick = () => info.open('About Brain2Print', $('aboutContent'))
 $('privacyBtn').onclick = () => info.open('Privacy', $('privacyContent'))
@@ -69,9 +71,26 @@ const toolbar = createViewerToolbar({
 $('viewer').prepend(toolbar)
 
 function status(message, error = false) {
-  $('statusText').textContent = message
-  $('statusText').classList.toggle('error', error)
+  if (error) progressBar.setError(message)
+  else progressBar.setText(message)
   log.log(message, error ? 'error' : 'info')
+}
+
+function beginRun(message, externalSignal) {
+  const controller = new AbortController()
+  const onExternalAbort = () => controller.abort(externalSignal.reason)
+  externalSignal?.addEventListener('abort', onExternalAbort, { once: true })
+  activeAbort = controller
+  progressBar.begin(message)
+  progressBar.setCancellable(true)
+  log.log(message, 'info')
+  return {
+    controller,
+    release: () => {
+      externalSignal?.removeEventListener('abort', onExternalAbort)
+      if (activeAbort === controller) activeAbort = null
+    },
+  }
 }
 
 function buttons() {
@@ -80,9 +99,6 @@ function buttons() {
   $('segmentButton').disabled = busy || !source
   $('meshButton').disabled = busy || !segmentation
   $('downloadButton').disabled = busy || !nv.meshes.length
-  // No stage reports a fraction, so the bar is indeterminate while working.
-  if (busy) $('progress').removeAttribute('value')
-  else $('progress').value = 0
 }
 
 // The rc.11 controller has no single-volume removal (removeVolume is internal to its model); reloading the base image alone drops the overlays.
@@ -98,8 +114,10 @@ async function loadImage(file, signal) {
   if (busy) return
   busy = true
   buttons()
+  progressBar.stopTimer(true)
+  progressBar.setIndeterminate(`Loading ${file.name}…`)
+  log.log(`Loading ${file.name}…`, 'info')
   try {
-    status(`Loading ${file.name}…`)
     source = null
     segmentation = null
     $('outputSection').open = false
@@ -114,6 +132,8 @@ async function loadImage(file, signal) {
   } catch (error) {
     status(error instanceof Error ? error.message : String(error), true)
   } finally {
+    progressBar.stopTimer(true)
+    progressBar.setProgress(0)
     busy = false
     buttons()
   }
@@ -125,8 +145,10 @@ async function chooseFiles(files) {
   exampleControl.cancel()
   busy = true
   buttons()
+  progressBar.stopTimer(true)
+  progressBar.setIndeterminate('Reading image files…')
+  log.log('Reading image files…', 'info')
   try {
-    status('Reading image files…')
     const converted = await readImageFiles(files, { directVolume })
     if (!converted.length) throw new Error('Choose a NIfTI image or a complete DICOM series.')
     series = converted
@@ -135,6 +157,8 @@ async function chooseFiles(files) {
   } catch (error) {
     return status(error instanceof Error ? error.message : String(error), true)
   } finally {
+    progressBar.stopTimer(true)
+    progressBar.setProgress(0)
     busy = false
     buttons()
   }
@@ -155,12 +179,13 @@ async function segment({ signal, progress = () => {}, backend = 'auto' } = {}) {
   const image = source
   busy = true
   buttons()
+  const run = beginRun(`Segmenting with ${$('modelSelect').selectedOptions[0].text}…`, signal)
+  const runSignal = run.controller.signal
   try {
     segmentation = null
     $('outputSection').open = false
     await clearMeshes()
     await dropOverlays()
-    status(`Segmenting with ${$('modelSelect').selectedOptions[0].text}…`)
     const input = await segmentationInput(image)
     const choice = $('modelSelect').value
     progress({ message: 'Segmenting brain tissues' })
@@ -169,9 +194,9 @@ async function segment({ signal, progress = () => {}, backend = 'auto' } = {}) {
       // The worker resolves `auto` (@neurodesk/runtime-support/mindgrab): hardware WebGPU, hardware WebGL2, then threaded CPU; automation may name `cpu`.
       backend,
       assetPath: `${import.meta.env.BASE_URL}brainchop/${mindgrab.version}/`,
-      signal,
+      signal: runSignal,
     })
-    signal?.throwIfAborted()
+    runSignal.throwIfAborted()
     if (source !== image) throw new Error('The image changed during segmentation; run it again.')
     await dropOverlays()
     const overlay = new File([result.bytes], result.name)
@@ -183,15 +208,27 @@ async function segment({ signal, progress = () => {}, backend = 'auto' } = {}) {
       await applyLabelColormap(nv, nv.volumes.length - 1, choice === 'mindsnap' ? MINDSNAP_COLORMAP : SEG_COLORMAP)
       toolbar.contrast?.sync()
     }
-    signal?.throwIfAborted()
+    runSignal.throwIfAborted()
     // What the mesh step surfaces at 0.5: the brain fraction, or the binary mask of the labels.
     segmentation = result.surface
-    status(`Segmentation complete on ${result.provenance.backend} (${Math.round(result.provenance.elapsedMs)} ms). Create the mesh when ready.`)
+    const doneMsg = `Segmentation complete on ${result.provenance.backend} (${Math.round(result.provenance.elapsedMs)} ms). Create the mesh when ready.`
+    progressBar.end(doneMsg, { success: true })
+    log.log(doneMsg, 'info')
     return { file: overlay, type: result.type, provenance: result.provenance }
   } catch (error) {
-    status(error instanceof Error ? error.message : String(error), true)
+    if (runSignal.aborted) {
+      await dropOverlays().catch(() => {})
+      progressBar.end('Cancelled', { success: false })
+      log.log('Cancelled', 'info')
+    } else {
+      progressBar.stopTimer(true)
+      progressBar.setCancellable(false)
+      progressBar.setProgress(0)
+      status(error instanceof Error ? error.message : String(error), true)
+    }
     throw error
   } finally {
+    run.release()
     busy = false
     buttons()
   }
@@ -203,6 +240,8 @@ async function mesh({ signal, progress = () => {} } = {}) {
   const labels = segmentation
   busy = true
   buttons()
+  const run = beginRun('Creating mesh with niimath…', signal)
+  const runSignal = run.controller.signal
   try {
     // Read before awaiting so edits made during niimath startup do not leak into this run.
     const settings = {
@@ -211,24 +250,35 @@ async function mesh({ signal, progress = () => {} } = {}) {
       simplify: Number($('simplify').value),
       smooth: Number($('smooth').value),
     }
-    status('Creating mesh with niimath…')
     progress({ message: 'Creating brain mesh' })
-    const result = await buildMesh((bytes, options) => niimath.mesh(bytes, options, signal), labels, settings)
-    signal?.throwIfAborted()
+    const result = await buildMesh((bytes, options) => niimath.mesh(bytes, options, runSignal), labels, settings)
+    runSignal.throwIfAborted()
     if (segmentation !== labels) throw new Error('The segmentation changed during meshing; run it again.')
     await clearMeshes()
     await nv.loadMeshes([{ url: new File([writeMz3(result.positions, result.indices)], 'brain.mz3'), name: 'brain.mz3' }])
-    signal?.throwIfAborted()
+    runSignal.throwIfAborted()
     $('outputSection').open = true
     const { triangles, windingCorrected } = result.measurements
-    status(`Mesh complete: ${triangles} triangles, ${result.closed ? 'closed manifold' : 'non-manifold'}, ${windingCorrected ? 'winding corrected' : 'winding preserved'}. Choose STL or OBJ to download.`)
+    const doneMsg = `Mesh complete: ${triangles} triangles, ${result.closed ? 'closed manifold' : 'non-manifold'}, ${windingCorrected ? 'winding corrected' : 'winding preserved'}. Choose STL or OBJ to download.`
+    progressBar.end(doneMsg, { success: true })
+    log.log(doneMsg, 'info')
     const artifacts = meshFiles(result).map(({ role, name, bytes }) => ({ role, file: new File([bytes], name) }))
     return { artifacts, measurements: result.measurements, provenance: result.provenance }
   } catch (error) {
     niimath.dispose('mesh failed')
-    status(error instanceof Error ? error.message : String(error), true)
+    if (runSignal.aborted) {
+      await clearMeshes().catch(() => {})
+      progressBar.end('Cancelled', { success: false })
+      log.log('Cancelled', 'info')
+    } else {
+      progressBar.stopTimer(true)
+      progressBar.setCancellable(false)
+      progressBar.setProgress(0)
+      status(error instanceof Error ? error.message : String(error), true)
+    }
     throw error
   } finally {
+    run.release()
     busy = false
     buttons()
   }
@@ -255,6 +305,10 @@ $('modelSelect').addEventListener('change', () => {
 $('smooth').addEventListener('input', () => { $('smoothValue').textContent = $('smooth').value })
 $('segmentButton').addEventListener('click', () => void segment().catch(() => {}))
 $('meshButton').addEventListener('click', () => void mesh().catch(() => {}))
+$('cancelButton').addEventListener('click', () => {
+  exampleControl.cancel()
+  activeAbort?.abort(new DOMException('Cancelled', 'AbortError'))
+})
 $('downloadButton').addEventListener('click', () => void nv.saveMesh(0, `brain2print.${$('format').value}`))
 bindFileDrop($('dropZone'), (files) => files.then(chooseFiles).catch((error) => status(error instanceof Error ? error.message : String(error), true)))
 
@@ -288,6 +342,7 @@ async function init() {
 
 window.addEventListener('pagehide', () => {
   exampleControl.destroy()
+  activeAbort?.abort(new DOMException('Page closed', 'AbortError'))
   niimath.dispose('page closed')
   extension?.dispose()
   nv.destroy()

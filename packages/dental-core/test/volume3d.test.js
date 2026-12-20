@@ -105,6 +105,17 @@ test('Oblique MPR, curved MPR, ortho slice, and RGBA PNG renderer operate cleanl
   const axial = extractOrthoSlice(vol, 'axial', 32);
   assert.equal(axial.width, 96);
   assert.equal(axial.height, 88);
+  assert.equal(axial.depth, vol.dims[2]);
+
+  const coronal = extractOrthoSlice(vol, 'coronal', 44);
+  assert.equal(coronal.width, 96);
+  assert.equal(coronal.height, vol.dims[2]);
+  assert.equal(coronal.depth, 88);
+
+  const sagittal = extractOrthoSlice(vol, 'sagittal', 48);
+  assert.equal(sagittal.width, 88);
+  assert.equal(sagittal.height, vol.dims[2]);
+  assert.equal(sagittal.depth, 96);
 
   const pano = buildCurvedMpr(vol, mandible.groundTruth.archControlPointsMm, {
     stepMm: 1.0,
