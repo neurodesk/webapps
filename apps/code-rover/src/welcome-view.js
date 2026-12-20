@@ -1,6 +1,5 @@
-import { downloadFile } from '@neurodesk/webapp-components/file-io';
 import { action, box, codeBlock, disclose, group, node, note } from './study-tools.js';
-import { welcome, welcomeIndex, welcomeTitle } from './welcome.js';
+import { welcome, welcomeIndex } from './welcome.js';
 
 // The same trip in minutes and seconds makes the conversion visible only
 // after the prediction. Distances along the line represent equal intervals.
@@ -42,13 +41,13 @@ function journey([speed, a, b, c, distance]) {
 
 // This renderer is shared by the public screen, student, and preview. Speaker
 // prompts never enter the slide, even while a poll is open.
-export function welcomeSlide(segment, submit, answered) {
+export function welcomeSlide(segment, submit, answered, { practice, reflect } = {}) {
   const index = welcomeIndex(segment);
   const item = welcome[index];
   if (!item) return box(note('Return to Teach and reload Lecture 0.'));
   const closed = segment.part === 'showTotals';
   const card = box(node('span', 'Lecture 0 · ' + (index + 1) + ' / ' + welcome.length +
-    (item.poll ? closed ? ' · Results' : ' · Optional poll' : ''), 'rover-reward'),
+    (item.poll ? reflect ? ' · Think it through' : closed ? ' · Results' : ' · Optional poll' : ''), 'rover-reward'),
     node('strong', item.title, 'rover-title'));
   card.classList.add('nd-illustrated-example');
   card.dataset.welcome = String(index);
@@ -58,13 +57,14 @@ export function welcomeSlide(segment, submit, answered) {
     layout.append(journey(item.journey), codeBlock(item.code));
     card.append(layout);
   } else if (item.journey) card.append(journey(item.journey));
-  else if (item.code) card.append(codeBlock(item.code));
+  else if (item.code && !(practice && item.practice)) card.append(codeBlock(item.code));
   for (const [label, explanation] of item.lines || []) {
     const line = node('div', '', 'rover-choice');
     line.append(node('b', label + ' · '), node('span', explanation));
     card.append(line);
   }
-  if (item.task) card.append(node('div', item.task, 'rover-goal'));
+  if (item.task) card.append(node('div', reflect && item.solo || item.task, 'rover-goal'));
+  if (practice && item.practice) card.append(practice.cell(index));
   if (!item.poll) return card;
 
   const total = closed && segment.tally?.reduce((a, b) => a + b, 0);
@@ -74,7 +74,14 @@ export function welcomeSlide(segment, submit, answered) {
   card.append(node('div', item.poll[0]), choices, message);
   for (const [pick, label] of item.poll.slice(1).entries()) {
     const title = 'ABC'[pick] + ' · ' + label;
-    if (submit && !answered && !closed) {
+    if (reflect) {
+      const choice = action('', title, () => {
+        reflect.set(index, pick);
+        for (const el of choices.children) el.setAttribute('aria-pressed', String(el === choice));
+      });
+      choice.setAttribute('aria-pressed', String(reflect.get(index) === pick));
+      choices.append(choice);
+    } else if (submit && !answered && !closed) {
       choices.append(action('pollAnswer' + pick, title, () => {
         if (submit({ type: 'respond', step: segment.id, pick })) message.textContent = 'Sending…';
       }));
@@ -88,49 +95,25 @@ export function welcomeSlide(segment, submit, answered) {
         node('b', votes + ' / ' + total + ' · ' + Math.round(votes * 100 / total) + '%')));
     } else choices.append(node('div', title, 'rover-choice'));
   }
-  message.textContent = closed ? total >= 3 ? 'Poll closed · class totals only.' : 'Poll closed · fewer than three replies. Results hidden.'
+  message.textContent = reflect ? 'Choose one or skip. Your choice stays in this practice session.'
+    : closed ? total >= 3 ? 'Poll closed · class totals only.' : 'Poll closed · fewer than three replies. Results hidden.'
     : answered ? 'Vote received. Wait for the class discussion.'
     : 'Choose one or skip. No marks. Results appear after closing with at least three replies.';
   return card;
 }
 
-export function welcomeNotebook() {
-  const text = s => ({ cell_type: 'markdown', metadata: {}, source: s });
-  const code = s => ({ cell_type: 'code', execution_count: null, metadata: {}, outputs: [], source: s });
-  return JSON.stringify({ nbformat: 4, nbformat_minor: 4, metadata: { kernelspec: { name: 'python3', language: 'python', display_name: 'Python 3' } },
-    cells: [
-      text('# Lecture 0 · Can we trust the draft?\n' + welcome[3].lead + '\n' + welcome[3].task),
-      text('First predict what the draft prints. Run it and compare that number with the distance you expected.'),
-      code(welcome[4].code),
-      text('Repair the calculation below. Include units in the names you choose.'),
-      code('speed_m_s = 2\nminutes = 3\n# Convert the time, then print the distance in metres.'),
-      text('Try 0 minutes and 0.5 minutes. Which test would expose a missing conversion?'),
-      code('minutes = 0.5\n# Repeat your calculation here.'),
-      text('## Week 1 · Reach the beacon\n' + welcome.at(-1).lead + '\n' + welcome.at(-1).task),
-      code(welcome.at(-1).code),
-    ] }, null, 2);
-}
-export function welcomeMaterials(prefix = 'welcome') {
-  const staff = prefix !== 'welcome';
-  const save = (data, name, type) => downloadFile(new File([data], 'ENGG1001-Lecture-0-' + name, { type }));
-  const notebook = action(prefix + 'Book', 'Student notebook', () =>
-    save(welcomeNotebook(), 'practice.ipynb', 'application/x-ipynb+json'));
-  const paper = action(prefix + 'Paper', 'Paper exercise', () =>
-    save(['ENGG1001 · Lecture 0', welcomeTitle, welcome[3].lead, welcome[3].task, welcome[4].code, welcome[4].task,
-      'Repair the calculation. What should happen at 0 and 0.5 minutes? Which test detects the error?',
-      welcome.at(-1).lead, welcome.at(-1).code, welcome.at(-1).task].join('\n\n'), 'exercise.txt', 'text/plain'));
-  if (!staff) return group(notebook, paper);
-  const guide = action(prefix + 'Guide', 'Private teaching guide', () => {
-    let t = 0;
-    const lines = ['ENGG1001 · Lecture 0 · Private teaching guide · 50 min',
-      'Three background surveys and one prediction. All are optional. Close each poll to discuss aggregate replies.'];
-    for (const s of welcome) {
-      lines.push(t + '–' + (t + s.minutes) + ' min · ' + s.title,
-        [s.lead, s.code, ...(s.poll || []), ...(s.lines || []).map(row => row.join(' · ')), s.task, s.cue].filter(Boolean).join('\n'));
-      t += s.minutes;
-    }
-    save(lines.join('\n\n'), 'private-guide.txt', 'text/plain');
+export function welcomeGuide(prefix) {
+  let minute = 0;
+  const sections = welcome.map(item => {
+    const start = minute;
+    minute += item.minutes;
+    return disclose(start + '–' + minute + ' min · ' + item.title,
+      node('div', item.cue), ...(item.practice ? [codeBlock(item.practice.code)] : []));
   });
-  return disclose('Lecture 0 materials', group(notebook, paper), guide,
-    note('Share only the notebook and exercise. The private guide includes worked answers.'));
+  const guide = disclose('Private teaching guide · Lecture 0',
+    note('Close each optional poll before discussing the results.'),
+    note('Students can edit and run the rover code in the room or revisit it under Learn.'),
+    ...sections);
+  guide.id = prefix + 'Guide';
+  return guide;
 }

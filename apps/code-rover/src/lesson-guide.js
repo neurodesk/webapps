@@ -150,24 +150,33 @@ export function materials(week, plan, title, durations) {
   const print = action('exampleSheet', 'Print student worksheet', () => {
     message.textContent = printSheet(worksheet(week)) ? '' : 'Allow pop-ups to print the worksheet.';
   });
-  const key = action('speakerScript', 'Private teaching guide', () => {
-    const lines = ['ENGG1001 · Week ' + week + ' · ' + sequence + ' · Lecturer copy only'];
-    let minute = 0;
-    for (const [i, step] of plan.steps.entries()) {
-      const section = step === 'exit' ? 7 : i;
-      lines.push('', minute + '–' + (minute + durations[i]) + ' min · ' + title(i));
-      minute += durations[i];
-      if (i === 0 || i === 3) {
-        const item = lessons[week - 1][i === 0 ? 0 : 1];
-        lines.push(item.title, item.ask, item.code, item.rule, item.work, item.change, exampleCode(item, true));
-      }
-      if (i === 2) lines.push(plan.pages[i]);
-      if (step === 'check' || step === 'retry' || step === 'exit')
-        for (const v of step === 'check' ? [5] : step === 'retry' ? [8] : [2, 7, 11]) lines.push(traceCard(week, v).code);
-      lines.push(...speakerNotes(week, section));
+  const pages = [];
+  let minute = 0;
+  for (const [i, step] of plan.steps.entries()) {
+    const section = step === 'exit' ? 7 : i;
+    const heading = minute + '–' + (minute + durations[i]) + ' min · ' + title(i);
+    minute += durations[i];
+    const lines = [];
+    if (i === 0 || i === 3) {
+      const item = lessons[week - 1][i === 0 ? 0 : 1];
+      lines.push(item.title, item.ask, item.code, item.rule, item.work, item.change, exampleCode(item, true));
     }
-    downloadFile(new File([lines.join('\n\n')], 'ENGG1001-W' + week + '-private-guide.txt', { type: 'text/plain' }));
+    if (i === 2) lines.push(plan.pages[i]);
+    if (step === 'check' || step === 'retry' || step === 'exit')
+      for (const v of step === 'check' ? [5] : step === 'retry' ? [8] : [2, 7, 11]) lines.push(traceCard(week, v).code);
+    lines.push(...speakerNotes(week, section));
+    pages.push({ heading, lines });
+  }
+  const key = action('speakerScript', 'Save a private guide copy', () => {
+    const text = ['ENGG1001 · Week ' + week + ' · ' + sequence + ' · Lecturer copy only',
+      ...pages.flatMap(({ heading, lines }) => ['', heading, ...lines])];
+    downloadFile(new File([text.join('\n\n')], 'ENGG1001-W' + week + '-private-guide.txt', { type: 'text/plain' }));
   });
-  return disclose('Teaching materials · ' + sequence, group(book, print), group(key),
-    note('The guide includes answers. Only share the student notebook or worksheet.'), message);
+  const guide = disclose('Private teaching guide', ...pages.map(({ heading, lines }) =>
+    disclose(heading, ...lines.map(line => line.includes('\n') ? codeBlock(line) : node('div', line)))));
+  guide.id = 'weeklyGuide';
+  return disclose('Teaching materials · ' + sequence, guide,
+    note('Students can run both examples in Learn → Lesson materials → Illustrated examples.'),
+    disclose('Optional copies', group(book, print), group(key),
+      note('Only share the student notebook or worksheet. The guide includes answers.'), message));
 }

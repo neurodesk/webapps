@@ -28,7 +28,6 @@
     "@playwright/test": "^1.44.0",
     "axe-core": "4.10.3",
     "jsqr": "1.4.0",
-    "pptxgenjs": "4.0.1",
     "vite": "^5.0.0"
   }
 }

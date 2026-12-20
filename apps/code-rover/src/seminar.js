@@ -13,7 +13,8 @@ import { broadcastGame, planet, seasonLabel } from './live-coach.js';
 import { missions } from './missions.js';
 import { contests, prompts } from '../live/seminar.js';
 import {lecturePaper,publicSlide,hasBoard} from './deck.js';
-import { isWelcome } from './welcome.js';
+import { isWelcome, welcome, welcomeIndex } from './welcome.js';
+import { welcomePractice } from './welcome-practice.js';
 import { welcomeSlide } from './welcome-view.js';
 import { boardContent, boardControls } from './lesson-board.js';
 import { moveSlide, presenterBar, presenterLink, presentHere } from './presenter.js';
@@ -354,7 +355,8 @@ export function projectorPage(fragment) {
   }, { once: true });
 }
 
-export function seminar(send, joinField, actions) {
+export function seminar(send, joinField, actions, notebook, warmed, startWeekOne) {
+  const practice = welcomePractice('roomIntro', notebook, warmed);
   let state, channel, timer, room, slideKey, wallKey, deskKey;
   let clicker, layer, paired = false;
   const controls = () => !suspended && state?.host ? actions() : null;
@@ -423,6 +425,7 @@ export function seminar(send, joinField, actions) {
   }
   function suspend() {
     suspended = true;
+    practice.stop();
     clicker?.refresh();
     device.clear();
     questionError();
@@ -556,6 +559,7 @@ export function seminar(send, joinField, actions) {
       $('questionStatus').textContent = 'Sent for review. Only approved questions appear here.';
       pendingQuestion = null;
     }
+    if (isWelcome(state?.segment) && !isWelcome(s.segment)) practice.clear();
     state = s;
     const active = s.segment?.part && s.segment.part !== 'off';
     if (s.host) {
@@ -563,14 +567,23 @@ export function seminar(send, joinField, actions) {
       publish();
       if (resuming) syncReplay();
     }
-    const key = [active ? s.segment.id : 'off', s.segment?.frame, Boolean(s.me?.answered), JSON.stringify(s.field)].join('-');
+    const intro = isWelcome(s.segment);
+    const key = [active ? s.segment.id : 'off', s.segment?.frame, Boolean(s.me?.answered),
+      intro && !!s.hold, JSON.stringify(s.field)].join('-');
     if (key !== slideKey) {
+      practice.stop();
       slideKey = key;
       const area = $('currentSlide');
       const diagram = active && hasBoard(s.segment);
       const focus = area.contains(document.activeElement) && document.activeElement.id;
       area.setAttribute('aria-live', (diagram || isWelcome(s.segment)) && !s.host ? 'polite' : 'off');
-      area.replaceChildren(...(active ? [slide(s.segment, s.host ? null : send, s.me?.answered)] : []));
+      if (intro && !s.hold) {
+        area.replaceChildren(welcomeSlide(s.segment, s.host ? null : send, s.me?.answered, { practice }));
+        if (!s.host && welcomeIndex(s.segment) === welcome.length - 1)
+          area.append(action('roomWeekOne', 'Start Week 1 →', startWeekOne));
+      } else {
+        area.replaceChildren(...(active ? [slide(s.segment, s.host ? null : send, s.me?.answered)] : []));
+      }
       if (diagram && s.host) {
         const { id: step, frame: from } = s.segment;
         // All three entry points share these controls. Ignore repeat presses
@@ -653,6 +666,7 @@ export function seminar(send, joinField, actions) {
     }
   }
   function clear() {
+    practice.clear();
     device.clear();
     revoke(!!state?.host);
     paired = false;
@@ -660,5 +674,5 @@ export function seminar(send, joinField, actions) {
     for (const id of ['askField', 'questionWall', 'currentSlide', 'privateLesson', 'teaching']) $(id).replaceChildren();
     $('wallBox').open = false;
   }
-  return { update, clear, suspend, questionError, display, refreshSlides: () => clicker?.refresh() };
+  return { update, clear, suspend, stop: practice.stop, questionError, display, refreshSlides: () => clicker?.refresh() };
 }

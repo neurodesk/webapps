@@ -263,7 +263,8 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
   const focus=focusMode();
   const pairs = sharedCell(send);
   const paths=liveSupport(player,openPractice);
-  const lecture = seminar(send, joinField, () => tools.slideActions());
+  const lecture = seminar(send, joinField, () => tools.slideActions(), notebook, warmed,
+    () => select(activity(1, false), true));
   const staff=staffTools(send);
   const share=studentShare(send);
   const client = roomClient({ firstCommit(id,stage){
@@ -873,6 +874,7 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
         label: (connected ? 'Classroom · ' : 'Reconnecting · ') + (state.hold ? 'paused' : state.campaign?.kind || state.voyage?.kind || state.phase) };
     },
     onView(id) {
+      if (id !== 'live') lecture.stop();
       if (id === 'live' && !hosted) {
         $('externalLive').href = 'https://engg1001.sciget.org/?live=1';
         $('externalLive').textContent = 'Open the online classroom at engg1001.sciget.org';
@@ -883,7 +885,10 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
       missionView();
     },
     teach: tools.teach,
-    stop: tools.stop,
+    stop() {
+      lecture.stop();
+      tools.stop();
+    },
     warmed,
     capture() {
       return connected && !state?.hold && playing && state?.phase === 'code' && matching()

@@ -46,6 +46,7 @@ import { pendingMock, clearMock, daily, readiness, marking, personalMock } from 
 import { disciplines } from './engineering.js';
 import { fieldwork, sorting, matrix } from './engineering-ui.js';
 import { Notebook } from './kernel.js';
+import { studyWelcome } from './welcome-practice.js';
 import { watchRecording } from './studio.js';
 
 import {pendingWindow} from './retention.js';
@@ -58,6 +59,7 @@ import {simulationLab} from './simulation-ui.js';
 import {fieldLabs} from './field-labs.js';
 import {practiceBook} from './field-notebook.js';
 const modes = [
+  ['welcome', 'Lecture 0 · Programming in the age of AI'],
   ['fieldwork','Engineering field labs'],
   ['simulator','Simulation studio · city and racing'],
   ['mistakes','Misconception notebook · adaptive practice'],
@@ -126,6 +128,7 @@ const modes = [
   ['showcase', 'My portfolio'],
 ];
 const start = {
+  welcome: studyWelcome,
   fieldwork:fieldLabs,
   simulator:simulationLab,
   mistakes:practiceBook,
@@ -415,12 +418,13 @@ export function todayPanel(deps) {
     });
     const tabs=group(field('todayMode','Activity',modes,mode,m=>open(m)));
     const hub=['home','course','play','revise'].includes(mode);
-    if(!hub)tabs.append(picker);
+    if (mode === 'welcome') tabs.firstElementChild.hidden = true;
+    else if (!hub) tabs.append(picker);
     // Keep deep links and the keyboard picker while grouping the long catalogue.
     const selector=tabs.querySelector('#todayMode');
     const options=[...selector.options];
     for (const [heading, ids] of [
-      ['Start here','home course play revise campus studio papers beginner book hands'],
+      ['Start here','home course welcome play revise campus studio papers beginner book hands'],
       ['Class and projects','simulator fieldwork slides review projects career datasets capstone notes recap library creator showcase ready'],
       ['Play','play freight track circuit football critter world story friends race robots tycoon survey valley drill teach'],
       ['Revision','mistakes after clinic practice proof mix confidence evidence journey exam weekly daily paper written arena cup mock follow traceLab crossing'],
@@ -454,7 +458,7 @@ export function todayPanel(deps) {
       running: () => Boolean(job), selectedStudio, selectStudio });
     // A notebook may have resumed a different project from the one suggested by the week.
     panel.oninput = (event) => {
-      if (event.target.id === 'studioSelect') return;
+      if (mode === 'welcome' || event.target.id === 'studioSelect') return;
       deps.place({ mode, w: week, index: mode === 'studio' ? Number($('studioSelect').value) : index });
     };
     if(mode==='book')deps.place({mode,w:week});
@@ -478,7 +482,7 @@ export function todayPanel(deps) {
       url.searchParams.delete(key);
     if(mode!=='snapshot' && url.hash.startsWith('#map='))url.hash='';
     url.searchParams.set('today', mode);
-    if (preferred || mode === 'capstone') url.searchParams.set('week', week);
+    if (mode !== 'welcome' && (preferred || mode === 'capstone')) url.searchParams.set('week', week);
     else url.searchParams.delete('week');
     if (mode === 'projects') url.searchParams.set('project', index + 1);
     if (mode === 'studio' && selectedStudio != null) url.searchParams.set('project', selectedStudio + 1);

@@ -1,11 +1,10 @@
 // The course serves the app at / and the optional live rooms at /api/class.
 // Run after building Code Rover with WEBAPPS_BASE_PATH=/.
-import { cp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { rounds } from '../live/rounds.js';
 import { build } from 'esbuild';
 import { stageOffline } from './offline.mjs';
-import { classPack } from './class-pack.mjs';
 import { findApp, loadAppsRegistry, repoRoot } from '../../../scripts/lib/apps-registry.mjs';
 import { loadAppInformation } from '../../../scripts/lib/app-information.mjs';
 import { hostedThemeOptions, workerConfig } from '../../../scripts/lib/catalog-sites.mjs';
@@ -38,7 +37,11 @@ const page = injectCompositeTheme(html, {
 });
 const source = 'https://github.com/neurodesk/webapps/tree/deploy/engg1001/apps/code-rover';
 await mkdir(output, { recursive: true });
+// Staging can reuse a previous build directory. Retire the old deck there too.
+await rm(join(root, 'ENGG1001.pptx'), { force: true });
 await cp(join(dir, 'dist'), root, { recursive: true });
+if ((await readdir(root, { recursive: true })).some(name => /\.pp(?:t|s)x?$/i.test(name)))
+  throw new Error('Publish lessons inside Code Rover only.');
 // Reject any public chunk containing the private ballot bank, including
 // dynamically loaded chunks and files left by an earlier local build.
 const assets = join(root, 'assets');
@@ -68,4 +71,3 @@ config.migrations = [{ tag: 'engg1001-v1', new_sqlite_classes: ['Classroom'] }];
 config.triggers = { crons: ['*/15 * * * *'] };
 await writeFile(join(output, site + '.wrangler.json'), JSON.stringify(config, null, 2) + '\n');
 await stageOffline(root, join(dir, 'dist'));
-await classPack(join(root,'ENGG1001.pptx'));

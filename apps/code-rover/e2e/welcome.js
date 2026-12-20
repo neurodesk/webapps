@@ -1,16 +1,12 @@
 import { test, expect } from '@playwright/test';
-import { readFile } from 'node:fs/promises';
 import { semesterKey } from '../src/save-keys.js';
 import { welcome } from '../src/welcome.js';
 
 const saved = page => page.evaluate(key => localStorage.getItem(key), semesterKey);
-async function download(page, selector) {
-  const [file] = await Promise.all([page.waitForEvent('download'), page.click(selector)]);
-  return readFile(await file.path(), 'utf8');
-}
-
-test('Lecture 0 · choose the introduction, preview it and take the student materials without changing a week', async ({ page }) => {
+test('Lecture 0 · preview and read the guide in Teach without downloads or changes to a week', async ({ page }) => {
   const rooms = [];
+  const downloads = [];
+  page.on('download', d => downloads.push(d.suggestedFilename()));
   page.on('request', r => { if (r.url().endsWith('/api/class')) rooms.push(r.method()); });
   await page.goto('./?teach=present&week=8');
   const week = page.locator('#lectureWeek');
@@ -30,13 +26,12 @@ test('Lecture 0 · choose the introduction, preview it and take the student mate
   await expect(preview).toContainText('360 m');
   await page.click('#teachOptions > summary');
   await page.click('#teachPrepare');
-  await page.getByText('Lecture 0 materials', { exact: true }).click();
-  const guide = await download(page, '#introGuide');
-  expect(guide).toContain('47–50 min');
-  expect(guide).toContain(welcome[5].cue);
-  const paper = await download(page, '#introPaper');
-  expect(paper).not.toContain('360');
-  expect(paper).not.toContain(welcome[5].cue);
+  await page.click('#introGuide > summary');
+  const guide = page.locator('#introGuide');
+  await expect(guide).toContainText('47–50 min');
+  await guide.locator('details > summary').nth(5).click();
+  await expect(guide.getByText(welcome[5].cue, { exact: true })).toBeVisible();
+  await expect(page.locator('a[href$=".pptx" i], #introBook, #introPaper')).toHaveCount(0);
   await page.click('#teachReview');
   await expect(page.locator('#tutor')).toContainText('No survey results');
   await page.click('#teachRehearse');
@@ -46,16 +41,68 @@ test('Lecture 0 · choose the introduction, preview it and take the student mate
   await expect(page.locator('#teachPreview')).toContainText('1 of 5');
   expect(await saved(page)).toBe(before);
   expect(rooms).toEqual([]);
+  expect(downloads).toEqual([]);
+});
+
+test('Lecture 0 · practise privately on a phone, edit and run Python, then start Week 1', async ({ page }) => {
+  test.setTimeout(160000);
+  const unexpected = [];
+  page.on('websocket', () => unexpected.push('socket'));
+  page.on('download', () => unexpected.push('download'));
+  page.on('popup', () => unexpected.push('popup'));
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('./?today=home&week=1');
   await page.getByText('Lesson materials', { exact: true }).click();
-  await page.locator('summary').filter({ hasText: 'Lecture 0 · Programming in the age of AI' }).click();
-  const book = JSON.parse(await download(page, '#welcomeBook'));
-  const code = book.cells.filter(c => c.cell_type === 'code');
-  expect(code).toHaveLength(4);
-  expect(code[0].source).toBe(welcome[4].code);
-  expect(code.every(c => c.execution_count === null && !c.outputs.length)).toBe(true);
-  expect(JSON.stringify(book)).not.toContain('360');
-  expect(await download(page, '#welcomePaper')).toBe(paper);
+  await page.click('#openWelcome');
+  await expect(page).toHaveURL(/today=welcome/);
+  await page.reload();
+  const card = page.locator('#launchPanel [data-welcome]');
+  const next = page.locator('#welcomeNext');
+  const code = page.locator('#studyIntroCode');
+  const output = page.locator('#studyIntroOutput');
+  async function run(expected) {
+    await page.click('#studyIntroRun');
+    await expect(output).toHaveText(expected, { timeout: 125000 });
+  }
+  for (const [i, item] of welcome.entries()) {
+    await expect(card).toHaveAttribute('data-welcome', String(i));
+    await expect(card).not.toContainText(item.cue);
+    expect(await card.evaluate(c => c.scrollWidth <= c.clientWidth + 1)).toBe(true);
+    if (item.poll) {
+      const choice = card.getByRole('button').first();
+      await choice.click();
+      await expect(choice).toHaveAttribute('aria-pressed', 'true');
+      await expect(card.locator('progress, [id^="pollAnswer"]')).toHaveCount(0);
+    }
+    if (i < 6) await expect(code).toHaveCount(0);
+    if (i === 6) {
+      await run('6');
+      await code.fill(welcome[7].code);
+      await code.press('ArrowLeft');
+      await run('360');
+    }
+    if (i === 7) {
+      await page.click('#welcomePrevious');
+      await expect(code).toHaveValue(welcome[7].code);
+      await page.click('#studyIntroReset');
+      await expect(code).toHaveValue(welcome[4].code);
+      await next.click();
+      await code.fill(item.code.replace('minutes = 3', 'minutes = 0'));
+      await run('0');
+    }
+    if (i === 9) await run('1.0 60.0');
+    if (i < welcome.length - 1) await next.click();
+  }
+  await page.click('#welcomeWeekOne');
+  await expect(page.locator('#predictionStep')).toBeVisible();
+  expect(unexpected).toEqual([]);
+});
+
+test('Lecture 0 · prior course deck link returns to Teach', async ({ request, baseURL }) => {
+  test.skip(process.env.CODE_ROVER_STAGED !== '1', 'Requires the course Worker');
+  const res = await request.get('./ENGG1001.pptx?week=3', { maxRedirects: 0 });
+  expect(res.status()).toBe(302);
+  expect(res.headers().location).toBe(new URL('/?teach=present', baseURL).href);
 });
 
 test('Lecture 0 · the private desk closes a poll once and a paused welcome never covers Week 1', async ({ page, browser }) => {
@@ -99,7 +146,7 @@ test('Lecture 0 · the private desk closes a poll once and a paused welcome neve
 
 test('Lecture 0 · a mobile lecturer and three learners close optional surveys, recover and finish the welcome', async ({ browser }) => {
   test.skip(process.env.CODE_ROVER_STAGED !== '1', 'Requires the course Worker');
-  test.setTimeout(115000);
+  test.setTimeout(200000);
   const host = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
   const students = await Promise.all([0, 1, 2].map(() => browser.newPage({ serviceWorkers: 'block' })));
   const errors = [];
@@ -108,6 +155,10 @@ test('Lecture 0 · a mobile lecturer and three learners close optional surveys, 
   const next = display.locator('#slideNext');
   const card = display.locator('[data-welcome]');
   const learner = students[0].locator('#currentSlide');
+  const leaked = [];
+  students[0].on('websocket', socket => socket.on('framesent', ({ payload }) => {
+    if (String(payload).includes('private_rover')) leaked.push('code');
+  }));
   try {
     await host.goto('./?teach=rehearse&week=0');
     await expect(host.locator('#lectureWeek')).toHaveValue('0');
@@ -130,6 +181,17 @@ test('Lecture 0 · a mobile lecturer and three learners close optional surveys, 
       await expect(card).not.toContainText(s.cue);
       await expect(learner).not.toContainText(s.cue);
       expect(await card.evaluate(c => c.scrollWidth <= c.clientWidth + 1)).toBe(true);
+      await expect(display.locator('#roomIntroCode, #roomWeekOne')).toHaveCount(0);
+      if (i < 6) await expect(learner.locator('textarea')).toHaveCount(0);
+      if (i === 6) {
+        await learner.locator('#roomIntroCode').fill('private_rover = 60\nprint(private_rover * 6)');
+        await learner.locator('#roomIntroRun').click();
+        await expect(learner.locator('#roomIntroOutput')).toHaveText('360', { timeout: 125000 });
+        await expect(students[0].locator('#pythonReady')).toContainText('Python ready');
+        await expect(students[1].locator('#roomIntroCode')).toHaveValue(welcome[4].code);
+        await expect(students[1].locator('#roomIntroOutput')).toBeEmpty();
+        await expect(card).not.toContainText('private_rover');
+      }
       if (i === 4) {
         await display.locator('#slidePrevious').tap();
         await expect(card).toHaveAttribute('data-welcome', '3');
@@ -164,6 +226,11 @@ test('Lecture 0 · a mobile lecturer and three learners close optional surveys, 
       if (i < welcome.length - 1) await next.tap();
     }
     await expect(next).toBeDisabled();
+    await expect(learner.locator('#roomWeekOne')).toBeVisible();
+    expect(leaked).toEqual([]);
+    await learner.locator('#roomWeekOne').click();
+    await expect(students[0].locator('#predictionStep')).toBeVisible();
+    await expect(students[0].locator('#joinLive')).toContainText('Return to class');
     await host.click('#leaveSlides');
     await expect(host.locator('#lessonPulse')).toContainText(welcome.at(-1).cue);
     await host.evaluate(() => document.getElementById('endClass').click());

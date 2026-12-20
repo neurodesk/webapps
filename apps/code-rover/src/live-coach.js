@@ -1,6 +1,6 @@
 import {sessionGuide} from './connected-session.js';
 import { isWelcome, welcome, welcomeIndex, welcomePlan } from './welcome.js';
-import { welcomeMaterials } from './welcome-view.js';
+import { welcomeGuide } from './welcome-view.js';
 import { boardAt, stepTitle } from './lecture-run.js';
 import { slideActions } from './presenter.js';
 import {findings,controlPad} from './teaching-desk.js';
@@ -329,7 +329,7 @@ export function classroomTools({ hosted, warmed, project,openPractice,player,awa
     });
     resources.replaceChildren();
     if (launchWeek === 0) {
-      resources.append(welcomeMaterials('liveIntro'));
+      resources.append(welcomeGuide('liveIntro'));
       $('desk').open = true;
     } else if(launchWeek){
       const pack=kits(launchWeek,'live-');
@@ -497,7 +497,7 @@ export function classroomTools({ hosted, warmed, project,openPractice,player,awa
               // A refresh can land between a confirmed transition and the cursor save.
               const active = welcomeIndex(s.segment || {});
               cursor = active < 0 ? step : active + 1;
-              resources.append(welcomeMaterials('liveIntro'));
+              resources.append(welcomeGuide('liveIntro'));
               $('desk').open = true;
             } else if (Number.isInteger(week) && week >= 1 && week <= 14 && Number.isInteger(step) && step >= 0) {
               plan = snapshot ? { week,...readTerm(JSON.stringify({schema:1,goal:5,records:{},plans:{[week]:snapshot}})).plans[week] } : book.plan(week);

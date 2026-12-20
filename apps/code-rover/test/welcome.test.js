@@ -16,6 +16,9 @@ const slide = i => ({ type: 'slide', part: plan.steps[i], page: plan.pages[i], w
 const close = { type: 'slide', part: 'showTotals', week: 0 };
 
 test('Lecture 0 fits 50 minutes and hands off to the actual Week 1 mission', () => {
+  assert.ok(welcome.slice(0, 6).every(s => !s.practice));
+  assert.equal(welcome[6].practice.code, welcome[5].code);
+  assert.equal(welcome[7].practice.code, welcome[7].code);
   const simulation = rehearse(plan, 30, 70, 20);
   assert.equal(simulation.at(-1).end, 50);
   assert.equal(lectureDurations(plan).reduce((a,b) => a+b, 0), 50);

@@ -78,6 +78,7 @@ for (const [minutes, draft, fixed] of [[3, '6', '360'], [0, '0', '0'], [0.5, '1.
   for (const [i, expected] of [[4, draft], [5, draft], [7, fixed]]) {
     assert.equal(run(welcome[i].code.replace('minutes = 3', 'minutes = ' + minutes))[0], expected);
   }
+  assert.equal(run(welcome[9].practice.code.replace('minutes = 0.5', 'minutes = ' + minutes))[0], draft + '\n' + fixed);
 }
 assert.equal(run(welcome.at(-1).code)[0], '7');
 for (const pair of lessons) {

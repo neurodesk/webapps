@@ -126,23 +126,16 @@ export function courseReport(data) {
 export function teachingLinks(week = 1) {
   const output = codeBlock(''),
     copied = status('slideCopied');
-  let route = 'live=1';
+  let route = 'today=course';
   function render() {
     output.textContent = home + '?week=' + week + '&' + route;
     copied.textContent = '';
   }
   render();
-  const link = node('a', 'Download 14-week PowerPoint deck');
-  link.href = home + 'ENGG1001.pptx';
-  link.target = '_blank';
-  link.rel = 'noopener';
   return disclose(
-    'PowerPoint launches',
-    note(
-      'Paste a launch link on a shape in PowerPoint. Use Teach to create a room or Join class to enter one. Links never contain a lecturer key.',
-    ),
-    link,
-    field('launchWeek', 'Slide topic', lessons, week, (v) => {
+    'Course links',
+    note('Share a Code Rover activity. For a live class, show the room QR code instead.'),
+    field('launchWeek', 'Teaching week', lessons, week, (v) => {
       week = +v;
       render();
     }),
@@ -150,7 +143,8 @@ export function teachingLinks(week = 1) {
       'slideActivity',
       'Open',
       [
-        ['live=1', 'Live room'],
+        ['today=course', 'Weekly lesson'],
+        ['today=slides', 'Illustrated examples'],
         ['voyage=story', 'Radio story'],
         ['voyage=catchup', 'Catch-up'],
         ['voyage=paper', 'Paper practice'],
@@ -166,7 +160,7 @@ export function teachingLinks(week = 1) {
       },
     ),
     output,
-    action('copySlide', 'Copy launch link', async () => {
+    action('copySlide', 'Copy activity link', async () => {
       try {
         await navigator.clipboard.writeText(output.textContent);
         copied.textContent = 'Copied.';

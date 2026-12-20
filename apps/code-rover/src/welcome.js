@@ -9,6 +9,7 @@ export const welcome = [
     title: welcomeTitle, minutes: 3, journey: ['2 m/s', '1 min', '2 min', '3 min', '? m'],
     lead: 'An AI assistant writes a navigation program. You have to decide whether its answer is safe to use. Today you will learn to read the code, test it and catch a mistake that Python accepts.',
     task: 'Turn to a neighbour. What evidence would you want before sending the rover out?',
+    solo: 'What evidence would you want before sending the rover out?',
     cue: 'Invite a guess from someone who has never coded. Write down units, a hand calculation and a test run if they come up. No AI account or coding experience is needed.',
   },
   {
@@ -27,7 +28,7 @@ export const welcome = [
     title: 'Define the job before asking for code', minutes: 3,
     lead: 'The rover travels at a constant 2 metres per second for 3 minutes. We want the distance travelled in metres.',
     lines: [['Inputs', 'Speed in m/s and time in minutes'], ['Output', 'Distance in metres']],
-    task: 'Work it out on paper. Keep your number as an independent check.',
+    task: 'Estimate the distance before reading any code. Keep your number as an independent check.',
     cue: 'Ask pairs to draw a timeline. Hold back the conversion and answer. Listen for estimates closer to hundreds of metres than single digits.',
   },
   {
@@ -47,15 +48,18 @@ export const welcome = [
     title: 'It runs. Is the distance right?', minutes: 5, journey: ['2 m/s', '60 s', '120 s', '180 s', '360 m'],
     lead: 'The draft prints 6. Python multiplies 2 by 3 exactly as written. A name like minutes does not convert a number into seconds.',
     lines: [['Time', '3 min × 60 s/min = 180 s'], ['Distance', '2 m/s × 180 s = 360 m']],
-    task: 'The draft underestimates the distance by a factor of 60. Which line would you change?',
+    task: 'The draft underestimates the distance by a factor of 60. Try a repair in Code Rover. Which line would you change?',
+    practice: { label: 'Repair the draft', code: draft },
     cue: 'Ask a student to cancel the seconds on the board. Discuss why rerunning the same code, or asking the same assistant if it is right, is weaker than a check with units.',
   },
   {
     title: 'Make the units agree', minutes: 4,
     lead: 'Convert time once. The corrected program prints 360 and agrees with the hand calculation.',
     code: fixed,
+    practice: { label: 'Test the repair', code: fixed },
     task: 'In pairs, change only minutes. Predict the distance for zero minutes and for half a minute.',
-    cue: 'Give pairs a minute before revealing the tests. Students with a Python environment can use the unexecuted notebook. On paper, keep a separate column for seconds.',
+    solo: 'Predict the distance for zero minutes and half a minute. Try setting minutes to 0, then 0.5.',
+    cue: 'Give pairs a minute to try the two inputs in the classroom cell. Ask one partner to trace the values and the other to run the code. Anyone can follow by calculating the seconds mentally.',
   },
   {
     title: 'What can you already debug?', minutes: 3,
@@ -69,6 +73,8 @@ export const welcome = [
     lines: [['0 minutes', 'Both versions give 0 m. This test alone misses the bug.'],
       ['0.5 minutes', 'The draft gives 1.0. The repair gives 60.0 m, just as 30 seconds of driving should.']],
     task: 'Design one more test. Tell your partner what it should give before either of you runs it.',
+    solo: 'The first line of output is the draft, the second is the repair. Try a different time. Can you predict both numbers?',
+    practice: { label: 'Compare the draft and repair', code: 'speed_m_s = 2\nminutes = 0.5\nseconds = minutes * 60\nprint(speed_m_s * minutes)\nprint(speed_m_s * seconds)' },
     cue: 'For one minute the expected distance is 120 m. A further check is that doubling speed doubles distance. That relationship alone also holds in the buggy program.',
   },
   {
@@ -93,8 +99,8 @@ export const welcome = [
     lines: [['Learn', 'Choose a week. Predict, edit a Python cell and run it. Show hint gives a clue.'],
       ['Revise', 'Revisit mistakes, practise a fresh question or try a timed paper.'],
       ['More', 'Open Games library for extra challenges or Tools to save a backup.']],
-    task: 'Find the notebook under Learn → Week 1 → Lesson materials → Lecture 0. Your practice progress stays in this browser unless you export it.',
-    cue: 'Show Learn on a second student device if available. Point out the week selector, Lesson materials and the notebook. Avoid projecting the lecturer dashboard.',
+    task: 'To try this example again, go to Learn → Week 1 → Lesson materials → Lecture 0. You can practise here without joining a room.',
+    cue: 'Show Learn on a student device. Point out the week selector and the practice in Lesson materials. Keep the lecturer desk private.',
   },
   {
     title: 'Your first mission', minutes: 3, journey: ['4 m/s', '1 s', '2 s', '3 s', '? m'],

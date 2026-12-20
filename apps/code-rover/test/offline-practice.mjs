@@ -47,6 +47,11 @@ try {
   await cold.click('#studyFigureRun');
   await expect(cold.locator('#studyFigureRun + div')).toHaveText('[8, 5, 9]', { timeout: 95000 });
   console.log('Offline Week 8 illustration and Python slice verified.');
+  await cold.goto(url + '?today=welcome');
+  for (let i = 0; i < 7; i++) await cold.click('#welcomeNext');
+  await cold.click('#studyIntroRun');
+  await expect(cold.locator('#studyIntroOutput')).toHaveText('360', { timeout: 100000 });
+  console.log('Offline Lecture 0 ran the corrected program in the app.');
   await cold.goto(url+'?today=simulator&week=8');
   await cold.click('#simReference');
   await cold.click('#trySimulation');

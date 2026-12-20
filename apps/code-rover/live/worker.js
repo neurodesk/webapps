@@ -47,6 +47,8 @@ export default {
   },
   async fetch(request, env) {
     const url = new URL(request.url);
+    // Old course bookmarks should open Teach without carrying any query parameters.
+    if (url.pathname === '/ENGG1001.pptx') return Response.redirect(new URL('/?teach=present', url), 302);
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
     if (url.pathname === '/api/edition' && request.method === 'GET' && !url.search) return json({edition:classroomEdition});
     if (url.pathname === '/api/health' && request.method === 'GET' && !url.search)

@@ -35,7 +35,6 @@ jobs:
         run: |
           pnpm --filter code-rover build
           node apps/code-rover/scripts/course-site.mjs
-          python3 apps/code-rover/test/slides.py dist-sites/engg1001/ENGG1001.pptx
           node apps/code-rover/test/curriculum.mjs
       - name: Test staged individual, crew and boss classrooms
         env:

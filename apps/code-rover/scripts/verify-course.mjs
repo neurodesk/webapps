@@ -12,7 +12,9 @@ const manifest = worker.match(/const practiceRequest = practiceCache\((.*), "([a
 if (!manifest || sha(manifest[1]) !== manifest[2]) throw Error('Missing or invalid offline manifest');
 const files = JSON.parse(manifest[1]);
 files['/coi-serviceworker.js'] = { mime: 'text/javascript', hash: sha(read('/coi-serviceworker.js')) };
-files['/ENGG1001.pptx'] = { hash: sha(read('/ENGG1001.pptx')) };
+// Check the course entry points as well as every byte used for offline practice.
+for (const path of ['/?teach=present&week=0', '/?today=welcome', '/?teach=present&week=14'])
+  files[path] = files['/'];
 for (const key of ['/', '/kernel/pyodide.asm.wasm', '/analytics.js'])
   if (!files[key]) throw Error('Missing asset ' + key);
 const paths = Object.keys(files),
@@ -28,7 +30,7 @@ function accepted(mime, type) {
 }
 async function verify(path) {
   const { hash, mime } = files[path];
-  if (!/^\/(?!\/)/.test(path) || sha(read(path)) !== hash) throw Error('Artifact mismatch ' + path);
+  if (!/^\/(?!\/)/.test(path) || sha(read(path.split('?')[0])) !== hash) throw Error('Artifact mismatch ' + path);
   for (let attempt = 0; ; attempt++) {
     try {
       const r = await fetch(origin + path, {

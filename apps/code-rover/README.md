@@ -16,7 +16,9 @@ The 50-minute introduction needs no AI account or prior programming. Pairs work 
 
 Three optional surveys ask about prior programming, Python and debugging. A fourth poll asks for a prediction. Students scan the QR code or use **Join class** and choose one response or skip. On the paired slides select **Close poll** to show aggregate results, then **Next slide**. Previous moves between adjacent explanations and stops at a survey. Fewer than three replies stay hidden. The room counts votes, records that a seat has responded for the current step and does not retain its choice against the seat. These polls award no marks and add no semester or revision entries. Avoid asking individuals how they voted.
 
-**Preview lecture → Lecture 0 materials** includes the private timed guide, an unexecuted student notebook and a paper exercise. Students can download the last two from **Learn → Week 1 → Lesson materials → Lecture 0**. Keep the guide on the private screen.
+**Preview lecture → Private teaching guide** shows timings and prompts in the app. After the prediction, students can edit and run the draft in the room, test the repair and compare the two programs. Each device runs its own code. The projector follows the lecturer and never receives edits or output.
+
+Students can [work through Lecture 0 independently](https://engg1001.sciget.org/?today=welcome) from **Learn → Week 1 → Lesson materials → Lecture 0**. Choose **Next** to move through the same examples and **Start Week 1** to try the beacon mission. Practice choices stay in this view and do not count as class votes. No installation or separate teaching files are needed.
 
 ### Presenting slides
 
@@ -50,11 +52,11 @@ All 14 weeks include two worked examples in the standard 50-minute lecture. To t
 4. In **Code along**, expand **Try another input** to load either version of a worked example. Try it locally, then choose **Publish now** when you want students to see it. Loading a version turns off publishing while typing.
 5. **Worked example** starts by tracing the first check. Choose **Open second example** for a new application. Collect the exit ticket after pair practice. The optional game sequence inserts a challenge, a second check and handwritten practice before the ticket. The **Lecturer notes · private** sections in the preview and private desk include questions, teaching suggestions and answers.
 
-Expand **Teaching materials · standard lecture** to print the student worksheet or save a student notebook with four unexecuted Python cells. Keep the separate **Private teaching guide** with the lecturer. The guide follows the selected weekly or game sequence. Custom plans use the weekly materials for reference. To include either example in a custom plan, open a briefing in **Prepare a lecture** and choose **Use an illustrated example**. Editing that text turns it back into a plain slide.
+Expand **Teaching materials · standard lecture → Private teaching guide** to read the timed prompts in Teach. Students can run both examples under **Learn → Lesson materials → Illustrated examples**. **Optional copies** holds the worksheet, student notebook and a copy of the private guide. The guide follows the selected weekly or game sequence. Custom plans use the weekly materials for reference. To include either example in a custom plan, open a briefing in **Prepare a lecture** and choose **Use an illustrated example**. Editing that text turns it back into a plain slide.
 
 Students can revisit both examples in [Interactive slides · Week 8](https://engg1001.sciget.org/?today=slides&week=8) under **Illustrated examples · predict, trace and run**. They choose when to run the code. For offline practice, save the practice site on the device while online. Joining and controlling a room needs a connection.
 
-**Supervised, ungraded pilot. Venue rehearsal pending.** In [Rehearse](https://engg1001.sciget.org/?teach=rehearse&week=8), select the standard lecture and **Open rehearsal room**. Check the selected sensor column, changed line and second example from the back row and on a phone that joins midway. Also complete the Week 8 venue exercise below with 20–30 volunteers before full lectures. End active rooms and export backups before switching releases. Reopen online for classroom edition `course-21`. Existing progress and semester formats are unchanged.
+**Supervised, ungraded pilot. Venue rehearsal pending.** In [Rehearse](https://engg1001.sciget.org/?teach=rehearse&week=8), select the standard lecture and **Open rehearsal room**. Check the selected sensor column, changed line and second example from the back row and on a phone that joins midway. Also complete the Week 8 venue exercise below with 20–30 volunteers before full lectures. End active rooms and export backups before switching releases. Reopen online for classroom edition `course-22`. Existing progress and semester formats are unchanged.
 
 ## Code Rover 19.0 · Teach
 
@@ -766,7 +768,7 @@ Tutor → **Tutorial sheets and solutions** generates matching printable workshe
 
 ## Teach with Homeward
 
-[Download the PowerPoint deck](https://engg1001.sciget.org/ENGG1001.pptx). In presentation mode choose **Open Live** to start a room. Use the lecturer controls on a private screen. Project the separate display with the room QR code. The QR embedded in each slide opens **solo** practice. Use **Tutor → PowerPoint launches** for links to put into your own slides. Refresh old tabs after a release.
+Open [Teach](https://engg1001.sciget.org/?teach=present), select a week and start the lecture. Choose **Present in this tab** for one screen or share the separate Code Rover display with the room QR code. Keep the lecturer desk private. **Course links** provides direct links to weekly lessons and practice activities. Refresh old tabs after a release.
 
 1. Ask students to select **Low bandwidth** before joining if lecture Wi-Fi is slow. The room shows how many students have Python ready, loading, deferred or needing attention. The lecturer can also slow room updates and defer downloads. A later Run still requires the Python files. Use **Pause class**, **Switch to paper** and **Resume class** to preserve the remaining coding time. Room expiry continues throughout a pause.
 2. In the lobby or after a round, set the week and open **Voyage activities**. Launch **Crew decision**. Close and reveal the vote to carry the result into the next chapter, including in a later room from the same lecturer browser. A tie takes the first route. The choice changes the following inputs. A semester backup carries these decisions to another device.

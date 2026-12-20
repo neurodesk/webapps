@@ -1,5 +1,5 @@
 import { welcomePlan, welcomeTitle } from './welcome.js';
-import { welcomeMaterials } from './welcome-view.js';
+import { welcomeGuide } from './welcome-view.js';
 import { duration } from '../live/engine.js';
 import { lectures } from './autopilot.js';
 import { starterPage, firstFrame } from './deck.js';
@@ -240,7 +240,7 @@ export function teachWorkspace({ topics, label, configure, start, readWorks, rea
     const key = plan.week + '/' + game;
     if (resources.dataset.lessonKey === key) return;
     if (plan.week === 0) {
-      resources.replaceChildren(welcomeMaterials('intro'));
+      resources.replaceChildren(welcomeGuide('intro'));
       resources.dataset.lessonKey = key;
       return;
     }
@@ -314,7 +314,7 @@ export function teachWorkspace({ topics, label, configure, start, readWorks, rea
     outline.append(runningOrder(plan, label, practice, readWorks), resources);
     overview.replaceChildren(header);
     if (welcomeMode) {
-      overview.append(note('50 min · Check an AI draft, explore Code Rover and try the first mission. Three optional experience surveys and one prediction. Close each poll to show totals with three or more replies.'));
+      overview.append(note('50 min · Run and repair a Python draft in Code Rover. Three optional surveys and one prediction. Close each poll to show totals with three or more replies.'));
       if (mode === 'prepare') {
         overview.append(outline);
         return;
@@ -323,8 +323,8 @@ export function teachWorkspace({ topics, label, configure, start, readWorks, rea
     const hint = note('');
     const describe = () => {
       hint.textContent = practice ? 'Rehearsal stays out of semester records.' : here.checked
-        ? 'Show only the slides. Stop sharing before returning to your private desk.'
-        : 'Opens a separate projector window. Keep this tab private.';
+        ? 'Present inside Code Rover. Stop sharing before returning to your private desk.'
+        : 'Opens the lecture in a second Code Rover window. Keep this tab private.';
     };
     here.onchange = describe;
     describe();

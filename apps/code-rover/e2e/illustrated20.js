@@ -30,6 +30,10 @@ test('Illustrated 20 · preview and private guide stay separate from the student
   await expect(preview).toContainText(second.ask);
   expect(await preview.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   await page.locator('summary').filter({ hasText: 'Teaching materials · standard lecture' }).click();
+  await page.click('#weeklyGuide > summary');
+  await page.click('#weeklyGuide details:first-of-type > summary');
+  await expect(page.locator('#weeklyGuide')).toContainText(first.cue);
+  await page.getByText('Optional copies', { exact: true }).click();
   const notes = await download(page, '#speakerScript');
   const book = JSON.parse(await download(page, '#exampleBook'));
   for (const item of [first, second]) {
