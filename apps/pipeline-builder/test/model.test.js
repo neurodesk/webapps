@@ -330,3 +330,36 @@ test("SynthSeg labels can make a binary mask for noddi through niimath", async (
   assert.equal(validate(doc).ok, false);
   assert.ok(validate(doc).issues.some(issue => issue.path === "steps.fit.inputs.input_mask" && issue.severity === "error"));
 });
+
+test("scoped catalog validation matches full-catalog NeuroFlow core on edge cases", async () => {
+  const { loadCatalogContracts, neuroflowBundleFiles } = await import("../../../scripts/lib/neuroflow-bundle.mjs");
+  const { createValidator } = await import("../src/validator.js");
+  const { default: initWasm, validate_workflow_with_tools_json: validateRaw } = await import("../vendor/neuroflow/neuroflow_wasm.js");
+  const wasmBytes = readFileSync(new URL("../vendor/neuroflow/neuroflow_wasm_bg.wasm", import.meta.url));
+  await initWasm({ module_or_path: wasmBytes });
+  const { tools: catalog } = await neuroflowBundleFiles(await loadCatalogContracts({ exclude: ["pipeline-builder"] }));
+  const validate = await createValidator(catalog, wasmBytes);
+  const fullCatalogJson = JSON.stringify(catalog);
+  const n4Tool = catalog.find(entry => entry.id === "neurodesk.webapps/n4/correct");
+  assert.ok(n4Tool?.version);
+
+  const cases = [
+    ["unknown tool only", { ...emptyWorkflow(), description: "Bad tool.", steps: { a: { tool: "nope/missing", inputs: {} } } }],
+    ["unknown + known tool", { ...emptyWorkflow(), description: "Mixed tools.", steps: { a: { tool: n4Tool.id, inputs: {} }, b: { tool: "nope/missing", inputs: {} } } }],
+    ["versioned tool ref", { ...emptyWorkflow(), description: "Versioned ref.", steps: { a: { tool: `${n4Tool.id}@${n4Tool.version}`, inputs: {} } } }],
+    ["prototype key tool", { ...emptyWorkflow(), description: "Proto key.", steps: { a: { tool: "toString", inputs: {} } } }],
+    ["empty steps with bad output ref", { ...emptyWorkflow(), description: "Empty steps.", steps: {}, outputs: { out: { type: "neuro:volume", ref: "steps.a.outputs.x" } } }],
+    ["empty tool string with bad output ref", { ...emptyWorkflow(), description: "Blank tool.", steps: { a: { tool: "", inputs: {} } }, outputs: { out: { type: "neuro:volume", ref: "steps.a.outputs.x" } } }],
+  ];
+  for (const [label, doc] of cases) {
+    const expectedCore = JSON.parse(validateRaw(JSON.stringify(doc), fullCatalogJson));
+    const actual = validate(doc);
+    assert.equal(actual.ok, expectedCore.ok, `${label}: ok mismatch`);
+    for (const coreIssue of expectedCore.issues) {
+      assert.ok(
+        actual.issues.some(i => i.code === coreIssue.code && i.path === coreIssue.path && i.message === coreIssue.message),
+        `${label}: missing core issue ${JSON.stringify(coreIssue)} in ${JSON.stringify(actual.issues)}`,
+      );
+    }
+  }
+});
