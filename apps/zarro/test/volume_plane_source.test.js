@@ -125,6 +125,37 @@ test('a DANDI overview tile reads a single native column at the requested level 
   ])
 })
 
+test('adjacent slices share only matching tile rectangles, retaining their own pixels and window', async () => {
+  const calls = []
+  const volume = mockVolume(calls)
+  const slice = (index, tileSize = 4) => new VolumePlaneSource(volume, {
+    id: String(index),
+    name: 'section',
+    plane: 'axial',
+    index,
+    tileSize,
+    window: [index, 200],
+  })
+  const first = slice(1)
+  const next = slice(2)
+  const grid = first.manifest.levels[0].tiles
+  const level = next.manifest.levels[0]
+  assert.equal(level.tiles, grid)
+  assert.throws(() => { grid[3].width = 1 }, TypeError)
+  assert.throws(() => grid.pop(), TypeError)
+  assert.notEqual(first.manifest.levels[0], level)
+  assert.notEqual(first.manifest.channelInfo, next.manifest.channelInfo)
+  assert.equal(next.manifest.channelInfo[0].window.calMin, 2)
+  assert.deepEqual(grid.at(-1), { x: 1, y: 1, width: 4, height: 2 })
+  const other = slice(2, 5).manifest.levels[0]
+  assert.notEqual(other.tiles, grid)
+  assert.deepEqual(other.tiles.at(-1), { x: 1, y: 1, width: 3, height: 1 })
+  await first.fetchTileSamples(first.manifest.levels[0], grid[3], [0])
+  first.dispose()
+  await next.fetchTileSamples(level, grid[3], [0])
+  assert.deepEqual(calls.map(call => call.texOrigin), [[4, 4, 1], [4, 4, 2]])
+})
+
 test('batching a cached slice preserves the other levels and its normal coordinate', async () => {
   const calls = []
   const volume = {
@@ -145,6 +176,17 @@ test('batching a cached slice preserves the other levels and its normal coordina
     cachedLevel: 1,
   })
   const pyramid = source.manifest.levels
+  const native = new VolumePlaneSource(volume, {
+    id: 'native',
+    name: 'native',
+    plane: 'axial',
+    index: 30,
+    window: [0, 255],
+  }).manifest.levels
+  assert.equal(native[0].tiles, pyramid[0].tiles)
+  assert.notEqual(native[1].tiles, pyramid[1].tiles)
+  assert.equal(native[1].tiles.length, 16)
+  assert.equal(native[2].tiles, pyramid[2].tiles)
   assert.deepEqual(pyramid.map((level) => level.tiles.length), [16, 1, 16])
   await source.fetchTileSamples(pyramid[1], pyramid[1].tiles[0], [0])
   assert.deepEqual(calls[0].texOrigin, [0, 0, 15])

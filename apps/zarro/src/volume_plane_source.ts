@@ -256,6 +256,10 @@ function tileExtent(size: number, chunk?: number): number {
   return Math.min(256, Math.ceil(minimum / chunk) * chunk)
 }
 
+// A fine level can have tens of thousands of tiles. Share only their static
+// rectangles across slices, leaving levels, channels and pixels per slide.
+const tileGrids = new WeakMap<RgbaPlaneChunkSource, Map<string, NVSlideTileManifest[]>>()
+
 function planeLevels(
   volume: RgbaPlaneChunkSource,
   { uAxis, vAxis }: PlaneDefinition,
@@ -264,6 +268,11 @@ function planeLevels(
   bitsStored: number,
 ): NVSlideLevelManifest[] {
   const levels: NVSlideLevelManifest[] = []
+  let grids = tileGrids.get(volume)
+  if (!grids) {
+    grids = new Map()
+    tileGrids.set(volume, grids)
+  }
   const base = volume.levels[0]
   for (const [index, level] of volume.levels.entries()) {
     const width = level.shape[uAxis]
@@ -278,16 +287,22 @@ function planeLevels(
     const tileHeight = batch ? 256 : nativeHeight
     const columns = Math.ceil(width / tileWidth)
     const rows = Math.ceil(height / tileHeight)
-    const tiles: NVSlideTileManifest[] = []
-    for (let y = 0; y < rows; y++) {
-      for (let x = 0; x < columns; x++) {
-        tiles.push({
-          x,
-          y,
-          width: Math.min(tileWidth, width - x * tileWidth),
-          height: Math.min(tileHeight, height - y * tileHeight),
-        })
+    const key = `${width},${height},${tileWidth},${tileHeight}`
+    let tiles = grids.get(key)
+    if (!tiles) {
+      tiles = []
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < columns; x++) {
+          tiles.push(Object.freeze({
+            x,
+            y,
+            width: Math.min(tileWidth, width - x * tileWidth),
+            height: Math.min(tileHeight, height - y * tileHeight),
+          }))
+        }
       }
+      Object.freeze(tiles)
+      grids.set(key, tiles)
     }
     levels.push({
       index,

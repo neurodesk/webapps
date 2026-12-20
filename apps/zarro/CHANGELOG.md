@@ -1,5 +1,11 @@
 # zarro
 
+## 0.6.20261220
+
+### Patch Changes
+
+- Speed up slice navigation by reducing work on the hidden volume canvas, reusing tile geometry and skipping redundant redraws. Load the required Blosc, LZ4 or Zstandard decoder while the first compressed chunk is in flight.
+
 ## 0.6.20261219
 
 ### Minor Changes

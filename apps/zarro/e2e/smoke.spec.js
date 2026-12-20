@@ -11,6 +11,16 @@ async function openTools(page) {
   }
 }
 
+async function expectCanvasResolution(canvas, hiddenProxy = false) {
+  await expect.poll(() => canvas.evaluate((element, hidden) => {
+    const ratio = hidden ? 0.25 : window.devicePixelRatio;
+    const rect = element.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0 &&
+      Math.abs(element.width - rect.width * ratio) <= 2 &&
+      Math.abs(element.height - rect.height * ratio) <= 2;
+  }, hiddenProxy)).toBe(true);
+}
+
 test('slice crosshairs have only one renderer after panning and layout changes', async ({ page }, testInfo) => {
   await page.context().route('**/crosshair-fixture/**', async route => {
     const path = new URL(route.request().url()).pathname;
@@ -2050,6 +2060,7 @@ test('NextBrain ~8 um hippocampus and 0.2 mm H&E ROI examples render true RGB in
   await page.locator('#layout').selectOption('4');
   await expect(page.locator('#nvslideView')).toBeHidden();
   await expect(page.locator('#nv-canvas')).toBeVisible();
+  await expectCanvasResolution(page.locator('#nv-canvas'));
   await expect.poll(async () => {
     const val = await page.locator('#nv-canvas').getAttribute('data-stream-resident');
     return Number(val ?? '0');
@@ -2469,6 +2480,10 @@ test('NVSlide layout does not stream hidden 3D bricks or duplicate concurrent ch
 
   // Hidden #nv-canvas must not stream 3D octree bricks while NVSlide is active.
   await expect(page.locator('#nv-canvas')).toHaveAttribute('data-stream-resident', '0');
+  await expectCanvasResolution(page.locator('#nv-canvas'), true);
+  for (const plane of ['axial', 'sagittal', 'coronal']) {
+    await expectCanvasResolution(page.locator(`[data-plane="${plane}"] canvas`));
+  }
   // Every chunk requested across the three concurrent NVSlide panes must be fetched at most once.
   expect(chunkHits.size).toBeGreaterThan(0);
   for (const [key, count] of chunkHits) {
@@ -2478,6 +2493,7 @@ test('NVSlide layout does not stream hidden 3D bricks or duplicate concurrent ch
   // Switching to Equal slices + 3D lazily mounts the NiiVue 3D streamer.
   await page.locator('#layout').selectOption('32');
   await expect(page.locator('#nvslideView')).toBeHidden();
+  await expectCanvasResolution(page.locator('#nv-canvas'));
   await expect.poll(async () => Number(await page.locator('#nv-canvas').getAttribute('data-stream-resident') ?? '0'), {
     timeout: 30_000,
   }).toBeGreaterThan(0);
@@ -2486,4 +2502,8 @@ test('NVSlide layout does not stream hidden 3D bricks or duplicate concurrent ch
   await page.locator('#layout').selectOption('34');
   await expect(page.locator('#nvslideView')).toBeVisible();
   await expect(page.locator('#nv-canvas')).toHaveAttribute('data-stream-resident', '0');
+  await expectCanvasResolution(page.locator('#nv-canvas'), true);
+  await page.setViewportSize({ width: 1100, height: 745 });
+  await expectCanvasResolution(page.locator('#nv-canvas'), true);
+  await expectCanvasResolution(page.locator('[data-plane="axial"] canvas'));
 });
