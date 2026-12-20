@@ -858,7 +858,7 @@ export function semester(start, current, active) {
     const analytics = disclose('Semester analytics and backup', group(saveFile, reset), file, confirm,
       note('Export before changing devices. Keep your previous backup for rollback.'), summary);
     workspace = teachWorkspace({
-      topics, configure, editor, feedback, analytics, venue,
+      topics, configure, editor, feedback, analytics, venue, clearStepWarning,
       label: id => choices.find(([key]) => key === id)?.[1] || id,
       start: launch,
       readWorks: () => savedWorks(),

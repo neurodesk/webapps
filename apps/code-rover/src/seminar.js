@@ -587,7 +587,17 @@ export function seminar(send, joinField, actions) {
           (button.disabled ? area.querySelector('button:enabled') : button)?.focus({ preventScroll: true });
         }
       }
-      if(s.host&&s.segment?.part==='opinion')$('currentSlide').append(action('revealPoll','Close poll and reveal',()=>send({type:'slide',part:'showTotals',step:s.segment.id,week:s.segment.week})));
+      if (s.host && s.segment?.part === 'opinion') {
+        // The desk, clicker and slide all share this action. Wait for the
+        // confirmed step, with a retry window longer than the slow room batch.
+        const { id: step, week } = s.segment;
+        let retryAt = 0;
+        area.append(action('revealPoll', 'Close poll and reveal', () => {
+          if (performance.now() < retryAt || !state?.host || state.hold || suspended ||
+              state.segment?.id !== step || state.segment.part !== 'opinion') return;
+          if (send({ type: 'slide', part: 'showTotals', step, week })) retryAt = performance.now() + 7500;
+        }));
+      }
       if (s.segment?.part === 'field') {
         const target = $('currentSlide');
         if (s.me) target.append(action('joinField', 'Open engineering challenge', () => joinField(s.segment.week)));

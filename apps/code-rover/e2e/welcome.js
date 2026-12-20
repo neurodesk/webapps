@@ -58,7 +58,47 @@ test('Lecture 0 · choose the introduction, preview it and take the student mate
   expect(await download(page, '#welcomePaper')).toBe(paper);
 });
 
+test('Lecture 0 · the private desk closes a poll once and a paused welcome never covers Week 1', async ({ page, browser }) => {
+  test.skip(process.env.CODE_ROVER_STAGED !== '1', 'Requires the course Worker');
+  test.setTimeout(60000);
+  const student = await browser.newPage({ serviceWorkers: 'block' });
+  let closes = 0;
+  page.on('websocket', ws => ws.on('framesent', ({ payload }) => {
+    if (typeof payload === 'string' && payload.includes('"showTotals"')) closes++;
+  }));
+  try {
+    await page.goto('./?teach=&week=0');
+    await expect(page.locator('#lectureWeek')).toHaveValue('0');
+    const before = await saved(page);
+    await page.check('#presentHere');
+    await page.click('#presentWelcome');
+    await expect(page.frameLocator('iframe[title="Lecture slides"]').locator('[data-welcome]')).toBeVisible({ timeout: 16000 });
+    await page.click('#leaveSlides');
+    const room = (await page.textContent('#classCode')).split(' ')[1];
+    await student.goto(new URL('?room=' + room, page.url()).href);
+    await student.click('#joinRoom');
+    await expect(student.locator('#currentSlide')).toContainText(welcome[0].title);
+    await page.click('#advancePlan');
+    await expect(page.locator('#revealPoll')).toBeVisible();
+    await page.evaluate(() => {
+      document.getElementById('advancePlan').click();
+      document.getElementById('revealPoll').click();
+    });
+    await expect(page.locator('#currentSlide')).toContainText('Results hidden');
+    expect(closes).toBe(1);
+    await page.click('#pauseLive');
+    await expect(page.locator('#pauseLive')).toHaveText('Resume class');
+    await page.evaluate(() => document.getElementById('endClass').click());
+    await expect(page.locator('#classForms')).toBeVisible();
+    expect(await saved(page)).toBe(before);
+  } finally {
+    await page.evaluate(() => document.getElementById('endClass')?.click()).catch(() => {});
+    await student.close();
+  }
+});
+
 test('Lecture 0 · a mobile lecturer and three learners close optional surveys, recover and finish the welcome', async ({ browser }) => {
+  test.skip(process.env.CODE_ROVER_STAGED !== '1', 'Requires the course Worker');
   test.setTimeout(115000);
   const host = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
   const students = await Promise.all([0, 1, 2].map(() => browser.newPage({ serviceWorkers: 'block' })));

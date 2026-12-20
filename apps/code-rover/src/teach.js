@@ -194,13 +194,14 @@ function review(panel, records, week, extract, example, configure) {
 }
 
 export function teachWorkspace({ topics, label, configure, start, readWorks, readRecords, extract, example,
-  editor, feedback, analytics, venue }) {
+  editor, feedback, analytics, venue, clearStepWarning }) {
   const root = node('div', '', 'rover-stack');
   // Keep the introduction separate from the editable semester and its 14 weeks.
   const intro = welcomePlan();
   let welcomeMode = false;
   const selector = field('lectureWeek', 'Teaching week', [[0, 'Lecture 0 · Programming in the age of AI'], ...topics], 1, (value) => {
     if (Number(value) === 0) {
+      clearStepWarning();
       welcomeMode = true;
       select(mode, true);
     } else configure(Number(value));

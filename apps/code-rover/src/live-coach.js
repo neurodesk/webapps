@@ -340,7 +340,11 @@ export function classroomTools({ hosted, warmed, project,openPractice,player,awa
     $('sessionTools').replaceChildren(group(previous, next, restart),guide.clockPanel,pilot.panel, gamesBox);
   }
   function planUpdate(s) {
-    if (!s.practiceRoom && !isWelcome(s.segment)) book.receive(s);
+    // On room end the last slide is marked off but retains its week. A pause
+    // has a fallback practice week that must not mark a weekly lesson covered.
+    const endingIntro = s.segment?.week === 0 && s.segment.part === 'off' &&
+      !s.round && !s.campaign && !s.colony && !s.voyage;
+    if (!s.practiceRoom && !isWelcome(s.segment) && !endingIntro) book.receive(s);
     if (waiting && (s.round !== waiting.round || (s.segment?.id || 0) !== waiting.step)) {
       cursor=waiting.next;
       if(waiting.evidence)guided.add(waiting.evidence);
