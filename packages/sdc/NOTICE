@@ -49,3 +49,18 @@ et al. 2016, PLoS ONE 11(3): e0152472, CC-BY-4.0, NaN set to 0), its affine to
 MNI152NLin2009cAsym (sdcflows, Apache-2.0) and the TemplateFlow
 MNI152NLin2009cAsym 1 mm T1w and brain mask (McConnell Brain Imaging Centre
 licence).
+
+The ./synb0 entry points (src/synb0/) run the Synb0-DisCo v3.1 method
+(https://github.com/MASILab/Synb0-DISCO, commit d813f94, MIT licence,
+Copyright (c) 2019 MASI Lab) with other tools: its preprocessing steps
+(src/pipeline.sh, src/prepare_input.sh, src/normalize_T1.sh) are re-implemented
+in JavaScript with N4, MindGrab and greedy-rs, its inference scaling
+(src/inference.py) is ported, and the field is estimated with dwi-pepolar using
+the resolutions of its src/synb0.cnf. No Synb0-DisCo source file is included.
+The network's five folds are not in this package: the code downloads them, in
+ONNX, with three MNI ICBM 2009c images from Synb0-DisCo's src/atlases/, as
+models/sdc-synb0.manifest.json pins them. The weights were trained on Human
+Connectome Project and Baltimore Longitudinal Study of Aging data.
+
+Schilling KG, Blaber J, Huo Y, et al. (2019). Synthesized b0 for diffusion
+distortion correction (Synb0-DisCo). Magn Reson Imaging 64:62-70.

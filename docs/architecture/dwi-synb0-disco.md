@@ -3,6 +3,8 @@
 Record for [#508](https://github.com/neurodesk/webapps/issues/508), 24 October 2026.
 The reverse-PE solver of `apps/sdc` comes from [the reverse-PE options document](dwi-reverse-pe-options.md).
 
+**Update, 20 December 2026:** with the clean-room B-spline PE-polar solver in place of the symmetric one, the result is positive. See [Fast front end with B-spline PE-polar](#fast-front-end-with-b-spline-pe-polar). The sections before it are the October record.
+
 ## Question
 
 Synb0-DisCo makes a synthetic undistorted b0 from a T1w image.
@@ -292,3 +294,134 @@ python3 docs/architecture/dwi-synb0-disco/report.py /path/to/results
 ```
 
 The runs used `epic` (32 cores, 123 GB). Synb0-DisCo ran with 8 threads (`OMP_NUM_THREADS`, `ITK_GLOBAL_DEFAULT_NUMBER_OF_THREADS`); `topup` in its image is single-threaded.
+
+## Fast front end with B-spline PE-polar
+
+Record for the Synb0-DisCo method of `apps/sdc` (`packages/sdc/src/synb0/`), 20 December 2026.
+It answers the two blockers above: the solver (now dwi-pepolar, [#1135](https://github.com/neurodesk/webapps/pull/1135)) and the preprocessing (now in shared packages).
+The weights' data-use check (blocker 3) is still open, so the model files are not hosted and the method does not run yet.
+
+### Result
+
+- On 69 held-out ADNI sessions, each corrected from its PA b0 and from its AP b0, the field is closer to `topup` on the real reverse-PE pair than native Synb0-DisCo's: 3.73 against 4.71 Hz from the PA b0 and 3.94 against 4.82 Hz from the AP b0 (demeaned median |difference| in the brain, median over sessions).
+  It was better in 62 and 57 of 69 sessions (Wilcoxon p 4e-11 and 7e-10).
+- The fields from the two b0s agree better with each other (4.15 against 6.10 Hz; 68 of 69 sessions).
+- BBR is unchanged (0.332 against 0.341, p 0.42), and no session is a gross failure (BBR above the uncorrected b0's), against 6 for native Synb0-DisCo.
+- The brain-mask fit of the corrected b0 is slightly worse: Dice −0.003, HD95 +0.47 mm (both significant).
+- On the six OpenNeuro subjects above, the field is 7.15 Hz from real-pair `topup` (Synb0-DisCo: 8.99 Hz) and AP-PA is better (2.16 against 2.43 times `topup`'s), but BBR is slightly worse (1.10 against 1.06 times `topup`'s).
+  These six are not independent of the last design choice (see "OpenNeuro").
+- packages/sdc's module in Node reproduces the validation pipeline to 0.02–0.07 Hz (median, eight runs). It takes about 2.2 minutes per DWI series on 8 threads.
+- In headless Chromium, `apps/sdc` reproduces the Node module's field on two held-out sessions (one PA, one AP): 0.004 and 0.022 Hz median in the brain after the constant offset is removed, p99 0.06 and 0.23 Hz, 2.4 minutes each. The offset was −0.007 and +0.150 Hz. It comes from ONNX Runtime Web's synthetic b0, which differs from onnxruntime-node's by up to 0.04 %: native PE-polar on the browser's synthetic b0 gives the browser's field exactly. The field has mean zero over the whole volume, so these small changes move its constant level and the background, not its shape in the brain.
+  Native Synb0-DisCo takes 9 minutes and 18 GB.
+
+### Pipeline
+
+| Synb0-DisCo v3.1 | This port |
+| --- | --- |
+| FreeSurfer `mri_nu_correct.mni` and `mri_normalize`, whole-head T1w | N4 (`@neurodesk/n4`, default settings) weighted by the MindGrab mask. Then the brightest peak of the brain's histogram that is at least 30 % as high as the highest is taken as white matter, scaled to 110 and rounded to uint8 |
+| FSL `bet` (for `epi_reg` only) | MindGrab |
+| `epi_reg` (BBR), distorted b0 to T1w | greedy-rs rigid, NMI, against the normalised T1w brain, started from the image centres |
+| ANTs affine, raw T1w to MNI 2009c head | greedy-rs affine, NMI, MindGrab brain of the raw T1w to Synb0-DisCo's MNI 2009c brain (its `--stripped` atlas) |
+| `antsApplyTransforms -n BSpline` | greedy-rs reslicing, cubic B-spline |
+| 5 PyTorch folds, mean | the same folds in ONNX (fp32), ONNX Runtime Web in the app and ONNX Runtime in Node, mean |
+| `fslmaths -s 1.15` | Gaussian, σ 1.15 mm |
+| `topup`, `synb0.cnf`; the synthetic b0's readout time is 0 | dwi-pepolar with an undistorted target (readout 0), the `synb0` schedule and λ 3000 ([#1235](https://github.com/neurodesk/webapps/pull/1235)) |
+
+The network's T1w input stays the whole-head normalised T1w, as in Synb0-DisCo without `--stripped`.
+The DWI series is unwarped once with the field, as the SyN-SDC method does (sdcflows' convention, which is `topup`'s).
+On four sessions, the module's unwarped b0 agrees with the audit's own correction with the same field (r 0.998; 0.60–0.71 with the sign reversed).
+
+### Design
+
+- Data: the 99 ADNI sessions of the SDC audit, each with a reverse-PE b0 pair, native Synb0-DisCo runs from each b0, and `topup` on the real pair as the reference (one session excluded, as in the audit).
+  The ADNI images cannot be redistributed.
+- Tuning: 3 sessions per decile of CSF volume (30). Held-out: the other 69, run once with the frozen settings. External: the six OpenNeuro subjects above.
+- Score: the field's demeaned median |difference| from real-pair `topup` in the b0 brain mask (Hz). Guards: BBR median and gross failures no worse than native Synb0-DisCo's.
+- Each preprocessing variant was chosen by a stage gate against native Synb0-DisCo's own intermediates (`T1_norm`, the two 2.5 mm network inputs, `b0_u`). The solver settings were chosen by the score.
+
+### Tuning (30 sessions)
+
+- Solver, given native Synb0-DisCo's own synthetic b0 (this isolates the solver): λ 3000 gives 4.13 Hz from the PA b0 and 5.13 Hz from the AP b0, against 5.23 and 5.25 Hz for `topup` in Synb0-DisCo.
+  The schedule (`default` or `synb0`) changes little. Estimating the movement helps. λ 5000 or more lowers the score a little further, but only because it shrinks the field: r and AP-PA get worse.
+- White matter: the first rule (the mode of the upper half of the histogram) found grey matter, and `T1_norm` was 1.4 times too bright. The brightest-peak rule gives a median ratio of 1.02–1.04 to native `T1_norm`.
+- One setting at a time:
+  - NMI beat NCC for T1w to MNI (atlas-grid gate r 0.94 against 0.88).
+  - Cubic B-spline beat linear resampling on every score.
+  - σ 1.15 mm beat 0 and 2 mm.
+  - 5 folds beat 1 and 3.
+  - The mean against the median, uint8 against float, and the histogram smoothing changed nothing.
+- b0 to T1w against the brain (gate 0.924) rather than the head (0.906).
+
+### Held-out ADNI (69 sessions)
+
+| Method | Δfield PA (Hz) | Δfield AP (Hz) | r PA | r AP | PA vs AP (Hz) | BBR | AP-PA | Dice | HD95 (mm) | Gross |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Synb0-DisCo v3.1 (native) | 4.71 [3.91, 5.68] | 4.82 [4.16, 6.04] | 0.926 | 0.917 | 6.10 [5.58, 6.98] | 0.341 [0.295, 0.400] | 0.186 | 0.962 | 4.00 | 6 |
+| This port | 3.73 [3.28, 4.32] | 3.94 [3.57, 4.84] | 0.925 | 0.920 | 4.15 [3.71, 4.66] | 0.332 [0.288, 0.383] | 0.185 | 0.961 | 4.47 | 0 |
+| This port's solver, native synthetic b0 | 3.91 | 4.32 | 0.918 | 0.913 | 4.39 | 0.338 | 0.188 | 0.960 | 4.47 | 4 |
+
+Median [IQR]. For scale: B-spline PE-polar on the real pair is 0.82 Hz from `topup`, and a zero field is 10.9 Hz.
+The port's field is 2.57 Hz (demeaned, PA) from native Synb0-DisCo's own field.
+
+### OpenNeuro (six subjects; ratios to real-pair `topup`)
+
+| Subject | Synb0-DisCo: AP-PA, BBR, Δfield (Hz) | This port: AP-PA, BBR, Δfield (Hz) |
+| --- | --- | --- |
+| ds005134 sub-01 | 2.24, 1.082, 7.55 | 1.83, 1.019, 6.62 |
+| ds004146 sub-0001 | 2.82, 1.079, 8.69 | 2.46, 1.131, 6.09 |
+| ds004146 sub-0002 | 2.37, 1.044, 8.78 | 2.17, 1.118, 8.14 |
+| ds004146 sub-0003 | 2.36, 1.082, 12.24 | 2.27, 1.153, 9.29 |
+| ds004146 sub-0004 | 1.84, 1.010, 8.16 | 1.74, 1.081, 6.97 |
+| ds004146 sub-0005 | 2.97, 1.081, 8.51 | 2.49, 1.116, 5.78 |
+| Mean | 2.43, 1.060, 8.99 | 2.16, 1.103, 7.15 |
+
+The first frozen setting registered the whole-head T1w to the MNI head, as Synb0-DisCo does.
+On three of the five MP2RAGE (UNIT1) subjects that affine failed, and the field was off by 20–111 Hz.
+Registering the brain to the template's brain fixed all three, and it did not change the 30 tuning sessions (4.08 against 4.11 Hz, BBR 0.308 against 0.309).
+The held-out table is that setting. The six subjects are therefore not an independent test.
+
+The app checks the registration: the Dice overlap of the T1w brain mask, carried to the 2.5 mm grid by the affine, with the template's brain.
+With the brain-to-brain registration it was 0.889 or more on all 99 ADNI sessions, and 0.89–0.91 on the six OpenNeuro subjects.
+The three failed whole-head affines gave 0.73–0.81. The app warns below 0.85.
+The atlas-grid T1w's intensity correlation with the template does not work as this check: on MP2RAGE it is near 0 even when the registration is right.
+
+### Compute
+
+| | This port (validation, native greedy-rs) | packages/sdc in Node | Native Synb0-DisCo |
+| --- | --- | --- | --- |
+| Wall time per DWI series | 66 s (8 cores, two series sharing the T1w steps) | 131–139 s (8 threads) | 540 s, of which `topup` 167 s |
+| Peak memory | 5.1 GB (MindGrab) | | 18 GB |
+
+In Node, N4 (single-threaded WebAssembly, 57 s) and MindGrab (27 s) take most of the time. The registrations take 28 s (single-threaded greedy WebAssembly), the five folds 8 s and dwi-pepolar 10–14 s.
+
+### Weights and hosting
+
+The five ONNX folds (77.4 MB each) and three of Synb0-DisCo's MNI 2009c images are pinned by size and SHA-256 in `models/sdc-synb0.manifest.json`.
+The manifest has no `base_url` yet, so the app refuses to run and says so.
+The network was trained on 488 HCP, 424 BLSA and 38 Vanderbilt subjects; publishing the folds needs the data-use check of "Plan", step 2.
+After the upload to `sdc/synb0-disco/models/` on `neurodeskorg/webapps`:
+
+1. Add `base_url` with the dataset commit to the manifest.
+2. Run `scripts/lock-example-assets.mjs`.
+3. Set `SYNB0_BASE_URL` in `packages/sdc/src/synb0/assets.js`.
+
+A whole-brain CC0 example session (a DWI series and a T1w) is also needed, for `apps/sdc/examples.json` and the browser test.
+
+### Reproduce
+
+The scripts are in [`dwi-synb0-disco/fast/`](dwi-synb0-disco/fast/).
+They need the SDC audit's prepared sessions (`SDC_AUDIT`: `runs/<session>/` with `prep`, `eval`, `topup`, `synb0_pa` and `synb0_ap`), which hold ADNI images and are not public.
+They also need a work folder (`SYNB0_WORK`) holding the following:
+
+- `models/fold1.onnx` to `fold5.onnx`, from `export_onnx.py` above;
+- `atlases/`, Synb0-DisCo's `src/atlases`;
+- `bin/greedy-rs` and `bin/pepolar` (`cargo build --release` in `exes/greedy` and `exes/dwi/pepolar`).
+
+```bash
+python synb0_fast.py <session> both final --reg-mni NMI --reg-b0-fixed brain --reg-mni-input brain --pepolar "--schedule synb0 --lambda 3000"
+python gates.py <session> $SYNB0_WORK/runs/<session>/final        # stage gates against native Synb0-DisCo
+python eval_s0.py <session> $SYNB0_WORK/runs/<session>/final --full   # the audit's scores (FSL for BBR)
+python aggregate.py sessions.txt final --gates                    # the tables
+node node_run.mjs <session> pa $SYNB0_WORK/runs/<session>/node/pa  # packages/sdc's module, Node runtime
+python compare_node.py node_gate.json <session>:pa ...            # the module against synb0_fast.py
+```

@@ -1,6 +1,6 @@
 // SDC: susceptibility distortion correction in this browser, from a reverse phase-encoding b = 0
 // pair (PyHySCO port, or clean-room B-spline PE-polar) or from a DWI series and a T1w (sdcflows'
-// SyN-SDC, packages/sdc).
+// SyN-SDC, or Synb0-DisCo with B-spline PE-polar; packages/sdc).
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
 import NiiVueGPU, { SLICE_TYPE } from "@niivue/niivue";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
@@ -24,13 +24,15 @@ import { PRIOR_FILES, acquisition } from "@neurodesk/sdc/syn";
 import registrationWorker from "@neurodesk/hmc-registration/worker?worker&url";
 import denoiseWorker from "@neurodesk/ants-denoise/worker?worker&url";
 import n4Worker from "@neurodesk/sdc/syn/n4-worker?worker&url";
+import ortWasmUrl from "onnxruntime-web/ort-wasm-simd-threaded.wasm?url";
 import { threadCount } from "@neurodesk/pepolar";
 import pepolarWorker from "@neurodesk/pepolar/worker?worker&url";
 import greedyWorker from "@neurodesk/greedy/worker?worker&url";
 import fieldFitUrl from "@neurodesk/sdc/field-fit.wasm?url";
 import priorManifest from "../../../models/sdc.manifest.json";
+import synb0Manifest from "../../../models/sdc-synb0.manifest.json";
 import { APP } from "./config.js";
-import { fieldSummaryText, missingAcquisition, selectBidsSyn, selectSynSeries, stageProgress } from "./syn.js";
+import { fieldSummaryText, missingAcquisition, selectBidsSyn, selectSynSeries, stageProgress, synb0Progress } from "./syn.js";
 import { b0Frames, chosenReadout, fieldExecution, fieldProvenance, fieldSidecar, meanFrames, outputNames, pairReadout, selectBidsPair, selectPair, seriesReadout, voxelSizes } from "./pipeline.js";
 import { estimateField } from "./estimate.js";
 import { parsePepolarProgress, pepolarInput, pepolarOutputNames, pepolarProvenance, pepolarSidecar } from "./pepolar.js";
@@ -113,7 +115,9 @@ function clearOutputs() {
   $("outputSection").open = false;
 }
 
-const isSyn = () => $("method").value === "syn";
+/** SyN-SDC and Synb0-DisCo take a DWI series and a T1w; the pair methods take two b = 0 images. */
+const isSyn = () => ["syn", "synb0"].includes($("method").value);
+const isSynb0 = () => $("method").value === "synb0";
 const isPepolar = () => $("method").value === "pepolar";
 
 function setBusy(busy) {
@@ -122,7 +126,8 @@ function setBusy(busy) {
   exampleControl?.setDisabled(busy);
   for (const id of ["method", "direction", "readout", "pairReadout", "registration", "clearMasks"]) $(id).disabled = busy;
   $("prior").disabled = busy || $("registration").value === "greedy";
-  for (const field of Object.values(maskFields)) field.disabled = busy || !isSyn();
+  maskFields.dwi.disabled = busy || !isSyn() || isSynb0();
+  maskFields.t1w.disabled = busy || !isSyn();
   $("reference").disabled = busy || !pair;
   $("runButton").disabled = busy || !(isSyn() ? syn : pair);
 }
@@ -470,10 +475,14 @@ function showMethod() {
     ? "Choose a DWI series with its bval, bvec and JSON sidecar, and a T1-weighted image"
     : "Choose two images with opposite phase-encoding directions, with their JSON sidecars and an optional bval");
   $("runButton").textContent = synMethod ? "Correct distortion" : "Estimate field";
+  // Synb0-DisCo has neither SyN-SDC's prior and registration choice nor a DWI mask.
+  for (const id of ["priorField", "registrationField", "dwiMaskRow"]) $(id).hidden = isSynb0();
+  if (isSynb0() && masks.dwi) setMask("dwi", null);
   $("directionField").hidden = !syn?.missing.direction;
   $("readoutField").hidden = !syn;
   $("pairReadoutField").hidden = !pair || Boolean(isPepolar() && pairTiming?.unequal);
-  for (const field of Object.values(maskFields)) field.disabled = Boolean(loading || running) || !synMethod;
+  maskFields.dwi.disabled = Boolean(loading || running) || !synMethod || isSynb0();
+  maskFields.t1w.disabled = Boolean(loading || running) || !synMethod;
   $("prior").disabled = Boolean(loading || running) || $("registration").value === "greedy";
 }
 
@@ -493,6 +502,13 @@ function clearInputs() {
 }
 
 $("method").addEventListener("change", () => {
+  // SyN-SDC and Synb0-DisCo share their inputs: keep them when switching between the two.
+  if (syn && isSyn()) {
+    clearOutputs();
+    showMethod();
+    status(`${syn.dwi.name} and ${syn.t1w.name} loaded`);
+    return;
+  }
   if (pair || syn) {
     clearInputs();
     void showVolume(null).catch((error) => status(error.message, true));
@@ -707,6 +723,161 @@ async function correctSyn(signal) {
   }
 }
 
+
+// ---- Synb0-DisCo -----------------------------------------------------------------------------
+
+/** The files of models/sdc-synb0.manifest.json, checked against their SHA-256. */
+async function fetchSynb0Assets(signal, onProgress) {
+  if (!synb0Manifest.base_url) {
+    throw new Error("The Synb0-DisCo model files are not hosted yet (models/sdc-synb0.manifest.json); this method cannot run until they are.");
+  }
+  const assets = {};
+  const total = synb0Manifest.assets.reduce((sum, asset) => sum + asset.bytes, 0);
+  let done = 0;
+  for (const asset of synb0Manifest.assets) {
+    const integrity = { bytes: asset.bytes, sha256: asset.sha256 };
+    assets[asset.filename] = new Uint8Array(await fetchModel({ url: synb0Manifest.base_url + asset.filename, integrity }, {
+      signal,
+      onProgress: ({ received }) => onProgress({ stage: "download", done: done + received, total }),
+    }));
+    done += asset.bytes;
+  }
+  return assets;
+}
+
+/** Runs packages/sdc's Synb0-DisCo pipeline in a new worker; cancelling terminates it and its workers. */
+function runSynb0Worker(inputs, signal, onProgress) {
+  const absolute = (url) => new URL(url, location.href).href;
+  const base = new URL(import.meta.env.BASE_URL, location.href).href;
+  const urls = {
+    n4Worker: absolute(n4Worker),
+    n4Kernel: { module: `${base}n4/n4-bias.mjs` },
+    greedyWorker: absolute(greedyWorker),
+    pepolarWorker: absolute(pepolarWorker),
+    pepolarKernel: { threadsUrl: `${base}pepolar-wasm/threads/pepolar_wasm.js`, singleUrl: `${base}pepolar-wasm/single/pepolar_wasm.js`, threads: threadCount() },
+    ort: { wasm: absolute(ortWasmUrl) },
+    mindgrab: `${base}mindgrab/`,
+  };
+  return new Promise((resolve, reject) => {
+    signal.throwIfAborted();
+    const worker = new Worker(new URL("./synb0-worker.js", import.meta.url), { type: "module" });
+    const finish = () => {
+      worker.terminate();
+      signal.removeEventListener("abort", abort);
+    };
+    const abort = () => {
+      finish();
+      reject(signal.reason ?? new DOMException("Cancelled", "AbortError"));
+    };
+    signal.addEventListener("abort", abort, { once: true });
+    worker.onmessage = ({ data }) => {
+      if (data.progress) return onProgress(data.progress);
+      finish();
+      if (data.error !== undefined) reject(new Error(data.error));
+      else resolve(data.result);
+    };
+    worker.onerror = (event) => {
+      finish();
+      reject(new Error(event.message || "The Synb0-DisCo worker failed."));
+    };
+    // The model files move to the worker rather than being copied.
+    worker.postMessage({ urls, inputs }, Object.values(inputs.assets).map((bytes) => bytes.buffer));
+  });
+}
+
+async function correctSynb0(signal) {
+  if (!syn || loading || running) throw new Error("Load a DWI series and a T1w before correcting.");
+  signal?.throwIfAborted();
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  signal?.addEventListener("abort", abort, { once: true });
+  running = controller;
+  setBusy(true);
+  clearOutputs();
+  progress.begin("Correcting the distortion…");
+  progress.setCancellable(true);
+  const options = { phaseEncodingDirection: syn.missing.direction ? $("direction").value : undefined };
+  try {
+    const readout = chosenReadout($("readout").value, syn.readout);
+    if (readout.source !== "sidecar" || (syn.sidecar?.TotalReadoutTime !== undefined && syn.sidecar.TotalReadoutTime !== readout.value)) {
+      options.totalReadoutTime = readout.value;
+    }
+    log.log(`Synb0-DisCo: total readout time ${readout.value} s (${readout.source})`);
+    // Refuse a run without the direction or the readout time before any download.
+    acquisition(syn.sidecar, syn.dims, options);
+    const started = performance.now();
+    let stage = null;
+    let stageStarted = started;
+    const onProgress = (event) => {
+      if (event.stage === "log") return log.log(event.line);
+      if (event.line !== undefined) {
+        const step = parsePepolarProgress(event.line);
+        log.log(`pepolar: ${event.line}`);
+        if (!step) return;
+        event = { stage: "field", done: step.level, total: step.total };
+      }
+      if (event.stage !== stage) {
+        if (stage) log.log(`${synb0Progress({ stage }).message}: ${((performance.now() - stageStarted) / 1000).toFixed(1)} s`);
+        stage = event.stage;
+        stageStarted = performance.now();
+      }
+      const { message, fraction } = synb0Progress(event);
+      progress.setProgress(fraction, `${message}…`);
+    };
+    status(`Correcting ${syn.dwi.name} with Synb0-DisCo`);
+    const assets = await fetchSynb0Assets(controller.signal, onProgress);
+    const read = async (file) => (file ? new Uint8Array(await file.arrayBuffer()) : null);
+    const result = await runSynb0Worker({
+      dwi: await read(syn.dwi),
+      bval: syn.bval,
+      bvec: syn.bvec,
+      sidecar: syn.sidecar,
+      fileName: syn.dwi.name,
+      t1w: await read(syn.t1w),
+      t1wMask: await read(masks.t1w),
+      assets,
+      ...options,
+    }, controller.signal, onProgress);
+    log.log(`Synb0-DisCo finished in ${((performance.now() - started) / 60000).toFixed(1)} min`);
+    if (result.qc.mindgrab.length) log.log(`MindGrab brain mask on ${result.qc.mindgrab.join(", ")}`);
+    log.log(`Phase encoding ${result.provenance.PhaseEncodingDirection} (${result.provenance.PhaseEncodingDirectionSource}), total readout time ${result.provenance.TotalReadoutTime} s (${result.provenance.TotalReadoutTimeSource})`);
+    log.log(`Registration check: the T1w brain overlaps the template's brain by a Dice of ${result.qc.registrationDice.toFixed(3)}`);
+    if (result.qc.warning) log.log(result.qc.warning, "warning");
+    const { names, files } = result;
+    const file = (name) => new File([files[name]], name, { type: name.endsWith(".gz") ? "application/gzip" : name.endsWith(".json") ? "application/json" : "text/plain" });
+    const qcName = (kind) => names.field.replace(/_desc-preproc_fieldmap\.nii\.gz$/, `_desc-${kind}QC_b0.nii.gz`);
+    const rows = {
+      corrected: { description: "Corrected DWI series", file: file(names.image) },
+      bval: { description: "bval", file: file(names.bval), viewable: false },
+      bvec: { description: "bvec", file: file(names.bvec), viewable: false },
+      sidecar: { description: "DWI sidecar", file: file(names.sidecar), viewable: false },
+      field: { description: "Field map (Hz)", file: file(names.field), overlay: [1, 20] },
+      fieldSidecar: { description: "Field map sidecar", file: file(names.fieldSidecar), viewable: false },
+      synthetic: { description: "Synthetic undistorted b0", file: file(names.synthetic) },
+      before: { description: "Mean b0, before (QC)", file: new File([result.qc.before], qcName("before"), { type: "application/gzip" }) },
+      after: { description: "Mean b0, after (QC)", file: new File([result.qc.after], qcName("after"), { type: "application/gzip" }) },
+    };
+    await showVolume({ file: rows.after.file, overlay: { file: rows.field.file, range: rows.field.overlay } }, { signal: controller.signal });
+    controller.signal.throwIfAborted();
+    outputs = rows;
+    results.render(rows);
+    $("outputSection").open = true;
+    progress.end("Distortion corrected");
+    status(result.qc.warning ? "Distortion corrected; check the registration warning in the log" : `Distortion corrected in ${((performance.now() - started) / 60000).toFixed(1)} min`, Boolean(result.qc.warning));
+    return {
+      artifacts: Object.entries(rows).map(([role, row]) => ({ role, file: row.file })),
+      provenance: { method: "synb0-disco", ...result.provenance, qc: { registrationDice: result.qc.registrationDice } },
+    };
+  } catch (error) {
+    progress.reset();
+    throw error;
+  } finally {
+    signal?.removeEventListener("abort", abort);
+    running = null;
+    setBusy(false);
+  }
+}
+
 function report(error) {
   status(error.name === "AbortError" ? "Cancelled" : error.message, error.name !== "AbortError");
 }
@@ -754,7 +925,7 @@ $("exampleControl").append(exampleControl);
 showMethod();
 
 $("runButton").addEventListener("click", () => {
-  void (isSyn() ? correctSyn() : estimate()).catch(report);
+  void (isSynb0() ? correctSynb0() : isSyn() ? correctSyn() : estimate()).catch(report);
 });
 
 registerAppAutomation({

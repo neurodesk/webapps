@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "app": "sdc",
+  "license": "NOASSERTION",
+  "description": "The Synb0-DisCo method of packages/sdc (src/synb0/): the five folds of Synb0-DisCo v3.1's U-Net in ONNX (fp32, exported with docs/architecture/dwi-synb0-disco/export_onnx.py from the upstream PyTorch checkpoints at d813f94) and three of the MNI ICBM 2009c images its container bundles (src/atlases/).",
+  "upload": {
+    "status": "pending",
+    "folder": "sdc/synb0-disco/models/",
+    "note": "Not uploaded yet: the weights were trained on HCP and BLSA data, and a maintainer must first accept their data-use terms. After the upload, add base_url (the dataset commit), run scripts/lock-example-assets.mjs, and set SYNB0_BASE_URL in packages/sdc/src/synb0/assets.js."
+  },
+  "assets": [
+    {
+      "filename": "fold1.onnx",
+      "bytes": 77358051,
+      "sha256": "4b9821cc6cf34fe8f27a15b60e6e4d1c17a4131b0b5f04631ef6d7a251c8ef07",
+      "license": "NOASSERTION",
+      "source": "Synb0-DisCo v3.1 src/train_lin fold 1 of 5 (MASILab/Synb0-DISCO d813f94), ONNX export"
+    },
+    {
+      "filename": "fold2.onnx",
+      "bytes": 77358051,
+      "sha256": "775a761bf017ed2eefb3d3ea354052f1f16e25a76de535f2461796811e0bcdbe",
+      "license": "NOASSERTION",
+      "source": "Synb0-DisCo v3.1 src/train_lin fold 2 of 5 (MASILab/Synb0-DISCO d813f94), ONNX export"
+    },
+    {
+      "filename": "fold3.onnx",
+      "bytes": 77358051,
+      "sha256": "820f546139286f89445c065850e9c792ab43a7e22b17905315e8cafba2da9194",
+      "license": "NOASSERTION",
+      "source": "Synb0-DisCo v3.1 src/train_lin fold 3 of 5 (MASILab/Synb0-DISCO d813f94), ONNX export"
+    },
+    {
+      "filename": "fold4.onnx",
+      "bytes": 77358051,
+      "sha256": "51f0fa894e45feba505b5a3d9e1bbc258968b912f873670f2663f1e9142ee956",
+      "license": "NOASSERTION",
+      "source": "Synb0-DisCo v3.1 src/train_lin fold 4 of 5 (MASILab/Synb0-DISCO d813f94), ONNX export"
+    },
+    {
+      "filename": "fold5.onnx",
+      "bytes": 77358051,
+      "sha256": "d2bef27be97ca77905a87c07b5ad8b7252e677b0f9ab81119bf195f07fe02bc4",
+      "license": "NOASSERTION",
+      "source": "Synb0-DisCo v3.1 src/train_lin fold 5 of 5 (MASILab/Synb0-DISCO d813f94), ONNX export"
+    },
+    {
+      "filename": "mni_icbm152_t1_tal_nlin_asym_09c_mask.nii.gz",
+      "bytes": 6277876,
+      "sha256": "bfdceba18ba0a7d72eab955253f42502736c1e0abdc04dfa0a04aac3fac6cbf8",
+      "license": "LicenseRef-MNI-ICBM152",
+      "source": "Synb0-DisCo v3.1 container src/atlases/ (MNI ICBM 2009c nonlinear asymmetric T1w brain, 1 mm)"
+    },
+    {
+      "filename": "mni_icbm152_t1_tal_nlin_asym_09c_2_5.nii.gz",
+      "bytes": 1926444,
+      "sha256": "2b42cad99220f6f37528e3b2906b4a1b6f4e87532c570d656b166d4913858453",
+      "license": "LicenseRef-MNI-ICBM152",
+      "source": "Synb0-DisCo v3.1 container src/atlases/ (the same template T1w at 2.5 mm, the network's grid)"
+    },
+    {
+      "filename": "mni_icbm152_t1_tal_nlin_asym_09c_mask_2_5.nii.gz",
+      "bytes": 709140,
+      "sha256": "4ab74a441331706ecc923ab412da2b8bf1da5ecc118eb3e19e5530bf18d4a54f",
+      "license": "LicenseRef-MNI-ICBM152",
+      "source": "Synb0-DisCo v3.1 container src/atlases/ (the template brain at 2.5 mm)"
+    }
+  ]
+}

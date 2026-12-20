@@ -1,5 +1,6 @@
-// DOM-free steps of the SyN-SDC method: choosing the DWI series and the T1w among the inputs,
-// which acquisition fields the sidebar must ask for, the stage messages, and the QC numbers.
+// DOM-free steps of the SyN-SDC and Synb0-DisCo methods, which take the same inputs: choosing the
+// DWI series and the T1w among the inputs, which acquisition fields the sidebar must ask for, the
+// stage messages, and the QC numbers.
 import { parseBidsName, readBidsDiffusion } from "@neurodesk/webapp-components/file-io/bids";
 import { bidsFile } from "./pipeline.js";
 
@@ -35,7 +36,7 @@ export function selectSynSeries(series) {
   const others = series.filter((entry) => !entry.bval && !entry.bvec);
   const named = others.filter((entry) => parseBidsName(entry.image.name).suffix === "T1w");
   const t1w = named.length ? named : others;
-  if (!t1w.length) throw new Error("SyN-SDC needs a T1-weighted image of the same session.");
+  if (!t1w.length) throw new Error("This method needs a T1-weighted image of the same session.");
   if (t1w.length > 1) throw new Error("Choose one T1w image, or name it *_T1w.nii.gz.");
   return { ...dwi[0], t1w: t1w[0].image };
 }
@@ -66,6 +67,32 @@ const STAGES = {
 export function stageProgress({ stage, done, total }) {
   const [message, fraction] = STAGES[stage] ?? [stage, 0];
   if (stage === "unwarp" && total) return { message: `${message}: ${done}/${total}`, fraction: fraction + 0.07 * (done / total) };
+  return { message, fraction };
+}
+
+/** The stages of packages/sdc's Synb0-DisCo pipeline, after the model download (0 to 0.15). */
+const SYNB0_STAGES = {
+  download: ["Downloading the Synb0-DisCo network and atlas", 0],
+  reference: ["Mean b0", 0.15],
+  mask: ["T1w brain mask (MindGrab)", 0.16],
+  n4: ["Bias-correcting the T1w (N4)", 0.2],
+  normalize: ["Scaling the T1w white matter to 110", 0.3],
+  register: ["Registering the b0 to the T1w and the T1w to MNI", 0.31],
+  resample: ["Resampling to the network's 2.5 mm grid", 0.5],
+  network: ["Synthesising the undistorted b0", 0.52],
+  back: ["Bringing the synthetic b0 to the DWI grid", 0.72],
+  field: ["Estimating the field (B-spline PE-polar)", 0.74],
+  unwarp: ["Unwarping the DWI series", 0.9],
+  write: ["Writing the outputs", 0.99],
+};
+
+/** One progress event of the Synb0-DisCo pipeline as { message, fraction }. */
+export function synb0Progress({ stage, done, total }) {
+  const [message, fraction] = SYNB0_STAGES[stage] ?? [stage, 0];
+  if (stage === "download" && total) return { message, fraction: 0.15 * (done / total) };
+  if (stage === "network" && total) return { message: `${message}: fold ${done + 1} of ${total}`, fraction: fraction + 0.2 * (done / total) };
+  if (stage === "field" && total) return { message: `${message}: level ${done} of ${total}`, fraction: fraction + 0.16 * (Math.max(0, done - 1) / total) };
+  if (stage === "unwarp" && total) return { message: `${message}: ${done}/${total}`, fraction: fraction + 0.09 * (done / total) };
   return { message, fraction };
 }
 

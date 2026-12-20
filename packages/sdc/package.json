@@ -1,7 +1,7 @@
 {
   "name": "@neurodesk/sdc",
   "version": "0.8.20261220",
-  "description": "Susceptibility distortion correction for browsers and the command line: reverse phase-encoding (PyHySCO port) and fieldmap-less SyN-SDC (sdcflows port)",
+  "description": "Susceptibility distortion correction for browsers and the command line: reverse phase-encoding (PyHySCO port), fieldmap-less SyN-SDC (sdcflows port) and Synb0-DisCo with B-spline PE-polar",
   "type": "module",
   "private": true,
   "license": "GPL-3.0-or-later AND Apache-2.0 AND BSD-3-Clause",
@@ -19,7 +19,10 @@
     "./syn": "./src/syn/pipeline.js",
     "./syn/node": "./src/syn/node.js",
     "./syn/browser": "./src/syn/browser.js",
-    "./syn/n4-worker": "./src/syn/n4-worker.js"
+    "./syn/n4-worker": "./src/syn/n4-worker.js",
+    "./synb0": "./src/synb0/pipeline.js",
+    "./synb0/node": "./src/synb0/node.js",
+    "./synb0/browser": "./src/synb0/browser.js"
   },
   "files": [
     "bin",
@@ -34,7 +37,7 @@
     "build:wasm": "bash scripts/build-wasm.sh",
     "check:wasm": "bash scripts/build-wasm.sh --check",
     "test": "node --test test/*.test.js",
-    "lint": "node --check src/wasm.js && node --check src/field-fit.js && for f in src/syn/*.js; do node --check $f || exit 1; done && node --check bin/sdc.js",
+    "lint": "node --check src/wasm.js && node --check src/field-fit.js && for f in src/syn/*.js src/synb0/*.js; do node --check $f || exit 1; done && node --check bin/sdc.js",
     "build:field-fit": "bash scripts/build-field-fit.sh",
     "check:field-fit": "bash scripts/build-field-fit.sh --check"
   },
@@ -51,8 +54,11 @@
     "@neurodesk/hmc-registration": "workspace:*",
     "@neurodesk/n4": "workspace:*",
     "@neurodesk/node-drivers": "workspace:*",
+    "@neurodesk/pepolar": "workspace:*",
     "@neurodesk/runtime-support": "workspace:*",
-    "@neurodesk/webapp-components": "workspace:*"
+    "@neurodesk/webapp-components": "workspace:*",
+    "onnxruntime-node": "1.29.0",
+    "onnxruntime-web": "1.29.0"
   },
   "devDependencies": {
     "@neurodesk/noddi": "workspace:*",

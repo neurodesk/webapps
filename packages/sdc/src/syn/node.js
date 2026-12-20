@@ -21,6 +21,11 @@ export async function runTool(tool, image, { signal } = {}) {
   return new Uint8Array(await inThread({ tool, image }, tool, signal));
 }
 
+/** Runs N4 with its default settings, weighted by `weight`, in a new worker thread (Synb0-DisCo's T1w). */
+export async function runN4Weighted(image, weight, { signal } = {}) {
+  return new Uint8Array(await inThread({ tool: 'n4', image, weight, profile: 'default' }, 'n4', signal));
+}
+
 /** Runs one @neurodesk/greedy worker method in a new worker thread; an abort terminates it. */
 export function runGreedy(method, args, { signal } = {}) {
   return inThread({ tool: 'greedy', method, args }, `greedy ${method}`, signal);

@@ -2,6 +2,8 @@
 // One DenoiseImage, N4 or greedy run of the Node runtime in its own worker thread, so that an abort
 // can terminate it (the kernels run synchronously) and its heap is freed when it ends.
 //   workerData: { tool: 'denoise' | 'n4', image: Uint8Array }  ->  message: Uint8Array (NIfTI)
+//   workerData: { tool: 'n4', image, weight, profile: 'default' }  ->  N4's default settings weighted
+//               by `weight` (Synb0-DisCo's T1w), in place of the EPI-reference settings
 //   workerData: { tool: 'greedy', method, args }  ->  message: the method's result (@neurodesk/greedy's
 //               worker methods, on its single-threaded build: the bytes a browser runs)
 import { readFile } from 'node:fs/promises';
@@ -27,11 +29,12 @@ if (tool === 'greedy') {
   // DenoiseImage -n Gaussian -s 1 with its default patch (1) and search (2) radii.
   output = await denoiser.denoise({ image, noiseModel: 'Gaussian', shrinkFactor: 1, patchRadius: 1, searchRadius: 2 });
 } else if (tool === 'n4') {
-  const { createN4, epiReferenceArguments } = await import('@neurodesk/n4');
+  const { createN4, epiReferenceArguments, n4Arguments } = await import('@neurodesk/n4');
   const { default: createModule } = await import('@neurodesk/n4/module');
   const wasmBinary = await readFile(new URL(import.meta.resolve('@neurodesk/n4/wasm')));
-  const n4 = await createN4({ createModule, wasmBinary, buildArguments: epiReferenceArguments });
-  output = (await n4.correct({ image })).corrected;
+  const buildArguments = workerData.profile === 'default' ? n4Arguments : epiReferenceArguments;
+  const n4 = await createN4({ createModule, wasmBinary, buildArguments });
+  output = (await n4.correct({ image, weight: workerData.weight ?? null })).corrected;
 } else {
   throw new Error(`Unknown tool ${tool}.`);
 }

@@ -291,6 +291,7 @@ export const unpublished = {
   SCT_E2E_LESION_MS: 'SCT tutorial MS image has no redistribution licence; use a local sct_tutorial_data copy',
   CAROTID_FLOW_EXAMPLE: "the requesting lab's export, not licensed for release",
   TOPOFIT_SURFACE_REPLAY: 'OpenRecon validation surfaces, not licensed for release',
+  SDC_SYNB0_SESSION_DIR: 'Synb0-DisCo weights await the maintainers\' data-use decision (models/sdc-synb0.manifest.json), and no whole-brain DWI and T1w session is on the dataset yet',
 };
 
 // With `cpu`, only the app's CPU subset; for an app without one, nothing.
