@@ -436,9 +436,19 @@ async function runSelfCheck() {
   if (Math.abs(ch.summary.wholeMdfHz - 80) > 2.0) {
     throw new Error(`Self-check expected MDF ~80 Hz, got ${ch.summary.wholeMdfHz}`);
   }
-  process.stdout.write(
-    `emg-explorer ${PACKAGE_JSON.version} self-check OK (fs=${result.metadata.sampleRateHz} Hz, bursts=${ch.summary.burstCount}, MDF=${ch.summary.wholeMdfHz.toFixed(2)} Hz)\n`,
-  );
+  const report = {
+    ok: true,
+    tool: 'emg-explorer',
+    version: PACKAGE_JSON.version,
+    executable: process.execPath,
+    platform: process.platform,
+    arch: process.arch,
+    node: process.version,
+    selfCheckSampleRateHz: result.metadata.sampleRateHz,
+    selfCheckBurstCount: ch.summary.burstCount,
+    selfCheckMdfHz: Number(ch.summary.wholeMdfHz.toFixed(4)),
+  };
+  process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
 }
 
 async function main() {

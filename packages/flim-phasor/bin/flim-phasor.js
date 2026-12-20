@@ -453,9 +453,18 @@ function runSelfCheck() {
   if (Math.abs(tauPhi - 2.5) > 0.05 || Math.abs(tauMod - 2.5) > 0.05) {
     throw new Error(`Self-check lifetime mismatch: tauPhi=${tauPhi}, tauMod=${tauMod} (expected ~2.5 ns)`);
   }
-  process.stdout.write(
-    `flim-phasor ${PACKAGE_JSON.version} self-check OK (tau_phi=${tauPhi.toFixed(4)} ns, tau_m=${tauMod.toFixed(4)} ns)\n`,
-  );
+  const report = {
+    ok: true,
+    tool: 'flim-phasor',
+    version: PACKAGE_JSON.version,
+    executable: process.execPath,
+    platform: process.platform,
+    arch: process.arch,
+    node: process.version,
+    selfCheckTauPhiNs: Number(tauPhi.toFixed(4)),
+    selfCheckTauModNs: Number(tauMod.toFixed(4)),
+  };
+  process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
 }
 
 async function main() {

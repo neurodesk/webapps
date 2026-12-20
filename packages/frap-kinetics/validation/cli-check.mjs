@@ -28,8 +28,10 @@ function runCli(args) {
 
 const workDir = mkdtempSync(join(tmpdir(), 'frap-kinetics-cli-check-'));
 try {
-  const selfOut = runCli(['self-check']);
-  assert.match(selfOut, /self-check OK/);
+  const sc = JSON.parse(runCli(['self-check']));
+  assert.equal(sc.ok, true);
+  assert.ok(typeof sc.executable === 'string' && sc.executable.length > 0);
+  assert.ok(typeof sc.node === 'string' && sc.node.startsWith('v'));
 
   // 1) Analytic Soumpasis CSV test: w = 2.0 um, D = 0.5 um^2/s -> tauD = w^2 / (4*D) = 2.0 s, Mf = 0.80
   const wUm = 2.0;

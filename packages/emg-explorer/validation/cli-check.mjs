@@ -26,8 +26,10 @@ function runCli(args) {
 
 const workDir = mkdtempSync(join(tmpdir(), 'emg-explorer-cli-check-'));
 try {
-  const selfOut = runCli(['self-check']);
-  assert.match(selfOut, /self-check OK/);
+  const sc = JSON.parse(runCli(['self-check']));
+  assert.equal(sc.ok, true);
+  assert.ok(typeof sc.executable === 'string' && sc.executable.length > 0);
+  assert.ok(typeof sc.node === 'string' && sc.node.startsWith('v'));
 
   // Synthesize a 2-channel 1000 Hz recording with 50 Hz mains interference + 2 bursts + fatigue chirp
   const fs = 1000;

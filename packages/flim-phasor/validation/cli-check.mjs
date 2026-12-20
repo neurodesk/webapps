@@ -28,8 +28,10 @@ function runCli(args) {
 
 const workDir = mkdtempSync(join(tmpdir(), 'flim-phasor-cli-check-'));
 try {
-  const selfOut = runCli(['self-check']);
-  assert.match(selfOut, /self-check OK/);
+  const sc = JSON.parse(runCli(['self-check']));
+  assert.equal(sc.ok, true);
+  assert.ok(typeof sc.executable === 'string' && sc.executable.length > 0);
+  assert.ok(typeof sc.node === 'string' && sc.node.startsWith('v'));
 
   // 1) Synthetic TCSPC multi-page TIFF stack (16x16 x 64 bins) + CSV IRF reference
   const freqMhz = 80;

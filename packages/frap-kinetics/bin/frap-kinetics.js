@@ -503,9 +503,19 @@ function runSelfCheck() {
   if (Math.abs(m.mobileFraction - 0.8125) > 1e-3) {
     throw new Error(`Self-check Mf mismatch: expected 0.8125, got ${m.mobileFraction}`);
   }
-  process.stdout.write(
-    `frap-kinetics ${PACKAGE_JSON.version} self-check OK (t1/2=${m.halfTimeSec.toFixed(4)} s, Mf=${m.mobileFraction.toFixed(4)}, R2=${m.r2.toFixed(6)})\n`,
-  );
+  const report = {
+    ok: true,
+    tool: 'frap-kinetics',
+    version: PACKAGE_JSON.version,
+    executable: process.execPath,
+    platform: process.platform,
+    arch: process.arch,
+    node: process.version,
+    selfCheckHalfTimeSec: Number(m.halfTimeSec.toFixed(4)),
+    selfCheckMobileFraction: Number(m.mobileFraction.toFixed(4)),
+    selfCheckR2: Number(m.r2.toFixed(6)),
+  };
+  process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
 }
 
 async function main() {
