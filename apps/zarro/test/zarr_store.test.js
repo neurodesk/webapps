@@ -3,13 +3,98 @@ import test from 'node:test'
 import * as zarr from 'zarrita'
 import { AbortableTaskPool } from '../src/abortable_task_pool.ts'
 import { DecodedChunkCache, withDecodedChunkCaching } from '../src/decoded_chunk_cache.ts'
-import { readRegion, SliceReadHandoff, withChunkScheduler } from '../src/region_reads.ts'
+import { chunkPriority, readRegion, SliceReadHandoff, withChunkScheduler } from '../src/region_reads.ts'
 import {
+  ConcurrentRangeStore,
   withInflightReadDeduplication,
   withOptionalConsolidatedMetadata,
 } from '../src/zarr_store.ts'
 
 const encoder = new TextEncoder()
+
+test('only concurrent ranges of one object bypass the HTTP cache until the first body settles', async () => {
+  const requests = []
+  const held = Promise.withResolvers()
+  const store = new ConcurrentRangeStore('https://volumes.test/a/', {
+    async fetch(request) {
+      requests.push([new URL(request.url).pathname, request.headers.get('range'), request.cache])
+      if (requests.length === 1) {
+        return new Response(new ReadableStream({ start: controller => held.resolve(controller) }), { status: 206 })
+      }
+      return new Response(Uint8Array.of(11), { status: 206 })
+    },
+  })
+  const cached = zarr.withByteCaching(withInflightReadDeduplication(store))
+  const read = (path, offset) => cached.getRange(path, { offset, length: 1 })
+  const first = read('/x', 2)
+  const body = await held.promise
+  await new Promise(resolve => setImmediate(resolve))
+  const parallel = await Promise.all([read('/x', 5), read('/x', 5), read('/y', 2)])
+  body.enqueue(Uint8Array.of(8))
+  body.close()
+  assert.deepEqual(await first, Uint8Array.of(8))
+  assert.deepEqual(parallel.map(bytes => bytes[0]), [11, 11, 11])
+  await read('/x', 5)
+  await read('/x', 8)
+  assert.deepEqual(requests, [
+    ['/a/x', 'bytes=2-2', 'default'],
+    ['/a/x', 'bytes=5-5', 'no-store'],
+    ['/a/y', 'bytes=2-2', 'default'],
+    ['/a/x', 'bytes=8-8', 'default'],
+  ])
+})
+
+test('parallel index and payload requests respect explicit HTTP cache policies', async () => {
+  const reads = []
+  const release = Promise.withResolvers()
+  const fetch = async request => {
+    reads.push([request.headers.get('range'), request.cache])
+    await release.promise
+    return new Response(Uint8Array.of(1), { status: 206 })
+  }
+  const normal = new ConcurrentRangeStore('https://volumes.test/', { fetch, useSuffixRequest: true })
+  const explicit = new ConcurrentRangeStore('https://other.test/', { fetch, overrides: { cache: 'force-cache' } })
+  const range = { offset: 0, length: 1 }
+  const pending = [
+    normal.getRange('/shard', { suffixLength: 1 }),
+    normal.getRange('/shard', range),
+    explicit.getRange('/shard', range),
+    explicit.getRange('/shard', { ...range, offset: 1 }),
+  ]
+  release.resolve()
+  await Promise.all(pending)
+  await normal.getRange('/shard', range)
+  assert.deepEqual(reads, [
+    ['bytes=-1', 'default'],
+    ['bytes=0-0', 'no-store'],
+    ['bytes=0-0', 'force-cache'],
+    ['bytes=1-1', 'force-cache'],
+    ['bytes=0-0', 'default'],
+  ])
+})
+
+test('a cancelled range releases the browser cache entry and keeps other reads independent', async () => {
+  const caches = []
+  const store = new ConcurrentRangeStore('https://volumes.test/', {
+    async fetch(request) {
+      caches.push(request.cache)
+      if (caches.length === 1) {
+        await new Promise((_, reject) =>
+          request.signal.addEventListener('abort', () => reject(request.signal.reason), { once: true }))
+      }
+      return new Response(Uint8Array.of(24), { status: 206 })
+    },
+  })
+  const controller = new AbortController()
+  const read = (offset, options) => store.getRange('/shard', { offset, length: 1 }, options)
+  const first = read(0, { signal: controller.signal })
+  const other = read(1)
+  await read(2, { cache: 'reload' })
+  controller.abort()
+  await assert.rejects(first, { name: 'AbortError' })
+  assert.deepEqual(await other, await read(3))
+  assert.deepEqual(caches, ['default', 'no-store', 'reload', 'default'])
+})
 
 function metadataDocument(length = 1) {
   return encoder.encode(
@@ -119,9 +204,8 @@ test('a late centre tile promotes an already queued shared chunk without promoti
     cache: new DecodedChunkCache(1024), namespace: 'overlaps',
   })
   const pool = new AbortableTaskPool(1)
-  const schedule = (signal, read, _track, tasks) => pool.run(signal, read, () =>
-    tasks.some(t => t.tiles.some(tile => tile.x === 4)) ? 'centre' : 'active',
-  )
+  const schedule = (signal, read, _track, tasks) => pool.run(signal, read, () => chunkPriority(tasks))
+  schedule.priority = task => task.tiles.some(tile => tile.x === 4) ? 'centre' : 'active'
   const region = (x, start, end, scheduleChunk = schedule) => {
     const { signal } = new AbortController()
     return readRegion(pool, { scheduleChunk, displayTile: { x, y: 0 } }, signal, async () => {
@@ -138,6 +222,130 @@ test('a late centre tile promotes an already queued shared chunk without promoti
   pool.resumeStarts()
   assert.deepEqual(await Promise.all([neighbour, centre, otherPane]), [[0, 1, 2], [2], [1]])
   assert.deepEqual(requests, ['/0/2', '/0/0', '/0/1'])
+})
+
+test('a side view shares its queued chunk with the active slice and drops cancelled claims', async () => {
+  const requests = []
+  const store = withInflightReadDeduplication({
+    async get(path) {
+      if (path === '/.zmetadata') return metadataDocument(5)
+      requests.push(path)
+      return Uint8Array.of(Number(path.at(-1)))
+    },
+  })
+  const root = zarr.root(await withOptionalConsolidatedMetadata(store))
+  const array = withDecodedChunkCaching(await zarr.open(root.resolve('/0'), { kind: 'array' }), {
+    cache: new DecodedChunkCache(1024), namespace: 'thin-slices',
+  })
+  const pool = new AbortableTaskPool(1)
+  const pane = priority => Object.assign(
+    (signal, read, _track, tasks) => pool.run(signal, read, () => chunkPriority(tasks)),
+    { priority },
+  )
+  const side = pane(() => 'visible')
+  const axial = pane(task => task.tiles[0].x === 1 ? 'pointer' : 'active')
+  const read = (index, scheduleChunk, { signal } = new AbortController(), x = 0) =>
+    readRegion(pool, { scheduleChunk, displayTile: { x, y: 0 } }, signal, async () =>
+      (await array.getChunk([index], { signal })).data[0])
+  pool.deferStarts(1000, 2000)
+  const background = [0, 1, 2, 3, 4].map(i => read(i, side))
+  await new Promise(resolve => setImmediate(resolve))
+  const cancelled = new AbortController()
+  const stale = read(2, axial, cancelled, 1)
+  const focus = read(3, axial)
+  const pointer = read(4, axial, undefined, 1)
+  cancelled.abort()
+  await assert.rejects(stale, { name: 'AbortError' })
+  pool.resumeStarts()
+  assert.deepEqual(await Promise.all([focus, pointer, ...background]), [3, 4, 0, 1, 2, 3, 4])
+  assert.deepEqual(requests, ['/0/4', '/0/3', '/0/0', '/0/1', '/0/2'])
+})
+
+test('3D and export waiters keep a fair turn on queued fallback chunks after a pan', async () => {
+  const reads = []
+  const store = withInflightReadDeduplication({
+    async get(path) {
+      if (path === '/.zmetadata') return metadataDocument(7)
+      const index = Number(path.at(-1))
+      reads.push(index)
+      return Uint8Array.of(index)
+    },
+  })
+  const root = zarr.root(await withOptionalConsolidatedMetadata(store))
+  const array = withDecodedChunkCaching(await zarr.open(root.resolve('/0'), { kind: 'array' }), {
+    cache: new DecodedChunkCache(1024), namespace: 'export',
+  })
+  const pool = new AbortableTaskPool(1)
+  const schedule = (signal, read, _track, tasks) => pool.run(signal, read, () => chunkPriority(tasks))
+  schedule.priority = task => task.tiles[0].x >= 4 ? 'active' : 'fallback'
+  pool.deferStarts(1000, 2000)
+  const panes = Array.from({ length: 7 }, () => new AbortController())
+  const tiles = panes.map(({ signal }, x) => readRegion(pool,
+    { scheduleChunk: schedule, displayTile: { x, y: 0 } }, signal, () => array.getChunk([x], { signal })))
+  await new Promise(resolve => setImmediate(resolve))
+  const cancelled = new AbortController()
+  const stale = array.getChunk([1], { signal: cancelled.signal })
+  const brick = array.getChunk([2], { signal: new AbortController().signal })
+  const exported = array.getChunk([3])
+  cancelled.abort()
+  panes[2].abort()
+  await assert.rejects(stale, { name: 'AbortError' })
+  await assert.rejects(tiles[2], { name: 'AbortError' })
+  pool.resumeStarts()
+  const results = await Promise.all([brick, exported, ...tiles.filter((_, i) => i !== 2)])
+  assert.deepEqual(results.map(chunk => chunk.data[0]), [2, 3, 0, 1, 3, 4, 5, 6])
+  assert.deepEqual(reads, [4, 5, 2, 6, 3, 0, 1])
+})
+
+test('a second pane can hand off an in-flight read after the original pane leaves', async () => {
+  for (const late of [false, true]) {
+    const started = Promise.withResolvers()
+    const done = Promise.withResolvers()
+    let requests = 0
+    const store = withInflightReadDeduplication({
+      async get(path, { signal }) {
+        if (path === '/.zmetadata') return metadataDocument()
+        requests++
+        started.resolve(signal)
+        await done.promise
+        return Uint8Array.of(42)
+      },
+    })
+    const root = zarr.root(await withOptionalConsolidatedMetadata(store))
+    const array = withDecodedChunkCaching(await zarr.open(root.resolve('/0'), { kind: 'array' }), {
+      cache: new DecodedChunkCache(4096), namespace: 'handoff',
+    })
+    const pool = new AbortableTaskPool(1)
+    const pane = () => {
+      const handoff = new SliceReadHandoff()
+      const schedule = (signal, read, track) => pool.run(signal, () => {
+        track(handoff)
+        return read()
+      })
+      schedule.handoff = handoff
+      return schedule
+    }
+    const read = (schedule, { signal }) => withChunkScheduler(signal, schedule,
+      () => array.getChunk([0], { signal }))
+    const side = new AbortController()
+    const initial = read(pane(), side)
+    if (late) await started.promise
+    const axial = pane()
+    const prior = new AbortController()
+    const joined = read(axial, prior)
+    const sent = await started.promise
+    side.abort()
+    await assert.rejects(initial, { name: 'AbortError' })
+    axial.handoff.replace()
+    prior.abort()
+    await assert.rejects(joined, { name: 'AbortError' })
+    assert.equal(sent.aborted, false)
+    const next = read(axial, new AbortController())
+    axial.handoff.cancel()
+    done.resolve()
+    assert.equal((await next).data[0], 42)
+    assert.equal(requests, 1)
+  }
 })
 
 test('a replacement slice can claim a running chunk or a decode that finishes between views', async (t) => {

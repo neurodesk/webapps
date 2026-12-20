@@ -393,6 +393,51 @@ test('off-centre zoom starts the pointer and centre together and releases both o
   }
 })
 
+test('a slice selected during side-view loading moves ahead of the queued stack', async ({ page }) => {
+  // Every axial slice is a chunk. Both side panes need the entire stack.
+  const root = 'https://volumes.test/thin-slices.ome.zarr/'
+  const data = metadataFor(0, 1)
+  data.metadata['.zattrs'].multiscales[0].datasets.length = 1
+  Object.assign(data.metadata['0/.zarray'], { shape: [128, 64, 64], chunks: [1, 64, 64] })
+  const reads = []
+  const release = Promise.withResolvers()
+  await page.context().route(root + '**', async route => {
+    const headers = { 'access-control-allow-origin': '*', 'cross-origin-resource-policy': 'cross-origin' }
+    const key = route.request().url().slice(root.length)
+    if (key === '.zmetadata') return route.fulfill({ headers, json: data })
+    if (!/^0\/\d+\/0\/0$/.test(key)) return route.fulfill({ headers, status: 404 })
+    const z = Number(key.split('/')[1])
+    reads.push(z)
+    if (z !== 64) await release.promise
+    await route.fulfill({ headers, body: Buffer.alloc(64 * 64, 30 + z), contentType: 'application/octet-stream' })
+  })
+  const query = new URLSearchParams({
+    source: 'custom', layout: '34', level: '0', url: root, wl: '100', ww: '200',
+  })
+  const axial = page.locator('[data-plane="axial"]')
+  let beforeSelection
+  try {
+    await page.goto('/?' + query)
+    await expect(axial).toHaveAttribute('data-slice', '64')
+    await expect(axial).toHaveAttribute('data-pending', '0')
+    // A slow first response can already have grown the adaptive pool.
+    await expect.poll(() => reads.length).toBeGreaterThanOrEqual(9)
+    beforeSelection = reads.length
+    expect(reads).not.toContain(5)
+    await page.locator('#axialSlice').fill('5')
+    await expect(axial).toHaveAttribute('data-slice', '5')
+    await expect(axial).toHaveAttribute('data-pending', '1')
+  } finally {
+    release.resolve()
+  }
+  await expect(page.locator('.nvslide-pane[data-pending="0"]')).toHaveCount(3)
+  expect(reads).toHaveLength(128)
+  expect(new Set(reads).size).toBe(128)
+  // Allow dispatch of a full adaptive pool before checking the new tile.
+  expect(reads.indexOf(5)).toBeLessThan(beforeSelection + 16)
+  expect(Math.abs(await centerPixel(axial.locator('canvas')) - 35 * 255 / 200)).toBeLessThan(2)
+})
+
 async function openCustomSlices(page, hold = () => {}) {
   // One unprepared, single-resolution array. Uneven dimensions also exercise
   // clipped edge tiles. The two fitted side panes warm one row and one column.

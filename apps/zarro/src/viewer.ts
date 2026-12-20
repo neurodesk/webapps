@@ -45,6 +45,7 @@ import {
   isPrecomputedUrl,
   stripPrecomputedPrefix,
   wrapMultiscaleStore,
+  type WrappedMultiscaleStore,
 } from './multiformat_source.ts'
 import '@neurodesk/webapp-components/styles/imaging-workspace.css'
 import {
@@ -217,6 +218,7 @@ import {
 import { ZarrReadSession } from './zarr_read_session'
 import { withDecoderPreload } from './decoder_preload.ts'
 import {
+  ConcurrentRangeStore,
   withInflightReadDeduplication,
   withOptionalConsolidatedMetadata,
 } from './zarr_store'
@@ -365,6 +367,7 @@ interface OmezarrSource extends LoadedSourceBase {
 interface OmezarrLevel {
   level: number
   path: string
+  nativeAxial: boolean
   array: ZarrFetchArray
   shape: Shape3
   spacing: Shape3
@@ -3158,7 +3161,7 @@ async function openOmezarrSource(
   const localEntry = localStoreRegistry.get(storeUrl)
   const baseStore: zarr.AsyncReadable = localEntry
     ? localEntry.store
-    : new zarr.FetchStore(fetchUrl, {
+    : new ConcurrentRangeStore(fetchUrl, {
         fetch: createTrackedZarrFetch(readSession.tileReads, confineTo === storeUrl ? fetchUrl : undefined, fetchChunk),
       })
   const cachedStore = zarr.withByteCaching(
@@ -3167,7 +3170,7 @@ async function openOmezarrSource(
   )
   // DANDI archive roots are already known to be Zarr. Let Zarrita try
   // consolidated metadata directly, retaining its v3 and unbundled fallbacks.
-  const wrapped = isDandiZarrStore(storeUrl)
+  const wrapped: WrappedMultiscaleStore = isDandiZarrStore(storeUrl)
     ? { store: cachedStore, format: 'ome-zarr' as const }
     : await wrapMultiscaleStore(cachedStore, {
         forcePrecomputed: precomputed,
@@ -3178,13 +3181,14 @@ async function openOmezarrSource(
       ? await withOptionalConsolidatedMetadata(
           wrapped.store,
           readSession.signal,
+          wrapped.v3Group,
         )
       : wrapped.store
   const root = zarr.root(withDecoderPreload(store))
-  const group = await zarr.open(root, {
-    kind: 'group',
-    signal: readSession.signal,
-  })
+  const groupOptions = { kind: 'group' as const, signal: readSession.signal }
+  const group = wrapped.v3Group
+    ? await zarr.open.v3(root, groupOptions)
+    : await zarr.open(root, groupOptions)
   const attrs = group.attrs as OmezarrRootAttributes
   const multiscale = multiscalesFromAttrs(attrs)[0]
   const levelCount = multiscale?.datasets?.length ?? 0
@@ -3200,6 +3204,8 @@ async function openOmezarrSource(
     throw new Error(`OME-Zarr level ${level} not found in ${profile.id}`)
   }
 
+  const zyx = multiscale.axes?.length === 3 &&
+    multiscale.axes.every((axis, i) => axis.name === 'zyx'[i])
   const levels = await Promise.all(
     datasets.map(async (levelDataset, levelIndex): Promise<OmezarrLevel> => {
       const openedArray = await zarr.open(
@@ -3226,6 +3232,7 @@ async function openOmezarrSource(
       return {
         level: levelIndex,
         path: levelDataset.path,
+        nativeAxial: zyx && transform.spacing.every(step => step > 0),
         array,
         shape,
         spacing: transform.spacing,
@@ -3808,6 +3815,10 @@ function createOmezarrPyramidSource(
         if (source.colorModel === 'rgb') {
           const [r, g, b] = await fetchOmezarrRgbPlanes(level, request, signal)
           return rgbPlanesToLuminance(r, g, b)
+        }
+        if (source.colorModel === 'gray' && level.nativeAxial && request.texDims[2] === 1) {
+          const pixels = await source.decodedCache.neighbours.read(level.array, request, signal)
+          if (pixels) return pixels
         }
         return fetchOmezarrRegion(level, request, signal)
       }),

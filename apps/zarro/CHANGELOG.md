@@ -1,5 +1,11 @@
 # zarro
 
+## 0.8.20261220
+
+### Minor Changes
+
+- Show a newly selected slice sooner when another view has already queued its data. Load independent byte ranges of the same Zarr shard in parallel and skip redundant metadata probes on confirmed v3 groups. Reuse nearby grayscale slices from large decoded chunks within the existing memory limit.
+
 ## 0.7.20261220
 
 ### Minor Changes

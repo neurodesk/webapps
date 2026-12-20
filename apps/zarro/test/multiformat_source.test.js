@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import * as zarr from 'zarrita'
+import { withOptionalConsolidatedMetadata } from '../src/zarr_store.ts'
 import {
   classifyRemoteUrl,
   isPrecomputedUrl,
@@ -49,6 +51,29 @@ test('classifyRemoteUrl distinguishes EM files, Neuroglancer Precomputed, multi-
   assert.equal(isSlideFileName('slide.svs'), true)
   assert.equal(isSlideFileName('frame_001.dcm'), true)
   assert.equal(isSlideFileName('nebula.fits'), true)
+})
+
+test('confirmed v3 groups open without v2 round trips and a placeholder response preserves v2 discovery', async () => {
+  const bytes = text => new TextEncoder().encode(text)
+  for (const v3 of [true, false]) {
+    const keys = []
+    const store = zarr.withByteCaching({
+      async get(path) {
+        keys.push(path)
+        if (path === '/zarr.json') return bytes(v3
+          ? '{"zarr_format":3,"node_type":"group","attributes":{"title":"v3"}}'
+          : '<html>Not found</html>')
+        if (path === '/.zgroup') return bytes('{"zarr_format":2}')
+        if (path === '/.zattrs') return bytes('{"title":"v2"}')
+      },
+    })
+    const wrapped = await wrapMultiscaleStore(store)
+    const root = zarr.root(await withOptionalConsolidatedMetadata(store, undefined, wrapped.v3Group))
+    const group = await (wrapped.v3Group ? zarr.open.v3 : zarr.open)(root, { kind: 'group' })
+    assert.equal(group.attrs.title, v3 ? 'v3' : 'v2')
+    if (v3) assert.deepEqual(keys, ['/zarr.json'])
+    else assert.ok(keys.includes('/.zmetadata'))
+  }
 })
 
 test('wrapMultiscaleStore leaves OME-Zarr stores untouched with zero extra probes and adapts N5 and Precomputed stores', async () => {

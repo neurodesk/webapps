@@ -1,6 +1,18 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { prioritiseZoom } from '../src/zoom_priority.ts'
+import { isVisibleRequest, prioritiseZoom } from '../src/zoom_priority.ts'
+
+test('a same-level pan drops old positions even when the grid objects are shared', () => {
+  const level = { index: 2, width: 128 }
+  const view = (...tiles) => ({ level, tiles: tiles.map(tile => ({ tile })) })
+  const left = { x: 0, y: 1 }
+  const right = { x: 1, y: 1 }
+  const consumer = { tiles: [left] }
+  assert.equal(isVisibleRequest(view({ ...left }, right), consumer), true)
+  const moved = view(right)
+  assert.equal(isVisibleRequest(moved, consumer), false)
+  assert.equal(isVisibleRequest(moved, { tiles: [{ ...right }] }), true)
+})
 
 test('wheel priority uses the visible level, centre and both sides of a high-DPI tile corner', () => {
   const screen = { widthCss: 400, heightCss: 300, devicePixelRatio: 2 }
