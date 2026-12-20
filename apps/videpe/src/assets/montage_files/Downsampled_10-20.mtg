@@ -1,0 +1,103 @@
+<!DOCTYPE AnyWaveMontage>
+<Montage>
+	<Channel name="FP2">
+		<reference></reference>
+		<color>crimson</color>
+	</Channel>
+	<Channel name="F10">
+		<reference></reference>
+		<color>crimson</color>
+	</Channel>
+	<Channel name="F8">
+		<reference></reference>
+		<color>crimson</color>
+	</Channel>
+	<Channel name="T10">
+		<reference></reference>
+		<color>crimson</color>
+	</Channel>
+	<Channel name="T8">
+		<reference></reference>
+		<color>crimson</color>
+	</Channel>
+	<Channel name="P10">
+		<reference></reference>
+		<color>crimson</color>
+	</Channel>
+	<Channel name="P8">
+		<reference></reference>
+		<color>crimson</color>
+	</Channel>
+	<Channel name="F4">
+		<reference></reference>
+		<color>crimson</color>
+	</Channel>
+	<Channel name="C4">
+		<reference></reference>
+		<color>crimson</color>
+	</Channel>
+	<Channel name="P4">
+		<reference></reference>
+		<color>crimson</color>
+	</Channel>
+	<Channel name="O2">
+		<reference></reference>
+		<color>crimson</color>
+	</Channel>
+	<Channel name="FP1">
+		<reference></reference>
+		<color>steelblue</color>
+	</Channel>
+	<Channel name="F9">
+		<reference></reference>
+		<color>steelblue</color>
+	</Channel>
+	<Channel name="F7">
+		<reference></reference>
+		<color>steelblue</color>
+	</Channel>
+	<Channel name="T9">
+		<reference></reference>
+		<color>steelblue</color>
+	</Channel>
+	<Channel name="T7">
+		<reference></reference>
+		<color>steelblue</color>
+	</Channel>
+	<Channel name="P9">
+		<reference></reference>
+		<color>steelblue</color>
+	</Channel>
+	<Channel name="P7">
+		<reference></reference>
+		<color>steelblue</color>
+	</Channel>
+	<Channel name="F3">
+		<reference></reference>
+		<color>steelblue</color>
+	</Channel>
+	<Channel name="C3">
+		<reference></reference>
+		<color>steelblue</color>
+	</Channel>
+	<Channel name="P3">
+		<reference></reference>
+		<color>steelblue</color>
+	</Channel>
+	<Channel name="O1">
+		<reference></reference>
+		<color>steelblue</color>
+	</Channel>
+	<Channel name="Fz">
+		<reference></reference>
+		<color>black</color>
+	</Channel>
+	<Channel name="Cz">
+		<reference></reference>
+		<color>black</color>
+	</Channel>
+	<Channel name="Pz">
+		<reference></reference>
+		<color>black</color>
+	</Channel>
+</Montage>

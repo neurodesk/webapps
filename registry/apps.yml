@@ -7310,3 +7310,29 @@ apps:
       shared_runtime: false
       browser_test: true
       release: false
+  - id: videpe
+    path: videpe
+    catalog: neuro
+    title: VIDEPE
+    description: View EEG/iEEG, MRI/PET/SPECT and electrical source maps.
+    categories: [functional-imaging, visualization]
+    keywords: [EEG, iEEG, SEEG, epilepsy, presurgical, electrical source imaging, ESI, eLORETA, BrainVision, EDF, TRC, XDF, NIfTI, BIDS]
+    anatomy: [brain]
+    modalities: [eeg, mri, pet, ct]
+    inputs: [edf, nifti, dicom, mgz, gifti, mesh]
+    handoff: nifti
+    hardware: webgl-required
+    legacy_domain: null
+    runtime: react-vite
+    model_manifest: null
+    asset_manifest_schema: null
+    source: VIDEPE/videpe@bc0bbf66c9448afcb3e341ddc02c937cf09bec99
+    license: AGPL-3.0-only
+    maintainers: [neurodesk]
+    support_status: active
+    shell: react
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false

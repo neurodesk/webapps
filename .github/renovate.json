@@ -33,6 +33,7 @@
     "apps/dicompare/**",
     "apps/qsmbly/**",
     "apps/seedseg/**",
+    "apps/videpe/**",
     "apps/musclemap/scripts/requirements-conversion.txt",
     "apps/musclemap/scripts/requirements-reference.txt",
     "apps/synthsr/scripts/requirements-convert.txt",

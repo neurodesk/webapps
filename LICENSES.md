@@ -188,6 +188,7 @@ canonical source commit and declared licence for each app are recorded in
   `packages/noddi/NOTICE`)
 - `apps/topofit` and `packages/topofit`: GPL-3.0-only (`packages/topofit/LICENSE`,
   `packages/topofit/NOTICE`, BrainNet / TopoFit)
+- `apps/videpe`: AGPL-3.0-only (`apps/videpe/LICENSE`, `apps/videpe/NOTICE`), upstream-synced from `VIDEPE/videpe` (Epilepsy and Brain Networks Lab, University of Geneva / HUG); its corresponding source and modifications are published in `https://github.com/neurodesk/webapps` (`apps/videpe`) and `CORRESPONDING-SOURCE.txt` is staged alongside the built app
 - `packages/syncro`: Apache-2.0 (`packages/syncro/LICENSE`, `packages/syncro/NOTICE`);
   it normalizes to the open `tpl-MNI152NLin2009cAsym` 1 mm brain template
   downloaded from Hugging Face under the permissive McConnell Brain Imaging
@@ -265,6 +266,7 @@ Complete inventory of every application in `registry/apps.yml` and every workspa
 | `apps/topofit` | `GPL-3.0-only` | `packages/topofit/LICENSE`, `packages/topofit/NOTICE` |
 | `apps/totalsegmentator` | `Apache-2.0` | `packages/totalsegmentator/LICENSE`, `packages/totalsegmentator/NOTICE` |
 | `apps/tumour-report` | `Apache-2.0` | `packages/tumour-report/LICENSE`, `packages/tumour-report/NOTICE` |
+| `apps/videpe` | `AGPL-3.0-only` | `apps/videpe/LICENSE`, `apps/videpe/NOTICE` |
 | `apps/white-matter-lesions` | `Apache-2.0` | `packages/white-matter-lesions/LICENSE`, `packages/white-matter-lesions/NOTICE` |
 | `apps/zarro` | `BSD-2-Clause` | `apps/zarro/LICENSE` |
 

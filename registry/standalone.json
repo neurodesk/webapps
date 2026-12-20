@@ -6737,6 +6737,13 @@
       "assets": [],
       "downloads": [],
       "containers": []
+    },
+    "videpe": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
     }
   },
   "scanners": {

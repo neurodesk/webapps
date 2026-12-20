@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 2,
+  "app": "videpe",
+  "title": "VIDEPE",
+  "description": "Inspect scalp EEG or intracranial SEEG recordings with optional electrode coordinates, neuroimaging volumes, and FieldTrip electrical source imaging (ESI) inverse filters.",
+  "defaultOperation": "inspect",
+  "operations": {
+    "inspect": {
+      "title": "Inspect EEG and apply ESI",
+      "description": "Parse EEG/iEEG recording metadata, match electrode coordinates, and apply a supplied FieldTrip inverse solution at the requested time point.",
+      "mode": "batch",
+      "inputs": {
+        "eeg": {
+          "source": "files",
+          "type": "neuro:eeg-recording",
+          "formats": [
+            "brainvision",
+            "edf",
+            "trc",
+            "xdf"
+          ],
+          "description": "EEG or iEEG recording files (BrainVision .vhdr+.eeg, EDF/EDF+, Micromed .trc, or .xdf)",
+          "minimum": 1
+        },
+        "electrodes": {
+          "source": "files",
+          "type": "neuro:electrode-positions",
+          "formats": [
+            "tsv",
+            "elc"
+          ],
+          "description": "Optional electrode coordinate file (*_electrodes.tsv or .elc)",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "inverse": {
+          "source": "files",
+          "type": "neuro:inverse-solution",
+          "formats": [
+            "mat"
+          ],
+          "description": "Optional FieldTrip inverse filter matrix (*_inversefilters.mat, MATLAB v7)",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "images": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti",
+            "mgz",
+            "gifti",
+            "mesh"
+          ],
+          "description": "Optional co-registered neuroimaging volumes or meshes",
+          "minimum": 0
+        }
+      },
+      "parameters": {
+        "timeSeconds": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0.5,
+          "description": "Time point in seconds at which to sample EEG voltages and evaluate electrical source power"
+        }
+      },
+      "artifacts": {
+        "summary": {
+          "type": "neuro:eeg-esi-summary",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "esi": {
+          "type": "neuro:volume",
+          "mediaType": "application/octet-stream",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

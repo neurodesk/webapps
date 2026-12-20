@@ -709,3 +709,37 @@ test('a deduplicated stylesheet URL keeps its query and fragment', async (t) => 
     `export const anchored = new URL("../../_runtime/styles/${sharedCssHash}/shared.css#root", import.meta.url).href;`,
   ].join('\n'));
 });
+
+test('a declared WASM runtime deduplicates backtick-quoted static URLs from Rolldown workers without rewriting interpolations', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'runtime-wasm-backtick-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const siteDist = join(root, 'dist');
+  await prepareParameterRuntimeFixture(root);
+  await mkdir(join(root, 'runtime-assets'), { recursive: true });
+  const body = Buffer.from([0, 97, 115, 109, 1, 0, 0, 0]);
+  const name = 'dcm2niix.jpeg-BkENe6nT.wasm';
+  const apps = [{ id: 'videpe', path: 'videpe', app_scoped_runtime_families: [] }];
+  const assets = join(siteDist, 'videpe/assets');
+  await mkdir(assets, { recursive: true });
+  await writeFile(join(siteDist, 'videpe/index.html'), '<html><head></head></html>');
+  await writeFile(join(assets, name), body);
+  await writeFile(
+    join(assets, 'worker.jpeg.js'),
+    `const dyn = \`\${base}/${name}\`; export const wasm = new URL(\`/videpe/assets/${name}\`, \`\`+import.meta.url).href;`,
+  );
+  await writeFile(join(root, 'runtime-assets/manifest.json'), JSON.stringify({
+    schema_version: 1,
+    families: [{
+      id: 'dcm2niix-jpeg', version: '1.4.20261029', target: 'dcm2niix-jpeg/1.4.20261029', deduplicate: true,
+      files: [{ name: 'dcm2niix.jpeg.wasm', source_app: 'videpe', source: `assets/${name}`, sha256: createHash('sha256').update(body).digest('hex') }],
+    }],
+  }));
+
+  await assembleRuntimeAssetStore({ repoRoot: root, siteDist, registry: { apps } });
+
+  await assert.rejects(readFile(join(assets, name)), { code: 'ENOENT' });
+  assert.equal(
+    await readFile(join(assets, 'worker.jpeg.js'), 'utf8'),
+    `const dyn = \`\${base}/${name}\`; export const wasm = new URL(\`../../_runtime/dcm2niix-jpeg/1.4.20261029/dcm2niix.jpeg.wasm\`, \`\`+import.meta.url).href;`,
+  );
+});

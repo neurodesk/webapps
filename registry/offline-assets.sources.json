@@ -15353,6 +15353,68 @@
         "bytes": 6861852,
         "kind": "example"
       }
+    ],
+    "videpe": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/eeg/sub-synth_task-rest_desc-spkavgall_eeg.vhdr",
+        "sha256": "7a022e6e03c82f3e1a9d36609eddb1dee491052fc06c58c4d79e23a12a7de3f4",
+        "bytes": 3739,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/eeg/sub-synth_task-rest_desc-spkavgall_eeg.eeg",
+        "sha256": "25e9d38c1b7bf2b16b08a510855558a951de2b43cad1adc01a07beb1794b78b4",
+        "bytes": 1371352,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/eeg/sub-synth_electrodes.tsv",
+        "sha256": "373372f942f97455c0e8f69b78b6a3d1b0d10f5834645133aa674ef510c8e6e6",
+        "bytes": 14585,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/eeg/sub-synth_desc-eloreta_inversefilters.mat",
+        "sha256": "2eea227083cc24ed72166696883486d350290249404dac78ebda121ad3881d46",
+        "bytes": 22956824,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/anat/sub-synth_T1w.nii.gz",
+        "sha256": "b4859ce387e2271b369ef56b27ba324528057eeb6a3a90d3367e7d5c4385073d",
+        "bytes": 5090178,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/anat/sub-synth_label-WM_dseg.nii.gz",
+        "sha256": "726edfecc4aa2324c4bb378f953406637569be37e88d035bc78ad611a9105461",
+        "bytes": 177649,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/anat/sub-synth_atlas-L2018_res-scale2_dseg.nii.gz",
+        "sha256": "94427be7c9b3d5d7b3f633e9e5219a7cd098572f6e399640ef21cdba43b0802b",
+        "bytes": 492418,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/ieeg/sub-synth_task-rest_desc-spkavgall_ieeg.vhdr",
+        "sha256": "c46a5ae1ff7848e3506e5dad06e1e2455af058d37453557bb8f6f06c15aaa928",
+        "bytes": 3502,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/ieeg/sub-synth_task-rest_desc-spkavgall_ieeg.eeg",
+        "sha256": "49dafe29ec1b656a0fe4723cc454bd4f81353633997aa000c8e5127924885707",
+        "bytes": 1296648,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/ieeg/sub-synth_electrodes.tsv",
+        "sha256": "41da5231242b72ce46412b4f50e98deaf1d5581a682b43ef5ab532d1f55fa05a",
+        "bytes": 10497,
+        "kind": "example"
+      }
     ]
   },
   "exclusions": [],

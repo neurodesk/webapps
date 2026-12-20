@@ -39,6 +39,8 @@ overrides:
 
 patchedDependencies:
   '@itk-wasm/dam@1.1.1': patches/@itk-wasm__dam@1.1.1.patch
+  '@niivue/niivue@0.69.0': patches/@niivue__niivue@0.69.0.patch
+  'incremental-convex-hull@1.0.1': patches/incremental-convex-hull@1.0.1.patch
 
 # Keep dependency-cruiser's optional parser inside its tooling dependency tree.
 packageExtensions:

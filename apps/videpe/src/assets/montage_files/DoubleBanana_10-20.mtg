@@ -1,0 +1,83 @@
+<!DOCTYPE AnyWaveMontage>
+<Montage>
+	<Channel name="Fp1">
+		<reference>F7</reference>
+		<color>darkgoldenrod</color>
+	</Channel>
+	<Channel name="F7">
+		<reference>T7</reference>
+		<color>darkgoldenrod</color>
+	</Channel>
+	<Channel name="T7">
+		<reference>P7</reference>
+		<color>darkgoldenrod</color>
+	</Channel>
+	<Channel name="P7">
+		<reference>O1</reference>
+		<color>darkgoldenrod</color>
+	</Channel>
+	<Channel name="Fp1">
+		<reference>F3</reference>
+		<color>darkgoldenrod</color>
+	</Channel>
+	<Channel name="F3">
+		<reference>C3</reference>
+		<color>darkgoldenrod</color>
+	</Channel>
+	<Channel name="C3">
+		<reference>P3</reference>
+		<color>darkgoldenrod</color>
+	</Channel>
+	<Channel name="P3">
+		<reference>O1</reference>
+		<color>darkgoldenrod</color>
+	</Channel>
+	<Channel name="Fpz">
+		<reference>Fz</reference>
+		<color>black</color>
+	</Channel>
+	<Channel name="Fz">
+		<reference>Cz</reference>
+		<color>black</color>
+	</Channel>
+	<Channel name="Cz">
+		<reference>Pz</reference>
+		<color>black</color>
+	</Channel>
+	<Channel name="Pz">
+		<reference>Oz</reference>
+		<color>black</color>
+	</Channel>
+	<Channel name="Fp2">
+		<reference>F4</reference>
+		<color>chocolate</color>
+	</Channel>
+	<Channel name="F4">
+		<reference>C4</reference>
+		<color>chocolate</color>
+	</Channel>
+	<Channel name="C4">
+		<reference>P4</reference>
+		<color>chocolate</color>
+	</Channel>
+	<Channel name="P4">
+		<reference>O2</reference>
+		<color>chocolate</color>
+	</Channel>
+	<Channel name="Fp2">
+		<reference>F8</reference>
+		<color>chocolate</color>
+	</Channel>
+	<Channel name="F8">
+		<reference>T8</reference>
+		<color>chocolate</color>
+	</Channel>
+	<Channel name="T8">
+		<reference>P8</reference>
+		<color>chocolate</color>
+	</Channel>
+	<Channel name="P8">
+		<reference>O2</reference>
+		<color>chocolate</color>
+	</Channel>
+</Montage>

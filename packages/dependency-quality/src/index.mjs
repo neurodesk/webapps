@@ -29,7 +29,7 @@ function ownerOf(path, manifests) {
 }
 
 function packageName(specifier) {
-  if (specifier.startsWith('.') || specifier.startsWith('/') || specifier.includes(':')) return null;
+  if (specifier.startsWith('.') || specifier.startsWith('/') || specifier.startsWith('@/') || specifier.includes(':')) return null;
   return specifier.startsWith('@') ? specifier.split('/').slice(0, 2).join('/') : specifier.split('/')[0];
 }
 
@@ -99,7 +99,24 @@ function typeOnlySpecifiers(ast) {
   return new Set([...imports].filter(([specifier, typeOnly]) => typeOnly && !dynamic.has(specifier)).map(([specifier]) => specifier));
 }
 
+function resolveAppSrcAlias(root, source, specifier) {
+  if (!specifier.startsWith('@/')) return null;
+  const match = /^(apps\/[^/]+)\//.exec(source);
+  if (!match) return null;
+  const appSrc = resolve(root, match[1], 'src');
+  if (!existsSync(appSrc)) return null;
+  const rel = `./${cleanSpecifier(specifier).slice(2)}`;
+  try {
+    const target = importResolver(appSrc, rel);
+    return { resolved: relative(root, target).split(sep).join('/'), couldNotResolve: false, dependencyTypes: ['local'] };
+  } catch {
+    return { resolved: posix.normalize(posix.join(match[1], 'src', cleanSpecifier(specifier).slice(2))), couldNotResolve: true, dependencyTypes: ['local'] };
+  }
+}
+
 function resolveReference(root, source, specifier, url = false) {
+  const aliased = resolveAppSrcAlias(root, source, specifier);
+  if (aliased) return aliased;
   if (url && !specifier.includes('://')) {
     const target = posix.normalize(posix.join(dirname(source), specifier));
     return { resolved: target, couldNotResolve: !existsSync(resolve(root, target)), dependencyTypes: ['local'] };
@@ -134,7 +151,7 @@ export async function dependencyGraph(root, files) {
   for (const module of graph.modules) {
     if (!sourceSet.has(module.source)) continue;
     for (const dependency of module.dependencies) {
-      if (cleanSpecifier(dependency.module) !== dependency.module) {
+      if (dependency.module.startsWith('@/') || cleanSpecifier(dependency.module) !== dependency.module) {
         Object.assign(dependency, resolveReference(root, module.source, dependency.module));
         dependency.couldNotResolve = !existsSync(resolve(root, dependency.resolved));
       }

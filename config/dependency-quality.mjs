@@ -96,7 +96,7 @@ export const cruiseOptions = {
 
 export const resolveOptions = {
   symlinks: true,
-  extensions: ['.js', '.mjs', '.cjs', '.json', '.ts', '.tsx', '.mts', '.cts'],
+  extensions: ['.js', '.jsx', '.mjs', '.cjs', '.json', '.ts', '.tsx', '.mts', '.cts'],
   conditionNames: ['import', 'require', 'node', 'default'],
   exportsFields: ['exports'],
 };

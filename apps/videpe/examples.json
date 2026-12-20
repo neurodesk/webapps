@@ -1,0 +1,121 @@
+[
+  {
+    "id": "scalp-eeg-eloreta-mri",
+    "label": "Scalp EEG with eLORETA inverse solution and MRI (VIDEPE demo)",
+    "description": "Averaged interictal epileptiform spike scalp EEG (BrainVision), electrode coordinates, FieldTrip eLORETA inverse filter matrix, T1-weighted MRI, white-matter mask, and Lausanne 2018 scale-2 atlas from VIDEPE v1.0.1 (Buil et al., 2026, AGPL-3.0-only).",
+    "expectedResult": "Loads the scalp EEG recording, 3D scalp electrode voltage topography, aligned MRI/atlas layers, and interactive eLORETA electrical source imaging (ESI) power volumes.",
+    "files": [
+      {
+        "role": "eeg",
+        "name": "sub-synth_task-rest_desc-spkavgall_eeg.vhdr",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/eeg/sub-synth_task-rest_desc-spkavgall_eeg.vhdr",
+        "sha256": "7a022e6e03c82f3e1a9d36609eddb1dee491052fc06c58c4d79e23a12a7de3f4",
+        "bytes": 3739
+      },
+      {
+        "role": "eeg",
+        "name": "sub-synth_task-rest_desc-spkavgall_eeg.eeg",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/eeg/sub-synth_task-rest_desc-spkavgall_eeg.eeg",
+        "sha256": "25e9d38c1b7bf2b16b08a510855558a951de2b43cad1adc01a07beb1794b78b4",
+        "bytes": 1371352
+      },
+      {
+        "role": "electrodes",
+        "name": "sub-synth_electrodes.tsv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/eeg/sub-synth_electrodes.tsv",
+        "sha256": "373372f942f97455c0e8f69b78b6a3d1b0d10f5834645133aa674ef510c8e6e6",
+        "bytes": 14585
+      },
+      {
+        "role": "inverse",
+        "name": "sub-synth_desc-eloreta_inversefilters.mat",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/eeg/sub-synth_desc-eloreta_inversefilters.mat",
+        "sha256": "2eea227083cc24ed72166696883486d350290249404dac78ebda121ad3881d46",
+        "bytes": 22956824
+      },
+      {
+        "role": "images",
+        "name": "sub-synth_T1w.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/anat/sub-synth_T1w.nii.gz",
+        "sha256": "b4859ce387e2271b369ef56b27ba324528057eeb6a3a90d3367e7d5c4385073d",
+        "bytes": 5090178
+      },
+      {
+        "role": "images",
+        "name": "sub-synth_label-WM_dseg.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/anat/sub-synth_label-WM_dseg.nii.gz",
+        "sha256": "726edfecc4aa2324c4bb378f953406637569be37e88d035bc78ad611a9105461",
+        "bytes": 177649
+      },
+      {
+        "role": "images",
+        "name": "sub-synth_atlas-L2018_res-scale2_dseg.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/anat/sub-synth_atlas-L2018_res-scale2_dseg.nii.gz",
+        "sha256": "94427be7c9b3d5d7b3f633e9e5219a7cd098572f6e399640ef21cdba43b0802b",
+        "bytes": 492418
+      }
+    ],
+    "automation": {
+      "operation": "inspect",
+      "parameters": {
+        "timeSeconds": 0.5
+      }
+    }
+  },
+  {
+    "id": "ieeg-seeg-mri",
+    "label": "Intracranial SEEG with electrodes and MRI (VIDEPE demo)",
+    "description": "Averaged interictal spike intracranial SEEG recording (BrainVision), 3D depth-contact coordinates, T1-weighted MRI, white-matter mask, and Lausanne 2018 scale-2 atlas from VIDEPE v1.0.1 (Buil et al., 2026, AGPL-3.0-only).",
+    "expectedResult": "Loads intracranial SEEG waveforms, 3D depth-electrode coordinates, and aligned T1w MRI, white-matter mask, and atlas layers.",
+    "files": [
+      {
+        "role": "eeg",
+        "name": "sub-synth_task-rest_desc-spkavgall_ieeg.vhdr",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/ieeg/sub-synth_task-rest_desc-spkavgall_ieeg.vhdr",
+        "sha256": "c46a5ae1ff7848e3506e5dad06e1e2455af058d37453557bb8f6f06c15aaa928",
+        "bytes": 3502
+      },
+      {
+        "role": "eeg",
+        "name": "sub-synth_task-rest_desc-spkavgall_ieeg.eeg",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/ieeg/sub-synth_task-rest_desc-spkavgall_ieeg.eeg",
+        "sha256": "49dafe29ec1b656a0fe4723cc454bd4f81353633997aa000c8e5127924885707",
+        "bytes": 1296648
+      },
+      {
+        "role": "electrodes",
+        "name": "sub-synth_electrodes.tsv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/ieeg/sub-synth_electrodes.tsv",
+        "sha256": "41da5231242b72ce46412b4f50e98deaf1d5581a682b43ef5ab532d1f55fa05a",
+        "bytes": 10497
+      },
+      {
+        "role": "images",
+        "name": "sub-synth_T1w.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/anat/sub-synth_T1w.nii.gz",
+        "sha256": "b4859ce387e2271b369ef56b27ba324528057eeb6a3a90d3367e7d5c4385073d",
+        "bytes": 5090178
+      },
+      {
+        "role": "images",
+        "name": "sub-synth_label-WM_dseg.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/anat/sub-synth_label-WM_dseg.nii.gz",
+        "sha256": "726edfecc4aa2324c4bb378f953406637569be37e88d035bc78ad611a9105461",
+        "bytes": 177649
+      },
+      {
+        "role": "images",
+        "name": "sub-synth_atlas-L2018_res-scale2_dseg.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/anat/sub-synth_atlas-L2018_res-scale2_dseg.nii.gz",
+        "sha256": "94427be7c9b3d5d7b3f633e9e5219a7cd098572f6e399640ef21cdba43b0802b",
+        "bytes": 492418
+      }
+    ],
+    "automation": {
+      "operation": "inspect",
+      "parameters": {
+        "timeSeconds": 0.5
+      }
+    }
+  }
+]
