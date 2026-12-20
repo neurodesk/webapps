@@ -5097,7 +5097,38 @@
       "desktop": true,
       "profile": "interactive",
       "assets": [],
-      "downloads": [],
+      "downloads": [
+        {
+          "kind": "cli",
+          "platform": "linux-x64",
+          "version": "0.2.20261220",
+          "url": "https://github.com/neurodesk/webapps/releases/download/petpvc-v0.2.20261220/petpvc-0.2.20261220-linux-x64.tar.gz",
+          "sha256": "54909ebee7df0a7ce66f9624000a0d0963c10d10a02bfb74b6a5792e626ceff4",
+          "bytes": 47794230,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/petpvc-v0.2.20261220/petpvc-0.2.20261220-linux-x64.tar.gz.validation.txt",
+          "command": "tar -xzf petpvc-0.2.20261220-linux-x64.tar.gz\n./petpvc-0.2.20261220-linux-x64/petpvc pet.nii.gz results --method RL --fwhm-x 5 --fwhm-y 5 --fwhm-z 5"
+        },
+        {
+          "kind": "cli",
+          "platform": "macos-arm64",
+          "version": "0.2.20261220",
+          "url": "https://github.com/neurodesk/webapps/releases/download/petpvc-v0.2.20261220/petpvc-0.2.20261220-macos-arm64.pkg",
+          "sha256": "d599d374e36639cddaa1ceff0a9d81cad56db290758f441eb692495711602c23",
+          "bytes": 41488993,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/petpvc-v0.2.20261220/petpvc-0.2.20261220-macos-arm64.pkg.validation.txt",
+          "command": "sudo installer -pkg petpvc-0.2.20261220-macos-arm64.pkg -target /\npetpvc self-check\npetpvc pet.nii.gz results --method RL --fwhm-x 5 --fwhm-y 5 --fwhm-z 5"
+        },
+        {
+          "kind": "cli",
+          "platform": "windows-x64",
+          "version": "0.2.20261220",
+          "url": "https://github.com/neurodesk/webapps/releases/download/petpvc-v0.2.20261220/petpvc-0.2.20261220-windows-x64.zip",
+          "sha256": "d469df622d55c6ccd2f3e37291adae4f547f64901a9979e26f8285ba9e11d68b",
+          "bytes": 38567660,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/petpvc-v0.2.20261220/petpvc-0.2.20261220-windows-x64.zip.validation.txt",
+          "command": "Expand-Archive -Path .\\petpvc-0.2.20261220-windows-x64.zip -DestinationPath .\n.\\petpvc-0.2.20261220-windows-x64\\petpvc.exe pet.nii.gz results --method RL --fwhm-x 5 --fwhm-y 5 --fwhm-z 5"
+        }
+      ],
       "containers": [
         {
           "id": "petpvc",
