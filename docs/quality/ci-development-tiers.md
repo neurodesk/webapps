@@ -231,7 +231,9 @@ GitHub's limits on reusable workflows shape the rest
   package's `release.json` and differ only in their inputs.
 - `uses` takes no expressions, so each called workflow is a job of its own.
 - A called workflow reads `native` in `github.workflow`. Each one names its
-  concurrency group after itself, and none reads `github.workflow`.
+  concurrency group after itself and `github.event_name`, and none reads
+  `github.workflow`, so concurrent pushes to `main` cannot evict a queued
+  scheduled sweep or manual dispatch.
 - Every called workflow runs in one workflow run, where an artifact name
   must be unique: `node-cli-portable` names its archives after the package.
 - Re-running failed jobs of `native.yml` reruns the called workflows' failed

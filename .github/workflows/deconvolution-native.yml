@@ -42,7 +42,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: deconvolution-native-${{ github.ref }}
+  group: deconvolution-native-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

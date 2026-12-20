@@ -34,7 +34,7 @@ on:
         default: false
 
 concurrency:
-  group: tumour-report-native-${{ github.ref }}
+  group: tumour-report-native-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:

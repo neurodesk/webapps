@@ -34,7 +34,7 @@ on:
         default: false
 
 concurrency:
-  group: stardist-native-${{ github.ref }}
+  group: stardist-native-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:

@@ -26,7 +26,7 @@ on:
         default: false
 
 concurrency:
-  group: musclemap-native-${{ github.ref }}
+  group: musclemap-native-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:

@@ -30,7 +30,7 @@ on:
         default: false
 
 concurrency:
-  group: microscope-qc-native-${{ github.ref }}
+  group: microscope-qc-native-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:

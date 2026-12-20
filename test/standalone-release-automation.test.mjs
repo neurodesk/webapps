@@ -758,6 +758,11 @@ test('compute-server-native publishes new versions automatically on main and ann
   assert.equal(flow.jobs['draft-release'].if, "github.event_name == 'workflow_dispatch' && inputs.draft_release && !inputs.publish_release");
   const release = flow.jobs.release;
   assert.equal(release.if, "needs.build.result == 'success' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish_release))");
+  assert.deepEqual(release.concurrency, {
+    group: 'compute-server-release',
+    queue: 'max',
+    'cancel-in-progress': false,
+  });
   assert.deepEqual(release.permissions, { contents: 'write' });
   assert.equal(release.steps.find((step) => step.uses?.startsWith('actions/checkout@')).with['persist-credentials'], false);
   assert.ok(!release.steps.some((step) => step.uses?.startsWith('pnpm/') || /\b(pnpm|npm) (install|ci)\b/.test(step.run || '')), 'no dependency code runs with the write token');

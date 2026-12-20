@@ -30,7 +30,7 @@ on:
         default: false
 
 concurrency:
-  group: brain-extraction-native-${{ github.ref }}
+  group: brain-extraction-native-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:

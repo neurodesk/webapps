@@ -32,7 +32,7 @@ on:
         default: false
 
 concurrency:
-  group: brainchomp-native-${{ github.ref }}
+  group: brainchomp-native-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:

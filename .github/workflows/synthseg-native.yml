@@ -29,7 +29,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: synthseg-native-${{ inputs.release_tag || github.ref }}
+  group: synthseg-native-${{ github.event_name }}-${{ inputs.release_tag || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

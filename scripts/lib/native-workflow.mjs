@@ -124,7 +124,7 @@ export function renderNativeWorkflow(workflows, { name = DISPATCHER, cron = shar
     '  contents: read',
     '',
     'concurrency:',
-    `  group: ${name}-\${{ github.ref }}`,
+    `  group: ${name}-\${{ github.event_name }}-\${{ github.ref }}`,
     "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}",
     '',
     'jobs:',

@@ -43,7 +43,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: native-2-${{ github.ref }}
+  group: native-2-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

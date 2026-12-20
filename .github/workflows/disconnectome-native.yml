@@ -31,7 +31,7 @@ on:
         default: false
 
 concurrency:
-  group: disconnectome-native-${{ github.ref }}
+  group: disconnectome-native-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:

@@ -30,7 +30,7 @@ on:
         default: false
 
 concurrency:
-  group: vcf-inspect-native-${{ github.ref }}
+  group: vcf-inspect-native-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:

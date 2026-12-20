@@ -325,8 +325,10 @@ test('native.yml calls every workflow with shared paths, granting what its jobs 
       assert.equal(call.if, callCondition(name, { sweep: swept(flow) }));
       assert.equal(call.secrets, undefined, `${name}: pull_request/schedule dispatcher does not inherit repo secrets`);
       assert.deepEqual(call.permissions, callerPermissions(flow));
-      // A called workflow reads the dispatcher's name in github.workflow, so its concurrency group names itself.
+      // A called workflow reads the dispatcher's name in github.workflow, so its concurrency group names itself
+      // and github.event_name (preventing concurrent pushes to main from evicting a queued scheduled sweep).
       assert.ok(String(flow.concurrency?.group).startsWith(`${name}-`), `${name}: its concurrency group is its own`);
+      assert.match(String(flow.concurrency?.group), /\$\{\{\s*github\.event_name\s*\}\}/, `${name}: its concurrency group isolates events`);
       assert.doesNotMatch(JSON.stringify(flow), /github\.workflow\b(?!_)/, `${name} would read ${shardName} in github.workflow`);
     }
     // Each call's condition is test/native-decision.test.mjs's; full-plan-withheld fails a withheld run.
@@ -495,10 +497,12 @@ test('a push to main starts a workflow only for its own paths, and native.yml sw
     assert.deepEqual(pushes.filter(isSharedFilter), [], `${name}: pushes filter on no shared path`);
     assert.deepEqual(flow.on.pull_request.paths.filter((filter) => !pushes.includes(filter)), [], `${name}: a push covers each of the workflow's own paths`);
     assert.match(String(flow.concurrency['cancel-in-progress']), /github\.event_name == 'pull_request'/, `${name}: a push must not cancel a running sweep`);
+    assert.match(String(flow.concurrency.group), /\$\{\{\s*github\.event_name\s*\}\}/, `${name}: a push queue must not evict a queued sweep`);
   }
   assert.ok(sweeps > 20);
   for (const [shardName] of shardWorkflows(nativeCalls)) {
     const native = await parsed(`${shardName}.yml`);
+    assert.equal(native.concurrency.group, `${shardName}-\${{ github.event_name }}-\${{ github.ref }}`, `${shardName}: concurrency group isolates events`);
     assert.equal(native.concurrency['cancel-in-progress'], "${{ github.event_name == 'pull_request' }}", 'a newer pull request run replaces the last; a sweep is never cancelled');
   }
   // A gated workflow without shared paths keeps its own schedule: a plain nightly run, not a sweep.

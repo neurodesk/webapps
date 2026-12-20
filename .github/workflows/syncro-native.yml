@@ -39,7 +39,7 @@ on:
         default: false
 
 concurrency:
-  group: syncro-native-${{ github.ref }}
+  group: syncro-native-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:

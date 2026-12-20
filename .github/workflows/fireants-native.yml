@@ -23,7 +23,7 @@ on:
         default: false
 
 concurrency:
-  group: fireants-native-${{ github.ref }}
+  group: fireants-native-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:

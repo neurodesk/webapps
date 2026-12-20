@@ -42,7 +42,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: greedy-native-${{ github.ref }}
+  group: greedy-native-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:

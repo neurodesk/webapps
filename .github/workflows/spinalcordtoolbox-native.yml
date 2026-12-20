@@ -32,7 +32,7 @@ on:
         default: false
 
 concurrency:
-  group: spinalcordtoolbox-native-${{ github.ref }}
+  group: spinalcordtoolbox-native-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
