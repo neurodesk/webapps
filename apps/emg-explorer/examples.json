@@ -1,0 +1,78 @@
+[
+  {
+    "id": "hipbridge-prone-hip-extension",
+    "label": "Posterior chain prone hip extension (8 ch, 1000 Hz)",
+    "description": "Bilateral 8-channel SENIAM sEMG (rectus femoris, gluteus maximus, erector spinae, biceps femoris; 3 right-leg then 3 left-leg prone hip extensions; BTS FREEEMG at 1000 Hz; unmodified e83df390-phe-1.csv.gz from HipBridgeEMG, Scheurer et al., Gait & Posture 2025, Zenodo 10.5281/zenodo.17465228, CC BY 4.0; mV scale inferred from hardware amplitude range).",
+    "expectedResult": "8 channels (44.33 s, 1000 Hz); Right Biceps femoris SNR 26.95 dB, peak RMS 210.4 µV, 4 bursts (3 right-leg lifts at 4.11-7.60 s, 9.56-13.97 s, 16.46-19.87 s), MDF 91.5 Hz, MNF 105.6 Hz; Left Rectus femoris flags 7.52% wireless dropout with clean 2.58 µV auto-baseline.",
+    "parameters": {
+      "inputUnit": "mV",
+      "sampleRateHz": "",
+      "lowCutHz": 20,
+      "highCutHz": 450,
+      "notchHz": 0,
+      "envelopeMode": "rms",
+      "filterOrder": 4,
+      "notchQ": 30,
+      "rmsWindowMs": 100,
+      "envelopeCutoffHz": 6,
+      "normalizationMode": "physical",
+      "mvcAmplitude": "",
+      "tkeoSmoothHz": 50,
+      "tkeoK": 10,
+      "mergeGapMs": 150,
+      "minBurstMs": 200,
+      "baselineMode": "auto",
+      "baselineStartSec": "",
+      "baselineEndSec": "",
+      "fatigueWindowSec": 2,
+      "fatigueStepSec": 2
+    },
+    "files": [
+      {
+        "role": "signal",
+        "name": "e83df390-phe-1.csv.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3f834c22121a4620994bd39ced9b932115e5355a/emg-explorer/e83df390-phe-1.csv.gz",
+        "sha256": "fbca95bdddf6ddabbced2c772c15f213f164edb2773361676e13292b94e785de",
+        "bytes": 890368
+      }
+    ]
+  },
+  {
+    "id": "biceps-pushups-fatigue",
+    "label": "Bilateral biceps pushups to failure (2 ch, 1000 Hz)",
+    "description": "2-channel bilateral biceps sEMG during a sustained pushup set to failure (BTS FREEEMG1000 at 1000 Hz; contiguous Set 4 segment 175-214 s deterministically extracted and scaled from inferred V to µV from Syed, Zenodo 10.5281/zenodo.18023374, CC BY 4.0).",
+    "expectedResult": "2 channels (39.00 s, 1000 Hz, 0.0% dropout); Ch4 main contraction 4.13-36.35 s, 16 non-overlapping 2 s windows, MDF slope -0.454 Hz/s (R²=0.214, p=0.071), MNF slope -0.740 Hz/s (R²=0.570, p=0.00072); Ch5 15 windows, MDF slope -0.429 Hz/s (p=0.043), MNF slope -0.634 Hz/s (p=0.0083).",
+    "parameters": {
+      "inputUnit": "uV",
+      "sampleRateHz": "",
+      "lowCutHz": 20,
+      "highCutHz": 450,
+      "notchHz": 0,
+      "envelopeMode": "rms",
+      "filterOrder": 4,
+      "notchQ": 30,
+      "rmsWindowMs": 100,
+      "envelopeCutoffHz": 6,
+      "normalizationMode": "physical",
+      "mvcAmplitude": "",
+      "tkeoSmoothHz": 50,
+      "tkeoK": 10,
+      "mergeGapMs": 150,
+      "minBurstMs": 200,
+      "baselineMode": "auto",
+      "baselineStartSec": "",
+      "baselineEndSec": "",
+      "fatigueWindowSec": 2,
+      "fatigueStepSec": 2
+    },
+    "files": [
+      {
+        "role": "signal",
+        "name": "biceps-pushups-fatigue.csv.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3f834c22121a4620994bd39ced9b932115e5355a/emg-explorer/biceps-pushups-fatigue.csv.gz",
+        "sha256": "e5539f84e78fa60ab980a549890adc5e7ec16ca9894ae63fb09c22e70817bc06",
+        "bytes": 444754
+      }
+    ]
+  }
+]

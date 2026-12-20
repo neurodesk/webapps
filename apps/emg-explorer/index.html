@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>EMG Explorer — Neurodesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Inputs</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <div class="nd-field">
+            <label for="primaryInput">Surface EMG table</label>
+            <div id="primarySlot"></div>
+            <p class="nd-file-info" id="primaryFiles" hidden></p>
+            <button id="primaryClear" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear input</button>
+          </div>
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="inputUnit">Input unit
+                <span class="nd-info-icon" tabindex="0" aria-label="About input amplitude unit">i<span class="nd-info-tooltip">Amplitude unit of the EMG columns. Voltage inputs (µV, mV, V) convert internally to microvolts (µV); a.u. keeps dimensionless values unchanged.</span></span>
+              </label>
+              <select id="inputUnit">
+                <option value="uV" selected>µV</option>
+                <option value="mV">mV</option>
+                <option value="V">V</option>
+                <option value="au">a.u.</option>
+              </select>
+            </div>
+            <div class="nd-field">
+              <label for="sampleRateHz">Sample rate <small>Hz</small>
+                <span class="nd-info-icon" tabindex="0" aria-label="About sampling rate">i<span class="nd-info-tooltip">Leave blank to infer automatically from a uniform time column. Required when the file has no time column.</span></span>
+              </label>
+              <input id="sampleRateHz" type="number" min="10" max="50000" step="any" placeholder="auto" inputmode="decimal" />
+            </div>
+          </div>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Conditioning &amp; envelope</summary>
+        <div class="nd-section-content">
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="lowCutHz">High-pass <small>Hz</small>
+                <span class="nd-info-icon" tabindex="0" aria-label="About high-pass cutoff">i<span class="nd-info-tooltip">Lower cutoff of the zero-phase Butterworth bandpass filter (default 20 Hz per SENIAM to remove motion artifacts). Zero-phase filtering doubles effective order (−6.02 dB at cutoffs).</span></span>
+              </label>
+              <input id="lowCutHz" type="number" min="0.5" max="200" step="any" value="20" inputmode="decimal" />
+            </div>
+            <div class="nd-field">
+              <label for="highCutHz">Low-pass <small>Hz</small></label>
+              <input id="highCutHz" type="number" min="10" max="5000" step="any" value="450" inputmode="decimal" />
+            </div>
+          </div>
+
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="notchHz">Mains notch
+                <span class="nd-info-icon" tabindex="0" aria-label="About power-line notch filter">i<span class="nd-info-tooltip">Optional zero-phase 2nd-order IIR notch filter (Q = 30) at 50 Hz or 60 Hz. Only enable when mains interference is elevated, as notching removes physiological EMG power near the line frequency.</span></span>
+              </label>
+              <select id="notchHz">
+                <option value="0" selected>Off</option>
+                <option value="50">50 Hz</option>
+                <option value="60">60 Hz</option>
+              </select>
+            </div>
+            <div class="nd-field">
+              <label for="envelopeMode">Envelope</label>
+              <select id="envelopeMode">
+                <option value="rms" selected>Moving RMS</option>
+                <option value="rectified_lp">Rectified LP</option>
+                <option value="hilbert">Hilbert</option>
+              </select>
+            </div>
+          </div>
+
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">TKEO bursts &amp; fatigue</summary>
+            <div class="nd-section-content">
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="filterOrder">BP order</label>
+                  <select id="filterOrder">
+                    <option value="4" selected>4th (8th zero-phase)</option>
+                    <option value="2">2nd (4th zero-phase)</option>
+                  </select>
+                </div>
+                <div class="nd-field">
+                  <label for="notchQ">Notch Q</label>
+                  <input id="notchQ" type="number" min="5" max="100" step="1" value="30" inputmode="numeric" />
+                </div>
+              </div>
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="rmsWindowMs">RMS win <small>ms</small></label>
+                  <input id="rmsWindowMs" type="number" min="10" max="1000" step="any" value="100" inputmode="decimal" />
+                </div>
+                <div class="nd-field">
+                  <label for="envelopeCutoffHz">LP env <small>Hz</small></label>
+                  <input id="envelopeCutoffHz" type="number" min="0.5" max="50" step="any" value="6" inputmode="decimal" />
+                </div>
+              </div>
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="normalizationMode">Scale</label>
+                  <select id="normalizationMode">
+                    <option value="physical" selected>Physical units</option>
+                    <option value="peak">% channel peak</option>
+                    <option value="mvc">% user MVC</option>
+                  </select>
+                </div>
+                <div class="nd-field">
+                  <label for="mvcAmplitude">MVC ref</label>
+                  <input id="mvcAmplitude" type="number" min="0.001" step="any" placeholder="if % MVC" inputmode="decimal" />
+                </div>
+              </div>
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="tkeoSmoothHz">TKEO LP <small>Hz</small></label>
+                  <input id="tkeoSmoothHz" type="number" min="2" max="200" step="any" value="50" inputmode="decimal" />
+                </div>
+                <div class="nd-field">
+                  <label for="tkeoK">Threshold k
+                    <span class="nd-info-icon" tabindex="0" aria-label="About TKEO threshold multiplier">i<span class="nd-info-tooltip">Adaptation of Li (2007) and Solnik (2010): active threshold T = µ₀ + k·σ₀ computed on the quiet baseline window of the smoothed TKEO energy.</span></span>
+                  </label>
+                  <input id="tkeoK" type="number" min="1" max="50" step="any" value="10" inputmode="decimal" />
+                </div>
+              </div>
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="mergeGapMs">Merge <small>ms</small></label>
+                  <input id="mergeGapMs" type="number" min="0" max="2000" step="any" value="150" inputmode="decimal" />
+                </div>
+                <div class="nd-field">
+                  <label for="minBurstMs">Min burst <small>ms</small></label>
+                  <input id="minBurstMs" type="number" min="10" max="10000" step="any" value="200" inputmode="decimal" />
+                </div>
+              </div>
+              <div class="nd-field">
+                <label for="baselineMode">Baseline</label>
+                <select id="baselineMode">
+                  <option value="auto" selected>Auto quiet window (dropout-safe)</option>
+                  <option value="window">Explicit time window</option>
+                </select>
+              </div>
+              <div class="nd-row" id="baselineWindowRow" hidden>
+                <div class="nd-field">
+                  <label for="baselineStartSec">Start <small>s</small></label>
+                  <input id="baselineStartSec" type="number" min="0" step="any" placeholder="0.0" inputmode="decimal" />
+                </div>
+                <div class="nd-field">
+                  <label for="baselineEndSec">End <small>s</small></label>
+                  <input id="baselineEndSec" type="number" min="0.25" step="any" placeholder="1.0" inputmode="decimal" />
+                </div>
+              </div>
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="fatigueWindowSec">Fatigue win <small>s</small></label>
+                  <input id="fatigueWindowSec" type="number" min="0.5" max="10" step="any" value="2" inputmode="decimal" />
+                </div>
+                <div class="nd-field">
+                  <label for="fatigueStepSec">Step <small>s</small>
+                    <span class="nd-info-icon" tabindex="0" aria-label="About fatigue window step">i<span class="nd-info-tooltip">Step equal to window length yields non-overlapping windows for valid OLS p-values. Smaller steps produce nominal overlapping-window p-values.</span></span>
+                  </label>
+                  <input id="fatigueStepSec" type="number" min="0.25" max="10" step="any" value="2" inputmode="decimal" />
+                </div>
+              </div>
+            </div>
+          </details>
+
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Analyze sEMG</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" class="nd-plot-canvas" aria-label="Surface EMG waveform, TKEO bursts, Welch PSD, and fatigue visualization"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Choose a surface EMG CSV/TSV file or load an example.</p>
+        <section class="nd-viewer-report" id="report" aria-label="Surface EMG summary metrics" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span id="location" class="nd-viewer-info-primary"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progressBar" hidden></progress>
+      <button id="cancelButton" class="nd-status-cancel" type="button" aria-label="Cancel" hidden>&times;</button>
+    </footer>
+
+    <template id="privacyTemplate">
+      <p>
+        All CSV/TSV/gzip decoding, zero-phase Butterworth bandpass and IIR notch filtering, RMS/rectified-LP/Hilbert
+        envelope computation, TKEO burst detection, Welch PSD fatigue regression, and table exports run locally in
+        your browser inside a Web Worker. No electromyography recordings or results leave your device.
+      </p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

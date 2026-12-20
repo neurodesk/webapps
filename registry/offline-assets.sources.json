@@ -15269,6 +15269,20 @@
         "bytes": 1310720,
         "kind": "example"
       }
+    ],
+    "emg-explorer": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3f834c22121a4620994bd39ced9b932115e5355a/emg-explorer/e83df390-phe-1.csv.gz",
+        "sha256": "fbca95bdddf6ddabbced2c772c15f213f164edb2773361676e13292b94e785de",
+        "bytes": 890368,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3f834c22121a4620994bd39ced9b932115e5355a/emg-explorer/biceps-pushups-fatigue.csv.gz",
+        "sha256": "e5539f84e78fa60ab980a549890adc5e7ec16ca9894ae63fb09c22e70817bc06",
+        "bytes": 444754,
+        "kind": "example"
+      }
     ]
   },
   "exclusions": [],

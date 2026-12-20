@@ -774,6 +774,17 @@ const REQUIRED_METHODS = {
     '10.5281/zenodo.8046636',
     '10.5281/zenodo.8411056',
   ],
+  'emg-explorer': [
+    '10.1016/S1050-6411(00)00027-4',
+    '10.1123/jab.13.2.135',
+    '10.1109/TBME.1981.324738',
+    '10.1007/s10439-007-9320-z',
+    '10.1007/s00421-010-1521-8',
+    '10.1109/TAU.1967.1161901',
+    '10.1016/j.jelekin.2020.102440',
+    '10.5281/zenodo.17465228',
+    '10.5281/zenodo.18023374',
+  ],
 };
 
 test('every registered app has app information with packages and cited methods', () => {
