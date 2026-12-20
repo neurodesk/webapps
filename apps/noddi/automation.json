@@ -165,7 +165,8 @@
         "outputs": [
           {
             "role": "tensor-fa",
-            "encoding": "intensity-image",
+            "encoding": "quantitative-map",
+            "ucumUnit": "1",
             "seriesDescription": "NODDI Tensor FA",
             "derivationDescription": "Fractional anisotropy map computed by Neurodesk NODDI",
             "gridMode": "source-slices",
@@ -174,16 +175,18 @@
           },
           {
             "role": "tensor-md",
-            "encoding": "intensity-image",
-            "seriesDescription": "NODDI Tensor MD",
-            "derivationDescription": "Mean diffusivity map computed by Neurodesk NODDI",
+            "encoding": "quantitative-map",
+            "ucumUnit": "mm2/s",
+            "seriesDescription": "NODDI Tensor MD (mm2/s)",
+            "derivationDescription": "Mean diffusivity map (mm2/s) computed by Neurodesk NODDI",
             "gridMode": "source-slices",
             "gridCheck": "exact-input",
             "required": true
           },
           {
             "role": "noddi-icvf",
-            "encoding": "intensity-image",
+            "encoding": "quantitative-map",
+            "ucumUnit": "1",
             "seriesDescription": "NODDI ICVF",
             "derivationDescription": "Intracellular volume fraction (ICVF) computed by Neurodesk NODDI",
             "gridMode": "source-slices",
@@ -192,7 +195,8 @@
           },
           {
             "role": "noddi-isovf",
-            "encoding": "intensity-image",
+            "encoding": "quantitative-map",
+            "ucumUnit": "1",
             "seriesDescription": "NODDI ISOVF",
             "derivationDescription": "Isotropic volume fraction (ISOVF) computed by Neurodesk NODDI",
             "gridMode": "source-slices",
@@ -201,7 +205,8 @@
           },
           {
             "role": "noddi-odi",
-            "encoding": "intensity-image",
+            "encoding": "quantitative-map",
+            "ucumUnit": "1",
             "seriesDescription": "NODDI ODI",
             "derivationDescription": "Orientation dispersion index (ODI) computed by Neurodesk NODDI",
             "gridMode": "source-slices",

@@ -203,7 +203,8 @@
         "outputs": [
           {
             "role": "fa",
-            "encoding": "intensity-image",
+            "encoding": "quantitative-map",
+            "ucumUnit": "1",
             "seriesDescription": "DWI2TRX FA Map",
             "derivationDescription": "Fractional anisotropy map computed by Neurodesk DWI2TRX (niimath dtifit)",
             "gridMode": "source-slices",
@@ -212,18 +213,20 @@
           },
           {
             "role": "md",
-            "encoding": "intensity-image",
-            "seriesDescription": "DWI2TRX MD Map",
-            "derivationDescription": "Mean diffusivity map computed by Neurodesk DWI2TRX (niimath dtifit)",
+            "encoding": "quantitative-map",
+            "ucumUnit": "mm2/s",
+            "seriesDescription": "DWI2TRX MD (mm2/s)",
+            "derivationDescription": "Mean diffusivity map (mm2/s) computed by Neurodesk DWI2TRX (niimath dtifit)",
             "gridMode": "source-slices",
             "gridCheck": "exact-input",
             "required": true
           },
           {
             "role": "l1",
-            "encoding": "intensity-image",
-            "seriesDescription": "DWI2TRX AD (L1) Map",
-            "derivationDescription": "Axial diffusivity (L1) map computed by Neurodesk DWI2TRX (niimath dtifit)",
+            "encoding": "quantitative-map",
+            "ucumUnit": "mm2/s",
+            "seriesDescription": "DWI2TRX AD (mm2/s)",
+            "derivationDescription": "Axial diffusivity (L1, mm2/s) map computed by Neurodesk DWI2TRX (niimath dtifit)",
             "gridMode": "source-slices",
             "gridCheck": "exact-input",
             "required": false

@@ -9,6 +9,8 @@ on:
       - 'exes/sdc/**'
       - 'exes/nifti/**'
       - 'packages/sdc/**'
+      - 'apps/sdc/automation.json'
+      - 'apps/sdc/package.json'
       - 'packages/greedy/package.json'
       - 'packages/greedy/src/**'
       - 'packages/greedy/wasm-single/**'
@@ -35,6 +37,8 @@ on:
       - 'exes/sdc/**'
       - 'exes/nifti/**'
       - 'packages/sdc/**'
+      - 'apps/sdc/automation.json'
+      - 'apps/sdc/package.json'
       - 'packages/greedy/package.json'
       - 'packages/greedy/src/**'
       - 'packages/greedy/wasm-single/**'
@@ -81,6 +85,10 @@ jobs:
       pull-requests: read
     with:
       workflow: sdc-native
+      portable_app_paths: |
+        apps/noddi/examples.json
+        apps/sdc/automation.json
+        apps/sdc/package.json
       shared_paths: |
         packages/components/package.json
         packages/components/src/file-io/**
@@ -179,6 +187,10 @@ jobs:
       id-token: write
     with:
       package: packages/sdc
+      allowed_app_paths: |
+        apps/noddi/examples.json
+        apps/sdc/automation.json
+        apps/sdc/package.json
       targets: >-
         [{"os": "ubuntu-22.04", "platform": "linux-x64"},
          {"os": "windows-latest", "platform": "windows-x64"},

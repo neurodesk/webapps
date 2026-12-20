@@ -2,9 +2,11 @@
 import { parseArgs } from 'node:util';
 import { companions } from '@neurodesk/n4/node';
 import { checkInstallation, correctFiles, defaultPriorDirectory, downloadPrior } from '../src/syn/node.js';
+import { runPyhyscoFiles } from '../src/pyhysco-node.js';
 import { REGISTRATIONS } from '../src/syn/pipeline.js';
 
 const HELP = `Usage: sdc DWI.nii[.gz] OUTPUT_DIR --t1w T1w.nii[.gz] [options]
+       sdc pyhysco IMAGE1.nii[.gz] IMAGE2.nii[.gz] OUTPUT_DIR [--pe-dir auto|i|i-|j|j-] [--readout S] [--single-volume] [--report FILE]
        sdc download-models [--cache-dir DIR]
        sdc self-check
 
@@ -58,8 +60,12 @@ try {
       bval: { type: 'string' },
       bvec: { type: 'string' },
       json: { type: 'string' },
+      json1: { type: 'string' },
+      json2: { type: 'string' },
       'pe-dir': { type: 'string' },
       readout: { type: 'string' },
+      'single-volume': { type: 'boolean' },
+      report: { type: 'string' },
       'epi-mask': { type: 'string' },
       't1w-mask': { type: 'string' },
       'no-prior': { type: 'boolean' },
@@ -80,6 +86,28 @@ try {
   } else if (command === 'self-check') {
     if (positionals.length !== 1) throw new Error('self-check does not accept arguments.');
     console.log(JSON.stringify(await checkInstallation()));
+  } else if (command === 'pyhysco') {
+    if (positionals.length !== 4) {
+      throw new Error('Usage: sdc pyhysco IMAGE1 IMAGE2 OUTPUT_DIR [--pe-dir auto|i|i-|j|j-] [--readout S] [--single-volume] [--report FILE]');
+    }
+    const [, image1, image2, outputDir] = positionals;
+    const readoutVal = values.readout !== undefined ? Number(values.readout) : undefined;
+    if (values.readout !== undefined && !Number.isFinite(readoutVal)) {
+      throw new Error('--readout must be a finite number.');
+    }
+    const report = await runPyhyscoFiles({
+      image1,
+      image2,
+      outputDir,
+      json1: values.json1,
+      json2: values.json2,
+      peDir: values['pe-dir'] ?? 'auto',
+      totalReadoutTime: readoutVal,
+      singleVolume: Boolean(values['single-volume']),
+      reportPath: values.report,
+      onProgress,
+    });
+    console.log(JSON.stringify(report));
   } else if (command === 'download-models') {
     if (positionals.length !== 1) throw new Error('download-models does not accept positional arguments.');
     const directory = values['cache-dir'] ?? defaultPriorDirectory();

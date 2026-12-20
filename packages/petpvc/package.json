@@ -4,6 +4,16 @@
   "private": true,
   "type": "module",
   "license": "Apache-2.0",
+  "bin": {
+    "petpvc": "./bin/petpvc.js"
+  },
+  "files": [
+    "bin/*.js",
+    "src/*.js",
+    "LICENSE",
+    "NOTICE",
+    "README.md"
+  ],
   "exports": {
     ".": "./src/index.js",
     "./gaussian": "./src/gaussian.js",

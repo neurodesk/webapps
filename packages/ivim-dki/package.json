@@ -4,6 +4,16 @@
   "private": true,
   "type": "module",
   "license": "MIT",
+  "bin": {
+    "ivim-dki": "./bin/ivim-dki.js"
+  },
+  "files": [
+    "bin/*.js",
+    "src/*.js",
+    "LICENSE",
+    "NOTICE",
+    "README.md"
+  ],
   "exports": {
     ".": "./src/index.js"
   },

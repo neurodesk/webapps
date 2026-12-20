@@ -67,7 +67,82 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "ANTs DenoiseImage",
+        "description": "Adaptive non-local means MRI denoising (ANTs DenoiseImage)",
+        "selfCheck": {
+          "args": [
+            "self-check"
+          ],
+          "minFreeRamMiB": 2048
+        },
+        "inputs": [
+          {
+            "role": "image",
+            "kind": "volume",
+            "required": true,
+            "allowEnhancedMr": true,
+            "minContrasts": 1
+          }
+        ],
+        "optionOverrides": {
+          "patchRadius": {
+            "enum": [
+              1,
+              2
+            ]
+          },
+          "searchRadius": {
+            "enum": [
+              1,
+              2,
+              3
+            ]
+          }
+        },
+        "invocation": {
+          "args": [
+            "{input:image}",
+            "{output_dir}",
+            "--report",
+            "{report}"
+          ],
+          "optionArgs": {
+            "noiseModel": [
+              "--noise-model",
+              "{opt:noiseModel}"
+            ],
+            "patchRadius": [
+              "--patch-radius",
+              "{opt:patchRadius}"
+            ],
+            "searchRadius": [
+              "--search-radius",
+              "{opt:searchRadius}"
+            ]
+          },
+          "timeoutSecs": 1200,
+          "capabilities": [
+            "input.3d-nifti"
+          ],
+          "reportFlag": "--report"
+        },
+        "outputs": [
+          {
+            "role": "image",
+            "encoding": "intensity-image",
+            "seriesDescription": "ANTs Denoised",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\DENOISED",
+            "derivationDescription": "Adaptive non-local means denoised by Neurodesk ANTs DenoiseImage ({opt:noiseModel}, patch={opt:patchRadius}, search={opt:searchRadius})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": true
+          }
+        ]
+      }
     }
   }
 }

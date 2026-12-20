@@ -76,6 +76,7 @@ const QUALITY_JOBS = Object.freeze({
 });
 export const WORKFLOWS = Object.freeze({
   ci: CI_JOBS,
+  'ants-denoise-native': TEST,
   'ants-native': TEST,
   'bison-native': TEST,
   'brain-extraction-native': TEST,
@@ -115,6 +116,7 @@ export const WORKFLOWS = Object.freeze({
   'hmc-native': TEST,
   'hmc-registration': TEST,
   'interval-tools-native': TEST,
+  'ivim-dki-native': TEST,
   'laynii-wasm-source': TEST,
   'lcmodel-native': TEST,
   'lightsheet-atlas-native': TEST,
@@ -137,6 +139,7 @@ export const WORKFLOWS = Object.freeze({
   'node-cli': TEST,
   'node-drivers': TEST,
   'omezarr-convert-native': TEST,
+  'petpvc-native': TEST,
   'plasmid-verify-native': TEST,
   'qiba-msk-native': TEST,
   'qsmbly-native': TEST,

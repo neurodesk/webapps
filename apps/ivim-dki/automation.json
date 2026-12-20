@@ -236,7 +236,168 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "IVIM & DKI",
+        "description": "Quantitative Diffusion Kurtosis (DKI) and IVIM perfusion-diffusion MRI",
+        "selfCheck": {
+          "args": [
+            "self-check"
+          ],
+          "minFreeRamMiB": 2048
+        },
+        "inputs": [
+          {
+            "role": "image",
+            "kind": "volume",
+            "required": true,
+            "modalityHint": "dwi",
+            "allowEnhancedMr": true,
+            "minContrasts": 4
+          },
+          {
+            "role": "bval",
+            "kind": "sidecar",
+            "required": false
+          },
+          {
+            "role": "bvec",
+            "kind": "sidecar",
+            "required": false
+          }
+        ],
+        "invocation": {
+          "args": [
+            "{input:image}",
+            "{output_dir}",
+            "--report",
+            "{report}"
+          ],
+          "optionalArgs": {
+            "bval": [
+              "--bval",
+              "{input:bval}"
+            ],
+            "bvec": [
+              "--bvec",
+              "{input:bvec}"
+            ]
+          },
+          "optionArgs": {
+            "mode": [
+              "--mode",
+              "{opt:mode}"
+            ],
+            "dkiEstimator": [
+              "--dki-estimator",
+              "{opt:dkiEstimator}"
+            ],
+            "ivimEstimator": [
+              "--ivim-estimator",
+              "{opt:ivimEstimator}"
+            ]
+          },
+          "timeoutSecs": 1200,
+          "capabilities": [
+            "input.4d-dwi",
+            "input.bval",
+            "input.bvec"
+          ],
+          "reportFlag": "--report"
+        },
+        "outputs": [
+          {
+            "role": "s0",
+            "encoding": "intensity-image",
+            "seriesDescription": "IVIM-DKI S0",
+            "imageType": "DERIVED\\PRIMARY\\DIFFUSION\\S0",
+            "derivationDescription": "Baseline S0 map fitted by Neurodesk IVIM-DKI ({opt:mode})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": true
+          },
+          {
+            "role": "md",
+            "encoding": "quantitative-map",
+            "ucumUnit": "10*-3.mm2/s",
+            "seriesDescription": "DKI MD (10^-3 mm2/s)",
+            "imageType": "DERIVED\\PRIMARY\\DIFFUSION\\MD",
+            "derivationDescription": "DKI mean diffusivity (10^-3 mm^2/s) fitted by Neurodesk IVIM-DKI ({opt:dkiEstimator})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": false
+          },
+          {
+            "role": "fa",
+            "encoding": "quantitative-map",
+            "ucumUnit": "1",
+            "seriesDescription": "DKI FA",
+            "imageType": "DERIVED\\PRIMARY\\DIFFUSION\\FA",
+            "derivationDescription": "DKI fractional anisotropy fitted by Neurodesk IVIM-DKI ({opt:dkiEstimator})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": false
+          },
+          {
+            "role": "mk",
+            "encoding": "quantitative-map",
+            "ucumUnit": "1",
+            "seriesDescription": "DKI Mean Kurtosis (MK)",
+            "imageType": "DERIVED\\PRIMARY\\DIFFUSION\\MK",
+            "derivationDescription": "DKI mean kurtosis (MK) fitted by Neurodesk IVIM-DKI ({opt:dkiEstimator})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": false
+          },
+          {
+            "role": "ivim_d",
+            "encoding": "quantitative-map",
+            "ucumUnit": "10*-3.mm2/s",
+            "seriesDescription": "IVIM D (10^-3 mm2/s)",
+            "imageType": "DERIVED\\PRIMARY\\DIFFUSION\\IVIM_D",
+            "derivationDescription": "IVIM true tissue diffusivity D (10^-3 mm^2/s) fitted by Neurodesk IVIM-DKI ({opt:ivimEstimator})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": false
+          },
+          {
+            "role": "ivim_f",
+            "encoding": "quantitative-map",
+            "ucumUnit": "%",
+            "seriesDescription": "IVIM Perfusion f (%)",
+            "imageType": "DERIVED\\PRIMARY\\DIFFUSION\\IVIM_F",
+            "derivationDescription": "IVIM perfusion fraction f (%) fitted by Neurodesk IVIM-DKI ({opt:ivimEstimator})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": false
+          },
+          {
+            "role": "ivim_dstar",
+            "encoding": "quantitative-map",
+            "ucumUnit": "10*-3.mm2/s",
+            "seriesDescription": "IVIM D* (10^-3 mm2/s)",
+            "imageType": "DERIVED\\PRIMARY\\DIFFUSION\\IVIM_DSTAR",
+            "derivationDescription": "IVIM pseudo-diffusion D* (10^-3 mm^2/s) fitted by Neurodesk IVIM-DKI ({opt:ivimEstimator})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": false
+          }
+        ]
+      }
     }
   }
 }

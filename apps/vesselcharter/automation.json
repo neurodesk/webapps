@@ -203,10 +203,11 @@
         "outputs": [
           {
             "role": "diameter-map",
-            "encoding": "intensity-image",
-            "seriesDescription": "VesselCharter diameter map",
+            "encoding": "quantitative-map",
+            "ucumUnit": "mm",
+            "seriesDescription": "VesselCharter diameter (mm)",
             "imageType": "DERIVED\\PRIMARY\\OTHER\\VESSEL_DIAM",
-            "derivationDescription": "Derived from VesselCharter 3D blood vessel medial-axis diameter mapping (display-scaled, not quantitative)",
+            "derivationDescription": "Derived from VesselCharter 3D blood vessel medial-axis diameter mapping (mm)",
             "gridMode": "source-slices",
             "gridCheck": "exact-input",
             "minInBoundsPercent": 50,

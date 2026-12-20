@@ -76,6 +76,18 @@
         }
       },
       "parameters": {
+        "peDir": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "i",
+            "i-",
+            "j",
+            "j-"
+          ],
+          "default": "auto",
+          "description": "Phase-encoding direction of image1 (auto reads BIDS JSON sidecars)"
+        },
         "totalReadoutTime": {
           "type": "number",
           "minimum": 0.0001,
@@ -88,7 +100,7 @@
           "type": "neuro:volume",
           "mediaType": "application/gzip",
           "space": "input",
-          "minimum": 1,
+          "minimum": 0,
           "maximum": 1
         },
         "sidecar": {
@@ -114,7 +126,97 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "SDC (PyHySCO)",
+        "description": "Reverse phase-encoding EPI susceptibility distortion correction",
+        "selfCheck": {
+          "args": [
+            "self-check"
+          ],
+          "minFreeRamMiB": 2048
+        },
+        "inputs": [
+          {
+            "role": "image1",
+            "kind": "volume",
+            "required": true,
+            "modalityHint": "_ap",
+            "allowEnhancedMr": true,
+            "minContrasts": 1
+          },
+          {
+            "role": "image2",
+            "kind": "volume",
+            "required": true,
+            "modalityHint": "_pa",
+            "allowEnhancedMr": true,
+            "minContrasts": 1
+          }
+        ],
+        "invocation": {
+          "args": [
+            "pyhysco",
+            "{input:image1}",
+            "{input:image2}",
+            "{output_dir}",
+            "--single-volume",
+            "--report",
+            "{report}"
+          ],
+          "optionArgs": {
+            "peDir": [
+              "--pe-dir",
+              "{opt:peDir}"
+            ]
+          },
+          "timeoutSecs": 900,
+          "capabilities": [
+            "input.3d-nifti",
+            "input.json-sidecar"
+          ],
+          "reportFlag": "--report"
+        },
+        "outputs": [
+          {
+            "role": "corrected1",
+            "encoding": "intensity-image",
+            "seriesDescription": "SDC Corrected AP",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\SDC",
+            "derivationDescription": "EPI susceptibility distortion corrected (image 1) by Neurodesk SDC (PyHySCO)",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": true
+          },
+          {
+            "role": "corrected2",
+            "encoding": "intensity-image",
+            "seriesDescription": "SDC Corrected PA",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\SDC",
+            "derivationDescription": "EPI susceptibility distortion corrected (image 2) by Neurodesk SDC (PyHySCO)",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": true
+          },
+          {
+            "role": "field",
+            "encoding": "quantitative-map",
+            "ucumUnit": "Hz",
+            "seriesDescription": "SDC B0 Field (Hz)",
+            "imageType": "DERIVED\\PRIMARY\\B0\\SDC",
+            "derivationDescription": "Susceptibility off-resonance field map (Hz) estimated by Neurodesk SDC (PyHySCO)",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": false
+          }
+        ]
+      }
     },
     "pepolar": {
       "title": "Estimate field with B-spline PE-polar",

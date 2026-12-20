@@ -1,0 +1,34 @@
+{
+  "repository": "neurodesk/webapps",
+  "tagPrefix": "petpvc-v",
+  "displayName": "PETPVC",
+  "app": "petpvc",
+  "run": "pet.nii.gz results --method RL --fwhm-x 5 --fwhm-y 5 --fwhm-z 5",
+  "readme": {
+    "run": "Partial volume correction (UCL/PETPVC) for static 3D PET volumes",
+    "notes": [
+      "Give a static 3D PET NIfTI volume and an output directory.",
+      "Default --method RL runs mask-free Richardson-Lucy PSF deconvolution.",
+      "Supply --mask MASK.nii.gz for IY, RBV, or GTM region-based correction.",
+      "No network connection is required. Input is NIfTI only."
+    ]
+  },
+  "validation": "validation/cli-check.mjs",
+  "targets": {
+    "linux-x64": {
+      "label": "Linux x64",
+      "archive": "tar.gz",
+      "executable": "petpvc"
+    },
+    "windows-x64": {
+      "label": "Windows x64",
+      "archive": "zip",
+      "executable": "petpvc.exe"
+    },
+    "macos-arm64": {
+      "label": "macOS Apple silicon",
+      "archive": "pkg",
+      "executable": "petpvc"
+    }
+  }
+}

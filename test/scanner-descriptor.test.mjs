@@ -27,6 +27,7 @@ import {
 
 const SCANNER_APPS = [
   'ants',
+  'ants-denoise',
   'bison',
   'brain-extraction',
   'brain2print',
@@ -43,11 +44,14 @@ const SCANNER_APPS = [
   'elastix',
   'fireants',
   'hmc',
+  'ivim-dki',
   'lst-ai',
   'musclemap',
   'n4',
   'niimath',
   'noddi',
+  'petpvc',
+  'sdc',
   'seedseg',
   'spinalcordtoolbox',
   'synthseg',
@@ -60,7 +64,7 @@ const SCANNER_APPS = [
   'white-matter-lesions',
 ];
 
-test('all 32 scanner apps parse through automation.json and produce valid scanner.json descriptors', async () => {
+test('all 36 scanner apps parse through automation.json and produce valid scanner.json descriptors', async () => {
   for (const appId of SCANNER_APPS) {
     const pkg = JSON.parse(await readFile(join(repoRoot, 'apps', appId, 'package.json'), 'utf8'));
     const contract = await loadAppContract({ id: appId }, pkg.version);
@@ -188,11 +192,53 @@ test('expandScannerCommand drives all 4 pilot descriptors into exact literal arg
     ['image'],
   );
 
-  // VesselCharter diameter map is display-scaled (no misleading mm unit) and rejects empty masks
+  // VesselCharter diameter map is quantitative (mm) and rejects empty masks
   const vc = await load('vesselcharter', 'vesselcharter');
-  assert.equal(vc.outputs[0].seriesDescription, 'VesselCharter diameter map');
+  assert.equal(vc.outputs[0].encoding, 'quantitative-map');
+  assert.equal(vc.outputs[0].ucumUnit, 'mm');
+  assert.equal(vc.outputs[0].seriesDescription, 'VesselCharter diameter (mm)');
   assert.equal(vc.outputs[0].allowEmptyMask, false);
   assert.deepEqual(vc.inputs.map((i) => i.role), ['vessels']);
+
+  // DWI2TRX and NODDI expose quantitative diffusion maps with exact UCUM units
+  const dwi2trx = await load('dwi2trx', 'dwi2trx');
+  assert.equal(dwi2trx.outputs.find((o) => o.role === 'fa').encoding, 'quantitative-map');
+  assert.equal(dwi2trx.outputs.find((o) => o.role === 'md').ucumUnit, 'mm2/s');
+  assert.equal(noddi.outputs.find((o) => o.role === 'tensor-md').ucumUnit, 'mm2/s');
+  assert.equal(noddi.outputs.find((o) => o.role === 'noddi-icvf').encoding, 'quantitative-map');
+
+  // SDC PyHySCO uses _ap/_pa hints, --single-volume, peDir enum, and optional Hz fieldmap
+  const sdc = await load('sdc', 'sdc');
+  assert.equal(sdc.inputs[0].modalityHint, '_ap');
+  assert.equal(sdc.inputs[1].modalityHint, '_pa');
+  const fieldOut = sdc.outputs.find((o) => o.role === 'field');
+  assert.equal(fieldOut.encoding, 'quantitative-map');
+  assert.equal(fieldOut.ucumUnit, 'Hz');
+  assert.equal(fieldOut.required, false);
+  const sdcArgv = expandScannerCommand(sdc, {
+    inputs: { image1: '/in/ap.nii.gz', image2: '/in/pa.nii.gz' },
+    outputDir: '/out',
+    reportPath: '/out/report.json',
+  });
+  assert.ok(sdcArgv.includes('--single-volume'));
+  assert.ok(sdcArgv.includes('--pe-dir'));
+
+  // IVIM-DKI uses 10*-3.mm2/s for diffusivity and % for IVIM perfusion fraction f
+  const ivimDki = await load('ivim-dki', 'ivim-dki');
+  assert.equal(ivimDki.outputs.find((o) => o.role === 'md').ucumUnit, '10*-3.mm2/s');
+  assert.equal(ivimDki.outputs.find((o) => o.role === 'ivim_f').ucumUnit, '%');
+
+  // ANTs DenoiseImage and PETPVC RL single-volume 3D workflows
+  const antsDenoise = await load('ants-denoise', 'ants-denoise');
+  assert.equal(antsDenoise.outputs[0].encoding, 'intensity-image');
+  const petpvc = await load('petpvc', 'petpvc');
+  assert.equal(petpvc.outputs[0].encoding, 'intensity-image');
+  const petArgv = expandScannerCommand(petpvc, {
+    inputs: { image: '/in/pet.nii.gz' },
+    outputDir: '/out',
+    reportPath: '/out/report.json',
+  });
+  assert.ok(petArgv.includes('RL'));
 
   // TopoFit QC output is a burned-in INT16 anatomical overlay (intensity-image) and always conforms
   const tf = await load('topofit', 'topofit');

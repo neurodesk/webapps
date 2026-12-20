@@ -1,0 +1,34 @@
+{
+  "repository": "neurodesk/webapps",
+  "tagPrefix": "ants-denoise-v",
+  "displayName": "ANTs DenoiseImage",
+  "app": "ants-denoise",
+  "run": "scan.nii.gz results",
+  "readme": {
+    "run": "Adaptive non-local means denoising (ANTs DenoiseImage) for 3D MRI",
+    "notes": [
+      "Give one 3D MRI NIfTI volume (.nii or .nii.gz) and an output directory.",
+      "Choose --noise-model Gaussian (default) or Rician, with optional --patch-radius,",
+      "--search-radius, --shrink-factor, and --mask MASK.nii.gz.",
+      "No network connection is required. Input is NIfTI only."
+    ]
+  },
+  "validation": "validation/cli-check.mjs",
+  "targets": {
+    "linux-x64": {
+      "label": "Linux x64",
+      "archive": "tar.gz",
+      "executable": "ants-denoise"
+    },
+    "windows-x64": {
+      "label": "Windows x64",
+      "archive": "zip",
+      "executable": "ants-denoise.exe"
+    },
+    "macos-arm64": {
+      "label": "macOS Apple silicon",
+      "archive": "pkg",
+      "executable": "ants-denoise"
+    }
+  }
+}
