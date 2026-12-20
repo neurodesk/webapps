@@ -94,7 +94,7 @@ export function speakerNotes(w, index) {
     case 0: return [goal, ...worked(opening)];
     case 1: return ['Wait for individual responses before inviting an explanation.', ...check(5)];
     case 2: return [demo, ...check(4)];
-    case 3: return ['Trace the first prediction, then open the second example.', ...worked(second)];
+    case 3: return ['Trace the first prediction. Have pairs solve the next example on paper or in Python before you reveal each result.', ...worked(second)];
     case 4: return [debrief];
     case 5: return ['Ask a different pair to justify the result.', ...check(8)];
     case 6: return [paper.prompt, ...paper.marks, 'One possible solution\n' + paper.code];
@@ -140,7 +140,8 @@ function worksheet(week) {
   return page;
 }
 
-export function materials(week, plan, label, durations) {
+export function materials(week, plan, title, durations) {
+  const sequence = plan.steps.includes('retry') ? 'lecture with a game' : 'standard lecture';
   const message = status('materialsNotice');
   const book = action('exampleBook', 'Student notebook', () => {
     downloadFile(new File([practiceBook(week)], 'ENGG1001-W' + week + '-examples.ipynb',
@@ -150,22 +151,23 @@ export function materials(week, plan, label, durations) {
     message.textContent = printSheet(worksheet(week)) ? '' : 'Allow pop-ups to print the worksheet.';
   });
   const key = action('speakerScript', 'Private teaching guide', () => {
-    const lines = ['ENGG1001 · Week ' + week + ' · Standard lecture · Lecturer copy only'];
+    const lines = ['ENGG1001 · Week ' + week + ' · ' + sequence + ' · Lecturer copy only'];
     let minute = 0;
     for (const [i, step] of plan.steps.entries()) {
-      lines.push('', minute + '–' + (minute + durations[i]) + ' min · ' + label(step));
+      const section = step === 'exit' ? 7 : i;
+      lines.push('', minute + '–' + (minute + durations[i]) + ' min · ' + title(i));
       minute += durations[i];
       if (i === 0 || i === 3) {
         const item = lessons[week - 1][i === 0 ? 0 : 1];
         lines.push(item.title, item.ask, item.code, item.rule, item.work, item.change, exampleCode(item, true));
       }
       if (i === 2) lines.push(plan.pages[i]);
-      if (i === 1 || i === 5 || i === 7)
-        for (const v of i === 1 ? [5] : i === 5 ? [8] : [2, 7, 11]) lines.push(traceCard(week, v).code);
-      lines.push(...speakerNotes(week, i));
+      if (step === 'check' || step === 'retry' || step === 'exit')
+        for (const v of step === 'check' ? [5] : step === 'retry' ? [8] : [2, 7, 11]) lines.push(traceCard(week, v).code);
+      lines.push(...speakerNotes(week, section));
     }
     downloadFile(new File([lines.join('\n\n')], 'ENGG1001-W' + week + '-private-guide.txt', { type: 'text/plain' }));
   });
-  return disclose('Teaching materials · standard lecture', group(book, print), group(key),
+  return disclose('Teaching materials · ' + sequence, group(book, print), group(key),
     note('The guide includes answers. Only share the student notebook or worksheet.'), message);
 }

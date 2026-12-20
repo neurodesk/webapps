@@ -1,3 +1,4 @@
+import { lecturerTools } from './course-navigation.js';
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -65,7 +66,7 @@ test('visiting a notebook or a paper prompt cannot pin a new week to an empty dr
   await p.goto('./?today=studio&week=2');
   await expect(picker).toHaveValue('0');
   await p.selectOption('#studioSelect', '2');
-  await p.click('[data-view=today]');
+  await p.click('[data-view=mission]');
   await p.click('#startDay');
   await expect(picker).toHaveValue('2');
   await p.reload();
@@ -74,7 +75,7 @@ test('visiting a notebook or a paper prompt cannot pin a new week to an empty dr
   await expect(picker).toHaveValue('3');
   await expect(p.locator('#studioCell0')).toHaveValue('n = 77');
   await p.fill('#studioCell0', 'n = 98');
-  await p.click('[data-view=today]');
+  await p.click('[data-view=mission]');
   await p.click('#startDay');
   await expect(picker).toHaveValue('3');
   await expect(p.locator('#studioCell0')).toHaveValue('n = 98');
@@ -147,7 +148,7 @@ test('first-week paper work uses expressions, preserves a transcription and fade
 test('launch a weekly class and project only the current animation', async ({ page: p }) => {
   test.setTimeout(75000);
   await p.goto('./?week=8');
-  await p.click('[data-view="tutor"]');
+  await lecturerTools(p);
   await p.click('#teachPrepare');
   await p.click('#teachTemplates > summary');
   await p.selectOption('#lectureWeek', '8');

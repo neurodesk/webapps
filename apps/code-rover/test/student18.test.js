@@ -73,7 +73,7 @@ test('The device bookmark has no room identifiers or draft text and honours opt-
 });
 
 test('Student navigation groups deep links without renaming course activities', () => {
-  assert.equal(destination('home'), 'today');
+  assert.equal(destination('home'), 'mission');
   for (const id of ['book', 'studio', 'course', 'fieldwork']) assert.equal(destination(id), 'mission');
   for (const id of ['campus', 'play', 'simulator', 'track']) assert.equal(destination(id), 'arcade');
   for (const id of ['after', 'mistakes', 'revise', 'journey', 'mock']) assert.equal(destination(id), 'paper');

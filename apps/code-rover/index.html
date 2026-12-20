@@ -359,10 +359,8 @@
             <button class="nd-btn nd-btn-secondary" id="disconnectRoom" hidden>Disconnect and return to solo practice</button>
             <div class="rover-stack" id="lounge">
               <label><input type="checkbox" id="lowData"> Low bandwidth · load Python only on Run</label>
-              <canvas id="loungeArt" class="nd-plot-canvas rover-panorama" role="img" aria-label="Rover at the rally start"></canvas>
               <div class="rover-routes nd-report-form" id="classForms">
                 <form class="rover-cell rover-block" id="joinClass">
-                  <strong class="rover-goal">Join your class</strong>
                   <div class="nd-field">
                     <label for="roomCode">Room code from your lecturer</label>
                     <input id="roomCode" type="text" required maxlength="12" autocomplete="off" autocapitalize="characters" placeholder="8 characters" />
@@ -396,7 +394,7 @@
                 </section>
               </div>
               <a id="externalLive" href="https://engg1001.sciget.org/?live=1" hidden>Open the online classroom at engg1001.sciget.org</a>
-              <p>Earn 10 points for a correct final vote and 50 for passing the code checks and solving the finish question. No speed bonus.</p>
+              <canvas id="loungeArt" class="nd-plot-canvas rover-panorama" role="img" aria-label="Rover at the rally start"></canvas>
               <div class="rover-meta">Joining shares a rover name, votes, prediction results, check results, finish answers and help requests with the service. Your lecturer sees progress by rover. The class sees totals and leading scores. Only the optional paired editor transmits code to a partner. Questions go to the lecturer for moderation. Rooms expire in three hours.</div>
             </div>
             <div id="arena" class="rover-stack" hidden>
@@ -406,13 +404,13 @@
                   <button id="copyInvite" class="nd-btn nd-btn-secondary">Copy join link</button>
                   <button id="showQr" class="nd-btn nd-btn-secondary" aria-expanded="false" aria-controls="joinPanel">Show QR</button>
                 </div>
-                <button id="leaveRoom" class="nd-btn nd-btn-secondary">Leave rally</button>
+                <button id="leaveRoom" class="nd-btn nd-btn-secondary">Leave class</button>
               </div>
               <input id="inviteText" readonly aria-label="Join link" hidden />
               <section class="rover-cell rover-block nd-qr-panel" id="joinPanel" hidden>
                 <img id="joinQr" alt="Scan this code to open the room invitation" />
                 <div class="rover-stack">
-                  <strong class="rover-title">Scan to join the rally</strong>
+                  <strong class="rover-title">Scan to join the class</strong>
                   <span id="qrHint"></span>
                   <strong id="qrCode" class="nd-qr-code"></strong>
                   <span id="qrOnline"></span>
@@ -608,9 +606,10 @@
           <div class="rover-lab">
             <div class="rover-header">
               <strong class="rover-title">Teach</strong>
-              <button class="nd-btn nd-btn-secondary" id="goLive">Create or manage a class</button>
+              <button class="nd-btn nd-btn-secondary" id="backToCourse" type="button">Back to course</button>
             </div>
             <div class="rover-stack nd-report-form" id="planner"></div>
+            <button class="nd-btn nd-btn-secondary" type="button" id="goLive">Create or manage a class</button>
             <details id="teachExtras" class="nd-sidebar-section">
               <summary class="nd-section-title">Teaching resources and mission builder</summary>
               <div class="nd-section-content rover-stack">
@@ -699,7 +698,7 @@
       <p>Practise Python for ENGG1001. Start with a prediction on Home, change the code and run it. You can try again as often as you like. Practice is ungraded.</p>
       <p>Learn opens all 14 weeks, the textbook and your progress map. Play opens the Mars campus, simulations and arcade. Revise suggests a practice session and offers written papers. All activities lets you search by name.</p>
       <p>Choose Study mode for a plain editor. Choose Show hint for a clue. Each run starts with fresh names. Open Debug, reset or download to replay your code or take a Jupyter notebook with you.</p>
-      <p>Use Join class with a room code from your lecturer. Teach opens presentations, preparation, rehearsals and class reviews. Tools holds optional file imports, offline practice and backups.</p>
+      <p>Use Join class for a live session, Learn for weekly lessons and Revise for exam practice. More opens the games library, device tools and Teach.</p>
     </template>
     <template id="privacyContent">
       <p>Clubs, event results and predicted outputs go to the room service. Written blackout drafts stay on this device. The room records whether a prediction was correct. You can share earlier results for a matched follow-up. The lecturer sees feedback, matched results and time to first error-free run in groups of three or more. Club points and grouped results can be saved in the lecturer’s semester record.</p>
@@ -711,7 +710,7 @@
       <p>Live diagnostics send choices. The room keeps group totals and a participation flag. The campaign shares counterexamples, numeric handoffs, speed profiles and rankings. Demo code is public to the room. Private forks stay local. Trading shares offered arithmetic functions with the lecturer, then the room on approval. Completed relay stations and group results carry into the lecturer’s semester record.</p>
       <p>Voyage keeps local drafts, error counts and route choices with your progress. Paper camera photos and notes stay in the open view. Optional digit recognition runs on this device. Live activities share Python readiness, choices, completed parts and numeric submissions. Puzzle text goes to the lecturer for review and may be displayed to everyone. Leave names and personal information out. Recaps contain group counts. Health checks use a separate test record.</p>
       <p>Mars shares numeric results only when you submit to a room. Leading speeds are shared for race replays. Squad members see the progress of their locks. Each room counts one contribution per seat per station.</p>
-      <p>Confusion signals are attached to a connection. If you opt in, the service stores the current error category with your round. The lecturer sees only groups of three or more reports and can assign help requests to tutors. Semester totals and schedules are saved separately on the lecturer’s device. Clear them in Teach under Review a lecture.</p>
+      <p>Confusion signals are attached to a connection. If you opt in, the service stores the current error category with your round. The lecturer sees only groups of three or more reports and can assign help requests to tutors. Semester totals and schedules are saved separately on the lecturer’s device. Clear them under More → Teach → Lecturer tools → Review a lecture.</p>
       <p>Handwriting is held in this tab and cleared when you leave the exercise. Only the optional self-mark is recorded. Portfolio notebooks contain private solo drafts. Review imported code before running it.</p>
       <p>Code Rover runs Python in this browser. Solo work stays on this device. Weekly code, notes, practice progress and awards are saved on this browser unless you switch off saving. Clear your work before leaving a shared computer.</p>
       <p>Academy stores local plots, private notes, contracts, exam drafts and medals with your practice progress. Jupyter exports can include your own code, lecture choices and mistake history. Review them before sharing. Live engineering challenges send numbers and module choices. The lecturer can save aggregate module strengths across classes. Student designs send operations and numbers with your permission for review. A lecturer can publish the selected design to the room.</p>

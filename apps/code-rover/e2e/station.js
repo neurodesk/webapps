@@ -1,3 +1,4 @@
+import { lecturerTools } from './course-navigation.js';
 import { test, expect } from '@playwright/test';
 import { specimen, checkpoint } from '../src/rescue-cases.js';
 import { routeExample } from '../src/circuit.js';
@@ -76,7 +77,7 @@ test('Aster · change a shared list value and inspect an alias without editing t
 });
 test('Aster · plan branches move with their step and survive a save and reload', async ({ page: p }) => {
   await p.goto('./?week=8');
-  await p.locator('[data-view="tutor"]').click();
+  await lecturerTools(p);
   await p.click('#teachPrepare');
   await p.click('#teachTemplates > summary');
   await p.selectOption('#lectureWeek', '8');
@@ -87,7 +88,7 @@ test('Aster · plan branches move with their step and survive a save and reload'
   await p.getByRole('button', { name: 'Move step 2 later' }).press('Enter');
   await expect(p.locator('#branch2-1')).toHaveValue('paper');
   await p.reload();
-  await p.locator('[data-view="tutor"]').click();
+  await lecturerTools(p);
   await p.click('#teachPrepare');
   await p.selectOption('#lectureWeek', '8');
   await expect(p.locator('#branch2-1')).toHaveValue('paper');

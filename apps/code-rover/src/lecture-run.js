@@ -6,21 +6,32 @@ import { topic, traceCard } from './study-bank.js';
 import { action, box, group, note, node, disclose, codeBlock } from './study-tools.js';
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
 
-export const slotMinutes = [4, 4, 7, 4, 15, 5, 6, 5];
-export const cues = [
-  'Invite a prediction. Step through the diagram before the first check.',
+export const slotMinutes = [8, 5, 12, 17, 8];
+const phases = ['Explain', 'Predict', 'Demonstrate', 'Practise', 'Check understanding'];
+const lessonSteps = ['brief', 'check', 'demo', 'explain', 'exit'];
+const gameMinutes = [4, 4, 7, 4, 15, 5, 6, 5];
+const cues = [
+  'Introduce the idea. Walk through the diagram and change one input.',
   'Collect a prediction before showing any output.',
   'Run the example locally. Change the input and invite a second prediction.',
-  'Trace the first check, then open the second example to try a new case.',
+  'Work in pairs. Predict the second example, then test a change and compare results.',
   'Run three stages. Leave the last minute for the replay.',
   'Try the same idea with new data and no help.',
   'Ask for a handwritten solution and an edge case.',
   'Close the slide to include the exit ticket in the notes.',
 ];
-export function lecturePlan(week, discipline = 0) {
+export function gamePlan(week, discipline = 0) {
   const task =
     week <= 3 ? 'human' : week === 7 || week === 11 ? 'cityGrid' : week === 6 || week === 13 ? 'pitLane' : week === 8 ? 'floodWatch' : week === 14 || week % 2 ? 'relayRescue' : 'roverConvoy';
   const steps = ['brief', 'check', 'demo', 'explain', task, 'retry', 'paper', 'exit'];
+  return timedPlan(week, discipline, steps);
+}
+
+export function lecturePlan(week, discipline = 0) {
+  return timedPlan(week, discipline, [...lessonSteps]);
+}
+
+function timedPlan(week, discipline, steps) {
   const pages = steps.map((id) =>
     id === 'brief'
       ? boardPage(week, 0)
@@ -31,13 +42,13 @@ export function lecturePlan(week, discipline = 0) {
   return { week, discipline, steps, pages, when: '' };
 }
 export function isPresentation(plan) {
-  if (!plan?.pages || plan.steps.length !== slotMinutes.length) return false;
-  const sample = lecturePlan(plan.week);
+  if (!plan?.pages || ![slotMinutes.length, gameMinutes.length].includes(plan.steps?.length)) return false;
+  const sample = plan.steps.length === slotMinutes.length ? lecturePlan(plan.week) : gamePlan(plan.week);
   // Keep the original timings for unedited 19.0 plans without rewriting backups.
   const legacy = 'Week ' + plan.week + ' · ' + topic(plan.week) +
     '\nPredict what changes when we alter one input. Explain the rule, test it in Python and apply it to the class challenge.';
   return sample.steps.every((id, i) => plan.steps[i] === id &&
-    (plan.pages[i] === sample.pages[i] || (i === 0 && plan.pages[i] === legacy)));
+    (plan.pages[i] === sample.pages[i] || (i === 0 && plan.steps.length === gameMinutes.length && plan.pages[i] === legacy)));
 }
 export function boardAt(plan, i) {
   const part = plan.steps[i];
@@ -47,23 +58,34 @@ export function boardAt(plan, i) {
   if (plan.pages?.[i] === boardPage(plan.week, 1)) return 1;
   if (plan.pages?.[i] === boardPage(plan.week, 0) || isPresentation(plan)) return 0;
 }
+export function isWeeklyLecture(plan) {
+  return plan?.steps?.length === slotMinutes.length && isPresentation(plan);
+}
 export function lectureDurations(plan) {
-  return isPresentation(plan) ? slotMinutes : plan.steps.map(minutes);
+  if (!isPresentation(plan)) return plan.steps.map(minutes);
+  return plan.steps.length === slotMinutes.length ? slotMinutes : gameMinutes;
+}
+export function stepTitle(plan, index, label) {
+  return isWeeklyLecture(plan) ? phases[index] : label(plan.steps[index]);
+}
+export function teachingCue(plan, index) {
+  const section = plan.steps[index] === 'exit' ? 7 : index;
+  return [node('span', cues[section]), notesPanel(plan.week, section)];
 }
 export function lectureStrip(plan, cursor, label) {
   const index = Math.max(0, cursor - 1);
   const line = group();
+  const times = lectureDurations(plan);
   let minute = 0;
-  for (const [i, id] of plan.steps.entries()) {
-    const marker = node(i === index ? 'strong' : 'span', minute + '′ ' + label(id));
+  for (const i of plan.steps.keys()) {
+    const marker = node(i === index ? 'strong' : 'span', minute + '′ ' + stepTitle(plan, i, label));
     if (i === index) marker.setAttribute('aria-current', 'step');
     line.append(marker);
-    minute += slotMinutes[i];
+    minute += times[i];
   }
   return box(
-    node('strong', '50-minute lecture · ' + (index + 1) + ' / 8 · ' + label(plan.steps[index])),
-    note(cues[index]),
-    notesPanel(plan.week, index),
+    node('strong', '50-minute lecture · ' + (index + 1) + ' / ' + plan.steps.length + ' · ' + stepTitle(plan, index, label)),
+    ...teachingCue(plan, index),
     disclose('Running order', line),
   );
 }

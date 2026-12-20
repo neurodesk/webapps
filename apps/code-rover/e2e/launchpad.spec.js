@@ -1,3 +1,4 @@
+import { lecturerTools } from './course-navigation.js';
 import { test, expect } from '@playwright/test';
 import { createRequire } from 'node:module';
 import { robots, project } from '../src/engineering.js';
@@ -8,7 +9,7 @@ test('Tutorial worksheets and solutions share a set number without leaking the p
   page: p,
 }) => {
   await p.goto('./?week=3');
-  await p.locator('[data-view="tutor"]').click();
+  await lecturerTools(p);
   await p.click('#teachExtras > summary');
   await p.locator('#teachLinks summary').filter({ hasText: 'Tutorial sheets' }).click();
   await p.locator('#tutorialWeek').selectOption('3');
@@ -45,7 +46,7 @@ test('Today prioritises the current week, schedules confident mistakes and recov
   page: p,
 }) => {
   await p.goto('./');
-  await expect(p.locator('#dayChoices')).toContainText('What number will Python print?');
+  await expect(p.locator('#dayChoices')).toContainText('Start Week 1');
   await change(p,'campus');
   await p.locator('#todayWeek').selectOption('6');
   await expect(p.locator('#todayQuiz')).toContainText('Quiz 4');
@@ -77,7 +78,8 @@ test('Today prioritises the current week, schedules confident mistakes and recov
   await check(p, 'mockMessage', 'Self-rated syntax');
   expect(await p.evaluate(() => sessionStorage.getItem('engg1001:mock:1'))).toBeNull();
   await click(p, 'dayHome');
-  await click(p, 'predictHome1');
+  await click(p, 'startLesson');
+  await p.locator('#choices button').nth(1).click();
   await expect(p.locator('#editor')).toBeVisible();
 });
 test('Pausing Python and changing both a global and a local value leaves the cell intact', async ({ page: p }) => {

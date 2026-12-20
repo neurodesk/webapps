@@ -1,3 +1,4 @@
+import { lecturerTools, moreAction } from './course-navigation.js';
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { missions } from '../src/missions.js';
@@ -5,8 +6,8 @@ import { hunts } from '../src/bugs.js';
 import examples from '../examples.json' with { type: 'json' };
 
 async function openTools(page) {
-  await page.locator('#showTools').waitFor();
-  if(await page.locator('#controls').isHidden())await page.click('#showTools');
+  await page.locator('#courseMenu > summary').waitFor();
+  if(await page.locator('#controls').isHidden())await moreAction(page, '#showTools');
 }
 const input = page => page.locator('#editor .cm-content');
 async function edit(page, code) {
@@ -127,6 +128,7 @@ test('all 14 Bug Hunts run, require repairs and preserve ordinary drafts and XP'
   await page.reload();
   await expect(page.locator('#title')).toHaveText(hunts[13].title);
   await page.click('[data-view="mission"]');
+  await page.click('#activityMenu > summary');
   await page.click('#progressMap');
   await expect(page.locator('#huntTotal')).toContainText('Chief mechanic');
   await expect(page.locator('#total')).toContainText('0 of 14 missions');
@@ -224,7 +226,7 @@ test('Python errors, stale names, cancellation and restart', async ({ page }) =>
 
 test('tutor can project the starter, reveal the answer and time paired work', async ({ page }) => {
   await page.goto('./?week=8');
-  await page.locator('[data-view="tutor"]').click();
+  await lecturerTools(page);
   await page.click('#teachExtras > summary');
   await expect(page.locator('#project')).toContainText('np.loadtxt');
   await expect(page.locator('#tutorAnswer')).toBeHidden();
@@ -258,6 +260,7 @@ test('guided practice, a stretch question and a saved personal recommendation', 
   await expect(page.locator('#pathway')).toContainText('Week 2');
   await page.reload();
   await page.click('[data-view="mission"]');
+  await page.click('#activityMenu > summary');
   await page.click('#progressMap');
   await expect(page.locator('#pathway')).toContainText('Week 2');
   await page.locator('#pathway button').click();

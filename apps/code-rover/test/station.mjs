@@ -1,3 +1,4 @@
+import { lecturerTools } from '../e2e/course-navigation.js';
 // A complete teaching rehearsal using only temporary rooms and synthetic answers.
 import { chromium, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -32,7 +33,7 @@ const host = await visit('?week=8');
 const accept = () => host.once('dialog', (d) => d.accept());
 const next = () => click(host, 'sealCampaign');
 try {
-  await host.locator('[data-view="tutor"]').click();
+  await lecturerTools(host);
   await host.click('#teachPrepare');
   await host.click('#teachTemplates > summary');
   await select(host, 'lectureWeek', 8);

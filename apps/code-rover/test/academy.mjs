@@ -12,12 +12,12 @@ export async function testAcademy({ a, b, host, display, frames, start, close, c
     await see(p, 'campaignReceipt', 'recorded');
   };
   await a.check('#followRoom');
-  await a.click('[data-view="today"]');
+  await a.click('[data-view=mission]');
   await a.click('#activityMenu > summary');
   await a.selectOption('#todayMode', 'notes');
   await a.fill('#academyNotes', 'This is my private draft.');
   await b.check('#followRoom');
-  await b.click('[data-view="today"]');
+  await b.click('[data-view=mission]');
   await b.click('#activityMenu > summary');
   await b.selectOption('#todayMode', 'cup');
   await b.click('#cupStart');
@@ -32,7 +32,7 @@ export async function testAcademy({ a, b, host, display, frames, start, close, c
   await see(host, 'campaignStage', '1/14 systems');
   await expect(display.locator('body')).toContainText('1/14 systems', { timeout: 15000 });
   await close();
-  await a.click('[data-view="today"]');
+  await a.click('[data-view=mission]');
   await a.click('#activityMenu > summary');
   await a.selectOption('#todayMode', 'notes');
   await expect(a.locator('#academyNotes')).toHaveValue('This is my private draft.');

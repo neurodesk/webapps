@@ -1,3 +1,4 @@
+import { moreAction } from '../e2e/course-navigation.js';
 // Offline support needs the real site service worker. Never cache a public classroom in CI.
 import { chromium, expect } from '@playwright/test';
 import assert from 'node:assert/strict';
@@ -12,7 +13,7 @@ try {
   await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
   await page.locator('#backupProgress').waitFor({ state: 'attached' });
   await page.evaluate(() => window.coiWillReload);
-  if (await page.locator('#controls').isHidden()) await page.click('#showTools');
+  if (await page.locator('#controls').isHidden()) await moreAction(page, '#showTools');
   await page.locator('#deviceTools summary').click();
   await expect(page.locator('#offlineInfo')).toContainText('MB', { timeout: 20000 });
   console.log(await page.locator('#offlineInfo').innerText());

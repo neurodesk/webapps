@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { lessons, exampleCode, boardPage } from '../src/illustrated-lessons.js';
-import { boardAt, lecturePlan, lectureDurations, isPresentation } from '../src/lecture-run.js';
+import { gamePlan, boardAt, lecturePlan, lectureDurations, isPresentation } from '../src/lecture-run.js';
 import { speakerNotes, practiceBook, promptsForWeek } from '../src/lesson-guide.js';
 import { publicSlide, readyPage, validPage, lastFrame } from '../src/deck.js';
 import { projection } from '../src/seminar.js';
@@ -80,7 +80,9 @@ test('Both investigations in every week have one explicit edit, two distinct out
 
 test('Current and previous standard plans stay 50 minutes and custom wording never picks up an unrelated illustration', () => {
   for (let w = 1; w <= 14; w++) {
-    const plan = lecturePlan(w);
+    const weekly = lecturePlan(w);
+    assert.deepEqual(weekly.steps.map((_, i) => boardAt(weekly, i)), [0, undefined, undefined, 1, undefined]);
+    const plan = gamePlan(w);
     for (const previous of [false, true]) {
       if (previous) plan.pages[0] = 'Week ' + w + ' · ' + topic(w) +
         '\nPredict what changes when we alter one input. Explain the rule, test it in Python and apply it to the class challenge.';

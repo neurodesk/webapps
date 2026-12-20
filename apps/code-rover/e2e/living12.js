@@ -1,3 +1,4 @@
+import { lecturerTools } from './course-navigation.js';
 import { test, expect } from '@playwright/test';
 import { progressKey, semesterKey, previousSemester } from '../src/save-keys.js';
 import { labAnswer } from '../test/field-answers.js';
@@ -79,7 +80,7 @@ test('Semester swap preserves dates, survives return, and rehearses without writ
   });
   await p.addInitScript(([k, v]) => localStorage.setItem(k, v), [previousSemester, prior]);
   await p.goto('./?today=home');
-  await p.click('[data-view="tutor"]');
+  await lecturerTools(p);
   const expand = async (text) => p.locator('#planner summary').filter({ hasText: text }).first().click();
   await p.click('#teachPrepare');
   await p.click('#teachTemplates > summary');

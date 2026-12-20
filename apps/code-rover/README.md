@@ -2,17 +2,35 @@
 
 An ENGG1001 classroom practice lab built on the JupyterLite Pyodide kernel. Students predict an output, run Python in a cell or a connected notebook, see the result and explain their reasoning. Every week is open. Solo practice needs no account. The course site also hosts temporary multiplayer rooms. The exercises have no assessment weight.
 
+## Start here
+
+The [student course](https://engg1001.sciget.org/) opens on **Learn**. Choose a teaching week and start or continue the lesson. **Join class** accepts a room code. **Revise** starts a personalised session or resumes an unfinished practice paper. The **Activity library** keeps the projects, games and other practice available on demand.
+
+Lecturers can bookmark [Teach](https://engg1001.sciget.org/?teach=present&week=8) or use **More → Teach**. Choose the week, expand **Preview lecture** if desired and press **Start lecture**. Share only the separate projector window. Open **Lecturer tools** for authoring, rehearsals, reviews, backup and manual room controls.
+
+All 14 weeks use the same 50-minute sequence by default.
+
+| Time | Phase | Class activity |
+| --- | --- | --- |
+| 0–8 min | Explain | Work through the first illustrated example. |
+| 8–13 min | Predict | Each student predicts the output before seeing the result. |
+| 13–25 min | Demonstrate | Run Python live, change an input and invite students to try their own copy. |
+| 25–42 min | Practise | Discuss the prediction and solve the second example in pairs, on paper or in Python. |
+| 42–50 min | Check understanding | Collect three short answers and close the exit ticket. |
+
+The clock is a guide. The lecturer controls each transition. Under **Preview lecture**, choose **Lecture with a game** to use the previous eight-step sequence. If the week already has a saved plan, that plan is selected first. You can preview or launch **Weekly lecture** without replacing the saved plan. Student links, notebooks, progress and semester backups still work.
+
 ## Code Rover 20.0 · Illustrated lectures
 
-All 14 weeks include two worked examples in the standard 50-minute lecture. To try one without a live room, open [Teach → Present a lecture · Week 8](https://engg1001.sciget.org/?teach=present&week=8). If you have a custom weekly plan, choose **50-minute lecture** to preview the standard sequence. Your saved plan stays intact.
+All 14 weeks include two worked examples in the standard 50-minute lecture. To try one without a live room, open [Teach → Present a lecture · Week 8](https://engg1001.sciget.org/?teach=present&week=8). If you have a custom weekly plan, choose **Weekly lecture** to preview the standard sequence. Your saved plan stays intact.
 
 1. Ask the class to predict the output. **Trace the example** highlights the relevant part of the diagram. **Reveal result** shows the output and reasoning. **Change one thing** highlights the edited line so students can make a fresh prediction. **Reveal comparison** explains the difference. **Previous frame** goes back.
 2. In a room, share only the separate projector window. Choose **Presentation mode** to make room for the diagram and code. The private lecturer screen controls the frame on student devices and the projector. Moving between frames keeps the activity and its timer in place. **Next activity** takes the class to the first check.
 3. On the tablet remote, **Next example frame** steps through the illustration. The remote offers the next planned activity after the last frame. To skip ahead, use the lecturer screen.
 4. In **Code along**, expand **Try another input** to load either version of a worked example. Try it locally, then choose **Publish now** when you want students to see it. Loading a version turns off publishing while typing.
-5. **Worked example** starts by tracing the first check. Choose **Open second example** for a new application. Follow with the engineering activity, a second check, handwritten practice and an exit ticket. The **Lecturer notes · private** sections in the preview and private desk include questions, teaching suggestions and answers.
+5. **Worked example** starts by tracing the first check. Choose **Open second example** for a new application. Collect the exit ticket after pair practice. The optional game sequence inserts a challenge, a second check and handwritten practice before the ticket. The **Lecturer notes · private** sections in the preview and private desk include questions, teaching suggestions and answers.
 
-Expand **Teaching materials · standard lecture** to print the student worksheet or save a student notebook with four unexecuted Python cells. Keep the separate **Private teaching guide** with the lecturer. These resources always cover the standard sequence. To include either example in a custom plan, open a briefing in **Prepare a lecture** and choose **Use an illustrated example**. Editing that text turns it back into a plain slide.
+Expand **Teaching materials · standard lecture** to print the student worksheet or save a student notebook with four unexecuted Python cells. Keep the separate **Private teaching guide** with the lecturer. The guide follows the selected weekly or game sequence. Custom plans use the weekly materials for reference. To include either example in a custom plan, open a briefing in **Prepare a lecture** and choose **Use an illustrated example**. Editing that text turns it back into a plain slide.
 
 Students can revisit both examples in [Interactive slides · Week 8](https://engg1001.sciget.org/?today=slides&week=8) under **Illustrated examples · predict, trace and run**. They choose when to run the code. For offline practice, save the practice site on the device while online. Joining and controlling a room needs a connection.
 
@@ -20,16 +38,16 @@ Students can revisit both examples in [Interactive slides · Week 8](https://eng
 
 ## Code Rover 19.0 · Teach
 
-Choose **Teach** beside **Join class**. The teaching week applies to all four views. You can open the lesson, preview its steps and try a local simulation without creating a room. The following links open Week 8.
+Choose **More → Teach** and expand **Lecturer tools**. The teaching week applies to all four views. You can open the lesson, preview its steps and try a local simulation without creating a room. The following links open Week 8.
 
-1. [Present a lecture](https://engg1001.sciget.org/?teach=present&week=8). Choose a week and select any step to preview its content. If you have a saved plan, you can switch to the standard 50-minute lecture without replacing it. Click **Present Week 8** to open a room and a separate projector window. Allow the pop-up and share only that window. Students scan the QR code or choose **Join class**. Use **Next activity** on your private screen to move on when the class is ready.
+1. [Present a lecture](https://engg1001.sciget.org/?teach=present&week=8). Choose a week, expand **Preview lecture** and select a step. If you have a saved plan, you can switch to the standard 50-minute lecture without replacing it. Click **Start lecture** to open a room and a separate projector window. Allow the pop-up and share only that window. Students scan the QR code or choose **Join class**. Use **Next activity** on your private screen to move on when the class is ready.
 2. [Prepare a lecture](https://engg1001.sciget.org/?teach=prepare&week=8). Edit the briefing, starting Python or polls and reorder steps. **Interactive presentation builder** adds slides, runnable examples, polls and games. Changes save to this browser. **Replace this plan** asks before replacing saved content. Export a semester backup before moving to another computer.
 3. [Rehearse](https://engg1001.sciget.org/?teach=rehearse&week=8). **Simulate 30 students** runs locally with synthetic answers and a temporary drop in attendance. **Open rehearsal room** lets volunteers try your selected sequence with a projector. Rehearsal rooms stay out of semester results and automatic after-class schedules. Voluntary student practice and exports can still remain on a device.
 4. [Review a lecture](https://engg1001.sciget.org/?teach=review&week=8). Select a class on the lecturer’s device. Each completed check needs at least three replies. The latest attempt at each task appears once per class, with the lowest proportion correct first. Download private notes, or expand **Follow-up tutorial and revision** for student sheets and a separate lecturer guide. **Semester analytics and backup** holds the full history and backup tools.
 
-The standard Week 8 sequence starts with a prediction about NumPy arrays. Demonstrate the slice in **Code along**, explain the result, then let the class tackle **Flood response**. Follow the game with another prediction, a handwritten challenge and an exit ticket. Close each game stage yourself. Close the last slide before downloading in-room notes.
+The optional Week 8 game sequence starts with an illustration and a prediction about NumPy arrays. Demonstrate the slice in **Code along**, explain the result, then let the class tackle **Flood response**. Follow the game with another prediction, a handwritten challenge and an exit ticket. Close each game stage yourself. Close the last slide before downloading in-room notes.
 
-For a standalone room or the tutor desk, choose **Teach → Create or manage a class**. Earlier instructions referring to Tutor or Staff now start in **Teach**. Find **Lecture authoring** under **Prepare a lecture** and the mission builder under **Teaching resources and mission builder**. Existing weekly plans, student progress and semester backups use the same formats.
+For a standalone room or the tutor desk, choose **More → Teach → Lecturer tools → Create or manage a class**. Earlier instructions referring to Tutor or Staff now start in **Teach**. Find **Lecture authoring** under **Prepare a lecture** and the mission builder under **Teaching resources and mission builder**. Existing weekly plans, student progress and semester backups use the same formats.
 
 **Supervised, ungraded pilot. Venue rehearsal pending.** Before a large lecture, use **Rehearse → Week 8 · venue rehearsal** with 20–30 volunteers on the venue network. Verify the back-row view, cold Python and NumPy startup, a phone and keyboard join, reconnects and the paper fallback. A local simulation cannot establish venue readiness.
 
@@ -37,12 +55,12 @@ For a standalone room or the tutor desk, choose **Teach → Create or manage a c
 
 **Supervised, ungraded pilot. Venue rehearsal pending.** For the Week 8 rehearsal, invite 20–30 people using their own devices. Give a new student the [course link](https://engg1001.sciget.org/) without instructions. Time their first prediction and ask them to change the code, explain the output and find the next lesson. Aim for the first response within 30 seconds. Check the back row, cold Python and NumPy downloads, reconnection and the paper alternative before a full lecture.
 
-- **Home** opens on the first weekly prediction. Choose a result, edit the cell and run it. Choose **Show hint** for a written clue. Successful runs explain why the code works and offer the next lesson. **Study mode** hides the Mars panorama and rewards for this tab.
-- **Learn** offers all 14 weeks, the textbook, guided examples, exercises and the progress map. Choose **Play** for the campus, rover races, simulations and arcade. Choose **Revise** for a personalised session, classroom follow-up, mistakes and practice papers. **All activities** on each destination searches the full library.
-- **Join class** accepts the lecturer’s code or returns to the active room. **Teach** opens teaching plans, room creation and tutor access. Existing classroom invitations and direct activity links still work. Earlier references to Today and Live mean Home and the live classroom.
-- **Tools** opens weekly shortcuts, optional file imports, device storage and offline preparation. The catalogue also shows the example picker by default. In the editor, expand **Debug, reset or download** for a line-by-line replay or a notebook export.
+- **Learn** opens the lesson for the selected week. Predict a result, edit the cell and run it. Choose **Show hint** for a written clue. Successful runs explain why the code works and offer the next lesson. **Lesson materials** includes the textbook, examples and **Study mode**, which hides the Mars panorama and rewards for this tab.
+- **Activity library** lets you search all activities. **More → Games library** opens the campus, rover races, simulations and arcade. **Revise** offers personalised revision, classroom follow-up, mistakes and practice papers.
+- **Join class** accepts the lecturer’s code or returns to the active room. Existing invitations and direct activity links still work. Earlier references to Home or Today mean Learn. Earlier references to Live mean the live classroom.
+- **More → Tools** opens weekly shortcuts, optional file imports, device storage and offline preparation. The catalogue also shows the example picker by default. In the editor, expand **Debug, reset or download** for a line-by-line replay or a notebook export.
 
-Home prioritises a connected class, an unfinished mock paper in this tab, then a due review, classroom repair or new example after class. It can return to an unfinished lesson, a saved activity or the next unsolved week. After 14 complete weeks it suggests revision. A separate device bookmark remembers an activity ID, week and optional project index. Turning off saving, clearing solo work or replacing progress clears it. Drafts stay in the existing journal. No new student or semester backup format is required. Save both backups before a release, end active rooms and reopen online to use the new classroom edition.
+An unfinished paper, due review or recent activity can appear below the main lesson button. A device bookmark remembers the activity, week and optional project index. Turning off saving, clearing solo work or replacing progress clears it. Drafts stay in the existing journal.
 
 ## Code Rover 17.0 · Simulation studio
 
@@ -76,7 +94,7 @@ Export both backups before changing versions. End rooms, reopen online and use e
 
 ### Give a 50-minute lecture
 
-Open **Teach → Present a lecture**, choose the week and select **Present Week … · 50 min**. The lecturer controls every transition. The private clock suggests 4 minutes for the brief, 4 for a prediction, 7 for an editable Python demo, 4 for explanation, 15 for a three-stage challenge and replay, 5 for a retry, 6 for paper and 5 for the exit ticket. This leaves your saved plan intact. Run another example locally and publish it explicitly when ready. Student edits stay on their own devices.
+To run this older game sequence, open **More → Teach**, choose a week, select **Preview lecture → Lecture with a game** and press **Start lecture**. The lecturer controls every transition. The private clock suggests 4 minutes for the brief, 4 for a prediction, 7 for an editable Python demo, 4 for explanation, 15 for a three-stage challenge and replay, 5 for a retry, 6 for paper and 5 for the exit ticket. This leaves your saved plan intact. Run another example locally and publish it explicitly when ready. Student edits stay on their own devices.
 
 Project the separate display and keep the lecturer tab private. **Completed checks** shows results and creates downloadable teaching notes from closed tasks with at least three responses. The first check and retry each have one possible wrong answer pattern. A match is a prompt to discuss a rule, never a diagnosis. Only the lecturer sees a pattern, after closure and at least three matching responses. The room retains up to 28 such counts without individual guesses. Small and unanimous groups may still be identifiable. Close the exit slide and save notes before ending the room.
 

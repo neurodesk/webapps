@@ -1,3 +1,4 @@
+import { moreAction } from './course-navigation.js';
 import { test, expect } from '@playwright/test';
 import { puzzles, questions } from '../src/challenges.js';
 
@@ -61,7 +62,7 @@ test('Scramble accepts real Python in all 14 weeks, preserves drafts and unlocks
   await page.click('#startLesson');
   if (await page.locator('#goCode').isVisible()) await page.click('#goCode');
   await expect(page.locator('#editor')).toContainText('4 + 3');
-  if (await page.locator('#controls').isHidden()) await page.click('#showTools');
+  if (await page.locator('#controls').isHidden()) await moreAction(page, '#showTools');
   await page.locator('#remember').locator('xpath=ancestor::details').locator('summary').click();
   await click(page, 'forget');
   await click(page, 'erase');
@@ -101,19 +102,20 @@ test('timed paper freezes when the clock expires and phone layouts fit', async (
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('./?arcade=exam');
   await page.locator('#examMinutes').selectOption('5');
-  if (await page.locator('#controls').isHidden()) await page.click('#showTools');
+  if (await page.locator('#controls').isHidden()) await moreAction(page, '#showTools');
   await click(page, 'startExam');
   await expect(page.locator('#examClock')).toBeVisible();
+  await expect(page.locator('#showTools')).toBeHidden();
   await expect(page.locator('#examClock')).toHaveText(/^(5:00|4:59) left$/);
   await expect(page.locator('#controls')).toBeHidden();
-  await expect(page.locator('#showTools')).toBeHidden();
+  await expect(page.locator('#courseMenu > summary')).toBeHidden();
   await page.clock.fastForward(62000);
   await expect(page.locator('#examClock')).toHaveText(/^3:5\d left$/);
   await page.locator('#response1').fill('my answer');
   await shot(page, 'exam-phone');
   await page.clock.fastForward(301000);
   await expect(page.locator('#examClock')).toContainText('Time is up');
-  await expect(page.locator('#showTools')).toBeVisible();
+  await expect(page.locator('#courseMenu > summary')).toBeVisible();
   await expect(page.locator('#controls')).toBeVisible();
   await expect(page.locator('#response1')).toHaveValue('my answer');
   await expect(page.locator('#response1')).not.toBeEditable();
@@ -138,7 +140,7 @@ test('an unfinished paper resumes after reload with its deadline, supports cance
   await page.reload();
   await expect(page.locator('#paperRecovery')).toContainText('Recovered');
   await expect(page.locator('#examClock')).toBeVisible();
-  await expect(page.locator('#showTools')).toBeHidden();
+  await expect(page.locator('#courseMenu > summary')).toBeHidden();
   await expect(page.locator('#response5')).toHaveValue('8 7');
   expect(await deadline()).toBe(due);
   await click(page, 'handIn');
@@ -150,7 +152,7 @@ test('an unfinished paper resumes after reload with its deadline, supports cance
   await expect(page.locator('#examItems')).toContainText('Worked answer');
   expect(await deadline()).toBeUndefined();
   await click(page, 'anotherPaper');
-  if (await page.locator('#controls').isHidden()) await page.click('#showTools');
+  if (await page.locator('#controls').isHidden()) await moreAction(page, '#showTools');
   await page.locator('#remember').locator('xpath=ancestor::details').locator('summary').click();
   await page.locator('#remember').uncheck();
   await click(page, 'startExam');

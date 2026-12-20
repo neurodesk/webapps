@@ -1,3 +1,4 @@
+import { lecturerTools, moreAction } from './course-navigation.js';
 import {progressKey} from '../src/save-keys.js';
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -10,7 +11,7 @@ test('Academy rover transactions, saved careers, both timelines and Jupyter note
   p.on('pageerror', (e) => errors.push(e.message));
   await p.emulateMedia({ reducedMotion: 'reduce' });
   await p.goto('./?today=home&week=1');
-  await p.click('[data-view=arcade]');
+  await moreAction(p, '[data-view=arcade]');
   await p.click('#exploreMars');
   await p.click('#runToday');
   await expect(p.locator('#worldResult')).toContainText('1 / 10 parts', { timeout: 100000 });
@@ -78,7 +79,7 @@ test('Academy rehearses the edited plan, a 1000-seat outage and a tutor consulta
   const sockets = [];
   p.on('websocket', (ws) => sockets.push(ws.url()));
   await p.goto('./?today=home');
-  await p.click('[data-view="tutor"]');
+  await lecturerTools(p);
   const expand = (text) => p.locator('#planner summary').filter({ hasText: text }).click();
   await p.click('#teachPrepare');
   await p.click('#teachTemplates > summary');
@@ -113,10 +114,10 @@ test('Academy shows earned districts alongside new systems and syncs a fresh pap
     );
   },progressKey);
   await a.reload();
-  await a.click('[data-view=arcade]');
+  await moreAction(a, '[data-view=arcade]');
   await a.click('#exploreCampus');
   for(const mode of ['campus','play']){
-    if(mode==='play')await a.click('[data-view=arcade]');
+    if(mode==='play')await moreAction(a, '[data-view=arcade]');
     await expect(a.locator('#today')).toContainText('3 / 14 districts');
     await expect(a.locator('#today')).toContainText('0 / 14 flight systems');
   }

@@ -1,3 +1,4 @@
+import { lecturerTools } from './course-navigation.js';
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { semesterKey, progressKey, previousProgress } from '../src/save-keys.js';
@@ -76,7 +77,7 @@ test('Attempted topics adjust the next paper and the weekly worksheet excludes o
     semesterKey,
   );
   await p.goto('./?today=home');
-  await p.click('[data-view=tutor]');
+  await lecturerTools(p);
   await p.click('#teachReview');
   for (const text of ['Semester analytics', 'Initial, follow-up and delayed recall'])
     await p.locator('#planner summary').filter({ hasText: text }).first().click();
@@ -92,7 +93,7 @@ test('Staged Week 8 rehearsal · projector, timer, paused cue, reload and isolat
   const errors = [];
   p.on('pageerror', (e) => errors.push(e.message));
   await p.goto('./?today=home');
-  await p.click('[data-view=tutor]');
+  await lecturerTools(p);
   await p.click('#teachRehearse');
   await p.click('#venuePilot > summary');
   const [screen] = await Promise.all([p.context().waitForEvent('page'), p.click('#startRehearsal')]);

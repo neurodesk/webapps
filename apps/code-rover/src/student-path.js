@@ -89,7 +89,7 @@ const revision =
     ' ',
   );
 export function destination(mode) {
-  if (mode === 'home') return 'today';
+  if (mode === 'home') return 'mission';
   if (games.includes(mode)) return 'arcade';
   if (revision.includes(mode)) return 'paper';
   return 'mission';

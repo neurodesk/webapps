@@ -1,3 +1,4 @@
+import { lecturerTools, moreAction } from './course-navigation.js';
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -114,7 +115,7 @@ test('teacher can review a flagged topic, save a private guide and plan a follow
     [previousSemester, old],
   );
   await p.goto('./?today=home');
-  await p.locator('[data-view="tutor"]').click();
+  await lecturerTools(p);
   await p.click('#teachReview');
   await p.locator('#planner summary').filter({ hasText: 'Semester analytics and backup' }).click();
   await p.locator('#planner summary').filter({ hasText: 'Semester misconception map' }).click();
@@ -144,7 +145,7 @@ test('teacher can review a flagged topic, save a private guide and plan a follow
     [semesterKey, previousSemester, term, prior],
   );
   await p.reload();
-  await p.locator('[data-view="tutor"]').click();
+  await lecturerTools(p);
   await p.click('#teachReview');
   await p.locator('#planner summary').filter({ hasText: 'Semester analytics and backup' }).click();
   const combined = readTerm(await download(p, '#exportTerm'));
@@ -161,7 +162,7 @@ test('restoring 9.0 work offers to keep after-class repair and map data even wit
   await p.addInitScript(([k, v]) => localStorage.setItem(k, JSON.stringify(v)), [progressKey, work]);
   await p.goto('./?today=home');
   await expect(p.locator('#todayMode')).toHaveValue('home');
-  if (await p.locator('#controls').isHidden()) await p.click('#showTools');
+  if (await p.locator('#controls').isHidden()) await moreAction(p, '#showTools');
   await p.locator('#deviceTools summary').first().click();
   const restored = { 'week-3': { code: 'print(5)' } };
   await p.locator('#restoreProgress').setInputFiles({

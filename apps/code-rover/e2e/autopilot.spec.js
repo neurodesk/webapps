@@ -1,3 +1,4 @@
+import { lecturerTools } from './course-navigation.js';
 import {progressKey} from '../src/save-keys.js';
 import { test, expect } from '@playwright/test';
 import { writing } from '../src/study-bank.js';
@@ -7,7 +8,7 @@ const click = (p, id) => p.locator('#' + id).click();
 const choose = (p, mode) => p.locator('#todayMode').selectOption(mode);
 test('All 14 plans, editing and restoring the suggested activities', async ({ page: p }) => {
   await p.goto('./?week=8');
-  await p.locator('[data-view="tutor"]').click();
+  await lecturerTools(p);
   await p.click('#teachPrepare');
   for (let w = 1; w <= 14; w++) {
     await p.locator('#lectureWeek').selectOption(String(w));

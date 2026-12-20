@@ -1,3 +1,4 @@
+import { lecturerTools, moreAction } from './course-navigation.js';
 import { test, expect } from '@playwright/test';
 import { createRequire } from 'node:module';
 import { progressKey } from '../src/save-keys.js';
@@ -15,13 +16,18 @@ test('A first prediction leads to a working Python edit, explanation and next le
   });
   const start = Date.now();
   await page.goto('./');
-  await expect(page.locator('.nd-view-tab')).toHaveText(['Home', 'Learn', 'Play', 'Revise']);
-  await expect(page.locator('#dayChoices button')).toHaveText(['12', '7', '43']);
-  await expect(page.locator('#dayChoices pre')).toHaveText('distance = 4 + 3\nprint(distance)');
+  await expect(page.locator('.nd-view-tab')).toHaveText(['Join class', 'Learn', 'Revise']);
+  await expect(page.locator('#dayChoices button')).toHaveText(['Start Week 1']);
+  await expect(page.locator('#choices')).toBeHidden();
+  await expect(page.locator('#teach')).toBeHidden();
+  await expect(page.locator('[data-view=arcade]')).toBeHidden();
   await expect(page.locator('#todayMode')).toBeHidden();
   await expect(page.locator('#createRoom')).toBeHidden();
-  await expect(page.locator('#predictHome1')).toBeInViewport();
-  await page.press('#predictHome1', 'Enter');
+  await expect(page.locator('#startLesson')).toBeInViewport();
+  await page.press('#startLesson', 'Enter');
+  await expect(page.locator('#choices button')).toHaveText(['12', '7', '43']);
+  await expect(page.locator('#questionStarter')).toHaveText('distance = 4 + 3\nprint(distance)');
+  await page.locator('#choices button').nth(1).press('Enter');
   await expect(page.locator('#lessonExplanation')).toContainText('5 m short');
   await expect(page.locator('#meter')).toHaveText('7 / 12 m');
   await expect(page.locator('#visualise')).toBeHidden();
@@ -54,23 +60,25 @@ test('Study mode keeps the draft through navigation and staff controls have a se
   page,
 }) => {
   await page.goto('./?today=home&week=3');
+  await page.getByText('Lesson materials', { exact: true }).click();
   await page.click('#quietStudy');
   await expect(page.locator('#startLandscape')).toBeHidden();
-  await page.click('#predictHome1');
+  await page.click('#startLesson');
+  await page.locator('#choices button').nth(missions[2].predict[2]).click();
   await expect(page.locator('#landscape')).toBeHidden();
   const input = page.locator('#editor .cm-content');
   await input.click();
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.insertText('print(31)');
-  await page.click('[data-view=today]');
-  await expect(page.locator('#startDay')).toHaveText('Continue Week 3');
+  await page.click('[data-view=mission]');
+  await expect(page.locator('#startLesson')).toHaveText('Continue Week 3');
   await page.reload();
-  await page.click('#startDay');
+  await page.click('#startLesson');
   await expect(input).toContainText('print(31)');
   await page.click('#joinLive');
   await expect(page.locator('#joinClass')).toBeVisible();
   await expect(page.locator('#staffRoom')).toBeHidden();
-  await page.click('[data-view=tutor]');
+  await lecturerTools(page);
   await page.click('#goLive');
   await expect(page.locator('#createRoom')).toBeVisible();
   await page.click('#joinLive');
@@ -80,17 +88,17 @@ test('Study mode keeps the draft through navigation and staff controls have a se
   await expect(page.locator('#staffRoom')).toBeHidden();
   await page.goto('./?today=book&week=8');
   await expect(page.locator('#todayWeek')).toHaveValue('8');
-  await page.click('[data-view=today]');
+  await page.click('[data-view=mission]');
   await page.click('#startDay');
   await expect(page.locator('#todayMode')).toHaveValue('book');
-  await page.click('#showTools');
+  await moreAction(page, '#showTools');
   await page.click('#deviceTools > summary');
   await page.uncheck('#remember');
   expect(await page.evaluate(() => localStorage.getItem('engg1001:rover:place'))).toBeNull();
   expect(await page.evaluate((key) => localStorage.getItem(key), progressKey)).toBe('off');
 });
 
-test('Four destinations at 320 px, keyboard activity search and all-week access', async ({ page }) => {
+test('Three destinations at 320 px, keyboard activity search and all-week access', async ({ page }) => {
   test.setTimeout(55000);
   await page.setViewportSize({ width: 320, height: 710 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -110,7 +118,11 @@ test('Four destinations at 320 px, keyboard activity search and all-week access'
     await links.locator('summary').press('Enter');
   }
   await page.addScriptTag({ path: createRequire(import.meta.url).resolve('axe-core/axe.min.js') });
-  for (const tab of ['today', 'mission', 'arcade', 'paper']) {
+  await page.press('#joinLive', 'Enter');
+  await expect(page.locator('#roomCode')).toBeFocused();
+  await expect(page.locator('#staffRoom')).toBeHidden();
+  await expect(page.locator('#joinLive')).toHaveAttribute('aria-pressed', 'true');
+  for (const tab of ['mission', 'paper']) {
     await page.press('[data-view=' + tab + ']', 'Enter');
     await expect(page.locator('[data-view=' + tab + ']')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('#joinLive')).toBeInViewport();
@@ -145,8 +157,10 @@ test('Week 8 shows the NumPy data before answering, keeps a retry open and numbe
   await page.setViewportSize({ width: 320, height: 730 });
   const m = missions[7];
   await page.goto('./?today=home&week=8');
-  await expect(page.locator('#dayChoices pre')).toHaveText(m.starter);
-  await page.press('#predictHome1', 'Enter');
+  await expect(page.locator('#startLesson')).toHaveText('Start Week 8');
+  await page.press('#startLesson', 'Enter');
+  await expect(page.locator('#questionStarter')).toHaveText(m.starter);
+  await page.locator('#choices button').nth(1).press('Enter');
   const starter = page.locator('#questionStarter');
   await expect(starter).toBeVisible();
   await expect(starter).toHaveText(m.starter);
@@ -158,7 +172,7 @@ test('Week 8 shows the NumPy data before answering, keeps a retry open and numbe
   await expect(page.locator('#lessonExplanation')).toContainText(m.predict[3]);
   await expect(page.locator('#editor')).toBeVisible();
   await page.click('[data-view=mission]');
-  await page.getByText('Exercises and projects', { exact: true }).click();
+  await page.getByText('Activity library', { exact: true }).click();
   await page.click('#practiceBug');
   await expect(starter).toBeVisible();
   await expect(starter).toContainText('1 | ');

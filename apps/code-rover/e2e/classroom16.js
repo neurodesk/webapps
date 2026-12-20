@@ -1,3 +1,4 @@
+import { lecturerTools } from './course-navigation.js';
 import { test, expect } from '@playwright/test';
 import { progressKey, previousProgress } from '../src/save-keys.js';
 import { today, traceCard } from '../src/study-bank.js';
@@ -87,8 +88,8 @@ test('Classroom 16 · present a plan, identify a shared prediction privately and
   const errors = [];
   p.on('pageerror', (e) => errors.push(e.message));
   await p.goto('./?today=home');
-  await p.click('[data-view=tutor]');
-  await p.click('#teachPresent');
+  await lecturerTools(p);
+  await p.click('#teachOptions > summary');
   await p.selectOption('#lectureWeek', '8');
   const [screen] = await Promise.all([p.context().waitForEvent('page'), p.click('#presentFifty')]);
   const peers = [];
@@ -142,7 +143,7 @@ test('Classroom 16 · present a plan, identify a shared prediction privately and
     expect(file.suggestedFilename()).toBe('ENGG1001-teaching-notes.txt');
     await p.evaluate(() => document.getElementById('endClass').click());
     await expect(p.locator('#arena')).toBeHidden();
-    await p.click('#teach');
+    await lecturerTools(p);
     await p.click('#teachReview');
     await expect(p.locator('#teachResults')).toContainText('First prediction · 0 / 3 correct');
     expect(errors).toEqual([]);

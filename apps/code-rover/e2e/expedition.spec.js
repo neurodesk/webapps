@@ -1,3 +1,4 @@
+import { lecturerTools, moreAction } from './course-navigation.js';
 import { test, expect } from '@playwright/test';
 import { fieldwork } from '../src/fieldwork.js';
 import { traceCard, quiz } from '../src/study-bank.js';
@@ -37,7 +38,7 @@ test('guide fades, practice tracks earlier quiz topics and the challenge needs a
   await page.locator('#assertion').fill('assert solve(10) == True');
   await click(page, 'testClaim');
   await expect(page.locator('#testResult')).toContainText('Caught it');
-  await page.locator('[data-view="tutor"]').click();
+  await lecturerTools(page);
   await page.click('#teachExtras > summary');
   await page.locator('#teachingPlan summary').last().click();
   await page.locator('#demoSize').selectOption('1000');
@@ -65,7 +66,7 @@ test('all 14 stops execute Python, unlock one sample each and travel with a vali
   await click(page, 'runLab');
   await expect(page.locator('#labResult')).toContainText('Complete');
   await expect(page.locator('#xp')).toContainText('560 XP');
-  if (await page.locator('#controls').isHidden()) await page.click('#showTools');
+  if (await page.locator('#controls').isHidden()) await moreAction(page, '#showTools');
   await page.locator('#deviceTools summary').click();
   const file = page.waitForEvent('download');
   await click(page, 'backupProgress');
@@ -80,6 +81,7 @@ test('all 14 stops execute Python, unlock one sample each and travel with a vali
   await restore(buffer);
   await click(page, 'applyRestore');
   await page.click('[data-view=mission]');
+  await page.click('#activityMenu > summary');
   await page.click('#progressMap');
   await expect(page.locator('#expeditionCount')).toContainText('14 / 14');
   await page.reload();

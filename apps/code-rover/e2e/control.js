@@ -1,3 +1,4 @@
+import { lecturerTools, moreAction } from './course-navigation.js';
 import {progressKey} from '../src/save-keys.js';
 import { test, expect } from '@playwright/test';
 import { traceCard } from '../src/study-bank.js';
@@ -78,7 +79,7 @@ test('Control · pen checkpoints guide retries, Pip evolves and digital twins re
   }
   await expect(p.locator('#today')).toContainText('Trace repaired');
   await p.click('#dayHome');
-  await p.click('[data-view=arcade]');
+  await moreAction(p, '[data-view=arcade]');
   await p.click('#exploreCampus');
   await expect(p.locator('#pipSkills')).toContainText('1 / 14 concepts');
   await p.click('#pipSkills > summary');
@@ -111,7 +112,7 @@ test('Control · teaching slides, questions, solutions and a venue plan download
   page: p,
 }) => {
   await p.goto('./?today=home');
-  await p.click('[data-view="tutor"]');
+  await lecturerTools(p);
   await p.click('#teachPrepare');
   await p.click('#teachTemplates > summary');
   await p.selectOption('#lectureWeek', '9');

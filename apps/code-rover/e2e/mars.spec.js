@@ -1,3 +1,4 @@
+import { lecturerTools, moreAction } from './course-navigation.js';
 import {progressKey} from '../src/save-keys.js';
 import { semesterKey } from '../src/save-keys.js';
 import { test, expect } from '@playwright/test';
@@ -7,8 +8,13 @@ import { definition, reviews } from '../src/critical.js';
 
 const click = (p, id) => p.locator('#' + id).click();
 async function go(p, tab) {
+  if (tab === 'tutor') return lecturerTools(p);
+  if (tab === 'arcade') return moreAction(p, '[data-view=arcade]');
   await p.click('[data-view='+ (tab==='map'?'mission':tab) +']');
-  if(tab==='map') await p.click('#progressMap');
+  if (tab === 'map') {
+    await p.click('#activityMenu > summary');
+    await p.click('#progressMap');
+  }
   if(tab==='mission'){
     await p.click('#startLesson');
     if(await p.locator('#goCode').isVisible()) await p.click('#goCode');

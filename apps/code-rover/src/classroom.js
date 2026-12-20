@@ -142,8 +142,9 @@ function crewRow(t, s) {
   return row;
 }
 
-function stats(s) {
-  const numbers = [['Online', s.online + ' / ' + s.joined], ['Votes', s.voted], ['Code passed', s.solved], ['Finished', s.finishes]];
+function stats(s, lesson) {
+  // Votes and race results belong to the separate coding rounds.
+  const numbers = lesson ? [] : [['Online', s.online + ' / ' + s.joined], ['Votes', s.voted], ['Code passed', s.solved], ['Finished', s.finishes]];
   $('classStats').replaceChildren(...numbers.map(([label, value]) => {
     const card = node('div', '', 'nd-stat-card');
     card.append(node('span', label, 'nd-stat-label'), node('strong', value, 'nd-stat-value'));
@@ -444,7 +445,7 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
       term.units.some(Boolean) || term.modules?.some(Boolean) || term.lessons.length ||
       term.closedChecks?.length || term.forecasts?.length || term.habitat || term.rally?.length || term.heats?.length || term.works
     ))
-      message += ' Export your semester backup in Teach → Review a lecture before leaving this computer.';
+      message += ' Export your semester backup in More → Teach → Lecturer tools → Review a lecture before leaving this computer.';
     staff.reset();
     share.clear();
     tools.clear();
@@ -639,8 +640,12 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
     $('qrOnline').textContent = s.locked ? 'Joining locked · Unlock joining to admit students' : s.online + ' online';
     show('studentActions', !s.host && s.phase === 'code');
     const who = s.host ? 'Lecturer' : s.me.name + (s.me.crew ? ' · Crew ' + s.me.crew : '');
-    $('classIdentity').textContent = (s.practiceRoom?'Rehearsal · ':'') + who + ' · ' + (s.round ? 'Round ' + s.round : 'Lobby');
-    $('classTitle').textContent = s.week ? 'Week ' + s.week + (s.hunt ? ' · Bug Hunt · ' : ' · ') + (s.title || task.title) : 'Rover rally';
+    const lesson = s.campaign?.kind === 'demo' ? s.campaign.week
+      : ['brief', 'check', 'explain', 'retry', 'paper', 'exit'].includes(s.segment?.part) ? s.segment.week : null;
+    const identity = lesson ? 'Lecture' : s.round ? 'Round ' + s.round : 'Lobby';
+    $('classIdentity').textContent = (s.practiceRoom ? 'Rehearsal · ' : '') + who + ' · ' + identity;
+    $('classTitle').textContent = lesson ? 'Week ' + lesson + ' · ' + missions[lesson - 1].topic
+      : s.week ? 'Week ' + s.week + (s.hunt ? ' · Bug Hunt · ' : ' · ') + (s.title || task.title) : 'Live classroom';
     $('playRound').textContent = s.hunt ? 'Open Bug Hunt' : 'Open coding mission';
     $('classCode').textContent = 'Room ' + id;
     pairs.update(s, task, reconnect);
@@ -659,7 +664,7 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
       }
     }
     for(const name of ['currentSlide','classPlanet','sessionTools']) $(name).inert=!!s.hold;
-    $('leaveRoom').textContent = s.host ? 'End class' : 'Leave rally';
+    $('leaveRoom').textContent = s.host ? 'End class' : 'Leave class';
     $('roundLabel').textContent = ({ lobby: 'Get ready', vote: s.pair ? 'Think · First vote' : 'Class vote', pair: 'Pair discussion', revote: 'Share · Second vote', code: 'Coding challenge', results: 'Round results' })[s.phase];
     $('roundPoints').textContent = (s.phase === 'vote' && !s.pair) || s.phase === 'revote' ? '+10 points' : s.phase === 'code' ? '+50 points' : '';
     $('roomExpiry').textContent = 'Room closes at ' + new Date(s.expires - offset).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' · Practice only';
@@ -690,7 +695,7 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
       }
     }
     poll(s, send, changed);
-    stats(s);
+    stats(s, lesson);
     focus(s);
     finish(s, changed);
     missionView();

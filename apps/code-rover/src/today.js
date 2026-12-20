@@ -1,4 +1,5 @@
-import {course,revise,makeHome} from './student-home.js';
+import { libraryShortcuts, revise, makeHome } from './student-home.js';
+import { nextStep } from './student-path.js';
 import {destination} from './student-path.js';
 import {clearClips} from './class-reel.js';
 import {campusScene} from './campus-scene.js';
@@ -62,8 +63,8 @@ const modes = [
   ['mistakes','Misconception notebook · adaptive practice'],
   ['after','After class · personal revision'],
   ['clinic','Repair lab and exam rescue'], ['practice','Trace practice'], ['freight','Mars · the supply line'],
-  ['home', 'Home'], ['course','Learn'], ['revise','Revise'], ['campus','Explore the campus'], ['studio','Engineering notebooks'], ['papers','Written exam journey'], ['hands','Build visually'], ['proof','My independent record'],
-  ['play','Play · choose a game'],['track','Python Grand Prix · test track'],
+  ['home', 'Weekly lessons'], ['course','Learn'], ['revise','Revise'], ['campus','Explore the campus'], ['studio','Engineering notebooks'], ['papers','Written exam journey'], ['hands','Build visually'], ['proof','My independent record'],
+  ['play','Games library'],['track','Python Grand Prix · test track'],
   ['mix','My revision playlist'],['compare','Compare Python programs'],
   ['confidence','Confidence record'],
   ['circuit','Robot workshop · Gale Circuit'],
@@ -157,7 +158,7 @@ const start = {
   recap,
   datasets,
   showcase,
-  campus: overview, course, revise,
+  campus: overview, revise,
   studio: projectBench,
   practice: tracePractice,
   papers: paperJourney,
@@ -281,7 +282,7 @@ function games(panel,ctx){
     note(chapterLine(w)),companion(ctx),
     disclose('My original settlement · '+completed+' / 14 districts'+(completed===14?' · Launch!':''),settlement(districts,w),note('Mission passes, repairs and live contributions build your districts. Flight systems are separate engineering contracts.')),
     group(action('tryCareer','Engineer a system',()=>open('career')),action('friends','Play with friends',()=>open('friends'))));
-  panel.append(node('strong','Play','rover-title'),
+  panel.append(node('strong','Games library','rover-title'),
     group(action('exploreCampus','Explore the campus',()=>open('campus')), action('arcadeNow','Arcade',()=>view('arcade')),action('openMars','Mars missions',()=>ctx.mars('colony',w))),
     disclose('Engineering games',
     group(action('openSimulator','City and racing simulator',()=>open('simulator',w)),action('modelField','Solve an engineering lab',()=>open('fieldwork',w)),action('testTrack','Race Python rovers',()=>open('track')),action('grandPrixRoom','Join a live competition',()=>view('live')),action('garageNow','Build a robot',()=>open('circuit',w)),action('playFootball','Robot football',()=>open('football')))),
@@ -324,7 +325,7 @@ function friends(panel, { view, open, player }) {
     ),
     box(
       node('strong', 'Hosting a game'),
-      note('Choose Teach → Create or manage a class. Create a room and share its QR code, then launch a game in Classroom campaign.'),
+      note('Choose More → Teach → Lecturer tools → Create or manage a class. Create a room and share its QR code, then launch a game in Classroom campaign.'),
       note(
         'Try Settlement league, Debugging outbreak or the Championship final. A second device can join as a player.',
       ),
@@ -404,9 +405,14 @@ export function todayPanel(deps) {
   }
   function render() {
     hide();
-    const week =
-      mode === 'capstone' ? capstoneWeek : nextWeek(deps.player.data, preferred || deps.room()?.week);
-    const picker=field('todayWeek','Teaching week',mode==='capstone'?names.slice(7):names,week,v=>open(mode,+v));
+    const weekly = mode === 'home' || mode === 'course';
+    const next = weekly && !preferred && !deps.room() ? nextStep(deps.player.data, 1, { place: deps.place() }) : null;
+    const resume = next?.mode === 'mission' && next.resume ? next.w : undefined;
+    const week = mode === 'capstone' ? capstoneWeek : nextWeek(deps.player.data, preferred || deps.room()?.week || resume);
+    const picker = field('todayWeek', 'Teaching week', mode === 'capstone' ? names.slice(7) : names, week, v => {
+      open(mode, +v);
+      $('todayWeek')?.focus({ preventScroll: true });
+    });
     const tabs=group(field('todayMode','Activity',modes,mode,m=>open(m)));
     const hub=['home','course','play','revise'].includes(mode);
     if(!hub)tabs.append(picker);
@@ -426,11 +432,11 @@ export function todayPanel(deps) {
       selector.append(group);
     }
     selector.value=mode;
-    if(!hub) tabs.prepend(action('dayHome','← Home',()=>open('home')));
+    if(!hub) tabs.prepend(action('dayHome','← Learn',()=>open('course', week)));
     const panel = node('div', '', 'rover-stack');
     if(hub){
-      if(mode!=='home')host.append(picker);
-      const menu=disclose('All activities',activityFinder(open,week),tabs);
+      host.append(picker);
+      const menu = disclose('Activity library', activityFinder(open,week), libraryShortcuts({ ...deps, week, open }), tabs);
       menu.id='activityMenu';
       host.append(panel,menu);
     }else host.append(tabs,panel);
@@ -444,7 +450,7 @@ export function todayPanel(deps) {
       url.searchParams.set('project', i + 1);
       history.replaceState(null, '', url);
     }
-    cleanup = (mode==='home'?home:start[mode])(panel, { ...deps, week, index, mode, execute, open, stop,
+    cleanup = (weekly ? home : start[mode])(panel, { ...deps, week, index, mode, execute, open, stop,
       running: () => Boolean(job), selectedStudio, selectStudio });
     // A notebook may have resumed a different project from the one suggested by the week.
     panel.oninput = (event) => {
@@ -486,7 +492,7 @@ export function todayPanel(deps) {
     render,
     hide,
     stop,
-    refreshHome(){if(mode==='home'&&!$('today').hidden)render();},
+    refreshHome(){if(['home','course'].includes(mode)&&!$('today').hidden)render();},
     destination:()=>destination(mode),
     canFollow:()=>!job && ['home','course','revise','campus','play','confidence','world','freight','career','notes','creator','journey','readiness','friends','ready','practice'].includes(mode),
     reset(erase = false) {

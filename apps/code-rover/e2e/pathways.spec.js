@@ -1,3 +1,4 @@
+import { lecturerTools } from './course-navigation.js';
 import { semesterKey } from '../src/save-keys.js';
 import { test, expect } from '@playwright/test';
 import { traceCard, writing } from '../src/study-bank.js';
@@ -120,7 +121,7 @@ test('semester plans merge rollback changes only once and keep later edits', asy
   const old = { schema: 17, goal: 7, records: {}, plans: { 1: { steps: ['vote'], discipline: 0, when: '' } } };
   const edit = async (value) => {
     await page.goto('./?today=home');
-    await page.locator('[data-view="tutor"]').click();
+    await lecturerTools(page);
     await page.click('#teachPrepare');
     await page.locator('#step0').selectOption(value);
     return page.evaluate((key) => JSON.parse(localStorage.getItem(key)), v6);
@@ -133,7 +134,7 @@ test('semester plans merge rollback changes only once and keep later edits', asy
   old.records['1800000000000'] = { units: [3, ...Array(13).fill(0)], lessons: [] };
   await page.evaluate(([key, term]) => localStorage.setItem(key, JSON.stringify(term)), [v5, old]);
   await page.reload();
-  await page.locator('[data-view="tutor"]').click();
+  await lecturerTools(page);
   await page.click('#teachPrepare');
   await expect(page.locator('#step0')).toHaveValue('cpuRelay');
   await expect(page.locator('#classTarget')).toHaveValue('12');

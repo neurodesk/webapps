@@ -1,3 +1,4 @@
+import { lecturerTools } from '../e2e/course-navigation.js';
 import { semesterKey } from '../src/save-keys.js';
 // Exercise public paths in temporary rooms, using only synthetic answers.
 import { chromium, expect } from '@playwright/test';
@@ -54,7 +55,7 @@ const play = async (p, mode, k = 0) => {
   if (mode === 'escape') await see(p, 'classPlanet', k === 2 ? 'All clear!' : k + 1 + ' / 3 locks');
 };
 try {
-  await host.locator('[data-view="tutor"]').click();
+  await lecturerTools(host);
   await host.click('#teachPrepare');
   await host.click('#teachSchedule > summary');
   await host.locator('#classTarget').fill('1');
@@ -134,7 +135,7 @@ try {
   await closeRoom();
   await expect(display.locator('body')).toContainText('Waiting for');
   await host.reload();
-  await host.locator('[data-view="tutor"]').click();
+  await lecturerTools(host);
   await click(host, 'goLive');
   await click(host, 'startScheduled');
   await see(host, 'classPlanet', 'Landing pad online');

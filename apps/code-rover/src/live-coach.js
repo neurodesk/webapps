@@ -1,5 +1,5 @@
 import {sessionGuide} from './connected-session.js';
-import { boardAt } from './lecture-run.js';
+import { boardAt, stepTitle } from './lecture-run.js';
 import {findings,controlPad} from './teaching-desk.js';
 import {starterPage,readyPage} from './deck.js';
 import {decisionPanel} from './lesson-flow.js';
@@ -319,7 +319,7 @@ export function classroomTools({ hosted, warmed, project,openPractice,player,awa
     });
     resources.replaceChildren();
     if(launchWeek){
-      const pack=kits(launchWeek,'live-');pack.open=true;
+      const pack=kits(launchWeek,'live-');
       resources.append(pack,note('Use the projector window for the class. This pack is on your private dashboard.'));
       $('desk').open=true;
     }
@@ -351,7 +351,7 @@ export function classroomTools({ hosted, warmed, project,openPractice,player,awa
     next.disabled = busy;
     if (!next.hidden)
       next.textContent = state.segment?.part==='opinion'?'Close poll and reveal':
-        'Step ' + (cursor + 1) + ' / ' + plan.steps.length + ' · ' + label(plan.steps[cursor]) + ' →';
+        'Step ' + (cursor + 1) + ' / ' + plan.steps.length + ' · ' + stepTitle(plan, cursor, label) + ' →';
     touch?.refreshCommands();
   }
   function dashboard(s) {

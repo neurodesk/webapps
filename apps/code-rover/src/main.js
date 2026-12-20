@@ -52,9 +52,10 @@ const xp = element('strong', '', 'rover-reward');
 xp.id = 'xp';
 const views = ['today', 'mission', 'mars', 'live', 'voyage', 'arcade', 'study', 'map', 'paper', 'tutor'];
 const courseSite=import.meta.env.BASE_URL==='/';
-const join=button('Join class');
-join.id='joinLive';
-join.dataset.view='live';
+const more = element('details', '', 'rover-stack');
+more.id = 'courseMenu';
+const gamesLink = button('Games library');
+gamesLink.dataset.view = 'arcade';
 const staff = button('Teach');
 staff.id = 'teach';
 staff.setAttribute('aria-controls', 'tutor');
@@ -62,10 +63,23 @@ staff.dataset.view='tutor';
 const tools=button('Tools');
 tools.id='showTools';
 tools.setAttribute('aria-controls','controls');
+more.append(element('summary', 'More'), gamesLink, tools, staff);
 const toolbar = createViewerToolbar({
-  viewsLabel:'Student navigation',
-  views: ['today','mission','arcade','paper'].map((id,i)=>({id,label:['Home','Learn','Play','Revise'][i],active:!i})),
-  actions: [tools,staff,join], contrast: false, window: false, overlay: false, colormap: false, download: false, screenshot: false,
+  viewsLabel: 'Student navigation',
+  views: [
+    { id: 'live', label: 'Join class' },
+    { id: 'mission', label: 'Learn', active: true },
+    { id: 'paper', label: 'Revise' },
+  ],
+  actions: [more], contrast: false, window: false, overlay: false, colormap: false, download: false, screenshot: false,
+});
+const join = toolbar.querySelector('[data-view="live"]');
+join.id = 'joinLive';
+more.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') {
+    more.open = false;
+    more.querySelector('summary').focus();
+  }
 });
 function sidebar(show){
   $('controls').hidden=!show;
@@ -73,11 +87,12 @@ function sidebar(show){
 }
 sidebar(!courseSite);
 tools.onclick=()=>{
+  more.open = false;
   sidebar($('controls').hidden);
   if(!$('controls').hidden){
     $('inputSection').querySelector('summary').focus();
     if(compact.matches)$('controls').scrollIntoView({block:'start'});
-  }
+  } else more.querySelector('summary').focus();
 };
 $('map').querySelector('.rover-lab').prepend(xp);
 toolbar.classList.add('nd-reading-toolbar');
@@ -128,7 +143,6 @@ plain.onclick=()=>{
  const on=$('viewer').classList.toggle('rover-study');
  plain.setAttribute('aria-pressed',String(on));
  plain.textContent=on?'Show rover':'Study mode';
- if($('startHint'))$('startHint').textContent=on?'Pick a number. This is ungraded practice.':'Pick a number to see the rover move. This is ungraded practice.';
  if(on) sidebar(false);
 };
 const studyToggle=()=>plain;
@@ -199,16 +213,26 @@ function view(id) {
   if (games.active()) return;
   const fromTutor=!$('tutor').hidden;
   if (id !== 'tutor') author.close();
+  if (fromTutor && id === 'live' && !live.context()) {
+    const url = new URL(location.href);
+    url.searchParams.delete('teach');
+    if (!url.searchParams.has('room') && !url.searchParams.has('builder')) {
+      url.searchParams.set('live', '1');
+      history.replaceState(null, '', url);
+    }
+  }
   games.onView(id);
   if (id !== 'mission') replay.pause();
   for (const name of views) $(name).hidden = id !== name;
-  const tab={mission:'mission',study:'mission',map:'mission',voyage:'arcade',mars:'arcade',arcade:'arcade',paper:'paper'};
-  toolbar.setActive(id==='today'?launch.destination():tab[id]);
+  more.open = false;
+  toolbar.hidden = id === 'tutor';
+  const tab = { mission:'mission', study:'mission', map:'mission', live:'live', paper:'paper' };
+  toolbar.setActive(id === 'today' ? launch.destination() : tab[id]);
   staff.setAttribute('aria-pressed', String(id === 'tutor'));
   if(id==='mission')$('lessonDisplay').append(plain);
   if(id==='live'&&!live.context())$('staffRoom').hidden=!(staffEntry||fromTutor);
   if(id!=='live')staffEntry=false;
-  if(id!=='today' && compact.matches)$('viewer').scrollIntoView({block:'start'});
+  if(!initialising && id!=='today' && compact.matches)$('viewer').scrollIntoView({block:'start'});
   live.onView(id);
   primaryAction(id);
   if (id === 'today') launch.render();
@@ -232,15 +256,32 @@ staff.onclick = () => {
   const week = !$('today').hidden ? Number($('todayWeek')?.value) : !$('mission').hidden ? current?.week : null;
   if (courseSite) sidebar(false);
   view('tutor');
-  live.teach(null, week);
+  live.teach('present', week);
+  $('lectureWeek')?.focus({ preventScroll: true });
   $('tutor').scrollTop = 0;
 };
-join.onclick=()=>{if(courseSite)sidebar(false);staffEntry=false;view('live');$('staffRoom').hidden=true;};
+$('backToCourse').onclick = () => {
+  launch.open('course', Number($('lectureWeek').value));
+  $('todayWeek').focus({ preventScroll: true });
+};
+gamesLink.onclick = () => {
+  if (courseSite) sidebar(false);
+  launch.open('play', !$('mission').hidden ? current.week : undefined);
+  $('todayWeek')?.focus({ preventScroll: true });
+};
 const openStaff=()=>{staffEntry=true;view('live')};
-$('goLive').onclick=openStaff;
+$('goLive').onclick = openStaff;
 toolbar.addEventListener('nd-view-change',e=>{
   if(games.active())return;
-  const mode={today:'home',mission:'course',arcade:'play',paper:'revise'}[e.detail.value];
+  if (e.detail.value === 'live') {
+    if (courseSite) sidebar(false);
+    staffEntry = false;
+    view('live');
+    $('staffRoom').hidden = true;
+    if (!live.context() && !$('joinClass').hidden) $('roomCode').focus();
+    return;
+  }
+  const mode = { mission:'course', paper:'revise' }[e.detail.value];
   if(courseSite)sidebar(false);
   if(mode)launch.open(mode,!$('mission').hidden?current.week:undefined);
 });
@@ -788,13 +829,13 @@ if (!games.active() && params.has('learn')) {
   const number = Number(params.get('quiz'));
   learn.open(params.get('learn'), current.week, Number.isInteger(number) && number >= 1 && number <= 10 ? number : undefined);
 }
-if (params.get('builder') === '1') author.open();
 if (!games.active() && params.has('voyage')) home.open(params.get('voyage'),current.week,Number(params.get('lab')));
 if (!games.active() && (initialParams.has('today') || !['room','live','week','hunt','builder','teach','voyage','learn','arcade','mars'].some(k => initialParams.has(k)))) {
   launch.open(initialParams.get('today') || 'home', week, Number(initialParams.get('project')) - 1);
 }
 staffEntry=initialParams.has('live')&&!initialParams.has('room');
 live.init();
+if (params.get('builder') === '1' && !games.active() && $('live').hidden) author.open();
 if (initialParams.has('teach') && !games.active() && $('live').hidden &&
     !['room', 'live', 'today', 'builder', 'assist', 'remote', 'display', 'arcade', 'voyage', 'learn', 'mars', 'hunt'].some(k => initialParams.has(k))) {
   staff.click();

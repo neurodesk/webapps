@@ -13,6 +13,7 @@ test('Illustrated 20 · preview and private guide stay separate from the student
   const [first, second] = lessons[7];
   await page.setViewportSize({ width: 320, height: 760 });
   await page.goto('./?teach=present&week=8');
+  await page.click('#lecturePreview > summary');
   const preview = page.locator('#teachPreview');
   await expect(preview.locator('[data-lesson="8/0/0"]')).toContainText(first.ask);
   await expect(preview.getByRole('img')).toHaveAccessibleName(/.+/);
@@ -138,6 +139,9 @@ test('Illustrated 20 · frame changes survive a pause and sync to the projector 
   const viewers = [screen, student];
   try {
     await expect(screen.locator('[data-lesson="8/0/0"]')).toContainText(first.ask);
+    await expect(page.locator('#classTitle')).toHaveText('Week 8 · NumPy and CSV');
+    await expect(page.locator('#classStats')).toBeEmpty();
+    await expect(page.locator('#lessonRecommendation')).toBeHidden();
     await page.locator('#classFigureNext').evaluate(el => { el.click(); el.click(); });
     await expect(screen.locator('[data-lesson="8/0/1"]')).toBeVisible();
     expect(moves).toBe(1);
@@ -186,8 +190,15 @@ test('Illustrated 20 · frame changes survive a pause and sync to the projector 
     await page.click('#sealCampaign');
     await page.click('#advancePlan');
     await expect(student.locator('[data-lesson="8/1/-1"]')).toContainText('First check');
+    await expect(student.locator('[data-lesson="8/1/-1"]')).toContainText('Practise in pairs');
     await page.click('#classFigureNext');
     for (const viewer of viewers) await expect(viewer.locator('[data-lesson="8/1/0"]')).toContainText(second.ask);
+    await expect(page.locator('#advancePlan')).toContainText('5 / 5 · Check understanding');
+    await page.click('#advancePlan');
+    for (let i = 0; i < 3; i++) await student.fill('#responseCard' + i, String(i));
+    await student.click('#answerSlide');
+    await expect(student.locator('#currentSlide')).toContainText('Response received');
+    await expect(page.locator('#advancePlan')).toBeHidden();
   } finally {
     await page.evaluate(() => document.getElementById('endClass')?.click()).catch(() => {});
     for (const viewer of [...viewers, tablet]) await viewer.close();

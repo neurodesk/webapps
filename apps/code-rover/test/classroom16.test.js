@@ -5,7 +5,7 @@ import { screenCampaign } from '../src/campaign.js';
 import { baseline, drive, limit } from '../src/connected-games.js';
 import { branchShift, rewind } from '../src/shift-replay.js';
 import { raceCourse, validGates, weatherAt } from '../src/terrain-course.js';
-import { isPresentation, lecturePlan, slotMinutes, teachingNotes } from '../src/lecture-run.js';
+import { gamePlan, isPresentation, lecturePlan, slotMinutes, teachingNotes } from '../src/lecture-run.js';
 import { teaching, finishCheck, publicLesson, privateLesson } from '../live/seminar.js';
 import { predictionModel } from '../src/prediction-model.js';
 import { traceCard } from '../src/study-bank.js';
@@ -22,7 +22,7 @@ import { handwrittenSet, saveHandwriting } from '../src/handwritten.js';
 import { comparison, checkpoints } from '../src/pip-checkpoints.js';
 import { returnDelay } from '../src/room-client.js';
 
-test('Every 50-minute plan ends on paper and exit. A modified slide is a custom plan', () => {
+test('Weekly lectures finish on the exit check and extended plans retain paper practice', () => {
   assert.equal(
     slotMinutes.reduce((a, b) => a + b),
     50,
@@ -30,7 +30,8 @@ test('Every 50-minute plan ends on paper and exit. A modified slide is a custom 
   for (let w = 1; w <= 14; w++) {
     const plan = lecturePlan(w);
     assert(isPresentation(JSON.parse(JSON.stringify(plan))));
-    assert.deepEqual(plan.steps.slice(-2), ['paper', 'exit']);
+    assert.deepEqual(plan.steps, ['brief', 'check', 'demo', 'explain', 'exit']);
+    assert.deepEqual(gamePlan(w).steps.slice(-2), ['paper', 'exit']);
     plan.pages[2] += ' ';
     assert(!isPresentation(plan));
   }

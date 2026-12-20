@@ -1,3 +1,4 @@
+import { lecturerTools, moreAction } from './course-navigation.js';
 import { test, expect } from '@playwright/test';
 import { emergency } from '../src/odyssey.js';
 import { playbook, petBook } from '../src/football.js';
@@ -8,12 +9,12 @@ test('Odyssey · the first exercise and course tools remain accessible at phone 
 }) => {
   await p.setViewportSize({ width: 320, height: 740 });
   await p.goto('./?today=home');
-  await expect(p.locator('#dayChoices button')).toHaveCount(3);
-  if (await p.locator('#controls').isVisible()) await p.click('#showTools');
-  await expect(p.locator('#predictHome1')).toBeInViewport();
-  await p.click('#showTools');
+  await expect(p.locator('#dayChoices button')).toHaveCount(1);
+  if (await p.locator('#controls').isVisible()) await moreAction(p, '#showTools');
+  await expect(p.locator('#startLesson')).toBeInViewport();
+  await moreAction(p, '#showTools');
   await expect(p.locator('select[data-neurodesk-example]')).toBeVisible();
-  await p.click('#showTools');
+  await moreAction(p, '#showTools');
   await p.setViewportSize({ width: 1260, height: 820 });
   await expect(p.locator('#today #dayChoices')).toBeVisible();
   await p.setViewportSize({ width: 390, height: 830 });
@@ -109,7 +110,7 @@ test('Odyssey · real games, branching emergency, snapshot isolation and an unfa
 test('Odyssey · tutorial results merge and plans survive a semester rollback', async ({ page: p }) => {
   await p.goto('./?today=home');
   const visit = async () => {
-    await p.click('[data-view="tutor"]');
+    await lecturerTools(p);
     await p.click('#teachReview');
     await p.locator('#planner summary').filter({ hasText: 'Semester analytics and backup' }).click();
   };
@@ -151,7 +152,7 @@ test('Odyssey · lecturer launch opens a separate display and private resources'
 }) => {
   test.skip(browserName !== 'chromium', 'Staged Worker integration');
   await p.goto('./?today=home');
-  await p.click('[data-view="tutor"]');
+  await lecturerTools(p);
   await p.click('#teachPrepare');
   await p.click('#teachReset > summary');
   await p.click('#resetLecture');
@@ -160,6 +161,8 @@ test('Odyssey · lecturer launch opens a separate display and private resources'
   const display = await projected;
   try {
     await expect(p.locator('#displayStatus')).toContainText('connected', { timeout: 18000 });
+    await expect(p.locator('#live-pack-slides')).toBeHidden();
+    await p.locator('#desk summary').filter({ hasText: 'Teaching pack · Week 1' }).click();
     await expect(p.locator('#live-pack-slides')).toBeVisible();
     await expect(display.locator('body')).toContainText('Pre-lecture check');
     await expect(display.locator('body')).not.toContainText('Solutions · private');
@@ -178,12 +181,13 @@ test('Odyssey · blocked display and failed room do not strand the next launch',
   });
   await p.route('**/api/class', (route) => route.fulfill({ status: 503 }));
   await p.goto('./?today=home');
-  await p.click('[data-view="tutor"]');
+  await lecturerTools(p);
   await p.click('#teachPrepare');
   await p.click('#launchLecture');
   await expect(p.locator('#createRoom')).toBeEnabled();
   await p.unroute('**/api/class');
-  await p.click('[data-view="tutor"]');
+  await lecturerTools(p);
+  await p.click('#teachPrepare');
   await p.click('#launchLecture');
   try {
     await expect(p.locator('#displayStatus')).toContainText('Allow pop-ups', { timeout: 18000 });
@@ -207,7 +211,7 @@ test('Odyssey · a planned match needs a deliberate tutorial choice and keeps it
   };
   await p.evaluate(([k, d]) => localStorage.setItem(k, JSON.stringify(d)), [semesterKey, prior]);
   await p.reload();
-  await p.click('[data-view="tutor"]');
+  await lecturerTools(p);
   await p.click('#teachPrepare');
   await p.click('#runPlan');
   try {

@@ -1,14 +1,15 @@
+import { moreAction } from './course-navigation.js';
 import { test, expect } from '@playwright/test';
 import { pickActivity } from './activity-picker.js';
 import { enquiries } from '../src/measurements.js';
-test('Grand Tour · three engines, four entry points, recorded NumPy difference and a private confidence result', async ({
+test('Grand Tour · three engines, student navigation, recorded NumPy difference and a private confidence result', async ({
   page: p,
 }) => {
   test.setTimeout(185000);
   await p.goto('./?today=home&week=8');
-  await expect(p.locator('.nd-view-tab')).toHaveText(['Home','Learn','Play','Revise']);
+  await expect(p.locator('.nd-view-tab')).toHaveText(['Join class','Learn','Revise']);
   await p.click('[data-view=mission]');
-  await p.getByText('Exercises and projects',{exact:true}).click();
+  await p.getByText('Activity library',{exact:true}).click();
   await p.click('#compareToday');
   await p.fill('#predictSide0', '11');
   await p.fill('#predictSide1', '99');
@@ -39,7 +40,7 @@ test('Grand Tour · first lap and new engineering design brief preserve the orig
   test.setTimeout(160000);
   await p.emulateMedia({ reducedMotion: 'reduce' });
   await p.goto('./?today=home&week=8');
-  await p.click('[data-view=arcade]');
+  await moreAction(p, '[data-view=arcade]');
   await p.getByText('Engineering games',{exact:true}).click();
   await p.click('#testTrack');
   await p.click('#practiceLap');

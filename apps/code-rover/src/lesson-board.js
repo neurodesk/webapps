@@ -33,7 +33,7 @@ export function boardContent(seg) {
     for (const [i, [, why]] of check.steps.entries()) trace.append(node('span', (i + 1) + ' · ' + why));
     const columns = node('div', '', 'nd-example-pair');
     columns.append(codeBlock(check.code), trace);
-    panel.append(node('strong', 'Week ' + week + ' · Explain again', 'rover-title'), columns,
+    panel.append(node('strong', 'Week ' + week + ' · Practise in pairs', 'rover-title'), columns,
       node('strong', 'First check · Python prints ' + check.answer + '.'));
     return panel;
   }

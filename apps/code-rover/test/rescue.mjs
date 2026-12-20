@@ -1,3 +1,4 @@
+import { lecturerTools, moreAction } from '../e2e/course-navigation.js';
 // Exercise one private, short-lived classroom against the staged Worker or
 // the course release. All students are independent browser contexts.
 import assert from 'node:assert/strict';
@@ -72,7 +73,7 @@ try {
   await click(host, 'previewLesson');
   await see(host, 'title', 'Solar sprint');
   await expect(host.locator('#answerButton')).toBeDisabled();
-  await host.locator('[data-view="tutor"]').click();
+  await lecturerTools(host);
   await click(host, 'buildLabel');
   await expect(host.locator('#task-correct')).toBeHidden();
   await click(host, 'useLesson');
@@ -122,7 +123,7 @@ try {
   console.log('Lecturer JSON, numerical checks, private first vote, discussion, revote and matched results passed');
   await solve(a);
   await see(host, 'bossHealth', '1 / 2 HP');
-  await a.locator('[data-view="arcade"]').click();
+  await moreAction(a, '[data-view=arcade]');
   await a.click('#arcadeNow');
   await expect(a.locator('#answerButton')).toBeEnabled();
   await click(a, 'puzzleMission');
@@ -149,7 +150,7 @@ try {
   const text = readFileSync(await (await csvDownload).path(), 'utf8');
   assert.ok(text.includes('Lecturer mission,3,1,2,2'));
   assert.doesNotMatch(text, /Solar sprint|private draft/);
-  await a.locator('[data-view="arcade"]').click();
+  await moreAction(a, '[data-view=arcade]');
   await a.click('#arcadeNow');
   await click(a, 'playGarage');
   await see(a, 'achievements', '★ Rescue crew');

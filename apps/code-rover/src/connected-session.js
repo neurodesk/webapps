@@ -1,6 +1,6 @@
 import {simKind} from './simulator.js';
 import {problem,mistake} from './prediction.js';
-import { isPresentation, lectureStrip, slotMinutes } from './lecture-run.js';
+import { isPresentation, lectureStrip, lectureDurations, stepTitle } from './lecture-run.js';
 import { adaptiveDesk } from './adaptive-desk.js';
 import { node, note, group, box, disclose, action } from './study-tools.js';
 import { minutes } from './autopilot.js';
@@ -13,7 +13,7 @@ export function connectedPlan(week) {
 }
 const pilotSteps = [
   'Before entry · 20–30 volunteers, a tutor and a back-row observer. Prepare printed student sheets, separate keys and a low-end phone without a warm Python session.',
-  '0–5 min · Open Teach → Create or manage a class, then open the projector. Scan the QR from the back row. In Lecture theatre pilot, enter expected and actual attendance. Run Check classroom.',
+  '0–5 min · Open More → Teach → Lecturer tools → Create or manage a class, then open the projector. Scan the QR from the back row. In Lecture theatre pilot, enter expected and actual attendance. Run Check classroom.',
   '5–10 min · Ask for the second column of a sensor matrix. Record attempts and correct predictions. Record seat confirmation, Python startup and a first NumPy run separately on the phone. Try loading on demand. Try the keyboard and a screen reader.',
   '10–25 min · Flood response. Submit for all four desks. Rejoin during a trade and check that it counts once. Pause and resume. Read both replays and the comparison table from the back row.',
   '25–35 min · Design a storm. Approve privately. Check the display before and after the vote. Try a delayed join and a tablet handoff.',
@@ -101,7 +101,8 @@ export function sessionGuide(label, findings, prior, recover) {
   const clockPanel = box(header, bar, group(timing, more));
   const strip=node('div');
   let showing;
-  const desk = box(node('strong', 'Presenter controls · private'), strip,metrics, assist.pace, recommend, assist.quick, assist.pack, assist.panel);
+  const coaching = disclose('Pacing and extra examples', assist.pace, recommend, assist.quick);
+  const desk = box(strip, metrics, coaching, assist.pack, assist.panel);
   desk.id = 'lessonPulse';
   let clock = cueClock(),
     started,
@@ -142,7 +143,7 @@ export function sessionGuide(label, findings, prior, recover) {
     const e = s.campaign;
     const w = e?.week || s.voyage?.week || s.colony?.week || s.segment?.week || s.week || plan?.week || 1;
     const timed=isPresentation(plan);
-    const page=timed?plan.week+'/'+cursor:null;
+    const page=timed?[plan.week,plan.steps.length,cursor].join('/'):null;
     if(page!==showing){
       showing=page;
       strip.replaceChildren(...(timed?[lectureStrip(plan,cursor,label)]:[]));
@@ -189,11 +190,12 @@ export function sessionGuide(label, findings, prior, recover) {
       (s.segment?.part !== 'off' && s.segment?.part) ||
       plan.steps[cursor - 1];
     const phase = e && !e.closed && stages[mode]?.[e.stage];
-    const title = e?.closed ? 'Discuss the result' : phase || label(mode);
+    const planned = timed && mode === plan.steps[cursor - 1];
+    const title = e?.closed ? 'Discuss the result' : phase || (planned ? stepTitle(plan, cursor - 1, label) : label(mode));
     const token = [s.expires, s.round, s.segment?.id, cursor, e?.stage, e?.closed, mode].join('/');
     if (key !== token) {
       key = token;
-      const minutesHere=timed&&mode===plan.steps[cursor-1]?slotMinutes[cursor-1]:0;
+      const minutesHere = planned ? lectureDurations(plan)[cursor - 1] : 0;
       duration = minutesHere ? (e?.closed ? (mode==='demo'?0:60) : phase?Math.floor((minutesHere-1)*60/stages[mode].length):minutesHere*60) : e?.closed ? 60 : Math.ceil((minutes(mode) * 60) / (phase ? stages[mode].length : 1));
       try {
         const [saved, total, left, paused, at] = JSON.parse(

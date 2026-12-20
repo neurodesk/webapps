@@ -1,3 +1,4 @@
+import { lecturerTools } from '../e2e/course-navigation.js';
 // Positive classroom flow only. Permission rejection and bad inputs are tested locally.
 import assert from 'node:assert/strict';
 import { chromium, expect } from '@playwright/test';
@@ -38,7 +39,7 @@ async function revealThenAdvance() {
   await click(host, 'advancePlan');
 }
 try {
-  await host.locator('[data-view="tutor"]').click();
+  await lecturerTools(host);
   await host.click('#teachPrepare');
   await host.locator('#lectureWeek').selectOption('8');
   await host.click('#teachReset > summary');

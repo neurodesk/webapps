@@ -1,3 +1,4 @@
+import { lecturerTools } from './course-navigation.js';
 import './illustrated20.js';
 import './teach19.js';
 import './student18.js';
@@ -38,11 +39,11 @@ test('visual regression for responsive instruments, changed inputs and two feasi
   p.on('pageerror', (e) => errors.push(e.message));
   await p.setViewportSize({ width: 320, height: 780 });
   await p.goto('./?today=home&week=1');
-  await expect(p.locator('.nd-view-tab')).toHaveText(['Home','Learn','Play','Revise']);
+  await expect(p.locator('.nd-view-tab')).toHaveText(['Join class','Learn','Revise']);
   let kernels=0;
   p.on('request',req=>{if(req.url().includes('/kernel/'))kernels++});
   await p.click('[data-view=mission]');
-  await p.getByText('Exercises and projects', {exact:true}).click();
+  await p.getByText('Activity library', {exact:true}).click();
   await p.click('#fieldToday');
   await p.check('#fieldLowData');
   await p.focus('#fieldPython');
@@ -152,7 +153,7 @@ test('tutor library, session labels, evidence boundaries and timed tutorial', as
     [semesterKey, records],
   );
   await p.goto('./?today=home');
-  await p.click('[data-view="tutor"]');
+  await lecturerTools(p);
   const expand = (text) => p.locator('#planner summary').filter({ hasText: text }).first().click();
   await p.click('#teachReview');
   await expand('Semester analytics and backup');

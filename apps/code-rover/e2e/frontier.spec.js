@@ -1,3 +1,4 @@
+import { lecturerTools, moreAction } from './course-navigation.js';
 import {progressKey} from '../src/save-keys.js';
 import { semesterKey } from '../src/save-keys.js';
 import { pickActivity } from './activity-picker.js';
@@ -17,15 +18,15 @@ import { traceCard, today } from '../src/study-bank.js';
 import { robotModel } from '../src/traverse.js';
 import { scene } from '../src/lenses.js';
 
-test('Four destinations and the friends shortcut lead to the valley, a real programmable scout, and a hidden paint reward', async ({
+test('The games library and friends shortcut lead to the valley, a real programmable scout, and a hidden paint reward', async ({
   page: p,
 }) => {
   test.setTimeout(150000);
   await p.emulateMedia({ reducedMotion: 'reduce' });
   await p.goto('./?today=home');
-  await expect(p.locator('.nd-view-tab')).toHaveText(['Home','Learn','Play','Revise']);
+  await expect(p.locator('.nd-view-tab')).toHaveText(['Join class','Learn','Revise']);
   await expect(p.locator('#joinLive')).toBeVisible();
-  await p.click('[data-view=arcade]');
+  await moreAction(p, '[data-view=arcade]');
   await p.click('#friends');
   await p.selectOption('#clubPicker', '2');
   await p.click('#friendScout');
@@ -221,7 +222,7 @@ test('Simulated students stay local, recover after a dropout and leave the lates
     id,
   );
   await p.reload();
-  await p.click('[data-view="tutor"]');
+  await lecturerTools(p);
   await p.click('#teachPrepare');
   await p.click('#teachTemplates > summary');
   await p.locator('#planner summary').filter({ hasText: 'Simulated classroom' }).click();
@@ -251,7 +252,7 @@ test('Campus timetable, private replay and runnable slides fit a small screen', 
   await p.setViewportSize({ width: 320, height: 760 });
   await p.emulateMedia({ reducedMotion: 'reduce' });
   await p.goto('./?today=home&week=8');
-  await p.click('[data-view=arcade]');
+  await moreAction(p, '[data-view=arcade]');
   await p.click('#exploreCampus');
   await expect(p.locator('#todayQuiz')).toContainText('Quiz 6');
   await expect(p.locator('#launchPanel')).toContainText('Dictionaries and debugging');

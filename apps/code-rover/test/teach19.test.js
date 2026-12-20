@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isPresentation, lectureDurations, lecturePlan } from '../src/lecture-run.js';
+import { gamePlan, isPresentation, isWeeklyLecture, lectureDurations, lecturePlan, stepTitle } from '../src/lecture-run.js';
 import { choices, readTerm } from '../src/semester.js';
 import { semesterKey } from '../src/save-keys.js';
 import { classesFor } from '../src/teach.js';
@@ -13,6 +13,16 @@ test('Teach · all weekly lectures keep their steps and timings through rehearsa
     const plan = lecturePlan(w);
     const copy = structuredClone(plan);
     assert.equal(isPresentation(plan), true);
+    assert.equal(isWeeklyLecture(plan), true);
+    assert.deepEqual(plan.steps, ['brief', 'check', 'demo', 'explain', 'exit']);
+    assert.deepEqual(plan.steps.map((_, i) => stepTitle(plan, i)), [
+      'Explain', 'Predict', 'Demonstrate', 'Practise', 'Check understanding',
+    ]);
+    assert.deepEqual(lectureDurations(plan), [8, 5, 12, 17, 8]);
+    const games = gamePlan(w);
+    assert.equal(isWeeklyLecture(games), false);
+    assert.deepEqual(lectureDurations(games), [4, 4, 7, 4, 15, 5, 6, 5]);
+    assert.deepEqual(rehearse(games, 30, 70, 20).map(s => s.id), games.steps);
     assert.ok(plan.steps.every((id) => choices.some(([name]) => name === id)));
     const run = rehearse(plan, 30, 70, 20);
     assert.deepEqual(run.map((s) => s.id), plan.steps);
