@@ -1,0 +1,31 @@
+diff --git a/ich.js b/ich.js
+index cdcbf59..add0bcb 100644
+--- a/ich.js
++++ b/ich.js
+@@ -39,21 +39,16 @@ function compareGlue(a, b) {
+   return compareCell(a.vertices, b.vertices)
+ }
+ 
++// Patched for VIDEPE: plain closure instead of `new Function`, which a CSP
++// without 'unsafe-eval' blocks. this.tuple always holds d+1 points.
+ function bakeOrient(d) {
+-  var code = ["function orient(){var tuple=this.tuple;return test("]
+-  for(var i=0; i<=d; ++i) {
+-    if(i > 0) {
+-      code.push(",")
+-    }
+-    code.push("tuple[", i, "]")
+-  }
+-  code.push(")}return orient")
+-  var proc = new Function("test", code.join(""))
+   var test = orient[d+1]
+   if(!test) {
+     test = orient
+   }
+-  return proc(test)
++  return function orient() {
++    return test.apply(void 0, this.tuple)
++  }
+ }
+ 
+ var BAKED = []

@@ -1,0 +1,13 @@
+VIDEPE — Visualization & Integration of Data for Epilepsy Presurgical Evaluation
+Copyright (c) 2025-2026 Jeroen Buil, Serge Vulliémoz, Isotta Rigoni, Nicolas Roehri
+Epilepsy and Brain Networks Lab, University of Geneva (UNIGE) & Geneva University Hospitals (HUG)
+
+Licensed under the GNU Affero General Public License v3.0 (AGPL-3.0-only).
+See LICENSE in this directory for the full license text.
+
+Upstream repository: https://github.com/VIDEPE/videpe
+Software DOI: https://doi.org/10.5281/zenodo.23312820
+
+Neurodesk Webapps integration and corresponding source (AGPLv3 §13):
+https://github.com/neurodesk/webapps (directory: apps/videpe)
+See CORRESPONDING-SOURCE.txt in the built distribution for the exact build commit and rebuild commands.

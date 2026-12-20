@@ -1,0 +1,29 @@
+{
+  "branch": "main",
+  "track": "release",
+  "releaseFile": "src/upstreamRelease.js",
+  "ignore": [
+    ".github/**",
+    ".vscode/**",
+    "docker/**",
+    "Dockerfile",
+    ".dockerignore",
+    "package-lock.json",
+    "patches/**",
+    "public/demo_data/**",
+    "public/theme-init.js",
+    "scripts/**"
+  ],
+  "integration": [
+    "Keep \"license\": \"AGPL-3.0-only\" in package.json, apps/videpe/LICENSE, and apps/videpe/NOTICE.",
+    "Keep @niivue/niivue pinned to the version matching patches/@niivue__niivue@0.69.0.patch (or update pnpm-workspace.yaml patchedDependencies when upstream updates its patch); keep patches/incremental-convex-hull@1.0.1.patch in pnpm-workspace.yaml instead of patch-package.",
+    "Keep App.jsx opening directly into PatientView (no LandingPage start screen) and keep the shared Neurodesk shell (theme-app-dist.mjs), layered Neurodesk stylesheet imports in src/index.css (base.css in layer(base), imaging-workspace.css in layer(components)), StatusFooter (<footer id=\"status\">), collapsed TechnicalLog (createConsole), and shared ExampleInput (nd-example-selector) wired to pinned Hugging Face demo assets in apps/videpe/examples.json.",
+    "Keep ThemeProvider synchronized with window.NeurodeskTheme and data-neurodesk-theme instead of a standalone ThemeToggle button or public/theme-init.js.",
+    "Keep data-neurodesk-input attributes on FileDropZone inputs (image without accept for neuroimaging, dataset for EEG) and data-neurodesk-handoff-receiver on index.html body so DICOM View handoffs open in the neuroimaging pane.",
+    "Keep src/automation.js, apps/videpe/automation.json, and neurodeskViteConfig in vite.config.js for shared shell, headers, and WebMCP support.",
+    "Keep #root responsive down to 320px width (no min-width: 400px) and touch form inputs at >= 16px so mobile layout checks pass.",
+    "Keep inert and invisible/visible on collapsed ImagingControls layer settings and PatientView banner containers so collapsed controls are non-interactive.",
+    "Keep src/utils/electrodeContactName.js extracted from intracranialDetection.js/eegTopographyUtils.js (cycle-free) and strict !== comparison in src/utils/arrayAndMatrixMathUtils.js.",
+    "Keep @playwright/test pinned as an exact devDependency and test set to vitest run in package.json."
+  ]
+}

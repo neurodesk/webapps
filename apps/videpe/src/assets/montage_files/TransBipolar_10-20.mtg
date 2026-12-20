@@ -1,0 +1,99 @@
+<!DOCTYPE AnyWaveMontage>
+<Montage>
+	<Channel name="F7">
+		<reference>FP1</reference>
+		<color>seagreen</color>
+	</Channel>
+	<Channel name="FP1">
+		<reference>FP2</reference>
+		<color>seagreen</color>
+	</Channel>
+	<Channel name="FP2">
+		<reference>F8</reference>
+		<color>seagreen</color>
+	</Channel>
+	<Channel name="F9">
+		<reference>F7</reference>
+		<color>seagreen</color>
+	</Channel>
+	<Channel name="F7">
+		<reference>F3</reference>
+		<color>seagreen</color>
+	</Channel>
+	<Channel name="F3">
+		<reference>Fz</reference>
+		<color>seagreen</color>
+	</Channel>
+	<Channel name="Fz">
+		<reference>F4</reference>
+		<color>seagreen</color>
+	</Channel>
+	<Channel name="F4">
+		<reference>F8</reference>
+		<color>seagreen</color>
+	</Channel>
+	<Channel name="F8">
+		<reference>F10</reference>
+		<color>seagreen</color>
+	</Channel>
+	<Channel name="T9">
+		<reference>T7</reference>
+		<color>black</color>
+	</Channel>
+	<Channel name="T7">
+		<reference>C3</reference>
+		<color>black</color>
+	</Channel>
+	<Channel name="C3">
+		<reference>Cz</reference>
+		<color>black</color>
+	</Channel>
+	<Channel name="Cz">
+		<reference>C4</reference>
+		<color>black</color>
+	</Channel>
+	<Channel name="C4">
+		<reference>T8</reference>
+		<color>black</color>
+	</Channel>
+	<Channel name="T8">
+		<reference>T10</reference>
+		<color>black</color>
+	</Channel>
+	<Channel name="P9">
+		<reference>P7</reference>
+		<color>mediumpurple</color>
+	</Channel>
+	<Channel name="P7">
+		<reference>P3</reference>
+		<color>mediumpurple</color>
+	</Channel>
+	<Channel name="P3">
+		<reference>Pz</reference>
+		<color>mediumpurple</color>
+	</Channel>
+	<Channel name="Pz">
+		<reference>P4</reference>
+		<color>mediumpurple</color>
+	</Channel>
+	<Channel name="P4">
+		<reference>P8</reference>
+		<color>mediumpurple</color>
+	</Channel>
+	<Channel name="P8">
+		<reference>P10</reference>
+		<color>mediumpurple</color>
+	</Channel>
+	<Channel name="P7">
+		<reference>O1</reference>
+		<color>mediumpurple</color>
+	</Channel>
+	<Channel name="O1">
+		<reference>O2</reference>
+		<color>mediumpurple</color>
+	</Channel>
+	<Channel name="O2">
+		<reference>P8</reference>
+		<color>mediumpurple</color>
+	</Channel>
+</Montage>

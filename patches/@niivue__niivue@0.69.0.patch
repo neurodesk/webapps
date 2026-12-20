@@ -1,0 +1,15 @@
+diff --git a/build/niivue/index.js b/build/niivue/index.js
+index e9f867a..5e0f779 100644
+--- a/build/niivue/index.js
++++ b/build/niivue/index.js
+@@ -30396,7 +30396,9 @@ var NVConnectome = class _NVConnectome extends NVMesh2 {
+     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indexBuffer);
+     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, Uint32Array.from(tris32), gl.STATIC_DRAW);
+     gl.bindBuffer(gl.ARRAY_BUFFER, this.vertexBuffer);
+-    gl.bufferData(gl.ARRAY_BUFFER, Float32Array.from(posNormClr), gl.STATIC_DRAW);
++    // Patched for VIDEPE: upload posNormClr itself, not a Float32Array.from copy. The RGBA bytes
++    // can form a NaN, which Firefox changes when copying, turning light colours blue.
++    gl.bufferData(gl.ARRAY_BUFFER, posNormClr, gl.STATIC_DRAW);
+     this.indexCount = tris.length;
+   }
+   updateMesh(gl) {
