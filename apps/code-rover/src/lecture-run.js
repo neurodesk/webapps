@@ -1,10 +1,13 @@
 import { predictionModel } from './prediction-model.js';
 import { boardPage, lessons, exampleCode } from './illustrated-lessons.js';
 import { notesPanel } from './lesson-guide.js';
-import { minutes } from './autopilot.js';
 import { topic, traceCard } from './study-bank.js';
 import { action, box, group, note, node, disclose, codeBlock } from './study-tools.js';
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
+
+// Custom plans use the suggested time per activity. Timed lectures override it by step.
+export const minutes = (id) =>
+  ({cityGrid:15,pitLane:15,relayRescue:15,roverConvoy:15,floodWatch:15,smartCity:15,marsWorks:15,designStorm:10,inquiry:12,refute:9,gridOps:12,relayLab:12,examCrew:14,autoRover:15,districts:12,allSystems:18,duelLive:8,cpuRelay:9,orbitalBuild:15,fieldMeet:12,blackBox:12,toolMarket:12,matrixLive:9,stockBots:15,pitchLeague:15,factoryLine:12,detectiveLab:9,earthLift:14,pulse:2,commandDeck:12,heist:9,defenceGrid:12,expo:15,breakLab:12,distortion:9, brief:2,opinion:2,intro:2,cascade:12,bots:12,exchange:12,sabotage:9,inspector:6,decathlon:9,human:9,metropolis:12,energyBid:9,worldCup:9,universe:10,mayday:40, grandTour:12,survival:12,cipher:10,faculty:8,lifeline:13,grandprix:12,fork:5,diagnose: 4, demo: 6, vote: 10, paper: 6, exit: 3, example: 3, explain: 3, check: 2, retry: 2 }[id] || 8);
 
 export const slotMinutes = [8, 5, 12, 17, 8];
 const phases = ['Explain', 'Predict', 'Demonstrate', 'Practise', 'Check understanding'];

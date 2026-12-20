@@ -120,6 +120,11 @@ export function insights(stats, week, intervene) {
 // display and is never a classroom credential. No participant socket.
 import {validFrame} from './simulation-ui.js';
 import { classroomCheck } from './venue.js';
+export function lessonWeek(s) {
+  return s.campaign?.kind === 'demo' ? s.campaign.week
+    : ['brief', 'check', 'explain', 'retry', 'paper', 'exit'].includes(s.segment?.part) ? s.segment.week : null;
+}
+
 export function projection(s, room) {
   const identity = s.practiceRoom === true ? { room, practiceRoom: true } : { room };
   const out = { ...identity, online: s.online, phase: s.phase, voted: s.voted, solved: s.solved, hp: s.hp,
@@ -181,7 +186,8 @@ export function projectorPage(token) {
     // Joining students change the counter without disturbing a slide, focus or replay.
     const { online, ...content } = s;
     const signature = JSON.stringify(content);
-    const tally=online+' online · '+s.voted+' voted · '+s.solved+' passed'+(s.season?' · '+s.season:'');
+    const tally = online + ' online' + (lessonWeek(s) || s.hold ? '' :
+      ' · ' + s.voted + ' voted · ' + s.solved + ' passed' + (s.season ? ' · ' + s.season : ''));
     if (signature === previous) {
       if (headerText.textContent !== tally) headerText.textContent = tally;
       return;

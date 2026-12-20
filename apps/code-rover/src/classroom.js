@@ -21,7 +21,7 @@ import { bossInfo } from './boss.js';
 import { landscape, crewIcon } from './landscape.js';
 import qrcode from 'qrcode-generator';
 import { roomClient, validCode } from './room-client.js';
-import { seminar } from './seminar.js';
+import { lessonWeek, seminar } from './seminar.js';
 import { sharedCell } from './shared-cell.js';
 
 const $ = id => document.getElementById(id);
@@ -640,8 +640,7 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
     $('qrOnline').textContent = s.locked ? 'Joining locked · Unlock joining to admit students' : s.online + ' online';
     show('studentActions', !s.host && s.phase === 'code');
     const who = s.host ? 'Lecturer' : s.me.name + (s.me.crew ? ' · Crew ' + s.me.crew : '');
-    const lesson = s.campaign?.kind === 'demo' ? s.campaign.week
-      : ['brief', 'check', 'explain', 'retry', 'paper', 'exit'].includes(s.segment?.part) ? s.segment.week : null;
+    const lesson = lessonWeek(s);
     const identity = lesson ? 'Lecture' : s.round ? 'Round ' + s.round : 'Lobby';
     $('classIdentity').textContent = (s.practiceRoom ? 'Rehearsal · ' : '') + who + ' · ' + identity;
     $('classTitle').textContent = lesson ? 'Week ' + lesson + ' · ' + missions[lesson - 1].topic

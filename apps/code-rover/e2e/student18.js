@@ -98,6 +98,18 @@ test('Study mode keeps the draft through navigation and staff controls have a se
   expect(await page.evaluate((key) => localStorage.getItem(key), progressKey)).toBe('off');
 });
 
+test('The recent class shortcut focuses the fresh practice question for that week', async ({ page }) => {
+  await page.addInitScript(key => {
+    const d = new Date();
+    const day = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000;
+    localStorage.setItem(key, JSON.stringify({ 'lens-8': { reviews: [[52, day, 0, []]] } }));
+  }, progressKey);
+  await page.goto('./?today=home&week=2');
+  await page.press('#startDay', 'Enter');
+  await expect(page.locator('#todayWeek')).toHaveValue('8');
+  await expect(page.locator('#freshApplication')).toBeFocused();
+});
+
 test('Three destinations at 320 px, keyboard activity search and all-week access', async ({ page }) => {
   test.setTimeout(55000);
   await page.setViewportSize({ width: 320, height: 710 });
@@ -113,7 +125,10 @@ test('Three destinations at 320 px, keyboard activity search and all-week access
     await expect(about).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(321);
     await about.press('Enter');
-    await expect(page.getByRole('dialog').filter({ hasText: 'About Code Rover' })).toBeVisible();
+    const aboutPanel = page.getByRole('dialog').filter({ hasText: 'About Code Rover' });
+    await expect(aboutPanel).toBeVisible();
+    await expect(aboutPanel).toContainText('Choose Learn');
+    await expect(aboutPanel).not.toContainText('prediction on Home');
     await page.keyboard.press('Escape');
     await links.locator('summary').press('Enter');
   }

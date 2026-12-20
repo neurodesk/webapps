@@ -41,7 +41,9 @@ test('Teach 19 · discover, preview and simulate the weekly class without creati
   await p.selectOption('#lectureSource', 'games');
   await p.click('#teachStep4');
   await expect(p.locator('#teachPreview')).toContainText('Stage 3');
+  await p.click('#lecturePreview > summary');
   await p.selectOption('#lectureSource', 'plan');
+  await expect(p.locator('#lectureSource')).toBeFocused();
   await checkWidth(p);
   await p.addScriptTag({ path: createRequire(import.meta.url).resolve('axe-core/axe.min.js') });
   for (const mode of ['Present', 'Prepare', 'Review', 'Rehearse']) {
@@ -70,6 +72,10 @@ test('Teach 19 · discover, preview and simulate the weekly class without creati
   await expect(p.locator('#teachLinks pre').first()).toContainText('?week=12&live=1');
   await expect(p.locator('#teachPreview')).not.toContainText('Simulation only');
   await p.click('#teachPrepare');
+  await p.getByText('Teaching materials · standard lecture', { exact: true }).click();
+  await expect(p.locator('#exampleSheet')).toBeVisible();
+  await expect(p.locator('#exampleBook')).toBeVisible();
+  expect(await download(p, '#speakerScript')).toContain('Week 12');
   await p.click('#teachTemplates > summary');
   await p.getByText('Semester designer and classroom digital twin', { exact: true }).click();
   for (const week of [1, 8, 12]) {

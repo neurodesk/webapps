@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { gamePlan, isPresentation, isWeeklyLecture, lectureDurations, lecturePlan, stepTitle } from '../src/lecture-run.js';
 import { choices, readTerm } from '../src/semester.js';
+import { advise } from '../src/autopilot.js';
 import { semesterKey } from '../src/save-keys.js';
 import { classesFor } from '../src/teach.js';
 import { findings } from '../src/teaching-desk.js';
@@ -34,6 +35,19 @@ test('Teach · all weekly lectures keep their steps and timings through rehearsa
   }
   const schema = Number(semesterKey.split(':').at(-1));
   assert.deepEqual(readTerm(JSON.stringify({ schema, plans, records: {}, goal: 5 })).plans, plans);
+});
+
+test('Autopilot allows time for the actual next phase, including the longer practice and exit ticket', () => {
+  const room = { phase: 'lobby' };
+  for (let w = 1; w <= 14; w++) {
+    const weekly = lecturePlan(w);
+    for (const [i, minutes] of [8, 5, 12, 17, 8].entries()) {
+      assert.ok(advise(room, weekly, i, 50).text.endsWith('Allow ' + minutes + ' min for ' + stepTitle(weekly, i) + '.'));
+    }
+    assert.equal(advise(room, weekly, 3, 8).jump, 4);
+    assert.match(advise(room, gamePlan(w), 4, 50).text, /Allow 15 min/);
+    assert.match(advise(room, gamePlan(w), 4, 11).text, /6 min for handwritten work and 5 min for the exit/);
+  }
 });
 
 test('Teach · review separates classes and weeks, replaces repeated questions, and suppresses tiny groups', () => {

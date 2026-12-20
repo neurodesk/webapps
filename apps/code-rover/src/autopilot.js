@@ -1,3 +1,5 @@
+import { lectureDurations, minutes, stepTitle } from './lecture-run.js';
+export { minutes };
 import {teachingChoice} from './feedback-path.js';
 import { action, field, group, note, node, box } from './study-tools.js';
 
@@ -43,9 +45,7 @@ export function worldRoute(w) {
  const event=w===14?'rescue':w===7||w===12?'grandprix':'grandTour';
  return ['diagnose','demo',w%2?'lecture':'vote',event,'commons','paper','exit'];
 }
-export const minutes = (id) =>
-  ({cityGrid:15,pitLane:15,relayRescue:15,roverConvoy:15,floodWatch:15,smartCity:15,marsWorks:15,designStorm:10,inquiry:12,refute:9,gridOps:12,relayLab:12,examCrew:14,autoRover:15,districts:12,allSystems:18,duelLive:8,cpuRelay:9,orbitalBuild:15,fieldMeet:12,blackBox:12,toolMarket:12,matrixLive:9,stockBots:15,pitchLeague:15,factoryLine:12,detectiveLab:9,earthLift:14,pulse:2,commandDeck:12,heist:9,defenceGrid:12,expo:15,breakLab:12,distortion:9, brief:2,opinion:2,intro:2,cascade:12,bots:12,exchange:12,sabotage:9,inspector:6,decathlon:9,human:9,metropolis:12,energyBid:9,worldCup:9,universe:10,mayday:40, grandTour:12,survival:12,cipher:10,faculty:8,lifeline:13,grandprix:12,fork:5,diagnose: 4, demo: 6, vote: 10, paper: 6, exit: 3, example: 3, explain: 3, check: 2, retry: 2 }[id] || 8);
-export function advise(s, plan, cursor, left, used) {
+export function advise(s, plan, cursor, left, used, label = id => id) {
   const next = plan.steps[cursor],
     end = plan.steps.indexOf('exit', cursor),
     paper = plan.steps.indexOf('paper', cursor);
@@ -55,11 +55,16 @@ export function advise(s, plan, cursor, left, used) {
     return { text: 'Finish the coding round first. Check the dashboard for sticking points.' };
   if (s.campaign && !s.campaign.closed)
     return { text: 'Close the activity to reveal the results before moving on.' };
-  if (left <= 4 && end > cursor) return { jump: end, text: 'Save the remaining time for an exit ticket.' };
-  if (left <= 10 && paper > cursor)
-    return { jump: paper, text: 'Keep six minutes for handwritten work and three for the exit ticket.' };
+  const durations = lectureDurations(plan);
+  const nextMinutes = durations[cursor];
+  const exitMinutes = durations[end] || 0;
+  if (end > cursor && left <= exitMinutes + 1)
+    return { jump: end, text: 'Save the remaining time for the exit ticket.' };
+  if (paper > cursor && left <= durations[paper] + exitMinutes + 1)
+    return { jump: paper, text: 'Keep ' + durations[paper] + ' min for handwritten work' +
+      (exitMinutes ? ' and ' + exitMinutes + ' min for the exit ticket.' : '.') };
   const cue=teachingChoice(s);
-  if(cue&&s.campaign.week===plan.week&&cue.extra&&!used?.has(cue.evidence)&&left>=minutes(next)+minutes(cue.extra)&&!['exit','paper',cue.extra].includes(next))return cue;
+  if(cue&&s.campaign.week===plan.week&&cue.extra&&!used?.has(cue.evidence)&&left>=nextMinutes+minutes(cue.extra)&&!['exit','paper',cue.extra].includes(next))return cue;
   const surveys = s.term?.surveys?.filter((r) => r[0] === plan.week) || [];
   const survey = surveys.at(-1);
   const weak = survey && Math.min(...survey.slice(2)) < 0.7 * survey[1];
@@ -68,7 +73,7 @@ export function advise(s, plan, cursor, left, used) {
   if (
     !used?.has(evidence) &&
     (weak || practice) &&
-    left >= minutes(next) + 6 &&
+    left >= nextMinutes + 6 &&
     !['paper', 'exit', 'explain', 'example'].includes(next) &&
     !['example', 'explain'].includes(s.segment?.part)
   ) {
@@ -86,8 +91,8 @@ export function advise(s, plan, cursor, left, used) {
     text:
       (!survey ? 'Follow the plan until there is enough evidence. ' : 'Continue as planned. ') +
       'Allow ' +
-      minutes(next) +
-      ' min for the next activity.',
+      nextMinutes +
+      ' min for ' + stepTitle(plan, cursor, label) + '.',
   };
 }
 export function navigation(label, move) {
@@ -118,14 +123,14 @@ export function navigation(label, move) {
     const { s, plan, cursor } = current;
     const left = Math.max(0, Math.ceil(duration - (Date.now() - started) / 60000));
     clock.textContent = 'Lecturer Autopilot · ' + left + ' min left';
-    suggestion = advise(s, plan, cursor, left, current.used);
+    suggestion = advise(s, plan, cursor, left, current.used, label);
     advice.textContent = suggestion.text;
     extra.hidden = suggestion.jump === undefined && !suggestion.extra;
     extra.disabled = current.busy;
     if (!extra.hidden)
       extra.textContent = suggestion.extra
         ? suggestion.extra==='demo'?'Insert the suggested Python demonstration':suggestion.extra==='apply'?'Add a transfer check':'Add a guided trace'
-        : 'Skip ahead to ' + label(plan.steps[suggestion.jump]);
+        : 'Skip ahead to ' + stepTitle(plan, suggestion.jump, label);
   }
   function update(s, plan, cursor, busy, used) {
     panel.hidden = !plan;

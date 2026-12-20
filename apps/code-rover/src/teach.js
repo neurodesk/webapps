@@ -201,6 +201,16 @@ export function teachWorkspace({ topics, label, configure, start, readWorks, rea
   let mode = 'present';
   let draft;
   let source = 'plan';
+  function showMaterials(plan) {
+    // Custom plans use the weekly reference materials. Keep the guide independent
+    // of the mutable plan editor and preserve the open disclosure while typing.
+    const game = isPresentation(plan) && !isWeeklyLecture(plan);
+    const key = plan.week + '/' + game;
+    if (resources.dataset.lessonKey === key) return;
+    const lesson = game ? gamePlan(plan.week) : lecturePlan(plan.week);
+    resources.replaceChildren(materials(plan.week, lesson, i => stepTitle(lesson, i, label), lectureDurations(lesson)));
+    resources.dataset.lessonKey = key;
+  }
   function select(value, keepPreview = false) {
     mode = modes.some(([key]) => value === key) ? value : 'present';
     // Keep the lecturer's bookmark current without touching invitations or hidden workspaces.
@@ -224,6 +234,10 @@ export function teachWorkspace({ topics, label, configure, start, readWorks, rea
     venue.hidden = mode !== 'rehearse';
     overview.hidden = !['present', 'rehearse'].includes(mode);
     if (draft && !overview.hidden) preview();
+    if (draft && mode === 'prepare') {
+      editor.before(resources);
+      showMaterials(draft);
+    }
     refreshResults();
     if (switched) selector.querySelector('select').focus();
   }
@@ -232,8 +246,7 @@ export function teachWorkspace({ topics, label, configure, start, readWorks, rea
     const practice = mode === 'rehearse';
     const plan = source === 'standard' ? lecturePlan(week, discipline)
       : source === 'games' ? gamePlan(week, discipline) : draft;
-    const lesson = isPresentation(plan) ? plan : lecturePlan(week);
-    resources.replaceChildren(materials(week, lesson, i => stepTitle(lesson, i, label), lectureDurations(lesson)));
+    showMaterials(plan);
     const header = node('div', '', 'rover-header');
     const live = action(
       practice ? 'rehearseLecture' : isPresentation(plan) ? 'presentFifty' : 'presentSaved',
@@ -248,7 +261,9 @@ export function teachWorkspace({ topics, label, configure, start, readWorks, rea
     const choice = field('lectureSource', 'Sequence', variants, source, v => {
       source = v;
       preview();
-      overview.querySelector('#lectureSource').focus();
+      const control = overview.querySelector('#lectureSource');
+      if (outline.contains(control)) outline.open = true;
+      control.focus();
     });
     const goal = isPresentation(plan) ? promptsForWeek[week - 1][0] : lectures[week - 1][0];
     header.append(node('strong', goal, 'rover-goal'));
@@ -272,5 +287,9 @@ export function teachWorkspace({ topics, label, configure, start, readWorks, rea
     selector.querySelector('select').value = String(draft.week);
     select(mode, true);
   }
-  return { root, select, refreshResults, configurePlan, edited() { source = 'plan'; } };
+  function edited() {
+    source = 'plan';
+    if (mode === 'prepare') showMaterials(draft);
+  }
+  return { root, select, refreshResults, configurePlan, edited };
 }

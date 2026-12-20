@@ -142,6 +142,14 @@ test('Illustrated 20 · frame changes survive a pause and sync to the projector 
     await expect(page.locator('#classTitle')).toHaveText('Week 8 · NumPy and CSV');
     await expect(page.locator('#classStats')).toBeEmpty();
     await expect(page.locator('#lessonRecommendation')).toBeHidden();
+    await expect(page.locator('#pilotPanel')).toContainText('Allow 5 min for Predict.');
+    await expect(screen.locator('body')).not.toContainText('0 voted');
+    await page.click('#courseMenu > summary');
+    await page.click('#teach');
+    await expect(page.locator('#backToCourse')).toHaveText('Return to class');
+    await page.press('#backToCourse', 'Enter');
+    await expect(page.locator('#joinLive')).toBeFocused();
+    await expect(page.locator('#currentSlide')).toBeVisible();
     await page.locator('#classFigureNext').evaluate(el => { el.click(); el.click(); });
     await expect(screen.locator('[data-lesson="8/0/1"]')).toBeVisible();
     expect(moves).toBe(1);
@@ -194,6 +202,7 @@ test('Illustrated 20 · frame changes survive a pause and sync to the projector 
     await page.click('#classFigureNext');
     for (const viewer of viewers) await expect(viewer.locator('[data-lesson="8/1/0"]')).toContainText(second.ask);
     await expect(page.locator('#advancePlan')).toContainText('5 / 5 · Check understanding');
+    await expect(page.locator('#pilotPanel')).toContainText('Allow 8 min for Check understanding.');
     await page.click('#advancePlan');
     for (let i = 0; i < 3; i++) await student.fill('#responseCard' + i, String(i));
     await student.click('#answerSlide');

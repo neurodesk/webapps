@@ -27,7 +27,11 @@ function continuation(step, modes, open, mission) {
     : mode === 'hunt' ? 'Continue bug hunt'
     : (due ? 'Review · ' : 'Continue · ') + modes.find(([id]) => id === mode)[1];
   return action('startDay', label + (mode === 'mock' ? '' : ' · Week ' + w),
-    () => mode === 'hunt' ? mission(w, undefined, true) : open(mode, w, index));
+    () => {
+      if (mode === 'hunt') return mission(w, undefined, true);
+      open(mode, w, index);
+      if (recent) document.getElementById('freshApplication')?.focus();
+    });
 }
 
 export function makeHome(modes) {

@@ -178,7 +178,10 @@ $('toColony').onclick = () => flight.open('colony', current.week);
 $('handPractice').onclick = () => learn.open('ink');
 const home = voyage({ rescue:w=>launch.open("story",w), player, notebook, view, awards, current: () => current, mission: week => select(missions[week - 1]) });
 $('beginVoyage').onclick = () => home.open('begin',1);
-const live = classroom({ player, awards, onRoomChange:()=>launch.refreshHome(), canFollow:()=>!games.active()&&!attempt&&(!$('mission').hidden||!$('map').hidden||!$('today').hidden&&launch.canFollow()), openPractice:(page,w)=>launch.open(page,w), view, select, current: () => current, notebook, earn, lesson: author.lesson,
+const live = classroom({ player, awards, onRoomChange:() => {
+  $('backToCourse').textContent = live.context() ? 'Return to class' : 'Back to course';
+  launch.refreshHome();
+}, canFollow:()=>!games.active()&&!attempt&&(!$('mission').hidden||!$('map').hidden||!$('today').hidden&&launch.canFollow()), openPractice:(page,w)=>launch.open(page,w), view, select, current: () => current, notebook, earn, lesson: author.lesson,
   joinField: week => learn.open('play', week), joinFlight: flight.open, endFlight: flight.endEvent });
 const coach = tutor(player, select, () => current, view);
 const learn = study({ player, view, select, notebook, current: () => current, awards, progress, contest: live.contest });
@@ -261,6 +264,11 @@ staff.onclick = () => {
   $('tutor').scrollTop = 0;
 };
 $('backToCourse').onclick = () => {
+  if (live.context()) {
+    view('live');
+    $('joinLive').focus({ preventScroll: true });
+    return;
+  }
   launch.open('course', Number($('lectureWeek').value));
   $('todayWeek').focus({ preventScroll: true });
 };
