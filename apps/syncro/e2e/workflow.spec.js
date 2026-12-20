@@ -83,14 +83,20 @@ test('cancellation restores input controls and an unreadable file keeps the prev
  await page.locator('#movingInput').setInputFiles(scan('anatomical.nii'));
  await expect(page.locator('#runButton')).toBeEnabled({timeout:30000});
  await page.getByText('Processing settings',{exact:true}).click();
- await expect(page.locator('#synthsrBackend')).toHaveValue('webgpu');
+ // A software adapter (SwiftShader on CI) starts on CPU; hardware keeps the WebGPU default.
+ const software=await page.evaluate(async()=>{
+  const adapter=await navigator.gpu?.requestAdapter();
+  return !adapter||(adapter.info?.isFallbackAdapter??adapter.isFallbackAdapter)===true;
+ });
+ const defaultBackend=software?'wasm':'webgpu';
+ await expect(page.locator('#synthsrBackend')).toHaveValue(defaultBackend);
  await expect(page.locator('#mindgrabBackend')).toHaveValue('auto');
  await expect(page.locator('#normalization')).toHaveValue('greedy');
  await page.context().route(`**/${TEMPLATE_FILENAME}`,()=>{});
  await page.locator('#runButton').click();
  await expect(page.locator('#synthsrBackend')).toBeDisabled();
  await expect(page.locator('#mindgrabBackend')).toBeDisabled();
- expect(await page.evaluate(()=>window.sentBackend)).toBe('webgpu');
+ expect(await page.evaluate(()=>window.sentBackend)).toBe(defaultBackend);
  expect(await page.evaluate(()=>window.sentMindgrabBackend)).toBe('auto');
  expect(await page.evaluate(()=>window.sentNormalization)).toBe('greedy');
  await page.locator('#cancel').click();
@@ -99,7 +105,7 @@ test('cancellation restores input controls and an unreadable file keeps the prev
  await expect(page.locator('#synthsrBackend')).toBeEnabled();
  await expect(page.locator('#mindgrabBackend')).toBeEnabled();
  await expect(page.locator('#normalization')).toBeEnabled();
- await expect(page.locator('#synthsrBackend')).toHaveValue('webgpu');
+ await expect(page.locator('#synthsrBackend')).toHaveValue(defaultBackend);
  await expect(page.locator('#mindgrabBackend')).toHaveValue('auto');
  await expect(page.locator('#normalization')).toHaveValue('greedy');
  await expect(page.locator('#download')).toBeDisabled();

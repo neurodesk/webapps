@@ -80,7 +80,11 @@ test('cropped head fixture cannot publish nearly empty normalized outputs', asyn
   await page.goto('./');
   await page.locator('#movingInput').setInputFiles(fileURLToPath(new URL('../../../exes/synthseg/test/fixtures/small.nii.gz', import.meta.url)));
   await expect(page.locator('#runButton')).toBeEnabled();
-  await expect(page.locator('#synthsrBackend')).toHaveValue('webgpu');
+  const software = await page.evaluate(async () => {
+    const adapter = await navigator.gpu?.requestAdapter();
+    return !adapter || (adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter) === true;
+  });
+  await expect(page.locator('#synthsrBackend')).toHaveValue(software ? 'wasm' : 'webgpu');
   await expect(page.locator('#mindgrabBackend')).toHaveValue('auto');
   await expect(page.locator('#normalization')).toHaveValue('greedy');
   await page.locator('#settingsSection > summary').click();
