@@ -580,7 +580,7 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
       if (intro && !s.hold) {
         area.replaceChildren(welcomeSlide(s.segment, s.host ? null : send, s.me?.answered, { practice }));
         if (!s.host && welcomeIndex(s.segment) === welcome.length - 1)
-          area.append(action('roomWeekOne', 'Start Week 1 →', startWeekOne));
+          area.append(group(action('roomWeekOne', 'Start Week 1 →', startWeekOne)));
       } else {
         area.replaceChildren(...(active ? [slide(s.segment, s.host ? null : send, s.me?.answered)] : []));
       }

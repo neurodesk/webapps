@@ -12,6 +12,23 @@ async function swipe(target, dx, dy = 0, fingers = 1) {
   }, [dx, dy, fingers]);
 }
 
+test('Lecture 0 · swiping from the bottom of a phone exercise restores the navigation', async ({ browser }) => {
+  const page = await browser.newPage({ viewport: { width: 375, height: 667 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+  try {
+    await page.goto('./?today=welcome');
+    const next = page.locator('#welcomeNext');
+    for (let i = 0; i < 6; i++) await next.tap();
+    const card = page.locator('#launchPanel [data-welcome]');
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await swipe(card, -110);
+    await expect(card).toHaveAttribute('data-welcome', '7');
+    await expect(next).toBeInViewport({ ratio: 1 });
+    await expect(card.locator('strong').first()).toBeInViewport({ ratio: 1 });
+  } finally {
+    await page.close();
+  }
+});
+
 test('Presenter · keyboard and swipes preview frames without creating a class', async ({ page }) => {
   const classes = [];
   page.on('request', r => { if (r.url().endsWith('/api/class')) classes.push(r.method()); });

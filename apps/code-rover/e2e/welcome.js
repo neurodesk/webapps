@@ -100,9 +100,11 @@ test('Lecture 0 · practise privately on a phone, edit and run Python, then star
 
 test('Lecture 0 · prior course deck link returns to Teach', async ({ request, baseURL }) => {
   test.skip(process.env.CODE_ROVER_STAGED !== '1', 'Requires the course Worker');
-  const res = await request.get('./ENGG1001.pptx?week=3', { maxRedirects: 0 });
-  expect(res.status()).toBe(302);
-  expect(res.headers().location).toBe(new URL('/?teach=present', baseURL).href);
+  for (const path of ['ENGG1001.pptx', 'engg1001.pptx']) {
+    const res = await request.get('./' + path + '?week=3', { maxRedirects: 0 });
+    expect(res.status()).toBe(302);
+    expect(res.headers().location).toBe(new URL('/?teach=present', baseURL).href);
+  }
 });
 
 test('Lecture 0 · the private desk closes a poll once and a paused welcome never covers Week 1', async ({ page, browser }) => {

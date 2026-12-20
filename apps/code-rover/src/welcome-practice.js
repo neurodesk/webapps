@@ -78,6 +78,9 @@ export function studyWelcome(panel, { notebook, mission }) {
     practice.stop();
     index = next;
     show();
+    // A swipe or arrow key can start at the bottom of a long code example.
+    // Restore the controls without moving a page that already fits.
+    if (navigation.getBoundingClientRect().top < 0) navigation.scrollIntoView({ block: 'start' });
     return true;
   }
   const back = action('welcomePrevious', '← Previous', () => move(-1));
@@ -97,7 +100,8 @@ export function studyWelcome(panel, { notebook, mission }) {
       target.focus({ preventScroll: true });
     }
   }
-  panel.append(group(back, forward, start), content);
+  const navigation = group(back, forward, start);
+  panel.append(navigation, content);
   panel.addEventListener('keydown', event => slideKeys(event, move));
   slideSwipes(panel, () => content.firstChild, move);
   show();
