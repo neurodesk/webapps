@@ -5,10 +5,10 @@ import {
 } from '@niivue/niivue'
 import './nvslide_view.css'
 import type { AbortableTaskPool } from './abortable_task_pool.ts'
-import { SliceReadHandoff, type ScheduleChunk } from './region_reads.ts'
+import { chunkPriority, SliceReadHandoff, type ScheduleChunk } from './region_reads.ts'
 import { TileDrawBatch } from './tile_draw_batch.ts'
 import { RecentSlices, type SliceView } from './recent_slices.ts'
-import { prioritiseZoom, type ZoomPriority } from './zoom_priority.ts'
+import { isVisibleRequest, prioritiseZoom, type ZoomPriority } from './zoom_priority.ts'
 import type { ColorModel } from './rgb_omezarr.ts'
 import { formatPhysicalLengthMM } from './em_support.ts'
 import {
@@ -826,12 +826,12 @@ export const mountNvSlideView = (
     const { tileReads } = ready
     // A scheduler identifies one pane and level. Range batches never mix
     // target tiles with fallback coverage or work from a different pane.
-    const schedules = ready.source.levels.map((_, level): ScheduleChunk =>
-      async (signal, read, track, requests) => {
+    const schedules = ready.source.levels.map((_, level) => {
+      const target = () => pane.slide?.lastVisibleTiles?.level?.index ?? level
+      const schedule: ScheduleChunk = async (signal, read, track, requests = []) => {
         // A new view may request coarse coverage while the target is being
         // assembled from cached chunks. Let one draw cancel that fallback
         // before it takes a download slot. Missing target chunks start now.
-        const target = () => pane.slide?.lastVisibleTiles?.level?.index ?? level
         if (level > target()) {
           await new Promise<void>((resolve) => {
             requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
@@ -841,15 +841,21 @@ export const mountNvSlideView = (
           signal.throwIfAborted()
           track?.(pane.sliceReads)
           return read()
-        }, () => {
-          if (pane.source !== source || level !== target()) return 'fallback'
-          if (pane.definition.plane !== activePlane) return 'visible'
-          return requests && pane.zoomPriority?.level === level
-            ? pane.zoomPriority.priority(requests)
-            : 'active'
-        })
-      },
-    )
+        }, () => chunkPriority(requests))
+      }
+      schedule.handoff = pane.sliceReads
+      schedule.priority = request => {
+        // The source is specific to this slice. Also demote requests
+        // outside the current viewport after a pan at the same level.
+        if (pane.source !== source || level !== target()) return 'fallback'
+        if (pane.slide && !isVisibleRequest(pane.slide.lastVisibleTiles, request)) return 'fallback'
+        if (pane.definition.plane !== activePlane) return 'visible'
+        return pane.zoomPriority?.level === level
+          ? pane.zoomPriority.priority([request])
+          : 'active'
+      }
+      return schedule
+    })
     const sourceOptions: VolumePlaneSourceOptions = {
       id: `${ready.sourceId}-${pane.definition.plane}-${identity.normalIndex}-g${pane.generation}`,
       name: `${ready.sourceName} · ${pane.definition.label} ${identity.normalIndex + 1}`,

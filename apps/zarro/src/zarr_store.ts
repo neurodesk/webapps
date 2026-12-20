@@ -2,6 +2,7 @@ import {
   type AbsolutePath,
   type AsyncReadable,
   defineStoreExtension,
+  FetchStore,
   type GetOptions,
   type RangeQuery,
   withMaybeConsolidatedMetadata,
@@ -9,6 +10,42 @@ import {
 import { chunkScheduler, type ChunkTask, type ScheduleChunk } from './region_reads.ts'
 
 type ReadResult = Promise<Uint8Array | undefined>
+
+/** Chromium can serialise concurrent byte ranges behind one HTTP cache
+ * entry. Keep the first read cacheable and bypass that entry only while
+ * another payload for the same object is using it. Zarro's range cache,
+ * deduplication and download limits sit above this store. */
+export class ConcurrentRangeStore extends FetchStore {
+  private readonly cacheReads = new Map<AbsolutePath, number>()
+  private readonly defaultCache: RequestCache
+
+  constructor(url: string | URL, options?: ConstructorParameters<typeof FetchStore>[1]) {
+    super(url, options)
+    this.defaultCache = options?.overrides?.cache ?? 'default'
+  }
+
+  override async getRange(
+    path: AbsolutePath,
+    range: RangeQuery,
+    options: RequestInit = {},
+  ): ReadResult {
+    const cache = options.cache ?? this.defaultCache
+    if (cache === 'no-store') return super.getRange(path, range, options)
+    const pending = this.cacheReads.get(path) ?? 0
+    if (pending && cache === 'default') {
+      return super.getRange(path, range, { ...options, cache: 'no-store' })
+    }
+    this.cacheReads.set(path, pending + 1)
+    try {
+      // FetchStore resolves after the response body has been read.
+      return await super.getRange(path, range, options)
+    } finally {
+      const remaining = this.cacheReads.get(path)! - 1
+      if (remaining) this.cacheReads.set(path, remaining)
+      else this.cacheReads.delete(path)
+    }
+  }
+}
 
 export interface SharedInflight<Value> {
   readonly controller: AbortController
@@ -182,10 +219,11 @@ export async function withOptionalConsolidatedMetadata<
 >(
   store: Store,
   signal?: AbortSignal,
+  v3Group = false,
 ) {
   const readable = signal ? withDefaultSignal(store, signal) : store
   const consolidated = await withMaybeConsolidatedMetadata(readable, {
-    format: ['v2', 'v3'],
+    format: v3Group ? 'v3' : ['v2', 'v3'],
   })
   return consolidated === readable ? store : consolidated
 }

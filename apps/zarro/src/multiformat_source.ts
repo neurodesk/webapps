@@ -8,6 +8,7 @@ export type MultiscaleVolumeFormat = 'ome-zarr' | 'n5' | 'precomputed'
 export interface WrappedMultiscaleStore {
   store: AsyncReadable
   format: MultiscaleVolumeFormat
+  v3Group?: boolean
 }
 
 const SLIDE_FILE_PATTERN =
@@ -138,7 +139,11 @@ export async function wrapMultiscaleStore(
   // incurs zero extra HTTP requests (the hit stays in the caller's byte cache).
   const v3Root = await tryGet(baseStore, '/zarr.json', signal)
   if (v3Root) {
-    return { store: baseStore, format: 'ome-zarr' }
+    // Some servers return an HTML page for missing metadata. Only skip
+    // v2 discovery when the response identifies a real v3 group.
+    const metadata = decodeJson(v3Root)
+    const v3Group = metadata?.zarr_format === 3 && metadata.node_type === 'group'
+    return { store: baseStore, format: 'ome-zarr', v3Group }
   }
   const v2Attrs = await tryGet(baseStore, '/.zattrs', signal)
   if (v2Attrs) {

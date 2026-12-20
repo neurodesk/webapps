@@ -216,6 +216,7 @@ export function planeChunkRequest(
   return {
     levelIndex: level.index,
     displayTile: tile,
+    normalAxis: definition.normalAxis,
     texOrigin,
     texDims,
     bytesPerVoxel,

@@ -1,4 +1,5 @@
 import * as zarr from 'zarrita'
+import { NeighbourSlices } from './neighbour_slices.ts'
 import { chunkScheduler, withChunkScheduler, type TrackChunk } from './region_reads.ts'
 import { attachAbortableWaiter, type SharedInflight } from './zarr_store.ts'
 
@@ -29,6 +30,7 @@ function estimatedByteLength(value: unknown): number {
 
 /** Bounded LRU of decompressed native Zarr chunks. */
 export class DecodedChunkCache {
+  readonly neighbours: NeighbourSlices
   private readonly entries = new Map<string, CacheEntry>()
   private totalBytes = 0
   private readonly maxBytes: number
@@ -37,10 +39,11 @@ export class DecodedChunkCache {
 
   constructor(maxBytes: number) {
     this.maxBytes = maxBytes
+    this.neighbours = new NeighbourSlices(maxBytes, () => this.evict())
   }
 
   get byteLength(): number {
-    return this.totalBytes
+    return this.totalBytes + this.neighbours.byteLength
   }
 
   getOrLoad<Value>(
@@ -60,23 +63,22 @@ export class DecodedChunkCache {
       this.hits++
       this.touch(key, existing)
       if (existing.settled) return existing.promise as Promise<Value>
-      // On translated grids a neighbour can have queued the centre tile's
-      // chunk first. Keep every requesting position for this pane and level
-      // until the shared read settles, including late joins to a shard batch.
       const shared = chunkScheduler(existing.controller.signal)
-      const incoming = chunkScheduler(signal)
-      if (shared?.tiles && incoming?.tiles && shared.schedule === incoming.schedule) {
-        for (const tile of incoming.tiles) {
-          if (!shared.tiles.includes(tile)) shared.tiles.push(tile)
-        }
-      }
-      return attachAbortableWaiter(
+      const consumers = shared?.consumers
+      const result = attachAbortableWaiter(
         existing as SharedInflight<Value>,
         signal,
         () => {
           if (this.entries.get(key) === existing) this.entries.delete(key)
         },
       )
+      if (!consumers) return result
+      const task = chunkScheduler(signal)
+      const incoming = task ?? { signal: signal ?? existing.controller.signal }
+      if (consumers.has(incoming)) return result
+      consumers.add(incoming)
+      if (shared.started && task?.schedule.handoff) shared.track?.(task.schedule.handoff)
+      return result.finally(() => consumers.delete(incoming))
     }
 
     this.misses++
@@ -94,6 +96,15 @@ export class DecodedChunkCache {
       const current = this.entries.get(key)
       if (current?.controller === controller && !current.settled) {
         handoff.track(retain, current.promise)
+        // A second pane can become the only owner after the first reslices.
+        // Bridge that pane too, but only once the queued download starts.
+        const shared = chunkScheduler(controller.signal)
+        if (!shared?.consumers || shared.started) return
+        shared.started = true
+        for (const consumer of shared.consumers) {
+          const peer = consumer.schedule?.handoff
+          if (peer && peer !== handoff && !consumer.signal.aborted) peer.track(retain, current.promise)
+        }
       }
     }
     const promise = new Promise<Value>((resolve) => {
@@ -132,12 +143,12 @@ export class DecodedChunkCache {
   }
 
   private evict(): void {
-    while (this.totalBytes > this.maxBytes) {
-      const oldest = [...this.entries].find(([, entry]) => entry.settled)
-      if (!oldest) return
-      const [key, entry] = oldest
+    if (this.byteLength <= this.maxBytes) return
+    for (const [key, entry] of this.entries) {
+      if (!entry.settled) continue
       this.entries.delete(key)
       this.totalBytes -= entry.bytes
+      if (this.byteLength <= this.maxBytes) return
     }
   }
 }
@@ -165,7 +176,7 @@ export const withDecodedChunkCaching = zarr.defineArrayExtension(
               chunkOptions,
             ),
             track,
-            task?.tiles?.slice(),
+            task && { consumers: new Set([task]) },
           )
         },
       )

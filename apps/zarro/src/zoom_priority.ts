@@ -1,6 +1,22 @@
 import type { NVSlide, NVSlideScreen } from '@niivue/niivue'
 import type { ChunkTask } from './region_reads.ts'
 
+type VisibleTiles = NonNullable<NVSlide['lastVisibleTiles']>
+const visibleKeys = new WeakMap<VisibleTiles, Set<number>>()
+
+// The same slide can pan without changing level. Avoid walking its full
+// tile list for every queued chunk each time a download slot opens.
+export function isVisibleRequest(view: VisibleTiles | null, request: ChunkTask): boolean {
+  if (!view?.level || !request.tiles) return true
+  const width = view.level.width
+  let keys = visibleKeys.get(view)
+  if (!keys) {
+    keys = new Set(view.tiles.map(({ tile }) => tile.y * width + tile.x))
+    visibleKeys.set(view, keys)
+  }
+  return request.tiles.some(tile => keys.has(tile.y * width + tile.x))
+}
+
 export interface ZoomPriority {
   readonly level: number
   release(): void

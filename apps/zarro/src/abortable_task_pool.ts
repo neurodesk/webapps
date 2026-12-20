@@ -1,5 +1,5 @@
-const rank = { centre: 0, pointer: 1, nearby: 2, active: 3, visible: 4, fallback: 5 }
-type TaskPriority = keyof typeof rank
+export const rank = { centre: 0, pointer: 1, nearby: 2, active: 3, visible: 4, fallback: 5 }
+export type TaskPriority = keyof typeof rank
 
 interface QueuedTask {
   signal: AbortSignal
