@@ -13,6 +13,9 @@ test-utils/native-nifti/tests/snapshots/*.txt text eol=lf
 # N4's generated factory is checksum-pinned on every portable target.
 packages/n4/wasm/*.mjs text eol=lf
 
+# ANTs DenoiseImage's generated factory is checksum-pinned on every portable target.
+packages/ants-denoise/wasm/*.mjs text eol=lf
+
 # The NODDI validation phantom uses the exact gradient bytes recorded by the browser.
 packages/noddi/validation/phantom.bvec text eol=lf
 
