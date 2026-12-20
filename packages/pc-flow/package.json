@@ -4,10 +4,25 @@
   "description": "Pure-JavaScript 2D cine phase-contrast MRI flow quantification, background phase-offset correction, and phase unwrapping.",
   "license": "MIT",
   "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "pc-flow": "./bin/pc-flow.js"
+  },
   "exports": {
     ".": "./src/index.js"
   },
   "scripts": {
-    "test": "node --test test/*.test.mjs"
-  }
+    "test": "node --test test/*.test.mjs",
+    "test:cli": "node validation/cli-check.mjs",
+    "lint": "node --check bin/*.js src/*.js test/*.test.mjs"
+  },
+  "files": [
+    "bin",
+    "src",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ]
 }

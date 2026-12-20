@@ -231,7 +231,263 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "B1+ & B0 Field Mapping",
+        "description": "MRI transmit B1+ (AFI, DAM, Bloch-Siegert) and dual-echo B0 field mapping",
+        "selfCheck": {
+          "args": [
+            "self-check"
+          ],
+          "minFreeRamMiB": 1024
+        },
+        "inputs": [
+          {
+            "role": "primary",
+            "kind": "volume",
+            "required": true,
+            "modalityHint": "fieldmap",
+            "allowEnhancedMr": true,
+            "minContrasts": 1
+          },
+          {
+            "role": "secondary",
+            "kind": "volume",
+            "required": false,
+            "allowEnhancedMr": true,
+            "minContrasts": 1
+          },
+          {
+            "role": "magnitude",
+            "kind": "volume",
+            "required": false,
+            "allowEnhancedMr": true,
+            "minContrasts": 1
+          },
+          {
+            "role": "mask",
+            "kind": "volume",
+            "required": false,
+            "allowEnhancedMr": true,
+            "minContrasts": 1
+          }
+        ],
+        "invocation": {
+          "args": [
+            "{input:primary}",
+            "{output_dir}",
+            "--report",
+            "{report}"
+          ],
+          "optionalArgs": {
+            "secondary": [
+              "--secondary",
+              "{input:secondary}"
+            ],
+            "magnitude": [
+              "--magnitude",
+              "{input:magnitude}"
+            ],
+            "mask": [
+              "--mask",
+              "{input:mask}"
+            ]
+          },
+          "optionArgs": {
+            "mode": [
+              "--mode",
+              "{opt:mode}"
+            ],
+            "nominalFlipDeg": [
+              "--nominal-flip-deg",
+              "{opt:nominalFlipDeg}"
+            ],
+            "tr1Ms": [
+              "--tr1-ms",
+              "{opt:tr1Ms}"
+            ],
+            "tr2Ms": [
+              "--tr2-ms",
+              "{opt:tr2Ms}"
+            ],
+            "bsPhaseInput": [
+              "--bs-phase-input",
+              "{opt:bsPhaseInput}"
+            ],
+            "bsPolarity": [
+              "--bs-polarity",
+              "{opt:bsPolarity}"
+            ],
+            "bsConstantRadPerUt2": [
+              "--bs-constant",
+              "{opt:bsConstantRadPerUt2}"
+            ],
+            "nominalB1Ut": [
+              "--nominal-b1-ut",
+              "{opt:nominalB1Ut}"
+            ],
+            "deltaTeMs": [
+              "--delta-te-ms",
+              "{opt:deltaTeMs}"
+            ],
+            "fieldStrengthT": [
+              "--field-strength-t",
+              "{opt:fieldStrengthT}"
+            ],
+            "phaseUnits": [
+              "--phase-units",
+              "{opt:phaseUnits}"
+            ],
+            "unwrapMethod": [
+              "--unwrap-method",
+              "{opt:unwrapMethod}"
+            ],
+            "maskThresholdFraction": [
+              "--mask-threshold-frac",
+              "{opt:maskThresholdFraction}"
+            ],
+            "smoothingFwhmMm": [
+              "--smoothing-fwhm-mm",
+              "{opt:smoothingFwhmMm}"
+            ]
+          },
+          "timeoutSecs": 600,
+          "capabilities": [
+            "input.3d-nifti",
+            "input.json-sidecar"
+          ],
+          "reportFlag": "--report"
+        },
+        "optionOverrides": {
+          "bsConstantRadPerUt2": {
+            "minimum": 0.0001
+          },
+          "nominalFlipDeg": {
+            "minimum": 0,
+            "default": 0
+          },
+          "tr1Ms": {
+            "minimum": 0,
+            "default": 0
+          },
+          "tr2Ms": {
+            "minimum": 0,
+            "default": 0
+          },
+          "deltaTeMs": {
+            "minimum": 0,
+            "default": 0
+          },
+          "fieldStrengthT": {
+            "minimum": 0,
+            "default": 0
+          }
+        },
+        "outputs": [
+          {
+            "role": "b1_relative",
+            "encoding": "quantitative-map",
+            "ucumUnit": "1",
+            "seriesDescription": "Relative B1+ Map (ratio)",
+            "imageType": "DERIVED\\PRIMARY\\B1MAP\\REL",
+            "derivationDescription": "Relative transmit B1+ map ({opt:mode})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": false
+          },
+          {
+            "role": "b1_raw",
+            "encoding": "quantitative-map",
+            "ucumUnit": "1",
+            "seriesDescription": "Raw Unsmoothed B1+ Map (ratio)",
+            "imageType": "DERIVED\\PRIMARY\\B1MAP\\RAW",
+            "derivationDescription": "Unsmoothed relative transmit B1+ map ({opt:mode})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": false
+          },
+          {
+            "role": "b1_ut",
+            "encoding": "quantitative-map",
+            "ucumUnit": "uT",
+            "seriesDescription": "Bloch-Siegert Peak B1+ (uT)",
+            "imageType": "DERIVED\\PRIMARY\\B1MAP\\UT",
+            "derivationDescription": "Bloch-Siegert peak transmit B1+ map (uT)",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": false
+          },
+          {
+            "role": "b0_hz",
+            "encoding": "quantitative-map",
+            "ucumUnit": "Hz",
+            "seriesDescription": "B0 Off-Resonance Map (Hz)",
+            "imageType": "DERIVED\\PRIMARY\\B0MAP\\HZ",
+            "derivationDescription": "Dual-echo B0 field map (Hz, {opt:unwrapMethod})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "required": false
+          },
+          {
+            "role": "b0_ppm",
+            "encoding": "quantitative-map",
+            "ucumUnit": "[ppm]",
+            "seriesDescription": "B0 Off-Resonance Map (ppm)",
+            "imageType": "DERIVED\\PRIMARY\\B0MAP\\PPM",
+            "derivationDescription": "Dual-echo B0 field map (ppm, {opt:unwrapMethod})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "required": false
+          },
+          {
+            "role": "unwrapped_phase_rad",
+            "encoding": "quantitative-map",
+            "ucumUnit": "rad",
+            "seriesDescription": "Unwrapped Phase Difference (rad)",
+            "imageType": "DERIVED\\PRIMARY\\PHASE\\UNWRAPPED",
+            "derivationDescription": "3D unwrapped phase difference ({opt:unwrapMethod})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "required": false
+          },
+          {
+            "role": "usable_mask",
+            "encoding": "label-map",
+            "seriesDescription": "Field Map Usable Mask",
+            "imageType": "DERIVED\\PRIMARY\\MASK\\USABLE",
+            "derivationDescription": "Usable foreground mask for {opt:mode}",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": true
+          },
+          {
+            "role": "validity_mask",
+            "encoding": "label-map",
+            "seriesDescription": "Field Map Validity Mask",
+            "imageType": "DERIVED\\PRIMARY\\MASK\\VALID",
+            "derivationDescription": "Valid quantitative voxel mask for {opt:mode}",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": true
+          }
+        ]
+      }
     }
   }
 }

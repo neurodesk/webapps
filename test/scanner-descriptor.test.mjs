@@ -28,6 +28,7 @@ import {
 const SCANNER_APPS = [
   'ants',
   'ants-denoise',
+  'b1-b0-mapping',
   'bison',
   'brain-extraction',
   'brain2print',
@@ -36,8 +37,10 @@ const SCANNER_APPS = [
   'browserqc',
   'calmar',
   'cartilage-t1rho',
+  'cest-mri',
   'deface',
   'degibbs',
+  'dixon-fat',
   'dsc-mri',
   'dwi2trx',
   'dwidenoise',
@@ -48,11 +51,13 @@ const SCANNER_APPS = [
   'hmc',
   'ivim-dki',
   'lst-ai',
+  'mt-mri',
   'musclemap',
   'myelin-water',
   'n4',
   'niimath',
   'noddi',
+  'pc-flow',
   'r2star-iron',
   'sdc',
   'seedseg',
@@ -68,7 +73,7 @@ const SCANNER_APPS = [
   'white-matter-lesions',
 ];
 
-test('all 40 scanner apps parse through automation.json and produce valid scanner.json descriptors', async () => {
+test('all 45 scanner apps parse through automation.json and produce valid scanner.json descriptors', async () => {
   for (const appId of SCANNER_APPS) {
     const pkg = JSON.parse(await readFile(join(repoRoot, 'apps', appId, 'package.json'), 'utf8'));
     const contract = await loadAppContract({ id: appId }, pkg.version);
@@ -511,7 +516,46 @@ test('Wave 6 MRI descriptors use auto-detect defaults, emit no empty argv tokens
       'python3',
       [
         '-c',
-        `import json, pathlib, sys; sys.path.insert(0, 'scripts/lib'); import scanner_descriptor as sd; d = sd.build_scanner_descriptor_from_repo(pathlib.Path('.'), app_id='${appId}', version='${pkg.version}', target='linux-x64', executable='${appId}'); print(json.dumps(d, sort_keys=True, indent=2))`,
+        `import json, pathlib, sys; sys.path.insert(0, 'scripts/lib'); import scanner_descriptor as sd; d = sd.build_scanner_descriptor_from_repo(pathlib.Path('.'), app_id='${appId}', version='${pkg.version}', target='linux-x64', executable='${appId}'); print(json.dumps(d, sort_keys=True, indent=2, ensure_ascii=False))`,
+      ],
+      { cwd: repoRoot, encoding: 'utf8' },
+    );
+    assert.equal(pyOut, canonicalJsonBytes(desc).toString('utf8'), `${appId}: JS and Python scanner descriptors must match byte-for-byte`);
+  }
+});
+
+test('Wave 7A MRI descriptors use auto-detect defaults, emit no empty argv tokens, and match Python builder', async () => {
+  const wave7aCases = [
+    ['b1-b0-mapping', { primary: '/in/b1.nii.gz' }, [['--nominal-flip-deg', '0'], ['--tr1-ms', '0'], ['--tr2-ms', '0'], ['--delta-te-ms', '0'], ['--field-strength-t', '0']]],
+    ['mt-mri', { mtw: '/in/mtw.nii.gz', pdw: '/in/pdw.nii.gz' }, [['--mode', 'auto'], ['--mt-flip-deg', '0'], ['--pd-flip-deg', '0'], ['--t1-flip-deg', '0']]],
+    ['cest-mri', { image: '/in/cest.nii.gz' }, [['--offsets-ppm', 'auto'], ['--b0-method', 'auto']]],
+    ['dixon-fat', { image: '/in/dixon.nii.gz' }, [['--mode', 'auto'], ['--echo-times', 'auto'], ['--imaging-frequency', '0']]],
+    ['pc-flow', { phase: '/in/phase.nii.gz', magnitude: '/in/mag.nii.gz' }, [['--phase-encoding', 'auto'], ['--background-order', 'auto'], ['--venc', 'auto'], ['--rr-interval-ms', '0']]],
+  ];
+  for (const [appId, inputs, expectedPairs] of wave7aCases) {
+    const pkg = JSON.parse(await readFile(join(repoRoot, 'apps', appId, 'package.json'), 'utf8'));
+    const contract = await loadAppContract({ id: appId }, pkg.version);
+    const desc = buildScannerDescriptor({
+      contract,
+      version: pkg.version,
+      target: 'linux-x64',
+      executable: appId,
+    });
+    const argv = expandScannerCommand(desc, {
+      inputs,
+      outputDir: '/out',
+      reportPath: '/out/report.json',
+    });
+    assert.equal(argv.includes(''), false, `${appId}: default scanner expansion must not emit empty argv tokens`);
+    for (const [flag, expectedVal] of expectedPairs) {
+      const idx = argv.indexOf(flag);
+      assert.ok(idx >= 0 && argv[idx + 1] === expectedVal, `${appId}: expected ${flag} ${expectedVal} in ${argv.join(' ')}`);
+    }
+    const pyOut = execFileSync(
+      'python3',
+      [
+        '-c',
+        `import json, pathlib, sys; sys.path.insert(0, 'scripts/lib'); import scanner_descriptor as sd; d = sd.build_scanner_descriptor_from_repo(pathlib.Path('.'), app_id='${appId}', version='${pkg.version}', target='linux-x64', executable='${appId}'); print(json.dumps(d, sort_keys=True, indent=2, ensure_ascii=False))`,
       ],
       { cwd: repoRoot, encoding: 'utf8' },
     );

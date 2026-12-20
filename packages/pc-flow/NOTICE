@@ -1,0 +1,7 @@
+@neurodesk/pc-flow
+Copyright (c) Neurodesk contributors
+
+Pure-JavaScript 2D cine phase-contrast MRI flow quantification, background phase-offset correction, and phase unwrapping.
+Licensed under the MIT License (see LICENSE).
+
+The portable executable bundle embeds the Node.js runtime (MIT License, https://nodejs.org/).

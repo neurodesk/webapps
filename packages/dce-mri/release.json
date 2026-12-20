@@ -1,0 +1,35 @@
+{
+  "repository": "neurodesk/webapps",
+  "tagPrefix": "dce-mri-v",
+  "displayName": "DCE-MRI",
+  "app": "dce-mri",
+  "bundleModels": false,
+  "usesModels": false,
+  "run": "dce_4d.nii.gz timing.csv results --model ExtendedTofts --signal-mode spgr",
+  "readme": {
+    "run": "Dynamic contrast-enhanced MRI pharmacokinetic modelling (Extended Tofts, Tofts, Patlak, iAUC)",
+    "notes": [
+      "Give a 4D DCE-MRI NIfTI volume, a frame timing CSV/TSV with time_s, and an output directory.",
+      "Optional --mask and --t10-map 3D NIfTI volumes refine ROI reporting and SPGR T10 conversion.",
+      "No network connection is required."
+    ]
+  },
+  "validation": "validation/cli-check.mjs",
+  "targets": {
+    "linux-x64": {
+      "label": "Linux x64",
+      "archive": "tar.gz",
+      "executable": "dce-mri"
+    },
+    "windows-x64": {
+      "label": "Windows x64",
+      "archive": "zip",
+      "executable": "dce-mri.exe"
+    },
+    "macos-arm64": {
+      "label": "macOS Apple silicon",
+      "archive": "pkg",
+      "executable": "dce-mri"
+    }
+  }
+}

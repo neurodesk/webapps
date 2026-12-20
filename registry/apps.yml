@@ -5832,7 +5832,7 @@ apps:
       toolchains: [node]
       shared_runtime: false
       browser_test: true
-      release: false
+      release: true
   - id: dixon-fat
     path: dixon-fat
     catalog: msk
@@ -5858,7 +5858,7 @@ apps:
       toolchains: [node]
       shared_runtime: false
       browser_test: true
-      release: false
+      release: true
   - id: microct-bone
     path: microct-bone
     catalog: preclinical
@@ -5992,7 +5992,7 @@ apps:
       toolchains: [node]
       shared_runtime: false
       browser_test: true
-      release: false
+      release: true
   - id: myelin-water
     path: myelin-water
     catalog: neuro
@@ -6071,7 +6071,7 @@ apps:
       toolchains: [node]
       shared_runtime: false
       browser_test: true
-      release: false
+      release: true
   - id: lung-ct-densitometry
     path: lung-ct-densitometry
     catalog: preclinical
@@ -7120,7 +7120,7 @@ apps:
       toolchains: [node]
       shared_runtime: false
       browser_test: true
-      release: false
+      release: true
   - id: r2star-iron
     path: r2star-iron
     catalog: msk
@@ -7174,7 +7174,7 @@ apps:
       toolchains: [node]
       shared_runtime: false
       browser_test: true
-      release: false
+      release: true
   - id: cardiac-cine
     path: cardiac-cine
     catalog: preclinical
@@ -7201,7 +7201,7 @@ apps:
       toolchains: [node]
       shared_runtime: false
       browser_test: true
-      release: false
+      release: true
   - id: tumor-kinetics
     path: tumor-kinetics
     catalog: neuro

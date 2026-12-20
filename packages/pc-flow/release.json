@@ -1,0 +1,35 @@
+{
+  "repository": "neurodesk/webapps",
+  "tagPrefix": "pc-flow-v",
+  "displayName": "PC-MRI Flow Quantification",
+  "app": "pc-flow",
+  "bundleModels": false,
+  "usesModels": false,
+  "run": "phase_4d.nii.gz results --magnitude mag_4d.nii.gz --venc auto",
+  "readme": {
+    "run": "2D cine phase-contrast MRI blood and CSF flow quantification",
+    "notes": [
+      "Give a single-slice 4D phase-contrast NIfTI volume and an output directory.",
+      "Supply --magnitude for static-tissue background correction, unwrapping, and automatic vessel detection, or --mask for an explicit vessel ROI.",
+      "No network connection is required. Input is NIfTI only."
+    ]
+  },
+  "validation": "validation/cli-check.mjs",
+  "targets": {
+    "linux-x64": {
+      "label": "Linux x64",
+      "archive": "tar.gz",
+      "executable": "pc-flow"
+    },
+    "windows-x64": {
+      "label": "Windows x64",
+      "archive": "zip",
+      "executable": "pc-flow.exe"
+    },
+    "macos-arm64": {
+      "label": "macOS Apple silicon",
+      "archive": "pkg",
+      "executable": "pc-flow"
+    }
+  }
+}
