@@ -300,13 +300,15 @@ async function deduplicateSources({ manifest, files, siteDist, registry }) {
           const escapedName = basename(sourcePath).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
           // Match the declared filename as a whole path segment, keeping any query or fragment, so empty strings
           // in minified workers cannot consume its opening quote and `highlight-style.css` is not `style.css`.
-          const assetReference = new RegExp(`(['"])((?:[^'"\\n]*/)?${escapedName})([?#][^'"\\n]*)?\\1`, 'g');
+          // Include backticks for Vite 8 / Rolldown bundles that emit template literals for static asset URLs.
+          const assetReference = new RegExp(`(['"\`])((?:[^'"\`\\n]*/)?${escapedName})([?#][^'"\`\\n]*)?\\1`, 'g');
           const appRoot = join(siteDist, app.path);
           let references = 0;
           for (const file of appFiles.filter(file => !claimed.has(file) && TEXT_EXTENSIONS.has(extname(file)))) {
             const original = await readFile(file, 'utf8');
             const mapDeps = viteMapDepsRanges(original);
             const rewritten = original.replace(assetReference, (match, quote, reference, suffix = '', offset) => {
+              if (quote === '`' && (reference.includes('${') || suffix.includes('${'))) return match;
               const referencedPath = reference.startsWith('/')
                 ? resolve(siteDist, `.${reference}`)
                 : resolve(dirname(file), reference);
@@ -323,7 +325,7 @@ async function deduplicateSources({ manifest, files, siteDist, registry }) {
               // A hashed stylesheet name is unique, so an asset reference that resolves nowhere would break once the copy is removed.
               // `new URL(x, import.meta.url)` is a module asset; `new URL(x, "https://…")` is not.
               const moduleUrl = /new\s+URL\(\s*$/.test(original.slice(Math.max(0, offset - 32), offset))
-                && /^\s*,\s*import\.meta\.url\b/.test(original.slice(offset + match.length, offset + match.length + 48));
+                && /^\s*,\s*(?:`{2}\s*\+\s*)?import\.meta\.url\b/.test(original.slice(offset + match.length, offset + match.length + 48));
               // A reference to another existing file of the same name (vendor/style.css beside a
               // shared assets/style.css) stays local; only a reference that resolves nowhere fails.
               const elsewhere = existsSync(referencedPath) || (inMapDeps && existsSync(resolve(appRoot, reference)));
