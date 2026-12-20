@@ -1,0 +1,50 @@
+[
+  {
+    "id": "mimic-iv-demo-prescriptions-dose",
+    "label": "MIMIC-IV Clinical Demo v2.2 · Hospital prescription doses",
+    "description": "18,087 verbatim inpatient prescriptions across 100 patients from PhysioNet MIMIC-IV Clinical Database Demo v2.2 (DOI 10.13026/dp1f-ex47, ODbL 1.0) with recorded ordered doses, units and 24-hour frequencies.",
+    "expectedResult": "Profiles 810 drug-dose groups (794 with recorded doses) and 11,267 constant-dose eras across 100 patients, including Heparin (median 15,000 UNIT/day, 82 patients) and Docusate Sodium (200 mg/day, 76 patients).",
+    "license": "ODbL-1.0",
+    "automation": {
+      "parameters": {
+        "drugFilter": "",
+        "persistenceWindow": 30,
+        "maxDrugs": 50,
+        "minCellCount": 5
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "mimic_iv_demo_ehr_tables.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bfc6742372b707ed1edd59dd03dc1394cbf75c9f/omop/clinical-examples-v1/mimic_iv_demo_ehr_tables.zip",
+        "sha256": "b8fd6c752d75a69a11ac00495969dd8c2c7fbaa89070bb4751b3cf96b85c2fe8",
+        "bytes": 660492
+      }
+    ]
+  },
+  {
+    "id": "eunomia-gibleed-drug-dose-profile",
+    "label": "OHDSI Eunomia GiBleed · OMOP drug_exposure & RxNorm strengths",
+    "description": "Profiles 67,707 OMOP drug_exposure rows across 2,694 patients in OHDSI EunomiaDatasets GiBleed (Apache-2.0), parsing single-ingredient RxNorm tablet strengths where drug_strength is unpopulated.",
+    "expectedResult": "Profiles 113 drugs (80 with parsed RxNorm unit strengths) and 67,275 constant-dose eras across 2,694 patients, including Acetaminophen 325 MG Oral Tablet (2,580 patients, median 14.0 days supply).",
+    "license": "Apache-2.0",
+    "automation": {
+      "parameters": {
+        "drugFilter": "",
+        "persistenceWindow": 30,
+        "maxDrugs": 50,
+        "minCellCount": 5
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "GiBleed_5.3.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852
+      }
+    ]
+  }
+]

@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dose &amp; Exposure Intensity — SciGet</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Drug exposure dataset</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file">
+            <input type="file" id="datasetInput" data-neurodesk-input="dataset" multiple accept=".zip,.csv,.tsv,.parquet,.gz" aria-label="Choose OMOP bundle or prescriptions table" />
+            <span>Choose OMOP ZIP or prescriptions</span>
+          </label>
+          <p class="nd-file-info" id="fileInfo" hidden></p>
+          <p class="nd-hint">OMOP drug_exposure + drug_strength/concept, or EHR prescriptions.csv.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Dosing &amp; era settings</summary>
+        <div class="nd-section-content">
+          <label class="nd-field" for="drugFilter">
+            <span>Drug filter (name or concept ID)</span>
+            <input id="drugFilter" type="text" value="" placeholder="Leave blank for all drugs" />
+          </label>
+          <label class="nd-field" for="persistenceWindow">
+            <span>Constant-dose era gap (days)</span>
+            <input id="persistenceWindow" type="number" min="0" max="365" step="1" value="30" />
+          </label>
+          <details class="nd-sidebar-section">
+            <summary class="nd-section-title">Display &amp; suppression</summary>
+            <div class="nd-section-content">
+              <label class="nd-field" for="maxDrugs">
+                <span>Max drugs in table</span>
+                <input id="maxDrugs" type="number" min="5" max="200" step="5" value="50" />
+              </label>
+              <label class="nd-field" for="minCellCount">
+                <span>Small-cell suppression threshold</span>
+                <input id="minCellCount" type="number" min="0" max="100" step="1" value="5" />
+              </label>
+            </div>
+          </details>
+          <button class="nd-btn nd-btn-primary" id="runButton" type="button" disabled>Profile drug doses</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <p class="nd-viewer-empty" id="emptyState">Drop an OMOP CDM archive or EHR prescriptions file here, or choose an example to profile daily doses, cumulative exposure and constant-dose eras.</p>
+        <section class="nd-viewer-report" id="report" aria-label="Dose and Exposure Intensity Profiler workspace" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span class="nd-viewer-info-primary" id="viewerInfo"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+    <template id="privacyContent">
+      <p>Dose calculation, RxNorm strength parsing and constant-dose era profiling run strictly inside your browser. All exports are aggregate-only with coupled complementary small-cell suppression across drugs, dose tiers and quantiles.</p>
+    </template>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

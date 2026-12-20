@@ -7457,6 +7457,86 @@ apps:
         reference: "Hripcsak G, Duke JD, Shah NH, Reich CG, Huser V, Schuemie MJ, et al. Observational Health Data Sciences and Informatics (OHDSI): Opportunities for Observational Researchers. Studies in Health Technology and Informatics. 2015;216:574–578."
         doi: 10.3233/978-1-61499-564-7-574
 
+  omop-vocab-audit:
+    about:
+      - "Vocabulary Upgrade Auditor checks OMOP CDM clinical tables and optional ATLAS Concept Set or Circe JSON definitions against loaded Athena vocabulary tables (concept, concept_relationship, vocabulary). It flags deprecated (D/U), non-standard, domain-mismatched, missing and unmapped (0) concepts, traces active Maps to and Concept replaced by chains, applies coupled complementary small-cell suppression to clinical counts, and exports replacement mapping CSVs plus upgraded Concept Set JSON."
+    packages:
+      - { name: "@neurodesk/omop-core", url: https://github.com/neurodesk/webapps/tree/main/packages/omop-core, role: "local OMOP vocabulary drift auditor, replacement chain resolver and Concept Set upgrader" }
+      - { name: "@duckdb/duckdb-wasm", url: https://duckdb.org/, role: "in-browser Parquet table reading" }
+    citations:
+      - group: OMOP Standardized Vocabularies
+        title: OHDSI Standardized Vocabularies
+        reference: "Reich C, Ostropolets A, Ryan P, Rijnbeek P, Schuemie M, Davydov A, et al. OHDSI Standardized Vocabularies—a large-scale centralized reference ontology for international data harmonization. Journal of the American Medical Informatics Association. 2024;31(3):583–590."
+        doi: 10.1093/jamia/ocad247
+      - group: OMOP Common Data Model
+        title: Observational Health Data Sciences and Informatics (OHDSI)
+        reference: "Hripcsak G, Duke JD, Shah NH, Reich CG, Huser V, Schuemie MJ, et al. Observational Health Data Sciences and Informatics (OHDSI): Opportunities for Observational Researchers. Studies in Health Technology and Informatics. 2015;216:574–578."
+        doi: 10.3233/978-1-61499-564-7-574
+
+  omop-cohort-overlap:
+    about:
+      - "Cohort Overlap & Attrition compares 2 to 6 cohorts simultaneously from multi-cohort cohort.csv tables or OMOP concept-ID specifications. It computes exact exclusive UpSet intersection regions, pairwise Jaccard and Szymkiewicz-Simpson overlap matrices, baseline age/sex demographics and observation-period attrition, enforcing anonymous rollup and linear-constraint elimination so hidden small regions cannot be recovered from totals or pairwise counts."
+    packages:
+      - { name: "@neurodesk/omop-core", url: https://github.com/neurodesk/webapps/tree/main/packages/omop-core, role: "local multi-cohort UpSet intersection, pairwise overlap and RREF suppression engine" }
+      - { name: "@duckdb/duckdb-wasm", url: https://duckdb.org/, role: "in-browser Parquet table reading" }
+    citations:
+      - group: Set intersection visualization
+        title: "UpSet: Visualization of Intersecting Sets"
+        reference: "Lex A, Gehlenborg N, Strobelt H, Vuillemot R, Pfister H. UpSet: Visualization of Intersecting Sets. IEEE Transactions on Visualization and Computer Graphics. 2014;20(12):1983–1992."
+        doi: 10.1109/TVCG.2014.2346248
+      - group: OMOP Common Data Model
+        title: Observational Health Data Sciences and Informatics (OHDSI)
+        reference: "Hripcsak G, Duke JD, Shah NH, Reich CG, Huser V, Schuemie MJ, et al. Observational Health Data Sciences and Informatics (OHDSI): Opportunities for Observational Researchers. Studies in Health Technology and Informatics. 2015;216:574–578."
+        doi: 10.3233/978-1-61499-564-7-574
+
+  omop-network-aggregator:
+    about:
+      - "Network Results Aggregator combines privacy-safe aggregate study outputs from multiple OHDSI data partner sites without sharing patient-level data. It pools multi-site effect estimates (Fixed-Effect IVW, DerSimonian-Laird Random-Effects, Cochran Q, I^2, tau^2, Higgins-Thompson-Spiegelhalter 95% prediction intervals and leave-one-site-out influence diagnostics), multi-site incidence rates (preserving OHDSI negative-count censored site cells as exact lower/upper bounds alongside Byar Poisson 95% CIs), and multi-site Table 1 summaries via exact Chan-Golub-LeVeque within- and between-site variance pooling."
+    packages:
+      - { name: "@neurodesk/omop-core", url: https://github.com/neurodesk/webapps/tree/main/packages/omop-core, role: "local multi-site OHDSI meta-analysis, censored incidence pooling and Table 1 aggregator" }
+      - { name: "@duckdb/duckdb-wasm", url: https://duckdb.org/, role: "in-browser Parquet table reading" }
+    citations:
+      - group: Random-effects meta-analysis
+        title: Meta-analysis in clinical trials (DerSimonian-Laird)
+        reference: "DerSimonian R, Laird N. Meta-analysis in clinical trials. Controlled Clinical Trials. 1986;7(3):177–188."
+        doi: 10.1016/0197-2456(86)90046-2
+      - group: Heterogeneity & prediction intervals
+        title: Measuring inconsistency in meta-analyses (I^2)
+        reference: "Higgins JPT, Thompson SG, Deeks JJ, Altman DG. Measuring inconsistency in meta-analyses. BMJ. 2003;327(7414):557–560."
+        doi: 10.1136/bmj.327.7414.557
+      - group: Heterogeneity & prediction intervals
+        title: A Re-Evaluation of Random-Effects Meta-Analysis
+        reference: "Higgins JPT, Thompson SG, Spiegelhalter DJ. A re-evaluation of random-effects meta-analysis. Journal of the Royal Statistical Society Series A. 2009;172(1):137–159."
+        doi: 10.1111/j.1467-985X.2008.00552.x
+      - group: Pooled variance decomposition
+        title: Algorithms for Computing the Sample Variance
+        reference: "Chan TF, Golub GH, LeVeque RJ. Algorithms for Computing the Sample Variance: Analysis and Recommendations. The American Statistician. 1983;37(3):242–247."
+        doi: 10.1080/00031305.1983.10483115
+      - group: Example dataset
+        title: Characterising the background incidence rates of adverse events of special interest for covid-19 vaccines in eight countries
+        reference: "Li X, Ostropolets A, Makadia R, et al. Characterising the background incidence rates of adverse events of special interest for covid-19 vaccines in eight countries: multinational network cohort study. BMJ. 2021;373:n1435."
+        doi: 10.1136/bmj.n1435
+
+  omop-dose-profiler:
+    about:
+      - "Dose & Exposure Intensity profiles drug dosing regimens, daily and cumulative doses, constant-dose eras (dose_era) and relative dose tiers from OMOP drug_exposure + drug_strength tables, clinical EHR prescriptions tables (dose_val_rx, dose_unit_rx, doses_per_24_hrs), or single-ingredient RxNorm Clinical Drug names when drug_strength is absent. Each drug explicitly reports its dose provenance and applies coupled complementary small-cell suppression across counts, quantiles and dose tiers."
+    packages:
+      - { name: "@neurodesk/omop-core", url: https://github.com/neurodesk/webapps/tree/main/packages/omop-core, role: "local OMOP drug_strength, RxNorm strength and EHR prescription dose profiler" }
+      - { name: "@duckdb/duckdb-wasm", url: https://duckdb.org/, role: "in-browser Parquet table reading" }
+    citations:
+      - group: Drug terminology & dosing
+        title: "Normalized names for clinical drugs: RxNorm at 6 years"
+        reference: "Nelson SJ, Zeng K, Kilbourne J, Powell T, Moore R. Normalized names for clinical drugs: RxNorm at 6 years. Journal of the American Medical Informatics Association. 2011;18(4):441–448."
+        doi: 10.1136/amiajnl-2011-000116
+      - group: OMOP Drug Diagnostics
+        title: "DrugExposureDiagnostics: Diagnostics for OMOP Common Data Model Drug Records"
+        reference: "Inberg G, Burn E, Burkard T, et al. DrugExposureDiagnostics: Diagnostics for OMOP Common Data Model Drug Records. CRAN. 2023."
+        doi: 10.32614/cran.package.drugexposurediagnostics
+      - group: OMOP Common Data Model
+        title: Observational Health Data Sciences and Informatics (OHDSI)
+        reference: "Hripcsak G, Duke JD, Shah NH, Reich CG, Huser V, Schuemie MJ, et al. Observational Health Data Sciences and Informatics (OHDSI): Opportunities for Observational Researchers. Studies in Health Technology and Informatics. 2015;216:574–578."
+        doi: 10.3233/978-1-61499-564-7-574
+
   b1-b0-mapping:
     about:
       - "B1+ & B0 Field Mapping computes 3D MRI transmit radiofrequency field (B1+) maps via Actual Flip-Angle Imaging (AFI), the Double-Angle Method (DAM), and Bloch-Siegert phase shift, as well as static magnetic field (B0) off-resonance maps from dual-echo gradient-echo phase data with congruent 3D Laplacian or magnitude-sorted (sunwrap) phase unwrapping."

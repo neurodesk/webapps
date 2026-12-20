@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Network Results Aggregator — SciGet</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Multi-site aggregate files</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file">
+            <input type="file" id="datasetInput" data-neurodesk-input="dataset" multiple accept=".zip,.csv,.tsv,.parquet,.gz" aria-label="Choose site aggregate CSVs or OMOP archive" />
+            <span>Choose site CSVs or OMOP ZIP</span>
+          </label>
+          <p class="nd-file-info" id="fileInfo" hidden></p>
+          <p class="nd-hint">Effect-estimate, incidence-rate or Table 1 site CSVs, or an OMOP ZIP.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Pooling settings</summary>
+        <div class="nd-section-content">
+          <label class="nd-field" for="analysisMode">
+            <span>Aggregation mode</span>
+            <select id="analysisMode">
+              <option value="auto" selected>Auto-detect input schema</option>
+              <option value="effect_estimates">Effect estimates (FE / DL RE)</option>
+              <option value="incidence_rates">Incidence rates (Byar / censored)</option>
+              <option value="table1_summary">Table 1 summaries (pooled SD / SMD)</option>
+            </select>
+          </label>
+          <label class="nd-field" for="model">
+            <span>Meta-analysis model</span>
+            <select id="model">
+              <option value="random" selected>DerSimonian–Laird Random Effects</option>
+              <option value="fixed">Inverse-Variance Fixed Effect</option>
+            </select>
+          </label>
+          <details class="nd-sidebar-section">
+            <summary class="nd-section-title">Focus &amp; censoring</summary>
+            <div class="nd-section-content">
+              <label class="nd-field" for="focusOutcome">
+                <span>Forest-plot outcome filter</span>
+                <input id="focusOutcome" type="text" value="" placeholder="Optional outcome substring" />
+              </label>
+              <label class="nd-field" for="minCellCount">
+                <span>Small-cell suppression threshold</span>
+                <input id="minCellCount" type="number" min="0" max="100" step="1" value="5" />
+              </label>
+            </div>
+          </details>
+          <button class="nd-btn nd-btn-primary" id="runButton" type="button" disabled>Aggregate network</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <p class="nd-viewer-empty" id="emptyState">Drop multi-site OHDSI aggregate CSVs (or an OMOP ZIP) here, or choose an example to pool effects, incidence rates or Table 1 summaries.</p>
+        <section class="nd-viewer-report" id="report" aria-label="Network Results Aggregator workspace" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span class="nd-viewer-info-primary" id="viewerInfo"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+    <template id="privacyContent">
+      <p>Multi-site network meta-analysis and summary aggregation run strictly inside your browser without uploading data. OHDSI negative-count censored site cells (&lt;k) are preserved as exact lower/upper bounds rather than dropped or disclosed.</p>
+    </template>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

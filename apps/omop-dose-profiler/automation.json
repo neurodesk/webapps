@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 2,
+  "app": "omop-dose-profiler",
+  "title": "Dose & Exposure Intensity",
+  "description": "Profile OMOP daily doses, cumulative exposure and dose eras.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Profile daily doses, cumulative exposure and constant-dose eras",
+      "description": "Resolves drug doses from OMOP drug_strength, EHR prescriptions (dose_val_rx/doses_per_24_hrs), or single-ingredient RxNorm clinical drug names, builds constant-dose eras and computes suppressed dose-tier distributions.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:dataset",
+          "formats": [
+            "zip",
+            "csv",
+            "tsv",
+            "parquet"
+          ],
+          "description": "OMOP CDM archive with drug_exposure (+ optional drug_strength/concept) or EHR prescriptions.csv.",
+          "minimum": 1,
+          "maximum": 64
+        }
+      },
+      "parameters": {
+        "drugFilter": {
+          "type": "string",
+          "default": "",
+          "description": "Optional drug name substring or concept_id filter."
+        },
+        "persistenceWindow": {
+          "type": "integer",
+          "default": 30,
+          "minimum": 0,
+          "maximum": 365,
+          "description": "Maximum gap in days between same-dose exposures to merge into one constant-dose era."
+        },
+        "maxDrugs": {
+          "type": "integer",
+          "default": 50,
+          "minimum": 5,
+          "maximum": 200,
+          "description": "Maximum number of drug profiles displayed in the interactive table."
+        },
+        "minCellCount": {
+          "type": "integer",
+          "default": 5,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Small-cell suppression threshold for drug person/exposure counts, quantiles and dose tiers."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "doseTiersCsv": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

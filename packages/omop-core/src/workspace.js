@@ -482,9 +482,29 @@ export function mountOmopWorkspace({
         Object.assign(entries, extraArtifacts({ result, stem }));
       }
 
+      let handoffGuard = null;
+      const stripNextApps = () => {
+        byId('resultList')?.querySelectorAll('.nd-next-apps').forEach(el => el.remove());
+      };
       outcome = { ...result, provenance };
       show('table');
       results.render(entries);
+      if (disableHandoff) {
+        stripNextApps();
+        const rl = byId('resultList');
+        if (rl && typeof MutationObserver !== 'undefined') {
+          if (rl._ndHandoffGuard) rl._ndHandoffGuard.disconnect();
+          handoffGuard = new MutationObserver(stripNextApps);
+          handoffGuard.observe(rl, { childList: true, subtree: true });
+          rl._ndHandoffGuard = handoffGuard;
+        }
+      } else {
+        const rl = byId('resultList');
+        if (rl?._ndHandoffGuard) {
+          rl._ndHandoffGuard.disconnect();
+          rl._ndHandoffGuard = null;
+        }
+      }
       results.setActive('table');
       byId('outputSection').open = true;
       log.log(`Created ${Object.values(entries).map(e => e.file.name).join(', ')}.`);

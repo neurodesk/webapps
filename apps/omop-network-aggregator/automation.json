@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 2,
+  "app": "omop-network-aggregator",
+  "title": "Network Results Aggregator",
+  "description": "Pool multi-site OHDSI effects, incidence rates and Table 1s.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Aggregate privacy-safe multi-site OHDSI study results",
+      "description": "Combines multi-site effect estimates (FE IVW, DL random effects, Cochran Q, I^2, 95% prediction intervals, LOSO sensitivity), censored incidence rates (Byar CIs and censoring bounds), or Table 1 baseline summaries (exact pooled SD and SMD).",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:dataset",
+          "formats": [
+            "zip",
+            "csv",
+            "tsv",
+            "parquet"
+          ],
+          "description": "Multi-site aggregate CSV files (effects, incidence rates or Table 1 summaries) or an OMOP CDM archive.",
+          "minimum": 1,
+          "maximum": 64
+        }
+      },
+      "parameters": {
+        "analysisMode": {
+          "type": "string",
+          "default": "auto",
+          "enum": [
+            "auto",
+            "effect_estimates",
+            "incidence_rates",
+            "table1_summary"
+          ],
+          "description": "Aggregation schema mode (auto-detected by default)."
+        },
+        "model": {
+          "type": "string",
+          "default": "random",
+          "enum": [
+            "random",
+            "fixed"
+          ],
+          "description": "Pooling model for effect estimates (DerSimonian-Laird random effects or IVW fixed effect)."
+        },
+        "focusOutcome": {
+          "type": "string",
+          "default": "",
+          "description": "Optional outcome substring to highlight in the network forest plot."
+        },
+        "minCellCount": {
+          "type": "integer",
+          "default": 5,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Small-cell suppression threshold for incidence-rate pooling and federated node censoring."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "siteContributionsCsv": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

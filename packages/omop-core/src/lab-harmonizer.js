@@ -95,6 +95,16 @@ const ANALYTE_SPECS = [
     plausibleConv: [2, 650],
   },
   {
+    key: 'mchc',
+    matchName: /\bmchc\b|mean corpuscular hemoglobin concentration/i,
+    excludeName: null,
+    conventionalUnit: 'g/dL',
+    siUnit: 'g/L',
+    siToConv: v => v / 10,
+    convToSi: v => v * 10,
+    plausibleConv: [18, 45],
+  },
+  {
     key: 'hemoglobin_protein',
     matchName: /\bhemoglobin\b|\balbumin\b|\btotal protein\b/i,
     excludeName: NON_SERUM_CONC_EXCLUDE,
@@ -219,6 +229,14 @@ export function convertClinicalUnit(value, fromUnit, analyteName, targetSystem =
   }
   if (fromUnit === 'mm' && spec?.key === 'height') {
     return { value: value / 10, unit: 'cm', converted: true, spec };
+  }
+
+  // MCHC % is numerically equivalent to g/dL (1% = 1 g/dL = 10 g/L)
+  if (spec?.key === 'mchc' && fromUnit === '%') {
+    if (targetSystem === 'si') {
+      return { value: value * 10, unit: 'g/L', converted: true, spec };
+    }
+    return { value, unit: 'g/dL', converted: true, spec };
   }
 
   // Analyte-specific molar <-> mass conversions
@@ -544,15 +562,18 @@ export function runLabHarmonizer(bundle, params = {}) {
     const convSup = convPart.supIdx.has(idx);
     const flagSup = flagPart.supIdx.has(idx);
 
+    // Dimensionless analytes (INR, pH, specific gravity, ratios, hematology H/I/L indices) naturally carry no unit
+    const isDimensionless = /\binr\b|\bph\b|specific gravity|\bratio\b|\bindex\b|\bscore\b|^[hil]$/i.test(g.name.trim());
+
     // When `records` or `numeric_rows` is suppressed for this concept, also mask EVERY unit count
     // inside `distinct_units` so summing unit counts can never recover `g.numeric` / `g.total`.
     const unitSummary = unitList.length
       ? unitList.map(([u, cnt], uIdx) => `${u} (${recSup || numSup || unitPart.supIdx.has(uIdx) ? '[suppressed]' : String(cnt)})`).join('; ')
-      : (g.numeric > 0 ? 'Missing units' : 'No numeric values');
+      : (g.numeric > 0 ? (isDimensionless ? 'Dimensionless' : 'Missing units') : 'No numeric values');
 
     let status = 'OK';
     if (isMultiUnit) status = 'MULTI_UNIT';
-    else if (g.numeric > 0 && g.missingUnit > 0) status = 'MISSING_UNIT';
+    else if (g.numeric > 0 && g.missingUnit > 0 && !isDimensionless) status = 'MISSING_UNIT';
     else if (g.numeric === 0) status = 'NULL_NUMERIC';
     else if (g.implausible > 0) status = 'IMPLAUSIBLE';
 
@@ -646,6 +667,6 @@ export function runLabHarmonizer(bundle, params = {}) {
           items: chartItems,
         }
       : null,
-    note: `Audited ${displayTotalRows} measurement rows across ${sortedGroups.length} concepts (${displayNumericRows} numeric; ${multiUnitConcepts} multi-unit concepts; ${displayConvertedRows} UCUM conversions to ${targetUnitSystem.toUpperCase()}).${minCellCount > 0 ? ` Complementary small-cell suppression (<${minCellCount}) and omitted extremes apply to the aggregate audit report only; the optional harmonized CSV is row-level and unsuppressed${harmonizedTruncated ? ` (truncated at ${MAX_HARMONIZED_EXPORT_ROWS.toLocaleString('en-US')} rows)` : ''}.` : ''}`,
+    note: `Audited ${displayTotalRows} measurement rows across ${sortedGroups.length} concepts (${displayNumericRows} numeric; ${multiUnitConcepts} multi-unit concepts; ${displayConvertedRows} UCUM conversions to ${targetUnitSystem.toUpperCase()}).${harmonizedTruncated ? ` Downloadable harmonized CSV is capped at ${MAX_HARMONIZED_EXPORT_ROWS.toLocaleString('en-US')} numeric rows.` : ''}${minCellCount > 0 ? ` Complementary small-cell suppression (<${minCellCount}) and omitted extremes apply to the aggregate audit report only; the optional harmonized CSV is row-level and unsuppressed.` : ''}`,
   };
 }

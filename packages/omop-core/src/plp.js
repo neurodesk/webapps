@@ -148,6 +148,73 @@ function fitCalibrationInTheLarge(y, scores) {
   return Number(alpha.toFixed(3));
 }
 
+export function buildSafeRocPoints(binStats, binSup, { testSup, testEvents, totalN, minCellCount }) {
+  const rocPoints = [];
+  if (testSup || testEvents <= 0 || testEvents >= totalN || binStats.length < 2) {
+    return rocPoints;
+  }
+  const nPos = testEvents;
+  const nNeg = totalN - testEvents;
+  const safeCell = c => !isSuppressedCount(c, minCellCount);
+  const isSupGroupSafe = supBins => {
+    if (minCellCount <= 0 || supBins.length === 0) return true;
+    if (supBins.length < 2) return false;
+    const posEv = supBins.filter(b => b.events > 0);
+    const posNonEv = supBins.filter(b => (b.n - b.events) > 0);
+    const evSum = posEv.reduce((s, b) => s + b.events, 0);
+    const nonEvSum = posNonEv.reduce((s, b) => s + (b.n - b.events), 0);
+    if (posEv.length > 0 && (posEv.length < 2 || evSum < minCellCount + posEv.length - 1)) return false;
+    if (posNonEv.length > 0 && (posNonEv.length < 2 || nonEvSum < minCellCount + posNonEv.length - 1)) return false;
+    return true;
+  };
+  let tp = 0;
+  let fp = 0;
+  let prevTp = 0;
+  let prevFp = 0;
+  let gapSupBins = [];
+  rocPoints.push({ fpr: 0, tpr: 0 });
+  for (let idx = binStats.length - 1; idx >= 1; idx -= 1) {
+    const b = binStats[idx];
+    const bPos = b.events;
+    const bNeg = b.n - b.events;
+    tp += bPos;
+    fp += bNeg;
+    if (binSup[idx]) {
+      gapSupBins.push(b);
+      continue;
+    }
+    const dTp = tp - prevTp;
+    const dFp = fp - prevFp;
+    const fn = nPos - tp;
+    const tn = nNeg - fp;
+    const remSupBins = [];
+    for (let r = idx - 1; r >= 0; r -= 1) {
+      if (binSup[r]) remSupBins.push(binStats[r]);
+    }
+    if (
+      isSupGroupSafe(gapSupBins)
+      && isSupGroupSafe(remSupBins)
+      && safeCell(tp) && safeCell(fp) && safeCell(fn) && safeCell(tn)
+      && safeCell(dTp) && safeCell(dFp)
+      && (dTp + dFp) >= Math.max(1, minCellCount)
+    ) {
+      rocPoints.push({
+        fpr: Number((fp / nNeg).toFixed(4)),
+        tpr: Number((tp / nPos).toFixed(4)),
+      });
+      prevTp = tp;
+      prevFp = fp;
+      gapSupBins = [];
+    }
+  }
+  if (rocPoints.length >= 2) {
+    rocPoints.push({ fpr: 1, tpr: 1 });
+  } else {
+    rocPoints.length = 0;
+  }
+  return rocPoints;
+}
+
 /**
  * OHDSI PatientLevelPrediction (Reps et al. 2018):
  * Stratified train/test split, zero-leakage feature selection & standardization on train ONLY,
@@ -452,6 +519,21 @@ export function runPatientLevelPrediction(bundle, params = {}) {
     value: Number(Math.abs(c.beta).toFixed(3)),
   }));
 
+  // Build privacy-safe held-out ROC curve aligned to calibration risk-bin boundaries
+  // so no ROC point, gap, or remainder can expose or narrow counts below minCellCount.
+  const rocPoints = buildSafeRocPoints(binStats, binSup, {
+    testSup,
+    testEvents,
+    totalN: yTest.length,
+    minCellCount,
+  });
+  const calibrationPoints = !testSup
+    ? binStats
+        .map((b, idx) => ({ b, idx }))
+        .filter(({ idx }) => !binSup[idx])
+        .map(({ b }) => ({ label: `Bin ${b.bin}/${binStats.length}`, predPct: b.predPct, obsPct: b.obsPct }))
+    : [];
+
   const trainEvents = yTrain.reduce((a, b) => a + b, 0);
 
   return {
@@ -499,14 +581,23 @@ export function runPatientLevelPrediction(bundle, params = {}) {
       minCellCount,
       table: { headers: calHeaders, rows: calRows, count: calRows.length },
     },
-    plot: chartItems.length
+    plot: rocPoints.length >= 2
       ? {
-          kind: 'hbar',
-          title: 'Top standardized L2 logistic predictors (|log-OR|)',
-          xLabel: '|Standardized log-OR|',
-          items: chartItems,
+          kind: 'roc_cal',
+          title: 'Held-out Discrimination (ROC) & Calibration',
+          rocSubtitle: `ROC · AUROC ${testAucCi.auc} (${testAucCi.lower ?? '—'}–${testAucCi.upper ?? '—'})`,
+          calSubtitle: `Calibration · Slope ${calSlope ?? '—'}, CITL ${calInTheLarge ?? '—'}`,
+          rocPoints,
+          calibrationPoints,
         }
-      : null,
+      : (chartItems.length
+        ? {
+            kind: 'hbar',
+            title: 'Top standardized L2 logistic predictors (|log-OR|)',
+            xLabel: '|Standardized log-OR|',
+            items: chartItems,
+          }
+        : null),
     note: `Trained L2 logistic prediction model (λ=${regularization}) on ${suppressSmallCell(trainIdx.length, minCellCount)} subjects and validated on ${suppressSmallCell(testIdx.length, minCellCount)} held-out subjects with zero-leakage train-only feature selection and scaling${requireTimeAtRisk ? ` (${suppressSmallCell(lostToFollowUpExcluded, minCellCount)} early loss-to-follow-up non-cases excluded)` : ''}.${testSup ? '' : ` Test AUROC ${testAucCi.auc} (DeLong 95% CI ${testAucCi.lower}–${testAucCi.upper}), Brier ${brier}, calibration slope ${calSlope ?? '—'}, CITL ${calInTheLarge ?? '—'}.`} Small-cell suppression applies to aggregate metrics and calibration bins only; the optional held-out predictions CSV is patient-level.`,
   };
 }

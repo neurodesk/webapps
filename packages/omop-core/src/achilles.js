@@ -15,11 +15,16 @@ const ACHILLES_ANALYSIS_NAMES = {
   3: 'Number of persons by year of birth',
   4: 'Number of persons by race',
   5: 'Number of persons by ethnicity',
+  103: 'Age at first observation period',
+  104: 'Age at first observation period by gender',
   105: 'Length of observation (days) of first observation period',
+  106: 'Length of observation (days) of first observation period by gender',
   109: 'Number of persons with continuous observation in each year',
+  113: 'Number of persons by number of observation periods',
   117: 'Number of persons with at least one day of observation in each month',
   200: 'Number of persons with at least one visit occurrence, by visit_concept_id',
   201: 'Number of visit occurrence records, by visit_concept_id',
+  203: 'Number of distinct visit occurrence concepts per person',
   400: 'Number of persons with at least one condition occurrence, by condition_concept_id',
   401: 'Number of condition occurrence records, by condition_concept_id',
   600: 'Number of persons with at least one procedure occurrence, by procedure_concept_id',
@@ -447,6 +452,7 @@ function summarizePrecomputedAchilles(resultsAcc, distAcc, concepts, { topN, min
   const distSummary = [];
   if (distAcc && distAcc.rows.length) {
     const da = distAcc.index('analysis_id');
+    const ds1 = distAcc.index('stratum_1');
     const dc = distAcc.index('count_value');
     const dMed = distAcc.index('median_value');
     const dAvg = distAcc.index('avg_value');
@@ -455,9 +461,12 @@ function summarizePrecomputedAchilles(resultsAcc, distAcc, concepts, { topN, min
       const aid = Number(r[da]);
       const cnt = dc >= 0 ? Number(r[dc]) : 0;
       if (isAchillesSuppressed(cnt, minCellCount)) continue;
+      const rawS1 = ds1 >= 0 && r[ds1] !== null ? String(r[ds1]).trim() : '';
+      const s1Label = rawS1 ? (GENDER_LABELS[Number(rawS1)] ?? labelForConcept(concepts, rawS1)) : '';
+      const baseName = ACHILLES_ANALYSIS_NAMES[aid] ?? `Analysis ${aid}`;
       distSummary.push([
         aid,
-        ACHILLES_ANALYSIS_NAMES[aid] ?? `Analysis ${aid}`,
+        s1Label ? `${baseName} (${s1Label})` : baseName,
         formatAchillesCount(cnt, minCellCount),
         dMed >= 0 ? (r[dMed] ?? '—') : '—',
         dAvg >= 0 ? `${r[dAvg] ?? '—'} ± ${dSd >= 0 ? (r[dSd] ?? '—') : '—'}` : '—',

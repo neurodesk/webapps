@@ -1,0 +1,50 @@
+[
+  {
+    "id": "ohdsi-aesi-12db-comorbidity-irr",
+    "label": "OHDSI COVID-19 Vaccine AESI (BMJ 2021) · 12-database effect pooling",
+    "description": "Published multi-database incidence rate ratios comparing persons with >=1 at-risk comorbidity vs 0 at-risk conditions across 12 independent international OHDSI databases (US, UK, Germany, France, Spain, Netherlands, Australia, Japan; Li et al., BMJ 2021, Apache-2.0).",
+    "expectedResult": "Pools 9 AESI outcomes across 8–12 independent databases via DerSimonian-Laird random effects, reporting Appendicitis pooled RR 0.976 (95% CI 0.880–1.084, 95% PI 0.65–1.46, LOSO 0.95–1.02) and Bell's palsy RR 2.583 (95% PI 1.40–4.75) with a 12-site forest plot.",
+    "license": "Apache-2.0",
+    "automation": {
+      "parameters": {
+        "analysisMode": "auto",
+        "model": "random",
+        "focusOutcome": "",
+        "minCellCount": 5
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "ohdsi_aesi_12db_comorbidity_irr.csv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8ab044c9e44e665ca49d220ac8104706e26a8c80/omop/clinical-examples-v5/ohdsi_aesi_12db_comorbidity_irr.csv",
+        "sha256": "163447ae587f3533930edca8cd4615274efcf950a7c9658ecb304d734e498f0f",
+        "bytes": 7623
+      }
+    ]
+  },
+  {
+    "id": "ohdsi-aesi-12db-incidence-rates",
+    "label": "OHDSI COVID-19 Vaccine AESI (BMJ 2021) · 12-database incidence rates",
+    "description": "Published background incidence counts and person-years across 12 independent international OHDSI databases (>217M person-years, 15 AESI outcomes; Li et al., BMJ 2021, Apache-2.0).",
+    "expectedResult": "Pools 15 AESI background incidence rates across 12 independent databases, reporting Acute myocardial infarction 3.83 / 1k PY (Byar 95% CI 3.82–3.84) and Deep vein thrombosis 2.94 / 1k PY.",
+    "license": "Apache-2.0",
+    "automation": {
+      "parameters": {
+        "analysisMode": "auto",
+        "model": "random",
+        "focusOutcome": "",
+        "minCellCount": 5
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "ohdsi_aesi_12db_incidence_rates.csv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8ab044c9e44e665ca49d220ac8104706e26a8c80/omop/clinical-examples-v5/ohdsi_aesi_12db_incidence_rates.csv",
+        "sha256": "14120f6a7e59689f91df770318554f7e30a0e73755662741532b74267fe54a38",
+        "bytes": 7996
+      }
+    ]
+  }
+]

@@ -9184,6 +9184,20 @@
       "contentType": "text/plain; charset=utf-8",
       "kind": "example",
       "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8ab044c9e44e665ca49d220ac8104706e26a8c80/omop/clinical-examples-v5/ohdsi_aesi_12db_comorbidity_irr.csv": {
+      "sha256": "163447ae587f3533930edca8cd4615274efcf950a7c9658ecb304d734e498f0f",
+      "bytes": 7623,
+      "contentType": "application/octet-stream",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8ab044c9e44e665ca49d220ac8104706e26a8c80/omop/clinical-examples-v5/ohdsi_aesi_12db_incidence_rates.csv": {
+      "sha256": "14120f6a7e59689f91df770318554f7e30a0e73755662741532b74267fe54a38",
+      "bytes": 7996,
+      "contentType": "application/octet-stream",
+      "kind": "example",
+      "dependencies": []
     }
   },
   "apps": {
@@ -12070,6 +12084,22 @@
     "frap-kinetics": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/2d8b90765d820008a247f052855220d45e520a6d/frap-kinetics/live_cell_circle_frap.ome.tif",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/2d8b90765d820008a247f052855220d45e520a6d/frap-kinetics/chromatin_grh_wt_frap.csv"
+    ],
+    "omop-vocab-audit": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e3f36e611007d458578f0a583e1376beabb2784e/omop/clinical-examples-v3/synthea_breast_cancer_omop.zip"
+    ],
+    "omop-cohort-overlap": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e3f36e611007d458578f0a583e1376beabb2784e/omop/clinical-examples-v3/synthea_breast_cancer_omop.zip"
+    ],
+    "omop-network-aggregator": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8ab044c9e44e665ca49d220ac8104706e26a8c80/omop/clinical-examples-v5/ohdsi_aesi_12db_comorbidity_irr.csv",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8ab044c9e44e665ca49d220ac8104706e26a8c80/omop/clinical-examples-v5/ohdsi_aesi_12db_incidence_rates.csv"
+    ],
+    "omop-dose-profiler": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bfc6742372b707ed1edd59dd03dc1394cbf75c9f/omop/clinical-examples-v1/mimic_iv_demo_ehr_tables.zip",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip"
     ]
   }
 }
