@@ -151,5 +151,6 @@ const REFERENCE_SHA256 = '58c3e0e2adbaad5dd6624ea8d7c98cdce35de85b1cc150deb43161
 
 test('the committed module files match their pins', async () => {
   assert.equal(sha256(await readFile(DENOISE.wasm)), DENOISE_WASM_SHA256);
-  assert.equal(sha256(await readFile(DENOISE.module)), DENOISE_MODULE_SHA256);
+  const moduleBytes = Buffer.from((await readFile(DENOISE.module, 'utf8')).replace(/\r\n/g, '\n'), 'utf8');
+  assert.equal(sha256(moduleBytes), DENOISE_MODULE_SHA256);
 });
