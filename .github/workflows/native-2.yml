@@ -64,6 +64,7 @@ jobs:
         noddi-native
         node-drivers
         omezarr-convert-native
+        petpvc-native
         plasmid-verify-native
         read-mapper-native
         sdc-native
@@ -89,6 +90,7 @@ jobs:
         noddi-native
         node-drivers
         omezarr-convert-native
+        petpvc-native
         plasmid-verify-native
         read-mapper-native
         sdc-native
@@ -154,6 +156,16 @@ jobs:
     needs: gate
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"omezarr-convert-native"')) }}
     uses: ./.github/workflows/omezarr-convert-native.yml
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      pull-requests: read
+
+  petpvc-native:
+    needs: gate
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"petpvc-native"')) }}
+    uses: ./.github/workflows/petpvc-native.yml
     permissions:
       actions: read
       contents: write

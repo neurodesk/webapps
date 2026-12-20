@@ -15,6 +15,7 @@ import { stringLiterals } from './string-literals.mjs';
 export const DATE_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(\d{8})$/;
 export const LINKED_PACKAGES = Object.freeze({
   '@neurodesk/ants': 'ants',
+  '@neurodesk/ants-denoise': 'ants-denoise',
   '@neurodesk/aria-report': 'aria-report',
   '@neurodesk/bison': 'bison',
   '@neurodesk/brain-extraction': 'brain-extraction',
@@ -51,6 +52,7 @@ export const LINKED_PACKAGES = Object.freeze({
   '@neurodesk/histo2mri': 'histo2mri',
   '@neurodesk/hmc': 'hmc',
   '@neurodesk/interval-tools': 'interval-tools',
+  '@neurodesk/ivim-dki': 'ivim-dki',
   '@neurodesk/lcmodel': 'lcmodel',
   '@neurodesk/lightsheet-atlas': 'lightsheet-atlas',
   '@neurodesk/limbstack': 'limbstack',
@@ -61,6 +63,7 @@ export const LINKED_PACKAGES = Object.freeze({
   '@neurodesk/neuromorph': 'neuromorph',
   '@neurodesk/niimath': 'niimath',
   '@neurodesk/omezarr-convert': 'omezarr-convert',
+  '@neurodesk/petpvc': 'petpvc',
   '@neurodesk/plasmid-verify': 'plasmid-verify',
   '@neurodesk/read-mapper': 'read-mapper',
   '@neurodesk/samsrf': 'samsrf',

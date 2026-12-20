@@ -1,9 +1,19 @@
 {
   "name": "@neurodesk/petpvc",
-  "version": "0.1.0",
+  "version": "0.1.20261204",
   "private": true,
   "type": "module",
   "license": "Apache-2.0",
+  "bin": {
+    "petpvc": "./bin/petpvc.js"
+  },
+  "files": [
+    "bin/*.js",
+    "src/*.js",
+    "LICENSE",
+    "NOTICE",
+    "README.md"
+  ],
   "exports": {
     ".": "./src/index.js",
     "./gaussian": "./src/gaussian.js",

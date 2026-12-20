@@ -1,9 +1,19 @@
 {
   "name": "@neurodesk/ivim-dki",
-  "version": "0.1.0",
+  "version": "0.1.20261215",
   "private": true,
   "type": "module",
   "license": "MIT",
+  "bin": {
+    "ivim-dki": "./bin/ivim-dki.js"
+  },
+  "files": [
+    "bin/*.js",
+    "src/*.js",
+    "LICENSE",
+    "NOTICE",
+    "README.md"
+  ],
   "exports": {
     ".": "./src/index.js"
   },

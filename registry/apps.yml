@@ -1546,7 +1546,7 @@ apps:
       toolchains: [node]
       shared_runtime: false
       browser_test: true
-      release: false
+      release: true
   - id: brainqcnet
     path: brainqcnet
     catalog: neuro
@@ -5911,7 +5911,7 @@ apps:
       toolchains: [node]
       shared_runtime: false
       browser_test: true
-      release: false
+      release: true
   - id: t1-mapping
     path: t1-mapping
     catalog: neuro

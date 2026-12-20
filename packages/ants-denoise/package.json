@@ -1,12 +1,15 @@
 {
   "name": "@neurodesk/ants-denoise",
-  "version": "0.2.0",
+  "version": "0.2.20261220",
   "description": "ANTs DenoiseImage (adaptive non-local means) in WebAssembly",
   "type": "module",
   "private": true,
   "license": "Apache-2.0",
   "engines": {
     "node": ">=22"
+  },
+  "bin": {
+    "ants-denoise": "./bin/ants-denoise.js"
   },
   "exports": {
     ".": "./src/index.js",
@@ -18,6 +21,7 @@
     "./wasm": "./wasm/ants-denoise.wasm"
   },
   "files": [
+    "bin/*.js",
     "src/*.js",
     "wasm",
     "LICENSE",

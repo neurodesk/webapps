@@ -842,5 +842,26 @@ if ($stopwatch.Elapsed.TotalSeconds -ge 20) {
         self.assertIn("recovered", result.stdout)
         self.assertIn("PASS", result.stdout)
 
+
+class WorkspaceReleaseConfigTests(unittest.TestCase):
+    """Every packages/*/release.json must load cleanly for all declared targets and match its app version."""
+
+    def test_all_portable_release_configs_load_all_targets(self):
+        configs = sorted((portable_release.ROOT / "packages").glob("*/release.json"))
+        self.assertGreater(len(configs), 0)
+        for cfg_path in configs:
+            if not (cfg_path.parent / "package.json").is_file():
+                continue
+            rel_pkg = cfg_path.parent.relative_to(portable_release.ROOT).as_posix()
+            raw = json.loads(cfg_path.read_text(encoding="utf8"))
+            targets = raw.get("targets") or {}
+            self.assertGreater(len(targets), 0, f"{rel_pkg}/release.json has no targets")
+            for target_id in targets:
+                with self.subTest(package=rel_pkg, target=target_id):
+                    loaded = portable_release.load_target(portable_release.ROOT, rel_pkg, target_id)
+                    self.assertEqual(loaded.id, target_id)
+                    self.assertTrue(loaded.version)
+
+
 if __name__ == "__main__":
     unittest.main()

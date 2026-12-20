@@ -1,0 +1,6 @@
+@neurodesk/ivim-dki
+Copyright (c) 2026 Neurodesk Contributors
+Licensed under the MIT License.
+
+Implements Diffusion Kurtosis Imaging (Jensen et al. 2005; Veraart et al. 2013; Hansen et al. 2013)
+and Intravoxel Incoherent Motion bi-exponential perfusion-diffusion fitting (Le Bihan et al. 1988).
