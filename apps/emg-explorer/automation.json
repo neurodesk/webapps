@@ -1,0 +1,203 @@
+{
+  "schemaVersion": 2,
+  "app": "emg-explorer",
+  "title": "EMG Explorer",
+  "description": "Filter sEMG, detect TKEO bursts, and track spectral fatigue.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Analyze sEMG",
+      "description": "Apply zero-phase Butterworth bandpass and optional power-line notch filtering, compute RMS/rectified-LP/Hilbert envelopes, detect TKEO activation bursts with dropout-safe baseline QC, and track Welch PSD median and mean frequency fatigue slopes.",
+      "mode": "batch",
+      "inputs": {
+        "signal": {
+          "source": "files",
+          "type": "file:table",
+          "formats": [
+            "csv",
+            "tsv",
+            "txt",
+            "gz"
+          ],
+          "description": "Multi-channel surface EMG table (.csv, .tsv, .txt, .csv.gz, .tsv.gz) with optional time column.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "inputUnit": {
+          "type": "string",
+          "default": "uV",
+          "enum": ["uV", "mV", "V", "au"],
+          "description": "Amplitude unit of the input sEMG columns (physical voltages scale to internal microvolts)."
+        },
+        "sampleRateHz": {
+          "type": "string",
+          "default": "",
+          "description": "Explicit sampling rate in Hz. Leave blank to infer automatically from the time column."
+        },
+        "lowCutHz": {
+          "type": "number",
+          "default": 20,
+          "minimum": 0.5,
+          "maximum": 200,
+          "description": "High-pass corner frequency (Hz) of the zero-phase Butterworth bandpass filter."
+        },
+        "highCutHz": {
+          "type": "number",
+          "default": 450,
+          "minimum": 10,
+          "maximum": 5000,
+          "description": "Low-pass corner frequency (Hz) of the zero-phase Butterworth bandpass filter."
+        },
+        "notchHz": {
+          "type": "integer",
+          "default": 0,
+          "enum": [0, 50, 60],
+          "description": "Optional zero-phase power-line IIR notch frequency (0 = off, 50 Hz, or 60 Hz)."
+        },
+        "envelopeMode": {
+          "type": "string",
+          "default": "rms",
+          "enum": ["rms", "rectified_lp", "hilbert"],
+          "description": "Primary amplitude envelope displayed and exported."
+        },
+        "filterOrder": {
+          "type": "integer",
+          "default": 4,
+          "enum": [2, 4],
+          "description": "Single-pass Butterworth filter order (doubled by zero-phase sosfiltfilt)."
+        },
+        "notchQ": {
+          "type": "number",
+          "default": 30,
+          "minimum": 5,
+          "maximum": 100,
+          "description": "Quality factor Q of the IIR power-line notch filter."
+        },
+        "rmsWindowMs": {
+          "type": "number",
+          "default": 100,
+          "minimum": 10,
+          "maximum": 1000,
+          "description": "Centered moving RMS window duration (ms)."
+        },
+        "envelopeCutoffHz": {
+          "type": "number",
+          "default": 6,
+          "minimum": 0.5,
+          "maximum": 50,
+          "description": "Low-pass cutoff (Hz) for the full-wave rectified linear envelope."
+        },
+        "normalizationMode": {
+          "type": "string",
+          "default": "physical",
+          "enum": ["physical", "peak", "mvc"],
+          "description": "Envelope amplitude scaling: physical units, % channel peak, or % user MVC."
+        },
+        "mvcAmplitude": {
+          "type": "string",
+          "default": "",
+          "description": "Reference MVC amplitude in internal units (required when normalizationMode is mvc)."
+        },
+        "tkeoSmoothHz": {
+          "type": "number",
+          "default": 50,
+          "minimum": 2,
+          "maximum": 200,
+          "description": "Zero-phase low-pass smoothing frequency (Hz) applied to rectified TKEO energy."
+        },
+        "tkeoK": {
+          "type": "number",
+          "default": 10,
+          "minimum": 1,
+          "maximum": 50,
+          "description": "TKEO burst threshold multiplier k in T = mu_0 + k * sigma_0."
+        },
+        "mergeGapMs": {
+          "type": "number",
+          "default": 150,
+          "minimum": 0,
+          "maximum": 2000,
+          "description": "Maximum inter-burst gap (ms) merged across dropout-free intervals."
+        },
+        "minBurstMs": {
+          "type": "number",
+          "default": 200,
+          "minimum": 10,
+          "maximum": 10000,
+          "description": "Minimum duration (ms) for a retained activation burst."
+        },
+        "baselineMode": {
+          "type": "string",
+          "default": "auto",
+          "enum": ["auto", "window"],
+          "description": "Quiet baseline selection mode: automatic dropout-safe scan or explicit time window."
+        },
+        "baselineStartSec": {
+          "type": "string",
+          "default": "",
+          "description": "Start time (s) of explicit baseline window when baselineMode is window."
+        },
+        "baselineEndSec": {
+          "type": "string",
+          "default": "",
+          "description": "End time (s) of explicit baseline window when baselineMode is window."
+        },
+        "fatigueWindowSec": {
+          "type": "number",
+          "default": 2,
+          "minimum": 0.5,
+          "maximum": 10,
+          "description": "Sliding-window duration (s) for Welch MDF/MNF spectral fatigue tracking."
+        },
+        "fatigueStepSec": {
+          "type": "number",
+          "default": 2,
+          "minimum": 0.25,
+          "maximum": 10,
+          "description": "Step interval (s) between fatigue windows (default equals window for non-overlapping inference)."
+        }
+      },
+      "artifacts": {
+        "channels": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "bursts": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "fatigue": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "envelopes": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "neuro:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": ["browser"]
+    }
+  }
+}

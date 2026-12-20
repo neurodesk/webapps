@@ -287,6 +287,7 @@ Paths in this table are relative to the repository root. Existing implementation
 | `omop-network-aggregator` | No default batch equivalent | Interactive multi-site OHDSI network meta-analysis, censored incidence-rate pooling, and Table 1 summary aggregator; shared primitives live in `@neurodesk/omop-core`. |
 | `omop-dose-profiler` | No default batch equivalent | Interactive OMOP `drug_strength`, RxNorm strength, and EHR prescription daily/cumulative dose and constant-dose era profiler; shared primitives live in `@neurodesk/omop-core`. |
 | `flim-phasor` | No default batch equivalent | Interactive browser FLIM harmonic phasor workspace (`packages/flim-phasor`) with IRF calibration, apparent and normal lifetimes, FRET quenching trajectory mapping, and phasor-ROI cursor back-projection. |
+| `emg-explorer` | No default batch equivalent | Interactive browser surface EMG workspace (`packages/emg-explorer`) with SENIAM zero-phase Butterworth bandpass and IIR notch conditioning, RMS/rectified-LP/Hilbert envelopes, dropout-safe TKEO burst onset/offset detection, and contiguous Welch PSD spectral fatigue tracking. |
 
 ## Greedy release gates
 

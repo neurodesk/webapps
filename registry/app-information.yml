@@ -7864,3 +7864,47 @@ apps:
         title: LFD Workshop CFP / CFP-YFP FRET Dataset (CC BY 4.0)
         reference: "Digman M, Gratton E. LFD Workshop data files (CFP and CFP-YFp.ref). Zenodo. 2023; doi:10.5281/zenodo.8411056 (CC BY 4.0)."
         doi: 10.5281/zenodo.8411056
+
+  emg-explorer:
+    summary: "Quantitative multi-channel surface electromyography (sEMG) conditioning, amplitude envelope extraction (centered moving RMS, SENIAM full-wave rectified low-pass, analytic Hilbert), dropout-safe Teager–Kaiser Energy Operator (TKEO) burst onset/offset detection, and contiguous Welch PSD median/mean frequency (MDF/MNF) spectral fatigue tracking."
+    execution: "Runs entirely in your browser inside a Web Worker. Zero-phase Butterworth filtering doubles effective filter order (−6.02 dB at cutoffs). Spectral fatigue regression is most specific during sustained constant-force isometric contractions; dynamic tasks can also shift MDF/MNF through changing force and muscle length."
+    packages:
+      - { name: "@neurodesk/emg-explorer", url: "https://github.com/neurodesk/webapps/tree/main/packages/emg-explorer", role: "zero-phase Butterworth SOS bandpass/lowpass and IIR notch filters, Bluestein Hilbert envelope, dropout-safe TKEO burst detection, Welch PSD, and OLS spectral fatigue tracking (verified against SciPy 1.15.2)" }
+      - { name: "Canvas 2D", url: "https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API", role: "multi-panel sEMG waveform, envelope, TKEO energy, Welch PSD, spectral fatigue, and multi-channel overview plots" }
+    citations:
+      - group: SENIAM guidelines
+        title: Development of recommendations for SEMG sensors and sensor placement procedures
+        reference: "Hermens HJ, Freriks B, Disselhorst-Klug C, Rau G. Development of recommendations for SEMG sensors and sensor placement procedures. Journal of Electromyography and Kinesiology. 2000;10(5):361–374."
+        doi: 10.1016/S1050-6411(00)00027-4
+      - group: Surface EMG biomechanics
+        title: The Use of Surface Electromyography in Biomechanics
+        reference: "De Luca CJ. The use of surface electromyography in biomechanics. Journal of Applied Biomechanics. 1997;13(2):135–163."
+        doi: 10.1123/jab.13.2.135
+      - group: Spectral fatigue analysis
+        title: Frequency Parameters of the Myoelectric Signal as a Measure of Muscle Conduction Velocity
+        reference: "Stulen FB, De Luca CJ. Frequency parameters of the myoelectric signal as a measure of muscle conduction velocity. IEEE Transactions on Biomedical Engineering. 1981;BME-28(7):515–523."
+        doi: 10.1109/TBME.1981.324738
+      - group: TKEO burst onset detection
+        title: Teager–Kaiser Energy Operation of Surface EMG Improves Muscle Activity Onset Detection
+        reference: "Li X, Zhou P, Aruin AS. Teager–Kaiser energy operation of surface EMG improves muscle activity onset detection. Annals of Biomedical Engineering. 2007;35(9):1532–1538."
+        doi: 10.1007/s10439-007-9320-z
+      - group: TKEO signal conditioning
+        title: Teager–Kaiser energy operator signal conditioning improves EMG onset detection
+        reference: "Solnik S, Rider P, Steinweg K, DeVita P, Hortobágyi T. Teager–Kaiser energy operator signal conditioning improves EMG onset detection. European Journal of Applied Physiology. 2010;110(3):489–498."
+        doi: 10.1007/s00421-010-1521-8
+      - group: Power spectral density estimation
+        title: The use of fast Fourier transform for the estimation of power spectra
+        reference: "Welch PD. The use of fast Fourier transform for the estimation of power spectra: A method based on time averaging over short, modified periodograms. IEEE Transactions on Audio and Electroacoustics. 1967;15(2):70–73."
+        doi: 10.1109/TAU.1967.1161901
+      - group: Conditioning & preprocessing tutorial
+        title: Tutorial. Surface EMG detection, conditioning and pre-processing
+        reference: "Merletti R, Cerone GL. Tutorial. Surface EMG detection, conditioning and pre-processing: Best practices. Journal of Electromyography and Kinesiology. 2020;54:102440."
+        doi: 10.1016/j.jelekin.2020.102440
+      - group: Example datasets
+        title: HipBridgeEMG — Posterior-Chain Surface EMG Dataset (CC BY 4.0)
+        reference: "Scheurer S, Tedesco S, O'Flynn B, Brown K. Temporal sequence of muscle activation in the glute bridge exercise. Gait & Posture. 2025; doi:10.1016/j.gaitpost.2025.07.236; HipBridgeEMG dataset Zenodo doi:10.5281/zenodo.17465228 (CC BY 4.0; e83df390-phe-1.csv.gz unmodified, mV unit inferred)."
+        doi: 10.5281/zenodo.17465228
+      - group: Example datasets
+        title: Bilateral Biceps Pushups Raw sEMG Dataset (CC BY 4.0)
+        reference: "Syed DA, Quadrini W, Rahmani Choubeh N, Pinzone M, Gusmeroli S. Approaching interoperability and data-related processing issues in a human-centric industrial scenario. CCIS 2025;2328:doi:10.1007/978-3-031-78572-6_2; dataset Zenodo doi:10.5281/zenodo.18023374 (CC BY 4.0; Set 4 segment 175–214 s extracted and scaled from inferred V to µV)."
+        doi: 10.5281/zenodo.18023374

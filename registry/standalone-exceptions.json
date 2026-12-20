@@ -187,5 +187,6 @@
   "cardiac-cine": "Cardiac Cine runs through the browser analysis workspace and its automation contract",
   "tumor-kinetics": "Tumor Kinetics runs through the browser analysis workspace and its automation contract",
   "frap-kinetics": "FRAP Kinetics runs through the browser FRAP workspace and its automation contract",
-  "flim-phasor": "FLIM Phasor runs through the browser FLIM phasor workspace and its automation contract"
+  "flim-phasor": "FLIM Phasor runs through the browser FLIM phasor workspace and its automation contract",
+  "emg-explorer": "EMG Explorer runs through the browser sEMG workspace and its automation contract"
 }

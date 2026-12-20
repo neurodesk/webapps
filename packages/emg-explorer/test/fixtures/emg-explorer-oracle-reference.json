@@ -1,0 +1,567 @@
+{
+  "schemaVersion": 1,
+  "pinnedImage": "python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016",
+  "scipyVersion": "1.15.2",
+  "numpyVersion": "2.2.4",
+  "datasets": {
+    "example1": {
+      "filename": "e83df390-phe-1.csv.gz",
+      "sha256": "fbca95bdddf6ddabbced2c772c15f213f164edb2773361676e13292b94e785de"
+    },
+    "example2": {
+      "filename": "biceps-pushups-fatigue.csv.gz",
+      "sha256": "e5539f84e78fa60ab980a549890adc5e7ec16ca9894ae63fb09c22e70817bc06"
+    }
+  },
+  "gate1": {
+    "tone80MnfErrHz": 5.753122422902379e-10,
+    "tone80MdfVsPyHz": 1.4210854715202004e-14,
+    "tone80HilbertMaxErr": 9.485745522397337e-13,
+    "twotoneMnfErrHz": 1.1808118927092437e-07,
+    "twotoneMdfVsPyHz": 1.319227578733262e-06,
+    "notch50AttenDb": -71.08629843226743,
+    "notch50Pass80Db": -0.009884591881970802,
+    "notch60AttenDb": -81.12735724697296,
+    "notch60Pass80Db": -0.027792503755768635,
+    "chirpPaddedMdfSlope": -1.9984346892427336,
+    "chirpPaddedMnfSlope": -1.998570149336815,
+    "chirpPaddedMdfR2": 0.9999992774730571,
+    "chirpContContinuous": true,
+    "chirpContMdfSlope": -1.9988129512402728,
+    "chirpContMnfSlope": -1.9985161279381494,
+    "chirpContMdfR2": 0.999999072850708,
+    "synthBurstCount": 3,
+    "synthBurstMaxEdgeErrMs": 24.00000000000002
+  },
+  "gate2": {
+    "example1": {
+      "maxCondAbsUv": 2.8990143619012088e-12,
+      "maxRmsAbsUv": 3.993250174971763e-12,
+      "maxLpAbsUv": 2.043520908046048e-11,
+      "maxHilbAbsUv": 4.344315129856113e-09,
+      "maxTkeoRel": 6.089983253206064e-15,
+      "maxPsdRel": 1.162301185882057e-13,
+      "maxMetricErr": 2.8421709430404007e-13,
+      "maxBurstSampleErr": 0,
+      "maxFatigueErr": 2.2426505097428162e-14
+    },
+    "example2": {
+      "maxCondAbsUv": 5.229594535194337e-12,
+      "maxRmsAbsUv": 1.2931877790833823e-11,
+      "maxLpAbsUv": 2.864908310584724e-11,
+      "maxHilbAbsUv": 7.377138899755664e-09,
+      "maxTkeoRel": 5.479805364181803e-15,
+      "maxPsdRel": 9.373626683865173e-14,
+      "maxMetricErr": 7.389644451905042e-13,
+      "maxBurstSampleErr": 0,
+      "maxFatigueErr": 2.55351295663786e-15
+    }
+  },
+  "gate3": {
+    "unitScaleMaxRel": 6.974794611868778e-15,
+    "scale37InvariantMaxRel": 2.4467704880122737e-15,
+    "scale37RmsRatioErr": 1.1882386966258431e-14,
+    "scale37PowRatioErr": 6.487789771366875e-16,
+    "signFlipMaxRel": 0,
+    "guards": {
+      "raggedCsv": true,
+      "blankCell": true,
+      "nanCell": true,
+      "bomlessUtf16": true,
+      "irregularTime": true,
+      "nyquistViolation": true,
+      "tooShort": true,
+      "flatlineGraceful": true,
+      "shortRecordGraceful": true
+    }
+  },
+  "example1Channels": [
+    {
+      "name": "Left Rectus femoris",
+      "dropoutPct": 7.5186,
+      "baselineStartSec": 1,
+      "baselineRms": 2.584585,
+      "snrDb": 23.581016,
+      "peakRms": 128.785716,
+      "wholeMdfHz": 89.224758,
+      "wholeMnfHz": 104.350093,
+      "burstCount": 5,
+      "bursts": [
+        {
+          "onsetSample": 4138,
+          "offsetSample": 7590,
+          "meanRms": 48.3293
+        },
+        {
+          "onsetSample": 9581,
+          "offsetSample": 12765,
+          "meanRms": 56.6646
+        },
+        {
+          "onsetSample": 16438,
+          "offsetSample": 26742,
+          "meanRms": 38.334
+        },
+        {
+          "onsetSample": 28627,
+          "offsetSample": 32450,
+          "meanRms": 15.8577
+        },
+        {
+          "onsetSample": 34925,
+          "offsetSample": 37887,
+          "meanRms": 24.3695
+        }
+      ],
+      "fatigueStatus": "insufficient_active_windows",
+      "fatigueWindows": 3,
+      "mdfSlopeHzPerSec": null,
+      "mdfR2": null,
+      "mdfPValue": null,
+      "mnfSlopeHzPerSec": null,
+      "mnfR2": null,
+      "mnfPValue": null
+    },
+    {
+      "name": "Right Rectus femoris",
+      "dropoutPct": 0,
+      "baselineStartSec": 1,
+      "baselineRms": 2.266092,
+      "snrDb": 23.830446,
+      "peakRms": 77.15739,
+      "wholeMdfHz": 83.923935,
+      "wholeMnfHz": 107.759384,
+      "burstCount": 6,
+      "bursts": [
+        {
+          "onsetSample": 4114,
+          "offsetSample": 8248,
+          "meanRms": 40.7504
+        },
+        {
+          "onsetSample": 9411,
+          "offsetSample": 13435,
+          "meanRms": 32.551
+        },
+        {
+          "onsetSample": 13788,
+          "offsetSample": 14095,
+          "meanRms": 5.1448
+        },
+        {
+          "onsetSample": 16424,
+          "offsetSample": 26923,
+          "meanRms": 26.5451
+        },
+        {
+          "onsetSample": 28430,
+          "offsetSample": 32489,
+          "meanRms": 38.5129
+        },
+        {
+          "onsetSample": 34674,
+          "offsetSample": 37933,
+          "meanRms": 49.6931
+        }
+      ],
+      "fatigueStatus": "ok",
+      "fatigueWindows": 4,
+      "mdfSlopeHzPerSec": 2.228145,
+      "mdfR2": 0.776917,
+      "mdfPValue": 0.118571,
+      "mnfSlopeHzPerSec": 3.548337,
+      "mnfR2": 0.919018,
+      "mnfPValue": 0.041346
+    },
+    {
+      "name": "Right Gluteus maximus",
+      "dropoutPct": 0.9091,
+      "baselineStartSec": 38.25,
+      "baselineRms": 1.989482,
+      "snrDb": 27.737355,
+      "peakRms": 189.389974,
+      "wholeMdfHz": 64.903484,
+      "wholeMnfHz": 78.313628,
+      "burstCount": 8,
+      "bursts": [
+        {
+          "onsetSample": 4087,
+          "offsetSample": 7569,
+          "meanRms": 74.0357
+        },
+        {
+          "onsetSample": 9480,
+          "offsetSample": 19909,
+          "meanRms": 64.0476
+        },
+        {
+          "onsetSample": 22722,
+          "offsetSample": 25237,
+          "meanRms": 10.4273
+        },
+        {
+          "onsetSample": 25703,
+          "offsetSample": 26604,
+          "meanRms": 6.1715
+        },
+        {
+          "onsetSample": 28458,
+          "offsetSample": 32355,
+          "meanRms": 8.6783
+        },
+        {
+          "onsetSample": 34645,
+          "offsetSample": 37778,
+          "meanRms": 7.8025
+        },
+        {
+          "onsetSample": 39962,
+          "offsetSample": 42157,
+          "meanRms": 14.329
+        },
+        {
+          "onsetSample": 42331,
+          "offsetSample": 42628,
+          "meanRms": 4.9712
+        }
+      ],
+      "fatigueStatus": "ok",
+      "fatigueWindows": 4,
+      "mdfSlopeHzPerSec": 0.020937,
+      "mdfR2": 0.000566,
+      "mdfPValue": 0.976218,
+      "mnfSlopeHzPerSec": -0.144356,
+      "mnfR2": 0.279786,
+      "mnfPValue": 0.471052
+    },
+    {
+      "name": "Left Gluteus maximus",
+      "dropoutPct": 0,
+      "baselineStartSec": 38.75,
+      "baselineRms": 2.08633,
+      "snrDb": 25.132508,
+      "peakRms": 100.943977,
+      "wholeMdfHz": 70.447261,
+      "wholeMnfHz": 83.213502,
+      "burstCount": 7,
+      "bursts": [
+        {
+          "onsetSample": 4129,
+          "offsetSample": 7423,
+          "meanRms": 10.6513
+        },
+        {
+          "onsetSample": 9586,
+          "offsetSample": 14524,
+          "meanRms": 12.0853
+        },
+        {
+          "onsetSample": 16438,
+          "offsetSample": 19779,
+          "meanRms": 11.1542
+        },
+        {
+          "onsetSample": 22728,
+          "offsetSample": 26705,
+          "meanRms": 55.7525
+        },
+        {
+          "onsetSample": 28330,
+          "offsetSample": 32569,
+          "meanRms": 50.4158
+        },
+        {
+          "onsetSample": 34645,
+          "offsetSample": 37793,
+          "meanRms": 55.4156
+        },
+        {
+          "onsetSample": 39935,
+          "offsetSample": 41483,
+          "meanRms": 16.7211
+        }
+      ],
+      "fatigueStatus": "insufficient_active_windows",
+      "fatigueWindows": 2,
+      "mdfSlopeHzPerSec": null,
+      "mdfR2": null,
+      "mdfPValue": null,
+      "mnfSlopeHzPerSec": null,
+      "mnfR2": null,
+      "mnfPValue": null
+    },
+    {
+      "name": "Left Erector spinae longissimus",
+      "dropoutPct": 0,
+      "baselineStartSec": 43.25,
+      "baselineRms": 2.678965,
+      "snrDb": 28.918785,
+      "peakRms": 216.041246,
+      "wholeMdfHz": 75.484719,
+      "wholeMnfHz": 97.673435,
+      "burstCount": 4,
+      "bursts": [
+        {
+          "onsetSample": 9,
+          "offsetSample": 3560,
+          "meanRms": 7.6667
+        },
+        {
+          "onsetSample": 4020,
+          "offsetSample": 8693,
+          "meanRms": 85.1524
+        },
+        {
+          "onsetSample": 8848,
+          "offsetSample": 38056,
+          "meanRms": 74.3283
+        },
+        {
+          "onsetSample": 39907,
+          "offsetSample": 41472,
+          "meanRms": 120.5337
+        }
+      ],
+      "fatigueStatus": "ok",
+      "fatigueWindows": 14,
+      "mdfSlopeHzPerSec": 0.425206,
+      "mdfR2": 0.176514,
+      "mdfPValue": 0.134737,
+      "mnfSlopeHzPerSec": 0.535064,
+      "mnfR2": 0.255556,
+      "mnfPValue": 0.065171
+    },
+    {
+      "name": "Right Erector spinae longissimus",
+      "dropoutPct": 0,
+      "baselineStartSec": 2,
+      "baselineRms": 3.857381,
+      "snrDb": 24.239352,
+      "peakRms": 271.164696,
+      "wholeMdfHz": 80.134906,
+      "wholeMnfHz": 106.665414,
+      "burstCount": 5,
+      "bursts": [
+        {
+          "onsetSample": 29,
+          "offsetSample": 422,
+          "meanRms": 10.9996
+        },
+        {
+          "onsetSample": 4100,
+          "offsetSample": 7907,
+          "meanRms": 70.6924
+        },
+        {
+          "onsetSample": 9466,
+          "offsetSample": 16126,
+          "meanRms": 52.439
+        },
+        {
+          "onsetSample": 16277,
+          "offsetSample": 37908,
+          "meanRms": 59.4706
+        },
+        {
+          "onsetSample": 39904,
+          "offsetSample": 41476,
+          "meanRms": 114.5709
+        }
+      ],
+      "fatigueStatus": "ok",
+      "fatigueWindows": 8,
+      "mdfSlopeHzPerSec": -0.036589,
+      "mdfR2": 0.00047,
+      "mdfPValue": 0.959361,
+      "mnfSlopeHzPerSec": 0.02378,
+      "mnfR2": 0.000287,
+      "mnfPValue": 0.968229
+    },
+    {
+      "name": "Left Biceps femoris caput longus",
+      "dropoutPct": 0,
+      "baselineStartSec": 27,
+      "baselineRms": 2.160809,
+      "snrDb": 33.209986,
+      "peakRms": 362.969347,
+      "wholeMdfHz": 91.592093,
+      "wholeMnfHz": 105.969075,
+      "burstCount": 10,
+      "bursts": [
+        {
+          "onsetSample": 10177,
+          "offsetSample": 10709,
+          "meanRms": 5.3402
+        },
+        {
+          "onsetSample": 11581,
+          "offsetSample": 11949,
+          "meanRms": 5.0935
+        },
+        {
+          "onsetSample": 12312,
+          "offsetSample": 14048,
+          "meanRms": 43.7691
+        },
+        {
+          "onsetSample": 17245,
+          "offsetSample": 17577,
+          "meanRms": 5.4558
+        },
+        {
+          "onsetSample": 17865,
+          "offsetSample": 18225,
+          "meanRms": 6.1115
+        },
+        {
+          "onsetSample": 18438,
+          "offsetSample": 19814,
+          "meanRms": 5.9692
+        },
+        {
+          "onsetSample": 22613,
+          "offsetSample": 26688,
+          "meanRms": 130.4603
+        },
+        {
+          "onsetSample": 28385,
+          "offsetSample": 32372,
+          "meanRms": 108.7009
+        },
+        {
+          "onsetSample": 34626,
+          "offsetSample": 37863,
+          "meanRms": 127.5959
+        },
+        {
+          "onsetSample": 39939,
+          "offsetSample": 41877,
+          "meanRms": 38.2146
+        }
+      ],
+      "fatigueStatus": "insufficient_active_windows",
+      "fatigueWindows": 2,
+      "mdfSlopeHzPerSec": null,
+      "mdfR2": null,
+      "mdfPValue": null,
+      "mnfSlopeHzPerSec": null,
+      "mnfR2": null,
+      "mnfPValue": null
+    },
+    {
+      "name": "Right Biceps femoris caput longus",
+      "dropoutPct": 0,
+      "baselineStartSec": 8.5,
+      "baselineRms": 3.412554,
+      "snrDb": 26.94645,
+      "peakRms": 210.354351,
+      "wholeMdfHz": 91.51294,
+      "wholeMnfHz": 105.623608,
+      "burstCount": 4,
+      "bursts": [
+        {
+          "onsetSample": 4106,
+          "offsetSample": 7596,
+          "meanRms": 111.9671
+        },
+        {
+          "onsetSample": 9563,
+          "offsetSample": 13966,
+          "meanRms": 70.5194
+        },
+        {
+          "onsetSample": 16455,
+          "offsetSample": 19867,
+          "meanRms": 64.1927
+        },
+        {
+          "onsetSample": 40244,
+          "offsetSample": 42901,
+          "meanRms": 17.1679
+        }
+      ],
+      "fatigueStatus": "insufficient_active_windows",
+      "fatigueWindows": 2,
+      "mdfSlopeHzPerSec": null,
+      "mdfR2": null,
+      "mdfPValue": null,
+      "mnfSlopeHzPerSec": null,
+      "mnfR2": null,
+      "mnfPValue": null
+    }
+  ],
+  "example2Channels": [
+    {
+      "name": "biceps_ch4_uV",
+      "dropoutPct": 0,
+      "baselineStartSec": 0.25,
+      "baselineRms": 3.242862,
+      "snrDb": 33.948436,
+      "peakRms": 415.641538,
+      "wholeMdfHz": 63.130238,
+      "wholeMnfHz": 74.27241,
+      "burstCount": 4,
+      "bursts": [
+        {
+          "onsetSample": 2987,
+          "offsetSample": 3350,
+          "meanRms": 25.4847
+        },
+        {
+          "onsetSample": 4134,
+          "offsetSample": 36348,
+          "meanRms": 166.025
+        },
+        {
+          "onsetSample": 36718,
+          "offsetSample": 37449,
+          "meanRms": 13.3143
+        },
+        {
+          "onsetSample": 37709,
+          "offsetSample": 38433,
+          "meanRms": 7.0544
+        }
+      ],
+      "fatigueStatus": "ok",
+      "fatigueWindows": 16,
+      "mdfSlopeHzPerSec": -0.45375,
+      "mdfR2": 0.214115,
+      "mdfPValue": 0.071102,
+      "mnfSlopeHzPerSec": -0.739811,
+      "mnfR2": 0.570425,
+      "mnfPValue": 0.000717
+    },
+    {
+      "name": "biceps_ch5_uV",
+      "dropoutPct": 0,
+      "baselineStartSec": 1.75,
+      "baselineRms": 3.723585,
+      "snrDb": 33.191333,
+      "peakRms": 445.09995,
+      "wholeMdfHz": 51.098065,
+      "wholeMnfHz": 61.891318,
+      "burstCount": 2,
+      "bursts": [
+        {
+          "onsetSample": 2961,
+          "offsetSample": 3550,
+          "meanRms": 34.3763
+        },
+        {
+          "onsetSample": 4036,
+          "offsetSample": 35757,
+          "meanRms": 171.5383
+        }
+      ],
+      "fatigueStatus": "ok",
+      "fatigueWindows": 15,
+      "mdfSlopeHzPerSec": -0.428645,
+      "mdfR2": 0.278045,
+      "mdfPValue": 0.043392,
+      "mnfSlopeHzPerSec": -0.634431,
+      "mnfR2": 0.426584,
+      "mnfPValue": 0.008288
+    }
+  ]
+}

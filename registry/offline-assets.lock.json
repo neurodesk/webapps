@@ -9219,6 +9219,20 @@
       "contentType": "application/octet-stream",
       "kind": "example",
       "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3f834c22121a4620994bd39ced9b932115e5355a/emg-explorer/e83df390-phe-1.csv.gz": {
+      "sha256": "fbca95bdddf6ddabbced2c772c15f213f164edb2773361676e13292b94e785de",
+      "bytes": 890368,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3f834c22121a4620994bd39ced9b932115e5355a/emg-explorer/biceps-pushups-fatigue.csv.gz": {
+      "sha256": "e5539f84e78fa60ab980a549890adc5e7ec16ca9894ae63fb09c22e70817bc06",
+      "bytes": 444754,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
     }
   },
   "apps": {
@@ -12126,6 +12140,10 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3d1865ca1ef936a20f5fd17c26e54680aef867f0/flim-phasor/embryo_tcspc_256.tif",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3d1865ca1ef936a20f5fd17c26e54680aef867f0/flim-phasor/fluorescein_ref_64.tif",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3d1865ca1ef936a20f5fd17c26e54680aef867f0/flim-phasor/cfp_and_cfp_yfp.ref"
+    ],
+    "emg-explorer": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3f834c22121a4620994bd39ced9b932115e5355a/emg-explorer/e83df390-phe-1.csv.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3f834c22121a4620994bd39ced9b932115e5355a/emg-explorer/biceps-pushups-fatigue.csv.gz"
     ]
   }
 }

@@ -2061,6 +2061,24 @@ try {
     await page.locator('#taskSection > summary').tap();
     await expect(page.locator('#intensityMin')).toHaveValue('250');
   });
+  await check('emg-explorer', async (page) => {
+    await expect(page.locator('#statusText')).toHaveText('Drag and drop files', { timeout: 60000 });
+    await expect(page.locator('#technicalLog')).toHaveClass(/collapsed/);
+    await expect(page.locator('#runButton')).toBeDisabled();
+    const advSummary = page.locator('#advancedSettings > summary');
+    await expect(page.locator('#tkeoK')).toBeHidden();
+    await advSummary.tap();
+    await page.locator('#tkeoK').fill('12');
+    await advSummary.tap();
+    await expect(page.locator('#tkeoK')).toBeHidden();
+    await advSummary.tap();
+    await expect(page.locator('#tkeoK')).toHaveValue('12');
+    await page.locator('#lowCutHz').fill('30');
+    await page.locator('#taskSection > summary').tap();
+    await expect(page.locator('#lowCutHz')).toBeHidden();
+    await page.locator('#taskSection > summary').tap();
+    await expect(page.locator('#lowCutHz')).toHaveValue('30');
+  });
 } finally { await browser.close(); await site.close(); }
 if (failures.length) throw new Error(failures.join('\n'));
 requireChecked(checked, selection, 'Interface workflows');
