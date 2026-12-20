@@ -1,0 +1,239 @@
+{
+  "schemaVersion": 2,
+  "app": "flim-phasor",
+  "title": "FLIM Phasor",
+  "description": "Interactive FLIM phasor, IRF calibration, and FRET mapping.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Analyze FLIM",
+      "description": "Compute harmonic FLIM phasor coordinates, IRF reference calibration, apparent phase and modulation lifetimes (tau_phi, tau_m), normal lifetime (tau_N), optional donor-quenching FRET trajectory and efficiency map, and interactive phasor-ROI cursor back-projection.",
+      "mode": "batch",
+      "inputs": {
+        "input": {
+          "source": "files",
+          "type": "file:tiff",
+          "formats": [
+            "tiff",
+            "ref",
+            "r64"
+          ],
+          "description": "TCSPC FLIM decay multi-page TIFF stack (.tif/.tiff) or pre-referenced SimFCS phasor file (.ref/.r64).",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "reference": {
+          "source": "files",
+          "type": "file:tiff",
+          "formats": [
+            "tiff",
+            "csv"
+          ],
+          "description": "Optional paired IRF calibration standard TIFF stack or 1D decay curve (.csv/.tsv) for TCSPC inputs.",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "frequencyMhz": {
+          "type": "number",
+          "default": 80,
+          "minimum": 0.1,
+          "maximum": 1000,
+          "description": "Fundamental laser repetition or modulation frequency in MHz."
+        },
+        "harmonic": {
+          "type": "integer",
+          "default": 1,
+          "enum": [1, 2],
+          "description": "Fourier harmonic order (1 = fundamental, 2 = second harmonic)."
+        },
+        "referenceLifetimeNs": {
+          "type": "number",
+          "default": 4.0,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Known single-exponential lifetime (ns) of the paired IRF reference fluorophore (e.g., Fluorescein = 4.0 ns, or 0 ns for a prompt scatter IRF)."
+        },
+        "intensityMin": {
+          "type": "number",
+          "default": 100,
+          "minimum": 0,
+          "description": "Minimum intensity threshold (photon sum for TCSPC; stored intensity for SimFCS .ref/.r64)."
+        },
+        "intensityMax": {
+          "type": "string",
+          "default": "",
+          "description": "Optional upper intensity threshold (leave blank for unbounded)."
+        },
+        "medianSize": {
+          "type": "integer",
+          "default": 3,
+          "enum": [1, 3, 5],
+          "description": "Spatial kernel size for NaN-aware nearest-edge phasor median smoothing."
+        },
+        "medianRepeat": {
+          "type": "integer",
+          "default": 2,
+          "minimum": 0,
+          "maximum": 4,
+          "description": "Number of spatial median smoothing passes applied before thresholding."
+        },
+        "binWidthNs": {
+          "type": "string",
+          "default": "",
+          "description": "Optional temporal bin width (ns) for period consistency QC check."
+        },
+        "enableFret": {
+          "type": "string",
+          "default": "false",
+          "enum": ["false", "true"],
+          "description": "Enable donor quenching FRET trajectory and pixel-wise FRET efficiency E mapping."
+        },
+        "donorLifetimeNs": {
+          "type": "string",
+          "default": "",
+          "description": "Optional explicit donor lifetime tau_D (ns). Leave blank to project tau_D from (donorG, donorS)."
+        },
+        "donorG": {
+          "type": "number",
+          "default": 0.72,
+          "minimum": -0.5,
+          "maximum": 1.5,
+          "description": "Unquenched donor phasor g coordinate (used when donorLifetimeNs is blank)."
+        },
+        "donorS": {
+          "type": "number",
+          "default": 0.45,
+          "minimum": 0.001,
+          "maximum": 1.0,
+          "description": "Unquenched donor phasor s coordinate (used when donorLifetimeNs is blank)."
+        },
+        "donorFretting": {
+          "type": "number",
+          "default": 1.0,
+          "minimum": 0.01,
+          "maximum": 1.0,
+          "description": "Fraction of donor molecules undergoing FRET (0..1]."
+        },
+        "donorBackground": {
+          "type": "number",
+          "default": 0.1,
+          "minimum": 0,
+          "maximum": 5,
+          "description": "Background photon contribution relative to unquenched donor intensity."
+        },
+        "backgroundG": {
+          "type": "number",
+          "default": 0.6,
+          "minimum": -0.5,
+          "maximum": 1.5,
+          "description": "Background phasor g coordinate for FRET trajectory."
+        },
+        "backgroundS": {
+          "type": "number",
+          "default": 0.41,
+          "minimum": -0.5,
+          "maximum": 1.0,
+          "description": "Background phasor s coordinate for FRET trajectory."
+        },
+        "fretMaxDist": {
+          "type": "number",
+          "default": 0.05,
+          "minimum": 0.001,
+          "maximum": 0.5,
+          "description": "Maximum Euclidean phasor distance to assign nearest-neighbor FRET efficiency E."
+        },
+        "cursor1G": {
+          "type": "number",
+          "default": 0.68,
+          "minimum": -0.5,
+          "maximum": 1.5,
+          "description": "Cursor 1 center g coordinate."
+        },
+        "cursor1S": {
+          "type": "number",
+          "default": 0.31,
+          "minimum": -0.5,
+          "maximum": 1.0,
+          "description": "Cursor 1 center s coordinate."
+        },
+        "cursor1R": {
+          "type": "number",
+          "default": 0.06,
+          "minimum": 0.005,
+          "maximum": 0.5,
+          "description": "Cursor 1 radius in phasor space."
+        },
+        "cursor2G": {
+          "type": "number",
+          "default": 0.78,
+          "minimum": -0.5,
+          "maximum": 1.5,
+          "description": "Cursor 2 center g coordinate."
+        },
+        "cursor2S": {
+          "type": "number",
+          "default": 0.23,
+          "minimum": -0.5,
+          "maximum": 1.0,
+          "description": "Cursor 2 center s coordinate."
+        },
+        "cursor2R": {
+          "type": "number",
+          "default": 0.06,
+          "minimum": 0.005,
+          "maximum": 0.5,
+          "description": "Cursor 2 radius in phasor space."
+        }
+      },
+      "artifacts": {
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "tau_phi": {
+          "type": "neuro:image",
+          "mediaType": "image/tiff",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "tau_mod": {
+          "type": "neuro:image",
+          "mediaType": "image/tiff",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "phasor_gs": {
+          "type": "neuro:image",
+          "mediaType": "image/tiff",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "fret_efficiency": {
+          "type": "neuro:image",
+          "mediaType": "image/tiff",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "cursor_mask": {
+          "type": "neuro:image",
+          "mediaType": "image/tiff",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

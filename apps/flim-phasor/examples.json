@@ -1,0 +1,89 @@
+[
+  {
+    "id": "zebrafish-embryo-tcspc",
+    "label": "Zebrafish embryo TCSPC + Fluorescein IRF (80 MHz, 56 bins)",
+    "description": "3 dpf zebrafish embryo autofluorescence TCSPC stack with paired Fluorescein IRF reference (tau_ref = 4.0 ns, 80 MHz; deterministic 2x2 / 8x8 photon-summed DEFLATE TIFFs from FLUTE, Gottlieb et al., Biol. Imaging 2023, Zenodo 10.5281/zenodo.8046636, CC BY 4.0).",
+    "expectedResult": "53,219 valid pixels (I >= 100); calibrated h1 median g = 0.7138, s = 0.2956, tau_phi = 0.8344 ns, tau_m = 1.6258 ns, tau_N = 1.0285 ns; Cursor 1 (26,367 px, tau_phi = 0.877 ns) vs Cursor 2 (15,203 px, tau_phi = 0.587 ns).",
+    "parameters": {
+      "frequencyMhz": 80,
+      "harmonic": 1,
+      "referenceLifetimeNs": 4.0,
+      "intensityMin": 100,
+      "intensityMax": "",
+      "medianSize": 3,
+      "medianRepeat": 2,
+      "binWidthNs": "",
+      "enableFret": "false",
+      "donorLifetimeNs": "",
+      "donorG": 0.72,
+      "donorS": 0.45,
+      "donorFretting": 1.0,
+      "donorBackground": 0.1,
+      "backgroundG": 0.6,
+      "backgroundS": 0.41,
+      "fretMaxDist": 0.05,
+      "cursor1G": 0.68,
+      "cursor1S": 0.31,
+      "cursor1R": 0.06,
+      "cursor2G": 0.78,
+      "cursor2S": 0.23,
+      "cursor2R": 0.06
+    },
+    "files": [
+      {
+        "role": "input",
+        "name": "embryo_tcspc_256.tif",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3d1865ca1ef936a20f5fd17c26e54680aef867f0/flim-phasor/embryo_tcspc_256.tif",
+        "sha256": "48ff27e4e706977628251c0682c297fa18d2d33c22fc5843070ec6a54d9c8346",
+        "bytes": 1840391
+      },
+      {
+        "role": "reference",
+        "name": "fluorescein_ref_64.tif",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3d1865ca1ef936a20f5fd17c26e54680aef867f0/flim-phasor/fluorescein_ref_64.tif",
+        "sha256": "fce1cc2d58a6a1e4d34683f464f0982516411315c8c5bf9eddf5b2098d25460e",
+        "bytes": 193587
+      }
+    ]
+  },
+  {
+    "id": "cfp-yfp-fret-ref",
+    "label": "Fixed CFP / CFP-YFP FRET (80 MHz SimFCS .ref)",
+    "description": "Fixed cells expressing CFP donor-only and CFP-YFP FRET constructs on a Lambert frequency-domain FLIM system (unmodified CFP and CFP-YFp.ref from Digman & Gratton LFD Workshop, Zenodo 10.5281/zenodo.8411056, CC BY 4.0; analyzed at 80 MHz per PhasorPy FRET tutorial, with frequency-invariant FRET efficiency E).",
+    "expectedResult": "4,094 valid pixels (I >= 9000, 4,087 mapped to FRET trajectory); median FRET E = 20.5% (IQR 4.5-24.1%); separates donor-only Cursor 1 (1,421 px, E = 2.9%) from FRET-positive Cursor 2 (2,567 px, E = 23.3%).",
+    "parameters": {
+      "frequencyMhz": 80,
+      "harmonic": 1,
+      "referenceLifetimeNs": 4.0,
+      "intensityMin": 9000,
+      "intensityMax": "",
+      "medianSize": 3,
+      "medianRepeat": 2,
+      "binWidthNs": "",
+      "enableFret": "true",
+      "donorLifetimeNs": "",
+      "donorG": 0.72,
+      "donorS": 0.45,
+      "donorFretting": 1.0,
+      "donorBackground": 0.1,
+      "backgroundG": 0.6,
+      "backgroundS": 0.41,
+      "fretMaxDist": 0.05,
+      "cursor1G": 0.72,
+      "cursor1S": 0.44,
+      "cursor1R": 0.04,
+      "cursor2G": 0.79,
+      "cursor2S": 0.39,
+      "cursor2R": 0.04
+    },
+    "files": [
+      {
+        "role": "input",
+        "name": "cfp_and_cfp_yfp.ref",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3d1865ca1ef936a20f5fd17c26e54680aef867f0/flim-phasor/cfp_and_cfp_yfp.ref",
+        "sha256": "f4f494d5e71836aeacfa8796dcf9b92bbc0f62b8176d6c10d5ab9ce202313257",
+        "bytes": 1310720
+      }
+    ]
+  }
+]

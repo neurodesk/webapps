@@ -2115,6 +2115,22 @@ importers:
         specifier: ^5.0.0
         version: 5.4.21(@types/node@24.13.3)(lightningcss@1.32.0)
 
+  apps/flim-phasor:
+    dependencies:
+      '@neurodesk/flim-phasor':
+        specifier: workspace:*
+        version: link:../../packages/flim-phasor
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.0.0
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
   apps/fnirs-explorer:
     dependencies:
       '@neurodesk/fnirs-explorer':
@@ -6025,6 +6041,8 @@ importers:
       '@fireants/fireants':
         specifier: 0.1.20260913
         version: 0.1.20260913
+
+  packages/flim-phasor: {}
 
   packages/fnirs-explorer:
     dependencies:

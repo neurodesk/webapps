@@ -9198,6 +9198,27 @@
       "contentType": "application/octet-stream",
       "kind": "example",
       "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3d1865ca1ef936a20f5fd17c26e54680aef867f0/flim-phasor/embryo_tcspc_256.tif": {
+      "sha256": "48ff27e4e706977628251c0682c297fa18d2d33c22fc5843070ec6a54d9c8346",
+      "bytes": 1840391,
+      "contentType": "image/tiff",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3d1865ca1ef936a20f5fd17c26e54680aef867f0/flim-phasor/fluorescein_ref_64.tif": {
+      "sha256": "fce1cc2d58a6a1e4d34683f464f0982516411315c8c5bf9eddf5b2098d25460e",
+      "bytes": 193587,
+      "contentType": "image/tiff",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3d1865ca1ef936a20f5fd17c26e54680aef867f0/flim-phasor/cfp_and_cfp_yfp.ref": {
+      "sha256": "f4f494d5e71836aeacfa8796dcf9b92bbc0f62b8176d6c10d5ab9ce202313257",
+      "bytes": 1310720,
+      "contentType": "application/octet-stream",
+      "kind": "example",
+      "dependencies": []
     }
   },
   "apps": {
@@ -12100,6 +12121,11 @@
     "omop-dose-profiler": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bfc6742372b707ed1edd59dd03dc1394cbf75c9f/omop/clinical-examples-v1/mimic_iv_demo_ehr_tables.zip",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip"
+    ],
+    "flim-phasor": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3d1865ca1ef936a20f5fd17c26e54680aef867f0/flim-phasor/embryo_tcspc_256.tif",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3d1865ca1ef936a20f5fd17c26e54680aef867f0/flim-phasor/fluorescein_ref_64.tif",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3d1865ca1ef936a20f5fd17c26e54680aef867f0/flim-phasor/cfp_and_cfp_yfp.ref"
     ]
   }
 }

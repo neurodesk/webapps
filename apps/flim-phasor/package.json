@@ -1,0 +1,23 @@
+{
+  "name": "flim-phasor",
+  "version": "0.1.20261220",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node ../../scripts/theme-app-dist.mjs --app flim-phasor",
+    "preview": "vite preview",
+    "lint": "node ../../scripts/lint.mjs --workspace",
+    "test": "pnpm --filter @neurodesk/flim-phasor test && node --test test/*.test.mjs",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "@neurodesk/flim-phasor": "workspace:*",
+    "@neurodesk/webapp-components": "workspace:*"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.59.1",
+    "vite": "^6.0.0"
+  }
+}

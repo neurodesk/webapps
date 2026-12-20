@@ -2037,6 +2037,24 @@ try {
     await page.locator('#taskSection > summary').tap();
     await expect(page.locator('#bleachDelaySec')).toHaveValue('0.25');
   });
+  await check('flim-phasor', async (page) => {
+    await expect(page.locator('#statusText')).toHaveText('Drag and drop files', { timeout: 60000 });
+    await expect(page.locator('#technicalLog')).toHaveClass(/collapsed/);
+    await expect(page.locator('#runButton')).toBeDisabled();
+    const fretSummary = page.locator('#fretSettings > summary');
+    await expect(page.locator('#enableFret')).toBeHidden();
+    await fretSummary.tap();
+    await page.locator('#enableFret').selectOption('true');
+    await fretSummary.tap();
+    await expect(page.locator('#enableFret')).toBeHidden();
+    await fretSummary.tap();
+    await expect(page.locator('#enableFret')).toHaveValue('true');
+    await page.locator('#intensityMin').fill('250');
+    await page.locator('#taskSection > summary').tap();
+    await expect(page.locator('#intensityMin')).toBeHidden();
+    await page.locator('#taskSection > summary').tap();
+    await expect(page.locator('#intensityMin')).toHaveValue('250');
+  });
 } finally { await browser.close(); await site.close(); }
 if (failures.length) throw new Error(failures.join('\n'));
 requireChecked(checked, selection, 'Interface workflows');

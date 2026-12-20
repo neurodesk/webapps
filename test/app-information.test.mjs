@@ -762,6 +762,18 @@ const REQUIRED_METHODS = {
     '10.5281/zenodo.11089141',
     '10.5281/zenodo.19225325',
   ],
+  'flim-phasor': [
+    '10.1529/biophysj.107.120154',
+    '10.1038/s41596-018-0026-5',
+    '10.1146/annurev-biophys-062920-063631',
+    '10.1002/jemt.21054',
+    '10.1088/2050-6120/aa72ab',
+    '10.1021/j150608a006',
+    '10.1080/05704928408081716',
+    '10.1017/S2633903X23000211',
+    '10.5281/zenodo.8046636',
+    '10.5281/zenodo.8411056',
+  ],
 };
 
 test('every registered app has app information with packages and cited methods', () => {
