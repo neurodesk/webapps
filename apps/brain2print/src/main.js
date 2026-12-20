@@ -114,8 +114,10 @@ async function loadImage(file, signal) {
   if (busy) return
   busy = true
   buttons()
+  progressBar.stopTimer(true)
+  progressBar.setIndeterminate(`Loading ${file.name}…`)
+  log.log(`Loading ${file.name}…`, 'info')
   try {
-    status(`Loading ${file.name}…`)
     source = null
     segmentation = null
     $('outputSection').open = false
@@ -130,6 +132,8 @@ async function loadImage(file, signal) {
   } catch (error) {
     status(error instanceof Error ? error.message : String(error), true)
   } finally {
+    progressBar.stopTimer(true)
+    progressBar.setProgress(0)
     busy = false
     buttons()
   }
@@ -141,8 +145,10 @@ async function chooseFiles(files) {
   exampleControl.cancel()
   busy = true
   buttons()
+  progressBar.stopTimer(true)
+  progressBar.setIndeterminate('Reading image files…')
+  log.log('Reading image files…', 'info')
   try {
-    status('Reading image files…')
     const converted = await readImageFiles(files, { directVolume })
     if (!converted.length) throw new Error('Choose a NIfTI image or a complete DICOM series.')
     series = converted
@@ -151,6 +157,8 @@ async function chooseFiles(files) {
   } catch (error) {
     return status(error instanceof Error ? error.message : String(error), true)
   } finally {
+    progressBar.stopTimer(true)
+    progressBar.setProgress(0)
     busy = false
     buttons()
   }
@@ -209,7 +217,8 @@ async function segment({ signal, progress = () => {}, backend = 'auto' } = {}) {
     return { file: overlay, type: result.type, provenance: result.provenance }
   } catch (error) {
     if (runSignal.aborted) {
-      progressBar.end('Cancelled')
+      await dropOverlays().catch(() => {})
+      progressBar.end('Cancelled', { success: false })
       log.log('Cancelled', 'info')
     } else {
       progressBar.stopTimer(true)
@@ -258,7 +267,8 @@ async function mesh({ signal, progress = () => {} } = {}) {
   } catch (error) {
     niimath.dispose('mesh failed')
     if (runSignal.aborted) {
-      progressBar.end('Cancelled')
+      await clearMeshes().catch(() => {})
+      progressBar.end('Cancelled', { success: false })
       log.log('Cancelled', 'info')
     } else {
       progressBar.stopTimer(true)

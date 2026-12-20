@@ -111,6 +111,10 @@ function finish(message, success = false) {
 function fail(message, error = true) {
   const { reject } = active;
   finish(message);
+  if (dataset && !outputs) {
+    $("emptyState").textContent = `${dataset.length} files (sub-${label}) loaded. Click Run fastprep to generate the report.`;
+    $("emptyState").hidden = false;
+  }
   status(message, error);
   reject(new Error(message));
 }
@@ -121,6 +125,10 @@ function run(signal) {
     if (!dataset) return reject(new Error("Load a BIDS dataset first."));
     if (active) return reject(new Error("fastprep is already running."));
     $("runButton").disabled = true;
+    if (!outputs) {
+      $("emptyState").textContent = "Running fastprep…";
+      $("emptyState").hidden = false;
+    }
     progress.begin("Preprocessing…");
     const worker = new Worker(new URL("./pipeline-worker.js", import.meta.url), { type: "module" });
     const current = { worker, reject, cleanup: () => signal?.removeEventListener("abort", abort) };
