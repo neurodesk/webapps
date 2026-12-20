@@ -29,7 +29,7 @@ const workspace = mountImagingWorkspace({
   subtitle: "fMRI preprocessing in your browser",
   controlsContract: { privacy: "#privacyBtn" },
 });
-$("viewer").prepend(createViewerToolbar({ window: false, overlay: false, colormap: false, download: false, screenshot: false }));
+$("viewer").prepend(createViewerToolbar({ views: [], deferUntilImage: true, window: false, overlay: false, colormap: false, download: false, screenshot: false }));
 const log = createConsole({ id: "technicalLog", resizable: true });
 $("viewer").append(log);
 const progress = new ProgressManager();
@@ -92,7 +92,9 @@ function setDataset(files) {
   $("fileInfo").hidden = false;
   $("fileInfo").textContent = `${files.length} files · ${[...subjects].join(", ")}`;
   $("dropZone").classList.add("has-files");
-  $("emptyState").hidden = true;
+  $("gl1").hidden = false;
+  $("emptyState").textContent = `${files.length} files (${[...subjects].join(", ")}) loaded. Click Run fastprep to generate the report.`;
+  $("emptyState").hidden = false;
   $("runButton").disabled = false;
   status(subjects.size > 1 ? "Several subjects: only the first is processed here." : "Dataset loaded");
   $("imageInput").dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files } }));

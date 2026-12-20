@@ -8,7 +8,7 @@
   <body>
     <header id="controls">
       <details class="nd-sidebar-section" open>
-        <summary class="nd-section-title">1. Input image</summary>
+        <summary class="nd-section-title">Input image</summary>
         <div class="nd-section-content">
           <label class="nd-file" id="dropZone">
             <input id="imageInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose NIfTI or DICOM files" />
@@ -24,9 +24,8 @@
       </details>
 
       <details class="nd-sidebar-section" open>
-        <summary class="nd-section-title">2. Create mesh</summary>
+        <summary class="nd-section-title">Create mesh</summary>
         <div class="nd-section-content">
-          <p class="nd-hint">MindGrab segments the scan locally, then niimath makes a printable mesh.</p>
           <div class="nd-field">
             <label for="modelSelect">Segmentation model</label>
             <select id="modelSelect">
@@ -54,7 +53,7 @@
       </details>
 
       <details class="nd-sidebar-section" id="outputSection">
-        <summary class="nd-section-title">3. Download</summary>
+        <summary class="nd-section-title">Download</summary>
         <div class="nd-section-content">
           <div class="nd-field">
             <label for="format">Format</label>
@@ -83,7 +82,9 @@
     <footer id="status">
       <span class="nd-status-label">Status</span>
       <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
       <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
     </footer>
 
     <template id="aboutContent">

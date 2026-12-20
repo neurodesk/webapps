@@ -689,7 +689,7 @@ export function extractOrthoSlice(vol, plane, index) {
         out[dstRow + i] = d[base + srcRow + i];
       }
     }
-    return { width: nx, height: ny, index: k, spacingX: vol.spacing[0], spacingY: vol.spacing[1], data: out };
+    return { width: nx, height: ny, depth: nz, index: k, spacingX: vol.spacing[0], spacingY: vol.spacing[1], data: out };
   }
   if (plane === 'coronal') {
     const j = Math.max(0, Math.min(ny - 1, Math.round(index)));
@@ -702,7 +702,7 @@ export function extractOrthoSlice(vol, plane, index) {
         out[dstRow + i] = d[srcZ + i];
       }
     }
-    return { width: nx, height: nz, index: j, spacingX: vol.spacing[0], spacingY: vol.spacing[2], data: out };
+    return { width: nx, height: nz, depth: ny, index: j, spacingX: vol.spacing[0], spacingY: vol.spacing[2], data: out };
   }
   // sagittal
   const i = Math.max(0, Math.min(nx - 1, Math.round(index)));
@@ -714,7 +714,7 @@ export function extractOrthoSlice(vol, plane, index) {
       out[dstRow + j] = d[srcZ + j * nx + i];
     }
   }
-  return { width: ny, height: nz, index: i, spacingX: vol.spacing[1], spacingY: vol.spacing[2], data: out };
+  return { width: ny, height: nz, depth: nx, index: i, spacingX: vol.spacing[1], spacingY: vol.spacing[2], data: out };
 }
 
 /**

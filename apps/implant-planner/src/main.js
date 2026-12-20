@@ -794,7 +794,7 @@ async function loadFiles(
 // ---------------------------------------------------------------------------------------------
 // Plan evaluation in Web Worker
 
-async function evaluatePlan(signal, rawSettings = formValues()) {
+async function evaluatePlan(signal, rawSettings = formValues(), { automated = false } = {}) {
   if (!input) throw new Error("Load a 3D CBCT NIfTI volume or DICOM series before evaluating an implant plan.");
   const settings = readSettings(rawSettings);
   applyToothLandmarkPolicy(settings.toothFdi);
@@ -810,7 +810,9 @@ async function evaluatePlan(signal, rawSettings = formValues()) {
   }
   if (!crestMm) {
     throw new Error(
-      "Alveolar crest entry landmark is required. Click the CBCT viewer to place the crest entry point (or supply crestMmJson).",
+      automated
+        ? "Alveolar crest entry landmark is required. Click the CBCT viewer to place the crest entry point (or supply crestMmJson)."
+        : "Alveolar crest entry landmark is required. Click the CBCT viewer to place the crest entry point.",
     );
   }
 
@@ -1103,7 +1105,7 @@ registerAppAutomation({
       applyFormSettings(settings);
       rebuildPreviewGeometry();
       renderViewer();
-      return evaluatePlan(signal, rawMerged);
+      return evaluatePlan(signal, rawMerged, { automated: true });
     },
   },
 });
