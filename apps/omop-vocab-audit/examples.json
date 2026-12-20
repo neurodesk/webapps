@@ -1,0 +1,48 @@
+[
+  {
+    "id": "eunomia-gibleed-vocab-audit",
+    "label": "OHDSI Eunomia GiBleed · CDM v5.3 vocabulary audit",
+    "description": "Audits all 335,242 clinical rows across populated domain tables in OHDSI EunomiaDatasets GiBleed (Apache-2.0) against its loaded Athena vocabulary tables.",
+    "expectedResult": "Audits 335,242 clinical rows (99.87% standard and domain-valid) and flags 443 unmapped condition_era concept_id = 0 records across 418 persons.",
+    "license": "Apache-2.0",
+    "automation": {
+      "parameters": {
+        "focusTable": "all",
+        "includeUnmapped": true,
+        "minCellCount": 5
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "GiBleed_5.3.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852
+      }
+    ]
+  },
+  {
+    "id": "darwin-breast-cancer-vocab-audit",
+    "label": "DARWIN-EU Synthea Breast Cancer · Oncology CDM audit",
+    "description": "Audits 18,723 clinical rows across oncology condition, drug, procedure and measurement tables in DARWIN-EU CDMConnector synthea-breast_cancer-10k (Apache-2.0).",
+    "expectedResult": "Confirms 100.00% of 18,723 clinical rows across 278 breast cancer patients use active standard domain-aligned concepts.",
+    "license": "Apache-2.0",
+    "automation": {
+      "parameters": {
+        "focusTable": "all",
+        "includeUnmapped": true,
+        "minCellCount": 5
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "synthea_breast_cancer_omop.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e3f36e611007d458578f0a583e1376beabb2784e/omop/clinical-examples-v3/synthea_breast_cancer_omop.zip",
+        "sha256": "4da903d5ad3ad165c9308bb4a27617709b1a5bffec5e0841c9672cb74d4e4e4a",
+        "bytes": 297063
+      }
+    ]
+  }
+]

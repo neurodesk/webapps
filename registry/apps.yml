@@ -6852,6 +6852,114 @@ apps:
       shared_runtime: false
       browser_test: true
       release: false
+  - id: omop-vocab-audit
+    path: omop-vocab-audit
+    catalog: omop
+    title: Vocabulary Upgrade Auditor
+    description: Audit OMOP clinical concepts against loaded vocabularies.
+    categories: [etl-vocabulary]
+    keywords: [OMOP, vocabulary, Athena, deprecated, non-standard, domain mismatch, Maps to, concept set, OHDSI]
+    anatomy: [any]
+    modalities: [clinical-ehr, tabular]
+    inputs: [omop-cdm, zip, csv, tsv, parquet, json]
+    result_inputs: [zip]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: omop-cohort-overlap
+    path: omop-cohort-overlap
+    catalog: omop
+    title: Cohort Overlap & Attrition
+    description: Compare 2–6 cohorts with UpSet regions and attrition.
+    categories: [cohort-phenotyping]
+    keywords: [OMOP, cohort, overlap, UpSet, Jaccard, intersection, attrition, phenotyping, OHDSI]
+    anatomy: [any]
+    modalities: [clinical-ehr, tabular]
+    inputs: [omop-cdm, zip, csv, tsv, parquet]
+    result_inputs: [zip, csv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: omop-network-aggregator
+    path: omop-network-aggregator
+    catalog: omop
+    title: Network Results Aggregator
+    description: Pool multi-site OHDSI effects, rates and Table 1 summaries.
+    categories: [clinical-analytics]
+    keywords: [OMOP, network study, federated, meta-analysis, DerSimonian-Laird, prediction interval, LOSO, incidence rate, Table 1, OHDSI]
+    anatomy: [any]
+    modalities: [clinical-ehr, tabular]
+    inputs: [omop-cdm, zip, csv, tsv, parquet]
+    result_inputs: [zip, csv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: omop-dose-profiler
+    path: omop-dose-profiler
+    catalog: omop
+    title: Dose & Exposure Intensity
+    description: Profile OMOP daily doses, cumulative exposure and eras.
+    categories: [clinical-analytics]
+    keywords: [OMOP, dose, drug_strength, dose_era, RxNorm, prescriptions, daily dose, cumulative dose, pharmacoepidemiology, OHDSI]
+    anatomy: [any]
+    modalities: [clinical-ehr, tabular]
+    inputs: [omop-cdm, zip, csv, tsv, parquet]
+    result_inputs: [zip, csv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
   - id: b1-b0-mapping
     path: b1-b0-mapping
     catalog: neuro

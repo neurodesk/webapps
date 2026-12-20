@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Vocabulary Upgrade Auditor — SciGet</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">OMOP CDM &amp; Concept Set</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file">
+            <input type="file" id="datasetInput" data-neurodesk-input="dataset" multiple accept=".zip,.csv,.tsv,.parquet,.gz,.json" aria-label="Choose OMOP bundle or Concept Set JSON" />
+            <span>Choose OMOP ZIP, tables or JSON</span>
+          </label>
+          <p class="nd-file-info" id="fileInfo" hidden></p>
+          <p class="nd-hint">OMOP archive with concept tables, plus optional ATLAS Concept Set JSON.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Audit scope</summary>
+        <div class="nd-section-content">
+          <label class="nd-field" for="focusTable">
+            <span>Clinical table</span>
+            <select id="focusTable">
+              <option value="all" selected>All clinical tables</option>
+              <option value="condition_occurrence">condition_occurrence</option>
+              <option value="drug_exposure">drug_exposure</option>
+              <option value="procedure_occurrence">procedure_occurrence</option>
+              <option value="measurement">measurement</option>
+              <option value="observation">observation</option>
+              <option value="visit_occurrence">visit_occurrence</option>
+              <option value="device_exposure">device_exposure</option>
+              <option value="drug_era">drug_era</option>
+              <option value="condition_era">condition_era</option>
+            </select>
+          </label>
+          <details class="nd-sidebar-section">
+            <summary class="nd-section-title">Suppression &amp; filters</summary>
+            <div class="nd-section-content">
+              <label class="nd-checkbox" for="includeUnmapped">
+                <input id="includeUnmapped" type="checkbox" checked />
+                <span>Include unmapped (concept_id = 0)</span>
+              </label>
+              <label class="nd-field" for="minCellCount">
+                <span>Small-cell suppression threshold</span>
+                <input id="minCellCount" type="number" min="0" max="100" step="1" value="5" />
+              </label>
+            </div>
+          </details>
+          <button class="nd-btn nd-btn-primary" id="runButton" type="button" disabled>Audit vocabulary</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <p class="nd-viewer-empty" id="emptyState">Drop an OMOP CDM archive or Concept Set JSON here, or choose an example to audit deprecated, non-standard and domain-mismatched concepts.</p>
+        <section class="nd-viewer-report" id="report" aria-label="Vocabulary Upgrade Auditor workspace" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span class="nd-viewer-info-primary" id="viewerInfo"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+    <template id="privacyContent">
+      <p>Vocabulary upgrade audits and replacement lookups run strictly inside your browser. Clinical record and person counts are aggregated with coupled complementary small-cell suppression; no patient identifiers are exported.</p>
+    </template>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

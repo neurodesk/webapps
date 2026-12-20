@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 2,
+  "app": "omop-vocab-audit",
+  "title": "Vocabulary Upgrade Auditor",
+  "description": "Audit OMOP clinical tables for deprecated or misdomain concepts.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Audit OMOP clinical concepts and Concept Set JSON against vocabulary tables",
+      "description": "Flags deprecated, non-standard, domain-mismatched, missing and unmapped concepts, resolves Maps to / Concept replaced by chains, and outputs replacement mappings.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:dataset",
+          "formats": [
+            "zip",
+            "csv",
+            "tsv",
+            "parquet",
+            "json"
+          ],
+          "description": "OMOP CDM archive with clinical and concept tables, plus optional ATLAS Concept Set or Circe JSON.",
+          "minimum": 1,
+          "maximum": 64
+        }
+      },
+      "parameters": {
+        "focusTable": {
+          "type": "string",
+          "default": "all",
+          "enum": [
+            "all",
+            "condition_occurrence",
+            "drug_exposure",
+            "procedure_occurrence",
+            "measurement",
+            "observation",
+            "visit_occurrence",
+            "device_exposure",
+            "drug_era",
+            "condition_era"
+          ],
+          "description": "Clinical table to audit (or all populated clinical tables)."
+        },
+        "includeUnmapped": {
+          "type": "boolean",
+          "default": true,
+          "description": "Flag unmapped concept_id = 0 clinical rows."
+        },
+        "minCellCount": {
+          "type": "integer",
+          "default": 5,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Small-cell suppression threshold for affected row and person counts."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "remapCsv": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "upgradedJson": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

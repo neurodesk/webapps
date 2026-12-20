@@ -137,7 +137,7 @@ function summarizeImportedDiagnostics(tables, minCellCount) {
         cId >= 0 ? (r[cId] ?? '—') : '—',
         `${age >= 0 ? (r[age] ?? 'All ages') : 'All ages'} · ${gen >= 0 ? (r[gen] ?? 'All sex') : 'All sex'}`,
         formatImportedCount(nCases, minCellCount),
-        rateSuppressed ? '—' : (Number.isFinite(nPy) ? Number(nPy.toFixed(1)) : '—'),
+        rateSuppressed ? '—' : (Number.isFinite(nPy) ? nPy.toFixed(1) : '—'),
         rateSuppressed ? '—' : (ir >= 0 ? (r[ir] ?? '—') : '—'),
       ]);
     }

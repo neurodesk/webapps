@@ -554,6 +554,30 @@ export function runOncologyEpisodes(bundle, params = {}) {
     epPart = suppressPartition(partCounts, minCellCount, personPart.supIdx);
     personPart = suppressPartition(personCounts, minCellCount, epPart.supIdx);
   }
+  // Enforce per-line complementary protection so an algorithm-aware attacker combining
+  // suppressPartition selection order with cross-line inequalities (2L <= 1L) cannot pin
+  // a lone suppressed row inside any line bucket.
+  const lineForced = new Set(epPart.supIdx);
+  if (minCellCount > 0 && lineForced.size > 0) {
+    const byLine = new Map();
+    topGroups.forEach((g, idx) => {
+      if (!byLine.has(g.lineLabel)) byLine.set(g.lineLabel, []);
+      byLine.get(g.lineLabel).push(idx);
+    });
+    for (const idxs of byLine.values()) {
+      const hiddenInLine = idxs.filter(idx => lineForced.has(idx));
+      if (hiddenInLine.length === 1 && idxs.length >= 2) {
+        const companion = idxs
+          .filter(idx => !lineForced.has(idx))
+          .sort((a, b) => partCounts[a] - partCounts[b] || a - b)[0];
+        if (companion !== undefined) lineForced.add(companion);
+      }
+    }
+    if (lineForced.size > epPart.supIdx.size) {
+      epPart = suppressPartition(partCounts, minCellCount, lineForced);
+      personPart = suppressPartition(personCounts, minCellCount, epPart.supIdx);
+    }
+  }
   const supIdx = epPart.supIdx;
 
   // Also protect per-line partition so line subtotals cannot reveal a hidden regimen within a line

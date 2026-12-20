@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 2,
+  "app": "omop-cohort-overlap",
+  "title": "Cohort Overlap & Attrition",
+  "description": "Compare 2–6 cohorts with UpSet regions, Jaccard and attrition.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Compute multi-cohort UpSet exclusive intersections, pairwise overlap and attrition",
+      "description": "Compares 2 to 6 OMOP cohorts from cohort.csv or concept specifications, producing exact UpSet regions, pairwise Jaccard/overlap matrices and baseline attrition with linear-constraint privacy checks.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:dataset",
+          "formats": [
+            "zip",
+            "csv",
+            "tsv",
+            "parquet"
+          ],
+          "description": "OMOP CDM archive or multi-cohort cohort.csv table.",
+          "minimum": 1,
+          "maximum": 64
+        }
+      },
+      "parameters": {
+        "cohortSpecs": {
+          "type": "string",
+          "default": "Celecoxib=1118084; Diclofenac=1124300; GI Bleed=192671",
+          "description": "Semicolon-separated Name=concept_id specifications (leave blank for cohort.csv or auto top concepts)."
+        },
+        "sourceMode": {
+          "type": "string",
+          "default": "auto",
+          "enum": [
+            "auto",
+            "concept_specs",
+            "cohort_table"
+          ],
+          "description": "How cohorts are resolved from the loaded dataset."
+        },
+        "includeDescendants": {
+          "type": "boolean",
+          "default": true,
+          "description": "Expand seed concepts via concept_ancestor."
+        },
+        "requireObservationPeriod": {
+          "type": "boolean",
+          "default": true,
+          "description": "Require cohort index date to fall inside an observation_period."
+        },
+        "minCellCount": {
+          "type": "integer",
+          "default": 5,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Small-cell suppression threshold for UpSet regions, totals and pairwise overlaps."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "pairwiseCsv": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "attritionCsv": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

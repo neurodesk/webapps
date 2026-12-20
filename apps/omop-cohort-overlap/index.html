@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Cohort Overlap &amp; Attrition — SciGet</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">OMOP CDM or Cohort table</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file">
+            <input type="file" id="datasetInput" data-neurodesk-input="dataset" multiple accept=".zip,.csv,.tsv,.parquet,.gz" aria-label="Choose OMOP bundle or cohort CSV" />
+            <span>Choose OMOP ZIP or cohort tables</span>
+          </label>
+          <p class="nd-file-info" id="fileInfo" hidden></p>
+          <p class="nd-hint">OMOP CDM archive or multi-cohort cohort.csv (2–6 cohorts).</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Cohort definitions</summary>
+        <div class="nd-section-content">
+          <label class="nd-field" for="cohortSpecs">
+            <span>Cohorts (Name=concept_ids; blank = auto)</span>
+            <input id="cohortSpecs" type="text" value="Celecoxib=1118084; Diclofenac=1124300; GI Bleed=192671" placeholder="Leave blank for cohort.csv or auto" />
+          </label>
+          <label class="nd-field" for="sourceMode">
+            <span>Source mode</span>
+            <select id="sourceMode">
+              <option value="auto" selected>Auto (specs, cohort table, or top concepts)</option>
+              <option value="concept_specs">Concept specifications</option>
+              <option value="cohort_table">Multi-cohort cohort.csv</option>
+            </select>
+          </label>
+          <details class="nd-sidebar-section">
+            <summary class="nd-section-title">Attrition &amp; suppression</summary>
+            <div class="nd-section-content">
+              <label class="nd-checkbox" for="includeDescendants">
+                <input id="includeDescendants" type="checkbox" checked />
+                <span>Include vocabulary descendants</span>
+              </label>
+              <label class="nd-checkbox" for="requireObservationPeriod">
+                <input id="requireObservationPeriod" type="checkbox" checked />
+                <span>Require index inside observation period</span>
+              </label>
+              <label class="nd-field" for="minCellCount">
+                <span>Small-cell suppression threshold</span>
+                <input id="minCellCount" type="number" min="0" max="100" step="1" value="5" />
+              </label>
+            </div>
+          </details>
+          <button class="nd-btn nd-btn-primary" id="runButton" type="button" disabled>Compare cohorts</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <p class="nd-viewer-empty" id="emptyState">Drop an OMOP CDM archive or cohort.csv here, or choose an example to compute exclusive UpSet intersections, Jaccard overlap and cohort attrition.</p>
+        <section class="nd-viewer-report" id="report" aria-label="Cohort Overlap Comparator workspace" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span class="nd-viewer-info-primary" id="viewerInfo"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+    <template id="privacyContent">
+      <p>Cohort overlap, UpSet intersections and attrition calculations run strictly inside your browser. Rare exclusive regions are rolled up anonymously and checked via linear-constraint elimination so hidden counts cannot be solved from totals or pairwise overlaps.</p>
+    </template>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

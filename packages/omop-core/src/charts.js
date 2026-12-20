@@ -581,6 +581,138 @@ function drawStepCurves(canvas, plot, palette) {
   setCanvasHitRegions(canvas, { regions });
 }
 
+function drawRocCalibration(canvas, plot, palette) {
+  const { ctx, width, height } = setupCanvas(canvas, 320);
+  const rocPts = plot.rocPoints ?? [];
+  const calPts = plot.calibrationPoints ?? [];
+  const padTop = 44;
+  const padBottom = 40;
+  const padLeft = 48;
+  const padRight = 20;
+  const gap = 36;
+  const panelW = Math.max(120, Math.floor((width - padLeft - padRight - gap) / 2));
+  const panelH = Math.max(120, height - padTop - padBottom);
+  const leftX0 = padLeft;
+  const rightX0 = padLeft + panelW + gap;
+
+  ctx.fillStyle = palette.surface;
+  ctx.fillRect(0, 0, width, height);
+  ctx.fillStyle = palette.text;
+  ctx.font = '600 13px system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText(plot.title ?? 'Discrimination (ROC) & Calibration', 14, 20);
+
+  const regions = [];
+  const drawAxes = (x0, subtitle, xLbl, yLbl, maxAxis = 1) => {
+    ctx.fillStyle = palette.textMuted;
+    ctx.font = '600 11px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(subtitle, x0, 36);
+
+    ctx.strokeStyle = palette.border;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x0, padTop, panelW, panelH);
+
+    // 45-degree reference diagonal
+    ctx.save();
+    ctx.strokeStyle = palette.textDim;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(x0, padTop + panelH);
+    ctx.lineTo(x0 + panelW, padTop);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.font = '10px system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = palette.textDim;
+    for (let i = 0; i <= 4; i += 1) {
+      const frac = i / 4;
+      const v = maxAxis * frac;
+      const lbl = maxAxis === 1 ? v.toFixed(2).replace(/\.00$/, '') : `${Math.round(v)}%`;
+      const x = x0 + frac * panelW;
+      const y = padTop + (1 - frac) * panelH;
+      ctx.textAlign = 'center';
+      ctx.fillText(lbl, x, padTop + panelH + 14);
+      ctx.textAlign = 'right';
+      ctx.fillText(lbl, x0 - 6, y + 3);
+    }
+    ctx.textAlign = 'center';
+    ctx.fillStyle = palette.textMuted;
+    ctx.fillText(xLbl, x0 + panelW / 2, height - 6);
+    ctx.save();
+    ctx.translate(x0 - 34, padTop + panelH / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillText(yLbl, 0, 0);
+    ctx.restore();
+  };
+
+  // Left panel: ROC curve
+  drawAxes(leftX0, plot.rocSubtitle ?? 'Held-out ROC Curve', '1 − Specificity (FPR)', 'Sensitivity (TPR)', 1);
+  if (rocPts.length) {
+    ctx.save();
+    ctx.strokeStyle = palette.primary;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    rocPts.forEach((p, idx) => {
+      const x = leftX0 + Math.max(0, Math.min(1, p.fpr)) * panelW;
+      const y = padTop + (1 - Math.max(0, Math.min(1, p.tpr))) * panelH;
+      if (idx === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+    ctx.restore();
+
+    const step = Math.max(1, Math.floor(rocPts.length / 20));
+    for (let i = 0; i < rocPts.length; i += step) {
+      const p = rocPts[i];
+      regions.push({
+        kind: 'point',
+        x: leftX0 + p.fpr * panelW,
+        y: padTop + (1 - p.tpr) * panelH,
+        r: 7,
+        label: `ROC · FPR ${(p.fpr * 100).toFixed(1)}%, TPR ${(p.tpr * 100).toFixed(1)}%`,
+      });
+    }
+  }
+
+  // Right panel: Calibration plot
+  const rawMaxPct = Math.max(10, ...calPts.flatMap(p => [p.predPct, p.obsPct]));
+  const maxCalPct = Math.min(100, Math.ceil(rawMaxPct / 10) * 10);
+  drawAxes(rightX0, plot.calSubtitle ?? 'Calibration (Deciles)', 'Mean Predicted Risk (%)', 'Observed Risk (%)', maxCalPct);
+  if (calPts.length) {
+    ctx.save();
+    ctx.strokeStyle = palette.sigUp;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    calPts.forEach((p, idx) => {
+      const x = rightX0 + Math.max(0, Math.min(1, p.predPct / maxCalPct)) * panelW;
+      const y = padTop + (1 - Math.max(0, Math.min(1, p.obsPct / maxCalPct))) * panelH;
+      if (idx === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+    ctx.restore();
+
+    for (const p of calPts) {
+      const x = rightX0 + Math.max(0, Math.min(1, p.predPct / maxCalPct)) * panelW;
+      const y = padTop + (1 - Math.max(0, Math.min(1, p.obsPct / maxCalPct))) * panelH;
+      ctx.fillStyle = palette.sigUp;
+      ctx.beginPath();
+      ctx.arc(x, y, 4, 0, Math.PI * 2);
+      ctx.fill();
+      regions.push({
+        kind: 'point',
+        x,
+        y,
+        r: 8,
+        label: `${p.label}: predicted ${p.predPct}%, observed ${p.obsPct}%`,
+      });
+    }
+  }
+
+  setCanvasHitRegions(canvas, { regions });
+}
+
 export function drawOmopChart(canvas, plot) {
   if (!canvas || !plot) return;
   const palette = readGenomicsPalette(canvas.ownerDocument);
@@ -588,6 +720,7 @@ export function drawOmopChart(canvas, plot) {
   else if (plot.kind === 'timeline') drawTimeline(canvas, plot, palette);
   else if (plot.kind === 'forest') drawForestPlot(canvas, plot, palette);
   else if (plot.kind === 'step') drawStepCurves(canvas, plot, palette);
+  else if (plot.kind === 'roc_cal') drawRocCalibration(canvas, plot, palette);
   else drawHbar(canvas, plot, palette);
 }
 

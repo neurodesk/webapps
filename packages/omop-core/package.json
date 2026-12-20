@@ -35,6 +35,10 @@
     "./fhir-bridge": "./src/fhir-bridge.js",
     "./phenotype-eval": "./src/phenotype-eval.js",
     "./oncology": "./src/oncology.js",
+    "./vocab-audit": "./src/vocab-audit.js",
+    "./cohort-overlap": "./src/cohort-overlap.js",
+    "./network-aggregator": "./src/network-aggregator.js",
+    "./dose-profiler": "./src/dose-profiler.js",
     "./charts": "./src/charts.js",
     "./worker": "./src/worker.js",
     "./workspace": "./src/workspace.js"
