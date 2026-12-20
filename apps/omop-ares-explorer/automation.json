@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 2,
+  "app": "omop-ares-explorer",
+  "title": "Ares Network Explorer",
+  "description": "Compare Achilles and DataQualityDashboard outputs across OMOP releases.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Compare Achilles and DataQualityDashboard quality metrics across OMOP releases",
+      "description": "Parses multi-database or longitudinal Achilles (JSON/CSV) and OHDSI DataQualityDashboard JSON bundles to compare DQD pass rates, data density, observation duration, and concept prevalence drift.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:dataset",
+          "formats": [
+            "zip",
+            "json",
+            "csv",
+            "tsv"
+          ],
+          "description": "Multi-release Ares ZIP archive or Achilles/DQD JSON/CSV files.",
+          "minimum": 1,
+          "maximum": 64
+        }
+      },
+      "parameters": {
+        "metricFocus": {
+          "type": "string",
+          "enum": [
+            "dqd_pass_rate",
+            "records_per_person",
+            "median_obs_days"
+          ],
+          "default": "dqd_pass_rate",
+          "description": "Primary chart metric for cross-release comparison."
+        },
+        "minCellCount": {
+          "type": "integer",
+          "default": 5,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Small-cell suppression threshold for person counts and prevalences."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "driftTable": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

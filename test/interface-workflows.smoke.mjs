@@ -7,7 +7,14 @@ import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { requireChecked, smokeApps } from '../scripts/lib/smoke-apps.mjs';
 import { exampleCachePath } from '../scripts/lib/example-asset-cache.mjs';
 import { analysisApps } from '../test-utils/analysis-workflows.mjs';
-import { buildCohortMiniOmopZip, buildMiniFhirNdjson, buildMiniOmopZip } from '../test-utils/omop-workflow.mjs';
+import {
+  buildCohortMiniOmopZip,
+  buildMiniAresZip,
+  buildMiniFhirNdjson,
+  buildMiniOmopZip,
+  buildMiniStrategusJson,
+  buildMiniSyntheticPairZip,
+} from '../test-utils/omop-workflow.mjs';
 import { serveSite } from '../test-utils/serve-site.mjs';
 import { openMobileZarro } from '../test-utils/mobile-imaging.mjs';
 import { dicomSeries } from '../test-utils/dicom-fixture.mjs';
@@ -209,11 +216,21 @@ try {
   const miniOmopZip = buildMiniOmopZip();
   const cohortMiniOmopZip = buildCohortMiniOmopZip();
   const miniFhirNdjson = buildMiniFhirNdjson();
+  const miniAresZip = buildMiniAresZip();
+  const miniSyntheticPairZip = buildMiniSyntheticPairZip();
+  const miniStrategusJson = buildMiniStrategusJson();
+  const omopFixturesByApp = {
+    'omop-fhir-bridge': miniFhirNdjson,
+    'omop-plp': cohortMiniOmopZip,
+    'omop-meta-calibration': cohortMiniOmopZip,
+    'omop-survival': cohortMiniOmopZip,
+    'omop-ares-explorer': miniAresZip,
+    'omop-synthetic-eval': miniSyntheticPairZip,
+    'omop-strategus-studio': miniStrategusJson,
+  };
   for (const { id } of apps.filter(app => app.catalog === 'omop')) {
     await check(id, async page => {
-      const fixtureZip = id === 'omop-fhir-bridge'
-        ? miniFhirNdjson
-        : (id === 'omop-plp' || id === 'omop-meta-calibration' || id === 'omop-survival' ? cohortMiniOmopZip : miniOmopZip);
+      const fixtureZip = omopFixturesByApp[id] ?? miniOmopZip;
       await page.locator('#datasetInput').setInputFiles(fixtureZip);
       const run = page.locator('#runButton');
       await expect(page.locator('#fileInfo')).toHaveText(fixtureZip.name, { timeout: 30_000 });

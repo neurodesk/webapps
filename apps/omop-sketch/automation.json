@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 2,
+  "app": "omop-sketch",
+  "title": "OmopSketch Readiness",
+  "description": "Profile OMOP CDM network readiness, observation periods and mapping coverage.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Run DARWIN EU OmopSketch and CdmInspection network-readiness profile",
+      "description": "Profiles OMOP CDM v5.3/v5.4/v5.5 snapshot metadata, observation-period gaps/overlaps/inversions, unmapped and non-standard concept rates, missing required fields, and in-observation record coverage.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:dataset",
+          "formats": [
+            "zip",
+            "csv",
+            "tsv",
+            "parquet"
+          ],
+          "description": "OMOP CDM archive (ZIP, CSV, TSV or Parquet).",
+          "minimum": 1,
+          "maximum": 64
+        }
+      },
+      "parameters": {
+        "maxUnmappedPct": {
+          "type": "number",
+          "default": 5,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Maximum unmapped concept_id=0 percentage before flagging a domain warning."
+        },
+        "maxOutOfObsPct": {
+          "type": "number",
+          "default": 5,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Maximum percentage of records outside observation_period before flagging warning."
+        },
+        "minCellCount": {
+          "type": "integer",
+          "default": 5,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Small-cell suppression threshold with complementary partition protection."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "readinessPacket": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

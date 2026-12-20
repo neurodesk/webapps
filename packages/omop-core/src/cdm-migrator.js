@@ -18,7 +18,7 @@ const CDM_53_TO_54_RULES = {
         sqlType: 'INTEGER',
         defaultVal: '756265',
         sqlDefaultExpr: '756265',
-        note: 'Standard OMOP concept_id for CDM v5.4 (756265; required NOT NULL in v5.4)',
+        note: 'Standard OMOP concept_id for CDM v5.4 (756265; required NOT NULL in v5.4+)',
       },
     ],
     updates: [
@@ -102,6 +102,36 @@ const CDM_53_TO_54_RULES = {
 };
 
 /**
+ * Official OHDSI CommonDataModel v5.4 -> v5.5 non-breaking optional additions.
+ * Reference: OHDSI/CommonDataModel OMOP_CDMv5.5_Field_Level.csv
+ */
+const CDM_54_TO_55_RULES = {
+  measurement: {
+    additions: [
+      { col: 'value_as_source_concept_id', sqlType: 'INTEGER', defaultVal: '', note: 'Added in v5.5 (source concept for measurement value)' },
+    ],
+  },
+  observation: {
+    additions: [
+      { col: 'value_as_date', sqlType: 'DATE', defaultVal: '', note: 'Added in v5.5 (date-typed observation value)' },
+      { col: 'unit_source_concept_id', sqlType: 'INTEGER', defaultVal: '', note: 'Added in v5.5 (source concept for observation unit)' },
+      { col: 'value_as_source_concept_id', sqlType: 'INTEGER', defaultVal: '', note: 'Added in v5.5 (source concept for observation value)' },
+    ],
+  },
+  specimen: {
+    additions: [
+      { col: 'visit_occurrence_id', sqlType: 'INTEGER', defaultVal: '', note: 'Added in v5.5 (FK to visit_occurrence)' },
+      { col: 'visit_detail_id', sqlType: 'INTEGER', defaultVal: '', note: 'Added in v5.5 (FK to visit_detail)' },
+    ],
+  },
+  cdm_source: {
+    additions: [
+      { col: 'cdm_release_identifier', sqlType: 'VARCHAR(255)', defaultVal: '', note: 'Added in v5.5 (data-owner CDM release identifier)' },
+    ],
+  },
+};
+
+/**
  * Official OHDSI CDM v5.4 typed DDL definitions for newly introduced oncology/episode tables.
  */
 const V54_NEW_TABLES = {
@@ -124,6 +154,35 @@ const V54_NEW_TABLES = {
     { col: 'episode_id', sqlType: 'BIGINT NOT NULL' },
     { col: 'event_id', sqlType: 'BIGINT NOT NULL' },
     { col: 'episode_event_field_concept_id', sqlType: 'INTEGER NOT NULL' },
+  ],
+};
+
+/**
+ * Official OHDSI CDM v5.5 typed DDL definitions for newly introduced vocabulary metadata tables.
+ */
+const V55_NEW_TABLES = {
+  pack_content: [
+    { col: 'pack_concept_id', sqlType: 'INTEGER NOT NULL' },
+    { col: 'drug_concept_id', sqlType: 'INTEGER NOT NULL' },
+    { col: 'amount', sqlType: 'INTEGER' },
+    { col: 'box_size', sqlType: 'INTEGER' },
+  ],
+  concept_metadata: [
+    { col: 'concept_id', sqlType: 'INTEGER' },
+    { col: 'concept_category', sqlType: 'VARCHAR(20)' },
+    { col: 'reuse_status', sqlType: 'VARCHAR(20)' },
+  ],
+  concept_relationship_metadata: [
+    { col: 'concept_id_1', sqlType: 'INTEGER NOT NULL' },
+    { col: 'concept_id_2', sqlType: 'INTEGER NOT NULL' },
+    { col: 'relationship_id', sqlType: 'VARCHAR(20) NOT NULL' },
+    { col: 'relationship_predicate_id', sqlType: 'VARCHAR(20)' },
+    { col: 'relationship_group', sqlType: 'INTEGER' },
+    { col: 'mapping_source', sqlType: 'VARCHAR(50)' },
+    { col: 'confidence', sqlType: 'FLOAT' },
+    { col: 'mapping_tool', sqlType: 'VARCHAR(50)' },
+    { col: 'mapper', sqlType: 'VARCHAR(50)' },
+    { col: 'reviewer', sqlType: 'VARCHAR(50)' },
   ],
 };
 
@@ -150,33 +209,54 @@ function suppressRowCount(n, minCellCount) {
   return isSuppressedCount(n, minCellCount) ? '[suppressed]' : String(n);
 }
 
+function parseTargetVersion(direction) {
+  if (direction === '5.4_to_5.5' || direction === '5.3_to_5.5' || direction === 'to_5.5' || direction === '5.5') return '5.5';
+  if (direction === '5.4_to_5.3' || direction === '5.5_to_5.3' || direction === 'to_5.3' || direction === '5.3') return '5.3';
+  return '5.4';
+}
+
 /**
- * Compute per-table column transformations for migrating OMOP CDM v5.3.1 <-> v5.4.
+ * Compute per-table column transformations for migrating OMOP CDM v5.3.1 <-> v5.4 <-> v5.5.
  */
-export function planTableMigration(tableName, headers, direction = '5.3_to_5.4') {
+const V55_CONCEPT_SQL_SUBQUERY = "(SELECT MIN(concept_id) FROM @cdmDatabaseSchema.concept WHERE vocabulary_id = 'CDM' AND concept_class_id = 'CDM' AND concept_code LIKE '%5.5%')";
+
+export function planTableMigration(tableName, headers, direction = '5.3_to_5.4', { v55ConceptId = null, sourceIsV55 = false } = {}) {
   const lowerHeaders = headers.map(h => String(h).toLowerCase());
   const headerSet = new Set(lowerHeaders);
   const actions = [];
   const nextHeaders = [...lowerHeaders];
   const addedDefaults = new Map();
   const droppedIndices = new Set();
-  const coalescePairs = []; // { keepIdx, dropIdx, keepCol, dropCol }
+  const coalescePairs = [];
   const valueUpdates = new Map();
 
-  const rules = CDM_53_TO_54_RULES[tableName];
-  if (direction === '5.3_to_5.4') {
+  const target = parseTargetVersion(direction);
+  const rules54 = CDM_53_TO_54_RULES[tableName];
+  const rules55 = CDM_54_TO_55_RULES[tableName];
+
+  if (target === '5.4' || target === '5.5') {
     if (DEPRECATED_IN_54.has(tableName)) {
       actions.push({
         action: 'DEPRECATE_TABLE',
         sourceCol: '*',
         targetCol: '—',
         status: 'CHANGED',
-        note: 'Table removed in OMOP CDM v5.4 (omitted from migrated archive unless retained).',
+        note: `Table removed in OMOP CDM v5.4+ (omitted from migrated v${target} archive unless retained).`,
       });
       return { actions, nextHeaders: [], addedDefaults, droppedIndices, coalescePairs, valueUpdates, dropTable: true };
     }
-    if (rules) {
-      for (const [oldCol, newCol] of rules.renames) {
+    if (target === '5.4' && tableName in V55_NEW_TABLES) {
+      actions.push({
+        action: 'DROP_V55_TABLE',
+        sourceCol: '*',
+        targetCol: '—',
+        status: 'CHANGED',
+        note: 'Vocabulary metadata table introduced in v5.5; dropped for strict v5.4 compatibility.',
+      });
+      return { actions, nextHeaders: [], addedDefaults, droppedIndices, coalescePairs, valueUpdates, dropTable: true };
+    }
+    if (rules54) {
+      for (const [oldCol, newCol] of rules54.renames) {
         const oldIdx = nextHeaders.indexOf(oldCol);
         const newIdx = nextHeaders.indexOf(newCol);
         if (oldIdx >= 0 && newIdx >= 0) {
@@ -187,7 +267,7 @@ export function planTableMigration(tableName, headers, direction = '5.3_to_5.4')
             sourceCol: oldCol,
             targetCol: newCol,
             status: 'WARNING',
-            note: `Both legacy ${oldCol} and v5.4 ${newCol} exist; coalescing non-null values into ${newCol} and dropping ${oldCol}`,
+            note: `Both legacy ${oldCol} and v5.4+ ${newCol} exist; coalescing non-null values into ${newCol} and dropping ${oldCol}`,
           });
         } else if (oldIdx >= 0) {
           nextHeaders[oldIdx] = newCol;
@@ -198,7 +278,7 @@ export function planTableMigration(tableName, headers, direction = '5.3_to_5.4')
             sourceCol: oldCol,
             targetCol: newCol,
             status: 'CHANGED',
-            note: `Renamed ${oldCol} -> ${newCol} per CDM v5.4 DDL`,
+            note: `Renamed ${oldCol} -> ${newCol} per CDM v${target} DDL`,
           });
         } else if (newIdx >= 0) {
           actions.push({
@@ -206,23 +286,47 @@ export function planTableMigration(tableName, headers, direction = '5.3_to_5.4')
             sourceCol: newCol,
             targetCol: newCol,
             status: 'OK',
-            note: 'Already uses CDM v5.4 column name',
+            note: `Already uses CDM v5.4+ column name`,
           });
         }
       }
-      for (const add of rules.additions) {
+      for (const add of rules54.additions) {
+        const isV55VersionConcept = target === '5.5' && tableName === 'cdm_source' && add.col === 'cdm_version_concept_id';
         if (!headerSet.has(add.col)) {
           nextHeaders.push(add.col);
           headerSet.add(add.col);
-          addedDefaults.set(add.col, add.defaultVal);
+          const defVal = isV55VersionConcept ? (v55ConceptId ? String(v55ConceptId) : '0') : add.defaultVal;
+          const sqlDef = isV55VersionConcept
+            ? (v55ConceptId ? String(v55ConceptId) : `COALESCE(${V55_CONCEPT_SQL_SUBQUERY}, 0)`)
+            : (add.sqlDefaultExpr ?? null);
+          addedDefaults.set(add.col, defVal);
           actions.push({
             action: 'ADD_COLUMN',
             sourceCol: '—',
             targetCol: add.col,
             sqlType: add.sqlType,
-            sqlDefaultExpr: add.sqlDefaultExpr ?? null,
+            sqlDefaultExpr: sqlDef,
             status: 'CHANGED',
-            note: add.note,
+            note: isV55VersionConcept
+              ? 'Required in v5.4+; SQL resolves v5.5 concept_id from Athena CDM vocabulary (falls back to 0 if absent)'
+              : add.note,
+          });
+        } else if (isV55VersionConcept && !sourceIsV55) {
+          if (v55ConceptId) {
+            valueUpdates.set(add.col, String(v55ConceptId));
+          } else {
+            // Preserve existing cdm_version_concept_id in CSV when vocabulary lacks a v5.5 concept (matches SQL COALESCE)
+            valueUpdates.set(add.col, { preserveOrDefault: '0' });
+          }
+          actions.push({
+            action: 'UPDATE_METADATA',
+            sourceCol: add.col,
+            targetCol: add.col,
+            sqlExpr: v55ConceptId
+              ? String(v55ConceptId)
+              : `COALESCE(${V55_CONCEPT_SQL_SUBQUERY}, ${sqlIdent(add.col)}, 0)`,
+            status: 'CHANGED',
+            note: 'Update cdm_version_concept_id from legacy v5.4 (756265) to Athena CDM v5.5 concept_id (preserves existing value if v5.5 concept is absent)',
           });
         } else {
           actions.push({
@@ -234,21 +338,84 @@ export function planTableMigration(tableName, headers, direction = '5.3_to_5.4')
           });
         }
       }
-      for (const upd of rules.updates ?? []) {
+      for (const upd of rules54.updates ?? []) {
         if (headerSet.has(upd.col)) {
-          valueUpdates.set(upd.col, upd.targetVal);
+          const val = target === '5.5' && upd.col === 'cdm_version' ? 'v5.5' : upd.targetVal;
+          valueUpdates.set(upd.col, val);
           actions.push({
             action: 'UPDATE_METADATA',
             sourceCol: upd.col,
             targetCol: upd.col,
             status: 'CHANGED',
-            note: upd.note,
+            note: `Update ${upd.col} metadata string to ${val}`,
+          });
+        }
+      }
+    }
+    if (target === '5.5') {
+      if (rules55) {
+        for (const add of rules55.additions) {
+          if (!headerSet.has(add.col)) {
+            nextHeaders.push(add.col);
+            headerSet.add(add.col);
+            addedDefaults.set(add.col, add.defaultVal);
+            actions.push({
+              action: 'ADD_COLUMN',
+              sourceCol: '—',
+              targetCol: add.col,
+              sqlType: add.sqlType,
+              sqlDefaultExpr: null,
+              status: 'CHANGED',
+              note: add.note,
+            });
+          } else {
+            actions.push({
+              action: 'ALREADY_COMPLIANT',
+              sourceCol: add.col,
+              targetCol: add.col,
+              status: 'OK',
+              note: 'v5.5 column already present',
+            });
+          }
+        }
+      }
+      if (tableName === 'vocabulary' && headerSet.has('vocabulary_id')) {
+        if (sourceIsV55) {
+          actions.push({
+            action: 'ALREADY_COMPLIANT',
+            sourceCol: 'vocabulary_id',
+            targetCol: 'vocabulary_id',
+            status: 'OK',
+            note: 'Source is already CDM v5.5 (unq_vocabulary UNIQUE constraint assumed present)',
+          });
+        } else {
+          actions.push({
+            action: 'ADD_CONSTRAINT',
+            sourceCol: 'vocabulary_id',
+            targetCol: 'vocabulary_id',
+            status: 'CHANGED',
+            note: 'CDM v5.5 adds UNIQUE constraint unq_vocabulary on vocabulary.vocabulary_id',
+          });
+        }
+      }
+    } else if (target === '5.4' && rules55) {
+      // Downgrade v5.5 -> v5.4 drops v5.5-only columns
+      for (const add of rules55.additions) {
+        const idx = nextHeaders.indexOf(add.col);
+        if (idx >= 0) {
+          droppedIndices.add(idx);
+          actions.push({
+            action: 'DROP_COLUMN',
+            sourceCol: add.col,
+            targetCol: '—',
+            status: 'CHANGED',
+            note: `Removed v5.5-only column ${add.col} for strict CDM v5.4 compatibility`,
           });
         }
       }
     }
   } else {
-    // Reverse migration: v5.4 -> v5.3.1
+    // Reverse migration: v5.4/v5.5 -> v5.3.1
     if (tableName in V54_NEW_TABLES) {
       actions.push({
         action: 'DROP_V54_TABLE',
@@ -259,8 +426,18 @@ export function planTableMigration(tableName, headers, direction = '5.3_to_5.4')
       });
       return { actions, nextHeaders: [], addedDefaults, droppedIndices, coalescePairs, valueUpdates, dropTable: true };
     }
-    if (rules) {
-      for (const [oldCol, newCol] of rules.renames) {
+    if (tableName in V55_NEW_TABLES) {
+      actions.push({
+        action: 'DROP_V55_TABLE',
+        sourceCol: '*',
+        targetCol: '—',
+        status: 'CHANGED',
+        note: 'Vocabulary metadata table introduced in v5.5; dropped for strict v5.3.1 compatibility.',
+      });
+      return { actions, nextHeaders: [], addedDefaults, droppedIndices, coalescePairs, valueUpdates, dropTable: true };
+    }
+    if (rules54) {
+      for (const [oldCol, newCol] of rules54.renames) {
         const oldIdx = nextHeaders.indexOf(oldCol);
         const newIdx = nextHeaders.indexOf(newCol);
         if (oldIdx >= 0 && newIdx >= 0) {
@@ -294,7 +471,7 @@ export function planTableMigration(tableName, headers, direction = '5.3_to_5.4')
           });
         }
       }
-      for (const add of rules.additions) {
+      for (const add of rules54.additions) {
         const idx = nextHeaders.indexOf(add.col);
         if (idx >= 0) {
           droppedIndices.add(idx);
@@ -318,22 +495,57 @@ export function planTableMigration(tableName, headers, direction = '5.3_to_5.4')
         });
       }
     }
+    if (rules55) {
+      for (const add of rules55.additions) {
+        const idx = nextHeaders.indexOf(add.col);
+        if (idx >= 0) {
+          droppedIndices.add(idx);
+          actions.push({
+            action: 'DROP_COLUMN',
+            sourceCol: add.col,
+            targetCol: '—',
+            status: 'CHANGED',
+            note: `Removed v5.5-only column ${add.col} for CDM v5.3.1`,
+          });
+        }
+      }
+    }
   }
 
   return { actions, nextHeaders, addedDefaults, droppedIndices, coalescePairs, valueUpdates, dropTable: false };
 }
 
+function lookupV55ConceptId(tables) {
+  const concept = tables?.concept;
+  if (!concept?.rows?.length) return null;
+  const cols = concept.columns ?? [];
+  const idIdx = cols.indexOf('concept_id');
+  const vocabIdx = cols.indexOf('vocabulary_id');
+  const codeIdx = cols.indexOf('concept_code');
+  if (idIdx < 0 || vocabIdx < 0 || codeIdx < 0) return null;
+  for (const row of concept.rows) {
+    if (String(row[vocabIdx] ?? '').toUpperCase() === 'CDM' && String(row[codeIdx] ?? '').includes('5.5')) {
+      const id = Number(row[idIdx]);
+      if (Number.isFinite(id) && id > 0) return id;
+    }
+  }
+  return null;
+}
+
 /**
- * OMOP CDM v5.3.1 <-> v5.4 Schema Migrator & DDL Auditor.
- * Audits every loaded OMOP table against the official OHDSI CommonDataModel v5.4 specification,
- * emits a reproducible PostgreSQL/DuckDB migration SQL script, and optionally packages a migrated
- * ZIP archive (row-level export, excluded from cross-app handoff) in the browser.
+ * OMOP CDM v5.3.1 <-> v5.4 <-> v5.5 Schema Migrator & DDL Auditor.
+ * Audits every loaded OMOP table against the official OHDSI CommonDataModel v5.3.1, v5.4, or v5.5
+ * specification, emits a reproducible PostgreSQL/DuckDB migration SQL script, and optionally
+ * packages a migrated ZIP archive in the browser.
  */
 export function runCdmMigrator(bundle, params = {}) {
   const { tables, cdmVersion } = bundle;
   const safeSourceVersion = sqlCommentSafe(cdmVersion || 'detected') || 'detected';
-  const targetVersion = String(params.targetVersion ?? '5.4') === '5.3' ? '5.3' : '5.4';
-  const direction = targetVersion === '5.4' ? '5.3_to_5.4' : '5.4_to_5.3';
+  const rawTarget = String(params.targetVersion ?? '5.4');
+  const targetVersion = rawTarget === '5.3' ? '5.3' : (rawTarget === '5.5' ? '5.5' : '5.4');
+  const direction = targetVersion === '5.5'
+    ? 'to_5.5'
+    : (targetVersion === '5.3' ? '5.4_to_5.3' : '5.3_to_5.4');
   const includeEmptyV54Tables = params.includeEmptyV54Tables !== false;
   const exportMigratedZip = params.exportMigratedZip !== false;
   const minCellCount = Math.max(0, Number(params.minCellCount ?? 5));
@@ -343,10 +555,13 @@ export function runCdmMigrator(bundle, params = {}) {
     throw new Error('Load an OMOP CDM ZIP or CSV bundle to audit and migrate its schema.');
   }
 
+  const v55ConceptId = targetVersion === '5.5' ? lookupV55ConceptId(tables) : null;
+  const sourceIsV55 = /v?5\.5/i.test(safeSourceVersion);
+
   const auditRows = [];
   const sqlLines = [
     `-- OMOP CDM Migration Script (${safeSourceVersion} -> v${targetVersion})`,
-    '-- Reference: OHDSI CommonDataModel v5.4 specification (https://ohdsi.github.io/CommonDataModel/cdm54Changes.html)',
+    `-- Reference: OHDSI CommonDataModel v${targetVersion} specification (https://ohdsi.github.io/CommonDataModel/)`,
     '-- Generated locally in browser; review schema prefix (@cdmDatabaseSchema) before execution.',
     '',
   ];
@@ -369,7 +584,7 @@ export function runCdmMigrator(bundle, params = {}) {
     if (tbl.truncated || rows.length > MAX_ZIP_ROWS_PER_TABLE) {
       truncatedTables.push(name);
     }
-    const plan = planTableMigration(name, headers, direction);
+    const plan = planTableMigration(name, headers, direction, { v55ConceptId, sourceIsV55 });
 
     let tableChanged = false;
     for (const act of plan.actions) {
@@ -390,11 +605,17 @@ export function runCdmMigrator(bundle, params = {}) {
       } else if (act.action === 'DROP_COLUMN') {
         droppedColCount += 1;
         sqlLines.push(`ALTER TABLE ${sqlIdent(name)} DROP COLUMN ${sqlIdent(act.sourceCol)};`);
-      } else if (act.action === 'DEPRECATE_TABLE' || act.action === 'DROP_V54_TABLE') {
+      } else if (act.action === 'DEPRECATE_TABLE' || act.action === 'DROP_V54_TABLE' || act.action === 'DROP_V55_TABLE') {
         sqlLines.push(`-- ${sqlCommentSafe(act.action)}: DROP TABLE IF EXISTS ${sqlIdent(name)};`);
+      } else if (act.action === 'ADD_CONSTRAINT') {
+        sqlLines.push(`ALTER TABLE ${sqlIdent(name)} ADD CONSTRAINT ${sqlIdent(`unq_${name}`)} UNIQUE (${sqlIdent(act.targetCol)});`);
       } else if (act.action === 'UPDATE_METADATA') {
-        const val = plan.valueUpdates.get(act.targetCol) ?? '';
-        sqlLines.push(`UPDATE ${sqlIdent(name)} SET ${sqlIdent(act.targetCol)} = '${String(val).replace(/'/g, "''")}';`);
+        if (act.sqlExpr) {
+          sqlLines.push(`UPDATE ${sqlIdent(name)} SET ${sqlIdent(act.targetCol)} = ${act.sqlExpr};`);
+        } else {
+          const val = plan.valueUpdates.get(act.targetCol) ?? '';
+          sqlLines.push(`UPDATE ${sqlIdent(name)} SET ${sqlIdent(act.targetCol)} = '${String(val).replace(/'/g, "''")}';`);
+        }
       } else if (act.action === 'ALREADY_COMPLIANT') {
         compliantChecks += 1;
       }
@@ -432,7 +653,7 @@ export function runCdmMigrator(bundle, params = {}) {
         '—',
         suppressRowCount(rows.length, minCellCount),
         'OK',
-        `Schema unchanged between v5.3.1 and v5.4 (${headers.length} columns)`,
+        `Schema unchanged for target CDM v${targetVersion} (${headers.length} columns)`,
       ]);
     }
 
@@ -458,7 +679,16 @@ export function runCdmMigrator(bundle, params = {}) {
         const srcRow = rows[rIdx];
         const nextRow = keptOldIndices.map((oldIdx, pos) => {
           const colName = finalHeaders[pos];
-          if (plan.valueUpdates.has(colName)) return plan.valueUpdates.get(colName);
+          if (plan.valueUpdates.has(colName)) {
+            const upd = plan.valueUpdates.get(colName);
+            if (upd && typeof upd === 'object' && 'preserveOrDefault' in upd) {
+              const existing = srcRow[oldIdx];
+              return (existing !== null && existing !== undefined && String(existing).trim() !== '')
+                ? existing
+                : upd.preserveOrDefault;
+            }
+            return upd;
+          }
           let val = srcRow[oldIdx];
           if ((val === null || val === undefined || val === '') && coalesceByKeep.has(oldIdx)) {
             val = srcRow[coalesceByKeep.get(oldIdx)];
@@ -476,10 +706,14 @@ export function runCdmMigrator(bundle, params = {}) {
     }
   }
 
-  if (direction === '5.3_to_5.4' && includeEmptyV54Tables) {
-    for (const [newTbl, colSpecs] of Object.entries(V54_NEW_TABLES)) {
+  if ((targetVersion === '5.4' || targetVersion === '5.5') && includeEmptyV54Tables) {
+    const tablesToCreate = targetVersion === '5.5'
+      ? { ...V54_NEW_TABLES, ...V55_NEW_TABLES }
+      : V54_NEW_TABLES;
+    for (const [newTbl, colSpecs] of Object.entries(tablesToCreate)) {
       if (!tables[newTbl]) {
         tablesModified += 1;
+        const isV55Tbl = newTbl in V55_NEW_TABLES;
         auditRows.push([
           newTbl,
           'ADD_TABLE',
@@ -487,7 +721,9 @@ export function runCdmMigrator(bundle, params = {}) {
           `${colSpecs.length} columns`,
           '0',
           'CHANGED',
-          'Added empty OMOP CDM v5.4 oncology/episode table header',
+          isV55Tbl
+            ? 'Added empty OMOP CDM v5.5 vocabulary metadata table header'
+            : 'Added empty OMOP CDM v5.4 oncology/episode table header',
         ]);
         sqlLines.push(`CREATE TABLE IF NOT EXISTS ${sqlIdent(newTbl)} (${colSpecs.map(c => `${sqlIdent(c.col)} ${c.sqlType}`).join(', ')});`);
         if (exportMigratedZip) {

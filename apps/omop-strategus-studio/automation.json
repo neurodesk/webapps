@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 2,
+  "app": "omop-strategus-studio",
+  "title": "Strategus Study Studio",
+  "description": "Validate and compose governed OHDSI Strategus study JSON and R scripts.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Validate and compose governed OHDSI Strategus AnalysisSpecification JSON",
+      "description": "Audits OHDSI Strategus AnalysisSpecification JSONs (or composes one from ATLAS Circe cohort JSONs) for cohort referential integrity, negative controls, time-at-risk bounds and minimum cell-count governance, exporting governed JSON and an R execution script.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:dataset",
+          "formats": [
+            "json",
+            "zip"
+          ],
+          "description": "OHDSI Strategus AnalysisSpecification JSON or ATLAS Circe Cohort JSON(s).",
+          "minimum": 1,
+          "maximum": 32
+        }
+      },
+      "parameters": {
+        "moduleFilter": {
+          "type": "string",
+          "enum": [
+            "all",
+            "CohortGeneratorModule",
+            "CohortDiagnosticsModule",
+            "CharacterizationModule",
+            "CohortIncidenceModule",
+            "TreatmentPatternsModule",
+            "CohortMethodModule",
+            "SelfControlledCaseSeriesModule",
+            "PatientLevelPredictionModule",
+            "PheValuatorModule"
+          ],
+          "default": "all",
+          "description": "Audit all modules or isolate a single Strategus module."
+        },
+        "governanceMinCellCount": {
+          "type": "integer",
+          "default": 5,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Minimum cell-count privacy floor enforced across study modules."
+        },
+        "enforceGovernanceFloor": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically patch module privacy floors below the governance threshold."
+        },
+        "requireNegativeControls": {
+          "type": "boolean",
+          "default": true,
+          "description": "Warn when CohortMethod or SCCS modules lack negative-control outcomes."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "strategusJson": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "rScript": {
+          "type": "file:text",
+          "mediaType": "text/plain",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

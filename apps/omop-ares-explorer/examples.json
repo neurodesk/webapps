@@ -1,0 +1,24 @@
+[
+  {
+    "id": "ohdsi-ares-3db-network",
+    "label": "OHDSI Ares 3-Database Network · MIMIC-IV + GiBleed + Synthea BC",
+    "description": "Multi-database Ares bundle combining verbatim PhysioNet MIMIC-IV Demo v0.9 AchillesWeb JSON and official 3,467-check OHDSI DQD JSON (ODbL-1.0) alongside SciGet Kahn DQD (91 and 49 checks) and Achilles outputs from Eunomia GiBleed v5.3.1 and Synthea Breast Cancer v5.4 (Apache-2.0).",
+    "expectedResult": "Compares 3 OMOP databases (3,072 total persons; unweighted mean pass rate 98.4% across heterogeneous DQD check suites; 24 shared concepts tracked for prevalence drift).",
+    "license": "Apache-2.0 / ODbL-1.0",
+    "automation": {
+      "parameters": {
+        "metricFocus": "dqd_pass_rate",
+        "minCellCount": 5
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "ohdsi_ares_3db_network.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e3559cf6a86995ad5fa0f5bc2388eb101f092a4d/omop/clinical-examples-v6/ohdsi_ares_3db_network.zip",
+        "sha256": "a93737cd5cede2dce09b8c9a1c0607792b71dea892d6a99fb1c889f659969553",
+        "bytes": 271794
+      }
+    ]
+  }
+]

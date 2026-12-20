@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>OmopSketch Readiness — SciGet</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">OMOP CDM dataset</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file">
+            <input type="file" id="datasetInput" data-neurodesk-input="dataset" multiple accept=".zip,.csv,.tsv,.parquet,.gz" aria-label="Choose OMOP bundle or tables" />
+            <span>Choose OMOP ZIP or tables</span>
+          </label>
+          <p class="nd-file-info" id="fileInfo" hidden></p>
+          <p class="nd-hint">OMOP CDM v5.3, v5.4 or v5.5 archive for network-readiness profiling.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Readiness thresholds</summary>
+        <div class="nd-section-content">
+          <label class="nd-field" for="maxUnmappedPct">
+            <span>Max unmapped concept % (warn)</span>
+            <input id="maxUnmappedPct" type="number" min="0" max="100" step="1" value="5" />
+          </label>
+          <details class="nd-sidebar-section">
+            <summary class="nd-section-title">Observation &amp; suppression</summary>
+            <div class="nd-section-content">
+              <label class="nd-field" for="maxOutOfObsPct">
+                <span>Max outside-observation % (warn)</span>
+                <input id="maxOutOfObsPct" type="number" min="0" max="100" step="1" value="5" />
+              </label>
+              <label class="nd-field" for="minCellCount">
+                <span>Small-cell suppression threshold</span>
+                <input id="minCellCount" type="number" min="0" max="100" step="1" value="5" />
+              </label>
+            </div>
+          </details>
+          <button class="nd-btn nd-btn-primary" id="runButton" type="button" disabled>Profile CDM readiness</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <p class="nd-viewer-empty" id="emptyState">Drop an OMOP CDM archive or choose an example to run DARWIN EU OmopSketch and CdmInspection network-readiness checks.</p>
+        <section class="nd-viewer-report" id="report" aria-label="OmopSketch Readiness workspace" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span class="nd-viewer-info-primary" id="viewerInfo"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+    <template id="privacyContent">
+      <p>OmopSketch and CdmInspection network-readiness profiling runs strictly inside your browser with zero uploads. Small-cell suppression with complementary partition masking protects all counts, rates, and boundary years before export.</p>
+    </template>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

@@ -2,7 +2,7 @@
   "name": "@neurodesk/omop-core",
   "version": "0.1.20261218",
   "private": true,
-  "description": "Local OMOP CDM v5.3/v5.4 inspection, data quality, vocabulary, cohorting and feature extraction for the OMOP catalogue",
+  "description": "Local OMOP CDM v5.3/v5.4/v5.5 inspection, data quality, vocabulary, cohorting, ETL, Ares, synthetic evaluation and Strategus tooling for the OMOP catalogue",
   "type": "module",
   "license": "MIT",
   "exports": {
@@ -39,6 +39,11 @@
     "./cohort-overlap": "./src/cohort-overlap.js",
     "./network-aggregator": "./src/network-aggregator.js",
     "./dose-profiler": "./src/dose-profiler.js",
+    "./etl-designer": "./src/etl-designer.js",
+    "./ares-explorer": "./src/ares-explorer.js",
+    "./synthetic-eval": "./src/synthetic-eval.js",
+    "./strategus-studio": "./src/strategus-studio.js",
+    "./sketch": "./src/sketch.js",
     "./charts": "./src/charts.js",
     "./worker": "./src/worker.js",
     "./workspace": "./src/workspace.js"

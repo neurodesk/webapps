@@ -232,6 +232,87 @@ export function buildMiniFhirNdjson() {
   };
 }
 
+export function buildMiniAresZip() {
+  const dqdA = JSON.stringify({
+    Metadata: [{ CDM_SOURCE_NAME: 'Site A', CDM_VERSION: 'v5.4', CDM_RELEASE_DATE: '2025-01-01' }],
+    CheckResults: [
+      { CHECK_ID: 'c1', CATEGORY: 'Conformance', PASSED: 1, FAILED: 0 },
+      { CHECK_ID: 'c2', CATEGORY: 'Completeness', PASSED: 1, FAILED: 0 },
+    ],
+  });
+  const dqdB = JSON.stringify({
+    Metadata: [{ CDM_SOURCE_NAME: 'Site B', CDM_VERSION: 'v5.5', CDM_RELEASE_DATE: '2025-06-01' }],
+    CheckResults: [
+      { CHECK_ID: 'c1', CATEGORY: 'Conformance', PASSED: 1, FAILED: 0 },
+      { CHECK_ID: 'c2', CATEGORY: 'Completeness', PASSED: 0, FAILED: 1 },
+    ],
+  });
+  const bytes = makeStoreZip({
+    'SiteA-v1/achilles_results.csv': 'analysis_id,stratum_1,stratum_name,count_value\n1,,All,100\n2,8532,Female,52\n2,8507,Male,48\n400,320128,Hypertension,35\n401,,,1200\n',
+    'SiteA-v1/dqd_results.json': dqdA,
+    'SiteB-v2/achilles_results.csv': 'analysis_id,stratum_1,stratum_name,count_value\n1,,All,120\n2,8532,Female,60\n2,8507,Male,60\n400,320128,Hypertension,54\n401,,,1800\n',
+    'SiteB-v2/dqd_results.json': dqdB,
+  });
+  return {
+    name: 'mini_ares_network.zip',
+    mimeType: 'application/zip',
+    buffer: bytes,
+  };
+}
+
+export function buildMiniSyntheticPairZip() {
+  const makeSide = (prefix, offset) => {
+    const persons = ['person_id,gender_concept_id,year_of_birth,race_concept_id,ethnicity_concept_id'];
+    const ops = ['observation_period_id,person_id,observation_period_start_date,observation_period_end_date,period_type_concept_id'];
+    const conds = ['condition_occurrence_id,person_id,condition_concept_id,condition_start_date,condition_type_concept_id'];
+    for (let i = 1; i <= 20; i += 1) {
+      persons.push(`${i},${i % 2 ? 8532 : 8507},${1960 + (i % 25) + offset},8527,38003564`);
+      ops.push(`${i},${i},2020-01-01,2022-01-01,32817`);
+      conds.push(`${i},${i},${i % 3 === 0 ? 201826 : 320128},2021-01-01,32817`);
+    }
+    return {
+      [`${prefix}/person.csv`]: `${persons.join('\n')}\n`,
+      [`${prefix}/observation_period.csv`]: `${ops.join('\n')}\n`,
+      [`${prefix}/condition_occurrence.csv`]: `${conds.join('\n')}\n`,
+    };
+  };
+  const bytes = makeStoreZip({ ...makeSide('reference', 0), ...makeSide('synthetic', 2) });
+  return {
+    name: 'mini_synthetic_pair.zip',
+    mimeType: 'application/zip',
+    buffer: bytes,
+  };
+}
+
+export function buildMiniStrategusJson() {
+  const spec = {
+    strategusVersion: '1.6.0',
+    sharedResources: [
+      {
+        cohortDefinitions: [
+          { cohortId: 1, cohortName: 'Target Cohort', cohortDefinition: '{"ConceptSets":[{"id":0}]}' },
+          { cohortId: 2, cohortName: 'Outcome Cohort', cohortDefinition: '{"ConceptSets":[{"id":0}]}' },
+        ],
+      },
+      {
+        negativeControlOutcomes: [
+          { cohortId: 10001, cohortName: 'Control 1', outcomeConceptId: 439777 },
+        ],
+      },
+    ],
+    moduleSpecifications: [
+      { module: 'CohortGeneratorModule', settings: { generateStats: true } },
+      { module: 'CohortDiagnosticsModule', settings: { runIncidenceRate: true, minCellCount: 5 } },
+      { module: 'CharacterizationModule', settings: { targetIds: [1], outcomeIds: [2], minCovariateCount: 5 } },
+    ],
+  };
+  return {
+    name: 'mini_strategus_spec.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(`${JSON.stringify(spec, null, 2)}\n`, 'utf8'),
+  };
+}
+
 export function offlineOmopWorkflow(expectedPattern, parameters = {}, { fixture } = {}) {
   return async function verifyOffline(page, { download }) {
     const zip = fixture ? fixture() : buildMiniOmopZip();
@@ -286,7 +367,10 @@ export function omopWorkflowTests(example, { expected, minRows = 1, automationPa
     await expect(page.locator('#runButton')).toBeDisabled();
 
     await page.locator('select[data-neurodesk-example]').selectOption(example.id);
-    await expect(page.locator('#fileInfo')).toHaveText(example.files[0].name, { timeout: 60_000 });
+    const expectedLabel = example.files.length === 1
+      ? example.files[0].name
+      : new RegExp(`^${example.files.length} files`);
+    await expect(page.locator('#fileInfo')).toHaveText(expectedLabel, { timeout: 60_000 });
     await expect(page.locator('#runButton')).toBeEnabled();
 
     await page.locator('#runButton').click();

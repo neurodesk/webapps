@@ -1,0 +1,85 @@
+{
+  "schemaVersion": 2,
+  "app": "omop-etl-designer",
+  "title": "OMOP ETL Designer",
+  "description": "Design OMOP CDM v5.4/v5.5 ETL mappings, dbt SQL models and Carrot/dqdbt specs.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Design OMOP ETL mapping and export dbt SQL and Carrot-CDM specs",
+      "description": "Profiles source EHR CSV/ZIP tables (or an omop-source-scan CSV), maps columns to OMOP CDM v5.4 or v5.5 target tables, excludes direct PHI columns, and exports dbt-core SQL models and Carrot-CDM/dqdbt test specifications.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:dataset",
+          "formats": [
+            "zip",
+            "csv",
+            "tsv"
+          ],
+          "description": "Source EHR ZIP/CSV tables or omop-source-scan CSV profile.",
+          "minimum": 1,
+          "maximum": 64
+        }
+      },
+      "parameters": {
+        "targetCdmVersion": {
+          "type": "string",
+          "enum": [
+            "5.5",
+            "5.4"
+          ],
+          "default": "5.5",
+          "description": "Target OMOP CDM schema version (5.5 or 5.4)."
+        },
+        "includeDqdbtTests": {
+          "type": "boolean",
+          "default": true,
+          "description": "Emit dqdbt schema.yml not_null and unique test definitions."
+        },
+        "customMappingJson": {
+          "type": "string",
+          "default": "",
+          "description": "Optional JSON array of source_table/source_column to omop_target_table/omop_target_column overrides."
+        },
+        "minCellCount": {
+          "type": "integer",
+          "default": 5,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Small-cell suppression threshold for source table row counts and completeness."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "dbtSql": {
+          "type": "file:text",
+          "mediaType": "text/plain",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "carrotSpec": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

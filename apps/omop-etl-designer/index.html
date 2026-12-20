@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>OMOP ETL Designer — SciGet</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Source EHR tables</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file">
+            <input type="file" id="datasetInput" data-neurodesk-input="dataset" multiple accept=".zip,.csv,.tsv" aria-label="Choose source EHR tables or scan report" />
+            <span>Choose EHR ZIP or CSVs</span>
+          </label>
+          <p class="nd-file-info" id="fileInfo" hidden></p>
+          <p class="nd-hint">Source EHR CSVs/ZIP or Source Scan report for OMOP ETL design.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">ETL specification</summary>
+        <div class="nd-section-content">
+          <label class="nd-field" for="targetCdmVersion">
+            <span>Target OMOP CDM version</span>
+            <select id="targetCdmVersion">
+              <option value="5.5" selected>OMOP CDM v5.5 (latest)</option>
+              <option value="5.4">OMOP CDM v5.4</option>
+            </select>
+          </label>
+          <details class="nd-sidebar-section">
+            <summary class="nd-section-title">Options &amp; overrides</summary>
+            <div class="nd-section-content">
+              <label class="nd-check" for="includeDqdbtTests">
+                <input id="includeDqdbtTests" type="checkbox" checked />
+                <span>Include dqdbt schema tests</span>
+              </label>
+              <label class="nd-field" for="customMappingJson">
+                <span>Custom mapping overrides (JSON)</span>
+                <textarea id="customMappingJson" rows="3" placeholder='[{"source_table":"labs","source_column":"val","omop_target_table":"measurement","omop_target_column":"value_as_number"}]'></textarea>
+              </label>
+              <label class="nd-field" for="minCellCount">
+                <span>Small-cell suppression threshold</span>
+                <input id="minCellCount" type="number" min="0" max="100" step="1" value="5" />
+              </label>
+            </div>
+          </details>
+          <button class="nd-btn nd-btn-primary" id="runButton" type="button" disabled>Design ETL &amp; export dbt</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <p class="nd-viewer-empty" id="emptyState">Drop source EHR tables or choose an example to design OMOP CDM v5.4/v5.5 ETL mappings and dbt models.</p>
+        <section class="nd-viewer-report" id="report" aria-label="OMOP ETL Designer workspace" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span class="nd-viewer-info-primary" id="viewerInfo"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+    <template id="privacyContent">
+      <p>Source EHR profiling, OMOP ETL mapping, dbt SQL generation and Carrot-CDM/dqdbt specification export run strictly inside your browser with zero network transmission. Raw patient values are never emitted in reports or exported specs, and direct HIPAA Safe Harbor identifier columns are flagged for exclusion.</p>
+    </template>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

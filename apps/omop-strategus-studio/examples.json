@@ -1,0 +1,25 @@
+[
+  {
+    "id": "ohdsi-strategus-eunomia-v16",
+    "label": "OHDSI Strategus v1.6.0 · 9-module Eunomia study spec (Apache-2.0)",
+    "description": "Official OHDSI Strategus v1.6.0 AnalysisSpecification JSON (OHDSI/Strategus, Apache-2.0) covering all 9 HADES modules with 11 cohort definitions and 12 negative-control outcomes.",
+    "expectedResult": "Validates all 9 HADES modules, 11 cohorts and 12 negative controls (0 dangling cohort references), enforces >=5 privacy floors on module-declared fields and execution settings, and exports governed JSON and R runner script.",
+    "license": "Apache-2.0",
+    "automation": {
+      "parameters": {
+        "moduleFilter": "all",
+        "governanceMinCellCount": 5,
+        "enforceGovernanceFloor": true
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "ohdsi_strategus_eunomia_spec.json",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e3559cf6a86995ad5fa0f5bc2388eb101f092a4d/omop/clinical-examples-v6/ohdsi_strategus_eunomia_spec.json",
+        "sha256": "2a82ba26a2260c4b1582ae4a008163fdccb1cad1e09c2c3e29cb4f4c16ccde6b",
+        "bytes": 163946
+      }
+    ]
+  }
+]

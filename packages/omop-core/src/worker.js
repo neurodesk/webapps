@@ -6,7 +6,8 @@ import { redactText } from './privacy.js';
  * Parses multi-file/ZIP/Parquet OMOP inputs off the main thread once per loaded
  * dataset and caches the parsed bundle in worker memory across parameter re-runs.
  */
-export function serveOmopAnalysis({ allowedTables = null, preview, analyze }) {
+export function serveOmopAnalysis({ allowedTables = null, loadBundle = null, preview, analyze }) {
+  const loader = loadBundle ?? ((files, opts) => loadOmopFiles(files, opts));
   let cachedBundle = null;
   let cachedFileNames = [];
 
@@ -30,7 +31,7 @@ export function serveOmopAnalysis({ allowedTables = null, preview, analyze }) {
         cachedBundle = null;
         cachedFileNames = [];
         self.postMessage({ id, type: 'progress', fraction: 0.05, message: 'Loading OMOP files…' });
-        const bundle = await loadOmopFiles(files, {
+        const bundle = await loader(files, {
           allowedTables,
           onProgress: ({ message, fraction }) => {
             self.postMessage({ id, type: 'progress', fraction, message });
@@ -48,7 +49,7 @@ export function serveOmopAnalysis({ allowedTables = null, preview, analyze }) {
           throw new Error('No OMOP dataset loaded. Select files first.');
         }
         self.postMessage({ id, type: 'progress', fraction: 0.05, message: 'Loading OMOP files…' });
-        cachedBundle = await loadOmopFiles(files, {
+        cachedBundle = await loader(files, {
           allowedTables,
           onProgress: ({ message, fraction }) => {
             self.postMessage({ id, type: 'progress', fraction, message });

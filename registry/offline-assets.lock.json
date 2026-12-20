@@ -9233,6 +9233,34 @@
       "contentType": "application/gzip",
       "kind": "example",
       "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e3559cf6a86995ad5fa0f5bc2388eb101f092a4d/omop/clinical-examples-v6/ohdsi_strategus_eunomia_spec.json": {
+      "sha256": "2a82ba26a2260c4b1582ae4a008163fdccb1cad1e09c2c3e29cb4f4c16ccde6b",
+      "bytes": 163946,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e3559cf6a86995ad5fa0f5bc2388eb101f092a4d/omop/clinical-examples-v6/ohdsi_ares_3db_network.zip": {
+      "sha256": "a93737cd5cede2dce09b8c9a1c0607792b71dea892d6a99fb1c889f659969553",
+      "bytes": 271794,
+      "contentType": "application/zip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e3559cf6a86995ad5fa0f5bc2388eb101f092a4d/omop/clinical-examples-v6/csiro_au_synthea_qld_250.zip": {
+      "sha256": "5028f4d1c2c2fcae3d3cb0ce27546a20acd46c3254d5067ce6f0081e6e00e7c2",
+      "bytes": 2510817,
+      "contentType": "application/zip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e3559cf6a86995ad5fa0f5bc2388eb101f092a4d/omop/clinical-examples-v6/mimic_iv_demo_omop_v09.zip": {
+      "sha256": "0a98047f97ab857981124fbb171e63f30625a16ae3ef7ddc00459a9d60acfbd1",
+      "bytes": 3524871,
+      "contentType": "application/zip",
+      "kind": "example",
+      "dependencies": []
     }
   },
   "apps": {
@@ -11950,7 +11978,8 @@
       "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-browser-eh.worker.js",
       "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-eh.wasm",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bfc6742372b707ed1edd59dd03dc1394cbf75c9f/omop/clinical-examples-v1/mimic_iv_demo_ehr_tables.zip"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bfc6742372b707ed1edd59dd03dc1394cbf75c9f/omop/clinical-examples-v1/mimic_iv_demo_ehr_tables.zip",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e3559cf6a86995ad5fa0f5bc2388eb101f092a4d/omop/clinical-examples-v6/csiro_au_synthea_qld_250.zip"
     ],
     "omop-code-mapper": [
       "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/+esm",
@@ -12144,6 +12173,25 @@
     "emg-explorer": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3f834c22121a4620994bd39ced9b932115e5355a/emg-explorer/e83df390-phe-1.csv.gz",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3f834c22121a4620994bd39ced9b932115e5355a/emg-explorer/biceps-pushups-fatigue.csv.gz"
+    ],
+    "omop-etl-designer": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e3559cf6a86995ad5fa0f5bc2388eb101f092a4d/omop/clinical-examples-v6/csiro_au_synthea_qld_250.zip",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bfc6742372b707ed1edd59dd03dc1394cbf75c9f/omop/clinical-examples-v1/mimic_iv_demo_ehr_tables.zip"
+    ],
+    "omop-ares-explorer": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e3559cf6a86995ad5fa0f5bc2388eb101f092a4d/omop/clinical-examples-v6/ohdsi_ares_3db_network.zip"
+    ],
+    "omop-synthetic-eval": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e3559cf6a86995ad5fa0f5bc2388eb101f092a4d/omop/clinical-examples-v6/mimic_iv_demo_omop_v09.zip",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e3f36e611007d458578f0a583e1376beabb2784e/omop/clinical-examples-v3/synthea_breast_cancer_omop.zip",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip"
+    ],
+    "omop-strategus-studio": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e3559cf6a86995ad5fa0f5bc2388eb101f092a4d/omop/clinical-examples-v6/ohdsi_strategus_eunomia_spec.json"
+    ],
+    "omop-sketch": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e3559cf6a86995ad5fa0f5bc2388eb101f092a4d/omop/clinical-examples-v6/mimic_iv_demo_omop_v09.zip",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip"
     ]
   }
 }

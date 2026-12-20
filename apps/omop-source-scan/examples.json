@@ -44,5 +44,28 @@
         "bytes": 6861852
       }
     ]
+  },
+  {
+    "id": "csiro-au-synthea-qld-scan",
+    "label": "CSIRO AU Synthea QLD · 250 Queensland patients (CC-BY-4.0)",
+    "description": "Verbatim 250-patient Queensland sample from CSIRO Australian Synthetic Healthcare Data with Synthea (DOI 10.25919/efcw-bm49, CC-BY-4.0) for raw source profiling ahead of OMOP ETL design.",
+    "expectedResult": "Profiles 12 Queensland Synthea EHR source tables (150 columns), censors rare values (< 5), redacts identifier columns and suggests OMOP CDM table targets.",
+    "license": "CC-BY-4.0",
+    "automation": {
+      "parameters": {
+        "minCellCount": 5,
+        "maxValuesPerColumn": 10,
+        "maxSampleRows": 50000
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "csiro_au_synthea_qld_250.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e3559cf6a86995ad5fa0f5bc2388eb101f092a4d/omop/clinical-examples-v6/csiro_au_synthea_qld_250.zip",
+        "sha256": "5028f4d1c2c2fcae3d3cb0ce27546a20acd46c3254d5067ce6f0081e6e00e7c2",
+        "bytes": 2510817
+      }
+    ]
   }
 ]

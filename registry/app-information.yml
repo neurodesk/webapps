@@ -7236,9 +7236,9 @@ apps:
 
   omop-cdm-migrator:
     about:
-      - "CDM v5.3 ↔ v5.4 Migrator diffs local OMOP CDM tables against the OHDSI v5.3.1 and v5.4 specifications in browser memory, renames visit admission/discharge columns, adds v5.4 columns (including cdm_version_concept_id and typed episode/episode_event tables), emits reproducible DuckDB/ANSI SQL for in-place database migration and optionally packages a normalized migrated ZIP archive."
+      - "CDM v5.3 ↔ v5.5 Migrator diffs local OMOP CDM tables against the official OHDSI CommonDataModel v5.3.1, v5.4 and v5.5 specifications in browser memory, renames visit admission/discharge columns, adds v5.4 episode tables and v5.5 optional clinical/vocabulary metadata columns and tables (pack_content, concept_metadata, concept_relationship_metadata), emits reproducible PostgreSQL/DuckDB SQL and optionally packages a migrated ZIP archive."
     packages:
-      - { name: "@neurodesk/omop-core", url: https://github.com/neurodesk/webapps/tree/main/packages/omop-core, role: "local OMOP CDM v5.3.1 ↔ v5.4 schema diff, SQL generator and ZIP packager" }
+      - { name: "@neurodesk/omop-core", url: https://github.com/neurodesk/webapps/tree/main/packages/omop-core, role: "local OMOP CDM v5.3.1 ↔ v5.4 ↔ v5.5 schema diff, SQL generator and ZIP packager" }
       - { name: "@duckdb/duckdb-wasm", url: https://duckdb.org/, role: "in-browser Parquet table reading" }
     citations:
       - group: OMOP Common Data Model
@@ -7536,6 +7536,92 @@ apps:
         title: Observational Health Data Sciences and Informatics (OHDSI)
         reference: "Hripcsak G, Duke JD, Shah NH, Reich CG, Huser V, Schuemie MJ, et al. Observational Health Data Sciences and Informatics (OHDSI): Opportunities for Observational Researchers. Studies in Health Technology and Informatics. 2015;216:574–578."
         doi: 10.3233/978-1-61499-564-7-574
+
+  omop-etl-designer:
+    about:
+      - "OMOP ETL Designer profiles raw source EHR tables (or an imported OMOP Source Scan profile), maps source tables and columns to OMOP CDM v5.4 or v5.5 target schemas in the spirit of Rabbit-in-a-Hat and Carrot-CDM, flags direct HIPAA Safe Harbor identifier columns for exclusion, and exports reproducible dbt-core SQL models and Carrot-CDM/dqdbt JSON test specifications."
+    packages:
+      - { name: "@neurodesk/omop-core", url: https://github.com/neurodesk/webapps/tree/main/packages/omop-core, role: "local source EHR profiling, OMOP CDM v5.4/v5.5 ETL mapper, dbt SQL and Carrot/dqdbt exporter" }
+      - { name: "fflate", url: https://github.com/101arrowz/fflate, role: "in-browser ZIP archive extraction" }
+      - { name: "Canvas 2D", url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "in-browser mapping coverage chart rendering" }
+    citations:
+      - group: OMOP ETL methodology
+        title: Feasibility and utility of applications of the common data model to multiple, disparate observational health databases
+        reference: "Voss EA, Makadia R, Matcho A, Ma Q, Knoll C, Schuemie M, et al. Feasibility and utility of applications of the common data model to multiple, disparate observational health databases. Journal of the American Medical Informatics Association. 2015;22(3):553–564."
+        doi: 10.1093/jamia/ocu023
+      - group: Australian synthetic EHR dataset
+        title: An Approach for Generating Realistic Australian Synthetic Healthcare Data
+        reference: "Diouf I, Grimes J, O'Brien MJ, Hassanzadeh H, Truran D, Ngo H, et al. An Approach for Generating Realistic Australian Synthetic Healthcare Data. Studies in Health Technology and Informatics (MEDINFO 2023). 2024;310:820–824."
+        doi: 10.3233/SHTI231079
+
+  omop-ares-explorer:
+    about:
+      - "Ares Network Explorer compares Achilles (JSON or CSV) and DataQualityDashboard JSON outputs across multiple OMOP CDM releases or databases in browser memory, tracking DQD pass-rate trajectories, Conformance/Completeness/Plausibility breakdowns, observation duration, data density, and cross-release concept prevalence drift."
+    packages:
+      - { name: "@neurodesk/omop-core", url: https://github.com/neurodesk/webapps/tree/main/packages/omop-core, role: "multi-release OHDSI Ares Achilles/DQD parser and longitudinal drift comparator" }
+      - { name: "fflate", url: https://github.com/101arrowz/fflate, role: "in-browser multi-release ZIP archive extraction" }
+      - { name: "Canvas 2D", url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "in-browser cross-release comparison chart rendering" }
+    citations:
+      - group: Observational Data Quality
+        title: Increasing trust in real-world evidence through evaluation of observational data quality
+        reference: "Blacketer C, Defalco FJ, Ryan PB, Rijnbeek PR. Increasing trust in real-world evidence through evaluation of observational data quality. Journal of the American Medical Informatics Association. 2021;28(10):2251–2257."
+        doi: 10.1093/jamia/ocab132
+      - group: Harmonized Data Quality Framework
+        title: A Harmonized Data Quality Assessment Terminology and Framework for the Secondary Use of Electronic Health Record Data
+        reference: "Kahn MG, Callahan TJ, Barnard J, Bauck AE, Brown J, Davidson BN, et al. A Harmonized Data Quality Assessment Terminology and Framework for the Secondary Use of Electronic Health Record Data. eGEMs. 2016;4(1):1244."
+        doi: 10.13063/2327-9214.1244
+      - group: OMOP Common Data Model
+        title: Observational Health Data Sciences and Informatics (OHDSI)
+        reference: "Hripcsak G, Duke JD, Shah NH, Reich CG, Huser V, Schuemie MJ, et al. Observational Health Data Sciences and Informatics (OHDSI): Opportunities for Observational Researchers. Studies in Health Technology and Informatics. 2015;216:574–578."
+        doi: 10.3233/978-1-61499-564-7-574
+
+  omop-synthetic-eval:
+    about:
+      - "Synthetic OMOP Evaluator benchmarks a synthetic OMOP CDM against a reference OMOP CDM locally in browser memory across marginal fidelity (Kolmogorov–Smirnov, 1-Wasserstein, TVD, Jensen–Shannon divergence, domain Jaccard and Spearman rank correlation), joint correlation matrix preservation (MACD), standardized nearest-neighbor privacy risk (DCR/NNDR vs internal holdout baseline), and held-out propensity discriminability (AUROC and Snoke pMSE ratio)."
+    packages:
+      - { name: "@neurodesk/omop-core", url: https://github.com/neurodesk/webapps/tree/main/packages/omop-core, role: "local synthetic OMOP fidelity, correlation, DCR/NNDR privacy and pMSE utility engine" }
+      - { name: "@duckdb/duckdb-wasm", url: https://duckdb.org/, role: "in-browser Parquet table reading" }
+    citations:
+      - group: Synthetic Patient Data Evaluation
+        title: Generation and evaluation of synthetic patient data
+        reference: "Goncalves A, Ray P, Soper B, Stevens J, Coyle L, Sales AP. Generation and evaluation of synthetic patient data. BMC Medical Research Methodology. 2020;20:108."
+        doi: 10.1186/s12874-020-00977-1
+      - group: Propensity Utility Metrics (pMSE)
+        title: General and Specific Utility Measures for Synthetic Data
+        reference: "Snoke J, Raab GM, Nowok B, Dibben C, Slavkovic A. General and Specific Utility Measures for Synthetic Data. Journal of the Royal Statistical Society Series A. 2018;181(3):663–688."
+        doi: 10.1111/rssa.12358
+
+  omop-strategus-studio:
+    about:
+      - "Strategus Study Studio validates OHDSI Strategus AnalysisSpecification JSON files (or composes one from ATLAS Circe cohort definitions) using deterministic governance checks across all nine HADES modules: cohort referential integrity, negative-control calibration availability, time-at-risk bounds, and minimum cell-count privacy floors, exporting governed JSON and a reproducible Strategus R execution script."
+    packages:
+      - { name: "@neurodesk/omop-core", url: https://github.com/neurodesk/webapps/tree/main/packages/omop-core, role: "OHDSI Strategus AnalysisSpecification validator, privacy-floor enforcer and R runner exporter" }
+      - { name: "Canvas 2D", url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "in-browser governance readiness chart rendering" }
+    citations:
+      - group: Large-Scale Network Evidence (LEGEND / HADES)
+        title: "Principles of Large-scale Evidence Generation and Evaluation across a Network of Databases (LEGEND)"
+        reference: "Schuemie MJ, Ryan PB, Pratt N, Chen R, You SC, Krumholz HM, et al. Principles of Large-scale Evidence Generation and Evaluation across a Network of Databases (LEGEND). Journal of the American Medical Informatics Association. 2020;27(8):1331–1337."
+        doi: 10.1093/jamia/ocaa103
+      - group: OMOP Common Data Model
+        title: Observational Health Data Sciences and Informatics (OHDSI)
+        reference: "Hripcsak G, Duke JD, Shah NH, Reich CG, Huser V, Schuemie MJ, et al. Observational Health Data Sciences and Informatics (OHDSI): Opportunities for Observational Researchers. Studies in Health Technology and Informatics. 2015;216:574–578."
+        doi: 10.3233/978-1-61499-564-7-574
+
+  omop-sketch:
+    about:
+      - "OmopSketch Readiness profiles OMOP CDM v5.3, v5.4 and v5.5 databases for network-study readiness following DARWIN EU OmopSketch and CdmInspection conventions: CDM snapshot metadata, observation-period gaps, overlaps and inversions, clinical domain record completeness, unmapped and non-standard concept rates, in-observation coverage, and post-death plausibility with complementary small-cell suppression."
+    packages:
+      - { name: "@neurodesk/omop-core", url: https://github.com/neurodesk/webapps/tree/main/packages/omop-core, role: "DARWIN EU OmopSketch and CdmInspection network-readiness profiler" }
+      - { name: "@duckdb/duckdb-wasm", url: https://duckdb.org/, role: "in-browser Parquet table reading" }
+    citations:
+      - group: DARWIN EU OmopSketch
+        title: "OmopSketch: Characterise Tables of an OMOP Common Data Model Instance"
+        reference: "Alcalde-Herraiz M, Lopez-Guell K, Rowlands E, Campanile C, Burn E, Català M. OmopSketch: Characterise Tables of an OMOP Common Data Model Instance. CRAN. 2024."
+        doi: 10.32614/cran.package.omopsketch
+      - group: Observational Data Quality
+        title: Increasing trust in real-world evidence through evaluation of observational data quality
+        reference: "Blacketer C, Defalco FJ, Ryan PB, Rijnbeek PR. Increasing trust in real-world evidence through evaluation of observational data quality. Journal of the American Medical Informatics Association. 2021;28(10):2251–2257."
+        doi: 10.1093/jamia/ocab132
 
   b1-b0-mapping:
     about:

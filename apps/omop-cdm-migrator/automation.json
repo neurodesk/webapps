@@ -1,13 +1,13 @@
 {
   "schemaVersion": 2,
   "app": "omop-cdm-migrator",
-  "title": "CDM v5.3 ↔ v5.4 Migrator",
-  "description": "Audit and migrate OMOP CDM v5.3/v5.4 schemas and SQL.",
+  "title": "CDM v5.3 ↔ v5.5 Migrator",
+  "description": "Audit and migrate OMOP CDM v5.3/v5.4/v5.5 schemas and SQL.",
   "defaultOperation": "analyze",
   "operations": {
     "analyze": {
-      "title": "Audit and migrate OMOP CDM schema between v5.3.1 and v5.4",
-      "description": "Evaluates loaded OMOP CDM tables against the official OHDSI CommonDataModel v5.4 specification, generates reproducible PostgreSQL/DuckDB migration SQL, and optionally exports a migrated OMOP ZIP archive.",
+      "title": "Audit and migrate OMOP CDM schema across v5.3.1, v5.4 and v5.5",
+      "description": "Evaluates loaded OMOP CDM tables against the official OHDSI CommonDataModel v5.3.1, v5.4 and v5.5 specifications, generates reproducible PostgreSQL/DuckDB migration SQL, and optionally exports a migrated OMOP ZIP archive.",
       "mode": "batch",
       "inputs": {
         "dataset": {
@@ -28,16 +28,17 @@
         "targetVersion": {
           "type": "string",
           "enum": [
+            "5.5",
             "5.4",
             "5.3"
           ],
           "default": "5.4",
-          "description": "Target OMOP CDM schema version (5.4 or 5.3)."
+          "description": "Target OMOP CDM schema version (5.5, 5.4 or 5.3)."
         },
         "includeEmptyV54Tables": {
           "type": "boolean",
           "default": true,
-          "description": "Add empty v5.4 episode and episode_event table headers when migrating to v5.4."
+          "description": "Add empty target-version tables (v5.4 episode tables and v5.5 vocabulary metadata tables)."
         },
         "exportMigratedZip": {
           "type": "boolean",
