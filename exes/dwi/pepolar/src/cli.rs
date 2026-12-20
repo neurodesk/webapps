@@ -2,11 +2,12 @@
 //! The `pepolar` command line.
 
 use crate::series::{self, Axes, direction, parse_acqparams};
-use crate::{Encoding, Options};
+use crate::{Encoding, Options, parse_schedule};
 
 pub const USAGE: &str = "usage: pepolar --image FILE [--image FILE ...] --out BASE
                (--acqparams FILE [--fsl-acqparams] | --pe DIR,... --readout SECONDS,...)
-               [--knot-mm 4] [--lambda L] [--no-motion] [--threads N]
+               [--schedule default|synb0|STEPS] [--knot-mm 4] [--lambda L] [--no-motion]
+               [--threads N]
 
 Estimates the susceptibility field of two or more b0 volumes with different phase encoding
 and the head's movement between them. All volumes are on one grid.
@@ -16,7 +17,12 @@ and the head's movement between them. All volumes are on one grid.
                      the file's voxel axes
   --fsl-acqparams    the vectors in --acqparams are along FSL's axes (x reversed for an affine
                      with a positive determinant)
-  --pe, --readout    the same as comma-separated lists: j-,j and 0.035,0.035
+  --pe, --readout    the same as comma-separated lists: j-,j and 0.035,0.035; a readout
+                     time of 0 is an undistorted image, such as a synthetic b0
+  --schedule S       the resolutions: 'default', 'synb0' (Synb0-DisCo's topup steps, the
+                     movement estimated at the first five), or steps
+                     knots:fwhm:sampling:lambda:motion,... (mm, mm, mm or Nv voxels,
+                     relative weight, 1 or 0); give it before --knot-mm
   --knot-mm MM       knot spacing of the field's B-spline (default 4)
   --lambda L         weight of the field's bending energy (default 100)
   --no-motion        the volumes are aligned already; estimate the field only
@@ -62,6 +68,7 @@ pub fn parse(argv: &[String]) -> Result<Arguments, String> {
             "--fsl-acqparams" => axes = Axes::Fsl,
             "--pe" => pe = Some(value()?),
             "--readout" => readout = Some(value()?),
+            "--schedule" => options.schedule = parse_schedule(&value()?)?,
             "--knot-mm" => options.set_knot_spacing(number(flag, &value()?)?)?,
             "--lambda" => options.set_lambda(number(flag, &value()?)?)?,
             "--no-motion" => options.motion = false,

@@ -5,8 +5,8 @@
 //! The threaded module (feature `threads`) exports `initThreadPool`, which the page awaits
 //! before `runPepolar`; without it, the module runs on the calling thread.
 
-use dwi_pepolar::Options;
 use dwi_pepolar::series::{self, Axes, Files, parse_acqparams};
+use dwi_pepolar::{Options, parse_schedule};
 use serde::Deserialize;
 use wasm_bindgen::prelude::*;
 
@@ -28,6 +28,8 @@ pub fn start() {
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields, default)]
 struct RunOptions {
+    /// The resolutions, as the command line's `--schedule`: "default", "synb0" or steps.
+    schedule: Option<String>,
     /// Knot spacing of the field's B-spline, mm.
     knot_spacing: Option<f64>,
     /// Weight of the field's bending energy.
@@ -46,6 +48,9 @@ impl RunOptions {
             text => serde_json::from_str(text).map_err(|e| format!("The options: {e}"))?,
         };
         let mut options = Options::default();
+        if let Some(schedule) = &parsed.schedule {
+            options.schedule = parse_schedule(schedule)?;
+        }
         if let Some(mm) = parsed.knot_spacing {
             options.set_knot_spacing(mm)?;
         }
@@ -168,5 +173,18 @@ mod tests {
         assert!(RunOptions::parse(r#"{"lamda": 3}"#).is_err());
         assert!(RunOptions::parse(r#"{"lambda": -1}"#).is_err());
         assert!(RunOptions::parse(r#"{"knotSpacing": 0}"#).is_err());
+    }
+
+    #[test]
+    fn a_named_or_listed_schedule_is_read() {
+        let (options, _) = RunOptions::parse(r#"{"schedule": "synb0"}"#).unwrap();
+        assert_eq!(options.schedule, dwi_pepolar::synb0_schedule());
+        let (options, _) =
+            RunOptions::parse(r#"{"schedule": "20:8:2v:4:1,6:0:2:1:0", "knotSpacing": 5}"#)
+                .unwrap();
+        assert_eq!(options.schedule.len(), 2);
+        assert_eq!(options.schedule[1].knots, 5.0);
+        assert!(!options.schedule[1].motion);
+        assert!(RunOptions::parse(r#"{"schedule": "20:8:2v:4"}"#).is_err());
     }
 }

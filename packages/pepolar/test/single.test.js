@@ -48,9 +48,23 @@ function acquire(v) {
   return out;
 }
 
+/** Pearson r of the estimated and the true field inside the phantom. */
+function fieldCorrelation(out) {
+  const estimate = new Float32Array(out.field.slice(352).buffer);
+  let n = 0, sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0;
+  for (let z = 0; z < NZ; z++) for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) {
+    if (phantom(x, y, z) < 200) continue;
+    const a = field(x, y, z), b = estimate[(z * NY + y) * NX + x];
+    n++; sa += a; sb += b; saa += a * a; sbb += b * b; sab += a * b;
+  }
+  return (sab - (sa * sb) / n) / Math.sqrt((saa - (sa * sa) / n) * (sbb - (sb * sb) / n));
+}
+
+const skip = !existsSync(wasmPath) && "run pnpm --filter @neurodesk/pepolar build:wasm first";
+
 test(
   "single-threaded pepolar WASM recovers a known 3D field and emits intent_code 2016 coefficients",
-  { skip: !existsSync(wasmPath) && "run pnpm --filter @neurodesk/pepolar build:wasm first", timeout: 120_000 },
+  { skip, timeout: 120_000 },
   async () => {
     const glue = await import(join(singleDir, "pepolar_wasm.js"));
     glue.initSync({ module: readFileSync(wasmPath) });
@@ -71,14 +85,33 @@ test(
     assert.equal(out.movpar.trim().split("\n").length, 2);
     const coefView = new DataView(out.fieldcoef.buffer, out.fieldcoef.byteOffset);
     assert.equal(coefView.getInt16(68, true), 2016, "fieldcoef carries intent_code 2016");
-    const estimate = new Float32Array(out.field.slice(352).buffer);
-    let n = 0, sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0;
-    for (let z = 0; z < NZ; z++) for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) {
-      if (phantom(x, y, z) < 200) continue;
-      const a = field(x, y, z), b = estimate[(z * NY + y) * NX + x];
-      n++; sa += a; sb += b; saa += a * a; sbb += b * b; sab += a * b;
-    }
-    const r = (sab - (sa * sb) / n) / Math.sqrt((saa - (sa * sa) / n) * (sbb - (sb * sb) / n));
+    const r = fieldCorrelation(out);
+    assert.ok(r > 0.95, `expected field correlation > 0.95, got ${r.toFixed(4)}`);
+  },
+);
+
+test(
+  "an undistorted target (readout 0) with the synb0 schedule gives the field of the distorted image",
+  { skip, timeout: 120_000 },
+  async () => {
+    const glue = await import(join(singleDir, "pepolar_wasm.js"));
+    glue.initSync({ module: readFileSync(wasmPath) });
+    const data = new Float32Array(2 * NX * NY * NZ);
+    data.set(acquire(1), 0);
+    data.set(acquire(0), NX * NY * NZ);
+    const lines = [];
+    const out = runPepolar({
+      api: glue,
+      image: makeNifti(data, 2),
+      acqparams: acqparamsText([
+        { direction: "j", readout: READOUT, volumes: 1 },
+        { direction: "j", readout: 0, volumes: 1 },
+      ]),
+      options: { schedule: "synb0" },
+      onLog: (line) => lines.push(line),
+    });
+    assert.ok(lines.some((line) => /^level 6\/7: .*movement fixed/.test(line)), "the last steps keep the movement");
+    const r = fieldCorrelation(out);
     assert.ok(r > 0.95, `expected field correlation > 0.95, got ${r.toFixed(4)}`);
   },
 );

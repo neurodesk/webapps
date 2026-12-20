@@ -35,6 +35,24 @@ use model::{Level, State};
 use solve::Limits;
 use spline::KnotAxis;
 
+/// The spacing of the voxels that are compared at one step.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Sampling {
+    /// mm along every axis (at least one voxel).
+    Mm(f64),
+    /// Every n-th voxel along every axis.
+    Voxels(usize),
+}
+
+impl Sampling {
+    fn stride(self, voxel_size: [f64; 3]) -> [usize; 3] {
+        match self {
+            Sampling::Mm(mm) => voxel_size.map(|v| ((mm / v + 1e-3) as usize).max(1)),
+            Sampling::Voxels(n) => [n.max(1); 3],
+        }
+    }
+}
+
 /// One resolution of the schedule.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Step {
@@ -42,10 +60,22 @@ pub struct Step {
     pub knots: f64,
     /// Gaussian smoothing of the images, mm full width at half maximum.
     pub fwhm: f64,
-    /// Spacing of the voxels that are compared, mm (at least one voxel).
-    pub sampling: f64,
+    pub sampling: Sampling,
     /// Weight of the bending energy at this step, relative to `Options::lambda`.
     pub lambda: f64,
+    /// Estimate the head's movement at this step (when `Options::motion` is set). At a step
+    /// without it the movement stays as the steps before left it.
+    pub motion: bool,
+}
+
+fn step(knots: f64, fwhm: f64, sampling: Sampling, lambda: f64, motion: bool) -> Step {
+    Step {
+        knots,
+        fwhm,
+        sampling,
+        lambda,
+        motion,
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -60,24 +90,94 @@ pub struct Options {
     pub limits: Limits,
 }
 
+/// The default schedule.
+pub fn default_schedule() -> Vec<Step> {
+    let mm = Sampling::Mm;
+    vec![
+        step(20.0, 8.0, mm(4.0), 4.0, true),
+        step(16.0, 6.0, mm(4.0), 3.0, true),
+        step(12.0, 4.0, mm(4.0), 2.0, true),
+        step(8.0, 4.0, mm(4.0), 1.5, true),
+        step(6.0, 2.0, mm(2.0), 1.0, true),
+        step(4.0, 2.0, mm(2.0), 1.0, true),
+        step(4.0, 0.0, mm(2.0), 1.0, true),
+    ]
+}
+
+/// The resolutions of Synb0-DisCo's topup configuration (`synb0.cnf`): its knot spacing,
+/// smoothing and subsampling, with the movement estimated at the first five steps only. Its
+/// regularisation weights are not comparable with this estimator's, so the relative weights
+/// follow the default schedule's by knot spacing.
+pub fn synb0_schedule() -> Vec<Step> {
+    let v = Sampling::Voxels;
+    vec![
+        step(20.0, 8.0, v(2), 4.0, true),
+        step(16.0, 6.0, v(2), 3.0, true),
+        step(14.0, 4.0, v(2), 2.5, true),
+        step(12.0, 3.0, v(2), 2.0, true),
+        step(10.0, 3.0, v(2), 1.75, true),
+        step(6.0, 2.0, v(1), 1.0, false),
+        step(4.0, 1.0, v(1), 1.0, false),
+    ]
+}
+
+/// A named schedule (`default`, `synb0`) or a list of steps
+/// `knots:fwhm:sampling:lambda:motion,...`, with the sampling in mm or, ending in `v`, in
+/// voxels, and the motion 1 or 0.
+pub fn parse_schedule(text: &str) -> Result<Vec<Step>, String> {
+    match text.trim() {
+        "default" => return Ok(default_schedule()),
+        "synb0" => return Ok(synb0_schedule()),
+        _ => {}
+    }
+    let bad = |part: &str| {
+        format!(
+            "The schedule step '{part}' is not knots:fwhm:sampling:lambda:motion (e.g. 20:8:2v:4:1)."
+        )
+    };
+    let steps = text
+        .split(',')
+        .map(|part| {
+            let fields: Vec<&str> = part.trim().split(':').collect();
+            let [knots, fwhm, sampling, lambda, motion] = fields[..] else {
+                return Err(bad(part));
+            };
+            let number = |t: &str| t.parse::<f64>().map_err(|_| bad(part));
+            let sampling = match sampling.strip_suffix('v') {
+                Some(n) => Sampling::Voxels(n.parse().map_err(|_| bad(part))?),
+                None => Sampling::Mm(number(sampling)?),
+            };
+            let motion = match motion {
+                "1" => true,
+                "0" => false,
+                _ => return Err(bad(part)),
+            };
+            let step = step(
+                number(knots)?,
+                number(fwhm)?,
+                sampling,
+                number(lambda)?,
+                motion,
+            );
+            let valid = (1.0..=40.0).contains(&step.knots)
+                && step.fwhm >= 0.0
+                && step.lambda.is_finite()
+                && step.lambda > 0.0
+                && !matches!(step.sampling, Sampling::Voxels(0))
+                && !matches!(step.sampling, Sampling::Mm(mm) if !(mm.is_finite() && mm > 0.0));
+            if valid { Ok(step) } else { Err(bad(part)) }
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    if steps.is_empty() {
+        return Err("The schedule is empty.".into());
+    }
+    Ok(steps)
+}
+
 impl Default for Options {
     fn default() -> Self {
-        let step = |knots, fwhm, sampling, lambda| Step {
-            knots,
-            fwhm,
-            sampling,
-            lambda,
-        };
         Self {
-            schedule: vec![
-                step(20.0, 8.0, 4.0, 4.0),
-                step(16.0, 6.0, 4.0, 3.0),
-                step(12.0, 4.0, 4.0, 2.0),
-                step(8.0, 4.0, 4.0, 1.5),
-                step(6.0, 2.0, 2.0, 1.0),
-                step(4.0, 2.0, 2.0, 1.0),
-                step(4.0, 0.0, 2.0, 1.0),
-            ],
+            schedule: default_schedule(),
             lambda: 100.0,
             motion: true,
             limits: Limits {
@@ -217,9 +317,10 @@ fn check(input: &Input) -> Result<(), String> {
                 m + 1
             ));
         }
-        if !(e.readout_time.is_finite() && e.readout_time > 0.0) {
+        // A readout time of 0 is an undistorted image, such as a synthetic b0 (Synb0-DisCo).
+        if !(e.readout_time.is_finite() && e.readout_time >= 0.0) {
             return Err(format!(
-                "The total readout time {} s of volume {} is not positive.",
+                "The total readout time {} s of volume {} is negative.",
                 e.readout_time,
                 m + 1
             ));
@@ -294,19 +395,24 @@ pub fn estimate(
     for (i, step) in options.schedule.iter().enumerate() {
         let spacing = voxel_size.map(|v| ((step.knots / v).round() as usize).max(1));
         let knots: Knots = std::array::from_fn(|a| KnotAxis::new(dims[a], spacing[a]));
-        let stride = voxel_size.map(|v| ((step.sampling / v + 1e-3) as usize).max(1));
+        let stride = step.sampling.stride(voxel_size);
         state.coefficients = match &previous {
             Some(coarse) => refine(&state.coefficients, coarse, &knots),
             None => vec![0.0; knot_dims(&knots).iter().product()],
         };
         log(&format!(
-            "level {}/{levels}: knots {} mm, smoothing {} mm, every {}x{}x{} voxels",
+            "level {}/{levels}: knots {} mm, smoothing {} mm, every {}x{}x{} voxels{}",
             i + 1,
             step.knots,
             step.fwhm,
             stride[0],
             stride[1],
-            stride[2]
+            stride[2],
+            if options.motion && !step.motion {
+                ", movement fixed"
+            } else {
+                ""
+            }
         ));
         let level = Level::new(
             &volumes,
@@ -317,7 +423,7 @@ pub fn estimate(
             step.fwhm,
             stride,
             options.lambda * step.lambda,
-            options.motion,
+            options.motion && step.motion,
         );
         let (before, after, steps) =
             solve::minimise(&level, &mut state, &options.limits, &mut |s, objective| {

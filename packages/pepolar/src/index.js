@@ -27,19 +27,24 @@ export function peVector(direction) {
 /**
  * Builds the acquisition-parameters text (one line per volume, in file voxel axes):
  *   px py pz total_readout_time
+ * A readout time of 0 marks an undistorted image, such as Synb0-DisCo's synthetic b0; at least one
+ * series must be distorted (readout > 0).
  * @param series [{ direction, readout, volumes }]
  */
 export function acqparamsText(series) {
   const lines = [];
   for (const { direction, readout, volumes } of series) {
-    if (!(Number.isFinite(readout) && readout > 0)) {
-      throw new Error("pepolar needs a finite positive TotalReadoutTime.");
+    if (!(Number.isFinite(readout) && readout >= 0)) {
+      throw new Error("pepolar needs a finite TotalReadoutTime of 0 s or more.");
     }
     if (!(Number.isInteger(volumes) && volumes > 0)) {
       throw new Error("Each series needs at least one volume.");
     }
     const line = `${peVector(direction).join(" ")} ${readout}`;
     for (let k = 0; k < volumes; k++) lines.push(line);
+  }
+  if (!series.some(({ readout }) => readout > 0)) {
+    throw new Error("pepolar needs at least one series with a positive TotalReadoutTime.");
   }
   return `${lines.join("\n")}\n`;
 }
@@ -78,6 +83,9 @@ export async function loadPepolar({ threadsUrl, singleUrl, threads = threadCount
 
 /**
  * Runs clean-room B-spline PE-polar estimation on a 4D NIfTI-1 volume.
+ * options (all optional): { schedule: "default" | "synb0" | "knots:fwhm:sampling:lambda:motion,...",
+ *   knotSpacing, lambda, motion, fslAcqparams }, as the command line's --schedule, --knot-mm,
+ *   --lambda, --no-motion and --fsl-acqparams.
  * Returns { field, fieldcoef, corrected, correctedMean, movpar }.
  */
 export function runPepolar({

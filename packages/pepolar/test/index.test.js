@@ -18,7 +18,15 @@ test("acqparamsText repeats each series line for its volume count and validates 
     { direction: "j", readout: 0.05, volumes: 1 },
   ]);
   assert.equal(text, "0 -1 0 0.035\n0 -1 0 0.035\n0 1 0 0.05\n");
-  assert.throws(() => acqparamsText([{ direction: "j", readout: 0, volumes: 1 }]), /TotalReadoutTime/);
+  assert.throws(() => acqparamsText([{ direction: "j", readout: -0.05, volumes: 1 }]), /TotalReadoutTime/);
+  assert.throws(() => acqparamsText([{ direction: "j", readout: 0, volumes: 1 }]), /positive TotalReadoutTime/);
+  assert.equal(
+    acqparamsText([
+      { direction: "j-", readout: 0.06, volumes: 1 },
+      { direction: "j-", readout: 0, volumes: 1 },
+    ]),
+    "0 -1 0 0.06\n0 -1 0 0\n",
+  );
   assert.throws(() => acqparamsText([{ direction: "j", readout: 0.05, volumes: 0 }]), /at least one volume/);
 });
 
