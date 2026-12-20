@@ -6997,7 +6997,7 @@ apps:
     anatomy: [any]
     modalities: [clinical-ehr, tabular]
     inputs: [omop-cdm, zip, json, csv, tsv]
-    result_inputs: [zip, json]
+    result_inputs: [zip]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -7051,7 +7051,6 @@ apps:
     anatomy: [any]
     modalities: [clinical-ehr, tabular]
     inputs: [omop-cdm, json, zip]
-    result_inputs: [json]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -7078,7 +7077,7 @@ apps:
     anatomy: [any]
     modalities: [clinical-ehr, tabular]
     inputs: [omop-cdm, zip, csv, tsv, parquet]
-    result_inputs: [zip, csv]
+    result_inputs: [zip]
     handoff: none
     hardware: cpu
     legacy_domain: null
