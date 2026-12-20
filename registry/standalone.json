@@ -2040,35 +2040,35 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.12.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/calmar-v0.12.20261119/calmar-0.12.20261119-linux-x64.tar.gz",
-          "sha256": "29b532b8c607452f54bc0f4dcce1645f8bea8249bca1bc742763dc748626c4eb",
-          "bytes": 266570760,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/calmar-v0.12.20261119/calmar-0.12.20261119-linux-x64.tar.gz.validation.txt",
+          "version": "0.13.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/calmar-v0.13.20261219/calmar-0.13.20261219-linux-x64.tar.gz",
+          "sha256": "f77ed43f7753aff0d11896ee8c9c4353f428653dcb2a9249c672f7a665702920",
+          "bytes": 266783197,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/calmar-v0.13.20261219/calmar-0.13.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf calmar-0.12.20261119-linux-x64.tar.gz\n./calmar-0.12.20261119-linux-x64/calmar prepare t1.nii.gz candidate-results"
+          "command": "tar -xzf calmar-0.13.20261219-linux-x64.tar.gz\n./calmar-0.13.20261219-linux-x64/calmar prepare t1.nii.gz candidate-results"
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.12.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/calmar-v0.12.20261119/calmar-0.12.20261119-macos-arm64.pkg",
-          "sha256": "88dfc523e3cca0828baad09e8647d61811899732233b50f5ed09e0c88bd130f8",
-          "bytes": 268407044,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/calmar-v0.12.20261119/calmar-0.12.20261119-macos-arm64.pkg.validation.txt",
+          "version": "0.13.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/calmar-v0.13.20261219/calmar-0.13.20261219-macos-arm64.pkg",
+          "sha256": "da17d454039156d7775c3f8984424c432259efb55664c3faaeed3f5f4e8820d8",
+          "bytes": 268625006,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/calmar-v0.13.20261219/calmar-0.13.20261219-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg calmar-0.12.20261119-macos-arm64.pkg -target /\ncalmar self-check\ncalmar prepare t1.nii.gz candidate-results"
+          "command": "sudo installer -pkg calmar-0.13.20261219-macos-arm64.pkg -target /\ncalmar self-check\ncalmar prepare t1.nii.gz candidate-results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.12.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/calmar-v0.12.20261119/calmar-0.12.20261119-windows-x64.zip",
-          "sha256": "ea0cbf3de038f663331898dc0dc3057334aa8e0a8d450306300264faa13c886c",
-          "bytes": 269099428,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/calmar-v0.12.20261119/calmar-0.12.20261119-windows-x64.zip.validation.txt",
+          "version": "0.13.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/calmar-v0.13.20261219/calmar-0.13.20261219-windows-x64.zip",
+          "sha256": "1c65b86569ff89d0769e29dfe4fbe3aa11c43257d152884e493c7595e0c81f7b",
+          "bytes": 269346958,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/calmar-v0.13.20261219/calmar-0.13.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\calmar-0.12.20261119-windows-x64.zip -DestinationPath .\n.\\calmar-0.12.20261119-windows-x64\\calmar.exe prepare t1.nii.gz candidate-results"
+          "command": "Expand-Archive -Path .\\calmar-0.13.20261219-windows-x64.zip -DestinationPath .\n.\\calmar-0.13.20261219-windows-x64\\calmar.exe prepare t1.nii.gz candidate-results"
         }
       ],
       "containers": []
