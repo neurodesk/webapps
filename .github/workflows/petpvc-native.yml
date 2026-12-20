@@ -46,6 +46,7 @@ jobs:
       workflow: petpvc-native
       portable_app_paths: |
         apps/petpvc/automation.json
+        apps/petpvc/examples.json
         apps/petpvc/package.json
       shared_paths: |
         packages/components/package.json

@@ -83,6 +83,53 @@ try {
       check(Math.abs(fVol.data[0] - 20.0) < 1.0, `recovered IVIM f=${fVol.data[0].toFixed(2)}% (expected 20%)`);
     }
   }
+
+  // Analytic multi-shell DKI phantom (scanner default mode): D_long=1.6, D_perp=0.6 (MD=0.933, FA=0.525, MK~0.8)
+  const shellDirs = (count, offset) => Array.from({ length: count }, (_, k) => {
+    const z = 1 - (2 * (k + 0.5)) / count;
+    const r = Math.sqrt(Math.max(0, 1 - z * z));
+    const phi = (k + offset) * 2.399963229728653;
+    return [r * Math.cos(phi), r * Math.sin(phi), z];
+  });
+  const dkiBvals = [0, 0, ...Array(12).fill(1000), ...Array(12).fill(2000)];
+  const dkiDirs = [[0, 0, 0], [0, 0, 0], ...shellDirs(12, 0), ...shellDirs(12, 3)];
+  const dkiData = new Float32Array(n * dkiBvals.length);
+  for (let f = 0; f < dkiBvals.length; f++) {
+    const bt = dkiBvals[f] / 1000;
+    const [gx, gy, gz] = dkiDirs[f];
+    const dEff = gx * gx * 1.6 + gy * gy * 0.6 + gz * gz * 0.6;
+    const sig = bt === 0 ? 1000 : 1000 * Math.exp(-bt * dEff + (1 / 6) * bt * bt * dEff * dEff * 0.8);
+    dkiData.fill(sig, f * n, (f + 1) * n);
+  }
+  const dkiPath = join(work, 'dki_phantom.nii.gz');
+  await writeFile(dkiPath, writeTest4dNiftiGz(dims, dkiBvals.length, dkiData));
+  await writeFile(join(work, 'dki_phantom.bval'), `${dkiBvals.join(' ')}\n`, 'utf8');
+  await writeFile(
+    join(work, 'dki_phantom.bvec'),
+    `${[0, 1, 2].map((a) => dkiDirs.map((d) => d[a].toFixed(6)).join(' ')).join('\n')}\n`,
+    'utf8',
+  );
+  const outDki = join(work, 'out-dki');
+  const repDki = join(work, 'rep-dki.json');
+  const runDki = spawnSync(command[0], [...command.slice(1), dkiPath, outDki, '--mode', 'dki', '--report', repDki], {
+    encoding: 'utf8',
+  });
+  check(runDki.status === 0, `dki mode exited 0 (got ${runDki.status}: ${runDki.stderr?.trim() ?? ''})`);
+  if (runDki.status === 0) {
+    const rep = JSON.parse(await readFile(repDki, 'utf8'));
+    const mdArt = rep.artifacts.find((a) => a.role === 'md');
+    const faArt = rep.artifacts.find((a) => a.role === 'fa');
+    const mkArt = rep.artifacts.find((a) => a.role === 'mk');
+    check(Boolean(mdArt && faArt && mkArt), 'DKI report includes md, fa, and mk artifacts');
+    if (mdArt && faArt && mkArt) {
+      const mdVal = readNifti4d(await readFile(mdArt.path)).data[0];
+      const faVal = readNifti4d(await readFile(faArt.path)).data[0];
+      const mkVal = readNifti4d(await readFile(mkArt.path)).data[0];
+      check(Math.abs(mdVal - 0.933) < 0.05, `recovered DKI MD=${mdVal.toFixed(3)} (expected 0.933)`);
+      check(Math.abs(faVal - 0.525) < 0.05, `recovered DKI FA=${faVal.toFixed(3)} (expected 0.525)`);
+      check(Math.abs(mkVal - 0.8) < 0.15, `recovered DKI MK=${mkVal.toFixed(3)} (expected ~0.80)`);
+    }
+  }
 } finally {
   await rm(work, { recursive: true, force: true });
 }

@@ -91,6 +91,7 @@ try {
     }
     console.log(JSON.stringify({
       ok: true,
+      executable: process.execPath,
       upstream: `UCL/PETPVC v${PETPVC_UPSTREAM_VERSION}`,
       platform: process.platform,
       arch: process.arch,

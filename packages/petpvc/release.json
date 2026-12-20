@@ -3,6 +3,8 @@
   "tagPrefix": "petpvc-v",
   "displayName": "PETPVC",
   "app": "petpvc",
+  "bundleModels": false,
+  "usesModels": false,
   "run": "pet.nii.gz results --method RL --fwhm-x 5 --fwhm-y 5 --fwhm-z 5",
   "readme": {
     "run": "Partial volume correction (UCL/PETPVC) for static 3D PET volumes",

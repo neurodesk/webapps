@@ -65,7 +65,15 @@ try {
       const centerIdx = 10 + n * (10 + n * 10);
       const before = blurred[centerIdx];
       const after = outVol.data[centerIdx];
-      check(after > before + 0.5, `hot-sphere peak recovered (${before.toFixed(2)} -> ${after.toFixed(2)}, truth 10.0)`);
+      const sumIn = blurred.reduce((acc, v) => acc + v, 0);
+      let sumOut = 0;
+      for (let i = 0; i < outVol.data.length; i++) sumOut += outVol.data[i];
+      const relSumErr = Math.abs(sumOut - sumIn) / sumIn;
+      check(
+        after > before + 0.5 && after < 16.0,
+        `hot-sphere peak recovered within bounds (${before.toFixed(2)} -> ${after.toFixed(2)}, truth 10.0)`,
+      );
+      check(relSumErr < 0.05, `total activity conserved (rel diff ${(relSumErr * 100).toFixed(2)}%)`);
     }
   }
 } finally {

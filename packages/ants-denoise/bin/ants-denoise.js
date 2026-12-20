@@ -86,6 +86,7 @@ try {
     if (!(out?.byteLength > 352)) throw new Error('ANTs DenoiseImage self-check returned empty NIfTI.');
     console.log(JSON.stringify({
       ok: true,
+      executable: process.execPath,
       wasmSha256: DENOISE_WASM_SHA256,
       platform: process.platform,
       arch: process.arch,

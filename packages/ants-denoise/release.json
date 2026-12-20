@@ -3,6 +3,8 @@
   "tagPrefix": "ants-denoise-v",
   "displayName": "ANTs DenoiseImage",
   "app": "ants-denoise",
+  "bundleModels": false,
+  "usesModels": false,
   "run": "scan.nii.gz results",
   "readme": {
     "run": "Adaptive non-local means denoising (ANTs DenoiseImage) for 3D MRI",

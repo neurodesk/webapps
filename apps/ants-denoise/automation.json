@@ -87,17 +87,10 @@
           }
         ],
         "optionOverrides": {
-          "patchRadius": {
-            "enum": [
-              1,
-              2
-            ]
-          },
           "searchRadius": {
             "enum": [
               1,
-              2,
-              3
+              2
             ]
           }
         },
@@ -105,6 +98,8 @@
           "args": [
             "{input:image}",
             "{output_dir}",
+            "--patch-radius",
+            "1",
             "--report",
             "{report}"
           ],
@@ -113,16 +108,12 @@
               "--noise-model",
               "{opt:noiseModel}"
             ],
-            "patchRadius": [
-              "--patch-radius",
-              "{opt:patchRadius}"
-            ],
             "searchRadius": [
               "--search-radius",
               "{opt:searchRadius}"
             ]
           },
-          "timeoutSecs": 1200,
+          "timeoutSecs": 1800,
           "capabilities": [
             "input.3d-nifti"
           ],
@@ -134,7 +125,7 @@
             "encoding": "intensity-image",
             "seriesDescription": "ANTs Denoised",
             "imageType": "DERIVED\\PRIMARY\\OTHER\\DENOISED",
-            "derivationDescription": "Adaptive non-local means denoised by Neurodesk ANTs DenoiseImage ({opt:noiseModel}, patch={opt:patchRadius}, search={opt:searchRadius})",
+            "derivationDescription": "Adaptive non-local means denoised by Neurodesk ANTs DenoiseImage ({opt:noiseModel}, patch=1, search={opt:searchRadius})",
             "gridMode": "source-slices",
             "gridCheck": "exact-input",
             "minInBoundsPercent": 50,

@@ -86,7 +86,7 @@
             "j-"
           ],
           "default": "auto",
-          "description": "Phase-encoding direction of image1 (auto reads BIDS JSON sidecars)"
+          "description": "Phase-encoding direction of image1: auto reads BIDS JSON sidecars; j/j- = PA/AP (anterior-posterior axis), i/i- = RL/LR (left-right axis). B0 Hz field map is emitted only when polarity and exact TotalReadoutTime are known."
         },
         "totalReadoutTime": {
           "type": "number",
@@ -129,7 +129,7 @@
       ],
       "scanner": {
         "displayName": "SDC (PyHySCO)",
-        "description": "Reverse phase-encoding EPI susceptibility distortion correction",
+        "description": "Reverse phase-encoding EPI susceptibility distortion correction (emits Hz field map only when polarity and exact TotalReadoutTime are present)",
         "selfCheck": {
           "args": [
             "self-check"
@@ -181,7 +181,7 @@
           {
             "role": "corrected1",
             "encoding": "intensity-image",
-            "seriesDescription": "SDC Corrected AP",
+            "seriesDescription": "SDC Corrected Image 1",
             "imageType": "DERIVED\\PRIMARY\\OTHER\\SDC",
             "derivationDescription": "EPI susceptibility distortion corrected (image 1) by Neurodesk SDC (PyHySCO)",
             "gridMode": "source-slices",
@@ -193,7 +193,7 @@
           {
             "role": "corrected2",
             "encoding": "intensity-image",
-            "seriesDescription": "SDC Corrected PA",
+            "seriesDescription": "SDC Corrected Image 2",
             "imageType": "DERIVED\\PRIMARY\\OTHER\\SDC",
             "derivationDescription": "EPI susceptibility distortion corrected (image 2) by Neurodesk SDC (PyHySCO)",
             "gridMode": "source-slices",

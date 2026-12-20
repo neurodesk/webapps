@@ -63,6 +63,7 @@ function runSelfCheck() {
   }
   return {
     ok: true,
+    executable: process.execPath,
     platform: process.platform,
     arch: process.arch,
     node: process.version,

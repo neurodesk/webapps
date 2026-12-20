@@ -81,31 +81,50 @@ export function resolvePhaseEncoding({ peDir = 'auto', sidecar1 = null, sidecar2
   if (!VALID_PE_DIR_OPTIONS.includes(mode)) {
     throw new Error(`--pe-dir must be one of ${VALID_PE_DIR_OPTIONS.join(', ')}, got "${mode}".`);
   }
+
+  // Always inspect both sidecars so explicit --pe-dir can supply missing polarity/direction
+  // without silently overriding contradictory acquisitions (same-direction or orthogonal axes).
+  const d1 = sidecar1?.PhaseEncodingDirection ? String(sidecar1.PhaseEncodingDirection).trim() : null;
+  const d2 = sidecar2?.PhaseEncodingDirection ? String(sidecar2.PhaseEncodingDirection).trim() : null;
+  if (d1) phaseEncoding(d1);
+  if (d2) phaseEncoding(d2);
+  if (d1 && d2 && !isReversePair(d1, d2)) {
+    throw new Error(`Input sidecars do not have opposite PhaseEncodingDirection (${d1} vs ${d2}).`);
+  }
+  const a1 = axisFromDirection(d1 ?? sidecar1?.PhaseEncodingAxis);
+  const a2 = axisFromDirection(d2 ?? sidecar2?.PhaseEncodingAxis);
+  if (a1 && a2 && a1 !== a2) {
+    throw new Error(`Input sidecars disagree on phase-encoding axis (${a1} vs ${a2}).`);
+  }
+
   if (mode !== 'auto') {
     phaseEncoding(mode);
+    const modeAxis = axisFromDirection(mode);
+    if (a1 && a1 !== modeAxis) {
+      throw new Error(`Specified --pe-dir ${mode} conflicts with image1 sidecar axis (${a1}).`);
+    }
+    if (a2 && a2 !== modeAxis) {
+      throw new Error(`Specified --pe-dir ${mode} conflicts with image2 sidecar axis (${a2}).`);
+    }
+    if (d1 && d1 !== mode) {
+      throw new Error(`Specified --pe-dir ${mode} conflicts with image1 PhaseEncodingDirection (${d1}).`);
+    }
+    if (d2 && !isReversePair(mode, d2)) {
+      throw new Error(`Specified --pe-dir ${mode} does not oppose image2 PhaseEncodingDirection (${d2}).`);
+    }
     return { direction: mode, polarityAssumed: false, source: 'cli' };
   }
 
-  const d1 = sidecar1?.PhaseEncodingDirection ? String(sidecar1.PhaseEncodingDirection).trim() : null;
-  const d2 = sidecar2?.PhaseEncodingDirection ? String(sidecar2.PhaseEncodingDirection).trim() : null;
   if (d1) {
-    phaseEncoding(d1);
-    if (d2) {
-      phaseEncoding(d2);
-      if (!isReversePair(d1, d2)) {
-        throw new Error(`Input sidecars do not have opposite PhaseEncodingDirection (${d1} vs ${d2}).`);
-      }
-    }
     return { direction: d1, polarityAssumed: false, source: 'sidecar' };
+  }
+  if (d2) {
+    const rev = d2.endsWith('-') ? d2.slice(0, -1) : `${d2}-`;
+    return { direction: rev, polarityAssumed: false, source: 'sidecar' };
   }
 
   // Philips dcm2niix sidecars expose PhaseEncodingAxis ("i" or "j") without sign polarity.
-  const a1 = axisFromDirection(sidecar1?.PhaseEncodingAxis);
-  const a2 = axisFromDirection(sidecar2?.PhaseEncodingAxis ?? d2);
   if (a1) {
-    if (a2 && a2 !== a1) {
-      throw new Error(`Input sidecars disagree on PhaseEncodingAxis (${a1} vs ${a2}).`);
-    }
     return { direction: a1, polarityAssumed: true, source: 'sidecar-axis-assumed-polarity' };
   }
 

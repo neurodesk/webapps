@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { readNiftiVolume, writeNiftiVolume } from '@neurodesk/webapp-components/file-io/nifti-volume';
+import { resolvePhaseEncoding } from '../src/pyhysco-node.js';
 
 const CLI = fileURLToPath(new URL('../bin/sdc.js', import.meta.url));
 
@@ -113,4 +114,44 @@ test('sdc pyhysco Philips PhaseEncodingAxis fallback omits ambiguous Hz field un
   } finally {
     await rm(work, { recursive: true, force: true });
   }
+});
+
+test('resolvePhaseEncoding enforces sidecar direction and axis checks even when --pe-dir is explicit', () => {
+  // Same-direction pair must be refused even with explicit --pe-dir
+  assert.throws(
+    () => resolvePhaseEncoding({
+      peDir: 'j',
+      sidecar1: { PhaseEncodingDirection: 'j' },
+      sidecar2: { PhaseEncodingDirection: 'j' },
+    }),
+    /do not have opposite PhaseEncodingDirection/,
+  );
+
+  // Axis conflict between explicit --pe-dir and sidecars must be refused
+  assert.throws(
+    () => resolvePhaseEncoding({
+      peDir: 'i',
+      sidecar1: { PhaseEncodingDirection: 'j-' },
+      sidecar2: { PhaseEncodingDirection: 'j' },
+    }),
+    /conflicts with image1 sidecar axis/,
+  );
+
+  // Signed image1 with orthogonal image2 PhaseEncodingAxis must be refused
+  assert.throws(
+    () => resolvePhaseEncoding({
+      peDir: 'auto',
+      sidecar1: { PhaseEncodingDirection: 'j-' },
+      sidecar2: { PhaseEncodingAxis: 'i' },
+    }),
+    /disagree on phase-encoding axis/,
+  );
+
+  // Explicit --pe-dir matching Philips PhaseEncodingAxis supplies polarity cleanly
+  const ok = resolvePhaseEncoding({
+    peDir: 'j-',
+    sidecar1: { PhaseEncodingAxis: 'j' },
+    sidecar2: { PhaseEncodingAxis: 'j' },
+  });
+  assert.deepEqual(ok, { direction: 'j-', polarityAssumed: false, source: 'cli' });
 });

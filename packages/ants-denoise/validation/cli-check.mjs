@@ -96,6 +96,17 @@ try {
     check(Boolean(imgArt?.path), 'report includes image artifact');
     if (imgArt?.path) {
       const outNii = gunzipSync(await readFile(imgArt.path));
+      const inView = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+      const outView = new DataView(outNii.buffer, outNii.byteOffset, outNii.byteLength);
+      let maxAffineDiff = 0;
+      for (let row = 0; row < 3; row++) {
+        for (let col = 0; col < 4; col++) {
+          const off = 280 + (row * 4 + col) * 4;
+          maxAffineDiff = Math.max(maxAffineDiff, Math.abs(inView.getFloat32(off, true) - outView.getFloat32(off, true)));
+        }
+      }
+      const sameDims = [1, 2, 3].every((a) => inView.getInt16(40 + a * 2, true) === outView.getInt16(40 + a * 2, true));
+      check(sameDims && maxAffineDiff < 1e-4, `preserved exact grid & affine (max diff ${maxAffineDiff.toExponential(2)})`);
       const beforeStd = interiorStd(raw, 16);
       const afterStd = interiorStd(outNii, 16);
       check(afterStd < beforeStd * 0.7, `interior noise reduced (${beforeStd.toFixed(2)} -> ${afterStd.toFixed(2)})`);

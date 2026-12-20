@@ -3,6 +3,8 @@
   "tagPrefix": "ivim-dki-v",
   "displayName": "IVIM & DKI",
   "app": "ivim-dki",
+  "bundleModels": false,
+  "usesModels": false,
   "run": "dwi.nii.gz results --mode dki",
   "readme": {
     "run": "Voxelwise Diffusion Kurtosis Imaging (DKI) and IVIM perfusion-diffusion fitting",

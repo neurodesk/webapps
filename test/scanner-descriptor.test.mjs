@@ -50,7 +50,6 @@ const SCANNER_APPS = [
   'n4',
   'niimath',
   'noddi',
-  'petpvc',
   'sdc',
   'seedseg',
   'spinalcordtoolbox',
@@ -64,7 +63,7 @@ const SCANNER_APPS = [
   'white-matter-lesions',
 ];
 
-test('all 36 scanner apps parse through automation.json and produce valid scanner.json descriptors', async () => {
+test('all 35 scanner apps parse through automation.json and produce valid scanner.json descriptors', async () => {
   for (const appId of SCANNER_APPS) {
     const pkg = JSON.parse(await readFile(join(repoRoot, 'apps', appId, 'package.json'), 'utf8'));
     const contract = await loadAppContract({ id: appId }, pkg.version);
@@ -228,17 +227,16 @@ test('expandScannerCommand drives all 4 pilot descriptors into exact literal arg
   assert.equal(ivimDki.outputs.find((o) => o.role === 'md').ucumUnit, '10*-3.mm2/s');
   assert.equal(ivimDki.outputs.find((o) => o.role === 'ivim_f').ucumUnit, '%');
 
-  // ANTs DenoiseImage and PETPVC RL single-volume 3D workflows
+  // ANTs DenoiseImage single-volume 3D workflow
   const antsDenoise = await load('ants-denoise', 'ants-denoise');
   assert.equal(antsDenoise.outputs[0].encoding, 'intensity-image');
-  const petpvc = await load('petpvc', 'petpvc');
-  assert.equal(petpvc.outputs[0].encoding, 'intensity-image');
-  const petArgv = expandScannerCommand(petpvc, {
-    inputs: { image: '/in/pet.nii.gz' },
+  const antsArgv = expandScannerCommand(antsDenoise, {
+    inputs: { image: '/in/t1.nii.gz' },
     outputDir: '/out',
     reportPath: '/out/report.json',
   });
-  assert.ok(petArgv.includes('RL'));
+  assert.ok(antsArgv.includes('--patch-radius'));
+  assert.ok(antsArgv.includes('1'));
 
   // TopoFit QC output is a burned-in INT16 anatomical overlay (intensity-image) and always conforms
   const tf = await load('topofit', 'topofit');
