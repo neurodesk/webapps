@@ -8,7 +8,7 @@ import {
   readNiftiVolume,
   writeNiftiVolume,
 } from '@neurodesk/webapp-components/file-io/nifti-volume';
-import { isReversePair, loadSdc, phaseEncoding } from './wasm.js';
+import { isReversePair, loadSdcCpu as loadSdc, phaseEncoding } from './wasm-cpu.js';
 
 export const DEFAULT_READOUT_SECONDS = 0.05;
 export const VALID_PE_DIR_OPTIONS = Object.freeze(['auto', 'i', 'i-', 'j', 'j-']);
