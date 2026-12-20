@@ -1,7 +1,11 @@
 import { join } from 'node:path';
+import { realpathSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
+import { setTimeout as wait } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
 import { chromium, expect as baseExpect } from '@playwright/test';
+import { navigateDeployed } from '../test-utils/deployed-navigation.mjs';
 import { serveSite } from '../test-utils/serve-site.mjs';
 import { siteUnderTest } from '../test-utils/site-catalog.mjs';
 import { findApp } from '../scripts/lib/apps-registry.mjs';
@@ -9,6 +13,40 @@ import { dicomSeries } from '../test-utils/dicom-fixture.mjs';
 import { syntheticNifti } from '../test-utils/nifti-fixture.mjs';
 import { requireChecked, smokeApps } from '../scripts/lib/smoke-apps.mjs';
 import { generateSyntheticAb1, generateSyntheticFastq } from '../packages/genomics-core/src/fixtures.js';
+
+const TRANSIENT_HTTP_STATUSES = new Set([429, 502, 503, 504]);
+const TRANSIENT_NETWORK_ERROR = /net::ERR_(NAME_NOT_RESOLVED|CONNECTION_RESET|TIMED_OUT|CONNECTION_TIMED_OUT|HTTP2_PROTOCOL_ERROR|NETWORK_CHANGED)/;
+
+export function isTransientDeployedResponse(url, status, baseOrigin) {
+  if (!TRANSIENT_HTTP_STATUSES.has(status)) return false;
+  try {
+    return new URL(url).origin === baseOrigin;
+  } catch {
+    return false;
+  }
+}
+
+export function isTransientUploadFailure(error, transientFailures = []) {
+  return transientFailures.length > 0 || TRANSIENT_NETWORK_ERROR.test(error?.message ?? '');
+}
+
+export async function runUploadCheckWithRetry(
+  runAttempt,
+  { maxAttempts = 1, retryDelayMs = 2000, delay = wait, onRetry, onRecovered } = {},
+) {
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      await runAttempt(attempt);
+      if (attempt > 1) onRecovered?.(attempt);
+      return;
+    } catch (error) {
+      const transientFailures = Array.isArray(error?.transientFailures) ? error.transientFailures : [];
+      if (attempt >= maxAttempts || !isTransientUploadFailure(error, transientFailures)) throw error;
+      onRetry?.(attempt, maxAttempts, error);
+      await delay(retryDelayMs * attempt);
+    }
+  }
+}
 
 function niftiUpload(name, dims) {
   return {
@@ -66,15 +104,7 @@ function syntheticPng(name = 'lesion.png', width = 64, height = 64) {
   };
 }
 
-const { registry, apps, siteDir } = await siteUnderTest();
-const selection = smokeApps(registry.apps);
-let checked = 0;
 const expect = baseExpect.configure({ timeout: 60000 });
-const site = await serveSite(siteDir, { isolationHeaders: false });
-const baseURL = (process.env.BASE_URL || site.origin).replace(/\/+$/, '');
-const browser = await chromium.launch({ args: ['--enable-webgl', '--use-gl=angle', '--use-angle=swiftshader'] });
-const failures = [];
-if (process.env.UPLOAD_ARTIFACTS) await mkdir(process.env.UPLOAD_ARTIFACTS, { recursive: true });
 const checks = [
   ['lcmodel', '#t1Input', async page => {
     await expect(page.locator('#t1Info')).toContainText('16 × 16 × 4');
@@ -220,64 +250,133 @@ const checks = [
     label: 'imports an ABIF (.ab1) Sanger chromatogram',
   }],
 ];
-try {
-  for (const [id, selector, verify, options = {}] of checks) {
-    if (!selection.apps.some(app => app.id === id)) continue;
-    // A host serves only its catalogue's apps.
-    if (!apps.some(app => app.id === id)) continue;
-    checked += 1;
-    const app = findApp(registry, id);
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-    page.setDefaultTimeout(60000);
-    const diagnostics = [];
-    let isolatedReady = false;
-    page.on('pageerror', error => diagnostics.push(`pageerror: ${error.message}`));
-    page.on('console', message => {
-      if (message.type() === 'error') diagnostics.push(`console.error: ${message.text()}`);
-    });
-    page.on('requestfailed', request => {
-      const errorText = request.failure()?.errorText ?? 'unknown';
-      // Drop expected request aborts from the initial coi-serviceworker isolation reload only.
-      if (!isolatedReady && errorText === 'net::ERR_ABORTED') return;
-      diagnostics.push(`requestfailed: ${request.url()} (${errorText})`);
-    });
-    page.on('response', response => {
-      if (response.status() >= 400) diagnostics.push(`http ${response.status()}: ${response.url()}`);
-    });
-    try {
-      await page.goto(`${baseURL}/${app.path}/`, { waitUntil: 'domcontentloaded' });
-      if (await page.locator('script[src*="coi-serviceworker"]').count()) {
-        await page.waitForFunction(() => crossOriginIsolated);
+async function runSingleUploadAttempt(browser, { id, app, selector, verify, options, baseURL, baseOrigin }) {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  page.setDefaultTimeout(60000);
+  const diagnostics = [];
+  const transientFailures = [];
+  let isolatedReady = false;
+  page.on('pageerror', error => diagnostics.push(`pageerror: ${error.message}`));
+  page.on('console', message => {
+    if (message.type() === 'error') diagnostics.push(`console.error: ${message.text()}`);
+  });
+  page.on('requestfailed', request => {
+    const errorText = request.failure()?.errorText ?? 'unknown';
+    // Drop expected request aborts from the initial coi-serviceworker isolation reload only.
+    if (!isolatedReady && errorText === 'net::ERR_ABORTED') return;
+    const entry = `requestfailed: ${request.url()} (${errorText})`;
+    diagnostics.push(entry);
+    if (TRANSIENT_NETWORK_ERROR.test(errorText)) {
+      try {
+        if (new URL(request.url()).origin === baseOrigin) transientFailures.push(entry);
+      } catch {
+        // Ignore non-URL schemes such as data: or blob:.
       }
-      isolatedReady = true;
-      await page.waitForLoadState('load');
-      const enter = page.locator('#enterAppButton:visible, #landingLaunch:visible');
-      if (await enter.count()) await enter.first().click();
-      await expect(page.locator(selector)).toBeEnabled();
-      await page.locator(selector).setInputFiles(options.files ? options.files() : dicomSeries({ extension: '.IMA' }));
-      await verify(page);
-      if (process.env.UPLOAD_ARTIFACTS) {
-        const welcome = page.locator('#welcomeLater');
-        if (await welcome.isVisible()) await welcome.click();
-        await page.screenshot({ path: join(process.env.UPLOAD_ARTIFACTS, `${id}-loaded.png`), fullPage: true });
-        await page.locator('[data-neurodesk-theme-toggle]:visible').first().click();
-        await page.screenshot({ path: join(process.env.UPLOAD_ARTIFACTS, `${id}-loaded-alternate-theme.png`), fullPage: true });
-      }
-      console.log(`PASS ${id}: ${options.label ?? 'same scan picker imports a real four-slice DICOM series'}`);
-    } catch (error) {
-      const statusText = await page.locator('#statusText').textContent({ timeout: 2000 }).catch(() => '');
-      const logText = await page.locator('#log, #consoleOutput').first().textContent({ timeout: 2000 }).catch(() => '');
-      const logTail = logText?.trim().slice(-300);
-      const notes = [
-        ...(statusText?.trim() ? [`statusText=${JSON.stringify(statusText.trim())}`] : []),
-        ...(logTail ? [`logTail=${JSON.stringify(logTail)}`] : []),
-        ...diagnostics.slice(-10),
-      ];
-      const detail = notes.length ? `${error.message}\n  diagnostics: ${notes.join(' | ')}` : error.message;
-      failures.push(`${id}: ${detail}`);
-      console.error(`FAIL ${id}: ${detail}`);
-    } finally { await page.close(); }
+    }
+  });
+  page.on('response', response => {
+    if (response.request().isNavigationRequest() && response.frame() === page.mainFrame() && response.ok()) {
+      transientFailures.length = 0;
+    }
+    if (response.status() >= 400) diagnostics.push(`http ${response.status()}: ${response.url()}`);
+    if (isTransientDeployedResponse(response.url(), response.status(), baseOrigin)) {
+      transientFailures.push(`http ${response.status()}: ${response.url()}`);
+    }
+  });
+  try {
+    await navigateDeployed(page, `${baseURL}/${app.path}/`);
+    if (await page.locator('script[src*="coi-serviceworker"]').count()) {
+      await page.waitForFunction(() => crossOriginIsolated);
+    }
+    isolatedReady = true;
+    await page.waitForLoadState('load');
+    if (transientFailures.length) {
+      throw new Error(`Transient deployed asset failure: ${transientFailures.join(', ')}`);
+    }
+    const enter = page.locator('#enterAppButton:visible, #landingLaunch:visible');
+    if (await enter.count()) await enter.first().click();
+    await expect(page.locator(selector)).toBeEnabled();
+    await page.locator(selector).setInputFiles(options.files ? options.files() : dicomSeries({ extension: '.IMA' }));
+    await verify(page);
+    if (process.env.UPLOAD_ARTIFACTS) {
+      const welcome = page.locator('#welcomeLater');
+      if (await welcome.isVisible()) await welcome.click();
+      await page.screenshot({ path: join(process.env.UPLOAD_ARTIFACTS, `${id}-loaded.png`), fullPage: true });
+      await page.locator('[data-neurodesk-theme-toggle]:visible').first().click();
+      await page.screenshot({ path: join(process.env.UPLOAD_ARTIFACTS, `${id}-loaded-alternate-theme.png`), fullPage: true });
+    }
+  } catch (error) {
+    const statusText = await page.locator('#statusText').textContent({ timeout: 2000 }).catch(() => '');
+    const logText = await page.locator('#log, #consoleOutput').first().textContent({ timeout: 2000 }).catch(() => '');
+    const logTail = logText?.trim().slice(-300);
+    const notes = [
+      ...(statusText?.trim() ? [`statusText=${JSON.stringify(statusText.trim())}`] : []),
+      ...(logTail ? [`logTail=${JSON.stringify(logTail)}`] : []),
+      ...diagnostics.slice(-10),
+    ];
+    const detail = notes.length ? `${error.message}\n  diagnostics: ${notes.join(' | ')}` : error.message;
+    const failure = new Error(detail, { cause: error });
+    failure.transientFailures = [...transientFailures];
+    throw failure;
+  } finally {
+    await page.close();
   }
-} finally { await browser.close(); await site.close(); }
-if (failures.length) process.exitCode = 1;
-requireChecked(checked, selection, 'Image uploads');
+}
+
+async function main() {
+  const { registry, apps, siteDir } = await siteUnderTest();
+  const selection = smokeApps(registry.apps);
+  let checked = 0;
+  const site = process.env.BASE_URL ? null : await serveSite(siteDir, { isolationHeaders: false });
+  const baseURL = (process.env.BASE_URL || site.origin).replace(/\/+$/, '');
+  const baseOrigin = new URL(baseURL).origin;
+  const maxAttempts = process.env.BASE_URL ? 2 : 1;
+  const browser = await chromium.launch({ args: ['--enable-webgl', '--use-gl=angle', '--use-angle=swiftshader'] });
+  const failures = [];
+  if (process.env.UPLOAD_ARTIFACTS) await mkdir(process.env.UPLOAD_ARTIFACTS, { recursive: true });
+  try {
+    for (const [id, selector, verify, options = {}] of checks) {
+      if (!selection.apps.some(app => app.id === id)) continue;
+      // A host serves only its catalogue's apps.
+      if (!apps.some(app => app.id === id)) continue;
+      checked += 1;
+      const app = findApp(registry, id);
+      try {
+        await runUploadCheckWithRetry(
+          () => runSingleUploadAttempt(browser, { id, app, selector, verify, options, baseURL, baseOrigin }),
+          {
+            maxAttempts,
+            onRetry: (attempt, limit, error) => {
+              console.warn(`RETRY ${id} (attempt ${attempt}/${limit} failed): ${error.message}`);
+            },
+            onRecovered: attempt => {
+              console.log(`::warning title=Image upload smoke retry::${id} passed on attempt ${attempt}`);
+            },
+          },
+        );
+        console.log(`PASS ${id}: ${options.label ?? 'same scan picker imports a real four-slice DICOM series'}`);
+      } catch (error) {
+        failures.push(`${id}: ${error.message}`);
+        console.error(`FAIL ${id}: ${error.message}`);
+      }
+    }
+  } finally {
+    await browser.close();
+    await site?.close();
+  }
+  if (failures.length) process.exitCode = 1;
+  requireChecked(checked, selection, 'Image uploads');
+}
+
+function isEntrypoint(metaUrl) {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(metaUrl));
+  } catch {
+    return false;
+  }
+}
+
+if (isEntrypoint(import.meta.url)) {
+  await main();
+}
