@@ -168,7 +168,153 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "Cartilage T1rho",
+        "description": "Articular cartilage T1rho and T2 relaxometry and laminar zoning",
+        "selfCheck": {
+          "args": [
+            "self-check"
+          ],
+          "minFreeRamMiB": 1024
+        },
+        "inputs": [
+          {
+            "role": "image",
+            "kind": "volume",
+            "required": true,
+            "modalityHint": "t1rho",
+            "allowEnhancedMr": true,
+            "minContrasts": 3
+          },
+          {
+            "role": "mask",
+            "kind": "volume",
+            "required": false,
+            "allowEnhancedMr": true,
+            "minContrasts": 1
+          },
+          {
+            "role": "bone_mask",
+            "kind": "volume",
+            "required": false,
+            "allowEnhancedMr": true,
+            "minContrasts": 1
+          }
+        ],
+        "invocation": {
+          "args": [
+            "{input:image}",
+            "{output_dir}",
+            "--report",
+            "{report}"
+          ],
+          "optionalArgs": {
+            "mask": [
+              "--mask",
+              "{input:mask}"
+            ],
+            "bone_mask": [
+              "--bone-mask",
+              "{input:bone_mask}"
+            ]
+          },
+          "optionArgs": {
+            "contrast": [
+              "--contrast",
+              "{opt:contrast}"
+            ],
+            "timesMs": [
+              "--times",
+              "{opt:timesMs}"
+            ],
+            "model": [
+              "--model",
+              "{opt:model}"
+            ],
+            "dropFirstEcho": [
+              "--drop-first-echo",
+              "{opt:dropFirstEcho}"
+            ],
+            "r2Threshold": [
+              "--r2-threshold",
+              "{opt:r2Threshold}"
+            ],
+            "minTimeMs": [
+              "--min-time",
+              "{opt:minTimeMs}"
+            ],
+            "maxTimeMs": [
+              "--max-time",
+              "{opt:maxTimeMs}"
+            ]
+          },
+          "timeoutSecs": 900,
+          "capabilities": [
+            "input.3d-nifti",
+            "input.json-sidecar"
+          ],
+          "reportFlag": "--report"
+        },
+        "optionOverrides": {
+          "timesMs": {
+            "default": "auto"
+          }
+        },
+        "outputs": [
+          {
+            "role": "relaxation_time_ms",
+            "encoding": "quantitative-map",
+            "ucumUnit": "ms",
+            "seriesDescription": "Cartilage Relaxation Time (ms)",
+            "imageType": "DERIVED\\PRIMARY\\RELAXOMETRY\\MAP",
+            "derivationDescription": "Cartilage {opt:contrast} relaxation time (ms) fitted by Neurodesk ({opt:model})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": true
+          },
+          {
+            "role": "relaxation_rate_s",
+            "encoding": "quantitative-map",
+            "ucumUnit": "s-1",
+            "seriesDescription": "Cartilage Relaxation Rate (s^-1)",
+            "imageType": "DERIVED\\PRIMARY\\RELAXOMETRY\\RATE",
+            "derivationDescription": "Cartilage {opt:contrast} relaxation rate (s^-1) fitted by Neurodesk ({opt:model})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": true
+          },
+          {
+            "role": "s0_amplitude",
+            "encoding": "intensity-image",
+            "seriesDescription": "Cartilage S0 Amplitude",
+            "imageType": "DERIVED\\PRIMARY\\RELAXOMETRY\\S0",
+            "derivationDescription": "Fitted S0 baseline amplitude for cartilage {opt:contrast} ({opt:model})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": true
+          },
+          {
+            "role": "r2_map",
+            "encoding": "quantitative-map",
+            "ucumUnit": "1",
+            "seriesDescription": "Cartilage Fit R^2",
+            "imageType": "DERIVED\\PRIMARY\\RELAXOMETRY\\R2",
+            "derivationDescription": "Signal-space goodness-of-fit R^2 for cartilage {opt:contrast}",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": true
+          }
+        ]
+      }
     }
   }
 }

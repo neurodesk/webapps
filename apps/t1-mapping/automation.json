@@ -209,7 +209,164 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "T1 Mapping",
+        "description": "Quantitative T1 and R1 relaxometry (MOLLI, IR, VFA SPGR)",
+        "selfCheck": {
+          "args": [
+            "self-check"
+          ],
+          "minFreeRamMiB": 1024
+        },
+        "inputs": [
+          {
+            "role": "image",
+            "kind": "volume",
+            "required": true,
+            "modalityHint": "t1map",
+            "allowEnhancedMr": true,
+            "minContrasts": 2
+          },
+          {
+            "role": "b1map",
+            "kind": "volume",
+            "required": false,
+            "allowEnhancedMr": true,
+            "minContrasts": 1
+          },
+          {
+            "role": "mask",
+            "kind": "volume",
+            "required": false,
+            "allowEnhancedMr": true,
+            "minContrasts": 1
+          }
+        ],
+        "invocation": {
+          "args": [
+            "{input:image}",
+            "{output_dir}",
+            "--report",
+            "{report}"
+          ],
+          "optionalArgs": {
+            "b1map": [
+              "--b1map",
+              "{input:b1map}"
+            ],
+            "mask": [
+              "--mask",
+              "{input:mask}"
+            ]
+          },
+          "optionArgs": {
+            "mode": [
+              "--mode",
+              "{opt:mode}"
+            ],
+            "inversionTimesMs": [
+              "--inversion-times",
+              "{opt:inversionTimesMs}"
+            ],
+            "irDataType": [
+              "--ir-data-type",
+              "{opt:irDataType}"
+            ],
+            "vfaEstimator": [
+              "--vfa-estimator",
+              "{opt:vfaEstimator}"
+            ],
+            "trMs": [
+              "--tr",
+              "{opt:trMs}"
+            ],
+            "flipAnglesDeg": [
+              "--flip-angles",
+              "{opt:flipAnglesDeg}"
+            ],
+            "b1Units": [
+              "--b1-units",
+              "{opt:b1Units}"
+            ],
+            "maskThresholdPct": [
+              "--mask-threshold",
+              "{opt:maskThresholdPct}"
+            ]
+          },
+          "timeoutSecs": 900,
+          "capabilities": [
+            "input.3d-nifti",
+            "input.json-sidecar"
+          ],
+          "reportFlag": "--report"
+        },
+        "optionOverrides": {
+          "inversionTimesMs": {
+            "default": "auto"
+          },
+          "flipAnglesDeg": {
+            "default": "auto"
+          },
+          "trMs": {
+            "minimum": 0,
+            "default": 0
+          }
+        },
+        "outputs": [
+          {
+            "role": "t1_ms",
+            "encoding": "quantitative-map",
+            "ucumUnit": "ms",
+            "seriesDescription": "T1 Map (ms)",
+            "imageType": "DERIVED\\PRIMARY\\T1\\MAP",
+            "derivationDescription": "Voxelwise T1 relaxation time (ms) fitted by Neurodesk T1 Mapping ({opt:mode})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": true
+          },
+          {
+            "role": "r1_s1",
+            "encoding": "quantitative-map",
+            "ucumUnit": "s-1",
+            "seriesDescription": "R1 Map (s^-1)",
+            "imageType": "DERIVED\\PRIMARY\\R1\\MAP",
+            "derivationDescription": "Voxelwise R1 relaxation rate (s^-1) fitted by Neurodesk T1 Mapping ({opt:mode})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": true
+          },
+          {
+            "role": "fit_r2",
+            "encoding": "quantitative-map",
+            "ucumUnit": "1",
+            "seriesDescription": "T1 Fit R^2",
+            "imageType": "DERIVED\\PRIMARY\\T1\\R2",
+            "derivationDescription": "Raw-signal goodness-of-fit R^2 for T1 mapping ({opt:mode})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": true
+          },
+          {
+            "role": "m0",
+            "encoding": "intensity-image",
+            "seriesDescription": "T1 M0 Proton Density",
+            "imageType": "DERIVED\\PRIMARY\\T1\\M0",
+            "derivationDescription": "Equilibrium magnetization M0 from VFA T1 mapping",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": false
+          }
+        ]
+      }
     }
   }
 }

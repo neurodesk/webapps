@@ -1,0 +1,6 @@
+@neurodesk/t1-mapping
+Copyright (c) 2026 Neurodesk Contributors
+Licensed under the MIT License.
+
+Implements quantitative T1/R1 relaxometry via Variable Flip Angle (DESPOT1, Deoni et al. 2003),
+Inversion Recovery RD-NLS (Barral et al. 2010), and Look-Locker / MOLLI correction (Messroghli et al. 2004).

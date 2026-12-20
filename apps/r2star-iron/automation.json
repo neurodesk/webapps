@@ -169,7 +169,151 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "R2* & Iron",
+        "description": "Multi-echo GRE R2*, T2*, and hepatic LIC relaxometry",
+        "selfCheck": {
+          "args": [
+            "self-check"
+          ],
+          "minFreeRamMiB": 1024
+        },
+        "inputs": [
+          {
+            "role": "image",
+            "kind": "volume",
+            "required": true,
+            "modalityHint": "gre",
+            "allowEnhancedMr": true,
+            "minContrasts": 3
+          },
+          {
+            "role": "mask",
+            "kind": "volume",
+            "required": false,
+            "allowEnhancedMr": true,
+            "minContrasts": 1
+          }
+        ],
+        "invocation": {
+          "args": [
+            "{input:image}",
+            "{output_dir}",
+            "--report",
+            "{report}"
+          ],
+          "optionalArgs": {
+            "mask": [
+              "--mask",
+              "{input:mask}"
+            ]
+          },
+          "optionArgs": {
+            "echoTimesMs": [
+              "--echo-times",
+              "{opt:echoTimesMs}"
+            ],
+            "model": [
+              "--model",
+              "{opt:model}"
+            ],
+            "licCalibration": [
+              "--lic-calibration",
+              "{opt:licCalibration}"
+            ],
+            "maskThresholdPct": [
+              "--mask-threshold",
+              "{opt:maskThresholdPct}"
+            ],
+            "r2MaxS1": [
+              "--r2-max",
+              "{opt:r2MaxS1}"
+            ],
+            "minR2": [
+              "--min-r2",
+              "{opt:minR2}"
+            ]
+          },
+          "timeoutSecs": 900,
+          "capabilities": [
+            "input.3d-nifti",
+            "input.json-sidecar"
+          ],
+          "reportFlag": "--report"
+        },
+        "optionOverrides": {
+          "echoTimesMs": {
+            "default": "auto"
+          }
+        },
+        "outputs": [
+          {
+            "role": "r2star_s1",
+            "encoding": "quantitative-map",
+            "ucumUnit": "s-1",
+            "seriesDescription": "R2* Map (s^-1)",
+            "imageType": "DERIVED\\PRIMARY\\R2STAR\\MAP",
+            "derivationDescription": "Voxelwise R2* (s^-1) fitted by Neurodesk R2* & Iron ({opt:model})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": true
+          },
+          {
+            "role": "t2star_ms",
+            "encoding": "quantitative-map",
+            "ucumUnit": "ms",
+            "seriesDescription": "T2* Map (ms)",
+            "imageType": "DERIVED\\PRIMARY\\T2STAR\\MAP",
+            "derivationDescription": "Voxelwise T2* (ms) fitted by Neurodesk R2* & Iron ({opt:model})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": true
+          },
+          {
+            "role": "s0",
+            "encoding": "intensity-image",
+            "seriesDescription": "R2* S0 Amplitude",
+            "imageType": "DERIVED\\PRIMARY\\R2STAR\\S0",
+            "derivationDescription": "Extrapolated TE=0 signal amplitude S0 ({opt:model})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": true
+          },
+          {
+            "role": "fit_r2",
+            "encoding": "quantitative-map",
+            "ucumUnit": "1",
+            "seriesDescription": "R2* Fit R^2",
+            "imageType": "DERIVED\\PRIMARY\\R2STAR\\R2",
+            "derivationDescription": "Signal-space goodness-of-fit R^2 for R2* mapping ({opt:model})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": true
+          },
+          {
+            "role": "lic_mg_g",
+            "encoding": "quantitative-map",
+            "ucumUnit": "mg/g",
+            "seriesDescription": "Liver Iron Concentration (mg/g)",
+            "imageType": "DERIVED\\PRIMARY\\R2STAR\\LIC",
+            "derivationDescription": "Hepatic LIC (mg Fe/g dry weight) via {opt:licCalibration} calibration",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": false
+          }
+        ]
+      }
     }
   }
 }

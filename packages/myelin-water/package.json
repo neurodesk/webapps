@@ -1,9 +1,19 @@
 {
   "name": "@neurodesk/myelin-water",
-  "version": "0.1.0",
+  "version": "0.1.20261218",
+  "license": "MIT",
   "private": true,
   "type": "module",
-  "license": "MIT",
+  "bin": {
+    "myelin-water": "./bin/myelin-water.js"
+  },
+  "files": [
+    "bin/*.js",
+    "src/*.js",
+    "LICENSE",
+    "NOTICE",
+    "README.md"
+  ],
   "exports": {
     ".": "./src/index.js"
   },

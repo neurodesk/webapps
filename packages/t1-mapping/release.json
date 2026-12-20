@@ -1,0 +1,35 @@
+{
+  "repository": "neurodesk/webapps",
+  "tagPrefix": "t1-mapping-v",
+  "displayName": "T1 Mapping",
+  "app": "t1-mapping",
+  "bundleModels": false,
+  "usesModels": false,
+  "run": "vfa.nii.gz results --mode vfa --tr 15 --flip-angles 4,10,20,30",
+  "readme": {
+    "run": "Quantitative T1 and R1 mapping from VFA, Inversion Recovery, or MOLLI MRI",
+    "notes": [
+      "Give a 4D T1 series NIfTI and an output directory.",
+      "For VFA provide --tr (ms) and --flip-angles (deg); for IR/MOLLI provide --inversion-times (ms).",
+      "No network connection is required. Input is NIfTI only."
+    ]
+  },
+  "validation": "validation/cli-check.mjs",
+  "targets": {
+    "linux-x64": {
+      "label": "Linux x64",
+      "archive": "tar.gz",
+      "executable": "t1-mapping"
+    },
+    "windows-x64": {
+      "label": "Windows x64",
+      "archive": "zip",
+      "executable": "t1-mapping.exe"
+    },
+    "macos-arm64": {
+      "label": "macOS Apple silicon",
+      "archive": "pkg",
+      "executable": "t1-mapping"
+    }
+  }
+}

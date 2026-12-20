@@ -1,0 +1,35 @@
+{
+  "repository": "neurodesk/webapps",
+  "tagPrefix": "dsc-mri-v",
+  "displayName": "DSC-MRI Brain Perfusion",
+  "app": "dsc-mri",
+  "bundleModels": false,
+  "usesModels": false,
+  "run": "dsc_4d.nii.gz results --deconvolution oSVD --leakage-correction bsw --te-ms 45 --tr-sec 2",
+  "readme": {
+    "run": "Quantitative 4D DSC-MRI brain perfusion mapping (rCBV, rCBF, MTT, Tmax, TTP, K2)",
+    "notes": [
+      "Give a 4D T2*-weighted GRE-EPI DSC-MRI NIfTI series (>= 12 frames) and an output directory.",
+      "Supply --te-ms and --tr-sec (or place a BIDS JSON sidecar beside the NIfTI).",
+      "No network connection is required. Input is NIfTI only."
+    ]
+  },
+  "validation": "validation/cli-check.mjs",
+  "targets": {
+    "linux-x64": {
+      "label": "Linux x64",
+      "archive": "tar.gz",
+      "executable": "dsc-mri"
+    },
+    "windows-x64": {
+      "label": "Windows x64",
+      "archive": "zip",
+      "executable": "dsc-mri.exe"
+    },
+    "macos-arm64": {
+      "label": "macOS Apple silicon",
+      "archive": "pkg",
+      "executable": "dsc-mri"
+    }
+  }
+}

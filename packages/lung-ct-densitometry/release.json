@@ -1,0 +1,35 @@
+{
+  "repository": "neurodesk/webapps",
+  "tagPrefix": "lung-ct-densitometry-v",
+  "displayName": "Lung CT Densitometry",
+  "app": "lung-ct-densitometry",
+  "bundleModels": false,
+  "usesModels": false,
+  "run": "chest_ct.nii.gz results --aeration-preset clinical_gattinoni",
+  "readme": {
+    "run": "Quantitative lung CT and micro-CT HU densitometry (QIBA/CIP, Gattinoni aeration, Schneider mass)",
+    "notes": [
+      "Give a 3D HU-calibrated lung CT or micro-CT NIfTI volume and an output directory.",
+      "Optionally supply --mask with an integer lung or lobe label NIfTI (otherwise uses preliminary automatic HU-threshold segmentation).",
+      "No network connection is required. Input is NIfTI only."
+    ]
+  },
+  "validation": "validation/cli-check.mjs",
+  "targets": {
+    "linux-x64": {
+      "label": "Linux x64",
+      "archive": "tar.gz",
+      "executable": "lung-ct-densitometry"
+    },
+    "windows-x64": {
+      "label": "Windows x64",
+      "archive": "zip",
+      "executable": "lung-ct-densitometry.exe"
+    },
+    "macos-arm64": {
+      "label": "macOS Apple silicon",
+      "archive": "pkg",
+      "executable": "lung-ct-densitometry"
+    }
+  }
+}

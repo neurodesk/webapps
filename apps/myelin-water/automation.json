@@ -263,7 +263,181 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "Myelin Water Imaging",
+        "description": "Multi-echo T2 Myelin Water Fraction (MWF) via EPG-NNLS (DECAES)",
+        "selfCheck": {
+          "args": [
+            "self-check"
+          ],
+          "minFreeRamMiB": 2048
+        },
+        "inputs": [
+          {
+            "role": "image",
+            "kind": "volume",
+            "required": true,
+            "modalityHint": "met2",
+            "allowEnhancedMr": true,
+            "minContrasts": 4
+          },
+          {
+            "role": "b1map",
+            "kind": "volume",
+            "required": false,
+            "allowEnhancedMr": true,
+            "minContrasts": 1
+          },
+          {
+            "role": "mask",
+            "kind": "volume",
+            "required": false,
+            "allowEnhancedMr": true,
+            "minContrasts": 1
+          }
+        ],
+        "invocation": {
+          "args": [
+            "{input:image}",
+            "{output_dir}",
+            "--report",
+            "{report}"
+          ],
+          "optionalArgs": {
+            "b1map": [
+              "--b1map",
+              "{input:b1map}"
+            ],
+            "mask": [
+              "--mask",
+              "{input:mask}"
+            ]
+          },
+          "optionArgs": {
+            "echoSpacingMs": [
+              "--echo-spacing",
+              "{opt:echoSpacingMs}"
+            ],
+            "model": [
+              "--model",
+              "{opt:model}"
+            ],
+            "flipAngleMode": [
+              "--flip-angle-mode",
+              "{opt:flipAngleMode}"
+            ],
+            "regularization": [
+              "--regularization",
+              "{opt:regularization}"
+            ],
+            "chi2Factor": [
+              "--chi2-factor",
+              "{opt:chi2Factor}"
+            ],
+            "t1Ms": [
+              "--t1-ms",
+              "{opt:t1Ms}"
+            ],
+            "b1Units": [
+              "--b1-units",
+              "{opt:b1Units}"
+            ],
+            "maskThresholdPct": [
+              "--mask-threshold",
+              "{opt:maskThresholdPct}"
+            ]
+          },
+          "timeoutSecs": 1800,
+          "capabilities": [
+            "input.3d-nifti",
+            "input.json-sidecar"
+          ],
+          "reportFlag": "--report"
+        },
+        "optionOverrides": {
+          "echoSpacingMs": {
+            "minimum": 0,
+            "default": 0
+          },
+          "flipAngleMode": {
+            "enum": [
+              "auto",
+              "optimize",
+              "fixed",
+              "b1map"
+            ],
+            "default": "auto"
+          }
+        },
+        "outputs": [
+          {
+            "role": "mwf_pct",
+            "encoding": "quantitative-map",
+            "ucumUnit": "%",
+            "seriesDescription": "Myelin Water Fraction (%)",
+            "imageType": "DERIVED\\PRIMARY\\MWI\\MWF",
+            "derivationDescription": "Myelin water fraction (%) via EPG-NNLS ({opt:model}/{opt:regularization})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "required": true
+          },
+          {
+            "role": "ie_fraction_pct",
+            "encoding": "quantitative-map",
+            "ucumUnit": "%",
+            "seriesDescription": "Intra/Extracellular Water (%)",
+            "imageType": "DERIVED\\PRIMARY\\MWI\\IEF",
+            "derivationDescription": "Intra/extracellular water fraction (%) via EPG-NNLS ({opt:model})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": true
+          },
+          {
+            "role": "mw_gmt2_ms",
+            "encoding": "quantitative-map",
+            "ucumUnit": "ms",
+            "seriesDescription": "Myelin Water gmT2 (ms)",
+            "imageType": "DERIVED\\PRIMARY\\MWI\\MW_GMT2",
+            "derivationDescription": "Myelin water pool geometric mean T2 (ms) via EPG-NNLS",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "required": true
+          },
+          {
+            "role": "ie_gmt2_ms",
+            "encoding": "quantitative-map",
+            "ucumUnit": "ms",
+            "seriesDescription": "IE Water gmT2 (ms)",
+            "imageType": "DERIVED\\PRIMARY\\MWI\\IE_GMT2",
+            "derivationDescription": "Intra/extracellular pool geometric mean T2 (ms) via EPG-NNLS",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": true
+          },
+          {
+            "role": "alpha_deg",
+            "encoding": "quantitative-map",
+            "ucumUnit": "deg",
+            "seriesDescription": "EPG Refocusing Flip Angle (deg)",
+            "imageType": "DERIVED\\PRIMARY\\MWI\\ALPHA",
+            "derivationDescription": "Estimated EPG refocusing flip angle alpha (deg)",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": false
+          }
+        ]
+      }
     }
   }
 }

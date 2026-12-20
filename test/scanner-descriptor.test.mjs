@@ -35,8 +35,10 @@ const SCANNER_APPS = [
   'brainchop',
   'browserqc',
   'calmar',
+  'cartilage-t1rho',
   'deface',
   'degibbs',
+  'dsc-mri',
   'dwi2trx',
   'dwidenoise',
   'easy-mp2rage',
@@ -47,14 +49,17 @@ const SCANNER_APPS = [
   'ivim-dki',
   'lst-ai',
   'musclemap',
+  'myelin-water',
   'n4',
   'niimath',
   'noddi',
+  'r2star-iron',
   'sdc',
   'seedseg',
   'spinalcordtoolbox',
   'synthseg',
   'synthsr',
+  't1-mapping',
   'topofit',
   'totalsegmentator',
   'tumour-report',
@@ -63,7 +68,7 @@ const SCANNER_APPS = [
   'white-matter-lesions',
 ];
 
-test('all 35 scanner apps parse through automation.json and produce valid scanner.json descriptors', async () => {
+test('all 40 scanner apps parse through automation.json and produce valid scanner.json descriptors', async () => {
   for (const appId of SCANNER_APPS) {
     const pkg = JSON.parse(await readFile(join(repoRoot, 'apps', appId, 'package.json'), 'utf8'));
     const contract = await loadAppContract({ id: appId }, pkg.version);
@@ -473,4 +478,43 @@ test('buildScannerCatalog --verify-archives reads embedded scanner.json and skip
   const pubPem = await readFile(join(repoRoot, 'registry/scanner-catalog.pub.pem'), 'utf8');
   const pubKey = createPublicKey(pubPem);
   assert.equal(pubKey.asymmetricKeyType, 'ed25519');
+});
+
+test('Wave 6 MRI descriptors use auto-detect defaults, emit no empty argv tokens, and match Python builder', async () => {
+  const wave6Cases = [
+    ['r2star-iron', [['--echo-times', 'auto']]],
+    ['t1-mapping', [['--tr', '0'], ['--flip-angles', 'auto'], ['--inversion-times', 'auto']]],
+    ['cartilage-t1rho', [['--times', 'auto']]],
+    ['myelin-water', [['--echo-spacing', '0'], ['--flip-angle-mode', 'auto']]],
+    ['dsc-mri', [['--te-ms', '0'], ['--tr-sec', '0']]],
+  ];
+  for (const [appId, expectedPairs] of wave6Cases) {
+    const pkg = JSON.parse(await readFile(join(repoRoot, 'apps', appId, 'package.json'), 'utf8'));
+    const contract = await loadAppContract({ id: appId }, pkg.version);
+    const desc = buildScannerDescriptor({
+      contract,
+      version: pkg.version,
+      target: 'linux-x64',
+      executable: appId,
+    });
+    const argv = expandScannerCommand(desc, {
+      inputs: { image: '/in/scan.nii.gz' },
+      outputDir: '/out',
+      reportPath: '/out/report.json',
+    });
+    assert.equal(argv.includes(''), false, `${appId}: default scanner expansion must not emit empty argv tokens`);
+    for (const [flag, expectedVal] of expectedPairs) {
+      const idx = argv.indexOf(flag);
+      assert.ok(idx >= 0 && argv[idx + 1] === expectedVal, `${appId}: expected ${flag} ${expectedVal} in ${argv.join(' ')}`);
+    }
+    const pyOut = execFileSync(
+      'python3',
+      [
+        '-c',
+        `import json, pathlib, sys; sys.path.insert(0, 'scripts/lib'); import scanner_descriptor as sd; d = sd.build_scanner_descriptor_from_repo(pathlib.Path('.'), app_id='${appId}', version='${pkg.version}', target='linux-x64', executable='${appId}'); print(json.dumps(d, sort_keys=True, indent=2))`,
+      ],
+      { cwd: repoRoot, encoding: 'utf8' },
+    );
+    assert.equal(pyOut, canonicalJsonBytes(desc).toString('utf8'), `${appId}: JS and Python scanner descriptors must match byte-for-byte`);
+  }
 });
