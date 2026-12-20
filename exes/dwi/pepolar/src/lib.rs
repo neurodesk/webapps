@@ -125,7 +125,11 @@ pub fn synb0_schedule() -> Vec<Step> {
 /// `knots:fwhm:sampling:lambda:motion,...`, with the sampling in mm or, ending in `v`, in
 /// voxels, and the motion 1 or 0.
 pub fn parse_schedule(text: &str) -> Result<Vec<Step>, String> {
-    match text.trim() {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Err("The schedule is empty.".into());
+    }
+    match trimmed {
         "default" => return Ok(default_schedule()),
         "synb0" => return Ok(synb0_schedule()),
         _ => {}
@@ -135,7 +139,7 @@ pub fn parse_schedule(text: &str) -> Result<Vec<Step>, String> {
             "The schedule step '{part}' is not knots:fwhm:sampling:lambda:motion (e.g. 20:8:2v:4:1)."
         )
     };
-    let steps = text
+    trimmed
         .split(',')
         .map(|part| {
             let fields: Vec<&str> = part.trim().split(':').collect();
@@ -160,6 +164,7 @@ pub fn parse_schedule(text: &str) -> Result<Vec<Step>, String> {
                 motion,
             );
             let valid = (1.0..=40.0).contains(&step.knots)
+                && step.fwhm.is_finite()
                 && step.fwhm >= 0.0
                 && step.lambda.is_finite()
                 && step.lambda > 0.0
@@ -167,11 +172,7 @@ pub fn parse_schedule(text: &str) -> Result<Vec<Step>, String> {
                 && !matches!(step.sampling, Sampling::Mm(mm) if !(mm.is_finite() && mm > 0.0));
             if valid { Ok(step) } else { Err(bad(part)) }
         })
-        .collect::<Result<Vec<_>, String>>()?;
-    if steps.is_empty() {
-        return Err("The schedule is empty.".into());
-    }
-    Ok(steps)
+        .collect()
 }
 
 impl Default for Options {
@@ -318,7 +319,14 @@ fn check(input: &Input) -> Result<(), String> {
             ));
         }
         // A readout time of 0 is an undistorted image, such as a synthetic b0 (Synb0-DisCo).
-        if !(e.readout_time.is_finite() && e.readout_time >= 0.0) {
+        if !e.readout_time.is_finite() {
+            return Err(format!(
+                "The total readout time {} s of volume {} is not finite.",
+                e.readout_time,
+                m + 1
+            ));
+        }
+        if e.readout_time < 0.0 {
             return Err(format!(
                 "The total readout time {} s of volume {} is negative.",
                 e.readout_time,
@@ -463,7 +471,7 @@ fn finish(
         .map(|a| {
             encodings
                 .iter()
-                .any(|e| e.direction[a] != 0.0)
+                .any(|e| e.readout_time > 0.0 && e.direction[a] != 0.0)
                 .then(|| basis.evaluate(w, Channel::Slope(a)))
         })
         .collect();

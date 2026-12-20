@@ -22,7 +22,7 @@ and the head's movement between them. All volumes are on one grid.
   --schedule S       the resolutions: 'default', 'synb0' (Synb0-DisCo's topup steps, the
                      movement estimated at the first five), or steps
                      knots:fwhm:sampling:lambda:motion,... (mm, mm, mm or Nv voxels,
-                     relative weight, 1 or 0); give it before --knot-mm
+                     relative weight, 1 or 0)
   --knot-mm MM       knot spacing of the field's B-spline (default 4)
   --lambda L         weight of the field's bending energy (default 100)
   --no-motion        the volumes are aligned already; estimate the field only
@@ -53,6 +53,7 @@ pub fn parse(argv: &[String]) -> Result<Arguments, String> {
     let (mut out, mut acqparams, mut pe, mut readout) = (None, None, None, None);
     let mut axes = Axes::File;
     let mut options = Options::default();
+    let mut knot_mm = None;
     let mut threads = None;
     let mut rest = argv.iter();
     while let Some(flag) = rest.next() {
@@ -69,7 +70,7 @@ pub fn parse(argv: &[String]) -> Result<Arguments, String> {
             "--pe" => pe = Some(value()?),
             "--readout" => readout = Some(value()?),
             "--schedule" => options.schedule = parse_schedule(&value()?)?,
-            "--knot-mm" => options.set_knot_spacing(number(flag, &value()?)?)?,
+            "--knot-mm" => knot_mm = Some(number(flag, &value()?)?),
             "--lambda" => options.set_lambda(number(flag, &value()?)?)?,
             "--no-motion" => options.motion = false,
             "--threads" => {
@@ -77,6 +78,9 @@ pub fn parse(argv: &[String]) -> Result<Arguments, String> {
             }
             _ => return Err(format!("Unknown option {flag}.\n{USAGE}")),
         }
+    }
+    if let Some(mm) = knot_mm {
+        options.set_knot_spacing(mm)?;
     }
     if images.is_empty() {
         return Err(format!("--image is required.\n{USAGE}"));
@@ -151,4 +155,37 @@ pub fn run(arguments: Arguments, log: &mut dyn FnMut(&str)) -> Result<(), String
         std::fs::write(&path, bytes).map_err(|e| format!("{path}: {e}"))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn knot_mm_applies_regardless_of_schedule_flag_order() {
+        let base = [
+            "--image",
+            "b0.nii.gz",
+            "--pe",
+            "j-,j-",
+            "--readout",
+            "0.06,0",
+            "--out",
+            "out",
+        ];
+        let schedule_first: Vec<String> = base
+            .iter()
+            .chain(&["--schedule", "synb0", "--knot-mm", "6"])
+            .map(|s| (*s).to_string())
+            .collect();
+        let knot_first: Vec<String> = base
+            .iter()
+            .chain(&["--knot-mm", "6", "--schedule", "synb0"])
+            .map(|s| (*s).to_string())
+            .collect();
+        let a = parse(&schedule_first).unwrap();
+        let b = parse(&knot_first).unwrap();
+        assert_eq!(a.options.schedule, b.options.schedule);
+        assert_eq!(a.options.schedule.last().unwrap().knots, 6.0);
+    }
 }

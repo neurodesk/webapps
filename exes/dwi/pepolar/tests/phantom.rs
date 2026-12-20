@@ -559,11 +559,15 @@ fn schedules_are_parsed_and_bad_steps_refused() {
     assert!(steps[0].motion);
     assert_eq!(steps[1].sampling, Sampling::Mm(2.0));
     assert!(!steps[1].motion);
+    assert!(parse_schedule("").unwrap_err().contains("empty"));
+    assert!(parse_schedule("   ").unwrap_err().contains("empty"));
     for bad in [
-        "",
         "20:8:2v:4",
         "20:8:0v:4:1",
         "20:8:2:-1:1",
+        "20:-1:2v:4:1",
+        "20:inf:2v:4:1",
+        "20:8:inf:4:1",
         "50:8:2:1:1",
         "20:8:2:1:2",
     ] {
@@ -572,18 +576,27 @@ fn schedules_are_parsed_and_bad_steps_refused() {
 }
 
 #[test]
-fn a_negative_readout_time_is_refused() {
+fn invalid_readout_times_are_refused() {
     let scan = small([24, 20, 16], false);
-    let encodings = vec![encoding("i", 0.05), encoding("i-", -0.05)];
-    let error = series::run(
-        vec![("phantom.nii".into(), scan.file())],
-        encodings,
-        Axes::File,
-        &quick(9.0),
-        false,
-        &mut |_| {},
-    )
-    .err()
-    .unwrap();
+    let file = scan.file();
+    let run = |encodings: Vec<Encoding>| {
+        series::run(
+            vec![("phantom.nii".into(), file.clone())],
+            encodings,
+            Axes::File,
+            &quick(9.0),
+            false,
+            &mut |_| {},
+        )
+        .err()
+        .unwrap()
+    };
+    let error = run(vec![encoding("i", 0.05), encoding("i-", -0.05)]);
     assert!(error.contains("negative"), "{error}");
+    let error = run(vec![encoding("i", 0.05), encoding("i-", f64::NAN)]);
+    assert!(error.contains("not finite"), "{error}");
+    let error = run(vec![encoding("i", 0.05), encoding("i-", f64::INFINITY)]);
+    assert!(error.contains("not finite"), "{error}");
+    let error = run(vec![encoding("i", 0.0), encoding("i-", 0.0)]);
+    assert!(error.contains("same phase encoding"), "{error}");
 }
