@@ -262,6 +262,191 @@ impl Lcm {
     }
 }
 
+/// Read-only baseline complexity & residual diagnostics computed from LCModel's
+/// final solution (after `FINOUT` finishes, never altering any Fortran state or
+/// `.TABLE`/`.COORD` output). Enables ProFit-1D / ABfit-style mAIC baseline
+/// smoothness selection (`ED = tr[(B^T B + P^T P)^-1 B^T B]`).
+#[derive(Debug, Default, Clone)]
+pub struct BaselineDiagnostics {
+    /// Included spectral data points (excluding `PPMGAP`s).
+    pub n_data: usize,
+    /// Included spectral span in ppm (`n_data * |ppminc|`).
+    pub ppm_span: f64,
+    /// Data-only residual sum of squares `sum (yreal - yfit)^2`.
+    pub rss: f64,
+    /// Number of B-spline background knots (`nbackg`).
+    pub n_knots: usize,
+    /// Selected baseline smoothing parameter `ALPHAB` (`alpbbs[2]`).
+    pub alphab: f64,
+    /// Conditional baseline effective dimension `tr[(B_L^T B_L + P_L^T P_L)^-1 B_L^T B_L]`.
+    pub baseline_ed: f64,
+    /// Conditional baseline effective dimension per ppm (`baseline_ed / ppm_span`).
+    pub baseline_ed_per_ppm: f64,
+    /// Modified AIC (`ln(rss) + 2 * 17 * baseline_ed / n_data`, Borbath et al. 2021).
+    pub maic: f64,
+}
+
+/// Solve `A X = B` for small dense `n × n` real matrix `A` (Gaussian elimination
+/// with partial pivoting) and return `tr(X)`.
+fn solve_trace(a: &[f64], b: &[f64], n: usize) -> Option<f64> {
+    if n == 0 {
+        return Some(0.0);
+    }
+    let mut lu = a.to_vec();
+    let mut rhs = b.to_vec();
+    for k in 0..n {
+        let mut piv = k;
+        let mut best = lu[k * n + k].abs();
+        for i in (k + 1)..n {
+            let v = lu[i * n + k].abs();
+            if v > best {
+                best = v;
+                piv = i;
+            }
+        }
+        if !(best > 1e-30 && best.is_finite()) {
+            return None;
+        }
+        if piv != k {
+            for j in k..n {
+                lu.swap(k * n + j, piv * n + j);
+            }
+            for j in 0..n {
+                rhs.swap(k * n + j, piv * n + j);
+            }
+        }
+        let diag = lu[k * n + k];
+        for i in (k + 1)..n {
+            let factor = lu[i * n + k] / diag;
+            if factor == 0.0 {
+                continue;
+            }
+            for j in (k + 1)..n {
+                lu[i * n + j] -= factor * lu[k * n + j];
+            }
+            for j in 0..n {
+                rhs[i * n + j] -= factor * rhs[k * n + j];
+            }
+        }
+    }
+    // Back-substitution column by column, accumulating the diagonal entries X[i, i].
+    let mut trace = 0.0;
+    let mut col = vec![0.0; n];
+    for j in 0..n {
+        for i in (0..n).rev() {
+            let mut s = rhs[i * n + j];
+            for k in (i + 1)..n {
+                s -= lu[i * n + k] * col[k];
+            }
+            col[i] = s / lu[i * n + i];
+        }
+        trace += col[j];
+    }
+    trace.is_finite().then_some(trace)
+}
+
+/// Compute read-only [`BaselineDiagnostics`] from `lcm.c` after `lcmodl()` ends.
+fn compute_baseline_diagnostics(c: &Common) -> Option<BaselineDiagnostics> {
+    let ny = c.ny.max(0);
+    if ny == 0 {
+        return None;
+    }
+    let nbackg = c.nbackg.max(0) as usize;
+    let dppm: f64 = c.delppm[1] as f64;
+    let dppinc: f64 = c.ppminc as f64;
+    let phi0 = c.parbes[(c.lphast, 2)];
+    let phi1 = c.parbes[(c.lphast + 1, 2)];
+    let mut dcphas = dcmplx(0.0, -phi0 - phi1 * dppm).exp();
+    let dcfact = dcmplx(0.0, phi1 * dppinc).exp();
+
+    let mut g = vec![0.0f64; nbackg * nbackg];
+    let mut row_b = vec![0.0f64; nbackg];
+    let mut n_data = 0usize;
+    let mut rss = 0.0f64;
+    for jy in 1..=ny {
+        if c.lcy_skip[jy] {
+            continue;
+        }
+        n_data += 1;
+        let nrow = n_data as i32;
+        let res = (c.yreal[nrow] - c.yfitre[(nrow, 0)]) as f64;
+        rss += res * res;
+        if nbackg > 0 {
+            for j in 0..nbackg {
+                row_b[j] = (dcphas * c.backgr[(jy, (j + 1) as i32)] as f64).re;
+            }
+            for i in 0..nbackg {
+                let bi = row_b[i];
+                for j in i..nbackg {
+                    g[i * nbackg + j] += bi * row_b[j];
+                }
+            }
+        }
+        dcphas = dcphas * dcfact;
+    }
+    if n_data == 0 || !(rss > 0.0 && rss.is_finite()) {
+        return None;
+    }
+    for i in 0..nbackg {
+        for j in 0..i {
+            g[i * nbackg + j] = g[j * nbackg + i];
+        }
+    }
+    let ppm_span = n_data as f64 * dppinc.abs();
+    if !(ppm_span > 0.0) {
+        return None;
+    }
+
+    let alphab = c.alpbbs[2];
+    let baseline_ed = if nbackg == 0 {
+        0.0
+    } else {
+        let mut a = g.clone();
+        if alphab > 0.0 && c.sdref < c.drange {
+            let scale = c.sdref * alphab;
+            for r in 1..=nbackg {
+                for i in 0..nbackg {
+                    let pri = scale * c.regb[(r as i32, (i + 1) as i32)] as f64;
+                    if pri == 0.0 {
+                        continue;
+                    }
+                    for j in i..nbackg {
+                        let prj = scale * c.regb[(r as i32, (j + 1) as i32)] as f64;
+                        a[i * nbackg + j] += pri * prj;
+                    }
+                }
+            }
+            for i in 0..nbackg {
+                for j in 0..i {
+                    a[i * nbackg + j] = a[j * nbackg + i];
+                }
+            }
+        }
+        // Tiny diagonal floor only if unregularized B^T B is rank-deficient.
+        let tr_g: f64 = (0..nbackg).map(|i| g[i * nbackg + i]).sum();
+        let eps = 1e-15 * (tr_g / nbackg as f64).max(1e-30);
+        solve_trace(&a, &g, nbackg).or_else(|| {
+            for i in 0..nbackg {
+                a[i * nbackg + i] += eps;
+            }
+            solve_trace(&a, &g, nbackg)
+        })?
+    };
+
+    let baseline_ed_per_ppm = baseline_ed / ppm_span;
+    let maic = rss.ln() + (2.0 * 17.0 * baseline_ed) / (n_data as f64);
+    Some(BaselineDiagnostics {
+        n_data,
+        ppm_span,
+        rss,
+        n_knots: nbackg,
+        alphab,
+        baseline_ed,
+        baseline_ed_per_ppm,
+        maic,
+    })
+}
+
 /// The files a run reads and writes, as text.
 #[derive(Debug, Default, Clone)]
 pub struct LcmResult {
@@ -276,6 +461,8 @@ pub struct LcmResult {
     /// before `.TABLE`'s integer `%SD` rounding).
     pub std_errors: BTreeMap<String, f64>,
     pub concentrations: BTreeMap<String, f64>,
+    /// Optional read-only baseline complexity & mAIC diagnostics for the last voxel.
+    pub baseline_diagnostics: Option<BaselineDiagnostics>,
 }
 
 /// Run LCModel on a control file with the named input files available.
@@ -296,7 +483,7 @@ pub fn run_lcmodel(control: &str, files: &[(&str, &[u8])], fdate: &str) -> LcmRe
     };
     let mut std_errors = BTreeMap::new();
     let mut concentrations = BTreeMap::new();
-    if error.is_none() {
+    let baseline_diagnostics = if error.is_none() {
         let nconc = lcm.c.nconc.max(0);
         for j in 1..=nconc {
             let name = lcm.c.nacomb[j].trim();
@@ -312,12 +499,126 @@ pub fn run_lcmodel(control: &str, files: &[(&str, &[u8])], fdate: &str) -> LcmRe
                 std_errors.insert(name.to_string(), se);
             }
         }
-    }
+        compute_baseline_diagnostics(&lcm.c)
+    } else {
+        None
+    };
     LcmResult {
         outputs: std::mem::take(&mut lcm.io.outputs),
         stdout: std::mem::take(&mut lcm.io.stdout),
         error,
         std_errors,
         concentrations,
+        baseline_diagnostics,
+    }
+}
+
+#[cfg(test)]
+mod baseline_diagnostics_tests {
+    use super::*;
+
+    #[test]
+    fn solve_trace_matches_closed_form_penalized_smoother() {
+        // B = I_3, D = second-difference [1, -2, 1], lambda = 4.0.
+        // Eigenvalues of D^T D are 0, 0, 6; so ED(lambda) = 1 + 1 + 1/(1 + 6*4) = 2 + 1/25 = 2.04.
+        let g = vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+        let d = [1.0_f64, -2.0, 1.0];
+        let lambda = 4.0;
+        let mut a = g.clone();
+        for i in 0..3 {
+            for j in 0..3 {
+                a[i * 3 + j] += lambda * d[i] * d[j];
+            }
+        }
+        let ed = solve_trace(&a, &g, 3).expect("finite trace");
+        assert!((ed - 2.04).abs() < 1e-13, "expected 2.04, got {ed}");
+    }
+
+    #[test]
+    fn baseline_diagnostics_reports_ed_and_maic_on_test_case() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/test_lcm");
+        let base_ctrl = std::fs::read_to_string(dir.join("control.file")).expect("control.file");
+        let raw = std::fs::read(dir.join("data.raw")).expect("data.raw");
+        let basis = std::fs::read(dir.join("3t.basis")).expect("3t.basis");
+        let run = |extra: &str| {
+            let ctrl = base_ctrl.replace("$END", &format!("{extra}\n $END"));
+            run_lcmodel(&ctrl, &[("data.raw", &raw), ("3t.basis", &basis)], "1 Jan 2025")
+        };
+        let flex = run(" dkntmn=0.15");
+        let stiff = run(" dkntmn=1.5");
+        assert!(flex.error.is_none());
+        assert!(stiff.error.is_none());
+        let df = flex.baseline_diagnostics.expect("flex diagnostics");
+        let ds = stiff.baseline_diagnostics.expect("stiff diagnostics");
+        assert!(df.n_data > 100 && df.ppm_span > 3.0);
+        assert!(df.rss > 0.0 && ds.rss > 0.0);
+        assert!(df.baseline_ed > 0.0 && df.baseline_ed <= df.n_knots as f64 + 1e-6);
+        assert!(ds.baseline_ed > 0.0 && ds.baseline_ed < df.baseline_ed, "stiffer dkntmn should lower ED: stiff={} flex={}", ds.baseline_ed, df.baseline_ed);
+        let expected_maic = df.rss.ln() + (2.0 * 17.0 * df.baseline_ed) / (df.n_data as f64);
+        assert!((df.maic - expected_maic).abs() < 1e-13);
+    }
+
+    #[test]
+    #[ignore]
+    fn dump_for_profit1d_octave_check() {
+        let out_dir = std::path::PathBuf::from(std::env::var("PROFIT_CHECK_DIR").expect("PROFIT_CHECK_DIR"));
+        std::fs::create_dir_all(&out_dir).unwrap();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/test_lcm");
+        let base_ctrl = std::fs::read_to_string(dir.join("control.file")).expect("control.file");
+        let raw = std::fs::read(dir.join("data.raw")).expect("data.raw");
+        let basis = std::fs::read(dir.join("3t.basis")).expect("3t.basis");
+        let mut lcm = Lcm::new();
+        lcm.fdate = "1 Jan 2025".to_string();
+        lcm.io.set_stdin(&base_ctrl);
+        lcm.io.add_file("data.raw", raw);
+        lcm.io.add_file("3t.basis", basis);
+        let _ = lcm.lcmodl();
+        let diag = compute_baseline_diagnostics(&lcm.c).expect("diag");
+        let c = &lcm.c;
+        let ny = c.ny.max(0);
+        let nbackg = c.nbackg.max(0) as usize;
+        let dppm: f64 = c.delppm[1] as f64;
+        let dppinc: f64 = c.ppminc as f64;
+        let phi0 = c.parbes[(c.lphast, 2)];
+        let phi1 = c.parbes[(c.lphast + 1, 2)];
+        let mut dcphas = dcmplx(0.0, -phi0 - phi1 * dppm).exp();
+        let dcfact = dcmplx(0.0, phi1 * dppinc).exp();
+        let mut b_rows = Vec::new();
+        let mut res_vec = Vec::new();
+        let mut n_data = 0usize;
+        for jy in 1..=ny {
+            if c.lcy_skip[jy] { continue; }
+            n_data += 1;
+            let nrow = n_data as i32;
+            res_vec.push((c.yreal[nrow] - c.yfitre[(nrow, 0)]) as f64);
+            for j in 0..nbackg {
+                b_rows.push((dcphas * c.backgr[(jy, (j + 1) as i32)] as f64).re);
+            }
+            dcphas = dcphas * dcfact;
+        }
+        let mut regb_flat = Vec::with_capacity(nbackg * nbackg);
+        for r in 1..=nbackg {
+            for j in 1..=nbackg {
+                regb_flat.push(c.regb[(r as i32, j as i32)] as f64);
+            }
+        }
+        let write_f64 = |p: std::path::PathBuf, v: &[f64]| {
+            let mut bytes = Vec::with_capacity(v.len() * 8);
+            for &x in v { bytes.extend_from_slice(&x.to_le_bytes()); }
+            std::fs::write(p, bytes).unwrap();
+        };
+        write_f64(out_dir.join("B.bin"), &b_rows);
+        write_f64(out_dir.join("P.bin"), &regb_flat);
+        write_f64(out_dir.join("res.bin"), &res_vec);
+        let meta = format!(
+            "{{\"n_data\":{},\"n_knots\":{},\"lambda\":{:.17e},\"rust_ed\":{:.17e},\"rust_maic\":{:.17e},\"rust_rss\":{:.17e}}}",
+            n_data,
+            nbackg,
+            (c.sdref * c.alpbbs[2]).powi(2),
+            diag.baseline_ed,
+            diag.maic,
+            diag.rss,
+        );
+        std::fs::write(out_dir.join("meta.json"), meta).unwrap();
     }
 }

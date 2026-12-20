@@ -279,6 +279,7 @@ export function buildReport({ generated, versions, dataset, basis, control, prep
       ["Analysis", dataset.edited ? "MEGA-PRESS difference spectrum (sptype mega-press-3)" : "standard"],
       ["Macromolecule model", fit.macromoleculeModel && (MM_MODELS[fit.macromoleculeModel] ?? fit.macromoleculeModel)],
       ["Line-broadening prior", fit.lineBroadening && (LINE_BROADENING[fit.lineBroadening] ?? fit.lineBroadening)],
+      ["Baseline selection (mAIC)", fit.baselineSweep && `dkntmn=${fit.baselineSweep.selectedDkntmn} ppm, ED=${fixed(fit.baselineSweep.selectedEd, 2)} (${fixed(fit.baselineSweep.selectedEdPerPpm, 2)}/ppm), mAIC=${fixed(fit.baselineSweep.selectedMaic, 3)}`],
     ]);
   const diagnostics = coord.diagnostics?.length
     ? `<ul>${coord.diagnostics.map((d) => `<li>${escapeHtml(d)}</li>`).join("")}</ul>`

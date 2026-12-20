@@ -1349,6 +1349,8 @@ async function loadFiles(request, signal) {
       customBasis = null;
       $("basisDrop").classList.remove("has-files");
       tissue.reset();
+      $("preprocessingPipeline").value = settings.preprocessing.pipeline ?? "fida";
+      $("mcUndoPhaseCycling").checked = Boolean(settings.preprocessing.mcUndoPhaseCycling);
       $("removeBad").checked = settings.preprocessing.removeBadAverages;
       $("badSd").value = settings.preprocessing.badAverageSd ?? "";
       $("driftCorrection").checked = settings.preprocessing.driftCorrection;
@@ -1358,6 +1360,7 @@ async function loadFiles(request, signal) {
       $("mmModel").value = settings.mmModel;
       $("lineBroadening").value = settings.lineBroadening;
       $("simulateMm").checked = settings.simulateMacromolecules;
+      $("baselineSelection").value = settings.baselineSelection ?? "fixed";
       $("baselineStiffness").value = settings.baselineStiffness ?? "";
       $("questBackground").value = settings.quest.background;
       $("questTruncationMs").value = String(settings.quest.truncationMs);
@@ -1762,8 +1765,14 @@ function showMacromoleculeModel() {
   // MEGA-PRESS keeps LCModel's own line-broadening prior (fitDataset).
   $("lineBroadening").disabled = edited;
   $("lineBroadeningHint").hidden = !edited;
+  const preprocPipe = $("preprocessingPipeline").value || "fida";
+  const isMrSpectros = preprocPipe === "mr-spectros" || preprocPipe === "mr-spectros-mc";
+  $("fidaPreprocFields").hidden = isMrSpectros;
+  $("mcUndoPhaseField").hidden = preprocPipe !== "mr-spectros-mc";
   $("simulateMmField").hidden = edited;
-  $("baselineStiffnessField").hidden = edited;
+  $("baselineSelectionField").hidden = edited;
+  const isMaic = $("baselineSelection").value === "maic";
+  $("baselineStiffnessField").hidden = edited || isMaic;
   $("mmModel").disabled = suppressed;
   $("mmModelHint").hidden = !suppressed;
   $("placementSdField").hidden = $("errorBudget").value === "off";
@@ -1887,6 +1896,9 @@ function fitSettings() {
   return {
     fitMethod: $("fitMethod").value || "lcmodel",
     preprocessing: {
+      pipeline: $("preprocessingPipeline").value || "fida",
+      mcUndoPhaseCycling: $("mcUndoPhaseCycling").checked,
+      eddyCurrentCorrection: $("ecc").disabled || $("ecc").checked,
       removeBadAverages: $("removeBad").checked,
       badAverageSd: sd > 0 ? sd : undefined,
       driftCorrection: $("driftCorrection").checked,
@@ -1898,6 +1910,7 @@ function fitSettings() {
     mmModel: $("mmModel").value,
     lineBroadening: $("lineBroadening").value,
     simulateMacromolecules: $("simulateMm").checked,
+    baselineSelection: $("baselineSelection").value || "fixed",
     baselineStiffness: dk > 0 ? dk : null,
     quest: {
       background: $("questBackground").value || "subtract",
@@ -2655,11 +2668,16 @@ function showView(id) {
     plot.innerHTML = spectrumSvg({ ppm: processed.spectrum.ppm, series, range: [4.5, 0.5], ariaLabel: "MEGA-PRESS edit-OFF and difference spectra after FID-A preprocessing" });
     $("plotLabel").textContent = `FID-A: edit-OFF (top) and the difference spectrum LCModel fits (bottom). ${summarizeReport(processed.report)}`;
   } else if (id === "preprocessing" && processed) {
-    const series = [{ values: processed.spectrum.real, kind: "fit", label: "Preprocessed (FID-A)" }];
+    const pipeName = String(processed.report?.pipeline ?? "");
+    const isMrSpectros = pipeName.startsWith("mr_spectros") || pipeName.startsWith("mr-spectros");
+    const pipeTitle = isMrSpectros ? "MR_spectroS" : "FID-A";
+    const series = [{ values: processed.spectrum.real, kind: "fit", label: `Preprocessed (${pipeTitle})` }];
     const raw = processed.unprocessed;
     if (raw?.real?.length === processed.spectrum.real.length) series.unshift({ values: raw.real, kind: "reference", label: "Coil-combined and averaged, no correction" });
-    plot.innerHTML = spectrumSvg({ ppm: processed.spectrum.ppm, series, range: [4.5, 0], ariaLabel: "Spectrum before and after FID-A preprocessing" });
-    $("plotLabel").textContent = `FID-A preprocessing, grey before and coloured after bad-average removal and drift correction: ${summarizeReport(processed.report)}`;
+    plot.innerHTML = spectrumSvg({ ppm: processed.spectrum.ppm, series, range: [4.5, 0], ariaLabel: `Spectrum before and after ${pipeTitle} preprocessing` });
+    $("plotLabel").textContent = isMrSpectros
+      ? `MR_spectroS preprocessing: ${summarizeReport(processed.report)}`
+      : `FID-A preprocessing, grey before and coloured after bad-average removal and drift correction: ${summarizeReport(processed.report)}`;
   } else if (id === "metabolites" && fit) {
     plot.innerHTML = spectrumSvg({ ppm: fit.coord.ppm, series: metaboliteSeries(fit.coord), range, gaps: fit.coord.gaps, height: 560, ariaLabel: "Fitted metabolite spectra" });
     $("plotLabel").textContent = "Each fitted metabolite's contribution, largest at the bottom";
@@ -3002,6 +3020,8 @@ $("basisSelect").addEventListener("change", () => {
   showMacromoleculeModel();
 });
 $("fitMethod").addEventListener("change", showMacromoleculeModel);
+$("preprocessingPipeline").addEventListener("change", showMacromoleculeModel);
+$("baselineSelection").addEventListener("change", showMacromoleculeModel);
 $("questBackground").addEventListener("change", showMacromoleculeModel);
 $("mmModel").addEventListener("change", showMacromoleculeModel);
 $("errorBudget").addEventListener("change", showMacromoleculeModel);

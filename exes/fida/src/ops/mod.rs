@@ -14,6 +14,7 @@ pub mod editing;
 pub mod ecc;
 pub mod fmrs;
 pub mod linalg;
+pub mod mr_spectros;
 pub mod nlinfit;
 pub mod pipeline;
 pub mod quality;

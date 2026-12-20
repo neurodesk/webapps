@@ -64,6 +64,9 @@ export function settingsFrom(p = {}) {
       maxDampHz: p.questMaxDampHz ?? 5,
     },
     preprocessing: {
+      pipeline: p.preprocessingPipeline ?? "fida",
+      mcUndoPhaseCycling: p.mcUndoPhaseCycling ?? false,
+      eddyCurrentCorrection: p.eddyCurrentCorrection ?? true,
       removeBadAverages: p.removeBadAverages ?? true,
       badAverageSd: p.badAverageSd > 0 ? p.badAverageSd : undefined,
       driftCorrection: p.driftCorrection ?? true,
@@ -76,6 +79,7 @@ export function settingsFrom(p = {}) {
     lineBroadening: p.lineBroadening ?? "widened",
     simulateMacromolecules: p.simulateMacromolecules ?? true,
     baselineStiffness: p.baselineStiffness > 0 ? p.baselineStiffness : null,
+    baselineSelection: p.baselineSelection ?? "fixed",
     errorBudget: p.errorBudget ?? "off",
     placementSdMm: p.placementSdMm ?? 1,
   };
@@ -335,16 +339,32 @@ async function sha256Hex(text) {
 // Fitting
 // ---------------------------------------------------------------------------
 
-function preprocessingOptions(input, k, preprocessing) {
+function preprocessingOptions(input, k, preprocessing, ecc = true) {
+  const { pipeline, mcUndoPhaseCycling, eddyCurrentCorrection, ...fidaFields } = preprocessing ?? {};
+  const isMrSpectros = pipeline === "mr-spectros" || pipeline === "mr-spectros-mc";
   return {
-    ...preprocessing,
+    ...fidaFields,
+    ...(isMrSpectros ? {
+      preprocessingPipeline: pipeline,
+      mcUndoPhaseCycling: Boolean(mcUndoPhaseCycling),
+      eddyCurrentCorrection: eddyCurrentCorrection ?? ecc,
+    } : {}),
     edited: input.datasets[k].header.editing ? isEdited(input, k) : undefined,
   };
 }
 
-/** FID-A's report as one log line. */
+/** FID-A / MR_spectroS report as one log line. */
 export function summarizeReport(r) {
   const parts = [];
+  if (typeof r.pipeline === "string" && (r.pipeline.startsWith("mr-spectros") || r.pipeline.startsWith("mr_spectros"))) {
+    parts.push(r.is_mc || r.isMc ? "MR_spectroS MC" : "MR_spectroS");
+    const rf = r.mc_rescale?.factor ?? r.mcRescaleFactor;
+    if (rf != null) parts.push(`r=${rf.toFixed(4)}`);
+    if (r.ecc_applied ?? r.eccApplied) parts.push("per-coil ECC");
+    const passes = r.hsvd?.passes ?? r.hsvdPasses ?? 0;
+    if (passes > 0) parts.push(`${passes}× HSVD`);
+    if (r.reverse_mc_bin != null || r.reverseMcApplied) parts.push("ReverseMC");
+  }
   const rm = r.rm_bad_averages;
   if (rm) parts.push(`${rm.averages_before - rm.averages_after} of ${rm.averages_before} averages removed`);
   if (r.drift?.total_freq_drift != null) parts.push(`drift ${r.drift.total_freq_drift.toFixed(2)} Hz`);
@@ -389,6 +409,8 @@ async function fitWithMethod(engine, { lcm, label, title, choice, range, setting
       throw new Error("This engine does not support QUEST time-domain fitting.");
     }
     const q = settings.quest ?? {};
+    const effectiveEcc = Boolean(settings.ecc) && !lcm.eccApplied;
+    const effectiveRemoveWater = (q.removeWater ?? true) && !lcm.hsvdApplied;
     onStep("Fitting in time domain (QUEST)…");
     const out = await engine.fitTimeDomain({
       basis: basis.job,
@@ -400,10 +422,10 @@ async function fitWithMethod(engine, { lcm, label, title, choice, range, setting
         ppmStart: range[0],
         ppmEnd: range[1],
         scaleWater: water,
-        ecc: settings.ecc,
+        ecc: effectiveEcc,
         background: q.background ?? "subtract",
         truncationMs: q.truncationMs ?? 25,
-        removeWater: q.removeWater ?? true,
+        removeWater: effectiveRemoveWater,
         maxShiftPpm: q.maxShiftPpm ?? 0.05,
         maxDampHz: q.maxDampHz ?? 5,
       },
@@ -438,13 +460,18 @@ async function fitWithMethod(engine, { lcm, label, title, choice, range, setting
   const mmModel = lcm.edited ? macromoleculeModel(choice, settings.mmModel, bases) : null;
   // MEGA-PRESS keeps LCModel's own line-broadening prior.
   const lineBroadening = lcm.edited ? "lcmodel" : settings.lineBroadening;
-  const control = buildControl({
+  // If MR_spectroS already ran per-coil ECC, do not apply a second ECC inside LCModel.
+  const effectiveEcc = Boolean(settings.ecc) && !lcm.eccApplied;
+  const files = { [FILES.raw]: lcm.raw };
+  if (water) files[FILES.h2o] = lcm.h2o;
+
+  const makeControl = (dkntmn) => buildControl({
     nunfil: lcm.nunfil,
     deltat: lcm.deltat,
     hzpppm: lcm.hzpppm,
     teMs: lcm.teMs,
     water,
-    ecc: settings.ecc,
+    ecc: effectiveEcc,
     ppmStart: range[0],
     ppmEnd: range[1],
     title,
@@ -452,12 +479,53 @@ async function fitWithMethod(engine, { lcm, label, title, choice, range, setting
     coEditedMM: mmModel === "co-edited",
     lineBroadening,
     simulateMacromolecules: lcm.edited ? true : (settings.simulateMacromolecules ?? true),
-    baselineStiffness: lcm.edited ? null : (settings.baselineStiffness ?? null),
+    baselineStiffness: lcm.edited ? null : dkntmn,
   });
-  const files = { [FILES.raw]: lcm.raw };
-  if (water) files[FILES.h2o] = lcm.h2o;
-  onStep("Fitting with LCModel…");
-  const out = await engine.fit({ control, files, basis: basis.job, fdate: generated.toString() });
+
+  let control;
+  let out;
+  let baselineSweep = null;
+  if (!lcm.edited && settings.baselineSelection === "maic") {
+    const dkCandidates = [0.15, 0.25, 0.4, 0.6, 1.0, 1.5, 2.5, 4.0];
+    const sweepRows = [];
+    let best = null;
+    for (let i = 0; i < dkCandidates.length; i += 1) {
+      const dk = dkCandidates[i];
+      onStep(`mAIC baseline sweep (${i + 1}/${dkCandidates.length}, dkntmn=${dk})…`);
+      const candControl = makeControl(dk);
+      try {
+        const candOut = await engine.fit({ control: candControl, files, basis: basis.job, fdate: generated.toString() });
+        const diag = candOut.baselineDiagnostics;
+        if (diag && Number.isFinite(diag.maic)) {
+          const row = { dkntmn: dk, ...diag };
+          sweepRows.push(row);
+          if (!best || diag.maic < best.diag.maic) {
+            best = { dk, control: candControl, out: candOut, diag };
+          }
+        }
+      } catch (err) {
+        log(`mAIC sweep dkntmn=${dk} skipped: ${err.message}`, "warning");
+      }
+    }
+    if (!best) throw new Error("mAIC baseline sweep failed on all candidate stiffness values.");
+    control = best.control;
+    out = best.out;
+    baselineSweep = {
+      criterion: "mAIC (Borbath et al. 2021, m=17)",
+      selectedDkntmn: best.dk,
+      selectedEd: best.diag.baselineEd,
+      selectedEdPerPpm: best.diag.baselineEdPerPpm,
+      selectedMaic: best.diag.maic,
+      candidates: sweepRows,
+    };
+    log(
+      `mAIC baseline selection, ${label}: dkntmn=${best.dk} ppm (ED=${best.diag.baselineEd.toFixed(2)}, ${best.diag.baselineEdPerPpm.toFixed(2)} ED/ppm, mAIC=${best.diag.maic.toFixed(4)})`,
+    );
+  } else {
+    control = makeControl(settings.baselineStiffness ?? null);
+    onStep("Fitting with LCModel…");
+    out = await engine.fit({ control, files, basis: basis.job, fdate: generated.toString() });
+  }
   const parsed = parseCoord(out.outputs[FILES.coord] ?? "");
   const coord = { ...parsed, gaps: fillGaps(parsed, lcm.raw, lcm) };
   const tableText = out.outputs[FILES.table] ?? "";
@@ -484,13 +552,15 @@ async function fitWithMethod(engine, { lcm, label, title, choice, range, setting
       control,
       lcm,
       water,
-      eccApplied: Boolean(water && settings.ecc),
+      eccApplied: Boolean((water && effectiveEcc) || lcm.eccApplied),
       rows,
       ratioTo: table.ratioTo ?? coord.ratioTo,
       unit: water ? "mM" : "a.u.",
       range,
       macromoleculeModel: mmModel,
       lineBroadening,
+      baselineDiagnostics: out.baselineDiagnostics ?? null,
+      baselineSweep,
     },
   };
 }
@@ -506,11 +576,17 @@ export async function fitDataset(engine, { input, index: k, choice, range, setti
   let fida = null;
   let lcm;
   if (input.kind === "fida") {
-    onStep("Preprocessing with FID-A…");
-    fida = await engine.process(k, preprocessingOptions(input, k, settings.preprocessing));
+    const ppName = settings.preprocessing.pipeline === "mr-spectros-mc"
+      ? "Preprocessing with MR_spectroS (MC)…"
+      : settings.preprocessing.pipeline === "mr-spectros"
+        ? "Preprocessing with MR_spectroS…"
+        : "Preprocessing with FID-A…";
+    onStep(ppName);
+    fida = await engine.process(k, preprocessingOptions(input, k, settings.preprocessing, settings.ecc));
     for (const w of fida.report.warnings ?? []) log(`${name}: ${w}`, "warning");
     for (const w of fida.lcmodel.warnings ?? []) log(`${name}: ${w}`, "warning");
-    log(`FID-A, ${name}: ${summarizeReport(fida.report)}`);
+    const prefix = typeof fida.report.pipeline === "string" && fida.report.pipeline.startsWith("mr_spectros") ? "MR_spectroS" : "FID-A";
+    log(`${prefix}, ${name}: ${summarizeReport(fida.report)}`);
     lcm = fida.lcmodel;
   } else {
     const message = acquisitionMessage(input.name, { ...input.header, ...acquisition });
@@ -832,6 +908,15 @@ export function resultTexts(entry, input, versions) {
   }
   if (f.lcm.editOff) entries.editOff = { description: "Edit-OFF spectrum for LCModel (.RAW)", ...text(`${stem}_edit_off.RAW`, f.lcm.editOff), viewable: false };
   if (f.water) entries.h2o = { description: f.method === "quest" ? "Water reference (.H2O)" : "Water reference for LCModel (.H2O)", ...text(`${stem}.H2O`, f.lcm.h2o), viewable: false };
+  if (f.lcm.mrSpectrosRaw) {
+    entries.mrSpectrosRaw = { description: "ProFit-1D / MR_spectroS spectrum (.RAW)", ...text(`${stem}_mrspectros.RAW`, f.lcm.mrSpectrosRaw), viewable: false };
+  }
+  if (f.lcm.mrSpectrosWaterRaw) {
+    entries.mrSpectrosWaterRaw = { description: "ProFit-1D / MR_spectroS water (.RAW)", ...text(`${stem}_mrspectros_water.RAW`, f.lcm.mrSpectrosWaterRaw), viewable: false };
+  }
+  if (f.baselineSweep) {
+    entries.baselineSweep = { description: "mAIC baseline sweep (.json)", ...text(`${stem}_baseline_maic.json`, JSON.stringify(f.baselineSweep, null, 2), "application/json"), viewable: false };
+  }
   if (entry.processed) entries.preprocessing = { description: "FID-A report (.json)", ...text(`${stem}_fida.json`, JSON.stringify(entry.processed.report, null, 2), "application/json") };
   if (f.errorBudget) {
     entries.errorBudgetCsv = { description: "Error propagation budget (.csv)", ...text(`${stem}_error_budget.csv`, errorBudgetCsv(f.errorBudget), "text/csv"), viewable: false };
@@ -892,6 +977,7 @@ export function fitSummary(entry, basisName) {
           metabolites: Object.fromEntries(corrected.rows.map((r) => [r.name, { corrected: r.corrected, alphaCorrected: r.alphaCorrected ?? null }])),
         }
         : null,
+      ...(f.baselineSweep ? { baselineSweep: f.baselineSweep } : {}),
       ...(f.errorBudget ? { errorBudget: f.errorBudget } : {}),
     },
     provenance: {

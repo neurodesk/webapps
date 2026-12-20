@@ -66,6 +66,16 @@ pub unsafe extern "C" fn lcmodel_run(ptr: *const u8, len: usize) {
         "error": result.error,
         "stdErrors": result.std_errors,
         "concentrations": result.concentrations,
+        "baselineDiagnostics": result.baseline_diagnostics.map(|b| serde_json::json!({
+            "nData": b.n_data,
+            "ppmSpan": b.ppm_span,
+            "rss": b.rss,
+            "nKnots": b.n_knots,
+            "alphab": b.alphab,
+            "baselineEd": b.baseline_ed,
+            "baselineEdPerPpm": b.baseline_ed_per_ppm,
+            "maic": b.maic,
+        })),
     }));
 }
 
