@@ -316,7 +316,84 @@ test('an off-centre zoom can replace in-flight overview reads across multiple de
   }
 })
 
-test('uncached custom slices share running reads within a slab and drop them across slabs', async ({ page }) => {
+test('off-centre zoom starts the pointer and centre together and releases both on reset', async ({ page }) => {
+  // A rectangular grid, with no DANDI routing, overlaps or prepared planes.
+  const root = 'https://volumes.test/pyramid.ome.zarr/'
+  const data = metadataFor(0, 1)
+  const datasets = data.metadata['.zattrs'].multiscales[0].datasets
+  for (let level = 0; level < 5; level++) {
+    const scale = 2 ** level
+    datasets[level] = {
+      path: String(level),
+      coordinateTransformations: [{ type: 'scale', scale: [8, scale, scale] }],
+    }
+    data.metadata[`${level}/.zarray`] = {
+      ...data.metadata['0/.zarray'],
+      shape: [16, 8192 / scale, 16384 / scale], chunks: [2, 64, 128], dimension_separator: '.',
+    }
+    data.metadata[`${level}/.zattrs`] = {}
+  }
+  const detail = Promise.withResolvers()
+  await page.context().route(root + '**', async route => {
+    const headers = { 'access-control-allow-origin': '*', 'cross-origin-resource-policy': 'cross-origin' }
+    const key = route.request().url().slice(root.length)
+    if (key === '.zmetadata') return route.fulfill({ headers, json: data })
+    if (!/^[0-4]\/\d+\.\d+\.\d+$/.test(key)) return route.fulfill({ headers, status: 404 })
+    if (key.startsWith('1/')) await detail.promise
+    await route.fulfill({ headers, body: Buffer.alloc(2 * 64 * 128, 120) })
+  })
+  const query = new URLSearchParams({
+    source: 'custom', layout: '34', level: '4', url: root, wl: '110', ww: '220',
+  })
+  const axial = page.locator('[data-plane="axial"]')
+  const canvas = axial.locator('canvas')
+  try {
+    await page.goto('/?' + query)
+    await expect(page.locator('.nvslide-pane[data-pending="0"][data-level]')).toHaveCount(3)
+    const fit = await axial.getAttribute('data-framing')
+    await canvas.evaluate(async (element, root) => {
+      const send = window.fetch
+      window.detail = []
+      window.fetch = (input, init) => {
+        const url = input.url ?? String(input)
+        if (url.startsWith(root + '1/')) {
+          window.detail.push({ key: url.slice(root.length), signal: init?.signal ?? input.signal })
+        }
+        return send(input, init)
+      }
+      const rect = element.getBoundingClientRect()
+      const event = new WheelEvent('wheel', {
+        clientX: rect.left + rect.width * 0.70,
+        clientY: rect.top + rect.height * 0.35,
+        deltaY: -170, cancelable: true,
+      })
+      for (let step = 0; step < 6; step++) {
+        element.dispatchEvent(event)
+        await new Promise(requestAnimationFrame)
+      }
+    }, root)
+    await expect(axial).toHaveAttribute('data-level', '1')
+    await expect.poll(() => page.evaluate(() => window.detail.length)).toBeGreaterThanOrEqual(8)
+    const [u, v, zoom] = (await axial.getAttribute('data-framing')).split(',').map(Number)
+    // Starting at fit, the centre moves (1 - 1/zoom) of the way to the
+    // fixed anchor. There are 64 rows and 64 columns of chunks at L1.
+    const key = f => '1/4.' + Math.floor(64 * (0.5 + (v - 0.5) * f)) +
+      '.' + Math.floor(64 * (0.5 + (u - 0.5) * f))
+    const targets = [key(1), key(1 / (1 - 1 / zoom))]
+    const first = await page.evaluate(() => window.detail.slice(0, 8).map(r => r.key))
+    expect(targets[0]).not.toBe(targets[1])
+    expect(first).toEqual(expect.arrayContaining(targets))
+    expect(new Set(first).size).toBe(first.length)
+    await canvas.dispatchEvent('dblclick')
+    await expect(axial).toHaveAttribute('data-framing', fit)
+    await expect(axial).toHaveAttribute('data-pending', '0')
+    await expect.poll(() => page.evaluate(() => window.detail.every(r => r.signal.aborted))).toBe(true)
+  } finally {
+    detail.resolve()
+  }
+})
+
+async function openCustomSlices(page, hold = () => {}) {
   // One unprepared, single-resolution array. Uneven dimensions also exercise
   // clipped edge tiles. The two fitted side panes warm one row and one column.
   const root = 'https://volumes.test/independent.ome.zarr/'
@@ -326,8 +403,6 @@ test('uncached custom slices share running reads within a slab and drop them acr
     shape: [24, 321, 513], chunks: [4, 48, 64], dimension_separator: '.',
   })
   const chunks = []
-  const same = Promise.withResolvers()
-  const stale = Promise.withResolvers()
   const external = []
   let loading = false
   page.on('request', request => {
@@ -341,8 +416,7 @@ test('uncached custom slices share running reads within a slab and drop them acr
     const [z, y, x] = key.slice(2).split('.').map(Number)
     if (loading) {
       chunks.push(key)
-      if (z === 0) await same.promise
-      if (z === 1) await stale.promise
+      await hold(z)
     }
     const pixels = 48 * 64
     const body = Buffer.alloc(4 * pixels)
@@ -359,10 +433,20 @@ test('uncached custom slices share running reads within a slab and drop them acr
     await page.locator('#axialSlice').fill(String(index))
     await expect(axial).toHaveAttribute('data-slice', String(index))
   }
+  await page.goto('/?' + query)
+  await expect(page.locator('.nvslide-pane[data-pending="0"][data-level="0"]')).toHaveCount(3)
+  loading = true
+  return { axial, step, chunks, external }
+}
+
+test('uncached custom slices share running reads within a slab and drop them across slabs', async ({ page }) => {
+  const same = Promise.withResolvers()
+  const stale = Promise.withResolvers()
   try {
-    await page.goto('/?' + query)
-    await expect(page.locator('.nvslide-pane[data-pending="0"][data-level="0"]')).toHaveCount(3)
-    loading = true
+    const { axial, step, chunks, external } = await openCustomSlices(page, z => {
+      if (z === 0) return same.promise
+      if (z === 1) return stale.promise
+    })
     await step(0)
     await expect.poll(() => chunks.length).toBe(8)
     await step(1)
@@ -424,6 +508,99 @@ test('uncached custom slices share running reads within a slab and drop them acr
     same.resolve()
     stale.resolve()
   }
+})
+
+test('a lost WebGL context restores the selected slice from resident pixels', async ({ page }) => {
+  const { axial, step, chunks } = await openCustomSlices(page)
+  const canvas = axial.locator('canvas')
+  await step(2)
+  await expect(axial).toHaveAttribute('data-framing', /.+/)
+  await expect(axial).toHaveAttribute('data-pending', '0')
+  const pixel = await centerPixel(canvas)
+  expect(Math.abs(pixel - 43 * 255 / 200)).toBeLessThan(2)
+  chunks.length = 0
+  const loseAndRestore = index => canvas.evaluate(async (element, index) => {
+    const gl = element.getContext('webgl2')
+    const extension = gl.getExtension('WEBGL_lose_context')
+    const once = event => new Promise(resolve => element.addEventListener(event, resolve, { once: true }))
+    const lost = once('webglcontextlost')
+    extension.loseContext()
+    await lost
+    if (index !== null) {
+      const slider = document.querySelector('#axialSlice')
+      slider.value = String(index)
+      slider.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    await new Promise(requestAnimationFrame)
+    const restored = once('webglcontextrestored')
+    extension.restoreContext()
+    await restored
+  }, index)
+  await loseAndRestore(null)
+  await expect.poll(() => centerPixel(canvas)).toBe(pixel)
+  // Navigation during loss must replace the old slide on restoration.
+  await loseAndRestore(3)
+  await expect(axial).toHaveAttribute('data-slice', '3')
+  await expect.poll(async () => Math.abs(await centerPixel(canvas) - 51 * 255 / 200)).toBeLessThan(2)
+  expect(chunks).toEqual([])
+})
+
+test('recent slices keep their GPU data and use the current window and framing', async ({ page }) => {
+  const { axial, step, chunks } = await openCustomSlices(page)
+  const canvas = axial.locator('canvas')
+  await step(2)
+  await expect(axial).toHaveAttribute('data-framing', /.+/)
+  await expect(axial).toHaveAttribute('data-pending', '0')
+  const pixel = await centerPixel(canvas)
+  expect(Math.abs(pixel - 43 * 255 / 200)).toBeLessThan(2)
+  await step(16)
+  await expect.poll(() => centerPixel(canvas)).toBeGreaterThan(145)
+  await expect(axial).toHaveAttribute('data-pending', '0')
+  // Revisit settled slices in different slabs. Check actual GPU uploads
+  // as well as pixel identity, including a window edit while 2 is parked.
+  await canvas.evaluate(element => {
+    const gl = element.getContext('webgl2')
+    const upload = gl.texSubImage2D.bind(gl)
+    element.uploads = 0
+    gl.texSubImage2D = (...args) => {
+      element.uploads++
+      return upload(...args)
+    }
+  })
+  chunks.length = 0
+  await step(2)
+  await expect.poll(() => centerPixel(canvas)).toBe(pixel)
+  await step(16)
+  await expect.poll(() => centerPixel(canvas)).toBeGreaterThan(145)
+  await page.locator('#windowMax').fill('100')
+  await expect(axial).toHaveAttribute('data-window', '0:100')
+  await step(2)
+  await expect.poll(async () => Math.abs(await centerPixel(canvas) - 43 * 255 / 100)).toBeLessThan(2)
+  expect(await canvas.evaluate(element => element.uploads)).toBe(0)
+  expect(chunks).toEqual([])
+  // A previously unseen slice must still upload fresh pixels.
+  await step(3)
+  await expect.poll(async () => Math.abs(await centerPixel(canvas) - 51 * 255 / 100)).toBeLessThan(2)
+  await expect(axial).toHaveAttribute('data-pending', '0')
+  expect(await canvas.evaluate(element => element.uploads)).toBeGreaterThan(0)
+
+  const uploads = await canvas.evaluate(element => element.uploads)
+  const fit = await axial.getAttribute('data-framing')
+  const rect = await canvas.boundingBox()
+  await canvas.dispatchEvent('wheel', {
+    clientX: rect.x + rect.width * 0.7,
+    clientY: rect.y + rect.height * 0.4,
+    deltaY: -340,
+  })
+  await expect(axial).not.toHaveAttribute('data-framing', fit)
+  const zoomed = await axial.getAttribute('data-framing')
+  const zoomedPixel = await centerPixel(canvas)
+  await step(2)
+  await expect(axial).toHaveAttribute('data-framing', zoomed)
+  const difference = zoomedPixel - await centerPixel(canvas)
+  expect(Math.abs(difference - 8 * 255 / 100)).toBeLessThan(2)
+  expect(await canvas.evaluate(element => element.uploads)).toBe(uploads)
+  expect(chunks).toEqual([])
 })
 
 async function storedPlanes(page) {

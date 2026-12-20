@@ -215,6 +215,7 @@ export function planeChunkRequest(
   texDims[definition.vAxis] = tile.height
   return {
     levelIndex: level.index,
+    displayTile: tile,
     texOrigin,
     texDims,
     bytesPerVoxel,
@@ -330,6 +331,7 @@ export class VolumePlaneSource implements SlideTileSource {
   private readonly planeForLevel: number[]
   private readonly volume: RgbaPlaneChunkSource
   private readonly cachedPlanes = new Map<number, CachedPlane | null>()
+  private readonly planeOnlyLevels = new Set<number>()
   private readonly scheduleForLevel?: VolumePlaneSourceOptions['scheduleForLevel']
   private host: SlideSourceHost | null = null
 
@@ -407,8 +409,17 @@ export class VolumePlaneSource implements SlideTileSource {
     )
   }
 
-  usedStoredPixels(level: number): boolean {
-    return this.cachedPlanes.get(level)?.served === true
+  usedPlaneCache(level: number): boolean {
+    return this.planeOnlyLevels.has(level)
+  }
+
+  releasePlaneBuffers(): void {
+    // Match the grid we would use after reopening a saved plane. An
+    // incomplete assembly or failed write must not switch a native grid.
+    for (const [level, plane] of this.cachedPlanes) {
+      if (plane?.persisted) this.planeOnlyLevels.add(level)
+    }
+    this.cachedPlanes.clear()
   }
 
   private cachedPlane(level: NVSlideLevelManifest, index: number): CachedPlane | null {
@@ -465,6 +476,7 @@ export class VolumePlaneSource implements SlideTileSource {
       const cache = this.cachedPlane(level, normalIndex)
       const stored = cache && await cache.read(tile, signal)
       if (stored) {
+        this.planeOnlyLevels.add(level.index)
         voxels = stored
         this.volume.onPlaneHit?.(stored)
       } else {

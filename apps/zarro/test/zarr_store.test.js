@@ -105,6 +105,41 @@ test('only native cache misses wait for the shared plane download slots', async 
   assert.deepEqual(requests, ['/0/1', '/0/3'])
 })
 
+test('a late centre tile promotes an already queued shared chunk without promoting its neighbours', async () => {
+  const requests = []
+  const store = withInflightReadDeduplication({
+    async get(path) {
+      if (path === '/.zmetadata') return metadataDocument(4)
+      requests.push(path)
+      return Uint8Array.of(Number(path.at(-1)))
+    },
+  })
+  const root = zarr.root(await withOptionalConsolidatedMetadata(store))
+  const decoded = withDecodedChunkCaching(await zarr.open(root.resolve('/0'), { kind: 'array' }), {
+    cache: new DecodedChunkCache(1024), namespace: 'overlaps',
+  })
+  const pool = new AbortableTaskPool(1)
+  const schedule = (signal, read, _track, tasks) => pool.run(signal, read, () =>
+    tasks.some(t => t.tiles.some(tile => tile.x === 4)) ? 'centre' : 'active',
+  )
+  const region = (x, start, end, scheduleChunk = schedule) => {
+    const { signal } = new AbortController()
+    return readRegion(pool, { scheduleChunk, displayTile: { x, y: 0 } }, signal, async () => {
+      const result = await zarr.get(decoded, [zarr.slice(start, end)], { signal })
+      return [...result.data]
+    })
+  }
+  pool.deferStarts(1000, 2000)
+  const neighbour = region(3, 0, 3)
+  await new Promise(resolve => setImmediate(resolve))
+  const centre = region(4, 2, 3)
+  const otherPane = region(4, 1, 2, (...args) => schedule(...args))
+  await new Promise(resolve => setImmediate(resolve))
+  pool.resumeStarts()
+  assert.deepEqual(await Promise.all([neighbour, centre, otherPane]), [[0, 1, 2], [2], [1]])
+  assert.deepEqual(requests, ['/0/2', '/0/0', '/0/1'])
+})
+
 test('a replacement slice can claim a running chunk or a decode that finishes between views', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const downloads = new AbortableTaskPool(3)

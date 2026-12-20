@@ -111,7 +111,9 @@ export class PlaneCache {
       JSON.stringify([SAMPLING, revision.key, level.index, shape, plane, index, bytesPerVoxel])
     const save = async (pixels: Uint8Array) => {
       const revision = await this.revision
-      if (revision && !this.lifetime.aborted) await this.store.write(key(revision), pixels)
+      if (!revision || this.lifetime.aborted) return false
+      await this.store.write(key(revision), pixels)
+      return true
     }
     const load = async () => {
       const revision = await lookup
@@ -156,16 +158,16 @@ export class PlaneCache {
 export class CachedPlane {
   private readonly slice: Slice
   private readonly ready: Promise<Uint8Array | null>
-  private readonly save: (bytes: Uint8Array) => Promise<void>
+  private readonly save: (bytes: Uint8Array) => Promise<boolean>
   private readonly canSave: () => boolean
   private readonly seen = new Set<number>()
   private assembly?: Uint8Array
-  served = false
+  persisted = false
 
   constructor(
     slice: Slice,
     ready: Promise<Uint8Array | null>,
-    save: (bytes: Uint8Array) => Promise<void>,
+    save: (bytes: Uint8Array) => Promise<boolean>,
     canSave: () => boolean,
   ) {
     this.slice = slice
@@ -193,7 +195,6 @@ export class CachedPlane {
     if (!pixels) return null
     const bytes = new Uint8Array(tile.width * tile.height * this.slice.bytesPerVoxel)
     this.copy(tile, pixels, bytes, true)
-    this.served = true
     return bytes
   }
 
@@ -209,7 +210,9 @@ export class CachedPlane {
     this.copy(tile, this.assembly, bytes, false)
     this.seen.add(id)
     if (this.seen.size === level.tiles.length) {
-      void this.save(this.assembly).catch(() => {})
+      void this.save(this.assembly).then(written => {
+        this.persisted = written
+      }).catch(() => {})
       this.assembly = undefined
     }
   }

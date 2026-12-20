@@ -206,6 +206,40 @@ test('navigation holds starts, discards intermediate tiles and dispatches the ne
   assert.deepEqual(started, ['coronal centre', 'coronal edge', 'axial centre'])
 })
 
+test('a moving zoom centre reorders deferred reads while leaving slots for other panes', async () => {
+  const pool = new AbortableTaskPool(1)
+  const signal = new AbortController().signal
+  const started = []
+  // The previous view has already used both ordinary active starts.
+  await pool.run(signal, async () => {}, () => 'active')
+  await pool.run(signal, async () => {}, () => 'active')
+  const priorities = ['centre', 'pointer', 'visible', 'active', 'active', 'fallback', 'nearby']
+  pool.deferStarts(100, 500)
+  const queued = priorities.map((_, i) =>
+    pool.run(signal, async () => started.push(i), () => priorities[i]),
+  )
+  priorities[0] = 'active'
+  priorities[1] = 'active'
+  priorities[3] = 'pointer'
+  priorities[4] = 'centre'
+  pool.resumeStarts()
+  await Promise.all(queued)
+  assert.deepEqual(started, [4, 3, 2, 6, 0, 1, 5])
+})
+
+test('a zoom tile spanning many chunks cannot starve a second pane', async () => {
+  const pool = new AbortableTaskPool(1)
+  const signal = new AbortController().signal
+  const started = []
+  pool.deferStarts(100, 500)
+  const reads = Array.from({ length: 10 }, (_, i) =>
+    pool.run(signal, async () => started.push(i), () => i === 9 ? 'visible' : 'centre'),
+  )
+  pool.resumeStarts()
+  await Promise.all(reads)
+  assert.deepEqual(started, [0, 1, 2, 3, 9, 4, 5, 6, 7, 8])
+})
+
 test('continued panning leaves room for other panes and releasing flushes immediately', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const pool = new AbortableTaskPool(1)
