@@ -3,7 +3,18 @@
   "version": "0.1.20261219",
   "description": "Multi-echo GRE R2*, T2* and liver iron concentration (LIC) relaxometry",
   "license": "MIT",
+  "private": true,
   "type": "module",
+  "bin": {
+    "r2star-iron": "./bin/r2star-iron.js"
+  },
+  "files": [
+    "bin/*.js",
+    "src/*.js",
+    "LICENSE",
+    "NOTICE",
+    "README.md"
+  ],
   "exports": {
     ".": "./src/index.js"
   },

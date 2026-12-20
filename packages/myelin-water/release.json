@@ -1,0 +1,35 @@
+{
+  "repository": "neurodesk/webapps",
+  "tagPrefix": "myelin-water-v",
+  "displayName": "Myelin Water Imaging",
+  "app": "myelin-water",
+  "bundleModels": false,
+  "usesModels": false,
+  "run": "met2.nii.gz results --echo-spacing 10 --model epg",
+  "readme": {
+    "run": "Multi-echo T2 Myelin Water Fraction (MWF) and gmT2 mapping via EPG-NNLS",
+    "notes": [
+      "Give a 4D multi-echo T2 NIfTI volume and an output directory.",
+      "Specify --echo-spacing in ms (default 10 ms) and --model epg or exponential.",
+      "No network connection is required. Input is NIfTI only."
+    ]
+  },
+  "validation": "validation/cli-check.mjs",
+  "targets": {
+    "linux-x64": {
+      "label": "Linux x64",
+      "archive": "tar.gz",
+      "executable": "myelin-water"
+    },
+    "windows-x64": {
+      "label": "Windows x64",
+      "archive": "zip",
+      "executable": "myelin-water.exe"
+    },
+    "macos-arm64": {
+      "label": "macOS Apple silicon",
+      "archive": "pkg",
+      "executable": "myelin-water"
+    }
+  }
+}

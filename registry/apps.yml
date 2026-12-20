@@ -5938,7 +5938,7 @@ apps:
       toolchains: [node]
       shared_runtime: false
       browser_test: true
-      release: false
+      release: true
   - id: eeg-explorer
     path: eeg-explorer
     catalog: neuro
@@ -6019,7 +6019,7 @@ apps:
       toolchains: [node]
       shared_runtime: false
       browser_test: true
-      release: false
+      release: true
   - id: dsc-mri
     path: dsc-mri
     catalog: neuro
@@ -6045,7 +6045,7 @@ apps:
       toolchains: [node]
       shared_runtime: false
       browser_test: true
-      release: false
+      release: true
   - id: cest-mri
     path: cest-mri
     catalog: preclinical
@@ -6096,7 +6096,7 @@ apps:
       toolchains: [node]
       shared_runtime: false
       browser_test: true
-      release: false
+      release: true
 
   - id: omop-inspector
     path: omop-inspector
@@ -6609,7 +6609,7 @@ apps:
       toolchains: [node]
       shared_runtime: false
       browser_test: true
-      release: false
+      release: true
   - id: omop-cdm-migrator
     path: omop-cdm-migrator
     catalog: omop
@@ -7147,7 +7147,7 @@ apps:
       toolchains: [node]
       shared_runtime: false
       browser_test: true
-      release: false
+      release: true
   - id: pc-flow
     path: pc-flow
     catalog: msk

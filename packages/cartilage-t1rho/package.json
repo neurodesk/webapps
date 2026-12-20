@@ -4,6 +4,16 @@
   "private": true,
   "license": "MIT",
   "type": "module",
+  "bin": {
+    "cartilage-t1rho": "./bin/cartilage-t1rho.js"
+  },
+  "files": [
+    "bin/*.js",
+    "src/*.js",
+    "LICENSE",
+    "NOTICE",
+    "README.md"
+  ],
   "exports": {
     ".": "./src/index.js"
   },

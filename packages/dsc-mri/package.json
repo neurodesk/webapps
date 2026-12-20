@@ -1,9 +1,13 @@
 {
   "name": "@neurodesk/dsc-mri",
   "version": "0.1.20261218",
+  "private": true,
   "description": "Quantitative DSC-MRI brain perfusion analysis: Boxerman-Schmainda-Weisskoff leakage correction and oSVD/cSVD/sSVD deconvolution",
   "license": "MIT",
   "type": "module",
+  "bin": {
+    "dsc-mri": "./bin/dsc-mri.js"
+  },
   "exports": {
     ".": "./src/index.js",
     "./svd": "./src/svd.js",
@@ -11,10 +15,14 @@
     "./dsc": "./src/dsc.js"
   },
   "files": [
-    "src"
+    "bin/*.js",
+    "src/*.js",
+    "LICENSE",
+    "NOTICE",
+    "README.md"
   ],
   "scripts": {
     "test": "node --test test/*.test.mjs",
-    "lint": "eslint src test"
+    "lint": "eslint src test bin validation"
   }
 }

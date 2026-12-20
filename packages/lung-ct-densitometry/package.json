@@ -1,14 +1,25 @@
 {
   "name": "@neurodesk/lung-ct-densitometry",
   "version": "0.1.20261218",
+  "private": true,
   "description": "Quantitative lung CT and micro-CT densitometry (QIBA/CIP phenotypes, Gattinoni aeration, Schneider mass, and automatic lung segmentation)",
   "license": "MIT",
   "type": "module",
+  "bin": {
+    "lung-ct-densitometry": "./bin/lung-ct-densitometry.js"
+  },
   "exports": {
     ".": "./src/index.js"
   },
+  "files": [
+    "bin/*.js",
+    "src/*.js",
+    "LICENSE",
+    "NOTICE",
+    "README.md"
+  ],
   "scripts": {
     "test": "node --test test/*.test.mjs",
-    "lint": "eslint src test"
+    "lint": "eslint src test bin validation"
   }
 }

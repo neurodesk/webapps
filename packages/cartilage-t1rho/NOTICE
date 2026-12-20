@@ -1,0 +1,6 @@
+@neurodesk/cartilage-t1rho
+Copyright (c) 2026 Neurodesk Contributors
+Licensed under the MIT License.
+
+Implements articular cartilage T1rho and T2 mono-exponential/offset relaxometry
+and laminar depth-zone analysis (DOSMA / Desai et al. 2019; Li et al. 2007).

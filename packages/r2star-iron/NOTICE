@@ -1,0 +1,7 @@
+@neurodesk/r2star-iron
+Copyright (c) 2026 Neurodesk Contributors
+Licensed under the MIT License.
+
+Implements multi-echo GRE R2*/T2* relaxometry (VarPro mono-exponential, SQEXP/offset noise-floor,
+auto-truncation, WLS log-linear) and liver iron concentration calibrations (Hernando et al. 2023;
+Wood et al. 2005; Garbowski et al. 2014; Feng et al. 2013).

@@ -1,0 +1,35 @@
+{
+  "repository": "neurodesk/webapps",
+  "tagPrefix": "r2star-iron-v",
+  "displayName": "R2* & Iron",
+  "app": "r2star-iron",
+  "bundleModels": false,
+  "usesModels": false,
+  "run": "multiecho.nii.gz results --echo-times 2,4,6,8,10,12 --model mono_exp",
+  "readme": {
+    "run": "Multi-echo GRE R2*, T2*, and Liver Iron Concentration (LIC) mapping",
+    "notes": [
+      "Give a 4D multi-echo GRE NIfTI series and an output directory.",
+      "Supply --echo-times in ms (or place a BIDS JSON sidecar with EchoTimes beside the NIfTI).",
+      "No network connection is required. Input is NIfTI only."
+    ]
+  },
+  "validation": "validation/cli-check.mjs",
+  "targets": {
+    "linux-x64": {
+      "label": "Linux x64",
+      "archive": "tar.gz",
+      "executable": "r2star-iron"
+    },
+    "windows-x64": {
+      "label": "Windows x64",
+      "archive": "zip",
+      "executable": "r2star-iron.exe"
+    },
+    "macos-arm64": {
+      "label": "macOS Apple silicon",
+      "archive": "pkg",
+      "executable": "r2star-iron"
+    }
+  }
+}

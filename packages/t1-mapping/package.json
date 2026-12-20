@@ -1,9 +1,19 @@
 {
   "name": "@neurodesk/t1-mapping",
-  "version": "0.1.0",
+  "version": "0.1.20261215",
   "license": "MIT",
   "private": true,
   "type": "module",
+  "bin": {
+    "t1-mapping": "./bin/t1-mapping.js"
+  },
+  "files": [
+    "bin/*.js",
+    "src/*.js",
+    "LICENSE",
+    "NOTICE",
+    "README.md"
+  ],
   "exports": {
     ".": "./src/index.js"
   },

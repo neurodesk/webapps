@@ -209,7 +209,214 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "DSC-MRI Brain Perfusion",
+        "description": "Quantitative 4D DSC-MRI brain perfusion mapping (rCBV, rCBF, MTT, Tmax, K2)",
+        "selfCheck": {
+          "args": [
+            "self-check"
+          ],
+          "minFreeRamMiB": 2048
+        },
+        "inputs": [
+          {
+            "role": "image",
+            "kind": "volume",
+            "required": true,
+            "modalityHint": "dsc",
+            "allowEnhancedMr": true,
+            "minContrasts": 12
+          },
+          {
+            "role": "mask",
+            "kind": "volume",
+            "required": false,
+            "allowEnhancedMr": true,
+            "minContrasts": 1
+          },
+          {
+            "role": "aifMask",
+            "kind": "volume",
+            "required": false,
+            "allowEnhancedMr": true,
+            "minContrasts": 1
+          }
+        ],
+        "invocation": {
+          "args": [
+            "{input:image}",
+            "{output_dir}",
+            "--report",
+            "{report}"
+          ],
+          "optionalArgs": {
+            "mask": [
+              "--mask",
+              "{input:mask}"
+            ],
+            "aifMask": [
+              "--aif-mask",
+              "{input:aifMask}"
+            ]
+          },
+          "optionArgs": {
+            "deconvolutionMethod": [
+              "--deconvolution",
+              "{opt:deconvolutionMethod}"
+            ],
+            "leakageCorrection": [
+              "--leakage-correction",
+              "{opt:leakageCorrection}"
+            ],
+            "teMs": [
+              "--te-ms",
+              "{opt:teMs}"
+            ],
+            "trSec": [
+              "--tr-sec",
+              "{opt:trSec}"
+            ],
+            "oiThreshold": [
+              "--oi-threshold",
+              "{opt:oiThreshold}"
+            ],
+            "svdThreshold": [
+              "--svd-threshold",
+              "{opt:svdThreshold}"
+            ],
+            "baselineMode": [
+              "--baseline-mode",
+              "{opt:baselineMode}"
+            ],
+            "baselineStart": [
+              "--baseline-start",
+              "{opt:baselineStart}"
+            ],
+            "baselineEnd": [
+              "--baseline-end",
+              "{opt:baselineEnd}"
+            ],
+            "maskThresholdPct": [
+              "--mask-threshold-pct",
+              "{opt:maskThresholdPct}"
+            ],
+            "aifVoxelCount": [
+              "--aif-voxel-count",
+              "{opt:aifVoxelCount}"
+            ]
+          },
+          "timeoutSecs": 1200,
+          "capabilities": [
+            "input.3d-nifti",
+            "input.json-sidecar"
+          ],
+          "reportFlag": "--report"
+        },
+        "optionOverrides": {
+          "teMs": {
+            "minimum": 0,
+            "default": 0
+          },
+          "trSec": {
+            "minimum": 0,
+            "default": 0
+          }
+        },
+        "outputs": [
+          {
+            "role": "rcbv",
+            "encoding": "quantitative-map",
+            "ucumUnit": "mL/(100.g)",
+            "seriesDescription": "DSC rCBV (mL/100g nominal)",
+            "imageType": "DERIVED\\PRIMARY\\PERFUSION\\RCBV",
+            "derivationDescription": "DSC-MRI relative cerebral blood volume ({opt:deconvolutionMethod}, leakage={opt:leakageCorrection})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": true
+          },
+          {
+            "role": "rcbv_norm",
+            "encoding": "quantitative-map",
+            "ucumUnit": "1",
+            "seriesDescription": "DSC Normalized rCBV",
+            "imageType": "DERIVED\\PRIMARY\\PERFUSION\\RCBV_NORM",
+            "derivationDescription": "DSC-MRI slab-normalized relative cerebral blood volume",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": true
+          },
+          {
+            "role": "rcbf",
+            "encoding": "quantitative-map",
+            "ucumUnit": "mL/(100.g)/min",
+            "seriesDescription": "DSC rCBF (mL/100g/min nominal)",
+            "imageType": "DERIVED\\PRIMARY\\PERFUSION\\RCBF",
+            "derivationDescription": "DSC-MRI relative cerebral blood flow via {opt:deconvolutionMethod}",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": true
+          },
+          {
+            "role": "mtt",
+            "encoding": "quantitative-map",
+            "ucumUnit": "s",
+            "seriesDescription": "DSC Mean Transit Time (s)",
+            "imageType": "DERIVED\\PRIMARY\\PERFUSION\\MTT",
+            "derivationDescription": "DSC-MRI Central Volume Principle mean transit time (s)",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": true
+          },
+          {
+            "role": "tmax",
+            "encoding": "quantitative-map",
+            "ucumUnit": "s",
+            "seriesDescription": "DSC Tmax Delay (s)",
+            "imageType": "DERIVED\\PRIMARY\\PERFUSION\\TMAX",
+            "derivationDescription": "DSC-MRI residue function delay Tmax (s) via {opt:deconvolutionMethod}",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "required": true
+          },
+          {
+            "role": "ttp",
+            "encoding": "quantitative-map",
+            "ucumUnit": "s",
+            "seriesDescription": "DSC Time-to-Peak (s)",
+            "imageType": "DERIVED\\PRIMARY\\PERFUSION\\TTP",
+            "derivationDescription": "DSC-MRI bolus arrival time-to-peak (s)",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": true
+          },
+          {
+            "role": "k2",
+            "encoding": "quantitative-map",
+            "ucumUnit": "s-1",
+            "seriesDescription": "DSC BBB Leakage K2 (s^-1)",
+            "imageType": "DERIVED\\PRIMARY\\PERFUSION\\K2",
+            "derivationDescription": "Boxerman-Schmainda-Weisskoff BBB leakage coefficient K2 (s^-1)",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": false
+          }
+        ]
+      }
     }
   }
 }
