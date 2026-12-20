@@ -75,7 +75,7 @@ interface RangePart extends ByteRange {
 const MAX_RANGE_BYTES = 1024 * 1024
 
 // Group only touching ranges from the same shard, pane and level. A batch
-// occupies one download slot and keeps the priority of its first visible tile.
+// occupies one download slot and retains the positions of its visible tiles.
 function adjacentRanges(getRange: NonNullable<AsyncReadable['getRange']>) {
   const batches = new Map<ScheduleChunk, RangePart[]>()
 
@@ -122,7 +122,7 @@ function adjacentRanges(getRange: NonNullable<AsyncReadable['getRange']>) {
         return getRange(path, { offset, length }, { signal })
       }
       if (parts.length === 1) {
-        first.resolve(schedule(first.signal, () => read(first.signal), first.task.track))
+        first.resolve(schedule(first.signal, () => read(first.signal), first.task.track, [first.task]))
         continue
       }
       const controller = new AbortController()
@@ -135,7 +135,7 @@ function adjacentRanges(getRange: NonNullable<AsyncReadable['getRange']>) {
         return data
       }, handoff => {
         for (const part of parts) part.task.track?.(handoff)
-      })
+      }, parts.map(part => ({ ...part.task, signal: part.signal })))
       const shared = { controller, promise, waiters: 0, settled: false }
       for (const part of parts) {
         const result = attachAbortableWaiter(shared, part.signal, () => {})
@@ -222,7 +222,7 @@ export const withInflightReadDeduplication = defineStoreExtension(
             controller.signal.throwIfAborted()
             return read(controller.signal)
           }
-          resolve(task ? task.schedule(controller.signal, start, task.track) : start())
+          resolve(task ? task.schedule(controller.signal, start, task.track, [task]) : start())
         })
         const created: SharedInflight<Uint8Array | undefined> = {
           controller,

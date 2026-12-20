@@ -82,7 +82,7 @@ function volume(store, { key = 'test', index = 1, tileSize = 3, plane = 'axial',
   }, { name: 'slice', id: 'slice', window: [0, 60000], index, plane, tileSize })
   const [level] = source.manifest.levels
   const load = (i, signal) => source.fetchTileSamples(level, level.tiles[i], [0], signal)
-  return { load, writes, hits, reads, count: level.tiles.length }
+  return { source, load, writes, hits, reads, count: level.tiles.length }
 }
 
 test('only complete slices persist, even with duplicate, aborted, partial and out-of-order edge tiles', async () => {
@@ -97,6 +97,11 @@ test('only complete slices persist, even with duplicate, aborted, partial and ou
   assert.equal(first.writes.length, 1)
   const values = new Uint16Array(first.writes[0].buffer)
   assert.deepEqual([...values], Array.from({ length: 35 }, (_, i) => 10000 + i % 7 + Math.floor(i / 7) * 10))
+  assert.equal(first.source.usedPlaneCache(0), false)
+  first.source.releasePlaneBuffers()
+  assert.equal(first.source.usedPlaneCache(0), true)
+  await first.load(0)
+  assert.equal(first.hits.length, 1)
 
   const repeat = volume(store, { tileSize: 4 })
   const edge = await repeat.load(3)
@@ -118,6 +123,11 @@ test('denied storage does not fail an image, and a cancelled cache hit is never 
   const native = volume(store, { tileSize: 16 })
   const result = await native.load(0)
   assert.equal(result.samples.at(-1), 10046)
+  await new Promise(resolve => setImmediate(resolve))
+  native.source.releasePlaneBuffers()
+  assert.equal(native.source.usedPlaneCache(0), false)
+  await native.load(0)
+  assert.equal(native.reads.length, 2)
   const waiter = Promise.withResolvers()
   const delayed = volume({ get: () => waiter.promise })
   const controller = new AbortController()

@@ -60,6 +60,16 @@ export class DecodedChunkCache {
       this.hits++
       this.touch(key, existing)
       if (existing.settled) return existing.promise as Promise<Value>
+      // On translated grids a neighbour can have queued the centre tile's
+      // chunk first. Keep every requesting position for this pane and level
+      // until the shared read settles, including late joins to a shard batch.
+      const shared = chunkScheduler(existing.controller.signal)
+      const incoming = chunkScheduler(signal)
+      if (shared?.tiles && incoming?.tiles && shared.schedule === incoming.schedule) {
+        for (const tile of incoming.tiles) {
+          if (!shared.tiles.includes(tile)) shared.tiles.push(tile)
+        }
+      }
       return attachAbortableWaiter(
         existing as SharedInflight<Value>,
         signal,
@@ -144,17 +154,20 @@ export const withDecodedChunkCaching = zarr.defineArrayExtension(
       return options.cache.getOrLoad(
         key,
         readOptions?.signal,
-        (sharedSignal, track) =>
-          withChunkScheduler(
+        (sharedSignal, track) => {
+          const task = chunkScheduler(readOptions?.signal)
+          return withChunkScheduler(
             sharedSignal,
-            chunkScheduler(readOptions?.signal)?.schedule,
+            task?.schedule,
             () => array.getChunk(
               coords,
               { ...readOptions, signal: sharedSignal },
               chunkOptions,
             ),
             track,
-          ),
+            task?.tiles?.slice(),
+          )
+        },
       )
     },
   }),

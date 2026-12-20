@@ -1,4 +1,5 @@
-type TaskPriority = 'active' | 'visible' | 'fallback'
+const rank = { centre: 0, pointer: 1, nearby: 2, active: 3, visible: 4, fallback: 5 }
+type TaskPriority = keyof typeof rank
 
 interface QueuedTask {
   signal: AbortSignal
@@ -98,15 +99,26 @@ export class AbortableTaskPool {
 
   private nextIndex(): number {
     if (!this.pending[0].priority) return 0
-    // Recheck focus on dispatch. Under contention give every third start
-    // to another visible pane. Coarse fallback uses otherwise idle slots.
-    const active = this.pending.findIndex((item) => item.priority?.() === 'active')
-    if (active >= 0 && this.activeStarts < 2) {
+    // Allow two extra starts for centre and pointer. Even a focal tile
+    // spanning many chunks must leave slots for the other visible panes.
+    let active = -1
+    let visible = -1
+    let best = rank.visible
+    for (let i = 0; i < this.pending.length; i++) {
+      const priority = this.pending[i].priority?.() ?? 'fallback'
+      if (priority === 'visible' && visible < 0) visible = i
+      if (rank[priority] < best) {
+        active = i
+        best = rank[priority]
+        if (best === rank.centre && this.activeStarts < 4) break
+      }
+      if (visible >= 0 && this.activeStarts >= 4) break
+    }
+    if (active >= 0 && this.activeStarts < (best <= rank.pointer ? 4 : 2)) {
       this.activeStarts++
       return active
     }
     this.activeStarts = 0
-    const visible = this.pending.findIndex((item) => item.priority?.() === 'visible')
     return visible >= 0 ? visible : Math.max(0, active)
   }
 

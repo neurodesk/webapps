@@ -1,5 +1,11 @@
 # zarro
 
+## 0.7.20261220
+
+### Minor Changes
+
+- Load detail near the pointer and the centre of the image first when zooming. Reuse recently viewed slices and their GPU textures within fixed memory limits so stepping back and forth is faster.
+
 ## 0.6.20261220
 
 ### Patch Changes

@@ -77,6 +77,35 @@ test('maps native tiles into all three orthogonal volume planes', async () => {
   }
 })
 
+test('an incomplete assembly releases plane buffers without changing the grid on a revisit', async () => {
+  const calls = []
+  const volume = mockVolume(calls)
+  let opens = 0
+  volume.planeCache = {
+    open() {
+      const stored = ++opens > 1
+      return {
+        read: async tile => stored ? new Uint8Array(tile.width * tile.height).fill(42) : null,
+        record() {},
+      }
+    },
+  }
+  const source = new VolumePlaneSource(volume, {
+    id: 'revisit', name: 'revisit', plane: 'axial', index: 2, window: [0, 255], tileSize: 4,
+  })
+  const level = source.manifest.levels[0]
+  await source.fetchTileSamples(level, level.tiles[0], [0])
+  assert.equal(source.usedPlaneCache(0), false)
+  source.releasePlaneBuffers()
+  assert.equal(source.usedPlaneCache(0), false)
+  assert.equal(source.usedPlaneCache(1), false)
+  const next = await source.fetchTileSamples(level, level.tiles[1], [0])
+  assert.equal(next.samples[0], 42)
+  assert.equal(source.usedPlaneCache(0), true)
+  assert.equal(opens, 2)
+  assert.equal(calls.length, 1)
+})
+
 test('maps one anatomical plane consistently across pyramid levels', async () => {
   const calls = []
   const source = new VolumePlaneSource(mockVolume(calls), {
