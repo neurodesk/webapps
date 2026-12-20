@@ -44,6 +44,7 @@ Paths in this table are relative to the repository root. Existing implementation
 | `myelin-water` | No separate command line | Myelin Water Imaging runs through the browser analysis workspace and its automation contract. |
 | `dsc-mri` | No separate command line | DSC-MRI Brain Perfusion runs through the browser analysis workspace and its automation contract. |
 | `eeg-explorer` | No separate command line | EEG Explorer runs through the browser EEG workspace and its automation contract. |
+| `videpe` | No separate command line | VIDEPE runs through the browser EEG/neuroimaging viewer workspace and its automation contract. |
 | `ivim-dki` | No separate command line | IVIM & DKI runs through the browser analysis workspace and its automation contract. |
 | `synthetic-data` | No separate command line | Synthetic Data Generator runs through the browser table workspace and its automation contract. |
 | `network-explorer` | No separate command line | Network Explorer runs through the browser table workspace and its automation contract. |

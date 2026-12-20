@@ -251,7 +251,7 @@ test('every app shows status in the shared footer and keeps a collapsed technica
   const failures = [];
   for (const app of registry.apps) {
     const entry = await appEntryHtml(app);
-    const sources = await appSources(app, ['.js', '.ts', '.tsx', '.html']);
+    const sources = await appSources(app, ['.js', '.jsx', '.ts', '.tsx', '.html']);
     const text = sources.map((source) => source.text).join('\n');
     const label = entry?.path ?? `apps/${app.id}`;
     const hasFooter = /<footer[^>]*\bid="status"/.test(text) && /class(Name)?="nd-status-text"/.test(text) && /<progress[\s>]/.test(text);
@@ -302,7 +302,7 @@ test('a closed opacity overlay is hidden from assistive technology and focus bef
 test('no app shows a start page, landing overlay or welcome modal before the workspace', async () => {
   const failures = [];
   for (const app of registry.apps) {
-    const sources = await appSources(app, ['.js', '.ts', '.tsx', '.html']);
+    const sources = await appSources(app, ['.js', '.jsx', '.ts', '.tsx', '.html']);
     for (const { path, text } of sources) {
       for (const marker of START_PAGE_MARKERS) {
         if (marker.test(text)) failures.push(`${path}: ${marker} — the workspace is the first screen; move copy to About or Privacy`);
@@ -350,7 +350,7 @@ const APP_CITATION_MARKERS = [
 test('no app defines its own Cite control or citation dialog', async () => {
   const failures = [];
   for (const app of registry.apps) {
-    for (const { path, text } of await appSources(app, ['.js', '.ts', '.tsx', '.html'])) {
+    for (const { path, text } of await appSources(app, ['.js', '.jsx', '.ts', '.tsx', '.html'])) {
       for (const marker of APP_CITATION_MARKERS) {
         if (marker.test(text)) failures.push(`${path}: ${marker} — Cite is the shell's; move citations to registry/app-information.yml`);
       }
@@ -360,9 +360,9 @@ test('no app defines its own Cite control or citation dialog', async () => {
 });
 
 // Before any input the status bar invites a drop: the whole window is a drop target
-// (ui/pageDrop.js). Zarro opens remote OME-Zarr by URL; DICOMpare sets its status in React.
+// (ui/pageDrop.js). Zarro opens remote OME-Zarr by URL; DICOMpare and VIDEPE set their status in React.
 const IDLE_STATUS = 'Drag and drop files';
-const IDLE_STATUS_EXEMPT = new Set(['zarro', 'dicompare', 'browserqc', 'deface']);
+const IDLE_STATUS_EXEMPT = new Set(['zarro', 'dicompare', 'videpe', 'browserqc', 'deface']);
 
 test(`the status bar starts with "${IDLE_STATUS}"`, async () => {
   const failures = [];

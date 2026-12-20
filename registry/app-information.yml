@@ -7994,3 +7994,40 @@ apps:
         title: Bilateral Biceps Pushups Raw sEMG Dataset (CC BY 4.0)
         reference: "Syed DA, Quadrini W, Rahmani Choubeh N, Pinzone M, Gusmeroli S. Approaching interoperability and data-related processing issues in a human-centric industrial scenario. CCIS 2025;2328:doi:10.1007/978-3-031-78572-6_2; dataset Zenodo doi:10.5281/zenodo.18023374 (CC BY 4.0; Set 4 segment 175–214 s extracted and scaled from inferred V to µV)."
         doi: 10.5281/zenodo.18023374
+
+  videpe:
+    builders: "VIDEPE is developed by the Epilepsy and Brain Networks Lab at the University of Geneva (UNIGE) and Geneva University Hospitals (HUG) — Jeroen Buil, Serge Vulliémoz, Isotta Rigoni, and Nicolas Roehri — and packaged here under AGPL-3.0-only with full corresponding source in neurodesk/webapps."
+    privacy: "All EEG, iEEG, neuroimaging, and inverse-solution files stay on your computer and are processed entirely inside your browser. No patient data are uploaded or stored externally. Optional demo datasets are fetched from immutable pinned URLs on Hugging Face (or bundled locally in the offline desktop suite)."
+    about:
+      - "VIDEPE (Visualization & Integration of Data for Epilepsy Presurgical Evaluation) displays multichannel scalp EEG and intracranial SEEG recordings (BrainVision, EDF/EDF+, Micromed TRC, XDF) alongside co-registered neuroimaging modalities (MRI, CT, PET, SPECT, segmentations, meshes, and connectomes) in a unified browser workspace."
+      - "It provides custom montage editing (AnyWave and Cartool formats), Web Worker filtering, interactive 3D scalp electrode voltage topography, BIDS dataset selection, saveable scene files, and real-time Electrical Source Imaging (ESI) by applying precomputed FieldTrip inverse filter matrices (such as eLORETA) to any selected EEG time point. Research use only — not a medical device and not certified for clinical diagnosis or treatment decisions."
+    packages:
+      - { name: "VIDEPE", url: "https://github.com/VIDEPE/videpe", role: "multimodal EEG/iEEG and neuroimaging viewer, montage editor, topography, and ESI application (AGPL-3.0-only)" }
+      - { name: "uPlot", url: "https://github.com/leeoniya/uplot", role: "high-performance multichannel EEG waveform plotting" }
+      - { name: "NiiVue", url: "https://github.com/niivue/niivue", role: "WebGL2 multiplanar and 3D neuroimaging, mesh, and connectome rendering" }
+      - { name: "dcm2niix (WebAssembly)", url: "https://github.com/rordenlab/dcm2niix", role: "in-browser DICOM to NIfTI conversion via @niivue/dicom-loader" }
+      - { name: "fili", url: "https://github.com/markert/fili.js", role: "IIR Butterworth and notch digital signal filtering in Web Workers" }
+      - { name: "mat-for-js", url: "https://github.com/tautologistics/mat-for-js", role: "MATLAB v7 inverse filter matrix parsing" }
+    citations:
+      - group: Application
+        title: "VIDEPE: Visualization & Integration of Data for Epilepsy Presurgical Evaluation"
+        reference: "Buil J, Vulliémoz S, Rigoni I, Roehri N. VIDEPE: Visualization & Integration of Data for Epilepsy Presurgical Evaluation [Computer software]. University of Geneva / HUG. 2026."
+        doi: 10.5281/zenodo.23312820
+        code: https://github.com/VIDEPE/videpe
+      - group: Electrical source imaging
+        title: FieldTrip
+        reference: "Oostenveld R, Fries P, Maris E, Schoffelen JM. FieldTrip: Open source software for advanced analysis of MEG, EEG, and invasive electrophysiological data. Computational Intelligence and Neuroscience. 2011;2011:156869."
+        doi: 10.1155/2011/156869
+      - group: Data organization
+        title: Brain Imaging Data Structure (BIDS)
+        reference: "Gorgolewski KJ, Auer T, Calhoun VD, et al. The brain imaging data structure, a format for organizing and describing outputs of neuroimaging experiments. Scientific Data. 2016;3:160044."
+        doi: 10.1038/sdata.2016.44
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Visualization
+        title: NiiVue
+        reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
+        url: https://github.com/niivue/niivue

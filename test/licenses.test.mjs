@@ -15,6 +15,8 @@ const ALLOWED_SPDX_IDS = new Set([
   'Apache-2.0',
   'BSD-2-Clause',
   'BSD-3-Clause',
+  'AGPL-3.0-only',
+  'AGPL-3.0-or-later',
   'GPL-3.0-only',
   'GPL-3.0-or-later',
   'LGPL-2.1-only',
@@ -171,6 +173,11 @@ function textMatchesLicenseId(normalizedText, id) {
     case 'BSD-3-Clause':
       return /Redistribution and use in source and binary forms/i.test(normalizedText)
         && /Neither the name of/i.test(normalizedText);
+    case 'AGPL-3.0-only':
+    case 'AGPL-3.0-or-later':
+      return /GNU AFFERO GENERAL PUBLIC LICENSE/i.test(normalizedText)
+        && /Version 3, 19 November 2007/i.test(normalizedText)
+        && /TERMS AND CONDITIONS/i.test(normalizedText);
     case 'GPL-3.0-only':
     case 'GPL-3.0-or-later':
       return /GNU GENERAL PUBLIC LICENSE/i.test(normalizedText)
