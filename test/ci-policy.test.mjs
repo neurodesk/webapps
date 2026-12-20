@@ -45,8 +45,9 @@ test('new pushes cannot cancel scheduled or manually requested coverage', async 
       assert.equal(evaluate(flow.concurrency['cancel-in-progress'], event), cancels, `${name}: ${event}`);
     }
   }
-  // Every workflow whose concurrency protects non-PR runs from cancellation must
-  // also isolate events in its group: GitHub Actions keeps only one pending run per
+  // Every workflow whose concurrency protects non-PR runs (or combines push with
+  // schedule, workflow_call or workflow_dispatch without cancelling pushes) must
+  // isolate events in its group: GitHub Actions keeps only one pending run per
   // group even with cancel-in-progress: false, so a second push to main would evict
   // a queued scheduled sweep or manual dispatch sharing the ref's group.
   const files = (await readdir(new URL('../.github/workflows/', import.meta.url))).filter((file) => file.endsWith('.yml')).sort();
@@ -54,16 +55,19 @@ test('new pushes cannot cancel scheduled or manually requested coverage', async 
   for (const file of files) {
     const flow = await workflow(file.slice(0, -'.yml'.length));
     if (!flow.concurrency?.group) continue;
-    const cancelsPr = evaluate(flow.concurrency['cancel-in-progress'], 'pull_request');
     const cancelsPush = evaluate(flow.concurrency['cancel-in-progress'], 'push');
-    if (cancelsPr !== true || cancelsPush !== false) continue;
+    if (cancelsPush !== false) continue;
+    const triggers = Object.keys(flow.on ?? {});
+    const cancelsPr = evaluate(flow.concurrency['cancel-in-progress'], 'pull_request');
+    const pushWithOtherMainEvent = triggers.includes('push') && ['schedule', 'workflow_call', 'workflow_dispatch'].some((event) => triggers.includes(event));
+    if (cancelsPr !== true && !pushWithOtherMainEvent) continue;
     protectedWorkflows++;
     assert.equal(new Set(events.map((event) => group(flow.concurrency.group, event))).size, events.length, `${file}: concurrency group must isolate events so pushes cannot evict queued sweeps or dispatches`);
-    for (const event of events) {
-      assert.equal(evaluate(flow.concurrency['cancel-in-progress'], event), event === 'pull_request', `${file}: ${event}`);
+    for (const event of ['schedule', 'workflow_dispatch']) {
+      assert.equal(evaluate(flow.concurrency['cancel-in-progress'], event), false, `${file}: ${event}`);
     }
   }
-  assert.ok(protectedWorkflows > 70, `expected >70 event-isolated workflows, checked ${protectedWorkflows}`);
+  assert.ok(protectedWorkflows >= 75, `expected >=75 event-isolated workflows, checked ${protectedWorkflows}`);
 });
 
 test('routine events omit slow repeats while nightly, manual and release retain the full tier', async () => {

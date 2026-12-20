@@ -160,6 +160,12 @@ jobs:
   release:
     if: needs.build.result == 'success' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish_release))
     needs: build
+    # Serialize release publication across push, scheduled sweep and manual dispatch
+    # now that the workflow concurrency group is isolated by github.event_name.
+    concurrency:
+      group: compute-server-release
+      queue: max
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
