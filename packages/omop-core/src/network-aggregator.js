@@ -327,7 +327,7 @@ function runEffectAggregation(effectTables, params) {
         ? ` (true RR=${Math.exp(trueRaw).toFixed(1)})`
         : '';
       const key = `${estType === 'target' ? '' : `[${estType}] `}${outcome}${trueSuffix}`;
-      allEntries.push({ site, estType, outcome, key, logEst, se });
+      allEntries.push({ siteName: site, estType, outcome, key, logEst, se });
     }
   }
 
@@ -374,7 +374,7 @@ function runEffectAggregation(effectTables, params) {
         if (subEst > maxRr) maxRr = subEst;
         if (delta > maxDelta) {
           maxDelta = delta;
-          maxInfluenceSite = list[i].site;
+          maxInfluenceSite = list[i].siteName;
         }
       }
       losoRange = `${minRr.toFixed(2)}–${maxRr.toFixed(2)}`;
@@ -406,7 +406,7 @@ function runEffectAggregation(effectTables, params) {
       const hi = Math.exp(entry.logEst + Z_95 * entry.se);
       siteContributionRows.push([
         key,
-        entry.site,
+        entry.siteName,
         rr.toFixed(3),
         lo.toFixed(3),
         hi.toFixed(3),
@@ -437,7 +437,7 @@ function runEffectAggregation(effectTables, params) {
   if (primary) {
     for (const entry of primary.list.slice(0, 20)) {
       forestItems.push({
-        label: entry.site,
+        label: entry.siteName,
         estimate: Math.exp(entry.logEst),
         lower: Math.exp(entry.logEst - Z_95 * entry.se),
         upper: Math.exp(entry.logEst + Z_95 * entry.se),
@@ -487,7 +487,7 @@ function runEffectAggregation(effectTables, params) {
     'loso_pooled_rr',
   ];
 
-  const distinctSites = new Set(allEntries.map(e => e.site));
+  const distinctSites = new Set(allEntries.map(e => e.siteName));
   const pooledCsv = toCsv(headers, pooledRows, { spreadsheetSafe: true });
   const siteCsv = toCsv(siteHeaders, siteContributionRows, { spreadsheetSafe: true });
 
