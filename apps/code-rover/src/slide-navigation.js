@@ -11,6 +11,9 @@ export function slideKeys(event, move) {
   if (move(event.key === 'ArrowLeft' ? -1 : 1)) event.preventDefault();
 }
 
+// A touch on a label can target its text node in WebKit.
+const touchElement = e => e.target instanceof Element ? e.target : e.target?.parentElement;
+
 // Keep the identity at touch-down. A new slide may arrive from the remote
 // while the finger is down. Native vertical scrolling and pinch zoom win.
 export function slideSwipes(surface, current, move) {
@@ -19,10 +22,10 @@ export function slideSwipes(surface, current, move) {
   const passive = { passive: true };
   surface.addEventListener('touchstart', e => {
     cancel();
-    const touch = e.touches[0];
-    if (e.touches.length !== 1 || e.target.closest(editing + ',button,canvas') ||
+    const touch = e.touches[0], target = touchElement(e);
+    if (e.touches.length !== 1 || !target || target.closest(editing + ',button,canvas') ||
         touch.clientX < 24 || touch.clientX > innerWidth - 24 || window.visualViewport?.scale > 1) return;
-    for (let el = e.target; el && el !== surface; el = el.parentElement) {
+    for (let el = target; el && el !== surface; el = el.parentElement) {
       if (el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return;
     }
     start = { x: touch.clientX, y: touch.clientY, id: touch.identifier, view: current() };
@@ -49,7 +52,7 @@ export function slideTaps(bar, current) {
   const cancel = () => { tap = null; };
   const near = t => t && tap && t.identifier === tap.id && Math.hypot(t.clientX - tap.x, t.clientY - tap.y) <= 10;
   bar.addEventListener('touchstart', e => {
-    const t = e.touches[0], button = e.target.closest('button');
+    const t = e.touches[0], button = touchElement(e)?.closest('button');
     tap = e.touches.length === 1 && button && !button.disabled
       ? { button, x: t.clientX, y: t.clientY, id: t.identifier, view: current() } : null;
   }, { passive: true });

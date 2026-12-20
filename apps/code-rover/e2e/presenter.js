@@ -98,7 +98,7 @@ test('Presenter · a phone teaches the complete weekly sequence without a second
       const rect = button.getBoundingClientRect();
       const tap = new Touch({ identifier: 2, target: button,
         clientX: rect.x + rect.width / 2, clientY: rect.y + rect.height / 2 });
-      button.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, touches: [tap] }));
+      button.firstChild.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, touches: [tap] }));
       return !button.dispatchEvent(new TouchEvent('touchend', {
         bubbles: true, cancelable: true, changedTouches: [tap],
       }));
@@ -187,13 +187,27 @@ test('Presenter · a paired window follows the host, pause and stop, without a c
     await expect(next).toBeEnabled();
     await next.click();
     await expect(host).toHaveAttribute('data-lesson', '1/0/2');
-    await page.click('#closeDisplay');
+    await page.click('#pauseLive');
     await expect(next).toBeHidden();
-    await screen.keyboard.press('ArrowRight');
-    await expect(host).toHaveAttribute('data-lesson', '1/0/2');
+    await screen.close();
+    await expect(page.locator('#closeDisplay')).toBeHidden();
+    const [replacement] = await Promise.all([page.context().waitForEvent('page'), page.click('#openDisplay')]);
+    replacement.on('websocket', ws => sockets.push(ws.url()));
+    await expect(page.locator('#displayStatus')).toHaveText('Projector connected');
+    const resume = replacement.locator('#slideNext');
+    await expect(resume).toBeHidden();
+    await replacement.keyboard.press('ArrowRight');
+    await page.click('#pauseLive');
+    await expect(replacement.locator('[data-lesson]')).toHaveAttribute('data-lesson', '1/0/2');
+    await resume.click();
+    await expect(host).toHaveAttribute('data-lesson', '1/0/3');
+    await page.click('#closeDisplay');
+    await expect(resume).toBeHidden();
+    await replacement.keyboard.press('ArrowRight');
+    await expect(host).toHaveAttribute('data-lesson', '1/0/3');
     expect(sockets).toEqual([]);
   } finally {
     await page.evaluate(() => document.getElementById('endClass')?.click()).catch(() => {});
-    await screen.close();
+    if (!screen.isClosed()) await screen.close();
   }
 });

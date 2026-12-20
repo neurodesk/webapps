@@ -204,7 +204,7 @@ export function projectorPage(fragment) {
       window.scrollTo(0, 0);
     }
     frame = s.segment?.frame;
-    const prior = now === step && s.campaign?.kind === 'rescue' && root.querySelector('details:not([data-display])');
+    const prior = now === step && s.campaign?.kind === 'rescue' && root.querySelector('details');
     const focused = prior && prior.contains(document.activeElement);
     step = now;
     const questions=s.questions.map(q=>node('div','▲ '+q.votes+' · '+q.text,'rover-choice'));
@@ -352,7 +352,7 @@ export function projectorPage(fragment) {
 
 export function seminar(send, joinField, actions) {
   let state, channel, timer, room, slideKey, wallKey, deskKey;
-  let clicker, layer;
+  let clicker, layer, paired = false;
   const controls = () => !suspended && state?.host ? actions() : null;
   const move = direction => moveSlide(controls(), direction);
   const surface = $('currentSlide');
@@ -453,7 +453,10 @@ export function seminar(send, joinField, actions) {
   function display(mode) {
     revoke();
     const token = crypto.randomUUID();
-    if (mode === 'here' || mode === 'window') clicker = presenterLink(controls);
+    // A replacement window keeps the room's presentation mode, even during a
+    // pause or a game. Give it a fresh channel and issue controls only on slides.
+    if (mode === 'here' || mode === 'window') paired = true;
+    if (paired) clicker = presenterLink(controls);
     channel = new BroadcastChannel('rover-display-' + token);
     projectorNote.textContent='Waiting for the projector…';
     readyTimer=setTimeout(()=>{projectorNote.textContent='No projector detected. Allow pop-ups and use Open projector window.'},7000);
@@ -638,6 +641,7 @@ export function seminar(send, joinField, actions) {
   function clear() {
     device.clear();
     revoke(!!state?.host);
+    paired = false;
     state = room = slideKey = wallKey = deskKey = pendingQuestion = null;
     for (const id of ['askField', 'questionWall', 'currentSlide', 'privateLesson', 'teaching']) $(id).replaceChildren();
     $('wallBox').open = false;
