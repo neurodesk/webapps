@@ -93,18 +93,21 @@ function renderCategory(category, apps, index, categories, standalone) {
       </section>`;
 }
 
+const compareByTitle = (a, b) => a.title.localeCompare(b.title, 'en', { sensitivity: 'base' })
+  || a.id.localeCompare(b.id, 'en');
+
 function listedCategories(registry, catalog, tasksOnly) {
-  const categories = registry.site.categories.filter(category =>
-    registry.apps.some(app => app.categories.includes(category.id)));
+  const categories = registry.site.categories
+    .filter(category => registry.apps.some(app => app.categories.includes(category.id)))
+    .sort(compareByTitle);
   if (!tasksOnly) return categories;
 
-  // Lead with the catalogue's own tasks. A category borrowed from another
-  // discipline can describe work its shared apps don't do (e.g. sequencing QC).
+  // A category borrowed from another discipline can describe work its shared
+  // apps don't do (e.g. sequencing QC), so omit that description here.
   const home = new Set(registry.apps.filter(app => app.catalog === catalog.id).flatMap(app => app.categories));
-  return [
-    ...categories.filter(category => home.has(category.id)),
-    ...categories.filter(category => !home.has(category.id)).map(({ id, title }) => ({ id, title })),
-  ];
+  return categories.map(category => (home.has(category.id)
+    ? category
+    : { id: category.id, title: category.title }));
 }
 
 /**

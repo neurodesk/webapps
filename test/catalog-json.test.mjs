@@ -24,9 +24,12 @@ function assertCatalogPayloadShape(payload, registry, expectedApps, catalog = nu
   );
 
   const expectedCategoryIds = new Set(expectedApps.flatMap((app) => app.categories));
+  const expectedCategories = registry.site.categories
+    .filter(({ id }) => expectedCategoryIds.has(id))
+    .sort((a, b) => a.title.localeCompare(b.title, 'en', { sensitivity: 'base' }) || a.id.localeCompare(b.id, 'en'));
   assert.deepEqual(
-    payload.categories.map(({ id }) => id).sort(),
-    [...expectedCategoryIds].sort(),
+    payload.categories.map(({ id }) => id),
+    expectedCategories.map(({ id }) => id),
   );
   for (const category of payload.categories) {
     assert.deepEqual(Object.keys(category), CATEGORY_KEYS);
