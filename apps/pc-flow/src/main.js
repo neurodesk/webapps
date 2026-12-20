@@ -82,8 +82,14 @@ createAnalysis({
   log: createConsole({ id: "technicalLog", resizable: true }),
 });
 
-document.getElementById("taskSection").addEventListener("input", syncVisibleControls);
-document.getElementById("taskSection").addEventListener("change", syncVisibleControls);
+const recordUserParamEdit = (event) => {
+  if (!applyingParamsSnapshot && pendingRestoreEditedParams && event.target?.id) {
+    pendingRestoreEditedParams.add(event.target.id);
+  }
+  syncVisibleControls();
+};
+document.getElementById("taskSection").addEventListener("input", recordUserParamEdit);
+document.getElementById("taskSection").addEventListener("change", recordUserParamEdit);
 document.getElementById("inputSection").addEventListener("click", () => queueMicrotask(syncVisibleControls));
 new MutationObserver(syncVisibleControls).observe(document.getElementById("inputSection"), {
   subtree: true,
@@ -143,6 +149,8 @@ let restoringUndo = false;
 let exampleActive = false;
 const replayingInputs = new Set();
 let restoreToken = 0;
+let applyingParamsSnapshot = false;
+let pendingRestoreEditedParams = null;
 
 const PARAM_IDS = [
   "phaseEncoding",
@@ -163,15 +171,21 @@ function readParamsSnapshot() {
   return snap;
 }
 
-function applyParamsSnapshot(snap) {
+function applyParamsSnapshot(snap, skipIds = null) {
   if (!snap) return;
-  for (const [id, value] of Object.entries(snap)) {
-    const el = document.getElementById(id);
-    if (el && value !== undefined && el.value !== value) {
-      el.value = value;
-      el.dispatchEvent(new Event("input", { bubbles: true }));
-      el.dispatchEvent(new Event("change", { bubbles: true }));
+  applyingParamsSnapshot = true;
+  try {
+    for (const [id, value] of Object.entries(snap)) {
+      if (skipIds?.has(id)) continue;
+      const el = document.getElementById(id);
+      if (el && value !== undefined && el.value !== value) {
+        el.value = value;
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+      }
     }
+  } finally {
+    applyingParamsSnapshot = false;
   }
   syncVisibleControls();
 }
@@ -201,7 +215,7 @@ function replayInputFiles(input, files) {
   input.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
-function restoreExampleAfterCompanionEdit(touchedSet, hadBeforeSet, prevFilesMap, prevParams) {
+function restoreExampleAfterCompanionEdit(touchedSet, hadBeforeSet, prevFilesMap, prevParams, editedParams = null) {
   exampleActive = false;
   const token = ++restoreToken;
   replayingInputs.clear();
@@ -214,9 +228,10 @@ function restoreExampleAfterCompanionEdit(touchedSet, hadBeforeSet, prevFilesMap
       }
     }
   }
-  if (token === restoreToken) applyParamsSnapshot(prevParams);
+  if (token === restoreToken) applyParamsSnapshot(prevParams, editedParams);
   queueMicrotask(() => {
-    if (token === restoreToken) applyParamsSnapshot(prevParams);
+    if (token === restoreToken) applyParamsSnapshot(prevParams, editedParams);
+    if (pendingRestoreEditedParams === editedParams) pendingRestoreEditedParams = null;
   });
 }
 
@@ -309,6 +324,7 @@ for (const { isPrimary, input, field, filesInfo, clearBtn } of ALL_ROLES) {
         if (isPrimary) {
           exampleActive = false;
           undoParamsSnapshot = null;
+          pendingRestoreEditedParams = null;
           resetPrimaryAcquisitionState();
           autoClearing = true;
           try {
@@ -323,8 +339,10 @@ for (const { isPrimary, input, field, filesInfo, clearBtn } of ALL_ROLES) {
             autoClearing = false;
           }
         } else if (wasExampleActive) {
+          const editedParams = new Set();
+          pendingRestoreEditedParams = editedParams;
           setTimeout(() => {
-            restoreExampleAfterCompanionEdit(new Set([field]), hadBefore, prevFiles, prevParams);
+            restoreExampleAfterCompanionEdit(new Set([field]), hadBefore, prevFiles, prevParams, editedParams);
           }, 0);
         }
       },
@@ -376,6 +394,7 @@ document.getElementById("inputSection").addEventListener("nd-files", (event) => 
 
   // Any real user file event cancels pending companion-replay parameter re-application.
   restoreToken += 1;
+  pendingRestoreEditedParams = null;
   replayingInputs.clear();
 
   if (!batchPending) {
@@ -451,10 +470,12 @@ document.getElementById("inputSection").addEventListener("nd-files", (event) => 
         primary &&
         hadBefore.has(primary.field)
       ) {
+        const editedParams = new Set();
+        pendingRestoreEditedParams = editedParams;
         Promise.resolve(pendingPromise)
           .then(() => {
             queueMicrotask(() => {
-              restoreExampleAfterCompanionEdit(touched, hadBefore, prevFiles, prevParams);
+              restoreExampleAfterCompanionEdit(touched, hadBefore, prevFiles, prevParams, editedParams);
             });
           })
           .catch(() => {});
