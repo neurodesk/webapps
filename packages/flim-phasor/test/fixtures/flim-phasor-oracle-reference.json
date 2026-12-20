@@ -1,0 +1,140 @@
+{
+  "schemaVersion": 1,
+  "containerImage": "python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016",
+  "referenceVersions": {
+    "numpy": "2.2.4",
+    "phasorpy": "0.6",
+    "lfdfiles": "2025.3.16"
+  },
+  "assets": {
+    "embryo_tcspc_256.tif": {
+      "bytes": 1840391,
+      "sha256": "48ff27e4e706977628251c0682c297fa18d2d33c22fc5843070ec6a54d9c8346"
+    },
+    "fluorescein_ref_64.tif": {
+      "bytes": 193587,
+      "sha256": "fce1cc2d58a6a1e4d34683f464f0982516411315c8c5bf9eddf5b2098d25460e"
+    },
+    "cfp_and_cfp_yfp.ref": {
+      "bytes": 1310720,
+      "sha256": "f4f494d5e71836aeacfa8796dcf9b92bbc0f62b8176d6c10d5ab9ce202313257"
+    }
+  },
+  "gate1MaxErrors": {
+    "maxNormErr": 4.440892098500626e-16,
+    "maxFretErr": 4.440892098500626e-16,
+    "maxDiscreteErr": 8.326672684688674e-17,
+    "maxBandlimitedErr": 3.552713678800501e-15
+  },
+  "gate2PixelMaxErrors": {
+    "embryo": {
+      "raw_g1": 3.3306690738754696e-16,
+      "raw_s1": 3.3306690738754696e-16,
+      "raw_g2": 2.220446049250313e-16,
+      "raw_s2": 3.3306690738754696e-16,
+      "cal_g1": 4.440892098500626e-16,
+      "cal_s1": 3.3306690738754696e-16,
+      "cal_g2": 3.3306690738754696e-16,
+      "cal_s2": 3.885780586188048e-16,
+      "med_g1": 4.440892098500626e-16,
+      "med_s1": 2.7755575615628914e-16,
+      "tau_phi": 1.1102230246251565e-15,
+      "tau_mod": 2.6645352591003757e-15,
+      "tau_norm": 1.7763568394002505e-15
+    },
+    "cfp": {
+      "raw_g1": 1.1102230246251565e-16,
+      "raw_s1": 1.1102230246251565e-16,
+      "med_g1": 1.1102230246251565e-16,
+      "med_s1": 1.1102230246251565e-16,
+      "tau_phi": 4.440892098500626e-16,
+      "tau_mod": 1.1102230246251565e-15,
+      "tau_norm": 6.661338147750939e-16,
+      "fret_e": 5.551115123125783e-17
+    },
+    "cfpPhasorpyFloat32Diff": 6.990627277048134e-08
+  },
+  "gate3": {
+    "r64ExactMaxDiff": 0,
+    "r64LfdMaxDiff": 0,
+    "scaleMaxDiff": 8.881784197001252e-16,
+    "shiftMaxDiff": 6.661338147750939e-16,
+    "h2AbsentRejected": true,
+    "binMismatchRejected": true,
+    "uncalFlagged": true
+  },
+  "example1": {
+    "validPixels": 53219,
+    "outsideSemicircleCount": 0,
+    "outsideUnitDiskCount": 0,
+    "calibration": {
+      "harmonic": 1,
+      "refPhotons": 5342209,
+      "refG": -0.03881026788931322,
+      "refS": 0.4323934556911727,
+      "theoryG": 0.19831079016928382,
+      "theoryS": 0.3987275017749818,
+      "factorRe": 0.8739341677640599,
+      "factorIm": -0.5370766053029602,
+      "phaseShiftDeg": -31.57282172679825,
+      "modFactor": 1.0257739563613475
+    },
+    "whole": {
+      "gMedian": 0.7138357125653634,
+      "sMedian": 0.2956256555799249,
+      "tauPhiNsMedian": 0.8344375067214235,
+      "tauModNsMedian": 1.6258284318195018,
+      "tauNormNsMedian": 1.0284955812255807,
+      "deltaTauNsMedian": 0.8259179765564011
+    },
+    "cursors": [
+      {
+        "id": "cursor_1",
+        "pixelCount": 26367,
+        "tauPhiNsMedian": 0.8770396245314512,
+        "tauModNsMedian": 1.6582430890950353
+      },
+      {
+        "id": "cursor_2",
+        "pixelCount": 15203,
+        "tauPhiNsMedian": 0.5869074660254001,
+        "tauModNsMedian": 1.445310276435387
+      }
+    ]
+  },
+  "example2": {
+    "validPixels": 4094,
+    "outsideSemicircleCount": 731,
+    "outsideUnitDiskCount": 0,
+    "donorLifetimeNs": 1.241847078626017,
+    "fretMappedPixels": 4087,
+    "whole": {
+      "gMedian": 0.77595833248495,
+      "sMedian": 0.40121033813008594,
+      "tauPhiNsMedian": 1.0188631754685056,
+      "tauModNsMedian": 1.1241367681259724,
+      "tauNormNsMedian": 1.0365781575291222,
+      "fretEfficiencyMedian": 0.205,
+      "fretEfficiencyQ25": 0.045,
+      "fretEfficiencyQ75": 0.241
+    },
+    "cursors": [
+      {
+        "id": "cursor_1",
+        "pixelCount": 1421,
+        "tauPhiNsMedian": 1.2235296158994153,
+        "fretEfficiencyMedian": 0.029,
+        "fretEfficiencyQ25": 0.011,
+        "fretEfficiencyQ75": 0.05
+      },
+      {
+        "id": "cursor_2",
+        "pixelCount": 2567,
+        "tauPhiNsMedian": 0.988357933089946,
+        "fretEfficiencyMedian": 0.233,
+        "fretEfficiencyQ25": 0.21,
+        "fretEfficiencyQ75": 0.255
+      }
+    ]
+  }
+}

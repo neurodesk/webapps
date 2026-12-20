@@ -15249,6 +15249,26 @@
         "bytes": 6861852,
         "kind": "example"
       }
+    ],
+    "flim-phasor": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3d1865ca1ef936a20f5fd17c26e54680aef867f0/flim-phasor/embryo_tcspc_256.tif",
+        "sha256": "48ff27e4e706977628251c0682c297fa18d2d33c22fc5843070ec6a54d9c8346",
+        "bytes": 1840391,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3d1865ca1ef936a20f5fd17c26e54680aef867f0/flim-phasor/fluorescein_ref_64.tif",
+        "sha256": "fce1cc2d58a6a1e4d34683f464f0982516411315c8c5bf9eddf5b2098d25460e",
+        "bytes": 193587,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3d1865ca1ef936a20f5fd17c26e54680aef867f0/flim-phasor/cfp_and_cfp_yfp.ref",
+        "sha256": "f4f494d5e71836aeacfa8796dcf9b92bbc0f62b8176d6c10d5ab9ce202313257",
+        "bytes": 1310720,
+        "kind": "example"
+      }
     ]
   },
   "exclusions": [],

@@ -6595,6 +6595,13 @@
       "assets": [],
       "downloads": [],
       "containers": []
+    },
+    "flim-phasor": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
     }
   },
   "scanners": {

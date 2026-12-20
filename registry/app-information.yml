@@ -7810,3 +7810,57 @@ apps:
         title: Chromatin Pioneer Factor Grh-WT-HaloTag FRAP Dataset (CC BY 4.0)
         reference: "Harrison M, Bray S, Freund M, Baloul S, Roussos C, deHaro-Arbona FJ. Pioneer-factor activity requires stable chromatin occupancy mediated by both sequence-specific binding and disordered protein domains. Zenodo. 2026; doi:10.5281/zenodo.19225325 (CC BY 4.0)."
         doi: 10.5281/zenodo.19225325
+
+  flim-phasor:
+    summary: "Fit-free Fluorescence Lifetime Imaging Microscopy (FLIM) harmonic phasor analysis from TCSPC multi-page TIFF stacks or pre-referenced SimFCS .ref/.r64 files, with Fluorescein/standard IRF calibration, apparent phase and modulation lifetimes (τ_φ, τ_m), normal lifetime (τ_N), donor-quenching FRET trajectory and pixel-wise efficiency mapping, and interactive phasor-ROI cursor back-projection."
+    execution: "Runs entirely in your browser inside a Web Worker. Harmonic DFT assumes TCSPC temporal bins span one full laser repetition period (1/f); apparent lifetimes on raw TCSPC stacks require a paired IRF reference standard acquired under the same optical setup."
+    packages:
+      - { name: "@neurodesk/flim-phasor", url: "https://github.com/neurodesk/webapps/tree/main/packages/flim-phasor", role: "harmonic phasor DFT, SimFCS .ref/.r64 reader, IRF calibration, NaN-aware median smoothing, apparent/normal lifetimes, FRET trajectory mapping, and cursor back-projection (verified against PhasorPy 0.6)" }
+      - { name: "geotiff.js", url: "https://github.com/geotiffjs/geotiff.js", role: "in-browser TIFF and OME-TIFF TCSPC stack decoding" }
+      - { name: "Canvas 2D", url: "https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API", role: "interactive phasor density plot, universal semicircle, FRET trajectory, lifetime maps, and cursor overlays" }
+    citations:
+      - group: FLIM phasor approach
+        title: The Phasor Approach to Fluorescence Lifetime Imaging Analysis
+        reference: "Digman MA, Caiolfa VR, Zamai M, Gratton E. The phasor approach to fluorescence lifetime imaging analysis. Biophysical Journal. 2008;94(2):L14–L16."
+        doi: 10.1529/biophysj.107.120154
+      - group: FLIM phasor protocol
+        title: Fit-free analysis of fluorescence lifetime imaging data using the phasor approach
+        reference: "Ranjit S, Malacrida L, Jameson DM, Gratton E. Fit-free analysis of fluorescence lifetime imaging data using the phasor approach. Nature Protocols. 2018;13(9):1979–2004."
+        doi: 10.1038/s41596-018-0026-5
+      - group: Universal semicircle review
+        title: The Phasor Plot — A Universal Circle to Advance Fluorescence Lifetime Analysis and Interpretation
+        reference: "Malacrida L, Ranjit S, Jameson DM, Gratton E. The phasor plot: a universal circle to advance fluorescence lifetime analysis and interpretation. Annual Review of Biophysics. 2021;50:575–593."
+        doi: 10.1146/annurev-biophys-062920-063631
+      - group: Phasor FRET analysis
+        title: Biosensor Förster resonance energy transfer detection by the phasor approach to FLIM
+        reference: "Hinde E, Digman MA, Welch C, Hahn KM, Gratton E. Biosensor Förster resonance energy transfer detection by the phasor approach to fluorescence lifetime imaging microscopy. Microscopy Research and Technique. 2012;75(3):271–281."
+        doi: 10.1002/jemt.21054
+      - group: Normal lifetime & photon-count bias
+        title: pawFLIM — reducing bias and uncertainty in FLIM experiments
+        reference: "Silberberg M, Grecco HE. pawFLIM: reducing bias and uncertainty to enable lower photon count in FLIM experiments. Methods and Applications in Fluorescence. 2017;5(2):024016."
+        doi: 10.1088/2050-6120/aa72ab
+      - group: Harmonic phase and modulation theory
+        title: Resolution of the fluorescence lifetimes in a heterogeneous system by phase and modulation measurements
+        reference: "Weber G. Resolution of the fluorescence lifetimes in a heterogeneous system by phase and modulation measurements. The Journal of Physical Chemistry. 1981;85(8):949–953."
+        doi: 10.1021/j150608a006
+      - group: Polar / phasor foundations
+        title: The Measurement and Analysis of Heterogeneous Emissions by Multifrequency Phase and Modulation Fluorometry
+        reference: "Jameson DM, Gratton E, Hall RD. The measurement and analysis of heterogeneous emissions by multifrequency phase and modulation fluorometry. Applied Spectroscopy Reviews. 1984;20(1):55–106."
+        doi: 10.1080/05704928408081716
+      - group: Reference phasor library
+        title: PhasorPy — open-source Python library for fluorescence lifetime and hyperspectral phasor analysis
+        reference: "Gohlke C, Schuty B, et al. PhasorPy (v0.6): open-source Python library for phasor analysis of luminescence lifetime and hyperspectral images. https://www.phasorpy.org."
+        url: https://www.phasorpy.org
+        code: https://github.com/phasorpy/phasorpy
+      - group: Open-source FLIM phasor software & dataset
+        title: FLUTE — a Python GUI for interactive phasor analysis of FLIM data
+        reference: "Gottlieb D, Asadipour B, Kostina P, Ung TPL, Stringari C. FLUTE: a Python GUI for interactive phasor analysis of FLIM data. Biological Imaging. 2023;3:e21."
+        doi: 10.1017/S2633903X23000211
+      - group: Example datasets
+        title: FLUTE Zebrafish Embryo TCSPC & Fluorescein Reference Dataset (CC BY 4.0)
+        reference: "Gottlieb D, Asadipour B, Ung TPL, Stringari C. FLUTE: a Python GUI for interactive phasor analysis of FLIM data. Zenodo. 2023; doi:10.5281/zenodo.8046636 (CC BY 4.0)."
+        doi: 10.5281/zenodo.8046636
+      - group: Example datasets
+        title: LFD Workshop CFP / CFP-YFP FRET Dataset (CC BY 4.0)
+        reference: "Digman M, Gratton E. LFD Workshop data files (CFP and CFP-YFp.ref). Zenodo. 2023; doi:10.5281/zenodo.8411056 (CC BY 4.0)."
+        doi: 10.5281/zenodo.8411056

@@ -286,6 +286,7 @@ Paths in this table are relative to the repository root. Existing implementation
 | `omop-cohort-overlap` | No default batch equivalent | Interactive multi-cohort (2–6 cohorts) UpSet intersection, Jaccard overlap, and attrition comparator with LP anti-leak suppression; shared primitives live in `@neurodesk/omop-core`. |
 | `omop-network-aggregator` | No default batch equivalent | Interactive multi-site OHDSI network meta-analysis, censored incidence-rate pooling, and Table 1 summary aggregator; shared primitives live in `@neurodesk/omop-core`. |
 | `omop-dose-profiler` | No default batch equivalent | Interactive OMOP `drug_strength`, RxNorm strength, and EHR prescription daily/cumulative dose and constant-dose era profiler; shared primitives live in `@neurodesk/omop-core`. |
+| `flim-phasor` | No default batch equivalent | Interactive browser FLIM harmonic phasor workspace (`packages/flim-phasor`) with IRF calibration, apparent and normal lifetimes, FRET quenching trajectory mapping, and phasor-ROI cursor back-projection. |
 
 ## Greedy release gates
 

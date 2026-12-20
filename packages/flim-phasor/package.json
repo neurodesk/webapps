@@ -1,0 +1,15 @@
+{
+  "name": "@neurodesk/flim-phasor",
+  "version": "0.1.20261220",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "description": "Pure JavaScript FLIM harmonic phasor transform, IRF calibration, apparent/normal lifetimes, FRET trajectory mapping, and phasor-ROI back-projection",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "scripts": {
+    "lint": "node ../../scripts/lint.mjs --workspace",
+    "test": "node --test test/*.test.mjs"
+  }
+}
