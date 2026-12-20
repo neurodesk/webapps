@@ -447,7 +447,8 @@ async function storedPlanes(page) {
 test('assembled public slices survive reload and a revised draft replaces them', async ({ page }) => {
   test.setTimeout(60_000)
   let revision = 1
-  const { chunks, url } = await routeStack(page, { hold: () => {}, revision: () => revision })
+  let hold
+  const { chunks, url } = await routeStack(page, { hold: () => hold?.promise, revision: () => revision })
   const canvas = page.locator('[data-plane="axial"] canvas')
   const visit = async () => {
     await page.goto(url)
@@ -464,10 +465,37 @@ test('assembled public slices survive reload and a revised draft replaces them',
   // Reusing an assembled slice did not load the adjacent Z planes into RAM.
   // Stepping away must request the original small centred native tiles.
   const axial = page.locator('[data-plane="axial"]')
-  await page.locator('#axialSlice').fill('0')
-  await expect(axial).toHaveAttribute('data-slice', '0')
-  await expect.poll(() => centerPixel(canvas)).toBeLessThan(first)
+  hold = Promise.withResolvers()
+  try {
+    // A previous renderer pass can leave a clip, a write mask or an
+    // offscreen target bound. The blank frame must cover the whole pane.
+    await canvas.evaluate(element => {
+      const gl = element.getContext('webgl2')
+      gl.enable(gl.SCISSOR_TEST)
+      gl.scissor(0, 0, 1, 1)
+      gl.colorMask(false, true, true, true)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer())
+    })
+    await page.locator('#axialSlice').fill('0')
+    await expect(axial).toHaveAttribute('data-slice', '0')
+    await expect.poll(() => chunks.length).toBeGreaterThan(0)
+    // The new crosshair must never label the previous slice's pixels.
+    await expect(axial).toHaveAttribute('data-cache-bytes', '0')
+    const cleared = await canvas.evaluate(element => {
+      const gl = element.getContext('webgl2')
+      const pixels = new Uint8Array(element.width * element.height * 4)
+      gl.readPixels(0, 0, element.width, element.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+      return gl.getParameter(gl.FRAMEBUFFER_BINDING) === null &&
+        pixels.every((value, i) => i % 4 === 3 ? value === 255 : value < 10)
+    })
+    expect(cleared).toBe(true)
+  } finally {
+    hold.resolve()
+  }
   await expect(axial).toHaveAttribute('data-pending', '0', { timeout: 20_000 })
+  const adjacent = await centerPixel(canvas)
+  expect(adjacent).toBeGreaterThan(80)
+  expect(adjacent).toBeLessThan(first)
   expect(chunks.slice(0, 8).some(({ x }) => x === 10)).toBe(true)
   chunks.length = 0
   revision = 30
@@ -480,8 +508,10 @@ test('the checksum-pinned LEC opening serves exact 16-bit planes and leaves zoom
   const headers = { 'access-control-allow-origin': '*', 'cross-origin-resource-policy': 'cross-origin' }
   const bundles = []
   const chunks = []
+  const decoders = []
   page.on('request', request => {
     if (request.url().includes('/openings/')) bundles.push(request.url().split('/').at(-1))
+    if (/\/assets\/blosc-.*\.js$/.test(request.url())) decoders.push(request.url())
   })
   await page.context().route('https://api.dandiarchive.org/api/zarr/**', route => {
     const id = route.request().url().split('/').at(-2)
@@ -507,6 +537,7 @@ test('the checksum-pinned LEC opening serves exact 16-bit planes and leaves zoom
         shape: [2048 / scale, 2048 / scale, Math.ceil(42371 / scale)],
         chunks: [edge, edge, edge],
         dtype: '<u2',
+        compressor: { id: 'blosc', cname: 'lz4', clevel: 5, shuffle: 1, blocksize: 0 },
       }
       metadata[`${level}/.zattrs`] = {}
       return {
@@ -537,10 +568,13 @@ test('the checksum-pinned LEC opening serves exact 16-bit planes and leaves zoom
   await expect(page.locator('.nvslide-pane[data-window="0:3059"]')).toHaveCount(3)
   expect(bundles).toHaveLength(1)
   expect(chunks).toHaveLength(0)
+  expect(decoders).toHaveLength(0)
   const canvas = page.locator('[data-plane="axial"] canvas')
   await expect.poll(() => centerPixel(canvas)).toBeGreaterThan(0)
   await canvas.hover()
   await page.mouse.wheel(0, -1050)
   await expect(page.locator('[data-plane="axial"]')).toHaveAttribute('data-level', /^[0-4]$/)
   await expect.poll(() => chunks.some(key => Number(key.split('/')[0]) < 5)).toBe(true)
+  // Native reads are all 404 here, so only an early import can load Blosc.
+  await expect.poll(() => decoders.length).toBe(1)
 })

@@ -611,7 +611,20 @@ export const mountNvSlideView = (
       shareAxialOverview(pane, screen)
       pane.lastScale = pane.slide.viewport.scale
     }
-    pane.renderer.render([pane.slide], screen)
+    if (pane.slide.pendingCount && !pane.slide.cacheBytes) {
+      // A reslice already queued its first tiles. Keep that request current
+      // without drawing hundreds of empty quads. Never show the old slice
+      // behind the new crosshair while waiting for pixels.
+      pane.slide.requestVisibleTiles(screen)
+      const gl = pane.gl
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+      gl.disable(gl.SCISSOR_TEST)
+      gl.colorMask(true, true, true, true)
+      gl.clearColor(...pane.slide.backgroundColor)
+      gl.clear(gl.COLOR_BUFFER_BIT)
+    } else {
+      pane.renderer.render([pane.slide], screen)
+    }
     pane.tileDraws.didDraw(pane.slide)
     updateOverlays(pane, screen)
     const level = pane.slide.lastVisibleTiles?.level ?? pane.slide.selectLevel(screen)

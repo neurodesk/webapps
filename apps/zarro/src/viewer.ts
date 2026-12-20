@@ -215,6 +215,7 @@ import {
   zoomLevelControlDisplay,
 } from './viewer_controls'
 import { ZarrReadSession } from './zarr_read_session'
+import { withDecoderPreload } from './decoder_preload.ts'
 import {
   withInflightReadDeduplication,
   withOptionalConsolidatedMetadata,
@@ -3179,7 +3180,7 @@ async function openOmezarrSource(
           readSession.signal,
         )
       : wrapped.store
-  const root = zarr.root(store)
+  const root = zarr.root(withDecoderPreload(store))
   const group = await zarr.open(root, {
     kind: 'group',
     signal: readSession.signal,
@@ -4828,7 +4829,7 @@ async function openExternalSlideSource(
   activeEmVolumeName = null
   chunkPlan = null
   nvSlideView?.update({ kind: 'hidden' })
-  els.viewer.classList.remove('nvslide-layout-active')
+  setNvSlideLayout(false)
   els.canvas.hidden = true
   els.externalSlideCanvas.hidden = false
   externalSlideActive = true
@@ -5193,20 +5194,29 @@ function nvSlideLayoutActive(): boolean {
   return selectedLayoutConfig().kind === 'nvslide'
 }
 
+function setNvSlideLayout(active: boolean): void {
+  if (active && document.activeElement === els.canvas) els.canvas.blur()
+  els.viewer.classList.toggle('nvslide-layout-active', active)
+  els.canvas.setAttribute('aria-hidden', String(active))
+  els.canvas.tabIndex = active ? -1 : 0
+  // NiiVue still redraws its geometry proxy on crosshair changes. Only the
+  // hidden canvas needs a small buffer. The three visible panes use screen DPR.
+  const ratio = active ? 0.25 : -1
+  if (nv && nv.devicePixelRatio !== ratio) nv.devicePixelRatio = ratio
+}
+
 function applyLayout(): void {
   if (!nv) return
   const layout = selectedLayoutConfig()
   const niivue = layout.niivue
+  const nvSlideActive = layout.kind === 'nvslide'
+  setNvSlideLayout(nvSlideActive)
   nv.customLayout = null
   nv.showRender = niivue.showRender
   nv.multiplanarType = niivue.multiplanarType
   nv.isEqualSize = niivue.isEqualSize
   nv.sliceType = niivue.sliceType
   nv.customLayout = niivue.customLayout
-  const nvSlideActive = layout.kind === 'nvslide'
-  els.viewer.classList.toggle('nvslide-layout-active', nvSlideActive)
-  els.canvas.setAttribute('aria-hidden', String(nvSlideActive))
-  els.canvas.tabIndex = nvSlideActive ? -1 : 0
   els.showScaleBar.disabled = false
   els.showScaleBar.title = ''
   syncDisplayControlsForSource(activeSource)
@@ -5247,9 +5257,7 @@ async function enterOmezarrRenderCrop(source: OmezarrSource): Promise<void> {
     await disposeChunkedVolume()
     const cropReadSession = new ZarrReadSession()
     activeReadSession = cropReadSession
-    els.viewer.classList.remove('nvslide-layout-active')
-    els.canvas.setAttribute('aria-hidden', 'false')
-    els.canvas.tabIndex = 0
+    setNvSlideLayout(false)
     nv.sliceType = SLICE_TYPE.RENDER
     nv.resize()
     await loadOmezarrRenderCrop(source, geometry, cropReadSession)
@@ -5732,7 +5740,7 @@ function setAxialSlice(index: number): void {
   // user's X/Y framing. At overview zoom, zero pan keeps the full range visible.
   const pan = nv.pan2Dxyzmm
   const centeredZ = pan[3] > 1 ? panForCrosshair()[2] : 0
-  nv.pan2Dxyzmm = [pan[0], pan[1], centeredZ, pan[3]]
+  if (pan[2] !== centeredZ) nv.pan2Dxyzmm = [pan[0], pan[1], centeredZ, pan[3]]
   syncPrototypeStreamingState()
   syncViewControls()
   syncDownloadControl()
@@ -6642,6 +6650,7 @@ async function loadStreamedPyramidVolume(
   // bricks are streamed while preserving exact mm/frac geometry, opacities, and
   // WebMCP state. The full NVChunkedVolume mounts lazily on switching layouts.
   if (nvSlideLayoutActive()) {
+    setNvSlideLayout(true)
     const proxy = createNvSlideProxyVolume({
       source,
       chunkSource: activeChunkSource,
