@@ -1416,10 +1416,12 @@ apps:
       - For functional MRS (fMRS), unaveraged multi-transient unedited acquisitions can be binned into sliding windows, event blocks or condition-pooled spectra from a BIDS events.tsv or CSV schedule while preserving transient timestamps and sharing a single compatible water reference (including Siemens OnlyRFoff scans). Optional BOLD linewidth matching equalises bin linewidths via exponential broadening before fitting, LCModel settings expose empirical macromolecule fitting (nsimul=0) and baseline stiffness (dkntmn), and the Time course view reports QC trajectories, windowed temporal GLMs and a two-stage fixed-template dynamic spectral projection GLM across all kept complex transients (inspired by Clarke et al. 2024, with Newey-West HAC standard errors conditional on the grand-mean templates).
       - For MR Spectroscopic Imaging (MRSI / CSI), multi-voxel NIfTI-MRS (including lazy voxel streaming and 31P/2H nuclei), Siemens RDA and Enhanced/Classic Spectroscopy DICOM CSI grids, 2H DMI NIfTI+JSON studies, and pre-fitted LCModel .coord folders are detected automatically. Standard 1H grids are auto-masked by header VOI or metabolite-band SNR (with optional circular spatial k-space Hamming filtering — note edge lipids can wrap across the FOV — and lipid exclusion) and quantified across voxels in parallel Web Workers with cached QUEST or LCModel. The MRSI Map view provides 2D grid, 3D NiiVue T1 overlay (with oblique MRSI-axis alignment) and side-by-side map comparison, multi-criterion QC thresholds (%SD, SNR, FWHM), NIfTI/MindMap ROI masks (mean spectrum and ROI table), ppm-band and spectral-point maps, 1D X/Y/Z spatial profiles, complex display/phase/B0-shift/per-coil controls, 2H DMI time courses, and SVG/PNG/Python/NIfTI-1 (.nii.gz)/CSV/HTML report exports.
       - Optional end-to-end pipeline error propagation decomposes final concentration uncertainty across preprocessing (paired delete-group transient jackknife in Full mode, avoiding thermal-noise double counting), spectral fit CRLB, water-reference Fisher CRLB, voxel-box placement shifts on MindMap tissue maps, and analytical Gasparovic/Harris relaxation and water-content Jacobians (plus a diagnostic Klose ECC phase-noise estimate not double-counted in the total), reporting discrete method sensitivities separately as signed percent changes.
+      - An opt-in Rust port of AG Henning's MR_spectroS pipeline supports tail truncation, pre-coil-combination FID frequency and phase alignment, metabolite-cycled MC-Rescale, MC-Recon and Reverse MC (including NIfTI-MRS DIM_METCYCLE), per-coil Klose eddy-current correction, SVD coil combination, NAA spectral alignment, multi-pass HSVD water suppression and ProFit-1D-compatible .RAW export. In LCModel fitting settings, opt-in Auto mAIC sweeps spline knot spacing (dkntmn) and selects the baseline minimizing ProFit-1D's modified AIC over the conditional spline effective dimension (Borbath et al. 2021).
     packages:
       - { name: LCModel 6.3-1N (Rust port), url: https://github.com/schorschinho/LCModel, role: frequency-domain linear-combination model fitting }
       - { name: QUEST time-domain fitter (Rust), url: https://github.com/neurodesk/webapps/tree/main/exes/tdfit, role: time-domain QUEST/Subtract-QUEST fitting with AQSES frequency selection }
       - { name: FID-A (Rust port), url: https://github.com/CIC-methods/FID-A, role: preprocessing, file readers and basis-set simulation }
+      - { name: MR_spectroS (Rust port), url: https://gitlab.tuebingen.mpg.de/AG_Henning/MR_spectroS, role: metabolite-cycled and multi-coil MRS preprocessing pipeline }
       - { name: MindMap (@brainchop/core), url: https://www.npmjs.com/package/@brainchop/core, role: grey matter, white matter and CSF partial-volume maps of the T1 }
       - { name: NiiVue, url: https://github.com/niivue/niivue, role: T1 viewer with the voxel overlay }
       - { name: dcm2niix, url: https://github.com/rordenlab/dcm2niix, role: T1 DICOM to NIfTI conversion }
@@ -1446,6 +1448,16 @@ apps:
         title: jMRUI
         reference: "Stefan D, Di Cesare F, Andrasescu A, et al. Quantitation of magnetic resonance spectroscopy signals: the jMRUI software package. Meas Sci Technol. 2009;20(10):104035."
         doi: 10.1088/0957-0233/20/10/104035
+      - group: Quantification
+        title: ProFit-1D (mAIC spline baseline smoothness selection)
+        reference: "Borbath T, Murali-Manohar S, Dorst J, Wright A, Henning A. ProFit-1D-A 1D fitting software and open-source validation data sets. Magn Reson Med. 2021;86(6):2910-2929."
+        doi: 10.1002/mrm.28941
+        code: https://gitlab.tuebingen.mpg.de/AG_Henning/ProFit-1D
+      - group: Preprocessing and simulation
+        title: MR_spectroS and metabolite-cycled MRS preprocessing
+        reference: "Giapitzakis IA, Shao T, Avdievich N, Mekle R, Kreis R, Henning A. Metabolite-cycled STEAM and semi-LASER localization for MR spectroscopy of the human cerebellum at 9.4T. Magn Reson Med. 2018;79(4):1841-1850."
+        doi: 10.1002/mrm.26873
+        code: https://gitlab.tuebingen.mpg.de/AG_Henning/MR_spectroS
       - group: Preprocessing and simulation
         title: Eddy-current correction (Klose)
         reference: "Klose U. In vivo proton spectroscopy in presence of eddy currents. Magn Reson Med. 1990;14(1):26-30."

@@ -9,6 +9,7 @@ use fida::ops::averaging::op_averaging;
 use fida::ops::basic::op_complex_conj;
 use fida::ops::editing::{classify_mega, drop_empty_transients, drop_empty_transients_with_indices, split_alternate, to_fida_layout, EditCheck};
 use fida::ops::fmrs::{run_fmrs_preprocess, FmrsBinSpec, FmrsOptions};
+use fida::ops::mr_spectros::{export_mrspectros_raw, run_mrspectros_auto, MrSpectrosOptions};
 use fida::ops::pipeline::{run_megapressproc_auto, run_pressproc_auto, run_specialproc_auto, MegaOptions, PressOptions, SpecialOptions};
 use fida::ops::quality::{op_get_lw, op_get_snr};
 use fida::Spectra;
@@ -26,6 +27,8 @@ pub struct Dataset {
     /// Acquired on a GE scanner (a P-file, or NIfTI-MRS whose header says so):
     /// phased on the residual water, as run_pressproc_GEauto.
     pub ge: bool,
+    /// True when NIfTI-MRS explicitly tags `DIM_METCYCLE`.
+    pub metcycle: bool,
     /// Original 0-based acquisition indices for each transient in `metab`
     /// when empty rows were compacted during import (e.g. Philips SDAT padding).
     pub transient_indices: Vec<usize>,
@@ -39,6 +42,15 @@ fn nifti_from_ge(bytes: &[u8]) -> bool {
         .ok()
         .and_then(|h| h.get("Manufacturer").and_then(Value::as_str).map(|m| m.trim().to_ascii_uppercase()))
         .is_some_and(|m| m == "GE" || m.starts_with("GE "))
+}
+
+/// True when a NIfTI-MRS header extension declares `DIM_METCYCLE`.
+fn nifti_has_metcycle(bytes: &[u8]) -> bool {
+    fida::io::niimrs::header_json(bytes).ok().is_some_and(|h| {
+        ["dim_5", "dim_6", "dim_7"]
+            .iter()
+            .any(|k| h.get(*k).and_then(Value::as_str) == Some("DIM_METCYCLE"))
+    })
 }
 
 /// Readers that store edit-ON and edit-OFF as alternate transients without
@@ -541,6 +553,7 @@ pub fn load_with_mrsi(files: &[(String, &[u8])], options: &Value) -> (Vec<Datase
             "header": h,
         }));
         let ge = format == Format::GePfile || (format == Format::NiftiMrs && pair.metabolite.files.first().is_some_and(|&i| nifti_from_ge(files[i].1)));
+        let metcycle = format == Format::NiftiMrs && pair.metabolite.files.first().is_some_and(|&i| nifti_has_metcycle(files[i].1));
         datasets.push(Dataset {
             name: pair.metabolite.name.clone(),
             format,
@@ -549,6 +562,7 @@ pub fn load_with_mrsi(files: &[(String, &[u8])], options: &Value) -> (Vec<Datase
             water,
             edit,
             ge,
+            metcycle,
             transient_indices,
             raw_transient_count,
         });
@@ -588,6 +602,13 @@ pub struct Options {
     /// GE and Philips: treat alternate transients as edit-OFF/ON pairs
     /// (`Some(true)`), as unedited (`Some(false)`), or as detected (`None`).
     pub edited: Option<bool>,
+    /// Preprocessing pipeline: `"fida"` (default), `"mr-spectros"`, or
+    /// `"mr-spectros-mc"` (Metabolite-Cycled 12-step AG Henning pipeline).
+    pub preprocessing_pipeline: String,
+    /// Metabolite cycling: undo alternating detector phase cycling (`(-1)^k`).
+    pub mc_undo_phase_cycling: bool,
+    /// Enable per-coil eddy-current correction in `MR_spectroS` pipelines.
+    pub eddy_current_correction: bool,
 }
 
 impl Options {
@@ -598,6 +619,9 @@ impl Options {
             drift_correction: v["driftCorrection"].as_bool().unwrap_or(true),
             phase_and_reference: v["phaseAndReference"].as_bool().unwrap_or(true),
             edited: v["edited"].as_bool(),
+            preprocessing_pipeline: v["preprocessingPipeline"].as_str().unwrap_or("fida").to_string(),
+            mc_undo_phase_cycling: v["mcUndoPhaseCycling"].as_bool().unwrap_or(false),
+            eddy_current_correction: v["eddyCurrentCorrection"].as_bool().unwrap_or(true),
         }
     }
 }
@@ -627,6 +651,32 @@ pub fn process(ds: &Dataset, opts: &Options, progress: &mut dyn FnMut(&str, f32)
         (&ds.metab, ds.water.as_ref())
     };
     let fam = family(&ds.metab.seq);
+    // Dispatch AG Henning MR_spectroS (non-MC or Metabolite-Cycled) BEFORE the
+    // edited / coil-combined branches so DIM_METCYCLE or explicit MC never
+    // falls into MEGA-PRESS.
+    let use_mr_spectros = matches!(opts.preprocessing_pipeline.as_str(), "mr-spectros" | "mr-spectros-mc")
+        || (ds.metcycle && opts.preprocessing_pipeline == "fida");
+    if use_mr_spectros {
+        let is_mc = opts.preprocessing_pipeline == "mr-spectros-mc" || (ds.metcycle && opts.preprocessing_pipeline != "mr-spectros");
+        let mr_opts = MrSpectrosOptions {
+            is_mc,
+            undo_phase_cycling: opts.mc_undo_phase_cycling,
+            freq_align_fid: opts.drift_correction,
+            ecc: opts.eddy_current_correction,
+            freq_align_spectra: opts.phase_and_reference,
+            ..Default::default()
+        };
+        let out = run_mrspectros_auto(metab, if is_mc { None } else { water }, &mr_opts, false, progress, cancelled)?;
+        let mut report = out.report.to_json();
+        report["conjugated"] = json!(conj);
+        return Ok(Processed {
+            metab: out.out,
+            water: out.outw,
+            unprocessed: out.out_noproc,
+            report,
+            edit_off: None,
+        });
+    }
     let split;
     let mut edit_warnings = Vec::new();
     let mut edit_check = Value::Null;
@@ -787,7 +837,7 @@ pub fn lcmodel_inputs(p: &Processed) -> Result<Value, String> {
         }
         None => Value::Null,
     };
-    Ok(json!({
+    let mut obj = json!({
         "raw": raw,
         "h2o": h2o,
         "nunfil": p.metab.n(),
@@ -800,7 +850,17 @@ pub fn lcmodel_inputs(p: &Processed) -> Result<Value, String> {
             None => Value::Null,
         },
         "warnings": warnings,
-    }))
+    });
+    if p.report["pipeline"].as_str().is_some_and(|s| s.starts_with("mr_spectros")) {
+        obj["eccApplied"] = json!(p.report["ecc_applied"].as_bool().unwrap_or(false));
+        obj["hsvdApplied"] = json!(p.report["hsvd"]["passes"].as_u64().unwrap_or(0) > 0);
+        obj["mrSpectrosRaw"] = json!(export_mrspectros_raw(&p.metab, p.metab.te, seq, false));
+        if let Some(w) = &p.water {
+            let wseq = lcm_seq(&w.seq, false);
+            obj["mrSpectrosWaterRaw"] = json!(export_mrspectros_raw(w, w.te, wseq, false));
+        }
+    }
+    Ok(obj)
 }
 
 fn lcmodel_inputs_without_h2o(metab: &Spectra) -> Result<Value, String> {
@@ -1131,6 +1191,7 @@ pub fn jackknife_transients(
             water: ds.water.clone(),
             edit: None,
             ge: ds.ge,
+            metcycle: ds.metcycle,
             transient_indices: keep.clone(),
             raw_transient_count: keep.len(),
         };

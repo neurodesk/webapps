@@ -201,7 +201,7 @@ pub fn load(data: &[u8]) -> Res<Spectra> {
             let slot = match tag {
                 "DIM_COIL" => 4,
                 "DIM_DYN" => 5,
-                "DIM_EDIT" | "DIM_ISIS" => 6,
+                "DIM_EDIT" | "DIM_ISIS" | "DIM_METCYCLE" => 6,
                 "DIM_INDIRECT_0" | "DIM_INDIRECT_1" | "DIM_INDIRECT_2" | "DIM_PHASE_CYCLE" | "DIM_MEAS" | "DIM_USER_0"
                 | "DIM_USER_1" | "DIM_USER_2" => 7,
                 other => return Err(format!("Unknown dimension value specified in dim_{k}: {other}")),

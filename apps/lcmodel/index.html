@@ -88,17 +88,32 @@
           </div>
           <label class="nd-check"><input id="waterScaling" type="checkbox" checked disabled /> Scale to the water reference</label>
           <details class="nd-sidebar-section" id="preprocessingSettings">
-            <summary class="nd-section-title">Preprocessing (FID-A)</summary>
+            <summary class="nd-section-title">Preprocessing</summary>
             <div class="nd-section-content">
-              <label class="nd-check"><input id="removeBad" type="checkbox" checked /> Remove bad averages</label>
               <div class="nd-field">
-                <label for="badSd">Threshold <small>SD</small>
-                  <span class="nd-info-icon" tabindex="0" aria-label="About the threshold">i<span class="nd-info-tooltip">An average is removed when it deviates from the mean by more than this many standard deviations (FID-A op_rmbadaverages). Empty uses FID-A's default: 4 for PRESS, 3 for SPECIAL.</span></span>
+                <label for="preprocessingPipeline">Pipeline
+                  <span class="nd-info-icon" tabindex="0" aria-label="About preprocessing pipelines">i<span class="nd-info-tooltip">FID-A is the default automatic pipeline. MR_spectroS (AG Henning) runs tail truncation, pre-coil FID frequency/phase alignment, per-coil Klose ECC, SVD coil combination, NAA spectral alignment, and 3-pass HSVD water suppression. MR_spectroS MC adds metabolite-cycled MC-Rescale, MC-Recon, Reverse MC, and post-reverse HSVD.</span></span>
                 </label>
-                <input id="badSd" type="number" min="1" max="10" step="0.5" placeholder="FID-A default" />
+                <select id="preprocessingPipeline">
+                  <option value="fida">FID-A (default)</option>
+                  <option value="mr-spectros">MR_spectroS (AG Henning)</option>
+                  <option value="mr-spectros-mc">MR_spectroS MC (metabolite-cycled)</option>
+                </select>
               </div>
-              <label class="nd-check"><input id="driftCorrection" type="checkbox" checked /> Correct frequency and phase drift</label>
-              <label class="nd-check"><input id="phaseReference" type="checkbox" checked /> Phase and reference to creatine</label>
+              <label class="nd-check" id="mcUndoPhaseField" hidden><input id="mcUndoPhaseCycling" type="checkbox" /> Undo detector phase cycling
+                <span class="nd-info-icon" tabindex="0" aria-label="About detector phase cycling">i<span class="nd-info-tooltip">Negates every second transient before truncation and alignment, matching MR_spectroS's alternating receiver phase-cycling undo for metabolite-cycled scans.</span></span>
+              </label>
+              <div id="fidaPreprocFields">
+                <label class="nd-check"><input id="removeBad" type="checkbox" checked /> Remove bad averages</label>
+                <div class="nd-field">
+                  <label for="badSd">Threshold <small>SD</small>
+                    <span class="nd-info-icon" tabindex="0" aria-label="About the threshold">i<span class="nd-info-tooltip">An average is removed when it deviates from the mean by more than this many standard deviations (FID-A op_rmbadaverages). Empty uses FID-A's default: 4 for PRESS, 3 for SPECIAL.</span></span>
+                  </label>
+                  <input id="badSd" type="number" min="1" max="10" step="0.5" placeholder="FID-A default" />
+                </div>
+                <label class="nd-check"><input id="driftCorrection" type="checkbox" checked /> Correct frequency and phase drift</label>
+                <label class="nd-check"><input id="phaseReference" type="checkbox" checked /> Phase and reference to creatine</label>
+              </div>
             </div>
           </details>
           <details class="nd-sidebar-section" id="fmrsSection">
@@ -169,6 +184,15 @@
                 <label class="nd-check" id="simulateMmField"><input id="simulateMm" type="checkbox" checked /> Simulate macromolecules (LCModel)
                   <span class="nd-info-icon" tabindex="0" aria-label="About simulated macromolecules">i<span class="nd-info-tooltip">Uncheck (nsimul=0) for unedited fits when your custom .BASIS file already includes an empirically measured metabolite-nulled macromolecule spectrum, common in 7 T short-TE STEAM fMRS.</span></span>
                 </label>
+                <div class="nd-field" id="baselineSelectionField">
+                  <label for="baselineSelection">Baseline selection
+                    <span class="nd-info-icon" tabindex="0" aria-label="About mAIC baseline selection">i<span class="nd-info-tooltip">Fixed uses the knot spacing below (or LCModel's default). Auto mAIC sweeps LCModel's spline knot spacing (dkntmn) and picks the minimum modified AIC over conditional baseline effective dimension (ED/ppm), following ProFit-1D (Borbath et al. 2021).</span></span>
+                  </label>
+                  <select id="baselineSelection">
+                    <option value="fixed">Fixed (default)</option>
+                    <option value="maic">Auto mAIC (ProFit-1D)</option>
+                  </select>
+                </div>
                 <div class="nd-field" id="baselineStiffnessField">
                   <label for="baselineStiffness">Baseline stiffness <small>dkntmn</small>
                     <span class="nd-info-icon" tabindex="0" aria-label="About baseline stiffness">i<span class="nd-info-tooltip">LCModel spline knot spacing (dkntmn, ppm) for unedited fits. Larger values stiffen the baseline so it does not absorb small functional metabolite changes; LCModel clamps dkntmn to the fit range. Leave empty for LCModel's default.</span></span>
@@ -362,6 +386,7 @@
       <p><strong>Functional MRS (fMRS).</strong> Unaveraged multi-transient unedited scans can be analysed over time in the Functional MRS section. FID-A combines channels (sharing a single compatible water reference such as a Siemens <code>OnlyRFoff</code> scan across runs or windows), removes bad averages while tracking original transient indices and timestamps, corrects frequency and phase drift, and applies one global phase and chemical-shift reference from the high-SNR grand mean so low-SNR windows remain coherent. Transients are binned into sliding/fixed windows, contiguous event blocks, or condition-pooled spectra from a BIDS <code>events.tsv</code> or CSV schedule, with optional BOLD linewidth matching (exponential line broadening to equalise linewidths across bins before LCModel fitting). LCModel settings also expose <code>nsimul=0</code> (for custom basis sets carrying an empirically measured macromolecule spectrum) and spline baseline stiffness (<code>dkntmn</code>). The Time course view plots metabolite trajectories, QC trajectories (linewidth, S/N, tNAA/tCr), per-transient drift and bad averages, windowed temporal GLM contrasts (controlling for drift and linewidth, excluding QC-FAIL windows), and a two-stage fixed-template dynamic spectral projection GLM across all kept complex transients (inspired by Clarke et al. 2024) with BOLD linewidth and frequency-shift derivative terms and Newey-West HAC standard errors conditional on the grand-mean templates.</p>
       <p><strong>MRSI / Chemical Shift Imaging (CSI).</strong> Multi-voxel NIfTI-MRS (NIfTI-1 and NIfTI-2, including lazy on-demand voxel reading for large cubes and <sup>31</sup>P/<sup>2</sup>H nuclei), Siemens RDA and Enhanced/Classic Spectroscopy DICOM CSI grids, <sup>2</sup>H DMI NIfTI+JSON studies, and pre-fitted LCModel <code>.coord</code> folders are detected automatically. Standard <sup>1</sup>H grids are auto-masked by header VOI or metabolite-band SNR (with optional circular spatial k-space Hamming filtering and lipid exclusion) and quantified across voxels in parallel Web Workers using cached QUEST or LCModel. The MRSI Map view supports 2D grid, 3D NiiVue T1 anatomical overlay (with oblique MRSI-axis alignment), and side-by-side comparison (shared colour scale, e.g. LCModel vs QUEST), multi-criterion QC thresholds (%SD, SNR, FWHM), NIfTI and MindMap tissue ROI masks (mean spectrum and QC-filtered ROI table), instant ppm-band and spectral-point imaging, 1D X/Y/Z spatial profiles, complex display controls (Real/Imag/Abs, zero-order phase dial, stable axis, display-only B0 shift, per-coil channels), <sup>2</sup>H DMI time courses, and vector SVG, PNG, Python (matplotlib), NIfTI-1 (<code>.nii.gz</code>), CSV and HTML report exports.</p>
       <p><strong>Pipeline error propagation.</strong> When enabled in Fitting settings, the app decomposes end-to-end uncertainty across pipeline steps: preprocessing via a paired delete-group transient jackknife (full minus frozen pipeline so spectral thermal noise is never double-counted, in Full mode), spectral fitting CRLB, water-reference amplitude Fisher CRLB, oblique voxel-box placement shifts on MindMap tissue maps (preserving the simplex constraint), and analytical Gasparovic/Harris Jacobians for water-content and relaxation constants (with literature CVs), plus a diagnostic Klose ECC phase-noise estimate (reported separately so post-ECC fit noise is not double-counted). Discrete method choices (GM-only vs WM-only metabolite relaxation, QUEST truncation window, LCModel line-broadening prior) are reported separately as signed percent sensitivities rather than added to quadrature variance.</p>
+      <p><strong>MR_spectroS and mAIC baseline selection.</strong> Under Preprocessing, an opt-in Rust port of AG Henning's <code>MR_spectroS</code> pipeline provides tail truncation, pre-coil-combination FID frequency/phase alignment, optional metabolite-cycled MC-Rescale and MC-Recon (for alternating upfield/downfield inversion or NIfTI-MRS <code>DIM_METCYCLE</code> data), per-coil Klose eddy-current correction, SVD coil combination, NAA spectral alignment, 3-pass HSVD water suppression, Reverse MC with post-reverse HSVD, and ProFit-1D-compatible <code>.RAW</code> export. Under Fitting settings, opt-in <em>Auto mAIC</em> sweeps LCModel's spline knot spacing (<code>dkntmn</code>) and selects the baseline minimizing ProFit-1D's modified AIC over the conditional spline effective dimension (Borbath et al. 2021).</p>
       <p>Research use only.</p>
     </template>
     <template id="privacyContent"><p>Spectroscopy files are processed in this browser and are never uploaded. Basis sets and examples are downloaded from Hugging Face at a pinned revision and verified by checksum.</p></template>

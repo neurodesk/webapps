@@ -112,6 +112,30 @@
     "minimum": 0.05,
     "maximum": 10
   },
+  "baselineSelection": {
+    "type": "string",
+    "description": "LCModel spline baseline smoothness selection for unedited fits: fixed (default, uses baselineStiffness or LCModel default) or maic (sweeps dkntmn and selects the minimum modified AIC over conditional baseline effective dimension, after ProFit-1D / Borbath et al. 2021).",
+    "enum": [
+      "fixed",
+      "maic"
+    ],
+    "default": "fixed"
+  },
+  "preprocessingPipeline": {
+    "type": "string",
+    "description": "Single-voxel preprocessing pipeline: fida (FID-A automatic pipelines, default), mr-spectros (AG Henning MR_spectroS: tail truncation, pre-coil FID alignment, per-coil ECC, SVD coil combine, NAA alignment, 3x HSVD H2O suppression), or mr-spectros-mc (adds MC-Rescale, MC-Recon, Reverse MC and post-reverse HSVD for metabolite-cycled data).",
+    "enum": [
+      "fida",
+      "mr-spectros",
+      "mr-spectros-mc"
+    ],
+    "default": "fida"
+  },
+  "mcUndoPhaseCycling": {
+    "type": "boolean",
+    "description": "Metabolite-cycled MR_spectroS: undo alternating detector phase cycling (negate even transients) before truncation and alignment.",
+    "default": false
+  },
   "removeBadAverages": {
     "type": "boolean",
     "description": "Remove bad averages (FID-A op_rmbadaverages).",
