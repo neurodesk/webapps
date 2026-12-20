@@ -1,0 +1,165 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { writeTiffStack } from "@neurodesk/webapp-components/file-io/tiff";
+import { soumpasisPhi } from "@neurodesk/frap-kinetics";
+import { analyzeFrapBuffers, inspectFrapInput, parseOmePlaneTimes } from "../src/io.js";
+
+function makeSyntheticOmeTiff({ width = 32, height = 32, frames = 24, pxUm = 0.2, dtSec = 0.5 }) {
+  const data = new Uint8Array(frames * width * height);
+  const cx = 16;
+  const cy = 16;
+  const r = 4;
+  for (let t = 0; t < frames; t++) {
+    const rec = t < 4 ? 1.0 : 0.25 + 0.75 * soumpasisPhi((t - 4) * dtSec, 1.8);
+    const off = t * width * height;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const d = Math.hypot(x - cx, y - cy);
+        let val = 8;
+        if (d <= 12) val = Math.round(8 + 200 * (d <= r ? rec : 1.0));
+        data[off + y * width + x] = val;
+      }
+    }
+  }
+  const planesXml = Array.from(
+    { length: frames },
+    (_, i) => `<Plane TheZ="0" TheC="0" TheT="${i}" DeltaT="${(i * dtSec).toFixed(4)}" DeltaTUnit="s"/>`,
+  ).join("");
+  const omeXml =
+    `<?xml version="1.0" encoding="UTF-8"?>` +
+    `<OME xmlns="http://www.openmicroscopy.org/Schemas/OME/2016-06">` +
+    `<Image ID="Image:0"><Pixels ID="Pixels:0" DimensionOrder="XYCZT" Type="uint8" SizeX="${width}" SizeY="${height}" SizeC="1" SizeZ="1" SizeT="${frames}" PhysicalSizeX="${pxUm}" PhysicalSizeXUnit="µm" PhysicalSizeY="${pxUm}" PhysicalSizeYUnit="µm" TimeIncrement="${dtSec}" TimeIncrementUnit="s">` +
+    `<Channel ID="Channel:0:0" SamplesPerPixel="1"/><TiffData IFD="0" PlaneCount="${frames}"/>${planesXml}</Pixels></Image></OME>`;
+  return writeTiffStack({ width, height, data, description: omeXml });
+}
+
+test("App I/O layer decodes OME-TIFF Plane DeltaT timestamps and exports lossless bitmask TIFF", async () => {
+  const tiffBytes = makeSyntheticOmeTiff({});
+  const ab = tiffBytes.buffer.slice(tiffBytes.byteOffset, tiffBytes.byteOffset + tiffBytes.byteLength);
+
+  const inspected = await inspectFrapInput({ primaryName: "synthetic_frap.ome.tif", primaryBuffer: ab });
+  assert.equal(inspected.sourceKind, "movie");
+  assert.equal(inspected.frames, 24);
+  assert.equal(inspected.timeSource, "ome_plane_delta_t");
+  assert.ok(Math.abs(inspected.pixelSizeUm - 0.2) < 1e-6);
+
+  const out = await analyzeFrapBuffers({
+    primaryName: "synthetic_frap.ome.tif",
+    primaryBuffer: ab,
+    params: {
+      roiMode: "circle",
+      bleachX: "16",
+      bleachY: "16",
+      bleachRadiusPx: "4",
+      referenceMode: "whole_cell",
+      backgroundMode: "auto",
+      normalization: "double",
+    },
+  });
+  assert.equal(out.result.bleachFrame, 4);
+  assert.equal(out.result.roiSummary.geometryValidForSoumpasis, true);
+  assert.ok(out.result.models.soumpasis.diffusionUm2PerSec > 0);
+  assert.ok(out.maskTiffBytes instanceof Uint8Array && out.maskTiffBytes.byteLength > 100);
+});
+
+test("App I/O layer parses CSV tables, validates ROI mask mismatches, and converts Plane DeltaT units", async () => {
+  const xmlMs = `<OME><Image><Pixels><Plane TheZ="0" TheC="0" TheT="0" DeltaT="0" DeltaTUnit="ms"/><Plane TheZ="0" TheC="0" TheT="1" DeltaT="500" DeltaTUnit="ms"/></Pixels></Image></OME>`;
+  const ts = parseOmePlaneTimes(xmlMs, 2);
+  assert.ok(ts && Math.abs(ts[1] - 0.5) < 1e-12);
+
+  const csv = [
+    "time_s,bleach,reference,background",
+    ...Array.from({ length: 30 }, (_, i) => {
+      const t = i * 0.5;
+      const frac = i < 5 ? 1.0 : 0.2 + 0.6 * (1 - Math.exp(-0.25 * (t - 2.5)));
+      return `${t},${(1000 * frac + 20).toFixed(4)},${(1000 + 20).toFixed(4)},20`;
+    }),
+  ].join("\n");
+  const out = await analyzeFrapBuffers({
+    primaryName: "curve.csv",
+    primaryBuffer: new TextEncoder().encode(csv).buffer,
+    params: { normalization: "double", model: "auto" },
+  });
+  assert.equal(out.result.selectedModel, "single_exp");
+  assert.equal(out.maskTiffBytes, null);
+
+  // Dimension-mismatched ROI label mask is rejected clearly
+  const movieBytes = makeSyntheticOmeTiff({ width: 32, height: 32, frames: 12 });
+  const badMask = writeTiffStack({ width: 16, height: 16, data: new Uint8Array(256) });
+  await assert.rejects(
+    () =>
+      analyzeFrapBuffers({
+        primaryName: "m.ome.tif",
+        primaryBuffer: movieBytes.buffer.slice(movieBytes.byteOffset, movieBytes.byteOffset + movieBytes.byteLength),
+        maskBuffer: badMask.buffer.slice(badMask.byteOffset, badMask.byteOffset + badMask.byteLength),
+        params: { roiMode: "mask" },
+      }),
+    /do not match movie dimensions/i,
+  );
+});
+
+test("App I/O rejects ImageJ hyperstacks, suppresses D on anisotropic pixels, and rejects non-monotonic Plane DeltaT", async () => {
+  // 1. Multi-channel ImageJ hyperstack rejected
+  const ijMultiC = writeTiffStack({
+    width: 16,
+    height: 16,
+    data: new Uint8Array(20 * 16 * 16),
+    description: "ImageJ=1.54f\nimages=20\nchannels=2\nframes=10\nhyperstack=true\nfinterval=0.2\n",
+  });
+  await assert.rejects(
+    () =>
+      analyzeFrapBuffers({
+        primaryName: "hyper_c.tif",
+        primaryBuffer: ijMultiC.buffer.slice(ijMultiC.byteOffset, ijMultiC.byteOffset + ijMultiC.byteLength),
+      }),
+    /multi-channel imagej/i,
+  );
+
+  // 2. 4D ImageJ hyperstack (slices=2, frames=10) rejected
+  const ijMultiZ = writeTiffStack({
+    width: 16,
+    height: 16,
+    data: new Uint8Array(20 * 16 * 16),
+    description: "ImageJ=1.54f\nimages=20\nslices=2\nframes=10\nhyperstack=true\nfinterval=0.2\n",
+  });
+  await assert.rejects(
+    () =>
+      analyzeFrapBuffers({
+        primaryName: "hyper_z.tif",
+        primaryBuffer: ijMultiZ.buffer.slice(ijMultiZ.byteOffset, ijMultiZ.byteOffset + ijMultiZ.byteLength),
+      }),
+    /4d imagej hyperstack/i,
+  );
+
+  // 3. Anisotropic OME-TIFF pixels (0.1 x 0.9 um) suppress circular-disk D
+  const frames = 20;
+  const W = 24;
+  const H = 24;
+  const data = new Uint8Array(frames * W * H);
+  for (let t = 0; t < frames; t++) {
+    const rec = t < 4 ? 1.0 : 0.25 + 0.75 * soumpasisPhi((t - 4) * 0.5, 1.2);
+    const off = t * W * H;
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        data[off + y * W + x] = Math.round(10 + 180 * (Math.hypot(x - 12, y - 12) <= 4 ? rec : 1.0));
+      }
+    }
+  }
+  const anisoXml =
+    `<?xml version="1.0" encoding="UTF-8"?>` +
+    `<OME xmlns="http://www.openmicroscopy.org/Schemas/OME/2016-06">` +
+    `<Image ID="Image:0"><Pixels ID="Pixels:0" DimensionOrder="XYCZT" Type="uint8" SizeX="${W}" SizeY="${H}" SizeC="1" SizeZ="1" SizeT="${frames}" PhysicalSizeX="0.1" PhysicalSizeXUnit="µm" PhysicalSizeY="0.9" PhysicalSizeYUnit="µm" TimeIncrement="0.5" TimeIncrementUnit="s">` +
+    `<Channel ID="Channel:0:0" SamplesPerPixel="1"/><TiffData IFD="0" PlaneCount="${frames}"/></Pixels></Image></OME>`;
+  const anisoTiff = writeTiffStack({ width: W, height: H, data, description: anisoXml });
+  const rAniso = await analyzeFrapBuffers({
+    primaryName: "aniso.ome.tif",
+    primaryBuffer: anisoTiff.buffer.slice(anisoTiff.byteOffset, anisoTiff.byteOffset + anisoTiff.byteLength),
+    params: { roiMode: "circle", bleachX: "12", bleachY: "12", bleachRadiusPx: "4", referenceMode: "none", backgroundMode: "constant", backgroundConstant: 10, normalization: "single" },
+  });
+  assert.equal(rAniso.result.roiSummary.geometryValidForSoumpasis, false);
+  assert.equal(rAniso.result.models.soumpasis.diffusionUm2PerSec, null);
+
+  // 4. Non-monotonic Plane DeltaT throws explicitly
+  const badDeltaXml = `<OME><Image><Pixels><Plane TheZ="0" TheC="0" TheT="0" DeltaT="1.0" DeltaTUnit="s"/><Plane TheZ="0" TheC="0" TheT="1" DeltaT="0.5" DeltaTUnit="s"/></Pixels></Image></OME>`;
+  assert.throws(() => parseOmePlaneTimes(badDeltaXml, 2), /not strictly increasing/i);
+});

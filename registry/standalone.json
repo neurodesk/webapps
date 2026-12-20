@@ -6528,6 +6528,13 @@
       "assets": [],
       "downloads": [],
       "containers": []
+    },
+    "frap-kinetics": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
     }
   },
   "scanners": {

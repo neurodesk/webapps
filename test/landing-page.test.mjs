@@ -147,6 +147,7 @@ test('microscopy catalogue groups apps by task without repeating its domain', as
     neuromorph: 'morphometry',
     'cell-tracker': 'morphometry',
     colocalisation: 'morphometry',
+    'frap-kinetics': 'morphometry',
     'cohort-explorer': 'quality-control',
     'table-profile': 'data-preparation',
     histogram: 'exploratory-analysis',

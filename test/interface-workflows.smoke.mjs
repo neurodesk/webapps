@@ -2019,6 +2019,24 @@ try {
     await page.locator('#taskSection > summary').tap();
     await expect(page.locator('#timepoints')).toHaveValue('0, 30, 60');
   });
+  await check('frap-kinetics', async (page) => {
+    await expect(page.locator('#statusText')).toHaveText('Drag and drop files', { timeout: 60000 });
+    await expect(page.locator('#technicalLog')).toHaveClass(/collapsed/);
+    await expect(page.locator('#runButton')).toBeDisabled();
+    const advanced = page.locator('#advancedSettings > summary');
+    await expect(page.locator('#driftCorrection')).toBeHidden();
+    await advanced.tap();
+    await page.locator('#driftCorrection').selectOption('rigid');
+    await advanced.tap();
+    await expect(page.locator('#driftCorrection')).toBeHidden();
+    await advanced.tap();
+    await expect(page.locator('#driftCorrection')).toHaveValue('rigid');
+    await page.locator('#bleachDelaySec').fill('0.25');
+    await page.locator('#taskSection > summary').tap();
+    await expect(page.locator('#bleachDelaySec')).toBeHidden();
+    await page.locator('#taskSection > summary').tap();
+    await expect(page.locator('#bleachDelaySec')).toHaveValue('0.25');
+  });
 } finally { await browser.close(); await site.close(); }
 if (failures.length) throw new Error(failures.join('\n'));
 requireChecked(checked, selection, 'Interface workflows');

@@ -7685,3 +7685,48 @@ apps:
         reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
         doi: 10.1016/j.jneumeth.2016.03.001
         code: https://github.com/rordenlab/dcm2niix
+
+  frap-kinetics:
+    summary: "Fluorescence Recovery After Photobleaching (FRAP) analysis from 2D+T TIFF/OME-TIFF movies or CSV/TSV intensity tables, with Phair double, Ellenberg/EasyFRAP full-scale, and single normalization, 1-exponential, 2-exponential, and Soumpasis 2D circular-bleach diffusion fitting, AICc model selection, and identifiability guards."
+    execution: "Runs entirely in your browser inside a Web Worker. Soumpasis diffusion coefficients D = w²/(4τ_D) assume an instantaneous uniform circular bleach in an infinite 2D homogeneous medium and are reported only when circular geometry and physical calibration are confirmed."
+    packages:
+      - { name: "@neurodesk/frap-kinetics", url: "https://github.com/neurodesk/webapps/tree/main/packages/frap-kinetics", role: "ROI extraction, FFT rigid drift alignment, normalization, Cephes Bessel Soumpasis and exponential VarPro/LM fitting, and AICc model selection" }
+      - { name: "geotiff.js", url: "https://github.com/geotiffjs/geotiff.js", role: "in-browser TIFF and OME-TIFF stack decoding" }
+      - { name: "Canvas 2D", url: "https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API", role: "high-DPI FRAP recovery plots, residuals, and movie ROI overlay display" }
+    citations:
+      - group: FRAP photobleaching theory
+        title: Mobility Measurement by Analysis of Fluorescence Photobleaching Recovery Kinetics
+        reference: "Axelrod D, Koppel DE, Schlessinger J, Elson E, Webb WW. Mobility measurement by analysis of fluorescence photobleaching recovery kinetics. Biophysical Journal. 1976;16(9):1055–1069."
+        doi: 10.1016/S0006-3495(76)85755-4
+      - group: Circular-bleach 2D lateral diffusion model
+        title: Theoretical Analysis of Fluorescence Photobleaching Recovery Experiments
+        reference: "Soumpasis DM. Theoretical analysis of fluorescence photobleaching recovery experiments. Biophysical Journal. 1983;41(1):95–97."
+        doi: 10.1016/S0006-3495(83)84410-5
+      - group: Full-scale FRAP normalization
+        title: Nuclear Membrane Dynamics and Reassembly in Living Cells
+        reference: "Ellenberg J, Siggia ED, Moreira JE, Smith CL, Presley JF, Worman HJ, Lippincott-Schwartz J. Nuclear membrane dynamics and reassembly in living cells: targeting of an inner nuclear membrane protein in interphase and mitosis. Journal of Cell Biology. 1997;138(6):1193–1206."
+        doi: 10.1083/jcb.138.6.1193
+      - group: Double FRAP normalization
+        title: Measurement of Dynamic Protein Binding to Chromatin In Vivo Using Photobleaching Microscopy
+        reference: "Phair RD, Gorski SA, Misteli T. Measurement of dynamic protein binding to chromatin in vivo, using photobleaching microscopy. Methods in Enzymology. 2004;375:393–414."
+        doi: 10.1016/S0076-6879(03)75025-3
+      - group: Binding-diffusion FRAP analysis
+        title: Analysis of Binding Reactions by Fluorescence Recovery after Photobleaching
+        reference: "Sprague BL, Pego RL, Stavreva DA, McNally JG. Analysis of binding reactions by fluorescence recovery after photobleaching. Biophysical Journal. 2004;86(6):3473–3495."
+        doi: 10.1529/biophysj.103.026765
+      - group: FRAP normalization and analysis workflow
+        title: EasyFRAP-web
+        reference: "Koulouras G, Panagopoulos A, Rapsomaniki MA, Giakoumakis NN, Taraviras S, Lygerou Z. EasyFRAP-web: a web-based tool for the analysis of fluorescence recovery after photobleaching data. Nucleic Acids Research. 2018;46(W1):W467–W472."
+        doi: 10.1093/nar/gky508
+      - group: Small-sample model selection
+        title: Corrected Akaike Information Criterion (AICc)
+        reference: "Hurvich CM, Tsai C-L. Regression and time series model selection in small samples. Biometrika. 1989;76(2):297–307."
+        doi: 10.1093/biomet/76.2.297
+      - group: Example datasets
+        title: Live-cell circular FRAP movie (ahansenlab/FRAP-drift-correction-GUI, MIT / CC BY 4.0)
+        reference: "DomenicN, Hansen Lab. FRAP-drift-correction-GUI v1.0.0 (Samples/Example_Movie.czi). Zenodo. 2024; doi:10.5281/zenodo.11089141 (CC BY 4.0 / MIT)."
+        doi: 10.5281/zenodo.11089141
+      - group: Example datasets
+        title: Chromatin Pioneer Factor Grh-WT-HaloTag FRAP Dataset (CC BY 4.0)
+        reference: "Harrison M, Bray S, Freund M, Baloul S, Roussos C, deHaro-Arbona FJ. Pioneer-factor activity requires stable chromatin occupancy mediated by both sequence-specific binding and disordered protein domains. Zenodo. 2026; doi:10.5281/zenodo.19225325 (CC BY 4.0)."
+        doi: 10.5281/zenodo.19225325

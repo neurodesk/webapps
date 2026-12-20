@@ -1,0 +1,64 @@
+[
+  {
+    "id": "live-cell-circle-frap",
+    "label": "Live-cell nuclear circle FRAP (OME-TIFF, 60 frames)",
+    "description": "Confocal circular-bleach FRAP movie excerpt (60 frames, 0–58.55 s, 0.0732 µm/px, nominal bleach radius 0.854 µm, 234.5 ms bleach-to-frame delay; DomenicN / Hansen Lab, Zenodo 10.5281/zenodo.11089141, MIT / CC BY 4.0).",
+    "expectedResult": "Bleach frame 5 (41.2% depth, gap ratio 0.908); Soumpasis 2D diffusion selected by AICc (R² ≈ 0.977, t½ ≈ 1.13 s, apparent D ≈ 0.144 µm²/s) with an excess-recovery drift warning.",
+    "parameters": {
+      "normalization": "double",
+      "model": "auto",
+      "roiMode": "circle",
+      "bleachX": "126.9710651111908",
+      "bleachY": "110.75423601850312",
+      "bleachRadiusPx": "11.657731340949892",
+      "bleachRadiusUm": "",
+      "bleachDelaySec": 0.2345,
+      "referenceMode": "whole_cell",
+      "backgroundMode": "auto",
+      "driftCorrection": "none",
+      "bleachFrame": "auto",
+      "frameIntervalSec": "",
+      "pixelSizeUm": ""
+    },
+    "files": [
+      {
+        "role": "input",
+        "name": "live_cell_circle_frap.ome.tif",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/2d8b90765d820008a247f052855220d45e520a6d/frap-kinetics/live_cell_circle_frap.ome.tif",
+        "sha256": "09252c9b4b335c30bbfdc9f9da09d4a043dd9c8238eee1465476e9b355ba9941",
+        "bytes": 1799340
+      }
+    ]
+  },
+  {
+    "id": "chromatin-grh-frap",
+    "label": "Pioneer factor Grh-WT-HaloTag FRAP (CSV, 360 points)",
+    "description": "Single-trace nuclear FRAP time-series with Bleach, Reference, and Background ROIs (non-uniform 0.375–1.0 s sampling over 326 s; Harrison, Bray, Freund et al., Zenodo 10.5281/zenodo.19225325, CC BY 4.0; independent single-trace reanalysis).",
+    "expectedResult": "Bleach frame 10 (88.0% depth, 13.8% acquisition photobleaching); double-exponential selected by AICc (R² ≈ 0.996, t½ ≈ 79.4 s, fast t½ ≈ 12.9 s, slow t½ ≈ 143.0 s, mobile fraction ≈ 26.3%).",
+    "parameters": {
+      "normalization": "double",
+      "model": "auto",
+      "bleachRadiusUm": "",
+      "bleachDelaySec": 0,
+      "roiMode": "auto",
+      "bleachX": "",
+      "bleachY": "",
+      "bleachRadiusPx": "",
+      "referenceMode": "whole_cell",
+      "backgroundMode": "auto",
+      "driftCorrection": "none",
+      "bleachFrame": "auto",
+      "frameIntervalSec": "",
+      "pixelSizeUm": ""
+    },
+    "files": [
+      {
+        "role": "input",
+        "name": "chromatin_grh_wt_frap.csv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/2d8b90765d820008a247f052855220d45e520a6d/frap-kinetics/chromatin_grh_wt_frap.csv",
+        "sha256": "1316dba04718f66542e97c09080f84f26a8db2e661a8f63ea37fed26dfec47c7",
+        "bytes": 15535
+      }
+    ]
+  }
+]

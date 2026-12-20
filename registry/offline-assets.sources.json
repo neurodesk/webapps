@@ -15179,6 +15179,20 @@
         "bytes": 1989688,
         "kind": "example"
       }
+    ],
+    "frap-kinetics": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/2d8b90765d820008a247f052855220d45e520a6d/frap-kinetics/live_cell_circle_frap.ome.tif",
+        "sha256": "09252c9b4b335c30bbfdc9f9da09d4a043dd9c8238eee1465476e9b355ba9941",
+        "bytes": 1799340,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/2d8b90765d820008a247f052855220d45e520a6d/frap-kinetics/chromatin_grh_wt_frap.csv",
+        "sha256": "1316dba04718f66542e97c09080f84f26a8db2e661a8f63ea37fed26dfec47c7",
+        "bytes": 15535,
+        "kind": "example"
+      }
     ]
   },
   "exclusions": [],
