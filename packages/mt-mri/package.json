@@ -1,14 +1,29 @@
 {
   "name": "@neurodesk/mt-mri",
-  "version": "0.1.0",
+  "version": "0.1.20261218",
   "private": true,
   "type": "module",
   "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "description": "Magnetization Transfer Saturation (MTsat), T1/R1, and MTR quantitative MRI engine",
+  "bin": {
+    "mt-mri": "./bin/mt-mri.js"
+  },
   "exports": {
     ".": "./src/index.js"
   },
+  "files": [
+    "bin/*.js",
+    "src/*.js",
+    "LICENSE",
+    "NOTICE",
+    "README.md"
+  ],
   "scripts": {
     "test": "node --test test/*.test.js",
+    "test:cli": "node validation/cli-check.mjs",
     "lint": "node ../../scripts/lint.mjs --workspace"
   }
 }

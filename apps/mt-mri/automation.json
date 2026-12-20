@@ -194,7 +194,232 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "Magnetization Transfer MRI",
+        "description": "Quantitative MTsat, T1, R1, and MTR mapping from 3D FLASH volumes",
+        "selfCheck": {
+          "args": [
+            "self-check"
+          ],
+          "minFreeRamMiB": 1024
+        },
+        "inputs": [
+          {
+            "role": "mtw",
+            "kind": "volume",
+            "required": true,
+            "modalityHint": "mtw",
+            "allowEnhancedMr": true,
+            "minContrasts": 1
+          },
+          {
+            "role": "pdw",
+            "kind": "volume",
+            "required": true,
+            "modalityHint": "pdw",
+            "allowEnhancedMr": true,
+            "minContrasts": 1
+          },
+          {
+            "role": "t1w",
+            "kind": "volume",
+            "required": false,
+            "modalityHint": "t1w",
+            "allowEnhancedMr": true,
+            "minContrasts": 1
+          },
+          {
+            "role": "b1map",
+            "kind": "volume",
+            "required": false,
+            "allowEnhancedMr": true,
+            "minContrasts": 1
+          },
+          {
+            "role": "mask",
+            "kind": "volume",
+            "required": false,
+            "allowEnhancedMr": true,
+            "minContrasts": 1
+          }
+        ],
+        "invocation": {
+          "args": [
+            "{input:mtw}",
+            "{input:pdw}",
+            "{output_dir}",
+            "--report",
+            "{report}"
+          ],
+          "optionalArgs": {
+            "t1w": [
+              "--t1w",
+              "{input:t1w}"
+            ],
+            "b1map": [
+              "--b1map",
+              "{input:b1map}"
+            ],
+            "mask": [
+              "--mask",
+              "{input:mask}"
+            ]
+          },
+          "optionArgs": {
+            "mode": [
+              "--mode",
+              "{opt:mode}"
+            ],
+            "mtFlipDeg": [
+              "--mt-flip-deg",
+              "{opt:mtFlipDeg}"
+            ],
+            "mtTrMs": [
+              "--mt-tr-ms",
+              "{opt:mtTrMs}"
+            ],
+            "pdFlipDeg": [
+              "--pd-flip-deg",
+              "{opt:pdFlipDeg}"
+            ],
+            "pdTrMs": [
+              "--pd-tr-ms",
+              "{opt:pdTrMs}"
+            ],
+            "t1FlipDeg": [
+              "--t1-flip-deg",
+              "{opt:t1FlipDeg}"
+            ],
+            "t1TrMs": [
+              "--t1-tr-ms",
+              "{opt:t1TrMs}"
+            ],
+            "angleApprox": [
+              "--angle-approx",
+              "{opt:angleApprox}"
+            ],
+            "b1Units": [
+              "--b1-units",
+              "{opt:b1Units}"
+            ],
+            "b1CorrectionModel": [
+              "--b1-correction-model",
+              "{opt:b1CorrectionModel}"
+            ],
+            "b1Factor": [
+              "--b1-factor",
+              "{opt:b1Factor}"
+            ]
+          },
+          "timeoutSecs": 600,
+          "capabilities": [
+            "input.3d-nifti",
+            "input.json-sidecar"
+          ],
+          "reportFlag": "--report"
+        },
+        "optionOverrides": {
+          "mode": {
+            "enum": [
+              "auto",
+              "mtsat",
+              "mtr"
+            ],
+            "default": "auto"
+          },
+          "mtFlipDeg": {
+            "minimum": 0,
+            "default": 0
+          },
+          "mtTrMs": {
+            "minimum": 0,
+            "default": 0
+          },
+          "pdFlipDeg": {
+            "minimum": 0,
+            "default": 0
+          },
+          "pdTrMs": {
+            "minimum": 0,
+            "default": 0
+          },
+          "t1FlipDeg": {
+            "minimum": 0,
+            "default": 0
+          },
+          "t1TrMs": {
+            "minimum": 0,
+            "default": 0
+          }
+        },
+        "outputs": [
+          {
+            "role": "mtsat",
+            "encoding": "quantitative-map",
+            "ucumUnit": "1",
+            "seriesDescription": "MTsat Map (p.u.)",
+            "imageType": "DERIVED\\PRIMARY\\MT\\MTSAT",
+            "derivationDescription": "Magnetization Transfer Saturation (p.u., {opt:angleApprox})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "required": false
+          },
+          {
+            "role": "t1_s",
+            "encoding": "quantitative-map",
+            "ucumUnit": "s",
+            "seriesDescription": "Apparent T1 Map (s)",
+            "imageType": "DERIVED\\PRIMARY\\T1MAP\\S",
+            "derivationDescription": "Apparent T1 relaxation time (s) from FLASH PDw/T1w",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": false
+          },
+          {
+            "role": "r1_s1",
+            "encoding": "quantitative-map",
+            "ucumUnit": "/s",
+            "seriesDescription": "Apparent R1 Map (1/s)",
+            "imageType": "DERIVED\\PRIMARY\\R1MAP\\S1",
+            "derivationDescription": "Apparent R1 relaxation rate (1/s) from FLASH PDw/T1w",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": false
+          },
+          {
+            "role": "mtr",
+            "encoding": "quantitative-map",
+            "ucumUnit": "%",
+            "seriesDescription": "Magnetization Transfer Ratio (%)",
+            "imageType": "DERIVED\\PRIMARY\\MT\\MTR",
+            "derivationDescription": "Conventional Magnetization Transfer Ratio (%)",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "required": false
+          },
+          {
+            "role": "valid_mask",
+            "encoding": "label-map",
+            "seriesDescription": "MT-MRI Valid Voxel Mask",
+            "imageType": "DERIVED\\PRIMARY\\MASK\\VALID",
+            "derivationDescription": "Valid voxel mask for MT-MRI quantification",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": true
+          }
+        ]
+      }
     }
   }
 }

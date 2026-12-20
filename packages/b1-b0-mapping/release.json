@@ -1,0 +1,35 @@
+{
+  "repository": "neurodesk/webapps",
+  "tagPrefix": "b1-b0-mapping-v",
+  "displayName": "B1+ & B0 Field Mapping",
+  "app": "b1-b0-mapping",
+  "bundleModels": false,
+  "usesModels": false,
+  "run": "afi_4d.nii.gz results --mode b1_afi --nominal-flip-deg 60 --tr1-ms 20 --tr2-ms 100",
+  "readme": {
+    "run": "Quantitative MRI B1+ (AFI, DAM, Bloch-Siegert) and Dual-Echo B0 field mapping",
+    "notes": [
+      "Give a 4D (or primary 3D with --secondary) NIfTI volume and an output directory.",
+      "Optional --magnitude and --mask volumes support phase unwrapping and ROI statistics.",
+      "No network connection is required. Input is NIfTI only."
+    ]
+  },
+  "validation": "validation/cli-check.mjs",
+  "targets": {
+    "linux-x64": {
+      "label": "Linux x64",
+      "archive": "tar.gz",
+      "executable": "b1-b0-mapping"
+    },
+    "windows-x64": {
+      "label": "Windows x64",
+      "archive": "zip",
+      "executable": "b1-b0-mapping.exe"
+    },
+    "macos-arm64": {
+      "label": "macOS Apple silicon",
+      "archive": "pkg",
+      "executable": "b1-b0-mapping"
+    }
+  }
+}

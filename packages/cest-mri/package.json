@@ -4,6 +4,12 @@
   "description": "Pure JavaScript CEST-MRI Z-spectrum B0 correction, MTRasym/MTRrex, and multi-pool Lorentzian fitting",
   "license": "MIT",
   "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "cest-mri": "./bin/cest-mri.js"
+  },
   "exports": {
     ".": "./src/index.js",
     "./spline": "./src/spline.js",
@@ -12,9 +18,14 @@
   },
   "scripts": {
     "test": "node --test test/*.test.mjs",
+    "test:cli": "node validation/cli-check.mjs",
     "lint": "eslint src test"
   },
   "files": [
-    "src"
+    "bin",
+    "src",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
   ]
 }

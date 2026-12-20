@@ -147,7 +147,177 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "PC-MRI Flow Quantification",
+        "description": "2D cine phase-contrast MRI blood and CSF flow quantification",
+        "selfCheck": {
+          "args": [
+            "self-check"
+          ],
+          "minFreeRamMiB": 512
+        },
+        "inputs": [
+          {
+            "role": "phase",
+            "kind": "volume",
+            "required": true,
+            "modalityHint": "pcmri",
+            "allowEnhancedMr": true,
+            "minContrasts": 4
+          },
+          {
+            "role": "magnitude",
+            "kind": "volume",
+            "required": true,
+            "modalityHint": "mag",
+            "allowEnhancedMr": true,
+            "minContrasts": 4
+          },
+          {
+            "role": "mask",
+            "kind": "volume",
+            "required": false,
+            "allowEnhancedMr": true,
+            "minContrasts": 1
+          }
+        ],
+        "invocation": {
+          "args": [
+            "{input:phase}",
+            "{output_dir}",
+            "--magnitude",
+            "{input:magnitude}",
+            "--report",
+            "{report}"
+          ],
+          "optionalArgs": {
+            "mask": [
+              "--mask",
+              "{input:mask}"
+            ]
+          },
+          "optionArgs": {
+            "phaseEncoding": [
+              "--phase-encoding",
+              "{opt:phaseEncoding}"
+            ],
+            "vencCmS": [
+              "--venc",
+              "{opt:vencCmS}"
+            ],
+            "backgroundOrder": [
+              "--background-order",
+              "{opt:backgroundOrder}"
+            ],
+            "unwrapAliasing": [
+              "--unwrap-aliasing",
+              "{opt:unwrapAliasing}"
+            ],
+            "rrIntervalMs": [
+              "--rr-interval-ms",
+              "{opt:rrIntervalMs}"
+            ],
+            "vesselThresholdPct": [
+              "--vessel-threshold-pct",
+              "{opt:vesselThresholdPct}"
+            ],
+            "minVesselAreaMm2": [
+              "--min-vessel-area-mm2",
+              "{opt:minVesselAreaMm2}"
+            ]
+          },
+          "timeoutSecs": 600,
+          "capabilities": [
+            "input.3d-nifti",
+            "input.json-sidecar"
+          ],
+          "reportFlag": "--report"
+        },
+        "optionOverrides": {
+          "phaseEncoding": {
+            "enum": [
+              "auto",
+              "cm_s",
+              "radians",
+              "siemens_signed_4096",
+              "siemens_signed_2048",
+              "siemens_unsigned_4096"
+            ],
+            "default": "auto"
+          },
+          "backgroundOrder": {
+            "enum": [
+              "auto",
+              "none",
+              "constant",
+              "linear",
+              "quadratic"
+            ],
+            "default": "auto"
+          },
+          "vencCmS": {
+            "default": "auto"
+          },
+          "rrIntervalMs": {
+            "minimum": 0,
+            "default": 0
+          }
+        },
+        "outputs": [
+          {
+            "role": "mean_velocity",
+            "encoding": "quantitative-map",
+            "ucumUnit": "cm/s",
+            "seriesDescription": "PC-MRI Mean Velocity (cm/s)",
+            "imageType": "DERIVED\\PRIMARY\\PCMRI\\MEANVEL",
+            "derivationDescription": "Time-averaged velocity (cm/s, bg={opt:backgroundOrder})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "required": true
+          },
+          {
+            "role": "peak_speed",
+            "encoding": "quantitative-map",
+            "ucumUnit": "cm/s",
+            "seriesDescription": "PC-MRI Peak Speed (cm/s)",
+            "imageType": "DERIVED\\PRIMARY\\PCMRI\\PEAKSPD",
+            "derivationDescription": "Cardiac-cycle peak speed map (cm/s)",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "required": true
+          },
+          {
+            "role": "background_offset",
+            "encoding": "quantitative-map",
+            "ucumUnit": "cm/s",
+            "seriesDescription": "PC-MRI Background Offset (cm/s)",
+            "imageType": "DERIVED\\PRIMARY\\PCMRI\\BGOFFSET",
+            "derivationDescription": "Static-tissue polynomial background velocity offset ({opt:backgroundOrder})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "required": true
+          },
+          {
+            "role": "lumen_mask",
+            "encoding": "label-map",
+            "seriesDescription": "PC-MRI Vessel Lumen Mask",
+            "imageType": "DERIVED\\PRIMARY\\MASK\\LUMEN",
+            "derivationDescription": "Quantified vessel lumen ROI mask",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": true
+          }
+        ]
+      }
     }
   }
 }

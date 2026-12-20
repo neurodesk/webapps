@@ -1,0 +1,35 @@
+{
+  "repository": "neurodesk/webapps",
+  "tagPrefix": "mt-mri-v",
+  "displayName": "Magnetization Transfer MRI",
+  "app": "mt-mri",
+  "bundleModels": false,
+  "usesModels": false,
+  "run": "mtw.nii.gz pdw.nii.gz results --t1w t1w.nii.gz --mode mtsat",
+  "readme": {
+    "run": "Magnetization Transfer Saturation (MTsat), T1/R1, and MTR mapping",
+    "notes": [
+      "Give 3D MTw and PDw NIfTI volumes and an output directory; add --t1w for MTsat and optional --b1map / --mask.",
+      "Flip angles and TRs can be supplied via flags or auto-detected from BIDS JSON sidecars beside each volume.",
+      "No network connection is required. Input is NIfTI only."
+    ]
+  },
+  "validation": "validation/cli-check.mjs",
+  "targets": {
+    "linux-x64": {
+      "label": "Linux x64",
+      "archive": "tar.gz",
+      "executable": "mt-mri"
+    },
+    "windows-x64": {
+      "label": "Windows x64",
+      "archive": "zip",
+      "executable": "mt-mri.exe"
+    },
+    "macos-arm64": {
+      "label": "macOS Apple silicon",
+      "archive": "pkg",
+      "executable": "mt-mri"
+    }
+  }
+}

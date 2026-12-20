@@ -4,10 +4,25 @@
   "description": "Pure-JavaScript 4D short-axis cardiac cine MRI ventricular function, myocardial mass, radial wall thickness, and regional sector analysis.",
   "license": "MIT",
   "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "cardiac-cine": "./bin/cardiac-cine.js"
+  },
   "exports": {
     ".": "./src/index.js"
   },
   "scripts": {
-    "test": "node --test test/*.test.mjs"
-  }
+    "test": "node --test test/*.test.mjs",
+    "test:cli": "node validation/cli-check.mjs",
+    "lint": "node --check bin/*.js src/*.js test/*.test.mjs"
+  },
+  "files": [
+    "bin",
+    "src",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ]
 }

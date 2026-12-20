@@ -238,7 +238,231 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "Dixon Fat",
+        "description": "Multi-echo Dixon fat fraction, water/fat separation, R2*, and off-resonance mapping",
+        "selfCheck": {
+          "args": [
+            "self-check"
+          ],
+          "minFreeRamMiB": 1024
+        },
+        "inputs": [
+          {
+            "role": "image",
+            "kind": "volume",
+            "required": true,
+            "modalityHint": "dixon",
+            "allowEnhancedMr": true,
+            "minContrasts": 1
+          },
+          {
+            "role": "phase",
+            "kind": "volume",
+            "required": false,
+            "allowEnhancedMr": true,
+            "minContrasts": 4
+          },
+          {
+            "role": "fat",
+            "kind": "volume",
+            "required": false,
+            "allowEnhancedMr": true,
+            "minContrasts": 1
+          },
+          {
+            "role": "mask",
+            "kind": "volume",
+            "required": false,
+            "allowEnhancedMr": true,
+            "minContrasts": 1
+          }
+        ],
+        "invocation": {
+          "args": [
+            "{input:image}",
+            "{output_dir}",
+            "--report",
+            "{report}"
+          ],
+          "optionalArgs": {
+            "phase": [
+              "--phase",
+              "{input:phase}"
+            ],
+            "fat": [
+              "--fat",
+              "{input:fat}"
+            ],
+            "mask": [
+              "--mask",
+              "{input:mask}"
+            ]
+          },
+          "optionArgs": {
+            "mode": [
+              "--mode",
+              "{opt:mode}"
+            ],
+            "echoTimesMs": [
+              "--echo-times",
+              "{opt:echoTimesMs}"
+            ],
+            "imagingFrequencyMHz": [
+              "--imaging-frequency",
+              "{opt:imagingFrequencyMHz}"
+            ],
+            "fatSpectrum": [
+              "--fat-spectrum",
+              "{opt:fatSpectrum}"
+            ],
+            "phaseSign": [
+              "--phase-sign",
+              "{opt:phaseSign}"
+            ],
+            "phaseUnits": [
+              "--phase-units",
+              "{opt:phaseUnits}"
+            ],
+            "complexEstimator": [
+              "--complex-estimator",
+              "{opt:complexEstimator}"
+            ],
+            "fatDominance": [
+              "--fat-dominance",
+              "{opt:fatDominance}"
+            ],
+            "maxOffResonanceHz": [
+              "--max-off-resonance-hz",
+              "{opt:maxOffResonanceHz}"
+            ],
+            "maxR2Star": [
+              "--max-r2star",
+              "{opt:maxR2Star}"
+            ],
+            "spatialSmoothness": [
+              "--spatial-smoothness",
+              "{opt:spatialSmoothness}"
+            ],
+            "maskThresholdPct": [
+              "--mask-threshold-pct",
+              "{opt:maskThresholdPct}"
+            ],
+            "minExplainedEnergy": [
+              "--min-explained-energy",
+              "{opt:minExplainedEnergy}"
+            ],
+            "minSnr": [
+              "--min-snr",
+              "{opt:minSnr}"
+            ]
+          },
+          "timeoutSecs": 1200,
+          "capabilities": [
+            "input.3d-nifti",
+            "input.json-sidecar"
+          ],
+          "reportFlag": "--report"
+        },
+        "optionOverrides": {
+          "mode": {
+            "enum": [
+              "auto",
+              "multi-echo-complex",
+              "multi-echo-mag",
+              "dixon-pair"
+            ],
+            "default": "auto"
+          },
+          "echoTimesMs": {
+            "default": "auto"
+          },
+          "imagingFrequencyMHz": {
+            "minimum": 0,
+            "default": 0
+          }
+        },
+        "outputs": [
+          {
+            "role": "fat_fraction",
+            "encoding": "quantitative-map",
+            "ucumUnit": "%",
+            "seriesDescription": "Proton Density Fat Fraction (%)",
+            "imageType": "DERIVED\\PRIMARY\\DIXON\\FF",
+            "derivationDescription": "Dixon fat fraction (%) ({opt:mode}, {opt:fatSpectrum})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "required": true
+          },
+          {
+            "role": "water",
+            "encoding": "quantitative-map",
+            "ucumUnit": "1",
+            "seriesDescription": "Dixon Water Image",
+            "imageType": "DERIVED\\PRIMARY\\DIXON\\WATER",
+            "derivationDescription": "Separated water signal ({opt:mode})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "required": false
+          },
+          {
+            "role": "fat",
+            "encoding": "quantitative-map",
+            "ucumUnit": "1",
+            "seriesDescription": "Dixon Fat Image",
+            "imageType": "DERIVED\\PRIMARY\\DIXON\\FAT",
+            "derivationDescription": "Separated fat signal ({opt:mode})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "required": false
+          },
+          {
+            "role": "r2star",
+            "encoding": "quantitative-map",
+            "ucumUnit": "/s",
+            "seriesDescription": "Dixon R2* Map (1/s)",
+            "imageType": "DERIVED\\PRIMARY\\DIXON\\R2STAR",
+            "derivationDescription": "Multi-echo R2* relaxation rate (1/s)",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "required": false
+          },
+          {
+            "role": "off_resonance_hz",
+            "encoding": "quantitative-map",
+            "ucumUnit": "Hz",
+            "seriesDescription": "Dixon Off-Resonance B0 (Hz)",
+            "imageType": "DERIVED\\PRIMARY\\DIXON\\B0",
+            "derivationDescription": "Multi-echo complex off-resonance field map (Hz)",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "required": false
+          },
+          {
+            "role": "valid_mask",
+            "encoding": "label-map",
+            "seriesDescription": "Dixon Valid Voxel Mask",
+            "imageType": "DERIVED\\PRIMARY\\MASK\\VALID",
+            "derivationDescription": "Valid voxel mask for Dixon fat quantification",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": true
+          }
+        ]
+      }
     }
   }
 }

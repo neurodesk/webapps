@@ -200,7 +200,211 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "CEST-MRI",
+        "description": "B0-corrected CEST Z-spectrum, MTRasym/MTRrex, and multi-pool Lorentzian mapping",
+        "selfCheck": {
+          "args": [
+            "self-check"
+          ],
+          "minFreeRamMiB": 1024
+        },
+        "inputs": [
+          {
+            "role": "image",
+            "kind": "volume",
+            "required": true,
+            "modalityHint": "cest",
+            "allowEnhancedMr": true,
+            "minContrasts": 6
+          },
+          {
+            "role": "b0map",
+            "kind": "volume",
+            "required": false,
+            "allowEnhancedMr": true,
+            "minContrasts": 1
+          },
+          {
+            "role": "mask",
+            "kind": "volume",
+            "required": false,
+            "allowEnhancedMr": true,
+            "minContrasts": 1
+          }
+        ],
+        "invocation": {
+          "args": [
+            "{input:image}",
+            "{output_dir}",
+            "--report",
+            "{report}"
+          ],
+          "optionalArgs": {
+            "b0map": [
+              "--b0map",
+              "{input:b0map}"
+            ],
+            "mask": [
+              "--mask",
+              "{input:mask}"
+            ]
+          },
+          "optionArgs": {
+            "analysisMode": [
+              "--analysis-mode",
+              "{opt:analysisMode}"
+            ],
+            "offsetsPpm": [
+              "--offsets-ppm",
+              "{opt:offsetsPpm}"
+            ],
+            "b0Method": [
+              "--b0-method",
+              "{opt:b0Method}"
+            ],
+            "targetOffsetPpm": [
+              "--target-offset-ppm",
+              "{opt:targetOffsetPpm}"
+            ],
+            "lorentzianModel": [
+              "--lorentzian-model",
+              "{opt:lorentzianModel}"
+            ],
+            "m0OffsetMinPpm": [
+              "--m0-offset-min-ppm",
+              "{opt:m0OffsetMinPpm}"
+            ],
+            "smoothingParam": [
+              "--smoothing-param",
+              "{opt:smoothingParam}"
+            ],
+            "b0SearchRangePpm": [
+              "--b0-search-range-ppm",
+              "{opt:b0SearchRangePpm}"
+            ],
+            "maskThresholdPct": [
+              "--mask-threshold-pct",
+              "{opt:maskThresholdPct}"
+            ]
+          },
+          "timeoutSecs": 1200,
+          "capabilities": [
+            "input.3d-nifti",
+            "input.json-sidecar"
+          ],
+          "reportFlag": "--report"
+        },
+        "optionOverrides": {
+          "offsetsPpm": {
+            "default": "auto"
+          },
+          "b0Method": {
+            "enum": [
+              "auto",
+              "smoothing_spline",
+              "lorentzian_water",
+              "external",
+              "none"
+            ],
+            "default": "auto"
+          }
+        },
+        "outputs": [
+          {
+            "role": "mtr_asym_pct",
+            "encoding": "quantitative-map",
+            "ucumUnit": "%",
+            "seriesDescription": "CEST MTRasym (%)",
+            "imageType": "DERIVED\\PRIMARY\\CEST\\MTRASYM",
+            "derivationDescription": "B0-corrected CEST MTRasym (%) at {opt:targetOffsetPpm} ppm ({opt:b0Method})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "required": true
+          },
+          {
+            "role": "b0_ppm",
+            "encoding": "quantitative-map",
+            "ucumUnit": "[ppm]",
+            "seriesDescription": "CEST B0 Shift (ppm)",
+            "imageType": "DERIVED\\PRIMARY\\CEST\\B0",
+            "derivationDescription": "CEST B0 frequency shift map (ppm, {opt:b0Method})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "required": true
+          },
+          {
+            "role": "m0",
+            "encoding": "quantitative-map",
+            "ucumUnit": "1",
+            "seriesDescription": "CEST M0 Reference",
+            "imageType": "DERIVED\\PRIMARY\\CEST\\M0",
+            "derivationDescription": "CEST unsaturated M0 reference signal",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": true
+          },
+          {
+            "role": "mtr_rex_pct",
+            "encoding": "quantitative-map",
+            "ucumUnit": "%",
+            "seriesDescription": "CEST Inverse MTRrex (%)",
+            "imageType": "DERIVED\\PRIMARY\\CEST\\MTRREX",
+            "derivationDescription": "Spillover-corrected inverse MTRrex (%) at {opt:targetOffsetPpm} ppm",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "required": false
+          },
+          {
+            "role": "amide_amp_pct",
+            "encoding": "quantitative-map",
+            "ucumUnit": "%",
+            "seriesDescription": "CEST Amide Lorentzian Amplitude (%)",
+            "imageType": "DERIVED\\PRIMARY\\CEST\\AMIDE",
+            "derivationDescription": "Multi-pool Lorentzian Amide amplitude ({opt:lorentzianModel})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "required": false
+          },
+          {
+            "role": "noe_amp_pct",
+            "encoding": "quantitative-map",
+            "ucumUnit": "%",
+            "seriesDescription": "CEST rNOE Lorentzian Amplitude (%)",
+            "imageType": "DERIVED\\PRIMARY\\CEST\\NOE",
+            "derivationDescription": "Multi-pool Lorentzian rNOE amplitude ({opt:lorentzianModel})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "required": false
+          },
+          {
+            "role": "mt_amp_pct",
+            "encoding": "quantitative-map",
+            "ucumUnit": "%",
+            "seriesDescription": "CEST Semisolid MT Amplitude (%)",
+            "imageType": "DERIVED\\PRIMARY\\CEST\\MT",
+            "derivationDescription": "Multi-pool Lorentzian semisolid MT amplitude ({opt:lorentzianModel})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "required": false
+          }
+        ]
+      }
     }
   }
 }

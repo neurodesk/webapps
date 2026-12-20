@@ -1,0 +1,7 @@
+@neurodesk/cardiac-cine
+Copyright (c) Neurodesk contributors
+
+Pure-JavaScript 4D short-axis cardiac cine MRI ventricular function, myocardial mass, radial wall thickness, and regional sector analysis.
+Licensed under the MIT License (see LICENSE).
+
+The portable executable bundle embeds the Node.js runtime (MIT License, https://nodejs.org/).
