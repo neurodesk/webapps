@@ -1,5 +1,12 @@
 # dwi2trx
 
+## 0.11.20261220
+
+### Patch Changes
+
+- Wave 5 MRI scanner console release: upgrade `vesselcharter`, `dwi2trx`, and `noddi` outputs to `quantitative-map` with verified UCUM units, onboard `sdc` (PyHySCO reverse phase-encoding), `ants-denoise`, and `ivim-dki` portable scanner CLIs, and ship the standalone `petpvc` CLI.
+  - @neurodesk/dwi2trx@0.11.20261220
+
 ## 0.11.20261219
 
 ### Minor Changes

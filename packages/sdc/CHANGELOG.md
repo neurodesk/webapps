@@ -1,5 +1,13 @@
 # @neurodesk/sdc
 
+## 0.8.20261220
+
+### Patch Changes
+
+- Updated dependencies [31cb98c]
+  - @neurodesk/ants-denoise@0.3.20261220
+  - @neurodesk/hmc@0.7.20261220
+
 ## 0.7.20261219
 
 ### Minor Changes

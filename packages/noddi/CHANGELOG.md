@@ -1,5 +1,11 @@
 # @neurodesk/noddi
 
+## 0.10.20261220
+
+### Patch Changes
+
+- @neurodesk/dwi2trx@0.11.20261220
+
 ## 0.10.20261219
 
 ### Minor Changes

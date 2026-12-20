@@ -1,5 +1,17 @@
 # sdc
 
+## 0.8.20261220
+
+### Minor Changes
+
+- Wave 5 MRI scanner console release: upgrade `vesselcharter`, `dwi2trx`, and `noddi` outputs to `quantitative-map` with verified UCUM units, onboard `sdc` (PyHySCO reverse phase-encoding), `ants-denoise`, and `ivim-dki` portable scanner CLIs, and ship the standalone `petpvc` CLI.
+
+### Patch Changes
+
+- Updated dependencies [31cb98c]
+  - @neurodesk/ants-denoise@0.3.20261220
+  - @neurodesk/sdc@0.8.20261220
+
 ## 0.7.20261219
 
 ### Minor Changes
