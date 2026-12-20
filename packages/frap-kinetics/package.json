@@ -1,0 +1,19 @@
+{
+  "name": "@neurodesk/frap-kinetics",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.js",
+    "./bessel": "./src/bessel.js",
+    "./table": "./src/table.js",
+    "./roi": "./src/roi.js",
+    "./normalize": "./src/normalize.js",
+    "./models": "./src/models.js"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "lint": "node ../../scripts/lint.mjs --workspace"
+  }
+}

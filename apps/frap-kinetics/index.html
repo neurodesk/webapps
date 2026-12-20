@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>FRAP Kinetics — Neurodesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Inputs</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <div class="nd-field">
+            <label for="primaryInput">FRAP movie or table</label>
+            <div id="primarySlot"></div>
+            <p class="nd-file-info" id="primaryFiles" hidden></p>
+            <button id="primaryClear" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear input</button>
+          </div>
+          <div class="nd-field">
+            <label for="maskInput">ROI label mask <small>optional TIFF</small>
+              <span class="nd-info-icon" tabindex="0" aria-label="About optional ROI label mask">i<span class="nd-info-tooltip">2D integer TIFF matching frame dimensions: label 1 = Bleach, 2 = Reference, 3 = Background (or bitmask 1/2/4).</span></span>
+            </label>
+            <div id="maskSlot"></div>
+            <p class="nd-file-info" id="maskFiles" hidden></p>
+            <button id="maskClear" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear mask</button>
+          </div>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Kinetics &amp; fitting</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="normalization">Normalization
+              <span class="nd-info-icon" tabindex="0" aria-label="About normalization">i<span class="nd-info-tooltip">Double (Phair 2004) corrects acquisition photobleaching via the reference ROI; Full-scale (Ellenberg 1997 / EasyFRAP) maps bleach frame to 0 and pre-bleach to 1; Single divides by pre-bleach without a reference.</span></span>
+            </label>
+            <select id="normalization">
+              <option value="double" selected>Double (Phair 2004)</option>
+              <option value="fullscale">Full-scale (0–1)</option>
+              <option value="single">Single (no reference)</option>
+            </select>
+          </div>
+
+          <div class="nd-field">
+            <label for="model">Recovery model
+              <span class="nd-info-icon" tabindex="0" aria-label="About recovery models">i<span class="nd-info-tooltip">Auto selects the lowest-AICc identifiable model beating a constant null (ΔAICc ≥ 2) among 1-exponential, 2-exponential, and Soumpasis (1983) 2D circular-bleach diffusion.</span></span>
+            </label>
+            <select id="model">
+              <option value="auto" selected>Auto (AICc)</option>
+              <option value="single_exp">Single exponential</option>
+              <option value="double_exp">Double exponential</option>
+              <option value="soumpasis">Soumpasis 2D diffusion</option>
+            </select>
+          </div>
+
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="bleachRadiusUm">Bleach radius <small>µm</small>
+                <span class="nd-info-icon" tabindex="0" aria-label="About circular bleach radius">i<span class="nd-info-tooltip">Confirmed circular bleach radius w (µm) for Soumpasis D = w²/(4τ_D). Auto-computed for movie circle ROIs; leave blank if radius is unknown.</span></span>
+              </label>
+              <input id="bleachRadiusUm" type="number" min="0.01" max="500" step="any" placeholder="auto / none" inputmode="decimal" />
+            </div>
+            <div class="nd-field">
+              <label for="bleachDelaySec">Bleach delay <small>s</small>
+                <span class="nd-info-icon" tabindex="0" aria-label="About bleach-to-frame delay">i<span class="nd-info-tooltip">Elapsed time (s) between end of bleach pulse and first post-bleach frame. Critical for the Soumpasis time origin.</span></span>
+              </label>
+              <input id="bleachDelaySec" type="number" min="0" max="60" step="any" value="0" inputmode="decimal" />
+            </div>
+          </div>
+
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">ROI &amp; timing settings</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="roiMode">Movie ROI mode</label>
+                <select id="roiMode">
+                  <option value="auto" selected>Auto drop spot</option>
+                  <option value="circle">Explicit circle</option>
+                  <option value="mask">Uploaded label mask</option>
+                </select>
+              </div>
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="bleachX">Bleach X <small>px</small></label>
+                  <input id="bleachX" type="number" min="0" step="any" placeholder="auto" inputmode="decimal" />
+                </div>
+                <div class="nd-field">
+                  <label for="bleachY">Bleach Y <small>px</small></label>
+                  <input id="bleachY" type="number" min="0" step="any" placeholder="auto" inputmode="decimal" />
+                </div>
+                <div class="nd-field">
+                  <label for="bleachRadiusPx">Radius <small>px</small></label>
+                  <input id="bleachRadiusPx" type="number" min="1.5" step="any" placeholder="auto" inputmode="decimal" />
+                </div>
+              </div>
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="referenceMode">Reference ROI
+                    <span class="nd-info-icon" tabindex="0" aria-label="About reference ROI">i<span class="nd-info-tooltip">Whole cell (Phair 2004) uses Otsu foreground including the bleach spot so lateral diffusion conserves total cellular fluorescence.</span></span>
+                  </label>
+                  <select id="referenceMode">
+                    <option value="whole_cell" selected>Whole cell (Phair)</option>
+                    <option value="whole_fov">Whole FOV</option>
+                    <option value="none">None</option>
+                  </select>
+                </div>
+                <div class="nd-field">
+                  <label for="backgroundMode">Background</label>
+                  <select id="backgroundMode">
+                    <option value="auto" selected>Auto dark border</option>
+                    <option value="constant">Constant offset</option>
+                    <option value="none">None</option>
+                  </select>
+                </div>
+              </div>
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="backgroundConstant">Constant bg</label>
+                  <input id="backgroundConstant" type="number" min="0" step="any" value="0" inputmode="decimal" />
+                </div>
+                <div class="nd-field">
+                  <label for="driftCorrection">Drift correction</label>
+                  <select id="driftCorrection">
+                    <option value="none" selected>None</option>
+                    <option value="rigid">Rigid FFT shift</option>
+                  </select>
+                </div>
+              </div>
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="bleachFrame">Bleach frame</label>
+                  <input id="bleachFrame" type="text" value="auto" />
+                </div>
+                <div class="nd-field">
+                  <label for="frameIntervalSec">Δt <small>s</small></label>
+                  <input id="frameIntervalSec" type="number" min="0.0001" step="any" placeholder="from file" inputmode="decimal" />
+                </div>
+                <div class="nd-field">
+                  <label for="pixelSizeUm">Pixel <small>µm</small></label>
+                  <input id="pixelSizeUm" type="number" min="0.001" step="any" placeholder="from file" inputmode="decimal" />
+                </div>
+              </div>
+            </div>
+          </details>
+
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Analyze FRAP</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" class="nd-plot-canvas" aria-label="FRAP visualization"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Choose a FRAP movie (.tif), curve table (.csv), or example.</p>
+        <section class="nd-viewer-report" id="report" aria-label="FRAP kinetic metrics" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span id="location" class="nd-viewer-info-primary"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progressBar" hidden></progress>
+      <button id="cancelButton" class="nd-status-cancel" type="button" aria-label="Cancel" hidden>&times;</button>
+    </footer>
+
+    <template id="privacyTemplate">
+      <p>
+        All TIFF / OME-TIFF decoding, CSV / TSV parsing, ROI extraction, rigid drift alignment, normalization,
+        nonlinear curve fitting, and report exports run locally in your browser inside a Web Worker. No microscopy
+        movies, tables, or results leave your device.
+      </p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

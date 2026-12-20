@@ -281,6 +281,7 @@ Paths in this table are relative to the repository root. Existing implementation
 | `omop-fhir-bridge` | No default batch equivalent | Interactive HL7 FHIR R4 Bundle/NDJSON to OMOP CDM v5.4 converter and mapping auditor; shared primitives live in `@neurodesk/omop-core`. |
 | `omop-phenotype-eval` | No default batch equivalent | Interactive OMOP phenotype diagnostic evaluator (Wilson CIs, kappa, MCC, Rogan–Gladen adjusted prevalence); shared primitives live in `@neurodesk/omop-core`. |
 | `omop-oncology` | No default batch equivalent | Interactive OHDSI Oncology Extension regimen/line-of-therapy and v5.4 `episode`/`episode_event` builder; shared primitives live in `@neurodesk/omop-core`. |
+| `frap-kinetics` | No default batch equivalent | Interactive browser FRAP movie and recovery-curve workspace (`packages/frap-kinetics`) with Phair/Ellenberg normalization, 1-exp/2-exp/Soumpasis AICc fitting, and interactive ROI viewer. |
 
 ## Greedy release gates
 

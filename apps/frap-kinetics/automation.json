@@ -1,0 +1,177 @@
+{
+  "schemaVersion": 2,
+  "app": "frap-kinetics",
+  "title": "FRAP Kinetics",
+  "description": "Measure FRAP recovery, mobile fraction and half-time.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Analyze FRAP",
+      "description": "Quantify Fluorescence Recovery After Photobleaching (FRAP) from a 2D+T TIFF/OME-TIFF time-lapse movie or a CSV/TSV intensity-time table. Performs Phair (2004) double normalization, Ellenberg/EasyFRAP full-scale normalization, or single normalization, fits single-exponential, double-exponential, and Soumpasis (1983) 2D circular-bleach diffusion models with AICc model selection, identifiability guards, and conditional asymptotic standard errors.",
+      "mode": "batch",
+      "inputs": {
+        "input": {
+          "source": "files",
+          "type": "file:tiff",
+          "formats": [
+            "tiff",
+            "csv"
+          ],
+          "description": "2D+T FRAP fluorescence movie (.tif/.ome.tif) or intensity-time table (.csv/.tsv/.txt)",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "roi_mask": {
+          "source": "files",
+          "type": "file:tiff",
+          "formats": [
+            "tiff"
+          ],
+          "description": "Optional 2D integer ROI label mask TIFF (1=Bleach, 2=Reference, 3=Background or bitmask 1/2/4)",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "normalization": {
+          "type": "string",
+          "enum": [
+            "double",
+            "fullscale",
+            "single"
+          ],
+          "default": "double",
+          "description": "Photobleaching normalization mode: Phair (2004) double, Ellenberg/EasyFRAP full-scale (0–1), or single"
+        },
+        "model": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "single_exp",
+            "double_exp",
+            "soumpasis"
+          ],
+          "default": "auto",
+          "description": "Recovery model selection (auto selects the lowest-AICc identifiable model beating a constant null)"
+        },
+        "bleachRadiusUm": {
+          "type": "string",
+          "default": "",
+          "description": "Optional confirmed circular bleach radius w in µm for Soumpasis D estimation (auto-computed for movie circle ROIs)"
+        },
+        "bleachDelaySec": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 60,
+          "description": "Elapsed delay (s) between end of bleach pulse and first post-bleach frame (critical for Soumpasis time origin)"
+        },
+        "roiMode": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "circle",
+            "mask"
+          ],
+          "default": "auto",
+          "description": "Movie ROI mode: automatic drop localization, explicit circular coordinates, or uploaded 2D ROI label mask"
+        },
+        "bleachX": {
+          "type": "string",
+          "default": "",
+          "description": "Circular bleach ROI center X in pixels (used in circle ROI mode)"
+        },
+        "bleachY": {
+          "type": "string",
+          "default": "",
+          "description": "Circular bleach ROI center Y in pixels (used in circle ROI mode)"
+        },
+        "bleachRadiusPx": {
+          "type": "string",
+          "default": "",
+          "description": "Circular bleach ROI radius in pixels (used in circle ROI mode)"
+        },
+        "referenceMode": {
+          "type": "string",
+          "enum": [
+            "whole_cell",
+            "whole_fov",
+            "none"
+          ],
+          "default": "whole_cell",
+          "description": "Movie reference ROI for acquisition photobleaching: Phair conserved whole-cell Otsu foreground, whole FOV, or none"
+        },
+        "backgroundMode": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "constant",
+            "none"
+          ],
+          "default": "auto",
+          "description": "Movie background ROI: auto eroded dark border, constant offset, or none"
+        },
+        "backgroundConstant": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 100000,
+          "description": "Constant dark offset when backgroundMode is constant"
+        },
+        "driftCorrection": {
+          "type": "string",
+          "enum": [
+            "none",
+            "rigid"
+          ],
+          "default": "none",
+          "description": "Optional integer-pixel 2D FFT cross-correlation rigid translation drift correction for movies"
+        },
+        "bleachFrame": {
+          "type": "string",
+          "default": "auto",
+          "description": "0-based first post-bleach frame index, or auto for windowed step-drop detection"
+        },
+        "frameIntervalSec": {
+          "type": "string",
+          "default": "",
+          "description": "Optional uniform frame interval override in seconds when TIFF omits timestamps"
+        },
+        "pixelSizeUm": {
+          "type": "string",
+          "default": "",
+          "description": "Optional pixel size override in µm/px when TIFF omits physical calibration"
+        }
+      },
+      "artifacts": {
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "curves": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "roi_mask": {
+          "type": "neuro:image",
+          "mediaType": "image/tiff",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "name": "frap-kinetics",
+  "version": "0.1.20261220",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node ../../scripts/theme-app-dist.mjs --app frap-kinetics",
+    "preview": "vite preview",
+    "test": "pnpm --filter @neurodesk/frap-kinetics test && node --test test/*.test.mjs",
+    "test:e2e": "playwright test",
+    "lint": "node ../../scripts/lint.mjs --workspace"
+  },
+  "dependencies": {
+    "@neurodesk/frap-kinetics": "workspace:*",
+    "@neurodesk/webapp-components": "workspace:*"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.59.1",
+    "vite": "^6.0.0"
+  }
+}

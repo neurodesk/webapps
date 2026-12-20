@@ -737,6 +737,17 @@ const REQUIRED_METHODS = {
     '10.1038/s41597-025-06131-0',
     '10.1016/j.jneumeth.2016.03.001',
   ],
+  'frap-kinetics': [
+    '10.1016/S0006-3495(76)85755-4',
+    '10.1016/S0006-3495(83)84410-5',
+    '10.1083/jcb.138.6.1193',
+    '10.1016/S0076-6879(03)75025-3',
+    '10.1529/biophysj.103.026765',
+    '10.1093/nar/gky508',
+    '10.1093/biomet/76.2.297',
+    '10.5281/zenodo.11089141',
+    '10.5281/zenodo.19225325',
+  ],
 };
 
 test('every registered app has app information with packages and cited methods', () => {

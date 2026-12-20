@@ -1,0 +1,317 @@
+{
+  "oracle": {
+    "image": "python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016",
+    "pythonPackages": {
+      "numpy": "2.2.4",
+      "scipy": "1.15.2",
+      "tifffile": "2025.3.30",
+      "czifile": "2019.7.2.1"
+    },
+    "hfDatasetCommit": "2d8b90765d820008a247f052855220d45e520a6d"
+  },
+  "gate1": {
+    "maxErrI0e": 0,
+    "maxErrI1e": 0,
+    "maxDerivErr": 9.429047542752755e-10,
+    "histoneSelected": "single_exp",
+    "histoneSingleExpHalfTimeSec": 121.419633,
+    "histoneSingleExpMf": 0.102571
+  },
+  "example1": {
+    "otsuThreshold": 31.69140625,
+    "bleachPixels": 429,
+    "referencePixels": 17874,
+    "backgroundPixels": 25814,
+    "bleachRadiusUm": 0.85372315,
+    "modes": {
+      "double": {
+        "selectedModel": "soumpasis",
+        "bleachDepth": 0.412247,
+        "models": {
+          "single_exp": {
+            "y0": 0.589482,
+            "A": 0.447293,
+            "k": 0.299385,
+            "halfTimeSec": 2.315237,
+            "fastHalfTimeSec": null,
+            "slowHalfTimeSec": null,
+            "mobileFraction": 1.089582,
+            "diffusionUm2PerSec": null,
+            "r2": 0.965501,
+            "aicc": -450.224936,
+            "identifiable": true
+          },
+          "double_exp": {
+            "y0": 0.535266,
+            "A1": 0.281486,
+            "k1": 0.760586,
+            "A2": 0.224856,
+            "k2": 0.163458,
+            "halfTimeSec": 1.636333,
+            "fastHalfTimeSec": 0.911333,
+            "slowHalfTimeSec": 4.240528,
+            "mobileFraction": 1.089531,
+            "diffusionUm2PerSec": null,
+            "r2": 0.977657,
+            "aicc": -469.168143,
+            "identifiable": true
+          },
+          "soumpasis": {
+            "y0": 0.429099,
+            "A": 0.635024,
+            "tauD": 1.261018,
+            "halfTimeSec": 1.128096,
+            "fastHalfTimeSec": null,
+            "slowHalfTimeSec": null,
+            "mobileFraction": 1.112319,
+            "diffusionUm2PerSec": 0.144495,
+            "r2": 0.977039,
+            "aicc": -472.618021,
+            "identifiable": true
+          }
+        }
+      },
+      "fullscale": {
+        "selectedModel": "soumpasis",
+        "bleachDepth": 0.412247,
+        "models": {
+          "single_exp": {
+            "y0": 0.004195,
+            "A": 1.085011,
+            "k": 0.299385,
+            "halfTimeSec": 2.315237,
+            "fastHalfTimeSec": null,
+            "slowHalfTimeSec": null,
+            "mobileFraction": 1.089582,
+            "diffusionUm2PerSec": null,
+            "r2": 0.965501,
+            "aicc": -352.750404,
+            "identifiable": true
+          },
+          "double_exp": {
+            "y0": -0.127318,
+            "A1": 0.682809,
+            "k1": 0.760586,
+            "A2": 0.545439,
+            "k2": 0.163458,
+            "halfTimeSec": 1.636333,
+            "fastHalfTimeSec": 0.911333,
+            "slowHalfTimeSec": 4.240528,
+            "mobileFraction": 1.089531,
+            "diffusionUm2PerSec": null,
+            "r2": 0.977657,
+            "aicc": -371.693611,
+            "identifiable": true
+          },
+          "soumpasis": {
+            "y0": -0.384852,
+            "A": 1.540397,
+            "tauD": 1.261018,
+            "halfTimeSec": 1.128096,
+            "fastHalfTimeSec": null,
+            "slowHalfTimeSec": null,
+            "mobileFraction": 1.112319,
+            "diffusionUm2PerSec": 0.144495,
+            "r2": 0.977039,
+            "aicc": -375.143489,
+            "identifiable": true
+          }
+        }
+      },
+      "single": {
+        "selectedModel": "double_exp",
+        "bleachDepth": 0.466452,
+        "models": {
+          "single_exp": {
+            "y0": 0.535001,
+            "A": 0.393324,
+            "k": 0.314182,
+            "halfTimeSec": 2.206193,
+            "fastHalfTimeSec": null,
+            "slowHalfTimeSec": null,
+            "mobileFraction": 0.845859,
+            "diffusionUm2PerSec": null,
+            "r2": 0.965907,
+            "aicc": -466.910163,
+            "identifiable": true
+          },
+          "double_exp": {
+            "y0": 0.471194,
+            "A1": 0.204782,
+            "k1": 1.185905,
+            "A2": 0.255125,
+            "k2": 0.209271,
+            "halfTimeSec": 1.391952,
+            "fastHalfTimeSec": 0.584488,
+            "slowHalfTimeSec": 3.312195,
+            "mobileFraction": 0.86971,
+            "diffusionUm2PerSec": null,
+            "r2": 0.978201,
+            "aicc": -486.559201,
+            "identifiable": true
+          },
+          "soumpasis": {
+            "y0": 0.385708,
+            "A": 0.564802,
+            "tauD": 1.137925,
+            "halfTimeSec": 1.017977,
+            "fastHalfTimeSec": null,
+            "slowHalfTimeSec": null,
+            "mobileFraction": 0.919435,
+            "diffusionUm2PerSec": 0.160126,
+            "r2": 0.972719,
+            "aicc": -479.171054,
+            "identifiable": true
+          }
+        }
+      }
+    }
+  },
+  "example2": {
+    "bleachFrame": 10,
+    "rows": 360,
+    "modes": {
+      "double": {
+        "selectedModel": "double_exp",
+        "bleachDepth": 0.880286,
+        "models": {
+          "single_exp": {
+            "y0": 0.146161,
+            "A": 0.176317,
+            "k": 0.009574,
+            "halfTimeSec": 72.396203,
+            "fastHalfTimeSec": null,
+            "slowHalfTimeSec": null,
+            "mobileFraction": 0.206499,
+            "diffusionUm2PerSec": null,
+            "r2": 0.986189,
+            "aicc": -3543.223515,
+            "identifiable": true
+          },
+          "double_exp": {
+            "y0": 0.127248,
+            "A1": 0.062079,
+            "k1": 0.053818,
+            "A2": 0.167253,
+            "k2": 0.004848,
+            "halfTimeSec": 79.42575,
+            "fastHalfTimeSec": 12.879585,
+            "slowHalfTimeSec": 142.978447,
+            "mobileFraction": 0.262769,
+            "diffusionUm2PerSec": null,
+            "r2": 0.99568,
+            "aicc": -3945.835278,
+            "identifiable": true
+          },
+          "soumpasis": {
+            "y0": 0.117183,
+            "A": 0.268476,
+            "tauD": 106.936439,
+            "halfTimeSec": 95.664392,
+            "fastHalfTimeSec": null,
+            "slowHalfTimeSec": null,
+            "mobileFraction": 0.304113,
+            "diffusionUm2PerSec": null,
+            "r2": 0.995003,
+            "aicc": -3899.034995,
+            "identifiable": true
+          }
+        }
+      },
+      "fullscale": {
+        "selectedModel": "double_exp",
+        "bleachDepth": 0.880286,
+        "models": {
+          "single_exp": {
+            "y0": 0.030043,
+            "A": 0.200295,
+            "k": 0.009574,
+            "halfTimeSec": 72.396203,
+            "fastHalfTimeSec": null,
+            "slowHalfTimeSec": null,
+            "mobileFraction": 0.206499,
+            "diffusionUm2PerSec": null,
+            "r2": 0.986189,
+            "aicc": -3453.967649,
+            "identifiable": true
+          },
+          "double_exp": {
+            "y0": 0.008559,
+            "A1": 0.070521,
+            "k1": 0.053818,
+            "A2": 0.189999,
+            "k2": 0.004848,
+            "halfTimeSec": 79.42575,
+            "fastHalfTimeSec": 12.879585,
+            "slowHalfTimeSec": 142.978448,
+            "mobileFraction": 0.262769,
+            "diffusionUm2PerSec": null,
+            "r2": 0.99568,
+            "aicc": -3856.579413,
+            "identifiable": true
+          },
+          "soumpasis": {
+            "y0": -0.002875,
+            "A": 0.304987,
+            "tauD": 106.936439,
+            "halfTimeSec": 95.664392,
+            "fastHalfTimeSec": null,
+            "slowHalfTimeSec": null,
+            "mobileFraction": 0.304113,
+            "diffusionUm2PerSec": null,
+            "r2": 0.995003,
+            "aicc": -3809.77913,
+            "identifiable": true
+          }
+        }
+      },
+      "single": {
+        "selectedModel": "soumpasis",
+        "bleachDepth": 0.879586,
+        "models": {
+          "single_exp": {
+            "y0": 0.141981,
+            "A": 0.130356,
+            "k": 0.014436,
+            "halfTimeSec": 48.015101,
+            "fastHalfTimeSec": null,
+            "slowHalfTimeSec": null,
+            "mobileFraction": 0.151927,
+            "diffusionUm2PerSec": null,
+            "r2": 0.987433,
+            "aicc": -3776.896474,
+            "identifiable": true
+          },
+          "double_exp": {
+            "y0": 0.125757,
+            "A1": 0.048535,
+            "k1": 0.074295,
+            "A2": 0.105892,
+            "k2": 0.009363,
+            "halfTimeSec": 37.845942,
+            "fastHalfTimeSec": 9.329625,
+            "slowHalfTimeSec": 74.030418,
+            "mobileFraction": 0.176642,
+            "diffusionUm2PerSec": null,
+            "r2": 0.996292,
+            "aicc": -4199.993454,
+            "identifiable": true
+          },
+          "soumpasis": {
+            "y0": 0.115587,
+            "A": 0.184972,
+            "tauD": 50.581676,
+            "halfTimeSec": 45.24992,
+            "fastHalfTimeSec": null,
+            "slowHalfTimeSec": null,
+            "mobileFraction": 0.209146,
+            "diffusionUm2PerSec": null,
+            "r2": 0.996322,
+            "aicc": -4206.928171,
+            "identifiable": true
+          }
+        }
+      }
+    }
+  }
+}

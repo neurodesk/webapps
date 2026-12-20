@@ -6987,3 +6987,30 @@ apps:
       shared_runtime: false
       browser_test: true
       release: false
+  - id: frap-kinetics
+    path: frap-kinetics
+    catalog: microscopy
+    also_in: [preclinical]
+    title: FRAP Kinetics
+    description: Measure FRAP recovery, mobile fraction and half-time.
+    categories: [morphometry]
+    keywords: [FRAP, fluorescence recovery after photobleaching, photobleaching, mobile fraction, immobile fraction, half-time, diffusion coefficient, Soumpasis, Phair, EasyFRAP, double normalization, OME-TIFF, microscopy, biophysics]
+    anatomy: [any]
+    modalities: [microscopy]
+    inputs: [tiff]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: react-vite
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
