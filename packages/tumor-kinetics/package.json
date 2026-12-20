@@ -4,10 +4,25 @@
   "description": "Pure-JavaScript longitudinal tumor volumetry, threshold-derived RECIST 1.1 / RANO-BM / RANO 2.0 tracking, nonlinear growth kinetics, and spatial change mapping.",
   "license": "MIT",
   "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "tumor-kinetics": "./bin/tumor-kinetics.js"
+  },
   "exports": {
     ".": "./src/index.js"
   },
   "scripts": {
-    "test": "node --test test/*.test.mjs"
-  }
+    "test": "node --test test/*.test.mjs",
+    "test:cli": "node validation/cli-check.mjs",
+    "lint": "node --check bin/*.js src/*.js test/*.test.mjs"
+  },
+  "files": [
+    "bin",
+    "src",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ]
 }

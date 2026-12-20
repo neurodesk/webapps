@@ -1,0 +1,35 @@
+{
+  "repository": "neurodesk/webapps",
+  "tagPrefix": "pet-kinetics-v",
+  "displayName": "PET Kinetics",
+  "app": "pet-kinetics",
+  "bundleModels": false,
+  "usesModels": false,
+  "run": "pet_4d.nii.gz atlas_3d.nii.gz timing.csv results --model SRTM --reference 6",
+  "readme": {
+    "run": "Dynamic 4D PET reference-tissue pharmacokinetic modeling (SRTM, SRTM2, LoganRef, PatlakRef)",
+    "notes": [
+      "Give a 4D dynamic PET NIfTI, a co-registered 3D integer atlas/label map, a timing CSV/TSV with start_s and duration_s, and an output directory.",
+      "Specify the reference-region label ID with --reference.",
+      "No network connection is required."
+    ]
+  },
+  "validation": "validation/cli-check.mjs",
+  "targets": {
+    "linux-x64": {
+      "label": "Linux x64",
+      "archive": "tar.gz",
+      "executable": "pet-kinetics"
+    },
+    "windows-x64": {
+      "label": "Windows x64",
+      "archive": "zip",
+      "executable": "pet-kinetics.exe"
+    },
+    "macos-arm64": {
+      "label": "macOS Apple silicon",
+      "archive": "pkg",
+      "executable": "pet-kinetics"
+    }
+  }
+}

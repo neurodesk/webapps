@@ -1,0 +1,35 @@
+{
+  "repository": "neurodesk/webapps",
+  "tagPrefix": "emg-explorer-v",
+  "displayName": "EMG Explorer",
+  "app": "emg-explorer",
+  "bundleModels": false,
+  "usesModels": false,
+  "run": "recording.csv -o results --input-unit uV --notch 50",
+  "readme": {
+    "run": "Surface EMG conditioning, amplitude envelopes, TKEO burst detection, and Welch PSD spectral fatigue",
+    "notes": [
+      "Accepts multi-channel .csv, .tsv, .txt, and gzipped .csv.gz / .tsv.gz sEMG recordings.",
+      "Run `emg-explorer --help` for full bandpass, notch, envelope, TKEO burst, and fatigue options.",
+      "No network connection is required."
+    ]
+  },
+  "validation": "validation/cli-check.mjs",
+  "targets": {
+    "linux-x64": {
+      "label": "Linux x64",
+      "archive": "tar.gz",
+      "executable": "emg-explorer"
+    },
+    "windows-x64": {
+      "label": "Windows x64",
+      "archive": "zip",
+      "executable": "emg-explorer.exe"
+    },
+    "macos-arm64": {
+      "label": "macOS Apple silicon",
+      "archive": "pkg",
+      "executable": "emg-explorer"
+    }
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "repository": "neurodesk/webapps",
+  "tagPrefix": "flim-phasor-v",
+  "displayName": "FLIM Phasor",
+  "app": "flim-phasor",
+  "bundleModels": false,
+  "usesModels": false,
+  "run": "sample_tcspc.tif -o results --reference irf.tif --reference-lifetime-ns 4.0 --frequency-mhz 80",
+  "readme": {
+    "run": "FLIM harmonic phasor transform, IRF calibration, lifetime maps, FRET efficiency, and phasor-ROI back-projection",
+    "notes": [
+      "Accepts TCSPC multi-page TIFF stacks (.tif/.tiff) with optional IRF TIFF/CSV reference, and pre-referenced SimFCS (.ref/.r64) files.",
+      "Run `flim-phasor --help` for full harmonic, median filtering, FRET trajectory, and cursor options.",
+      "No network connection is required."
+    ]
+  },
+  "validation": "validation/cli-check.mjs",
+  "targets": {
+    "linux-x64": {
+      "label": "Linux x64",
+      "archive": "tar.gz",
+      "executable": "flim-phasor"
+    },
+    "windows-x64": {
+      "label": "Windows x64",
+      "archive": "zip",
+      "executable": "flim-phasor.exe"
+    },
+    "macos-arm64": {
+      "label": "macOS Apple silicon",
+      "archive": "pkg",
+      "executable": "flim-phasor"
+    }
+  }
+}

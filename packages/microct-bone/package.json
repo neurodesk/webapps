@@ -1,10 +1,15 @@
 {
   "name": "@neurodesk/microct-bone",
-  "version": "0.1.0",
-  "private": true,
+  "version": "0.1.20261215",
   "type": "module",
   "license": "MIT",
   "description": "3D Micro-CT trabecular and cortical bone morphometry (Bouxsein 2010, Hildebrand-Ruegsegger 1997, Odgaard-Gundersen 1993)",
+  "engines": {
+    "node": ">=20.10"
+  },
+  "bin": {
+    "microct-bone": "./bin/microct-bone.js"
+  },
   "exports": {
     ".": "./src/index.js",
     "./segmentation": "./src/segmentation.js",
@@ -15,6 +20,14 @@
   },
   "scripts": {
     "test": "node --test test/*.test.js",
-    "lint": "node --check src/*.js test/*.test.js"
-  }
+    "test:cli": "node validation/cli-check.mjs",
+    "lint": "node --check bin/*.js src/*.js test/*.test.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ]
 }

@@ -1,0 +1,35 @@
+{
+  "repository": "neurodesk/webapps",
+  "tagPrefix": "tumor-kinetics-v",
+  "displayName": "Tumor Kinetics",
+  "app": "tumor-kinetics",
+  "bundleModels": false,
+  "usesModels": false,
+  "run": "visit1.nii.gz visit2.nii.gz visit3.nii.gz results --timepoints 0,52,140",
+  "readme": {
+    "run": "Longitudinal tumor volumetry, RECIST/RANO tracking, growth kinetics, and spatial change mapping",
+    "notes": [
+      "Give two or more co-registered 3D NIfTI segmentation masks (or one 4D mask) and an output directory.",
+      "Supply strictly increasing visit times with --timepoints (in days or --time-unit weeks).",
+      "No network connection is required. Input is NIfTI only."
+    ]
+  },
+  "validation": "validation/cli-check.mjs",
+  "targets": {
+    "linux-x64": {
+      "label": "Linux x64",
+      "archive": "tar.gz",
+      "executable": "tumor-kinetics"
+    },
+    "windows-x64": {
+      "label": "Windows x64",
+      "archive": "zip",
+      "executable": "tumor-kinetics.exe"
+    },
+    "macos-arm64": {
+      "label": "macOS Apple silicon",
+      "archive": "pkg",
+      "executable": "tumor-kinetics"
+    }
+  }
+}
