@@ -401,14 +401,52 @@ test('every offline workflow sequential budget fits inside resolveAppTimeoutMs w
     } catch {
       continue;
     }
-    // Desktop discovery imports every test/offline.mjs by this named export.
-    const exportsVerifier = parseModuleAst(source, offlinePath).body.some(node => {
+    // Desktop discovery imports every test/offline.mjs by this named export and calls verifyOffline(page, { fixture, download }).
+    const ast = parseModuleAst(source, offlinePath);
+    let verifierFunction = null;
+    const localFunctions = new Map();
+    for (const node of ast.body) {
+      if (node.type === 'FunctionDeclaration' && node.id?.name) {
+        localFunctions.set(node.id.name, node);
+      } else if (node.type === 'VariableDeclaration') {
+        for (const item of node.declarations) {
+          if (item.id?.type === 'Identifier' && (item.init?.type === 'FunctionExpression' || item.init?.type === 'ArrowFunctionExpression')) {
+            localFunctions.set(item.id.name, item.init);
+          }
+        }
+      }
+    }
+    const exportsVerifier = ast.body.some(node => {
       if (node.type !== 'ExportNamedDeclaration') return false;
-      return node.declaration?.id?.name === 'verifyOffline'
-        || node.declaration?.declarations?.some(item => item.id.name === 'verifyOffline')
-        || node.specifiers.some(item => item.exported.name === 'verifyOffline');
+      if (node.declaration?.type === 'FunctionDeclaration' && node.declaration.id?.name === 'verifyOffline') {
+        verifierFunction = node.declaration;
+        return true;
+      }
+      const declarator = node.declaration?.declarations?.find(item => item.id?.name === 'verifyOffline');
+      if (declarator) {
+        if (declarator.init?.type === 'FunctionExpression' || declarator.init?.type === 'ArrowFunctionExpression') {
+          verifierFunction = declarator.init;
+        }
+        return true;
+      }
+      const specifier = node.specifiers.find(item => item.exported.name === 'verifyOffline');
+      if (specifier) {
+        verifierFunction = localFunctions.get(specifier.local.name) ?? null;
+        return true;
+      }
+      return false;
     });
     assert.ok(exportsVerifier, `${offlinePath} must export verifyOffline by name`);
+    if (verifierFunction?.params.length >= 2) {
+      const optionsParam = verifierFunction.params[1].type === 'AssignmentPattern'
+        ? verifierFunction.params[1].left
+        : verifierFunction.params[1];
+      assert.equal(
+        optionsParam.type,
+        'ObjectPattern',
+        `${offlinePath}: verifyOffline(page, { fixture, download }) must destructure its options object`,
+      );
+    }
     checkedOfflineModules += 1;
     const moduleBudgetMs = sumSourceBudgetMs(source, offlinePath, offlineHelpers);
     budgets.set(entry.name, (budgets.get(entry.name) ?? 0) + moduleBudgetMs);
