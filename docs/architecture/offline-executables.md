@@ -282,6 +282,10 @@ Paths in this table are relative to the repository root. Existing implementation
 | `omop-phenotype-eval` | No default batch equivalent | Interactive OMOP phenotype diagnostic evaluator (Wilson CIs, kappa, MCC, Rogan–Gladen adjusted prevalence); shared primitives live in `@neurodesk/omop-core`. |
 | `omop-oncology` | No default batch equivalent | Interactive OHDSI Oncology Extension regimen/line-of-therapy and v5.4 `episode`/`episode_event` builder; shared primitives live in `@neurodesk/omop-core`. |
 | `frap-kinetics` | No default batch equivalent | Interactive browser FRAP movie and recovery-curve workspace (`packages/frap-kinetics`) with Phair/Ellenberg normalization, 1-exp/2-exp/Soumpasis AICc fitting, and interactive ROI viewer. |
+| `omop-vocab-audit` | No default batch equivalent | Interactive OMOP vocabulary upgrade auditor, replacement chain resolver, and ATLAS Concept Set JSON upgrader; shared primitives live in `@neurodesk/omop-core`. |
+| `omop-cohort-overlap` | No default batch equivalent | Interactive multi-cohort (2–6 cohorts) UpSet intersection, Jaccard overlap, and attrition comparator with LP anti-leak suppression; shared primitives live in `@neurodesk/omop-core`. |
+| `omop-network-aggregator` | No default batch equivalent | Interactive multi-site OHDSI network meta-analysis, censored incidence-rate pooling, and Table 1 summary aggregator; shared primitives live in `@neurodesk/omop-core`. |
+| `omop-dose-profiler` | No default batch equivalent | Interactive OMOP `drug_strength`, RxNorm strength, and EHR prescription daily/cumulative dose and constant-dose era profiler; shared primitives live in `@neurodesk/omop-core`. |
 
 ## Greedy release gates
 
