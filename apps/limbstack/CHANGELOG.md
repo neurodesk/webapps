@@ -1,5 +1,12 @@
 # limbstack
 
+## 0.2.20261220
+
+### Patch Changes
+
+- @neurodesk/sdc@0.8.20261220
+- @neurodesk/limbstack@0.2.20261220
+
 ## 0.2.20261219
 
 ### Minor Changes

@@ -1,5 +1,7 @@
 # @neurodesk/limbstack
 
+## 0.2.20261220
+
 ## 0.2.20261219
 
 ### Minor Changes

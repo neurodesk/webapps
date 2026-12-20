@@ -1,5 +1,11 @@
 # bison
 
+## 0.3.20261220
+
+### Patch Changes
+
+- @neurodesk/bison@0.3.20261220
+
 ## 0.3.20261219
 
 ### Minor Changes
