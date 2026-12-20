@@ -218,6 +218,9 @@ site:
     - id: functional-imaging
       title: Functional Imaging
       description: Map brain function and prepare functional MRI.
+    - id: electrophysiology
+      title: Electrophysiology
+      description: Inspect and analyse EEG, iEEG and electrical source activity.
     - id: diffusion-imaging
       title: Diffusion & Tractography
       description: Fit diffusion models and reconstruct white-matter pathways.
@@ -7315,7 +7318,7 @@ apps:
     catalog: neuro
     title: VIDEPE
     description: View EEG/iEEG, MRI/PET/SPECT and electrical source maps.
-    categories: [functional-imaging, visualization]
+    categories: [electrophysiology, visualization]
     keywords: [EEG, iEEG, SEEG, epilepsy, presurgical, electrical source imaging, ESI, eLORETA, BrainVision, EDF, TRC, XDF, NIfTI, BIDS]
     anatomy: [brain]
     modalities: [eeg, mri, pet, ct]

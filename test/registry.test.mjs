@@ -245,6 +245,7 @@ test('catalog assigns task categories and shares apps across related categories'
     bison: ['segmentation'],
     'white-matter-lesions': ['segmentation'],
     degibbs: ['preprocessing', 'diffusion-imaging'],
+    videpe: ['electrophysiology', 'visualization'],
   };
   for (const [id, categories] of Object.entries(expected)) {
     assert.deepEqual(registry.apps.find((app) => app.id === id).categories, categories);
