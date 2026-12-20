@@ -309,6 +309,18 @@ const checks = {
     near(byMetric.get("LV Myocardial Mass (ED)"), 114.06, 0.05);
     near(byMetric.get("Systolic Wall Thickening"), 49.42, 0.05);
   },
+  "tumor-kinetics": (rows) => {
+    const byMetric = new Map(rows.map((r) => [r.Metric, r.Value]));
+    near(Number(byMetric.get("Baseline target-label volume")), 7.749, 0.01);
+    near(Number(byMetric.get("Final target-label volume")), 18.14, 0.01);
+    near(Number(byMetric.get("3D centroid shift")), 3.66, 0.02);
+    if (!String(byMetric.get("1D Diameter (RECIST 1.1 / RANO-BM)")).startsWith("PD")) {
+      throw new Error(`Expected PD 1D category, got ${byMetric.get("1D Diameter (RECIST 1.1 / RANO-BM)")}`);
+    }
+    if (!String(byMetric.get("2D Product (RANO 2.0 glioma-derived)")).startsWith("PD")) {
+      throw new Error(`Expected PD 2D category, got ${byMetric.get("2D Product (RANO 2.0 glioma-derived)")}`);
+    }
+  },
 };
 
 export const analysisApps = Object.keys(checks);
@@ -481,6 +493,10 @@ const imageReferences = {
     ed_segmentation: [[0, 0], [7751, 1], [38719, 1]],
     wall_thickness_ed: [[0, 0], [23233, 0.635646], [54464, 0.894858]],
     wall_thickness_es: [[0, 0], [24127, 0.911592], [55223, 1.556177]],
+  },
+  "tumor-kinetics": {
+    dims: [240, 240, 155],
+    change_map: [[0, 0], [557412, 1], [555962, 2], [483153, 3]],
   },
 };
 

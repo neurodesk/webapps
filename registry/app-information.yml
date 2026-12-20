@@ -7643,3 +7643,45 @@ apps:
         reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
         doi: 10.1016/j.jneumeth.2016.03.001
         code: https://github.com/rordenlab/dcm2niix
+
+  tumor-kinetics:
+    summary: "Longitudinal tumor volumetry, threshold-derived RECIST 1.1 / RANO-BM / RANO 2.0 response tracking, specific growth rate and doubling time, nonlinear Exponential/Gompertz/Logistic growth modeling, and baseline-to-final spatial change mapping."
+    execution: "Runs entirely in your browser on co-registered 4D or multi-3D integer tumor label masks; all outputs are mask-only threshold-derived imaging categories. 2D axial diameters use physical voxel-center outer-envelope distance (~1 in-plane voxel shorter than edge-to-edge), and new-lesion PD applies the configured minimum measurable diameter floor."
+    packages:
+      - { name: "@neurodesk/tumor-kinetics", url: "https://github.com/neurodesk/webapps/tree/main/packages/tumor-kinetics", role: "longitudinal 3D volumetry, physical-space 2D axial morphometry, multi-target tracking, nonlinear growth kinetics, and spatial change-map engine" }
+      - { name: "Neurodesk Analysis Workspace", url: "https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace", role: "shared slice viewer, NIfTI/DICOM I/O, and analysis workspace shell" }
+      - { name: "dcm2niix (WebAssembly)", url: "https://github.com/rordenlab/dcm2niix", role: "in-browser DICOM to NIfTI conversion" }
+    citations:
+      - group: Solid tumor response criteria
+        title: Revised RECIST Guideline (Version 1.1)
+        reference: "Eisenhauer EA, Therasse P, Bogaerts J, et al. New response evaluation criteria in solid tumours: Revised RECIST guideline (version 1.1). European Journal of Cancer. 2009;45(2):228–247."
+        doi: 10.1016/j.ejca.2008.10.026
+      - group: Brain metastasis response criteria
+        title: RANO-BM Response Assessment Criteria for Brain Metastases
+        reference: "Lin NU, Lee EQ, Aoyama H, et al. Response assessment criteria for brain metastases: proposal from the RANO group. The Lancet Oncology. 2015;16(6):e270–e278."
+        doi: 10.1016/S1470-2045(15)70057-4
+      - group: Neuro-oncology response criteria
+        title: RANO 2.0 Update to Response Assessment in Neuro-Oncology for Adult Gliomas
+        reference: "Wen PY, van den Bent M, Youssef G, et al. RANO 2.0: Update to the Response Assessment in Neuro-Oncology Criteria for High- and Low-Grade Gliomas in Adults. Journal of Clinical Oncology. 2023;41(33):5187–5199."
+        doi: 10.1200/JCO.23.01059
+      - group: Tumor growth rate metrics
+        title: Specific Growth Rate versus Doubling Time for Quantitative Characterization of Tumor Growth Rate
+        reference: "Mehrara E, Forssell-Aronsson E, Ahlman H, Bernhardt P. Specific growth rate versus doubling time for quantitative characterization of tumor growth rate. Cancer Research. 2007;67(8):3970–3975."
+        doi: 10.1158/0008-5472.CAN-06-3822
+      - group: Mathematical tumor growth models
+        title: Classical Mathematical Models for Description and Prediction of Experimental Tumor Growth
+        reference: "Benzekry S, Lamont C, Beheshti A, et al. Classical mathematical models for description and prediction of experimental tumor growth. PLOS Computational Biology. 2014;10(8):e1003800."
+        doi: 10.1371/journal.pcbi.1003800
+      - group: Gompertz growth law
+        title: Dynamics of Tumor Growth
+        reference: "Laird AK. Dynamics of tumor growth. British Journal of Cancer. 1964;18(3):490–502."
+        doi: 10.1038/bjc.1964.55
+      - group: Example dataset
+        title: PROTEAS Longitudinal Brain Metastases MRI Dataset (CC BY 4.0)
+        reference: "Flouri D, Papanikas CP, Manikis GC, et al. A longitudinal MRI dataset of brain metastases with tumor segmentations, clinical & radiomics data. Scientific Data. 2025; doi:10.1038/s41597-025-06131-0 (Zenodo release doi:10.5281/zenodo.23171182)."
+        doi: 10.1038/s41597-025-06131-0
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix

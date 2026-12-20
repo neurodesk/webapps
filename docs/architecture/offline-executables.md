@@ -34,6 +34,7 @@ Paths in this table are relative to the repository root. Existing implementation
 | `r2star-iron` | No separate command line | R2* & Iron runs through the browser analysis workspace and its automation contract. |
 | `pc-flow` | No separate command line | PC-MRI Flow Quantification runs through the browser analysis workspace and its automation contract. |
 | `cardiac-cine` | No separate command line | Cardiac Cine runs through the browser analysis workspace and its automation contract. |
+| `tumor-kinetics` | No separate command line | Tumor Kinetics runs through the browser analysis workspace and its automation contract. |
 | `cest-mri` | No separate command line | CEST-MRI runs through the browser analysis workspace and its automation contract. |
 | `lung-ct-densitometry` | No separate command line | Lung CT Densitometry runs through the browser analysis workspace and its automation contract. |
 | `cartilage-t1rho` | No separate command line | Cartilage T1rho runs through the browser analysis workspace and its automation contract. |

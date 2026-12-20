@@ -2001,6 +2001,24 @@ try {
     await page.locator('#taskSection > summary').tap();
     await expect(page.locator('#heartRateBpm')).toHaveValue('72');
   });
+  await check('tumor-kinetics', async (page) => {
+    await expect(page.locator('#statusText')).toHaveText('Drag and drop files', { timeout: 60000 });
+    await expect(page.locator('#technicalLog')).toHaveClass(/collapsed/);
+    await expect(page.locator('#runButton')).toBeDisabled();
+    const advanced = page.locator('#advancedSettings > summary');
+    await expect(page.locator('#minMeasurableMm')).toBeHidden();
+    await advanced.tap();
+    await page.locator('#minMeasurableMm').fill('5');
+    await advanced.tap();
+    await expect(page.locator('#minMeasurableMm')).toBeHidden();
+    await advanced.tap();
+    await expect(page.locator('#minMeasurableMm')).toHaveValue('5');
+    await page.locator('#timepoints').fill('0, 30, 60');
+    await page.locator('#taskSection > summary').tap();
+    await expect(page.locator('#timepoints')).toBeHidden();
+    await page.locator('#taskSection > summary').tap();
+    await expect(page.locator('#timepoints')).toHaveValue('0, 30, 60');
+  });
 } finally { await browser.close(); await site.close(); }
 if (failures.length) throw new Error(failures.join('\n'));
 requireChecked(checked, selection, 'Interface workflows');
