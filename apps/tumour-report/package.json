@@ -1,6 +1,6 @@
 {
   "name": "tumour-report",
-  "version": "0.2.20261219",
+  "version": "0.2.20261220",
   "private": true,
   "type": "module",
   "scripts": {

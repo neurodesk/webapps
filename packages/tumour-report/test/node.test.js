@@ -318,4 +318,30 @@ test('bin/tumour-report.js enforces strict CLI validation per subcommand', async
     const res = runBin(args, cleanEnv);
     assert.notEqual(res.status, 0, `Expected failure for args: ${args.join(' ')}`);
   }
+
+  // --report JSON must include every emitted artifact role with exact existing paths (scanner contract).
+  const work = await mkdtemp(join(tmpdir(), 'tumour-report-cli-report-'));
+  try {
+    const synth = makeSyntheticVolume();
+    const t1cPath = join(work, 'input.nii.gz');
+    const maskPath = join(work, 'mask.nii');
+    const outDir = join(work, 'out');
+    const reportPath = join(work, 'webapp-report.json');
+    await writeFile(t1cPath, gzipSync(synth.t1c));
+    await writeFile(maskPath, synth.mask);
+    const res = runBin(
+      [t1cPath, outDir, '--mask', maskPath, '--skull-stripped', '--no-mni', '--offline', '--report', reportPath],
+      cleanEnv,
+    );
+    assert.equal(res.status, 0, res.stderr);
+    const rep = JSON.parse(await readFile(reportPath, 'utf8'));
+    assert.equal(rep.app, 'tumour-report');
+    const byRole = new Map(rep.artifacts.map((a) => [a.role, a.path]));
+    for (const role of ['tumourMask', 'brainMask', 'reportJson', 'lesionsTsv', 'summaryTsv']) {
+      assert.ok(byRole.has(role), `Missing artifact role '${role}' in --report JSON: ${JSON.stringify(rep.artifacts)}`);
+      await access(byRole.get(role));
+    }
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
 });
