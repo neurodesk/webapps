@@ -1,9 +1,14 @@
 {
   "name": "@neurodesk/frap-kinetics",
-  "version": "0.1.0",
-  "private": true,
+  "version": "0.1.20261220",
   "type": "module",
   "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "frap-kinetics": "./bin/frap-kinetics.js"
+  },
   "exports": {
     ".": "./src/index.js",
     "./bessel": "./src/bessel.js",
@@ -12,8 +17,16 @@
     "./normalize": "./src/normalize.js",
     "./models": "./src/models.js"
   },
+  "files": [
+    "bin",
+    "src",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
   "scripts": {
     "test": "node --test test/*.test.mjs",
+    "test:cli": "node validation/cli-check.mjs",
     "lint": "node ../../scripts/lint.mjs --workspace"
   }
 }

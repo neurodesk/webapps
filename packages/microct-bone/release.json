@@ -1,0 +1,35 @@
+{
+  "repository": "neurodesk/webapps",
+  "tagPrefix": "microct-bone-v",
+  "displayName": "Micro-CT Bone",
+  "app": "microct-bone",
+  "bundleModels": false,
+  "usesModels": false,
+  "run": "bone_3d.nii.gz results --analysis-mode trabecular --threshold-mode auto",
+  "readme": {
+    "run": "3D Micro-CT trabecular and cortical bone morphometry",
+    "notes": [
+      "Give a 3D Micro-CT NIfTI volume (and optional --mask VOI) and an output directory.",
+      "Supports trabecular (BV/TV, Tb.Th, Tb.Sp, Conn.D) and cortical (Ct.Th, Ct.Ar, Tt.Ar, J) modes.",
+      "No network connection is required. Input is NIfTI only."
+    ]
+  },
+  "validation": "validation/cli-check.mjs",
+  "targets": {
+    "linux-x64": {
+      "label": "Linux x64",
+      "archive": "tar.gz",
+      "executable": "microct-bone"
+    },
+    "windows-x64": {
+      "label": "Windows x64",
+      "archive": "zip",
+      "executable": "microct-bone.exe"
+    },
+    "macos-arm64": {
+      "label": "macOS Apple silicon",
+      "archive": "pkg",
+      "executable": "microct-bone"
+    }
+  }
+}

@@ -135,8 +135,6 @@
   "network-explorer": "Network Explorer runs through the browser table workspace and its automation contract",
   "synthetic-data": "Synthetic Data Generator runs through the browser table workspace and its automation contract",
   "histo2mri": "the browser engine is @neurodesk/histo2mri, histo2mri v0.2.0 ported to Rust and compiled to WebAssembly (exes/histo2mri), which registers a section in Web Workers; the app also writes the histo2mri register command for one section, and the standalone tool is the histo2mri Neurodesk container (neurocontainers recipe histo2mri), whose histo2mri and cleanslide command lines are the reference the engine is checked against; no separate CLI of the browser engine is packaged",
-  "pet-kinetics": "PET Kinetics runs through the browser analysis workspace and its automation contract",
-  "microct-bone": "Micro-CT Bone runs through the browser analysis workspace and its automation contract",
   "eeg-explorer": "EEG Explorer runs through the browser EEG workspace and its automation contract",
   "omop-inspector": "OMOP CDM Inspector runs through the browser OMOP workspace and its automation contract",
   "omop-dqd": "OMOP Data Quality runs through the browser OMOP workspace and its automation contract",
@@ -174,9 +172,5 @@
   "omop-synthetic-eval": "Synthetic OMOP Evaluator runs through the browser OMOP workspace and its automation contract",
   "omop-strategus-studio": "Strategus Study Studio runs through the browser OMOP workspace and its automation contract",
   "omop-sketch": "OmopSketch Readiness runs through the browser OMOP workspace and its automation contract",
-  "tumor-kinetics": "Tumor Kinetics runs through the browser analysis workspace and its automation contract",
-  "frap-kinetics": "FRAP Kinetics runs through the browser FRAP workspace and its automation contract",
-  "flim-phasor": "FLIM Phasor runs through the browser FLIM phasor workspace and its automation contract",
-  "emg-explorer": "EMG Explorer runs through the browser sEMG workspace and its automation contract",
   "videpe": "VIDEPE runs through the browser EEG/neuroimaging viewer workspace and its automation contract"
 }

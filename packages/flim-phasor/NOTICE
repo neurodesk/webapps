@@ -1,0 +1,5 @@
+@neurodesk/flim-phasor — FLIM harmonic phasor transform, IRF calibration, lifetimes, FRET mapping, and cursor back-projection
+Copyright (c) Neurodesk contributors
+Licensed under the MIT License (see LICENSE).
+
+The portable executable bundle embeds the Node.js runtime (MIT License, https://nodejs.org/).

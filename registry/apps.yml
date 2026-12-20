@@ -5806,7 +5806,7 @@ apps:
       toolchains: [node]
       shared_runtime: false
       browser_test: true
-      release: false
+      release: true
   - id: dce-mri
     path: dce-mri
     catalog: neuro
@@ -5884,7 +5884,7 @@ apps:
       toolchains: [node]
       shared_runtime: false
       browser_test: true
-      release: false
+      release: true
   - id: ivim-dki
     path: ivim-dki
     catalog: neuro
@@ -7228,7 +7228,7 @@ apps:
       toolchains: [node]
       shared_runtime: false
       browser_test: true
-      release: false
+      release: true
   - id: frap-kinetics
     path: frap-kinetics
     catalog: microscopy
@@ -7255,7 +7255,7 @@ apps:
       toolchains: [node]
       shared_runtime: false
       browser_test: true
-      release: false
+      release: true
   - id: flim-phasor
     path: flim-phasor
     catalog: microscopy
@@ -7282,7 +7282,7 @@ apps:
       toolchains: [node]
       shared_runtime: false
       browser_test: true
-      release: false
+      release: true
   - id: emg-explorer
     path: emg-explorer
     catalog: msk
@@ -7309,7 +7309,7 @@ apps:
       toolchains: [node]
       shared_runtime: false
       browser_test: true
-      release: false
+      release: true
   - id: videpe
     path: videpe
     catalog: neuro

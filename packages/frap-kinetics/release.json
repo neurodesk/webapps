@@ -1,0 +1,35 @@
+{
+  "repository": "neurodesk/webapps",
+  "tagPrefix": "frap-kinetics-v",
+  "displayName": "FRAP Kinetics",
+  "app": "frap-kinetics",
+  "bundleModels": false,
+  "usesModels": false,
+  "run": "frap_curve.csv -o results --normalization double --bleach-radius-um 2.5",
+  "readme": {
+    "run": "FRAP recovery normalization, single/double-exponential and Soumpasis diffusion modeling, and 2D+T movie ROI extraction",
+    "notes": [
+      "Accepts 2D+T greyscale TIFF / OME-TIFF stacks (plus optional 2D --roi-mask TIFF) and CSV/TSV recovery curves.",
+      "Run `frap-kinetics --help` for full normalization, ROI, drift correction, and model options.",
+      "No network connection is required."
+    ]
+  },
+  "validation": "validation/cli-check.mjs",
+  "targets": {
+    "linux-x64": {
+      "label": "Linux x64",
+      "archive": "tar.gz",
+      "executable": "frap-kinetics"
+    },
+    "windows-x64": {
+      "label": "Windows x64",
+      "archive": "zip",
+      "executable": "frap-kinetics.exe"
+    },
+    "macos-arm64": {
+      "label": "macOS Apple silicon",
+      "archive": "pkg",
+      "executable": "frap-kinetics"
+    }
+  }
+}
