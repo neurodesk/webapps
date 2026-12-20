@@ -262,7 +262,7 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
   const focus=focusMode();
   const pairs = sharedCell(send);
   const paths=liveSupport(player,openPractice);
-  const lecture = seminar(send, joinField);
+  const lecture = seminar(send, joinField, () => tools.slideActions());
   const staff=staffTools(send);
   const share=studentShare(send);
   const client = roomClient({ firstCommit(id,stage){
@@ -652,6 +652,7 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
     lecture.update(s, id);
     if(s.host)staff.update(s,id);
     tools.update(s,id);
+    if (s.host) lecture.refreshSlides();
     paths.update(s,task);
     if(follow){
       if($('live').hidden&&canFollow())view('live');

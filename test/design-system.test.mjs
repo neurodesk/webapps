@@ -385,6 +385,8 @@ test(`the status bar starts with "${IDLE_STATUS}"`, async () => {
   assert.match(css, /\.nd-plot-canvas-box\s*\{/);
   assert.match(css, /\.nd-report-presentation :is\(pre, p, li, \[data-info\]\)\s*\{\s*font-size: clamp/);
   assert.match(css, /\.nd-report-presentation \.nd-plot-canvas\s*\{[^}]*object-fit: contain/);
+  assert.match(css, /\.nd-presentation-layer > iframe\s*\{[^}]*height: 100%/);
+  assert.match(css, /\.nd-slide-navigation > button\.nd-btn\s*\{[^}]*min-height: 44px/);
   assert.match(css, /\.nd-sequence-block\s*\{/);
 });
 

@@ -121,6 +121,7 @@ test('Illustrated 20 · all diagrams, programs and results fit a presentation sc
       return errors;
     }, slides);
     expect(problems, width + ' × ' + height).toEqual([]);
+    await expect(page.locator('#slideNext, #slidePrevious')).toHaveCount(0);
   }
 });
 

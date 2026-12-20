@@ -1,5 +1,6 @@
 import {sessionGuide} from './connected-session.js';
 import { boardAt, stepTitle } from './lecture-run.js';
+import { slideActions } from './presenter.js';
 import {findings,controlPad} from './teaching-desk.js';
 import {starterPage,readyPage} from './deck.js';
 import {decisionPanel} from './lesson-flow.js';
@@ -204,7 +205,10 @@ export function classroomTools({ hosted, warmed, project,openPractice,player,awa
       link.focus();
       return;
     }
-    if(projected === true){project();launchWeek=lesson.week}
+    if (projected === true || projected === 'here' || projected === 'window') {
+      project(projected);
+      launchWeek = lesson.week;
+    }
     pending = structuredClone(lesson);
     view('live');
     startRoom(practice);
@@ -320,7 +324,7 @@ export function classroomTools({ hosted, warmed, project,openPractice,player,awa
     resources.replaceChildren();
     if(launchWeek){
       const pack=kits(launchWeek,'live-');
-      resources.append(pack,note('Use the projector window for the class. This pack is on your private dashboard.'));
+      resources.append(pack,note('Share only the slides. This pack stays on your private dashboard.'));
       $('desk').open=true;
     }
     $('supportDesk').before(resources,twin.panel);
@@ -574,6 +578,7 @@ export function classroomTools({ hosted, warmed, project,openPractice,player,awa
     clear,
     suspend:guide.suspend,
     refreshCommands:()=>touch?.refreshCommands(),
+    slideActions: () => slideActions(state, plan, cursor, !!waiting || campaign.sealing()),
     refreshOffer:campaign.refreshOffer,
     init: book.init,
     teach: book.teach,

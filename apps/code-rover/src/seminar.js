@@ -14,6 +14,8 @@ import { missions } from './missions.js';
 import { contests, prompts } from '../live/seminar.js';
 import {lecturePaper,publicSlide,hasBoard} from './deck.js';
 import { boardContent, boardControls } from './lesson-board.js';
+import { moveSlide, presenterBar, presenterLink, presentHere } from './presenter.js';
+import { slideKeys, slideSwipes } from './slide-navigation.js';
 import { fieldwork } from './fieldwork.js';
 import { traceCard } from './study-bank.js';
 import { $, action, node, group, box, status, codeBlock, note, field } from './study-tools.js';
@@ -116,8 +118,8 @@ export function insights(stats, week, intervene) {
   return panel;
 }
 
-// Independent, one-way projection. A new random channel is issued per
-// display and is never a classroom credential. No participant socket.
+// One-way projection. Teach may pair a second, independent slide clicker.
+// Neither channel is a classroom credential. No participant socket.
 import {validFrame} from './simulation-ui.js';
 import { classroomCheck } from './venue.js';
 export function lessonWeek(s) {
@@ -148,17 +150,20 @@ export function projection(s, room) {
   }
   return out;
 }
-export function projectorPage(token) {
+export function projectorPage(fragment) {
   history.replaceState(null, '', location.pathname + '?display=1');
+  const [token, key] = fragment.split('.');
   const channel = new BroadcastChannel('rover-display-' + token);
   const root = node('div', '', 'rover-lab rover-block');
   const screen = node('main', '', 'nd-viewer-report nd-report-flow');
   screen.append(root);
+  const presenter = key ? presenterBar(key, screen) : null;
   document.body.replaceChildren(screen);
   document.title = 'ENGG1001 · Classroom display';
   let city,cityInfo,expiry, previous, step, frame, game, headerText, publicNotes, voyage, replay, wide=false;
   let joinImage, joinRoom, magnification=100;
   function blank() {
+    presenter?.update(null);
     voyage=null;
     previous = replay = null;
     joinRoom = joinImage = null;
@@ -194,9 +199,12 @@ export function projectorPage(token) {
     }
     previous = signature;
     const now = s.campaign?.id ?? s.voyage?.id ?? s.colony?.step ?? s.segment?.id;
-    if (step !== now || frame !== s.segment?.frame) screen.scrollTop = 0;
+    if (step !== now || frame !== s.segment?.frame) {
+      screen.scrollTop = 0;
+      window.scrollTo(0, 0);
+    }
     frame = s.segment?.frame;
-    const prior = now === step && s.campaign?.kind === 'rescue' && root.querySelector('details');
+    const prior = now === step && s.campaign?.kind === 'rescue' && root.querySelector('details:not([data-display])');
     const focused = prior && prior.contains(document.activeElement);
     step = now;
     const questions=s.questions.map(q=>node('div','▲ '+q.votes+' · '+q.text,'rover-choice'));
@@ -243,10 +251,15 @@ export function projectorPage(token) {
     }
     const header = node('div', '', 'rover-header');
     const illustrated = s.segment && hasBoard(s.segment);
-    headerText=node('span',tally,illustrated?'rover-meter':'rover-goal');
+    headerText=node('span',tally,illustrated || presenter ? 'rover-meter' : 'rover-goal');
     header.append(node('strong', 'ENGG1001 · ' + (s.practiceRoom ? 'Rehearsal · ' : '') + 'Room ' + s.room, 'rover-title'),
-      headerText,
-      action('fullScreen', 'Full screen', () => {if(document.fullscreenElement)document.exitFullscreen?.();else document.documentElement.requestFullscreen?.().catch(()=>{});}));
+      headerText);
+    const tools = presenter ? node('details') : header;
+    if (presenter) {
+      tools.append(node('summary', 'Display options'));
+      header.append(tools);
+    }
+    tools.append(action('fullScreen', 'Full screen', () => {if(document.fullscreenElement)document.exitFullscreen?.();else document.documentElement.requestFullscreen?.().catch(()=>{});}));
     const grid = node('div', '', 'rover-grid');
     const body = node('div', '', 'rover-stack');
     const join = box(joinImage, node('strong', location.host + ' → Join class'), node('strong', s.room, 'rover-title'));
@@ -259,13 +272,13 @@ export function projectorPage(token) {
       mode.setAttribute('aria-pressed',String(wide));
     };
     const mode=action('bigStage','Presentation mode',()=>{wide=!wide;applyWide()});
-    header.append(mode,action('cinema','Lecture theatre',()=>{
+    tools.append(mode,action('cinema','Lecture theatre',()=>{
       wide=true;applyWide();
       document.documentElement.requestFullscreen?.().catch(()=>{});
     }));
     // Scale only the public content. The join code and reset control stay within reach.
     const resize=percent=>{magnification=Number(percent);body.style.zoom=magnification/100};
-    header.append(field('displaySize','Display size',[100,125,150,175].map(n=>[n,n+'%']),magnification,resize));
+    tools.append(field('displaySize','Display size',[100,125,150,175].map(n=>[n,n+'%']),magnification,resize));
     resize(magnification);
     grid.append(body, join);
     applyWide();
@@ -300,8 +313,8 @@ export function projectorPage(token) {
     publicNotes=node('div','','rover-stack');
     publicNotes.append(...questions);
     body.append(publicNotes);
-    const focusId=['fullScreen','cinema','displaySize'].includes(document.activeElement?.id)?document.activeElement.id:'bigStage';
-    const restore=root.contains(document.activeElement)&&document.activeElement.id===focusId;
+    const focusId = document.activeElement?.id;
+    const restore = ['fullScreen', 'cinema', 'displaySize', 'bigStage', 'displaySettings'].includes(focusId);
     if(s.campaign?.kind==='demo'){
       const code=body.querySelector('[data-demo]');
       if(code){
@@ -316,7 +329,12 @@ export function projectorPage(token) {
         code.before(viewer);
       }
     }
-    root.replaceChildren(header, grid);
+    if (presenter) {
+      tools.open = !!presenter.header.querySelector('details[open]');
+      tools.firstChild.id = 'displaySettings';
+      root.replaceChildren(grid);
+      presenter.update(s, ...header.children);
+    } else root.replaceChildren(header, grid);
     if(restore)$(focusId).focus({preventScroll:true});
     if (prior?.open && !s.hold) {
       const details = body.querySelector('details');
@@ -325,11 +343,25 @@ export function projectorPage(token) {
     }
   };
   channel.postMessage('ready');
-  window.addEventListener('pagehide', () => {channel.postMessage('closed');channel.close();},{once:true});
+  window.addEventListener('pagehide', () => {
+    presenter?.close();
+    channel.postMessage('closed');
+    channel.close();
+  }, { once: true });
 }
 
-export function seminar(send, joinField) {
+export function seminar(send, joinField, actions) {
   let state, channel, timer, room, slideKey, wallKey, deskKey;
+  let clicker, layer;
+  const controls = () => !suspended && state?.host ? actions() : null;
+  const move = direction => moveSlide(controls(), direction);
+  const surface = $('currentSlide');
+  slideSwipes(surface, () => controls()?.view, move);
+  document.addEventListener('keydown', event => {
+    if (!state?.host || layer || $('live').hidden || $('arena').inert) return;
+    if (event.target === document.body || surface.contains(event.target) ||
+        ['presentFigure', 'presentNext', 'advancePlan'].includes(event.target.id)) slideKeys(event, move);
+  });
   let displayReady = false;
   const device = classroomCheck(signal => {
     // Open synchronously during the click. A channel alone is no evidence
@@ -387,6 +419,7 @@ export function seminar(send, joinField) {
   }
   function suspend() {
     suspended = true;
+    clicker?.refresh();
     device.clear();
     questionError();
     channel?.postMessage(null);
@@ -399,18 +432,28 @@ export function seminar(send, joinField) {
     projectRace($('campaignStage').querySelector('[data-race-replay]')?.raceFrame?.());
     projectFrame($('campaignStage').querySelector('[data-world-replay]')?.currentFrame?.());
   }
-  function revoke() {
+  function revoke(cover = false) {
     clearInterval(timer);
     clearTimeout(readyTimer);projectorNote.textContent='';
     channel?.postMessage(null);
     channel?.close();
     channel = null;
+    clicker?.close();
+    clicker = null;
+    // Expiry or a host takeover must never reveal a private dashboard to an audience.
+    if (layer && cover === true) {
+      layer.querySelector('iframe')?.replaceWith(node('strong', 'Presentation stopped.', 'rover-title'));
+    } else {
+      layer?.remove();
+      layer = null;
+    }
     displayReady = false;
     if ($('closeDisplay')) $('closeDisplay').hidden = true;
   }
-  function display() {
+  function display(mode) {
     revoke();
     const token = crypto.randomUUID();
+    if (mode === 'here' || mode === 'window') clicker = presenterLink(controls);
     channel = new BroadcastChannel('rover-display-' + token);
     projectorNote.textContent='Waiting for the projector…';
     readyTimer=setTimeout(()=>{projectorNote.textContent='No projector detected. Allow pop-ups and use Open projector window.'},7000);
@@ -418,21 +461,47 @@ export function seminar(send, joinField) {
     channel.onmessage = ({data}) => {
       if (channel !== link) return;
       if (data === 'closed') {
-        revoke();
+        revoke(!!state?.host);
         projectorNote.textContent = 'Display closed. Check again to reopen it.';
       } else if (data === 'ready') {
         displayReady = true;
         clearTimeout(readyTimer);
         projectorNote.textContent = 'Projector connected';
         publish();
+        clicker?.refresh();
         syncReplay();
       }
     };
-    window.open(location.pathname + '?display=1#' + token, '_blank', 'noopener,noreferrer');
-    timer = setInterval(publish, 3000);
+    const url = location.pathname + '?display=1#' + token + (clicker ? '.' + clicker.key : '');
+    if (mode === 'here') {
+      layer = presentHere(url, () => {
+        revoke();
+        $('showSlides')?.focus();
+      });
+    } else window.open(url, '_blank', 'noopener,noreferrer');
+    timer = setInterval(() => {
+      publish();
+      clicker?.refresh();
+    }, 3000);
     if($('closeDisplay'))$('closeDisplay').hidden = false;
   }
-  window.addEventListener('pagehide', revoke);
+  // Remember only the display preference for this room, never either channel key.
+  window.addEventListener('pagehide', () => {
+    if (layer && state?.host) {
+      try { sessionStorage.setItem('engg1001:slides', String(state.expires)); } catch { /* optional */ }
+    }
+    revoke();
+  });
+  function restoreSlides(s) {
+    try {
+      if (sessionStorage.getItem('engg1001:slides') !== String(s.expires)) return;
+      sessionStorage.removeItem('engg1001:slides');
+    } catch { return; }
+    display('here');
+  }
+  window.addEventListener('pageshow', event => {
+    if (event.persisted && state?.host) restoreSlides(state);
+  });
   const present = (part, week = Number($('liveWeek').value)) =>
     send({ type: 'slide', part, week, step: state.segment?.id || 0 });
   function buildHost() {
@@ -445,7 +514,8 @@ export function seminar(send, joinField) {
     for (const w of contests) select.add(new Option('Week ' + w + ' · ' + fieldwork[w - 1].title, w));
     buttons.append(select, action('openField', 'Start optimisation challenge', () => present('field', Number(select.value))));
     buttons.id = 'slideControls';
-    $('teaching').replaceChildren(group(action('openDisplay', 'Open projector window', display), close),projectorNote,device.panel,
+    $('teaching').replaceChildren(group(action('showSlides', 'Present in this tab', () => display('here')),
+      action('openDisplay', 'Open projector window', () => display(controls() ? 'window' : undefined)), close),projectorNote,device.panel,
       buttons, note('Slides use Round mission below. During scored rounds the projector follows the vote and coding task.'));
   }
   function buildStudent() {
@@ -468,7 +538,10 @@ export function seminar(send, joinField) {
     suspended = false;
     room = id;
     if (!state) {
-      if (s.host) buildHost();
+      if (s.host) {
+        restoreSlides(s);
+        buildHost();
+      }
       else buildStudent();
     }
     if (pendingQuestion && s.me?.asked > (state?.me?.asked || 0)) {
@@ -564,10 +637,10 @@ export function seminar(send, joinField) {
   }
   function clear() {
     device.clear();
-    revoke();
+    revoke(!!state?.host);
     state = room = slideKey = wallKey = deskKey = pendingQuestion = null;
     for (const id of ['askField', 'questionWall', 'currentSlide', 'privateLesson', 'teaching']) $(id).replaceChildren();
     $('wallBox').open = false;
   }
-  return { update, clear, suspend, questionError, display };
+  return { update, clear, suspend, questionError, display, refreshSlides: () => clicker?.refresh() };
 }

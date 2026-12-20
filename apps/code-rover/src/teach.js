@@ -4,6 +4,7 @@ import { starterPage, firstFrame } from './deck.js';
 import { stages } from './festival.js';
 import { boardAt, gamePlan, isPresentation, isWeeklyLecture, lectureDurations, lecturePlan, stepTitle, teachingCue, teachingNotes } from './lecture-run.js';
 import { exploreBoard } from './lesson-board.js';
+import { slideKeys, slideSwipes } from './slide-navigation.js';
 import { promptsForWeek, materials } from './lesson-guide.js';
 import { classMaterials } from './lesson-pack.js';
 import { slide, slides } from './seminar.js';
@@ -55,8 +56,8 @@ function runningOrder(plan, label, practice, works) {
   const at = node('strong');
   const content = node('div', '', 'rover-stack');
   let index = 0;
-  const back = action('teachBack', 'Previous step', () => show(index - 1));
-  const next = action('teachNext', 'Next step', () => show(index + 1));
+  const back = action('teachBack', '← Previous step', () => show(index - 1));
+  const next = action('teachNext', 'Next step →', () => show(index + 1));
   let elapsed = 0;
   const buttons = plan.steps.map((id, i) => {
     const time = elapsed + '–' + (elapsed + lengths[i]) + ' min';
@@ -70,6 +71,7 @@ function runningOrder(plan, label, practice, works) {
     return button;
   });
   function show(i) {
+    const restore = content.contains(document.activeElement);
     index = i;
     for (const [k, b] of buttons.entries()) b.setAttribute('aria-pressed', String(i === k));
     back.disabled = i === 0;
@@ -77,12 +79,25 @@ function runningOrder(plan, label, practice, works) {
     at.textContent = 'Preview · ' + (i + 1) + ' of ' + buttons.length;
     content.replaceChildren(previewStep(plan, i, label));
     if (timed) content.append(...teachingCue(plan, i));
+    if (restore) preview.focus({ preventScroll: true });
   }
   at.setAttribute('aria-live', 'polite');
   list.append(node('strong', 'Running order · ' + elapsed + ' min'), ...buttons);
   const controls = node('div', '', 'rover-header');
   controls.append(at, group(back, next));
   preview.append(controls, content);
+  // In preview, walk through the example before changing steps.
+  function move(direction) {
+    const frame = content.querySelector(direction < 0 ? '#previewFigureBack' : '#previewFigureNext');
+    const target = frame && !frame.disabled ? frame : direction < 0 ? back : next;
+    if (target.disabled) return false;
+    const focus = list.contains(document.activeElement);
+    target.click();
+    if (focus) buttons[index].focus({ preventScroll: true });
+    return true;
+  }
+  grid.addEventListener('keydown', event => slideKeys(event, move));
+  slideSwipes(preview, () => content.querySelector('[data-lesson]') || content.firstChild, move);
   grid.append(list, preview);
   show(0);
   if (practice) {
@@ -181,6 +196,12 @@ export function teachWorkspace({ topics, label, configure, start, readWorks, rea
   const root = node('div', '', 'rover-stack');
   const selector = field('lectureWeek', 'Teaching week', topics, 1, (value) => configure(Number(value)));
   const overview = node('div', '', 'rover-stack');
+  const here = node('input');
+  here.type = 'checkbox';
+  here.id = 'presentHere';
+  here.checked = matchMedia('(max-width: 700px), (pointer: coarse)').matches;
+  const destination = node('label', '', 'nd-check');
+  destination.append(here, 'Present in this tab');
   const resources = node('div');
   const results = node('div', '', 'rover-stack');
   results.id = 'teachResults';
@@ -251,7 +272,7 @@ export function teachWorkspace({ topics, label, configure, start, readWorks, rea
     const live = action(
       practice ? 'rehearseLecture' : isPresentation(plan) ? 'presentFifty' : 'presentSaved',
       practice ? 'Open rehearsal room' : 'Start lecture · Week ' + week + ' · ' + lectureDurations(plan).reduce((a, b) => a + b) + ' min',
-      () => start(plan, practice),
+      () => start(plan, practice, here.checked ? 'here' : 'window'),
     );
     live.className = 'nd-btn nd-btn-primary';
     const regular = isWeeklyLecture(draft);
@@ -274,9 +295,15 @@ export function teachWorkspace({ topics, label, configure, start, readWorks, rea
     outline.append(runningOrder(plan, label, practice, readWorks), resources);
     overview.replaceChildren(header);
     if (!regular || source !== 'plan') overview.append(choice);
-    overview.append(live, note(practice
-      ? 'Rehearsal stays out of semester records.'
-      : 'Opens a room and a projector window. Keep this tab private.'), outline);
+    const hint = note('');
+    const describe = () => {
+      hint.textContent = practice ? 'Rehearsal stays out of semester records.' : here.checked
+        ? 'Show only the slides. Stop sharing before returning to your private desk.'
+        : 'Opens a separate projector window. Keep this tab private.';
+    };
+    here.onchange = describe;
+    describe();
+    overview.append(live, destination, hint, outline);
   }
   function refreshResults() {
     if (draft && mode === 'review') review(results, readRecords(), draft.week, extract, example, configure);

@@ -55,8 +55,13 @@ export function boardContent(seg) {
 
 export function boardControls(segment, prefix, move) {
   const { frame, part } = segment;
-  const back = action(prefix + 'Back', 'Previous frame', () => move(frame - 1));
-  const next = action(prefix + 'Next', frame < 0 ? 'Open second example' : forward[frame], () => move(frame + 1));
+  const back = action(prefix + 'Back', '← Previous frame', () => move(frame - 1));
+  const name = frame < 0 ? 'Open second example' : forward[frame];
+  const next = action(prefix + 'Next', name + (frame < lastFrame ? ' →' : ''), () => move(frame + 1));
+  if (prefix !== 'studyFigure') {
+    back.setAttribute('aria-keyshortcuts', 'ArrowLeft');
+    next.setAttribute('aria-keyshortcuts', 'ArrowRight');
+  }
   back.disabled = frame === firstFrame(part);
   next.disabled = frame === lastFrame;
   return group(back, next);

@@ -6,7 +6,17 @@ An ENGG1001 classroom practice lab built on the JupyterLite Pyodide kernel. Stud
 
 The [student course](https://engg1001.sciget.org/) opens on **Learn**. Choose a teaching week and start or continue the lesson. **Join class** accepts a room code. **Revise** starts a personalised session or resumes an unfinished practice paper. The **Activity library** keeps the projects, games and other practice available on demand.
 
-Lecturers can bookmark [Teach](https://engg1001.sciget.org/?teach=present&week=8) or use **More → Teach**. Choose the week, expand **Preview lecture** if desired and press **Start lecture**. Share only the separate projector window. Open **Lecturer tools** for authoring, rehearsals, reviews, backup and manual room controls.
+Lecturers can bookmark [Teach](https://engg1001.sciget.org/?teach=present&week=8) or use **More → Teach**. Choose the week, expand **Preview lecture** if desired and press **Start lecture**. Open **Lecturer tools** for authoring, rehearsals, reviews, backup and manual room controls.
+
+### Presenting slides
+
+**Present in this tab** is selected by default on phones and touch devices. Leave it selected to present on one screen. Clear it to open a separate projector window and keep the lecturer desk on your laptop. Start sharing once the slides appear. Stop sharing before selecting **Back to private desk**.
+
+* Tap **Next →**, swipe left across a slide or press **→**. Use **← Previous**, swipe right or press **←** to go back within the example. The class follows each confirmed change. Vertical swipes scroll.
+* **Next activity →** moves into the next part of the lecture. **Close check →** finishes collecting responses. **End demo →** closes the demonstration. A live check stays closed when you move on. Use **Preview lecture** to step back and forth across the whole plan without a room.
+* Open **Display options** for full screen, display size or presentation mode. Return to the private desk for code edits, games, branch choices and ending class. **Present in this tab** in the live room returns you to the current slide.
+
+The paired presenter sends the lecturer tab a direction, the time of the request and a single-use reference to the current frame. The lecturer tab rejects stale requests and runs the same controls as the desk. Student links and independent projector links cannot advance the class.
 
 All 14 weeks use the same 50-minute sequence by default.
 
@@ -25,7 +35,7 @@ The clock is a guide. The lecturer controls each transition. Under **Preview lec
 All 14 weeks include two worked examples in the standard 50-minute lecture. To try one without a live room, open [Teach → Present a lecture · Week 8](https://engg1001.sciget.org/?teach=present&week=8). If you have a custom weekly plan, choose **Weekly lecture** to preview the standard sequence. Your saved plan stays intact.
 
 1. Ask the class to predict the output. **Trace the example** highlights the relevant part of the diagram. **Reveal result** shows the output and reasoning. **Change one thing** highlights the edited line so students can make a fresh prediction. **Reveal comparison** explains the difference. **Previous frame** goes back.
-2. In a room, share only the separate projector window. Choose **Presentation mode** to make room for the diagram and code. The private lecturer screen controls the frame on student devices and the projector. Moving between frames keeps the activity and its timer in place. **Next activity** takes the class to the first check.
+2. In a room, share only the slides. Choose **Presentation mode** under **Display options** to make room for the diagram and code. Use the arrows on the presentation or the named frame controls on the private desk. Moving between frames keeps the activity and its timer in place. **Next activity** takes the class to the first check.
 3. On the tablet remote, **Next example frame** steps through the illustration. The remote offers the next planned activity after the last frame. To skip ahead, use the lecturer screen.
 4. In **Code along**, expand **Try another input** to load either version of a worked example. Try it locally, then choose **Publish now** when you want students to see it. Loading a version turns off publishing while typing.
 5. **Worked example** starts by tracing the first check. Choose **Open second example** for a new application. Collect the exit ticket after pair practice. The optional game sequence inserts a challenge, a second check and handwritten practice before the ticket. The **Lecturer notes · private** sections in the preview and private desk include questions, teaching suggestions and answers.
@@ -40,7 +50,7 @@ Students can revisit both examples in [Interactive slides · Week 8](https://eng
 
 Choose **More → Teach** and expand **Lecturer tools**. The teaching week applies to all four views. You can open the lesson, preview its steps and try a local simulation without creating a room. The following links open Week 8.
 
-1. [Present a lecture](https://engg1001.sciget.org/?teach=present&week=8). Choose a week, expand **Preview lecture** and select a step. If you have a saved plan, you can switch to the standard 50-minute lecture without replacing it. Click **Start lecture** to open a room and a separate projector window. Allow the pop-up and share only that window. Students scan the QR code or choose **Join class**. Use **Next activity** on your private screen to move on when the class is ready.
+1. [Present a lecture](https://engg1001.sciget.org/?teach=present&week=8). Choose a week, expand **Preview lecture** and select a step. If you have a saved plan, you can switch to the standard 50-minute lecture without replacing it. Choose **Present in this tab** or allow the separate window, then click **Start lecture**. Students scan the QR code or choose **Join class**. Use **Next activity** to move on when the class is ready.
 2. [Prepare a lecture](https://engg1001.sciget.org/?teach=prepare&week=8). Edit the briefing, starting Python or polls and reorder steps. **Interactive presentation builder** adds slides, runnable examples, polls and games. Changes save to this browser. **Replace this plan** asks before replacing saved content. Export a semester backup before moving to another computer.
 3. [Rehearse](https://engg1001.sciget.org/?teach=rehearse&week=8). **Simulate 30 students** runs locally with synthetic answers and a temporary drop in attendance. **Open rehearsal room** lets volunteers try your selected sequence with a projector. Rehearsal rooms stay out of semester results and automatic after-class schedules. Voluntary student practice and exports can still remain on a device.
 4. [Review a lecture](https://engg1001.sciget.org/?teach=review&week=8). Select a class on the lecturer’s device. Each completed check needs at least three replies. The latest attempt at each task appears once per class, with the lowest proportion correct first. Download private notes, or expand **Follow-up tutorial and revision** for student sheets and a separate lecturer guide. **Semester analytics and backup** holds the full history and backup tools.
