@@ -1,6 +1,5 @@
 import { node, action, box, group, note, status, codeBlock } from './study-tools.js';
 import { traceCard, writing } from './study-bank.js';
-import { infer, topics } from './inference.js';
 
 // Local nearest-neighbour classifier. Normalise isolated ink columns to a
 // common grid. Training examples are generated locally from available fonts.
@@ -108,7 +107,7 @@ export function photoPractice(panel, w, version) {
   const area = box(),
     msg = status('photoStatus'),
     opt = node('input'),
-    label = node('label', 'Allow local digit recognition and topic suggestions for this sheet ');
+    label = node('label', 'Allow local digit recognition for this sheet ');
   opt.type = 'checkbox';
   opt.id = 'photoConsent';
   label.prepend(opt);
@@ -117,7 +116,7 @@ export function photoPractice(panel, w, version) {
   answer.setAttribute('aria-label', 'What you wrote as output');
   const self = node('textarea', '', 'rover-notes');
   self.rows = 4;
-  self.setAttribute('aria-label', 'Your reasoning or code question');
+  self.setAttribute('aria-label', 'Your working notes');
   const feedback = status('photoFeedback');
   let rect,
     serial = 0;
@@ -222,7 +221,7 @@ export function photoPractice(panel, w, version) {
     msg,
     note('Check or type your output'),
     answer,
-    note('Describe a line you are unsure about. This is never run.'),
+    note('Working notes · cleared when you leave this exercise.'),
     self,
     action('comparePhoto', 'Compare with the guide', () => {
       if (!answer.value.trim()) {
@@ -242,17 +241,6 @@ export function photoPractice(panel, w, version) {
         ...task.marks.map((text) => note('□ ' + text)),
         codeBlock(task.code),
       );
-      if (opt.checked && self.value.trim()) {
-        const i = infer(self.value);
-        feedback.prepend(
-          node(
-            'p',
-            i < 0
-              ? 'No clear topic match. Try the checklist.'
-              : 'Possible topic · ' + topics[i][0] + '. ' + topics[i][2] + ' ' + topics[i][3],
-          ),
-        );
-      }
     }),
     feedback,
   );

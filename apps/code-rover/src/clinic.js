@@ -1,48 +1,5 @@
 import { $, node, codeBlock, note, action, disclose } from './study-tools.js';
-import { topics, classify, infer } from './inference.js';
-
-export function hintTutor() {
-  const input = node('input');
-  input.id = 'hintQuery';
-  input.maxLength = 250;
-  input.placeholder = 'Why do both lists change?';
-  input.setAttribute('aria-label', 'Ask about a Python concept');
-  const output = node('div', '', 'rover-stack');
-  output.setAttribute('aria-live', 'polite');
-  function ask() {
-    const i = infer(input.value);
-    if (i < 0) {
-      output.replaceChildren(
-        note('I could not match that confidently. Try the error name or one topic such as indexing or scope.'),
-      );
-      return;
-    }
-    const [title, , question, hint] = topics[i];
-    output.replaceChildren(
-      node('strong', 'Possible topic · ' + title),
-      node('span', question),
-      disclose('Another clue', node('p', hint)),
-    );
-  }
-  input.onkeydown = (e) => {
-    if (e.key === 'Enter') ask();
-  };
-  const details = disclose(
-    'Ask the local AI tutor',
-    note(
-      'This small classifier chooses a hint from your question. It can be wrong. It runs on this device and never reads your code.',
-    ),
-    input,
-    action('askHint', 'Find a hint', ask),
-    output,
-  );
-  $('localTutor').replaceChildren(details);
-  return () => {
-    details.open = false;
-    input.value = '';
-    output.replaceChildren();
-  };
-}
+import { topics, classify } from './inference.js';
 
 const examples = [
   ['if ready', '    launch()', 'Block header → colon → indented body'],

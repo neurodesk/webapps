@@ -4,7 +4,6 @@ import {
   codeBlock,
   group,
   field,
-  disclose,
   note,
   node,
   status,
@@ -45,72 +44,7 @@ function range(id, label, n, fn) {
     fn,
   );
 }
-export function privateModel() {
-  const message = status('localExplanation'),
-    cancel = action('cancelLocal', 'Cancel', reset);
-  let token = 0,
-    active = null;
-  function reset() {
-    token++;
-    active?.destroy();
-    active = null;
-    run.disabled = false;
-    cancel.hidden = true;
-    message.textContent = '';
-  }
-  const run = action('explainLocal', 'Explain on this device', async () => {
-    reset();
-    const id = token;
-    run.disabled = true;
-    cancel.hidden = false;
-    message.textContent = 'Checking for an installed model…';
-    try {
-      const model = globalThis.LanguageModel;
-      if (!model || (await model.availability()) !== 'available') throw Error();
-      if (token !== id) return;
-      const session = await model.create();
-      if (token !== id) {
-        session.destroy();
-        return;
-      }
-      active = session;
-      const reply = await session.prompt(
-        'Explain this Python rule to a beginning engineer in two plain sentences. Ask one guiding question. Do not give code. ' +
-          run.dataset.cue,
-      );
-      if (token === id)
-        message.textContent =
-          'On-device AI · check this explanation against Python. ' + String(reply).slice(0, 900);
-    } catch {
-      if (token === id)
-        message.textContent =
-          'No ready local model. Pip’s course explanation still works offline. ' + run.dataset.cue;
-    } finally {
-      if (token === id) {
-        active?.destroy();
-        active = null;
-        run.disabled = false;
-        cancel.hidden = true;
-      }
-    }
-  });
-  cancel.hidden = true;
-  return {
-    clear: reset,
-    forCue(cue) {
-      reset();
-      run.dataset.cue = cue;
-      return disclose(
-        'Optional local AI',
-        note(
-          'Uses an already installed browser model. Only a course rule is supplied. No student code, notes or chat. Generated explanations may be wrong.',
-        ),
-        group(run, cancel),
-        message,
-      );
-    },
-  };
-}
+
 export function clinic(panel, { player, week: w, execute, stop, open }) {
   const data = player.data,
     row = () => (data['lens-' + w] ??= {}),
@@ -118,7 +52,6 @@ export function clinic(panel, { player, week: w, execute, stop, open }) {
   const existing = data['lens-' + w],
     prior = existing?.mistake,
     queue = notebookQueue(data);
-  const ai = privateModel();
   const boxTitle = node('h2', 'Repair lab · W' + w + ' · ' + topic(w)),
     practice = node('div', '', 'rover-stack');
   const route = node('div', '', 'rover-stack');
@@ -176,7 +109,6 @@ export function clinic(panel, { player, week: w, execute, stop, open }) {
   }
   function render(seed, draft) {
     stop();
-    ai.clear();
     const q = traceProblem(w, seed),
       result = status('replayMessage'),
       body = node('div', '', 'rover-stack'),
@@ -186,7 +118,6 @@ export function clinic(panel, { player, week: w, execute, stop, open }) {
         const input = digits('traceGuess' + j, 'Final value of ' + n);
         input.value = draft?.[2 + j] || '';
         input.oninput = () => {
-          ai.clear();
           body.replaceChildren();
           result.textContent = '';
           replayCells.forEach((td) => (td.textContent = ''));
@@ -276,7 +207,7 @@ export function clinic(panel, { player, week: w, execute, stop, open }) {
         i++;
       });
       step.click();
-      body.replaceChildren(group(step, style), explain, ai.forCue(q.why));
+      body.replaceChildren(group(step, style), explain);
       if (r.at < 0) {
         markDay();
         row().badges = (row().badges || 0) | 2;
@@ -289,10 +220,10 @@ export function clinic(panel, { player, week: w, execute, stop, open }) {
           if (!guess.value.trim()) return;
           const ok = String(foundation.values[2]) === guess.value.trim();
           reply.textContent = ok
-            ? 'Pip · That matches. Try the original step again.'
+            ? 'That matches. Try the original step again.'
             : ++turn === 1
-              ? 'Pip · What value does a hold before the next operation? ' + foundation.why
-              : 'Pip · Trace a = ' +
+              ? 'What value does a hold before the next operation? ' + foundation.why
+              : 'Trace a = ' +
                 foundation.values[0] +
                 ' and b = ' +
                 foundation.values[1] +
@@ -304,7 +235,7 @@ export function clinic(panel, { player, week: w, execute, stop, open }) {
         });
         body.append(
           box(
-            node('strong', 'Pip · repair the foundation'),
+            node('strong', 'Practise the prerequisite'),
             note(weekName(prereq) + ' · What does result hold here?'),
             codeBlock(foundation.code),
             guess,
@@ -450,7 +381,7 @@ export function clinic(panel, { player, week: w, execute, stop, open }) {
       : note('Predict before you run. Use a new paper to vary the inputs.'),
     group(
       action('saveRepairs', 'My mistake notebook · .ipynb', notebook),
-      action('repairPip', 'Ask Pip', () => open('mentor', w)),
+      action('repairPractice', 'Practise a trace', () => open('practice', w)),
     ),
     note(
       'Includes local drafts and mistake exercises. Check before sharing. ' +
@@ -460,5 +391,4 @@ export function clinic(panel, { player, week: w, execute, stop, open }) {
     practice,
     box(route),
   );
-  return () => ai.clear();
 }

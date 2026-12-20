@@ -85,7 +85,7 @@ const games =
     ' ',
   );
 const revision =
-  'revise mistakes after clinic papers mix confidence evidence debrief crossing traceLab cup assignment ai arena written weekly follow journey daily readiness marker mock paper revision transfer recap proof'.split(
+  'revise mistakes after clinic practice papers mix confidence evidence debrief crossing traceLab cup assignment ai arena written weekly follow journey daily readiness marker mock paper revision transfer recap proof'.split(
     ' ',
   );
 export function destination(mode) {

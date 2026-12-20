@@ -125,14 +125,17 @@ test('Photo digit recognition needs consent, uses editable output and sends no i
     .setInputFiles({ name: 'local.png', mimeType: 'image/png', buffer: Buffer.from(bytes, 'base64') });
   await expect(p.locator('#readInk')).toBeVisible();
   await expect(p.locator('#readInk')).toBeDisabled();
-  await p.locator('#photoConsent').check();
+  await p.getByLabel('Allow local digit recognition for this sheet').check();
+  await p.getByLabel('Your working notes').fill('Why do both lists change?');
   await click(p, 'readInk');
   await expect(p.locator('#photoValue')).toHaveValue('13');
   await p.locator('#photoValue').fill(traceCard(1, 3).answer);
   await click(p, 'comparePhoto');
   await expect(p.locator('#photoFeedback')).toContainText('Output matches');
+  await expect(p.locator('#photoFeedback')).not.toContainText('Possible topic');
   await click(p, 'forgetPhoto');
   await expect(p.locator('#photoConsent')).not.toBeChecked();
+  await expect(p.getByLabel('Your working notes')).toHaveValue('');
   await expect(p.locator('#photoValue')).toHaveValue('');
   expect(uploaded).toEqual([]);
 });

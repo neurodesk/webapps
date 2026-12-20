@@ -33,7 +33,7 @@ export function personalCoach({ week: w, player, open }) {
   function next() {
     const q = issue ? drill(issue.index, w, version) : traceCard(w, version + 1);
     const answer = node('input', '', 'rover-notes');
-    answer.setAttribute('aria-label', 'Coach prediction');
+    answer.setAttribute('aria-label', 'Your prediction');
     answer.placeholder = 'What will it print?';
     const result = status('coachResult');
     const hints = box();
@@ -81,7 +81,7 @@ export function personalCoach({ week: w, player, open }) {
   }
   next();
   return disclose(
-    'Practise with Pip · ' + intro,
+    'Prediction practice · ' + intro,
     note('Guided practice. Check your own program using Visualise in a mission.'),
     deck,
     group(

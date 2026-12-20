@@ -27,7 +27,7 @@ import { arcade } from './arcade.js';
 import { builder } from './builder.js';
 import { study } from './study.js';
 import { mars } from './mars.js';
-import { clinic, hintTutor } from './clinic.js';
+import { clinic } from './clinic.js';
 import { passport } from './passport.js';
 
 const $ = id => document.getElementById(id);
@@ -132,7 +132,6 @@ plain.onclick=()=>{
  if(on) sidebar(false);
 };
 const studyToggle=()=>plain;
-const clearTutor = hintTutor();
 const notebook = new Notebook();
 const replay = visualiser(run);
 const render = landscape($('landscape'));
@@ -321,7 +320,7 @@ function drawMap() {
   }));
 }
 
-$('pipHint').onclick=()=>$('hintButton').click();
+$('lessonHint').onclick=()=>$('hintButton').click();
 $('lessonDownload').onclick=()=>$('download').click();
 $('lessonAnswer').onclick=()=>$('answerButton').click();
 function writeCode(){
@@ -721,7 +720,6 @@ $('copyLink').onclick = async () => {
   }
 };
 const clearImport = portability(player, () => {
-  clearTutor();
   home.reset();
   launch.reset();
   flight.reset();
@@ -737,7 +735,6 @@ $('keep').onclick = () => { $('confirm').hidden = true; };
 $('erase').onclick = () => {
   attempt?.abort();
   live.stop();
-  clearTutor();
   player.clear();
   home.reset();
   launch.reset(true);

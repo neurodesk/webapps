@@ -51,7 +51,7 @@ try {
   await cold.click('#trySimulation');
   await expect(cold.locator('#simStatus')).toContainText('Target met',{timeout:95000});
   console.log('Offline simulator completed a cold Python dispatch.');
-  for(const mode of ['home','course','revise','campus','fieldwork','mistakes','memory','mentor','after','showcase','clinic','freight','studio','papers','book','proof','confidence','compare','play','track','datasets','story','graph','football','critter','crossing','library','circuit','drill','teach','evidence','debrief']){
+  for(const mode of ['home','course','revise','campus','fieldwork','mistakes','memory','practice','after','showcase','clinic','freight','studio','papers','book','proof','confidence','compare','play','track','datasets','story','graph','football','critter','crossing','library','circuit','drill','teach','evidence','debrief']){
     await cold.goto(url+'?today='+mode+'&week=8');
     await expect(cold.locator('#todayMode')).toHaveValue(mode);
     if(mode==='home')await expect(cold.locator('#dayChoices')).toBeVisible();
@@ -64,10 +64,10 @@ try {
     if(mode==='mistakes')await expect(cold.locator('#adaptiveBegin')).toBeVisible();
     if(mode==='after')await expect(cold.locator('#freshApplication')).toBeVisible();
     if(mode==='papers')await expect(cold.locator('#paperPhoto')).toHaveAttribute('capture','environment');
-    if(mode==='mentor'){
-      await cold.fill('#askLocal','Why do both lists change?');
-      await cold.press('#askLocal','Enter');
-      await expect(cold.locator('#pipTry')).toBeVisible();
+    if(mode==='practice'){
+      await cold.locator('[id^="trainPattern"]').first().click();
+      await expect(cold.locator('#patternGuess')).toBeVisible();
+      await expect(cold.locator('#askLocal, #localTutor')).toHaveCount(0);
     }
     if(mode==='proof'){
       await cold.click('#reviewCards > summary');

@@ -10,7 +10,12 @@ test('Living 15 · recurring mistakes, keyboard prediction and a guided trace on
     (k) => localStorage.setItem(k, JSON.stringify({ 'log-5': { issue3: 4 }, 'log-6': { issue3: 2 } })),
     progressKey,
   );
+  // A bookmarked practice session still works after removal of the question box.
   await p.goto('./?today=mentor&week=8');
+  await expect(p.locator('#todayMode')).toHaveValue('practice');
+  await expect(p.locator('#todayWeek')).toHaveValue('8');
+  await expect(p).toHaveURL(/today=practice&week=8/);
+  await expect(p.locator('#askLocal, #pipTry, #askPip')).toHaveCount(0);
   await p.locator('#trainPattern5').press('Enter');
   const lesson = p.locator('#patternGuess').locator('..');
   await expect(lesson).toContainText('readings = [2,');

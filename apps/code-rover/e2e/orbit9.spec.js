@@ -14,7 +14,7 @@ async function accessibility(p) {
   );
   expect(findings).toEqual([]);
 }
-test('paper rescue, first divergence, local explanations and editable NumPy answer survive a reload', async ({
+test('paper rescue, first divergence, written explanations and editable NumPy answer survive a reload', async ({
   page: p,
 }) => {
   test.setTimeout(120000);
@@ -25,7 +25,10 @@ test('paper rescue, first divergence, local explanations and editable NumPy answ
   await p.emulateMedia({ reducedMotion: 'reduce' });
   await p.addInitScript(
     ([v, k]) => {
-      Object.defineProperty(window, 'LanguageModel', { value: undefined, configurable: true });
+      window.modelReads = 0;
+      Object.defineProperty(window, 'LanguageModel', {
+        get() { window.modelReads++; return undefined; },
+      });
       if (!localStorage.getItem(k))
         localStorage.setItem(v, JSON.stringify({ 'week-8': { code: 'PRIVATE_NOTE' } }));
     },
@@ -42,21 +45,12 @@ test('paper rescue, first divergence, local explanations and editable NumPy answ
   await p.selectOption('#pipStyle', '2');
   await p.fill('#foundationGuess', '-1');
   await p.click('#answerFoundation');
-  await expect(p.locator('#foundationReply')).toContainText('Pip');
-  await p.getByText('Optional local AI', { exact: true }).click();
-  await p.click('#explainLocal');
-  await expect(p.locator('#localExplanation')).toContainText('No ready local model');
-  await p.evaluate(() =>
-    Object.defineProperty(window, 'LanguageModel', {
-      value: {
-        availability: async () => 'available',
-        create: async () => ({ destroy() {}, prompt: async (cue) => cue }),
-      },
-    }),
-  );
-  await p.click('#explainLocal');
-  await expect(p.locator('#localExplanation')).toContainText('On-device AI');
-  await expect(p.locator('#localExplanation')).not.toContainText('PRIVATE_NOTE');
+  await expect(p.locator('#foundationReply')).toContainText('What value does a hold');
+  await expect(p.locator('#today')).not.toContainText('PRIVATE_NOTE');
+  await expect(p.locator('#explainLocal, #localExplanation, #cancelLocal, #repairPip')).toHaveCount(0);
+  await expect(p.locator('#today')).not.toContainText('Optional local AI');
+  await expect(p.locator('#today')).toContainText(q.why);
+  expect(await p.evaluate(() => window.modelReads)).toBe(0);
   await accessibility(p);
   await p.fill('#repairSource', q.body);
   await p.reload();

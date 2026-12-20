@@ -38,7 +38,7 @@ test('mission, XP, paint, hints, persistence, notebook and private reset', async
   await page.getByRole('button', { name: 'About', exact: true }).click();
   await expect(page.getByRole('dialog').filter({hasText:'About Code Rover'})).toBeVisible();
   await page.keyboard.press('Escape');
-  await page.locator('#pipHint').click();
+  await page.locator('#lessonHint').click();
   await page.getByRole('button', { name: 'Another hint' }).click();
   await expect(page.locator('#infoDialog')).toContainText('multiplication');
   await page.keyboard.press('Escape');

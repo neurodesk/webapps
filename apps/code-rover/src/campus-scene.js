@@ -6,7 +6,7 @@ const rooms = [
   ['Workshop', 'studio', -5.2, 1.9, 5],
   ['Arena', 'play', 0, 4.3, 4],
   ['Library', 'book', 5.2, 1.8, 2],
-  ['Tutor lab', 'mentor', -3.9, -2.6, 4],
+  ['Practice lab', 'practice', -3.9, -2.6, 4],
   ['Exam hall', 'papers', 3.9, -2.6, 5],
 ];
 const mix = (a, b, t) => a + (b - a) * t;

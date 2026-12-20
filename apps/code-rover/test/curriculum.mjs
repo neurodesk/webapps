@@ -326,7 +326,7 @@ for (let w=1; w<=14; w++) {
   }
 }
 console.log(recoveries, 'recovery examples and 140 mistake-based workbook predictions verified in Python.');
-import { paperStage,coaching } from '../src/campus-learning.js';
+import { paperStage } from '../src/campus-learning.js';
 import { campusPlan } from '../src/campus-lecture.js';
 import {studios} from '../src/studio-projects.js';
 for(let w=1;w<=14;w++){
@@ -338,12 +338,12 @@ for(let w=1;w<=14;w++){
       else assert(run(code,'bool('+item.check.check+')')[1],'Paper stage W'+w+' level '+level);
     }
     for(let topic=0;topic<9;topic++){
-      const {example}=coaching({},w,'simpler',level,topic);
-      assert.equal(run(example.code)[0],String(example.answer),'Coach W'+w+' level '+level+' topic '+topic);
+      const example=drill(topic,w,level);
+      assert.equal(run(example.code)[0],String(example.answer),'Practice W'+w+' variant '+level+' topic '+topic);
     }
   }
 }
-console.log('14 classroom demos, 84 paper solutions and 378 tutor prompts checked in Python.');
+console.log('14 classroom demos, 84 paper solutions and 378 practice drills checked in Python.');
 import {secondAnswer} from '../src/paper-partner.js';
 for(const p of studios){
  let sequence=p.data;

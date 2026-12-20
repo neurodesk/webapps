@@ -137,7 +137,7 @@ export function reviewLab(panel, { week: w, open, player }) {
       }
       body.append(
         group(
-          action('talk' + r.tag + 'w' + r.w, 'Explain my reasoning to Pip', () => open('mentor', r.w)),
+          action('talk' + r.tag + 'w' + r.w, 'Practise a trace', () => open('practice', r.w)),
           action('paper' + r.tag + 'w' + r.w, 'Practise the written method', () => open('clinic', r.w)),
         ),
       );
@@ -173,13 +173,13 @@ export function reviewLab(panel, { week: w, open, player }) {
     fresh,
     group(
       action('makePortfolio', 'Curate my portfolio', () => open('showcase', w)),
-      action('myPip', 'Debug with Pip', () => open('mentor', w)),
+      action('practiseTraces', 'Trace practice', () => open('practice', w)),
     ),
   );
 }
 
 // Reasoning stays in this view only. Compare checkpoints, never grade prose.
-export function debugTalk(w, prior, open) {
+export function traceExercise(w, prior, open) {
   let seed = prior?.[0] ?? today();
   const talk = box();
   const start = () => {
@@ -248,7 +248,7 @@ export function debugTalk(w, prior, open) {
     });
     talk.replaceChildren(
       note(
-        'Predict three values, explain one decision and test your rule. Pip checks numbers only. Your words stay here until you leave.',
+        'Only the numbers are checked. Your explanation stays here until you leave.',
       ),
       codeBlock(q.code),
       ...predictions,
@@ -257,7 +257,7 @@ export function debugTalk(w, prior, open) {
     );
   };
   start();
-  return disclose('Debug with Pip · predict, explain and retry', talk);
+  return disclose('Predict, explain and retry', talk);
 }
 
 export function curatedNotebook(data, projects, clips, description, weeks=[]) {

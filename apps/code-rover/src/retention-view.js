@@ -19,7 +19,7 @@ export function retentionPanel(player, open) {
   const panel = disclose(
     '7- and 28-day checks · ' + total + ' due',
     note(
-      'Each fully marked handwritten topic schedules two fresh traces. You can also schedule a topic in Pip. One first answer per window. Days 7–27 and day 28 onwards use the local calendar. Unobserved checks remain blank.',
+      'Each fully marked handwritten topic schedules two fresh traces. You can also schedule a topic in Trace practice. One first answer per window. Days 7–27 and day 28 onwards use the local calendar. Unobserved checks remain blank.',
     ),
   );
   const clinic=recallClinic(player,open);
@@ -70,7 +70,7 @@ export function retentionPanel(player, open) {
         panel.querySelector('summary').textContent = '7- and 28-day checks · ' + left + ' due';
         out.textContent =
           (marked.hit ? 'Correct. ' : 'Expected ' + q.answer + '. ') + q.steps.map((s) => s[1]).join(' ');
-        if (!marked.hit) tile.append(action('', 'Rebuild the rule with Pip', () => open('mentor', w)));
+        if (!marked.hit) tile.append(action('', 'Practise this rule', () => open('practice', w)));
       });
       tile.append(codeBlock(q.code), group(input, check), out);
     }

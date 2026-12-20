@@ -131,7 +131,6 @@ export function course(panel, { week: w, open, mission, learn, view, player, stu
     group(
       action('openChapter', 'Read the textbook', () => open('book', w)),
       action('startSmall', 'Guided examples', () => open('beginner', w)),
-      action('askPipHome', 'Ask Pip', () => open('mentor', w)),
     ),
     disclose(
       'Exercises and projects',

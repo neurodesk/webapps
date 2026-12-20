@@ -4,7 +4,7 @@ import {clearClips} from './class-reel.js';
 import {campusScene} from './campus-scene.js';
 import {projectBench} from './studio-workspace.js';
 import {studios} from './studio-projects.js';
-import {mentor, paperJourney, dailyCard} from './campus-learning.js';
+import {tracePractice, paperJourney, dailyCard} from './campus-learning.js';
 import {flashcards} from "./revision-room.js";
 import {mix,playlist} from './field-test.js';
 import {trainingGrid} from './race-studio.js';
@@ -61,8 +61,8 @@ const modes = [
   ['simulator','Simulation studio · city and racing'],
   ['mistakes','Misconception notebook · adaptive practice'],
   ['after','After class · personal revision'],
-  ['clinic','Pip · repair lab and exam rescue'], ['freight','Mars · the supply line'],
-  ['home', 'Home'], ['course','Learn'], ['revise','Revise'], ['campus','Explore the campus'], ['studio','Engineering notebooks'], ['mentor','Ask Pip'], ['papers','Written exam journey'], ['hands','Build visually'], ['proof','My independent record'],
+  ['clinic','Repair lab and exam rescue'], ['practice','Trace practice'], ['freight','Mars · the supply line'],
+  ['home', 'Home'], ['course','Learn'], ['revise','Revise'], ['campus','Explore the campus'], ['studio','Engineering notebooks'], ['papers','Written exam journey'], ['hands','Build visually'], ['proof','My independent record'],
   ['play','Play · choose a game'],['track','Python Grand Prix · test track'],
   ['mix','My revision playlist'],['compare','Compare Python programs'],
   ['confidence','Confidence record'],
@@ -159,7 +159,7 @@ const start = {
   showcase,
   campus: overview, course, revise,
   studio: projectBench,
-  mentor,
+  practice: tracePractice,
   papers: paperJourney,
   examples,
   paper: fade,
@@ -265,7 +265,7 @@ function overview(panel, ctx) {
   next.append(personalCoach(ctx),flashcards(ctx),action('myRecord','My independent record',()=>open('proof',w)));
   now.append(featured,lecture);
   layout.append(now,box(dailyCard(ctx),next,practical));
-  panel.append(layout,directory('Learn · all activities', 'simulator fieldwork studio mentor hands book compare beginner visual examples notes review slides memory traceLab matrix graph time drill teach career datasets sandbox projects assignment ai detective capstone',open),directory('Prepare · exams and revision','mistakes after clinic papers proof mix confidence written daily evidence arena cup weekly paper transfer crossing follow journey readiness revision marker mock recap debrief',open),directory('My files and device','showcase recording playback ready',open));
+  panel.append(layout,directory('Learn · all activities', 'simulator fieldwork studio hands book compare beginner visual examples notes review slides memory traceLab matrix graph time drill teach career datasets sandbox projects assignment ai detective capstone',open),directory('Prepare · exams and revision','mistakes after clinic practice papers proof mix confidence written daily evidence arena cup weekly paper transfer crossing follow journey readiness revision marker mock recap debrief',open),directory('My files and device','showcase recording playback ready',open));
   return ()=>{campus.stop();panorama.stop();};
 }
 function directory(title,ids,open){
@@ -353,7 +353,7 @@ export function todayPanel(deps) {
     if (job) return;
     const run = (job = new AbortController());
     // Imported recordings get a disposable interpreter. Local exercises can reuse the warm kernel.
-    const isolated = mode === 'clinic' || mode === 'mentor' || mode === 'notes' || mode === 'recording' || mode === 'compare' || !!cells;
+    const isolated = mode === 'clinic' || mode === 'practice' || mode === 'notes' || mode === 'recording' || mode === 'compare' || !!cells;
     const lab = isolated ? new Notebook() : deps.notebook;
     target.textContent = 'Preparing Python…';
     try {
@@ -390,6 +390,8 @@ export function todayPanel(deps) {
     }
   }
   function open(m = 'home', w, i) {
+    // Preserve the week on older bookmarks for the practice exercises.
+    if (m === 'mentor') m = 'practice';
     if (m === 'capstone')
       capstoneWeek = Math.max(8, nextWeek(deps.player.data, w || preferred || deps.room()?.week));
     mode = modes.some((a) => a[0] === m) ? m : 'home';
@@ -412,10 +414,10 @@ export function todayPanel(deps) {
     const selector=tabs.querySelector('#todayMode');
     const options=[...selector.options];
     for (const [heading, ids] of [
-      ['Start here','home course play revise campus mentor studio papers beginner book hands'],
+      ['Start here','home course play revise campus studio papers beginner book hands'],
       ['Class and projects','simulator fieldwork slides review projects career datasets capstone notes recap library creator showcase ready'],
       ['Play','play freight track circuit football critter world story friends race robots tycoon survey valley drill teach'],
-      ['Revision','mistakes after clinic proof mix confidence evidence journey exam weekly daily paper written arena cup mock follow traceLab crossing'],
+      ['Revision','mistakes after clinic practice proof mix confidence evidence journey exam weekly daily paper written arena cup mock follow traceLab crossing'],
       ['Explore',''],
     ]) {
       const group=node('optgroup');
@@ -486,7 +488,7 @@ export function todayPanel(deps) {
     stop,
     refreshHome(){if(mode==='home'&&!$('today').hidden)render();},
     destination:()=>destination(mode),
-    canFollow:()=>!job && ['home','course','revise','campus','play','confidence','world','freight','career','notes','creator','journey','readiness','friends','ready','mentor'].includes(mode),
+    canFollow:()=>!job && ['home','course','revise','campus','play','confidence','world','freight','career','notes','creator','journey','readiness','friends','ready','practice'].includes(mode),
     reset(erase = false) {
       hide();
       if (erase) {clearMock();clearClips();}

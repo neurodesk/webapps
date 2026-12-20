@@ -60,8 +60,8 @@ test('local classroom review, changed inputs, first prediction, accessible expla
   await narrow(p);
   await p.reload();
   await expect(p.locator('#today')).toContainText('First field prediction missed');
-  await p.goto('./?today=mentor&week=8');
-  await p.locator('summary').filter({ hasText: 'Debug with Pip' }).press('Enter');
+  await p.goto('./?today=practice&week=8');
+  await p.locator('summary').filter({ hasText: 'Predict, explain and retry' }).press('Enter');
   const q = traceProblem(8, 125);
   for (let i = 0; i < 3; i++) await p.fill('#pipPoint' + i, String(i === 1 ? -100 : q.values[i]));
   await p.click('#pipExplain');

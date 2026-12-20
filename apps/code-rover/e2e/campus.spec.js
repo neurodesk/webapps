@@ -5,7 +5,7 @@ import { studios } from '../src/studio-projects.js';
 import { paperStage } from '../src/campus-learning.js';
 import { progressKey } from '../src/save-keys.js';
 
-test('campus routes, keyboard coaching and device checklist work on a narrow screen', async ({ page: p }) => {
+test('campus routes, keyboard trace practice and device checklist work on a narrow screen', async ({ page: p }) => {
   const errors = [];
   p.on('pageerror', (e) => errors.push(e.message));
   await p.setViewportSize({ width: 320, height: 720 });
@@ -19,21 +19,17 @@ test('campus routes, keyboard coaching and device checklist work on a narrow scr
   await p.click('#liftOff');
   await p.click('#stopFilm');
   await fits();
-  await p.press('#enter-mentor', 'Enter');
-  await p.fill('#askLocal', 'Why is the index out of range?');
-  await p.press('#askLocal', 'Enter');
-  await p.fill('#pipTry', '-9999');
-  await p.press('#pipTry', 'Enter');
-  await expect(p.locator('#pipReply')).toContainText('output');
-  await p.click('#simplerPip');
-  await expect(p.locator('#pipTry')).toHaveValue('');
-  await p.fill('#askLocal', 'Why do both lists change?');
-  await p.press('#askLocal', 'Enter');
-  await expect(p.locator('#launchPanel')).toContainText('Do both names point to the same object?');
-  await expect(p.locator('#launchPanel')).not.toContainText('Both names point to one list.');
-  await p.fill('#askLocal', 'Why is Mars red?');
-  await p.press('#askLocal', 'Enter');
-  await expect(p.locator('#launchPanel')).toContainText('could not match');
+  await expect(p.locator('#enter-mentor, #visitPip, #today-mentor')).toHaveCount(0);
+  await p.press('#enter-practice', 'Enter');
+  await expect(p.locator('#todayMode')).toHaveValue('practice');
+  await expect(p.locator('#todayWeek')).toHaveValue('8');
+  await expect(p.locator('#askLocal, #askPip, #localTutor, #todayMode option[value="mentor"]')).toHaveCount(0);
+  await p.press('#trainPattern8', 'Enter');
+  await p.fill('#patternGuess', 'PRIVATE_GUESS');
+  await p.press('#patternGuess', 'Enter');
+  await expect(p.locator('#patternFeedback')).toContainText('Expected');
+  await p.press('#newPattern', 'Enter');
+  await expect(p.locator('#patternGuess')).toHaveValue('');
   await fits();
   await p.addScriptTag({ path: createRequire(import.meta.url).resolve('axe-core/axe.min.js') });
   const tabs = await p.evaluate(async () => {
@@ -47,7 +43,7 @@ test('campus routes, keyboard coaching and device checklist work on a narrow scr
   const [check] = await Promise.all([p.waitForEvent('download'), p.click('#exportRehearsal')]);
   const report = await readFile(await check.path(), 'utf8');
   expect(report).toContain('320 × 720');
-  expect(report).not.toContain('Why is the index');
+  expect(report).not.toContain('PRIVATE_GUESS');
   await fits();
   expect(errors).toEqual([]);
 });
@@ -194,7 +190,7 @@ test('slow startup never offers the Python controls before their handlers are co
   } finally {
     release();
   }
-  await page.click('#pipHint');
+  await page.getByRole('button', { name: 'Show hint', exact: true }).click();
   await page.getByRole('button', { name: 'Another hint' }).click();
   await expect(page.locator('#infoDialog')).toContainText('multiplication');
 });

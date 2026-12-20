@@ -46,7 +46,7 @@ export function recallClinic(player, open) {
               ' / correct after a miss · ' +
               row.recovered,
           ),
-          action('refocus' + row.week, 'Practise Week ' + row.week, () => open('mentor', row.week)),
+          action('refocus' + row.week, 'Practise Week ' + row.week, () => open('practice', row.week)),
         ),
       );
   }
@@ -106,7 +106,7 @@ export function revisionSet(items, question, open) {
     group(
       action('targetPaper', 'Print fresh questions', () => print(false)),
       action('targetGuide', 'Print marking guide', () => print(true)),
-      action('firstWeakness', 'Work on Week ' + pick[0].week, () => open('mentor', pick[0].week)),
+      action('firstWeakness', 'Work on Week ' + pick[0].week, () => open('practice', pick[0].week)),
     ),
     notice,
   );

@@ -480,7 +480,7 @@ export function personalMock(panel, ctx) {
           const practise=marked.filter(r=>r.paper==='incorrect'||r.mark!==7);
           if(marked.length)form.append(revisionSet(items,mockQuestion,ctx.open),box(node('strong','Your next revision'),
             note('First-answer checks scheduled in 7 and 28 days for '+marked.length+' marked topics.'),
-            ...practise.map(r=>action('rebuildW'+r.w,'Practise W'+r.w+' · '+topic(r.w),()=>ctx.open('mentor',r.w))),
+            ...practise.map(r=>action('rebuildW'+r.w,'Practise W'+r.w+' · '+topic(r.w),()=>ctx.open('practice',r.w))),
             action('calendarAfterExam','Open revision calendar',()=>ctx.open('mistakes',Math.max(...marked.map(r=>r.w))))));
         }
         player.save();
@@ -509,7 +509,7 @@ export function personalMock(panel, ctx) {
         }
       }),
       action('', 'Review my evidence', () => ctx.open('readiness')),
-      ...(session.hand?[action('afterWriting','Open my semester record',()=>ctx.open('proof')),action('repairWriting','Practise with Pip',()=>ctx.open('mentor'))]:[]),
+      ...(session.hand?[action('afterWriting','Open my semester record',()=>ctx.open('proof')),action('repairWriting','Trace practice',()=>ctx.open('practice'))]:[]),
     );
   }
   function write() {

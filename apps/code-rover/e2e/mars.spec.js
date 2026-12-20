@@ -107,7 +107,7 @@ test('build all systems, unlock a biome and certificate, race the ghost, export 
   await print.close();
   expect(errors).toEqual([]);
 });
-test('pen, self marking, keyboard fallback, AI reasoning gate and local tutor', async ({ page }) => {
+test('pen, self marking, keyboard fallback, AI reasoning gate and written error hints', async ({ page }) => {
   test.setTimeout(130000);
   await page.goto('./?learn=ink&week=3');
   const pad = page.locator('#writingPad');
@@ -136,13 +136,14 @@ test('pen, self marking, keyboard fallback, AI reasoning gate and local tutor', 
   await click(page, 'auditRun');
   await expect(page.locator('#auditReport')).toContainText('Reviewed and repaired', { timeout: 90000 });
   await go(page, 'mission');
-  await page.locator('#localTutor summary').first().click();
-  await page.locator('#hintQuery').fill('Why is my while loop stuck?');
-  await click(page, 'askHint');
-  await expect(page.locator('#localTutor')).toContainText('Loops and stops');
+  await expect(page.locator('#localTutor, #hintQuery, #askHint')).toHaveCount(0);
+  await expect(page.locator('#lessonHint')).toHaveText('Show hint');
   await code(page, 'editor', 'a = [1]\nb = a\nprint(b[4])');
   await click(page, 'quickRun');
   await page.locator('#errorClinic summary').click();
+  await expect(page.locator('#errorClinic')).toContainText('Indexing and slices');
+  await click(page, 'explainSmall');
+  await expect(page.locator('#errorClinic')).toContainText('compare your index');
   await click(page, 'clinicTrace');
   await expect(page.locator('#traceSlider')).toBeVisible({ timeout: 25000 });
   await page.locator('#traceSlider').evaluate((el) => {

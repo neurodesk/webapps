@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { campusPlan, reviewText } from '../src/campus-lecture.js';
-import { paperStage, dailyRoute, coaching } from '../src/campus-learning.js';
+import { paperStage, dailyRoute } from '../src/campus-learning.js';
 import { choices, readTerm } from '../src/semester.js';
 import { minutes } from '../src/autopilot.js';
 import { traceCard } from '../src/study-bank.js';
@@ -10,7 +10,7 @@ import { exportProgress, importProgress, merge } from '../src/journal.js';
 import { notebookExport, unfinishedStudio } from '../src/studio-projects.js';
 import { campusGames } from '../src/campus-games.js';
 import { campaigns } from '../src/campaign.js';
-import { topics } from '../src/inference.js';
+import { practiceRoute, rehearsalCard } from '../src/pip-path.js';
 
 test('the lecturer can distinguish individual and crew traps in both game lists', () => {
   for (const entries of [campaigns, choices]) {
@@ -20,27 +20,19 @@ test('the lecturer can distinguish individual and crew traps in both game lists'
   }
 });
 
-test('Pip carries explicit follow-ups, but starts a new question with a hint', () => {
-  const first = coaching({}, 8, 'Why is the index out of range?');
-  assert.equal(first.idx, 3);
-  const simpler = coaching({}, 8, 'Simpler, please!', 1, first.idx);
-  assert.equal(simpler.idx, first.idx);
-  assert.equal(simpler.level, 1);
-  const fresh = coaching({}, 8, 'Why do both lists change?', 2, simpler.idx);
-  assert.equal(fresh.idx, 6);
-  assert.equal(fresh.level, 0);
-  assert.ok(fresh.response.includes(topics[6][2]));
-  assert.ok(!fresh.response.includes(fresh.example.why));
-  assert.equal(coaching({}, 8, 'Why?', 1, fresh.idx).level, 1);
-  for (const q of ['Why is Mars red?', 'Help me with a telescope', 'Explain Saturn']) {
-    const unknown = coaching({}, 8, q, 2, fresh.idx);
-    assert.equal(unknown.idx, -1);
-    assert.equal(unknown.level, 0);
-    assert.match(unknown.response, /could not match/);
-  }
-  const review = coaching({ 'log-8': { issue7: 3 } }, 8, 'Help with my mistakes', 2, fresh.idx);
-  assert.equal(review.idx, 7);
-  assert.equal(review.level, 0);
+test('trace practice uses saved categories, leaves future weeks out and preserves the original attempts', () => {
+  const data = { 'log-8': { issue7: 3 }, 'log-9': { issue3: 9 } };
+  const before = structuredClone(data);
+  const route = practiceRoute(data, 8, 2400);
+  assert.ok(route.every((r) => r.w <= 8));
+  const first = route[0];
+  assert.equal(first.w, 8);
+  assert.equal(first.issue.index, 7);
+  assert.equal(first.issue.label, 'Arrays');
+  const example = rehearsalCard(first.w, first.issue.index, 3);
+  assert.match(example.code, /numpy/);
+  assert.notEqual(example.code, rehearsalCard(first.w, first.issue.index, 4).code);
+  assert.deepEqual(data, before);
 });
 
 test('studio resume ignores empty visits, blank entries and completed projects', () => {
@@ -104,16 +96,6 @@ test('journey offers a due transfer first, adapts to mistakes and avoids functio
   const data = { 'flight-8': { application: [100, 1, 0] }, 'log-1': { issue7: 5 } };
   assert.equal(dailyRoute(data, 6, 107).w, 8);
   assert.equal(dailyRoute(data, 6, 106).w, 1);
-  const first = coaching(data, 8, 'Why do both lists change?');
-  assert(first.idx >= 0);
-  const another = coaching(data, 8, 'simpler', 1, first.idx);
-  assert.equal(first.idx, another.idx);
-  assert.notEqual(first.response, another.response);
-  assert.match(first.example.code, /right = left/);
-  assert.notEqual(
-    coaching({}, 8, 'Another example', 3, 6, 4).example.code,
-    coaching({}, 8, 'Another example', 3, 6, 5).example.code,
-  );
 });
 test('portfolio only includes selected projects, with unexecuted code and bounded drafts', () => {
   const state = {

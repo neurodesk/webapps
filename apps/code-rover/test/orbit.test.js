@@ -16,7 +16,7 @@ import {
   standings,
 } from '../live/colony.js';
 import { courses, evaluate, assignment } from '../src/orbit-data.js';
-import { infer } from '../src/inference.js';
+import { classify, errorKinds, topics } from '../src/inference.js';
 import { distance } from '../src/mars-art.js';
 import { recall, evidence, portfolio } from '../src/passport.js';
 import { revision, today } from '../src/study-bank.js';
@@ -177,14 +177,24 @@ test('spaced recall requires separate days, and portfolio drafts never execute o
   assert.ok(!JSON.stringify(nb).includes('private note'));
   assert.throws(() => exportProgress({ 'mars-race-1': { ghost: 'malformed' } }));
 });
-test('local tutor distinguishes evidence and abstains on unknown vocabulary', () => {
-  assert.equal(infer('Why do both lists change?'), 6);
-  assert.equal(infer('Why does my list change when I change the other one?'), 6);
-  assert.equal(infer('ValueError: operands could not be broadcast together with shapes (2,) (3,)'), 7);
-  assert.equal(infer('IndexError with list positions'), 3);
-  assert.equal(infer('a while loop stays stuck'), 4);
-  assert.equal(infer('numpy array shape'), 7);
-  assert.equal(infer('xyzzy'), -1);
+test('Python errors retain their saved category, report label and written clues', () => {
+  const cases = [
+    ['IndentationError', 'Indentation or syntax'],
+    ['NameError', 'Name or scope'],
+    ['TypeError', 'Data type'],
+    ['IndexError', 'Index or key'],
+    ['Time limit reached', 'Loop limit'],
+    ['ZeroDivisionError', 'Arithmetic'],
+    ['AttributeError', 'Object or attribute'],
+    ['ValueError: operands could not be broadcast together with shapes (2,) (3,)', 'Arrays'],
+    ['Check failed', 'Check not met'],
+  ];
+  assert.deepEqual(errorKinds, cases.map(([, label]) => label));
+  for (const [index, [message]] of cases.entries()) {
+    assert.equal(classify(message), index);
+    const [, , prompt, hint] = topics[index];
+    assert.ok(prompt && hint);
+  }
 });
 test('revision uses the local calendar and keeps a recent mistake available immediately', () => {
   const morning = new Date(2027, 2, 1, 9, 50);

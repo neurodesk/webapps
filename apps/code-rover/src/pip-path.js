@@ -106,8 +106,7 @@ function walkthrough(card, frames) {
   draw(0);
   return box(where, source, group(prev, next, end), text, display);
 }
-export function pipRoute(player, week, open, execute, stop) {
-  const route = practiceRoute(player.data, week);
+export function practicePath(player, week, open, execute, stop) {
   const lesson = node('div'),
     deck = box();
   let variant = crypto.getRandomValues(new Uint16Array(1))[0],
@@ -186,14 +185,14 @@ export function pipRoute(player, week, open, execute, stop) {
   }
   draw();
   const panel = disclose(
-    'Pip’s practice path · through Week ' + week,
+    'Practise by topic · through Week ' + week,
     note(
-      'Pip uses recorded error categories, first predictions, due checks and paper results. Repeated categories can have different causes. A new run can change this order.',
+      'Topics are ordered by past errors, first predictions, due checks and paper results.',
     ),
     deck,
     lesson,
   );
-  panel.open = route.some((r) => r.points > 1);
+  panel.open = true;
   return panel;
 }
 export function semesterRecord(ctx) {
