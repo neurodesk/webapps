@@ -49,6 +49,11 @@ export function advise(s, plan, cursor, left, used, label = id => id) {
   const next = plan.steps[cursor],
     end = plan.steps.indexOf('exit', cursor),
     paper = plan.steps.indexOf('paper', cursor);
+  if (plan.week === 0) {
+    if (s.hold) return { text: 'Class paused. Resume when everyone is ready.' };
+    if (s.segment?.part === 'opinion') return { text: 'Close the optional poll before discussing the totals.' };
+    return { text: next ? 'Allow ' + lectureDurations(plan)[cursor] + ' min for ' + stepTitle(plan, cursor, label) : 'Invite questions and point students to Learn → Week 1.' };
+  }
   if (!next) return { text: 'Plan complete. Review the exit responses in your dashboard.' };
   if (s.hold) return { text: 'Class paused. Resume when everyone is ready.' };
   if (!['results', 'lobby'].includes(s.phase))
@@ -172,7 +177,7 @@ export function navigation(label, move) {
       );
       timer = setInterval(tick, 15000);
     }
-    if (current?.plan.week !== plan.week) objective.textContent = lectures[plan.week - 1][0];
+    if (current?.plan.week !== plan.week) objective.textContent = plan.week === 0 ? 'Lecture 0 · Test an AI draft and explore Code Rover.' : lectures[plan.week - 1][0];
     current = { s, plan, cursor, busy, used };
     remember();
     tick();

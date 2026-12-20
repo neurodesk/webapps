@@ -897,7 +897,7 @@ export function semester(start, current, active) {
     init,
     teach(mode, week) {
       if (valid(week, 1, 14) && week !== planWeek) configure(week);
-      if (mode) workspace.select(mode);
+      if (mode) workspace.select(mode, week);
     },
     receive,
     completed:id=>Object.keys(data.records).sort().filter(k=>k!==String(id)).map(k=>data.records[k]),

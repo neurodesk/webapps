@@ -1,4 +1,5 @@
 import { $, action, node } from './study-tools.js';
+import { welcomeIndex } from './welcome.js';
 import { firstFrame, hasBoard, lastFrame } from './deck.js';
 import { slideButtons, slideKeys, slideSwipes, slideTaps } from './slide-navigation.js';
 
@@ -25,6 +26,15 @@ export function slideActions(s, plan, cursor, busy) {
   if (!view) return null;
   const activity = s.campaign || s.segment;
   const part = s.campaign ? 'demo' : activity.part;
+  // Only the fixed introduction may close a survey from the paired display.
+  // Never reopen a vote or leave this sequence for a custom activity.
+  if (activity.week === 0) {
+    const index = welcomeIndex(activity);
+    if (plan?.week !== 0 || index < 0 || index !== cursor - 1) return null;
+    const next = part === 'opinion' ? 'poll' : cursor === plan.steps.length ? 'last' : 'welcome';
+    const back = !busy && part === 'brief' && plan.steps[index - 1] === 'brief';
+    return { view, back, next: busy ? 'wait' : next, intro: true };
+  }
   if (!slides.includes(part)) return null;
   const board = hasBoard(activity);
   const back = board && activity.frame > firstFrame(part);
@@ -39,11 +49,12 @@ export function slideActions(s, plan, cursor, busy) {
   return { view, back: !busy && back, next: busy ? 'wait' : next };
 }
 
-const targets = { frame: 'classFigureNext', step: 'advancePlan', check: 'advancePlan', demo: 'sealCampaign' };
+const targets = { welcome: 'advancePlan', poll: 'revealPoll', frame: 'classFigureNext', step: 'advancePlan', check: 'advancePlan', demo: 'sealCampaign' };
 
 export function moveSlide(actions, direction) {
   if (!actions) return false;
-  const id = direction === -1 && actions.back ? 'classFigureBack' : direction === 1 && targets[actions.next];
+  const previous = actions.intro ? 'welcomeBack' : 'classFigureBack';
+  const id = direction === -1 && actions.back ? previous : direction === 1 && targets[actions.next];
   const button = id && $(id);
   if (!button || button.disabled || button.hidden || button.closest('[inert]')) return false;
   button.click();
@@ -89,7 +100,7 @@ export function presenterLink(read, openChannel = name => new BroadcastChannel(n
 }
 
 const labels = {
-  frame: 'Next →', step: 'Next activity →', demo: 'End demo →', check: 'Close check →',
+  welcome: 'Next slide →', poll: 'Close poll →', frame: 'Next →', step: 'Next activity →', demo: 'End demo →', check: 'Close check →',
   last: 'Last activity', wait: 'Waiting…', desk: 'Use private desk',
 };
 

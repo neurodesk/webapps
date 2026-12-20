@@ -1,3 +1,4 @@
+import { welcome } from '../src/welcome.js';
 import {pilotPresentation} from '../src/deck.js';
 import {cardFor} from '../src/revision-room.js';
 import {scenario as incidentQuestion} from '../live/incident.js';
@@ -72,6 +73,13 @@ def evaluate(code, expr='None'):
 `);
 const run = (code, expr) => JSON.parse(py.runPython(`evaluate(${JSON.stringify(code)}, ${JSON.stringify(expr || 'None')})`));
 import {missions} from '../src/missions.js';
+// Run the exact AI draft, repair, test cases and Week 1 handoff shown to students.
+for (const [minutes, draft, fixed] of [[3, '6', '360'], [0, '0', '0'], [0.5, '1.0', '60.0']]) {
+  for (const [i, expected] of [[4, draft], [5, draft], [7, fixed]]) {
+    assert.equal(run(welcome[i].code.replace('minutes = 3', 'minutes = ' + minutes))[0], expected);
+  }
+}
+assert.equal(run(welcome.at(-1).code)[0], '7');
 for (const pair of lessons) {
   for (const item of pair) {
     for (const changed of [false, true]) {

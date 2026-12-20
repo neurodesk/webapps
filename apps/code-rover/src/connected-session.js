@@ -1,3 +1,4 @@
+import { isWelcome } from './welcome.js';
 import {simKind} from './simulator.js';
 import {problem,mistake} from './prediction.js';
 import { isPresentation, lectureStrip, lectureDurations, stepTitle } from './lecture-run.js';
@@ -142,19 +143,20 @@ export function sessionGuide(label, findings, prior, recover) {
     if (!s?.host) return;
     const e = s.campaign;
     const w = e?.week || s.voyage?.week || s.colony?.week || s.segment?.week || s.week || plan?.week || 1;
-    const timed=isPresentation(plan);
+    const timed=plan?.week === 0 || isPresentation(plan);
     const page=timed?[plan.week,plan.steps.length,cursor].join('/'):null;
     if(page!==showing){
       showing=page;
       strip.replaceChildren(...(timed?[lectureStrip(plan,cursor,label)]:[]));
     }
-    assist.update(s,w,busy);
+    const orientation = plan?.week === 0;
+    coaching.hidden = assist.pack.hidden = assist.panel.hidden = orientation;
+    if (!orientation) assist.update(s,w,busy);
     const ready = s.readiness || {};
     const n = e?.kind === 'compare' ? null : (e?.entries ?? s.responses?.n ?? s.voted);
     metrics.textContent =
       (s.practiceRoom ? 'Rehearsal · excluded from semester records · ' : '') +
-      'Week ' +
-      w +
+      (isWelcome(s.segment) ? 'Lecture 0' : 'Week ' + w) +
       ' · ' +
       s.online +
       ' online · ' +
@@ -190,9 +192,10 @@ export function sessionGuide(label, findings, prior, recover) {
       (s.segment?.part !== 'off' && s.segment?.part) ||
       plan.steps[cursor - 1];
     const phase = e && !e.closed && stages[mode]?.[e.stage];
-    const planned = timed && mode === plan.steps[cursor - 1];
+    const totals = s.segment?.week === 0 && mode === 'showTotals';
+    const planned = timed && (mode === plan.steps[cursor - 1] || totals);
     const title = e?.closed ? 'Discuss the result' : phase || (planned ? stepTitle(plan, cursor - 1, label) : label(mode));
-    const token = [s.expires, s.round, s.segment?.id, cursor, e?.stage, e?.closed, mode].join('/');
+    const token = [s.expires, s.round, totals ? s.segment.id - 1 : s.segment?.id, cursor, e?.stage, e?.closed, totals ? 'opinion' : mode].join('/');
     if (key !== token) {
       key = token;
       const minutesHere = planned ? lectureDurations(plan)[cursor - 1] : 0;

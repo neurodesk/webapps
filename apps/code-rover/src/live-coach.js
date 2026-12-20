@@ -1,4 +1,6 @@
 import {sessionGuide} from './connected-session.js';
+import { isWelcome, welcome, welcomeIndex, welcomePlan } from './welcome.js';
+import { welcomeMaterials } from './welcome-view.js';
 import { boardAt, stepTitle } from './lecture-run.js';
 import { slideActions } from './presenter.js';
 import {findings,controlPad} from './teaching-desk.js';
@@ -201,7 +203,7 @@ export function classroomTools({ hosted, warmed, project,openPractice,player,awa
       view('live');
       const link = $('externalLive');
       link.href = 'https://engg1001.sciget.org/?teach=' + (practice ? 'rehearse' : 'present') + '&week=' + lesson.week;
-      link.textContent = 'Open Week ' + lesson.week + ' on the course site. Transfer custom plans with a semester backup.';
+      link.textContent = lesson.week === 0 ? 'Open Lecture 0 on the course site.' : 'Open Week ' + lesson.week + ' on the course site. Transfer custom plans with a semester backup.';
       link.focus();
       return;
     }
@@ -271,7 +273,7 @@ export function classroomTools({ hosted, warmed, project,openPractice,player,awa
       return;
     }
     if (!mode) return;
-    $('liveWeek').value = plan.week;
+    if (plan.week !== 0) $('liveWeek').value = plan.week;
     if (play(mode, plan.week, plan.discipline,extra?code:chosen?undefined:plan.pages?.[index],
       extra || chosen ? undefined : boardAt(plan, index))) {
       waiting = { evidence,next:extra?cursor:index+1, step: state.segment?.id || 0, round: state.round };
@@ -285,7 +287,7 @@ export function classroomTools({ hosted, warmed, project,openPractice,player,awa
   }
   function persistPlan(){
     if(!plan||!state?.host)return;
-    try{sessionStorage.setItem('engg1001:plan:'+state.expires,JSON.stringify([plan.week,cursor,[...guided],plan]))}catch{/* Continue in memory. */}
+    try{sessionStorage.setItem('engg1001:plan:'+state.expires,JSON.stringify([plan.week,cursor,[...guided],plan.week === 0 ? null : plan]))}catch{/* Continue in memory. */}
   }
   function setup() {
     const gamesBox = disclose(
@@ -314,6 +316,10 @@ export function classroomTools({ hosted, warmed, project,openPractice,player,awa
       action('launchGame', 'Launch event', () => play(selected, Number($('liveWeek').value))),
     );
     gamesBox.id = 'gameSettings';
+    const previous = action('welcomeBack', '← Previous slide', () => {
+      const actions = slideActions(state, plan, cursor, !!waiting);
+      if (actions?.intro && actions.back) advance({ jump: cursor - 2 });
+    });
     const next = action('advancePlan', 'Next activity', advance);
     const restart = action('followPlan', 'Load weekly plan', () => {
       plan = book.plan(Number($('liveWeek').value));
@@ -322,16 +328,19 @@ export function classroomTools({ hosted, warmed, project,openPractice,player,awa
       advance();
     });
     resources.replaceChildren();
-    if(launchWeek){
+    if (launchWeek === 0) {
+      resources.append(welcomeMaterials('liveIntro'));
+      $('desk').open = true;
+    } else if(launchWeek){
       const pack=kits(launchWeek,'live-');
       resources.append(pack,note('Share only the slides. This pack stays on your private dashboard.'));
       $('desk').open=true;
     }
     $('supportDesk').before(resources,twin.panel);
-    $('sessionTools').replaceChildren(group(next, restart),guide.clockPanel,pilot.panel, gamesBox);
+    $('sessionTools').replaceChildren(group(previous, next, restart),guide.clockPanel,pilot.panel, gamesBox);
   }
   function planUpdate(s) {
-    if(!s.practiceRoom) book.receive(s);
+    if (!s.practiceRoom && !isWelcome(s.segment)) book.receive(s);
     if (waiting && (s.round !== waiting.round || (s.segment?.id || 0) !== waiting.step)) {
       cursor=waiting.next;
       if(waiting.evidence)guided.add(waiting.evidence);
@@ -350,6 +359,10 @@ export function classroomTools({ hosted, warmed, project,openPractice,player,awa
     $('gameSettings').hidden = !playable;
     $('followPlan').disabled = busy;
     $('followPlan').hidden = !playable || (plan && cursor < plan.steps.length);
+    const previous = $('welcomeBack');
+    const intro = plan?.week === 0 && slideActions(state, plan, cursor, busy);
+    previous.hidden = !intro;
+    previous.disabled = !intro?.back;
     const next = $('advancePlan');
     next.hidden = !plan || cursor >= plan.steps.length || !playable;
     next.disabled = busy;
@@ -475,7 +488,14 @@ export function classroomTools({ hosted, warmed, project,openPractice,player,awa
         } else
           try {
             const [week, step,used,snapshot] = JSON.parse(sessionStorage.getItem('engg1001:plan:' + s.expires) || '[]');
-            if (Number.isInteger(week) && week >= 1 && week <= 14 && Number.isInteger(step) && step >= 0) {
+            if (week === 0 && Number.isInteger(step) && step >= 0 && step <= welcome.length) {
+              plan = welcomePlan();
+              // A refresh can land between a confirmed transition and the cursor save.
+              const active = welcomeIndex(s.segment || {});
+              cursor = active < 0 ? step : active + 1;
+              resources.append(welcomeMaterials('liveIntro'));
+              $('desk').open = true;
+            } else if (Number.isInteger(week) && week >= 1 && week <= 14 && Number.isInteger(step) && step >= 0) {
               plan = snapshot ? { week,...readTerm(JSON.stringify({schema:1,goal:5,records:{},plans:{[week]:snapshot}})).plans[week] } : book.plan(week);
               cursor = step;
               if(Array.isArray(used))guided=new Set(used.filter(k=>typeof k==='string'));

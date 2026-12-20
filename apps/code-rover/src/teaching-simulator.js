@@ -24,7 +24,7 @@ export function simulationPlan(week) {
   return ['intro', 'check', 'demo', mode, 'explain', 'retry', 'paper', 'exit'];
 }
 export function rehearse(plan, n, accuracy, disruption, incident = 1, works) {
-  const timings = isPresentation(plan) ? lectureDurations(plan) : null;
+  const timings = plan.week === 0 || isPresentation(plan) ? lectureDurations(plan) : null;
   let random = (plan.week * 713 + n) >>> 0;
   const draw = () => (random = (Math.imul(random, 1664525) + 1013904223) >>> 0) / 4294967296;
   const seats = Array.from({ length: n }, (_, i) => ({ desk: i % 4, absent: draw() * 100 < disruption }));

@@ -1,3 +1,4 @@
+import { welcomeIndex } from '../src/welcome.js';
 import {predictionModel} from '../src/prediction-model.js';
 import {publicSlide,readyPage,hasBoard,firstFrame} from '../src/deck.js';
 import { traceCard } from '../src/study-bank.js';
@@ -31,7 +32,13 @@ export function teaching(room, seat, msg) {
     return 'room';
   }
   if (msg.type === 'slide' && !seat) {
-    if (!open(room) || msg.step !== step || !validWeek(msg.week) || !parts.includes(msg.part)) return false;
+    if (!open(room) || msg.step !== step || !parts.includes(msg.part)) return false;
+    // Lecture 0 can present only the built-in welcome pages. All ordinary
+    // activities keep their existing 1–14 range and semester indexing.
+    if (msg.week === 0) {
+      if (msg.board !== undefined || (msg.part === 'showTotals'
+        ? room.segment?.week !== 0 : welcomeIndex(msg) < 0)) return false;
+    } else if (!validWeek(msg.week)) return false;
     const visual = msg.board === undefined ? {} : { board: msg.board, frame: firstFrame(msg.part) };
     if (msg.board !== undefined && !hasBoard({ part: msg.part, ...visual })) return false;
     if (msg.part === 'field' && !contests.includes(msg.week)) return false;

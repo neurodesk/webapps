@@ -30,7 +30,8 @@ test('Teach 19 · discover, preview and simulate the weekly class without creati
   await p.press('#lecturePreview > summary', 'Enter');
   await expect(p.locator('#teachPresent')).toHaveAttribute('aria-pressed', 'true');
   await expect(p.locator('#lectureWeek')).toHaveValue('8');
-  await expect(p.locator('#lectureWeek option')).toHaveCount(14);
+  await expect(p.locator('#lectureWeek option')).toHaveCount(15);
+  await expect(p.locator('#lectureWeek option[value="0"]')).toContainText('Lecture 0');
   await expect(p.locator('#presentFifty')).toContainText('50 min');
   await expect(p.locator('#step0')).toBeHidden();
   await p.locator('#teachStep2').press('Enter');

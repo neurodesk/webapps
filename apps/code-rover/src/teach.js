@@ -1,3 +1,5 @@
+import { welcomePlan, welcomeTitle } from './welcome.js';
+import { welcomeMaterials } from './welcome-view.js';
 import { duration } from '../live/engine.js';
 import { lectures } from './autopilot.js';
 import { starterPage, firstFrame } from './deck.js';
@@ -46,7 +48,7 @@ function previewStep(plan, i, label) {
 }
 
 function runningOrder(plan, label, practice, works) {
-  const timed = isPresentation(plan);
+  const timed = plan.week === 0 || isPresentation(plan);
   const lengths = lectureDurations(plan);
   const grid = node('div', '', 'rover-grid rover-experiment');
   const list = node('div', '', 'rover-stack');
@@ -194,7 +196,15 @@ function review(panel, records, week, extract, example, configure) {
 export function teachWorkspace({ topics, label, configure, start, readWorks, readRecords, extract, example,
   editor, feedback, analytics, venue }) {
   const root = node('div', '', 'rover-stack');
-  const selector = field('lectureWeek', 'Teaching week', topics, 1, (value) => configure(Number(value)));
+  // Keep the introduction separate from the editable semester and its 14 weeks.
+  const intro = welcomePlan();
+  let welcomeMode = false;
+  const selector = field('lectureWeek', 'Teaching week', [[0, 'Lecture 0 · Programming in the age of AI'], ...topics], 1, (value) => {
+    if (Number(value) === 0) {
+      welcomeMode = true;
+      select(mode, true);
+    } else configure(Number(value));
+  });
   const overview = node('div', '', 'rover-stack');
   const here = node('input');
   here.type = 'checkbox';
@@ -228,6 +238,11 @@ export function teachWorkspace({ topics, label, configure, start, readWorks, rea
     const game = isPresentation(plan) && !isWeeklyLecture(plan);
     const key = plan.week + '/' + game;
     if (resources.dataset.lessonKey === key) return;
+    if (plan.week === 0) {
+      resources.replaceChildren(welcomeMaterials('intro'));
+      resources.dataset.lessonKey = key;
+      return;
+    }
     const lesson = game ? gamePlan(plan.week) : lecturePlan(plan.week);
     resources.replaceChildren(materials(plan.week, lesson, i => stepTitle(lesson, i, label), lectureDurations(lesson)));
     resources.dataset.lessonKey = key;
@@ -240,7 +255,7 @@ export function teachWorkspace({ topics, label, configure, start, readWorks, rea
       for (const key of ['today', 'project', 'learn', 'quiz', 'arcade', 'mars', 'voyage', 'hunt', 'lab', 'live'])
         url.searchParams.delete(key);
       url.searchParams.set('teach', mode);
-      url.searchParams.set('week', draft.week);
+      url.searchParams.set('week', welcomeMode ? 0 : draft.week);
       history.replaceState(null, '', url);
     }
     const switched = buttons.includes(document.activeElement);
@@ -249,13 +264,16 @@ export function teachWorkspace({ topics, label, configure, start, readWorks, rea
     }
     options.open = mode !== 'present';
     if (!keepPreview) outline.open = mode === 'rehearse';
-    editor.hidden = mode !== 'prepare';
-    past.hidden = mode !== 'review';
+    if (welcomeMode && mode === 'prepare') outline.open = true;
+    editor.hidden = welcomeMode || mode !== 'prepare';
+    past.hidden = welcomeMode || mode !== 'review';
     resources.hidden = mode === 'review';
-    venue.hidden = mode !== 'rehearse';
-    overview.hidden = !['present', 'rehearse'].includes(mode);
-    if (draft && !overview.hidden) preview();
-    if (draft && mode === 'prepare') {
+    venue.hidden = welcomeMode || mode !== 'rehearse';
+    overview.hidden = !welcomeMode && !['present', 'rehearse'].includes(mode);
+    if (welcomeMode && mode === 'review') {
+      overview.replaceChildren(note('Lecture 0 is ungraded. Discuss results in the room after closing each poll. Fewer than three replies are hidden. No survey results are added to semester records.'));
+    } else if (draft && !overview.hidden) preview();
+    if (draft && !editor.hidden) {
       editor.before(resources);
       showMaterials(draft);
     }
@@ -265,13 +283,13 @@ export function teachWorkspace({ topics, label, configure, start, readWorks, rea
   function preview() {
     const { week, discipline } = draft;
     const practice = mode === 'rehearse';
-    const plan = source === 'standard' ? lecturePlan(week, discipline)
+    const plan = welcomeMode ? intro : source === 'standard' ? lecturePlan(week, discipline)
       : source === 'games' ? gamePlan(week, discipline) : draft;
     showMaterials(plan);
     const header = node('div', '', 'rover-header');
     const live = action(
-      practice ? 'rehearseLecture' : isPresentation(plan) ? 'presentFifty' : 'presentSaved',
-      practice ? 'Open rehearsal room' : 'Start lecture · Week ' + week + ' · ' + lectureDurations(plan).reduce((a, b) => a + b) + ' min',
+      practice ? 'rehearseLecture' : welcomeMode ? 'presentWelcome' : isPresentation(plan) ? 'presentFifty' : 'presentSaved',
+      practice ? 'Open rehearsal room' : welcomeMode ? 'Start Lecture 0 · 50 min' : 'Start lecture · Week ' + week + ' · ' + lectureDurations(plan).reduce((a, b) => a + b) + ' min',
       () => start(plan, practice, here.checked ? 'here' : 'window'),
     );
     live.className = 'nd-btn nd-btn-primary';
@@ -286,15 +304,21 @@ export function teachWorkspace({ topics, label, configure, start, readWorks, rea
       if (outline.contains(control)) outline.open = true;
       control.focus();
     });
-    const goal = isPresentation(plan) ? promptsForWeek[week - 1][0] : lectures[week - 1][0];
+    const goal = welcomeMode ? welcomeTitle : isPresentation(plan) ? promptsForWeek[week - 1][0] : lectures[week - 1][0];
     header.append(node('strong', goal, 'rover-goal'));
     const summary = outline.querySelector('summary');
     summary.textContent = practice ? 'Preview and simulate' : 'Preview lecture';
     outline.replaceChildren(summary);
-    if (regular && source === 'plan') outline.append(choice);
+    if (!welcomeMode && regular && source === 'plan') outline.append(choice);
     outline.append(runningOrder(plan, label, practice, readWorks), resources);
     overview.replaceChildren(header);
-    if (!regular || source !== 'plan') overview.append(choice);
+    if (welcomeMode) {
+      overview.append(note('50 min · Check an AI draft, explore Code Rover and try the first mission. Three optional experience surveys and one prediction. Close each poll to show totals with three or more replies.'));
+      if (mode === 'prepare') {
+        overview.append(outline);
+        return;
+      }
+    } else if (!regular || source !== 'plan') overview.append(choice);
     const hint = note('');
     const describe = () => {
       hint.textContent = practice ? 'Rehearsal stays out of semester records.' : here.checked
@@ -306,9 +330,10 @@ export function teachWorkspace({ topics, label, configure, start, readWorks, rea
     overview.append(live, destination, hint, outline);
   }
   function refreshResults() {
-    if (draft && mode === 'review') review(results, readRecords(), draft.week, extract, example, configure);
+    if (!welcomeMode && draft && mode === 'review') review(results, readRecords(), draft.week, extract, example, configure);
   }
   function configurePlan(value) {
+    welcomeMode = false;
     draft = value;
     source = 'plan';
     selector.querySelector('select').value = String(draft.week);
@@ -318,5 +343,12 @@ export function teachWorkspace({ topics, label, configure, start, readWorks, rea
     source = 'plan';
     if (mode === 'prepare') showMaterials(draft);
   }
-  return { root, select, refreshResults, configurePlan, edited };
+  function open(task, week) {
+    if (week === 0 || week === draft?.week) {
+      welcomeMode = week === 0;
+      selector.querySelector('select').value = String(week);
+    }
+    select(task);
+  }
+  return { root, select: open, refreshResults, configurePlan, edited };
 }

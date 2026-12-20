@@ -13,6 +13,8 @@ import { broadcastGame, planet, seasonLabel } from './live-coach.js';
 import { missions } from './missions.js';
 import { contests, prompts } from '../live/seminar.js';
 import {lecturePaper,publicSlide,hasBoard} from './deck.js';
+import { isWelcome } from './welcome.js';
+import { welcomeSlide } from './welcome-view.js';
 import { boardContent, boardControls } from './lesson-board.js';
 import { moveSlide, presenterBar, presenterLink, presentHere } from './presenter.js';
 import { slideKeys, slideSwipes } from './slide-navigation.js';
@@ -25,11 +27,13 @@ export const slides = [
   ['explain', 'Explain again'], ['retry', 'Second check'], ['paper','Handwritten challenge'], ['exit', 'Exit ticket'], ['off', 'Close slide'],
 ];
 function slideTitle(seg) {
+  if (isWelcome(seg)) return 'Lecture 0';
   if(['brief','opinion','showTotals'].includes(seg.part))return 'Week '+seg.week+(seg.part==='brief'?' · Briefing':' · Class poll');
   if (seg.part === 'field') return 'Engineering challenge · ' + fieldwork[seg.week - 1].title;
   return 'Week ' + seg.week + ' · ' + slides.find(([id]) => id === seg.part)[1];
 }
 export function slide(seg, submit, answered) {
+  if (seg.week === 0) return welcomeSlide(seg, submit, answered);
   if (hasBoard(seg)) return boardContent(seg);
   const m = missions[seg.week - 1];
   const head = node('strong', slideTitle(seg), 'rover-title');
@@ -191,7 +195,7 @@ export function projectorPage(fragment) {
     // Joining students change the counter without disturbing a slide, focus or replay.
     const { online, ...content } = s;
     const signature = JSON.stringify(content);
-    const tally = online + ' online' + (lessonWeek(s) || s.hold ? '' :
+    const tally = online + ' online' + (lessonWeek(s) || isWelcome(s.segment) || s.hold ? '' :
       ' · ' + s.voted + ' voted · ' + s.solved + ' passed' + (s.season ? ' · ' + s.season : ''));
     if (signature === previous) {
       if (headerText.textContent !== tally) headerText.textContent = tally;
@@ -565,7 +569,7 @@ export function seminar(send, joinField, actions) {
       const area = $('currentSlide');
       const diagram = active && hasBoard(s.segment);
       const focus = area.contains(document.activeElement) && document.activeElement.id;
-      area.setAttribute('aria-live', diagram && !s.host ? 'polite' : 'off');
+      area.setAttribute('aria-live', (diagram || isWelcome(s.segment)) && !s.host ? 'polite' : 'off');
       area.replaceChildren(...(active ? [slide(s.segment, s.host ? null : send, s.me?.answered)] : []));
       if (diagram && s.host) {
         const { id: step, frame: from } = s.segment;

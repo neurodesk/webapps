@@ -1,4 +1,5 @@
 import { action, disclose, group, node, note } from './study-tools.js';
+import { welcomeMaterials } from './welcome-view.js';
 import { nextStep } from './student-path.js';
 import { missions } from './missions.js';
 import { reviewLabel } from './review-lab.js';
@@ -64,7 +65,8 @@ export function makeHome(modes) {
           action('classRecap', 'Lecture recap', () => open('recap', week)),
           action('classReview', 'After class', () => open('after', week)),
           studyToggle(),
-        )));
+        ),
+        ...(week === 1 ? [disclose('Lecture 0 · Programming in the age of AI', welcomeMaterials())] : [])));
     draw(week, row?.solved ? 1 : 0, !!row?.solved, false, data.paint, data.gear);
   };
 }

@@ -21,6 +21,7 @@ import { bossInfo } from './boss.js';
 import { landscape, crewIcon } from './landscape.js';
 import qrcode from 'qrcode-generator';
 import { roomClient, validCode } from './room-client.js';
+import { isWelcome } from './welcome.js';
 import { lessonWeek, seminar } from './seminar.js';
 import { sharedCell } from './shared-cell.js';
 
@@ -359,9 +360,10 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
       warmed();
       return;
     }
-    if ((!requested && (lowData.checked || s.quiet)) || s.hold) {
+    if ((!requested && (lowData.checked || s.quiet || isWelcome(s.segment))) || s.hold) {
       show('warmPython',!s.hold);
-      announce('pythonReady', s.hold?'Room paused · preparation on hold.':'Low bandwidth · Python loads on Run.');
+      announce('pythonReady', s.hold ? 'Room paused · preparation on hold.' : isWelcome(s.segment)
+        ? 'Lecture 0 · You can take part without loading Python.' : 'Low bandwidth · Python loads on Run.');
       send({type:'ready',value:'paper'});
       return;
     }
@@ -563,7 +565,7 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
     if(s.me||s.host)rememberStage(s);
     if (s.me && !s.host && !s.practiceRoom) recordLesson(player,s);
     const reconnect = !connected;
-    const reheat = reconnect || simKind(state?.campaign?.kind)!==simKind(s.campaign?.kind) || connectedGame(state?.campaign?.kind)!==connectedGame(s.campaign?.kind) || isWorld(state?.campaign?.kind)!==isWorld(s.campaign?.kind) || state?.campaign?.week!==s.campaign?.week || state?.quiet !== s.quiet || !!state?.hold!==!!s.hold;
+    const reheat = reconnect || isWelcome(state?.segment) !== isWelcome(s.segment) || simKind(state?.campaign?.kind)!==simKind(s.campaign?.kind) || connectedGame(state?.campaign?.kind)!==connectedGame(s.campaign?.kind) || isWorld(state?.campaign?.kind)!==isWorld(s.campaign?.kind) || state?.campaign?.week!==s.campaign?.week || state?.quiet !== s.quiet || !!state?.hold!==!!s.hold;
     const changed = !state || state.phase !== s.phase || state.round !== s.round;
     const justPassed = !state?.me?.passed && s.me?.passed;
     if (changed) custom = s.assignment ? customMission(s.assignment, s) : null;
@@ -641,9 +643,10 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
     show('studentActions', !s.host && s.phase === 'code');
     const who = s.host ? 'Lecturer' : s.me.name + (s.me.crew ? ' · Crew ' + s.me.crew : '');
     const lesson = lessonWeek(s);
-    const identity = lesson ? 'Lecture' : s.round ? 'Round ' + s.round : 'Lobby';
+    const welcome = isWelcome(s.segment);
+    const identity = welcome ? 'Lecture 0' : lesson ? 'Lecture' : s.round ? 'Round ' + s.round : 'Lobby';
     $('classIdentity').textContent = (s.practiceRoom ? 'Rehearsal · ' : '') + who + ' · ' + identity;
-    $('classTitle').textContent = lesson ? 'Week ' + lesson + ' · ' + missions[lesson - 1].topic
+    $('classTitle').textContent = welcome ? 'Welcome to ENGG1001' : lesson ? 'Week ' + lesson + ' · ' + missions[lesson - 1].topic
       : s.week ? 'Week ' + s.week + (s.hunt ? ' · Bug Hunt · ' : ' · ') + (s.title || task.title) : 'Live classroom';
     $('playRound').textContent = s.hunt ? 'Open Bug Hunt' : 'Open coding mission';
     $('classCode').textContent = 'Room ' + id;
@@ -695,7 +698,7 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
       }
     }
     poll(s, send, changed);
-    stats(s, lesson);
+    stats(s, lesson || welcome);
     focus(s);
     finish(s, changed);
     missionView();

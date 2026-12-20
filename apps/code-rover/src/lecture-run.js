@@ -1,3 +1,4 @@
+import { welcome } from './welcome.js';
 import { predictionModel } from './prediction-model.js';
 import { boardPage, lessons, exampleCode } from './illustrated-lessons.js';
 import { notesPanel } from './lesson-guide.js';
@@ -54,6 +55,7 @@ export function isPresentation(plan) {
     (plan.pages[i] === sample.pages[i] || (i === 0 && plan.steps.length === gameMinutes.length && plan.pages[i] === legacy)));
 }
 export function boardAt(plan, i) {
+  if (plan.week === 0) return;
   const part = plan.steps[i];
   if (part === 'explain' && isPresentation(plan)) return 1;
   if (part !== 'brief') return;
@@ -65,13 +67,16 @@ export function isWeeklyLecture(plan) {
   return plan?.steps?.length === slotMinutes.length && isPresentation(plan);
 }
 export function lectureDurations(plan) {
+  if (plan.week === 0) return welcome.map(s => s.minutes);
   if (!isPresentation(plan)) return plan.steps.map(minutes);
   return plan.steps.length === slotMinutes.length ? slotMinutes : gameMinutes;
 }
 export function stepTitle(plan, index, label) {
+  if (plan.week === 0) return welcome[index].title;
   return isWeeklyLecture(plan) ? phases[index] : label(plan.steps[index]);
 }
 export function teachingCue(plan, index) {
+  if (plan.week === 0) return [node('span', 'Lecturer note · ' + welcome[index].cue)];
   const section = plan.steps[index] === 'exit' ? 7 : index;
   return [node('span', cues[section]), notesPanel(plan.week, section)];
 }

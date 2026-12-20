@@ -847,7 +847,7 @@ if (params.get('builder') === '1' && !games.active() && $('live').hidden) author
 if (initialParams.has('teach') && !games.active() && $('live').hidden &&
     !['room', 'live', 'today', 'builder', 'assist', 'remote', 'display', 'arcade', 'voyage', 'learn', 'mars', 'hunt'].some(k => initialParams.has(k))) {
   staff.click();
-  live.teach(initialParams.get('teach'));
+  live.teach(initialParams.get('teach'), initialParams.get('week') === '0' ? 0 : undefined);
 }
 window.addEventListener('pagehide', () => {
   live.stop();

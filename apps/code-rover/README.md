@@ -8,6 +8,16 @@ The [student course](https://engg1001.sciget.org/) opens on **Learn**. Choose a 
 
 Lecturers can bookmark [Teach](https://engg1001.sciget.org/?teach=present&week=8) or use **More → Teach**. Choose the week, expand **Preview lecture** if desired and press **Start lecture**. Open **Lecturer tools** for authoring, rehearsals, reviews, backup and manual room controls.
 
+### Lecture 0 · Why learn to program when AI can write code?
+
+In **More → Teach**, choose **Lecture 0** in **Teaching week**. [Preview or rehearse Lecture 0](https://engg1001.sciget.org/?teach=rehearse&week=0) without changing a weekly plan. Preview is local. **Open rehearsal room** lets you practise with other devices. For a supervised class, [present Lecture 0](https://engg1001.sciget.org/?teach=present&week=0) and select **Start Lecture 0**.
+
+The 50-minute introduction needs no AI account or prior programming. Pairs work out a rover trip by hand, predict the output of a plausible AI draft, repair its unit error and design a test that would catch it. Compare the two programs at zero and half a minute. Ask which test distinguishes the programs and why. Finish with the course roadmap, a platform tour and the real Week 1 **Reach the beacon** starter.
+
+Three optional surveys ask about prior programming, Python and debugging. A fourth poll asks for a prediction. Students scan the QR code or use **Join class** and choose one response or skip. On the paired slides select **Close poll** to show aggregate results, then **Next slide**. Previous moves between adjacent explanations and stops at a survey. Fewer than three replies stay hidden. The room counts votes, records that a seat has responded for the current step and does not retain its choice against the seat. These polls award no marks and add no semester or revision entries. Avoid asking individuals how they voted.
+
+**Preview lecture → Lecture 0 materials** includes the private timed guide, an unexecuted student notebook and a paper exercise. Students can download the last two from **Learn → Week 1 → Lesson materials → Lecture 0**. Keep the guide on the private screen.
+
 ### Presenting slides
 
 **Present in this tab** is selected by default on phones and touch devices. Leave it selected to present on one screen. Clear it to open a separate projector window and keep the lecturer desk on your laptop. Start sharing once the slides appear. Stop sharing before selecting **Back to private desk**.
@@ -44,7 +54,7 @@ Expand **Teaching materials · standard lecture** to print the student worksheet
 
 Students can revisit both examples in [Interactive slides · Week 8](https://engg1001.sciget.org/?today=slides&week=8) under **Illustrated examples · predict, trace and run**. They choose when to run the code. For offline practice, save the practice site on the device while online. Joining and controlling a room needs a connection.
 
-**Supervised, ungraded pilot. Venue rehearsal pending.** In [Rehearse](https://engg1001.sciget.org/?teach=rehearse&week=8), select the standard lecture and **Open rehearsal room**. Check the selected sensor column, changed line and second example from the back row and on a phone that joins midway. Also complete the Week 8 venue exercise below with 20–30 volunteers before full lectures. End active rooms and export backups before switching releases. Reopen online for classroom edition `course-20`. Existing progress and semester formats are unchanged.
+**Supervised, ungraded pilot. Venue rehearsal pending.** In [Rehearse](https://engg1001.sciget.org/?teach=rehearse&week=8), select the standard lecture and **Open rehearsal room**. Check the selected sensor column, changed line and second example from the back row and on a phone that joins midway. Also complete the Week 8 venue exercise below with 20–30 volunteers before full lectures. End active rooms and export backups before switching releases. Reopen online for classroom edition `course-21`. Existing progress and semester formats are unchanged.
 
 ## Code Rover 19.0 · Teach
 
