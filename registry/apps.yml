@@ -6613,10 +6613,10 @@ apps:
   - id: omop-cdm-migrator
     path: omop-cdm-migrator
     catalog: omop
-    title: CDM v5.3 ↔ v5.4 Migrator
-    description: Audit and migrate OMOP CDM tables between v5.3.1 and v5.4.
+    title: CDM v5.3 ↔ v5.5 Migrator
+    description: Audit and migrate OMOP CDM schemas across v5.3, v5.4, v5.5.
     categories: [cdm-validation]
-    keywords: [OMOP, CDM, v5.3, v5.4, schema migration, DDL, DuckDB, upgrade, OHDSI]
+    keywords: [OMOP, CDM, v5.3, v5.4, v5.5, schema migration, DDL, DuckDB, upgrade, OHDSI]
     anatomy: [any]
     modalities: [clinical-ehr, tabular]
     inputs: [omop-cdm, zip, csv, tsv, parquet]
@@ -6940,6 +6940,141 @@ apps:
     description: Profile OMOP daily doses, cumulative exposure and eras.
     categories: [clinical-analytics]
     keywords: [OMOP, dose, drug_strength, dose_era, RxNorm, prescriptions, daily dose, cumulative dose, pharmacoepidemiology, OHDSI]
+    anatomy: [any]
+    modalities: [clinical-ehr, tabular]
+    inputs: [omop-cdm, zip, csv, tsv, parquet]
+    result_inputs: [zip, csv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: omop-etl-designer
+    path: omop-etl-designer
+    catalog: omop
+    title: OMOP ETL Designer
+    description: Design OMOP v5.4/v5.5 ETL mappings, dbt SQL and Carrot JSON.
+    categories: [cdm-validation]
+    keywords: [OMOP, ETL, Rabbit-in-a-Hat, Carrot-Mapper, Carrot-CDM, dbt, dqdbt, CDM v5.5, Synthea, SQL, OHDSI]
+    anatomy: [any]
+    modalities: [clinical-ehr, tabular]
+    inputs: [omop-cdm, zip, csv, tsv]
+    result_inputs: [zip, csv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: omop-ares-explorer
+    path: omop-ares-explorer
+    catalog: omop
+    title: Ares Network Explorer
+    description: Compare Achilles and DQD quality across OMOP releases.
+    categories: [cdm-validation]
+    keywords: [OMOP, Ares, Achilles, DataQualityDashboard, DQD, longitudinal quality, concept drift, data density, OHDSI]
+    anatomy: [any]
+    modalities: [clinical-ehr, tabular]
+    inputs: [omop-cdm, zip, json, csv, tsv]
+    result_inputs: [zip, json]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: omop-synthetic-eval
+    path: omop-synthetic-eval
+    catalog: omop
+    title: Synthetic OMOP Evaluator
+    description: Evaluate synthetic vs reference OMOP fidelity and privacy.
+    categories: [clinical-analytics]
+    keywords: [OMOP, synthetic data, fidelity, KS, Wasserstein, TVD, correlation, privacy, DCR, NNDR, pMSE, utility, OHDSI]
+    anatomy: [any]
+    modalities: [clinical-ehr, tabular]
+    inputs: [omop-cdm, zip]
+    result_inputs: [zip]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: omop-strategus-studio
+    path: omop-strategus-studio
+    catalog: omop
+    title: Strategus Study Studio
+    description: Validate governed OHDSI Strategus study JSON and R scripts.
+    categories: [cohort-phenotyping]
+    keywords: [OMOP, Strategus, HADES, Study Agent, Circe, CohortGenerator, CohortMethod, SCCS, PLP, OHDSI]
+    anatomy: [any]
+    modalities: [clinical-ehr, tabular]
+    inputs: [omop-cdm, json, zip]
+    result_inputs: [json]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: omop-sketch
+    path: omop-sketch
+    catalog: omop
+    title: OmopSketch Readiness
+    description: Profile OMOP CDM network readiness and mapping coverage.
+    categories: [cdm-validation]
+    keywords: [OMOP, OmopSketch, CdmInspection, DARWIN EU, observation period, mapping coverage, network readiness, CDM v5.5, OHDSI]
     anatomy: [any]
     modalities: [clinical-ehr, tabular]
     inputs: [omop-cdm, zip, csv, tsv, parquet]

@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>CDM v5.3 ↔ v5.4 Migrator — SciGet</title>
+    <title>CDM v5.3 ↔ v5.5 Migrator — SciGet</title>
   </head>
   <body>
     <header id="controls">
@@ -16,7 +16,7 @@
             <span>Choose OMOP ZIP or tables</span>
           </label>
           <p class="nd-file-info" id="fileInfo" hidden></p>
-          <p class="nd-hint">OMOP CDM v5.3 or v5.4 archive for schema diff, SQL and migration.</p>
+          <p class="nd-hint">OMOP CDM v5.3, v5.4 or v5.5 archive for schema diff and SQL.</p>
         </div>
       </details>
 
@@ -26,8 +26,9 @@
           <label class="nd-field" for="targetVersion">
             <span>Target OMOP CDM version</span>
             <select id="targetVersion">
-              <option value="5.4">CDM v5.4 (upgrade from v5.3.1)</option>
-              <option value="5.3">CDM v5.3.1 (downgrade from v5.4)</option>
+              <option value="5.4" selected>CDM v5.4 (upgrade from v5.3.1)</option>
+              <option value="5.5">CDM v5.5 (upgrade to latest v5.5)</option>
+              <option value="5.3">CDM v5.3.1 (downgrade from v5.4/v5.5)</option>
             </select>
           </label>
           <details class="nd-sidebar-section">
@@ -35,7 +36,7 @@
             <div class="nd-section-content">
               <label class="nd-check" for="includeEmptyV54Tables">
                 <input id="includeEmptyV54Tables" type="checkbox" checked />
-                <span>Add empty v5.4 episode tables</span>
+                <span>Add empty v5.4/v5.5 new tables</span>
               </label>
               <label class="nd-check" for="exportMigratedZip">
                 <input id="exportMigratedZip" type="checkbox" checked />

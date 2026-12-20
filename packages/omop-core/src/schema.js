@@ -1,5 +1,5 @@
 /**
- * Canonical OMOP CDM v5.3 and v5.4 table metadata used for local schema
+ * Canonical OMOP CDM v5.3, v5.4 and v5.5 table metadata used for local schema
  * detection, validation, data quality checks and cohort building.
  */
 
@@ -102,6 +102,7 @@ export const OMOP_TABLES = {
     conceptCols: ['measurement_concept_id', 'measurement_type_concept_id'],
     hasPersonId: true,
     v54Cols: ['unit_source_concept_id', 'measurement_event_id'],
+    v55Cols: ['value_as_source_concept_id'],
   },
   observation: {
     group: 'clinical',
@@ -113,6 +114,7 @@ export const OMOP_TABLES = {
     conceptCols: ['observation_concept_id', 'observation_type_concept_id'],
     hasPersonId: true,
     v54Cols: ['value_source_value', 'observation_event_id'],
+    v55Cols: ['value_as_date', 'unit_source_concept_id', 'value_as_source_concept_id'],
   },
   death: {
     group: 'clinical',
@@ -149,6 +151,7 @@ export const OMOP_TABLES = {
     domainConceptCol: 'specimen_concept_id',
     conceptCols: ['specimen_concept_id', 'specimen_type_concept_id'],
     hasPersonId: true,
+    v55Cols: ['visit_occurrence_id', 'visit_detail_id'],
   },
   fact_relationship: {
     group: 'clinical',
@@ -241,6 +244,7 @@ export const OMOP_TABLES = {
     group: 'metadata',
     required: ['cdm_source_name', 'cdm_source_abbreviation', 'cdm_holder', 'cdm_release_date', 'cdm_version'],
     v54Cols: ['cdm_version_concept_id'],
+    v55Cols: ['cdm_release_identifier'],
     hasPersonId: false,
   },
   metadata: {
@@ -302,6 +306,24 @@ export const OMOP_TABLES = {
     group: 'vocabulary',
     required: ['drug_concept_id', 'ingredient_concept_id', 'valid_start_date', 'valid_end_date'],
     hasPersonId: false,
+  },
+  pack_content: {
+    group: 'vocabulary',
+    required: ['pack_concept_id', 'drug_concept_id'],
+    hasPersonId: false,
+    v55Only: true,
+  },
+  concept_metadata: {
+    group: 'vocabulary',
+    required: [],
+    hasPersonId: false,
+    v55Only: true,
+  },
+  concept_relationship_metadata: {
+    group: 'vocabulary',
+    required: ['concept_id_1', 'concept_id_2', 'relationship_id'],
+    hasPersonId: false,
+    v55Only: true,
   },
   cohort: {
     group: 'results',
@@ -373,13 +395,18 @@ export function detectCdmVersion(tables) {
       }
     }
   }
+  let v55Signals = 0;
   let v54Signals = 0;
   let v53Signals = 0;
   for (const [name, spec] of Object.entries(OMOP_TABLES)) {
     const table = tables[name];
     if (!table) continue;
     const cols = new Set(table.columns);
+    if (spec.v55Only) v55Signals += 2;
     if (spec.v54Only) v54Signals += 2;
+    for (const col of spec.v55Cols ?? []) {
+      if (cols.has(col)) v55Signals += 1;
+    }
     for (const col of spec.v54Cols ?? []) {
       if (cols.has(col)) v54Signals += 1;
     }
@@ -387,6 +414,7 @@ export function detectCdmVersion(tables) {
       if (cols.has(col)) v53Signals += 1;
     }
   }
+  if (v55Signals > 0 && v55Signals + v54Signals >= v53Signals) return { version: 'v5.5 (inferred)', source: 'schema' };
   if (v54Signals > v53Signals) return { version: 'v5.4 (inferred)', source: 'schema' };
   if (v53Signals > v54Signals) return { version: 'v5.3 (inferred)', source: 'schema' };
   return { version: 'v5.x (unverified)', source: 'unknown' };

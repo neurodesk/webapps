@@ -1,0 +1,48 @@
+[
+  {
+    "id": "mimic-iv-demo-omop-sketch",
+    "label": "MIMIC-IV Demo OMOP v0.9 · 100 ICU patients (ODbL-1.0)",
+    "description": "Real de-identified PhysioNet MIMIC-IV Clinical Database Demo in OMOP CDM v0.9 (DOI 10.13026/p1f5-7x35, ODbL-1.0; full clinical tables plus verbatim first 20,000 measurement rows) profiled for network-study readiness.",
+    "expectedResult": "Profiles 100 ICU persons (163.2 person-years, median follow-up 66 d) across 10 OMOP tables with 0.0% outside-observation records and PASS readiness.",
+    "license": "ODbL-1.0",
+    "automation": {
+      "parameters": {
+        "maxUnmappedPct": 5,
+        "maxOutOfObsPct": 5,
+        "minCellCount": 5
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "mimic_iv_demo_omop_v09.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e3559cf6a86995ad5fa0f5bc2388eb101f092a4d/omop/clinical-examples-v6/mimic_iv_demo_omop_v09.zip",
+        "sha256": "0a98047f97ab857981124fbb171e63f30625a16ae3ef7ddc00459a9d60acfbd1",
+        "bytes": 3524871
+      }
+    ]
+  },
+  {
+    "id": "eunomia-gibleed-sketch",
+    "label": "OHDSI Eunomia GiBleed · 2,694 persons (Apache-2.0)",
+    "description": "Synthetic Synthea OMOP CDM v5.3.1 archive from OHDSI EunomiaDatasets (Apache-2.0) evaluated for observation-period integrity, orphan records and domain mapping completeness.",
+    "expectedResult": "Flags GiBleed orphan observation periods and profiles 2,694 persons across all clinical domain tables.",
+    "license": "Apache-2.0",
+    "automation": {
+      "parameters": {
+        "maxUnmappedPct": 5,
+        "maxOutOfObsPct": 5,
+        "minCellCount": 5
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "GiBleed_5.3.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852
+      }
+    ]
+  }
+]

@@ -68,6 +68,27 @@ const REQUIRED_METHODS = {
     '10.32614/cran.package.drugexposurediagnostics',
     '10.3233/978-1-61499-564-7-574',
   ],
+  'omop-etl-designer': [
+    '10.1093/jamia/ocu023',
+    '10.3233/SHTI231079',
+  ],
+  'omop-ares-explorer': [
+    '10.1093/jamia/ocab132',
+    '10.13063/2327-9214.1244',
+    '10.3233/978-1-61499-564-7-574',
+  ],
+  'omop-synthetic-eval': [
+    '10.1186/s12874-020-00977-1',
+    '10.1111/rssa.12358',
+  ],
+  'omop-strategus-studio': [
+    '10.1093/jamia/ocaa103',
+    '10.3233/978-1-61499-564-7-574',
+  ],
+  'omop-sketch': [
+    '10.32614/cran.package.omopsketch',
+    '10.1093/jamia/ocab132',
+  ],
   'table-join': ['10.1145/362384.362685'],
   'table-stack': ['10.1145/362384.362685', '10.18637/jss.v059.i10'],
   'data-wrangler': ['10.18637/jss.v059.i10'],

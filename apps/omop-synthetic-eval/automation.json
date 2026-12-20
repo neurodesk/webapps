@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 2,
+  "app": "omop-synthetic-eval",
+  "title": "Synthetic OMOP Evaluator",
+  "description": "Benchmark synthetic vs reference OMOP CDMs on fidelity, privacy and utility.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Evaluate synthetic OMOP CDM fidelity, privacy risk and analytic utility",
+      "description": "Compares a reference OMOP CDM archive against a synthetic OMOP CDM archive across marginal fidelity (KS, 1-Wasserstein, TVD, JSD), correlation MACD, standardized nearest-neighbor privacy (DCR/NNDR), and held-out propensity discriminability (AUROC and Snoke pMSE).",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:dataset",
+          "formats": [
+            "zip"
+          ],
+          "description": "Two OMOP CDM ZIP archives (1st = Reference, 2nd = Synthetic), or one ZIP with two subfolders.",
+          "minimum": 1,
+          "maximum": 2
+        }
+      },
+      "parameters": {
+        "topConcepts": {
+          "type": "integer",
+          "default": 50,
+          "minimum": 5,
+          "maximum": 200,
+          "description": "Top-K clinical concepts compared per domain for Jaccard overlap."
+        },
+        "maxPrivacySample": {
+          "type": "integer",
+          "default": 500,
+          "minimum": 50,
+          "maximum": 1000,
+          "description": "Deterministic subsample size for nearest-neighbor DCR and discriminator evaluation."
+        },
+        "minCellCount": {
+          "type": "integer",
+          "default": 5,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Small-cell suppression threshold for cohort counts, concepts and exact QI matches."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

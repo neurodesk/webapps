@@ -1,0 +1,62 @@
+[
+  {
+    "id": "mimic-vs-synthea-bc-eval",
+    "label": "MIMIC-IV Demo OMOP vs Synthea Breast Cancer OMOP",
+    "description": "Compares real de-identified PhysioNet MIMIC-IV Demo OMOP v0.9 (100 ICU patients, ODbL-1.0) against synthetic Synthea Breast Cancer OMOP v5.4 (278 patients, Apache-2.0) to demonstrate fidelity, DCR privacy ratio and discriminator AUROC.",
+    "expectedResult": "Benchmarks 100 real vs 278 synthetic persons across 9 fidelity, correlation, DCR privacy and pMSE utility metrics with zero exact QI memorization.",
+    "license": "ODbL-1.0 / Apache-2.0",
+    "automation": {
+      "parameters": {
+        "topConcepts": 50,
+        "maxPrivacySample": 500,
+        "minCellCount": 5
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "mimic_iv_demo_omop_v09.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e3559cf6a86995ad5fa0f5bc2388eb101f092a4d/omop/clinical-examples-v6/mimic_iv_demo_omop_v09.zip",
+        "sha256": "0a98047f97ab857981124fbb171e63f30625a16ae3ef7ddc00459a9d60acfbd1",
+        "bytes": 3524871
+      },
+      {
+        "role": "dataset",
+        "name": "synthea_breast_cancer_omop.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e3f36e611007d458578f0a583e1376beabb2784e/omop/clinical-examples-v3/synthea_breast_cancer_omop.zip",
+        "sha256": "4da903d5ad3ad165c9308bb4a27617709b1a5bffec5e0841c9672cb74d4e4e4a",
+        "bytes": 297063
+      }
+    ]
+  },
+  {
+    "id": "gibleed-vs-synthea-bc-eval",
+    "label": "Eunomia GiBleed (2,694) vs Synthea Breast Cancer (278)",
+    "description": "Compares OHDSI Eunomia GiBleed v5.3.1 against Synthea Breast Cancer OMOP v5.4 (both Apache-2.0) across marginal distributions, correlation structure and DCR privacy metrics.",
+    "expectedResult": "Evaluates 2,694 vs 278 persons across all 9 fidelity, privacy and utility benchmarks.",
+    "license": "Apache-2.0",
+    "automation": {
+      "parameters": {
+        "topConcepts": 50,
+        "maxPrivacySample": 500,
+        "minCellCount": 5
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "GiBleed_5.3.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852
+      },
+      {
+        "role": "dataset",
+        "name": "synthea_breast_cancer_omop.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e3f36e611007d458578f0a583e1376beabb2784e/omop/clinical-examples-v3/synthea_breast_cancer_omop.zip",
+        "sha256": "4da903d5ad3ad165c9308bb4a27617709b1a5bffec5e0841c9672cb74d4e4e4a",
+        "bytes": 297063
+      }
+    ]
+  }
+]

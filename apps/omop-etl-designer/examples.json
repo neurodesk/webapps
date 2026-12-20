@@ -1,0 +1,48 @@
+[
+  {
+    "id": "csiro-au-synthea-qld-etl",
+    "label": "CSIRO AU Synthea QLD · 250 patients (CC-BY-4.0)",
+    "description": "Verbatim 250-patient Queensland sample from CSIRO Australian Synthetic Healthcare Data with Synthea (DOI 10.25919/efcw-bm49, CC-BY-4.0) for ETL mapping into OMOP CDM v5.5.",
+    "expectedResult": "Maps 12 Queensland Synthea source tables (86/150 columns) into 12 OMOP CDM v5.5 target tables, excludes 6 direct PHI columns, and exports dbt SQL and Carrot-CDM/dqdbt specs.",
+    "license": "CC-BY-4.0",
+    "automation": {
+      "parameters": {
+        "targetCdmVersion": "5.5",
+        "includeDqdbtTests": true,
+        "minCellCount": 5
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "csiro_au_synthea_qld_250.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e3559cf6a86995ad5fa0f5bc2388eb101f092a4d/omop/clinical-examples-v6/csiro_au_synthea_qld_250.zip",
+        "sha256": "5028f4d1c2c2fcae3d3cb0ce27546a20acd46c3254d5067ce6f0081e6e00e7c2",
+        "bytes": 2510817
+      }
+    ]
+  },
+  {
+    "id": "mimic-iv-demo-raw-ehr-etl",
+    "label": "MIMIC-IV Demo v2.2 · Raw EHR source tables (ODbL-1.0)",
+    "description": "Real de-identified raw source EHR tables from PhysioNet MIMIC-IV Clinical Database Demo v2.2 (patients, admissions, diagnoses_icd, prescriptions, labevents, icustays; ODbL-1.0) paired with the MIMIC-IV Demo OMOP worked answer.",
+    "expectedResult": "Maps raw MIMIC-IV EHR tables into OMOP CDM v5.5 target schemas and generates starter dbt SQL models and dqdbt checks.",
+    "license": "ODbL-1.0",
+    "automation": {
+      "parameters": {
+        "targetCdmVersion": "5.5",
+        "includeDqdbtTests": true,
+        "minCellCount": 5
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "mimic_iv_demo_ehr_tables.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bfc6742372b707ed1edd59dd03dc1394cbf75c9f/omop/clinical-examples-v1/mimic_iv_demo_ehr_tables.zip",
+        "sha256": "b8fd6c752d75a69a11ac00495969dd8c2c7fbaa89070bb4751b3cf96b85c2fe8",
+        "bytes": 660492
+      }
+    ]
+  }
+]

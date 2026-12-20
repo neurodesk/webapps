@@ -1,0 +1,674 @@
+import { OMOP_TABLES } from './schema.js';
+import {
+  isSuppressedCount,
+  suppressSmallCell,
+  toCsv,
+} from './privacy.js';
+
+function stripControlChars(text, replacement = ' ') {
+  return Array.from(String(text ?? ''), ch => {
+    const code = ch.charCodeAt(0);
+    return (code <= 31 || code === 127 || code === 0x2028 || code === 0x2029) ? replacement : ch;
+  }).join('');
+}
+
+function sanitizeJinja(text) {
+  return stripControlChars(text, ' ').replace(/[{}%]/g, '');
+}
+
+function sqlIdent(name) {
+  return `"${sanitizeJinja(name).replace(/"/g, '""').trim() || 'col'}"`;
+}
+
+function safeModelIdent(name) {
+  const cleaned = sanitizeJinja(name).toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '');
+  return cleaned || 'table';
+}
+
+function sqlCommentSafe(text) {
+  return sanitizeJinja(text).replace(/\s+/g, ' ').trim();
+}
+
+const SOURCE_TABLE_TARGETS = [
+  { re: /^(?:patients?|person|demographics?|subjects?)$/i, target: 'person', confidence: 'HIGH' },
+  { re: /^(?:admissions?|encounters?|visits?|visit_occurrence|icustays?|transfers?)$/i, target: 'visit_occurrence', confidence: 'HIGH' },
+  { re: /^(?:visit_detail|services?)$/i, target: 'visit_detail', confidence: 'MEDIUM' },
+  { re: /^(?:conditions?|diagnos(?:is|es)(?:_icd)?|problems?|condition_occurrence)$/i, target: 'condition_occurrence', confidence: 'HIGH' },
+  { re: /^(?:medications?|prescriptions?|drugs?|pharmacy|emar|immunizations?|drug_exposure)$/i, target: 'drug_exposure', confidence: 'HIGH' },
+  { re: /^(?:procedures?(?:_icd)?|procedure_occurrence|surger(?:y|ies))$/i, target: 'procedure_occurrence', confidence: 'HIGH' },
+  { re: /^(?:labevents?|labs?|measurements?|vitals?|chartevents?|measurement)$/i, target: 'measurement', confidence: 'HIGH' },
+  { re: /^(?:observations?|allergies?|social_history|careplans?|observation)$/i, target: 'observation', confidence: 'HIGH' },
+  { re: /^(?:devices?|implants?|supplies?|device_exposure)$/i, target: 'device_exposure', confidence: 'HIGH' },
+  { re: /^(?:specimens?|microbiology(?:events)?|pathology|specimen)$/i, target: 'specimen', confidence: 'HIGH' },
+  { re: /^(?:organizations?|hospitals?|clinics?|care_sites?|care_site)$/i, target: 'care_site', confidence: 'HIGH' },
+  { re: /^(?:providers?|clinicians?|physicians?|practitioners?|provider)$/i, target: 'provider', confidence: 'HIGH' },
+  { re: /^(?:locations?|addresses?|location)$/i, target: 'location', confidence: 'HIGH' },
+  { re: /^(?:payers?|payer_transitions?|insurance|payer_plan_period)$/i, target: 'payer_plan_period', confidence: 'MEDIUM' },
+  { re: /^(?:claims?|billing|cost)$/i, target: 'cost', confidence: 'MEDIUM' },
+  { re: /^(?:deaths?|mortality|death)$/i, target: 'death', confidence: 'HIGH' },
+  { re: /^(?:notes?|discharge_summaries?|clinical_notes?|note)$/i, target: 'note', confidence: 'HIGH' },
+];
+
+function inferTargetTable(sourceTable) {
+  const clean = String(sourceTable ?? '').trim().toLowerCase();
+  if (Object.hasOwn(OMOP_TABLES, clean)) {
+    return { target: clean, confidence: 'HIGH' };
+  }
+  for (const rule of SOURCE_TABLE_TARGETS) {
+    if (rule.re.test(clean)) return { target: rule.target, confidence: rule.confidence };
+  }
+  return { target: 'observation', confidence: 'LOW' };
+}
+
+function inferColumnMapping(targetTable, sourceCol, inferredType, targetCdmVersion) {
+  const col = String(sourceCol ?? '').trim().toLowerCase();
+  const isV55 = targetCdmVersion === '5.5';
+
+  // Exact OMOP column name match when target table already owns it
+  if (targetTable === 'person') {
+    if (/^(?:id|person_id|subject_id|patient_id|patient)$/i.test(col)) {
+      return { targetCol: 'person_id', confidence: 'HIGH', rule: 'Direct / deterministic surrogate integer key', dq: 'not_null, unique' };
+    }
+    if (/^(?:gender|sex|gender_source_value)$/i.test(col)) {
+      return { targetCol: 'gender_concept_id', confidence: 'HIGH', rule: 'Map M->8507, F->8532 via concept lookup; retain source in gender_source_value', dq: 'not_null, accepted_values(8507,8532,0)' };
+    }
+    if (/^(?:birthdate|birth_date|dob|date_of_birth|birth_datetime)$/i.test(col)) {
+      return { targetCol: 'year_of_birth', confidence: 'HIGH', rule: 'EXTRACT(YEAR FROM birth_date) + month_of_birth, day_of_birth', dq: 'not_null, range(1850..current_year)' };
+    }
+    if (/^(?:year_of_birth|anchor_year)$/i.test(col)) {
+      return { targetCol: 'year_of_birth', confidence: 'HIGH', rule: col === 'anchor_year' ? 'anchor_year - anchor_age' : 'Direct integer year', dq: 'not_null' };
+    }
+    if (/^(?:deathdate|death_date|dod)$/i.test(col)) {
+      return { targetCol: 'death.death_date', confidence: 'HIGH', rule: 'Route non-null rows to death.death_date', dq: 'date_after_birth' };
+    }
+    if (/^(?:race|race_source_value)$/i.test(col)) {
+      return { targetCol: 'race_concept_id', confidence: 'HIGH', rule: 'Map to standard OMOP Race concept_id (0 if unmapped)', dq: 'not_null' };
+    }
+    if (/^(?:ethnicity|ethnicity_source_value)$/i.test(col)) {
+      return { targetCol: 'ethnicity_concept_id', confidence: 'HIGH', rule: 'Map to standard OMOP Ethnicity concept_id (0 if unmapped)', dq: 'not_null' };
+    }
+    if (/^(?:zip|postcode|postal_code|address|city|state|county|lat|lon|latitude|longitude)$/i.test(col)) {
+      return { targetCol: `location.${col === 'postcode' || col === 'postal_code' ? 'zip' : col === 'lat' ? 'latitude' : col === 'lon' ? 'longitude' : col}`, confidence: 'MEDIUM', rule: 'Normalize into location table and link via person.location_id', dq: 'relationships(location)' };
+    }
+    if (/^(?:ssn|drivers|passport|first|last|maiden|name|phone|email)$/i.test(col)) {
+      return { targetCol: 'DROP_PHI', confidence: 'HIGH', rule: 'Direct HIPAA Safe Harbor identifier — exclude from OMOP CDM', dq: 'phi_excluded' };
+    }
+  }
+
+  // Common foreign keys across clinical domain tables
+  if (/^(?:patient|patient_id|subject_id|person_id)$/i.test(col)) {
+    return { targetCol: 'person_id', confidence: 'HIGH', rule: 'Foreign key lookup to person.person_id', dq: 'not_null, relationships(person)' };
+  }
+  if (/^(?:encounter|encounter_id|hadm_id|visit_id|visit_occurrence_id)$/i.test(col)) {
+    if (targetTable === 'visit_occurrence') {
+      return { targetCol: 'visit_occurrence_id', confidence: 'HIGH', rule: 'Primary key for visit_occurrence', dq: 'not_null, unique' };
+    }
+    if (targetTable === 'specimen') {
+      return isV55
+        ? { targetCol: 'visit_occurrence_id', confidence: 'HIGH', rule: 'Direct v5.5 FK specimen.visit_occurrence_id', cdmNote: 'CDM v5.5 new field', dq: 'relationships(visit_occurrence)' }
+        : { targetCol: 'UNMAPPED (v5.5 only)', confidence: 'LOW', rule: 'specimen.visit_occurrence_id requires OMOP CDM v5.5', cdmNote: 'Upgrade target to v5.5', dq: 'optional' };
+    }
+    return { targetCol: 'visit_occurrence_id', confidence: 'HIGH', rule: 'Foreign key lookup to visit_occurrence.visit_occurrence_id', dq: 'relationships(visit_occurrence)' };
+  }
+  if (/^(?:stay_id|visit_detail_id|icustay_id)$/i.test(col)) {
+    if (targetTable === 'specimen') {
+      return isV55
+        ? { targetCol: 'visit_detail_id', confidence: 'HIGH', rule: 'Direct v5.5 FK specimen.visit_detail_id', cdmNote: 'CDM v5.5 new field', dq: 'relationships(visit_detail)' }
+        : { targetCol: 'UNMAPPED (v5.5 only)', confidence: 'LOW', rule: 'specimen.visit_detail_id requires OMOP CDM v5.5', cdmNote: 'Upgrade target to v5.5', dq: 'optional' };
+    }
+    return { targetCol: 'visit_detail_id', confidence: 'HIGH', rule: 'Foreign key lookup to visit_detail.visit_detail_id', dq: 'relationships(visit_detail)' };
+  }
+  if (/^(?:provider|provider_id|clinician_id)$/i.test(col)) {
+    return { targetCol: 'provider_id', confidence: 'HIGH', rule: targetTable === 'provider' ? 'Primary key' : 'FK lookup to provider.provider_id', dq: targetTable === 'provider' ? 'not_null, unique' : 'relationships(provider)' };
+  }
+  if (/^(?:organization|organization_id|care_site_id|hospital_id)$/i.test(col)) {
+    return { targetCol: 'care_site_id', confidence: 'HIGH', rule: targetTable === 'care_site' ? 'Primary key' : 'FK lookup to care_site.care_site_id', dq: targetTable === 'care_site' ? 'not_null, unique' : 'relationships(care_site)' };
+  }
+
+  // Domain-specific rules
+  if (targetTable === 'visit_occurrence') {
+    if (/^(?:id|visit_occurrence_id|hadm_id)$/i.test(col)) return { targetCol: 'visit_occurrence_id', confidence: 'HIGH', rule: 'Primary key', dq: 'not_null, unique' };
+    if (/^(?:start|admittime|intime|visit_start_date|visit_start_datetime)$/i.test(col)) return { targetCol: 'visit_start_date', confidence: 'HIGH', rule: 'CAST(col AS DATE) + visit_start_datetime', dq: 'not_null' };
+    if (/^(?:stop|dischtime|outtime|visit_end_date|visit_end_datetime)$/i.test(col)) return { targetCol: 'visit_end_date', confidence: 'HIGH', rule: 'COALESCE(CAST(col AS DATE), visit_start_date)', dq: 'not_null, end_gte_start' };
+    if (/^(?:encounterclass|admission_type|visit_concept_id)$/i.test(col)) return { targetCol: 'visit_concept_id', confidence: 'HIGH', rule: 'Map inpatient->9201, outpatient/ambulatory/wellness->9202, emergency->9203', dq: 'not_null' };
+    if (/^(?:admission_location|admitting_source|admitted_from)$/i.test(col)) return { targetCol: 'admitted_from_source_value', confidence: 'HIGH', rule: 'CDM v5.4+ column name (renamed from admitting_source_value)', cdmNote: 'v5.4+ naming', dq: 'optional' };
+    if (/^(?:discharge_location|discharge_to|discharged_to)$/i.test(col)) return { targetCol: 'discharged_to_source_value', confidence: 'HIGH', rule: 'CDM v5.4+ column name (renamed from discharge_to_source_value)', cdmNote: 'v5.4+ naming', dq: 'optional' };
+    if (/^(?:code|description|reasoncode|reasondescription)$/i.test(col)) return { targetCol: 'visit_source_value', confidence: 'MEDIUM', rule: 'Retain source encounter code/label in visit_source_value', dq: 'optional' };
+  }
+
+  if (targetTable === 'condition_occurrence') {
+    if (/^(?:code|icd_code|diagnosis_code|condition_code|condition_source_value)$/i.test(col)) return { targetCol: 'condition_concept_id', confidence: 'HIGH', rule: 'Map source code via concept_relationship (Maps to) + store raw in condition_source_value', dq: 'not_null, standard_concept' };
+    if (/^(?:description|icd_title|condition_name)$/i.test(col)) return { targetCol: 'condition_source_value', confidence: 'MEDIUM', rule: 'Retain descriptive source value alongside source code', dq: 'optional' };
+    if (/^(?:start|onset_date|chartdate|condition_start_date)$/i.test(col)) return { targetCol: 'condition_start_date', confidence: 'HIGH', rule: 'CAST(col AS DATE)', dq: 'not_null' };
+    if (/^(?:stop|end_date|resolution_date|condition_end_date)$/i.test(col)) return { targetCol: 'condition_end_date', confidence: 'HIGH', rule: 'CAST(col AS DATE)', dq: 'end_gte_start' };
+    if (/^(?:seq_num|diagnosis_rank|condition_status)$/i.test(col)) return { targetCol: 'condition_status_concept_id', confidence: 'MEDIUM', rule: 'Map seq_num=1 to Primary Diagnosis (32902)', dq: 'optional' };
+  }
+
+  if (targetTable === 'drug_exposure') {
+    if (/^(?:code|ndc|drug|drug_name|rxnorm_code|medication_code|drug_source_value)$/i.test(col)) return { targetCol: 'drug_concept_id', confidence: 'HIGH', rule: 'Map RxNorm/NDC/AMT via concept_relationship (Maps to) + store raw in drug_source_value', dq: 'not_null, standard_concept' };
+    if (/^(?:description|medication_name|product_name)$/i.test(col)) return { targetCol: 'drug_source_value', confidence: 'MEDIUM', rule: 'Store raw medication description in drug_source_value', dq: 'optional' };
+    if (/^(?:start|starttime|date|charttime|drug_exposure_start_date)$/i.test(col)) return { targetCol: 'drug_exposure_start_date', confidence: 'HIGH', rule: 'CAST(col AS DATE)', dq: 'not_null' };
+    if (/^(?:stop|stoptime|end_date|drug_exposure_end_date)$/i.test(col)) return { targetCol: 'drug_exposure_end_date', confidence: 'HIGH', rule: 'COALESCE(CAST(col AS DATE), drug_exposure_start_date)', dq: 'not_null, end_gte_start' };
+    if (/^(?:dispenses|quantity|dose_val_rx|doses_per_24_hrs)$/i.test(col)) return { targetCol: 'quantity', confidence: 'MEDIUM', rule: 'Cast numeric quantity; verify unit alignment with drug_strength', dq: 'non_negative' };
+    if (/^(?:route|route_source_value)$/i.test(col)) return { targetCol: 'route_source_value', confidence: 'HIGH', rule: 'Map route to route_concept_id + retain raw string', dq: 'optional' };
+    if (/^(?:dose_unit_rx|unit)$/i.test(col)) return { targetCol: 'dose_unit_source_value', confidence: 'HIGH', rule: 'Store raw dose unit string', dq: 'optional' };
+    if (/^(?:days_supply)$/i.test(col)) return { targetCol: 'days_supply', confidence: 'HIGH', rule: 'Direct integer days_supply', dq: 'non_negative' };
+  }
+
+  if (targetTable === 'procedure_occurrence') {
+    if (/^(?:code|icd_code|cpt_code|procedure_code|procedure_source_value)$/i.test(col)) return { targetCol: 'procedure_concept_id', confidence: 'HIGH', rule: 'Map SNOMED/ICD/CPT/ACHI via Maps to + store raw in procedure_source_value', dq: 'not_null, standard_concept' };
+    if (/^(?:description|procedure_name)$/i.test(col)) return { targetCol: 'procedure_source_value', confidence: 'MEDIUM', rule: 'Store source procedure label', dq: 'optional' };
+    if (/^(?:start|date|chartdate|procedure_date)$/i.test(col)) return { targetCol: 'procedure_date', confidence: 'HIGH', rule: 'CAST(col AS DATE)', dq: 'not_null' };
+    if (/^(?:stop|end_date|procedure_end_date)$/i.test(col)) return { targetCol: 'procedure_end_date', confidence: 'HIGH', rule: 'CDM v5.4+ optional procedure_end_date', cdmNote: 'v5.4+ field', dq: 'end_gte_start' };
+  }
+
+  if (targetTable === 'measurement') {
+    if (/^(?:code|itemid|loinc|test_code|measurement_source_value)$/i.test(col)) return { targetCol: 'measurement_concept_id', confidence: 'HIGH', rule: 'Map LOINC/itemid to standard Measurement concept_id', dq: 'not_null, standard_concept' };
+    if (/^(?:charttime|date|start|measurement_date)$/i.test(col)) return { targetCol: 'measurement_date', confidence: 'HIGH', rule: 'CAST(col AS DATE)', dq: 'not_null' };
+    if (/^(?:valuenum|value_as_number|numeric_value|result_num)$/i.test(col)) return { targetCol: 'value_as_number', confidence: 'HIGH', rule: 'Cast numeric measurement value', dq: 'plausible_range' };
+    if (/^(?:value|value_source_value|result_text)$/i.test(col)) {
+      return isV55
+        ? { targetCol: 'value_as_source_concept_id', confidence: 'MEDIUM', rule: 'Store raw string in value_source_value and source concept in v5.5 value_as_source_concept_id', cdmNote: 'CDM v5.5 new field', dq: 'optional' }
+        : { targetCol: 'value_source_value', confidence: 'HIGH', rule: 'Store raw measurement value string', dq: 'optional' };
+    }
+    if (/^(?:valueuom|units?|unit_source_value)$/i.test(col)) return { targetCol: 'unit_source_value', confidence: 'HIGH', rule: 'Map UCUM unit to unit_concept_id + unit_source_concept_id', dq: 'ucum_valid' };
+    if (/^(?:ref_range_lower|range_low)$/i.test(col)) return { targetCol: 'range_low', confidence: 'HIGH', rule: 'Direct numeric lower reference bound', dq: 'optional' };
+    if (/^(?:ref_range_upper|range_high)$/i.test(col)) return { targetCol: 'range_high', confidence: 'HIGH', rule: 'Direct numeric upper reference bound', dq: 'range_high_gte_low' };
+  }
+
+  if (targetTable === 'observation') {
+    if (/^(?:code|observation_code|allergy_code|observation_source_value)$/i.test(col)) return { targetCol: 'observation_concept_id', confidence: 'HIGH', rule: 'Map to standard Observation concept_id', dq: 'not_null, standard_concept' };
+    if (/^(?:start|date|chartdate|observation_date)$/i.test(col)) return { targetCol: 'observation_date', confidence: 'HIGH', rule: 'CAST(col AS DATE)', dq: 'not_null' };
+    if (/^(?:description|value|category|type|severity1|reaction1)$/i.test(col)) {
+      return isV55 && /date/i.test(inferredType || '')
+        ? { targetCol: 'value_as_date', confidence: 'MEDIUM', rule: 'Store date-typed observation value in v5.5 observation.value_as_date', cdmNote: 'CDM v5.5 new field', dq: 'optional' }
+        : { targetCol: 'value_as_string', confidence: 'MEDIUM', rule: isV55 ? 'Store in value_as_string / value_source_value (and v5.5 value_as_source_concept_id)' : 'Store in value_as_string / value_source_value', dq: 'optional' };
+    }
+    if (/^(?:units?|unit_source_value)$/i.test(col)) {
+      return isV55
+        ? { targetCol: 'unit_source_concept_id', confidence: 'MEDIUM', rule: 'Map unit to unit_concept_id and v5.5 observation.unit_source_concept_id', cdmNote: 'CDM v5.5 new field', dq: 'optional' }
+        : { targetCol: 'unit_source_value', confidence: 'HIGH', rule: 'Store raw observation unit string', dq: 'optional' };
+    }
+    if (/date/i.test(col) && isV55 && !/^(?:start|stop|observation_date)$/i.test(col)) {
+      return { targetCol: 'value_as_date', confidence: 'MEDIUM', rule: 'Store auxiliary date value in CDM v5.5 observation.value_as_date', cdmNote: 'CDM v5.5 new field', dq: 'optional' };
+    }
+  }
+
+  if (targetTable === 'device_exposure') {
+    if (/^(?:code|udi|device_code|device_source_value)$/i.test(col)) return { targetCol: col === 'udi' ? 'unique_device_id' : 'device_concept_id', confidence: 'HIGH', rule: col === 'udi' ? 'Direct UDI string' : 'Map device code via Maps to', dq: 'not_null' };
+    if (/^(?:start|device_exposure_start_date)$/i.test(col)) return { targetCol: 'device_exposure_start_date', confidence: 'HIGH', rule: 'CAST(col AS DATE)', dq: 'not_null' };
+    if (/^(?:stop|device_exposure_end_date)$/i.test(col)) return { targetCol: 'device_exposure_end_date', confidence: 'HIGH', rule: 'CAST(col AS DATE)', dq: 'end_gte_start' };
+    if (/^(?:description)$/i.test(col)) return { targetCol: 'device_source_value', confidence: 'MEDIUM', rule: 'Store source device description', dq: 'optional' };
+  }
+
+  if (targetTable === 'care_site') {
+    if (/^(?:id|care_site_id)$/i.test(col)) return { targetCol: 'care_site_id', confidence: 'HIGH', rule: 'Primary key', dq: 'not_null, unique' };
+    if (/^(?:name|care_site_name)$/i.test(col)) return { targetCol: 'care_site_name', confidence: 'HIGH', rule: 'Direct facility name', dq: 'not_null' };
+    if (/^(?:speciality|specialty|place_of_service)$/i.test(col)) return { targetCol: 'place_of_service_concept_id', confidence: 'MEDIUM', rule: 'Map facility type to Place of Service concept', dq: 'optional' };
+  }
+
+  if (targetTable === 'provider') {
+    if (/^(?:id|provider_id)$/i.test(col)) return { targetCol: 'provider_id', confidence: 'HIGH', rule: 'Primary key', dq: 'not_null, unique' };
+    if (/^(?:name|provider_name)$/i.test(col)) return { targetCol: 'provider_name', confidence: 'MEDIUM', rule: 'Store clinician display name (omit if de-identifying providers)', dq: 'optional' };
+    if (/^(?:speciality|specialty|specialty_source_value)$/i.test(col)) return { targetCol: 'specialty_concept_id', confidence: 'HIGH', rule: 'Map clinician specialty via standard Specialty vocabulary', dq: 'optional' };
+    if (/^(?:gender)$/i.test(col)) return { targetCol: 'gender_concept_id', confidence: 'HIGH', rule: 'Map M->8507, F->8532', dq: 'optional' };
+  }
+
+  if (targetTable === 'cost') {
+    if (/^(?:total_claim_cost|base_cost|total_cost|payer_coverage|base_encounter_cost)$/i.test(col)) {
+      return { targetCol: col.includes('coverage') ? 'paid_by_payer' : 'total_charge', confidence: 'MEDIUM', rule: 'Numeric monetary amount into cost table', dq: 'non_negative' };
+    }
+  }
+
+  if (/^(?:total_cost|base_cost|base_encounter_cost|total_claim_cost|payer_coverage|healthcare_expenses|healthcare_coverage|income)$/i.test(col)) {
+    return { targetCol: 'cost.total_charge', confidence: 'LOW', rule: 'Optional health-economics route to cost table', dq: 'non_negative' };
+  }
+
+  return { targetCol: 'UNMAPPED', confidence: 'UNMAPPED', rule: 'Review in Rabbit-in-a-Hat / Carrot-Mapper or drop if non-clinical', dq: 'manual_review' };
+}
+
+function inferColumnType(values) {
+  let nonNull = 0;
+  let intCount = 0;
+  let floatCount = 0;
+  let dateCount = 0;
+  const isoDateRe = /^\d{4}-\d{2}-\d{2}(?:[T\s]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?Z?)?$/;
+  for (const v of values) {
+    if (v === null || v === undefined || v === '') continue;
+    nonNull += 1;
+    const s = String(v).trim();
+    if (isoDateRe.test(s)) {
+      dateCount += 1;
+    } else if (/^-?\d+$/.test(s)) {
+      intCount += 1;
+    } else if (/^-?\d+(?:\.\d+)?$/.test(s)) {
+      floatCount += 1;
+    }
+  }
+  if (!nonNull) return 'empty';
+  if (dateCount / nonNull >= 0.85) return 'date/timestamp';
+  if (intCount / nonNull >= 0.9) return 'integer';
+  if ((intCount + floatCount) / nonNull >= 0.9) return 'numeric';
+  return 'varchar';
+}
+
+function parseCustomOverrides(rawJson) {
+  if (!rawJson || !String(rawJson).trim()) return { overrides: new Map(), warning: null };
+  try {
+    const parsed = JSON.parse(String(rawJson));
+    const overrides = new Map();
+    const skippedTables = [];
+    const list = Array.isArray(parsed)
+      ? parsed
+      : (Array.isArray(parsed?.mappings) ? parsed.mappings : []);
+    for (const item of list) {
+      const srcTbl = String(item.source_table ?? item.sourceTable ?? '').trim().toLowerCase();
+      const srcCol = String(item.source_column ?? item.sourceColumn ?? '').trim().toLowerCase();
+      const tgtTbl = String(item.omop_target_table ?? item.targetTable ?? '').trim().toLowerCase();
+      const rawTgtCol = String(item.omop_target_column ?? item.targetColumn ?? '').trim();
+      const tgtCol = rawTgtCol.toUpperCase() === 'DROP_PHI' || rawTgtCol.toUpperCase() === 'UNMAPPED'
+        ? rawTgtCol.toUpperCase()
+        : safeModelIdent(rawTgtCol);
+      if (srcTbl && srcCol && tgtTbl && tgtCol) {
+        if (tgtCol !== 'DROP_PHI' && tgtCol !== 'UNMAPPED' && !Object.hasOwn(OMOP_TABLES, tgtTbl)) {
+          skippedTables.push(sanitizeJinja(tgtTbl));
+          continue;
+        }
+        overrides.set(`${srcTbl}.${srcCol}`, {
+          targetTable: tgtTbl,
+          targetCol: tgtCol,
+          rule: sanitizeJinja(item.transform_rule ?? item.rule ?? 'User JSON override').trim() || 'User JSON override',
+        });
+      }
+    }
+    const warning = skippedTables.length
+      ? `Ignored ${skippedTables.length} override(s) targeting unknown OMOP CDM table(s): ${[...new Set(skippedTables)].slice(0, 5).join(', ')}`
+      : null;
+    return { overrides, warning };
+  } catch (err) {
+    return { overrides: new Map(), warning: `Custom mapping JSON ignored (invalid JSON: ${err.message})` };
+  }
+}
+
+function isSourceScanProfile(tables) {
+  const names = Object.keys(tables);
+  if (names.length !== 1) return null;
+  const tbl = tables[names[0]];
+  const cols = new Set((tbl.columns ?? []).map(c => c.toLowerCase()));
+  if (cols.has('table_name') && cols.has('column_name') && cols.has('inferred_type')) {
+    return tbl;
+  }
+  return null;
+}
+
+/**
+ * OMOP ETL Schema Designer & dbt Exporter.
+ * Browser equivalent of Rabbit-in-a-Hat + Carrot-Mapper/CDM + dbt-synthea / dqdbt.
+ * Profiles raw source EHR tables (or an imported omop-source-scan report), maps columns
+ * to OMOP CDM v5.4 or v5.5, and emits reproducible dbt SQL models and Carrot/dqdbt specs.
+ */
+export function runEtlDesigner(bundle, params = {}) {
+  const { tables } = bundle;
+  const targetCdmVersion = String(params.targetCdmVersion ?? '5.5') === '5.4' ? '5.4' : '5.5';
+  const includeDqdbtTests = params.includeDqdbtTests !== false;
+  const minCellCount = Math.max(0, Number(params.minCellCount ?? 5));
+  const { overrides, warning: overrideWarning } = parseCustomOverrides(params.customMappingJson);
+
+  const tableNames = Object.keys(tables).sort((a, b) => a.localeCompare(b));
+  if (!tableNames.length) {
+    throw new Error('Load source EHR CSV/ZIP files or an omop-source-scan CSV to design an OMOP ETL specification.');
+  }
+
+  const scanProfile = isSourceScanProfile(tables);
+  const mode = scanProfile ? 'source-scan-profile' : 'raw-source-tables';
+
+  // Extract normalized schema entries: { sourceTable, rowCount, cols: [{ name, type, nonNullCount }] }
+  const sourceTables = [];
+  if (scanProfile) {
+    const hdr = scanProfile.columns.map(c => c.toLowerCase());
+    const idxTbl = hdr.indexOf('table_name');
+    const idxCol = hdr.indexOf('column_name');
+    const idxType = hdr.indexOf('inferred_type');
+    const idxPct = hdr.indexOf('non_null_pct');
+    const idxRows = hdr.indexOf('rows');
+    const grouped = new Map();
+    for (const row of scanProfile.rows ?? []) {
+      const tName = String(row[idxTbl] ?? '').trim().toLowerCase();
+      const cName = String(row[idxCol] ?? '').trim().toLowerCase();
+      if (!tName || !cName) continue;
+      if (!grouped.has(tName)) grouped.set(tName, { sourceTable: tName, rowCount: null, cols: [] });
+      const entry = grouped.get(tName);
+      if (idxRows >= 0 && Number.isFinite(Number(row[idxRows]))) {
+        entry.rowCount = Number(row[idxRows]);
+      }
+      const rawPct = idxPct >= 0 ? String(row[idxPct] ?? '') : '';
+      const parsedPct = Number(rawPct.replace('%', ''));
+      entry.cols.push({
+        name: cName,
+        type: String(row[idxType] ?? 'varchar'),
+        nonNullPct: Number.isFinite(parsedPct) ? parsedPct : null,
+        nonNullCount: null,
+      });
+    }
+    for (const entry of grouped.values()) sourceTables.push(entry);
+  } else {
+    for (const tName of tableNames) {
+      const tbl = tables[tName];
+      const headers = tbl.columns ?? [];
+      const rows = tbl.rows ?? [];
+      const sampleLimit = Math.min(rows.length, 5000);
+      const cols = headers.map((colName, cIdx) => {
+        const sampleVals = [];
+        let nonNullCount = 0;
+        for (let r = 0; r < rows.length; r += 1) {
+          const val = rows[r][cIdx];
+          if (val !== null && val !== undefined && val !== '') {
+            nonNullCount += 1;
+            if (sampleVals.length < sampleLimit) sampleVals.push(val);
+          }
+        }
+        return {
+          name: String(colName).toLowerCase(),
+          type: inferColumnType(sampleVals),
+          nonNullCount,
+          nonNullPct: rows.length > 0 ? (nonNullCount / rows.length) * 100 : 0,
+        };
+      });
+      sourceTables.push({ sourceTable: tName, rowCount: rows.length, cols });
+    }
+  }
+
+  // Complementary suppression check on table row counts
+  const rawRowCounts = sourceTables.map(t => t.rowCount).filter(n => n !== null);
+  const anyTableRowSuppressed = rawRowCounts.some(n => isSuppressedCount(n, minCellCount));
+  const totalSourceRows = rawRowCounts.reduce((acc, n) => acc + n, 0);
+
+  const mappingRows = [];
+  const targetCoverage = new Map(); // omopTable -> { sources: Set, mappedCols: Set, mappings: [] }
+  let totalColumns = 0;
+  let mappedColumns = 0;
+  let phiDroppedColumns = 0;
+  let v55SpecificCols = 0;
+
+  for (const src of sourceTables) {
+    const inferredTbl = inferTargetTable(src.sourceTable);
+    const rowCountSup = src.rowCount !== null && isSuppressedCount(src.rowCount, minCellCount);
+
+    for (const col of src.cols) {
+      totalColumns += 1;
+      const override = overrides.get(`${src.sourceTable}.${col.name}`);
+      let targetTable = override ? override.targetTable : inferredTbl.target;
+      let mapped;
+      if (override) {
+        mapped = {
+          targetCol: override.targetCol,
+          confidence: 'OVERRIDE',
+          rule: override.rule,
+          cdmNote: 'User override',
+          dq: 'custom_rule',
+        };
+      } else {
+        mapped = inferColumnMapping(targetTable, col.name, col.type, targetCdmVersion);
+        if (mapped.targetCol.includes('.')) {
+          const [crossTbl, crossCol] = mapped.targetCol.split('.');
+          targetTable = crossTbl;
+          mapped = { ...mapped, targetCol: crossCol };
+        }
+      }
+
+      if (mapped.targetCol === 'DROP_PHI') {
+        phiDroppedColumns += 1;
+      } else if (mapped.targetCol !== 'UNMAPPED' && !mapped.targetCol.startsWith('UNMAPPED ')) {
+        mappedColumns += 1;
+        if (!targetCoverage.has(targetTable)) {
+          targetCoverage.set(targetTable, { sources: new Set(), mappedCols: new Set(), mappings: [] });
+        }
+        const cov = targetCoverage.get(targetTable);
+        cov.sources.add(src.sourceTable);
+        cov.mappedCols.add(mapped.targetCol);
+        cov.mappings.push({
+          sourceTable: src.sourceTable,
+          sourceCol: col.name,
+          targetCol: mapped.targetCol,
+          inferredType: col.type,
+          rule: mapped.rule,
+          dq: mapped.dq,
+        });
+      }
+
+      if (mapped.cdmNote && mapped.cdmNote.includes('v5.5')) v55SpecificCols += 1;
+
+      // Privacy-safe completeness %: suppress if row count, nonNullCount, or nullCount is small!
+      let completenessDisplay = '—';
+      if (src.rowCount !== null && col.nonNullCount !== null) {
+        const nullCount = src.rowCount - col.nonNullCount;
+        if (
+          rowCountSup
+          || isSuppressedCount(col.nonNullCount, minCellCount)
+          || isSuppressedCount(nullCount, minCellCount)
+        ) {
+          completenessDisplay = '[suppressed]';
+        } else if (src.rowCount > 0) {
+          completenessDisplay = `${((col.nonNullCount / src.rowCount) * 100).toFixed(1)}%`;
+        } else {
+          completenessDisplay = '0.0%';
+        }
+      } else if (col.nonNullPct !== null) {
+        completenessDisplay = rowCountSup ? '[suppressed]' : `${col.nonNullPct.toFixed(1)}%`;
+      }
+
+      mappingRows.push([
+        src.sourceTable,
+        col.name,
+        col.type,
+        completenessDisplay,
+        mapped.targetCol === 'DROP_PHI' ? '— (PHI excluded)' : targetTable,
+        mapped.targetCol,
+        mapped.confidence,
+        mapped.rule,
+        mapped.cdmNote ?? `CDM v${targetCdmVersion}`,
+        includeDqdbtTests ? (mapped.dq ?? 'optional') : 'disabled',
+      ]);
+    }
+  }
+
+  // Evaluate required OMOP columns per covered target table
+  const targetAudit = [];
+  const dbtSqlSections = [
+    `-- Auto-generated dbt-core OMOP CDM v${targetCdmVersion} ETL Models`,
+    '-- Generated locally in browser by SciGet OMOP ETL Designer (Rabbit-in-a-Hat / Carrot-CDM / dbt-synthea pattern)',
+    '-- Review concept mapping joins (@vocabSchema.concept_relationship) before running dbt build.',
+    '',
+  ];
+  const carrotRules = {};
+  const dqdbtModels = [];
+
+  for (const [omopTable, cov] of [...targetCoverage.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+    const spec = OMOP_TABLES[omopTable];
+    const requiredCols = spec?.required ?? [];
+    const missingRequired = requiredCols.filter(req => !cov.mappedCols.has(req));
+    targetAudit.push({
+      omopTable,
+      sourceTables: [...cov.sources],
+      mappedColumns: cov.mappedCols.size,
+      requiredTotal: requiredCols.length,
+      missingRequired,
+      readiness: missingRequired.length === 0 ? 'READY' : 'NEEDS_DEFAULTS',
+    });
+
+    // Build dbt SQL model for each source -> OMOP target pair with aligned UNION ALL columns
+    const bySource = new Map();
+    for (const m of cov.mappings) {
+      if (!bySource.has(m.sourceTable)) bySource.set(m.sourceTable, []);
+      bySource.get(m.sourceTable).push(m);
+    }
+
+    // Unified ordered column list across all source branches + missing required columns
+    const unifiedTargetCols = [];
+    const unifiedSet = new Set();
+    for (const maps of bySource.values()) {
+      for (const m of maps) {
+        if (!unifiedSet.has(m.targetCol)) {
+          unifiedSet.add(m.targetCol);
+          unifiedTargetCols.push(m.targetCol);
+        }
+      }
+    }
+    for (const req of missingRequired) {
+      if (!unifiedSet.has(req)) {
+        unifiedSet.add(req);
+        unifiedTargetCols.push(req);
+      }
+    }
+
+    const selectBlocks = [];
+    for (const [srcTbl, maps] of bySource.entries()) {
+      const mapByTarget = new Map();
+      for (const m of maps) {
+        if (!mapByTarget.has(m.targetCol)) mapByTarget.set(m.targetCol, m);
+      }
+      const items = unifiedTargetCols.map(targetCol => {
+        const m = mapByTarget.get(targetCol);
+        if (m) {
+          const srcExpr = sqlIdent(m.sourceCol);
+          if (targetCol === 'year_of_birth' && /^(?:birthdate|birth_date|dob|date_of_birth|birth_datetime)$/i.test(m.sourceCol)) {
+            return {
+              expr: `    EXTRACT(YEAR FROM CAST(${srcExpr} AS DATE)) AS ${sqlIdent(targetCol)}`,
+              comment: `derived from ${sqlCommentSafe(srcTbl)}.${sqlCommentSafe(m.sourceCol)}`,
+            };
+          }
+          if (targetCol.endsWith('_concept_id')) {
+            return {
+              expr: `    COALESCE(0, 0) AS ${sqlIdent(targetCol)}`,
+              comment: `map from ${sqlCommentSafe(srcTbl)}.${sqlCommentSafe(m.sourceCol)}`,
+            };
+          }
+          if (targetCol.endsWith('_date')) {
+            return { expr: `    CAST(${srcExpr} AS DATE) AS ${sqlIdent(targetCol)}`, comment: null };
+          }
+          return { expr: `    ${srcExpr} AS ${sqlIdent(targetCol)}`, comment: null };
+        }
+        const placeholder = targetCol.endsWith('_concept_id')
+          ? '0'
+          : (targetCol.endsWith('_id') && missingRequired.includes(targetCol) ? 'ROW_NUMBER() OVER ()' : 'NULL');
+        return {
+          expr: `    ${placeholder} AS ${sqlIdent(targetCol)}`,
+          comment: missingRequired.includes(targetCol)
+            ? `required CDM v${targetCdmVersion} column (derive in ETL)`
+            : 'not present in this source branch',
+        };
+      });
+
+      const formattedLines = items.map((item, idx) => {
+        const comma = idx < items.length - 1 ? ',' : '';
+        const note = item.comment ? ` -- ${item.comment}` : '';
+        return `${item.expr}${comma}${note}`;
+      });
+      selectBlocks.push(
+        `SELECT\n${formattedLines.join('\n')}\nFROM {{ source('raw', '${safeModelIdent(srcTbl)}') }}`
+      );
+    }
+
+    dbtSqlSections.push(`-- model: models/omop/${safeModelIdent(omopTable)}.sql`);
+    dbtSqlSections.push(`{{ config(materialized='table', tags=['omop_cdm_v${targetCdmVersion.replace('.', '')}']) }}`);
+    dbtSqlSections.push(`${selectBlocks.join('\nUNION ALL\n')}\n`);
+
+    // Carrot-CDM mapping JSON block
+    carrotRules[omopTable] = {};
+    for (const m of cov.mappings) {
+      const ruleKey = `${m.sourceTable}__${m.sourceCol}`;
+      carrotRules[omopTable][ruleKey] = {
+        source_table: m.sourceTable,
+        source_field: m.sourceCol,
+        target_field: m.targetCol,
+        transform_rule: m.rule,
+      };
+    }
+
+    if (includeDqdbtTests) {
+      const safeTable = safeModelIdent(omopTable);
+      dqdbtModels.push({
+        name: safeTable,
+        description: `OMOP CDM v${targetCdmVersion} ${safeTable} table`,
+        columns: requiredCols.map(req => ({
+          name: req,
+          tests: req === spec?.primaryKey ? ['not_null', 'unique'] : ['not_null'],
+        })),
+      });
+    }
+  }
+
+  const carrotSpec = {
+    metadata: {
+      generator: 'SciGet OMOP ETL Designer',
+      target_cdm_version: `v${targetCdmVersion}`,
+      mode,
+      source_table_count: sourceTables.length,
+      mapped_omop_table_count: targetCoverage.size,
+      mapped_column_count: mappedColumns,
+      phi_columns_excluded: phiDroppedColumns,
+    },
+    cdm_rules: carrotRules,
+    required_column_audit: targetAudit,
+    dqdbt_schema: includeDqdbtTests ? { version: 2, models: dqdbtModels } : null,
+  };
+
+  const chartItems = [...targetCoverage.entries()]
+    .map(([omopTable, cov]) => ({ label: omopTable, value: cov.mappedCols.size }))
+    .sort((a, b) => b.value - a.value)
+    .slice(0, 12);
+
+  const headers = [
+    'source_table', 'source_column', 'inferred_type', 'completeness_pct',
+    'omop_target_table', 'omop_target_column', 'mapping_confidence',
+    'transform_rule', 'cdm_version_note', 'dq_test',
+  ];
+
+  const mappedPct = totalColumns > 0 ? `${((mappedColumns / totalColumns) * 100).toFixed(1)}%` : '0.0%';
+
+  return {
+    headers,
+    rows: mappingRows.slice(0, 500),
+    count: mappingRows.length,
+    csv: toCsv(headers, mappingRows, { spreadsheetSafe: true }),
+    transferCsv: toCsv(headers, mappingRows, { spreadsheetSafe: false }),
+    dbtSql: `${dbtSqlSections.join('\n')}\n`,
+    carrotSpecJson: `${JSON.stringify(carrotSpec, null, 2)}\n`,
+    stats: {
+      'Target CDM Version': `v${targetCdmVersion}`,
+      'Source Tables': sourceTables.length,
+      'OMOP Target Tables': targetCoverage.size,
+      'Mapped Columns': `${mappedColumns} / ${totalColumns} (${mappedPct})`,
+      'PHI Columns Excluded': phiDroppedColumns,
+      'Total Source Rows': anyTableRowSuppressed
+        ? '[suppressed]'
+        : (rawRowCounts.length ? suppressSmallCell(totalSourceRows, minCellCount) : 'Profile-only'),
+    },
+    details: {
+      targetCdmVersion: `v${targetCdmVersion}`,
+      mode,
+      sourceTableCount: sourceTables.length,
+      omopTargetTableCount: targetCoverage.size,
+      totalColumns,
+      mappedColumns,
+      unmappedColumns: totalColumns - mappedColumns - phiDroppedColumns,
+      phiDroppedColumns,
+      v55SpecificCols,
+      totalSourceRows: anyTableRowSuppressed
+        ? '[suppressed]'
+        : (rawRowCounts.length ? suppressSmallCell(totalSourceRows, minCellCount) : null),
+      targetAudit,
+      minCellCount,
+      warning: overrideWarning,
+    },
+    plot: chartItems.length
+      ? {
+          kind: 'hbar',
+          title: `Mapped source columns per OMOP CDM v${targetCdmVersion} target table`,
+          xLabel: 'Mapped columns',
+          items: chartItems,
+        }
+      : null,
+    note: `Designed OMOP CDM v${targetCdmVersion} ETL specification across ${sourceTables.length} source table(s) (${mappedColumns}/${totalColumns} columns mapped to ${targetCoverage.size} OMOP target tables; ${phiDroppedColumns} direct PHI column(s) marked for exclusion). Exported dbt-core SQL models and Carrot-CDM/dqdbt JSON specification with zero patient-level values.${overrideWarning ? ` Warning: ${overrideWarning}.` : ''}`,
+  };
+}

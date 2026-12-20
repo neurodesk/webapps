@@ -288,6 +288,11 @@ Paths in this table are relative to the repository root. Existing implementation
 | `omop-dose-profiler` | No default batch equivalent | Interactive OMOP `drug_strength`, RxNorm strength, and EHR prescription daily/cumulative dose and constant-dose era profiler; shared primitives live in `@neurodesk/omop-core`. |
 | `flim-phasor` | No default batch equivalent | Interactive browser FLIM harmonic phasor workspace (`packages/flim-phasor`) with IRF calibration, apparent and normal lifetimes, FRET quenching trajectory mapping, and phasor-ROI cursor back-projection. |
 | `emg-explorer` | No default batch equivalent | Interactive browser surface EMG workspace (`packages/emg-explorer`) with SENIAM zero-phase Butterworth bandpass and IIR notch conditioning, RMS/rectified-LP/Hilbert envelopes, dropout-safe TKEO burst onset/offset detection, and contiguous Welch PSD spectral fatigue tracking. |
+| `omop-etl-designer` | No default batch equivalent | Interactive Rabbit-in-a-Hat / Carrot-CDM OMOP CDM v5.4/v5.5 ETL schema designer with dbt-core SQL and `dqdbt` export; shared primitives live in `@neurodesk/omop-core`. |
+| `omop-ares-explorer` | No default batch equivalent | Interactive multi-release OHDSI Ares Achilles and DataQualityDashboard trend, data-density and concept-drift browser; shared primitives live in `@neurodesk/omop-core`. |
+| `omop-synthetic-eval` | No default batch equivalent | Interactive synthetic vs reference OMOP CDM fidelity (KS/Wasserstein/TVD/MACD), privacy (DCR/NNDR) and utility (AUROC/pMSE) evaluator; shared primitives live in `@neurodesk/omop-core`. |
+| `omop-strategus-studio` | No default batch equivalent | Interactive OHDSI Strategus `AnalysisSpecification` JSON validator, Study-Agent governance floor enforcer and R runner exporter; shared primitives live in `@neurodesk/omop-core`. |
+| `omop-sketch` | No default batch equivalent | Interactive DARWIN EU OmopSketch and CdmInspection network-readiness profiler for CDM v5.3/v5.4/v5.5; shared primitives live in `@neurodesk/omop-core`. |
 
 ## Greedy release gates
 
