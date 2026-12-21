@@ -2,11 +2,12 @@
 //! The `pepolar` command line.
 
 use crate::series::{self, Axes, direction, parse_acqparams};
-use crate::{Encoding, Options};
+use crate::{Encoding, Options, parse_schedule};
 
 pub const USAGE: &str = "usage: pepolar --image FILE [--image FILE ...] --out BASE
                (--acqparams FILE [--fsl-acqparams] | --pe DIR,... --readout SECONDS,...)
-               [--knot-mm 4] [--lambda L] [--no-motion] [--threads N]
+               [--schedule default|synb0|STEPS] [--knot-mm 4] [--lambda L] [--no-motion]
+               [--threads N]
 
 Estimates the susceptibility field of two or more b0 volumes with different phase encoding
 and the head's movement between them. All volumes are on one grid.
@@ -16,7 +17,12 @@ and the head's movement between them. All volumes are on one grid.
                      the file's voxel axes
   --fsl-acqparams    the vectors in --acqparams are along FSL's axes (x reversed for an affine
                      with a positive determinant)
-  --pe, --readout    the same as comma-separated lists: j-,j and 0.035,0.035
+  --pe, --readout    the same as comma-separated lists: j-,j and 0.035,0.035; a readout
+                     time of 0 is an undistorted image, such as a synthetic b0
+  --schedule S       the resolutions: 'default', 'synb0' (Synb0-DisCo's topup steps, the
+                     movement estimated at the first five), or steps
+                     knots:fwhm:sampling:lambda:motion,... (mm, mm, mm or Nv voxels,
+                     relative weight, 1 or 0)
   --knot-mm MM       knot spacing of the field's B-spline (default 4)
   --lambda L         weight of the field's bending energy (default 100)
   --no-motion        the volumes are aligned already; estimate the field only
@@ -47,6 +53,7 @@ pub fn parse(argv: &[String]) -> Result<Arguments, String> {
     let (mut out, mut acqparams, mut pe, mut readout) = (None, None, None, None);
     let mut axes = Axes::File;
     let mut options = Options::default();
+    let mut knot_mm = None;
     let mut threads = None;
     let mut rest = argv.iter();
     while let Some(flag) = rest.next() {
@@ -62,7 +69,8 @@ pub fn parse(argv: &[String]) -> Result<Arguments, String> {
             "--fsl-acqparams" => axes = Axes::Fsl,
             "--pe" => pe = Some(value()?),
             "--readout" => readout = Some(value()?),
-            "--knot-mm" => options.set_knot_spacing(number(flag, &value()?)?)?,
+            "--schedule" => options.schedule = parse_schedule(&value()?)?,
+            "--knot-mm" => knot_mm = Some(number(flag, &value()?)?),
             "--lambda" => options.set_lambda(number(flag, &value()?)?)?,
             "--no-motion" => options.motion = false,
             "--threads" => {
@@ -70,6 +78,9 @@ pub fn parse(argv: &[String]) -> Result<Arguments, String> {
             }
             _ => return Err(format!("Unknown option {flag}.\n{USAGE}")),
         }
+    }
+    if let Some(mm) = knot_mm {
+        options.set_knot_spacing(mm)?;
     }
     if images.is_empty() {
         return Err(format!("--image is required.\n{USAGE}"));
@@ -144,4 +155,37 @@ pub fn run(arguments: Arguments, log: &mut dyn FnMut(&str)) -> Result<(), String
         std::fs::write(&path, bytes).map_err(|e| format!("{path}: {e}"))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn knot_mm_applies_regardless_of_schedule_flag_order() {
+        let base = [
+            "--image",
+            "b0.nii.gz",
+            "--pe",
+            "j-,j-",
+            "--readout",
+            "0.06,0",
+            "--out",
+            "out",
+        ];
+        let schedule_first: Vec<String> = base
+            .iter()
+            .chain(&["--schedule", "synb0", "--knot-mm", "6"])
+            .map(|s| (*s).to_string())
+            .collect();
+        let knot_first: Vec<String> = base
+            .iter()
+            .chain(&["--knot-mm", "6", "--schedule", "synb0"])
+            .map(|s| (*s).to_string())
+            .collect();
+        let a = parse(&schedule_first).unwrap();
+        let b = parse(&knot_first).unwrap();
+        assert_eq!(a.options.schedule, b.options.schedule);
+        assert_eq!(a.options.schedule.last().unwrap().knots, 6.0);
+    }
 }

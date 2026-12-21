@@ -26,3 +26,19 @@ const result = runPepolar({
 });
 // result.field, result.fieldcoef, result.corrected, result.correctedMean, result.movpar
 ```
+
+`options` takes the command line's settings: `schedule` (`"default"`, `"synb0"` or a list of steps, as `--schedule`), `knotSpacing`, `lambda`, `motion` and `fslAcqparams`.
+A readout time of 0 marks an undistorted image, such as Synb0-DisCo's synthetic b0. The field is then all in the distorted images, and the undistorted one only moves:
+
+```js
+const result = runPepolar({
+  api,
+  image, // the distorted b0, then the synthetic b0
+  acqparams: acqparamsText([
+    { direction: "j-", readout: 0.06, volumes: 1 },
+    { direction: "j-", readout: 0, volumes: 1 },
+  ]),
+  options: { schedule: "synb0", lambda: 3000 },
+});
+```
+

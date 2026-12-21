@@ -140,7 +140,7 @@ impl<'a> Level<'a> {
             .chain((0..3).filter_map(|a| {
                 encodings
                     .iter()
-                    .any(|e| e.direction[a] != 0.0)
+                    .any(|e| e.readout_time > 0.0 && e.direction[a] != 0.0)
                     .then_some(Channel::Slope(a))
             }))
             .collect();
@@ -673,5 +673,25 @@ mod tests {
                 close("motion", entry, e.scale * dot(a, b), size);
             }
         }
+    }
+
+    #[test]
+    fn undistorted_volume_on_another_axis_does_not_add_a_slope_channel() {
+        let encodings = [
+            Encoding {
+                direction: [0.0, -1.0, 0.0],
+                readout_time: 0.05,
+            },
+            Encoding {
+                direction: [1.0, 0.0, 0.0],
+                readout_time: 0.0,
+            },
+            Encoding {
+                direction: [0.0, 0.0, 1.0],
+                readout_time: 0.0,
+            },
+        ];
+        let level = level(&encodings);
+        assert_eq!(level.channels, vec![Channel::Value, Channel::Slope(1)]);
     }
 }

@@ -16,6 +16,17 @@ pepolar --image b0s.nii.gz --acqparams acqparams.txt --out b0
 ```
 
 `pepolar --help` lists the options.
+
+A readout time of 0 marks an undistorted image, such as the synthetic b0 of Synb0-DisCo: the field is then all in the distorted images, and the undistorted one only moves.
+
+```bash
+pepolar --image b0_and_synthetic.nii.gz --pe j-,j- --readout 0.06,0 --schedule synb0 --out b0
+```
+
+`--schedule` sets the resolutions: `default` (the seven steps under "Method"), `synb0`, or a list of steps `knots:fwhm:sampling:lambda:motion` (knot spacing and smoothing in mm, sampling in mm or `Nv` voxels, the step's relative weight, and 1 or 0 to estimate the movement at that step or keep it).
+`synb0` has the knot spacing (20, 16, 14, 12, 10, 6, 4 mm), smoothing (8, 6, 4, 3, 3, 2, 1 mm) and subsampling (2 voxels, then 1 at the last two steps) of Synb0-DisCo's topup configuration (`synb0.cnf`), and estimates the movement at the first five steps only, as `synb0.cnf` does.
+Its relative weights follow the default schedule's by knot spacing, because topup's weights (scaled by the current squared difference) are not on the same scale as this estimator's.
+At a step without movement, the images also set the field's mean (see "Method").
 Phase encoding is along the file's voxel axes, as BIDS `PhaseEncodingDirection`.
 `--fsl-acqparams` takes vectors along FSL's axes, which count x from the other end when the affine has a positive determinant.
 

@@ -4,7 +4,7 @@
 
 use dwi_pe_field::{INTENT_TOPUP_CUBIC_SPLINE, TopupCoefficients, fsl_flips_x};
 use dwi_pepolar::series::{self, Axes, Files};
-use dwi_pepolar::{Encoding, Options, Rigid, Step, nifti, rigid};
+use dwi_pepolar::{Encoding, Options, Rigid, Sampling, Step, nifti, rigid};
 
 /// A scan of the phantom: its grid, and how each volume was acquired.
 struct Scan {
@@ -175,7 +175,11 @@ impl Scan {
 
     /// Runs the estimation and compares every output with the truth.
     fn check(&self) {
-        let files = self.run(&Options::default());
+        self.check_with(&Options::default());
+    }
+
+    fn check_with(&self, options: &Options) {
+        let files = self.run(options);
         self.check_coefficients(&files);
         let field = nifti::decode(files.field, "field").unwrap().data;
         let corrected = nifti::decode(files.corrected, "corrected").unwrap();
@@ -323,8 +327,9 @@ fn quick(mm: f64) -> Options {
             .map(|knots| Step {
                 knots,
                 fwhm: 4.0,
-                sampling: 4.0,
+                sampling: Sampling::Mm(4.0),
                 lambda: 1.0,
+                motion: true,
             })
             .to_vec(),
         ..Options::default()
@@ -515,4 +520,83 @@ fn replicated_pair_matches_two_volume_pair() {
         max_diff < 0.1,
         "replicated pair diverged from two-volume pair by {max_diff} Hz"
     );
+}
+
+/// A distorted b0 and an undistorted one (readout time 0), as Synb0-DisCo's synthetic b0: the
+/// field is all in the first, and the second only moved.
+fn synthetic_target(direction: &str) -> Scan {
+    Scan {
+        dims: [44, 48, 30],
+        size: [2.5, 2.5, 2.5],
+        positive: false,
+        encodings: vec![encoding(direction, 0.06), encoding(direction, 0.0)],
+        motion: vec![Rigid::default(), pose([0.6, -0.8, 0.5], [1.2, -0.7, 0.9])],
+    }
+}
+
+#[test]
+fn recovers_the_field_against_an_undistorted_target() {
+    for direction in ["j-", "j"] {
+        synthetic_target(direction).check();
+    }
+}
+
+#[test]
+fn recovers_the_field_against_an_undistorted_target_with_the_synb0_schedule() {
+    let options = Options {
+        schedule: dwi_pepolar::synb0_schedule(),
+        ..Options::default()
+    };
+    synthetic_target("j-").check_with(&options);
+}
+
+#[test]
+fn schedules_are_parsed_and_bad_steps_refused() {
+    use dwi_pepolar::{default_schedule, parse_schedule};
+    assert_eq!(parse_schedule("default").unwrap(), default_schedule());
+    let steps = parse_schedule("20:8:2v:4:1, 4:0:2:1:0").unwrap();
+    assert_eq!(steps[0].sampling, Sampling::Voxels(2));
+    assert!(steps[0].motion);
+    assert_eq!(steps[1].sampling, Sampling::Mm(2.0));
+    assert!(!steps[1].motion);
+    assert!(parse_schedule("").unwrap_err().contains("empty"));
+    assert!(parse_schedule("   ").unwrap_err().contains("empty"));
+    for bad in [
+        "20:8:2v:4",
+        "20:8:0v:4:1",
+        "20:8:2:-1:1",
+        "20:-1:2v:4:1",
+        "20:inf:2v:4:1",
+        "20:8:inf:4:1",
+        "50:8:2:1:1",
+        "20:8:2:1:2",
+    ] {
+        assert!(parse_schedule(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn invalid_readout_times_are_refused() {
+    let scan = small([24, 20, 16], false);
+    let file = scan.file();
+    let run = |encodings: Vec<Encoding>| {
+        series::run(
+            vec![("phantom.nii".into(), file.clone())],
+            encodings,
+            Axes::File,
+            &quick(9.0),
+            false,
+            &mut |_| {},
+        )
+        .err()
+        .unwrap()
+    };
+    let error = run(vec![encoding("i", 0.05), encoding("i-", -0.05)]);
+    assert!(error.contains("negative"), "{error}");
+    let error = run(vec![encoding("i", 0.05), encoding("i-", f64::NAN)]);
+    assert!(error.contains("not finite"), "{error}");
+    let error = run(vec![encoding("i", 0.05), encoding("i-", f64::INFINITY)]);
+    assert!(error.contains("not finite"), "{error}");
+    let error = run(vec![encoding("i", 0.0), encoding("i-", 0.0)]);
+    assert!(error.contains("same phase encoding"), "{error}");
 }
