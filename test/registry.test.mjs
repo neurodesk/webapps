@@ -245,6 +245,8 @@ test('catalog assigns task categories and shares apps across related categories'
     bison: ['segmentation'],
     'white-matter-lesions': ['segmentation'],
     degibbs: ['preprocessing', 'diffusion-imaging'],
+    'eeg-explorer': ['electrophysiology', 'visualization'],
+    'emg-explorer': ['electrophysiology', 'visualization'],
     videpe: ['electrophysiology', 'visualization'],
   };
   for (const [id, categories] of Object.entries(expected)) {
