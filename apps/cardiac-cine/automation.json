@@ -182,7 +182,148 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "Cardiac Cine",
+        "description": "4D short-axis cardiac cine MRI ventricular function, myocardial mass, and radial wall thickness",
+        "inputs": [
+          {
+            "role": "cine",
+            "kind": "volume",
+            "required": true,
+            "modalityHint": "cine",
+            "allowEnhancedMr": true,
+            "minContrasts": 2
+          },
+          {
+            "role": "mask",
+            "kind": "volume",
+            "required": true,
+            "modalityHint": "mask",
+            "allowEnhancedMr": true,
+            "minContrasts": 2
+          }
+        ],
+        "invocation": {
+          "args": [
+            "{input:cine}",
+            "{input:mask}",
+            "{output_dir}",
+            "--report",
+            "{report}"
+          ],
+          "optionArgs": {
+            "labelConvention": [
+              "--label-convention",
+              "{opt:labelConvention}"
+            ],
+            "unitScale": [
+              "--unit-scale",
+              "{opt:unitScale}"
+            ],
+            "heartRateBpm": [
+              "--heart-rate-bpm",
+              "{opt:heartRateBpm}"
+            ],
+            "lvLabel": [
+              "--lv-label",
+              "{opt:lvLabel}"
+            ],
+            "myoLabel": [
+              "--myo-label",
+              "{opt:myoLabel}"
+            ],
+            "rvLabel": [
+              "--rv-label",
+              "{opt:rvLabel}"
+            ],
+            "edFrame": [
+              "--ed-frame",
+              "{opt:edFrame}"
+            ],
+            "esFrame": [
+              "--es-frame",
+              "{opt:esFrame}"
+            ],
+            "frameDurationMs": [
+              "--frame-duration-ms",
+              "{opt:frameDurationMs}"
+            ],
+            "bsaM2": [
+              "--bsa-m2",
+              "{opt:bsaM2}"
+            ],
+            "myocardialDensity": [
+              "--myocardial-density",
+              "{opt:myocardialDensity}"
+            ],
+            "sliceOrder": [
+              "--slice-order",
+              "{opt:sliceOrder}"
+            ],
+            "anatomicalAha": [
+              "--anatomical-aha",
+              "{opt:anatomicalAha}"
+            ],
+            "septalAngleDeg": [
+              "--septal-angle-deg",
+              "{opt:septalAngleDeg}"
+            ]
+          },
+          "timeoutSecs": 600,
+          "capabilities": [
+            "input.3d-nifti",
+            "output.qc-report"
+          ],
+          "reportFlag": "--report"
+        },
+        "selfCheck": {
+          "args": [
+            "self-check"
+          ],
+          "minFreeRamMiB": 512
+        },
+        "outputs": [
+          {
+            "role": "ed_segmentation",
+            "seriesDescription": "Cardiac Cine ED Segmentation",
+            "encoding": "label-map",
+            "imageType": "DERIVED\\PRIMARY\\SEGMENTATION",
+            "derivationDescription": "Neurodesk Cardiac Cine end-diastolic segmentation ({opt:labelConvention})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": true
+          },
+          {
+            "role": "wall_thickness_ed",
+            "seriesDescription": "Cardiac ED Wall Thickness (mm)",
+            "encoding": "quantitative-map",
+            "ucumUnit": "mm",
+            "imageType": "DERIVED\\PRIMARY\\OTHER",
+            "derivationDescription": "Neurodesk Cardiac Cine end-diastolic radial myocardial wall thickness (mm)",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": false
+          },
+          {
+            "role": "wall_thickness_es",
+            "seriesDescription": "Cardiac ES Wall Thickness (mm)",
+            "encoding": "quantitative-map",
+            "ucumUnit": "mm",
+            "imageType": "DERIVED\\PRIMARY\\OTHER",
+            "derivationDescription": "Neurodesk Cardiac Cine end-systolic radial myocardial wall thickness (mm)",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": false
+          }
+        ]
+      }
     }
   }
 }

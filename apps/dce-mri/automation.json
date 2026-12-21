@@ -195,6 +195,18 @@
           "minimum": 0,
           "maximum": 0.9999,
           "description": "Minimum voxel fit R2 (ExtendedTofts, Tofts, Patlak)"
+        },
+        "dtS": {
+          "type": "number",
+          "default": 5,
+          "minimum": 0.05,
+          "maximum": 600,
+          "description": "Uniform dynamic frame spacing in seconds when no timing table is supplied"
+        },
+        "frameTimesS": {
+          "type": "string",
+          "default": "",
+          "description": "Optional comma-separated dynamic frame times in seconds (overrides dtS when non-empty)"
         }
       },
       "artifacts": {
@@ -273,7 +285,269 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "DCE-MRI",
+        "description": "4D dynamic contrast-enhanced MRI pharmacokinetic modelling (Extended Tofts, Tofts, Patlak, iAUC)",
+        "inputs": [
+          {
+            "role": "dce",
+            "kind": "volume",
+            "required": true,
+            "modalityHint": "dce",
+            "allowEnhancedMr": true,
+            "minContrasts": 6
+          },
+          {
+            "role": "mask",
+            "kind": "volume",
+            "required": false,
+            "allowEnhancedMr": true,
+            "minContrasts": 1
+          },
+          {
+            "role": "t10-map",
+            "kind": "volume",
+            "required": false,
+            "allowEnhancedMr": true,
+            "minContrasts": 1
+          }
+        ],
+        "invocation": {
+          "args": [
+            "{input:dce}",
+            "{output_dir}",
+            "--report",
+            "{report}"
+          ],
+          "optionalArgs": {
+            "mask": [
+              "--mask",
+              "{input:mask}"
+            ],
+            "t10-map": [
+              "--t10-map",
+              "{input:t10-map}"
+            ]
+          },
+          "optionArgs": {
+            "model": [
+              "--model",
+              "{opt:model}"
+            ],
+            "signalMode": [
+              "--signal-mode",
+              "{opt:signalMode}"
+            ],
+            "aifSource": [
+              "--aif-source",
+              "{opt:aifSource}"
+            ],
+            "dtS": [
+              "--dt-s",
+              "{opt:dtS}"
+            ],
+            "frameTimesS": [
+              "--frame-times-s",
+              "{opt:frameTimesS}"
+            ],
+            "bolusArrivalS": [
+              "--bolus-arrival-s",
+              "{opt:bolusArrivalS}"
+            ],
+            "skipFrames": [
+              "--skip-frames",
+              "{opt:skipFrames}"
+            ],
+            "baselineFrames": [
+              "--baseline-frames",
+              "{opt:baselineFrames}"
+            ],
+            "baselineFloor": [
+              "--baseline-floor",
+              "{opt:baselineFloor}"
+            ],
+            "trMs": [
+              "--tr-ms",
+              "{opt:trMs}"
+            ],
+            "flipAngleDeg": [
+              "--flip-angle-deg",
+              "{opt:flipAngleDeg}"
+            ],
+            "t10Ms": [
+              "--t10-ms",
+              "{opt:t10Ms}"
+            ],
+            "relaxivity": [
+              "--relaxivity",
+              "{opt:relaxivity}"
+            ],
+            "hct": [
+              "--hct",
+              "{opt:hct}"
+            ],
+            "doseScale": [
+              "--dose-scale",
+              "{opt:doseScale}"
+            ],
+            "kepMin": [
+              "--kep-min",
+              "{opt:kepMin}"
+            ],
+            "kepMax": [
+              "--kep-max",
+              "{opt:kepMax}"
+            ],
+            "patlakStartS": [
+              "--patlak-start-s",
+              "{opt:patlakStartS}"
+            ],
+            "patlakEndS": [
+              "--patlak-end-s",
+              "{opt:patlakEndS}"
+            ],
+            "iaucWindowS": [
+              "--iauc-window-s",
+              "{opt:iaucWindowS}"
+            ],
+            "minR2": [
+              "--min-r2",
+              "{opt:minR2}"
+            ]
+          },
+          "timeoutSecs": 900,
+          "capabilities": [
+            "input.3d-nifti",
+            "input.json-sidecar"
+          ],
+          "reportFlag": "--report"
+        },
+        "selfCheck": {
+          "args": [
+            "self-check"
+          ],
+          "minFreeRamMiB": 512
+        },
+        "outputs": [
+          {
+            "role": "valid",
+            "seriesDescription": "DCE Valid Mask",
+            "encoding": "label-map",
+            "imageType": "DERIVED\\PRIMARY\\MASK",
+            "derivationDescription": "Neurodesk DCE-MRI valid voxel mask ({opt:model}, {opt:signalMode})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": true
+          },
+          {
+            "role": "iauc",
+            "seriesDescription": "DCE iAUC",
+            "encoding": "quantitative-map",
+            "ucumUnit": "min",
+            "imageType": "DERIVED\\PRIMARY\\PERFUSION",
+            "derivationDescription": "Neurodesk DCE-MRI initial area under enhancement curve ({opt:model}, {opt:signalMode})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "required": false
+          },
+          {
+            "role": "peak_conc",
+            "seriesDescription": "DCE Peak Enhancement",
+            "encoding": "quantitative-map",
+            "ucumUnit": "1",
+            "imageType": "DERIVED\\PRIMARY\\PERFUSION",
+            "derivationDescription": "Neurodesk DCE-MRI peak enhancement / concentration",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "required": false
+          },
+          {
+            "role": "ktrans",
+            "seriesDescription": "DCE Ktrans (1/min)",
+            "encoding": "quantitative-map",
+            "ucumUnit": "min-1",
+            "imageType": "DERIVED\\PRIMARY\\PERFUSION",
+            "derivationDescription": "Neurodesk DCE-MRI Ktrans transfer constant ({opt:model})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "required": false
+          },
+          {
+            "role": "ve",
+            "seriesDescription": "DCE ve Fraction",
+            "encoding": "quantitative-map",
+            "ucumUnit": "1",
+            "imageType": "DERIVED\\PRIMARY\\PERFUSION",
+            "derivationDescription": "Neurodesk DCE-MRI extravascular extracellular volume fraction ve",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "required": false
+          },
+          {
+            "role": "vp",
+            "seriesDescription": "DCE vp Fraction",
+            "encoding": "quantitative-map",
+            "ucumUnit": "1",
+            "imageType": "DERIVED\\PRIMARY\\PERFUSION",
+            "derivationDescription": "Neurodesk DCE-MRI plasma volume fraction vp",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "required": false
+          },
+          {
+            "role": "kep",
+            "seriesDescription": "DCE kep (1/min)",
+            "encoding": "quantitative-map",
+            "ucumUnit": "min-1",
+            "imageType": "DERIVED\\PRIMARY\\PERFUSION",
+            "derivationDescription": "Neurodesk DCE-MRI reflux rate constant kep",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "required": false
+          },
+          {
+            "role": "ttp_s",
+            "seriesDescription": "DCE TTP (s)",
+            "encoding": "quantitative-map",
+            "ucumUnit": "s",
+            "imageType": "DERIVED\\PRIMARY\\PERFUSION",
+            "derivationDescription": "Neurodesk DCE-MRI time to peak enhancement",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "required": false
+          },
+          {
+            "role": "fit_r2",
+            "seriesDescription": "DCE Fit R2",
+            "encoding": "quantitative-map",
+            "ucumUnit": "1",
+            "imageType": "DERIVED\\PRIMARY\\OTHER",
+            "derivationDescription": "Neurodesk DCE-MRI kinetic model fit R2",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "required": false
+          }
+        ]
+      }
     }
   }
 }

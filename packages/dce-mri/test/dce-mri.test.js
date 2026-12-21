@@ -1,5 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
 
 import {
   analyzeDceMri,
@@ -399,5 +405,80 @@ test('analyzeDceMri supports all four optional mask / T10 combinations and all f
     });
     assert.equal(res.model, model);
     assert.ok(res.voxelSummary.validVoxels > 0);
+  }
+});
+
+test('dce-mri CLI supports inline --dt-s and --frame-times-s without a timing CSV', () => {
+  const pkgRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const binPath = join(pkgRoot, 'bin', 'dce-mri.js');
+  const T = 30;
+  const dtS = 5;
+  const timeMin = Float64Array.from({ length: T }, (_, t) => (t * dtS) / 60);
+  const aif = buildParkerAif(timeMin, { bolusArrivalS: 20, hct: 0.42, doseScale: 1.0 });
+  const conv = convolveAifAtFrames(aif, 0.25 / 0.3);
+  const frameVals = Array.from({ length: T }, (_, t) => 0.04 * aif.cpAtFrames[t] + 0.25 * conv[t]);
+
+  const nx = 2;
+  const ny = 2;
+  const nz = 2;
+  const n = nx * ny * nz;
+  const buf = Buffer.alloc(352 + n * T * 4);
+  buf.writeInt32LE(348, 0);
+  buf.writeInt16LE(4, 40);
+  buf.writeInt16LE(nx, 42);
+  buf.writeInt16LE(ny, 44);
+  buf.writeInt16LE(nz, 46);
+  buf.writeInt16LE(T, 48);
+  buf.writeInt16LE(16, 70);
+  buf.writeInt16LE(32, 72);
+  buf.writeFloatLE(1, 76);
+  buf.writeFloatLE(2, 80);
+  buf.writeFloatLE(2, 84);
+  buf.writeFloatLE(2, 88);
+  buf.writeFloatLE(dtS, 92);
+  buf.writeFloatLE(352, 108);
+  buf.writeFloatLE(1, 112);
+  buf.writeUInt8(2, 123);
+  buf.writeInt16LE(1, 254);
+  buf.writeFloatLE(2, 280);
+  buf.writeFloatLE(2, 300);
+  buf.writeFloatLE(2, 320);
+  buf.write('n+1\u0000', 344, 'latin1');
+  for (let t = 0; t < T; t += 1) {
+    for (let i = 0; i < n; i += 1) buf.writeFloatLE(frameVals[t], 352 + (t * n + i) * 4);
+  }
+
+  const work = mkdtempSync(join(tmpdir(), 'dce-mri-inline-timing-'));
+  try {
+    const dcePath = join(work, 'dce.nii.gz');
+    writeFileSync(dcePath, gzipSync(buf));
+
+    const outDt = join(work, 'out-dt');
+    const repDt = join(work, 'report-dt.json');
+    execFileSync(
+      process.execPath,
+      [binPath, dcePath, outDt, '--dt-s', String(dtS), '--model', 'ExtendedTofts', '--signal-mode', 'concentration', '--report', repDt],
+      { encoding: 'utf8' },
+    );
+    const parsedDt = JSON.parse(readFileSync(repDt, 'utf8'));
+    assert.equal(parsedDt.provenance.inputs.timing, 'inline:dt=5s');
+    assert.ok(parsedDt.artifacts.some((a) => a.role === 'ktrans'));
+    assert.ok(parsedDt.artifacts.some((a) => a.role === 've'));
+    assert.ok(parsedDt.artifacts.some((a) => a.role === 'valid'));
+
+    const outTimes = join(work, 'out-times');
+    const repTimes = join(work, 'report-times.json');
+    const timesCsv = Array.from({ length: T }, (_, t) => t * dtS).join(',');
+    execFileSync(
+      process.execPath,
+      [binPath, dcePath, outTimes, '--frame-times-s', timesCsv, '--model', 'iAUC', '--signal-mode', 'concentration', '--report', repTimes],
+      { encoding: 'utf8' },
+    );
+    const parsedTimes = JSON.parse(readFileSync(repTimes, 'utf8'));
+    assert.equal(parsedTimes.provenance.inputs.timing, 'inline:frame-times-s');
+    assert.ok(parsedTimes.artifacts.some((a) => a.role === 'iauc'));
+    assert.ok(parsedTimes.artifacts.some((a) => a.role === 'valid'));
+  } finally {
+    rmSync(work, { recursive: true, force: true });
   }
 });

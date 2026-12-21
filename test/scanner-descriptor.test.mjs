@@ -36,8 +36,11 @@ const SCANNER_APPS = [
   'brainchop',
   'browserqc',
   'calmar',
+  'cardiac-cine',
+  'carotid-flow',
   'cartilage-t1rho',
   'cest-mri',
+  'dce-mri',
   'deface',
   'degibbs',
   'dixon-fat',
@@ -73,7 +76,7 @@ const SCANNER_APPS = [
   'white-matter-lesions',
 ];
 
-test('all 45 scanner apps parse through automation.json and produce valid scanner.json descriptors', async () => {
+test('all 48 scanner apps parse through automation.json and produce valid scanner.json descriptors', async () => {
   for (const appId of SCANNER_APPS) {
     const pkg = JSON.parse(await readFile(join(repoRoot, 'apps', appId, 'package.json'), 'utf8'));
     const contract = await loadAppContract({ id: appId }, pkg.version);
@@ -550,6 +553,46 @@ test('Wave 7A MRI descriptors use auto-detect defaults, emit no empty argv token
     for (const [flag, expectedVal] of expectedPairs) {
       const idx = argv.indexOf(flag);
       assert.ok(idx >= 0 && argv[idx + 1] === expectedVal, `${appId}: expected ${flag} ${expectedVal} in ${argv.join(' ')}`);
+    }
+    const pyOut = execFileSync(
+      'python3',
+      [
+        '-c',
+        `import json, pathlib, sys; sys.path.insert(0, 'scripts/lib'); import scanner_descriptor as sd; d = sd.build_scanner_descriptor_from_repo(pathlib.Path('.'), app_id='${appId}', version='${pkg.version}', target='linux-x64', executable='${appId}'); print(json.dumps(d, sort_keys=True, indent=2, ensure_ascii=False))`,
+      ],
+      { cwd: repoRoot, encoding: 'utf8' },
+    );
+    assert.equal(pyOut, canonicalJsonBytes(desc).toString('utf8'), `${appId}: JS and Python scanner descriptors must match byte-for-byte`);
+  }
+});
+
+test('Wave 8 MRI descriptors (dce-mri, cardiac-cine, carotid-flow) omit empty defaults and match Python builder', async () => {
+  const wave8Cases = [
+    ['dce-mri', { dce: '/in/dce.nii.gz' }, [['--model', 'ExtendedTofts'], ['--dt-s', '5']], ['--frame-times-s']],
+    ['cardiac-cine', { cine: '/in/cine.nii.gz', mask: '/in/mask.nii.gz' }, [['--label-convention', 'standard_lv'], ['--ed-frame', 'auto']], ['--heart-rate-bpm', '--septal-angle-deg']],
+    ['carotid-flow', { amplitude: '/in/amp.nii.gz', phase: '/in/phase.nii.gz' }, [['--candidate-percentile', '99.9']], ['--venc']],
+  ];
+  for (const [appId, inputs, expectedPairs, omittedFlags] of wave8Cases) {
+    const pkg = JSON.parse(await readFile(join(repoRoot, 'apps', appId, 'package.json'), 'utf8'));
+    const contract = await loadAppContract({ id: appId }, pkg.version);
+    const desc = buildScannerDescriptor({
+      contract,
+      version: pkg.version,
+      target: 'linux-x64',
+      executable: appId,
+    });
+    const argv = expandScannerCommand(desc, {
+      inputs,
+      outputDir: '/out',
+      reportPath: '/out/report.json',
+    });
+    assert.equal(argv.includes(''), false, `${appId}: default scanner expansion must not emit empty argv tokens`);
+    for (const [flag, expectedVal] of expectedPairs) {
+      const idx = argv.indexOf(flag);
+      assert.ok(idx >= 0 && argv[idx + 1] === expectedVal, `${appId}: expected ${flag} ${expectedVal} in ${argv.join(' ')}`);
+    }
+    for (const flag of omittedFlags) {
+      assert.equal(argv.includes(flag), false, `${appId}: empty-default option flag ${flag} must be omitted`);
     }
     const pyOut = execFileSync(
       'python3',

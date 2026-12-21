@@ -242,7 +242,119 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "Carotid Flow",
+        "description": "Detect left and right carotid arteries and measure phase-contrast cardiac flow curves",
+        "inputs": [
+          {
+            "role": "amplitude",
+            "kind": "volume",
+            "required": true,
+            "modalityHint": "mag",
+            "allowEnhancedMr": true,
+            "minContrasts": 4
+          },
+          {
+            "role": "phase",
+            "kind": "volume",
+            "required": true,
+            "modalityHint": "pcmri",
+            "allowEnhancedMr": true,
+            "minContrasts": 4
+          }
+        ],
+        "optionOverrides": {
+          "venc": {
+            "default": ""
+          }
+        },
+        "invocation": {
+          "args": [
+            "{input:amplitude}",
+            "{input:phase}",
+            "{output_dir}",
+            "--report",
+            "{report}"
+          ],
+          "optionArgs": {
+            "venc": [
+              "--venc",
+              "{opt:venc}"
+            ],
+            "candidatePercentile": [
+              "--candidate-percentile",
+              "{opt:candidatePercentile}"
+            ],
+            "headPercentile": [
+              "--head-percentile",
+              "{opt:headPercentile}"
+            ],
+            "tiltLimit": [
+              "--tilt-limit",
+              "{opt:tiltLimit}"
+            ],
+            "posterior": [
+              "--posterior",
+              "{opt:posterior}"
+            ],
+            "anterior": [
+              "--anterior",
+              "{opt:anterior}"
+            ],
+            "lateral": [
+              "--lateral",
+              "{opt:lateral}"
+            ],
+            "midline": [
+              "--midline",
+              "{opt:midline}"
+            ],
+            "minSeparation": [
+              "--min-separation",
+              "{opt:minSeparation}"
+            ]
+          },
+          "timeoutSecs": 300,
+          "capabilities": [
+            "input.3d-nifti",
+            "output.qc-report"
+          ],
+          "reportFlag": "--report"
+        },
+        "selfCheck": {
+          "args": [
+            "self-check"
+          ],
+          "minFreeRamMiB": 512
+        },
+        "outputs": [
+          {
+            "role": "labels",
+            "seriesDescription": "Carotid Flow Labels",
+            "encoding": "label-map",
+            "imageType": "DERIVED\\PRIMARY\\SEGMENTATION",
+            "derivationDescription": "Neurodesk Carotid Flow left (1) and right (2) carotid artery labels",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": true
+          },
+          {
+            "role": "variability",
+            "seriesDescription": "Carotid Phase Variability",
+            "encoding": "intensity-image",
+            "imageType": "DERIVED\\PRIMARY\\OTHER",
+            "derivationDescription": "Neurodesk Carotid Flow temporal phase variability map",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": true
+          }
+        ]
+      }
     }
   }
 }

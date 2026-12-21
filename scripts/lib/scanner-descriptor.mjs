@@ -365,6 +365,7 @@ export function expandScannerCommand(descriptor, {
     if (!Object.hasOwn(resolvedOptions, name)) continue;
     const val = resolvedOptions[name];
     if (Array.isArray(spec)) {
+      if (val === '') continue;
       for (const token of spec) argv.push(substitute(token));
     } else {
       const branch = val ? spec.true : spec.false;

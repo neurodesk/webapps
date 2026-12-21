@@ -13,6 +13,8 @@ import {
 } from '../src/nifti-node.js';
 
 const HELP = `Usage: dce-mri DCE_4D.nii[.gz] TIMING.csv OUTPUT_DIR [options]
+       dce-mri DCE_4D.nii[.gz] OUTPUT_DIR --dt-s N [options]
+       dce-mri DCE_4D.nii[.gz] OUTPUT_DIR --frame-times-s T0,T1,... [options]
        dce-mri self-check
 
 Dynamic contrast-enhanced MRI pharmacokinetic modelling (Extended Tofts, Tofts, Patlak, iAUC).
@@ -20,6 +22,8 @@ Dynamic contrast-enhanced MRI pharmacokinetic modelling (Extended Tofts, Tofts, 
 Options:
   --mask FILE                Optional 3D integer ROI mask / atlas (NIfTI)
   --t10-map FILE             Optional 3D native T10 map in ms (NIfTI, spgr mode)
+  --dt-s N                   Uniform frame spacing in seconds when TIMING.csv is omitted
+  --frame-times-s LIST       Comma-separated frame times in seconds when TIMING.csv is omitted
   --model NAME               ExtendedTofts (default), Tofts, Patlak, or iAUC
   --signal-mode MODE         spgr (default), relative, or concentration
   --aif-source MODE          parker (default) or csv
@@ -282,6 +286,8 @@ try {
       help: { type: 'boolean', short: 'h' },
       mask: { type: 'string' },
       't10-map': { type: 'string' },
+      'dt-s': { type: 'string' },
+      'frame-times-s': { type: 'string' },
       model: { type: 'string' },
       'signal-mode': { type: 'string' },
       'aif-source': { type: 'string' },
@@ -314,8 +320,8 @@ try {
     console.log(JSON.stringify(runSelfCheck(), null, 2));
     process.exit(0);
   }
-  if (positionals.length !== 3) {
-    console.error('Error: expected DCE_4D.nii[.gz] TIMING.csv OUTPUT_DIR');
+  if (positionals.length !== 2 && positionals.length !== 3) {
+    console.error('Error: expected DCE_4D.nii[.gz] TIMING.csv OUTPUT_DIR (or DCE_4D.nii[.gz] OUTPUT_DIR with --dt-s or --frame-times-s)');
     process.exit(2);
   }
 
@@ -324,8 +330,17 @@ try {
   }
 
   const dcePath = resolve(positionals[0]);
-  const timingPath = resolve(positionals[1]);
-  const outputDir = resolve(positionals[2]);
+  const timingPath = positionals.length === 3 ? resolve(positionals[1]) : null;
+  const outputDir = resolve(positionals[positionals.length - 1]);
+  const dtS = values['dt-s'] !== undefined ? numOpt(values['dt-s'], null, '--dt-s') : null;
+  const frameTimesRaw = values['frame-times-s'] !== undefined ? String(values['frame-times-s']).trim() : '';
+  if (dtS !== null && dtS <= 0) {
+    throw new Error(`--dt-s must be > 0 (got ${dtS}).`);
+  }
+  if (!timingPath && !frameTimesRaw && dtS === null) {
+    console.error('Error: TIMING.csv omitted; supply --dt-s or --frame-times-s.');
+    process.exit(2);
+  }
   const maskPath = optPath(values.mask, '--mask');
   const t10MapPath = optPath(values['t10-map'], '--t10-map');
   const reportPath = values.report !== undefined ? resolve(values.report) : null;
@@ -368,7 +383,25 @@ try {
   if (dceVol.frames < 6) {
     throw new Error(`Expected a 4D DCE volume with at least 6 frames (got ${dceVol.frames}).`);
   }
-  const timingRows = parseTimingCsv(await readFile(timingPath, 'utf8'));
+  let timingRows;
+  if (timingPath) {
+    timingRows = parseTimingCsv(await readFile(timingPath, 'utf8'));
+  } else if (frameTimesRaw) {
+    const parsedTimes = frameTimesRaw
+      .split(/[,\s]+/)
+      .filter(Boolean)
+      .map((tok) => {
+        const v = Number(tok);
+        if (!Number.isFinite(v)) throw new Error(`--frame-times-s contains non-finite value "${tok}".`);
+        return v;
+      });
+    if (parsedTimes.length !== dceVol.frames) {
+      throw new Error(`--frame-times-s has ${parsedTimes.length} value(s), expected ${dceVol.frames} matching 4D DCE frames.`);
+    }
+    timingRows = parsedTimes.map((t) => ({ time_s: t }));
+  } else {
+    timingRows = Array.from({ length: dceVol.frames }, (_, idx) => ({ time_s: idx * dtS }));
+  }
 
   let labels = null;
   if (maskPath) {
@@ -509,7 +542,7 @@ try {
     frames: dceVol.frames,
     inputs: {
       dce: basename(dcePath),
-      timing: basename(timingPath),
+      timing: timingPath ? basename(timingPath) : (frameTimesRaw ? 'inline:frame-times-s' : `inline:dt=${dtS}s`),
       mask: maskPath ? basename(maskPath) : null,
       t10Map: t10MapPath ? basename(t10MapPath) : null,
     },

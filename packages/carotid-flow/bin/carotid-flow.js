@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { resolve } from 'node:path';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { PARAMETERS, checkInstallation, detect, optionName } from '../src/node.js';
 
@@ -25,6 +26,7 @@ intensity curves; the geometry settings apply only to that method.
 
 Settings:
 ${settingsHelp}
+  --report FILE             Write structured JSON artifact report
   -h, --help                Show this help
 
 Writes the web app's downloads, named after SERIES or AMPLITUDE:
@@ -49,7 +51,7 @@ function summary({ method, vessels, qc }) {
 try {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { help: { type: 'boolean', short: 'h' }, 'cache-dir': { type: 'string' }, ...options },
+    options: { help: { type: 'boolean', short: 'h' }, 'cache-dir': { type: 'string' }, report: { type: 'string' }, ...options },
   });
   const [command] = positionals;
   if (values['cache-dir'] !== undefined && command !== 'download-models') throw new Error('--cache-dir only applies to download-models.');
@@ -72,6 +74,23 @@ try {
       parameters,
       onProgress: (message) => process.stderr.write(`${message}\n`),
     });
+    if (values.report !== undefined) {
+      const reportPath = resolve(String(values.report).trim());
+      if (!String(values.report).trim()) throw new Error('--report path must not be empty.');
+      const report = {
+        schemaVersion: 1,
+        output: result.output,
+        files: result.files.map((name) => join(result.output, name)),
+        artifacts: [
+          { role: 'labels', path: join(result.output, result.files[0]), mediaType: 'application/x-nifti' },
+          { role: 'variability', path: join(result.output, result.files[1]), mediaType: 'application/x-nifti' },
+          { role: 'curves', path: join(result.output, result.files[2]), mediaType: 'text/csv' },
+        ],
+        measurements: result.measurements,
+      };
+      await mkdir(dirname(reportPath), { recursive: true });
+      await writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
+    }
     process.stderr.write(`${summary(result.measurements)}\n`);
     console.log(result.output);
   }

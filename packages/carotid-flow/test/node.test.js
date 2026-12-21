@@ -155,3 +155,30 @@ test('self-check runs the detection on the phantom', () => {
   assert.equal(report.phantom.method, 'variability');
   assert.ok(Math.abs(report.phantom.tiltDegrees - 20) <= 2);
 });
+
+test('--report writes a structured JSON artifact report matching the output files', async (t) => {
+  const directory = await workspace(t);
+  const series = tiltedPhantom();
+  const grid = { nx: series.nx, ny: series.ny, frames: series.phases, affine: series.affine };
+  const amplitude = join(directory, 'neck_amp.nii');
+  const phase = join(directory, 'neck_ph.nii');
+  await writeFile(amplitude, nifti(grid, series.amplitude));
+  await writeFile(phase, nifti(grid, series.phase));
+  const outDir = join(directory, 'out');
+  const reportPath = join(directory, 'report.json');
+  const run = spawnSync(
+    process.execPath,
+    [bin, amplitude, phase, outDir, '--candidate-percentile', '97', '--report', reportPath],
+    { encoding: 'utf8' },
+  );
+  assert.equal(run.status, 0, run.stderr);
+  const report = JSON.parse(await readFile(reportPath, 'utf8'));
+  assert.equal(report.schemaVersion, 1);
+  assert.deepEqual(
+    report.artifacts.map((a) => a.role),
+    ['labels', 'variability', 'curves'],
+  );
+  for (const art of report.artifacts) {
+    assert.ok((await readFile(art.path)).length > 0, `expected non-empty ${art.role}`);
+  }
+});
