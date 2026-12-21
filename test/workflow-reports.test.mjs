@@ -145,24 +145,22 @@ test('the notarizing workflows and the workflows with a job that continues on er
   const files = (await readdir(workflows)).filter(file => /\.ya?ml$/.test(file) && file !== REPORTER_WORKFLOW).sort();
   const parsed = new Map(await Promise.all(files.map(async file => [file, { source: await readFile(new URL(file, workflows), 'utf8') }])));
   for (const entry of parsed.values()) entry.workflow = YAML.parse(entry.source);
-  // A workflow notarizes when it, or a local workflow it calls through any number of calls, mentions notarization.
-  const notarizes = (file, seen = []) => {
+  // Independently walk the parsed jobs, including nested reusable calls.
+  const reaches = (file, matches, seen = []) => {
     const entry = parsed.get(file);
     if (!entry || seen.includes(file)) return false;
-    if (/notar|APPLE_ID/i.test(entry.source)) return true;
-    return Object.values(entry.workflow.jobs ?? {}).some(job => notarizes(job.uses?.match(/^\.\/\.github\/workflows\/(.+)$/)?.[1], [...seen, file]));
+    if (matches(entry)) return true;
+    return Object.values(entry.workflow.jobs ?? {}).some(job =>
+      reaches(job.uses?.match(/^\.\/\.github\/workflows\/(.+)$/)?.[1], matches, [...seen, file]));
   };
+  const notarizes = ({ source }) => /notar|APPLE_ID/i.test(source);
+  const jobsContinuing = ({ workflow }) => Object.values(workflow.jobs ?? {}).some(job => job['continue-on-error'] !== undefined);
   for (const file of files) {
-    const { source, workflow } = parsed.get(file);
-    const jobsContinuing = Object.values(workflow.jobs ?? {}).some(job => job['continue-on-error'] !== undefined);
-    // A callable workflow's jobs run inside its callers, which the reports would then have to follow.
-    if (Object.hasOwn(workflow.on ?? {}, 'workflow_call')) {
-      assert.ok(!jobsContinuing, `${file}: a reusable workflow with a job that continues on error makes its callers' passing runs need reading`);
-    }
+    const { workflow } = parsed.get(file);
     // One whose only trigger is workflow_call has no runs of its own; one native.yml calls keeps its pushes and dispatches.
     if (Object.keys(workflow.on ?? {}).every(event => event === 'workflow_call')) continue;
-    if (jobsContinuing) expected.continuesOnError.push(`.github/workflows/${file}`);
-    if (notarizes(file)) expected.notarizing.push(`.github/workflows/${file}`);
+    if (reaches(file, jobsContinuing)) expected.continuesOnError.push(`.github/workflows/${file}`);
+    if (reaches(file, notarizes)) expected.notarizing.push(`.github/workflows/${file}`);
   }
   const facts = await workflowFacts(workflows);
   assert.deepEqual(facts, expected);
@@ -170,7 +168,7 @@ test('the notarizing workflows and the workflows with a job that continues on er
   for (const file of ['greedy-native', 'standalone', 'synthseg-portable', 'node-cli', 'bison-native', 'native']) assert.ok(facts.notarizing.includes(`.github/workflows/${file}.yml`), file);
   for (const file of ['ci', 'node-cli-portable', 'quality', 'workflow-reports']) assert.ok(!facts.notarizing.includes(`.github/workflows/${file}.yml`), file);
   assert.ok(facts.notarizing.length >= 39, 'every workflow the replaced alert listed');
-  assert.deepEqual(facts.continuesOnError, ['.github/workflows/ci.yml', '.github/workflows/standalone.yml']);
+  assert.deepEqual(facts.continuesOnError, ['.github/workflows/ci.yml', '.github/workflows/main-ci.yml', '.github/workflows/standalone.yml']);
 });
 
 test('a .yaml workflow file counts like a .yml one', async () => {

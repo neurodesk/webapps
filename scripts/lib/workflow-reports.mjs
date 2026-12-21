@@ -64,21 +64,26 @@ export async function workflowFacts(directory) {
     if (!/\.ya?ml$/.test(file) || file === REPORTER_WORKFLOW) continue;
     sources.set(file, await readFile(new URL(file, directory), 'utf8'));
   }
-  // Whether a workflow, or a workflow it calls through any number of reusable workflows, notarizes.
-  const notarizes = new Map();
-  const notarizing = file => {
-    if (!notarizes.has(file)) {
-      // A cycle adds nothing.
-      notarizes.set(file, false);
-      const source = sources.get(file) ?? '';
-      notarizes.set(file, NOTARIZES.test(source) || [...source.matchAll(CALLS)].some(([, called]) => notarizing(called)));
-    }
-    return notarizes.get(file);
+  // Reusable jobs appear on the caller's run. Follow local calls for
+  // both facts, including jobs that can fail without failing the run.
+  const reaches = pattern => {
+    const matches = new Map();
+    const visit = file => {
+      if (!matches.has(file)) {
+        matches.set(file, false);
+        const source = sources.get(file) ?? '';
+        matches.set(file, pattern.test(source) || [...source.matchAll(CALLS)].some(([, called]) => visit(called)));
+      }
+      return matches.get(file);
+    };
+    return visit;
   };
+  const notarizing = reaches(NOTARIZES);
+  const continuesOnError = reaches(JOB_CONTINUES_ON_ERROR);
   for (const [file, source] of sources) {
     if (reusable(source)) continue;
     const path = `.github/workflows/${file}`;
-    if (JOB_CONTINUES_ON_ERROR.test(source)) facts.continuesOnError.push(path);
+    if (continuesOnError(file)) facts.continuesOnError.push(path);
     if (notarizing(file)) facts.notarizing.push(path);
   }
   return facts;
