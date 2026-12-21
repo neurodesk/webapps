@@ -235,7 +235,8 @@ export function buildScannerDescriptor({
 
   const optionArgNames = new Set(Object.keys(s.invocation.optionArgs ?? {}));
   const overrides = s.optionOverrides ?? {};
-  const options = Object.entries(op.parameters ?? {})
+  const allParams = { ...(op.parameters ?? {}), ...(s.extraOptions ?? {}) };
+  const options = Object.entries(allParams)
     .filter(([name]) => optionArgNames.has(name))
     .map(([name, param]) => {
       const merged = { ...param, ...(overrides[name] ?? {}) };
@@ -365,6 +366,7 @@ export function expandScannerCommand(descriptor, {
     if (!Object.hasOwn(resolvedOptions, name)) continue;
     const val = resolvedOptions[name];
     if (Array.isArray(spec)) {
+      if (val === '') continue;
       for (const token of spec) argv.push(substitute(token));
     } else {
       const branch = val ? spec.true : spec.false;

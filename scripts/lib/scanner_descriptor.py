@@ -252,8 +252,9 @@ def build_scanner_descriptor_from_repo(
 
     option_arg_names = set((s["invocation"].get("optionArgs") or {}).keys())
     overrides = s.get("optionOverrides") or {}
+    all_params = {**(op.get("parameters") or {}), **(s.get("extraOptions") or {})}
     options = []
-    for name, param in (op.get("parameters") or {}).items():
+    for name, param in all_params.items():
         if name not in option_arg_names:
             continue
         merged = dict(param)
