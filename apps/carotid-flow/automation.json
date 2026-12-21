@@ -265,8 +265,12 @@
           }
         ],
         "optionOverrides": {
+          "headPercentile": {
+            "minimum": 0.001
+          },
           "venc": {
-            "default": ""
+            "default": "",
+            "minimum": 0.01
           }
         },
         "invocation": {
