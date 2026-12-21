@@ -1047,7 +1047,7 @@ fn unpack_multicoil(s: &Spectra, is_mc: bool) -> Result<(Vec<C>, usize, usize, u
         return Err(format!("MR_spectroS pipeline does not support extras dimension (len {n_ext})."));
     }
     if n_sub > 1 && !(is_mc && n_sub == 2) {
-        return Err(format!("MR_spectroS pipeline cannot process {n_sub} subspectra in this mode."));
+        return Err(format!("MR_spectroS cannot process {n_sub} subspectra in non-MC mode (use FID-A for ISIS/SPECIAL or MEGA-PRESS, or MR_spectroS MC for 2-subspectrum metabolite-cycled data)."));
     }
 
     // Compute 0-based strides of each logical axis in `s.sz`.
