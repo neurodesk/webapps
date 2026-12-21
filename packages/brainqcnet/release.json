@@ -1,0 +1,34 @@
+{
+  "repository": "neurodesk/webapps",
+  "tagPrefix": "brainqcnet-v",
+  "displayName": "BrainQCNet",
+  "app": "brainqcnet",
+  "run": "t1w.nii.gz results --method percentage --areas 3",
+  "readme": {
+    "run": "Detect motion and other image artifacts in a 3D T1-weighted MRI",
+    "notes": [
+      "The pinned BrainQCNet ResNet-152 ONNX model is bundled locally inside this archive.",
+      "No network connection or populated cache is required.",
+      "Outputs per-slice predictions, axis/area CSV summaries, and a native-grid flagged-slice map (0..3).",
+      "Research software; BrainQCNet model weights are licensed under CC BY-NC-SA 4.0."
+    ]
+  },
+  "validation": "validation/cli-check.mjs",
+  "targets": {
+    "linux-x64": {
+      "label": "Linux x64",
+      "archive": "tar.gz",
+      "executable": "brainqcnet"
+    },
+    "windows-x64": {
+      "label": "Windows x64",
+      "archive": "zip",
+      "executable": "brainqcnet.exe"
+    },
+    "macos-arm64": {
+      "label": "macOS Apple silicon",
+      "archive": "pkg",
+      "executable": "brainqcnet"
+    }
+  }
+}

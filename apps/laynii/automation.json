@@ -152,7 +152,170 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "LayNii",
+        "description": "Cortical depth layering (LN2_LAYERS) and laminar profiling (LN2_PROFILE) from a 3D rim segmentation",
+        "inputs": [
+          {
+            "role": "image",
+            "kind": "volume",
+            "required": true,
+            "allowEnhancedMr": true,
+            "minContrasts": 1
+          },
+          {
+            "role": "signal",
+            "kind": "volume",
+            "required": false,
+            "allowEnhancedMr": true,
+            "minContrasts": 1
+          }
+        ],
+        "invocation": {
+          "args": [
+            "{input:image}",
+            "{output_dir}",
+            "--report",
+            "{report}"
+          ],
+          "optionalArgs": {
+            "signal": [
+              "--signal",
+              "{input:signal}"
+            ]
+          },
+          "optionArgs": {
+            "nrLayers": [
+              "--nr-layers",
+              "{opt:nrLayers}"
+            ],
+            "iterSmooth": [
+              "--iter-smooth",
+              "{opt:iterSmooth}"
+            ],
+            "equivol": {
+              "true": [
+                "--equivol"
+              ]
+            },
+            "thickness": {
+              "true": [
+                "--thickness"
+              ]
+            },
+            "curvature": {
+              "true": [
+                "--curvature"
+              ]
+            },
+            "inclBorders": {
+              "true": [
+                "--incl-borders"
+              ]
+            },
+            "equalCounts": {
+              "true": [
+                "--equal-counts"
+              ]
+            },
+            "noSmooth": {
+              "true": [
+                "--no-smooth"
+              ]
+            }
+          },
+          "timeoutSecs": 900,
+          "capabilities": [
+            "input.3d-nifti",
+            "output.qc-report"
+          ],
+          "reportFlag": "--report"
+        },
+        "selfCheck": {
+          "args": [
+            "self-check"
+          ],
+          "minFreeRamMiB": 1024
+        },
+        "outputs": [
+          {
+            "role": "layers_equidist",
+            "seriesDescription": "LayNii Equidist Layers",
+            "encoding": "label-map",
+            "imageType": "DERIVED\\PRIMARY\\LABEL",
+            "derivationDescription": "Neurodesk LayNii LN2_LAYERS equidistant cortical layers (n={opt:nrLayers})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": true
+          },
+          {
+            "role": "metric_equidist",
+            "seriesDescription": "LayNii Equidist Depth",
+            "encoding": "quantitative-map",
+            "ucumUnit": "1",
+            "imageType": "DERIVED\\PRIMARY\\OTHER",
+            "derivationDescription": "Neurodesk LayNii LN2_LAYERS equidistant normalized cortical depth (0-1)",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": true
+          },
+          {
+            "role": "layers_equivol",
+            "seriesDescription": "LayNii Equivol Layers",
+            "encoding": "label-map",
+            "imageType": "DERIVED\\PRIMARY\\LABEL",
+            "derivationDescription": "Neurodesk LayNii LN2_LAYERS equivolume cortical layers (n={opt:nrLayers})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "required": false
+          },
+          {
+            "role": "thickness",
+            "seriesDescription": "LayNii Cortical Thickness",
+            "encoding": "quantitative-map",
+            "ucumUnit": "mm",
+            "imageType": "DERIVED\\PRIMARY\\OTHER",
+            "derivationDescription": "Neurodesk LayNii LN2_LAYERS cortical thickness map (mm)",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "required": false
+          },
+          {
+            "role": "curvature",
+            "seriesDescription": "LayNii Cortical Curvature",
+            "encoding": "quantitative-map",
+            "ucumUnit": "mm-1",
+            "imageType": "DERIVED\\PRIMARY\\OTHER",
+            "derivationDescription": "Neurodesk LayNii LN2_LAYERS cortical curvature map",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "required": false
+          },
+          {
+            "role": "qc-report",
+            "seriesDescription": "LayNii Laminar QC Report",
+            "encoding": "qc-report",
+            "imageType": "DERIVED\\SECONDARY\\OTHER",
+            "derivationDescription": "Neurodesk LayNii laminar layering summary report",
+            "gridMode": "none",
+            "gridCheck": "none",
+            "minInBoundsPercent": 0,
+            "requireNonzeroVoxels": false,
+            "required": false
+          }
+        ]
+      }
     }
   }
 }

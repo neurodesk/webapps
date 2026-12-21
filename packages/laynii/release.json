@@ -1,0 +1,35 @@
+{
+  "repository": "neurodesk/webapps",
+  "tagPrefix": "laynii-v",
+  "displayName": "LayNii",
+  "app": "laynii",
+  "bundleModels": false,
+  "usesModels": false,
+  "run": "rim.nii.gz results --nr-layers 3 --equivol --thickness",
+  "readme": {
+    "run": "Cortical depth layering (LN2_LAYERS) and laminar profiling (LN2_PROFILE)",
+    "notes": [
+      "Give a 3D cortical rim NIfTI volume (1=outer CSF border, 2=inner WM border, 3=gray matter) and an output directory.",
+      "Optionally pass --signal FILE for laminar signal profiling and --equivol, --thickness, --curvature.",
+      "Runs offline using the bundled SHA-256-verified LayNii v2.10.0 WebAssembly runtime."
+    ]
+  },
+  "validation": "validation/cli-check.mjs",
+  "targets": {
+    "linux-x64": {
+      "label": "Linux x64",
+      "archive": "tar.gz",
+      "executable": "laynii"
+    },
+    "windows-x64": {
+      "label": "Windows x64",
+      "archive": "zip",
+      "executable": "laynii.exe"
+    },
+    "macos-arm64": {
+      "label": "macOS Apple silicon",
+      "archive": "pkg",
+      "executable": "laynii"
+    }
+  }
+}

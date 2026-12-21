@@ -116,7 +116,121 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "ASL Perfusion",
+        "description": "Single-delay pCASL cerebral blood flow (CBF, mL/100 g/min) quantification",
+        "inputs": [
+          {
+            "role": "control",
+            "kind": "volume",
+            "required": true,
+            "allowEnhancedMr": true,
+            "minContrasts": 1
+          },
+          {
+            "role": "label",
+            "kind": "volume",
+            "required": true,
+            "allowEnhancedMr": true,
+            "minContrasts": 1
+          },
+          {
+            "role": "m0",
+            "kind": "volume",
+            "required": true,
+            "allowEnhancedMr": true,
+            "minContrasts": 1
+          }
+        ],
+        "invocation": {
+          "args": [
+            "{input:control}",
+            "{input:label}",
+            "{input:m0}",
+            "{output_dir}",
+            "--report",
+            "{report}"
+          ],
+          "optionArgs": {
+            "delay": [
+              "--delay",
+              "{opt:delay}"
+            ],
+            "duration": [
+              "--duration",
+              "{opt:duration}"
+            ],
+            "bloodT1": [
+              "--blood-t1",
+              "{opt:bloodT1}"
+            ],
+            "efficiency": [
+              "--efficiency",
+              "{opt:efficiency}"
+            ],
+            "partition": [
+              "--partition",
+              "{opt:partition}"
+            ],
+            "floor": [
+              "--floor",
+              "{opt:floor}"
+            ]
+          },
+          "timeoutSecs": 600,
+          "capabilities": [
+            "input.3d-nifti",
+            "output.qc-report"
+          ],
+          "reportFlag": "--report"
+        },
+        "selfCheck": {
+          "args": [
+            "self-check"
+          ],
+          "minFreeRamMiB": 512
+        },
+        "outputs": [
+          {
+            "role": "cbf",
+            "seriesDescription": "ASL CBF (mL/100g/min)",
+            "encoding": "quantitative-map",
+            "ucumUnit": "mL/(100.g)/min",
+            "imageType": "DERIVED\\PRIMARY\\PERFUSION",
+            "derivationDescription": "Neurodesk ASL Perfusion single-delay pCASL CBF (PLD={opt:delay}ms, dur={opt:duration}ms)",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": true
+          },
+          {
+            "role": "valid",
+            "seriesDescription": "ASL Valid Mask",
+            "encoding": "label-map",
+            "imageType": "DERIVED\\PRIMARY\\MASK",
+            "derivationDescription": "Neurodesk ASL Perfusion valid M0 foreground mask",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": true
+          },
+          {
+            "role": "qc-report",
+            "seriesDescription": "ASL Perfusion QC Report",
+            "encoding": "qc-report",
+            "imageType": "DERIVED\\SECONDARY\\OTHER",
+            "derivationDescription": "Neurodesk ASL Perfusion quantitative CBF summary report",
+            "gridMode": "none",
+            "gridCheck": "none",
+            "minInBoundsPercent": 0,
+            "requireNonzeroVoxels": false,
+            "required": false
+          }
+        ]
+      }
     }
   }
 }

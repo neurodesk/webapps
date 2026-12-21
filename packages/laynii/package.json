@@ -1,12 +1,15 @@
 {
   "name": "@neurodesk/laynii",
-  "version": "0.1.0",
+  "version": "0.1.20261126",
   "description": "LayNii cortical layering (LN2_LAYERS) and laminar profiling (LN2_PROFILE) in WebAssembly",
   "type": "module",
   "private": true,
   "license": "BSD-3-Clause",
   "engines": {
     "node": ">=22"
+  },
+  "bin": {
+    "laynii": "./bin/laynii.js"
   },
   "exports": {
     ".": "./src/index.js",
@@ -17,6 +20,7 @@
     "./wasm": "./wasm/laynii.wasm"
   },
   "files": [
+    "bin/*.js",
     "src/*.js",
     "wasm",
     "LICENSE",

@@ -93,7 +93,80 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "BrainQCNet",
+        "description": "Automated T1-weighted MRI motion and image artifact detection (ResNet-152)",
+        "inputs": [
+          {
+            "role": "image",
+            "kind": "volume",
+            "required": true,
+            "modalityHint": "t1",
+            "allowEnhancedMr": true,
+            "minContrasts": 1
+          }
+        ],
+        "invocation": {
+          "args": [
+            "{input:image}",
+            "{output_dir}",
+            "--threads",
+            "{threads}",
+            "--report",
+            "{report}"
+          ],
+          "optionArgs": {
+            "method": [
+              "--method",
+              "{opt:method}"
+            ],
+            "areas": [
+              "--areas",
+              "{opt:areas}"
+            ]
+          },
+          "timeoutSecs": 1800,
+          "capabilities": [
+            "input.3d-nifti",
+            "output.qc-report"
+          ],
+          "reportFlag": "--report"
+        },
+        "selfCheck": {
+          "args": [
+            "self-check"
+          ],
+          "minFreeRamMiB": 2048
+        },
+        "outputs": [
+          {
+            "role": "map",
+            "seriesDescription": "BrainQCNet Artifact Map",
+            "encoding": "label-map",
+            "imageType": "DERIVED\\PRIMARY\\MASK",
+            "derivationDescription": "Neurodesk BrainQCNet flagged-slice count map 0-3 (method={opt:method}, areas={opt:areas})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "allowEmptyMask": true,
+            "required": true
+          },
+          {
+            "role": "qc-report",
+            "seriesDescription": "BrainQCNet QC Report",
+            "encoding": "qc-report",
+            "imageType": "DERIVED\\SECONDARY\\OTHER",
+            "derivationDescription": "Neurodesk BrainQCNet T1w artifact QC verdict and per-axis summary report",
+            "gridMode": "none",
+            "gridCheck": "none",
+            "minInBoundsPercent": 0,
+            "requireNonzeroVoxels": false,
+            "required": false
+          }
+        ]
+      }
     }
   }
 }

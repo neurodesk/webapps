@@ -5,23 +5,26 @@
   "description": "BrainQCNet artifact detection on T1-weighted MRI for browsers",
   "type": "module",
   "license": "Apache-2.0",
+  "bin": {
+    "brainqcnet": "./bin/brainqcnet.js"
+  },
   "exports": {
     ".": "./src/pipeline.js",
+    "./node": "./src/node.js",
     "./slices": "./src/slices.js",
     "./summary": "./src/summary.js",
     "./manifest": "./model.manifest.json"
   },
   "scripts": {
     "test": "node --test test/*.test.js",
-    "lint": "node --check src/*.js"
+    "lint": "node --check src/*.js && node --check bin/brainqcnet.js && node --check validation/*.mjs"
   },
   "dependencies": {
-    "@neurodesk/webapp-components": "workspace:*"
-  },
-  "devDependencies": {
+    "@neurodesk/webapp-components": "workspace:*",
     "onnxruntime-node": "1.29.0"
   },
   "files": [
+    "bin",
     "src",
     "model.manifest.json",
     "LICENSE",
