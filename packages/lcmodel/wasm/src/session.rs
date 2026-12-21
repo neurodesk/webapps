@@ -657,6 +657,16 @@ pub fn process(ds: &Dataset, opts: &Options, progress: &mut dyn FnMut(&str, f32)
     let use_mr_spectros = matches!(opts.preprocessing_pipeline.as_str(), "mr-spectros" | "mr-spectros-mc")
         || (ds.metcycle && opts.preprocessing_pipeline == "fida");
     if use_mr_spectros {
+        if fam == "SPECIAL" {
+            return Err("MR_spectroS supports single-shot sequences (PRESS, STEAM, semi-LASER) and metabolite-cycled scans; SPECIAL requires ISIS subspectrum combination — use FID-A.".into());
+        }
+        let is_edited = !ds.metcycle
+            && (fam == "MEGA-PRESS"
+                || (splits_editing(ds.format)
+                    && opts.edited.unwrap_or(ds.edit.as_ref().is_some_and(EditCheck::edited))));
+        if is_edited {
+            return Err("MR_spectroS supports unedited single-shot and metabolite-cycled scans; MEGA-PRESS difference editing requires FID-A.".into());
+        }
         let is_mc = opts.preprocessing_pipeline == "mr-spectros-mc" || (ds.metcycle && opts.preprocessing_pipeline != "mr-spectros");
         let mr_opts = MrSpectrosOptions {
             is_mc,

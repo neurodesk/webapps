@@ -182,3 +182,41 @@ test("LCModel mAIC baseline selection sweeps dkntmn using conditional ED and emi
   assert.equal(parsedSweep.selectedDkntmn, sweep.selectedDkntmn);
   assert.match(texts.fitReport.make(), /Baseline selection \(mAIC\)/);
 });
+
+test("MR_spectroS rejects SPECIAL (ISIS) datasets with an explicit FID-A guidance message", async () => {
+  const lcm = await loadTestLcmodel();
+  const metadata = Buffer.from(JSON.stringify({
+    SpectrometerFrequency: [123.25],
+    ResonantNucleus: ["1H"],
+    EchoTime: 0.0085,
+    RepetitionTime: 3.0,
+    SequenceName: "SPECIAL",
+    dim_5: "DIM_ISIS",
+    dim_6: "DIM_DYN",
+  }));
+  const extensionSize = Math.ceil((metadata.length + 8) / 16) * 16;
+  const offset = 352 + extensionSize;
+  const points = 512;
+  const bytes = Buffer.alloc(offset + points * 2 * 2 * 8);
+  bytes.writeInt32LE(348, 0);
+  bytes.write("n+1\0", 344, "binary");
+  [6, 1, 1, 1, points, 2, 2, 1].forEach((d, k) => bytes.writeInt16LE(d, 40 + k * 2));
+  bytes.writeInt16LE(32, 70);
+  bytes.writeInt16LE(64, 72);
+  bytes.writeFloatLE(0.00025, 92);
+  bytes.writeFloatLE(offset, 108);
+  bytes[348] = 1;
+  bytes.writeInt32LE(extensionSize, 352);
+  bytes.writeInt32LE(44, 356);
+  metadata.copy(bytes, 360);
+
+  lcm.reset();
+  lcm.addFile("special_isis.nii.gz", gzipSync(bytes));
+  const loaded = lcm.load();
+  assert.deepEqual(loaded.errors, []);
+  assert.equal(loaded.datasets[0].header.family, "SPECIAL");
+  for (const pipe of ["mr-spectros", "mr-spectros-mc"]) {
+    const res = lcm.process(0, { preprocessingPipeline: pipe });
+    assert.match(res.error ?? "", /SPECIAL requires ISIS subspectrum combination.*FID-A/);
+  }
+});

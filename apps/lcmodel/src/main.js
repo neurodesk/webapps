@@ -1765,6 +1765,16 @@ function showMacromoleculeModel() {
   // MEGA-PRESS keeps LCModel's own line-broadening prior (fitDataset).
   $("lineBroadening").disabled = edited;
   $("lineBroadeningHint").hidden = !edited;
+  const isSpecial = input?.kind === "fida" && input.datasets[input.index]?.header?.family === "SPECIAL";
+  const blockMrSpectros = edited || isSpecial;
+  for (const val of ["mr-spectros", "mr-spectros-mc"]) {
+    const opt = $("preprocessingPipeline").querySelector(`option[value="${val}"]`);
+    if (opt) opt.disabled = blockMrSpectros;
+  }
+  $("preprocessingPipelineHint").hidden = !blockMrSpectros;
+  if (blockMrSpectros && $("preprocessingPipeline").value !== "fida") {
+    $("preprocessingPipeline").value = "fida";
+  }
   const preprocPipe = $("preprocessingPipeline").value || "fida";
   const isMrSpectros = preprocPipe === "mr-spectros" || preprocPipe === "mr-spectros-mc";
   $("fidaPreprocFields").hidden = isMrSpectros;
