@@ -89,6 +89,11 @@ const REQUIRED_METHODS = {
     '10.32614/cran.package.omopsketch',
     '10.1093/jamia/ocab132',
   ],
+  'omop-synthetic-gen': [
+    '10.18637/jss.v074.i11',
+    '10.1038/s41746-024-01235-0',
+    '10.1111/rssa.12358',
+  ],
   'table-join': ['10.1145/362384.362685'],
   'table-stack': ['10.1145/362384.362685', '10.18637/jss.v059.i10'],
   'data-wrangler': ['10.18637/jss.v059.i10'],

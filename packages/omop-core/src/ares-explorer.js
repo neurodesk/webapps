@@ -36,6 +36,7 @@ function formatReleaseDate(val) {
 
 const ARES_INTERNAL_SUBDIR_RE = /^(?:achilles|2_achilles_json|3_data_quality_dashboard_files|dqd|data_quality|conditions|condition_occurrences|conditioneras|condition_eras|drugs|drug_exposures|drugeras|drug_eras|measurements|observations|procedures|procedure_occurrences|visits|visit_occurrences|devices|device_exposures|specimens|person|death|observationperiod|observation_period|datadensity|data_density|reports|drilldowns|concepts|metadata)$/i;
 const ARES_DRILLDOWN_SUBDIR_RE = /^(?:conditions|condition_occurrences|conditioneras|condition_eras|drugs|drug_exposures|drugeras|drug_eras|measurements|observations|procedures|procedure_occurrences|visits|visit_occurrences|devices|device_exposures|specimens|drilldowns|concepts)$/i;
+const ARES_INDEX_FILE_RE = /^(?:index\.json|.*[-_]index\.json|network[-_].*\.(?:json|csv|tsv))$/i;
 
 /**
  * Custom loader for omop-ares-explorer: preserves per-database/per-release folder hierarchy
@@ -90,7 +91,12 @@ export async function loadAresBundle(files, { onProgress } = {}) {
 
     if (name.toLowerCase().endsWith('.zip')) {
       const entries = unzipSync(new Uint8Array(ab));
-      const names = Object.keys(entries).filter(k => !k.endsWith('/') && !isJunkEntry(k));
+      const names = Object.keys(entries).filter(k => {
+        if (k.endsWith('/') || isJunkEntry(k)) return false;
+        const base = stripDirPrefix(k).split('/').pop().toLowerCase();
+        // Skip OHDSI Ares root/network index metadata files (e.g. data/index.json, network-*.csv) so they never spawn phantom releases
+        return !ARES_INDEX_FILE_RE.test(base);
+      });
       if (names.length > MAX_ZIP_ENTRIES) {
         throw new Error(`Archive contains too many entries (${names.length}; max ${MAX_ZIP_ENTRIES}).`);
       }

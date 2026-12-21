@@ -7636,6 +7636,26 @@ apps:
         reference: "Blacketer C, Defalco FJ, Ryan PB, Rijnbeek PR. Increasing trust in real-world evidence through evaluation of observational data quality. Journal of the American Medical Informatics Association. 2021;28(10):2251–2257."
         doi: 10.1093/jamia/ocab132
 
+  omop-synthetic-gen:
+    about:
+      - "Synthetic OMOP Generator synthesizes privacy-safe OMOP CDM v5.4 and v5.5 archives locally in the browser using a 7-dimensional regularized Gaussian copula with tail-trimmed empirical marginals, age-stratified clinical concept sampling (filtered at the configured k-anonymity floor, default k ≥ 5), Safe Harbor age ≤ 89 through observation end, and strict temporal validity (birth ≤ observation ≤ events ≤ death). It simultaneously exports MEDS v0.3 / ETHOS-style longitudinal clinical event token sequences (JSONL) and frequency-indexed token vocabularies for foundation-model training and hands generated ZIP archives directly into Synthetic OMOP Evaluator."
+    packages:
+      - { name: "@neurodesk/omop-core", url: https://github.com/neurodesk/webapps/tree/main/packages/omop-core, role: "7D Gaussian copula OMOP CDM v5.4/v5.5 synthesizer and MEDS/ETHOS clinical event tokenizer" }
+      - { name: "@duckdb/duckdb-wasm", url: https://duckdb.org/, role: "in-browser Parquet table reading" }
+    citations:
+      - group: Synthetic Data Generation
+        title: "synthpop: Bespoke Creation of Synthetic Data in R"
+        reference: "Nowok B, Raab G, Dibben C. synthpop: Bespoke Creation of Synthetic Data in R. Journal of Statistical Software. 2016;74(11)."
+        doi: 10.18637/jss.v074.i11
+      - group: Clinical Event Tokenization
+        title: Zero shot health trajectory prediction using transformer
+        reference: "Renc P, Jia Y, Samir A, Was J, Li Q, Bates D, Sitek A. Zero shot health trajectory prediction using transformer. npj Digital Medicine. 2024;7(1)."
+        doi: 10.1038/s41746-024-01235-0
+      - group: Synthetic Data Utility & Privacy
+        title: General and Specific Utility Measures for Synthetic Data
+        reference: "Snoke J, Raab G, Nowok B, Dibben C, Slavkovic A. General and Specific Utility Measures for Synthetic Data. Journal of the Royal Statistical Society Series A: Statistics in Society. 2018;181(3):663–688."
+        doi: 10.1111/rssa.12358
+
   b1-b0-mapping:
     about:
       - "B1+ & B0 Field Mapping computes 3D MRI transmit radiofrequency field (B1+) maps via Actual Flip-Angle Imaging (AFI), the Double-Angle Method (DAM), and Bloch-Siegert phase shift, as well as static magnetic field (B0) off-resonance maps from dual-echo gradient-echo phase data with congruent 3D Laplacian or magnitude-sorted (sunwrap) phase unwrapping."

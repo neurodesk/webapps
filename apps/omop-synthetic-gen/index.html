@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Synthetic OMOP Generator — SciGet</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Reference OMOP CDM</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file">
+            <input type="file" id="datasetInput" data-neurodesk-input="dataset" multiple accept=".zip,.csv,.tsv,.parquet,.gz" aria-label="Choose reference OMOP bundle" />
+            <span>Choose reference OMOP ZIP or tables</span>
+          </label>
+          <p class="nd-file-info" id="fileInfo" hidden></p>
+          <p class="nd-hint">Reference OMOP CDM (≥10 persons) for copula synthesis and MEDS tokenization.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Synthesis &amp; tokenization</summary>
+        <div class="nd-section-content">
+          <label class="nd-field" for="targetPersons">
+            <span>Synthetic persons (0 = match reference)</span>
+            <input id="targetPersons" type="number" min="0" max="5000" step="1" value="250" />
+          </label>
+          <label class="nd-field" for="targetCdmVersion">
+            <span>Output CDM version</span>
+            <select id="targetCdmVersion">
+              <option value="5.5" selected>OMOP CDM v5.5</option>
+              <option value="5.4">OMOP CDM v5.4</option>
+            </select>
+          </label>
+          <label class="nd-field" for="privacyNoise">
+            <span>Privacy perturbation level</span>
+            <select id="privacyNoise">
+              <option value="low">Low (σ = 0.15)</option>
+              <option value="medium" selected>Medium (σ = 0.35)</option>
+              <option value="high">High (σ = 0.70)</option>
+            </select>
+          </label>
+          <details class="nd-sidebar-section">
+            <summary class="nd-section-title">MEDS tokens &amp; privacy floor</summary>
+            <div class="nd-section-content">
+              <label class="nd-field" for="maxTokensPerPatient">
+                <span>Max MEDS tokens per patient</span>
+                <input id="maxTokensPerPatient" type="number" min="8" max="256" step="1" value="64" />
+              </label>
+              <label class="nd-field" for="minCellCount">
+                <span>Minimum reference concept count (k)</span>
+                <input id="minCellCount" type="number" min="0" max="100" step="1" value="5" />
+              </label>
+              <label class="nd-field" for="seed">
+                <span>Random seed</span>
+                <input id="seed" type="number" min="1" max="999999" step="1" value="2026" />
+              </label>
+            </div>
+          </details>
+          <button class="nd-btn nd-btn-primary" id="runButton" type="button" disabled>Generate synthetic CDM</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <p class="nd-viewer-empty" id="emptyState">Drop a reference OMOP CDM archive or choose an example to synthesize a privacy-safe OMOP CDM v5.4/v5.5 ZIP and MEDS/ETHOS clinical event token sequences.</p>
+        <section class="nd-viewer-report" id="report" aria-label="Synthetic OMOP Generator workspace" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span class="nd-viewer-info-primary" id="viewerInfo"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+    <template id="privacyContent">
+      <p>Synthetic OMOP CDM generation and MEDS/ETHOS clinical event tokenization run entirely inside your browser with zero uploads. Only aggregate distributions filtered at the configured k-anonymity floor (default k ≥ 5 reference patients; setting k = 0 disables rare-concept filtering) and tail-trimmed marginals are used; raw identifiers and ages above 89 are never exported.</p>
+    </template>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

@@ -46,5 +46,29 @@
         "bytes": 6861852
       }
     ]
+  },
+  {
+    "id": "csiro-au-qld-open-codes",
+    "label": "CSIRO Australian QLD · Open clinical codes to OMOP",
+    "description": "Maps 178 distinct Queensland condition codes (with patient frequencies from CSIRO Australian Synthetic Healthcare Data with Synthea, DOI 10.25919/efcw-bm49, CC-BY-4.0) against OHDSI Eunomia standard SNOMED concepts (Apache-2.0) for Australian open-code ETL training.",
+    "expectedResult": "Identifies 38 exact SNOMED condition matches (21.3% match rate across 178 source codes) and exports a draft source_to_concept_map.csv for Usagi-style review.",
+    "license": "CC-BY-4.0 / Apache-2.0",
+    "automation": {
+      "parameters": {
+        "domain": "Condition",
+        "minScore": 0.55,
+        "unmappedOnly": false,
+        "sourceVocabularyId": "CSIRO_AU_QLD"
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "csiro_au_qld_open_codes.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/55c787faf1329d85fd7ea126ed770065131504da/omop/clinical-examples-v7/csiro_au_qld_open_codes.zip",
+        "sha256": "1f3ea130d29251bc66b7cf4e8347a526a446c5457954583422ce6e10b17524d7",
+        "bytes": 23492
+      }
+    ]
   }
 ]

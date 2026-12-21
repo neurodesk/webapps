@@ -30,5 +30,21 @@
         "bytes": 2717412
       }
     ]
+  },
+  {
+    "id": "eunomia-synthea-55",
+    "label": "OHDSI Eunomia Synthea · 278 persons (CDM v5.5 CSV)",
+    "description": "OHDSI Eunomia / Synthea Breast Cancer OMOP dataset upgraded to official OMOP CDM v5.5 schema (Apache-2.0) including pack_content, concept_metadata, concept_relationship_metadata and all 7 new v5.5 fields.",
+    "expectedResult": "Detects OMOP CDM v5.5 with 278 persons, 19,330 clinical rows, 0.00% unmapped concepts and 0 schema gaps.",
+    "license": "Apache-2.0",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "eunomia_synthea_cdm_v55.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/55c787faf1329d85fd7ea126ed770065131504da/omop/clinical-examples-v7/eunomia_synthea_cdm_v55.zip",
+        "sha256": "2ae44f89ed1cff91148cccc687232960d0252b3b48d08b7149139b1c2c242043",
+        "bytes": 339096
+      }
+    ]
   }
 ]

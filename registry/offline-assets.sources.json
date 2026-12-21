@@ -14280,6 +14280,12 @@
         "sha256": "456cbf60024dddab17a2ff68f4001872200cf3a24c32cb5ce2db79b52ef20a48",
         "bytes": 2717412,
         "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/55c787faf1329d85fd7ea126ed770065131504da/omop/clinical-examples-v7/eunomia_synthea_cdm_v55.zip",
+        "sha256": "2ae44f89ed1cff91148cccc687232960d0252b3b48d08b7149139b1c2c242043",
+        "bytes": 339096,
+        "kind": "example"
       }
     ],
     "omop-dqd": [
@@ -14318,6 +14324,12 @@
         "sha256": "f663cf7139709fc9185b74a62e0131bf897e42935b0f820d296d38681c6022f6",
         "bytes": 215254,
         "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/55c787faf1329d85fd7ea126ed770065131504da/omop/clinical-examples-v7/eunomia_synthea_cdm_v55.zip",
+        "sha256": "2ae44f89ed1cff91148cccc687232960d0252b3b48d08b7149139b1c2c242043",
+        "bytes": 339096,
+        "kind": "example"
       }
     ],
     "omop-vocab": [
@@ -14344,6 +14356,12 @@
         "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
         "bytes": 6861852,
         "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/55c787faf1329d85fd7ea126ed770065131504da/omop/clinical-examples-v7/ohdsi_eunomia_sinusitis_drugs_concept_set.json",
+        "sha256": "10abdec586e133058f3a36dc733ac4e43399051cb411983ad4822ccf92526191",
+        "bytes": 4921,
+        "kind": "example"
       }
     ],
     "omop-cohort-builder": [
@@ -14369,6 +14387,12 @@
         "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
         "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
         "bytes": 6861852,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/55c787faf1329d85fd7ea126ed770065131504da/omop/clinical-examples-v7/ohdsi_eunomia_acetaminophen_circe_cohort.json",
+        "sha256": "01d0030f47a93976018c72e7651baf7d2f56fdcb91f5a9f18716577bdf8fd237",
+        "bytes": 1330,
         "kind": "example"
       }
     ],
@@ -14491,6 +14515,12 @@
         "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/02806917f13d90b140d2d5a7e8e0c60399a47a39/omop/clinical-examples-v4/mimic_iv_demo_lab_codes_expanded.zip",
         "sha256": "452d1046035088a3ee2c018d7e271c1422ebbf350219e6d6d01b614e7e0ca888",
         "bytes": 19590,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/55c787faf1329d85fd7ea126ed770065131504da/omop/clinical-examples-v7/csiro_au_qld_open_codes.zip",
+        "sha256": "1f3ea130d29251bc66b7cf4e8347a526a446c5457954583422ce6e10b17524d7",
+        "bytes": 23492,
         "kind": "example"
       }
     ],
@@ -15413,6 +15443,20 @@
         "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/ieeg/sub-synth_electrodes.tsv",
         "sha256": "41da5231242b72ce46412b4f50e98deaf1d5581a682b43ef5ab532d1f55fa05a",
         "bytes": 10497,
+        "kind": "example"
+      }
+    ],
+    "omop-synthetic-gen": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e3559cf6a86995ad5fa0f5bc2388eb101f092a4d/omop/clinical-examples-v6/mimic_iv_demo_omop_v09.zip",
+        "sha256": "0a98047f97ab857981124fbb171e63f30625a16ae3ef7ddc00459a9d60acfbd1",
+        "bytes": 3524871,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852,
         "kind": "example"
       }
     ]

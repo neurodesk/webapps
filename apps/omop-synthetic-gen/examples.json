@@ -1,0 +1,54 @@
+[
+  {
+    "id": "mimic-iv-demo-copula-gen",
+    "label": "MIMIC-IV Demo OMOP v0.9 · Generate OMOP v5.5 & MEDS tokens",
+    "description": "Fits a 7D regularized Gaussian copula and MEDS/ETHOS clinical event tokenizer on the open-access PhysioNet MIMIC-IV Clinical Database Demo in OMOP CDM v0.9 (100 real de-identified ICU patients, DOI 10.13026/p1f5-7x35, ODbL-1.0) to export a privacy-safe synthetic OMOP CDM v5.5 ZIP and tokenized patient timelines.",
+    "expectedResult": "Synthesizes 250 OMOP CDM v5.5 patients with strictly k-filtered concepts (>= 5 reference patients), exports synthetic_omop_v5.5.zip ready for Synthetic OMOP Evaluator, and emits MEDS/ETHOS JSONL token sequences.",
+    "license": "ODbL-1.0",
+    "automation": {
+      "parameters": {
+        "targetPersons": 250,
+        "targetCdmVersion": "5.5",
+        "privacyNoise": "medium",
+        "maxTokensPerPatient": 64,
+        "minCellCount": 5,
+        "seed": 2026
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "mimic_iv_demo_omop_v09.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e3559cf6a86995ad5fa0f5bc2388eb101f092a4d/omop/clinical-examples-v6/mimic_iv_demo_omop_v09.zip",
+        "sha256": "0a98047f97ab857981124fbb171e63f30625a16ae3ef7ddc00459a9d60acfbd1",
+        "bytes": 3524871
+      }
+    ]
+  },
+  {
+    "id": "eunomia-gibleed-copula-gen",
+    "label": "OHDSI Eunomia GiBleed · Generate OMOP v5.5 & MEDS tokens",
+    "description": "Generates a privacy-safe OMOP CDM v5.5 cohort and MEDS/ETHOS clinical event token sequences from OHDSI EunomiaDatasets GiBleed (2,694 Synthea patients, Apache-2.0) using a 7D Gaussian copula and age-stratified concept sampling.",
+    "expectedResult": "Synthesizes 250 OMOP CDM v5.5 patients (~18k clinical rows, 7/7 OmopSketch PASS) and ~280 MEDS clinical tokens.",
+    "license": "Apache-2.0",
+    "automation": {
+      "parameters": {
+        "targetPersons": 250,
+        "targetCdmVersion": "5.5",
+        "privacyNoise": "medium",
+        "maxTokensPerPatient": 64,
+        "minCellCount": 5,
+        "seed": 2026
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "GiBleed_5.3.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852
+      }
+    ]
+  }
+]

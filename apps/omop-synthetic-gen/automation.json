@@ -1,0 +1,113 @@
+{
+  "schemaVersion": 2,
+  "app": "omop-synthetic-gen",
+  "title": "Synthetic OMOP Generator",
+  "description": "Generate privacy-safe synthetic OMOP v5.4/v5.5 CDMs and MEDS/ETHOS event tokens.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Synthesize OMOP CDM and tokenize clinical timelines",
+      "description": "Fits a 7D regularized Gaussian copula over k-filtered reference OMOP aggregates, exports a schema-valid synthetic OMOP CDM v5.4 or v5.5 ZIP archive, and emits MEDS v0.3 / ETHOS-style clinical event token sequences and vocabulary.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:dataset",
+          "formats": [
+            "zip",
+            "csv",
+            "tsv",
+            "parquet"
+          ],
+          "description": "Reference OMOP CDM archive (ZIP, CSV, TSV or Parquet; >= 10 persons).",
+          "minimum": 1,
+          "maximum": 64
+        }
+      },
+      "parameters": {
+        "targetPersons": {
+          "type": "integer",
+          "default": 250,
+          "minimum": 0,
+          "maximum": 5000,
+          "description": "Number of synthetic patients to generate (0 matches reference cohort size)."
+        },
+        "targetCdmVersion": {
+          "type": "string",
+          "default": "5.5",
+          "enum": [
+            "5.5",
+            "5.4"
+          ],
+          "description": "Target OMOP CDM schema version for the exported synthetic ZIP."
+        },
+        "privacyNoise": {
+          "type": "string",
+          "default": "medium",
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "description": "Gaussian copula perturbation level (low σ=0.15, medium σ=0.35, high σ=0.70)."
+        },
+        "maxTokensPerPatient": {
+          "type": "integer",
+          "default": 64,
+          "minimum": 8,
+          "maximum": 256,
+          "description": "Maximum MEDS/ETHOS clinical tokens emitted per synthetic patient timeline."
+        },
+        "minCellCount": {
+          "type": "integer",
+          "default": 5,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Minimum distinct reference patients required before any concept, stratum, or count is included."
+        },
+        "seed": {
+          "type": "integer",
+          "default": 2026,
+          "minimum": 1,
+          "maximum": 999999,
+          "description": "Deterministic random seed for reproducible synthesis."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "syntheticArchive": {
+          "type": "file:dataset",
+          "mediaType": "application/zip",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "medsTokens": {
+          "type": "file:table",
+          "mediaType": "application/x-ndjson",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "tokenVocabulary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

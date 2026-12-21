@@ -21,5 +21,28 @@
         "bytes": 6861852
       }
     ]
+  },
+  {
+    "id": "eunomia-sinusitis-drugs-concept-set-json",
+    "label": "OHDSI ATLAS Concept Set JSON · Sinusitis drugs on GiBleed",
+    "description": "Imports a verbatim official OHDSI ATLAS Concept Set Expression JSON (Viral Sinusitis medications from OHDSI/Strategus, Apache-2.0) and expands it across OHDSI EunomiaDatasets GiBleed vocabulary hierarchy.",
+    "expectedResult": "Runs Concept Set JSON import mode and resolves 11 concepts across 2 domains using 65,690 concept_ancestor links.",
+    "license": "Apache-2.0",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "GiBleed_5.3.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852
+      },
+      {
+        "role": "dataset",
+        "name": "ohdsi_eunomia_sinusitis_drugs_concept_set.json",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/55c787faf1329d85fd7ea126ed770065131504da/omop/clinical-examples-v7/ohdsi_eunomia_sinusitis_drugs_concept_set.json",
+        "sha256": "10abdec586e133058f3a36dc733ac4e43399051cb411983ad4822ccf92526191",
+        "bytes": 4921
+      }
+    ]
   }
 ]

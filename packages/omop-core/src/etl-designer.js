@@ -274,8 +274,11 @@ function parseCustomOverrides(rawJson) {
           skippedTables.push(sanitizeJinja(tgtTbl));
           continue;
         }
+        const safeTgtTbl = Object.hasOwn(OMOP_TABLES, tgtTbl)
+          ? tgtTbl
+          : (tgtCol === 'DROP_PHI' ? '—' : safeModelIdent(tgtTbl));
         overrides.set(`${srcTbl}.${srcCol}`, {
-          targetTable: tgtTbl,
+          targetTable: safeTgtTbl,
           targetCol: tgtCol,
           rule: sanitizeJinja(item.transform_rule ?? item.rule ?? 'User JSON override').trim() || 'User JSON override',
         });
