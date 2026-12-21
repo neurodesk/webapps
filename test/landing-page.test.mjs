@@ -12,6 +12,14 @@ test('landing page renders categorized, searchable app cards', async () => {
 
   assert.equal((html.match(/data-app-card/g) ?? []).length, registry.apps.reduce((count, app) => count + app.categories.length, 0));
   assert.equal((html.match(/data-category-section=/g) ?? []).length, registry.site.categories.length);
+  const { document } = new JSDOM(html).window;
+  const chipTitles = [...document.querySelectorAll('[data-category-filter]')].slice(1)
+    .map((button) => button.childNodes[0].textContent.trim());
+  assert.deepEqual(
+    chipTitles,
+    [...chipTitles].sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' })),
+    'all-app landing page sorts category filter chips alphabetically',
+  );
   assert.match(html, /id="app-search" type="search"/);
   assert.match(html, /data-search="[^"]*dicom[^"]*"/i);
   assert.match(html, /id="no-results"/);
@@ -101,6 +109,20 @@ test('each catalogue lists only its own apps under its own brand', async () => {
     for (const section of document.querySelectorAll('[data-category-section]')) {
       assert.ok(section.querySelector('[data-app-card]'), `${id} shows no empty category`);
     }
+    const filterButtons = [...document.querySelectorAll('[data-category-filter]')];
+    assert.equal(filterButtons[0].dataset.categoryFilter, 'all', `${id} leads category chips with All apps`);
+    const categoryButtons = filterButtons.slice(1);
+    const sectionElements = [...document.querySelectorAll('[data-category-section]')];
+    const buttonTitles = categoryButtons.map((button) => button.childNodes[0].textContent.trim());
+    const sectionTitles = sectionElements.map((section) => section.querySelector('h2').textContent.trim());
+    const expectedOrder = [...buttonTitles].sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }));
+    assert.deepEqual(buttonTitles, expectedOrder, `${id} sorts category filter chips alphabetically`);
+    assert.deepEqual(sectionTitles, expectedOrder, `${id} sorts category sections alphabetically`);
+    assert.deepEqual(
+      categoryButtons.map((button) => button.dataset.categoryFilter),
+      sectionElements.map((section) => section.dataset.categorySection),
+      `${id} keeps filter chips and category sections in the same order`,
+    );
     const primary = catalog.host === registry.site.domain;
     assert.ok(document.querySelector('#analytics'), `${id} reports usage`);
     assert.equal(Boolean(document.querySelector('a[href="./surf/"]')), primary, 'only the primary host serves the game');

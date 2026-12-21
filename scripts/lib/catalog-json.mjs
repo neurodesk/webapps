@@ -2,6 +2,9 @@ import { appUrl, catalogApps, primaryCatalog } from './apps-registry.mjs';
 
 export const CATALOG_JSON_SCHEMA_VERSION = 1;
 
+const compareByTitle = (a, b) => a.title.localeCompare(b.title, 'en', { sensitivity: 'base' })
+  || a.id.localeCompare(b.id, 'en');
+
 /**
  * Machine-readable public catalog payload emitted at `/catalog.json` for a
  * projected catalogue site (or the all-app assembly when `catalog` is omitted).
@@ -12,6 +15,7 @@ export function buildCatalogJson(registry, standalone, catalog = null) {
   const presentCategories = new Set(apps.flatMap((app) => app.categories));
   const categories = registry.site.categories
     .filter((category) => presentCategories.has(category.id))
+    .sort(compareByTitle)
     .map(({ id, title, description }) => ({ id, title, description }));
 
   const hostCatalog = catalog ?? primaryCatalog(registry);
@@ -32,7 +36,7 @@ export function buildCatalogJson(registry, standalone, catalog = null) {
     };
 
   const entries = [...apps]
-    .sort((a, b) => a.title.localeCompare(b.title, 'en', { sensitivity: 'base' }) || a.id.localeCompare(b.id, 'en'))
+    .sort(compareByTitle)
     .map((app) => {
       const downloads = standalone?.apps?.[app.id]?.downloads ?? [];
       const entry = {
