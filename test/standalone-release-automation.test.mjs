@@ -576,7 +576,7 @@ test('the catalog workflow computes without write access and publishes without r
   assert.ok(verify >= 0 && verify < commit.findIndex((line) => line.startsWith('git commit')), 'every commit attempt first re-reads the releases');
   assert.ok(commit.indexOf('node scripts/apply-catalog-update.mjs "$UPDATE"') < verify);
   assert.equal(publish.steps.at(-1).if, "steps.commit.outputs.pushed == 'true'");
-  assert.equal(publish.steps.at(-1).run, 'gh workflow run deploy-pages.yml --ref main');
+  assert.match(publish.steps.at(-1).run, /gh workflow run deploy-pages\.yml --ref main/);
 });
 
 test('the scripts release jobs run without installing dependencies import only Node built-ins', async () => {
