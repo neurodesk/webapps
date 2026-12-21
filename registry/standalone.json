@@ -6468,7 +6468,38 @@
       "desktop": true,
       "profile": "interactive",
       "assets": [],
-      "downloads": [],
+      "downloads": [
+        {
+          "kind": "cli",
+          "platform": "linux-x64",
+          "version": "0.1.20261218",
+          "url": "https://github.com/neurodesk/webapps/releases/download/dsc-mri-v0.1.20261218/dsc-mri-0.1.20261218-linux-x64.tar.gz",
+          "sha256": "15beb5033c1c909c2565a9aef43a6ed504efa658f4f44e880e0b0d8d96205be6",
+          "bytes": 43299092,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dsc-mri-v0.1.20261218/dsc-mri-0.1.20261218-linux-x64.tar.gz.validation.txt",
+          "command": "tar -xzf dsc-mri-0.1.20261218-linux-x64.tar.gz\n./dsc-mri-0.1.20261218-linux-x64/dsc-mri dsc_4d.nii.gz results --deconvolution oSVD --leakage-correction bsw --te-ms 45 --tr-sec 2"
+        },
+        {
+          "kind": "cli",
+          "platform": "macos-arm64",
+          "version": "0.1.20261218",
+          "url": "https://github.com/neurodesk/webapps/releases/download/dsc-mri-v0.1.20261218/dsc-mri-0.1.20261218-macos-arm64.pkg",
+          "sha256": "3dfcf15d8ec27179208a8d8d0076a6ebc2a21fd88c205854ca6af9d3301b13da",
+          "bytes": 36740978,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dsc-mri-v0.1.20261218/dsc-mri-0.1.20261218-macos-arm64.pkg.validation.txt",
+          "command": "sudo installer -pkg dsc-mri-0.1.20261218-macos-arm64.pkg -target /\ndsc-mri self-check\ndsc-mri dsc_4d.nii.gz results --deconvolution oSVD --leakage-correction bsw --te-ms 45 --tr-sec 2"
+        },
+        {
+          "kind": "cli",
+          "platform": "windows-x64",
+          "version": "0.1.20261218",
+          "url": "https://github.com/neurodesk/webapps/releases/download/dsc-mri-v0.1.20261218/dsc-mri-0.1.20261218-windows-x64.zip",
+          "sha256": "56b7a2b352e1144c6fa088120fd2a76e12d0dc972e64847ee4a587c4baf7c7bf",
+          "bytes": 32956124,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dsc-mri-v0.1.20261218/dsc-mri-0.1.20261218-windows-x64.zip.validation.txt",
+          "command": "Expand-Archive -Path .\\dsc-mri-0.1.20261218-windows-x64.zip -DestinationPath .\n.\\dsc-mri-0.1.20261218-windows-x64\\dsc-mri.exe dsc_4d.nii.gz results --deconvolution oSVD --leakage-correction bsw --te-ms 45 --tr-sec 2"
+        }
+      ],
       "containers": []
     },
     "cest-mri": {
