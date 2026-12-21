@@ -19,8 +19,8 @@
 
   font: 16px/145% var(--font-sans);
   letter-spacing: 0.18px;
-  color: var(--color-foreground);
-  background: var(--color-background);
+  color: var(--c-foreground);
+  background: var(--c-background);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -102,6 +102,29 @@ body {
 
 .videpe-example-input select {
   max-width: 100%;
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 1px solid var(--nd-color-border-light);
+  border-radius: 6px;
+  background: var(--nd-color-surface-elevated);
+  color: var(--nd-color-text);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.videpe-example-input select:focus-visible {
+  outline: 2px solid var(--nd-color-primary);
+  outline-offset: 1px;
+}
+
+.videpe-example-input button:not(.nd-info-icon) {
+  padding: 3px 10px;
+  border: 1px solid var(--nd-color-border-light);
+  border-radius: 6px;
+  background: var(--nd-color-surface-elevated);
+  color: var(--nd-color-text);
+  font-size: 12px;
+  cursor: pointer;
 }
 
 @media (pointer: coarse) {
@@ -133,7 +156,7 @@ body {
 h1,
 h2 {
   font-weight: 500;
-  color: var(--color-heading);
+  color: var(--c-heading);
 }
 
 h1 {
@@ -164,11 +187,11 @@ code {
   font-family: var(--font-mono);
   display: inline-flex;
   border-radius: 4px;
-  color: var(--color-heading);
+  color: var(--c-heading);
   font-size: 15px;
   line-height: 135%;
   padding: 4px 8px;
-  background: var(--color-surface);
+  background: var(--c-surface);
 }
 
 .app-logo {
@@ -197,8 +220,8 @@ code {
   border-radius: 9999px;
   font-weight: bold;
   font-size: 12px;
-  color: var(--color-background);
-  background: var(--color-primary);
+  color: var(--c-background);
+  background: var(--c-primary);
   border: 1px solid transparent;
   cursor: pointer;
   transition:
@@ -210,8 +233,8 @@ code {
      and a soft primary-tinted glow appears. No scaling: a growing button wobbles and overlaps
      its neighbours in dense toolbars. */
   &:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--color-primary) 70%, var(--color-heading));
-    box-shadow: 0 2px 8px -2px color-mix(in srgb, var(--color-primary) 60%, transparent);
+    background: color-mix(in srgb, var(--c-primary) 70%, var(--c-heading));
+    box-shadow: 0 2px 8px -2px color-mix(in srgb, var(--c-primary) 60%, transparent);
   }
 
   /* Press: shrinks slightly and the glow drops, so it reads as pushed in */
@@ -234,14 +257,14 @@ code {
 .button[aria-expanded='false'],
 .button[data-active='false'],
 .button-outline {
-  background: var(--color-background);
-  color: var(--color-heading);
-  border-color: var(--color-border);
+  background: var(--c-background);
+  color: var(--c-heading);
+  border-color: var(--c-border);
 
   /* Hover: a light primary tint. Not --c-surface: on surface-coloured cards (e.g. the imaging
      layer cards) the button would vanish into the card. */
   &:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--color-primary) 12%, var(--color-background));
+    background: color-mix(in srgb, var(--c-primary) 12%, var(--c-background));
   }
 }
 
@@ -252,12 +275,12 @@ code {
    never blue and can't be mistaken for an "on" toggle. Exception: dialog footers (OK, Apply) stay
    primary, as a grey fill would vanish against their surface-coloured edge. */
 .button-neutral {
-  background: var(--color-surface);
-  color: var(--color-heading);
+  background: var(--c-surface);
+  color: var(--c-heading);
 
   /* Hover: the light primary tint used by the outline buttons, plus the shared .button glow */
   &:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--color-primary) 12%, var(--color-background));
+    background: color-mix(in srgb, var(--c-primary) 12%, var(--c-background));
   }
 }
 
@@ -272,8 +295,8 @@ code {
   gap: 1px;
   padding: 1px;
   border-radius: 9999px;
-  border: 1px solid var(--color-border);
-  background: var(--color-background);
+  border: 1px solid var(--c-border);
+  background: var(--c-background);
 
   & > .button[aria-pressed='false'] {
     background: transparent;
@@ -380,7 +403,7 @@ code {
   &:hover:not(:disabled) {
     animation: none;
     transform: translateY(-2px);
-    box-shadow: 0 10px 28px -6px color-mix(in srgb, var(--color-primary) 80%, transparent);
+    box-shadow: 0 10px 28px -6px color-mix(in srgb, var(--c-primary) 80%, transparent);
 
     & > svg {
       animation: none;
@@ -390,7 +413,7 @@ code {
 
   &:active:not(:disabled) {
     transform: translateY(0) scale(0.97);
-    box-shadow: 0 4px 12px -4px color-mix(in srgb, var(--color-primary) 60%, transparent);
+    box-shadow: 0 4px 12px -4px color-mix(in srgb, var(--c-primary) 60%, transparent);
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -443,7 +466,7 @@ code {
   transition: background-color 0.2s ease;
 
   &:hover:not([data-disabled]) {
-    background: color-mix(in srgb, var(--color-primary) 70%, var(--color-heading));
+    background: color-mix(in srgb, var(--c-primary) 70%, var(--c-heading));
   }
 }
 

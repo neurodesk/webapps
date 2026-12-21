@@ -220,7 +220,7 @@ site:
       description: Map brain function and prepare functional MRI.
     - id: electrophysiology
       title: Electrophysiology
-      description: Inspect and analyse EEG, iEEG and electrical source activity.
+      description: Inspect and analyse EEG, iEEG, EMG and electrical source signals.
     - id: diffusion-imaging
       title: Diffusion & Tractography
       description: Fit diffusion models and reconstruct white-matter pathways.
@@ -5947,7 +5947,7 @@ apps:
     catalog: neuro
     title: EEG Explorer
     description: Inspect EDF/BDF EEG traces, spectra, spectrograms and maps.
-    categories: [functional-imaging, visualization]
+    categories: [electrophysiology, visualization]
     keywords: [EEG, EDF, BDF, power spectrum, Welch PSD, spectrogram, topomap, alpha peak, electroencephalography, neuroscience]
     anatomy: [brain]
     modalities: [eeg]
@@ -7292,7 +7292,7 @@ apps:
     also_in: [neuro]
     title: EMG Explorer
     description: Filter sEMG, detect TKEO bursts, and track spectral fatigue.
-    categories: [scientific-analysis, visualization]
+    categories: [electrophysiology, visualization]
     keywords: [EMG, sEMG, electromyography, SENIAM, Butterworth, notch, RMS, Hilbert, TKEO, burst onset, Welch PSD, median frequency, mean frequency, muscle fatigue, biomechanics]
     anatomy: [whole-body]
     modalities: [measurements]
