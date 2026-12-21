@@ -115,7 +115,7 @@ export async function checkInstallation({ cacheDir = defaultCacheDir() } = {}) {
     node: process.version,
     cacheDir: dir,
     modelPresent,
-    onnxRuntime: Boolean(ort.InferenceSession),
+    onnxRuntime: ort.env.versions.node,
   };
 }
 
