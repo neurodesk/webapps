@@ -529,7 +529,7 @@ export const PatientView = () => {
       if (waitPromises.length > 0) {
         await Promise.race([
           Promise.all(waitPromises),
-          new Promise((resolve) => window.setTimeout(resolve, 15_000)),
+          new Promise((resolve) => window.setTimeout(resolve, 120_000)),
         ]);
       }
       assertCurrent();
@@ -588,6 +588,7 @@ export const PatientView = () => {
   // a permanently broken state instead of reverting to the dropzone. Only removes the failed
   // urls (not a full reset) so a load that's a partial success keeps showing what did load.
   const handleLoadError = (failedUrls) => {
+    niiReadyResolveRef.current?.();
     setLayers((prev) => prev.filter((layer) => !failedUrls.has(layer.url)));
   };
 

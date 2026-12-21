@@ -97,6 +97,7 @@ function useHarness({
   esiLayer,
   initialSettings,
   isEsiVolumeMode,
+  isLoading,
   keepView,
   onBuilt,
   nvRef,
@@ -112,6 +113,7 @@ function useHarness({
     esiLayer,
     initialSettings,
     isEsiVolumeMode,
+    isLoading,
     keepView,
     onBuilt,
     nvRef,
@@ -536,6 +538,33 @@ describe('useEsiLayer', () => {
       });
 
       await waitFor(() => expect(nv.addVolumesFromUrl).toHaveBeenCalled());
+    });
+
+    it('retries adding the deferred ESI volume when isLoading clears after MRI load completes', async () => {
+      const mriLayer = { url: 'blob:mri', name: 'mri.nii', kind: 'volume' };
+      const esiLayer = makeEsiLayer();
+      const { rerender } = renderHook((props) => useHarness(props), {
+        initialProps: {
+          esiLayer,
+          isEsiVolumeMode: true,
+          isLoading: true,
+          nvRef,
+          initialLayers: [mriLayer],
+        },
+      });
+
+      expect(nv.addVolumesFromUrl).not.toHaveBeenCalled();
+
+      nv.volumes = [{ id: 'vol-mri' }];
+      rerender({
+        esiLayer,
+        isEsiVolumeMode: true,
+        isLoading: false,
+        nvRef,
+        initialLayers: [mriLayer],
+      });
+
+      await waitFor(() => expect(nv.addVolumesFromUrl).toHaveBeenCalledTimes(1));
     });
 
     it('tears down the volume when esiLayer becomes null', async () => {

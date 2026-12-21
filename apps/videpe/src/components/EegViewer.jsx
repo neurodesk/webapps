@@ -70,6 +70,7 @@ import { useTimepointSnapshot } from '@/hooks/useTimepointSnapshot';
 import { useRowResize } from '@/hooks/useRowResize';
 import { useSceneChannelScroll } from '@/hooks/useSceneChannelScroll';
 import { DEFAULT_GLOBAL_FILTERS, countChannelsByType } from '@/utils/channelTypes';
+import { setStatus } from '@/utils/technicalLog';
 
 import { EegTopoViewer } from '@/components/EegTopoViewer';
 import { FileDropZone } from '@/components/FileDropZone';
@@ -98,6 +99,11 @@ const ZERO_LINE_COLOR_LIGHT = 'rgba(0,0,0,0.25)'; // y=0 reference line in light
 // Computes the width for the numeric inputs based on their current value, so they expand to fit large and small numbers
 const inputWidth = (str) =>
   `calc(${Math.max(INPUT_MIN_CH, str.length + INPUT_EXTRA_CH)}ch + ${INPUT_PAD})`;
+
+// Disables uPlot's built-in drag-to-zoom and its capture-phase click suppression on .u-wrap.
+// VIDEPE uses dedicated time/window controls instead, and leaving drag enabled with dist: 0
+// causes any 1px pointer jitter or fractional OVERDRAW edge snap to swallow click events.
+const NO_DRAG_CURSOR = { setScale: false, x: false, y: false, click: () => {} };
 
 // Builds uPlot options for a channel plot — either a single unstacked lane (one series) or
 // the stacked overlay (one series per channel, sharing one uPlot instance). Called once per
@@ -147,7 +153,12 @@ const buildChannelOptions = ({
     // cursor y: disables horizontal crosshair (only want vertical (x) one to mark snapshot timepoint)
     //        sync: links panning/zooming one plot to every other uPlot instance with the same key
     //        focus: (stacked only) marks the series nearest the cursor within prox pixels as focussed, dimming the other
-    cursor: { y: false, sync: { key: syncKey }, focus: stacked ? { prox: 15 } : undefined },
+    cursor: {
+      y: false,
+      sync: { key: syncKey },
+      focus: stacked ? { prox: 15 } : undefined,
+      drag: NO_DRAG_CURSOR,
+    },
     // hooks holds an array of callback uplos calls at specific moments (setData, draw, setCursor, setSeries, etc)
     // in our case: cursor.focus is the detector and hooks.setSeries is the notifier
     // when setSeries gets triggered (by cursor focus) it takes the uPlot instance and the index,
@@ -354,6 +365,16 @@ export const EegViewer = ({
   // Topograph window only opens when the toggle is on (topoEnabled) AND once a EEGplot
   // click has produced a timepoint to show (topoTimepoint)
   const topoVisible = topoEnabled && topoTimepoint !== null;
+
+  useEffect(() => {
+    if (!esiEnabled || topoTimepoint === null) return;
+    setStatus({
+      message: `Electrical Source Imaging at ${topoTimepoint.toFixed(2)} s`,
+      progress: 1,
+      running: false,
+      error: false,
+    });
+  }, [esiEnabled, topoTimepoint]);
 
   // EEG Global Filters window only opens when the button is pressed
   const [globalFiltersVisible, setGlobalFiltersVisible] = useState(false);
@@ -996,13 +1017,47 @@ export const EegViewer = ({
   // moving the cursor despite the state not having changed (=> still the same pos)
   const clickEegLabelIdRef = useRef(0);
 
+  // Converts a click on a uPlot overlay into a recording timestamp. Prefers clientX when a
+  // real pointer event is present (handles clicks/taps without a prior mousemove where
+  // u.cursor.left is still -10), and falls back to u.cursor.left for synthetic clicks.
+  const handleUplotOverlayClick = (u, event) => {
+    const rect =
+      typeof event?.clientX === 'number' && typeof u.over?.getBoundingClientRect === 'function'
+        ? u.over.getBoundingClientRect()
+        : null;
+    const t =
+      rect && rect.width > 0
+        ? u.posToVal(event.clientX - rect.left, 'x')
+        : u.posToVal(u.cursor.left, 'x');
+    if (Number.isFinite(t)) {
+      event?.stopPropagation?.();
+      setTopoTimepoint(t);
+    }
+  };
+
+  // Handles clicks across the entire EEG plot area at the shared container level rather than
+  // per-channel u.over nodes. Because unstacked lanes overlap via OVERDRAW, a click whose
+  // mousedown/mouseup crosses a lane boundary dispatches `click` on this common ancestor —
+  // never on either .u-over — so listening here keeps every click/tap reliable.
+  const handlePlotAreaClick = (event) => {
+    const innerWidth = plotWidth - Y_AXIS_WIDTH - PLOT_RIGHT_PAD;
+    if (innerWidth <= 0) return;
+    const plotLeft = event.currentTarget.getBoundingClientRect().left + Y_AXIS_WIDTH;
+    const relX = event.clientX - plotLeft;
+    if (relX < 0 || relX > innerWidth) return;
+    const t = startTime + (relX / innerWidth) * windowSize;
+    if (Number.isFinite(t)) {
+      setTopoTimepoint(t);
+    }
+  };
+
   // Current default view: one uPlot instance per displayed row, each in its own
   // horizontal lane with an independent y-baseline (see buildChannelOptions/OVERDRAW
   // above). Kept as a plain function (not a component) so it closes over the render's
   // variables directly — a <UnstackedPlots /> component would get a fresh identity every
   // render and remount its uPlot instances instead of updating them in place.
   const renderUnstackedPlots = () => (
-    <div className="relative">
+    <div className="relative" onClick={handlePlotAreaClick}>
       {/* Snapshot marker — one continuous vertical line spanning every channel, at the
           timepoint for the current topography/ESI/3D-render voltages. Rendered once
           here (rather than per-row) so there's no seam at each row's border, and placed
@@ -1084,15 +1139,7 @@ export const EegViewer = ({
                 })}
                 data={displayedData[rowIndex]}
                 onCreate={(u) => {
-                  {
-                    /* click listener that converts the click's x-position into a timestamp => sets topoTimepoint */
-                  }
-                  u.over.addEventListener('click', () => {
-                    const t = u.posToVal(u.cursor.left, 'x');
-                    if (!isNaN(t)) {
-                      setTopoTimepoint(t);
-                    }
-                  });
+                  u.over.addEventListener('click', (event) => handleUplotOverlayClick(u, event));
                 }}
                 onDelete={() => {}}
               />
@@ -1131,7 +1178,7 @@ export const EegViewer = ({
   );
 
   const renderStackedPlots = () => (
-    <div className="relative">
+    <div className="relative" onClick={handlePlotAreaClick}>
       {/* Snapshot marker — one continuous vertical line spanning every channel, at the
           timepoint for the current topography/ESI/3D-render voltages. Rendered once
           here (rather than per-row) so there's no seam at each row's border, and placed
@@ -1190,15 +1237,7 @@ export const EegViewer = ({
             options={stackedPlotOptions}
             data={stackedDisplayData}
             onCreate={(u) => {
-              {
-                /* click listener that converts the click's x-position into a timestamp => sets topoTimepoint */
-              }
-              u.over.addEventListener('click', () => {
-                const t = u.posToVal(u.cursor.left, 'x');
-                if (!isNaN(t)) {
-                  setTopoTimepoint(t);
-                }
-              });
+              u.over.addEventListener('click', (event) => handleUplotOverlayClick(u, event));
             }}
             onDelete={() => {}}
           />
@@ -1346,7 +1385,18 @@ export const EegViewer = ({
                   aria-label={`${esiEnabled ? 'Disable' : 'Enable'} Electrical Source Imaging`}
                   aria-pressed={esiEnabled}
                   disabled={!inverseSolutionFileName || !isEsiChannelMatchGoodForLed}
-                  onClick={() => onEsiEnabledChange(!esiEnabled)}
+                  onClick={() => {
+                    const next = !esiEnabled;
+                    onEsiEnabledChange(next);
+                    if (next && topoTimepoint === null) {
+                      setStatus({
+                        message: 'ESI enabled — click any time point on the EEG trace',
+                        progress: 0,
+                        running: false,
+                        error: false,
+                      });
+                    }
+                  }}
                 >
                   <LocateFixed size={ICON_SIZE} />
                 </button>
@@ -1541,7 +1591,7 @@ export const EegViewer = ({
                   options={{
                     width: plotWidth,
                     height: X_AXIS_HEIGHT,
-                    cursor: { sync: { key: syncKey } },
+                    cursor: { sync: { key: syncKey }, drag: NO_DRAG_CURSOR },
                     scales: { x: { time: false, range: [startTime, startTime + windowSize] } },
                     axes: [
                       // space matches the channel plots' hidden grid axis so tick labels line up with the gridlines above

@@ -67,6 +67,7 @@ export function useEsiLayer({
   initialSettings,
   position = null,
   isEsiVolumeMode,
+  isLoading = false,
   keepView = false,
   onBuilt,
   nvRef,
@@ -323,7 +324,7 @@ export function useEsiLayer({
         })
         .catch((err) => console.error('ESI volume failed to load', err));
     }
-  }, [esiLayer, isEsiVolumeMode, layerState, nvRef, nvTopoRef]);
+  }, [esiLayer, isEsiVolumeMode, isLoading, layerState, nvRef, nvTopoRef]);
 
   return {
     esiMeshRef,
