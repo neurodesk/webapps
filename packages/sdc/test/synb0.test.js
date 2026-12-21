@@ -102,7 +102,7 @@ test('the registration check is the Dice of two binary volumes', () => {
   assert.equal(dice([0, 0], [0, 0]), 0);
 });
 
-test('the pins match models/sdc-synb0.manifest.json, which has no URL until the files are uploaded', async () => {
+test('the pins and base URL match models/sdc-synb0.manifest.json', async () => {
   const manifest = JSON.parse(await readFile(new URL('../../../models/sdc-synb0.manifest.json', import.meta.url), 'utf8'));
   assert.deepEqual(
     Object.fromEntries(manifest.assets.map(({ filename, bytes, sha256 }) => [filename, { bytes, sha256 }])),
@@ -110,9 +110,10 @@ test('the pins match models/sdc-synb0.manifest.json, which has no URL until the 
   );
   const needed = [...SYNB0_FILES.folds, SYNB0_FILES.templateBrain, SYNB0_FILES.grid, SYNB0_FILES.gridBrain];
   assert.deepEqual([...needed].sort(), Object.keys(SYNB0_ASSETS).sort());
-  // The command line and the app download from the same pinned commit, or neither does.
-  assert.equal(SYNB0_BASE_URL ?? undefined, manifest.base_url);
-  if (!SYNB0_BASE_URL) assert.match(NOT_HOSTED, /not hosted yet/);
+  // The command line and the app download from the same pinned commit.
+  assert.equal(SYNB0_BASE_URL, manifest.base_url);
+  assert.match(SYNB0_BASE_URL, /^https:\/\/huggingface\.co\/datasets\/neurodeskorg\/webapps\/resolve\/[0-9a-f]{40}\/sdc\/synb0-disco\/models\/$/);
+  assert.match(NOT_HOSTED, /not hosted yet/);
 });
 
 test('a run is refused without the T1w, a model file or a runtime tool, before any work', async () => {

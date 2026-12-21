@@ -299,7 +299,7 @@ The runs used `epic` (32 cores, 123 GB). Synb0-DisCo ran with 8 threads (`OMP_NU
 
 Record for the Synb0-DisCo method of `apps/sdc` (`packages/sdc/src/synb0/`), 20 December 2026.
 It answers the two blockers above: the solver (now dwi-pepolar, [#1135](https://github.com/neurodesk/webapps/pull/1135)) and the preprocessing (now in shared packages).
-The weights' data-use check (blocker 3) is still open, so the model files are not hosted and the method does not run yet.
+The weights and MNI ICBM 2009c atlases are hosted on `neurodeskorg/webapps` under `sdc/synb0-disco/models/` (commit `0ab0b8bdf1ba425681911215fe7c5502ace4a081`, pinned in `models/sdc-synb0.manifest.json`).
 
 ### Result
 

@@ -1,6 +1,5 @@
 // Synb0-DisCo in the browser: its controls (SyN-SDC's inputs without the prior, the registration
-// choice or the DWI mask), the refusal while its model files are not hosted, and a whole run
-// against packages/sdc's Node pipeline on the same inputs.
+// choice or the DWI mask) and a whole run against packages/sdc's Node pipeline on the same inputs.
 import { test, expect } from "@playwright/test";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -34,7 +33,7 @@ function voxels(bytes) {
 
 const median = (values) => Float64Array.from(values).sort()[Math.floor(values.length / 2)];
 
-test("Synb0-DisCo takes SyN-SDC's inputs, keeps them across the switch, and refuses to run while its models are not hosted", async ({ page }) => {
+test("Synb0-DisCo takes SyN-SDC's inputs and keeps them across the switch", async ({ page }) => {
   await page.goto("/");
   await page.locator("#method").selectOption("syn");
   await page.locator("#imageInput").setInputFiles(synFiles());
@@ -48,11 +47,12 @@ test("Synb0-DisCo takes SyN-SDC's inputs, keeps them across the switch, and refu
   await expect(page.locator("#registrationField")).toBeHidden();
   await expect(page.locator("#dwiMaskRow")).toBeHidden();
   await expect(page.locator("#t1wMaskInput")).toBeEnabled();
-  test.skip(Boolean(manifest.base_url), "the model files are hosted");
-  await page.locator("#runButton").click();
-  await expect(page.locator("#statusText")).toContainText("The Synb0-DisCo model files are not hosted yet");
-  await expect(page.locator("#statusText")).toHaveClass(/error/);
-  await expect(page.locator("#runButton")).toBeEnabled();
+  if (!manifest.base_url) {
+    await page.locator("#runButton").click();
+    await expect(page.locator("#statusText")).toContainText("The Synb0-DisCo model files are not hosted yet");
+    await expect(page.locator("#statusText")).toHaveClass(/error/);
+    await expect(page.locator("#runButton")).toBeEnabled();
+  }
 });
 
 // SDC_SYNB0_SESSION_DIR: a DWI series with its sidecar, bval and bvec, a *_T1w.nii.gz,

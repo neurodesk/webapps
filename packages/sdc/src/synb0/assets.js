@@ -15,10 +15,9 @@ export const SYNB0_ASSETS = Object.freeze({
 });
 
 /**
- * The dataset folder at a pinned commit, or null while the files are not uploaded (the weights'
- * data-use terms are awaiting a maintainer). The manifest's base_url says the same.
+ * The dataset folder at a pinned commit. The manifest's base_url says the same.
  */
-export const SYNB0_BASE_URL = null;
+export const SYNB0_BASE_URL = 'https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0ab0b8bdf1ba425681911215fe7c5502ace4a081/sdc/synb0-disco/models/';
 
 /** The error when the files cannot be downloaded yet. */
 export const NOT_HOSTED = 'The Synb0-DisCo model files are not hosted yet: give a directory that holds them (models/sdc-synb0.manifest.json lists them).';

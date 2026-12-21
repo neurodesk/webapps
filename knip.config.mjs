@@ -60,6 +60,8 @@ workspaces['.'].entry.push('docs/architecture/dwi-reverse-pe-options/drbuddi-was
 workspaces['.'].project.push('docs/architecture/dwi-reverse-pe-options/drbuddi-wasm/browser-schedule.mjs');
 workspaces['.'].entry.push('docs/architecture/dwi-synb0-disco/ort_web_check.mjs');
 workspaces['.'].project.push('docs/architecture/dwi-synb0-disco/ort_web_check.mjs');
+workspaces['.'].entry.push('docs/architecture/dwi-synb0-disco/fast/node_run.mjs');
+workspaces['.'].project.push('docs/architecture/dwi-synb0-disco/fast/node_run.mjs');
 
 for (const app of ['seedseg', 'musclemap', 'vesselboost', 'spinalcordtoolbox']) {
   workspaces[`apps/${app}`].entry.push('web/js/inference-worker.js');

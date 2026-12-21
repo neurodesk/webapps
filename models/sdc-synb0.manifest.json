@@ -2,12 +2,8 @@
   "schema_version": 1,
   "app": "sdc",
   "license": "NOASSERTION",
-  "description": "The Synb0-DisCo method of packages/sdc (src/synb0/): the five folds of Synb0-DisCo v3.1's U-Net in ONNX (fp32, exported with docs/architecture/dwi-synb0-disco/export_onnx.py from the upstream PyTorch checkpoints at d813f94) and three of the MNI ICBM 2009c images its container bundles (src/atlases/).",
-  "upload": {
-    "status": "pending",
-    "folder": "sdc/synb0-disco/models/",
-    "note": "Not uploaded yet: the weights were trained on HCP and BLSA data, and a maintainer must first accept their data-use terms. After the upload, add base_url (the dataset commit), run scripts/lock-example-assets.mjs, and set SYNB0_BASE_URL in packages/sdc/src/synb0/assets.js."
-  },
+  "description": "The Synb0-DisCo method of packages/sdc (src/synb0/): the five folds of Synb0-DisCo v3.1's U-Net in ONNX (fp32, exported with docs/architecture/dwi-synb0-disco/export_onnx.py from the upstream PyTorch checkpoints at d813f94) and three of the MNI ICBM 2009c images its container bundles (atlases/). sdc/synb0-disco/models/ on the dataset holds them with their notices (README.md, LICENSE-Synb0-DISCO, LICENSE-MNI-ICBM152, SHA256SUMS).",
+  "base_url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0ab0b8bdf1ba425681911215fe7c5502ace4a081/sdc/synb0-disco/models/",
   "assets": [
     {
       "filename": "fold1.onnx",
