@@ -4545,6 +4545,9 @@ importers:
       '@niivue/niivue':
         specifier: 1.0.0-rc.300
         version: 1.0.0-rc.300(@webgpu/types@0.1.71)
+      onnxruntime-web:
+        specifier: 1.29.0
+        version: 1.29.0
     devDependencies:
       '@playwright/test':
         specifier: 1.64.0
@@ -6733,12 +6736,21 @@ importers:
       '@neurodesk/node-drivers':
         specifier: workspace:*
         version: link:../node-drivers
+      '@neurodesk/pepolar':
+        specifier: workspace:*
+        version: link:../pepolar
       '@neurodesk/runtime-support':
         specifier: workspace:*
         version: link:../runtime-support
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../components
+      onnxruntime-node:
+        specifier: 1.29.0
+        version: 1.29.0
+      onnxruntime-web:
+        specifier: 1.29.0
+        version: 1.29.0
     devDependencies:
       '@neurodesk/noddi':
         specifier: workspace:*
@@ -16399,7 +16411,7 @@ snapshots:
     dependencies:
       '@babel/compat-data': 8.0.5
       '@babel/helper-validator-option': 8.0.0
-      browserslist: 4.28.6
+      browserslist: 4.29.6
       flru: 1.0.2
       verkit: 0.5.0
 

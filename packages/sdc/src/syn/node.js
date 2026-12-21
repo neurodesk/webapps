@@ -21,6 +21,11 @@ export async function runTool(tool, image, { signal } = {}) {
   return new Uint8Array(await inThread({ tool, image }, tool, signal));
 }
 
+/** Runs N4 with its default settings, weighted by `weight`, in a new worker thread (Synb0-DisCo's T1w). */
+export async function runN4Weighted(image, weight, { signal } = {}) {
+  return new Uint8Array(await inThread({ tool: 'n4', image, weight, profile: 'default' }, 'n4', signal));
+}
+
 /** Runs one @neurodesk/greedy worker method in a new worker thread; an abort terminates it. */
 export function runGreedy(method, args, { signal } = {}) {
   return inThread({ tool: 'greedy', method, args }, `greedy ${method}`, signal);
@@ -121,6 +126,7 @@ export async function checkInstallation() {
   if (typeof createN4Module !== 'function') throw new Error('The N4 module did not load.');
   const mindgrab = await loadMindgrabCpu(import.meta.resolve('@brainchop/core/package.json'));
   if (!mindgrab.MODELS?.mindgrab) throw new Error('The MindGrab package does not list the mindgrab model.');
+  const ort = await import('onnxruntime-node');
   const bundled = process.env.NEURODESK_SDC_MODEL_DIR;
   if (bundled) await readPrior(bundled);
   const { version } = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'));
@@ -129,6 +135,7 @@ export async function checkInstallation() {
     arch: process.arch,
     node: process.version,
     executable: process.execPath,
+    onnxRuntime: ort.env.versions.node,
     sdc: version,
     mindgrab: mindgrab.version,
     prior: bundled ? resolve(bundled) : null,

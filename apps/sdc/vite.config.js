@@ -15,5 +15,6 @@ export default neurodeskViteConfig({
   // The MindGrab worker always passes assetPath, so its modules load from the mindgrab/ copies.
   worker: { format: "es", plugins: () => [mindgrabFromAssetPath()] },
   build: { target: "esnext", outDir: "dist", assetsInlineLimit: 0 },
-  optimizeDeps: { exclude: ["@brainchop/core"] },
+  // ONNX Runtime Web (Synb0-DisCo) loads its own .wasm, which pre-bundling would separate from it in dev.
+  optimizeDeps: { exclude: ["@brainchop/core", "onnxruntime-web"] },
 });
