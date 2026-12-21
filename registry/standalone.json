@@ -6553,7 +6553,38 @@
       "desktop": true,
       "profile": "interactive",
       "assets": [],
-      "downloads": [],
+      "downloads": [
+        {
+          "kind": "cli",
+          "platform": "linux-x64",
+          "version": "0.1.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/cartilage-t1rho-v0.1.20261219/cartilage-t1rho-0.1.20261219-linux-x64.tar.gz",
+          "sha256": "c08d1a3b31cd5a3f4a3e73cbdf04f9eaae625b86b3131668a9d68f0d08d70b0f",
+          "bytes": 43291775,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/cartilage-t1rho-v0.1.20261219/cartilage-t1rho-0.1.20261219-linux-x64.tar.gz.validation.txt",
+          "command": "tar -xzf cartilage-t1rho-0.1.20261219-linux-x64.tar.gz\n./cartilage-t1rho-0.1.20261219-linux-x64/cartilage-t1rho t1rho.nii.gz results --contrast t1rho --times 0,10,20,40,80"
+        },
+        {
+          "kind": "cli",
+          "platform": "macos-arm64",
+          "version": "0.1.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/cartilage-t1rho-v0.1.20261219/cartilage-t1rho-0.1.20261219-macos-arm64.pkg",
+          "sha256": "ffa26a3ae44d431fd8cbbc2faef73986d8e7ae5248f4b4d0a917b1a15ca2d06f",
+          "bytes": 36737996,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/cartilage-t1rho-v0.1.20261219/cartilage-t1rho-0.1.20261219-macos-arm64.pkg.validation.txt",
+          "command": "sudo installer -pkg cartilage-t1rho-0.1.20261219-macos-arm64.pkg -target /\ncartilage-t1rho self-check\ncartilage-t1rho t1rho.nii.gz results --contrast t1rho --times 0,10,20,40,80"
+        },
+        {
+          "kind": "cli",
+          "platform": "windows-x64",
+          "version": "0.1.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/cartilage-t1rho-v0.1.20261219/cartilage-t1rho-0.1.20261219-windows-x64.zip",
+          "sha256": "cd471dd14bbe1a0ae6b446f263019b2c6154370676ac382a6a92a568c9429323",
+          "bytes": 32953515,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/cartilage-t1rho-v0.1.20261219/cartilage-t1rho-0.1.20261219-windows-x64.zip.validation.txt",
+          "command": "Expand-Archive -Path .\\cartilage-t1rho-0.1.20261219-windows-x64.zip -DestinationPath .\n.\\cartilage-t1rho-0.1.20261219-windows-x64\\cartilage-t1rho.exe t1rho.nii.gz results --contrast t1rho --times 0,10,20,40,80"
+        }
+      ],
       "containers": []
     },
     "omop-cdm-migrator": {
