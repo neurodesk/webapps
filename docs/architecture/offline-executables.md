@@ -294,6 +294,7 @@ Paths in this table are relative to the repository root. Existing implementation
 | `omop-synthetic-eval` | No default batch equivalent | Interactive synthetic vs reference OMOP CDM fidelity (KS/Wasserstein/TVD/MACD), privacy (DCR/NNDR) and utility (AUROC/pMSE) evaluator; shared primitives live in `@neurodesk/omop-core`. |
 | `omop-strategus-studio` | No default batch equivalent | Interactive OHDSI Strategus `AnalysisSpecification` JSON validator, Study-Agent governance floor enforcer and R runner exporter; shared primitives live in `@neurodesk/omop-core`. |
 | `omop-sketch` | No default batch equivalent | Interactive DARWIN EU OmopSketch and CdmInspection network-readiness profiler for CDM v5.3/v5.4/v5.5; shared primitives live in `@neurodesk/omop-core`. |
+| `omop-synthetic-gen` | No default batch equivalent | Interactive 7D regularized Gaussian-copula synthetic OMOP CDM v5.4/v5.5 generator and MEDS/ETHOS clinical event tokenizer; shared primitives live in `@neurodesk/omop-core`. |
 
 ## Greedy release gates
 

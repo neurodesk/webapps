@@ -42,6 +42,7 @@
     "./etl-designer": "./src/etl-designer.js",
     "./ares-explorer": "./src/ares-explorer.js",
     "./synthetic-eval": "./src/synthetic-eval.js",
+    "./synthetic-gen": "./src/synthetic-gen.js",
     "./strategus-studio": "./src/strategus-studio.js",
     "./sketch": "./src/sketch.js",
     "./charts": "./src/charts.js",

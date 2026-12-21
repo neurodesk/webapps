@@ -172,5 +172,6 @@
   "omop-synthetic-eval": "Synthetic OMOP Evaluator runs through the browser OMOP workspace and its automation contract",
   "omop-strategus-studio": "Strategus Study Studio runs through the browser OMOP workspace and its automation contract",
   "omop-sketch": "OmopSketch Readiness runs through the browser OMOP workspace and its automation contract",
+  "omop-synthetic-gen": "Synthetic OMOP Generator runs through the browser OMOP workspace and its automation contract",
   "videpe": "VIDEPE runs through the browser EEG/neuroimaging viewer workspace and its automation contract"
 }

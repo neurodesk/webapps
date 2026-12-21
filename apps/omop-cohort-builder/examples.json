@@ -25,5 +25,33 @@
         "bytes": 6861852
       }
     ]
+  },
+  {
+    "id": "eunomia-acetaminophen-circe-json",
+    "label": "OHDSI ATLAS Circe JSON · Acetaminophen cohort on GiBleed",
+    "description": "Evaluates a verbatim official OHDSI ATLAS Circe Cohort Definition JSON (Acetaminophen DrugExposure with CustomEra end strategy, approximated as event_end, from OHDSI/Strategus, Apache-2.0) directly against OHDSI EunomiaDatasets GiBleed (Apache-2.0).",
+    "expectedResult": "Imports Circe JSON mode automatically, expands 7 Acetaminophen concepts, and identifies 2,679 cohort subjects (99.4% CDM share, 14 d median follow-up).",
+    "license": "Apache-2.0",
+    "automation": {
+      "parameters": {
+        "cohortDefinitionId": 4
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "GiBleed_5.3.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852
+      },
+      {
+        "role": "dataset",
+        "name": "ohdsi_eunomia_acetaminophen_circe_cohort.json",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/55c787faf1329d85fd7ea126ed770065131504da/omop/clinical-examples-v7/ohdsi_eunomia_acetaminophen_circe_cohort.json",
+        "sha256": "01d0030f47a93976018c72e7651baf7d2f56fdcb91f5a9f18716577bdf8fd237",
+        "bytes": 1330
+      }
+    ]
   }
 ]

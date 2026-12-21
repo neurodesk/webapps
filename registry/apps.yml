@@ -7097,6 +7097,33 @@ apps:
       shared_runtime: false
       browser_test: true
       release: false
+  - id: omop-synthetic-gen
+    path: omop-synthetic-gen
+    catalog: omop
+    title: Synthetic OMOP Generator
+    description: Synthesize OMOP v5.4/v5.5 CDMs and MEDS clinical tokens.
+    categories: [clinical-analytics]
+    keywords: [OMOP, synthetic data, generator, Gaussian copula, MEDS, ETHOS, tokenization, CDM v5.5, privacy, k-anonymity, OHDSI]
+    anatomy: [any]
+    modalities: [clinical-ehr, tabular]
+    inputs: [omop-cdm, zip, csv, tsv, parquet]
+    result_inputs: [zip]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
   - id: b1-b0-mapping
     path: b1-b0-mapping
     catalog: neuro

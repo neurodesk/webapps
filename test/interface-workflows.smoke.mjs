@@ -226,6 +226,7 @@ try {
     'omop-survival': cohortMiniOmopZip,
     'omop-ares-explorer': miniAresZip,
     'omop-synthetic-eval': miniSyntheticPairZip,
+    'omop-synthetic-gen': cohortMiniOmopZip,
     'omop-strategus-studio': miniStrategusJson,
   };
   for (const { id } of apps.filter(app => app.catalog === 'omop')) {
