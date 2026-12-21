@@ -22,7 +22,7 @@ const SELF_CONTAINED_PREFIXES = ['site/easter-eggs/'];
 const INDEPENDENT_CHECK_PATHS = [
   /^[^/]+\.md$/,
   /^\.gitignore$/,
-  /^\.github\/workflows\/(?!ci\.yml$)[^/]+$/,
+  /^\.github\/workflows\/(?!(?:main-)?ci\.yml$)[^/]+$/,
   /^\.github\/aw\//,
   // Only Renovate and test/renovate.test.mjs read this configuration.
   /^\.github\/renovate\.json$/,
@@ -91,7 +91,6 @@ const CI_WORKFLOW = '.github/workflows/ci.yml';
 // every app. test/app-plan.test.mjs holds the list to ci.yml.
 export const CI_JOB_SCOPES = Object.freeze({
   'composite-site': 'site',
-  publish: 'site',
   'site-runtime': 'site',
   'site-audit': 'site',
   'site-e2e': 'site',
@@ -1237,6 +1236,9 @@ export function pairLinuxTests(plan) {
   };
 }
 
+// The readiness gate also covers changes reaching nearly the whole catalogue.
+export const isBroadPlan = (plan, registry) => plan.selected.length >= 0.9 * registry.apps.length;
+
 export function createAppPlan(registry, changedPaths = [], graph = null, manifests = new Map(), { draft = false, release = false, carried = new Map() } = {}) {
   const affected = selectAffectedApps(registry, changedPaths, graph, manifests, { release, carried });
   // Drafts give fast feedback on app edits. Ready PRs always use the complete
@@ -1388,4 +1390,12 @@ export function attributeChanges({ base, head, cwd }) {
   const [before, after] = [attributes(base), attributes(head)];
   const key = (list) => (list ?? []).sort().join('\n');
   return files.split('\0').filter(Boolean).filter((file) => key(before.get(file)) !== key(after.get(file)));
+}
+
+// GitHub expands at most 256 jobs per matrix. Split *after* pairing, scoping
+// and sharding, keeping every row (including multiple rows for one app).
+export function splitMatrix({ include }) {
+  const limit = 256;
+  if (include.length > 2 * limit) throw new Error('CI needs a third matrix to run more than 512 jobs');
+  return [{ include: include.slice(0, limit) }, { include: include.slice(limit) }];
 }

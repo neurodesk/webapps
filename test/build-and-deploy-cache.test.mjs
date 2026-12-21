@@ -364,7 +364,8 @@ test('deploy-pages.yml and ci.yml enforce unified turbo-ci- cache, best-effort p
   const ci = readWorkflow('ci.yml');
 
   const pagesBuild = pages.jobs.build.steps;
-  const ciComposite = ci.jobs['composite-site'].steps;
+  assert.ok(ci.jobs['composite-site'].steps.some(step => step.uses === './.github/actions/build-composite'));
+  const ciComposite = readWorkflow('../actions/build-composite/action.yml').runs.steps;
 
   for (const [label, steps] of [['deploy-pages.yml', pagesBuild], ['ci.yml', ciComposite]]) {
     const restore = steps.find(step => step.id === 'turbo-cache');

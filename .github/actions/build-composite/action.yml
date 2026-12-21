@@ -1,0 +1,91 @@
+name: Build and verify the composite site
+description: Build once after installation and package the checked site for this run's consumers.
+runs:
+  using: composite
+  steps:
+    # Only main saves .turbo (~1.2 GB) and turbo-cache-retention prunes superseded copies
+    # so pull requests never crowd out Rust and reference-data caches under the 10 GB limit.
+    - name: Restore Turborepo build cache
+      id: turbo-cache
+      uses: actions/cache/restore@v6
+      with:
+        path: .turbo
+        key: turbo-ci-${{ runner.os }}-${{ github.sha }}
+        restore-keys: turbo-ci-${{ runner.os }}-
+    - uses: dtolnay/rust-toolchain@stable
+      with:
+        targets: wasm32-unknown-unknown
+    - name: Install pinned nightly toolchain
+      shell: bash
+      run: rustup toolchain install nightly-2025-11-15 --component rust-src --target wasm32-unknown-unknown
+    - name: Install wasm-pack 0.13.1
+      uses: ./.github/actions/setup-wasm-pack
+    - name: Set up wasm-opt
+      uses: ./.github/actions/setup-wasm-opt
+    - name: Set up wasm-bindgen-cli
+      uses: ./.github/actions/setup-wasm-bindgen
+    - name: Compute WASM outputs cache key
+      id: wasm-key
+      shell: bash
+      run: node scripts/wasm-cache-key.mjs
+    - name: Restore built WASM outputs
+      id: wasm-cache
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ steps.wasm-key.outputs.paths }}
+        key: wasm-outputs-${{ runner.os }}-${{ steps.wasm-key.outputs.key }}
+        restore-keys: wasm-outputs-${{ runner.os }}-
+    - name: Build the composite site
+      shell: bash
+      run: pnpm build
+    - name: Check built WASM outputs completeness
+      id: wasm-complete
+      shell: bash
+      run: node scripts/wasm-cache-key.mjs --check-complete
+    - name: Save built WASM outputs
+      if: github.ref == 'refs/heads/main' && steps.wasm-cache.outputs.cache-hit != 'true' && steps.wasm-complete.outputs.complete == 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: ${{ steps.wasm-key.outputs.paths }}
+        key: ${{ steps.wasm-cache.outputs.cache-primary-key }}
+    - name: Prune stale Turborepo cache entries
+      env:
+        PRUNE_ONLY_IF_SAVING: '1'
+        PRUNE_BEST_EFFORT: '1'
+        CACHE_HIT: ${{ steps.turbo-cache.outputs.cache-hit }}
+      shell: bash
+      run: node scripts/prune-turbo-cache.mjs
+    - name: Save Turborepo build cache
+      if: github.ref == 'refs/heads/main' && steps.turbo-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: .turbo
+        key: ${{ steps.turbo-cache.outputs.cache-primary-key }}
+    # These three read dist-sites/ and the per-app builds, which only this job holds.
+    - name: Enforce scientific-asset and hosting budgets
+      shell: bash
+      run: pnpm audit:artifacts
+    - name: Test shared runtime assembly
+      shell: bash
+      run: node --test test/runtime-assets.test.mjs
+    - name: Check each catalogue site holds its apps and everything they load
+      shell: bash
+      run: node --test test/catalog-sites.test.mjs
+    - name: Package the built site for the check jobs
+      shell: bash
+      run: |
+        tar -I 'zstd -T0 -3' -cf "$RUNNER_TEMP/composite-site.tar.zst" -C dist .
+        (cd "$RUNNER_TEMP" && sha256sum composite-site.tar.zst > composite-site.tar.zst.sha256)
+        ls -l "$RUNNER_TEMP/composite-site.tar.zst"
+    - uses: actions/upload-artifact@v7
+      with:
+        name: composite-site-${{ github.sha }}
+        path: |
+          ${{ runner.temp }}/composite-site.tar.zst
+          ${{ runner.temp }}/composite-site.tar.zst.sha256
+        if-no-files-found: error
+        overwrite: true
+        # Long enough to re-run a failed site check without rebuilding;
+        # .github/actions/composite-site says to re-run all jobs after that.
+        retention-days: 3
+        compression-level: 0

@@ -65,12 +65,14 @@ export async function listAllRuns({ since, until, windowHours = 2 }) {
   return [...runs.values()];
 }
 
-// The `ci` pull request runs of one head branch created at or after `since`,
+// Pull request runs of one branch, restricted to a time window or exact head,
 // in the usage report's shape. Forks share branch names; pullRequestOf tells
 // their runs apart.
-export function listPullRequestRuns({ branch, since }) {
-  const query = new URLSearchParams({ per_page: '100', event: 'pull_request', branch, created: `>=${new Date(since).toISOString().replace(/\.\d+Z$/, 'Z')}` });
-  return paginated(`repos/${REPOSITORY}/actions/workflows/ci.yml/runs?${query}`, `.workflow_runs[] | ${RUN_FIELDS} | @json`);
+export function listPullRequestRuns({ branch, since, workflow = 'ci.yml', head }) {
+  const query = new URLSearchParams({ per_page: '100', event: 'pull_request', branch });
+  if (since) query.set('created', `>=${stamp(since)}`);
+  if (head) query.set('head_sha', head);
+  return paginated(`repos/${REPOSITORY}/actions/workflows/${workflow}/runs?${query}`, `.workflow_runs[] | ${RUN_FIELDS} | @json`);
 }
 
 // The names of a pull request's labels as they are now, not as the event that
@@ -89,9 +91,17 @@ export async function jobScope(runId) {
   }
 }
 
-// The name and conclusion of each job of a run's latest attempt, in pages of 30 (see listJobs).
-export function jobOutcomes(runId) {
-  return paginated(jobsPath(runId), '.jobs[] | {name, conclusion, steps: (if .name == "app-plan" then .steps else null end)} | @json');
+// Stop once the caller has positive evidence. A full plan can have
+// hundreds of jobs, and a partial re-run may put the marker on a later page.
+export async function jobOutcomes(runId, enough) {
+  const jobs = [];
+  for (let page = 1; ; page++) {
+    const fields = '.jobs[] | {name, conclusion, steps: (if .name == "app-plan" or .name == "workspace-contracts" then .steps else null end)} | @json';
+    const out = await gh(['api', `${jobsPath(runId)}&page=${page}`, '--jq', fields]);
+    const batch = out.split('\n').filter(Boolean).map((line) => JSON.parse(line));
+    jobs.push(...batch);
+    if (batch.length < 30 || enough(jobs)) return jobs;
+  }
 }
 
 // The jobs of a run's latest attempt. Pages of 100 jobs can fail with a steady

@@ -1,0 +1,67 @@
+name: main-ci
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# The builder, publication and long checks have separate queues. A pending
+# build can be replaced before it starts. Never interrupt an active writer.
+jobs:
+  build:
+    concurrency:
+      # A manual retry of an older release must not evict the latest push.
+      group: main-ci-build-${{ github.run_attempt > 1 && github.run_id || github.ref }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      ONNXRUNTIME_NODE_INSTALL: skip
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Verify the checkout matches the main push
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check:integration
+      - uses: ./.github/actions/build-composite
+
+  # Plan only after entering the test queue so cancelled pushes are covered
+  # by the next diff. A broken build must not suppress unrelated app tests.
+  checks:
+    needs: build
+    # Use the previous main push group during rollout. Only this job may
+    # be replaced while waiting. Its sibling publication is independent.
+    concurrency:
+      group: ci-ci-push-${{ github.run_attempt > 1 && github.run_id || github.ref }}
+      cancel-in-progress: false
+    if: ${{ !cancelled() && (needs.build.result == 'success' || needs.build.result == 'failure') }}
+    uses: ./.github/workflows/ci.yml
+    with:
+      site_failed: ${{ needs.build.result != 'success' }}
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: write
+
+  publish:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/deploy-pages.yml
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    secrets:
+      GA4_PROPERTY_ID: ${{ secrets.GA4_PROPERTY_ID }}
+      GA4_SERVICE_ACCOUNT_KEY: ${{ secrets.GA4_SERVICE_ACCOUNT_KEY }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

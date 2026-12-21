@@ -1215,7 +1215,7 @@ test('a root-relative path joined onto a computed repository root selects its ap
 
 test('ci.yml runs the composite site build on pull requests that need it', async () => {
   const ci = parse(await readFile(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8'));
-  assert.equal(ci.jobs['composite-site'].if, "(github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.event_name == 'push' || github.event_name == 'schedule' || needs.app-plan.outputs.has_site == 'true')");
+  assert.equal(ci.jobs['composite-site'].if, "inputs.site_failed != true && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.event_name == 'push' || github.event_name == 'schedule' || needs.app-plan.outputs.has_site == 'true')");
   assert.equal(ci.jobs['app-plan'].outputs.has_site, '${{ steps.plan.outputs.has_site }}');
 });
 
@@ -1810,13 +1810,22 @@ const fail = (what) => { process.stderr.write('HTTP 403: ' + what + ' refused');
 if (/\\/pulls\\/\\d+$/.test(path)) {
   if (state.fail === 'labels') fail('labels');
   console.log(JSON.stringify(state.labels));
-} else if (path.includes('/workflows/ci.yml/runs?')) {
+} else if (path.includes('/workflows/') && path.includes('/runs?')) {
   if (state.fail === 'runs') fail('runs');
-  const since = Date.parse(new URL('https://x/' + path).searchParams.get('created').slice(2));
-  for (const run of state.runs) if (Date.parse(run.created_at) >= since) console.log(JSON.stringify(run));
+  const query = new URL('https://x/' + path).searchParams;
+  if (query.has('head_sha')) {
+    const workflow = path.includes('/quality.yml/') ? 'quality' : 'ci';
+    if (state.fail === workflow) fail(workflow);
+    if (query.get('head_sha') !== 'b'.repeat(40)) fail('wrong head');
+    for (const run of state.draft[workflow]) console.log(JSON.stringify(run));
+  } else {
+    const since = Date.parse(query.get('created').slice(2));
+    for (const run of state.runs) if (Date.parse(run.created_at) >= since) console.log(JSON.stringify(run));
+  }
 } else if (/\\/runs\\/\\d+\\/jobs/.test(path)) {
   if (state.fail === 'jobs') fail('jobs');
-  for (const job of state.jobs[/\\/runs\\/(\\d+)\\//.exec(path)[1]] ?? []) console.log(JSON.stringify(job));
+  const page = Number(new URL('https://x/' + path).searchParams.get('page'));
+  for (const job of (state.jobs[/\\/runs\\/(\\d+)\\//.exec(path)[1]] ?? []).slice((page - 1) * 30, page * 30)) console.log(JSON.stringify(job));
 } else fail('unexpected ' + path);
 `);
   await chmod(join(bin, 'gh'), 0o755);
@@ -1831,8 +1840,14 @@ if (/\\/pulls\\/\\d+$/.test(path)) {
     id: id++, name: 'ci', event: 'pull_request', status: 'completed', conclusion: 'cancelled', head_branch: 'feature', head_sha: 'a'.repeat(40),
     created_at: hoursAgo(2), run_started_at: hoursAgo(2), updated_at: hoursAgo(1.5), pull_requests: [827], head_repository: 'neurodesk/webapps', ...fields,
   });
+  const success = { head_sha: 'b'.repeat(40), conclusion: 'success' };
+  const draft = { ci: [ciRun({ ...success, id: 2 })], quality: [ciRun({ ...success, name: 'quality', id: 3 })] };
+  const ciProof = { name: 'workspace-contracts', conclusion: 'success', steps: [{ name: `Check draft validation (draft, ${'c'.repeat(40)})`, conclusion: 'success' }] };
+  const qualityProof = [...ran(['correctness', 'unused-code', 'dependencies']), { name: 'mutation', conclusion: 'skipped' }];
   const plan = async (state) => {
-    await writeFile(join(root, 'state.json'), JSON.stringify(state));
+    await writeFile(join(root, 'state.json'), JSON.stringify({
+      labels: [], runs: [], draft, ...state, jobs: { 2: [ciProof], 3: qualityProof, ...state.jobs },
+    }));
     const outputFile = join(root, `output-${id++}`);
     const result = spawnSync(process.execPath, ['scripts/app-plan.mjs', '--base', 'HEAD~1', '--head', 'HEAD'], {
       cwd: root,
@@ -1846,7 +1861,7 @@ if (/\\/pulls\\/\\d+$/.test(path)) {
     const outputs = Object.fromEntries((await readFile(outputFile, 'utf8')).trim().split('\n').map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
     return { outputs, stderr: result.stderr };
   };
-  return { ciRun, hoursAgo, plan };
+  return { ciRun, hoursAgo, plan, draft, ciProof, qualityProof };
 }
 
 // Jobs of a whole-catalogue run from before the marker, of a full-plan run,
@@ -1855,6 +1870,29 @@ const ran = (names) => names.map((name) => ({ name, conclusion: 'success' }));
 const wholeCatalogue = ran(Array.from({ length: 140 }, (_, index) => `browser-e2e (${index})`));
 const markedRun = ran(['app-plan', 'full-plan', 'app-tests (calmar)']);
 const draftRun = [...ran(Array.from({ length: 35 }, (_, index) => `app-tests (${index})`)), { name: 'full-plan', conclusion: 'skipped' }];
+
+test('broad ready runs need actual draft ci and quality successes on this PR head', async (t) => {
+  const { plan, draft, ciProof, qualityProof } = await budgetFixture(t);
+  const [pass] = draft.ci;
+  for (const state of [
+    { draft: { ...draft, ci: [] } },
+    ...[{ head_sha: 'a'.repeat(40) }, { pull_requests: [828] }, { conclusion: 'cancelled' }, { id: 1 }].map((fields) =>
+      ({ draft: { ...draft, ci: [{ ...pass, ...fields }] } })),
+    { jobs: { 2: [{ ...ciProof, conclusion: 'skipped' }] } },
+    { jobs: { 2: [{ ...ciProof, steps: [{ name: ciProof.steps[0].name.replace('draft,', 'fresh,'), conclusion: 'success' }] }] } },
+    { draft: { ...draft, quality: [] } },
+    { jobs: { 3: qualityProof.map((job) => ({ ...job, conclusion: 'skipped' })) } },
+    { jobs: { 3: qualityProof.map((job) => ({ ...job, conclusion: 'success' })) } },
+  ]) {
+    const { outputs, stderr } = await plan(state);
+    assert.equal(outputs.withheld, 'true', stderr);
+    assert.match(stderr, /missing successful draft (ci|quality)\.yml for head bbbbbbbbb/);
+    for (const key of ['has_browser_apps', 'has_gpu_apps', 'has_site', 'full_plan']) assert.equal(outputs[key], 'false');
+  }
+  assert.equal((await plan({ jobs: { 2: [...draftRun, ciProof] } })).outputs.full_plan, 'true', 'proof on later page');
+  assert.equal((await plan({ fail: 'quality' })).outputs.full_plan, 'true', 'API uncertainty preserves coverage');
+  assert.equal((await plan({ draft: {}, labels: ['full-ci'] })).outputs.full_plan, 'true', 'explicit override');
+});
 
 test('a ready pull request over its full-plan budget is planned as a draft and marked withheld', async (t) => {
   const { ciRun, plan } = await budgetFixture(t);
@@ -2062,7 +2100,7 @@ test('every ci job is the plan, a per-app job named by its app, or one a push or
   // A site job checks the apps its own plan selected, so a push after its failure diffs from the last green run.
   for (const id of SITE_JOBS) assert.deepEqual(carriedApps([{ name: id, conclusion: 'failure' }]).unattributed, [id]);
   assert.deepEqual(siteJobNames(ci).filter((id) => !SITE_JOBS.includes(id)).sort(), ['agent-interactions', 'example-cache-retention', 'processing-workflows', 'turbo-cache-retention']);
-  const outputs = { 'app-tests': 'apps', 'browser-e2e': 'browser_apps', 'browser-e2e-gpu': 'gpu_apps' };
+  const outputs = { 'app-tests': 'apps', 'app-tests-extra': 'apps_extra', 'browser-e2e': 'browser_apps', 'browser-e2e-extra': 'browser_apps_extra', 'browser-e2e-gpu': 'gpu_apps' };
   for (const id of APP_JOBS) {
     const job = ci.jobs[id];
     assert.equal(job.name, undefined, `${id} is named by its matrix`);
@@ -2097,10 +2135,11 @@ test('a push run tests the merges whose own runs were cancelled, and falls back 
   let jobs = {};
   let status = 200;
   const server = createServer((request, response) => {
-    const listed = request.url.startsWith('/repos/neurodesk/webapps/actions/workflows/ci.yml/runs?branch=main&status=completed');
+    const workflow = request.url.match(/^\/repos\/neurodesk\/webapps\/actions\/workflows\/(ci|main-ci)\.yml\/runs\?branch=main&status=completed/)?.[1];
+    const listed = workflow && runs.filter((run) => (run.name ?? 'ci') === workflow);
     const run = request.url.match(/^\/repos\/neurodesk\/webapps\/actions\/runs\/(\d+)\/attempts\/1\/jobs\?/)?.[1];
     response.writeHead(listed || jobs[run] ? status : 404, { 'content-type': 'application/json' });
-    response.end(JSON.stringify(listed ? { workflow_runs: runs } : { jobs: jobs[run] ?? [] }));
+    response.end(JSON.stringify(listed ? { workflow_runs: listed } : { jobs: jobs[run] ?? [] }));
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
@@ -2130,6 +2169,17 @@ test('a push run tests the merges whose own runs were cancelled, and falls back 
   assert.deepEqual(JSON.parse(union.selected_ids), sorted(['niimath', 'calmar', 'lcmodel', 'zarro']));
   assert.equal(union.fallback_reason, '');
   assert.match(union.stderr, new RegExp(`base ${tested} is the head of the last successful ci run on main`));
+
+  // The wrapper needs an actual completed suite before a failed run can
+  // narrow the next diff. A failed expansion can leave no failed jobs.
+  runs.unshift({ id: 5, name: 'main-ci', event: 'push', head_branch: 'main', head_sha: before, conclusion: 'failure' });
+  jobs[5] = ran(['build', 'checks / app-plan']);
+  assert.deepEqual(JSON.parse((await plan()).selected_ids), JSON.parse(union.selected_ids));
+  jobs[5].push({ name: 'checks / browser-e2e-extra (lcmodel, apps/lcmodel)', conclusion: 'failure' });
+  assert.deepEqual(JSON.parse((await plan()).selected_ids), sorted(['lcmodel', 'zarro']));
+  runs[0].conclusion = 'success';
+  assert.deepEqual(JSON.parse((await plan()).selected_ids), ['zarro']);
+  runs.shift();
 
   // A failed run is the base: only the apps whose jobs failed there are selected again.
   const failed = { id: 3, event: 'push', head_branch: 'main', head_sha: before, conclusion: 'failure' };
@@ -3324,7 +3374,7 @@ test('e2e-test-data.mjs provisioner narrowing matches its repository callers and
   const invokingSteps = Object.entries(ci.jobs ?? {}).flatMap(([job, spec]) => (spec.steps ?? [])
     .filter((step) => /e2e-test-data\.mjs/.test(step.run ?? ''))
     .map((step) => ({ job, env: step.env ?? {}, run: step.run })));
-  assert.deepEqual(invokingSteps.map(({ job }) => job).sort(), ['browser-e2e', 'browser-e2e-gpu']);
+  assert.deepEqual(invokingSteps.map(({ job }) => job).sort(), ['browser-e2e', 'browser-e2e-extra', 'browser-e2e-gpu']);
   for (const { job, env, run } of invokingSteps) {
     assert.equal(env.APP, '${{ matrix.app }}', `${job} passes matrix.app via APP`);
     assert.match(run, /^node scripts\/e2e-test-data\.mjs "\$APP" /, `${job} invokes e2e-test-data.mjs with "$APP"`);

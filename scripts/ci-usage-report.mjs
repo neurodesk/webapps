@@ -24,7 +24,7 @@
 import { constants } from 'node:fs';
 import { appendFile } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { checkRecords, DEPLOY_WORKFLOW, measuresMarkdown, summarizeMeasures } from './lib/ci-measures.mjs';
+import { checkRecords, DEPLOY_WORKFLOW, isCi, measuresMarkdown, summarizeMeasures } from './lib/ci-measures.mjs';
 import { budgetFindings, largeRunCandidates, ofPullRequest, summarizeUsage, usageMarkdown } from './lib/ci-usage.mjs';
 import { jobScope, limitedReads, listAllRuns, mapLimited } from './lib/github-actions.mjs';
 
@@ -125,14 +125,14 @@ async function measures() {
     if (until < now && (mergeCommits.size || runs.some((run) => run.event === 'push' && run.head_branch === 'main'))) {
       const listed = checkRecords('run', await reads.listBranchRuns({ branch: 'main', since: until, until: now }));
       // A newer main push can be the first to publish an earlier merge.
-      lateRuns.push(...listed.filter((run) => run.event === 'push' && (run.name === 'ci' || mergeCommits.has(run.head_sha))));
+      lateRuns.push(...listed.filter((run) => run.event === 'push' && (isCi(run.name) || mergeCommits.has(run.head_sha))));
     }
   });
 
   // Read `ci`, `lateRuns`, post-window deploys and `cancelled` runs before the
   // rest of the window and historical PR runs so core CI and deploy measures
   // stay available even when a busy day exhausts the request cap.
-  if (!unavailable.runs) await collect('ciJobs', () => readJobs(runs.filter((run) => run.name === 'ci')));
+  if (!unavailable.runs) await collect('ciJobs', () => readJobs(runs.filter((run) => isCi(run.name))));
   if (!unavailable.lateRuns) await collect('lateRuns', () => readJobs(lateRuns));
   // A standalone refresh can succeed after skipping a superseded deployment.
   // Read its deployment status for all successful standalone deploys on main

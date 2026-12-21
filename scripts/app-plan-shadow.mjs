@@ -163,7 +163,7 @@ async function shadow(pr, scratch) {
   }
 }
 
-const APP_JOB = /^(app-tests|browser-e2e|browser-e2e-gpu) \(([^,)]+)/;
+const APP_JOB = /^(app-tests|browser-e2e|browser-e2e-gpu)(?:-extra)? \(([^,)]+)/;
 
 // Main's CI in order, with each app's outcome over its per-app jobs.
 async function mainHistory(since) {

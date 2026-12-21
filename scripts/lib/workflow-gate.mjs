@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { parse } from 'yaml';
-import { createAppPlan, selectAffectedApps, standaloneImpact, WORKSPACE_MANIFESTS } from './app-plan.mjs';
+import { createAppPlan, isBroadPlan, selectAffectedApps, standaloneImpact, WORKSPACE_MANIFESTS } from './app-plan.mjs';
 import { LockfileAnalysisError, lockfileImpact } from './lockfile-impact.mjs';
 import { moduleClosure, onlyAddsExports, packageSources } from './module-closure.mjs';
 import { OFFLINE_LOCK, OFFLINE_SOURCES, offlineImpact } from './offline-impact.mjs';
@@ -564,7 +564,7 @@ export async function budgetedDecision(decision, { registry, graph, changedPaths
   const draft = createAppPlan(registry, changedPaths, graph, manifests, { draft: true });
   if (draft.selected.length >= full.selected.length) return decision;
   try {
-    const verdict = await budget();
+    const verdict = await budget({ broad: isBroadPlan(full, registry) });
     if (!verdict.withheld) return decision;
     return { run: false, withheld: true, reason: `${verdict.reason}, and its ci run withholds the full plan too; add the full-ci label, then re-run all jobs of ci and of this workflow` };
   } catch (error) {

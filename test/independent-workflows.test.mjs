@@ -344,7 +344,16 @@ test('web releases and deployments do not wait for the desktop suite', async () 
 
 test('refresh builds leave the deployment lock free and cannot displace a waiting push', async () => {
   const prepare = await workflow('deploy-pages');
-  assert.equal(prepare.concurrency, undefined);
+  assert.equal(prepare.on.workflow_dispatch.inputs.catalog_refresh.default, false);
+  assert.equal(prepare.concurrency.queue, 'max');
+  assert.equal(prepare.concurrency['cancel-in-progress'], false);
+  const group = (event, id, automatic = false, ref = 'refs/heads/main') =>
+    prepare.concurrency.group.replace(/\$\{\{(.*?)\}\}/g, (_, expression) => runInNewContext(expression, {
+      github: { event_name: event, ref, run_id: id }, inputs: { catalog_refresh: automatic },
+    }));
+  assert.equal(group('workflow_dispatch', 1, true), group('workflow_dispatch', 2, true));
+  const others = [group('push', 3), group('push', 4, true), group('workflow_dispatch', 5), group('schedule', 6), group('workflow_dispatch', 7, true, 'refs/heads/topic')];
+  assert.equal(new Set([group('workflow_dispatch', 1, true), ...others]).size, 6);
   assert.equal(prepare.jobs.build.concurrency, undefined);
   assert.equal(prepare.jobs.release.needs, 'build');
   assert.equal(prepare.jobs.release.if, "needs.build.outputs.current == 'true'");

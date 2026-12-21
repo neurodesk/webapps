@@ -70,8 +70,6 @@ export function siteJobNames(ci) {
   for (let added = true; added;) {
     added = false;
     for (const [name, job] of Object.entries(jobs)) {
-      // Publication consumes the site only on main, after the CI checks.
-      if (name === 'publish' && job.uses === './.github/workflows/deploy-pages.yml') continue;
       if (names.includes(name) || ![job?.needs ?? []].flat().some((need) => names.includes(need))) continue;
       names.push(name);
       added = true;
@@ -234,6 +232,16 @@ export async function loadConservativeWorkspaceGraph(root) {
   }
 
   const ci = parse(await readFile(join(root, '.github/workflows/ci.yml'), 'utf8'));
+  // Follow the shared build for both the file graph and root script edits.
+  const site = ci?.jobs?.['composite-site'];
+  const builder = './.github/actions/build-composite';
+  if (Array.isArray(site?.steps) && site.steps.some((step) => step.uses === builder)) {
+    const action = parse(await readFile(join(root, builder, 'action.yml'), 'utf8'));
+    if (!Array.isArray(action?.runs?.steps) || !action.runs.steps.length) {
+      throw new WorkspaceGraphConfigurationError('Missing composite build steps');
+    }
+    site.steps = site.steps.flatMap((step) => step.uses === builder ? action.runs.steps : [step]);
+  }
   const rootScripts = JSON.parse(await readFile(join(root, 'package.json'), 'utf8')).scripts;
   const runs = (names) => names.flatMap((name) => {
     const steps = ci?.jobs?.[name]?.steps;

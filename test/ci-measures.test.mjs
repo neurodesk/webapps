@@ -46,6 +46,11 @@ test('every workflow and every ci job has a role under the name the API lists it
   const ci = workflows.find((workflow) => workflow.file === 'ci.yml');
   const ciNames = Object.keys(ci.jobs).flatMap((id) => apiJobNames(ci, id));
   assert.deepEqual(ciNames.filter((name) => jobRole('ci', name) === 'unclassified'), [], 'ci.yml jobs missing from CI_JOBS');
+  const main = workflows.find((workflow) => workflow.file === 'main-ci.yml');
+  const nested = Object.keys(main.jobs).flatMap((id) => apiJobNames(main, id));
+  assert.deepEqual(nested.filter((name) => jobRole('main-ci', name) === 'unclassified'), []);
+  assert.equal(jobRole('main-ci', 'checks / browser-e2e-extra (synthseg)'), 'app');
+  assert.equal(jobRole('main-ci', 'publish / release / deploy'), 'deliver');
   const quality = workflows.find((workflow) => workflow.file === 'quality.yml');
   const qualityNames = Object.keys(quality.jobs).flatMap((id) => apiJobNames(quality, id));
   assert.deepEqual(qualityNames.filter((name) => jobRole('quality', name) === 'unclassified'), [], 'quality.yml jobs missing from QUALITY_JOBS');

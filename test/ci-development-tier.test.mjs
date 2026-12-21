@@ -274,7 +274,10 @@ test('superseded per-commit caches are deleted by a job that holds nothing else'
   const pages = await workflow('deploy-pages.yml');
   assert.equal(pages.jobs['turbo-cache-retention'], undefined, 'only CI publishes and prunes the per-commit build cache');
   const standalone = await workflow('standalone.yml');
-  const cacheKey = (job, prefix) => job.steps.map(step => step.with?.key).find(key => key?.startsWith(prefix));
+  const build = (await workflow('../actions/build-composite/action.yml')).runs;
+  const cacheKey = (job, prefix) => job.steps
+    .flatMap(step => step.uses === './.github/actions/build-composite' ? build.steps : [step])
+    .map(step => step.with?.key).find(key => key?.startsWith(prefix));
   const retentionJobs = [
     ['ci.yml', ci, 'example-cache-retention', 'site-audit', 'example-assets-'],
     ['ci.yml', ci, 'turbo-cache-retention', 'composite-site', 'turbo-ci-'],

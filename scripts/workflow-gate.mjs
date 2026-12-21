@@ -178,9 +178,9 @@ async function onMain(file, flow, registry) {
 // A ready pull request over its full-plan budget withholds what would run.
 function budget(context) {
   if (env.GITHUB_EVENT_NAME !== 'pull_request' || !env.GITHUB_EVENT_PATH) return { withheld: false };
-  const check = async () => {
+  const check = async ({ broad }) => {
     const pullRequest = eventPullRequest(JSON.parse(await readFile(env.GITHUB_EVENT_PATH, 'utf8')));
-    return fullPlanBudget({ pullRequest, excludeHead: pullRequest.head });
+    return fullPlanBudget({ pullRequest, excludeHead: pullRequest.head, broad });
   };
   return budgetedDecision({ run: true, reason: 'it runs' }, { ...context, budget: check, log: (message) => console.error(`${name}: ${message}`) });
 }

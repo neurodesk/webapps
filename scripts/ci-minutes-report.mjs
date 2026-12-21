@@ -36,7 +36,10 @@ function catalogSizeAt(createdAt) {
 }
 
 // The window is filtered before the limit, which keeps the newest runs over all events.
-const listed = (await Promise.all(events.map((event) => listRuns({ since, event }))))
+const listed = (await Promise.all(events.flatMap((event) => [
+  listRuns({ since, event }),
+  ...(event === 'push' ? [listRuns({ workflow: 'main-ci.yml', since, event })] : []),
+])))
   .flat()
   .filter((run) => !until || run.created_at < until)
   .sort((a, b) => b.created_at.localeCompare(a.created_at));
@@ -46,7 +49,7 @@ const runs = completed.slice(0, limit);
 console.error(`Reading ${runs.length} completed ci runs since ${since}${until ? ` until ${until}` : ''}`);
 
 const summaries = await mapLimited(runs, 6, async (run) => {
-  const jobs = await listJobs(run.id);
+  const jobs = (await listJobs(run.id)).map((job) => ({ ...job, name: job.name.replace(/^checks \/ /, '') }));
   const planJob = jobs.find((job) => job.name === 'app-plan');
   const log = planJob ? await jobLog(planJob.id) : '';
   return { ...summarizeRun(run, jobs, classifyRun({ planJob, log, jobs, catalogSize: catalogSizeAt(run.created_at) })), event: run.event };

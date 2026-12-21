@@ -27,10 +27,12 @@ const REQUIRED = {
   'workspace-contracts': { needs: [], if: "github.event.action != 'converted_to_draft' && inputs.scope != 'gpu' && inputs.scope != 'site'" },
   'package-tests': { needs: ['app-plan'], if: "${{ !cancelled() && github.event.action != 'converted_to_draft' && inputs.scope != 'gpu' && inputs.scope != 'site' && (github.event_name != 'pull_request' || !github.event.pull_request.draft || needs.app-plan.result != 'success' || needs.app-plan.outputs.package_tests != 'skip') }}" },
   'app-tests': { needs: ['app-plan'], if: "needs.app-plan.outputs.has_apps == 'true'" },
+  'app-tests-extra': { needs: ['app-plan'], if: "needs.app-plan.outputs.has_apps_extra == 'true'" },
   // A draft pull request starts neither browser job; it runs app-tests only.
   'browser-e2e': { needs: ['app-plan'], if: "needs.app-plan.outputs.has_browser_apps == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)" },
+  'browser-e2e-extra': { needs: ['app-plan'], if: "needs.app-plan.outputs.has_browser_apps_extra == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)" },
   'browser-e2e-gpu': { needs: ['app-plan'], if: "needs.app-plan.outputs.has_gpu_apps == 'true' && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && needs.app-plan.outputs.all_apps != 'true'))" },
-  'composite-site': { needs: ['app-plan'], if: "(github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.event_name == 'push' || github.event_name == 'schedule' || needs.app-plan.outputs.has_site == 'true')" },
+  'composite-site': { needs: ['app-plan'], if: "inputs.site_failed != true && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.event_name == 'push' || github.event_name == 'schedule' || needs.app-plan.outputs.has_site == 'true')" },
   'site-runtime': { needs: ['composite-site'], if: "needs.composite-site.result == 'success'" },
   'site-audit': { needs: ['composite-site'], if: "needs.composite-site.result == 'success'" },
   'site-e2e': { needs: ['composite-site'], if: "needs.composite-site.result == 'success'" },
@@ -79,7 +81,7 @@ function guardProblems(ci, scripts, contractFiles) {
     if (JSON.stringify(needsOf(job)) !== JSON.stringify(REQUIRED[id].needs)) problems.push(`${id} needs ${JSON.stringify(needsOf(job))}, not ${JSON.stringify(REQUIRED[id].needs)}`);
     for (const step of job.steps) {
       if (step['continue-on-error'] !== undefined && step['continue-on-error'] !== false) problems.push(`a step of ${id} may fail without failing it (continue-on-error)`);
-      if (step.run && step.if !== undefined && STEP_CONDITIONS[id]?.[step.name] !== step.if) problems.push(`${id} step ${step.name ?? step.run} can be skipped (if: ${step.if})`);
+      if (step.run && step.if !== undefined && STEP_CONDITIONS[id.replace(/-extra$/, '')]?.[step.name] !== step.if) problems.push(`${id} step ${step.name ?? step.run} can be skipped (if: ${step.if})`);
     }
   }
   if (REQUIRED_JOBS.every((id) => ci?.jobs?.[id])) problems.push(...skippableNeeds(ci));
@@ -427,7 +429,9 @@ function startedJobs(ci, run, values) {
 // The outputs a one-app plan of a hardware-GPU app writes, with overrides.
 const planOutputs = (overrides = {}) => ({
   'app-plan.has_apps': 'true',
+  'app-plan.has_apps_extra': 'false',
   'app-plan.has_browser_apps': 'true',
+  'app-plan.has_browser_apps_extra': 'false',
   'app-plan.has_gpu_apps': 'true',
   'app-plan.all_apps': 'false',
   'app-plan.has_site': 'true',
@@ -448,13 +452,14 @@ const JOB_GRAPH_SCENARIOS = {
   'draft pull request opened, docs only': [pullRequest('opened', true), planOutputs({ ...noApps, package_tests: 'skip' })],
   'ready pull request, one GPU app': [pullRequest('synchronize', false), planOutputs()],
   'ready pull request, whole catalogue': [pullRequest('ready_for_review', false), planOutputs({ all_apps: 'true', full_plan: 'true' })],
-  'ready pull request over its budget': [pullRequest('synchronize', false), planOutputs({ withheld: 'true', has_site: 'false' })],
+  'ready pull request over its budget': [pullRequest('synchronize', false), planOutputs({ withheld: 'true', has_site: 'false', has_browser_apps: 'false', has_gpu_apps: 'false' })],
   'ready pull request, docs only': [pullRequest('synchronize', false), planOutputs(noApps)],
   'pull request reopened, one GPU app': [pullRequest('reopened', false), planOutputs()],
   'pull request converted to draft': [pullRequest('converted_to_draft', true), planOutputs()],
   'push, one GPU app': [onMain('push'), planOutputs()],
   'push, docs only': [onMain('push'), planOutputs(noApps)],
-  nightly: [onMain('schedule'), planOutputs({ all_apps: 'true', 'composite-site.agent_site_ready': 'true' })],
+  'push, build failed': [{ ...onMain('push'), inputs: { site_failed: true } }, planOutputs()],
+  nightly: [onMain('schedule'), planOutputs({ all_apps: 'true', has_apps_extra: 'true', has_browser_apps_extra: 'true', 'composite-site.agent_site_ready': 'true' })],
   'dispatch, scope affected': [dispatch('affected'), planOutputs()],
   'dispatch on main, scope affected': [dispatch('affected', 'none', 'refs/heads/main'), planOutputs()],
   'dispatch, scope all': [dispatch('all'), planOutputs({ all_apps: 'true' })],
@@ -475,13 +480,14 @@ const EXPECTED_JOB_GRAPH = {
   'draft pull request opened, docs only': [...DRAFT_PLAN_RUN, 'homepage-easter-egg'],
   'ready pull request, one GPU app': [...PLAN_RUN, ...APP_RUN, ...SITE_RUN, 'homepage-easter-egg'],
   'ready pull request, whole catalogue': [...PLAN_RUN, 'full-plan', 'app-tests', ...SITE_RUN, 'browser-e2e', 'homepage-easter-egg'],
-  'ready pull request over its budget': ['app-plan', 'full-plan-withheld', 'workspace-contracts', 'package-tests', ...APP_RUN, 'homepage-easter-egg'],
+  'ready pull request over its budget': ['app-plan', 'full-plan-withheld', 'workspace-contracts', 'package-tests', 'app-tests', 'homepage-easter-egg'],
   'ready pull request, docs only': [...PLAN_RUN, 'homepage-easter-egg'],
   'pull request reopened, one GPU app': [...PLAN_RUN, ...APP_RUN, ...SITE_RUN, 'homepage-easter-egg'],
   'pull request converted to draft': [],
-  'push, one GPU app': [...PLAN_RUN, ...APP_RUN, ...SITE_RUN, ...MAIN_RETENTION, 'homepage-easter-egg', 'publish'],
-  'push, docs only': [...PLAN_RUN, ...SITE_RUN, ...MAIN_RETENTION, 'homepage-easter-egg', 'publish'],
-  nightly: [...PLAN_RUN, ...APP_RUN, ...SITE_RUN, ...MAIN_RETENTION, 'agent-interactions', 'homepage-easter-egg'],
+  'push, one GPU app': [...PLAN_RUN, ...APP_RUN, ...SITE_RUN, ...MAIN_RETENTION, 'homepage-easter-egg'],
+  'push, docs only': [...PLAN_RUN, ...SITE_RUN, ...MAIN_RETENTION, 'homepage-easter-egg'],
+  'push, build failed': [...PLAN_RUN, ...APP_RUN, 'homepage-easter-egg'],
+  nightly: [...PLAN_RUN, ...APP_RUN, 'app-tests-extra', 'browser-e2e-extra', ...SITE_RUN, ...MAIN_RETENTION, 'agent-interactions', 'homepage-easter-egg'],
   'dispatch, scope affected': [...PLAN_RUN, ...APP_RUN, ...SITE_RUN, 'homepage-easter-egg'],
   'dispatch on main, scope affected': [...PLAN_RUN, ...APP_RUN, ...SITE_RUN, ...MAIN_RETENTION, 'homepage-easter-egg'],
   'dispatch, scope all': [...PLAN_RUN, ...APP_RUN, ...SITE_RUN, 'homepage-easter-egg'],

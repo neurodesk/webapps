@@ -85,8 +85,8 @@ refreshes the checks. Converting a PR back to draft cancels the previous PR
 run without starting CI test jobs on the unchanged head. GitHub prevents merging
 a draft PR. Before merging a ready PR, verify the full checks on its current
 head; this change does not configure repository branch protection. A ready PR
-that has already used its whole-catalogue runs gets the draft plan and a
-failing `full-plan-withheld` job instead ([enforcement](#enforcement-in-ci)).
+that lacks draft evidence for a broad change or has exhausted its budget gets
+the draft plan and a failing `full-plan-withheld` job ([enforcement](#enforcement-in-ci)).
 
 ## Pull request gate for shared path filters
 
@@ -444,15 +444,26 @@ by its next push, and agents bypassed the draft rule by converting to draft,
 pushing and marking ready within ten seconds. So `scripts/app-plan.mjs` also
 applies the per-pull-request budget when it plans a ready pull request's run.
 
+For plans that add apps beyond the draft selection and reach at least 90%
+of the catalogue, the planner and native gate first require successful draft
+`ci` and `quality` runs for this PR and head SHA. The contracts job must have
+run the draft validation step. The three routine quality jobs must have passed
+with mutation testing skipped. Converting to draft alone skips the routine jobs.
+A ready run that lacks this evidence withholds the large plan and fails visibly.
+The `app-plan` summary names the missing check. An API error leaves coverage
+enabled. Reusing any result still requires the stricter input and trust checks.
+
 When the complete plan would select more apps than the draft plan, the run
 starts the `full-plan` marker job, and the planner counts the pull request's
 earlier full-plan runs from the last 24 hours (`fullPlanDecision` in
 `scripts/lib/ci-usage.mjs`): runs that started the marker, and whole-catalogue
 runs, of any pull request activity type, `ready_for_review` and cancelled runs
-included. A partial plan counts as much as a whole-catalogue one: on
+included. A cancellation within three minutes counts when the full-plan marker
+already succeeded. Cancelling during planning alone spends no slot.
+A partial plan counts as much as a whole-catalogue one: on
 13 November 2026 one pull request ran its 14 selected apps nine times. Once
 the runs fill the budget of 2, the run uses the draft plan, skips the
-composite site, and its `full-plan-withheld` job fails, so a withheld run never
+browser and composite jobs, and its `full-plan-withheld` job fails, so a withheld run never
 reads as the complete affected-app check. The pull request's gated native
 workflows skip at the same commits ([gate](#pull-request-gate-for-shared-path-filters)).
 The window is rolling rather than the report's UTC day.
@@ -530,11 +541,15 @@ one retry if the capture itself times out. The audit records
 the render state in `audit.json` and saves a Playwright trace on retry.
 Assertion failures, the per-viewport deadline and a failed retry still fail the job.
 
-The main push calls the [deployment workflow](../architecture/catalogue-sites.md#deployment)
-after the checked composite build. The publication job runs its own release
-checks in parallel with the full browser, model and GPU suites.
+On main, [main-ci.yml](../../.github/workflows/main-ci.yml) builds and checks
+the site before starting two independent jobs. The [deployment workflow](../architecture/catalogue-sites.md#deployment)
+runs its release checks while `checks` waits for the previous main test suite.
+An active release finishes even if a newer test suite replaces a pending one.
+A build failure blocks publication and still lets unrelated app tests run.
 
-`composite-site` builds the site once with `pnpm build`. It runs the three
+The main builder and the `composite-site` job on other events use
+[one build action](../../.github/actions/build-composite/action.yml).
+It builds the site once with `pnpm build` and runs the three
 checks that read `dist-sites/` and the per-app builds (`audit:artifacts`,
 `runtime-assets.test.mjs`, `catalog-sites.test.mjs`) and uploads `dist/` as one
 zstd tar: 283 MB from 668 MB in 2.3 s on 18 November 2026. Five jobs download

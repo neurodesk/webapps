@@ -90,7 +90,8 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
-      actions: write
+    outputs:
+      pushed: ${{ steps.commit.outputs.pushed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -147,15 +148,26 @@ jobs:
           done
           echo "could not push the catalog after 5 attempts" >&2
           exit 1
+
+  # Only the requests may coalesce. The commit above always runs, and both
+  # consumers resolve main at dispatch time, even for a late notification.
+  refresh:
+    needs: publish
+    if: needs.publish.outputs.pushed == 'true'
+    concurrency:
+      group: standalone-catalog-refresh
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
       - name: Refresh the signed scanner catalog
-        if: steps.commit.outputs.pushed == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: gh api "repos/$GITHUB_REPOSITORY/dispatches" -f event_type=scanner-catalog
-      # Only redeploy when this run actually committed a catalog change; deploy-pages.yml's
-      # concurrency queue coalesces concurrent runs without dropping the latest main.
       - name: Redeploy the site
-        if: steps.commit.outputs.pushed == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh workflow run deploy-pages.yml --ref main
+        if: ${{ !cancelled() }}
+        run: gh workflow run deploy-pages.yml --ref main -f catalog_refresh=true

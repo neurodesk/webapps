@@ -14,7 +14,10 @@ import YAML from 'yaml';
 
 const workflow = async (name) => YAML.parse(await readFile(new URL(`../.github/workflows/${name}.yml`, import.meta.url), 'utf8'));
 const ci = await workflow('ci');
-const events = Object.keys(ci.on);
+const main = await workflow('main-ci');
+const events = Object.keys(ci.on).filter((event) => event !== 'workflow_call').concat(Object.keys(main.on));
+const builder = (await workflow('../actions/build-composite/action')).runs;
+const stepsOf = (job) => job.steps.flatMap((step) => step.uses === './.github/actions/build-composite' ? builder.steps : [step]);
 
 function evaluate(expression, event, overrides = {}) {
   if (typeof expression !== 'string') return expression;
@@ -33,7 +36,7 @@ function group(template, event) {
   return template.replace(/\$\{\{.*?\}\}/g, (expression) => evaluate(expression, event));
 }
 
-const commands = (job) => job.steps.flatMap((step) => step.run ? [step.run] : []);
+const commands = (job) => stepsOf(job).flatMap((step) => step.run ? [step.run] : []);
 const SITE_CHECKS = ['site-runtime', 'site-audit', 'site-e2e', 'site-mobile', 'site-catalog'];
 
 test('new pushes cannot cancel scheduled or manually requested coverage', async () => {
@@ -182,7 +185,7 @@ test('the site is built once and every site check runs in one job that tests tha
       assert.ok(commands(ci.jobs[id]).some((run) => run.includes(command)), `${id} runs ${command}`);
     }
   }
-  const upload = site.steps.find((step) => String(step.uses).startsWith('actions/upload-artifact@'));
+  const upload = stepsOf(site).find((step) => String(step.uses).startsWith('actions/upload-artifact@'));
   assert.equal(upload.with.name, 'composite-site-${{ github.sha }}');
   assert.equal(upload.with['if-no-files-found'], 'error');
   // 283 MB per run: three days covers a late re-run of one failed check, not GitHub's 30-day re-run window.
@@ -226,7 +229,7 @@ test('a site check re-run after the build expired says to re-run all jobs', asyn
   assert.equal(explain.if, `steps.${steps[download].id}.outcome == 'failure'`);
   assert.match(explain.run, /::error::.*keeps it 3 days\. Use \\"Re-run all jobs\\" to build it again/);
   assert.match(explain.run, /\nexit 1\n?$/);
-  const upload = ci.jobs['composite-site'].steps.find((step) => String(step.uses).startsWith('actions/upload-artifact@'));
+  const upload = stepsOf(ci.jobs['composite-site']).find((step) => String(step.uses).startsWith('actions/upload-artifact@'));
   assert.match(explain.run, new RegExp(`keeps it ${upload.with['retention-days']} days`), 'the message names the retention ci.yml sets');
 });
 
@@ -234,7 +237,7 @@ test('correctness lint runs on every CI event with no duplicate routine gate', a
   const quality = await workflow('quality');
   for (const event of ['pull_request', 'push']) {
     assert.ok(Object.hasOwn(quality.on, event), event);
-    assert.deepEqual(quality.on[event]?.branches, ci.on[event]?.branches, `${event} correctness has the same branch coverage`);
+    assert.deepEqual(quality.on[event]?.branches, (event === 'push' ? main : ci).on[event]?.branches, `${event} correctness has the same branch coverage`);
     assert.equal(quality.on[event]?.paths, undefined);
     assert.equal(quality.on[event]?.['paths-ignore'], undefined);
   }
