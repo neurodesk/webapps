@@ -26,6 +26,27 @@ test.describe('VIDEPE browser smoke', () => {
     await expect(page.getByRole('button', { name: 'Reset', exact: true })).toBeVisible();
     await expect(page.locator('canvas').first()).toBeVisible();
 
+    // Enable Electrical Source Imaging and click an EEG waveform with realistic 2px pointer
+    // jitter on a channel row; uPlot must not swallow the click as a drag.
+    const esiBtn = page.getByRole('button', { name: 'Enable Electrical Source Imaging' });
+    await expect(esiBtn).toBeEnabled({ timeout: 30_000 });
+    await esiBtn.click();
+    await expect(page.getByRole('button', { name: 'Disable Electrical Source Imaging' })).toBeVisible();
+    const plotBox = await page.locator('.u-over').nth(2).boundingBox();
+    expect(plotBox).toBeTruthy();
+    const clickX = plotBox.x + plotBox.width * 0.5;
+    const clickY = plotBox.y + plotBox.height * 0.5;
+    await page.mouse.move(clickX, clickY);
+    await page.mouse.down();
+    await page.mouse.move(clickX + 2, clickY + 1);
+    await page.mouse.up();
+    await expect(
+      page.getByRole('button', { name: 'Hide layer: Electrical Source Imaging - eLORETA' })
+    ).toBeVisible({ timeout: 90_000 });
+    await expect(page.locator('footer#status #statusText.nd-status-text')).toHaveText(
+      /Electrical Source Imaging at \d+\.\d+ s/
+    );
+
     // Reset returns both drop zones and restores initial status.
     await page.getByRole('button', { name: 'Reset', exact: true }).click();
     await expect(page.locator('footer#status #statusText.nd-status-text')).toHaveText('Drag and drop files');

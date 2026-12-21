@@ -356,6 +356,7 @@ export const NiiViewer = ({
       initialSettings: esiInitialSettings,
       position: esiPosition,
       isEsiVolumeMode,
+      isLoading,
       keepView: isSceneMoment && Boolean(imagingView?.camera || imagingView?.crosshair),
       onBuilt: () => applySceneView(),
       nvRef,
