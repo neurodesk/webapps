@@ -6568,7 +6568,38 @@
       "desktop": true,
       "profile": "interactive",
       "assets": [],
-      "downloads": [],
+      "downloads": [
+        {
+          "kind": "cli",
+          "platform": "linux-x64",
+          "version": "0.1.20261218",
+          "url": "https://github.com/neurodesk/webapps/releases/download/cest-mri-v0.1.20261218/cest-mri-0.1.20261218-linux-x64.tar.gz",
+          "sha256": "ef84b90fe0be65c747b7a67c16e6dda53210ab203688f92457881871bc4a3bed",
+          "bytes": 43302914,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/cest-mri-v0.1.20261218/cest-mri-0.1.20261218-linux-x64.tar.gz.validation.txt",
+          "command": "tar -xzf cest-mri-0.1.20261218-linux-x64.tar.gz\n./cest-mri-0.1.20261218-linux-x64/cest-mri cest_4d.nii.gz results --offsets-ppm auto --analysis-mode asymmetry"
+        },
+        {
+          "kind": "cli",
+          "platform": "macos-arm64",
+          "version": "0.1.20261218",
+          "url": "https://github.com/neurodesk/webapps/releases/download/cest-mri-v0.1.20261218/cest-mri-0.1.20261218-macos-arm64.pkg",
+          "sha256": "1a1688bf07e27a315279a138379e54fa950f2852b24c15e7ea828449063ebc1c",
+          "bytes": 36739635,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/cest-mri-v0.1.20261218/cest-mri-0.1.20261218-macos-arm64.pkg.validation.txt",
+          "command": "sudo installer -pkg cest-mri-0.1.20261218-macos-arm64.pkg -target /\ncest-mri self-check\ncest-mri cest_4d.nii.gz results --offsets-ppm auto --analysis-mode asymmetry"
+        },
+        {
+          "kind": "cli",
+          "platform": "windows-x64",
+          "version": "0.1.20261218",
+          "url": "https://github.com/neurodesk/webapps/releases/download/cest-mri-v0.1.20261218/cest-mri-0.1.20261218-windows-x64.zip",
+          "sha256": "a3f265df1031646609493fd28fe19682abeb1061fc6e5ecb487d43e659d2312e",
+          "bytes": 32958385,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/cest-mri-v0.1.20261218/cest-mri-0.1.20261218-windows-x64.zip.validation.txt",
+          "command": "Expand-Archive -Path .\\cest-mri-0.1.20261218-windows-x64.zip -DestinationPath .\n.\\cest-mri-0.1.20261218-windows-x64\\cest-mri.exe cest_4d.nii.gz results --offsets-ppm auto --analysis-mode asymmetry"
+        }
+      ],
       "containers": []
     },
     "lung-ct-densitometry": {
