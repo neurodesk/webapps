@@ -107,8 +107,7 @@ jobs:
         run: echo "The plan selects every registered app."
 
   full-plan:
-    # Marks a ready pull request's run that tests its complete plan where the
-    # draft plan would test less: the planner's budget counts these runs.
+    # Count broad ready plans and plans that add apps beyond draft.
     needs: app-plan
     if: needs.app-plan.outputs.full_plan == 'true'
     runs-on: ubuntu-latest
@@ -118,7 +117,7 @@ jobs:
         run: echo "This run tests the pull request's complete affected-app plan."
 
   full-plan-withheld:
-    # A ready pull request without draft evidence or budget ran the draft plan.
+    # A ready pull request lacked draft evidence or budget.
     # Fail so the run never reads as the complete affected-app check.
     needs: app-plan
     if: needs.app-plan.outputs.withheld == 'true'

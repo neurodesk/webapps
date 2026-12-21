@@ -39,12 +39,22 @@ async function paginated(path, jq) {
 const stamp = (time) => new Date(time).toISOString().replace(/\.\d+Z$/, 'Z');
 
 // Workflow runs of `workflow` (file name), newest first, created on or after `since` (YYYY-MM-DD).
-export function listRuns({ workflow = 'ci.yml', since, event, branch, limit = 1000 }) {
+function listRuns({ workflow = 'ci.yml', since, event, branch, limit = 1000 }) {
   const query = new URLSearchParams({ per_page: '100', created: `>=${since}` });
   if (event) query.set('event', event);
   if (branch) query.set('branch', branch);
   return paginated(`repos/${REPOSITORY}/actions/workflows/${workflow}/runs?${query}`, '.workflow_runs[] | @json')
     .then((runs) => runs.slice(0, limit));
+}
+
+// Nightlies, PRs, dispatches and older pushes use ci.yml. New pushes
+// appear only on the reusable workflow's caller, main-ci.yml.
+export async function listCiRuns(options) {
+  const requests = [listRuns(options)];
+  if (!options.event || options.event === 'push') {
+    requests.push(listRuns({ ...options, workflow: 'main-ci.yml', event: 'push' }));
+  }
+  return (await Promise.all(requests)).flat();
 }
 
 // Completed and running runs of every workflow created in [since, until), as
@@ -108,8 +118,10 @@ export async function jobOutcomes(runId, enough) {
 // HTTP 502 for some full-catalog runs; pages of 30 do not.
 const jobsPath = (runId, perPage = 30, filter = 'latest') => `repos/${REPOSITORY}/actions/runs/${runId}/jobs?per_page=${perPage}&filter=${filter}`;
 const MEASURE_JOB_FIELDS = '{name, status, conclusion, run_attempt, started_at, completed_at, runner_name, steps: (if .name == "app-plan" then .steps else null end)}';
-export function listJobs(runId) {
-  return paginated(jobsPath(runId), '.jobs[] | @json');
+// Keep matrix names stable across the two workflows for both history reports.
+export async function listCiJobs(runId) {
+  const jobs = await paginated(jobsPath(runId), '.jobs[] | @json');
+  return jobs.map((job) => ({ ...job, name: job.name.replace(/^checks \/ /, '') }));
 }
 
 // A job's plain-text log, or '' once GitHub has expired it.

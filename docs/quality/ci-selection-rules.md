@@ -13,9 +13,9 @@ Each job respects the [matrix limit](https://docs.github.com/en/actions/referenc
 Above 512 rows the planner fails explicitly. Plan summaries, smoke selection
 and release tooling still use the entire selection.
 
-If a ready plan adds apps beyond draft and selects at least 90% of the
-catalogue, the CI and native gates require green draft checks for the same
-PR and head. See [readiness and budget enforcement](ci-development-tiers.md#enforcement-in-ci)
+When a ready plan selects at least 90% of the catalogue, even through direct
+edits alone, the CI and native gates require green draft checks for the same
+PR and head. A missing diff or failed graph keeps full coverage. See [readiness and budget enforcement](ci-development-tiers.md#enforcement-in-ci)
 for the evidence, fallback and explicit override. Nightly coverage is unchanged.
 
 ## Offline assets
@@ -43,7 +43,7 @@ A workflow that builds on a shared tree (`packages/components/**`, `pnpm-lock.ya
 
 ## Budgets and reporting
 
-`ci-usage.yml` reports each day's workflow runs and fails, which opens an issue, when a budget in `scripts/lib/ci-usage.mjs` is exceeded: more than 2 whole-catalogue `ci` runs for one pull request or more than 10 in total ([budgets](../../docs/quality/ci-development-tiers.md#daily-usage-budget)). `node scripts/ci-usage-report.mjs --until <ISO time>` reports any day. Its report-only measures (minutes per merged PR, fixed-job share, ready to green, merge to live) classify jobs through `WORKFLOWS` in `scripts/lib/ci-measures.mjs`; a new or renamed workflow or `ci` job needs an entry there, which `test/ci-measures.test.mjs` enforces ([measures](../../docs/quality/ci-development-tiers.md#daily-measures)). The app planner enforces a per-pull-request budget too: a ready PR whose earlier `ci` runs in the last 24 hours already include 2 full-plan runs (runs that started the `full-plan` marker job because the full plan tests more apps than the draft plan, or whole-catalogue runs; `ready_for_review` and cancelled runs included) gets the draft plan and a failing `full-plan-withheld` job, and its gated native workflows fail their gate. Convert the PR to draft while iterating; to test every app at its head, add the `full-ci` label and use "Re-run all jobs" on `ci`, on `native` and on each native workflow whose gate failed ([enforcement](../../docs/quality/ci-development-tiers.md#enforcement-in-ci)).
+`ci-usage.yml` reports each day's workflow runs and fails, which opens an issue, when a budget in `scripts/lib/ci-usage.mjs` is exceeded: more than 2 whole-catalogue `ci` runs for one pull request or more than 10 in total ([budgets](../../docs/quality/ci-development-tiers.md#daily-usage-budget)). `node scripts/ci-usage-report.mjs --until <ISO time>` reports any day. Its report-only measures (minutes per merged PR, fixed-job share, ready to green, merge to live) classify jobs through `WORKFLOWS` in `scripts/lib/ci-measures.mjs`; a new or renamed workflow or `ci` job needs an entry there, which `test/ci-measures.test.mjs` enforces ([measures](../../docs/quality/ci-development-tiers.md#daily-measures)). The app planner enforces a per-pull-request budget too: a ready PR whose earlier `ci` runs in the last 24 hours already include 2 full-plan runs (broad ready plans or plans expanding beyond draft, including promotions and cancellations) gets a failing `full-plan-withheld` job and its gated native workflows fail their gate. It retains direct unit tests only when they cover less than 90% of the catalogue. Convert the PR to draft while iterating; to test every app at its head, add the `full-ci` label and use "Re-run all jobs" on `ci`, on `native` and on each native workflow whose gate failed ([enforcement](../../docs/quality/ci-development-tiers.md#enforcement-in-ci)).
 
 ## Browser checks
 

@@ -192,6 +192,7 @@ test('the budget counts only this pull request\'s earlier full-plan runs', () =>
 test('whole-catalogue planner step counts below the historical threshold only when it ran', () => {
   const plan = (conclusion) => [{ name: 'app-plan', conclusion: 'success', steps: [{ name: 'Whole catalogue selected', conclusion }] }];
   assert.equal(fullPlanRun(plan('success')), true);
+  assert.equal(fullPlanRun([...plan('success'), ...wholeCatalogue, { name: FULL_PLAN_JOB, conclusion: 'skipped' }]), false, 'a broad draft does not spend a ready slot');
   assert.equal(fullPlanRun(plan('skipped')), false);
   assert.equal(fullPlanRun([...plan('skipped'), ...wholeCatalogue]), false);
   assert.equal(fullPlanRun([...plan('cancelled'), ...wholeCatalogue]), true);

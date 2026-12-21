@@ -444,27 +444,27 @@ by its next push, and agents bypassed the draft rule by converting to draft,
 pushing and marking ready within ten seconds. So `scripts/app-plan.mjs` also
 applies the per-pull-request budget when it plans a ready pull request's run.
 
-For plans that add apps beyond the draft selection and reach at least 90%
-of the catalogue, the planner and native gate first require successful draft
+For ready plans reaching at least 90% of the catalogue, including direct edits
+to that many apps, the planner and native gate require successful draft
 `ci` and `quality` runs for this PR and head SHA. The contracts job must have
 run the draft validation step. The three routine quality jobs must have passed
 with mutation testing skipped. Converting to draft alone skips the routine jobs.
 A ready run that lacks this evidence withholds the large plan and fails visibly.
-The `app-plan` summary names the missing check. An API error leaves coverage
-enabled. Reusing any result still requires the stricter input and trust checks.
+The `app-plan` summary names the missing check. An API error, missing diff
+or failed workspace graph leaves full coverage enabled. Reuse still requires
+the stricter input and trust checks.
 
-When the complete plan would select more apps than the draft plan, the run
-starts the `full-plan` marker job, and the planner counts the pull request's
-earlier full-plan runs from the last 24 hours (`fullPlanDecision` in
-`scripts/lib/ci-usage.mjs`): runs that started the marker, and whole-catalogue
-runs, of any pull request activity type, `ready_for_review` and cancelled runs
-included. A cancellation within three minutes counts when the full-plan marker
+Broad plans and plans that add apps beyond the draft selection start the
+`full-plan` marker job. The planner counts the PR's full-plan runs over the
+last 24 hours (`fullPlanDecision` in `scripts/lib/ci-usage.mjs`). A skipped
+marker preserves the ready budget even when a draft ran all unit tests.
+Promotions and cancelled runs count. A cancellation within three minutes counts when the full-plan marker
 already succeeded. Cancelling during planning alone spends no slot.
 A partial plan counts as much as a whole-catalogue one: on
 13 November 2026 one pull request ran its 14 selected apps nine times. Once
-the runs fill the budget of 2, the run uses the draft plan, skips the
-browser and composite jobs, and its `full-plan-withheld` job fails, so a withheld run never
-reads as the complete affected-app check. The pull request's gated native
+the runs fill the budget of 2, the next run skips browser and composite
+jobs and fails `full-plan-withheld`. It still runs directly edited apps'
+unit tests unless those alone reach the 90% threshold. The pull request's gated native
 workflows skip at the same commits ([gate](#pull-request-gate-for-shared-path-filters)).
 The window is rolling rather than the report's UTC day.
 

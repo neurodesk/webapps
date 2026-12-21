@@ -1236,8 +1236,16 @@ export function pairLinuxTests(plan) {
   };
 }
 
-// The readiness gate also covers changes reaching nearly the whole catalogue.
 export const isBroadPlan = (plan, registry) => plan.selected.length >= 0.9 * registry.apps.length;
+
+// Use the same rule in the app planner and native gates. Even if all
+// selected apps were edited directly, promotion adds browser and site jobs.
+// An unknown or empty diff retains full coverage, as on a planner failure.
+export function fullPlanPolicy(full, draft, registry) {
+  if (!full.changedPaths.length) return null;
+  const broad = isBroadPlan(full, registry);
+  return broad || full.selected.length > draft.selected.length ? { broad } : null;
+}
 
 export function createAppPlan(registry, changedPaths = [], graph = null, manifests = new Map(), { draft = false, release = false, carried = new Map() } = {}) {
   const affected = selectAffectedApps(registry, changedPaths, graph, manifests, { release, carried });

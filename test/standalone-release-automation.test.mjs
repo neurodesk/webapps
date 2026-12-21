@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 import { JSDOM } from 'jsdom';
 import YAML from 'yaml';
 import { openStandalone } from '../packages/components/src/ui/renderStandalone.js';
@@ -580,7 +581,12 @@ test('the catalog workflow computes without write access and publishes without r
   const refresh = flow.jobs.refresh;
   assert.equal(refresh.needs, 'publish');
   assert.equal(refresh.if, "needs.publish.outputs.pushed == 'true'");
-  assert.deepEqual(refresh.concurrency, { group: 'standalone-catalog-refresh', 'cancel-in-progress': false });
+  assert.equal(refresh.concurrency['cancel-in-progress'], false);
+  const group = (event, id) => refresh.concurrency.group.replace(/\$\{\{(.*?)\}\}/g, (_, expr) =>
+    runInNewContext(expr, { github: { event_name: event, run_id: id } }));
+  assert.equal(group('release', 1), group('repository_dispatch', 2));
+  assert.notEqual(group('release', 1), group('schedule', 3));
+  assert.notEqual(group('schedule', 3), group('schedule', 4));
   assert.deepEqual(refresh.permissions, { contents: 'write', actions: 'write' });
   assert.equal(refresh.env.GH_REPO, '${{ github.repository }}');
   assert.ok(refresh.steps.every((step) => !step.uses));

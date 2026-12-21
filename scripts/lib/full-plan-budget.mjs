@@ -1,4 +1,4 @@
-import { catalogueSelected, FULL_CI_LABEL, FULL_PLAN_JOB, fullPlanCandidates, fullPlanDecision, ofPullRequest } from './ci-usage.mjs';
+import { FULL_CI_LABEL, FULL_PLAN_JOB, fullPlanCandidates, fullPlanDecision, ofPullRequest } from './ci-usage.mjs';
 import { jobOutcomes, listPullRequestRuns, mapLimited, pullRequestLabels } from './github-actions.mjs';
 
 // The pull request a `pull_request` event names, as fullPlanDecision matches runs.
@@ -42,7 +42,9 @@ export async function fullPlanBudget({ pullRequest, runId, excludeHead, broad, n
   const runs = await listPullRequestRuns({ branch: pullRequest.branch, since: new Date(Date.parse(now) - 24 * 3600e3) });
   const candidates = fullPlanCandidates(runs, now)
     .filter((run) => run.id !== runId && run.head_sha !== excludeHead && ofPullRequest(run, pullRequest));
-  const enough = (rows) => catalogueSelected(rows) === true || rows.some((job) => job.name === FULL_PLAN_JOB && job.conclusion === 'success');
+  // A broad draft and a ready run can have the same app-plan marker.
+  // Look for the ready-only job, including on later pages.
+  const enough = (rows) => rows.some((job) => job.name === FULL_PLAN_JOB && ['success', 'skipped'].includes(job.conclusion));
   const outcomes = await mapLimited(candidates, 6, (run) => jobOutcomes(run.id, enough));
   const decision = fullPlanDecision({
     runs,

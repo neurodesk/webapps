@@ -155,7 +155,9 @@ jobs:
     needs: publish
     if: needs.publish.outputs.pushed == 'true'
     concurrency:
-      group: standalone-catalog-refresh
+      # Replacing the scheduled catch-up would report a nightly failure.
+      # Keep that request independent while release bursts still coalesce.
+      group: standalone-catalog-refresh-${{ github.event_name == 'schedule' && github.run_id || 'releases' }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 5

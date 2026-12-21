@@ -263,7 +263,9 @@ to project the sites. A scheduled or manual refresh builds from main itself.
 
 Each standalone catalogue update commits separately. Only the follow-up
 notifications share a queue, where a pending request can replace an older
-one. Each dispatch reads the latest main branch, including earlier updates.
+one. The scheduled catch-up gets its own notification so a burst of releases
+cannot cancel it and trigger a false nightly alert. Each dispatch reads the
+latest main branch, including earlier updates.
 Automatic catalogue deployments queue separately from pushes, schedules and
 manual refreshes. Each queued event keeps the SHA it received at dispatch.
 Before installing dependencies, `current` rejects a stale SHA and fails on

@@ -1844,12 +1844,12 @@ if (/\\/pulls\\/\\d+$/.test(path)) {
   const draft = { ci: [ciRun({ ...success, id: 2 })], quality: [ciRun({ ...success, name: 'quality', id: 3 })] };
   const ciProof = { name: 'workspace-contracts', conclusion: 'success', steps: [{ name: `Check draft validation (draft, ${'c'.repeat(40)})`, conclusion: 'success' }] };
   const qualityProof = [...ran(['correctness', 'unused-code', 'dependencies']), { name: 'mutation', conclusion: 'skipped' }];
-  const plan = async (state) => {
+  const plan = async (state, args = []) => {
     await writeFile(join(root, 'state.json'), JSON.stringify({
       labels: [], runs: [], draft, ...state, jobs: { 2: [ciProof], 3: qualityProof, ...state.jobs },
     }));
     const outputFile = join(root, `output-${id++}`);
-    const result = spawnSync(process.execPath, ['scripts/app-plan.mjs', '--base', 'HEAD~1', '--head', 'HEAD'], {
+    const result = spawnSync(process.execPath, ['scripts/app-plan.mjs', '--base', 'HEAD~1', '--head', 'HEAD', ...args], {
       cwd: root,
       encoding: 'utf8',
       env: {
@@ -1892,6 +1892,27 @@ test('broad ready runs need actual draft ci and quality successes on this PR hea
   assert.equal((await plan({ jobs: { 2: [...draftRun, ciProof] } })).outputs.full_plan, 'true', 'proof on later page');
   assert.equal((await plan({ fail: 'quality' })).outputs.full_plan, 'true', 'API uncertainty preserves coverage');
   assert.equal((await plan({ draft: {}, labels: ['full-ci'] })).outputs.full_plan, 'true', 'explicit override');
+});
+
+test('direct edits to the whole catalogue require draft proof even with identical selections', async (t) => {
+  const { plan, draft } = await budgetFixture(t);
+  const apps = (await loadAppsRegistry()).apps.map(({ id }) => id);
+  const direct = ['--only', apps.join(','), '--split-matrices'];
+  const missing = { draft: { ...draft, quality: [] } };
+  const held = await plan(missing, direct);
+  assert.equal(held.outputs.withheld, 'true', held.stderr);
+  assert.match(held.stderr, /missing successful draft quality/);
+  for (const key of ['full_plan', 'has_apps', 'has_apps_extra', 'has_browser_apps', 'has_browser_apps_extra', 'has_gpu_apps', 'has_site']) {
+    assert.equal(held.outputs[key], 'false', key);
+  }
+  const ready = await plan({}, direct);
+  assert.equal(ready.outputs.full_plan, 'true', ready.stderr);
+  assert.equal(ready.outputs.has_browser_apps, 'true');
+  assert.equal(JSON.parse(ready.outputs.selected_ids).length, apps.length);
+  const fallback = await plan(missing, ['--all']);
+  assert.equal(fallback.outputs.withheld, 'false', fallback.stderr);
+  assert.equal(fallback.outputs.all_apps, 'true');
+  assert.equal(fallback.outputs.has_browser_apps, 'true');
 });
 
 test('a ready pull request over its full-plan budget is planned as a draft and marked withheld', async (t) => {
