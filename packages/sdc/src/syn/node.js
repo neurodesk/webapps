@@ -126,6 +126,7 @@ export async function checkInstallation() {
   if (typeof createN4Module !== 'function') throw new Error('The N4 module did not load.');
   const mindgrab = await loadMindgrabCpu(import.meta.resolve('@brainchop/core/package.json'));
   if (!mindgrab.MODELS?.mindgrab) throw new Error('The MindGrab package does not list the mindgrab model.');
+  const ort = await import('onnxruntime-node');
   const bundled = process.env.NEURODESK_SDC_MODEL_DIR;
   if (bundled) await readPrior(bundled);
   const { version } = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'));
@@ -134,6 +135,7 @@ export async function checkInstallation() {
     arch: process.arch,
     node: process.version,
     executable: process.execPath,
+    onnxRuntime: ort.env.versions.node,
     sdc: version,
     mindgrab: mindgrab.version,
     prior: bundled ? resolve(bundled) : null,
