@@ -13,6 +13,19 @@ Each job respects the [matrix limit](https://docs.github.com/en/actions/referenc
 Above 512 rows the planner fails explicitly. Plan summaries, smoke selection
 and release tooling still use the entire selection.
 
+On pushes to `main` that select more than 40 Linux app jobs after pairing
+and sharding, the planner limits those jobs to 40 at a time. Unit jobs
+get 12 slots and browser jobs get 28, based on their share of runner time
+in [run 50814858264](https://github.com/neurodesk/webapps/actions/runs/50814858264).
+If one suite has fewer rows than slots, the other can use the difference.
+The planner splits each suite's slots between its primary and overflow
+matrices in proportion to their row counts, rounding the overflow share up.
+The plan summary shows each active matrix's limit.
+
+This leaves room for publication and site checks when runners are busy.
+The limit applies per run and reserves no runners. Smaller pushes, PRs,
+nightlies, dispatches and macOS GPU jobs keep their existing parallelism.
+
 When a ready plan selects at least 90% of the catalogue, even through direct
 edits alone, the CI and native gates require green draft checks for the same
 PR and head. A missing diff or failed graph keeps full coverage. See [readiness and budget enforcement](ci-development-tiers.md#enforcement-in-ci)

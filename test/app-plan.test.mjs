@@ -1718,7 +1718,7 @@ test('removing a root script still selects the CI job that calls it', async (t) 
   assert.equal(plan.site, true);
 });
 
-async function plannerFixture(t, event = '') {
+async function plannerFixture(t, event = '', env = {}) {
   const root = await mkdtemp(join(tmpdir(), 'app-plan-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   for (const path of ['scripts/lib', 'registry', '.github/workflows']) {
@@ -1733,10 +1733,38 @@ async function plannerFixture(t, event = '') {
   await writeFile(join(root, '.github/workflows/ci.yml'), stringify(ci));
   const run = (...args) => spawnSync(process.execPath, ['scripts/app-plan.mjs', ...args], {
     cwd: root, encoding: 'utf8',
-    env: { ...process.env, GITHUB_EVENT_NAME: event, GITHUB_EVENT_PATH: '', CI_DRAFT: 'false', GITHUB_OUTPUT: '', GITHUB_STEP_SUMMARY: '' },
+    env: { ...process.env, GITHUB_EVENT_NAME: event, GITHUB_EVENT_PATH: '', CI_DRAFT: 'false', GITHUB_OUTPUT: '', GITHUB_STEP_SUMMARY: '', ...env },
   });
   return { root, ci, run };
 }
+
+test('ready PRs and main pair the nine dental suites while drafts and independent runs keep their units', async (t) => {
+  const apps = [
+    'bone-level', 'cbct-qa', 'ceph-3d', 'dental-airway', 'tmj-space',
+    'ceph-superimpose', 'arch-analysis', 'cbct-ios-fuse', 'root-resorption',
+  ];
+  for (const [event, draft, paired] of [
+    ['pull_request', true, false], ['pull_request', false, true], ['push', false, true],
+    ['schedule', false, false], ['workflow_dispatch', false, false],
+  ]) {
+    const { run } = await plannerFixture(t, event, { CI_DRAFT: String(draft), GITHUB_REF: 'refs/heads/main' });
+    const selection = event === 'push' || event === 'schedule' ? ['--all'] : ['--only', apps.join(',')];
+    const result = run(...selection, '--split-matrices');
+    assert.equal(result.status, 0, result.stderr);
+    const outputs = JSON.parse(result.stdout);
+    const active = (name) => outputs[`has_${name}`] === 'true';
+    const rows = (key) => [key, `${key}_extra`].filter(active).flatMap(name => JSON.parse(outputs[name]).include);
+    const units = rows('apps');
+    const browsers = rows('browser_apps');
+    const limits = JSON.parse(outputs.max_parallel);
+    const slots = Object.keys(limits).filter(active).reduce((sum, key) => sum + limits[key], 0);
+    assert.equal(slots, event === 'push' ? 40 : units.length + browsers.length, event);
+    for (const app of apps) {
+      assert.equal(units.filter(row => row.app === app).length, paired ? 0 : 1, `${event} unit ${app}`);
+      assert.equal(browsers.filter(row => row.app === app && row.run_unit).length, paired ? 1 : 0, `${event} paired ${app}`);
+    }
+  }
+});
 
 test('the planner pairs unit tests only when the browser job can run them', async (t) => {
   const { root, ci, run } = await plannerFixture(t, 'push');
@@ -2126,12 +2154,14 @@ test('every ci job is the plan, a per-app job named by its app, or one a push or
   for (const id of SITE_JOBS) assert.deepEqual(carriedApps([{ name: id, conclusion: 'failure' }]).unattributed, [id]);
   assert.deepEqual(siteJobNames(ci).filter((id) => !SITE_JOBS.includes(id)).sort(), ['agent-interactions', 'example-cache-retention', 'processing-workflows', 'turbo-cache-retention']);
   const outputs = { 'app-tests': 'apps', 'app-tests-extra': 'apps_extra', 'browser-e2e': 'browser_apps', 'browser-e2e-extra': 'browser_apps_extra', 'browser-e2e-gpu': 'gpu_apps' };
+  assert.equal(ci.jobs['app-plan'].outputs.max_parallel, '${{ steps.plan.outputs.max_parallel }}');
   for (const id of APP_JOBS) {
     const job = ci.jobs[id];
     assert.equal(job.name, undefined, `${id} is named by its matrix`);
     // A job it waited for could fail and skip it unexpanded, leaving nothing to carry.
     assert.equal(job.needs, 'app-plan', `${id} waits only for the plan`);
     assert.equal(job.strategy.matrix, `\${{ fromJSON(needs.app-plan.outputs.${outputs[id]}) }}`);
+    assert.equal(job.strategy['max-parallel'], id === 'browser-e2e-gpu' ? undefined : `\${{ fromJSON(needs.app-plan.outputs.max_parallel).${outputs[id]} }}`);
     assert.equal(job.strategy['fail-fast'], false, `${id} runs every app when one fails`);
   }
   // The matrix's first value, which names the job, is the app id.

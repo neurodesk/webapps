@@ -8,7 +8,7 @@ import { runInNewContext } from 'node:vm';
 import { parse } from 'yaml';
 import { dataKey } from '../scripts/e2e-data-key.mjs';
 import { identity, passingDraft } from '../scripts/verify-draft.mjs';
-import { createAppPlan, pairLinuxTests, PAIRED_APPS, splitMatrix } from '../scripts/lib/app-plan.mjs';
+import { createAppPlan, linuxMatrixLimits, pairLinuxTests, PAIRED_APPS, splitMatrix } from '../scripts/lib/app-plan.mjs';
 import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { captureInterface } from '../scripts/lib/audit-capture.mjs';
 import { mergeToLive } from '../scripts/lib/ci-measures.mjs';
@@ -331,6 +331,25 @@ test('merge to live recognizes both generations of publication jobs and ignores 
     assert.equal(mergeToLive([push], [stale], new Map([[1, [{ name, conclusion: 'skipped' }]]])).count, 0);
   }
   assert.equal(mergeToLive([push], [stale], new Map([[1, [{ name: 'release / deploy', conclusion: 'success' }]]])).median, 10);
+});
+
+test('only large pushes to main share the Linux app job limit, including both overflow matrices', () => {
+  const main = { GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/main' };
+  const limits = (units, browsers, env = main) => linuxMatrixLimits({
+    apps: { include: Array(units) }, browserApps: { include: Array(browsers) },
+  }, env);
+  assert.deepEqual(limits(256, 266), { apps: 12, apps_extra: 1, browser_apps: 26, browser_apps_extra: 2 });
+  assert.deepEqual(limits(512, 512), { apps: 6, apps_extra: 6, browser_apps: 14, browser_apps_extra: 14 });
+  assert.deepEqual(limits(257, 0), { apps: 39, apps_extra: 1, browser_apps: 1, browser_apps_extra: 1 });
+  assert.deepEqual(limits(0, 0), { apps: 1, apps_extra: 1, browser_apps: 1, browser_apps_extra: 1 });
+  assert.equal(limits(20, 20).apps, 20);
+  assert.equal(limits(2, 100).browser_apps, 38);
+  for (const env of [
+    { ...main, GITHUB_REF: 'refs/heads/feature' },
+    ...['pull_request', 'schedule', 'workflow_dispatch'].map(GITHUB_EVENT_NAME => ({ ...main, GITHUB_EVENT_NAME })),
+  ]) {
+    assert.deepEqual(limits(300, 400, env), { apps: 256, apps_extra: 44, browser_apps: 256, browser_apps_extra: 144 });
+  }
 });
 
 test('both Linux matrices keep every selected row, shard and paired unit exactly once', () => {

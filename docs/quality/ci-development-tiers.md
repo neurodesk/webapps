@@ -33,12 +33,16 @@ variable `CI_DRAFT_REUSE=observe` to log matches while still running every
 suite. Planning, both required-job checks, integration, native conversion,
 browser and mutation tests still run when due.
 
-On ready PRs and main pushes, Bone Level, CBCT QA and Ceph 3D use the Linux
-browser job's checkout, install and production build. A separate unit step runs
+On ready PRs and main pushes, nine dental apps share the Linux browser job's
+checkout, install and production build. The `PAIRED_APPS` list in
+[`app-plan.mjs`](../../scripts/lib/app-plan.mjs) includes `arch-analysis`,
+`bone-level`, `cbct-ios-fuse`, `cbct-qa`, `ceph-3d`, `ceph-superimpose`,
+`dental-airway`, `root-resorption` and `tmj-space`. A separate unit step runs
 last even after a build or browser failure if installation succeeded. A second
 shard, hardware GPU, custom release command or extra runtime setup disqualifies
-an app. Drafts retain the standalone unit job. If the planner cannot read
-the workflow's job structure, it keeps the full unit and browser matrices.
+an app. Drafts, nightlies, dispatches and releases retain standalone unit
+jobs when selected. If the planner cannot read the workflow's job structure,
+it keeps the full unit and browser matrices.
 
 ## Draft dispatches
 

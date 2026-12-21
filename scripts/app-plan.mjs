@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
 import { appendFile, readFile } from 'node:fs/promises';
-import { createAppPlan, fullPlanPolicy, isBroadPlan, pairLinuxTests, splitMatrix, changedManifests, changedPathsFromGit, EASTER_EGG_OUTPUT, UnreadableDiffError } from './lib/app-plan.mjs';
+import { createAppPlan, fullPlanPolicy, isBroadPlan, linuxMatrixLimits, pairLinuxTests, splitMatrix, changedManifests, changedPathsFromGit, EASTER_EGG_OUTPUT, UnreadableDiffError } from './lib/app-plan.mjs';
 import { loadAppsRegistry, repoRoot } from './lib/apps-registry.mjs';
 import { FULL_CI_LABEL } from './lib/ci-usage.mjs';
 import { eventPullRequest, fullPlanBudget } from './lib/full-plan-budget.mjs';
@@ -146,8 +146,10 @@ const reasons = {
   easter_egg: shorten(plan.easterEgg),
 };
 // Other consumers (including releases and the local CLI) read the complete plan.
+const split = process.argv.includes('--split-matrices');
+const limits = split && linuxMatrixLimits(scoped, process.env);
 function matrixOutputs(key, matrix) {
-  const [first, extra] = process.argv.includes('--split-matrices') ? splitMatrix(matrix) : [matrix];
+  const [first, extra] = split ? splitMatrix(matrix) : [matrix];
   const output = (name, part) => ({
     [name]: JSON.stringify(part.include.length ? part : emptyMatrix),
     [`has_${name}`]: String(part.include.length > 0),
@@ -157,6 +159,7 @@ function matrixOutputs(key, matrix) {
 const outputs = {
   ...matrixOutputs('apps', scoped.apps),
   ...matrixOutputs('browser_apps', scoped.browserApps),
+  ...(split && { max_parallel: JSON.stringify(limits) }),
   gpu_apps: JSON.stringify(scoped.gpuApps.include.length ? scoped.gpuApps : emptyMatrix),
   release_apps: JSON.stringify(scoped.releaseApps.include.length ? scoped.releaseApps : emptyMatrix),
   selected_ids: JSON.stringify(plan.selected.map((app) => app.id)),
@@ -181,6 +184,10 @@ const summary = fallback && !draft && !withheld
     ...Object.entries(reasons.apps).map(([app, list]) => `- ${app}: ${list.join('; ')}`),
     ...reasons.site.map((reason) => `- site: ${reason}`),
   ];
+if (limits && process.env.GITHUB_EVENT_NAME === 'push') {
+  const active = Object.entries(limits).filter(([key]) => outputs[`has_${key}`] === 'true');
+  if (active.length) summary.push(`Concurrent Linux app jobs by matrix — ${active.map(([key, slots]) => `${key} ${slots}`).join(', ')}.`);
+}
 if (graph && changedPaths.includes(OFFLINE_SOURCES)) {
   // Show the old whole-file rule next to the pin comparison, independently
   // of apps also selected by other files or deferred by draft policy.

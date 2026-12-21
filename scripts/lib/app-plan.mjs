@@ -1220,9 +1220,12 @@ export function selectPackageTests(changedPaths) {
   return read.length > shown.length ? [...shown, `and ${read.length - shown.length} more`] : shown;
 }
 
-// Keep the pilot deliberately small. A change in runtime, toolchain, browser
-// sharding or release command must automatically restore the separate job.
-export const PAIRED_APPS = Object.freeze(['bone-level', 'cbct-qa', 'ceph-3d']);
+// Only pair suites checked against the prebuilt browser bundle. A change in
+// runtime, toolchain, browser sharding or release command restores the unit job.
+export const PAIRED_APPS = Object.freeze([
+  'arch-analysis', 'bone-level', 'cbct-ios-fuse', 'cbct-qa', 'ceph-3d',
+  'ceph-superimpose', 'dental-airway', 'root-resorption', 'tmj-space',
+]);
 
 export function pairLinuxTests(plan) {
   const paired = new Set(plan.browserApps.include.filter((row) => PAIRED_APPS.includes(row.app)
@@ -1400,10 +1403,31 @@ export function attributeChanges({ base, head, cwd }) {
   return files.split('\0').filter(Boolean).filter((file) => key(before.get(file)) !== key(after.get(file)));
 }
 
+const MATRIX_ROWS = 256;
+
 // GitHub expands at most 256 jobs per matrix. Split *after* pairing, scoping
 // and sharding, keeping every row (including multiple rows for one app).
 export function splitMatrix({ include }) {
-  const limit = 256;
-  if (include.length > 2 * limit) throw new Error('CI needs a third matrix to run more than 512 jobs');
-  return [{ include: include.slice(0, limit) }, { include: include.slice(limit) }];
+  if (include.length > 2 * MATRIX_ROWS) throw new Error('CI needs a third matrix to run more than 512 jobs');
+  return [{ include: include.slice(0, MATRIX_ROWS) }, { include: include.slice(MATRIX_ROWS) }];
+}
+
+// Leave capacity for site checks and publication during large main pushes.
+// Units accounted for about 30% of Linux app time in run 50814858264.
+// Give unused slots to the other suite before splitting off overflow jobs.
+export function linuxMatrixLimits({ apps, browserApps }, env) {
+  const units = apps.include.length;
+  const browsers = browserApps.include.length;
+  const budget = 40;
+  const limited = env.GITHUB_EVENT_NAME === 'push' && env.GITHUB_REF === 'refs/heads/main' && units + browsers > budget;
+  const unitSlots = limited ? Math.min(units, Math.max(12, budget - browsers)) : units;
+  const browserSlots = limited ? budget - unitSlots : browsers;
+
+  // Each matrix has its own max-parallel. Even a skipped matrix gets a
+  // positive value, just as it gets a placeholder row in the workflow.
+  function limits(key, rows, slots) {
+    const extra = rows > MATRIX_ROWS ? Math.ceil(slots * (rows - MATRIX_ROWS) / rows) : 0;
+    return { [key]: Math.max(1, slots - extra), [`${key}_extra`]: Math.max(1, extra) };
+  }
+  return { ...limits('apps', units, unitSlots), ...limits('browser_apps', browsers, browserSlots) };
 }
