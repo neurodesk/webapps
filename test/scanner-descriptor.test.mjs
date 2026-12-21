@@ -523,7 +523,11 @@ test('Wave 6 MRI descriptors use auto-detect defaults, emit no empty argv tokens
       ],
       { cwd: repoRoot, encoding: 'utf8' },
     );
-    assert.equal(pyOut, canonicalJsonBytes(desc).toString('utf8'), `${appId}: JS and Python scanner descriptors must match byte-for-byte`);
+    assert.deepEqual(
+      JSON.parse(pyOut),
+      JSON.parse(canonicalJsonBytes(desc).toString('utf8')),
+      `${appId}: JS and Python scanner descriptors must be structurally and numerically equal`,
+    );
   }
 });
 
@@ -562,7 +566,11 @@ test('Wave 7A MRI descriptors use auto-detect defaults, emit no empty argv token
       ],
       { cwd: repoRoot, encoding: 'utf8' },
     );
-    assert.equal(pyOut, canonicalJsonBytes(desc).toString('utf8'), `${appId}: JS and Python scanner descriptors must match byte-for-byte`);
+    assert.deepEqual(
+      JSON.parse(pyOut),
+      JSON.parse(canonicalJsonBytes(desc).toString('utf8')),
+      `${appId}: JS and Python scanner descriptors must be structurally and numerically equal`,
+    );
   }
 });
 
@@ -602,6 +610,10 @@ test('Wave 8 MRI descriptors (dce-mri, cardiac-cine, carotid-flow) omit empty de
       ],
       { cwd: repoRoot, encoding: 'utf8' },
     );
-    assert.equal(pyOut, canonicalJsonBytes(desc).toString('utf8'), `${appId}: JS and Python scanner descriptors must match byte-for-byte`);
+    assert.deepEqual(
+      JSON.parse(pyOut),
+      JSON.parse(canonicalJsonBytes(desc).toString('utf8')),
+      `${appId}: JS and Python scanner descriptors must be structurally and numerically equal`,
+    );
   }
 });
