@@ -1,0 +1,35 @@
+{
+  "repository": "neurodesk/webapps",
+  "tagPrefix": "t2-mapping-v",
+  "displayName": "T2 Mapping",
+  "app": "t2-mapping",
+  "bundleModels": false,
+  "usesModels": false,
+  "run": "echoes.nii.gz results --times 10,30,50,70",
+  "readme": {
+    "run": "Quantitative multi-echo spin-echo T2 relaxometry",
+    "notes": [
+      "Give a 4D multi-echo spin-echo NIfTI volume and an output directory.",
+      "Provide comma-separated echo times in ms with --times (or place a BIDS JSON sidecar with EchoTimes beside the input).",
+      "No network connection is required. Input is NIfTI only."
+    ]
+  },
+  "validation": "validation/cli-check.mjs",
+  "targets": {
+    "linux-x64": {
+      "label": "Linux x64",
+      "archive": "tar.gz",
+      "executable": "t2-mapping"
+    },
+    "windows-x64": {
+      "label": "Windows x64",
+      "archive": "zip",
+      "executable": "t2-mapping.exe"
+    },
+    "macos-arm64": {
+      "label": "macOS Apple silicon",
+      "archive": "pkg",
+      "executable": "t2-mapping"
+    }
+  }
+}

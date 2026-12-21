@@ -1,0 +1,5 @@
+@neurodesk/asl-perfusion
+Copyright (c) 2026 Neurodesk Contributors
+Licensed under the MIT License.
+
+Implements single-delay pCASL cerebral blood flow quantification following the ISMRM Perfusion Study Group consensus model (Alsop et al., MRM 2015).

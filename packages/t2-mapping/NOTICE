@@ -1,0 +1,5 @@
+@neurodesk/t2-mapping
+Copyright (c) 2026 Neurodesk Contributors
+Licensed under the MIT License.
+
+Implements quantitative multi-echo spin-echo T2 relaxometry via unweighted log-linear least squares.

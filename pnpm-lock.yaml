@@ -3801,7 +3801,6 @@ importers:
         specifier: ^6.3.2
         version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.14)(yaml@2.9.1)
 
-
   apps/omop-synthetic-gen:
     dependencies:
       '@neurodesk/omop-core':
@@ -5775,6 +5774,8 @@ importers:
         specifier: workspace:*
         version: link:../white-matter-lesions
 
+  packages/asl-perfusion: {}
+
   packages/aurora:
     dependencies:
       '@neurodesk/webapp-components':
@@ -5900,7 +5901,6 @@ importers:
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../components
-    devDependencies:
       onnxruntime-node:
         specifier: 1.29.0
         version: 1.29.0
@@ -6906,6 +6906,8 @@ importers:
         version: 1.29.0
 
   packages/t1-mapping: {}
+
+  packages/t2-mapping: {}
 
   packages/topofit:
     dependencies:

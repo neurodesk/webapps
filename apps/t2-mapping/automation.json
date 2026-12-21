@@ -83,7 +83,125 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "T2 Mapping",
+        "description": "Quantitative multi-echo spin-echo T2 relaxometry (T2 in ms, S0, log-linear R2)",
+        "inputs": [
+          {
+            "role": "echoes",
+            "kind": "volume",
+            "required": true,
+            "modalityHint": "t2",
+            "allowEnhancedMr": true,
+            "minContrasts": 2
+          }
+        ],
+        "optionOverrides": {
+          "times": {
+            "default": ""
+          }
+        },
+        "invocation": {
+          "args": [
+            "{input:echoes}",
+            "{output_dir}",
+            "--report",
+            "{report}"
+          ],
+          "optionArgs": {
+            "times": [
+              "--times",
+              "{opt:times}"
+            ],
+            "floor": [
+              "--floor",
+              "{opt:floor}"
+            ],
+            "minR2": [
+              "--min-r2",
+              "{opt:minR2}"
+            ]
+          },
+          "timeoutSecs": 600,
+          "capabilities": [
+            "input.3d-nifti",
+            "input.json-sidecar",
+            "output.qc-report"
+          ],
+          "reportFlag": "--report"
+        },
+        "selfCheck": {
+          "args": [
+            "self-check"
+          ],
+          "minFreeRamMiB": 512
+        },
+        "outputs": [
+          {
+            "role": "t2",
+            "seriesDescription": "T2 Map (ms)",
+            "encoding": "quantitative-map",
+            "ucumUnit": "ms",
+            "imageType": "DERIVED\\PRIMARY\\T2 MAP",
+            "derivationDescription": "Neurodesk T2 Mapping log-linear spin-echo T2 (floor={opt:floor}, minR2={opt:minR2})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": true
+          },
+          {
+            "role": "s0",
+            "seriesDescription": "T2 S0 Map",
+            "encoding": "intensity-image",
+            "imageType": "DERIVED\\PRIMARY\\M",
+            "derivationDescription": "Neurodesk T2 Mapping extrapolated signal S0 at TE=0",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": true
+          },
+          {
+            "role": "fit",
+            "seriesDescription": "T2 Fit R2",
+            "encoding": "quantitative-map",
+            "ucumUnit": "1",
+            "imageType": "DERIVED\\PRIMARY\\OTHER",
+            "derivationDescription": "Neurodesk T2 Mapping log-linear fit R2",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": true
+          },
+          {
+            "role": "valid",
+            "seriesDescription": "T2 Valid Mask",
+            "encoding": "label-map",
+            "imageType": "DERIVED\\PRIMARY\\MASK",
+            "derivationDescription": "Neurodesk T2 Mapping valid voxel mask",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": true
+          },
+          {
+            "role": "qc-report",
+            "seriesDescription": "T2 Mapping QC Report",
+            "encoding": "qc-report",
+            "imageType": "DERIVED\\SECONDARY\\OTHER",
+            "derivationDescription": "Neurodesk T2 Mapping quantitative summary report",
+            "gridMode": "none",
+            "gridCheck": "none",
+            "minInBoundsPercent": 0,
+            "requireNonzeroVoxels": false,
+            "required": false
+          }
+        ]
+      }
     }
   }
 }

@@ -1,0 +1,23 @@
+{
+  "name": "@neurodesk/t2-mapping",
+  "version": "0.1.20261213",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "t2-mapping": "./bin/t2-mapping.js"
+  },
+  "files": [
+    "bin/*.js",
+    "src/*.js",
+    "LICENSE",
+    "NOTICE",
+    "README.md"
+  ],
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "name": "@neurodesk/asl-perfusion",
+  "version": "0.1.20261213",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "asl-perfusion": "./bin/asl-perfusion.js"
+  },
+  "files": [
+    "bin/*.js",
+    "src/*.js",
+    "LICENSE",
+    "NOTICE",
+    "README.md"
+  ],
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  }
+}

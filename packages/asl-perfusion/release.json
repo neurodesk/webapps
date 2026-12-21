@@ -1,0 +1,35 @@
+{
+  "repository": "neurodesk/webapps",
+  "tagPrefix": "asl-perfusion-v",
+  "displayName": "ASL Perfusion",
+  "app": "asl-perfusion",
+  "bundleModels": false,
+  "usesModels": false,
+  "run": "control.nii.gz label.nii.gz m0.nii.gz results --delay 1800 --duration 1800",
+  "readme": {
+    "run": "Single-delay pCASL cerebral blood flow (CBF) mapping",
+    "notes": [
+      "Give aligned mean control, mean label, and calibrated M0 NIfTI volumes and an output directory.",
+      "Confirm post-labeling delay (--delay ms), labeling duration (--duration ms), and labeling efficiency (--efficiency).",
+      "No network connection is required. Input is NIfTI only."
+    ]
+  },
+  "validation": "validation/cli-check.mjs",
+  "targets": {
+    "linux-x64": {
+      "label": "Linux x64",
+      "archive": "tar.gz",
+      "executable": "asl-perfusion"
+    },
+    "windows-x64": {
+      "label": "Windows x64",
+      "archive": "zip",
+      "executable": "asl-perfusion.exe"
+    },
+    "macos-arm64": {
+      "label": "macOS Apple silicon",
+      "archive": "pkg",
+      "executable": "asl-perfusion"
+    }
+  }
+}
