@@ -1668,8 +1668,8 @@
       ]
     },
     "omop": {
-      "version": "0.49.20261220",
-      "revision": "f03516c2274d2862eca93b52b35304521f1c71b0",
+      "version": "0.49.20261221",
+      "revision": "d22628d8e5d2d5e7d86a1cc404288dbb6fc327a0",
       "apps": [
         {
           "id": "table-profile",
@@ -1834,35 +1834,75 @@
         {
           "id": "omop-oncology",
           "version": "0.1.20261219"
+        },
+        {
+          "id": "omop-vocab-audit",
+          "version": "0.1.20261220"
+        },
+        {
+          "id": "omop-cohort-overlap",
+          "version": "0.1.20261220"
+        },
+        {
+          "id": "omop-network-aggregator",
+          "version": "0.1.20261220"
+        },
+        {
+          "id": "omop-dose-profiler",
+          "version": "0.1.20261220"
+        },
+        {
+          "id": "omop-etl-designer",
+          "version": "0.1.20261220"
+        },
+        {
+          "id": "omop-ares-explorer",
+          "version": "0.1.20261220"
+        },
+        {
+          "id": "omop-synthetic-eval",
+          "version": "0.1.20261220"
+        },
+        {
+          "id": "omop-strategus-studio",
+          "version": "0.1.20261220"
+        },
+        {
+          "id": "omop-sketch",
+          "version": "0.1.20261220"
+        },
+        {
+          "id": "omop-synthetic-gen",
+          "version": "0.1.20261221"
         }
       ],
       "downloads": [
         {
           "kind": "desktop",
           "platform": "macos-arm64",
-          "version": "0.49.20261220",
-          "bytes": 201105573,
-          "url": "https://github.com/neurodesk/webapps/releases/download/omop-webapps-v0.49.20261220/omop-webapps-0.49.20261220-mac-arm64.zip",
-          "sha256": "aef3762b6cd7674ed14076748f7da53fabca0190dfcd43369f4bdb4437874751",
-          "command": "unzip omop-webapps-0.49.20261220-mac-arm64.zip"
+          "version": "0.49.20261221",
+          "bytes": 209185345,
+          "url": "https://github.com/neurodesk/webapps/releases/download/omop-webapps-v0.49.20261221/omop-webapps-0.49.20261221-mac-arm64.zip",
+          "sha256": "4d014dd92cfbc5293f17a4fcbdce212d5d3816d6c908efae1c726d546c2f0f14",
+          "command": "unzip omop-webapps-0.49.20261221-mac-arm64.zip"
         },
         {
           "kind": "desktop",
           "platform": "linux-x64",
-          "version": "0.49.20261220",
-          "bytes": 210088771,
-          "url": "https://github.com/neurodesk/webapps/releases/download/omop-webapps-v0.49.20261220/omop-webapps-0.49.20261220-linux-x64.tar.gz",
-          "sha256": "920a55effb18868f71df4d1575c2279b0a82eb738be4167a2147f338c3cf5bbc",
-          "command": "tar -xzf omop-webapps-0.49.20261220-linux-x64.tar.gz"
+          "version": "0.49.20261221",
+          "bytes": 218146906,
+          "url": "https://github.com/neurodesk/webapps/releases/download/omop-webapps-v0.49.20261221/omop-webapps-0.49.20261221-linux-x64.tar.gz",
+          "sha256": "565ad6a907dbf4d5fb468219fbeb9ad0c58a40c790c305988fd4e07a140bb8bf",
+          "command": "tar -xzf omop-webapps-0.49.20261221-linux-x64.tar.gz"
         },
         {
           "kind": "desktop",
           "platform": "windows-x64",
-          "version": "0.49.20261220",
-          "bytes": 234148667,
-          "url": "https://github.com/neurodesk/webapps/releases/download/omop-webapps-v0.49.20261220/omop-webapps-0.49.20261220-win-x64.zip",
-          "sha256": "03a5ac1a7ae3252dd46b268ed938d35b51ef043d0446924c31a39a81108b6fbe",
-          "command": "Expand-Archive omop-webapps-0.49.20261220-win-x64.zip -DestinationPath OMOPWebapps"
+          "version": "0.49.20261221",
+          "bytes": 242280408,
+          "url": "https://github.com/neurodesk/webapps/releases/download/omop-webapps-v0.49.20261221/omop-webapps-0.49.20261221-win-x64.zip",
+          "sha256": "29e2d2cf4968dd83bb686d7ef1a46ff18327a142de00a735ae467f8455208e2b",
+          "command": "Expand-Archive omop-webapps-0.49.20261221-win-x64.zip -DestinationPath OMOPWebapps"
         }
       ]
     }
