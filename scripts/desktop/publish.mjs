@@ -1,4 +1,4 @@
-import { isPublishedSuiteMatch, readExistingRelease } from '../lib/github-release.mjs';
+import { readExistingRelease, resolveExistingReleaseAction } from '../lib/github-release.mjs';
 import { execFileSync } from 'node:child_process';
 import { mkdtemp, rm, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { setTimeout } from 'node:timers/promises';
@@ -17,7 +17,7 @@ import { suiteCatalog, suiteHasModels, suitePlatforms, suiteTag } from './suite.
 import { testShards } from './ci-apps.mjs';
 import { parseArgs } from 'node:util';
 
-const { values: options, positionals } = parseArgs({ allowPositionals: true, options: { catalog: { type: 'string' }, 'prepare-only': { type: 'boolean' } } });
+const { values: options, positionals } = parseArgs({ allowPositionals: true, options: { catalog: { type: 'string' }, 'prepare-only': { type: 'boolean' }, 'keep-existing': { type: 'boolean' } } });
 const directory = resolve(positionals[0] || 'release-artifacts');
 const registry = await loadAppsRegistry();
 const catalog = suiteCatalog(registry, options.catalog);
@@ -158,12 +158,25 @@ if (options['prepare-only']) {
   console.log(metadataPath);
 } else {
   const existing = readExistingRelease(gh, tag);
-  if (existing && !existing.isDraft) {
-    if (await isPublishedSuiteMatch(existing, { catalogId: catalog.id, version, revision })) {
+  const decision = await resolveExistingReleaseAction(existing, {
+    catalogId: catalog.id,
+    version,
+    revision,
+    keepExisting: Boolean(options['keep-existing']),
+  });
+  if (decision.action === 'keep') {
+    if (decision.reason === 'same-revision') {
       console.log(`Already published ${tag} at ${revision}; keeping existing release`);
-      process.exit(0);
+    } else {
+      console.log(`Already published ${tag} at ${decision.publishedRevision}; keeping existing same-day release instead of replacing with ${revision}`);
     }
-    throw new Error('Refusing to replace an already published release');
+    process.exit(0);
+  }
+  if (decision.action === 'reject') {
+    const detail = decision.publishedRevision
+      ? ` (${tag} was published at ${decision.publishedRevision}; current revision is ${revision})`
+      : '';
+    throw new Error(`Refusing to replace an already published release${detail}`);
   }
   if (!existing) gh(['release', 'create', tag, '--draft', '--target', revision, '--title', `${desktop.product_name} ${version}`, '--notes-file', notesPath]);
   // The release-asset API returns transient 500s under load, and each suite

@@ -155,6 +155,7 @@ jobs:
       release_date: ${{ needs.bundle.outputs.release_date }}
       desktop_version: ${{ needs.bundle.outputs.desktop_version }}
       publish: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish) }}
+      keep_existing: ${{ github.event_name == 'schedule' }}
 
   turbo-cache-retention:
     needs: bundle

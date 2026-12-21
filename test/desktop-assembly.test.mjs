@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { chmod, cp, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
 import { catalogApps, findCatalog, loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
@@ -16,7 +17,8 @@ import { modelsPack } from '../scripts/desktop/models-pack.mjs';
 import { renderInstallationNotes } from '../scripts/desktop/release-notes.mjs';
 import { suiteCatalog, suiteHasModels, suitePlatforms } from '../scripts/desktop/suite.mjs';
 import { withoutModels } from '../scripts/desktop/without-models.mjs';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import { fileHash, verifyBundle } from '../packages/desktop/src/bundle.js';
 import { startOfflineServer } from '../packages/desktop/src/server.js';
 
@@ -322,4 +324,66 @@ test('publication requires every desktop and offline model shard with complete a
   assert.throws(prepare, /Incomplete desktop-workflow-reports/);
   await rm(mac);
   assert.throws(prepare, /Missing or duplicate desktop-workflow-reports/);
+});
+
+test('publish.mjs keeps an already published same-day suite only when --keep-existing is passed', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'desktop-publish-existing-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const catalog = findCatalog(registry, 'omop');
+  const { artifacts, desktopVersion } = await releaseFixture(root, catalog, null);
+  const existingRevision = 'a'.repeat(40);
+  const currentRevision = 'b'.repeat(40);
+  const server = createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ suites: { omop: { version: desktopVersion, revision: existingRevision } } }));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => {
+    server.closeAllConnections?.();
+    server.close(resolve);
+  }));
+  const { port } = server.address();
+
+  const bin = join(root, 'bin');
+  const callsLog = join(root, 'gh-calls.log');
+  await mkdir(bin, { recursive: true });
+  const existingRelease = JSON.stringify({
+    isDraft: false,
+    targetCommitish: existingRevision,
+    assets: [{ name: 'standalone-catalog.json', url: `http://127.0.0.1:${port}/standalone-catalog.json` }],
+  });
+  const ghPath = join(bin, 'gh');
+  await writeFile(ghPath, [
+    '#!/usr/bin/env node',
+    'const fs = require("node:fs");',
+    'const args = process.argv.slice(2);',
+    `fs.appendFileSync(${JSON.stringify(callsLog)}, args.join(" ") + "\\n");`,
+    'if (args[0] === "release" && args[1] === "view") {',
+    `  process.stdout.write(${JSON.stringify(existingRelease)});`,
+    '  process.exit(0);',
+    '}',
+    'process.stderr.write("unexpected gh call: " + args.join(" "));',
+    'process.exit(1);',
+  ].join('\n'));
+  await chmod(ghPath, 0o755);
+
+  const execFileAsync = promisify(execFile);
+  const runPublish = extra => execFileAsync(
+    process.execPath,
+    ['scripts/desktop/publish.mjs', artifacts, '--catalog', catalog.id, ...extra],
+    {
+      cwd: repoRoot,
+      env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, GITHUB_SHA: currentRevision, WINDOWS_SIGNING_ENABLED: 'false' },
+      encoding: 'utf8',
+    },
+  );
+
+  await assert.rejects(
+    runPublish([]),
+    error => /Refusing to replace an already published release/.test(String(error.stderr)) && String(error.stderr).includes(existingRevision),
+  );
+  const { stdout } = await runPublish(['--keep-existing']);
+  assert.match(stdout, new RegExp(`keeping existing same-day release instead of replacing with ${currentRevision}`));
+  const calls = (await readFile(callsLog, 'utf8')).trim().split('\n');
+  assert.ok(calls.every(line => line.startsWith('release view ')), `never mutates an already published release: ${calls.join('; ')}`);
 });

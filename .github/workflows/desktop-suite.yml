@@ -36,6 +36,10 @@ on:
         description: Whether to publish the verified suite release when all jobs pass
         type: boolean
         required: true
+      keep_existing:
+        description: Keep an already published release for this suite version instead of failing
+        type: boolean
+        default: false
     secrets:
       CSC_LINK:
         required: false
@@ -321,10 +325,14 @@ jobs:
         with:
           pattern: desktop-${{ inputs.catalog }}-*
           path: release-artifacts
-      - run: node scripts/desktop/publish.mjs release-artifacts --catalog "$CATALOG"
+      - run: |
+          extra=()
+          if [ "$KEEP_EXISTING" = "true" ]; then extra+=(--keep-existing); fi
+          node scripts/desktop/publish.mjs release-artifacts --catalog "$CATALOG" ${extra[@]+"${extra[@]}"}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CATALOG: ${{ inputs.catalog }}
+          KEEP_EXISTING: ${{ inputs.keep_existing }}
       - name: Record published desktop suite
         env:
           SUITE_RELEASE: ${{ inputs.release }}

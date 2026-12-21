@@ -301,6 +301,11 @@ test('desktop builds run on the daily schedule or by hand, and each suite gates 
   });
   assert.equal(flow.concurrency['cancel-in-progress'], false);
   assert.equal(flow.jobs.suite.with.publish, "${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish) }}");
+  assert.equal(flow.jobs.suite.with.keep_existing, "${{ github.event_name == 'schedule' }}");
+  assert.equal(suiteFlow.on.workflow_call.inputs.keep_existing.default, false);
+  const publishStep = suiteFlow.jobs.publish.steps.find(step => /scripts\/desktop\/publish\.mjs/.test(step.run || ''));
+  assert.equal(publishStep.env.KEEP_EXISTING, '${{ inputs.keep_existing }}');
+  assert.match(publishStep.run, /--keep-existing/);
   assert.deepEqual(suiteFlow.jobs.publish.needs, ['assemble', 'desktop', 'models-offline']);
   assert.deepEqual(suiteFlow.jobs.publish.concurrency, { group: 'desktop-publish-${{ inputs.catalog }}', 'cancel-in-progress': false });
   // Truth table for per-suite publish gating.
