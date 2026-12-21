@@ -95,6 +95,7 @@ try {
 
   console.log(JSON.stringify(report, null, 2));
 } catch (error) {
-  console.error(`Error: ${error?.message ?? error}`);
+  const code = error && typeof error === 'object' && typeof error.code === 'string' ? `${error.code}: ` : '';
+  console.error(`${code}${error?.message ?? error}`);
   process.exit(1);
 }
