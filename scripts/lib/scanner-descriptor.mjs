@@ -235,7 +235,8 @@ export function buildScannerDescriptor({
 
   const optionArgNames = new Set(Object.keys(s.invocation.optionArgs ?? {}));
   const overrides = s.optionOverrides ?? {};
-  const options = Object.entries(op.parameters ?? {})
+  const allParams = { ...(op.parameters ?? {}), ...(s.extraOptions ?? {}) };
+  const options = Object.entries(allParams)
     .filter(([name]) => optionArgNames.has(name))
     .map(([name, param]) => {
       const merged = { ...param, ...(overrides[name] ?? {}) };

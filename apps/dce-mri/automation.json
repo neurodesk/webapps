@@ -195,18 +195,6 @@
           "minimum": 0,
           "maximum": 0.9999,
           "description": "Minimum voxel fit R2 (ExtendedTofts, Tofts, Patlak)"
-        },
-        "dtS": {
-          "type": "number",
-          "default": 5,
-          "minimum": 0.05,
-          "maximum": 600,
-          "description": "Uniform dynamic frame spacing in seconds when no timing table is supplied"
-        },
-        "frameTimesS": {
-          "type": "string",
-          "default": "",
-          "description": "Optional comma-separated dynamic frame times in seconds (overrides dtS when non-empty)"
         }
       },
       "artifacts": {
@@ -289,6 +277,20 @@
       "scanner": {
         "displayName": "DCE-MRI",
         "description": "4D dynamic contrast-enhanced MRI pharmacokinetic modelling (Extended Tofts, Tofts, Patlak, iAUC)",
+        "extraOptions": {
+          "dtS": {
+            "type": "number",
+            "default": 5,
+            "minimum": 0.05,
+            "maximum": 600,
+            "description": "Uniform dynamic frame spacing in seconds when no timing table is supplied"
+          },
+          "frameTimesS": {
+            "type": "string",
+            "default": "",
+            "description": "Optional comma-separated dynamic frame times in seconds (overrides dtS when non-empty)"
+          }
+        },
         "inputs": [
           {
             "role": "dce",

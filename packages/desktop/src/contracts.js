@@ -114,6 +114,7 @@ const scannerBindingSchema = z.strictObject({
     minimum: z.number().optional(),
     maximum: z.number().optional(),
   })).optional(),
+  extraOptions: z.record(fieldName, operationParameter).optional(),
   outputs: z.array(z.strictObject({
     role: fieldName,
     encoding: z.enum(['intensity-image', 'label-map', 'quantitative-map', 'dwi-4d', 'qc-report']),
@@ -172,9 +173,14 @@ const operationSchema = z.strictObject({
         context.addIssue({ code: 'custom', path: ['scanner', 'inputs', idx, 'role'], message: `Scanner input role "${entry.role}" is not declared in operation.inputs` });
       }
     }
+    for (const extraOpt of Object.keys(operation.scanner.extraOptions ?? {})) {
+      if (operation.parameters[extraOpt]) {
+        context.addIssue({ code: 'custom', path: ['scanner', 'extraOptions', extraOpt], message: `Scanner extraOption "${extraOpt}" duplicates operation.parameters` });
+      }
+    }
     for (const opt of Object.keys(operation.scanner.invocation.optionArgs ?? {})) {
-      if (!operation.parameters[opt]) {
-        context.addIssue({ code: 'custom', path: ['scanner', 'invocation', 'optionArgs', opt], message: `Scanner option "${opt}" is not declared in operation.parameters` });
+      if (!operation.parameters[opt] && !operation.scanner.extraOptions?.[opt]) {
+        context.addIssue({ code: 'custom', path: ['scanner', 'invocation', 'optionArgs', opt], message: `Scanner option "${opt}" is not declared in operation.parameters or scanner.extraOptions` });
       }
     }
     for (const optRole of Object.keys(operation.scanner.invocation.optionalArgs ?? {})) {
