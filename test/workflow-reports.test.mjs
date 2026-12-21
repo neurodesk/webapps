@@ -488,7 +488,8 @@ test('a clean passing scheduled run auto-closes its open workflow issue, stays q
   assert.equal(recovered.results.length, 1);
   assert.equal(recovered.results[0].kind, 'recovery');
   assert.deepEqual(recovered.results[0].result, { issue: 1, closed: true });
-  assert.match(clientWithPass.comments.get(1)[0].body, /^<!-- nightly-recovery:101:attempt:1 -->/);
+  assert.equal((clientWithPass.comments.get(1) ?? []).length, 0, 'auto-close posts no recovery comment');
+  assert.match(clientWithPass.issues[0].body, /<!-- nightly-recovery:101:attempt:1 -->/);
 
   // Repeated tick writes nothing.
   const writesBefore = clientWithPass.writes.length;
@@ -578,7 +579,7 @@ test('auto-close handles same-tick rerun recovery and dry-run previews without c
 });
 
 test('auto-close retries an interrupted close, waits when a newer attempt is in progress, and ignores an old rerun across the cutover', async () => {
-  // 1. Interrupted close: recovery comment succeeds, PATCH fails on tick 1; tick 2 finishes closing without duplicating the comment.
+  // 1. Failed PATCH leaves no comment behind and retries cleanly on the next tick.
   const failed = attempt({ id: 600, workflow_id: 21, name: 'ci-usage', path: '.github/workflows/ci-usage.yml', created_at: at(2), updated_at: at(3) });
   const passed = attempt({ id: 601, workflow_id: 21, name: 'ci-usage', path: '.github/workflows/ci-usage.yml', conclusion: 'success', created_at: at(26), run_started_at: at(26), updated_at: at(27) });
   const retryBase = github({
@@ -604,10 +605,11 @@ test('auto-close retries an interrupted close, waits when a newer attempt is in 
   assert.equal(firstRecovery.results.length, 1);
   assert.match(firstRecovery.results[0].error, /502/);
   assert.equal(retryBase.issues[0].state, 'open');
-  assert.equal(retryBase.comments.get(1).length, 1);
+  assert.equal((retryBase.comments.get(1) ?? []).length, 0);
   const secondRecovery = await tick(flaky, at(29));
   assert.equal(retryBase.issues[0].state, 'closed');
-  assert.equal(retryBase.comments.get(1).length, 1, 'does not duplicate the recovery comment on retry');
+  assert.equal((retryBase.comments.get(1) ?? []).length, 0, 'posts no recovery comment on retry');
+  assert.match(retryBase.issues[0].body, /<!-- nightly-recovery:601:attempt:1 -->/);
   assert.deepEqual(secondRecovery.results[0].result, { issue: 1, closed: true });
 
   // 2. Passing attempt 1 must not close the issue while attempt 2 of the same run is in progress.

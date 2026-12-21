@@ -1,6 +1,10 @@
 const BAD_CONCLUSIONS = new Set(['failure', 'timed_out', 'action_required', 'startup_failure', 'stale']);
 const LOG_LIMIT = 2 * 1024 * 1024;
 const BODY_LIMIT = 60000;
+const ISSUE_BODY_LIMIT = 65000;
+const RECOVERY_SECTION_START = '<!-- nightly-recovery-section:start -->';
+const RECOVERY_SECTION_END = '<!-- nightly-recovery-section:end -->';
+const RECOVERY_SECTION_PATTERN = /\n*<!-- nightly-recovery-section:start -->[\s\S]*?<!-- nightly-recovery-section:end -->\s*$/;
 // A dropped, reset or unresolvable connection and a gateway error say nothing
 // about the repository, so a read retries them. Writes and other errors do not.
 const TRANSIENT_CODES = new Set(['UND_ERR_SOCKET', 'UND_ERR_CONNECT_TIMEOUT', 'ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN', 'ENOTFOUND']);
@@ -277,6 +281,14 @@ function runSupersedesReport({ runId, attempt, runCreatedAt, runCompletedAt }, r
   return true;
 }
 
+function withRecoveryFooter(body, footer) {
+  const base = String(body ?? '').replace(RECOVERY_SECTION_PATTERN, '').trimEnd();
+  const block = `\n\n${RECOVERY_SECTION_START}\n${footer}\n${RECOVERY_SECTION_END}`;
+  if (base.length + block.length <= ISSUE_BODY_LIMIT) return `${base}${block}`;
+  const available = ISSUE_BODY_LIMIT - block.length;
+  return `${base.slice(0, Math.max(0, available)).trimEnd()}${block}`;
+}
+
 export async function closeRecoveredNightlyIssue({ run, repository, defaultBranch, client, dryRun = false, openIssue = null }) {
   if (run.event !== 'schedule' || run.status !== 'completed' || run.conclusion !== 'success') {
     return { skipped: 'Not a passing completed scheduled workflow' };
@@ -297,8 +309,14 @@ export async function closeRecoveredNightlyIssue({ run, repository, defaultBranc
   if (!issue || issue.state !== 'open' || issue.pull_request || issue.user?.login !== 'github-actions[bot]' || !issue.body?.startsWith(workflowMarker)) {
     return { skipped: 'No open issue for workflow' };
   }
+  // Body updates and closing happen in one PATCH, so seeing the marker on an open
+  // issue means a human reopened it after this run already closed it.
+  if (issue.body.includes(recoveryMarker)) {
+    return { ...(dryRun && { dryRun: true }), duplicate: true, issue: issue.number };
+  }
   const comments = await client.list(`/issues/${numeric(issue.number)}/comments`);
   const botComments = comments.filter(comment => comment.user?.login === 'github-actions[bot]');
+  // Legacy recovery comments posted before silent closing switched to issue-body updates.
   const existingRecovery = botComments.find(comment => comment.body?.startsWith(recoveryMarker));
   if (existingRecovery) {
     const events = await client.list(`/issues/${numeric(issue.number)}/events`);
@@ -332,18 +350,14 @@ export async function closeRecoveredNightlyIssue({ run, repository, defaultBranc
   if (failed.length || cancelled.length) return { skipped: 'Run has failed or cancelled jobs' };
   if (!succeeded.length) return { skipped: 'Run had no passing jobs' };
   const runUrl = `https://github.com/${repository}/actions/runs/${runId}/attempts/${attempt}`;
-  const body = [
+  const footer = [
+    '---',
     recoveryMarker,
-    `## Scheduled workflow recovered: ${plain(run.name)}`,
-    '',
-    `[Run ${runId}, attempt ${attempt}](${runUrl}) passed cleanly on \`${plain(run.head_branch)}\` at commit \`${plain(run.head_sha)}\` (${succeeded.length} ${succeeded.length === 1 ? 'job' : 'jobs'} passed).`,
-    `- ${run.created_at ? `Created: ${plain(run.created_at)}. ` : ''}Started: ${plain(run.run_started_at ?? run.created_at)}. Updated: ${plain(run.updated_at)}.`,
-    '',
-    'Closing this issue automatically. A future scheduled failure will reopen it.',
+    `_Last recovered: [Run ${runId}, attempt ${attempt}](${runUrl}) passed cleanly on \`${plain(run.head_branch)}\` at \`${plain(run.head_sha)}\` (${succeeded.length} ${succeeded.length === 1 ? 'job' : 'jobs'} passed; updated ${plain(run.updated_at)})._`,
   ].join('\n');
+  const body = withRecoveryFooter(issue.body, footer);
   if (dryRun) return { dryRun: true, issue: issue.number, closed: true, body };
-  await client.request(`/issues/${numeric(issue.number)}/comments`, { method: 'POST', body: { body } });
-  await client.request(`/issues/${numeric(issue.number)}`, { method: 'PATCH', body: { state: 'closed', state_reason: 'completed' } });
+  await client.request(`/issues/${numeric(issue.number)}`, { method: 'PATCH', body: { body, state: 'closed', state_reason: 'completed' } });
   return { issue: issue.number, closed: true };
 }
 
