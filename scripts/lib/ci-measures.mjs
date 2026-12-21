@@ -35,6 +35,8 @@ const CI_JOBS = Object.freeze({
   'package-tests': 'fixed',
   'homepage-easter-egg': 'fixed',
   'app-tests': 'app',
+  'app-tests-extra': 'app',
+  'browser-e2e-extra': 'app',
   'browser-e2e': 'app',
   'browser-e2e-gpu': 'app',
   'composite-site': 'site',
@@ -76,6 +78,7 @@ const QUALITY_JOBS = Object.freeze({
 });
 export const WORKFLOWS = Object.freeze({
   ci: CI_JOBS,
+  'main-ci': { build: 'site', checks: 'plan', publish: 'deliver' },
   'ants-denoise-native': TEST,
   'ants-native': TEST,
   'asl-perfusion-native': TEST,
@@ -227,8 +230,11 @@ export function workflowRole(workflow) {
   return undefined;
 }
 
+export const isCi = (name) => name === 'ci' || name === 'main-ci';
+
 export function jobRole(workflow, jobName) {
-  if (workflow === 'ci' && jobName.startsWith('publish / ')) return CI_JOBS.publish;
+  if (workflow === 'main-ci' && jobName.startsWith('checks / ')) return jobRole('ci', jobName.slice('checks / '.length));
+  if (isCi(workflow) && jobName.startsWith('publish / ')) return CI_JOBS.publish;
   const entry = workflowRole(workflow);
   if (entry === undefined) return 'unclassified';
   if (typeof entry === 'object') return Object.hasOwn(entry, jobKind(jobName)) ? entry[jobKind(jobName)] : 'unclassified';
@@ -301,10 +307,11 @@ export function readyToGreen(runs, jobs, { includeRetries = false } = {}) {
 // Include failed attempts even when the latest attempt went green.
 export function ciFailures(runs, jobs) {
   const counts = new Map();
-  for (const run of runs.filter((each) => each.name === 'ci')) {
+  for (const run of runs.filter((each) => isCi(each.name))) {
     for (const job of ran(jobs.get(run.id))) {
       if (!['failure', 'timed_out', 'success'].includes(job.conclusion)) continue;
-      const row = counts.get(job.name) ?? { name: job.name, failures: 0, attempts: 0 };
+      const name = job.name.replace(/^checks \/ /, '');
+      const row = counts.get(name) ?? { name, failures: 0, attempts: 0 };
       row.attempts++;
       if (job.conclusion !== 'success') row.failures++;
       counts.set(row.name, row);
@@ -335,7 +342,7 @@ export function mergeToLive(runs, deploys, jobs = new Map(), lateRuns = []) {
   // A failed GPU job can finish after a successful publication. Use the
   // completion of the actual Pages and Workers probes, not the parent run.
   for (const run of [...runs, ...lateRuns]) {
-    if (run.name !== 'ci' || run.event !== 'push' || run.head_branch !== 'main') continue;
+    if (!isCi(run.name) || run.event !== 'push' || run.head_branch !== 'main') continue;
     const checks = (jobs.get(run.id) ?? []).filter((job) => /^publish \/ (?:release \/ )?(?:deploy$|verify-workers \()/.test(job.name));
     const completed = new Map();
     for (const job of checks) {

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
 import { appendFile, readFile } from 'node:fs/promises';
-import { createAppPlan, pairLinuxTests, changedManifests, changedPathsFromGit, EASTER_EGG_OUTPUT, UnreadableDiffError } from './lib/app-plan.mjs';
+import { createAppPlan, fullPlanPolicy, isBroadPlan, pairLinuxTests, splitMatrix, changedManifests, changedPathsFromGit, EASTER_EGG_OUTPUT, UnreadableDiffError } from './lib/app-plan.mjs';
 import { loadAppsRegistry, repoRoot } from './lib/apps-registry.mjs';
 import { FULL_CI_LABEL } from './lib/ci-usage.mjs';
 import { eventPullRequest, fullPlanBudget } from './lib/full-plan-budget.mjs';
@@ -78,22 +78,27 @@ const draft = process.env.GITHUB_EVENT_NAME === 'pull_request' && process.env.CI
 const release = process.argv.includes('--release');
 let plan = createAppPlan(registry, fallbackReason ? [] : changedPaths, graph, manifests, { draft, release, carried });
 
-// A ready pull request that has used its full-plan runs gets the draft plan,
-// and the `full-plan-withheld` job fails so the run is never green. A run that
-// does test the complete plan, where the draft plan would test less, starts
-// the `full-plan` job, which is what the budget counts.
+// A withheld run fails visibly. Keep direct unit feedback only when
+// that selection is small enough to avoid another broad matrix.
 let withheld = '';
+let deferUnits = false;
 let fullPlan = false;
 if (process.env.GITHUB_EVENT_NAME === 'pull_request' && !draft && process.env.GITHUB_EVENT_PATH) {
   const draftPlan = createAppPlan(registry, fallbackReason ? [] : changedPaths, graph, manifests, { draft: true });
-  if (draftPlan.selected.length < plan.selected.length) {
-    fullPlan = true;
+  const policy = fullPlanPolicy(plan, draftPlan, registry);
+  // A missing diff or graph forces full coverage without a budget check.
+  // Record that work so the next ready plan can count it.
+  fullPlan = plan.allApps || Boolean(policy);
+  if (policy) {
     try {
       const event = JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH, 'utf8'));
-      const decision = await fullPlanBudget({ pullRequest: eventPullRequest(event), runId: Number(process.env.GITHUB_RUN_ID) });
+      const decision = await fullPlanBudget({
+        pullRequest: eventPullRequest(event), runId: Number(process.env.GITHUB_RUN_ID), ...policy,
+      });
       console.error(`App planner budget: ${decision.reason}`);
       if (decision.withheld) {
         withheld = decision.reason;
+        deferUnits = isBroadPlan(draftPlan, registry);
         plan = draftPlan;
         fullPlan = false;
       }
@@ -114,9 +119,9 @@ const none = { include: [] };
 const matrices = graph && !draft && !withheld && !release && ['pull_request', 'push'].includes(process.env.GITHUB_EVENT_NAME)
   ? pairLinuxTests(plan) : plan;
 const scoped = {
-  apps: ['gpu', 'site'].includes(scope) ? none : matrices.apps,
-  browserApps: ['gpu', 'site'].includes(scope) ? none : matrices.browserApps,
-  gpuApps: scope === 'site' ? none : plan.gpuApps,
+  apps: deferUnits || ['gpu', 'site'].includes(scope) ? none : matrices.apps,
+  browserApps: withheld || ['gpu', 'site'].includes(scope) ? none : matrices.browserApps,
+  gpuApps: withheld || scope === 'site' ? none : plan.gpuApps,
   releaseApps: ['gpu', 'site'].includes(scope) ? none : plan.releaseApps,
   site: scope === 'site' || (scope !== 'gpu' && plan.site && !withheld),
 };
@@ -140,17 +145,24 @@ const reasons = {
   site: shorten(plan.reasons.site),
   easter_egg: shorten(plan.easterEgg),
 };
+// Other consumers (including releases and the local CLI) read the complete plan.
+function matrixOutputs(key, matrix) {
+  const [first, extra] = process.argv.includes('--split-matrices') ? splitMatrix(matrix) : [matrix];
+  const output = (name, part) => ({
+    [name]: JSON.stringify(part.include.length ? part : emptyMatrix),
+    [`has_${name}`]: String(part.include.length > 0),
+  });
+  return { ...output(key, first), ...(extra && output(`${key}_extra`, extra)) };
+}
 const outputs = {
-  apps: JSON.stringify(scoped.apps.include.length ? scoped.apps : emptyMatrix),
-  browser_apps: JSON.stringify(scoped.browserApps.include.length ? scoped.browserApps : emptyMatrix),
+  ...matrixOutputs('apps', scoped.apps),
+  ...matrixOutputs('browser_apps', scoped.browserApps),
   gpu_apps: JSON.stringify(scoped.gpuApps.include.length ? scoped.gpuApps : emptyMatrix),
   release_apps: JSON.stringify(scoped.releaseApps.include.length ? scoped.releaseApps : emptyMatrix),
   selected_ids: JSON.stringify(plan.selected.map((app) => app.id)),
-  has_apps: String(scoped.apps.include.length > 0),
-  has_browser_apps: String(scoped.browserApps.include.length > 0),
   has_gpu_apps: String(scoped.gpuApps.include.length > 0),
   has_release_apps: String(scoped.releaseApps.include.length > 0),
-  all_apps: String(plan.allApps),
+  all_apps: String(plan.allApps && !withheld),
   has_site: String(scoped.site),
   site_code: String(plan.siteCode),
   withheld: String(Boolean(withheld)),
@@ -162,7 +174,7 @@ const outputs = {
 };
 
 // The same reasons for a person: the job summary on GitHub, stderr locally.
-const summary = fallback && !draft
+const summary = fallback && !draft && !withheld
   ? [`Full catalog and site selected: ${fallback}`]
   : [
     `Selected ${plan.selected.length} of ${registry.apps.length} apps; site build ${draft || withheld ? 'deferred until ready' : scoped.site ? 'runs' : 'skipped'}.`,
@@ -184,7 +196,7 @@ if (plan.bookkeeping.length) summary.push(`Release bookkeeping set aside (change
 if (scope === 'gpu') summary.unshift('Scope gpu: only the macOS GPU suite of the selected apps runs.');
 if (scope === 'site') summary.unshift('Scope site: only the composite site, its agentic checks and the homepage easter egg run.');
 if (draft) summary.unshift('Draft feedback only: shared dependency coverage runs on ready_for_review and every subsequent ready PR push.');
-const withheldAdvice = `Full plan withheld: ${withheld}. This run tests only the apps the pull request edits. Convert the pull request to draft while iterating; to test every app at this head, add the ${FULL_CI_LABEL} label and use "Re-run all jobs" on this run.`;
+const withheldAdvice = `Full plan withheld: ${withheld}. ${deferUnits ? 'The direct edits also cover most apps, so all app matrices are deferred.' : 'Only directly edited apps receive unit tests.'} Push changes in draft and wait for green ci and quality on that head before promotion. To test every app at this head, add the ${FULL_CI_LABEL} label and use "Re-run all jobs" on this run.`;
 if (withheld) {
   summary.unshift(withheldAdvice);
   if (process.env.GITHUB_ACTIONS) console.log(`::warning title=Full plan withheld::${withheldAdvice}`);

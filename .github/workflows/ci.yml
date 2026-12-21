@@ -3,8 +3,14 @@ name: ci
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
-  push:
-    branches: [main]
+  # main-ci calls the test suite after producing the checked site. Its
+  # publication runs independently of the test queue in this workflow.
+  workflow_call:
+    inputs:
+      site_failed:
+        description: The main build failed. Keep application coverage but skip its missing artifact.
+        type: boolean
+        required: true
   schedule:
     # On Sundays compare owner-tagged tests on both platforms.
     - cron: '23 3 * * 1-6'
@@ -30,8 +36,8 @@ permissions:
   contents: read
 
 concurrency:
-  # Keep the nightly full-catalog backstop independent of narrowed push runs.
-  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  # The caller queues main checks at job level, keeping publication independent.
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'push' && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -54,9 +60,13 @@ jobs:
       pull-requests: read
     outputs:
       apps: ${{ steps.plan.outputs.apps }}
+      apps_extra: ${{ steps.plan.outputs.apps_extra }}
       has_apps: ${{ steps.plan.outputs.has_apps }}
+      has_apps_extra: ${{ steps.plan.outputs.has_apps_extra }}
       browser_apps: ${{ steps.plan.outputs.browser_apps }}
+      browser_apps_extra: ${{ steps.plan.outputs.browser_apps_extra }}
       has_browser_apps: ${{ steps.plan.outputs.has_browser_apps }}
+      has_browser_apps_extra: ${{ steps.plan.outputs.has_browser_apps_extra }}
       gpu_apps: ${{ steps.plan.outputs.gpu_apps }}
       has_gpu_apps: ${{ steps.plan.outputs.has_gpu_apps }}
       all_apps: ${{ steps.plan.outputs.all_apps }}
@@ -90,15 +100,14 @@ jobs:
           CI_DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft }}
           SCOPE: ${{ inputs.scope }}
           GITHUB_TOKEN: ${{ github.token }}
-        run: node scripts/app-plan.mjs --base "$BASE_SHA" --head "$HEAD_SHA" --scope "$SCOPE"
+        run: node scripts/app-plan.mjs --base "$BASE_SHA" --head "$HEAD_SHA" --scope "$SCOPE" --split-matrices
 
       - name: Whole catalogue selected
         if: steps.plan.outputs.all_apps == 'true'
         run: echo "The plan selects every registered app."
 
   full-plan:
-    # Marks a ready pull request's run that tests its complete plan where the
-    # draft plan would test less: the planner's budget counts these runs.
+    # Count broad ready plans and plans that add apps beyond draft.
     needs: app-plan
     if: needs.app-plan.outputs.full_plan == 'true'
     runs-on: ubuntu-latest
@@ -108,7 +117,7 @@ jobs:
         run: echo "This run tests the pull request's complete affected-app plan."
 
   full-plan-withheld:
-    # A ready pull request over its full-plan budget ran the draft plan.
+    # A ready pull request lacked draft evidence or budget.
     # Fail so the run never reads as the complete affected-app check.
     needs: app-plan
     if: needs.app-plan.outputs.withheld == 'true'
@@ -117,7 +126,7 @@ jobs:
     steps:
       - name: Report the withheld plan
         run: |
-          echo "::error title=Full plan withheld::This ready pull request already used its full-plan ci runs in the last 24 hours, so this run tested only the apps it edits, and its gated native workflows failed their gate. Convert it to draft while iterating. To test every app at this head, add the full-ci label and use Re-run all jobs on this run and on each native workflow whose gate failed (Re-run failed jobs keeps this plan)."
+          echo "::error title=Full plan withheld::Check the app-plan summary for missing draft checks or an exhausted 24-hour budget. Push changes in draft and wait for ci and quality to pass on this head before promotion. To test every app at this head, add the full-ci label and use Re-run all jobs on this run and on each native workflow whose gate failed (Re-run failed jobs keeps this plan)."
           exit 1
 
   workspace-contracts:
@@ -213,7 +222,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.app-plan.outputs.apps) }}
-    steps:
+    steps: &app-tests-steps
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
@@ -272,14 +281,24 @@ jobs:
           QSMBLY_REQUIRE_WASM: '1'
         run: pnpm --filter qsmbly test -- js/modules/ConfigBridge.roundtrip.test.js
 
+  app-tests-extra:
+    needs: app-plan
+    if: needs.app-plan.outputs.has_apps_extra == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.app-plan.outputs.apps_extra) }}
+    steps: *app-tests-steps
+
   composite-site:
     needs: app-plan
     # App-scoped changes can break composite assembly (runtime-store rewrites,
     # artifact budgets), so any PR that selects at least one app runs the
     # composite checks; only docs-only changes skip them. A dispatch follows
     # its plan too, so its gpu scope skips them.
-    # This job builds the site once; the site-* jobs check that build in parallel.
-    if: (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.event_name == 'push' || github.event_name == 'schedule' || needs.app-plan.outputs.has_site == 'true')
+    # Main already built this artifact before the serial checks started.
+    if: inputs.site_failed != true && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.event_name == 'push' || github.event_name == 'schedule' || needs.app-plan.outputs.has_site == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 60
     outputs:
@@ -292,67 +311,9 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      # Only main saves .turbo (~1.2 GB) and turbo-cache-retention prunes superseded copies
-      # so pull requests never crowd out Rust and reference-data caches under the 10 GB limit.
-      - name: Restore Turborepo build cache
-        id: turbo-cache
-        uses: actions/cache/restore@v6
-        with:
-          path: .turbo
-          key: turbo-ci-${{ runner.os }}-${{ github.sha }}
-          restore-keys: turbo-ci-${{ runner.os }}-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
-      - name: Install pinned nightly toolchain
-        run: rustup toolchain install nightly-2025-11-15 --component rust-src --target wasm32-unknown-unknown
-      - name: Install wasm-pack 0.13.1
-        uses: ./.github/actions/setup-wasm-pack
-      - name: Set up wasm-opt
-        uses: ./.github/actions/setup-wasm-opt
-      - name: Set up wasm-bindgen-cli
-        uses: ./.github/actions/setup-wasm-bindgen
-      - name: Compute WASM outputs cache key
-        id: wasm-key
-        run: node scripts/wasm-cache-key.mjs
-      - name: Restore built WASM outputs
-        id: wasm-cache
-        uses: actions/cache/restore@v6
-        with:
-          path: ${{ steps.wasm-key.outputs.paths }}
-          key: wasm-outputs-${{ runner.os }}-${{ steps.wasm-key.outputs.key }}
-          restore-keys: wasm-outputs-${{ runner.os }}-
       - run: pnpm install --frozen-lockfile
-      - name: Build the composite site
-        run: pnpm build
-      - name: Check built WASM outputs completeness
-        id: wasm-complete
-        run: node scripts/wasm-cache-key.mjs --check-complete
-      - name: Save built WASM outputs
-        if: github.ref == 'refs/heads/main' && steps.wasm-cache.outputs.cache-hit != 'true' && steps.wasm-complete.outputs.complete == 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: ${{ steps.wasm-key.outputs.paths }}
-          key: ${{ steps.wasm-cache.outputs.cache-primary-key }}
-      - name: Prune stale Turborepo cache entries
-        env:
-          PRUNE_ONLY_IF_SAVING: '1'
-          PRUNE_BEST_EFFORT: '1'
-          CACHE_HIT: ${{ steps.turbo-cache.outputs.cache-hit }}
-        run: node scripts/prune-turbo-cache.mjs
-      - name: Save Turborepo build cache
-        if: github.ref == 'refs/heads/main' && steps.turbo-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: .turbo
-          key: ${{ steps.turbo-cache.outputs.cache-primary-key }}
-      # These three read dist-sites/ and the per-app builds, which only this job holds.
-      - name: Enforce scientific-asset and hosting budgets
-        run: pnpm audit:artifacts
-      - name: Test shared runtime assembly
-        run: node --test test/runtime-assets.test.mjs
-      - name: Check each catalogue site holds its apps and everything they load
-        run: node --test test/catalog-sites.test.mjs
+      - uses: ./.github/actions/build-composite
+        if: github.event_name != 'push'
       # Pull requests and pushes check the apps the plan selected and one canary
       # per shell; the nightly, scope all or site, a whole-catalogue plan and a
       # change to the site jobs' own code check every app (scripts/lib/smoke-apps.mjs).
@@ -365,22 +326,6 @@ jobs:
           SITE_CODE: ${{ needs.app-plan.outputs.site_code }}
           SELECTED_IDS: ${{ needs.app-plan.outputs.selected_ids }}
         run: node scripts/site-check-apps.mjs
-      - name: Package the built site for the check jobs
-        run: |
-          tar -I 'zstd -T0 -3' -cf "$RUNNER_TEMP/composite-site.tar.zst" -C dist .
-          (cd "$RUNNER_TEMP" && sha256sum composite-site.tar.zst > composite-site.tar.zst.sha256)
-          ls -l "$RUNNER_TEMP/composite-site.tar.zst"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: composite-site-${{ github.sha }}
-          path: |
-            ${{ runner.temp }}/composite-site.tar.zst
-            ${{ runner.temp }}/composite-site.tar.zst.sha256
-          if-no-files-found: error
-          # Long enough to re-run a failed site check without rebuilding;
-          # .github/actions/composite-site says to re-run all jobs after that.
-          retention-days: 3
-          compression-level: 0
       - name: Check that agent interactions can run
         id: agent-site
         if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.agentic_mode == 'interactions')
@@ -392,22 +337,6 @@ jobs:
             exit 0
           fi
           echo 'ready=true' >> "$GITHUB_OUTPUT"
-
-  publish:
-    # app-plan has passed the integration checks. composite-site has verified
-    # the assembly, runtime store, catalogue projections and size budgets.
-    needs: composite-site
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    uses: ./.github/workflows/deploy-pages.yml
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
-    secrets:
-      GA4_PROPERTY_ID: ${{ secrets.GA4_PROPERTY_ID }}
-      GA4_SERVICE_ACCOUNT_KEY: ${{ secrets.GA4_SERVICE_ACCOUNT_KEY }}
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
   turbo-cache-retention:
     needs: composite-site
@@ -767,7 +696,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.app-plan.outputs.browser_apps) }}
-    steps:
+    steps: &browser-e2e-steps
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
@@ -861,10 +790,20 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: browser-e2e-${{ matrix.app }}-${{ strategy.job-index }}
+          name: ${{ github.job }}-${{ matrix.app }}-${{ strategy.job-index }}
           path: apps/${{ matrix.app }}/test-results/
           if-no-files-found: ignore
           retention-days: 7
+
+  browser-e2e-extra:
+    needs: app-plan
+    if: needs.app-plan.outputs.has_browser_apps_extra == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    runs-on: ubuntu-latest
+    timeout-minutes: 160
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.app-plan.outputs.browser_apps_extra) }}
+    steps: *browser-e2e-steps
 
   # The free macOS runners expose a paravirtual Apple GPU that full Chromium
   # reaches through Metal, for WebGL2 and WebGPU alike (niivue/mono#199). This

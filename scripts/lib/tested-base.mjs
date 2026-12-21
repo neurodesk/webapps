@@ -52,7 +52,7 @@ export function testedBase({ runs, head, branch, git, workflow = 'ci', atHead = 
 // tied to an app. The site jobs check only the apps their run selected and the
 // canaries (scripts/lib/smoke-apps.mjs) and name no app, so a failure there is
 // tied to none either. test/app-plan.test.mjs holds ci.yml to these job lists.
-export const APP_JOBS = ['app-tests', 'browser-e2e', 'browser-e2e-gpu'];
+export const APP_JOBS = ['app-tests', 'app-tests-extra', 'browser-e2e', 'browser-e2e-extra', 'browser-e2e-gpu'];
 export const RERUN_JOBS = ['publish', 'workspace-contracts', 'package-tests', 'homepage-easter-egg', 'example-cache-retention', 'turbo-cache-retention', 'full-plan', 'full-plan-withheld'];
 export const SITE_JOBS = ['composite-site', 'site-runtime', 'site-audit', 'site-e2e', 'site-mobile', 'site-catalog'];
 export const NIGHTLY_JOBS = ['agent-interactions', 'processing-workflows'];
@@ -104,11 +104,20 @@ export async function resolveCiBase({ head, branch = 'main', cwd, env = process.
   let runs;
   let finished;
   try {
-    runs = await successfulRuns({ repository, workflow: 'ci.yml', branch, token, apiUrl: env.GITHUB_API_URL, fetchImpl, status: 'completed' });
+    // Nightlies and historical main pushes belong to ci.yml. New pushes
+    // complete only when their main-ci caller finishes.
+    runs = (await Promise.all(['ci.yml', 'main-ci.yml'].map((workflow) =>
+      successfulRuns({ repository, workflow, branch, token, apiUrl: env.GITHUB_API_URL, fetchImpl, status: 'completed' })))).flat();
     finished = testedBase({ runs, head: sha, branch, git, conclusions: ['success', 'failure'] });
     if (finished.run?.conclusion !== 'failure') return { ...finished, carried: new Map() };
     const jobs = await runJobs({ repository, runId: finished.run.id, attempt: finished.run.run_attempt ?? 1, token, apiUrl: env.GITHUB_API_URL, fetchImpl });
-    const { carried, unattributed } = carriedApps(jobs, appIds);
+    const checks = jobs.map((job) => ({ ...job, name: job.name.replace(/^checks \/ /, '') }));
+    const { carried, unattributed } = carriedApps(checks, appIds);
+    // A matrix expansion failure may have no failed job at all.
+    if (jobs.every((job) => PASSED.has(job.conclusion))) unattributed.push('missing failed job');
+    if (finished.run.name === 'main-ci' && !jobs.some((job) => job.name === 'checks / app-plan' && job.conclusion === 'success')) {
+      unattributed.push('missing successful main plan');
+    }
     if (!unattributed.length) {
       const apps = [...carried.keys()];
       const why = apps.length

@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { parse } from 'yaml';
-import { createAppPlan, selectAffectedApps, standaloneImpact, WORKSPACE_MANIFESTS } from './app-plan.mjs';
+import { createAppPlan, fullPlanPolicy, selectAffectedApps, standaloneImpact, WORKSPACE_MANIFESTS } from './app-plan.mjs';
 import { LockfileAnalysisError, lockfileImpact } from './lockfile-impact.mjs';
 import { moduleClosure, onlyAddsExports, packageSources } from './module-closure.mjs';
 import { OFFLINE_LOCK, OFFLINE_SOURCES, offlineImpact } from './offline-impact.mjs';
@@ -551,9 +551,8 @@ export function mainWorkflow({ flow, changedPaths, manifests = new Map(), regist
   return { run: false, reason: own.known ? `${own.reason}; ${shared.reason}` : shared.reason };
 }
 
-// A ready pull request over its full-plan budget gets what a draft gets, but
-// only where its `ci` run withholds the full plan too, which is where the
-// draft plan tests fewer apps. The answer is `withheld`: the gate then fails,
+// Withhold a native suite only where ci applies the same readiness and
+// budget checks. The answer is `withheld`: the gate then fails,
 // as ci's `full-plan-withheld` does, so a skipped suite never reads as green
 // and re-running the workflow after adding `full-ci` runs it. `budget()`
 // answers like fullPlanBudget (full-plan-budget.mjs); a check that fails runs
@@ -562,9 +561,10 @@ export async function budgetedDecision(decision, { registry, graph, changedPaths
   if (!decision.run) return decision;
   const full = createAppPlan(registry, changedPaths, graph, manifests);
   const draft = createAppPlan(registry, changedPaths, graph, manifests, { draft: true });
-  if (draft.selected.length >= full.selected.length) return decision;
+  const policy = fullPlanPolicy(full, draft, registry);
+  if (!policy) return decision;
   try {
-    const verdict = await budget();
+    const verdict = await budget(policy);
     if (!verdict.withheld) return decision;
     return { run: false, withheld: true, reason: `${verdict.reason}, and its ci run withholds the full plan too; add the full-ci label, then re-run all jobs of ci and of this workflow` };
   } catch (error) {

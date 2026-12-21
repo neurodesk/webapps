@@ -168,6 +168,9 @@ test('the budget counts only this pull request\'s earlier full-plan runs', () =>
   // A run cancelled while planning lists the marker as cancelled; a run cancelled later had a successful marker.
   const cancelledPlanning = [{ name: 'app-plan', conclusion: 'cancelled' }, { name: FULL_PLAN_JOB, conclusion: 'cancelled' }];
   assert.equal(decide([mine({ conclusion: 'cancelled', names: cancelledPlanning }), mine({ conclusion: 'cancelled', names: cancelledPlanning })]).withheld, false, 'runs cancelled while planning');
+  const fast = (names) => mine({ minutes: 1, conclusion: 'cancelled', names });
+  assert.equal(decide([fast(marked), fast(marked)]).withheld, true, 'two quick cancellations after the full-plan marker');
+  assert.equal(decide([fast(marked), fast(cancelledPlanning)]).withheld, false, 'cancelled before expansion');
   const skippedCatalogue = [...wholeCatalogue.slice(1), { name: 'full-plan-withheld', conclusion: 'skipped' }];
   assert.equal(decide([mine({ names: skippedCatalogue }), mine({ names: skippedCatalogue })]).withheld, false, 'skipped jobs do not make a run whole-catalogue');
   assert.equal(decide([mine({ names: undefined }), mine({ names: wholeCatalogue })]).withheld, true);
@@ -189,6 +192,7 @@ test('the budget counts only this pull request\'s earlier full-plan runs', () =>
 test('whole-catalogue planner step counts below the historical threshold only when it ran', () => {
   const plan = (conclusion) => [{ name: 'app-plan', conclusion: 'success', steps: [{ name: 'Whole catalogue selected', conclusion }] }];
   assert.equal(fullPlanRun(plan('success')), true);
+  assert.equal(fullPlanRun([...plan('success'), ...wholeCatalogue, { name: FULL_PLAN_JOB, conclusion: 'skipped' }]), false, 'a broad draft does not spend a ready slot');
   assert.equal(fullPlanRun(plan('skipped')), false);
   assert.equal(fullPlanRun([...plan('skipped'), ...wholeCatalogue]), false);
   assert.equal(fullPlanRun([...plan('cancelled'), ...wholeCatalogue]), true);

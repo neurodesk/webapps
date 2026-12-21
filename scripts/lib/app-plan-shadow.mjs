@@ -305,9 +305,9 @@ export function failureCandidates({ history, mergesBetween, selections }) {
 }
 
 // Merges whose own push run on main was cancelled (a later push in the same
-// concurrency group superseded it). The next push run diffs only from its own
-// `before`, so the apps such a merge selected are not tested on main until a
-// full run finishes. `history` entries carry { id, sha, event, conclusion }.
+// concurrency group superseded it). The next push covers intervening
+// merges from the tested base. This lists the work that was deferred.
+// `history` entries carry { id, sha, event, conclusion }.
 export function supersededMerges({ history, selections }) {
   const pushRuns = new Map(history.filter((run) => run.event === 'push').map((run) => [run.sha, run]));
   return [...selections.values()]

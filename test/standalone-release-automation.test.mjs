@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 import { JSDOM } from 'jsdom';
 import YAML from 'yaml';
 import { openStandalone } from '../packages/components/src/ui/renderStandalone.js';
@@ -567,7 +568,7 @@ test('the catalog workflow computes without write access and publishes without r
   assert.equal(compute.steps.find((step) => step.uses?.startsWith('actions/checkout@')).with['persist-credentials'], false);
   assert.ok(compute.steps.some((step) => step.run?.includes('node --test test/standalone.test.mjs')));
   const publish = flow.jobs.publish;
-  assert.deepEqual(publish.permissions, { contents: 'write', actions: 'write' });
+  assert.deepEqual(publish.permissions, { contents: 'write' });
   assert.equal(publish.steps.find((step) => step.uses?.startsWith('actions/checkout@')).with['persist-credentials'], false);
   assert.ok(!publish.steps.some((step) => step.uses?.startsWith('pnpm/') || /\b(pnpm|npm) (install|ci)\b/.test(step.run || '')), 'no dependency code runs with the write token');
   assert.ok(publish.steps.some((step) => step.run?.includes('git push --quiet "$remote" HEAD:main')));
@@ -575,8 +576,23 @@ test('the catalog workflow computes without write access and publishes without r
   const verify = commit.indexOf('node scripts/verify-catalog-update.mjs "$UPDATE"');
   assert.ok(verify >= 0 && verify < commit.findIndex((line) => line.startsWith('git commit')), 'every commit attempt first re-reads the releases');
   assert.ok(commit.indexOf('node scripts/apply-catalog-update.mjs "$UPDATE"') < verify);
-  assert.equal(publish.steps.at(-1).if, "steps.commit.outputs.pushed == 'true'");
-  assert.equal(publish.steps.at(-1).run, 'gh workflow run deploy-pages.yml --ref main');
+  assert.equal(publish.concurrency, undefined);
+  assert.equal(publish.outputs.pushed, '${{ steps.commit.outputs.pushed }}');
+  const refresh = flow.jobs.refresh;
+  assert.equal(refresh.needs, 'publish');
+  assert.equal(refresh.if, "needs.publish.outputs.pushed == 'true'");
+  assert.equal(refresh.concurrency['cancel-in-progress'], false);
+  const group = (event, id) => refresh.concurrency.group.replace(/\$\{\{(.*?)\}\}/g, (_, expr) =>
+    runInNewContext(expr, { github: { event_name: event, run_id: id } }));
+  assert.equal(group('release', 1), group('repository_dispatch', 2));
+  assert.notEqual(group('release', 1), group('schedule', 3));
+  assert.notEqual(group('schedule', 3), group('schedule', 4));
+  assert.deepEqual(refresh.permissions, { contents: 'write', actions: 'write' });
+  assert.equal(refresh.env.GH_REPO, '${{ github.repository }}');
+  assert.ok(refresh.steps.every((step) => !step.uses));
+  assert.match(refresh.steps[0].run, /event_type=scanner-catalog/);
+  assert.equal(refresh.steps.at(-1).if, '${{ !cancelled() }}');
+  assert.equal(refresh.steps.at(-1).run, 'gh workflow run deploy-pages.yml --ref main -f catalog_refresh=true');
 });
 
 test('the scripts release jobs run without installing dependencies import only Node built-ins', async () => {

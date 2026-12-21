@@ -19,7 +19,7 @@ import { parse } from 'yaml';
 import { changedManifests, changedPathsFromGit, createAppPlan, pairLinuxTests, UnreadableDiffError } from './lib/app-plan.mjs';
 import { compareSelection, expectedApps, failureCandidates, parseableClosure, republishedPackages, supersededMerges, uncheckedRules, workspaceClosures } from './lib/app-plan-shadow.mjs';
 import { loadAppsRegistry, repoRoot } from './lib/apps-registry.mjs';
-import { listJobs, listRuns, mapLimited, mergedPullRequests } from './lib/github-actions.mjs';
+import { listCiJobs, listCiRuns, mapLimited, mergedPullRequests } from './lib/github-actions.mjs';
 import { loadConservativeWorkspaceGraph, WorkspaceGraphConfigurationError } from './lib/workspace-graph.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -163,16 +163,16 @@ async function shadow(pr, scratch) {
   }
 }
 
-const APP_JOB = /^(app-tests|browser-e2e|browser-e2e-gpu) \(([^,)]+)/;
+const APP_JOB = /^(app-tests|browser-e2e|browser-e2e-gpu)(?:-extra)? \(([^,)]+)/;
 
 // Main's CI in order, with each app's outcome over its per-app jobs.
 async function mainHistory(since) {
-  const runs = (await listRuns({ since, branch: 'main' }))
+  const runs = (await listCiRuns({ since, branch: 'main' }))
     .filter((run) => ['push', 'schedule', 'workflow_dispatch'].includes(run.event))
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
   return mapLimited(runs, 6, async (run) => {
     const apps = new Map();
-    for (const job of await listJobs(run.id)) {
+    for (const job of await listCiJobs(run.id)) {
       const app = job.name.match(APP_JOB)?.[2];
       if (!app || !['success', 'failure'].includes(job.conclusion)) continue;
       if (apps.get(app) !== 'failure') apps.set(app, job.conclusion);

@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
 import test from 'node:test';
 import { stringify } from 'yaml';
 import {
@@ -149,6 +153,38 @@ test('misses are oracle apps the planner left out; job counts follow shards and 
   assert.equal(collapsed.jobs.planned.app, 0);
   assert.equal(collapsed.jobs.planned.browser, 1);
   assert.equal(collapsed.jobs.full.browser, 3);
+});
+
+test('the shadow CLI combines old pushes, nightlies and nested checks on main', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'shadow-history-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const input = join(dir, 'rows.json');
+  const output = join(dir, 'history.json');
+  await writeFile(input, JSON.stringify({ rows: [{ pr: 11, mergedAt: '2026-12-10T00:00:00Z', skipped: 'fixture' }] }));
+  await writeFile(join(dir, 'gh'), `#!/usr/bin/env node
+const path = process.argv.find((arg) => arg.startsWith('repos/'));
+const emit = (row) => console.log(JSON.stringify(row));
+const run = (id, event) => emit({ id, head_sha: 'm'+id, event, conclusion: 'success', created_at: '2026-12-1'+id+'T00:00:00Z' });
+if (path.includes('/workflows/ci.yml/')) {
+  run(3, 'schedule');
+  run(1, 'push');
+} else if (path.includes('/workflows/main-ci.yml/') && path.includes('branch=main') && path.includes('event=push')) {
+  run(2, 'push');
+} else if (path.includes('/runs/2/jobs')) {
+  emit({ name: 'checks / browser-e2e-extra (beta, 2)', conclusion: 'failure' });
+  emit({ name: 'checks / app-tests-extra (beta, apps/beta)', conclusion: 'success' });
+  emit({ name: 'checks / browser-e2e-gpu (alpha)', conclusion: 'success' });
+  emit({ name: 'publish / deploy-workers (hub)', conclusion: 'success' });
+} else if (path.includes('/jobs')) {
+  emit({ name: 'app-tests (gamma)', conclusion: 'success' });
+} else process.exit(1);
+`, { mode: 0o755 });
+  execFileSync(process.execPath, ['scripts/app-plan-shadow.mjs', '--main', 'HEAD', '--ci-history', '--rows', input, '--json', output], {
+    env: { ...process.env, PATH: dir + delimiter + process.env.PATH },
+  });
+  const { mainRuns } = JSON.parse(await readFile(output, 'utf8'));
+  assert.deepEqual(mainRuns.map((run) => run.id), [1, 2, 3]);
+  assert.deepEqual(mainRuns.map((run) => run.apps), [{ gamma: 'success' }, { beta: 'failure', alpha: 'success' }, { gamma: 'success' }]);
 });
 
 test('a main failure after a narrowed PR skipped the app is a candidate, once per streak', () => {

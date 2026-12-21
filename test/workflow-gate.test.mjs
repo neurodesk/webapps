@@ -706,7 +706,13 @@ test('a ready pull request over its full-plan budget skips a gated workflow only
   assert.deepEqual(await gate(runs, shared, () => ({ withheld: false, reason: '1 of 2' })), runs);
   assert.deepEqual(await gate(runs, shared, () => { throw new Error('HTTP 403'); }), runs, 'a failed check runs the workflow');
   asked = 0;
-  // Where the draft plan is the full plan, ci never withholds, so neither does the gate.
+  const allDirect = registry.apps.map(({ id }) => `apps/${id}/src/main.js`);
+  const direct = await budgetedDecision(runs, {
+    registry, graph, changedPaths: allDirect,
+    budget: async ({ broad }) => broad ? spent() : { withheld: false },
+  });
+  assert.equal(direct.withheld, true, 'the native gate also checks broad direct edits');
+  assert.deepEqual(await gate(runs, [], spent), runs, 'missing diff preserves coverage');
   assert.deepEqual(await gate(runs, own, spent), runs);
   const skipped = { run: false, reason: 'does not reach it' };
   assert.deepEqual(await gate(skipped, shared, spent), skipped);

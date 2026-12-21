@@ -254,11 +254,23 @@ assigned app IDs and rejects model downloads in the offline pack tests.
 
 ## Deployment
 
-On a push to `main`, `ci.yml` calls `deploy-pages.yml` after integration and
-the composite build pass. The called workflow checks the checkout SHA and
+On a push to `main`, `main-ci.yml` runs integration checks and the composite
+build. It starts `deploy-pages.yml` as soon as those pass, independently of
+the queue for long `ci.yml` tests. The called workflow checks the checkout SHA and
 unpacks the checksummed `dist/` artifact for that SHA from the same run.
 It generates fresh analytics and runs `node scripts/build-site.mjs --project-only`
 to project the sites. A scheduled or manual refresh builds from main itself.
+
+Each standalone catalogue update commits separately. Only the follow-up
+notifications share a queue, where a pending request can replace an older
+one. The scheduled catch-up gets its own notification so a burst of releases
+cannot cancel it and trigger a false nightly alert. Each dispatch reads the
+latest main branch, including earlier updates.
+Automatic catalogue deployments queue separately from pushes, schedules and
+manual refreshes. Each queued event keeps the SHA it received at dispatch.
+Before installing dependencies, `current` rejects a stale SHA and fails on
+an unreadable ref. The checks before upload and after acquiring the publication
+lock cover pushes that arrive during preparation.
 
 Publication requires the artifact audit, threaded runtime startup, catalogue
 integrity checks and shell smoke tests. GPU and full model suites run separately.

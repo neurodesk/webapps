@@ -4,10 +4,11 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
 import { parse } from 'yaml';
 import { dataKey } from '../scripts/e2e-data-key.mjs';
 import { identity, passingDraft } from '../scripts/verify-draft.mjs';
-import { createAppPlan, pairLinuxTests, PAIRED_APPS } from '../scripts/lib/app-plan.mjs';
+import { createAppPlan, pairLinuxTests, PAIRED_APPS, splitMatrix } from '../scripts/lib/app-plan.mjs';
 import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { captureInterface } from '../scripts/lib/audit-capture.mjs';
 import { mergeToLive } from '../scripts/lib/ci-measures.mjs';
@@ -229,14 +230,44 @@ test('only one capture timeout is retried and traced, with no retry for other fa
 });
 
 test('only a main push consumes the verified caller artifact and publication waits for release checks', () => {
-  const publish = ci.jobs.publish;
-  assert.equal(publish.needs, 'composite-site');
+  const main = flow('main-ci');
+  assert.deepEqual(main.on, { push: { branches: ['main'] } });
+  assert.equal(ci.on.push, undefined);
+  assert.equal(main.concurrency, undefined);
+  const group = (job, id, attempt = 1) => job.concurrency.group.replace(/\$\{\{(.*?)\}\}/g, (_, expr) =>
+    runInNewContext(expr, { github: { workflow: 'main-ci', event_name: 'push', ref: 'refs/heads/main', run_id: id, run_attempt: attempt } }));
+  for (const job of [main.jobs.build, main.jobs.checks]) {
+    assert.equal(job.concurrency['cancel-in-progress'], false);
+    assert.equal(group(job, 1), group(job, 2));
+    assert.notEqual(group(job, 1, 2), group(job, 2));
+  }
+  assert.equal(group(main.jobs.checks, 1), 'ci-ci-push-refs/heads/main');
+  assert.notEqual(group(main.jobs.checks, 1), group(main.jobs.build, 1));
+  assert.notEqual(group(ci, 1), group(ci, 2));
+  assert.equal(main.jobs.publish.concurrency, undefined);
+  const builder = './.github/actions/build-composite';
+  const mainSteps = main.jobs.build.steps;
+  assert.ok(mainSteps.some((step) => step.run === 'pnpm check:integration' && !step.if));
+  assert.equal(mainSteps.at(-1).uses, builder);
+  assert.equal(mainSteps.at(-1).if, undefined);
+  assert.equal(ci.jobs['composite-site'].steps.find((step) => step.uses === builder).if, "github.event_name != 'push'");
+  const checks = main.jobs.checks;
+  assert.equal(checks.needs, 'build');
+  assert.equal(checks.uses, './.github/workflows/ci.yml');
+  assert.equal(checks.if, "${{ !cancelled() && (needs.build.result == 'success' || needs.build.result == 'failure') }}");
+  assert.equal(checks.with.site_failed, "${{ needs.build.result != 'success' }}");
+  assert.equal(checks.secrets, undefined);
+  assert.equal(ci.on.workflow_call.inputs.site_failed.required, true);
+  const publish = main.jobs.publish;
+  assert.equal(publish.needs, 'build');
   assert.equal(publish.if, "github.event_name == 'push' && github.ref == 'refs/heads/main'");
   assert.equal(publish.uses, './.github/workflows/deploy-pages.yml');
   const deploy = flow('deploy-pages');
   assert.equal(deploy.on.push, undefined);
   assert.ok(deploy.on.workflow_call);
-  assert.match(deploy.jobs.build.if, /github.ref == 'refs\/heads\/main'/);
+  assert.equal(deploy.jobs.build.needs, 'current');
+  assert.equal(deploy.jobs.build.if, "needs.current.outputs.current == 'true'");
+  assert.match(deploy.jobs.current.if, /github.ref == 'refs\/heads\/main'/);
   const steps = deploy.jobs.build.steps;
   const restore = steps.findIndex((step) => step.uses === './.github/actions/composite-site');
   const projection = steps.findIndex((step) => step.run === 'node scripts/build-site.mjs --project-only');
@@ -257,6 +288,9 @@ test('publication rechecks main after waiting and fails closed on an unreadable 
   const check = flow('publish-sites').jobs['check-main'];
   assert.equal(check.if, "github.ref == 'refs/heads/main'");
   const step = check.steps.find(({ id }) => id === 'main');
+  const early = flow('deploy-pages').jobs.current;
+  assert.deepEqual(early.outputs, check.outputs);
+  assert.equal(early.steps.find(({ id }) => id === 'main').run, step.run);
   assert.equal(check.outputs.current, '${{ steps.main.outputs.current }}');
   const dir = mkdtempSync(join(tmpdir(), 'publish-sites-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -285,6 +319,7 @@ test('merge to live recognizes both generations of publication jobs and ignores 
   assert.equal(mergeToLive([push], [], new Map([[1, jobs]])).median, 15);
   const nested = jobs.map((job) => ({ ...job, name: job.name.replace('publish / ', 'publish / release / ') }));
   assert.equal(mergeToLive([push], [], new Map([[1, nested]])).median, 15);
+  assert.equal(mergeToLive([{ ...push, name: 'main-ci' }], [], new Map([[1, nested]])).median, 15);
   assert.equal(mergeToLive([push], [], new Map([[1, [nested[0], { ...nested[1], conclusion: 'failure' }]]])).count, 0);
   assert.equal(mergeToLive([push], [], new Map([[1, jobs.slice(0, 1)]])).count, 0);
   const later = { ...push, head_sha: 'b', id: 2, created_at: '2026-11-11T00:05:00Z' };
@@ -296,4 +331,25 @@ test('merge to live recognizes both generations of publication jobs and ignores 
     assert.equal(mergeToLive([push], [stale], new Map([[1, [{ name, conclusion: 'skipped' }]]])).count, 0);
   }
   assert.equal(mergeToLive([push], [stale], new Map([[1, [{ name: 'release / deploy', conclusion: 'success' }]]])).median, 10);
+});
+
+test('both Linux matrices keep every selected row, shard and paired unit exactly once', () => {
+  for (const length of [0, 1, 255, 256, 257, 512]) {
+    const include = Array.from({ length }, (_, index) => ({ app: String(index) }));
+    const [first, second] = splitMatrix({ include });
+    assert.ok(first.include.length <= 256 && second.include.length <= 256);
+    assert.deepEqual([...first.include, ...second.include], include);
+  }
+  assert.throws(() => splitMatrix({ include: Array(513) }), /third matrix/);
+  const full = createAppPlan(registry);
+  for (const matrices of [full, pairLinuxTests(full)]) {
+    for (const matrix of [matrices.apps, matrices.browserApps]) {
+      assert.deepEqual(splitMatrix(matrix).flatMap((batch) => batch.include), matrix.include);
+    }
+  }
+  assert.match(ci.jobs['app-plan'].steps.find((step) => step.id === 'plan').run, /--split-matrices/);
+  for (const job of ['app-tests', 'browser-e2e']) {
+    const extra = ci.jobs[`${job}-extra`];
+    for (const key of ['runs-on', 'timeout-minutes', 'steps']) assert.deepEqual(extra[key], ci.jobs[job][key]);
+  }
 });

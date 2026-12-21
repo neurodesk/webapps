@@ -36,7 +36,7 @@ export function catalogueSelected(jobs) {
 export const LARGE_RUN_JOBS = 100;
 // A run shorter than this did no work beyond its plan or gate job.
 export const WORKED_SECONDS = 180;
-const PER_PUSH_EXEMPT = new Set(['ci', 'deploy-github-pages']);
+const PER_PUSH_EXEMPT = new Set(['ci', 'main-ci', 'deploy-github-pages']);
 
 // A run that has not finished has used its runners up to `now`, when the
 // report is made. Leaving it out would lose it: the next report's window
@@ -150,7 +150,7 @@ export function ofPullRequest(run, { number, repository, branch }) {
 }
 
 // The marker job a `ci` run starts when it tests a ready pull request's
-// complete plan where the draft plan would test less (.github/workflows/ci.yml).
+// complete plan for a broad or expanded selection (.github/workflows/ci.yml).
 export const FULL_PLAN_JOB = 'full-plan';
 
 // Whether a run with these jobs ({ name, conclusion }) tested its pull
@@ -160,9 +160,19 @@ export const FULL_PLAN_JOB = 'full-plan';
 // once it succeeded, which it does right after the plan, so a run cancelled
 // while planning never counts and one cancelled later still does.
 export function fullPlanRun(jobs = []) {
+  const marker = jobs.find((job) => job.name === FULL_PLAN_JOB);
+  if (marker?.conclusion === 'success') return true;
+  // A draft can run unit tests for every app without spending a ready slot.
+  if (marker?.conclusion === 'skipped') return false;
   const ran = jobs.filter((job) => job.conclusion !== 'skipped');
-  return ran.some((job) => job.name === FULL_PLAN_JOB && job.conclusion === 'success')
-    || (catalogueSelected(ran) ?? ran.length >= LARGE_RUN_JOBS);
+  return catalogueSelected(ran) ?? ran.length >= LARGE_RUN_JOBS;
+}
+
+// A cancelled run can start its full matrix in under three minutes.
+// Count those early cancellations only with a positive marker.
+export function fullPlanCandidates(runs, now) {
+  return runs.filter((run) => run.name === 'ci' && run.event === 'pull_request'
+    && (worked(run, now) || run.conclusion === 'cancelled'));
 }
 
 // Whether a ready pull request's next run withholds its complete plan. It
@@ -174,8 +184,10 @@ export function fullPlanRun(jobs = []) {
 // counted.
 export function fullPlanDecision({ runs, jobs, pullRequest, runId, excludeHead, labels, now, budget = BUDGETS.fullPlansPerPullRequest }) {
   if (labels.includes(FULL_CI_LABEL)) return { withheld: false, reason: `the ${FULL_CI_LABEL} label restores the full plan` };
-  const spent = largeRunCandidates(runs, now)
-    .filter((run) => run.id !== runId && run.head_sha !== excludeHead && ofPullRequest(run, pullRequest) && fullPlanRun(jobs.get(run.id)));
+  const spent = fullPlanCandidates(runs, now)
+    .filter((run) => run.id !== runId && run.head_sha !== excludeHead && ofPullRequest(run, pullRequest))
+    .filter((run) => worked(run, now) ? fullPlanRun(jobs.get(run.id))
+      : jobs.get(run.id)?.some((job) => job.name === FULL_PLAN_JOB && job.conclusion === 'success'));
   if (spent.length < budget) return { withheld: false, reason: `${spent.length} of ${budget} full-plan runs used in 24 hours` };
   return { withheld: true, reason: `#${pullRequest.number} already started ${spent.length} full-plan ci runs in 24 hours (budget ${budget})` };
 }

@@ -10,11 +10,12 @@ import YAML from 'yaml';
 import { agenticCatalog } from '../test-utils/agentic-catalog.mjs';
 
 const ci = YAML.parse(await readFile(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8'));
+const builder = YAML.parse(await readFile(new URL('../.github/actions/build-composite/action.yml', import.meta.url), 'utf8')).runs;
 const unpackAction = YAML.parse(await readFile(new URL('../.github/actions/composite-site/action.yml', import.meta.url), 'utf8'));
 const site = ci.jobs['composite-site'];
 const job = ci.jobs['agent-interactions'];
 const agentReady = site.steps.find(step => step.id === 'agent-site');
-const packageSite = site.steps.find(step => step.name === 'Package the built site for the check jobs');
+const packageSite = builder.steps.find(step => step.name === 'Package the built site for the check jobs');
 const verifySite = unpackAction.runs.steps.find(step => step.name === 'Verify and unpack the built site');
 const interact = job.steps.find(step => step.run?.includes('pnpm test:e2e:agent'));
 const catalogE2e = ci.jobs['site-e2e'].steps.find(step => step.run?.includes('pnpm test:e2e:catalog'));
@@ -50,7 +51,8 @@ test('both full-catalog agent targets run in six shards on isolated runners and 
     assert.equal(runInNewContext(job.if.replace('needs.composite-site', 'needs["composite-site"]'), { needs: { 'composite-site': { outputs: { agent_site_ready: ready } } } }), ready === 'true');
   }
   // Interactions test the site every check job tested: the one the build job packaged.
-  const packaged = site.steps.find(step => step.with?.name === 'composite-site-${{ github.sha }}');
+  assert.ok(site.steps.some(step => step.uses === './.github/actions/build-composite'));
+  const packaged = builder.steps.find(step => step.with?.name === 'composite-site-${{ github.sha }}');
   const download = unpackAction.runs.steps.find(step => step.uses?.startsWith('actions/download-artifact@'));
   assert.equal(download.with.name, packaged.with.name);
   assert.equal(packaged.with['if-no-files-found'], 'error');

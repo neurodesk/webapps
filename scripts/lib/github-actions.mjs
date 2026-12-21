@@ -39,12 +39,22 @@ async function paginated(path, jq) {
 const stamp = (time) => new Date(time).toISOString().replace(/\.\d+Z$/, 'Z');
 
 // Workflow runs of `workflow` (file name), newest first, created on or after `since` (YYYY-MM-DD).
-export function listRuns({ workflow = 'ci.yml', since, event, branch, limit = 1000 }) {
+function listRuns({ workflow = 'ci.yml', since, event, branch, limit = 1000 }) {
   const query = new URLSearchParams({ per_page: '100', created: `>=${since}` });
   if (event) query.set('event', event);
   if (branch) query.set('branch', branch);
   return paginated(`repos/${REPOSITORY}/actions/workflows/${workflow}/runs?${query}`, '.workflow_runs[] | @json')
     .then((runs) => runs.slice(0, limit));
+}
+
+// Nightlies, PRs, dispatches and older pushes use ci.yml. New pushes
+// appear only on the reusable workflow's caller, main-ci.yml.
+export async function listCiRuns(options) {
+  const requests = [listRuns(options)];
+  if (!options.event || options.event === 'push') {
+    requests.push(listRuns({ ...options, workflow: 'main-ci.yml', event: 'push' }));
+  }
+  return (await Promise.all(requests)).flat();
 }
 
 // Completed and running runs of every workflow created in [since, until), as
@@ -65,12 +75,14 @@ export async function listAllRuns({ since, until, windowHours = 2 }) {
   return [...runs.values()];
 }
 
-// The `ci` pull request runs of one head branch created at or after `since`,
+// Pull request runs of one branch, restricted to a time window or exact head,
 // in the usage report's shape. Forks share branch names; pullRequestOf tells
 // their runs apart.
-export function listPullRequestRuns({ branch, since }) {
-  const query = new URLSearchParams({ per_page: '100', event: 'pull_request', branch, created: `>=${new Date(since).toISOString().replace(/\.\d+Z$/, 'Z')}` });
-  return paginated(`repos/${REPOSITORY}/actions/workflows/ci.yml/runs?${query}`, `.workflow_runs[] | ${RUN_FIELDS} | @json`);
+export function listPullRequestRuns({ branch, since, workflow = 'ci.yml', head }) {
+  const query = new URLSearchParams({ per_page: '100', event: 'pull_request', branch });
+  if (since) query.set('created', `>=${stamp(since)}`);
+  if (head) query.set('head_sha', head);
+  return paginated(`repos/${REPOSITORY}/actions/workflows/${workflow}/runs?${query}`, `.workflow_runs[] | ${RUN_FIELDS} | @json`);
 }
 
 // The names of a pull request's labels as they are now, not as the event that
@@ -89,17 +101,27 @@ export async function jobScope(runId) {
   }
 }
 
-// The name and conclusion of each job of a run's latest attempt, in pages of 30 (see listJobs).
-export function jobOutcomes(runId) {
-  return paginated(jobsPath(runId), '.jobs[] | {name, conclusion, steps: (if .name == "app-plan" then .steps else null end)} | @json');
+// Stop once the caller has positive evidence. A full plan can have
+// hundreds of jobs, and a partial re-run may put the marker on a later page.
+export async function jobOutcomes(runId, enough) {
+  const jobs = [];
+  for (let page = 1; ; page++) {
+    const fields = '.jobs[] | {name, conclusion, steps: (if .name == "app-plan" or .name == "workspace-contracts" then .steps else null end)} | @json';
+    const out = await gh(['api', `${jobsPath(runId)}&page=${page}`, '--jq', fields]);
+    const batch = out.split('\n').filter(Boolean).map((line) => JSON.parse(line));
+    jobs.push(...batch);
+    if (batch.length < 30 || enough(jobs)) return jobs;
+  }
 }
 
 // The jobs of a run's latest attempt. Pages of 100 jobs can fail with a steady
 // HTTP 502 for some full-catalog runs; pages of 30 do not.
 const jobsPath = (runId, perPage = 30, filter = 'latest') => `repos/${REPOSITORY}/actions/runs/${runId}/jobs?per_page=${perPage}&filter=${filter}`;
 const MEASURE_JOB_FIELDS = '{name, status, conclusion, run_attempt, started_at, completed_at, runner_name, steps: (if .name == "app-plan" then .steps else null end)}';
-export function listJobs(runId) {
-  return paginated(jobsPath(runId), '.jobs[] | @json');
+// Keep matrix names stable across the two workflows for both history reports.
+export async function listCiJobs(runId) {
+  const jobs = await paginated(jobsPath(runId), '.jobs[] | @json');
+  return jobs.map((job) => ({ ...job, name: job.name.replace(/^checks \/ /, '') }));
 }
 
 // A job's plain-text log, or '' once GitHub has expired it.
