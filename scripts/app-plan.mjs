@@ -86,8 +86,10 @@ let fullPlan = false;
 if (process.env.GITHUB_EVENT_NAME === 'pull_request' && !draft && process.env.GITHUB_EVENT_PATH) {
   const draftPlan = createAppPlan(registry, fallbackReason ? [] : changedPaths, graph, manifests, { draft: true });
   const policy = fullPlanPolicy(plan, draftPlan, registry);
+  // A missing diff or graph forces full coverage without a budget check.
+  // Record that work so the next ready plan can count it.
+  fullPlan = plan.allApps || Boolean(policy);
   if (policy) {
-    fullPlan = true;
     try {
       const event = JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH, 'utf8'));
       const decision = await fullPlanBudget({

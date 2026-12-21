@@ -454,18 +454,21 @@ The `app-plan` summary names the missing check. An API error, missing diff
 or failed workspace graph leaves full coverage enabled. Reuse still requires
 the stricter input and trust checks.
 
-Broad plans and plans that add apps beyond the draft selection start the
-`full-plan` marker job. The planner counts the PR's full-plan runs over the
-last 24 hours (`fullPlanDecision` in `scripts/lib/ci-usage.mjs`). A skipped
-marker preserves the ready budget even when a draft ran all unit tests.
-Promotions and cancelled runs count. A cancellation within three minutes counts when the full-plan marker
-already succeeded. Cancelling during planning alone spends no slot.
-A partial plan counts as much as a whole-catalogue one: on
-13 November 2026 one pull request ran its 14 selected apps nine times. Once
+Broad ready plans and plans that add apps beyond the draft selection start
+the `full-plan` marker job. The planner counts the PR's full-plan runs over
+the last 24 hours (`fullPlanDecision` in `scripts/lib/ci-usage.mjs`). A ready
+run that falls back to the whole catalogue still counts. A draft skips the
+marker even when it runs all unit tests.
+
+Promotions and cancelled runs count. A cancellation within three minutes
+counts when the marker already succeeded. Cancelling during planning alone
+spends no slot. A partial plan counts as much as a whole-catalogue one.
+On 13 November 2026 one pull request ran its 14 selected apps nine times. Once
 the runs fill the budget of 2, the next run skips browser and composite
 jobs and fails `full-plan-withheld`. It still runs directly edited apps'
-unit tests unless those alone reach the 90% threshold. The pull request's gated native
-workflows skip at the same commits ([gate](#pull-request-gate-for-shared-path-filters)).
+unit tests unless those alone reach the 90% threshold. The pull request's
+gated native workflows skip at the same commits
+([gate](#pull-request-gate-for-shared-path-filters)).
 The window is rolling rather than the report's UTC day.
 
 To test every app at that head, add the `full-ci` label and use **Re-run all

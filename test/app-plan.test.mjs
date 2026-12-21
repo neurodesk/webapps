@@ -1844,7 +1844,7 @@ if (/\\/pulls\\/\\d+$/.test(path)) {
   const draft = { ci: [ciRun({ ...success, id: 2 })], quality: [ciRun({ ...success, name: 'quality', id: 3 })] };
   const ciProof = { name: 'workspace-contracts', conclusion: 'success', steps: [{ name: `Check draft validation (draft, ${'c'.repeat(40)})`, conclusion: 'success' }] };
   const qualityProof = [...ran(['correctness', 'unused-code', 'dependencies']), { name: 'mutation', conclusion: 'skipped' }];
-  const plan = async (state, args = []) => {
+  const plan = async (state, args = [], { isDraft = false } = {}) => {
     await writeFile(join(root, 'state.json'), JSON.stringify({
       labels: [], runs: [], draft, ...state, jobs: { 2: [ciProof], 3: qualityProof, ...state.jobs },
     }));
@@ -1854,7 +1854,7 @@ if (/\\/pulls\\/\\d+$/.test(path)) {
       encoding: 'utf8',
       env: {
         ...process.env, PATH: `${bin}:${process.env.PATH}`, GH_STUB_STATE: join(root, 'state.json'), GITHUB_OUTPUT: outputFile,
-        GITHUB_EVENT_NAME: 'pull_request', CI_DRAFT: 'false', GITHUB_EVENT_PATH: join(root, 'event.json'), GITHUB_RUN_ID: '1', GITHUB_REPOSITORY: 'neurodesk/webapps',
+        GITHUB_EVENT_NAME: 'pull_request', CI_DRAFT: String(isDraft), GITHUB_EVENT_PATH: join(root, 'event.json'), GITHUB_RUN_ID: '1', GITHUB_REPOSITORY: 'neurodesk/webapps',
       },
     });
     assert.equal(result.status, 0, result.stderr);
@@ -1913,6 +1913,10 @@ test('direct edits to the whole catalogue require draft proof even with identica
   assert.equal(fallback.outputs.withheld, 'false', fallback.stderr);
   assert.equal(fallback.outputs.all_apps, 'true');
   assert.equal(fallback.outputs.has_browser_apps, 'true');
+  assert.equal(fallback.outputs.full_plan, 'true', 'a full ready fallback still spends a budget slot');
+  const draftFallback = await plan(missing, ['--all'], { isDraft: true });
+  assert.equal(draftFallback.outputs.all_apps, 'true');
+  assert.equal(draftFallback.outputs.full_plan, 'false', 'a full draft never spends a ready slot');
 });
 
 test('a ready pull request over its full-plan budget is planned as a draft and marked withheld', async (t) => {
