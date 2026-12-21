@@ -435,7 +435,7 @@ test('explicit assertion diagnostics outrank later failed-test duration summarie
   assert.doesNotMatch(excerpt, /6.8s failed labels/);
 });
 
-test('closeRecoveredNightlyIssue comments and closes an open workflow issue after a clean passing run', async () => {
+test('closeRecoveredNightlyIssue updates the issue body and closes without posting a comment, replacing any prior recovery footer', async () => {
   const passing = {
     ...run, id: 124, run_attempt: 1, conclusion: 'success',
     created_at: '2026-10-16T00:00:00Z', run_started_at: '2026-10-16T00:00:00Z', updated_at: '2026-10-16T00:10:00Z',
@@ -451,12 +451,35 @@ test('closeRecoveredNightlyIssue comments and closes an open workflow issue afte
     await closeRecoveredNightlyIssue({ run: passing, repository: 'owner/repo', defaultBranch: 'main', client }),
     { issue: 8, closed: true },
   );
-  assert.equal(writes(client).length, 2);
-  assert.equal(writes(client)[0].path, '/issues/8/comments');
-  assert.match(writes(client)[0].body.body, /^<!-- nightly-recovery:124:attempt:1 -->/);
-  assert.match(writes(client)[0].body.body, /Run 124, attempt 1/);
-  assert.match(writes(client)[0].body.body, /1 job passed/);
-  assert.deepEqual(writes(client)[1], { path: '/issues/8', method: 'PATCH', body: { state: 'closed', state_reason: 'completed' } });
+  assert.equal(writes(client).length, 1);
+  assert.equal(writes(client)[0].path, '/issues/8');
+  assert.equal(writes(client)[0].method, 'PATCH');
+  assert.equal(writes(client)[0].body.state, 'closed');
+  assert.equal(writes(client)[0].body.state_reason, 'completed');
+  const firstBody = writes(client)[0].body.body;
+  assert.ok(firstBody.startsWith('<!-- nightly-workflow:45 -->\n<!-- nightly-run:123:attempt:2 -->'));
+  assert.match(firstBody, /<!-- nightly-recovery:124:attempt:1 -->/);
+  assert.match(firstBody, /Run 124, attempt 1/);
+  assert.match(firstBody, /1 job passed/);
+
+  // A subsequent recovery replaces the prior recovery section rather than appending indefinitely.
+  const laterPassing = {
+    ...passing, id: 126, created_at: '2026-10-18T00:00:00Z', run_started_at: '2026-10-18T00:00:00Z', updated_at: '2026-10-18T00:10:00Z',
+  };
+  const secondClient = fakeClient({
+    jobs: [{ id: 701, name: 'report', conclusion: 'success' }, { id: 702, name: 'lint', conclusion: 'success' }],
+    issues: [{ number: 8, state: 'open', created_at: '2026-10-15T06:00:00Z', body: firstBody }],
+    comments: [{ body: '<!-- nightly-run:125:attempt:1 -->\n- Updated: 2026-10-17T00:10:00Z.', created_at: '2026-10-17T06:00:00Z' }],
+  });
+  assert.deepEqual(
+    await closeRecoveredNightlyIssue({ run: laterPassing, repository: 'owner/repo', defaultBranch: 'main', client: secondClient }),
+    { issue: 8, closed: true },
+  );
+  assert.equal(writes(secondClient).length, 1);
+  const secondBody = writes(secondClient)[0].body.body;
+  assert.doesNotMatch(secondBody, /<!-- nightly-recovery:124:attempt:1 -->/);
+  assert.match(secondBody, /<!-- nightly-recovery:126:attempt:1 -->/);
+  assert.match(secondBody, /2 jobs passed/);
 });
 
 test('closeRecoveredNightlyIssue skips non-qualifying, stale, partial, all-skipped, and already-recovered runs', async () => {
@@ -492,7 +515,20 @@ test('closeRecoveredNightlyIssue skips non-qualifying, stale, partial, all-skipp
   // All-skipped run with zero passing jobs.
   const allSkipped = fakeClient({ jobs: [{ id: 1, name: 'skipped', conclusion: 'skipped' }], issues: [openIssue] });
   assert.ok((await closeRecoveredNightlyIssue({ run: passing, repository: 'owner/repo', defaultBranch: 'main', client: allSkipped })).skipped);
-  // Already recovered by this passing attempt and subsequently reopened by a human.
+  // Already recovered in the issue body and subsequently reopened by a human.
+  const reopenedBodyClient = fakeClient({
+    jobs: [{ id: 1, name: 'ok', conclusion: 'success' }],
+    issues: [{
+      ...openIssue,
+      body: `${openIssue.body}\n\n<!-- nightly-recovery-section:start -->\n---\n<!-- nightly-recovery:124:attempt:1 -->\n_Last recovered._\n<!-- nightly-recovery-section:end -->`,
+    }],
+  });
+  assert.deepEqual(
+    await closeRecoveredNightlyIssue({ run: passing, repository: 'owner/repo', defaultBranch: 'main', client: reopenedBodyClient }),
+    { duplicate: true, issue: 8 },
+  );
+  assert.deepEqual(writes(reopenedBodyClient), []);
+  // Legacy recovery comment already closed and subsequently reopened by a human.
   const reopenedClient = fakeClient({
     jobs: [{ id: 1, name: 'ok', conclusion: 'success' }],
     issues: [openIssue],
@@ -507,7 +543,7 @@ test('closeRecoveredNightlyIssue skips non-qualifying, stale, partial, all-skipp
     { duplicate: true, issue: 8 },
   );
   assert.deepEqual(writes(reopenedClient), []);
-  // Interrupted close (recovery comment landed, PATCH never completed): retries PATCH without duplicating the comment.
+  // Legacy interrupted close (recovery comment landed before silent closing, PATCH never completed): finishes PATCH without duplicating the comment.
   const interruptedClose = fakeClient({
     jobs: [{ id: 1, name: 'ok', conclusion: 'success' }],
     issues: [openIssue],
@@ -560,5 +596,6 @@ test('closeRecoveredNightlyIssue skips non-qualifying, stale, partial, all-skipp
   assert.equal(preview.dryRun, true);
   assert.equal(preview.closed, true);
   assert.equal(preview.issue, 8);
+  assert.match(preview.body, /<!-- nightly-recovery:124:attempt:1 -->/);
   assert.deepEqual(writes(humanMarker), []);
 });

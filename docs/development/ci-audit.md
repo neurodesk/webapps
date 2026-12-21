@@ -103,8 +103,14 @@ comments on new run attempts and reopens the issue if a later run fails.
 An attempt is reported once, whichever issue of the workflow holds its
 marker, so an overlapping or repeated tick writes nothing. A report reopens a
 closed issue only when the issue was closed before that report; an issue closed
-after its report stays closed. Successful runs do not close issues; this avoids
-a delayed success hiding a newer failure.
+after its report stays closed. When a later clean passing scheduled run
+supersedes every reported failure on an open workflow issue (with no failed,
+cancelled, or newer in-progress attempts), the reporter records the recovery
+marker and summary in the issue body and closes the issue in a single `PATCH`
+without posting a recovery comment. Fix PRs should close scheduled workflow
+failure issues directly (e.g. `Closes #<n>`) rather than leaving them open for
+automatic recovery; if the next scheduled run still fails, the reporter
+automatically comments and reopens the issue.
 
 Reports include failed steps, bounded log excerpts, artifact links, the commit
 and a rerun command. Cancelled nightlies report incomplete coverage. Superseded
