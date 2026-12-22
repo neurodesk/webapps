@@ -288,7 +288,7 @@
           },
           {
             "role": "mask",
-            "encoding": "label-map",
+            "encoding": "intensity-image",
             "seriesDescription": "DWI Correct mask",
             "imageType": "DERIVED\\PRIMARY\\OTHER\\BRAIN_MASK",
             "derivationDescription": "Derived from MindGrab CPU brain extraction on mean b0",
