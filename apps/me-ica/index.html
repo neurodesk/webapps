@@ -31,7 +31,7 @@
         <div class="nd-section-content">
           <div class="nd-field">
             <label for="tree">Decision tree
-              <span class="nd-info-icon" tabindex="0" aria-label="About the decision tree">i<span class="nd-info-tooltip">tedana_orig is tedana's default. meica follows ME-ICA v2.5; minimal is simpler and more conservative. The regressor trees also reject components that fit a confounds TSV: the motion trees read fMRIPrep's trans_* and rot_* columns, tedana's demo trees expect Mot_*, csf and signal_* columns.</span></span>
+              <span class="nd-info-icon" tabindex="0" aria-label="About the decision tree">i<span class="nd-info-tooltip">tedana_orig is tedana's default. meica follows ME-ICA v2.5; minimal is simpler and more conservative. The regressor trees also reject components that fit a confounds TSV: motion_aroma and motion_f read fMRIPrep trans_* and rot_* columns (which Motion correction &amp; brain mask generates automatically), and tedana's demo trees expect Mot_*, csf and signal_* columns.</span></span>
             </label>
             <select id="tree">
               <option value="tedana_orig">tedana_orig</option>
@@ -46,9 +46,32 @@
               </optgroup>
             </select>
           </div>
+          <label class="nd-check">
+            <input id="moco" type="checkbox" />
+            Motion correction &amp; brain mask
+            <span class="nd-info-icon" tabindex="0" aria-label="About motion correction and brain mask">i<span class="nd-info-tooltip">Runs niimath motion correction on echo 1 (applied to all echoes), MindGrab brain masking, dummy-scan detection and fMRIPrep motion confounds for regressor trees.</span></span>
+          </label>
           <details class="nd-sidebar-section" id="advancedSettings">
             <summary class="nd-section-title">Advanced settings</summary>
             <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="dummyScans">Dummy scans
+                  <span class="nd-info-icon" tabindex="0" aria-label="About dummy scans">i<span class="nd-info-tooltip">Initial non-steady-state volumes to drop before ICA (tedana --dummy-scans). Leave at 0 with motion correction enabled to detect automatically.</span></span>
+                </label>
+                <input id="dummyScans" type="number" min="0" step="1" value="0" />
+              </div>
+              <div class="nd-field">
+                <label for="maskInput">Brain mask <small>optional</small>
+                  <span class="nd-info-icon" tabindex="0" aria-label="About the brain mask">i<span class="nd-info-tooltip">Optional 3D mask on the echoes' grid (tedana --mask). Voxels above 0 replace tedana's EPI mask or MindGrab's brain mask.</span></span>
+                </label>
+                <label class="nd-file" id="maskDrop">
+                  <input id="maskInput" type="file" data-neurodesk-input="mask" aria-label="Choose an optional 3D brain mask NIfTI file" />
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                  <span>Choose a 3D brain mask (.nii / .nii.gz)</span>
+                </label>
+                <p id="maskInfo" class="nd-file-info" hidden></p>
+                <button id="clearMaskButton" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear mask</button>
+              </div>
               <div class="nd-field">
                 <label for="tedpca">PCA dimension
                   <span class="nd-info-icon" tabindex="0" aria-label="About the PCA dimension">i<span class="nd-info-tooltip">Moving-average PCA criterion (Li et al. 2007): AIC keeps the most components, MDL the fewest.</span></span>
@@ -108,8 +131,8 @@
     </footer>
 
     <template id="aboutContent">
-      <p>ME-ICA separates BOLD signal from noise in multi-echo fMRI. Signal that scales with echo time (T2*) is kept; components whose amplitude does not depend on echo time (head motion, physiology, scanner drift) are removed. This app runs <a href="https://github.com/ME-ICA/tedana">tedana</a>'s default workflow, ported to Rust and WebAssembly: an EPI brain mask, an adaptive mask of good echoes, a log-linear T2*/S0 fit, T2*-weighted optimal combination, moving-average PCA, FastICA, kappa/rho metrics and a decision tree. On the example its outputs match tedana e07066c file for file.</p>
-      <p>Inputs are the echoes of one run, motion corrected but not otherwise processed, with their BIDS sidecars or typed echo times, plus a confounds TSV (tedana's <code>--external</code>) for the regressor trees. Outputs use tedana's BIDS names; the denoised series is <code>desc-denoised_bold</code>. tedana's HTML report and figures are not produced, and options that select other tedana code (curve fitting, robustICA, masks) are not available.</p>
+      <p>ME-ICA separates BOLD signal from noise in multi-echo fMRI. Signal that scales with echo time (T2*) is kept; components whose amplitude does not depend on echo time (head motion, physiology, scanner drift) are removed. This app runs <a href="https://github.com/ME-ICA/tedana">tedana</a>'s default workflow, ported to Rust and WebAssembly (<a href="https://github.com/niivue/meica-rs">meica-rs</a>): an EPI or external brain mask, an adaptive mask of good echoes, a log-linear T2*/S0 fit, T2*-weighted optimal combination, moving-average PCA, FastICA, kappa/rho metrics and a decision tree. On the examples its outputs match tedana e07066c file for file.</p>
+      <p>Inputs are the echoes of one run, with their BIDS sidecars or typed echo times, plus an optional brain mask, dummy-scan count and confounds TSV (tedana's <code>--external</code>) for the regressor trees. For raw echoes, enabling <strong>Motion correction &amp; brain mask</strong> runs <code>niimath</code> rigid-body motion correction (estimated on echo 1 and applied to every echo in one interpolation), detects non-steady-state dummy scans, masks the BOLD reference with MindGrab (unless a mask is supplied), and writes fMRIPrep-named motion confounds (<code>desc-mocoConfounds_timeseries.tsv</code>) for the motion regressor trees. Outputs use tedana's BIDS names; the denoised series is <code>desc-denoised_bold</code>.</p>
     </template>
     <template id="privacyContent"><p>Images are processed locally in this browser and are never uploaded.</p></template>
 

@@ -12,8 +12,12 @@
     "lint": "node ../../scripts/lint.mjs --workspace"
   },
   "dependencies": {
+    "@brainchop/core": "1.0.0",
+    "@neurodesk/pipeline-drivers": "workspace:*",
+    "@neurodesk/runtime-support": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
-    "@niivue/meica": "0.1.20261018",
+    "@niivue/meica": "0.1.20261021",
+    "@niivue/niimath": "1.4.20261016",
     "@niivue/niivue": "1.0.0-rc.300"
   },
   "devDependencies": {

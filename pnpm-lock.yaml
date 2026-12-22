@@ -2874,12 +2874,24 @@ importers:
 
   apps/me-ica:
     dependencies:
+      '@brainchop/core':
+        specifier: 1.0.0
+        version: 1.0.0
+      '@neurodesk/pipeline-drivers':
+        specifier: workspace:*
+        version: link:../../packages/pipeline-drivers
+      '@neurodesk/runtime-support':
+        specifier: workspace:*
+        version: link:../../packages/runtime-support
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../../packages/components
       '@niivue/meica':
-        specifier: 0.1.20261018
-        version: 0.1.20261018
+        specifier: 0.1.20261021
+        version: 0.1.20261021
+      '@niivue/niimath':
+        specifier: 1.4.20261016
+        version: 1.4.20261016
       '@niivue/niivue':
         specifier: 1.0.0-rc.300
         version: 1.0.0-rc.300(@webgpu/types@0.1.71)
@@ -9037,10 +9049,6 @@ packages:
 
   '@niivue/geotiff-rs@3.1.0-rc.2':
     resolution: {integrity: sha512-DTgLPtoTHQK522ddNg/LSHYYc17qd77UoJQa6Eq4tpPQvXf5vmS2qITwuLJyhS+4b6xXeEuxrAKn9tofilCffA==}
-
-  '@niivue/meica@0.1.20261018':
-    resolution: {integrity: sha512-DMaKBQNeT/XJ4rkbUJfCZ5QBeQHEL5xnHeytPeNf2cotZsnb+fhDoUvp3Gqrm7jzYstyWq8atIs4kDf8daq3hw==}
-    engines: {node: '>=22'}
 
   '@niivue/meica@0.1.20261021':
     resolution: {integrity: sha512-aBznyCHh81ULmA2D5JeF8zANaxcCVb3ayiK0iYYzSV7FRufwU/Fmk5Lj8Nej6zNZn5Xj1/Eh4gQnDcbpntJcGA==}
@@ -18368,8 +18376,6 @@ snapshots:
       web-worker: 1.5.0
       xml-utils: 1.10.2
       zstddec: 0.2.0
-
-  '@niivue/meica@0.1.20261018': {}
 
   '@niivue/meica@0.1.20261021': {}
 

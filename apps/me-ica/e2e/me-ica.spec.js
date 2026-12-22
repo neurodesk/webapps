@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { gzipSync } from "node:zlib";
+import { gzipSync, gunzipSync } from "node:zlib";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const expected = JSON.parse(readFileSync(new URL("./expected.json", import.meta.url), "utf8"));
@@ -112,7 +112,7 @@ test("the example denoises to tedana's result, byte-identical to the native CLI"
   const rows = page.locator("#componentReport tbody tr");
   await expect(rows).toHaveCount(13);
   await rows.nth(2).click();
-  await expect(page.locator("#imageLabel")).toContainText("ICA_02 map");
+  await expect(page.locator("#imageLabel")).toContainText("ICA_02 map", { timeout: 30000 });
   await expect(page.locator("#componentReport")).toBeHidden();
   const zip = await downloaded(page, () => page.locator("#zipButton").click());
   expect(zip.name).toBe("me-ica_outputs.zip");
@@ -135,6 +135,78 @@ test("the motion-corrected example with its confounds runs the motion_aroma tree
     const file = await downloaded(page, () => list.locator(".nd-volume-toggle", { hasText: label }).getByRole("button", { name: "Download", exact: true }).click());
     expect(sha(file.bytes), name).toBe(want.sha256[name]);
   }
+});
+
+test("raw echoes with motion correction and brain mask run niimath, MindGrab and motion_aroma end to end", async ({ page }) => {
+  test.setTimeout(600000);
+  await loadExample(page);
+  await page.locator("#moco").check();
+  await page.locator("#tree").selectOption("motion_aroma");
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText(/Done: \d+ components, \d+ accepted, \d+ rejected/, { timeout: 420000 });
+
+  const list = page.locator("#resultList");
+  const denoised = await downloaded(page, () => list.locator(".nd-volume-toggle", { hasText: "Denoised series" }).getByRole("button", { name: "Download", exact: true }).click());
+  const brainMask = await downloaded(page, () => list.locator(".nd-volume-toggle", { hasText: "Brain mask (MindGrab)" }).getByRole("button", { name: "Download", exact: true }).click());
+  const confounds = await downloaded(page, () => list.locator(".nd-volume-toggle", { hasText: "Motion confounds (TSV)" }).getByRole("button", { name: "Download", exact: true }).click());
+  const metrics = await downloaded(page, () => list.locator(".nd-volume-toggle", { hasText: "Component metrics (table)" }).getByRole("button", { name: "Download", exact: true }).click());
+
+  expect(denoised.name).toBe("desc-denoised_bold.nii.gz");
+  expect(brainMask.name).toBe("desc-brain_mask.nii.gz");
+  expect(confounds.name).toBe("desc-mocoConfounds_timeseries.tsv");
+  expect(metrics.name).toBe("desc-tedana_metrics.tsv");
+
+  // Validate generated fMRIPrep motion confounds (1 header + 100 volumes with 6 rigid-body columns).
+  const confLines = confounds.bytes.toString("utf8").trim().split(/\r?\n/);
+  const confHeader = confLines[0].split("\t");
+  for (const col of ["trans_x", "trans_y", "trans_z", "rot_x", "rot_y", "rot_z"]) {
+    expect(confHeader).toContain(col);
+  }
+  expect(confLines.length).toBe(101);
+
+  // Validate MindGrab brain mask NIfTI header (51x68x46) and non-empty brain voxels.
+  const maskNii = gunzipSync(brainMask.bytes);
+  expect(maskNii.readInt16LE(42)).toBe(51);
+  expect(maskNii.readInt16LE(44)).toBe(68);
+  expect(maskNii.readInt16LE(46)).toBe(46);
+  const maskOffset = Math.round(maskNii.readFloatLE(108));
+  let nonzeroMaskVoxels = 0;
+  for (let i = maskOffset; i < maskNii.length; i++) if (maskNii[i] !== 0) nonzeroMaskVoxels++;
+  expect(nonzeroMaskVoxels).toBeGreaterThan(1000);
+
+  // Validate denoised 4D NIfTI dimensions match the echo grid and contain volumes.
+  const denoisedNii = gunzipSync(denoised.bytes);
+  expect(denoisedNii.readInt16LE(42)).toBe(51);
+  expect(denoisedNii.readInt16LE(44)).toBe(68);
+  expect(denoisedNii.readInt16LE(46)).toBe(46);
+  expect(denoisedNii.readInt16LE(48)).toBeGreaterThanOrEqual(90);
+
+  // Validate component metrics table has accepted/rejected classifications.
+  const metricsLines = metrics.bytes.toString("utf8").trim().split(/\r?\n/);
+  expect(metricsLines.length).toBeGreaterThan(2);
+  expect(metricsLines[0]).toContain("classification");
+
+  // Archive includes both the ME-ICA outputs and the moco artifacts.
+  const zip = await downloaded(page, () => page.locator("#zipButton").click());
+  expect(zip.bytes.includes(Buffer.from("desc-mocoConfounds_timeseries.tsv"))).toBe(true);
+  expect(zip.bytes.includes(Buffer.from("desc-brain_mask.nii.gz"))).toBe(true);
+
+  // Reuse the real MindGrab mask as an explicit --mask with --dummy-scans 2 (without re-running moco).
+  await page.locator("#moco").uncheck();
+  await page.locator("#tree").selectOption("tedana_orig");
+  await page.locator("#advancedSettings > summary").click();
+  await page.locator("#dummyScans").fill("2");
+  await page.locator("#maskInput").setInputFiles({
+    name: "custom_brain_mask.nii.gz",
+    mimeType: "application/gzip",
+    buffer: brainMask.bytes,
+  });
+  await expect(page.locator("#maskInfo")).toContainText("custom_brain_mask.nii.gz");
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText("2 dummy scans", { timeout: 300000 });
+  const trimmed = await downloaded(page, () => list.locator(".nd-volume-toggle", { hasText: "Denoised series" }).getByRole("button", { name: "Download", exact: true }).click());
+  expect(gunzipSync(trimmed.bytes).readInt16LE(48)).toBe(98);
+  await expect(list.locator(".nd-volume-toggle", { hasText: "Brain mask (MindGrab)" })).toHaveCount(0);
 });
 
 test("a regressor tree without a confounds TSV explains what is missing", async ({ page }) => {

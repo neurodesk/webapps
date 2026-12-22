@@ -6,8 +6,12 @@ Source (see CORRESPONDING-SOURCE.txt for exact build commit, pinned @niivue/meic
 - Rust/WebAssembly engine (@niivue/meica): https://github.com/niivue/meica-rs
 
 The @niivue/meica WebAssembly module is loaded as a separate runtime asset so
-recipients can rebuild or replace it independently from its source. Bundled
-third-party notices (including @niivue/niivue) are staged under licenses/.
+recipients can rebuild or replace it independently from its source. Optional
+motion correction and brain masking load @niivue/niimath (BSD-2-Clause AND
+Apache-2.0) and @brainchop/core (MIT) as separate runtime assets via
+@neurodesk/pipeline-drivers (Apache-2.0) and @neurodesk/runtime-support (MIT).
+Bundled third-party notices (including @niivue/niivue, @niivue/niimath, and
+@brainchop/core) are staged under licenses/.
 
 Upstream @niivue/meica notice (retained verbatim):
 

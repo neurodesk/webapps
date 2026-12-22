@@ -1397,13 +1397,13 @@ apps:
     title: ME-ICA
     description: Multi-echo fMRI denoising with tedana's ME-ICA.
     categories: [preprocessing, functional-imaging]
-    keywords: [multi-echo, fMRI, denoising, ICA, tedana, T2*, BOLD]
+    keywords: [multi-echo, fMRI, denoising, ICA, tedana, T2*, BOLD, motion correction, brain masking, niimath, MindGrab]
     anatomy: [brain]
     modalities: [mri]
     inputs: [nifti]
-    hardware: cpu
+    hardware: webgpu-optional
     legacy_domain: null
-    runtime: vite-wasm
+    runtime: vite-webgpu
     model_manifest: null
     asset_manifest_schema: null
     source: neurodesk/webapps@local

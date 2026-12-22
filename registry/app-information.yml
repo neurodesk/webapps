@@ -2139,9 +2139,11 @@ apps:
 
   me-ica:
     about:
-      - ME-ICA denoises multi-echo fMRI locally in the browser with tedana's default workflow (optimal combination, moving-average PCA, FastICA and a TE-dependence decision tree), ported to Rust and WebAssembly. Its outputs match tedana's on the example file for file.
+      - ME-ICA denoises multi-echo fMRI locally in the browser with tedana's default workflow (optimal combination, moving-average PCA, FastICA and a TE-dependence decision tree), ported to Rust and WebAssembly, with optional niimath motion correction and MindGrab brain masking. Its outputs match tedana's on the examples file for file.
     packages:
       - { name: meica-rs (Rust → WebAssembly), url: https://github.com/niivue/meica-rs, role: port of tedana and mapca }
+      - { name: niimath, url: https://github.com/rordenlab/niimath, role: motion correction, BOLD reference, dummy-scan detection and confounds }
+      - { name: MindGrab, url: https://github.com/neuroneural/brainchop, role: brain masking on the BOLD reference }
       - { name: NiiVue, url: https://github.com/niivue/niivue, role: image viewer }
     citations:
       - group: Multi-echo denoising
@@ -2174,6 +2176,16 @@ apps:
         title: FastICA
         reference: "Hyvärinen A. Fast and robust fixed-point algorithms for independent component analysis. IEEE Transactions on Neural Networks. 1999;10(3):626–634."
         doi: 10.1109/72.761722
+      - group: Preprocessing
+        title: niimath
+        reference: "Rorden C, Webster M, Drake C, et al. niimath and fslmaths: replication as a method to enhance popular neuroimaging tools. Aperture Neuro. 2024;4."
+        doi: 10.52294/001c.94384
+        code: https://github.com/rordenlab/niimath
+      - group: Preprocessing
+        title: MindGrab
+        reference: "Fani A, Doan M, Le I, et al. MindGrab: a spectrally-motivated architecture for accessible deep learning in neuroimaging. NeuroImage. 2026;338:122074."
+        doi: 10.1016/j.neuroimage.2026.122074
+        code: https://github.com/neuroneural/brainchop
       - group: Visualization
         title: NiiVue
         reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
