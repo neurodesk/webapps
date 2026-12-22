@@ -356,7 +356,7 @@ export function pilot(read, findings=()=>[]) {
   target.oninput = refresh;
   measures.forEach(m=>m.el.oninput=refresh);
   const panel = disclose(
-      'Lecture theatre pilot',
+      'Venue checklist',
       note(
         'Enter the expected headcount. Tick only checks observed on the actual devices. No names or room keys are recorded.',
       ),

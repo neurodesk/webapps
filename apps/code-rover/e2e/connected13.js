@@ -94,7 +94,6 @@ test('Staged Week 8 rehearsal · projector, timer, paused cue, reload and isolat
   p.on('pageerror', (e) => errors.push(e.message));
   await p.goto('./?today=home');
   await lecturerTools(p);
-  await p.click('#teachRehearse');
   await p.click('#venuePilot > summary');
   const [screen] = await Promise.all([p.context().waitForEvent('page'), p.click('#startRehearsal')]);
   try {

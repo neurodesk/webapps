@@ -34,10 +34,9 @@ const accept = () => host.once('dialog', (d) => d.accept());
 const next = () => click(host, 'sealCampaign');
 try {
   await lecturerTools(host);
-  await host.click('#teachPrepare');
   await host.click('#teachTemplates > summary');
   await select(host, 'lectureWeek', 8);
-  accept();
+  await host.getByText('Preview another activity', { exact: true }).click();
   await click(host, 'rescuePlan');
   await click(host, 'runPlan');
   await see(host, 'campaignStage', 'Predict and vote');

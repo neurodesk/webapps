@@ -1,32 +1,29 @@
 import { lecturerTools } from './course-navigation.js';
-import {progressKey} from '../src/save-keys.js';
+import {progressKey, semesterKey} from '../src/save-keys.js';
 import { test, expect } from '@playwright/test';
 import { writing } from '../src/study-bank.js';
 import { route } from '../src/autopilot.js';
 import { diagnostic } from '../src/voyage-data.js';
 const click = (p, id) => p.locator('#' + id).click();
 const choose = (p, mode) => p.locator('#todayMode').selectOption(mode);
-test('All 14 plans, editing and restoring the suggested activities', async ({ page: p }) => {
+test('All 14 weekly activity previews are read-only and leave the standard lectures intact', async ({ page: p }) => {
+  test.setTimeout(60000);
   await p.goto('./?week=8');
   await lecturerTools(p);
-  await p.click('#teachPrepare');
+  await p.click('#teachTemplates > summary');
   for (let w = 1; w <= 14; w++) {
-    await p.locator('#lectureWeek').selectOption(String(w));
-    await expect(p.locator('#step0')).toHaveValue('brief');
-    await p.click('#teachReset > summary');
-    await p.click('#resetLecture');
-    await expect
-      .poll(() => p.locator('select[id^=step]').evaluateAll((list) => list.map((el) => el.value)))
-      .toEqual(route(w));
+    await p.selectOption('#lectureWeek', String(w));
+    await expect(p.locator('#presentFifty')).toBeVisible();
+    await expect(p.locator('#teachStep0')).toContainText('Explain');
+    await p.getByText('Preview another activity', { exact: true }).click();
+    await p.click('#weeklyRoute');
+    await expect(p.locator('#presentSaved')).toContainText('Weekly activities');
+    await expect(p.locator('button[id^=teachStep]')).toHaveCount(route(w).length);
+    await expect(p.locator('#teachStep0')).toContainText('Pre-lecture');
   }
-  await p.locator('#step0').selectOption('defence');
-  await p.locator('#lectureWeek').selectOption('7');
-  await p.locator('#lectureWeek').selectOption('14');
-  await expect(p.locator('#step0')).toHaveValue('defence');
-  p.once('dialog', (d) => d.accept());
-  await p.click('#teachReset > summary');
-  await click(p, 'resetLecture');
-  await expect(p.locator('#step0')).toHaveValue('diagnose');
+  await p.click('#backToWeekly');
+  await expect(p.locator('#teachStep0')).toContainText('Explain');
+  expect(await p.evaluate(k => localStorage.getItem(k), semesterKey)).toBeNull();
 });
 test('Device check, three explanation views, countdown and four levels of paper practice', async ({ page: p }) => {
   test.setTimeout(135000);

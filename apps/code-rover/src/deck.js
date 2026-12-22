@@ -47,7 +47,12 @@ export function pilotPresentation() {
     ],
   };
 }
-export const editableStep = (id) => ['brief', 'opinion', 'demo'].includes(id);
+// Older semester backups can contain unfinished slides or polls. Never open a room on one.
+export function incomplete(plan) {
+  return plan.steps.findIndex(
+    (id, i) => ['brief', 'opinion'].includes(id) && !readyPage(id, plan.pages?.[i] ?? starterPage(id)),
+  );
+}
 const plain = (x, limit) =>
   typeof x === 'string' && x.length <= limit && !/[\p{Cc}\p{Cf}]/u.test(x.replace(/[\n\t]/g, ''));
 export function validPage(id, page) {

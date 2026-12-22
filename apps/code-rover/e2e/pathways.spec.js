@@ -122,26 +122,26 @@ test('semester plans merge rollback changes only once and keep later edits', asy
   const edit = async (value) => {
     await page.goto('./?today=home');
     await lecturerTools(page);
-    await page.click('#teachPrepare');
-    await page.locator('#step0').selectOption(value);
+    await page.click('#teachSchedule > summary');
+    await page.locator('#lectureDiscipline').selectOption(value);
     return page.evaluate((key) => JSON.parse(localStorage.getItem(key)), v6);
   };
   await page.goto('./?today=home');
   await page.evaluate(([key, term]) => localStorage.setItem(key, JSON.stringify(term)), [v5, old]);
-  expect((await edit('cpuRelay')).plans[1].steps[0]).toBe('cpuRelay');
+  expect((await edit('2')).plans[1]).toEqual({ ...old.plans[1], discipline: 2 });
   old.goal = 12;
   old.plans[3] = { steps: ['race'], discipline: 1, when: '' };
   old.records['1800000000000'] = { units: [3, ...Array(13).fill(0)], lessons: [] };
   await page.evaluate(([key, term]) => localStorage.setItem(key, JSON.stringify(term)), [v5, old]);
   await page.reload();
   await lecturerTools(page);
-  await page.click('#teachPrepare');
-  await expect(page.locator('#step0')).toHaveValue('cpuRelay');
+  await page.click('#teachSchedule > summary');
+  await expect(page.locator('#lectureDiscipline')).toHaveValue('2');
   await expect(page.locator('#classTarget')).toHaveValue('12');
-  const merged = await edit('pulse');
+  const merged = await edit('3');
   expect(merged.plans[3].steps[0]).toBe('race');
   expect(merged.records['1800000000000'].units[0]).toBe(3);
-  expect(merged.plans[1].steps[0]).toBe('pulse');
+  expect(merged.plans[1]).toEqual({ ...old.plans[1], discipline: 3 });
   expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)), v5)).toEqual(old);
   // A new semester must not revive an earlier rollback copy on the next edit.
   await page.evaluate(term => {
@@ -154,8 +154,9 @@ test('semester plans merge rollback changes only once and keep later edits', asy
   await page.click('#confirmTerm');
   await expect(page.locator('#confirmTerm')).toHaveCount(0);
   expect(await page.evaluate(() => Object.keys(localStorage).filter(k => /^engg1001:semester:(9|10|11)(:|$)/.test(k)))).toEqual([]);
-  const fresh = await edit('mayday');
+  const fresh = await edit('4');
   expect(fresh.records).toEqual({});
   expect(fresh.plans[3]).toBeUndefined();
-  expect(fresh.plans[1].steps[0]).toBe('mayday');
+  expect(fresh.plans[1].discipline).toBe(4);
+  expect(fresh.plans[1].steps[0]).toBe('brief');
 });

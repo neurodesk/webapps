@@ -81,7 +81,7 @@ export function trendPanel(records, plan) {
         node('strong', 'Next tutorial · latest observation for each task'),
         note(targets.map((t) => 'W' + t.week + ' · ' + t.label).join(' / ')),
         tutorialTools(rows, 'termNext'),
-        action('setFollowUp', 'Build a follow-up presentation for Week ' + targets[0].week, () =>
+        action('setFollowUp', 'Preview a follow-up for Week ' + targets[0].week, () =>
           plan(targets[0])
         )
       )

@@ -1,4 +1,4 @@
-import { lecturerTools } from './course-navigation.js';
+import { earlierLecture } from './course-navigation.js';
 import { crossingTask } from '../src/crossing.js';
 import { test, expect } from '@playwright/test';
 import { previousProgress, progressKey, semesterKey } from '../src/save-keys.js';
@@ -66,7 +66,7 @@ test('array transcriptions can rely on the NumPy import printed on the paper', a
   }
 });
 
-test('present an edited deck, collect a private ballot and send a Python example only on launch', async ({
+test('present an earlier saved lecture, collect a private ballot and send a Python example only on launch', async ({
   page: p,
   browser,
 }) => {
@@ -74,24 +74,16 @@ test('present an edited deck, collect a private ballot and send a Python example
   const issues = [];
   p.on('pageerror', (e) => issues.push(e.message));
   await p.goto('./?week=8');
-  await lecturerTools(p);
-  await p.click('#teachPrepare');
-  await p.selectOption('#lectureWeek', '8');
-  const steps = ['brief', 'opinion', 'demo', 'cascade'];
-  for (const [i, id] of steps.entries()) await p.selectOption('#step' + i, id);
-  await p.fill('#deckText0-0', 'A pump goes offline. What happens first?');
-  await p.fill('#deckText1-0', 'Which service needs backup power?');
-  await p.fill('#deckText1-1', 'Cooling');
-  const demo = p.locator('#deckText2-0');
-  if (!(await demo.isVisible())) await demo.locator('..').locator('summary').click();
-  await demo.fill('print(793142)');
-  expect(await p.evaluate((k) => JSON.parse(localStorage.getItem(k)).plans[8].pages[2], semesterKey)).toBe(
-    'print(793142)'
-  );
-  await p.locator('summary').filter({ hasText: 'Interactive presentation builder' }).click();
-  await p.click('#previewDeck');
+  await earlierLecture(p, 8, {
+    steps: ['brief', 'opinion', 'demo', 'cascade'],
+    pages: ['A pump goes offline. What happens first?',
+      ['Which service needs backup power?', 'Cooling', 'Water', 'Radio'], 'print(793142)', null],
+  });
+  await expect(p.locator('#teachPreview')).toContainText('A pump goes offline');
+  await expect(p.locator('#deckText0-0, #playDeck')).toHaveCount(0);
+  expect(await p.evaluate((k) => JSON.parse(localStorage.getItem(k)).plans[8].pages[2], semesterKey)).toBe('print(793142)');
   const projected = p.context().waitForEvent('page');
-  await p.click('#playDeck');
+  await p.click('#presentSaved');
   const display = await projected;
   const student = await browser.newPage({ serviceWorkers: 'block' });
   try {

@@ -923,6 +923,10 @@ dialog.nd-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
      page scroll on phones and keep the stop action within reach. */
   .nd-imaging-workspace:has(.nd-viewer-canvas-wrapper > .nd-report-flow) { grid-template-rows: auto auto auto auto; height: auto; overflow: visible; }
   .nd-imaging-workspace:has(.nd-viewer-canvas-wrapper > .nd-report-flow) .nd-imaging-status { position: sticky; bottom: 0; z-index: 10; }
+  /* In a short reading view give spare height to the viewer, keeping the header and footer compact. */
+  .nd-imaging-workspace:has(.nd-reading-toolbar[hidden]):has(.nd-viewer-canvas-wrapper > .nd-report-flow) {
+    grid-template-rows: auto auto 1fr auto;
+  }
   .nd-viewer-canvas-wrapper:has(> .nd-report-flow) { flex: none; }
   .nd-viewer-report.nd-report-flow { position: relative; overflow: visible; }
 

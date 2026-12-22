@@ -229,6 +229,8 @@ function view(id) {
   for (const name of views) $(name).hidden = id !== name;
   more.open = false;
   toolbar.hidden = id === 'tutor';
+  log.hidden = id === 'tutor';
+  $('engine').parentElement.hidden = id === 'tutor';
   const tab = { mission:'mission', study:'mission', map:'mission', live:'live', paper:'paper' };
   toolbar.setActive(id === 'today' ? launch.destination() : tab[id]);
   staff.setAttribute('aria-pressed', String(id === 'tutor'));

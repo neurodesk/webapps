@@ -110,7 +110,7 @@ try {
   const [display] = await Promise.all([host.context().waitForEvent('page'), host.click('#openDisplay')]);
   display.on('pageerror', (e) => errors.push(e.message));
   await host.click('#deskLabel');
-  await host.locator('summary').filter({ hasText: 'Lecture theatre pilot' }).click();
+  await host.locator('summary').filter({ hasText: 'Venue checklist' }).click();
   await host.click('#pilotNext');
   assert(await host.evaluate(() => document.activeElement.type === 'checkbox'));
   await host.keyboard.press('Space');
@@ -120,7 +120,7 @@ try {
   assert(
     report.includes('Venue rehearsal pending') && report.includes('[ ]') && !report.includes('PRIVATE_LAB'),
   );
-  await host.locator('summary').filter({ hasText: 'Lecture theatre pilot' }).click();
+  await host.locator('summary').filter({ hasText: 'Venue checklist' }).click();
   await host.click('#campaignSetup summary');
   await host.selectOption('#liveWeek', '8');
   for (const kind of ['operations', 'proveLab', 'tribunal', 'allSystems']) {

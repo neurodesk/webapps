@@ -22,7 +22,7 @@ import { moveSlide, presenterBar, presenterLink, presentHere } from './presenter
 import { slideKeys, slideSwipes } from './slide-navigation.js';
 import { fieldwork } from './fieldwork.js';
 import { traceCard } from './study-bank.js';
-import { $, action, node, group, box, status, codeBlock, note, field } from './study-tools.js';
+import { $, action, node, group, box, status, codeBlock, note } from './study-tools.js';
 
 export const slides = [
   ['intro', 'Objective'], ['example', 'Trace together'], ['check', 'First check'],
@@ -188,7 +188,19 @@ export function projectorPage(fragment) {
   document.body.replaceChildren(screen);
   document.title = 'ENGG1001 · Classroom display';
   let city,cityInfo,expiry, previous, step, frame, game, headerText, publicNotes, voyage, replay, wide=false;
-  let joinImage, joinRoom, magnification=100;
+  let joinImage, joinRoom;
+  const fullScreen = action('fullScreen', 'Full screen', async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    } catch {
+      fullScreen.textContent = 'Full screen unavailable';
+    }
+  });
+  fullScreen.hidden = !document.fullscreenEnabled;
+  document.addEventListener('fullscreenchange', () => {
+    fullScreen.textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
+  });
   function blank() {
     presenter?.update(null);
     voyage=null;
@@ -286,7 +298,7 @@ export function projectorPage(fragment) {
       tools.append(node('summary', 'Display options'));
       header.append(tools);
     }
-    tools.append(action('fullScreen', 'Full screen', () => {if(document.fullscreenElement)document.exitFullscreen?.();else document.documentElement.requestFullscreen?.().catch(()=>{});}));
+    const focusId = document.activeElement?.id;
     const grid = node('div', '', 'rover-grid');
     const body = node('div', '', 'rover-stack');
     const join = box(joinImage, node('strong', location.host + ' → Join class'), node('strong', s.room, 'rover-title'));
@@ -295,18 +307,16 @@ export function projectorPage(fragment) {
       root.className=wide?(illustrated?'rover-block':'nd-report-presentation rover-block'):'rover-lab rover-block';
       body.classList.toggle('nd-report-presentation',wide);
       grid.className=wide?'rover-stack':'rover-grid';
-      mode.textContent=wide?'Show join code':'Presentation mode';
-      mode.setAttribute('aria-pressed',String(wide));
+      toggleQR.textContent = wide ? 'Show QR code' : 'Hide QR code';
+      toggleQR.setAttribute('aria-expanded', String(!wide));
     };
-    const mode=action('bigStage','Presentation mode',()=>{wide=!wide;applyWide()});
-    tools.append(mode,action('cinema','Lecture theatre',()=>{
-      wide=true;applyWide();
-      document.documentElement.requestFullscreen?.().catch(()=>{});
-    }));
-    // Scale only the public content. The join code and reset control stay within reach.
-    const resize=percent=>{magnification=Number(percent);body.style.zoom=magnification/100};
-    tools.append(field('displaySize','Display size',[100,125,150,175].map(n=>[n,n+'%']),magnification,resize));
-    resize(magnification);
+    join.id = 'joinPanel';
+    const toggleQR = action('bigStage', '', () => {
+      wide = !wide;
+      applyWide();
+    });
+    toggleQR.setAttribute('aria-controls', join.id);
+    tools.append(group(fullScreen, toggleQR));
     grid.append(body, join);
     applyWide();
     if(s.hold)body.append(s.prediction?predictionPanel(s.prediction):pausedActivity(s.hold));
@@ -340,8 +350,7 @@ export function projectorPage(fragment) {
     publicNotes=node('div','','rover-stack');
     publicNotes.append(...questions);
     body.append(publicNotes);
-    const focusId = document.activeElement?.id;
-    const restore = ['fullScreen', 'cinema', 'displaySize', 'bigStage', 'displaySettings'].includes(focusId);
+    const restore = ['fullScreen', 'bigStage', 'displaySettings'].includes(focusId);
     if(s.campaign?.kind==='demo'){
       const code=body.querySelector('[data-demo]');
       if(code){

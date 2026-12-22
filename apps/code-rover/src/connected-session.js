@@ -14,7 +14,7 @@ export function connectedPlan(week) {
 }
 const pilotSteps = [
   'Before entry · 20–30 volunteers, a tutor and a back-row observer. Prepare printed student sheets, separate keys and a low-end phone without a warm Python session.',
-  '0–5 min · Open More → Teach → Lecturer tools → Create or manage a class, then open the projector. Scan the QR from the back row. In Lecture theatre pilot, enter expected and actual attendance. Run Check classroom.',
+  '0–5 min · Open More → Teach → Lecturer tools → Create or manage a class, then open the projector. Scan the QR from the back row. In Venue checklist, enter expected and actual attendance. Run Check classroom.',
   '5–10 min · Ask for the second column of a sensor matrix. Record attempts and correct predictions. Record seat confirmation, Python startup and a first NumPy run separately on the phone. Try loading on demand. Try the keyboard and a screen reader.',
   '10–25 min · Flood response. Submit for all four desks. Rejoin during a trade and check that it counts once. Pause and resume. Read both replays and the comparison table from the back row.',
   '25–35 min · Design a storm. Approve privately. Check the display before and after the vote. Try a delayed join and a tablet handoff.',

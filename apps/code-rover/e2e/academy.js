@@ -1,4 +1,4 @@
-import { lecturerTools, moreAction } from './course-navigation.js';
+import { earlierLecture, lecturerTools, moreAction } from './course-navigation.js';
 import {progressKey} from '../src/save-keys.js';
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -73,18 +73,16 @@ test('Academy preserves a timed entry, seals on expiry and starts a fresh rematc
   await expect(p.locator('#medalResult')).toHaveCount(0);
   await expect(p.locator('#today')).not.toContainText('def cost(');
 });
-test('Academy rehearses the edited plan, a 1000-seat outage and a tutor consultation offline', async ({
+test('Academy rehearses a saved plan, a 1000-seat outage and a tutor consultation offline', async ({
   page: p,
 }) => {
   const sockets = [];
   p.on('websocket', (ws) => sockets.push(ws.url()));
   await p.goto('./?today=home');
+  await earlierLecture(p, 8, { steps: ['spaceport', 'demo', 'exit'] });
   await lecturerTools(p);
   const expand = (text) => p.locator('#planner summary').filter({ hasText: text }).click();
-  await p.click('#teachPrepare');
   await p.click('#teachTemplates > summary');
-  await p.selectOption('#lectureWeek', '8');
-  await p.selectOption('#step0', 'spaceport');
   await expand('Full lecture rehearsal');
   await p.click('#simAll');
   await expect(p.locator('#planner')).toContainText('750 online');

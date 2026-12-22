@@ -53,7 +53,7 @@ test('Run guide · a failed check, a raised exception and editing the source', a
   await p.click('#traceBack');
   await expect(p.locator('#runGuide')).toHaveCount(0);
 });
-test('Lecturer map · prior teaching evidence stays private, approved recovery and display scaling', async ({
+test('Lecturer map · prior teaching evidence stays private, approved recovery and independent QR visibility', async ({
   page: p,
 }) => {
   test.skip(process.env.CODE_ROVER_STAGED !== '1', 'Requires the staged Worker');
@@ -72,7 +72,10 @@ test('Lecturer map · prior teaching evidence stays private, approved recovery a
   try {
     await expect(p.locator('#classCode')).toContainText('Room ');
     const [projector] = await Promise.all([p.context().waitForEvent('page'), p.click('#openDisplay')]);
-    await projector.selectOption('#displaySize', '150');
+    await expect(projector.locator('#cinema, #displaySize')).toHaveCount(0);
+    await expect(projector.locator('#joinPanel')).toBeVisible();
+    await projector.getByRole('button', { name: 'Hide QR code' }).click();
+    await expect(projector.locator('#joinPanel')).toBeHidden();
     await p.click('#deskLabel');
     await p.locator('#lessonPulse summary').filter({ hasText: 'Misconception map' }).click();
     await p.click('#signalWeek8');
@@ -85,12 +88,14 @@ test('Lecturer map · prior teaching evidence stays private, approved recovery a
     await expect(p.locator('#codeAlong')).toHaveValue(code);
     await expect(p.locator('#recoverCheck')).toBeDisabled();
     await expect(projector.locator('[data-demo]')).toHaveText(code);
-    await expect(projector.locator('#displaySize')).toHaveValue('150');
+    await expect(projector.locator('#joinPanel')).toBeHidden();
+    await projector.getByRole('button', { name: 'Show QR code' }).click();
+    await expect(projector.locator('#joinPanel')).toBeVisible();
     await expect(projector.locator('body')).not.toContainText('Lecturer key');
     await expect(
       projector.locator('#lessonPulse,#saveImprovement,#signalWeek8,#quickExplain,#packguide'),
     ).toHaveCount(0);
-    await p.locator('summary').filter({ hasText: 'Lecture theatre pilot' }).click();
+    await p.locator('summary').filter({ hasText: 'Venue checklist' }).click();
     const output = await download(p, '#saveImprovement');
     expect(output).toContain('Teaching review');
     expect(output).not.toContain('Lecturer key');

@@ -1,3 +1,15 @@
+import { semesterKey } from '../src/save-keys.js';
+
+// Exercise a previous release's saved content through the read-only Teach view.
+export async function earlierLecture(page, week, plan) {
+  const prior = { schema: Number(semesterKey.split(':').at(-1)), goal: 5, records: {},
+    plans: { [week]: { when: '', discipline: 0, ...plan } } };
+  await page.evaluate(([key, value]) => localStorage.setItem(key, JSON.stringify(value)), [semesterKey, prior]);
+  await page.goto(new URL('?teach=present&week=' + week, page.url()).href);
+  await lecturerTools(page);
+  await page.click('#previewSaved');
+}
+
 // Follow the same disclosures as students and staff on the course site.
 export async function moreAction(page, selector) {
   const summary = page.locator('#courseMenu > summary');

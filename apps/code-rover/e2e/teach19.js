@@ -1,9 +1,9 @@
-import { lecturerTools } from './course-navigation.js';
+import { earlierLecture, lecturerTools } from './course-navigation.js';
 import { test, expect } from '@playwright/test';
 import { createRequire } from 'node:module';
 import { readFile } from 'node:fs/promises';
 import { progressKey, semesterKey } from '../src/save-keys.js';
-import { gamePlan, lecturePlan, lectureDurations } from '../src/lecture-run.js';
+import { gamePlan, lecturePlan } from '../src/lecture-run.js';
 
 const saved = (p) => p.evaluate((key) => localStorage.getItem(key), semesterKey);
 const checkWidth = async (p) => {
@@ -26,9 +26,12 @@ test('Teach 19 · discover, preview and simulate the weekly class without creati
   await p.getByRole('button', { name: 'Teach', exact: true }).press('Enter');
   await expect(p).toHaveURL(/teach=present/);
   await expect(p.locator('#teachPreview')).toBeHidden();
-  await expect(p.locator('#teachPrepare')).toBeHidden();
+  await expect(p.locator('#teachPrepare, #teachPresent, #lectureSource, #teachRehearse')).toHaveCount(0);
+  await expect(p.locator('#technicalLog')).toBeHidden();
+  await expect(p.locator('#engine')).toBeHidden();
+  await expect(p.locator('#planner button:visible')).toHaveCount(1);
   await p.press('#lecturePreview > summary', 'Enter');
-  await expect(p.locator('#teachPresent')).toHaveAttribute('aria-pressed', 'true');
+  await expect(p.locator('#rehearseLecture')).toBeVisible();
   await expect(p.locator('#lectureWeek')).toHaveValue('8');
   await expect(p.locator('#lectureWeek option')).toHaveCount(15);
   await expect(p.locator('#lectureWeek option[value="0"]')).toContainText('Lecture 0');
@@ -39,20 +42,18 @@ test('Teach 19 · discover, preview and simulate the weekly class without creati
   await p.click('#teachStep4');
   await expect(p.locator('#teachPreview')).toContainText('Exit ticket');
   await expect(p.locator('#teachStep5')).toHaveCount(0);
-  await p.selectOption('#lectureSource', 'games');
+  await lecturerTools(p);
+  await p.click('#teachTemplates > summary');
+  await p.getByText('Preview another activity', { exact: true }).click();
+  await p.click('#previewGame');
   await p.click('#teachStep4');
   await expect(p.locator('#teachPreview')).toContainText('Stage 3');
-  await p.click('#lecturePreview > summary');
-  await p.selectOption('#lectureSource', 'plan');
-  await expect(p.locator('#lectureSource')).toBeFocused();
+  await p.click('#backToWeekly');
+  await expect(p.locator('#presentFifty')).toBeFocused();
   await checkWidth(p);
   await p.addScriptTag({ path: createRequire(import.meta.url).resolve('axe-core/axe.min.js') });
-  for (const mode of ['Present', 'Prepare', 'Review', 'Rehearse']) {
-    if (mode !== 'Present') {
-      await lecturerTools(p);
-      await p.locator('#teach' + mode).press('Enter');
-    }
-    await expect(p.locator('#teach' + mode)).toHaveAttribute('aria-pressed', 'true');
+  for (const toggle of ['#teachTemplates > summary', '#teachReview', '#teachOptions > summary', '#lecturePreview > summary']) {
+    await p.locator(toggle).press('Enter');
     await checkWidth(p);
     // Measure the selected and unselected button colours once the theme transition settles.
     await p.locator('#planner').evaluate((el) =>
@@ -62,10 +63,12 @@ test('Teach 19 · discover, preview and simulate the weekly class without creati
         .violations.map((v) => [v.id, v.nodes.slice(0, 3).map((n) => n.target)]));
     expect(violations).toEqual([]);
   }
+  await p.click('#lecturePreview > summary');
   await p.click('#simulateLecture');
   await expect(p.locator('#teachPreview')).toContainText('Simulation only');
   await expect(p.locator('#teachPreview')).toContainText('5. Check understanding');
   await p.selectOption('#lectureWeek', '12');
+  await lecturerTools(p);
   await p.click('#teachExtras > summary');
   await expect(p.locator('#tutorWeek')).toContainText('Week 12');
   await p.getByText('Course links', { exact: true }).click();
@@ -74,7 +77,6 @@ test('Teach 19 · discover, preview and simulate the weekly class without creati
   await p.selectOption('#slideActivity', 'today=slides');
   await expect(p.locator('#teachLinks pre').first()).toContainText('?week=12&today=slides');
   await expect(p.locator('#teachPreview')).not.toContainText('Simulation only');
-  await p.click('#teachPrepare');
   await p.getByText('Teaching materials · standard lecture', { exact: true }).click();
   await p.click('#weeklyGuide > summary');
   await expect(p.locator('#weeklyGuide')).toContainText('42–50 min · Check understanding');
@@ -82,14 +84,10 @@ test('Teach 19 · discover, preview and simulate the weekly class without creati
   await expect(p.locator('#exampleSheet')).toBeVisible();
   await expect(p.locator('#exampleBook')).toBeVisible();
   expect(await download(p, '#speakerScript')).toContain('Week 12');
-  await p.click('#teachTemplates > summary');
-  await p.getByText('Semester designer and classroom digital twin', { exact: true }).click();
-  for (const week of [1, 8, 12]) {
-    const row = p.locator('#planWeek' + week).locator('..');
-    await expect(row.locator('summary')).toContainText('50 min');
-  }
   await p.click('#backToCourse');
   await expect(p.locator('#todayWeek')).toHaveValue('12');
+  await expect(p.locator('#technicalLog')).toBeVisible();
+  await expect(p.locator('#engine')).toBeVisible();
   await expect(p.locator('#startLesson')).toHaveText('Start Week 12');
   await expect(p).not.toHaveURL(/teach=/);
   expect(rooms).toEqual([]);
@@ -101,7 +99,7 @@ test('Teach 19 · switching weeks keeps the preview open and preserves a saved g
   await p.click('#lecturePreview > summary');
   for (let w = 1; w <= 14; w++) {
     await p.selectOption('#lectureWeek', String(w));
-    await expect(p.locator('#presentFifty')).toHaveText('Start lecture · Week ' + w + ' · 50 min');
+    await expect(p.locator('#presentFifty')).toHaveText('Start lecture · 50 min');
     await expect(p.locator('#teachStep4')).toBeVisible();
     await expect(p.locator('#teachStep4')).toHaveText('42–50 min · Check understanding');
     await expect(p.locator('#teachPreview [data-lesson]')).toHaveAttribute('data-lesson', w + '/0/0');
@@ -112,13 +110,14 @@ test('Teach 19 · switching weeks keeps the preview open and preserves a saved g
   const backup = JSON.stringify({ schema: Number(semesterKey.split(':').at(-1)), goal: 5, plans: { [week]: prior }, records: {} });
   await p.evaluate(([key, data]) => localStorage.setItem(key, data), [semesterKey, backup]);
   await p.reload();
-  await expect(p.locator('#lectureSource')).toHaveValue('plan');
-  await p.click('#lecturePreview > summary');
+  await expect(p.locator('#teachStep7')).toHaveCount(0);
+  await lecturerTools(p);
+  await p.click('#previewSaved');
   await expect(p.locator('#teachStep7')).toContainText('45–50 min');
   await p.getByText('Teaching materials · lecture with a game', { exact: true }).click();
   await p.getByText('Optional copies', { exact: true }).click();
   expect(await download(p, '#speakerScript')).toContain('19–34 min');
-  await p.selectOption('#lectureSource', 'standard');
+  await p.click('#backToWeekly');
   await expect(p.locator('#teachStep7')).toHaveCount(0);
   await p.getByText('Teaching materials · standard lecture', { exact: true }).click();
   await p.getByText('Optional copies', { exact: true }).click();
@@ -126,62 +125,28 @@ test('Teach 19 · switching weeks keeps the preview open and preserves a saved g
   expect(await saved(p)).toBe(backup);
 });
 
-test('Teach 19 · prepare, validate, preview and restore without overwriting a different week', async ({ page: p }) => {
+test('Teach · old editing links open the weekly lecture and never overwrite incomplete backups', async ({ page: p }) => {
+  const savedWeek = { ...lecturePlan(8), steps: ['brief', 'opinion'], pages: ['Earlier example', ['Why?', '', 'B', 'C']] };
+  const earlier = JSON.stringify({ schema: 1, goal: 5, plans: { 7: lecturePlan(7), 8: savedWeek }, records: {} });
+  await p.addInitScript(([key, value]) => localStorage.setItem(key, value), [semesterKey, earlier]);
   await p.goto('./?teach=prepare&week=8');
-  await expect(p.locator('#step0')).toHaveValue('brief');
-  const duration = p.locator('#planWeek8').locator('..').locator('summary');
-  await expect(duration).toContainText('50 min');
-  await p.fill('#deckText0-0', 'Identify the two sensor columns');
-  const edited = lecturePlan(8);
-  edited.pages[0] = 'Identify the two sensor columns';
-  await expect(duration).toContainText(lectureDurations(edited).reduce((a, b) => a + b) + ' min');
-  await p.fill('#deckText2-0', 'print(42)');
-  await p.selectOption('#step1', 'opinion');
-  await p.fill('#deckText1-0', '');
-  await p.click('#teachPresent');
-  await p.click('#presentSaved');
-  await expect(p.locator('#plannerNote')).toContainText('Complete step 2');
-  await expect(p.locator('#deckText1-0')).toBeFocused();
-  await p.selectOption('#lectureWeek', '7');
-  await expect(p.locator('#plannerNote')).toBeEmpty();
-  await p.selectOption('#lectureWeek', '8');
+  await expect(p).toHaveURL(/teach=present&week=8/);
+  await expect(p.locator('#lectureWeek')).toHaveValue('8');
+  await expect(p.locator('#presentFifty')).toBeVisible();
+  await expect(p.locator('#teachPrepare, #teachReset, #addStep, #step0, #deckText0-0, #swapWeeks, #previewSaved')).toHaveCount(0);
+  await lecturerTools(p);
+  await expect(p.locator('#teachOptions')).toContainText('saved lecture is incomplete');
   if (process.env.CODE_ROVER_STAGED === '1') {
     await p.click('#goLive');
     await p.click('#startScheduled');
-    await expect(p.locator('#deckText1-0')).toBeFocused();
-    await expect(p.locator('#plannerNote')).toContainText('Complete step 2');
+    await expect(p.locator('#plannerNote')).toContainText('Incomplete saved lecture at step 2');
+    await expect(p.locator('#arena')).toBeHidden();
   }
-  await p.fill('#deckText1-0', 'Which input will you change?');
-  await p.click('#teachPresent');
-  const original = await saved(p);
-  await expect(p.locator('#teachPreview')).toContainText('Identify the two sensor columns');
-  await p.selectOption('#lectureSource', 'standard');
-  await expect(p.locator('#presentFifty')).toBeVisible();
-  await lecturerTools(p);
-  await p.click('#teachRehearse');
-  await expect(p.locator('#lectureSource')).toHaveValue('standard');
-  await p.selectOption('#lectureSource', 'plan');
-  await p.click('#teachNext');
-  await expect(p.locator('#teachPreview')).toContainText('Which input will you change?');
-  await p.click('#teachNext');
-  await expect(p.locator('#teachPreview')).toContainText('print(42)');
-  await p.reload();
-  await expect(p.locator('#rehearseLecture')).toBeVisible();
-  await expect(p.locator('#teachPreview')).toContainText('Identify the two sensor columns');
-  expect(await saved(p)).toEqual(original);
-  await p.click('#teachPrepare');
   await p.selectOption('#lectureWeek', '7');
-  await p.fill('#deckText0-0', 'Keep this example');
-  await p.selectOption('#lectureWeek', '8');
-  await p.click('#teachReset > summary');
-  p.once('dialog', (d) => d.accept());
-  await p.click('#restoreFifty');
-  await expect(duration).toContainText('50 min');
-  await p.click('#teachPresent');
-  await expect(p.locator('#presentFifty')).toBeVisible();
-  const { plans } = JSON.parse(await saved(p));
-  expect(plans[7].pages[0]).toBe('Keep this example');
-  expect(plans[8].pages).toEqual(lecturePlan(8).pages);
+  await expect(p.locator('#plannerNote')).toBeEmpty();
+  await p.selectOption('#lectureWeek', '0');
+  await expect(p.locator('#presentWelcome')).toBeVisible();
+  expect(await saved(p)).toBe(earlier);
 });
 
 test('Teach 19 · review one class at a time and separate private notes from student practice', async ({ page: p }) => {
@@ -229,9 +194,10 @@ test('Teach 19 · a room without a scheduled plan uses the selected weekly brief
 test('Teach 19 · a custom rehearsal shows the edited briefing and excludes a closed three-student check', async ({ page: p, browser }) => {
   test.skip(process.env.CODE_ROVER_STAGED !== '1', 'Requires the course Worker');
   test.setTimeout(60000);
-  await p.goto('./?teach=prepare&week=8');
-  await p.fill('#deckText0-0', 'Practice only · take a sensor reading');
-  await p.click('#teachRehearse');
+  await p.goto('./?week=8');
+  const previous = lecturePlan(8);
+  previous.pages[0] = 'Practice only · take a sensor reading';
+  await earlierLecture(p, 8, previous);
   const before = await saved(p);
   const [screen] = await Promise.all([p.context().waitForEvent('page'), p.click('#rehearseLecture')]);
   const peers = [];

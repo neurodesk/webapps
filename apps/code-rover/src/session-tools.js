@@ -95,7 +95,7 @@ function pilotMaterials() {
           ],
           [
             '42–50 min · debrief',
-            'Use Lecture theatre pilot to record counts without names. Check keyboard, zoom, screen reader, touch and back-row contrast. Record any blocked task. Save the report before ending the room.',
+            'Use Venue checklist to record counts without names. Check keyboard, zoom, screen reader, touch and back-row contrast. Record any blocked task. Save the report before ending the room.',
           ],
           [
             'Interpret carefully',

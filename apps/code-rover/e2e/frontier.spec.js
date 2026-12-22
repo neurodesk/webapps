@@ -223,7 +223,6 @@ test('Simulated students stay local, recover after a dropout and leave the lates
   );
   await p.reload();
   await lecturerTools(p);
-  await p.click('#teachPrepare');
   await p.click('#teachTemplates > summary');
   await p.locator('#planner summary').filter({ hasText: 'Simulated classroom' }).click();
   await p.click('#loseWifi');

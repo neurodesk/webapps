@@ -29,12 +29,11 @@ test('a second lecturer tab keeps other plans and recorded sessions when editing
   for (const p of [page, other]) {
     await p.goto('./?week=1');
     await go(p, 'tutor');
-    await p.click('#teachPrepare');
     await p.click('#teachSchedule > summary');
   }
   await page.locator('#classTarget').fill('7');
   await page.locator('#classTarget').blur();
-  await page.locator('#step0').selectOption('race');
+  await page.locator('#lectureDiscipline').selectOption('3');
   await page.locator('#lectureDate').evaluate((input) => {
     input.value = '20270-03-01T10:00';
     input.dispatchEvent(new Event('change'));
@@ -44,15 +43,18 @@ test('a second lecturer tab keeps other plans and recorded sessions when editing
   // Simulate a room closing just before an old tab receives the storage event.
   const saved = await other.evaluate((k) => {
     const term = JSON.parse(localStorage.getItem(k));
+    term.plans[3] = { steps: ['golf'], discipline: 0, when: '' };
     term.records['1800000000000'] = { units: [2, ...Array(13).fill(0)], lessons: [] };
     localStorage.setItem(k, JSON.stringify(term));
-    const select = document.querySelector('#step0');
-    select.value = 'golf';
+    const select = document.querySelector('#lectureDiscipline');
+    select.value = '2';
     select.dispatchEvent(new Event('change'));
     return JSON.parse(localStorage.getItem(k));
   },semesterKey);
   expect(saved.goal).toBe(7);
-  expect(saved.plans['1'].steps[0]).toBe('race');
+  expect(saved.plans['1'].steps[0]).toBe('brief');
+  expect(saved.plans['1'].discipline).toBe(3);
+  expect(saved.plans['3'].discipline).toBe(2);
   expect(saved.plans['1'].when).toBe('');
   expect(saved.plans['3'].steps[0]).toBe('golf');
   expect(saved.records['1800000000000'].units[0]).toBe(2);

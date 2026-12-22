@@ -139,8 +139,8 @@ test('Odyssey · tutorial results merge and plans survive a semester rollback', 
   await p.evaluate(([k, d]) => localStorage.setItem(k, JSON.stringify(d)), [previousSemester, prior]);
   await p.reload();
   await visit();
-  await p.click('#teachPrepare');
-  await p.click('#addStep');
+  await p.click('#teachSchedule > summary');
+  await p.selectOption('#lectureDiscipline', '2');
   const saved = await p.evaluate((k) => JSON.parse(localStorage.getItem(k)), semesterKey);
   expect(saved.imported).toEqual(cup.rooms);
   expect(saved.plans[1].steps[0]).toBe('paper');
@@ -153,11 +153,11 @@ test('Odyssey · lecturer launch opens a separate display and private resources'
   test.skip(browserName !== 'chromium', 'Staged Worker integration');
   await p.goto('./?today=home');
   await lecturerTools(p);
-  await p.click('#teachPrepare');
-  await p.click('#teachReset > summary');
-  await p.click('#resetLecture');
+  await p.click('#teachTemplates > summary');
+  await p.getByText('Preview another activity', { exact: true }).click();
+  await p.click('#weeklyRoute');
   const projected = p.context().waitForEvent('page');
-  await p.click('#launchLecture');
+  await p.click('#presentSaved');
   const display = await projected;
   try {
     await expect(p.locator('#displayStatus')).toContainText('connected', { timeout: 18000 });
@@ -182,13 +182,11 @@ test('Odyssey · blocked display and failed room do not strand the next launch',
   await p.route('**/api/class', (route) => route.fulfill({ status: 503 }));
   await p.goto('./?today=home');
   await lecturerTools(p);
-  await p.click('#teachPrepare');
-  await p.click('#launchLecture');
+  await p.click('#presentFifty');
   await expect(p.locator('#createRoom')).toBeEnabled();
   await p.unroute('**/api/class');
   await lecturerTools(p);
-  await p.click('#teachPrepare');
-  await p.click('#launchLecture');
+  await p.click('#presentFifty');
   try {
     await expect(p.locator('#displayStatus')).toContainText('Allow pop-ups', { timeout: 18000 });
     await expect(p.locator('#openDisplay')).toBeEnabled();
@@ -212,7 +210,7 @@ test('Odyssey · a planned match needs a deliberate tutorial choice and keeps it
   await p.evaluate(([k, d]) => localStorage.setItem(k, JSON.stringify(d)), [semesterKey, prior]);
   await p.reload();
   await lecturerTools(p);
-  await p.click('#teachPrepare');
+  await p.click('#previewSaved');
   await p.click('#runPlan');
   try {
     await expect(p.locator('#cupNotice')).toContainText('Choose a tutorial');

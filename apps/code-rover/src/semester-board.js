@@ -1,10 +1,8 @@
 import { node, action, box, note, field, group, disclose, codeBlock, status } from './study-tools.js';
 import { topic } from './study-bank.js';
-import { lectureDurations } from './lecture-run.js';
 import { faults } from './world.js';
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
 import {
-  simulationPlan,
   rehearse,
   revisionPack,
   learningReport,
@@ -15,77 +13,16 @@ const options = (a) => a.map((n) => [n, n]);
 const weeks = Array.from({ length: 14 }, (_, i) => [i + 1, 'Week ' + (i + 1) + ' · ' + topic(i + 1)]);
 const save = (name, text) => downloadFile(new File([text], name + '.txt', { type: 'text/plain' }));
 
-export function semesterBoard(plans, current, choices, edit, commit, readWorks) {
-  const table = node('div', '', 'rover-stack'),
-    result = box(),
-    message = status('semesterMessage');
+export function classSimulation(plan, choices, readWorks) {
+  const result = box();
+  const message = status('semesterMessage');
   const label = (id) => choices.find(([k]) => k === id)?.[1] || id;
-  let from = current,
-    to = current === 14 ? 13 : current + 1;
   let n = 30,
     accuracy = 70,
     drop = 20,
     fault = 1;
-  function swap(a, b) {
-    if (a === b || !Number.isInteger(a) || a < 1 || a > 14) return;
-    const left = plans(a),
-      right = plans(b);
-    if (
-      !confirm(
-        'Exchange the activities, slides and branches for weeks ' +
-          a +
-          ' and ' +
-          b +
-          '? Dates stay in place.',
-      )
-    )
-      return;
-    commit({ [a]: { ...right, when: left.when }, [b]: { ...left, when: right.when } });
-  }
-  const rows = new Map();
-  function refresh(week) {
-    for (const [w, { row, title, sequence }] of rows) {
-      if (week && week !== w) continue;
-      const p = plans(w);
-      const duration = lectureDurations(p).reduce((n, t) => n + t, 0);
-      row.firstElementChild.textContent = title + ' · ' + duration + ' min' + (p.when ? ' · ' + p.when : '');
-      sequence.textContent = p.steps.map(label).join(' → ');
-    }
-  }
-  for (const [w, title] of weeks) {
-    const editWeek = action('planWeek' + w, title, () => edit(w));
-    const sequence = note('');
-    const row = disclose('', sequence, editWeek);
-    rows.set(w, { row, title, sequence });
-    row.draggable = true;
-    row.ondragstart = (e) => e.dataTransfer.setData('application/x-course-week', String(w));
-    row.ondragover = (e) => {
-      if (e.dataTransfer.types.includes('application/x-course-week')) e.preventDefault();
-    };
-    row.ondrop = (e) => {
-      if (!e.dataTransfer.types.includes('application/x-course-week')) return;
-      e.preventDefault();
-      swap(+e.dataTransfer.getData('application/x-course-week'), w);
-    };
-    table.append(row);
-  }
-  refresh();
-  const replace = action('networkSequence', 'Use the network sequence this week', () => {
-    const p = plans(current);
-    if (
-      !confirm(
-        'Replace Week ' +
-          current +
-          ' activities and slides with the network sequence? The date stays in place.',
-      )
-    )
-      return;
-    commit({
-      [current]: { week: current, when: p.when, discipline: p.discipline, steps: simulationPlan(current) },
-    });
-  });
   const run = action('simulateSession', 'Rehearse the whole lecture', () => {
-    const steps = rehearse(plans(current), n, accuracy, drop, fault, readWorks());
+    const steps = rehearse(plan, n, accuracy, drop, fault, readWorks());
     result.replaceChildren(
       node('strong', 'Simulation only · ' + n + ' seats · ' + steps.at(-1).end + ' min'),
       note(
@@ -112,23 +49,9 @@ export function semesterBoard(plans, current, choices, edit, commit, readWorks) 
     }
     message.textContent = 'Rehearsal complete. No live room or records created.';
   });
-  const panel = disclose(
-    'Semester designer and classroom digital twin',
-    note(
-      'Drag one week onto another to swap activities, or use the selectors. Review copied slides and week-specific examples.',
-    ),
-    group(
-      field('sourceWeek', 'From', weeks, from, (v) => (from = +v)),
-      field('targetWeek', 'To', weeks, to, (v) => (to = +v)),
-      action('swapWeeks', 'Swap activities', () => swap(from, to)),
-    ),
-    table,
-    replace,
-    note(simulationPlan(current).map(label).join(' → ')),
-    node('strong', 'Rehearse Week ' + current),
-    note(
-      'Simulated responses use your assumptions. Network activities use the engineering model and saved Mars battery upgrades. The storm vote rehearses an early disruption with standard traffic and defaults to a cloudburst. Venue readiness requires real devices.',
-    ),
+  return disclose(
+    'Simulate a class · Week ' + plan.week,
+    note('Try different attendance and connection settings. This creates no room or records.'),
     group(
       field('simSize', 'Seats', options([1, 20, 23, 30, 100, 300, 800, 1200]), n, (v) => (n = +v)),
       field(
@@ -157,7 +80,6 @@ export function semesterBoard(plans, current, choices, edit, commit, readWorks) 
     message,
     result,
   );
-  return { panel, refresh };
 }
 export function classHeat(items, week, prefix = 'desk') {
   const rows = latestEvidence(items);

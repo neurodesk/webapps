@@ -94,7 +94,7 @@ try {
   await a.locator('#arena:visible').waitFor();
   {
     await host.click('#deskLabel');
-    await host.locator('summary').filter({ hasText: 'Lecture theatre pilot' }).click();
+    await host.locator('summary').filter({ hasText: 'Venue checklist' }).click();
     await host.getByLabel('Expected seats').fill('23');
     host.once('dialog', (d) => d.accept());
     await host.reload();

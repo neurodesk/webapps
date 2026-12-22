@@ -113,7 +113,6 @@ test('Control · teaching slides, questions, solutions and a venue plan download
 }) => {
   await p.goto('./?today=home');
   await lecturerTools(p);
-  await p.click('#teachPrepare');
   await p.click('#teachTemplates > summary');
   await p.selectOption('#lectureWeek', '9');
   await p.locator('#planner summary').filter({ hasText: 'Teaching pack · Week 9' }).click();

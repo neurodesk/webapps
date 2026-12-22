@@ -233,7 +233,7 @@ export function classroomTools({ hosted, warmed, project,openPractice,player,awa
     if(mode==='demo'&&page)return campaign.launch(mode,week,undefined,{page});
     if(mode==='opinion'||mode==='brief'){
       page??=starterPage(mode);
-      if(!readyPage(mode,page)){alert('Complete this presentation step in Teach before presenting.');return false;}
+      if(!readyPage(mode,page)){alert('This saved activity is incomplete. Return to Teach and start the weekly lecture.');return false;}
       return send({type:'slide',week,step,part:mode,page,board});
     }
     if (titleOf(mode)) return campaign.launch(mode,week);

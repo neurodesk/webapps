@@ -14,6 +14,7 @@ import { readFile } from 'node:fs/promises';
 test('reading workspaces can hide their controls and keep text tabs touch sized', async () => {
   const css = await readFile(new URL('../src/styles/imaging-workspace.css', import.meta.url), 'utf8');
   assert.match(css, /\.nd-imaging-controls\[hidden\] ~ \.nd-imaging-viewer\s*\{[^}]*grid-column: 1 \/ -1;/);
+  assert.match(css, /:has\(\.nd-reading-toolbar\[hidden\]\)[^{]+\{[^}]*grid-template-rows: auto auto 1fr auto;/);
   assert.match(css, /\.nd-reading-toolbar \.nd-view-tab\s*\{[^}]*min-width: 44px; min-height: 44px;/);
   assert.match(css, /:has\(\.nd-reading-toolbar\) details > summary\s*\{[^}]*min-height: 44px;/);
 });

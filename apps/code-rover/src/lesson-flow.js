@@ -1,4 +1,4 @@
-import { action, box, group, node, note, field, disclose } from './study-tools.js';
+import { action, box, group, node, note, disclose } from './study-tools.js';
 
 import {allGames} from './constellation.js';
 const paths = [
@@ -28,35 +28,6 @@ export function validForks(steps, forks) {
         : p === null,
     )
   );
-}
-export function forkEditor(i, p, save) {
-  return box(
-    node('strong', 'The lecturer chooses one path. Both rejoin at the next step.'),
-    ...['Reteach', 'Extend'].map((name, k) =>
-      field('branch' + i + '-' + k, name, paths, p[k], (v) => {
-        p[k] = v;
-        save();
-      }),
-    ),
-  );
-}
-export function dragStep(row, i, move) {
-  row.draggable = true;
-  row.ondragstart = (e) => {
-    e.dataTransfer.setData('application/x-rover-step', String(i));
-    e.dataTransfer.effectAllowed = 'move';
-  };
-  row.ondragover = (e) => {
-    if (e.dataTransfer.types.includes('application/x-rover-step')) e.preventDefault();
-  };
-  row.ondrop = (e) => {
-    if (!e.dataTransfer.types.includes('application/x-rover-step')) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const index = Number(e.dataTransfer.getData('application/x-rover-step'));
-    if (Number.isInteger(index) && index !== i) move(index, i);
-  };
-  return row;
 }
 export function decisionPanel(branches, state, choose) {
   const recent=state.campaignDesk?.released?.at(-1);
@@ -104,7 +75,7 @@ export function teachingGuide(w) {
         ]
       : []),
     note(
-      'Physical pilot pending. Use the Lecture theatre pilot panel for attendance, device checks, network interruptions and paper fallback.',
+      'Physical pilot pending. Use the Venue checklist panel for attendance, device checks, network interruptions and paper fallback.',
     ),
   );
 }

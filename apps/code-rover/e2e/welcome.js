@@ -25,7 +25,7 @@ test('Lecture 0 · preview and read the guide in Teach without downloads or chan
   await page.click('#teachNext');
   await expect(preview).toContainText('360 m');
   await page.click('#teachOptions > summary');
-  await page.click('#teachPrepare');
+  await expect(page.locator('#teachPrepare, #deckbrief, [id^=deckText]')).toHaveCount(0);
   await page.click('#introGuide > summary');
   const guide = page.locator('#introGuide');
   await expect(guide).toContainText('47–50 min');
@@ -35,7 +35,6 @@ test('Lecture 0 · preview and read the guide in Teach without downloads or chan
   await page.click('#teachReview');
   await expect(page.locator('#tutor')).toContainText('Survey results stay out of semester records');
   await expect(page.locator('#tutor')).toContainText('even for one vote');
-  await page.click('#teachRehearse');
   await page.click('#simulateLecture');
   await expect(page.locator('#teachPreview')).toContainText('Simulation only');
   await week.selectOption('8');

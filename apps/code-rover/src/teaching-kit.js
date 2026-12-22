@@ -6,7 +6,7 @@ import { aim, requires, branchChoice, branchCard, routes } from './mission-contr
 
 export const pilotScript = [
   'Before the class · print student sheets. Bring the lecturer laptop, projector, tutor device, laptops and phones. Invite 20–30 students.',
-  '0–3 min · create a room. Keep the dashboard private. Open Lecture theatre pilot, enter headcount, scan the QR from the back row and test zoom, keyboard and speech output.',
+  '0–3 min · create a room. Keep the dashboard private. Open Venue checklist, enter headcount, scan the QR from the back row and test zoom, keyboard and speech output.',
   '3–6 min · launch Interactive lecture slides. Compare the two predictions after discussion. Check that the projector hides unrevealed answers.',
   '6–10 min · approve a suggested branch or skip it. Complete a coding rally. Observe time to first error-free run. Let one student reconnect and another request a hint.',
   '10–15 min · try Focus mode and Shared Mars. Preview a trip, trade ore, settle the shift and verify the next crew receives its share. Try a pen trace on a tablet.',
@@ -92,7 +92,7 @@ export function teachingPack(w, kind) {
       )
       .join('');
   } else if (kind === 'pilot') {
-    title = 'Lecture theatre pilot · rehearsal guide';
+    title = 'Venue checklist · rehearsal guide';
     body = section('Pending physical trial', pilotScript.map((t) => text('□ ' + t)).join(''));
   } else {
     title = 'Student worksheet';

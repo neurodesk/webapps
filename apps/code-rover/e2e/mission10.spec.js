@@ -90,7 +90,7 @@ test('local classroom review, changed inputs, first prediction, accessible expla
   await narrow(p);
   expect(errors).toEqual([]);
 });
-test('teacher can review a flagged topic, save a private guide and plan a follow-up after a previous-semester upgrade', async ({
+test('teacher can review a flagged topic, save a private guide and preview a follow-up after a previous-semester upgrade', async ({
   page: p,
 }) => {
   test.setTimeout(50000);
@@ -125,8 +125,14 @@ test('teacher can review a flagged topic, save a private guide and plan a follow
   expect(await download(p, '#saveAdaptiveGuide')).toContain('Expected output');
   await p.click('#planRepair8');
   expect(await p.evaluate((k) => localStorage.getItem(k), previousSemester)).toEqual(old);
+  await expect(p.locator('#presentSaved')).toContainText('Follow-up tutorial');
+  await p.click('#teachStep1');
+  await expect(p.locator('#teachPreview pre')).toBeVisible();
+  expect(await p.evaluate(k => localStorage.getItem(k), semesterKey)).toBeNull();
+  await p.click('#teachSchedule > summary');
+  await p.selectOption('#lectureDiscipline', '1');
   const term = await p.evaluate((k) => JSON.parse(localStorage.getItem(k)), semesterKey);
-  expect(term.plans[8].steps).toContain('demo');
+  expect(term.plans[8].steps).toEqual(['brief', 'check', 'demo', 'explain', 'exit']);
   const exported = await download(p, '#exportTerm');
   expect(JSON.parse(exported).schema).toBe(Number(semesterKey.split(':').at(-1)));
   expect(readTerm(exported).plans[8]).toEqual(term.plans[8]);

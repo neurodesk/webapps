@@ -457,7 +457,7 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
       term.units.some(Boolean) || term.modules?.some(Boolean) || term.lessons.length ||
       term.closedChecks?.length || term.forecasts?.length || term.habitat || term.rally?.length || term.heats?.length || term.works
     ))
-      message += ' Export your semester backup in More → Teach → Lecturer tools → Review a lecture before leaving this computer.';
+      message += ' Export your semester backup in More → Teach → Lecturer tools → Results and backup before leaving this computer.';
     staff.reset();
     share.clear();
     tools.clear();

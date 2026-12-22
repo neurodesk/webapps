@@ -66,7 +66,7 @@ test('Network lab · trace a wrong result, transfer a design, try assertions and
   expect(stored['lens-8'].caught).toBe(3);
   expect(errors).toEqual([]);
 });
-test('Semester swap preserves dates, survives return, and rehearses without writing evidence', async ({
+test('Network preview preserves earlier dates and plans and rehearses without writing evidence', async ({
   page: p,
 }) => {
   const prior = JSON.stringify({
@@ -82,26 +82,26 @@ test('Semester swap preserves dates, survives return, and rehearses without writ
   await p.goto('./?today=home');
   await lecturerTools(p);
   const expand = async (text) => p.locator('#planner summary').filter({ hasText: text }).first().click();
-  await p.click('#teachPrepare');
   await p.click('#teachTemplates > summary');
-  await expand('Semester designer');
-  await p.selectOption('#targetWeek', '8');
-  p.once('dialog', (d) => d.accept());
-  await p.click('#swapWeeks');
-  await expand('Semester designer');
-  p.once('dialog', (d) => d.accept());
+  await expand('Preview another activity');
   await p.click('#networkSequence');
-  await expand('Semester designer');
+  await expect(p.locator('#swapWeeks, #targetWeek, #sourceWeek')).toHaveCount(0);
+  await expect(p.locator('#teachStep0')).toBeVisible();
+  await expand('Simulate a class');
   await p.selectOption('#simSize', '1200');
   await p.click('#simulateSession');
   await expect(p.locator('#semesterMessage')).toContainText('Rehearsal complete');
   await expect(p.locator('#planner')).toContainText('backup desks');
+  expect(await p.evaluate(k => localStorage.getItem(k), semesterKey)).toBeNull();
+  await p.click('#teachSchedule > summary');
+  await p.selectOption('#lectureDiscipline', '1');
   const [raw, stored] = await p.evaluate(
     ([old, key]) => [localStorage.getItem(old), JSON.parse(localStorage.getItem(key))],
     [previousSemester, semesterKey],
   );
   expect(raw).toBe(prior);
   expect(stored.plans[8].when).toBe('2027-05-12T08:15');
-  expect(stored.plans[1].steps).toContain('marsWorks');
+  expect(stored.plans[1].steps).toEqual(['check', 'demo']);
+  expect(stored.plans[8].steps).toEqual(['operations']);
   expect(stored.records).toEqual({});
 });

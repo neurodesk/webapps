@@ -1,6 +1,6 @@
 #dayChoices .rover-choices > button { min-height: 44px; font-size: 1rem; }
 .rover-study :is(#landscape, #startLandscape, #reward, #predictPoints, #pipScene canvas) { display: none; }
-#launchPanel:has(> #activityMenu), #mission > .rover-lab:has(#codeStep[hidden]) { max-width: 48rem; }
+#tutor > .rover-lab, #launchPanel:has(> #activityMenu), #mission > .rover-lab:has(#codeStep[hidden]) { max-width: 48rem; }
 .rover-lab { display: grid; gap: var(--nd-space-md); max-width: 1200px; margin: 0 auto; line-height: 1.5; font-size: 0.9rem; }
 .rover-lab > * { min-width: 0; }
 .rover-header, .rover-bar, .rover-choices { display: flex; gap: var(--nd-space-sm); align-items: center; flex-wrap: wrap; }

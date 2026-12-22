@@ -219,7 +219,7 @@ export function teachingReview(data, findings, recall, plan, changeMethod) {
       card.append(bar, note(signal(r.focus)));
       if (r.observations.length > 1)
         card.append(disclose('Other checks', ...r.observations.slice(1).map((t) => note(signal(t)))));
-      if (r.focus.low) card.append(action('planRepair' + r.week, 'Plan this follow-up', () => plan(r.focus)));
+      if (r.focus.low) card.append(action('planRepair' + r.week, 'Preview follow-up', () => plan(r.focus)));
     }
     map.append(card);
   }

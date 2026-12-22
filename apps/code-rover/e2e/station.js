@@ -1,4 +1,4 @@
-import { lecturerTools } from './course-navigation.js';
+import { earlierLecture, lecturerTools } from './course-navigation.js';
 import { test, expect } from '@playwright/test';
 import { specimen, checkpoint } from '../src/rescue-cases.js';
 import { routeExample } from '../src/circuit.js';
@@ -75,23 +75,26 @@ test('Aster · change a shared list value and inspect an alias without editing t
   await click(p, 'memoryEnd');
   await expect(p.locator('#memoryCode')).toHaveValue(text);
 });
-test('Aster · plan branches move with their step and survive a save and reload', async ({ page: p }) => {
+test('Aster · preview a branch without changing an earlier plan or opening an editor', async ({ page: p }) => {
   await p.goto('./?week=8');
+  await earlierLecture(p, 8, {
+    steps: ['lifeline', 'demo', 'fork', 'grandprix', 'exit', 'example'],
+    forks: [null, null, ['example', 'paper'], null, null, null],
+  });
+  const before = await p.evaluate(k => localStorage.getItem(k), semesterKey);
+  await p.click('#teachStep2');
+  await expect(p.locator('#teachPreview')).toContainText('Extend · Handwritten');
   await lecturerTools(p);
-  await p.click('#teachPrepare');
   await p.click('#teachTemplates > summary');
-  await p.selectOption('#lectureWeek', '8');
-  p.once('dialog', (d) => d.accept());
+  await p.getByText('Preview another activity', { exact: true }).click();
   await click(p, 'rescuePlan');
-  await p.selectOption('#branch1-1', 'paper');
-  await click(p, 'addStep');
-  await p.getByRole('button', { name: 'Move step 2 later' }).press('Enter');
-  await expect(p.locator('#branch2-1')).toHaveValue('paper');
+  await p.click('#teachStep1');
+  await expect(p.locator('#teachPreview')).toContainText('Extend');
+  await expect(p.locator('#branch1-1, #addStep')).toHaveCount(0);
   await p.reload();
   await lecturerTools(p);
-  await p.click('#teachPrepare');
-  await p.selectOption('#lectureWeek', '8');
-  await expect(p.locator('#branch2-1')).toHaveValue('paper');
-  const plan = await p.evaluate((k) => JSON.parse(localStorage.getItem(k)).plans['8'], semesterKey);
-  expect(plan.steps).toEqual(['lifeline', 'demo', 'fork', 'grandprix', 'exit', 'example']);
+  await p.click('#previewSaved');
+  await p.click('#teachStep2');
+  await expect(p.locator('#teachPreview')).toContainText('Extend · Handwritten');
+  expect(await p.evaluate(k => localStorage.getItem(k), semesterKey)).toBe(before);
 });

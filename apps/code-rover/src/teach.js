@@ -1,10 +1,9 @@
 import { welcomePlan, welcomeTitle } from './welcome.js';
 import { welcomeGuide } from './welcome-view.js';
 import { duration } from '../live/engine.js';
-import { lectures } from './autopilot.js';
 import { starterPage, firstFrame } from './deck.js';
 import { stages } from './festival.js';
-import { boardAt, gamePlan, isPresentation, isWeeklyLecture, lectureDurations, lecturePlan, stepTitle, teachingCue, teachingNotes } from './lecture-run.js';
+import { boardAt, isPresentation, lectureDurations, stepTitle, teachingCue, teachingNotes } from './lecture-run.js';
 import { exploreBoard } from './lesson-board.js';
 import { slideKeys, slideSwipes } from './slide-navigation.js';
 import { promptsForWeek, materials } from './lesson-guide.js';
@@ -14,13 +13,6 @@ import { topic, traceCard } from './study-bank.js';
 import { action, box, codeBlock, disclose, field, group, node, note } from './study-tools.js';
 import { latestEvidence, rehearse } from './teaching-simulator.js';
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
-
-const modes = [
-  ['present', 'Present a lecture'],
-  ['prepare', 'Prepare a lecture'],
-  ['rehearse', 'Rehearse'],
-  ['review', 'Review a lecture'],
-];
 
 // Preview uses the same slide renderer as the projector, without a submission handler.
 // A live game gets its actual data on launch. Only show the stage names here.
@@ -47,7 +39,7 @@ function previewStep(plan, i, label) {
   return content;
 }
 
-function runningOrder(plan, label, practice, works) {
+function runningOrder(plan, label, works) {
   const timed = plan.week === 0 || isPresentation(plan);
   const lengths = lectureDurations(plan);
   const grid = node('div', '', 'rover-grid rover-experiment');
@@ -102,26 +94,24 @@ function runningOrder(plan, label, practice, works) {
   slideSwipes(preview, () => content.querySelector('[data-lesson]') || content.firstChild, move);
   grid.append(list, preview);
   show(0);
-  if (practice) {
-    const output = node('div', '', 'rover-stack');
-    const simulate = action('simulateLecture', 'Simulate 30 students', () => {
-      const run = rehearse(plan, 30, 70, 20, 1, works());
-      output.replaceChildren(node('strong', 'Simulation only · some students disconnect halfway through'));
-      for (const [i, step] of run.entries()) {
-        const row = step.rows[0];
-        output.append(action('', (i + 1) + '. ' + stepTitle(plan, i, label) + ' · ' + row.n + ' present', () => {
-          show(i);
-          preview.focus();
-        }));
-        for (const r of step.rows) {
-          if (r.hits != null) output.append(note((r.label ? r.label + ' · ' : '') + r.hits + ' simulated successes'));
-        }
+  const output = node('div', '', 'rover-stack');
+  const simulate = action('simulateLecture', 'Simulate 30 students', () => {
+    const run = rehearse(plan, 30, 70, 20, 1, works());
+    output.replaceChildren(node('strong', 'Simulation only · some students disconnect halfway through'));
+    for (const [i, step] of run.entries()) {
+      const row = step.rows[0];
+      output.append(action('', (i + 1) + '. ' + stepTitle(plan, i, label) + ' · ' + row.n + ' present', () => {
+        show(i);
+        preview.focus();
+      }));
+      for (const r of step.rows) {
+        if (r.hits != null) output.append(note((r.label ? r.label + ' · ' : '') + r.hits + ' simulated successes'));
       }
-      output.tabIndex = -1;
-      output.focus();
-    });
-    preview.append(simulate, output);
-  }
+    }
+    output.tabIndex = -1;
+    output.focus();
+  });
+  preview.append(simulate, output);
   return grid;
 }
 
@@ -193,163 +183,109 @@ function review(panel, records, week, extract, example, configure) {
   show(sessions[0]);
 }
 
+// One launcher. Previewing, rehearsing and opening earlier plans never modify a lecture.
 export function teachWorkspace({ topics, label, configure, start, readWorks, readRecords, extract, example,
-  editor, feedback, analytics, venue, clearStepWarning }) {
+  settings, feedback, analytics, venue, clearStepWarning, onPreview }) {
   const root = node('div', '', 'rover-stack');
-  // Keep the introduction separate from the editable semester and its 14 weeks.
-  const intro = welcomePlan();
-  let welcomeMode = false;
-  const selector = field('lectureWeek', 'Teaching week', [[0, 'Lecture 0 · Programming in the age of AI'], ...topics], 1, (value) => {
-    if (Number(value) === 0) {
-      clearStepWarning();
-      welcomeMode = true;
-      select(mode, true);
-    } else configure(Number(value));
-  });
-  const overview = node('div', '', 'rover-stack');
+  const selector = field('lectureWeek', 'Lecture', [[0, 'Lecture 0 · Programming in the age of AI'], ...topics], 1,
+    value => chooseWeek(Number(value)));
+  const weekInput = selector.querySelector('select');
   const here = node('input');
   here.type = 'checkbox';
   here.id = 'presentHere';
   here.checked = matchMedia('(max-width: 700px), (pointer: coarse)').matches;
   const destination = node('label', '', 'nd-check');
   destination.append(here, 'Present in this tab');
-  const resources = node('div');
+  const hint = note('');
+  here.onchange = () => {
+    hint.textContent = here.checked ? 'Stop sharing before returning to the private desk.'
+      : 'Share the new window. This tab stays private.';
+  };
+  here.onchange();
+  const launch = group();
+  const preview = disclose('Preview and rehearse');
+  preview.id = 'lecturePreview';
   const results = node('div', '', 'rover-stack');
   results.id = 'teachResults';
-  const past = node('div', '', 'rover-stack');
-  past.append(results, analytics);
-  const buttons = modes.map(([key, name]) =>
-    action('teach' + key[0].toUpperCase() + key.slice(1), name, () => select(key)),
-  );
-  const nav = group(...buttons);
-  nav.setAttribute('role', 'group');
-  nav.setAttribute('aria-label', 'Teaching tasks');
-  const options = disclose('Lecturer tools', nav, document.getElementById('goLive'),
-    document.getElementById('teachExtras'));
+  const past = disclose('Results and backup', results, analytics);
+  past.firstChild.id = 'teachReview';
+  const options = disclose('Lecturer tools', document.getElementById('goLive'), past,
+    settings, venue, document.getElementById('teachExtras'));
   options.id = 'teachOptions';
-  const outline = disclose('Preview lecture');
-  outline.id = 'lecturePreview';
-  root.append(selector, feedback, overview, options, editor, venue, past);
-  let mode = 'present';
-  let draft;
-  let source = 'plan';
-  function showMaterials(plan) {
-    // Custom plans use the weekly reference materials. Keep the guide independent
-    // of the mutable plan editor and preserve the open disclosure while typing.
-    const game = isPresentation(plan) && !isWeeklyLecture(plan);
-    const key = plan.week + '/' + game;
-    if (resources.dataset.lessonKey === key) return;
-    if (plan.week === 0) {
-      resources.replaceChildren(welcomeGuide('intro'));
-      resources.dataset.lessonKey = key;
-      return;
-    }
-    const lesson = game ? gamePlan(plan.week) : lecturePlan(plan.week);
-    resources.replaceChildren(materials(plan.week, lesson, i => stepTitle(lesson, i, label), lectureDurations(lesson)));
-    resources.dataset.lessonKey = key;
-  }
-  function select(value, keepPreview = false) {
-    mode = modes.some(([key]) => value === key) ? value : 'present';
-    // Keep the lecturer's bookmark current without touching invitations or hidden workspaces.
+  root.append(selector, feedback, launch, destination, hint, preview, options);
+
+  let current, weekly;
+  function address(task = 'present') {
     const url = new URL(location.href);
-    if (draft && root.getClientRects().length && !['room', 'builder', 'assist', 'remote', 'display'].some(k => url.searchParams.has(k))) {
-      for (const key of ['today', 'project', 'learn', 'quiz', 'arcade', 'mars', 'voyage', 'hunt', 'lab', 'live'])
-        url.searchParams.delete(key);
-      url.searchParams.set('teach', mode);
-      url.searchParams.set('week', welcomeMode ? 0 : draft.week);
-      history.replaceState(null, '', url);
-    }
-    const switched = buttons.includes(document.activeElement);
-    for (const [i, button] of buttons.entries()) {
-      button.setAttribute('aria-pressed', String(modes[i][0] === mode));
-    }
-    options.open = mode !== 'present';
-    if (!keepPreview) outline.open = mode === 'rehearse';
-    if (welcomeMode && mode === 'prepare') outline.open = true;
-    editor.hidden = welcomeMode || mode !== 'prepare';
-    past.hidden = welcomeMode || mode !== 'review';
-    resources.hidden = mode === 'review';
-    venue.hidden = welcomeMode || mode !== 'rehearse';
-    overview.hidden = !welcomeMode && !['present', 'rehearse'].includes(mode);
-    if (welcomeMode && mode === 'review') {
-      overview.replaceChildren(note('Lecture 0 is ungraded. Closing each poll shows the class totals, even for one vote. Participation is optional. Survey results stay out of semester records.'));
-    } else if (draft && !overview.hidden) preview();
-    if (draft && !editor.hidden) {
-      editor.before(resources);
-      showMaterials(draft);
-    }
-    refreshResults();
-    if (switched) selector.querySelector('select').focus();
-  }
-  function preview() {
-    const { week, discipline } = draft;
-    const practice = mode === 'rehearse';
-    const plan = welcomeMode ? intro : source === 'standard' ? lecturePlan(week, discipline)
-      : source === 'games' ? gamePlan(week, discipline) : draft;
-    showMaterials(plan);
-    const header = node('div', '', 'rover-header');
-    const live = action(
-      practice ? 'rehearseLecture' : welcomeMode ? 'presentWelcome' : isPresentation(plan) ? 'presentFifty' : 'presentSaved',
-      practice ? 'Open rehearsal room' : welcomeMode ? 'Start Lecture 0 · 50 min' : 'Start lecture · Week ' + week + ' · ' + lectureDurations(plan).reduce((a, b) => a + b) + ' min',
-      () => start(plan, practice, here.checked ? 'here' : 'window'),
-    );
-    live.className = 'nd-btn nd-btn-primary';
-    const regular = isWeeklyLecture(draft);
-    const variants = [[ 'plan', regular ? 'Weekly lecture' : 'My weekly plan' ]];
-    if (!regular) variants.push(['standard', 'Weekly lecture']);
-    if (regular || !isPresentation(draft)) variants.push(['games', 'Lecture with a game']);
-    const choice = field('lectureSource', 'Sequence', variants, source, v => {
-      source = v;
-      preview();
-      const control = overview.querySelector('#lectureSource');
-      if (outline.contains(control)) outline.open = true;
-      control.focus();
-    });
-    const goal = welcomeMode ? welcomeTitle : isPresentation(plan) ? promptsForWeek[week - 1][0] : lectures[week - 1][0];
-    header.append(node('strong', goal, 'rover-goal'));
-    const summary = outline.querySelector('summary');
-    summary.textContent = practice ? 'Preview and simulate' : 'Preview lecture';
-    outline.replaceChildren(summary);
-    if (!welcomeMode && regular && source === 'plan') outline.append(choice);
-    outline.append(runningOrder(plan, label, practice, readWorks), resources);
-    overview.replaceChildren(header);
-    if (welcomeMode) {
-      overview.append(note('50 min · Run and repair a Python draft in Code Rover. Three optional surveys and one prediction. Close each poll to show totals even for one vote.'));
-      if (mode === 'prepare') {
-        overview.append(outline);
-        return;
-      }
-    } else if (!regular || source !== 'plan') overview.append(choice);
-    const hint = note('');
-    const describe = () => {
-      hint.textContent = practice ? 'Rehearsal stays out of semester records.' : here.checked
-        ? 'Present inside Code Rover. Stop sharing before returning to your private desk.'
-        : 'Opens the lecture in a second Code Rover window. Keep this tab private.';
-    };
-    here.onchange = describe;
-    describe();
-    overview.append(live, destination, hint, outline);
+    if (!current || !root.getClientRects().length ||
+      ['room', 'builder', 'assist', 'remote', 'display'].some(k => url.searchParams.has(k))) return;
+    for (const key of ['today', 'project', 'learn', 'quiz', 'arcade', 'mars', 'voyage', 'hunt', 'lab', 'live'])
+      url.searchParams.delete(key);
+    url.searchParams.set('teach', task);
+    url.searchParams.set('week', current.week);
+    history.replaceState(null, '', url);
   }
   function refreshResults() {
-    if (!welcomeMode && draft && mode === 'review') review(results, readRecords(), draft.week, extract, example, configure);
+    if (!current || !past.open) return;
+    if (current.week === 0) results.replaceChildren(note('Survey results stay out of semester records. Close a poll to see totals, even for one vote.'));
+    else review(results, readRecords(), current.week, extract, example, configure);
   }
-  function configurePlan(value) {
-    welcomeMode = false;
-    draft = value;
-    source = 'plan';
-    selector.querySelector('select').value = String(draft.week);
-    select(mode, true);
+  past.ontoggle = refreshResults;
+
+  function render(plan, title) {
+    current = plan;
+    const { week } = plan;
+    const intro = week === 0;
+    const minutes = lectureDurations(plan);
+    const duration = minutes.reduce((a, b) => a + b, 0);
+    const open = practice => start(plan, practice, here.checked ? 'here' : 'window');
+    const name = title ? 'Start · ' + title : intro ? 'Start Lecture 0' : 'Start lecture';
+    const live = action(intro ? 'presentWelcome' : title ? 'presentSaved' : 'presentFifty',
+      name + ' · ' + duration + ' min', () => open(false));
+    live.className = 'nd-btn nd-btn-primary';
+    launch.replaceChildren(live);
+    if (title) launch.append(action('backToWeekly', 'Back to weekly lecture', () => {
+      render(weekly);
+      launch.firstChild.focus();
+    }));
+
+    const practice = action('rehearseLecture', 'Start rehearsal', () => open(true));
+    const content = node('div', '', 'rover-stack');
+    content.append(group(practice), note('Students can join. Rehearsals add no class results or scheduled reviews.'),
+      node('strong', title || (intro ? welcomeTitle : promptsForWeek[week - 1][0])),
+      runningOrder(plan, label, readWorks));
+    if (intro) content.append(welcomeGuide('intro'));
+    else if (isPresentation(plan)) content.append(materials(week, plan, i => stepTitle(plan, i, label), minutes));
+    preview.replaceChildren(preview.firstChild, content);
+    settings.hidden = intro;
+    if (!intro) onPreview(plan);
+    refreshResults();
   }
-  function edited() {
-    source = 'plan';
-    if (mode === 'prepare') showMaterials(draft);
+  function configurePlan(plan) {
+    clearStepWarning();
+    weekly = plan;
+    weekInput.value = String(plan.week);
+    render(plan);
+    address();
+  }
+  function chooseWeek(week) {
+    if (week === 0) configurePlan(welcomePlan());
+    else configure(week);
   }
   function open(task, week) {
-    if (week === 0 || week === draft?.week) {
-      welcomeMode = week === 0;
-      selector.querySelector('select').value = String(week);
-    }
-    select(task);
+    if (week === 0 || (week && week !== weekly.week)) chooseWeek(week);
+    else if (current !== weekly) render(weekly);
+    preview.open = task === 'rehearse';
+    options.open = past.open = task === 'review';
+    address(['review', 'rehearse'].includes(task) ? task : 'present');
   }
-  return { root, select: open, refreshResults, configurePlan, edited };
+  function previewActivity(plan, title) {
+    if (plan.week !== weekly.week) chooseWeek(plan.week);
+    preview.open = true;
+    render(plan, title);
+    // Keep the selected activity, start action and way back visible together on phones.
+    preview.firstChild.focus({ preventScroll: true });
+    launch.scrollIntoView({ block: 'start' });
+  }
+  return { root, select: open, refreshResults, configurePlan, previewActivity, selected: () => current };
 }

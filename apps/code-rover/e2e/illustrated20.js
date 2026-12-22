@@ -102,7 +102,7 @@ test('Illustrated 20 · all diagrams, programs and results fit a presentation sc
               questions: [], phase: 'lobby', segment: { ...seg, id: id + 1 } });
           });
           const mode = document.getElementById('bigStage');
-          if (mode.getAttribute('aria-pressed') !== 'true') mode.click();
+          if (mode.getAttribute('aria-expanded') === 'true') mode.click();
           const card = main.querySelector('[data-lesson]');
           const tag = card.dataset.lesson;
           const svg = card.querySelector('svg');

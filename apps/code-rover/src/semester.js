@@ -1,6 +1,6 @@
 import {validHeats,mergeHeats,rankings,cityBrief} from './city-season.js';
-import {lecturePlan, lectureDurations} from './lecture-run.js';
-import { promptsForWeek } from './lesson-guide.js';
+import {lecturePlan, gamePlan, isWeeklyLecture} from './lecture-run.js';
+import { simulationPlan } from './teaching-simulator.js';
 import {teachWorkspace} from './teach.js';
 import {teachingExample} from './tutorial.js';
 import {connectedPlan,pilotBrief} from './connected-session.js';
@@ -16,7 +16,7 @@ import {weekSignals,recovery} from './adaptive-desk.js';
 import {mergeSeason,validSeason,validLeague,census,cycleLine,supplyRule} from './outpost-season.js';
 import {portfolio,validPortfolio,tournamentTools,semesterComparison} from './orbit-reports.js';
 import {findings,evidencePanel,emergencyKit} from './teaching-desk.js';
-import {pair,dragStep,forkEditor,validForks,teachingGuide} from './lesson-flow.js';
+import {pair,validForks,teachingGuide} from './lesson-flow.js';
 import {chronology,timeline,lecturerReport,cupPanel} from './director.js';
 import {trialLines} from './odyssey-live.js';
 import { validCup,validFixtures,validTrials,combineFixtures,resultsFor } from './odyssey-live.js';
@@ -35,7 +35,7 @@ import { previousEdits } from './upgrade.js';
 import {sessionLauncher} from './session-tools.js';
 import { weeklyLaunch, reflection } from './campus-lecture.js';
 import {pulseLabels} from './fleet.js';
-import {route,minutes,worldRoute} from './autopilot.js';
+import {route,worldRoute} from './autopilot.js';
 import {campaigns,relayStations} from './campaign.js';
 import {classStudio} from './studio.js';
 import {explain} from './recall.js';
@@ -63,10 +63,9 @@ import {trendPanel} from './teaching-trends.js';
 import {rounds} from './constellation.js';
 import {stageExercise} from './crew-practice.js';
 import {traceCard} from './study-bank.js';
-import {validPages,starterPage,editableStep,pilotPresentation} from './deck.js';
-import {pageEditor,storyboard,incomplete} from './deck-editor.js';
+import {validPages,starterPage,incomplete,pilotPresentation} from './deck.js';
 import {trophyBook, tournamentPanel} from './trophy.js';
-import {semesterBoard,semesterEvidence,classHeat} from './semester-board.js';
+import {classSimulation,semesterEvidence,classHeat} from './semester-board.js';
 import {settlement,validWorks,bonus} from './world.js';
 import {allGames} from './constellation.js';
 import {garages} from './festival.js';
@@ -253,12 +252,13 @@ export function semester(start, current, active) {
   const savedMap = id => atlasFor({...data.records,...(data.coop?{combined:data.coop}:{})},id);
   const feedback = status('plannerNote');
   const summary = node('div', '', 'rover-stack');
-  const editor = node('div', '', 'rover-stack');
-  const templates = disclose('Lecture authoring · templates and teaching tools');
+  const settings = node('div', '', 'rover-stack');
+  const templates = disclose('Other activities and teaching guides');
   templates.id = 'teachTemplates';
   const library = node('div', '', 'rover-stack');
+  const simulations = node('div', '', 'rover-stack');
   templates.append(library);
-  let workspace, designer;
+  let workspace;
   const memoryOnly = 'Working in memory. Export before leaving. The saved file could not be opened.';
   let stamp;
   function readStored() {
@@ -309,18 +309,13 @@ export function semester(start, current, active) {
       // A stale tab can only modify its own plan, setting or active session.
       if (change) {
         const next = readStored();
-        if(change.fill)for(let w=1;w<=14;w++)next.plans[w]??={steps:worldRoute(w),discipline:0,when:''};
-        if (change.swap) {
-          for(const [w,plan] of Object.entries(change.swap)){
-            if(JSON.stringify(data.plans[w])!==JSON.stringify(next.plans[w])){
-              feedback.textContent='This plan changed in another tab. Refresh before swapping.';
-              return;
-            }
-            next.plans[w]=plan;
-          }
-          Object.assign(next,readTerm(JSON.stringify(next)));
+        // Settings must never replace slide content, even when another tab imported a backup.
+        if (change.week) {
+          const { week, when, discipline } = change;
+          const { steps, pages } = lecturePlan(week);
+          const saved = next.plans[week] ?? { steps, pages, when: '', discipline: 0 };
+          next.plans[week] = { ...saved, when: when ?? saved.when, discipline: discipline ?? saved.discipline };
         }
-        if (change.week) next.plans[change.week] = data.plans[change.week];
         if (change.goal) next.goal = data.goal;
         if (change.id) {
           const method=next.records[change.id]?.method;
@@ -356,11 +351,9 @@ export function semester(start, current, active) {
       const changed = JSON.stringify(next.plans[planWeek]) !== JSON.stringify(data.plans[planWeek]);
       data = next;
       if (!ready) return;
-      if (changed) configure(planWeek);
-      else {
-        $('classTarget').value = data.goal;
-        designer.refresh();
-      }
+      if (changed && workspace.selected().week !== 0) configure(planWeek);
+      else $('classTarget').value = data.goal;
+      updateSchedule();
       report();
     } catch {
       available = false;
@@ -440,12 +433,10 @@ export function semester(start, current, active) {
     summary.append(tournamentPanel(data,active,rows=>{save({champs:rows});report();},feedback));
     summary.append(download,cupPanel(resultsFor(data),()=>downloadFile(new File([JSON.stringify({format:'ENGG1001-friendly-cup-1',rooms:resultsFor(data)})],'ENGG1001-cup.json',{type:'application/json'})),input));
     const planRepair=({week,label,advice,game,stage})=>{
-      if(active()){feedback.textContent='Finish teaching before replacing a plan.';return;}
-      if(data.plans[week]&&!window.confirm('Replace the planned activities for Week '+week+' with a targeted tutorial?'))return;
       const kind=game||Object.keys(rounds).find(k=>rounds[k].includes(label));
       const q=kind?stageExercise(kind,stage??rounds[kind].indexOf(label),week):traceCard(week,9);
-      data.plans[week]={steps:['brief','demo','opinion','fork','paper','exit'],forks:[null,null,null,pair(),null,null],pages:[advice,q.code,starterPage('opinion'),null,null,null],discipline:data.plans[week]?.discipline??0,when:data.plans[week]?.when??''};
-      save({week});configure(week);feedback.textContent='Follow-up saved. Preview it in Present a lecture.';
+      const followUp={week,steps:['brief','demo','opinion','fork','paper','exit'],forks:[null,null,null,pair(),null,null],pages:[advice,q.code,starterPage('opinion'),null,null,null],discipline:data.plans[week]?.discipline??0,when:data.plans[week]?.when??''};
+      workspace.previewActivity(followUp, 'Follow-up tutorial');
     };
     function setMethod(label,method){
       if(active()){feedback.textContent='Finish teaching before labelling a session.';report();return;}
@@ -540,36 +531,16 @@ export function semester(start, current, active) {
     updateSchedule();
   }
   function clearStepWarning() {
-    if (feedback.textContent.startsWith('Complete step ')) feedback.textContent = '';
+    if (feedback.textContent.startsWith('Incomplete saved lecture')) feedback.textContent = '';
   }
   function configure(week) {
     clearStepWarning();
     planWeek = week;
     updateSchedule();
     const dataForWeek = draft(week);
-    const authored=dataForWeek.steps;
-    const pages=dataForWeek.pages||authored.map(()=>null);
-    let forks=dataForWeek.forks||dataForWeek.steps.map(()=>null);
-    const timing=note('');
-    const describe = () => {
-      const total = lectureDurations(dataForWeek).reduce((n, t) => n + t, 0);
-      timing.textContent = dataForWeek.steps.length + ' steps · ' + total + ' min suggested';
-    };
-    describe();
-    const savePlan = () => {
-      clearStepWarning();
-      const { steps, discipline, when } = dataForWeek;
-      if(steps===authored&&pages.some(p=>p!==null))dataForWeek.pages=structuredClone(pages);
-      else delete dataForWeek.pages;
-      if(steps.includes('fork'))dataForWeek.forks=structuredClone(forks);
-      else delete dataForWeek.forks;
-      data.plans[week] = { ...(dataForWeek.pages?{pages:dataForWeek.pages}:{}),steps: [...steps], discipline, when,...(dataForWeek.forks?{forks:dataForWeek.forks}:{}) };
-      save({ week });
-      workspace.edited();
-      designer.refresh(week);
-      describe();
-      builder.refresh();
-      report();
+    const saveSetting = change => {
+      save({ week, ...change });
+      updateSchedule();
     };
     const date = node('input');
     date.type = 'datetime-local';
@@ -586,7 +557,7 @@ export function semester(start, current, active) {
       }
       dataForWeek.when = date.value;
       if (available) feedback.textContent = '';
-      savePlan();
+      saveSetting({ when: date.value });
     };
     const goal = node('input');
     goal.type = 'number';
@@ -602,127 +573,35 @@ export function semester(start, current, active) {
         report();
       } else goal.value = data.goal;
     };
-    const outline = node('div', '', 'rover-stack');
-    function list() {
-      const items = dataForWeek.steps;
-      function move(i, j) {
-        if (i<0 || i>=items.length || j < 0 || j >= items.length) return;
-        for(const values of [items,forks,pages])values.splice(j,0,...values.splice(i,1));
-        savePlan();
-        list();
-        $('step' + j)?.focus();
-      }
-      outline.replaceChildren(
-        ...items.map((id, i) => {
-          const select = field('step' + i, 'Step ' + (i + 1), choices, id, (value) => {
-            const previous=items[i];
-            if(value===previous)return;
-            items[i]=value;
-            pages[i]=['brief','opinion'].includes(value)?starterPage(value):null;
-            forks[i]=value==='fork'?pair():null;
-            savePlan();
-            if(previous==='fork'||value==='fork'||editableStep(value)||editableStep(previous)){list();$('step'+i)?.focus()}
-          });
-          const up = action('', '↑', () => move(i, i - 1)),
-            down = action('', '↓', () => move(i, i + 1));
-          const remove = action('', 'Remove', () => {
-            items.splice(i, 1);forks.splice(i,1);pages.splice(i,1);
-            savePlan();
-            list();
-          });
-          up.setAttribute('aria-label', 'Move step ' + (i + 1) + ' earlier');
-          down.setAttribute('aria-label', 'Move step ' + (i + 1) + ' later');
-          up.disabled = !i;
-          down.disabled = i === items.length - 1;
-          remove.disabled = items.length === 1;
-          const bar = node('div', '', 'rover-header');
-          select.classList.add('rover-goal');
-          bar.append(select, group(up, down, remove));
-          const row = box(bar);
-          if(editableStep(id))row.append(pageEditor(id,i,pages,savePlan,week));
-          if(id==='fork')row.append(forkEditor(i,forks[i],savePlan));
-          return dragStep(row,i,move);
-        }),
-      );
-    }
-    list();
-    const add = action('addStep', 'Add activity', () => {
-      if (dataForWeek.steps.length < 24) {
-        dataForWeek.steps.push('example');forks.push(null);pages.push(null);
-        list();
-        savePlan();
-      } else feedback.textContent = 'A plan can contain up to 24 activities.';
-    });
-    function present(project=false) {
-      launch(dataForWeek, false, project);
-    }
-    const builder=storyboard(dataForWeek,choices,()=>present(true),id=>{
-      if(authored.length>=24){feedback.textContent='A plan holds at most 24 steps.';return;}
-      authored.push(id);forks.push(null);pages.push(['brief','opinion'].includes(id)?starterPage(id):null);
-      list();savePlan();$('step'+(authored.length-1)).focus();
-    });
-    const run = action('runPlan', 'Start without projector', () => present());
-    designer = semesterBoard(draft, week, choices, configure, swap => {
-      if (active()) {
-        feedback.textContent = 'Finish the current lecture before swapping plans.';
-        return;
-      }
-      save({ swap });
-      configure(week);
-      report();
-    }, () => savedWorks());
+    // Alternate activities open as temporary, read-only previews. They never replace the weekly lecture.
+    const show = (title, steps, forks) =>
+      workspace.previewActivity({ week, steps, forks, discipline: dataForWeek.discipline, when: '' }, title);
+    const activities = route(week);
+    const spacecraft = [...activities];
+    spacecraft.splice(-3, 1, 'spaceport');
     library.replaceChildren(
-      group(action('connectedLaunch','Teach Week '+week+' with timed cues',()=>{
-        if(active()){feedback.textContent='Finish the current class first.';return}
-        start({week,steps:connectedPlan(week),discipline:dataForWeek.discipline,when:''},true);
-      })),
-      note(connectedPlan(week).map(id=>choices.find(c=>c[0]===id)?.[1]||id).join(' → ')),
-      designer.panel,
-      presentation(week,choices,steps=>{
-        if(active()){feedback.textContent='Finish the current class first.';return}
-        start({week,steps,discipline:dataForWeek.discipline,when:''},true);
-      }),
-      disclose('Living World · complete teaching sequences',
-        note('Launch one week directly with a projector, or add the full sequence to unplanned weeks. Your existing plans and dates stay intact.'),
-        action('worldLaunch','Start Living World · Week '+week,()=>{
-          if(active()){feedback.textContent='Finish the current class first.';return}
-          start({week,steps:worldRoute(week),discipline:dataForWeek.discipline,when:''},true);
-        }),
-        ...Array.from({length:14},(_,i)=>note('W'+(i+1)+' · '+worldRoute(i+1).reduce((sum,id)=>sum+minutes(id),0)+' min · '+worldRoute(i+1).map(id=>choices.find(c=>c[0]===id)[1]).join(' → ')+(data.plans[i+1]?' · plan kept':''))),
-        action('worldSeason','Fill unplanned weeks',()=>{
-          for(let w=1;w<=14;w++)data.plans[w]??={steps:worldRoute(w),discipline:0,when:''};
-          save({fill:true});configure(week);report();
-          if(available)feedback.textContent='All 14 weeks have a plan. Previously saved plans were kept.';
-        })),
-      teachingGuide(week),emergencyKit(week),
-      action('adventurePlan','Use the 40-minute Mars adventure',()=>{
-        if(!window.confirm('Replace this week’s plan with five lecturer-paced decisions and challenges?'))return;
-        dataForWeek.steps=['mayday'];
-        forks=[null];
-        savePlan();configure(week);
-      }),
-      action('rescuePlan','Use Aster Station lecture · Week '+week,()=>{
-        if(!window.confirm('Replace this week’s activities with the live rescue, a teaching choice, code demonstration, championship and exit ticket?'))return;
-        dataForWeek.steps=['lifeline','fork','demo','grandprix','exit'];
-        forks=[null,pair(),null,null,null];
-        savePlan();configure(week);
-      }),
-      kits(week),
-      rehearsal(week),
-      dressRehearsal(week,dataForWeek,choices),
+      disclose('Preview another activity',
+        group(
+          action('previewGame', 'Lecture with a game', () =>
+            workspace.previewActivity(gamePlan(week, dataForWeek.discipline), 'Lecture with a game')),
+          action('weeklyRoute', 'Weekly activities', () => show('Weekly activities', activities)),
+          action('connectedLaunch', 'Timed challenges', () => show('Timed challenges', connectedPlan(week))),
+          action('worldLaunch', 'Living World', () => show('Living World', worldRoute(week))),
+          action('networkSequence', 'Network', () => show('Network', simulationPlan(week))),
+          action('adventurePlan', 'Mars adventure', () => show('Mars adventure', ['mayday'])),
+          action('rescuePlan', 'Aster Station', () => show('Aster Station',
+            ['lifeline','fork','demo','grandprix','exit'], [null,pair(),null,null,null])),
+          action('academyPlan', 'Spacecraft', () => show('Spacecraft', spacecraft)),
+        )),
+      simulations,
+      presentation(week,choices,steps => launch({week,steps,discipline:dataForWeek.discipline,when:''},false)),
+      teachingGuide(week), emergencyKit(week), kits(week), rehearsal(week),
       tutorPractice(week),
-      action('academyPlan','Use spacecraft campaign for W'+week,()=>{
-        if(!window.confirm('Use the weekly route with a spacecraft contract in place of the final game?'))return;
-        dataForWeek.steps=route(week);dataForWeek.steps.splice(-3,1,'spaceport');savePlan();configure(week);
-      }),
       sessionLauncher(week,start,active,feedback),
       weeklyLaunch(week,start,active,feedback),
       disclose('Week 8 · engineering pilot',
-        note('Open a separate projector for the briefing, poll, NumPy demo, station emergency, robot arena, paper task and exit ticket. Your saved plan stays intact. Results count as a class session once students participate.'),
-        action('launchPilot','Start engineering pilot',()=>{
-          if(active()){feedback.textContent='Finish the current class first.';return;}
-          start(pilotPresentation(),true);
-        })),
+        note('This opens a live class with the NumPy demo, station emergency and robot arena.'),
+        action('launchPilot','Start engineering pilot',() => launch(pilotPresentation(),false))),
     );
     const schedule=disclose('Schedule and project settings',
       node('span', 'Scheduled start · local time'),
@@ -735,39 +614,24 @@ export function semester(start, current, active) {
         dataForWeek.discipline,
         (v) => {
           dataForWeek.discipline = Number(v);
-          savePlan();
+          workspace.selected().discipline = dataForWeek.discipline;
+          saveSetting({ discipline: dataForWeek.discipline });
         },
       ),
       node('span', 'Contributions per station · same goal across the colony'),
       goal,
     );
     schedule.id = 'teachSchedule';
-    const reset = disclose('Replace this plan',
-      group(action('restoreFifty', 'Use the 50-minute lecture', () => {
-        if (data.plans[week] && !window.confirm('Replace the activities and slides for Week ' + week + '? The date stays in place.')) return;
-        const { steps, pages, discipline } = lecturePlan(week, dataForWeek.discipline);
-        data.plans[week] = { steps, pages, discipline, when: dataForWeek.when };
-        save({ week });
-        configure(week);
-      }),action('resetLecture','Use weekly activity plan',()=>{
-        if(data.plans[week]&&!window.confirm('Replace the activities for this week with the course plan?'))return;
-        dataForWeek.steps=route(week);savePlan();configure(week);
-      })),
-    );
-    reset.id = 'teachReset';
-    editor.replaceChildren(
-      node('strong', promptsForWeek[week - 1][0]),
-      timing,
-      note('Edits save on this device. Drag steps or use the arrows to move them.'),
-      builder, schedule, templates, reset,
-      outline,
-      group(add,action('addBranch','Add lecturer choice',()=>{
-        if(dataForWeek.steps.length>=24){feedback.textContent='A plan can contain up to 24 activities.';return}
-        dataForWeek.steps.push('fork');forks.push(pair());pages.push(null);list();savePlan();
-      })),
-      group(action('launchLecture','Present with projector and teaching pack',()=>present(true)),run),
-    );
-    workspace.configurePlan(dataForWeek);
+    settings.replaceChildren();
+    if (!isWeeklyLecture(dataForWeek)) {
+      settings.append(incomplete(dataForWeek) >= 0
+        ? note('This saved lecture is incomplete. It remains in your semester backup.')
+        : group(action('previewSaved', 'Preview saved lecture', () =>
+            workspace.previewActivity(dataForWeek, 'Saved lecture'))));
+    }
+    settings.append(schedule, templates,
+      group(action('runPlan', 'Start without projector', () => launch(workspace.selected(), false, false))));
+    workspace.configurePlan(lecturePlan(week, dataForWeek.discipline));
     teachingExample(current()?.week === week ? current() : missions[week - 1]);
     $('teachLinks').replaceChildren(teachingLinks(week), classStudio(week));
   }
@@ -778,13 +642,9 @@ export function semester(start, current, active) {
     }
     const missing = incomplete(sequence);
     if (missing >= 0) {
-      workspace.select('prepare');
-      feedback.textContent = 'Complete step ' + (missing + 1) + ' before opening a room.';
-      const field = $('deckText' + missing + '-0');
-      if (field) {
-        field.closest('details').open = true;
-        field.focus();
-      }
+      feedback.textContent = 'Incomplete saved lecture at step ' + (missing + 1) + '. Start the weekly lecture instead.';
+      feedback.tabIndex = -1;
+      feedback.focus();
       return;
     }
     if (available) feedback.textContent = '';
@@ -858,8 +718,10 @@ export function semester(start, current, active) {
     const analytics = disclose('Semester analytics and backup', group(saveFile, reset), file, confirm,
       note('Export before changing devices. Keep your previous backup for rollback.'), summary);
     workspace = teachWorkspace({
-      topics, configure, editor, feedback, analytics, venue, clearStepWarning,
+      topics, configure, settings, feedback, analytics, venue, clearStepWarning,
       label: id => choices.find(([key]) => key === id)?.[1] || id,
+      onPreview: plan => simulations.replaceChildren(
+        classSimulation(plan, choices, () => savedWorks()), dressRehearsal(plan.week, plan, choices)),
       start: launch,
       readWorks: () => savedWorks(),
       readRecords: () => data.records,
@@ -902,16 +764,19 @@ export function semester(start, current, active) {
     receive,
     completed:id=>Object.keys(data.records).sort().filter(k=>k!==String(id)).map(k=>data.records[k]),
     timeline:id=>timeline(data.records[String(id)]||{}),
-    startScheduled(openEditor) {
+    startScheduled(openTeach) {
       if (active()) return;
       const next = nearest();
       if (incomplete(next) >= 0) {
-        openEditor();
+        openTeach();
         configure(next.week);
       }
       launch(next, false, false);
     },
-    plan,
+    plan(week) {
+      const saved = plan(week);
+      return incomplete(saved) >= 0 ? lecturePlan(week, saved.discipline) : saved;
+    },
     league,
     grid:circuits,
     races,habitat,
