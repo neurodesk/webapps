@@ -2834,35 +2834,35 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "1.0.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/syncro-v1.0.20261219/syncro-1.0.20261219-linux-x64.tar.gz",
-          "sha256": "ab60e6b22158d3a52fa9bf4e23a03368cdcd01763345855ffb01c3e2f806ee97",
-          "bytes": 70151277,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/syncro-v1.0.20261219/syncro-1.0.20261219-linux-x64.tar.gz.validation.txt",
+          "version": "1.0.20261222",
+          "url": "https://github.com/neurodesk/webapps/releases/download/syncro-v1.0.20261222/syncro-1.0.20261222-linux-x64.tar.gz",
+          "sha256": "09e5069a7de2d847f877621a846d43fc6dbe88df4fdd608c0658b13357f15d9d",
+          "bytes": 70155249,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/syncro-v1.0.20261222/syncro-1.0.20261222-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf syncro-1.0.20261219-linux-x64.tar.gz\n./syncro-1.0.20261219-linux-x64/syncro input.nii.gz results --threads 4"
+          "command": "tar -xzf syncro-1.0.20261222-linux-x64.tar.gz\n./syncro-1.0.20261222-linux-x64/syncro input.nii.gz results --threads 4"
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "1.0.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/syncro-v1.0.20261219/syncro-1.0.20261219-macos-arm64.pkg",
-          "sha256": "69df5b89965854888a5b414cdb16a9c0e3e7d3c77f75583b18585fbeb4dc7f25",
-          "bytes": 68153020,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/syncro-v1.0.20261219/syncro-1.0.20261219-macos-arm64.pkg.validation.txt",
+          "version": "1.0.20261222",
+          "url": "https://github.com/neurodesk/webapps/releases/download/syncro-v1.0.20261222/syncro-1.0.20261222-macos-arm64.pkg",
+          "sha256": "2eee59d4d725d4d3ca65e219f0d842ec36ab48b616c551cc1971f04b58f29463",
+          "bytes": 68157260,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/syncro-v1.0.20261222/syncro-1.0.20261222-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg syncro-1.0.20261219-macos-arm64.pkg -target /\nsyncro self-check\nsyncro input.nii.gz results --threads 4"
+          "command": "sudo installer -pkg syncro-1.0.20261222-macos-arm64.pkg -target /\nsyncro self-check\nsyncro input.nii.gz results --threads 4"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "1.0.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/syncro-v1.0.20261219/syncro-1.0.20261219-windows-x64.zip",
-          "sha256": "bab9e04da19595549f1792040aa93d51841ac5f97d2f099549a27cc7d5c40362",
-          "bytes": 64965291,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/syncro-v1.0.20261219/syncro-1.0.20261219-windows-x64.zip.validation.txt",
+          "version": "1.0.20261222",
+          "url": "https://github.com/neurodesk/webapps/releases/download/syncro-v1.0.20261222/syncro-1.0.20261222-windows-x64.zip",
+          "sha256": "8fd6d5aa268d7cd5bd1134d8384afd36f9d5cd6900ff1b994ad44c0b978a4f06",
+          "bytes": 64969608,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/syncro-v1.0.20261222/syncro-1.0.20261222-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\syncro-1.0.20261219-windows-x64.zip -DestinationPath .\n.\\syncro-1.0.20261219-windows-x64\\syncro.exe input.nii.gz results --threads 4"
+          "command": "Expand-Archive -Path .\\syncro-1.0.20261222-windows-x64.zip -DestinationPath .\n.\\syncro-1.0.20261222-windows-x64\\syncro.exe input.nii.gz results --threads 4"
         }
       ],
       "containers": [
