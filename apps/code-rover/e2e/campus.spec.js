@@ -162,6 +162,10 @@ test('launch a weekly class and project only the current animation', async ({ pa
     await p.click('#revealPoll');
     await expect(p.locator('#advancePlan')).toContainText('Step 3 /');
     await p.click('#advancePlan');
+    await expect(p.locator('#advancePlan')).toContainText('Close check and show results');
+    await expect(display.locator('[data-walk]')).toHaveCount(0);
+    await p.click('#advancePlan');
+    await expect(display.locator('body')).toContainText('Check closed · No responses received.');
     await expect(p.locator('#advancePlan')).toContainText('Step 4 /');
     await expect(display.locator('[data-walk]')).toHaveCount(0);
     await p.click('#advancePlan');

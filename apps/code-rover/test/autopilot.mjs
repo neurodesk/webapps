@@ -78,6 +78,9 @@ try {
   await revealThenAdvance();
   await see(a, 'currentSlide', 'First check');
   await host.reload();
+  await see(host, 'advancePlan', 'Close check and show results');
+  await click(host, 'advancePlan');
+  await see(a, 'currentSlide', 'Check closed · No responses received.');
   await see(host, 'advancePlan', 'Worked example');
   await host.locator('#campaignSetup summary').click();
   for (const kind of ['defence', 'mystery', 'hack', 'auction', 'court']) {
