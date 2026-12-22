@@ -3512,3 +3512,20 @@ test('e2e-test-data.mjs provisioner narrowing matches its repository callers and
     assert.match(run, /^node scripts\/e2e-test-data\.mjs "\$APP" /, `${job} invokes e2e-test-data.mjs with "$APP"`);
   }
 });
+
+test('model manifest changes also select cross-app readers discovered by the workspace graph', async () => {
+  const registry = await loadAppsRegistry();
+  const workspace = await graph;
+  const manifest = JSON.stringify({ schema_version: 1, app: 'synthsr', assets: [] });
+  const plan = createAppPlan(
+    registry,
+    ['models/synthsr.manifest.json'],
+    workspace,
+    new Map([['models/synthsr.manifest.json', { before: manifest, after: manifest }]]),
+  );
+  assert.deepEqual(plan.selected.map((app) => app.id).sort(), ['fastprep', 'synthsr']);
+  assert.deepEqual(plan.reasons.apps.synthsr, ['models/synthsr.manifest.json']);
+  assert.deepEqual(plan.reasons.apps.fastprep, ["models/synthsr.manifest.json: fastprep's code reads it"]);
+  assert.equal(plan.browserApps.include.find((entry) => entry.app === 'synthsr')?.heavy_tests, true);
+  assert.equal(plan.browserApps.include.find((entry) => entry.app === 'fastprep')?.heavy_tests, false);
+});
