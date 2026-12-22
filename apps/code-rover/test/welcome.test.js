@@ -36,7 +36,7 @@ test('Lecture 0 fits 50 minutes and hands off to the actual Week 1 mission', () 
 
 test('Lecture 0 allows only built-in slides and keeps polls optional, aggregate and ungraded', () => {
   const r = room();
-  const people = [{}, {}, {}];
+  const people = [1, 2, 3].map(id => ({ id }));
   for (const bad of [{ ...slide(0), page: 'custom' }, { ...slide(0), board: 0 },
     { ...slide(1), page: ['New?', 'A', 'B', 'C'] }, { ...slide(0), part: 'check' }, close]) {
     assert.equal(post(r, null, bad), false);
@@ -62,6 +62,9 @@ test('Lecture 0 allows only built-in slides and keeps polls optional, aggregate 
       assert.deepEqual(learner.reply, { step: r.segment.id, correct: [] });
       assert.equal(ownLesson(r, learner).answered, true);
       assert.equal(post(r, learner, ballot), false);
+      assert.equal(post(r, learner, { ...ballot, pick: 0 }), 'both');
+      assert.equal(ownLesson(r, learner).pollChoice, 0);
+      assert.equal(post(r, learner, ballot), 'both');
     }
     assert.deepEqual(privateLesson(r, people).responses, { poll: true, n: size });
     assert.deepEqual(publicLesson(r, people).segment, state.segment);
@@ -74,7 +77,9 @@ test('Lecture 0 allows only built-in slides and keeps polls optional, aggregate 
     assert.equal(post(r, null, close), false);
     assert.equal(post(r, people[2], { ...ballot, step: prev.id }), false);
     const shown = publicLesson(r, people).segment;
-    assert.deepEqual(shown.tally, size >= 3 ? [0, 3, 0] : undefined);
+    assert.deepEqual(shown.tally, [0, size, 0]);
+    assert(!('picks' in shown));
+    if (size) assert.equal(ownLesson(r, people[0]).pollChoice, 1);
     const actions = slideActions({ ...r, segment: shown }, plan, i+1, false);
     assert.equal(actions.next, 'welcome');
     assert.equal(actions.back, false);

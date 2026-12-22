@@ -19,7 +19,7 @@ export function remoteFrame(room, connected) {
   const blocked = !!((e?.kind==='grandprix'&&!e.stage&&e.offers.length)||(workshop && e.proposals.length) || (final && manifest(room, e).includes(0)));
   const frame = step && hasBoard(room.segment) ? room.segment.frame : null;
   const tag = [round, phase, step, room.pauseId || 0, e?.stage, !!e?.closed, blocked].join('/') +
-    (frame === null ? '' : '/frame/' + frame);
+    (frame === null ? '' : '/frame/' + frame) + (step && room.segment?.results ? '/results' : '');
   const next = frame !== null && frame < lastFrame ? 'illustrate' :
     e && !e.closed ? 'seal' : !['lobby', 'results'].includes(phase) ? 'round' : 'next';
   const label = e?.kind==='roverConvoy'&&e.group!==undefined&&e.stage===2&&!e.closed?'Confirm tutorial on lecturer screen':festival(e?.kind)&&!e.closed?nextFestival(e):inStudio(e?.kind)&&!e.closed?(blocked?'Review courses on lecturer screen':studioButton(e)):e?.kind==='football'&&!e.closed?'Confirm tutorial on lecturer screen':workshop

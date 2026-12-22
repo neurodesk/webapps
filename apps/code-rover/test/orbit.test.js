@@ -115,7 +115,7 @@ test('sealed races keep speeds private until close and carry club awards once pe
   closeRace(small, seats.slice(0, 2), 1);
   assert.equal(termReport(small, []).cups, undefined);
 });
-test('thresholded confusion, heatmap and tutor assignments stay out of the semester record', () => {
+test('live explanation counts, thresholded heatmap and tutor assignments stay out of semester records', () => {
   const r = newRoom('k', 0);
   r.weeks = [1];
   r.phase = 'code';
@@ -129,7 +129,8 @@ test('thresholded confusion, heatmap and tutor assignments stay out of the semes
   }
   const small = support(r, seats.slice(1), connections.slice(1));
   assert.equal(small.bins[2], 0);
-  assert.equal(small.signals, 0);
+  assert.equal(small.signals, 2);
+  assert.equal(support(r, seats, connections.slice(0, 1)).signals, 1);
   const data = support(r, seats, connections);
   assert.equal(data.bins[2], 3);
   assert.equal(data.signals, 3);

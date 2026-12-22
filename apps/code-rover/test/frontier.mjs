@@ -198,16 +198,18 @@ try {
   const slides = await start('lecture');
   assert.equal(slides.card.key, undefined);
   const ballot = async (p, i) => {
-    await select(p, 'lectureVote', i);
-    await click(p, 'sendCampaign');
-    await see(p, 'campaignReceipt', 'recorded');
+    await click(p, 'lectureVote' + i);
+    await see(p, 'lectureReceipt', 'Vote recorded · ' + 'ABC'[i]);
   };
+  await ballot(a, 2);
   await Promise.all([ballot(a, 0), ballot(b, 1)]);
   await see(host, 'campaignStage', '2 submitted');
   await expect(host.locator('#teachRadar')).toHaveCount(0);
   await ballot(students[2], 0);
   await see(host, 'campaignDesk', 'Misconception radar');
   await click(host, 'sealCampaign');
+  await see(a, 'lectureResult', 'Poll closed · 3 votes');
+  await see(a, 'campaignReceipt', 'Your vote · A');
   await expect(a.locator('#runSlide')).toBeVisible({ timeout: 15000 });
   await a.fill('#slideCode', 'print(7721)');
   await click(a, 'runSlide');

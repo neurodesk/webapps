@@ -84,7 +84,7 @@ export function publicPrediction(p) {
       ...(closed
         ? {
             closed: true,
-            ...(p.counts?.reduce((a, b) => a + b, 0) >= 3 ? { counts: p.counts.slice() } : {}),
+            ...(p.counts ? { counts: p.counts.slice() } : {}),
             ...(ran ? { ran: true } : {}),
           }
         : {}),

@@ -118,7 +118,7 @@ try {
   await click(host, 'deskLabel');
   for (const p of [a, b]) await click(p, 'confused');
   await click(a, 'raiseHand');
-  await see(host, 'supportDesk', 'Waiting for three');
+  await see(host, 'supportDesk', '2 students requested');
   await click(c, 'confused');
   await see(host, 'supportDesk', '3 students requested');
   await host.locator('#assignTutor').selectOption('2');

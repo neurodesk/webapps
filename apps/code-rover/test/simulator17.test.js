@@ -163,7 +163,7 @@ test('Only the connected lecturer gets the open reply count with the desk open o
     }
   }
 });
-test('Frozen poll is role and step bound, accepts a single retriable answer and releases only eligible totals', () => {
+test('Frozen poll counts the last choice, releases live totals and protects saved group reports', () => {
   for (const topic of [0, 1, 2, 3, 4])
     for (const size of [0, 1, 2, 3, 13]) {
       const kind = topic === 1 ? 'pitLane' : 'cityGrid';
@@ -198,6 +198,9 @@ test('Frozen poll is role and step bound, accepts a single retriable answer and 
         assert(!send(id, seat, { ...m, choice: 1.5 }));
         assert(send(id, seat, m));
         assert(!send(id, seat, m));
+        assert(send(id, seat, { ...m, choice: (choice + 1) % p.counts.length }));
+        assert(send(id, seat, m));
+        assert.equal(ownForecast(room, seat).forecastChoice, choice);
         assert(!('choice' in seat));
         const v = publicPrediction(room.prediction);
         assert(!v.prediction.counts);
@@ -213,7 +216,8 @@ test('Frozen poll is role and step bound, accepts a single retriable answer and 
       assert(!send(0, null, close));
       assert(!send(size + 1, {}, m));
       const closed = publicPrediction(room.prediction).prediction;
-      assert.equal(!!closed.counts, size >= 3);
+      assert.equal(closed.counts[choice], size);
+      assert(!('picks' in closed));
       assert.equal(mistake(closed), size >= 3 && topic < 3 ? choice : -1);
       assert.equal(!!campaignTerm(room).forecasts, size >= 3);
       if (topic < 3) {

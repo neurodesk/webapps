@@ -142,6 +142,9 @@ test('Presenter · a phone teaches the complete weekly sequence without a second
     await expect(next).toHaveText('Close check →');
     await expect(previous).toBeDisabled();
     await next.click();
+    await expect(screen.locator('body')).toContainText('No responses received');
+    await expect(next).toHaveText('Next activity →');
+    await next.click();
     await expect(screen.locator('[data-demo]')).toBeVisible();
     await expect(next).toHaveText('End demo →');
     await next.click();
@@ -154,6 +157,9 @@ test('Presenter · a phone teaches the complete weekly sequence without a second
     }
     await next.click();
     await expect(screen.locator('body')).toContainText('Exit ticket');
+    await expect(next).toHaveText('Close check →');
+    await next.click();
+    await expect(screen.locator('body')).toContainText('Check closed');
     await expect(next).toBeDisabled();
     await expect(next).toHaveText('Last activity');
     await host.click('#leaveSlides');

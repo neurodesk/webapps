@@ -17,7 +17,7 @@ test('one question per slide, one response per seat, no choice on a seat or runn
   const page = starterPage('opinion');
   for (let size = 0; size <= 5; size++) {
     const room = { phase: 'lobby', weeks: [] };
-    const seats = Array.from({ length: size }, () => ({}));
+    const seats = Array.from({ length: size }, (_, i) => ({ id: i + 1 }));
     const act = (seat, x) => teaching(room, seat, { phase: 'lobby', round: 0, week: 1, ...x });
     const launch = { type: 'slide', step: 0, part: 'opinion', page };
     assert.equal(act({}, launch), false);
@@ -28,12 +28,15 @@ test('one question per slide, one response per seat, no choice on a seat or runn
       assert(!act(s, { ...ballot, pick: 2.4 }));
       assert(act(s, ballot));
       assert(!act(s, ballot));
-      assert.deepEqual(s, { reply: { step: 1, correct: [] } });
+      assert(act(s, { ...ballot, pick: 0 }));
+      assert(act(s, ballot));
+      assert.deepEqual(s, { id: s.id, reply: { step: 1, correct: [] } });
       assert.deepEqual(publicLesson(room, seats).segment, { part: 'opinion', id: 1, week: 1, page });
     }
     assert.deepEqual(responseStats(room, seats), { poll: true, n: size });
     assert(act(null, { type: 'slide', step: 1, part: 'showTotals' }));
-    assert.deepEqual(publicLesson(room, seats).segment.tally, size < 3 ? undefined : [0, 0, size]);
+    assert.deepEqual(publicLesson(room, seats).segment.tally, [0, 0, size]);
+    assert(!('picks' in publicLesson(room, seats).segment));
     assert(!act({}, { type: 'respond', step: 1, pick: 0 }));
   }
 });

@@ -103,11 +103,15 @@ test('present an edited deck, collect a private ballot and send a Python example
     await expect(display.locator('body')).not.toContainText('793142');
     await p.click('#advancePlan');
     await student.click('#pollAnswer0');
-    await expect(student.locator('#currentSlide')).toContainText('Vote received');
+    await expect(student.locator('#currentSlide')).toContainText('Vote recorded · A');
+    await student.click('#pollAnswer1');
+    await expect(student.locator('#currentSlide')).toContainText('Vote recorded · B');
     await expect(display.locator('body')).toContainText('Cooling');
     await expect(display.locator('body')).not.toContainText('votes');
     await p.click('#revealPoll');
-    await expect(display.locator('body')).toContainText('At least three responses');
+    await expect(display.locator('body')).toContainText('Poll closed · 1 vote');
+    await expect(display.locator('progress').nth(1)).toHaveAttribute('value', '1');
+    await expect(student.locator('#currentSlide')).toContainText('Your vote');
     await p.click('#advancePlan');
     await expect(display.locator('body')).toContainText('793142');
     await expect(student.locator('#codeAlong')).toBeHidden();

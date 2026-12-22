@@ -6,6 +6,7 @@ import { classroomEdition, outdated } from './edition.js';
 import {rememberStage} from './class-reel.js';
 import {liveMap} from './teaching-kit.js';
 import {focusMode} from './focus-mode.js';
+import { voteButtons } from './ballot.js';
 import {paceAdvice} from './academy-teaching.js';
 import {studentShare} from './consult.js';
 import {liveSupport} from './pathways.js';
@@ -190,17 +191,21 @@ function poll(s, send, changed) {
       }
     }
   }
-  $('classQuestion').textContent = s.question || (s.host ? 'Share the room code to get started.' : 'You’re in! The vote will open here.');
+  $('classQuestion').textContent = s.question || (s.host ? 'Share the room code to get started.' : 'Waiting for the next class activity.');
+  if (voting && s.me) {
+    const list = $('voteList');
+    if (changed || !list.querySelector('.nd-ballot')) {
+      list.replaceChildren(voteButtons(s.choices, 'roundVote', choice =>
+        send({ type: 'vote', choice }), $('classReason')));
+    }
+    list.firstChild.confirmVote(s.me.choice);
+    return;
+  }
   if (changed) {
     $('voteList').replaceChildren(...(s.choices || []).map((option, i) => {
       const row = node('div', '', 'rover-stack');
       const label = 'ABC'[i] + ' · ' + option;
       const choice = node('button', label, 'nd-btn nd-btn-secondary');
-      choice.onclick = () => {
-        if (send({ type: 'vote', choice: i })) {
-          for (const b of $('voteList').querySelectorAll('button')) b.disabled = true;
-        }
-      };
       const bar = document.createElement('progress');
       bar.setAttribute('aria-label', label);
       const tally = node('span', '', 'rover-meta');
@@ -213,17 +218,17 @@ function poll(s, send, changed) {
   [...$('voteList').children].forEach((row, i) => {
     const [choice, line] = row.children;
     const [bar, tally] = line.children;
-    choice.disabled = s.host || !voting || s.me?.voted;
+    choice.disabled = true;
     choice.setAttribute('aria-pressed', String(s.me?.choice === i));
-    if (s.answer === i) choice.textContent = '✓ ' + 'ABC'[i] + ' · ' + s.choices[i];
+    const chosen = s.me?.choice === i ? ' · Your vote' : '';
+    choice.textContent = (s.answer === i ? '✓ ' : '') + 'ABC'[i] + ' · ' + s.choices[i] + chosen;
     line.hidden = !s.reason || !s.counts;
     if (line.hidden) return;
     bar.max = Math.max(s.voted, 1);
     bar.value = s.counts[i];
     tally.textContent = s.counts[i] + (s.counts[i] === 1 ? ' vote · ' : ' votes · ') + Math.round(100 * bar.value / bar.max) + '%';
   });
-  const message = voting && s.me?.voted ? s.pair && s.phase === 'vote'
-    ? 'First vote locked. Get ready to discuss.' : 'Vote locked. The lecturer will reveal the answer.' : '';
+  const message = s.phase === 'pair' && s.me?.voted ? 'First vote closed. Discuss your reasoning.' : '';
   announce('classReason', s.reason ? (s.me?.choice === s.answer ? 'Correct · +10 points! ' : '') + s.reason : message);
 }
 
@@ -441,6 +446,10 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
   function exit(message) {
     stepKey=null;
     focus(null);
+    $('classSettings').open = false;
+    show('hostLiveBar', false);
+    show('classSettings', false);
+    show('roundGrid', true);
     $('followRoom').checked=false;
     announce('followHint','Open new class activities automatically from saved work. Timed exercises stay in place.');
     const term=state?.term;
@@ -482,6 +491,7 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
     $('finishNumber').value = $('roomCode').value = $('inviteText').value = '';
     for (const id of ['conceptMap','roster', 'historyTable', 'misses', 'leaders', 'classStats', 'voteList', 'deskTally', 'deskHands', 'paceTotals']) $(id).replaceChildren();
     $('joinLive').textContent='Join class';
+    show('classTitle', true);
     $('classTitle').textContent = 'Live classroom';
     $('classIdentity').textContent = 'ENGG1001 · Live classroom';
     $('roomClock').textContent = '';
@@ -624,9 +634,15 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
     const follow=!s.host&&!s.hold&&stepKey&&stepKey!==incoming&&$('followRoom').checked;
     if(!s.hold)stepKey=incoming;
     show('followControls',!s.host);
+    show('classSettings', !s.host);
+    show('hostLiveBar', s.host);
+    // Keep the currently assigned activity ahead of the optional tools. The
+    // classic vote, results and leaderboard belong to their own round.
+    const hasTask = s.campaign || s.voyage || s.colony || (s.segment && s.segment.part !== 'off');
+    show('roundGrid', s.host || (!s.hold && !hasTask));
     const joined=!state;
     state = s;
-    $('joinLive').textContent='Return to class';
+    $('joinLive').textContent = !s.host && !$('live').hidden ? 'Class' : 'Return to class';
     room = id;
     if(joined)onRoomChange();
     offset = s.now - Date.now();
@@ -645,6 +661,7 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
     const who = s.host ? 'Lecturer' : s.me.name + (s.me.crew ? ' · Crew ' + s.me.crew : '');
     const lesson = lessonWeek(s);
     const welcome = isWelcome(s.segment);
+    show('classTitle', s.host || !(lesson || welcome));
     const identity = welcome ? 'Lecture 0' : lesson ? 'Lecture' : s.round ? 'Round ' + s.round : 'Lobby';
     $('classIdentity').textContent = (s.practiceRoom ? 'Rehearsal · ' : '') + who + ' · ' + identity;
     $('classTitle').textContent = welcome ? 'Welcome to ENGG1001' : lesson ? 'Week ' + lesson + ' · ' + missions[lesson - 1].topic
@@ -873,7 +890,14 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
       return state && { code: room, week: state.campaign?.week || state.voyage?.week || state.segment?.week || state.week,
         label: (connected ? 'Classroom · ' : 'Reconnecting · ') + (state.hold ? 'paused' : state.campaign?.kind || state.voyage?.kind || state.phase) };
     },
+    returnToClass() {
+      if (connected && state?.host && lecture.returnToSlides()) return true;
+      $('live').scrollTop = 0;
+      $('liveLab').scrollIntoView({ block: 'start' });
+      return false;
+    },
     onView(id) {
+      if (state && !state.host) $('joinLive').textContent = id === 'live' ? 'Class' : 'Return to class';
       if (id !== 'live') lecture.stop();
       if (id === 'live' && !hosted) {
         $('externalLive').href = 'https://engg1001.sciget.org/?live=1';

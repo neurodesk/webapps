@@ -33,7 +33,8 @@ test('Lecture 0 · preview and read the guide in Teach without downloads or chan
   await expect(guide.getByText(welcome[5].cue, { exact: true })).toBeVisible();
   await expect(page.locator('a[href$=".pptx" i], #introBook, #introPaper')).toHaveCount(0);
   await page.click('#teachReview');
-  await expect(page.locator('#tutor')).toContainText('No survey results');
+  await expect(page.locator('#tutor')).toContainText('Survey results stay out of semester records');
+  await expect(page.locator('#tutor')).toContainText('even for one vote');
   await page.click('#teachRehearse');
   await page.click('#simulateLecture');
   await expect(page.locator('#teachPreview')).toContainText('Simulation only');
@@ -133,7 +134,7 @@ test('Lecture 0 · the private desk closes a poll once and a paused welcome neve
       document.getElementById('advancePlan').click();
       document.getElementById('revealPoll').click();
     });
-    await expect(page.locator('#currentSlide')).toContainText('Results hidden');
+    await expect(page.locator('#currentSlide')).toContainText('No votes received');
     expect(closes).toBe(1);
     await page.click('#pauseLive');
     await expect(page.locator('#pauseLive')).toHaveText('Resume class');
@@ -206,21 +207,21 @@ test('Lecture 0 · a mobile lecturer and three learners close optional surveys, 
         const voters = i === 1 ? 2 : i === 8 ? 0 : 3;
         await Promise.all(students.slice(0, voters).map(async (p, j) => {
           await p.click(j === 2 ? '#pollAnswer1' : '#pollAnswer0');
-          await expect(p.locator('#currentSlide')).toContainText('Vote received');
+          await expect(p.locator('#currentSlide')).toContainText('Vote recorded');
         }));
         if (i === 2) {
           await host.reload();
           await expect(next).toHaveText('Close poll →', { timeout: 16000 });
           await students[0].reload();
-          await expect(learner).toContainText('Vote received');
-          await expect(learner.locator('#pollAnswer0')).toHaveCount(0);
+          await expect(learner).toContainText('Vote recorded');
+          await expect(learner.locator('#pollAnswer0')).toHaveAttribute('aria-pressed', 'true');
         }
         await expect(card.locator('progress')).toHaveCount(0);
         await expect(learner.locator('progress')).toHaveCount(0);
         await next.tap();
         for (const view of [card, learner]) {
-          await expect(view).toContainText(voters < 3 ? 'Results hidden' : '2 / 3 · 67%');
-          await expect(view.locator('progress')).toHaveCount(voters < 3 ? 0 : 3);
+          await expect(view).toContainText(!voters ? 'No votes received' : voters === 2 ? '2 / 2 · 100%' : '2 / 3 · 67%');
+          await expect(view.locator('progress')).toHaveCount(voters ? 3 : 0);
           await expect(view.locator('#pollAnswer0')).toHaveCount(0);
         }
         await expect(display.locator('#slidePrevious')).toBeDisabled();

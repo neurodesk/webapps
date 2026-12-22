@@ -11,11 +11,13 @@ export async function testAcademy({ a, b, host, display, frames, start, close, c
     await click(p, 'sendCampaign');
     await see(p, 'campaignReceipt', 'recorded');
   };
+  if (!await a.locator('#classSettings').evaluate(el => el.open)) await a.click('#classSettings > summary');
   await a.check('#followRoom');
   await a.click('[data-view=mission]');
   await a.click('#activityMenu > summary');
   await a.selectOption('#todayMode', 'notes');
   await a.fill('#academyNotes', 'This is my private draft.');
+  if (!await b.locator('#classSettings').evaluate(el => el.open)) await b.click('#classSettings > summary');
   await b.check('#followRoom');
   await b.click('[data-view=mission]');
   await b.click('#activityMenu > summary');

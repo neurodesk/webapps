@@ -6,7 +6,7 @@ import { baseline, drive, limit } from '../src/connected-games.js';
 import { branchShift, rewind } from '../src/shift-replay.js';
 import { raceCourse, validGates, weatherAt } from '../src/terrain-course.js';
 import { gamePlan, isPresentation, lecturePlan, slotMinutes, teachingNotes } from '../src/lecture-run.js';
-import { teaching, finishCheck, publicLesson, privateLesson } from '../live/seminar.js';
+import { teaching, finishCheck, publicLesson, privateLesson, ownLesson } from '../live/seminar.js';
 import { predictionModel } from '../src/prediction-model.js';
 import { traceCard } from '../src/study-bank.js';
 import {
@@ -21,6 +21,50 @@ import { withRecall, importProgress, exportProgress } from '../src/journal.js';
 import { handwrittenSet, saveHandwriting } from '../src/handwritten.js';
 import { comparison, checkpoints } from '../src/pip-checkpoints.js';
 import { returnDelay } from '../src/room-client.js';
+
+test('Closing a check records eligible evidence immediately and advancing does not double count it', () => {
+  const segment = { part: 'retry', week: 1, id: 7 };
+  const room = { phase: 'lobby', weeks: [], segment };
+  const roster = [true, false, true].map((correct, id) => ({ id: id + 1, reply: { step: 7, correct: [correct] } }));
+  const reveal = { step: 7, phase: 'lobby', round: 0, pauseId: 0, type: 'revealCheck' };
+  assert(teaching(room, null, reveal, roster));
+  assert.deepEqual(room.closedChecks, [[1, 1, 3, 2]]);
+  room.segment = { part: 'off', id: 8, week: 1 };
+  finishCheck(room, segment, roster);
+  assert.deepEqual(room.closedChecks, [[1, 1, 3, 2]]);
+});
+
+test('One revised check counts once. Only the current lecturer can freeze and reveal it', () => {
+  const segment = { part: 'check', week: 1, id: 7 };
+  const room = { phase: 'lobby', weeks: [], segment, pauseId: 2 };
+  const seat = { id: 42 }, roster = [seat];
+  const request = { step: 7, phase: 'lobby', round: 0, pauseId: 2 };
+  const respond = (value, revision) => teaching(room, seat, {
+    ...request, type: 'respond', values: [String(value)], revision,
+  }, roster);
+  const close = (sender, extra) => teaching(room, sender, { ...request, type: 'revealCheck', ...extra }, roster);
+  const match = predictionModel(1, 5).value;
+  assert(respond(match, 0));
+  assert.equal(room.traceMatches.count, 1);
+  assert(!respond(25, 0));
+  assert(!respond(25, 2));
+  assert(respond(25, 1));
+  assert.equal(room.traceMatches.count, 0);
+  assert.equal(ownLesson(room, seat).answerRevision, 1);
+  assert.deepEqual(seat.reply.correct, [true]);
+  assert(!close(seat));
+  assert(!close(null, { step: 5 }));
+  assert(!close(null, { pauseId: 1 }));
+  assert.deepEqual(publicLesson(room, roster).segment, { part: 'check', week: 1, id: 7 });
+  assert(close(null));
+  assert(!segment.traceHits);
+  assert(!respond(2, 2));
+  assert(!close(null));
+  assert.deepEqual(publicLesson(room, roster).segment.results, { n: 1, correct: [1] });
+  room.segment = { part: 'off', id: 8, week: 1 };
+  finishCheck(room, segment, roster);
+  assert(!room.closedChecks);
+});
 
 test('Weekly lectures finish on the exit check and extended plans retain paper practice', () => {
   assert.equal(

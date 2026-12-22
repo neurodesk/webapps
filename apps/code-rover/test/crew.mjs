@@ -63,7 +63,7 @@ try {
   await wait(c, 'classTitle', 'Bug Hunt');
   for (const p of [a, b, c]) {
     await p.locator('#voteList button').first().click();
-    await wait(p, 'classReason', 'locked');
+    await wait(p, 'classReason', 'Vote recorded');
     await click(p, 'paceLabel');
   }
   await signal(a, 0);
@@ -125,7 +125,7 @@ try {
   await expect(c.locator('#paceButtons [aria-pressed=true]')).toHaveCount(0);
   await wait(c, 'leaders', '35 pts');
   await c.locator('#voteList button').first().click();
-  await wait(c, 'classReason', 'locked');
+  await wait(c, 'classReason', 'Vote recorded');
   await click(host, 'roundControl');
   await wait(c, 'leaders', '40 pts');
   await a.locator('[data-view="live"]').click();

@@ -7,6 +7,32 @@ import { welcomeSlide } from './welcome-view.js';
 // Hold edits only for this visit. Never put code or results in a room message.
 export function welcomePractice(prefix, notebook, warmed) {
   const drafts = new Map();
+  let estimate = '';
+  function distance() {
+    const input = node('input');
+    input.id = prefix + 'Estimate';
+    input.inputMode = 'decimal';
+    input.maxLength = 12;
+    input.value = estimate;
+    input.placeholder = 'Your estimate';
+    const label = node('label', 'My estimate (metres)', 'nd-field nd-report-form');
+    const saved = note('');
+    saved.setAttribute('role', 'status');
+    input.oninput = () => {
+      estimate = input.value.trim();
+      const valid = /^\d+(?:[.,]\d+)?$/.test(estimate);
+      input.setAttribute('aria-invalid', String(!!estimate && !valid));
+      saved.textContent = !estimate ? 'Private to this tab. No need to submit.'
+        : valid ? '✓ Estimate kept in this tab. Compare it with the program next.'
+        : 'Enter a number in metres, without units.';
+    };
+    input.oninput();
+    label.append(input, saved);
+    return label;
+  }
+  function reminder() {
+    return /^\d+(?:[.,]\d+)?$/.test(estimate) ? 'Your estimate · ' + estimate + ' m' : '';
+  }
   let job;
   const stop = () => job?.abort();
   function cell(index) {
@@ -61,7 +87,7 @@ export function welcomePractice(prefix, notebook, warmed) {
       note('Optional · Code runs on this device. Edits last for this session.'));
     return section;
   }
-  return { cell, stop, clear() { stop(); drafts.clear(); } };
+  return { cell, distance, reminder, stop, clear() { stop(); drafts.clear(); estimate = ''; } };
 }
 
 // Solo reflection has no voting callback, saved progress or lecturer controls.

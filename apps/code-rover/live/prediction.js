@@ -2,6 +2,7 @@ import { problem, question, mistake } from '../src/prediction.js';
 import { visibleStep } from './seminar.js';
 import { activeCampaign } from './campaign.js';
 import { suspend } from './expedition.js';
+import { castVote } from './ballot.js';
 
 export function predict(room, id, seat, m, now) {
   if (
@@ -22,18 +23,8 @@ export function predict(room, id, seat, m, now) {
   }
   if (!p || !room.hold || p.id !== m.poll) return false;
   if (m.type === 'forecast') {
-    if (
-      !id ||
-      !seat ||
-      p.closed ||
-      seat.forecast === p.id ||
-      !Number.isInteger(m.choice) ||
-      m.choice < 0 ||
-      m.choice >= p.counts.length
-    )
-      return false;
+    if (!id || !seat || p.closed || !castVote(p, id, m.choice)) return false;
     seat.forecast = p.id;
-    p.counts[m.choice]++;
     return true;
   }
   if (id !== 0) return false;
@@ -59,4 +50,5 @@ export function predict(room, id, seat, m, now) {
   return true;
 }
 export const ownForecast = (room, seat) =>
-  room.prediction && room.prediction.id === seat?.forecast ? { forecast: seat.forecast } : {};
+  room.prediction && room.prediction.id === seat?.forecast
+    ? { forecast: seat.forecast, forecastChoice: room.prediction.picks?.[seat.id] } : {};

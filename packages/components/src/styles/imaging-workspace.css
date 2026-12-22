@@ -1152,6 +1152,26 @@ nd-result-list {
 }
 .nd-report-presentation :is(h2, h3, strong) { font-size: clamp(1.4rem, 3vw, 2.9rem); }
 .nd-report-presentation .nd-plot-canvas { max-height: 46vh; object-fit: contain; }
+/* One full touch target per answer, with room for multiline choices. */
+.nd-ballot {
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+.nd-ballot > button {
+  min-height: 44px;
+  height: auto;
+  justify-content: flex-start;
+  padding: 0.65rem 0.8rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.nd-ballot > button[aria-pressed="true"] {
+  border-color: var(--nd-color-primary);
+  box-shadow: inset 4px 0 var(--nd-color-primary);
+  background: color-mix(in srgb, var(--nd-color-primary) 14%, transparent);
+}
 /* Keep a diagram and its program together on a slide, stacking on narrow screens. */
 .nd-illustrated-example .nd-example-pair {
   display: grid;

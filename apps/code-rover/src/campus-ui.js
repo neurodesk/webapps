@@ -1,7 +1,7 @@
 import { brief, structures } from './field-briefs.js';
 import { traceCard } from './study-bank.js';
 import { node, box, action, group, note, field, codeBlock, disclose, status } from './study-tools.js';
-import { pick } from './practice-studio.js';
+import { ballot, pollNotice, voteButtons } from './ballot.js';
 import { settlement, chapterLine, guidedCard } from './weekly.js';
 import { isSnippet } from './campus.js';
 
@@ -27,7 +27,10 @@ export function campusBoard(e) {
         e.stage === 1 ? 'Explain and experiment' : e.stage === 2 ? 'Try a new input' : 'Predict before running',
       ),
       codeBlock(q.code),
-      ...q.options.map((v, i) => note('ABC'[i] + ' · ' + v + (i === q.key ? ' ✓' : ''))),
+      ...(e.tally
+        ? [ballot(q.options, e.tally, null, null, null, 'lectureResult'),
+          node('strong', 'Correct answer · ' + 'ABC'[q.key] + ' · ' + q.options[q.key])]
+        : q.options.map((v, i) => note('ABC'[i] + ' · ' + v))),
     );
     if (q.why) panel.append(note(q.why));
     if (e.stage === 1) panel.append(codeBlock(traceCard(e.week, 5 + e.version).code));
@@ -360,19 +363,13 @@ export function campusEntry(ctx) {
   } else if (!host) {
     if (e.kind === 'battle') return battlePanel(ctx);
     if (e.kind === 'labEscape') return escapePanel(ctx);
-    let pickIndex = -1;
-    const entry = box(
-      pick('lectureVote', 'Predict the output', e.card.options, (i) => (pickIndex = i)),
-      submit,
-      output,
-    );
-    submit.textContent = 'Commit prediction';
-    submit.onclick = () => {
-      if (pickIndex >= 0) contribute({ pick: pickIndex });
-      else output.textContent = 'Choose a prediction first.';
-    };
-    workspace.append(entry);
-    return { update: (_, c) => (entry.hidden = !!c.sent) };
+    const message = status('lectureReceipt');
+    const buttons = voteButtons(e.card.options, 'lectureVote', pick => contribute({ pick }), message);
+    workspace.append(box(node('strong', 'Predict the output'), buttons, message, note(pollNotice)));
+    return { update: (_, c) => {
+      const value = e.stage ? c.after : c.before;
+      buttons.confirmVote(value ? value - 1 : null);
+    } };
   }
   return {};
 }

@@ -100,7 +100,8 @@ export function change(room, seat, msg, now, present = []) {
   }
   const i = msg.round - 1;
   const turn = seat.turns[i] || fresh();
-  if (['vote', 'revote'].includes(phase) && msg.type === 'vote' && choiceOf(room, turn) === null && [0, 1, 2].includes(msg.choice)) {
+  if (['vote', 'revote'].includes(phase) && msg.type === 'vote' &&
+      choiceOf(room, turn) !== msg.choice && [0, 1, 2].includes(msg.choice)) {
     if (firstBallot(room)) turn.first = msg.choice;
     else turn.vote = msg.choice;
   } else if (phase === 'code' && msg.type === 'help' && typeof msg.value === 'boolean' && turn.help !== msg.value) {

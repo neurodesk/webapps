@@ -64,9 +64,12 @@ try {
   console.log('Lecturer and two separate student sessions connected');
   await click(host, 'roundControl');
   await seen(b, 'roundLabel', 'Class vote');
+  await vote(a, 2);
+  await seen(a, 'classReason', 'Vote recorded · C');
   await Promise.all([vote(a, 1), vote(b, 0)]);
+  await seen(a, 'classReason', 'Vote recorded · B');
   await seen(host, 'classStats', 'Votes2');
-  await seen(a, 'classReason', 'locked');
+  await seen(a, 'classReason', 'Vote recorded');
   assert.equal(frames.at(-1).counts, undefined);
   assert.equal(frames.at(-1).answer, undefined);
   assert.ok(hostFrames.every(frame => !frame.rows && !frame.counts && !frame.hands));

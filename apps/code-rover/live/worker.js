@@ -8,7 +8,7 @@ import {campaignAction, campaignReport, campaignTerm, ownCampaign} from './campa
 import { capacity, change, expireTurn, newRoom, newSeat, paceOf, paceTotals, personal, setPace, summary } from './engine.js';
 import {predict,ownForecast} from './prediction.js';
 import {publicPrediction} from '../src/prediction.js';
-import { finishCheck, teaching, visibleStep, publicLesson, privateLesson, ownLesson } from './seminar.js';
+import { finishCheck, teaching, visibleStep, publicLesson, privateLesson, ownLesson, responseStats } from './seminar.js';
 import { pairInfo, pairAction } from './pairing.js';
 import { monitor, healthStorage } from './monitor.js';
 import { suspend, expeditionAction, voyageReport, myVoyage, termExtras, readiness } from './expedition.js';
@@ -276,7 +276,7 @@ export class Classroom {
     Object.assign(report.stage, lesson);
     Object.assign(report.host, lesson);
     const { round, phase, leaders, teams } = report.stage;
-    const turn = [round,phase,lesson.segment?.id||0,lesson.pauseId,lesson.quiet,!!lesson.voyage?.closed,lesson.campaign?.stage,lesson.campaign?.closed].join('-');
+    const turn = [round,phase,lesson.segment?.id||0,!!lesson.segment?.results,lesson.pauseId,lesson.quiet,!!lesson.voyage?.closed,lesson.campaign?.stage,lesson.campaign?.closed].join('-');
     const totals = JSON.stringify(report.totals);
     const scores = JSON.stringify([leaders, teams]);
     const patch = { patch: true, round, phase, now, ...report.totals };
@@ -309,15 +309,22 @@ export class Classroom {
         report.host.readiness=report.stage.readiness=readiness(clients.map(([,a])=>a));
         if(this.room.remote)report.stage.remoteTag=report.host.remoteTag=remoteFrame(this.room,true).tag;
         if(this.room.prediction)report.stage.predictCount=report.host.predictCount=this.room.prediction.counts.reduce((a,b)=>a+b,0);
+        // Requests and participation stay on the host even with the desk shut.
+        const connected = clients.map(([, a]) => a);
+        const help = support(this.room, auth.dashboard ? seats : [], connected);
+        report.host.explainCount = report.stage.explainCount = help.signals;
+        report.host.questionCount = report.stage.questionCount = (this.room.wall || []).filter(q => !q.approved).length;
+        const responses = responseStats(this.room, seats);
+        if (responses) report.host.replyCount = report.stage.replyCount = responses.n;
         if (auth.dashboard) {
           report.host.remoteStatus=!this.room.remote?'off':sockets.some(([,a])=>a.tutor==='remote')?'connected':'invited';
           report.host.staff=(this.room.tutors||[]).map((key,i)=>!key?'off':sockets.some(([,a])=>a.tutor===i+1)?'online':'invited');
           report.host.campaignDesk=campaign.desk;
           report.host.puzzles=this.room.puzzles||[];
           report.host.insight=voyage.insight;
-          report.host.support = support(this.room,seats,clients.map(([,a])=>a));
+          report.host.support = help;
           report.host.pace = paceTotals(clients.map(([, a]) => a), round);
-          Object.assign(report.host, privateLesson(this.room, seats));
+          Object.assign(report.host, privateLesson(this.room, seats, responses));
         }
         send(ws, auth.dashboard ? report.host : report.stage);
       } else if (fresh || turn !== this.lastTurn) {
@@ -331,7 +338,9 @@ export class Classroom {
         send(ws, data);
       } else if (frameChanged || totals !== this.lastTotals || scores !== this.lastScores || wall !== this.lastWall || this.changedPeers.has(id)) {
         const seat=this.seats.get(id);
-        send(ws, { ...patch, me: { ...report.standing(id),...ownForecast(this.room,seat), ...myEvent(this.room,seat,online), ...(lesson.voyage?myVoyage(this.room,seat):{}),...(lesson.campaign?ownCampaign(this.room,seat):{}) } });
+        send(ws, { ...patch, me: { ...report.standing(id), ...ownForecast(this.room, seat),
+          ...(seat.asked ? ownLesson(this.room, seat) : {}), ...myEvent(this.room,seat,online),
+          ...(lesson.voyage?myVoyage(this.room,seat):{}),...(lesson.campaign?ownCampaign(this.room,seat):{}) } });
       }
     }
     this.changedPeers.clear();
@@ -469,7 +478,7 @@ export class Classroom {
       this.save('room',this.room);
       if(msg.type==='forecast'){
         this.save(voter.key,voter);
-        this.changedPeers.add(auth.id);
+        send(ws, { patch: true, round: msg.round, phase: msg.phase, now, me: ownForecast(this.room, voter) });
         return this.queue();
       }
       this.schedule();
@@ -617,8 +626,8 @@ export class Classroom {
       if (delta.target) direct(delta.target, { pairEvent: delta.event });
       return;
     }
-    if (['slide', 'illustrate', 'respond', 'ask', 'moderate', 'upvote', 'field'].includes(msg.type)) {
-      const changed = teaching(this.room, seat, msg);
+    if (['slide', 'illustrate', 'revealCheck', 'respond', 'ask', 'moderate', 'upvote', 'field'].includes(msg.type)) {
+      const changed = teaching(this.room, seat, msg, this.seats);
       if (!changed) return send(ws, { error: 'Activity changed or limit reached. Check your response and try again.' });
       if(previous)finishCheck(this.room,previous,this.seats.values());
       if (changed !== 'room') {
@@ -626,7 +635,13 @@ export class Classroom {
         send(ws, { patch: true, round: msg.round, phase: msg.phase, now, me: ownLesson(this.room, seat) });
       }
       if (changed !== 'seat') this.save('room', this.room);
-      if (msg.type === 'illustrate') return this.broadcast();
+      if (msg.type === 'moderate') {
+        // Dismissals change no public wall entry. Still acknowledge the sender.
+        for (const author of this.seats.values()) {
+          if (author.questionIds?.includes(msg.qid)) this.changedPeers.add(author.id);
+        }
+      }
+      if (msg.type === 'illustrate' || msg.type === 'revealCheck' || msg.part === 'showTotals') return this.broadcast();
       this.queue();
       return;
     }
@@ -653,7 +668,7 @@ export class Classroom {
       this.queue();
     } else {
       if (msg.type === 'start' && this.room.segment) {
-        this.room.segment = { ...this.room.segment, part: 'off', id: this.room.segment.id + 1 };
+        this.room.segment = { week: this.room.segment.week, part: 'off', id: this.room.segment.id + 1 };
       }
       if(previous)finishCheck(this.room,previous,this.seats.values());
       this.save('room', this.room);

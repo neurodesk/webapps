@@ -272,7 +272,7 @@ export function teachWorkspace({ topics, label, configure, start, readWorks, rea
     venue.hidden = welcomeMode || mode !== 'rehearse';
     overview.hidden = !welcomeMode && !['present', 'rehearse'].includes(mode);
     if (welcomeMode && mode === 'review') {
-      overview.replaceChildren(note('Lecture 0 is ungraded. Discuss results in the room after closing each poll. Fewer than three replies are hidden. No survey results are added to semester records.'));
+      overview.replaceChildren(note('Lecture 0 is ungraded. Closing each poll shows the class totals, even for one vote. Participation is optional. Survey results stay out of semester records.'));
     } else if (draft && !overview.hidden) preview();
     if (draft && !editor.hidden) {
       editor.before(resources);
@@ -314,7 +314,7 @@ export function teachWorkspace({ topics, label, configure, start, readWorks, rea
     outline.append(runningOrder(plan, label, practice, readWorks), resources);
     overview.replaceChildren(header);
     if (welcomeMode) {
-      overview.append(note('50 min · Run and repair a Python draft in Code Rover. Three optional surveys and one prediction. Close each poll to show totals with three or more replies.'));
+      overview.append(note('50 min · Run and repair a Python draft in Code Rover. Three optional surveys and one prediction. Close each poll to show totals even for one vote.'));
       if (mode === 'prepare') {
         overview.append(outline);
         return;

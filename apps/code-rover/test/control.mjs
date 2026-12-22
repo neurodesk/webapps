@@ -24,6 +24,7 @@ export async function verifyControl({
   await start('commons');
   const draft = 'drive(2, 3)\nbuild(2)\nwork()\ntrade(2)\n# PRIVATE_ROVER_IDEAS';
   await a.fill('#campaignPython', draft);
+  if (!await a.locator('#classSettings').evaluate(el => el.open)) await a.click('#classSettings > summary');
   await click(a, 'focusClass');
   await expect(a.locator('#leaderTitle')).toBeHidden();
   await expect(a.locator('#leaveRoom')).toBeVisible();

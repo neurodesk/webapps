@@ -72,7 +72,9 @@ test('paired polls keep answers and correctness private, compare matched voters 
   };
   assert.ok(send(a, 'vote', { choice: 1 }));
   assert.ok(send(b, 'vote', { choice: 0 }));
-  assert.ok(!send(b, 'vote', { choice: 2 }));
+  assert.ok(send(b, 'vote', { choice: 2 }));
+  assert.equal(report().student(b).me.choice, 2);
+  assert.equal(report().stage.voted, 2);
   assert.ok(!send(null, 'reveal'));
   concealed();
   assert.ok(send(null, 'discuss'));
@@ -84,7 +86,8 @@ test('paired polls keep answers and correctness private, compare matched voters 
   assert.equal(report().student(a).me.voted, false);
   assert.ok(!send(a, 'vote', { choice: 0, phase: 'vote' }));
   assert.ok(send(a, 'vote', { choice: 0 }));
-  assert.ok(!send(a, 'vote', { choice: 2 }));
+  assert.ok(send(a, 'vote', { choice: 2 }));
+  assert.ok(send(a, 'vote', { choice: 0 }));
   assert.ok(send(c, 'vote', { choice: 0 }));
   concealed();
   assert.ok(send(null, 'reveal'));

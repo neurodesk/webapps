@@ -28,6 +28,10 @@ test('Remote requests one frame at a time through the lecturer and cannot skip a
     assert.equal(remotePress(room, msg), null);
   }
   assert.equal(remoteFrame(room, true).next, 'next');
+  room.segment = { id: 2, week: 8, part: 'check' };
+  const { tag } = remoteFrame(room, true);
+  room.segment.results = { n: 1, correct: [1] };
+  assert.equal(remotePress(room, { type: 'press', tag, button: 'next' }), null);
 });
 
 test('Timetable examples follow the taught material, including earlier weeks for applied classes and practicals', () => {

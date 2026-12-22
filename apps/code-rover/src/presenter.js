@@ -11,7 +11,7 @@ function viewKey(s) {
     return ['demo', e.id, e.version, !!e.closed].join('/');
   }
   if (s.segment && s.segment.part !== 'off')
-    return [s.segment.id, s.segment.part, s.segment.frame].join('/');
+    return [s.segment.id, s.segment.part, s.segment.frame, !!s.segment.results].join('/');
   return null;
 }
 
@@ -42,14 +42,15 @@ export function slideActions(s, plan, cursor, busy) {
   let next;
   if (board && activity.frame < lastFrame) next = 'frame';
   else if (!inPlan) next = 'desk';
+  else if (['check', 'retry', 'exit'].includes(part) && !activity.results) next = 'check';
   else if (part === 'demo' && !activity.closed) next = 'demo';
   else if (cursor === plan.steps.length) next = 'last';
   else if (!slides.includes(plan.steps[cursor])) next = 'desk';
-  else next = ['check', 'retry', 'exit'].includes(part) ? 'check' : 'step';
+  else next = 'step';
   return { view, back: !busy && back, next: busy ? 'wait' : next };
 }
 
-const targets = { welcome: 'advancePlan', poll: 'revealPoll', frame: 'classFigureNext', step: 'advancePlan', check: 'advancePlan', demo: 'sealCampaign' };
+const targets = { welcome: 'advancePlan', poll: 'revealPoll', frame: 'classFigureNext', step: 'advancePlan', check: 'revealCheck', demo: 'sealCampaign' };
 
 export function moveSlide(actions, direction) {
   if (!actions) return false;

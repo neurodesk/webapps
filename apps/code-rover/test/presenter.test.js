@@ -30,7 +30,9 @@ test('All weekly lectures can run from one screen without reopening a check', ()
     assert.equal(slideActions(demo, plan, 3).next, 'demo');
     demo.campaign.closed = true;
     assert.equal(slideActions(demo, plan, 3).next, 'step');
-    assert.equal(slideActions(slide(w, 'exit'), plan, 5).next, 'last');
+    assert.equal(slideActions(slide(w, 'exit'), plan, 5).next, 'check');
+    assert.equal(slideActions(slide(w, 'exit', { results: {} }), plan, 5).next, 'last');
+    assert.equal(slideActions(slide(w, 'check', { results: {} }), plan, 2).next, 'step');
   }
 });
 

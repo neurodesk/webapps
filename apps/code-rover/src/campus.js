@@ -27,6 +27,7 @@ export function campusView(e) {
   return {
     ...out,
     version: e.version,
+    ...((e.closed || e.stage === 1) && e.tally ? { tally: [...e.tally] } : {}),
     card: { code, options: [...options], ...(e.closed || e.stage === 1 ? { key, why } : {}) },
   };
 }

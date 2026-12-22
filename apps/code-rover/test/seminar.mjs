@@ -56,7 +56,7 @@ try {
   await a.locator('#wallText').fill('Why multiply first?');
   await click(a, 'askQuestion');
   await click(host, 'approve-2');
-  await see(a, 'questionStatus', 'Sent for review');
+  await see(a, 'questionStatus', 'Published to the class');
   await a.locator('#wallText').fill('Why multiply first?');
   await click(a, 'askQuestion');
   await see(a, 'questionStatus', 'unconfirmed');
@@ -70,6 +70,8 @@ try {
     await click(host, 'slide-' + part);
     const cards = prompts({ week: 1, part });
     await Promise.all(students.map(async (p, i) => {
+      // The previous form now stays editable until the next slide arrives.
+      await see(p, 'currentSlide', { check: 'First check', retry: 'Second check', exit: 'Exit ticket' }[part]);
       for (const [j, q] of cards.entries()) await p.locator('#responseCard' + j).fill(i < mark ? q.answer : '-999');
       await click(p, 'answerSlide');
       await see(p, 'currentSlide', 'Response received');

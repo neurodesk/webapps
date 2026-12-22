@@ -87,6 +87,10 @@ export function hasBoard({ part, board, frame }) {
 export function publicSlide(s) {
   const { id, part, week } = s;
   const visual = hasBoard(s) ? { board: s.board, frame: s.frame } : {};
+  if (['check', 'retry', 'exit'].includes(part) && s.results) {
+    const { n, correct } = s.results;
+    return { id, part, week, results: { n, correct: [...correct] } };
+  }
   if (part === 'brief') return { id, part, week, page: s.page, ...visual };
   if (part === 'opinion' || part === 'showTotals')
     return {

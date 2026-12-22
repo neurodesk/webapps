@@ -44,7 +44,9 @@ test('one vote, no early answers, no personal progress in student snapshots', ()
   assert.ok(!act(r, a, 'reveal'));
   assert.ok(!act(r, a, 'vote', { choice: 3 }));
   assert.ok(act(r, a, 'vote', { choice: 1 }));
-  assert.ok(!act(r, a, 'vote', { choice: 0 }));
+  assert.ok(act(r, a, 'vote', { choice: 0 }));
+  assert.deepEqual(report(r, a, b).host.counts, [1, 0, 0]);
+  assert.ok(act(r, a, 'vote', { choice: 1 }));
   const vote = report(r, a, b);
   assert.ok(vote.stage.host);
   for (const field of ['rows', 'history', 'counts', 'hands', 'answer']) assert.ok(!(field in vote.stage));

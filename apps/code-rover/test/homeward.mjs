@@ -120,7 +120,8 @@ try {
   await launch('again', 'Follow-up check');
   for (const p of people) await click(p, 'cast0');
   await seal();
-  await a.locator('#voyageControl summary').click();
+  if (!await a.locator('#classSettings').evaluate(el => el.open)) await a.click('#classSettings > summary');
+  await a.getByText('Write a student challenge', { exact: true }).click();
   for (const [i, text] of ['PENDING_SAMPLE 6 * 3', '9', '18', '63', 'SOLUTION_SAMPLE repeated addition'].entries())
     await a.locator('#puzzleText' + i).fill(text);
   await a.locator('#puzzleKey').selectOption('1');
@@ -128,7 +129,8 @@ try {
   await click(a, 'submitPuzzle');
   await see(host, 'privateVoyage', 'PENDING_SAMPLE');
   await host.locator('#publishPuzzle1').focus();
-  await b.locator('#voyageControl summary').click();
+  if (!await b.locator('#classSettings').evaluate(el => el.open)) await b.click('#classSettings > summary');
+  await b.getByText('Write a student challenge', { exact: true }).click();
   for (const [i, text] of ['SECOND_SAMPLE 2 * 3', '6', '5', '23', 'Repeated addition'].entries())
     await b.locator('#puzzleText' + i).fill(text);
   await click(b, 'submitPuzzle');

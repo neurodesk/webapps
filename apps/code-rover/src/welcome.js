@@ -25,17 +25,16 @@ export const welcome = [
     cue: 'This question is specific to Python. A student can be experienced in another language and completely new to Python. If needed, demonstrate what a cell and the Run button do.',
   },
   {
-    title: 'Define the job before asking for code', minutes: 3,
-    lead: 'The rover travels at a constant 2 metres per second for 3 minutes. We want the distance travelled in metres.',
-    lines: [['Inputs', 'Speed in m/s and time in minutes'], ['Output', 'Distance in metres']],
-    task: 'Estimate the distance before reading any code. Keep your number as an independent check.',
+    title: 'How far will the rover travel?', minutes: 3, estimate: true,
+    lead: 'A rover travels at 2 metres per second for 3 minutes.',
+    task: 'Estimate the distance in metres before you see any code. How many seconds does the rover travel?',
     cue: 'Ask pairs to draw a timeline. Hold back the conversion and answer. Listen for estimates closer to hundreds of metres than single digits.',
   },
   {
     title: 'Read the suggested program', minutes: 4,
     lead: 'Here is an example of a plausible AI draft. Each name on the left stores a value. The star multiplies two values.',
     code: draft,
-    task: 'Read it line by line. Is what Python will print the same as what the engineer asked for?',
+    task: 'Read the last line. Is the time in the unit the speed needs? Compare with your estimate.',
     cue: 'Point to the two assignments. Explain that print displays the value inside the brackets. Give everyone quiet thinking time before the next vote.',
   },
   {

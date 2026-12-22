@@ -120,6 +120,8 @@ test('Classroom 16 · present a plan, identify a shared prediction privately and
     }
     await expect(p.locator('#lessonPulse')).not.toContainText(model.label);
     await p.click('#advancePlan');
+    await expect(screen.locator('body')).toContainText('Check closed · Class results');
+    await p.click('#advancePlan');
     await expect(p.locator('#lessonPulse')).toContainText(model.label, { timeout: 15000 });
     for (const a of [...peers, screen]) await expect(a.locator('body')).not.toContainText(model.label);
     await expect(peers[0].locator('#pythonReady')).toContainText('Python ready', { timeout: 70000 });

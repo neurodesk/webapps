@@ -52,7 +52,9 @@ test('Lecture ballots survive hibernation and release only after reveal. Radar s
   const remember = () => recordCampus(player, view().public, mine(1), state.room.expires);
   assert(!send(2, { type: 'sealCampaign' }));
   assert(play(1, { pick: 1 }));
-  assert(!play(1, { pick: 0 }));
+  assert(!play(1, { pick: 1 }));
+  assert(play(1, { pick: 0 }));
+  assert(play(1, { pick: 1 }));
   assert(play(2, { pick: 0 }));
   remember();
   assert(!player.data['district-8'].lecture);
@@ -62,21 +64,27 @@ test('Lecture ballots survive hibernation and release only after reveal. Radar s
   assert.deepEqual(view().desk.radar.counts, [1, 2, 0]);
   const stage = screenCampaign(view().public);
   assert(!stage.radar && !stage.votes && !('key' in stage.card));
+  assert(!stage.tally);
   assert.equal(mine(1).before, 2);
   assert.equal(mine(4).before, 0);
   assert(close());
   assert('key' in view().public.card);
+  assert.deepEqual(screenCampaign(view().public).tally, [1, 2, 0]);
   assert(!play(4, { pick: 2 }));
   remember();
   assert(close());
   assert(!('key' in view().public.card));
   assert(!play(1, { stage: 0, pick: 1 }));
   for (let i = 1; i <= 4; i++) assert(play(i, { pick: 2 }));
+  const before = structuredClone(state.room.base.units);
+  assert(play(2, { pick: 1 }));
+  assert.deepEqual(state.room.base.units, before);
   remember();
   assert.equal(player.data['district-8'].lecture[4], 0);
   assert(close());
   remember();
   assert.deepEqual(player.data['district-8'].lecture.slice(3), [2, 3]);
+  assert.deepEqual(view().public.tally, [0, 1, 3]);
   assert.deepEqual(
     state.room.insights.map((x) => x.votes),
     [3, 4],

@@ -398,7 +398,7 @@ export function liveVoyage({ send, book, notebook, warmed, findings }) {
     controls.replaceChildren(status('classPauseStatus'), notice);
     if (!state.host) {
       form = puzzleForm(send);
-      controls.append(form.panel);
+      $('studentTools').append(form.panel);
       return;
     }
     const change = (mode) => actionState('hold', { mode, week: state.campaign?.week || state.voyage?.week || state.segment?.week || state.week || +$('liveWeek').value });
@@ -547,6 +547,7 @@ export function liveVoyage({ send, book, notebook, warmed, findings }) {
     } else {
       form.update(me?.proposed || 0);
       form.panel.inert = !!s.hold;
+      $('voyageControl').hidden = !s.hold && !paper;
     }
     if (paper !== s.pauseId) {
       $('classPauseStatus').textContent = s.hold
@@ -608,6 +609,8 @@ export function liveVoyage({ send, book, notebook, warmed, findings }) {
   }
   function clear() {
     reset();
+    form?.panel.remove();
+    $('voyageControl').hidden = false;
     state = paper = notice = form = poll = privateKey = desk = pilotTest = null;
     $('voyageControl').replaceChildren();
     $('privateVoyage').replaceChildren();

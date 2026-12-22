@@ -192,6 +192,8 @@ test('Illustrated 20 · frame changes survive a pause and sync to the projector 
     await expect(student.locator('#responseCard0')).toBeVisible();
     await expect(screen.locator('[data-lesson]')).toHaveCount(0);
     await page.click('#advancePlan');
+    await expect(screen.locator('body')).toContainText('Check closed · No responses received.');
+    await page.click('#advancePlan');
     await expect(page.locator('#broadcastDemo')).toBeVisible();
     const published = await screen.locator('[data-demo]').innerText();
     await page.locator('#campaignStage summary').filter({ hasText: 'Try another input' }).click();
@@ -212,6 +214,9 @@ test('Illustrated 20 · frame changes survive a pause and sync to the projector 
     for (let i = 0; i < 3; i++) await student.fill('#responseCard' + i, String(i));
     await student.click('#answerSlide');
     await expect(student.locator('#currentSlide')).toContainText('Response received');
+    await expect(page.locator('#advancePlan')).toContainText('Close check and show results');
+    await page.click('#advancePlan');
+    await expect(student.locator('#currentSlide')).toContainText('Check closed · Class results');
     await expect(page.locator('#advancePlan')).toBeHidden();
   } finally {
     await page.evaluate(() => document.getElementById('endClass')?.click()).catch(() => {});

@@ -870,7 +870,10 @@ export function liveCampaign(send, book, notebook, refreshPlan, player, openPrac
       }
       disable(latest);
       onUpdate(latest);
-      const message = ['gallery','grandprix'].includes(e.kind)&&!e.stage?'':state.me?.cadet?.sent
+      const lectureVote = e.stage === 2 ? state.me?.cadet?.after : state.me?.cadet?.before;
+      const message = e.kind === 'lecture'
+        ? (e.stage === 1 || e.closed) && lectureVote ? '✓ Your vote · ' + 'ABC'[lectureVote - 1] : ''
+        : ['gallery','grandprix'].includes(e.kind)&&!e.stage?'':state.me?.cadet?.sent
         ? 'Contribution recorded.'
         : is(latest, 'market') && !latest.closed
         ? latest.full ||

@@ -16,6 +16,7 @@ import {lecturePaper,publicSlide,hasBoard} from './deck.js';
 import { isWelcome, welcome, welcomeIndex } from './welcome.js';
 import { welcomePractice } from './welcome-practice.js';
 import { welcomeSlide } from './welcome-view.js';
+import { ballot } from './ballot.js';
 import { boardContent, boardControls } from './lesson-board.js';
 import { moveSlide, presenterBar, presenterLink, presentHere } from './presenter.js';
 import { slideKeys, slideSwipes } from './slide-navigation.js';
@@ -33,8 +34,8 @@ function slideTitle(seg) {
   if (seg.part === 'field') return 'Engineering challenge · ' + fieldwork[seg.week - 1].title;
   return 'Week ' + seg.week + ' · ' + slides.find(([id]) => id === seg.part)[1];
 }
-export function slide(seg, submit, answered) {
-  if (seg.week === 0) return welcomeSlide(seg, submit, answered);
+export function slide(seg, submit, me) {
+  if (seg.week === 0) return welcomeSlide(seg, submit, me?.pollChoice);
   if (hasBoard(seg)) return boardContent(seg);
   const m = missions[seg.week - 1];
   const head = node('strong', slideTitle(seg), 'rover-title');
@@ -42,13 +43,9 @@ export function slide(seg, submit, answered) {
   if(seg.part==='brief')return box(head,codeBlock(seg.page));
   if(['opinion','showTotals'].includes(seg.part)){
     body.append(node('strong',seg.page[0]));
-    for(const [pick,label] of seg.page.slice(1).entries()){
-      const title='ABC'[pick]+' · '+label;
-      if(submit&&!answered&&seg.part==='opinion')body.append(action('pollAnswer'+pick,title,()=>submit({type:'respond',step:seg.id,pick})));
-      else body.append(node('p',title+(seg.tally?' · '+seg.tally[pick]+' votes':'')));
-    }
-    if(seg.part==='showTotals'&&!seg.tally)body.append(note('At least three responses are needed to show results.'));
-    if(answered)body.append(note('Vote received.'));
+    body.append(ballot(seg.page.slice(1), seg.part === 'showTotals' ? seg.tally || [0, 0, 0] : null,
+      me?.pollChoice, submit && (pick => submit({ type: 'respond', step: seg.id, pick })),
+      'pollAnswer', 'pollStatus'));
     return body;
   }
   if (seg.part === 'field') {
@@ -71,29 +68,54 @@ export function slide(seg, submit, answered) {
   const inputs = [];
   const questions = prompts(seg);
   if (questions.length) {
-    body.append(note('Predict the integer printed by each program. These questions have no score.'));
+    const { results } = seg;
+    body.append(note(results ? results.n ? 'Check closed · Class results' : 'Check closed · No responses received.'
+      : 'What number will each program print? This is ungraded. Even one reply counts.'));
     questions.forEach((card, i) => {
       body.append(codeBlock(card.code));
-      if (!submit || answered) return;
-      const label = node('label', 'Prediction ' + (i + 1));
+      if (results) {
+        body.append(node('strong', 'Output · ' + card.answer +
+          (results.n ? ' · ' + results.correct[i] + ' / ' + results.n + ' correct' : '')));
+        return;
+      }
+      if (!submit) return;
+      const label = node('label', 'Prediction ' + (i + 1), 'nd-field nd-report-form');
       const answer = node('input');
       label.htmlFor = answer.id = 'responseCard' + i;
       answer.maxLength = 8;
       answer.inputMode = 'numeric';
       inputs.push(answer);
-      body.append(label, answer);
+      label.append(answer);
+      body.append(label);
     });
-    if (answered) body.append(node('strong', 'Response received · Discuss your reasoning with a partner.', 'rover-success'));
-    else if (submit) {
+    if (results) return body;
+    if (submit) {
       const message = status('responseHint');
-      body.append(action('answerSlide', 'Send predictions', () => {
+      let revision = -1, pending;
+      const button = action('answerSlide', inputs.length === 1 ? 'Send prediction' : 'Send predictions', () => {
         const values = inputs.map(input => input.value.trim());
         if (!values.every(v => /^-?\d{1,8}$/.test(v))) {
           message.textContent = 'Enter an integer for every program.';
           return;
         }
-        submit({ type: 'respond', step: seg.id, values });
-      }), message);
+        if (!submit({ type: 'respond', step: seg.id, values, revision: revision + 1 })) {
+          message.textContent = 'Not sent. Check your connection and try again.';
+          return;
+        }
+        pending = values.join(', ');
+        message.textContent = 'Sending…';
+        button.disabled = true;
+      });
+      body.confirmResponse = student => {
+        if (!student?.answered || (student.answerRevision || 0) <= revision) return;
+        revision = student.answerRevision || 0;
+        message.textContent = '✓ Response received' + (pending ? ' · ' + pending : '') +
+          '. You can update it until the check closes.';
+        button.textContent = inputs.length === 1 ? 'Update prediction' : 'Update predictions';
+        button.disabled = false;
+      };
+      body.append(button, message);
+      body.confirmResponse(me);
     }
   }
   return body;
@@ -102,7 +124,7 @@ export function slide(seg, submit, answered) {
 export function insights(stats, week, intervene) {
   const panel = box(node('strong', 'Private response analysis · ' + stats.n + ' submitted'));
   if (!stats.correct) {
-    panel.append(note('Totals appear after three responses.'));
+    panel.append(note('Waiting for the first response.'));
     return panel;
   }
   stats.correct.forEach((value, i) => {
@@ -358,7 +380,7 @@ export function projectorPage(fragment) {
 export function seminar(send, joinField, actions, notebook, warmed, startWeekOne) {
   const practice = welcomePractice('roomIntro', notebook, warmed);
   let state, channel, timer, room, slideKey, wallKey, deskKey;
-  let clicker, layer, paired = false;
+  let clicker, layer, paired = false, returnHere = false;
   const controls = () => !suspended && state?.host ? actions() : null;
   const move = direction => moveSlide(controls(), direction);
   const surface = $('currentSlide');
@@ -419,9 +441,15 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
     channel.postMessage({view:[e.id,e.stage,true,e.version].join('/'),networkFrame:v.slice()});
   }
   function questionError() {
+    const check = $('answerSlide');
+    if (check?.disabled) {
+      check.disabled = false;
+      $('responseHint').textContent = 'Response unconfirmed. Check the connection and try again.';
+    }
     if (!pendingQuestion) return;
     pendingQuestion = null;
-    $('questionStatus').textContent = 'Submission unconfirmed. Check the connection, duplicate questions and the three-question limit.';
+    $('askQuestion').disabled = false;
+    $('questionStatus').textContent = 'Submission unconfirmed. Check your connection or try a different question.';
   }
   function suspend() {
     suspended = true;
@@ -459,6 +487,7 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
   }
   function display(mode) {
     revoke();
+    returnHere = false;
     const token = crypto.randomUUID();
     // A replacement window keeps the room's presentation mode, even during a
     // pause or a game. Give it a fresh channel and issue controls only on slides.
@@ -485,9 +514,15 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
     const url = location.pathname + '?display=1#' + token + (clicker ? '.' + clicker.key : '');
     if (mode === 'here') {
       layer = presentHere(url, () => {
+        returnHere = !!state?.host;
         revoke();
-        $('showSlides')?.focus();
+        if (returnHere) {
+          $('desk').open = true;
+          $('showSlides')?.focus({ preventScroll: true });
+          $('hostLiveBar').scrollIntoView({ block: 'start' });
+        }
       });
+      showFeedback();
     } else window.open(url, '_blank', 'noopener,noreferrer');
     timer = setInterval(() => {
       publish();
@@ -497,15 +532,21 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
   }
   // Remember only the display preference for this room, never either channel key.
   window.addEventListener('pagehide', () => {
-    if (layer && state?.host) {
-      try { sessionStorage.setItem('engg1001:slides', String(state.expires)); } catch { /* optional */ }
+    if ((layer || returnHere) && state?.host) {
+      const mode = layer ? '' : 'desk/';
+      try { sessionStorage.setItem('engg1001:slides', mode + state.expires); } catch { /* optional */ }
     }
     revoke();
   });
   function restoreSlides(s) {
     try {
-      if (sessionStorage.getItem('engg1001:slides') !== String(s.expires)) return;
+      const saved = sessionStorage.getItem('engg1001:slides');
       sessionStorage.removeItem('engg1001:slides');
+      if (saved === 'desk/' + s.expires) {
+        returnHere = true;
+        return;
+      }
+      if (saved !== String(s.expires)) return;
     } catch { return; }
     display('here');
   }
@@ -524,24 +565,63 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
     for (const w of contests) select.add(new Option('Week ' + w + ' · ' + fieldwork[w - 1].title, w));
     buttons.append(select, action('openField', 'Start optimisation challenge', () => present('field', Number(select.value))));
     buttons.id = 'slideControls';
-    $('teaching').replaceChildren(group(action('showSlides', 'Present in this tab', () => display('here')),
-      action('openDisplay', 'Open projector window', () => display(controls() ? 'window' : undefined)), close),projectorNote,device.panel,
+    $('presentationActions').replaceChildren(action('showSlides', 'Present in this tab', () => display('here')),
+      action('openDisplay', 'Open projector window', () => display(controls() ? 'window' : undefined)), close);
+    $('teaching').replaceChildren(projectorNote,device.panel,
       buttons, note('Slides use Round mission below. During scored rounds the projector follows the vote and coding task.'));
   }
+  function showFeedback() {
+    if (!state?.host) return;
+    const { explainCount = 0, questionCount = 0 } = state;
+    const replies = state.prediction ? state.predictCount : state.replyCount;
+    const text = [
+      replies == null ? '' : replies + (replies === 1 ? ' response' : ' responses'),
+      explainCount + (explainCount === 1 ? ' request' : ' requests') + ' to explain again',
+    ].filter(Boolean).join(' · ');
+    if ($('roomFeedback').textContent !== text) $('roomFeedback').textContent = text;
+    $('reviewQueue').textContent = 'Review questions · ' + questionCount + ' pending';
+    const leave = layer?.querySelector('#leaveSlides');
+    // The host may be mirroring this tab. No question, signal count or
+    // individual answer travels to the audience document.
+    if (leave) leave.textContent = [
+      explainCount ? 'Please explain again' : '', questionCount ? 'Question waiting' : '', 'Back to private desk',
+    ].filter(Boolean).join(' · ');
+  }
+  $('reviewQueue').onclick = () => {
+    if (!state?.host) return;
+    $('desk').open = true;
+    const panel = $('privateLesson');
+    panel.tabIndex = -1;
+    panel.focus({ preventScroll: true });
+    panel.scrollIntoView({ block: 'center' });
+  };
   function buildStudent() {
     const input = node('textarea', '', 'rover-notes');
     input.id = 'wallText';
     input.maxLength = 160;
     input.rows = 2;
-    input.setAttribute('aria-label', 'Question for moderation');
+    input.setAttribute('aria-label', 'Question for the lecturer');
+    input.placeholder = 'What would you like explained?';
     const notice = status('questionStatus');
-    $('askField').replaceChildren(note('Up to three questions. The lecturer reviews them before sharing. Names are hidden. Leave out personal information.'),
-      input, action('askQuestion', 'Send for moderation', () => {
-        if (!input.value.trim()) return;
+    const history = node('div', '', 'rover-stack');
+    history.id = 'myQuestions';
+    $('askField').replaceChildren(note('Up to three questions. Staff can publish them without your name. Leave out personal details.'),
+      input, action('askQuestion', 'Send to lecturer', () => {
+        if (pendingQuestion) return;
+        if (!input.value.trim()) {
+          notice.textContent = 'Type your question first.';
+          input.focus();
+          return;
+        }
+        if (state?.hold) {
+          notice.textContent = 'Class paused. Your question is still here. Send it when class resumes.';
+          return;
+        }
         pendingQuestion = input.value;
+        $('askQuestion').disabled = true;
         notice.textContent = 'Waiting for confirmation…';
         if (!send({ type: 'ask', question: input.value.trim() })) questionError();
-      }), notice);
+      }), notice, history);
   }
   function update(s, id) {
     const resuming = (suspended || state?.hold) && !s.hold && state?.campaign?.id === s.campaign?.id;
@@ -554,21 +634,34 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
       }
       else buildStudent();
     }
-    if (pendingQuestion && s.me?.asked > (state?.me?.asked || 0)) {
-      if ($('wallText').value === pendingQuestion) $('wallText').value = '';
-      $('questionStatus').textContent = 'Sent for review. Only approved questions appear here.';
-      pendingQuestion = null;
+    if (s.me && JSON.stringify(s.me.myQuestions) !== JSON.stringify(state?.me?.myQuestions)) {
+      const messages = s.me.myQuestions || [];
+      if (pendingQuestion && s.me.asked > (state?.me?.asked || 0)) {
+        if ($('wallText').value === pendingQuestion) $('wallText').value = '';
+        pendingQuestion = null;
+      }
+      const labels = {
+        pending: 'Sent for review. Only staff can see it.',
+        published: 'Published to the class.',
+        removed: 'Closed by staff. No longer on the class board.',
+      };
+      const receipts = messages.map(({ status }, i) => 'Question ' + (i + 1) + ' · ' + labels[status]);
+      $('myQuestions').replaceChildren(...receipts.slice(0, -1).map(note));
+      $('questionStatus').textContent = receipts.at(-1) || '';
+      $('askQuestion').disabled = !!pendingQuestion || messages.length >= 3;
+      if (messages.length >= 3) $('askQuestion').textContent = 'All three questions sent';
     }
     if (isWelcome(state?.segment) && !isWelcome(s.segment)) practice.clear();
     state = s;
     const active = s.segment?.part && s.segment.part !== 'off';
     if (s.host) {
       $('slideControls').hidden = !['lobby', 'results'].includes(s.phase);
+      showFeedback();
       publish();
       if (resuming) syncReplay();
     }
     const intro = isWelcome(s.segment);
-    const key = [active ? s.segment.id : 'off', s.segment?.frame, Boolean(s.me?.answered),
+    const key = [active ? s.segment.id : 'off', s.segment?.frame, !!s.segment?.results,
       intro && !!s.hold, JSON.stringify(s.field)].join('-');
     if (key !== slideKey) {
       practice.stop();
@@ -578,11 +671,12 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
       const focus = area.contains(document.activeElement) && document.activeElement.id;
       area.setAttribute('aria-live', (diagram || isWelcome(s.segment)) && !s.host ? 'polite' : 'off');
       if (intro && !s.hold) {
-        area.replaceChildren(welcomeSlide(s.segment, s.host ? null : send, s.me?.answered, { practice }));
+        area.replaceChildren(welcomeSlide(s.segment, s.host ? null : send, s.me?.pollChoice,
+          { practice: s.host ? null : practice }));
         if (!s.host && welcomeIndex(s.segment) === welcome.length - 1)
           area.append(group(action('roomWeekOne', 'Start Week 1 →', startWeekOne)));
       } else {
-        area.replaceChildren(...(active ? [slide(s.segment, s.host ? null : send, s.me?.answered)] : []));
+        area.replaceChildren(...(active ? [slide(s.segment, s.host ? null : send, s.me)] : []));
       }
       if (diagram && s.host) {
         const { id: step, frame: from } = s.segment;
@@ -599,6 +693,16 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
           const button = $(focus);
           (button.disabled ? area.querySelector('button:enabled') : button)?.focus({ preventScroll: true });
         }
+      }
+      if (s.host && active && !s.segment.results && prompts(s.segment).length) {
+        const { id: step } = s.segment;
+        let retryAt = 0;
+        area.append(action('revealCheck', 'Close check and show results', () => {
+          if (performance.now() < retryAt || !state?.host || state.hold || suspended ||
+              state.segment?.id !== step || state.segment.results) return;
+          if (send({ type: 'revealCheck', step, pauseId: state.pauseId || 0 }))
+            retryAt = performance.now() + 7500;
+        }));
       }
       if (s.host && s.segment?.part === 'opinion') {
         // The desk, clicker and slide all share this action. Wait for the
@@ -618,7 +722,12 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
         for (const entry of s.field || []) target.append(node('strong', entry.name + ' · ' + entry.score + ' pts'));
       }
     }
+    if (s.me && s.segment?.part === 'opinion')
+      surface.querySelector('.nd-ballot')?.confirmVote(s.me.pollChoice);
+    if (s.me) $('currentSlide').firstElementChild?.confirmResponse?.(s.me);
     const wall = [...(s.wall || [])].sort((a, b) => b.votes - a.votes);
+    $('wallBox').querySelector('summary').textContent = 'Class questions' +
+      (wall.length ? ' · ' + wall.length + ' published' : '');
     const nextWall = JSON.stringify([wall, s.me?.stars]);
     if (wallKey !== nextWall) {
       wallKey = nextWall;
@@ -656,13 +765,20 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
         present('explain', s.week);
       }));
     }
-    desk.append(node('strong', 'Moderation · ' + pending.length + ' pending · ' + wall.length + ' / 8 published'));
+    const queue = node('div', '', 'rover-stack');
+    queue.append(node('strong', 'Class questions · ' + pending.length + ' pending · ' + wall.length + ' / 8 published'));
+    if (wall.length >= 8) queue.append(note('Remove a published question before publishing another.'));
+    desk.prepend(queue);
     for (const q of [...pending, ...wall]) {
       const controls = group();
       const moderate = accept => send({ type: 'moderate', qid: q.id, accept });
-      if (!q.approved) controls.append(action('approve-' + q.id, 'Publish', () => moderate(true)));
+      if (!q.approved) {
+        const publish = action('approve-' + q.id, 'Publish', () => moderate(true));
+        publish.disabled = wall.length >= 8;
+        controls.append(publish);
+      }
       controls.append(action('remove-' + q.id, q.approved ? 'Remove' : 'Dismiss', () => moderate(false)));
-      desk.append(box(node('span', q.text), controls));
+      queue.append(box(node('span', q.text), controls));
     }
   }
   function clear() {
@@ -670,9 +786,17 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
     device.clear();
     revoke(!!state?.host);
     paired = false;
+    returnHere = false;
+    $('presentationActions').replaceChildren();
+    $('roomFeedback').textContent = '';
     state = room = slideKey = wallKey = deskKey = pendingQuestion = null;
     for (const id of ['askField', 'questionWall', 'currentSlide', 'privateLesson', 'teaching']) $(id).replaceChildren();
     $('wallBox').open = false;
   }
-  return { update, clear, suspend, stop: practice.stop, questionError, display, refreshSlides: () => clicker?.refresh() };
+  function returnToSlides() {
+    if (!state?.host || suspended || layer || !returnHere) return false;
+    display('here');
+    return true;
+  }
+  return { update, clear, suspend, stop: practice.stop, questionError, display, returnToSlides, refreshSlides: () => clicker?.refresh() };
 }

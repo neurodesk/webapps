@@ -1,5 +1,6 @@
-import { action, box, codeBlock, disclose, group, node, note } from './study-tools.js';
+import { action, box, codeBlock, disclose, node, note } from './study-tools.js';
 import { welcome, welcomeIndex } from './welcome.js';
+import { ballot } from './ballot.js';
 
 // The same trip in minutes and seconds makes the conversion visible only
 // after the prediction. Distances along the line represent equal intervals.
@@ -41,7 +42,7 @@ function journey([speed, a, b, c, distance]) {
 
 // This renderer is shared by the public screen, student, and preview. Speaker
 // prompts never enter the slide, even while a poll is open.
-export function welcomeSlide(segment, submit, answered, { practice, reflect } = {}) {
+export function welcomeSlide(segment, submit, choice, { practice, reflect } = {}) {
   const index = welcomeIndex(segment);
   const item = welcome[index];
   if (!item) return box(note('Return to Teach and reload Lecture 0.'));
@@ -64,41 +65,37 @@ export function welcomeSlide(segment, submit, answered, { practice, reflect } = 
     card.append(line);
   }
   if (item.task) card.append(node('div', reflect && item.solo || item.task, 'rover-goal'));
+  if (item.estimate) {
+    if (practice) card.append(practice.distance());
+    else card.append(note('Write down your estimate or enter it on your device. Keep it for the next step.'));
+  }
+  if (practice && [4, 6].includes(index) && practice.reminder())
+    card.append(node('strong', practice.reminder()));
   if (practice && item.practice) card.append(practice.cell(index));
   if (!item.poll) return card;
 
-  const total = closed && segment.tally?.reduce((a, b) => a + b, 0);
-  const choices = node('div', '', 'rover-stack');
-  const message = node('div', '', 'rover-meta');
-  message.setAttribute('role', 'status');
-  card.append(node('div', item.poll[0]), choices, message);
+  card.append(node('div', item.poll[0]));
+  if (!reflect) {
+    card.append(ballot(item.poll.slice(1), closed ? segment.tally || [0, 0, 0] : null, choice,
+      submit && (pick => submit({ type: 'respond', step: segment.id, pick })), 'pollAnswer', 'pollStatus'));
+    return card;
+  }
+  const choices = node('div', '', 'nd-ballot');
   for (const [pick, label] of item.poll.slice(1).entries()) {
     const title = 'ABC'[pick] + ' · ' + label;
-    if (reflect) {
-      const choice = action('', title, () => {
-        reflect.set(index, pick);
-        for (const el of choices.children) el.setAttribute('aria-pressed', String(el === choice));
-      });
-      choice.setAttribute('aria-pressed', String(reflect.get(index) === pick));
-      choices.append(choice);
-    } else if (submit && !answered && !closed) {
-      choices.append(action('pollAnswer' + pick, title, () => {
-        if (submit({ type: 'respond', step: segment.id, pick })) message.textContent = 'Sending…';
-      }));
-    } else if (total >= 3) {
-      const votes = segment.tally[pick];
-      const bar = node('progress');
-      bar.max = total;
-      bar.value = votes;
-      bar.setAttribute('aria-label', title);
-      choices.append(group(node('span', title), bar,
-        node('b', votes + ' / ' + total + ' · ' + Math.round(votes * 100 / total) + '%')));
-    } else choices.append(node('div', title, 'rover-choice'));
+    const button = action('', title, () => {
+      reflect.set(index, pick);
+      for (const el of choices.children) {
+        el.setAttribute('aria-pressed', String(el === button));
+        el.textContent = (el === button ? '✓ ' : '') + el.dataset.option;
+      }
+    });
+    button.dataset.option = title;
+    button.setAttribute('aria-pressed', String(reflect.get(index) === pick));
+    if (reflect.get(index) === pick) button.textContent = '✓ ' + title;
+    choices.append(button);
   }
-  message.textContent = reflect ? 'Choose one or skip. Your choice stays in this practice session.'
-    : closed ? total >= 3 ? 'Poll closed · class totals only.' : 'Poll closed · fewer than three replies. Results hidden.'
-    : answered ? 'Vote received. Wait for the class discussion.'
-    : 'Choose one or skip. No marks. Results appear after closing with at least three replies.';
+  card.append(choices, note('Choose one or skip. Your choice stays in this practice session.'));
   return card;
 }
 

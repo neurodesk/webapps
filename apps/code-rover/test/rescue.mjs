@@ -33,7 +33,7 @@ async function visit(query, phone = false) {
 }
 async function vote(p, n) {
   await p.locator('#voteList button').nth(n).click();
-  await see(p, 'classReason', 'locked');
+  await see(p, 'classReason', 'Vote recorded');
 }
 async function solve(p) {
   await click(p, 'playRound');

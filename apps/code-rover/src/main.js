@@ -266,7 +266,7 @@ staff.onclick = () => {
 $('backToCourse').onclick = () => {
   if (live.context()) {
     view('live');
-    $('joinLive').focus({ preventScroll: true });
+    if (!live.returnToClass()) $('joinLive').focus({ preventScroll: true });
     return;
   }
   launch.open('course', Number($('lectureWeek').value));
@@ -286,6 +286,7 @@ toolbar.addEventListener('nd-view-change',e=>{
     staffEntry = false;
     view('live');
     $('staffRoom').hidden = true;
+    if (live.context()) live.returnToClass();
     if (!live.context() && !$('joinClass').hidden) $('roomCode').focus();
     return;
   }

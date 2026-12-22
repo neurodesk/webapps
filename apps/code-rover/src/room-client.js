@@ -21,13 +21,19 @@ export function probe(socket, since, now) {
 export function waitingForAck(action, s) {
   if (!s.me || action.round !== s.round || action.phase !== s.phase) return false;
   const p = s.me;
-  if(action.type==='forecast')return s.prediction?.id===action.poll&&!s.prediction.closed&&p.forecast!==action.poll;
-  if (action.type === 'vote') return !p.voted;
+  if (action.type === 'forecast')
+    return s.prediction?.id === action.poll && !s.prediction.closed &&
+      (p.forecast !== action.poll || p.forecastChoice !== action.choice);
+  if (action.type === 'vote') return !p.voted || p.choice !== action.choice;
   if (action.type === 'run') return p.runs < action.attempt;
   if (action.type === 'answer') return !p.won && p.tries < action.attempt;
-  if (action.type === 'respond') return action.step === s.segment?.id && !p.answered;
+  if (action.type === 'respond') return action.step === s.segment?.id && !s.segment.results &&
+    (s.segment.part === 'opinion' ? p.pollChoice !== action.pick :
+      !p.answered || (p.answerRevision || 0) < (action.revision || 0));
   if (action.type === 'contribute') {
     if(action.step!==s.campaign?.id || action.stage!==s.campaign.stage || s.campaign.closed)return false;
+    if (s.campaign.kind === 'lecture')
+      return p.cadet?.[action.stage ? 'after' : 'before'] !== action.pick + 1;
     return ['rescue','spaceport'].includes(s.campaign.kind) ? !(p.cadet?.repairs & (1<<action.system)) : !p.cadet?.sent;
   }
   if (action.type !== 'solve' || s.voyage?.id !== action.step || s.voyage.closed || !p.voyager) return false;

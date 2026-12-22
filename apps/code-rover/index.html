@@ -358,7 +358,6 @@
             <button class="nd-btn nd-btn-secondary" id="retryRoom" type="button" hidden>Retry connection now</button>
             <button class="nd-btn nd-btn-secondary" id="disconnectRoom" hidden>Disconnect and return to solo practice</button>
             <div class="rover-stack" id="lounge">
-              <label><input type="checkbox" id="lowData"> Low bandwidth · load Python only on Run</label>
               <div class="rover-routes nd-report-form" id="classForms">
                 <form class="rover-cell rover-block" id="joinClass">
                   <div class="nd-field">
@@ -366,6 +365,8 @@
                     <input id="roomCode" type="text" required maxlength="12" autocomplete="off" autocapitalize="characters" placeholder="8 characters" />
                   </div>
                   <button class="nd-btn nd-btn-secondary" id="joinRoom">Join class</button>
+                  <label class="nd-check"><input type="checkbox" id="lowData"> Low bandwidth · load Python only on Run</label>
+                  <span class="rover-meta">Polls show class totals after closing. A single vote can reveal your choice.</span>
                   <details class="rover-stack">
                     <summary>Prepare Python before class</summary>
                     <p class="rover-meta">Optional download on this device. Use Wi-Fi and leave this tab open. You can join while it loads.</p>
@@ -395,7 +396,10 @@
               </div>
               <a id="externalLive" href="https://engg1001.sciget.org/?live=1" hidden>Open the online classroom at engg1001.sciget.org</a>
               <canvas id="loungeArt" class="nd-plot-canvas rover-panorama" role="img" aria-label="Rover at the rally start"></canvas>
-              <div class="rover-meta">Joining shares a rover name, votes, prediction results, check results, finish answers and help requests with the service. Your lecturer sees progress by rover. The class sees totals and leading scores. Only the optional paired editor transmits code to a partner. Questions go to the lecturer for moderation. Rooms expire in three hours.</div>
+              <details class="rover-stack">
+                <summary>What does the class see?</summary>
+                <div class="rover-meta">Joining shares a rover name, votes, predictions, check results, finish answers and help requests with the service. Your lecturer sees progress by rover. The class sees totals and leading scores. Only the optional paired editor transmits code to a partner. Staff review questions before publication. Rooms expire in three hours.</div>
+              </details>
             </div>
             <div id="arena" class="rover-stack" hidden>
               <div class="rover-header">
@@ -421,10 +425,12 @@
                 <button id="endClass" class="nd-btn nd-btn-danger">End for everyone</button>
                 <button id="keepClass" class="nd-btn nd-btn-secondary">Keep open</button>
               </div>
-              <div id="followControls" class="rover-choices" hidden>
-                <button id="focusClass" type="button" class="nd-btn nd-btn-secondary" aria-pressed="false">Focus mode</button>
-                <label class="nd-check"><input type="checkbox" id="followRoom" /> Follow the lecturer</label>
-                <span class="rover-meta" id="followHint" role="status">Open new class activities automatically from saved work. Timed exercises stay in place.</span>
+              <div id="hostLiveBar" class="rover-stack" hidden>
+                <div class="rover-choices" id="presentationActions"></div>
+                <div class="rover-choices">
+                  <strong id="roomFeedback" role="status"></strong>
+                  <button id="reviewQueue" class="nd-btn nd-btn-secondary" type="button" aria-controls="privateLesson">Review questions</button>
+                </div>
               </div>
               <div id="focusTask" class="rover-cell rover-block" hidden>
                 <strong id="focusAim" role="status"></strong>
@@ -468,7 +474,7 @@
                 <button class="nd-btn nd-btn-secondary" id="saveKey">Save lecturer key</button>
                 <span class="rover-meta">Keep the key private. It restores control if you lose this tab.</span>
               </div>
-              <div class="rover-grid">
+              <div class="rover-grid" id="roundGrid">
                 <div class="rover-stack">
                   <section class="rover-cell" id="roundPanel">
                     <div class="rover-bar">
@@ -537,10 +543,21 @@
                   <div id="leaders" class="rover-block"></div>
                 </section>
               </div>
+              <details class="nd-sidebar-section" id="classSettings" hidden>
+                <summary class="nd-section-title">Class settings and extra activities</summary>
+                <div class="nd-section-content rover-stack" id="studentTools">
+                  <div id="followControls" class="rover-choices" hidden>
+                    <button id="focusClass" type="button" class="nd-btn nd-btn-secondary" aria-pressed="false">Focus mode</button>
+                    <label class="nd-check"><input type="checkbox" id="followRoom" /> Follow the lecturer</label>
+                    <span class="rover-meta" id="followHint" role="status">Open new class activities automatically from saved work. Timed exercises stay in place.</span>
+                  </div>
+                </div>
+              </details>
               <details class="nd-sidebar-section" id="desk" hidden>
                 <summary class="nd-section-title" id="deskLabel">Lecturer dashboard · Open on a private screen</summary>
                 <div class="rover-stack nd-report-form">
                   <div id="touchSurface" class="rover-stack"></div>
+                  <div class="rover-stack" id="privateLesson"></div>
                   <div id="deskTally" class="rover-choices"></div>
                   <div class="rover-cell rover-block">
                     <strong>Class pace · Group totals</strong>
@@ -558,7 +575,6 @@
                     <button id="saveClass" class="nd-btn nd-btn-secondary">Download progress CSV</button>
                   </div>
                   <div id="misses" class="rover-stack"></div>
-                  <div class="rover-stack" id="privateLesson"></div>
                   <div class="rover-header">
                     <div class="nd-field">
                       <label for="findRover">Find a rover</label>
@@ -710,12 +726,12 @@
       <p>Live diagnostics send choices. The room keeps group totals and a participation flag. The campaign shares counterexamples, numeric handoffs, speed profiles and rankings. Demo code is public to the room. Private forks stay local. Trading shares offered arithmetic functions with the lecturer, then the room on approval. Completed relay stations and group results carry into the lecturer’s semester record.</p>
       <p>Voyage keeps local drafts, error counts and route choices with your progress. Paper camera photos and notes stay in the open view. Optional digit recognition runs on this device. Live activities share Python readiness, choices, completed parts and numeric submissions. Puzzle text goes to the lecturer for review and may be displayed to everyone. Leave names and personal information out. Recaps contain group counts. Health checks use a separate test record.</p>
       <p>Mars shares numeric results only when you submit to a room. Leading speeds are shared for race replays. Squad members see the progress of their locks. Each room counts one contribution per seat per station.</p>
-      <p>Confusion signals are attached to a connection. If you opt in, the service stores the current error category with your round. The lecturer sees only groups of three or more reports and can assign help requests to tutors. Semester totals and schedules are saved separately on the lecturer’s device. Clear them under More → Teach → Lecturer tools → Review a lecture.</p>
+      <p>Please explain again adds one request to the lecturer’s count while you’re connected. No name is shown. Tap again to withdraw. During coding you can choose to share the type of Python error with the room service. It stores the category with the round. The lecturer sees a total after three matching reports. Requests for individual help can be assigned to tutors. Semester totals and schedules are saved separately on the lecturer’s device. Clear them under More → Teach → Lecturer tools → Review a lecture.</p>
       <p>Handwriting is held in this tab and cleared when you leave the exercise. Only the optional self-mark is recorded. Portfolio notebooks contain private solo drafts. Review imported code before running it.</p>
       <p>Code Rover runs Python in this browser. Solo work stays on this device. Weekly code, notes, practice progress and awards are saved on this browser unless you switch off saving. Clear your work before leaving a shared computer.</p>
       <p>Academy stores local plots, private notes, contracts, exam drafts and medals with your practice progress. Jupyter exports can include your own code, lecture choices and mistake history. Review them before sharing. Live engineering challenges send numbers and module choices. The lecturer can save aggregate module strengths across classes. Student designs send operations and numbers with your permission for review. A lecturer can publish the selected design to the room.</p>
       <p>Shared Mars sends numerical rover commands. Buildings and explored tiles stay in the lecturer’s semester record. Crew results can reveal individual outcomes in small groups. Practice papers stay in this tab until you record marks or discard them. Trace-pad ink is temporary.</p>
-      <p>Live rooms share an assigned rover name, votes, check results, finish answers and help requests with the room service. Lecturers can download progress by rover name. Classmates see totals and leading individual or crew scores. Optional pace choices are held on the current connection. Lecturers see totals with at least three responses. A change in totals can reveal a choice in a small group. Pace choices are excluded from exports. Rooms close after three hours or when the host ends them. The tab keeps a room key for reconnection.</p>
+      <p>Live rooms share an assigned rover name, votes, check results, finish answers and help requests with the room service. Lecturers can download progress by rover name. Classmates see totals and leading individual or crew scores. The service keeps your latest vote with your temporary seat during a class poll and its result. Closed polls and checks show totals even for one reply. In a small group this can reveal your choice. Optional pace choices are held on the current connection. Pace totals need three replies and stay out of exports. Rooms close after three hours or when the host ends them. The tab keeps a room key for reconnection.</p>
       <p>Solo drafts, replays and practice exam answers stay in the browser. A progress backup includes code and notes. With saving enabled, unfinished exams use this tab’s session storage until hand-in. The offline download stores course files on this device.</p>
       <p>Pairing sends the separate shared draft through the service to your chosen partner. Only run trusted code. Pair roles are kept for reconnection. Questions go to the lecturer before publication without the author’s name. Check-ins, exit responses and upvotes are linked to temporary seats. Avoid personal details.</p>
       <p>Starting a lecturer mission shares the prompt, starter formula, checks, vote and finish keys with the service. The private solution stays in the lecturer tab and any downloaded mission file. Keep that file private.</p>

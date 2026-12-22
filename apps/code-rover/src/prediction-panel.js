@@ -1,6 +1,7 @@
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
 import { action, box, group, codeBlock, field, node, note, disclose, status } from './study-tools.js';
 import { checks17, problem, mistake } from './prediction.js';
+import { ballot } from './ballot.js';
 import { simKind } from './simulator.js';
 import { traceCard } from './study-bank.js';
 
@@ -117,40 +118,23 @@ export function predictionPanel(p, s, send, run) {
       node('p', 'Start at the uphill-adjusted pace. Deduct the combined bend and weather penalty.'),
     );
   card.append(codeBlock(q.code));
-  const result = status('predictionStatus');
-  const choices = group();
-  const list = q.options.map((v, i) => {
-    const title = String.fromCharCode(65 + i) + ' · ' + v;
-    if (!p.closed && s?.me)
-      return action('predictOption' + i, title, () => {
-        if (send('forecast', { choice: i, poll: p.id })) {
-          list.forEach((el) => (el.disabled = true));
-          result.textContent = 'Sending…';
-        }
-      });
-    return node('p', title + (p.counts ? ' · ' + p.counts[i] + ' replies' : ''));
-  });
-  choices.append(...list);
-  card.append(choices, result);
+  const poll = ballot(q.options, p.closed ? p.counts : null, s?.me?.forecastChoice,
+    s?.me && (choice => send('forecast', { choice, poll: p.id })), 'predictOption', 'predictionStatus');
+  const result = poll.querySelector('#predictionStatus');
+  card.append(poll);
   if (!p.closed) {
     if (s?.host)
       card.append(
         action('closePrediction', 'Close predictions', () => send('closePrediction', { poll: p.id })),
       );
-    card.append(
-      note('Optional · one reply. Only group totals are shown, after closing with at least three replies.'),
-    );
     card.refreshPrediction = (state) => {
-      if (state.me?.forecast === p.id) {
-        list.forEach((el) => (el.disabled = true));
-        result.textContent = 'Reply recorded.';
-      } else if (state.host && state.predictCount != null)
-        result.textContent = state.predictCount + ' replies';
+      if (state.me) poll.querySelector('.nd-ballot').confirmVote(state.me.forecastChoice);
+      else if (state.host && state.predictCount != null)
+        result.textContent = state.predictCount + (state.predictCount === 1 ? ' reply' : ' replies');
     };
     if (s) card.refreshPrediction(s);
     return card;
   }
-  if (!p.counts) result.textContent = 'Fewer than three replies. Distribution withheld.';
   if (!survey) {
     const i = mistake(p);
     if (i >= 0)

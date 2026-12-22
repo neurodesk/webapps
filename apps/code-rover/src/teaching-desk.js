@@ -208,6 +208,8 @@ export function controlPad(read, startDemo) {
     if (s.campaign && !s.campaign.closed) return $('sealCampaign');
     if (s.voyage && !s.voyage.closed) return $('sealVoyage');
     if (!['lobby', 'results'].includes(s.phase)) return $('roundControl');
+    if ($('revealCheck')) return $('revealCheck');
+    if ($('revealPoll')) return $('revealPoll');
     if ($('advancePlan') && !$('advancePlan').hidden) return $('advancePlan');
     return null;
   }

@@ -1,7 +1,7 @@
 import {sessionGuide} from './connected-session.js';
 import { isWelcome, welcome, welcomeIndex, welcomePlan } from './welcome.js';
 import { welcomeGuide } from './welcome-view.js';
-import { boardAt, stepTitle } from './lecture-run.js';
+import { boardAt, isWeeklyLecture, stepTitle } from './lecture-run.js';
 import { slideActions } from './presenter.js';
 import {findings,controlPad} from './teaching-desk.js';
 import {starterPage,readyPage} from './deck.js';
@@ -320,7 +320,10 @@ export function classroomTools({ hosted, warmed, project,openPractice,player,awa
       const actions = slideActions(state, plan, cursor, !!waiting);
       if (actions?.intro && actions.back) advance({ jump: cursor - 2 });
     });
-    const next = action('advancePlan', 'Next activity', advance);
+    const next = action('advancePlan', 'Next activity', () => {
+      if (checkOpen()) $('revealCheck')?.click();
+      else advance();
+    });
     const restart = action('followPlan', 'Load weekly plan', () => {
       plan = book.plan(Number($('liveWeek').value));
       cursor = 0;
@@ -355,6 +358,9 @@ export function classroomTools({ hosted, warmed, project,openPractice,player,awa
     }
     refreshPlan();
   }
+  function checkOpen() {
+    return isWeeklyLecture(plan) && slideActions(state, plan, cursor, false)?.next === 'check';
+  }
   function refreshPlan() {
     const busy = !!waiting || campaign.sealing();
     pilot.update(state, plan, cursor, busy, guided);
@@ -368,10 +374,11 @@ export function classroomTools({ hosted, warmed, project,openPractice,player,awa
     previous.hidden = !intro;
     previous.disabled = !intro?.back;
     const next = $('advancePlan');
-    next.hidden = !plan || cursor >= plan.steps.length || !playable;
+    const closeCheck = checkOpen();
+    next.hidden = !plan || (cursor >= plan.steps.length && !closeCheck) || !playable;
     next.disabled = busy;
     if (!next.hidden)
-      next.textContent = state.segment?.part==='opinion'?'Close poll and reveal':
+      next.textContent = closeCheck ? 'Close check and show results' : state.segment?.part==='opinion'?'Close poll and reveal':
         'Step ' + (cursor + 1) + ' / ' + plan.steps.length + ' · ' + stepTitle(plan, cursor, label) + ' →';
     touch?.refreshCommands();
   }
@@ -395,8 +402,8 @@ export function classroomTools({ hosted, warmed, project,openPractice,player,awa
       note('Current coding round. Cells need three matching reports. Signals can change as people reconnect.'),
     );
     const count = signals
-      ? signals + ' students requested another explanation'
-      : 'Waiting for three confusion signals';
+      ? signals + (signals === 1 ? ' student requested' : ' students requested') + ' another explanation'
+      : 'No requests for another explanation.';
     heat.append(node('span', count));
     for (const [i, value] of bins.entries()) {
       if (!value) continue;
@@ -447,20 +454,23 @@ export function classroomTools({ hosted, warmed, project,openPractice,player,awa
     if (queue.length > 25) parent.append(note('Showing the first 25 of ' + queue.length + ' requests.'));
   }
   function student() {
-    const ask = action('confused', 'I’m lost', () =>
+    const ask = action('confused', 'Please explain again', () =>
       send({ type: 'confused', step: state.segment?.id || 0, value: !state.me.confused }),
     );
     const share = node('input');
     share.type = 'checkbox';
     share.id = 'shareIssue';
     const label = node('label');
-    label.append(share, node('span', ' Share the category of my next Python errors with the class heatmap.'));
+    label.className = 'nd-check';
+    label.append(share, node('span', ' Share my error type with the lecturer'));
+    const setting = disclose('Coding settings', label,
+      note('Sends the error type, such as indentation, without your code or error message.'),
+      note('The lecturer sees a total when three students have the same error.'));
+    setting.id = 'codingPrivacy';
     $('askSupport').replaceChildren(
       group(ask, node('span', '', 'rover-meta')),
-      note(
-        'The lecturer sees only group confusion totals from three signals. A change in a small class may identify a choice.',
-      ),
-      label,
+      note('The lecturer sees the number of requests, without names. Tap again to withdraw.'),
+      setting,
     );
     target = ask.nextElementSibling;
   }
@@ -515,7 +525,9 @@ export function classroomTools({ hosted, warmed, project,openPractice,player,awa
       touch?.refresh();
     } else {
       $('confused').setAttribute('aria-pressed', String(!!s.me.confused));
-      $('confused').textContent = s.me.confused ? 'Withdraw confusion signal' : 'I’m lost · please explain';
+      $('confused').textContent = s.me.confused ? '✓ Request sent · Withdraw' : 'Please explain again';
+      $('confused').disabled = !!s.hold;
+      $('codingPrivacy').hidden = s.phase !== 'code';
       target.textContent = s.me.assigned
         ? 'Tutor ' + s.me.assigned + ' assigned'
         : s.me.help
@@ -613,6 +625,6 @@ export function classroomTools({ hosted, warmed, project,openPractice,player,awa
       $('supportDesk').replaceChildren();
       helpKey = null;
     },
-    optIn: () => $('shareIssue')?.checked,
+    optIn: () => state?.phase === 'code' && $('shareIssue')?.checked,
   };
 }

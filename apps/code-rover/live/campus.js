@@ -130,9 +130,18 @@ export function playCampus(room, s, m, random, now) {
   if (e.kind === 'labEscape') result = escape(e, s, m, now);
   else if (e.kind === 'battle') result = battle(e, s, m, random);
   else {
-    if (e.stage === 1 || old?.stage === e.stage || ![0, 1, 2].includes(m.pick)) return false;
+    if (e.stage === 1 || ![0, 1, 2].includes(m.pick)) return false;
+    const field = e.stage ? 'after' : 'before';
+    if (old?.stage === e.stage) {
+      const previous = old[field] - 1;
+      if (previous === m.pick) return false;
+      e.votes[previous]--;
+      e.votes[m.pick]++;
+      old[field] = m.pick + 1;
+      return 'both'; // A revision cannot build another district or add a participant.
+    }
     e.votes[m.pick]++;
-    s.cadet = { ...old, id: e.id, stage: e.stage, [e.stage ? 'after' : 'before']: m.pick + 1 };
+    s.cadet = { ...old, id: e.id, stage: e.stage, [field]: m.pick + 1 };
     // Building a district rewards completing the pair, irrespective of
     // correctness. Shared progress must not act as an answer oracle.
     result = e.stage === 2 && old?.before ? 'success' : 'count';
@@ -197,6 +206,7 @@ export function campusReport(room, e, view, desk) {
   if (e.kind !== 'lecture') return;
   const q = polling(e);
   view.card = q;
+  if (e.closed || e.stage === 1) view.tally = [...e.votes];
   if (e.entries >= 3)
     desk.radar = {
       counts: [...e.votes],

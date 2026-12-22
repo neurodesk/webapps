@@ -172,7 +172,7 @@ export function support(room, seats, connections) {
   }
   queue.sort((a, b) => a.order - b.order || a.id - b.id);
   return {
-    signals: signals >= 3 ? signals : 0,
+    signals,
     bins: bins.map((n) => (n >= 3 ? n : 0)),
     queue: queue.map(({ id, name, assigned, zone }) => ({ id, name, assigned, ...(zone==null?{}:{zone}) })),
   };

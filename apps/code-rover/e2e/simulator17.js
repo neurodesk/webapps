@@ -84,12 +84,15 @@ test('Simulator 17 · pause, anonymous vote, correction, projector, draft and re
           for (const p of [host, a]) await expect(p.locator('#predictionPanel')).toHaveCount(1);
           await expect(host.locator('#predictionStatus')).toHaveText('0 replies');
           await expect(display.locator('#livePredictionPanel')).not.toContainText('Result =');
+          await a.click('#predictOption1');
+          await expect(a.locator('#predictionStatus')).toContainText('Vote recorded · B');
           await Promise.all(peers.map((p) => p.click('#predictOption0')));
+          await expect(a.locator('#predictionStatus')).toContainText('Vote recorded · A');
           await expect(host.locator('#predictionStatus')).toContainText('3 replies', { timeout: 17000 });
           await a.reload();
-          await expect(a.locator('#predictionStatus')).toContainText('Reply recorded.', { timeout: 15000 });
+          await expect(a.locator('#predictionStatus')).toContainText('Vote recorded', { timeout: 15000 });
           await host.click('#closePrediction');
-          await expect(display.locator('#livePredictionPanel')).toContainText('3 replies', {
+          await expect(display.locator('#livePredictionPanel')).toContainText('3 / 3 · 100%', {
             timeout: 13000,
           });
           await host.click('#runCorrection');
