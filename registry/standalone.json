@@ -3864,8 +3864,8 @@
           "platform": "linux-x64",
           "version": "0.3.20261222",
           "url": "https://github.com/neurodesk/webapps/releases/download/dwicorrect-v0.3.20261222/dwicorrect-0.3.20261222-linux-x64.tar.gz",
-          "sha256": "ff00a20144557eba2e7dbc399e3a193eee491e8c3dfa2317a4a883a193b7c152",
-          "bytes": 59603521,
+          "sha256": "363b707b8fe31197db758ab40782fe8813ec4b60de1a332adde57bcda533537a",
+          "bytes": 59603502,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dwicorrect-v0.3.20261222/dwicorrect-0.3.20261222-linux-x64.tar.gz.validation.txt",
           "command": "tar -xzf dwicorrect-0.3.20261222-linux-x64.tar.gz\n./dwicorrect-0.3.20261222-linux-x64/dwicorrect sub-01_dwi.nii.gz results --threads 4"
         },
@@ -3874,8 +3874,8 @@
           "platform": "macos-arm64",
           "version": "0.3.20261222",
           "url": "https://github.com/neurodesk/webapps/releases/download/dwicorrect-v0.3.20261222/dwicorrect-0.3.20261222-macos-arm64.pkg",
-          "sha256": "dae6cde6ff61eba039c8bfa46f5373508cd4e075b49deb132dd2f770530ad8d4",
-          "bytes": 53300695,
+          "sha256": "b0ed55716eef6a0c99871d879fd768e49cb1b1446a2f729d40dbb6bdbc73b010",
+          "bytes": 53300652,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dwicorrect-v0.3.20261222/dwicorrect-0.3.20261222-macos-arm64.pkg.validation.txt",
           "command": "sudo installer -pkg dwicorrect-0.3.20261222-macos-arm64.pkg -target /\ndwicorrect self-check\ndwicorrect sub-01_dwi.nii.gz results --threads 4"
         },
@@ -3884,8 +3884,8 @@
           "platform": "windows-x64",
           "version": "0.3.20261222",
           "url": "https://github.com/neurodesk/webapps/releases/download/dwicorrect-v0.3.20261222/dwicorrect-0.3.20261222-windows-x64.zip",
-          "sha256": "16243e9bdaa50e1630369c802db33fc97648f5074ce57145c82ed0ff59db7657",
-          "bytes": 50395730,
+          "sha256": "c2d28b5c5cf18700985fecbe11940d6f61a6306773517d8a2c9a0a82beb7c9ea",
+          "bytes": 50395727,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dwicorrect-v0.3.20261222/dwicorrect-0.3.20261222-windows-x64.zip.validation.txt",
           "command": "Expand-Archive -Path .\\dwicorrect-0.3.20261222-windows-x64.zip -DestinationPath .\n.\\dwicorrect-0.3.20261222-windows-x64\\dwicorrect.exe sub-01_dwi.nii.gz results --threads 4"
         }
