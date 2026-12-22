@@ -7,7 +7,7 @@
   "operations": {
     "denoise": {
       "title": "Denoise multi-echo fMRI",
-      "description": "Optimal combination, PCA, FastICA and TE-dependence decision tree, optionally with external regressors; returns the denoised series and maps.",
+      "description": "Optimal combination, PCA, FastICA and TE-dependence decision tree, optionally with niimath motion correction, MindGrab brain masking, and external regressors; returns the denoised series and maps.",
       "mode": "batch",
       "inputs": {
         "echoes": {
@@ -36,7 +36,17 @@
           "formats": [
             "tsv"
           ],
-          "description": "Optional confounds TSV (tedana --external), e.g. fMRIPrep's desc-confounds_timeseries.tsv; required by the regressor trees",
+          "description": "Optional confounds TSV (tedana --external), e.g. fMRIPrep's desc-confounds_timeseries.tsv; required by the regressor trees unless motion correction is enabled",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "mask": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Optional 3D brain mask on the echoes' grid (tedana --mask); replaces the EPI mask or MindGrab mask",
           "minimum": 0,
           "maximum": 1
         }
@@ -60,6 +70,17 @@
           ],
           "default": "tedana_orig",
           "description": "Component decision tree"
+        },
+        "moco": {
+          "type": "boolean",
+          "default": false,
+          "description": "Run niimath rigid-body motion correction (applied to all echoes), MindGrab brain masking, dummy-scan detection, and motion confound generation before ME-ICA"
+        },
+        "dummyScans": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0,
+          "description": "Initial non-steady-state volumes to drop before ICA (0 lets niimath detect automatically when moco is enabled)"
         },
         "tedpca": {
           "type": "string",
@@ -101,6 +122,18 @@
           "type": "neuro:table",
           "mediaType": "text/tab-separated-values",
           "minimum": 1,
+          "maximum": 1
+        },
+        "confounds": {
+          "type": "neuro:table",
+          "mediaType": "text/tab-separated-values",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "brainMask": {
+          "type": "neuro:volume",
+          "mediaType": "application/gzip",
+          "minimum": 0,
           "maximum": 1
         }
       },

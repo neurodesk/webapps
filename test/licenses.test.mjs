@@ -557,12 +557,15 @@ test('stageAppLicenses stages exact file trees and bytes for representative apps
         LICENSE: 'apps/me-ica/LICENSE',
         NOTICE: 'apps/me-ica/NOTICE',
         ...componentsLicenses,
+        ...runtimeSupportLicenses,
         'licenses/niivue-meica/LICENSE': 'apps/me-ica/node_modules/@niivue/meica/LICENSE',
         'licenses/niivue-meica/NOTICE': 'apps/me-ica/node_modules/@niivue/meica/NOTICE',
+        'licenses/niivue-niimath/LICENSE': 'apps/me-ica/node_modules/@niivue/niimath/LICENSE',
         'licenses/niivue-niivue/LICENSE': 'apps/me-ica/node_modules/@niivue/niivue/LICENSE',
         'licenses/niivue-niivue/LICENSE.fsleyes-plugin-mrs': 'apps/me-ica/node_modules/@niivue/niivue/LICENSE.fsleyes-plugin-mrs',
+        'licenses/pipeline-drivers/LICENSE': 'packages/pipeline-drivers/LICENSE',
       },
-      generated: ['CORRESPONDING-SOURCE.txt'],
+      generated: ['CORRESPONDING-SOURCE.txt', 'licenses/freebrowse/LICENSE'],
     },
     {
       id: 'spinalcordtoolbox',
@@ -692,10 +695,10 @@ test('stageAppLicenses stages exact file trees and bytes for representative apps
     await readFile(join(repoRoot, 'exes/node-cli/licenses/onnxruntime-LICENSE')),
   );
 
-  // Spot-check me-ica's distinct pinned commit and runtime asset path.
+  // Spot-check me-ica's pinned commit and runtime asset path.
   const meicaSource = await readFile(join(tempRoot, 'me-ica', 'CORRESPONDING-SOURCE.txt'), 'utf8');
-  assert.match(meicaSource, /@niivue\/meica@0\.1\.20261018/);
-  assert.match(meicaSource, /https:\/\/github\.com\/niivue\/meica-rs\/tree\/1582ce4733a91ceec8b77e8436170a976e7a2913/);
+  assert.match(meicaSource, /@niivue\/meica@0\.1\.20261021/);
+  assert.match(meicaSource, /https:\/\/github\.com\/niivue\/meica-rs\/tree\/2dbdcbd6011e75c059722101ae1bbc83e5211014/);
   assert.match(meicaSource, /meica-wasm\/single\/meica_wasm\.js/);
 
   // Spot-check dicompare stages upstream MPL-2.0 for Pyodide 0.27.0 (not npm's mislabeled Apache-2.0).

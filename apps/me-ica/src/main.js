@@ -22,9 +22,11 @@ import examples from "../examples.json";
 
 // tedana's PCA classifies voxels with good signal in 3+ echoes; with 2 it has none and fails.
 const MIN_ECHOES = 3;
-// Trees with an external_regressor_config; they need the regressors TSV (tedana --external).
+// Trees with an external_regressor_config; they need the regressors TSV (tedana --external)
+// or motion correction (--moco), which generates fMRIPrep motion confounds automatically.
 const REGRESSOR_TREES = new Set([...document.querySelectorAll('#tree optgroup option')].map((o) => o.value));
 let regressors = null;
+let maskFile = null;
 
 const $ = (id) => document.getElementById(id);
 
@@ -82,7 +84,7 @@ function status(message, error = false) {
   log.log(message, error ? "error" : "info");
 }
 
-// Workflow state: echoes in TE order, then the last run's outputs.
+// Workflow state: echoes in TE order, optional brain mask, then the last run's outputs.
 let echoes = [];
 let outputs = null;
 let busy = false;
@@ -107,10 +109,29 @@ const runner = createRunner({
 function setBusy(value) {
   busy = value;
   $("imageInput").disabled = value;
+  $("maskInput").disabled = value;
+  $("clearMaskButton").disabled = value;
   exampleControl.setDisabled(value);
-  for (const id of ["echoTimes", "tree", "tedpca", "seed", "maxit", "maxrestart"]) $(id).disabled = value;
+  for (const id of ["echoTimes", "tree", "moco", "dummyScans", "tedpca", "seed", "maxit", "maxrestart"]) $(id).disabled = value;
   $("runButton").disabled = value || echoes.length < MIN_ECHOES;
   $("zipButton").disabled = value || !outputs;
+}
+
+function setMask(file, { clearPending = false } = {}) {
+  maskFile = file ?? null;
+  if (maskFile) {
+    $("maskInfo").hidden = false;
+    $("maskInfo").textContent = `Mask: ${maskFile.name}`;
+    $("maskDrop").classList.add("has-files");
+    $("clearMaskButton").hidden = false;
+    $("maskInput").dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files: [maskFile] } }));
+  } else {
+    $("maskInfo").hidden = true;
+    $("maskInfo").textContent = "";
+    $("maskDrop").classList.remove("has-files");
+    $("clearMaskButton").hidden = true;
+    $("maskInput").dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files: [], ...(clearPending && { cancelPending: true }) } }));
+  }
 }
 
 // tedana caps T2* fits at 10x the 99.5th percentile, so the map has outliers to hundreds of seconds
@@ -222,6 +243,27 @@ $("imageInput").addEventListener("change", (event) => {
   if (files.length) void importFiles(files);
 });
 bindFileDrop($("dropZone"), (files) => Promise.resolve(files).then(importFiles));
+
+function importMask(files) {
+  const nifti = Array.from(files).find((f) => /\.nii(\.gz)?$/i.test(f.name));
+  if (!nifti) {
+    status("Choose a 3D NIfTI brain mask (.nii or .nii.gz).", true);
+    return;
+  }
+  setMask(nifti);
+  status(`Brain mask loaded: ${nifti.name}`);
+}
+$("maskInput").addEventListener("change", (event) => {
+  const files = Array.from(event.target.files);
+  event.target.value = "";
+  if (files.length) importMask(files);
+});
+bindFileDrop($("maskDrop"), (files) => Promise.resolve(files).then(importMask));
+$("clearMaskButton").addEventListener("click", () => {
+  setMask(null, { clearPending: true });
+  status("Brain mask cleared");
+});
+
 const exampleControl = createExampleSelector({
   examples,
   scope: $("inputSection"),
@@ -238,14 +280,18 @@ $("exampleControl").append(exampleControl);
 // Progress through the workflow's own log lines.
 const STAGES = [
   ["Starting", 0.02],
-  ["Computing EPI mask", 0.05],
-  ["Computing PCA of", 0.25],
-  ["Computing PCA component", 0.5],
-  ["Selected", 0.55],
-  ["ICA with", 0.7],
-  ["Selecting components", 0.75],
-  ["Writing tables", 0.8],
-  ["Writing component maps", 0.85],
+  ["Loading niimath", 0.05],
+  ["Estimating BOLD reference", 0.1],
+  ["Extracting brain mask", 0.22],
+  ["Resampling echo", 0.34],
+  ["Computing EPI mask", 0.4],
+  ["Computing PCA of", 0.5],
+  ["Computing PCA component", 0.62],
+  ["Selected", 0.68],
+  ["ICA with", 0.78],
+  ["Selecting components", 0.84],
+  ["Writing tables", 0.88],
+  ["Writing component maps", 0.92],
 ];
 function onPhase(phase) {
   const stage = STAGES.find(([prefix]) => phase.startsWith(prefix));
@@ -261,30 +307,47 @@ async function run(signal) {
   if (importController) throw new Error("Wait for the echo import to finish.");
   if (busy || echoes.length < MIN_ECHOES) return null;
   const tes = parseEchoTimes($("echoTimes").value, echoes.length);
+  const moco = $("moco").checked;
+  const dummyScans = Number($("dummyScans").value);
   const external = REGRESSOR_TREES.has($("tree").value);
-  if (external && !regressors) throw new Error("This tree needs a regressors TSV, such as fMRIPrep's *_desc-confounds_timeseries.tsv.");
+  if (external && !regressors && !moco) {
+    throw new Error("This tree needs a regressors TSV, such as fMRIPrep's *_desc-confounds_timeseries.tsv (or enable Motion correction & brain mask).");
+  }
   const options = {
     tree: $("tree").value,
     tedpca: $("tedpca").value,
     seed: Number($("seed").value),
     maxit: Number($("maxit").value),
     maxrestart: Number($("maxrestart").value),
-    command: `me-ica (browser) -e ${tes.join(" ")} --tree ${$("tree").value} --tedpca ${$("tedpca").value} --seed ${$("seed").value}${external ? ` --external ${regressors.name}` : ""}`,
+    ...(dummyScans > 0 && { dummy_scans: dummyScans }),
+    command: `me-ica (browser) -e ${tes.join(" ")} --tree ${$("tree").value} --tedpca ${$("tedpca").value} --seed ${$("seed").value}${moco ? " --moco" : ""}${dummyScans > 0 ? ` --dummy-scans ${dummyScans}` : ""}${maskFile ? ` --mask ${maskFile.name}` : ""}${external && regressors ? ` --external ${regressors.name}` : ""}`,
   };
-  if (![options.seed, options.maxit, options.maxrestart].every(Number.isInteger) || options.seed < 0) throw new Error("Seed, iterations and restarts must be non-negative integers.");
+  if (![options.seed, options.maxit, options.maxrestart, dummyScans].every(Number.isInteger) || options.seed < 0 || dummyScans < 0) {
+    throw new Error("Dummy scans, seed, iterations and restarts must be non-negative integers.");
+  }
   clearOutputs();
   setBusy(true);
   active = new AbortController();
   const controller = active;
   const abort = () => controller.abort(signal.reason);
   signal?.addEventListener("abort", abort, { once: true });
-  progress.begin("Starting ME-ICA…");
+  progress.begin(moco ? "Starting motion correction and ME-ICA…" : "Starting ME-ICA…");
   try {
-    if (external) options.external = await regressors.text();
+    if (external && regressors) options.external = await regressors.text();
     controller.signal.throwIfAborted();
     const buffers = await Promise.all(echoes.map((e) => e.file.arrayBuffer()));
-    const payload = { echoes: echoes.map((e, i) => ({ name: e.file.name, buffer: buffers[i] })), tes, options };
-    const out = await runner.run(payload, buffers, onPhase, controller.signal);
+    const maskBuffer = maskFile ? await maskFile.arrayBuffer() : null;
+    const transfer = maskBuffer ? [...buffers, maskBuffer] : buffers;
+    const base = new URL(import.meta.env.BASE_URL, window.location.href).href;
+    const payload = {
+      base,
+      echoes: echoes.map((e, i) => ({ name: e.file.name, buffer: buffers[i] })),
+      tes,
+      moco,
+      ...(maskBuffer && { mask: maskBuffer }),
+      options,
+    };
+    const out = await runner.run(payload, transfer, onPhase, controller.signal);
     controller.signal.throwIfAborted();
     const next = { summary: out.summary, files: new Map(out.files.map((f) => [f.name, asFile(f)])), signal: dataController.signal };
     await show(next.files.get("desc-denoised_bold.nii.gz"), "Denoised series", { signal: controller.signal });
@@ -292,7 +355,8 @@ async function run(signal) {
     outputs = next;
     renderOutputs();
     progress.end(`${out.summary.accepted} of ${out.summary.n_components} components accepted`);
-    status(`Done: ${out.summary.n_components} components, ${out.summary.accepted} accepted, ${out.summary.rejected} rejected (seed ${out.summary.seed})`);
+    const dummyNote = out.summary.dummy_scans ? `, ${out.summary.dummy_scans} dummy scans` : "";
+    status(`Done: ${out.summary.n_components} components, ${out.summary.accepted} accepted, ${out.summary.rejected} rejected (seed ${out.summary.seed}${dummyNote})`);
     return outputs;
   } catch (error) {
     progress.end(error.name === "AbortError" ? "Cancelled" : "Failed", { success: false });
@@ -312,18 +376,20 @@ const RESULTS = [
   ["accepted", "desc-ICAAccepted_stat-z_components.nii.gz", "Accepted component maps"],
   ["components", "desc-ICA_stat-z_components.nii.gz", "All component maps"],
   ["mask", "desc-adaptiveGoodSignal_mask.nii.gz", "Adaptive mask (good echoes)"],
+  ["brainMask", "desc-brain_mask.nii.gz", "Brain mask (MindGrab)"],
+  ["mocoConfounds", "desc-mocoConfounds_timeseries.tsv", "Motion confounds (TSV)", { viewable: false }],
   ["metrics", "desc-tedana_metrics.tsv", "Component metrics (table)"],
 ];
 
 function renderOutputs() {
   const items = {};
-  for (const [stage, name, description] of RESULTS) {
+  for (const [stage, name, description, extra] of RESULTS) {
     const file = outputs.files.get(name);
-    if (file) items[stage] = { description, file };
+    if (file) items[stage] = { description, file, ...extra };
   }
   results.render(items);
   const s = outputs.summary;
-  $("summary").textContent = `${s.n_components} components · ${s.accepted} accepted · ${s.rejected} rejected`;
+  $("summary").textContent = `${s.n_components} components · ${s.accepted} accepted · ${s.rejected} rejected${s.dummy_scans ? ` · ${s.dummy_scans} dummy` : ""}`;
   toolbar.viewTabs.querySelector('[data-view="components"]').hidden = false;
   $("outputSection").open = true;
   $("zipButton").disabled = false;
@@ -384,19 +450,32 @@ registerAppAutomation({
   operations: {
     denoise: async ({ inputs, parameters, signal }) => {
       await loadFiles([...inputs.echoes, ...(inputs.sidecars ?? []), ...(inputs.regressors ?? [])], signal);
+      setMask(inputs.mask?.[0] ?? null);
       if (parameters.echoTimes) $("echoTimes").value = parameters.echoTimes;
+      $("moco").checked = Boolean(parameters.moco);
+      $("dummyScans").value = String(parameters.dummyScans ?? 0);
       for (const id of ["tree", "tedpca", "seed"]) if (parameters[id] != null) $(id).value = String(parameters[id]);
       const done = await run(signal);
       const file = (name) => done.files.get(name);
+      const artifacts = [
+        { role: "denoised", file: file("desc-denoised_bold.nii.gz") },
+        { role: "optcom", file: file("desc-optcom_bold.nii.gz") },
+        { role: "t2star", file: file("T2starmap.nii.gz") },
+        { role: "metrics", file: file("desc-tedana_metrics.tsv") },
+      ];
+      if (file("desc-mocoConfounds_timeseries.tsv")) artifacts.push({ role: "confounds", file: file("desc-mocoConfounds_timeseries.tsv") });
+      if (file("desc-brain_mask.nii.gz")) artifacts.push({ role: "brainMask", file: file("desc-brain_mask.nii.gz") });
       return {
-        artifacts: [
-          { role: "denoised", file: file("desc-denoised_bold.nii.gz") },
-          { role: "optcom", file: file("desc-optcom_bold.nii.gz") },
-          { role: "t2star", file: file("T2starmap.nii.gz") },
-          { role: "metrics", file: file("desc-tedana_metrics.tsv") },
-        ],
+        artifacts,
         measurements: done.summary,
-        provenance: { method: "me-ica (tedana e07066c workflow)", tree: $("tree").value, seed: done.summary.seed, regressors: REGRESSOR_TREES.has($("tree").value) ? regressors?.name : undefined },
+        provenance: {
+          method: "me-ica (tedana e07066c workflow)",
+          tree: $("tree").value,
+          moco: $("moco").checked,
+          dummyScans: done.summary.dummy_scans ?? Number($("dummyScans").value),
+          seed: done.summary.seed,
+          regressors: REGRESSOR_TREES.has($("tree").value) ? (regressors?.name ?? ($("moco").checked ? "desc-mocoConfounds_timeseries.tsv" : undefined)) : undefined,
+        },
       };
     },
   },

@@ -19,6 +19,7 @@ apps/*/public/brainchop/
 apps/*/public/greedy-wasm/
 apps/*/public/shoreline-wasm/
 apps/me-ica/public/meica-wasm/
+apps/me-ica/public/niimath/
 apps/*/public/cfireants/
 apps/syncro/public/mindgrab/
 apps/syncro/public/niimath/

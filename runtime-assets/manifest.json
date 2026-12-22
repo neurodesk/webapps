@@ -171,9 +171,9 @@
       "version": "1.4.20261016",
       "target": "niimath/1.4.20261016",
       "deduplicate": true,
-      "consumers": ["bison", "fastprep", "syncro"],
+      "consumers": ["bison", "fastprep", "me-ica", "syncro"],
       "match_by": "sha256",
-      "reason": "Share the @niivue/niimath 1.4.20261016 binary used by BISON, fastprep and SYNcro; each app keeps the single-threaded niimath module in its own worker bundle, which names the binary in a static new URL.",
+      "reason": "Share the @niivue/niimath 1.4.20261016 binary used by BISON, fastprep, ME-ICA and SYNcro; each app keeps the single-threaded niimath module in its own worker bundle, which names the binary in a static new URL.",
       "files": [
         {
           "name": "niimath.wasm",
@@ -373,6 +373,7 @@
             "brain-extraction",
             "dwicorrect",
             "fastprep",
+            "me-ica",
             "noddi"
           ]
         },
@@ -388,6 +389,7 @@
             "fastprep",
             "fireants",
             "greedy",
+            "me-ica",
             "noddi",
             "syncro"
           ]
