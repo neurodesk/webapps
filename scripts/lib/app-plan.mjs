@@ -955,6 +955,9 @@ export function selectAffectedApps(registry, changedPaths = [], graph = null, ma
         editedApps.add(owner);
         directModelApps.add(owner);
       }
+      for (const reader of graph?.appReaders?.(path) ?? []) {
+        if (appIds.has(reader) && !impact.apps.includes(reader)) select(reader, `${path}: ${reader}'s code reads it`);
+      }
       continue;
     }
     if (SITE_ROOT_LICENSE_FILES.has(path)) {

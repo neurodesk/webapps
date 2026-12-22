@@ -223,7 +223,9 @@ export async function loadConservativeWorkspaceGraph(root) {
         for (const [, , path] of text.matchAll(RELATIVE_PATH)) {
           const target = relative(root, resolve(dirname(file), path)).split(sep).join('/');
           const owner = target.match(/^apps\/[^/]+/)?.[0];
-          if (owner && owner !== node && nodeSet.has(owner)) appReads.set(node, new Set([...(appReads.get(node) ?? []), target]));
+          if ((owner && owner !== node && nodeSet.has(owner)) || /^models\/[^/]+\.manifest\.json$/.test(target)) {
+            appReads.set(node, new Set([...(appReads.get(node) ?? []), target]));
+          }
         }
       }
     }
