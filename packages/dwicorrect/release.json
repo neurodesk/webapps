@@ -1,0 +1,44 @@
+{
+  "repository": "neurodesk/webapps",
+  "tagPrefix": "dwicorrect-v",
+  "displayName": "DWI Correct",
+  "app": "dwicorrect",
+  "bundleModels": false,
+  "usesModels": false,
+  "run": "sub-01_dwi.nii.gz results --threads 4",
+  "readme": {
+    "run": "Correct head motion, eddy currents, susceptibility distortion and slice outliers in DWI",
+    "notes": [
+      "Bundles the native multi-threaded Rust shoreline engine, MindGrab CPU brain masking, and PyHySCO WASM.",
+      "No network connection is required; companion .bval, .bvec and .json files are discovered beside the DWI.",
+      "Outputs corrected 4D DWI, mean b0, rotated b-vectors, brain mask, optional fieldmap (Hz), and confounds TSV."
+    ]
+  },
+  "validation": "validation/cli-check.mjs",
+  "targets": {
+    "linux-x64": {
+      "label": "Linux x64",
+      "archive": "tar.gz",
+      "executable": "dwicorrect",
+      "native": [
+        "app/native/shoreline"
+      ]
+    },
+    "windows-x64": {
+      "label": "Windows x64",
+      "archive": "zip",
+      "executable": "dwicorrect.exe",
+      "native": [
+        "app/native/shoreline.exe"
+      ]
+    },
+    "macos-arm64": {
+      "label": "macOS Apple silicon",
+      "archive": "pkg",
+      "executable": "dwicorrect",
+      "native": [
+        "app/native/shoreline"
+      ]
+    }
+  }
+}

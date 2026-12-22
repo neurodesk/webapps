@@ -176,7 +176,116 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "ARIA Report",
+        "description": "ARIA-E (FLAIR) and ARIA-H (SHIVA-CMB T2*-GRE/SWI) monitoring and FDA/Barkhof grading",
+        "selfCheck": {
+          "args": ["self-check"],
+          "minFreeRamMiB": 6144
+        },
+        "invocation": {
+          "args": ["{output_dir}", "--hemo", "{input:hemo}", "--offline", "--threads", "{threads}", "--report", "{report}"],
+          "optionalArgs": {
+            "flair": ["--flair", "{input:flair}"],
+            "baseline-hemo": ["--baseline-hemo", "{input:baseline-hemo}"],
+            "baseline-flair": ["--baseline-flair", "{input:baseline-flair}"]
+          },
+          "optionArgs": {
+            "referenceLabel": ["--reference-label", "{opt:referenceLabel}"],
+            "cmbFolds": ["--cmb-folds", "{opt:cmbFolds}"],
+            "cmbThreshold": ["--cmb-threshold", "{opt:cmbThreshold}"],
+            "ariaEZThreshold": ["--aria-e-z-threshold", "{opt:ariaEZThreshold}"],
+            "useFlamesWmh": { "true": ["--use-flames-wmh"] },
+            "computeMniLocation": { "false": ["--no-mni"] }
+          },
+          "timeoutSecs": 2400,
+          "capabilities": ["input.3d-nifti", "output.qc-report"],
+          "reportFlag": "--report"
+        },
+        "inputs": [
+          { "role": "hemo", "required": true, "allowEnhancedMr": true, "minContrasts": 1, "modalityHint": "SWI" },
+          { "role": "flair", "required": false, "allowEnhancedMr": true, "minContrasts": 1, "modalityHint": "FLAIR" },
+          { "role": "baseline-hemo", "required": false, "allowEnhancedMr": true, "minContrasts": 1 },
+          { "role": "baseline-flair", "required": false, "allowEnhancedMr": true, "minContrasts": 1 }
+        ],
+        "outputs": [
+          {
+            "role": "cmbLabelMask",
+            "encoding": "label-map",
+            "seriesDescription": "ARIA-H CMB mask",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\ARIA_CMB_MASK",
+            "derivationDescription": "Derived from SHIVA-CMB v5 microhemorrhage candidate segmentation (empty mask valid when none detected)",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "allowEmptyMask": true
+          },
+          {
+            "role": "cmbProbMap",
+            "encoding": "quantitative-map",
+            "ucumUnit": "1",
+            "seriesDescription": "ARIA-H CMB prob",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\ARIA_CMB_PROB",
+            "derivationDescription": "Derived from SHIVA-CMB v5 microhemorrhage probability map (dimensionless 0..1)",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false
+          },
+          {
+            "role": "siderosisMask",
+            "encoding": "label-map",
+            "seriesDescription": "ARIA-H siderosis",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\ARIA_SIDEROSIS",
+            "derivationDescription": "Derived cortical superficial siderosis candidate mask (unreviewed)",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "allowEmptyMask": true,
+            "required": false
+          },
+          {
+            "role": "ariaEMask",
+            "encoding": "label-map",
+            "seriesDescription": "ARIA-E FLAIR mask",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\ARIA_E_MASK",
+            "derivationDescription": "Derived FLAIR ARIA-E / hyperintensity candidate mask",
+            "gridMode": "nifti-grid",
+            "gridCheck": "none",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "allowEmptyMask": true,
+            "required": false
+          },
+          {
+            "role": "flairChangeMap",
+            "encoding": "quantitative-map",
+            "ucumUnit": "1",
+            "seriesDescription": "ARIA-E FLAIR Z-map",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\ARIA_E_ZMAP",
+            "derivationDescription": "Derived longitudinal FLAIR robust Z-score change map (dimensionless)",
+            "gridMode": "nifti-grid",
+            "gridCheck": "none",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "required": false
+          },
+          {
+            "role": "qc-report",
+            "encoding": "qc-report",
+            "seriesDescription": "ARIA QC report",
+            "derivationDescription": "Derived ARIA-E and ARIA-H monitoring summary and FDA/Barkhof grading report",
+            "gridMode": "none",
+            "gridCheck": "none",
+            "minInBoundsPercent": 0,
+            "requireNonzeroVoxels": false,
+            "required": false
+          }
+        ]
+      }
     }
   }
 }

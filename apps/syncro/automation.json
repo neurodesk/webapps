@@ -144,7 +144,117 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "SYNcro",
+        "description": "Spatial normalization of brain MRI/CT scans and lesion masks to MNI152 1 mm space",
+        "selfCheck": {
+          "args": ["self-check"],
+          "minFreeRamMiB": 8192
+        },
+        "invocation": {
+          "args": ["{input:primary}", "{output_dir}", "--device", "cpu", "--threads", "{threads}", "--report", "{report}"],
+          "optionalArgs": {
+            "lesion": ["--lesion", "{input:lesion}"],
+            "pathological": ["--pathological", "{input:pathological}"]
+          },
+          "optionArgs": {
+            "ct": { "true": ["--ct"] },
+            "keepSynth": { "true": ["--keep-synth"] }
+          },
+          "timeoutSecs": 2400,
+          "capabilities": ["input.3d-nifti", "output.nifti-grid", "output.qc-report"],
+          "reportFlag": "--report"
+        },
+        "inputs": [
+          { "role": "primary", "required": true, "allowEnhancedMr": true, "minContrasts": 1 },
+          { "role": "lesion", "required": false, "kind": "volume", "allowEnhancedMr": true, "minContrasts": 1 },
+          { "role": "pathological", "required": false, "allowEnhancedMr": true, "minContrasts": 1 }
+        ],
+        "outputs": [
+          {
+            "role": "normalized-primary",
+            "encoding": "intensity-image",
+            "seriesDescription": "SYNcro MNI152",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\SYNCRO_MNI",
+            "derivationDescription": "Derived from SYNcro spatial normalization to MNI152NLin2009cAsym 1 mm space",
+            "gridMode": "nifti-grid",
+            "gridCheck": "none",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true
+          },
+          {
+            "role": "normalized-brain",
+            "encoding": "intensity-image",
+            "seriesDescription": "SYNcro MNI152 brain",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\SYNCRO_BRAIN",
+            "derivationDescription": "Derived from SYNcro brain-extracted scan warped to MNI152NLin2009cAsym 1 mm space",
+            "gridMode": "nifti-grid",
+            "gridCheck": "none",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true
+          },
+          {
+            "role": "synthetic-brain",
+            "encoding": "intensity-image",
+            "seriesDescription": "SYNcro SynthSR MNI",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\SYNCRO_SYNTH",
+            "derivationDescription": "Derived from SYNcro SynthSR T1w brain warped to MNI152NLin2009cAsym 1 mm space",
+            "gridMode": "nifti-grid",
+            "gridCheck": "none",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true
+          },
+          {
+            "role": "native-synthetic",
+            "encoding": "intensity-image",
+            "seriesDescription": "SYNcro native SynthSR",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\SYNCRO_NAT_SYNTH",
+            "derivationDescription": "Derived from SYNcro native-space SynthSR 1 mm synthetic T1w image",
+            "gridMode": "nifti-grid",
+            "gridCheck": "none",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": false
+          },
+          {
+            "role": "lesion",
+            "encoding": "label-map",
+            "seriesDescription": "SYNcro MNI152 lesion",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\SYNCRO_LESION",
+            "derivationDescription": "Derived from SYNcro lesion mask warped to MNI152NLin2009cAsym 1 mm space",
+            "gridMode": "nifti-grid",
+            "gridCheck": "none",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "allowEmptyMask": true,
+            "required": false
+          },
+          {
+            "role": "pathological",
+            "encoding": "intensity-image",
+            "seriesDescription": "SYNcro MNI152 pathol",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\SYNCRO_PATHOL",
+            "derivationDescription": "Derived from SYNcro pathological modality warped to MNI152NLin2009cAsym 1 mm space",
+            "gridMode": "nifti-grid",
+            "gridCheck": "none",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": false
+          },
+          {
+            "role": "qc-report",
+            "encoding": "qc-report",
+            "seriesDescription": "SYNcro QC report",
+            "derivationDescription": "Derived SYNcro spatial normalization provenance and timing report",
+            "gridMode": "none",
+            "gridCheck": "none",
+            "minInBoundsPercent": 0,
+            "requireNonzeroVoxels": false,
+            "required": false
+          }
+        ]
+      }
     }
   }
 }

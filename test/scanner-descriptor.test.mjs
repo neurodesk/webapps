@@ -28,6 +28,7 @@ import {
 const SCANNER_APPS = [
   'ants',
   'ants-denoise',
+  'aria-report',
   'asl-perfusion',
   'b1-b0-mapping',
   'bison',
@@ -48,11 +49,13 @@ const SCANNER_APPS = [
   'dixon-fat',
   'dsc-mri',
   'dwi2trx',
+  'dwicorrect',
   'dwidenoise',
   'easy-mp2rage',
   'edgereg',
   'elastix',
   'fireants',
+  'hippunfold',
   'hmc',
   'ivim-dki',
   'laynii',
@@ -68,6 +71,7 @@ const SCANNER_APPS = [
   'sdc',
   'seedseg',
   'spinalcordtoolbox',
+  'syncro',
   'synthseg',
   'synthsr',
   't1-mapping',
@@ -80,7 +84,7 @@ const SCANNER_APPS = [
   'white-matter-lesions',
 ];
 
-test('all 52 scanner apps parse through automation.json and produce valid scanner.json descriptors', async () => {
+test('all 56 scanner apps parse through automation.json and produce valid scanner.json descriptors', async () => {
   for (const appId of SCANNER_APPS) {
     const pkg = JSON.parse(await readFile(join(repoRoot, 'apps', appId, 'package.json'), 'utf8'));
     const contract = await loadAppContract({ id: appId }, pkg.version);
@@ -635,6 +639,51 @@ test('Wave 9 MRI descriptors (t2-mapping, asl-perfusion, laynii, brainqcnet) exp
     ['brainqcnet', { image: '/in/t1w.nii.gz' }, [['--method', 'percentage'], ['--areas', '3'], ['--threads', '1']], []],
   ];
   for (const [appId, inputs, expectedPairs, omittedFlags] of wave9Cases) {
+    const pkg = JSON.parse(await readFile(join(repoRoot, 'apps', appId, 'package.json'), 'utf8'));
+    const contract = await loadAppContract({ id: appId }, pkg.version);
+    const desc = buildScannerDescriptor({
+      contract,
+      version: pkg.version,
+      target: 'linux-x64',
+      executable: appId,
+    });
+    const argv = expandScannerCommand(desc, {
+      inputs,
+      outputDir: '/out',
+      reportPath: '/out/report.json',
+    });
+    assert.equal(argv.includes(''), false, `${appId}: default scanner expansion must not emit empty argv tokens`);
+    for (const [flag, expectedVal] of expectedPairs) {
+      const idx = argv.indexOf(flag);
+      assert.ok(idx >= 0 && argv[idx + 1] === expectedVal, `${appId}: expected ${flag} ${expectedVal} in ${argv.join(' ')}`);
+    }
+    for (const flag of omittedFlags) {
+      assert.equal(argv.includes(flag), false, `${appId}: default option flag ${flag} must be omitted`);
+    }
+    const pyOut = execFileSync(
+      'python3',
+      [
+        '-c',
+        `import json, pathlib, sys; sys.path.insert(0, 'scripts/lib'); import scanner_descriptor as sd; d = sd.build_scanner_descriptor_from_repo(pathlib.Path('.'), app_id='${appId}', version='${pkg.version}', target='linux-x64', executable='${appId}'); print(json.dumps(d, sort_keys=True, indent=2, ensure_ascii=False))`,
+      ],
+      { cwd: repoRoot, encoding: 'utf8' },
+    );
+    assert.equal(
+      pyOut,
+      canonicalJsonBytes(desc).toString('utf8'),
+      `${appId}: JS and Python scanner descriptors must be byte-for-byte identical`,
+    );
+  }
+});
+
+test('Wave 10 MRI descriptors (syncro, aria-report, dwicorrect, hippunfold) expand cleanly and match Python builder byte-for-byte', async () => {
+  const wave10Cases = [
+    ['syncro', { primary: '/in/t1w.nii.gz' }, [['--device', 'cpu'], ['--threads', '1']], ['--ct', '--keep-synth']],
+    ['aria-report', { hemo: '/in/t2star.nii.gz' }, [['--hemo', '/in/t2star.nii.gz'], ['--reference-label', 'leqembi'], ['--cmb-folds', '1']], ['--use-flames-wmh', '--no-mni']],
+    ['dwicorrect', { dwi: '/in/dwi.nii.gz' }, [['--threads', '1']], ['--no-replace-outliers', '--slice-to-volume']],
+    ['hippunfold', { image: '/in/t1w.nii.gz' }, [['--model', 't1w'], ['--hemispheres', 'both'], ['--density', '8k']], ['--no-n4', '--no-shape-injection', '--no-unfold-reg', '--include-dentate']],
+  ];
+  for (const [appId, inputs, expectedPairs, omittedFlags] of wave10Cases) {
     const pkg = JSON.parse(await readFile(join(repoRoot, 'apps', appId, 'package.json'), 'utf8'));
     const contract = await loadAppContract({ id: appId }, pkg.version);
     const desc = buildScannerDescriptor({
