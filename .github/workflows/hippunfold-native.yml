@@ -55,6 +55,10 @@ jobs:
       shared_paths: |
         packages/components/package.json
         packages/components/src/file-io/**
+        packages/components/src/volume/**
+        packages/node-drivers/package.json
+        packages/node-drivers/src/mindgrab.js
+        packages/node-drivers/src/mindgrab-worker.js
       portable_app_paths: |
         apps/hippunfold/automation.json
         apps/hippunfold/package.json
