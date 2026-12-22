@@ -1,25 +1,13 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
+import { waitForExampleReady } from './example-ready.mjs';
 
 const stage = key => '#resultList [data-stage="' + key + '"] .nd-download-btn';
 const picker = 'select[data-neurodesk-example]';
 
-async function loadTableExample(page, id) {
-  const selector = page.locator('nd-example-selector');
-  const menu = page.locator(picker);
-  // A transient host blip or dropped connection can fail all immediate retries within a second.
-  // Retry network-level failures with backoff, while surfacing HTTP, checksum and import errors directly.
-  const maxAttempts = 4;
-  for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    await menu.selectOption(id);
-    await expect(selector).toHaveAttribute('data-example-state', /^(ready|error)$/, { timeout: 60000 });
-    const state = await selector.getAttribute('data-example-state');
-    if (state === 'ready') return;
-    const message = await page.locator('#statusText').innerText();
-    if (attempt === maxAttempts - 1 || !message.startsWith('Failed to fetch')) throw new Error(`${id}: ${message}`);
-    await page.waitForTimeout(1000 * 2 ** attempt);
-  }
+function loadTableExample(page, id) {
+  return waitForExampleReady(page, id, { selectFirst: true, timeoutMs: 90_000, maxAttempts: 4 });
 }
 
 export function verifyExampleTable(id, header, count, statistic, value, verifyRows) {
@@ -75,6 +63,7 @@ export function analysisWorkflowTests(example, verify, { plot, optional }) {
 
 export function exampleRetryTest(example) {
   test('a cancelled or failed example can be retried', async ({ page }) => {
+    test.setTimeout(150_000);
     await page.goto('./');
     // A sibling request can fail before Cancel is clicked. Control the whole
     // bundle during the two fault cases, then load every file from its host.

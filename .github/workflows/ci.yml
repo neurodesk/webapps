@@ -705,8 +705,10 @@ jobs:
     strategy:
       fail-fast: false
       # NEURODESK_API_KEY allows four model requests at once (max_parallel_requests);
-      # six concurrent jobs drew rate-limit failures in 33 of 323 tests (ci run 43429989360).
-      max-parallel: 4
+      # six concurrent jobs drew rate-limit failures in 33 of 323 tests (ci run 43429989360),
+      # and four concurrent jobs still logged 67 HTTP 429 waits in ci run 50963261923.
+      # Trial three concurrent shards to leave one request of headroom against shared key use.
+      max-parallel: 3
       matrix:
         target: [desktop, phone]
         shard: [1, 2, 3, 4, 5, 6]
@@ -724,10 +726,10 @@ jobs:
           browsers: chromium
       - uses: ./.github/actions/composite-site
       # Each target runs the selected tests in six shards on one worker each (12 jobs
-      # scheduled across a rolling max-parallel: 4 pool). With 213 apps and ~1,134 agent
+      # scheduled across a rolling max-parallel: 3 pool). With 213 apps and ~1,134 agent
       # actions per target, three shards reached 100-120 minutes and timed out at 120
-      # minutes (ci run 49710035230); with six shards, ci run 49967567390 completed all
-      # 12 jobs in 44-63 minutes each (~160 minutes wall time).
+      # minutes (ci run 49710035230); with six shards at max-parallel: 4, ci run
+      # 49967567390 completed all 12 jobs in 44-63 minutes each (~160 minutes wall time).
       - name: Run Neurodesk agent interactions across the catalog
         timeout-minutes: 120
         env:
