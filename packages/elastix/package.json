@@ -39,7 +39,7 @@
     "@itk-wasm/image-io": "1.6.1",
     "@itk-wasm/transform-io": "1.1.0",
     "@zarrita/storage": "0.2.0",
-    "@xmldom/xmldom": "0.8.13",
+    "@xmldom/xmldom": "0.8.15",
     "geotiff": "3.0.5",
     "itk-wasm": "1.0.0-b.201",
     "zarrita": "0.7.5"
