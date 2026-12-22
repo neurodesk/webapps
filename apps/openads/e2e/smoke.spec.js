@@ -3,6 +3,26 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 
 const examples = JSON.parse(readFileSync(new URL('../examples.json', import.meta.url), 'utf8'));
+const TRANSIENT_EXAMPLE_ERROR_RE = /^(?:Failed to fetch|Load failed|NetworkError\b|The download of .+ stalled \(|Could not download .+ \(HTTP (?:429|502|503|504)\))/i;
+
+async function loadExample(page, id) {
+  const selector = page.locator('[data-neurodesk-examples]');
+  const select = page.locator('select[data-neurodesk-example]');
+  const maxAttempts = 5;
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    await select.selectOption(id);
+    await expect(selector).toHaveAttribute('data-example-state', /^(ready|error)$/, { timeout: 60_000 });
+    const state = await selector.getAttribute('data-example-state');
+    if (state === 'ready') return;
+    const inlineStatus = (await selector.locator('[role="status"]').textContent())?.trim() ?? '';
+    const footerStatus = (await page.locator('#statusText').textContent())?.trim() ?? '';
+    const message = inlineStatus || footerStatus;
+    if (attempt === maxAttempts - 1 || !TRANSIENT_EXAMPLE_ERROR_RE.test(message)) {
+      throw new Error(`Example ${id} failed to load: ${message || state}`);
+    }
+    await page.waitForTimeout(2_000 * (2 ** attempt));
+  }
+}
 
 test('app boots with shared bar, dialogs, theme switch and cross-origin isolation', async ({ page }) => {
   await page.goto('./');
@@ -37,8 +57,8 @@ test('example selector loads StrokeFAIR MNI case, runs reporting + TreeSHAP + St
   await page.goto('./');
   const select = page.locator('select[data-neurodesk-example]');
   await expect(select).toBeVisible();
-  await select.selectOption('strokefair-sub-02e8eb42-mni');
-  await expect(page.locator('#runButton')).toBeEnabled({ timeout: 60_000 });
+  await loadExample(page, 'strokefair-sub-02e8eb42-mni');
+  await expect(page.locator('#runButton')).toBeEnabled({ timeout: 15_000 });
 
   await page.locator('#runButton').click();
   await expect(page.locator('#reportView')).toBeVisible({ timeout: 120_000 });
@@ -140,7 +160,7 @@ test('page drop via the shared shell loads and classifies a dropped NIfTI file',
 });
 
 test('example loading handles failure and retry cleanly', async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
   let failing = true;
   let failures = 0;
   await page.route(examples[0].files[0].url, (route) => {
@@ -158,17 +178,16 @@ test('example loading handles failure and retry cleanly', async ({ page }) => {
   expect(failures).toBeGreaterThan(0);
 
   failing = false;
-  await select.selectOption('strokefair-sub-02e8eb42-mni');
-  await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', { timeout: 60_000 });
+  await loadExample(page, 'strokefair-sub-02e8eb42-mni');
+  await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready');
   await expect(page.locator('#runButton')).toBeEnabled();
 });
 
 test('cancelling an active analysis stops the worker and restores controls', async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
   await page.goto('./');
-  const select = page.locator('select[data-neurodesk-example]');
-  await select.selectOption('strokefair-sub-02e8eb42-mni');
-  await expect(page.locator('#runButton')).toBeEnabled({ timeout: 60_000 });
+  await loadExample(page, 'strokefair-sub-02e8eb42-mni');
+  await expect(page.locator('#runButton')).toBeEnabled({ timeout: 15_000 });
 
   await page.locator('#runButton').click();
   await expect(page.locator('#cancelButton')).toBeVisible({ timeout: 15_000 });

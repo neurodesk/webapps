@@ -4,13 +4,56 @@ import { test as base } from '@e2e-dev/web';
 import { expect } from 'e2e';
 import { z } from 'zod';
 import { agenticCatalog } from '../../test-utils/agentic-catalog.mjs';
-import { pipelineSettled } from '../../test-utils/agentic-pipeline-state.mjs';
+import { isTransientExampleError, pipelineSettled } from '../../test-utils/agentic-pipeline-state.mjs';
 import { loadAppContract } from '../../scripts/lib/app-automation.mjs';
 import { repoRoot } from '../../scripts/lib/apps-registry.mjs';
 
 const catalog = await agenticCatalog();
 const test = base.extend<{ downloads: { resolve(path: string): string } }>();
 const infoDialog = 'dialog[open], .modal-overlay.active .modal:visible, .nd-modal-overlay.active .nd-modal:visible, [role="dialog"]:not([hidden]):visible';
+
+type ExampleBrowser = {
+  evaluate<T>(fn: () => T): Promise<T>;
+  locator(selector: string): { selectOption(value: { value: string }): Promise<void> };
+};
+
+async function readExampleState(browser: ExampleBrowser) {
+  return browser.evaluate(() => {
+    const host = document.querySelector<HTMLElement>('[data-neurodesk-examples]');
+    const inlineStatus = host?.querySelector<HTMLElement>('[role="status"]')?.textContent?.trim() ?? '';
+    const footer = document.querySelector<HTMLElement>('footer#status');
+    const footerStatus = footer?.querySelector<HTMLElement>('[role="status"], #statusText')?.textContent?.trim()
+      ?? footer?.textContent?.trim()
+      ?? '';
+    return {
+      state: host?.dataset.exampleState ?? '',
+      message: inlineStatus || footerStatus,
+    };
+  });
+}
+
+async function waitForExampleReady(
+  browser: ExampleBrowser,
+  exampleId: string,
+  { selectFirst = false, maxAttempts = 4 } = {},
+) {
+  if (selectFirst) {
+    await browser.locator('select[data-neurodesk-example]').selectOption({ value: exampleId });
+  }
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    let settled = { state: '', message: '' };
+    await expect.poll(async () => {
+      settled = await readExampleState(browser);
+      return settled.state === 'ready' || settled.state === 'error';
+    }, { timeout: 300000 }).toBe(true);
+    if (settled.state === 'ready') return;
+    if (attempt === maxAttempts - 1 || !isTransientExampleError(settled.message)) {
+      throw new Error(`Example ${exampleId} failed to load: ${settled.message || settled.state}`);
+    }
+    await new Promise(resolve => setTimeout(resolve, 2000 * (2 ** attempt)));
+    await browser.locator('select[data-neurodesk-example]').selectOption({ value: exampleId });
+  }
+}
 
 test.beforeEach(async ({ browser }) => {
   await browser.route(/googletagmanager\.com|google-analytics\.com/, route => route.abort());
@@ -71,8 +114,9 @@ for (const entry of catalog) {
         await agent.act('Choose the example labelled {label} from the Example selector. Leave processing controls untouched.', {
           params: { label: example.label },
         });
+        await waitForExampleReady(browser, example.id);
         const state = browser.locator('[data-neurodesk-examples]');
-        await expect(state).toHaveAttribute('data-example-state', 'ready', { timeout: 300000 });
+        await expect(state).toHaveAttribute('data-example-state', 'ready');
         await expect(state).toHaveAttribute('data-example-id', example.rotation?.[0] ?? example.id);
         await expect(browser.locator('select[data-neurodesk-example]')).toBeEnabled();
       });
@@ -91,8 +135,7 @@ for (const entry of catalog) {
       }, async ({ app, agent, browser, screen }) => {
         await app.open(`/${entry.path}/`);
         if (entry.id === 'dicompare') await browser.locator('main a[href$="/workspace"]').click();
-        await browser.locator('select[data-neurodesk-example]').selectOption({ value: example.id });
-        await expect(browser.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', { timeout: 300000 });
+        await waitForExampleReady(browser, example.id, { selectFirst: true });
         await agent.act('Inspect the loaded reference and matching test acquisition, then open its Print options. Leave the print options open.');
         await expect(browser.locator('.uppercase').filter({ hasText: /^(Reference|Test data)$/ })).toHaveCount(2);
         await expect(screen.getByRole('heading', 'Print Options')).toBeVisible();
@@ -107,8 +150,7 @@ for (const entry of catalog) {
         try {
           await app.open(`/${entry.path}/`);
           if (entry.id === 'dicompare') await browser.locator('main a[href$="/workspace"]').click();
-          await browser.locator('select[data-neurodesk-example]').selectOption({ value: example.id });
-          await expect(browser.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', { timeout: 300000 });
+          await waitForExampleReady(browser, example.id, { selectFirst: true });
           await browser.locator('#executionMode').selectOption({ value: 'remote' });
           const panel = browser.locator('#computeConnection');
           await browser.locator('#computeConnection input[type="text"]').fill(server.origin);
@@ -133,8 +175,7 @@ for (const entry of catalog) {
       }, async ({ app, agent, browser, downloads }) => {
         await app.open(`/${entry.path}/`);
         if (entry.id === 'dicompare') await browser.locator('main a[href$="/workspace"]').click();
-        await browser.locator('select[data-neurodesk-example]').selectOption({ value: example.id });
-        await expect(browser.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', { timeout: 300000 });
+        await waitForExampleReady(browser, example.id, { selectFirst: true });
         await browser.locator('#toolsPanel > summary').click();
         await expect(browser.locator('#downloadNifti')).toBeEnabled();
         await agent.act('Explore the loaded cell microscopy by changing the zoom level or axial slice. Keep Measure & export open and leave the download action unclicked.');
@@ -155,8 +196,7 @@ for (const entry of catalog) {
       }, async ({ app, agent, browser, screen, downloads }) => {
         await app.open(`/${entry.path}/`);
         if (entry.id === 'dicompare') await browser.locator('main a[href$="/workspace"]').click();
-        await browser.locator('select[data-neurodesk-example]').selectOption({ value: example.id });
-        await expect(browser.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', { timeout: 300000 });
+        await waitForExampleReady(browser, example.id, { selectFirst: true });
         await agent.act('Choose the Closed ROI drawing tool. Leave the loaded surface visible.');
         // The text-only model cannot visually place a cortical border. Supply
         // real pointer clicks; the agent closes, saves and exports the region.
@@ -189,8 +229,7 @@ for (const entry of catalog) {
       }, async ({ app, agent, browser, downloads }) => {
         await app.open(`/${entry.path}/`);
         if (entry.id === 'dicompare') await browser.locator('main a[href$="/workspace"]').click();
-        await browser.locator('select[data-neurodesk-example]').selectOption({ value: example.id });
-        await expect(browser.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', { timeout: 300000 });
+        await waitForExampleReady(browser, example.id, { selectFirst: true });
         if (entry.id === 'vesselboost') {
           for (const [section, skip] of [
             ['stepDownsampleSection', 'skipDownsampleBtn'],
