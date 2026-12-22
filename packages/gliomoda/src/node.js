@@ -219,11 +219,14 @@ export async function runGlioModa({
         model,
         mirror,
         signal,
-        runPatch: async (patchData, patchShape) => {
-          const tensor = new ort.Tensor('float32', patchData, [1, model.channels.length, ...patchShape]);
+        runPatch: async (patchData) => {
+          const tensor = new ort.Tensor('float32', patchData, [1, model.channels.length, ...model.patch]);
           const outputs = await session.run({ [inputName]: tensor });
           const out = outputs[outputName];
-          return new Float32Array(out.data);
+          const copy = new Float32Array(out.data);
+          tensor.dispose();
+          out.dispose();
+          return copy;
         },
         onPatch: (done, total) => onProgress(`Pass ${done}/${total}`),
       });

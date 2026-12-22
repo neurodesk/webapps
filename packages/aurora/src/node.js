@@ -180,11 +180,14 @@ export async function runAurora({
         model,
         threshold,
         signal,
-        runPatch: async (patchData, patchShape) => {
-          const tensor = new ort.Tensor('float32', patchData, [1, 1, ...patchShape]);
+        runPatch: async (patchData) => {
+          const tensor = new ort.Tensor('float32', patchData, [1, 1, ...model.patch]);
           const outputs = await session.run({ [inputName]: tensor });
           const out = outputs[outputName];
-          return new Float32Array(out.data);
+          const copy = new Float32Array(out.data);
+          tensor.dispose();
+          out.dispose();
+          return copy;
         },
         onPatch: (done, total) => onProgress(`Patch ${done}/${total}`),
       });
@@ -200,7 +203,7 @@ export async function runAurora({
         enhancingMask: seg.enhancingMask,
         dims: seg.dims,
         affine: seg.affine,
-        headerBytes: vol.headerBytes,
+        headerBytes: vol.version === 1 && niftiBytes.byteLength >= 352 ? niftiBytes.slice(0, 352).buffer : null,
       },
       caseLabel,
     );
