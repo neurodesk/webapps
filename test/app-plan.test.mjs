@@ -3517,15 +3517,29 @@ test('model manifest changes also select cross-app readers discovered by the wor
   const registry = await loadAppsRegistry();
   const workspace = await graph;
   const manifest = JSON.stringify({ schema_version: 1, app: 'synthsr', assets: [] });
-  const plan = createAppPlan(
-    registry,
-    ['models/synthsr.manifest.json'],
-    workspace,
-    new Map([['models/synthsr.manifest.json', { before: manifest, after: manifest }]]),
-  );
-  assert.deepEqual(plan.selected.map((app) => app.id).sort(), ['fastprep', 'synthsr']);
+  const manifests = new Map([['models/synthsr.manifest.json', { before: manifest, after: manifest }]]);
+  // End-to-end check on the live workspace graph without breaking when another app imports the same manifest.
+  const plan = createAppPlan(registry, ['models/synthsr.manifest.json'], workspace, manifests);
+  const selectedIds = plan.selected.map((app) => app.id);
+  assert.ok(selectedIds.includes('synthsr'), 'manifest owner is selected');
+  assert.ok(selectedIds.includes('fastprep'), 'live cross-app reader fastprep is selected');
   assert.deepEqual(plan.reasons.apps.synthsr, ['models/synthsr.manifest.json']);
   assert.deepEqual(plan.reasons.apps.fastprep, ["models/synthsr.manifest.json: fastprep's code reads it"]);
   assert.equal(plan.browserApps.include.find((entry) => entry.app === 'synthsr')?.heavy_tests, true);
   assert.equal(plan.browserApps.include.find((entry) => entry.app === 'fastprep')?.heavy_tests, false);
+
+  // Exact selection, owner deduplication, and draft scoping against a deterministic stubbed reader map.
+  const stubbedGraph = {
+    ...workspace,
+    appReaders: (path) => (path === 'models/synthsr.manifest.json' ? ['synthsr', 'elastix'] : workspace.appReaders(path)),
+  };
+  const stubbedPlan = createAppPlan(registry, ['models/synthsr.manifest.json'], stubbedGraph, manifests);
+  assert.deepEqual(stubbedPlan.selected.map((app) => app.id).sort(), ['elastix', 'synthsr']);
+  assert.deepEqual(stubbedPlan.reasons.apps.synthsr, ['models/synthsr.manifest.json']);
+  assert.deepEqual(stubbedPlan.reasons.apps.elastix, ["models/synthsr.manifest.json: elastix's code reads it"]);
+  assert.deepEqual(
+    createAppPlan(registry, ['models/synthsr.manifest.json'], stubbedGraph, manifests, { draft: true }).selected.map((app) => app.id),
+    ['synthsr'],
+    'draft PRs test only the manifest owner while cross-app readers join on ready',
+  );
 });
