@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "id": "bd-922417fa",
+  "revision": 1,
+  "stateRevision": 1,
+  "title": "occlusion-map: review unused PHANTOM_GUARDS constant",
+  "summary": "PHANTOM_GUARDS (synthetic arch filenames and SHA-256 values) has no reference beyond its declaration in the app. Arch Analysis uses a similar constant for phantom verification, so confirm no verification step was meant to use it here, then remove it.",
+  "kind": "maintenance",
+  "status": "open",
+  "priority": 3,
+  "scope": {
+    "type": "app",
+    "targets": [
+      "occlusion-map"
+    ]
+  },
+  "dedupeKey": "knip:apps/occlusion-map/src/config.js:PHANTOM_GUARDS",
+  "deps": {
+    "blockedBy": [],
+    "parent": null,
+    "discoveredFrom": null
+  },
+  "links": {
+    "evidence": [
+      "apps/occlusion-map/e2e/smoke.spec.js",
+      "apps/occlusion-map/src/config.js"
+    ]
+  },
+  "lease": null,
+  "releasedLeases": [],
+  "leaseFloorAt": null,
+  "journal": [
+    {
+      "at": "2026-12-22T04:22:03.281Z",
+      "actor": "gh-aw/unused-code-triage",
+      "note": "Verified by weekly gh-aw unused-code triage"
+    }
+  ],
+  "createdAt": "2026-12-22T04:22:03.281Z",
+  "updatedAt": "2026-12-22T04:22:03.281Z",
+  "stateUpdatedAt": "2026-12-22T04:22:03.281Z",
+  "lastSeenAt": "2026-12-22T04:22:03.281Z",
+  "closedAt": null,
+  "reopenedAt": null,
+  "closeReason": null
+}

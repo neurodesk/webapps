@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "id": "bd-52e428c2",
+  "revision": 1,
+  "stateRevision": 1,
+  "title": "soft-profile: remove or wire up unused DEFAULTS settings object",
+  "summary": "DEFAULTS in src/config.js has no reference beyond its declaration (complete app search, no namespace imports). Remove it, or use it where settings are read if it is meant to be the source of default values.",
+  "kind": "maintenance",
+  "status": "open",
+  "priority": 3,
+  "scope": {
+    "type": "app",
+    "targets": [
+      "soft-profile"
+    ]
+  },
+  "dedupeKey": "knip:apps/soft-profile/src/config.js:DEFAULTS",
+  "deps": {
+    "blockedBy": [],
+    "parent": null,
+    "discoveredFrom": null
+  },
+  "links": {
+    "evidence": [
+      "apps/soft-profile/src/config.js"
+    ]
+  },
+  "lease": null,
+  "releasedLeases": [],
+  "leaseFloorAt": null,
+  "journal": [
+    {
+      "at": "2026-12-22T04:22:03.278Z",
+      "actor": "gh-aw/unused-code-triage",
+      "note": "Verified by weekly gh-aw unused-code triage"
+    }
+  ],
+  "createdAt": "2026-12-22T04:22:03.278Z",
+  "updatedAt": "2026-12-22T04:22:03.278Z",
+  "stateUpdatedAt": "2026-12-22T04:22:03.278Z",
+  "lastSeenAt": "2026-12-22T04:22:03.278Z",
+  "closedAt": null,
+  "reopenedAt": null,
+  "closeReason": null
+}
