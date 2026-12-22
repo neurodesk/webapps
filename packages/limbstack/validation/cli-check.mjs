@@ -5,9 +5,10 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseNiftiBuffer, writeNiftiBuffer } from '../src/nifti.js';
 
-const binary = process.argv[2];
+const exeIdx = process.argv.indexOf('--executable');
+const binary = exeIdx >= 0 ? process.argv[exeIdx + 1] : process.argv[2];
 if (!binary) {
-  console.error('Usage: node validation/cli-check.mjs <path-to-limbstack-executable>');
+  console.error('Usage: node validation/cli-check.mjs --executable <path-to-limbstack-executable>');
   process.exit(2);
 }
 
@@ -39,7 +40,8 @@ try {
   const checkOut = execFileSync(resolve(binary), ['self-check'], { encoding: 'utf8' });
   const check = JSON.parse(checkOut);
   assert.equal(check.ok, true);
-  assert.equal(check.executable, 'limbstack');
+  assert.equal(check.app, 'limbstack');
+  assert.ok(check.executable);
 
   // 2. negative control: missing input
   let failed = false;

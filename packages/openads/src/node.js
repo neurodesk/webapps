@@ -144,9 +144,9 @@ export async function checkInstallation({ cacheDir = defaultCacheDir(), threads 
     interOpNumThreads: 1,
   });
   try {
-    const input = new ort.Tensor('float32', new Float32Array([1, 2, 3]), [3]);
+    const input = new ort.Tensor('float32', Float32Array.of(42), [1]);
     const out = await session.run({ x: input });
-    if (out.y.data[1] !== 2) throw new Error('ONNX Runtime identity self-check failed');
+    if (out.y.data[0] !== 42) throw new Error('ONNX Runtime identity self-check failed');
   } finally {
     await session.release();
   }
@@ -164,6 +164,7 @@ export async function checkInstallation({ cacheDir = defaultCacheDir(), threads 
     version: packageJson.version,
     executable: process.execPath,
     node: process.version,
+    onnxRuntime: ort.env.versions.node,
     platform: process.platform,
     arch: process.arch,
     threads: intraOpNumThreads,

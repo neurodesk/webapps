@@ -22,7 +22,11 @@ function cliError(code, message) {
 export async function checkInstallation() {
   return {
     ok: true,
-    executable: 'limbstack',
+    app: 'limbstack',
+    executable: process.execPath,
+    node: process.version,
+    platform: process.platform,
+    arch: process.arch,
     version: LIMBSTACK_VERSION,
     offline: true,
     models: [],

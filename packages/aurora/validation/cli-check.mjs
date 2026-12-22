@@ -93,7 +93,7 @@ try {
   assert.equal(okRes.status, 0, okRes.stderr);
   const report = JSON.parse(await readFile(reportFile, 'utf8'));
   assert.equal(report.app, 'aurora');
-  assert.equal(report.artifacts.length, 4);
+  assert.equal(report.artifacts.length, 5);
   for (const art of report.artifacts) {
     assert.equal(existsSync(art.path), true, `missing artifact ${art.path}`);
   }
