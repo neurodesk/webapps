@@ -249,7 +249,7 @@ export async function correctDwi({
   if (mask) {
     onProgress('Loading supplied brain mask');
     const maskBuf = await readNifti(mask, 'brain mask');
-    maskData = readBrainMask(maskBuf, dwiBuffer, { name: basename(mask), grid: 'image' });
+    maskData = await readBrainMask(maskBuf, dwiBuffer, { name: basename(mask), grid: 'image' });
     maskSource = 'supplied';
   } else {
     onProgress(`Extracting brain mask from mean b0 with MindGrab ${MINDGRAB_VERSION} (CPU)`);
