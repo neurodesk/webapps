@@ -39,6 +39,7 @@ export function waitingForAck(action, s) {
   if (action.type !== 'solve' || s.voyage?.id !== action.step || s.voyage.closed || !p.voyager) return false;
   if (s.voyage.kind === 'assembly') return !(p.voyager.parts & (1 << action.part));
   if (s.voyage.kind === 'return') return !(p.voyager.mask & (1 << action.part));
+  if (action.pick !== undefined) return p.voyager.pick !== action.pick;
   return !p.voyager.sent;
 }
 // Stagger a campus-wide return. Reconnect staff promptly and back off on repeated failures.

@@ -215,7 +215,10 @@ test('Illustrated 20 · frame changes survive a pause and sync to the projector 
     await student.click('#answerSlide');
     await expect(student.locator('#currentSlide')).toContainText('Response received');
     await expect(page.locator('#advancePlan')).toContainText('Close check and show results');
-    await page.click('#advancePlan');
+    await expect(page.locator('#followPlan')).toBeHidden();
+    await expect(tablet.locator('#remoteNext')).toHaveText('Close check and show results');
+    await expect(tablet.locator('#remoteNext')).toBeEnabled();
+    await tablet.click('#remoteNext');
     await expect(student.locator('#currentSlide')).toContainText('Check closed · Class results');
     await expect(page.locator('#advancePlan')).toBeHidden();
   } finally {

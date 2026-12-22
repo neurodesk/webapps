@@ -18,6 +18,7 @@ export function remoteFrame(room, connected) {
   const final = e?.kind === 'spaceport' && e.week === 14 && !e.closed;
   const blocked = !!((e?.kind==='grandprix'&&!e.stage&&e.offers.length)||(workshop && e.proposals.length) || (final && manifest(room, e).includes(0)));
   const frame = step && hasBoard(room.segment) ? room.segment.frame : null;
+  const openCheck = step && ['check', 'retry', 'exit'].includes(room.segment.part) && !room.segment.results;
   const tag = [round, phase, step, room.pauseId || 0, e?.stage, !!e?.closed, blocked].join('/') +
     (frame === null ? '' : '/frame/' + frame) + (step && room.segment?.results ? '/results' : '');
   const next = frame !== null && frame < lastFrame ? 'illustrate' :
@@ -40,7 +41,7 @@ export function remoteFrame(room, connected) {
     : next === 'illustrate'
     ? frame === -1 ? 'Open second example' : 'Next example frame'
     : next === 'next'
-    ? 'Next planned activity · check lecturer screen for confirmation'
+    ? openCheck ? 'Close check and show results' : 'Next planned activity · check lecturer screen for confirmation'
     : { vote: 'Advance vote', pair: 'Open second vote', revote: 'Reveal vote', code: 'Finish coding' }[phase];
   return { remote: true, connected, tag, phase, round, paused: !!room.hold, blocked, next, label };
 }

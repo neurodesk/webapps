@@ -441,6 +441,7 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
     channel.postMessage({view:[e.id,e.stage,true,e.version].join('/'),networkFrame:v.slice()});
   }
   function questionError() {
+    $('arena').querySelectorAll('.nd-ballot').forEach(list => list.rejectVote?.());
     const check = $('answerSlide');
     if (check?.disabled) {
       check.disabled = false;
@@ -605,6 +606,7 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
     const notice = status('questionStatus');
     const history = node('div', '', 'rover-stack');
     history.id = 'myQuestions';
+    history.setAttribute('role', 'status');
     $('askField').replaceChildren(note('Up to three questions. Staff can publish them without your name. Leave out personal details.'),
       input, action('askQuestion', 'Send to lecturer', () => {
         if (pendingQuestion) return;
@@ -621,7 +623,7 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
         $('askQuestion').disabled = true;
         notice.textContent = 'Waiting for confirmation…';
         if (!send({ type: 'ask', question: input.value.trim() })) questionError();
-      }), notice, history);
+      }), history, notice);
   }
   function update(s, id) {
     const resuming = (suspended || state?.hold) && !s.hold && state?.campaign?.id === s.campaign?.id;

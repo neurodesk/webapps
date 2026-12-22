@@ -73,10 +73,16 @@ try {
   }
   const [a, b] = people;
   await see(host, 'readySummary', '3 on demand');
+  await click(a, 'cast1');
+  await see(a, 'voyagerNote', 'Vote recorded · B');
   for (const [i, p] of people.entries()) await click(p, 'cast' + (i ? 1 : 0));
+  await see(a, 'voyagerNote', 'Vote recorded · A');
   await seal();
   await see(a, 'voyageStage', 'Course set');
+  await see(a, 'voyageStage', 'Your vote');
+  await see(a, 'voyageStage', '1 / 3 · 33%');
   await expect(display.locator('body')).toContainText('Course set', { timeout: 15000 });
+  await expect(display.locator('body')).not.toContainText('Your vote');
   await host.locator('#liveWeek').selectOption('2');
   await launch('assembly', 'Build a rover');
   await Promise.all(people.map((p) => see(p, 'voyageStage', 'shortcut')));

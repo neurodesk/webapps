@@ -32,12 +32,17 @@ test('No early answer or counts. Decisions affect the next chapter without creat
   assert.ok(!act(seats[0], 'expedition', { kind: 'return', week: 1 }));
   assert.ok(!launch('bad'));
   assert.ok(launch('council'));
+  assert.ok(vote(seats[0], 0));
   assert.ok(vote(seats[0], 1));
-  assert.ok(!vote(seats[0], 0));
+  assert.ok(!vote(seats[0], 2));
+  assert.equal(myVoyage(room, seats[0]).voyager.pick, 1);
+  assert.equal(report().public.n, 1);
+  assert.equal(report().public.counts, undefined);
   assert.equal(report().public.winner, undefined);
   assert.ok(!act(seats[0], 'seal'));
   assert.ok(act(null, 'seal'));
-  assert.equal(report().public.counts, undefined);
+  assert.ok(!vote(seats[0], 0));
+  assert.deepEqual(screenEvent(report().public).counts, [0, 1]);
   assert.equal(termExtras(room).decisions[0], 2);
   assert.ok(launch('assembly', 2));
   assert.equal(report().public.route, 2);
@@ -84,6 +89,7 @@ test('Showdown validates thresholds, keeps fresh streams private, and replays eq
     assert.ok(!act(seats[0], 'solve', { values }));
   const values = [7, 6, 5, 3];
   for (const p of seats) assert.ok(act(p, 'solve', { values }));
+  assert.ok(!act(seats[0], 'solve', { values }));
   assert.equal(report().public.waves, undefined);
   assert.equal(myVoyage(room, seats[0]).voyager.score, undefined);
   assert.ok(act(null, 'seal'));
@@ -128,6 +134,7 @@ test('Delayed checks need three entries and seven days. Recaps exclude identifie
   assert.equal(report().insight, undefined);
   assert.ok(act(null, 'seal'));
   assert.equal(room.insights, undefined);
+  assert.equal(screenEvent(report().public).counts[q.key], 2);
   assert.ok(launch('probe'));
   for (const p of seats) vote(p, q.trap);
   assert.equal(report().insight[q.trap], 6);
@@ -167,6 +174,9 @@ test('Reconnection resends only unacknowledged responses for this stage', () => 
   for (const patch of [{ step: 1 }, { part: 0 }, { type: 'propose' }, { phase: 'vote' }])
     assert.ok(!waitingForAck({ ...action, ...patch }, snapshot));
   assert.ok(waitingForAck(action, { ...snapshot, hold: { mode: 'paper' } }));
+  const poll = { ...snapshot, voyage: { id: 3, kind: 'council' }, me: { voyager: { sent: true, pick: 0 } } };
+  assert.ok(waitingForAck({ ...action, pick: 1 }, poll));
+  assert.ok(!waitingForAck({ ...action, pick: 0 }, poll));
   assert.ok(!waitingForAck({ ...action, type: 'run', attempt: 1 }, { ...snapshot, me: { runs: 1 } }));
 });
 test('Retry ranking uses local categories and never saves the error text', () => {

@@ -1,7 +1,35 @@
 import { test, expect } from '@playwright/test';
+import { createRequire } from 'node:module';
 
 const phone = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
 const wait = { timeout: 18000 };
+
+async function checkSelectedContrast(page) {
+  await page.addScriptTag({ path: createRequire(import.meta.url).resolve('axe-core/axe.min.js') });
+  const button = page.locator('#pollAnswer0');
+  const colours = new Set();
+  for (const theme of ['dark', 'light']) {
+    await page.evaluate(t => document.documentElement.dataset.neurodeskTheme = t, theme);
+    for (const hover of [true, false]) {
+      if (hover) await button.hover();
+      else await page.mouse.move(1, 1);
+      await button.evaluate(el => Promise.allSettled(el.getAnimations().map(a => a.finished)));
+      const result = await button.evaluate(async el => {
+        const { passes, violations, incomplete } = await window.axe.run(el, {
+          runOnly: { type: 'rule', values: ['color-contrast'] },
+        });
+        return {
+          colour: getComputedStyle(el).color,
+          passed: passes.some(test => test.id === 'color-contrast'),
+          details: [...violations, ...incomplete].map(test => test.nodes[0].failureSummary),
+        };
+      });
+      expect(result.passed, [theme, hover, ...result.details].join(' ')).toBe(true);
+      colours.add(result.colour);
+    }
+  }
+  expect(colours.size).toBe(2);
+}
 
 async function rehearse(browser, baseURL, week, exercise) {
   test.skip(process.env.CODE_ROVER_STAGED !== '1', 'Requires the course Worker');
@@ -58,6 +86,25 @@ test('Live feedback · one student changes a vote, asks for help and gets a mode
     }
     await a.reload();
     await expect(a.locator('#pollAnswer1')).toHaveAttribute('aria-pressed', 'true', wait);
+    // Force a standalone Worker rejection. The previously confirmed vote survives.
+    await a.evaluate(() => {
+      const send = WebSocket.prototype.send;
+      WebSocket.prototype.send = function(data) {
+        const message = typeof data === 'string' && data.startsWith('{') && JSON.parse(data);
+        if (message?.type === 'respond') {
+          WebSocket.prototype.send = send;
+          data = JSON.stringify({ ...message, pick: 99 });
+        }
+        return send.call(this, data);
+      };
+    });
+    await a.tap('#pollAnswer0');
+    await expect(receipt).toContainText('Change not confirmed. Last recorded vote · B', wait);
+    await expect(a.locator('#pollAnswer1')).toHaveAttribute('aria-pressed', 'true');
+    await a.tap('#pollAnswer0');
+    await expect(receipt).toContainText('Vote recorded · A', wait);
+    await a.tap('#pollAnswer1');
+    await expect(receipt).toContainText('Vote recorded · B', wait);
     await expect(board.locator('progress')).toHaveCount(0);
     await a.click('#confused');
     await expect(a.locator('#confused')).toContainText('Request sent');
@@ -103,6 +150,8 @@ test('Live feedback · one student changes a vote, asks for help and gets a mode
     await a.click('#askQuestion');
     await host.click('#remove-2');
     await expect(a.locator('#questionStatus')).toContainText('Closed by staff', wait);
+    await expect(a.locator('#myQuestions')).toHaveRole('status');
+    await expect(a.locator('#myQuestions')).toContainText('Question 1 · Published');
     await a.reload();
     await expect(a.locator('#questionStatus')).toContainText('Closed by staff', wait);
     await host.tap('#joinLive');
@@ -113,13 +162,17 @@ test('Live feedback · one student changes a vote, asks for help and gets a mode
     await expect(a.locator('#pollStatus')).toContainText('Vote recorded · C');
     await b.click('#pollAnswer0');
     await expect(b.locator('#pollStatus')).toContainText('Vote recorded · A');
+    await checkSelectedContrast(b);
     await next.click();
     await expect(board).toContainText('1 / 2 · 50%', wait);
     await next.click();
     const estimate = a.locator('#roomIntroEstimate');
     await expect(estimate).toBeVisible(wait);
+    await expect(estimate).toHaveAccessibleName('My estimate (metres)');
     expect((await estimate.boundingBox()).height).toBeGreaterThanOrEqual(44);
     await estimate.fill('355');
+    await expect(estimate).toHaveAccessibleName('My estimate (metres)');
+    await expect(estimate).toHaveAccessibleDescription(/Estimate kept in this tab/);
     await expect(b.locator('#roomIntroEstimate')).toHaveValue('');
     await expect(screen.locator('body')).not.toContainText('355');
     await next.click();

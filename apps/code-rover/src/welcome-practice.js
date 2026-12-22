@@ -15,8 +15,12 @@ export function welcomePractice(prefix, notebook, warmed) {
     input.maxLength = 12;
     input.value = estimate;
     input.placeholder = 'Your estimate';
-    const label = node('label', 'My estimate (metres)', 'nd-field nd-report-form');
+    const field = node('div', '', 'nd-field nd-report-form');
+    const label = node('label', 'My estimate (metres)');
+    label.htmlFor = input.id;
     const saved = note('');
+    saved.id = prefix + 'EstimateStatus';
+    input.setAttribute('aria-describedby', saved.id);
     saved.setAttribute('role', 'status');
     input.oninput = () => {
       estimate = input.value.trim();
@@ -27,8 +31,8 @@ export function welcomePractice(prefix, notebook, warmed) {
         : 'Enter a number in metres, without units.';
     };
     input.oninput();
-    label.append(input, saved);
-    return label;
+    field.append(label, input, saved);
+    return field;
   }
   function reminder() {
     return /^\d+(?:[.,]\d+)?$/.test(estimate) ? 'Your estimate · ' + estimate + ' m' : '';

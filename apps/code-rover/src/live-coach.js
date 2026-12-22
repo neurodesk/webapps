@@ -1,7 +1,7 @@
 import {sessionGuide} from './connected-session.js';
 import { isWelcome, welcome, welcomeIndex, welcomePlan } from './welcome.js';
 import { welcomeGuide } from './welcome-view.js';
-import { boardAt, isWeeklyLecture, stepTitle } from './lecture-run.js';
+import { boardAt, stepTitle } from './lecture-run.js';
 import { slideActions } from './presenter.js';
 import {findings,controlPad} from './teaching-desk.js';
 import {starterPage,readyPage} from './deck.js';
@@ -359,7 +359,7 @@ export function classroomTools({ hosted, warmed, project,openPractice,player,awa
     refreshPlan();
   }
   function checkOpen() {
-    return isWeeklyLecture(plan) && slideActions(state, plan, cursor, false)?.next === 'check';
+    return slideActions(state, plan, cursor, false)?.next === 'check';
   }
   function refreshPlan() {
     const busy = !!waiting || campaign.sealing();
@@ -368,13 +368,13 @@ export function classroomTools({ hosted, warmed, project,openPractice,player,awa
     const playable = ['results', 'lobby'].includes(state.phase);
     $('gameSettings').hidden = !playable;
     $('followPlan').disabled = busy;
-    $('followPlan').hidden = !playable || (plan && cursor < plan.steps.length);
+    const closeCheck = checkOpen();
+    $('followPlan').hidden = !playable || closeCheck || (plan && cursor < plan.steps.length);
     const previous = $('welcomeBack');
     const intro = plan?.week === 0 && slideActions(state, plan, cursor, busy);
     previous.hidden = !intro;
     previous.disabled = !intro?.back;
     const next = $('advancePlan');
-    const closeCheck = checkOpen();
     next.hidden = !plan || (cursor >= plan.steps.length && !closeCheck) || !playable;
     next.disabled = busy;
     if (!next.hidden)

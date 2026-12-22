@@ -254,6 +254,9 @@ test('Teach 19 · a custom rehearsal shows the edited briefing and excludes a cl
       await student.click('#answerSlide');
       await expect(student.locator('#currentSlide')).toContainText('Response received');
     }
+    await expect(p.locator('#advancePlan')).toContainText('Close check');
+    await p.click('#advancePlan');
+    await expect(screen.locator('body')).toContainText('Check closed · Class results');
     await p.click('#advancePlan');
     await expect(p.locator('#broadcastDemo')).toBeVisible();
     for (const student of peers)

@@ -1167,10 +1167,12 @@ nd-result-list {
   overflow-wrap: anywhere;
   text-align: left;
 }
+.nd-ballot > button.nd-btn-secondary[aria-pressed="true"]:hover:not(:disabled),
 .nd-ballot > button[aria-pressed="true"] {
   border-color: var(--nd-color-primary);
   box-shadow: inset 4px 0 var(--nd-color-primary);
-  background: color-mix(in srgb, var(--nd-color-primary) 14%, transparent);
+  background: var(--nd-color-surface-elevated);
+  color: var(--nd-color-text);
 }
 /* Keep a diagram and its program together on a slide, stacking on narrow screens. */
 .nd-illustrated-example .nd-example-pair {

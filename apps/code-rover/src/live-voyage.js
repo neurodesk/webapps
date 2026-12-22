@@ -30,6 +30,7 @@ import {
 } from './voyage-data.js';
 import { raceReplay, panorama } from './voyage-art.js';
 import { pilot } from './recap.js';
+import { ballot, pollNotice, voteButtons } from './ballot.js';
 
 const check = (e) => e && Object.hasOwn(checkLevel, e.kind);
 const objective = (e) => (check(e) ? diagnostic(e.week, checkLevel[e.kind]) : null);
@@ -42,7 +43,7 @@ export function screenEvent(e) {
   if (kind === 'return') publicEvent.lights = e.lights;
   if (kind === 'puzzle') Object.assign(publicEvent, { title: e.title, options: e.options });
   if (!closed) return publicEvent;
-  if (n >= 3 && e.counts) publicEvent.counts = e.counts;
+  if (n && e.counts && (check(e) || kind === 'council' || kind === 'puzzle')) publicEvent.counts = e.counts;
   if (kind === 'duel')
     Object.assign(publicEvent, {
       waves: e.waves,
@@ -77,7 +78,7 @@ function options(e) {
   return objective(e)?.options || e.options || [];
 }
 // Keep the animation and focus stable when only participation changes.
-export function publicRound(e) {
+export function publicRound(e, person) {
   const count = node('span'),
     visual = node('div', '', 'rover-stack'),
     message = note(''),
@@ -119,15 +120,10 @@ export function publicRound(e) {
   if (e.kind === 'puzzle') details.append(node('p', e.title));
   if (q) details.append(note('What will Python print?'), codeBlock(q.code));
   if (q || e.kind === 'puzzle' || e.kind === 'council') {
-    for (const [i, value] of options(e).entries())
-      details.append(
-        node('span', 'ABC'[i] + ' · ' + value + (e.counts ? ' · ' + e.counts[i] + ' votes' : ''), 'rover-choice'),
-      );
-    if (e.closed) {
-      if (!e.counts) details.append(note('Vote breakdowns start at three responses.'));
-      if (q || e.kind === 'puzzle')
-        details.append(node('strong', 'Answer ' + 'ABC'[q?.key ?? e.key] + ' · ' + (q?.why || e.explain)));
-    }
+    if (!person || e.closed)
+      details.append(ballot(options(e), e.counts, person?.pick, null, 'cast', 'voyagePollStatus'));
+    if (e.closed && (q || e.kind === 'puzzle'))
+      details.append(node('strong', 'Answer ' + 'ABC'[q?.key ?? e.key] + ' · ' + (q?.why || e.explain)));
   }
   if (e.kind === 'return')
     details.append(
@@ -136,7 +132,7 @@ export function publicRound(e) {
       ),
     );
   function update(next) {
-    count.textContent = next.n + ' contributors' + (next.closed ? ' · closed' : '');
+    count.textContent = next.n + (next.n === 1 ? ' contributor' : ' contributors') + (next.closed ? ' · closed' : '');
     if (next.kind === 'puzzle' && next.closed)
       message.textContent = next.rating
         ? 'Class rating · ' + next.rating + ' / 5'
@@ -362,19 +358,9 @@ function buildStudent(e, initial, run, send, read) {
     body.append(area);
     choose(start);
   } else {
-    const buttons = options(e).map((v, pick) =>
-      action('cast' + pick, 'ABC'[pick] + ' · ' + v, () => {
-        if (available() && submit({ pick })) msg.textContent = 'Waiting for confirmation…';
-      }),
-    );
-    body.append(group(...buttons));
-    update = (person) => {
-      for (const [i, b] of buttons.entries()) {
-        b.disabled = person.sent;
-        b.setAttribute('aria-pressed', String(person.pick === i));
-      }
-      if (person.sent) msg.textContent = 'Recorded · ' + 'ABC'[person.pick];
-    };
+    const buttons = voteButtons(options(e), 'cast', pick => available() && submit({ pick }), msg);
+    body.append(buttons, note(pollNotice));
+    update = person => buttons.confirmVote(person.pick);
   }
   body.append(msg);
   update(initial);
@@ -579,7 +565,7 @@ export function liveVoyage({ send, book, notebook, warmed, findings }) {
     }
     if (!view || view.id !== e.id || view.closed !== e.closed) {
       reset();
-      view = publicRound(e);
+      view = publicRound(e, me);
       stage.append(view.body);
       if (!e.closed) {
         if (s.host && !['assembly', 'return'].includes(e.kind))

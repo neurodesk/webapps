@@ -7,9 +7,13 @@ export const pollNotice = 'Optional. The class sees totals after closing, even f
 // and only a response from the room can turn "Sending" into "Vote recorded".
 export function voteButtons(options, prefix, send, receipt) {
   const list = node('div', '', 'nd-ballot');
+  let confirmed, pendingChoice;
   const buttons = options.map((option, i) => action(prefix + i, title(i, option), () => {
     if (buttons[i].getAttribute('aria-pressed') === 'true') return;
-    if (send(i)) paint(i, true);
+    if (send(i)) {
+      pendingChoice = i;
+      paint(i, true);
+    }
     else receipt.textContent = 'Vote not sent. Check your connection and try again.';
   }));
   function paint(choice, pending = false) {
@@ -24,7 +28,20 @@ export function voteButtons(options, prefix, send, receipt) {
     if (receipt.textContent !== text) receipt.textContent = text;
   }
   list.append(...buttons);
-  list.confirmVote = paint;
+  list.confirmVote = choice => {
+    confirmed = choice;
+    // A room update can still contain the previous vote during a quick switch.
+    if (pendingChoice != null && pendingChoice !== choice) return;
+    pendingChoice = undefined;
+    paint(choice);
+  };
+  list.rejectVote = () => {
+    if (pendingChoice == null) return;
+    pendingChoice = undefined;
+    paint(confirmed);
+    receipt.textContent = confirmed == null ? 'Vote not confirmed. Choose an option to try again.'
+      : 'Change not confirmed. Last recorded vote · ' + 'ABC'[confirmed] + '. Try again.';
+  };
   return list;
 }
 

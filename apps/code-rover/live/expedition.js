@@ -174,8 +174,8 @@ export function expeditionAction(room, seat, msg, seats, random) {
       return false;
     e.lights[msg.part]++;
     item.mask = (existing?.mask || 0) | (1 << msg.part);
-  } else if (existing) return false;
-  else if (kind === 'duel') {
+  } else if (kind === 'duel') {
+    if (existing) return false;
     const result = evaluatePolicy(msg.values, e.secret);
     if (!result) return false;
     item.policy = msg.values;
@@ -242,7 +242,7 @@ export function voyageReport(room, seats) {
   if (check(kind) || kind === 'council' || kind === 'puzzle') {
     const counts = Array(kind === 'council' ? 2 : 3).fill(0);
     for (const s of entries) counts[s.submission.pick]++;
-    if (n >= 3 && closed) out.counts = counts;
+    if (n && closed) out.counts = counts;
     if (check(kind) && n >= 3) insight = counts;
   }
   return { public: out, insight };
