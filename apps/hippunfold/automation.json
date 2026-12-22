@@ -139,7 +139,58 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "HippUnfold",
+        "description": "Hippocampal unfolding, morphometry, and native-space subfield segmentation",
+        "selfCheck": {
+          "args": ["self-check"],
+          "minFreeRamMiB": 8192
+        },
+        "invocation": {
+          "args": ["{input:image}", "{output_dir}", "--offline", "--threads", "{threads}", "--report", "{report}"],
+          "optionArgs": {
+            "model": ["--model", "{opt:model}"],
+            "templateContrast": ["--template-contrast", "{opt:templateContrast}"],
+            "hemispheres": ["--hemispheres", "{opt:hemispheres}"],
+            "density": ["--density", "{opt:density}"],
+            "runN4": { "false": ["--no-n4"] },
+            "shapeInjection": { "false": ["--no-shape-injection"] },
+            "unfoldReg": { "false": ["--no-unfold-reg"] },
+            "includeDentate": { "true": ["--include-dentate"] }
+          },
+          "timeoutSecs": 3600,
+          "capabilities": ["input.3d-nifti", "output.qc-report"],
+          "reportFlag": "--report"
+        },
+        "inputs": [
+          { "role": "image", "required": true, "allowEnhancedMr": true, "minContrasts": 1, "modalityHint": "T1w" }
+        ],
+        "outputs": [
+          {
+            "role": "subfields",
+            "encoding": "label-map",
+            "seriesDescription": "HippUnfold subfields",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\HIPP_SUBFIELDS",
+            "derivationDescription": "Derived from HippUnfold v2.4.1 hippocampal subfield segmentation (Sub, CA1-4, DG, SRLM, Cyst)",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true
+          },
+          {
+            "role": "qc",
+            "encoding": "qc-report",
+            "seriesDescription": "HippUnfold QC",
+            "derivationDescription": "Derived HippUnfold v2.4.1 surface unfolding QC and regional subfield volume report",
+            "gridMode": "none",
+            "gridCheck": "none",
+            "minInBoundsPercent": 0,
+            "requireNonzeroVoxels": false,
+            "required": false
+          }
+        ]
+      }
     }
   }
 }

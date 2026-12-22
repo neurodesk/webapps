@@ -325,10 +325,10 @@ export async function buildScannerCatalog({
         const source = sources.find((src) => src.targets.includes(download.platform));
         const specTarget = source?.spec?.targets?.[download.platform];
         const executable = specTarget?.executable ?? (download.platform === 'windows-x64' ? `${appId}.exe` : appId);
-        const archiveLayout = source?.portable === false ? 'flat' : 'single-top-dir';
-        const notices = source?.portable === false
+        const archiveLayout = source?.archiveLayout ?? (source?.portable === false ? 'flat' : 'single-top-dir');
+        const notices = source?.notices ?? (source?.portable === false
           ? ['LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md']
-          : ['LICENSE', 'NOTICE'];
+          : ['LICENSE', 'NOTICE']);
 
         let descriptor;
         if (verifyArchives) {

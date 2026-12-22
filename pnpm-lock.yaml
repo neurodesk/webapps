@@ -5785,6 +5785,9 @@ importers:
       '@neurodesk/white-matter-lesions':
         specifier: workspace:*
         version: link:../white-matter-lesions
+      onnxruntime-node:
+        specifier: 1.29.0
+        version: 1.29.0
 
   packages/asl-perfusion: {}
 
@@ -6195,6 +6198,18 @@ importers:
         specifier: 1.4.20261114
         version: 1.4.20261114
 
+  packages/dwicorrect:
+    dependencies:
+      '@brainchop/core':
+        specifier: 1.0.0
+        version: 1.0.0
+      '@neurodesk/node-drivers':
+        specifier: workspace:*
+        version: link:../node-drivers
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../components
+
   packages/dwidenoise:
     dependencies:
       '@neurodesk/webapp-components':
@@ -6352,6 +6367,12 @@ importers:
       '@neurodesk/niftyreg':
         specifier: workspace:*
         version: link:../niftyreg
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../components
+      onnxruntime-node:
+        specifier: 1.29.0
+        version: 1.29.0
       onnxruntime-web:
         specifier: 1.29.0
         version: 1.29.0

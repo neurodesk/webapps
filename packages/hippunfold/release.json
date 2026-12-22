@@ -1,0 +1,34 @@
+{
+  "repository": "neurodesk/webapps",
+  "tagPrefix": "hippunfold-v",
+  "displayName": "HippUnfold",
+  "app": "hippunfold",
+  "run": "sub-01_T1w.nii.gz results --model t1w",
+  "readme": {
+    "run": "Unfold the hippocampus into native/flat surfaces, morphometry, and subfield segmentations",
+    "notes": [
+      "Bundles HippUnfold v2.4.1 WASM/Rust kernels, CITI168/UPenn templates, multihist7sgi atlases,",
+      "and the best empirical nnU-Net fold for each contrast (T1w, T2w, contrast-agnostic SynthSeg).",
+      "No network connection or previously populated cache is required for default single-fold runs.",
+      "Outputs native-space hippocampal subfields NIfTI, GIFTI surfaces/metrics, volumes TSV, and QC JSON."
+    ]
+  },
+  "validation": "validation/cli-check.mjs",
+  "targets": {
+    "linux-x64": {
+      "label": "Linux x64",
+      "archive": "tar.gz",
+      "executable": "hippunfold"
+    },
+    "windows-x64": {
+      "label": "Windows x64",
+      "archive": "zip",
+      "executable": "hippunfold.exe"
+    },
+    "macos-arm64": {
+      "label": "macOS Apple silicon",
+      "archive": "pkg",
+      "executable": "hippunfold"
+    }
+  }
+}

@@ -20,6 +20,8 @@ const RUST_RELEASES = Object.freeze({
     workflow: 'syncro-native.yml',
     targets: ['linux-x64', 'macos-arm64', 'windows-x64'],
     replaced: true,
+    archiveLayout: 'single-top-dir',
+    notices: ['LICENSE', 'NOTICE'],
     spec: {
       run: 'input.nii.gz results --threads 4',
       targets: {

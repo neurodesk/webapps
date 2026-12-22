@@ -1,0 +1,41 @@
+{
+  "name": "@neurodesk/dwicorrect",
+  "version": "0.3.20261220",
+  "description": "Eddy-like DWI correction command line: native multi-threaded shoreline (motion, eddy currents, slice outliers), MindGrab CPU brain masking, and PyHySCO susceptibility field estimation",
+  "type": "module",
+  "private": true,
+  "license": "Apache-2.0 AND BSD-3-Clause AND GPL-3.0-or-later",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "dwicorrect": "bin/dwicorrect.js"
+  },
+  "exports": {
+    ".": "./src/pipeline.js",
+    "./node": "./src/node.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "native",
+    "LICENSE",
+    "NOTICE",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node scripts/build-shoreline.mjs",
+    "test": "node --test test/*.test.js",
+    "lint": "node --check src/*.js bin/dwicorrect.js scripts/build-shoreline.mjs"
+  },
+  "dependencies": {
+    "@brainchop/core": "1.0.0",
+    "@neurodesk/node-drivers": "workspace:*",
+    "@neurodesk/webapp-components": "workspace:*"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/neurodesk/webapps.git",
+    "directory": "packages/dwicorrect"
+  }
+}

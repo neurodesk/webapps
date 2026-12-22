@@ -222,7 +222,107 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "DWI Correct",
+        "description": "Eddy-like DWI motion, eddy-current, susceptibility distortion and slice outlier correction",
+        "selfCheck": {
+          "args": ["self-check"],
+          "minFreeRamMiB": 4096
+        },
+        "optionOverrides": {
+          "totalReadoutTime": {
+            "minimum": 0.001
+          }
+        },
+        "invocation": {
+          "args": ["{input:dwi}", "{output_dir}", "--threads", "{threads}", "--report", "{report}"],
+          "optionalArgs": {
+            "bval": ["--bval", "{input:bval}"],
+            "bvec": ["--bvec", "{input:bvec}"],
+            "sidecar": ["--sidecar", "{input:sidecar}"]
+          },
+          "optionArgs": {
+            "phaseEncodingDirection": ["--phase-encoding-direction", "{opt:phaseEncodingDirection}"],
+            "totalReadoutTime": ["--total-readout-time", "{opt:totalReadoutTime}"],
+            "multiband": ["--multiband", "{opt:multiband}"],
+            "model": ["--model", "{opt:model}"],
+            "eddyCurrents": ["--eddy-currents", "{opt:eddyCurrents}"],
+            "iterations": ["--iterations", "{opt:iterations}"],
+            "replaceOutliers": { "false": ["--no-replace-outliers"] },
+            "outliers": ["--outliers", "{opt:outliers}"],
+            "sliceToVolume": { "true": ["--slice-to-volume"] }
+          },
+          "timeoutSecs": 3600,
+          "capabilities": ["input.4d-dwi", "input.bval", "input.bvec", "input.json-sidecar", "output.qc-report"],
+          "reportFlag": "--report"
+        },
+        "inputs": [
+          { "role": "dwi", "required": true, "allowEnhancedMr": true, "minContrasts": 1, "modalityHint": "DWI" },
+          { "role": "bval", "kind": "sidecar", "required": false },
+          { "role": "bvec", "kind": "sidecar", "required": false },
+          { "role": "sidecar", "kind": "sidecar", "required": false }
+        ],
+        "outputs": [
+          {
+            "role": "dwi",
+            "encoding": "dwi-4d",
+            "seriesDescription": "DWI Correct",
+            "imageType": "DERIVED\\PRIMARY\\DIFFUSION\\NONE",
+            "derivationDescription": "Derived from DWI Correct (shoreline) motion, eddy-current, and outlier correction",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true
+          },
+          {
+            "role": "mean-b0",
+            "encoding": "intensity-image",
+            "seriesDescription": "DWI Correct mean b0",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\MEAN_B0",
+            "derivationDescription": "Derived from DWI Correct motion-corrected mean b0 image",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true
+          },
+          {
+            "role": "mask",
+            "encoding": "label-map",
+            "seriesDescription": "DWI Correct mask",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\BRAIN_MASK",
+            "derivationDescription": "Derived from MindGrab CPU brain extraction on mean b0",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true
+          },
+          {
+            "role": "field",
+            "encoding": "quantitative-map",
+            "ucumUnit": "Hz",
+            "seriesDescription": "DWI Correct fieldmap",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\FIELDMAP_HZ",
+            "derivationDescription": "Derived from PyHySCO reverse-PE susceptibility off-resonance field estimation (Hz)",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "required": false
+          },
+          {
+            "role": "qc-report",
+            "encoding": "qc-report",
+            "seriesDescription": "DWI Correct QC",
+            "derivationDescription": "Derived DWI Correct motion RMS and slice-outlier QC report",
+            "gridMode": "none",
+            "gridCheck": "none",
+            "minInBoundsPercent": 0,
+            "requireNonzeroVoxels": false,
+            "required": false
+          }
+        ]
+      }
     }
   }
 }

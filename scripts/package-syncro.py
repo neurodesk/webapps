@@ -23,7 +23,7 @@ import tomllib
 import urllib.request
 import zipfile
 
-from lib import windows_signing
+from lib import scanner_descriptor, windows_signing
 
 ROOT = Path(__file__).resolve().parents[1]
 CRATE = ROOT / 'exes/syncro'
@@ -211,6 +211,19 @@ def package(target, local):
         for filename in ('README.md', 'LICENSE', 'NOTICE'):
             shutil.copy2(PACKAGE / filename, stage / filename)
         (stage / 'tools.json').write_text(json.dumps(versions, indent=2) + '\n')
+        descriptor = scanner_descriptor.build_scanner_descriptor_from_repo(
+            ROOT,
+            app_id='syncro',
+            version=VERSION,
+            target=target,
+            executable=executable,
+            archive_layout='single-top-dir',
+            notices=['LICENSE', 'NOTICE'],
+        )
+        if descriptor is not None:
+            (stage / 'scanner.json').write_bytes(
+                (json.dumps(descriptor, indent=2, sort_keys=True, ensure_ascii=False) + '\n').encode('utf-8')
+            )
         signing_report = ''
         if target == 'windows-x64':
             windows_signing.sign_tree(stage, (executable,))
@@ -231,6 +244,14 @@ def package(target, local):
             windows_signing.verify_tree(extracted / name, (executable,), native=True)
         command = (extracted / 'usr/local/bin/syncro' if target == 'macos-arm64'
                    else extracted / name / executable)
+        descriptor_file = (extracted / MACOS_INSTALL / 'scanner.json' if target == 'macos-arm64'
+                           else extracted / name / 'scanner.json')
+        if not descriptor_file.is_file():
+            raise SystemExit(f'{archive.name}: missing embedded scanner.json')
+        parsed_descriptor = json.loads(descriptor_file.read_text(encoding='utf-8'))
+        scanner_descriptor.validate_scanner_descriptor(parsed_descriptor)
+        if (parsed_descriptor['app'], parsed_descriptor['version'], parsed_descriptor['target']) != ('syncro', VERSION, target):
+            raise SystemExit(f'{archive.name}: embedded scanner.json identity mismatch')
         # SYNCRO_CHECK_ANTSPATH: a local ANTs for a development check; CI runs the pinned release.
         env = dict(os.environ, ANTSPATH=os.environ.get('SYNCRO_CHECK_ANTSPATH') or str(ants_path(target)))
         env.pop('SYNCRO_HOME', None)

@@ -7,8 +7,12 @@
   "engines": {
     "node": ">=22"
   },
+  "bin": {
+    "aria-report": "bin/aria-report.js"
+  },
   "exports": {
     ".": "./src/index.js",
+    "./node": "./src/node.js",
     "./grade": "./src/grade.js",
     "./normalise": "./src/normalise.js",
     "./longitudinal": "./src/longitudinal.js",
@@ -20,6 +24,7 @@
     "./manifest": "./model.manifest.json"
   },
   "files": [
+    "bin",
     "src",
     "model.manifest.json",
     "LICENSE",
@@ -28,7 +33,7 @@
   ],
   "scripts": {
     "test": "node --test test/*.test.js",
-    "lint": "node --check src/*.js"
+    "lint": "node --check src/*.js bin/aria-report.js"
   },
   "dependencies": {
     "@neurodesk/greedy": "workspace:*",
@@ -36,7 +41,8 @@
     "@neurodesk/synthstrip": "workspace:*",
     "@neurodesk/tumour-report": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
-    "@neurodesk/white-matter-lesions": "workspace:*"
+    "@neurodesk/white-matter-lesions": "workspace:*",
+    "onnxruntime-node": "1.29.0"
   },
   "repository": {
     "type": "git",

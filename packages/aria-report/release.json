@@ -1,0 +1,34 @@
+{
+  "repository": "neurodesk/webapps",
+  "tagPrefix": "aria-report-v",
+  "displayName": "ARIA Report",
+  "app": "aria-report",
+  "run": "results --hemo t2star.nii.gz --flair flair.nii.gz",
+  "readme": {
+    "run": "Monitor ARIA-E (FLAIR) and ARIA-H (SHIVA-CMB T2*-GRE/SWI) with FDA/Barkhof grading",
+    "notes": [
+      "Pinned SynthStrip, SHIVA-CMB v5 (all 5 folds), FLAMeS fold 0, and MNI ICBM152 atlases are bundled offline.",
+      "No network connection or previously populated cache is required.",
+      "Outputs native-space candidate masks, probability maps, structured JSON/Markdown reports, and TSV tables.",
+      "Research software only; SHIVA-CMB v5 weights are licensed under CC BY-NC-SA 4.0."
+    ]
+  },
+  "validation": "validation/cli-check.mjs",
+  "targets": {
+    "linux-x64": {
+      "label": "Linux x64",
+      "archive": "tar.gz",
+      "executable": "aria-report"
+    },
+    "windows-x64": {
+      "label": "Windows x64",
+      "archive": "zip",
+      "executable": "aria-report.exe"
+    },
+    "macos-arm64": {
+      "label": "macOS Apple silicon",
+      "archive": "pkg",
+      "executable": "aria-report"
+    }
+  }
+}

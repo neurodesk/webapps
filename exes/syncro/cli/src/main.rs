@@ -10,7 +10,7 @@ use syncro_core::pipeline::{self, Device, Normalization, Options};
 
 const USAGE: &str = "usage: syncro INPUT OUTPUT_DIR [--lesion FILE] [--pathological FILE] [--ct]
               [--normalization greedy|ants] [--threads N] [--device auto|cpu|metal|cuda]
-              [--keep-synth] [--resume]
+              [--keep-synth] [--resume] [--report FILE]
        syncro self-check
 
 SYNcro normalizes a brain scan of any contrast to MNI152 space: SynthSR synthesizes a T1-weighted image,
@@ -26,6 +26,7 @@ modality and a lesion map follow the same transforms.
   --keep-synth          also write the synthetic T1 (t1INPUT)
   --heal                experimental: heal the lesion from the mirrored scan before SynthSR (heal builds only)
   --resume              reuse the steps an interrupted run with the same inputs finished
+  --report FILE         write structured JSON artifact report for scanner/automation hosts
 
 Tools are found in <home>/bin, then PATH (ANTs also in ANTSPATH); the template in <home>/templates
 (home: $SYNCRO_HOME, else the executable's parent directory).";
@@ -61,6 +62,7 @@ struct Args {
     keep_synth: bool,
     heal: bool,
     resume: bool,
+    report: Option<String>,
 }
 
 fn default_threads() -> usize {
@@ -85,6 +87,7 @@ fn parse(argv: &[String]) -> Result<Args, String> {
         keep_synth: false,
         heal: false,
         resume: false,
+        report: None,
     };
     let mut it = argv.iter();
     while let Some(arg) = it.next() {
@@ -109,6 +112,7 @@ fn parse(argv: &[String]) -> Result<Args, String> {
             #[cfg(feature = "heal")]
             "--heal" => a.heal = true,
             "--resume" => a.resume = true,
+            "--report" => a.report = Some(value()?),
             "--normalization" => {
                 a.normalization = match value()?.as_str() {
                     "greedy" => Normalization::Greedy,
@@ -318,6 +322,7 @@ fn start(a: Args) -> Result<(), String> {
     }
     let tools = find_tools(&bin, a.normalization)?;
     let out = absolute(&a.output);
+    let report_path = a.report.as_deref().map(absolute);
     let out_path = Path::new(&out);
     // Inputs resolve against the caller's directory, before the run changes into the output.
     let host = Native {
@@ -345,17 +350,24 @@ fn start(a: Args) -> Result<(), String> {
     if let Some(parent) = out_path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("{out}: {e}"))?;
     }
+    let mut existing_empty = false;
     let created = match std::fs::create_dir(out_path) {
         Ok(()) => true,
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
             if !a.resume {
-                return Err("Output directory already exists. Choose a new directory or --resume an interrupted SYNcro run.".into());
+                let is_empty = std::fs::read_dir(out_path)
+                    .map(|mut entries| entries.next().is_none())
+                    .unwrap_or(false);
+                if !is_empty {
+                    return Err("Output directory already exists. Choose a new directory or --resume an interrupted SYNcro run.".into());
+                }
+                existing_empty = true;
             }
             false
         }
         Err(e) => return Err(format!("{out}: {e}")),
     };
-    if !created && !out_path.join("work/syncro.json").is_file() {
+    if !created && !existing_empty && !out_path.join("work/syncro.json").is_file() {
         return Err(format!(
             "{out} is not an interrupted SYNcro run; --resume needs the output directory of one."
         ));
@@ -392,8 +404,93 @@ fn start(a: Args) -> Result<(), String> {
     let text = serde_json::to_string_pretty(&provenance).unwrap() + "\n";
     block_on(host.write("provenance.json", text.as_bytes()))?;
     host.copy("work/commands.sh", "commands.sh")?;
+    if let Some(report_dest) = report_path {
+        write_scanner_report(&report_dest, &out, &o, &provenance)?;
+    }
     println!("{out}");
     Ok(())
+}
+
+fn prefixed_nifti(prefix: &str, path: &str) -> String {
+    let base = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    let lower = base.to_ascii_lowercase();
+    let ext_len = if lower.ends_with(".nii.gz") { 7 } else { 4 };
+    let (stem, ext) = base.split_at(base.len().saturating_sub(ext_len));
+    format!("{prefix}{stem}{}", ext.to_ascii_lowercase())
+}
+
+fn write_scanner_report(
+    report_dest: &str,
+    out_dir: &str,
+    o: &Options,
+    provenance: &Value,
+) -> Result<(), String> {
+    let media_for = |name: &str| {
+        if name.to_ascii_lowercase().ends_with(".gz") {
+            "application/gzip"
+        } else {
+            "application/octet-stream"
+        }
+    };
+    let artifact = |role: &str, name: String| {
+        let mt = media_for(&name);
+        json!({
+            "role": role,
+            "path": format!("{out_dir}/{name}"),
+            "mediaType": mt,
+        })
+    };
+    let mut artifacts = vec![
+        artifact("normalized-primary", prefixed_nifti("w", &o.input)),
+        artifact("normalized-brain", prefixed_nifti("wb", &o.input)),
+        artifact("synthetic-brain", prefixed_nifti("wbt1", &o.input)),
+    ];
+    if o.keep_synth {
+        artifacts.push(artifact("native-synthetic", prefixed_nifti("t1", &o.input)));
+    }
+    if let Some(lesion) = o.lesion.as_deref() {
+        artifacts.push(artifact("lesion", prefixed_nifti("w", lesion)));
+    }
+    if let Some(pathological) = o.pathological.as_deref() {
+        artifacts.push(artifact("pathological", prefixed_nifti("w", pathological)));
+    }
+    artifacts.push(json!({
+        "role": "details",
+        "path": format!("{out_dir}/provenance.json"),
+        "mediaType": "application/json",
+    }));
+    artifacts.push(json!({
+        "role": "commands",
+        "path": format!("{out_dir}/commands.sh"),
+        "mediaType": "text/plain",
+    }));
+    let report = json!({
+        "schemaVersion": 1,
+        "app": "syncro",
+        "operation": "normalize",
+        "parameters": {
+            "ct": o.ct,
+            "keepSynth": o.keep_synth,
+            "normalization": provenance["normalization"],
+            "threads": o.threads,
+        },
+        "summary": {
+            "output_space": provenance["outputSpace"],
+            "brain_extractor": provenance["brainExtractor"],
+            "normalization": provenance["normalization"],
+            "total_seconds": provenance["totalSeconds"],
+        },
+        "artifacts": artifacts,
+    });
+    let dest = Path::new(report_dest);
+    if let Some(parent) = dest.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("{report_dest}: could not create parent directory: {e}"))?;
+    }
+    let body = serde_json::to_string_pretty(&report).unwrap() + "\n";
+    std::fs::write(dest, body).map_err(|e| format!("{report_dest}: {e}"))
 }
 
 fn main() -> ExitCode {
@@ -434,5 +531,14 @@ mod tests {
         assert_eq!(parse(&argv("0")).unwrap().threads, default_threads());
         assert_eq!(parse(&argv("3")).unwrap().threads, 3);
         assert!(parse(&argv("-1")).is_err());
+    }
+
+    #[test]
+    fn report_flag_is_parsed() {
+        let argv = ["in.nii.gz", "out", "--report", "/tmp/report.json"].map(String::from);
+        assert_eq!(
+            parse(&argv).unwrap().report.as_deref(),
+            Some("/tmp/report.json")
+        );
     }
 }

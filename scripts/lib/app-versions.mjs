@@ -48,6 +48,7 @@ export const LINKED_PACKAGES = Object.freeze({
   '@neurodesk/mri2vid': 'mri2vid',
   '@neurodesk/dsc-mri': 'dsc-mri',
   '@neurodesk/dwi2trx': 'dwi2trx',
+  '@neurodesk/dwicorrect': 'dwicorrect',
   '@neurodesk/dwidenoise': 'dwidenoise',
   '@neurodesk/easy-mp2rage': 'easy-mp2rage',
   '@neurodesk/edgereg': 'edgereg',

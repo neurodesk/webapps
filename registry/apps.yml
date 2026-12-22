@@ -1442,7 +1442,7 @@ apps:
       toolchains: [node, rust-wasm]
       shared_runtime: false
       browser_test: true
-      release: false
+      release: true
   - id: pipeline-builder
     path: pipeline-builder
     catalog: neuro
