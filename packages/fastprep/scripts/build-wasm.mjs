@@ -1,28 +1,13 @@
 // Builds the fastprep core and glm as single-threaded wasm-bindgen packages into ./wasm (gitignored).
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isWasmFresh, STAMP_DIR, writeWasmStamp } from '../../../scripts/lib/wasm-build-stamp.mjs';
+import { isWasmFresh, writeWasmStamp } from '../../../scripts/lib/wasm-build-stamp.mjs';
 
-export const WASM_SPEC = Object.freeze({
-  id: 'fastprep',
-  inputs: [
-    'exes/fastprep',
-    'exes/glm',
-    'exes/nifti',
-    'exes/pipeline-host',
-    'packages/fastprep/scripts/build-wasm.mjs',
-  ],
-  toolchain: 'stable',
-  outputDirs: ['packages/fastprep/wasm'],
-  requiredOutputs: [
-    'packages/fastprep/wasm/fastprep/fastprep_wasm.js',
-    'packages/fastprep/wasm/fastprep/fastprep_wasm_bg.wasm',
-    'packages/fastprep/wasm/glm/glm_wasm.js',
-    'packages/fastprep/wasm/glm/glm_wasm_bg.wasm',
-  ],
-  stampPath: `${STAMP_DIR}/fastprep.json`,
-});
+export const WASM_SPEC = Object.freeze(
+  JSON.parse(readFileSync(new URL('../../../scripts/lib/wasm-specs.json', import.meta.url), 'utf8')).fastprep,
+);
 
 function main() {
   const status = isWasmFresh(WASM_SPEC);

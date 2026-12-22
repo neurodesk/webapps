@@ -1,0 +1,141 @@
+{
+  "greedy": {
+    "id": "greedy",
+    "inputs": [
+      "exes/greedy",
+      "packages/greedy/scripts/build-wasm.mjs"
+    ],
+    "toolchain": "nightly-2025-11-15",
+    "useRustup": true,
+    "outputDirs": [
+      "packages/greedy/wasm"
+    ],
+    "requiredOutputs": [
+      "packages/greedy/wasm/greedy_rs_wasm.js",
+      "packages/greedy/wasm/greedy_rs_wasm_bg.wasm"
+    ],
+    "stampPath": ".wasm-stamps/greedy.json"
+  },
+  "syncro": {
+    "id": "syncro",
+    "inputs": [
+      "exes/syncro",
+      "exes/nifti",
+      "exes/pipeline-host",
+      "exes/synthsr/src/nifti.rs",
+      "packages/syncro/scripts/build-wasm.mjs"
+    ],
+    "toolchain": "stable",
+    "outputDirs": [
+      "packages/syncro/wasm"
+    ],
+    "requiredOutputs": [
+      "packages/syncro/wasm/syncro_wasm.js",
+      "packages/syncro/wasm/syncro_wasm_bg.wasm"
+    ],
+    "stampPath": ".wasm-stamps/syncro.json"
+  },
+  "fastprep": {
+    "id": "fastprep",
+    "inputs": [
+      "exes/fastprep",
+      "exes/glm",
+      "exes/nifti",
+      "exes/pipeline-host",
+      "packages/fastprep/scripts/build-wasm.mjs"
+    ],
+    "toolchain": "stable",
+    "outputDirs": [
+      "packages/fastprep/wasm"
+    ],
+    "requiredOutputs": [
+      "packages/fastprep/wasm/fastprep/fastprep_wasm.js",
+      "packages/fastprep/wasm/fastprep/fastprep_wasm_bg.wasm",
+      "packages/fastprep/wasm/glm/glm_wasm.js",
+      "packages/fastprep/wasm/glm/glm_wasm_bg.wasm"
+    ],
+    "stampPath": ".wasm-stamps/fastprep.json"
+  },
+  "shoreline": {
+    "id": "shoreline",
+    "inputs": [
+      "exes/dwi/Cargo.toml",
+      "exes/dwi/Cargo.lock",
+      "exes/dwi/shoreline-wasm",
+      "exes/dwi/shoreline",
+      "exes/dwi/shore",
+      "exes/dwi/pe-field",
+      "exes/dwi/slice-outliers",
+      "exes/dwi/ec-distortion",
+      "packages/shoreline/scripts/build-wasm.mjs"
+    ],
+    "toolchain": "nightly-2025-11-15",
+    "useRustup": true,
+    "outputDirs": [
+      "packages/shoreline/wasm"
+    ],
+    "requiredOutputs": [
+      "packages/shoreline/wasm/threads/shoreline_wasm.js",
+      "packages/shoreline/wasm/threads/shoreline_wasm_bg.wasm",
+      "packages/shoreline/wasm/single/shoreline_wasm.js",
+      "packages/shoreline/wasm/single/shoreline_wasm_bg.wasm"
+    ],
+    "stampPath": ".wasm-stamps/shoreline.json"
+  },
+  "pepolar": {
+    "id": "pepolar",
+    "inputs": [
+      "exes/dwi/Cargo.toml",
+      "exes/dwi/Cargo.lock",
+      "exes/dwi/pepolar-wasm",
+      "exes/dwi/pepolar",
+      "exes/dwi/pe-field",
+      "exes/dwi/shoreline/src/nifti.rs",
+      "exes/dwi/shoreline/src/rigid.rs",
+      "packages/pepolar/scripts/build-wasm.mjs"
+    ],
+    "toolchain": "nightly-2025-11-15",
+    "useRustup": true,
+    "outputDirs": [
+      "packages/pepolar/wasm"
+    ],
+    "requiredOutputs": [
+      "packages/pepolar/wasm/threads/pepolar_wasm.js",
+      "packages/pepolar/wasm/threads/pepolar_wasm_bg.wasm",
+      "packages/pepolar/wasm/single/pepolar_wasm.js",
+      "packages/pepolar/wasm/single/pepolar_wasm_bg.wasm"
+    ],
+    "stampPath": ".wasm-stamps/pepolar.json"
+  },
+  "qsmbly": {
+    "id": "qsmbly",
+    "inputs": [
+      "apps/qsmbly/rust-wasm",
+      "apps/qsmbly/build.sh",
+      "apps/qsmbly/scripts/generate-defaults.mjs",
+      "apps/qsmbly/scripts/build-wasm.mjs"
+    ],
+    "toolchain": "nightly-2025-11-15",
+    "toolchainEnv": "QSM_WASM_TOOLCHAIN",
+    "useRustup": true,
+    "outputDirs": [
+      "apps/qsmbly/wasm",
+      "apps/qsmbly/rust-wasm/pkg"
+    ],
+    "requiredOutputs": [
+      "apps/qsmbly/wasm/qsm_wasm.js",
+      "apps/qsmbly/wasm/qsm_wasm_bg.wasm",
+      "apps/qsmbly/wasm/qsm_wasm_dl.js",
+      "apps/qsmbly/wasm/qsm_wasm_dl_bg.wasm.gz.bin",
+      "apps/qsmbly/wasm/snippets/rayon-base/workerHelpers.js",
+      "apps/qsmbly/wasm/snippets/rayon-dl/workerHelpers.js",
+      "apps/qsmbly/rust-wasm/pkg/qsm_wasm.js",
+      "apps/qsmbly/rust-wasm/pkg/qsm_wasm_bg.wasm",
+      "apps/qsmbly/js/app/qsm-defaults.js"
+    ],
+    "requiredGlobs": [
+      "apps/qsmbly/rust-wasm/pkg/snippets/wasm-bindgen-rayon-*/src/workerHelpers.js"
+    ],
+    "stampPath": ".wasm-stamps/qsmbly.json"
+  }
+}

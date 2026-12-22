@@ -1,38 +1,14 @@
 #!/usr/bin/env node
 // Idempotent wrapper around build.sh for default threaded monorepo builds.
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isWasmFresh, STAMP_DIR, writeWasmStamp } from '../../../scripts/lib/wasm-build-stamp.mjs';
+import { isWasmFresh, writeWasmStamp } from '../../../scripts/lib/wasm-build-stamp.mjs';
 
-export const WASM_SPEC = Object.freeze({
-  id: 'qsmbly',
-  inputs: [
-    'apps/qsmbly/rust-wasm',
-    'apps/qsmbly/build.sh',
-    'apps/qsmbly/scripts/generate-defaults.mjs',
-    'apps/qsmbly/scripts/build-wasm.mjs',
-  ],
-  toolchain: 'nightly-2025-11-15',
-  toolchainEnv: 'QSM_WASM_TOOLCHAIN',
-  useRustup: true,
-  outputDirs: ['apps/qsmbly/wasm', 'apps/qsmbly/rust-wasm/pkg'],
-  requiredOutputs: [
-    'apps/qsmbly/wasm/qsm_wasm.js',
-    'apps/qsmbly/wasm/qsm_wasm_bg.wasm',
-    'apps/qsmbly/wasm/qsm_wasm_dl.js',
-    'apps/qsmbly/wasm/qsm_wasm_dl_bg.wasm.gz.bin',
-    'apps/qsmbly/wasm/snippets/rayon-base/workerHelpers.js',
-    'apps/qsmbly/wasm/snippets/rayon-dl/workerHelpers.js',
-    'apps/qsmbly/rust-wasm/pkg/qsm_wasm.js',
-    'apps/qsmbly/rust-wasm/pkg/qsm_wasm_bg.wasm',
-    'apps/qsmbly/js/app/qsm-defaults.js',
-  ],
-  requiredGlobs: [
-    'apps/qsmbly/rust-wasm/pkg/snippets/wasm-bindgen-rayon-*/src/workerHelpers.js',
-  ],
-  stampPath: `${STAMP_DIR}/qsmbly.json`,
-});
+export const WASM_SPEC = Object.freeze(
+  JSON.parse(readFileSync(new URL('../../../scripts/lib/wasm-specs.json', import.meta.url), 'utf8')).qsmbly,
+);
 
 function main() {
   const appRoot = fileURLToPath(new URL('..', import.meta.url));

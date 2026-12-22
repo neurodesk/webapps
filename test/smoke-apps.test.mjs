@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { loadAppsRegistry, repoRoot, SHELLS } from '../scripts/lib/apps-registry.mjs';
-import { appFileReaders, CANARY_APPS, requireChecked, siteCheckApps, smokeApps } from '../scripts/lib/smoke-apps.mjs';
+import { appFileReaders, CANARY_APPS, parseShardSpec, requireChecked, shardApps, siteCheckApps, smokeApps, WEBMCP_INTERACTION_SHARD_THRESHOLD, WEBMCP_INTERACTION_SHARDS, webmcpInteractionShards } from '../scripts/lib/smoke-apps.mjs';
 import { assertParity, parityPeers, segmentationsToRun } from '../test-utils/shared-binary-startup.mjs';
 
 const registry = await loadAppsRegistry();
@@ -159,14 +159,48 @@ test('pull requests, pushes and affected dispatches check the selected apps and 
   assert.throws(() => siteCheckApps(registry, { event: 'push', plan: plan(['not-an-app']) }), /registry does not have/);
 });
 
-test('the CI step writes the value as the smoke_apps output', async (t) => {
+test('the CI step writes the value as the smoke_apps output and computes webmcp_shards', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'site-check-apps-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const output = join(directory, 'output');
   const env = { ...process.env, GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: '', EVENT: 'pull_request', SCOPE: '', ALL_APPS: 'false', SITE_CODE: 'false', SELECTED_IDS: '["zarro"]' };
   const stdout = execFileSync(process.execPath, ['scripts/site-check-apps.mjs'], { cwd: repoRoot, env, encoding: 'utf8' });
   assert.match(stdout, /SMOKE_APPS=.*zarro/);
-  assert.equal(await readFile(output, 'utf8'), `smoke_apps=${siteCheckApps(registry, { event: 'pull_request', plan: plan(['zarro']) }).value}\n`);
+  const narrowValue = siteCheckApps(registry, { event: 'pull_request', plan: plan(['zarro']) }).value;
+  assert.equal(
+    await readFile(output, 'utf8'),
+    `smoke_apps=${narrowValue}\nwebmcp_shards=${JSON.stringify({ include: [{ shard: 1, total: 1 }] })}\n`,
+  );
   execFileSync(process.execPath, ['scripts/site-check-apps.mjs'], { cwd: repoRoot, env: { ...env, EVENT: 'schedule' } });
-  assert.match(await readFile(output, 'utf8'), /\nsmoke_apps=\n$/);
+  const fullLines = (await readFile(output, 'utf8')).trim().split('\n').slice(-2);
+  assert.deepEqual(fullLines, [
+    'smoke_apps=',
+    `webmcp_shards=${JSON.stringify({ include: [{ shard: 1, total: 4 }, { shard: 2, total: 4 }, { shard: 3, total: 4 }, { shard: 4, total: 4 }] })}`,
+  ]);
+});
+
+test('webmcp interaction sharding partitions selections disjointly and rejects invalid or empty shards', () => {
+  assert.equal(WEBMCP_INTERACTION_SHARD_THRESHOLD, 40);
+  assert.equal(WEBMCP_INTERACTION_SHARDS, 4);
+  const atThreshold = registry.apps.slice(0, 40).map((app) => app.id).join(',');
+  const aboveThreshold = registry.apps.slice(0, 41).map((app) => app.id).join(',');
+  assert.deepEqual(webmcpInteractionShards(atThreshold), { include: [{ shard: 1, total: 1 }] });
+  assert.deepEqual(webmcpInteractionShards(aboveThreshold), {
+    include: [{ shard: 1, total: 4 }, { shard: 2, total: 4 }, { shard: 3, total: 4 }, { shard: 4, total: 4 }],
+  });
+  assert.deepEqual(webmcpInteractionShards(''), {
+    include: [{ shard: 1, total: 4 }, { shard: 2, total: 4 }, { shard: 3, total: 4 }, { shard: 4, total: 4 }],
+  });
+  assert.equal(parseShardSpec(undefined), null);
+  assert.equal(parseShardSpec(''), null);
+  assert.deepEqual(parseShardSpec('2/4'), { shard: 2, total: 4 });
+  for (const bad of ['0/4', '5/4', '1/0', '-1/4', 'a/b', '1/4/2', '1']) {
+    assert.throws(() => parseShardSpec(bad), /Invalid shard spec/, bad);
+  }
+  const shards = [1, 2, 3, 4].map((shard) => shardApps(registry.apps, { shard, total: 4 }));
+  for (const slice of shards) assert.ok(slice.length > 0);
+  const combined = shards.flat().map((app) => app.id);
+  assert.equal(new Set(combined).size, registry.apps.length, 'shards are disjoint');
+  assert.deepEqual(combined.sort(), registry.apps.map((app) => app.id).sort(), 'shards cover every app');
+  assert.throws(() => shardApps(registry.apps.slice(0, 3), { shard: 4, total: 4 }), /would be empty/);
 });

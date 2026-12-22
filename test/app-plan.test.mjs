@@ -1724,7 +1724,7 @@ async function plannerFixture(t, event = '', env = {}) {
   for (const path of ['scripts/lib', 'registry', '.github/workflows']) {
     await mkdir(join(root, path), { recursive: true });
   }
-  for (const path of ['scripts/app-plan.mjs', 'scripts/lib/app-plan.mjs', 'scripts/lib/offline-inputs.mjs', 'scripts/lib/offline-impact.mjs', 'scripts/lib/lockfile-impact.mjs', 'scripts/lib/module-closure.mjs', 'scripts/lib/shared-module-users.mjs', 'scripts/lib/workspace-graph.mjs', 'scripts/lib/apps-registry.mjs', 'scripts/lib/tested-base.mjs', 'scripts/lib/ci-usage.mjs', 'scripts/lib/github-actions.mjs', 'scripts/lib/full-plan-budget.mjs', 'scripts/lib/release-bookkeeping.mjs', 'scripts/lib/embedded-version-sites.mjs', 'scripts/lib/standalone.mjs', 'scripts/lib/app-information.mjs', 'registry/apps.yml']) {
+  for (const path of ['scripts/app-plan.mjs', 'scripts/lib/app-plan.mjs', 'scripts/lib/e2e-test-data.mjs', 'scripts/lib/offline-inputs.mjs', 'scripts/lib/offline-impact.mjs', 'scripts/lib/lockfile-impact.mjs', 'scripts/lib/module-closure.mjs', 'scripts/lib/shared-module-users.mjs', 'scripts/lib/workspace-graph.mjs', 'scripts/lib/apps-registry.mjs', 'scripts/lib/tested-base.mjs', 'scripts/lib/ci-usage.mjs', 'scripts/lib/github-actions.mjs', 'scripts/lib/full-plan-budget.mjs', 'scripts/lib/release-bookkeeping.mjs', 'scripts/lib/embedded-version-sites.mjs', 'scripts/lib/standalone.mjs', 'scripts/lib/app-information.mjs', 'registry/apps.yml']) {
     await copyFile(join(repoRoot, path), join(root, path));
   }
   await writeFile(join(root, 'package.json'), JSON.stringify({ type: 'module', scripts: {} }));
@@ -1778,6 +1778,12 @@ test('the planner pairs unit tests only when the browser job can run them', asyn
     return { unit, paired: browser.run_unit === true };
   };
   assert.deepEqual(pilot(), { unit: false, paired: true });
+  // Unreadable or malformed provisioner metadata fails conservatively and disables pairing.
+  const e2eData = join(root, 'scripts/lib/e2e-test-data.mjs');
+  const savedE2eData = await readFile(e2eData, 'utf8');
+  await writeFile(e2eData, 'not valid javascript {{{');
+  assert.deepEqual(pilot(), { unit: true, paired: false });
+  await writeFile(e2eData, savedE2eData);
   delete ci.jobs['browser-e2e'];
   await writeFile(join(root, '.github/workflows/ci.yml'), stringify(ci));
   assert.deepEqual(pilot(), { unit: true, paired: false });

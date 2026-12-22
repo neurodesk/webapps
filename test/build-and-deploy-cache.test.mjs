@@ -72,6 +72,7 @@ test('root build filter keeps apps and vessel-surfer, excludes CLIs, and hashes 
     ['fastprep', '../../exes/fastprep/wasm/src/lib.rs'],
     ['fastprep', '../../exes/glm/wasm/src/lib.rs'],
     ['dwicorrect', '../../exes/dwi/shoreline-wasm/src/lib.rs'],
+    ['limbstack', '../../exes/dwi/shoreline-wasm/src/lib.rs'],
     ['sdc', '../../exes/dwi/pepolar-wasm/src/lib.rs'],
   ];
   for (const [appId, expectedInput] of expectedRustInputs) {
@@ -81,6 +82,16 @@ test('root build filter keeps apps and vessel-surfer, excludes CLIs, and hashes 
     assert.ok(
       inputKeys.includes(expectedInput),
       `${appId}#build must hash ${expectedInput} in turbo.json`,
+    );
+  }
+  const turboConfig = JSON.parse(readFileSync(join(repoRoot, 'turbo.json'), 'utf8'));
+  const stampTasks = Object.entries(turboConfig.tasks ?? {})
+    .filter(([, task]) => Array.isArray(task.inputs) && task.inputs.includes('$TURBO_ROOT$/scripts/lib/wasm-build-stamp.mjs'));
+  assert.ok(stampTasks.length >= 7, 'expected Turbo tasks for every WASM-building app');
+  for (const [taskName, task] of stampTasks) {
+    assert.ok(
+      task.inputs.includes('$TURBO_ROOT$/scripts/lib/wasm-specs.json'),
+      `${taskName} lists wasm-build-stamp.mjs and must also list scripts/lib/wasm-specs.json`,
     );
   }
 });
@@ -242,17 +253,24 @@ test('WASM build stamps detect fresh builds, input/env/tool edits, missing snipp
     assert.equal(a.key, b.key);
     assert.equal(a.key.length, 32);
     assert.ok(computeWasmDigest(WASM_BUILDS.greedy, { tools: toolsA, env: {} }).length === 64);
+    // Changing a spec field directly invalidates that spec's digest.
+    const editedSpec = { ...WASM_BUILDS.syncro, requiredOutputs: [...WASM_BUILDS.syncro.requiredOutputs, 'packages/syncro/wasm/extra.js'] };
+    assert.notEqual(
+      computeWasmDigest(editedSpec, { root: scratch, tools: toolsA, env: {} }),
+      computeWasmDigest(WASM_BUILDS.syncro, { root: scratch, tools: toolsA, env: {} }),
+    );
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
 });
 
-test('all five WASM build scripts use isWasmFresh/writeWasmStamp and setup-wasm-bindgen isolates env and cache path', () => {
+test('all six WASM build scripts use isWasmFresh/writeWasmStamp and setup-wasm-bindgen isolates env and cache path', () => {
   for (const script of [
     'packages/greedy/scripts/build-wasm.mjs',
     'packages/syncro/scripts/build-wasm.mjs',
     'packages/fastprep/scripts/build-wasm.mjs',
     'packages/shoreline/scripts/build-wasm.mjs',
+    'packages/pepolar/scripts/build-wasm.mjs',
     'apps/qsmbly/scripts/build-wasm.mjs',
   ]) {
     const src = readFileSync(join(repoRoot, script), 'utf8');
@@ -440,4 +458,44 @@ test('selectWasmBuilds subsets WASM_BUILDS for targeted caches such as neuroflow
   assert.deepEqual(Object.keys(selectWasmBuilds('shoreline')), ['shoreline']);
   assert.deepEqual(Object.keys(selectWasmBuilds('greedy,shoreline')).sort(), ['greedy', 'shoreline']);
   assert.throws(() => selectWasmBuilds('nonexistent'), /Unknown WASM build id/);
+});
+
+test('app-tests and browser-e2e restore built WASM outputs after toolchain setup without poisoning Cargo caches', () => {
+  const ci = readWorkflow('ci.yml');
+  const expectedRustSaveIf = "matrix.rust_wasm && steps.rust-cache.outputs.cache-hit != 'true' && hashFiles(format('apps/{0}/**/target/**/.rustc_info.json', matrix.app), 'exes/greedy/target/**/.rustc_info.json', 'exes/dwi/target/**/.rustc_info.json') != ''";
+  for (const jobId of ['app-tests', 'app-tests-extra', 'browser-e2e', 'browser-e2e-extra']) {
+    const steps = ci.jobs[jobId].steps;
+    const bindgenAt = steps.findIndex(step => step.uses === './.github/actions/setup-wasm-bindgen');
+    const keyAt = steps.findIndex(step => step.id === 'wasm-key');
+    const restoreAt = steps.findIndex(step => step.id === 'wasm-cache');
+    const rustRestoreAt = steps.findIndex(step => step.id === 'rust-cache');
+    const rustSaveAt = steps.findIndex(step => step.uses === 'actions/cache/save@v6' && step.with?.key === '${{ steps.rust-cache.outputs.cache-primary-key }}');
+    const buildAt = steps.findIndex(step => step.run === 'pnpm --filter ${{ matrix.app }} build');
+    assert.ok(bindgenAt >= 0 && steps[bindgenAt].if === 'matrix.rust_wasm', `${jobId}: setup-wasm-bindgen runs for every rust_wasm app`);
+    assert.ok(keyAt > bindgenAt && steps[keyAt].if === 'matrix.rust_wasm' && steps[keyAt].run === 'node scripts/wasm-cache-key.mjs', `${jobId}: computes wasm-cache-key after toolchain setup`);
+    assert.ok(restoreAt > keyAt && restoreAt < buildAt, `${jobId}: restores wasm-outputs before building`);
+    assert.equal(steps[restoreAt].uses, 'actions/cache/restore@v6', `${jobId}: wasm-outputs restore is read-only`);
+    assert.equal(steps[restoreAt].with.path, '${{ steps.wasm-key.outputs.paths }}');
+    assert.equal(steps[restoreAt].with.key, 'wasm-outputs-${{ runner.os }}-${{ steps.wasm-key.outputs.key }}');
+    assert.equal(steps[restoreAt].with['restore-keys'], 'wasm-outputs-${{ runner.os }}-');
+    assert.ok(rustRestoreAt >= 0 && steps[rustRestoreAt].uses === 'actions/cache/restore@v6', `${jobId}: restores Cargo cache via cache/restore`);
+    assert.ok(rustSaveAt > buildAt, `${jobId}: saves Cargo cache after build`);
+    assert.equal(steps[rustSaveAt].with.path, steps[rustRestoreAt].with.path, `${jobId}: Cargo save and restore paths match`);
+    assert.equal(steps[rustSaveAt].if, expectedRustSaveIf);
+    if (jobId.startsWith('app-tests')) {
+      const unitTestAt = steps.findIndex(step => step.name === 'Test ${{ matrix.app }}');
+      const qsmblyRestoreAt = steps.findIndex(step => step.id === 'qsmbly-wasm-cache');
+      const roundtripAt = steps.findIndex(step => step.name === 'Test qsmbly against its built WASM');
+      assert.equal(steps[restoreAt].if, "matrix.rust_wasm && matrix.app != 'qsmbly'");
+      assert.ok(restoreAt < unitTestAt, `${jobId}: restores non-QSMbly WASM outputs before unit tests`);
+      assert.ok(qsmblyRestoreAt > unitTestAt && qsmblyRestoreAt < buildAt && roundtripAt > buildAt, `${jobId}: restores QSMbly WASM outputs after initial unit tests and before build + round trip`);
+      assert.equal(steps[qsmblyRestoreAt].uses, 'actions/cache/restore@v6');
+      assert.equal(steps[qsmblyRestoreAt].if, "matrix.app == 'qsmbly'");
+      assert.equal(steps[qsmblyRestoreAt].with.path, '${{ steps.wasm-key.outputs.paths }}');
+      assert.equal(steps[qsmblyRestoreAt].with.key, 'wasm-outputs-${{ runner.os }}-${{ steps.wasm-key.outputs.key }}');
+      assert.equal(steps[qsmblyRestoreAt].with['restore-keys'], 'wasm-outputs-${{ runner.os }}-');
+    } else {
+      assert.equal(steps[restoreAt].if, 'matrix.rust_wasm');
+    }
+  }
 });

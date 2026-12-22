@@ -20,13 +20,14 @@
 //   SMOKE_APPS=vesselboost WEBMCP_HOLD_DELAY_MS=200 node test/webmcp-interaction.smoke.mjs   (a slow agent)
 //   SMOKE_APPS=browserqc WEBMCP_EXAMPLE_DELAY_MS=20000 node test/webmcp-interaction.smoke.mjs   (a slow network)
 //   WEBMCP_INTERACTION_WORKERS=1 node test/webmcp-interaction.smoke.mjs   (serial run)
+//   WEBMCP_INTERACTION_SHARD=1/4 node test/webmcp-interaction.smoke.mjs   (or --shard 1/4)
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from '@playwright/test';
 import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
-import { requireChecked, smokeApps } from '../scripts/lib/smoke-apps.mjs';
+import { parseShardSpec, requireChecked, shardApps, smokeApps } from '../scripts/lib/smoke-apps.mjs';
 import { serveSite } from '../test-utils/serve-site.mjs';
 import { syntheticNifti } from '../test-utils/nifti-fixture.mjs';
 
@@ -50,13 +51,25 @@ function parseWorkers() {
   return value;
 }
 
+function parseShardArg(argv) {
+  const index = argv.indexOf('--shard');
+  if (index >= 0) {
+    const value = argv[index + 1];
+    if (!value || value.startsWith('--')) throw new Error('--shard requires a <index>/<total> value');
+    return parseShardSpec(value);
+  }
+  return parseShardSpec(process.env.WEBMCP_INTERACTION_SHARD);
+}
+
 // Per app, the actions expected not to be performed ("<kind> <name>": reason), or "*" for an app where
 // no action can be checked.
 const SKIPS = JSON.parse(await readFile(new URL('./webmcp-interaction-skips.json', import.meta.url), 'utf8'));
 const registry = await loadAppsRegistry();
-const selection = smokeApps(registry.apps);
-const { apps } = selection;
 for (const id of Object.keys(SKIPS)) assert.ok(registry.apps.some(app => app.id === id), `webmcp-interaction-skips.json names ${id}, which the registry does not have`);
+const shardSpec = parseShardArg(process.argv.slice(2));
+const resolved = smokeApps(registry.apps);
+const apps = shardApps(resolved.apps, shardSpec);
+const selection = { ...resolved, apps };
 const workerCount = Math.min(parseWorkers(), Math.max(1, apps.length));
 const scratch = await mkdtemp(join(tmpdir(), 'webmcp-interaction-'));
 const scanPath = join(scratch, 'person-scan.nii.gz');
@@ -611,10 +624,14 @@ const touched = outcomes.filter(outcome => outcome.result === 'touched').length;
 const ended = outcomes.filter(outcome => outcome.result === 'ended').length;
 const skipped = report.filter(entry => entry.note).length;
 const bounded = report.filter(entry => entry.found > entry.bound).map(entry => `${entry.app} ${entry.bound} of ${entry.found}`);
-console.log(`webmcp interaction: ${report.length - failed.length - skipped} apps pass, ${failed.length} fail, ${skipped} skipped; ${outcomes.length} actions: ${touched} touched (each asked to resume), ${ended} ended, ${outcomes.length - touched - ended} not performed${bounded.length ? `; bounded: ${bounded.join(', ')}` : ''}`);
+const shardLabel = shardSpec && shardSpec.total > 1 ? ` (shard ${shardSpec.shard}/${shardSpec.total})` : '';
+console.log(`webmcp interaction${shardLabel}: ${report.length - failed.length - skipped} apps pass, ${failed.length} fail, ${skipped} skipped; ${outcomes.length} actions: ${touched} touched (each asked to resume), ${ended} ended, ${outcomes.length - touched - ended} not performed${bounded.length ? `; bounded: ${bounded.join(', ')}` : ''}`);
 let unchecked = null;
 try {
-  requireChecked(report.filter(entry => entry.checked).length, selection, 'webmcp interaction');
+  requireChecked(report.filter(entry => entry.checked).length, selection, `webmcp interaction${shardLabel}`);
+  if (shardSpec && !selection.filtered && report.filter(entry => entry.checked).length === 0) {
+    throw new Error(`webmcp interaction${shardLabel}: shard checked 0 apps`);
+  }
 } catch (error) {
   unchecked = error;
   console.log(`FAIL ${error.message}`);

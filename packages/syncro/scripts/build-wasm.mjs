@@ -1,26 +1,13 @@
 // Builds the SYNcro Rust core (exes/syncro/wasm) as a wasm-bindgen package into ./wasm (gitignored).
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isWasmFresh, STAMP_DIR, writeWasmStamp } from '../../../scripts/lib/wasm-build-stamp.mjs';
+import { isWasmFresh, writeWasmStamp } from '../../../scripts/lib/wasm-build-stamp.mjs';
 
-export const WASM_SPEC = Object.freeze({
-  id: 'syncro',
-  inputs: [
-    'exes/syncro',
-    'exes/nifti',
-    'exes/pipeline-host',
-    'exes/synthsr/src/nifti.rs',
-    'packages/syncro/scripts/build-wasm.mjs',
-  ],
-  toolchain: 'stable',
-  outputDirs: ['packages/syncro/wasm'],
-  requiredOutputs: [
-    'packages/syncro/wasm/syncro_wasm.js',
-    'packages/syncro/wasm/syncro_wasm_bg.wasm',
-  ],
-  stampPath: `${STAMP_DIR}/syncro.json`,
-});
+export const WASM_SPEC = Object.freeze(
+  JSON.parse(readFileSync(new URL('../../../scripts/lib/wasm-specs.json', import.meta.url), 'utf8')).syncro,
+);
 
 function main() {
   const status = isWasmFresh(WASM_SPEC);

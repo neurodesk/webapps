@@ -37,9 +37,10 @@ const REQUIRED = {
   'site-audit': { needs: ['composite-site'], if: "needs.composite-site.result == 'success'" },
   'site-e2e': { needs: ['composite-site'], if: "needs.composite-site.result == 'success'" },
   'site-mobile': { needs: ['composite-site'], if: "needs.composite-site.result == 'success'" },
+  'site-webmcp-interaction': { needs: ['composite-site'], if: "needs.composite-site.result == 'success'" },
   'site-catalog': { needs: ['composite-site'], if: "needs.composite-site.result == 'success'" },
-  'agent-interactions': { needs: ['composite-site', 'site-runtime', 'site-audit', 'site-e2e', 'site-mobile', 'site-catalog'], if: "needs.composite-site.outputs.agent_site_ready == 'true'" },
-  'processing-workflows': { needs: ['composite-site', 'site-runtime', 'site-audit', 'site-e2e', 'site-mobile', 'site-catalog'], if: "github.event_name == 'workflow_dispatch' && inputs.agentic_mode == 'pipeline' && needs.composite-site.result == 'success'" },
+  'agent-interactions': { needs: ['composite-site', 'site-runtime', 'site-audit', 'site-e2e', 'site-mobile', 'site-webmcp-interaction', 'site-catalog'], if: "needs.composite-site.outputs.agent_site_ready == 'true'" },
+  'processing-workflows': { needs: ['composite-site', 'site-runtime', 'site-audit', 'site-e2e', 'site-mobile', 'site-webmcp-interaction', 'site-catalog'], if: "github.event_name == 'workflow_dispatch' && inputs.agentic_mode == 'pipeline' && needs.composite-site.result == 'success'" },
   'homepage-easter-egg': { needs: ['app-plan'], if: "${{ !cancelled() && github.event.action != 'converted_to_draft' && inputs.scope != 'gpu' && (github.event_name != 'pull_request' || needs.app-plan.result != 'success' || needs.app-plan.outputs.easter_egg != 'skip') }}" },
 };
 const REQUIRED_JOBS = Object.keys(REQUIRED);
@@ -54,8 +55,8 @@ const STEP_CONDITIONS = {
     'Run every repository contract test': "steps.draft.outputs.reuse != 'true'",
     'Lint every workspace package': "steps.draft.outputs.reuse != 'true'",
     'Check correctness on full CI runs': "${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}" },
-  'app-tests': { 'Install pinned nightly toolchain': 'matrix.rust_wasm', 'Install Python reference dependencies': 'matrix.python_reference', 'Test qsmbly against its built WASM': "matrix.app == 'qsmbly'" },
-  'browser-e2e': { 'Run paired unit tests': "${{ !cancelled() && matrix.run_unit && steps.install.outcome == 'success' }}", 'Install Greedy WebAssembly toolchain': 'matrix.rust_wasm', 'Install Python reference dependencies': 'matrix.python_reference' },
+  'app-tests': { 'Install pinned nightly toolchain': 'matrix.rust_wasm', 'Compute WASM outputs cache key': 'matrix.rust_wasm', 'Install Python reference dependencies': 'matrix.python_reference', 'Test qsmbly against its built WASM': "matrix.app == 'qsmbly'" },
+  'browser-e2e': { 'Run paired unit tests': "${{ !cancelled() && matrix.run_unit && steps.install.outcome == 'success' }}", 'Install Greedy WebAssembly toolchain': 'matrix.rust_wasm', 'Compute WASM outputs cache key': 'matrix.rust_wasm', 'Install Python reference dependencies': 'matrix.python_reference' },
   'browser-e2e-gpu': { 'Install Greedy WebAssembly toolchain': 'matrix.rust_wasm', 'Install Python reference dependencies': 'matrix.python_reference' },
   'composite-site': {
     'Check that agent interactions can run': "github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.agentic_mode == 'interactions')",
@@ -467,7 +468,7 @@ const JOB_GRAPH_SCENARIOS = {
   'dispatch, scope site, interactions': [dispatch('site', 'interactions'), planOutputs({ ...noApps, has_site: 'true', 'composite-site.agent_site_ready': 'true' })],
   'dispatch, scope site, pipeline': [dispatch('site', 'pipeline'), planOutputs({ ...noApps, has_site: 'true' })],
 };
-const SITE_RUN = ['composite-site', 'site-runtime', 'site-audit', 'site-e2e', 'site-mobile', 'site-catalog'];
+const SITE_RUN = ['composite-site', 'site-runtime', 'site-audit', 'site-e2e', 'site-mobile', 'site-webmcp-interaction', 'site-catalog'];
 const MAIN_RETENTION = ['turbo-cache-retention', 'example-cache-retention'];
 const PLAN_RUN = ['app-plan', 'workspace-contracts', 'package-tests'];
 const DRAFT_PLAN_RUN = ['app-plan', 'workspace-contracts'];

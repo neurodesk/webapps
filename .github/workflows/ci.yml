@@ -245,11 +245,16 @@ jobs:
         if: matrix.rust_wasm
         uses: ./.github/actions/setup-wasm-opt
       - name: Set up wasm-bindgen-cli
-        if: matrix.app == 'qsmbly'
-        uses: ./.github/actions/setup-wasm-bindgen
-      - name: Restore ${{ matrix.app }} Rust build cache
         if: matrix.rust_wasm
-        uses: actions/cache@v6
+        uses: ./.github/actions/setup-wasm-bindgen
+      - name: Compute WASM outputs cache key
+        id: wasm-key
+        if: matrix.rust_wasm
+        run: node scripts/wasm-cache-key.mjs
+      - name: Restore ${{ matrix.app }} Rust build cache
+        id: rust-cache
+        if: matrix.rust_wasm
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cargo/registry/index
@@ -268,13 +273,45 @@ jobs:
       - name: Install Python reference dependencies
         if: matrix.python_reference
         run: pip install --retries 5 --timeout 60 -r apps/${{ matrix.app }}/requirements.txt nibabel
+      # Restore before Test for non-QSMbly apps whose unit tests call build:wasm
+      # (syncro, sdc, dwicorrect) so they reuse cached WASM during Test as well.
+      - name: Restore built WASM outputs
+        id: wasm-cache
+        if: matrix.rust_wasm && matrix.app != 'qsmbly'
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ steps.wasm-key.outputs.paths }}
+          key: wasm-outputs-${{ runner.os }}-${{ steps.wasm-key.outputs.key }}
+          restore-keys: wasm-outputs-${{ runner.os }}-
       - name: Test ${{ matrix.app }}
         env:
           APP: ${{ matrix.app }}
           TEST_SCRIPT: ${{ matrix.release_test }}
         run: pnpm --filter "$APP" run "$TEST_SCRIPT"
+      # Restore QSMbly after the initial unit step so prefix-restored WASM never
+      # triggers its post-build ConfigBridge round trip prematurely.
+      - name: Restore built WASM outputs for QSMbly
+        id: qsmbly-wasm-cache
+        if: matrix.app == 'qsmbly'
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ steps.wasm-key.outputs.paths }}
+          key: wasm-outputs-${{ runner.os }}-${{ steps.wasm-key.outputs.key }}
+          restore-keys: wasm-outputs-${{ runner.os }}-
       - name: Build ${{ matrix.app }}
         run: pnpm --filter ${{ matrix.app }} build
+      - name: Save ${{ matrix.app }} Rust build cache
+        if: matrix.rust_wasm && steps.rust-cache.outputs.cache-hit != 'true' && hashFiles(format('apps/{0}/**/target/**/.rustc_info.json', matrix.app), 'exes/greedy/target/**/.rustc_info.json', 'exes/dwi/target/**/.rustc_info.json') != ''
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            apps/${{ matrix.app }}/**/target
+            exes/greedy/target
+            exes/dwi/target
+          key: ${{ steps.rust-cache.outputs.cache-primary-key }}
       # The ConfigBridge round trip skips when rust-wasm/pkg is absent, as it is
       # before the build; rerun it against the bundle just built.
       - name: Test qsmbly against its built WASM
@@ -306,6 +343,7 @@ jobs:
     timeout-minutes: 60
     outputs:
       smoke_apps: ${{ steps.check-apps.outputs.smoke_apps }}
+      webmcp_shards: ${{ steps.check-apps.outputs.webmcp_shards }}
       agent_site_ready: ${{ steps.agent-site.outputs.ready }}
     steps:
       - uses: actions/checkout@v7
@@ -493,10 +531,7 @@ jobs:
     # Due when the site was built; a skipped build leaves nothing to check.
     if: needs.composite-site.result == 'success'
     runs-on: ubuntu-latest
-    # Full-catalogue runs include webmcp-interaction.smoke.mjs across 240+ apps (~36+ min)
-    # alongside interface workflows, scan pickers and mobile layouts (~9 min), which exceeded 45 min
-    # (ci run 50437573754).
-    timeout-minutes: 120
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -520,10 +555,34 @@ jobs:
         run: pnpm test:mobile
         env:
           SMOKE_APPS: ${{ needs.composite-site.outputs.smoke_apps }}
+
+  site-webmcp-interaction:
+    needs: composite-site
+    # Due when the site was built; a skipped build leaves nothing to check.
+    if: needs.composite-site.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.composite-site.outputs.webmcp_shards) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install browser
+        uses: ./.github/actions/setup-playwright
+        with:
+          browsers: chromium
+      - uses: ./.github/actions/composite-site
       - name: Check that every control of each app releases the files the agent holds
         run: node test/webmcp-interaction.smoke.mjs
         env:
           SMOKE_APPS: ${{ needs.composite-site.outputs.smoke_apps }}
+          WEBMCP_INTERACTION_SHARD: ${{ matrix.shard }}/${{ matrix.total }}
 
   # Catalogue-level and cross-browser checks: the same on every event.
   site-catalog:
@@ -576,7 +635,7 @@ jobs:
 
   # Live model calls start only once every deterministic site check passed.
   processing-workflows:
-    needs: [composite-site, site-runtime, site-audit, site-e2e, site-mobile, site-catalog]
+    needs: [composite-site, site-runtime, site-audit, site-e2e, site-mobile, site-webmcp-interaction, site-catalog]
     # A dispatch with scope affected builds the site only when its plan needs it (AGENTS.md).
     if: github.event_name == 'workflow_dispatch' && inputs.agentic_mode == 'pipeline' && needs.composite-site.result == 'success'
     runs-on: ubuntu-latest
@@ -619,7 +678,7 @@ jobs:
   # above it: a superseded copy of the examples would push out Rust and reference-data caches.
   # Like the serial job it replaced, it waits for every site check to pass.
   example-cache-retention:
-    needs: [site-runtime, site-audit, site-e2e, site-mobile, site-catalog]
+    needs: [site-runtime, site-audit, site-e2e, site-mobile, site-webmcp-interaction, site-catalog]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -639,7 +698,7 @@ jobs:
 
   agent-interactions:
     # Interactions start only once every deterministic site check passed.
-    needs: [composite-site, site-runtime, site-audit, site-e2e, site-mobile, site-catalog]
+    needs: [composite-site, site-runtime, site-audit, site-e2e, site-mobile, site-webmcp-interaction, site-catalog]
     if: needs.composite-site.outputs.agent_site_ready == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 140
@@ -720,11 +779,16 @@ jobs:
         if: matrix.rust_wasm
         uses: ./.github/actions/setup-wasm-opt
       - name: Set up wasm-bindgen-cli
-        if: matrix.app == 'qsmbly'
-        uses: ./.github/actions/setup-wasm-bindgen
-      - name: Restore ${{ matrix.app }} Rust build cache
         if: matrix.rust_wasm
-        uses: actions/cache@v6
+        uses: ./.github/actions/setup-wasm-bindgen
+      - name: Compute WASM outputs cache key
+        id: wasm-key
+        if: matrix.rust_wasm
+        run: node scripts/wasm-cache-key.mjs
+      - name: Restore ${{ matrix.app }} Rust build cache
+        id: rust-cache
+        if: matrix.rust_wasm
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cargo/registry/index
@@ -768,9 +832,32 @@ jobs:
           APP: ${{ matrix.app }}
           CPU_ONLY: ${{ matrix.hardware_gpu && '--cpu' || '' }}
         run: node scripts/e2e-test-data.mjs "$APP" ~/.cache/neurodesk-e2e-test-data $CPU_ONLY | tee -a "$GITHUB_ENV"
+      - name: Restore built WASM outputs
+        id: wasm-cache
+        if: matrix.rust_wasm
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ steps.wasm-key.outputs.paths }}
+          key: wasm-outputs-${{ runner.os }}-${{ steps.wasm-key.outputs.key }}
+          restore-keys: wasm-outputs-${{ runner.os }}-
       - name: Build ${{ matrix.app }} browser runtime
         run: pnpm --filter ${{ matrix.app }} build
+      - name: Save ${{ matrix.app }} Rust build cache
+        if: matrix.rust_wasm && steps.rust-cache.outputs.cache-hit != 'true' && hashFiles(format('apps/{0}/**/target/**/.rustc_info.json', matrix.app), 'exes/greedy/target/**/.rustc_info.json', 'exes/dwi/target/**/.rustc_info.json') != ''
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            apps/${{ matrix.app }}/**/target
+            exes/greedy/target
+            exes/dwi/target
+          key: ${{ steps.rust-cache.outputs.cache-primary-key }}
       - name: Test ${{ matrix.app }} in a browser${{ matrix.shard && format(' (shard {0})', matrix.shard) || '' }}
+        # Keep the browser step timeout below the 160-minute job timeout so a
+        # hang fails the step instead of cancelling paired unit tests below.
+        timeout-minutes: 145
         env:
           NEURODESK_E2E_PREBUILT: '1'
           NEURODESK_E2E_SHARD: ${{ matrix.shard }}

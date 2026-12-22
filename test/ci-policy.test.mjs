@@ -37,7 +37,7 @@ function group(template, event) {
 }
 
 const commands = (job) => stepsOf(job).flatMap((step) => step.run ? [step.run] : []);
-const SITE_CHECKS = ['site-runtime', 'site-audit', 'site-e2e', 'site-mobile', 'site-catalog'];
+const SITE_CHECKS = ['site-runtime', 'site-audit', 'site-e2e', 'site-mobile', 'site-webmcp-interaction', 'site-catalog'];
 
 test('new pushes cannot cancel scheduled or manually requested coverage', async () => {
   const quality = await workflow('quality');
@@ -169,7 +169,8 @@ const SITE_COMMANDS = {
   'site-runtime': ['pnpm test:resource-cache', 'pnpm test:runtime-startup'],
   'site-audit': ['node scripts/fetch-example-cache.mjs "$EXAMPLE_ASSET_CACHE" --prune', 'node test/external-requests.smoke.mjs', 'pnpm audit:interfaces'],
   'site-e2e': ['pnpm test:smoke', 'pnpm test:e2e:types', 'pnpm test:e2e:catalog'],
-  'site-mobile': ['pnpm test:interface-workflows', 'pnpm test:image-uploads', 'pnpm test:mobile', 'node test/webmcp-interaction.smoke.mjs'],
+  'site-mobile': ['pnpm test:interface-workflows', 'pnpm test:image-uploads', 'pnpm test:mobile'],
+  'site-webmcp-interaction': ['node test/webmcp-interaction.smoke.mjs'],
   'site-catalog': ['pnpm --filter @neurodesk/webapp-components test:elements:browser', 'pnpm --filter @neurodesk/webapp-components test:showcase:browser', 'pnpm --filter @neurodesk/webapp-components test:handoff:browser', 'node test/automation-catalog.smoke.mjs', 'node test/webmcp.smoke.mjs', 'node test/webmcp-examination.smoke.mjs', 'pnpm test:app-handoff'],
 };
 // The checks that cover one page per app: SMOKE_APPS narrows them on pull requests and pushes.
@@ -205,6 +206,13 @@ test('the site is built once and every site check runs in one job that tests tha
     }
   }
   assert.equal(site.outputs.smoke_apps, '${{ steps.check-apps.outputs.smoke_apps }}');
+  assert.equal(site.outputs.webmcp_shards, '${{ steps.check-apps.outputs.webmcp_shards }}');
+  assert.equal(ci.jobs['site-webmcp-interaction'].strategy['fail-fast'], false);
+  assert.equal(ci.jobs['site-webmcp-interaction'].strategy.matrix, '${{ fromJSON(needs.composite-site.outputs.webmcp_shards) }}');
+  assert.equal(
+    ci.jobs['site-webmcp-interaction'].steps.find((step) => step.run === 'node test/webmcp-interaction.smoke.mjs')?.env?.WEBMCP_INTERACTION_SHARD,
+    '${{ matrix.shard }}/${{ matrix.total }}',
+  );
   const choose = site.steps.find((step) => step.id === 'check-apps');
   assert.equal(choose.run, 'node scripts/site-check-apps.mjs');
   assert.deepEqual(choose.env, {

@@ -124,6 +124,7 @@ export function computeWasmDigest(spec, { root = repoRoot, tools, env = process.
   const unique = [...new Set(files)].sort();
   const hash = createHash('sha256');
   hash.update(`wasm-build-stamp-v2\0${spec.id}\0${process.platform}\0${process.arch}\0`);
+  hash.update(`${JSON.stringify(spec)}\0`);
   const toolchain = (spec.toolchainEnv && env[spec.toolchainEnv]) || spec.toolchain;
   const useRustup = spec.useRustup ?? toolchain !== 'stable';
   const resolvedTools = tools ?? toolVersionsFor(toolchain, { useRustup });

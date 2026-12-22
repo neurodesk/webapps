@@ -8,7 +8,7 @@ import { runInNewContext } from 'node:vm';
 import { parse } from 'yaml';
 import { dataKey } from '../scripts/e2e-data-key.mjs';
 import { identity, passingDraft } from '../scripts/verify-draft.mjs';
-import { createAppPlan, linuxMatrixLimits, pairLinuxTests, PAIRED_APPS, splitMatrix } from '../scripts/lib/app-plan.mjs';
+import { createAppPlan, E2E_TEST_DATA, linuxMatrixLimits, pairLinuxTests, PAIRED_RUNTIMES, splitMatrix, staticProvisionerIds } from '../scripts/lib/app-plan.mjs';
 import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { captureInterface } from '../scripts/lib/audit-capture.mjs';
 import { mergeToLive } from '../scripts/lib/ci-measures.mjs';
@@ -104,26 +104,64 @@ test('both the shared FLAIR and the app-specific T1 pin reach LST-AI validation'
   }
 });
 
-test('only single-lane, simple apps share an install and a prebuilt production bundle', () => {
+test('only single-lane, lightweight non-provisioned apps share an install and a prebuilt production bundle', () => {
+  const excludedApps = staticProvisionerIds(read(E2E_TEST_DATA));
+  assert.ok(excludedApps instanceof Set && excludedApps.size > 0, 'parses provisioners statically');
+  assert.equal(staticProvisionerIds('not valid javascript {{{'), null);
   const plan = createAppPlan(registry);
-  const paired = pairLinuxTests(plan);
+  const paired = pairLinuxTests(plan, { excludedApps });
   const moved = paired.browserApps.include.filter((entry) => entry.run_unit);
-  assert.deepEqual(moved.map((entry) => entry.app).sort(), [...PAIRED_APPS].sort());
+  const expected = registry.apps
+    .filter((app) => app.ci.browser_test
+      && PAIRED_RUNTIMES.includes(app.runtime)
+      && !excludedApps.has(app.id)
+      && !app.ci.hardware_gpu
+      && !app.ci.toolchains.includes('rust-wasm')
+      && !app.ci.toolchains.includes('python-reference')
+      && !app.ci.shared_runtime
+      && app.app_scoped_runtime_families.length === 0
+      && (app.ci.release_test ?? 'test') === 'test'
+      && !app.ci.e2e_shards)
+    .map((app) => app.id)
+    .sort();
+  assert.ok(expected.length > 0, `expected lightweight paired apps, got ${expected.length}`);
+  assert.deepEqual(moved.map((entry) => entry.app).sort(), expected);
   assert.deepEqual([...paired.apps.include, ...moved].map((entry) => entry.app).sort(), plan.apps.include.map((entry) => entry.app).sort());
   assert.equal(paired.browserApps.include.length, plan.browserApps.include.length);
   for (const { app } of moved) {
     const scripts = JSON.parse(read(`apps/${app}/package.json`)).scripts;
-    assert.equal(scripts.test, 'node --test test/*.test.js');
-    assert.equal(scripts.build, `vite build && node ../../scripts/theme-app-dist.mjs --app ${app}`);
-    assert.equal(scripts['test:e2e'], 'playwright test');
-    assert.match(read(`apps/${app}/playwright.config.js`), /command: withBrowserBuild\(/);
+    assert.ok(scripts.test && scripts.build && scripts['test:e2e'], `${app} declares test, build, test:e2e`);
+    assert.equal(scripts.pretest, undefined, `${app} has no pretest hook`);
+    assert.equal(scripts.posttest, undefined, `${app} has no posttest hook`);
+    assert.equal(scripts.prebuild, undefined, `${app} has no prebuild hook`);
   }
-  for (const change of [{ hardware_gpu: true }, { rust_wasm: true }, { python_reference: true }, { app_scoped_runtime: true }, { shard: '1/2' }, { release_test: 'test:other' }]) {
+  for (const change of [{ hardware_gpu: true }, { rust_wasm: true }, { python_reference: true }, { shared_runtime: true }, { app_scoped_runtime: true }, { runtime: 'static-esm' }, { shard: '1/2' }, { shard_match: 'a.spec.js' }, { shard_ignore: 'a.spec.js' }, { release_test: 'test:other' }]) {
     const entry = { ...moved[0], run_unit: undefined, ...change };
     assert.equal(pairLinuxTests({ apps: { include: [entry] }, browserApps: { include: [entry] } }).apps.include.length, 1);
   }
+  // Configured multi-shard apps stay unpaired even when shared-code changes collapse them to one browser row.
+  const shardedApp = registry.apps.find((app) => Boolean(app.ci.e2e_shards));
+  assert.ok(shardedApp, 'at least one configured sharded app exists');
+  const collapsedRow = { ...moved[0], app: shardedApp.id, run_unit: undefined };
+  assert.equal(
+    pairLinuxTests({ selected: [shardedApp], apps: { include: [collapsedRow] }, browserApps: { include: [collapsedRow] } }).apps.include.length,
+    1,
+    'configured e2e_shards disqualifies pairing even when collapsed',
+  );
+  // Provisioned apps stay unpaired when passed via excludedApps.
+  const provisionedId = [...excludedApps][0];
+  const provisionedRow = { ...moved[0], app: provisionedId, run_unit: undefined };
+  assert.equal(
+    pairLinuxTests({ apps: { include: [provisionedRow] }, browserApps: { include: [provisionedRow] } }, { excludedApps }).apps.include.length,
+    1,
+    'excludedApps disqualifies pairing',
+  );
   const steps = ci.jobs['browser-e2e'].steps;
-  assert.ok(steps.findIndex((step) => step.name === 'Run paired unit tests') > steps.findIndex((step) => step.env?.NEURODESK_E2E_PREBUILT === '1'));
+  const browserStepIndex = steps.findIndex((step) => step.env?.NEURODESK_E2E_PREBUILT === '1');
+  const unitStepIndex = steps.findIndex((step) => step.name === 'Run paired unit tests');
+  assert.ok(unitStepIndex > browserStepIndex);
+  const browserTimeout = steps[browserStepIndex]['timeout-minutes'];
+  assert.ok(Number.isInteger(browserTimeout) && browserTimeout > 0 && browserTimeout < ci.jobs['browser-e2e']['timeout-minutes'], 'browser test step timeout stays below job timeout so paired units still run on a hang');
 });
 
 test('promotion requires an identical, trusted, recent draft and positive evidence of every test step', async () => {

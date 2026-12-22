@@ -5,32 +5,11 @@ import { execFileSync } from "node:child_process";
 import { globSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isWasmFresh, STAMP_DIR, writeWasmStamp } from "../../../scripts/lib/wasm-build-stamp.mjs";
+import { isWasmFresh, writeWasmStamp } from "../../../scripts/lib/wasm-build-stamp.mjs";
 
-export const WASM_SPEC = Object.freeze({
-  id: "shoreline",
-  inputs: [
-    "exes/dwi/Cargo.toml",
-    "exes/dwi/Cargo.lock",
-    "exes/dwi/shoreline-wasm",
-    "exes/dwi/shoreline",
-    "exes/dwi/shore",
-    "exes/dwi/pe-field",
-    "exes/dwi/slice-outliers",
-    "exes/dwi/ec-distortion",
-    "packages/shoreline/scripts/build-wasm.mjs",
-  ],
-  toolchain: "nightly-2025-11-15",
-  useRustup: true,
-  outputDirs: ["packages/shoreline/wasm"],
-  requiredOutputs: [
-    "packages/shoreline/wasm/threads/shoreline_wasm.js",
-    "packages/shoreline/wasm/threads/shoreline_wasm_bg.wasm",
-    "packages/shoreline/wasm/single/shoreline_wasm.js",
-    "packages/shoreline/wasm/single/shoreline_wasm_bg.wasm",
-  ],
-  stampPath: `${STAMP_DIR}/shoreline.json`,
-});
+export const WASM_SPEC = Object.freeze(
+  JSON.parse(readFileSync(new URL("../../../scripts/lib/wasm-specs.json", import.meta.url), "utf8")).shoreline,
+);
 
 function main() {
   const packageRoot = fileURLToPath(new URL("..", import.meta.url));
