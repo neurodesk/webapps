@@ -36,6 +36,7 @@ overrides:
   '@itk-wasm/dam>tar': 7.5.22
   'e2e>@modelcontextprotocol/server': '2.3.1'
   'freebrowse>@niivue/niivue': '1.0.0-rc.300'
+  'plist@<5.2.2': 5.2.2
 
 patchedDependencies:
   '@itk-wasm/dam@1.1.1': patches/@itk-wasm__dam@1.1.1.patch
