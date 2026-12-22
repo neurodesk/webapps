@@ -169,7 +169,7 @@ export async function checkInstallation({ cacheDir = defaultCacheDir(), threads 
 async function loadNifti(filePath) {
   const raw = await readFile(resolve(filePath));
   const bytes = raw.length >= 2 && raw[0] === 0x1f && raw[1] === 0x8b ? gunzipSync(raw) : raw;
-  return readVolume(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+  return readVolume(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
 }
 
 export async function runGlioModa({

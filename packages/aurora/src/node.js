@@ -6,7 +6,7 @@ import { availableParallelism, homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { gzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { claimOutputDir } from '@neurodesk/node-drivers/output-dir';
 import { readNiftiVolume } from '@neurodesk/webapp-components/file-io/nifti-volume';
 import packageJson from '../package.json' with { type: 'json' };
@@ -152,7 +152,13 @@ export async function runAurora({
 
   try {
     const rawBytes = await readFile(resolve(t1c));
-    const vol = readNiftiVolume(new Uint8Array(rawBytes.buffer, rawBytes.byteOffset, rawBytes.byteLength), basename(t1c));
+    const niftiBytes = rawBytes.length >= 2 && rawBytes[0] === 0x1f && rawBytes[1] === 0x8b
+      ? gunzipSync(rawBytes)
+      : rawBytes;
+    const vol = readNiftiVolume(
+      new Uint8Array(niftiBytes.buffer, niftiBytes.byteOffset, niftiBytes.byteLength),
+      basename(t1c),
+    );
     const model = modelById(DEFAULT_MODEL_ID);
     const modelPath = await ensureAsset(model, { cacheDir, offline, onProgress, signal });
 
