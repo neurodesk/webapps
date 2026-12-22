@@ -79,7 +79,7 @@
     "turbo": "^2.0.0",
     "typescript": "7.0.2",
     "yaml": "^2.8.1",
-    "zod": "4.6.5",
+    "zod": "4.6.6",
     "@neurodesk/code-quality": "workspace:*"
   }
 }
