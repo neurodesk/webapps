@@ -67,6 +67,7 @@ jobs:
       browser_apps_extra: ${{ steps.plan.outputs.browser_apps_extra }}
       has_browser_apps: ${{ steps.plan.outputs.has_browser_apps }}
       has_browser_apps_extra: ${{ steps.plan.outputs.has_browser_apps_extra }}
+      max_parallel: ${{ steps.plan.outputs.max_parallel }}
       gpu_apps: ${{ steps.plan.outputs.gpu_apps }}
       has_gpu_apps: ${{ steps.plan.outputs.has_gpu_apps }}
       all_apps: ${{ steps.plan.outputs.all_apps }}
@@ -221,6 +222,7 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
+      max-parallel: ${{ fromJSON(needs.app-plan.outputs.max_parallel).apps }}
       matrix: ${{ fromJSON(needs.app-plan.outputs.apps) }}
     steps: &app-tests-steps
       - uses: actions/checkout@v7
@@ -288,6 +290,7 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
+      max-parallel: ${{ fromJSON(needs.app-plan.outputs.max_parallel).apps_extra }}
       matrix: ${{ fromJSON(needs.app-plan.outputs.apps_extra) }}
     steps: *app-tests-steps
 
@@ -695,6 +698,7 @@ jobs:
     timeout-minutes: 160
     strategy:
       fail-fast: false
+      max-parallel: ${{ fromJSON(needs.app-plan.outputs.max_parallel).browser_apps }}
       matrix: ${{ fromJSON(needs.app-plan.outputs.browser_apps) }}
     steps: &browser-e2e-steps
       - uses: actions/checkout@v7
@@ -802,6 +806,7 @@ jobs:
     timeout-minutes: 160
     strategy:
       fail-fast: false
+      max-parallel: ${{ fromJSON(needs.app-plan.outputs.max_parallel).browser_apps_extra }}
       matrix: ${{ fromJSON(needs.app-plan.outputs.browser_apps_extra) }}
     steps: *browser-e2e-steps
 
