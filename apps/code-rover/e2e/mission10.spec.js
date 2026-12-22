@@ -151,8 +151,8 @@ test('teacher can review a flagged topic, save a private guide and preview a fol
     [semesterKey, previousSemester, term, prior],
   );
   await p.reload();
-  await lecturerTools(p);
-  await p.click('#teachReview');
+  await expect(p).toHaveURL(/teach=review&week=8/);
+  await expect(p.locator('#teachResults')).toBeVisible();
   await p.locator('#planner summary').filter({ hasText: 'Semester analytics and backup' }).click();
   const combined = readTerm(await download(p, '#exportTerm'));
   expect(combined.coop).toEqual({ ...term.coop, stationBits: 3, stars: 5 });
