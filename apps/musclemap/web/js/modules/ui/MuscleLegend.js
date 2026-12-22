@@ -21,14 +21,14 @@ export class MuscleLegend {
     container.innerHTML = '';
 
     if (detectedLabels.length === 0) {
-      container.innerHTML = '<div class="legend-empty">No muscles detected</div>';
+      container.innerHTML = '<div class="legend-empty">No structures detected</div>';
       container.classList.remove('hidden');
       return;
     }
 
     const header = document.createElement('div');
     header.className = 'legend-header';
-    header.textContent = `${detectedLabels.length} muscles detected`;
+    header.textContent = `${detectedLabels.length} structures detected`;
     container.appendChild(header);
 
     const list = document.createElement('div');

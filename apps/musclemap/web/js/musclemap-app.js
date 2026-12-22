@@ -81,7 +81,8 @@ class MuscleMapApp {
     this._metricsSourceId = null;
     this._detectedLabels = null;
     this._lastDetectedLabelIndices = [];
-    this._lastHadDixonImfInputs = false;
+    this._imfUserMode = null;
+    this._lastImfAvailability = { hasAnatomical: false, hasDixon: false };
     this._overlaySliderValue = 0.5;
     this._inputVisible = true;
     this._segmentationVisible = true;
@@ -131,6 +132,7 @@ class MuscleMapApp {
     this.dicomController = new MuscleMapDicomInput({
       updateOutput: (msg) => this.updateOutput(msg),
       onConversionComplete: (files) => {
+        this._imfUserMode = null;
         this.fileIOController.setFiles(files);
       }
     });
@@ -332,6 +334,7 @@ class MuscleMapApp {
       onLoad: async (example, { fetchFiles, assertCurrent }) => {
         const files = await fetchFiles();
         assertCurrent();
+        this._imfUserMode = null;
         this.fileIOController.clearFiles();
         this.fileIOController.addFiles(files);
         await this.inputReady;
@@ -348,7 +351,10 @@ class MuscleMapApp {
       fileInput.disabled = false;
     }
     // The page-wide drop replaces the inputs; "Load files…" adds to them.
-    fileInput?.addEventListener('nd-replace', () => this.fileIOController.clearFiles());
+    fileInput?.addEventListener('nd-replace', () => {
+      this._imfUserMode = null;
+      this.fileIOController.clearFiles();
+    });
 
     const runBtn = document.getElementById('runSegmentation');
     if (runBtn) runBtn.addEventListener('click', () => this.runSegmentation());
@@ -461,7 +467,15 @@ class MuscleMapApp {
       this.syncImfControls();
     }
     const imfModeSelect = document.getElementById('imfModeSelect');
-    if (imfModeSelect) imfModeSelect.addEventListener('change', () => this.syncImfControls());
+    if (imfModeSelect) {
+      imfModeSelect.addEventListener('change', () => {
+        this._imfUserMode = imfModeSelect.value || null;
+        this.syncImfControls();
+      });
+    }
+    for (const id of ['imfSourceSelect', 'imfFatSelect', 'imfWaterSelect']) {
+      document.getElementById(id)?.addEventListener('change', () => this.syncMetricsActionState());
+    }
 
     // Modal buttons
     const aboutBtn = document.getElementById('aboutButton');
@@ -635,9 +649,10 @@ class MuscleMapApp {
   }
 
   onFilesChanged() {
+    const entries = this.fileIOController.getEntries();
+    if (entries.length === 0) this._imfUserMode = null;
     this.syncImfControls();
     this.syncPostprocessingControls();
-    const entries = this.fileIOController.getEntries();
     // Keeps the page drop's Undo in step with removals.
     document.getElementById('fileInput')?.dispatchEvent(new CustomEvent('nd-files', { bubbles: true, detail: { files: entries.map(entry => entry.file) } }));
     void this.maskEditor.cancel();
@@ -702,7 +717,7 @@ class MuscleMapApp {
 
     if (runBtn) runBtn.disabled = busy || this.fileIOController.getSegmentEntries().length === 0;
     if (consolidateBtn) consolidateBtn.disabled = busy || consolidationSourceCount <= 1;
-    if (calculateMetricsBtn) calculateMetricsBtn.disabled = busy || !this.getSelectedMetricsSegmentationSource();
+    if (calculateMetricsBtn) calculateMetricsBtn.disabled = busy || !this.canCalculateMetrics();
     if (busy) {
       this.setStatusError(false);
       this.progress.begin(statusLabel);
@@ -863,10 +878,10 @@ class MuscleMapApp {
   }
 
   syncImfControls() {
-    const entries = this.fileIOController.getEntries();
-    const thresholdSources = entries.filter(entry => entry.role !== 'segmentation');
+    const thresholdSources = this.fileIOController.getEntriesByRole('anatomical');
     const fatEntries = this.fileIOController.getEntriesByRole('dixon_fat');
     const waterEntries = this.fileIOController.getEntriesByRole('dixon_water');
+    const hasAnatomical = thresholdSources.length > 0;
     const hasDixon = fatEntries.length > 0 && waterEntries.length > 0;
 
     const methodSelect = document.getElementById('imfMethodSelect');
@@ -880,38 +895,60 @@ class MuscleMapApp {
     const thresholdControls = document.getElementById('imfThresholdControls');
     const dixonControls = document.getElementById('imfDixonControls');
 
+    const availableModes = [];
+    if (hasAnatomical) availableModes.push({ value: 'threshold', label: 'T1/T2 SE thresholding' });
+    if (hasAnatomical && hasDixon) availableModes.push({ value: 'both', label: 'T1/T2 SE + Dixon fat/water' });
+    if (hasDixon) availableModes.push({ value: 'dixon', label: 'Dixon fat/water only' });
+    const availableValues = availableModes.map(item => item.value);
+    const defaultMode = hasAnatomical && hasDixon
+      ? 'both'
+      : hasDixon
+        ? 'dixon'
+        : hasAnatomical
+          ? 'threshold'
+          : '';
+
+    if (this._imfUserMode && !availableValues.includes(this._imfUserMode)) {
+      this._imfUserMode = null;
+    }
+
     if (modeSelect) {
       const currentMode = modeSelect.value;
-      const dixonBecameAvailable = hasDixon && !this._lastHadDixonImfInputs;
+      const availabilityChanged =
+        hasAnatomical !== this._lastImfAvailability.hasAnatomical ||
+        hasDixon !== this._lastImfAvailability.hasDixon;
       modeSelect.innerHTML = '';
-      modeSelect.appendChild(new Option('T1/T2 SE thresholding', 'threshold'));
-      if (hasDixon) {
-        modeSelect.appendChild(new Option('T1/T2 SE + Dixon fat/water', 'both'));
-        modeSelect.appendChild(new Option('Dixon fat/water only', 'dixon'));
-      }
-      if (hasDixon && currentMode === 'dixon') {
-        modeSelect.value = 'dixon';
-      } else if (hasDixon && (currentMode === 'both' || dixonBecameAvailable)) {
-        modeSelect.value = 'both';
+      if (availableModes.length === 0) {
+        modeSelect.appendChild(new Option('No anatomical or Dixon fat/water images', ''));
+        modeSelect.value = '';
       } else {
-        modeSelect.value = 'threshold';
+        for (const option of availableModes) {
+          modeSelect.appendChild(new Option(option.label, option.value));
+        }
+        if (this._imfUserMode && availableValues.includes(this._imfUserMode)) {
+          modeSelect.value = this._imfUserMode;
+        } else if (availabilityChanged || !availableValues.includes(currentMode)) {
+          modeSelect.value = defaultMode;
+        } else {
+          modeSelect.value = currentMode;
+        }
       }
-      modeSelect.disabled = !enabled;
+      modeSelect.disabled = !enabled || availableModes.length === 0;
     }
-    this._lastHadDixonImfInputs = hasDixon;
+    this._lastImfAvailability = { hasAnatomical, hasDixon };
 
-    const mode = modeSelect?.value || 'threshold';
-    const usesThreshold = mode !== 'dixon';
+    const mode = modeSelect?.value || '';
+    const usesThreshold = mode === 'threshold' || mode === 'both';
     const usesDixon = mode === 'dixon' || mode === 'both';
-    this.populateEntrySelect(sourceSelect, thresholdSources, 'No image available');
+    this.populateEntrySelect(sourceSelect, thresholdSources, 'No anatomical image available');
     this.populateEntrySelect(fatSelect, fatEntries, 'No Dixon fat image');
     this.populateEntrySelect(waterSelect, waterEntries, 'No Dixon water image');
 
     if (sourceSelect) sourceSelect.disabled = !enabled || !usesThreshold || thresholdSources.length === 0;
     if (methodSelect) methodSelect.disabled = !enabled || !usesThreshold;
     if (componentsSelect) componentsSelect.disabled = !enabled || !usesThreshold;
-    if (fatSelect) fatSelect.disabled = !enabled || !usesDixon;
-    if (waterSelect) waterSelect.disabled = !enabled || !usesDixon;
+    if (fatSelect) fatSelect.disabled = !enabled || !usesDixon || fatEntries.length === 0;
+    if (waterSelect) waterSelect.disabled = !enabled || !usesDixon || waterEntries.length === 0;
 
     sourceGroup?.classList.toggle('hidden', !usesThreshold);
     thresholdControls?.classList.toggle('hidden', !usesThreshold);
@@ -1032,10 +1069,19 @@ class MuscleMapApp {
     this.syncMetricsActionState();
   }
 
+  isWorkerBusy() {
+    return Boolean(this._activeWorkerTask) || this.inferenceExecutor.isRunning();
+  }
+
+  canCalculateMetrics() {
+    if (!this.getSelectedMetricsSegmentationSource()) return false;
+    return !this.getImfMetricConfig().error;
+  }
+
   syncMetricsActionState() {
     const button = document.getElementById('calculateMetrics');
     if (!button) return;
-    button.disabled = this.inferenceExecutor.isRunning() || !this.getSelectedMetricsSegmentationSource();
+    button.disabled = this.isWorkerBusy() || !this.canCalculateMetrics();
   }
 
   clearMetricsIfSourceChanged(sourceId) {
@@ -1152,6 +1198,7 @@ class MuscleMapApp {
     const imfConfig = this.getImfMetricConfig();
     if (imfConfig.error) {
       this.updateOutput(imfConfig.error);
+      if (throwOnError) throw new Error(imfConfig.error);
       return;
     }
 
@@ -1232,12 +1279,15 @@ class MuscleMapApp {
     const defaults = Config.INFERENCE_DEFAULTS.imfMetrics;
     if (!enabled) return { workerSettings: { enabled: false } };
 
-    const mode = document.getElementById('imfModeSelect')?.value || 'threshold';
-    const usesThreshold = mode !== 'dixon';
+    const mode = document.getElementById('imfModeSelect')?.value || '';
+    if (!['threshold', 'dixon', 'both'].includes(mode)) {
+      return { error: 'IMF metrics require an anatomical MRI/CT image or a Dixon fat and water image pair.' };
+    }
+
+    const usesThreshold = mode === 'threshold' || mode === 'both';
     const usesDixon = mode === 'dixon' || mode === 'both';
     const sourceEntry = usesThreshold
-      ? this.getEntryById(document.getElementById('imfSourceSelect')?.value) ||
-        this.fileIOController.getPrimaryImageEntry()
+      ? this.getEntryById(document.getElementById('imfSourceSelect')?.value)
       : null;
     const fatEntry = usesDixon
       ? this.getEntryById(document.getElementById('imfFatSelect')?.value)
@@ -1246,11 +1296,11 @@ class MuscleMapApp {
       ? this.getEntryById(document.getElementById('imfWaterSelect')?.value)
       : null;
 
-    if (usesThreshold && (!sourceEntry || sourceEntry.role === 'segmentation')) {
-      return { error: 'T1/T2 SE IMF metrics require one source image and a segmentation.' };
+    if (usesThreshold && (!sourceEntry || sourceEntry.role !== 'anatomical')) {
+      return { error: 'T1/T2 SE IMF metrics require an anatomical source image.' };
     }
-    if (usesDixon && (!fatEntry || !waterEntry)) {
-      return { error: 'Dixon IMF metrics require both a fat image and a water image.' };
+    if (usesDixon && (!fatEntry || fatEntry.role !== 'dixon_fat' || !waterEntry || waterEntry.role !== 'dixon_water')) {
+      return { error: 'Dixon IMF metrics require both a Dixon fat image and a Dixon water image.' };
     }
 
     return {
@@ -1725,6 +1775,7 @@ class MuscleMapApp {
   }
 
   clearFiles() {
+    this._imfUserMode = null;
     this.fileIOController.clearFiles();
     this.inputFile = null;
     this.clearResults();

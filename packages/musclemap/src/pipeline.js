@@ -384,6 +384,7 @@ function writeInverseLogitSlice({
 async function emitSegmentationOutput({
   outputLabels,
   numClasses,
+  labelSpace,
   imageData,
   origDims,
   origVoxelSize,
@@ -393,52 +394,41 @@ async function emitSegmentationOutput({
   calculateMetrics,
   normalizedImfSettings
 }) {
-  const labelCounts = new Int32Array(numClasses);
-  for (let index = 0; index < outputLabels.length; index++) {
-    const label = outputLabels[index];
-    if (label > 0 && label < numClasses) labelCounts[label]++;
-  }
-  const detectedIndices = [];
-  for (let label = 1; label < numClasses; label++) {
-    if (labelCounts[label] > 0) detectedIndices.push(label);
-  }
-  postLog(`Detected ${detectedIndices.length} muscles`);
+  const metricsBase = computeVolumetricMetrics(
+    outputLabels,
+    origDims,
+    origVoxelSize,
+    numClasses,
+    labelSpace
+  );
+  const { detectedIndices } = metricsBase;
+  postLog(`Detected ${detectedIndices.length} structures`);
   postDetectedLabels(detectedIndices);
 
   if (calculateMetrics || normalizedImfSettings.enabled) {
-    const voxelVolMm3 = origVoxelSize[0] * origVoxelSize[1] * origVoxelSize[2];
-    const labelVolumes = {};
-    let totalVolumeMl = 0;
-    for (const label of detectedIndices) {
-      const volumeMl = labelCounts[label] * voxelVolMm3 / 1000;
-      labelVolumes[label] = volumeMl;
-      totalVolumeMl += volumeMl;
-    }
-    const { labelSliceCounts, sliceAxis, nSlices } = countLabelSlices(
-      outputLabels,
-      detectedIndices,
-      origDims,
-      origVoxelSize
-    );
     const metrics = {
-      labelVolumes,
-      labelSliceCounts,
-      totalVolumeMl,
+      labelVolumes: metricsBase.labelVolumes,
+      labelSliceCounts: metricsBase.labelSliceCounts,
+      totalVolumeMl: metricsBase.totalVolumeMl,
+      muscleLabelIndices: metricsBase.muscleLabelIndices,
+      muscleRegionVolumeMl: metricsBase.muscleRegionVolumeMl,
       voxelSizeMm: origVoxelSize,
-      totalSlices: nSlices,
-      sliceAxis
+      totalSlices: metricsBase.nSlices,
+      sliceAxis: metricsBase.sliceAxis
     };
     if (normalizedImfSettings.enabled) {
       postProgress(0.985, 'Calculating IMF...');
       try {
-        metrics.imf = calculateImfMetrics(
+        const imfThreshold = calculateImfMetrics(
           imageData,
           outputLabels,
-          detectedIndices,
-          labelCounts,
-          voxelVolMm3,
+          metricsBase.muscleLabelIndices,
+          metricsBase.labelCounts,
+          metricsBase.voxelVolMm3,
           normalizedImfSettings
         );
+        metrics.imf = imfThreshold;
+        metrics.imfThreshold = imfThreshold;
       } catch (error) {
         postLog(`Warning: IMF metrics failed: ${error.message}`);
       }
@@ -464,7 +454,7 @@ async function emitSegmentationOutput({
   for (const label of outputLabels) {
     if (label > 0) foregroundVoxels++;
   }
-  postLog(`Output: ${foregroundVoxels} labeled voxels, ${detectedIndices.length} muscles`);
+  postLog(`Output: ${foregroundVoxels} labeled voxels, ${detectedIndices.length} structures`);
   postProgress(1.0, 'Complete');
   postComplete();
 }
@@ -534,11 +524,12 @@ function initializeCenters1D(values, components) {
 function runKMeans1D(values, components, maxIterations = 100) {
   const labels = new Uint8Array(values.length);
   const centers = initializeCenters1D(values, components);
+  let counts = new Int32Array(components);
 
   for (let iter = 0; iter < maxIterations; iter++) {
     let changed = 0;
     const sums = new Float64Array(components);
-    const counts = new Int32Array(components);
+    counts = new Int32Array(components);
 
     for (let i = 0; i < values.length; i++) {
       const value = values[i];
@@ -570,7 +561,7 @@ function runKMeans1D(values, components, maxIterations = 100) {
     if (changed === 0 || shift < 0.001) break;
   }
 
-  return { labels, centers };
+  return { labels, centers, counts };
 }
 
 function gaussianPdf1D(value, mean, variance, minVariance) {
@@ -614,10 +605,10 @@ function initializeGaussianMixture(values, components) {
 }
 
 function runGaussianMixture1D(values, components, maxIterations = 100) {
-  const labels = new Uint8Array(values.length);
   const { means, variances, weights, minVariance } = initializeGaussianMixture(values, components);
   const probabilities = new Float64Array(components);
   let previousLogLikelihood = -Infinity;
+  let lastNk = new Float64Array(components);
 
   for (let iter = 0; iter < maxIterations; iter++) {
     const nk = new Float64Array(components);
@@ -660,8 +651,13 @@ function runGaussianMixture1D(values, components, maxIterations = 100) {
       }
     }
 
+    lastNk = nk;
+
     for (let c = 0; c < components; c++) {
-      if (nk[c] <= 0) continue;
+      if (nk[c] <= 0) {
+        weights[c] = 0;
+        continue;
+      }
       means[c] = sums[c] / nk[c];
       variances[c] = Math.max(sumSquares[c] / nk[c] - means[c] * means[c], minVariance);
       weights[c] = nk[c] / values.length;
@@ -673,64 +669,127 @@ function runGaussianMixture1D(values, components, maxIterations = 100) {
     previousLogLikelihood = logLikelihood;
   }
 
-  for (let i = 0; i < values.length; i++) {
-    const value = values[i];
-    let bestCluster = 0;
-    let bestProbability = -Infinity;
-
-    for (let c = 0; c < components; c++) {
-      const probability = weights[c] * gaussianPdf1D(value, means[c], variances[c], minVariance);
-      if (probability > bestProbability) {
-        bestProbability = probability;
-        bestCluster = c;
-      }
-    }
-    labels[i] = bestCluster;
-  }
-
-  return { labels, centers: means };
+  return { means, variances, weights, nk: lastNk };
 }
 
-function calculateThresholdsFromClusters(values, labels, components) {
-  const counts = new Int32Array(components);
-  const sums = new Float64Array(components);
-  const mins = new Float64Array(components);
-  const maxs = new Float64Array(components);
-  mins.fill(Infinity);
-  maxs.fill(-Infinity);
+function gaussianLogScore(value, component) {
+  const diff = value - component.mean;
+  return Math.log(component.weight) - 0.5 * Math.log(component.variance) - (diff * diff) / (2 * component.variance);
+}
 
-  for (let i = 0; i < values.length; i++) {
-    const cluster = labels[i];
-    const value = values[i];
-    counts[cluster]++;
-    sums[cluster] += value;
-    if (value < mins[cluster]) mins[cluster] = value;
-    if (value > maxs[cluster]) maxs[cluster] = value;
+function findGaussianBoundary(left, right) {
+  const midpoint = 0.5 * (left.mean + right.mean);
+  const diffAt = (value) => gaussianLogScore(value, left) - gaussianLogScore(value, right);
+  const leftDiff = diffAt(left.mean);
+  const rightDiff = diffAt(right.mean);
+
+  if (!Number.isFinite(leftDiff) || !Number.isFinite(rightDiff) || !(leftDiff > 0 && rightDiff < 0)) {
+    return midpoint;
   }
 
-  for (let c = 0; c < components; c++) {
-    if (counts[c] === 0) return null;
+  let lo = left.mean;
+  let hi = right.mean;
+  for (let iter = 0; iter < 60; iter++) {
+    const mid = 0.5 * (lo + hi);
+    if (diffAt(mid) > 0) lo = mid;
+    else hi = mid;
   }
+  return 0.5 * (lo + hi);
+}
 
-  const sortedClusters = Array.from({ length: components }, (_, cluster) => ({
-    cluster,
-    mean: sums[cluster] / counts[cluster]
-  })).sort((a, b) => a.mean - b.mean);
-
+function snapBoundariesToObservedThresholds(values, boundaries, components) {
   if (components === 2) {
-    const muscleCluster = sortedClusters[0].cluster;
-    return {
-      muscleMax: maxs[muscleCluster],
-      fatMin: null
-    };
+    const [boundary] = boundaries;
+    if (!Number.isFinite(boundary)) return null;
+    let muscleMax = -Infinity;
+    let hasFat = false;
+    for (let i = 0; i < values.length; i++) {
+      const value = values[i];
+      if (value <= boundary) {
+        if (value > muscleMax) muscleMax = value;
+      } else {
+        hasFat = true;
+      }
+    }
+    if (!Number.isFinite(muscleMax) || !hasFat) return null;
+    return { muscleMax, fatMin: null };
   }
 
-  const muscleCluster = sortedClusters[0].cluster;
-  const fatCluster = sortedClusters[2].cluster;
-  return {
-    muscleMax: maxs[muscleCluster],
-    fatMin: mins[fatCluster]
-  };
+  const [lowerBoundary, upperBoundary] = boundaries;
+  if (!Number.isFinite(lowerBoundary) || !Number.isFinite(upperBoundary) || !(lowerBoundary < upperBoundary)) {
+    return null;
+  }
+
+  let muscleMax = -Infinity;
+  let fatMin = Infinity;
+  for (let i = 0; i < values.length; i++) {
+    const value = values[i];
+    if (value <= lowerBoundary && value > muscleMax) muscleMax = value;
+    if (value > upperBoundary && value < fatMin) fatMin = value;
+  }
+  if (!Number.isFinite(muscleMax) || !Number.isFinite(fatMin) || !(muscleMax < fatMin)) {
+    return null;
+  }
+
+  let hasUndefined = false;
+  for (let i = 0; i < values.length; i++) {
+    const value = values[i];
+    if (value > muscleMax && value < fatMin) {
+      hasUndefined = true;
+      break;
+    }
+  }
+  if (!hasUndefined) return null;
+
+  return { muscleMax, fatMin };
+}
+
+function deriveThresholdsFromKMeans(values, fit, components) {
+  const ordered = [];
+  for (let c = 0; c < components; c++) {
+    if (!(fit.counts[c] > 0) || !Number.isFinite(fit.centers[c])) return null;
+    ordered.push(fit.centers[c]);
+  }
+  ordered.sort((a, b) => a - b);
+
+  const boundaries = [];
+  for (let i = 0; i < components - 1; i++) {
+    if (!(ordered[i] < ordered[i + 1])) return null;
+    boundaries.push(0.5 * (ordered[i] + ordered[i + 1]));
+  }
+  return snapBoundariesToObservedThresholds(values, boundaries, components);
+}
+
+function deriveThresholdsFromGaussianMixture(values, fit, components) {
+  const ordered = [];
+  for (let c = 0; c < components; c++) {
+    const mean = fit.means[c];
+    const variance = fit.variances[c];
+    const weight = fit.weights[c];
+    const nk = fit.nk[c];
+    if (!(nk > 0) || !Number.isFinite(mean) || !(variance > 0) || !Number.isFinite(variance) ||
+        !(weight > 0) || !Number.isFinite(weight)) {
+      return null;
+    }
+    ordered.push({ mean, variance, weight });
+  }
+  ordered.sort((a, b) => a.mean - b.mean);
+
+  const boundaries = [];
+  for (let i = 0; i < components - 1; i++) {
+    if (!(ordered[i].mean < ordered[i + 1].mean)) return null;
+    boundaries.push(findGaussianBoundary(ordered[i], ordered[i + 1]));
+  }
+  return snapBoundariesToObservedThresholds(values, boundaries, components);
+}
+
+function hasAtLeastDistinctValues(values, minimumCount) {
+  const seen = new Set();
+  for (let i = 0; i < values.length; i++) {
+    seen.add(values[i]);
+    if (seen.size >= minimumCount) return true;
+  }
+  return false;
 }
 
 function calculateThresholdMetricValues(values, thresholds, components, voxelVolMl) {
@@ -754,38 +813,30 @@ function calculateThresholdMetricValues(values, thresholds, components, voxelVol
     };
   }
 
-  let musclePercentageVoxels = 0;
-  let undefinedPercentageVoxels = 0;
+  let muscleVoxels = 0;
+  let undefinedVoxels = 0;
   let fatVoxels = 0;
-  let muscleVolumeVoxels = 0;
-  let undefinedVolumeVoxels = 0;
 
   for (let i = 0; i < values.length; i++) {
     const value = values[i];
 
-    if (value < thresholds.muscleMax) {
-      musclePercentageVoxels++;
+    if (value <= thresholds.muscleMax) {
+      muscleVoxels++;
     } else if (value >= thresholds.fatMin) {
       fatVoxels++;
     } else {
-      undefinedPercentageVoxels++;
-    }
-
-    if (value <= thresholds.muscleMax) {
-      muscleVolumeVoxels++;
-    } else if (value > thresholds.muscleMax && value < thresholds.fatMin) {
-      undefinedVolumeVoxels++;
+      undefinedVoxels++;
     }
   }
 
   return {
-    musclePercentage: 100 * musclePercentageVoxels / totalVoxels,
+    musclePercentage: 100 * muscleVoxels / totalVoxels,
     fatPercentage: 100 * fatVoxels / totalVoxels,
     totalVolumeMl,
     fatVolumeMl: fatVoxels * voxelVolMl,
-    muscleVolumeMl: muscleVolumeVoxels * voxelVolMl,
-    undefinedPercentage: 100 * undefinedPercentageVoxels / totalVoxels,
-    undefinedVolumeMl: undefinedVolumeVoxels * voxelVolMl
+    muscleVolumeMl: muscleVoxels * voxelVolMl,
+    undefinedPercentage: 100 * undefinedVoxels / totalVoxels,
+    undefinedVolumeMl: undefinedVoxels * voxelVolMl
   };
 }
 
@@ -853,15 +904,17 @@ function calculateImfMetrics(sourceData, outputLabels, detectedIndices, labelCou
 
   for (const label of detectedIndices) {
     const values = valuesByLabel[label];
-    if (!values || values.length < settings.components) {
+    if (!values || values.length < settings.components || !hasAtLeastDistinctValues(values, settings.components)) {
       result.skippedLabels.push(label);
       continue;
     }
 
-    const clustering = settings.method === 'gmm'
+    const fit = settings.method === 'gmm'
       ? runGaussianMixture1D(values, settings.components)
       : runKMeans1D(values, settings.components);
-    const thresholds = calculateThresholdsFromClusters(values, clustering.labels, settings.components);
+    const thresholds = settings.method === 'gmm'
+      ? deriveThresholdsFromGaussianMixture(values, fit, settings.components)
+      : deriveThresholdsFromKMeans(values, fit, settings.components);
     if (!thresholds) {
       result.skippedLabels.push(label);
       continue;
@@ -1047,7 +1100,13 @@ function countLabelSlices(outputLabels, detectedIndices, dims, voxelSize) {
   return { labelSliceCounts, sliceAxis, nSlices };
 }
 
-function computeVolumetricMetrics(outputLabels, origDims, origVoxelSize, numClasses) {
+function isMuscleLabel(labelSpace, index) {
+  const entry = labelSpace?.labels?.[index];
+  if (entry && typeof entry.isMuscle === 'boolean') return entry.isMuscle;
+  return index > 0;
+}
+
+function computeVolumetricMetrics(outputLabels, origDims, origVoxelSize, numClasses, labelSpace = null) {
   const classCount = numClasses || 256;
   const labelCounts = new Int32Array(classCount);
   for (let i = 0; i < outputLabels.length; i++) {
@@ -1057,18 +1116,24 @@ function computeVolumetricMetrics(outputLabels, origDims, origVoxelSize, numClas
   }
 
   const detectedIndices = [];
+  const muscleLabelIndices = [];
   for (let i = 1; i < classCount; i++) {
-    if (labelCounts[i] > 0) detectedIndices.push(i);
+    if (labelCounts[i] > 0) {
+      detectedIndices.push(i);
+      if (isMuscleLabel(labelSpace, i)) muscleLabelIndices.push(i);
+    }
   }
 
   const voxelVolMm3 = origVoxelSize[0] * origVoxelSize[1] * origVoxelSize[2];
   const labelVolumes = {};
   let totalVolumeMl = 0;
+  let muscleRegionVolumeMl = 0;
 
   for (const idx of detectedIndices) {
     const volMl = labelCounts[idx] * voxelVolMm3 / 1000;
     labelVolumes[idx] = volMl;
     totalVolumeMl += volMl;
+    if (isMuscleLabel(labelSpace, idx)) muscleRegionVolumeMl += volMl;
   }
 
   const { labelSliceCounts, sliceAxis, nSlices } = countLabelSlices(
@@ -1081,12 +1146,14 @@ function computeVolumetricMetrics(outputLabels, origDims, origVoxelSize, numClas
   return {
     labelCounts,
     detectedIndices,
+    muscleLabelIndices,
     voxelVolMm3,
     labelVolumes,
     labelSliceCounts,
     sliceAxis,
     nSlices,
-    totalVolumeMl
+    totalVolumeMl,
+    muscleRegionVolumeMl
   };
 }
 
@@ -1177,10 +1244,11 @@ async function runMetricExtraction(config) {
     outputLabels,
     firstSegmentation.dims,
     firstSegmentation.voxelSize,
-    labelSpace.classCount
+    labelSpace.classCount,
+    labelSpace
   );
 
-  postLog(`Detected ${metricsBase.detectedIndices.length} muscles`);
+  postLog(`Detected ${metricsBase.detectedIndices.length} structures`);
   postDetectedLabels(metricsBase.detectedIndices);
 
   let imfThreshold = null;
@@ -1199,12 +1267,12 @@ async function runMetricExtraction(config) {
       imfThreshold = calculateImfMetrics(
         source.imageData,
         outputLabels,
-        metricsBase.detectedIndices,
+        metricsBase.muscleLabelIndices,
         metricsBase.labelCounts,
         metricsBase.voxelVolMm3,
         imfSettings
       );
-      postLog(`Threshold IMF metrics complete for ${metricsBase.detectedIndices.length - imfThreshold.skippedLabels.length}/${metricsBase.detectedIndices.length} labels`);
+      postLog(`Threshold IMF metrics complete for ${metricsBase.muscleLabelIndices.length - imfThreshold.skippedLabels.length}/${metricsBase.muscleLabelIndices.length} muscle regions`);
     }
     if (imfUsesDixon(imfSettings)) {
       if (!dixonFatData || !dixonWaterData) {
@@ -1220,11 +1288,11 @@ async function runMetricExtraction(config) {
         fat.imageData,
         water.imageData,
         outputLabels,
-        metricsBase.detectedIndices,
+        metricsBase.muscleLabelIndices,
         metricsBase.labelCounts,
         metricsBase.voxelVolMm3
       );
-      postLog(`Dixon fat metrics complete for ${metricsBase.detectedIndices.length - imfDixon.skippedLabels.length}/${metricsBase.detectedIndices.length} labels`);
+      postLog(`Dixon fat metrics complete for ${metricsBase.muscleLabelIndices.length - imfDixon.skippedLabels.length}/${metricsBase.muscleLabelIndices.length} muscle regions`);
     }
   }
 
@@ -1232,6 +1300,8 @@ async function runMetricExtraction(config) {
     labelVolumes: metricsBase.labelVolumes,
     labelSliceCounts: metricsBase.labelSliceCounts,
     totalVolumeMl: metricsBase.totalVolumeMl,
+    muscleLabelIndices: metricsBase.muscleLabelIndices,
+    muscleRegionVolumeMl: metricsBase.muscleRegionVolumeMl,
     voxelSizeMm: firstSegmentation.voxelSize,
     totalSlices: metricsBase.nSlices,
     sliceAxis: metricsBase.sliceAxis
@@ -1293,7 +1363,7 @@ async function runConsolidationOnly(config) {
   postProgress(0.45, 'Consolidating segmentations...');
   const outputLabels = consolidateLabelVolumes(labelVolumes);
   const detectedIndices = detectLabelIndices(outputLabels, labelSpace.classCount);
-  postLog(`Detected ${detectedIndices.length} muscles in consolidated segmentation`);
+  postLog(`Detected ${detectedIndices.length} structures in consolidated segmentation`);
   postDetectedLabels(detectedIndices);
 
   const outputNifti = createOutputNifti(
@@ -1464,6 +1534,7 @@ async function runInference(config) {
   await emitSegmentationOutput({
     outputLabels: cleanedLabels,
     numClasses: NUM_CLASSES,
+    labelSpace: model.labelSpace,
     imageData,
     origDims,
     origVoxelSize,

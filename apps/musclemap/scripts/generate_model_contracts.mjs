@@ -16,6 +16,22 @@ const packagePath = join(appDir, 'package.json');
 
 const checkOnly = process.argv.includes('--check');
 
+const NON_MUSCLE_ANATOMIES = new Set([
+  'ilium',
+  'sacrum',
+  'femur',
+  'patella',
+  'tibia',
+  'fibula',
+  'radius',
+  'ulna',
+  'pelvic girdle'
+]);
+
+function isMuscleAnatomy(anatomy) {
+  return !NON_MUSCLE_ANATOMIES.has(String(anatomy || '').trim().toLowerCase());
+}
+
 function fail(message) {
   throw new Error(`MuscleMap model contract: ${message}`);
 }
@@ -107,7 +123,7 @@ async function loadModel(releaseModel, release) {
 
   const config = JSON.parse(bytes.toString('utf8'));
   const labels = [
-    { index: 0, value: 0, region: '', anatomy: 'background', side: 'none', name: 'Background', color: [0, 0, 0, 0] },
+    { index: 0, value: 0, region: '', anatomy: 'background', side: 'none', name: 'Background', isMuscle: false, color: [0, 0, 0, 0] },
     ...config.labels.map((label, offset) => ({
       index: offset + 1,
       value: label.value,
@@ -115,6 +131,7 @@ async function loadModel(releaseModel, release) {
       anatomy: label.anatomy,
       side: label.side || 'none',
       name: labelName(label),
+      isMuscle: isMuscleAnatomy(label.anatomy),
       color: null
     }))
   ];

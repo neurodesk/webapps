@@ -34,12 +34,17 @@ export class MuscleMapMetricsPanel {
     const header = document.createElement('div');
     header.className = 'metrics-header';
 
-    const muscleCount = detectedLabels.length;
-    const totalVol = metrics.totalVolumeMl;
+    const muscleLabels = Array.isArray(metrics.muscleLabelIndices)
+      ? metrics.muscleLabelIndices
+      : detectedLabels.filter(label => label.isMuscle !== false).map(label => label.index);
+    const muscleCount = muscleLabels.length;
+    const muscleVol = Number.isFinite(metrics.muscleRegionVolumeMl)
+      ? metrics.muscleRegionVolumeMl
+      : muscleLabels.reduce((sum, index) => sum + (metrics.labelVolumes?.[index] || 0), 0);
     const vs = metrics.voxelSizeMm;
 
     header.appendChild(this._createStat(muscleCount, 'Muscles'));
-    header.appendChild(this._createStat(totalVol.toFixed(1), 'Total ml'));
+    header.appendChild(this._createStat(muscleVol.toFixed(1), 'Muscle regions ml'));
     header.appendChild(this._createStat(
       `${vs[0].toFixed(1)} x ${vs[1].toFixed(1)} x ${vs[2].toFixed(1)}`,
       'Voxel mm'

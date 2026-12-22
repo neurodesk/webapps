@@ -17,7 +17,7 @@ Open the URL printed by the development server. The setup command vendors ONNX R
 ## Use the app
 
 1. Add a NIfTI image, a segmentation NIfTI, or a DICOM series.
-2. Assign each input its role. Anatomical segmentation accepts MRI or CT; Dixon inputs support fat metrics.
+2. Assign each input its role. Anatomical MRI or CT inputs support segmentation, T1/T2 spin-echo MRI supports IMF thresholding, and Dixon fat and water pairs support Dixon fat fraction metrics. Non-muscle bone labels keep their segmentation volumes in the legend and CSV while IMF totals summarize skeletal muscle regions only.
 3. Select an official model and run segmentation, or calculate metrics directly from an uploaded label map.
 4. Inspect the class-index display overlay and statistics.
 5. Optionally correct a segmentation with Edit, which paints its class-index labels in the viewer. Apply replaces the result; it is then labelled `(edited)`. Metrics already shown stay as computed; Calculate Metrics again reads the edited labels.
