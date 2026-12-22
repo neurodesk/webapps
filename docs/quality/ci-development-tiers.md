@@ -5,7 +5,8 @@ fast quality checks (`correctness`, `unused-code` and `dependencies`, deferring 
 `mutation` until ready), shared package tests (`package-tests`, which runs in parallel
 with `workspace-contracts` and skips doc/changeset/easter-egg-only drafts), the homepage
 easter egg unless every changed path lies in a tree it cannot read, and app unit and build
-tests (`app-tests`) for directly edited `apps/<id>/` files and `models/<id>.manifest.json`.
+tests (`app-tests`) for directly edited `apps/<id>/` files and `models/*.manifest.json`
+attributed to the app (by filename or top-level `app` field).
 If the diff cannot be determined, the app planner keeps its conservative full
 selection. Changes confined to shared packages receive package tests during
 development; their downstream applications run when the PR is ready. Changes confined

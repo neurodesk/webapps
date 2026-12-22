@@ -8,7 +8,7 @@ import { dirname, join, relative as relativePath, resolve as resolvePath } from 
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { parse, stringify } from 'yaml';
-import { AUTOMATION_CATALOG_READERS, changedManifests, changedPathsFromGit, CI_JOB_SCOPES, CLASSIFIED_ENTRY_FIELDS, createAppPlan, e2eTestDataImpact, EASTER_EGG_INPUTS, EASTER_EGG_JOB, EASTER_EGG_OUTPUT, EASTER_EGG_PACKAGES, easterEggCannotRead, HANDOFF_CATALOG_READERS, WORKSPACE_MANIFESTS, INDEPENDENT_ROOT_DEV_DEPENDENCIES, packageTestsCanSkipOnDraft, RUNTIME_MANIFEST_READERS, UnreadableDiffError, SITE_DATA_KEYS, SITE_KEY_READERS, SITE_ONLY_FILES, SITE_ROOT_LICENSE_FILES, SITE_THEME_CONSUMERS, SITE_THEME_FILES, workspaceConfigImpact } from '../scripts/lib/app-plan.mjs';
+import { AUTOMATION_CATALOG_READERS, changedManifests, changedPathsFromGit, CI_JOB_SCOPES, CLASSIFIED_ENTRY_FIELDS, createAppPlan, e2eTestDataImpact, EASTER_EGG_INPUTS, EASTER_EGG_JOB, EASTER_EGG_OUTPUT, EASTER_EGG_PACKAGES, easterEggCannotRead, HANDOFF_CATALOG_READERS, modelManifestImpact, WORKSPACE_MANIFESTS, INDEPENDENT_ROOT_DEV_DEPENDENCIES, packageTestsCanSkipOnDraft, RUNTIME_MANIFEST_READERS, UnreadableDiffError, SITE_DATA_KEYS, SITE_KEY_READERS, SITE_ONLY_FILES, SITE_ROOT_LICENSE_FILES, SITE_THEME_CONSUMERS, SITE_THEME_FILES, workspaceConfigImpact } from '../scripts/lib/app-plan.mjs';
 import { siteCheckApps, smokeApps } from '../scripts/lib/smoke-apps.mjs';
 import { loadAppInformation } from '../scripts/lib/app-information.mjs';
 import { hostedThemeOptions } from '../scripts/lib/catalog-sites.mjs';
@@ -142,7 +142,76 @@ test('the shared component package selects every app', async () => {
 
 test('an app model manifest selects only that app', async () => {
   const registry = await loadAppsRegistry();
+  const appIds = new Set(registry.apps.map((app) => app.id));
   assert.deepEqual(createAppPlan(registry, ['models/vesselboost.manifest.json']).selected.map((app) => app.id), ['vesselboost']);
+
+  // Auxiliary manifests (such as models/sdc-synb0.manifest.json and
+  // models/syncro-tutorials.manifest.json) attribute via their `app` field at
+  // base and/or head, run @heavy browser tests and draft unit tests, and fail
+  // closed when unreadable, invalid, unregistered, or missing contents.
+  const addedSynb0 = new Map([['models/sdc-synb0.manifest.json', { before: null, after: JSON.stringify({ schema_version: 1, app: 'sdc', assets: [] }) }]]);
+  const synb0Ready = createAppPlan(registry, ['models/sdc-synb0.manifest.json'], await graph, addedSynb0);
+  assert.deepEqual(synb0Ready.selected.map((app) => app.id), ['sdc']);
+  assert.equal(synb0Ready.allApps, false);
+  assert.equal(synb0Ready.siteCode, false);
+  assert.equal(synb0Ready.browserApps.include.every((row) => row.app === 'sdc' && row.heavy_tests === true), true);
+  const synb0Draft = createAppPlan(registry, ['models/sdc-synb0.manifest.json'], await graph, addedSynb0, { draft: true });
+  assert.deepEqual(synb0Draft.selected.map((app) => app.id), ['sdc']);
+
+  const moved = new Map([['models/syncro-tutorials.manifest.json', { before: JSON.stringify({ app: 'syncro' }), after: JSON.stringify({ app: 'sdc' }) }]]);
+  assert.deepEqual(createAppPlan(registry, ['models/syncro-tutorials.manifest.json'], await graph, moved).selected.map((app) => app.id).sort(), ['sdc', 'syncro']);
+
+  const deleted = new Map([['models/syncro-tutorials.manifest.json', { before: JSON.stringify({ app: 'syncro' }), after: null }]]);
+  assert.deepEqual(createAppPlan(registry, ['models/syncro-tutorials.manifest.json'], await graph, deleted).selected.map((app) => app.id), ['syncro']);
+
+  assert.equal(createAppPlan(registry, ['models/sdc-synb0.manifest.json'], await graph).allApps, true, 'missing contents fail closed');
+  for (const bad of [
+    { unreadable: true },
+    { before: null, after: null },
+    { before: null, after: '{' },
+    { before: null, after: '[]' },
+    { before: null, after: JSON.stringify({ app: 'not-a-real-app' }) },
+  ]) {
+    assert.ok(modelManifestImpact('models/sdc-synb0.manifest.json', bad, appIds).shared);
+    assert.equal(createAppPlan(registry, ['models/sdc-synb0.manifest.json'], await graph, new Map([['models/sdc-synb0.manifest.json', bad]])).allApps, true);
+  }
+  assert.ok(modelManifestImpact('models/sdc.manifest.json', { before: null, after: '{' }, appIds).shared, 'malformed primary manifest fails closed');
+});
+
+test('changedManifests loads added, modified, deleted, and unreadable model manifests from git', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'neurodesk-model-manifests-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=planner', '-c', 'user.email=planner@example.org', ...args], { cwd: root, encoding: 'utf8' }).trim();
+  git('init', '--quiet');
+  await mkdir(join(root, 'models'), { recursive: true });
+  await writeFile(join(root, 'models/syncro-tutorials.manifest.json'), JSON.stringify({ app: 'syncro', assets: [] }));
+  await writeFile(join(root, 'models/sdc-old.manifest.json'), JSON.stringify({ app: 'sdc', assets: [] }));
+  git('add', '.');
+  git('commit', '--quiet', '-m', 'base');
+  const base = git('rev-parse', 'HEAD');
+  await writeFile(join(root, 'models/syncro-tutorials.manifest.json'), JSON.stringify({ app: 'syncro', assets: [1] }));
+  await writeFile(join(root, 'models/sdc-synb0.manifest.json'), JSON.stringify({ app: 'sdc', assets: [] }));
+  await rm(join(root, 'models/sdc-old.manifest.json'));
+  git('add', '-A');
+  git('commit', '--quiet', '-m', 'head');
+  const loaded = changedManifests({
+    base,
+    head: 'HEAD',
+    cwd: root,
+    changedPaths: ['models/syncro-tutorials.manifest.json', 'models/sdc-synb0.manifest.json', 'models/sdc-old.manifest.json'],
+  });
+  assert.equal(loaded.get('models/sdc-synb0.manifest.json').before, null);
+  assert.equal(JSON.parse(loaded.get('models/sdc-synb0.manifest.json').after).app, 'sdc');
+  assert.equal(JSON.parse(loaded.get('models/sdc-old.manifest.json').before).app, 'sdc');
+  assert.equal(loaded.get('models/sdc-old.manifest.json').after, null);
+  assert.equal(JSON.parse(loaded.get('models/syncro-tutorials.manifest.json').after).assets.length, 1);
+  const unreadable = changedManifests({
+    base: '0000000000000000000000000000000000000001',
+    head: 'HEAD',
+    cwd: root,
+    changedPaths: ['models/sdc-synb0.manifest.json'],
+  });
+  assert.deepEqual(unreadable.get('models/sdc-synb0.manifest.json'), { unreadable: true });
 });
 
 test('contract tests, tooling, docs and other workflows select no apps and no site build', async () => {
@@ -172,6 +241,8 @@ test('contract tests, tooling, docs and other workflows select no apps and no si
     'eslint.config.js',
     'config/dependency-baseline.json',
     'config/unused-code-baseline.json',
+    'models/README.md',
+    'models/syncro-tutorials.README.md',
     'templates/app-template/index.html',
   ], await graph);
   assert.deepEqual(plan.selected, []);
@@ -1375,7 +1446,7 @@ test('a draft pull request skips package-tests only when every changed path lies
   const registry = await loadAppsRegistry();
   const workspace = await graph;
   const pkgs = (paths, options) => createAppPlan(registry, paths, workspace, new Map(), options).packageTests;
-  for (const path of ['docs/quality/ci-development-tiers.md', '.changeset/brave-owls.md', 'README.md', 'AGENTS.md', 'apps/elastix/AGENTS.md', 'packages/components/src/webmcp/AGENTS.md', 'exes/AGENTS.md', 'site/easter-eggs/vessel-surfer/src/main.js']) {
+  for (const path of ['docs/quality/ci-development-tiers.md', '.changeset/brave-owls.md', 'README.md', 'AGENTS.md', 'models/README.md', 'models/syncro-tutorials.README.md', 'apps/elastix/AGENTS.md', 'packages/components/src/webmcp/AGENTS.md', 'exes/AGENTS.md', 'site/easter-eggs/vessel-surfer/src/main.js']) {
     assert.equal(packageTestsCanSkipOnDraft(path), true, path);
     assert.deepEqual(pkgs([path], { draft: true }), [], path);
   }

@@ -62,6 +62,20 @@ test('transitive lock deletions and model hashes affect readers, unknown pin own
   assert.ok(offlineImpact(OFFLINE_LOCK, diff(stale, modifiedOrphan), graph, registry).shared);
   const digestOrphan = { ...old, assets: { ...old.assets, orphan: { sha256: digest, bytes: 10, kind: 'model', dependencies: [] } } };
   assert.deepEqual(offlineImpact(OFFLINE_LOCK, diff(digestOrphan, old), graph, registry).owners, new Set(['syncro']));
+
+  // Auxiliary manifests (models/sdc-synb0.manifest.json, models/syncro-tutorials.manifest.json)
+  // are indexed by their `app` field for both offline ownership and e2e data cache keys.
+  const synb0Digest = JSON.parse(read('models/sdc-synb0.manifest.json')).assets[0].sha256;
+  const synb0Orphan = { ...old, assets: { ...old.assets, synb0: { sha256: synb0Digest, bytes: 10, kind: 'model', dependencies: [] } } };
+  assert.deepEqual(offlineImpact(OFFLINE_LOCK, diff(synb0Orphan, old), graph, registry).owners, new Set(['sdc']));
+  const tutorialDigest = JSON.parse(read('models/syncro-tutorials.manifest.json')).assets[0].sha256;
+  const tutorialOrphan = { ...old, assets: { ...old.assets, tutorial: { sha256: tutorialDigest, bytes: 10, kind: 'example', dependencies: [] } } };
+  assert.deepEqual(offlineImpact(OFFLINE_LOCK, diff(tutorialOrphan, old), graph, registry).owners, new Set(['syncro']));
+  const lock = JSON.parse(read(OFFLINE_LOCK));
+  const synb0Url = JSON.parse(read('models/sdc-synb0.manifest.json')).base_url + JSON.parse(read('models/sdc-synb0.manifest.json')).assets[0].filename;
+  const mutated = structuredClone(lock);
+  mutated.assets[synb0Url].sha256 = '0'.repeat(64);
+  assert.notEqual(dataKey(repoRoot, 'sdc', lock), dataKey(repoRoot, 'sdc', mutated));
 });
 
 test('the NODDI slab reaches HMC but leaves BISON and LST-AI jobs and caches alone', () => {

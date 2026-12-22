@@ -29,6 +29,7 @@ const INDEPENDENT_CHECK_PATHS = [
   INDEPENDENT_CONFIG,
   /^config\/dependency-/,
   /^config\/unused-code-baseline\.json$/,
+  /^models\/.*\.md$/,
   /^templates\//,
 ];
 // Lint and quality tooling run in workspace-contracts or quality.yml rather
@@ -716,6 +717,46 @@ export function e2eTestDataImpact({ before, after }) {
   return { changed: ids.filter((id) => old.provisioners.get(id) !== now.provisioners.get(id)) };
 }
 
+// The registered apps a models/<name>.manifest.json change belongs to, or why
+// it cannot be attributed safely. A manifest named after a registered app
+// (models/<id>.manifest.json) always owns that app; auxiliary manifests such
+// as models/sdc-synb0.manifest.json or models/syncro-tutorials.manifest.json
+// declare their owner in their top-level `app` field at base and/or head.
+// Invalid JSON, missing or unregistered `app` values, or unreadable manifests
+// fall back to the full catalog.
+export function modelManifestImpact(path, manifest, appIds) {
+  const stem = path.match(MODEL_MANIFEST)?.[1];
+  if (!stem) return { shared: 'it is not a model manifest path' };
+  const owners = new Set();
+  if (appIds.has(stem)) owners.add(stem);
+  if (!manifest) {
+    return owners.size
+      ? { apps: [...owners] }
+      : { shared: 'its owning app is unavailable without manifest contents' };
+  }
+  if (manifest.unreadable) {
+    return { shared: 'its base or head manifest could not be read' };
+  }
+  const sides = [manifest.before, manifest.after].filter((text) => text !== null && text !== undefined);
+  if (!sides.length) return { shared: 'neither base nor head manifest is present' };
+  for (const text of sides) {
+    let parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch (error) {
+      return { shared: `it does not parse (${error.message.split('\n')[0]})` };
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { shared: 'it is not a JSON object' };
+    }
+    if (typeof parsed.app !== 'string' || !appIds.has(parsed.app)) {
+      return { shared: `its app field (${JSON.stringify(parsed.app)}) is not a registered app` };
+    }
+    owners.add(parsed.app);
+  }
+  return { apps: [...owners] };
+}
+
 // The workspace graph nodes a changed file belongs to. A package's tests
 // reach only those that read them and a document only those that read that
 // file; any other file reaches its package's users and, if a root file names
@@ -830,6 +871,7 @@ export function selectAffectedApps(registry, changedPaths = [], graph = null, ma
   const site = graph && reachableFrom(graph, SITE);
   const appReasons = new Map();
   const editedApps = new Set();
+  const directModelApps = new Set();
   const siteReasons = [];
   const bookkeeping = [];
   let fallback = null;
@@ -891,7 +933,7 @@ export function selectAffectedApps(registry, changedPaths = [], graph = null, ma
       }
       continue;
     }
-    const appId = path.match(/^apps\/([^/]+)\//)?.[1] ?? path.match(MODEL_MANIFEST)?.[1];
+    const appId = path.match(/^apps\/([^/]+)\//)?.[1];
     if (appIds.has(appId)) {
       select(appId, path);
       for (const reader of graph?.appReaders?.(path) ?? []) {
@@ -899,6 +941,19 @@ export function selectAffectedApps(registry, changedPaths = [], graph = null, ma
       }
       if (graph && AUTOMATION_CONTRACT.test(path)) {
         for (const reader of AUTOMATION_CATALOG_READERS) selectReaching(reader, `${path}: ${reader} generates tools from every app's contract`);
+      }
+      continue;
+    }
+    if (MODEL_MANIFEST.test(path)) {
+      const impact = modelManifestImpact(path, manifests.get(path), appIds);
+      if (impact.shared) {
+        shared(`${path}: ${impact.shared}`);
+        continue;
+      }
+      for (const owner of impact.apps) {
+        select(owner, path);
+        editedApps.add(owner);
+        directModelApps.add(owner);
       }
       continue;
     }
@@ -1143,7 +1198,7 @@ export function selectAffectedApps(registry, changedPaths = [], graph = null, ma
     shared(graph ? `${path}: no rule classifies it` : `${path}: there is no workspace graph to find its users`);
   }
 
-  if (fallback) return { ...everything(fallback), editedApps, bookkeeping };
+  if (fallback) return { ...everything(fallback), editedApps, directModelApps, bookkeeping };
   for (const [id, jobs] of carried) {
     if (appIds.has(id)) select(id, `failed in the base run (${jobs.join(', ')})`);
   }
@@ -1152,6 +1207,7 @@ export function selectAffectedApps(registry, changedPaths = [], graph = null, ma
   return {
     apps,
     editedApps,
+    directModelApps,
     site: siteReasons.length > 0,
     siteCode,
     reasons: { fallback: null, apps: Object.fromEntries(apps.map((app) => [app.id, appReasons.get(app.id)])), site: siteReasons },
@@ -1220,7 +1276,7 @@ export function selectEasterEgg(changedPaths) {
 // packages/*/test/* checks cross-contract parity against app files (models.json,
 // automation.json, fixtures). Ready pull requests, pushes and nightlies always
 // run `package-tests`.
-const PACKAGE_TEST_DRAFT_SKIP_TREE = /^(?:docs|\.changeset|site\/easter-eggs)\/|^(?:[^/]+\.md)$/;
+const PACKAGE_TEST_DRAFT_SKIP_TREE = /^(?:docs|\.changeset|site\/easter-eggs)\/|^(?:[^/]+\.md)$|^models\/.*\.md$/;
 export function packageTestsCanSkipOnDraft(path) {
   if (WORKSPACE_MANIFESTS.includes(path.slice(path.lastIndexOf('/') + 1))) return false;
   return PACKAGE_TEST_DRAFT_SKIP_TREE.test(path) || AGENT_DOC.test(path);
@@ -1278,7 +1334,7 @@ export function createAppPlan(registry, changedPaths = [], graph = null, manifes
   // Drafts give fast feedback on app edits. Ready PRs always use the complete
   // dependency plan, including shared-code changes, at their current head.
   const selected = draft && changedPaths.length
-    ? affected.apps.filter((app) => changedPaths.some((path) => (!APP_AGENT_DOC.test(path) && path.startsWith(`apps/${app.id}/`)) || path === `models/${app.id}.manifest.json`))
+    ? affected.apps.filter((app) => affected.directModelApps?.has(app.id) || changedPaths.some((path) => (!APP_AGENT_DOC.test(path) && path.startsWith(`apps/${app.id}/`)) || path === `models/${app.id}.manifest.json`))
     : affected.apps;
   const { site, reasons } = affected;
   const releasable = selected.filter((app) => app.ci.release);
@@ -1357,7 +1413,7 @@ const MANIFEST = /^(?:(?:packages|apps|exes)\/[^/]+\/)?package\.json$|^registry\
 // when base/head cannot be verified so removed ambient declarations fail closed).
 export function changedManifests({ base, head = 'HEAD', cwd, changedPaths }) {
   const manifests = new Map();
-  const paths = new Set(changedPaths.filter((path) => MANIFEST.test(path) || SHARED_DECLARATION.test(path) || EMBEDDED_VERSION_FILES.has(path)));
+  const paths = new Set(changedPaths.filter((path) => MANIFEST.test(path) || MODEL_MANIFEST.test(path) || SHARED_DECLARATION.test(path) || EMBEDDED_VERSION_FILES.has(path)));
   if (changedPaths.includes('package.json') || changedPaths.includes(WORKSPACE_CONFIG)) paths.add(LOCKFILE);
   if (!paths.size) return manifests;
   const show = (args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 256 * 1024 * 1024 });
@@ -1374,7 +1430,7 @@ export function changedManifests({ base, head = 'HEAD', cwd, changedPaths }) {
     mergeBase = show(['merge-base', base, head]).trim();
   } catch {
     for (const path of paths) {
-      if (SHARED_DECLARATION.test(path)) manifests.set(path, { unreadable: true });
+      if (SHARED_DECLARATION.test(path) || MODEL_MANIFEST.test(path)) manifests.set(path, { unreadable: true });
     }
     return manifests;
   }
@@ -1387,7 +1443,7 @@ export function changedManifests({ base, head = 'HEAD', cwd, changedPaths }) {
       }
       continue;
     }
-    if (SHARED_DECLARATION.test(path)) {
+    if (SHARED_DECLARATION.test(path) || MODEL_MANIFEST.test(path)) {
       try {
         const before = hasGitObject(`${mergeBase}:${path}`) ? show(['show', `${mergeBase}:${path}`]) : null;
         const after = hasGitObject(`${head}:${path}`) ? show(['show', `${head}:${path}`]) : null;

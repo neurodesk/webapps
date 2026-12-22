@@ -1,6 +1,6 @@
 import { isDeepStrictEqual as same } from 'node:util';
 
-import { appInputs, assetClosure } from './offline-inputs.mjs';
+import { appInputs, assetClosure, modelManifestsByApp } from './offline-inputs.mjs';
 export { OFFLINE_LOCK } from './offline-inputs.mjs';
 export const OFFLINE_SOURCES = 'registry/offline-assets.sources.json';
 
@@ -76,7 +76,8 @@ function inputIndex(graph, registry) {
   if (!indexes.has(graph)) {
     const unknown = [...graph.offlineReaders].find((file) => !readers.has(file));
     if (unknown) throw new Error(`unmapped reader ${unknown}`);
-    const inputs = new Map(registry.apps.map(({ id }) => [id, appInputs(graph.root, id).tokens]));
+    const manifests = modelManifestsByApp(graph.root);
+    const inputs = new Map(registry.apps.map(({ id }) => [id, appInputs(graph.root, id, manifests).tokens]));
     indexes.set(graph, inputs);
   }
   return indexes.get(graph);

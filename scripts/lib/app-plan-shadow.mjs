@@ -145,11 +145,13 @@ const sample = (list, count = 3) => (list.length > count ? `${list.slice(0, coun
 // - lockClosures: null when the lockfile did not change, else
 //   { before: Map(id -> Set), after: Map(id -> Set), republished: [...] }
 // - registry, information, offlineSources, offlineLock: { before, after } texts when they changed
-export function expectedApps({ apps, changedPaths, workspace, lockClosures = null, registry = null, information = null, offlineSources = null, offlineLock = null }) {
+// - modelManifests: Map(path -> { before, after }) for changed models/*.manifest.json files
+export function expectedApps({ apps, changedPaths, workspace, lockClosures = null, registry = null, information = null, offlineSources = null, offlineLock = null, modelManifests = null }) {
   const expected = new Map();
   const exempt = [];
   const add = (id, reason) => expected.set(id, [...(expected.get(id) ?? []), reason]);
   const owned = new Set();
+  const appIds = new Set(apps.map((app) => app.id));
   for (const app of apps) {
     const dir = `apps/${app.id}`;
     const used = new Set([...(workspace.before.get(dir) ?? []), ...(workspace.after.get(dir) ?? [])]);
@@ -174,6 +176,38 @@ export function expectedApps({ apps, changedPaths, workspace, lockClosures = nul
         change.changed.length && `republishes ${sample(change.changed)}`,
       ].filter(Boolean);
       if (parts.length) add(app.id, `pnpm-lock.yaml: pnpm lists a changed closure (${parts.join('; ')})`);
+    }
+  }
+  if (modelManifests) {
+    for (const path of changedPaths) {
+      if (!/^models\/[^/]+\.manifest\.json$/.test(path)) continue;
+      const manifest = modelManifests.get(path);
+      if (!manifest) continue;
+      owned.add(path);
+      const owners = new Set();
+      let valid = !manifest.unreadable;
+      const sides = [manifest.before, manifest.after].filter((text) => text !== null && text !== undefined);
+      if (!sides.length) valid = false;
+      for (const text of sides) {
+        if (!valid) break;
+        try {
+          const parsed = JSON.parse(text);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && typeof parsed.app === 'string' && appIds.has(parsed.app)) {
+            owners.add(parsed.app);
+          } else {
+            valid = false;
+          }
+        } catch {
+          valid = false;
+        }
+      }
+      if (!valid) {
+        for (const { id } of apps) add(id, path);
+      } else {
+        for (const id of owners) {
+          if (!expected.get(id)?.includes(path)) add(id, path);
+        }
+      }
     }
   }
   if (registry) {

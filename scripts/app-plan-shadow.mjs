@@ -142,6 +142,7 @@ async function shadow(pr, scratch) {
       information: manifests.get('registry/app-information.yml') ?? null,
       offlineSources: manifests.get('registry/offline-assets.sources.json') ?? null,
       offlineLock: manifests.get('registry/offline-assets.lock.json') ?? null,
+      modelManifests: new Map([...manifests].filter(([path]) => /^models\/[^/]+\.manifest\.json$/.test(path))),
     });
     const excludedApps = staticProvisionerIds(await readFile(join(dir, 'head', E2E_TEST_DATA), 'utf8').catch(() => ''));
     const paired = excludedApps ? pairLinuxTests(plan, { excludedApps }) : plan;
