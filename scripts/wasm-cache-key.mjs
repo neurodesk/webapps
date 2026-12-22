@@ -1,23 +1,13 @@
 #!/usr/bin/env node
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { WASM_SPEC as fastprep } from '../packages/fastprep/scripts/build-wasm.mjs';
-import { WASM_SPEC as greedy } from '../packages/greedy/scripts/build-wasm.mjs';
-import { WASM_SPEC as pepolar } from '../packages/pepolar/scripts/build-wasm.mjs';
-import { WASM_SPEC as shoreline } from '../packages/shoreline/scripts/build-wasm.mjs';
-import { WASM_SPEC as syncro } from '../packages/syncro/scripts/build-wasm.mjs';
-import { WASM_SPEC as qsmbly } from '../apps/qsmbly/scripts/build-wasm.mjs';
 import { combinedWasmCacheKey, isWasmFresh, STAMP_DIR } from './lib/wasm-build-stamp.mjs';
 
-export const WASM_BUILDS = Object.freeze({
-  greedy,
-  syncro,
-  fastprep,
-  shoreline,
-  pepolar,
-  qsmbly,
-});
+const rawSpecs = JSON.parse(readFileSync(new URL('./lib/wasm-specs.json', import.meta.url), 'utf8'));
+export const WASM_BUILDS = Object.freeze(
+  Object.fromEntries(Object.entries(rawSpecs).map(([id, spec]) => [id, Object.freeze(spec)])),
+);
 
 export function selectWasmBuilds(onlyArg) {
   if (!onlyArg) return WASM_BUILDS;

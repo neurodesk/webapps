@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { parse } from 'yaml';
-import { changedManifests, changedPathsFromGit, createAppPlan, pairLinuxTests, UnreadableDiffError } from './lib/app-plan.mjs';
+import { changedManifests, changedPathsFromGit, createAppPlan, E2E_TEST_DATA, pairLinuxTests, staticProvisionerIds, UnreadableDiffError } from './lib/app-plan.mjs';
 import { compareSelection, expectedApps, failureCandidates, parseableClosure, republishedPackages, supersededMerges, uncheckedRules, workspaceClosures } from './lib/app-plan-shadow.mjs';
 import { loadAppsRegistry, repoRoot } from './lib/apps-registry.mjs';
 import { listCiJobs, listCiRuns, mapLimited, mergedPullRequests } from './lib/github-actions.mjs';
@@ -143,7 +143,9 @@ async function shadow(pr, scratch) {
       offlineSources: manifests.get('registry/offline-assets.sources.json') ?? null,
       offlineLock: manifests.get('registry/offline-assets.lock.json') ?? null,
     });
-    const comparison = compareSelection({ catalog: registry, plan: { ...plan, ...pairLinuxTests(plan) }, oracle });
+    const excludedApps = staticProvisionerIds(await readFile(join(dir, 'head', E2E_TEST_DATA), 'utf8').catch(() => ''));
+    const paired = excludedApps ? pairLinuxTests(plan, { excludedApps }) : plan;
+    const comparison = compareSelection({ catalog: registry, plan: { ...plan, ...paired }, oracle });
     return {
       ...row,
       base,

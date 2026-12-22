@@ -85,7 +85,8 @@
         "$TURBO_ROOT$/exes/greedy/**",
         "!$TURBO_ROOT$/exes/greedy/target/**",
         "$TURBO_ROOT$/packages/greedy/scripts/build-wasm.mjs",
-        "$TURBO_ROOT$/scripts/lib/wasm-build-stamp.mjs"
+        "$TURBO_ROOT$/scripts/lib/wasm-build-stamp.mjs",
+        "$TURBO_ROOT$/scripts/lib/wasm-specs.json"
       ],
       "env": [
         "FORCE_WASM_REBUILD",
@@ -115,7 +116,8 @@
         "$TURBO_ROOT$/exes/synthsr/src/nifti.rs",
         "$TURBO_ROOT$/packages/greedy/scripts/build-wasm.mjs",
         "$TURBO_ROOT$/packages/syncro/scripts/build-wasm.mjs",
-        "$TURBO_ROOT$/scripts/lib/wasm-build-stamp.mjs"
+        "$TURBO_ROOT$/scripts/lib/wasm-build-stamp.mjs",
+        "$TURBO_ROOT$/scripts/lib/wasm-specs.json"
       ],
       "env": [
         "FORCE_WASM_REBUILD",
@@ -146,7 +148,8 @@
         "!$TURBO_ROOT$/exes/pipeline-host/target/**",
         "$TURBO_ROOT$/packages/greedy/scripts/build-wasm.mjs",
         "$TURBO_ROOT$/packages/fastprep/scripts/build-wasm.mjs",
-        "$TURBO_ROOT$/scripts/lib/wasm-build-stamp.mjs"
+        "$TURBO_ROOT$/scripts/lib/wasm-build-stamp.mjs",
+        "$TURBO_ROOT$/scripts/lib/wasm-specs.json"
       ],
       "env": [
         "FORCE_WASM_REBUILD",
@@ -175,7 +178,38 @@
         "$TURBO_ROOT$/exes/dwi/ec-distortion/**",
         "!$TURBO_ROOT$/exes/dwi/target/**",
         "$TURBO_ROOT$/packages/shoreline/scripts/build-wasm.mjs",
-        "$TURBO_ROOT$/scripts/lib/wasm-build-stamp.mjs"
+        "$TURBO_ROOT$/scripts/lib/wasm-build-stamp.mjs",
+        "$TURBO_ROOT$/scripts/lib/wasm-specs.json"
+      ],
+      "env": [
+        "FORCE_WASM_REBUILD",
+        "RUSTFLAGS",
+        "CARGO_ENCODED_RUSTFLAGS",
+        "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS",
+        "CARGO_BUILD_RUSTFLAGS"
+      ],
+      "outputs": [
+        "dist/**"
+      ]
+    },
+    "limbstack#build": {
+      "dependsOn": [
+        "^build"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/exes/dwi/Cargo.toml",
+        "$TURBO_ROOT$/exes/dwi/Cargo.lock",
+        "$TURBO_ROOT$/exes/dwi/shoreline-wasm/**",
+        "$TURBO_ROOT$/exes/dwi/shoreline/**",
+        "$TURBO_ROOT$/exes/dwi/shore/**",
+        "$TURBO_ROOT$/exes/dwi/pe-field/**",
+        "$TURBO_ROOT$/exes/dwi/slice-outliers/**",
+        "$TURBO_ROOT$/exes/dwi/ec-distortion/**",
+        "!$TURBO_ROOT$/exes/dwi/target/**",
+        "$TURBO_ROOT$/packages/shoreline/scripts/build-wasm.mjs",
+        "$TURBO_ROOT$/scripts/lib/wasm-build-stamp.mjs",
+        "$TURBO_ROOT$/scripts/lib/wasm-specs.json"
       ],
       "env": [
         "FORCE_WASM_REBUILD",
@@ -203,7 +237,8 @@
         "$TURBO_ROOT$/exes/dwi/shoreline/src/rigid.rs",
         "!$TURBO_ROOT$/exes/dwi/target/**",
         "$TURBO_ROOT$/packages/pepolar/scripts/build-wasm.mjs",
-        "$TURBO_ROOT$/scripts/lib/wasm-build-stamp.mjs"
+        "$TURBO_ROOT$/scripts/lib/wasm-build-stamp.mjs",
+        "$TURBO_ROOT$/scripts/lib/wasm-specs.json"
       ],
       "env": [
         "FORCE_WASM_REBUILD",
@@ -222,7 +257,8 @@
       ],
       "inputs": [
         "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/scripts/lib/wasm-build-stamp.mjs"
+        "$TURBO_ROOT$/scripts/lib/wasm-build-stamp.mjs",
+        "$TURBO_ROOT$/scripts/lib/wasm-specs.json"
       ],
       "env": [
         "FORCE_WASM_REBUILD",

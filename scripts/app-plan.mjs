@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
 import { appendFile, readFile } from 'node:fs/promises';
-import { createAppPlan, fullPlanPolicy, isBroadPlan, linuxMatrixLimits, pairLinuxTests, splitMatrix, changedManifests, changedPathsFromGit, EASTER_EGG_OUTPUT, UnreadableDiffError } from './lib/app-plan.mjs';
+import { join } from 'node:path';
+import { createAppPlan, E2E_TEST_DATA, fullPlanPolicy, isBroadPlan, linuxMatrixLimits, pairLinuxTests, splitMatrix, staticProvisionerIds, changedManifests, changedPathsFromGit, EASTER_EGG_OUTPUT, UnreadableDiffError } from './lib/app-plan.mjs';
 import { loadAppsRegistry, repoRoot } from './lib/apps-registry.mjs';
 import { FULL_CI_LABEL } from './lib/ci-usage.mjs';
 import { eventPullRequest, fullPlanBudget } from './lib/full-plan-budget.mjs';
@@ -115,9 +116,13 @@ const scope = option('--scope') || 'affected';
 if (!['affected', 'all', 'gpu', 'site'].includes(scope)) throw new Error(`Unknown scope ${scope}`);
 const none = { include: [] };
 // A malformed workflow may be missing the browser job that would take
-// over the unit tests. Keep both complete matrices when the graph failed.
-const matrices = graph && !draft && !withheld && !release && ['pull_request', 'push'].includes(process.env.GITHUB_EVENT_NAME)
-  ? pairLinuxTests(plan) : plan;
+// over the unit tests. Keep both complete matrices when the graph or
+// provisioner table cannot be read.
+let matrices = plan;
+if (graph && !draft && !withheld && !release && ['pull_request', 'push'].includes(process.env.GITHUB_EVENT_NAME)) {
+  const excludedApps = staticProvisionerIds(await readFile(join(repoRoot, E2E_TEST_DATA), 'utf8').catch(() => ''));
+  if (excludedApps) matrices = pairLinuxTests(plan, { excludedApps });
+}
 const scoped = {
   apps: deferUnits || ['gpu', 'site'].includes(scope) ? none : matrices.apps,
   browserApps: withheld || ['gpu', 'site'].includes(scope) ? none : matrices.browserApps,

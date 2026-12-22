@@ -93,6 +93,48 @@ export function siteCheckApps(registry, { event, scope, plan }) {
   };
 }
 
+export const WEBMCP_INTERACTION_SHARD_THRESHOLD = 40;
+export const WEBMCP_INTERACTION_SHARDS = 4;
+
+// Matrix rows for site-webmcp-interaction: one shard for narrow selections,
+// four parallel shards for broad selections (> 40 apps) and the full catalogue.
+export function webmcpInteractionShards(value = '') {
+  const text = (value ?? '').trim();
+  const count = text ? text.split(',').filter((id) => id.trim()).length : Infinity;
+  const total = count > WEBMCP_INTERACTION_SHARD_THRESHOLD ? WEBMCP_INTERACTION_SHARDS : 1;
+  return { include: Array.from({ length: total }, (_, index) => ({ shard: index + 1, total })) };
+}
+
+// Parse a 1-indexed shard spec like "2/4". Returns null when unset/empty.
+export function parseShardSpec(raw) {
+  if (raw === undefined || raw === null) return null;
+  const text = String(raw).trim();
+  if (!text) return null;
+  const match = text.match(/^([1-9]\d*)\/([1-9]\d*)$/);
+  if (!match) throw new Error(`Invalid shard spec ${JSON.stringify(raw)}: expected <index>/<total> with positive integers`);
+  const shard = Number(match[1]);
+  const total = Number(match[2]);
+  if (!Number.isSafeInteger(shard) || !Number.isSafeInteger(total) || shard < 1 || shard > total) {
+    throw new Error(`Invalid shard spec ${JSON.stringify(raw)}: shard index must be between 1 and ${total}`);
+  }
+  return { shard, total };
+}
+
+// Deterministically partition apps across shards round-robin so slower apps
+// spread evenly and the disjoint union matches the unsharded selection.
+// Rejects total > apps.length so no shard can silently pass with zero apps.
+export function shardApps(apps, spec) {
+  if (!spec) return apps;
+  const { shard, total } = spec;
+  if (!Number.isSafeInteger(total) || total < 1 || !Number.isSafeInteger(shard) || shard < 1 || shard > total) {
+    throw new Error(`Invalid shard spec: ${shard}/${total}`);
+  }
+  if (apps.length < total) {
+    throw new Error(`Cannot shard ${apps.length} app(s) across ${total} shards: shard ${shard}/${total} would be empty`);
+  }
+  return apps.filter((_, index) => (index % total) === (shard - 1));
+}
+
 // The canary ids, once each is a registered app of the shell it stands for and
 // every registered shell has one: a canary that is missing or of another shell
 // would leave that shell's code unchecked while the summary still named it.

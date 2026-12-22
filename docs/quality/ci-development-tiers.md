@@ -33,16 +33,17 @@ variable `CI_DRAFT_REUSE=observe` to log matches while still running every
 suite. Planning, both required-job checks, integration, native conversion,
 browser and mutation tests still run when due.
 
-On ready PRs and main pushes, nine dental apps share the Linux browser job's
-checkout, install and production build. The `PAIRED_APPS` list in
-[`app-plan.mjs`](../../scripts/lib/app-plan.mjs) includes `arch-analysis`,
-`bone-level`, `cbct-ios-fuse`, `cbct-qa`, `ceph-3d`, `ceph-superimpose`,
-`dental-airway`, `root-resorption` and `tmj-space`. A separate unit step runs
-last even after a build or browser failure if installation succeeded. A second
-shard, hardware GPU, custom release command or extra runtime setup disqualifies
-an app. Drafts, nightlies, dispatches and releases retain standalone unit
-jobs when selected. If the planner cannot read the workflow's job structure,
-it keeps the full unit and browser matrices.
+On ready PRs and main pushes, eligible single-shard, non-GPU, non-provisioned
+Linux webapps (`vite-wasm`, `react-vite` and non-GPU `vite-webgpu`) share the
+Linux browser job's checkout, install and production build (`pairLinuxTests`). A
+separate unit step runs last even after a build or browser failure (including a
+145-minute browser step timeout) if installation succeeded. A configured
+`e2e_shards` entry, hardware GPU, Rust or Python toolchain, shared or
+app-scoped runtime, data provisioner or custom release command disqualifies an
+app so it retains its standalone unit job. Drafts, nightlies, dispatches and
+releases retain standalone unit jobs when selected. If the planner cannot read
+the workflow's job structure or the static provisioner table, it keeps the full
+unit and browser matrices.
 
 ## Draft dispatches
 
@@ -369,7 +370,7 @@ assignment contribute zero even when GitHub supplies both timestamps.
 
 A pull request `ci` run is whole-catalogue when the planner records that scope or, without usable evidence, an attempt ran at least 100 jobs. It is ready
 when a job only a ready pull request starts (`full-plan`, `full-plan-withheld`,
-`composite-site` or one of the five site checks, which a re-run of one failed
+`composite-site` or one of the six site checks, which a re-run of one failed
 check runs alone) took a runner, and draft otherwise. A ready run that selects
 neither the site nor more than its draft plan counts as draft. A cancelled run
 that lists such a job, neither skipped nor given a runner, is of unknown tier:
@@ -559,19 +560,19 @@ The main builder and the `composite-site` job on other events use
 It builds the site once with `pnpm build` and runs the three
 checks that read `dist-sites/` and the per-app builds (`audit:artifacts`,
 `runtime-assets.test.mjs`, `catalog-sites.test.mjs`) and uploads `dist/` as one
-zstd tar: 283 MB from 668 MB in 2.3 s on 18 November 2026. Five jobs download
+zstd tar: 283 MB from 668 MB in 2.3 s on 18 November 2026. Six jobs download
 it through `.github/actions/composite-site` and check it in parallel:
 
 - `site-runtime`: resource cache and threaded runtime startup.
 - `site-audit`: the example cache and the interface audit.
 - `site-e2e`: composite smoke, e2e types and the workspace e2e catalog.
-- `site-mobile`: interface workflows, scan pickers, mobile layouts and WebMCP
-  control-release interactions.
+- `site-mobile`: interface workflows, scan pickers and mobile layouts.
+- `site-webmcp-interaction`: WebMCP control-release interactions (`test/webmcp-interaction.smoke.mjs`), run as 1 shard when narrowed to ≤40 apps and 4 parallel shards on broader or full-catalogue runs.
 - `site-catalog`: component browser checks, automation contracts, WebMCP
   smoke/examination and the cross-browser handoff.
 
 `agent-interactions`, `processing-workflows` (a dispatch with
-`agentic_mode=pipeline`) and `example-cache-retention` wait for all five, as
+`agentic_mode=pipeline`) and `example-cache-retention` wait for all six, as
 they waited for the one serial job before the split, which ran every check in
 sequence for 31 to 33 minutes and was the last job of every ready one-app pull
 request. The artifact is kept 3 days. Re-running one failed check after that
@@ -692,7 +693,7 @@ changes nothing (`CI_JOB_SCOPES` in `scripts/lib/app-plan.mjs`). It narrows only
 when the base and head have the same jobs and every job that needs a changed
 job, or that a changed job needs (the plan aside), at the base or the head, has
 the changed job's scope. Then a change confined to `composite-site` or a job
-that only consumes its build (the five site checks, `processing-workflows`,
+that only consumes its build (the six site checks, `processing-workflows`,
 `agent-interactions`, `example-cache-retention`) selects the site build, with
 its per-app checks over every app because it changes code they run; one confined to
 `homepage-easter-egg` runs the easter egg; and one confined to
@@ -745,7 +746,7 @@ action and draft state, dispatch scope and branch) with every value of the
 outputs the job and the jobs it waits for read. A job whose condition admits a
 skipped dependency with a status function (`!cancelled()`, `always()`) may
 need one; a condition the simulation cannot evaluate fails it.
-The five site checks and `processing-workflows` are required and state that
+The six site checks and `processing-workflows` are required and state that
 they are due when the site was built (`needs.composite-site.result ==
 'success'`), which GitHub's implicit `success()` already demanded; a dispatch
 with `scope=affected` and no site in its plan skips them with the build.

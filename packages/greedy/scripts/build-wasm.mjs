@@ -2,23 +2,11 @@ import { execFileSync } from "node:child_process";
 import { globSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isWasmFresh, STAMP_DIR, writeWasmStamp } from "../../../scripts/lib/wasm-build-stamp.mjs";
+import { isWasmFresh, writeWasmStamp } from "../../../scripts/lib/wasm-build-stamp.mjs";
 
-export const WASM_SPEC = Object.freeze({
-  id: "greedy",
-  inputs: [
-    "exes/greedy",
-    "packages/greedy/scripts/build-wasm.mjs",
-  ],
-  toolchain: "nightly-2025-11-15",
-  useRustup: true,
-  outputDirs: ["packages/greedy/wasm"],
-  requiredOutputs: [
-    "packages/greedy/wasm/greedy_rs_wasm.js",
-    "packages/greedy/wasm/greedy_rs_wasm_bg.wasm",
-  ],
-  stampPath: `${STAMP_DIR}/greedy.json`,
-});
+export const WASM_SPEC = Object.freeze(
+  JSON.parse(readFileSync(new URL("../../../scripts/lib/wasm-specs.json", import.meta.url), "utf8")).greedy,
+);
 
 function main() {
   const packageRoot = fileURLToPath(new URL("..", import.meta.url));

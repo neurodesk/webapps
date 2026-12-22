@@ -5,31 +5,11 @@ import { execFileSync } from "node:child_process";
 import { globSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isWasmFresh, STAMP_DIR, writeWasmStamp } from "../../../scripts/lib/wasm-build-stamp.mjs";
+import { isWasmFresh, writeWasmStamp } from "../../../scripts/lib/wasm-build-stamp.mjs";
 
-export const WASM_SPEC = Object.freeze({
-  id: "pepolar",
-  inputs: [
-    "exes/dwi/Cargo.toml",
-    "exes/dwi/Cargo.lock",
-    "exes/dwi/pepolar-wasm",
-    "exes/dwi/pepolar",
-    "exes/dwi/pe-field",
-    "exes/dwi/shoreline/src/nifti.rs",
-    "exes/dwi/shoreline/src/rigid.rs",
-    "packages/pepolar/scripts/build-wasm.mjs",
-  ],
-  toolchain: "nightly-2025-11-15",
-  useRustup: true,
-  outputDirs: ["packages/pepolar/wasm"],
-  requiredOutputs: [
-    "packages/pepolar/wasm/threads/pepolar_wasm.js",
-    "packages/pepolar/wasm/threads/pepolar_wasm_bg.wasm",
-    "packages/pepolar/wasm/single/pepolar_wasm.js",
-    "packages/pepolar/wasm/single/pepolar_wasm_bg.wasm",
-  ],
-  stampPath: `${STAMP_DIR}/pepolar.json`,
-});
+export const WASM_SPEC = Object.freeze(
+  JSON.parse(readFileSync(new URL("../../../scripts/lib/wasm-specs.json", import.meta.url), "utf8")).pepolar,
+);
 
 function main() {
   const packageRoot = fileURLToPath(new URL("..", import.meta.url));

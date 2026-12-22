@@ -46,7 +46,7 @@ const NON_CODE_FILES = new Set(['README.md']);
 export const SITE_ROOT_LICENSE_FILES = new Set(['LICENSE', 'LICENSES.md']);
 const LOCKFILE = 'pnpm-lock.yaml';
 const WORKSPACE_CONFIG = 'pnpm-workspace.yaml';
-const E2E_TEST_DATA = 'scripts/lib/e2e-test-data.mjs';
+export const E2E_TEST_DATA = 'scripts/lib/e2e-test-data.mjs';
 const REGISTRY = 'registry/apps.yml';
 const STANDALONE = 'registry/standalone.json';
 const APP_INFORMATION = 'registry/app-information.yml';
@@ -76,7 +76,7 @@ const AGENT_DOC = /^(?:apps|packages|exes)\/(?:.+\/)?(?:AGENTS|AGENT|CLAUDE)\.md
 export const SITE_ONLY_FILES = new Set(['site/landing.css', 'site/landing.js', 'site/analytics.json', 'site/404.html', 'site/dicompare-routes.js']);
 // Theme stylesheets and fonts copied into every app's themed dist/ by
 // theme-app-dist.mjs and build-site.mjs: they affect rendered UI, never unit
-// tests or WASM compilation, so composite-site + all 5 site-* checks over the
+// tests or WASM compilation, so composite-site + all 6 site-* checks over the
 // full catalog (siteCode = true) test them, together with apps whose own build
 // or e2e tests directly load site/app-theme.css (SITE_THEME_CONSUMERS).
 export const SITE_THEME_FILES = new Set(['site/app-theme.css']);
@@ -95,6 +95,7 @@ export const CI_JOB_SCOPES = Object.freeze({
   'site-audit': 'site',
   'site-e2e': 'site',
   'site-mobile': 'site',
+  'site-webmcp-interaction': 'site',
   'site-catalog': 'site',
   'processing-workflows': 'site',
   'agent-interactions': 'site',
@@ -673,6 +674,18 @@ function parseE2eTables(source) {
   return { skeleton: JSON.stringify(stripAst(ast.body, cleared)), provisioners: entries.get('provisioners') };
 }
 
+// App ids declaring data provisioners in scripts/lib/e2e-test-data.mjs, read
+// statically without importing that module. Returns null when parsing fails so
+// callers fail conservatively.
+export function staticProvisionerIds(source) {
+  try {
+    const parsed = parseE2eTables(source);
+    return parsed ? new Set(parsed.provisioners.keys()) : null;
+  } catch {
+    return null;
+  }
+}
+
 // The apps whose provisioner entries changed in scripts/lib/e2e-test-data.mjs,
 // or why the change reaches every app. Edits confined to reviewed pure-at-load
 // entries of `provisioners` (or plain string entries of `unpublished`, checked
@@ -1220,19 +1233,29 @@ export function selectPackageTests(changedPaths) {
   return read.length > shown.length ? [...shown, `and ${read.length - shown.length} more`] : shown;
 }
 
-// Only pair suites checked against the prebuilt browser bundle. A change in
-// runtime, toolchain, browser sharding or release command restores the unit job.
-export const PAIRED_APPS = Object.freeze([
-  'arch-analysis', 'bone-level', 'cbct-ios-fuse', 'cbct-qa', 'ceph-3d',
-  'ceph-superimpose', 'dental-airway', 'root-resorption', 'tmj-space',
-]);
+// Lightweight Linux webapps whose unit tests share browser-e2e's checkout,
+// pnpm install and production build on PRs and main pushes. Any hardware GPU,
+// Rust/Python toolchain, shared/app-scoped runtime, non-default test script,
+// configured e2e sharding or data provisioner disqualifies an app so it keeps
+// its standalone app-tests runner.
+export const PAIRED_RUNTIMES = Object.freeze(['vite-wasm', 'react-vite', 'vite-webgpu']);
 
-export function pairLinuxTests(plan) {
-  const paired = new Set(plan.browserApps.include.filter((row) => PAIRED_APPS.includes(row.app)
+export function pairLinuxTests(plan, { excludedApps = new Set() } = {}) {
+  const excluded = excludedApps instanceof Set ? excludedApps : new Set(excludedApps);
+  const configuredShards = new Set(
+    (plan.selected ?? []).filter((app) => Boolean(app.ci?.e2e_shards)).map((app) => app.id),
+  );
+  const browserCounts = new Map();
+  for (const entry of plan.browserApps.include) {
+    browserCounts.set(entry.app, (browserCounts.get(entry.app) ?? 0) + 1);
+  }
+  const paired = new Set(plan.browserApps.include.filter((row) => PAIRED_RUNTIMES.includes(row.runtime)
+    && !excluded.has(row.app)
+    && !configuredShards.has(row.app)
     && !row.hardware_gpu && !row.rust_wasm && !row.python_reference && !row.shared_runtime
-    && !row.app_scoped_runtime && row.runtime === 'vite-wasm' && row.release_test === 'test'
+    && !row.app_scoped_runtime && row.release_test === 'test'
     && !row.shard && !row.shard_match && !row.shard_ignore
-    && plan.browserApps.include.filter((entry) => entry.app === row.app).length === 1).map((row) => row.app));
+    && browserCounts.get(row.app) === 1).map((row) => row.app));
   return {
     apps: { include: plan.apps.include.filter((row) => !paired.has(row.app)) },
     browserApps: { include: plan.browserApps.include.map((row) => paired.has(row.app) ? { ...row, run_unit: true } : row) },
