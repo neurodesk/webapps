@@ -1,4 +1,6 @@
 const DEFAULT_MAX_RETRY_WINDOW_MS = 55_000;
+const DEFAULT_MAX_NOT_FOUND_RETRY_WINDOW_MS = 80_000;
+const DEFAULT_MAX_CONSECUTIVE_NOT_FOUND_WINDOWS = 2;
 const DEFAULT_MAX_RETRIES = 8;
 const DEFAULT_INITIAL_DELAY_MS = 4_000;
 const DEFAULT_MAX_DELAY_MS = 14_000;
@@ -10,7 +12,7 @@ const NUMERIC_HEADER_RE = /^\s*\d+(?:\.\d+)?\s*$/;
 
 /** @param {number} status */
 export function isRetryableNeurodeskStatus(status) {
-  return status === 408 || status === 429 || (status >= 500 && status <= 599 && status !== 501 && status !== 505);
+  return status === 404 || status === 408 || status === 429 || (status >= 500 && status <= 599 && status !== 501 && status !== 505);
 }
 
 /**
@@ -92,11 +94,15 @@ function defaultOnRetry(info) {
 }
 
 /**
- * Wraps fetch to absorb transient 408/429/5xx (excluding 501/505) and transport
+ * Wraps fetch to absorb transient 404/408/429/5xx (excluding 501/505) and transport
  * blips from llm.neurodesk.org within a bounded window per AI SDK attempt.
  * Starting the last retry at or before 55s leaves at least ~65s before e2e's
  * 120s stall guard cuts an in-flight completion, while composing with e2e's 5
  * outer SDK retries (~5–6 minutes total outage tolerance on agent.act steps).
+ * Because the AI SDK treats HTTP 404 as non-retryable (0 outer retries), 404
+ * reloads/restarts use a dedicated 80s inner window (leaving ~40s before the
+ * 120s stall guard) with a consecutive-exhausted-window circuit breaker so a
+ * genuinely broken endpoint still fails fast across a shard.
  *
  * @param {{
  *   baseFetch?: typeof fetch,
@@ -105,6 +111,8 @@ function defaultOnRetry(info) {
  *   random?: () => number,
  *   onRetry?: (info: { attempt: number, delayMs: number, status?: number, error?: unknown }) => void,
  *   maxRetryWindowMs?: number,
+ *   maxNotFoundRetryWindowMs?: number,
+ *   maxConsecutiveNotFoundWindows?: number,
  *   maxRetries?: number,
  *   initialDelayMs?: number,
  *   maxDelayMs?: number,
@@ -120,11 +128,15 @@ export function createNeurodeskFetch(options = {}) {
     random = Math.random,
     onRetry = defaultOnRetry,
     maxRetryWindowMs = DEFAULT_MAX_RETRY_WINDOW_MS,
+    maxNotFoundRetryWindowMs = DEFAULT_MAX_NOT_FOUND_RETRY_WINDOW_MS,
+    maxConsecutiveNotFoundWindows = DEFAULT_MAX_CONSECUTIVE_NOT_FOUND_WINDOWS,
     maxRetries = DEFAULT_MAX_RETRIES,
     initialDelayMs = DEFAULT_INITIAL_DELAY_MS,
     maxDelayMs = DEFAULT_MAX_DELAY_MS,
     backoffFactor = DEFAULT_BACKOFF_FACTOR,
   } = options;
+
+  let consecutiveNotFoundWindows = 0;
 
   /** @type {typeof fetch} */
   return async function neurodeskFetch(input, init) {
@@ -146,7 +158,15 @@ export function createNeurodeskFetch(options = {}) {
         networkError = error;
       }
 
+      if (response && response.status !== 404) {
+        consecutiveNotFoundWindows = 0;
+      }
+
       if (response && !isRetryableNeurodeskStatus(response.status)) {
+        return response;
+      }
+
+      if (response?.status === 404 && consecutiveNotFoundWindows >= maxConsecutiveNotFoundWindows) {
         return response;
       }
 
@@ -155,7 +175,8 @@ export function createNeurodeskFetch(options = {}) {
       }
 
       const elapsed = Math.max(0, now() - startedAt);
-      const remaining = maxRetryWindowMs - elapsed;
+      const retryWindowMs = response?.status === 404 ? maxNotFoundRetryWindowMs : maxRetryWindowMs;
+      const remaining = retryWindowMs - elapsed;
       const retryAfterMs = response ? parseRetryAfterMs(response.headers, now) : undefined;
       const baseDelay = Math.min(maxDelayMs, initialDelayMs * (backoffFactor ** attempt));
       const minBackoffMs = Math.round(baseDelay * (0.75 + 0.5 * random()));
@@ -181,6 +202,9 @@ export function createNeurodeskFetch(options = {}) {
       }
 
       if (attempt >= maxRetries || delayMs > remaining) {
+        if (response?.status === 404) {
+          consecutiveNotFoundWindows += 1;
+        }
         if (response) return response;
         throw networkError;
       }

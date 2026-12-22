@@ -35,11 +35,11 @@ test('Neurodesk requests remove screenshots while preserving semantic text and t
   assert.deepEqual(body, original);
 });
 
-test('retryable Neurodesk statuses cover timeouts, rate limits, and transient 5xx responses only', () => {
-  for (const status of [408, 429, 500, 502, 503, 504, 522]) {
+test('retryable Neurodesk statuses cover transient 404, timeouts, rate limits, and transient 5xx responses only', () => {
+  for (const status of [404, 408, 429, 500, 502, 503, 504, 522]) {
     assert.equal(isRetryableNeurodeskStatus(status), true, `expected ${status} to be retryable`);
   }
-  for (const status of [200, 204, 302, 400, 401, 403, 404, 422, 501, 505]) {
+  for (const status of [200, 204, 302, 400, 401, 403, 422, 501, 505]) {
     assert.equal(isRetryableNeurodeskStatus(status), false, `expected ${status} not to be retryable`);
   }
 });
@@ -58,7 +58,7 @@ test('parseRetryAfterMs honors retry-after-ms, delta seconds, and HTTP dates whi
 });
 
 test('neurodeskFetch passes healthy and non-retryable responses straight through without sleeping', async () => {
-  for (const status of [200, 400, 401, 403, 404, 422, 501, 505]) {
+  for (const status of [200, 400, 401, 403, 422, 501, 505]) {
     let calls = 0;
     const sleeps = [];
     const wrapped = createNeurodeskFetch({
@@ -389,4 +389,89 @@ test('createOpenAICompatible + AI SDK outer retries ride out a 243-second HTTP 5
       globalThis.clearTimeout = realClearTimeout;
     }
   }
+});
+
+test('neurodeskFetch rides out a 60-second HTTP 404 reload window including after an initial 429 sleep', async () => {
+  for (const [label, initial429] of [['direct 404 outage', false], ['429 followed by 404 reload', true]]) {
+    let clock = 0;
+    let calls = 0;
+    const sleeps = [];
+    const wrapped = createNeurodeskFetch({
+      baseFetch: async () => {
+        calls += 1;
+        clock += 100;
+        if (initial429 && calls === 1) {
+          return new Response('rate limited', { status: 429, headers: { 'retry-after': '50' } });
+        }
+        if (clock < 60_000) {
+          return new Response('Not Found', { status: 404 });
+        }
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      },
+      sleep: async (ms) => {
+        sleeps.push(ms);
+        clock += ms;
+      },
+      now: () => clock,
+      random: () => 0.5,
+      onRetry: () => {},
+    });
+
+    const response = await wrapped('https://llm.neurodesk.org/openai/chat/completions', { method: 'POST', body: '{}' });
+    assert.equal(response.status, 200, label);
+    assert.deepEqual(await response.json(), { ok: true }, label);
+    assert.ok(clock >= 60_000 && clock <= 81_000, `${label}: expected recovery within 80s 404 window, elapsed ${clock}ms`);
+    assert.ok(sleeps.length >= 2, `${label}: expected retries before recovery`);
+  }
+});
+
+test('neurodeskFetch circuit-breaks persistent HTTP 404s after consecutive exhausted windows and resets on recovery', async () => {
+  let clock = 0;
+  let calls = 0;
+  let failing = true;
+  const sleeps = [];
+  const wrapped = createNeurodeskFetch({
+    baseFetch: async () => {
+      calls += 1;
+      clock += 100;
+      if (failing) return new Response('Not Found', { status: 404 });
+      return new Response('ok', { status: 200 });
+    },
+    sleep: async (ms) => {
+      sleeps.push(ms);
+      clock += ms;
+    },
+    now: () => clock,
+    random: () => 0.5,
+    onRetry: () => {},
+    maxConsecutiveNotFoundWindows: 2,
+  });
+
+  const first = await wrapped('https://llm.neurodesk.org/openai/chat/completions', { method: 'POST', body: '{}' });
+  assert.equal(first.status, 404);
+  assert.equal(await first.text(), 'Not Found');
+  const sleepsAfterFirst = sleeps.length;
+  assert.ok(sleepsAfterFirst > 0);
+
+  const second = await wrapped('https://llm.neurodesk.org/openai/chat/completions', { method: 'POST', body: '{}' });
+  assert.equal(second.status, 404);
+  const sleepsAfterSecond = sleeps.length;
+  assert.ok(sleepsAfterSecond > sleepsAfterFirst);
+
+  const callsBeforeThird = calls;
+  const third = await wrapped('https://llm.neurodesk.org/openai/chat/completions', { method: 'POST', body: '{}' });
+  assert.equal(third.status, 404);
+  assert.equal(calls, callsBeforeThird + 1, 'circuit breaker fails fast on persistent 404');
+  assert.equal(sleeps.length, sleepsAfterSecond);
+
+  failing = false;
+  const recovered = await wrapped('https://llm.neurodesk.org/openai/chat/completions', { method: 'POST', body: '{}' });
+  assert.equal(recovered.status, 200);
+
+  // A subsequent transient 404 after recovery retries again.
+  failing = true;
+  const callsAfterReset = calls;
+  const afterReset = await wrapped('https://llm.neurodesk.org/openai/chat/completions', { method: 'POST', body: '{}' });
+  assert.equal(afterReset.status, 404);
+  assert.ok(calls > callsAfterReset + 1, 'recovery resets the 404 circuit breaker');
 });
