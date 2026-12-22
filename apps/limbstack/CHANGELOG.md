@@ -1,5 +1,13 @@
 # limbstack
 
+## 0.2.20261222
+
+### Patch Changes
+
+- Updated dependencies
+  - @neurodesk/musclemap@1.5.20261222
+  - @neurodesk/limbstack@0.2.20261222
+
 ## 0.2.20261220
 
 ### Patch Changes

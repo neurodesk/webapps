@@ -1,5 +1,5 @@
-export const APP_VERSION = "1.5.20261219";
-export const TARGET_APP_VERSION = "1.5.20261219";
+export const APP_VERSION = "1.5.20261222";
+export const TARGET_APP_VERSION = "1.5.20261222";
 export const MODEL_BASE_URL = "https://huggingface.co/datasets/sbollmann/neurodesk-webapps-assets/resolve/a8cdbf8c2874e1a2f617ecc6695244a0810eac11/musclemap";
 export const UPSTREAM_REVISION = "6e1e1eb6732337c13cab53bd5cc800c69024774f";
 export const MODEL_RELEASES = [
@@ -85,6 +85,7 @@ export const MODEL_RELEASES = [
           "anatomy": "background",
           "side": "none",
           "name": "Background",
+          "isMuscle": false,
           "color": [
             0,
             0,
@@ -99,6 +100,7 @@ export const MODEL_RELEASES = [
           "anatomy": "levator scapulae",
           "side": "left",
           "name": "Levator Scapulae L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -108,6 +110,7 @@ export const MODEL_RELEASES = [
           "anatomy": "levator scapulae",
           "side": "right",
           "name": "Levator Scapulae R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -117,6 +120,7 @@ export const MODEL_RELEASES = [
           "anatomy": "semispinalis cervicis and multifidus",
           "side": "left",
           "name": "Semispinalis Cervicis And Multifidus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -126,6 +130,7 @@ export const MODEL_RELEASES = [
           "anatomy": "semispinalis cervicis and multifidus",
           "side": "right",
           "name": "Semispinalis Cervicis And Multifidus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -135,6 +140,7 @@ export const MODEL_RELEASES = [
           "anatomy": "semispinalis capitis",
           "side": "left",
           "name": "Semispinalis Capitis L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -144,6 +150,7 @@ export const MODEL_RELEASES = [
           "anatomy": "semispinalis capitis",
           "side": "right",
           "name": "Semispinalis Capitis R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -153,6 +160,7 @@ export const MODEL_RELEASES = [
           "anatomy": "splenius capitis",
           "side": "left",
           "name": "Splenius Capitis L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -162,6 +170,7 @@ export const MODEL_RELEASES = [
           "anatomy": "splenius capitis",
           "side": "right",
           "name": "Splenius Capitis R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -171,6 +180,7 @@ export const MODEL_RELEASES = [
           "anatomy": "sternocleidomastoid",
           "side": "left",
           "name": "Sternocleidomastoid L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -180,6 +190,7 @@ export const MODEL_RELEASES = [
           "anatomy": "sternocleidomastoid",
           "side": "right",
           "name": "Sternocleidomastoid R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -189,6 +200,7 @@ export const MODEL_RELEASES = [
           "anatomy": "longus colli",
           "side": "left",
           "name": "Longus Colli L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -198,6 +210,7 @@ export const MODEL_RELEASES = [
           "anatomy": "longus colli",
           "side": "right",
           "name": "Longus Colli R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -207,6 +220,7 @@ export const MODEL_RELEASES = [
           "anatomy": "trapezius",
           "side": "left",
           "name": "Trapezius L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -216,6 +230,7 @@ export const MODEL_RELEASES = [
           "anatomy": "trapezius",
           "side": "right",
           "name": "Trapezius R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -225,6 +240,7 @@ export const MODEL_RELEASES = [
           "anatomy": "supraspinatus",
           "side": "left",
           "name": "Supraspinatus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -234,6 +250,7 @@ export const MODEL_RELEASES = [
           "anatomy": "supraspinatus",
           "side": "right",
           "name": "Supraspinatus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -243,6 +260,7 @@ export const MODEL_RELEASES = [
           "anatomy": "subscapularis",
           "side": "left",
           "name": "Subscapularis L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -252,6 +270,7 @@ export const MODEL_RELEASES = [
           "anatomy": "subscapularis",
           "side": "right",
           "name": "Subscapularis R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -261,6 +280,7 @@ export const MODEL_RELEASES = [
           "anatomy": "infraspinatus",
           "side": "left",
           "name": "Infraspinatus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -270,6 +290,7 @@ export const MODEL_RELEASES = [
           "anatomy": "infraspinatus",
           "side": "right",
           "name": "Infraspinatus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -279,6 +300,7 @@ export const MODEL_RELEASES = [
           "anatomy": "deltoid",
           "side": "left",
           "name": "Deltoid L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -288,6 +310,7 @@ export const MODEL_RELEASES = [
           "anatomy": "deltoid",
           "side": "right",
           "name": "Deltoid R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -297,6 +320,7 @@ export const MODEL_RELEASES = [
           "anatomy": "rhomboid",
           "side": "left",
           "name": "Rhomboid L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -306,6 +330,7 @@ export const MODEL_RELEASES = [
           "anatomy": "rhomboid",
           "side": "right",
           "name": "Rhomboid R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -315,6 +340,7 @@ export const MODEL_RELEASES = [
           "anatomy": "thoracolumbar multifidus",
           "side": "left",
           "name": "Thoracolumbar Multifidus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -324,6 +350,7 @@ export const MODEL_RELEASES = [
           "anatomy": "thoracolumbar multifidus",
           "side": "right",
           "name": "Thoracolumbar Multifidus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -333,6 +360,7 @@ export const MODEL_RELEASES = [
           "anatomy": "erector spinae",
           "side": "left",
           "name": "Erector Spinae L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -342,6 +370,7 @@ export const MODEL_RELEASES = [
           "anatomy": "erector spinae",
           "side": "right",
           "name": "Erector Spinae R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -351,6 +380,7 @@ export const MODEL_RELEASES = [
           "anatomy": "psoas major",
           "side": "left",
           "name": "Psoas Major L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -360,6 +390,7 @@ export const MODEL_RELEASES = [
           "anatomy": "psoas major",
           "side": "right",
           "name": "Psoas Major R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -369,6 +400,7 @@ export const MODEL_RELEASES = [
           "anatomy": "quadratus lumborum",
           "side": "left",
           "name": "Quadratus Lumborum L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -378,6 +410,7 @@ export const MODEL_RELEASES = [
           "anatomy": "quadratus lumborum",
           "side": "right",
           "name": "Quadratus Lumborum R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -387,6 +420,7 @@ export const MODEL_RELEASES = [
           "anatomy": "lattisimus dorsi",
           "side": "left",
           "name": "Lattisimus Dorsi L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -396,6 +430,7 @@ export const MODEL_RELEASES = [
           "anatomy": "lattisimus dorsi",
           "side": "right",
           "name": "Lattisimus Dorsi R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -405,6 +440,7 @@ export const MODEL_RELEASES = [
           "anatomy": "gluteus minimus",
           "side": "left",
           "name": "Gluteus Minimus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -414,6 +450,7 @@ export const MODEL_RELEASES = [
           "anatomy": "gluteus minimus",
           "side": "right",
           "name": "Gluteus Minimus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -423,6 +460,7 @@ export const MODEL_RELEASES = [
           "anatomy": "gluteus medius",
           "side": "left",
           "name": "Gluteus Medius L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -432,6 +470,7 @@ export const MODEL_RELEASES = [
           "anatomy": "gluteus medius",
           "side": "right",
           "name": "Gluteus Medius R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -441,6 +480,7 @@ export const MODEL_RELEASES = [
           "anatomy": "gluteus maximus",
           "side": "left",
           "name": "Gluteus Maximus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -450,6 +490,7 @@ export const MODEL_RELEASES = [
           "anatomy": "gluteus maximus",
           "side": "right",
           "name": "Gluteus Maximus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -459,6 +500,7 @@ export const MODEL_RELEASES = [
           "anatomy": "tensor fascia latae",
           "side": "left",
           "name": "Tensor Fascia Latae L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -468,6 +510,7 @@ export const MODEL_RELEASES = [
           "anatomy": "tensor fascia latae",
           "side": "right",
           "name": "Tensor Fascia Latae R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -477,6 +520,7 @@ export const MODEL_RELEASES = [
           "anatomy": "iliacus",
           "side": "left",
           "name": "Iliacus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -486,6 +530,7 @@ export const MODEL_RELEASES = [
           "anatomy": "iliacus",
           "side": "right",
           "name": "Iliacus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -495,6 +540,7 @@ export const MODEL_RELEASES = [
           "anatomy": "ilium",
           "side": "left",
           "name": "Ilium L",
+          "isMuscle": false,
           "color": null
         },
         {
@@ -504,6 +550,7 @@ export const MODEL_RELEASES = [
           "anatomy": "ilium",
           "side": "right",
           "name": "Ilium R",
+          "isMuscle": false,
           "color": null
         },
         {
@@ -513,6 +560,7 @@ export const MODEL_RELEASES = [
           "anatomy": "sacrum",
           "side": "no side",
           "name": "Sacrum",
+          "isMuscle": false,
           "color": null
         },
         {
@@ -522,6 +570,7 @@ export const MODEL_RELEASES = [
           "anatomy": "femur",
           "side": "left",
           "name": "Femur L",
+          "isMuscle": false,
           "color": null
         },
         {
@@ -531,6 +580,7 @@ export const MODEL_RELEASES = [
           "anatomy": "femur",
           "side": "right",
           "name": "Femur R",
+          "isMuscle": false,
           "color": null
         },
         {
@@ -540,6 +590,7 @@ export const MODEL_RELEASES = [
           "anatomy": "piriformis",
           "side": "left",
           "name": "Piriformis L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -549,6 +600,7 @@ export const MODEL_RELEASES = [
           "anatomy": "piriformis",
           "side": "right",
           "name": "Piriformis R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -558,6 +610,7 @@ export const MODEL_RELEASES = [
           "anatomy": "pectineus",
           "side": "left",
           "name": "Pectineus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -567,6 +620,7 @@ export const MODEL_RELEASES = [
           "anatomy": "pectineus",
           "side": "right",
           "name": "Pectineus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -576,6 +630,7 @@ export const MODEL_RELEASES = [
           "anatomy": "obturator internus",
           "side": "left",
           "name": "Obturator Internus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -585,6 +640,7 @@ export const MODEL_RELEASES = [
           "anatomy": "obturator internus",
           "side": "right",
           "name": "Obturator Internus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -594,6 +650,7 @@ export const MODEL_RELEASES = [
           "anatomy": "obturator externus",
           "side": "left",
           "name": "Obturator Externus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -603,6 +660,7 @@ export const MODEL_RELEASES = [
           "anatomy": "obturator externus",
           "side": "right",
           "name": "Obturator Externus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -612,6 +670,7 @@ export const MODEL_RELEASES = [
           "anatomy": "gemelli and quadratus femoris",
           "side": "left",
           "name": "Gemelli And Quadratus Femoris L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -621,6 +680,7 @@ export const MODEL_RELEASES = [
           "anatomy": "gemelli and quadratus femoris",
           "side": "right",
           "name": "Gemelli And Quadratus Femoris R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -630,6 +690,7 @@ export const MODEL_RELEASES = [
           "anatomy": "vastus lateralis",
           "side": "left",
           "name": "Vastus Lateralis L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -639,6 +700,7 @@ export const MODEL_RELEASES = [
           "anatomy": "vastus lateralis",
           "side": "right",
           "name": "Vastus Lateralis R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -648,6 +710,7 @@ export const MODEL_RELEASES = [
           "anatomy": "vastus intermedius",
           "side": "left",
           "name": "Vastus Intermedius L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -657,6 +720,7 @@ export const MODEL_RELEASES = [
           "anatomy": "vastus intermedius",
           "side": "right",
           "name": "Vastus Intermedius R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -666,6 +730,7 @@ export const MODEL_RELEASES = [
           "anatomy": "vastus medialis",
           "side": "left",
           "name": "Vastus Medialis L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -675,6 +740,7 @@ export const MODEL_RELEASES = [
           "anatomy": "vastus medialis",
           "side": "right",
           "name": "Vastus Medialis R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -684,6 +750,7 @@ export const MODEL_RELEASES = [
           "anatomy": "rectus femoris",
           "side": "left",
           "name": "Rectus Femoris L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -693,6 +760,7 @@ export const MODEL_RELEASES = [
           "anatomy": "rectus femoris",
           "side": "right",
           "name": "Rectus Femoris R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -702,6 +770,7 @@ export const MODEL_RELEASES = [
           "anatomy": "sartorius",
           "side": "left",
           "name": "Sartorius L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -711,6 +780,7 @@ export const MODEL_RELEASES = [
           "anatomy": "sartorius",
           "side": "right",
           "name": "Sartorius R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -720,6 +790,7 @@ export const MODEL_RELEASES = [
           "anatomy": "gracilis",
           "side": "left",
           "name": "Gracilis L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -729,6 +800,7 @@ export const MODEL_RELEASES = [
           "anatomy": "gracilis",
           "side": "right",
           "name": "Gracilis R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -738,6 +810,7 @@ export const MODEL_RELEASES = [
           "anatomy": "semimembranosus",
           "side": "left",
           "name": "Semimembranosus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -747,6 +820,7 @@ export const MODEL_RELEASES = [
           "anatomy": "semimembranosus",
           "side": "right",
           "name": "Semimembranosus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -756,6 +830,7 @@ export const MODEL_RELEASES = [
           "anatomy": "semitendinosus",
           "side": "left",
           "name": "Semitendinosus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -765,6 +840,7 @@ export const MODEL_RELEASES = [
           "anatomy": "semitendinosus",
           "side": "right",
           "name": "Semitendinosus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -774,6 +850,7 @@ export const MODEL_RELEASES = [
           "anatomy": "biceps femoris long head",
           "side": "left",
           "name": "Biceps Femoris Long Head L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -783,6 +860,7 @@ export const MODEL_RELEASES = [
           "anatomy": "biceps femoris long head",
           "side": "right",
           "name": "Biceps Femoris Long Head R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -792,6 +870,7 @@ export const MODEL_RELEASES = [
           "anatomy": "biceps femoris short head",
           "side": "left",
           "name": "Biceps Femoris Short Head L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -801,6 +880,7 @@ export const MODEL_RELEASES = [
           "anatomy": "biceps femoris short head",
           "side": "right",
           "name": "Biceps Femoris Short Head R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -810,6 +890,7 @@ export const MODEL_RELEASES = [
           "anatomy": "adductor magnus",
           "side": "left",
           "name": "Adductor Magnus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -819,6 +900,7 @@ export const MODEL_RELEASES = [
           "anatomy": "adductor magnus",
           "side": "right",
           "name": "Adductor Magnus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -828,6 +910,7 @@ export const MODEL_RELEASES = [
           "anatomy": "adductor longus",
           "side": "left",
           "name": "Adductor Longus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -837,6 +920,7 @@ export const MODEL_RELEASES = [
           "anatomy": "adductor longus",
           "side": "right",
           "name": "Adductor Longus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -846,6 +930,7 @@ export const MODEL_RELEASES = [
           "anatomy": "adductor brevis",
           "side": "left",
           "name": "Adductor Brevis L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -855,6 +940,7 @@ export const MODEL_RELEASES = [
           "anatomy": "adductor brevis",
           "side": "right",
           "name": "Adductor Brevis R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -864,6 +950,7 @@ export const MODEL_RELEASES = [
           "anatomy": "anterior compartment",
           "side": "left",
           "name": "Anterior Compartment L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -873,6 +960,7 @@ export const MODEL_RELEASES = [
           "anatomy": "anterior compartment",
           "side": "right",
           "name": "Anterior Compartment R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -882,6 +970,7 @@ export const MODEL_RELEASES = [
           "anatomy": "deep posterior compartment",
           "side": "left",
           "name": "Deep Posterior Compartment L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -891,6 +980,7 @@ export const MODEL_RELEASES = [
           "anatomy": "deep posterior compartment",
           "side": "right",
           "name": "Deep Posterior Compartment R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -900,6 +990,7 @@ export const MODEL_RELEASES = [
           "anatomy": "lateral compartment",
           "side": "left",
           "name": "Lateral Compartment L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -909,6 +1000,7 @@ export const MODEL_RELEASES = [
           "anatomy": "lateral compartment",
           "side": "right",
           "name": "Lateral Compartment R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -918,6 +1010,7 @@ export const MODEL_RELEASES = [
           "anatomy": "soleus",
           "side": "left",
           "name": "Soleus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -927,6 +1020,7 @@ export const MODEL_RELEASES = [
           "anatomy": "soleus",
           "side": "right",
           "name": "Soleus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -936,6 +1030,7 @@ export const MODEL_RELEASES = [
           "anatomy": "gastrocnemius",
           "side": "left",
           "name": "Gastrocnemius L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -945,6 +1040,7 @@ export const MODEL_RELEASES = [
           "anatomy": "gastrocnemius",
           "side": "right",
           "name": "Gastrocnemius R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -954,6 +1050,7 @@ export const MODEL_RELEASES = [
           "anatomy": "tibia",
           "side": "left",
           "name": "Tibia L",
+          "isMuscle": false,
           "color": null
         },
         {
@@ -963,6 +1060,7 @@ export const MODEL_RELEASES = [
           "anatomy": "tibia",
           "side": "right",
           "name": "Tibia R",
+          "isMuscle": false,
           "color": null
         },
         {
@@ -972,6 +1070,7 @@ export const MODEL_RELEASES = [
           "anatomy": "fibula",
           "side": "left",
           "name": "Fibula L",
+          "isMuscle": false,
           "color": null
         },
         {
@@ -981,6 +1080,7 @@ export const MODEL_RELEASES = [
           "anatomy": "fibula",
           "side": "right",
           "name": "Fibula R",
+          "isMuscle": false,
           "color": null
         }
       ]
@@ -1094,6 +1194,7 @@ export const MODEL_RELEASES = [
           "anatomy": "background",
           "side": "none",
           "name": "Background",
+          "isMuscle": false,
           "color": [
             0,
             0,
@@ -1108,6 +1209,7 @@ export const MODEL_RELEASES = [
           "anatomy": "levator scapulae",
           "side": "left",
           "name": "Levator Scapulae L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1117,6 +1219,7 @@ export const MODEL_RELEASES = [
           "anatomy": "levator scapulae",
           "side": "right",
           "name": "Levator Scapulae R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1126,6 +1229,7 @@ export const MODEL_RELEASES = [
           "anatomy": "semispinalis cervicis and multifidus",
           "side": "left",
           "name": "Semispinalis Cervicis And Multifidus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1135,6 +1239,7 @@ export const MODEL_RELEASES = [
           "anatomy": "semispinalis cervicis and multifidus",
           "side": "right",
           "name": "Semispinalis Cervicis And Multifidus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1144,6 +1249,7 @@ export const MODEL_RELEASES = [
           "anatomy": "semispinalis capitis",
           "side": "left",
           "name": "Semispinalis Capitis L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1153,6 +1259,7 @@ export const MODEL_RELEASES = [
           "anatomy": "semispinalis capitis",
           "side": "right",
           "name": "Semispinalis Capitis R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1162,6 +1269,7 @@ export const MODEL_RELEASES = [
           "anatomy": "splenius capitis",
           "side": "left",
           "name": "Splenius Capitis L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1171,6 +1279,7 @@ export const MODEL_RELEASES = [
           "anatomy": "splenius capitis",
           "side": "right",
           "name": "Splenius Capitis R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1180,6 +1289,7 @@ export const MODEL_RELEASES = [
           "anatomy": "sternocleidomastoid",
           "side": "left",
           "name": "Sternocleidomastoid L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1189,6 +1299,7 @@ export const MODEL_RELEASES = [
           "anatomy": "sternocleidomastoid",
           "side": "right",
           "name": "Sternocleidomastoid R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1198,6 +1309,7 @@ export const MODEL_RELEASES = [
           "anatomy": "longus colli",
           "side": "left",
           "name": "Longus Colli L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1207,6 +1319,7 @@ export const MODEL_RELEASES = [
           "anatomy": "longus colli",
           "side": "right",
           "name": "Longus Colli R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1216,6 +1329,7 @@ export const MODEL_RELEASES = [
           "anatomy": "trapezius",
           "side": "left",
           "name": "Trapezius L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1225,6 +1339,7 @@ export const MODEL_RELEASES = [
           "anatomy": "trapezius",
           "side": "right",
           "name": "Trapezius R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1234,6 +1349,7 @@ export const MODEL_RELEASES = [
           "anatomy": "supraspinatus",
           "side": "left",
           "name": "Supraspinatus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1243,6 +1359,7 @@ export const MODEL_RELEASES = [
           "anatomy": "supraspinatus",
           "side": "right",
           "name": "Supraspinatus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1252,6 +1369,7 @@ export const MODEL_RELEASES = [
           "anatomy": "subscapularis",
           "side": "left",
           "name": "Subscapularis L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1261,6 +1379,7 @@ export const MODEL_RELEASES = [
           "anatomy": "subscapularis",
           "side": "right",
           "name": "Subscapularis R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1270,6 +1389,7 @@ export const MODEL_RELEASES = [
           "anatomy": "infraspinatus",
           "side": "left",
           "name": "Infraspinatus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1279,6 +1399,7 @@ export const MODEL_RELEASES = [
           "anatomy": "infraspinatus",
           "side": "right",
           "name": "Infraspinatus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1288,6 +1409,7 @@ export const MODEL_RELEASES = [
           "anatomy": "deltoid",
           "side": "left",
           "name": "Deltoid L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1297,6 +1419,7 @@ export const MODEL_RELEASES = [
           "anatomy": "deltoid",
           "side": "right",
           "name": "Deltoid R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1306,6 +1429,7 @@ export const MODEL_RELEASES = [
           "anatomy": "rhomboid",
           "side": "left",
           "name": "Rhomboid L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1315,6 +1439,7 @@ export const MODEL_RELEASES = [
           "anatomy": "rhomboid",
           "side": "right",
           "name": "Rhomboid R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1324,6 +1449,7 @@ export const MODEL_RELEASES = [
           "anatomy": "thoracolumbar multifidus",
           "side": "left",
           "name": "Thoracolumbar Multifidus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1333,6 +1459,7 @@ export const MODEL_RELEASES = [
           "anatomy": "thoracolumbar multifidus",
           "side": "right",
           "name": "Thoracolumbar Multifidus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1342,6 +1469,7 @@ export const MODEL_RELEASES = [
           "anatomy": "erector spinae",
           "side": "left",
           "name": "Erector Spinae L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1351,6 +1479,7 @@ export const MODEL_RELEASES = [
           "anatomy": "erector spinae",
           "side": "right",
           "name": "Erector Spinae R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1360,6 +1489,7 @@ export const MODEL_RELEASES = [
           "anatomy": "psoas major",
           "side": "left",
           "name": "Psoas Major L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1369,6 +1499,7 @@ export const MODEL_RELEASES = [
           "anatomy": "psoas major",
           "side": "right",
           "name": "Psoas Major R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1378,6 +1509,7 @@ export const MODEL_RELEASES = [
           "anatomy": "quadratus lumborum",
           "side": "left",
           "name": "Quadratus Lumborum L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1387,6 +1519,7 @@ export const MODEL_RELEASES = [
           "anatomy": "quadratus lumborum",
           "side": "right",
           "name": "Quadratus Lumborum R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1396,6 +1529,7 @@ export const MODEL_RELEASES = [
           "anatomy": "latissimus dorsi",
           "side": "left",
           "name": "Latissimus Dorsi L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1405,6 +1539,7 @@ export const MODEL_RELEASES = [
           "anatomy": "latissimus dorsi",
           "side": "right",
           "name": "Latissimus Dorsi R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1414,6 +1549,7 @@ export const MODEL_RELEASES = [
           "anatomy": "gluteus minimus",
           "side": "left",
           "name": "Gluteus Minimus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1423,6 +1559,7 @@ export const MODEL_RELEASES = [
           "anatomy": "gluteus minimus",
           "side": "right",
           "name": "Gluteus Minimus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1432,6 +1569,7 @@ export const MODEL_RELEASES = [
           "anatomy": "gluteus medius",
           "side": "left",
           "name": "Gluteus Medius L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1441,6 +1579,7 @@ export const MODEL_RELEASES = [
           "anatomy": "gluteus medius",
           "side": "right",
           "name": "Gluteus Medius R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1450,6 +1589,7 @@ export const MODEL_RELEASES = [
           "anatomy": "gluteus maximus",
           "side": "left",
           "name": "Gluteus Maximus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1459,6 +1599,7 @@ export const MODEL_RELEASES = [
           "anatomy": "gluteus maximus",
           "side": "right",
           "name": "Gluteus Maximus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1468,6 +1609,7 @@ export const MODEL_RELEASES = [
           "anatomy": "tensor fasciae latae",
           "side": "left",
           "name": "Tensor Fasciae Latae L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1477,6 +1619,7 @@ export const MODEL_RELEASES = [
           "anatomy": "tensor fasciae latae",
           "side": "right",
           "name": "Tensor Fasciae Latae R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1486,6 +1629,7 @@ export const MODEL_RELEASES = [
           "anatomy": "iliacus",
           "side": "left",
           "name": "Iliacus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1495,6 +1639,7 @@ export const MODEL_RELEASES = [
           "anatomy": "iliacus",
           "side": "right",
           "name": "Iliacus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1504,6 +1649,7 @@ export const MODEL_RELEASES = [
           "anatomy": "ilium",
           "side": "left",
           "name": "Ilium L",
+          "isMuscle": false,
           "color": null
         },
         {
@@ -1513,6 +1659,7 @@ export const MODEL_RELEASES = [
           "anatomy": "ilium",
           "side": "right",
           "name": "Ilium R",
+          "isMuscle": false,
           "color": null
         },
         {
@@ -1522,6 +1669,7 @@ export const MODEL_RELEASES = [
           "anatomy": "sacrum",
           "side": "no side",
           "name": "Sacrum",
+          "isMuscle": false,
           "color": null
         },
         {
@@ -1531,6 +1679,7 @@ export const MODEL_RELEASES = [
           "anatomy": "femur",
           "side": "left",
           "name": "Femur L",
+          "isMuscle": false,
           "color": null
         },
         {
@@ -1540,6 +1689,7 @@ export const MODEL_RELEASES = [
           "anatomy": "femur",
           "side": "right",
           "name": "Femur R",
+          "isMuscle": false,
           "color": null
         },
         {
@@ -1549,6 +1699,7 @@ export const MODEL_RELEASES = [
           "anatomy": "piriformis",
           "side": "left",
           "name": "Piriformis L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1558,6 +1709,7 @@ export const MODEL_RELEASES = [
           "anatomy": "piriformis",
           "side": "right",
           "name": "Piriformis R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1567,6 +1719,7 @@ export const MODEL_RELEASES = [
           "anatomy": "pectineus",
           "side": "left",
           "name": "Pectineus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1576,6 +1729,7 @@ export const MODEL_RELEASES = [
           "anatomy": "pectineus",
           "side": "right",
           "name": "Pectineus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1585,6 +1739,7 @@ export const MODEL_RELEASES = [
           "anatomy": "obturator internus",
           "side": "left",
           "name": "Obturator Internus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1594,6 +1749,7 @@ export const MODEL_RELEASES = [
           "anatomy": "obturator internus",
           "side": "right",
           "name": "Obturator Internus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1603,6 +1759,7 @@ export const MODEL_RELEASES = [
           "anatomy": "obturator externus",
           "side": "left",
           "name": "Obturator Externus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1612,6 +1769,7 @@ export const MODEL_RELEASES = [
           "anatomy": "obturator externus",
           "side": "right",
           "name": "Obturator Externus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1621,6 +1779,7 @@ export const MODEL_RELEASES = [
           "anatomy": "gemelli and quadratus femoris",
           "side": "left",
           "name": "Gemelli And Quadratus Femoris L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1630,6 +1789,7 @@ export const MODEL_RELEASES = [
           "anatomy": "gemelli and quadratus femoris",
           "side": "right",
           "name": "Gemelli And Quadratus Femoris R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1639,6 +1799,7 @@ export const MODEL_RELEASES = [
           "anatomy": "vastus lateralis",
           "side": "left",
           "name": "Vastus Lateralis L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1648,6 +1809,7 @@ export const MODEL_RELEASES = [
           "anatomy": "vastus lateralis",
           "side": "right",
           "name": "Vastus Lateralis R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1657,6 +1819,7 @@ export const MODEL_RELEASES = [
           "anatomy": "vastus intermedius",
           "side": "left",
           "name": "Vastus Intermedius L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1666,6 +1829,7 @@ export const MODEL_RELEASES = [
           "anatomy": "vastus intermedius",
           "side": "right",
           "name": "Vastus Intermedius R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1675,6 +1839,7 @@ export const MODEL_RELEASES = [
           "anatomy": "vastus medialis",
           "side": "left",
           "name": "Vastus Medialis L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1684,6 +1849,7 @@ export const MODEL_RELEASES = [
           "anatomy": "vastus medialis",
           "side": "right",
           "name": "Vastus Medialis R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1693,6 +1859,7 @@ export const MODEL_RELEASES = [
           "anatomy": "rectus femoris",
           "side": "left",
           "name": "Rectus Femoris L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1702,6 +1869,7 @@ export const MODEL_RELEASES = [
           "anatomy": "rectus femoris",
           "side": "right",
           "name": "Rectus Femoris R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1711,6 +1879,7 @@ export const MODEL_RELEASES = [
           "anatomy": "sartorius",
           "side": "left",
           "name": "Sartorius L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1720,6 +1889,7 @@ export const MODEL_RELEASES = [
           "anatomy": "sartorius",
           "side": "right",
           "name": "Sartorius R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1729,6 +1899,7 @@ export const MODEL_RELEASES = [
           "anatomy": "gracilis",
           "side": "left",
           "name": "Gracilis L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1738,6 +1909,7 @@ export const MODEL_RELEASES = [
           "anatomy": "gracilis",
           "side": "right",
           "name": "Gracilis R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1747,6 +1919,7 @@ export const MODEL_RELEASES = [
           "anatomy": "semimembranosus",
           "side": "left",
           "name": "Semimembranosus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1756,6 +1929,7 @@ export const MODEL_RELEASES = [
           "anatomy": "semimembranosus",
           "side": "right",
           "name": "Semimembranosus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1765,6 +1939,7 @@ export const MODEL_RELEASES = [
           "anatomy": "semitendinosus",
           "side": "left",
           "name": "Semitendinosus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1774,6 +1949,7 @@ export const MODEL_RELEASES = [
           "anatomy": "semitendinosus",
           "side": "right",
           "name": "Semitendinosus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1783,6 +1959,7 @@ export const MODEL_RELEASES = [
           "anatomy": "biceps femoris long head",
           "side": "left",
           "name": "Biceps Femoris Long Head L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1792,6 +1969,7 @@ export const MODEL_RELEASES = [
           "anatomy": "biceps femoris long head",
           "side": "right",
           "name": "Biceps Femoris Long Head R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1801,6 +1979,7 @@ export const MODEL_RELEASES = [
           "anatomy": "biceps femoris short head",
           "side": "left",
           "name": "Biceps Femoris Short Head L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1810,6 +1989,7 @@ export const MODEL_RELEASES = [
           "anatomy": "biceps femoris short head",
           "side": "right",
           "name": "Biceps Femoris Short Head R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1819,6 +1999,7 @@ export const MODEL_RELEASES = [
           "anatomy": "adductor magnus",
           "side": "left",
           "name": "Adductor Magnus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1828,6 +2009,7 @@ export const MODEL_RELEASES = [
           "anatomy": "adductor magnus",
           "side": "right",
           "name": "Adductor Magnus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1837,6 +2019,7 @@ export const MODEL_RELEASES = [
           "anatomy": "adductor longus",
           "side": "left",
           "name": "Adductor Longus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1846,6 +2029,7 @@ export const MODEL_RELEASES = [
           "anatomy": "adductor longus",
           "side": "right",
           "name": "Adductor Longus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1855,6 +2039,7 @@ export const MODEL_RELEASES = [
           "anatomy": "adductor brevis",
           "side": "left",
           "name": "Adductor Brevis L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1864,6 +2049,7 @@ export const MODEL_RELEASES = [
           "anatomy": "adductor brevis",
           "side": "right",
           "name": "Adductor Brevis R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1873,6 +2059,7 @@ export const MODEL_RELEASES = [
           "anatomy": "patella",
           "side": "left",
           "name": "Patella L",
+          "isMuscle": false,
           "color": null
         },
         {
@@ -1882,6 +2069,7 @@ export const MODEL_RELEASES = [
           "anatomy": "patella",
           "side": "right",
           "name": "Patella R",
+          "isMuscle": false,
           "color": null
         },
         {
@@ -1891,6 +2079,7 @@ export const MODEL_RELEASES = [
           "anatomy": "tibialis anterior",
           "side": "left",
           "name": "Tibialis Anterior L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1900,6 +2089,7 @@ export const MODEL_RELEASES = [
           "anatomy": "tibialis anterior",
           "side": "right",
           "name": "Tibialis Anterior R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1909,6 +2099,7 @@ export const MODEL_RELEASES = [
           "anatomy": "tibialis posterior",
           "side": "left",
           "name": "Tibialis Posterior L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1918,6 +2109,7 @@ export const MODEL_RELEASES = [
           "anatomy": "tibialis posterior",
           "side": "right",
           "name": "Tibialis Posterior R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1927,6 +2119,7 @@ export const MODEL_RELEASES = [
           "anatomy": "peroneus longus",
           "side": "left",
           "name": "Peroneus Longus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1936,6 +2129,7 @@ export const MODEL_RELEASES = [
           "anatomy": "peroneus longus",
           "side": "right",
           "name": "Peroneus Longus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1945,6 +2139,7 @@ export const MODEL_RELEASES = [
           "anatomy": "soleus",
           "side": "left",
           "name": "Soleus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1954,6 +2149,7 @@ export const MODEL_RELEASES = [
           "anatomy": "soleus",
           "side": "right",
           "name": "Soleus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1963,6 +2159,7 @@ export const MODEL_RELEASES = [
           "anatomy": "medial gastrocnemius",
           "side": "left",
           "name": "Medial Gastrocnemius L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1972,6 +2169,7 @@ export const MODEL_RELEASES = [
           "anatomy": "medial gastrocnemius",
           "side": "right",
           "name": "Medial Gastrocnemius R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1981,6 +2179,7 @@ export const MODEL_RELEASES = [
           "anatomy": "lateral gastrocnemius",
           "side": "left",
           "name": "Lateral Gastrocnemius L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1990,6 +2189,7 @@ export const MODEL_RELEASES = [
           "anatomy": "lateral gastrocnemius",
           "side": "right",
           "name": "Lateral Gastrocnemius R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -1999,6 +2199,7 @@ export const MODEL_RELEASES = [
           "anatomy": "tibia",
           "side": "left",
           "name": "Tibia L",
+          "isMuscle": false,
           "color": null
         },
         {
@@ -2008,6 +2209,7 @@ export const MODEL_RELEASES = [
           "anatomy": "tibia",
           "side": "right",
           "name": "Tibia R",
+          "isMuscle": false,
           "color": null
         },
         {
@@ -2017,6 +2219,7 @@ export const MODEL_RELEASES = [
           "anatomy": "fibula",
           "side": "left",
           "name": "Fibula L",
+          "isMuscle": false,
           "color": null
         },
         {
@@ -2026,6 +2229,7 @@ export const MODEL_RELEASES = [
           "anatomy": "fibula",
           "side": "right",
           "name": "Fibula R",
+          "isMuscle": false,
           "color": null
         },
         {
@@ -2035,6 +2239,7 @@ export const MODEL_RELEASES = [
           "anatomy": "flexor hallucis longus",
           "side": "left",
           "name": "Flexor Hallucis Longus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -2044,6 +2249,7 @@ export const MODEL_RELEASES = [
           "anatomy": "flexor hallucis longus",
           "side": "right",
           "name": "Flexor Hallucis Longus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -2053,6 +2259,7 @@ export const MODEL_RELEASES = [
           "anatomy": "extensor digitorum / hallucis longus",
           "side": "left",
           "name": "Extensor Digitorum / Hallucis Longus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -2062,6 +2269,7 @@ export const MODEL_RELEASES = [
           "anatomy": "extensor digitorum / hallucis longus",
           "side": "right",
           "name": "Extensor Digitorum / Hallucis Longus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -2071,6 +2279,7 @@ export const MODEL_RELEASES = [
           "anatomy": "flexor digitorum longus",
           "side": "left",
           "name": "Flexor Digitorum Longus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -2080,6 +2289,7 @@ export const MODEL_RELEASES = [
           "anatomy": "flexor digitorum longus",
           "side": "right",
           "name": "Flexor Digitorum Longus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -2089,6 +2299,7 @@ export const MODEL_RELEASES = [
           "anatomy": "popliteus",
           "side": "left",
           "name": "Popliteus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -2098,6 +2309,7 @@ export const MODEL_RELEASES = [
           "anatomy": "popliteus",
           "side": "right",
           "name": "Popliteus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -2107,6 +2319,7 @@ export const MODEL_RELEASES = [
           "anatomy": "plantaris",
           "side": "left",
           "name": "Plantaris L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -2116,6 +2329,7 @@ export const MODEL_RELEASES = [
           "anatomy": "plantaris",
           "side": "right",
           "name": "Plantaris R",
+          "isMuscle": true,
           "color": null
         }
       ]
@@ -2203,6 +2417,7 @@ export const MODEL_RELEASES = [
           "anatomy": "background",
           "side": "none",
           "name": "Background",
+          "isMuscle": false,
           "color": [
             0,
             0,
@@ -2217,6 +2432,7 @@ export const MODEL_RELEASES = [
           "anatomy": "multifidus",
           "side": "right",
           "name": "Multifidus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -2226,6 +2442,7 @@ export const MODEL_RELEASES = [
           "anatomy": "multifidus",
           "side": "left",
           "name": "Multifidus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -2235,6 +2452,7 @@ export const MODEL_RELEASES = [
           "anatomy": "erector spinae",
           "side": "right",
           "name": "Erector Spinae R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -2244,6 +2462,7 @@ export const MODEL_RELEASES = [
           "anatomy": "erector spinae",
           "side": "left",
           "name": "Erector Spinae L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -2253,6 +2472,7 @@ export const MODEL_RELEASES = [
           "anatomy": "psoas major",
           "side": "right",
           "name": "Psoas Major R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -2262,6 +2482,7 @@ export const MODEL_RELEASES = [
           "anatomy": "psoas major",
           "side": "left",
           "name": "Psoas Major L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -2271,6 +2492,7 @@ export const MODEL_RELEASES = [
           "anatomy": "quadratus lumborum",
           "side": "right",
           "name": "Quadratus Lumborum R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -2280,6 +2502,7 @@ export const MODEL_RELEASES = [
           "anatomy": "quadratus lumborum",
           "side": "left",
           "name": "Quadratus Lumborum L",
+          "isMuscle": true,
           "color": null
         }
       ]
@@ -2367,6 +2590,7 @@ export const MODEL_RELEASES = [
           "anatomy": "background",
           "side": "none",
           "name": "Background",
+          "isMuscle": false,
           "color": [
             0,
             0,
@@ -2381,6 +2605,7 @@ export const MODEL_RELEASES = [
           "anatomy": "other muscles",
           "side": "no side",
           "name": "Other Muscles",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -2390,6 +2615,7 @@ export const MODEL_RELEASES = [
           "anatomy": "radius",
           "side": "no side",
           "name": "Radius",
+          "isMuscle": false,
           "color": null
         },
         {
@@ -2399,6 +2625,7 @@ export const MODEL_RELEASES = [
           "anatomy": "ulna",
           "side": "no side",
           "name": "Ulna",
+          "isMuscle": false,
           "color": null
         },
         {
@@ -2408,6 +2635,7 @@ export const MODEL_RELEASES = [
           "anatomy": "extensor compartment",
           "side": "no side",
           "name": "Extensor Compartment",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -2417,6 +2645,7 @@ export const MODEL_RELEASES = [
           "anatomy": "flexor compartment",
           "side": "no side",
           "name": "Flexor Compartment",
+          "isMuscle": true,
           "color": null
         }
       ]
@@ -2504,6 +2733,7 @@ export const MODEL_RELEASES = [
           "anatomy": "background",
           "side": "none",
           "name": "Background",
+          "isMuscle": false,
           "color": [
             0,
             0,
@@ -2518,6 +2748,7 @@ export const MODEL_RELEASES = [
           "anatomy": "anterior compartment",
           "side": "left",
           "name": "Anterior Compartment L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -2527,6 +2758,7 @@ export const MODEL_RELEASES = [
           "anatomy": "anterior compartment",
           "side": "right",
           "name": "Anterior Compartment R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -2536,6 +2768,7 @@ export const MODEL_RELEASES = [
           "anatomy": "deep posterior compartment",
           "side": "left",
           "name": "Deep Posterior Compartment L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -2545,6 +2778,7 @@ export const MODEL_RELEASES = [
           "anatomy": "deep posterior compartment",
           "side": "right",
           "name": "Deep Posterior Compartment R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -2554,6 +2788,7 @@ export const MODEL_RELEASES = [
           "anatomy": "lateral compartment",
           "side": "left",
           "name": "Lateral Compartment L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -2563,6 +2798,7 @@ export const MODEL_RELEASES = [
           "anatomy": "lateral compartment",
           "side": "right",
           "name": "Lateral Compartment R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -2572,6 +2808,7 @@ export const MODEL_RELEASES = [
           "anatomy": "soleus",
           "side": "left",
           "name": "Soleus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -2581,6 +2818,7 @@ export const MODEL_RELEASES = [
           "anatomy": "soleus",
           "side": "right",
           "name": "Soleus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -2590,6 +2828,7 @@ export const MODEL_RELEASES = [
           "anatomy": "gastrocnemius",
           "side": "left",
           "name": "Gastrocnemius L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -2599,6 +2838,7 @@ export const MODEL_RELEASES = [
           "anatomy": "gastrocnemius",
           "side": "right",
           "name": "Gastrocnemius R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -2608,6 +2848,7 @@ export const MODEL_RELEASES = [
           "anatomy": "tibia",
           "side": "left",
           "name": "Tibia L",
+          "isMuscle": false,
           "color": null
         },
         {
@@ -2617,6 +2858,7 @@ export const MODEL_RELEASES = [
           "anatomy": "tibia",
           "side": "right",
           "name": "Tibia R",
+          "isMuscle": false,
           "color": null
         },
         {
@@ -2626,6 +2868,7 @@ export const MODEL_RELEASES = [
           "anatomy": "fibula",
           "side": "left",
           "name": "Fibula L",
+          "isMuscle": false,
           "color": null
         },
         {
@@ -2635,6 +2878,7 @@ export const MODEL_RELEASES = [
           "anatomy": "fibula",
           "side": "right",
           "name": "Fibula R",
+          "isMuscle": false,
           "color": null
         }
       ]
@@ -2722,6 +2966,7 @@ export const MODEL_RELEASES = [
           "anatomy": "background",
           "side": "none",
           "name": "Background",
+          "isMuscle": false,
           "color": [
             0,
             0,
@@ -2736,6 +2981,7 @@ export const MODEL_RELEASES = [
           "anatomy": "gluteus minimus",
           "side": "left",
           "name": "Gluteus Minimus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -2745,6 +2991,7 @@ export const MODEL_RELEASES = [
           "anatomy": "gluteus minimus",
           "side": "right",
           "name": "Gluteus Minimus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -2754,6 +3001,7 @@ export const MODEL_RELEASES = [
           "anatomy": "gluteus medius",
           "side": "left",
           "name": "Gluteus Medius L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -2763,6 +3011,7 @@ export const MODEL_RELEASES = [
           "anatomy": "gluteus medius",
           "side": "right",
           "name": "Gluteus Medius R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -2772,6 +3021,7 @@ export const MODEL_RELEASES = [
           "anatomy": "gluteus maximus",
           "side": "left",
           "name": "Gluteus Maximus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -2781,6 +3031,7 @@ export const MODEL_RELEASES = [
           "anatomy": "gluteus maximus",
           "side": "right",
           "name": "Gluteus Maximus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -2790,6 +3041,7 @@ export const MODEL_RELEASES = [
           "anatomy": "tensor fasciae latae",
           "side": "left",
           "name": "Tensor Fasciae Latae L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -2799,6 +3051,7 @@ export const MODEL_RELEASES = [
           "anatomy": "tensor fasciae latae",
           "side": "right",
           "name": "Tensor Fasciae Latae R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -2808,6 +3061,7 @@ export const MODEL_RELEASES = [
           "anatomy": "femur",
           "side": "left",
           "name": "Femur L",
+          "isMuscle": false,
           "color": null
         },
         {
@@ -2817,6 +3071,7 @@ export const MODEL_RELEASES = [
           "anatomy": "femur",
           "side": "right",
           "name": "Femur R",
+          "isMuscle": false,
           "color": null
         },
         {
@@ -2826,6 +3081,7 @@ export const MODEL_RELEASES = [
           "anatomy": "pelvic girdle",
           "side": "left",
           "name": "Pelvic Girdle L",
+          "isMuscle": false,
           "color": null
         },
         {
@@ -2835,6 +3091,7 @@ export const MODEL_RELEASES = [
           "anatomy": "pelvic girdle",
           "side": "right",
           "name": "Pelvic Girdle R",
+          "isMuscle": false,
           "color": null
         },
         {
@@ -2844,6 +3101,7 @@ export const MODEL_RELEASES = [
           "anatomy": "sacrum",
           "side": "none",
           "name": "Sacrum",
+          "isMuscle": false,
           "color": null
         }
       ]
@@ -2931,6 +3189,7 @@ export const MODEL_RELEASES = [
           "anatomy": "background",
           "side": "none",
           "name": "Background",
+          "isMuscle": false,
           "color": [
             0,
             0,
@@ -2945,6 +3204,7 @@ export const MODEL_RELEASES = [
           "anatomy": "vastus lateralis",
           "side": "left",
           "name": "Vastus Lateralis L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -2954,6 +3214,7 @@ export const MODEL_RELEASES = [
           "anatomy": "vastus lateralis",
           "side": "right",
           "name": "Vastus Lateralis R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -2963,6 +3224,7 @@ export const MODEL_RELEASES = [
           "anatomy": "vastus intermedius",
           "side": "left",
           "name": "Vastus Intermedius L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -2972,6 +3234,7 @@ export const MODEL_RELEASES = [
           "anatomy": "vastus intermedius",
           "side": "right",
           "name": "Vastus Intermedius R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -2981,6 +3244,7 @@ export const MODEL_RELEASES = [
           "anatomy": "vastus medialis",
           "side": "left",
           "name": "Vastus Medialis L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -2990,6 +3254,7 @@ export const MODEL_RELEASES = [
           "anatomy": "vastus medialis",
           "side": "right",
           "name": "Vastus Medialis R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -2999,6 +3264,7 @@ export const MODEL_RELEASES = [
           "anatomy": "rectus femoris",
           "side": "left",
           "name": "Rectus Femoris L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -3008,6 +3274,7 @@ export const MODEL_RELEASES = [
           "anatomy": "rectus femoris",
           "side": "right",
           "name": "Rectus Femoris R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -3017,6 +3284,7 @@ export const MODEL_RELEASES = [
           "anatomy": "sartorius",
           "side": "left",
           "name": "Sartorius L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -3026,6 +3294,7 @@ export const MODEL_RELEASES = [
           "anatomy": "sartorius",
           "side": "right",
           "name": "Sartorius R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -3035,6 +3304,7 @@ export const MODEL_RELEASES = [
           "anatomy": "gracilis",
           "side": "left",
           "name": "Gracilis L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -3044,6 +3314,7 @@ export const MODEL_RELEASES = [
           "anatomy": "gracilis",
           "side": "right",
           "name": "Gracilis R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -3053,6 +3324,7 @@ export const MODEL_RELEASES = [
           "anatomy": "semimembranosus",
           "side": "left",
           "name": "Semimembranosus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -3062,6 +3334,7 @@ export const MODEL_RELEASES = [
           "anatomy": "semimembranosus",
           "side": "right",
           "name": "Semimembranosus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -3071,6 +3344,7 @@ export const MODEL_RELEASES = [
           "anatomy": "semitendinosus",
           "side": "left",
           "name": "Semitendinosus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -3080,6 +3354,7 @@ export const MODEL_RELEASES = [
           "anatomy": "semitendinosus",
           "side": "right",
           "name": "Semitendinosus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -3089,6 +3364,7 @@ export const MODEL_RELEASES = [
           "anatomy": "biceps femoris long head",
           "side": "left",
           "name": "Biceps Femoris Long Head L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -3098,6 +3374,7 @@ export const MODEL_RELEASES = [
           "anatomy": "biceps femoris long head",
           "side": "right",
           "name": "Biceps Femoris Long Head R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -3107,6 +3384,7 @@ export const MODEL_RELEASES = [
           "anatomy": "biceps femoris short head",
           "side": "left",
           "name": "Biceps Femoris Short Head L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -3116,6 +3394,7 @@ export const MODEL_RELEASES = [
           "anatomy": "biceps femoris short head",
           "side": "right",
           "name": "Biceps Femoris Short Head R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -3125,6 +3404,7 @@ export const MODEL_RELEASES = [
           "anatomy": "adductor magnus",
           "side": "left",
           "name": "Adductor Magnus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -3134,6 +3414,7 @@ export const MODEL_RELEASES = [
           "anatomy": "adductor magnus",
           "side": "right",
           "name": "Adductor Magnus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -3143,6 +3424,7 @@ export const MODEL_RELEASES = [
           "anatomy": "adductor longus",
           "side": "left",
           "name": "Adductor Longus L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -3152,6 +3434,7 @@ export const MODEL_RELEASES = [
           "anatomy": "adductor longus",
           "side": "right",
           "name": "Adductor Longus R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -3161,6 +3444,7 @@ export const MODEL_RELEASES = [
           "anatomy": "adductor brevis",
           "side": "left",
           "name": "Adductor Brevis L",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -3170,6 +3454,7 @@ export const MODEL_RELEASES = [
           "anatomy": "adductor brevis",
           "side": "right",
           "name": "Adductor Brevis R",
+          "isMuscle": true,
           "color": null
         },
         {
@@ -3179,6 +3464,7 @@ export const MODEL_RELEASES = [
           "anatomy": "femur",
           "side": "left",
           "name": "Femur L",
+          "isMuscle": false,
           "color": null
         },
         {
@@ -3188,6 +3474,7 @@ export const MODEL_RELEASES = [
           "anatomy": "femur",
           "side": "right",
           "name": "Femur R",
+          "isMuscle": false,
           "color": null
         }
       ]

@@ -30,8 +30,12 @@ The new or empty output directory contains `IMAGE_segmentation.nii`,
 `IMAGE_segmentation_display.nii` and `musclemap_metrics.csv`, matching the browser's
 filenames and CSV serializer. Volumes are in ml. Inputs must be single 3D NIfTI
 volumes; geometry is preserved. Threshold IMF supports k-means or GMM with two or
-three components. Dixon requires fat and water images with the same dimensions and
+three components using ordered, mutually exclusive threshold intervals so percentages
+and volumes stay conserved. Dixon requires fat and water images with the same dimensions and
 affine as the source. `both-kmeans` and `both-gmm` report both methods in the CSV.
+Non-muscle bone labels retain volume and slice-count rows with blank IMF cells and are
+excluded from muscle-region IMF aggregates (in the `TOTAL` row, `volume_ml` sums all
+segmented structures while `total_volume_ml` is the measured skeletal-muscle volume).
 DICOM import, editing and segmentation consolidation remain browser workflows.
 
 CPU threads default to `SLURM_CPUS_PER_TASK` or at most four cores. `--overlap`

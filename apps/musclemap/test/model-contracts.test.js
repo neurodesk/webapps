@@ -138,3 +138,42 @@ test('v1.4 is the default whole-body model and v1.3 remains selectable as legacy
   assert.notEqual(wholeBodyModels[0].labelSpaceId, wholeBodyModels[1].labelSpaceId);
   assert.ok(MODELS.filter(model => model.status !== 'active').every(model => model.legacy));
 });
+
+test('all seven generated label spaces classify bone and muscle labels consistently across web and package catalogs', async () => {
+  const packageCatalog = await import('../../../packages/musclemap/src/model-catalog.generated.js');
+  const expectedByLabelSpace = {
+    'musclemap-wholebody-v1.4': { muscles: 102, bones: 11, excluded: ['femur', 'fibula', 'ilium', 'patella', 'sacrum', 'tibia'] },
+    'musclemap-wholebody-v1.3': { muscles: 90, bones: 9, excluded: ['femur', 'fibula', 'ilium', 'sacrum', 'tibia'] },
+    'musclemap-abdomen-v0.0': { muscles: 8, bones: 0, excluded: [] },
+    'musclemap-forearm-v0.0': { muscles: 3, bones: 2, excluded: ['radius', 'ulna'] },
+    'musclemap-leg-v0.0': { muscles: 10, bones: 4, excluded: ['fibula', 'tibia'] },
+    'musclemap-pelvis-v0.0': { muscles: 8, bones: 5, excluded: ['femur', 'pelvic girdle', 'sacrum'] },
+    'musclemap-thigh-v0.0': { muscles: 26, bones: 2, excluded: ['femur'] }
+  };
+
+  assert.equal(MODEL_RELEASES.length, Object.keys(expectedByLabelSpace).length);
+  for (const model of MODEL_RELEASES) {
+    const expected = expectedByLabelSpace[model.labelSpaceId];
+    assert.ok(expected, `Unexpected label space ${model.labelSpaceId}`);
+    const labels = model.labelSpace.labels;
+    assert.equal(labels[0].isMuscle, false, `${model.labelSpaceId} background must not be muscle`);
+    const foreground = labels.slice(1);
+    const muscles = foreground.filter(label => label.isMuscle === true);
+    const bones = foreground.filter(label => label.isMuscle === false);
+    assert.equal(muscles.length + bones.length, foreground.length);
+    assert.equal(muscles.length, expected.muscles, `${model.labelSpaceId} muscle count`);
+    assert.equal(bones.length, expected.bones, `${model.labelSpaceId} bone count`);
+    assert.deepEqual(
+      [...new Set(bones.map(label => label.anatomy.toLowerCase()))].sort(),
+      expected.excluded,
+      `${model.labelSpaceId} excluded anatomies`
+    );
+
+    const pkgLabelSpace = packageCatalog.getLabelSpace(model.labelSpaceId);
+    assert.deepEqual(
+      pkgLabelSpace.labels.map(label => [label.index, label.value, label.anatomy, label.isMuscle]),
+      labels.map(label => [label.index, label.value, label.anatomy, label.isMuscle]),
+      `${model.labelSpaceId} package and web catalogs agree`
+    );
+  }
+});

@@ -1,5 +1,16 @@
 # @neurodesk/musclemap
 
+## 1.5.20261222
+
+### Patch Changes
+
+- Fix MuscleMap intramuscular fat (IMF) quantification thresholds, muscle-only aggregation, and Dixon input selection:
+
+  - Derive ordered K-means and 1D Gaussian mixture thresholds strictly between adjacent sorted component means, preventing wide-variance Gaussian tails from inverting `muscle_threshold` and `fat_threshold` in two- and three-component runs.
+  - Use a single mutually exclusive voxel partition for both percentages and volumes in three-component thresholding (an intentional correction to upstream's inconsistent `<` vs `<=` boundary that could double-count boundary voxels or report 0% muscle alongside nonzero muscle volume).
+  - Classify non-muscle bone structures across all seven model label spaces so bones retain their segmentation volumes in the legend and CSV (with blank IMF cells) while IMF percentages and headline totals summarize skeletal muscle regions only.
+  - Restrict spin-echo thresholding source selection to `anatomical` inputs, default Dixon fat/water pairs to `Dixon fat/water only` when no anatomical image is loaded, preserve manual mode choices across unrelated changes, and disable IMF calculation when no valid IMF input is present.
+
 ## 1.5.20261219
 
 ### Minor Changes

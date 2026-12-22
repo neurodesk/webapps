@@ -42,6 +42,10 @@ export function metricsCsv(metrics, detectedLabels) {
 
     const rows = [columns.join(',')];
 
+    const muscleIndexSet = Array.isArray(metrics.muscleLabelIndices)
+      ? new Set(metrics.muscleLabelIndices)
+      : null;
+
     for (const label of detectedLabels) {
       const row = {
         label_index: label.index,
@@ -50,7 +54,11 @@ export function metricsCsv(metrics, detectedLabels) {
         slice_count: metrics.labelSliceCounts[label.index] || 0
       };
 
-      if (!hasImf) {
+      const isMuscle = typeof label.isMuscle === 'boolean'
+        ? label.isMuscle
+        : (muscleIndexSet ? muscleIndexSet.has(label.index) : true);
+
+      if (!hasImf || !isMuscle) {
         rows.push(columns.map(col => csvValue(row[col])).join(','));
         continue;
       }

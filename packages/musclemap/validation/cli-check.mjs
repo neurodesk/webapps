@@ -161,11 +161,23 @@ try {
     const csv = (await readFile(join(destination, names.metrics), 'utf8')).split('\n').map(row => row.split(','));
     const columns = csv.shift();
     const rows = csv.map(row => Object.fromEntries(columns.map((name, i) => [name, row[i]])));
+    const modelLabels = selectModel(`${single.model}-v${single.modelVersion}`).model.labelSpace.labels;
+    const boneIndices = new Set(modelLabels.filter(label => label.index > 0 && label.isMuscle === false).map(label => String(label.index)));
     assert.ok(rows.some(row => row.label_name !== 'TOTAL'));
+    for (const row of rows.filter(item => boneIndices.has(item.label_index))) {
+      assert.equal(row.imf_mode, '');
+      assert.equal(row.fat_percent, '');
+    }
     if (method !== 'dixon') {
       const threshold = rows.filter(row => row.imf_mode === 'threshold');
       assert.ok(threshold.length > 0);
       assert.ok(threshold.every(row => row.imf_method === (method.endsWith('gmm') ? 'gmm' : method) && Number(row.imf_components) === components));
+      for (const row of threshold.filter(item => item.label_name !== 'TOTAL' && item.fat_percent !== '')) {
+        const total = Number(row.total_volume_ml);
+        const sum = Number(row.muscle_volume_ml) + Number(row.fat_volume_ml) + (components === 3 ? Number(row.undefined_volume_ml) : 0);
+        assert.ok(Math.abs(sum - total) < 0.002);
+        if (components === 3) assert.ok(Number(row.muscle_threshold) < Number(row.fat_threshold));
+      }
     }
     if (method.includes('dixon') || method.startsWith('both')) {
       const dixon = rows.filter(row => row.imf_mode === 'dixon');
