@@ -1,27 +1,12 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
+import { waitForExampleReady } from '../../../test-utils/example-ready.mjs';
 
 const examples = JSON.parse(readFileSync(new URL('../examples.json', import.meta.url), 'utf8'));
-const TRANSIENT_EXAMPLE_ERROR_RE = /^(?:Failed to fetch|Load failed|NetworkError\b|The download of .+ stalled \(|Could not download .+ \(HTTP (?:429|502|503|504)\))/i;
 
-async function loadExample(page, id) {
-  const selector = page.locator('[data-neurodesk-examples]');
-  const select = page.locator('select[data-neurodesk-example]');
-  const maxAttempts = 5;
-  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-    await select.selectOption(id);
-    await expect(selector).toHaveAttribute('data-example-state', /^(ready|error)$/, { timeout: 60_000 });
-    const state = await selector.getAttribute('data-example-state');
-    if (state === 'ready') return;
-    const inlineStatus = (await selector.locator('[role="status"]').textContent())?.trim() ?? '';
-    const footerStatus = (await page.locator('#statusText').textContent())?.trim() ?? '';
-    const message = inlineStatus || footerStatus;
-    if (attempt === maxAttempts - 1 || !TRANSIENT_EXAMPLE_ERROR_RE.test(message)) {
-      throw new Error(`Example ${id} failed to load: ${message || state}`);
-    }
-    await page.waitForTimeout(2_000 * (2 ** attempt));
-  }
+function loadExample(page, id) {
+  return waitForExampleReady(page, id, { selectFirst: true, timeoutMs: 90_000, maxAttempts: 5 });
 }
 
 test('app boots with shared bar, dialogs, theme switch and cross-origin isolation', async ({ page }) => {

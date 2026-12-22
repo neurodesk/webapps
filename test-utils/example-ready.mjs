@@ -1,0 +1,140 @@
+const TRANSIENT_EXAMPLE_ERROR_RE = /^(?:Failed to fetch|Load failed|NetworkError\b|network error\b|The download of .+ stalled \(|Could not download .+ \(HTTP (?:429|502|503|504)\))/i;
+
+/** @param {string} message */
+export function isTransientExampleError(message) {
+  return TRANSIENT_EXAMPLE_ERROR_RE.test(String(message ?? '').trim());
+}
+
+/**
+ * @param {number} ms
+ * @returns {Promise<void>}
+ */
+function defaultSleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+/**
+ * Reads the current `nd-example-selector` state and status message atomically
+ * from either a Playwright `Page` or an `@e2e-dev/web` `Browser`.
+ *
+ * @param {{ evaluate: (fn: () => { state: string, message: string }) => Promise<{ state: string, message: string }> }} browser
+ */
+export function readExampleState(browser) {
+  return browser.evaluate(() => {
+    const host = document.querySelector('[data-neurodesk-examples]');
+    const inlineStatus = host?.querySelector('[role="status"]')?.textContent?.trim() ?? '';
+    const footer = document.querySelector('footer#status');
+    const footerStatus = footer?.querySelector('[role="status"], #statusText')?.textContent?.trim()
+      ?? document.querySelector('#statusText')?.textContent?.trim()
+      ?? footer?.textContent?.trim()
+      ?? '';
+    return {
+      state: host?.getAttribute('data-example-state') ?? '',
+      message: inlineStatus || footerStatus,
+    };
+  });
+}
+
+/**
+ * Waits for a pinned example download to finish, retrying recognized transient
+ * host/network errors (stalls, `Failed to fetch`, `network error`, `Load failed`,
+ * `NetworkError`, `429`/`502`/`503`/`504`) with exponential backoff within a
+ * single deadline.
+ *
+ * Permanent failures (cancelled, HTTP 404, checksum mismatch, import errors)
+ * throw immediately. When `selectFirst` is false (agent-initiated selection),
+ * the helper never selects an idle selector; if `expectedLabel` is supplied and
+ * a `Loading <other>…` status was observed for a different label, it also refuses
+ * to retry so a wrong agent selection is not masked (note that if a wrong pick
+ * had already failed before the first poll, no loading label can be observed).
+ *
+ * @param {{
+ *   evaluate: (fn: () => { state: string, message: string }) => Promise<{ state: string, message: string }>,
+ *   locator: (selector: string) => { selectOption: (value: { value: string }, options?: { timeout?: number }) => Promise<unknown> },
+ * }} browser
+ * @param {string} exampleId
+ * @param {{
+ *   selectFirst?: boolean,
+ *   expectedLabel?: string,
+ *   timeoutMs?: number,
+ *   maxAttempts?: number,
+ *   baseDelayMs?: number,
+ *   pollIntervalMs?: number,
+ *   now?: () => number,
+ *   sleep?: (ms: number) => Promise<void>,
+ * }} [options]
+ */
+export async function waitForExampleReady(browser, exampleId, options = {}) {
+  const {
+    selectFirst = false,
+    expectedLabel,
+    timeoutMs = 90_000,
+    maxAttempts = 4,
+    baseDelayMs = 2_000,
+    pollIntervalMs = 250,
+    now = Date.now,
+    sleep = defaultSleep,
+  } = options;
+
+  const deadline = now() + timeoutMs;
+  const selectWithDeadline = async () => {
+    const remaining = deadline - now();
+    if (remaining <= 0) {
+      throw new Error(`Timed out before selecting example ${exampleId}`);
+    }
+    await browser.locator('select[data-neurodesk-example]').selectOption({ value: exampleId }, { timeout: remaining });
+  };
+
+  if (selectFirst) {
+    await selectWithDeadline();
+  }
+
+  let lastError = '';
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    let settled = { state: '', message: '' };
+    let observedLoading = '';
+    while (true) {
+      settled = await readExampleState(browser);
+      if (settled.state === 'loading' && settled.message) {
+        observedLoading = settled.message;
+      }
+      if (settled.state === 'ready' || settled.state === 'error' || settled.state === 'cancelled') {
+        break;
+      }
+      const remaining = deadline - now();
+      if (remaining <= 0) {
+        const previous = lastError ? `, previous error: ${lastError}` : '';
+        throw new Error(
+          `Timed out waiting for example ${exampleId} to load (state: ${settled.state || 'unknown'}${settled.message ? `, status: ${settled.message}` : ''}${previous})`,
+        );
+      }
+      await sleep(Math.min(pollIntervalMs, remaining));
+    }
+
+    if (settled.state === 'ready') return;
+    if (settled.state === 'cancelled') {
+      throw new Error(`Example ${exampleId} loading was cancelled: ${settled.message || settled.state}`);
+    }
+    if (
+      !selectFirst
+      && attempt === 0
+      && expectedLabel
+      && observedLoading.startsWith('Loading ')
+      && !observedLoading.startsWith(`Loading ${expectedLabel}`)
+    ) {
+      throw new Error(`Example ${exampleId} failed after loading a different case (${observedLoading}): ${settled.message || settled.state}`);
+    }
+    if (attempt === maxAttempts - 1 || !isTransientExampleError(settled.message)) {
+      throw new Error(`Example ${exampleId} failed to load: ${settled.message || settled.state}`);
+    }
+
+    lastError = settled.message || settled.state;
+    const delay = baseDelayMs * (2 ** attempt);
+    const remaining = deadline - now();
+    if (remaining <= 0 || delay >= remaining) {
+      throw new Error(`Example ${exampleId} failed to load before deadline: ${lastError}`);
+    }
+    await sleep(delay);
+    await selectWithDeadline();
+  }
+}
