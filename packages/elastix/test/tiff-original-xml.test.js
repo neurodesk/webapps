@@ -39,7 +39,7 @@ for (const fixture of calibrationCases) {
     assert.equal(issue, null);
     const bytes = await writeOmeTiff(source.image, source.spatialUnits, { tiffMetadata: source.tiffMetadata });
     const output = await (await fromArrayBuffer(bytes.buffer)).getImage();
-    const xml = new DOMParser().parseFromString(await output.fileDirectory.loadValue("ImageDescription"), "application/xml");
+    const xml = new DOMParser().parseFromString((await output.fileDirectory.loadValue("ImageDescription")).replace(/\0+$/, ""), "application/xml");
     const pixels = xml.getElementsByTagNameNS("http://www.openmicroscopy.org/Schemas/OME/2016-06", "Pixels")[0];
     for (const [axis, index] of [["X", 0], ["Y", 1]]) {
       assert.equal(pixels.getAttribute(`PhysicalSize${axis}Unit`), fixture.unit);
@@ -91,3 +91,23 @@ test("a SubIFD link without a reduced-resolution declaration cannot authorize sc
   assert.deepEqual(source.image.size, [20, 20]);
   assert.match(omeTiffIssue(source.image, source.spatialUnits, source.tiffMetadata), /cannot verify a reduced-resolution SubIFD/);
 });
+
+for (const [label, description] of [
+  ["malformed XML", "<OME><unclosed>"],
+  ["plain text", "ImageJ=1.54f"],
+]) {
+  test(`non-OME or malformed ImageDescription falls back to refusal without throwing: ${label}`, async (t) => {
+    const directory = await mkdtemp(join(tmpdir(), "elastix-bad-xml-"));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const bytes = omeTiffFixture();
+    const xmlStart = bytes.indexOf(Buffer.from("<?xml"));
+    const xmlEnd = bytes.indexOf(0, xmlStart);
+    bytes.fill(0x20, xmlStart, xmlEnd);
+    bytes.write(description, xmlStart, xmlEnd - xmlStart, "utf8");
+    const path = join(directory, "bad-description.tif");
+    await writeFile(path, bytes);
+    const source = await readInput(path, "fixed");
+    assert.deepEqual(source.image.size, [20, 20]);
+    assert.match(omeTiffIssue(source.image, source.spatialUnits, source.tiffMetadata), /needs valid original OME XML calibration/);
+  });
+}
