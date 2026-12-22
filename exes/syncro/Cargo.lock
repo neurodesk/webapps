@@ -303,7 +303,7 @@ dependencies = [
 
 [[package]]
 name = "syncro"
-version = "1.0.20261219"
+version = "1.0.20261222"
 dependencies = [
  "neurodesk-pipeline-host",
  "serde_json",
@@ -313,7 +313,7 @@ dependencies = [
 
 [[package]]
 name = "syncro-core"
-version = "1.0.20261219"
+version = "1.0.20261222"
 dependencies = [
  "flate2",
  "neurodesk-nifti",
@@ -324,7 +324,7 @@ dependencies = [
 
 [[package]]
 name = "syncro-wasm"
-version = "1.0.20261219"
+version = "1.0.20261222"
 dependencies = [
  "js-sys",
  "neurodesk-pipeline-host",

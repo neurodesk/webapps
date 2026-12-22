@@ -133,6 +133,25 @@ def ants_path(target):
 MACOS_INSTALL = Path('usr/local/lib/neurodesk/syncro')
 
 
+def write_manifest(root, version, target):
+    """Write a single-top-dir manifest.json with SHA-256 digests for scanner bundle verification."""
+    files = []
+    for path in sorted(root.rglob('*')):
+        if path.is_symlink():
+            raise ValueError(f'syncro archive cannot contain a symlink: {path}')
+        if path.is_file() and path.name != 'manifest.json':
+            relative = path.relative_to(root).as_posix()
+            files.append({
+                'path': relative,
+                'bytes': path.stat().st_size,
+                'sha256': hashlib.sha256(path.read_bytes()).hexdigest(),
+            })
+    manifest = {'schema': 1, 'version': version, 'target': target, 'files': files}
+    (root / 'manifest.json').write_bytes(
+        (json.dumps(manifest, indent=2, sort_keys=True, ensure_ascii=False) + '\n').encode('utf-8')
+    )
+
+
 def macos_package(stage, archive):
     identity = os.environ.get('MACOS_SIGN_IDENTITY', '-')
     installer = os.environ.get('MACOS_INSTALLER_IDENTITY')
@@ -157,6 +176,7 @@ def macos_package(stage, archive):
                                                     stderr=subprocess.STDOUT, text=True)
                 if f'TeamIdentifier={team}' not in signature.splitlines():
                     raise ValueError(f'{binary.name}: wrong signing team')
+        write_manifest(install, VERSION, 'macos-arm64')
         component = work / 'component.pkg'
         subprocess.run(['pkgbuild', '--root', str(payload), '--identifier', 'org.neurodesk.syncro',
                         '--version', VERSION, '--install-location', '/', str(component)], check=True)
@@ -227,6 +247,7 @@ def package(target, local):
         signing_report = ''
         if target == 'windows-x64':
             windows_signing.sign_tree(stage, (executable,))
+            write_manifest(stage, VERSION, target)
             archive = dist / f'{name}.zip'
             with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
                 for item in sorted(stage.rglob('*')):
@@ -235,6 +256,7 @@ def package(target, local):
             archive = dist / f'{name}.pkg'
             signing_report = macos_package(stage, archive)
         else:
+            write_manifest(stage, VERSION, target)
             archive = dist / f'{name}.tar.gz'
             with tarfile.open(archive, 'w:gz') as bundle:
                 bundle.add(stage, arcname=name)
@@ -246,8 +268,12 @@ def package(target, local):
                    else extracted / name / executable)
         descriptor_file = (extracted / MACOS_INSTALL / 'scanner.json' if target == 'macos-arm64'
                            else extracted / name / 'scanner.json')
+        manifest_file = (extracted / MACOS_INSTALL / 'manifest.json' if target == 'macos-arm64'
+                         else extracted / name / 'manifest.json')
         if not descriptor_file.is_file():
             raise SystemExit(f'{archive.name}: missing embedded scanner.json')
+        if not manifest_file.is_file():
+            raise SystemExit(f'{archive.name}: missing embedded manifest.json')
         parsed_descriptor = json.loads(descriptor_file.read_text(encoding='utf-8'))
         scanner_descriptor.validate_scanner_descriptor(parsed_descriptor)
         if (parsed_descriptor['app'], parsed_descriptor['version'], parsed_descriptor['target']) != ('syncro', VERSION, target):

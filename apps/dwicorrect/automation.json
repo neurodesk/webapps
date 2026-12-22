@@ -254,7 +254,7 @@
             "sliceToVolume": { "true": ["--slice-to-volume"] }
           },
           "timeoutSecs": 3600,
-          "capabilities": ["input.4d-dwi", "input.bval", "input.bvec", "input.json-sidecar", "output.qc-report"],
+          "capabilities": ["input.4d-dwi", "input.bval", "input.bvec", "input.json-sidecar"],
           "reportFlag": "--report"
         },
         "inputs": [
@@ -307,17 +307,6 @@
             "gridMode": "source-slices",
             "gridCheck": "exact-input",
             "minInBoundsPercent": 50,
-            "requireNonzeroVoxels": false,
-            "required": false
-          },
-          {
-            "role": "qc-report",
-            "encoding": "qc-report",
-            "seriesDescription": "DWI Correct QC",
-            "derivationDescription": "Derived DWI Correct motion RMS and slice-outlier QC report",
-            "gridMode": "none",
-            "gridCheck": "none",
-            "minInBoundsPercent": 0,
             "requireNonzeroVoxels": false,
             "required": false
           }

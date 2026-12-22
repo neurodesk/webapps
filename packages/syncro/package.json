@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/syncro",
-  "version": "1.0.20261219",
+  "version": "1.0.20261222",
   "type": "module",
   "description": "SYNcro spatial normalization: the shared Rust core's WebAssembly build for the web app, the native command's tool manifest and its release check",
   "license": "Apache-2.0",

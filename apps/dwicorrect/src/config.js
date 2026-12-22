@@ -2,5 +2,5 @@
 // without a browser (see test/config.test.js).
 export const APP = Object.freeze({
   id: "dwicorrect",
-  version: "0.3.20261220",
+  version: "0.3.20261222",
 });
