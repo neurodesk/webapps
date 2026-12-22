@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 export const OFFLINE_LOCK = 'registry/offline-assets.lock.json';
 
@@ -19,10 +19,41 @@ const additionalInputs = new Map([
 
 const read = (root, file) => JSON.parse(readFileSync(join(root, file), 'utf8'));
 
-export function appInputs(root, id) {
-  const files = [`apps/${id}/examples.json`, `models/${id}.manifest.json`, `packages/${id}/model.manifest.json`];
-  const inputs = [...files.filter((file) => existsSync(join(root, file))), ...(additionalInputs.get(id) ?? [])];
-  const documents = inputs.map((file) => read(root, file));
+// Index models/*.manifest.json by their declared `app` so auxiliary manifests
+// (such as models/sdc-synb0.manifest.json and models/syncro-tutorials.manifest.json)
+// contribute to offline-impact ownership and e2e data cache keys without
+// repeating directory scans per app.
+export function modelManifestsByApp(root) {
+  const dir = join(root, 'models');
+  const byApp = new Map();
+  if (!existsSync(dir)) return byApp;
+  for (const name of readdirSync(dir).filter((entry) => entry.endsWith('.manifest.json')).sort()) {
+    const file = `models/${name}`;
+    const doc = read(root, file);
+    if (typeof doc?.app === 'string' && doc.app) {
+      const list = byApp.get(doc.app) ?? [];
+      list.push({ file, doc });
+      byApp.set(doc.app, list);
+    }
+  }
+  return byApp;
+}
+
+export function appInputs(root, id, modelManifests = null) {
+  const baseFiles = [`apps/${id}/examples.json`, `models/${id}.manifest.json`, `packages/${id}/model.manifest.json`];
+  const discovered = (modelManifests ?? modelManifestsByApp(root)).get(id) ?? [];
+  const seen = new Set();
+  const documents = [];
+  const add = (file, doc = null) => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    documents.push(doc ?? read(root, file));
+  };
+  for (const file of baseFiles) {
+    if (existsSync(join(root, file))) add(file);
+  }
+  for (const { file, doc } of discovered) add(file, doc);
+  for (const file of additionalInputs.get(id) ?? []) add(file);
   const tokens = new Set();
   const collect = (value) => {
     if (typeof value === 'string') tokens.add(value);

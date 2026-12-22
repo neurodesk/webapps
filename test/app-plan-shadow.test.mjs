@@ -72,6 +72,23 @@ test('package tests and documents are exempt, not expected', () => {
 test('own files and model manifests select their app', () => {
   const { expected } = expectedApps({ apps, changedPaths: ['apps/gamma/index.html', 'models/beta.manifest.json'], workspace });
   assert.deepEqual([...expected.keys()].sort(), ['beta', 'gamma']);
+
+  const auxiliary = expectedApps({
+    apps,
+    changedPaths: ['models/beta-extra.manifest.json'],
+    workspace,
+    modelManifests: new Map([['models/beta-extra.manifest.json', { before: null, after: JSON.stringify({ app: 'beta' }) }]]),
+  });
+  assert.deepEqual([...auxiliary.expected.keys()], ['beta']);
+  assert.deepEqual(auxiliary.unattributed, []);
+
+  const invalid = expectedApps({
+    apps,
+    changedPaths: ['models/beta-extra.manifest.json'],
+    workspace,
+    modelManifests: new Map([['models/beta-extra.manifest.json', { before: null, after: '{' }]]),
+  });
+  assert.deepEqual([...invalid.expected.keys()].sort(), ['alpha', 'beta', 'gamma']);
 });
 
 test('pnpm list output keeps virtual-store entries and drops workspace paths', () => {
