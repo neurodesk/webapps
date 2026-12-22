@@ -1,0 +1,33 @@
+{
+  "repository": "neurodesk/webapps",
+  "tagPrefix": "aurora-v",
+  "displayName": "AURORA",
+  "app": "aurora",
+  "run": "t1c.nii.gz results --offline",
+  "readme": {
+    "run": "Segment brain metastases on skull-stripped 1 mm BraTS/SRI24 T1c MRI",
+    "notes": [
+      "The pinned BrainLes AURORA t1c-o_best ONNX model (CC BY 4.0) is bundled offline.",
+      "Input must be a skull-stripped 1 mm isotropic T1c NIfTI volume on the 240 x 240 x 155 BraTS/SRI24 atlas grid.",
+      "Outputs two-region label map (1 peritumoral oedema, 2 metastasis core), binary channel masks, and a TSV volume table."
+    ]
+  },
+  "validation": "validation/cli-check.mjs",
+  "targets": {
+    "linux-x64": {
+      "label": "Linux x64",
+      "archive": "tar.gz",
+      "executable": "aurora"
+    },
+    "windows-x64": {
+      "label": "Windows x64",
+      "archive": "zip",
+      "executable": "aurora.exe"
+    },
+    "macos-arm64": {
+      "label": "macOS Apple silicon",
+      "archive": "pkg",
+      "executable": "aurora"
+    }
+  }
+}

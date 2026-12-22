@@ -1,0 +1,33 @@
+{
+  "repository": "neurodesk/webapps",
+  "tagPrefix": "openads-v",
+  "displayName": "OpenADS",
+  "app": "openads",
+  "run": "dwi.nii.gz results --b0 b0.nii.gz --offline",
+  "readme": {
+    "run": "Segment acute ischemic stroke core on DWI+b0/ADC and generate JHU-ICBM ASPECTS/vascular reports",
+    "notes": [
+      "Pinned SynthStrip, DAGMNet DWI/PWI ONNX models, JHU-ICBM MNI152 atlases, 29 Random Forest classifiers, TreeSHAP forests, and StrokeView cohort data are bundled offline.",
+      "Outputs native-space and MNI152 stroke core masks, brain mask, radiological report text, QFV tables, and StrokeView cohort CSV.",
+      "Licensed under the JHU Non-Profit Research Software License Agreement (non-commercial academic/research use only)."
+    ]
+  },
+  "validation": "validation/cli-check.mjs",
+  "targets": {
+    "linux-x64": {
+      "label": "Linux x64",
+      "archive": "tar.gz",
+      "executable": "openads"
+    },
+    "windows-x64": {
+      "label": "Windows x64",
+      "archive": "zip",
+      "executable": "openads.exe"
+    },
+    "macos-arm64": {
+      "label": "macOS Apple silicon",
+      "archive": "pkg",
+      "executable": "openads"
+    }
+  }
+}

@@ -8,8 +8,19 @@
   "engines": {
     "node": ">=22"
   },
+  "bin": {
+    "limbstack": "./bin/limbstack.js"
+  },
+  "files": [
+    "src",
+    "bin",
+    "LICENSE",
+    "NOTICE",
+    "README.md"
+  ],
   "exports": {
     ".": "./src/index.js",
+    "./node": "./src/node.js",
     "./nifti": "./src/nifti.js",
     "./geometry": "./src/geometry.js",
     "./slicer-mat": "./src/slicer-mat.js",
@@ -27,6 +38,7 @@
     "lint": "node ../../scripts/lint.mjs --workspace"
   },
   "dependencies": {
+    "@neurodesk/node-drivers": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
     "fflate": "0.8.3"
   }

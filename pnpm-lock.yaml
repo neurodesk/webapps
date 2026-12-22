@@ -5793,10 +5793,12 @@ importers:
 
   packages/aurora:
     dependencies:
+      '@neurodesk/node-drivers':
+        specifier: workspace:*
+        version: link:../node-drivers
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../components
-    devDependencies:
       onnxruntime-node:
         specifier: 1.29.0
         version: 1.29.0
@@ -6343,10 +6345,12 @@ importers:
 
   packages/gliomoda:
     dependencies:
+      '@neurodesk/node-drivers':
+        specifier: workspace:*
+        version: link:../node-drivers
       '@neurodesk/synthsr':
         specifier: workspace:*
         version: link:../synthsr
-    devDependencies:
       onnxruntime-node:
         specifier: 1.29.0
         version: 1.29.0
@@ -6471,6 +6475,9 @@ importers:
 
   packages/limbstack:
     dependencies:
+      '@neurodesk/node-drivers':
+        specifier: workspace:*
+        version: link:../node-drivers
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../components
@@ -6665,7 +6672,20 @@ importers:
         specifier: 0.8.3
         version: 0.8.3
 
-  packages/openads: {}
+  packages/openads:
+    dependencies:
+      '@neurodesk/node-drivers':
+        specifier: workspace:*
+        version: link:../node-drivers
+      '@neurodesk/registration':
+        specifier: workspace:*
+        version: link:../registration
+      '@neurodesk/synthstrip':
+        specifier: workspace:*
+        version: link:../synthstrip
+      onnxruntime-node:
+        specifier: 1.29.0
+        version: 1.29.0
 
   packages/pc-flow: {}
 

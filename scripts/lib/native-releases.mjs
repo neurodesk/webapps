@@ -13,7 +13,20 @@ const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 // the app shipped through exes/node-cli before; a snapshot that still has its release.json (an older tag)
 // is described by that portable source alone.
 const RUST_RELEASES = Object.freeze({
-  greedy: { workflow: 'greedy-native.yml', targets: ['linux-x64', 'macos-arm64', 'windows-x64'] },
+  greedy: {
+    workflow: 'greedy-native.yml',
+    targets: ['linux-x64', 'macos-arm64', 'windows-x64'],
+    archiveLayout: 'single-top-dir',
+    notices: ['LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md'],
+    spec: {
+      run: 'register fixed.nii.gz moving.nii.gz results --method deformable',
+      targets: {
+        'linux-x64': { archive: 'tar.gz', executable: 'greedy-rs' },
+        'macos-arm64': { archive: 'pkg', executable: 'greedy-rs' },
+        'windows-x64': { archive: 'zip', executable: 'greedy-rs.exe' },
+      },
+    },
+  },
   synthsr: { workflow: 'synthsr-native.yml', targets: ['linux-x64', 'macos-arm64', 'windows-x64'] },
   synthseg: { workflow: 'synthseg-native.yml', targets: ['macos-arm64'] },
   syncro: {
