@@ -728,7 +728,7 @@ test('Wave 10 MRI descriptors (syncro, aria-report, dwicorrect, hippunfold) expa
 
 test('Wave 11 MRI descriptors (greedy, aurora, gliomoda, openads, limbstack) expand cleanly and match Python builder byte-for-byte', async () => {
   const wave11Cases = [
-    ['greedy', 'greedy-rs', { fixed: '/in/fixed.nii.gz', moving: '/in/moving.nii.gz' }, [['--method', 'affine'], ['--threads', '1']], []],
+    ['greedy', 'greedy-rs', { fixed: '/in/fixed.nii.gz', moving: '/in/moving.nii.gz' }, [['--method', 'deformable'], ['--threads', '1']], []],
     ['aurora', 'aurora', { t1c: '/in/t1c.nii.gz' }, [['--offline'], ['--threads', '1']], []],
     ['gliomoda', 'gliomoda', { t1c: '/in/t1c.nii.gz' }, [['--offline'], ['--threads', '1']], ['--mirror']],
     ['openads', 'openads', { dwi: '/in/dwi.nii.gz' }, [['--offline'], ['--threads', '1']], ['--no-atlas', '--no-shap', '--no-cohort']],

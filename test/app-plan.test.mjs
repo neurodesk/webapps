@@ -2762,8 +2762,8 @@ test('removing lint reason edges preserves the diffusion, N4 and Node driver con
     ['packages/ants-denoise/src/index.js', ['ants-denoise', ...diffusionAndN4]],
     ['packages/node-drivers/src/niimath.js', [
       ...diffusionAndN4,
-      'aria-report', 'brain-extraction', 'brain2print', 'brainchomp', 'brainchop', 'browserqc', 'dcm2niix', 'deface',
-      'dicomview', 'edgereg', 'lcmodel', 'mri2vid', 'niimath', 'study-deidentify', 'syncro', 'tumour-report',
+      'aria-report', 'aurora', 'brain-extraction', 'brain2print', 'brainchomp', 'brainchop', 'browserqc', 'dcm2niix', 'deface',
+      'dicomview', 'edgereg', 'gliomoda', 'lcmodel', 'mri2vid', 'niimath', 'openads', 'study-deidentify', 'syncro', 'tumour-report',
     ]],
   ];
   for (const [path, consumers] of cases) {
