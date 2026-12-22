@@ -288,6 +288,7 @@ Complete inventory of every application in `registry/apps.yml` and every workspa
 | `packages/deface` | `BSD-2-Clause` | `packages/deface/LICENSE`, `packages/deface/NOTICE` |
 | `packages/degibbs` | `MPL-2.0` | `packages/degibbs/LICENSE`, `packages/degibbs/NOTICE` |
 | `packages/dwi2trx` | `BSD-2-Clause` | `packages/dwi2trx/LICENSE`, `packages/dwi2trx/NOTICE` |
+| `packages/dwicorrect` | `Apache-2.0 AND BSD-3-Clause AND GPL-3.0-or-later` | `packages/dwicorrect/LICENSE`, `packages/dwicorrect/NOTICE` |
 | `packages/dwidenoise` | `BSD-3-Clause` | `packages/dwidenoise/LICENSE`, `packages/dwidenoise/NOTICE` |
 | `packages/easy-mp2rage` | `GPL-3.0-or-later` | `packages/easy-mp2rage/LICENSE`, `packages/easy-mp2rage/NOTICE` |
 | `packages/edgereg` | `BSD-2-Clause` | `packages/edgereg/LICENSE`, `packages/edgereg/NOTICE` |

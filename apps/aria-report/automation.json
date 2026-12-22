@@ -90,7 +90,7 @@
           "type": "number",
           "default": 2.5,
           "minimum": 1.5,
-          "maximum": 5.0,
+          "maximum": 5,
           "description": "Robust Z-score threshold for positive longitudinal FLAIR change detection."
         },
         "useFlamesWmh": {
