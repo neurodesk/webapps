@@ -102,6 +102,11 @@ test('all 52 scanner apps parse through automation.json and produce valid scanne
         const volumeInputs = descriptor.inputs.filter((i) => i.kind === 'volume');
         assert.equal(volumeInputs.length, 1, `${appId}: input.4d-dwi requires exactly 1 volume series input for PRIDE`);
       }
+      for (const inp of descriptor.inputs) {
+        if (inp.kind === 'volume') {
+          assert.equal(inp.type, 'neuro:volume', `${appId}: volume input "${inp.role}" must normalize to type neuro:volume`);
+        }
+      }
     }
   }
 });

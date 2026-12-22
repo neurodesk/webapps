@@ -235,7 +235,7 @@ def build_scanner_descriptor_from_repo(
     for entry in s["inputs"]:
         defn = op["inputs"][entry["role"]]
         kind = entry.get("kind") or ("volume" if defn["type"] == "neuro:volume" else "sidecar")
-        input_type = "neuro:volume" if kind == "volume" and defn["type"] in ("neuro:mask", "neuro:label-map") else defn["type"]
+        input_type = "neuro:volume" if kind == "volume" and defn["type"] in ("neuro:mask", "neuro:label-map", "neuro:labelmap") else defn["type"]
         item = {
             "role": entry["role"],
             "kind": kind,
