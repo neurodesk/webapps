@@ -331,7 +331,7 @@ fn start(a: Args) -> Result<(), String> {
         gpu_slots: 0,
         gpu_lock_dir: std::env::temp_dir(),
     };
-    let o = Options {
+    let mut o = Options {
         input: absolute(&a.input),
         lesion: a.lesion.as_deref().map(absolute),
         pathological: a.pathological.as_deref().map(absolute),
@@ -389,6 +389,11 @@ fn start(a: Args) -> Result<(), String> {
             return Err(format!("{out}: could not lock the run directory: {e}"));
         }
     }
+    if report_path.is_some()
+        && has_duplicate_basenames(&o.input, o.lesion.as_deref(), o.pathological.as_deref())
+    {
+        disambiguate_scanner_inputs(out_path, &mut o)?;
+    }
     std::env::set_current_dir(&out).map_err(|e| format!("{out}: {e}"))?;
     let result = block_on(pipeline::run(&host, &o, &|stage| eprintln!("[{stage}]")));
     // Inputs refused before any record was written leave nothing behind, so the same command can run again.
@@ -408,6 +413,58 @@ fn start(a: Args) -> Result<(), String> {
         write_scanner_report(&report_dest, &out, &o, &provenance)?;
     }
     println!("{out}");
+    Ok(())
+}
+
+fn nifti_ext(path: &str) -> &'static str {
+    let lower = path.to_ascii_lowercase();
+    if lower.ends_with(".nii.gz") {
+        ".nii.gz"
+    } else {
+        ".nii"
+    }
+}
+
+fn has_duplicate_basenames(input: &str, lesion: Option<&str>, pathological: Option<&str>) -> bool {
+    let mut names = vec![input.rsplit(['/', '\\']).next().unwrap_or(input)];
+    if let Some(p) = lesion {
+        names.push(p.rsplit(['/', '\\']).next().unwrap_or(p));
+    }
+    if let Some(p) = pathological {
+        names.push(p.rsplit(['/', '\\']).next().unwrap_or(p));
+    }
+    let total = names.len();
+    names.sort_unstable();
+    names.dedup();
+    names.len() != total
+}
+
+fn stage_role_input(dir: &Path, role: &str, src: &str) -> Result<String, String> {
+    let dst = dir.join(format!("{role}{}", nifti_ext(src)));
+    if dst.exists() {
+        let _ = std::fs::remove_file(&dst);
+    }
+    if std::fs::hard_link(src, &dst).is_err() {
+        std::fs::copy(src, &dst).map_err(|e| format!("could not stage {role} input {src}: {e}"))?;
+    }
+    Ok(dst.to_string_lossy().replace('\\', "/"))
+}
+
+fn disambiguate_scanner_inputs(out_path: &Path, o: &mut Options) -> Result<(), String> {
+    let stage = out_path.join("work").join("scanner-inputs");
+    std::fs::create_dir_all(&stage).map_err(|e| {
+        format!(
+            "{}: could not create scanner input stage: {e}",
+            stage.display()
+        )
+    })?;
+    o.input = stage_role_input(&stage, "primary", &o.input)?;
+    if let Some(lesion) = o.lesion.as_deref() {
+        o.lesion = Some(stage_role_input(&stage, "lesion", lesion)?);
+    }
+    if let Some(pathological) = o.pathological.as_deref() {
+        o.pathological = Some(stage_role_input(&stage, "pathological", pathological)?);
+    }
     Ok(())
 }
 
@@ -540,5 +597,19 @@ mod tests {
             parse(&argv).unwrap().report.as_deref(),
             Some("/tmp/report.json")
         );
+    }
+
+    #[test]
+    fn detects_duplicate_scanner_input_basenames() {
+        assert!(has_duplicate_basenames(
+            "/work/nifti/primary/input.nii.gz",
+            Some("/work/nifti/lesion/input.nii.gz"),
+            Some("/work/nifti/pathological/input.nii.gz"),
+        ));
+        assert!(!has_duplicate_basenames(
+            "/work/primary.nii.gz",
+            Some("/work/lesion.nii.gz"),
+            Some("/work/pathological.nii.gz"),
+        ));
     }
 }
