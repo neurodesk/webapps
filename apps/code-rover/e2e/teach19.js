@@ -149,6 +149,30 @@ test('Teach · old editing links open the weekly lecture and never overwrite inc
   expect(await saved(p)).toBe(earlier);
 });
 
+test('Teach · rehearsal and results links keep their week, including Lecture 0 across semester changes', async ({ page: p }) => {
+  await p.goto('./?teach=rehearse&week=1');
+  await p.selectOption('#lectureWeek', '8');
+  await expect(p).toHaveURL(/teach=rehearse&week=8/);
+  await p.reload();
+  await expect(p.locator('#rehearseLecture')).toBeVisible();
+  await p.goto('./?teach=review&week=8');
+  await p.selectOption('#lectureWeek', '0');
+  await expect(p).toHaveURL(/teach=review&week=0/);
+  await p.reload();
+  await expect(p.locator('#teachResults')).toBeVisible();
+  await p.getByText('Semester analytics and backup', { exact: true }).click();
+  const data = JSON.stringify({ schema: 1, goal: 5, records: {}, plans: { 8: lecturePlan(8) } });
+  await p.setInputFiles('#semesterImport', { name: 'semester.json', mimeType: 'application/json', buffer: Buffer.from(data) });
+  await p.click('#confirmTerm');
+  expect(JSON.parse(await saved(p)).plans[8].steps).toEqual(lecturePlan(8).steps);
+  await expect(p.locator('#lectureWeek')).toHaveValue('0');
+  await p.click('#clearTerm');
+  await p.click('#confirmTerm');
+  expect(JSON.parse(await saved(p)).plans).toEqual({});
+  await expect(p.locator('#presentWelcome')).toBeVisible();
+  await expect(p).toHaveURL(/teach=review&week=0/);
+});
+
 test('Teach 19 · review one class at a time and separate private notes from student practice', async ({ page: p }) => {
   await p.addInitScript((key) => {
     const room = (closedChecks) => ({ lessons: [], units: Array(14).fill(0), closedChecks });

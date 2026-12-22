@@ -215,13 +215,13 @@ export function teachWorkspace({ topics, label, configure, start, readWorks, rea
   root.append(selector, feedback, launch, destination, hint, preview, options);
 
   let current, weekly;
-  function address(task = 'present') {
+  function address() {
     const url = new URL(location.href);
     if (!current || !root.getClientRects().length ||
       ['room', 'builder', 'assist', 'remote', 'display'].some(k => url.searchParams.has(k))) return;
     for (const key of ['today', 'project', 'learn', 'quiz', 'arcade', 'mars', 'voyage', 'hunt', 'lab', 'live'])
       url.searchParams.delete(key);
-    url.searchParams.set('teach', task);
+    url.searchParams.set('teach', options.open && past.open ? 'review' : preview.open ? 'rehearse' : 'present');
     url.searchParams.set('week', current.week);
     history.replaceState(null, '', url);
   }
@@ -277,7 +277,7 @@ export function teachWorkspace({ topics, label, configure, start, readWorks, rea
     else if (current !== weekly) render(weekly);
     preview.open = task === 'rehearse';
     options.open = past.open = task === 'review';
-    address(['review', 'rehearse'].includes(task) ? task : 'present');
+    address();
   }
   function previewActivity(plan, title) {
     if (plan.week !== weekly.week) chooseWeek(plan.week);

@@ -668,7 +668,7 @@ export function semester(start, current, active) {
     feedback.textContent = '';
     ticket++;
     save();
-    configure(planWeek);
+    if (workspace.selected().week !== 0) configure(planWeek);
     report();
     confirm.replaceChildren();
     file.value = '';
