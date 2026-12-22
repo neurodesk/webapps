@@ -17,7 +17,7 @@ function originalMetadata(xml) {
   if (typeof xml !== "string") return null;
   let document;
   try {
-    document = new DOMParser({ onError: onWarningStopParsing }).parseFromString(xml.replace(/\0+$/, ""), "application/xml");
+    document = new DOMParser({ onError: onWarningStopParsing }).parseFromString(xml.replace(/\0[\s\S]*$/, "").replace(/\uFFFD/g, "?"), "application/xml");
   } catch {
     return null;
   }

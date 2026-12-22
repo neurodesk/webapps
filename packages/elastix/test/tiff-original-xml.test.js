@@ -95,6 +95,7 @@ test("a SubIFD link without a reduced-resolution declaration cannot authorize sc
 for (const [label, description] of [
   ["malformed XML", "<OME><unclosed>"],
   ["plain text", "ImageJ=1.54f"],
+  ["recoverable syntax fault in OME XML", '<?xml version="1.0"?><OME xmlns="http://www.openmicroscopy.org/Schemas/OME/2016-06"><Image ID=Image:0><Pixels ID="Pixels:0" DimensionOrder="XYZCT" Type="float" SizeX="20" SizeY="20" SizeZ="1" SizeC="1" SizeT="1" PhysicalSizeX="0.25" PhysicalSizeY="0.75"><Channel ID="Channel:0:0" SamplesPerPixel="1"/><TiffData IFD="0" PlaneCount="1"/></Pixels></Image></OME>'],
 ]) {
   test(`non-OME or malformed ImageDescription falls back to refusal without throwing: ${label}`, async (t) => {
     const directory = await mkdtemp(join(tmpdir(), "elastix-bad-xml-"));
@@ -102,6 +103,7 @@ for (const [label, description] of [
     const bytes = omeTiffFixture();
     const xmlStart = bytes.indexOf(Buffer.from("<?xml"));
     const xmlEnd = bytes.indexOf(0, xmlStart);
+    assert.ok(Buffer.byteLength(description, "utf8") <= xmlEnd - xmlStart);
     bytes.fill(0x20, xmlStart, xmlEnd);
     bytes.write(description, xmlStart, xmlEnd - xmlStart, "utf8");
     const path = join(directory, "bad-description.tif");
@@ -109,5 +111,28 @@ for (const [label, description] of [
     const source = await readInput(path, "fixed");
     assert.deepEqual(source.image.size, [20, 20]);
     assert.match(omeTiffIssue(source.image, source.spatialUnits, source.tiffMetadata), /needs valid original OME XML calibration/);
+  });
+}
+
+for (const [label, options] of [
+  ["prefixed XML", { prefix: "ome:", images: [{ calibration: 'PhysicalSizeX="0.25" PhysicalSizeY="0.75" PhysicalSizeXUnit="nm" PhysicalSizeYUnit="nm"' }] }],
+  ["single-quoted XML", { quote: "'", images: [{ calibration: "PhysicalSizeX='0.25' PhysicalSizeY='0.75' PhysicalSizeXUnit='nm' PhysicalSizeYUnit='nm'" }] }],
+]) {
+  test(`non-UTF-8 byte in unrelated metadata preserves calibration and canonical serialization: ${label}`, async (t) => {
+    const directory = await mkdtemp(join(tmpdir(), "elastix-latin1-xml-"));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const prefix = options.prefix ?? "";
+    const tag = `${prefix}Experimenter`;
+    const placeholder = "M_ller";
+    const bytes = omeTiffFixture({ ...options, metadataImages: `<${tag} ID="Experimenter:0" LastName="${placeholder}"/>` });
+    const marker = bytes.indexOf(Buffer.from(placeholder));
+    assert.ok(marker > 0);
+    bytes[marker + 1] = 0xfc;
+    const path = join(directory, "latin1-metadata.ome.tif");
+    await writeFile(path, bytes);
+    const source = await readInput(path, "fixed");
+    assert.deepEqual(source.image.spacing, [0.25, 0.75]);
+    assert.deepEqual(source.spatialUnits, { x: "nanometer", y: "nanometer" });
+    assert.equal(omeTiffIssue(source.image, source.spatialUnits, source.tiffMetadata), null);
   });
 }
