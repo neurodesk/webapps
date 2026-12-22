@@ -3858,7 +3858,38 @@
       "desktop": true,
       "profile": "interactive",
       "assets": [],
-      "downloads": [],
+      "downloads": [
+        {
+          "kind": "cli",
+          "platform": "linux-x64",
+          "version": "0.3.20261220",
+          "url": "https://github.com/neurodesk/webapps/releases/download/dwicorrect-v0.3.20261220/dwicorrect-0.3.20261220-linux-x64.tar.gz",
+          "sha256": "6ed858158249cf367830831c648ac464f00a876256e6c944b377c8c9d80a7c4b",
+          "bytes": 59603573,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dwicorrect-v0.3.20261220/dwicorrect-0.3.20261220-linux-x64.tar.gz.validation.txt",
+          "command": "tar -xzf dwicorrect-0.3.20261220-linux-x64.tar.gz\n./dwicorrect-0.3.20261220-linux-x64/dwicorrect sub-01_dwi.nii.gz results --threads 4"
+        },
+        {
+          "kind": "cli",
+          "platform": "macos-arm64",
+          "version": "0.3.20261220",
+          "url": "https://github.com/neurodesk/webapps/releases/download/dwicorrect-v0.3.20261220/dwicorrect-0.3.20261220-macos-arm64.pkg",
+          "sha256": "a4e3513bbf7fc8ad7feafb78a9405570950cd1c41f409dbb40b1db818d097008",
+          "bytes": 53300697,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dwicorrect-v0.3.20261220/dwicorrect-0.3.20261220-macos-arm64.pkg.validation.txt",
+          "command": "sudo installer -pkg dwicorrect-0.3.20261220-macos-arm64.pkg -target /\ndwicorrect self-check\ndwicorrect sub-01_dwi.nii.gz results --threads 4"
+        },
+        {
+          "kind": "cli",
+          "platform": "windows-x64",
+          "version": "0.3.20261220",
+          "url": "https://github.com/neurodesk/webapps/releases/download/dwicorrect-v0.3.20261220/dwicorrect-0.3.20261220-windows-x64.zip",
+          "sha256": "9bac12311cee46b3a0fac4e837f20aaab460ce2247b813f9d0aa06f6758c91b3",
+          "bytes": 50395796,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dwicorrect-v0.3.20261220/dwicorrect-0.3.20261220-windows-x64.zip.validation.txt",
+          "command": "Expand-Archive -Path .\\dwicorrect-0.3.20261220-windows-x64.zip -DestinationPath .\n.\\dwicorrect-0.3.20261220-windows-x64\\dwicorrect.exe sub-01_dwi.nii.gz results --threads 4"
+        }
+      ],
       "containers": []
     },
     "pipeline-builder": {
