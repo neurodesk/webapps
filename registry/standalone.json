@@ -5207,8 +5207,8 @@
           "platform": "linux-x64",
           "version": "0.1.20261126",
           "url": "https://github.com/neurodesk/webapps/releases/download/laynii-v0.1.20261126/laynii-0.1.20261126-linux-x64.tar.gz",
-          "sha256": "bbdf1f31c67004be028c6539242dd74b9c9867c12bdd6015755af4ef36c6e126",
-          "bytes": 43411749,
+          "sha256": "65821e6f0f55a9e023b81d4a5cfb803be02548b746fbe5467983a8c94103bc1e",
+          "bytes": 43411761,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/laynii-v0.1.20261126/laynii-0.1.20261126-linux-x64.tar.gz.validation.txt",
           "command": "tar -xzf laynii-0.1.20261126-linux-x64.tar.gz\n./laynii-0.1.20261126-linux-x64/laynii rim.nii.gz results --nr-layers 3 --equivol --thickness"
         },
@@ -5217,8 +5217,8 @@
           "platform": "macos-arm64",
           "version": "0.1.20261126",
           "url": "https://github.com/neurodesk/webapps/releases/download/laynii-v0.1.20261126/laynii-0.1.20261126-macos-arm64.pkg",
-          "sha256": "bb4b5ec898793976dd5fb688e8d50e0cf269878f078b39705c72024dc2c33c88",
-          "bytes": 36859101,
+          "sha256": "7517aacdd344a1edc4ed9555becda95c8cf70e57a3232d525d9f42c5850565b6",
+          "bytes": 36859102,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/laynii-v0.1.20261126/laynii-0.1.20261126-macos-arm64.pkg.validation.txt",
           "command": "sudo installer -pkg laynii-0.1.20261126-macos-arm64.pkg -target /\nlaynii self-check\nlaynii rim.nii.gz results --nr-layers 3 --equivol --thickness"
         },
@@ -5227,8 +5227,8 @@
           "platform": "windows-x64",
           "version": "0.1.20261126",
           "url": "https://github.com/neurodesk/webapps/releases/download/laynii-v0.1.20261126/laynii-0.1.20261126-windows-x64.zip",
-          "sha256": "f6b478368cc21ded5c8e850ca9cd6b27aa662be890f6dc6e5e0b0472bac2d937",
-          "bytes": 33067478,
+          "sha256": "34fdefe6181fbe1ba8688c3384898d4d41df30e4152d9d8598e2e78facb182f4",
+          "bytes": 33067471,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/laynii-v0.1.20261126/laynii-0.1.20261126-windows-x64.zip.validation.txt",
           "command": "Expand-Archive -Path .\\laynii-0.1.20261126-windows-x64.zip -DestinationPath .\n.\\laynii-0.1.20261126-windows-x64\\laynii.exe rim.nii.gz results --nr-layers 3 --equivol --thickness"
         }
