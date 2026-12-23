@@ -8374,6 +8374,8 @@ async function openAutomationStore({ inputs, signal, progress }: OperationContex
   if (Array.isArray(store)) throw new Error('An OME-Zarr store URL is required')
   cancelExampleForSceneLoad({ replaceScene: false })
   const dispatchEpoch = sceneEpoch
+  const dispatchSceneSignal = sceneAbortController.signal
+  const operationSignal = AbortSignal.any([signal, dispatchSceneSignal])
   resetRenderCropForSourceChange()
   activeStainLayerId = null
   fixedZarrLevel = null
@@ -8387,10 +8389,16 @@ async function openAutomationStore({ inputs, signal, progress }: OperationContex
   agentLayerRoots.set(layer.id, normalizeZarrStoreUrl(store.url))
   progress({ message: 'Loading OME-Zarr metadata and image chunks' })
   try {
-    const runtime = await loadSelectedStainLayerRuntime(layer.id, signal)
+    const runtime = await loadSelectedStainLayerRuntime(layer.id, operationSignal)
+    if (dispatchEpoch !== sceneEpoch || dispatchSceneSignal.aborted) {
+      throw new Error('The OME-Zarr volume load was superseded')
+    }
     if (!runtime) throw new Error('The OME-Zarr volume did not load')
-    await waitForStainLayerUploads(signal)
+    await waitForStainLayerUploads(operationSignal)
     signal.throwIfAborted()
+    if (dispatchEpoch !== sceneEpoch || dispatchSceneSignal.aborted) {
+      throw new Error('The OME-Zarr volume load was superseded')
+    }
     if (stats.failures > 0) throw new Error('Some OME-Zarr image chunks failed to load')
     return { artifacts: [], summary: {
       source: store.url,
@@ -8409,6 +8417,10 @@ async function openAutomationStore({ inputs, signal, progress }: OperationContex
       if (activeStainLayerId === layer.id) activeStainLayerId = null
       renderStainLayers()
       syncDandiGroupActions()
+      updateUrlFromControls()
+    }
+    if (dispatchEpoch !== sceneEpoch && !signal.aborted) {
+      throw new Error('The OME-Zarr volume load was superseded')
     }
     throw error
   }

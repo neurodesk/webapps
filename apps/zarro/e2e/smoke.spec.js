@@ -2787,8 +2787,10 @@ test('stalled remote EM download and superseded automation open-url do not block
   let releaseSlowMrc = null;
   let delayedAutoRequested = false;
   let releaseDelayedAuto = null;
+  let delayedUploadChunkRequested = false;
+  let releaseDelayedUploadChunk = null;
 
-  const fulfillTinyZarr = async (route, { hangAttrs = false } = {}) => {
+  const fulfillTinyZarr = async (route, { hangAttrs = false, hangChunk = false } = {}) => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith('/.zgroup')) {
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ zarr_format: 2 }) });
@@ -2836,6 +2838,12 @@ test('stalled remote EM download and superseded automation open-url do not block
       }
     }
     if (/\/0\/\d+\.\d+\.\d+$/.test(path)) {
+      if (hangChunk) {
+        delayedUploadChunkRequested = true;
+        await new Promise((resolve) => {
+          releaseDelayedUploadChunk = resolve;
+        });
+      }
       try {
         return await route.fulfill({ contentType: 'application/octet-stream', body: Buffer.alloc(8 ** 3, 140) });
       } catch {
@@ -2866,6 +2874,7 @@ test('stalled remote EM download and superseded automation open-url do not block
   });
   await page.context().route('**/prior-stain/**', (route) => fulfillTinyZarr(route));
   await page.context().route('**/delayed-auto-zarr/**', (route) => fulfillTinyZarr(route, { hangAttrs: true }));
+  await page.context().route('**/delayed-upload-zarr/**', (route) => fulfillTinyZarr(route, { hangChunk: true }));
 
   // 1. Start a remote EM download that hangs, then immediately load a local EM volume
   // BEFORE releasing the stalled remote request.
@@ -2884,8 +2893,8 @@ test('stalled remote EM download and superseded automation open-url do not block
   await page.waitForTimeout(300);
   await expect(page.locator('#status')).toContainText(/EM volume loaded · latest\.mrc · 16 × 16 × 16/);
 
-  // 2. Load a custom stain layer, start a delayed WebMCP open-url, then replace with latest.mrc.
-  // Superseded automation cleanup must NOT reselect or reload prior-stain over latest.mrc.
+  // 2. Load a custom stain layer, start a delayed WebMCP open-url, then replace with replacement.mrc.
+  // Superseded automation cleanup must NOT reselect prior-stain or leave Agent volume in the URL.
   await page.locator('#source').selectOption('custom');
   await page.getByLabel('OME-Zarr store URL 1').fill('http://localhost:4173/prior-stain/');
   await page.getByRole('button', { name: 'Load volume' }).click();
@@ -2915,4 +2924,39 @@ test('stalled remote EM download and superseded automation open-url do not block
   await expect(page.locator('#source')).toHaveValue('files');
   await expect(page.locator('#status')).toContainText(/EM volume loaded · replacement\.mrc · 16 × 16 × 16/);
   await expect(page.locator('#stainLayers')).not.toContainText('Agent volume');
+  const urlAfterMetadataSupersede = new URL(page.url());
+  expect(urlAfterMetadataSupersede.searchParams.get('activeLayer')).toBeNull();
+  expect(urlAfterMetadataSupersede.searchParams.getAll('url')).toEqual([]);
+  expect(urlAfterMetadataSupersede.searchParams.get('layers') ?? '').not.toContain('delayed-auto-zarr');
+
+  // 3. Start a WebMCP open-url whose metadata mounts cleanly but whose chunk upload hangs,
+  // then replace with replacement2.mrc during waitForStainLayerUploads(); automation must fail
+  // (never report succeeded) and clean Agent volume out of both the layer list and the URL.
+  await page.evaluate(() =>
+    globalThis.neurodeskAutomation.dispatch('start', {
+      operation: 'open-url',
+      inputs: { store: { url: 'http://localhost:4173/delayed-upload-zarr/' } },
+    }),
+  );
+  await expect.poll(() => delayedUploadChunkRequested, { timeout: 15_000 }).toBe(true);
+
+  await page.locator('#localImageFiles').setInputFiles({
+    name: 'replacement2.mrc',
+    mimeType: 'application/octet-stream',
+    buffer: buildTinyMrcBuffer(16, 16, 16),
+  });
+  await expect(page.locator('#status')).toContainText(/EM volume loaded · replacement2\.mrc · 16 × 16 × 16/, { timeout: 15_000 });
+  await expect.poll(
+    async () => (await page.evaluate(() => globalThis.neurodeskAutomation.dispatch('snapshot', {}))).state,
+    { timeout: 15_000 },
+  ).toBe('failed');
+  releaseDelayedUploadChunk?.();
+  await page.waitForTimeout(300);
+  await expect(page.locator('#source')).toHaveValue('files');
+  await expect(page.locator('#status')).toContainText(/EM volume loaded · replacement2\.mrc · 16 × 16 × 16/);
+  await expect(page.locator('#stainLayers')).not.toContainText('Agent volume');
+  const urlAfterUploadSupersede = new URL(page.url());
+  expect(urlAfterUploadSupersede.searchParams.get('activeLayer')).toBeNull();
+  expect(urlAfterUploadSupersede.searchParams.getAll('url')).toEqual([]);
+  expect(urlAfterUploadSupersede.searchParams.get('layers') ?? '').not.toContain('delayed-upload-zarr');
 });
