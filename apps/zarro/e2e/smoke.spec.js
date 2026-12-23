@@ -3141,12 +3141,20 @@ test('stalled remote EM download and superseded automation open-url do not block
   ).toBeGreaterThanOrEqual(3);
 
   // Also cover reloading that already-mounted user layer (bypasses stainLayerRuntimeLoads):
-  // starting automation for the same URL while user reload metadata is pending and cancelling
-  // automation must never claim or dispose the user's reloaded runtime.
+  // wait until the user reload removes the old runtime and automation passes the ~400 ms idle
+  // upload wait into reloadQueue before cancelling, then verify cleanup settles without
+  // claiming or disposing the user's reloaded runtime.
   userOwnedAttrsHeld = false;
   releaseUserOwnedAttrs = null;
   await page.getByRole('button', { name: 'Load volume' }).click();
   await expect.poll(() => userOwnedAttrsHeld, { timeout: 15_000 }).toBe(true);
+  await expect.poll(
+    async () => {
+      const attr = await page.locator('#nv-canvas').getAttribute('data-loaded-stain-layers');
+      return (attr || '').split(',').filter(Boolean).length;
+    },
+    { timeout: 15_000 },
+  ).toBe(2);
 
   await page.evaluate(() =>
     globalThis.neurodeskAutomation.dispatch('start', {
@@ -3154,6 +3162,9 @@ test('stalled remote EM download and superseded automation open-url do not block
       inputs: { store: { url: 'http://localhost:4173/user-owned-zarr/' } },
     }),
   );
+  // Wait past waitForStainLayerUploads()'s 250ms + 150ms idle threshold so automation
+  // has queued its reload behind the user's in-flight reload before cancelling.
+  await page.waitForTimeout(600);
   await page.evaluate(() => globalThis.neurodeskAutomation.dispatch('cancel', {}));
   await expect.poll(
     async () => (await page.evaluate(() => globalThis.neurodeskAutomation.dispatch('snapshot', {}))).state,
@@ -3161,6 +3172,8 @@ test('stalled remote EM download and superseded automation open-url do not block
   ).toBe('cancelled');
   releaseUserOwnedAttrs?.();
   await expect(page.locator('#status')).toContainText(/user-owned-zarr loaded/i, { timeout: 15_000 });
+  // Allow the queued cancelled automation task and its catch cleanup to drain completely.
+  await page.waitForTimeout(400);
   await expect(page.locator('#stainLayers')).toContainText('user-owned-zarr');
   await expect.poll(
     async () => {
