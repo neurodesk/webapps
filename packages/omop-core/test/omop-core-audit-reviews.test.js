@@ -1219,8 +1219,16 @@ test('round-4 regressions: note-deid See/Chest/Blood Pressure, survival landmark
   assert.equal(scrubClinicalNoteText('Patient: Frank Blood 45M').scrubbed, 'Patient: [REDACTED_NAME] 45M');
   assert.equal(scrubClinicalNoteText('Patient: Frank Blood in stool').scrubbed, 'Patient: Frank Blood in stool');
   assert.equal(scrubClinicalNoteText('Patient: Frank Blood seen in stool').scrubbed, 'Patient: Frank Blood seen in stool');
+  assert.equal(scrubClinicalNoteText('Patient: Frank Blood seen in clinic today.').scrubbed, 'Patient: [REDACTED_NAME] seen in clinic today.');
+  assert.equal(scrubClinicalNoteText('Patient: Frank Blood seen at home.').scrubbed, 'Patient: [REDACTED_NAME] seen at home.');
+  assert.equal(scrubClinicalNoteText('Patient: Frank Blood on dialysis.').scrubbed, 'Patient: [REDACTED_NAME] on dialysis.');
+  assert.equal(scrubClinicalNoteText('Patient: Frank Blood on aspirin').scrubbed, 'Patient: [REDACTED_NAME] on aspirin');
+  assert.equal(scrubClinicalNoteText('Patient: Frank Blood from Sydney, 52M').scrubbed, 'Patient: [REDACTED_NAME] from Sydney, 52M');
+  assert.equal(scrubClinicalNoteText('Patient: Frank Blood absent from appointment').scrubbed, 'Patient: [REDACTED_NAME] absent from appointment');
   assert.equal(scrubClinicalNoteText('Patient Name: Mallory Weiss 42F').scrubbed, 'Patient Name: [REDACTED_NAME] 42F');
   assert.equal(scrubClinicalNoteText('Provider: Salter Harris III, MD').scrubbed, 'Provider: [REDACTED_NAME] III, MD');
+  assert.equal(scrubClinicalNoteText('Patient: Salter Harris III MD').scrubbed, 'Patient: [REDACTED_NAME] III MD');
+  assert.equal(scrubClinicalNoteText('Patient: Salter Harris III, M.D.').scrubbed, 'Patient: [REDACTED_NAME] III, M.D.');
   assert.equal(scrubClinicalNoteText('Patient: Salter Harris III 52M').scrubbed, 'Patient: [REDACTED_NAME] III 52M');
   assert.equal(scrubClinicalNoteText('Patient: Salter Harris II').scrubbed, 'Patient: Salter Harris II');
   assert.equal(scrubClinicalNoteText('Name: Salter, Harris').scrubbed, 'Name: [REDACTED_NAME]');

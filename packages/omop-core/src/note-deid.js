@@ -158,6 +158,10 @@ const EPONYM_SURNAME_WORDS = new Set(['bengal', 'blood', 'bonnet', 'flint', 'kni
 
 const EPONYM_LABEL_FOLLOWERS = /^[ \t]+(?:score|scale|index|criteria|class|classification|grade|stage|type|tear|laceration|murmur|syndrome|disease|stain|dye|solution|position|sign|phenomenon|triad|reflex|maneuver|titer|assay|fracture|lesion|deformity|defect|impaction|injury|purpura|vasculitis|nephritis|granulomatosis|encephalopathy|spasticity|rigidity|tooth|perthes)\b/i;
 
+const FRANK_BLOOD_CLINICAL_RE = /^[ \t]+(?:pressure\b|(?:(?:seen|observed|found|noted|present)[ \t]+)?(?:in|per|on|from)[ \t]+(?:the[ \t]+)?(?:stool|urine|sputum|emesis|vomitus|rectum|rectal|dre|exam|vagina|vaginal|nose|nares|mouth|throat|wound|drain|dressing|diaper|toilet|bowl|lavage|aspirate|effusion|fluid|csf|sample|specimen)\b|(?:stool|urine|sputum|emesis|vomitus|rectum|streaking)\b)/i;
+
+const SALTER_CREDENTIAL_RE = /^(?:[ \t]*,[ \t]*|[ \t]+)(?:M\.?D\.?|D\.?O\.?|R\.?N\.?|N\.?P\.?|P\.?A\.?|Ph\.?D\.?|Jr\.?|Sr\.?)(?=\s|$|[,;.)\]!?:])/i;
+
 const EXPLICIT_PERSON_NAME_LABEL_RE = /\b(?:Name|Signed[ \t]+by|Dictated[ \t]+by|Attending|PCP|Provider|Clinician|Contact|Spouse|Daughter|Son|Mother|Father)\b/i;
 
 // Recognizes demographic age/sex expressions ("36-year-old", "42M", "45F", ", 52M", "34 y/o", "61 F")
@@ -462,7 +466,7 @@ const PHI_TEXT_RULES = [
               const isSalterRomanClinical = Boolean(
                 salterRomanMatch
                 && !AGE_OR_SEX_NUM_RE.test(salterAfterRoman)
-                && !/^[ \t]*,[ \t]*(?:MD|DO|RN|NP|PA|PhD|Jr\.?|Sr\.?)\b/i.test(salterAfterRoman),
+                && !SALTER_CREDENTIAL_RE.test(salterAfterRoman),
               );
               const isClinicalEponymPair = !mid
                 && !isExplicitNameLabel
@@ -474,7 +478,7 @@ const PHI_TEXT_RULES = [
                   || (pairLow === 'rose bengal' && /^[ \t]+test\b/i.test(afterBase))
                   || (pairLow === 'child pugh' && /^[ \t]*(?::|[ABC](?=\s|$|[,;.)\]!?:]))/.test(afterBase))
                   || isSalterRomanClinical
-                  || (pairLow === 'frank blood' && /^[ \t]+(?:in|per|on|from|pressure|noted|present|absent|stool|urine|sputum|emesis|vomitus|rectum|clots?|streaking|(?:seen|observed|found)[ \t]+(?:in|on|per|from|at))\b/i.test(afterBase))
+                  || (pairLow === 'frank blood' && FRANK_BLOOD_CLINICAL_RE.test(afterBase))
                 );
               const isQualifiedNumericMetric = !mid
                 && CLINICAL_QUALIFIER_WORDS.has(tok1Low)
