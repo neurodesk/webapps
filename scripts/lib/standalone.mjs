@@ -1,7 +1,6 @@
 import { cp, mkdir, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { repoRoot, loadAppsRegistry } from './apps-registry.mjs';
-import { SCANNER_PLATFORM_TARGETS } from './scanner-releases.mjs';
 
 export async function loadStandalone(registry, root = repoRoot) {
   return validateStandalone(JSON.parse(await readFile(join(root, 'registry/standalone.json'), 'utf8')), registry);
@@ -107,6 +106,8 @@ export function validateComputeServer(server, id) {
 }
 
 const SCANNER_PLATFORMS = new Set(['openrecon', 'pride', 'signaworks']);
+// Kept local so standalone.mjs stays outside scanner-releases.mjs's import graph for planner/mutation sandboxes.
+const SCANNER_PLATFORM_TARGETS = { pride: 'windows-x64', signaworks: 'linux-x64' };
 const GITHUB_RELEASE_ASSET = /^https:\/\/github\.com\/[^/]+\/[^/]+\/releases\/download\/[^/]+\/[^/]+$/;
 
 function validatePlatformArchive(archive, label, id, platform) {
