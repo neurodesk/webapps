@@ -1,26 +1,29 @@
 {
   "name": "@neurodesk/gliomoda",
-  "version": "0.1.7",
-  "description": "GlioMODA glioma segmentation (nnU-Net) for browsers",
+  "version": "0.2.20261219",
+  "description": "GlioMODA glioma segmentation (nnU-Net) for browsers and command line",
   "type": "module",
   "license": "Apache-2.0",
   "engines": {
     "node": ">=22"
   },
+  "bin": {
+    "gliomoda": "bin/gliomoda.js"
+  },
   "exports": {
     ".": "./src/pipeline.js",
     "./models": "./src/models.js",
     "./results": "./src/results.js",
+    "./node": "./src/node.js",
     "./manifest": "./model.manifest.json"
   },
   "scripts": {
     "test": "node --test test/*.test.js",
-    "lint": "node --check src/*.js && node --check validation/*.mjs"
+    "lint": "node ../../scripts/lint.mjs --workspace"
   },
   "dependencies": {
-    "@neurodesk/synthsr": "workspace:*"
-  },
-  "devDependencies": {
+    "@neurodesk/node-drivers": "workspace:*",
+    "@neurodesk/synthsr": "workspace:*",
     "onnxruntime-node": "1.29.0"
   },
   "repository": {
@@ -29,6 +32,7 @@
     "directory": "packages/gliomoda"
   },
   "files": [
+    "bin",
     "src",
     "model.manifest.json",
     "LICENSE",
