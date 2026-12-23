@@ -1,43 +1,42 @@
 export function renderPeriapicalReport(container, result) {
+  const doc = container.ownerDocument;
   container.replaceChildren();
-  const wrap = document.createElement('div');
-  wrap.className = 'nd-report-content';
+  const stack = doc.createElement('div');
+  stack.className = 'nd-report-stack';
 
-  const h3 = document.createElement('h3');
-  h3.textContent = 'Periapical CBCT & Estrela CBCTPAI Report';
-  wrap.append(h3);
-
-  const sub = document.createElement('p');
-  sub.className = 'nd-help';
-  sub.textContent = `Threshold [${result.options.lowerHu}, ${result.options.upperHu}] HU · Leak guard ${result.options.maxRadiusMm} mm · Canal opening ${result.options.detachCanal ? 'On' : 'Off'}`;
-  wrap.append(sub);
+  const lead = doc.createElement('p');
+  lead.className = 'nd-report-lead';
+  lead.textContent = `Periapical CBCT & Estrela CBCTPAI · Threshold [${result.options.lowerHu}, ${result.options.upperHu}] HU · Leak guard ${result.options.maxRadiusMm} mm · Canal opening ${result.options.detachCanal ? 'On' : 'Off'}`;
+  stack.append(lead);
 
   const allWarnings = [...(result.warnings || []), ...result.t1.warnings, ...(result.t2?.warnings || [])];
   if (allWarnings.length) {
-    const ul = document.createElement('ul');
-    ul.className = 'nd-warning-list';
     for (const w of allWarnings) {
-      const li = document.createElement('li');
-      li.textContent = w;
-      ul.append(li);
+      const warn = doc.createElement('p');
+      warn.className = 'nd-message warning';
+      warn.textContent = w;
+      stack.append(warn);
     }
-    wrap.append(ul);
   }
 
-  const table = document.createElement('table');
-  table.className = 'nd-table';
-  const thead = document.createElement('thead');
-  const hr = document.createElement('tr');
+  const scroll = doc.createElement('div');
+  scroll.className = 'nd-table-scroll';
+  const table = doc.createElement('table');
+  table.className = 'nd-data-table';
+  const cap = doc.createElement('caption');
+  cap.textContent = 'Periapical Lesion Volumetry & Estrela CBCTPAI';
+  const thead = doc.createElement('thead');
+  const hr = doc.createElement('tr');
   const headers = result.t2 ? ['Metric', 'Baseline (T1)', 'Follow-up (T2)'] : ['Metric', 'Baseline (T1)'];
   for (const h of headers) {
-    const th = document.createElement('th');
+    const th = doc.createElement('th');
+    th.scope = 'col';
     th.textContent = h;
     hr.append(th);
   }
   thead.append(hr);
-  table.append(thead);
 
-  const tbody = document.createElement('tbody');
+  const tbody = doc.createElement('tbody');
   const rows = [
     ['Estrela CBCTPAI score (0–5)', result.t1.cbctpai.label, result.t2?.cbctpai.label],
     ['CBCTPAI description', result.t1.cbctpai.description, result.t2?.cbctpai.description],
@@ -61,33 +60,43 @@ export function renderPeriapicalReport(container, result) {
     ],
   ];
   for (const [label, v1, v2] of rows) {
-    const tr = document.createElement('tr');
-    const td0 = document.createElement('td');
+    const tr = doc.createElement('tr');
+    const td0 = doc.createElement('td');
     td0.textContent = label;
-    const td1 = document.createElement('td');
+    const td1 = doc.createElement('td');
     td1.textContent = v1;
     tr.append(td0, td1);
     if (result.t2) {
-      const td2 = document.createElement('td');
+      const td2 = doc.createElement('td');
       td2.textContent = v2 ?? '—';
       tr.append(td2);
     }
     tbody.append(tr);
   }
-  table.append(tbody);
-  wrap.append(table);
+  table.append(cap, thead, tbody);
+  scroll.append(table);
+  stack.append(scroll);
 
   if (result.comparison) {
-    const h4 = document.createElement('h4');
-    h4.textContent = 'Serial T1 → T2 Healing Assessment';
-    wrap.append(h4);
+    const heading = doc.createElement('div');
+    heading.className = 'nd-report-heading';
+    const h3 = doc.createElement('h3');
+    h3.textContent = 'Serial T1 → T2 Healing Assessment';
+    heading.append(h3);
+    stack.append(heading);
 
-    const p = document.createElement('p');
+    const p = doc.createElement('p');
+    p.className = 'nd-message info';
     p.textContent = result.comparison.blocked
       ? result.comparison.healingCategory
       : `${result.comparison.healingCategory}: volume change ${result.comparison.volumeDeltaMm3} mm³ (${result.comparison.healingReductionPct ?? '—'}% reduction), max diameter change ${result.comparison.diameterDeltaMm} mm, CBCTPAI score delta ${result.comparison.cbctpaiDelta}.`;
-    wrap.append(p);
+    stack.append(p);
   }
 
-  container.append(wrap);
+  const notes = doc.createElement('p');
+  notes.className = 'nd-report-notes';
+  notes.textContent = 'Estrela et al. (2008) CBCTPAI volumetric assessment. Visually inspect segmented lesion boundaries across axial, coronal, and sagittal MPR slices. Research and educational tool only.';
+  stack.append(notes);
+
+  container.append(stack);
 }

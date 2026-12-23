@@ -1,9 +1,6 @@
 name: renovate
 
 on:
-  schedule:
-    - cron: '53 7 * * *'
-    - cron: '53 10 * * 4'
   workflow_dispatch:
     inputs:
       dry_run:
@@ -80,9 +77,6 @@ jobs:
           elif [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$DRY_RUN" != off ]]; then
             echo '::notice::Using the read-only workflow token for this dry run.'
             echo 'token=workflow' >> "$GITHUB_OUTPUT"
-          elif [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
-            echo '::warning::Renovate skipped. Configure the GitHub App as described in docs/architecture/renovate.md.'
-            echo 'token=none' >> "$GITHUB_OUTPUT"
           else
             echo '::error::Set RENOVATE_CLIENT_ID and RENOVATE_PRIVATE_KEY for the GitHub App. See docs/architecture/renovate.md.'
             exit 1
@@ -102,7 +96,6 @@ jobs:
           permission-checks: read
           permission-vulnerability-alerts: read
       - name: Run Renovate
-        if: steps.setup.outputs.token != 'none'
         uses: renovatebot/github-action@0f8f1d776438c9c3eac685549bef128e74fc332d # v48.0.2
         with:
           renovate-image: ${{ env.RENOVATE_IMAGE }}

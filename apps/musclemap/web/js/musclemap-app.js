@@ -363,8 +363,8 @@ class MuscleMapApp {
         if (this.isWorkerBusy()) {
           throw new Error('Processing became active while loading the example.');
         }
-        this._imfUserMode = null;
-        this.fileIOController.clearFiles();
+        await this.resetForInputReplacement();
+        assertCurrent();
         this.fileIOController.addFiles(files);
         await this.inputReady;
         assertCurrent();
@@ -385,8 +385,11 @@ class MuscleMapApp {
     }
     // The page-wide drop replaces the inputs; "Load files…" adds to them.
     fileInput?.addEventListener('nd-replace', () => {
-      this._imfUserMode = null;
-      this.fileIOController.clearFiles();
+      if (this.isExampleLoading()) {
+        this._exampleLoading = false;
+        this.exampleSelector?.cancel();
+      }
+      void this.resetForInputReplacement();
     });
 
     const runBtn = document.getElementById('runSegmentation');
@@ -1895,7 +1898,8 @@ class MuscleMapApp {
     this._overlaySliderValue = 0.5;
   }
 
-  async clearResults() {
+  async clearResults({ reloadInput = true } = {}) {
+    const fileToReload = reloadInput ? this.inputFile : null;
     await this.maskEditor.cancel();
     this.inferenceExecutor.clearResults();
     this.segmentationResults = [];
@@ -1925,14 +1929,23 @@ class MuscleMapApp {
     const opacityDisplay = document.getElementById('overlayOpacityValue');
     if (opacityDisplay) opacityDisplay.textContent = '50%';
 
-    if (this.inputFile && this.isViewerAvailable()) {
-      this.viewerController.loadBaseVolume(this.inputFile);
-    } else if (this.inputFile) {
-      void this.renderFallbackPreview(this.inputFile, { stageName: 'Input image' });
+    if (fileToReload && this.inputFile === fileToReload) {
+      if (this.isViewerAvailable()) {
+        this.viewerController.loadBaseVolume(fileToReload);
+      } else {
+        void this.renderFallbackPreview(fileToReload, { stageName: 'Input image' });
+      }
     }
 
     this.updateViewerInfo(this._lastLocationData);
     this.syncPostprocessingControls();
+  }
+
+  async resetForInputReplacement() {
+    if (this.isWorkerBusy?.()) this.cancelSegmentation();
+    this._imfUserMode = null;
+    this.fileIOController.clearFiles();
+    await this.clearResults({ reloadInput: false });
   }
 
   // ==================== UI Helpers ====================

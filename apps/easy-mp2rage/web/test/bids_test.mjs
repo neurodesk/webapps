@@ -5,11 +5,11 @@
 //
 // run:  node web/test/bids_test.mjs
 import assert from 'assert';
-import { fileURLToPath } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 import { dirname, resolve } from 'path';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const { parseEntities, indexBids } = await import(resolve(here, '../js/bids.js'));
+const { parseEntities, indexBids } = await import(pathToFileURL(resolve(here, '../js/bids.js')).href);
 
 // Opaque "file" objects — must be passed through unchanged.
 const F = (tag) => ({ tag });

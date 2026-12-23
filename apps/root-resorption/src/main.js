@@ -81,9 +81,10 @@ $('privacyBtn').onclick = () => info.open('Privacy', $('privacyContent'));
 
 const results = createResultList({
   element: $('resultList'),
-  onView: () => {
-    viewMode = 'report';
-    toolbar.setActive('report');
+  onView: (stage) => {
+    if (!lastRun) return;
+    viewMode = stage === 'snapshot' ? 'compare' : 'report';
+    toolbar.setActive(viewMode);
     updateViewMode();
   },
   onDownload: (_stage, item) => downloadFile(item.file),
@@ -458,7 +459,7 @@ const exampleSelector = createExampleSelector({
       assertCurrent();
       await loadRadiograph(f2, 't2', signal);
       assertCurrent();
-      progress.end(`Loaded ${example.label}`);
+      progress.reset(`Loaded ${example.label}`);
       status(`Loaded ${example.label}`);
     } catch (err) {
       progress.reset();

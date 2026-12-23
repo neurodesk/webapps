@@ -19,9 +19,18 @@ def analyze():
             low = mid
         else:
             high = mid
-    sizes = np.unique([*np.linspace(2, max(4, int(high*1.5)), 60, dtype=int), high, p["size"]])
+    upper = max(4, int(high * 1.5))
+    if p["size"] <= upper:
+        sizes = np.unique([*np.linspace(2, upper, 60, dtype=int), high, p["size"]])
+    else:
+        sizes = np.unique([
+            *np.linspace(2, upper, 40, dtype=int),
+            *np.geomspace(upper, p["size"], 30).round().astype(int),
+            *np.linspace(upper, p["size"], 30, dtype=int),
+            high, p["size"],
+        ])
     rows = np.column_stack([sizes, 2*sizes, power(sizes)])
     return result(["per_arm", "total", "power"], rows,
                   {"Required per arm": high, "Total": 2*high, "Planned power": power(p["size"]), "Reference rows": len(records)},
                   "Independent equal arms, two-sided test, common variance. The standardized effect is specified in settings.",
-                  dict(type="curve", points=rows[:, [0, 2]], x="Sample size per arm", y="Power", limits=[target]))
+                  dict(type="curve", points=rows[:, [0, 2]], x="Sample size per arm", y="Power", limits=[target], yRange=[0, 1]))

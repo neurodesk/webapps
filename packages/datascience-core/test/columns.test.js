@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { operationParametersSchema } from '@neurodesk/webapp-components/automation/parameters';
 import { parseTable } from '../src/table.js';
-import { resolveSettings, checkColumns } from '../src/columns.js';
+import { resolveSettings, checkColumns, formatValidationIssue } from '../src/columns.js';
 
 const featureSchema = { type: 'array', maximum: 32 };
 const column = { type: 'string' };
@@ -48,4 +49,71 @@ test('numeric feature counts are enforced before starting a worker', () => {
   const table = parseTable('x,y\n1,2\n3,4');
   const schema = { features: { type: 'array', minimum: 2, maximum: 32 } };
   assert.throws(() => checkColumns(table, schema, {}, { features: [] }), /between 2 and 32/);
+});
+
+test('checkColumns rejects features overlapping target or group and attaches field metadata', () => {
+  const table = parseTable('g,x,y,z\n1,2,3,4\n2,5,6,7');
+  const targetSchema = { target: { type: 'string', description: 'Response column.' }, features: featureSchema };
+  const targetSelectors = { target: { kind: 'number', prefer: ['y'] } };
+  assert.throws(
+    () => checkColumns(table, targetSchema, targetSelectors, { target: 'y', features: ['x', 'y'] }),
+    error => error.field === 'features' && /Choose distinct columns: features cannot include y\./.test(error.message),
+  );
+  assert.throws(
+    () => checkColumns(table, targetSchema, targetSelectors, { target: 'missing', features: ['x'] }),
+    error => error.field === 'target' && /available column/.test(error.message),
+  );
+
+  const groupSchema = { group: { type: 'string', description: 'Group column.' }, features: featureSchema };
+  const groupSelectors = { group: { kind: 'any', prefer: ['g'] } };
+  assert.throws(
+    () => checkColumns(table, groupSchema, groupSelectors, { group: 'g', features: ['x', 'g'] }),
+    error => error.field === 'features' && /Choose distinct columns: features cannot include g\./.test(error.message),
+  );
+});
+
+test('formatValidationIssue builds human-friendly field errors without raw schema dumps', () => {
+  const schema = {
+    features: { type: 'array', items: { type: 'string' }, minimum: 2, maximum: 3, description: 'Numeric feature names.' },
+    clusters: { type: 'integer', minimum: 2, maximum: 20, description: 'Cluster count.' },
+    rate: { type: 'number', minimum: 0.01, maximum: 1, description: 'Shrinkage step.' },
+    method: { type: 'string', enum: ['Ward', 'Complete'], description: 'Linkage rule.' },
+  };
+  const labels = { clusters: 'Clusters', rate: 'Learning rate', method: 'Linkage' };
+  const validator = operationParametersSchema(schema);
+  const parseFirst = input => formatValidationIssue(validator.safeParse(input).error.issues[0], schema, key => labels[key]);
+
+  const tooFew = parseFirst({ features: ['x'], clusters: 3, rate: 0.1, method: 'Ward' });
+  assert.equal(tooFew.field, 'features');
+  assert.equal(tooFew.message, 'Select at least 2 numeric features.');
+
+  const singleSchema = { features: { type: 'array', items: { type: 'string' }, minimum: 1, maximum: 32, description: 'Predictors.' } };
+  const singleIssue = operationParametersSchema(singleSchema).safeParse({ features: [] }).error.issues[0];
+  const singleError = formatValidationIssue(singleIssue, singleSchema);
+  assert.equal(singleError.field, 'features');
+  assert.equal(singleError.message, 'Select at least 1 numeric feature.');
+
+  const tooMany = parseFirst({ features: ['a', 'b', 'c', 'd'], clusters: 3, rate: 0.1, method: 'Ward' });
+  assert.equal(tooMany.field, 'features');
+  assert.equal(tooMany.message, 'Select at most 3 numeric features.');
+
+  const lowClusters = parseFirst({ features: ['a', 'b'], clusters: 1, rate: 0.1, method: 'Ward' });
+  assert.equal(lowClusters.field, 'clusters');
+  assert.equal(lowClusters.message, 'Enter a value between 2 and 20 for Clusters.');
+
+  const nonIntClusters = parseFirst({ features: ['a', 'b'], clusters: 2.5, rate: 0.1, method: 'Ward' });
+  assert.equal(nonIntClusters.field, 'clusters');
+  assert.equal(nonIntClusters.message, 'Enter a whole number between 2 and 20 for Clusters.');
+
+  const nanRate = parseFirst({ features: ['a', 'b'], clusters: 3, rate: Number.NaN, method: 'Ward' });
+  assert.equal(nanRate.field, 'rate');
+  assert.equal(nanRate.message, 'Enter a value between 0.01 and 1 for Learning rate.');
+
+  const badMethod = parseFirst({ features: ['a', 'b'], clusters: 3, rate: 0.1, method: 'Invalid' });
+  assert.equal(badMethod.field, 'method');
+  assert.equal(badMethod.message, 'Choose a valid option for Linkage.');
+
+  for (const error of [tooFew, singleError, tooMany, lowClusters, nonIntClusters, nanRate, badMethod]) {
+    assert.doesNotMatch(error.message, /Too small|Too big|Invalid input|Invalid option|expected array/);
+  }
 });

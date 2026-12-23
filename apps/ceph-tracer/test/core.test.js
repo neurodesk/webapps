@@ -14,7 +14,7 @@ import {
   viewerLandmarksList,
 } from "../src/core/cephalometry.js";
 import { buildOutputFiles } from "../src/outputs.js";
-import { readSettings } from "../src/config.js";
+import { CLINICAL_AARIZ_LANDMARKS, readSettings } from "../src/config.js";
 
 const phantom = generateLateralCephPhantom();
 const truthLandmarks = phantom.truth.landmarks;
@@ -295,4 +295,17 @@ test("overlays, landmark list, and output file builders produce complete artifac
   assert.match(csvText, /wits,/);
   assert.equal(record.app, "ceph-tracer");
   assert.equal(record.results.calibrated, true);
+});
+
+test("calibrated Aariz clinical starter landmarks reproduce skeletal Class II cephalometry at 10 px/mm", () => {
+  const cal = resolveCalibration({ pixelsPerMm: 10.0 });
+  const res = computeCephalometricAnalysis(CLINICAL_AARIZ_LANDMARKS, cal, { preset: "all" });
+  const byId = mapById(res.measures);
+
+  assert.equal(res.facing, "right");
+  assert.equal(res.summary.skeletalClass, "Class II");
+  assert.ok(byId.sna.value >= 86 && byId.sna.value <= 93, `SNA=${byId.sna.value}`);
+  assert.ok(byId.snb.value >= 80 && byId.snb.value <= 87, `SNB=${byId.snb.value}`);
+  assert.ok(byId.anb.value >= 4 && byId.anb.value <= 9, `ANB=${byId.anb.value}`);
+  assert.ok(byId.fma.value >= 12 && byId.fma.value <= 25, `FMA=${byId.fma.value}`);
 });

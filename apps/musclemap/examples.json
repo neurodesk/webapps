@@ -18,5 +18,42 @@
         "image": "images"
       }
     }
+  },
+  {
+    "id": "abdominal-dixon-mri",
+    "label": "Abdominal Dixon MRI (iBEAt fat quantification)",
+    "description": "Abdominal 2-point Dixon MRI (in-phase, fat, and water; 1.25×1.50×2.50 mm RAS) derived from Zenodo 10.5281/zenodo.15535700 (Sourbron 2025, iBEAt study). Enables Dixon intramuscular fat quantification. Dataset license: CC BY 4.0.",
+    "expectedResult": "Downloadable abdominal and paraspinal muscle labels plus per-muscle volumes and Dixon fat percentages.",
+    "files": [
+      {
+        "role": "in-phase",
+        "name": "dixon_in_phase.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5bcb0147d2a876c9a53128119a786c96aa6937b0/examples/musclemap/abdominal-dixon/dixon_in_phase.nii.gz",
+        "sha256": "a0423094ed50cc17e8cc2d84c479a4dfc52e3c31c042cbc9c7af9ec75095b453",
+        "bytes": 8875009
+      },
+      {
+        "role": "fat",
+        "name": "dixon_fat.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5bcb0147d2a876c9a53128119a786c96aa6937b0/examples/musclemap/abdominal-dixon/dixon_fat.nii.gz",
+        "sha256": "54e50d51545b980e6da3ebbea68845da351d7f0c912180f8268a87587fe78f2c",
+        "bytes": 8510812
+      },
+      {
+        "role": "water",
+        "name": "dixon_water.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5bcb0147d2a876c9a53128119a786c96aa6937b0/examples/musclemap/abdominal-dixon/dixon_water.nii.gz",
+        "sha256": "16c0d7602811b10063892dd373e339e4b7339609760fa0b71741d7818249796b",
+        "bytes": 7774598
+      }
+    ],
+    "automation": {
+      "roles": {
+        "in-phase": "images",
+        "fat": null,
+        "water": null
+      },
+      "reason": "The segment operation segments the in-phase structural volume; Dixon fat and water maps are used for postprocessing fat quantification."
+    }
   }
 ]

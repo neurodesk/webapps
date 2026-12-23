@@ -44,6 +44,12 @@ import {
 } from '@neurodesk/phantomkit';
 import { APP } from './config.js';
 import { buildReportSectionsHtml, renderPhantomReport } from './report-view.js';
+import {
+  VIEWER_TABS,
+  createViewerViewController,
+  resolveResultViewAction,
+  setOverlayOpacity,
+} from './viewer-layout.js';
 import examples from '../examples.json';
 
 const $ = (id) => document.getElementById(id);
@@ -59,16 +65,14 @@ mountImagingWorkspace({
 
 const nv = new NiiVue({
   isDragDropEnabled: false,
-  backColor: [0, 0, 0, 1],
-  show3Dcrosshair: true,
-  onLocationChange: (data) => {
-    if (!data) return;
-    $('location').textContent = data.string || '';
-  },
+  backgroundColor: [0, 0, 0, 1],
+  is3DCrosshairVisible: true,
+  sliceType: SLICE_TYPE.MULTIPLANAR,
+  multiplanarType: MULTIPLANAR_TYPE.GRID,
+  showRender: SHOW_RENDER.ALWAYS,
 });
 
 let viewerReady = false;
-let currentView = 'multiplanar';
 let viewerDisplayKind = 'base';
 let overlayOpacity = 0.65;
 let overlayVisible = true;
@@ -118,34 +122,25 @@ function getCombinedMultiSessions() {
   return list;
 }
 
+const viewerViewController = createViewerViewController({
+  nv,
+  isViewerReady: () => viewerReady,
+  hasLoadedSession: () => loadedSession.length > 0,
+  setReportHidden: (hidden) => {
+    $('report').hidden = hidden;
+  },
+  setCanvasHidden: (hidden) => {
+    $('gl1').hidden = hidden;
+  },
+  setEmptyStateHidden: (hidden) => {
+    $('emptyState').hidden = hidden;
+  },
+  renderReport: () => renderReportView(),
+  setActiveTab: (viewId) => toolbar.setActive(viewId),
+});
+
 function setViewerView(viewId) {
-  currentView = viewId;
-  const isReport = viewId === 'report';
-  $('report').hidden = !isReport;
-  $('gl1').hidden = isReport;
-  if (isReport) {
-    $('emptyState').hidden = true;
-    renderReportView();
-  } else {
-    $('emptyState').hidden = loadedSession.length > 0;
-    if (viewerReady) {
-      if (viewId === 'multiplanar') {
-        nv.setSliceType(SLICE_TYPE.MULTIPLANAR);
-        nv.opts.multiplanarShowRender = SHOW_RENDER.ALWAYS;
-        nv.setMultiplanarLayout(MULTIPLANAR_TYPE.GRID);
-      } else {
-        const map = {
-          axial: SLICE_TYPE.AXIAL,
-          coronal: SLICE_TYPE.CORONAL,
-          sagittal: SLICE_TYPE.SAGITTAL,
-          render: SLICE_TYPE.RENDER,
-        };
-        nv.setSliceType(map[viewId] ?? SLICE_TYPE.MULTIPLANAR);
-      }
-      nv.drawScene();
-    }
-  }
-  toolbar.setActive(viewId);
+  viewerViewController.setView(viewId);
 }
 
 const toolbar = createViewerToolbar({
@@ -155,22 +150,17 @@ const toolbar = createViewerToolbar({
     value: overlayOpacity,
     onChange: (val) => {
       overlayOpacity = val;
-      if (viewerReady && nv.volumes.length > 1) {
-        nv.setOpacity(1, overlayVisible ? overlayOpacity : 0);
+      if (viewerReady) {
+        void setOverlayOpacity(nv, overlayVisible ? overlayOpacity : 0).catch((error) => {
+          log.log(`Overlay opacity update failed: ${error?.message || error}`, 'warning');
+        });
       }
     },
   },
   colormap: false,
   download: false,
   screenshot: false,
-  views: [
-    ['multiplanar', '3-Plane'],
-    ['axial', 'Axial'],
-    ['coronal', 'Coronal'],
-    ['sagittal', 'Sagittal'],
-    ['render', '3D'],
-    ['report', 'Report'],
-  ].map(([id, label], index) => ({
+  views: VIEWER_TABS.map(([id, label], index) => ({
     id,
     label,
     active: index === 0,
@@ -194,6 +184,10 @@ async function initViewer() {
     await nv.attachToCanvas($('gl1'));
     viewerReady = true;
     toolbar.contrast?.attach?.(nv);
+    viewerViewController.applyCurrentLayout();
+    nv.createExtensionContext().on('locationChange', (event) => {
+      $('location').textContent = event?.detail?.string || '';
+    });
     registerViewer('main', createNiivueAdapter(nv, { label: 'Phantom image viewer' }));
   } catch (error) {
     viewerReady = false;
@@ -395,8 +389,7 @@ async function displayVolumesInViewer(baseFile, overlayFile = null, phantomId = 
     await nv.loadVolumes(vols);
     if (overlayFile && nv.volumes.length > 1 && phantomId) {
       await applyLabelColormap(nv, 1, buildVialLabelColormap(phantomId));
-      nv.setOpacity(1, overlayVisible ? overlayOpacity : 0);
-      nv.updateGLVolume();
+      await setOverlayOpacity(nv, overlayVisible ? overlayOpacity : 0);
     }
     viewerDisplayKind = displayKind;
   } catch (error) {
@@ -570,21 +563,29 @@ function refreshReportDerivedArtifacts(output) {
 const results = createResultList({
   element: $('resultList'),
   onView: async (stage, result) => {
-    if (stage === 'vial_overlay' && lastOutput) {
-      const needsReload = viewerDisplayKind !== 'overlay' || !viewerReady || nv.volumes.length < 2;
-      if (currentView === 'report') setViewerView('multiplanar');
-      if (needsReload) {
-        overlayVisible = true;
-        await displayVolumesInViewer(lastOutput.refFile, lastOutput.artifacts.vial_overlay, lastOutput.phantom, 'overlay');
-        setStatus('Showing labeled vial overlay');
-      } else {
-        overlayVisible = !overlayVisible;
-        nv.setOpacity(1, overlayVisible ? overlayOpacity : 0);
-        setStatus(overlayVisible ? 'Showing labeled vial overlay' : 'Vial overlay hidden');
-      }
+    const action = resolveResultViewAction(stage, {
+      currentView: viewerViewController.getCurrentView(),
+      viewerDisplayKind,
+      viewerReady,
+      volumeCount: nv.volumes.length,
+      hasFile: Boolean(result?.file),
+      hasOutput: Boolean(lastOutput),
+    });
+    if (action.kind === 'reload-vial-overlay') {
+      if (action.switchToMultiplanar) setViewerView('multiplanar');
+      overlayVisible = true;
+      await displayVolumesInViewer(lastOutput.refFile, lastOutput.artifacts.vial_overlay, lastOutput.phantom, 'overlay');
+      setStatus('Showing labeled vial overlay');
       return;
     }
-    if (stage === 'vial_overlay_dwi' && result?.file && lastOutput) {
+    if (action.kind === 'toggle-vial-overlay') {
+      if (action.switchToMultiplanar) setViewerView('multiplanar');
+      overlayVisible = !overlayVisible;
+      await setOverlayOpacity(nv, overlayVisible ? overlayOpacity : 0);
+      setStatus(overlayVisible ? 'Showing labeled vial overlay' : 'Vial overlay hidden');
+      return;
+    }
+    if (action.kind === 'view-dwi-overlay') {
       setViewerView('multiplanar');
       overlayVisible = true;
       const base = lastOutput.artifacts.t1_in_dwi || lastOutput.artifacts.computed_adc || lastOutput.refFile;
@@ -592,7 +593,7 @@ const results = createResultList({
       setStatus('Showing DWI-space labeled vial overlay');
       return;
     }
-    if ((stage === 'computed_adc' || stage === 'computed_fa' || stage === 't1_in_dwi') && result?.file && lastOutput) {
+    if (action.kind === 'view-with-overlay') {
       setViewerView('multiplanar');
       overlayVisible = true;
       const overlay = lastOutput.artifacts.vial_overlay_dwi || lastOutput.artifacts.vial_overlay;
@@ -600,7 +601,7 @@ const results = createResultList({
       setStatus(`Viewing ${result.file.name} with vial overlay`);
       return;
     }
-    if ((stage === 'warped_reference' || stage === 'template_scanner_space' || stage === 'dwi_preproc' || stage === 'n4_bias_field') && result?.file) {
+    if (action.kind === 'view-volume') {
       setViewerView('multiplanar');
       await displayVolumesInViewer(result.file, null, null, stage);
       setStatus(`Viewing ${result.file.name}`);
@@ -744,12 +745,11 @@ function clearSession({ cancelPending = true } = {}) {
   $('dropZone').classList.remove('has-files');
   $('seriesList').replaceChildren();
   updateDwiShellControls();
-  $('emptyState').hidden = currentView === 'report';
+  $('emptyState').hidden = viewerViewController.getCurrentView() === 'report';
   if (viewerReady) {
-    try {
-      nv.loadVolumes([]);
-    } catch { /* ignore */ }
+    void nv.removeAllVolumes().catch(() => {});
   }
+  $('location').textContent = '';
   $('imageInput').dispatchEvent(new CustomEvent('nd-files', { bubbles: true, detail: { files: [], cancelPending } }));
   restoreIdleControls();
   progress.reset('Drag and drop files');

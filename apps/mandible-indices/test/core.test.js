@@ -7,6 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { decodePngRadiograph } from "@neurodesk/dental-core/raster";
 import { generatePanoramicPhantom } from "@neurodesk/dental-core/phantoms";
+import { CLINICAL_STS2D_OPG, isVerifiedClinicalSts2dOpg } from "../src/config.js";
 import {
   analyzeMandibleIndices,
   detectCorticalBand,
@@ -275,4 +276,26 @@ test("output serializers produce valid CSV, cortical profiles JSON, and provenan
   assert.equal(files.profiles.file.name, "synthetic-opg_cortical_profiles.json");
   assert.equal(files.annotated.file.name, "synthetic-opg_annotated.png");
   assert.equal(files.provenance.file.name, "synthetic-opg_provenance.json");
+});
+
+test("clinical STS-2D-Tooth starter landmarks sit symmetrically on mandibular ramus and inferior cortex", () => {
+  assert.equal(
+    isVerifiedClinicalSts2dOpg(CLINICAL_STS2D_OPG.filename, CLINICAL_STS2D_OPG.sha256),
+    true,
+  );
+  assert.equal(isVerifiedClinicalSts2dOpg("other.png", CLINICAL_STS2D_OPG.sha256), false);
+
+  const lm = CLINICAL_STS2D_OPG.landmarks;
+  assert.ok(lm.R_MC_OUT.y > lm.R_MC_IN.y && lm.R_MC_IN.y > lm.R_MF.y);
+  assert.ok(lm.L_MC_OUT.y > lm.L_MC_IN.y && lm.L_MC_IN.y > lm.L_MF.y);
+
+  const res = analyzeMandibleIndices({
+    width: 640,
+    height: 320,
+    landmarks: lm,
+    settings: { autoRefineCortex: false, pixelsPerMm: 0 },
+  });
+  assert.ok(res.summary.right.mentalIndexPx >= 8 && res.summary.right.mentalIndexPx <= 16);
+  assert.ok(res.summary.left.mentalIndexPx >= 8 && res.summary.left.mentalIndexPx <= 16);
+  assert.ok(res.summary.bilateral.habetsAbsPct < 3.0, `Habets=${res.summary.bilateral.habetsAbsPct}`);
 });

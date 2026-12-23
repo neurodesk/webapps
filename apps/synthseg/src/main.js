@@ -21,7 +21,7 @@ import { readImageSeries, runDcm2niix } from '@neurodesk/runtime-support/dcm2nii
 import manifest from '@neurodesk/synthseg/manifest';
 import { fieldStrengthFromSidecar, parseNorms, selectReference, subjectFromSidecar } from '@neurodesk/synthseg/brainquant';
 import { LABELS_ARTIFACT, TISSUES, TISSUE_ARTIFACT, TISSUE_NAMES, outputNames, outputStem, volumesCsv } from '@neurodesk/synthseg/results';
-import { editedResult, gridOf, labelNames, labelsResult, looksLikeCt, sameGrid } from './logic.js';
+import { editedResult, gridOf, labelNames, labelsResult, looksLikeCt, probeWebGpu, sameGrid } from './logic.js';
 import { legendEntries, rawVolumeRows, volumeReport } from './volume-report.js';
 import freesurferLut from '@neurodesk/webapp-components/automation/freesurfer-lut';
 import './styles.css';
@@ -89,7 +89,22 @@ const results = createResultList({
 const assetBase = import.meta.env.VITE_SYNTHSEG_ASSET_BASE || manifest.base_url;
 const offGridNote = () => `The input is shown resampled to SynthSeg's ${provenance?.voxelSizeMm ?? 1} mm label grid.`;
 
-const webgpu = Boolean(navigator.gpu);
+const NO_WEBGPU_MESSAGE =
+  'This browser does not support WebGPU. SynthSeg needs WebGPU; try Chrome, Edge, or Safari 26 on a desktop.';
+let webgpu = null;
+let webgpuProbe = null;
+function checkWebGpu() {
+  webgpuProbe ??= probeWebGpu().then((available) => {
+    webgpu = available;
+    $('processButton').disabled = busy || !source || !webgpu;
+    if (!available && !source && !busy && runs.snapshot().state === 'idle') {
+      runs.fail(NO_WEBGPU_MESSAGE);
+      status(NO_WEBGPU_MESSAGE, true, 'warn');
+    }
+    return available;
+  });
+  return webgpuProbe;
+}
 let source,
   sourceGrid,
   labels = null,
@@ -147,10 +162,10 @@ function syncResultButtons() {
     $(`${tissue}ViewBtn`).disabled = busy || !tissues;
   }
 }
-function status(message, error = false) {
+function status(message, error = false, logLevel = error ? 'error' : 'info') {
   $('statusText').textContent = message;
   $('statusText').classList.toggle('error', error);
-  technicalLog.log(message, error ? 'error' : 'info');
+  technicalLog.log(message, logLevel);
   runs.message(message);
 }
 function setBusy(value, cancellable = false) {
@@ -294,7 +309,7 @@ async function editLabels() {
     if (!await editor.start({ stage: 'labels', file, label: 'FreeSurfer labels', overlayIndex: null, colormap })) endEdit();
   } catch (error) {
     endEdit();
-    if (labels?.file === file) void show('labels');
+    if (labels?.file === file) await show('labels');
     status(`Editing unavailable: ${error.message}`, true);
   }
 }
@@ -502,17 +517,34 @@ async function load(file, signal, existingRun, sidecar = null) {
     progressManager.reset();
     $('fileInfo').hidden = false;
     $('fileInfo').textContent = `${file.name} · ${dims.join(' × ')} voxels`;
-    void show();
-    if (webgpu) run.ready('Image loaded · ready to segment');
+    const [, hasWebGpu] = await Promise.all([
+      show(),
+      typeof checkWebGpu === 'function' ? checkWebGpu() : Promise.resolve(Boolean(webgpu)),
+    ]);
+    signal?.throwIfAborted();
+    run.signal.throwIfAborted();
+    if (!run.current) return false;
+    if (hasWebGpu) run.ready('Image loaded · ready to segment');
     else run.fail('Image loaded · this browser cannot run SynthSeg');
     status(
-      webgpu
+      hasWebGpu
         ? 'Image loaded · ready to segment'
         : 'Image loaded · this browser cannot run SynthSeg',
-      !webgpu,
+      !hasWebGpu,
+      hasWebGpu ? 'info' : 'warn',
     );
     return true;
   } catch (error) {
+    if (source === file && !run.current && operation === null) {
+      source = null;
+      sourceGrid = null;
+      displayedStage = null;
+      $('fileInfo').hidden = true;
+      $('emptyState').hidden = false;
+      $('imageLabel').textContent = '';
+      $('processButton').disabled = true;
+      if (typeof viewer !== 'undefined' && viewer) void viewer.removeAllVolumes().catch(() => {});
+    }
     if (run.fail(error)) status(error.message, true);
     return false;
   } finally {
@@ -562,7 +594,7 @@ bindFileDrop($('dropZone'), (files) => {
 });
 const exampleControl = createExampleSelector({
   examples,
-  onLoad: async (_example, { fetchFiles, assertCurrent, signal }) => {
+  onLoad: async (example, { fetchFiles, assertCurrent, signal, setMessage }) => {
     const run = await beginImport();
     const abort = () => {
       if (operation === run) cancel();
@@ -573,6 +605,9 @@ const exampleControl = createExampleSelector({
       assertCurrent();
       if (!await load(files[0], signal, run)) throw new Error('The example image could not be loaded.');
       assertCurrent();
+      if (!webgpu) {
+        setMessage(`${example.label} loaded · this browser cannot run SynthSeg`);
+      }
     } catch (error) {
       run.fail(error);
       throw error;
@@ -581,7 +616,10 @@ const exampleControl = createExampleSelector({
       if (operation === run) setBusy(false);
     }
   },
-  onStatus: status,
+  onStatus: (message, error = false) => {
+    const unsupportedNotice = !error && webgpu === false && /cannot run SynthSeg/.test(message);
+    status(message, error || unsupportedNotice, unsupportedNotice ? 'warn' : undefined);
+  },
 });
 exampleControl.select.id = 'exampleSelect';
 exampleControl.querySelector('label').htmlFor = 'exampleSelect';
@@ -595,7 +633,7 @@ $('opacity').oninput = () => {
 // Automation passes voxelSizeMm: its contract declares the 1 mm grid, whatever the form holds.
 async function segmentImage(parameters, { signal, progress = () => {}, voxelSizeMm: fixedVoxelSizeMm } = {}) {
   if (!source || busy) throw new Error('Load an image before starting segmentation.');
-  if (!webgpu) throw new Error('SynthSeg requires WebGPU.');
+  if (!await checkWebGpu()) throw new Error('SynthSeg requires WebGPU.');
   signal?.throwIfAborted();
   const voxelSizeMm = fixedVoxelSizeMm ?? Number($('voxelSizeMm').value);
   if (fixedVoxelSizeMm === undefined && !$('voxelSizeMm').checkValidity()) {
@@ -628,7 +666,12 @@ async function segmentImage(parameters, { signal, progress = () => {}, voxelSize
     await cancelled;
     signal?.throwIfAborted();
     run.signal.throwIfAborted();
-    void show();
+    if (displayedStage !== 'original') {
+      await show('original');
+      signal?.throwIfAborted();
+      run.signal.throwIfAborted();
+      if (!run.current) throw new DOMException('Cancelled', 'AbortError');
+    }
     progressManager.begin('Preparing image…');
     progressManager.setProgress(0);
     return await new Promise((resolve, reject) => {
@@ -758,9 +801,19 @@ const automation = registerAppAutomation({
 });
 function cancel() {
   exampleControl.cancel();
+  const wasLoading = runs.snapshot().state === 'loading';
   if (!runs.cancel()) return;
   operation = null;
   ++viewRevision;
+  if (wasLoading) {
+    source = null;
+    sourceGrid = null;
+    displayedStage = null;
+    $('fileInfo').hidden = true;
+    $('emptyState').hidden = false;
+    $('imageLabel').textContent = '';
+    if (viewer) void viewer.removeAllVolumes().catch(() => {});
+  }
   clearOutputs();
   setBusy(false);
   progressManager.reset();
@@ -780,11 +833,7 @@ $('volumesBtn').onclick = () => {
 };
 $('privacyBtn').onclick = () => info.open('Privacy', $('privacyContent'));
 $('standaloneBtn').onclick = () => info.open('Standalone', $('standaloneContent'), { wide: true });
-if (!webgpu) {
-  const message = 'This browser does not support WebGPU. SynthSeg needs WebGPU; try Chrome, Edge, or Safari 26 on a desktop.';
-  runs.fail(message);
-  status(message, true);
-}
+void checkWebGpu();
 window.addEventListener('pagehide', () => {
   exampleControl.cancel();
   runs.cancel();

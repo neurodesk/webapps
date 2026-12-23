@@ -50,6 +50,32 @@ export const LANDMARK_IDS = Object.freeze(LANDMARK_DEFS.map((lm) => lm.id));
 
 export const SYNTHETIC_EXAMPLE_FILENAME = "synthetic-lateral-ceph-t1.png";
 
+// Calibrated anatomical starter coordinates on the shipped Aariz clinical
+// lateral cephalogram (1972×2201 px, 10 px/mm) matching true skeletal & dental structures.
+export const CLINICAL_AARIZ_LANDMARKS = Object.freeze({
+  S: Object.freeze({ x: 675, y: 845 }),
+  N: Object.freeze({ x: 1442, y: 768 }),
+  Po: Object.freeze({ x: 475, y: 1005 }),
+  Or: Object.freeze({ x: 1335, y: 1030 }),
+  Ba: Object.freeze({ x: 512, y: 1185 }),
+  Ar: Object.freeze({ x: 588, y: 1142 }),
+  ANS: Object.freeze({ x: 1522, y: 1316 }),
+  PNS: Object.freeze({ x: 1022, y: 1308 }),
+  A: Object.freeze({ x: 1492, y: 1378 }),
+  B: Object.freeze({ x: 1430, y: 1772 }),
+  Pg: Object.freeze({ x: 1458, y: 1928 }),
+  Gn: Object.freeze({ x: 1438, y: 1978 }),
+  Me: Object.freeze({ x: 1385, y: 1995 }),
+  Go: Object.freeze({ x: 700, y: 1782 }),
+  Co: Object.freeze({ x: 590, y: 1058 }),
+  U1E: Object.freeze({ x: 1536, y: 1622 }),
+  U1A: Object.freeze({ x: 1425, y: 1385 }),
+  L1E: Object.freeze({ x: 1502, y: 1588 }),
+  L1A: Object.freeze({ x: 1395, y: 1810 }),
+  OP1: Object.freeze({ x: 1135, y: 1572 }),
+  OP2: Object.freeze({ x: 1475, y: 1594 }),
+});
+
 // Proportional template coordinates normalized to [0, 1] for initializing arbitrary
 // lateral cephalograms (patient facing right) so all 21 landmarks sit inside bounds.
 const PROPORTIONAL_TEMPLATE = Object.freeze({

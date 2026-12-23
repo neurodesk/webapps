@@ -19,6 +19,7 @@ const RUST_RELEASES = Object.freeze({
     archiveLayout: 'single-top-dir',
     notices: ['LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md'],
     spec: {
+      archiveStem: 'greedy',
       run: 'register fixed.nii.gz moving.nii.gz results --method deformable',
       targets: {
         'linux-x64': { archive: 'tar.gz', executable: 'greedy-rs' },

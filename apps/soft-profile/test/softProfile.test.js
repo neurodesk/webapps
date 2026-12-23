@@ -14,6 +14,7 @@ import {
   uncalibrated,
 } from "@neurodesk/dental-core";
 import {
+  CLINICAL_AARIZ_LANDMARKS,
   PHANTOM_FILENAME,
   PHANTOM_PX_PER_MM,
   PHANTOM_SHA256,
@@ -396,4 +397,18 @@ test("resolveCalibration precedence: 2-point ruler > manual px/mm > DICOM > unca
 
   const none = resolveCalibration({});
   assert.equal(none.kind, "none");
+});
+
+test("calibrated Aariz clinical soft-profile landmarks sit anterior to bone and produce valid profile metrics", () => {
+  const lm = CLINICAL_AARIZ_LANDMARKS;
+  assert.ok(lm.Np.x > lm.N.x && lm.Bp.x > lm.B.x && lm.Pn.x > lm.Sn.x && lm.Ls.x > lm.Stms.x);
+
+  const cal = resolveCalibration({ pixelsPerMm: 10.0 });
+  const res = computeSoftProfileAnalysis(lm, cal);
+  assert.equal(res.facing, "right");
+  assert.equal(res.landmarkCount, 16);
+  assert.ok(res.byId.e_line_ls.value < 0 && res.byId.e_line_ls.value > -12);
+  assert.ok(res.byId.nasolabial_angle.value > 90 && res.byId.nasolabial_angle.value < 140);
+  assert.ok(res.byId.facial_convexity.value > 145 && res.byId.facial_convexity.value < 175);
+  assert.ok(Number.isFinite(res.byId.z_angle.value));
 });

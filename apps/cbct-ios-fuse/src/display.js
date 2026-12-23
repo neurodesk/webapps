@@ -4,44 +4,44 @@ function fmt(val, unit = '') {
 }
 
 export function renderFusionReport(container, result) {
+  const doc = container.ownerDocument;
   container.replaceChildren();
 
-  const wrap = document.createElement('div');
-  wrap.className = 'nd-report-content';
+  const stack = doc.createElement('div');
+  stack.className = 'nd-report-stack';
 
-  const heading = document.createElement('h3');
-  heading.textContent = 'CBCT-IOS Rigid Registration Report';
-  wrap.append(heading);
-
-  const note = document.createElement('p');
-  note.className = 'nd-help';
-  note.textContent = `Mode: ${result.options.effectiveMode} · CBCT isosurface: ${result.cbctIsoSummary.triangleCount.toLocaleString()} triangles @ ${result.cbctIsoSummary.thresholdHu} HU`;
-  wrap.append(note);
+  const lead = doc.createElement('p');
+  lead.className = 'nd-report-lead';
+  lead.textContent = `CBCT-IOS Rigid Registration · Mode: ${result.options.effectiveMode} · CBCT isosurface: ${result.cbctIsoSummary.triangleCount.toLocaleString()} triangles @ ${result.cbctIsoSummary.thresholdHu} HU`;
+  stack.append(lead);
 
   if (result.warnings.length > 0) {
-    const ul = document.createElement('ul');
-    ul.className = 'nd-warning-list';
     for (const w of result.warnings) {
-      const li = document.createElement('li');
-      li.textContent = w;
-      ul.append(li);
+      const warn = doc.createElement('p');
+      warn.className = 'nd-message warning';
+      warn.textContent = w;
+      stack.append(warn);
     }
-    wrap.append(ul);
   }
 
-  const table = document.createElement('table');
-  table.className = 'nd-table';
-  const thead = document.createElement('thead');
-  const hr = document.createElement('tr');
-  for (const h of ['Metric', 'Value']) {
-    const th = document.createElement('th');
+  const scroll = doc.createElement('div');
+  scroll.className = 'nd-table-scroll';
+  const table = doc.createElement('table');
+  table.className = 'nd-data-table';
+  const cap = doc.createElement('caption');
+  cap.textContent = 'CBCT-IOS Rigid Registration Summary';
+  const thead = doc.createElement('thead');
+  const hr = doc.createElement('tr');
+  ['Metric', 'Value'].forEach((h, index) => {
+    const th = doc.createElement('th');
+    th.scope = 'col';
+    if (index === 1) th.className = 'nd-numeric';
     th.textContent = h;
     hr.append(th);
-  }
+  });
   thead.append(hr);
-  table.append(thead);
 
-  const tbody = document.createElement('tbody');
+  const tbody = doc.createElement('tbody');
   const rows = [
     ['Paired fiducials', `${result.fiducials.pairedCount} pairs`],
     ['Initial fiducial RMS (FRE)', fmt(result.fiducials.initialFreMm, 'mm')],
@@ -54,15 +54,23 @@ export function renderFusionReport(container, result) {
     ['Translation magnitude', fmt(result.transform.translationNormMm, 'mm')],
   ];
   for (const [k, v] of rows) {
-    const tr = document.createElement('tr');
-    const td1 = document.createElement('td');
+    const tr = doc.createElement('tr');
+    const td1 = doc.createElement('td');
     td1.textContent = k;
-    const td2 = document.createElement('td');
+    const td2 = doc.createElement('td');
+    td2.className = 'nd-numeric';
     td2.textContent = v;
     tr.append(td1, td2);
     tbody.append(tr);
   }
-  table.append(tbody);
-  wrap.append(table);
-  container.append(wrap);
+  table.append(cap, thead, tbody);
+  scroll.append(table);
+  stack.append(scroll);
+
+  const notes = doc.createElement('p');
+  notes.className = 'nd-report-notes';
+  notes.textContent = 'Rigid Horn/ICP registration in CBCT RAS mm coordinates. Visually inspect the fused IOS contour overlay across axial, coronal, and sagittal planes. Research and educational tool only.';
+  stack.append(notes);
+
+  container.append(stack);
 }

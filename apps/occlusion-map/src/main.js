@@ -61,9 +61,9 @@ $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 
 const results = createResultList({
   element: $("resultList"),
-  onView: () => {
-    viewMode = "report";
-    toolbar.setActive("report");
+  onView: (stage) => {
+    viewMode = (stage === "heatmap" || stage === "mesh") ? "3d" : "report";
+    toolbar.setActive(viewMode);
     updateViewMode();
   },
   onDownload: (_stage, item) => downloadFile(item.file),

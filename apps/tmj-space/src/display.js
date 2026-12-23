@@ -5,7 +5,10 @@ function formatMm(val, decimals = 2) {
   return Number.isFinite(val) ? val.toFixed(decimals) : "—";
 }
 
-function formatNormStatus(status) {
+export function formatNormStatus(status, distanceMm) {
+  if (distanceMm !== undefined && !Number.isFinite(distanceMm)) {
+    return "Not detected";
+  }
   switch (status) {
     case "within-1sd":
       return "Within ±1 SD";
@@ -15,6 +18,8 @@ function formatNormStatus(status) {
       return "Above +2 SD";
     case "below-2sd":
       return "Below −2 SD";
+    case "unavailable":
+      return "Bite undocumented";
     default:
       return "Not detected";
   }
@@ -24,18 +29,19 @@ function makeTable(doc, caption, headers, rows, { numeric = [] } = {}) {
   const wrapper = doc.createElement("div");
   wrapper.className = "nd-table-scroll";
   const table = doc.createElement("table");
-  table.className = "nd-data-table";
+  table.className = "nd-data-table nd-wrap-words";
   const cap = doc.createElement("caption");
   cap.textContent = caption;
 
   const thead = doc.createElement("thead");
   const headRow = doc.createElement("tr");
-  for (const label of headers) {
+  headers.forEach((label, index) => {
     const th = doc.createElement("th");
     th.scope = "col";
+    if (numeric.includes(index)) th.className = "nd-numeric";
     th.textContent = label;
     headRow.append(th);
-  }
+  });
   thead.append(headRow);
 
   const tbody = doc.createElement("tbody");
@@ -146,7 +152,7 @@ export function renderTmjReport(container, analysis, inputName) {
           formatMm(sp.distanceMm),
           `${sp.normMeanMm.toFixed(1)} ± ${sp.normSdMm.toFixed(1)}`,
           zStr,
-          formatNormStatus(sp.status),
+          formatNormStatus(sp.status, sp.distanceMm),
           sp.source === "manual"
             ? "Manual pair"
             : sp.source === "zenith-tangent"

@@ -201,6 +201,107 @@ async function readMaskNiftiFile(file, label) {
   };
 }
 
+/**
+ * Pick the 0-based axial plane with the largest non-zero lesion change area.
+ * Breaks ties deterministically by closeness to the mid-slice (then lower index),
+ * and falls back to `Math.floor(nz / 2)` if the change map is completely empty.
+ */
+export function selectPeakChangeSlice(changeMap, dims) {
+  const [nx, ny, nz] = dims;
+  if (!Number.isInteger(nz) || nz <= 1) return 0;
+  const mid = Math.floor(nz / 2);
+  const plane = nx * ny;
+  if (!(plane > 0) || !changeMap || changeMap.length < plane * nz) return mid;
+  let bestSlice = mid;
+  let bestCount = 0;
+  for (let z = 0; z < nz; z += 1) {
+    const off = z * plane;
+    let count = 0;
+    for (let i = 0; i < plane; i += 1) {
+      if (changeMap[off + i] > 0) count += 1;
+    }
+    if (
+      count > bestCount ||
+      (count > 0 &&
+        count === bestCount &&
+        (Math.abs(z - mid) < Math.abs(bestSlice - mid) ||
+          (Math.abs(z - mid) === Math.abs(bestSlice - mid) && z < bestSlice)))
+    ) {
+      bestCount = count;
+      bestSlice = z;
+    }
+  }
+  return bestCount > 0 ? bestSlice : mid;
+}
+
+/**
+ * Normalize a 3D anatomical scalar volume into a 0–255 Uint8Array grayscale underlay
+ * using robust p2–p98 percentile windowing (over positive voxels for non-negative MRI
+ * volumes so skull-stripped air zeros do not crush brain contrast, or over all finite
+ * voxels when negative intensities are present). Handles constant, empty, and non-finite inputs.
+ */
+export function normalizeBackgroundToUint8(values) {
+  const n = values.length;
+  const out = new Uint8Array(n);
+  if (n === 0) return out;
+  let min = Infinity;
+  let max = -Infinity;
+  let hasNegative = false;
+  for (let i = 0; i < n; i += 1) {
+    const v = values[i];
+    if (!Number.isFinite(v)) continue;
+    if (v < min) min = v;
+    if (v > max) max = v;
+    if (v < 0) hasNegative = true;
+  }
+  if (!Number.isFinite(min) || !Number.isFinite(max) || max <= min) {
+    return out;
+  }
+  const usePositiveOnly = !hasNegative;
+  const stride = Math.max(1, Math.floor(n / 131072));
+  let sample = [];
+  for (let i = 0; i < n; i += stride) {
+    const v = values[i];
+    if (!Number.isFinite(v)) continue;
+    if (usePositiveOnly && v <= 0) continue;
+    sample.push(v);
+  }
+  if (usePositiveOnly && sample.length < 256 && stride > 1) {
+    sample = [];
+    for (let i = 0; i < n && sample.length < 65536; i += 1) {
+      const v = values[i];
+      if (Number.isFinite(v) && v > 0) sample.push(v);
+    }
+  }
+  let lo = min;
+  let hi = max;
+  if (sample.length >= 2) {
+    sample.sort((a, b) => a - b);
+    const quantile = (q) => {
+      const pos = (sample.length - 1) * q;
+      const idx = Math.floor(pos);
+      const next = Math.min(sample.length - 1, idx + 1);
+      return sample[idx] + (sample[next] - sample[idx]) * (pos - idx);
+    };
+    const pLo = quantile(0.02);
+    const pHi = quantile(0.98);
+    if (pHi > pLo) {
+      lo = pLo;
+      hi = pHi;
+    }
+  }
+  const span = hi - lo;
+  if (!(span > 0)) return out;
+  const invSpan = 255 / span;
+  for (let i = 0; i < n; i += 1) {
+    const v = values[i];
+    if (!Number.isFinite(v)) continue;
+    const scaled = Math.round((v - lo) * invSpan);
+    out[i] = scaled <= 0 ? 0 : scaled >= 255 ? 255 : scaled;
+  }
+  return out;
+}
+
 async function validateReferenceNifti(file, maskDims, maskAffine, expectedFrames) {
   const bytes = await decodeNiftiBuffer(await file.arrayBuffer(), { maxBytes: 512 * 1024 * 1024 });
   const raw = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -219,6 +320,16 @@ async function validateReferenceNifti(file, maskDims, maskAffine, expectedFrames
   if (neededBytes > raw.byteLength) {
     throw new Error(`Reference anatomy payload is truncated.`);
   }
+  const view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+  const useScale = Number.isFinite(hdr.sclSlope) && hdr.sclSlope !== 0;
+  const slope = useScale ? hdr.sclSlope : 1;
+  const inter = useScale && Number.isFinite(hdr.sclInter) ? hdr.sclInter : 0;
+  const frame0 = new Float32Array(nVol);
+  for (let i = 0; i < nVol; i += 1) {
+    const sample = view[type.method](dataOffset + i * type.bytes, hdr.littleEndian);
+    frame0[i] = (type.bigint ? Number(sample) : sample) * slope + inter;
+  }
+  const background = normalizeBackgroundToUint8(frame0);
   const notes = [];
   const tCheck = checkTransformAgreement(hdr, "Reference anatomy");
   if (tCheck.note) notes.push(tCheck.note);
@@ -227,7 +338,7 @@ async function validateReferenceNifti(file, maskDims, maskAffine, expectedFrames
       `4D reference anatomy has ${nt} frames while masks have ${expectedFrames} timepoints; spatial alignment verified on the common 3D grid.`
     );
   }
-  return notes;
+  return { notes, background };
 }
 
 function fmt(val, digits = 2) {
@@ -303,10 +414,12 @@ export async function analyze(inputs, params = {}, reportProgress) {
     : inputs?.reference
       ? [inputs.reference]
       : [];
+  let refBackground = null;
   if (refFiles.length > 0) {
     reportProgress?.(0.25, "Validating reference anatomy grid");
-    const refNotes = await validateReferenceNifti(refFiles[0], dims, affine, allFrames.length);
-    ioNotes.push(...refNotes);
+    const ref = await validateReferenceNifti(refFiles[0], dims, affine, allFrames.length);
+    ioNotes.push(...ref.notes);
+    refBackground = ref.background;
   }
 
   const timepointsRaw = String(params.timepoints ?? "").trim();
@@ -515,13 +628,20 @@ export async function analyze(inputs, params = {}, reportProgress) {
     version,
   };
 
+  const changeMapResult = imageResult(
+    "Longitudinal change map (1=Persistent, 2=Expanded, 3=Regressed)",
+    outGrid,
+    res.changeMap,
+    true
+  );
+  changeMapResult.preview = {
+    ...changeMapResult.preview,
+    initial: selectPeakChangeSlice(res.changeMap, dims),
+    labelPrefix: "Change map (1=Persistent, 2=Expanded, 3=Regressed)",
+    ...(refBackground ? { background: refBackground, overlayAlpha: 0.65 } : {}),
+  };
   const images = {
-    change_map: imageResult(
-      "Longitudinal change map (1=Persistent, 2=Expanded, 3=Regressed)",
-      outGrid,
-      res.changeMap,
-      true
-    ),
+    change_map: changeMapResult,
   };
 
   const allWarnings = [...ioNotes, ...res.warnings];

@@ -6,39 +6,44 @@ function fmt(v, unit = '') {
 export function renderSmileDesignReport(container, result) {
   container.replaceChildren();
   const wrap = document.createElement('div');
-  wrap.className = 'nd-report-content';
+  wrap.className = 'nd-report-stack';
 
+  const heading = document.createElement('div');
+  heading.className = 'nd-report-heading';
   const h3 = document.createElement('h3');
   h3.textContent = 'Frontal Smile Esthetics Report';
-  wrap.append(h3);
+  heading.append(h3);
+  wrap.append(heading);
 
   const sub = document.createElement('p');
-  sub.className = 'nd-help';
+  sub.className = 'nd-report-lead';
   sub.textContent = result.referencePlane
     ? `Reference: ${result.referencePlane} · ${result.placedCount} landmarks · ${result.calibrated ? `Calibrated ${result.mmPerPx} mm/px` : 'Uncalibrated (ratios & angles only)'}`
     : 'Not measured — place landmarks on the frontal smile photograph.';
   wrap.append(sub);
 
   if (result.warnings.length) {
-    const ul = document.createElement('ul');
-    ul.className = 'nd-warning-list';
-    for (const w of result.warnings) {
-      const li = document.createElement('li');
-      li.textContent = w;
-      ul.append(li);
-    }
-    wrap.append(ul);
+    const warn = document.createElement('div');
+    warn.className = 'nd-message warning';
+    warn.textContent = result.warnings.join(' ');
+    wrap.append(warn);
   }
 
+  const scroll = document.createElement('div');
+  scroll.className = 'nd-table-scroll';
   const table = document.createElement('table');
-  table.className = 'nd-table';
+  table.className = 'nd-data-table';
   const thead = document.createElement('thead');
   const hr = document.createElement('tr');
-  for (const h of ['Esthetic Parameter', 'Measured', 'Reference / Note']) {
+  const numericCols = new Set([1]);
+  const headers = ['Esthetic Parameter', 'Measured', 'Reference / Note'];
+  headers.forEach((h, idx) => {
     const th = document.createElement('th');
+    th.scope = 'col';
+    if (numericCols.has(idx)) th.className = 'nd-numeric';
     th.textContent = h;
     hr.append(th);
-  }
+  });
   thead.append(hr);
   table.append(thead);
 
@@ -76,14 +81,16 @@ export function renderSmileDesignReport(container, result) {
   ];
   for (const [k, v, ref] of rows) {
     const tr = document.createElement('tr');
-    for (const text of [k, v, ref]) {
+    [k, v, ref].forEach((text, idx) => {
       const td = document.createElement('td');
+      if (numericCols.has(idx)) td.className = 'nd-numeric';
       td.textContent = text;
       tr.append(td);
-    }
+    });
     tbody.append(tr);
   }
   table.append(tbody);
-  wrap.append(table);
+  scroll.append(table);
+  wrap.append(scroll);
   container.append(wrap);
 }

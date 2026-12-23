@@ -24,6 +24,8 @@ import {
   ESI_LAYER_URL,
   computeAzimuthElevation,
   rotateViews,
+  syncVolumesAndApplySettings,
+  withBatchedGlVolumeUpdate,
 } from '@/utils/NiiViewer.utils';
 
 describe('isAnyColorbarActive', () => {
@@ -417,6 +419,104 @@ describe('getSavedLayerSettings', () => {
     for (const layer of layers) {
       const saved = settingsFor(layer, { expanded: true, isEsiVolume: false });
       expect(cleanLayerSettings(saved)).toEqual(saved);
+    }
+  });
+});
+
+describe('syncVolumesAndApplySettings batching', () => {
+  it('coalesces loadVolumes, setColormap, and setOpacity into a single updateGLVolume call', async () => {
+    const updateSpy = vi.fn();
+    class FakeNiivue {
+      constructor() {
+        this.volumes = [];
+        this.opts = {};
+      }
+      async loadVolumes(list) {
+        for (const item of list) {
+          this.volumes.push({
+            id: item.name,
+            url: item.url,
+            global_min: 0,
+            global_max: 10,
+            robust_min: 1,
+            robust_max: 9,
+          });
+          this.updateGLVolume();
+        }
+      }
+      addColormap() {}
+      setColormap(id, cmap) {
+        const vol = this.volumes.find((v) => v.id === id);
+        if (vol) vol.colormap = cmap;
+        this.updateGLVolume();
+      }
+      setOpacity(index, opacity) {
+        this.volumes[index].opacity = opacity;
+        this.updateGLVolume();
+      }
+      updateGLVolume() {
+        updateSpy();
+      }
+    }
+    const nv = new FakeNiivue();
+    const layers = [
+      { url: 'blob:t1', name: 't1.nii.gz', kind: 'volume' },
+      { url: 'blob:wm', name: 'wm.nii.gz', kind: 'volume' },
+      { url: 'blob:atlas', name: 'atlas.nii.gz', kind: 'volume' },
+    ];
+    const settings = [
+      { visible: true, opacity: 1, colormap: 'gray', invert: false, showColorbar: false, cal_min: 0, cal_max: 1 },
+      { visible: true, opacity: 0.4, colormap: 'winter', invert: false, showColorbar: false, cal_min: 0, cal_max: 1 },
+      { visible: true, opacity: 0.7, colormap: 'randomised', invert: false, showColorbar: false, cal_min: 0, cal_max: 1 },
+    ];
+
+    await syncVolumesAndApplySettings(nv, layers, settings);
+
+    expect(updateSpy).toHaveBeenCalledTimes(1);
+    expect(Object.prototype.hasOwnProperty.call(nv, 'updateGLVolume')).toBe(false);
+    expect(nv.volumes[0].opacity).toBe(1);
+    expect(nv.volumes[1].opacity).toBe(0.4);
+    expect(nv.volumes[2].colormap).toBe('randomised-atlas.nii.gz');
+  });
+
+  it('restores updateGLVolume even when the batched callback throws', async () => {
+    const updateSpy = vi.fn();
+    const nv = { updateGLVolume: updateSpy };
+    await expect(
+      withBatchedGlVolumeUpdate(nv, async () => {
+        throw new Error('load failed');
+      })
+    ).rejects.toThrow('load failed');
+    expect(nv.updateGLVolume).toBe(updateSpy);
+    expect(updateSpy).not.toHaveBeenCalled();
+  });
+
+  it('releases the batching patch if an async load stalls past timeoutMs', async () => {
+    vi.useFakeTimers();
+    try {
+      const updateSpy = vi.fn();
+      const nv = { updateGLVolume: updateSpy };
+      let finishLoad;
+      const pending = withBatchedGlVolumeUpdate(
+        nv,
+        () =>
+          new Promise((resolve) => {
+            finishLoad = resolve;
+          }),
+        { timeoutMs: 500 }
+      );
+      nv.updateGLVolume();
+      expect(updateSpy).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(500);
+      expect(nv.updateGLVolume).toBe(updateSpy);
+      expect(updateSpy).toHaveBeenCalledTimes(1);
+
+      finishLoad();
+      await pending;
+      expect(updateSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
     }
   });
 });
