@@ -30,11 +30,16 @@ export function paceAdvice(w, pace, radar, signals, runs) {
       'Stretch the class',
       'At least 85% succeeded and half of pace replies ask for more. Change a boundary input and ask for a counterexample.',
     ];
+  if (n > 0 && n < 3)
+    return [
+      n === 1 ? '1 pace response' : '2 pace responses',
+      pace[0] ? 'Someone needs more time. Pause for a moment before moving on.' : 'Check in with the room before changing pace.',
+    ];
   return [
     'Keep the current pace',
     sample >= 3
       ? 'Ask one pair to justify their approach before continuing.'
-      : 'Wait for three responses before drawing a conclusion.',
+      : n ? 'Check for questions before moving on.' : 'No pace responses yet.',
   ];
 }
 

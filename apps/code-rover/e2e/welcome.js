@@ -129,7 +129,8 @@ test('Lecture 0 · the private desk closes a poll once and a paused welcome neve
     await student.click('#joinRoom');
     await expect(student.locator('#listen')).toContainText('Follow the lecturer');
     await page.click('#advancePlan');
-    await expect(page.locator('#revealPoll')).toBeVisible();
+    await expect(page.locator('#advancePlan')).toContainText('Close poll and reveal');
+    await expect(page.locator('#revealPoll')).toBeHidden();
     await page.evaluate(() => {
       document.getElementById('advancePlan').click();
       document.getElementById('revealPoll').click();

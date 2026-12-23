@@ -158,7 +158,8 @@ test('launch a weekly class and project only the current animation', async ({ pa
     await expect(display.locator('body')).toContainText('Mars campus', { timeout: 20000 });
     await expect(display.locator('[data-walk]')).toHaveCount(0);
     await p.click('#advancePlan');
-    await p.click('#revealPoll');
+    await expect(p.locator('#advancePlan')).toContainText('Close poll and reveal');
+    await p.click('#advancePlan');
     await expect(p.locator('#advancePlan')).toContainText('Step 3 /');
     await p.click('#advancePlan');
     await expect(p.locator('#advancePlan')).toContainText('Close check and show results');

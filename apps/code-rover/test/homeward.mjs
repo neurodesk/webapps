@@ -54,7 +54,7 @@ try {
   const opened = host.context().waitForEvent('page');
   await click(host, 'openDisplay');
   const display = await opened;
-  await host.locator('#voyageControl summary').filter({ hasText: 'Voyage activities' }).click();
+  await host.locator('#activityLaunchers summary').filter({ hasText: 'Voyage activities' }).click();
   await launch('council', 'Crew decision');
   assert.equal(
     await host.evaluate(
@@ -142,7 +142,7 @@ try {
   await click(b, 'submitPuzzle');
   await see(host, 'privateVoyage', 'SECOND_SAMPLE');
   await expect(host.locator('#publishPuzzle1')).toBeFocused();
-  await accessible(host, '#privateVoyage, #voyageStage, #voyageControl');
+  await accessible(host, '#privateVoyage, #voyageStage, #voyageControl, #activityLaunchers');
   await accessible(a, '#voyageStage, #voyageControl');
   await expect(host.locator('#savePuzzle2')).toHaveCount(0);
   await click(host,'savePuzzle1');
@@ -159,7 +159,8 @@ try {
   await see(b, 'voyageStage', 'SOLUTION_SAMPLE');
   for (const p of people) await click(p, 'ratePuzzle4');
   await see(host, 'voyageStage', '4.0 / 5');
-  await host.locator('#privateVoyage summary').filter({hasText:'PENDING_SAMPLE'}).click();
+  await host.click('[aria-controls="deskTools"]');
+  await host.locator('#voyageTools summary').filter({hasText:'PENDING_SAMPLE'}).click();
   await click(host,'playBank0');
   await expect(b.locator('#cast0')).toBeVisible({timeout:12000});
   await expect(b.locator('#voyageStage')).not.toContainText('SOLUTION_SAMPLE');

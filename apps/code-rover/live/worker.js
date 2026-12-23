@@ -313,6 +313,7 @@ export class Classroom {
         const connected = clients.map(([, a]) => a);
         const help = support(this.room, auth.dashboard ? seats : [], connected);
         report.host.explainCount = report.stage.explainCount = help.signals;
+        report.host.pace = report.stage.pace = paceTotals(connected, round);
         // The lecturer can handle questions without fetching the full roster.
         report.stage.pending = pendingQuestions(this.room);
         report.host.mutedQuestions = report.stage.mutedQuestions =
@@ -327,7 +328,6 @@ export class Classroom {
           report.host.puzzles=this.room.puzzles||[];
           report.host.insight=voyage.insight;
           report.host.support = help;
-          report.host.pace = paceTotals(clients.map(([, a]) => a), round);
           Object.assign(report.host, privateLesson(this.room, seats, responses));
         }
         send(ws, auth.dashboard ? report.host : report.stage);

@@ -77,11 +77,12 @@ test('Lecturer map · prior teaching evidence stays private, approved recovery a
     await projector.getByRole('button', { name: 'Hide QR code' }).click();
     await expect(projector.locator('#joinPanel')).toBeHidden();
     await p.click('#deskLabel');
-    await p.locator('#lessonPulse summary').filter({ hasText: 'Misconception map' }).click();
+    await p.click('[aria-controls="deskReports"]');
+    await p.locator('#lessonReports summary').filter({ hasText: 'Misconception map' }).click();
     await p.click('#signalWeek8');
     await expect(p.locator('#signalWeek8')).toContainText('2/8');
     await expect(p.locator('#codeAlong')).toHaveCount(0);
-    const map = p.locator('#lessonPulse details').filter({ has: p.locator('#signalWeek8') });
+    const map = p.locator('#lessonReports details').filter({ has: p.locator('#signalWeek8') });
     const code = await map.locator('pre').textContent();
     expect(code).toContain('import numpy as np');
     await p.click('#recoverDemo');
@@ -95,6 +96,7 @@ test('Lecturer map · prior teaching evidence stays private, approved recovery a
     await expect(
       projector.locator('#lessonPulse,#saveImprovement,#signalWeek8,#quickExplain,#packguide'),
     ).toHaveCount(0);
+    await p.click('[aria-controls="deskTools"]');
     await p.locator('summary').filter({ hasText: 'Venue checklist' }).click();
     const output = await download(p, '#saveImprovement');
     expect(output).toContain('Teaching review');

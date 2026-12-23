@@ -410,7 +410,7 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
   document.addEventListener('keydown', event => {
     if (!state?.host || layer || $('live').hidden || $('arena').inert) return;
     if (event.target === document.body || surface.contains(event.target) ||
-        ['presentFigure', 'presentNext', 'advancePlan'].includes(event.target.id)) slideKeys(event, move);
+        ['presentNext', 'advancePlan', 'classFigureNext', 'classFigureBack'].includes(event.target.id)) slideKeys(event, move);
   });
   let displayReady = false;
   const device = classroomCheck(signal => {
@@ -497,7 +497,9 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
     if (layer?.querySelector('.nd-class-feedback')) feedback.mount();
     else feedback.privateScreen(false);
     clearInterval(timer);
-    clearTimeout(readyTimer);projectorNote.textContent='';
+    clearTimeout(readyTimer);
+    projectorNote.textContent = '';
+    projectorNote.classList.remove('nd-sr-only');
     channel?.postMessage(null);
     channel?.close();
     channel = null;
@@ -512,6 +514,7 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
     }
     displayReady = false;
     if ($('closeDisplay')) $('closeDisplay').hidden = true;
+    if ($('openDisplay')) $('closeDisplay').before($('openDisplay'));
   }
   function display(mode) {
     revoke();
@@ -533,8 +536,10 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
       } else if (data === 'ready') {
         if (!layer && !displayReady) feedback.privateScreen(true);
         displayReady = true;
+        if (!layer && $('openDisplay')) $('roomTools').append($('openDisplay'));
         clearTimeout(readyTimer);
         projectorNote.textContent = 'Projector connected';
+        projectorNote.classList.add('nd-sr-only');
         publish();
         clicker?.refresh();
         syncReplay();
@@ -548,7 +553,7 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
         if (returnHere) {
           $('desk').open = true;
           $('showSlides')?.focus({ preventScroll: true });
-          $('hostLiveBar').scrollIntoView({ block: 'start' });
+          $('arena').scrollIntoView({ block: 'start' });
         }
       });
       feedback.mount(layer);
@@ -591,7 +596,7 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
       // A cached projector can signal readiness before room creation finishes.
       if (displayReady) feedback.privateScreen(true);
     }
-    const close = action('closeDisplay', 'Stop projection', revoke);
+    const close = action('closeDisplay', 'Stop projector', revoke);
     close.hidden = !channel;
     const buttons = group(...slides.map(([part, name]) => action('slide-' + part, name, () => present(part))));
     const select = node('select');
@@ -600,10 +605,12 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
     for (const w of contests) select.add(new Option('Week ' + w + ' · ' + fieldwork[w - 1].title, w));
     buttons.append(select, action('openField', 'Start optimisation challenge', () => present('field', Number(select.value))));
     buttons.id = 'slideControls';
-    $('presentationActions').replaceChildren(action('showSlides', 'Present in this tab', () => display('here')),
+    $('presentationActions').replaceChildren(action('showSlides', 'Present here', () => display('here')),
       action('openDisplay', 'Open projector window', () => display(controls() ? 'window' : undefined)), close);
-    $('teaching').replaceChildren(projectorNote,device.panel,
-      buttons, note('Slides use Round mission below. During scored rounds the projector follows the vote and coding task.'));
+    if (displayReady && !layer) $('roomTools').append($('openDisplay'));
+    $('hostLiveBar').append(projectorNote);
+    $('teaching').replaceChildren(device.panel, buttons,
+      note('Activities use the week selected under Round mission.'));
   }
   function buildStudent() {
     const input = node('textarea', '', 'rover-notes');
@@ -685,7 +692,9 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
       slideKey = key;
       const area = $('currentSlide');
       const diagram = active && hasBoard(s.segment);
-      const focus = area.contains(document.activeElement) && document.activeElement.id;
+      const frames = $('frameCommands');
+      const focus = frames.contains(document.activeElement) && document.activeElement.id;
+      frames.replaceChildren();
       area.setAttribute('aria-live', active && !s.host ? 'polite' : 'off');
       if (listen) {
         area.replaceChildren(studentNotice(s.segment, s.me, practice));
@@ -699,10 +708,10 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
       }
       if (diagram && s.host) {
         const { id: step, frame: from } = s.segment;
-        // All three entry points share these controls. Ignore repeat presses
+        // All entry points share these controls. Ignore repeat presses
         // until the new frame arrives, with a bounded retry for lost messages.
         let retryAt = 0;
-        area.append(boardControls(s.segment, 'classFigure', (to) => {
+        frames.append(boardControls(s.segment, 'classFigure', (to) => {
           if (performance.now() < retryAt || !state?.host || state.hold ||
               state.segment?.id !== step || state.segment.frame !== from) return;
           if (send({ type: 'illustrate', step, from, to, pauseId: state.pauseId || 0 }))
@@ -710,7 +719,9 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
         }));
         if (focus === 'classFigureNext' || focus === 'classFigureBack') {
           const button = $(focus);
-          (button.disabled ? area.querySelector('button:enabled') : button)?.focus({ preventScroll: true });
+          const next = $('advancePlan');
+          const fallback = next && !next.hidden && !next.disabled ? next : frames.querySelector('button:enabled');
+          (button.disabled ? fallback : button)?.focus({ preventScroll: true });
         }
       }
       if (s.host && active && !s.segment.results && prompts(s.segment).length) {
@@ -793,6 +804,8 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
     paired = false;
     returnHere = false;
     $('presentationActions').replaceChildren();
+    $('frameCommands').replaceChildren();
+    projectorNote.remove();
     feedback.clear();
     $('readSlides').checked = false;
     state = room = slideKey = wallKey = deskKey = pendingQuestion = null;

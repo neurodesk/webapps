@@ -334,7 +334,7 @@ export function worldControls(e, parent) {
   if (e.kind === 'designStorm') {
     if (e.stage) return { payload: () => ({}) };
     parent.append(
-      note('Open the private lecturer desk to approve designs, or continue with two stock scenarios.'),
+      note('Approve designs in Lecturer desk → Live, or continue with two stock scenarios.'),
     );
     const panel = box(node('strong', 'Storm proposals · select up to four for the vote'));
     const picks = new Map();

@@ -101,7 +101,8 @@ test('present an earlier saved lecture, collect a private ballot and send a Pyth
     await expect(student.locator('#currentSlide')).toContainText('Vote recorded · B');
     await expect(display.locator('body')).toContainText('Cooling');
     await expect(display.locator('body')).not.toContainText('votes');
-    await p.click('#revealPoll');
+    await expect(p.locator('#advancePlan')).toContainText('Close poll and reveal');
+    await p.click('#advancePlan');
     await expect(display.locator('body')).toContainText('Poll closed · 1 vote');
     await expect(display.locator('progress').nth(1)).toHaveAttribute('value', '1');
     await expect(student.locator('#currentSlide')).toContainText('Your vote');

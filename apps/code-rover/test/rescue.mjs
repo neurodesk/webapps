@@ -146,6 +146,7 @@ try {
   await click(host, 'deskLabel');
   await see(host, 'historyTable', 'Lecturer mission');
   const csvDownload = host.waitForEvent('download');
+  await host.click('[aria-controls="deskReports"]');
   await click(host, 'saveClass');
   const text = readFileSync(await (await csvDownload).path(), 'utf8');
   assert.ok(text.includes('Lecturer mission,3,1,2,2'));

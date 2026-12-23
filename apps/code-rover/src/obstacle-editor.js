@@ -57,7 +57,7 @@ export function courseEditor() {
 export function selectCircuit(workspace) {
   let choice = -1;
   const message = note(
-    'Open the private desk to choose a student course before ending the first heat. The default course is ready.',
+    'In Lecturer desk → Live, choose a student course before ending the first heat. The default course is ready.',
   );
   workspace.append(message);
   return {
@@ -70,7 +70,7 @@ export function selectCircuit(workspace) {
         );
         message.textContent =
           choice < 0
-            ? 'Standard course selected. Review offers in the private desk.'
+            ? 'Standard course selected. Review offers in Lecturer desk → Live.'
             : 'Course ' + (choice + 1) + ' selected. Closing this heat approves it for both remaining heats.';
       };
       const choices = [[-1, 'Standard course'], ...offers.map((_, i) => [i, 'Course ' + (i + 1)])];

@@ -192,7 +192,7 @@ export function recorder() {
     ),
   );
   panel.hidden = true;
-  $('campaignDesk').before(panel);
+  $('deskTools').append(panel);
   function sync() {
     const label = active ? 'Recording' : 'Paused';
     toggle.textContent = active ? 'Pause recording' : frames.length ? 'Resume recording' : 'Start recording';

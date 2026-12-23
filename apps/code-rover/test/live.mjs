@@ -38,7 +38,9 @@ try {
   await seen(host, 'classCode', 'Room ');
   const room = (await host.locator('#classCode').innerText()).split(' ')[1];
   assert.match(room, /^[A-Z2-9]{8}$/);
+  await click(host, 'showQr');
   await click(host, 'copyInvite');
+  await click(host, 'showQr');
   const keyDownload = host.waitForEvent('download');
   await click(host, 'saveKey');
   const key = await keyDownload;
@@ -87,6 +89,7 @@ try {
   await seen(b, 'myRank', '0 pts');
   await click(b, 'raiseHand');
   await click(host, 'deskLabel');
+  await host.click('[aria-controls="deskStudents"]');
   await seen(host, 'deskHands', '1 asking');
   await click(host, 'showHelp');
   await seen(host, 'roster', 'Comet');
@@ -134,6 +137,7 @@ try {
   await seen(b, 'roundLabel', 'Round results');
   await click(host, 'deskLabel');
   const download = host.waitForEvent('download');
+  await host.click('[aria-controls="deskReports"]');
   await click(host, 'saveClass');
   const file = await download;
   const csv = readFileSync(await file.path(), 'utf8');

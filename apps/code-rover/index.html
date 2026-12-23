@@ -401,13 +401,13 @@
                 <div class="rover-meta">Joining shares a rover name, votes, predictions, check results, finish answers and help requests with the service. Your lecturer sees progress by rover. The class sees totals and leading scores. Only the optional paired editor transmits code to a partner. Staff review questions before publication. Rooms expire in three hours.</div>
               </details>
             </div>
-            <div id="arena" class="rover-stack" hidden>
-              <div class="rover-header">
+            <div id="arena" class="rover-stack nd-live-room" hidden>
+              <div class="rover-header nd-room-header">
                 <div class="rover-choices">
                   <strong class="rover-title" id="classCode"></strong>
-                  <button id="copyInvite" class="nd-btn nd-btn-secondary">Copy join link</button>
-                  <button id="showQr" class="nd-btn nd-btn-secondary" aria-expanded="false" aria-controls="joinPanel">Show QR</button>
+                  <button id="showQr" class="nd-btn nd-btn-secondary" aria-expanded="false" aria-controls="joinPanel">Invite students</button>
                 </div>
+                <div class="rover-choices" id="presentationActions"></div>
                 <button id="leaveRoom" class="nd-btn nd-btn-secondary">Leave class</button>
               </div>
               <input id="inviteText" readonly aria-label="Join link" hidden />
@@ -418,6 +418,7 @@
                   <span id="qrHint"></span>
                   <strong id="qrCode" class="nd-qr-code"></strong>
                   <span id="qrOnline"></span>
+                  <button id="copyInvite" class="nd-btn nd-btn-secondary">Copy join link</button>
                 </div>
               </section>
               <div class="rover-choices" id="endPrompt" hidden>
@@ -425,21 +426,21 @@
                 <button id="endClass" class="nd-btn nd-btn-danger">End for everyone</button>
                 <button id="keepClass" class="nd-btn nd-btn-secondary">Keep open</button>
               </div>
-              <div id="hostLiveBar" class="rover-stack" hidden>
-                <div class="rover-choices" id="presentationActions"></div>
+              <div id="hostLiveBar" class="nd-teaching-controls" hidden>
+                <div id="frameCommands"></div>
+                <div id="stepActions" class="nd-lecture-step"></div>
               </div>
               <div id="focusTask" class="rover-cell rover-block" hidden>
                 <strong id="focusAim" role="status"></strong>
                 <button id="jumpTask" type="button" class="nd-btn nd-btn-secondary">Go to activity</button>
               </div>
               <div class="nd-stat-grid" id="classStats"></div>
-              <div class="rover-stack nd-report-form" id="teaching"></div>
-              <div class="rover-stack nd-report-form" id="campaignControl"></div>
+              <div class="nd-lecture-page">
+                <div class="rover-stack" id="currentSlide"></div>
+              </div>
               <div class="rover-stack nd-report-form" id="campaignStage"></div>
               <div class="rover-stack nd-report-form" id="voyageControl"></div>
               <div class="rover-stack nd-report-form" id="voyageStage"></div>
-              <div class="rover-stack" id="currentSlide"></div>
-              <div id="sessionTools" class="rover-stack nd-report-form"></div>
               <div id="semesterBoard" class="rover-bar" hidden></div>
               <div id="classPlanet" class="rover-stack"></div>
               <div id="askSupport" class="rover-stack nd-report-form"></div>
@@ -461,16 +462,25 @@
                   <div class="rover-stack">
                     <div id="paceButtons" class="rover-choices" role="group" aria-label="How is the pace?"></div>
                     <span class="rover-meta" id="paceNote" role="status"></span>
-                    <span class="rover-meta">Your lecturer sees totals once three people respond. In small groups, a change in totals can give away a choice. Tap again to withdraw. Choices reset on a new round or disconnection.</span>
+                    <span class="rover-meta">The lecturer sees totals from the first reply. In a small class your choice may be clear. Tap again to withdraw. A new round or disconnect clears your choice.</span>
                   </div>
                 </details>
               </div>
-              <div class="rover-choices" id="roomTools" hidden>
-                <button class="nd-btn nd-btn-secondary" id="joinLock">Lock joining</button>
-                <button class="nd-btn nd-btn-secondary" id="saveKey">Save lecturer key</button>
-                <span class="rover-meta">Keep the key private. It restores control if you lose this tab.</span>
-              </div>
-              <div class="rover-grid" id="roundGrid">
+              <details id="otherActivities" class="nd-sidebar-section" hidden>
+                <summary class="nd-section-title">Activities and room settings</summary>
+                <div class="rover-stack nd-section-content nd-report-form">
+                  <div id="roomTools" class="rover-choices" hidden>
+                    <button class="nd-btn nd-btn-secondary" id="joinLock">Lock joining</button>
+                    <button class="nd-btn nd-btn-secondary" id="saveKey">Save lecturer key</button>
+                    <span class="rover-meta">Keep the key private. It restores control if you lose this tab.</span>
+                  </div>
+                  <div id="teaching" class="rover-stack"></div>
+                  <div id="campaignControl" class="rover-stack"></div>
+                  <div id="activityLaunchers" class="rover-stack"></div>
+                  <div id="sessionTools" class="rover-stack"></div>
+                </div>
+              </details>
+              <div class="rover-grid nd-round-layout" id="roundGrid">
                 <div class="rover-stack">
                   <section class="rover-cell" id="roundPanel">
                     <div class="rover-bar">
@@ -526,7 +536,7 @@
                     <div role="status" id="finishResult"></div>
                   </form>
                 </div>
-                <section class="rover-cell">
+                <section class="rover-cell" id="roundScores" hidden>
                   <div class="rover-bar"><strong id="leaderTitle">Live leaderboard</strong><span id="leaderNote">Top 10</span></div>
                   <canvas id="classRover" class="nd-plot-canvas rover-panorama" role="img" aria-label="Class progress towards the flag"></canvas>
                   <div id="bossPanel" class="rover-block" hidden>
@@ -551,42 +561,58 @@
                 </div>
               </details>
               <details class="nd-sidebar-section" id="desk" hidden>
-                <summary class="nd-section-title" id="deskLabel">Lecturer dashboard · Open on a private screen</summary>
+                <summary class="nd-section-title" id="deskLabel">Lecturer desk · Private</summary>
                 <div class="rover-stack nd-report-form">
-                  <div id="touchSurface" class="rover-stack"></div>
-                  <div class="rover-stack" id="privateLesson"></div>
-                  <div id="deskTally" class="rover-choices"></div>
-                  <div class="rover-cell rover-block">
-                    <strong>Class pace · Group totals</strong>
-                    <span class="rover-meta">Keep this panel private. Changes in small groups can reveal a choice.</span>
-                    <div class="rover-routes" id="paceTotals"></div>
-                    <div id="paceCoach" class="rover-reward" role="status"></div>
+                  <div id="deskViews" class="nd-desk-views" role="group" aria-label="Lecturer desk">
+                    <button type="button" class="nd-btn nd-btn-secondary" aria-controls="deskLive" aria-pressed="true">Live</button>
+                    <button type="button" class="nd-btn nd-btn-secondary" aria-controls="deskStudents" aria-pressed="false">Students</button>
+                    <button type="button" class="nd-btn nd-btn-secondary" aria-controls="deskReports" aria-pressed="false">Reports</button>
+                    <button type="button" class="nd-btn nd-btn-secondary" aria-controls="deskTools" aria-pressed="false">Tools</button>
                   </div>
-                  <div id="conceptMap" class="rover-stack"></div>
-                  <strong id="deskHands"></strong>
-                  <div id="campaignDesk" class="rover-stack nd-report-form"></div>
-                  <div id="privateVoyage" class="rover-stack nd-report-form"></div>
-                  <div id="supportDesk" class="rover-stack nd-report-form"></div>
-                  <div class="rover-header">
-                    <label class="nd-check"><input type="checkbox" id="showHelp" /> Only students asking for help</label>
-                    <button id="saveClass" class="nd-btn nd-btn-secondary">Download progress CSV</button>
+                  <div id="deskLive" class="rover-stack nd-desk-live">
+                    <span id="deskStart" hidden>Choose a lesson, activity or vote under Activities and room settings.</span>
+                    <div id="touchSurface" class="rover-stack"></div>
+                    <div id="branchSlot"></div>
+                    <div class="rover-stack" id="privateLesson"></div>
+                    <div id="deskTally" class="rover-choices"></div>
+                    <div id="campaignDesk" class="rover-stack nd-report-form"></div>
+                    <div id="privateVoyage" class="rover-stack nd-report-form"></div>
                   </div>
-                  <div id="misses" class="rover-stack"></div>
-                  <div class="rover-header">
-                    <div class="nd-field">
-                      <label for="findRover">Find a rover</label>
-                      <input type="search" id="findRover" placeholder="Name or number" maxlength="24" autocomplete="off" />
+                  <div id="deskStudents" class="rover-stack" hidden>
+                    <div id="deskAttendance"></div>
+                    <strong id="deskHands"></strong>
+                    <div id="supportDesk" class="rover-stack nd-report-form"></div>
+                    <div class="rover-header">
+                      <label class="nd-check"><input type="checkbox" id="showHelp" /> Only students asking for help</label>
                     </div>
-                    <div class="rover-choices" id="pageOptions">
-                      <button class="nd-btn nd-btn-secondary" id="earlierRovers">Previous</button>
-                      <span class="rover-meta" id="rosterPage"></span>
-                      <button class="nd-btn nd-btn-secondary" id="laterRovers">Next</button>
+                    <div id="misses" class="rover-stack"></div>
+                    <div class="rover-header">
+                      <div class="nd-field">
+                        <label for="findRover">Find a rover</label>
+                        <input type="search" id="findRover" placeholder="Name or number" maxlength="24" autocomplete="off" />
+                      </div>
+                      <div class="rover-choices" id="pageOptions">
+                        <button class="nd-btn nd-btn-secondary" id="earlierRovers">Previous</button>
+                        <span class="rover-meta" id="rosterPage"></span>
+                        <button class="nd-btn nd-btn-secondary" id="laterRovers">Next</button>
+                      </div>
                     </div>
+                    <div class="nd-table-scroll" id="roster"></div>
                   </div>
-                  <div class="nd-table-scroll" id="roster"></div>
-                  <strong>Round history</strong>
-                  <div class="nd-table-scroll" id="historyTable"></div>
-                  <div class="rover-meta">Check results come from student browsers. Use for practice only. Close this panel before projecting.</div>
+                  <div id="deskReports" class="rover-stack" hidden>
+                    <div id="lessonReports" class="rover-stack"></div>
+                    <div id="conceptMap" class="rover-stack"></div>
+                    <div class="rover-header">
+                      <strong>Round history</strong>
+                      <button class="nd-btn nd-btn-secondary" id="saveClass">Download progress CSV</button>
+                    </div>
+                    <div class="nd-table-scroll" id="historyTable"></div>
+                    <div class="rover-meta">Check results come from student browsers. Use for practice only.</div>
+                  </div>
+                  <div id="deskTools" class="rover-stack" hidden>
+                    <div id="teachingAids" class="rover-stack"></div>
+                    <div id="voyageTools" class="rover-stack"></div>
+                  </div>
                 </div>
               </details>
               <div class="rover-meta" id="roomExpiry"></div>
@@ -728,7 +754,7 @@
       <p>Code Rover runs Python in this browser. Solo work stays on this device. Weekly code, notes, practice progress and awards are saved on this browser unless you switch off saving. Clear your work before leaving a shared computer.</p>
       <p>Academy stores local plots, private notes, contracts, exam drafts and medals with your practice progress. Jupyter exports can include your own code, lecture choices and mistake history. Review them before sharing. Live engineering challenges send numbers and module choices. The lecturer can save aggregate module strengths across classes. Student designs send operations and numbers with your permission for review. A lecturer can publish the selected design to the room.</p>
       <p>Shared Mars sends numerical rover commands. Buildings and explored tiles stay in the lecturer’s semester record. Crew results can reveal individual outcomes in small groups. Practice papers stay in this tab until you record marks or discard them. Trace-pad ink is temporary.</p>
-      <p>Live rooms share an assigned rover name, votes, check results, finish answers and help requests with the room service. Lecturers can download progress by rover name. Classmates see totals and leading individual or crew scores. The service keeps your latest vote with your temporary seat during a class poll and its result. Closed polls and checks show totals even for one reply. In a small group this can reveal your choice. Optional pace choices are held on the current connection. Pace totals need three replies and stay out of exports. Rooms close after three hours or when the host ends them. The tab keeps a room key for reconnection.</p>
+      <p>Live rooms share an assigned rover name, votes, check results, finish answers and help requests with the room service. Lecturers can download progress by rover name. Classmates see totals and leading individual or crew scores. The service keeps your latest vote with your temporary seat during a class poll and its result. Closed polls and checks show totals even for one reply. In a small group this can reveal your choice. Optional pace choices are held on the current connection. Only the lecturer receives pace totals, starting with one reply. In a small group your choice may be clear. Pace stays out of exports. Rooms close after three hours or when the host ends them. The tab keeps a room key for reconnection.</p>
       <p>Solo drafts, replays and practice exam answers stay in the browser. A progress backup includes code and notes. With saving enabled, unfinished exams use this tab’s session storage until hand-in. The offline download stores course files on this device.</p>
       <p>Pairing sends the separate shared draft through the service to your chosen partner. Only run trusted code. Pair roles are kept for reconnection. Questions go to the lecturer before publication without the author’s name. Check-ins, exit responses and upvotes are linked to temporary seats. Avoid personal details.</p>
       <p>Starting a lecturer mission shares the prompt, starter formula, checks, vote and finish keys with the service. The private solution stays in the lecturer tab and any downloaded mission file. Keep that file private.</p>

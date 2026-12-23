@@ -268,7 +268,8 @@ export function classroomTools({ hosted, warmed, project,openPractice,player,awa
       const decision=decisionPanel(options,state,id=>{
         if(before===plan&&cursor===position&&step===(state.segment?.id||0)&&options.includes(id)&&!state.hold)advance({jump:index,chosen:id});
       });
-      resources.prepend(decision);
+      $('deskViews').firstElementChild.click();
+      $('branchSlot').replaceChildren(decision);
       decision.querySelector('button').focus();
       return;
     }
@@ -336,11 +337,14 @@ export function classroomTools({ hosted, warmed, project,openPractice,player,awa
       $('desk').open = true;
     } else if(launchWeek){
       const pack=kits(launchWeek,'live-');
-      resources.append(pack,note('Share only the slides. This pack stays on your private dashboard.'));
+      resources.append(pack);
       $('desk').open=true;
     }
-    $('supportDesk').before(resources,twin.panel);
-    $('sessionTools').replaceChildren(group(previous, next, restart),guide.clockPanel,pilot.panel, gamesBox);
+    $('stepActions').replaceChildren(guide.clockPanel, previous, next);
+    $('sessionTools').replaceChildren(restart, gamesBox);
+    $('deskAttendance').replaceChildren(guide.metrics);
+    $('lessonReports').replaceChildren(...guide.reports, twin.panel);
+    $('teachingAids').replaceChildren(guide.coaching, resources, pilot.panel);
   }
   function planUpdate(s) {
     // On room end the last slide is marked off but retains its week. A pause
@@ -376,7 +380,16 @@ export function classroomTools({ hosted, warmed, project,openPractice,player,awa
     previous.disabled = !intro?.back;
     const next = $('advancePlan');
     next.hidden = !plan || (cursor >= plan.steps.length && !closeCheck) || !playable;
-    next.disabled = busy;
+    next.disabled = busy || !!state.hold;
+    $('frameCommands').inert = !!state.hold || busy;
+    const frame = $('classFigureNext');
+    const moreFrames = frame && !frame.disabled;
+    frame?.classList.toggle('is-next', moreFrames);
+    next.classList.toggle('is-next', !moreFrames);
+    // A check opened manually can interrupt an unrelated plan. Keep its own
+    // reveal control unless the plan button actually closes this check.
+    if ($('revealCheck')) $('revealCheck').hidden = !next.hidden && closeCheck;
+    if ($('revealPoll')) $('revealPoll').hidden = !next.hidden;
     if (!next.hidden)
       next.textContent = closeCheck ? 'Close check and show results' : state.segment?.part==='opinion'?'Close poll and reveal':
         'Step ' + (cursor + 1) + ' / ' + plan.steps.length + ' · ' + stepTitle(plan, cursor, label) + ' →';
@@ -489,7 +502,8 @@ export function classroomTools({ hosted, warmed, project,openPractice,player,awa
           if(!e?.closed||e.id!==s.campaign.id||!state.host||state.hold||waiting)return;
           campaign.launch('demo',e.week,undefined,{page:code});
         });
-        $('touchSurface').replaceChildren(touch.commands,guide.desk,touch.pad);
+        $('touchSurface').replaceChildren(guide.desk, touch.commands);
+        $('teachingAids').append(touch.shortcuts, touch.pad);
         const prior = book.prior(s.expires);
         if (!s.season && prior.some(Boolean))
           send({ type: 'carry', goal: book.goal(), prior, cups: book.cups(s.expires) });
@@ -513,10 +527,13 @@ export function classroomTools({ hosted, warmed, project,openPractice,player,awa
               plan = snapshot ? { week,...readTerm(JSON.stringify({schema:1,goal:5,records:{},plans:{[week]:snapshot}})).plans[week] } : book.plan(week);
               cursor = step;
               if(Array.isArray(used))guided=new Set(used.filter(k=>typeof k==='string'));
+              $('desk').open = true;
+              resources.replaceChildren(kits(week, 'live-'));
             }
           } catch {
             /* offer a fresh plan */
           }
+        $('otherActivities').open = !plan;
       } else student();
     }
     if (s.host) {
@@ -589,6 +606,8 @@ export function classroomTools({ hosted, warmed, project,openPractice,player,awa
     voyage.clear();
     campaign.clear();
     $('touchSurface').replaceChildren();
+    for (const id of ['stepActions', 'branchSlot', 'teachingAids', 'lessonReports', 'deskAttendance'])
+      $(id).replaceChildren();
     touch=null;
     clearTimeout(unlock);
     endFlight();

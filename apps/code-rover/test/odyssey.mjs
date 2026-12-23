@@ -16,7 +16,9 @@ export async function verifyOdyssey({
   select,
   frames,
 }) {
+  await host.click('[aria-controls="deskReports"]');
   await expect(host.locator('#classTwin canvas')).toBeVisible();
+  await host.click('[aria-controls="deskLive"]');
   await select(host, 'campaignGame', 'football');
   await click(host, 'launchCampaign');
   await see(host, 'cupNotice', 'Choose a tutorial');

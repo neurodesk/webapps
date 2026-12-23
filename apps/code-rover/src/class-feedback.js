@@ -1,5 +1,36 @@
 import { $, action, box, group, node, note, status } from './study-tools.js';
 
+export const paceLabels = ['Slow down', 'Following along', 'Ready for more'];
+
+function paceMeter() {
+  const panel = node('div', '', 'nd-class-pace');
+  panel.id = 'paceTotals';
+  panel.setAttribute('role', 'group');
+  panel.setAttribute('aria-label', 'Class pace');
+  const choices = paceLabels.map(label => {
+    const count = node('strong');
+    const bar = node('progress');
+    bar.setAttribute('aria-label', label);
+    const choice = node('div');
+    choice.append(count, node('span', label), bar);
+    panel.append(choice);
+    return { choice, count, bar };
+  });
+  function update(values) {
+    const total = values?.reduce((sum, value) => sum + value, 0) || 0;
+    choices.forEach(({ choice, count, bar }, i) => {
+      const value = values?.[i];
+      count.textContent = value == null ? '—' : String(value);
+      bar.max = total || 1;
+      bar.value = value || 0;
+      const unit = total === 1 ? 'pace response' : 'pace responses';
+      bar.setAttribute('aria-valuetext', values ? value + ' of ' + total + ' ' + unit : 'Disconnected');
+      choice.classList.toggle('is-active', value > 0);
+    });
+  }
+  return { panel, update };
+}
+
 // One lecturer-only strip travels between the live room and the bottom of
 // the in-tab presenter. It never enters the audience document or its channel.
 export function classFeedback(send) {
@@ -16,6 +47,7 @@ export function classFeedback(send) {
   requests.setAttribute('aria-hidden', 'true');
   requests.append(number, label, ratio);
   const replies = node('span', '', 'rover-meter');
+  const pace = paceMeter();
   const live = status('roomFeedback');
   live.className = 'nd-sr-only';
   const review = action('reviewQueue', 'Questions', () => toggle(tray.hidden, true));
@@ -41,7 +73,7 @@ export function classFeedback(send) {
       toggle(false, true);
     }
   };
-  bar.append(requests, replies, review, live);
+  bar.append(requests, pace.panel, replies, review, live);
   panel.append(bar, tray);
   let state, seen = 0, key, waiting, timeout;
   function toggle(open, focus = false) {
@@ -124,11 +156,14 @@ export function classFeedback(send) {
     review.disabled = false;
     const { explainCount = 0, online = 0, pending = [], wall = [], mutedQuestions = [] } = s;
     const total = pending.length;
+    const counts = s.pace || [0, 0, 0];
+    pace.update(counts);
     const answered = s.prediction ? s.predictCount : s.replyCount;
     replies.hidden = answered == null;
     replies.textContent = answered == null ? '' : answered + (answered === 1 ? ' response' : ' responses');
     const text = [replies.textContent, explainCount + (explainCount === 1 ? ' request' : ' requests') +
-      ' to explain again out of ' + online + ' online', total + ' pending questions'].filter(Boolean).join(' · ');
+      ' to explain again out of ' + online + ' online', total + ' pending questions',
+      ...paceLabels.map((name, i) => name + ' ' + counts[i])].filter(Boolean).join(' · ');
     if (live.textContent !== text) live.textContent = text;
     requests.classList.toggle('is-active', explainCount > 0);
     number.textContent = explainCount + ' / ' + online;
@@ -183,6 +218,7 @@ export function classFeedback(send) {
     live.textContent = replies.textContent = '';
     review.disabled = true;
     number.textContent = '—';
+    pace.update(null);
     requests.classList.remove('is-active');
     ratio.value = 0;
     replies.hidden = true;

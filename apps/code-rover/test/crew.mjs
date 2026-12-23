@@ -66,20 +66,23 @@ try {
     await wait(p, 'classReason', 'Vote recorded');
     await click(p, 'paceLabel');
   }
+  const pace = (...counts) => expect(host.locator('#paceTotals strong')).toHaveText(counts.map(String), { timeout: 18000 });
   await signal(a, 0);
+  await pace(1, 0, 0);
   await signal(b, 1);
   await wait(b, 'paceNote', 'Signal sent');
   await click(host, 'deskLabel');
-  await wait(host, 'paceTotals', 'Waiting for three');
+  await pace(1, 1, 0);
   await signal(c, 1);
-  await wait(host, 'paceTotals', 'Following along · 2');
+  await pace(1, 2, 0);
   await signal(c, 2);
-  await wait(host, 'paceTotals', 'Ready for more · 1');
+  await pace(1, 1, 1);
   await shot(host, 'pace');
   await signal(b, 1);
-  await wait(host, 'paceTotals', 'Waiting for three');
+  await pace(1, 0, 1);
   await signal(b, 0);
-  await wait(host, 'paceTotals', 'Slow down · 2');
+  await pace(2, 0, 1);
+  await host.click('[aria-controls="deskStudents"]');
   await expect(host.locator('#roster')).not.toContainText('Slow down');
   await click(host, 'deskLabel');
   await click(host, 'roundControl');
@@ -95,6 +98,7 @@ try {
   await expect(a.locator('#traceCount')).toContainText('Step 1');
   await click(a, 'traceBack');
   await click(host, 'deskLabel');
+  await host.click('[aria-controls="deskStudents"]');
   await wait(host, 'roster', 'Nova');
   await expect(host.locator('#roster tbody tr').first().locator('td').nth(4)).toHaveText('0');
   await a.locator('#editor .cm-content').click();
@@ -112,6 +116,7 @@ try {
   await wait(c, 'roundLabel', 'Round results');
   await wait(c, 'leaders', '35 pts');
   await shot(c, 'crews');
+  await host.click('[aria-controls="deskReports"]');
   const download = host.waitForEvent('download');
   await click(host, 'saveClass');
   const csv = readFileSync(await (await download).path(), 'utf8');
@@ -121,7 +126,8 @@ try {
   await host.locator('#liveWeek').selectOption('5');
   await click(host, 'roundControl');
   await wait(c, 'classIdentity', 'Round 2');
-  await wait(host, 'paceTotals', 'Waiting for three');
+  await pace(0, 0, 0);
+  await host.click('[aria-controls="deskStudents"]');
   await expect(c.locator('#paceButtons [aria-pressed=true]')).toHaveCount(0);
   await wait(c, 'leaders', '35 pts');
   await c.locator('#voteList button').first().click();

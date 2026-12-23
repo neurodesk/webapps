@@ -65,7 +65,8 @@ try {
   });
   await click(display, 'bigStage');
   await expect(display.locator('img')).toBeHidden();
-  await click(host, 'deskLabel');
+  await expect(host.locator('#desk')).toHaveAttribute('open', '');
+  await host.click('[aria-controls="deskTools"]');
   await host.locator('summary').filter({ hasText: 'Tutor co-hosts' }).click();
   const download = host.waitForEvent('download');
   await click(host, 'inviteTutor');
@@ -79,6 +80,7 @@ try {
   await click(a, 'callTutor');
   await see(host, 'tutorZones', 'Middle centre');
   await see(tutor, 'assist1', 'Claim');
+  await host.click('[aria-controls="deskStudents"]');
   await click(host, 'visit1');
   await see(a, 'myZone', 'Tutor 1 coming');
   await see(tutor, 'assist1', 'Resolve');

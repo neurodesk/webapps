@@ -160,15 +160,14 @@ export function setPace(room, auth, msg) {
 
 export function paceTotals(clients, round) {
   const tally = [0, 0, 0];
-  let n = 0;
+  const counted = new Set();
   for (const auth of clients) {
     const value = paceOf(auth, round);
-    if (value !== null) {
-      tally[value]++;
-      n++;
-    }
+    if (value === null || counted.has(auth.id)) continue;
+    counted.add(auth.id);
+    tally[value]++;
   }
-  return n >= 3 ? tally : null;
+  return tally;
 }
 
 // Freeze the denominator at reveal. A late finish can help fill a crew's

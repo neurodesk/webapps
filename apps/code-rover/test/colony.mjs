@@ -119,6 +119,7 @@ try {
   await see(host, 'supportDesk', '2 students requested');
   await click(c, 'confused');
   await see(host, 'supportDesk', '3 students requested');
+  await host.click('[aria-controls="deskStudents"]');
   await host.locator('#assignTutor').selectOption('2');
   await host.locator('#supportDesk button').filter({ hasText: 'Assign' }).first().click();
   await see(a, 'askSupport', 'Tutor 2 assigned');
