@@ -78,6 +78,31 @@ test('operation instances keep explicit independent state and optional steps sup
   assert.deepEqual(first.state.rasDims, [8, 8, 8]);
   assert.deepEqual([...first.state.rasData], original);
 });
+
+test('downsample-from-input after N4 clears stale preN4Data so skip-n4 keeps the downsampled grid', async () => {
+  const f = fixture();
+  const ref = fixture();
+  const pipeline = createVesselBoostPipeline(f.options);
+  const expected = createVesselBoostPipeline(ref.options);
+
+  await expected.dispatch('load', { inputData: ref.bytes });
+  await expected.dispatch('downsample', { factor: 2 });
+
+  await pipeline.dispatch('load', { inputData: f.bytes });
+  await pipeline.dispatch('skip-downsample');
+  await pipeline.dispatch('run-n4');
+  assert.equal(pipeline.state.preN4Data.length, 512);
+
+  await pipeline.dispatch('downsample-from-input', { inputData: f.bytes, factor: 2 });
+  assert.deepEqual(pipeline.state.rasDims, [4, 4, 4]);
+  assert.equal(pipeline.state.rasData.length, 64);
+  assert.equal(pipeline.state.preN4Data, null);
+
+  await pipeline.dispatch('skip-n4');
+  assert.deepEqual(pipeline.state.rasDims, [4, 4, 4]);
+  assert.equal(pipeline.state.rasData.length, 64);
+  assert.deepEqual([...pipeline.state.rasData], [...expected.state.rasData]);
+});
 test('optional BET receives fractional intensity and emits a brain mask without changing intensities', async () => {
   const f = fixture();
   const pipeline = createVesselBoostPipeline(f.options);

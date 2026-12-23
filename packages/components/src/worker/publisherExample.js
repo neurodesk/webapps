@@ -1,5 +1,65 @@
 import { sha256 } from '../file-io/hash.js';
 import { createNiftiFromData, createNiftiHeaderFromVolume, parseNiftiHeader } from '../file-io/NiftiUtils.js';
+import { VERIFIED_ASSET_CACHE } from './fetchModel.js';
+
+// Bounded page-lifetime LRU (up to 4 entries / 64 MiB) for extracted publisher
+// buffers; reads return defensive `.slice(0)` copies so transferring a buffer to
+// a Worker cannot detach the cached entry.
+const MEMORY_CACHE_MAX_ENTRIES = 4;
+const MEMORY_CACHE_MAX_BYTES = 64 * 1024 * 1024;
+const memoryCache = new Map();
+let memoryCacheBytes = 0;
+
+function readMemoryCache(key) {
+  const entry = memoryCache.get(key);
+  if (!entry) return null;
+  memoryCache.delete(key);
+  memoryCache.set(key, entry);
+  return entry.slice(0);
+}
+
+function writeMemoryCache(key, buffer) {
+  if (buffer.byteLength > MEMORY_CACHE_MAX_BYTES) return;
+  const existing = memoryCache.get(key);
+  if (existing) {
+    memoryCacheBytes -= existing.byteLength;
+    memoryCache.delete(key);
+  }
+  while (memoryCache.size >= MEMORY_CACHE_MAX_ENTRIES || memoryCacheBytes + buffer.byteLength > MEMORY_CACHE_MAX_BYTES) {
+    const oldest = memoryCache.entries().next().value;
+    if (!oldest) break;
+    memoryCache.delete(oldest[0]);
+    memoryCacheBytes -= oldest[1].byteLength;
+  }
+  const copy = buffer.slice(0);
+  memoryCache.set(key, copy);
+  memoryCacheBytes += copy.byteLength;
+}
+
+export function clearPublisherExampleCache() {
+  memoryCache.clear();
+  memoryCacheBytes = 0;
+}
+
+function browserCacheTarget(expectedSha, options) {
+  if (options?.cache === null) return null;
+  if (options?.cache !== undefined && typeof options.cache !== 'string') return null;
+  if (!/^[a-f0-9]{64}$/.test(expectedSha)) return null;
+  const origin = globalThis.location?.origin;
+  if (!/^https?:\/\//.test(origin || '')) return null;
+  return {
+    name: typeof options?.cache === 'string' ? options.cache : VERIFIED_ASSET_CACHE,
+    key: new URL(`/__neurodesk_cache__/sha256/${expectedSha}`, origin).href,
+  };
+}
+
+async function openVerifiedCache(name) {
+  try {
+    return await globalThis.caches?.open(name) || null;
+  } catch {
+    return null;
+  }
+}
 
 // Only pinned publisher releases. Single-member ranges contain the payload
 // alone. The multi-slice series also pins the intervening ZIP records.
@@ -161,6 +221,52 @@ export async function fetchExampleFile(asset, fetchAsset, options) {
   if (!spec || asset.url !== spec.url || !integrity.sha256 || !integrity.bytes) {
     throw new Error('Unrecognised publisher example');
   }
+  options?.signal?.throwIfAborted();
+  const expectedSha = integrity.sha256.toLowerCase();
+  const useCache = options?.cache !== null;
+  const memoryKey = `${expectedSha}:${integrity.bytes}`;
+  if (useCache) {
+    const inMemory = readMemoryCache(memoryKey);
+    if (inMemory) {
+      options?.onProgress?.({ received: integrity.bytes, total: integrity.bytes, fraction: 1 });
+      return inMemory;
+    }
+  }
+  const cacheTarget = browserCacheTarget(expectedSha, options);
+  let storage = null;
+  if (cacheTarget) {
+    storage = await openVerifiedCache(cacheTarget.name);
+    options?.signal?.throwIfAborted();
+    if (storage) {
+      let cached = null;
+      try {
+        cached = await storage.match(cacheTarget.key);
+      } catch {
+        cached = null;
+      }
+      options?.signal?.throwIfAborted();
+      if (cached) {
+        let cachedBytes = null;
+        try {
+          cachedBytes = await cached.arrayBuffer();
+        } catch {
+          cachedBytes = null;
+        }
+        options?.signal?.throwIfAborted();
+        if (cachedBytes && cachedBytes.byteLength === integrity.bytes && await sha256(cachedBytes, options?.signal) === expectedSha) {
+          writeMemoryCache(memoryKey, cachedBytes);
+          options?.onProgress?.({ received: integrity.bytes, total: integrity.bytes, fraction: 1 });
+          return cachedBytes;
+        }
+        options?.signal?.throwIfAborted();
+        try {
+          await storage.delete?.(cacheTarget.key);
+        } catch {
+          // Storage failures must not prevent a fresh download.
+        }
+      }
+    }
+  }
   const { offset, length, bytes, sha256: digest } = spec.member;
   const range = spec.archiveBytes ? offset + '-' + (offset + length - 1) : null;
   // The shared fetcher bounds the decompressed member, handles a stalled
@@ -191,11 +297,23 @@ export async function fetchExampleFile(asset, fetchAsset, options) {
       return new Response(response.body.pipeThrough(new DecompressionStream('deflate-raw')));
     },
   });
-  options.signal?.throwIfAborted();
-  const result = await extractPublisherFile(member, spec, options.signal);
-  if (result.byteLength !== integrity.bytes || await sha256(result, options.signal) !== integrity.sha256) {
+  options?.signal?.throwIfAborted();
+  const result = await extractPublisherFile(member, spec, options?.signal);
+  if (result.byteLength !== integrity.bytes || await sha256(result, options?.signal) !== expectedSha) {
     throw new Error('Extracted example SHA-256 mismatch');
   }
+  options?.signal?.throwIfAborted();
+  if (useCache) writeMemoryCache(memoryKey, result);
+  if (storage && cacheTarget) {
+    try {
+      await storage.put(cacheTarget.key, new Response(result.slice(0), {
+        headers: { 'Content-Type': 'application/octet-stream' },
+      }));
+    } catch {
+      // Storage failures must not fail an already verified download.
+    }
+  }
+  options?.signal?.throwIfAborted();
   return result;
 }
 
@@ -332,6 +450,36 @@ function rasVolume(output, shape, spacing, origin) {
   return createNiftiFromData(output, hdr);
 }
 
+/**
+ * Accumulate one 1150x1700 uint16 plane (viewed as 575x1700 uint32 words) into
+ * its 115x170 downsampled slice at `zBase`, returning the plane's bone voxel count.
+ */
+export function accumulateHallePlane(words, output, zBase) {
+  let planeBoneCount = 0;
+  let p = 0;
+  for (let by = 0; by < 170; by++) {
+    const rowOutBase = zBase + by * 115;
+    for (let subY = 0; subY < 10; subY++) {
+      for (let bx = 0; bx < 115; bx++, p += 5) {
+        const w0 = words[p];
+        const w1 = words[p + 1];
+        const w2 = words[p + 2];
+        const w3 = words[p + 3];
+        const w4 = words[p + 4];
+        if ((w0 | w1 | w2 | w3 | w4) === 0) continue;
+        const hits = (w0 & 0xffff ? 1 : 0) + (w0 >>> 16 ? 1 : 0)
+          + (w1 & 0xffff ? 1 : 0) + (w1 >>> 16 ? 1 : 0)
+          + (w2 & 0xffff ? 1 : 0) + (w2 >>> 16 ? 1 : 0)
+          + (w3 & 0xffff ? 1 : 0) + (w3 >>> 16 ? 1 : 0)
+          + (w4 & 0xffff ? 1 : 0) + (w4 >>> 16 ? 1 : 0);
+        output[rowOutBase + bx] += hits;
+        planeBoneCount += hits;
+      }
+    }
+  }
+  return planeBoneCount;
+}
+
 // The pin identifies one binary int16 NRRD with a 315-byte header and a
 // trailing newline. Accumulate the 5.47 GB grid a plane at a time. Each
 // output voxel records how many of its 1,000 measured voxels are bone.
@@ -339,6 +487,7 @@ async function halleBoneFraction(member, signal) {
   const raw = new Blob([member]).slice(315, -1);
   const reader = raw.stream().pipeThrough(new DecompressionStream('gzip')).getReader();
   const plane = new Uint16Array(1150 * 1700);
+  const words = new Uint32Array(plane.buffer);
   const buffer = new Uint8Array(plane.buffer);
   const output = new Uint16Array(115 * 170 * 140);
   let z = 0;
@@ -358,13 +507,7 @@ async function halleBoneFraction(member, signal) {
         filled += count;
         if (filled !== buffer.length) continue;
         filled = 0;
-        const base = Math.floor(z / 10) * 115 * 170;
-        for (let i = 0; i < plane.length; i++) {
-          if (!plane[i]) continue;
-          const row = Math.floor(i / 1150);
-          output[base + Math.floor(row / 10) * 115 + Math.floor((i - row * 1150) / 10)]++;
-          boneCount++;
-        }
+        boneCount += accumulateHallePlane(words, output, Math.floor(z / 10) * 115 * 170);
         z++;
         if (z % 32 === 0) await new Promise(resolve => setTimeout(resolve, 0));
       }

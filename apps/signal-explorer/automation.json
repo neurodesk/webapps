@@ -7,7 +7,7 @@
   "operations": {
     "analyze": {
       "title": "Analyse signal",
-      "description": "Compute a one-sided real FFT spectrum and filter a regularly sampled signal by zeroing frequencies outside the passband. A sharp cutoff can introduce ringing.",
+      "description": "Compute a one-sided real FFT spectrum, zero frequencies outside the selected passband, and report the filtered spectrum, peak frequency, and reconstructed signal. A sharp cutoff can introduce ringing.",
       "mode": "batch",
       "inputs": {
         "dataset": {

@@ -1606,7 +1606,9 @@ describe('PatientView — inverse solution files', () => {
       await getEegOnFiles()([file]);
     });
 
-    expect(parseInverseSolutionFieldtrip).toHaveBeenCalledWith(file);
+    expect(parseInverseSolutionFieldtrip).toHaveBeenCalledWith(file, {
+      signal: expect.any(AbortSignal),
+    });
     expect(checkEegFiles).not.toHaveBeenCalled();
   });
 

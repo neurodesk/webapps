@@ -71,8 +71,11 @@ test("switches models, hides irrelevant settings, and runs with optional mask cl
   await expect(page.locator('#resultList [data-stage="vp"]')).toHaveCount(1);
   await expect(page.locator('#resultList [data-stage="kep"]')).toHaveCount(1);
 
-  // Clear optional mask resets example bundle cleanly (prevents mixing example settings with personal files)
+  // Clear optional mask removes only the mask while keeping primary DCE-MRI scan and timing intact
   await page.locator("#maskClear").click();
-  await expect(page.locator("#runButton")).toBeDisabled();
-  await expect(page.locator("#emptyState")).toContainText("Choose Dynamic 4D DCE-MRI");
+  await expect(page.locator("#maskClear")).toBeHidden();
+  await expect(page.locator("#maskFiles")).toBeHidden();
+  await expect(page.locator("#dceFiles")).toBeVisible();
+  await expect(page.locator("#timingFiles")).toBeVisible();
+  await expect(page.locator("#runButton")).toBeEnabled();
 });

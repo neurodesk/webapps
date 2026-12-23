@@ -645,11 +645,14 @@ describe('EegViewer — plot rendering', () => {
 
     await renderViewer();
 
-    // +1 for the fixed x-axis strip. Rendered four times:
-    // once while the initial buffer is loading, once after it resolves, once after the
-    // y-range auto-fits to the first filtered buffer, and once after the electrode position
-    // file loads and updates matched channels.
-    expect(UplotReactMock).toHaveBeenCalledTimes(4 * (channelNames.length + 1));
+    // Channel plots are memoized so electrode-position matching does not re-render them,
+    // and the fixed x-axis strip is memoized so y-range auto-fit does not re-render it:
+    // - 3 channel plots × 3 renders (loading, buffer resolved, y-range auto-fit) = 9
+    // - 1 fixed x-axis strip × 2 renders (loading, buffer resolved) = 2
+    const channelCalls = UplotReactMock.mock.calls.filter((call) => call[0].data.length === 2);
+    const xAxisCalls = UplotReactMock.mock.calls.filter((call) => call[0].data.length === 1);
+    expect(channelCalls).toHaveLength(3 * channelNames.length);
+    expect(xAxisCalls).toHaveLength(2);
   });
 
   it('renders a label overlay for each channel name', async () => {
@@ -3968,5 +3971,163 @@ describe('EegViewer — Filters and Montage buttons show when they are in effect
     await userEvent.selectOptions(screen.getByTestId('montage-template-select'), 'average');
 
     expect(montageButton).toHaveAttribute('data-active', 'true');
+  });
+});
+
+describe('EegViewer — 257-channel virtualization and memoization', () => {
+  const CHANNEL_COUNT_257 = 257;
+  const make257ChannelProvider = () => {
+    const names = Array.from({ length: CHANNEL_COUNT_257 }, (_, i) => `E${i + 1}`);
+    return {
+      channelNames: names,
+      fs: 1,
+      tMax: TMAX,
+      getChunk: vi.fn(async (start, end) => {
+        const indices = TIMESTAMPS.map((_, i) => i).filter(
+          (i) => TIMESTAMPS[i] >= start && TIMESTAMPS[i] <= end
+        );
+        return {
+          timestamps: Float32Array.from(indices.map((i) => TIMESTAMPS[i])),
+          channels: names.map((_, c) =>
+            Float32Array.from(indices.map((i) => CHANNEL_DATA[c % CHANNEL_DATA.length][i]))
+          ),
+        };
+      }),
+    };
+  };
+
+  it('mounts only the visible viewport plus overscan rows for a 257-channel recording and preserves full scroll height', async () => {
+    const provider = make257ChannelProvider();
+    const { container } = await renderViewer(provider);
+
+    // 600px viewport / 20 default visible channels = 30px per row; 257 * 30 = 7710px track.
+    // With 2 overscan rows below the 20 visible rows: indices 0..21 (22 rows mounted, not 257).
+    expect(screen.getByText('E1')).toBeInTheDocument();
+    expect(screen.getByText('E22')).toBeInTheDocument();
+    expect(screen.queryByText('E23')).not.toBeInTheDocument();
+    expect(screen.queryByText('E257')).not.toBeInTheDocument();
+
+    const scrollArea = container.querySelector('.overflow-y-auto');
+    expect(scrollArea.firstElementChild.style.height).toBe(`${CHANNEL_COUNT_257 * 30}px`);
+  });
+
+  it('updates mounted rows smoothly when scrolling down a 257-channel recording while keeping mounted count bounded', async () => {
+    const provider = make257ChannelProvider();
+    const { container } = await renderViewer(provider);
+    const scrollArea = container.querySelector('.overflow-y-auto');
+
+    // Scroll to row index 100 (100 * 30px = 3000px): visible rows 100..119 + overscan 98..121 (24 rows).
+    fireEvent.scroll(scrollArea, { target: { scrollTop: 3000 } });
+
+    expect(screen.queryByText('E1')).not.toBeInTheDocument();
+    expect(screen.queryByText('E98')).not.toBeInTheDocument();
+    expect(screen.getByText('E99')).toBeInTheDocument(); // 0-based index 98
+    expect(screen.getByText('E122')).toBeInTheDocument(); // 0-based index 121
+    expect(screen.queryByText('E123')).not.toBeInTheDocument();
+  });
+
+  it('does not re-render channel plots when toggling ESI or clicking to move the snapshot marker', async () => {
+    const { default: UplotReactMock } = await import('uplot-react');
+    const provider = make257ChannelProvider();
+    const { rerender } = render(
+      <EegViewer
+        provider={provider}
+        channelNames={provider.channelNames}
+        inverseSolutionFileName="sub-01_meth-eloreta"
+        isEsiChannelMatchGoodForLed={true}
+        esiEnabled={false}
+        onEsiEnabledChange={() => {}}
+        onChannelPositionClick={() => {}}
+      />
+    );
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    UplotReactMock.mockClear();
+
+    // Simulate PatientView toggling esiEnabled and passing fresh inline callbacks
+    rerender(
+      <EegViewer
+        provider={provider}
+        channelNames={provider.channelNames}
+        inverseSolutionFileName="sub-01_meth-eloreta"
+        isEsiChannelMatchGoodForLed={true}
+        esiEnabled={true}
+        onEsiEnabledChange={() => {}}
+        onChannelPositionClick={() => {}}
+      />
+    );
+    expect(UplotReactMock).not.toHaveBeenCalled();
+
+    // Clicking the trace moves the snapshot marker without touching any channel plot
+    await act(async () => {
+      capturedClickHandler?.();
+    });
+    expect(screen.getByTestId('snapshot-marker')).toBeInTheDocument();
+    expect(UplotReactMock).not.toHaveBeenCalled();
+  });
+
+  it('preserves non-size uPlot option references when only plotHeight changes so uplot-react resizes in place', async () => {
+    const { default: UplotReactMock } = await import('uplot-react');
+    const provider = make257ChannelProvider();
+    await renderViewer(provider);
+
+    const beforeCalls = UplotReactMock.mock.calls.filter((call) => call[0].data.length === 2);
+    const e1Before = beforeCalls[beforeCalls.length - 22][0].options;
+
+    UplotReactMock.mockClear();
+    const visibleInput = screen.getByRole('spinbutton', { name: /number of channels/i });
+    fireEvent.change(visibleInput, { target: { value: '10' } });
+
+    const afterCalls = UplotReactMock.mock.calls.filter((call) => call[0].data.length === 2);
+    expect(afterCalls.length).toBeLessThanOrEqual(12); // 10 visible + 2 overscan
+    const e1After = afterCalls[0][0].options;
+    expect(e1After.height).not.toBe(e1Before.height);
+    expect(e1After.cursor).toBe(e1Before.cursor);
+    expect(e1After.scales).toBe(e1Before.scales);
+    expect(e1After.axes).toBe(e1Before.axes);
+    expect(e1After.series).toBe(e1Before.series);
+    expect(e1After.legend).toBe(e1Before.legend);
+    expect(e1After.padding).toBe(e1Before.padding);
+  });
+
+  it('resyncs mounted rows after scrolling, stacking (which resets scrollTop to 0), and unstacking', async () => {
+    const provider = make257ChannelProvider();
+    const { container } = await renderViewer(provider);
+    const scrollArea = container.querySelector('.overflow-y-auto');
+
+    // Scroll far down so E1 is unmounted and E105 is visible
+    fireEvent.scroll(scrollArea, { target: { scrollTop: 3000 } });
+    expect(screen.queryByText('E1')).not.toBeInTheDocument();
+    expect(screen.getByText('E105')).toBeInTheDocument();
+
+    // Toggle stacked mode and simulate the browser resetting scrollTop to 0
+    const stackButton = screen.getByRole('button', { name: /stack eeg plots/i });
+    await userEvent.click(stackButton);
+    scrollArea.scrollTop = 0;
+
+    // Unstack without firing a scroll event: top rows must re-mount immediately (never blank)
+    await userEvent.click(screen.getByRole('button', { name: /unstack eeg plots/i }));
+    expect(screen.getByText('E1')).toBeInTheDocument();
+    expect(screen.queryByText('E105')).not.toBeInTheDocument();
+  });
+
+  it('resyncs mounted rows when row height shrinks after scrolling', async () => {
+    const provider = make257ChannelProvider();
+    const { container } = await renderViewer(provider);
+    const scrollArea = container.querySelector('.overflow-y-auto');
+
+    // Scroll to 300px (at 30px/row that is row 10: mounted 8..31)
+    fireEvent.scroll(scrollArea, { target: { scrollTop: 300 } });
+    expect(screen.getByText('E11')).toBeInTheDocument();
+    expect(screen.queryByText('E55')).not.toBeInTheDocument();
+
+    // Increase visibleChannelCount to 60 (rowHeight shrinks from 30px to 10px):
+    // at scrollTop=300px, visible rows shift to 30..89, so E55 must mount immediately.
+    const visibleInput = screen.getByRole('spinbutton', { name: /number of channels/i });
+    fireEvent.change(visibleInput, { target: { value: '60' } });
+    expect(screen.getByText('E55')).toBeInTheDocument();
   });
 });

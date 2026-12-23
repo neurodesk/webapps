@@ -22,7 +22,7 @@ export function analyze(table, { features, method }) {
   const total = gaps.reduce((a, b) => a + b, 0);
   return {
     headers: table.headers, rows, stats: { Missing: total, Filled: filled, Remaining: total - filled },
-    plot: { type: 'bar', y: 'Missing cells before filling', x: 'Column', labels: table.headers, values: gaps },
+    plot: { type: 'bar', y: 'Missing cells before filling', x: 'Column', labels: table.headers, values: gaps, integer: true },
     details: { table: { headers: ['Column', 'Missing', 'Fraction'], rows: table.headers.map((c, i) => [c, gaps[i], gaps[i] / rows.length]) } },
     note: 'Only selected numeric columns can change. Forward fill leaves leading gaps. Single imputation can understate uncertainty.',
   };

@@ -357,3 +357,47 @@ test('allocateNifti writes the bytes createNiftiFromData writes, filled in place
   assert.equal(allocateNifti(big, Float32Array, 24), null);
   assert.throws(() => allocateNifti(header, Array, 24), /Unsupported volume datatype/);
 });
+
+test('createNiftiFromData keeps exact raw max by default and supports opt-in robust cal_max without clipping masked volumes or labels', () => {
+  const header = createNiftiHeaderFromVolume({ dims: [32, 32, 1] });
+  const calMaxOf = (buffer) => new DataView(buffer).getFloat32(124, true);
+
+  // Brain intensity band [100..1000] plus a 65535 ringing spike:
+  // default preserves exact raw max for byte-reproducible reference baselines, while opt-in 'robust' rejects the spike.
+  const spiked = new Float32Array(1024);
+  for (let i = 0; i < 1023; i++) spiked[i] = 100 + (i % 901);
+  spiked[1023] = 65535;
+  assert.equal(calMaxOf(createNiftiFromData(spiked, header)), 65535);
+  const robustOut = createNiftiFromData(spiked, header, { calMax: 'robust' });
+  const robustMax = calMaxOf(robustOut);
+  assert.ok(robustMax >= 950 && robustMax <= 1000, `expected robust cal_max near 1000, got ${robustMax}`);
+
+  // allocateNifti matches createNiftiFromData bit-for-bit with calMax: 'robust'.
+  const allocated = allocateNifti(header, Float32Array, spiked.length, { calMax: 'robust' });
+  allocated.data.set(spiked);
+  assert.deepEqual(new Uint8Array(allocated.finish()), new Uint8Array(robustOut));
+
+  // Skull-stripped volume (92% zeros + 8% foreground uniform 100..1000 + one 65535 spike) ignores zeros and preserves ~982, not ~785.
+  const skullStripped = new Float32Array(10000);
+  for (let i = 0; i < 780; i++) skullStripped[i] = 100 + (900 * i) / 779;
+  skullStripped[780] = 65535;
+  const strippedMax = calMaxOf(createNiftiFromData(skullStripped, createNiftiHeaderFromVolume({ dims: [100, 100, 1] }), { calMax: 'robust' }));
+  assert.ok(strippedMax >= 960 && strippedMax <= 1000, `expected skull-stripped robust cal_max near 982, got ${strippedMax}`);
+
+  // Sparse foreground (>98% zeros + foreground 100..199 + one 65535 hot pixel) stays visible and excludes the spike.
+  const sparse = new Float32Array(10000);
+  for (let i = 0; i < 100; i++) sparse[9899 + i] = 100 + i;
+  sparse[9999] = 65535;
+  const sparseMax = calMaxOf(createNiftiFromData(sparse, createNiftiHeaderFromVolume({ dims: [100, 100, 1] }), { calMax: 'robust' }));
+  assert.ok(sparseMax >= 190 && sparseMax <= 199, `expected sparse foreground cal_max ~198, got ${sparseMax}`);
+
+  // 8-bit and 16-bit integer label volumes preserve their highest discrete label ID by default.
+  const labels8 = new Uint8Array(1024);
+  labels8[500] = 200;
+  assert.equal(calMaxOf(createNiftiFromData(labels8, header)), 200);
+  assert.equal(calMaxOf(createNiftiFromData(labels8, header, { calMax: 'robust' })), 200);
+  const labels16 = new Uint16Array(1024);
+  for (let i = 0; i < 140; i++) labels16[i] = 1 + (i % 50);
+  labels16[140] = 2035;
+  assert.equal(calMaxOf(createNiftiFromData(labels16, header)), 2035);
+});

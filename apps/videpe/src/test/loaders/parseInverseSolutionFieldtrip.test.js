@@ -1,6 +1,10 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { read as readmat } from 'mat-for-js';
-import { parseInverseSolutionFieldtrip } from '@/loaders/parseInverseSolutionFieldtrip';
+import {
+  extractInsideSourceIndices,
+  parseInverseSolutionFieldtrip,
+  parseInverseSolutionFieldtripBuffer,
+} from '@/loaders/parseInverseSolutionFieldtrip';
 
 // mat-for-js does the actual MAT5 binary decoding — that's its job to get right, not ours
 // to re-verify here. What we own is the adapter from its generic {header, data} shape to
@@ -272,5 +276,145 @@ describe('parseInverseSolutionFieldtrip', () => {
     const file = new File(['irrelevant — read() is mocked'], 'mocked_file_inversefilters.mat');
 
     await expect(parseInverseSolutionFieldtrip(file)).rejects.toThrow(/\b1\b/);
+  });
+});
+
+describe('extractInsideSourceIndices', () => {
+  it('extracts inside source indices in order across large 20k-dipole masks in linear time', () => {
+    const totalDipoles = 20_000;
+    const insideMask = new Uint8Array(totalDipoles);
+    const expected = [];
+    for (let i = 0; i < totalDipoles; i += 3) {
+      insideMask[i] = 1;
+      expected.push(i);
+    }
+
+    const indices = extractInsideSourceIndices(insideMask);
+    expect(indices).toEqual(expected);
+  });
+});
+
+describe('parseInverseSolutionFieldtrip — Web Worker offloading and fallback', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('offloads .mat decoding to a Web Worker with transferable ArrayBuffer and terminates the worker', async () => {
+    readmat.mockReturnValue(FIXTURE);
+    let postedMessage = null;
+    let postedTransfer = null;
+    let terminated = false;
+
+    class FakeWorker {
+      postMessage(message, transfer) {
+        postedMessage = message;
+        postedTransfer = transfer;
+        const parsed = parseInverseSolutionFieldtripBuffer(message.buffer, message.fileName);
+        setTimeout(() => {
+          this.onmessage({ data: { type: 'result', result: parsed } });
+        }, 0);
+      }
+
+      terminate() {
+        terminated = true;
+      }
+    }
+
+    vi.stubGlobal('Worker', FakeWorker);
+    const file = new File(
+      ['mat-bytes'],
+      'sub-19_meth-eloreta_desc-nonorm_inversefilters.mat'
+    );
+
+    const result = await parseInverseSolutionFieldtrip(file);
+
+    expect(postedMessage.type).toBe('parse-inverse-solution');
+    expect(postedMessage.fileName).toBe(file.name);
+    expect(postedTransfer).toEqual([postedMessage.buffer]);
+    expect(terminated).toBe(true);
+    expect(result.inverseSolutionMethod).toBe('eLORETA');
+    expect(result.nInsideSources).toBe(4);
+    expect(Array.from(result.flatSourceFilters)).toEqual([
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
+    ]);
+  });
+
+  it('propagates worker parse/validation errors directly without retrying on the main thread', async () => {
+    readmat.mockClear();
+    let terminated = false;
+
+    class ValidationErrorWorker {
+      postMessage() {
+        setTimeout(() => {
+          this.onmessage({
+            data: {
+              type: 'error',
+              error: { name: 'Error', message: 'bad.mat does not contain an inverse_filters struct' },
+            },
+          });
+        }, 0);
+      }
+
+      terminate() {
+        terminated = true;
+      }
+    }
+
+    vi.stubGlobal('Worker', ValidationErrorWorker);
+    const file = new File(['invalid'], 'bad.mat');
+
+    await expect(parseInverseSolutionFieldtrip(file)).rejects.toThrow(/inverse_filters/);
+    expect(terminated).toBe(true);
+    expect(readmat).not.toHaveBeenCalled();
+  });
+
+  it('falls back to main-thread parsing when the worker fails to load', async () => {
+    readmat.mockReturnValue(FIXTURE);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    let terminated = false;
+
+    class CrashingWorker {
+      postMessage() {
+        setTimeout(() => this.onerror({ preventDefault() {} }), 0);
+      }
+
+      terminate() {
+        terminated = true;
+      }
+    }
+
+    vi.stubGlobal('Worker', CrashingWorker);
+    const file = new File(['mat-bytes'], 'fallback_inversefilters.mat');
+
+    const result = await parseInverseSolutionFieldtrip(file);
+
+    expect(terminated).toBe(true);
+    expect(warn).toHaveBeenCalledOnce();
+    expect(result.nInsideSources).toBe(4);
+  });
+
+  it('terminates the active worker and rejects with AbortError when cancelled', async () => {
+    let terminated = false;
+
+    class IdleWorker {
+      postMessage() {}
+
+      terminate() {
+        terminated = true;
+      }
+    }
+
+    vi.stubGlobal('Worker', IdleWorker);
+    const controller = new AbortController();
+    const file = new File(['mat-bytes'], 'cancel_inversefilters.mat');
+
+    const promise = parseInverseSolutionFieldtrip(file, { signal: controller.signal });
+    // Yield once so file.arrayBuffer() settles and the worker is instantiated before aborting.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    controller.abort();
+
+    await expect(promise).rejects.toMatchObject({ name: 'AbortError' });
+    expect(terminated).toBe(true);
   });
 });

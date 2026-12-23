@@ -85,7 +85,7 @@ async function inspect(context) {
 
   if (inverseFiles.length > 0) {
     progress({ message: 'Parsing inverse solution matrix', value: 0.6 });
-    const inverseSolution = await parseInverseSolutionFieldtrip(inverseFiles[0]);
+    const inverseSolution = await parseInverseSolutionFieldtrip(inverseFiles[0], { signal });
     signal.throwIfAborted();
 
     const channelTypes = provider.channelNames.map(() => (isIntracranial ? 'seeg' : 'eeg'));
