@@ -57,9 +57,13 @@ function setupLoadHarness({ hasAdapter = true, loadVolumesImpl } = {}) {
     return run;
   };
 
+  let removeAllVolumesCalls = 0;
   const nv = {
     async loadVolumes(volumes) {
       if (loadVolumesImpl) return loadVolumesImpl(volumes);
+    },
+    async removeAllVolumes() {
+      removeAllVolumesCalls += 1;
     },
   };
 
@@ -82,6 +86,7 @@ function setupLoadHarness({ hasAdapter = true, loadVolumesImpl } = {}) {
     setSubject: () => {},
     setFieldStrength: () => {},
     progressManager: { reset() {} },
+    viewer: nv,
     ensureViewer: async () => nv,
     applyLabelColormap: async () => {},
     freesurferLut: {},
@@ -132,7 +137,7 @@ function setupLoadHarness({ hasAdapter = true, loadVolumesImpl } = {}) {
     }
   `;
   vm.runInContext(`${webgpuBlock}\n${setBusyShim}\n${stackAndShowBlock}\n${loadBlock}`, context);
-  return { context, doc, statuses, runEvents };
+  return { context, doc, statuses, runEvents, getRemoveAllVolumesCalls: () => removeAllVolumesCalls };
 }
 
 test('probeWebGpu checks requestAdapter asynchronously instead of trusting navigator.gpu truthiness', async () => {
@@ -158,7 +163,7 @@ test('load awaits NiiVue show() before announcing ready so the viewer is never b
   let resolveViewer;
   let notifyViewerStarted;
   const viewerStarted = new Promise((resolve) => { notifyViewerStarted = resolve; });
-  const { context, doc, statuses, runEvents } = setupLoadHarness({
+  const { context, doc, statuses, runEvents, getRemoveAllVolumesCalls } = setupLoadHarness({
     hasAdapter: true,
     loadVolumesImpl: () => {
       notifyViewerStarted();
@@ -183,7 +188,7 @@ test('load awaits NiiVue show() before announcing ready so the viewer is never b
 });
 
 test('load reports WebGPU unavailable and keeps Segment brain disabled when requestAdapter returns null', async () => {
-  const { context, doc, statuses, runEvents } = setupLoadHarness({ hasAdapter: false });
+  const { context, doc, statuses, runEvents, getRemoveAllVolumesCalls } = setupLoadHarness({ hasAdapter: false });
   const file = new File([new Uint8Array([1, 2, 3])], 'T1_head.nii.gz');
 
   assert.equal(await context.load(file), true);
@@ -200,7 +205,7 @@ test('cancelling a load while show() is in flight does not publish ready or leav
   let resolveViewer;
   let notifyViewerStarted;
   const viewerStarted = new Promise((resolve) => { notifyViewerStarted = resolve; });
-  const { context, doc, statuses, runEvents } = setupLoadHarness({
+  const { context, doc, statuses, runEvents, getRemoveAllVolumesCalls } = setupLoadHarness({
     hasAdapter: true,
     loadVolumesImpl: () => {
       notifyViewerStarted();
@@ -219,6 +224,8 @@ test('cancelling a load while show() is in flight does not publish ready or leav
   assert.equal(await loading, false);
   assert.deepEqual(runEvents, []);
   assert.equal(context.source, null);
+  assert.equal(context.displayedStage, null);
+  assert.equal(getRemoveAllVolumesCalls(), 1);
   assert.equal(doc.getElementById('processButton').disabled, true);
   assert.equal(statuses.at(-1).message, 'Processing cancelled. Your original image is unchanged.');
 });

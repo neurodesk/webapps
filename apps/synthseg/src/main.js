@@ -538,10 +538,12 @@ async function load(file, signal, existingRun, sidecar = null) {
     if (source === file && !run.current && operation === null) {
       source = null;
       sourceGrid = null;
+      displayedStage = null;
       $('fileInfo').hidden = true;
       $('emptyState').hidden = false;
       $('imageLabel').textContent = '';
       $('processButton').disabled = true;
+      if (typeof viewer !== 'undefined' && viewer) void viewer.removeAllVolumes().catch(() => {});
     }
     if (run.fail(error)) status(error.message, true);
     return false;
@@ -806,9 +808,11 @@ function cancel() {
   if (wasLoading) {
     source = null;
     sourceGrid = null;
+    displayedStage = null;
     $('fileInfo').hidden = true;
     $('emptyState').hidden = false;
     $('imageLabel').textContent = '';
+    if (viewer) void viewer.removeAllVolumes().catch(() => {});
   }
   clearOutputs();
   setBusy(false);

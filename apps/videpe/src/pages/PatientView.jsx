@@ -36,6 +36,7 @@ import {
   cleanLayerSettings,
   filesToLayers,
   NII_LOADING_TOAST_ID,
+  revokeLayerUrls,
   rotateViews,
 } from '@/utils/NiiViewer.utils';
 import { emptySpaceDoubleClickProps } from '@/utils/emptySpaceDoubleClick';
@@ -504,10 +505,15 @@ export const PatientView = () => {
         );
       }
 
+      let loadAborted = false;
       const loadTasks = [];
       if (byRole.images.length > 0) {
         loadTasks.push(
           filesToLayers(byRole.images).then((imageLayers) => {
+            if (loadAborted) {
+              revokeLayerUrls(imageLayers);
+              return;
+            }
             assertCurrent();
             setLayers(imageLayers);
             log(`Loaded ${imageLayers.length} imaging layer(s)`);
@@ -517,6 +523,7 @@ export const PatientView = () => {
       if (byRole.eeg.length > 0) {
         loadTasks.push(
           detectAndLoadEEG(byRole.eeg).then((result) => {
+            if (loadAborted) return;
             assertCurrent();
             setEeg(result);
             log(`Loaded EEG recording (${result.channelNames.length} channels, ${result.fs} Hz)`);
@@ -526,6 +533,7 @@ export const PatientView = () => {
       if (byRole.electrodes[0]) {
         loadTasks.push(
           handleElecPosFile(byRole.electrodes[0]).then(() => {
+            if (loadAborted) return;
             assertCurrent();
             log(`Loaded electrode positions: ${byRole.electrodes[0].name}`);
           })
@@ -534,12 +542,20 @@ export const PatientView = () => {
       if (byRole.inverse[0]) {
         loadTasks.push(
           handleInverseSolutionFile(byRole.inverse[0]).then(() => {
+            if (loadAborted) return;
             assertCurrent();
             log(`Loaded inverse solution: ${byRole.inverse[0].name}`);
           })
         );
       }
-      await Promise.all(loadTasks);
+      try {
+        await Promise.all(loadTasks);
+      } catch (taskErr) {
+        loadAborted = true;
+        handleEegReset();
+        handleImagingReset();
+        throw taskErr;
+      }
       assertCurrent();
       if (waitPromises.length > 0) {
         await Promise.race([

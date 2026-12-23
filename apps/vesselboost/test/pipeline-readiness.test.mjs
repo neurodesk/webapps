@@ -13,6 +13,7 @@ import {
 } from '../web/js/modules/execution-provider.js';
 import {
   getEnabledSteps,
+  getFailedOptionalStepBefore,
   getOptionalStepsBefore,
   prepareInputVolume,
 } from '../web/js/modules/pipeline-steps.js';
@@ -109,6 +110,21 @@ test('step enablement unlocks Step 3 immediately after load only when WASM prepr
   assert.equal(postInference.sections.has('bet'), true);
   assert.equal(postInference.buttons.has('bet'), true);
 
+  // A failed optional preprocessing step must block downstream steps until retried or explicitly skipped.
+  const failedN4 = getEnabledSteps({
+    hasInput: true,
+    wasmAvailable: true,
+    loadStatus: 'complete',
+    inferenceStatus: 'pending',
+    stepStatuses: { downsample: 'skipped', n4: 'failed', denoise: 'pending' },
+    isRunning: false,
+  });
+  assert.deepEqual([...failedN4.sections], ['downsample', 'n4']);
+  assert.deepEqual([...failedN4.buttons], ['downsample', 'n4']);
+  assert.equal(getFailedOptionalStepBefore('inference', (step) => ({ n4: 'failed' }[step] || 'pending')), 'n4');
+  assert.equal(getFailedOptionalStepBefore('denoise', (step) => ({ n4: 'failed' }[step] || 'pending')), 'n4');
+  assert.equal(getFailedOptionalStepBefore('n4', (step) => ({ n4: 'failed' }[step] || 'pending')), null);
+
   assert.deepEqual(getOptionalStepsBefore('inference'), ['downsample', 'n4', 'denoise']);
   assert.deepEqual(getOptionalStepsBefore('denoise'), ['downsample', 'n4']);
   assert.deepEqual(getOptionalStepsBefore('n4'), ['downsample']);
@@ -167,7 +183,47 @@ test('pipeline waits for worker load completion, avoids redundant downsample re-
   assert.ok(sent.at(-1).data.inputData instanceof ArrayBuffer);
   emit({ type: 'step-complete', step: 'downsample' });
 
+  // Running N4 after load makes the worker non-pristine: a subsequent downsample must use
+  // downsample-from-input so the worker resets N4/downstream buffers from the raw input.
+  await pipeline.loadVolume(makeTinyNifti());
+  emit({ type: 'step-complete', step: 'load' });
+  await pipeline.skipDownsample();
+  emit({ type: 'step-complete', step: 'downsample' });
+  await pipeline.runN4();
+  emit({ type: 'step-complete', step: 'n4' });
+  await pipeline.downsample(2);
+  assert.equal(sent.at(-1).type, 'downsample-from-input');
+  assert.ok(sent.at(-1).data.inputData instanceof ArrayBuffer);
+  emit({ type: 'step-complete', step: 'downsample' });
+
+  // Running N4 and failing marks N4 failed (never left 'running') and skipping it recovers cleanly.
+  await pipeline.runN4();
+  assert.equal(pipeline.getStepStatus('n4'), 'running');
+  emit({ type: 'error', message: 'N4 diverged' });
+  assert.equal(pipeline.getStepStatus('n4'), 'failed');
+  assert.equal(
+    getFailedOptionalStepBefore('inference', (step) => pipeline.getStepStatus(step)),
+    'n4'
+  );
+  await pipeline.skipN4();
+  emit({ type: 'step-complete', step: 'n4' });
+  assert.equal(pipeline.getStepStatus('n4'), 'skipped');
+  assert.equal(
+    getFailedOptionalStepBefore('inference', (step) => pipeline.getStepStatus(step)),
+    null
+  );
+
+  // Per-step execution provider: a later BET session must not overwrite segmentation's provider.
+  await pipeline.runInference({ overlap: 0, threshold: 0.1, minComponentSize: 10, modelName: 'manual' });
   emit({ type: 'execution-provider', provider: 'webgpu' });
+  emit({ type: 'step-complete', step: 'inference' });
+  assert.equal(pipeline.getExecutionProvider('inference'), 'webgpu');
+  assert.equal(pipeline.executionProvider, 'webgpu');
+  await pipeline.runBET(0.5, 'synthstrip', './models');
+  emit({ type: 'execution-provider', provider: 'wasm' });
+  emit({ type: 'step-complete', step: 'bet' });
+  assert.equal(pipeline.getExecutionProvider('bet'), 'wasm');
+  assert.equal(pipeline.getExecutionProvider('inference'), 'webgpu');
   assert.equal(pipeline.executionProvider, 'webgpu');
 
   const failingLoad = pipeline.waitForStep('load');

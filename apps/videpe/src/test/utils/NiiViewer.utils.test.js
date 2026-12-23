@@ -490,4 +490,33 @@ describe('syncVolumesAndApplySettings batching', () => {
     expect(nv.updateGLVolume).toBe(updateSpy);
     expect(updateSpy).not.toHaveBeenCalled();
   });
+
+  it('releases the batching patch if an async load stalls past timeoutMs', async () => {
+    vi.useFakeTimers();
+    try {
+      const updateSpy = vi.fn();
+      const nv = { updateGLVolume: updateSpy };
+      let finishLoad;
+      const pending = withBatchedGlVolumeUpdate(
+        nv,
+        () =>
+          new Promise((resolve) => {
+            finishLoad = resolve;
+          }),
+        { timeoutMs: 500 }
+      );
+      nv.updateGLVolume();
+      expect(updateSpy).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(500);
+      expect(nv.updateGLVolume).toBe(updateSpy);
+      expect(updateSpy).toHaveBeenCalledTimes(1);
+
+      finishLoad();
+      await pending;
+      expect(updateSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

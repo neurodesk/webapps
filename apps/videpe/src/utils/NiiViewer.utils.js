@@ -496,7 +496,7 @@ const batchedGlUpdateState = new WeakMap();
  * @param   {() => Promise<T>|T} fn  Batch body
  * @return  {Promise<T>}
  */
-export async function withBatchedGlVolumeUpdate(nv, fn) {
+export async function withBatchedGlVolumeUpdate(nv, fn, { timeoutMs = 30_000 } = {}) {
   if (!nv || typeof nv.updateGLVolume !== 'function') {
     return await fn();
   }
@@ -507,28 +507,45 @@ export async function withBatchedGlVolumeUpdate(nv, fn) {
       hasOwn: Object.prototype.hasOwnProperty.call(nv, 'updateGLVolume'),
       original: nv.updateGLVolume,
       dirty: false,
+      released: false,
     };
     batchedGlUpdateState.set(nv, state);
     nv.updateGLVolume = () => {
       state.dirty = true;
     };
   }
+  const restore = (shouldFlush) => {
+    if (state.released) return;
+    state.released = true;
+    batchedGlUpdateState.delete(nv);
+    if (state.hasOwn) {
+      nv.updateGLVolume = state.original;
+    } else {
+      delete nv.updateGLVolume;
+    }
+    if (shouldFlush) {
+      nv.updateGLVolume();
+    }
+  };
   state.depth += 1;
+  let timer = null;
+  if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
+    timer = setTimeout(() => {
+      restore(state.dirty);
+    }, timeoutMs);
+  }
   let succeeded = false;
   try {
     const result = await fn();
     succeeded = true;
     return result;
   } finally {
+    if (timer !== null) clearTimeout(timer);
     state.depth -= 1;
     if (state.depth === 0) {
-      batchedGlUpdateState.delete(nv);
-      if (state.hasOwn) {
-        nv.updateGLVolume = state.original;
-      } else {
-        delete nv.updateGLVolume;
-      }
-      if (succeeded || state.dirty) {
+      if (!state.released) {
+        restore(succeeded || state.dirty);
+      } else if (succeeded) {
         nv.updateGLVolume();
       }
     }

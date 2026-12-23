@@ -180,11 +180,15 @@ export async function fetchFidaRawPreview(session, inputObj, index, signal) {
 
   const runOnce = async (phaseAndReference) => {
     signal?.throwIfAborted();
-    const result = await session.run({
-      type: "process",
-      dataset: index,
-      options: previewProcessOptions(inputObj, index, { phaseAndReference }),
-    });
+    const result = await session.run(
+      {
+        type: "process",
+        dataset: index,
+        options: previewProcessOptions(inputObj, index, { phaseAndReference }),
+      },
+      [],
+      { onProgress: () => {} },
+    );
     signal?.throwIfAborted();
     return buildFidaRawPreview(result, { label, edited });
   };

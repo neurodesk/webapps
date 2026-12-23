@@ -32,6 +32,7 @@ import {
 } from './modules/ui/result-display.js';
 import {
   getEnabledSteps,
+  getFailedOptionalStepBefore,
   getOptionalStepsBefore,
   prepareInputVolume
 } from './modules/pipeline-steps.js';
@@ -237,7 +238,7 @@ class VesselBoostApp {
     if (fileInput) {
       fileInput.addEventListener('change', (e) => {
         if (!e.target.files?.length) return;
-        void this.runFileImport(() => this.fileIOController.handleFiles(e.target.files));
+        this.runFileImport(() => this.fileIOController.handleFiles(e.target.files)).catch(() => {});
       });
     }
 
@@ -406,11 +407,11 @@ class VesselBoostApp {
       zone.classList.remove('dragover');
       const items = e.dataTransfer?.items;
       if (!items?.length) return;
-      void this.runFileImport(() => {
+      this.runFileImport(() => {
         const files = Array.from(items, item => item.getAsFile?.()).filter(Boolean);
         if (files.some(isNiftiFile)) return this.fileIOController.handleFiles(files);
         return this.fileIOController.dicomController.convertDropItems(items);
-      });
+      }).catch(() => {});
     });
   }
 
@@ -819,12 +820,24 @@ class VesselBoostApp {
   }
 
   async ensureOptionalStepsSkippedBefore(targetStep) {
+    const failedStep = getFailedOptionalStepBefore(
+      targetStep,
+      (step) => this.inferenceExecutor.getStepStatus(step)
+    );
+    if (failedStep) {
+      throw new Error(`Cannot continue while ${STEP_LABELS[failedStep] || failedStep} has failed. Retry or explicitly skip it first.`);
+    }
+
     const optionalSteps = getOptionalStepsBefore(targetStep);
     if (!optionalSteps.length) return;
 
     this.setAllStepButtonsEnabled(false);
     for (const step of optionalSteps) {
-      if (this.inferenceExecutor.getStepStatus(step) !== 'pending') continue;
+      const status = this.inferenceExecutor.getStepStatus(step);
+      if (status === 'complete' || status === 'skipped') continue;
+      if (status !== 'pending') {
+        throw new Error(`Cannot skip ${STEP_LABELS[step] || step} in state "${status}". Retry or explicitly skip it first.`);
+      }
       const hadDownsample = step === 'downsample' && this.inferenceExecutor.hasWorkerDownsample();
       const stepDone = this.inferenceExecutor.waitForStep(step);
       stepDone.catch(() => {});
@@ -1093,6 +1106,11 @@ class VesselBoostApp {
       wasmAvailable: Boolean(this.inferenceExecutor.wasmAvailable),
       loadStatus: this.inferenceExecutor.getStepStatus('load'),
       inferenceStatus: this.inferenceExecutor.getStepStatus('inference'),
+      stepStatuses: {
+        downsample: this.inferenceExecutor.getStepStatus('downsample'),
+        n4: this.inferenceExecutor.getStepStatus('n4'),
+        denoise: this.inferenceExecutor.getStepStatus('denoise'),
+      },
       isRunning: this.inferenceExecutor.isRunning() || this._preparingStep,
     });
     for (const step of Config.PIPELINE_STEPS) {
@@ -2012,10 +2030,10 @@ class VesselBoostApp {
     this.setStatusError(true);
     this.progress.end(msg ? `Error: ${msg}` : 'Error', { success: false });
 
-    // Reset any running badges back
+    // Reset any running or failed step badges out of the running state
     for (const step of Config.PIPELINE_STEPS) {
       const status = this.inferenceExecutor.getStepStatus(step);
-      if (status === 'running') {
+      if (status === 'running' || status === 'failed') {
         this.updateStepBadge(step, 'pending');
       }
     }

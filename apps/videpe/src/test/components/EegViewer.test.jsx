@@ -4092,4 +4092,42 @@ describe('EegViewer — 257-channel virtualization and memoization', () => {
     expect(e1After.legend).toBe(e1Before.legend);
     expect(e1After.padding).toBe(e1Before.padding);
   });
+
+  it('resyncs mounted rows after scrolling, stacking (which resets scrollTop to 0), and unstacking', async () => {
+    const provider = make257ChannelProvider();
+    const { container } = await renderViewer(provider);
+    const scrollArea = container.querySelector('.overflow-y-auto');
+
+    // Scroll far down so E1 is unmounted and E105 is visible
+    fireEvent.scroll(scrollArea, { target: { scrollTop: 3000 } });
+    expect(screen.queryByText('E1')).not.toBeInTheDocument();
+    expect(screen.getByText('E105')).toBeInTheDocument();
+
+    // Toggle stacked mode and simulate the browser resetting scrollTop to 0
+    const stackButton = screen.getByRole('button', { name: /stack eeg plots/i });
+    await userEvent.click(stackButton);
+    scrollArea.scrollTop = 0;
+
+    // Unstack without firing a scroll event: top rows must re-mount immediately (never blank)
+    await userEvent.click(screen.getByRole('button', { name: /unstack eeg plots/i }));
+    expect(screen.getByText('E1')).toBeInTheDocument();
+    expect(screen.queryByText('E105')).not.toBeInTheDocument();
+  });
+
+  it('resyncs mounted rows when row height shrinks after scrolling', async () => {
+    const provider = make257ChannelProvider();
+    const { container } = await renderViewer(provider);
+    const scrollArea = container.querySelector('.overflow-y-auto');
+
+    // Scroll to 300px (at 30px/row that is row 10: mounted 8..31)
+    fireEvent.scroll(scrollArea, { target: { scrollTop: 300 } });
+    expect(screen.getByText('E11')).toBeInTheDocument();
+    expect(screen.queryByText('E55')).not.toBeInTheDocument();
+
+    // Increase visibleChannelCount to 60 (rowHeight shrinks from 30px to 10px):
+    // at scrollTop=300px, visible rows shift to 30..89, so E55 must mount immediately.
+    const visibleInput = screen.getByRole('spinbutton', { name: /number of channels/i });
+    fireEvent.change(visibleInput, { target: { value: '60' } });
+    expect(screen.getByText('E55')).toBeInTheDocument();
+  });
 });

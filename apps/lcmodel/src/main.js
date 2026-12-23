@@ -596,8 +596,6 @@ function refreshActivePreview() {
   const gen = ++previewRequestGen;
   const ownerSession = spectraSessionId;
   const session = worker;
-  const prevWp = workerProgress;
-  if (!prevWp) workerProgress = () => {};
   void fetchFidaRawPreview(session, input, targetIndex)
     .then((preview) => {
       if (gen !== previewRequestGen || spectraSessionId !== ownerSession || input?.kind !== "fida") return;
@@ -607,10 +605,7 @@ function refreshActivePreview() {
         if (!busy && !fit && !fits.get(targetIndex) && view === "fit") showView("fit");
       }
     })
-    .catch(() => {})
-    .finally(() => {
-      if (!prevWp) workerProgress = null;
-    });
+    .catch(() => {});
 }
 
 /** Clear the fit shown in the viewer and sidebar (stored fits stay). */
@@ -1413,13 +1408,7 @@ async function loadFiles(request, signal) {
     let stagedPreview = null;
     if (!automation && next?.kind === "fida" && candidate?.session) {
       progress.setIndeterminate("Generating spectrum preview…");
-      const prevWp = workerProgress;
-      workerProgress = () => {};
-      try {
-        stagedPreview = await fetchFidaRawPreview(candidate.session, next, next.index, importSignal);
-      } finally {
-        workerProgress = prevWp;
-      }
+      stagedPreview = await fetchFidaRawPreview(candidate.session, next, next.index, importSignal);
     }
     importSignal.throwIfAborted();
     importSignal.removeEventListener("abort", stopCandidate);
@@ -1593,7 +1582,7 @@ async function loadFiles(request, signal) {
       await abortable(presentation, importSignal);
     } else if (next && view === "voxel" && tissue.hasT1) {
       showView("voxel");
-    } else if (next && next.kind !== "mrsi") {
+    } else if (next && next.kind !== "mrsi" && !(view === "group" && hasGroup()) && !(view === "fmrs" && fmrsResult)) {
       showView("fit");
     } else if (anatomy.kind === "clear" && view === "voxel") {
       showView(input?.kind === "mrsi" ? "mrsi" : "fit");
@@ -2625,7 +2614,9 @@ function selectDataset(k, { keepView = false } = {}) {
   if (entry) showEntry(entry, { view: keepView && view === "group" ? "group" : "fit" });
   else {
     clearResults();
-    if (!keepView || view !== "group") showView(view === "voxel" && tissue.hasT1 ? "voxel" : "fit");
+    if (!keepView || (view !== "group" && !(view === "voxel" && tissue.hasT1) && !(view === "fmrs" && fmrsResult))) {
+      showView(view === "voxel" && tissue.hasT1 ? "voxel" : "fit");
+    }
     refreshActivePreview();
   }
 }

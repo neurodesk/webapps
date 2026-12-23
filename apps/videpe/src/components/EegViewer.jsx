@@ -810,10 +810,26 @@ export const EegViewer = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- updateVisibleChannelCount isn't memoized
   }, [visibleChannelCount, displayRows.length]);
 
-  // Track the scroll container's scrollTop for virtualizing unstacked channel rows.
-  // Only commits a state update when scrolling crosses a row-window boundary so pixel-level
-  // scrolling within the same row triggers zero React re-renders.
-  const [scrollTop, setScrollTop] = useState(0);
+  // Keep raw scrollTop in a ref and commit scrollTop state only when the virtualized row-window
+  // indices change, computing virtualWindow synchronously via useMemo so plotHeight /
+  // channelAreaHeight / row-count changes take effect in the same render.
+  const scrollTopRef = useRef(0);
+  const [committedScrollTop, setCommittedScrollTop] = useState(0);
+  const virtualWindow = useMemo(
+    () =>
+      computeVirtualRowWindow({
+        scrollTop: committedScrollTop,
+        viewportHeight: channelAreaHeight,
+        rowHeight: plotHeight,
+        rowCount: displayRows.length,
+      }),
+    [committedScrollTop, channelAreaHeight, plotHeight, displayRows.length]
+  );
+
+  const commitScrollTop = useCallback((nextScrollTop) => {
+    scrollTopRef.current = nextScrollTop;
+    setCommittedScrollTop((prev) => (prev === nextScrollTop ? prev : nextScrollTop));
+  }, []);
 
   // Opens the channel list scrolled to where a scene has it
   useSceneChannelScroll({
@@ -821,8 +837,18 @@ export const EegViewer = ({
     firstVisibleChannel: recordingView?.firstVisibleChannel ?? null,
     rowHeight: eegIsStacked ? 0 : plotHeight,
     rowCount: displayRows.length,
-    onScrollApplied: setScrollTop,
+    onScrollApplied: commitScrollTop,
   });
+
+  // Re-sync live container scrollTop after stack/unstack toggles (which reset browser scrollTop
+  // to 0) or row/viewport geometry changes so visible rows are never left unmounted/blank.
+  useLayoutEffect(() => {
+    const el = containerRef.current;
+    if (!el || eegIsStacked) return;
+    const liveTop = el.scrollTop;
+    scrollTopRef.current = liveTop;
+    setCommittedScrollTop((prev) => (prev === liveTop ? prev : liveTop));
+  }, [containerRef, eegIsStacked, plotHeight, channelAreaHeight, displayRows.length]);
 
   // What a scene saves of this panel (see videpeScene.js for the names). Read when the user saves,
   // so nothing has to be reported on every change
@@ -1348,23 +1374,12 @@ export const EegViewer = ({
     return byId;
   }, [displayRows, matched]);
 
-  // Inclusive range of unstacked rows currently mounted in the DOM (visible rows + overscan).
-  const virtualWindow = useMemo(
-    () =>
-      computeVirtualRowWindow({
-        scrollTop,
-        viewportHeight: channelAreaHeight,
-        rowHeight: plotHeight,
-        rowCount: displayRows.length,
-      }),
-    [scrollTop, channelAreaHeight, plotHeight, displayRows.length]
-  );
-
   const handleChannelScroll = useCallback(() => {
     const el = containerRef.current;
     if (!el || eegIsStacked || plotHeight <= 0) return;
     const nextScrollTop = el.scrollTop;
-    setScrollTop((prevScrollTop) => {
+    scrollTopRef.current = nextScrollTop;
+    setCommittedScrollTop((prevScrollTop) => {
       const prevWin = computeVirtualRowWindow({
         scrollTop: prevScrollTop,
         viewportHeight: channelAreaHeight,

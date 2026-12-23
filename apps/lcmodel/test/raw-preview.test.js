@@ -185,9 +185,11 @@ test("fetchFidaRawPreview retries without autophase on failure, degrades to null
     datasets: [{ name: "scan.dat", label: "scan", header: {} }],
   };
   const calls = [];
+  const runOptions = [];
   const retryingSession = {
-    async run(job) {
+    async run(job, _transfer, opts) {
       calls.push(job.options);
+      runOptions.push(opts);
       if (job.options.phaseAndReference) throw new Error("No peak in 2.9-3.1 ppm");
       return { spectrum: { ppm: [4.2, 3.0, 2.0, 0.5], real: [0.1, 0.8, 1.2, 0.05] } };
     },
@@ -195,6 +197,8 @@ test("fetchFidaRawPreview retries without autophase on failure, degrades to null
   const recovered = await fetchFidaRawPreview(retryingSession, inputObj, 0);
   assert.ok(recovered);
   assert.equal(calls.length, 2);
+  assert.equal(typeof runOptions[0]?.onProgress, "function");
+  assert.equal(typeof runOptions[1]?.onProgress, "function");
   assert.equal(calls[0].phaseAndReference, true);
   assert.equal(calls[1].phaseAndReference, false);
   assert.equal(calls[0].removeBadAverages, false);

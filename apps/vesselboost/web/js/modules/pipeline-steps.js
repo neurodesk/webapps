@@ -14,15 +14,31 @@ export function getOptionalStepsBefore(targetStep) {
 }
 
 /**
+ * Return the first optional preprocessing step before `targetStep` whose status
+ * is `'failed'`, or `null` if none failed. Failed preprocessing must never be
+ * silently bypassed; the user must explicitly retry or skip it.
+ */
+export function getFailedOptionalStepBefore(targetStep, getStepStatus) {
+  if (typeof getStepStatus !== 'function') return null;
+  for (const step of getOptionalStepsBefore(targetStep)) {
+    if (getStepStatus(step) === 'failed') return step;
+  }
+  return null;
+}
+
+/**
  * Determine which pipeline sections and step buttons should be enabled.
  * Preprocessing WASM must be initialized and volume loading must be complete
- * before any optional step or vessel segmentation is enabled.
+ * before any optional step or vessel segmentation is enabled. If an optional
+ * step fails, that step remains enabled for retry or explicit skip while
+ * downstream steps stay blocked so failed preprocessing is never silently bypassed.
  */
 export function getEnabledSteps({
   hasInput = false,
   wasmAvailable = false,
   loadStatus = 'pending',
   inferenceStatus = 'pending',
+  stepStatuses = {},
   isRunning = false,
 } = {}) {
   const sections = new Set();
@@ -33,8 +49,11 @@ export function getEnabledSteps({
 
   for (const step of PRE_INFERENCE_STEPS) {
     sections.add(step);
+    if (stepStatuses[step] === 'failed') {
+      break;
+    }
   }
-  if (inferenceStatus === 'complete') {
+  if (inferenceStatus === 'complete' && sections.has('inference')) {
     sections.add('bet');
   }
   if (!isRunning) {
