@@ -46,9 +46,9 @@ test("VFA + B1+ 3D brain example, hidden-mode parameter isolation, IR switch, pa
   await expect(page.locator("#b1mapInput")).toHaveAttribute("data-neurodesk-input", "mask");
   await expect(page.locator("#maskInput")).toHaveAttribute("data-neurodesk-input", "mask");
 
-  // Select Example 2: 3T human brain VFA SPGR + B1+ (ds-mpm)
+  // Select Example 1: 3T human brain VFA SPGR + B1+ (ds-mpm)
   const picker = page.locator("select[data-neurodesk-example]");
-  await picker.selectOption(examples[1].id);
+  await picker.selectOption("qmri-bids-vfa-brain");
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", {
     timeout: 60000,
   });
@@ -94,7 +94,7 @@ test("VFA + B1+ 3D brain example, hidden-mode parameter isolation, IR switch, pa
   expect("t1StarMinMs" in (prov.parameters ?? {})).toBe(false);
 
   // Switch to MOLLI example, clear hidden VFA TR + MOLLI T1* min, switch to IR -> must succeed!
-  await picker.selectOption(examples[0].id);
+  await picker.selectOption("ukrin-renal-molli");
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", {
     timeout: 60000,
   });

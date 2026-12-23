@@ -17,7 +17,7 @@ export const THREADS = 4;
 // fixture in their place), so the checks pin the bytes they validate on.
 export const EXAMPLE_SHA256 = Object.freeze({
   't1_brain.nii.gz': '553e242f330381aa7a5bdac5db27e971d9ee8001e63375d3b01fb00ec0e31bff',
-  'MNI152_T1_1mm_brain.nii.gz': '32d5be33460f995a5d305507053c8862c823d9ca6bfb543381308df14590f212',
+  'tpl-MNI152NLin2009cAsym_res-01_desc-brain_T1w.nii.gz': '0d3f168c8f9990197d6dad59a7bab8e4f144fcc8a4e3e5513053ebd533edc309',
 });
 // Every gate above the voxel hash reports how far a differing output is from the reference. On
 // Linux x64, 8 threads instead of 4 moved the Greedy output's mean by 1.5e-6 (relative), its std

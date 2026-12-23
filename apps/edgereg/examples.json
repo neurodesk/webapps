@@ -2,15 +2,15 @@
   {
     "id": "t1-mni",
     "label": "T1 brain to MNI152 template",
-    "description": "Matched moving T1 brain and fixed MNI152 T1 template.",
-    "expectedResult": "A registered T1 image resampled into the MNI152 template space.",
+    "description": "Matched moving T1 brain and fixed MNI152NLin2009cAsym T1 template.",
+    "expectedResult": "A registered T1 image resampled into the MNI152NLin2009cAsym template space.",
     "files": [
       {
         "role": "fixed",
-        "name": "MNI152_T1_1mm.nii.gz",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/67c378c8f8ac5313e5dbeee4c8d95ebe2a2f79c9/reg/templates/MNI152_T1_1mm.nii.gz",
-        "sha256": "d1f03e160c2548592a01d98d44d7e0ffa8a8ef58bc9b07d26369e214ba170edb",
-        "bytes": 10963667
+        "name": "tpl-MNI152NLin2009cAsym_res-01_T1w.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3390ec024ac302bde8f365a4f6169b4a1580538f/fastprep/templates/tpl-MNI152NLin2009cAsym/tpl-MNI152NLin2009cAsym_res-01_T1w.nii.gz",
+        "sha256": "1f27aabea9f7183dc0c69dafa71e1787b921ca778d655d9c1bf302b273d5627a",
+        "bytes": 13685075
       },
       {
         "role": "moving",

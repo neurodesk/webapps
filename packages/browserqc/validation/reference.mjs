@@ -11,8 +11,7 @@ import { parseNiftiHeader, readNiftiImageData, sameNiftiGrid } from '@neurodesk/
 export const REFERENCE = new URL('./reference.json', import.meta.url);
 // examples.json pins the dataset revision but not file checksums, so the checks pin the bytes.
 export const EXAMPLE_SHA256 = Object.freeze({
-  't1_crop.nii.gz': '1a91502c8997981a1103cc5f2a3ada12c79dfb0498047f9e931fa358bb953886',
-  't1_crop.json': '5201efd81abd53a7adc5b698517894ed8b9ca1cb5ed57b30a075ba1010bb4da8',
+  'sub-000103_acq-standard_T1w.nii.gz': '5cbe235acfdccd9b6f406a6f5a6f5bd61483ead7789c8d7ec6167dc64cb3c7bc',
 });
 // Every model the app and the command line offer.
 export const CASES = Object.freeze(['mindmap-pve', '16chan18cls', 'mindmap', 'mindsnap']);
@@ -47,7 +46,11 @@ export async function pinnedExample() {
   const examples = JSON.parse(await readFile(new URL('../../../apps/browserqc/examples.json', import.meta.url), 'utf8'));
   const [example] = examples;
   const file = (role) => example.files.find((entry) => entry.role === role);
-  const [image, sidecar] = await Promise.all([pinnedFile(file('image')), pinnedFile(file('metadata'))]);
+  const metadata = file('metadata');
+  const [image, sidecar] = await Promise.all([
+    pinnedFile(file('image')),
+    metadata ? pinnedFile(metadata) : Promise.resolve(null),
+  ]);
   return { id: example.id, image, sidecar };
 }
 

@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { ARTIFACTS, CASES, compare, pinnedExample, readReference, summarize, writeReference } from '../../../packages/browserqc/validation/reference.mjs';
+import { ARTIFACTS, CASES, EXAMPLE_SHA256, compare, pinnedExample, readReference, summarize, writeReference } from '../../../packages/browserqc/validation/reference.mjs';
 
 // Runs quality control of the pinned example through the app itself (automation, segmentation
 // worker, niimath worker, served assets) on the CPU backend the command line also runs, and
@@ -18,7 +18,7 @@ for (const model of CASES) {
     const example = await pinnedExample();
     await page.goto('./');
     await expect(page.locator('#neurodesk-input-transfer')).toHaveCount(1);
-    for (const [role, file, mimeType] of [['image', example.image, 'application/gzip'], ['sidecar', example.sidecar, 'application/json']]) {
+    for (const [role, file, mimeType] of [['image', example.image, 'application/gzip'], ...(example.sidecar ? [['sidecar', example.sidecar, 'application/json']] : [])]) {
       await page.locator('#neurodesk-input-transfer').setInputFiles({ name: file.name, mimeType, buffer: await readFile(file.path) });
       await dispatch(page, 'adopt', { role });
     }
@@ -54,9 +54,11 @@ for (const model of CASES) {
     }
     for (const name of images) expect(visible[`${stem}_${name}`]?.equals(files[name]), name).toBe(true);
     const actual = summarize(files, await readFile(example.image.path));
-    const sidecar = JSON.parse(await readFile(example.sidecar.path, 'utf8'));
+    const sidecar = example.sidecar ? JSON.parse(await readFile(example.sidecar.path, 'utf8')) : undefined;
     const reference = await readReference();
     if (mode === 'write') {
+      reference.example = example.id;
+      reference.inputs = EXAMPLE_SHA256;
       reference.browser ??= { cases: {} };
       reference.browser.path = 'apps/browserqc/e2e/reference.spec.js: the app\'s quality-control automation on the CPU backend, built assets';
       reference.browser.app = `browserqc ${report.appVersion}`;

@@ -3,7 +3,7 @@
     "id": "real-sars2-miseq-srr11140744",
     "label": "Real SARS-CoV-2 Illumina MiSeq reads (SRR11140744, 400 reads)",
     "description": "400 Illumina MiSeq reads (spots .502866–.503265 from ENA unpaired SRR11140744.fastq.gz) from a Vero STAT-1 KO cell-culture WGS passage of SARS-CoV-2 USA-WI1/2020 (NCBI BioProject PRJNA607948, UW-Madison).",
-    "expectedResult": "Reports 400 reads, ~235.5 bp mean length, ~38.0 mean Phred quality (Phred+33), and ~38% GC with per-base quality, composition, and length histograms.",
+    "expectedResult": "Reports 400 reads, ~235.5 bp mean length, ~38.0 mean Phred quality (Phred+33), and 43.7% GC with per-base quality, composition, and length histograms.",
     "files": [
       {
         "role": "dataset",

@@ -80,10 +80,10 @@ const checks = {
     near(rows[0].sd, 20.972871);
   },
   "t2-mapping": (rows) => {
-    near(rows[0].valid_voxels, 46502);
-    near(rows[0].mean_ms, 88.776264);
-    near(rows[0].max_ms, 474.015198);
-    near(rows[0].sd_ms, 35.957223);
+    near(rows[0].valid_voxels, 5380);
+    near(rows[0].mean_ms, 137.030506);
+    near(rows[0].max_ms, 1109.724365);
+    near(rows[0].sd_ms, 75.745422);
   },
   "pet-suvr": (rows) => {
     near(rows.find((r) => r.label === "6").mean_suvr, 1);
@@ -151,13 +151,13 @@ const checks = {
   "t1-mapping": (rows) => {
     assert.equal(rows.length, 1);
     assert.equal(rows[0].region, "whole_mask");
-    near(rows[0].eligible_voxels, 60270, 1);
-    near(rows[0].valid_voxels, 37670, 1);
-    near(rows[0].t1_median_ms, 1241.60, 0.05);
-    near(rows[0].t1star_median_ms, 1101.35, 0.05);
-    near(rows[0].r1_median_s1, 0.8054, 0.001);
-    near(rows[0].inv_ratio_median, 2.1052, 0.001);
-    near(rows[0].fit_r2_median, 0.9649, 0.001);
+    near(rows[0].eligible_voxels, 102259, 1);
+    near(rows[0].valid_voxels, 93690, 1);
+    near(rows[0].t1_median_ms, 1213.52, 0.05);
+    near(rows[0].t1_iqr_ms, 638.45, 0.05);
+    near(rows[0].r1_median_s1, 0.8240, 0.001);
+    near(rows[0].m0_median, 6349.25, 0.1);
+    near(rows[0].fit_r2_median, 1.0, 0.001);
   },
   "mt-mri": (rows) => {
     assert.equal(rows.length, 1);
@@ -371,11 +371,11 @@ const imageReferences = {
     valid: [[0, 0], [3177, 1], [29870, 1]],
   },
   "t2-mapping": {
-    dims: [128, 128, 5],
-    t2: [[0, 0], [146, 115.191432], [65770, 55.792749]],
-    s0: [[0, 0], [146, 163.322023], [65770, 292.321834]],
-    fit: [[0, 0], [146, 0.907856], [65770, 0.986936]],
-    valid: [[0, 0], [146, 1], [65770, 1]],
+    dims: [80, 80, 2],
+    t2: [[0, 0], [3021, 175.497894], [9416, 130.573517]],
+    s0: [[0, 0], [3021, 282.502289], [9416, 336.718384]],
+    fit: [[0, 0], [3021, 0.985122], [9416, 0.968082]],
+    valid: [[0, 0], [3021, 1], [9416, 1]],
   },
   "pet-suvr": {
     dims: [78, 94, 85],
@@ -416,11 +416,12 @@ const imageReferences = {
     valid_mask: [[0, 0], [32009, 1], [31182, 1]],
   },
   "t1-mapping": {
-    dims: [144, 144, 3],
-    t1_ms: [[10, 0], [33703, 1105.633057], [34798, 1494.197144]],
-    t1star_ms: [[10, 0], [33703, 968.635620], [34798, 1454.140015]],
-    fit_r2: [[10, 0], [33703, 0.992524], [34798, 0.980823]],
-    valid_mask: [[10, 0], [33703, 1], [34798, 1]],
+    dims: [200, 210, 3],
+    t1_ms: [[0, 0], [46128, 1036.564575], [81095, 3900.335938]],
+    r1_s1: [[0, 0], [46128, 0.964725], [81095, 0.256388]],
+    m0: [[0, 0], [46128, 4328.933105], [81095, 13071.222656]],
+    fit_r2: [[0, 0], [46128, 1], [81095, 1]],
+    valid_mask: [[0, 0], [46128, 1], [81095, 1]],
   },
   "mt-mri": {
     dims: [128, 128, 96],

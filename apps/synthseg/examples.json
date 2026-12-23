@@ -13,5 +13,55 @@
         "bytes": 5176902
       }
     ]
+  },
+  {
+    "id": "flair-brain",
+    "label": "FLAIR brain MRI",
+    "description": "FLAIR MRI supplied with the reference SynthSR implementation, demonstrating contrast-agnostic brain segmentation.",
+    "expectedResult": "FreeSurfer-compatible anatomical labels and volume measurements from FLAIR contrast.",
+    "files": [
+      {
+        "role": "image",
+        "name": "FLAIR.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/560955bf9a1a669bbf2a89709b64f3e64eefe008/examples/synthsr/flair/FLAIR.nii.gz",
+        "sha256": "87edd267540bcdb9734e4a42458c82c2aa8582c61ef6518a792bfdc1e89b5386",
+        "bytes": 2547127
+      }
+    ]
+  },
+  {
+    "id": "t2-head",
+    "label": "T2-weighted head MRI",
+    "description": "T2-weighted head MRI demonstrating contrast-agnostic anatomical brain segmentation.",
+    "expectedResult": "FreeSurfer-compatible anatomical labels and volume measurements from T2 contrast.",
+    "files": [
+      {
+        "role": "image",
+        "name": "chris_t2.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/67c378c8f8ac5313e5dbeee4c8d95ebe2a2f79c9/reg/moving/chris_t2.nii.gz",
+        "sha256": "8b763fcadd7a9ae677d4c5cab86b32831c03cddf146504291e7a5082fd9feee1",
+        "bytes": 4294255
+      }
+    ]
+  },
+  {
+    "id": "brain-ct",
+    "label": "Brain CT",
+    "description": "Head CT in Hounsfield units demonstrating CT brain segmentation (Hounsfield units detected automatically).",
+    "expectedResult": "FreeSurfer-compatible anatomical labels and volume measurements from head CT.",
+    "files": [
+      {
+        "role": "image",
+        "name": "CT_Philips.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/67c378c8f8ac5313e5dbeee4c8d95ebe2a2f79c9/reg/moving/CT_Philips.nii.gz",
+        "sha256": "6b6ebf958bfe2972f27c3f8dc06bd3763eb7646186bd2e5251f37f9aa7a16971",
+        "bytes": 7816605
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "ct": true
+      }
+    }
   }
 ]

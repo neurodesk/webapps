@@ -12,7 +12,7 @@ export const REFERENCE = new URL('./t1-mni-reference.json', import.meta.url);
 // examples.json pins the dataset revision but not file checksums, so the checks pin the bytes.
 export const EXAMPLE_SHA256 = Object.freeze({
   't1_crop.nii.gz': '534a240d1d41881bd33ae5b48ac22051836968775275f1261c4115dca0099649',
-  'MNI152_T1_1mm.nii.gz': 'd1f03e160c2548592a01d98d44d7e0ffa8a8ef58bc9b07d26369e214ba170edb',
+  'tpl-MNI152NLin2009cAsym_res-01_T1w.nii.gz': '1f27aabea9f7183dc0c69dafa71e1787b921ca778d655d9c1bf302b273d5627a',
 });
 // The web app and the command line run one WebAssembly build, so the header and voxel hashes are
 // the gates against the browser reference. Native niimath rounds differently and lands on a

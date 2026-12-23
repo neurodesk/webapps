@@ -1,3 +1,3 @@
 import { verifyExampleTable } from '../../../test-utils/analysis-workflow.mjs';
 
-export const verifyOffline = verifyExampleTable('orthodont-growth', 'leverage', 108, 'R²', 0.256465116);
+export const verifyOffline = verifyExampleTable('bike-weather-regression', 'leverage', 365, 'R²', 0.654973400);

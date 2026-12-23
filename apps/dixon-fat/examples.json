@@ -30,7 +30,7 @@
         "phaseSign": "+1",
         "phaseUnits": "radians",
         "complexEstimator": "signed-unbiased",
-        "maxOffResonanceHz": 300,
+        "maxOffResonanceHz": 250,
         "maxR2Star": 300,
         "spatialSmoothness": 0.005,
         "maskThresholdPct": 5,

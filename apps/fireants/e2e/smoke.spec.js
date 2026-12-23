@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { affineDifference, downsampledExamplePair, ncc, readVolume, resampleToGrid } from "../../../test-utils/registration-similarity.mjs";
 
 const examples = JSON.parse(await readFile(new URL("../examples.json", import.meta.url), "utf8"));
+const exampleUrls = new Set(examples.flatMap((example) => example.files.map((file) => file.url)));
 const fixture = await readFile(new URL("../../../exes/synthseg/test/fixtures/small.nii.gz", import.meta.url));
 
 // Replaces only the registration worker and records what the page posts to it.
@@ -43,7 +44,7 @@ async function configureExampleFixtures(page, files) {
 }
 
 function serveExamples(page, bodyFor) {
-  return page.context().route("**/reg/**", (route) => route.fulfill({
+  return page.context().route((url) => exampleUrls.has(url.href), (route) => route.fulfill({
     body: bodyFor(route.request().url()),
     contentType: "application/gzip",
     headers: {

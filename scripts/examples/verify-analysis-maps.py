@@ -93,15 +93,19 @@ def verify(cache, directory):
     compare(directory, app, files["control"], cbf=flow, valid=valid)
 
     app = "t2-mapping"
+    t2_example = json.loads((APPS / app / "examples.json").read_text())[0]
+    t2_params = t2_example.get("automation", {}).get("parameters", {})
     echoes = inputs(cache, app)["echoes"]
     signal_data = echoes.get_fdata()
-    times = np.arange(1, 11) * 12.9
-    above_floor = signal_data.min(axis=-1) > 20
+    times = np.array([float(v) for v in str(t2_params["times"]).split(",")])
+    floor = float(t2_params.get("floor", 0))
+    min_r2 = float(t2_params.get("minR2", 0.90))
+    above_floor = signal_data.min(axis=-1) > floor
     logs = np.log(signal_data[above_floor].T)
     slope, intercept = np.polyfit(times, logs, 1)
     residuals = logs - intercept - times[:, None] * slope
     r2 = 1 - np.sum(residuals**2, axis=0) / np.sum((logs - logs.mean(axis=0)) ** 2, axis=0)
-    passed = (slope < 0) & (r2 >= 0.90)
+    passed = (slope < 0) & (r2 >= min_r2)
     valid = np.zeros_like(above_floor)
     valid[above_floor] = passed
 
