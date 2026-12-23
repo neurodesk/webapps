@@ -2,15 +2,19 @@ const REAL_STEPS = [1, 2, 2.5, 5, 10];
 const INT_STEPS = [1, 2, 5, 10];
 const MAX_TICKS = 32;
 
+function stepLsbExponent(step) {
+  if (!Number.isFinite(step) || step <= 0) return 0;
+  const [mantissaRaw, expPart] = step.toExponential(3).split('e');
+  const exponent = Number(expPart);
+  const mantissa = mantissaRaw.replace(/(\.\d*?[1-9])0+$/, '$1').replace(/\.0+$/, '');
+  const dot = mantissa.indexOf('.');
+  const fracDigits = dot >= 0 ? mantissa.length - dot - 1 : 0;
+  return exponent - fracDigits;
+}
+
 function stepDecimals(step) {
-  if (!Number.isFinite(step) || step <= 0 || step >= 1) return 0;
-  for (let d = 0; d <= 12; d++) {
-    const scaled = step * (10 ** d);
-    if (Math.abs(scaled - Math.round(scaled)) <= 1e-6 * Math.max(1, Math.abs(scaled))) {
-      return d;
-    }
-  }
-  return Math.min(12, Math.max(0, Math.ceil(-Math.log10(step)) + 1));
+  if (!Number.isFinite(step) || step <= 0) return 0;
+  return Math.max(0, -stepLsbExponent(step));
 }
 
 function snapToStep(value, step) {
@@ -21,11 +25,31 @@ function snapToStep(value, step) {
     return Object.is(rounded, -0) ? 0 : rounded;
   }
   const decimals = stepDecimals(step);
-  if (decimals <= 12 && Math.abs(value) < 1e15) {
+  if (decimals <= 20 && Math.abs(value) < 1e15) {
     const rounded = Number(value.toFixed(decimals));
     return Object.is(rounded, -0) ? 0 : rounded;
   }
-  return Object.is(value, -0) ? 0 : value;
+  const rounded = Number(value.toPrecision(15));
+  return Object.is(rounded, -0) ? 0 : rounded;
+}
+
+/**
+ * Map a value onto [0, 1] across [min, max] without overflowing when
+ * max - min exceeds Number.MAX_VALUE (for example [-1e308, 1e308]).
+ */
+export function projectRatio(value, min, max) {
+  if (!Number.isFinite(value) || !Number.isFinite(min) || !Number.isFinite(max)) return 0.5;
+  if (min === max) return 0.5;
+  const span = max - min;
+  if (Number.isFinite(span) && span !== 0) {
+    const diff = value - min;
+    if (Number.isFinite(diff)) return diff / span;
+  }
+  const halfMin = min * 0.5;
+  const halfMax = max * 0.5;
+  const halfSpan = halfMax - halfMin;
+  if (!Number.isFinite(halfSpan) || halfSpan === 0) return 0.5;
+  return (value * 0.5 - halfMin) / halfSpan;
 }
 
 function niceStep(span, targetCount, integer) {
@@ -74,18 +98,22 @@ export function formatTick(value, step) {
   const abs = Math.abs(value);
   if (abs >= 1e7 || abs < 1e-4) {
     const sig = Number.isFinite(step) && step > 0
-      ? Math.min(12, Math.max(4, Math.ceil(Math.log10(abs / step)) + 2))
+      ? Math.min(17, Math.max(4, Math.floor(Math.log10(abs)) - stepLsbExponent(step) + 2))
       : 4;
     return value.toExponential(Math.max(1, sig - 1)).replace(/(\.\d*?[1-9])0+e/, '$1e').replace(/\.0+e/, 'e');
   }
   const decimals = stepDecimals(step);
-  if (decimals === 0 && Math.abs(value - Math.round(value)) <= 1e-9) {
-    return String(Math.round(value));
+  if (decimals === 0) {
+    if (Math.abs(value - Math.round(value)) <= 1e-9) {
+      return String(Math.round(value));
+    }
+    if (Number.isFinite(step) && step > 0) {
+      const extra = step < 10 ? 1 : 0;
+      return value.toFixed(extra).replace(/(\.\d*?[1-9])0+$/, '$1').replace(/\.0+$/, '');
+    }
+    return String(Number(value.toPrecision(6)));
   }
-  if (decimals > 0) {
-    return value.toFixed(decimals).replace(/(\.\d*?[1-9])0+$/, '$1').replace(/\.0+$/, '');
-  }
-  return String(Number(value.toPrecision(6)));
+  return value.toFixed(Math.min(20, decimals)).replace(/(\.\d*?[1-9])0+$/, '$1').replace(/\.0+$/, '');
 }
 
 /**
@@ -114,7 +142,7 @@ export function niceScale(min, max, targetCount = 5, { integer = false, minZero 
   }
 
   const mag = Math.max(Math.abs(loIn), Math.abs(hiIn));
-  const noiseFloor = mag > 0 ? mag * 1e-12 : 0;
+  const noiseFloor = mag > 0 ? mag * Number.EPSILON * 16 : 0;
 
   if (hasBounds) {
     if (rawSpan <= 0) {
@@ -138,7 +166,7 @@ export function niceScale(min, max, targetCount = 5, { integer = false, minZero 
     }
 
     const ticks = [];
-    const safeIndex = Math.max(Math.abs(loIn), Math.abs(hiIn)) / step <= 1e12;
+    const safeIndex = Math.max(Math.abs(loIn), Math.abs(hiIn)) / step <= 1e14;
     if (safeIndex) {
       const kStart = Math.ceil((loIn - step * 1e-9) / step);
       const kEnd = Math.floor((hiIn + step * 1e-9) / step);
@@ -198,7 +226,7 @@ export function niceScale(min, max, targetCount = 5, { integer = false, minZero 
   }
 
   const ticks = [];
-  const safeIndex = adjMag / step <= 1e12;
+  const safeIndex = adjMag / step <= 1e14;
   if (safeIndex) {
     let kLo = minZero && loIn >= 0 ? 0 : Math.floor(loIn / step + 1e-9);
     let kHi = Math.ceil(hiIn / step - 1e-9);
@@ -221,6 +249,7 @@ export function niceScale(min, max, targetCount = 5, { integer = false, minZero 
   } else {
     const count = Math.min(MAX_TICKS, Math.max(1, Math.ceil(rawSpan / step)));
     const actualStep = rawSpan / count;
+    step = actualStep;
     for (let i = 0; i <= count; i++) {
       const candidate = i === count ? hiIn : loIn + i * actualStep;
       pushUnique(ticks, candidate);

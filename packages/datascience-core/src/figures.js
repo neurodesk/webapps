@@ -1,4 +1,4 @@
-import { formatTick, niceScale } from './ticks.js';
+import { formatTick, niceScale, projectRatio } from './ticks.js';
 
 function sampleIndices(length, limit = 200) {
   if (length <= limit) return Array.from({ length }, (_, i) => i);
@@ -85,8 +85,7 @@ export function drawSpecial(ctx, width, height, plot, palette, colors, format) {
 
   function grid(min, max, options = {}) {
     const scale = niceScale(min, max, options.targetCount ?? 4, options);
-    const span = (scale.max - scale.min) || 1;
-    const y = value => bottom - h * ((value - scale.min) / span);
+    const y = value => bottom - h * projectRatio(value, scale.min, scale.max);
     for (const value of scale.ticks) {
       const at = y(value);
       path([[left, at], [right, at]], palette.border, 1);
@@ -233,8 +232,7 @@ export function drawSpecial(ctx, width, height, plot, palette, colors, format) {
       integer: Boolean(plot.integerX),
       bounds: plot.xRange ?? null,
     });
-    const xSpan = (xScale.max - xScale.min) || 1;
-    const x = value => left + w * (value - xScale.min) / xSpan;
+    const x = value => left + w * projectRatio(value, xScale.min, xScale.max);
     const { y } = grid(Math.min(...ys), Math.max(...ys), {
       bounds: plot.yRange ?? null,
       integer: Boolean(plot.integerY),
@@ -382,8 +380,7 @@ export function drawSpecial(ctx, width, height, plot, palette, colors, format) {
     if (!rows.length) return;
     const low = Math.min(0, ...rows.map(r => r[2]));
     const high = Math.max(0, ...rows.map(r => r[3]));
-    const span = (high - low) || 1;
-    const x = value => width * (0.3 + 0.61 * (value - low) / span);
+    const x = value => width * (0.3 + 0.61 * projectRatio(value, low, high));
     path([[x(0), 10], [x(0), bottom]], palette.textDim);
     const step = (bottom - 10) / rows.length;
     rows.forEach(([name, effect, lo, hi, weight], i) => {
@@ -445,9 +442,10 @@ export function drawSpecial(ctx, width, height, plot, palette, colors, format) {
       const idx = Math.max(0, index);
       const base = list[idx % list.length];
       const tier = Math.floor(idx / list.length);
+      const alphas = [1, 0.72, 0.52, 0.4];
       return {
         color: base,
-        alpha: tier === 0 ? 1 : tier === 1 ? 0.58 : 0.36,
+        alpha: alphas[Math.min(tier, alphas.length - 1)],
         tier,
         glyph: glyphs[Math.min(tier, glyphs.length - 1)],
       };
@@ -457,10 +455,16 @@ export function drawSpecial(ctx, width, height, plot, palette, colors, format) {
       ctx.globalAlpha = style.alpha;
       ctx.fillRect(sx, sy, sw, sh);
       ctx.globalAlpha = 1;
-      if (style.tier > 0) {
+      if (style.tier === 1) {
         ctx.fillStyle = palette.bg;
-        const inset = style.tier === 1 ? sw * 0.32 : sw * 0.2;
-        ctx.fillRect(sx + inset, sy, Math.max(1.5, sw - inset * 2), sh);
+        ctx.fillRect(sx + sw * 0.34, sy, Math.max(1.5, sw * 0.32), sh);
+      } else if (style.tier === 2) {
+        ctx.fillStyle = palette.bg;
+        ctx.fillRect(sx + sw * 0.5, sy, sw * 0.5, sh);
+      } else if (style.tier >= 3) {
+        ctx.fillStyle = palette.bg;
+        ctx.fillRect(sx + sw * 0.2, sy, Math.max(1.5, sw * 0.18), sh);
+        ctx.fillRect(sx + sw * 0.62, sy, Math.max(1.5, sw * 0.18), sh);
       }
     };
 

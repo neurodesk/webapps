@@ -444,7 +444,21 @@ test('histogram, correlation matrix, distribution, tree, and dendrogram emit val
   assert.ok(dendro.regions.some(reg => reg.label === 'Merge distance 3.2'));
 });
 
-test('niceScale terminates on rounding-noise, huge-offset, and extreme-magnitude domains and keeps ticks distinct', () => {
+test('niceScale preserves exact fractional, sub-micro, large-offset, and extreme-magnitude ticks without NaN projection', () => {
+  assert.deepEqual(niceScale(0, 10, 4).ticks, [0, 2.5, 5, 7.5, 10]);
+  assert.deepEqual(niceScale(-4, 5, 4).ticks, [-5, -2.5, 0, 2.5, 5]);
+  const shifted = niceScale(2.5, 12.5, 4);
+  assert.deepEqual(shifted.ticks, [2.5, 5, 7.5, 10, 12.5]);
+  assert.equal(shifted.min, 2.5);
+
+  const tinySigned = niceScale(-1e-13, 1e-13, 4);
+  assert.deepEqual(tinySigned.ticks, [-1e-13, -5e-14, 0, 5e-14, 1e-13]);
+
+  const microOffset = niceScale(5.0000001, 5.0000009, 4);
+  assert.ok(microOffset.ticks.length >= 4);
+  const microLabels = microOffset.ticks.map(t => formatTick(t, microOffset.step));
+  assert.equal(new Set(microLabels).size, microLabels.length);
+
   const noise = niceScale(0.3, 0.1 + 0.2, 4);
   assert.ok(noise.ticks.length >= 2 && noise.ticks.length <= 33);
   assert.ok(noise.min < noise.max);
@@ -456,26 +470,90 @@ test('niceScale terminates on rounding-noise, huge-offset, and extreme-magnitude
   assert.ok(ulpEdge.ticks.length >= 2 && ulpEdge.min < ulpEdge.max);
 
   const trillion = niceScale(1e12, 1e12 + 1, 4);
-  assert.ok(trillion.min < trillion.max);
-  assert.equal(new Set(trillion.ticks).size, trillion.ticks.length);
+  assert.equal(trillion.min, 1e12);
+  assert.equal(trillion.max, 1e12 + 1);
+  assert.equal(trillion.ticks.length, 5);
+  const trillionLabels = trillion.ticks.map(t => formatTick(t, trillion.step));
+  assert.equal(new Set(trillionLabels).size, trillionLabels.length);
+
+  const trillionBounds = niceScale(1e12, 1e12 + 1, 4, { bounds: [1e12, 1e12 + 1] });
+  const boundLabels = trillionBounds.ticks.map(t => formatTick(t, trillionBounds.step));
+  assert.equal(new Set(boundLabels).size, boundLabels.length);
 
   const offsetFifty = niceScale(1.7e12, 1.7e12 + 50, 4);
-  assert.ok(offsetFifty.min < offsetFifty.max);
+  assert.ok(offsetFifty.max - offsetFifty.min <= 100);
   assert.ok(offsetFifty.ticks.length >= 2);
 
   const extreme = niceScale(-1e308, 1e308, 4);
   assert.ok(Number.isFinite(extreme.min) && Number.isFinite(extreme.max) && Number.isFinite(extreme.step));
   assert.ok(extreme.ticks.every(Number.isFinite));
 
+  const extremeScatter = renderSvg({
+    type: 'scatter',
+    x: 'X',
+    y: 'Y',
+    points: [[-1e308, -1e308], [0, 0], [1e308, 1e308]],
+  });
+  assert.ok(!extremeScatter.svg.includes('NaN'));
+  assert.ok(extremeScatter.regions.every(reg => Number.isFinite(reg.x) && Number.isFinite(reg.y)));
+
+  const extremeCurve = renderSvg({
+    type: 'curve',
+    x: 'X',
+    y: 'Y',
+    points: [[-1e308, -1e308], [0, 0], [1e308, 1e308]],
+  });
+  assert.ok(!extremeCurve.svg.includes('NaN'));
+  assert.ok(extremeCurve.regions.every(reg => Number.isFinite(reg.x) && Number.isFinite(reg.y)));
+
   const narrowInt = niceScale(12341, 12349, 4);
   const narrowLabels = narrowInt.ticks.map(t => formatTick(t, narrowInt.step));
   assert.equal(new Set(narrowLabels).size, narrowLabels.length);
   assert.ok(narrowLabels.includes('12342'));
 
+  assert.equal(formatTick(1384202.3, 20), '1384202');
+
   const years = niceScale(2011, 2012, 4);
   const yearLabels = years.ticks.map(t => formatTick(t, years.step));
   assert.equal(new Set(yearLabels).size, yearLabels.length);
   assert.ok(yearLabels.includes('2011.25') || yearLabels.includes('2011.2'));
+});
+
+test('20-category heatmap gives every strip tier distinct opacity and cutout geometry', () => {
+  const count = 20;
+  const { svg } = renderSvg({
+    type: 'heatmap',
+    features: ['f1', 'f2'],
+    categories: Array.from({ length: count }, (_, i) => `G${i + 1}`),
+    groups: Array.from({ length: count }, (_, i) => i),
+    clusters: Array.from({ length: count }, (_, i) => i + 1),
+    matrix: Array.from({ length: count }, (_, i) => [i - 10, 10 - i]),
+  });
+  // Group strip at x=8..21 has 4 tiers across 20 categories; verify rows 0, 5, 10, 15
+  // (which share palette color 0) have 4 distinct (opacity, cutout x-positions) signatures.
+  const rects = [...svg.matchAll(/<rect\b([^>]+)\/>/g)].map(([, attrs]) => {
+    const get = name => attrs.match(new RegExp(`${name}="([^"]+)"`))?.[1] ?? null;
+    return {
+      fill: get('fill'),
+      x: Number(get('x')),
+      y: Number(get('y')),
+      w: Number(get('width')),
+      opacity: get('fill-opacity') ?? '1',
+    };
+  });
+  const baseRows = rects.filter(r => r.x === 8 && r.w === 13);
+  assert.equal(baseRows.length, count);
+  const signatures = [0, 5, 10, 15].map(idx => {
+    const base = baseRows[idx];
+    const cutouts = rects
+      .filter(r => r.fill === PALETTE.bg && Math.abs(r.y - base.y) < 0.01 && r.x >= 8 && r.x < 21)
+      .map(r => `${r.x.toFixed(1)}:${r.w.toFixed(1)}`)
+      .join(',');
+    return `${base.opacity}|${cutouts}`;
+  });
+  assert.equal(new Set(signatures).size, 4);
+  assert.ok(signatures[0].endsWith('|'));
+  assert.ok(signatures[3].includes(','));
 });
 
 test('25-category confusion matrix fits inside 320x250 phone canvas, distribution uses true count, and null bars render cleanly', () => {

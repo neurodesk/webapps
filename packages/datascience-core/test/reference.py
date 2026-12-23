@@ -87,6 +87,9 @@ class ReferenceTests(unittest.TestCase):
         tiny = [["amplitude"]] + [[str(x * 1e-13)] for x in np.sin(2*np.pi*np.arange(128)/16)]
         self.assertEqual(analyze("signal-explorer", tiny, column="amplitude")["stats"]["Peak Hz"], 8)
         self.assertIsNone(analyze("signal-explorer", data, column="amplitude", low=20, high=30)["stats"]["Peak Hz"])
+        large_dc = [["amplitude"]] + [[str(1e6 + x)] for x in np.sin(2*np.pi*np.arange(128)/16)]
+        self.assertEqual(analyze("signal-explorer", large_dc, column="amplitude")["stats"]["Peak Hz"], 8)
+        self.assertIsNone(analyze("signal-explorer", large_dc, column="amplitude", low=20, high=30)["stats"]["Peak Hz"])
 
     def test_repeated_measures(self):
         data = table("id,visit,y\na,1,2\na,2,4\nb,1,1\nb,2,4\nc,1,3\nc,2,4")
@@ -110,6 +113,16 @@ class ReferenceTests(unittest.TestCase):
         censor_heavy = [["t", "event"]] + [[str(i), "0"] for i in range(1, 5000)] + [["5000", "1"]]
         heavy = analyze("survival-analysis", censor_heavy, time="t", event="event", cox=False)
         self.assertEqual(heavy["plot"]["points"], [[0, 1.0], [5000.0, 1.0], [5000.0, 0.0]])
+        # Downsampled high-event curves must stay strictly horizontal/vertical and preserve large cliffs.
+        cliff = [["t", "event"]] + [[str(i), "1"] for i in range(1, 1000)] + [["1000", "1"]] * 1500 + [["1000.5", "0"]] + [[str(i), "1"] for i in range(1001, 2005)]
+        down = analyze("survival-analysis", cliff, time="t", event="event", cox=False)
+        pts = down["plot"]["points"]
+        for a, b in zip(pts, pts[1:]):
+            self.assertTrue(a[0] == b[0] or a[1] == b[1], f"Diagonal KM segment {a} -> {b}")
+        censor_t, censor_s = down["plot"]["censoring"][0]
+        # Right-continuous step value at censor_t is the last point with x <= censor_t.
+        curve_at_censor = [p[1] for p in pts if p[0] <= censor_t][-1]
+        self.assertLess(abs(curve_at_censor - censor_s), 1e-3)
 
     def test_mixed_effects_fixed_table_reports_z_p_and_ci(self):
         data = [["g", "x", "y"]] + [[f"G{i % 10}", str(i % 4), str(2 + 1.5 * (i % 4) + (i % 10) * 0.2)] for i in range(40)]

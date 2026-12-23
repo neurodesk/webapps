@@ -14,23 +14,35 @@ def analyze():
     unique, indices, counts = np.unique(times, return_inverse=True, return_counts=True)
     deaths = np.bincount(indices, weights=events)
     for time, count, n in zip(unique, counts, deaths):
-        prev = survival
         survival *= 1 - n / at_risk
         if n > 0:
-            event_steps.append(([time, prev], [time, survival]))
+            event_steps.append((time, survival))
         if count - n > 0:
             censoring.append([time, survival])
         rows.append([time, at_risk, int(n), int(count-n), survival])
         at_risk -= count
     if len(event_steps) > 1998:
-        chosen = np.linspace(0, len(event_steps) - 1, 1998, dtype=int)
-        event_steps = [event_steps[i] for i in chosen]
+        kept = {0, len(event_steps) - 1}
+        last_surv = event_steps[0][1]
+        for i in range(1, len(event_steps) - 1):
+            if last_surv - event_steps[i][1] >= 1e-3:
+                kept.add(i)
+                last_surv = event_steps[i][1]
+        if len(kept) < 1998:
+            for idx in np.linspace(0, len(event_steps) - 1, 1998, dtype=int):
+                if len(kept) >= 1998:
+                    break
+                kept.add(int(idx))
+        event_steps = [event_steps[i] for i in sorted(kept)]
     points = [[0, 1.0]]
-    for before, after in event_steps:
-        points.append(before)
-        points.append(after)
-    if len(unique) and (not points or points[-1][0] < unique[-1]):
-        points.append([unique[-1], survival])
+    cur = 1.0
+    for time, after in event_steps:
+        if points[-1][0] != time:
+            points.append([time, cur])
+        points.append([time, after])
+        cur = after
+    if len(unique) and points[-1][0] < unique[-1]:
+        points.append([unique[-1], cur])
     median = next((r[0] for r in rows if r[4] <= 0.5), "Not reached")
     stats = {"Observations": len(times), "Events": int(events.sum()), "Median": median}
     details = {}

@@ -1,5 +1,5 @@
 import { drawSpecial } from './figures.js';
-import { formatTick, niceScale } from './ticks.js';
+import { formatTick, niceScale, projectRatio } from './ticks.js';
 import { prepareCanvas, readGenomicsPalette, setCanvasHitRegions } from '@neurodesk/genomics-core/plots';
 
 export function buildKeyboardSteps(regions) {
@@ -161,8 +161,8 @@ export function paintChart(ctx, width, height, plot, palette) {
   const xmax = xScale.max;
   const ymin = yScale.min;
   const ymax = yScale.max;
-  const x = value => xmin === xmax ? (right + left) / 2 : left + (value - xmin) / (xmax - xmin) * span;
-  const y = value => bottom - (value - ymin) / ((ymax - ymin) || 1) * (bottom - top);
+  const x = value => left + projectRatio(value, xmin, xmax) * span;
+  const y = value => bottom - projectRatio(value, ymin, ymax) * (bottom - top);
 
   function line(x1, y1, x2, y2, stroke, weight = 1) {
     ctx.beginPath();
@@ -229,7 +229,7 @@ export function paintChart(ctx, width, height, plot, palette) {
         y: hitY,
         w: Math.max(4, bw),
         h: hitH,
-        label: `${format(plot.edges[i], 4)}–${format(plot.edges[i + 1], 4)} · ${plot.y} ${count}`,
+        label: `${formatTick(plot.edges[i], xScale.step)}–${formatTick(plot.edges[i + 1], xScale.step)} · ${plot.y} ${count}`,
       });
     });
     return regions;

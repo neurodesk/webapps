@@ -1,6 +1,7 @@
 const indexURL = 'https://cdn.jsdelivr.net/pyodide/v0.27.0/full/';
 
 export const RUN_WRAPPER = [
+  'import sys as _sys',
   'import warnings as _warnings',
   '_scope = {"payload": _payload}',
   'try:',
@@ -9,7 +10,17 @@ export const RUN_WRAPPER = [
   '        _result = _scope["encode"](_scope["analyze"]())',
   'finally:',
   '    _scope.clear()',
+  '    for _attr in ("last_traceback", "last_value", "last_type", "last_exc"):',
+  '        if hasattr(_sys, _attr):',
+  '            setattr(_sys, _attr, None)',
   '_result',
+].join('\n');
+
+export const CLEAR_LAST_EXC = [
+  'import sys as _sys',
+  'for _attr in ("last_traceback", "last_value", "last_type", "last_exc"):',
+  '    if hasattr(_sys, _attr):',
+  '        setattr(_sys, _attr, None)',
 ].join('\n');
 
 let pyodidePromise = null;
@@ -89,24 +100,48 @@ export function createPythonAnalysis(commonSource, library, source, { loadRuntim
       localPackages.add(pkg);
     }
     report(0.55, 'Analysing observations…');
-    const globals = py.toPy({
-      _payload: JSON.stringify({ headers: table.headers, rows: table.rows, parameters }),
-      _code: commonSource + '\n' + source,
-    });
+    let globals = null;
+    let outcome;
+    let userError = null;
     try {
+      globals = py.toPy({
+        _payload: JSON.stringify({ headers: table.headers, rows: table.rows, parameters }),
+        _code: commonSource + '\n' + source,
+      });
       const text = py.runPython(RUN_WRAPPER, { globals });
-      return JSON.parse(text);
+      outcome = JSON.parse(text);
     } catch (error) {
       const isFatal = Boolean(error?.pyodide_fatal_error) || error?.name !== 'PythonError';
       if (isFatal) {
+        if (globals) {
+          try {
+            globals.clear?.();
+            globals.destroy?.();
+          } catch {
+            // Runtime is already marked fatal and will be discarded.
+          }
+        }
         resetRuntime();
         throw fatalError(error?.message || 'Python runtime failed fatally.', error);
       }
       const line = (error.message || '').trim().split('\n').at(-1) || 'Analysis failed.';
-      throw new Error(line.replace(/^(ValueError|RuntimeError): /, ''));
-    } finally {
-      globals.clear?.();
-      globals.destroy?.();
+      userError = new Error(line.replace(/^(ValueError|RuntimeError): /, ''));
     }
+
+    try {
+      if (globals) {
+        globals.clear?.();
+        globals.destroy?.();
+      }
+      if (userError) {
+        py.runPython(CLEAR_LAST_EXC);
+      }
+    } catch (cleanupError) {
+      resetRuntime();
+      throw fatalError(cleanupError?.message || 'Python runtime cleanup failed.', cleanupError);
+    }
+
+    if (userError) throw userError;
+    return outcome;
   };
 }
