@@ -75,7 +75,11 @@ function question(node, block, state, actions) {
         choiceButton.setAttribute('aria-pressed', String(choice === i));
         choiceButton.disabled = revealed || !actions.answer;
       });
-      if (!revealed) return answer.replaceChildren();
+      if (!revealed) {
+        const receipt = choice === undefined ? '' : 'Vote received · ' + letter(choice) + '. Select another option to change it.';
+        if (answer.textContent !== receipt) answer.textContent = receipt;
+        return;
+      }
       const verdict = spelled || block.answer === null ? null : choice === block.answer ? 'Correct.' : 'The answer is ' + letter(block.answer) + '.';
       answer.replaceChildren(...[
         verdict && el('strong', { 'data-verdict': '' }, verdict),

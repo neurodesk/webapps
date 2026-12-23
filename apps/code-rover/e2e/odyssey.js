@@ -215,6 +215,8 @@ test('Odyssey · a planned match needs a deliberate tutorial choice and keeps it
   await p.click('#runPlan');
   try {
     await expect(p.locator('#cupNotice')).toContainText('Choose a tutorial');
+    await expect(p.locator('#cupNotice')).toBeVisible();
+    await expect(p.locator('#tutorialGroup')).toBeVisible();
     await expect(p.locator('#tutorialGroup')).toHaveValue('');
     await expect(p.locator('#campaignStage')).toBeHidden();
     await p.selectOption('#tutorialGroup', '0');

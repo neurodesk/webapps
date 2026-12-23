@@ -507,12 +507,12 @@ export function classroomTools({ hosted, warmed, project,openPractice,player,awa
         const prior = book.prior(s.expires);
         if (!s.season && prior.some(Boolean))
           send({ type: 'carry', goal: book.goal(), prior, cups: book.cups(s.expires) });
+        const launchPending = !!pending;
         if (pending) {
           plan = pending;
           pending = null;
           cursor = 0;
           persistPlan();
-          advance();
         } else
           try {
             const [week, step,used,snapshot] = JSON.parse(sessionStorage.getItem('engg1001:plan:' + s.expires) || '[]');
@@ -534,6 +534,7 @@ export function classroomTools({ hosted, warmed, project,openPractice,player,awa
             /* offer a fresh plan */
           }
         $('otherActivities').open = !plan;
+        if (launchPending) advance();
       } else student();
     }
     if (s.host) {

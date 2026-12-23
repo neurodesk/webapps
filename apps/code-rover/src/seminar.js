@@ -720,7 +720,8 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
         if (focus === 'classFigureNext' || focus === 'classFigureBack') {
           const button = $(focus);
           const next = $('advancePlan');
-          const fallback = next && !next.hidden && !next.disabled ? next : frames.querySelector('button:enabled');
+          const fallback = focus === 'classFigureNext' && next && !next.hidden && !next.disabled
+            ? next : frames.querySelector('button:enabled');
           (button.disabled ? fallback : button)?.focus({ preventScroll: true });
         }
       }

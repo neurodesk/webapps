@@ -309,6 +309,7 @@ export function liveCampaign(send, book, notebook, refreshPlan, player, openPrac
     if(kind==='duelLive'){
       setup.formula=$('duelFormula').value.trim();
       if(!formulaResults(setup.formula)||$('campaignGame').value!==kind){
+        $('otherActivities').open=true;
         controls.open=true;
         $('campaignGame').value=kind;
         $('campaignGame').dispatchEvent(new Event('change'));
@@ -325,6 +326,7 @@ export function liveCampaign(send, book, notebook, refreshPlan, player, openPrac
     if(['football','decathlon','fieldMeet','orbitalBuild','districts'].includes(kind)){
       const picker=$('tutorialGroup');
       if(!picker?.value){
+        $('otherActivities').open=true;
         controls.open=true;
         $('campaignGame').value=kind;
         $('campaignGame').dispatchEvent(new Event('change'));

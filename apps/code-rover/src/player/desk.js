@@ -1,5 +1,6 @@
 // The lecturer's desk: what the class sees, the notes for it and how the room
 // is going.
+import { paceLabels, paceMeter } from '../class-pace.js';
 import { lectureById } from '../lectures/index.js';
 import { validRoomCode } from '../route.js';
 import { createStage, totalsBars } from './blocks.js';
@@ -34,6 +35,7 @@ export function desk({ code }, context) {
     },
     status(message) {
       moves.length = 0;
+      classDesk?.disconnected();
       context.progress.setText(message);
     },
     closed(reason) {
@@ -119,7 +121,12 @@ function build({ page, progress, technicalLog }, code, lecture, current, send) {
   const online = stat('Online');
   const answered = stat('Answered');
   const ran = stat('Ran the code');
-  const lost = stat('Explain again');
+  const requests = el('strong', { class: 'nd-stat-value' }, '0');
+  const meter = el('meter', { 'aria-label': 'Students asking for another explanation', min: 0, max: 1, value: 0 });
+  const lost = el('div', { class: 'nd-request-count', 'data-stat': 'Explain again' },
+    requests, el('span', {}, 'Explain again'), meter);
+  const pace = paceMeter();
+  const updates = el('span', { role: 'status', class: 'nd-sr-only' });
   const totals = el('div', { 'data-live-totals': '' });
   const questions = el('div', { class: 'nd-report-stack', 'data-questions': '' });
 
@@ -130,23 +137,27 @@ function build({ page, progress, technicalLog }, code, lecture, current, send) {
     onclick: () => window.open('?screen=' + code, '_blank', 'popup,width=1280,height=720'),
   });
 
-  page.replaceChildren(el('div', { class: 'nd-report-split' },
-    el('div', { class: 'nd-report-stack' },
-      el('header', { class: 'nd-prose' },
-        el('strong', { role: 'heading', 'aria-level': 1 }, lecture.title), ' ',
-        position),
-      el('nav', { class: 'nd-row', 'aria-label': 'Lecture blocks' }, previous, next, reveal),
-      stage.node,
-      upNext),
-    el('aside', { class: 'nd-report-stack nd-prose', 'aria-label': 'Class' },
-      projector,
-      el('div', { class: 'nd-stat-grid' }, online.card, answered.card, ran.card, lost.card),
-      totals,
-      el('strong', {}, 'Questions'),
-      questions,
-      joinCard(code, { class: 'nd-report-stack nd-qr-compact' }),
-      button('End class', { onclick: () => (confirm.hidden = false) }),
-      confirm)));
+  const feedback = el('div', { role: 'region', class: 'nd-class-feedback-bar', 'aria-label': 'Class feedback' },
+    online.card, lost, pace.panel, updates);
+  const heading = el('strong');
+  const messages = el('section', { class: 'nd-report-stack nd-prose', hidden: true }, heading, questions);
+  const mutedList = el('div', { class: 'nd-report-stack' });
+  const mutedLabel = el('summary');
+  const muted = el('details', { hidden: true }, mutedLabel, mutedList);
+  page.replaceChildren(
+    el('header', { class: 'nd-prose' },
+      el('strong', { role: 'heading', 'aria-level': 1 }, lecture.title), ' ', position),
+    feedback,
+    el('div', { class: 'nd-report-split' },
+      el('div', { class: 'nd-report-stack' },
+        el('nav', { class: 'nd-row', 'aria-label': 'Lecture blocks' }, previous, next, reveal),
+        messages, stage.node, upNext),
+      el('aside', { class: 'nd-report-stack nd-prose', 'aria-label': 'Class' },
+        projector,
+        answered.card, ran.card, totals,
+        joinCard(code, { compact: true }),
+        muted,
+        button('End class', { onclick: () => (confirm.hidden = false) }), confirm)));
 
   function arrows(event) {
     const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
@@ -169,29 +180,54 @@ function build({ page, progress, technicalLog }, code, lecture, current, send) {
     next.disabled = index === last;
     reveal.hidden = block.type !== 'question';
     reveal.disabled = view.revealed.includes(index);
+    reveal.textContent = block.answer === null ? 'Show results' : 'Show answer';
     upNext.replaceChildren(...(index < last ? ['Next: ', ...inline(lecture.blocks[index + 1].title)] : ['This is the last block.']));
     online.set(view.online);
     answered.card.hidden = !votes;
     ran.card.hidden = block.type !== 'code';
     answered.set(votes ? votes.reduce((sum, count) => sum + count, 0) : 0);
     ran.set(view.ran[index] || 0);
-    lost.set(view.lost);
-    totals.replaceChildren(...(votes ? [totalsBars(block.options, votes, block.answer)] : []));
+    requests.textContent = String(view.lost);
+    meter.max = Math.max(1, view.online, view.lost);
+    meter.value = view.lost;
+    lost.classList.toggle('is-active', view.lost > 0);
+    pace.update(view.pace);
+    // Once revealed the totals are already alongside the question.
+    totals.hidden = !votes || reveal.disabled;
+    totals.replaceChildren(...(totals.hidden ? [] : [totalsBars(block.options, votes, block.answer)]));
     // Rebuild the list only when it changes, so a Done button keeps its focus.
     const open = view.asked.filter(entry => !entry.done);
-    const ids = open.map(entry => entry.id).join();
+    const summary = [view.lost + ' asking for another explanation', open.length + ' questions',
+      ...paceLabels.map((label, i) => label + ' ' + (view.pace?.[i] ?? '—'))].join(' · ');
+    if (updates.textContent !== summary) updates.textContent = summary;
+    const silenced = view.muted || [];
+    const ids = open.map(entry => entry.id).join() + '/' + silenced.join();
     if (ids === listed) return;
     listed = ids;
-    questions.replaceChildren(...(open.length
-      ? open.map(entry => el('div', { class: 'nd-message', 'data-question': '' },
-        el('p', {}, entry.text),
-        button('Done', { class: 'nd-btn nd-btn-secondary nd-btn-sm', onclick: () => send({ type: 'settle', id: entry.id }) })))
-      : [el('p', { class: 'nd-hint' }, 'No questions waiting.')]));
+    muted.hidden = !silenced.length;
+    mutedLabel.textContent = 'Muted senders · ' + silenced.length;
+    mutedList.replaceChildren(...silenced.map(id => button('Unmute sender of question ' + id, {
+      onclick: () => send({ type: 'mute', id, on: false }),
+    })));
+    messages.hidden = !open.length;
+    if (!open.length) return questions.replaceChildren();
+    // One question at a time so a burst of questions cannot push the lesson off screen.
+    const { id, text } = open[0];
+    heading.textContent = 'Question ' + id + (open.length > 1 ? ' · ' + (open.length - 1) + ' more waiting' : '');
+    questions.replaceChildren(el('div', { class: 'nd-message', 'data-question': '' },
+      el('p', {}, text),
+      el('div', { class: 'nd-row' },
+        button('Done', { onclick: () => send({ type: 'settle', id }) }),
+        button('Mute sender', { onclick: () => send({ type: 'mute', id, on: true }) }))));
   }
   render();
   runner.warm();
   return {
     render,
+    disconnected() {
+      pace.update(null);
+      updates.textContent = 'Waiting for class feedback to reconnect.';
+    },
     close() {
       document.removeEventListener('keydown', arrows);
       runner.stop();

@@ -130,13 +130,34 @@ export class LectureRoom {
     return new Set(clients.map(([, { actor }]) => actor).filter(actor => actor !== 'host' && actor !== 'screen'));
   }
 
-  publish(actors) {
+  // Pace belongs to connected seats, never to the saved lecture or its answers.
+  // Multiple sockets for one seat share one choice, including during a reload.
+  publish(actors, change) {
     const clients = this.clients();
     const online = this.online(clients).size;
-    for (const [socket, { actor }] of clients) {
+    const pace = new Map();
+    for (const [, { actor, signal }] of clients) {
+      if (signal != null) pace.set(actor, signal);
+    }
+    if (change) {
+      if (change.value === null) pace.delete(change.actor);
+      else pace.set(change.actor, change.value);
+    }
+    const counts = [0, 0, 0];
+    for (const value of pace.values()) counts[value]++;
+    for (const [socket, attached] of clients) {
+      const { actor } = attached;
       if (actors && !actors.has(actor)) continue;
       const seen = view(this.stored.room, actor);
-      send(socket, actor === 'host' ? { ...seen, online } : seen);
+      if (actor === 'host') Object.assign(seen, { online, pace: counts });
+      else if (actor !== 'screen') {
+        seen.pace = pace.get(actor) ?? null;
+        if ((attached.signal ?? null) !== seen.pace) {
+          attached.signal = seen.pace;
+          socket.serializeAttachment(attached);
+        }
+      }
+      send(socket, seen);
     }
   }
 
@@ -161,6 +182,11 @@ export class LectureRoom {
       message = JSON.parse(text);
     } catch {
       return;
+    }
+    if (message?.type === 'pace') {
+      const { actor } = attached;
+      if (actor === 'host' || ![null, 0, 1, 2].includes(message.value)) return;
+      return this.publish(new Set(['host', actor]), { actor, value: message.value });
     }
     const room = apply(this.stored.room, attached.actor, message);
     if (room === this.stored.room) return;

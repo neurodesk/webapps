@@ -7,7 +7,7 @@ import {rememberStage} from './class-reel.js';
 import {liveMap} from './teaching-kit.js';
 import {focusMode} from './focus-mode.js';
 import { voteButtons } from './ballot.js';
-import { paceLabels } from './class-feedback.js';
+import { paceLabels } from './class-pace.js';
 import {studentShare} from './consult.js';
 import {liveSupport} from './pathways.js';
 import {staffTools} from './tutors.js';
@@ -743,7 +743,6 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
         $(id).setAttribute('aria-pressed', String(s.me.help));
       }
     }
-    show('roundScores', !!s.round);
     show('deskStart', s.host && !s.round && !hasTask && !s.hold);
     poll(s, send, changed);
     stats(s, lesson || welcome);

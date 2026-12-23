@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { apply, newRoom, view } from '../live/room-rules.js';
+import { LectureRoom } from '../live/lecture-room.js';
 
 // Block 0 is a slide, 1 a question with three options, 2 a code cell, 3 a question with two.
 const start = () => newRoom('w01a', [0, 3, 0, 2]);
@@ -10,6 +11,57 @@ const host = message => ['host', message];
 const run = (...steps) => steps.reduce((room, [actor, message]) => apply(room, actor, message), start());
 const answer = (seat, index, choice) => [seat, { type: 'answer', index, choice }];
 const ask = (seat, text) => [seat, { type: 'ask', text }];
+
+test('pace is per connected seat and only the lecturer receives counts, starting at one', () => {
+  const client = actor => ({
+    readyState: 1, state: { actor, messages: 0, since: Date.now() },
+    send(json) { this.last = JSON.parse(json); },
+    deserializeAttachment() { return { ...this.state }; },
+    serializeAttachment(value) { this.state = { ...value }; },
+    vote(value) { session.webSocketMessage(this, JSON.stringify({ type: 'pace', value })); },
+  });
+  const [desk, screen, a, copy, b] = ['host', 'screen', ada, ada, bo].map(client);
+  const session = Object.create(LectureRoom.prototype);
+  session.ctx = { getWebSockets: () => [desk, screen, a, copy, b] };
+  session.stored = { room: start(), expires: Date.now() + 60000 };
+  session.save = () => assert.fail('pace must not enter the saved room');
+  session.publish();
+  desk.vote(0);
+  screen.vote(1);
+  for (const bad of [-1, 3, '1', true, [], {}, 1.5]) a.vote(bad);
+  assert.deepEqual(desk.last.pace, [0, 0, 0]);
+  a.vote(0);
+  assert.deepEqual(desk.last.pace, [1, 0, 0]);
+  assert.equal(copy.last.pace, 0);
+  assert.equal(b.last.pace, null);
+  copy.vote(1);
+  b.vote(1);
+  assert.deepEqual(desk.last.pace, [0, 2, 0]);
+  a.vote(null);
+  assert.deepEqual(desk.last.pace, [0, 1, 0]);
+  b.readyState = 3;
+  session.publish();
+  assert.deepEqual(desk.last.pace, [0, 0, 0]);
+  assert.ok(!('pace' in screen.last));
+  assert.equal(a.last.pace, null);
+  assert.deepEqual(session.stored.room, start());
+});
+
+test('a lecturer can stop and restore questions for one seat without revealing the sender or blocking other feedback', () => {
+  const before = run(ask(ada, 'One'), ask(bo, 'Two'), ask(ada, 'Three'));
+  const mute = { type: 'mute', id: 1, on: true };
+  for (const actor of [ada, bo, 'screen']) assert.equal(apply(before, actor, mute), before);
+  const room = apply(before, 'host', mute);
+  assert.equal(apply(room, ...ask(ada, 'Blocked')), room);
+  assert.equal(view(room, ada).muted, true);
+  assert.equal(view(room, bo).muted, false);
+  assert.deepEqual(view(room, 'host').asked.map(item => item.done), [true, false, true]);
+  assert.ok(!JSON.stringify(view(room, 'host')).includes(ada));
+  assert.ok(!('muted' in view(room, 'screen')));
+  assert.equal(apply(room, ...answer(ada, 1, 1)).answers[ada][1], 1);
+  const back = apply(room, 'host', { ...mute, on: false });
+  assert.equal(view(apply(back, ...ask(ada, 'Back')), ada).open, 1);
+});
 
 test('the latest choice counts until the question is revealed', () => {
   const room = run(answer(ada, 1, 0), answer(ada, 1, 2), answer(bo, 1, 2), host({ type: 'reveal', index: 1 }), answer(bo, 1, 0));

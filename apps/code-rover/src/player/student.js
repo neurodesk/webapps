@@ -1,4 +1,5 @@
 // A lecture on a student's own screen, read alone or following a live class.
+import { paceLabels } from '../class-pace.js';
 import { lectureById } from '../lectures/index.js';
 import { validRoomCode } from '../route.js';
 import { createStage } from './blocks.js';
@@ -61,6 +62,15 @@ function reader({ page, progress, technicalLog }, lecture, { notes = false, live
 
   const back = button('Back to the lecturer', { onclick: () => go(room.index) });
   const again = button('Please explain again', { onclick: () => send({ type: 'lost', on: !room.lost }) });
+  const paceTitle = el('summary', {}, 'Class pace');
+  const receipt = el('span', { class: 'nd-hint', role: 'status' });
+  const signals = paceLabels.map((label, i) => button(label, {
+    onclick: () => send({ type: 'pace', value: room.pace === i ? null : i }),
+  }));
+  const pace = el('details', { class: 'nd-prose' }, paceTitle,
+    el('div', { class: 'nd-row', role: 'group', 'aria-label': 'Class pace' }, signals),
+    receipt,
+    el('div', { class: 'nd-hint' }, 'Only your lecturer sees the totals, even with one response. Tap again to withdraw.'));
   const text = el('input', { maxlength: 200, 'aria-label': 'Ask a question', placeholder: 'Ask a question' });
   const ask = button('Ask', { type: 'submit' });
   const form = el('form', {
@@ -72,7 +82,7 @@ function reader({ page, progress, technicalLog }, lecture, { notes = false, live
       progress.setText('Question sent to your lecturer.');
     },
   }, text, ask);
-  const classControls = live && el('div', { class: 'nd-report-stack' }, back, again, form);
+  const classControls = live && el('div', { class: 'nd-report-stack' }, back, again, pace, form);
 
   page.replaceChildren(el('div', { class: 'nd-report-column nd-report-stack' },
     el('header', { class: 'nd-prose' },
@@ -99,9 +109,14 @@ function reader({ page, progress, technicalLog }, lecture, { notes = false, live
     if (!room) return;
     back.hidden = index === room.index;
     again.setAttribute('aria-pressed', String(room.lost));
+    const chosen = paceLabels[room.pace];
+    paceTitle.textContent = chosen ? 'Class pace · ' + chosen : 'Class pace';
+    const message = chosen ? 'Sent · ' + chosen : 'How is the pace for you?';
+    if (receipt.textContent !== message) receipt.textContent = message;
+    signals.forEach((item, i) => item.setAttribute('aria-pressed', String(i === room.pace)));
     const full = room.open >= 3;
-    text.disabled = ask.disabled = full;
-    text.placeholder = full ? 'Three questions are waiting' : 'Ask a question';
+    text.disabled = ask.disabled = full || !!room.muted;
+    text.placeholder = room.muted ? 'Questions muted by lecturer' : full ? 'Three questions are waiting' : 'Ask a question';
   }
 
   render();

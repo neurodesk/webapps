@@ -36,6 +36,7 @@ const host = await page(base + '?live=1');
 try {
   await click(host, 'createRoom');
   await wait(host, 'classCode', 'Room ');
+  await expect(host.locator('#roundScores')).toBeHidden();
   const code = (await host.locator('#classCode').textContent()).slice(5);
   await click(host, 'showQr');
   await expect(host.locator('#joinQr')).toBeVisible();

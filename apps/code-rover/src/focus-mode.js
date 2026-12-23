@@ -18,7 +18,7 @@ export function focusMode() {
     const phase = state?.phase;
     const other = !!(e || v || planet || slide);
     $('classStats').hidden = enabled;
-    $('leaderTitle').closest('section').hidden = enabled || (!state?.host && phase === 'lobby');
+    $('roundScores').hidden = enabled || !state?.round;
     $('roundPanel').hidden = enabled && other && ['results', 'lobby'].includes(phase);
     $('focusTask').hidden = !enabled;
     toggle.setAttribute('aria-pressed', String(enabled));

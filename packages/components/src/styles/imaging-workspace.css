@@ -1302,16 +1302,21 @@ body:has(> .nd-presentation-layer) > :not(.nd-presentation-layer) { display: non
 .nd-step-clock > :empty:not(progress) { display: none; }
 .nd-lecture-step button, .nd-desk-views button { min-height: 44px; }
 .nd-lecture-step > button, .nd-desk-views button { flex: 1 1 auto; }
-.nd-desk-views .nd-btn[aria-pressed=true] {
+.nd-desk-views .nd-btn[aria-pressed=true],
+.nd-desk-views .nd-btn[aria-pressed=true]:hover:not(:disabled) {
   border-color: var(--nd-color-primary);
   background: var(--nd-color-primary);
-  color: var(--nd-color-on-primary);
+  color: var(--nd-brand-action-text, var(--nd-color-bg));
   font-weight: 700;
 }
-.nd-teaching-controls .nd-btn.is-next {
+.nd-teaching-controls .nd-btn.is-next,
+.nd-teaching-controls .nd-btn.is-next:hover:not(:disabled) {
   background: var(--nd-color-primary);
-  color: var(--nd-color-on-primary);
+  color: var(--nd-brand-action-text, var(--nd-color-bg));
   border-color: var(--nd-color-primary);
+}
+@media (max-height: 460px) {
+  .nd-class-feedback { position: static; }
 }
 .nd-request-count {
   flex: 4 1 15rem;
