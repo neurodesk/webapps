@@ -13,9 +13,11 @@
           <div id="exampleControl"></div>
           <div id="runsField"></div>
           <p id="runsInfo" class="nd-file-info" hidden></p>
-          <div id="aperturesField"></div>
-          <div id="roiField"></div>
-          <button id="clearInputs" class="nd-btn-secondary" type="button">Clear inputs</button>
+          <div class="nd-row">
+            <div id="aperturesField"></div>
+            <div id="roiField"></div>
+          </div>
+          <button id="clearInputs" class="nd-btn nd-btn-secondary nd-btn-sm" type="button">Clear inputs</button>
         </div>
       </details>
 
@@ -56,11 +58,20 @@
               <input id="scalingFactor" type="number" min="0.01" step="any" value="9.5" />
             </div>
           </div>
-          <div class="nd-field" id="hrfField">
-            <label for="hrf">HRF
-              <span class="nd-info-icon" tabindex="0" aria-label="About the HRF">i<span class="nd-info-tooltip">Choose a canonical HRF, fit a 5-parameter double-gamma HRF with the pRF, drop a subject hrf_*.mat fit, or supply vertex-wise HRF maps (RLat, ULat, RDisp, UDisp, AmpRat).</span></span>
-            </label>
-            <select id="hrf"></select>
+          <div class="nd-row">
+            <div class="nd-field" id="hrfField">
+              <label for="hrf">HRF
+                <span class="nd-info-icon" tabindex="0" aria-label="About the HRF">i<span class="nd-info-tooltip">Choose a canonical HRF, fit a 5-parameter double-gamma HRF with the pRF, drop a subject hrf_*.mat fit, or supply vertex-wise HRF maps (RLat, ULat, RDisp, UDisp, AmpRat).</span></span>
+              </label>
+              <select id="hrf"></select>
+            </div>
+            <div class="nd-field">
+              <label for="combine">Runs</label>
+              <select id="combine">
+                <option value="average">Average runs</option>
+                <option value="concatenate">Concatenate runs</option>
+              </select>
+            </div>
           </div>
           <div id="subjectHrfField" hidden></div>
           <div id="vertexHrfControl" class="nd-field" hidden>
@@ -70,13 +81,6 @@
               <button id="clearVertexHrf" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear HRF</button>
             </div>
             <p id="vertexHrfInfo" class="nd-file-info" hidden></p>
-          </div>
-          <div class="nd-field">
-            <label for="combine">Runs</label>
-            <select id="combine">
-              <option value="average">Average runs</option>
-              <option value="concatenate">Concatenate runs</option>
-            </select>
           </div>
           <label class="nd-check"><input id="normalise" type="checkbox" checked /> Detrend and z-score each run</label>
           <details class="nd-sidebar-section" id="seedSection" data-analysis="prf">

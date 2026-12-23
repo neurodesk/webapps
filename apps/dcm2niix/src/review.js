@@ -11,7 +11,7 @@ function element(tag, className, text) {
   return node;
 }
 
-export function createSeriesReview({ rows, editor, onChange }) {
+export function createSeriesReview({ rows, editor, onChange, onSelect }) {
   let series = [];
   let selected = null;
   const controls = new Map();
@@ -60,6 +60,11 @@ export function createSeriesReview({ rows, editor, onChange }) {
 
   function show(item) {
     selected = item.id;
+    for (const tr of rows.children) {
+      if (tr.dataset.series === item.id) tr.setAttribute('aria-current', 'true');
+      else tr.removeAttribute('aria-current');
+    }
+    onSelect?.(item);
     editor.replaceChildren();
     controls.clear();
     const section = element('details', 'nd-sidebar-section');
@@ -221,6 +226,10 @@ export function createSeriesReview({ rows, editor, onChange }) {
     for (const item of series) {
       const row = element('tr');
       row.dataset.series = item.id;
+      row.addEventListener('click', (event) => {
+        if (event.target.closest('select, input, label, button')) return;
+        show(item);
+      });
       row.append(element('td', '', item.description), element('td', '', String(item.volumes)));
       const typeCell = element('td');
       const select = field(typeCell, item, 'type', 'Scan type', {
@@ -262,6 +271,7 @@ export function createSeriesReview({ rows, editor, onChange }) {
       rows.append(row);
     }
     if (series.length) show(series.find((item) => item.id === selected) || series[0]);
+    else onSelect?.(null);
   }
 
   function revealErrors(errors) {

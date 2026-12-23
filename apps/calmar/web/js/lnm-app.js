@@ -471,7 +471,10 @@ export class LesionNetworkMappingApp {
         }
         this.patientBehavior?.loadExampleContext(example.patientContext);
       },
-      onStatus: (message) => this.updateOutput(message),
+      onStatus: (message, error = false) => {
+        this.updateOutput(message, error ? { level: 'error' } : undefined);
+        this.setStatusText?.(message, { error });
+      },
     });
     const input = document.getElementById('structuralFileInput');
     input.closest('.section-content').prepend(this.exampleSelector);
@@ -510,6 +513,7 @@ export class LesionNetworkMappingApp {
       this.showScanConfirmation().catch(this.reportFailure(null, this.owner(), { level: 'error' }));
     });
     document.getElementById('runLesionPreparationButton')?.addEventListener('click', () => {
+      if (this._pipelineRunning) return;
       const owner = this.owner();
       this.runLesionPreparation(owner).catch(this.reportFailure(null, owner, { level: 'error' }));
     });
@@ -652,6 +656,7 @@ export class LesionNetworkMappingApp {
     const runFullBtn = document.getElementById('runFullPipelineButton');
     if (runFullBtn) {
       runFullBtn.addEventListener('click', () => {
+        if (this._pipelineRunning) return;
         const owner = this.owner();
         this.runReportingAnalysis(owner).catch(this.reportFailure('Full pipeline failed', owner));
       });
@@ -1054,6 +1059,7 @@ export class LesionNetworkMappingApp {
     const reportingReady = !this.maskReviewActive && (
       this.lesionMaskConfirmed || (this.lesionFile && !this.structuralFile && !this.diffusionSeedReady())
     );
+    const busy = Boolean(this._pipelineRunning);
     for (const [id, primary] of [
       ['runLesionPreparationButton', !reportingReady],
       ['runFullPipelineButton', !!reportingReady],
@@ -1062,6 +1068,7 @@ export class LesionNetworkMappingApp {
       if (!button) continue;
       button.classList.toggle('btn-primary', primary);
       button.classList.toggle('btn-secondary', !primary);
+      button.disabled = busy;
     }
   }
 
@@ -1922,7 +1929,7 @@ export class LesionNetworkMappingApp {
     const assertCurrent = fromDiffusion ? undefined : this.beginImport('structural', assertLoadCurrent);
     // A run on the previous image must not deliver its results to this one,
     // and what the viewer was still loading belonged to the previous image.
-    this.invalidatePipeline('the structural image changed');
+    const cancelledRun = this.invalidatePipeline('the structural image changed');
     this.resetViewerQueue();
     // Recorded before any await, so a T1 loaded meanwhile is never marked.
     this.structuralFromDiffusion = fromDiffusion;
@@ -1983,6 +1990,11 @@ export class LesionNetworkMappingApp {
     this.updateOutput(this.structuralCt
       ? `Head CT ready: ${this.structuralCt.source.name}. It is in Hounsfield units, so it is shown and analysed through the ${CT_MODEL_WINDOW.lo} to ${CT_MODEL_WINDOW.hi} HU soft-tissue window, and lesion candidates come from the CT model.`
       : `Structural image ready: ${file.name}`);
+    if (!cancelledRun && !fromDiffusion) {
+      this.setStatusText(this.structuralCt
+        ? `Head CT ready: ${this.structuralCt.source.name}`
+        : `Structural image ready: ${file.name}`);
+    }
     // Phase 31: auto-promote the pipeline selection. A structural T1
     // means the explicit Run analysis action should use the full auto chain.
     this._autoPromotePipeline('lnm-yeo-auto');
@@ -2168,7 +2180,7 @@ export class LesionNetworkMappingApp {
     }
     if (!this.maskReviewActive) this.setMaskReview3DRenderEnabled(true);
     const waiting = this._stageDataResolvers.size + this._stepCompleteResolvers.size > 0;
-    if (!this._pipelineRunning && !this.executor?.running && !this.executor?.workerInitializing && !waiting && !preparingDiffusion && !preparingReview) return;
+    if (!this._pipelineRunning && !this.executor?.running && !this.executor?.workerInitializing && !waiting && !preparingDiffusion && !preparingReview) return false;
     try {
       this.executor.cancel();
     } catch (err) {
@@ -2179,7 +2191,9 @@ export class LesionNetworkMappingApp {
     this._statusOwner = null;
     this.setStatusError(false);
     this.progress?.reset('Cancelled');
+    this.refreshPrimaryAction();
     this.updateOutput(`Analysis stopped: ${reason}.`, { level: 'warning' });
+    return true;
   }
 
   // A file the user chose: read (DICOM is converted), then kept only if still current.
@@ -2271,9 +2285,9 @@ export class LesionNetworkMappingApp {
     }
     assertCurrent ??= this.beginImport(kind);
     // A DeepISLES run on the old inputs must not deliver its seed.
-    if (this._deepIslesRunning) {
-      this.invalidatePipeline(`the ${label} input changed`);
-    }
+    const cancelledRun = this._deepIslesRunning
+      ? this.invalidatePipeline(`the ${label} input changed`)
+      : false;
     const decoded = await decodeNiftiBuffer(await file.arrayBuffer());
     assertCurrent();
     this.tagDecodedFileSpace(file, decoded, {
@@ -2308,6 +2322,7 @@ export class LesionNetworkMappingApp {
     }
     assertCurrent();
     this.updateOutput(`DeepISLES ${label} input ready: ${file.name}`);
+    if (!cancelledRun) this.setStatusText(`DeepISLES ${label} input ready: ${file.name}`);
     return file;
   }
 
@@ -2376,6 +2391,7 @@ export class LesionNetworkMappingApp {
     assertCurrent();
     this.refreshViewerLayerControls();
     this.updateOutput(`Lesion mask ready: ${file.name}`);
+    this.setStatusText(`Lesion mask ready: ${file.name}`);
     // Phase 31: a manual lesion mask without a structural T1 means the
     // user wants the manual-mask network-map chain (overlap + FC +
     // threshold). With a structural already loaded we leave the auto
@@ -2958,6 +2974,7 @@ export class LesionNetworkMappingApp {
       this._pipelineRunning = false;
       this.setStatusError(false);
       this.progress.reset('Cancelled');
+      this.refreshPrimaryAction();
       return;
     }
     if (label === 'Failed') {
@@ -2982,6 +2999,7 @@ export class LesionNetworkMappingApp {
     this.progress.begin(text, { cancellable: false });
     // Node test harnesses must not be kept alive by the elapsed counter.
     this.progress.timer?.unref?.();
+    this.refreshPrimaryAction();
     return this._statusOwner;
   }
 
@@ -2995,6 +3013,7 @@ export class LesionNetworkMappingApp {
     this._atlasQcStatusShown = false;
     this.setStatusError(false);
     this.progress.end(text);
+    this.refreshPrimaryAction();
   }
 
   failStatus(text) {
@@ -3003,6 +3022,18 @@ export class LesionNetworkMappingApp {
     this._atlasQcStatusShown = false;
     this.progress.end(text, { success: false });
     this.setStatusError(true);
+    this.refreshPrimaryAction();
+  }
+
+  setStatusText(text, { error = false } = {}) {
+    if (!text || this._pipelineRunning) return;
+    this._atlasQcStatusShown = false;
+    if (error) {
+      this.progress?.setError?.(text);
+    } else {
+      this.setStatusError(false);
+      this.progress?.setText?.(text);
+    }
   }
 
   setAtlasQcStatus(text) {
@@ -5293,6 +5324,7 @@ export class LesionNetworkMappingApp {
   // present, falling back to whatever the UI has set).
   runLesionPreparation(owner = this.owner()) {
     return runCurrent(owner, function* () {
+      if (this._pipelineRunning) return;
       yield this.ensureStructuralForDiffusion(owner);
       if (!this.structuralFile) {
         this.updateOutput('Load a structural or supported diffusion image first.');
@@ -5309,6 +5341,7 @@ export class LesionNetworkMappingApp {
   }
 
   async runReportingAnalysis(owner) {
+    if (this._pipelineRunning) return;
     if (this.maskReviewActive || ((this.structuralFile || this.diffusionSeedReady()) && !this.lesionMaskConfirmed)) {
       this.updateOutput('Review and accept the lesion mask before running reporting analysis.', { level: 'warning' });
       if (this.maskReviewActive) this.setViewerView('multiplanar');
@@ -5348,6 +5381,7 @@ export class LesionNetworkMappingApp {
 
   runFullPipeline(owner = this.owner()) {
     return runCurrent(owner, function* () {
+      if (this._pipelineRunning) return;
       try {
         yield this.ensureStructuralForDiffusion(owner);
       } catch (err) {

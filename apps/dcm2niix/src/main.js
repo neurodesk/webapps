@@ -14,9 +14,10 @@ import {
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
 import { registerAppAutomation } from '@neurodesk/webapp-components/automation';
 import { runDcm2niix } from '@neurodesk/runtime-support/dcm2niix-client';
-import { SCAN_TYPES, seriesFromOutputs, validateDataset } from './bids.js';
+import { SCAN_TYPES, exportReadiness, seriesFromOutputs, validateDataset } from './bids.js';
 import { exportBids } from './export.js';
 import { examinationFiles, expandInputs } from './input.js';
+import { decodeNiftiPreview, renderOrthogonalMosaic } from './preview.js';
 import { createSeriesReview } from './review.js';
 import { APP } from './config.js';
 import examples from '../examples.json';
@@ -56,12 +57,122 @@ const review = createSeriesReview({
     automation.reset();
     invalidate();
   },
+  onSelect: (item) => {
+    void showSeriesPreview(item);
+  },
 });
 bindInfoTooltips(document);
 let series = [];
 let sourceFiles = [];
 let active = null;
 let generation = 0;
+let previewToken = 0;
+let activePreviewVolume = null;
+let activePreviewItem = null;
+const previewCache = new WeakMap();
+
+function drawPreviewMosaic(mosaic) {
+  const canvas = $('previewCanvas');
+  const ctx = canvas.getContext?.('2d');
+  if (!ctx || !mosaic) return;
+  const box = canvas.parentElement;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const cssW = Math.max(box?.clientWidth || 720, 1);
+  const cssH = Math.max(box?.clientHeight || 220, 220);
+  canvas.width = Math.round(cssW * dpr);
+  canvas.height = Math.round(cssH * dpr);
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  const offscreen = document.createElement('canvas');
+  offscreen.width = mosaic.width;
+  offscreen.height = mosaic.height;
+  const offCtx = offscreen.getContext('2d');
+  if (!offCtx) return;
+  offCtx.putImageData(new ImageData(mosaic.rgba, mosaic.width, mosaic.height), 0, 0);
+
+  const pad = Math.round(8 * dpr);
+  const availW = Math.max(1, canvas.width - pad * 2);
+  const availH = Math.max(1, canvas.height - pad * 2);
+  const scale = Math.min(availW / mosaic.width, availH / mosaic.height);
+  const drawW = Math.max(1, Math.round(mosaic.width * scale));
+  const drawH = Math.max(1, Math.round(mosaic.height * scale));
+  const dx = Math.round((canvas.width - drawW) / 2);
+  const dy = Math.round((canvas.height - drawH) / 2);
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(offscreen, dx, dy, drawW, drawH);
+
+  const panelW = drawW / mosaic.planes.length;
+  ctx.font = `${Math.round(11 * dpr)}px sans-serif`;
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
+  ctx.textBaseline = 'top';
+  for (let i = 0; i < mosaic.planes.length; i += 1) {
+    ctx.fillText(mosaic.planes[i], dx + Math.round(i * panelW + 8 * dpr), dy + Math.round(6 * dpr));
+  }
+}
+
+function renderActiveSlice(sliceIndex) {
+  if (!activePreviewVolume || !activePreviewItem) return;
+  const nz = activePreviewVolume.dims[2];
+  const z = Math.max(0, Math.min(nz - 1, sliceIndex));
+  const mosaic = renderOrthogonalMosaic(activePreviewVolume, { axialSlice: z });
+  drawPreviewMosaic(mosaic);
+  $('previewSlice').value = String(z);
+  $('previewSliceLabel').textContent = `${z + 1} / ${nz}`;
+}
+
+function hidePreview() {
+  previewToken += 1;
+  activePreviewVolume = null;
+  activePreviewItem = null;
+  $('seriesPreview').hidden = true;
+  $('previewSliceControls').hidden = true;
+  $('previewCaption').textContent = '';
+}
+
+async function showSeriesPreview(item) {
+  if (!item?.image) {
+    hidePreview();
+    return;
+  }
+  const token = ++previewToken;
+  activePreviewItem = item;
+  $('seriesPreview').hidden = false;
+  $('previewCaption').textContent = `Preview · ${item.description} (loading…)`;
+  try {
+    let volume = previewCache.get(item.image);
+    if (!volume) {
+      const buffer = await item.image.arrayBuffer();
+      if (token !== previewToken) return;
+      volume = decodeNiftiPreview(buffer);
+      previewCache.set(item.image, volume);
+    }
+    if (token !== previewToken) return;
+    activePreviewVolume = volume;
+    const [nx, ny, nz] = volume.dims;
+    const vols = volume.frames > 1 ? ` × ${volume.frames}` : '';
+    $('previewCaption').textContent = `Preview · ${item.description} · ${nx}×${ny}×${nz}${vols}`;
+    const mid = Math.floor(nz / 2);
+    $('previewSlice').max = String(Math.max(0, nz - 1));
+    $('previewSliceControls').hidden = nz < 2;
+    renderActiveSlice(mid);
+  } catch {
+    if (token !== previewToken) return;
+    hidePreview();
+  }
+}
+
+$('previewSlice').addEventListener('input', () => {
+  renderActiveSlice(Number($('previewSlice').value));
+});
+
+if (typeof ResizeObserver === 'function') {
+  new ResizeObserver(() => {
+    if (activePreviewVolume && !$('seriesPreview').hidden) {
+      renderActiveSlice(Number($('previewSlice').value));
+    }
+  }).observe($('previewCanvas').parentElement);
+}
 
 function status(message, error = false) {
   progress.setText(message);
@@ -69,10 +180,18 @@ function status(message, error = false) {
   log.log(message, error ? 'error' : 'info');
 }
 
+function syncExportState() {
+  const readiness = exportReadiness(series, options());
+  $('runButton').disabled = Boolean(active) || review.hasPendingEdits() || !readiness.ready;
+  const hint = !active && series.length > 0 && !readiness.ready ? readiness.hint : '';
+  $('exportHint').textContent = hint;
+  $('exportHint').hidden = !hint;
+}
+
 function invalidate() {
   results.render();
   $('outputSection').open = false;
-  $('runButton').disabled = Boolean(active) || review.hasPendingEdits() || !series.length;
+  syncExportState();
 }
 
 function busy(value) {
@@ -83,7 +202,7 @@ function busy(value) {
   for (const input of document.querySelectorAll('#taskSection input, #taskSection select, #seriesReport input, #seriesReport select, #seriesReport textarea, #seriesReport button')) {
     input.disabled = value;
   }
-  $('runButton').disabled = value || review.hasPendingEdits() || !series.length;
+  syncExportState();
 }
 
 async function job(message, signal, run) {
@@ -244,11 +363,13 @@ $('runButton').onclick = async () => {
   }
 };
 for (const input of document.querySelectorAll('#taskSection input, #taskSection select')) {
-  input.addEventListener('input', () => {
+  const updated = () => {
     automation.reset();
     input.setCustomValidity('');
     invalidate();
-  });
+  };
+  input.addEventListener('input', updated);
+  if (input.tagName === 'SELECT') input.addEventListener('change', updated);
 }
 function clear() {
   automation.reset();
@@ -267,6 +388,7 @@ function clear() {
   $('location').textContent = '';
   $('seriesReport').hidden = true;
   $('emptyState').hidden = false;
+  hidePreview();
   review.render([]);
   invalidate();
   log.clear();

@@ -504,5 +504,77 @@ for (const [input, load] of [
   assert.equal(getAtlasOptionById('schaefer400').functionProfileAssetId, 'schaefer400-neurosynth-v7-function-profiles');
 }
 
+// ---- Run buttons disable while a pipeline runs and re-enable on settle/cancel ----
+{
+  const app = makeApp();
+  const prepBtn = document.getElementById('runLesionPreparationButton');
+  const reportBtn = document.getElementById('runFullPipelineButton');
+  const stages = [];
+  app._runStage = async stage => { stages.push(stage.id); };
+  app.structuralFile = { name: 'T1.nii' };
+  app.lesionMaskConfirmed = true;
+  app.refreshPrimaryAction();
+  assert.equal(prepBtn.disabled, false);
+  assert.equal(reportBtn.disabled, false);
+
+  app.beginStatus('Running lesion segmentation…');
+  assert.equal(prepBtn.disabled, true, 'segmentation button is disabled while a pipeline runs');
+  assert.equal(reportBtn.disabled, true, 'reporting button is disabled while a pipeline runs');
+  await app.runLesionPreparation();
+  await app.runReportingAnalysis();
+  await app.runFullPipeline();
+  assert.deepEqual(stages, [], 'mid-run calls do not restart pipelines');
+
+  app.endStatus('Complete');
+  assert.equal(prepBtn.disabled, false, 'endStatus re-enables segmentation button');
+  assert.equal(reportBtn.disabled, false, 'endStatus re-enables reporting button');
+
+  app.beginStatus('Running reporting analysis…');
+  assert.equal(prepBtn.disabled, true);
+  assert.equal(reportBtn.disabled, true);
+  app.failStatus('Analysis failed');
+  assert.equal(prepBtn.disabled, false, 'failStatus re-enables segmentation button');
+  assert.equal(reportBtn.disabled, false, 'failStatus re-enables reporting button');
+
+  app.beginStatus('Running reporting analysis…');
+  app.invalidatePipeline('cancelled by the user');
+  assert.equal(prepBtn.disabled, false, 'invalidatePipeline re-enables segmentation button');
+  assert.equal(reportBtn.disabled, false, 'invalidatePipeline re-enables reporting button');
+
+  app.beginStatus('Running reporting analysis…');
+  app.handleWorkerProgress(0, 'Cancelled');
+  assert.equal(prepBtn.disabled, false, 'worker Cancelled re-enables segmentation button');
+  assert.equal(reportBtn.disabled, false, 'worker Cancelled re-enables reporting button');
+}
+
+// ---- Footer status updates when idle inputs/examples load, without clobbering active-run cancel ----
+{
+  const app = makeApp();
+  app.viewerController = { setViewType() {}, removeVolumeForStage() {} };
+  app.loadViewerBaseVolume = async () => {};
+  app.refreshViewerLayerControls = () => {};
+  app.refreshMaskDrawingControls = () => {};
+  const statusEl = document.getElementById('statusText');
+  statusEl.textContent = 'Drag and drop files';
+  statusEl.classList.remove('error');
+
+  await app.setStructural({ name: 'sub-M2051_T1w.nii.gz' });
+  assert.equal(statusEl.textContent, 'Structural image ready: sub-M2051_T1w.nii.gz');
+  assert.equal(statusEl.classList.contains('error'), false);
+
+  app.setStatusText('Chronic stroke T1 (ARC sub-M2051) loaded.');
+  assert.equal(statusEl.textContent, 'Chronic stroke T1 (ARC sub-M2051) loaded.');
+  assert.equal(statusEl.classList.contains('error'), false);
+
+  app.setStatusText('Could not download scan.', { error: true });
+  assert.equal(statusEl.textContent, 'Could not download scan.');
+  assert.equal(statusEl.classList.contains('error'), true);
+
+  app.beginStatus('Running lesion segmentation…');
+  await app.setStructural({ name: 'replacement-T1.nii.gz' });
+  assert.equal(statusEl.textContent, 'Cancelled', 'replacing input during an active run preserves Cancelled status');
+  assert.equal(statusEl.classList.contains('error'), false);
+}
+
 console.log('LNM app OK: stage dispatch, pipeline timing, CSV export, reset and atlas registry executed.');
 process.exit(0);

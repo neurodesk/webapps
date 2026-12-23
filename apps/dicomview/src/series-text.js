@@ -1,5 +1,7 @@
 // How a series reads in the sidebar and the status bar.
 
+export const EMPTY_VIEWER_HINT = 'Drop a DICOM folder anywhere, or choose an example.';
+
 const KINDS = {
   t1: 'T1',
   t2: 'T2',
@@ -13,6 +15,14 @@ const KINDS = {
 export function describeSeries(series) {
   const name = series.description || series.protocolName || 'Unnamed series';
   return series.number === null ? name : `Series ${series.number}: ${name}`;
+}
+
+export function viewerEmptyMessage(series, { ready = false, failed = false, cancelled = false } = {}) {
+  if (!series) return EMPTY_VIEWER_HINT;
+  const name = describeSeries(series);
+  if (failed) return `${name} could not be displayed. Choose another series or inspect Header.`;
+  if (cancelled) return `${name} conversion cancelled. Click View to try again.`;
+  return `${ready ? 'Loading' : 'Converting'} ${name}…`;
 }
 
 // One line in the series list: number, name, modality and image count.

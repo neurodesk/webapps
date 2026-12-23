@@ -35,13 +35,27 @@ async function loadAdapter() {
 }
 
 test('selecting the example imports its complete scientific inputs without running processing', async () => {
-  const { options, loaded, contexts } = await loadAdapter();
+  const { app, options, loaded, contexts } = await loadAdapter();
+  const statuses = [];
+  const logs = [];
+  app.setStatusText = (message, opts) => statuses.push({ message, opts });
+  app.updateOutput = (message, opts) => logs.push({ message, opts });
   assert.deepEqual(examples[0].files.map(file => file.role), ['structural']);
   const files = examples[0].files.map(file => new File(['example'], file.name));
   await options.onLoad(examples[0], { fetchFiles: async () => files, assertCurrent() {} });
+  options.onStatus(`${examples[0].label} loaded.`, false);
+  options.onStatus('Download failed. Load the example again to retry.', true);
   assert.equal(loaded.length, 1);
   assert.deepEqual(contexts, [examples[0].patientContext]);
   assert.deepEqual(loaded.map(file => file.name), examples[0].files.map(file => file.name));
+  assert.deepEqual(statuses, [
+    { message: `${examples[0].label} loaded.`, opts: { error: false } },
+    { message: 'Download failed. Load the example again to retry.', opts: { error: true } },
+  ]);
+  assert.deepEqual(logs, [
+    { message: `${examples[0].label} loaded.`, opts: undefined },
+    { message: 'Download failed. Load the example again to retry.', opts: { level: 'error' } },
+  ]);
 });
 
 test('cancelled download never replaces the current inputs', async () => {

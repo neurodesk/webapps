@@ -58,11 +58,38 @@ const layouts = {
   },
 };
 
+function hasActiveOverlay() {
+  return Boolean(view.overlayKey && view.overlayKey !== view.baseKey && outputs[view.overlayKey]);
+}
+
+function updateOverlayControlVisibility() {
+  const control = toolbar.control('overlayOpacityControl');
+  if (control) {
+    control.hidden = activeViewTab === 'report' || !hasActiveOverlay();
+  }
+  toolbar.updateContrastLayout?.();
+}
+
 function setReportVisible(visible) {
   $('reportView').hidden = !visible;
   $('gl1').hidden = visible;
   toolbar.contrast?.setAvailable(!visible);
+  updateOverlayControlVisibility();
   $('emptyState').hidden = visible || hasLoadedImage();
+}
+
+function setViewTab(id) {
+  activeViewTab = id;
+  toolbar.setActive(id);
+  if (id === 'report') {
+    setReportVisible(true);
+    return;
+  }
+  setReportVisible(false);
+  if (viewer && layouts[id]) {
+    layouts[id]();
+    viewer.drawScene();
+  }
 }
 
 const toolbar = createViewerToolbar({
@@ -79,19 +106,7 @@ const toolbar = createViewerToolbar({
     { id: 'report', label: 'Report' },
   ].map((view) => ({
     ...view,
-    onClick: () => {
-      activeViewTab = view.id;
-      toolbar.setActive(view.id);
-      if (view.id === 'report') {
-        setReportVisible(true);
-        return;
-      }
-      setReportVisible(false);
-      if (viewer && layouts[view.id]) {
-        layouts[view.id]();
-        viewer.drawScene();
-      }
-    },
+    onClick: () => setViewTab(view.id),
   })),
 });
 $('viewer').prepend(toolbar);
@@ -186,9 +201,7 @@ const results = createResultList({
       view.baseKey = key;
     }
     if (activeViewTab === 'report') {
-      activeViewTab = 'multiplanar';
-      toolbar.setActive('multiplanar');
-      setReportVisible(false);
+      setViewTab('multiplanar');
     }
     void show();
   },
@@ -201,9 +214,7 @@ const results = createResultList({
     }
     view.overlayKey = key;
     if (activeViewTab === 'report') {
-      activeViewTab = 'multiplanar';
-      toolbar.setActive('multiplanar');
-      setReportVisible(false);
+      setViewTab('multiplanar');
     }
     results.setEditingEnabled(false);
     void show().then(async () => {
@@ -319,6 +330,7 @@ function begin(kind, message, signal = null) {
   progress.begin(message);
   status(message);
   refreshControls();
+updateOverlayControlVisibility();
   return current;
 }
 
@@ -330,6 +342,7 @@ function end(current, message, { success = true, error = false, value } = {}) {
   progress.end(message, { success });
   status(message, error);
   refreshControls();
+updateOverlayControlVisibility();
   if (current.completion) {
     if (success) current.completion.resolve(value);
     else current.completion.reject(current.controller.signal.aborted ? current.controller.signal.reason : new Error(message));
@@ -348,6 +361,7 @@ function renderInputs() {
   }
   $('sequenceFields').hidden = files.length === 0;
   refreshControls();
+updateOverlayControlVisibility();
 }
 
 function buildInputOutputs() {
@@ -380,6 +394,11 @@ function clearResults() {
   $('summaryMetrics').replaceChildren();
   renderReportView($('reportView'), null);
   rebuildInputOutputs();
+  if (activeViewTab === 'report') {
+    setViewTab('multiplanar');
+  } else {
+    updateOverlayControlVisibility();
+  }
 }
 
 function renderResultList() {
@@ -427,6 +446,7 @@ async function ensureViewer() {
 function show() {
   const rev = ++viewRevision;
   renderResultList();
+  updateOverlayControlVisibility();
   const base = view.baseKey ? outputs[view.baseKey] : null;
   const overlay = view.overlayKey && view.overlayKey !== view.baseKey ? outputs[view.overlayKey] : null;
   if (!base) {
@@ -696,9 +716,7 @@ function runAnalysis(options = {}, signal = null, expectedGeneration = null) {
 
         $('outputSection').open = true;
         renderResultList();
-        activeViewTab = 'report';
-        toolbar.setActive('report');
-        setReportVisible(true);
+        setViewTab('report');
         try {
           await show();
         } catch (viewerErr) {
@@ -795,3 +813,4 @@ automation = registerAppAutomation({
 });
 
 refreshControls();
+updateOverlayControlVisibility();

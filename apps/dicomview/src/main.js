@@ -27,7 +27,14 @@ import { createDictionary, filterRows, headerRows, rowsToCsv, sidecarRows } from
 import { ProtocolSession, SCHEMAS } from './protocol-session.js';
 import { checkOutcome, protocolTables } from './protocol-table.js';
 import { openSavedConversions, seriesFingerprint } from './saved-conversions.js';
-import { describeSeries, downloadFiles, seriesLabel, seriesSummary } from './series-text.js';
+import {
+  EMPTY_VIEWER_HINT,
+  describeSeries,
+  downloadFiles,
+  seriesLabel,
+  seriesSummary,
+  viewerEmptyMessage,
+} from './series-text.js';
 import { handoffBlocker, handoffFiles } from './handoff.js';
 import examples from '../examples.json';
 
@@ -151,7 +158,7 @@ function notify(message, error = false) {
 }
 
 $('cancelButton').onclick = () => {
-  if (shown === 'index') exampleControl.cancel();
+  if (shown === 'index' || exampleControl.dataset.exampleState === 'loading') exampleControl.cancel();
   if (shown === 'viewer') conversions.cancel(state.seriesUid);
   jobs.get(shown)?.controller.abort();
 };
@@ -201,7 +208,7 @@ function viewTab(id) {
 
 const seriesList = createResultList({
   element: $('seriesList'),
-  onView: (uid) => selectSeries(uid),
+  onView: (uid) => { void selectSeries(uid); },
   onDownload: (uid) => { void downloadSeries(uid); },
 });
 seriesList.localSave = false;
@@ -262,7 +269,7 @@ const conversions = new ConversionStore({
   onChange: renderSeriesList,
 });
 
-async function loadFiles(files, { signal, assertCurrent = () => {} } = {}) {
+async function loadFiles(files, { signal, assertCurrent = () => {}, waitForViewer = false } = {}) {
   for (const lane of jobs.keys()) jobs.get(lane).controller.abort();
   const controller = begin('index', 'Reading DICOM headers…');
   const abort = () => controller.abort(signal.reason);
@@ -270,6 +277,7 @@ async function loadFiles(files, { signal, assertCurrent = () => {} } = {}) {
   signal?.addEventListener('abort', abort, { once: true });
   // Choosing a listed series would cancel the read that is replacing the list.
   seriesList.inert = true;
+  let first = null;
   try {
     const index = await indexFiles(files, {
       signal: controller.signal,
@@ -283,14 +291,18 @@ async function loadFiles(files, { signal, assertCurrent = () => {} } = {}) {
     commit(index);
     finish('index', controller, `${index.series.length} series in ${files.length} files`);
     for (const { path, reason } of index.skipped) log.log(`Skipped ${path}: ${reason}`, 'warning');
-    const first = index.series.find((series) => series.kind !== 'localizer') ?? index.series[0];
-    selectSeries(first.uid);
+    first = index.series.find((series) => series.kind !== 'localizer') ?? index.series[0];
   } catch (error) {
     finish('index', controller, 'Reading DICOM headers', { error });
     throw error;
   } finally {
     signal?.removeEventListener('abort', abort);
     if (!jobs.has('index')) seriesList.inert = false;
+  }
+  const showing = selectSeries(first.uid, { signal, rethrow: waitForViewer });
+  if (waitForViewer) {
+    await showing;
+    assertCurrent();
   }
 }
 
@@ -331,19 +343,27 @@ bindFileDrop($('dropZone'), async (files) => importFiles(await files));
 
 const exampleControl = createExampleSelector({
   examples,
-  // The selector reports "loaded" once its files are in; by then a conversion may own the status bar.
-  onStatus: notify,
+  // Once the first series finishes converting and renders, keep its status line instead of overwriting it.
+  onStatus: (message, error = false) => {
+    if (!error && exampleControl.dataset.exampleState === 'ready') {
+      log.log(message);
+      return;
+    }
+    notify(message, error);
+  },
   onLoad: async (_example, { signal, fetchFiles, assertCurrent }) => {
     const files = await fetchFiles();
     assertCurrent();
-    await loadFiles(files, { signal, assertCurrent });
+    await loadFiles(files, { signal, assertCurrent, waitForViewer: true });
   },
 });
 $('exampleControl').replaceWith(exampleControl);
 
 
-function selectSeries(uid) {
-  if (uid === state.seriesUid && jobs.has('viewer')) return;
+let activeViewerPromise = null;
+
+function selectSeries(uid, options = {}) {
+  if (uid === state.seriesUid && jobs.has('viewer')) return activeViewerPromise ?? Promise.resolve();
   state.seriesUid = uid;
   state.instance = 0;
   state.output = 0;
@@ -359,7 +379,8 @@ function selectSeries(uid) {
   $('instanceSlider').max = String(series.files.length - 1);
   $('instanceSlider').value = '0';
   if (state.view === 'header') void renderHeader();
-  void showSeries(series);
+  activeViewerPromise = showSeries(series, options);
+  return activeViewerPromise;
 }
 
 function untilAborted(signal) {
@@ -369,10 +390,17 @@ function untilAborted(signal) {
 
 // The job in the status bar waits for the conversion; it does not own it. Choosing another
 // series ends the wait and the conversion goes on; the footer × ends both.
-async function showSeries(series) {
+async function showSeries(series, { signal, rethrow = false } = {}) {
   const { generation } = state;
   const ready = conversions.get(series.uid)?.state === 'done';
+  $('emptyState').textContent = viewerEmptyMessage(series, { ready });
   const controller = begin('viewer', `${describeSeries(series)} · ${ready ? 'loading…' : 'converting…'}`);
+  const abort = () => {
+    conversions.cancel(series.uid);
+    controller.abort(signal.reason);
+  };
+  if (signal?.aborted) abort();
+  signal?.addEventListener('abort', abort, { once: true });
   let outputs = null;
   try {
     outputs = await Promise.race([conversions.request(series), untilAborted(controller.signal)]);
@@ -393,7 +421,16 @@ async function showSeries(series) {
       $('outputField').hidden = true;
       void clearImage();
     }
+    if (state.generation === generation && state.seriesUid === series.uid) {
+      $('emptyState').textContent = viewerEmptyMessage(series, {
+        cancelled: error?.name === 'AbortError',
+        failed: error?.name !== 'AbortError',
+      });
+    }
     finish('viewer', controller, `${describeSeries(series)} · conversion`, { error });
+    if (rethrow) throw error;
+  } finally {
+    signal?.removeEventListener('abort', abort);
   }
 }
 
@@ -431,6 +468,7 @@ function clearImage() {
     if (!viewerReady || state.seriesUid !== seriesUid) return;
     viewer.closeDrawing();
     await viewer.removeAllVolumes();
+    if (!state.index) $('emptyState').textContent = EMPTY_VIEWER_HINT;
     $('emptyState').hidden = false;
   });
   viewerLoads = clear.catch(() => {});

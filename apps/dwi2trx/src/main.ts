@@ -1012,7 +1012,7 @@ async function loadInput(
   await syncView() // serialized canvas swap (not a bare nv.loadVolumes)
   if (seq !== loadSeq) return
   setStatus(
-    `${label}: ${r.directions} volumes / directions. Press “Fit tensor”.`,
+    `${label}: ${r.directions} volumes / directions. Press “Mask + fit tensor”.`,
   )
 }
 

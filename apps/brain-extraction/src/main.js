@@ -277,21 +277,7 @@ function show(file, stage, { throwOnError = false, overlay = null } = {}) {
   });
   return viewQueue;
 }
-async function importImages(filesSource, signal) {
-  if (!signal) exampleControl.cancel();
-  if (state.phase !== 'idle' || pacsPanel?.busy) return;
-  activePacsContext = null;
-  lastExtraction = null;
-  pendingSegCandidate = null;
-  lastDeliveredSeg = null;
-  const job = start('loading');
-  const abort = () => {
-    if (state !== job) return;
-    runs.cancel();
-    finish(job);
-    status('Cancelled');
-  };
-  signal?.addEventListener('abort', abort, { once: true });
+function clearLoadedInput() {
   source = null;
   ++viewRevision;
   $('gl1').hidden = true;
@@ -302,6 +288,25 @@ async function importImages(filesSource, signal) {
   const cancelled = resetOutputs();
   $('fileInfo').hidden = true;
   picker.setHasFiles(false);
+  return cancelled;
+}
+async function importImages(filesSource, signal) {
+  if (!signal) exampleControl.cancel();
+  if (state.phase !== 'idle' || pacsPanel?.busy) return;
+  activePacsContext = null;
+  lastExtraction = null;
+  pendingSegCandidate = null;
+  lastDeliveredSeg = null;
+  const job = start('loading');
+  const abort = () => {
+    if (state !== job) return;
+    clearLoadedInput();
+    runs.cancel();
+    finish(job);
+    status('Cancelled');
+  };
+  signal?.addEventListener('abort', abort, { once: true });
+  const cancelled = clearLoadedInput();
   status('Reading images and converting DICOM if needed…');
   try {
     await cancelled;
@@ -320,7 +325,10 @@ async function importImages(filesSource, signal) {
     $('fileInfo').hidden = false;
     $('fileInfo').textContent = `${source.name} · ${volume.dims.join(' × ')} voxels`;
     picker.setHasFiles(true);
-    show(source, 'original');
+    await show(source, 'original');
+    signal?.throwIfAborted();
+    job.run.signal.throwIfAborted();
+    if (!job.run.current || state !== job) return;
     job.run.ready('Image loaded · ready to extract brain');
     finish(job);
     status('Image loaded · ready to extract brain');
@@ -454,6 +462,7 @@ function cancel() {
     return;
   }
   const job = state;
+  if (job.phase === 'loading') clearLoadedInput();
   runs.cancel();
   finish(job);
   $('progress').value = 0;

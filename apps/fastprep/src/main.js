@@ -16,6 +16,14 @@ import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { zipSync } from "fflate";
 import { APP, datasetPaths, reportWithLinks } from "./config.js";
+import {
+  decodeNiftiPreview,
+  formatBytes,
+  formatDimensions,
+  renderOrthogonalMosaic,
+  selectPreviewScan,
+  summarizeBidsDataset,
+} from "./preview.js";
 import examples from "../examples.json";
 
 const $ = (id) => document.getElementById(id);
@@ -29,7 +37,19 @@ const workspace = mountImagingWorkspace({
   subtitle: "fMRI preprocessing in your browser",
   controlsContract: { privacy: "#privacyBtn" },
 });
-$("viewer").prepend(createViewerToolbar({ views: [], deferUntilImage: true, window: false, overlay: false, colormap: false, download: false, screenshot: false }));
+const toolbar = createViewerToolbar({
+  views: [
+    { id: "preview", label: "Dataset preview", active: true, onClick: () => showView("preview") },
+    { id: "report", label: "Report", hidden: true, onClick: () => showView("report") },
+  ],
+  deferUntilImage: true,
+  window: false,
+  overlay: false,
+  colormap: false,
+  download: false,
+  screenshot: false,
+});
+$("viewer").prepend(toolbar);
 const log = createConsole({ id: "technicalLog", resizable: true });
 $("viewer").append(log);
 const progress = new ProgressManager();
@@ -42,6 +62,156 @@ let label = null; // the first subject's label, the one processed
 let outputs = null; // [[relative path, Uint8Array]]
 let active = null; // { worker, reject, cleanup } of the run in progress
 let reportUrls = [];
+let previewGeneration = 0;
+let currentMosaic = null;
+let currentScanPath = null;
+const scanCells = new Map();
+const decodedCache = new WeakMap();
+
+function viewTab(id) {
+  return toolbar.viewTabs.querySelector(`[data-view="${id}"]`);
+}
+
+function showView(id) {
+  toolbar.setActive(id);
+  const frame = $("viewer").querySelector(".nd-viewer-canvas-wrapper iframe");
+  const showingReport = id === "report" && Boolean(frame);
+  if (frame) frame.hidden = !showingReport;
+  $("previewSplit").hidden = showingReport || !dataset;
+  if (!showingReport && currentMosaic) paintMosaic(currentMosaic);
+}
+
+function paintMosaic(mosaic) {
+  const canvas = $("gl1");
+  const ctx = canvas.getContext?.("2d");
+  if (!ctx || !mosaic) return;
+  const stage = $("previewStage");
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const cssW = Math.max(stage.clientWidth || 720, 1);
+  const cssH = Math.max(stage.clientHeight || 260, 1);
+  canvas.width = Math.round(cssW * dpr);
+  canvas.height = Math.round(cssH * dpr);
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  const offscreen = document.createElement("canvas");
+  offscreen.width = mosaic.width;
+  offscreen.height = mosaic.height;
+  const offCtx = offscreen.getContext("2d");
+  if (!offCtx) return;
+  offCtx.putImageData(new ImageData(mosaic.rgba, mosaic.width, mosaic.height), 0, 0);
+
+  const pad = Math.round(12 * dpr);
+  const availW = Math.max(1, canvas.width - pad * 2);
+  const availH = Math.max(1, canvas.height - pad * 2);
+  const scale = Math.min(availW / mosaic.width, availH / mosaic.height);
+  const drawW = Math.max(1, Math.round(mosaic.width * scale));
+  const drawH = Math.max(1, Math.round(mosaic.height * scale));
+  const dx = Math.round((canvas.width - drawW) / 2);
+  const dy = Math.round((canvas.height - drawH) / 2);
+
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(offscreen, dx, dy, drawW, drawH);
+
+  // Subtle plane labels inside each rendered slice panel.
+  const panelCount = mosaic.planes.length;
+  const panelW = drawW / panelCount;
+  ctx.font = `${Math.round(11 * dpr)}px sans-serif`;
+  ctx.fillStyle = "rgba(255, 255, 255, 0.78)";
+  ctx.textBaseline = "top";
+  for (let i = 0; i < panelCount; i += 1) {
+    ctx.fillText(mosaic.planes[i], dx + Math.round(i * panelW + 8 * dpr), dy + Math.round(6 * dpr));
+  }
+}
+
+if (typeof ResizeObserver === "function") {
+  new ResizeObserver(() => {
+    if (currentMosaic && !$("previewSplit").hidden && !$("previewStage").hidden) {
+      paintMosaic(currentMosaic);
+    }
+  }).observe($("previewStage"));
+}
+
+function clearCanvas() {
+  currentMosaic = null;
+  const canvas = $("gl1");
+  const ctx = canvas.getContext?.("2d");
+  if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+}
+
+function markActiveScanRow(path) {
+  currentScanPath = path;
+  for (const [scanPath, { row }] of scanCells) {
+    if (scanPath === path) row.setAttribute("data-flag", "");
+    else row.removeAttribute("data-flag");
+  }
+}
+
+async function renderScanPreview(scan, generation) {
+  if (!scan) {
+    clearCanvas();
+    $("previewStage").hidden = true;
+    return;
+  }
+  markActiveScanRow(scan.path);
+  $("location").textContent = `${scan.name} · loading preview…`;
+  try {
+    let mosaic = decodedCache.get(scan.file);
+    if (!mosaic) {
+      const buffer = await scan.file.arrayBuffer();
+      if (generation !== previewGeneration || currentScanPath !== scan.path) return;
+      const volume = decodeNiftiPreview(buffer);
+      mosaic = renderOrthogonalMosaic(volume);
+      decodedCache.set(scan.file, mosaic);
+    }
+    if (generation !== previewGeneration || currentScanPath !== scan.path) return;
+    currentMosaic = mosaic;
+    $("previewStage").hidden = false;
+    $("gl1").hidden = false;
+    if (!$("previewSplit").hidden) paintMosaic(mosaic);
+    const dimsText = formatDimensions(mosaic.dims, mosaic.frames);
+    const entry = scanCells.get(scan.path);
+    if (entry) entry.details.textContent = `${dimsText} · ${formatBytes(scan.sizeBytes)}`;
+    $("location").textContent = `${scan.name} · ${dimsText}`;
+  } catch {
+    if (generation !== previewGeneration || currentScanPath !== scan.path) return;
+    clearCanvas();
+    $("previewStage").hidden = true;
+    $("location").textContent = `${scan.name} · ${formatBytes(scan.sizeBytes)} · click Run fastprep`;
+  }
+}
+
+function renderDatasetSummary(summary, generation) {
+  scanCells.clear();
+  const subjectsText = summary.subjects.join(", ");
+  const ancillary = summary.ancillaryCount
+    ? ` + ${summary.ancillaryCount} metadata file${summary.ancillaryCount === 1 ? "" : "s"}`
+    : "";
+  $("datasetSummaryLead").textContent = `${subjectsText} · ${summary.scans.length} scan${summary.scans.length === 1 ? "" : "s"}${ancillary}`;
+  const rows = summary.scans.map((scan) => {
+    const tr = document.createElement("tr");
+    const modTd = document.createElement("td");
+    modTd.textContent = scan.modality;
+    const nameTd = document.createElement("td");
+    nameTd.textContent = scan.name;
+    nameTd.setAttribute("role", "button");
+    nameTd.tabIndex = 0;
+    const activate = () => { void renderScanPreview(scan, generation); };
+    nameTd.addEventListener("click", activate);
+    nameTd.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        activate();
+      }
+    });
+    const detailsTd = document.createElement("td");
+    detailsTd.textContent = formatBytes(scan.sizeBytes);
+    tr.append(modTd, nameTd, detailsTd);
+    scanCells.set(scan.path, { row: tr, details: detailsTd });
+    return tr;
+  });
+  $("datasetRows").replaceChildren(...rows);
+}
 
 function status(message, error = false) {
   $("statusText").textContent = message;
@@ -60,6 +230,7 @@ function clearReport() {
   reportUrls.forEach((u) => URL.revokeObjectURL(u));
   reportUrls = [];
   $("viewer").querySelector(".nd-viewer-canvas-wrapper iframe")?.remove();
+  viewTab("report").hidden = true;
 }
 
 function showReport() {
@@ -74,9 +245,11 @@ function showReport() {
   frame.title = "fastprep report";
   frame.src = toUrl(reportWithLinks(html[0], outputs, toUrl), "text/html");
   frame.style.cssText = "border:0;width:100%;height:100%;background:#fff";
-  $("gl1").hidden = true;
   $("emptyState").hidden = true;
   $("viewer").querySelector(".nd-viewer-canvas-wrapper").append(frame);
+  viewTab("report").hidden = false;
+  showView("report");
+  $("location").textContent = `Report · sub-${label}`;
 }
 
 function setDataset(files) {
@@ -84,18 +257,32 @@ function setDataset(files) {
   const subjects = new Set(paths.map((p) => p.split("/")[0]).filter((s) => s.startsWith("sub-")));
   if (!subjects.size) throw new Error("No sub-* folders found. Choose the BIDS dataset folder.");
   if (active) fail("Cancelled", false);
+  const generation = ++previewGeneration;
   dataset = files.map((f, i) => [paths[i], f]);
   label = [...subjects][0].slice(4);
   outputs = null;
   clearReport();
+  clearCanvas();
   results.render();
   $("fileInfo").hidden = false;
   $("fileInfo").textContent = `${files.length} files · ${[...subjects].join(", ")}`;
   $("dropZone").classList.add("has-files");
+  $("emptyState").hidden = true;
+  $("previewSplit").hidden = false;
+  $("datasetSummary").hidden = false;
+  $("previewStage").hidden = false;
   $("gl1").hidden = false;
-  $("emptyState").textContent = `${files.length} files (${[...subjects].join(", ")}) loaded. Click Run fastprep to generate the report.`;
-  $("emptyState").hidden = false;
+  showView("preview");
   $("runButton").disabled = false;
+  const summary = summarizeBidsDataset(dataset);
+  renderDatasetSummary(summary, generation);
+  const primary = selectPreviewScan(summary.scans);
+  if (primary) {
+    void renderScanPreview(primary, generation);
+  } else {
+    $("previewStage").hidden = true;
+    $("location").textContent = `${files.length} files (${[...subjects].join(", ")}) · click Run fastprep`;
+  }
   status(subjects.size > 1 ? "Several subjects: only the first is processed here." : "Dataset loaded");
   $("imageInput").dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files } }));
 }
@@ -112,8 +299,7 @@ function fail(message, error = true) {
   const { reject } = active;
   finish(message);
   if (dataset && !outputs) {
-    $("emptyState").textContent = `${dataset.length} files (sub-${label}) loaded. Click Run fastprep to generate the report.`;
-    $("emptyState").hidden = false;
+    showView("preview");
   }
   status(message, error);
   reject(new Error(message));
@@ -125,10 +311,6 @@ function run(signal) {
     if (!dataset) return reject(new Error("Load a BIDS dataset first."));
     if (active) return reject(new Error("fastprep is already running."));
     $("runButton").disabled = true;
-    if (!outputs) {
-      $("emptyState").textContent = "Running fastprep…";
-      $("emptyState").hidden = false;
-    }
     progress.begin("Preprocessing…");
     const worker = new Worker(new URL("./pipeline-worker.js", import.meta.url), { type: "module" });
     const current = { worker, reject, cleanup: () => signal?.removeEventListener("abort", abort) };

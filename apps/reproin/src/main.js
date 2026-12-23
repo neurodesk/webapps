@@ -15,7 +15,8 @@ import {
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
-import { APP, conversionOptions, resultRows, DATASET } from "./config.js";
+import { APP, conversionOptions, resultRows, selectInitialPreviewRow, DATASET } from "./config.js";
+import { summarizeDicomFiles } from "./dicom-summary.js";
 import examples from "../examples.json";
 
 const $ = (id) => document.getElementById(id);
@@ -71,32 +72,94 @@ function status(message, error = false) {
   log.log(message, error ? "error" : "info");
 }
 
+let dicom = [];
+let running = null;
+let inputGeneration = 0;
+let viewToken = 0;
+
+async function viewResult(stage, result) {
+  const token = ++viewToken;
+  const generation = inputGeneration;
+  await viewer();
+  if (token !== viewToken || generation !== inputGeneration) return;
+  await nv.loadVolumes([{ url: result.file, name: result.file.name }]);
+  if (token !== viewToken || generation !== inputGeneration) return;
+  $("sessionSummary").hidden = true;
+  $("emptyState").hidden = true;
+  $("location").textContent = result.path;
+  results.setActive(stage);
+}
+
 const results = createResultList({
   element: $("resultList"),
-  onView: async (_path, result) => {
-    await viewer();
-    await nv.loadVolumes([{ url: result.file, name: result.file.name }]);
-    $("emptyState").hidden = true;
-    $("location").textContent = result.path;
-  },
+  onView: viewResult,
   onDownload: (_path, result) => downloadFile(result.file),
 });
 
-let dicom = [];
-let running = null;
+function renderSessionSummary(summary) {
+  const seriesCount = summary.series.filter((entry) => entry.dicom).length;
+  $("sessionLead").textContent = seriesCount > 0
+    ? `${summary.dicomFiles} DICOM file${summary.dicomFiles === 1 ? "" : "s"} · ${seriesCount} series ready for BIDS conversion`
+    : `${summary.totalFiles} file${summary.totalFiles === 1 ? "" : "s"} loaded for BIDS conversion`;
+  $("sessionNote").textContent = summary.unparsedFiles > 0 && seriesCount > 0
+    ? `${summary.unparsedFiles} non-DICOM or headerless file${summary.unparsedFiles === 1 ? "" : "s"} also selected. Click Convert to BIDS to create the BIDS dataset.`
+    : "Click Convert to BIDS to create the BIDS dataset and preview converted NIfTI scans.";
+  const rows = summary.series.map((entry) => {
+    const tr = document.createElement("tr");
+    const cells = [
+      entry.seriesNumber === null ? "—" : String(entry.seriesNumber),
+      entry.description,
+      entry.modality,
+      entry.rows && entry.cols ? `${entry.cols} × ${entry.rows}` : "—",
+      String(entry.count),
+    ];
+    for (const text of cells) {
+      const td = document.createElement("td");
+      td.textContent = text;
+      tr.append(td);
+    }
+    return tr;
+  });
+  $("sessionRows").replaceChildren(...rows);
+  $("location").textContent = seriesCount > 0
+    ? `${seriesCount} DICOM series · ${summary.totalFiles} files · click Convert to BIDS`
+    : `${summary.totalFiles} file${summary.totalFiles === 1 ? "" : "s"} loaded · click Convert to BIDS`;
+}
 
 function setInputs(files) {
+  const generation = ++inputGeneration;
+  viewToken += 1;
   dicom = files;
   $("dicomInput").dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files } }));
   running?.abort();
+  results.setActive(null);
   results.render();
+  if (attached) void nv.removeAllVolumes().catch(() => {});
   $("outputSection").open = false;
   $("fileInfo").hidden = !files.length;
   $("fileInfo").textContent = `${files.length} DICOM file${files.length === 1 ? "" : "s"}`;
   $("dropZone").classList.toggle("has-files", files.length > 0);
   $("runButton").disabled = !files.length;
   progress.reset();
+  if (!files.length) {
+    $("sessionSummary").hidden = true;
+    $("sessionRows").replaceChildren();
+    $("emptyState").hidden = false;
+    $("location").textContent = "";
+    status("Drag and drop files");
+    return;
+  }
+  $("emptyState").hidden = true;
+  $("sessionSummary").hidden = false;
+  $("sessionLead").textContent = `Inspecting ${files.length} file${files.length === 1 ? "" : "s"}…`;
+  $("sessionNote").textContent = "Click Convert to BIDS to create the BIDS dataset and preview converted NIfTI scans.";
+  $("sessionRows").replaceChildren();
+  $("location").textContent = `${files.length} file${files.length === 1 ? "" : "s"} loaded`;
   status(`${files.length} files ready`);
+  void summarizeDicomFiles(files).then((summary) => {
+    if (generation !== inputGeneration || running || $("sessionSummary").hidden) return;
+    renderSessionSummary(summary);
+  }).catch(() => {});
 }
 
 function setBusy(busy) {
@@ -145,6 +208,14 @@ async function convertSession(files, options, signal) {
     const warn = out.failures?.length ? ` · ${out.failures.length} series failed, see console` : "";
     progress.end(`BIDS dataset ready: ${out.files.size} files${warn}`);
     log.log(`BIDS dataset ready: ${out.files.size} files, ${out.ops.length} operations${warn}`);
+    const firstStage = selectInitialPreviewRow(rows);
+    if (firstStage && !controller.signal.aborted) {
+      try {
+        await viewResult(firstStage, rows[firstStage]);
+      } catch (previewError) {
+        log.log(`Automatic preview unavailable: ${previewError.message}`, "warning");
+      }
+    }
     return { dataset, files: out.files };
   } catch (error) {
     const cancelled = controller.signal.aborted;

@@ -71,7 +71,26 @@
     <main id="viewer">
       <!-- createViewerToolbar() is prepended here; createConsole() is appended. -->
       <div class="nd-viewer-canvas-wrapper">
-        <canvas id="gl1" aria-label="Image viewer"></canvas>
+        <div id="previewSplit" class="nd-viewer-split" hidden>
+          <div id="previewStage" class="nd-viewer-stage">
+            <canvas id="gl1" aria-label="Image viewer"></canvas>
+          </div>
+          <aside id="datasetSummary" class="nd-viewer-aside" aria-label="Loaded BIDS dataset" hidden>
+            <p id="datasetSummaryLead" class="nd-hint"></p>
+            <div class="nd-table-scroll">
+              <table class="nd-data-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Modality</th>
+                    <th scope="col">Scan</th>
+                    <th scope="col">Details</th>
+                  </tr>
+                </thead>
+                <tbody id="datasetRows"></tbody>
+              </table>
+            </div>
+          </aside>
+        </div>
         <p id="emptyState" class="nd-viewer-empty">Drop a BIDS folder anywhere or choose the example; the report appears here.</p>
       </div>
       <div class="nd-viewer-info"><span id="location" class="nd-viewer-info-primary"></span></div>

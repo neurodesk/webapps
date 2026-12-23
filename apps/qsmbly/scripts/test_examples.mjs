@@ -10,14 +10,37 @@ const examples = JSON.parse(await readFile(new URL('../examples.json', import.me
 async function loadAdapter() {
   let options;
   const loaded = [];
-  const app = { updateOutput() {}, fileIOController: { clearAllFiles() {} }, async _handleUnifiedFiles(files) { loaded.push(...files); } };
+  const logs = [];
+  const statusClasses = new Set();
+  const statusText = {
+    textContent: 'Drag and drop files',
+    classList: {
+      toggle(name, force) {
+        if (force) statusClasses.add(name);
+        else statusClasses.delete(name);
+      },
+    },
+  };
+  const app = {
+    updateOutput(message) { logs.push(message); },
+    setStatus(text, { error = false } = {}) {
+      statusText.textContent = text;
+      statusText.classList.toggle('error', Boolean(error));
+    },
+    fileIOController: { clearAllFiles() {} },
+    async _handleUnifiedFiles(files) { loaded.push(...files); },
+  };
   const selector = {};
   const scope = {};
   const input = { closest: () => ({ prepend(element) { assert.equal(element, selector); } }), classList: { remove() {} } };
-  const document = { baseURI: 'https://example.org/qsmbly/', getElementById: () => input, querySelector: selector => { assert.equal(selector, '.app-container'); return scope; } };
+  const document = {
+    baseURI: 'https://example.org/qsmbly/',
+    getElementById: (id) => (id === 'statusText' ? statusText : input),
+    querySelector: selector => { assert.equal(selector, '.app-container'); return scope; },
+  };
   await setup(value => { options = value; assert.equal(value.scope, scope); return selector; },
     async () => ({ ok: true, json: async () => examples }), document).call(app);
-  return { app, options, loaded };
+  return { app, options, loaded, logs, statusText, statusClasses };
 }
 
 test('selecting the example imports its complete scientific inputs without running processing', async () => {
@@ -46,4 +69,45 @@ test('failed download leaves inputs untouched and can be retried', async () => {
   const files = examples[0].files.map(file => new File(['example'], file.name));
   await options.onLoad(examples[0], { fetchFiles: async () => files, assertCurrent() {} });
   assert.equal(loaded.length, 4);
+});
+
+test('example status updates both the footer status text and the technical log', async () => {
+  const { options, logs, statusText, statusClasses } = await loadAdapter();
+  options.onStatus('Loading Real brain QSM…', false);
+  assert.equal(statusText.textContent, 'Loading Real brain QSM…');
+  assert.equal(statusClasses.has('error'), false);
+  options.onStatus('Download failed. Load the example again to retry.', true);
+  assert.equal(statusText.textContent, 'Download failed. Load the example again to retry.');
+  assert.equal(statusClasses.has('error'), true);
+  options.onStatus('Real brain QSM loaded.', false);
+  assert.equal(statusText.textContent, 'Real brain QSM loaded.');
+  assert.equal(statusClasses.has('error'), false);
+  assert.equal(logs.length, 3);
+});
+
+test('runT2starR2star surfaces <3 echoes visibly in the status bar as an error', async () => {
+  const methodBody = source.split('  async runT2starR2star() {')[1].split('\n  // BET Settings Modal')[0];
+  const runT2starR2star = new Function(`return async function() {${methodBody}`)();
+  const logs = [];
+  const statuses = [];
+  let started = false;
+  const app = {
+    maskAlignmentActive: false,
+    fileIOController: {
+      hasMask: () => false,
+      getInputMode: () => 'raw',
+      buckets: { magnitude: [{ name: 'echo1.nii' }] },
+    },
+    maskController: { currentMaskData: null },
+    updateOutput(msg) { logs.push(msg); },
+    setStatus(msg, opts) { statuses.push({ msg, opts }); },
+    async _startRawRun() { started = true; },
+  };
+  await runT2starR2star.call(app);
+  assert.equal(started, false);
+  assert.deepEqual(logs, ['T2*/R2* mapping requires 3+ echo magnitudes (found 1)']);
+  assert.deepEqual(statuses, [{
+    msg: 'T2*/R2* mapping requires 3+ echo magnitudes (found 1)',
+    opts: { error: true },
+  }]);
 });

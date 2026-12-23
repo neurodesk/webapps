@@ -189,6 +189,55 @@ export function validateDataset(series, options) {
   return errors;
 }
 
+function joinList(items) {
+  if (items.length <= 1) return items[0] || '';
+  if (items.length === 2) return `${items[0]} and ${items[1]}`;
+  return `${items.slice(0, -1).join(', ')}, and ${items.at(-1)}`;
+}
+
+/**
+ * Top-level export prerequisites that gate the Download BIDS ZIP button before
+ * per-series metadata validation runs. Keeps the hint under 90 characters.
+ */
+export function exportReadiness(series, options = {}) {
+  if (!series?.length) return { ready: false, missing: [], hint: '' };
+  const enter = [];
+  const missing = [];
+  if (!options.name?.trim()) {
+    enter.push('dataset name');
+    missing.push('name');
+  }
+  if (!LABEL.test(options.subject || '')) {
+    enter.push('subject');
+    missing.push('subject');
+  }
+  if (!LABEL.test(options.session || '')) {
+    enter.push('session');
+    missing.push('session');
+  }
+  const phrases = [];
+  if (enter.length) phrases.push(`enter ${enter.join(', ')}`);
+  if (!['omit', 'retain'].includes(options.privacy)) {
+    phrases.push('choose metadata policy');
+    missing.push('privacy');
+  }
+  const included = series.filter((item) => item.type !== 'exclude');
+  if (!included.length) {
+    phrases.push('include a series');
+    missing.push('series');
+  } else if (!included.some((item) => item.reviewed)) {
+    phrases.push('confirm a series');
+    missing.push('reviewed');
+  }
+  if (!missing.length) return { ready: true, missing: [], hint: '' };
+  const text = joinList(phrases);
+  return {
+    ready: false,
+    missing,
+    hint: `${text[0].toUpperCase()}${text.slice(1)}.`,
+  };
+}
+
 // An allowlist makes the omit mode independent of arbitrary scanner free text.
 // Direct identifiers, dates, protocol descriptions, institutions, device serial
 // numbers and unknown vendor fields are omitted. Retain mode keeps the sidecar.

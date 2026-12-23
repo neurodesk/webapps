@@ -10,6 +10,20 @@ const fixture = await readFile(new URL("../../../exes/synthseg/test/fixtures/sma
 // The reply exists so the page can finish; nothing asserted comes from it.
 async function recordRegistrationRequests(page) {
   await page.addInitScript(() => {
+    // This forwarding test stubs the registration worker to inspect posted options
+    // without executing WebGPU shaders, so ensure #useGpu is selectable even on
+    // headless runners that lack a compatible WebGPU adapter.
+    const originalGpu = navigator.gpu;
+    const originalRequestAdapter = originalGpu?.requestAdapter?.bind(originalGpu);
+    Object.defineProperty(Navigator.prototype, "gpu", {
+      configurable: true,
+      value: {
+        requestAdapter: async (options) => {
+          const adapter = originalRequestAdapter ? await originalRequestAdapter(options).catch(() => null) : null;
+          return adapter ?? { name: "mock-adapter" };
+        },
+      },
+    });
     window.registrationRequests = [];
     const OriginalWorker = window.Worker;
     window.Worker = class WorkerStub {
@@ -163,5 +177,18 @@ test("CPU registration stays available without WebGPU", async ({ page }) => {
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120_000 });
   await expect(page.locator("[data-neurodesk-example]")).toBeEnabled();
   await expect(page.locator("#useGpu")).toBeDisabled();
+  await expect(page.locator("#gpuUnavailableNote")).toBeVisible();
   await expect(page.locator("#runButton")).toBeEnabled();
+});
+
+test("GPU option stays disabled when navigator.gpu has no compatible adapter", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(Navigator.prototype, "gpu", {
+    configurable: true,
+    value: { requestAdapter: async () => null },
+  }));
+  await page.goto("/");
+  await expect(page.locator("#statusText")).toHaveText("Drag and drop files", { timeout: 60_000 });
+  await expect(page.locator("#useGpu")).toBeDisabled();
+  await expect(page.locator("#useGpu")).not.toBeChecked();
+  await expect(page.locator("#gpuUnavailableNote")).toBeVisible();
 });

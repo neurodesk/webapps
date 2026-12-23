@@ -1,9 +1,23 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { downloadFiles } from '../src/series-text.js';
+import { EMPTY_VIEWER_HINT, downloadFiles, viewerEmptyMessage } from '../src/series-text.js';
 
 const series = { uid: '1.2.3', number: 2, description: 't1 mpr/tra (gk) v4', protocolName: 'ignored' };
 const dcm2niix = (name) => new File(['nifti'], name, { type: 'application/octet-stream' });
+
+test('viewerEmptyMessage describes conversion, loading, cancellation, failure and empty states', () => {
+  assert.equal(viewerEmptyMessage(null), EMPTY_VIEWER_HINT);
+  assert.equal(viewerEmptyMessage(series), 'Converting Series 2: t1 mpr/tra (gk) v4…');
+  assert.equal(viewerEmptyMessage(series, { ready: true }), 'Loading Series 2: t1 mpr/tra (gk) v4…');
+  assert.equal(
+    viewerEmptyMessage(series, { cancelled: true }),
+    'Series 2: t1 mpr/tra (gk) v4 conversion cancelled. Click View to try again.',
+  );
+  assert.equal(
+    viewerEmptyMessage(series, { failed: true }),
+    'Series 2: t1 mpr/tra (gk) v4 could not be displayed. Choose another series or inspect Header.',
+  );
+});
 
 test('downloads are named from the series, never from dcm2niix\'s folder and study time', async () => {
   const [{ image, sidecar }] = downloadFiles(series, [

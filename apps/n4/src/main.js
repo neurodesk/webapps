@@ -30,6 +30,7 @@ import { readDiffusionSeries, runDcm2niix } from "@neurodesk/runtime-support/dcm
 import { brainMask, mindgrab } from "@neurodesk/runtime-support/mindgrab";
 import { divideVolumes, rescaleBias } from "@neurodesk/n4";
 import { APP } from "./config.js";
+import { firstFrame, robustWindow } from "./display-window.js";
 import { METHOD, b0Volumes, n4Sidecar, outputNames, parseBval } from "@neurodesk/n4/pipeline";
 import { meanVolumes } from "@neurodesk/webapp-components/volume/mean";
 import examples from "../examples.json";
@@ -99,7 +100,7 @@ const results = createResultList({
   onView: async (stage, result) => {
     comparison.close();
     try {
-      await showVolume({ file: result.file });
+      await showVolume({ file: result.file, range: result.range });
       log.log(`Showing ${result.file.name}`, "info");
       results.setActive(stage);
       comparison.setOriginal(stage === "image" && input.frames === 1 ? input.file : null);
@@ -305,9 +306,13 @@ async function correct(signal) {
     progress.setIndeterminate("Preparing corrected image and output files…");
     const names = outputNames(input.name);
     const dims = input.frames > 1 ? [...input.dims, input.frames] : input.dims;
+    const imageData = Float32Array.from(image);
+    const fieldData = Float32Array.from(field);
+    const imageRange = robustWindow(firstFrame(imageData, input.dims), { mask: brain });
+    const biasRange = robustWindow(fieldData, { mask: brain, anchorBackground: false });
     const rows = {
-      image: { description: "Corrected image", file: await gzipFile(createNiftiFromData(Float32Array.from(image), input.buffer, { dims }), names.image, controller.signal) },
-      bias: { description: "Bias field", file: await gzipFile(createNiftiFromData(Float32Array.from(field), input.buffer, { dims: input.dims }), names.bias, controller.signal) },
+      image: { description: "Corrected image", file: await gzipFile(createNiftiFromData(imageData, input.buffer, { dims }), names.image, controller.signal), range: imageRange },
+      bias: { description: "Bias field", file: await gzipFile(createNiftiFromData(fieldData, input.buffer, { dims: input.dims }), names.bias, controller.signal), range: biasRange },
       mask: { description: "Brain mask", file: await gzipFile(createNiftiFromData(brain, input.buffer, { dims: input.dims }), names.mask, controller.signal) },
     };
     if (input.bval) rows.bval = { description: "b-values (unchanged)", file: new File([input.bval], names.bval), viewable: false };
@@ -315,7 +320,7 @@ async function correct(signal) {
     if (input.sidecar) {
       rows.sidecar = { description: "Sidecar", file: new File([sidecarText(n4Sidecar(input.sidecar))], names.sidecar, { type: "application/json" }), viewable: false };
     }
-    await showVolume({ file: rows.image.file }, { signal: controller.signal });
+    await showVolume({ file: rows.image.file, range: imageRange }, { signal: controller.signal });
     controller.signal.throwIfAborted();
     outputs = rows;
     // The input leads the list so the viewer can go back to the scan before correction.
