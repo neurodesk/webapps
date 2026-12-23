@@ -419,13 +419,14 @@ async function showSeries(series, { signal, rethrow = false } = {}) {
     outputs = await Promise.race([conversions.request(series), untilAborted(controller.signal)]);
     controller.signal.throwIfAborted();
     assertGeneration(generation);
-    if (state.seriesUid !== series.uid) return;
+    if (state.seriesUid !== series.uid) return { ok: false, superseded: true, error: null };
     state.outputs = outputs;
     $('outputSelect').replaceChildren(...outputs.map(({ image }, index) => new Option(image.name, String(index))));
     $('outputField').hidden = outputs.length < 2;
     await Promise.race([showOutput(), untilAborted(controller.signal)]);
     controller.signal.throwIfAborted();
     finish('viewer', controller, `${describeSeries(series)} · ${outputs.length} image${outputs.length === 1 ? '' : 's'}`);
+    return { ok: true, superseded: false, error: null };
   } catch (error) {
     // A load cannot be stopped once NiiVue has it; clearImage, queued behind it, takes the
     // image down again so a cancelled or failed one never stays current.
@@ -448,6 +449,11 @@ async function showSeries(series, { signal, rethrow = false } = {}) {
       sameGeneration: state.generation === generation,
       sameSeries: state.seriesUid === series.uid,
     })) throw error;
+    const superseded = error?.name === 'AbortError'
+      && !signal?.aborted
+      && state.generation === generation
+      && state.seriesUid !== series.uid;
+    return { ok: false, superseded, error: superseded ? null : error };
   } finally {
     signal?.removeEventListener('abort', abort);
   }

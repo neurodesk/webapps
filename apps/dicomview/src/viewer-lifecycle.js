@@ -53,13 +53,19 @@ export async function waitForActiveViewer({
   try {
     while (pending) {
       signal?.throwIfAborted();
-      await Promise.race([pending, untilAborted(signal)]);
+      const outcome = await Promise.race([pending, untilAborted(signal)]);
       signal?.throwIfAborted();
       assertCurrent();
       if (!isSameGeneration()) return;
       const next = getActivePromise();
-      if (!next || next === pending) return;
-      pending = next;
+      if (next && next !== pending) {
+        pending = next;
+        continue;
+      }
+      if (outcome && outcome.ok === false && !outcome.superseded && outcome.error) {
+        throw outcome.error;
+      }
+      return;
     }
   } finally {
     signal?.removeEventListener('abort', abort);

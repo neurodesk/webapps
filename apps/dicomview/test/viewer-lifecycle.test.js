@@ -136,6 +136,60 @@ test('waitForActiveViewer follows a superseding series switch without surfacing 
   assert.deepEqual(completed, ['series-2']);
 });
 
+test('waitForActiveViewer rejects when a switched replacement series fails even with rethrow=false', async () => {
+  const state = { generation: 1, seriesUid: 'series-1' };
+  const exampleController = new AbortController();
+  let activeController = null;
+  let activePromise = null;
+
+  function runSeries(uid, gate, { signal = null, rethrow = false } = {}) {
+    const generation = state.generation;
+    state.seriesUid = uid;
+    activeController?.abort();
+    const controller = new AbortController();
+    activeController = controller;
+    const run = (async () => {
+      try {
+        await Promise.race([
+          gate.promise,
+          new Promise((_, reject) => controller.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true })),
+        ]);
+        return { ok: true, superseded: false, error: null };
+      } catch (error) {
+        if (shouldRethrowViewerError({
+          rethrow,
+          error,
+          signalAborted: Boolean(signal?.aborted),
+          sameGeneration: state.generation === generation,
+          sameSeries: state.seriesUid === uid,
+        })) throw error;
+        const superseded = error?.name === 'AbortError'
+          && !signal?.aborted
+          && state.generation === generation
+          && state.seriesUid !== uid;
+        return { ok: false, superseded, error: superseded ? null : error };
+      }
+    })();
+    activePromise = run;
+    return run;
+  }
+
+  const gate1 = deferred();
+  const gate2 = deferred();
+  const initial = runSeries('series-1', gate1, { signal: exampleController.signal, rethrow: true });
+  const waiting = waitForActiveViewer({
+    initialPromise: initial,
+    getActivePromise: () => activePromise,
+    isSameGeneration: () => state.generation === 1,
+    signal: exampleController.signal,
+  });
+
+  // User switches to series-2 (rethrow=false); series-2 fails conversion.
+  runSeries('series-2', gate2, { rethrow: false });
+  gate2.reject(new Error('replacement series conversion failed'));
+  await assert.rejects(waiting, /replacement series conversion failed/);
+});
+
 test('waitForActiveViewer propagates example signal abort and real conversion failures', async () => {
   const controller = new AbortController();
   const gate = deferred();

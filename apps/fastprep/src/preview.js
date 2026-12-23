@@ -228,8 +228,13 @@ function validateNiftiHeader(bytes) {
   if (!Number.isSafeInteger(dataStart) || !Number.isSafeInteger(totalBytes) || totalBytes > MAX_PREVIEW_BYTES) {
     throw new Error("NIfTI preview exceeds memory limit.");
   }
+  const headerView = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const qformCode = headerView.getInt16(252, header.littleEndian);
+  const sformCode = headerView.getInt16(254, header.littleEndian);
   return {
     header,
+    qformCode,
+    sformCode,
     nx,
     ny,
     nz,
@@ -312,16 +317,24 @@ function readRawVoxel(view, dataStart, index, datatype, littleEndian) {
   }
 }
 
-function isFiniteAffine(affine) {
-  return Array.isArray(affine)
-    && affine.length >= 3
-    && [0, 1, 2].every((row) => [0, 1, 2].every((col) => Number.isFinite(affine[row]?.[col])));
+function hasEstablishedOrientation(qformCode, sformCode, affine) {
+  if (!(qformCode > 0 || sformCode > 0)) return false;
+  if (!Array.isArray(affine) || affine.length < 3) return false;
+  for (let row = 0; row < 3; row += 1) {
+    for (let col = 0; col < 3; col += 1) {
+      if (!Number.isFinite(affine[row]?.[col])) return false;
+    }
+  }
+  const [[a, b, c], [d, e, f], [g, h, i]] = affine;
+  const det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+  return Number.isFinite(det) && Math.abs(det) > 1e-12;
 }
 
 /**
- * Decode volume 0 of a 3D or 4D NIfTI-1 (.nii or .nii.gz) buffer into an RAS-oriented
- * Float32Array with robust p2-p98 intensity windowing, decompressing only the bytes needed
- * for volume 0 within a strict byte budget.
+ * Decode volume 0 of a 3D or 4D NIfTI-1 (.nii or .nii.gz) buffer into a Float32Array
+ * (reoriented to RAS when qform/sform orientation is established) with robust p2-p98
+ * intensity windowing, decompressing only the bytes needed for volume 0 within a strict
+ * byte budget.
  */
 export function decodeNiftiPreview(bufferLike) {
   const input = toUint8(bufferLike);
@@ -334,14 +347,14 @@ export function decodeNiftiPreview(bufferLike) {
     validated = validateNiftiHeader(bytes);
     rawBytes = continueGzipPrefix(state, input, validated.totalBytes);
   } else {
-    validated = validateNiftiHeader(input);
+    validated = validateNiftiHeader(input.subarray(0, Math.min(input.byteLength, 352)));
     if (validated.totalBytes > input.byteLength) {
       throw new Error("NIfTI voxel data is truncated.");
     }
     rawBytes = input;
   }
 
-  const { header, nx, ny, nz, totalVoxels, dataStart } = validated;
+  const { header, qformCode, sformCode, nx, ny, nz, totalVoxels, dataStart } = validated;
   const view = new DataView(rawBytes.buffer, rawBytes.byteOffset, rawBytes.byteLength);
   const rawData = new Float32Array(totalVoxels);
   const sclSlope = header.sclSlope;
@@ -350,14 +363,14 @@ export function decodeNiftiPreview(bufferLike) {
     rawData[i] = readRawVoxel(view, dataStart, i, header.datatype, header.littleEndian) * sclSlope + sclInter;
   }
 
-  const validAffine = isFiniteAffine(header.affine);
-  const { perm, flip } = validAffine
+  const orientationKnown = hasEstablishedOrientation(qformCode, sformCode, header.affine);
+  const { perm, flip } = orientationKnown
     ? getOrientationTransform(header.affine)
     : { perm: [0, 1, 2], flip: [false, false, false] };
   const oriented = orientToRAS(rawData, [nx, ny, nz], perm, flip);
 
   const rawVoxelSize = [0, 1, 2].map((axis) => {
-    if (validAffine) {
+    if (orientationKnown) {
       const norm = Math.hypot(header.affine[0][axis], header.affine[1][axis], header.affine[2][axis]);
       if (Number.isFinite(norm) && norm > 0) return norm;
     }
@@ -374,6 +387,7 @@ export function decodeNiftiPreview(bufferLike) {
     frames,
     voxelSize,
     window: [win.low, win.high],
+    orientationKnown,
   };
 }
 
@@ -386,36 +400,40 @@ function intensityByte(value, lo, invSpan) {
 function samplePlane(volume, plane, sliceIndex) {
   const [nx, ny, nz] = volume.dims;
   const [dx, dy, dz] = volume.voxelSize;
+  const oriented = Boolean(volume.orientationKnown);
   if (plane === "Axial") {
     const z = Math.max(0, Math.min(nz - 1, sliceIndex));
     const sliceOffset = z * nx * ny;
     return {
-      label: "Axial",
-      lrMarkers: true,
+      label: oriented ? "Axial" : "Slice K",
+      lrMarkers: oriented,
       width: nx,
       height: ny,
       physW: nx * dx,
       physH: ny * dy,
-      // Radiological convention: screen left = patient Right (x = nx - 1), screen top = Anterior (y = ny - 1).
-      at: (col, row) => volume.data[sliceOffset + (ny - 1 - row) * nx + (nx - 1 - col)],
+      // When RAS orientation is established, show radiological view (patient Right on screen left).
+      at: oriented
+        ? (col, row) => volume.data[sliceOffset + (ny - 1 - row) * nx + (nx - 1 - col)]
+        : (col, row) => volume.data[sliceOffset + (ny - 1 - row) * nx + col],
     };
   }
   if (plane === "Coronal") {
     const y = Math.max(0, Math.min(ny - 1, sliceIndex));
     return {
-      label: "Coronal",
-      lrMarkers: true,
+      label: oriented ? "Coronal" : "Slice J",
+      lrMarkers: oriented,
       width: nx,
       height: nz,
       physW: nx * dx,
       physH: nz * dz,
-      // Radiological convention: screen left = patient Right (x = nx - 1), screen top = Superior (z = nz - 1).
-      at: (col, row) => volume.data[(nz - 1 - row) * nx * ny + y * nx + (nx - 1 - col)],
+      at: oriented
+        ? (col, row) => volume.data[(nz - 1 - row) * nx * ny + y * nx + (nx - 1 - col)]
+        : (col, row) => volume.data[(nz - 1 - row) * nx * ny + y * nx + col],
     };
   }
   const x = Math.max(0, Math.min(nx - 1, sliceIndex));
   return {
-    label: "Sagittal",
+    label: oriented ? "Sagittal" : "Slice I",
     lrMarkers: false,
     width: ny,
     height: nz,

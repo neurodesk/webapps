@@ -194,6 +194,7 @@ async function showSeriesPreview(item) {
     const [nx, ny, nz] = volume.dims;
     const vols = volume.frames > 1 ? ` × ${volume.frames}` : '';
     $('previewCaption').textContent = `Preview · ${item.description} · ${nx}×${ny}×${nz}${vols}`;
+    $('previewSliceAxis').textContent = volume.orientationKnown ? 'Axial slice' : 'Slice K';
     const mid = Math.floor(nz / 2);
     $('previewSlice').max = String(Math.max(0, nz - 1));
     $('previewSliceControls').hidden = nz < 2;

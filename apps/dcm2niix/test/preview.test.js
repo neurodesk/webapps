@@ -80,9 +80,15 @@ test('decodeNiftiPreview reads volume 0 of gzipped 4D NIfTIs and scrubs axial sl
     dims: [8, 8, 6],
     frames: 4,
     gzip: true,
+    sform: [
+      [1, 0, 0, 0],
+      [0, 1, 0, 0],
+      [0, 0, 1.5, 0],
+    ],
     fill: (x, y, z, t) => (t > 0 ? 80000 : (z === 0 ? 10 : 100 + z * 80 + x * 5 + y)),
   });
   const volume = decodeNiftiPreview(gz);
+  assert.equal(volume.orientationKnown, true);
   assert.deepEqual(volume.dims, [8, 8, 6]);
   assert.equal(volume.frames, 4);
   assert.ok(volume.window[1] < 1000, `volume 0 window must ignore later frames: ${volume.window}`);
@@ -170,8 +176,52 @@ test('X-flipped affine flips radiological left/right placement on Axial and Coro
   }
 });
 
+test('unknown, singular, or nonfinite NIfTI orientation suppresses anatomical plane labels and R/L markers', () => {
+  const cases = [
+    { name: 'absent qform and sform', bytes: syntheticNifti({ dims: [8, 8, 6] }) },
+    {
+      name: 'singular sform',
+      bytes: syntheticNifti({
+        dims: [8, 8, 6],
+        sform: [
+          [1, 0, 0, 0],
+          [1, 0, 0, 0],
+          [0, 0, 1, 0],
+        ],
+      }),
+    },
+    {
+      name: 'nonfinite sform',
+      bytes: syntheticNifti({
+        dims: [8, 8, 6],
+        sform: [
+          [Number.NaN, 0, 0, 0],
+          [0, 1, 0, 0],
+          [0, 0, 1, 0],
+        ],
+      }),
+    },
+  ];
+  for (const { name, bytes } of cases) {
+    const volume = decodeNiftiPreview(bytes);
+    assert.equal(volume.orientationKnown, false, `${name}: orientationKnown must be false`);
+    const mosaic = renderOrthogonalMosaic(volume, { maxPanelSize: 64, gap: 2 });
+    assert.deepEqual(mosaic.planes, ['Slice K', 'Slice J', 'Slice I'], `${name}: expected neutral slice labels`);
+    assert.deepEqual(mosaic.markers, [null, null, null], `${name}: R/L markers must be suppressed`);
+  }
+});
+
 test('renderOrthogonalMosaic falls back to single Axial plane for 2D slices and validates headers strictly', () => {
-  const volume = decodeNiftiPreview(syntheticNifti({ dims: [12, 12, 1], frames: 1, gzip: false }));
+  const volume = decodeNiftiPreview(syntheticNifti({
+    dims: [12, 12, 1],
+    frames: 1,
+    gzip: false,
+    sform: [
+      [1, 0, 0, 0],
+      [0, 1, 0, 0],
+      [0, 0, 1.5, 0],
+    ],
+  }));
   const mosaic = renderOrthogonalMosaic(volume, { maxPanelSize: 64 });
   assert.deepEqual(mosaic.planes, ['Axial']);
   assert.deepEqual(mosaic.markers, [{ left: 'R', right: 'L' }]);

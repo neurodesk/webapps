@@ -143,6 +143,11 @@ test("decodeNiftiPreview reads volume 0 of 3D and 4D gzipped NIfTIs with robust 
     dims: [8, 8, 6],
     frames: 5,
     gzip: true,
+    sform: [
+      [1, 0, 0, 0],
+      [0, 1, 0, 0],
+      [0, 0, 2, 0],
+    ],
     fill: (x, y, z, t) => {
       if (t > 0) return 50000;
       if (x === 7 && y === 7 && z === 5) return 10000;
@@ -150,6 +155,7 @@ test("decodeNiftiPreview reads volume 0 of 3D and 4D gzipped NIfTIs with robust 
     },
   });
   const decoded = decodeNiftiPreview(gz4d);
+  assert.equal(decoded.orientationKnown, true);
   assert.deepEqual(decoded.dims, [8, 8, 6]);
   assert.equal(decoded.frames, 5);
   assert.equal(formatDimensions(decoded.dims, decoded.frames), "8×8×6 × 5");
@@ -214,8 +220,52 @@ test("decodeNiftiPreview honors sagittal-permuted and X-flipped affines in radio
   }
 });
 
+test("unknown, singular, or nonfinite NIfTI orientation suppresses anatomical plane labels and R/L markers", () => {
+  const cases = [
+    { name: "absent qform and sform", bytes: buildNiftiFixture({ dims: [8, 8, 6] }) },
+    {
+      name: "singular sform",
+      bytes: buildNiftiFixture({
+        dims: [8, 8, 6],
+        sform: [
+          [1, 0, 0, 0],
+          [1, 0, 0, 0],
+          [0, 0, 1, 0],
+        ],
+      }),
+    },
+    {
+      name: "nonfinite sform",
+      bytes: buildNiftiFixture({
+        dims: [8, 8, 6],
+        sform: [
+          [Number.NaN, 0, 0, 0],
+          [0, 1, 0, 0],
+          [0, 0, 1, 0],
+        ],
+      }),
+    },
+  ];
+  for (const { name, bytes } of cases) {
+    const decoded = decodeNiftiPreview(bytes);
+    assert.equal(decoded.orientationKnown, false, `${name}: orientationKnown must be false`);
+    const mosaic = renderOrthogonalMosaic(decoded, { maxPanelSize: 64, gap: 2 });
+    assert.deepEqual(mosaic.planes, ["Slice K", "Slice J", "Slice I"], `${name}: expected neutral slice labels`);
+    assert.deepEqual(mosaic.markers, [null, null, null], `${name}: R/L markers must be suppressed`);
+  }
+});
+
 test("renderOrthogonalMosaic emits single Axial plane for 2D single-slice NIfTI and rejects malformed headers", () => {
-  const slice2d = buildNiftiFixture({ dims: [16, 12, 1], frames: 1, gzip: false });
+  const slice2d = buildNiftiFixture({
+    dims: [16, 12, 1],
+    frames: 1,
+    gzip: false,
+    sform: [
+      [1, 0, 0, 0],
+      [0, 1, 0, 0],
+      [0, 0, 2, 0],
+    ],
+  });
   const decoded = decodeNiftiPreview(slice2d);
   const mosaic = renderOrthogonalMosaic(decoded, { maxPanelSize: 64 });
   assert.deepEqual(mosaic.planes, ["Axial"]);
