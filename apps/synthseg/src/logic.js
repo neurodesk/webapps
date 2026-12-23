@@ -15,3 +15,12 @@ export const labelNames = (lut) =>
 export const labelsResult = (file, grid) => ({ description: 'FreeSurfer labels', editable: true, file, grid });
 
 export const editedResult = (result, file) => ({ ...result, file, original: result.original ?? result.file, edited: true });
+
+export async function probeWebGpu(gpu = globalThis.navigator?.gpu) {
+  if (!gpu || typeof gpu.requestAdapter !== 'function') return false;
+  try {
+    return Boolean(await gpu.requestAdapter({ powerPreference: 'high-performance' }));
+  } catch {
+    return false;
+  }
+}

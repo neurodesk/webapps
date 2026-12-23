@@ -28,11 +28,20 @@ export class VesselBoostPipeline extends PipelineExecutor {
     this.currentStepParams = {};
     this.sourceSpatial = null;
     this.brainMaskOverlayFile = null;
+    this.executionProvider = 'wasm';
+    this.stepExecutionProviders = {};
+    this._workerHasDownsample = false;
+    this._workerPristine = true;
+    this._stepWaiters = new Map();
     this.checkpointExtension = {
       captureHost: () => ({
         graph: this.graph.snapshot(),
         currentStepParams: clone(this.currentStepParams),
         sourceSpatial: clone(this.sourceSpatial),
+        workerHasDownsample: this._workerHasDownsample,
+        workerPristine: this._workerPristine,
+        executionProvider: this.executionProvider,
+        stepExecutionProviders: clone(this.stepExecutionProviders),
       }),
       extendRestoreRequest: async ({ results }) => ({
         downsampleResultData: results.downsample?.file ? await results.downsample.file.arrayBuffer() : null,
@@ -43,32 +52,72 @@ export class VesselBoostPipeline extends PipelineExecutor {
         this.graph.restore(snapshot.graph);
         this.currentStepParams = clone(snapshot.currentStepParams || {});
         this.sourceSpatial = clone(snapshot.sourceSpatial || null);
+        this._workerHasDownsample = Boolean(snapshot.workerHasDownsample || this.results.downsample?.file);
+        this._workerPristine = snapshot.workerPristine ?? false;
+        this.executionProvider = snapshot.executionProvider || 'wasm';
+        this.stepExecutionProviders = clone(snapshot.stepExecutionProviders || {});
       },
     };
   }
 
   getPipelineGraph() { return this.graph; }
+  hasWorkerDownsample() { return this._workerHasDownsample; }
+  getExecutionProvider(step = 'inference') {
+    return this.stepExecutionProviders[step] || (step === 'inference' ? this.executionProvider : 'wasm');
+  }
+
+  waitForStep(step) {
+    return new Promise((resolve, reject) => {
+      const list = this._stepWaiters.get(step) || [];
+      list.push({ resolve, reject });
+      this._stepWaiters.set(step, list);
+    });
+  }
+
+  _resolveStepWaiters(step) {
+    const list = this._stepWaiters.get(step);
+    if (!list?.length) return;
+    this._stepWaiters.delete(step);
+    for (const { resolve } of list) resolve(step);
+  }
+
+  _rejectAllStepWaiters(error) {
+    for (const list of this._stepWaiters.values()) {
+      for (const { reject } of list) reject(error);
+    }
+    this._stepWaiters.clear();
+  }
 
   async loadVolume(inputData) {
+    this._workerHasDownsample = false;
+    this._workerPristine = true;
+    this.stepExecutionProviders = {};
+    this.executionProvider = 'wasm';
     this.graph.setNodeRunning('load', { params: {} });
     return super.loadVolume(inputData);
   }
 
   downsample(factor) {
+    const needsFreshInput = !this._workerPristine || this._workerHasDownsample;
     this.invalidateFromStep('downsample', { includeSelf: true });
     this.currentStepParams.downsample = { factor };
     this.graph.setNodeRunning('downsample', { params: this.currentStepParams.downsample });
-    const inputData = this.inputVolumeBuffer?.slice(0);
+    const inputData = needsFreshInput ? this.inputVolumeBuffer?.slice(0) : null;
+    this._workerHasDownsample = true;
+    this._workerPristine = false;
     return this.executeCommand(inputData ? 'downsample-from-input' : 'downsample',
       inputData ? { inputData, factor } : { factor },
       { step: 'downsample', checkpoint: false });
   }
 
   skipDownsample() {
+    const needsFreshInput = !this._workerPristine || this._workerHasDownsample;
     this.invalidateFromStep('downsample', { includeSelf: true });
     this.currentStepParams.downsample = { skipped: true };
     this.graph.markNodeSkipped('downsample', this.currentStepParams.downsample);
-    const inputData = this.inputVolumeBuffer?.slice(0);
+    this._workerHasDownsample = false;
+    this._workerPristine = true;
+    const inputData = needsFreshInput ? this.inputVolumeBuffer?.slice(0) : null;
     return this.executeCommand('skip-downsample', inputData ? { inputData } : {}, {
       step: 'downsample', checkpoint: false, skipped: true,
     });
@@ -92,6 +141,7 @@ export class VesselBoostPipeline extends PipelineExecutor {
   runGraphStep(step, request, data, params = data) {
     this.invalidateFromStep(step, { includeSelf: true });
     this.currentStepParams[step] = clone(params);
+    this._workerPristine = false;
     this.graph.setNodeRunning(step, { params: this.currentStepParams[step] });
     return this.executeCommand(request, data, { step });
   }
@@ -104,11 +154,32 @@ export class VesselBoostPipeline extends PipelineExecutor {
   }
 
   async resetWorkerState() {
+    this._rejectAllStepWaiters(new DOMException('Reset', 'AbortError'));
+    this._workerHasDownsample = false;
+    this._workerPristine = true;
+    this.executionProvider = 'wasm';
+    this.stepExecutionProviders = {};
     await super.resetWorkerState();
     this.graph.reset();
     this.currentStepParams = {};
     this.sourceSpatial = null;
     this.brainMaskOverlayFile = null;
+  }
+
+  cancel() {
+    this._rejectAllStepWaiters(new DOMException('Cancelled', 'AbortError'));
+    super.cancel();
+  }
+
+  handleError(message, options) {
+    const error = Object.assign(new Error(message || 'Worker failed'), { reportedByWorker: true });
+    for (const [step, status] of Object.entries(this.stepStatus)) {
+      if (status === 'running') {
+        this.stepStatus[step] = 'failed';
+      }
+    }
+    this._rejectAllStepWaiters(error);
+    super.handleError(message, options);
   }
 
   invalidateFromStep(step, { includeSelf = false } = {}) {
@@ -145,11 +216,21 @@ export class VesselBoostPipeline extends PipelineExecutor {
       });
     }
     super.handleStepComplete(step);
+    Promise.resolve().then(() => this._resolveStepWaiters(step));
   }
 
   handleMessage(message) {
     if (message.type === 'brain-mask-overlay') {
       this.handleBrainMaskOverlay(message);
+      return;
+    }
+    if (message.type === 'execution-provider') {
+      const provider = message.provider || 'wasm';
+      const activeStep = Object.entries(this.stepStatus).find(([, status]) => status === 'running')?.[0] || 'inference';
+      this.stepExecutionProviders[activeStep] = provider;
+      if (activeStep === 'inference') {
+        this.executionProvider = provider;
+      }
       return;
     }
     super.handleMessage(message);
