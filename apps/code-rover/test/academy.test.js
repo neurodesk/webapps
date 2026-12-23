@@ -190,6 +190,7 @@ test('Teaching evidence suppresses small groups, uses a week gap and distinguish
   assert.match(rows[0].action, /Recurring/);
   records.a.insights.push({ level: 1, week: 3, votes: 100, correct: 99, day: 29 });
   assert.match(conceptTrends({ records })[0].action, /Latest follow-up/);
+  assert.match(paceAdvice(4, [1, 0, 0])[0], /1 pace response$/);
   assert.match(paceAdvice(4, [1, 0, 2])[0], /Slow/);
   assert.match(paceAdvice(4, null, { counts: [1, 2, 2], key: 0 })[0], /Revisit W3/);
   assert.match(paceAdvice(4, [0, 1, 3], null, 0, { n: 10, correct: 9 })[0], /Stretch/);

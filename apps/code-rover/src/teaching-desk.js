@@ -193,23 +193,24 @@ export function controlPad(read, startDemo) {
   }
   const next = big('padNext','Advance',advance);
   const forward=action('presentNext','Next',advance);
-  const hold=action('presentHold','Pause',()=>$('pauseLive').click());
   const predict=action('presentPredict','Ask for a prediction',()=>{
     const button=$('predictPause');
     if(!button)return;
+    $('otherActivities').open = true;
     button.closest('details').open=true;
     button.focus();
   });
-  const diagram = action('presentFigure', 'Trace the example', () => $('classFigureNext')?.click());
-  const commands=group(diagram,forward,hold,predict,action('presentScreen','Open projector',()=>$('openDisplay').click()),action('presentPaper','Paper fallback',()=>paper.click()));
+  const commands = group(forward);
+  const fallback = action('presentPaper', 'Paper fallback', () => paper.click());
+  const shortcuts = group(predict, fallback);
   function destination(s) {
     if(s.prediction)return s.prediction.closed?(!s.prediction.ran&&$('runCorrection'))||$('resumePrediction'):$('closePrediction');
     if (s.hold) return null;
     if (s.campaign && !s.campaign.closed) return $('sealCampaign');
     if (s.voyage && !s.voyage.closed) return $('sealVoyage');
     if (!['lobby', 'results'].includes(s.phase)) return $('roundControl');
-    if ($('revealCheck')) return $('revealCheck');
-    if ($('revealPoll')) return $('revealPoll');
+    if ($('revealCheck') && !$('revealCheck').hidden) return $('revealCheck');
+    if ($('revealPoll') && !$('revealPoll').hidden) return $('revealPoll');
     if ($('advancePlan') && !$('advancePlan').hidden) return $('advancePlan');
     return null;
   }
@@ -246,16 +247,9 @@ export function controlPad(read, startDemo) {
     const s = read();
     if (!s?.host) return;
     const current=destination(s);
-    const nextFrame = $('classFigureNext');
-    const completed = !s.hold && nextFrame?.disabled && document.activeElement === diagram;
-    diagram.hidden = !nextFrame;
-    diagram.disabled = !!s.hold || !nextFrame || nextFrame.disabled || !!current?.disabled;
-    if (nextFrame) diagram.textContent = nextFrame.textContent;
+    commands.hidden = !current || !$('advancePlan').hidden;
     forward.disabled=!current||current.disabled||current.hidden;
     forward.textContent=current?.textContent||'Choose an activity';
-    if (completed && !forward.disabled) forward.focus({ preventScroll: true });
-    hold.textContent=s.hold?'Resume':'Pause';
-    hold.disabled=$('pauseLive').disabled;
     predict.disabled=!!s.hold;
     const poll=s.prediction;
     if(poll){
@@ -265,10 +259,11 @@ export function controlPad(read, startDemo) {
         forward.textContent=button.textContent;
       }
     }
-    commands.lastChild.disabled=!!s.hold;
+    fallback.disabled=!!s.hold;
     if (next.textContent !== forward.textContent) next.firstChild.textContent = forward.textContent;
     next.disabled = forward.disabled;
-    pause.firstChild.textContent = hold.textContent;
+    pause.firstChild.textContent = s.hold ? 'Resume' : 'Pause';
+    pause.disabled = $('pauseLive').disabled;
     paper.disabled = $('padDrill').disabled = !!s.hold;
   }
   function refresh() {
@@ -302,5 +297,5 @@ export function controlPad(read, startDemo) {
     }
   }
   pad.ontoggle = refresh;
-  return { pad, commands, refresh, refreshCommands };
+  return { pad, commands, shortcuts, refresh, refreshCommands };
 }

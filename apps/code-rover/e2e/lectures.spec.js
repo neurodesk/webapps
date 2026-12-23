@@ -99,6 +99,83 @@ test('a lecture program behaves like a Python file', async ({ page }) => {
   await expect(error).toBeHidden();
 });
 
+test('the lecturer sees the first pace choice, changes and departures while questions stay private', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const desk = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const screen = await browser.newPage();
+  const learners = [];
+  const counts = desk.locator('#paceTotals strong');
+  const join = async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    learners.push(page);
+    await page.goto('./?join=' + await desk.locator('[data-code-text]').textContent());
+    await page.locator('#player summary').filter({ hasText: 'Class pace' }).click();
+    await expect(page.locator('#paceTotals')).toHaveCount(0);
+    return page;
+  };
+  const choose = (page, label) => page.getByRole('button', { name: label, exact: true }).click();
+  try {
+    await desk.goto('./?lecturer');
+    await desk.locator('tr[data-lecture="w01a"]').getByRole('button', { name: 'Start' }).click();
+    await expect(counts).toHaveText(['0', '0', '0']);
+    await screen.goto('./?screen=' + await desk.locator('[data-code-text]').textContent());
+    await expect(screen.locator('[data-code-text]')).toBeVisible();
+    const a = await join();
+    await choose(a, 'Slow down');
+    await expect(counts).toHaveText(['1', '0', '0']);
+    await expect(desk.locator('#paceTotals')).toBeInViewport({ ratio: 1 });
+    await expect(next(desk)).toBeInViewport({ ratio: 1 });
+    await expect(a.getByText('Sent · Slow down', { exact: true })).toBeVisible();
+    await choose(a, 'Following along');
+    await expect(counts).toHaveText(['0', '1', '0']);
+    await choose(a, 'Following along');
+    await expect(counts).toHaveText(['0', '0', '0']);
+    const b = await join();
+    const c = await join();
+    await Promise.all([choose(a, 'Slow down'), choose(b, 'Following along'), choose(c, 'Ready for more')]);
+    await expect(counts).toHaveText(['1', '1', '1']);
+    await desk.reload();
+    await expect(counts).toHaveText(['1', '1', '1']);
+    await choose(b, 'Please explain again');
+    await expect(stat(desk, 'Explain again')).toHaveText('1');
+    await a.getByLabel('Ask a question').fill('Can we revisit conversion?');
+    await choose(a, 'Ask');
+    await expect(desk.locator('[data-question]')).toContainText('Can we revisit conversion?');
+    await desk.getByRole('button', { name: 'Done', exact: true }).focus();
+    await b.getByLabel('Ask a question').fill('Could you explain the units?');
+    await choose(b, 'Ask');
+    await expect(desk.getByText(/1 more waiting/)).toBeVisible();
+    await expect(desk.getByRole('button', { name: 'Done', exact: true })).toBeFocused();
+    await a.getByLabel('Ask a question').fill('Unsent draft');
+    await expect(screen.locator('#paceTotals, [data-stat], [data-question]')).toHaveCount(0);
+    await expect(b.getByText('Can we revisit conversion?')).toHaveCount(0);
+    await choose(desk, 'Mute sender');
+    await expect(a.getByLabel('Ask a question')).toBeDisabled();
+    await expect(a.getByText('Questions muted by lecturer', { exact: true })).toBeVisible();
+    await expect(desk.locator('[data-question]')).toContainText('Could you explain the units?');
+    await choose(desk, 'Done');
+    await expect(b.getByLabel('Ask a question')).toBeEnabled();
+    await desk.locator('summary').filter({ hasText: 'Muted senders' }).click();
+    await choose(desk, 'Unmute sender of question 1');
+    await expect(a.getByLabel('Ask a question')).toBeEnabled();
+    await expect(a.getByLabel('Ask a question')).toHaveValue('Unsent draft');
+    await c.close();
+    await expect(counts).toHaveText(['1', '1', '0'], { timeout: 15000 });
+    for (const [width, height] of [[390, 844], [844, 390], [320, 640]]) {
+      await desk.setViewportSize({ width, height });
+      await expect(desk.locator('#paceTotals')).toBeInViewport();
+      expect(await desk.locator('#player').evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+    }
+  } finally {
+    if (await desk.getByRole('button', { name: 'End class', exact: true }).isVisible()) {
+      await choose(desk, 'End class');
+      await choose(desk, 'End for everyone');
+      await expect(desk.getByText('The class has ended.', { exact: true }).first()).toBeVisible();
+    }
+    await Promise.all([desk, screen, ...learners].map(page => page.close()));
+  }
+});
+
 test('a lecturer runs a class that a student follows from a phone', async ({ browser }) => {
   test.setTimeout(240_000);
   const desktop = await browser.newContext({ viewport: { width: 1366, height: 800 } });
@@ -122,6 +199,17 @@ test('a lecturer runs a class that a student follows from a phone', async ({ bro
 
   await next(desk).click();
   await position(student, 1);
+  await option(student, 0).click();
+  await expect(student.locator('[data-answer]')).toContainText('Vote received · A');
+  await option(student, 1).click();
+  await expect(student.locator('[data-answer]')).toContainText('Vote received · B');
+  await expect(stat(desk, 'Answered')).toHaveText('1');
+  await expect(desk.locator('[data-live-totals] progress').nth(0)).toHaveAttribute('value', '0');
+  await expect(desk.locator('[data-live-totals] progress').nth(1)).toHaveAttribute('value', '1');
+  await desk.getByRole('button', { name: 'Show results' }).click();
+  await expect(option(student, 0)).toBeDisabled();
+  await expect(student.locator('[data-totals] progress').nth(1)).toHaveAttribute('value', '1');
+  await expect(desk.locator('[data-live-totals]')).toBeHidden();
   // The arrow keys drive the desk too.
   await desk.locator('#player header').click();
   for (let i = 1; i < questionIndex; i++) await desk.keyboard.press('ArrowRight');

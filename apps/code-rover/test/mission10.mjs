@@ -94,6 +94,7 @@ try {
   await a.locator('#arena:visible').waitFor();
   {
     await host.click('#deskLabel');
+    await host.click('[aria-controls="deskTools"]');
     await host.locator('summary').filter({ hasText: 'Venue checklist' }).click();
     await host.getByLabel('Expected seats').fill('23');
     host.once('dialog', (d) => d.accept());

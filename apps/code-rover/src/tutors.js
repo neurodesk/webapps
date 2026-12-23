@@ -38,7 +38,7 @@ export function staffTools(send) {
     note('Use your tablet as a clicker. Keep this lecturer tab connected. Load the private file at '+location.origin+'/?remote=1 on your tablet. A new file replaces the previous key.'),
     group(action('inviteRemote','Download remote key',()=>send({type:'staff',slot:'remote',enable:true})),
           action('revokeRemote','Revoke remote',()=>send({type:'staff',slot:'remote',enable:false}))),remoteStatus);
-  $('campaignDesk').before(controls,remote);
+  $('deskTools').append(controls, remote);
   $('openTutorDesk').onclick = () => window.open(location.pathname + '?assist=1', '_blank', 'noopener');
   return {
     update(s, code) {

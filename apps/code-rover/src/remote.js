@@ -92,7 +92,7 @@ export function remotePage() {
       client.join(code, key, false, true);
       file.disabled = true;
     } catch {
-      info.textContent = 'Choose the remote invitation from the private lecturer dashboard.';
+      info.textContent = 'On the lecturer screen, open Lecturer desk → Tools → Lecturer remote to download the invitation.';
     }
   };
   panel.append(

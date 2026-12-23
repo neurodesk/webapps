@@ -193,7 +193,7 @@ export function academyEntry(args) {
   if (host) {
     if (e.kind === 'makers' && !e.stage)
       workspace.append(
-        note('Open the private dashboard. Publish one design or decline pending offers before closing.'),
+        note('In Lecturer desk → Live, publish one design or decline pending offers before closing.'),
       );
     return {};
   }

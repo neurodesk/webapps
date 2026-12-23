@@ -56,7 +56,9 @@ export function moveSlide(actions, direction) {
   if (!actions) return false;
   const previous = actions.intro ? 'welcomeBack' : 'classFigureBack';
   const id = direction === -1 && actions.back ? previous : direction === 1 && targets[actions.next];
-  const button = id && $(id);
+  let button = id && $(id);
+  // A planned lesson routes the same close action through its single Next button.
+  if (button?.hidden && (id === 'revealCheck' || id === 'revealPoll')) button = $('advancePlan');
   if (!button || button.disabled || button.hidden || button.closest('[inert]')) return false;
   button.click();
   return true;

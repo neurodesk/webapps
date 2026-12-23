@@ -56,6 +56,7 @@ try {
   await host.click('#campaignSetup summary');
   await host.selectOption('#liveWeek', '8');
   await button(host, 'deskLabel');
+  await host.click('[aria-controls="deskTools"]');
   await host.click('#touchDesk summary');
   await expect(host.locator('#padPaper')).toBeVisible();
   const join = async () => {

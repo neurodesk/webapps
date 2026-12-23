@@ -162,6 +162,7 @@ test('Odyssey · lecturer launch opens a separate display and private resources'
   try {
     await expect(p.locator('#displayStatus')).toContainText('connected', { timeout: 18000 });
     await expect(p.locator('#live-pack-slides')).toBeHidden();
+    await p.click('[aria-controls="deskTools"]');
     await p.locator('#desk summary').filter({ hasText: 'Teaching pack · Week 1' }).click();
     await expect(p.locator('#live-pack-slides')).toBeVisible();
     await expect(display.locator('body')).toContainText('Pre-lecture check');
@@ -214,6 +215,8 @@ test('Odyssey · a planned match needs a deliberate tutorial choice and keeps it
   await p.click('#runPlan');
   try {
     await expect(p.locator('#cupNotice')).toContainText('Choose a tutorial');
+    await expect(p.locator('#cupNotice')).toBeVisible();
+    await expect(p.locator('#tutorialGroup')).toBeVisible();
     await expect(p.locator('#tutorialGroup')).toHaveValue('');
     await expect(p.locator('#campaignStage')).toBeHidden();
     await p.selectOption('#tutorialGroup', '0');
@@ -221,6 +224,7 @@ test('Odyssey · a planned match needs a deliberate tutorial choice and keeps it
     await expect(p.locator('#sealCampaign')).toBeVisible();
     await p.reload();
     await expect(p.locator('#arena')).toBeVisible();
+    if (!(await p.locator('#otherActivities').evaluate(e => e.open))) await p.click('#otherActivities > summary');
     if (!(await p.locator('#campaignSetup').evaluate((e) => e.open)))
       await p.locator('#campaignSetup > summary').click();
     await p.selectOption('#campaignGame', 'football');

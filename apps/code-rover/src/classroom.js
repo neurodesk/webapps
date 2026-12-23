@@ -7,7 +7,7 @@ import {rememberStage} from './class-reel.js';
 import {liveMap} from './teaching-kit.js';
 import {focusMode} from './focus-mode.js';
 import { voteButtons } from './ballot.js';
-import {paceAdvice} from './academy-teaching.js';
+import { paceLabels } from './class-pace.js';
 import {studentShare} from './consult.js';
 import {liveSupport} from './pathways.js';
 import {staffTools} from './tutors.js';
@@ -51,7 +51,6 @@ function table(headers, rows, name) {
   return el;
 }
 
-const paceLabels = ['Slow down', 'Following along', 'Ready for more'];
 const columns = ['Rover', 'Crew', 'Online', 'Voted', 'Runs', 'Checks', 'Help', 'Rounds solved', 'Correct votes', 'Finishes', 'Points'];
 const historyColumns = ['Round', 'Week', 'Votes', 'Correct', 'Solved', 'Finished', 'Activity', 'Voted twice', 'Before correct', 'After correct', 'Boss HP'];
 const historyRow = h => [h.round, h.week, h.votes, h.correct, h.solved, h.finishes,
@@ -76,18 +75,6 @@ function dashboard(s) {
   $('deskTally').replaceChildren(...(['vote', 'pair', 'revote'].includes(s.phase) ? s.counts.map((n, i) =>
     node('strong', 'ABC'[i] + ' · ' + n + (n === 1 ? ' vote' : ' votes'))) : []));
   if(s.term)liveMap($('conceptMap'),s.term);
-  const pace = s.pace;
-  const week=s.campaign?.week||s.segment?.week||s.week||1;
-  announce('paceCoach',paceAdvice(week,pace,s.campaignDesk?.radar,s.support?.signals,s.phase==='code'&&!s.custom?{n:s.rows.filter(r=>r.runs).length,correct:s.solved}:null).join(' · '));
-  $('paceTotals').replaceChildren(...(pace ? paceLabels.map((label, i) => {
-    const card = node('div', '', 'rover-badge');
-    const bar = document.createElement('progress');
-    bar.max = pace.reduce((a, b) => a + b, 0);
-    bar.value = pace[i];
-    bar.setAttribute('aria-label', label);
-    card.append(node('span', label + ' · ' + pace[i]), bar);
-    return card;
-  }) : [node('span', 'Waiting for three responses to show group totals.', 'rover-meta')]));
   const checks = s.custom ? s.assignment ? customMission(s.assignment, s).checks : [] : activity(s.week, s.hunt)?.checks || [];
   if (s.custom && !s.assignment) $('misses').replaceChildren();
   else {
@@ -147,7 +134,8 @@ function crewRow(t, s) {
 
 function stats(s, lesson) {
   // Votes and race results belong to the separate coding rounds.
-  const numbers = lesson ? [] : [['Online', s.online + ' / ' + s.joined], ['Votes', s.voted], ['Code passed', s.solved], ['Finished', s.finishes]];
+  const numbers = lesson ? [] : [['Online', s.online + ' / ' + s.joined]];
+  if (!lesson && s.round) numbers.push(['Votes', s.voted], ['Code passed', s.solved], ['Finished', s.finishes]);
   $('classStats').replaceChildren(...numbers.map(([label, value]) => {
     const card = node('div', '', 'nd-stat-card');
     card.append(node('span', label, 'nd-stat-label'), node('strong', value, 'nd-stat-value'));
@@ -263,7 +251,26 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
   const invite = new URL(location.href).searchParams.get('room')?.trim().toUpperCase();
   const rally = landscape($('loungeArt'));
   const drive = landscape($('classRover'));
-  $('classStats').after($('desk'));
+  $('currentSlide').before($('desk'));
+  const views = $('deskViews').querySelectorAll('button');
+  for (const button of views) {
+    button.onclick = () => {
+      for (const option of views) {
+        const selected = option === button;
+        option.setAttribute('aria-pressed', String(selected));
+        $(option.getAttribute('aria-controls')).hidden = !selected;
+      }
+    };
+  }
+  // Keep a real vote or coding round visible. The idle rally setup stays
+  // with optional activities when a lecturer is running a planned class.
+  function showRound() {
+    if (!state?.host) return;
+    show('roundGrid', $('otherActivities').open ||
+      (state.round > 0 && !state.campaign && !state.colony && !state.voyage &&
+        (!state.segment || state.segment.part === 'off')));
+  }
+  $('otherActivities').ontoggle = showRound;
   rally(10, 0.18, false, false, 2);
   $('liveWeek').replaceChildren(...missions.map(m => new Option('Week ' + m.week + ' · ' + m.topic, m.week)));
   const focus=focusMode();
@@ -284,7 +291,8 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
   }, consultAck:share.ack,tutorFile:staff.file,update, status, exit, pairEvent: pairs.incoming,
     press(button){
       if(!connected||!state?.host)return;
-      const target=$(({pause:'pauseLive',next:$('revealCheck')?'revealCheck':'advancePlan',illustrate:'classFigureNext',round:'roundControl',seal:'sealCampaign'})[button]);
+      const reveal = $('revealCheck');
+      const target=$(({pause:'pauseLive',next:reveal && !reveal.hidden?'revealCheck':'advancePlan',illustrate:'classFigureNext',round:'roundControl',seal:'sealCampaign'})[button]);
       if(!target||target.disabled||target.hidden||target.closest('[inert]'))return;
       if(button==='next'&&(state.colony&&!state.colony.closed||state.voyage&&!state.voyage.closed))return;
       target.click();
@@ -302,7 +310,7 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
   function project(open) {
     show('joinPanel', open);
     $('showQr').setAttribute('aria-expanded', String(open));
-    $('showQr').textContent = open ? 'Hide QR' : 'Show QR';
+    $('showQr').textContent = open ? 'Hide invite' : 'Invite students';
     if (!open) {
       $('joinQr').removeAttribute('src');
       return;
@@ -451,6 +459,9 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
     stepKey=null;
     focus(null);
     $('classSettings').open = false;
+    $('otherActivities').open = false;
+    $('otherActivities').hidden = true;
+    views[0].click();
     show('hostLiveBar', false);
     show('classSettings', false);
     show('roundGrid', true);
@@ -493,7 +504,7 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
     page = 0;
     $('finishSlot').append($('finishQuestion'));
     $('finishNumber').value = $('roomCode').value = $('inviteText').value = '';
-    for (const id of ['conceptMap','roster', 'historyTable', 'misses', 'leaders', 'classStats', 'voteList', 'deskTally', 'deskHands', 'paceTotals']) $(id).replaceChildren();
+    for (const id of ['conceptMap','roster', 'historyTable', 'misses', 'leaders', 'classStats', 'voteList', 'deskTally', 'deskHands']) $(id).replaceChildren();
     $('joinLive').textContent='Join class';
     show('classTitle', true);
     $('classTitle').textContent = 'Live classroom';
@@ -644,7 +655,7 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
     // Keep the currently assigned activity ahead of the optional tools. The
     // classic vote, results and leaderboard belong to their own round.
     const hasTask = s.campaign || s.voyage || s.colony || (s.segment && s.segment.part !== 'off');
-    show('roundGrid', s.host || (!s.hold && !hasTask));
+    if (!s.host) show('roundGrid', !s.hold && !hasTask);
     const joined=!state;
     state = s;
     $('joinLive').textContent = !s.host && !$('live').hidden ? 'Class' : 'Return to class';
@@ -657,6 +668,7 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
     show('lounge', false);
     show('arena', true);
     show('desk', s.host);
+    show('otherActivities', s.host);
     show('hostControls', s.host);
     show('roomTools', s.host);
     show('copyInvite', s.host);
@@ -668,11 +680,11 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
     const welcome = isWelcome(s.segment);
     const teaching = !s.host && (lesson || welcome || (s.segment && s.segment.part !== 'off'));
     show('classTitle', !teaching);
-    for (const id of ['pythonReady', 'warmPython', 'roomPace']) {
-      const container = teaching ? $('studentTools') : $('roomTools').parentElement;
+    for (const id of ['pythonReady', 'warmPython']) {
+      const container = teaching ? $('studentTools') : $('roomPace').parentElement;
       if ($(id).parentElement !== container) {
         if (teaching) container.append($(id));
-        else $('roomTools').before($(id));
+        else $('roomPace').before($(id));
       }
     }
     const identity = welcome ? 'Lecture 0' : lesson ? 'Lecture' : s.round ? 'Round ' + s.round : 'Lobby';
@@ -703,6 +715,9 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
     $('roundPoints').textContent = (s.phase === 'vote' && !s.pair) || s.phase === 'revote' ? '+10 points' : s.phase === 'code' ? '+50 points' : '';
     $('roomExpiry').textContent = 'Room closes at ' + new Date(s.expires - offset).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' · Practice only';
     if (s.host) {
+      showRound();
+      const people = s.hands ? 'Students · ' + s.hands : 'Students';
+      if (views[1].textContent !== people) views[1].textContent = people;
       if (reconnect && $('desk').open) send({ type: 'dashboard', open: true });
       $('joinLock').textContent = s.locked ? 'Unlock joining' : 'Lock joining';
       $('joinLock').setAttribute('aria-pressed', String(s.locked));
@@ -728,6 +743,7 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
         $(id).setAttribute('aria-pressed', String(s.me.help));
       }
     }
+    show('deskStart', s.host && !s.round && !hasTask && !s.hold);
     poll(s, send, changed);
     stats(s, lesson || welcome);
     focus(s);
@@ -849,6 +865,7 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
   $('desk').ontoggle = () => {
     const open = $('desk').open;
     if (!open) {
+      views[0].click();
       $('privateLesson').replaceChildren();
       tools.hideDesk();
     }
@@ -858,8 +875,7 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
       refreshDesk(0);
     }
     else {
-      $('paceCoach').textContent='';
-      for (const id of ['conceptMap','roster', 'historyTable', 'misses', 'deskTally', 'deskHands', 'paceTotals']) $(id).replaceChildren();
+      for (const id of ['conceptMap','roster', 'historyTable', 'misses', 'deskTally', 'deskHands']) $(id).replaceChildren();
     }
   };
   $('showHelp').onchange = $('findRover').oninput = () => refreshDesk(0);

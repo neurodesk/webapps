@@ -78,6 +78,7 @@ test('Simulator 17 · pause, anonymous vote, correction, projector, draft and re
         await a.fill('#campaignPython', draft);
         await expect(a.locator('#saveLiveSheet')).toHaveCount(1);
         if (!i) {
+          await host.click('[aria-controls="deskTools"]');
           await host.click('#presentPredict');
           await host.click('#predictPause');
           for (const p of [host, a, display]) await expect(p.locator('#livePredictionPanel')).toBeVisible();

@@ -53,6 +53,7 @@ try {
   await click(a, 'joinRoom');
   await see(a, 'campaignStage', 'Pre-lecture check');
   await click(host, 'deskLabel');
+  await host.click('[aria-controls="deskTools"]');
   await host.locator('summary').filter({ hasText: 'Tutor co-hosts' }).click();
   const download = host.waitForEvent('download');
   await click(host, 'inviteTutor');
@@ -83,6 +84,7 @@ try {
   await see(a, 'listen', 'Check closed');
   await see(host, 'currentSlide', 'Check closed · No responses received.');
   await see(host, 'advancePlan', 'Worked example');
+  await host.click('#otherActivities > summary');
   await host.locator('#campaignSetup summary').click();
   for (const kind of ['defence', 'mystery', 'hack', 'auction', 'court']) {
     await host.locator('#campaignGame').selectOption(kind);
@@ -127,7 +129,9 @@ try {
   await click(t, 'assist1');
   await expect(a.locator('#askSupport')).not.toContainText('assigned', { timeout: 12000 });
   if (!(await host.locator('#desk').evaluate((e) => e.open))) await click(host, 'deskLabel');
+  await host.click('[aria-controls="deskStudents"]');
   await see(host, 'misses', 'Coding heatmap');
+  await host.click('[aria-controls="deskTools"]');
   const summary = host.locator('summary').filter({ hasText: 'Tutor co-hosts' });
   if (!(await host.locator('#revokeTutor').isVisible())) await summary.click();
   await click(host, 'pauseLive');

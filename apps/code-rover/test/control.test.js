@@ -88,25 +88,27 @@ test('a first attempt cannot dilute a crew score and late finishes stay within t
   assert.equal(points(), 55);
 });
 
-test('pace totals require three connections, allow changes and withdrawals and reset by round', () => {
+test('pace counts from the first student, allows changes and withdrawals and resets by round', () => {
   const room = newRoom('key', 0);
   const connections = [0, 1, 2, 3].map(id => ({ id }));
   const choose = (id, value) => setPace(room, connections[id], { round: 0, phase: 'lobby', value });
   assert.ok(!choose(0, 2));
   assert.ok(!choose(1, 3));
+  assert.deepEqual(paceTotals(connections, 0), [0, 0, 0]);
   assert.ok(choose(1, 0));
+  assert.deepEqual(paceTotals([...connections, { ...connections[1] }], 0), [1, 0, 0]);
   assert.ok(choose(2, 1));
-  assert.equal(paceTotals(connections, 0), null);
+  assert.deepEqual(paceTotals(connections, 0), [1, 1, 0]);
   assert.ok(choose(3, 1));
   assert.deepEqual(paceTotals(connections, 0), [1, 2, 0]);
   assert.ok(choose(2, 2));
   assert.deepEqual(paceTotals(connections, 0), [1, 1, 1]);
-  assert.equal(paceTotals(connections.slice(1, 3), 0), null);
+  assert.deepEqual(paceTotals(connections.slice(1, 3), 0), [1, 0, 1]);
   assert.ok(choose(2, null));
-  assert.equal(paceTotals(connections, 0), null);
+  assert.deepEqual(paceTotals(connections, 0), [1, 1, 0]);
   assert.ok(act(room, null, 'start', { week: 2, minutes: 2 }));
   assert.ok(!choose(2, 1));
   assert.equal(paceOf(connections[1], 1), null);
-  assert.equal(paceTotals(connections, 1), null);
+  assert.deepEqual(paceTotals(connections, 1), [0, 0, 0]);
   assert.doesNotMatch(JSON.stringify(room), /signal|pace/);
 });

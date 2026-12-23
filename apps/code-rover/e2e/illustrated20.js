@@ -178,6 +178,7 @@ test('Illustrated 20 · frame changes survive a pause and sync to the projector 
     await page.click('#pauseLive');
     await expect(student.locator('[data-lesson="8/0/1"]')).toBeVisible();
     if (!await page.locator('#desk').evaluate(el => el.open)) await page.click('#deskLabel');
+    await page.click('[aria-controls="deskTools"]');
     await page.locator('summary').filter({ hasText: 'Lecturer remote' }).click();
     const file = await download(page, '#inviteRemote');
     await tablet.goto(new URL('?remote=1', page.url()).href);
@@ -185,11 +186,11 @@ test('Illustrated 20 · frame changes survive a pause and sync to the projector 
     await expect(tablet.locator('#remoteNext')).toHaveText('Next example frame');
     await tablet.click('#remoteNext');
     for (const viewer of viewers) await expect(viewer.locator('[data-lesson="8/0/2"]')).toContainText(first.why);
-    await page.locator('#presentFigure').press('Enter');
+    await page.locator('#classFigureNext').press('Enter');
     await expect(screen.locator('[data-lesson="8/0/3"]')).toBeVisible();
-    await page.locator('#presentFigure').press('Enter');
+    await page.locator('#classFigureNext').press('Enter');
     await expect(screen.locator('[data-lesson="8/0/4"]')).toBeVisible();
-    await expect(page.locator('#presentNext')).toBeFocused();
+    await expect(page.locator('#advancePlan')).toBeFocused();
     await expect(tablet.locator('#remoteNext')).toContainText('Next planned activity');
     await page.click('#advancePlan');
     await expect(student.locator('#responseCard0')).toBeVisible();

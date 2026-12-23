@@ -94,17 +94,18 @@ export function sessionGuide(label, findings, prior, recover) {
   recommend.id = 'lessonRecommendation';
   metrics.id = 'lessonParticipation';
   bar.setAttribute('aria-label', 'Time used in this step');
-  const more = action('extendStep', 'Add one minute', () => {
+  const more = action('extendStep', '+1 min', () => {
     clock.extend();
     duration += 60;
     tick();
   });
-  const clockPanel = box(header, bar, group(timing, more));
-  const strip=node('div');
+  more.setAttribute('aria-label', 'Add one minute');
+  const clockPanel = node('div', '', 'nd-step-clock');
+  clockPanel.append(header, bar, more, timing);
+  const strip = node('div');
   let showing;
   const coaching = disclose('Pacing and extra examples', assist.pace, recommend, assist.quick);
-  const desk = box(strip, metrics, coaching, assist.pack, assist.panel);
-  desk.id = 'lessonPulse';
+  strip.id = 'lessonPulse';
   let clock = cueClock(),
     started,
     key,
@@ -137,7 +138,8 @@ export function sessionGuide(label, findings, prior, recover) {
       Math.floor(seconds / 60) +
       ':' +
       String(seconds % 60).padStart(2, '0');
-    timing.textContent = seconds ? 'Advance when ready.' : 'Time reached. Check responses before continuing.';
+    timing.hidden = seconds > 0;
+    timing.textContent = seconds ? '' : 'Time reached. Check responses before continuing.';
   }
   function update(s, plan, cursor,busy) {
     if (!s?.host) return;
@@ -194,7 +196,8 @@ export function sessionGuide(label, findings, prior, recover) {
     const phase = e && !e.closed && stages[mode]?.[e.stage];
     const totals = s.segment?.week === 0 && mode === 'showTotals';
     const planned = timed && (mode === plan.steps[cursor - 1] || totals);
-    const title = e?.closed ? 'Discuss the result' : phase || (planned ? stepTitle(plan, cursor - 1, label) : label(mode));
+    const title = e?.closed ? 'Discuss the result' : phase ||
+      (totals || (planned && orientation) ? 'Slide ' + cursor : planned ? stepTitle(plan, cursor - 1, label) : label(mode));
     const token = [s.expires, s.round, totals ? s.segment.id - 1 : s.segment?.id, cursor, e?.stage, e?.closed, totals ? 'opinion' : mode].join('/');
     if (key !== token) {
       key = token;
@@ -232,7 +235,10 @@ export function sessionGuide(label, findings, prior, recover) {
   }
   return {
     clockPanel,
-    desk,
+    desk: strip,
+    metrics,
+    coaching,
+    reports: [assist.pack, assist.panel],
     update,
     suspend() {
       disconnected = true;
@@ -241,7 +247,7 @@ export function sessionGuide(label, findings, prior, recover) {
     clear() {
       stop();
       assist.clear();
-      desk.remove();
+      strip.remove();
       showing = started = undefined;
     },
   };

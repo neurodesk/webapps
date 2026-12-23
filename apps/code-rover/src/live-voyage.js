@@ -400,15 +400,19 @@ export function liveVoyage({ send, book, notebook, warmed, findings }) {
       field('liveActivity', 'Launch for the selected week', operations, mode, (v) => (mode = v)),
       start,
       note(
-        'Open in the lobby or after a round. Close voting to save crew decisions or concept checks. Use the private dashboard for student submissions.',
+        'Open in the lobby or after a round. Close voting to save crew decisions or concept checks. Review submissions in Lecturer desk → Live.',
       ),
     );
     poll=predictControls(read,actionState);
-    controls.append(poll.panel,ready, status('techWarning'), group(pause, fallback, quiet, action('flashEvent','Surprise drill',()=>change('drill'))), chooser);
+    $('presentationActions').append(pause);
+    controls.append(status('techWarning'));
+    $('activityLaunchers').replaceChildren(poll.panel, ready,
+      group(fallback, quiet, action('flashEvent','Surprise drill',()=>change('drill'))), chooser);
     desk = node('div', '', 'rover-stack');
     pilotTest = pilot(read,findings);
     bank=library(item=>!state.hold&&['lobby','results'].includes(state.phase)&&launch('puzzle',+$('liveWeek').value,undefined,item));
-    $('privateVoyage').replaceChildren(desk,bank.panel,pilotTest.panel);
+    $('privateVoyage').replaceChildren(desk);
+    $('voyageTools').replaceChildren(bank.panel, pilotTest.panel);
   }
   function moderator(s) {
     const items = s.puzzles || [],
@@ -448,7 +452,7 @@ export function liveVoyage({ send, book, notebook, warmed, findings }) {
       if (e.closed && e.kind === 'probe' && !s.hold)
         desk.append(action('targetedRetry', 'Recheck with a fresh example', () => launch('again', e.week)));
     }
-    desk.append(node('strong', 'Student challenges for review · ' + items.length));
+    if (items.length) desk.append(node('strong', 'Student challenges for review · ' + items.length));
     for (const item of items) {
       const approve = action('publishPuzzle' + item.number, 'Approve and launch', () =>
         launch('puzzle', +$('liveWeek').value, item.number),
@@ -599,6 +603,8 @@ export function liveVoyage({ send, book, notebook, warmed, findings }) {
     $('voyageControl').hidden = false;
     state = paper = notice = form = poll = privateKey = desk = pilotTest = null;
     $('voyageControl').replaceChildren();
+    $('activityLaunchers').replaceChildren();
+    $('voyageTools').replaceChildren();
     $('privateVoyage').replaceChildren();
   }
   return {

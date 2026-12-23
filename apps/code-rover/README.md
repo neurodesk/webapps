@@ -11,16 +11,19 @@ An ENGG1001 classroom practice lab built on the JupyterLite Pyodide kernel. Stud
 * In a class the page follows the lecturer. You can look back, but not ahead. **Back to the lecturer** returns you.
 * The answer and its explanation appear when the lecturer shows them. Reading alone, they appear as soon as you answer.
 * **Run** or Shift+Enter runs the program on your own device. **Please explain again** and **Ask a question** reach the lecturer without your name.
+* Open **Class pace** to signal **Slow down**, **Following along** or **Ready for more**. Pick another to switch, or tap the same choice to withdraw. Your choice lasts while you stay connected. In a small class the lecturer might infer your choice.
 * Your place, answers and edited code stay in this browser.
 
 **Lecturers** open [the semester table](https://engg1001.sciget.org/?lecturer).
 
 1. **Preview** reads a lecture with your notes. It saves nothing and needs no room.
 2. **Start** opens a room and the desk, which shows the current block, your notes and the next title.
-3. Students scan the QR code or type the class code.
+3. **Invite students** shows the join link and QR code. Students can also type the class code.
 4. **Open projector view** opens a second window for the screen. It shows no notes, and follows the code you edit and run on the desk.
-5. Move with **Previous** and **Next** or the arrow keys. **Show answer** reveals the answer and the totals to everyone.
+5. Move with **Previous** and **Next** or the arrow keys. Students can change their votes until you choose **Show results** for a survey or **Show answer** for a quiz. Totals are visible to the class after you reveal them, even for one vote.
 6. **End class** closes the room. A room also closes after three hours. **Resume** in the table reopens the desk in the browser that started it.
+
+The feedback bar above the lesson shows **Explain again** and all three pace counts from the first response. The projector receives none of them. Questions appear one at a time. **Done** advances the queue. **Mute sender** dismisses that seat’s waiting questions and blocks new ones until you unmute it or end class. Other feedback still works.
 
 The lectures are in [`src/lectures`](src/lectures), one file per week, in the format described at the top of [`validate.js`](src/lectures/validate.js). `node scripts/check-lectures.mjs` runs every program in Python.
 
@@ -30,6 +33,14 @@ The lectures are in [`src/lectures`](src/lectures), one file per week, in the fo
 
 Lecturers can bookmark [Teach](https://engg1001.sciget.org/?teach=present&week=1) or choose **More → Teach**. Pick Lecture 0 or Week 1–14 and press **Start lecture**. Use **Preview and rehearse** to practise first. **Lecturer tools** contains results, backups and manual room controls.
 
+### Teaching from the live screen
+
+**Invite students** opens the QR code and **Copy join link**. Keep the lecturer desk on your own device and share the separate projector window. The highlighted teaching button moves the current example forward. The step button goes straight to the next activity or closes an open check.
+
+The feedback bar stays at the top of the lecturer desk. **Present here** puts it below the slides. It shows requests to explain again, three pace counts and **Questions**. The separate student and projector views never receive the pace totals. When sharing your whole screen, the class can see the bar too.
+
+**Live** keeps the current teaching cue and responses next to the example on wide screens. Open **Students** for help requests, connection checks and the roster, **Reports** for completed checks and CSV export, or **Tools** for teaching aids, staff controls and recording. **Activities and room settings** opens manual activities and room controls.
+
 ### Taking part in a live class
 
 Open **Join class** or scan the QR code. During explanations, look up at the lecturer. Your device shows the next poll, prediction or exercise when it’s time to participate. After a vote closes, check your own receipt. To read along, open **Class settings and extra activities → Show lecture slides on my device**. If you open your own practice, choose **Return to class** to rejoin the activity.
@@ -37,6 +48,8 @@ Open **Join class** or scan the QR code. During explanations, look up at the lec
 Choose one answer and look for the tick and **Vote recorded**. You can change your choice until the vote closes. For a weekly prediction, enter the output and press **Send prediction**. Edit and press **Update prediction** to replace it. Only your most recent accepted answer counts. The room keeps correctness and a temporary flag for a matching error pattern during the check. It does not save the number typed.
 
 Tap **Please explain again** to ask for another explanation. Tap again to withdraw. The lecturer’s bar shows the number asking out of the number online and fills proportionally. It counts each connected student once during the current step. Moving through frames of one example keeps the count. Changing activities clears it.
+
+Open **Class pace** and choose **Slow down**, **Following along** or **Ready for more**. Tap another choice to change it, or the same one to withdraw. The lecturer sees each total from the first response. A single response or a change in a small group can reveal your choice. Leaving the room or starting a new coding round clears the signal.
 
 Use **Class questions → Send to lecturer** to ask a question. On the lecturer’s private screen, new questions pop up automatically when the separate projector is connected. While presenting in the same tab, a highlighted **Questions** button shows how many are waiting. Stop sharing that tab before opening it. You can opt into automatic popups there too. The separate projector receives only published questions.
 
@@ -92,7 +105,7 @@ Expand **Teaching materials · standard lecture → Private teaching guide** to 
 
 Students can revisit both examples in [Interactive slides · Week 8](https://engg1001.sciget.org/?today=slides&week=8) under **Illustrated examples · predict, trace and run**. They choose when to run the code. For offline practice, save the practice site on the device while online. Joining and controlling a room needs a connection.
 
-**Supervised, ungraded pilot. Venue rehearsal pending.** In [Rehearse](https://engg1001.sciget.org/?teach=rehearse&week=8), select the standard lecture and **Start rehearsal**. Check the selected sensor column, changed line and second example from the back row and on a phone that joins midway. Also complete the Week 8 venue exercise below with 20–30 volunteers before full lectures. End active rooms and export backups before switching releases. Reopen online for classroom edition `course-24`. Existing progress and semester formats are unchanged.
+**Supervised, ungraded pilot. Venue rehearsal pending.** In [Rehearse](https://engg1001.sciget.org/?teach=rehearse&week=8), select the standard lecture and **Start rehearsal**. Check the selected sensor column, changed line and second example from the back row and on a phone that joins midway. Also complete the Week 8 venue exercise below with 20–30 volunteers before full lectures. End active rooms and export backups before switching releases. Reopen online for classroom edition `course-25`. Existing progress and semester formats are unchanged.
 
 ## Lecture controls and earlier plans
 
@@ -934,7 +947,7 @@ Open the [mission builder](https://engg1001.sciget.org/?builder=1) or **Tutor �
 1. In the lecturer lobby use **Show QR**. Students scan it and choose **Join rally**. The QR is generated in the lecturer’s browser and contains the same student link as **Copy join link**. Displaying it closes the private dashboard.
 2. Choose **Week 5**, **Bug Hunt** and **2 crews** before opening the first vote. Pick the crew count once per room. New seats alternate between crews. A reconnect keeps the same seat. The activity and week can change every round.
 3. Ask which expression makes a shallow copy. Reveal the vote and let students open **The phantom detour**. In pairs, predict which line breaks the route. Use **Visualise** to inspect the two names. The shared object number explains why changing the backup changes the original. Try a slice, then use **Run** to test the repair.
-4. Invite students to open **Class pace** in the notebook or Live view. They can change their choice or tap it again to withdraw. Open the dashboard privately to read the totals. With three or more responses, you can see how many would like a slower explanation, are following along or are ready for more. Signals are held on open connections and reset on disconnect or a new round. They never appear in the roster, leaderboard or CSV. A change in totals when someone leaves a small group can reveal their choice. Explain this before inviting responses.
+4. Invite students to open **Class pace** in the notebook or Live view. They can change their choice or tap it again to withdraw. Read all three totals from the first response in the lecturer feedback bar. Signals are held on open connections and reset on disconnect or a new round. They never appear in the roster, leaderboard or CSV. A change in totals when someone leaves a small group can reveal their choice. Explain this before inviting responses.
 5. At reveal, each crew’s scoring size is fixed for that round. It counts everyone online in the crew plus any voters who left, with a minimum of one. Divide correct vote points and finish points by this size. For example, 60 and 10 points give a crew of two 35. Trying a repair cannot lower the score. Late arrivals can contribute up to the crew’s 50-point finish limit. The vote is worth up to 10 points. All crews tied for first share the win. Individual competition remains the default.
 
 ## Practise debugging

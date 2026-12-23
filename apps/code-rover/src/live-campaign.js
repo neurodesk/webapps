@@ -309,6 +309,7 @@ export function liveCampaign(send, book, notebook, refreshPlan, player, openPrac
     if(kind==='duelLive'){
       setup.formula=$('duelFormula').value.trim();
       if(!formulaResults(setup.formula)||$('campaignGame').value!==kind){
+        $('otherActivities').open=true;
         controls.open=true;
         $('campaignGame').value=kind;
         $('campaignGame').dispatchEvent(new Event('change'));
@@ -325,6 +326,7 @@ export function liveCampaign(send, book, notebook, refreshPlan, player, openPrac
     if(['football','decathlon','fieldMeet','orbitalBuild','districts'].includes(kind)){
       const picker=$('tutorialGroup');
       if(!picker?.value){
+        $('otherActivities').open=true;
         controls.open=true;
         $('campaignGame').value=kind;
         $('campaignGame').dispatchEvent(new Event('change'));
@@ -499,8 +501,8 @@ export function liveCampaign(send, book, notebook, refreshPlan, player, openPrac
       if(e.kind==='mayday'&&e.stage<4)workspace.append(action('skipVoyage','Emergency extraction · end story',()=>{
        if(!sealing()&&!state.hold&&confirm('End the adventure now with an emergency extraction?'))transmit('sealCampaign',{extract:true});
       }));
-      if(e.kind==='grandprix'&&!e.stage)workspace.append(note('Review submitted courses on your private dashboard. Decline all to use the standard course.'));
-      if(e.kind==='gallery'&&!e.stage)workspace.append(note('Open the private dashboard to select at least two solutions before voting.'));
+      if(e.kind==='grandprix'&&!e.stage)workspace.append(note('Review courses in Lecturer desk → Live. Decline all to use the standard course.'));
+      if(e.kind==='gallery'&&!e.stage)workspace.append(note('In Lecturer desk → Live, select at least two solutions before voting.'));
       disable = (latest) => {
         advance.disabled =
           sealing() || !!state.hold || (latest.kind==='grandprix'&&!latest.stage&&latest.entries>0) || (latest.kind==='makers'&&!latest.stage&&latest.entries>0) || (latest.kind==='spaceport'&&latest.week===14&&latest.modules.includes(0))|| (second(e)&&!latest.entries)||

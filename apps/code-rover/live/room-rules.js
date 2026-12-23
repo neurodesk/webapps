@@ -10,6 +10,7 @@
 //   ran,                // code block index -> seats that ran it
 //   lost,               // seats asking for the explanation again
 //   asked,              // [{ id, seat, text, done }] questions for the lecturer
+//   muted,              // question ids identifying muted seats only inside this room
 //   ended,
 // }
 //
@@ -39,6 +40,18 @@ const hostRules = {
     if (!room.asked.some(entry => entry.id === id && !entry.done)) return room;
     return { ...room, asked: room.asked.map(entry => (entry.id === id ? { ...entry, done: true } : entry)) };
   },
+  mute(room, { id, on }) {
+    const question = room.asked.find(entry => entry.id === id);
+    const muted = room.muted || [];
+    if (!question || typeof on !== 'boolean') return room;
+    if (!on) return muted.includes(id) ? { ...room, muted: muted.filter(key => key !== id) } : room;
+    if (question.done) return room;
+    return {
+      ...room,
+      muted: [...muted, id],
+      asked: room.asked.map(entry => entry.seat === question.seat ? { ...entry, done: true } : entry),
+    };
+  },
   end(room) {
     return { ...room, ended: true };
   },
@@ -61,7 +74,7 @@ const seatRules = {
   },
   ask(room, { text }, seat) {
     const trimmed = typeof text === 'string' ? text.trim() : '';
-    if (!trimmed || trimmed.length > limits.question) return room;
+    if (!trimmed || trimmed.length > limits.question || mutedSeat(room, seat)) return room;
     if (openQuestions(room, seat) >= limits.open || room.asked.length >= limits.asked) return room;
     return { ...room, asked: [...room.asked, { id: room.asked.length + 1, seat, text: trimmed, done: false }] };
   },
@@ -81,6 +94,8 @@ function tally(room, index) {
 }
 
 const totalsFor = (room, indexes) => Object.fromEntries(indexes.map(index => [index, tally(room, index)]));
+// Questions are append-only and numbered from 1. The host never receives seat identifiers.
+const mutedSeat = (room, seat) => room.muted?.some(id => room.asked[id - 1].seat === seat) ?? false;
 
 // actor is 'host', 'screen' or a seat id. The host sees counts, never who chose what.
 export function view(room, actor) {
@@ -91,6 +106,7 @@ export function view(room, actor) {
       totals: totalsFor(room, room.shape.map((options, index) => index).filter(index => room.shape[index])),
       ran: Object.fromEntries(Object.entries(room.ran).map(([index, seats]) => [index, seats.length])),
       lost: room.lost.length,
+      muted: room.muted || [],
       asked: room.asked.map(({ id, text, done }) => ({ id, text, done })),
     };
   }
@@ -100,6 +116,7 @@ export function view(room, actor) {
     ...shared,
     answers: { ...room.answers[actor] },
     lost: room.lost.includes(actor),
+    muted: mutedSeat(room, actor),
     open: openQuestions(room, actor),
   };
 }

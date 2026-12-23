@@ -51,6 +51,7 @@ try {
   }
   const [a, b] = students;
   await click(host, 'deskLabel');
+  await host.click('[aria-controls="deskTools"]');
   await host.locator('summary').filter({ hasText: 'Record a lecture' }).click();
   await click(host, 'tapeToggle');
   await host.fill('#tapeNote', 'Try tracing the expression');
@@ -263,7 +264,9 @@ try {
   console.log(
     'Private radar, interactive slides, all three locks and consent-based opponent comparison passed.',
   );
+  await host.click('[aria-controls="deskLive"]');
   await testAcademy({a,b,host,display,frames,start,close,click,see});
+  await host.click('[aria-controls="deskTools"]');
   await host.locator('summary').filter({ hasText: 'Tutor co-hosts' }).click();
   const file = host.waitForEvent('download');
   await click(host, 'inviteTutor');

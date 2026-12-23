@@ -66,6 +66,61 @@ async function rehearse(browser, baseURL, week, exercise) {
   }
 }
 
+test('Live feedback · the first pace signal and changes stay visible on the lecturer screen only', async ({ browser, baseURL }) => {
+  await rehearse(browser, baseURL, 1, async ({ host, screen, join }) => {
+    const meter = host.locator('#paceTotals');
+    const pace = async (...values) => {
+      await expect(meter.locator('strong')).toHaveText(values.map(String), wait);
+      await expect(meter).toBeInViewport();
+      expect(await meter.locator('progress').evaluateAll(bars => bars.map(b => b.value))).toEqual(values);
+    };
+    const signal = async (student, choice) => {
+      const button = student.locator('#paceButtons button').nth(choice);
+      if (!await button.isVisible()) await student.click('#paceLabel');
+      await button.click();
+    };
+    const a = await join();
+    await pace(0, 0, 0);
+    await signal(a, 0);
+    await pace(1, 0, 0);
+    await expect(meter.locator('progress').first()).toHaveAttribute('aria-valuetext', /1 of 1 pace response/);
+    await expect(a.locator('#paceLabel')).toContainText('Slow down');
+    await expect(screen.locator('#paceTotals')).toHaveCount(0);
+    await expect(screen.locator('body')).not.toContainText('Following along');
+    await signal(a, 2);
+    await pace(0, 0, 1);
+    await signal(a, 2);
+    await pace(0, 0, 0);
+    const [b, c] = await Promise.all([join(), join({})]);
+    await Promise.all([signal(a, 0), signal(b, 1), signal(c, 2)]);
+    await pace(1, 1, 1);
+    await expect(meter.locator('progress').first()).toHaveJSProperty('max', 3);
+    await expect(host.locator('.nd-class-feedback-bar').evaluate(el => el.scrollWidth <= el.clientWidth)).resolves.toBe(true);
+    for (const student of [a, b, c]) await expect(student.locator('#paceTotals')).toHaveCount(0);
+    await host.tap('#leaveSlides');
+    await expect(host.locator('#deskLive')).toBeVisible();
+    await expect(host.locator('#roundGrid')).toBeHidden();
+    await expect(host.locator('#otherActivities')).not.toHaveAttribute('open', '');
+    for (const id of ['deskStudents', 'deskReports', 'deskTools', 'deskLive']) {
+      await host.click('[aria-controls="' + id + '"]');
+      await expect(host.locator('#deskViews button[aria-pressed="true"]')).toHaveAttribute('aria-controls', id);
+      await expect(host.locator('#deskViews ~ :visible')).toHaveCount(1);
+      await expect(host.locator('#' + id)).toBeVisible();
+    }
+    await host.click('#deskLabel');
+    await expect(host.locator('#deskLive')).toBeHidden();
+    await signal(b, 0);
+    await pace(2, 0, 1);
+    await b.close();
+    await pace(1, 0, 1);
+    await host.reload();
+    await pace(1, 0, 1);
+    await host.click('#joinLive');
+    await expect(screen.locator('[data-lesson]')).toBeVisible(wait);
+    await pace(1, 0, 1);
+  });
+});
+
 test('Live feedback · one student changes a vote, asks for help and gets a moderation receipt', async ({ browser, baseURL }) => {
   await rehearse(browser, baseURL, 0, async ({ host, screen, next, join }) => {
     const a = await join();
@@ -354,6 +409,10 @@ test('Live feedback · a separate projector ready before the room opens keeps qu
     await student.goto(new URL('?room=' + room, host.url()).href);
     await student.check('#lowData');
     await student.click('#joinRoom');
+    await student.click('#paceLabel');
+    await student.locator('#paceButtons button').nth(1).click();
+    await expect(host.locator('#paceTotals strong')).toHaveText(['0', '1', '0'], wait);
+    await expect(screen.locator('body')).not.toContainText('Following along');
     await student.click('#wallBox > summary');
     await student.fill('#wallText', 'Keep this off the projector');
     await student.click('#askQuestion');

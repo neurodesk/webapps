@@ -1240,6 +1240,84 @@ body:has(> .nd-presentation-layer) > :not(.nd-presentation-layer) { display: non
   flex: 1 1 auto;
   white-space: normal;
 }
+.nd-class-pace {
+  display: grid;
+  flex: 6 1 25rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
+  gap: var(--nd-space-md);
+  min-width: 0;
+  font-size: 0.85rem;
+  line-height: 1.2;
+}
+.nd-class-pace > div {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: end;
+  gap: var(--nd-space-xs);
+}
+.nd-class-pace strong { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.nd-class-pace .is-active { font-weight: 600; }
+.nd-class-pace progress {
+  grid-column: 1 / -1;
+  width: 100%;
+  min-width: 0;
+  height: 0.6rem;
+  accent-color: var(--nd-color-primary);
+}
+.nd-class-pace > :first-child progress { accent-color: var(--nd-color-warning); }
+.nd-live-room > div:empty, .nd-room-header > div:empty, .nd-teaching-controls > div:empty,
+.nd-lecture-page > div:empty, .nd-desk-live > div:empty,
+.nd-lecture-page:has(> details[hidden] + div:empty),
+.nd-live-room .nd-lecture-step:not(:has(> :not([hidden]))) { display: none; }
+.nd-room-header > div:nth-child(2) { margin-inline-start: auto; }
+.nd-teaching-controls:not([hidden]), .nd-lecture-page {
+  display: grid;
+  gap: var(--nd-space-sm);
+  min-width: 0;
+}
+.nd-teaching-controls > [role=status] { grid-column: 1 / -1; }
+.nd-desk-live, .nd-lecture-page > * { min-width: 0; }
+.nd-round-layout:has(> section[hidden]) { grid-template-columns: minmax(0, 1fr); }
+.nd-live-room .nd-teaching-controls button, .nd-live-room .nd-room-header button { min-height: 44px; }
+@media (min-width: 1024px) {
+  .nd-teaching-controls:has(> :first-child:not(:empty) + .nd-lecture-step > :not([hidden])) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+    align-items: center;
+  }
+  .nd-lecture-page:has(> details[open] .nd-desk-live:not([hidden])):has(> div:not(:empty)) {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    align-items: start;
+    gap: var(--nd-space-md);
+  }
+}
+.nd-lecture-step, .nd-step-clock:not([hidden]), .nd-desk-views {
+  display: flex;
+  align-items: center;
+  gap: var(--nd-space-sm);
+  flex-wrap: wrap;
+}
+.nd-step-clock { flex: 1 1 auto; font-variant-numeric: tabular-nums; }
+.nd-step-clock progress { flex: 1 1 4rem; min-width: 0; max-width: 10rem; }
+.nd-step-clock > :empty:not(progress) { display: none; }
+.nd-lecture-step button, .nd-desk-views button { min-height: 44px; }
+.nd-lecture-step > button, .nd-desk-views button { flex: 1 1 auto; }
+.nd-desk-views .nd-btn[aria-pressed=true],
+.nd-desk-views .nd-btn[aria-pressed=true]:hover:not(:disabled) {
+  border-color: var(--nd-color-primary);
+  background: var(--nd-color-primary);
+  color: var(--nd-brand-action-text, var(--nd-color-bg));
+  font-weight: 700;
+}
+.nd-teaching-controls .nd-btn.is-next,
+.nd-teaching-controls .nd-btn.is-next:hover:not(:disabled) {
+  background: var(--nd-color-primary);
+  color: var(--nd-brand-action-text, var(--nd-color-bg));
+  border-color: var(--nd-color-primary);
+}
+@media (max-height: 460px) {
+  .nd-class-feedback { position: static; }
+}
 .nd-request-count {
   flex: 4 1 15rem;
   display: grid;
@@ -1280,7 +1358,18 @@ body:has(> .nd-presentation-layer) > :not(.nd-presentation-layer) { display: non
 .nd-question-tray > [role=status]:empty { display: none; }
 @media (max-width: 600px) {
   .nd-class-feedback-bar { gap: var(--nd-space-xs); padding-block: var(--nd-space-xs); }
+  .nd-class-pace { flex-basis: 100%; gap: var(--nd-space-sm); }
+  .nd-class-pace span { overflow-wrap: anywhere; }
+  .nd-room-header > div:nth-child(2) { order: 1; width: 100%; }
+  .nd-room-header > div:first-child > strong { font-size: 1rem; }
+  .nd-live-room .nd-room-header { gap: var(--nd-space-xs); }
+  .nd-room-header .nd-btn, .nd-teaching-controls .nd-btn { padding-inline: var(--nd-space-sm); }
+  .nd-room-header .nd-btn { white-space: normal; }
+  .nd-class-feedback-bar > span { order: -1; }
+  .nd-class-feedback-bar .nd-request-count { order: -2; }
   .nd-class-feedback-bar > button { flex: 1 1 44%; padding-inline: var(--nd-space-xs); }
+  .nd-desk-views { gap: var(--nd-space-xs); }
+  .nd-desk-views button { padding-inline: var(--nd-space-xs); }
   .nd-request-count { flex: 1 1 58%; column-gap: var(--nd-space-sm); }
   .nd-request-count strong { font-size: 1.2rem; }
 }

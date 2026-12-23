@@ -48,6 +48,7 @@ try {
   }
   const [a, b, c] = students;
   await click(host, 'deskLabel');
+  await host.click('[aria-controls="deskTools"]');
   await host.locator('summary').filter({ hasText: 'Lecturer remote' }).click();
   const download = host.waitForEvent('download');
   await click(host, 'inviteRemote');
@@ -90,6 +91,7 @@ try {
   await share(b, 'print("AURORA_TWO")');
   await share(c, 'print("PRIVATE_REVIEW_ONLY")');
   await see(host, 'campaignDesk', 'PRIVATE_REVIEW_ONLY');
+  await host.click('[aria-controls="deskLive"]');
   await click(host, 'approveExcerpt1');
   await host.locator('#approveExcerpt1').waitFor({ state: 'detached' });
   await click(host, 'approveExcerpt2');
@@ -208,6 +210,7 @@ try {
   await expect(host.locator('#sealCampaign')).toBeDisabled();
   await select(host, 'liveWeek', before);
   console.log('Tablet protects offers awaiting review and blocks early launches.');
+  await host.click('[aria-controls="deskTools"]');
   await click(host, 'revokeRemote');
   await see(tablet, 'remoteConnection', 'ended');
   for (const f of frames.get(tablet)) assert(f.remote && !f.questions && !f.rows && !f.campaign);
