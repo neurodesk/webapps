@@ -82,7 +82,7 @@ const CLINICAL_HEADING_WORDS = new Set([
   'diagnoses', 'discharge', 'dob', 'emergency', 'eval', 'evaluation', 'exam', 'examination',
   'extremities', 'family', 'findings', 'heent', 'height', 'history', 'hospital', 'hpi', 'imaging',
   'impression', 'labs', 'laboratory', 'medical', 'medication', 'medications', 'meds', 'mrn',
-  'musculoskeletal', 'note', 'notes', 'objective', 'oxygen', 'pain', 'past', 'physical', 'plan',
+  'musculoskeletal', 'note', 'notes', 'objective', 'oxygen', 'past', 'physical', 'plan',
   'pmh', 'present', 'pressure', 'problem', 'problems', 'procedure', 'procedures', 'progress',
   'psychiatric', 'pulmonary', 'pulse', 'radiology', 'rate', 'reason', 'respiratory', 'review',
   'ros', 'saturation', 'score', 'sex', 'social', 'status', 'subjective', 'summary', 'surgical',

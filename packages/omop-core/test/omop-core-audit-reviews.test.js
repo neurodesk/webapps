@@ -1159,6 +1159,8 @@ test('round-4 regressions: note-deid See/Chest/Blood Pressure, survival landmark
   assert.equal(scrubClinicalNoteText('Patient: Priya See').scrubbed, 'Patient: [REDACTED_NAME]');
   assert.equal(scrubClinicalNoteText('Patient: Blood, Wei').scrubbed, 'Patient: [REDACTED_NAME]');
   assert.equal(scrubClinicalNoteText('Patient: Priya Blood').scrubbed, 'Patient: [REDACTED_NAME]');
+  assert.equal(scrubClinicalNoteText('Patient: Priya Pain').scrubbed, 'Patient: [REDACTED_NAME]');
+  assert.equal(scrubClinicalNoteText('Patient: Wei Pain').scrubbed, 'Patient: [REDACTED_NAME]');
   assert.equal(scrubClinicalNoteText('Patient: Sharma , Priya').scrubbed, 'Patient: [REDACTED_NAME]');
   assert.equal(scrubClinicalNoteText('Patient: Course, Mary').scrubbed, 'Patient: [REDACTED_NAME]');
   assert.equal(scrubClinicalNoteText('Dr. Smith Chest X-ray').scrubbed, '[REDACTED_NAME] Chest X-ray');
@@ -1269,6 +1271,29 @@ test('round-4 regressions: note-deid See/Chest/Blood Pressure, survival landmark
   assert.equal(oncCompRes.stats['Regimen Episodes (32531)'], '[suppressed]');
   assert.ok(oncCompRes.rows.every(r => r[2] === '[suppressed]'), '1L=10, 2L=9 regimen rows must also be suppressed in CSV/table');
   assert.equal(oncCompRes.plot, null, '1L=10, 2L=9 chart must not publish both counts either');
+
+  // 6b. Oncology tail complement: 30 1L regimens of 5 patients (150) + 149 advancing to one 2L regimen in tail (Other regimens=149)
+  const tailEra = ['drug_era_id,person_id,drug_concept_id,drug_era_start_date,drug_era_end_date'];
+  const tailConc = ['concept_id,concept_name'];
+  let teid = 1;
+  let tpid = 1;
+  for (let r = 0; r < 30; r += 1) {
+    const cid1 = 1000 + r;
+    tailConc.push(`${cid1},Reg1L_${r}`);
+    for (let k = 0; k < 5; k += 1) {
+      const p = tpid++;
+      tailEra.push(`${teid++},${p},${cid1},2020-01-01,2020-02-01`);
+      if (p <= 149) tailEra.push(`${teid++},${p},2000,2020-07-01,2020-08-01`);
+    }
+  }
+  tailConc.push('2000,Reg2L_Tail');
+  const oncTailRes = runOncologyEpisodes(await loadOmopFiles([
+    makeFile('drug_era.csv', tailEra.join('\n')),
+    makeFile('concept.csv', tailConc.join('\n')),
+  ]), { minCellCount: 5 });
+  const tailRow = oncTailRes.rows.find(r => r[1] === 'Other regimens');
+  assert.equal(tailRow?.[2], '[suppressed]', 'Other regimens tail row (149) must be suppressed when 1L=150 vs 2L=149 leaves 1 non-progressor');
+  assert.ok(oncTailRes.rows.some(r => r[0] === '1L' && r[2] === '[suppressed]'), 'Complementary 1L companion row must also be suppressed');
 
   // 7. ETL Designer: PatientNumber, MemberNumber, PatientIdentifier aliases in location tables
   for (const keyCol of ['PatientNumber', 'MemberNumber', 'PatientIdentifier']) {
