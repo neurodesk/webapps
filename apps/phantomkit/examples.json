@@ -40,22 +40,23 @@
     ]
   },
   {
-    "id": "spirit-t1",
-    "label": "SPIRIT Phantom (MRI T1)",
-    "description": "Reference 3D T1 MRI scan of the SPIRIT phantom (20 vials A–T plus noise ROI, 168×168×169 at 1 mm).",
-    "expectedResult": "Aligns the SPIRIT phantom template, overlays all 21 labeled ROIs, and computes per-vial signal and SNR QA tables (CSV/JSON).",
+    "id": "spirit-t1-compact",
+    "label": "SPIRIT Phantom (MRI T1, compact)",
+    "description": "Reference 3D T1 MRI template of the SPIRIT phantom (20 vials A–T plus noise ROI, 168 × 168 × 169 at 1 mm; Australian-Imaging-Service/phantomkit, Apache-2.0 / CC BY 4.0), losslessly repacked from float64 to scaled int16 (<6 MB) with template self-registration skipped.",
+    "expectedResult": "Immediately overlays all 21 labeled SPIRIT vial ROIs (registrationMode='skip') and computes per-vial signal and SNR QA tables (CSV/JSON).",
+    "license": "Apache-2.0",
     "parameters": {
       "phantom": "SPIRIT",
-      "registrationMode": "rigid",
+      "registrationMode": "skip",
       "registrationPreset": "fast"
     },
     "files": [
       {
         "role": "images",
-        "name": "SPIRIT_ImageTemplate.nii.gz",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/148479cd86aa4f8c40f6d20b52e02f0673c885da/examples/phantomkit/spirit-t1/SPIRIT_ImageTemplate.nii.gz",
-        "sha256": "650b7f02213ce7b11225515554f712a35d32f155683a960c9a1e620de97e548c",
-        "bytes": 35536673
+        "name": "SPIRIT_ImageTemplate_compact.nii.gz",
+        "bytes": 6976206,
+        "sha256": "77a2409ddb446be1bcbb8c1ab69f36e3d176222b38ccb05ce1ecb3b56cebddf0",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/phantomkit/spirit-t1-compact/SPIRIT_ImageTemplate_compact.nii.gz"
       }
     ]
   }

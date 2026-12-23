@@ -734,6 +734,16 @@ const exampleControl = createExampleSelector({
       { message: `Loading ${example.label}…`, restoreOnError: true },
     );
     assertCurrent();
+    if (example.automation?.parameters) {
+      const preset = readSettings({ ...formValues(), ...example.automation.parameters });
+      if (preset.landmarksJson && input) {
+        landmarks = normalizeLandmarks(preset.landmarksJson, { width: input.width, height: input.height });
+      }
+      applyFormSettings(preset);
+      refreshLandmarkSelectLabels();
+      updateControls();
+      viewer.render();
+    }
   },
 });
 $("exampleControl").append(exampleControl);

@@ -743,6 +743,12 @@ const exampleControl = createExampleSelector({
       { message: `Loading ${example.label}…`, restoreOnError: true },
     );
     assertCurrent();
+    if (example.automation?.parameters) {
+      const preset = readSettings({ ...formValues(), ...example.automation.parameters });
+      if (preset.landmarksOverride) landmarks = { ...landmarks, ...preset.landmarksOverride };
+      applyFormSettings(preset);
+      viewer.render();
+    }
   },
 });
 $("exampleControl").append(exampleControl);

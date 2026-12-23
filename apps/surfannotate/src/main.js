@@ -752,9 +752,11 @@ async function init() {
     async onLoad(example, { fetchFiles, assertCurrent }) {
       const files = await fetchFiles();
       await enqueueLoad(async () => {
-        for (const file of files) {
+        for (let idx = 0; idx < files.length; idx++) {
           assertCurrent();
-          await loadSurface(file, { assertCurrent, rethrow: true });
+          const role = example.files?.[idx]?.role;
+          if (role === 'overlay') await addOverlay(files[idx]);
+          else await loadSurface(files[idx], { assertCurrent, rethrow: true });
         }
       });
     },

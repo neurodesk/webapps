@@ -756,6 +756,8 @@ const exampleControl = createExampleSelector({
   onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
     const isPhantom = example.id === EXAMPLE_SYNTHETIC_ID;
     const truth = isPhantom ? getPhantomTruth() : null;
+    const params = example.automation?.parameters;
+    const toPt = (raw) => (Array.isArray(raw) ? { x: Number(raw[0]), y: Number(raw[1]) } : raw);
     const presetLandmarks = truth
       ? {
           orifice: truth.points.orifice,
@@ -765,7 +767,16 @@ const exampleControl = createExampleSelector({
           fileStart: truth.fileRef.p1,
           fileEnd: truth.fileRef.p2,
         }
-      : null;
+      : params?.orifice && params?.curveStart && params?.midCurve && params?.apex
+        ? {
+            orifice: toPt(params.orifice),
+            curveStart: toPt(params.curveStart),
+            midCurve: toPt(params.midCurve),
+            apex: toPt(params.apex),
+            fileStart: null,
+            fileEnd: null,
+          }
+        : null;
     await loadFiles(
       async (loadSignal) => {
         const files = await fetchFiles();
@@ -782,6 +793,11 @@ const exampleControl = createExampleSelector({
       },
     );
     assertCurrent();
+    if (!isPhantom && params) {
+      applyFormSettings(readSettings({ ...formValues(), ...params }));
+      recomputePreview();
+      viewer.render();
+    }
   },
 });
 $("exampleControl").append(exampleControl);

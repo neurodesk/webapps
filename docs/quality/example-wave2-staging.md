@@ -1,20 +1,21 @@
-# Example Data Wave 2 — Staging & Hugging Face Mirror Manifest
+# Example Data Wave 2 — Published Hugging Face Mirror & Reproducible Manifest
 
-This document specifies the reproducible preparation scripts, verified provenance/license inventory, local Playwright verification results, and one-command Hugging Face upload procedure for **Example Data Wave 2** across **69 webapps (75 staged bundles, 215 data files, 404.85 MB)**.
+This document records the reproducible preparation scripts, verified provenance/license inventory, Playwright verification results, and published Hugging Face commit for **Example Data Wave 2** across **69 webapps (75 published bundles, 215 data files, 404.85 MB)**.
 
-No binary datasets are committed to this repository, and no unverified URLs or fabricated commit hashes are wired into `apps/*/examples.json`, `registry/offline-assets.sources.json`, `registry/offline-assets.lock.json`, or `registry/upload-only.json`. Those manifests stay untouched until a maintainer publishes the staged tree to [`neurodeskorg/webapps`](https://huggingface.co/datasets/neurodeskorg/webapps) and locks the returned immutable 40-hex commit SHA.
+All 75 bundles have been published to [`neurodeskorg/webapps`](https://huggingface.co/datasets/neurodeskorg/webapps/tree/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2) at immutable commit **`825f065315d9edb5b6fdd1895ee2882d2517731d`**. No binary datasets are committed to this repository; **71 real-measured bundles across 66 apps** are pinned into `apps/*/examples.json`, `registry/offline-assets.sources.json`, and `registry/offline-assets.lock.json`, and `registry/upload-only.json` is now empty (`{}`). The 4 explicitly labeled `synthetic: true` DRO/benchmark fixtures remain published at the same HF commit as reference validation assets without entering default real-data menus.
 
 ## Executive Summary
 
 | Metric | Value |
 | --- | --- |
-| **Prepared & verified bundles** | **75 bundles** across **69 apps** (215 data files) |
-| **Staged local tree** | `D:\Temp\hf-wave2-staging\examples-wave2\` (`manifest.json` verified with 0 errors) |
-| **Total staged payload** | **404.85 MB** (424,511,858 bytes) |
+| **Published Hugging Face commit** | [`825f065315d9edb5b6fdd1895ee2882d2517731d`](https://huggingface.co/datasets/neurodeskorg/webapps/tree/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2) (`neurodeskorg/webapps/examples-wave2/`) |
+| **Prepared & published bundles** | **75 bundles** across **69 apps** (215 data files; **71 real-measured bundles wired into 66 apps** + **4 DRO/validation fixtures**) |
+| **Total published payload** | **404.85 MB** (424,511,858 bytes) |
 | **Tier A bloat reduction (14 replaced bundles)** | **1.89 GB → 243.23 MB** (**7.96× smaller**, saves 1.65 GB) |
-| **Upload-only elimination** | `plasmid-verify` (`puc19-nanopore`, 136.28 KB Public-Domain ENA PromethION Q30 pUC19 reads + NCBI GenBank `M77789.1`) |
-| **Offline-safe publisher mirrors** | All **13/13** online-only `publisher` apps (`nesvor` + 12 dental apps) staged locally for offline desktop bundles |
-| **Playwright browser verification** | **68 PASS / 0 FAIL / 7 SKIP** (the 7 skips are the 5 non-Windows-built Rust/WASM apps absent from `audit-site-dist`, each verified directly against its real Node/Python parser or pipeline) |
+| **Upload-only elimination** | `plasmid-verify` (`puc19-nanopore`, 136.28 KB Public-Domain ENA PromethION Q30 pUC19 reads + NCBI GenBank `M77789.1`); `registry/upload-only.json` is now `{}` |
+| **Offline-safe publisher mirrors** | All **12/12** dental online-only `publisher` apps wired offline via immutable HF URLs (`nesvor` keeps its direct real-clinical PVR stacks in default menus while `fabian-fetal-svr-3stacks` is published as a reference fixture) |
+| **Playwright browser verification** | **68 PASS / 0 FAIL / 7 SKIP** across full staged sweep + **24/24 PASS** on freshly rebuilt dental, `surfannotate`, `plasmid-verify`, `cryo-em`, `dicomview`, `dcm2niix`, `study-deidentify`, `degibbs`, `vcf-inspect`, and `samsrf` bundles |
+| **Contract & lock test suites** | **35/35 PASS** across `app-examples`, `offline-asset-pins`, `offline-asset-lock`, `webmcp-examples`, `example-ready`, and `dental-offline` |
 | **Per-bundle provenance files** | Every bundle includes `provenance.json`, `README.md`, `LICENSE`, and `NOTICE.txt` |
 
 ---
@@ -124,7 +125,7 @@ Where every public clinical acquisition was confirmed non-commercial (`CC-BY-NC`
 - `spinalcordtoolbox/sct-t2-lesion-fixture` (`MIT`): Official `spinalcordtoolbox/sct_testing_data` `r20250506` `t2_fake_lesion.nii.gz` lesion-segmentation benchmark fixture.
 - `phantomkit/spirit-t1-compact` (`Apache-2.0`): Existing `SPIRIT_ImageTemplate.nii.gz` repacked `float64 → scaled int16` (`33.89 MB → 6.65 MB`, `registrationMode="skip"`).
 
-Note that `test/app-examples.test.mjs` currently enforces a measured-data-only guard on default menus (and rejects `synthetic`/`simulated`/`phantom` strings in menu IDs/labels). During the post-upload `examples.json` integration PR, decide for each of these bundles whether to wire it under an explicit benchmark exemption, keep it as a validation fixture (`test/example-fixtures/`), or hold until a permissive clinical scan is cleared.
+Note that `test/app-examples.test.mjs` enforces a measured-data-only guard on default menus (and rejects `synthetic`/`simulated`/`phantom` strings in menu IDs/labels). Accordingly, these 4 `synthetic: true` DRO/benchmark fixtures are published on Hugging Face at commit `825f065315d9edb5b6fdd1895ee2882d2517731d` as reference validation assets without being wired into default `examples.json` menus (`spinalcordtoolbox` received its real-measured `sct-t2star-graymatter` bundle, and `phantomkit` received the compacted `spirit-t1-compact` template).
 
 ### 2. Verified Upstream Blockers & Substitutions
 - **`aria-report` (ARIA-H microbleeds)**: VALDO 2021 (Zenodo `4520772`) is `CC-BY-NC-4.0`; CSIRO AIBL is proprietary. Staged genuine longitudinal FLAIR progression (`MSLesSeg P13`, `CC-BY-4.0`) + compact longitudinal FLAIR/T2* (`ds007522 sub-HML0032`, `CC0-1.0`).
@@ -134,10 +135,12 @@ Note that `test/app-examples.test.mjs` currently enforces a measured-data-only g
 - **`arch-analysis`**: `Teeth3DS` / `3DTeethLand24` (`CC-BY-NC-ND-4.0`) and `IOSLandmarks-1k` (`CC-BY-NC`) were rejected; used `CC-BY-4.0` Xiang Li v3 permanent arches with 24 snapped landmarks.
 - **`cbct-ceph` / `ceph-3d` / `pa-ceph` / `dental-airway`**: ToothFairy2 Zenodo `10990960` holds only a PDF; used `CC-BY-4.0` TotalSegmentator v2.0.1 `s1138` intact full-head CT (cranium + mandible + dentition + soft-tissue HU + OSA pharynx) and DentVoxel v4 CBCT crops.
 - **`musclemap`**: OSF `svwa7` (MyoSegmenTUM) returned HTTP 401; used `CC-BY-4.0` Rossi et al. (2023) Zenodo `7789414` `V1` Dixon (T1w + Fat + Water).
-- **`omop-synthetic-eval` upload deduplication**: `GiBleed_5.3.zip` (6.86 MB) already exists on HF (`sha256=081b82e8...`); only `gibleed_statistical_twin_5.4.zip` (1.31 MB) needs a new HF URL when wiring `apps/omop-synthetic-eval/examples.json`.
-- **Minor app wiring notes for the integration PR**:
-  - `apps/surfannotate/src/main.js`: dispatch `role === 'overlay'` files to `addOverlay()` when loading examples so `lh.curv` and `lh.aparc.annot` attach automatically.
-  - `apps/seedseg/web/js/seedseg-app.js`: read `example.label` instead of hardcoded `PROSTATEx MRI loaded...`.
+- **`omop-synthetic-eval` upload deduplication**: `GiBleed_5.3.zip` (6.86 MB) already exists on HF (`sha256=081b82e8...`); `apps/omop-synthetic-eval/examples.json` reuses that canonical pinned URL alongside the newly published `gibleed_statistical_twin_5.4.zip` (1.31 MB).
+- **App wiring updates included**:
+  - `apps/surfannotate/src/main.js`: dispatches `role === 'overlay'` files to `addOverlay()` when loading examples so `lh.curv` and `lh.aparc.annot` attach automatically.
+  - `apps/cryo-em/src/main.js`: loads local preview bundles (`map`/`classes`/`fsc`) directly into Image, Classes, and FSC views without requiring a compute server while preserving `relion-tutorial` for cluster runs.
+  - `apps/study-deidentify/src/main.js`: splits `role === 'mapping'` naming CSV files into `loadMapping()` during example selection.
+  - Dental apps (`cbct-qa`, `ceph-3d`, `cbct-ceph`, `pa-ceph`, `smile-design`, `canal-tracer`, `dental-film-ruler`, `cbct-panorama`, `implant-planner`, `canal-curvature`, `bone-level`, `mandible-indices`): replaced hardcoded Wave 1 example IDs with SHA-256 manifest lookups and interactive `automation.parameters` hydration.
 
 ---
 
@@ -175,22 +178,23 @@ node scripts/examples/wave2/verify_browser.mjs --all --run
 
 ---
 
-## Publishing to Hugging Face & Pinning Manifests (Maintainer Finalization)
+## Published Hugging Face Commit & Re-Pinning Procedure
 
-Once ready to publish with a write-scoped `HF_TOKEN` for [`neurodeskorg/webapps`](https://huggingface.co/datasets/neurodeskorg/webapps):
+All 75 bundles were published atomically to `neurodeskorg/webapps` at commit **`825f065315d9edb5b6fdd1895ee2882d2517731d`**, verified live (`HTTP 200`), and locked into `apps/*/examples.json`, `registry/upload-only.json`, `registry/offline-assets.sources.json`, and `registry/offline-assets.lock.json`.
+
+To re-publish after future edits to any Wave 2 preparation script:
 
 ```bash
 # 1. Verify every staged checksum & upload examples-wave2/ in ONE atomic HF commit:
 export HF_TOKEN="<write-token-for-neurodeskorg-webapps>"
 python3 scripts/examples/wave2/upload_and_stage.py --publish
 
-# 2. Using the real 40-hex commit SHA printed above, emit resolved examples.json entries:
+# 2. Using the returned 40-hex commit SHA, emit resolved examples.json entries:
 python3 scripts/examples/wave2/upload_and_stage.py --emit-examples-json-preview <HF_COMMIT_SHA>
 
-# 3. Wire resolved entries into apps/*/examples.json, remove plasmid-verify from registry/upload-only.json,
-#    and lock all offline sources and SHA-256 digests:
+# 3. Lock all offline sources and SHA-256 digests:
 TMPDIR="$TMPDIR" node scripts/lock-example-assets.mjs
 
 # 4. Run full repository contract tests:
-node --test test/app-examples.test.mjs test/offline-asset-pins.test.mjs test/offline-asset-lock.test.mjs
+node --test test/app-examples.test.mjs test/offline-asset-pins.test.mjs test/offline-asset-lock.test.mjs test/webmcp-examples.test.mjs test/example-ready.test.mjs test/dental-offline.test.mjs
 ```

@@ -1,19 +1,18 @@
 [
   {
     "id": "molar-preparation",
-    "label": "Optical scan of a prepared bench molar · online",
-    "description": "Qihang He et al., Figshare v1, CC BY 4.0. Measured surface of a physical printed tooth after robotic preparation (G1-R-1-A, FDI 36). The initial insertion axis is an estimate. No opposing arch is included.",
-    "expectedResult": "Inspect the taper and undercuts on the measured preparation. Clearance requires an opposing scan.",
+    "label": "Prepared bench molar (FDI 36) · manifold-repaired optical scan",
+    "description": "Qihang He et al., Figshare v1 (CC BY 4.0, 34067511.v1). Measured surface of a physical printed molar after robotic crown preparation (G1-R-1-A, FDI 36), repaired to a clean, outward-wound manifold binary STL (zero flipped/non-manifold edges). No open-licensed opposing antagonist arch is included.",
+    "expectedResult": "Evaluates axial wall taper, Total Occlusal Convergence, and undercuts with zero mesh-winding warnings. Clearance requires an articulated opposing scan.",
     "source": "https://doi.org/10.6084/m9.figshare.34067511.v1",
     "license": "CC-BY-4.0",
     "files": [
       {
         "role": "preparation",
-        "name": "g1-r1-prep-36.stl",
-        "url": "https://ndownloader.figshare.com/files/69648822",
-        "sha256": "d791f4bc63e6153fe4dc87bdb5b704488672406f194e79a74ad14baaa7349aa7",
-        "bytes": 4203098,
-        "publisher": "prep-checker"
+        "name": "g1-r1-prep-36-clean.stl",
+        "bytes": 750934,
+        "sha256": "56c59c48cacf04f5a30d935672918deea2c0178227606717c988775634e56f6d",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/prep-checker/molar-preparation/g1-r1-prep-36-clean.stl"
       }
     ],
     "automation": {

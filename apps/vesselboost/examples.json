@@ -1,17 +1,50 @@
 [
   {
-    "id": "lausanne-tof",
-    "label": "Time-of-flight (TOF) brain angiography",
-    "description": "Original 3T TOF-MRA scan from a control subject in the Lausanne OpenNeuro dataset (CC0, 28 MB). Use the Default (TOF MRA) model to segment vessels.",
-    "expectedResult": "A vessel segmentation to inspect over the original TOF scan and download as NIfTI.",
+    "id": "ds007522-t2star",
+    "label": "T2*-weighted brain GRE magnitude (ds007522, 3T)",
+    "description": "Real 3T brain T2*-weighted gradient-echo magnitude scan (TE 18.4 ms, 0.52x0.52x1.8 mm, 256x288x64 cerebral FOV) from OpenNeuro ds007522 sub-HML0096 (CC0). Select the T2* / SWI model to segment cerebral veins.",
+    "expectedResult": "A downloadable cerebral vessel mask from the T2* / SWI VesselBoost model overlaid on the 3T T2*-weighted brain magnitude image.",
+    "license": "CC0-1.0",
     "files": [
       {
         "role": "image",
-        "name": "sub-000_ses-20110101_angio.nii.gz",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0a35af062d07f36ff2935f8c1454e1ca2f80da86/examples/vesselboost/lausanne-tof/sub-000_ses-20110101_angio.nii.gz",
-        "sha256": "8e1e772825aafbdf898e0c06e9482640098d9722514b59566957bc3ff22cc2b2",
-        "bytes": 28408253
+        "name": "sub-HML0096_ses-01_echo-4_desc-brain_T2starw.nii.gz",
+        "bytes": 5111282,
+        "sha256": "29a222bc5d8acc85d89f425b4d1f4d305b9377b7b3e273b383c4813e8a68177e",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/vesselboost/ds007522-t2star/sub-HML0096_ses-01_echo-4_desc-brain_T2starw.nii.gz"
       }
-    ]
+    ],
+    "automation": {
+      "parameters": {
+        "model": "t2s",
+        "downsample": 1,
+        "biasCorrection": true,
+        "denoise": "none"
+      }
+    }
+  },
+  {
+    "id": "lausanne-tof-cow",
+    "label": "TOF-MRA Circle of Willis crop (Lausanne, 3T)",
+    "description": "192x192x64 Circle-of-Willis slab (0.47x0.47x0.70 mm) cropped from the CC0 3T TOF-MRA scan of control subject sub-000 in OpenNeuro ds003949. Use the Default (TOF MRA) model for fast browser vessel segmentation.",
+    "expectedResult": "Segments the Circle of Willis and proximal cerebral arteries (~34,000 vessel voxels, matching upstream VesselBoost manual_0429) as a downloadable binary NIfTI mask.",
+    "license": "CC0-1.0",
+    "files": [
+      {
+        "role": "image",
+        "name": "sub-000_ses-20110101_desc-cow_angio.nii.gz",
+        "bytes": 2162393,
+        "sha256": "ad0fb8b0b0c4469b2c43c9cf5612cd85c2eb07640151fe9d8b99fce08b650bcc",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/vesselboost/lausanne-tof-cow/sub-000_ses-20110101_desc-cow_angio.nii.gz"
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "model": "manual",
+        "downsample": 1,
+        "biasCorrection": true,
+        "denoise": "none"
+      }
+    }
   }
 ]

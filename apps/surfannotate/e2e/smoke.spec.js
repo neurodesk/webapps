@@ -35,7 +35,7 @@ async function loadSurface(page) {
 
 test('hosted cortical example supports landmark selection and download', async ({ page }) => {
   test.setTimeout(180_000);
-  await page.locator('[data-neurodesk-example]').selectOption('left-cortex');
+  await page.locator('[data-neurodesk-example]').selectOption('ds001421-lh-cortex');
   await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', { timeout: 120_000 });
   await expect(page.locator('#surfaceList')).toContainText('lh.pial');
   await page.locator('#modePoints').click();

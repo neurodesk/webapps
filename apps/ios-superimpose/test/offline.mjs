@@ -9,4 +9,4 @@ export function syntheticWearPairFiles() {
   };
 }
 
-export const verifyOffline = dentalReportWorkflow("ios-superimpose", "serial-growth", "Wear withheld (check alignment)");
+export const verifyOffline = dentalReportWorkflow("ios-superimpose", "molar-crown-reduction", "RMS 14.9 µm");

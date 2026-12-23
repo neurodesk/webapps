@@ -1,37 +1,38 @@
 [
   {
-    "id": "ds005577-slab",
-    "label": "Full-Fourier DWI slab",
-    "description": "OpenNeuro ds005577 sub-107 AP (CC0): 8 axial slices, 2 mm, 101 volumes at b = 0, 1000 and 3000 s/mm², full Fourier, with its bval, bvec and sidecar.",
-    "expectedResult": "The DWI with ringing removed in every axial slice, and its bval, bvec and sidecar under the new name. MRtrix 3.0.8 mrdegibbs gives the same voxels.",
+    "id": "ds005577-fullbrain",
+    "label": "Full-brain full-Fourier DWI (75 slices, 8 volumes)",
+    "description": "OpenNeuro ds005577 sub-107 AP (CC0): 75 axial slices (2 mm isotropic, full brain), 8 volumes across b = 0, 1200 and 3000 s/mm², full Fourier (PartialFourier = 1), with matching bval, bvec and BIDS sidecar.",
+    "expectedResult": "Full-brain DWI with Gibbs ringing removed in every axial slice across all 8 volumes, viewable in full 3-Plane anatomy, matching MRtrix 3.0.8 mrdegibbs.",
+    "license": "CC0-1.0",
     "files": [
       {
         "role": "image",
-        "name": "sub-107_dir-AP_desc-slab_dwi.nii.gz",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/d950cc4c8371d2c1fb04ac9f823c1b14502fcb8f/degibbs/examples/sub-107_dir-AP_desc-slab_dwi.nii.gz",
-        "sha256": "d72d28a4bc8e897e093547b6915cb3eb49f0da3e8b4fbb2233377c5be32c0c4b",
-        "bytes": 10344195
+        "name": "sub-107_dir-AP_desc-fullbrain8vol_dwi.nii.gz",
+        "bytes": 7069572,
+        "sha256": "5725c023f1b77f81eacf507e811ae25c9f3f14d3d63c45c51d2c8fa17cdaa74f",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/degibbs/ds005577-fullbrain/sub-107_dir-AP_desc-fullbrain8vol_dwi.nii.gz"
       },
       {
         "role": "bval",
-        "name": "sub-107_dir-AP_desc-slab_dwi.bval",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/d950cc4c8371d2c1fb04ac9f823c1b14502fcb8f/degibbs/examples/sub-107_dir-AP_desc-slab_dwi.bval",
-        "sha256": "da890b74d0a531fda05d164ad12600aec9507cf42854bc04303b0f29b62f70f1",
-        "bytes": 472
+        "name": "sub-107_dir-AP_desc-fullbrain8vol_dwi.bval",
+        "bytes": 34,
+        "sha256": "28e1c9b5c2e4b3f9a1ce5434683bf949f688b36388d03a11058f4c5af1a86e3b",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/degibbs/ds005577-fullbrain/sub-107_dir-AP_desc-fullbrain8vol_dwi.bval"
       },
       {
         "role": "bvec",
-        "name": "sub-107_dir-AP_desc-slab_dwi.bvec",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/d950cc4c8371d2c1fb04ac9f823c1b14502fcb8f/degibbs/examples/sub-107_dir-AP_desc-slab_dwi.bvec",
-        "sha256": "6f8270c6568dd1b6e781bfb746ec221a2e4e484be0950a4a7c4deaed35303794",
-        "bytes": 2630
+        "name": "sub-107_dir-AP_desc-fullbrain8vol_dwi.bvec",
+        "bytes": 183,
+        "sha256": "d1abe17795d1a25c18ef51f2dd115a786e8433cc096b67ec32e7cc7471e060bd",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/degibbs/ds005577-fullbrain/sub-107_dir-AP_desc-fullbrain8vol_dwi.bvec"
       },
       {
         "role": "sidecar",
-        "name": "sub-107_dir-AP_desc-slab_dwi.json",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/d950cc4c8371d2c1fb04ac9f823c1b14502fcb8f/degibbs/examples/sub-107_dir-AP_desc-slab_dwi.json",
-        "sha256": "85cab96a1aa3b9edcdcd22e7699262ec7bc4c9d6abebe79635db5eb177524af6",
-        "bytes": 2586
+        "name": "sub-107_dir-AP_desc-fullbrain8vol_dwi.json",
+        "bytes": 3365,
+        "sha256": "d5b92a311a1b48cee9a0d5eaf8f190e7429f262012a294fba713476926cb16bc",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/degibbs/ds005577-fullbrain/sub-107_dir-AP_desc-fullbrain8vol_dwi.json"
       }
     ]
   }

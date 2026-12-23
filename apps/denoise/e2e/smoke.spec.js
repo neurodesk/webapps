@@ -100,20 +100,20 @@ test("the 2D nuclei example denoises byte-for-byte with Node and downloads TIFF,
   const want = denoiseVolume(inputVol.data, inputVol.dims);
 
   const tiff = await download(page, "Denoised · Aydin FGR-GBDT");
-  expect(tiff.name).toBe("dsb2018-nuclei-2d_denoised.tif");
+  expect(tiff.name).toBe("n2v_focal_adhesions_emccd_2d_denoised.tif");
   const tiffStack = await readTiffStack(tiff.bytes);
   expect([...tiffStack.dims, tiffStack.dtype]).toEqual([1, 512, 512, "float32"]);
   expect(sha256(tiffStack.data)).toBe(sha256(want.denoised));
 
   const nifti = await download(page, "Denoised (NIfTI)");
-  expect(nifti.name).toBe("dsb2018-nuclei-2d_denoised.nii.gz");
+  expect(nifti.name).toBe("n2v_focal_adhesions_emccd_2d_denoised.nii.gz");
   const raw = gunzipSync(nifti.bytes);
   const offset = new DataView(raw.buffer, raw.byteOffset, raw.byteLength).getFloat32(108, true);
   const voxels = new Float32Array(raw.buffer.slice(raw.byteOffset + offset, raw.byteOffset + raw.byteLength));
   expect(sha256(voxels)).toBe(sha256(want.denoised));
 
   const residual = await download(page, "Noise residual");
-  expect(residual.name).toBe("dsb2018-nuclei-2d_residual.tif");
+  expect(residual.name).toBe("n2v_focal_adhesions_emccd_2d_residual.tif");
   const residualStack = await readTiffStack(residual.bytes);
   expect(sha256(residualStack.data)).toBe(sha256(want.residual));
   expect(want.diagnostics.denoisedNoiseSigma).toBeLessThan(want.diagnostics.inputNoiseSigma);

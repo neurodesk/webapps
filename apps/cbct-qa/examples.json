@@ -1,19 +1,25 @@
 [
   {
-    "id": "radrepro-catphan",
-    "label": "Catphan · radiotherapy CBCT (RadRepro)",
-    "description": "Physical Catphan on Elekta Linac B. Hatamikia et al., RadRepro v2, CC BY 4.0, doi.org/10.5281/zenodo.16943510.",
-    "expectedResult": "Measure seven insert contrast-to-noise ratios and uniformity in stored units. No HU calibration, resolution or bead measurements.",
-    "license": "CC-BY-4.0",
-    "source": "https://doi.org/10.5281/zenodo.16943510",
+    "id": "pylinac-catphan604",
+    "label": "CatPhan 604 · HU-calibrated CBCT (pylinac)",
+    "description": "HU-calibrated Varian CBCT scan of a physical CatPhan 604 phantom from pylinac demo data (MIT license), cropped to CTP486 uniformity and CTP404 sensitometry modules (456×456×51 @ 0.511×0.511×1.990 mm RAS).",
+    "expectedResult": "Measures nine CTP404 sensitometry inserts (-1000 to +990 nominal HU) with HU linearity (R² > 0.997), CTP486 water-equivalent uniformity/cupping/noise, and Samei (1998) presampled slanted-edge MTF.",
+    "license": "MIT",
+    "source": "https://github.com/jrkerns/pylinac",
     "files": [
       {
         "role": "phantom",
-        "name": "radrepro-catphan.nii.gz",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/26e8cfc412cc693f0c71199f701825b48e6635fb/dental/radrepro-v2/radrepro-catphan.nii.gz",
-        "bytes": 14195094,
-        "sha256": "c98fbc316b580e077afff641dbe872a347d08256e80ca77779c3b54889dee572"
+        "name": "catphan604-varian-hu.nii.gz",
+        "bytes": 7841761,
+        "sha256": "365048f755d7013471d6beba72f62184482376a5f9ce60636c60fd5739188965",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/cbct-qa/pylinac-catphan604/catphan604-varian-hu.nii.gz"
       }
-    ]
+    ],
+    "automation": {
+      "parameters": {
+        "binWidthMm": 0.1,
+        "protocolJson": "{\"name\":\"pylinac CatPhan 604 \\u00b7 Varian OBI CBCT (HU calibrated)\",\"intensityUnit\":\"HU\",\"mtfRoi\":{\"xMin\":91.0,\"xMax\":109.0,\"yMin\":10.8,\"yMax\":23.9,\"zMin\":-79.6,\"zMax\":-71.6},\"inserts\":[{\"name\":\"Air\",\"center\":[0.54,58.35,0.0],\"radius\":5.0,\"nominalHu\":-1000},{\"name\":\"PMP\",\"center\":[29.79,50.51,0.0],\"radius\":5.0,\"nominalHu\":-196},{\"name\":\"LDPE\",\"center\":[59.04,-0.15,0.0],\"radius\":5.0,\"nominalHu\":-104},{\"name\":\"Polystyrene\",\"center\":[29.79,-50.81,0.0],\"radius\":5.0,\"nominalHu\":-35},{\"name\":\"Acrylic\",\"center\":[-28.71,-50.81,0.0],\"radius\":5.0,\"nominalHu\":120},{\"name\":\"Bone20\",\"center\":[-50.12,-29.4,0.0],\"radius\":5.0,\"nominalHu\":237},{\"name\":\"Delrin\",\"center\":[-57.96,-0.15,0.0],\"radius\":5.0,\"nominalHu\":340},{\"name\":\"Bone50\",\"center\":[51.2,29.1,0.0],\"radius\":5.0,\"nominalHu\":725},{\"name\":\"Teflon\",\"center\":[-28.71,50.51,0.0],\"radius\":5.0,\"nominalHu\":990}],\"backgroundRoi\":{\"center\":[0.54,-0.15,0.0],\"radius\":8.0,\"zHalfSpanMm\":3.0,\"nominalHu\":null},\"uniformityRoi\":{\"centerXy\":[0.54,-0.15],\"z\":-75.61,\"centerRadiusMm\":8.0,\"rimOffsetMm\":60.0,\"rimRadiusMm\":6.0}}"
+      }
+    }
   }
 ]

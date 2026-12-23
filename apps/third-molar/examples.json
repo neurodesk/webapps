@@ -1,19 +1,18 @@
 [
   {
     "id": "dentvoxel-molars",
-    "label": "Left third molar (FDI 38) · DentVoxel (88 MB online)",
-    "description": "Case 1, 0.3 mm. Editable landmarks illustrate the method using the tooth and canal masks. They have no clinical adjudication. Your browser extracts this region from DentVoxel v4 by You Zhou, Yan Xu and Mihai-Adrian Tarce (CC BY 4.0, https://doi.org/10.6084/m9.figshare.31239889.v4).",
-    "expectedResult": "Review FDI 38 and its landmarks, run the analysis and download its geometry.",
+    "label": "Left impacted third molar (FDI 38) · 0.3 mm offline mirror (DentVoxel Case 1)",
+    "description": "DentVoxel v4 case 1 (CC BY 4.0, Figshare 31239889.v4), native 0.3 mm crop of a horizontally impacted left mandibular third molar (FDI 38) with editable landmarks from the published tooth and canal masks.",
+    "expectedResult": "Classifies Horizontal impaction (Winter ~94.8°), Pell & Gregory Class IIC (Ganss 0.49), and computes 3D root-to-canal clearance and oblique reslices offline.",
     "source": "https://doi.org/10.6084/m9.figshare.31239889.v4",
     "license": "CC-BY-4.0",
     "files": [
       {
         "role": "image",
-        "name": "left-molars.nii",
-        "url": "https://ndownloader.figshare.com/files/71291560",
-        "sha256": "7865867423f90442df999498b5f80287ee527c7cd5d5d9030c4f5ee06dad7b6b",
-        "bytes": 2312704,
-        "publisher": "third-molar"
+        "name": "left-molars.nii.gz",
+        "bytes": 1805694,
+        "sha256": "9feb849a6c688978d09d758283aeecf6db42c7c547146c1702a02070d002be41",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/third-molar/dentvoxel-molars/left-molars.nii.gz"
       }
     ],
     "automation": {

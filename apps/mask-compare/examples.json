@@ -1,23 +1,24 @@
 [
   {
-    "id": "motor-masks",
-    "label": "Motor fMRI · two brain masks",
-    "description": "Compare the EPI brain mask with the region retaining at least two usable echoes in the same motor run (Rorden, CC0).",
-    "expectedResult": "Dice 0.981271 ± 0.00001 and Hausdorff distance 42.4347 ± 0.001 mm. Agreement does not establish either mask as ground truth.",
+    "id": "ds001421-freesurfer-subcortical",
+    "label": "Brain parcellation · 16 FreeSurfer structures (aseg vs aseg.auto, ds001421, CC0)",
+    "description": "Multi-label 16-structure FreeSurfer brain parcellation pair on the same subject (OpenNeuro ds001421 sub-01 ses-baseline, CC0, 71 × 75 × 90 at 2 mm): surface-refined aseg vs automated aseg.auto covering L/R cerebral WM, cortex, ventricles, thalamus, caudate, putamen, hippocampus, brainstem, and WM hypointensities.",
+    "expectedResult": "Produces a 16-row label-agreement table and multi-bar Dice chart (Dice 0.831–1.000) plus a rich Disagreement labels overlay showing all three mismatch codes including 8,482 label-mismatch (code 3) boundary voxels.",
+    "license": "CC0-1.0",
     "files": [
       {
         "role": "reference",
-        "name": "epi-mask.nii.gz",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/epi-mask.nii.gz",
-        "sha256": "57f3718239c802d245ff3360a01ad430c6c9748eef371ed370b4fa214748ae66",
-        "bytes": 8696
+        "name": "ds001421_aseg_refined_16labels.nii.gz",
+        "bytes": 36626,
+        "sha256": "30107ea67373a50a7a275f4fac24ff4f1813456b10214e57612267406e4aa64f",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/mask-compare/ds001421-freesurfer-subcortical/ds001421_aseg_refined_16labels.nii.gz"
       },
       {
         "role": "candidate",
-        "name": "multi-echo-mask.nii.gz",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/multi-echo-mask.nii.gz",
-        "sha256": "e3d6a2157069d4ba241390a165e347f029af4b4273b6e95a42540e9a2fd9ac56",
-        "bytes": 9131
+        "name": "ds001421_aseg_auto_16labels.nii.gz",
+        "bytes": 33744,
+        "sha256": "b48de2edf5674fcdd32df1f7ae6945140e42c152579abdaeb43e8b4e11da281d",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/mask-compare/ds001421-freesurfer-subcortical/ds001421_aseg_auto_16labels.nii.gz"
       }
     ]
   }

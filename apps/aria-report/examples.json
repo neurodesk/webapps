@@ -1,45 +1,54 @@
 [
   {
-    "id": "real-longitudinal-t2star",
-    "label": "Healthy aging longitudinal T2* & baseline FLAIR (ds007522)",
-    "description": "Real de-identified 3T longitudinal T2*-GRE (echo 4, TE 18.4 ms, ses-01 & ses-02) plus ses-01 FLAIR (single-timepoint anatomical context) from OpenNeuro ds007522 (sub-HML0096, CC0).",
-    "expectedResult": "Longitudinal microhemorrhage check on real aging scans (expected none or minimal false positives) with single-timepoint FLAIR reported as chronicity undetermined.",
+    "id": "ds007522-longitudinal-flair-t2star",
+    "label": "Healthy aging longitudinal FLAIR + T2*w (ds007522 sub-HML0032, CC0)",
+    "description": "Real de-identified 3T longitudinal aging MRI from OpenNeuro ds007522 (sub-HML0032, CC0): paired ses-01 baseline FLAIR and ses-follow01 follow-up FLAIR plus echo-4 T2*-GRE (TE 18.4 ms) tightly cropped around the head (<15 MB total) for joint longitudinal ARIA-E and ARIA-H monitoring.",
+    "expectedResult": "Runs longitudinal FLAIR change analysis (ses-01 vs ses-follow01) and SHIVA-CMB T2* microhemorrhage screening on a healthy aging negative-control case, generating full ARIA-E/ARIA-H structured reports.",
+    "license": "CC0-1.0",
     "files": [
       {
-        "role": "hemo",
-        "name": "sub-HML0096_ses-02_echo-4_T2starw.nii.gz",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/af8a31737588a1b4e5faa89c44a04084c94d98f7/aria-report/examples/sub-HML0096_ses-02_echo-4_T2starw.nii.gz",
-        "sha256": "a24a93ff7f0ed28cbcbe492e7b558c2097f00a1e55cfa448193ded40ae93d74d",
-        "bytes": 11955633
-      },
-      {
-        "role": "baseline-hemo",
-        "name": "sub-HML0096_ses-01_echo-4_T2starw.nii.gz",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/af8a31737588a1b4e5faa89c44a04084c94d98f7/aria-report/examples/sub-HML0096_ses-01_echo-4_T2starw.nii.gz",
-        "sha256": "fb7a554f0b979e2c66f09e91b2c18f48ed28f331f0923b89c70e0516a16c3152",
-        "bytes": 11367312
-      },
-      {
         "role": "flair",
-        "name": "sub-HML0096_ses-01_FLAIR.nii.gz",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/af8a31737588a1b4e5faa89c44a04084c94d98f7/aria-report/examples/sub-HML0096_ses-01_FLAIR.nii.gz",
-        "sha256": "cacd61f4249bb8968a53abe7463da22cb9b33346db672e4337ddac75455e196d",
-        "bytes": 5262291
+        "name": "sub-HML0032_followup_FLAIR.nii.gz",
+        "bytes": 5100730,
+        "sha256": "f08ba67f73bd07b59a85f511744f6dc973351e52f07a79045ae4c8d24025498f",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/aria-report/ds007522-longitudinal-flair-t2star/sub-HML0032_followup_FLAIR.nii.gz"
+      },
+      {
+        "role": "baseline-flair",
+        "name": "sub-HML0032_ses-01_baseline_FLAIR.nii.gz",
+        "bytes": 4151053,
+        "sha256": "c36d31a487d76f400fb5c866c56721eb208d1c371404f78d3f1015fd386b9611",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/aria-report/ds007522-longitudinal-flair-t2star/sub-HML0032_ses-01_baseline_FLAIR.nii.gz"
+      },
+      {
+        "role": "hemo",
+        "name": "sub-HML0032_echo-4_T2starw.nii.gz",
+        "bytes": 8660540,
+        "sha256": "7666b5d2d85cb72c57a537097dc81fc9c83fdc61a70aab7ffb663931b8345757",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/aria-report/ds007522-longitudinal-flair-t2star/sub-HML0032_echo-4_T2starw.nii.gz"
       }
     ]
   },
   {
-    "id": "real-flair-wmh",
-    "label": "Single-timepoint FLAIR white-matter lesions (MSLesSeg)",
-    "description": "Real clinical 2D FLAIR (1 x 1 x 2.3 mm) with chronic white-matter hyperintensities from MSLesSeg (CC-BY-4.0), demonstrating chronicity-undetermined single-timepoint reporting.",
-    "expectedResult": "FLAMeS hyperintensity regions listed as chronicity undetermined without an automatic ARIA-E grade until reviewer confirmation.",
+    "id": "mslesseg-longitudinal-flair",
+    "label": "Longitudinal FLAIR lesion change · T1 baseline & T2 follow-up (MSLesSeg P13, CC BY 4.0)",
+    "description": "Real clinical longitudinal FLAIR MRI pair (MSLesSeg subject P13, timepoints T1 and T2, DOI 10.6084/m9.figshare.27919209, CC BY 4.0; cropped 155 × 190 × 162). Ground-truth lesion burden evolves from 9,677 to 10,268 voxels (4,415 newly appearing hyperintense lesion voxels at follow-up), exercising ARIA Report's longitudinal ARIA-E change detector.",
+    "expectedResult": "Computes the longitudinal FLAIR Z-score change map, isolates newly emergent follow-up hyperintensity foci (ARIA-E change candidates), and populates FDA Table 5 / Barkhof BGTS longitudinal report tables.",
+    "license": "CC-BY-4.0",
     "files": [
       {
         "role": "flair",
-        "name": "MSLesSeg_P57_T1_FLAIR.nii.gz",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/d16b3a04f7b7799420bbcd4ab3c7890b11d7f700/white-matter-lesions/examples/MSLesSeg_P57_T1_FLAIR.nii.gz",
-        "sha256": "179472456b8591364c0a1d4912d95c69e2b5743c87a9397aa9409fb58436f70c",
-        "bytes": 1827303
+        "name": "MSLesSeg_P13_tp2_followup_FLAIR.nii.gz",
+        "bytes": 3828551,
+        "sha256": "1c6eb1af08683601999a1088d6e236b2b0b2ea963c38cfda8ca3617a09c548dc",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/aria-report/mslesseg-longitudinal-flair/MSLesSeg_P13_tp2_followup_FLAIR.nii.gz"
+      },
+      {
+        "role": "baseline-flair",
+        "name": "MSLesSeg_P13_tp1_baseline_FLAIR.nii.gz",
+        "bytes": 3924463,
+        "sha256": "68ca4483f1db29c4f5c834eb1a78d7e6217702a764907319c1122de418badb2c",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/aria-report/mslesseg-longitudinal-flair/MSLesSeg_P13_tp1_baseline_FLAIR.nii.gz"
       }
     ]
   }

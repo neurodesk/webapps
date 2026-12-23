@@ -26,4 +26,4 @@ export async function routeExampleAssets(page) {
   }
 }
 
-export const verifyOffline = dentalReportWorkflow('cbct-qa', 'radrepro-catphan', '7 inserts', checkCatphanReport);
+export const verifyOffline = dentalReportWorkflow('cbct-qa', 'pylinac-catphan604', 'MTF50 0.441', checkCatphanReport);

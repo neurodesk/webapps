@@ -1,25 +1,34 @@
 [
   {
-    "id": "serial-growth",
-    "label": "Serial lower casts · 1992 and 1994",
-    "description": "Scanned plaster casts from Abdi and Nouri, Serial 3D Dental Models, CC BY 4.0. Two visits from the same growing participant, two years apart.",
-    "expectedResult": "Check alignment and download deviations. Growth, eruption and cast bases confound any estimate of tooth wear.",
+    "id": "molar-crown-reduction",
+    "label": "Molar crown occlusal reduction · intact T1 vs prepared T2 (He et al. FDI 36)",
+    "description": "Qihang He et al., Figshare v1 (CC BY 4.0, 34067511.v1). Paired watertight outward-wound optical scans of intact pre-preparation molar (G1-R-1-S, T1) and post-preparation reduced molar (G1-R-1-A, T2) of the same physical FDI 36 specimen with stable non-occlusal reference walls.",
+    "expectedResult": "Trimmed ICP converges well below the 150 µm wear-validity gate (~6–15 µm RMS, zero warnings) and computes full occlusal tissue-loss depth (~2.17 mm max), worn area, and integrated volume loss.",
+    "source": "https://doi.org/10.6084/m9.figshare.34067511.v1",
     "license": "CC-BY-4.0",
     "files": [
       {
         "role": "baseline",
-        "name": "lower-1992.stl",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/lower-1992.stl",
-        "bytes": 7500034,
-        "sha256": "67147a4401b20b9f41aef5058031b855342ff85d4cb2e51dc44288f7563c6448"
+        "name": "molar36-intact-t1.stl",
+        "bytes": 4391084,
+        "sha256": "52cace01393e09cbb5db3775bca0fdccfecf187bd3ce41597dbbba7555fa09b6",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/ios-superimpose/molar-crown-reduction/molar36-intact-t1.stl"
       },
       {
         "role": "followup",
-        "name": "lower-1994.stl",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/lower-1994.stl",
-        "bytes": 7500084,
-        "sha256": "d539c47c46997002b48645093004cab27e515186884a397ae126658680d14f1f"
+        "name": "molar36-prepared-t2.stl",
+        "bytes": 4135184,
+        "sha256": "31158eb9b2ff2851c9ee5164cfe0f82e43296355f1a29805b9ae443297c0a8aa",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/ios-superimpose/molar-crown-reduction/molar36-prepared-t2.stl"
       }
-    ]
+    ],
+    "automation": {
+      "parameters": {
+        "referenceRegion": "trimmed-whole",
+        "trimFraction": 0.45,
+        "wearThresholdMm": 0.15,
+        "displayRangeMm": 2
+      }
+    }
   }
 ]

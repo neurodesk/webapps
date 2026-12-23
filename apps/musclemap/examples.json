@@ -1,16 +1,31 @@
 [
   {
-    "id": "body-mri",
-    "label": "Body MRI (TotalSegmentator s0175)",
-    "description": "An in-vivo MRI spanning head to upper thigh, previously checked with the MuscleMap model. It does not include the lower legs. Dataset license: CC BY-NC-SA 2.0.",
-    "expectedResult": "Downloadable muscle labels and regional measurements for the anatomy covered by the scan.",
+    "id": "rossi-v1-dixon",
+    "label": "Lower-limb TSE Dixon MRI: In-Phase + Fat + Water (Rossi V1, 3T)",
+    "description": "Compact 3T Siemens Prisma fit 2 mm isotropic TSE Dixon knee/distal-thigh MRI (128x80x80, healthy volunteer V1) from Rossi et al. 2023 SPARCQ (Zenodo 7789414, CC-BY-4.0), including aligned In-Phase anatomical, Fat-only, and Water-only volumes for fast muscle segmentation and Dixon intramuscular fat (IMF) quantification.",
+    "expectedResult": "Auto-classifies anatomical T1w + Dixon fat + Dixon water inputs, segments muscles rapidly on CPU or WebGPU, and unlocks Dixon fat-fraction IMF metrics alongside volumes.",
+    "license": "CC-BY-4.0",
     "files": [
       {
         "role": "image",
-        "name": "body_mri_s0175.nii.gz",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/560955bf9a1a669bbf2a89709b64f3e64eefe008/examples/musclemap/body-mri/body_mri_s0175.nii.gz",
-        "sha256": "0f311daa4f19d8b89c1380832332db11d5f32cf406d2b591ba6800e6433eb379",
-        "bytes": 16134253
+        "name": "sub-V1_knee_T1w.nii.gz",
+        "bytes": 768340,
+        "sha256": "a4ef0a3b292947235f5ff85c4b365d1f30fc776b8c0c057e05ff854c68c4759b",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/musclemap/rossi-v1-dixon/sub-V1_knee_T1w.nii.gz"
+      },
+      {
+        "role": "image",
+        "name": "sub-V1_knee_dixon-fat.nii.gz",
+        "bytes": 698996,
+        "sha256": "c0af7edca8a1e296203b10bf4b266436d3808a2710f8190e2eb14cbc9880f5af",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/musclemap/rossi-v1-dixon/sub-V1_knee_dixon-fat.nii.gz"
+      },
+      {
+        "role": "image",
+        "name": "sub-V1_knee_dixon-water.nii.gz",
+        "bytes": 609076,
+        "sha256": "19a600973972517f57fbf16659c49cd8d4363a9a76422df0d122c2fc5e08a189",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/musclemap/rossi-v1-dixon/sub-V1_knee_dixon-water.nii.gz"
       }
     ],
     "automation": {

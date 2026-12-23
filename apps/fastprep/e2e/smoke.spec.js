@@ -136,7 +136,7 @@ test("the example runs end to end and downloads the derivatives @slow", async ({
   const log = [];
   page.on("console", (m) => log.push(m.text()));
   await page.goto("/");
-  await page.locator("select[data-neurodesk-example]").selectOption("motor3t");
+  await page.locator("select[data-neurodesk-example]").selectOption("motor3t-compact");
   await expect(page.locator("#fileInfo")).toContainText("6 files · sub-01", { timeout: 300_000 });
   const t0 = Date.now();
   await page.locator("#runButton").click();
@@ -166,7 +166,7 @@ test("the multi-echo example runs ME-ICA end to end @slow", async ({ page }) => 
   test.skip(!hardwareGpu, "needs a hardware GPU");
   test.setTimeout(60 * 60 * 1000);
   await page.goto("/");
-  await page.locator("select[data-neurodesk-example]").selectOption("motor3t-me");
+  await page.locator("select[data-neurodesk-example]").selectOption("motor3t-me-compact");
   await expect(page.locator("#fileInfo")).toContainText("10 files · sub-01", { timeout: 600_000 });
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toContainText(/fastprep finished|error|failed/i, { timeout: 55 * 60 * 1000 });

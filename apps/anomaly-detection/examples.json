@@ -1,27 +1,32 @@
 [
   {
-    "id": "palmer-penguins",
-    "label": "Palmer Penguins · 344 observations",
-    "description": "Palmer Station LTER, 2007–2009. Three penguin species from the Palmer Archipelago. Original missing values retained (Gorman et al., palmerpenguins, CC0).",
-    "expectedResult": "18 of 342 complete measurements flagged at 5%. Flags need review.",
-    "license": "CC0-1.0",
+    "id": "uci-thyroid-endocrine",
+    "label": "UCI Thyroid · 3,772 endocrine lab profiles",
+    "description": "Six continuous thyroid hormone and age measurements across 3,772 clinic patients with 284 confirmed hypothyroid anomalies (7.5%). Adapted from Quinlan, UCI doi:10.24432/C5D010 (CC BY 4.0).",
+    "expectedResult": "Flags the top 5% (~189) highest-scoring endocrine anomalies across 3,772 patients using Isolation forest or Robust covariance, strongly enriching true hypothyroid cases.",
+    "license": "CC-BY-4.0",
     "files": [
       {
         "role": "dataset",
-        "name": "penguins.csv",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/penguins.csv",
-        "sha256": "f204db2c753b0937caac3cb35258562c14f073e4bbc76be24b4c51ce22767a93",
-        "bytes": 15241
+        "name": "uci-thyroid-labs.csv",
+        "bytes": 200612,
+        "sha256": "bf351c05d4c5bac121be4c5005e9dc176f9e99a01c77cd68550e8b8d5d8cdc94",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/anomaly-detection/uci-thyroid-endocrine/uci-thyroid-labs.csv"
       }
     ],
     "automation": {
       "parameters": {
         "features": [
-          "bill_length_mm",
-          "bill_depth_mm",
-          "flipper_length_mm",
-          "body_mass_g"
-        ]
+          "tsh",
+          "fti",
+          "t3",
+          "tt4",
+          "t4u",
+          "age"
+        ],
+        "method": "Isolation forest",
+        "fraction": 0.05,
+        "seed": 42
       }
     }
   }

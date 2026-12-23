@@ -532,10 +532,13 @@ async function loadFiles(
 
     const digest = await sha256Hex(bytes);
     current.throwIfAborted();
-    const exposure = examples.find(({ id, files }) =>
-      id === "halle-skull-pa" && files[0].name === file.name && files[0].sha256 === digest
+    const exposure = examples.find(({ files, automation }) =>
+      Boolean(automation?.parameters?.landmarksJson)
+      && files[0].name === file.name
+      && files[0].sha256 === digest
     );
-    const decoded = exposure
+    const isHalleExposure = exposure?.id === "halle-skull-pa";
+    const decoded = isHalleExposure
       ? await readHalleExposure(buffer, current)
       : await decodeRadiographBytes(bytes, file.name);
     if (seq !== loadSeq) {
@@ -569,8 +572,10 @@ async function loadFiles(
     $("emptyState").hidden = true;
     syncCommittedFiles(false);
 
-    const calBadge = exposure
+    const calBadge = isHalleExposure
       ? "isocenter scale · estimated guides · no mandible"
+      : exposure
+        ? `${Number(exposure.automation.parameters.pixelsPerMm || 0).toFixed(1)} px/mm · estimated guides`
       : isPhantom
       ? "4.0 px/mm (synthetic phantom)"
       : isCalibrated(input.calibration)
@@ -753,8 +758,10 @@ async function computeAnalysis(signal, rawSettings = formValues()) {
     );
     current.throwIfAborted();
 
-    if (input.exposure) {
+    if (input.exposure?.id === "halle-skull-pa") {
       analysis.warnings.push("Halle detector exposure 1251. Initial guides are estimates. Original scale applies only at scanner isocenter. No mandible is present.");
+    } else if (input.exposure) {
+      analysis.warnings.push("Initial landmark guides are estimates on the bundled example. Review placement before interpreting asymmetry.");
     }
     const annotatedPngBytes = captureAnnotatedPngBytes(snapshotLandmarks, snapshotOverlays);
     const { record, files, csvText, landmarksPayload } = buildOutputFiles(analysis, {

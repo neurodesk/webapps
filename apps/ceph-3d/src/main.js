@@ -245,9 +245,12 @@ async function loadCbctFiles(rawFiles, signal) {
     if (seq !== loadSeq) return;
 
     const verified = isVerifiedCeph3dPhantom(primaryFile.name, digest);
-    const skull = examples.find(({ id, files }) =>
-      id === "halle-skull-bone" && primaryFile.name === files[0].name && digest === files[0].sha256
+    const skull = examples.find(({ files, automation }) =>
+      Boolean(automation?.parameters?.landmarksJson)
+      && primaryFile.name === files[0].name
+      && digest === files[0].sha256
     );
+    const noMandible = skull?.id === "halle-skull-bone";
     volState = { file: primaryFile, vol, sha256: digest, verified, skull };
     landmarks = verified ? structuredClone((await generateCeph3dPhantom()).landmarks) : {};
     landmarkSource = verified ? "example-reference" : "user-placed";
@@ -258,7 +261,7 @@ async function loadCbctFiles(rawFiles, signal) {
 
     $("cbctFileInfo").hidden = false;
     $("cbctFileInfo").textContent = `${primaryFile.name} (${vol.dims.join("×")})`;
-    if (skull) $("cbctFileInfo").textContent += " · estimated guides · no mandible";
+    if (skull) $("cbctFileInfo").textContent += noMandible ? " · estimated guides · no mandible" : " · estimated guides";
     $("cbctDropZone").classList.add("has-files");
     emitNdFiles(fileList);
 
@@ -268,8 +271,13 @@ async function loadCbctFiles(rawFiles, signal) {
     $("emptyState").hidden = true;
     renderSliceCanvas();
     progress.setProgress(0);
-    if (skull) status("Review the estimated cranial guides. The specimen has no mandible.");
-    else status(
+    if (skull) {
+      status(
+        noMandible
+          ? "Review the estimated cranial guides. The specimen has no mandible."
+          : "Review the estimated 3D cephalometric guides.",
+      );
+    } else status(
       verified
         ? `${primaryFile.name} loaded with verified example 3D landmarks`
         : `${primaryFile.name} loaded — click MPR slices to place 3D landmarks`,

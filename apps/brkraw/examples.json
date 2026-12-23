@@ -1,5 +1,21 @@
 [
   {
+    "id": "unc-pv51-rat-brain",
+    "label": "In-vivo rat brain · ParaVision 5.1 FLASH / FieldMap / TurboRARE (UNC CAMRI, 4.0 MB)",
+    "description": "De-identified Bruker BioSpin ParaVision 5.1 in-vivo Sprague-Dawley rat brain study from UNC Center for Animal MRI (BrkRaw/brkraw-dataset, CC BY 4.0) containing scan 3 (FLASH localizer), scan 4 (3D B0 FieldMap), and scan 9 (2D T2-weighted TurboRARE rat brain).",
+    "expectedResult": "Inspects all 3 rat brain Bruker scans and converts scan 9 (TurboRARE T2w rat brain) to NIfTI-1 (.nii.gz) with real quadruped subject_ras orientation and scrubbed JSON sidecar, ready for Brainchomp.",
+    "license": "CC-BY-4.0",
+    "files": [
+      {
+        "role": "study",
+        "name": "UNC_PV5.1_SD_Rat_Brain_FLASH_FieldMap_TurboRARE.zip",
+        "bytes": 5210967,
+        "sha256": "5e9291d05d574918f1f7916b4bd7bcf185aae562e1555f9ec8a88ef3347ca6b1",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/brkraw/unc-pv51-rat-brain/UNC_PV5.1_SD_Rat_Brain_FLASH_FieldMap_TurboRARE.zip"
+      }
+    ]
+  },
+  {
     "id": "unc-pv6-phantom",
     "label": "ParaVision 6.0.1 FLASH / TurboRARE / EPI study (UNC CAMRI, 7.0 MB)",
     "description": "Bruker BioSpin ParaVision 6.0.1 phantom study containing 2D T2 TurboRARE, 2D FLASH, 3-pack Localizer, 3D FieldMap, and 2D EPI scans from BrkRaw/brkraw-dataset (CC BY 4.0).",

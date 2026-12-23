@@ -1,27 +1,27 @@
 [
   {
     "id": "dentvoxel-canal",
-    "label": "Left mandibular canal · DentVoxel (88 MB online)",
-    "description": "Case 1, 0.6 mm. The two editable endpoints come from the published canal mask. Your browser extracts this region from DentVoxel v4 by You Zhou, Yan Xu and Mihai-Adrian Tarce (CC BY 4.0, https://doi.org/10.6084/m9.figshare.31239889.v4).",
-    "expectedResult": "Trace the canal and export the path. Review the endpoints and line before interpreting them.",
+    "label": "Left mandibular canal · 0.5 mm with M2 root apex (DentVoxel Case 1)",
+    "description": "DentVoxel v4 case 1 (CC BY 4.0, Figshare 31239889.v4), left mandibular canal crop resampled to 0.5 mm isotropic RAS with editable mandibular foramen, mental foramen, and second-molar (FDI 37) root apex landmarks derived from the published masks.",
+    "expectedResult": "Traces ~67.8 mm left IAN canal centerline with 69/69 measured diameter stations, computes ~7.6 mm root-apex wall clearance, and exports watertight STL + NIfTI mask offline.",
     "source": "https://doi.org/10.6084/m9.figshare.31239889.v4",
     "license": "CC-BY-4.0",
     "files": [
       {
         "role": "image",
-        "name": "left-canal.nii",
-        "url": "https://ndownloader.figshare.com/files/71291560",
-        "sha256": "035b956d039bdb6b2dc4471023864edf3c52343a1933c6cc3f7a58c209f20d51",
-        "bytes": 958744,
-        "publisher": "canal-tracer"
+        "name": "left-canal-0p5mm.nii.gz",
+        "bytes": 1253106,
+        "sha256": "cd73305a6172c897d292b6e6733c5b67143bf529215059e4595c5bd4ae0bcbca",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/canal-tracer/dentvoxel-canal/left-canal-0p5mm.nii.gz"
       }
     ],
     "automation": {
       "parameters": {
         "side": "left",
         "targetIntensity": 320,
-        "startMmJson": "[-43.5, -12.0, 1.5]",
-        "endMmJson": "[-23.1, 35.4, -30.3]"
+        "startMmJson": "[-43.5,-12.0,1.5]",
+        "endMmJson": "[-23.1,35.4,-30.3]",
+        "rootApexMmJson": "[-27.3,12.9,-18.0]"
       }
     }
   }

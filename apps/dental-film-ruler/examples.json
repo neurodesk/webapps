@@ -1,21 +1,46 @@
 [
   {
-    "id": "periapical-101",
-    "label": "Periapical film · anterior teeth",
-    "description": "Fretes López et al., Zenodo 13772918, CC BY 4.0. Digitized film 1.101, rotated and reduced. Initial guides are unverified.",
-    "expectedResult": "Place endpoints and export pixel distances. The image has no verified millimetre scale.",
+    "id": "aariz-calibrated-ceph-rod",
+    "label": "Calibrated lateral cephalogram · 30 mm reference rod",
+    "description": "Clinical lateral cephalogram from the AARIZ Cephalometric Dataset (CC BY 4.0) containing a physical cephalostat calibration rod with four radiopaque markers at 10 mm intervals (30 mm total span). Pre-populated with REF_1–REF_2 calibration dots and Sella–Nasion–A-point anatomical endpoints.",
+    "expectedResult": "Calibrates scale directly from the 30 mm radiopaque marker rod (~5.53 px/mm) and measures Sella–Nasion cranial base (~68 mm), Nasion–A-point (~54 mm), and SNA angle (~83°).",
     "license": "CC-BY-4.0",
+    "source": "https://doi.org/10.6084/m9.figshare.26402395",
     "files": [
       {
         "role": "image",
-        "name": "periapical-101.png",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/periapical-101.png",
-        "bytes": 792052,
-        "sha256": "59c34c9635f7053306b1c252be4012bc48d7f64143e6825363284f487af11406"
+        "name": "aariz-lateral-ceph-ruler.png",
+        "bytes": 574089,
+        "sha256": "1f0ff0635e55ab20150879e5bcd91c2e91ce03f2ac0fa696ecb585c7ef7f7a4e",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/dental-film-ruler/aariz-calibrated-ceph-rod/aariz-lateral-ceph-ruler.png"
       }
     ],
     "automation": {
-      "unavailable": "Manual placement is required on the uncalibrated radiograph."
+      "parameters": {
+        "calibrationMode": "ruler",
+        "referenceMm": 30,
+        "referencePlane": "object",
+        "ref1": [
+          874.9,
+          32.4
+        ],
+        "ref2": [
+          881.8,
+          198.2
+        ],
+        "p1": [
+          344,
+          460
+        ],
+        "p2": [
+          717.5,
+          409
+        ],
+        "p3": [
+          723,
+          707.5
+        ]
+      }
     }
   }
 ]

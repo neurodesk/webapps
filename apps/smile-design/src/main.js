@@ -237,7 +237,8 @@ async function loadPhotoFile(file, signal) {
   const sha256 = await sha256Hex(bytes);
   const decoded = await decodeColorPhoto(bytes, file.name);
   signal?.throwIfAborted();
-  const example = examples.find(item => item.id === 'adult-teeth' && item.files[0].name === file.name
+  const example = examples.find(item => Boolean(item.automation?.parameters?.landmarksJson)
+    && item.files[0].name === file.name
     && item.files[0].sha256 === sha256);
   photoState = {
     ...decoded,

@@ -155,11 +155,11 @@ test.describe("LimbStack MRI", () => {
   });
 });
 
-test("public thigh slabs reconstruct the 34-slice anatomical grid", async ({ page }) => {
+test("public calf slabs reconstruct the stitched anatomical grid", async ({ page }) => {
   test.setTimeout(180000);
   await page.goto("./");
   const picker = page.locator("select[data-neurodesk-example]");
-  await expect(picker.locator("option").nth(1)).toHaveAttribute("value", "s0175-slabs");
+  await expect(picker.locator("option").nth(1)).toHaveAttribute("value", "bolsterlee-calf-s04");
   const result = await verifyOffline(page, { download: selector => download(page, selector) });
   expect(result.filename).toBe("FSE_stitched_native.nii.gz");
 });

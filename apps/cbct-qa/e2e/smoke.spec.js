@@ -14,7 +14,7 @@ test('real Catphan download retries and exports independently checked measuremen
   await expect(page.locator('nd-example-selector')).toHaveAttribute('data-example-state', 'error');
   await verifyPublicDental(page, study);
   await uploadFixture(page);
-  await expect(page.locator('#protocolReadout')).not.toContainText('RadRepro');
+  await expect(page.locator('#protocolReadout')).not.toContainText('CatPhan');
   await expect(page.locator('#resultList .nd-volume-toggle')).toHaveCount(0);
 });
 

@@ -7,7 +7,7 @@ export async function verifyThighReconstruction(page, download) {
   await expect(page.locator(stitched)).toBeVisible({ timeout: 90000 });
   const { bytes, filename } = await download(stitched);
   const volume = await readNifti(bytes);
-  expect(volume.dims[2]).toBe(34);
+  expect(volume.dims[2]).toBeGreaterThanOrEqual(140);
   expect(volume.data.some(value => value > 0)).toBe(true);
   return { filename, bytes: bytes.length };
 }

@@ -763,6 +763,17 @@ const exampleControl = createExampleSelector({
       },
     );
     assertCurrent();
+    if (example.automation?.parameters) {
+      const preset = readSettings({ ...formValues(), ...example.automation.parameters });
+      applyFormSettings(preset);
+      if (preset.ref1) landmarks.REF_1 = { ...preset.ref1 };
+      if (preset.ref2) landmarks.REF_2 = { ...preset.ref2 };
+      if (preset.p1) landmarks.P1 = { ...preset.p1 };
+      if (preset.p2) landmarks.P2 = { ...preset.p2 };
+      if (preset.p3) landmarks.P3 = { ...preset.p3 };
+      updateCalibrationBadge();
+      viewer.render();
+    }
   },
 });
 $("exampleControl").append(exampleControl);

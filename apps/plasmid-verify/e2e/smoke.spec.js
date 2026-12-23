@@ -1,9 +1,7 @@
-import { installTestExample } from "../../../test-utils/upload-only.mjs";
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import { syntheticPlasmidVerifyUpload } from "../test/offline.mjs";
 
-const examples = JSON.parse(readFileSync(new URL("../../../test/example-fixtures/plasmid-verify.json", import.meta.url), "utf8"));
+const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 
 test("boots on workspace with collapsed log and disabled run button", async ({ page }) => {
   await page.goto("./");
@@ -14,23 +12,19 @@ test("boots on workspace with collapsed log and disabled run button", async ({ p
 });
 
 test("failed example download can retry cleanly", async ({ page }) => {
+  test.setTimeout(120000);
   const example = examples[0];
-  const sample = syntheticPlasmidVerifyUpload();
   let attempts = 0;
   await page.context().route(example.files[0].url, (route) => {
     attempts += 1;
     if (attempts === 1) return route.fulfill({ status: 404, body: "" });
-    return route.fulfill({ status: 200, contentType: "text/plain", headers: { "access-control-allow-origin": "*" }, body: sample.reads.buffer });
+    return route.fallback();
   });
-  await page.context().route(example.files[1].url, (route) => (
-    route.fulfill({ status: 200, contentType: "text/plain", headers: { "access-control-allow-origin": "*" }, body: sample.reference.buffer })
-  ));
   await page.goto("./");
-  await installTestExample(page, example);
   const picker = page.getByRole("combobox", { name: "Input", exact: true });
   await picker.selectOption(example.id);
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error");
   await picker.selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready");
+  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 90000 });
   await expect(page.locator("#runButton")).toBeEnabled();
 });

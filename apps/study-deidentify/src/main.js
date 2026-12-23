@@ -903,11 +903,19 @@ $("runButton").addEventListener("click", async () => {
 const exampleControl = createExampleSelector({
   examples,
   onStatus: status,
-  onLoad: async (_example, { fetchFiles, assertCurrent, signal }) => {
+  onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
     const files = await fetchFiles();
     assertCurrent();
-    await loadStudy(Promise.resolve(files), signal);
+    const mappingNames = new Set(example.files.filter(f => f.role === "mapping").map(f => f.name));
+    const studyFiles = files.filter(f => !mappingNames.has(f.name));
+    const mappingFile = files.find(f => mappingNames.has(f.name));
+    clearMapping();
+    await loadStudy(Promise.resolve(studyFiles), signal);
     assertCurrent();
+    if (mappingFile) {
+      await loadMapping(mappingFile);
+      assertCurrent();
+    }
   },
 });
 $("exampleControl").append(exampleControl);

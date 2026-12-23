@@ -30,20 +30,20 @@ test("pinned synthetic BGZF VCF inspects 11 PASS variants with Ts/Tv 2.00 and do
   expect(dataLines.length).toBe(11);
 });
 
-test("real Ensembl GRCh38 TP53 VCF toggles passOnly off, inspects 195 SNVs, and resets on switch back", async ({ page }) => {
-  const realExample = examples.find((e) => e.id === "real-tp53-grch38-ensembl");
+test("real GIAB Ashkenazim Trio GRCh38 VCF inspects 2,250 PASS variants and resets filters", async ({ page }) => {
+  const realExample = examples.find((e) => e.id === "giab-ashkenazim-trio-grch38");
   await page.goto("./");
   await page.locator("#chromFilter").fill("chr20");
   await page.locator("#minQual").fill("50");
   await page.locator("#minDepth").fill("10");
   await page.locator("select[data-neurodesk-example]").selectOption(realExample.id);
-  await expect(page.locator("#fileInfo")).toContainText("tp53-ensembl-grch38-vep.vcf.gz", { timeout: 60000 });
-  await expect(page.locator("#passOnly")).not.toBeChecked();
+  await expect(page.locator("#fileInfo")).toContainText("giab-hg002-trio-grch38.vcf.gz", { timeout: 60000 });
+  await expect(page.locator("#passOnly")).toBeChecked();
   await expect(page.locator("#chromFilter")).toHaveValue("");
   await expect(page.locator("#minQual")).toHaveValue("0");
   await expect(page.locator("#minDepth")).toHaveValue("0");
   await page.locator("#runButton").click();
-  await expect(page.locator("#statusText")).toContainText("VCF ready · 195 variants · Ts/Tv 0.88", { timeout: 60000 });
+  await expect(page.locator("#statusText")).toContainText("VCF ready · 2,250 variants · Ts/Tv 2.63", { timeout: 60000 });
 
   await addRegressionFixture(page, examples[0]);
   await page.locator("select[data-neurodesk-example]").selectOption(examples[0].id);

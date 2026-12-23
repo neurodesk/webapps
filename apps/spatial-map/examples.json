@@ -1,24 +1,24 @@
 [
   {
-    "id": "visium-coronal",
-    "label": "Mouse brain · 2,702 Visium spots",
-    "description": "Five genes normalised to 10,000 counts per spot and log1p transformed. No tissue domains supplied. Adapted from 10x Genomics, Mouse Brain Section (Coronal), Space Ranger 1.1.0 (CC BY 4.0).",
-    "expectedResult": "Mbp has Moran’s I near 0.86905 with six neighbours across all 2,702 in-tissue spots.",
+    "id": "visium-mouse-brain-coronal",
+    "label": "Mouse brain · 2,702 Visium spots (7 domains, 45 genes)",
+    "description": "Adult mouse brain coronal Visium section with 7 Space Ranger GraphClust tissue domains and 45 canonical regional brain markers normalized to log1p CP10K. Adapted from 10x Genomics, Space Ranger 1.1.0 (CC BY 4.0).",
+    "expectedResult": "Renders 2,702 spots across 7 anatomical domains and ranks 45 markers by Moran's I spatial autocorrelation (Mbp Moran's I ~0.869 with k=6 neighbors).",
     "license": "CC-BY-4.0",
     "files": [
       {
         "role": "dataset",
         "name": "coronal-spots.tsv",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ee73554d3917d772e97cb4d38c780f6ffd804cb9/public-studies/v1/coronal-spots.tsv",
-        "sha256": "8ddc409233c3444fea20d979a361f203c590bfa89509631b91b2ff70ab9d5872",
-        "bytes": 78367
+        "bytes": 105394,
+        "sha256": "a666cbd961bf0e015470b0631cc42fb9ecdf2443c0a606a78b223c11b177edb4",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/spatial-map/visium-mouse-brain-coronal/coronal-spots.tsv"
       },
       {
         "role": "mask",
         "name": "coronal-expr.tsv",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ee73554d3917d772e97cb4d38c780f6ffd804cb9/public-studies/v1/coronal-expr.tsv",
-        "sha256": "583208adb0f05556d8958720b9b893e39f2ca76b29fc9d225ad4aae0cd900447",
-        "bytes": 275044
+        "bytes": 701895,
+        "sha256": "d4cc79f72929f82ce6b4a087ff843b5c04e0481dec672dee239e0ff1d241a778",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/spatial-map/visium-mouse-brain-coronal/coronal-expr.tsv"
       }
     ]
   }

@@ -1,5 +1,141 @@
 [
   {
+    "id": "ds007522-multiecho-qsm",
+    "label": "Multi-echo 3T brain MRI · 4 echoes (ds007522, CC0)",
+    "description": "Real 4-echo 3T human brain multi-echo GRE magnitude, phase, and BIDS JSON sidecars from OpenNeuro ds007522 (sub-HML0096 ses-01, TE = 6.71 / 10.62 / 14.53 / 18.44 ms, complex-binned 2× to 192 × 192 × 44 at 1.04 × 1.04 × 3.6 mm, CC0).",
+    "expectedResult": "Enables the multi-echo echo slider (#echoNav), brain masking, ROMEO multi-echo unwrapping, QSM dipole inversion, T2*/R2* mono-exponential fitting, and multi-echo SWI generation.",
+    "license": "CC0-1.0",
+    "files": [
+      {
+        "role": "magnitude",
+        "name": "sub-HML0096_echo-1_part-mag_MEGRE.nii.gz",
+        "bytes": 2410646,
+        "sha256": "bf9b460be7157c1549d19f8dff9f76897bb2239a5159d5b12f541e126e95a8c8",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/qsmbly/ds007522-multiecho-qsm/sub-HML0096_echo-1_part-mag_MEGRE.nii.gz"
+      },
+      {
+        "role": "metadata",
+        "name": "sub-HML0096_echo-1_part-mag_MEGRE.json",
+        "bytes": 467,
+        "sha256": "26dcb9e7451a11e4922ec82e1d8b7f3a36321f9a583fb14a67d30df3a4b558eb",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/qsmbly/ds007522-multiecho-qsm/sub-HML0096_echo-1_part-mag_MEGRE.json"
+      },
+      {
+        "role": "phase",
+        "name": "sub-HML0096_echo-1_part-phase_MEGRE.nii.gz",
+        "bytes": 2764650,
+        "sha256": "73b6d37f7f8f16b00b1e81c122d98cd617a22f4b48cb83ea1e53fb30c9e11f9c",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/qsmbly/ds007522-multiecho-qsm/sub-HML0096_echo-1_part-phase_MEGRE.nii.gz"
+      },
+      {
+        "role": "metadata",
+        "name": "sub-HML0096_echo-1_part-phase_MEGRE.json",
+        "bytes": 468,
+        "sha256": "6e15fd815766b149d1a3507db5c46b647c2a49b77955b46e7eebfc60b788acd4",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/qsmbly/ds007522-multiecho-qsm/sub-HML0096_echo-1_part-phase_MEGRE.json"
+      },
+      {
+        "role": "magnitude",
+        "name": "sub-HML0096_echo-2_part-mag_MEGRE.nii.gz",
+        "bytes": 2416514,
+        "sha256": "9066c6635f5f136b864d4f89b6cbee497cf85ff9c7c0191f135ef51321f34e2d",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/qsmbly/ds007522-multiecho-qsm/sub-HML0096_echo-2_part-mag_MEGRE.nii.gz"
+      },
+      {
+        "role": "metadata",
+        "name": "sub-HML0096_echo-2_part-mag_MEGRE.json",
+        "bytes": 467,
+        "sha256": "739a4dfde27750832cc95e4e61e2bd49569eb02dae38079b5894531cc7ead285",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/qsmbly/ds007522-multiecho-qsm/sub-HML0096_echo-2_part-mag_MEGRE.json"
+      },
+      {
+        "role": "phase",
+        "name": "sub-HML0096_echo-2_part-phase_MEGRE.nii.gz",
+        "bytes": 2765470,
+        "sha256": "65134ccaeb5e062d0c375f95e3a9c0dc011e5b363266cd1af4476ecac6851ab4",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/qsmbly/ds007522-multiecho-qsm/sub-HML0096_echo-2_part-phase_MEGRE.nii.gz"
+      },
+      {
+        "role": "metadata",
+        "name": "sub-HML0096_echo-2_part-phase_MEGRE.json",
+        "bytes": 468,
+        "sha256": "3915bf7185d8ec70512df4e2bf991215cf8123594b08f6226cdb01fba23ab8ab",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/qsmbly/ds007522-multiecho-qsm/sub-HML0096_echo-2_part-phase_MEGRE.json"
+      },
+      {
+        "role": "magnitude",
+        "name": "sub-HML0096_echo-3_part-mag_MEGRE.nii.gz",
+        "bytes": 2399140,
+        "sha256": "5bcf04699294169f85c7e42faa8de6bb5a5fca47cf3b5da2a56340daa1f0bc06",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/qsmbly/ds007522-multiecho-qsm/sub-HML0096_echo-3_part-mag_MEGRE.nii.gz"
+      },
+      {
+        "role": "metadata",
+        "name": "sub-HML0096_echo-3_part-mag_MEGRE.json",
+        "bytes": 467,
+        "sha256": "f801b15f18c87f3c83d434ae8f4df76ae04a61f0da278708430bf38725e6d94b",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/qsmbly/ds007522-multiecho-qsm/sub-HML0096_echo-3_part-mag_MEGRE.json"
+      },
+      {
+        "role": "phase",
+        "name": "sub-HML0096_echo-3_part-phase_MEGRE.nii.gz",
+        "bytes": 2772026,
+        "sha256": "ef8a05e18b6124a4a07b58cd435994535f52c18d7f940c87fea40318226604a3",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/qsmbly/ds007522-multiecho-qsm/sub-HML0096_echo-3_part-phase_MEGRE.nii.gz"
+      },
+      {
+        "role": "metadata",
+        "name": "sub-HML0096_echo-3_part-phase_MEGRE.json",
+        "bytes": 468,
+        "sha256": "f025d2e51eca8daa2ca590c182e74005db4e45c63b8c5e85442045b4087818fb",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/qsmbly/ds007522-multiecho-qsm/sub-HML0096_echo-3_part-phase_MEGRE.json"
+      },
+      {
+        "role": "magnitude",
+        "name": "sub-HML0096_echo-4_part-mag_MEGRE.nii.gz",
+        "bytes": 2357390,
+        "sha256": "7b9799e8ed89b6136e96ec6423cc4b1952ab66e3320d44aff563ded517b44d5a",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/qsmbly/ds007522-multiecho-qsm/sub-HML0096_echo-4_part-mag_MEGRE.nii.gz"
+      },
+      {
+        "role": "metadata",
+        "name": "sub-HML0096_echo-4_part-mag_MEGRE.json",
+        "bytes": 467,
+        "sha256": "73716cf83b6dc6d87abf0c76b0a6fc4db70b98bc5cb7f91abfbf70a9e4624355",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/qsmbly/ds007522-multiecho-qsm/sub-HML0096_echo-4_part-mag_MEGRE.json"
+      },
+      {
+        "role": "phase",
+        "name": "sub-HML0096_echo-4_part-phase_MEGRE.nii.gz",
+        "bytes": 2777145,
+        "sha256": "6ca7b5ce68dd9066dc229c684fdef0ff5cc7968bb664524272b206ace442c7f9",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/qsmbly/ds007522-multiecho-qsm/sub-HML0096_echo-4_part-phase_MEGRE.nii.gz"
+      },
+      {
+        "role": "metadata",
+        "name": "sub-HML0096_echo-4_part-phase_MEGRE.json",
+        "bytes": 468,
+        "sha256": "e7e1f898d109a6e8d34464020d97f163b87a50953371a8da02856aad6779170a",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/qsmbly/ds007522-multiecho-qsm/sub-HML0096_echo-4_part-phase_MEGRE.json"
+      }
+    ],
+    "automation": {
+      "roles": {
+        "metadata": null
+      },
+      "reason": "The JSON sidecars are left out: their echo times and field strength are the parameters.",
+      "parameters": {
+        "echoTimesMs": [
+          6.71,
+          10.62,
+          14.53,
+          18.44
+        ],
+        "fieldStrength": 3
+      }
+    }
+  },
+  {
     "id": "real-brain-qsm",
     "label": "Real brain MRI (3 T, 1 mm)",
     "description": "Matched magnitude and phase brain images from the QSMxT example dataset, acquired at 3 T with a single 20 ms echo.",

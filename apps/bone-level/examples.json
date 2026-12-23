@@ -1,21 +1,27 @@
 [
   {
-    "id": "periapical-101",
-    "label": "Periapical film · anterior teeth",
-    "description": "Fretes López et al., Zenodo 13772918, CC BY 4.0. Digitized film 1.101, rotated and reduced. Initial guides are unverified.",
-    "expectedResult": "Place the CEJ, crest and apex to measure relative distance. No reference bone levels are supplied.",
+    "id": "molar-26-vertical-defect",
+    "label": "Posterior molar (#26) · vertical bone loss",
+    "description": "Baseline periapical radiograph of maxillary left posterior teeth 25–27 showing severe vertical interproximal alveolar bone loss on Tooth 26 (Case Reports in Dentistry 2026, PMC13346359, Fig. 5, doi:10.1155/crid/3170326, CC BY 4.0). Pre-populated with editable CEJ, crest, apex, and angular defect guides.",
+    "expectedResult": "Measures mesial and distal Schei percent radiographic bone loss (~45–55% RBL, Stage III/IV reference) and interproximal angular defect geometry on FDI Tooth 26.",
     "license": "CC-BY-4.0",
+    "source": "https://doi.org/10.1155/crid/3170326",
     "files": [
       {
         "role": "image",
-        "name": "periapical-101.png",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/periapical-101.png",
-        "bytes": 792052,
-        "sha256": "59c34c9635f7053306b1c252be4012bc48d7f64143e6825363284f487af11406"
+        "name": "maxillary-molar-26-bone-loss.png",
+        "bytes": 101894,
+        "sha256": "d36127f1c177e2783cfabbfd49728839e947b7ff40e84651d5c5a931e8782b84",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/bone-level/molar-26-vertical-defect/maxillary-molar-26-bone-loss.png"
       }
     ],
     "automation": {
-      "unavailable": "Manual placement is required on the uncalibrated radiograph."
+      "parameters": {
+        "toothFdi": 26,
+        "notation": "fdi",
+        "pixelsPerMm": 0,
+        "landmarksJson": "{\"M_CEJ\":{\"x\":196,\"y\":265},\"M_CREST\":{\"x\":168,\"y\":158},\"M_APEX\":{\"x\":245,\"y\":42},\"M_DEFECT\":{\"x\":195,\"y\":138},\"D_CEJ\":{\"x\":325,\"y\":255},\"D_CREST\":{\"x\":332,\"y\":168},\"D_APEX\":{\"x\":295,\"y\":48},\"D_DEFECT\":{\"x\":315,\"y\":120}}"
+      }
     }
   }
 ]

@@ -291,7 +291,7 @@ test('an example download failure allows retry and the real example converts thr
     const original = window.fetch;
     window.fetch = (input, init) => {
       const url = String(input instanceof Request ? input.url : input);
-      if (window.failExample && url.includes('1-001.dcm')) {
+      if (window.failExample && url.includes('s05_t1w_0001.dcm')) {
         return Promise.resolve(new Response('', { status: 503 }));
       }
       return original(input, init);
@@ -304,7 +304,18 @@ test('an example download failure allows retry and the real example converts thr
   await page.evaluate(() => { window.failExample = false; });
   await picker.selectOption(example.id);
   await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', { timeout: 120000 });
-  await reviewAnatomical(page);
+  await expect(page.locator('#seriesRows tr')).toHaveCount(4, { timeout: 120000 });
+  await page.locator('#subject').fill('01');
+  await page.locator('#session').fill('01');
+  await page.locator('#privacy').selectOption('omit');
+  const t1Row = page.locator('#seriesRows tr', { hasText: 'anat-T1w' });
+  await t1Row.locator('select').selectOption('T1w');
+  await t1Row.locator('input[type=checkbox]').check();
+  for (const row of await page.locator('#seriesRows tr').all()) {
+    if ((await row.textContent()).includes('anat-T1w')) continue;
+    await row.locator('select').selectOption('exclude');
+    await row.locator('input[type=checkbox]').check();
+  }
   const entries = await downloadDataset(page);
   expect(entries['sub-01/ses-01/anat/sub-01_ses-01_T1w.nii.gz'].length).toBeGreaterThan(1000);
 });

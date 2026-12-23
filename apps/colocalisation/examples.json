@@ -1,7 +1,36 @@
 [
   {
+    "id": "jump-cp-mito-er",
+    "label": "U2OS cells · mitochondria and ER (JUMP-CP, positive colocalisation)",
+    "description": "Registered 512 × 512 16-bit dual-channel Cell Painting fluorescence microscopy pair of U2OS cells (MitoTracker Alexa 647 and Concanavalin A ER Alexa 488) from the Broad Institute Cell Painting Gallery (cpg0000-jump-pilot, plate BR00116991 well A01 field 1, CC0).",
+    "expectedResult": "Strong positive organelle colocalisation: Pearson r = 0.8877 (±0.001), Manders M1 = 0.949, M2 = 0.967, and 73,505 overlapping pixels at thresholds 3600 and 2700.",
+    "license": "CC0-1.0",
+    "files": [
+      {
+        "role": "first",
+        "name": "jump_cp_mitochondria_ch1.tif",
+        "bytes": 524640,
+        "sha256": "fe72cfd18f3d48402a6c7eef0112bc62198facb47bc5f3aaf0b98da8db7e25c4",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/colocalisation/jump-cp-mito-er/jump_cp_mitochondria_ch1.tif"
+      },
+      {
+        "role": "second",
+        "name": "jump_cp_er_ch4.tif",
+        "bytes": 524640,
+        "sha256": "ef8d9dae4a3b2bf7a4ac9c1f74a6d2d50907f2bf74d292633d7f3937a1d91f10",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/colocalisation/jump-cp-mito-er/jump_cp_er_ch4.tif"
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "thresholdA": 3600,
+        "thresholdB": 2700
+      }
+    }
+  },
+  {
     "id": "allen-cells",
-    "label": "Allen cells · membrane and nuclei",
+    "label": "Allen cells · membrane vs nuclei (negative control)",
     "description": "Matched fluorescence channels from a microscopy section (Allen Institute for Cell Science, CC0).",
     "expectedResult": "Pearson r = −0.3734 ± 0.001 and 822 overlapping pixels. Overlap depends on thresholds.",
     "files": [

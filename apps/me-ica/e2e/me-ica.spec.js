@@ -11,7 +11,7 @@ import { gzipSync, gunzipSync } from "node:zlib";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const expected = JSON.parse(readFileSync(new URL("./expected.json", import.meta.url), "utf8"));
-const example = examples[0];
+const example = examples.find((e) => e.id === "motor-3echo") ?? examples[0];
 const local = process.env.ME_ICA_EXAMPLE_DIR;
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
 

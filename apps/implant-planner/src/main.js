@@ -1083,6 +1083,14 @@ const exampleControl = createExampleSelector({
       },
     );
     assertCurrent();
+    if (example.automation?.parameters) {
+      applyFormSettings(readSettings(mergeAutomationParameters(formValues(), example.automation.parameters)));
+      previewAxialSlice = extractOrthoSlice(input.volume, "axial", axialSliceIndex);
+      updateAxialSliceControl();
+      rebuildPreviewGeometry();
+      renderViewer();
+      updateControls();
+    }
   },
 });
 $("exampleControl").append(exampleControl);

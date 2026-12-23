@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { COMPUTE_PORT, COMPUTE_TOKEN, E2E_ROOT } from "../playwright.config.js";
 import { writeMrc } from "../../../test-utils/relion-simulator.mjs";
 
-const [example] = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
+const example = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8")).find((item) => item.id === "relion-tutorial");
 const COMPUTE_URL = `http://127.0.0.1:${COMPUTE_PORT}`;
 const STEP_TIMEOUT = 30000;
 const LABELS = {

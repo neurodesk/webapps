@@ -848,6 +848,17 @@ const exampleControl = createExampleSelector({
       },
     );
     assertCurrent();
+    if (example.automation?.parameters) {
+      applyFormSettings(readSettings({ ...formValues(), ...example.automation.parameters }));
+      if (input && archControlPointsMm.length) {
+        const [, , fk] = worldToVoxel(input.volume.invAffine, 0, 0, archControlPointsMm[0][2]);
+        const axialIdx = Math.max(0, Math.min(input.volume.dims[2] - 1, Math.round(fk)));
+        $("axialSlice").value = String(axialIdx);
+        $("axialSliceValue").textContent = `${axialIdx + 1} / ${input.volume.dims[2]}`;
+        viewer.setAxialSlice(axialIdx);
+      }
+      viewer.render();
+    }
   },
 });
 $("exampleControl").append(exampleControl);

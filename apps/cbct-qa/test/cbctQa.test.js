@@ -225,18 +225,25 @@ test('CBCT QA withholds 0-deg axis-aligned and off-center truncated MTF, validat
   assert.ok(outOfBounds.warnings.length > 0);
 });
 
-test('the RadRepro protocol requires the exact acquisition and cannot claim calibrated measurements', () => {
+test('the pinned CatPhan 604 protocol requires the exact acquisition and preserves immutability', () => {
   const [file] = studies[0].files;
   assert.equal(verifiedProtocol({ ...file, name: 'another.nii.gz' }), null);
   assert.equal(verifiedProtocol({ ...file, sha256: '0'.repeat(64) }), null);
   const protocol = validateQaProtocol(verifiedProtocol(file));
-  assert.equal(protocol.intensityUnit, 'stored units');
-  assert.equal(protocol.inserts.length, 7);
-  assert.ok(protocol.inserts.every(insert => insert.nominalHu === null));
+  assert.equal(protocol.intensityUnit, 'HU');
+  assert.equal(protocol.inserts.length, 9);
+  assert.ok(protocol.inserts.every(insert => Number.isFinite(insert.nominalHu)));
   assert.equal(protocol.backgroundRoi.nominalHu, null);
   assert.equal(protocol.beads, undefined);
-  assert.equal(protocol.mtfRoi, undefined);
-  protocol.inserts[0].nominalHu = -1000;
-  assert.throws(() => validateQaProtocol(protocol), /without HU reference/);
-  assert.equal(verifiedProtocol(file).inserts[0].nominalHu, null);
+  assert.ok(protocol.mtfRoi);
+  protocol.inserts[0].nominalHu = 9999;
+  assert.equal(verifiedProtocol(file).inserts[0].nominalHu, -1000);
+  assert.throws(
+    () => validateQaProtocol({
+      intensityUnit: 'stored units',
+      inserts: [{ name: 'Air', center: [0, 0, 0], radius: 4, nominalHu: -1000 }],
+      backgroundRoi: { center: [10, 0, 0], radius: 4, zHalfSpanMm: 3, nominalHu: null },
+    }),
+    /without HU reference/,
+  );
 });

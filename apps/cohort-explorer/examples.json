@@ -1,21 +1,22 @@
 [
   {
-    "id": "orthodont-growth",
-    "label": "Orthodontic growth · 27 subjects",
-    "description": "Longitudinal craniofacial distances in millimetres at ages 8, 10, 12 and 14 from the UNC study (nlme Orthodont).",
-    "expectedResult": "27 participants at each age. Means at 8 and 14 years are 22.185 and 26.093 mm (±0.001 mm). This is a repeated-measures sample.",
+    "id": "msc-longitudinal-mriqc",
+    "label": "Midnight Scan Club · 10 subjects × 4 T1w brain scans (OpenNeuro ds000224, CC0)",
+    "description": "Repeated-measures 3T human brain T1w MRI morphometry and image-quality cohort table from the Midnight Scan Club (OpenNeuro ds000224 v1.0.4 derivatives/mriqc/T1w.csv, CC0): 10 subjects × 4 repeated structural acquisitions with 12 selectable neuroimaging metrics (icvs_gm, icvs_wm, icvs_csf, cnr, snr_gm, snr_wm, fwhm_avg, cjv, efc, inu_med, tpm_overlap_gm, tpm_overlap_wm).",
+    "expectedResult": "10 subjects across 4 repeated scans (40 rows, 0 duplicates). Mean icvs_gm is 0.4143 at session-1-run-1 and 0.4138 at session-2-run-2; switch the Metric selector across all 12 MRI columns.",
+    "license": "CC0-1.0",
     "files": [
       {
         "role": "tables",
-        "name": "orthodont.csv",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
-        "sha256": "35fbc2217cc2d1f34dcf95981c5bde62d9958aa4907815d6002044d5e5758ea2",
-        "bytes": 1181
+        "name": "msc_longitudinal_t1w_morphometry.csv",
+        "bytes": 5352,
+        "sha256": "82065a660b710dc01c89d07f8d4be616762924292f4295b30d1f0184ae6b5525",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/cohort-explorer/msc-longitudinal-mriqc/msc_longitudinal_t1w_morphometry.csv"
       }
     ],
     "automation": {
       "parameters": {
-        "metric": "distance_mm"
+        "metric": "icvs_gm"
       }
     }
   }

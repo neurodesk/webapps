@@ -533,7 +533,7 @@ def prepare(staging_root: Path, cache_root: Path) -> None:
         extra_files=[("mapping", "study_naming_example.csv", naming_csv)],
         upstream_sources=p1_srcs + p2_srcs,
         processing_notes=(
-            "Combined two public MRI exams with fictional placeholder participant headers "
+            "Combined two public MRI exams with fictional surrogate participant headers "
             "(Participant 1 Example^Alice / UR0001: 5 series from Public-Domain Siemens XA60 "
             "including derived scout, 3D T1w head, BOLD, AP/PA EPI fmaps; Participant 2 Sample^Bob / "
             "UR0002: 2 Siemens EPI series from BSD-2-Clause neurolabusc/dcm_qa_nih In/20180918Si) "
@@ -546,7 +546,7 @@ def prepare(staging_root: Path, cache_root: Path) -> None:
             "description": (
                 "Compact 2-participant MRI study (10 DICOM files, ~13 MB) combining a 5-series "
                 "3T head exam (T1w + BOLD + AP/PA fmaps + derived scout, Public Domain) and a "
-                "2-series Siemens exam (dcm_qa_nih, BSD-2-Clause) with fictional placeholder "
+                "2-series Siemens exam (dcm_qa_nih, BSD-2-Clause) with fictional surrogate "
                 "identifiers and a companion naming CSV."
             ),
             "expectedResult": (

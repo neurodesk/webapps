@@ -1127,8 +1127,32 @@ const exampleControl = createExampleSelector({
   examples,
   fileActions: false,
   scope: $('controls'),
-  onLoad: async (_example, { fetchFiles, assertCurrent, setMessage }) => {
-    const [checksums] = await fetchFiles();
+  onLoad: async (example, { fetchFiles, assertCurrent, setMessage }) => {
+    const files = await fetchFiles();
+    assertCurrent();
+    if (example.files.some(entry => entry.role === 'map' || entry.role === 'fsc' || entry.role === 'classes')) {
+      const byName = new Map(files.map(file => [file.name, file]));
+      const pick = role => {
+        const spec = example.files.find(entry => entry.role === role);
+        return spec ? byName.get(spec.name) : null;
+      };
+      const fscFile = pick('fsc');
+      if (fscFile) showFsc(postprocessFsc(await fscFile.text()), fscFile.name);
+      assertCurrent();
+      const classesFile = pick('classes');
+      if (classesFile) showStack(readMrc(await classesFile.arrayBuffer()), classesFile.name);
+      assertCurrent();
+      const mapFile = pick('map') || pick('micrograph');
+      if (mapFile) {
+        const current = currentView(() => true);
+        await showMrc(readMrc(await mapFile.arrayBuffer()), mapFile.name, current);
+      }
+      assertCurrent();
+      setMessage('', { inline: false });
+      status(`Loaded ${example.label}`);
+      return;
+    }
+    const [checksums] = files;
     const movies = exampleMovies(parseChecksums(await checksums.text()));
     assertCurrent();
     const client = state.client;
