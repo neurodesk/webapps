@@ -620,6 +620,8 @@ export function analysisBrowserTests(test, id, example) {
     await expect(state).toHaveAttribute("data-example-state", "error");
     await expect(page.locator("#runButton")).toBeDisabled();
     await page.unroute(glob);
+    // The workflow has to recover from a dropped connection by itself.
+    await page.route(glob, (route) => route.abort("namenotresolved"), { times: 1 });
     await exampleWorkflow(page, id, async (selector) => {
       const waiting = page.waitForEvent("download");
       await page.locator(selector).click();

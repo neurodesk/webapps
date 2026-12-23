@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
 import { createExampleSelector } from '../packages/components/src/elements/example-selector.js';
@@ -202,6 +203,36 @@ test('waitForExampleReady stops when maxAttempts or deadline is exhausted', asyn
   );
   assert.equal(deadlineHit.selections.length, 1);
   assert.deepEqual(shortSleeps, []);
+});
+
+test('waitForExampleReady names the network error and host behind a generic fetch failure', async (t) => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  const error = { state: 'error', message: 'Failed to fetch Load the example again to retry.' };
+  const load = (steps) => {
+    const page = Object.assign(new EventEmitter(), fakeBrowser(steps));
+    const { evaluate } = page;
+    page.evaluate = async () => {
+      const step = await evaluate();
+      if (step.state === 'error') {
+        page.emit('requestfailed', {
+          url: () => 'https://huggingface.co/datasets/a/scan.nii.gz',
+          failure: () => ({ errorText: 'net::ERR_NAME_NOT_RESOLVED' }),
+        });
+      }
+      return step;
+    };
+    return { page, done: waitForExampleReady(page, 'case-1', { selectFirst: true, maxAttempts: 2, now: () => 0, sleep: async () => {} }) };
+  };
+
+  const failed = load([error]);
+  await assert.rejects(failed.done, /Failed to fetch.*net::ERR_NAME_NOT_RESOLVED huggingface\.co/);
+  assert.equal(failed.page.listenerCount('requestfailed'), 0);
+
+  warn.mock.resetCalls();
+  const recovered = load([error, { state: 'ready', message: 'Loaded.' }]);
+  await recovered.done;
+  assert.equal(warn.mock.callCount(), 1);
+  assert.match(warn.mock.calls[0].arguments[0], /case-1.*net::ERR_NAME_NOT_RESOLVED huggingface\.co/);
 });
 
 test('waitForExampleReady and readExampleState drive the real nd-example-selector DOM in inline and footer modes', async (t) => {
