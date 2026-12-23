@@ -364,8 +364,9 @@ async function ensureViewer() {
   return viewerReady;
 }
 
-function show(file) {
+function show(file, { propagateError = false } = {}) {
   const revision = ++viewRevision;
+  let failure = null;
   viewQueue = viewQueue.then(async () => {
     if (revision !== viewRevision) return;
     if (!file) return;
@@ -377,11 +378,20 @@ function show(file) {
     $("viewerNotice").hidden = true;
   }).catch((error) => {
     if (revision !== viewRevision) return;
-    $("viewerNotice").hidden = false;
-    $("viewerNotice").textContent = `Visualization unavailable. ${error.message}. Downloads remain available.`;
-    log.log(error.message, "error");
+    if (!viewer || !viewer.volumes?.length) {
+      $("emptyState").textContent = DEFAULT_EMPTY_STATE;
+      $("emptyState").hidden = false;
+    }
+    if (!propagateError) {
+      $("viewerNotice").hidden = false;
+      $("viewerNotice").textContent = `Visualization unavailable. ${error.message}. Downloads remain available.`;
+      log.log(error.message, "error");
+    }
+    failure = error;
   });
-  return viewQueue;
+  return viewQueue.then(() => {
+    if (propagateError && failure) throw failure;
+  });
 }
 
 function clearViewer(emptyMessage = DEFAULT_EMPTY_STATE) {
@@ -402,7 +412,10 @@ function clearViewer(emptyMessage = DEFAULT_EMPTY_STATE) {
   return viewQueue;
 }
 
-function resetStalePreviewText() {
+function resetStalePreviewText(expectedGeneration = previewController.generation) {
+  if (previewController.generation !== expectedGeneration || previewController.active) {
+    return;
+  }
   if (!$("emptyState").hidden && /^Previewing\b/.test($("emptyState").textContent)) {
     $("emptyState").textContent = DEFAULT_EMPTY_STATE;
   }
@@ -456,7 +469,7 @@ const previewController = createPreviewController({
   },
   showFile: async (file, { isStale }) => {
     if (isStale()) return;
-    await show(file);
+    await show(file, { propagateError: true });
   },
   clearViewer,
   onWarning: (error) => {
@@ -485,6 +498,7 @@ async function loadStudy(chosen, signal, { autoPreview = true } = {}) {
   if (job) throw new Error("Wait for the current operation to finish or cancel it, then retry.");
   previewController.cancelPending();
   const current = begin("loading", "Inspecting Bruker study…");
+  current.previewGeneration = previewController.generation;
   const abort = () => current.controller.abort();
   signal?.addEventListener("abort", abort, { once: true });
   try {
@@ -532,21 +546,24 @@ async function loadStudy(chosen, signal, { autoPreview = true } = {}) {
       if (selection.reco) {
         progress.setProgress(0.55, `Previewing scan ${selection.reco.scanId}…`);
       }
-      await previewController.request({
+      const previewPromise = previewController.request({
         ...selection,
         signal: current.controller.signal,
         propagateAbort: true,
         onProgress: (val, msg) => progress.setProgress(0.5 + val * 0.45, msg),
       });
+      current.previewGeneration = previewController.generation;
+      await previewPromise;
       current.controller.signal.throwIfAborted();
     } else {
       await previewController.invalidate();
+      current.previewGeneration = previewController.generation;
     }
 
     end(current, `Bruker study loaded (${convertible.length} ${convertible.length === 1 ? "scan" : "scans"})`);
   } catch (error) {
     const cancelled = error.name === "AbortError";
-    resetStalePreviewText();
+    resetStalePreviewText(current.previewGeneration);
     end(current, cancelled ? "Loading cancelled" : error.message, { success: false, error: !cancelled });
     if (signal) throw error;
   } finally {
@@ -626,6 +643,7 @@ async function convert(onProgress = () => {}) {
   previewController.cancelPending();
   clearResults();
   const current = begin("running", `Converting scan ${reco.scanId}…`);
+  current.previewGeneration = previewController.generation;
   current.completion = Promise.withResolvers();
   void current.completion.promise.catch(() => {});
 
@@ -680,7 +698,7 @@ async function convert(onProgress = () => {}) {
     });
     const gzBytes = await gzip(new Uint8Array(data.niftiBuffer));
     if (job !== current) {
-      resetStalePreviewText();
+      resetStalePreviewText(current.previewGeneration);
       return current.completion.promise;
     }
 
@@ -733,7 +751,7 @@ async function convert(onProgress = () => {}) {
     return current.completion.promise;
   } catch (error) {
     const cancelled = error.name === "AbortError";
-    resetStalePreviewText();
+    resetStalePreviewText(current.previewGeneration);
     end(current, cancelled ? "Conversion cancelled" : error.message, { success: false, error: !cancelled });
     return current.completion.promise;
   }
@@ -750,7 +768,7 @@ function cancel() {
   if (!job) return;
   const current = job;
   current.controller.abort();
-  resetStalePreviewText();
+  resetStalePreviewText(current.previewGeneration);
   end(current, current.kind === "running" ? "Conversion cancelled" : "Loading cancelled", { success: false });
 }
 $("cancelButton").onclick = cancel;

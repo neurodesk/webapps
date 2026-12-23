@@ -91,6 +91,8 @@ class MuscleMapApp {
     this._suppressIntermediateResults = false;
     this._activeWorkerTask = null;
     this._workerBusy = false;
+    this._inferenceOpCounter = 0;
+    this._activeInferenceOpId = null;
     this._exampleLoading = false;
     this.viewerAvailable = false;
     this.viewerUnavailableReason = '';
@@ -662,7 +664,12 @@ class MuscleMapApp {
     }
 
     if (this.inputFile !== file) return;
-    this.syncRunButtonState();
+    if (typeof this.syncRunButtonState === 'function') {
+      this.syncRunButtonState();
+    } else {
+      const runBtn = this.elements?.runButton || document.getElementById('runSegmentation');
+      if (runBtn) runBtn.disabled = false;
+    }
 
     this.currentResultTab = 'input';
     const overlayControl = document.getElementById('overlayControl');
@@ -700,7 +707,15 @@ class MuscleMapApp {
       this.updateOutput('No displayable input image selected');
     }
 
-    this.syncRunButtonState();
+    if (typeof this.syncRunButtonState === 'function') {
+      this.syncRunButtonState();
+    } else {
+      const runBtn = this.elements?.runButton || document.getElementById('runSegmentation');
+      if (runBtn) {
+        const segmentCount = this.fileIOController?.getSegmentEntries?.().length ?? entries.length;
+        runBtn.disabled = segmentCount === 0;
+      }
+    }
   }
 
   async renderFallbackPreview(file, { stageName = 'Image' } = {}) {
@@ -741,7 +756,33 @@ class MuscleMapApp {
   }
 
   isWorkerBusy() {
-    return Boolean(this._workerBusy) || Boolean(this._activeWorkerTask) || this.inferenceExecutor.isRunning();
+    return this._activeInferenceOpId != null
+      || Boolean(this._workerBusy)
+      || Boolean(this._activeWorkerTask)
+      || Boolean(this.inferenceExecutor?.isRunning?.());
+  }
+
+  beginInferenceOperation(taskType) {
+    const opId = (this._inferenceOpCounter || 0) + 1;
+    this._inferenceOpCounter = opId;
+    this._activeInferenceOpId = opId;
+    this._activeWorkerTask = taskType;
+    this._workerBusy = true;
+    this.syncRunButtonState();
+    return opId;
+  }
+
+  isCurrentInferenceOp(opId) {
+    return this._activeInferenceOpId === opId;
+  }
+
+  finishInferenceOperation(opId) {
+    if (!this.isCurrentInferenceOp(opId)) return;
+    this._activeInferenceOpId = null;
+    this._suppressIntermediateResults = false;
+    this._activeWorkerTask = null;
+    this.setWorkerButtonsBusy(false);
+    this.syncPostprocessingControls();
   }
 
   isActionLocked() {
@@ -836,68 +877,87 @@ class MuscleMapApp {
       return;
     }
 
-    await this.maskEditor.cancel();
-    this.setWorkerButtonsBusy(true);
-
-    this.inferenceExecutor.clearResults();
-    this.segmentationResults = [];
-    this.activeSegmentationId = null;
-    this.disableAllResultTabs();
-    this.muscleLegend.hide();
-    this.metricsSummary.hide();
-    this._pendingMetrics = null;
-    this._metricsSourceId = null;
-    this._detectedLabels = null;
-    this._lastDetectedLabelIndices = [];
-    this.syncPostprocessingControls();
-
-    this.currentModelName = modelConfig.name;
-    this.currentLabelSpaceId = modelConfig.labelSpaceId;
-
-    const modelLabels = getLabelsForLabelSpace(modelConfig.labelSpaceId) ||
-      getLabelsForModel(modelConfig.name);
-    const colormapData = generateNiivueColormap(modelLabels);
-    if (this.isViewerAvailable()) {
-      this.viewerController.registerMuscleColormap(colormapData);
-    }
-
-    const generatedSegmentations = [];
-    const baseSettings = {
-      model: modelConfig,
-      overlap,
-      chunkSize,
-      sourceChunkSize,
-      useWebGPU,
-      calculateMetrics: false,
-      imfMetrics: { enabled: false }
+    const opId = this.beginInferenceOperation('segmentation');
+    const abortIfStale = () => {
+      if (this.isCurrentInferenceOp(opId)) return false;
+      if (throwOnError) {
+        signal?.throwIfAborted();
+        throw new Error('Cancelled');
+      }
+      return true;
     };
 
-    this._suppressIntermediateResults = true;
-    this._activeWorkerTask = 'segmentation';
     try {
+      await this.maskEditor.cancel();
+      if (abortIfStale()) return;
+
+      this.setWorkerButtonsBusy(true);
+
+      this.inferenceExecutor.clearResults();
+      this.segmentationResults = [];
+      this.activeSegmentationId = null;
+      this.disableAllResultTabs();
+      this.muscleLegend.hide();
+      this.metricsSummary.hide();
+      this._pendingMetrics = null;
+      this._metricsSourceId = null;
+      this._detectedLabels = null;
+      this._lastDetectedLabelIndices = [];
+      this.syncPostprocessingControls();
+
+      this.currentModelName = modelConfig.name;
+      this.currentLabelSpaceId = modelConfig.labelSpaceId;
+
+      const modelLabels = getLabelsForLabelSpace(modelConfig.labelSpaceId) ||
+        getLabelsForModel(modelConfig.name);
+      const colormapData = generateNiivueColormap(modelLabels);
+      if (this.isViewerAvailable()) {
+        this.viewerController.registerMuscleColormap(colormapData);
+      }
+
+      const generatedSegmentations = [];
+      const baseSettings = {
+        model: modelConfig,
+        overlap,
+        chunkSize,
+        sourceChunkSize,
+        useWebGPU,
+        calculateMetrics: false,
+        imfMetrics: { enabled: false }
+      };
+
+      this._suppressIntermediateResults = true;
       for (const entry of segmentEntries) {
+        if (abortIfStale()) return;
         signal?.throwIfAborted();
         this.updateOutput(`Segmenting ${entry.file.name}...`);
         this._lastDetectedLabelIndices = [];
         const inputData = await entry.file.arrayBuffer();
+        if (abortIfStale()) return;
+        signal?.throwIfAborted();
         await this.inferenceExecutor.run({ inputData, settings: { ...baseSettings } });
+        if (abortIfStale()) return;
         const fullResult = this.inferenceExecutor.getResult('segmentation');
         if (!fullResult?.file) throw new Error(`No segmentation produced for ${entry.file.name}`);
 
         const baseName = (entry.file.name || 'contrast').replace(/\.(nii|nii\.gz)$/i, '');
         const displayResult = this.inferenceExecutor.getResult('segmentation_display');
         const file = await this.cloneResultFile(fullResult.file, `${baseName}_segmentation.nii`);
+        if (abortIfStale()) return;
         const displayFile = displayResult?.file
           ? await this.cloneResultFile(displayResult.file, `${baseName}_segmentation_display.nii`)
           : null;
+        if (abortIfStale()) return;
         const labelEncoding = fullResult.provenance?.encoding;
+        const editFile = await findEditTarget({ file, displayFile, labelEncoding });
+        if (abortIfStale()) return;
         const segmentation = {
           id: `generated-${Date.now()}-${generatedSegmentations.length}`,
           type: 'generated',
           label: `${entry.file.name} segmentation`,
           file,
           displayFile,
-          editFile: await findEditTarget({ file, displayFile, labelEncoding }),
+          editFile,
           baseFile: entry.file,
           modelName: modelConfig.name,
           numClasses: modelConfig.numClasses,
@@ -911,6 +971,7 @@ class MuscleMapApp {
         this.segmentationResults.push(segmentation);
       }
 
+      if (abortIfStale()) return;
       this._suppressIntermediateResults = false;
       this._activeWorkerTask = null;
       this.updateOutput(`Generated ${generatedSegmentations.length} segmentation${generatedSegmentations.length === 1 ? '' : 's'}.`);
@@ -918,9 +979,14 @@ class MuscleMapApp {
       this.syncPostprocessingControls();
       const firstResult = this.segmentationResults[0];
       if (firstResult) await this.showSegmentationSource(firstResult.id);
+      if (abortIfStale()) return;
       this.progress.end('Complete');
       return generatedSegmentations;
     } catch (error) {
+      if (!this.isCurrentInferenceOp(opId)) {
+        if (throwOnError) throw error;
+        return;
+      }
       this._suppressIntermediateResults = false;
       this._activeWorkerTask = null;
       this.updateOutput(`Error: ${error.message}`);
@@ -928,10 +994,7 @@ class MuscleMapApp {
       if (throwOnError) throw error;
       return;
     } finally {
-      this._suppressIntermediateResults = false;
-      this._activeWorkerTask = null;
-      this.setWorkerButtonsBusy(false);
-      this.syncPostprocessingControls();
+      this.finishInferenceOperation(opId);
     }
   }
 
@@ -1177,37 +1240,46 @@ class MuscleMapApp {
       modelConfig.numClasses,
       ...sources.map(source => source.numClasses || 0)
     );
-    await this.maskEditor.cancel();
-    this.setWorkerButtonsBusy(true);
-    this.metricsSummary.hide();
-    this._pendingMetrics = null;
-    this._metricsSourceId = null;
-    this._lastDetectedLabelIndices = [];
-    this._activeWorkerTask = 'consolidation';
-    this._suppressIntermediateResults = true;
+    const opId = this.beginInferenceOperation('consolidation');
 
     try {
+      await this.maskEditor.cancel();
+      if (!this.isCurrentInferenceOp(opId)) return;
+      this.setWorkerButtonsBusy(true);
+      this.metricsSummary.hide();
+      this._pendingMetrics = null;
+      this._metricsSourceId = null;
+      this._lastDetectedLabelIndices = [];
+      this._suppressIntermediateResults = true;
+
+      const segmentationInputs = await Promise.all(sources.map(source => this.createSegmentationInput(source)));
+      if (!this.isCurrentInferenceOp(opId)) return;
       const payload = {
-        segmentationInputs: await Promise.all(sources.map(source => this.createSegmentationInput(source))),
+        segmentationInputs,
         settings: {}
       };
       await this.inferenceExecutor.consolidateSegmentations(payload);
+      if (!this.isCurrentInferenceOp(opId)) return;
       const result = this.inferenceExecutor.getResult('segmentation');
       if (!result?.file) throw new Error('No consolidated segmentation produced');
 
       const file = await this.cloneResultFile(result.file, 'consolidated_segmentation.nii');
+      if (!this.isCurrentInferenceOp(opId)) return;
       const displayResult = this.inferenceExecutor.getResult('segmentation_display');
       const displayFile = displayResult?.file
         ? await this.cloneResultFile(displayResult.file, 'consolidated_segmentation_display.nii')
         : null;
+      if (!this.isCurrentInferenceOp(opId)) return;
       const labelEncoding = result.provenance?.encoding;
+      const editFile = await findEditTarget({ file, displayFile, labelEncoding });
+      if (!this.isCurrentInferenceOp(opId)) return;
       const consolidated = {
         id: `consolidated-${Date.now()}`,
         type: 'consolidated',
         label: 'Consolidated segmentation',
         file,
         displayFile,
-        editFile: await findEditTarget({ file, displayFile, labelEncoding }),
+        editFile,
         baseFile: sources.find(source => source.baseFile)?.baseFile || this.inputFile,
         modelName: modelConfig.name,
         numClasses,
@@ -1227,16 +1299,15 @@ class MuscleMapApp {
       this.refreshResultsPanel();
       this.syncPostprocessingControls();
       await this.showSegmentationSource(consolidated.id);
+      if (!this.isCurrentInferenceOp(opId)) return;
       const metricsSelect = document.getElementById('metricsSegmentationSelect');
       if (metricsSelect) metricsSelect.value = consolidated.id;
     } catch (error) {
+      if (!this.isCurrentInferenceOp(opId)) return;
       this.updateOutput(`Error: ${error.message}`);
       this.onInferenceError(error.message);
     } finally {
-      this._suppressIntermediateResults = false;
-      this._activeWorkerTask = null;
-      this.setWorkerButtonsBusy(false);
-      this.syncPostprocessingControls();
+      this.finishInferenceOperation(opId);
     }
   }
 
@@ -1273,17 +1344,29 @@ class MuscleMapApp {
     const modelConfig = Config.MODEL_RELEASES.find(
       model => model.labelSpaceId === segmentationSource.labelSpaceId
     ) || this.getSelectedModelConfig();
+    const opId = this.beginInferenceOperation('metrics');
+    const abortIfStale = () => {
+      if (this.isCurrentInferenceOp(opId)) return false;
+      if (throwOnError) {
+        signal?.throwIfAborted();
+        throw new Error('Cancelled');
+      }
+      return true;
+    };
+
     this.currentModelName = modelConfig.name;
     this.currentLabelSpaceId = segmentationSource.labelSpaceId;
     this.setWorkerButtonsBusy(true);
     this.metricsSummary.hide();
     this._pendingMetrics = null;
     this._metricsSourceId = null;
-    this._activeWorkerTask = 'metrics';
 
     try {
+      const segmentationInput = await this.createSegmentationInput(segmentationSource);
+      if (abortIfStale()) return;
+      signal?.throwIfAborted();
       const payload = {
-        segmentationInputs: [await this.createSegmentationInput(segmentationSource)],
+        segmentationInputs: [segmentationInput],
         settings: {
           consolidateSegmentations: false,
           imfMetrics: imfConfig.workerSettings
@@ -1292,13 +1375,19 @@ class MuscleMapApp {
 
       if (imfConfig.sourceEntry) {
         payload.metricSourceData = await imfConfig.sourceEntry.file.arrayBuffer();
+        if (abortIfStale()) return;
+        signal?.throwIfAborted();
       }
       if (imfConfig.fatEntry && imfConfig.waterEntry) {
         payload.dixonFatData = await imfConfig.fatEntry.file.arrayBuffer();
+        if (abortIfStale()) return;
         payload.dixonWaterData = await imfConfig.waterEntry.file.arrayBuffer();
+        if (abortIfStale()) return;
+        signal?.throwIfAborted();
       }
 
       await this.inferenceExecutor.calculateMetrics(payload);
+      if (abortIfStale()) return;
       const normalizedResult = this.inferenceExecutor.getResult('segmentation');
       const displayResult = this.inferenceExecutor.getResult('segmentation_display');
       const derived = {};
@@ -1307,6 +1396,7 @@ class MuscleMapApp {
           normalizedResult.file,
           `${segmentationSource.id}_official-labels.nii`
         );
+        if (abortIfStale()) return;
         derived.labelEncoding = normalizedResult.provenance?.encoding || segmentationSource.labelEncoding;
       }
       if (displayResult?.file) {
@@ -1314,10 +1404,13 @@ class MuscleMapApp {
           displayResult.file,
           `${segmentationSource.id}_display.nii`
         );
+        if (abortIfStale()) return;
       }
+      const editFile = await findEditTarget({ ...segmentationSource, ...derived });
+      if (abortIfStale()) return;
       Object.assign(segmentationSource, derived);
-      derived.editFile = await findEditTarget(segmentationSource);
-      segmentationSource.editFile = derived.editFile;
+      derived.editFile = editFile;
+      segmentationSource.editFile = editFile;
       if (segmentationSource.type === 'uploaded') {
         this.uploadedDerivedFiles.set(segmentationSource.id, {
           ...this.uploadedDerivedFiles.get(segmentationSource.id),
@@ -1328,13 +1421,15 @@ class MuscleMapApp {
       this.updateOutput('Metrics ready.');
       signal?.throwIfAborted();
     } catch (error) {
+      if (!this.isCurrentInferenceOp(opId)) {
+        if (throwOnError) throw error;
+        return;
+      }
       this.updateOutput(`Error: ${error.message}`);
       this.onInferenceError(error.message);
       if (throwOnError) throw error;
     } finally {
-      this._activeWorkerTask = null;
-      this.setWorkerButtonsBusy(false);
-      this.syncPostprocessingControls();
+      this.finishInferenceOperation(opId);
     }
   }
 
@@ -1393,6 +1488,7 @@ class MuscleMapApp {
         this.exampleSelector?.cancel();
       },
       cancelInference: () => {
+        this._activeInferenceOpId = null;
         this.inferenceExecutor.cancel();
         this._suppressIntermediateResults = false;
         this._activeWorkerTask = null;

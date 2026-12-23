@@ -28,6 +28,7 @@ import { directoryStore } from "./directory-store.js";
 import examples from "../examples.json";
 
 const $ = (id) => document.getElementById(id);
+const DEFAULT_EMPTY_STATE = $("emptyState").textContent;
 
 const workspace = mountImagingWorkspace({
   controls: "#controls",
@@ -50,6 +51,8 @@ let layout = SLICE_TYPE.MULTIPLANAR;
 let attached = null;
 // The displayed volumes' scaling (see displayGeometry), units and channel labels.
 let geometry = null;
+// Last committed viewer state so an aborted replacement can restore the retained scene.
+let activeView = null;
 function viewerReady() {
   attached ??= viewer.attachTo("gl1").then(() => {
     viewer.sliceType = layout;
@@ -265,10 +268,12 @@ async function loadFiles(filesPromise, signal) {
     const files = await filesPromise;
     const source = await openSource(files, { signal: current });
     current.throwIfAborted();
+    const attribution = await exampleAttribution(files);
+    current.throwIfAborted();
     // Reading every plane for the preview also proves the file decodes before it is admitted.
     await showSource(source, current);
     current.throwIfAborted();
-    input = { source, files, attribution: await exampleAttribution(files) };
+    input = { source, files, attribution };
     clearOutput();
     showMetadata(source);
     $("fileInfo").hidden = false;
@@ -304,10 +309,29 @@ function metadataFromForm() {
   });
 }
 
+async function restoreActiveView() {
+  if (activeView?.kind === "volumes") {
+    await viewerReady();
+    await viewer.loadVolumes(activeView.volumes);
+    geometry = activeView.geometry;
+    $("location").textContent = "";
+    syncDimensionViews(activeView.is3d);
+    viewer.sliceType = layout;
+    viewer.crosshairWidth = activeView.is3d ? 1 : 0;
+    $("emptyState").hidden = true;
+    return;
+  }
+  if (attached) await viewer.removeAllVolumes();
+  geometry = null;
+  $("location").textContent = "";
+  $("emptyState").hidden = false;
+  $("emptyState").textContent = activeView?.message ?? DEFAULT_EMPTY_STATE;
+}
+
 // One NiiVue layer per channel: the first in its colour (grey for one channel), the others
 // over it with values below 2 % of their window transparent. Min-is-white channels are drawn
 // with the colormap inverted, as omero's `inverted` asks.
-async function showChannels(shape, spacing, channels, units, signal) {
+async function showChannels(shape, spacing, channels, units, signal, { restoreOnAbort = false } = {}) {
   const display = displayGeometry(shape, spacing);
   const volumes = channels.map(({ data, label, color, inverted, range: [low, high] }, c) => ({
     url: channelNifti(data, shape, display.spacing, `${label}.nii`),
@@ -322,6 +346,14 @@ async function showChannels(shape, spacing, channels, units, signal) {
   await viewerReady();
   signal?.throwIfAborted();
   await viewer.loadVolumes(volumes);
+  if (signal?.aborted) {
+    if (restoreOnAbort) {
+      await restoreActiveView().catch(() => {});
+    } else if (attached) {
+      await viewer.removeAllVolumes().catch(() => {});
+    }
+    signal.throwIfAborted();
+  }
   const is3d = shape[0] > 1;
   geometry = { ...display, units, labels: channels.map(({ label }) => label) };
   $("location").textContent = "";
@@ -329,32 +361,43 @@ async function showChannels(shape, spacing, channels, units, signal) {
   viewer.sliceType = layout;
   viewer.crosshairWidth = is3d ? 1 : 0;
   $("emptyState").hidden = true;
+  activeView = { kind: "volumes", volumes, geometry, is3d };
 }
 
-async function showNoPreview(message) {
+async function showNoPreview(message, signal, { restoreOnAbort = false } = {}) {
+  signal?.throwIfAborted();
   if (attached) await viewer.removeAllVolumes();
+  if (signal?.aborted) {
+    if (restoreOnAbort) await restoreActiveView().catch(() => {});
+    signal.throwIfAborted();
+  }
   geometry = null;
+  $("location").textContent = "";
   $("emptyState").hidden = false;
   $("emptyState").textContent = message;
+  activeView = { kind: "empty", message };
 }
 
 async function showSource(source, signal) {
   const preview = await readSourcePreview(source, { signal, onPlane: (fraction) => progress.setProgress(fraction, "Reading image for the preview…") });
+  signal?.throwIfAborted();
   if (!preview) {
-    await showNoPreview("Too large to preview before conversion; convert to view the pyramid.");
+    await showNoPreview("Too large to preview before conversion; convert to view the pyramid.", signal, { restoreOnAbort: true });
     return;
   }
   const channels = source.channels.map((channel, c) => ({ data: preview.volumes[c].data, label: channel.label ?? `Channel ${c}`, color: channel.color, inverted: channel.inverted, range: preview.volumes[c].range }));
-  await showChannels(preview.shape, preview.spacing, channels, source.units.x ? "µm" : "(no unit)", signal);
+  await showChannels(preview.shape, preview.spacing, channels, source.units.x ? "µm" : "(no unit)", signal, { restoreOnAbort: true });
   log.log(`Viewing the input${preview.stride > 1 ? `, every ${preview.stride}th pixel in Y and X` : ""}`, "info");
 }
 
 async function showOutput({ store, version }, signal) {
   const image = await openImage(store);
+  signal?.throwIfAborted();
   const plan = await Promise.all(image.multiscales.datasets.map((_, level) => openLevel(image, level)));
+  signal?.throwIfAborted();
   const level = previewLevel(plan.map((array) => array.shape), ARRAY_TYPES[plan[0].dtype]?.BYTES_PER_ELEMENT ?? 8);
   if (level < 0) {
-    await showNoPreview("The OME-Zarr was written; even its smallest level is too large to preview here.");
+    await showNoPreview("The OME-Zarr was written; even its smallest level is too large to preview here.", signal);
     log.log("No preview: every level of the output is above the 1 GB preview limit", "info");
     return;
   }

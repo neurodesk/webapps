@@ -27,7 +27,12 @@ import {
   resampleVolumeToGrid,
   writeNiftiBuffer,
 } from "@neurodesk/limbstack";
-import { APP, selectInitialResultArtifact } from "./config.js";
+import {
+  APP,
+  defaultAcqMatrixForBodyPart,
+  resolveAcqMatrixOption,
+  selectInitialResultArtifact,
+} from "./config.js";
 import examples from "../examples.json";
 
 const $ = (id) => document.getElementById(id);
@@ -555,7 +560,9 @@ transformField.onFiles(async (filesPromise) => {
 });
 
 $("bodyPart").addEventListener("change", () => {
-  $("acqMatrix").value = $("bodyPart").value === "arm" ? "192" : "256";
+  if (!studySummary?.acqMatrixFromSidecar) {
+    $("acqMatrix").value = String(defaultAcqMatrixForBodyPart($("bodyPart").value));
+  }
 });
 $("bodyMaskMode").addEventListener("change", () => {
   editedBodyMaskBytes = null;
@@ -993,9 +1000,18 @@ const results = createResultList({
 });
 
 function readUiOptions(overrides = {}) {
+  const uiBodyPart = $("bodyPart").value;
+  const bodyPart = overrides.bodyPart ?? uiBodyPart;
+  const acqMatrix = resolveAcqMatrixOption({
+    overrideAcqMatrix: overrides.acqMatrix,
+    overrideBodyPart: overrides.bodyPart,
+    uiBodyPart,
+    uiAcqMatrix: $("acqMatrix").value,
+    acqMatrixFromSidecar: Boolean(studySummary?.acqMatrixFromSidecar),
+  });
   return {
-    bodyPart: overrides.bodyPart ?? $("bodyPart").value,
-    acqMatrix: overrides.acqMatrix ?? (Number($("acqMatrix").value) || 256),
+    bodyPart,
+    acqMatrix,
     blendMode: overrides.blendMode ?? $("blendMode").value,
     bodyMaskMode: overrides.bodyMaskMode ?? $("bodyMaskMode").value,
     bodyMaskThreshold: overrides.bodyMaskThreshold ?? (Number($("bodyMaskThreshold").value) || 0.25),

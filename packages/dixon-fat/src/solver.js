@@ -17,6 +17,29 @@ function isFloat32Finite(v) {
   return Number.isFinite(v) && Math.abs(v) <= FLOAT32_MAX;
 }
 
+function isStrictlyUniformTiming(timingMeta) {
+  if (!timingMeta?.isUniform) return false;
+  const deltaMs = timingMeta.meanDeltaMs ?? timingMeta.minDeltaMs;
+  if (!(deltaMs > 0)) return false;
+  if (Number.isFinite(timingMeta.minDeltaMs) && Number.isFinite(timingMeta.maxDeltaMs)) {
+    const relDiff = (timingMeta.maxDeltaMs - timingMeta.minDeltaMs) / deltaMs;
+    if (relDiff > 1e-4) return false;
+    const nSteps =
+      timingMeta.count > 1
+        ? timingMeta.count - 1
+        : timingMeta.teMs?.length > 1
+          ? timingMeta.teMs.length - 1
+          : 1;
+    const maxStepErr = Math.max(
+      Math.abs(timingMeta.maxDeltaMs - deltaMs),
+      Math.abs(deltaMs - timingMeta.minDeltaMs),
+    );
+    const cumPhaseRad = (2 * Math.PI * maxStepErr * nSteps) / deltaMs;
+    if (cumPhaseRad > 0.01) return false;
+  }
+  return true;
+}
+
 /**
  * Resolve the effective off-resonance search half-width (Hz). For uniform echo
  * spacing ΔTE, the complex multi-echo objective is strictly periodic with alias
@@ -29,8 +52,9 @@ export function resolveOffResonanceBound(maxOffResonanceHz = 300, timingMeta = n
   if (!Number.isFinite(requestedHz) || requestedHz <= 0 || requestedHz > 2000) {
     throw new Error(`maxOffResonanceHz must lie in (0, 2000] Hz (got ${maxOffResonanceHz}).`);
   }
-  if (timingMeta?.isUniform && timingMeta.minDeltaMs > 0) {
-    const aliasPeriodHz = 1000.0 / timingMeta.minDeltaMs;
+  if (isStrictlyUniformTiming(timingMeta)) {
+    const deltaMs = timingMeta.meanDeltaMs ?? timingMeta.minDeltaMs;
+    const aliasPeriodHz = 1000.0 / deltaMs;
     const nyquistHz = 0.5 * aliasPeriodHz;
     if (requestedHz > nyquistHz + 1e-6) {
       return {
@@ -66,7 +90,7 @@ export function resolveOffResonanceBound(maxOffResonanceHz = 300, timingMeta = n
  * Wrap an off-resonance frequency modulo `wrapPeriodHz` into the canonical
  * half-open Nyquist interval `(-wrapPeriodHz / 2, +wrapPeriodHz / 2]`.
  */
-function canonicalizePeriodicPsi(psi, wrapPeriodHz) {
+export function canonicalizePeriodicPsi(psi, wrapPeriodHz) {
   if (!(wrapPeriodHz > 0)) return psi;
   const half = 0.5 * wrapPeriodHz;
   let wrapped = ((((psi + half) % wrapPeriodHz) + wrapPeriodHz) % wrapPeriodHz) - half;
@@ -903,8 +927,9 @@ export function solveComplexMultiEcho({
   const warnings = [];
   const notes = [];
   if (bound.clamped) {
+    const deltaMs = timingMeta.meanDeltaMs ?? timingMeta.minDeltaMs;
     notes.push(
-      `Off-resonance search bounded to ±${effectiveMaxHz.toFixed(1)} Hz (uniform-TE Nyquist limit, ΔTE = ${timingMeta.minDeltaMs.toFixed(2)} ms; requested ±${bound.requestedHz} Hz); true off-resonance values beyond ±${effectiveMaxHz.toFixed(1)} Hz appear wrapped modulo ${aliasPeriodHz.toFixed(1)} Hz in the off-resonance map.`,
+      `Off-resonance search bounded to ±${effectiveMaxHz.toFixed(1)} Hz (uniform-TE Nyquist limit, ΔTE = ${deltaMs.toFixed(2)} ms; requested ±${bound.requestedHz} Hz); true off-resonance values beyond ±${effectiveMaxHz.toFixed(1)} Hz appear wrapped modulo ${aliasPeriodHz.toFixed(1)} Hz in the off-resonance map.`,
     );
   }
 

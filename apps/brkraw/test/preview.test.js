@@ -196,3 +196,44 @@ test("createPreviewController aborts stuck in-flight preview on cancelPending/in
   assert.equal(afterInvalidate.status, "shown");
   assert.equal(afterInvalidate.file.name, "scan12.nii");
 });
+
+test("createPreviewController returns status error and replaces loading message when showFile fails", async () => {
+  const cleared = [];
+  const warnings = [];
+  let releasePending;
+
+  const controller = createPreviewController({
+    clearViewer: (msg) => cleared.push(msg),
+    convertForPreview: async ({ reco }) => {
+      if (reco.scanId === 3) {
+        await new Promise((resolve) => {
+          releasePending = resolve;
+        });
+      }
+      return { name: `scan${reco.scanId}.nii` };
+    },
+    showFile: async () => {
+      throw new Error("WebGL context unavailable");
+    },
+    onWarning: (err) => warnings.push(err.message),
+  });
+
+  const result = await controller.request({ reco: makeReco({ scanId: 6 }) });
+  assert.equal(result.status, "error");
+  assert.equal(result.error.message, "WebGL context unavailable");
+  assert.deepEqual(warnings, ["WebGL context unavailable"]);
+  assert.equal(cleared[0], "Previewing scan 6…");
+  assert.match(cleared.at(-1), /Preview unavailable/);
+  assert.equal(controller.active, false);
+
+  // Generation and active flag advance when a newer scan preview starts and drop on cancelPending
+  const genBefore = controller.generation;
+  const pendingReq = controller.request({ reco: makeReco({ scanId: 3 }) });
+  assert.equal(controller.generation, genBefore + 1);
+  assert.equal(controller.active, true);
+  controller.cancelPending();
+  assert.equal(controller.generation, genBefore + 2);
+  assert.equal(controller.active, false);
+  releasePending();
+  assert.deepEqual(await pendingReq, { status: "stale" });
+});

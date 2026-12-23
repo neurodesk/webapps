@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { selectInitialResultArtifact } from "../src/config.js";
+import { resolveAcqMatrixOption, selectInitialResultArtifact } from "../src/config.js";
 
 test("selectInitialResultArtifact displays muscle labels overlay first when ROIs exist, else resampled/native FSE", () => {
   const fseNative = { id: "fse-stitched", kind: "base" };
@@ -30,4 +30,61 @@ test("LimbStack anatomy select offers lower leg, thigh/pelvis, and arm/forearm",
   assert.match(select, /value="leg"/);
   assert.match(select, /value="thigh"/);
   assert.match(select, /value="arm"/);
+});
+
+test("resolveAcqMatrixOption derives default matrix from overridden bodyPart unless sidecar or explicit acqMatrix is set", () => {
+  // Automation overrides bodyPart to thigh on an arm-classified input (stale UI #acqMatrix=192) -> 256
+  assert.equal(
+    resolveAcqMatrixOption({
+      overrideBodyPart: "thigh",
+      uiBodyPart: "arm",
+      uiAcqMatrix: "192",
+      acqMatrixFromSidecar: false,
+    }),
+    256,
+  );
+
+  // Automation overrides bodyPart to arm on a leg-classified input (stale UI #acqMatrix=256) -> 192
+  assert.equal(
+    resolveAcqMatrixOption({
+      overrideBodyPart: "arm",
+      uiBodyPart: "leg",
+      uiAcqMatrix: "256",
+      acqMatrixFromSidecar: false,
+    }),
+    192,
+  );
+
+  // Sidecar AcquisitionMatrixPE is preserved even when bodyPart is overridden
+  assert.equal(
+    resolveAcqMatrixOption({
+      overrideBodyPart: "thigh",
+      uiBodyPart: "arm",
+      uiAcqMatrix: "320",
+      acqMatrixFromSidecar: true,
+    }),
+    320,
+  );
+
+  // Explicit automation/caller acqMatrix always wins
+  assert.equal(
+    resolveAcqMatrixOption({
+      overrideBodyPart: "thigh",
+      overrideAcqMatrix: 128,
+      uiBodyPart: "arm",
+      uiAcqMatrix: "320",
+      acqMatrixFromSidecar: true,
+    }),
+    128,
+  );
+
+  // Interactive run without bodyPart override preserves manual UI #acqMatrix edits
+  assert.equal(
+    resolveAcqMatrixOption({
+      uiBodyPart: "arm",
+      uiAcqMatrix: "384",
+      acqMatrixFromSidecar: false,
+    }),
+    384,
+  );
 });

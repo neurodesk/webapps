@@ -815,6 +815,7 @@ self.onmessage = async ({ data: msg }) => {
         summary: {
           bodyPart,
           acqMatrix,
+          acqMatrixFromSidecar: study.acqMatrixFromSidecar,
           counts: study.counts,
           warnings: study.warnings,
           stacks: study.stacks.map((s) => ({

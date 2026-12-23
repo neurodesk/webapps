@@ -787,9 +787,15 @@ test("underscore-delimited filenames infer thigh and arm anatomy accurately and 
   assert.equal(inferAnatomicalRegion({ filenames: ["subject_thigh_fse.nii.gz"], fallbackBodyPart: "leg" }), "thigh");
   assert.equal(inferAnatomicalRegion({ filenames: ["sub-01_thigh_T2w.nii.gz"], fallbackBodyPart: "leg" }), "thigh");
   assert.equal(inferAnatomicalRegion({ filenames: ["left_arm_fse.nii.gz"], fallbackBodyPart: "leg" }), "arm");
-  // Non-anatomical substrings must not trigger false matches
+  // Compound anatomical substrings (CamelCase and suffixed anatomical terms) match their region
+  assert.equal(inferAnatomicalRegion({ filenames: ["LeftForearm_T2.nii.gz"], fallbackBodyPart: "leg" }), "arm");
+  assert.equal(inferAnatomicalRegion({ filenames: ["MidCalf_FSE.nii.gz"], fallbackBodyPart: "thigh" }), "leg");
+  assert.equal(inferAnatomicalRegion({ filenames: ["tibialis_anterior.nii.gz"], fallbackBodyPart: "thigh" }), "leg");
+  assert.equal(inferAnatomicalRegion({ filenames: ["biceps_femoris.nii.gz"], fallbackBodyPart: "leg" }), "thigh");
+  // Non-anatomical substrings must not trigger false matches on guarded short words
   assert.equal(inferAnatomicalRegion({ filenames: ["warm_phantom.nii.gz"], fallbackBodyPart: "thigh" }), "thigh");
   assert.equal(inferAnatomicalRegion({ filenames: ["legacy_scan.nii.gz"], fallbackBodyPart: "arm" }), "arm");
+  assert.equal(inferAnatomicalRegion({ filenames: ["chip_phantom.nii.gz"], fallbackBodyPart: "arm" }), "arm");
 
   const thighStudy = classifyStudy([{ name: "subject_thigh_fse.nii.gz", volume: fseVol }]);
   assert.equal(thighStudy.bodyPart, "thigh");

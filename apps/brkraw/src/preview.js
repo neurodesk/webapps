@@ -91,6 +91,7 @@ export function createPreviewController({
 }) {
   let generation = 0;
   let inFlight = false;
+  let activeToken = 0;
   let pending = null;
   let activeAbort = null;
 
@@ -140,6 +141,7 @@ export function createPreviewController({
           resolve({ status: "stale" });
         } else {
           const { controller: ac, cleanup: cleanupAbort } = createLinkedAbort(params.signal);
+          activeToken = token;
           activeAbort = ac;
           try {
             if (ac.signal.aborted) {
@@ -185,6 +187,7 @@ export function createPreviewController({
           } finally {
             cleanupAbort();
             if (activeAbort === ac) activeAbort = null;
+            if (activeToken === token) activeToken = 0;
           }
         }
         if (pending) {
@@ -194,6 +197,7 @@ export function createPreviewController({
       }
     } finally {
       activeAbort = null;
+      activeToken = 0;
       inFlight = false;
     }
   }
@@ -230,6 +234,12 @@ export function createPreviewController({
     cancelPending,
     get generation() {
       return generation;
+    },
+    get active() {
+      return (
+        pending !== null ||
+        (inFlight && activeToken === generation && !activeAbort?.signal.aborted)
+      );
     },
   };
 }

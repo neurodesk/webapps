@@ -101,6 +101,12 @@ export function snapshotStainLayers(
 export interface AtomicStainLayerSwitchOptions<TResult> {
   currentLayers: readonly StainLayer[]
   currentActiveLayerId: string | null
+  /**
+   * Optional committed snapshot to roll back to instead of snapshotting `currentLayers`.
+   * Pass this when a nested switch interrupts an uncommitted load or in-flight rollback so
+   * a failure still restores the last committed scene rather than transient state.
+   */
+  rollbackSnapshot?: StainLayerSnapshot | null
   next: {
     name: string
     source: StainLayerSource
@@ -115,23 +121,31 @@ export interface AtomicStainLayerSwitchOptions<TResult> {
   ) => void
   disposeVolumes: () => Promise<void>
   loadReplacement: (layer: StainLayer) => Promise<TResult>
+  /** Runs only after `loadReplacement` succeeds and `assertCurrent()` still holds. */
+  onCommitted?: (layer: StainLayer, result: TResult) => void
   isSupersededByNewScene: () => boolean
   restorePrevious: (snapshot: StainLayerSnapshot) => Promise<void>
 }
 
 /**
  * Atomically switches stain layers to a replacement dataset: detaches prior descriptors before
- * disposing runtimes so cancelled disposal never leaves dangling references, and restores the
- * previous snapshot on failure or cancellation unless a newer scene has taken ownership.
+ * disposing runtimes so cancelled disposal never leaves dangling references, runs `onCommitted`
+ * only after replacement succeeds, and restores the previous snapshot on failure or cancellation
+ * unless a newer scene load has taken ownership.
  */
 export async function switchStainLayersAtomically<TResult>(
   options: AtomicStainLayerSwitchOptions<TResult>,
 ): Promise<{ layer: StainLayer; result: TResult }> {
   options.assertCurrent()
-  const previous = snapshotStainLayers(
-    options.currentLayers,
-    options.currentActiveLayerId,
-  )
+  const previous = options.rollbackSnapshot
+    ? snapshotStainLayers(
+        options.rollbackSnapshot.layers,
+        options.rollbackSnapshot.activeLayerId,
+      )
+    : snapshotStainLayers(
+        options.currentLayers,
+        options.currentActiveLayerId,
+      )
   const replaced = replaceStainLayers(options.next)
 
   if (options.prepare) {
@@ -145,15 +159,18 @@ export async function switchStainLayersAtomically<TResult>(
     options.assertCurrent()
     const result = await options.loadReplacement(replaced.layer)
     options.assertCurrent()
+    options.onCommitted?.(replaced.layer, result)
     return { layer: replaced.layer, result }
   } catch (error) {
     if (!options.isSupersededByNewScene()) {
       try {
         await options.disposeVolumes()
-        options.applyLayers(previous.layers, previous.activeLayerId, {
-          restoring: true,
-        })
-        await options.restorePrevious(previous)
+        if (!options.isSupersededByNewScene()) {
+          options.applyLayers(previous.layers, previous.activeLayerId, {
+            restoring: true,
+          })
+          await options.restorePrevious(previous)
+        }
       } catch {
         // Best-effort rollback must not mask the original failure or cancellation.
       }

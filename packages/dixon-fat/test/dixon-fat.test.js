@@ -8,6 +8,7 @@ import {
   parseEchoTimesMs,
   resolveOffResonanceBound,
   resolvePhaseScaling,
+  summarizePeriodicDistribution,
   validateImagingFrequencyMHz,
 } from '../src/index.js';
 
@@ -948,4 +949,135 @@ test('Exact-Nyquist maxOffResonanceHz request keeps periodic ICM wrapping active
     if (err > maxFfErr) maxFfErr = err;
   }
   assert.ok(maxFfErr < 0.05, `200..300 Hz ramp max |dFF| = ${maxFfErr.toFixed(4)}%`);
+});
+
+test('Slightly non-uniform echo spacing disables periodic wrapping and recovers exact 240 Hz / 92% FF', () => {
+  const slightlyNonUniform = '1, 3.25, 5.502, 7.754, 10.006, 12.258'; // 0.09% step difference (2.25 vs 2.252 ms)
+  const timing = parseEchoTimesMs(slightlyNonUniform);
+  assert.equal(timing.isUniform, false, '0.09% non-uniform echo spacing must not be marked uniform');
+
+  const bound = resolveOffResonanceBound(300, timing);
+  assert.equal(bound.clamped, false);
+  assert.equal(bound.periodic, false);
+  assert.equal(bound.effectiveHz, 300);
+
+  // Genuinely uniform clinical schedules remain strictly uniform and periodic
+  for (const uniformStr of ['2.38, 4.36, 6.34, 8.32, 10.30, 12.28', '1, 3, 5, 7, 9, 11']) {
+    const uTiming = parseEchoTimesMs(uniformStr);
+    assert.equal(uTiming.isUniform, true, `${uniformStr} must remain uniform`);
+    assert.equal(resolveOffResonanceBound(300, uTiming).periodic, true);
+  }
+
+  // Noiseless 240 Hz, 92% FF voxel must recover exact 240 Hz and 92% FF (not wrapped -204.13 Hz / 92.26%)
+  const f0 = 123.251256;
+  const voxels = [{ w: 80, f: 920, r2: 40, psi: 240, phi0: 0.4 }];
+  const { mag, phase } = synthComplexGrid(voxels, timing.teSec, f0, 'ismrm-6peak', 1);
+  const res = analyzeDixonFat({
+    mode: 'multi-echo-complex',
+    primaryData: mag,
+    secondaryData: phase,
+    dims: [1, 1, 1],
+    expectedFrames: 6,
+    echoTimesMs: slightlyNonUniform,
+    imagingFrequencyMHz: f0,
+    phaseSign: '+1',
+    phaseUnits: 'radians',
+    maxOffResonanceHz: 300,
+    spatialSmoothness: 0,
+    maskThresholdPct: 0,
+  });
+
+  assert.equal(res.diagnostics.validVoxels, 1);
+  assert.equal(res.diagnostics.periodicOffResonanceWrap, false);
+  assert.equal(res.diagnostics.offResonanceClamped, false);
+  assert.ok(
+    Math.abs(res.maps.fatFractionMap[0] - 92.0) < 0.05,
+    `expected 92.0% FF, got ${res.maps.fatFractionMap[0].toFixed(4)}%`,
+  );
+  assert.ok(
+    Math.abs(res.maps.offResonanceMap[0] - 240.0) < 0.1,
+    `expected 240.0 Hz, got ${res.maps.offResonanceMap[0].toFixed(4)} Hz`,
+  );
+});
+
+test('Periodic off-resonance summary statistics use circular wrapping around the Nyquist seam', () => {
+  // Direct circular summary on identical Nyquist-seam values [-250, +250] modulo 500 Hz
+  const seam = summarizePeriodicDistribution([-250, 250], 500);
+  assert.equal(seam.count, 2);
+  assert.ok(Math.abs(Math.abs(seam.median) - 250) < 1e-9, `expected ±250 Hz median, got ${seam.median}`);
+  assert.ok(Math.abs(Math.abs(seam.mean) - 250) < 1e-9, `expected ±250 Hz mean, got ${seam.mean}`);
+  assert.ok(seam.iqr < 1e-9, `expected 0 Hz IQR, got ${seam.iqr}`);
+  assert.ok(seam.sd < 1e-6, `expected 0 Hz SD, got ${seam.sd}`);
+
+  // Unimodal cluster far from the wrap seam matches linear statistics seamlessly
+  const interior = summarizePeriodicDistribution([10, 13, 16, 19], 500);
+  assert.ok(Math.abs(interior.median - 14.5) < 1e-9);
+  assert.ok(Math.abs(interior.mean - 14.5) < 1e-3);
+  assert.ok(Math.abs(interior.iqr - 4.5) < 1e-9);
+  assert.ok(Math.abs(interior.sd - Math.sqrt(15)) < 1e-9);
+
+  // End-to-end analyzeDixonFat on two noiseless 250 Hz voxels (periodic alias period = 500 Hz)
+  const teStr = '1, 3, 5, 7, 9, 11';
+  const timing = parseEchoTimesMs(teStr);
+  const f0 = 123.251256;
+  const voxels = [
+    { w: 800, f: 200, r2: 40, psi: 250, phi0: 0.3 },
+    { w: 800, f: 200, r2: 40, psi: -250, phi0: 0.3 },
+  ];
+  const { mag, phase } = synthComplexGrid(voxels, timing.teSec, f0, 'ismrm-6peak', 1);
+  const res = analyzeDixonFat({
+    mode: 'multi-echo-complex',
+    primaryData: mag,
+    secondaryData: phase,
+    dims: [2, 1, 1],
+    expectedFrames: 6,
+    labels: new Uint8Array([1, 1]),
+    echoTimesMs: teStr,
+    imagingFrequencyMHz: f0,
+    phaseSign: '+1',
+    phaseUnits: 'radians',
+    maxOffResonanceHz: 300,
+    spatialSmoothness: 0,
+    maskThresholdPct: 0,
+  });
+
+  assert.equal(res.diagnostics.periodicOffResonanceWrap, true);
+  assert.equal(res.diagnostics.validVoxels, 2);
+  for (const summary of [res.wholeSummary.offResonanceHz, res.roiSummaries[0].offResonanceHz]) {
+    assert.ok(
+      Math.abs(Math.abs(summary.median) - 250) < 0.05,
+      `expected circular median ≈ ±250 Hz, got ${summary.median}`,
+    );
+    assert.ok(summary.sd < 1e-4, `expected circular SD < 1e-4 Hz, got ${summary.sd}`);
+    assert.ok(summary.iqr < 1e-4, `expected circular IQR < 1e-4 Hz, got ${summary.iqr}`);
+  }
+
+  // Also verify seam-straddling [+249.5, -249.5] Hz (true separation = 1.0 Hz, not 499 Hz!)
+  const straddle = synthComplexGrid(
+    [
+      { w: 800, f: 200, r2: 40, psi: 249.5, phi0: 0.3 },
+      { w: 800, f: 200, r2: 40, psi: -249.5, phi0: 0.3 },
+    ],
+    timing.teSec,
+    f0,
+    'ismrm-6peak',
+    1,
+  );
+  const straddleRes = analyzeDixonFat({
+    mode: 'multi-echo-complex',
+    primaryData: straddle.mag,
+    secondaryData: straddle.phase,
+    dims: [2, 1, 1],
+    expectedFrames: 6,
+    echoTimesMs: teStr,
+    imagingFrequencyMHz: f0,
+    phaseSign: '+1',
+    phaseUnits: 'radians',
+    maxOffResonanceHz: 300,
+    spatialSmoothness: 0,
+    maskThresholdPct: 0,
+  });
+  const sB0 = straddleRes.wholeSummary.offResonanceHz;
+  assert.ok(Math.abs(Math.abs(sB0.median) - 250) < 0.1, `straddle circular median=${sB0.median}`);
+  assert.ok(Math.abs(sB0.sd - Math.SQRT1_2) < 0.1, `straddle circular SD=${sB0.sd} vs ${Math.SQRT1_2}`);
 });
