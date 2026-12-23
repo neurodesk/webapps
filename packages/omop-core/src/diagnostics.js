@@ -236,44 +236,32 @@ function summarizeImportedDiagnostics(tables, minCellCount) {
       if (isImportedSuppressed(item.nCases, minCellCount)) irSupSet.add(idx);
     });
 
-    // Apply complementary suppression across all additive margins (calendar year, age group, gender, and joint age×sex)
-    // whenever a corresponding parent total row is present, so `parent - visibleChildren` cannot pin a hidden count.
+    // Apply complementary suppression across ALL 7 non-empty additive margins of (age_group, gender, calendar_year):
+    // 1-way (age, gen, yr), 2-way (age×gen, age×yr, gen×yr), and 3-way (age×gen×yr) whenever a corresponding
+    // parent total row is present, so `parent - visibleChildren` can never reconstruct a suppressed stratum.
     if (minCellCount > 0 && irSupSet.size > 0) {
-      for (let pass = 0; pass < 3; pass += 1) {
+      for (let pass = 0; pass < 4; pass += 1) {
         const before = irSupSet.size;
-        const byYearParent = new Map();
-        const byAgeParent = new Map();
-        const byGenParent = new Map();
-        const byAgeGenParent = new Map();
-        parsedIr.forEach((it, idx) => {
-          const yk = `${it.cidVal}\t${it.ageKey}\t${it.genKey}`;
-          if (!byYearParent.has(yk)) byYearParent.set(yk, { parents: [], children: [] });
-          (it.hasYear ? byYearParent.get(yk).children : byYearParent.get(yk).parents).push(idx);
-
-          const ak = `${it.cidVal}\t${it.genKey}\t${it.yrKey}`;
-          if (!byAgeParent.has(ak)) byAgeParent.set(ak, { parents: [], children: [] });
-          (it.hasAge ? byAgeParent.get(ak).children : byAgeParent.get(ak).parents).push(idx);
-
-          const gk = `${it.cidVal}\t${it.ageKey}\t${it.yrKey}`;
-          if (!byGenParent.has(gk)) byGenParent.set(gk, { parents: [], children: [] });
-          (it.hasGen ? byGenParent.get(gk).children : byGenParent.get(gk).parents).push(idx);
-
-          const agk = `${it.cidVal}\t${it.yrKey}`;
-          if (!byAgeGenParent.has(agk)) byAgeGenParent.set(agk, { parents: [], children: [] });
-          if (!it.hasAge && !it.hasGen) byAgeGenParent.get(agk).parents.push(idx);
-          else if (it.hasAge && it.hasGen) byAgeGenParent.get(agk).children.push(idx);
-        });
-        for (const grp of byYearParent.values()) {
-          applyImportedComplementarySuppression(parsedIr, grp.parents, grp.children, irSupSet, minCellCount);
-        }
-        for (const grp of byAgeParent.values()) {
-          applyImportedComplementarySuppression(parsedIr, grp.parents, grp.children, irSupSet, minCellCount);
-        }
-        for (const grp of byGenParent.values()) {
-          applyImportedComplementarySuppression(parsedIr, grp.parents, grp.children, irSupSet, minCellCount);
-        }
-        for (const grp of byAgeGenParent.values()) {
-          applyImportedComplementarySuppression(parsedIr, grp.parents, grp.children, irSupSet, minCellCount);
+        for (let mask = 1; mask <= 7; mask += 1) {
+          const splitAge = (mask & 1) !== 0;
+          const splitGen = (mask & 2) !== 0;
+          const splitYr = (mask & 4) !== 0;
+          const groups = new Map();
+          parsedIr.forEach((it, idx) => {
+            const key = `${it.cidVal}\t${splitAge ? '*' : it.ageKey}\t${splitGen ? '*' : it.genKey}\t${splitYr ? '*' : it.yrKey}`;
+            let grp = groups.get(key);
+            if (!grp) {
+              grp = { parents: [], children: [] };
+              groups.set(key, grp);
+            }
+            const isParent = (!splitAge || !it.hasAge) && (!splitGen || !it.hasGen) && (!splitYr || !it.hasYear);
+            const isChild = (!splitAge || it.hasAge) && (!splitGen || it.hasGen) && (!splitYr || it.hasYear);
+            if (isParent) grp.parents.push(idx);
+            else if (isChild) grp.children.push(idx);
+          });
+          for (const grp of groups.values()) {
+            applyImportedComplementarySuppression(parsedIr, grp.parents, grp.children, irSupSet, minCellCount);
+          }
         }
         if (irSupSet.size === before) break;
       }

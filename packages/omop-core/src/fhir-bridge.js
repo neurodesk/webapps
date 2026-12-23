@@ -862,18 +862,48 @@ export function runFhirToOmopBridge(bundle, params = {}) {
   const omopZipBytes = zipSync(omopFiles, { level: 6 });
 
   // Build aggregate coverage audit table with coupled complementary small-cell suppression.
-  // Also guard 1-to-many mapping expansion: whenever outputRows > inputCount and either the extra-row
-  // delta is small (< minCellCount) or the row's mapped/unmapped count is suppressed, suppress the row's
-  // input/output counts (and totals) so `omop_rows_emitted - fhir_resources` never leaks a suppressed mapped count.
+  // Guard BOTH 1-to-many expansion AND row loss (`|outputRows - inputCount| > 0`) whenever the delta is
+  // small (< minCellCount) or mapping coverage is suppressed, so `omop_rows_emitted - fhir_resources`
+  // never leaks a suppressed mapped/dropped resource count.
+  const domainsForResourceType = rType => {
+    if (rType === 'Condition') return ['Condition'];
+    if (rType === 'MedicationRequest' || rType === 'MedicationStatement') return ['Drug'];
+    if (rType === 'Procedure') return ['Procedure'];
+    if (rType === 'Observation') return ['Measurement', 'Observation'];
+    return [];
+  };
+
+  // Precompute per-domain unmapped worklist partitions so small unmapped codes in one domain NEVER
+  // borrow companions from another domain (e.g., Condition [9, 1] + Procedure [5] -> Condition 9 must be
+  // absorbed so `10 - 9 = 1` cannot be recovered from Condition's published resource total & 0% coverage!).
+  const unmappedList = [...unmappedCodes.values()].sort((a, b) => b.count - a.count);
+  const unmappedSlice = unmappedList.slice(0, 500);
+  const unmappedByDomain = new Map();
+  unmappedSlice.forEach((u, idx) => {
+    if (!unmappedByDomain.has(u.domain)) unmappedByDomain.set(u.domain, []);
+    unmappedByDomain.get(u.domain).push(idx);
+  });
+  const domainUnmappedTotalUnsafe = new Set();
+  for (const [domain, idxs] of unmappedByDomain.entries()) {
+    const part = suppressPartition(idxs.map(i => unmappedSlice[i].count), minCellCount);
+    if (part.suppressTotal) domainUnmappedTotalUnsafe.add(domain);
+  }
+
   const statList = [...resourceStats.values()].sort((a, b) => b.inputCount - a.inputCount);
   const rowMapSup = statList.map(st => (
     isSuppressedCount(st.mappedStandard, minCellCount)
     || isSuppressedCount(st.inputCount - st.mappedStandard, minCellCount)
+    || domainsForResourceType(st.rType).some(d => domainUnmappedTotalUnsafe.has(d))
   ));
   const forcedRowIdx = new Set();
   statList.forEach((st, idx) => {
-    const extraEmitted = Math.max(0, st.outputRows - st.inputCount);
-    if (extraEmitted > 0 && (isSuppressedCount(extraEmitted, minCellCount) || rowMapSup[idx])) {
+    const rowDelta = Math.abs(st.outputRows - st.inputCount);
+    const hasUnsafeZeroMappedWorklist = st.mappedStandard === 0
+      && domainsForResourceType(st.rType).some(d => domainUnmappedTotalUnsafe.has(d));
+    if (
+      (rowDelta > 0 && (isSuppressedCount(rowDelta, minCellCount) || rowMapSup[idx]))
+      || hasUnsafeZeroMappedWorklist
+    ) {
       forcedRowIdx.add(idx);
     }
   });
@@ -900,30 +930,25 @@ export function runFhirToOmopBridge(bundle, params = {}) {
   });
 
   // Suppress unmapped worklist entries for any domain whose resource row OR mapping coverage is suppressed,
-  // preventing `fhir_resources - unmapped_frequency` from recovering a suppressed mapped count!
+  // AND enforce complementary suppression independently within each domain!
   const suppressedDomains = new Set();
   statList.forEach((st, idx) => {
     if (!supIdx.has(idx) && !rowMapSup[idx]) return;
-    if (st.rType === 'Condition') suppressedDomains.add('Condition');
-    else if (st.rType === 'MedicationRequest' || st.rType === 'MedicationStatement') suppressedDomains.add('Drug');
-    else if (st.rType === 'Procedure') suppressedDomains.add('Procedure');
-    else if (st.rType === 'Observation') {
-      suppressedDomains.add('Measurement');
-      suppressedDomains.add('Observation');
-    }
+    for (const d of domainsForResourceType(st.rType)) suppressedDomains.add(d);
   });
 
-  // Unmapped FHIR code worklist CSV (spreadsheet-safe, honoring includeSourceValues & complementary suppression)
-  const unmappedList = [...unmappedCodes.values()].sort((a, b) => b.count - a.count);
-  const unmappedSlice = unmappedList.slice(0, 500);
-  const forcedUnmappedIdx = new Set();
-  unmappedSlice.forEach((u, idx) => {
-    if (suppressedDomains.has(u.domain)) forcedUnmappedIdx.add(idx);
-  });
-  const unmappedPart = suppressPartition(unmappedSlice.map(u => u.count), minCellCount, forcedUnmappedIdx);
+  const unmappedSupSet = new Set();
+  for (const [domain, idxs] of unmappedByDomain.entries()) {
+    if (suppressedDomains.has(domain)) {
+      for (const i of idxs) unmappedSupSet.add(i);
+      continue;
+    }
+    const part = suppressPartition(idxs.map(i => unmappedSlice[i].count), minCellCount);
+    for (const localIdx of part.supIdx) unmappedSupSet.add(idxs[localIdx]);
+  }
   const unmappedHeaders = ['domain', 'code_system', 'source_code', 'display_name', 'frequency'];
   const unmappedRows = unmappedSlice.map((u, idx) => {
-    const rare = unmappedPart.supIdx.has(idx);
+    const rare = unmappedSupSet.has(idx);
     return [
       u.domain,
       u.system,

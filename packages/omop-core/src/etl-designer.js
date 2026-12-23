@@ -295,11 +295,11 @@ function parseCustomOverrides(rawJson) {
 
 const NON_PATIENT_LOOKUP_RE = /^(?:payers?|organizations?|hospitals?|clinics?|care_sites?|care_site|providers?|clinicians?|physicians?|practitioners?|provider|locations?|addresses?|location|cdm_source|metadata|vocabulary|domain|concept|concept_class|concept_relationship|relationship|concept_synonym|concept_ancestor|source_to_concept_map|drug_strength|pack_content|concept_metadata|concept_relationship_metadata|d_items|d_labitems|d_icd_diagnoses|d_icd_procedures|d_hcpcs)$/i;
 
-const PATIENT_KEY_COL_RE = /^(?:patient|patient_?id|pat_?id|subject_?id|person_?id|mrn|medical_record_num(?:ber)?|patient_num|hadm_id|admission_?id|encounter_?id|visit_?id|visit_occurrence_id|visit_detail_id|stay_?id|case_?id|member_?id|member_num|beneficiary_?id|enrollee_?id|person_source_value|subject_source_value|patient_source_value|ssn|national_id)$/i;
+const PATIENT_KEY_COL_NORM_RE = /^(?:patient|patientid|patid|subjectid|personid|mrn|medicalrecordnum(?:ber)?|patientnum|hadmid|admissionid|encounterid|visitid|visitoccurrenceid|visitdetailid|stayid|caseid|memberid|membernum|beneficiaryid|enrolleeid|personsourcevalue|subjectsourcevalue|patientsourcevalue|ssn|nationalid)$/;
 
 function isPatientLevelTable(src) {
   const name = String(src.sourceTable ?? '').trim().toLowerCase();
-  const hasPatientKey = (src.cols ?? []).some(c => PATIENT_KEY_COL_RE.test(c.name));
+  const hasPatientKey = (src.cols ?? []).some(c => PATIENT_KEY_COL_NORM_RE.test(String(c.name ?? '').replace(/[^a-z0-9]/gi, '').toLowerCase()));
   if (hasPatientKey) return true;
   if (/^(?:patients?|person|demographics?|subjects?)$/i.test(name)) return true;
   if (NON_PATIENT_LOOKUP_RE.test(name)) return false;

@@ -594,6 +594,49 @@ export function runOncologyEpisodes(bundle, params = {}) {
   }
   const supIdx = epPart.supIdx;
   const allRowsSuppressed = supIdx.size > 0 && supIdx.size === partCounts.length;
+
+  // Complementary suppression across per-line TTNT progression counts (ttnts.length):
+  // prevents e.g. 1L regimens [10, 10] with [5, 1] progressing to 2L (6 total) from publishing a
+  // visible median TTNT (>=5) beside [suppressed] (>=1), which would pin 5 and 1 exactly!
+  // Include tail regimens (Other regimens, whose TTNT column is always hidden as '—') in the line's
+  // hidden pool so top-30 truncation doesn't falsely flag safe multi-regimen transitions to 2L/3L+.
+  const ttntSupIdx = new Set(supIdx);
+  if (minCellCount > 0) {
+    const byLineAll = new Map();
+    topGroups.forEach((g, idx) => {
+      if (!byLineAll.has(g.lineLabel)) byLineAll.set(g.lineLabel, []);
+      byLineAll.get(g.lineLabel).push(idx);
+    });
+    const tailTtntByLine = new Map();
+    for (const g of allGroups.slice(30)) {
+      if (g.ttnts.length > 0) {
+        tailTtntByLine.set(g.lineLabel, (tailTtntByLine.get(g.lineLabel) ?? 0) + g.ttnts.length);
+      }
+    }
+    for (const [line, idxs] of byLineAll.entries()) {
+      const forcedInLine = new Set();
+      const ttntCounts = idxs.map((idx, localIdx) => {
+        if (supIdx.has(idx)) forcedInLine.add(localIdx);
+        return topGroups[idx].ttnts.length;
+      });
+      const tailTtnt = tailTtntByLine.get(line) ?? 0;
+      if (tailTtnt > 0) {
+        // Tail TTNT is always withheld in the table ('—'), so when another regimen in this line is
+        // hidden it already participates in the hidden complementary pool.
+        const anySmallVisible = ttntCounts.some((c, i) => !forcedInLine.has(i) && isSuppressedCount(c, minCellCount));
+        if (anySmallVisible || forcedInLine.size > 0) forcedInLine.add(ttntCounts.length);
+        ttntCounts.push(tailTtnt);
+      }
+      const ttntPart = suppressPartition(ttntCounts, minCellCount, forcedInLine);
+      for (const localIdx of ttntPart.supIdx) {
+        if (localIdx < idxs.length) ttntSupIdx.add(idxs[localIdx]);
+      }
+      // Only 1L -> 2L and 2L -> 3L+ have a published next-line count in Line Distribution; 3L+ has no 4L total.
+      if (ttntPart.suppressTotal && (line === '1L' || line === '2L')) {
+        lineNeedsSuppression.add(line === '1L' ? '2L' : '3L+');
+      }
+    }
+  }
   const firstLineUnsafe = lineNeedsSuppression.has('1L');
 
   // Protect per-line partition (masking lines whose regimens were fully hidden or lacked complementary slack)
@@ -618,7 +661,7 @@ export function runOncologyEpisodes(bundle, params = {}) {
     const durSorted = [...g.durations].sort((a, b) => a - b);
     const cycSorted = [...g.cycles].sort((a, b) => a - b);
     const ttntSorted = [...g.ttnts].sort((a, b) => a - b);
-    const ttntSup = sup || anyLineHidden || isSuppressedCount(g.ttnts.length, minCellCount);
+    const ttntSup = sup || anyLineHidden || ttntSupIdx.has(idx) || isSuppressedCount(g.ttnts.length, minCellCount);
     return [
       g.lineLabel,
       sup ? '[suppressed regimen]' : g.regimenLabel,

@@ -74,24 +74,37 @@ const CLINICAL_ALLCAPS_WORDS = new Set([
   'PICC', 'PEG', 'NGT', 'ET', 'CPAP', 'BIPAP', 'OD', 'OS', 'OU', 'MD', 'DO', 'RN', 'NP', 'PA', 'DOB', 'MRN', 'SSN', 'NOTE',
 ]);
 
-// Clinical verbs, headings, and prose starters that must NOT be consumed as trailing name tokens
-// when capitalized after a person's name (e.g. "John Smith Denies chest pain", "John Smith Chest X-ray").
+// Genuine EHR section headings and clinical action verbs that must NOT be treated as person names
+// even right after a label or honorific (kept separate from surname-compatible words like "Head", "Day", "May", "Flint").
+const CLINICAL_HEADING_WORDS = new Set([
+  'age', 'allergies', 'allergy', 'assessment', 'chief', 'clinical', 'complaint', 'complaints', 'course',
+  'date', 'diagnosis', 'diagnoses', 'discharge', 'dob', 'eval', 'evaluation', 'exam', 'examination',
+  'family', 'findings', 'history', 'hospital', 'hpi', 'imaging', 'impression', 'labs', 'laboratory',
+  'medical', 'medication', 'medications', 'meds', 'mrn', 'note', 'notes', 'objective', 'past',
+  'physical', 'plan', 'pmh', 'present', 'problem', 'problems', 'procedure', 'procedures', 'progress',
+  'radiology', 'reason', 'review', 'ros', 'sex', 'social', 'status', 'subjective', 'summary',
+  'surgical', 'symptom', 'symptoms', 'vitals',
+]);
+
+const CLINICAL_VERB_OR_HEADING_STOP_WORDS = new Set([
+  ...CLINICAL_HEADING_WORDS,
+  'admitted', 'arrived', 'began', 'complains', 'denied', 'denies', 'diagnosed', 'discharged',
+  'discussed', 'endorsed', 'endorses', 'evaluated', 'examined', 'followed', 'had', 'has', 'have',
+  'is', 'no', 'none', 'normal', 'noted', 'ordered', 'please', 'prescribed', 'presented', 'presenting',
+  'presents', 'received', 'recommended', 'referred', 'reported', 'reports', 'reviewed', 'scheduled',
+  'see', 'seen', 'signed', 'stable', 'started', 'stated', 'states', 'underwent', 'was', 'were',
+]);
+
+// Clinical verbs, headings, and prose starters that must NOT be consumed as optional 3rd+ trailing name tokens
+// when capitalized after a person's full name (e.g. "John Smith Denies chest pain", "John Smith Chest X-ray").
 const CLINICAL_TRAILING_STOP_WORDS = new Set([
   ...NON_SURNAME_WORDS,
-  'admitted', 'allergies', 'allergy', 'arrived', 'assessment', 'baseline', 'began', 'bilateral',
-  'cardiac', 'chest', 'chief', 'clinical', 'complaint', 'complaints', 'course', 'current', 'date',
-  'denies', 'denied', 'diagnosis', 'diagnoses', 'discharge', 'discharged', 'dob', 'endorsed',
-  'endorses', 'eval', 'evaluation', 'exam', 'examination', 'family', 'fever', 'findings', 'follow',
-  'followup', 'general', 'head', 'heart', 'history', 'hpi', 'imaging', 'impression', 'index',
-  'initial', 'labs', 'laboratory', 'left', 'lung', 'lungs', 'medical', 'medication', 'medications',
-  'meds', 'mrn', 'neck', 'neuro', 'neurologic', 'normal', 'note', 'notes', 'objective', 'past',
-  'physical', 'plan', 'pmh', 'present', 'presented', 'presenting', 'presents', 'prior', 'problem',
-  'problems', 'procedure', 'procedures', 'progress', 'pulmonary', 'radiology', 'reason', 'received',
-  'recent', 'referred', 'regular', 'renal', 'report', 'reported', 'reports', 'respiratory', 'review',
-  'reviewed', 'right', 'ros', 'scheduled', 'score', 'scale', 'screening', 'signed', 'skin', 'social',
-  'started', 'stated', 'states', 'subjective', 'summary', 'surgical', 'symptom', 'symptoms',
-  'testing', 'tests', 'therapy', 'today', 'treatment', 'underwent', 'vital', 'vitals', 'x-ray',
-  'xray', 'yesterday',
+  ...CLINICAL_VERB_OR_HEADING_STOP_WORDS,
+  'baseline', 'bilateral', 'cardiac', 'chest', 'current', 'fever', 'follow', 'followup', 'general',
+  'head', 'heart', 'index', 'initial', 'left', 'lung', 'lungs', 'neck', 'neuro', 'neurologic',
+  'prior', 'pulmonary', 'recent', 'regular', 'renal', 'report', 'respiratory', 'right', 'score',
+  'scale', 'screening', 'skin', 'testing', 'tests', 'therapy', 'today', 'treatment', 'vital',
+  'x-ray', 'xray', 'yesterday',
 ]);
 
 // Disjoint-branch linear-time capitalized name token (>= 2 chars; supports Title-Case, ALL-CAPS,
@@ -216,10 +229,20 @@ const PHI_TEXT_RULES = [
       let out = text;
       let count = 0;
 
+      const isClinicalAcronym = tok => tok === tok.toUpperCase() && CLINICAL_ALLCAPS_WORDS.has(tok);
       const isValidNameTok = tok => {
         const low = tok.toLowerCase();
         if (NON_SURNAME_WORDS.has(low)) return false;
-        if (tok === tok.toUpperCase() && CLINICAL_ALLCAPS_WORDS.has(tok)) return false;
+        if (isClinicalAcronym(tok)) return false;
+        return true;
+      };
+      // Surname position (2nd token after honorific or label): accepts surname-compatible words like
+      // "Head", "Day", "May", "Flint" and ALL-CAPS surnames like "SHARMA", rejecting only clinical verbs/headings/acronyms.
+      const isValidSurnameAfterContext = (tok, nextChar) => {
+        if (isClinicalAcronym(tok)) return false;
+        const low = tok.toLowerCase();
+        if (CLINICAL_VERB_OR_HEADING_STOP_WORDS.has(low)) return false;
+        if (nextChar === ':' && CLINICAL_HEADING_WORDS.has(low)) return false;
         return true;
       };
       const isValidTrailingTok = (tok, firstAllCaps, nextChar) => {
@@ -232,10 +255,12 @@ const PHI_TEXT_RULES = [
       };
       const trailingNameTokRe = new RegExp(`^([ \\t]+)(?:([A-Z]\\.?)[ \\t]+)?(${NAME_TOK_SRC})(?=[ \\t]|$|[,;.)\\]!?:\\r\\n])`);
 
-      // 1. Honorific + name on the SAME line ([ \t]+ only, never crossing newlines).
+      // 1. Honorific + name: allow at most ONE newline between honorific and the first name token
+      // ("Seen by Dr.\nSmith"), while keeping token-to-token gaps horizontal so headings on the next line
+      // ("Dr. Jane Smith\nAssessment: stable") are never consumed.
       // Requires a period for all-caps DR./MR./MRS./MS./PROF. so radiology "MR Brain" / "MS Relapse" are preserved.
       const honorificRe = new RegExp(
-        `\\b(?:(?:Dr|Mr|Mrs|Ms|Miss|Prof)(?:\\.[ \\t]*|[ \\t]+)|(?:DR|MR|MRS|MS|PROF)\\.[ \\t]*)(?:[A-Z]\\.?[ \\t]+){0,2}(${NAME_TOK_SRC})(?=[ \\t]|$|[,;.)\\]!?:\\r\\n])`,
+        `\\b(?:(?:Dr|Mr|Mrs|Ms|Miss|Prof)(?:\\.[ \\t]*(?:\\r?\\n[ \\t]*)?|[ \\t]+)|(?:DR|MR|MRS|MS|PROF)\\.[ \\t]*(?:\\r?\\n[ \\t]*)?)(?:[A-Z]\\.?[ \\t]+){0,2}(${NAME_TOK_SRC})(?=[ \\t]|$|[,;.)\\]!?:\\r\\n])`,
         'g',
       );
       {
@@ -245,7 +270,11 @@ const PHI_TEXT_RULES = [
         while ((m = honorificRe.exec(out)) !== null) {
           const offset = m.index;
           const firstTok = m[1];
-          if (!isValidNameTok(firstTok)) continue;
+          const nextAfterFirst = out[offset + m[0].length] ?? '';
+          // Right after an honorific, surnames like "May", "Flint", "Day", "Head" are valid person names;
+          // reject only clinical acronyms or genuine EHR headings followed by a colon.
+          if (isClinicalAcronym(firstTok)) continue;
+          if (nextAfterFirst === ':' && CLINICAL_HEADING_WORDS.has(firstTok.toLowerCase())) continue;
           const firstAllCaps = firstTok === firstTok.toUpperCase() && firstTok.length >= 2;
           let endPos = offset + m[0].length;
           for (let extra = 0; extra < 2; extra += 1) {
@@ -253,7 +282,10 @@ const PHI_TEXT_RULES = [
             const em = trailingNameTokRe.exec(tail);
             if (!em) break;
             const nextChar = out[endPos + em[0].length] ?? '';
-            if (!isValidTrailingTok(em[3], firstAllCaps, nextChar)) break;
+            const ok = extra === 0
+              ? isValidSurnameAfterContext(em[3], nextChar)
+              : isValidTrailingTok(em[3], firstAllCaps, nextChar);
+            if (!ok) break;
             endPos += em[0].length;
           }
           chunks.push(out.slice(cursor, offset), '[REDACTED_NAME]');
@@ -267,12 +299,11 @@ const PHI_TEXT_RULES = [
         }
       }
 
-      // 2. Context-labeled person name on the SAME line (supports BOTH "Last, First [M.]" and "First [M.] Last [Last2]").
-      // Match label prefix case-insensitively, then parse capitalized name tokens case-SENSITIVELY so lowercase prose
-      // ("Patient: Priya Sharma was admitted", "Attending: Wei Zhang reviewed") never causes a false rejection and
-      // newlines ("Patient: Jane Doe\nDiagnosis:") never eat the next clinical heading.
-      const labelPrefixRe = /\b(?:Patient(?:[ \t]+Name)?|Pt\.?[ \t]+Name|Pt|Name|Signed[ \t]+by|Dictated[ \t]+by|Attending|PCP|Provider|Clinician|Contact|Spouse|Daughter|Son|Mother|Father|Emergency[ \t]+Contact|Discharge[ \t]+summary)[ \t]*[:–-][ \t]*/gi;
-      const commaNameRe = new RegExp(`^(${NAME_TOK_SRC}),[ \\t]+(${NAME_TOK_SRC})(?:[ \\t]+([A-Z]\\.?|${NAME_TOK_SRC}))?(?=[ \\t]|$|[,;.)\\]!?:\\r\\n])`);
+      // 2. Context-labeled person name (supports "Last,First [M.]", "Last, First [M.]", and "First [M.] Last [Last2]").
+      // Allows at most ONE newline between the label colon/dash and the first name token ("Patient Name:\nPriya Sharma\nDOB:"),
+      // while keeping token-to-token gaps horizontal so headings on the next line ("Patient: Jane Doe\nDiagnosis:") stay intact.
+      const labelPrefixRe = /\b(?:Patient(?:[ \t]+Name)?|Pt\.?[ \t]+Name|Pt|Name|Signed[ \t]+by|Dictated[ \t]+by|Attending|PCP|Provider|Clinician|Contact|Spouse|Daughter|Son|Mother|Father|Emergency[ \t]+Contact|Discharge[ \t]+summary)[ \t]*[:–-][ \t]*(?:\r?\n[ \t]*)?/gi;
+      const commaNameRe = new RegExp(`^(${NAME_TOK_SRC}),[ \\t]*(${NAME_TOK_SRC})(?:[ \\t]+([A-Z]\\.?|${NAME_TOK_SRC}))?(?=[ \\t]|$|[,;.)\\]!?:\\r\\n])`);
       const spaceNameRe = new RegExp(`^(${NAME_TOK_SRC})(?:[ \\t]+([A-Z]\\.?))?[ \\t]+(${NAME_TOK_SRC})(?=[ \\t]|$|[,;.)\\]!?:\\r\\n])`);
       {
         const chunks = [];
@@ -287,17 +318,17 @@ const PHI_TEXT_RULES = [
             const [, tok1, tok2, tok3] = cm;
             const end2 = cm[0].indexOf(tok2, tok1.length) + tok2.length;
             const nextAfter2 = out[prefixEnd + end2] ?? '';
+            const isHeadingColon = nextAfter2 === ':' && (CLINICAL_HEADING_WORDS.has(tok1.toLowerCase()) || CLINICAL_HEADING_WORDS.has(tok2.toLowerCase()));
             if (
-              isValidNameTok(tok1)
-              && isValidNameTok(tok2)
-              && !CLINICAL_TRAILING_STOP_WORDS.has(tok1.toLowerCase())
-              && nextAfter2 !== ':'
+              isValidSurnameAfterContext(tok1, '')
+              && isValidSurnameAfterContext(tok2, nextAfter2)
+              && !isHeadingColon
             ) {
               if (tok3) {
                 const nextAfter3 = out[prefixEnd + cm[0].length] ?? '';
                 const firstAllCaps = tok1 === tok1.toUpperCase() && tok1.length >= 2;
                 const keep3 = tok3.length <= 2
-                  ? nextAfter3 !== ':'
+                  ? (!isClinicalAcronym(tok3) && nextAfter3 !== ':')
                   : isValidTrailingTok(tok3, firstAllCaps, nextAfter3);
                 matchLen = keep3 ? cm[0].length : end2;
               } else {
@@ -309,12 +340,11 @@ const PHI_TEXT_RULES = [
             if (sm) {
               const [baseFull, tok1, _mid, tok2] = sm;
               const nextAfterBase = out[prefixEnd + baseFull.length] ?? '';
+              const isHeadingColon = nextAfterBase === ':' && (CLINICAL_HEADING_WORDS.has(tok1.toLowerCase()) || CLINICAL_HEADING_WORDS.has(tok2.toLowerCase()));
               if (
-                isValidNameTok(tok1)
-                && isValidNameTok(tok2)
-                && !CLINICAL_TRAILING_STOP_WORDS.has(tok1.toLowerCase())
-                && !CLINICAL_TRAILING_STOP_WORDS.has(tok2.toLowerCase())
-                && nextAfterBase !== ':'
+                isValidSurnameAfterContext(tok1, '')
+                && isValidSurnameAfterContext(tok2, nextAfterBase)
+                && !isHeadingColon
               ) {
                 matchLen = baseFull.length;
                 const firstAllCaps = tok1 === tok1.toUpperCase() && tok1.length >= 2;
