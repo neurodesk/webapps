@@ -504,6 +504,7 @@ nd-imaging-brand {
 .nd-btn-icon:hover:not(:disabled) { color: var(--nd-color-primary); background: var(--nd-color-surface-elevated); }
 .nd-btn-block { width: 100%; font-size: 0.75rem; gap: var(--nd-space-xs); }
 .nd-btn:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
+a.nd-btn { text-decoration: none; }
 
 /* Inside a section every button is a full-width block, as in QSMbly. */
 .nd-imaging-controls .nd-section-content .nd-btn,
@@ -924,7 +925,8 @@ dialog.nd-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
   .nd-imaging-workspace:has(.nd-viewer-canvas-wrapper > .nd-report-flow) { grid-template-rows: auto auto auto auto; height: auto; overflow: visible; }
   .nd-imaging-workspace:has(.nd-viewer-canvas-wrapper > .nd-report-flow) .nd-imaging-status { position: sticky; bottom: 0; z-index: 10; }
   /* In a short reading view give spare height to the viewer, keeping the header and footer compact. */
-  .nd-imaging-workspace:has(.nd-reading-toolbar[hidden]):has(.nd-viewer-canvas-wrapper > .nd-report-flow) {
+  .nd-imaging-workspace:has(.nd-reading-toolbar[hidden]):has(.nd-viewer-canvas-wrapper > .nd-report-flow),
+  .nd-imaging-workspace:has(.nd-viewer-canvas-wrapper > .nd-report-flow .nd-prose) {
     grid-template-rows: auto auto 1fr auto;
   }
   .nd-viewer-canvas-wrapper:has(> .nd-report-flow) { flex: none; }
@@ -1258,9 +1260,13 @@ body:has(> .nd-presentation-layer) > :not(.nd-presentation-layer) { display: non
 .nd-code-plot { align-self: flex-start; max-width: 100%; height: auto; }
 .nd-ballot-shown > button:disabled { opacity: 1; cursor: default; }
 .nd-metric-row progress { accent-color: var(--nd-color-primary); }
+/* A bar after its whole label, which wraps, instead of after a short key. */
+.nd-metric-labelled { grid-template-columns: minmax(0, 1fr) 30% auto; }
+/* Actions in a table keep their words whole. */
+.nd-prose .nd-data-table .nd-btn { white-space: nowrap; }
 /* A column of full-width links with a note at the far end of each. */
 .nd-link-list { display: grid; gap: var(--nd-space-xs); }
-.nd-link-list > a.nd-btn { justify-content: space-between; min-height: 44px; text-align: left; text-decoration: none; }
+.nd-link-list > a.nd-btn { justify-content: space-between; min-height: 44px; text-align: left; }
 .nd-link-list small { flex: 0 0 auto; color: var(--nd-color-text-muted); }
 .nd-report-presentation .nd-prose { font-size: inherit; }
 .nd-report-presentation :is(.nd-ballot > button, .nd-metric-row, .nd-code-block, .nd-code-output, .nd-data-table) { font-size: clamp(1.1rem, 2.25vw, 2.2rem); }
@@ -1484,6 +1490,8 @@ body:has(> .nd-presentation-layer) > :not(.nd-presentation-layer) { display: non
   height: auto;
   justify-self: center;
 }
+/* A QR code beside working controls rather than projected. */
+.nd-qr-compact .nd-qr-panel img { width: min(100%, 24vh); }
 .nd-qr-code {
   font: bold clamp(1.6rem, 4vw, 3.5rem) var(--nd-font-mono, monospace);
   letter-spacing: 0.05em;
