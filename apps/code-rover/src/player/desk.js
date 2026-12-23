@@ -3,7 +3,7 @@
 import { paceLabels, paceMeter } from '../class-pace.js';
 import { lectureById } from '../lectures/index.js';
 import { validRoomCode } from '../route.js';
-import { createStage, totalsBars } from './blocks.js';
+import { createStage, resultFor, totalsBars } from './blocks.js';
 import { button, el, inline, primary } from './dom.js';
 import { gone } from './gone.js';
 import { joinCard, mirror } from './join-card.js';
@@ -62,9 +62,14 @@ function build({ page, progress, technicalLog }, code, lecture, current, send) {
   // The lecturer's edits last as long as the desk is open.
   const programs = [];
   const channel = mirror(code);
+  // A stopped program settles after the desk has closed, with nothing left to update.
+  let closed = false;
   const post = () => {
+    if (closed) return;
     const { index } = current();
-    channel.postMessage({ index, code: programs[index], result: runner.result(index) });
+    const program = programs[index] ?? lecture.blocks[index].code;
+    const result = resultFor(runner.result(index), program, stage.input(index));
+    channel.postMessage({ index, code: programs[index], result });
   };
   channel.onmessage = ({ data }) => data === 'hello' && post();
 
@@ -72,6 +77,7 @@ function build({ page, progress, technicalLog }, code, lecture, current, send) {
     progress,
     log: technicalLog(),
     changed: () => {
+      if (closed) return;
       stage.show(current().index);
       post();
     },
@@ -233,6 +239,7 @@ function build({ page, progress, technicalLog }, code, lecture, current, send) {
       updates.textContent = 'Waiting for class feedback to reconnect.';
     },
     close() {
+      closed = true;
       document.removeEventListener('keydown', arrows);
       runner.stop();
       channel.close();

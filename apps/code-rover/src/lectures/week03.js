@@ -88,7 +88,7 @@ print(litres_to_m3(2500))`,
       output: '0.5\n2.5',
       tasks: [
         'Add a call that converts 40 litres. It should print 0.04.',
-        'Remove the four spaces before `return` and run it. Read the last line of the message, then put the spaces back.',
+        'Remove the four spaces before `return` and run it. Read the message, then put the spaces back.',
         'Below the first function, define `minutes_to_hours(minutes)`. Check that `minutes_to_hours(90)` gives 1.5.',
       ],
       notes: 'Give the third task the most time, because it is the first function they write from nothing. Walk around and look for a missing colon and for a missing return. The second task gives an IndentationError, which they will meet often.',
@@ -143,7 +143,7 @@ print(remaining(used, start))`,
     {
       type: 'code',
       title: 'Too few arguments',
-      prompt: 'This program should print the power of a motor in watts. Run it and read the last line of the message.',
+      prompt: 'This program should print the power of a motor in watts. Run it and read the message.',
       code: `def power(voltage, current):
     return voltage * current
 
@@ -201,7 +201,7 @@ print(total)`,
         'Add a third panel of 1 m by 6 m to the total. It should print 28.',
         'Inside the function, add `print(\'done\')` on a new line after the `return`. Does it appear? Why not?',
       ],
-      notes: 'Ask what the last line of the message means: both sides of the plus sign are None. The areas on the screen make students think that the function works. In the third task the line never runs, because return ends the function.',
+      notes: 'Ask what the message means: both sides of the plus sign are None. The areas on the screen make students think that the function works. In the third task the line never runs, because return ends the function.',
     },
     {
       type: 'question',
@@ -350,7 +350,7 @@ print(a)`,
     {
       type: 'code',
       title: 'Find the mistake: a name that has gone',
-      prompt: 'The first `print` works and the second one fails. Run the cell and read the last line of the message.',
+      prompt: 'The first `print` works and the second one fails. Run the cell and read the message.',
       code: `def drop(current, resistance):
     voltage = current * resistance
     return voltage
@@ -392,6 +392,7 @@ print(level)`,
         ['Read a local name', 'It uses its own value'],
         ['Read a name that is not local', 'Python looks for a global with that name'],
         ['Assign to a name', 'It creates or changes a local name. The global stays the same'],
+        ['Run `level = level + 1` without a parameter `level`', 'UnboundLocalError: the assignment makes `level` local, and it has no value yet'],
       ],
       text: [
         'Pass values that change as arguments. Read a global only for a constant. Write its name in capitals to show that it should not change.',

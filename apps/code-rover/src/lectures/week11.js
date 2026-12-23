@@ -462,7 +462,7 @@ for step in range(5):
       tasks: [
         'Run 30 steps. What temperature is the motor getting close to?',
         'Start at 5 °C with 5 steps. The motor should warm up to 11.14 °C. Which part of the `rate` line changes sign?',
-        'Start at 80 again. Replace the `for` loop with a `while` loop that stops when the motor is below 40 °C. It should take 11 minutes.',
+        'Start at 80 again. Replace the `for` loop with a `while` loop that stops when the motor is below 40 °C. Count the steps yourself, starting from `step = 0`. It should take 11 minutes.',
       ],
       notes: 'Ask why the drops get smaller: 6.0, then 5.4, then 4.86. The model never goes below room temperature, which is a good sanity check. For the third task they need their own counter, as in Week 4: start step at 0 and add 1 in the loop.',
     },

@@ -72,7 +72,7 @@ const a = {
       table: [
         ['Speed (m/s)', 'Measured (m)', 'Predicted (m)', 'Residual (m)'],
         ['6', '4.9', '4.5', '+0.4'],
-        ['8', '7.8', '8.0', '-0.2'],
+        ['12', '17.8', '18.0', '-0.2'],
       ],
       notes: 'Sketch the model as a curve with one point above it and one below it. Draw the vertical gap from the curve to each point. That gap is the residual. Say the order aloud several times: measured minus predicted.',
     },
@@ -133,9 +133,9 @@ const a = {
       tasks: [
         'Change the 5 to 10. How far does one large residual move the RMSE? It should become about 5.3 mm.',
         'Go back to 5, then multiply every residual by 2. The RMSE should become exactly 6.0.',
-        'Write a function `rmse(measured, predicted)` that returns the RMSE. Test it with measured 10 and 12 and predicted 9 and 13. The answer should be 1.0.',
+        'Write a function `find_rmse(measured, predicted)` that returns the RMSE. Test it with `np.array([10, 12])` and `np.array([9, 13])`. The answer should be 1.0.',
       ],
-      notes: 'The first task shows that squaring gives large errors extra weight, so one bad reading can dominate the result. In the third task the arguments must be arrays, because two lists cannot be subtracted. If students run short of time, write the function together.',
+      notes: 'The first task shows that squaring gives large errors extra weight, so one bad reading can dominate the result. In the third task the arguments must be arrays, because two lists cannot be subtracted. The function has its own name because `rmse` already holds a number in this cell. If students run short of time, write the function together.',
     },
     {
       type: 'question',
@@ -191,7 +191,7 @@ const a = {
       tasks: [
         'Which test fails? Write down the value of `residual.mean()` for that test.',
         'Move `** 2` so that each residual is squared before the mean. Both tests should print 3.0.',
-        'Replace the two `print` lines with two `assert` lines, and add a third test in which every residual is 0. The cell should then run without an error.',
+        'Replace the two `print` lines with two `assert` lines, and add a third test in which every residual is 0. End with `print(\'all tests pass\')`.',
       ],
       notes: 'The first test passes even though the function is wrong, because equal signs cannot cancel. The correct line is np.sqrt((residual ** 2).mean()). Link this to Week 7: choose test cases that would expose the mistake you are worried about.',
     },
@@ -392,7 +392,7 @@ const b = {
       code: 'import numpy as np\n\nhours = np.array([0, 1, 2, 3, 4])\nvolume = np.array([500, 471, 438, 411, 380])   # L\n\nintercept, slope = np.polyfit(hours, volume, 1)\nprint(\'Volume at the start:\', round(intercept, 1), \'L\')\nprint(\'Change each hour:\', round(slope, 1), \'L/h\')',
       output: 'Volume at the start: -30.0 L\nChange each hour: 500.0 L/h',
       tasks: [
-        'Which printed statement is impossible for a tank? Find the line of code that causes it.',
+        'Why are both printed statements impossible for a leaking tank? Find the one line of code that causes them.',
         'Fix that line. The start should be 500.0 L and the change should be -30.0 L/h.',
         'Print the predicted volume after 2.5 hours. It should be 425.0 L.',
       ],

@@ -51,7 +51,7 @@ const a = {
       tasks: [
         'Change the seed from 5 to 1 and run. You should now see 2, 5, 1.',
         'Delete the `random.seed` line and run it three times. Do the rolls repeat?',
-        'Put the seed back. Replace the three print lines with a `for` loop that prints ten rolls. The first three should still be 5, 3, 6.',
+        'Put `random.seed(5)` back. Replace the three print lines with a `for` loop that prints ten rolls. The first three should still be 5, 3, 6.',
       ],
       notes: 'Ask why everyone in the room has the same three rolls. Do not explain yet: let the second task show that the seed line is responsible. The next slide gives the explanation.',
     },
@@ -402,7 +402,7 @@ const b = {
       type: 'code',
       title: 'Watch it wander',
       prompt: 'One walk of 100 steps. The plot shows the position after each second.',
-      code: 'import numpy as np\nimport matplotlib.pyplot as plt\n\nrng = np.random.default_rng(2)\nsteps = rng.choice([-1, 1], size=100)   # m\nposition = np.cumsum(steps)             # m\nprint("final position:", position[-1], "m")\nplt.plot(position)\nplt.xlabel("Time (s)")\nplt.ylabel("Position (m)")\nplt.show()',
+      code: 'import numpy as np\nimport matplotlib.pyplot as plt\n\nrng = np.random.default_rng(2)\nsteps = rng.choice([-1, 1], size=100)   # m\nposition = np.cumsum(steps)             # m\nseconds = np.arange(1, 101)             # s\nprint("final position:", position[-1], "m")\nplt.plot(seconds, position)\nplt.xlabel("Time (s)")\nplt.ylabel("Position (m)")\nplt.show()',
       output: 'final position: 2 m',
       plot: true,
       tasks: [
@@ -410,7 +410,7 @@ const b = {
         'Try seeds 4, 5 and 7. Write down the final position of each walk.',
         'Let the wind push right: use `rng.choice([-1, 1, 1], size=100)`. What happens to the plot?',
       ],
-      notes: 'The final positions for seeds 4, 5 and 7 are 8, -8 and 12. Ask why the final position is always an even number: 100 steps of plus or minus one always give an even total. In the third task the walk climbs steadily, because right is twice as likely as left.',
+      notes: 'The final positions for seeds 4, 5 and 7 are 8, -8 and 12. The first position belongs to 1 s, after the first step, so the times run from 1 to 100. Ask why the final position is always an even number: 100 steps of plus or minus one always give an even total. In the third task the walk climbs steadily, because right is twice as likely as left.',
     },
     {
       type: 'question',

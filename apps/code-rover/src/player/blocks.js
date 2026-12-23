@@ -8,12 +8,13 @@
 //   revealed,  // whether the answer is shown
 //   totals,    // votes per option, or null
 //   code,      // the edited program, if it differs from the starter
-//   result,    // what the last run printed, raised or plotted
+//   input,     // the Python input, kept by the stage
+//   result,    // what the last run printed, raised or plotted, with its code and stdin
 //   busy,      // this block's program is running
 //   running,   // some program on this page is running
 // }
-// actions = { answer(choice), edit(code), run(code, input) }. A block without
-// answer cannot be voted on.
+// actions = { answer(choice), edit(code, input), run(code, input) }. A block
+// without answer cannot be voted on.
 import { createEditor, showCode } from '../editor.js';
 import { button, el, inline } from './dom.js';
 
@@ -90,6 +91,18 @@ function question(node, block, state, actions) {
   };
 }
 
+// A result belongs on screen only beside the code and input that produced it.
+export const resultFor = (result, code, input) =>
+  (result?.code === code && result?.stdin === input ? result : undefined);
+
+// Python ends a syntax error with its internal name for the cell and the line.
+// The line goes first instead, as for every other error.
+export function errorText({ error, traceback }) {
+  const cell = / *\(<ipython-input-[^>]*>, line (\d+)\)$/;
+  const line = error.match(cell)?.[1] ?? traceback?.match(/line (\d+)/)?.[1];
+  return (line ? 'Line ' + line + ' · ' : '') + error.replace(cell, '');
+}
+
 // The text, error and plot of one run.
 function results() {
   const text = el('pre', { class: 'nd-code-output', 'data-output': '', hidden: true });
@@ -102,8 +115,7 @@ function results() {
       const silent = result && !result.error && !result.image && !printed;
       text.textContent = silent ? 'The program finished and printed nothing.' : printed;
       text.hidden = !text.textContent;
-      const line = result?.traceback?.match(/line (\d+)/)?.[1];
-      error.textContent = result?.error ? (line ? 'Line ' + line + ' · ' : '') + result.error : '';
+      error.textContent = result?.error ? errorText(result) : '';
       error.hidden = !error.textContent;
       plot.hidden = !result?.image;
       if (result?.image) plot.src = 'data:image/png;base64,' + result.image;
@@ -126,13 +138,18 @@ function code(node, block, state, actions) {
     };
   }
   const host = el('div', { class: 'nd-code-block', 'data-editor': '' });
-  const input = el('textarea', { rows: 3, spellcheck: 'false' });
-  input.value = block.stdin || '';
-  const inputField = el('label', { class: 'nd-field' }, 'Python input, one line for each input() call', input);
-  const editor = createEditor(host, () => run.click(), edited => {
+  let latest;
+  const showResult = () => output.show(resultFor(latest, editor.read(), input.value));
+  const changed = () => {
+    const edited = editor.read();
     inputField.hidden = block.stdin === undefined && !needsInput(edited);
-    actions.edit(edited);
-  });
+    actions.edit(edited, input.value);
+    showResult();
+  };
+  const input = el('textarea', { rows: 3, spellcheck: 'false', oninput: changed });
+  input.value = state.input;
+  const inputField = el('label', { class: 'nd-field' }, 'Python input, one line for each input() call', input);
+  const editor = createEditor(host, () => run.click(), changed);
   const start = state.code ?? block.code;
   editor.open(start);
   inputField.hidden = block.stdin === undefined && !needsInput(start);
@@ -150,7 +167,8 @@ function code(node, block, state, actions) {
     update({ result, busy, running }) {
       run.disabled = running;
       run.textContent = busy ? 'Running…' : 'Run';
-      output.show(result);
+      latest = result;
+      showResult();
     },
   };
 }
@@ -166,22 +184,37 @@ export function renderBlock(block, state, actions) {
 }
 
 // Keeps one block on the page. The same block is updated in place, so an editor
-// keeps its cursor while the room changes around it.
+// keeps its cursor while the room changes around it. Python input outlives its
+// block, so coming back finds it beside the code and result it belongs to.
 export function createStage(lecture, stateFor, actionsFor) {
   const node = el('div');
+  const inputs = [];
+  const input = index => inputs[index] ?? lecture.blocks[index].stdin ?? '';
+  const stateOf = index => ({ ...stateFor(index), input: input(index) });
+  const actionsOf = index => {
+    const actions = actionsFor(index);
+    return {
+      ...actions,
+      edit(code, typed) {
+        inputs[index] = typed;
+        actions.edit(code, typed);
+      },
+    };
+  };
   let shown;
   let block;
   return {
     node,
+    input,
     // Returns true when a different block came on screen.
     show(index) {
       const changed = index !== shown;
       if (changed) {
         block?.destroy();
         shown = index;
-        block = renderBlock(lecture.blocks[index], stateFor(index), actionsFor(index));
+        block = renderBlock(lecture.blocks[index], stateOf(index), actionsOf(index));
         node.replaceChildren(block.node);
-      } else block.update(stateFor(index));
+      } else block.update(stateOf(index));
       return changed;
     },
   };

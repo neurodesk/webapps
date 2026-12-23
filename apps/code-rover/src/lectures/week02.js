@@ -49,7 +49,7 @@ const a = {
       tasks: [
         'The motor now draws 5 A. Change one line and predict the new power.',
         'Set the current back to 3. Add `hours = 2` and print the energy used in Wh. It should be 72.',
-        'Write the first line as `12 = voltage` and run it. What does the last line of the message say?',
+        'Write the first line as `12 = voltage` and run it. What does the message say?',
       ],
       notes: 'The first task gives 60. The third task gives a SyntaxError that says Python cannot assign to a literal, which means a fixed value such as 12. Ask them to restore the line before moving on.',
     },
@@ -305,7 +305,7 @@ const b = {
       table: [
         ['Type', 'Used for', 'Examples'],
         ['`int`', 'whole numbers', '`12`, `-3`'],
-        ['`float`', 'numbers with a decimal point', '`12.0`, `0.75`'],
+        ['`float`', 'numbers that can have a fraction', '`12.0`, `0.75`'],
         ['`str`', 'text, called a string', '`"Pump A"`, `"12"`'],
         ['`bool`', 'yes or no', '`True`, `False`'],
       ],
@@ -403,7 +403,7 @@ const b = {
     {
       type: 'code',
       title: 'Repair the depth report',
-      prompt: 'The program should print a title and then `Depth 12`. Run it and read the last line of the message.',
+      prompt: 'The program should print a title and then `Depth 12`. Run it and read the message.',
       code: 'depth = 12  # m\nprint("Rover report")\nprint("Depth " + depth)',
       output: 'Rover report',
       error: 'TypeError',
@@ -422,7 +422,7 @@ const b = {
         'To calculate with it, convert it first. The two steps can go on one line: Python runs the inner brackets first.',
       ],
       code: 'reply = input()\nlength = float(reply)\n\n# The same two steps on one line:\nlength = float(input())',
-      notes: 'Say "always a string" twice. On your own computer you can write input("Length? ") to show a prompt. In these cells the typed lines are prepared in advance, so the examples print the prompt on its own line instead.',
+      notes: 'Say "always a string" twice. On your own computer you can write input("Length? ") to show a prompt. In these cells the lines are typed into the Python input box before the run, so the examples print the prompt on its own line instead.',
     },
     {
       type: 'question',
@@ -438,16 +438,16 @@ const b = {
     {
       type: 'code',
       title: 'Find the wrong total',
-      prompt: 'Two pipes are joined end to end. The user types 12 and then 30. The total should be 42 m. Run the program and compare.',
+      prompt: 'Two pipes are joined end to end. The user types 12 and then 30. The total should be 42 m. The typed lines are in the Python input box. Run the program and compare.',
       code: 'print("Length of pipe 1 in metres?")\nfirst = input()\nprint("Length of pipe 2 in metres?")\nsecond = input()\nprint(first + second)',
       stdin: '12\n30',
       output: 'Length of pipe 1 in metres?\nLength of pipe 2 in metres?\n1230',
       tasks: [
         'Add a line that prints `type(first)`. What does it tell you?',
         'Convert both lengths to `int` so that the total is 42.',
-        'Use `float` instead, so that a length such as 12.5 would also work. How does the output change?',
+        'Use `float` instead, then change 12 to 12.5 in the Python input box. The total should be 42.5. Which one fails: `int("12.5")` or `int(12.5)`?',
       ],
-      notes: 'Ask for an estimate first: two pipes of 12 m and 30 m cannot make 1230 m. The type is str, which explains the join. With float the total prints as 42.0. Do the conversion where the value is read, so that the rest of the program can trust it.',
+      notes: 'Ask for an estimate first: two pipes of 12 m and 30 m cannot make 1230 m. The type is str, which explains the join. With float the original total prints as 42.0. int("12.5") stops with a ValueError, because the text is not a whole number. int(12.5) gives 12, because it cuts off the fraction of a float. Do the conversion where the value is read, so that the rest of the program can trust it.',
     },
     {
       type: 'slide',

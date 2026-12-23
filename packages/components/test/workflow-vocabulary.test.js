@@ -556,6 +556,25 @@ test('illustrated report examples stack at phone width and scale to projector he
   assert.match(css, /\.nd-report-presentation \.nd-illustrated-example pre\s*\{[^}]*min\([\d.]+vw, [\d.]+vh\)/);
 });
 
+test('a projected lesson fills the window and scales every part from one fitted size', async () => {
+  const css = await readFile(new URL('../src/styles/imaging-workspace.css', import.meta.url), 'utf8');
+  const rule = (selector) => {
+    const start = css.indexOf(`\n${selector} {`);
+    assert.notEqual(start, -1, `imaging-workspace.css must define ${selector}`);
+    return css.slice(start, css.indexOf('}', start));
+  };
+  assert.match(rule('.nd-projector-stage'), /font-size: var\(--nd-projector-size,/);
+  for (const part of ['[data-block]', '[data-block] h2', '.nd-ballot > button', '.nd-code-block', '.nd-code-output']) {
+    assert.match(rule(`.nd-projector ${part}`), /font-size: [\d.]+em/, `${part} follows the fitted size`);
+  }
+  assert.match(rule('.nd-projector .nd-code-plot'), /width: min\(100%, [\d.]+em\)/, 'a plot shrinks with the text');
+  assert.match(rule('.nd-projector .nd-code-output'), /max-height: none/, 'output is measured whole');
+  const wide = css.slice(css.search(/@media \(min-width: 901px\) \{\s+\.nd-projector \{/));
+  assert.match(wide, /^@media[^{]*\{\s*\.nd-projector \{[^}]*grid-template-rows: minmax\(0, 1fr\);[^}]*height: 100%/);
+  assert.match(wide, /\.nd-projector-stage \{ overflow: hidden; \}/);
+  assert.match(wide, /\.nd-projector-stage\[data-scroll\] \{ overflow: auto; \}/, 'content below the smallest size stays reachable');
+});
+
 test('dicompare compliance reports are styled from tokens alone', async () => {
   const css = await readFile(new URL('../src/styles/imaging-workspace.css', import.meta.url), 'utf8');
   const rules = css.split('\n').filter((line) => /^[^/]*\.dicompare-/.test(line));

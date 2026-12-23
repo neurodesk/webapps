@@ -1,6 +1,7 @@
 // The lecture pages on the staged course site, where the live room Worker runs.
 import { expect, test } from '@playwright/test';
 import week from '../src/lectures/week01.js';
+import { lectureReadingTests } from './lecture-reading.js';
 
 const lecture = week.lectures.find(entry => entry.id === 'w01a');
 const count = lecture.blocks.length;
@@ -276,3 +277,5 @@ test('a lecturer runs a class that a student follows from a phone', async ({ bro
   await desktop.close();
   await phone.close();
 });
+
+lectureReadingTests();

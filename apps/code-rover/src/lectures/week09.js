@@ -95,12 +95,12 @@ const a = {
     {
       type: 'question',
       title: 'Predict the filtered values',
-      prompt: 'A probe measures pressure at four depths. What does this print?',
-      code: 'import numpy as np\ndepth = np.array([2, 5, 9, 4])          # m\npressure = np.array([30, 60, 110, 50])  # kPa\nprint(pressure[depth > 4])',
-      options: ['[5 9]', '[False  True  True False]', '[ 60 110  50]', '[ 60 110]'],
+      prompt: 'A probe measures water pressure at four depths. What does this print?',
+      code: 'import numpy as np\ndepth = np.array([2, 5, 9, 4])          # m\npressure = np.array([20, 50, 90, 40])   # kPa\nprint(pressure[depth > 4])',
+      options: ['[5 9]', '[False  True  True False]', '[50 90 40]', '[50 90]'],
       answer: 3,
       predict: true,
-      why: 'The mask is `True` for depths 5 and 9, and it selects from `pressure`. The answer `[5 9]` selects from `depth` instead. Including 50 would include the depth of exactly 4 m, which `>` leaves out. The `True` and `False` values are the mask itself.',
+      why: 'The mask is `True` for depths 5 and 9, and it selects from `pressure`. The answer `[5 9]` selects from `depth` instead. Including 40 would include the depth of exactly 4 m, which `>` leaves out. The `True` and `False` values are the mask itself.',
       notes: 'Have students write the mask on paper first, then cross out the pressures that are dropped. Ask which array answers the question and which array supplies the values.',
     },
     {

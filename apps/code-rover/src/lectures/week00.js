@@ -192,9 +192,9 @@ const w00 = {
       text: ['You take part on your own phone or laptop. A wrong prediction is useful, because it shows you what to look at next.'],
       points: [
         'Join with the class code on the screen',
-        'Answer the questions, first alone and then with a neighbour',
+        'In class: vote, and change your vote until the answer is shown',
         'Run each code example, then change it and run it again',
-        'Come back later: every lecture stays open for revision',
+        'On your own: jump to any step and try questions again',
       ],
       notes: 'Point to the class code on the screen and say that a new one may be shown each time. Tell students who miss a lecture that they can open it afterwards and run every example. Ask whether anyone could not join, and help them before you move on.',
     },

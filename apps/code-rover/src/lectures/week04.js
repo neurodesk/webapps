@@ -198,7 +198,7 @@ else:
       options: ['shallow', 'working depth', 'deep'],
       answer: 1,
       predict: true,
-      why: '10 < 10 is False, so Python moves on. 10 < 20 is True, so the second branch runs. Choosing shallow reads `<` as "up to and including". You would need `<=` for that.',
+      why: '10 < 10 is False, so Python moves on. 10 < 20 is True, so the second branch runs. Choosing shallow reads `<` as "up to and including". You would need `<=` for that. The `else` branch, deep, starts at 20.',
       notes: 'Draw a number line with 10 and 20 marked. Use an open circle where the value is excluded and a filled circle where it is included. Ask what 20 prints: deep.',
     },
     {
@@ -211,7 +211,7 @@ else:
         ['`not A`', 'A is False', '`not door_open`'],
       ],
       text: [
-        'Write a complete comparison on each side. `mode == \'drive\' or \'climb\'` does not test `mode` twice. Write `mode == \'drive\' or mode == \'climb\'`.',
+        'Write a complete comparison on each side. `mode == \'drive\' or \'climb\'` does not test `mode` twice: it counts as True for every mode. Write `mode == \'drive\' or mode == \'climb\'`.',
       ],
       notes: 'In everyday English "or" often means one but not both. In Python, or is also True when both sides are True. The mistake in the last paragraph gives no error message: the condition always counts as True, whatever the mode is.',
     },
@@ -579,7 +579,7 @@ print(minutes_to_cool(90, 40), 'minutes')`,
       output: '12 minutes',
       tasks: [
         'Test a known case: a motor that starts at 40 with a target of 40 needs 0 minutes.',
-        'Cool from 90 to 60 instead. Predict the time, then check that it is 6 minutes. Why is it so short for 30 of the 50 degrees?',
+        'Cool from 90 to 60 instead. Predict the time, then check that it is 6 minutes. Why does half the time cover 30 of the 50 degrees?',
         'The motor can never cool to 10 degrees in this room. Add an `if` before the loop that returns -1 when the target is not above `ROOM`. Check that `minutes_to_cool(90, 10)` gives -1.',
       ],
       notes: 'Ask for the first pass by hand: the difference is 70, so the motor loses 7 degrees and reaches 83. Cooling to 60 takes 6 minutes, exactly half, although it covers 30 of the 50 degrees, because a hot motor cools faster. Without the check, the third task gives an infinite loop.',

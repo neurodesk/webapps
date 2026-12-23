@@ -72,7 +72,7 @@ const a = {
       options: ['18', '10', '24'],
       answer: 1,
       predict: true,
-      why: 'Python multiplies before it adds, as in school algebra. 2 × 3 is 6, then 4 + 6 is 10.',
+      why: 'Python multiplies before it adds, as in school algebra. 2 × 3 is 6, then 4 + 6 is 10. Adding first, 6 × 3, would give 18. Multiplying all three numbers would give 24.',
       notes: 'Give 30 seconds of silent thinking before opening discussion. If 18 is popular, ask what 4 m plus 2 m/s would even mean. The units show that the multiplication has to happen first.',
     },
     {
@@ -108,7 +108,7 @@ const a = {
       options: ['12.0', '3.0', '12'],
       answer: 0,
       predict: true,
-      why: 'Division and multiplication have equal priority, so Python works from left to right: 24 / 4 is 6.0, then 6.0 × 2 is 12.0. Division always gives a number with a decimal point.',
+      why: 'Division and multiplication have equal priority, so Python works from left to right: 24 / 4 is 6.0, then 6.0 × 2 is 12.0. Multiplying first, 24 / 8, would give 3.0. The value 12 is right, but `/` gives a kind of number that Python prints here as 12.0.',
       notes: 'Two ideas are tested at once. Students choosing 3.0 multiplied first. Students choosing 12 have the right value and have not yet met the decimal point, which you can promise to explain next lecture.',
     },
     {
@@ -147,7 +147,7 @@ const a = {
       options: ['50', '-60', '70'],
       answer: 0,
       predict: true,
-      why: 'The multiplication happens first: 12 × 5 is 60 litres pumped. Then the 10 litres spilled are taken away, leaving 50.',
+      why: 'The multiplication happens first: 12 × 5 is 60 litres pumped. Then the 10 litres spilled are taken away, leaving 50. Subtracting first, 12 × (5 − 10), would give -60. Adding the spill would give 70.',
       notes: 'Ask a student to read the last line aloud with units: litres per minute times minutes, minus litres. Students choosing -60 subtracted first.',
     },
     {
@@ -155,10 +155,10 @@ const a = {
       title: 'When Python cannot understand you',
       text: [
         'If a line breaks the rules of the language, Python stops and tells you where. This is a syntax error, and nothing in the program runs.',
-        'Read the last line of the message first. It names the kind of problem. The line above it points at the place.',
+        'Below a cell, the message starts with the line number, then the name of the error. Look at that line first, then read what Python says about it.',
       ],
-      code: 'print(2 3)\n\n# SyntaxError: invalid syntax. Perhaps you forgot a comma?',
-      notes: 'Say plainly that everyone gets error messages all the time, including you. An error message is the fastest help available. Model reading it from the bottom up.',
+      code: 'print(2 3)\n\n# Line 1 · SyntaxError: invalid syntax. Perhaps you forgot a comma?',
+      notes: 'Say plainly that everyone gets error messages all the time, including you. An error message is the fastest help available. Model reading it in order: which line, which error, what Python suggests.',
     },
     {
       type: 'code',
@@ -204,7 +204,7 @@ const a = {
         '`*` and `/` happen before `+` and `-`. Equal priority runs left to right',
         'Brackets make the order explicit and cost nothing',
         'Write the units beside every calculation and estimate the answer first',
-        'Read an error message from the last line up',
+        'Read an error message for the line number and the name of the error',
       ],
       text: ['Next lecture: two more kinds of division, powers, and why 0.1 + 0.2 is not quite 0.3.'],
       notes: 'Ask for one question before closing. Remind the class that this lecture stays open on the course site, with every example still runnable, for revision.',
@@ -240,14 +240,14 @@ const b = {
       options: ['2.0', '17.0', '17'],
       answer: 1,
       predict: true,
-      why: 'Division happens before subtraction: 12 / 4 is 3.0, then 20 - 3.0 is 17.0. Subtracting first gives 2.0. The answer 17 has the right value, but `/` always gives a number with a decimal point.',
+      why: 'Division happens before subtraction: 12 / 4 is 3.0, then 20 - 3.0 is 17.0. Subtracting first gives 2.0. The value 17 is right, but `/` gives a float, which Python prints here as 17.0.',
       notes: 'Allow 30 seconds without discussion. If 2.0 is popular, circle 12 / 4 on the board and write 3.0 below it. Use the choice between 17 and 17.0 to lead into the next slide.',
     },
     {
       type: 'slide',
       title: 'Two kinds of number',
       text: [
-        'An `int` is a whole number, such as a count of bolts. A `float` is a number with a decimal point, such as a measured length.',
+        'An `int` is a whole number, such as a count of bolts. A `float` can also store fractions, such as a length of 2.5 m. Python usually prints it with a decimal point, but a very small one can look like `1e-05`, which means 0.00001.',
         'If a calculation with `+`, `-` or `*` contains a float, the result is a float. The `/` operator gives a float even when the division is exact.',
       ],
       table: [
@@ -421,6 +421,7 @@ const b = {
       text: [
         'Some errors appear only while a program runs. Python stops at that line and prints a traceback, which reports where it stopped and why.',
         'Start with the last line: it names the error. Then find the line number and the arrow. No number can be divided by zero, so Python stops at line 3.',
+        'Below a cell, this page shows only the line number and that last line. The full traceback is in the Technical log at the bottom.',
       ],
       code: 'Cell In[1], line 3\n      1 volume = 90\n      2 minutes = 0\n----> 3 print(volume / minutes)\n\nZeroDivisionError: division by zero',
       notes: 'Read it aloud from the bottom: what happened, which line, which values. Contrast it with the syntax error from last lecture, where nothing ran at all. The layout differs a little between programs, but the error name is always at the end.',
@@ -448,7 +449,7 @@ const b = {
       output: '0',
       error: 'ZeroDivisionError',
       tasks: [
-        'Read the traceback. Which line stopped, and which name on it has the value 0?',
+        'Read the message. Which line stopped, and which name on it has the value 0?',
         'The pump finished at minute 40. Correct that value and check that the rate is 3.0 L/min.',
         'Swap the values of `start` and `finish`. There is no error now. How do you know the result is wrong?',
       ],
@@ -465,7 +466,7 @@ const b = {
         'The whole minutes print as 11.0 because `seconds` is a float. Use `round` so that they print as 11.',
         'Set the flow to 0. Which error do you get, and on which line?',
       ],
-      notes: 'Estimate first: 3 × 2 × 2 is about 12 m³, so 14.14 is sensible. Doubling the flow halves the time to 5 minutes 53 seconds. The zero flow stops at line 6, and an empty pipe never fills the tank, so the error makes physical sense.',
+      notes: 'Estimate first: 3 × 2 × 2 is about 12 m³, so 14.14 is sensible. Doubling the flow halves the time to 5 minutes 53 seconds. Rounding seconds / 60 gives 12, not 11, because round goes to the nearest whole number and // cuts off. The zero flow stops at line 6, and an empty pipe never fills the tank, so the error makes physical sense.',
     },
     {
       type: 'slide',

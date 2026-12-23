@@ -7,14 +7,14 @@ const a = {
     {
       type: 'slide',
       title: 'Trace and repair: Weeks 1 to 7',
-      text: ['There is no new Python today. Every question and every cell revises an earlier week, in order, in the style of an exam question.'],
+      text: ['There is no new Python today. Every question and every cell revises an earlier week, in order, in the style of an exam question.', 'Write the numbers 1 to 7 on paper. Mark each week as sure or unsure as you go.'],
       points: [
         'Trace a program by hand and write exactly what it prints',
         'Find the line that causes an error or a wrong answer',
         'Repair the line and prove the repair with a test',
         'Find out which weeks you need to revise',
       ],
-      notes: 'Ask students to write the numbers 1 to 7 on paper and mark each week as sure or unsure while you go. Say that the list they finish with is their revision plan. Everyone votes alone first today, as in an exam.',
+      notes: 'Check that everyone has the numbers 1 to 7 on paper before you start. Say that the list they finish with is their revision plan. Everyone votes alone first today, as in an exam.',
     },
     {
       type: 'slide',
@@ -210,7 +210,7 @@ const a = {
         'Write a trace table. Do not trace in your head',
         'Check the boundary: the last pass of a loop, the stop index, the value at the limit',
         'Code that runs without an error can still be wrong. Test it with a known case',
-        'Revise first the weeks you marked as unsure',
+        'Start with the weeks you marked as unsure. Reopen each lecture and redo its repairs without looking at your old answers',
       ],
       text: ['Next lecture: Weeks 8 to 13, then one engineering problem that uses them together.'],
       notes: 'Ask for a show of hands on which week was marked unsure most often, and point students to the lectures for that week on the course site. Suggest that they redo each repair from memory tonight.',
@@ -226,7 +226,7 @@ const b = {
     {
       type: 'slide',
       title: 'Data, models and one complete problem',
-      text: ['The first part of today revises Weeks 8 to 13, one step for each week. The last part is a single engineering problem that needs several weeks at once.'],
+      text: ['The first part of today revises Weeks 8 to 13, one step for each week. The last part is a single engineering problem that needs several weeks at once.', 'Add 8 to 13 to your list and mark each week as sure or unsure.'],
       points: [
         'Work with rows, columns and masks in NumPy',
         'Judge a model by its residuals and its units',

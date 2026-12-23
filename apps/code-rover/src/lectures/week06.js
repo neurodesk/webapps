@@ -421,7 +421,7 @@ with open("state.txt") as file:
       options: ['openshut', 'open', 'shut'],
       answer: 2,
       predict: true,
-      why: 'The second `open` uses mode `"w"`, so it empties the file before writing `shut`. Answering `openshut` describes mode `"a"`, or two writes inside one `with` block.',
+      why: 'The second `open` uses mode `"w"`, so it empties the file before writing `shut`. Answering `openshut` describes mode `"a"`, or two writes inside one `with` block. Answering `open` means thinking that the first text is protected.',
       notes: 'Compare it with the previous question, where one open had two writes. The emptying happens when the file is opened and not at each write. Ask for the one-letter change that gives openshut.',
     },
     {
@@ -501,7 +501,7 @@ print(len(clean))`,
     {
       type: 'code',
       title: 'Find the bug: add up the voltages',
-      prompt: 'This program should print the sum of three battery voltages. Run it and read the last line of the message.',
+      prompt: 'This program should print the sum of three battery voltages. Run it and read the message.',
       code: `with open("cells.txt", "w") as file:
     file.write("12.5\\n11.0\\n12.0\\n")
 
@@ -581,7 +581,7 @@ print(total)`,
       output: '',
       error: 'ValueError',
       tasks: [
-        'Read the last line of the message. Which text could Python not convert?',
+        'Read the message. Which text could Python not convert?',
         'Use `for i, line in enumerate(file):` and convert a line only when `i > 0`. It should print 6.0.',
         'Print the mean depth instead. It should be 2.0.',
       ],
