@@ -69,6 +69,28 @@ export function ensureSourceVolumeForProcessing(nv, uneditedImage, previousOutpu
   return (nv.volumes?.length ?? 0) > 0;
 }
 
+export async function replaceSourceVolume({ nv, file, signal, onClear } = {}) {
+  const bytes = await file.arrayBuffer();
+  signal?.throwIfAborted();
+  // Clear cached session state before mutating the viewer so a failed or
+  // aborted replacement load can never fall back to the previous scan.
+  onClear?.();
+  clearProcessedViewerState(nv, { keepBaseVolume: false });
+  try {
+    await nv.loadFromArrayBuffer(bytes, file.name);
+    signal?.throwIfAborted();
+    const loadedVolume = nv.volumes?.[0] ?? null;
+    if (!loadedVolume) {
+      throw new Error(`No volume was loaded from ${file.name}.`);
+    }
+    return loadedVolume;
+  } catch (error) {
+    clearProcessedViewerState(nv, { keepBaseVolume: false });
+    onClear?.();
+    throw error;
+  }
+}
+
 export function applyOverlayAppearance(nv, { opacity, colormap } = {}) {
   if ((nv.volumes?.length ?? 0) > 1) {
     if (Number.isFinite(opacity)) {

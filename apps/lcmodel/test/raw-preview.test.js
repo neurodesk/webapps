@@ -6,6 +6,8 @@ import {
   buildFidaRawPreview,
   buildRawFilePreview,
   fetchFidaRawPreview,
+  fetchFidaRawPreviewOrRecycle,
+  isWasmTrap,
   previewProcessOptions,
   rawPreviewCaption,
   renderRawPreviewSvg,
@@ -258,4 +260,114 @@ test("buildFidaRawPreview, renderRawPreviewSvg, and rawPreviewCaption distinguis
     rawPreviewCaption({ edited: false, label: "sub-01" }, { datasetCount: 2 }),
     /Raw spectrum preview \(unfitted\) — sub-01.*fit all 2 datasets/i,
   );
+});
+
+test("rawPreviewCaption derives trace descriptions from rendered traces for single-trace vs multi-trace edited previews", () => {
+  const syntheticRaw = makeSyntheticRaw();
+  const editedRawPreview = buildRawFilePreview(syntheticRaw, {
+    hzpppm: 123.25,
+    deltat: 0.0005,
+    edited: true,
+    label: "mega_diff.raw",
+  });
+  assert.ok(editedRawPreview);
+  assert.equal(editedRawPreview.edited, true);
+  assert.equal(editedRawPreview.series.length, 1);
+
+  const editedRawCaption = rawPreviewCaption(editedRawPreview, { datasetCount: 0 });
+  assert.match(editedRawCaption, /^Raw spectrum preview \(unfitted\) — mega_diff\.raw\./);
+  assert.doesNotMatch(editedRawCaption, /edit-OFF|difference/i);
+
+  // Single-trace edited FID-A preview (no editOff trace available) must not claim edit-OFF/difference either.
+  const singleTraceEditedFida = buildFidaRawPreview(
+    { spectrum: { ppm: [4.2, 3.0, 2.0, 0.6], real: [0.0, 0.4, 1.0, 0.1] } },
+    { label: "mega_single", edited: true },
+  );
+  assert.equal(singleTraceEditedFida.series.length, 1);
+  const singleFidaCaption = rawPreviewCaption(singleTraceEditedFida, { datasetCount: 1 });
+  assert.match(singleFidaCaption, /^Raw spectrum preview \(unfitted\) — mega_single\./);
+  assert.doesNotMatch(singleFidaCaption, /edit-OFF|difference/i);
+
+  // Multi-trace edited preview (both edit-OFF and difference traces present) describes both traces.
+  const multiTraceEdited = buildFidaRawPreview(
+    {
+      spectrum: { ppm: [4.2, 3.0, 2.0, 0.6], real: [0.0, 0.4, -1.0, 0.1] },
+      editOff: { ppm: [4.2, 3.0, 2.0, 0.6], real: [0.1, 0.8, 1.5, 0.0] },
+    },
+    { label: "mega_dual", edited: true },
+  );
+  assert.equal(multiTraceEdited.series.length, 2);
+  const multiCaption = rawPreviewCaption(multiTraceEdited, { datasetCount: 1 });
+  assert.match(multiCaption, /Raw MEGA-PRESS preview \(unfitted: edit-OFF top, difference bottom\) — mega_dual\./);
+});
+
+test("preview propagates WebAssembly traps and recycles the compromised worker before subsequent fitting", async () => {
+  const inputObj = {
+    kind: "fida",
+    index: 0,
+    stale: false,
+    datasets: [{ name: "scan.dat", label: "scan", header: {} }],
+  };
+
+  // 1. First-attempt trap propagates immediately without retrying on the compromised worker.
+  let firstAttemptCalls = 0;
+  const firstTrapError = Object.assign(new Error("memory access out of bounds"), { trap: true });
+  const firstTrapSession = {
+    terminated: false,
+    async run() {
+      firstAttemptCalls += 1;
+      throw firstTrapError;
+    },
+    terminate() {
+      this.terminated = true;
+    },
+  };
+  assert.equal(isWasmTrap(firstTrapError), true);
+  assert.equal(isWasmTrap(new WebAssembly.RuntimeError("unreachable")), true);
+  await assert.rejects(
+    () => fetchFidaRawPreview(firstTrapSession, inputObj, 0),
+    (err) => err === firstTrapError,
+  );
+  assert.equal(firstAttemptCalls, 1, "must not retry on a worker that already trapped");
+
+  // 2. Second-attempt trap (after non-trap autophase failure) also propagates as a trap.
+  let retryAttemptCalls = 0;
+  const retryTrapError = new WebAssembly.RuntimeError("unreachable");
+  const retryTrapSession = {
+    terminated: false,
+    async run(job) {
+      retryAttemptCalls += 1;
+      if (job.options.phaseAndReference) throw new Error("No reference peak");
+      throw retryTrapError;
+    },
+    terminate() {
+      this.terminated = true;
+    },
+  };
+  await assert.rejects(
+    () => fetchFidaRawPreview(retryTrapSession, inputObj, 0),
+    (err) => err === retryTrapError,
+  );
+  assert.equal(retryAttemptCalls, 2);
+
+  // 3. fetchFidaRawPreviewOrRecycle terminates the compromised worker and marks input stale so fitting uses a fresh worker.
+  let activeWorker = firstTrapSession;
+  const preview = await fetchFidaRawPreviewOrRecycle(firstTrapSession, inputObj, 0, {
+    onTrap: (_err, session) => {
+      session.terminate();
+      if (activeWorker === session) activeWorker = null;
+      inputObj.stale = true;
+    },
+  });
+  assert.equal(preview, null);
+  assert.equal(firstTrapSession.terminated, true);
+  assert.equal(activeWorker, null);
+  assert.equal(inputObj.stale, true);
+
+  // Verify main.js routes both staged and on-demand previews through fetchFidaRawPreviewOrRecycle with worker recycling.
+  const mainSource = readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
+  const recycleMatches = mainSource.match(/fetchFidaRawPreviewOrRecycle\(/g) ?? [];
+  assert.equal(recycleMatches.length, 2, "both staged and on-demand FID-A previews must recycle trapped workers");
+  assert.match(mainSource, /candidate\?\.session\.terminate\(\);\s*candidate = null;\s*next\.stale = true;/);
+  assert.match(mainSource, /if \(worker === session\) recycleWorker\(\);\s*else session\.terminate\(\);/);
 });

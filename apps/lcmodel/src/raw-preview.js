@@ -166,10 +166,21 @@ export function buildRawFilePreview(rawText, { hzpppm, deltat, edited = false, l
   };
 }
 
+/** Detect a WebAssembly trap / runtime error that may leave worker state corrupted. */
+export function isWasmTrap(error) {
+  return Boolean(
+    error?.trap
+    || error?.name === "RuntimeError"
+    || (typeof WebAssembly !== "undefined" && error instanceof WebAssembly.RuntimeError),
+  );
+}
+
 /**
  * Fetch a raw spectrum preview from a loaded worker session for FID-A dataset
  * `index`. Retries once without auto-phasing if phasing/referencing fails on an
- * atypical or signal-free file, and returns null rather than failing the import.
+ * atypical or signal-free file, propagates AbortError and WebAssembly traps so
+ * callers can cancel or recycle compromised workers, and returns null on normal
+ * processing errors rather than failing the import.
  */
 export async function fetchFidaRawPreview(session, inputObj, index, signal) {
   if (!session || inputObj?.kind !== "fida") return null;
@@ -198,13 +209,31 @@ export async function fetchFidaRawPreview(session, inputObj, index, signal) {
     if (preview) return preview;
   } catch (error) {
     if (error?.name === "AbortError" || signal?.aborted) throw error;
-    if (error?.trap) return null;
+    if (isWasmTrap(error)) throw error;
   }
   try {
     return await runOnce(false);
   } catch (error) {
     if (error?.name === "AbortError" || signal?.aborted) throw error;
+    if (isWasmTrap(error)) throw error;
     return null;
+  }
+}
+
+/**
+ * Fetch a raw spectrum preview while recycling any worker session that hits a
+ * WebAssembly trap so subsequent fitting always starts from a fresh worker.
+ */
+export async function fetchFidaRawPreviewOrRecycle(session, inputObj, index, { signal, onTrap } = {}) {
+  try {
+    return await fetchFidaRawPreview(session, inputObj, index, signal);
+  } catch (error) {
+    if (error?.name === "AbortError" || signal?.aborted) throw error;
+    if (isWasmTrap(error)) {
+      onTrap?.(error, session);
+      return null;
+    }
+    throw error;
   }
 }
 
@@ -234,7 +263,14 @@ export function rawPreviewCaption(preview, { datasetCount = 1 } = {}) {
   const action = datasetCount > 1
     ? `Check the basis set, then fit all ${datasetCount} datasets.`
     : "Check the basis set, then preprocess and fit.";
-  if (preview?.edited) {
+  const series = Array.isArray(preview?.series) ? preview.series : [];
+  const hasDifferenceTrace = series.some((trace) =>
+    trace?.kind === "data" && (/difference/i.test(trace?.label ?? "") || (preview?.edited && !trace?.label)),
+  );
+  const hasEditOffTrace = series.some((trace) =>
+    trace?.kind === "reference" && (/edit-?off/i.test(trace?.label ?? "") || (preview?.edited && !trace?.label)),
+  );
+  if (hasEditOffTrace && hasDifferenceTrace) {
     return `Raw MEGA-PRESS preview (unfitted: edit-OFF top, difference bottom)${target}. ${action}`;
   }
   return `Raw spectrum preview (unfitted)${target}. ${action}`;

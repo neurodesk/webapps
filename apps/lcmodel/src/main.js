@@ -87,7 +87,7 @@ import { renderGroupTable } from "./group-view.js";
 import { createMrsiViewer } from "./mrsi-view.js";
 import {
   buildRawFilePreview,
-  fetchFidaRawPreview,
+  fetchFidaRawPreviewOrRecycle,
   rawPreviewCaption,
   renderRawPreviewSvg,
 } from "./raw-preview.js";
@@ -596,7 +596,12 @@ function refreshActivePreview() {
   const gen = ++previewRequestGen;
   const ownerSession = spectraSessionId;
   const session = worker;
-  void fetchFidaRawPreview(session, input, targetIndex)
+  void fetchFidaRawPreviewOrRecycle(session, input, targetIndex, {
+    onTrap: () => {
+      if (worker === session) recycleWorker();
+      else session.terminate();
+    },
+  })
     .then((preview) => {
       if (gen !== previewRequestGen || spectraSessionId !== ownerSession || input?.kind !== "fida") return;
       if (preview) rawPreviews.set(targetIndex, preview);
@@ -1408,7 +1413,14 @@ async function loadFiles(request, signal) {
     let stagedPreview = null;
     if (!automation && next?.kind === "fida" && candidate?.session) {
       progress.setIndeterminate("Generating spectrum preview…");
-      stagedPreview = await fetchFidaRawPreview(candidate.session, next, next.index, importSignal);
+      stagedPreview = await fetchFidaRawPreviewOrRecycle(candidate.session, next, next.index, {
+        signal: importSignal,
+        onTrap: () => {
+          candidate?.session.terminate();
+          candidate = null;
+          next.stale = true;
+        },
+      });
     }
     importSignal.throwIfAborted();
     importSignal.removeEventListener("abort", stopCandidate);

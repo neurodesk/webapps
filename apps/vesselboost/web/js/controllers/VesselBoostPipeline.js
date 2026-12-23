@@ -9,6 +9,15 @@ import {
   VOLUME_SPACES,
 } from '../modules/spatial-file.js';
 
+export const VESSELBOOST_GRAPH_DEPENDENCIES = Object.freeze({
+  load: [],
+  downsample: ['load'],
+  n4: ['downsample'],
+  denoise: ['n4'],
+  inference: ['denoise'],
+  bet: ['n4', 'inference'],
+});
+
 export class VesselBoostPipeline extends PipelineExecutor {
   constructor(options = {}) {
     super({
@@ -16,7 +25,7 @@ export class VesselBoostPipeline extends PipelineExecutor {
       workerUrl: `js/inference-worker.js?v=${VERSION}`,
       workerType: 'module',
       version: VERSION,
-      steps: ['load', 'downsample', 'n4', 'bet', 'denoise', 'inference'],
+      steps: ['load', 'downsample', 'n4', 'denoise', 'inference', 'bet'],
       hiddenArtifacts: {
         n4State: { preN4Data: null },
         betState: { brainMask: null, preBETMask: null },
@@ -24,7 +33,9 @@ export class VesselBoostPipeline extends PipelineExecutor {
         segmentationState: { segLabelsRAS: null, segMinComponentSize: 10 },
       },
     });
-    this.graph = new StepPipelineState();
+    this.graph = new StepPipelineState({
+      dependencies: VESSELBOOST_GRAPH_DEPENDENCIES,
+    });
     this.currentStepParams = {};
     this.sourceSpatial = null;
     this.brainMaskOverlayFile = null;
@@ -185,6 +196,7 @@ export class VesselBoostPipeline extends PipelineExecutor {
   invalidateFromStep(step, { includeSelf = false } = {}) {
     const invalidated = this.graph.invalidateFrom(step, { includeSelf });
     for (const stage of invalidated.stages) delete this.results[stage];
+    if (invalidated.stages.includes('brainmask')) this.brainMaskOverlayFile = null;
     this.stageOrder = this.stageOrder.filter(stage => !invalidated.stages.includes(stage));
     for (const node of invalidated.nodes) {
       if (this.stepStatus[node] !== undefined && node !== 'load') this.stepStatus[node] = 'pending';
