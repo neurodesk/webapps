@@ -45,7 +45,7 @@ async function check(p, id, text) {
 test('Today prioritises the current week, schedules confident mistakes and recovers a mock after reload', async ({
   page: p,
 }) => {
-  await p.goto('./');
+  await p.goto('./?today=home');
   await expect(p.locator('#dayChoices')).toContainText('Start Week 1');
   await change(p,'campus');
   await p.locator('#todayWeek').selectOption('6');

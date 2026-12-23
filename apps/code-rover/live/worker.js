@@ -14,31 +14,10 @@ import { monitor, healthStorage } from './monitor.js';
 import { suspend, expeditionAction, voyageReport, myVoyage, termExtras, readiness } from './expedition.js';
 import { epoch, support, board, dispatch, launch, contribute, myEvent, termReport, foundation, season, closeRace } from './colony.js';
 
-const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const json = (value, status = 200) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
-const code = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), b => alphabet[b % 32]).join('');
-
-// Cloudflare supplies a single address. Group IPv6 privacy addresses by /64.
-export function networkGroup(ip) {
-  if (!ip) return 'local';
-  if (!ip.includes(':')) return ip;
-  const [left, right = ''] = ip.toLowerCase().split('::');
-  const head = left ? left.split(':') : [];
-  const tail = right ? right.split(':') : [];
-  const parts = [...head, ...Array(Math.max(0, 8 - head.length - tail.length)).fill('0'), ...tail];
-  return parts.slice(0, 4).map(n => parseInt(n, 16).toString(16)).join(':');
-}
-
-// Accommodate lecture halls behind a single NAT. Returning seats bypass this.
-export function admit(buckets, network, now) {
-  const burst = 400;
-  const last = buckets.get(network) || { at: now, tokens: burst };
-  const tokens = Math.min(burst, last.tokens + (now - last.at) / 50);
-  if (tokens < 1) return false;
-  if (buckets.size >= capacity && !buckets.has(network)) buckets.delete(buckets.keys().next().value);
-  buckets.set(network, { at: now, tokens: tokens - 1 });
-  return true;
-}
+import { admit, code, json, networkGroup } from './shared.js';
+import { lectureApi } from './lecture-room.js';
+export { admit, networkGroup };
+export { LectureRoom } from './lecture-room.js';
 
 import { classroomEdition, outdated } from '../src/edition.js';
 export default {
@@ -53,6 +32,8 @@ export default {
     if (url.pathname === '/api/edition' && request.method === 'GET' && !url.search) return json({edition:classroomEdition});
     if (url.pathname === '/api/health' && request.method === 'GET' && !url.search)
       return env.CLASSROOMS.get(env.CLASSROOMS.idFromName('service:health')).fetch('https://internal/health');
+    // Lecture sockets identify their seat in the query, so they come before the check below.
+    if (url.pathname === '/api/lecture' || url.pathname.startsWith('/api/lecture/')) return lectureApi(request, env);
     if (request.headers.get('Origin') !== url.origin || url.search) return new Response(null, { status: 403 });
     const room = name => env.CLASSROOMS.get(env.CLASSROOMS.idFromName(name));
     if (url.pathname === '/api/class' && request.method === 'POST' && request.headers.get('X-Code-Rover') === 'create') {

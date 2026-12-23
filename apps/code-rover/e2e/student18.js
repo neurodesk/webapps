@@ -15,7 +15,7 @@ test('A first prediction leads to a working Python edit, explanation and next le
     if (request.url().includes('/kernel/')) downloads++;
   });
   const start = Date.now();
-  await page.goto('./');
+  await page.goto('./?today=home');
   await expect(page.locator('.nd-view-tab')).toHaveText(['Join class', 'Learn', 'Revise']);
   await expect(page.locator('#dayChoices button')).toHaveText(['Start Week 1']);
   await expect(page.locator('#choices')).toBeHidden();
@@ -114,7 +114,7 @@ test('Three destinations at 320 px, keyboard activity search and all-week access
   test.setTimeout(55000);
   await page.setViewportSize({ width: 320, height: 710 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto('./');
+  await page.goto('./?today=home');
   await page.locator('#dayChoices').waitFor();
   if (process.env.CODE_ROVER_STAGED === '1') {
     const links = page.locator('#siteOptions');

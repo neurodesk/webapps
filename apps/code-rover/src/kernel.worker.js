@@ -37,12 +37,14 @@ function start(indexUrl, imports) {
   });
 }
 
-async function cell(code, limit = 12000) {
+// `printedOnly` leaves out the value of a bare last expression, which a program
+// run as a file never shows.
+async function cell(code, limit = 12000, printedOnly = false) {
   let text = '';
   let image = '';
   kernel.registerWorkerMessageCallback(({ type, bundle }) => {
     if (type === 'stream') text += bundle.text;
-    if (type === 'execute_result' || type === 'display_data') {
+    if ((type === 'execute_result' && !printedOnly) || type === 'display_data') {
       if (bundle.data['image/png']) image = bundle.data['image/png'];
       else text += bundle.data['text/plain'] ?? '';
     }
@@ -110,7 +112,7 @@ async function project(cells) {
   return {outputs};
 }
 
-async function run({ indexUrl, code, cells, setup, checks, position, imports, stdin, preload, trace, telemetry }) {
+async function run({ indexUrl, code, cells, setup, checks, position, imports, stdin, preload, trace, telemetry, printedOnly }) {
   try {
     if (!ready) self.postMessage({type:'bootStage',stage:'interpreter'});
     ready ??= start(indexUrl, imports);
@@ -136,7 +138,7 @@ async function run({ indexUrl, code, cells, setup, checks, position, imports, st
     if (report.error) throw new Error(report.error);
     return JSON.parse(report.text);
   }
-  const output = await cell(code);
+  const output = await cell(code, undefined, printedOnly);
   if (output.error) return output;
   const report = await cell(probes(checks, position, telemetry));
   if (report.error) throw new Error(report.error);

@@ -4,7 +4,29 @@ An ENGG1001 classroom practice lab built on the JupyterLite Pyodide kernel. Stud
 
 ## Start here
 
-The [student course](https://engg1001.sciget.org/) opens on **Learn**. Choose a teaching week and start or continue the lesson. **Join class** accepts a room code. **Revise** starts a personalised session or resumes an unfinished practice paper. The **Activity library** keeps the projects, games and other practice available on demand.
+[engg1001.sciget.org](https://engg1001.sciget.org/) is a lecture player. A lecture is a list of blocks, and each block is a slide, a question or a Python program to edit and run.
+
+**Students** open the site and either type the class code and press **Join**, or pick a week and read a lecture at their own pace.
+
+* In a class the page follows the lecturer. You can look back, but not ahead. **Back to the lecturer** returns you.
+* The answer and its explanation appear when the lecturer shows them. Reading alone, they appear as soon as you answer.
+* **Run** or Shift+Enter runs the program on your own device. **Please explain again** and **Ask a question** reach the lecturer without your name.
+* Your place, answers and edited code stay in this browser.
+
+**Lecturers** open [the semester table](https://engg1001.sciget.org/?lecturer).
+
+1. **Preview** reads a lecture with your notes. It saves nothing and needs no room.
+2. **Start** opens a room and the desk, which shows the current block, your notes and the next title.
+3. Students scan the QR code or type the class code.
+4. **Open projector view** opens a second window for the screen. It shows no notes, and follows the code you edit and run on the desk.
+5. Move with **Previous** and **Next** or the arrow keys. **Show answer** reveals the answer and the totals to everyone.
+6. **End class** closes the room. A room also closes after three hours. **Resume** in the table reopens the desk in the browser that started it.
+
+The lectures are in [`src/lectures`](src/lectures), one file per week, in the format described at the top of [`validate.js`](src/lectures/validate.js). `node scripts/check-lectures.mjs` runs every program in Python.
+
+## Practice and games
+
+[Practice and games](https://engg1001.sciget.org/?today=home) opens on **Learn**. Choose a teaching week and start or continue the lesson. **Join class** accepts a room code for the older classroom. **Revise** starts a personalised session or resumes an unfinished practice paper. The **Activity library** keeps the projects, games and other practice available on demand.
 
 Lecturers can bookmark [Teach](https://engg1001.sciget.org/?teach=present&week=1) or choose **More → Teach**. Pick Lecture 0 or Week 1–14 and press **Start lecture**. Use **Preview and rehearse** to practise first. **Lecturer tools** contains results, backups and manual room controls.
 
