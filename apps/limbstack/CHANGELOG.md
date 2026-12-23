@@ -1,5 +1,11 @@
 # limbstack
 
+## 0.2.20261223
+
+### Patch Changes
+
+- Mark LimbStack's optional `segmentation` scanner input as `"kind": "volume"` so multi-series MRI studies assign uniquely on PRIDE and SIGNAWorks.
+
 ## 0.2.20261222
 
 ### Patch Changes

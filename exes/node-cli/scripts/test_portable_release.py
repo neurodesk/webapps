@@ -846,6 +846,20 @@ if ($stopwatch.Elapsed.TotalSeconds -ge 20) {
 class WorkspaceReleaseConfigTests(unittest.TestCase):
     """Every packages/*/release.json must load cleanly for all declared targets and match its app version."""
 
+    def test_create_manifest_includes_nested_manifest_json_files(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            (root / "manifest.json").write_text('{"schema":1}\n', encoding="utf8")
+            nested = root / "models" / "models" / "aa-shap" / "vascular" / "manifest.json"
+            nested.parent.mkdir(parents=True, exist_ok=True)
+            nested.write_text('{"models":[]}\n', encoding="utf8")
+            (root / "README.md").write_text("hi\n", encoding="utf8")
+            manifest = portable_release.create_manifest(root, "0.1.20261217", "linux-x64")
+            paths = [entry["path"] for entry in manifest["files"]]
+            self.assertNotIn("manifest.json", paths)
+            self.assertIn("models/models/aa-shap/vascular/manifest.json", paths)
+            self.assertIn("README.md", paths)
+
     def test_all_portable_release_configs_load_all_targets(self):
         configs = sorted((portable_release.ROOT / "packages").glob("*/release.json"))
         self.assertGreater(len(configs), 0)
