@@ -20,9 +20,10 @@ export const EXAMPLE_SHA256 = Object.freeze({
   'tpl-MNI152NLin2009cAsym_res-01_desc-brain_T1w.nii.gz': '0d3f168c8f9990197d6dad59a7bab8e4f144fcc8a4e3e5513053ebd533edc309',
 });
 // Every gate above the voxel hash reports how far a differing output is from the reference. On
-// Linux x64, 8 threads instead of 4 moved the Greedy output's mean by 1.5e-6 (relative), its std
-// by 7.6e-7 and its correlation with the fixed brain by 1.6e-6, and left the NCC at -0.8586.
-// The limits are about 60 times those shifts; scaling every voxel by 1.01 exceeds them 100-fold.
+// Linux x64 (original FSL MNI152 pair), 8 threads instead of 4 moved the Greedy output's mean by
+// 1.5e-6 (relative), its std by 7.6e-7 and its correlation with the fixed brain by 1.6e-6, and
+// left the NCC at -0.8586. The limits are about 60 times those shifts; scaling every voxel by
+// 1.01 exceeds them 100-fold.
 export const TOLERANCES = Object.freeze({
   // Final NCC the engine reports, absolute; it is printed to 4 decimals.
   finalNcc: 0.001,

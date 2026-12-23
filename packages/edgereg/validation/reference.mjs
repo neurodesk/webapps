@@ -17,22 +17,20 @@ export const EXAMPLE_SHA256 = Object.freeze({
 // The web app and the command line run one WebAssembly build, so the header and voxel hashes are
 // the gates against the browser reference. Native niimath rounds differently and lands on a
 // slightly different affine, so it is held to these limits instead. Measured on the pinned
-// example with rordenlab/niimath 95645c24 on Linux x64: 29 % of voxels differ, by up to 78 of 255;
-// the correlation with the WebAssembly output is 0.99953, and the mean differs by 5.4e-4 relative.
-// Shifting the WebAssembly output by one voxel lowers its self-correlation to 0.960; blending in a
-// tenth of the neighbouring voxel lowers it to 0.99961, so native niimath sits about a tenth of a
-// voxel away.
+// tpl-MNI152NLin2009cAsym example with rordenlab/niimath 95645c24 on Linux x64: 40.7 % of voxels
+// differ (p999 = 49 of 255); the correlation with the WebAssembly output is 0.99164 (1 - r =
+// 0.00836), the mean differs by 3.5e-3 relative, the std by 6.3e-4 relative, and the correlation
+// with the fixed image differs by 6.5e-4. Shifting the WebAssembly output by one voxel lowers its
+// self-correlation to 0.9628 (1 - r = 0.0372) and raises p999 to 79.
 export const NATIVE_TOLERANCES = Object.freeze({
-  // 1 - Pearson correlation with the command line's output: a tenth of a one-voxel shift's, about
-  // a third of a voxel.
-  decorrelation: 0.004,
-  // Voxel mean and standard deviation, relative to the command line's.
-  intensity: 0.002,
+  // 1 - Pearson correlation with the command line's output: less than half a one-voxel shift (0.0372).
+  decorrelation: 0.015,
+  // Voxel mean and standard deviation, relative to the command line's (a 1.01 scale is 0.01).
+  intensity: 0.006,
   // Correlation with the fixed image, absolute.
-  fixedCorrelation: 0.001,
-  // 99.9th percentile of the absolute voxel difference: twice the measured 12. A one-voxel shift
-  // of the WebAssembly output gives 80.
-  p999: 24,
+  fixedCorrelation: 0.002,
+  // 99.9th percentile of the absolute voxel difference: above the measured 49 and below a one-voxel shift (79).
+  p999: 64,
 });
 
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
