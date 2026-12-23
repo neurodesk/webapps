@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { windowsSigningConfig } from './windows-signing.mjs';
 import { macNotarizeConfig } from './mac-notarize.mjs';
+import { macSigningConfig } from './mac-signing.mjs';
 import { prepareReleaseFiles } from './release-files.mjs';
 import { loadBundle, verifyBundle } from '../../packages/desktop/src/bundle.js';
 import { findCatalog, loadAppsRegistry } from '../lib/apps-registry.mjs';
@@ -24,6 +25,7 @@ const catalog = findCatalog(registry, (await loadBundle(resources)).catalog);
 const { desktop } = catalog;
 const artifacts = await build({ projectDir, publish: 'never', config: {
   ...windowsSigningConfig(desktop.executable),
+  ...macSigningConfig(),
   ...macNotarizeConfig(),
   ...builderConfig(registry, catalog),
   extraResources: [{ from: resources, to: 'offline' }],
