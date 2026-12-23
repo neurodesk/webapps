@@ -1604,28 +1604,32 @@ async function previewTracks(allFiles, { actionLabel, missingNote, extraCards, p
             }
           }
         }
+        let reachedEndOfHeader = false;
         if (!parsedWithHelper) {
           if (indexedRemainingBytes <= 0 || indexedRemainingRefs <= 0) {
             deferred = true;
           } else {
             let scanned = 0;
-            let scannedBytes = 0;
+            let decompressedForFile = 0;
             const streamBudget = Math.min(PREVIEW_MAX_DECOMPRESSED_BYTES, indexedRemainingBytes);
             try {
               for await (const line of streamLines(file, {
                 chunkBytes: PREVIEW_CHUNK_BYTES,
                 maxDecompressedBytes: streamBudget,
                 truncateAtLimit: true,
+                onDecompressedBytes: (total) => { decompressedForFile = total; },
                 onTruncated: () => { hitBudget = true; },
                 signal,
               })) {
+                if (line.startsWith('#CHROM') || (line.length > 0 && !line.startsWith('#'))) {
+                  reachedEndOfHeader = true;
+                  break;
+                }
                 scanned += 1;
-                scannedBytes += line.length + 1;
                 if (scanned > 500) {
                   vcfBlockTruncated = true;
                   break;
                 }
-                if (line.length > 0 && !line.startsWith('#')) break;
                 if (line.startsWith('##contig=<')) {
                   const idM = /\bID=([^,>]+)/.exec(line);
                   const lenM = /\blength=(\d+)/.exec(line);
@@ -1653,20 +1657,21 @@ async function previewTracks(allFiles, { actionLabel, missingNote, extraCards, p
             if (hitBudget) {
               indexedRemainingBytes = 0;
             } else {
-              indexedRemainingBytes = Math.max(0, indexedRemainingBytes - Math.max(scannedBytes, 1));
+              indexedRemainingBytes = Math.max(0, indexedRemainingBytes - decompressedForFile);
             }
             indexedRemainingRefs = Math.max(0, indexedRemainingRefs - entries.length);
           }
         }
+        const isSampledCount = !reachedEndOfHeader && (vcfBlockTruncated || hitBudget);
         summary = deferred
           ? 'Header deferred (preview budget)'
           : hitLargeHeader
             ? 'Large header (inspect on Run)'
             : entries.length
-              ? ((vcfBlockTruncated || hitBudget)
+              ? (isSampledCount
                 ? `≥ ${entries.length} contig(s) in header (sampled)`
                 : `${entries.length} contig(s) in header`)
-              : (hitBudget || vcfBlockTruncated ? 'Preview head scanned' : 'Compressed VCF header');
+              : (isSampledCount ? 'Preview head scanned' : 'Compressed VCF header');
         for (const [chrom, len] of entries) {
           contigNames.add(chrom);
           if (contigRows.length < 15) {

@@ -1198,4 +1198,32 @@ test('indexed preview budgets share ref & gzip-VCF limits across files, signal V
   assert.match(orderB.html, /Sample Features &amp; Barcodes/);
   assert.match(orderB.html, /TP53/);
   assert.match(orderB.html, /AAAC-1/);
+
+  // 5. Highly compressible short-header gzip VCFs charge actual decoded bytes against shared 512 KiB budget
+  //    AND a complete header with #CHROM on line 500 + large variant is NOT falsely marked (sampled).
+  const line500Vcf = [
+    '##fileformat=VCFv4.2',
+    ...Array.from({ length: 498 }, (_, i) => `##contig=<ID=c${i},length=10000>`),
+    '#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO',
+    ...Array.from({ length: 4000 }, (_, i) => `c0\t${i + 1}\t.\tA\tG\t50\tPASS\tNOTE=${'Z'.repeat(160)}`),
+  ].join('\n');
+  const line500Gz = gzipSync(enc.encode(line500Vcf));
+  const shortHdrFiles = [1, 2, 3, 4, 5].map((i) => makeFile(line500Gz, `short_hdr_${i}.vcf.gz`));
+  const shortHdrPrev = await buildInputPreview(shortHdrFiles, {
+    kind: 'tracks',
+    parsers: { parseVcfContigLengths },
+  });
+  // First file has complete header (#CHROM on line 500) -> exact 498 contigs, NOT sampled
+  assert.match(shortHdrPrev.html, /short_hdr_1\.vcf\.gz<\/td><td>Tabix VCF<\/td><td class="nd-numeric">[^<]+<\/td><td>498 contig\(s\) in header<\/td>/);
+  // Actual decompressed chunk bytes across the 5 files exhaust the shared 512 KiB budget so file 5 defers
+  assert.match(shortHdrPrev.html, /short_hdr_5\.vcf\.gz<\/td><td>Tabix VCF<\/td><td class="nd-numeric">[^<]+<\/td><td>Header deferred \(preview budget\)<\/td>/);
+
+  // 6. Default parseVcfContigLengths keeps full-analysis maxContigs=Infinity (>100,000 contigs succeeds)
+  const manyContigLines = ['##fileformat=VCFv4.2'];
+  for (let i = 0; i < 100_001; i++) manyContigLines.push(`##contig=<ID=k${i},length=9>`);
+  manyContigLines.push('#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO');
+  manyContigLines.push('k0\t1\t.\tA\tG\t50\tPASS\t.');
+  const manyContigBgzf = encodeBgzf(enc.encode(`${manyContigLines.join('\n')}\n`));
+  const bigContigs = await parseVcfContigLengths(manyContigBgzf);
+  assert.equal(Object.keys(bigContigs).length, 100_001);
 });

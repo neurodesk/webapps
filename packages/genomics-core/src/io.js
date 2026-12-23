@@ -456,6 +456,7 @@ export async function* streamDecodedChunks(
     chunkBytes = DEFAULT_CHUNK_BYTES,
     signal,
     onRawBytes,
+    onDecompressedBytes,
     truncateAtLimit = false,
     onTruncated = null,
   } = {},
@@ -532,16 +533,19 @@ export async function* streamDecodedChunks(
           state = 'HEADER';
           if (inflated.byteLength > remaining) {
             totalDecompressed = maxDecompressedBytes;
+            onDecompressedBytes?.(totalDecompressed);
             truncated = true;
             if (remaining > 0) yield inflated.subarray(0, remaining);
             return;
           }
           totalDecompressed += inflated.byteLength;
+          onDecompressedBytes?.(totalDecompressed);
           if (inflated.byteLength > 0) yield inflated;
           continue;
         }
         const inflated = decodeBgzfBlock(block, activeHeader.headerLen, maxDecompressedBytes - totalDecompressed);
         totalDecompressed += inflated.byteLength;
+        onDecompressedBytes?.(totalDecompressed);
         memberCount += 1;
         state = 'HEADER';
         if (inflated.byteLength > 0) yield inflated;
@@ -561,10 +565,12 @@ export async function* streamDecodedChunks(
               pendingOut.push(chunk.slice(0, remaining));
             }
             totalDecompressed = maxDecompressedBytes;
+            onDecompressedBytes?.(totalDecompressed);
             truncated = true;
             throw TRUNCATE_SENTINEL;
           }
           totalDecompressed += chunk.byteLength;
+          onDecompressedBytes?.(totalDecompressed);
           if (totalDecompressed > maxDecompressedBytes) {
             limitError = new GenomicsLimitError(
               `Decompressed stream exceeds ${maxDecompressedBytes} byte budget`,
@@ -677,6 +683,7 @@ export async function* streamDecodedChunks(
         if (chunk.byteLength > remaining) {
           if (remaining > 0) {
             totalDecompressed = maxDecompressedBytes;
+            onDecompressedBytes?.(totalDecompressed);
             yield chunk.subarray(0, remaining);
           }
           onTruncated?.();
@@ -684,6 +691,7 @@ export async function* streamDecodedChunks(
         }
       }
       totalDecompressed += chunk.byteLength;
+      onDecompressedBytes?.(totalDecompressed);
       if (totalDecompressed > maxDecompressedBytes) {
         throw new GenomicsLimitError(`Input stream exceeds ${maxDecompressedBytes} byte budget`);
       }
@@ -708,6 +716,7 @@ export async function* streamDecodedChunks(
       if (headerCarry.byteLength > remaining) {
         if (remaining > 0) {
           totalDecompressed = maxDecompressedBytes;
+          onDecompressedBytes?.(totalDecompressed);
           yield headerCarry.subarray(0, remaining);
         }
         onTruncated?.();
@@ -715,6 +724,7 @@ export async function* streamDecodedChunks(
       }
     }
     totalDecompressed += headerCarry.byteLength;
+    onDecompressedBytes?.(totalDecompressed);
     if (totalDecompressed > maxDecompressedBytes) {
       throw new GenomicsLimitError(`Input stream exceeds ${maxDecompressedBytes} byte budget`);
     }
@@ -753,6 +763,7 @@ export async function* streamLines(
     chunkBytes = DEFAULT_CHUNK_BYTES,
     signal,
     onRawBytes,
+    onDecompressedBytes,
     truncateAtLimit = false,
     onTruncated = null,
   } = {},
@@ -774,6 +785,7 @@ export async function* streamLines(
     chunkBytes,
     signal,
     onRawBytes,
+    onDecompressedBytes,
     truncateAtLimit,
     onTruncated: () => {
       truncated = true;
