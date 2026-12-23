@@ -8385,7 +8385,10 @@ async function openAutomationStore({ inputs, signal, progress }: OperationContex
   els.customStainName.value = 'Agent volume'
   setCustomStoreUrls([store.url])
   syncSourceControls()
+  const existingLayerIds = new Set(stainLayers.map((entry) => entry.id))
   const layer = commitCustomLayer()
+  const createdByAutomation = !existingLayerIds.has(layer.id)
+  const previousAgentRoot = agentLayerRoots.get(layer.id)
   agentLayerRoots.set(layer.id, normalizeZarrStoreUrl(store.url))
   progress({ message: 'Loading OME-Zarr metadata and image chunks' })
   try {
@@ -8408,12 +8411,23 @@ async function openAutomationStore({ inputs, signal, progress }: OperationContex
       view: captureView(),
     } }
   } catch (error) {
-    agentLayerRoots.delete(layer.id)
-    if (dispatchEpoch === sceneEpoch) {
-      await removeStainLayer(layer.id)
+    if (previousAgentRoot !== undefined) {
+      agentLayerRoots.set(layer.id, previousAgentRoot)
     } else {
-      await removeStainLayerRuntime(layer.id)
-      stainLayers = stainLayers.filter((entry) => entry.id !== layer.id)
+      agentLayerRoots.delete(layer.id)
+    }
+    if (createdByAutomation) {
+      if (dispatchEpoch === sceneEpoch) {
+        await removeStainLayer(layer.id)
+      } else {
+        await removeStainLayerRuntime(layer.id)
+        stainLayers = stainLayers.filter((entry) => entry.id !== layer.id)
+        if (activeStainLayerId === layer.id) activeStainLayerId = null
+        renderStainLayers()
+        syncDandiGroupActions()
+        updateUrlFromControls()
+      }
+    } else if (dispatchEpoch !== sceneEpoch) {
       if (activeStainLayerId === layer.id) activeStainLayerId = null
       renderStainLayers()
       syncDandiGroupActions()

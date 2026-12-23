@@ -2789,8 +2789,11 @@ test('stalled remote EM download and superseded automation open-url do not block
   let releaseDelayedAuto = null;
   let delayedUploadChunkRequested = false;
   let releaseDelayedUploadChunk = null;
+  let hangPriorStainChunk = false;
+  let priorStainChunkHeld = false;
+  let releasePriorStainChunk = null;
 
-  const fulfillTinyZarr = async (route, { hangAttrs = false, hangChunk = false } = {}) => {
+  const fulfillTinyZarr = async (route, { hangAttrs = false, hangChunk = false, onChunkHold } = {}) => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith('/.zgroup')) {
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ zarr_format: 2 }) });
@@ -2839,10 +2842,14 @@ test('stalled remote EM download and superseded automation open-url do not block
     }
     if (/\/0\/\d+\.\d+\.\d+$/.test(path)) {
       if (hangChunk) {
-        delayedUploadChunkRequested = true;
-        await new Promise((resolve) => {
-          releaseDelayedUploadChunk = resolve;
-        });
+        if (onChunkHold) {
+          await onChunkHold();
+        } else {
+          delayedUploadChunkRequested = true;
+          await new Promise((resolve) => {
+            releaseDelayedUploadChunk = resolve;
+          });
+        }
       }
       try {
         return await route.fulfill({ contentType: 'application/octet-stream', body: Buffer.alloc(8 ** 3, 140) });
@@ -2872,7 +2879,16 @@ test('stalled remote EM download and superseded automation open-url do not block
       // Expected once the aborted fetch disconnects.
     }
   });
-  await page.context().route('**/prior-stain/**', (route) => fulfillTinyZarr(route));
+  await page.context().route('**/prior-stain/**', (route) =>
+    fulfillTinyZarr(route, {
+      hangChunk: hangPriorStainChunk,
+      onChunkHold: () =>
+        new Promise((resolve) => {
+          priorStainChunkHeld = true;
+          releasePriorStainChunk = resolve;
+        }),
+    }),
+  );
   await page.context().route('**/delayed-auto-zarr/**', (route) => fulfillTinyZarr(route, { hangAttrs: true }));
   await page.context().route('**/delayed-upload-zarr/**', (route) => fulfillTinyZarr(route, { hangChunk: true }));
 
@@ -2959,4 +2975,35 @@ test('stalled remote EM download and superseded automation open-url do not block
   expect(urlAfterUploadSupersede.searchParams.get('activeLayer')).toBeNull();
   expect(urlAfterUploadSupersede.searchParams.getAll('url')).toEqual([]);
   expect(urlAfterUploadSupersede.searchParams.get('layers') ?? '').not.toContain('delayed-upload-zarr');
+
+  // 4. Re-open the existing user layer ('prior-stain') via automation while its chunk upload hangs,
+  // then replace with replacement3.mrc; superseding automation must fail without deleting 'prior-stain'.
+  hangPriorStainChunk = true;
+  await page.evaluate(() =>
+    globalThis.neurodeskAutomation.dispatch('start', {
+      operation: 'open-url',
+      inputs: { store: { url: 'http://localhost:4173/prior-stain/' } },
+    }),
+  );
+  await expect.poll(() => priorStainChunkHeld, { timeout: 15_000 }).toBe(true);
+
+  await page.locator('#localImageFiles').setInputFiles({
+    name: 'replacement3.mrc',
+    mimeType: 'application/octet-stream',
+    buffer: buildTinyMrcBuffer(16, 16, 16),
+  });
+  await expect(page.locator('#status')).toContainText(/EM volume loaded · replacement3\.mrc · 16 × 16 × 16/, { timeout: 15_000 });
+  await expect.poll(
+    async () => (await page.evaluate(() => globalThis.neurodeskAutomation.dispatch('snapshot', {}))).state,
+    { timeout: 15_000 },
+  ).toBe('failed');
+  releasePriorStainChunk?.();
+  await page.waitForTimeout(300);
+  await expect(page.locator('#source')).toHaveValue('files');
+  await expect(page.locator('#status')).toContainText(/EM volume loaded · replacement3\.mrc · 16 × 16 × 16/);
+  await expect(page.locator('#stainLayers')).toContainText('prior-stain');
+  const urlAfterExistingLayerSupersede = new URL(page.url());
+  expect(urlAfterExistingLayerSupersede.searchParams.get('activeLayer')).toBeNull();
+  expect(urlAfterExistingLayerSupersede.searchParams.getAll('url')).toEqual([]);
+  expect(urlAfterExistingLayerSupersede.searchParams.get('layers') ?? '').toContain('prior-stain');
 });
