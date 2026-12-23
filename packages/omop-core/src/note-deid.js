@@ -50,7 +50,8 @@ const CLINICAL_EPONYM_PAIRS = new Set([
   'mallory weiss', 'zollinger ellison', 'wernicke korsakoff', 'salter harris', 'osgood schlatter',
   'legg calve', 'goodpasture syndrome', 'barthel index', 'apgar score', 'glasgow coma',
   'beck depression', 'hamilton depression', 'katz index', 'lawton scale', 'braden scale',
-  'morse fall', 'wells score', 'wells criteria', 'ranson criteria', 'bishop score',
+  'morse fall', 'wells score', 'wells criteria', 'ranson criteria', 'bishop score', 'grace score',
+  'child pugh', 'meld score', 'sofa score', 'apache score', 'timi score', 'framingham score',
   'fowler position', 'sims position', 'trendelenburg position', 'lithotomy position',
   'williams syndrome', 'turner syndrome', 'edwards syndrome', 'patau syndrome', 'angelman syndrome',
   'prader willi', 'ehlers danlos', 'sjogren syndrome', 'kawasaki disease', 'alport syndrome',
@@ -114,15 +115,40 @@ const HONORIFIC_NON_NAME_WORDS = new Set([
   'this', 'was', 'were', 'with',
 ]);
 
-// Clinical modifiers that must not trigger single-token first-name fallback before a heading/metric
-// (e.g. "Patient: High Blood Pressure: 120/80", "Patient: Baseline Pain Score: 4", "Patient: Mild Pain Score: 4").
+// Clinical, anatomical, and temporal modifiers that must not trigger single-token first-name fallback
+// before a heading/metric (e.g. "Patient: High Blood Pressure: 120/80", "Patient: Abdominal Pain Score: 4",
+// "Patient: Morning Blood Pressure: 120/80"). Never blocks 2-token person names.
 const CLINICAL_QUALIFIER_WORDS = new Set([
   ...HONORIFIC_NON_NAME_WORDS,
-  'acute', 'average', 'baseline', 'chronic', 'current', 'daily', 'diastolic', 'elevated', 'final',
-  'general', 'high', 'initial', 'low', 'maximum', 'mean', 'mild', 'minimum', 'moderate', 'negative',
-  'new', 'no', 'none', 'normal', 'overall', 'peak', 'positive', 'prior', 'recent', 'resting',
-  'routine', 'severe', 'stable', 'systolic', 'total', 'usual', 'vital',
+  'abdominal', 'acute', 'admission', 'afternoon', 'ambulatory', 'arm', 'arterial', 'average',
+  'back', 'baseline', 'bedside', 'bilateral', 'bone', 'brain', 'capillary', 'cardiac', 'central',
+  'cervical', 'chronic', 'complete', 'control', 'cranial', 'current', 'daily', 'diastolic',
+  'elevated', 'epigastric', 'evening', 'exercise', 'eye', 'facial', 'fasting', 'final', 'flank',
+  'followup', 'foot', 'gastric', 'general', 'hand', 'head', 'hepatic', 'high', 'hip', 'home',
+  'hourly', 'inguinal', 'initial', 'inpatient', 'intermittent', 'intestinal', 'intraoperative',
+  'intrapartum', 'joint', 'kidney', 'knee', 'latest', 'left', 'leg', 'limb', 'liver', 'low',
+  'lower', 'lumbar', 'lung', 'maximum', 'mean', 'mild', 'minimum', 'moderate', 'morning', 'muscle',
+  'muscular', 'neck', 'negative', 'nerve', 'neurologic', 'neuropathic', 'new', 'night', 'no',
+  'nocturnal', 'none', 'normal', 'ocular', 'office', 'oral', 'orthostatic', 'outpatient', 'overall',
+  'peak', 'pelvic', 'perineal', 'peripheral', 'persistent', 'pleuritic', 'positive', 'postop',
+  'postoperative', 'postprandial', 'preop', 'preoperative', 'preprandial', 'prior', 'pulmonary',
+  'random', 'recent', 'rectal', 'renal', 'repeat', 'resting', 'right', 'routine', 'sacral',
+  'seated', 'severe', 'shoulder', 'sinus', 'sitting', 'skin', 'somatic', 'spinal', 'stable',
+  'standing', 'sternal', 'stomach', 'substernal', 'supine', 'systolic', 'target', 'thoracic',
+  'throat', 'total', 'triage', 'unilateral', 'upper', 'urinary', 'usual', 'uterine', 'vaginal',
+  'vascular', 'venous', 'visceral', 'vital', 'whole', 'worst', 'wrist',
 ]);
+
+// All-caps vital/lab header acronyms that indicate a clinical metric when followed by ":" or a non-age value.
+const CLINICAL_VITAL_ACRONYMS = new Set([
+  'BP', 'HR', 'RR', 'SPO2', 'BMI', 'DOB', 'MRN', 'WBC', 'RBC', 'HGB', 'HCT', 'PLT',
+  'INR', 'TSH', 'PSA', 'BUN', 'CR', 'ALT', 'AST', 'BNP', 'CRP', 'ESR', 'CK', 'LDH',
+]);
+
+// Recognizes demographic age/sex expressions ("36-year-old", "42M", "45F", "34 y/o", "61 F")
+// so surnames followed by an age ("Priya Blood 36-year-old", "Wei Pain 45F") are never mistaken for metrics.
+const AGE_OR_SEX_NUM_RE = /^[ \t]+\d{1,3}(?:[ \t-]*(?:[MF]\b|y\/?o\b|y\.o\.|yo\b)|[-\s]+(?:year|yr)s?(?:[-\s]*old)?\b)/i;
+const SCORE_FRACTION_RE = /^[ \t]+\d+(?:\.\d+)?[ \t]*\/[ \t]*\d+/;
 
 const CLINICAL_VERB_OR_HEADING_STOP_WORDS = new Set([
   ...CLINICAL_HEADING_WORDS,
@@ -274,29 +300,39 @@ const PHI_TEXT_RULES = [
         if (isClinicalAcronym(tok)) return false;
         return true;
       };
-      const startsClinicalHeadingOrMetric = (tok, afterPos) => {
+      const startsClinicalHeadingOrMetric = (tok, afterPos, allowBareNumber = false) => {
         const after = out.slice(afterPos, afterPos + 32);
         const low = tok.toLowerCase();
-        if (COLON_CLINICAL_LABEL_WORDS.has(low) && /^[ \t]*(?::|\d)/.test(after)) return true;
+        if (CLINICAL_VITAL_ACRONYMS.has(tok) && /^[ \t]*(?::|\d)/.test(after) && !AGE_OR_SEX_NUM_RE.test(after)) {
+          return true;
+        }
+        if (CLINICAL_HEADING_WORDS.has(low) && /^[ \t]*(?::|\d)/.test(after)) {
+          return true;
+        }
+        if (COLON_CLINICAL_LABEL_WORDS.has(low)) {
+          if (/^[ \t]*:/.test(after) || SCORE_FRACTION_RE.test(after)) return true;
+          if (allowBareNumber && /^[ \t]+\d/.test(after) && !AGE_OR_SEX_NUM_RE.test(after)) return true;
+        }
         const nextWord = after.match(/^[ \t]+([A-Za-z][A-Za-z'-]{1,20})/)?.[1]?.toLowerCase() ?? '';
         return Boolean(nextWord && CLINICAL_HEADING_PHRASES.has(`${low} ${nextWord}`));
       };
       // Surname position (2nd token after honorific or label): accepts surname-compatible words like
       // "Head", "Day", "May", "Flint", "Blood", "Pain", "Scale" and ALL-CAPS surnames like "SHARMA",
       // rejecting clinical verbs, unambiguous headings, acronyms, or tokens starting a clinical heading/metric.
+      // Bare digits (e.g. ages "45F", "36-year-old", "34 y/o") are NOT treated as metrics in surname position.
       const isValidSurnameAfterContext = (tok, nextChar, afterPos = -1) => {
         if (isClinicalAcronym(tok)) return false;
         const low = tok.toLowerCase();
         if (CLINICAL_VERB_OR_HEADING_STOP_WORDS.has(low)) return false;
         if (nextChar === ':' && COLON_CLINICAL_LABEL_WORDS.has(low)) return false;
-        if (afterPos >= 0 && startsClinicalHeadingOrMetric(tok, afterPos)) return false;
+        if (afterPos >= 0 && startsClinicalHeadingOrMetric(tok, afterPos, false)) return false;
         return true;
       };
       const isValidTrailingTok = (tok, firstAllCaps, nextChar, afterPos = -1) => {
         if (nextChar === ':') return false;
         if (!isValidNameTok(tok)) return false;
         if (CLINICAL_TRAILING_STOP_WORDS.has(tok.toLowerCase())) return false;
-        if (afterPos >= 0 && startsClinicalHeadingOrMetric(tok, afterPos)) return false;
+        if (afterPos >= 0 && startsClinicalHeadingOrMetric(tok, afterPos, true)) return false;
         const tokAllCaps = tok === tok.toUpperCase() && tok.length >= 2;
         if (!firstAllCaps && tokAllCaps) return false;
         return true;
@@ -378,6 +414,7 @@ const PHI_TEXT_RULES = [
               && !HONORIFIC_NON_NAME_WORDS.has(tok1.toLowerCase())
               && isValidSurnameAfterContext(tok2, nextAfter2, after2Pos)
               && !CLINICAL_HEADING_PHRASES.has(pairLow)
+              && !CLINICAL_EPONYM_PAIRS.has(pairLow)
               && !isHeadingColon
             ) {
               if (tok3) {
@@ -402,6 +439,7 @@ const PHI_TEXT_RULES = [
               if (
                 isValidSurnameAfterContext(tok1, '')
                 && !CLINICAL_HEADING_PHRASES.has(pairLow)
+                && !CLINICAL_EPONYM_PAIRS.has(pairLow)
               ) {
                 if (isValidSurnameAfterContext(tok2, nextAfterBase, afterBasePos)) {
                   matchLen = baseFull.length;
@@ -417,7 +455,7 @@ const PHI_TEXT_RULES = [
                   }
                 } else if (
                   !CLINICAL_QUALIFIER_WORDS.has(tok1.toLowerCase())
-                  && startsClinicalHeadingOrMetric(tok2, afterBasePos)
+                  && startsClinicalHeadingOrMetric(tok2, afterBasePos, false)
                 ) {
                   // A labelled first name (+ optional middle initial) immediately followed by a clinical
                   // heading/metric (e.g. "Patient: Priya A. Pain Score: 4", "Patient: Priya Assessment: stable",
@@ -465,29 +503,33 @@ const PHI_TEXT_RULES = [
         // Allow ALL-CAPS given name with ALL-CAPS surname OR mixed/apostrophe surname ("JOHN O\u2019Connor", "JOHN SMITH")
         const caseCompatible = !isFirstAllCaps || isLastAllCaps || /^[A-Z](?:[a-z]|['\u2019][A-Z])/.test(last);
         const periodlessMidConflict = Boolean(mid && !mid.endsWith('.') && CLINICAL_TRAILING_STOP_WORDS.has(lastLow));
-        const shouldRedact = COMMON_GIVEN_NAMES.has(firstLow)
-          && isValidNameTok(last)
-          && !periodlessMidConflict
+        const afterFullPos = offset + full.length;
+        const nextAfterFull = out[afterFullPos] ?? '';
+        const isGivenBase = COMMON_GIVEN_NAMES.has(firstLow)
           && !(isFirstAllCaps && CLINICAL_ALLCAPS_WORDS.has(first))
           && caseCompatible
           && !isClinicalEponym;
-        if (shouldRedact) {
-          const afterFullPos = offset + full.length;
-          const nextAfterFull = out[afterFullPos] ?? '';
-          if (
+        const isHeadingAfterGiven = isGivenBase
+          && !periodlessMidConflict
+          && (
             (nextAfterFull === ':' && COLON_CLINICAL_LABEL_WORDS.has(lastLow))
-            || startsClinicalHeadingOrMetric(last, afterFullPos)
-          ) {
-            // Common given name (+ optional middle initial) immediately followed by a clinical heading/metric
-            // (e.g. "John A. Pain Score: 4", "John Pain Score: 4", "John Scale: 4", "John Pain 4/10"):
-            // redact the given name prefix while preserving the clinical heading/metric verbatim.
-            const prefixEndPos = offset + full.slice(0, full.length - last.length).trimEnd().length;
-            chunks.push(out.slice(cursor, offset), '[REDACTED_NAME]');
-            cursor = prefixEndPos;
-            givenSurnameRe.lastIndex = prefixEndPos;
-            count += 1;
-            continue;
-          }
+            || startsClinicalHeadingOrMetric(last, afterFullPos, false)
+          );
+        if (isHeadingAfterGiven) {
+          // Common given name (+ optional middle initial) immediately followed by a clinical heading/metric
+          // (e.g. "John A. Blood Pressure: 120/80", "John A. Pain Score: 4", "John Scale: 4", "John Pain 4/10"):
+          // redact the given name prefix while preserving the clinical heading/metric verbatim.
+          const prefixEndPos = offset + full.slice(0, full.length - last.length).trimEnd().length;
+          chunks.push(out.slice(cursor, offset), '[REDACTED_NAME]');
+          cursor = prefixEndPos;
+          givenSurnameRe.lastIndex = prefixEndPos;
+          count += 1;
+          continue;
+        }
+        const shouldRedact = isGivenBase
+          && isValidNameTok(last)
+          && !periodlessMidConflict;
+        if (shouldRedact) {
           let endPos = afterFullPos;
           // Consume up to 2 additional capitalized middle/compound surname tokens on the same line
           // (e.g. "Mary Ann McDonald", "Patient Mary Ann O\u2019Neill-Jones", "John Smith Jones")
