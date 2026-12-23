@@ -180,23 +180,24 @@ for (const boneVal of WHOLEBODY_BONE_VALUES) {
   else WHOLEBODY_REGION_BY_VALUE.set(boneVal, "pelvis");
 }
 
-const ARM_FILENAME_RE = /(?:forearm|biceps(?![_\s-]*femor)|triceps|brachioradialis|(?:^|[^a-z])arm(?:[^a-z]|$))/i;
-const THIGH_FILENAME_RE = /(?:thigh|femur|femoris|quadriceps|hamstring|glute|pelvis|(?:^|[^a-z])(?:quad|hip)(?:[^a-z]|$))/i;
-const LEG_FILENAME_RE = /(?:calf|gastroc(?:nemius)?|soleus|tibialis|tibia|fibula|achilles|(?:^|[^a-z])(?:leg|shank)(?:[^a-z]|$))/i;
+const THIGH_FILENAME_RE = /(?:thigh|femur|femoris|biceps[\s._-]*femor|quadriceps|hamstring|glute|pelvis|(?:^|[^a-z])(?:quad|hip)(?:[^a-z]|$))/i;
+const LEG_FILENAME_RE = /(?:calf|gastroc(?:nemius)?|soleus|triceps[\s._-]*surae|tibialis|tibia|fibula|achilles|(?:^|[^a-z])(?:leg|shank)(?:[^a-z]|$))/i;
+const ARM_FILENAME_RE = /(?:forearm|biceps(?![\s._-]*femor)|triceps(?![\s._-]*surae)|brachioradialis|(?:^|[^a-z])arm(?:[^a-z]|$))/i;
 
 /**
  * Infer anatomical region ("arm", "thigh", or "leg") from a filename.
  * Unambiguous multi-syllable anatomical terms match as substrings (so CamelCase
  * compounds like `LeftForearm_T2.nii.gz`, `MidCalf_FSE.nii.gz`, and
- * `tibialis_anterior.nii.gz` match), while short ambiguous words (`arm`, `leg`,
- * `shank`, `quad`, `hip`) require non-letter boundaries so `warm` / `legacy`
- * never false-match.
+ * `tibialis_anterior.nii.gz` match), lower-limb anatomical compounds
+ * (`biceps.femoris`, `triceps_surae`) take precedence over generic arm terms,
+ * and short ambiguous words (`arm`, `leg`, `shank`, `quad`, `hip`) require
+ * non-letter boundaries so `warm` / `legacy` never false-match.
  */
 export function inferBodyPartFromFilename(filename) {
   const name = String(filename || "");
-  if (ARM_FILENAME_RE.test(name)) return "arm";
   if (THIGH_FILENAME_RE.test(name)) return "thigh";
   if (LEG_FILENAME_RE.test(name)) return "leg";
+  if (ARM_FILENAME_RE.test(name)) return "arm";
   return null;
 }
 

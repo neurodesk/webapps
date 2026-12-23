@@ -2562,3 +2562,116 @@ test('a failed example switch restores the previously loaded stain layer instead
   await expect(page.locator('#stainLayers')).not.toContainText('NextBrain Case 1 H&E ROI');
   await expect(page.locator('#emptyState')).toBeHidden();
 });
+
+test('adding a second stain layer keeps the first layer streaming on zoom, and interrupting an example leaves no orphan volume', async ({ page }) => {
+  const storeAHighResHits = [];
+  let releaseExampleChunk = null;
+
+  const fulfillTwoLevelStore = async (route, { onLevel0, delayChunk = false } = {}) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/.zgroup')) {
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ zarr_format: 2 }) });
+    }
+    if (path.endsWith('/.zattrs') && !/\/[01]\/\.zattrs$/.test(path)) {
+      return route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify({
+          multiscales: [{
+            version: '0.4',
+            axes: ['z', 'y', 'x'].map((name) => ({ name, type: 'space', unit: 'millimeter' })),
+            datasets: [
+              { path: '0', coordinateTransformations: [{ type: 'scale', scale: [1, 1, 1] }] },
+              { path: '1', coordinateTransformations: [{ type: 'scale', scale: [2, 2, 2] }] },
+            ],
+          }],
+        }),
+      });
+    }
+    if (path.endsWith('/0/.zarray')) {
+      return route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify({
+          zarr_format: 2, shape: [16, 16, 16], chunks: [16, 16, 16],
+          dtype: '|u1', compressor: null, fill_value: 0, order: 'C', filters: null,
+        }),
+      });
+    }
+    if (path.endsWith('/1/.zarray')) {
+      return route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify({
+          zarr_format: 2, shape: [8, 8, 8], chunks: [8, 8, 8],
+          dtype: '|u1', compressor: null, fill_value: 0, order: 'C', filters: null,
+        }),
+      });
+    }
+    if (path.endsWith('/.zattrs')) {
+      return route.fulfill({ contentType: 'application/json', body: '{}' });
+    }
+    const isChunk = /\/[01]\/\d+\.\d+\.\d+$/.test(path);
+    if (delayChunk && isChunk && !releaseExampleChunk) {
+      await new Promise((resolve) => {
+        releaseExampleChunk = resolve;
+      });
+    }
+    if (/\/0\/\d+\.\d+\.\d+$/.test(path)) {
+      onLevel0?.(path);
+      return route.fulfill({ contentType: 'application/octet-stream', body: Buffer.alloc(16 ** 3, 180) });
+    }
+    if (/\/1\/\d+\.\d+\.\d+$/.test(path)) {
+      return route.fulfill({ contentType: 'application/octet-stream', body: Buffer.alloc(8 ** 3, 120) });
+    }
+    return route.fulfill({ status: 404, body: 'not found' });
+  };
+
+  await page.context().route('**/multi-store-a/**', (route) =>
+    fulfillTwoLevelStore(route, { onLevel0: (p) => storeAHighResHits.push(p) }),
+  );
+  await page.context().route('**/multi-store-b/**', (route) => fulfillTwoLevelStore(route));
+  await page.context().route('**/examples/zarro/microscopy-stack/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (/\/\d+\/\d+(?:\.\d+)+$/.test(path) && !releaseExampleChunk) {
+      await new Promise((resolve) => {
+        releaseExampleChunk = resolve;
+      });
+    }
+    await route.continue();
+  });
+
+  // 1. Load Store A, click New stain layer, load Store B, return to Store A, and zoom to L0
+  await page.goto('/?source=custom&layout=30');
+  await page.getByLabel('OME-Zarr store URL 1').fill('http://localhost:4173/multi-store-a/');
+  await page.getByRole('button', { name: 'Load volume' }).click();
+  await expect(page.locator('#emptyState')).toBeHidden({ timeout: 15_000 });
+  await expect(page.locator('#stainLayers')).toContainText('multi-store-a');
+
+  await page.getByRole('button', { name: '+ New stain layer' }).click();
+  await page.getByLabel('OME-Zarr store URL 1').fill('http://localhost:4173/multi-store-b/');
+  await page.getByRole('button', { name: 'Load volume' }).click();
+  await expect(page.locator('#stainLayers')).toContainText('multi-store-b', { timeout: 15_000 });
+
+  // Return to Store A and apply higher detail level L0; Store A's read session must stay live
+  await page.locator('#stainLayers button', { hasText: 'multi-store-a' }).first().click();
+  const hitsBeforeZoom = storeAHighResHits.length;
+  await page.locator('#zoom').fill('0');
+  await page.getByRole('button', { name: 'Apply' }).click();
+  await expect.poll(() => storeAHighResHits.length, { timeout: 15_000 }).toBeGreaterThan(hitsBeforeZoom);
+
+  // 2. Start loading Zarr v2 example whose chunk upload stalls after mounting, then interrupt with Load volume
+  await page.locator('[data-neurodesk-example]').selectOption('microscopy-stack');
+  await expect.poll(() => Boolean(releaseExampleChunk), { timeout: 15_000 }).toBe(true);
+  await page.getByRole('button', { name: 'Load volume' }).click();
+  releaseExampleChunk?.();
+
+  // Store A & B remain intact (not overwritten) and exactly 1 mounted volume renders (no orphan "1,1" opacities)
+  await expect(page.locator('#stainLayers')).toContainText('multi-store-a', { timeout: 15_000 });
+  await expect(page.locator('#stainLayers')).toContainText('multi-store-b');
+  await expect.poll(async () => {
+    const attr = await page.locator('#nv-canvas').getAttribute('data-loaded-stain-layers');
+    return (attr || '').split(',').filter(Boolean).length;
+  }, { timeout: 30_000 }).toBe(1);
+  await expect(page.locator('#nv-canvas')).toHaveAttribute('data-niivue-volume-opacities', '1', { timeout: 15_000 });
+  // Confirm Store A's original URL was preserved (not overwritten by the interrupted example URL)
+  await page.locator('#stainLayers button', { hasText: 'multi-store-a' }).first().click();
+  await expect(page.getByLabel('OME-Zarr store URL 1')).toHaveValue('http://localhost:4173/multi-store-a/');
+});

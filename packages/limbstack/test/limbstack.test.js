@@ -792,6 +792,10 @@ test("underscore-delimited filenames infer thigh and arm anatomy accurately and 
   assert.equal(inferAnatomicalRegion({ filenames: ["MidCalf_FSE.nii.gz"], fallbackBodyPart: "thigh" }), "leg");
   assert.equal(inferAnatomicalRegion({ filenames: ["tibialis_anterior.nii.gz"], fallbackBodyPart: "thigh" }), "leg");
   assert.equal(inferAnatomicalRegion({ filenames: ["biceps_femoris.nii.gz"], fallbackBodyPart: "leg" }), "thigh");
+  assert.equal(inferAnatomicalRegion({ filenames: ["left_biceps.femoris_fse.nii.gz"], fallbackBodyPart: "leg" }), "thigh");
+  assert.equal(inferAnatomicalRegion({ filenames: ["calf_triceps_surae_fse.nii.gz"], fallbackBodyPart: "thigh" }), "leg");
+  assert.equal(inferAnatomicalRegion({ filenames: ["triceps_surae.nii.gz"], fallbackBodyPart: "thigh" }), "leg");
+  assert.equal(inferAnatomicalRegion({ filenames: ["left_triceps_fse.nii.gz"], fallbackBodyPart: "leg" }), "arm");
   // Non-anatomical substrings must not trigger false matches on guarded short words
   assert.equal(inferAnatomicalRegion({ filenames: ["warm_phantom.nii.gz"], fallbackBodyPart: "thigh" }), "thigh");
   assert.equal(inferAnatomicalRegion({ filenames: ["legacy_scan.nii.gz"], fallbackBodyPart: "arm" }), "arm");

@@ -364,20 +364,25 @@ async function ensureViewer() {
   return viewerReady;
 }
 
-function show(file, { propagateError = false } = {}) {
+function show(file, { propagateError = false, signal = null } = {}) {
   const revision = ++viewRevision;
   let failure = null;
   viewQueue = viewQueue.then(async () => {
-    if (revision !== viewRevision) return;
+    if (revision !== viewRevision || signal?.aborted) return;
     if (!file) return;
     const nv = await ensureViewer();
-    if (revision !== viewRevision) return;
+    if (revision !== viewRevision || signal?.aborted) return;
     await nv.loadVolumes([{ url: file, name: file.name }]);
     if (revision !== viewRevision) return;
+    if (signal?.aborted) {
+      while (nv.volumes.length) await nv.removeVolume(0);
+      nv.drawScene();
+      return;
+    }
     $("emptyState").hidden = true;
     $("viewerNotice").hidden = true;
   }).catch((error) => {
-    if (revision !== viewRevision) return;
+    if (revision !== viewRevision || signal?.aborted) return;
     if (!viewer || !viewer.volumes?.length) {
       $("emptyState").textContent = DEFAULT_EMPTY_STATE;
       $("emptyState").hidden = false;
@@ -467,9 +472,9 @@ const previewController = createPreviewController({
     });
     return new File([data.niftiBuffer], `${stem}.nii`, { type: "application/octet-stream" });
   },
-  showFile: async (file, { isStale }) => {
-    if (isStale()) return;
-    await show(file, { propagateError: true });
+  showFile: async (file, { isStale, signal }) => {
+    if (isStale() || signal?.aborted) return;
+    await show(file, { propagateError: true, signal });
   },
   clearViewer,
   onWarning: (error) => {

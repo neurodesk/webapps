@@ -237,3 +237,40 @@ test("createPreviewController returns status error and replaces loading message 
   releasePending();
   assert.deepEqual(await pendingReq, { status: "stale" });
 });
+
+test("cancelling a preview during showFile aborts its render signal and never publishes the cancelled scan", async () => {
+  const volumes = [];
+  let releaseLoad;
+  let showSignals = [];
+
+  const controller = createPreviewController({
+    clearViewer: () => {
+      volumes.length = 0;
+    },
+    convertForPreview: async ({ reco }) => ({ name: `scan${reco.scanId}.nii` }),
+    showFile: async (file, { signal }) => {
+      showSignals.push(signal);
+      if (file.name === "scan6.nii") {
+        await new Promise((resolve) => {
+          releaseLoad = resolve;
+        });
+      }
+      if (signal?.aborted) return;
+      volumes.push(file.name);
+    },
+  });
+
+  const cancelledReq = controller.request({ reco: makeReco({ scanId: 6 }) });
+  // Wait for showFile to start
+  while (!releaseLoad) await new Promise((resolve) => setTimeout(resolve, 1));
+  controller.cancelPending();
+  assert.equal(showSignals[0].aborted, true);
+  releaseLoad();
+  assert.deepEqual(await cancelledReq, { status: "stale" });
+  assert.deepEqual(volumes, []);
+
+  // Subsequent preview still renders cleanly
+  const nextReq = await controller.request({ reco: makeReco({ scanId: 9 }) });
+  assert.equal(nextReq.status, "shown");
+  assert.deepEqual(volumes, ["scan9.nii"]);
+});
