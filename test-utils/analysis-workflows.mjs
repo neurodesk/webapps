@@ -345,13 +345,24 @@ async function checkResultSelection(page) {
     );
   };
   await selected("metrics");
-  const other = choices.find((choice) => choice.value !== "metrics");
-  if (!other) return;
-  await selector.selectOption(other.value);
-  await selected(other.value);
-  await page.locator('#resultList [data-stage="metrics"] .nd-view-btn').click();
-  await selected("metrics");
-  await expect(page.locator("#report")).toBeVisible();
+  const other = choices.find((choice) => choice.value !== "metrics" && choice.value !== "__input__");
+  if (other) {
+    await selector.selectOption(other.value);
+    await selected(other.value);
+    await page.locator('#resultList [data-stage="metrics"] .nd-view-btn').click();
+    await selected("metrics");
+    await expect(page.locator("#report")).toBeVisible();
+  }
+  if (choices.some((choice) => choice.value === "__input__")) {
+    const downloads = await page.locator("#resultList .nd-download-btn").count();
+    await selector.selectOption("__input__");
+    await expect(selector).toHaveValue("__input__");
+    await expect(active).toHaveCount(0);
+    await expect(page.locator("#resultList .nd-download-btn")).toHaveCount(downloads);
+    await page.locator('#resultList [data-stage="metrics"] .nd-view-btn').click();
+    await selected("metrics");
+    await expect(page.locator("#report")).toBeVisible();
+  }
 }
 
 // Independent NumPy/SciPy references, in NIfTI storage order (x fastest).

@@ -335,20 +335,12 @@ export async function runOpenAds({
     const ssResult = await runSynthstrip({
       volume: { dims: prep.dwi.dims, pixdim: prep.dwi.pixdim, data: cleanData, affine: flatToMat4(prep.dwi.affine) },
       loadModel: async () => ({ bytes: ssBytes, hash: SYNTHSTRIP_MODEL.sha256 }),
-      createSession: async (bytes) => {
-        const sess = await ort.InferenceSession.create(bytes, {
-          executionProviders: ['cpu'],
-          graphOptimizationLevel: 'all',
-          intraOpNumThreads: numThreads,
-          interOpNumThreads: 1,
-        });
-        return {
-          run: (feeds) => sess.run(feeds),
-          inputNames: sess.inputNames,
-          outputNames: sess.outputNames,
-          dispose: () => sess.release(),
-        };
-      },
+      createSession: async (bytes) => ort.InferenceSession.create(bytes, {
+        executionProviders: ['cpu'],
+        graphOptimizationLevel: 'all',
+        intraOpNumThreads: numThreads,
+        interOpNumThreads: 1,
+      }),
       Tensor: ort.Tensor,
       signal,
     });
@@ -408,7 +400,11 @@ export async function runOpenAds({
         runPass: async (tensorData, shape) => {
           const input = new ort.Tensor('float32', tensorData, shape);
           const outputs = await dagSession.run({ [dagSession.inputNames[0]]: input });
-          return new Float32Array(outputs[dagSession.outputNames[0]].data);
+          const out = outputs[dagSession.outputNames[0]];
+          const copy = new Float32Array(out.data);
+          input.dispose();
+          out.dispose();
+          return copy;
         },
         onPass: (done, total) => onProgress(`DAGMNet DWI pass ${done}/${total}`),
       });
@@ -431,10 +427,13 @@ export async function runOpenAds({
       transforms: [{ name: 'aff.mat', bytes: dwiAffineMat, invert: true }],
       interpolation: 'nearest',
     }));
+    const identityTransformBytes = new TextEncoder().encode(
+      '#Insight Transform File V1.0\n#Transform 0\nTransform: AffineTransform_double_3_3\nParameters: 1 0 0 0 1 0 0 0 1 0 0 0\nFixedParameters: 0 0 0\n',
+    );
     const brainMaskNativeRaw = capturingLog(onProgress, () => ants.applyTransforms({
       fixed: rawFixedBytes,
       moving: movingMaskBytes,
-      transforms: [],
+      transforms: [{ name: 'identity.txt', bytes: identityTransformBytes }],
       interpolation: 'nearest',
     }));
     nativeStrokeGz = gzipSync(strokeNativeRaw);

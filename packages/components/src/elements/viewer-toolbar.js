@@ -7,7 +7,7 @@ let nextId = 0;
 // Intrinsic inline contrast minimums (px parts + rem-scaled text/padding parts,
 // sized for worst-case W/L labels) paired with a post-layout single-row wrap
 // guard to choose between inline controls and the collapsed Contrast button/row.
-const INLINE_CONTRAST_FIXED_PX = 240;
+const INLINE_CONTRAST_FIXED_PX = 272;
 const INLINE_CONTRAST_SCALED_PX = 158;
 const INLINE_TARGET_FIXED_PX = 116;
 const TOOLBAR_CHROME_PX = 36;

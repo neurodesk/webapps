@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/openads",
-  "version": "0.1.20261217",
+  "version": "0.1.20261223",
   "description": "OpenADS acute stroke DWI/PWI segmentation, radiological reporting, TreeSHAP and StrokeView cohort analysis",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE",

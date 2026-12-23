@@ -217,8 +217,10 @@ def create_manifest(root: pathlib.Path, version: str, target: str) -> dict:
     for path in sorted(root.rglob("*")):
         if path.is_symlink():
             raise ValueError(f"portable archives cannot contain a symlink: {path}")
-        if path.is_file() and path.name != "manifest.json":
+        if path.is_file():
             relative = path.relative_to(root).as_posix()
+            if relative == "manifest.json":
+                continue
             if relative.startswith("../") or relative.startswith("/"):
                 raise ValueError(f"archive path escapes its root: {relative}")
             files.append({"path": relative, "bytes": path.stat().st_size, "sha256": _sha256(path)})
