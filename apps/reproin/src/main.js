@@ -101,7 +101,6 @@ function viewResult(stage, result) {
   const generation = inputGeneration;
   return queueViewerLoad(async () => {
     if (token !== viewToken || generation !== inputGeneration) return;
-    const hadCanvas = !$("gl1").hidden;
     $("sessionSummary").hidden = true;
     $("emptyState").hidden = true;
     $("gl1").hidden = false;
@@ -114,7 +113,7 @@ function viewResult(stage, result) {
       $("location").textContent = result.path;
       results.setActive(stage);
     } catch (error) {
-      if (token === viewToken && generation === inputGeneration && !hadCanvas && !nv.volumes?.length) {
+      if (token === viewToken && generation === inputGeneration && !nv.volumes?.length) {
         $("gl1").hidden = true;
         if (dicom.length) $("sessionSummary").hidden = false;
         else $("emptyState").hidden = false;
