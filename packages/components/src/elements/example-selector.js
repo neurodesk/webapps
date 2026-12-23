@@ -3,6 +3,7 @@ import { defineElement, upgradeProperties } from './define.js';
 import { bindInfoTooltips, renderInfoIcon } from '../ui/bindInfoTooltips.js';
 import { fetchExampleFile } from '../worker/publisherExample.js';
 import { fetchModel } from '../worker/fetchModel.js';
+import { TRANSFER_RETRIES } from '../net/fetchWithRetry.js';
 import { bindPageDrop, deliverFiles, primaryInput } from '../ui/pageDrop.js';
 import { filesFromDirectoryHandle } from '../file-io/detectFiles.js';
 
@@ -364,8 +365,16 @@ export function defineExampleSelector(view = globalThis.window) {
       };
       this.#refresh();
       this.#status('loading', `Loading ${example.label}…`);
-      const onRetry = ({ status, delay }) => {
-        if (this.#active === controller) this.#status('loading', `The example host is busy (HTTP ${status}); retrying in ${Math.ceil(delay / 1000)} s…`);
+      const onRetry = ({ status, reason, delay }) => {
+        if (this.#active !== controller) return;
+        const seconds = Math.ceil(delay / 1000);
+        if (reason === 'stalled') {
+          this.#status('loading', `The example download stalled; retrying in ${seconds} s…`);
+        } else if (reason === 'interrupted') {
+          this.#status('loading', `The example download was interrupted; retrying in ${seconds} s…`);
+        } else {
+          this.#status('loading', `The example host is busy (HTTP ${status}); retrying in ${seconds} s…`);
+        }
       };
       let message = `${example.label} loaded.`;
       let inlineMessage = true;
@@ -385,6 +394,7 @@ export function defineExampleSelector(view = globalThis.window) {
                 bytes = await fetchExampleFile(asset, fetchModel, {
                   signal: controller.signal,
                   retries: 4,
+                  transferRetries: TRANSFER_RETRIES,
                   onRetry,
                 });
               } catch (error) {

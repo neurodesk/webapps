@@ -14,7 +14,25 @@ export function retryDelay(response, attempt, { baseDelay = 1000, maxDelay = 300
   return Math.min(baseDelay * 2 ** attempt, maxDelay) * (0.5 + Math.random() / 2);
 }
 
-function wait(ms, signal) {
+export const TRANSFER_RETRIES = 1;
+
+/**
+ * Classifies an interrupted download whose headers or next body chunk stalled,
+ * or whose response body dropped after 2xx headers arrived. Any post-header
+ * TypeError counts as interrupted (bounded by transferRetries); never matches a
+ * caller abort, an HTTP status failure, or a pre-header network refusal.
+ */
+export function interruptedTransfer(error, { signal, answered }) {
+  if (signal?.aborted) return null;
+  if (error?.name === 'TimeoutError') return 'stalled';
+  const code = error?.cause?.code ?? error?.code;
+  if (answered && (error?.name === 'TypeError' || ['ECONNRESET', 'ETIMEDOUT', 'UND_ERR_SOCKET'].includes(code))) {
+    return 'interrupted';
+  }
+  return null;
+}
+
+export function retryWait(ms, signal) {
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted();
     const timer = setTimeout(done, ms);
@@ -53,7 +71,7 @@ async function requestWithRetry(input, init, { retries = 4, baseDelay, maxDelay,
     const delay = retryDelay(response, attempt, { baseDelay, maxDelay });
     onRetry({ status: response?.status ?? 0, attempt: attempt + 1, delay });
     await response?.body?.cancel().catch(() => {});
-    await wait(delay, signal);
+    await retryWait(delay, signal);
   }
 }
 
