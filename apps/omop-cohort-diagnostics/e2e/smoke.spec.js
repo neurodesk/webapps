@@ -5,7 +5,7 @@ import { verifyOffline } from '../test/offline.mjs';
 const [example] = JSON.parse(readFileSync(new URL('../examples.json', import.meta.url)));
 
 omopWorkflowTests(example, {
-  expected: /concept_id,concept_name,domain,prior_365_31d,prior_30_1d,day_0,post_1_30d,post_31_365d/,
-  minRows: 20,
+  expected: /section,cohort_id,stratum,subjects_or_cases,person_years,rate_per_1000_py/,
+  minRows: 40,
   verifyOffline,
 });

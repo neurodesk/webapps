@@ -110,7 +110,7 @@ All 75 bundles have been published to [`neurodeskorg/webapps`](https://huggingfa
 | `tmj-space` | `dentvoxel-joints` | 1 | 1.88 MB | 17.69 MB | `CC-BY-4.0` | PASS (10423 ms) | `731eb10a8d58986c…` | `scripts/examples/wave2/prepare_dental_3d.py` |
 | `tooth-segmentation` | `dentvoxel-lower-arch` | 1 | 457.07 KB | 1.06 MB | `CC-BY-4.0` | PASS (1768 ms) | `7e4591b5cf763a3a…` | `scripts/examples/wave2/prepare_dental_3d.py` |
 | `tree-view` | `vertebrate-tp53-compara` | 2 | 2.18 KB | 30.16 KB | `CC0-1.0` | PASS (3535 ms) | `b81b287102fce1d9…` | `scripts/examples/wave2/prepare_genomics_wave2.py` |
-| `vcf-inspect` | `giab-ashkenazim-trio-grch38` | 1 | 59.16 KB | 17.30 KB | `Public-Domain` | PASS (1694 ms) | `7e7c3337166af034…` | `scripts/examples/wave2/prepare_genomics_wave2.py` |
+| `vcf-inspect` | `giab-ashkenazim-trio-grch38` | 1 | 59.39 KB | 17.30 KB | `Public-Domain` | PASS (1694 ms) | `41b71043a33c4848…` | `scripts/examples/wave2/prepare_genomics_wave2.py` |
 | `wound-planimetry` | `calibrated-dfu-ruler` | 1 | 74.46 KB | 39.52 KB | `CC-BY-4.0` | PASS (1740 ms) | `7e76d06e3e00a436…` | `scripts/examples/wave2/prepare_microscopy_derm.py` |
 
 ---

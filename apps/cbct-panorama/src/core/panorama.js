@@ -327,6 +327,8 @@ export function describeArchOrigin(origin) {
   switch (origin) {
     case "reference-phantom":
       return "Reference mandible phantom arch spline (auto-applied after filename and SHA-256 verification).";
+    case "example-preset":
+      return "Pre-placed dental arch spline for this example (editable on the axial CBCT plane).";
     case "auto-fitted":
       return "Auto-fitted mid-axial bone/dental arch spline (editable on the axial CBCT plane).";
     case "user-edited":

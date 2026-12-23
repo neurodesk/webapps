@@ -11,7 +11,7 @@ export async function verifyOffline(page, { download }) {
   await expect(picker).toBeEnabled({ timeout: 120000 });
   await picker.selectOption(examples[0].id);
   await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', { timeout: 120000 });
-  await expect(page.locator('#fileInfo')).toContainText('1 participant · 1 series');
+  await expect(page.locator('#fileInfo')).toContainText('2 participants · 7 series');
   await expect(page.locator('#runButton')).toBeEnabled();
   await page.locator('#runButton').click();
   await expect(page.locator('#statusText')).toContainText('Study saved · 1 series', { timeout: 420000 });
@@ -19,7 +19,7 @@ export async function verifyOffline(page, { download }) {
   assert.equal(result.filename, 'study-deidentify.zip');
   const entries = unzipSync(new Uint8Array(result.bytes));
   const names = Object.keys(entries).sort();
-  const image = names.find(name => /^sub-01\/anat\/sub-01_[A-Za-z0-9]+\.nii\.gz$/.test(name));
+  const image = names.find(name => /^sub-R001\/anat\/sub-R001_[A-Za-z0-9]+\.nii\.gz$/.test(name));
   assert.ok(image, `the archive holds one anatomical image: ${names.join(', ')}`);
   assert.ok(names.includes(image.replace(/\.nii\.gz$/, '.json')), 'the image has its scrubbed sidecar');
   for (const name of ['dataset_description.json', 'participants.tsv', 'deidentification_report.json', 'deidentification_report.tsv']) {

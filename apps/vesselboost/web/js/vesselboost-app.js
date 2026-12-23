@@ -227,7 +227,7 @@ class VesselBoostApp {
           assertCurrent();
           const modelSelect = document.getElementById('modelSelect');
           const declaredModel = example.automation?.parameters?.model;
-          if (modelSelect && declaredModel && Array.from(modelSelect.options).some(o => o.value === declaredModel)) {
+          if (modelSelect && declaredModel && Array.from(modelSelect.options ?? []).some(o => o.value === declaredModel)) {
             modelSelect.value = declaredModel;
             modelSelect.dispatchEvent(new Event('change', { bubbles: true }));
           }
@@ -249,15 +249,7 @@ class VesselBoostApp {
         const restoreDefaultModel = this._lastInputWasExample;
         this.runFileImport(async () => {
           await this.fileIOController.handleFiles(e.target.files);
-          if (restoreDefaultModel) {
-            const modelSelect = document.getElementById('modelSelect');
-            const defaultModel = Config.MODELS[0]?.id || 'manual';
-            if (modelSelect && modelSelect.value !== defaultModel) {
-              modelSelect.value = defaultModel;
-              modelSelect.dispatchEvent(new Event('change', { bubbles: true }));
-            }
-          }
-          this._lastInputWasExample = false;
+          this._resetExampleModelIfNeeded(restoreDefaultModel);
         }).catch(() => {});
       });
     }
@@ -409,6 +401,18 @@ class VesselBoostApp {
     if (closePrivacy) closePrivacy.addEventListener('click', () => this.privacyModal.close());
   }
 
+  _resetExampleModelIfNeeded(restoreDefaultModel) {
+    if (restoreDefaultModel) {
+      const modelSelect = document.getElementById('modelSelect');
+      const defaultModel = Config.MODELS[0]?.id || 'manual';
+      if (modelSelect && modelSelect.value !== defaultModel) {
+        modelSelect.value = defaultModel;
+        modelSelect.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    }
+    this._lastInputWasExample = false;
+  }
+
   setupDropZone() {
     const zone = document.getElementById('inputDropZone');
     if (!zone) return;
@@ -427,10 +431,12 @@ class VesselBoostApp {
       zone.classList.remove('dragover');
       const items = e.dataTransfer?.items;
       if (!items?.length) return;
-      this.runFileImport(() => {
+      const restoreDefaultModel = this._lastInputWasExample;
+      this.runFileImport(async () => {
         const files = Array.from(items, item => item.getAsFile?.()).filter(Boolean);
-        if (files.some(isNiftiFile)) return this.fileIOController.handleFiles(files);
-        return this.fileIOController.dicomController.convertDropItems(items);
+        if (files.some(isNiftiFile)) await this.fileIOController.handleFiles(files);
+        else await this.fileIOController.dicomController.convertDropItems(items);
+        this._resetExampleModelIfNeeded(restoreDefaultModel);
       }).catch(() => {});
     });
   }

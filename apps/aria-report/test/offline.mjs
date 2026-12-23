@@ -15,7 +15,8 @@ export async function verifyOffline(page, { download }) {
   const reportDownload = await download('#resultList .nd-volume-toggle:has-text("ARIA report (JSON)") .nd-download-btn');
   const report = JSON.parse(reportDownload.bytes.toString('utf8'));
   assert.notEqual(report.grades.ariaE.grade, 'not_assessed');
-  assert.equal(report.grades.ariaHMicrohemorrhages.grade, 'none');
+  assert.equal(report.grades.ariaHMicrohemorrhages.grade, 'not_assessed');
+  assert.ok(Number.isInteger(report.grades.ariaHMicrohemorrhages.totalCount));
   assert.equal(report.grades.ariaHSiderosis.grade, 'not_assessed');
 
   const maskDownload = await download('#resultList .nd-volume-toggle:has-text("Microhemorrhage labels") .nd-download-btn');
