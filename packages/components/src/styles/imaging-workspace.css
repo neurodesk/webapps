@@ -705,8 +705,8 @@ input[type="color"].nd-color-swatch {
 .nd-contrast-wl[aria-pressed="true"] { border-color: var(--nd-color-primary); }
 .nd-contrast-field { display: inline-flex; align-items: center; gap: var(--nd-space-xs); margin: 0; color: var(--nd-color-text-muted); font-size: 0.7rem; white-space: nowrap; }
 .nd-contrast-field-label[hidden] { display: none; }
-.nd-contrast-input { width: 76px; min-height: 26px; margin: 0; padding: 2px var(--nd-space-xs); color: var(--nd-color-text); background: var(--nd-color-bg); border: 1px solid var(--nd-color-border-light); border-radius: var(--nd-radius-sm); font: inherit; font-size: 0.75rem; font-variant-numeric: tabular-nums; text-align: right; }
-.nd-contrast-inline .nd-contrast-input { width: 60px; }
+.nd-contrast-input { width: 84px; min-height: 26px; margin: 0; padding: 2px var(--nd-space-xs); color: var(--nd-color-text); background: var(--nd-color-bg); border: 1px solid var(--nd-color-border-light); border-radius: var(--nd-radius-sm); font: inherit; font-size: 0.75rem; font-variant-numeric: tabular-nums; text-align: right; }
+.nd-contrast-inline .nd-contrast-input { width: 76px; }
 .nd-contrast-input:focus { outline: none; border-color: var(--nd-color-primary); box-shadow: 0 0 0 2px var(--nd-color-primary-glow); }
 .nd-contrast-input:disabled { opacity: 0.45; cursor: not-allowed; }
 .nd-contrast-slider { position: relative; flex: 1 1 140px; min-width: 110px; max-width: 260px; height: 24px; display: flex; align-items: center; cursor: pointer; touch-action: none; }
@@ -1264,7 +1264,7 @@ nd-result-list {
   font-size: 0.75rem;
 }
 .nd-data-table :is(th, td) {
-  padding: var(--nd-space-xs);
+  padding: var(--nd-space-xs) var(--nd-space-sm);
   text-align: left;
   border-bottom: 1px solid var(--nd-color-border);
   overflow-wrap: anywhere;
@@ -1340,6 +1340,8 @@ nd-result-list {
 
 .nd-data-table select { min-width: 96px; }
 .nd-data-table th { white-space: nowrap; }
+/* Scrollable multi-column tables break long tokens only after reserving word widths. */
+.nd-table-scroll > .nd-data-table :is(th, td) { overflow-wrap: break-word; }
 /* In a scrolling report, let a word set the minimum column width. */
 .nd-data-table.nd-wrap-words td { overflow-wrap: normal; }
 
@@ -1386,10 +1388,14 @@ nd-result-list {
 .dicompare-unchecked-toggle:focus-visible { outline: 2px solid var(--nd-color-primary); outline-offset: 1px; }
 .nd-data-table [data-flag] td { font-weight: 600; }
 .nd-data-table .nd-numeric { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.nd-data-table .nd-numeric + :not(.nd-numeric) { padding-left: var(--nd-space-md); }
 /* A report made of stacked sections, each a heading and its table. */
-.nd-report-stack { display: flex; flex-direction: column; gap: var(--nd-space-lg); max-width: 760px; }
-.nd-report-stack section { display: flex; flex-direction: column; gap: var(--nd-space-sm); }
+.nd-report-stack { display: flex; flex-direction: column; gap: var(--nd-space-lg); min-width: 0; max-width: 100%; }
+.nd-report-stack > :not(.nd-table-scroll, section),
+.nd-report-stack section > :not(.nd-table-scroll, section) { max-width: 760px; }
+.nd-report-stack section { display: flex; flex-direction: column; gap: var(--nd-space-sm); min-width: 0; }
 .nd-report-stack section section { margin-top: var(--nd-space-md); }
+.nd-report-stack .nd-data-table td:first-child:not(.nd-numeric) { white-space: normal; overflow-wrap: break-word; }
 .nd-report-heading { display: flex; align-items: center; gap: var(--nd-space-xs); }
 .nd-report-heading :is(h2, h3) { flex: 1; min-width: 0; margin: 0; color: var(--nd-color-text-muted); font-size: 0.75rem; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
 .nd-data-table caption { caption-side: top; padding-bottom: var(--nd-space-xs); color: var(--nd-color-text-dim); font-size: 0.7rem; text-align: left; }
@@ -1570,11 +1576,12 @@ nd-result-list {
 }
 .nd-stat-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
   gap: var(--nd-space-sm);
   margin: var(--nd-space-sm) 0;
 }
 .nd-stat-card {
+  min-width: 0;
   padding: var(--nd-space-sm) var(--nd-space-md);
   border: 1px solid var(--nd-color-border);
   border-radius: var(--nd-radius-sm);
@@ -1582,15 +1589,20 @@ nd-result-list {
 }
 .nd-stat-label {
   display: block;
+  min-width: 0;
   color: var(--nd-color-text-muted);
   font-size: 0.7rem;
+  overflow-wrap: break-word;
 }
 .nd-stat-value {
   display: block;
+  min-width: 0;
   color: var(--nd-color-text);
   font-size: 0.95rem;
   font-weight: 600;
+  line-height: 1.3;
   font-variant-numeric: tabular-nums;
+  overflow-wrap: break-word;
 }
 
 /* Local folder mounts dialog and result save-back controls. */

@@ -81,10 +81,12 @@ test("switches modes, hides irrelevant inputs/settings, validates guards, and cl
   const prov = JSON.parse(readFileSync(provPath, "utf8"));
   expect(prov.sources.phase).toBeUndefined();
 
-  // Switch back to complex mode and clear phase -> resets example bundle cleanly
+  // Switch back to complex mode: clearing optional phase removes only phase while keeping primary magnitude intact
   await page.locator("#mode").selectOption("multi-echo-complex");
   await expect(page.locator("#phaseClear")).toBeVisible();
   await page.locator("#phaseClear").click();
-  await expect(page.locator("#runButton")).toBeDisabled();
-  await expect(page.locator("#emptyState")).toContainText("Choose 4D multi-echo magnitude");
+  await expect(page.locator("#phaseClear")).toBeHidden();
+  await expect(page.locator("#phaseFiles")).toBeHidden();
+  await expect(page.locator("#imageFiles")).toBeVisible();
+  await expect(page.locator("#runButton")).toBeEnabled();
 });

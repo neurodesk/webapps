@@ -5751,6 +5751,10 @@ importers:
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../components
+    devDependencies:
+      jsdom:
+        specifier: 24.1.3
+        version: 24.1.3
 
   packages/analytics: {}
 
