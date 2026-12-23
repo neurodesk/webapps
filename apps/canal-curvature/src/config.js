@@ -192,6 +192,29 @@ export function readSettings(raw = {}) {
   });
 }
 
+// Calibrated maxillary anterior starter landmarks for the shipped periapical-101.png
+// radiograph (1145×1400 px, maxillary central incisor FDI 21; orifice lower, apex up).
+export const CLINICAL_PERIAPICAL_101 = Object.freeze({
+  filename: "periapical-101.png",
+  sha256: "59c34c9635f7053306b1c252be4012bc48d7f64143e6825363284f487af11406",
+  landmarks: Object.freeze({
+    orifice: Object.freeze({ x: 572, y: 875 }),
+    curveStart: Object.freeze({ x: 584, y: 680 }),
+    midCurve: Object.freeze({ x: 590, y: 518 }),
+    apex: Object.freeze({ x: 596, y: 356 }),
+    fileStart: null,
+    fileEnd: null,
+  }),
+});
+
+export function isVerifiedPeriapical101(filename, sha256) {
+  if (!filename || !sha256) return false;
+  return (
+    String(filename).trim().toLowerCase() === CLINICAL_PERIAPICAL_101.filename &&
+    String(sha256).trim().toLowerCase() === CLINICAL_PERIAPICAL_101.sha256
+  );
+}
+
 export function defaultLandmarksForImage(width, height) {
   const w = Math.max(16, Number(width) || 512);
   const h = Math.max(16, Number(height) || 512);

@@ -6,7 +6,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { decode } from "fast-png";
 import { rgbToHue, rgbToHsv, rgbToLab, rgbaToColorArrays } from "../src/core/color.js";
-import { erode3x3, fillHoles, morphClose3x3, morphOpen3x3, segmentWound } from "../src/core/segment.js";
+import {
+  detectBorderBackground,
+  erode3x3,
+  fillHoles,
+  morphClose3x3,
+  morphOpen3x3,
+  segmentWound,
+} from "../src/core/segment.js";
 import { calibrationFromRuler, measurePlanimetry, traceContourPerimeter } from "../src/core/planimetry.js";
 import { classifyRyb } from "../src/core/ryb.js";
 import { buildProvenance, encodeMaskPng, encodeRybOverlayPng, planimetryCsv, rybStackedBarSvg } from "../src/outputs.js";
@@ -602,4 +609,199 @@ test("seed placement selects seeded component and records seedFallback when outs
   assert.ok(left.centroid[0] < 50, `left centroid x=${left.centroid[0]}`);
   assert.ok(right.centroid[0] > 110, `right centroid x=${right.centroid[0]}`);
   assert.ok(fallback.centroid[0] < 50, `fallback should choose closer left component, x=${fallback.centroid[0]}`);
+});
+
+test("clinical border clutter (dark room, blue glove, white drape) is excluded while preserving limb skin and interior black eschar", () => {
+  const width = 200;
+  const height = 160;
+  const limbCx = 100;
+  const limbCy = 90;
+  const ulcerCx = 106;
+  const ulcerCy = 84;
+  const ulcerR = 16;
+
+  const buildScene = ({ skinRgb = [194, 134, 98], includeUlcer = true, includeEschar = true } = {}) => {
+    const rgba = new Uint8ClampedArray(width * height * 4);
+    let trueWound = 0;
+    let trueEschar = 0;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const idx = (y * width + x) * 4;
+        let r;
+        let g;
+        let b;
+        const inLimb = ((x - limbCx) / 52) ** 2 + ((y - limbCy) / 62) ** 2 <= 1;
+        const inUlcer = includeUlcer && Math.hypot(x - ulcerCx, y - ulcerCy) <= ulcerR;
+        if (inUlcer) {
+          trueWound++;
+          if (includeEschar && x >= ulcerCx + 4 && y >= ulcerCy + 2) {
+            // Genuine dark eschar inside the ulcer bed
+            r = 22;
+            g = 20;
+            b = 20;
+            trueEschar++;
+          } else if (x < ulcerCx && y < ulcerCy - 4) {
+            // Yellow slough
+            r = 220;
+            g = 192;
+            b = 62;
+          } else {
+            // Red granulation
+            r = 172;
+            g = 42;
+            b = 40;
+          }
+        } else if (inLimb) {
+          // Subtle 3D cylindrical limb shading across intact skin
+          const shade = 0.88 + 0.12 * Math.cos(((x - limbCx) / 52) * 1.1);
+          r = Math.round(skinRgb[0] * shade);
+          g = Math.round(skinRgb[1] * shade);
+          b = Math.round(skinRgb[2] * shade);
+        } else if (y < 36) {
+          // Cool mint/blue surgical glove along top border
+          r = 176;
+          g = 198;
+          b = 188;
+        } else if (x < 48) {
+          // White/grey hospital drape on left border
+          r = 162;
+          g = 165;
+          b = 168;
+        } else {
+          // Dark room background on right and bottom borders
+          r = 8;
+          g = 10;
+          b = 10;
+        }
+        rgba[idx] = r;
+        rgba[idx + 1] = g;
+        rgba[idx + 2] = b;
+        rgba[idx + 3] = 255;
+      }
+    }
+    return { rgba, trueWound, trueEschar };
+  };
+
+  // 1. Cluttered clinical photo with red granulation + yellow slough + genuine interior black eschar
+  const { rgba, trueWound, trueEschar } = buildScene();
+  const colors = rgbaToColorArrays(rgba, width, height);
+  const bgInfo = detectBorderBackground(colors.L, colors.a, colors.b, width, height, colors.opaque);
+  assert.equal(bgInfo.hasClutter, true);
+  assert.equal(bgInfo.bg[10 * width + 10], 1, "top-left glove excluded as border background");
+  assert.equal(bgInfo.bg[120 * width + 185], 1, "right dark room background excluded");
+  assert.equal(bgInfo.bg[90 * width + 15], 1, "left hospital drape excluded");
+  assert.equal(bgInfo.bg[(ulcerCy + 6) * width + (ulcerCx + 6)], 0, "interior black eschar preserved");
+
+  for (const seedOpt of [null, [ulcerCx, ulcerCy]]) {
+    const seg = segmentWound(colors, width, height, { seed: seedOpt });
+    const geom = measurePlanimetry(seg.mask, width, height, 0, colors.opaque);
+    const ryb = classifyRyb(colors, seg.mask);
+    assert.equal(seg.seedFallback, false);
+    assert.ok(
+      Math.abs(geom.areaPx - trueWound) / trueWound < 0.25,
+      `${seedOpt ? "seeded" : "unseeded"} area ${geom.areaPx} should match true wound ${trueWound}`,
+    );
+    assert.ok(
+      Math.hypot(geom.centroid[0] - ulcerCx, geom.centroid[1] - ulcerCy) < 5,
+      "centroid should sit inside ulcer bed",
+    );
+    assert.ok(ryb.classes.red.percent > 45, `expected strong granulation share, got ${ryb.classes.red.percent}%`);
+    assert.ok(ryb.classes.black.pixels >= trueEschar * 0.6, "interior black eschar preserved");
+    assert.equal(seg.mask[120 * width + 185], 0, "dark room background never enters wound mask");
+    assert.equal(seg.mask[10 * width + 100], 0, "surgical glove never enters wound mask");
+    assert.equal(seg.mask[90 * width + 15], 0, "hospital drape never enters wound mask");
+  }
+
+  // 2. Seed placed inside dark room background falls back to the real ulcer rather than segmenting background
+  const bgSeedSeg = segmentWound(colors, width, height, { seed: [185, 130] });
+  const bgSeedGeom = measurePlanimetry(bgSeedSeg.mask, width, height, 0, colors.opaque);
+  assert.equal(bgSeedSeg.seedFallback, true);
+  assert.ok(Math.hypot(bgSeedGeom.centroid[0] - ulcerCx, bgSeedGeom.centroid[1] - ulcerCy) < 6);
+
+  // 3. Wound-free intact limb surrounded by dark room, glove and drape returns empty mask
+  const healthy = buildScene({ includeUlcer: false });
+  const healthyColors = rgbaToColorArrays(healthy.rgba, width, height);
+  const healthySeg = segmentWound(healthyColors, width, height);
+  assert.equal(healthySeg.hasContrast, false);
+  assert.equal(measurePlanimetry(healthySeg.mask, width, height).areaPx, 0);
+
+  // 4. Darker Fitzpatrick V-VI skin limb surrounded by dark room + drape is preserved and ulcer segmented
+  const darkSkin = buildScene({ skinRgb: [86, 56, 40], includeUlcer: true, includeEschar: false });
+  const darkColors = rgbaToColorArrays(darkSkin.rgba, width, height);
+  const darkBg = detectBorderBackground(darkColors.L, darkColors.a, darkColors.b, width, height, darkColors.opaque);
+  assert.equal(darkBg.fgMask[limbCy * width + (limbCx - 25)], 1, "Fitzpatrick V-VI skin must stay in foreground");
+  const darkSeg = segmentWound(darkColors, width, height);
+  const darkGeom = measurePlanimetry(darkSeg.mask, width, height);
+  assert.ok(
+    Math.abs(darkGeom.areaPx - darkSkin.trueWound) / darkSkin.trueWound < 0.25,
+    `dark-skin ulcer area ${darkGeom.areaPx} vs ${darkSkin.trueWound}`,
+  );
+
+  // 5. Yellow slough and black eschar directly touching a white hospital drape stay in the wound mask
+  const adjRgba = new Uint8ClampedArray(width * height * 4);
+  const adjCx = 60;
+  const adjCy = 84;
+  let adjWound = 0;
+  let adjSlough = 0;
+  let adjEschar = 0;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const idx = (y * width + x) * 4;
+      const inUlcer = Math.hypot(x - adjCx, y - adjCy) <= 16;
+      const inDrape = x < 48 && !inUlcer;
+      const inLimb = !inDrape && ((x - limbCx) / 58) ** 2 + ((y - limbCy) / 62) ** 2 <= 1;
+      let r;
+      let g;
+      let b;
+      if (inUlcer) {
+        adjWound++;
+        if (x < adjCx && y < adjCy) {
+          // Yellow slough directly touching the left white drape
+          r = 220;
+          g = 192;
+          b = 62;
+          adjSlough++;
+        } else if (x < adjCx && y >= adjCy) {
+          // Black eschar directly touching the left white drape
+          r = 18;
+          g = 16;
+          b = 16;
+          adjEschar++;
+        } else {
+          r = 176;
+          g = 42;
+          b = 40;
+        }
+      } else if (inDrape) {
+        r = 198;
+        g = 200;
+        b = 204;
+      } else if (inLimb) {
+        r = 194;
+        g = 134;
+        b = 98;
+      } else {
+        r = 8;
+        g = 10;
+        b = 10;
+      }
+      adjRgba[idx] = r;
+      adjRgba[idx + 1] = g;
+      adjRgba[idx + 2] = b;
+      adjRgba[idx + 3] = 255;
+    }
+  }
+  const adjColors = rgbaToColorArrays(adjRgba, width, height);
+  const adjBg = detectBorderBackground(adjColors.L, adjColors.a, adjColors.b, width, height, adjColors.opaque);
+  assert.equal(adjBg.bg[(adjCy - 4) * width + (adjCx - 12)], 0, "drape-adjacent slough must not be flood-filled as background");
+  assert.equal(adjBg.bg[(adjCy + 4) * width + (adjCx - 12)], 0, "drape-adjacent eschar must not be flood-filled as background");
+  const adjSeg = segmentWound(adjColors, width, height);
+  const adjGeom = measurePlanimetry(adjSeg.mask, width, height, 0, adjColors.opaque);
+  const adjRyb = classifyRyb(adjColors, adjSeg.mask);
+  assert.ok(
+    Math.abs(adjGeom.areaPx - adjWound) / adjWound < 0.2,
+    `drape-adjacent ulcer area ${adjGeom.areaPx} should match ${adjWound}`,
+  );
+  assert.ok(adjRyb.classes.yellow.pixels >= adjSlough * 0.75, "drape-adjacent yellow slough preserved");
+  assert.ok(adjRyb.classes.black.pixels >= adjEschar * 0.75, "drape-adjacent black eschar preserved");
 });

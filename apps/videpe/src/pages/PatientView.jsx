@@ -36,6 +36,7 @@ import {
   cleanLayerSettings,
   filesToLayers,
   NII_LOADING_TOAST_ID,
+  revokeLayerUrls,
   rotateViews,
 } from '@/utils/NiiViewer.utils';
 import { emptySpaceDoubleClickProps } from '@/utils/emptySpaceDoubleClick';
@@ -504,28 +505,68 @@ export const PatientView = () => {
         );
       }
 
+      let loadAborted = false;
+      const loadTasks = [];
+      if (byRole.images.length > 0) {
+        loadTasks.push(
+          filesToLayers(byRole.images).then((imageLayers) => {
+            if (loadAborted) {
+              revokeLayerUrls(imageLayers);
+              return;
+            }
+            assertCurrent();
+            setLayers(imageLayers);
+            log(`Loaded ${imageLayers.length} imaging layer(s)`);
+          })
+        );
+      }
       if (byRole.eeg.length > 0) {
-        const result = await detectAndLoadEEG(byRole.eeg);
-        assertCurrent();
-        setEeg(result);
-        log(`Loaded EEG recording (${result.channelNames.length} channels, ${result.fs} Hz)`);
+        loadTasks.push(
+          detectAndLoadEEG(byRole.eeg).then((result) => {
+            if (loadAborted) return;
+            assertCurrent();
+            setEeg(result);
+            log(`Loaded EEG recording (${result.channelNames.length} channels, ${result.fs} Hz)`);
+          })
+        );
       }
       if (byRole.electrodes[0]) {
-        await handleElecPosFile(byRole.electrodes[0]);
-        assertCurrent();
-        log(`Loaded electrode positions: ${byRole.electrodes[0].name}`);
+        loadTasks.push(
+          handleElecPosFile(byRole.electrodes[0]).then(() => {
+            if (loadAborted) return;
+            assertCurrent();
+            log(`Loaded electrode positions: ${byRole.electrodes[0].name}`);
+          })
+        );
       }
       if (byRole.inverse[0]) {
-        await handleInverseSolutionFile(byRole.inverse[0]);
-        assertCurrent();
-        log(`Loaded inverse solution: ${byRole.inverse[0].name}`);
+        loadTasks.push(
+          handleInverseSolutionFile(byRole.inverse[0]).then(() => {
+            if (loadAborted) return;
+            assertCurrent();
+            log(`Loaded inverse solution: ${byRole.inverse[0].name}`);
+          })
+        );
       }
-      if (byRole.images.length > 0) {
-        const imageLayers = await filesToLayers(byRole.images);
-        assertCurrent();
-        setLayers(imageLayers);
-        log(`Loaded ${imageLayers.length} imaging layer(s)`);
+      try {
+        await Promise.all(loadTasks);
+      } catch (taskErr) {
+        loadAborted = true;
+        // Only clear viewer state if this load is still the active one; a superseded load's
+        // assertCurrent() error must never wipe what a newer example load has already shown.
+        let stillCurrent = true;
+        try {
+          assertCurrent();
+        } catch {
+          stillCurrent = false;
+        }
+        if (stillCurrent) {
+          handleEegReset();
+          handleImagingReset();
+        }
+        throw taskErr;
       }
+      assertCurrent();
       if (waitPromises.length > 0) {
         await Promise.race([
           Promise.all(waitPromises),

@@ -164,6 +164,34 @@ export class SettingsError extends Error {
   }
 }
 
+// Anatomically aligned starter landmarks on the shipped STS-2D-Tooth clinical
+// panoramic radiograph (640×320 px), placed along the condyles, gonial angles,
+// mental foramen region, and inferior cortical rim.
+export const CLINICAL_STS2D_OPG = Object.freeze({
+  filename: "sts2d-clinical-panoramic.png",
+  sha256: "e1b2e1a858fbfa21ccd39d2ca0ecfb373cb7d2116698ab39e279b33ce52c9d67",
+  landmarks: Object.freeze({
+    R_CO: Object.freeze({ x: 74, y: 96 }),
+    R_GO: Object.freeze({ x: 112, y: 232 }),
+    R_MF: Object.freeze({ x: 224, y: 266 }),
+    R_MC_IN: Object.freeze({ x: 222, y: 278 }),
+    R_MC_OUT: Object.freeze({ x: 218, y: 289 }),
+    L_CO: Object.freeze({ x: 564, y: 96 }),
+    L_GO: Object.freeze({ x: 534, y: 232 }),
+    L_MF: Object.freeze({ x: 412, y: 266 }),
+    L_MC_IN: Object.freeze({ x: 416, y: 278 }),
+    L_MC_OUT: Object.freeze({ x: 420, y: 289 }),
+  }),
+});
+
+export function isVerifiedClinicalSts2dOpg(filename, sha256) {
+  if (!filename || !sha256) return false;
+  return (
+    String(filename).trim().toLowerCase() === CLINICAL_STS2D_OPG.filename &&
+    String(sha256).trim().toLowerCase() === CLINICAL_STS2D_OPG.sha256
+  );
+}
+
 export function defaultLandmarksForSize(width, height) {
   const out = {};
   for (const lm of LANDMARKS) {

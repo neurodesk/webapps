@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { analyze } from "../src/analyze.js";
+import { analyze, normalizeBackgroundToUint8, selectPeakChangeSlice } from "../src/analyze.js";
 
 function makeNifti1(dims, data, { datatype = 2, xyztUnits = 2, affine = null } = {}) {
   const is4d = dims.length === 4;
@@ -172,4 +172,117 @@ test("analyze warns on conflicting sform/qform, strips conflicting qform on expo
   // Visits table includes Source File column in sorted numeric order
   assert.equal(res.tables.visits.rows[0][1], "visit1.nii");
   assert.equal(res.tables.visits.rows[2][1], "visit10.nii");
+});
+
+test("selectPeakChangeSlice picks the peak lesion axial plane, breaks ties deterministically, and falls back to mid-slice", () => {
+  const dims = [16, 16, 155];
+  const plane = dims[0] * dims[1];
+  const sparse = new Uint8Array(plane * dims[2]);
+  // Cerebellar-like lesion in slices 11..40, peaking at z = 25 (far from mid-slice 77)
+  drawBox(sparse, dims, 0, 4, 7, 4, 7, 11, 24, 1);
+  drawBox(sparse, dims, 0, 2, 11, 2, 11, 25, 25, 2);
+  drawBox(sparse, dims, 0, 4, 8, 4, 8, 26, 40, 3);
+  assert.equal(selectPeakChangeSlice(sparse, dims), 25);
+
+  // Empty volume falls back to mid-slice
+  const empty = new Uint8Array(plane * dims[2]);
+  assert.equal(selectPeakChangeSlice(empty, dims), 77);
+
+  // Tie-breaking: closer to mid-slice wins; equidistant tie picks lower index
+  const tiedDims = [8, 8, 100];
+  const tiedPlane = 64;
+  const tied = new Uint8Array(tiedPlane * 100);
+  drawBox(tied, tiedDims, 0, 1, 3, 1, 3, 20, 20, 1);
+  drawBox(tied, tiedDims, 0, 1, 3, 1, 3, 40, 40, 2);
+  assert.equal(selectPeakChangeSlice(tied, tiedDims), 40);
+
+  const equidistant = new Uint8Array(tiedPlane * 100);
+  drawBox(equidistant, tiedDims, 0, 1, 3, 1, 3, 40, 40, 1);
+  drawBox(equidistant, tiedDims, 0, 1, 3, 1, 3, 60, 60, 2);
+  assert.equal(selectPeakChangeSlice(equidistant, tiedDims), 40);
+
+  assert.equal(selectPeakChangeSlice(new Uint8Array(64), [8, 8, 1]), 0);
+});
+
+test("normalizeBackgroundToUint8 windows skull-stripped MRI, negative values, outliers, and degenerate inputs cleanly", () => {
+  // Skull-stripped MRI: 80% zeros, 20% brain tissue in 100..1000 plus a bright 5000 artifact
+  const skullStripped = new Float32Array(1000);
+  for (let i = 0; i < 200; i += 1) {
+    skullStripped[800 + i] = i === 199 ? 5000 : 100 + (i / 198) * 900;
+  }
+  const norm = normalizeBackgroundToUint8(skullStripped);
+  assert.equal(norm.length, 1000);
+  assert.equal(norm[0], 0);
+  assert.equal(norm[799], 0);
+  assert.ok(norm[850] > 20 && norm[850] < 120, `expected mid-low brain gray, got ${norm[850]}`);
+  assert.ok(norm[950] > 140 && norm[950] < 245, `expected bright brain gray, got ${norm[950]}`);
+  assert.equal(norm[999], 255);
+
+  // Signed intensities (e.g. CT / z-scored MRI) with NaN and Infinity
+  const signed = new Float32Array([-1000, -500, 0, 500, 1000, Number.NaN, Number.POSITIVE_INFINITY]);
+  const signedNorm = normalizeBackgroundToUint8(signed);
+  assert.equal(signedNorm[0], 0);
+  assert.ok(signedNorm[2] > 100 && signedNorm[2] < 155);
+  assert.equal(signedNorm[4], 255);
+  assert.equal(signedNorm[5], 0);
+  assert.equal(signedNorm[6], 0);
+
+  // Constant and binary volumes
+  const constant = normalizeBackgroundToUint8(new Float32Array([42, 42, 42, 42]));
+  assert.deepEqual([...constant], [0, 0, 0, 0]);
+  const binary = normalizeBackgroundToUint8(new Float32Array([0, 0, 0, 100, 100]));
+  assert.deepEqual([...binary], [0, 0, 0, 255, 255]);
+});
+
+test("analyze populates change_map preview with peak-lesion initial slice and T1c background without altering NIfTI export bytes", async () => {
+  const shape = [20, 20, 24];
+  const nVol = shape[0] * shape[1] * shape[2];
+  const data4d = new Uint8Array(nVol * 2);
+  // Lesion confined to inferior slices 2..5 peaking at slice 3; mid-slice 12 is completely empty
+  drawBox(data4d, shape, 0, 5, 11, 5, 11, 2, 4, 2);
+  drawBox(data4d, shape, nVol, 5, 12, 5, 12, 2, 2, 2);
+  drawBox(data4d, shape, nVol, 3, 15, 3, 15, 3, 3, 2);
+  drawBox(data4d, shape, nVol, 6, 10, 6, 10, 4, 5, 2);
+
+  // Reference T1c volume: skull-stripped brain intensity gradient inside z=1..22
+  const refData = new Int16Array(nVol);
+  for (let z = 1; z <= 22; z += 1) {
+    for (let y = 2; y <= 17; y += 1) {
+      for (let x = 2; x <= 17; x += 1) {
+        refData[x + shape[0] * y + shape[0] * shape[1] * z] = 200 + x * 30 + y * 20;
+      }
+    }
+  }
+
+  const f4d = makeNifti1([...shape, 2], data4d, { xyztUnits: 10 });
+  const ref = makeNifti1(shape, refData, { datatype: 4, xyztUnits: 2 });
+
+  const withRef = await analyze(
+    { masks: [f4d], reference: [ref] },
+    { timepoints: "0, 60", timeUnit: "days", targetLabels: "2" }
+  );
+  const withoutRef = await analyze(
+    { masks: [f4d] },
+    { timepoints: "0, 60", timeUnit: "days", targetLabels: "2" }
+  );
+
+  // Peak lesion slice is z = 3 (not empty mid-slice 12)
+  assert.equal(withRef.images.change_map.preview.initial, 3);
+  assert.equal(withoutRef.images.change_map.preview.initial, 3);
+  assert.equal(withRef.images.change_map.preview.labels, true);
+  assert.match(withRef.images.change_map.preview.labelPrefix, /Persistent.*Expanded.*Regressed/);
+
+  // Reference T1c background underlay attached with sensible alpha and skull-stripped contrast
+  const bg = withRef.images.change_map.preview.background;
+  assert.ok(bg instanceof Uint8Array);
+  assert.equal(bg.length, nVol);
+  assert.equal(bg[0], 0);
+  assert.ok(bg[10 + 20 * 10 + 400 * 3] > 50);
+  assert.ok(withRef.images.change_map.preview.overlayAlpha > 0 && withRef.images.change_map.preview.overlayAlpha < 1);
+  assert.equal(withoutRef.images.change_map.preview.background, undefined);
+
+  // Exported change_map NIfTI bytes remain byte-for-byte identical with or without reference preview
+  const bytesWith = new Uint8Array(withRef.images.change_map.bytes);
+  const bytesWithout = new Uint8Array(withoutRef.images.change_map.bytes);
+  assert.deepEqual(bytesWith, bytesWithout);
 });

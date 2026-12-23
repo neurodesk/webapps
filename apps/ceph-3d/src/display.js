@@ -34,12 +34,13 @@ export function renderCeph3dReport(container, result, scanName) {
   cap.textContent = `3D CBCT cephalometry summary (${scanName} · ${result.provenanceStatus.placedCount} landmarks · ${result.provenanceStatus.landmarkSource})`;
   const thead = doc.createElement("thead");
   const hr = doc.createElement("tr");
-  for (const h of ["Measurement", "Value", "Unit", "Reference / Details"]) {
+  ["Measurement", "Value", "Unit", "Reference / Details"].forEach((h, index) => {
     const th = doc.createElement("th");
     th.scope = "col";
+    if (index === 1) th.className = "nd-numeric";
     th.textContent = h;
     hr.append(th);
-  }
+  });
   thead.append(hr);
 
   const rows = [

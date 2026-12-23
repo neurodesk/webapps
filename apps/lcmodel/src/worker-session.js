@@ -7,7 +7,7 @@ export function createWorkerSession(onProgress) {
     const job = pending.get(data.id);
     if (!job) return;
     if (data.type === "progress") {
-      onProgress(data.fraction, data.text);
+      (job.onProgress || onProgress)(data.fraction, data.text);
       return;
     }
     pending.delete(data.id);
@@ -20,10 +20,10 @@ export function createWorkerSession(onProgress) {
   };
 
   return {
-    run(job, transfer = []) {
+    run(job, transfer = [], { onProgress: jobProgress } = {}) {
       const jobId = ++id;
       return new Promise((resolve, reject) => {
-        pending.set(jobId, { resolve, reject });
+        pending.set(jobId, { resolve, reject, onProgress: jobProgress });
         worker.postMessage({ ...job, id: jobId }, transfer);
       });
     },

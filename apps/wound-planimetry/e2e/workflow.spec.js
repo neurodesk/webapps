@@ -109,9 +109,21 @@ test("interactive 2-point ruler calibration, seed placement, measurement, report
   await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(0);
   await expect(page.locator("#outputSection")).not.toHaveAttribute("open", "");
 
-  // Loading a new photo resets pixelsPerMm to 0 and clears ruler/seed.
+  // Activate ruler tool and hover canvas to populate cursor readout before switching photos.
+  await page.locator("#rulerTool").click();
+  await expect(page.locator("#rulerTool")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#canvas")).toHaveAttribute("data-tool", "ruler");
+  await page.mouse.move(...at(80, 80));
+  await expect(page.locator("#location")).toContainText("x ");
+
+  // Loading a new photo resets activeTool to inspect, clears cursor readout, resets pixelsPerMm to 0 and clears ruler/seed.
   await page.locator("#imageInput").setInputFiles(syntheticWoundPng("second-photo.png"));
   await expect(page.locator("#fileInfo")).toContainText("second-photo.png");
+  await expect(page.locator("#inspectTool")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#rulerTool")).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator("#seedTool")).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator("#canvas")).toHaveAttribute("data-tool", "inspect");
+  await expect(page.locator("#location")).toHaveText("");
   await expect(page.locator("#pixelsPerMm")).toHaveValue("0");
   await expect(page.locator("#clearAnnotationsButton")).toBeDisabled();
 });

@@ -484,6 +484,74 @@ export function orderNvVolumes(nv, layers) {
     });
 }
 
+const batchedGlUpdateState = new WeakMap();
+
+/**
+ * Defers redundant NiiVue `updateGLVolume()` calls inside a batch (such as loading multiple
+ * volumes and applying each layer's colormap/opacity) so 3D texture uploads and Sobel gradients
+ * run once at the end instead of 10+ times. Safe under concurrent/nested batches via refcounting.
+ *
+ * @template T
+ * @param   {Object}             nv  The Niivue instance
+ * @param   {() => Promise<T>|T} fn  Batch body
+ * @return  {Promise<T>}
+ */
+export async function withBatchedGlVolumeUpdate(nv, fn, { timeoutMs = 30_000 } = {}) {
+  if (!nv || typeof nv.updateGLVolume !== 'function') {
+    return await fn();
+  }
+  let state = batchedGlUpdateState.get(nv);
+  if (!state) {
+    state = {
+      depth: 0,
+      hasOwn: Object.prototype.hasOwnProperty.call(nv, 'updateGLVolume'),
+      original: nv.updateGLVolume,
+      dirty: false,
+      released: false,
+    };
+    batchedGlUpdateState.set(nv, state);
+    nv.updateGLVolume = () => {
+      state.dirty = true;
+    };
+  }
+  const restore = (shouldFlush) => {
+    if (state.released) return;
+    state.released = true;
+    batchedGlUpdateState.delete(nv);
+    if (state.hasOwn) {
+      nv.updateGLVolume = state.original;
+    } else {
+      delete nv.updateGLVolume;
+    }
+    if (shouldFlush) {
+      nv.updateGLVolume();
+    }
+  };
+  state.depth += 1;
+  let timer = null;
+  if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
+    timer = setTimeout(() => {
+      restore(state.dirty);
+    }, timeoutMs);
+  }
+  let succeeded = false;
+  try {
+    const result = await fn();
+    succeeded = true;
+    return result;
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+    state.depth -= 1;
+    if (state.depth === 0) {
+      if (!state.released) {
+        restore(succeeded || state.dirty);
+      } else if (succeeded) {
+        nv.updateGLVolume();
+      }
+    }
+  }
+}
+
 /**
  * Loads only new image volumes into nv (existing ones stay) and applies all settings.
  * Connectome/mesh layers are excluded — they're tracked separately by the build effects. So is
@@ -495,39 +563,42 @@ export function orderNvVolumes(nv, layers) {
  * @return  {Promise<void>}            Resolves once the new volumes are loaded and redrawn
  */
 export async function syncVolumesAndApplySettings(nv, layers, layerSettings) {
-  const newLayers = layers.filter(
-    (layer) => layer.url !== ESI_LAYER_URL && !findNvVolume(nv, layer)
-  );
-  if (newLayers.length > 0) {
-    if (nv.volumes.length === 0) {
-      await nv.loadVolumes(newLayers);
-    } else {
-      await nv.addVolumesFromUrl(newLayers);
+  await withBatchedGlVolumeUpdate(nv, async () => {
+    const newLayers = layers.filter(
+      (layer) => layer.url !== ESI_LAYER_URL && !findNvVolume(nv, layer)
+    );
+    if (newLayers.length > 0) {
+      if (nv.volumes.length === 0) {
+        await nv.loadVolumes(newLayers);
+      } else {
+        await nv.addVolumesFromUrl(newLayers);
+      }
+      // nv now has its own copy of the data — the blob: URL is redundant, so free it now.
+      revokeLayerUrls(newLayers);
     }
-    // nv now has its own copy of the data — the blob: URL is redundant, so free it now.
-    revokeLayerUrls(newLayers);
-  }
 
-  layerSettings.forEach((layerSetting, i) => {
-    const nvVolume = findNvVolume(nv, layers[i]);
-    if (!nvVolume) return; // the ESI volume is still loading
-    const index = nv.volumes.indexOf(nvVolume);
-    applyColormap(nv, nvVolume, layerSetting.colormap);
-    nv.setOpacity(index, layerSetting.visible ? layerSetting.opacity : 0);
-    if (layerSetting.invert) nvVolume.colormapInvert = true;
-    // A hidden layer must not keep drawing its colorbar even if showColorbar is on — see
-    // isAnyColorbarActive above.
-    nvVolume.colorbarVisible = layerSetting.showColorbar && layerSetting.visible;
-    // Applied after setColormap, same requirement as the ESI volume build effect below:
-    // setColormap's internal updateGLVolume() re-triggers NiiVue's own cal_min/cal_max
-    // auto-scan, which would otherwise silently overwrite these right after they're set.
-    const { boundMin, boundMax } = getCalBounds(layers[i], nvVolume, layerSetting.colormap);
-    nvVolume.cal_min = fractionToCalValue(layerSetting.cal_min, boundMin, boundMax);
-    nvVolume.cal_max = fractionToCalValue(layerSetting.cal_max, boundMin, boundMax);
+    layerSettings.forEach((layerSetting, i) => {
+      const nvVolume = findNvVolume(nv, layers[i]);
+      if (!nvVolume) return; // the ESI volume is still loading
+      const index = nv.volumes.indexOf(nvVolume);
+      if (layerSetting.colormap === 'randomised' || nvVolume.colormap !== layerSetting.colormap) {
+        applyColormap(nv, nvVolume, layerSetting.colormap);
+      }
+      nv.setOpacity(index, layerSetting.visible ? layerSetting.opacity : 0);
+      if (layerSetting.invert) nvVolume.colormapInvert = true;
+      // A hidden layer must not keep drawing its colorbar even if showColorbar is on — see
+      // isAnyColorbarActive above.
+      nvVolume.colorbarVisible = layerSetting.showColorbar && layerSetting.visible;
+      // Applied after setColormap, same requirement as the ESI volume build effect below:
+      // setColormap's internal updateGLVolume() re-triggers NiiVue's own cal_min/cal_max
+      // auto-scan, which would otherwise silently overwrite these right after they're set.
+      const { boundMin, boundMax } = getCalBounds(layers[i], nvVolume, layerSetting.colormap);
+      nvVolume.cal_min = fractionToCalValue(layerSetting.cal_min, boundMin, boundMax);
+      nvVolume.cal_max = fractionToCalValue(layerSetting.cal_max, boundMin, boundMax);
+    });
+    nv.opts.isColorbar = isAnyColorbarActive(layerSettings);
+    // Single GL redraw runs when withBatchedGlVolumeUpdate unwinds.
   });
-  nv.opts.isColorbar = isAnyColorbarActive(layerSettings);
-  // GL redraw to apply settings
-  nv.updateGLVolume();
 }
 
 /**

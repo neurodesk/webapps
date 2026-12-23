@@ -10,7 +10,6 @@ import {
   buildCsv,
   buildMeshBvh,
   buildProvenanceReport,
-  checkMeshOrientation,
   DENTAL_DISCLAIMER,
   encodeAsciiPly,
   queryClosestPoint,
@@ -43,6 +42,130 @@ export function computePathAxis(rotXDeg = 0, rotYDeg = 0, arch = "mandibular") {
   return [ax / len, ay / len, az / len];
 }
 
+/**
+ * Inspect non-degenerate half-edge topology and outward normal orientation for both
+ * watertight closed dies and open-bottom optical preparation shells.
+ * Zero-area degenerate triangles produced by spatial vertex welding are excluded so
+ * microscopic margin slivers do not trigger false flipped-edge warnings.
+ */
+export function assessPrepMeshOrientation(mesh) {
+  const { vertices, indices, faceNormals, vertexCount, triangleCount, signedVolumeMm3, bounds } = mesh;
+  const directed = new Map();
+  const undirected = new Map();
+  const center = bounds?.center || [0, 0, 0];
+
+  let validTriangleCount = 0;
+  let degenerateTriangleCount = 0;
+  let outwardArea = 0;
+  let totalArea = 0;
+
+  for (let t = 0; t < triangleCount; t++) {
+    const i0 = indices[t * 3];
+    const i1 = indices[t * 3 + 1];
+    const i2 = indices[t * 3 + 2];
+    if (i0 === i1 || i1 === i2 || i2 === i0) {
+      degenerateTriangleCount++;
+      continue;
+    }
+
+    const v0 = i0 * 3;
+    const v1 = i1 * 3;
+    const v2 = i2 * 3;
+    const ax = vertices[v0];
+    const ay = vertices[v0 + 1];
+    const az = vertices[v0 + 2];
+    const bx = vertices[v1];
+    const by = vertices[v1 + 1];
+    const bz = vertices[v1 + 2];
+    const cx = vertices[v2];
+    const cy = vertices[v2 + 1];
+    const cz = vertices[v2 + 2];
+
+    const nx = (by - ay) * (cz - az) - (bz - az) * (cy - ay);
+    const ny = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
+    const nz = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    const area = 0.5 * Math.hypot(nx, ny, nz);
+    if (area < 1e-9) {
+      degenerateTriangleCount++;
+      continue;
+    }
+
+    validTriangleCount++;
+    totalArea += area;
+
+    const rdx = (ax + bx + cx) / 3 - center[0];
+    const rdy = (ay + by + cy) / 3 - center[1];
+    const rdz = (az + bz + cz) / 3 - center[2];
+    const fnx = faceNormals[t * 3];
+    const fny = faceNormals[t * 3 + 1];
+    const fnz = faceNormals[t * 3 + 2];
+    if (rdx * fnx + rdy * fny + rdz * fnz >= 0) {
+      outwardArea += area;
+    }
+
+    const edges = [
+      [i0, i1],
+      [i1, i2],
+      [i2, i0],
+    ];
+    for (const [u, v] of edges) {
+      const dKey = u * vertexCount + v;
+      directed.set(dKey, (directed.get(dKey) || 0) + 1);
+      const lo = u < v ? u : v;
+      const hi = u < v ? v : u;
+      const uKey = lo * vertexCount + hi;
+      undirected.set(uKey, (undirected.get(uKey) || 0) + 1);
+    }
+  }
+
+  let boundaryEdgeCount = 0;
+  let interiorEdgeCount = 0;
+  let nonManifoldEdgeCount = 0;
+  let flippedEdgeCount = 0;
+
+  for (const [uKey, count] of undirected.entries()) {
+    if (count === 1) {
+      boundaryEdgeCount++;
+    } else if (count === 2) {
+      interiorEdgeCount++;
+      const lo = Math.floor(uKey / vertexCount);
+      const hi = uKey - lo * vertexCount;
+      const fwd = directed.get(lo * vertexCount + hi) || 0;
+      const rev = directed.get(hi * vertexCount + lo) || 0;
+      if (fwd !== 1 || rev !== 1) {
+        flippedEdgeCount++;
+      }
+    } else {
+      nonManifoldEdgeCount++;
+    }
+  }
+
+  const isClosed = boundaryEdgeCount === 0 && nonManifoldEdgeCount === 0 && validTriangleCount >= 4;
+  const hasConsistentWinding = flippedEdgeCount === 0;
+  const outwardAreaFraction = totalArea > 1e-9 ? outwardArea / totalArea : 0;
+  let isOutward = null;
+  if (hasConsistentWinding) {
+    if (isClosed) {
+      isOutward = signedVolumeMm3 > 0;
+    } else if (validTriangleCount >= 4) {
+      isOutward = outwardAreaFraction >= 0.5;
+    }
+  }
+
+  return {
+    isClosed,
+    hasConsistentWinding,
+    isOutward,
+    isOutwardClosed: isClosed && hasConsistentWinding ? signedVolumeMm3 > 0 : null,
+    outwardAreaFraction,
+    boundaryEdgeCount,
+    interiorEdgeCount,
+    flippedEdgeCount,
+    nonManifoldEdgeCount,
+    degenerateTriangleCount,
+  };
+}
+
 export function computeCrownPrepAnalysis({ prepMesh, opposingMesh = null, settings = {}, onProgress = null }) {
   if (!prepMesh) {
     throw new Error("A 3D prepared tooth mesh (STL, PLY, or OBJ) is required.");
@@ -57,7 +180,7 @@ export function computeCrownPrepAnalysis({ prepMesh, opposingMesh = null, settin
   const baseCapTol = prepHeight > 1e-3 ? Math.min(0.15, prepHeight * 0.03) : -1;
   const mesialIsPositiveX = cfg.toothSide !== "right";
 
-  const prepOrient = checkMeshOrientation(prepMesh);
+  const prepOrient = assessPrepMeshOrientation(prepMesh);
   const { vertices, indices, vertexNormals, faceNormals, vertexCount, triangleCount } = prepMesh;
 
   const vertexDraftDeg = new Float32Array(vertexCount);
@@ -219,7 +342,7 @@ export function computeCrownPrepAnalysis({ prepMesh, opposingMesh = null, settin
     totalOcclusalConvergenceDeg <= cfg.idealTocMaxDeg;
 
   const warnings = [];
-  if (!prepOrient.hasConsistentWinding || prepOrient.isOutwardClosed === false) {
+  if (!prepOrient.hasConsistentWinding || prepOrient.isOutward === false) {
     warnings.push("Preparation mesh winding appears inconsistent or inverted; draft angles may be reversed.");
   }
   if (undercutPct > 50) {

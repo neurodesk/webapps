@@ -6,6 +6,7 @@ import { regressionFixtures, addRegressionFixture } from '../../../test-utils/ex
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { generateMandibleCbctPhantom } from "@neurodesk/dental-core/phantoms3d";
+import { encodeNiftiVolume } from "@neurodesk/dental-core/volume3d";
 
 const automation = JSON.parse(
   readFileSync(new URL("../automation.json", import.meta.url), "utf8"),
@@ -95,7 +96,7 @@ test("corrupt upload resets progress, preserves prior volume, and emits nd-files
     buffer: validBuffer,
   });
   await expect(page.locator("#fileInfo")).toContainText("patient-cbct.nii.gz");
-  await expect(page.locator("#fileInfo")).toContainText("centered arch");
+  await expect(page.locator("#fileInfo")).toContainText("auto-fitted arch");
   await expect(page.locator("#runButton")).toBeEnabled();
 
   await page.locator("#imageInput").setInputFiles({
@@ -350,4 +351,25 @@ test("editing reconstruction parameters or nudging arch points clears stale outp
   await page.keyboard.press("Shift+ArrowRight");
   await expect(page.locator("#outputSection")).not.toHaveAttribute("open", "");
   await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(0);
+});
+
+test("bone-free volume upload falls back cleanly to centered arch", async ({ page }) => {
+  const dims = [32, 32, 16];
+  const data = new Int16Array(dims[0] * dims[1] * dims[2]).fill(-1000);
+  const affine = [
+    1, 0, 0, -16,
+    0, 1, 0, -16,
+    0, 0, 1, -8,
+    0, 0, 0, 1,
+  ];
+  const emptyNii = Buffer.from(encodeNiftiVolume({ dims, affine, data }));
+  await page.goto("./");
+  await page.locator("#imageInput").setInputFiles({
+    name: "air-only.nii",
+    mimeType: "application/octet-stream",
+    buffer: emptyNii,
+  });
+  await expect(page.locator("#fileInfo")).toContainText("air-only.nii");
+  await expect(page.locator("#fileInfo")).toContainText("centered arch");
+  await expect(page.locator("#runButton")).toBeEnabled();
 });

@@ -12,6 +12,7 @@ import {
   measureSite,
   resolveCalibration,
 } from "../src/core/boneLevel.js";
+import { CLINICAL_PERIAPICAL_101, isVerifiedPeriapical101 } from "../src/config.js";
 import { boneLevelCsv, boneLevelProvenance } from "../src/outputs.js";
 
 const phantom = generatePeriapicalBonePhantom();
@@ -348,4 +349,27 @@ test("partial-site resilience computes complete distal site when mesial is incom
       }),
     (err) => err instanceof BoneLevelValidationError && /at least one complete site/.test(err.message),
   );
+});
+
+test("clinical periapical-101 starter landmarks follow maxillary FDI 21 orientation (apex superior to crest and CEJ)", () => {
+  assert.equal(
+    isVerifiedPeriapical101(CLINICAL_PERIAPICAL_101.filename, CLINICAL_PERIAPICAL_101.sha256),
+    true,
+  );
+  assert.equal(isVerifiedPeriapical101("other.png", CLINICAL_PERIAPICAL_101.sha256), false);
+  assert.equal(CLINICAL_PERIAPICAL_101.toothFdi, 21);
+
+  const lm = CLINICAL_PERIAPICAL_101.landmarks;
+  assert.ok(lm.M_APEX.y < lm.M_CREST.y && lm.M_CREST.y < lm.M_CEJ.y);
+  assert.ok(lm.D_APEX.y < lm.D_CREST.y && lm.D_CREST.y < lm.D_CEJ.y);
+
+  const res = analyzeBoneLevel({
+    landmarks: lm,
+    settings: { toothFdi: CLINICAL_PERIAPICAL_101.toothFdi, notation: "fdi", pixelsPerMm: 0 },
+    imageWidth: 1145,
+    imageHeight: 1400,
+  });
+  assert.equal(res.tooth.fdi, "21");
+  assert.ok(res.sites.mesial.scheiPercent > 5 && res.sites.mesial.scheiPercent < 25);
+  assert.ok(res.sites.distal.scheiPercent > 5 && res.sites.distal.scheiPercent < 25);
 });

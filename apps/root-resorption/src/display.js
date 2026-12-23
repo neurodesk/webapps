@@ -1,47 +1,53 @@
 export function renderRootResorptionReport(container, result) {
   container.replaceChildren();
   const wrap = document.createElement('div');
-  wrap.className = 'nd-report-content';
+  wrap.className = 'nd-report-stack';
 
+  const heading = document.createElement('div');
+  heading.className = 'nd-report-heading';
   const h3 = document.createElement('h3');
   h3.textContent = 'External Apical Root Resorption (EARR) Report';
-  wrap.append(h3);
+  heading.append(h3);
+  wrap.append(heading);
 
   const note = document.createElement('p');
-  note.className = 'nd-help';
+  note.className = 'nd-report-lead';
   note.textContent = result.calibrated
     ? `Linge & Linge (1983) crown-ratio correction · Calibrated T1 scale ${result.t1MmPerPx} mm/px`
     : 'Linge & Linge (1983) crown-ratio correction · Uncalibrated (scale-invariant % shortening only)';
   wrap.append(note);
 
   if (result.warnings.length) {
-    const ul = document.createElement('ul');
-    ul.className = 'nd-warning-list';
-    for (const w of result.warnings) {
-      const li = document.createElement('li');
-      li.textContent = w;
-      ul.append(li);
-    }
-    wrap.append(ul);
+    const warn = document.createElement('div');
+    warn.className = 'nd-message warning';
+    warn.textContent = result.warnings.join(' ');
+    wrap.append(warn);
   }
 
   if (result.teeth.length === 0) {
     const empty = document.createElement('p');
+    empty.className = 'nd-report-notes';
     empty.textContent = 'Not measured — place Incisal, CEJ, and Root Apex landmarks on both T1 and T2 radiographs for at least one tooth.';
     wrap.append(empty);
     container.append(wrap);
     return;
   }
 
+  const scroll = document.createElement('div');
+  scroll.className = 'nd-table-scroll';
   const table = document.createElement('table');
-  table.className = 'nd-table';
+  table.className = 'nd-data-table';
   const thead = document.createElement('thead');
   const hr = document.createElement('tr');
-  for (const h of ['Tooth (FDI)', 'T2 Mag.', 'Shortening (%)', 'Shortening (mm)', 'Malmgren Grade']) {
+  const numericCols = new Set([1, 2, 3]);
+  const headers = ['Tooth (FDI)', 'T2 Mag.', 'Shortening (%)', 'Shortening (mm)', 'Malmgren Grade'];
+  headers.forEach((h, idx) => {
     const th = document.createElement('th');
+    th.scope = 'col';
+    if (numericCols.has(idx)) th.className = 'nd-numeric';
     th.textContent = h;
     hr.append(th);
-  }
+  });
   thead.append(hr);
   table.append(thead);
 
@@ -55,14 +61,16 @@ export function renderRootResorptionReport(container, result) {
       t.shorteningMm !== null ? `${t.shorteningMm} mm` : 'Not calibrated',
       t.malmgren.label,
     ];
-    for (const text of cells) {
+    cells.forEach((text, idx) => {
       const td = document.createElement('td');
+      if (numericCols.has(idx)) td.className = 'nd-numeric';
       td.textContent = text;
       tr.append(td);
-    }
+    });
     tbody.append(tr);
   }
   table.append(tbody);
-  wrap.append(table);
+  scroll.append(table);
+  wrap.append(scroll);
   container.append(wrap);
 }

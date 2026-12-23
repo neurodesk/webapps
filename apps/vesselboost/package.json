@@ -1,7 +1,8 @@
 {
   "scripts": {
     "lint": "node ../../scripts/check-app-js.mjs web",
-    "test": "npm run lint && npm run test:analytics && npm run test:spatial-file && npm run test:pipeline-graph && npm run test:viewer-controller && npm run test:result-display && npm run test:mask-edit && npm run test:n4-shrink-policy && npm run test:upstream-reference",
+    "test": "npm run lint && npm run test:analytics && npm run test:spatial-file && npm run test:pipeline-graph && npm run test:viewer-controller && npm run test:result-display && npm run test:mask-edit && npm run test:n4-shrink-policy && npm run test:pipeline-readiness && npm run test:upstream-reference",
+    "test:pipeline-readiness": "node --test test/pipeline-readiness.test.mjs",
     "test:upstream-reference": "node --test test/upstream-reference.test.mjs",
     "test:analytics": "node --no-warnings scripts/test_analytics.mjs",
     "test:spatial-file": "node --no-warnings scripts/test_spatial_file.mjs",
