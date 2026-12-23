@@ -46,7 +46,7 @@ const CLINICAL_EPONYM_PAIRS = new Set([
   'austin flint', 'charles bonnet', 'rose bengal', 'jack knife', 'frank blood',
   'thomas test', 'allen test', 'weber test', 'rinne test', 'bell palsy', 'parkinson disease',
   'alzheimer disease', 'crohn disease', 'hodgkin lymphoma', 'addison disease', 'graves disease',
-  'cushing syndrome', 'marfan syndrome', 'raynaud phenomenon', 'guillain barre', 'charcot marie', 'marie tooth',
+  'cushing syndrome', 'marfan syndrome', 'raynaud phenomenon', 'guillain barre', 'charcot marie',
   'mallory weiss', 'zollinger ellison', 'wernicke korsakoff', 'salter harris', 'osgood schlatter',
   'legg calve', 'goodpasture syndrome', 'barthel index', 'apgar score', 'glasgow coma',
   'beck depression', 'hamilton depression', 'katz index', 'lawton scale', 'braden scale',
@@ -156,13 +156,13 @@ const CLINICAL_EPONYM_SECOND_WORDS = new Set([
 
 const EPONYM_SURNAME_WORDS = new Set(['bengal', 'blood', 'bonnet', 'flint', 'knife']);
 
-const EPONYM_LABEL_FOLLOWERS = /^[ \t]+(?:score|scale|index|criteria|class|classification|grade|stage|type|tear|laceration|murmur|syndrome|disease|stain|dye|solution|position|sign|phenomenon|triad|reflex|maneuver|titer|assay|test|fracture|lesion|deformity|defect|impaction|injury|purpura|vasculitis|nephritis|granulomatosis|encephalopathy|spasticity|rigidity|tooth|perthes)\b/i;
+const EPONYM_LABEL_FOLLOWERS = /^[ \t]+(?:score|scale|index|criteria|class|classification|grade|stage|type|tear|laceration|murmur|syndrome|disease|stain|dye|solution|position|sign|phenomenon|triad|reflex|maneuver|titer|assay|fracture|lesion|deformity|defect|impaction|injury|purpura|vasculitis|nephritis|granulomatosis|encephalopathy|spasticity|rigidity|tooth|perthes)\b/i;
 
-const EXPLICIT_PERSON_NAME_LABEL_RE = /\b(?:Name|Signed[ \t]+by|Dictated[ \t]+by|Attending|PCP|Clinician|Contact|Spouse|Daughter|Son|Mother|Father)\b/i;
+const EXPLICIT_PERSON_NAME_LABEL_RE = /\b(?:Name|Signed[ \t]+by|Dictated[ \t]+by|Attending|PCP|Provider|Clinician|Contact|Spouse|Daughter|Son|Mother|Father)\b/i;
 
-// Recognizes demographic age/sex expressions ("36-year-old", "42M", "45F", "34 y/o", "61 F")
+// Recognizes demographic age/sex expressions ("36-year-old", "42M", "45F", ", 52M", "34 y/o", "61 F")
 // so surnames followed by an age ("Priya Blood 36-year-old", "Wei Pain 45F") are never mistaken for metrics.
-const AGE_OR_SEX_NUM_RE = /^[ \t]+\d{1,3}(?:[ \t-]*(?:[MF]\b|y\/?o\b|y\.o\.|yo\b)|[-\s]+(?:year|yr)s?(?:[-\s]*old)?\b)/i;
+const AGE_OR_SEX_NUM_RE = /^(?:,[ \t]*|[ \t]+)\d{1,3}(?:[ \t-]*(?:[MF]\b|y\/?o\b|y\.o\.|yo\b)|[-\s]+(?:year|yr)s?(?:[-\s]*old)?\b)/i;
 const SCORE_FRACTION_RE = /^[ \t]+\d+(?:\.\d+)?[ \t]*\/[ \t]*\d+/;
 
 const CLINICAL_VERB_OR_HEADING_STOP_WORDS = new Set([
@@ -455,6 +455,15 @@ const PHI_TEXT_RULES = [
               const pairLow = `${tok1Low} ${tok2Low}`;
               const isExplicitNameLabel = EXPLICIT_PERSON_NAME_LABEL_RE.test(lm[0]);
               const hasDemographicAge = AGE_OR_SEX_NUM_RE.test(afterBase);
+              const salterRomanMatch = pairLow === 'salter harris'
+                ? afterBase.match(/^[ \t]+(?:I|II|III|IV|V)\b/)
+                : null;
+              const salterAfterRoman = salterRomanMatch ? afterBase.slice(salterRomanMatch[0].length) : '';
+              const isSalterRomanClinical = Boolean(
+                salterRomanMatch
+                && !AGE_OR_SEX_NUM_RE.test(salterAfterRoman)
+                && !/^[ \t]*,[ \t]*(?:MD|DO|RN|NP|PA|PhD|Jr\.?|Sr\.?)\b/i.test(salterAfterRoman),
+              );
               const isClinicalEponymPair = !mid
                 && !isExplicitNameLabel
                 && !hasDemographicAge
@@ -462,9 +471,10 @@ const PHI_TEXT_RULES = [
                 && (
                   CLINICAL_EPONYM_SECOND_WORDS.has(tok2Low)
                   || EPONYM_LABEL_FOLLOWERS.test(afterBase)
+                  || (pairLow === 'rose bengal' && /^[ \t]+test\b/i.test(afterBase))
                   || (pairLow === 'child pugh' && /^[ \t]*(?::|[ABC](?=\s|$|[,;.)\]!?:]))/.test(afterBase))
-                  || (pairLow === 'salter harris' && /^[ \t]+(?:I|II|III|IV|V)\b/.test(afterBase))
-                  || (pairLow === 'frank blood' && /^[ \t]+(?:in|per|pressure|noted|present|stool|urine)\b/i.test(afterBase))
+                  || isSalterRomanClinical
+                  || (pairLow === 'frank blood' && /^[ \t]+(?:in|per|on|from|pressure|noted|present|absent|stool|urine|sputum|emesis|vomitus|rectum|clots?|streaking|(?:seen|observed|found)[ \t]+(?:in|on|per|from|at))\b/i.test(afterBase))
                 );
               const isQualifiedNumericMetric = !mid
                 && CLINICAL_QUALIFIER_WORDS.has(tok1Low)
@@ -534,11 +544,20 @@ const PHI_TEXT_RULES = [
         const isLastAllCaps = last === last.toUpperCase() && last.length >= 2;
         const after = out.slice(offset + full.length, offset + full.length + 32);
         const pairKey = `${firstLow} ${lastLow}`;
-        const isClinicalEponym = (!mid && CLINICAL_EPONYM_PAIRS.has(pairKey) && !AGE_OR_SEX_NUM_RE.test(after))
+        const isCharcotMarieTooth = !mid
+          && pairKey === 'marie tooth'
+          && /\bCharcot[ \t-]+$/i.test(out.slice(Math.max(0, offset - 12), offset));
+        const isClinicalEponym = isCharcotMarieTooth
+          || (!mid && CLINICAL_EPONYM_PAIRS.has(pairKey) && !AGE_OR_SEX_NUM_RE.test(after))
           || (NON_SURNAME_WORDS.has(lastLow) && CLINICAL_EPONYM_FOLLOWERS.test(after));
         // Allow ALL-CAPS given name with ALL-CAPS surname OR mixed/apostrophe surname ("JOHN O\u2019Connor", "JOHN SMITH")
         const caseCompatible = !isFirstAllCaps || isLastAllCaps || /^[A-Z](?:[a-z]|['\u2019][A-Z])/.test(last);
-        const periodlessMidConflict = Boolean(mid && !mid.endsWith('.') && CLINICAL_TRAILING_STOP_WORDS.has(lastLow));
+        const periodlessMidConflict = Boolean(
+          mid
+          && !mid.endsWith('.')
+          && CLINICAL_TRAILING_STOP_WORDS.has(lastLow)
+          && !(AGE_OR_SEX_NUM_RE.test(after) && EPONYM_SURNAME_WORDS.has(lastLow)),
+        );
         const afterFullPos = offset + full.length;
         const nextAfterFull = out[afterFullPos] ?? '';
         const isGivenBase = COMMON_GIVEN_NAMES.has(firstLow)
