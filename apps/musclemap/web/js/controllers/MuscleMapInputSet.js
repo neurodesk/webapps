@@ -127,6 +127,22 @@ export class MuscleMapInputSet {
     };
   }
 
+  static applyDefaultSegmentationSelection(newEntries, allEntries) {
+    const hasPrimaryStructural = allEntries.some(entry => (
+      entry.role === 'anatomical' ||
+      entry.role === 'dixon_in_phase' ||
+      entry.role === 'dixon_opposed_phase'
+    ));
+    const hasWater = allEntries.some(entry => entry.role === 'dixon_water');
+    for (const entry of newEntries) {
+      if (entry.role === 'dixon_fat' && (hasPrimaryStructural || hasWater)) {
+        entry.runSegmentation = false;
+      } else if (entry.role === 'dixon_water' && hasPrimaryStructural) {
+        entry.runSegmentation = false;
+      }
+    }
+  }
+
   addFiles(files) {
     const niftiFiles = Array.from(files || []).filter(file => MuscleMapInputSet.isNiftiFile(file));
     if (niftiFiles.length === 0) {
@@ -152,6 +168,7 @@ export class MuscleMapInputSet {
     }
 
     this.entries.push(...newEntries);
+    MuscleMapInputSet.applyDefaultSegmentationSelection(newEntries, this.entries);
     this.updateFileListUI();
 
     const primary = this.getPrimaryImageEntry();
@@ -164,6 +181,7 @@ export class MuscleMapInputSet {
   setFiles(files) {
     const niftiFiles = Array.from(files || []).filter(file => MuscleMapInputSet.isNiftiFile(file));
     this.entries = niftiFiles.map(file => this.createEntry(file));
+    MuscleMapInputSet.applyDefaultSegmentationSelection(this.entries, this.entries);
     this.updateFileListUI();
 
     if (this.entries.length === 0) {

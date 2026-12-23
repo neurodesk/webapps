@@ -221,3 +221,51 @@ test('manages IMF mode availability, manual persistence, incomplete Dixon pairs,
   await expect(page.locator('#imfModeSelect')).toHaveValue('');
   await expect(page.locator('#calculateMetrics')).toBeDisabled();
 });
+
+test('multi-contrast Dixon uploads default to segmenting in-phase only and nd-replace clears stale results', async ({ page }) => {
+  await page.goto('/index.html');
+
+  const imgBuf = createFloat32Nifti([10, 20, 30, 40]);
+  await page.locator('#fileInput').setInputFiles([
+    { name: 'abdomen_dixon_fat.nii', mimeType: 'application/octet-stream', buffer: imgBuf },
+    { name: 'abdomen_dixon_water.nii', mimeType: 'application/octet-stream', buffer: imgBuf },
+    { name: 'abdomen_dixon_in_phase.nii', mimeType: 'application/octet-stream', buffer: imgBuf }
+  ]);
+
+  const checkboxes = await page.locator('#fileList .file-item').evaluateAll(items =>
+    items.map(item => ({
+      name: item.querySelector('.file-name')?.textContent,
+      checked: item.querySelector('.file-segment-toggle input')?.checked
+    }))
+  );
+  expect(checkboxes).toEqual([
+    { name: 'abdomen_dixon_fat.nii', checked: false },
+    { name: 'abdomen_dixon_water.nii', checked: false },
+    { name: 'abdomen_dixon_in_phase.nii', checked: true }
+  ]);
+
+  // Seed a stale generated result, then replace inputs via nd-replace and verify Results & Postprocessing clear
+  await page.evaluate(() => {
+    const app = window.app;
+    app.segmentationResults = [{
+      id: 'generated-stale',
+      type: 'generated',
+      label: 'abdomen_dixon_in_phase.nii segmentation',
+      file: new File([], 'stale_seg.nii'),
+      labelSpaceId: 'musclemap-wholebody-v1.4',
+      labelEncoding: 'sparse',
+      labelSpace: app.getSelectedModelConfig().labelSpace
+    }];
+    app.activeSegmentationId = 'generated-stale';
+    app.refreshResultsPanel();
+    app.syncPostprocessingControls();
+  });
+  await expect(page.locator('#resultsSection')).toBeVisible();
+  await expect(page.locator('#postprocessingSection')).toBeVisible();
+
+  await page.evaluate(() => {
+    document.getElementById('fileInput').dispatchEvent(new Event('nd-replace'));
+  });
+  await expect(page.locator('#resultsSection')).toBeHidden();
+  await expect(page.locator('#postprocessingSection')).toBeHidden();
+});

@@ -336,6 +336,8 @@ class MuscleMapApp {
         assertCurrent();
         this._imfUserMode = null;
         this.fileIOController.clearFiles();
+        this.inputFile = null;
+        await this.clearResults?.();
         this.fileIOController.addFiles(files);
         await this.inputReady;
       },
@@ -354,6 +356,8 @@ class MuscleMapApp {
     fileInput?.addEventListener('nd-replace', () => {
       this._imfUserMode = null;
       this.fileIOController.clearFiles();
+      this.inputFile = null;
+      void this.clearResults();
     });
 
     const runBtn = document.getElementById('runSegmentation');
