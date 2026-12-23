@@ -35,7 +35,7 @@ No binary datasets are committed to this repository, and no unverified URLs or f
 | `me-ica` | `motor-3echo-compact` | 7 | 26.22 MB | 74.22 MB | `CC0-1.0` | PASS (1699 ms) | `25d4d437f9b90b35…` | `scripts/examples/wave2/prepare_motor3t_compact.py` |
 | `musclemap` | `rossi-v1-dixon` | 3 | 1.98 MB | 15.39 MB | `CC-BY-4.0` | PASS (1869 ms) | `a4ef0a3b29294723…` | `apps/musclemap/scripts/prepare_example.py` |
 | `plasmid-verify` | `puc19-nanopore` | 2 | 136.28 KB | 0 B | `Public-Domain` | PASS (1622 ms) | `ba7eab0276037da0…` | `apps/plasmid-verify/scripts/prepare_example.py` |
-| `samsrf` | `x001-bars-fsaverage5` | 10 | 21.82 MB | 749.33 MB | `CC-BY-4.0` | PASS (2499 ms) | `40fad8a728dd11f7…` | `apps/samsrf/scripts/prepare_example.py` |
+| `samsrf` | `bars-fsaverage5` | 10 | 21.82 MB | 749.33 MB | `CC-BY-4.0` | PASS (2499 ms) | `40fad8a728dd11f7…` | `apps/samsrf/scripts/prepare_example.py` |
 | `study-deidentify` | `multiseries-two-participant-study` | 11 | 12.68 MB | 60.42 MB | `BSD-2-Clause` | PASS (1999 ms) | `95a968c077693f48…` | `scripts/examples/wave2/prepare_dicom_multiseries.py` |
 | `vesselboost` | `ds007522-t2star` | 1 | 4.87 MB | New | `CC0-1.0` | PASS (1588 ms) | `29a222bc5d8acc85…` | `apps/vesselboost/scripts/prepare_example.py` |
 | `vesselboost` | `lausanne-tof-cow` | 1 | 2.06 MB | 27.09 MB | `CC0-1.0` | PASS (1589 ms) | `ad0fb8b0b0c4469b…` | `apps/vesselboost/scripts/prepare_example.py` |

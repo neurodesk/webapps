@@ -289,6 +289,8 @@ def write_bundle_metadata(
     replaces_bytes: int | None = None,
 ) -> dict[str, Any]:
     """Write standardized provenance.json, README.md, LICENSE, and NOTICE.txt to bundle_dir."""
+    if "/x00" in f"/{app_id}/{example_id}/".lower():
+        raise ValueError(f"Hugging Face rejects path segments containing '/x00': {app_id}/{example_id}")
     bundle_dir.mkdir(parents=True, exist_ok=True)
 
     verified_files: list[dict[str, Any]] = []

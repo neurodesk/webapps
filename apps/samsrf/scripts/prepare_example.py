@@ -41,7 +41,7 @@ sys.path.insert(0, str(REPO_ROOT / "scripts" / "examples" / "wave2"))
 import common
 
 APP_ID = "samsrf"
-EXAMPLE_ID = "x001-bars-fsaverage5"
+EXAMPLE_ID = "bars-fsaverage5"
 REPLACES_BYTES = 785_733_633
 
 HF_FULL = (
