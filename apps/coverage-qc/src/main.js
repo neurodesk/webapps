@@ -12,6 +12,7 @@ import {
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { sendHandoff } from "@neurodesk/webapp-components/handoff";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
+import { parseBamHeader } from "@neurodesk/genomics-core/indexed";
 import { canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { drawCoveragePlot } from "@neurodesk/genomics-core/plots-wave3";
 import { createInputPreviewController } from "@neurodesk/genomics-core/preview";
@@ -72,6 +73,7 @@ let targetFromExample = false;
 const exampleTargetFiles = new WeakSet();
 let currentRun = null;
 let activeView = "profile";
+let exportVersion = 0;
 
 const preview = createInputPreviewController({
   onUpdate: () => renderActiveView(),
@@ -102,9 +104,11 @@ function normalizeParams(raw = {}) {
   const minMapq = raw.minMapq !== undefined ? Number(raw.minMapq) : Number($("minMapq").value);
   const targetDepth = raw.targetDepth !== undefined ? Number(raw.targetDepth) : Number($("targetDepth").value);
   const excludeDups = raw.excludeDups !== undefined ? Boolean(raw.excludeDups) : $("excludeDups").checked;
+  const rawScale = raw.depthScale !== undefined ? String(raw.depthScale) : $("depthScale").value;
+  const depthScale = ["auto", "linear", "log"].includes(rawScale) ? rawScale : "auto";
   if (!Number.isFinite(minMapq) || minMapq < 0 || minMapq > 60) throw new Error("Min MAPQ must be between 0 and 60.");
   if (!Number.isFinite(targetDepth) || targetDepth < 1 || targetDepth > 500) throw new Error("Target depth must be between 1 and 500.");
-  return { minMapq: Math.round(minMapq), targetDepth: Math.round(targetDepth), excludeDups };
+  return { minMapq: Math.round(minMapq), targetDepth: Math.round(targetDepth), excludeDups, depthScale };
 }
 
 function renderReportHtml(result) {
@@ -239,7 +243,57 @@ toolbar.addEventListener("nd-view-change", ({ detail }) => {
   renderActiveView();
 });
 
-$("depthScale").addEventListener("change", () => renderActiveView());
+async function refreshDepthScaleExport() {
+  if (!currentRun?.result || !currentRun.files?.plot || !currentRun.files?.summary || !currentRun.provenance) return;
+  const ver = ++exportVersion;
+  const runRef = currentRun;
+  const rawScale = $("depthScale").value;
+  const depthScale = ["auto", "linear", "log"].includes(rawScale) ? rawScale : "auto";
+  const logScale = depthScale === "log" ? true : depthScale === "linear" ? false : "auto";
+
+  let exportCanvas = $("canvas");
+  if (activeView !== "profile") {
+    exportCanvas = document.createElement("canvas");
+    drawCoveragePlot(exportCanvas, runRef.result, {
+      mode: "profile",
+      palette: readGenomicsPalette(document),
+      logScale,
+    });
+  }
+
+  try {
+    const plotBlob = await canvasToPngBlob(exportCanvas);
+    if (ver !== exportVersion || currentRun !== runRef) return;
+    const plotFile = new File([plotBlob], runRef.files.plot.file.name, { type: "image/png" });
+    const updatedProvenance = {
+      ...runRef.provenance,
+      parameters: {
+        ...runRef.provenance.parameters,
+        depthScale,
+      },
+    };
+    const summaryFile = new File(
+      [JSON.stringify(updatedProvenance, null, 2)],
+      runRef.files.summary.file.name,
+      { type: "application/json" },
+    );
+    runRef.provenance = updatedProvenance;
+    runRef.files = {
+      ...runRef.files,
+      plot: { ...runRef.files.plot, file: plotFile },
+      summary: { ...runRef.files.summary, file: summaryFile },
+    };
+    results.render(runRef.files);
+  } catch (error) {
+    if (ver !== exportVersion || currentRun !== runRef) return;
+    status(`Could not update coverage PNG: ${error?.message || String(error)}`, true, "technical");
+  }
+}
+
+$("depthScale").addEventListener("change", () => {
+  renderActiveView();
+  void refreshDepthScaleExport();
+});
 
 function updateInputUi() {
   $("fileInfo").textContent = currentFiles.length
@@ -263,6 +317,7 @@ function announceTarget(file, { restoreWithUndo = false } = {}) {
 
 function setInputs(files, targetFile, { announcePrimary = true, announceSecondary = false, restoreSecondaryWithUndo = false, fromExample = false } = {}) {
   runner.supersedeActive();
+  exportVersion += 1;
   currentFiles = Array.isArray(files) ? files.filter(Boolean) : [];
   currentTargetFile = targetFile ?? null;
   if (fromExample && currentTargetFile) exampleTargetFiles.add(currentTargetFile);
@@ -275,11 +330,12 @@ function setInputs(files, targetFile, { announcePrimary = true, announceSecondar
   updateInputUi();
   progress.reset(currentFiles.length ? "Ready" : "Drag and drop files");
   if (currentFiles.length || currentTargetFile) {
-    preview.load(currentFiles, {
+    void preview.load(currentFiles, {
       kind: "bam",
       secondaryFiles: currentTargetFile ? [currentTargetFile] : [],
       actionLabel: "Compute coverage",
       missingNote: !currentFiles.length ? "Attach a BAM alignment file (.bam) to compute coverage." : "",
+      parsers: { parseBamHeader },
     });
   } else {
     preview.clear();
@@ -294,12 +350,16 @@ async function runAnalysis(externalSignal, overrideParams) {
   const runFiles = [...currentFiles];
   const runTarget = currentTargetFile;
   const run = runner.beginRun(externalSignal);
+  exportVersion += 1;
+  const previewWasLoading = preview.getState().status === "loading";
+  preview.cancel();
   handoffActions.setBusy(true);
   $("runButton").disabled = true;
   progress.begin(`Analyzing ${runFiles[0].name}…`);
 
   try {
     const params = normalizeParams(overrideParams);
+    $("depthScale").value = params.depthScale;
     const result = await run.executeWorker(
       { files: runFiles, targetFile: runTarget, options: params },
       { onProgress: (msg) => progress.setProgress(msg.fraction ?? 0.5, msg.message) },
@@ -339,7 +399,7 @@ async function runAnalysis(externalSignal, overrideParams) {
     });
     const summaryFile = new File([JSON.stringify(provenance, null, 2)], `${stem}_coverage_summary.json`, { type: "application/json" });
 
-    currentRun = { result, files: {} };
+    currentRun = { result, provenance, files: {} };
     activeView = "profile";
     toolbar.setActive("profile");
     renderActiveView();
@@ -347,8 +407,10 @@ async function runAnalysis(externalSignal, overrideParams) {
     if (!run.isActive()) throw new DOMException("Cancelled", "AbortError");
     const plotFile = new File([plotBlob], `${stem}_coverage.png`, { type: "image/png" });
 
+    exportVersion += 1;
     currentRun = {
       result,
+      provenance,
       files: {
         coverageCsv: { description: "Coverage table (CSV)", viewable: true, view: "report", file: coverageCsv },
         plot: { description: "Coverage plot (PNG)", viewable: true, view: "profile", file: plotFile },
@@ -374,11 +436,16 @@ async function runAnalysis(externalSignal, overrideParams) {
     };
   } catch (error) {
     if (run.isOwner()) {
+      exportVersion += 1;
       currentRun = null;
       results.render();
       handoffActions.render();
       $("outputSection").open = false;
-      if (error?.name !== "AbortError") preview.suppress();
+      if (error?.name !== "AbortError") {
+        preview.suppress();
+      } else if (previewWasLoading) {
+        void preview.reload();
+      }
       renderActiveView();
       progress.reset(currentFiles.length ? "Ready" : "Drag and drop files");
       if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");
@@ -481,6 +548,7 @@ registerAppAutomation({
       $("minMapq").value = String(params.minMapq);
       $("targetDepth").value = String(params.targetDepth);
       $("excludeDups").checked = params.excludeDups;
+      $("depthScale").value = params.depthScale;
       setInputs(ds, mask, { announcePrimary: true, announceSecondary: true });
       return runAnalysis(signal, params);
     },

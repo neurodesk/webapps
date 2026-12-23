@@ -341,6 +341,7 @@ async function runAnalysis(externalSignal, overrideParams) {
   const runCounts = currentCountsFile;
   const runDesign = currentDesignFile;
   const run = runner.beginRun(externalSignal);
+  const previewWasLoading = preview.getState().status === "loading";
   preview.cancel();
   handoffActions.setBusy(true);
   $("runButton").disabled = true;
@@ -418,7 +419,11 @@ async function runAnalysis(externalSignal, overrideParams) {
       results.render();
       handoffActions.render();
       $("outputSection").open = false;
-      if (error?.name !== "AbortError") preview.suppress();
+      if (error?.name !== "AbortError") {
+        preview.suppress();
+      } else if (previewWasLoading) {
+        void preview.reload();
+      }
       renderActiveView();
       progress.reset(currentCountsFile && currentDesignFile ? "Ready" : "Drag and drop files");
       if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");

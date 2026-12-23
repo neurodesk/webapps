@@ -14,7 +14,7 @@ import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { drawVariantEffectsPlot } from "@neurodesk/genomics-core/plots-wave3";
 import { createInputPreviewController } from "@neurodesk/genomics-core/preview";
-import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
+import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards, truncateAllele } from "@neurodesk/genomics-core/report";
 import { serializeDelimited } from "@neurodesk/genomics-core/tables";
 import { createGenomicsRunController } from "@neurodesk/genomics-core/runner";
 import examples from "../examples.json";
@@ -98,6 +98,16 @@ function normalizeParams(raw = {}) {
   return { impactFilter, geneQuery, passOnly, pickWorst };
 }
 
+function formatAlleleChange(ref, alt) {
+  const full = `${ref}>${alt}`;
+  if (full.length <= 28) return full;
+  const rPart = truncateAllele(ref, 12);
+  const aPart = truncateAllele(alt, 12);
+  const rText = typeof rPart === "string" ? rPart : `${ref.slice(0, 12)}…`;
+  const aText = typeof aPart === "string" ? aPart : `${alt.slice(0, 12)}…`;
+  return { text: `${rText}>${aText} (${ref.length}/${alt.length} bp)`, title: full };
+}
+
 function renderReportHtml(result) {
   const warningsHtml = result.warnings?.length
     ? result.warnings.map((w) => `<p class="nd-hint"><strong>Notice:</strong> ${escapeHtml(w)}</p>`).join("")
@@ -115,7 +125,7 @@ function renderReportHtml(result) {
     result.records.slice(0, 200).map((r) => [
       r.chrom,
       r.pos.toLocaleString(),
-      `${r.ref}>${r.alt}`,
+      formatAlleleChange(r.ref, r.alt),
       r.gene,
       r.impact,
       r.consequence,
@@ -209,6 +219,8 @@ async function runAnalysis(externalSignal, overrideParams) {
   if (!currentFile) throw new Error("Load a VEP or SnpEff annotated VCF file first.");
   const runFile = currentFile;
   const run = runner.beginRun(externalSignal);
+  const previewWasLoading = preview.getState().status === "loading";
+  preview.cancel();
   $("runButton").disabled = true;
   progress.begin(`Parsing ${runFile.name}…`);
 
@@ -284,7 +296,11 @@ async function runAnalysis(externalSignal, overrideParams) {
       currentRun = null;
       results.render();
       $("outputSection").open = false;
-      if (error?.name !== "AbortError") preview.suppress();
+      if (error?.name !== "AbortError") {
+        preview.suppress();
+      } else if (previewWasLoading) {
+        void preview.reload();
+      }
       renderActiveView();
       progress.reset(currentFile ? "Ready" : "Drag and drop files");
       if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");

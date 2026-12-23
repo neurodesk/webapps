@@ -106,6 +106,7 @@ function buildPointIndex(regions) {
  * Store interactive hit regions for a rendered canvas in logical CSS coordinates.
  * Supported shapes:
  * - `{ kind: 'point', x, y, r?, label, priority? }` (auto-indexed in O(1) spatial grid)
+ * - `{ kind: 'arc', cx, cy, r, startAngle, endAngle, halfWidth?, priority?, label }` (continuous circular arc)
  * - `{ kind: 'segment', x1, y1, x2, y2, label }`
  * - `{ kind: 'ribbon', tx1, tx2, qx1, qx2, yTop, yBot, label }` (exact vertical cubic Bézier)
  * - `{ kind: 'rect', x, y, w, h, label }`
@@ -243,12 +244,43 @@ export function findCanvasHit(canvas, cssX, cssY, { maxDistance = 8 } = {}) {
   let bestSeg = null;
   let bestSegDistSq = maxDistance * maxDistance;
 
+  let bestArc = null;
+  let bestArcPriority = -Infinity;
+  let bestArcScore = Infinity;
+
   let bestAreaHit = null;
   let bestAreaScore = Infinity;
 
+  const TWO_PI = Math.PI * 2;
   for (let i = 0; i < entry.nonPoints.length; i++) {
     const reg = entry.nonPoints[i];
-    if (reg.kind === 'segment') {
+    if (reg.kind === 'arc') {
+      const dx = cssX - reg.cx;
+      const dy = cssY - reg.cy;
+      const distR = Math.hypot(dx, dy);
+      const radialDist = Math.abs(distR - reg.r);
+      const halfW = Number.isFinite(reg.halfWidth) ? reg.halfWidth : 6;
+      if (radialDist > halfW + 3) continue;
+      let sweep = reg.endAngle - reg.startAngle;
+      if (sweep < 0) sweep = ((sweep % TWO_PI) + TWO_PI) % TWO_PI;
+      let score = radialDist;
+      if (sweep < TWO_PI - 1e-6) {
+        const ang = Math.atan2(dy, dx);
+        const delta = (((ang - reg.startAngle) % TWO_PI) + TWO_PI) % TWO_PI;
+        if (delta > sweep + 1e-6) {
+          const angularPad = Math.min(0.04, 2 / Math.max(12, reg.r));
+          const angDist = Math.min(delta - sweep, TWO_PI - delta);
+          if (angDist > angularPad) continue;
+          score = Math.hypot(radialDist, angDist * reg.r);
+        }
+      }
+      const pri = reg.priority || 0;
+      if (!bestArc || pri > bestArcPriority || (pri === bestArcPriority && score < bestArcScore)) {
+        bestArc = reg;
+        bestArcPriority = pri;
+        bestArcScore = score;
+      }
+    } else if (reg.kind === 'segment') {
       const distSq = pointToSegmentDistSq(cssX, cssY, reg.x1, reg.y1, reg.x2, reg.y2);
       if (distSq <= bestSegDistSq) {
         bestSeg = reg;
@@ -287,7 +319,10 @@ export function findCanvasHit(canvas, cssX, cssY, { maxDistance = 8 } = {}) {
     }
   }
 
-  if (bestDirectPoint) return { ...bestDirectPoint, distance: Math.sqrt(bestDirectDistSq) };
+  if (bestDirectPoint && (!bestArc || bestDirectPriority >= bestArcPriority)) {
+    return { ...bestDirectPoint, distance: Math.sqrt(bestDirectDistSq) };
+  }
+  if (bestArc) return { ...bestArc, distance: bestArcScore };
   if (bestAreaHit) return { ...bestAreaHit, distance: 0 };
   if (bestSeg) return { ...bestSeg, distance: Math.sqrt(bestSegDistSq) };
   if (bestNearPoint) return { ...bestNearPoint, distance: Math.sqrt(bestNearDistSq) };
@@ -460,30 +495,94 @@ export function truncateTextToWidth(ctx, text, maxPx) {
   return head ? `${head}${ell}` : ell;
 }
 
+/** Return sorted unique integer tick values spanning `0..maxVal` (up to `maxTicks`). */
+export function integerTicks(maxVal, maxTicks = 5) {
+  const cap = Math.max(1, Math.round(maxVal));
+  const limit = Math.max(2, Math.floor(maxTicks));
+  if (cap <= limit - 1) {
+    return Array.from({ length: cap + 1 }, (_, i) => i);
+  }
+  const seen = new Set();
+  const out = [];
+  for (let t = 0; t < limit; t++) {
+    const val = Math.round((t / (limit - 1)) * cap);
+    if (!seen.has(val)) {
+      seen.add(val);
+      out.push(val);
+    }
+  }
+  return out;
+}
+
+function selectEvenlySpaced(list, count) {
+  if (count >= list.length) return list;
+  if (count <= 0) return [];
+  if (count === 1) return [list[Math.floor((list.length - 1) / 2)]];
+  const out = [];
+  for (let k = 0; k < count; k++) {
+    const idx = Math.round((k * (list.length - 1)) / (count - 1));
+    out.push(list[idx]);
+  }
+  return out;
+}
+
 /**
  * Distribute vertical label coordinates using bounded pool-adjacent-violators (isotonic)
- * placement so all labels stay within `[minY, maxY]` and maintain at least `minGap` spacing.
+ * placement so all placed labels stay within `[minY, maxY]` and strictly maintain at least
+ * `minGap` spacing. When more items are supplied than fit at `minGap`, selects a subset
+ * (preferring higher `priority` items, then evenly spaced entries) instead of compressing.
  */
 export function repelVerticalLabels(items, { minY = 12, maxY = 300, minGap = 13 } = {}) {
   if (!Array.isArray(items) || !items.length) return [];
   const loBound = Math.min(minY, maxY);
   const hiBound = Math.max(minY, maxY);
+  const safeMinGap = Math.max(0, Number.isFinite(minGap) ? minGap : 13);
   const sorted = items.map((item, idx) => {
     const rawY = Number.isFinite(item.y) ? item.y : (Number.isFinite(item.ay) ? item.ay : loBound);
-    return { item, idx, targetY: rawY };
+    const priority = Number.isFinite(item.priority) ? item.priority : 0;
+    return { item, idx, targetY: rawY, priority };
   });
   sorted.sort((a, b) => (a.targetY - b.targetY) || (a.idx - b.idx));
 
-  const n = sorted.length;
-  if (n === 1) {
-    const clamped = Math.max(loBound, Math.min(hiBound, sorted[0].targetY));
-    return [{ ...sorted[0].item, targetY: sorted[0].targetY, y: clamped }];
+  let active = sorted;
+  const span = hiBound - loBound;
+  if (active.length > 1 && safeMinGap > 0 && (active.length - 1) * safeMinGap > span) {
+    const maxFit = Math.max(1, Math.floor(span / safeMinGap) + 1);
+    const byPriority = new Map();
+    for (const entry of active) {
+      let grp = byPriority.get(entry.priority);
+      if (!grp) {
+        grp = [];
+        byPriority.set(entry.priority, grp);
+      }
+      grp.push(entry);
+    }
+    const priLevels = [...byPriority.keys()].sort((a, b) => b - a);
+    const chosen = [];
+    for (const level of priLevels) {
+      const grp = byPriority.get(level);
+      const remain = maxFit - chosen.length;
+      if (remain <= 0) break;
+      if (grp.length <= remain) {
+        chosen.push(...grp);
+      } else {
+        chosen.push(...selectEvenlySpaced(grp, remain));
+      }
+    }
+    chosen.sort((a, b) => (a.targetY - b.targetY) || (a.idx - b.idx));
+    active = chosen;
   }
 
-  const gap = Math.min(minGap, Math.max(0, (hiBound - loBound) / (n - 1)));
+  const n = active.length;
+  if (n === 1) {
+    const clamped = Math.max(loBound, Math.min(hiBound, active[0].targetY));
+    return [{ ...active[0].item, targetY: active[0].targetY, y: clamped }];
+  }
+
+  const gap = safeMinGap;
   const blocks = [];
   for (let i = 0; i < n; i++) {
-    const z = sorted[i].targetY - i * gap;
+    const z = active[i].targetY - i * gap;
     const block = { start: i, end: i, sumZ: z, count: 1, u: 0 };
     const clampBlock = (b) => {
       const mean = b.sumZ / b.count;
@@ -507,7 +606,7 @@ export function repelVerticalLabels(items, { minY = 12, maxY = 300, minGap = 13 
   for (const b of blocks) {
     for (let i = b.start; i <= b.end; i++) {
       const finalY = Math.max(loBound, Math.min(hiBound, b.u + i * gap));
-      out[i] = { ...sorted[i].item, targetY: sorted[i].targetY, y: finalY };
+      out[i] = { ...active[i].item, targetY: active[i].targetY, y: finalY };
     }
   }
   return out;
@@ -530,12 +629,26 @@ function nearestPointOnBox(px, py, box) {
 /**
  * Greedily place 2D point labels from candidate offsets avoiding already-placed label boxes
  * and optional obstacles while staying strictly inside `[minX, maxX] × [minY, maxY]`.
+ * Oversized labels are truncated to fit within horizontal bounds, and any label with no
+ * collision-free in-bounds placement is omitted rather than overlapping an existing label.
  */
 export function placeLabelsWithoutOverlap(
   candidates,
-  { minX = 0, maxX = 640, minY = 0, maxY = 360, pad = 2, obstacles = [] } = {},
+  { minX = 0, maxX = 640, minY = 0, maxY = 360, pad = 2, obstacles = [], ctx = null } = {},
 ) {
   if (!Array.isArray(candidates) || !candidates.length) return [];
+  const spanW = maxX - minX;
+  const spanH = maxY - minY;
+  if (spanW <= 0 || spanH <= 0) return [];
+  const availW = Math.min(spanW, Math.max(12, spanW - 2 * pad));
+
+  const ordered = candidates.some((c) => Number.isFinite(c?.priority))
+    ? candidates
+      .map((item, idx) => ({ item, idx, pri: Number.isFinite(item?.priority) ? item.priority : 0 }))
+      .sort((a, b) => (b.pri - a.pri) || (a.idx - b.idx))
+      .map((entry) => entry.item)
+    : candidates;
+
   const placedBoxes = [];
   const obstacleBoxes = (Array.isArray(obstacles) ? obstacles : []).map((ob) => {
     if (Number.isFinite(ob.r)) {
@@ -545,9 +658,27 @@ export function placeLabelsWithoutOverlap(
   });
 
   const result = [];
-  for (const item of candidates) {
-    const w = Math.max(6, Number.isFinite(item.width) ? item.width : String(item.text ?? '').length * 6);
+  for (const item of ordered) {
+    let text = String(item.text ?? '');
+    let w = Math.max(6, Number.isFinite(item.width) ? item.width : text.length * 6);
     const h = Math.max(8, Number.isFinite(item.height) ? item.height : 11);
+    if (h > spanH + 1e-6) continue;
+    if (w > availW) {
+      if (ctx && typeof ctx.measureText === 'function') {
+        text = truncateTextToWidth(ctx, text, availW);
+        w = Math.min(availW, Math.max(6, measureLabelWidth(ctx, text, 6)));
+      } else {
+        const charW = text.length > 0 ? w / text.length : 6;
+        const maxChars = Math.max(1, Math.floor(availW / Math.max(1, charW)));
+        if (text.length > maxChars) {
+          const slice = text.slice(0, Math.max(1, maxChars - 1));
+          const trimmed = slice.replace(/[\s_\-/]+$/, '') || slice;
+          text = maxChars <= 1 ? '…' : `${trimmed}…`;
+        }
+        w = availW;
+      }
+    }
+
     const off = Number.isFinite(item.offset) ? item.offset : 5;
     const ax = item.x;
     const ay = item.y;
@@ -590,46 +721,49 @@ export function placeLabelsWithoutOverlap(
         bx = clampedBx;
         by = clampedBy;
       }
-      const inBounds = bx >= minX - 0.5 && bx + w <= maxX + 0.5 && by >= minY - 0.5 && by + h <= maxY + 0.5;
+      const inBounds = bx >= minX - 1e-6 && bx + w <= maxX + 1e-6 && by >= minY - 1e-6 && by + h <= maxY + 1e-6;
       const box = { x: bx, y: by, w, h };
-      let overlap = 0;
+      let labelOverlap = 0;
       for (let i = 0; i < placedBoxes.length; i++) {
-        overlap += boxesOverlapArea(box, placedBoxes[i], pad);
+        labelOverlap += boxesOverlapArea(box, placedBoxes[i], pad);
       }
+      let obstacleOverlap = 0;
       for (let i = 0; i < obstacleBoxes.length; i++) {
-        overlap += boxesOverlapArea(box, obstacleBoxes[i], pad);
+        obstacleOverlap += boxesOverlapArea(box, obstacleBoxes[i], pad);
       }
       const near = nearestPointOnBox(ax, ay, box);
       const dist = Math.hypot(near.x - ax, near.y - ay);
-      return { lx, ly, align: cand.align, box, inBounds, overlap, dist, leaderX: near.x, leaderY: near.y };
+      return { lx, ly, align: cand.align, box, inBounds, labelOverlap, obstacleOverlap, dist, leaderX: near.x, leaderY: near.y };
     };
 
     let chosen = null;
-    let bestFallback = null;
+    let bestClearOfLabels = null;
     for (let pass = 0; pass < 2 && !chosen; pass++) {
       const clamp = pass === 1;
       for (let i = 0; i < attempts.length; i++) {
         const p = toPlacement(attempts[i], clamp);
-        if (p.inBounds && p.overlap === 0) {
+        if (!p.inBounds || p.labelOverlap > 0) continue;
+        if (p.obstacleOverlap === 0) {
           chosen = p;
           break;
         }
-        if (p.inBounds) {
-          if (
-            !bestFallback
-            || p.overlap < bestFallback.overlap - 1e-6
-            || (Math.abs(p.overlap - bestFallback.overlap) <= 1e-6 && p.dist < bestFallback.dist)
-          ) {
-            bestFallback = p;
-          }
+        if (
+          !bestClearOfLabels
+          || p.obstacleOverlap < bestClearOfLabels.obstacleOverlap - 1e-6
+          || (Math.abs(p.obstacleOverlap - bestClearOfLabels.obstacleOverlap) <= 1e-6 && p.dist < bestClearOfLabels.dist)
+        ) {
+          bestClearOfLabels = p;
         }
       }
     }
 
-    const picked = chosen || bestFallback || toPlacement(attempts[0], true);
+    const picked = chosen || bestClearOfLabels;
+    if (!picked) continue;
     placedBoxes.push(picked.box);
     result.push({
       ...item,
+      text,
+      width: w,
       lx: picked.lx,
       ly: picked.ly,
       align: picked.align,
@@ -1057,7 +1191,11 @@ export function drawPlasmidMap(
     ctx.fillStyle = palette.text;
     ctx.font = '600 13px system-ui, sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText(`${record.name} · ${record.length.toLocaleString()} bp (${record.topology})`, pad.left, 22);
+    ctx.fillText(
+      truncateTextToWidth(ctx, `${record.name} · ${record.length.toLocaleString()} bp (${record.topology})`, spanW),
+      pad.left,
+      22,
+    );
 
     ctx.strokeStyle = palette.border;
     ctx.lineWidth = 3;
@@ -1118,9 +1256,20 @@ export function drawPlasmidMap(
     const fwdPacked = packStrandFeatures(record.features.filter((f) => f.strand >= 0));
     const revPacked = packStrandFeatures(record.features.filter((f) => f.strand < 0));
     const featLaneStep = 23;
+    const titleBottomY = 34;
+    const hasSites = Boolean(showSites && restrictionSites.length);
+    const fwdMinY = hasSites ? 64 : 46;
+    const maxFwdLanes = Math.max(1, Math.floor((lineY - 24 - fwdMinY) / featLaneStep) + 1);
+    const revMaxY = height - 22;
+    const maxRevLanes = Math.max(1, Math.floor((revMaxY - (lineY + 26) - 18) / featLaneStep) + 1);
 
     let fwdTopY = lineY - 22;
+    let overflowFwd = 0;
     for (const item of fwdPacked.placed) {
+      if (item.lane >= maxFwdLanes) {
+        overflowFwd += 1;
+        continue;
+      }
       const y = lineY - 24 - item.lane * featLaneStep;
       if (y - 12 < fwdTopY) fwdTopY = y - 12;
       ctx.fillStyle = palette.strandFwd;
@@ -1134,9 +1283,22 @@ export function drawPlasmidMap(
       ctx.textAlign = 'center';
       ctx.fillText(item.label, item.lx, y - 3);
     }
+    if (overflowFwd > 0) {
+      const noteY = Math.max(titleBottomY + 12, fwdTopY - 2);
+      ctx.fillStyle = palette.textDim;
+      ctx.font = '9.5px ui-monospace, monospace';
+      ctx.textAlign = 'right';
+      ctx.fillText(`+${overflowFwd} more`, pad.left + spanW, noteY);
+      fwdTopY = Math.min(fwdTopY, noteY - 10);
+    }
 
     let revBottomY = lineY + 24;
+    let overflowRev = 0;
     for (const item of revPacked.placed) {
+      if (item.lane >= maxRevLanes) {
+        overflowRev += 1;
+        continue;
+      }
       const y = lineY + 26 + item.lane * featLaneStep;
       if (y + 22 > revBottomY) revBottomY = y + 22;
       ctx.fillStyle = palette.strandRev;
@@ -1150,10 +1312,16 @@ export function drawPlasmidMap(
       ctx.textAlign = 'center';
       ctx.fillText(item.label, item.lx, y + 20);
     }
+    if (overflowRev > 0) {
+      ctx.fillStyle = palette.textDim;
+      ctx.font = '9.5px ui-monospace, monospace';
+      ctx.textAlign = 'right';
+      ctx.fillText(`+${overflowRev} more`, pad.left + spanW, height - 8);
+    }
 
     if (showOrfs) {
-      const fwdOrfY = Math.max(36, fwdTopY - 10);
-      const revOrfY = Math.min(height - 12, revBottomY + 6);
+      const fwdOrfY = Math.max(titleBottomY + 10, fwdTopY - 10);
+      const revOrfY = Math.min(height - 16, revBottomY + 6);
       let drewFwdOrf = false;
       orfs.slice(0, 12).forEach((o) => {
         const segs = Array.isArray(o.segments) && o.segments.length ? o.segments : [{ start: o.start, end: o.end }];
@@ -1169,13 +1337,17 @@ export function drawPlasmidMap(
       if (drewFwdOrf) fwdTopY = Math.min(fwdTopY, fwdOrfY - 4);
     }
 
-    if (showSites && restrictionSites.length) {
+    if (hasSites) {
       const sites = [...restrictionSites.slice(0, 20)].sort((a, b) => a.cutPos - b.cutPos);
       ctx.font = '9px system-ui, sans-serif';
       const siteLaneStep = 12;
-      const siteMinY = 38;
-      const siteBaseY = Math.max(siteMinY + siteLaneStep * 2, fwdTopY - 8);
-      const maxSiteLanes = Math.max(3, Math.floor((siteBaseY - siteMinY) / siteLaneStep) + 1);
+      const siteMinY = 36;
+      const rawSiteBaseY = Math.min(fwdTopY - 6, lineY - 26);
+      const tightSites = rawSiteBaseY < siteMinY + 6;
+      const siteBaseY = tightSites ? siteMinY + 8 : rawSiteBaseY;
+      const maxSiteLanes = tightSites
+        ? 1
+        : Math.max(1, Math.floor((siteBaseY - siteMinY) / siteLaneStep) + 1);
       const laneIntervals = Array.from({ length: maxSiteLanes }, () => []);
       const minGap = 6;
 
@@ -1192,6 +1364,7 @@ export function drawPlasmidMap(
       };
 
       const placedSites = [];
+      let overflowSites = Math.max(0, restrictionSites.length - sites.length);
       for (const s of sites) {
         const x = sx(s.cutPos);
         const text = `${s.enzyme} (${s.cutPos})`;
@@ -1217,15 +1390,49 @@ export function drawPlasmidMap(
         }
 
         if (!best) {
-          const lane = placedSites.length % maxSiteLanes;
-          best = { lane, cx: idealCx, cost: 1e9 };
+          overflowSites += 1;
+          ctx.strokeStyle = palette.primary;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(x, lineY - 10);
+          ctx.lineTo(x, lineY + 10);
+          ctx.stroke();
+          continue;
         }
         laneIntervals[best.lane].push([best.cx - halfW, best.cx + halfW]);
         const ly = Math.max(siteMinY, siteBaseY - best.lane * siteLaneStep);
-        placedSites.push({ s, x, lx: best.cx, ly, text });
+        placedSites.push({ s, x, lx: best.cx, ly, halfW, lane: best.lane, text });
       }
 
-      for (const ps of placedSites) {
+      const topSiteLane = maxSiteLanes - 1;
+      const topSiteY = Math.max(siteMinY, siteBaseY - topSiteLane * siteLaneStep);
+      let drawnSites = placedSites;
+      if (overflowSites > 0) {
+        ctx.font = '9px ui-monospace, monospace';
+        let badgeText = `+${overflowSites} more sites`;
+        let badgeW = measureLabelWidth(ctx, badgeText, 5.5);
+        drawnSites = placedSites.filter((ps) => {
+          if (ps.lane === topSiteLane && ps.lx + ps.halfW + 4 > maxLabelX - badgeW) {
+            overflowSites += 1;
+            badgeText = `+${overflowSites} more sites`;
+            badgeW = measureLabelWidth(ctx, badgeText, 5.5);
+            ctx.strokeStyle = palette.primary;
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(ps.x, lineY - 10);
+            ctx.lineTo(ps.x, lineY + 10);
+            ctx.stroke();
+            return false;
+          }
+          return true;
+        });
+        ctx.fillStyle = palette.textDim;
+        ctx.font = '9px ui-monospace, monospace';
+        ctx.textAlign = 'right';
+        ctx.fillText(badgeText, maxLabelX, topSiteY);
+      }
+
+      for (const ps of drawnSites) {
         ctx.strokeStyle = palette.primary;
         ctx.lineWidth = 1;
         ctx.beginPath();
@@ -1550,6 +1757,7 @@ export function drawVolcanoOrMa(canvas, analysis, { palette = readGenomicsPalett
       minY: pad.top + 4,
       maxY: pad.top + plotH - 4,
       pad: 2,
+      ctx,
     });
     for (const p of placed) {
       if (p.displaced) {
@@ -1682,6 +1890,7 @@ export function drawManhattanPlot(canvas, gwas, { palette = readGenomicsPalette(
       minY: pad.top + 4,
       maxY: pad.top + plotH - 4,
       pad: 2,
+      ctx,
     });
     for (const p of placed) {
       if (p.displaced) {

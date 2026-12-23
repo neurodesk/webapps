@@ -238,6 +238,7 @@ async function runAnalysis(externalSignal, overrideParams) {
   if (!currentFile) throw new Error("Load a FASTQ file first.");
   const runFile = currentFile;
   const run = runner.beginRun(externalSignal);
+  const previewWasLoading = preview.getState().status === "loading";
   preview.cancel();
   const start = performance.now();
   $("runButton").disabled = true;
@@ -334,7 +335,11 @@ async function runAnalysis(externalSignal, overrideParams) {
       currentRun = null;
       results.render();
       $("outputSection").open = false;
-      if (error?.name !== "AbortError") preview.suppress();
+      if (error?.name !== "AbortError") {
+        preview.suppress();
+      } else if (previewWasLoading) {
+        void preview.reload();
+      }
       renderActiveView();
       progress.reset(currentFile ? "Ready" : "Drag and drop files");
       if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");

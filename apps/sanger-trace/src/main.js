@@ -11,8 +11,9 @@ import {
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
+import { MAX_AB1_BYTES, parseAb1 } from "@neurodesk/genomics-core/ab1";
 import { canvasToPngBlob, clearCanvas, drawSangerTrace, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
-import { createInputPreviewController } from "@neurodesk/genomics-core/preview";
+import { createInputPreviewController, renderAb1PreviewResult } from "@neurodesk/genomics-core/preview";
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
 import { createGenomicsRunController } from "@neurodesk/genomics-core/runner";
 import { serializeDelimited } from "@neurodesk/genomics-core/tables";
@@ -291,9 +292,28 @@ function setFiles(files, { announce = true, requireTrace = false } = {}) {
   progress.reset("Ready");
   void preview.load([ab1File], {
     kind: "ab1",
-    viewerKind: "sanger-trace",
     secondaryFiles: refFile ? [refFile] : [],
     actionLabel: "Analyze trace",
+    parsers: { parseAb1, maxAb1Bytes: MAX_AB1_BYTES },
+    parseViewer: async (allFiles, { signal, maxDecompressedBytes }) => {
+      const traceFile = allFiles.find((f) => /\.ab1$/i.test(f.name || "")) ?? allFiles[0];
+      const optionalRef = allFiles.find((f) => f !== traceFile) ?? null;
+      const cap = Math.min(maxDecompressedBytes ?? MAX_AB1_BYTES, MAX_AB1_BYTES);
+      if (!traceFile || (Number(traceFile.size) || 0) > cap) return null;
+      try {
+        signal?.throwIfAborted();
+        const ab1 = parseAb1(await traceFile.arrayBuffer());
+        signal?.throwIfAborted();
+        const summary = renderAb1PreviewResult(ab1, traceFile, optionalRef, { actionLabel: "Analyze trace" });
+        return {
+          viewerData: { kind: "sanger-trace", ab1 },
+          ...summary,
+        };
+      } catch (err) {
+        if (signal?.aborted) throw err;
+        return null;
+      }
+    },
   });
   if (announce) runner.announceFiles([ab1File, ...(refFile ? [refFile] : [])]);
 }
@@ -303,6 +323,7 @@ async function runAnalysis(externalSignal, overrideParams) {
   const runAb1 = ab1File;
   const runRef = refFile;
   const run = runner.beginRun(externalSignal);
+  const previewWasLoading = preview.getState().status === "loading";
   preview.cancel();
   $("runButton").disabled = true;
   progress.begin(`Analyzing ${runAb1.name}…`);
@@ -388,7 +409,11 @@ async function runAnalysis(externalSignal, overrideParams) {
       currentRun = null;
       results.render();
       $("outputSection").open = false;
-      if (error?.name !== "AbortError") preview.suppress();
+      if (error?.name !== "AbortError") {
+        preview.suppress();
+      } else if (previewWasLoading) {
+        void preview.reload();
+      }
       renderActiveView();
       progress.reset(ab1File ? "Ready" : "Drag and drop files");
       if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");

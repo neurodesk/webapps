@@ -11,9 +11,10 @@ import {
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
+import { analyzeTree, parseNewick } from "@neurodesk/genomics-core/newick";
 import { bindCanvasHoverInspector, canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { drawPhylogeneticTree } from "@neurodesk/genomics-core/plots-wave2";
-import { createInputPreviewController } from "@neurodesk/genomics-core/preview";
+import { createInputPreviewController, previewDelimitedFile, renderNewickPreviewResult } from "@neurodesk/genomics-core/preview";
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
 import { createGenomicsRunController } from "@neurodesk/genomics-core/runner";
 import { serializeDelimited } from "@neurodesk/genomics-core/tables";
@@ -251,12 +252,45 @@ function setInputs(file, metaFile, { announcePrimary = true, announceSecondary =
   updateInputUi();
   progress.reset(currentFile ? "Ready" : "Drag and drop files");
   if (currentFile || currentMetaFile) {
+    const missingNote = !currentFile && currentMetaFile ? "Drop a Newick tree (.nwk or .tre) to render." : "";
     void preview.load(currentFile ? [currentFile] : [], {
       kind: "newick",
-      viewerKind: currentFile ? "tree-view" : undefined,
       secondaryFiles: currentMetaFile ? [currentMetaFile] : [],
       actionLabel: "Render tree",
-      missingNote: !currentFile && currentMetaFile ? "Drop a Newick tree (.nwk or .tre) to render." : "",
+      missingNote,
+      parsers: { parseNewick },
+      parseViewer: currentFile
+        ? async (allFiles, { signal, maxDecompressedBytes }) => {
+          const treeFile = allFiles[0] ?? null;
+          const metaFile = allFiles[1] ?? null;
+          if (!treeFile) return null;
+          try {
+            signal?.throwIfAborted();
+            const result = await analyzeTree(treeFile, {
+              metadataFile: metaFile,
+              rooting: "as-is",
+              maxDecompressedBytes,
+              maxNodes: 5000,
+              signal,
+            });
+            signal?.throwIfAborted();
+            const metaPreview = metaFile
+              ? await previewDelimitedFile(metaFile, { maxRows: 10, maxCols: 8, signal }).catch(() => null)
+              : null;
+            const summary = renderNewickPreviewResult(result, treeFile, metaPreview, metaFile, {
+              actionLabel: "Render tree",
+              missingNote,
+            });
+            return {
+              viewerData: { kind: "tree-view", result },
+              ...summary,
+            };
+          } catch (err) {
+            if (signal?.aborted) throw err;
+            return null;
+          }
+        }
+        : undefined,
     });
   } else {
     preview.clear();
@@ -271,6 +305,7 @@ async function runAnalysis(externalSignal, overrideParams) {
   const runFile = currentFile;
   const runMeta = currentMetaFile;
   const run = runner.beginRun(externalSignal);
+  const previewWasLoading = preview.getState().status === "loading";
   preview.cancel();
   $("runButton").disabled = true;
   progress.begin(`Parsing ${runFile.name}…`);
@@ -346,7 +381,11 @@ async function runAnalysis(externalSignal, overrideParams) {
       currentRun = null;
       results.render();
       $("outputSection").open = false;
-      if (error?.name !== "AbortError") preview.suppress();
+      if (error?.name !== "AbortError") {
+        preview.suppress();
+      } else if (previewWasLoading) {
+        void preview.reload();
+      }
       renderActiveView();
       progress.reset(currentFile ? "Ready" : "Drag and drop files");
       if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");

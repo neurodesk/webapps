@@ -12,10 +12,12 @@ import {
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { sendHandoff } from "@neurodesk/webapp-components/handoff";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
+import { MAX_AB1_BYTES, parseAb1 } from "@neurodesk/genomics-core/ab1";
+import { MAX_GENBANK_BYTES, parseSequenceRecord } from "@neurodesk/genomics-core/genbank";
 import { bindCanvasHoverInspector, canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { drawPlasmidVerifyPlot } from "@neurodesk/genomics-core/plots-wave4";
 import { createInputPreviewController } from "@neurodesk/genomics-core/preview";
-import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
+import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards, truncateAllele } from "@neurodesk/genomics-core/report";
 import { createGenomicsRunController, createHandoffActions } from "@neurodesk/genomics-core/runner";
 import examples from "../examples.json";
 import pkg from "../package.json";
@@ -156,8 +158,8 @@ function renderReportHtml(result) {
       result.variants.map((v) => [
         v.pos.toLocaleString(),
         v.type,
-        v.ref,
-        v.alt,
+        truncateAllele(v.ref),
+        truncateAllele(v.alt),
         String(v.depth),
         `${(v.altFraction * 100).toFixed(1)}%`,
         v.features.length ? v.features.join(", ") : "—",
@@ -306,7 +308,7 @@ function setInputs(readFiles, refFile, { announcePrimary = true, announceSeconda
   updateInputUi();
   progress.reset(currentReadFiles.length && currentRefFile ? "Ready" : "Drag and drop files");
   if (currentReadFiles.length || currentRefFile) {
-    preview.load(currentReadFiles, {
+    void preview.load(currentReadFiles, {
       kind: "reads-ref",
       secondaryFiles: currentRefFile ? [currentRefFile] : [],
       actionLabel: "Verify plasmid",
@@ -315,6 +317,12 @@ function setInputs(readFiles, refFile, { announcePrimary = true, announceSeconda
         : !currentReadFiles.length
           ? "Attach sequencing reads (.fastq, .fasta, or .ab1) to enable verification."
           : "",
+      parsers: {
+        parseAb1,
+        maxAb1Bytes: MAX_AB1_BYTES,
+        parseSequenceRecord,
+        maxGenbankBytes: MAX_GENBANK_BYTES,
+      },
     });
   } else {
     preview.clear();
@@ -330,6 +338,8 @@ async function runAnalysis(externalSignal, overrideParams) {
   const runReads = [...currentReadFiles];
   const runRef = currentRefFile;
   const run = runner.beginRun(externalSignal);
+  const previewWasLoading = preview.getState().status === "loading";
+  preview.cancel();
   handoffActions.setBusy(true);
   $("runButton").disabled = true;
   progress.begin(`Verifying ${runRef.name}…`);
@@ -414,7 +424,11 @@ async function runAnalysis(externalSignal, overrideParams) {
       results.render();
       handoffActions.render();
       $("outputSection").open = false;
-      if (error?.name !== "AbortError") preview.suppress();
+      if (error?.name !== "AbortError") {
+        preview.suppress();
+      } else if (previewWasLoading) {
+        void preview.reload();
+      }
       renderActiveView();
       progress.reset(currentReadFiles.length && currentRefFile ? "Ready" : "Drag and drop files");
       if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");

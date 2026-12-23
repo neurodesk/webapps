@@ -4,6 +4,7 @@ import {
   setCanvasHitRegions,
   placeLabelsWithoutOverlap,
   truncateTextToWidth,
+  integerTicks,
 } from './plots.js';
 import { packIntervalRows } from './intervals.js';
 import { sameChromName } from './indexed.js';
@@ -61,38 +62,75 @@ function mixColor(hexA, hexB, t) {
   return `rgb(${r} ${g} ${b})`;
 }
 
-const GFF_CHILD_TYPES = new Set(['exon', 'cds', 'five_prime_utr', 'three_prime_utr', 'utr', '5_utr', '3_utr']);
+const GFF_CHILD_TYPES = new Set([
+  'exon',
+  'cds',
+  'five_prime_utr',
+  'three_prime_utr',
+  'utr',
+  '5_utr',
+  '3_utr',
+  'start_codon',
+  'stop_codon',
+]);
 const GFF_TRANSCRIPT_TYPES = new Set([
   'mrna',
   'transcript',
   'lnc_rna',
   'ncrna',
+  'trna',
+  'rrna',
+  'snorna',
+  'mirna',
+  'snrna',
   'primary_transcript',
   'processed_transcript',
   'pseudogenic_transcript',
 ]);
 const GFF_GENE_TYPES = new Set(['gene', 'pseudogene', 'ncrna_gene']);
 
-function groupGffTranscripts(visible) {
-  const txMetaById = new Map();
+const GFF_GROUPED_CACHE = new WeakMap();
+
+function normalizeChromKey(chrom) {
+  if (!chrom) return '';
+  const str = String(chrom);
+  return str.startsWith('chr') && str.length > 3 ? str.slice(3) : str;
+}
+
+function extractParentIds(feature) {
+  if (!feature) return [];
+  if (Array.isArray(feature.parents)) {
+    return feature.parents.map((s) => String(s).trim()).filter(Boolean);
+  }
+  if (feature.parent) {
+    return String(feature.parent)
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+  return [];
+}
+
+function groupGffTranscripts(allFeatures) {
+  const featureById = new Map();
   const geneMetaById = new Map();
-  for (const f of visible) {
+  for (const f of allFeatures) {
     const t = String(f.type || '').toLowerCase();
-    if (f.id && GFF_TRANSCRIPT_TYPES.has(t)) txMetaById.set(f.id, f);
+    if (f.id && !GFF_CHILD_TYPES.has(t)) {
+      if (!featureById.has(f.id) || GFF_TRANSCRIPT_TYPES.has(t)) {
+        featureById.set(f.id, f);
+      }
+    }
     if (f.id && GFF_GENE_TYPES.has(t)) geneMetaById.set(f.id, f);
   }
 
   const groupsByParent = new Map();
   const standalone = [];
 
-  for (const f of visible) {
+  for (const f of allFeatures) {
     const t = String(f.type || '').toLowerCase();
     if (!GFF_CHILD_TYPES.has(t)) continue;
-    const rawParent = f.parent ? String(f.parent) : '';
-    const parentIds = rawParent
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
+    const parentIds = extractParentIds(f);
     if (!parentIds.length) {
       standalone.push(f);
       continue;
@@ -110,6 +148,7 @@ function groupGffTranscripts(visible) {
           exons: [],
           cds: [],
           utrs: [],
+          codons: [],
           childCount: 0,
         };
         groupsByParent.set(pid, grp);
@@ -118,26 +157,35 @@ function groupGffTranscripts(visible) {
       if (f.end > grp.end) grp.end = f.end;
       if (t === 'cds') grp.cds.push(f);
       else if (t === 'exon') grp.exons.push(f);
+      else if (t === 'start_codon' || t === 'stop_codon') grp.codons.push(f);
       else grp.utrs.push(f);
       grp.childCount += 1;
     }
   }
 
-  const absorbedTxIds = new Set();
+  const absorbedParentIds = new Set();
   const genesWithTranscripts = new Set();
   const models = [];
 
   for (const [pid, grp] of groupsByParent.entries()) {
-    const txMeta = txMetaById.get(pid);
-    const parentGeneId = (txMeta?.parent && txMeta.parent !== pid
-      ? String(txMeta.parent).split(',')[0].trim()
-      : null)
-      || txMeta?.attributes?.gene_id
-      || null;
-    const geneMeta = (parentGeneId && geneMetaById.get(parentGeneId)) || geneMetaById.get(pid) || null;
-    if (txMeta) absorbedTxIds.add(pid);
-    if (parentGeneId && geneMetaById.has(parentGeneId)) genesWithTranscripts.add(parentGeneId);
-    if (geneMetaById.has(pid)) genesWithTranscripts.add(pid);
+    const txMeta = featureById.get(pid);
+    if (txMeta) absorbedParentIds.add(pid);
+
+    const candidateGeneIds = extractParentIds(txMeta).filter((id) => id !== pid);
+    if (txMeta?.attributes?.gene_id && !candidateGeneIds.includes(txMeta.attributes.gene_id)) {
+      candidateGeneIds.push(txMeta.attributes.gene_id);
+    }
+    let geneMeta = null;
+    for (const gid of candidateGeneIds) {
+      if (geneMetaById.has(gid)) {
+        genesWithTranscripts.add(gid);
+        if (!geneMeta) geneMeta = geneMetaById.get(gid);
+      }
+    }
+    if (!geneMeta && geneMetaById.has(pid)) {
+      geneMeta = geneMetaById.get(pid);
+      genesWithTranscripts.add(pid);
+    }
 
     const start = txMeta ? Math.min(txMeta.start, grp.start) : grp.start;
     const end = txMeta ? Math.max(txMeta.end, grp.end) : grp.end;
@@ -154,19 +202,49 @@ function groupGffTranscripts(visible) {
       exons: grp.exons,
       cds: grp.cds,
       utrs: grp.utrs,
+      codons: grp.codons,
       childCount: grp.childCount,
     });
   }
 
-  for (const f of visible) {
+  for (const f of allFeatures) {
     const t = String(f.type || '').toLowerCase();
     if (GFF_CHILD_TYPES.has(t)) continue;
-    if (GFF_TRANSCRIPT_TYPES.has(t) && f.id && absorbedTxIds.has(f.id)) continue;
+    if (f.id && absorbedParentIds.has(f.id)) continue;
     if (GFF_GENE_TYPES.has(t) && f.id && genesWithTranscripts.has(f.id)) continue;
     standalone.push(f);
   }
 
   return [...models, ...standalone];
+}
+
+function getGroupedGffForChrom(features, chrom) {
+  if (!Array.isArray(features) || !features.length || !chrom) return [];
+  let entry = GFF_GROUPED_CACHE.get(features);
+  if (!entry || entry.length !== features.length) {
+    const rawByChrom = new Map();
+    for (let i = 0; i < features.length; i++) {
+      const f = features[i];
+      if (!f || !f.chrom) continue;
+      const key = normalizeChromKey(f.chrom);
+      let list = rawByChrom.get(key);
+      if (!list) {
+        list = [];
+        rawByChrom.set(key, list);
+      }
+      list.push(f);
+    }
+    entry = { length: features.length, rawByChrom, groupedByChrom: new Map() };
+    GFF_GROUPED_CACHE.set(features, entry);
+  }
+  const key = normalizeChromKey(chrom);
+  let grouped = entry.groupedByChrom.get(key);
+  if (!grouped) {
+    const raw = entry.rawByChrom.get(key);
+    grouped = raw ? groupGffTranscripts(raw) : [];
+    entry.groupedByChrom.set(key, grouped);
+  }
+  return grouped;
 }
 
 function formatCompactBp(bp) {
@@ -205,18 +283,40 @@ export function drawGenomeTracks(canvas, { tracks, region, palette = readGenomic
   ctx.lineTo(pad.left + plotW, rulerY);
   ctx.stroke();
 
-  const tickCount = Math.min(8, Math.max(2, Math.floor(plotW / 110)));
+  const start1 = start + 1;
+  const end1 = Math.max(start1, end);
   ctx.fillStyle = palette.textMuted;
   ctx.font = '10px ui-monospace, monospace';
-  for (let i = 0; i <= tickCount; i++) {
-    const bp = Math.round(start + (span * i) / tickCount);
-    const tx = xOf(bp);
+  if (end1 === start1) {
+    const tx = pad.left;
     ctx.beginPath();
     ctx.moveTo(tx, rulerY - 4);
     ctx.lineTo(tx, rulerY + 4);
     ctx.stroke();
-    ctx.textAlign = i === 0 ? 'left' : (i === tickCount ? 'right' : 'center');
-    ctx.fillText((bp + 1).toLocaleString(), tx, rulerY - 7);
+    ctx.textAlign = 'left';
+    ctx.fillText(start1.toLocaleString(), tx, rulerY - 7);
+  } else {
+    const tickCount = Math.min(8, Math.max(2, Math.floor(plotW / 110)), end1 - start1);
+    for (let i = 0; i <= tickCount; i++) {
+      let labelPos;
+      let tx;
+      if (i === 0) {
+        labelPos = start1;
+        tx = pad.left;
+      } else if (i === tickCount) {
+        labelPos = end1;
+        tx = pad.left + plotW;
+      } else {
+        labelPos = Math.max(start1, Math.min(end1, Math.round(start1 + ((end1 - start1) * i) / tickCount)));
+        tx = pad.left + (i / tickCount) * plotW;
+      }
+      ctx.beginPath();
+      ctx.moveTo(tx, rulerY - 4);
+      ctx.lineTo(tx, rulerY + 4);
+      ctx.stroke();
+      ctx.textAlign = i === 0 ? 'left' : (i === tickCount ? 'right' : 'center');
+      ctx.fillText(labelPos.toLocaleString(), tx, rulerY - 7);
+    }
   }
 
   const availH = Math.max(80, h - pad.top - pad.bottom);
@@ -398,10 +498,15 @@ export function drawGenomeTracks(canvas, { tracks, region, palette = readGenomic
         ctx.fillText(`+${packed.overflow} more reads`, pad.left + plotW - 6, top + bodyH - 4);
       }
     } else {
-      const rawItems = (track.format === 'gff' ? track.features : track.intervals) || [];
-      const visible = rawItems.filter((iv) => sameChromName(iv.chrom, chrom) && iv.end > start && iv.start < end);
-      const packInput = track.format === 'gff' ? groupGffTranscripts(visible) : visible;
-      const packed = packIntervalRows(packInput, {
+      let visible;
+      if (track.format === 'gff') {
+        const grouped = getGroupedGffForChrom(track.features || [], chrom);
+        visible = grouped.filter((iv) => iv.end > start && iv.start < end);
+      } else {
+        const rawItems = track.intervals || [];
+        visible = rawItems.filter((iv) => sameChromName(iv.chrom, chrom) && iv.end > start && iv.start < end);
+      }
+      const packed = packIntervalRows(visible, {
         minGapBp: Math.ceil(span * 0.01),
         maxRows: Math.max(2, Math.floor((bodyH - 8) / 14)),
       });
@@ -437,6 +542,12 @@ export function drawGenomeTracks(canvas, { tracks, region, palette = readGenomic
             if (cd.end <= start || cd.start >= end) continue;
             const cx1 = xOf(Math.max(start, cd.start));
             const cx2 = Math.max(cx1 + 2, xOf(Math.min(end, cd.end)));
+            ctx.fillRect(cx1, midY - cdsH / 2, cx2 - cx1, cdsH);
+          }
+          for (const cod of iv.codons || []) {
+            if (cod.end <= start || cod.start >= end) continue;
+            const cx1 = xOf(Math.max(start, cod.start));
+            const cx2 = Math.max(cx1 + 2, xOf(Math.min(end, cod.end)));
             ctx.fillRect(cx1, midY - cdsH / 2, cx2 - cx1, cdsH);
           }
 
@@ -831,6 +942,7 @@ export function drawSamplePca(canvas, result, { palette = readGenomicsPalette() 
     maxY: pad.top + plotH - 4,
     pad: 2,
     obstacles: dotObstacles,
+    ctx,
   });
   for (const p of placedLabels) {
     if (p.displaced) {
@@ -916,19 +1028,51 @@ export function drawPhylogeneticTree(canvas, result, {
   ctx.font = '600 12px system-ui, sans-serif';
   ctx.textAlign = 'left';
   ctx.fillText(
-    `Phylogenetic Tree (${result.tipCount} tips · ${result.rooting} rooting · ${layoutMode})`,
+    truncateTextToWidth(ctx, `Phylogenetic Tree (${result.tipCount} tips · ${result.rooting} rooting · ${layoutMode})`, Math.max(80, w - 32)),
     16,
     20,
   );
 
+  // Horizontal group legend strip below title (leaves right gutter free for tip labels)
+  const legendGroups = groups.slice(0, 8);
+  let legendH = 0;
+  if (legendGroups.length) {
+    ctx.font = '10px system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    let lx = 20;
+    let ly = 35;
+    let rowsUsed = 1;
+    const maxLegendX = w - 16;
+    const maxItemLabelW = Math.min(110, Math.max(48, w - 48));
+    for (const g of legendGroups) {
+      const lbl = truncateTextToWidth(ctx, String(g), maxItemLabelW);
+      const lblW = typeof ctx.measureText === 'function' ? (ctx.measureText(lbl)?.width || lbl.length * 6) : lbl.length * 6;
+      const itemW = 14 + lblW + 12;
+      if (lx > 20 && lx + itemW > maxLegendX) {
+        rowsUsed += 1;
+        lx = 20;
+        ly = 35 + (rowsUsed - 1) * 16;
+      }
+      ctx.fillStyle = groupColor.get(g) || palette.primary;
+      ctx.beginPath();
+      ctx.arc(lx, ly, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = palette.textMuted;
+      ctx.fillText(lbl, lx + 8, ly + 3);
+      lx += itemW;
+    }
+    legendH = rowsUsed * 16 + 4;
+  }
+
   if (layoutMode === 'radial') {
-    const legendW = groups.length ? 114 : 0;
-    const labelMargin = tipCount > 80 ? 112 : 110;
-    const radius = Math.max(36, Math.min((w - legendW) / 2 - labelMargin, (h - 50) / 2 - labelMargin));
-    const cx = (w - legendW) / 2;
-    const cy = 28 + (h - 44) / 2;
+    const topStart = 28 + legendH;
+    const availH = Math.max(80, h - topStart - 16);
+    const labelMargin = Math.min(104, Math.max(38, Math.round(Math.min(w, availH) * 0.21)));
+    const radius = Math.max(36, Math.min(w / 2 - labelMargin, availH / 2 - labelMargin));
+    const cx = w / 2;
+    const cy = topStart + availH / 2;
     const denseRadial = tipCount > 36;
-    const labelBaseR = denseRadial ? radius + 8 : radius + 8;
+    const labelBaseR = radius + 8;
     const circ = 2 * Math.PI * labelBaseR;
     const maxLabels = Math.max(8, Math.min(denseRadial ? 36 : tipCount, Math.floor(circ / (denseRadial ? 18 : 13))));
     const labelStride = Math.max(1, Math.ceil(tipCount / maxLabels));
@@ -949,7 +1093,7 @@ export function drawPhylogeneticTree(canvas, result, {
     }
 
     let tipIdx = 0;
-    const maxRightX = w - legendW - 8;
+    const maxRightX = w - 8;
     for (const node of layout.nodes) {
       if (!node.isTip) continue;
       const r = node.normX * radius;
@@ -993,7 +1137,7 @@ export function drawPhylogeneticTree(canvas, result, {
         if (cosA > 1e-4) maxLabelPx = Math.min(maxLabelPx, (maxRightX - lx) / cosA);
         else if (cosA < -1e-4) maxLabelPx = Math.min(maxLabelPx, (8 - lx) / cosA);
         if (sinA > 1e-4) maxLabelPx = Math.min(maxLabelPx, (h - 20 - ly) / sinA);
-        else if (sinA < -1e-4) maxLabelPx = Math.min(maxLabelPx, (30 - ly) / sinA);
+        else if (sinA < -1e-4) maxLabelPx = Math.min(maxLabelPx, (topStart + 4 - ly) / sinA);
         maxLabelPx = Math.max(18, maxLabelPx);
 
         ctx.save();
@@ -1009,7 +1153,12 @@ export function drawPhylogeneticTree(canvas, result, {
       tipIdx += 1;
     }
   } else {
-    const pad = { left: 24, right: 165, top: 38, bottom: 38 };
+    const pad = {
+      left: 24,
+      right: Math.min(180, Math.max(115, Math.round(w * 0.24))),
+      top: 38 + legendH,
+      bottom: 38,
+    };
     const plotW = Math.max(80, w - pad.left - pad.right);
     const plotH = Math.max(80, h - pad.top - pad.bottom);
     const xOf = (n) => pad.left + n.normX * plotW;
@@ -1031,7 +1180,7 @@ export function drawPhylogeneticTree(canvas, result, {
 
     const labelStride = Math.max(1, Math.ceil((Math.max(1, tipCount) * 14) / plotH));
     shownStride = labelStride;
-    const maxTipLabelW = Math.max(40, pad.right - (groups.length ? 118 : 16));
+    const maxTipLabelW = Math.max(80, pad.right - 16);
     let tipIdx = 0;
     for (const node of layout.nodes) {
       const nx = xOf(node);
@@ -1093,20 +1242,6 @@ export function drawPhylogeneticTree(canvas, result, {
     ctx.textAlign = 'right';
     ctx.fillText(`showing 1 in ${shownStride} labels · hover tips to inspect`, w - 14, h - 8);
   }
-
-  // Group legend
-  groups.slice(0, 8).forEach((g, idx) => {
-    const lx = w - 108;
-    const ly = 36 + idx * 16;
-    ctx.fillStyle = groupColor.get(g) || palette.primary;
-    ctx.beginPath();
-    ctx.arc(lx, ly, 4, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = palette.textMuted;
-    ctx.font = '10px system-ui, sans-serif';
-    ctx.textAlign = 'left';
-    ctx.fillText(String(g).slice(0, 14), lx + 8, ly + 3);
-  });
 }
 
 /** Draw per-chromosome interval coverage comparison or output interval length distribution. */
@@ -1128,11 +1263,14 @@ export function drawIntervalSummary(canvas, result, { mode = 'chroms', palette =
     ctx.fillText(truncateTextToWidth(ctx, `Notice: ${result.warnings[0]}`, plotW), pad.left, 36);
   }
 
-  const drawYAxis = (maxVal, formatTick, axisTitle) => {
+  const drawYAxis = (maxVal, formatTick, axisTitle, { integer = false } = {}) => {
     ctx.font = '10px ui-monospace, monospace';
-    for (let t = 0; t <= 4; t++) {
-      const val = (t / 4) * maxVal;
-      const y = pad.top + plotH - (t / 4) * (plotH - 12);
+    const values = integer
+      ? integerTicks(maxVal, 5)
+      : [0, 1, 2, 3, 4].map((t) => (t / 4) * maxVal);
+    for (const val of values) {
+      const frac = maxVal > 0 ? val / maxVal : 0;
+      const y = pad.top + plotH - frac * (plotH - 12);
       ctx.strokeStyle = gridColor;
       ctx.lineWidth = 1;
       ctx.beginPath();
@@ -1190,7 +1328,7 @@ export function drawIntervalSummary(canvas, result, { mode = 'chroms', palette =
     }
     const bins = counts.length;
     const maxC = Math.max(1, ...counts);
-    drawYAxis(maxC, (v) => Math.round(v).toLocaleString(), 'Count');
+    drawYAxis(maxC, (v) => Math.round(v).toLocaleString(), 'Count', { integer: true });
 
     const barW = plotW / bins;
     for (let i = 0; i < bins; i++) {
@@ -1591,7 +1729,45 @@ export function drawIdentityMatrix(canvas, result, { palette = readGenomicsPalet
   const ids = result?.identityMatrix?.ids || [];
   const mat = result?.identityMatrix?.values || [];
   const n = ids.length;
-  if (!n) return;
+  if (result?.identityComputed === false || !n) {
+    const pad = { left: 32, right: 32, top: 36, bottom: 28 };
+    const boxW = Math.max(80, w - pad.left - pad.right);
+    const boxH = Math.max(80, h - pad.top - pad.bottom);
+    ctx.fillStyle = palette.text;
+    ctx.font = '600 12px system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('Pairwise Sequence Identity', pad.left, 20);
+    ctx.fillStyle = palette.surface;
+    ctx.fillRect(pad.left, pad.top, boxW, boxH);
+    ctx.strokeStyle = palette.border;
+    ctx.strokeRect(pad.left, pad.top, boxW, boxH);
+
+    const msg = 'Pairwise identity matrix is computed when you click Inspect alignment.';
+    ctx.fillStyle = palette.textMuted;
+    ctx.font = '12px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    const maxLineW = Math.max(80, boxW - 28);
+    const words = msg.split(/\s+/);
+    const lines = [];
+    let cur = '';
+    for (const word of words) {
+      const next = cur ? `${cur} ${word}` : word;
+      const nextW = typeof ctx.measureText === 'function' ? (ctx.measureText(next)?.width || next.length * 6.5) : next.length * 6.5;
+      if (cur && nextW > maxLineW) {
+        lines.push(cur);
+        cur = word;
+      } else {
+        cur = next;
+      }
+    }
+    if (cur) lines.push(cur);
+    const lineH = 17;
+    const startY = pad.top + boxH / 2 - ((lines.length - 1) * lineH) / 2 + 4;
+    lines.forEach((line, idx) => {
+      ctx.fillText(line, pad.left + boxW / 2, startY + idx * lineH);
+    });
+    return;
+  }
 
   const pad = { left: 100, right: 24, top: 36, bottom: 72 };
   const side = Math.max(80, Math.min(w - pad.left - pad.right, h - pad.top - pad.bottom));

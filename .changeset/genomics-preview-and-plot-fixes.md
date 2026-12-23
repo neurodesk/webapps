@@ -1,5 +1,6 @@
 ---
 "@neurodesk/genomics-core": minor
+"@neurodesk/variant-effects": minor
 "fastq-qc": patch
 "vcf-inspect": patch
 "sanger-trace": patch

@@ -11,6 +11,7 @@ import {
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
+import { MAX_GENBANK_BYTES, parseSequenceRecord } from "@neurodesk/genomics-core/genbank";
 import { canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { drawPrimerDashboard } from "@neurodesk/genomics-core/plots-wave2";
 import { createInputPreviewController } from "@neurodesk/genomics-core/preview";
@@ -96,10 +97,11 @@ function refreshInputPreview() {
     renderActiveView();
     return;
   }
-  preview.load([currentFile], {
+  void preview.load([currentFile], {
     kind: "genbank",
     actionLabel: "Check primers",
     extraCards: buildPrimerExtraCards(),
+    parsers: { parseSequenceRecord, maxGenbankBytes: MAX_GENBANK_BYTES },
   });
 }
 
@@ -269,6 +271,8 @@ async function runAnalysis(externalSignal, overrideParams) {
   if (!currentFile) throw new Error("Load a FASTA or GenBank template first.");
   const runFile = currentFile;
   const run = runner.beginRun(externalSignal);
+  const previewWasLoading = preview.getState().status === "loading";
+  preview.cancel();
   $("runButton").disabled = true;
   progress.begin(`Checking primers on ${runFile.name}…`);
 
@@ -348,7 +352,11 @@ async function runAnalysis(externalSignal, overrideParams) {
       currentRun = null;
       results.render();
       $("outputSection").open = false;
-      if (error?.name !== "AbortError") preview.suppress();
+      if (error?.name !== "AbortError") {
+        preview.suppress();
+      } else if (previewWasLoading) {
+        void preview.reload();
+      }
       renderActiveView();
       progress.reset(currentFile ? "Ready" : "Drag and drop files");
       if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");
@@ -403,7 +411,8 @@ function onPrimerEdit() {
   if (currentRun || !currentFile) return;
   const key = `${$("fwdPrimer").value.trim()}|${$("revPrimer").value.trim()}`;
   if (key === lastPreviewPrimers) return;
-  refreshInputPreview();
+  lastPreviewPrimers = key;
+  preview.updateExtraCards(buildPrimerExtraCards());
 }
 
 $("fwdPrimer").addEventListener("input", onPrimerEdit);

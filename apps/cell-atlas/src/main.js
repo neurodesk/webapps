@@ -243,6 +243,8 @@ async function runAnalysis(externalSignal, overrideParams) {
   if (!currentFiles.length) throw new Error("Load a single-cell MatrixMarket bundle or TSV table first.");
   const runFiles = [...currentFiles];
   const run = runner.beginRun(externalSignal);
+  const previewWasLoading = preview.getState().status === "loading";
+  preview.cancel();
   $("runButton").disabled = true;
   progress.begin(`Loading ${runFiles.length} single-cell file(s)…`);
 
@@ -334,7 +336,11 @@ async function runAnalysis(externalSignal, overrideParams) {
       currentRun = null;
       results.render();
       $("outputSection").open = false;
-      if (error?.name !== "AbortError") preview.suppress();
+      if (error?.name !== "AbortError") {
+        preview.suppress();
+      } else if (previewWasLoading) {
+        void preview.reload();
+      }
       renderActiveView();
       progress.reset(currentFiles.length ? "Ready" : "Drag and drop files");
       if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");

@@ -12,6 +12,8 @@ import {
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { sendHandoff } from "@neurodesk/webapp-components/handoff";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
+import { MAX_AB1_BYTES, parseAb1 } from "@neurodesk/genomics-core/ab1";
+import { MAX_GENBANK_BYTES, parseSequenceRecord } from "@neurodesk/genomics-core/genbank";
 import { bindCanvasHoverInspector, canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { drawReadMapperPlot } from "@neurodesk/genomics-core/plots-wave4";
 import { createInputPreviewController } from "@neurodesk/genomics-core/preview";
@@ -284,6 +286,12 @@ function setInputs(readFiles, refFile, { announcePrimary = true, announceSeconda
       secondaryFiles: currentRefFile ? [currentRefFile] : [],
       actionLabel: "Map reads",
       missingNote,
+      parsers: {
+        parseAb1,
+        maxAb1Bytes: MAX_AB1_BYTES,
+        parseSequenceRecord,
+        maxGenbankBytes: MAX_GENBANK_BYTES,
+      },
     });
   } else {
     preview.clear();
@@ -299,6 +307,7 @@ async function runAnalysis(externalSignal, overrideParams) {
   const runReads = [...currentReadFiles];
   const runRef = currentRefFile;
   const run = runner.beginRun(externalSignal);
+  const previewWasLoading = preview.getState().status === "loading";
   preview.cancel();
   handoffActions.setBusy(true);
   $("runButton").disabled = true;
@@ -379,7 +388,11 @@ async function runAnalysis(externalSignal, overrideParams) {
       results.render();
       handoffActions.render();
       $("outputSection").open = false;
-      if (error?.name !== "AbortError") preview.suppress();
+      if (error?.name !== "AbortError") {
+        preview.suppress();
+      } else if (previewWasLoading) {
+        void preview.reload();
+      }
       renderActiveView();
       progress.reset(currentReadFiles.length && currentRefFile ? "Ready" : "Drag and drop files");
       if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");

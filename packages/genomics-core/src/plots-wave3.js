@@ -1,4 +1,4 @@
-import { prepareCanvas, readGenomicsPalette, setCanvasHitRegions, truncateTextToWidth } from './plots.js';
+import { integerTicks, prepareCanvas, readGenomicsPalette, setCanvasHitRegions, truncateTextToWidth } from './plots.js';
 
 function seriesPalette(palette) {
   return [
@@ -492,19 +492,20 @@ export function drawVariantEffectsPlot(canvas, result, { mode = 'consequences', 
   const rowH = Math.min(28, plotH / items.length);
   const barH = Math.max(10, rowH * 0.65);
 
-  // Vertical gridlines & numeric x-axis ticks
+  // Vertical gridlines & unique integer x-axis ticks
   ctx.strokeStyle = gridColor;
   ctx.lineWidth = 1;
   ctx.font = '10px ui-monospace, monospace';
-  for (let t = 0; t <= 4; t++) {
-    const val = Math.round((t / 4) * maxTotal);
-    const tx = pad.left + (t / 4) * plotW;
+  const xTicks = integerTicks(maxTotal, 5);
+  for (let i = 0; i < xTicks.length; i++) {
+    const val = xTicks[i];
+    const tx = pad.left + (val / maxTotal) * plotW;
     ctx.beginPath();
     ctx.moveTo(tx, pad.top);
     ctx.lineTo(tx, pad.top + plotH);
     ctx.stroke();
     ctx.fillStyle = palette.textMuted;
-    ctx.textAlign = t === 0 ? 'left' : (t === 4 ? 'right' : 'center');
+    ctx.textAlign = i === 0 ? 'left' : (i === xTicks.length - 1 ? 'right' : 'center');
     ctx.fillText(val.toLocaleString(), tx, pad.top + plotH + 14);
   }
   ctx.strokeStyle = palette.border;

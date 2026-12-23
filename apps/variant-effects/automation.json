@@ -34,7 +34,7 @@
         "passOnly": {
           "type": "boolean",
           "default": false,
-          "description": "Keep only PASS (or '.') variants."
+          "description": "Keep only FILTER=PASS variants."
         },
         "pickWorst": {
           "type": "boolean",

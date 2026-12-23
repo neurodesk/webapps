@@ -15,7 +15,7 @@ import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { buildFilteredVcf, classifyAllele, extractFormatDepth, parseInfoField } from "@neurodesk/genomics-core/vcf";
 import { clearCanvas, drawBarHistogram, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { createInputPreviewController } from "@neurodesk/genomics-core/preview";
-import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
+import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards, truncateAllele } from "@neurodesk/genomics-core/report";
 import { createGenomicsRunController, createHandoffActions } from "@neurodesk/genomics-core/runner";
 import { serializeDelimited } from "@neurodesk/genomics-core/tables";
 import workerUrl from "./worker.js?worker&url";
@@ -169,8 +169,8 @@ function renderReportHtml(result) {
       v.chrom,
       v.pos.toLocaleString(),
       v.id,
-      v.ref,
-      v.alt,
+      truncateAllele(v.ref),
+      truncateAllele(v.alt),
       v.type.toUpperCase(),
       v.qual === null ? "." : v.qual.toFixed(1),
       v.filter,
@@ -228,7 +228,9 @@ function renderActiveView() {
         xLabel: "QUAL bin",
         yLabel: "Variants",
         color: palette.primary,
-        emptyMessage: "No QUAL scores present in this VCF (all QUAL = '.').",
+        emptyMessage: result.matchedRecords === 0
+          ? "No variants matched the active filters."
+          : "No QUAL scores present among matched variants (all QUAL = '.').",
       },
     );
   } else if (activeView === "dp") {
@@ -241,14 +243,25 @@ function renderActiveView() {
         xLabel: "Depth (DP)",
         yLabel: "Variants",
         color: palette.strandFwd,
-        emptyMessage: "No depth values (INFO/DP or FORMAT/DP) present in this VCF.",
+        emptyMessage: result.matchedRecords === 0
+          ? "No variants matched the active filters."
+          : "No depth values (INFO/DP or FORMAT/DP) present among matched variants.",
       },
     );
   } else {
     drawBarHistogram(
       canvas,
       result.chromosomes.map((c) => ({ label: c.chrom, value: c.count })),
-      { palette, title: "Variants per chromosome", xLabel: "Chromosome", yLabel: "Variants", color: palette.qualityHigh },
+      {
+        palette,
+        title: "Variants per chromosome",
+        xLabel: "Chromosome",
+        yLabel: "Variants",
+        color: palette.qualityHigh,
+        emptyMessage: result.matchedRecords === 0
+          ? "No variants matched the active filters."
+          : "No variants to display.",
+      },
     );
   }
 
@@ -318,6 +331,8 @@ async function runAnalysis(externalSignal, overrideParams) {
   if (!currentFile) throw new Error("Load a VCF file first.");
   const runFile = currentFile;
   const run = runner.beginRun(externalSignal);
+  const previewWasLoading = preview.getState().status === "loading";
+  preview.cancel();
   handoffActions.setBusy(true);
   $("runButton").disabled = true;
   progress.begin(`Inspecting ${runFile.name}…`);
@@ -387,7 +402,11 @@ async function runAnalysis(externalSignal, overrideParams) {
       results.render();
       handoffActions.render();
       $("outputSection").open = false;
-      if (error?.name !== "AbortError") preview.suppress();
+      if (error?.name !== "AbortError") {
+        preview.suppress();
+      } else if (previewWasLoading) {
+        void preview.reload();
+      }
       renderActiveView();
       progress.reset(currentFile ? "Ready" : "Drag and drop files");
       if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");

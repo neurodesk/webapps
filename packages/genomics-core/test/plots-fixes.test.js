@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  findCanvasHit,
   getCanvasHitRegions,
+  setCanvasHitRegions,
   readGenomicsPalette,
   truncateTextToWidth,
   repelVerticalLabels,
@@ -19,6 +21,7 @@ import {
   drawPhylogeneticTree,
   drawIntervalSummary,
   drawPrimerDashboard,
+  drawIdentityMatrix,
 } from '../src/plots-wave2.js';
 import {
   drawCoveragePlot,
@@ -759,4 +762,305 @@ test('drawReadMapperPlot draws strand legend/inset/hits and drawPlasmidVerifyPlo
   assert.ok(varHits[0].label.includes('A>G') && varHits[0].label.includes('DP 48×'));
   assert.ok(pvHits.some((h) => h.label.includes('AmpR')));
   assert.ok(readGenomicsPalette().grid, 'readGenomicsPalette must provide grid token');
+});
+
+test('GFF3/GTF full-contig transcript grouping preserves models on exon/intron zoom, absorbs tRNA/codons, and honors parents array', () => {
+  const twoExonFeatures = [
+    { chrom: 'chr1', start: 100, end: 900, name: 'GENE1', type: 'gene', id: 'g1', parent: null, strand: '+' },
+    { chrom: 'chr1', start: 100, end: 900, name: 'TX1', type: 'mRNA', id: 'tx1', parent: 'g1', strand: '+' },
+    { chrom: 'chr1', start: 100, end: 250, name: 'ex1', type: 'exon', id: 'ex1', parent: 'tx1', strand: '+' },
+    { chrom: 'chr1', start: 120, end: 250, name: 'cds1', type: 'CDS', id: 'cds1', parent: 'tx1', strand: '+' },
+    { chrom: 'chr1', start: 700, end: 900, name: 'ex2', type: 'exon', id: 'ex2', parent: 'tx1', strand: '+' },
+    { chrom: 'chr1', start: 700, end: 850, name: 'cds2', type: 'CDS', id: 'cds2', parent: 'tx1', strand: '+' },
+  ];
+
+  // Zoomed onto exon 1 only [100, 300): still preserves the full 2-exon, 2-CDS composite model
+  const exonZoomCanvas = createRecordingCanvas(640, 260);
+  drawGenomeTracks(exonZoomCanvas, {
+    region: { chrom: 'chr1', start: 100, end: 300 },
+    tracks: [{ name: 'genes.gff3', format: 'gff', features: twoExonFeatures }],
+  });
+  const exonHits = getCanvasHitRegions(exonZoomCanvas).regions;
+  assert.equal(exonHits.length, 1);
+  assert.ok(exonHits[0].label.includes('TX1') && exonHits[0].label.includes('2 exons') && exonHits[0].label.includes('2 CDS'));
+
+  // Zoomed strictly into the intron [300, 650): still 1 composite transcript model (never splits into gene + mRNA)
+  const intronZoomCanvas = createRecordingCanvas(640, 260);
+  drawGenomeTracks(intronZoomCanvas, {
+    region: { chrom: 'chr1', start: 300, end: 650 },
+    tracks: [{ name: 'genes.gff3', format: 'gff', features: twoExonFeatures }],
+  });
+  const intronHits = getCanvasHitRegions(intronZoomCanvas).regions;
+  assert.equal(intronHits.length, 1);
+  assert.ok(intronHits[0].label.includes('TX1') && intronHits[0].label.includes('2 exons') && intronHits[0].label.includes('2 CDS'));
+
+  // tRNA parent + GTF start_codon/stop_codon absorb into one transcript model
+  const trnaCodonFeatures = [
+    { chrom: 'chr2', start: 50, end: 400, name: 'TRNA_GENE', type: 'ncRNA_gene', id: 'g_trna', parent: null, strand: '+' },
+    { chrom: 'chr2', start: 50, end: 400, name: 'tRNA-Ala', type: 'tRNA', id: 'trna_1', parent: 'g_trna', strand: '+' },
+    { chrom: 'chr2', start: 50, end: 200, name: 'ex1', type: 'exon', id: 'trna_1', parent: 'trna_1', strand: '+' },
+    { chrom: 'chr2', start: 60, end: 63, name: 'sc', type: 'start_codon', id: 'trna_1', parent: 'trna_1', strand: '+' },
+    { chrom: 'chr2', start: 390, end: 393, name: 'stc', type: 'stop_codon', id: 'trna_1', parent: 'trna_1', strand: '+' },
+  ];
+  const trnaCanvas = createRecordingCanvas(640, 260);
+  drawGenomeTracks(trnaCanvas, {
+    region: { chrom: 'chr2', start: 0, end: 500 },
+    tracks: [{ name: 'nc.gtf', format: 'gff', features: trnaCodonFeatures }],
+  });
+  const trnaHits = getCanvasHitRegions(trnaCanvas).regions;
+  assert.equal(trnaHits.length, 1, `expected 1 absorbed tRNA transcript model, got ${trnaHits.length}`);
+  assert.ok(trnaHits[0].label.includes('tRNA-Ala') && trnaHits[0].label.includes('1 exons'));
+
+  // URL-decoded comma in Parent (`parents: ['tx,1']`) produces 1 model, never splits into 2
+  const commaParentFeatures = [
+    { chrom: 'chr3', start: 100, end: 500, name: 'TX_COMMA', type: 'mRNA', id: 'tx,1', parent: null, parents: [], strand: '+' },
+    { chrom: 'chr3', start: 100, end: 250, name: 'ex1', type: 'exon', id: 'e1', parent: 'tx,1', parents: ['tx,1'], strand: '+' },
+    { chrom: 'chr3', start: 350, end: 500, name: 'ex2', type: 'exon', id: 'e2', parent: 'tx,1', parents: ['tx,1'], strand: '+' },
+  ];
+  const commaCanvas = createRecordingCanvas(640, 260);
+  drawGenomeTracks(commaCanvas, {
+    region: { chrom: 'chr3', start: 0, end: 600 },
+    tracks: [{ name: 'encoded.gff3', format: 'gff', features: commaParentFeatures }],
+  });
+  const commaHits = getCanvasHitRegions(commaCanvas).regions;
+  assert.equal(commaHits.length, 1, `expected 1 model for parents:['tx,1'], got ${commaHits.length}`);
+  assert.ok(commaHits[0].label.includes('TX_COMMA') && commaHits[0].label.includes('2 exons'));
+});
+
+test('drawGenomeTracks ruler renders 1-based closed [1, 900] for [0, 900) without 901', () => {
+  const canvas = createRecordingCanvas(720, 260);
+  drawGenomeTracks(canvas, {
+    region: { chrom: 'chr1', start: 0, end: 900 },
+    tracks: [{ name: 'track.bed', format: 'bed', intervals: [{ chrom: 'chr1', start: 100, end: 300, name: 'A', strand: '+' }] }],
+  });
+  const rulerTicks = canvas.texts.filter((t) => /^\d+$/.test(t.text) && t.wy < 42);
+  assert.equal(rulerTicks[0]?.text, '1');
+  assert.equal(rulerTicks[rulerTicks.length - 1]?.text, '900');
+  assert.equal(canvas.texts.some((t) => t.text === '901'), false);
+});
+
+test('drawPhylogeneticTree moves group legend to top strip so rectangular labels stay full and radial mobile radius stays >= 55 px', () => {
+  const tipNames = [
+    'Homo_sapiens',
+    'Pan_troglodytes',
+    'Gorilla_gorilla',
+    'Pongo_abelii',
+    'Macaca_mulatta',
+    'Mus_musculus',
+    'Rattus_norvegicus',
+    'Canis_lupus',
+    'Bos_taurus',
+    'Gallus_gallus',
+    'Danio_rerio',
+    'Xenopus_laevis',
+  ];
+  const root = { id: 0, name: '', isTip: false, normX: 0, normY: 0.5, angle: 0, y: 6 };
+  const nodes = [root];
+  const edges = [];
+  const tips = [];
+  const groupList = ['Primates', 'Rodentia', 'Carnivora', 'Vertebrata'];
+  tipNames.forEach((name, i) => {
+    const angle = (i / tipNames.length) * Math.PI * 2 - Math.PI / 2;
+    const node = {
+      id: i + 1,
+      name,
+      isTip: true,
+      normX: 1,
+      normY: i / (tipNames.length - 1),
+      angle,
+      y: i,
+      trueDepth: 0.2,
+    };
+    nodes.push(node);
+    edges.push({ from: root, to: node, length: 0.2 });
+    tips.push({ name, group: groupList[i % groupList.length], rootToTipDistance: 0.2 });
+  });
+  const treeResult = {
+    tipCount: tipNames.length,
+    rooting: 'midpoint',
+    hasBranchLengths: true,
+    useBranchLengths: true,
+    maxDepth: 0.2,
+    displayMaxDepth: 0.2,
+    groups: groupList,
+    tips,
+    layout: { nodes, edges, tipCount: tipNames.length },
+  };
+
+  // Rectangular at 900x560: full tip names preserved (never truncated to "Homo…")
+  const rectCanvas = createRecordingCanvas(900, 560);
+  drawPhylogeneticTree(rectCanvas, treeResult, { layoutMode: 'rectangular' });
+  assert.ok(rectCanvas.texts.some((t) => t.text === 'Homo_sapiens'), 'expected full Homo_sapiens tip label');
+  assert.ok(rectCanvas.texts.some((t) => t.text === 'Rattus_norvegicus'), 'expected full Rattus_norvegicus tip label');
+  const legendPrimates = rectCanvas.texts.find((t) => t.text === 'Primates');
+  assert.ok(legendPrimates && legendPrimates.wy < 60, 'group legend should render in top strip below title');
+
+  // Radial at 360x420 (phone viewport): tip ring radius stays >= 55 px
+  const radCanvas = createRecordingCanvas(360, 420);
+  drawPhylogeneticTree(radCanvas, treeResult, { layoutMode: 'radial' });
+  const tipHits = getCanvasHitRegions(radCanvas).regions;
+  assert.equal(tipHits.length, tipNames.length);
+  const cx = tipHits.reduce((sum, p) => sum + p.x, 0) / tipHits.length;
+  const cy = tipHits.reduce((sum, p) => sum + p.y, 0) / tipHits.length;
+  const radii = tipHits.map((p) => Math.hypot(p.x - cx, p.y - cy));
+  const minR = Math.min(...radii);
+  assert.ok(minR >= 55, `expected radial tree radius >= 55 px at 360x420, got ${minR.toFixed(1)}`);
+});
+
+test('placeLabelsWithoutOverlap omits colliding labels and truncates oversized text; repelVerticalLabels never compresses below minGap', () => {
+  // 20 coincident labels in tight bounds -> ZERO overlapping bounding boxes among placed labels
+  const coincident = Array.from({ length: 20 }, (_, i) => ({
+    x: 160,
+    y: 120,
+    text: `GENE_${i}`,
+    width: 42,
+    height: 11,
+    priority: 20 - i,
+  }));
+  const placed = placeLabelsWithoutOverlap(coincident, {
+    minX: 80,
+    maxX: 240,
+    minY: 60,
+    maxY: 180,
+    pad: 2,
+  });
+  assert.ok(placed.length > 0 && placed.length < 20, `expected partial non-overlapping subset, got ${placed.length}`);
+  assert.equal(placed[0].text, 'GENE_0', 'highest priority label must be placed first');
+  for (let i = 0; i < placed.length; i++) {
+    const a = placed[i].box;
+    assert.ok(a.x >= 79.9 && a.x + a.w <= 240.1 && a.y >= 59.9 && a.y + a.h <= 180.1, `label ${placed[i].text} escaped bounds`);
+    for (let j = i + 1; j < placed.length; j++) {
+      const b = placed[j].box;
+      const overlaps = !(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y);
+      assert.equal(overlaps, false, `${placed[i].text} overlapped ${placed[j].text}`);
+    }
+  }
+
+  // Oversized label exceeding available width is truncated and clamped cleanly inside bounds
+  const oversized = placeLabelsWithoutOverlap(
+    [{ x: 100, y: 100, text: 'EXTREMELY_LONG_UNBREAKABLE_IDENTIFIER_123456', width: 260, height: 11 }],
+    { minX: 40, maxX: 140, minY: 60, maxY: 160, pad: 2 },
+  );
+  assert.equal(oversized.length, 1);
+  assert.ok(oversized[0].text.endsWith('…'));
+  assert.ok(oversized[0].box.w <= 96 && oversized[0].box.x >= 40 && oversized[0].box.x + oversized[0].box.w <= 140);
+
+  // Overloaded repelVerticalLabels selects maxFit subset and maintains >= minGap everywhere
+  const overloaded = Array.from({ length: 20 }, (_, i) => ({
+    id: `lbl_${i}`,
+    y: 40 + i * 2,
+    priority: i === 10 ? 5 : 1,
+  }));
+  const repelled = repelVerticalLabels(overloaded, { minY: 20, maxY: 120, minGap: 14 });
+  assert.equal(repelled.length, 8, 'span 100 with minGap 14 fits at most floor(100/14)+1 = 8 labels');
+  assert.ok(repelled.some((r) => r.id === 'lbl_10'), 'high-priority item must be preserved');
+  assert.ok(repelled[0].y >= 20 && repelled[repelled.length - 1].y <= 120);
+  for (let i = 1; i < repelled.length; i++) {
+    assert.ok(repelled[i].y - repelled[i - 1].y >= 13.99, `gap compressed below minGap: ${repelled[i].y - repelled[i - 1].y}`);
+  }
+});
+
+test('linear drawPlasmidMap caps dense feature and restriction-site lanes below title on 360x420', () => {
+  const features = Array.from({ length: 26 }, (_, i) => ({
+    label: `Feat_${i + 1}`,
+    start: 200 + (i % 4) * 40,
+    end: 900 + (i % 4) * 40,
+    strand: i < 14 ? 1 : -1,
+  }));
+  const sites = Array.from({ length: 16 }, (_, i) => ({
+    enzyme: `Enz${i + 1}`,
+    cutPos: 300 + i * 25,
+  }));
+  const canvas = createRecordingCanvas(360, 420);
+  drawPlasmidMap(
+    canvas,
+    { name: 'pDense', length: 3000, topology: 'circular', features },
+    { mode: 'linear', restrictionSites: sites, showSites: true, showOrfs: false },
+  );
+
+  const nonTitleTexts = canvas.texts.filter((t) => !t.text.startsWith('pDense'));
+  const featAndSiteTexts = nonTitleTexts.filter((t) => t.text.startsWith('Feat_') || t.text.startsWith('Enz'));
+  assert.ok(featAndSiteTexts.length > 0);
+  for (const lbl of featAndSiteTexts) {
+    assert.ok(lbl.wy >= 34, `feature/site label "${lbl.text}" overlapped title area at y=${lbl.wy}`);
+  }
+  assert.ok(canvas.texts.some((t) => /^\+\d+ more$/.test(t.text)), 'expected +N more feature overflow note');
+  assert.ok(canvas.texts.some((t) => /^\+\d+ more sites$/.test(t.text)), 'expected +N more sites overflow note');
+});
+
+test('drawVariantEffectsPlot and drawIntervalSummary (lengths) emit unique integer ticks 0, 1, 2 for max = 2', () => {
+  const veCanvas = createRecordingCanvas(620, 320);
+  drawVariantEffectsPlot(veCanvas, {
+    consequences: [
+      { consequence: 'missense_variant', total: 2, HIGH: 0, MODERATE: 2, LOW: 0, MODIFIER: 0 },
+      { consequence: 'synonymous_variant', total: 1, HIGH: 0, MODERATE: 0, LOW: 1, MODIFIER: 0 },
+    ],
+  }, { mode: 'consequences' });
+  const veTicks = veCanvas.texts.filter((t) => /^\d+$/.test(t.text) && t.wy > 280).map((t) => t.text);
+  assert.deepEqual(veTicks, ['0', '1', '2']);
+
+  const ivCanvas = createRecordingCanvas(620, 320);
+  drawIntervalSummary(ivCanvas, {
+    operation: 'intersect',
+    resultCount: 3,
+    lengthHistogram: { minLen: 50, maxLen: 200, counts: [2, 1, 0, 0] },
+  }, { mode: 'lengths' });
+  const ivTicks = ivCanvas.texts.filter((t) => /^\d+$/.test(t.text) && t.wx < 74).map((t) => t.text);
+  assert.deepEqual(ivTicks, ['0', '1', '2']);
+});
+
+test('drawPlasmidVerifyPlot continuous arc hit-testing covers long 180-degree arcs while variant pins win by priority', () => {
+  const canvas = createRecordingCanvas(720, 440);
+  drawPlasmidVerifyPlot(canvas, {
+    plasmidName: 'pArcTest',
+    length: 2000,
+    minDepth: 3,
+    meanDepth: 30,
+    profile: [{ start: 0, end: 2000, meanDepth: 30, maxDepth: 40 }],
+    features: [
+      { name: 'LongGene180', type: 'CDS', start: 0, end: 1000 },
+    ],
+    variants: [
+      { pos: 500, start: 499, end: 500, type: 'SNP', ref: 'C', alt: 'T', depth: 35, altFraction: 0.94, features: ['LongGene180'] },
+    ],
+  }, { mode: 'circle' });
+
+  const hits = getCanvasHitRegions(canvas).regions;
+  const arcHit = hits.find((h) => h.kind === 'arc');
+  assert.ok(arcHit, 'expected continuous arc hit region for feature');
+  assert.equal(hits.filter((h) => h.kind === 'arc').length, 1);
+
+  // Test multiple intermediate angles along the 180-degree arc (none should fall into sampling gaps)
+  for (const frac of [0.17, 0.33, 0.51, 0.69, 0.83]) {
+    const ang = arcHit.startAngle + (arcHit.endAngle - arcHit.startAngle) * frac;
+    const qx = arcHit.cx + Math.cos(ang) * arcHit.r;
+    const qy = arcHit.cy + Math.sin(ang) * arcHit.r;
+    const res = findCanvasHit(canvas, qx, qy);
+    assert.ok(res && res.label.includes('LongGene180'), `missed arc hit at frac=${frac}`);
+  }
+  // Opposite side of the circle (outside the 180-degree arc) must miss
+  const oppAng = arcHit.startAngle - Math.PI / 2;
+  assert.equal(findCanvasHit(canvas, arcHit.cx + Math.cos(oppAng) * arcHit.r, arcHit.cy + Math.sin(oppAng) * arcHit.r), null);
+
+  // Direct priority test: variant pin placed right on top of the arc wins over priority-0 arc
+  const midAng = (arcHit.startAngle + arcHit.endAngle) / 2;
+  const pinX = arcHit.cx + Math.cos(midAng) * arcHit.r;
+  const pinY = arcHit.cy + Math.sin(midAng) * arcHit.r;
+  setCanvasHitRegions(canvas, [
+    arcHit,
+    { kind: 'point', x: pinX, y: pinY, r: 5.5, priority: 2, label: 'Pos 500 · SNP C>T' },
+  ], { width: 720, height: 440 });
+  assert.equal(findCanvasHit(canvas, pinX, pinY)?.label, 'Pos 500 · SNP C>T');
+});
+
+test('drawIdentityMatrix renders compute-on-run placeholder when identityComputed is false', () => {
+  const canvas = createRecordingCanvas(680, 340);
+  drawIdentityMatrix(canvas, {
+    identityComputed: false,
+    identityMatrix: { ids: [], values: [] },
+  });
+  assert.ok(canvas.texts.some((t) => t.text.includes('Pairwise Sequence Identity')));
+  const combined = canvas.texts.map((t) => t.text).join(' ');
+  assert.ok(combined.includes('Pairwise identity matrix is computed when you click Inspect alignment.'));
+  assert.ok(canvas.rects.some((r) => r.kind === 'stroke'));
 });

@@ -418,18 +418,17 @@ export function drawPlasmidVerifyPlot(canvas, result, { mode = 'circle', palette
       const segMid = (a1 + a2) / 2;
       sumCos += Math.cos(segMid) * segLen;
       sumSin += Math.sin(segMid) * segLen;
-      const samples = Math.max(2, Math.min(8, Math.ceil(((a2 - a1) * featR) / 14)));
-      for (let s = 0; s <= samples; s++) {
-        const angS = a1 + ((a2 - a1) * s) / samples;
-        hitRegions.push({
-          kind: 'point',
-          x: cx + Math.cos(angS) * featR,
-          y: cy + Math.sin(angS) * featR,
-          r: 6,
-          priority: 0,
-          label: featHover,
-        });
-      }
+      hitRegions.push({
+        kind: 'arc',
+        cx,
+        cy,
+        r: featR,
+        startAngle: a1,
+        endAngle: a2,
+        halfWidth: 6,
+        priority: 0,
+        label: featHover,
+      });
     }
     const mid = (sumCos === 0 && sumSin === 0)
       ? angleOf(segs[0].start)
@@ -446,6 +445,7 @@ export function drawPlasmidVerifyPlot(canvas, result, { mode = 'circle', palette
       color: palette.text,
       font: '10px Inter, system-ui, sans-serif',
       kind: 'feature',
+      priority: 1,
     });
   });
 
@@ -477,6 +477,7 @@ export function drawPlasmidVerifyPlot(canvas, result, { mode = 'circle', palette
       color: palette.sigUp,
       font: '600 9.5px ui-monospace, monospace',
       kind: 'variant',
+      priority: 2,
     });
 
     hitRegions.push({
@@ -767,6 +768,7 @@ export function drawDePlot(canvas, result, { mode = 'volcano', palette = readGen
     minY: pad.top + 4,
     maxY: pad.top + plotH - 4,
     pad: 2,
+    ctx,
   });
   for (const p of placedLabels) {
     if (p.displaced) {
