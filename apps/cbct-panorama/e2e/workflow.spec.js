@@ -13,7 +13,6 @@ import { readFileSync } from "node:fs";
 import { decode as decodePng } from "fast-png";
 import { decodeNiftiVolume } from "@neurodesk/dental-core/volume3d";
 import { generateMandibleCbctPhantom } from "@neurodesk/dental-core/phantoms3d";
-import { verifyOffline } from "../test/offline.mjs";
 
 const examples = regressionFixtures('cbct-panorama');
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -241,16 +240,4 @@ test("WebMCP batch run omitting optional parameters preserves prior UI settings 
   await expect(page.locator("#slabThicknessMm")).toHaveValue("12");
   await expect(page.locator("#slabMode")).toHaveValue("mip");
   await expect(page.locator("#crossSectionSpacingMm")).toHaveValue("6");
-});
-
-test("the desktop offline verifier completes on the bundled example", async ({ page }) => {
-  await page.goto("./");
-  await verifyOffline(page, {
-    download: async (selector) => {
-      const pending = page.waitForEvent("download");
-      await page.locator(selector).click();
-      const file = await pending;
-      return { filename: file.suggestedFilename(), bytes: readFileSync(await file.path()) };
-    },
-  });
 });

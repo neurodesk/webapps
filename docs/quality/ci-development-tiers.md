@@ -539,6 +539,30 @@ at 03:23 UTC, both platforms also run each other's tagged tests. Manual and
 release runs retain that comparison. Dispatch `ci` on the branch to compare
 platforms before merging a shared change.
 
+## Desktop checks before merge
+
+The nightly `standalone` workflow runs every app's desktop check
+(`scripts/desktop/workflows.mjs`, or `verifyOffline` in the app's
+`test/offline.mjs`) in Electron on three platforms, and one failure keeps that
+app's whole catalogue from publishing. An example or output that changed without
+its check used to merge green and fail the next night.
+
+`browser-e2e` now runs the same check in Chromium, after the app's own browser
+tests, for each app a pull request edits (`heavy_tests` in the matrix) and on
+dispatches. `scripts/desktop-check.mjs <app>` runs it on the app's build, with
+the server from the app's Playwright config. Locally:
+
+```sh
+pnpm --filter <app> build && node scripts/desktop-check.mjs <app>
+```
+
+It covers the workflow and its expected outputs. The nightly run still covers what
+needs the packaged suite: the offline bundle and its blocked network, macOS and
+Windows, DICOM View's handoff to another app, and SYNcro, whose check reads its
+example from the bundle and takes about 30 minutes. A change that edits only
+`workflows.mjs` does not select the apps whose checks it holds, so run those
+locally.
+
 ## Composite site checks
 
 The interface audit waits for fonts and layout before capturing a full-page

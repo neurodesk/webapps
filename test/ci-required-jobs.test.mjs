@@ -56,7 +56,7 @@ const STEP_CONDITIONS = {
     'Lint every workspace package': "steps.draft.outputs.reuse != 'true'",
     'Check correctness on full CI runs': "${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}" },
   'app-tests': { 'Install pinned nightly toolchain': 'matrix.rust_wasm', 'Compute WASM outputs cache key': 'matrix.rust_wasm', 'Install Python reference dependencies': 'matrix.python_reference', 'Test qsmbly against its built WASM': "matrix.app == 'qsmbly'" },
-  'browser-e2e': { 'Run paired unit tests': "${{ !cancelled() && matrix.run_unit && steps.install.outcome == 'success' }}", 'Install Greedy WebAssembly toolchain': 'matrix.rust_wasm', 'Compute WASM outputs cache key': 'matrix.rust_wasm', 'Install Python reference dependencies': 'matrix.python_reference' },
+  'browser-e2e': { 'Run the desktop check of ${{ matrix.app }}': "matrix.heavy_tests && github.event_name != 'push' && github.event_name != 'schedule' && (matrix.shard == '' || startsWith(matrix.shard, '1/'))", 'Run paired unit tests': "${{ !cancelled() && matrix.run_unit && steps.install.outcome == 'success' }}", 'Install Greedy WebAssembly toolchain': 'matrix.rust_wasm', 'Compute WASM outputs cache key': 'matrix.rust_wasm', 'Install Python reference dependencies': 'matrix.python_reference' },
   'browser-e2e-gpu': { 'Install Greedy WebAssembly toolchain': 'matrix.rust_wasm', 'Install Python reference dependencies': 'matrix.python_reference' },
   'composite-site': {
     'Check that agent interactions can run': "github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.agentic_mode == 'interactions')",

@@ -46,6 +46,7 @@ workspaces['packages/components'].entry.push(...SHELL_COMPONENTS.filter((name) =
 workspaces['.'].entry.push('exes/fastprep/core/src/assets/sdc.js');
 // Spawned in an isolated temporary repository by test/lint-coverage.test.mjs.
 workspaces['.'].entry.push('test-utils/lint-coverage-suite.mjs');
+workspaces['.'].entry.push('test-utils/desktop-check.config.mjs', 'test-utils/desktop-check.spec.mjs');
 // Runtime module worker served beside wasm-single/ and loaded by runtimeUrl in apps/bison/src/worker.js.
 workspaces['packages/greedy'].entry.push('src/worker.js');
 // Imported via @neurodesk/bison/browser and excluded from Vite pre-bundling in apps/bison/vite.config.js

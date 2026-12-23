@@ -871,6 +871,14 @@ jobs:
           # (unless a whole-catalogue pull request defers the GPU matrix).
           NEURODESK_E2E_SKIP_GPU_OWNED: ${{ matrix.hardware_gpu && (github.event.schedule == '23 3 * * 1-6' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && needs.app-plan.outputs.all_apps != 'true')) && '1' || '' }}
         run: pnpm --filter ${{ matrix.app }} test:e2e
+      # The nightly desktop suite runs this check on three platforms and publishes nothing
+      # for a catalogue when one app fails it. Edited apps run it here before they merge.
+      - name: Run the desktop check of ${{ matrix.app }}
+        if: matrix.heavy_tests && github.event_name != 'push' && github.event_name != 'schedule' && (matrix.shard == '' || startsWith(matrix.shard, '1/'))
+        timeout-minutes: 60
+        env:
+          APP: ${{ matrix.app }}
+        run: node scripts/desktop-check.mjs "$APP"
       # Run last so unit tests cannot change the production build or browser data.
       # A browser or build failure still reports the unit result independently.
       - name: Run paired unit tests
