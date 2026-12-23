@@ -17,11 +17,12 @@ export const resultLine = ({ passed, failed }) => `App batch result: ${JSON.stri
 
 // The { passed, failed } app ids a batch job's log reports, or null when the
 // log does not list the batch. The job prints that list before it runs any
-// app, so the first one is its own. The output of an app can look like a
-// result, and a job that stopped early has none: unless the log holds one
-// result that covers exactly the listed apps, every one of them failed.
+// app, so the first one is its own. A line without its end may be cut short
+// and does not count. The output of an app can look like a result, and a job
+// that stopped early has none: unless the log holds one result that covers
+// exactly the listed apps, every one of them failed.
 export function batchResult(log) {
-  const lines = (prefix) => [...log.matchAll(new RegExp(`^(?:[\\dT:.-]+Z )?${prefix}: (.*?)\\r?$`, 'gm'))].map((match) => match[1]);
+  const lines = (prefix) => [...log.matchAll(new RegExp(`^(?:[\\dT:.-]+Z )?${prefix}: (.*?)\\r?\\n`, 'gm'))].map((match) => match[1]);
   const apps = lines('App batch')[0]?.split(' ');
   if (!apps) return null;
   const results = lines('App batch result');

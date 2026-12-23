@@ -435,6 +435,19 @@ test('a missing or step-less CI job is a configuration error naming the job', as
   }
 });
 
+test('a replay reads a revision from before the batch jobs, which the live plan refuses', async () => {
+  const { 'app-tests-batch': unit, 'browser-e2e-batch': browser, ...older } = CI.jobs;
+  const root = await fixture({ 'package.json': ROOT_PACKAGE, '.github/workflows/ci.yml': stringify({ jobs: older }) });
+  await assert.rejects(loadConservativeWorkspaceGraph(root), WorkspaceGraphConfigurationError);
+  const graph = await loadConservativeWorkspaceGraph(root, { replay: true });
+  assert.ok(graph.rootScriptsRun.get(CATALOG).has('loop'), 'the per-app jobs are still read');
+  const { 'app-tests': missing, ...broken } = older;
+  for (const jobs of [broken, { ...older, 'app-tests-batch': { ...unit, steps: [] } }]) {
+    await writeFile(join(root, '.github/workflows/ci.yml'), stringify({ jobs }));
+    await assert.rejects(loadConservativeWorkspaceGraph(root, { replay: true }), WorkspaceGraphConfigurationError);
+  }
+});
+
 test('lint and mutation-testing configs are independent of the site build', () => {
   for (const name of ['eslint.config.js', 'eslint.config.mjs', 'knip.config.js', 'knip.config.mjs', 'stryker.config.js', 'stryker.config.mjs']) {
     assert.ok(INDEPENDENT_CONFIG.test(name), name);

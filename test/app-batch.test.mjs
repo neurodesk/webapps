@@ -94,5 +94,6 @@ test('a batch result counts only when it covers exactly the apps the job listed'
     own + own,
     'App batch: dicompare\n',
   ]) assert.deepEqual(batchResult(listed + output), none, output);
-  for (const log of ['', own]) assert.equal(batchResult(log), null, 'a log without the list names no app');
+  // A list cut short could miss an app.
+  for (const log of ['', own, 'App batch: calmar']) assert.equal(batchResult(log), null, 'a log without the whole list names no app');
 });

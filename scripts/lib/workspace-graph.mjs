@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { parse } from 'yaml';
 import { sharedModuleUsers } from './shared-module-users.mjs';
+import { BATCH_JOBS } from './tested-base.mjs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import sourceParser from '@neurodesk/code-quality';
 
@@ -183,7 +184,9 @@ function nodeOf(root, path) {
 
 export class WorkspaceGraphConfigurationError extends Error {}
 
-export async function loadConservativeWorkspaceGraph(root) {
+// `replay` (scripts/app-plan-shadow.mjs) reads a merged revision, which may be
+// older than the batch jobs.
+export async function loadConservativeWorkspaceGraph(root, { replay = false } = {}) {
   const nodes = (await Promise.all(TOP_LEVEL.map(async (top) => (await listDirs(join(root, top))).map((name) => `${top}/${name}`)))).flat();
   const nodeSet = new Set(nodes);
   const manifests = new Map(await Promise.all(nodes.map(async (node) => [node, await readPackageJson(join(root, node))])));
@@ -254,9 +257,10 @@ export async function loadConservativeWorkspaceGraph(root) {
     }
     return steps.map((step) => step.run ?? '');
   }).map((run) => run.replace(/pnpm --filter \S+ (?:run )?\S+/g, ''));
+  const catalogJobs = CATALOG_JOBS.filter((name) => !replay || !BATCH_JOBS.includes(name) || Object.hasOwn(ci?.jobs ?? {}, name));
   const entries = [
     [SITE, runs(siteJobNames(ci))],
-    [CATALOG, runs(CATALOG_JOBS)],
+    [CATALOG, runs(catalogJobs)],
   ];
   // Root tool configs (e2e.config.ts, tsconfig.agentic.json) are read implicitly
   // by the site jobs' commands, so the site build follows them too.
