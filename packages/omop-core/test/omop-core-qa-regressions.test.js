@@ -269,7 +269,10 @@ test('code mapper clears unmapped targets, blocks specimen-only false matches an
   const rareRow = byCode.get('[redacted rare value]');
   assert.equal(rareRow[4], 'UNMAPPED', 'rare redacted source must not emit SUGGESTED target');
   assert.equal(rareRow[7], 0, 'rare redacted source must not leak matched concept_id');
-  assert.equal(res.details.stcmCount, 1, 'draft source_to_concept_map count must match non-rare SUGGESTED rows');
+  assert.equal(res.details.stcmCount, '[suppressed]', 'stcmCount must be suppressed when Suggested bucket is suppressed');
+  assert.equal(res.stcmCsv.trimEnd().split('\n').length, 2, 'draft source_to_concept_map CSV must contain header + 1 non-rare SUGGESTED row');
+  const unsup = mapSourceCodes(bundle, { domain: 'Measurement', minScore: 0.7, minCellCount: 0 });
+  assert.equal(unsup.details.stcmCount, 1, 'unsuppressed stcmCount exposes the matching SUGGESTED row count');
 
   // Verify per-candidate specimen-only guard independently at low minScore (where specimen-only overlap would score ~0.22)
   const lowThresh = mapSourceCodes(bundle, { domain: 'Measurement', minScore: 0.2, minCellCount: 5 });

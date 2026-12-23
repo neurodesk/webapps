@@ -338,6 +338,14 @@ export const OMOP_TABLES = {
     required: ['cohort_definition_id', 'cohort_definition_name'],
     hasPersonId: false,
   },
+  cohort_attribute: {
+    group: 'results',
+    required: ['cohort_definition_id', 'subject_id', 'cohort_start_date', 'cohort_end_date', 'attribute_definition_id'],
+    startDate: 'cohort_start_date',
+    endDate: 'cohort_end_date',
+    hasPersonId: false,
+    v53Only: true,
+  },
 };
 
 export const CLINICAL_DOMAIN_TABLES = [
@@ -404,6 +412,7 @@ export function detectCdmVersion(tables) {
     const cols = new Set(table.columns);
     if (spec.v55Only) v55Signals += 2;
     if (spec.v54Only) v54Signals += 2;
+    if (spec.v53Only) v53Signals += 2;
     for (const col of spec.v55Cols ?? []) {
       if (cols.has(col)) v55Signals += 1;
     }

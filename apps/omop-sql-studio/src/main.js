@@ -33,3 +33,25 @@ mountOmopWorkspace({
     },
   }),
 });
+
+const templateSelect = document.getElementById('templateId');
+const customSqlInput = document.getElementById('customSql');
+if (templateSelect && customSqlInput) {
+  let savedCustomSql = customSqlInput.value;
+  customSqlInput.addEventListener('input', () => {
+    savedCustomSql = customSqlInput.value;
+    if (customSqlInput.value.trim() && templateSelect.value !== 'custom') {
+      templateSelect.value = 'custom';
+    }
+  });
+  templateSelect.addEventListener('change', () => {
+    if (templateSelect.value === 'custom') {
+      if (!customSqlInput.value.trim() && savedCustomSql.trim()) {
+        customSqlInput.value = savedCustomSql;
+      }
+    } else if (customSqlInput.value.trim()) {
+      savedCustomSql = customSqlInput.value;
+      customSqlInput.value = '';
+    }
+  });
+}

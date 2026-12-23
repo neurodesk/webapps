@@ -145,17 +145,47 @@ export async function loadAresBundle(files, { onProgress } = {}) {
 
   const releaseList = [...releases.values()].sort((a, b) => a.id.localeCompare(b.id));
   const tableNames = releaseList.map(r => r.id);
-  const tables = Object.fromEntries(
-    releaseList.map(r => [r.id, { columns: ['release_id', 'files'], rows: [[r.id, r.fileCount]], format: 'ares' }]),
-  );
+  let totalFiles = 0;
+  let totalAchillesRows = 0;
+  let totalDqdChecks = 0;
+  const previewRows = [];
+  const tables = {};
+
+  for (const r of releaseList) {
+    const metrics = extractReleaseMetrics(r);
+    const achillesRows = [...r.tables.values()].reduce((sum, tbl) => sum + (tbl.rows?.length ?? 0), 0);
+    const dqdChecks = metrics.dqd?.total ?? 0;
+    const recordCount = achillesRows + dqdChecks;
+    totalFiles += r.fileCount;
+    totalAchillesRows += achillesRows;
+    totalDqdChecks += dqdChecks;
+    previewRows.push([r.id, metrics.cdmVersion, r.fileCount, achillesRows, dqdChecks]);
+    tables[r.id] = {
+      columns: ['release_id', 'cdm_version', 'files', 'achilles_rows', 'dqd_checks'],
+      rows: [[r.id, metrics.cdmVersion, r.fileCount, achillesRows, dqdChecks]],
+      recordCount,
+      format: 'ares',
+    };
+  }
+
+  const totalRecords = totalAchillesRows + totalDqdChecks;
   return {
     aresReleases: releaseList,
     tables,
     tableNames,
-    totalRows: releaseList.reduce((acc, r) => acc + r.fileCount, 0),
+    totalRows: totalRecords > 0 ? totalRecords : totalFiles,
     cdmVersion: 'Ares Multi-Release',
     jsonArtifacts: [],
     warnings: [],
+    previewHeaders: ['release_id', 'cdm_version', 'files', 'achilles_rows', 'dqd_checks'],
+    previewRows,
+    previewCards: [
+      { label: 'Releases', value: releaseList.length },
+      { label: 'Total Files', value: totalFiles },
+      { label: 'Achilles Rows', value: totalAchillesRows },
+      { label: 'DQD Checks', value: totalDqdChecks },
+    ],
+    captionSummary: `${releaseList.length} release(s) · ${totalFiles} file(s) · Ares Multi-Release`,
   };
 }
 
@@ -605,6 +635,10 @@ export function runAresExplorer(bundle, params = {}) {
     ? 'Records / person'
     : (metricFocus === 'median_obs_days' ? 'Median days' : 'DQD pass rate (%)');
 
+  const suppressionNote = minCellCount > 0
+    ? ` Small-cell suppression (<${minCellCount}) enforced on person counts, gender shares, data density, and concept prevalences.`
+    : ' Small-cell suppression disabled (minCellCount = 0).';
+
   return {
     headers,
     rows: releaseRows,
@@ -630,6 +664,6 @@ export function runAresExplorer(bundle, params = {}) {
           items: chartItems,
         }
       : null,
-    note: `Compared ${summaries.length} OMOP release/database bundle(s) in OHDSI Ares mode (mean DQD pass rate ${meanPassRate}; ${driftRows.length} shared concept(s) audited for cross-release prevalence drift). Small-cell suppression (<${minCellCount}) enforced on person counts, gender shares, data density, and concept prevalences.${summaries.length < 2 ? ' Load a ZIP with 2+ release folders to enable longitudinal/cross-site drift comparisons.' : ''}`,
+    note: `Compared ${summaries.length} OMOP release/database bundle(s) in OHDSI Ares mode (mean DQD pass rate ${meanPassRate}; ${driftRows.length} shared concept(s) audited for cross-release prevalence drift).${suppressionNote}${summaries.length < 2 ? ' Load a ZIP with 2+ release folders to enable longitudinal/cross-site drift comparisons.' : ''}`,
   };
 }

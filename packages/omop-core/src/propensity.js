@@ -257,9 +257,9 @@ function deterministicShuffle(items, seed) {
 
 /**
  * Nearest-neighbor 1:k caliper matching on logit(PS) without replacement (Austin 2011).
- * For 1:1 matching when controls are scarcer than targets, iterates the shuffled smaller arm
- * so every matched pair achieves minimal PS distance across the full common support.
- * For 1:k (k > 1) matching, uses round-robin passes over deterministically shuffled targets.
+ * When controls are scarcer than targets, anchors on the smaller comparator arm in round-robin
+ * passes (analogous to CohortMethod allowReverseMatch) so both 1:1 and 1:k matching achieve
+ * minimal PS distance across the full common support without depleting one PS tail.
  */
 function greedyCaliperMatch(y, logitPs, { ratio = 1, caliperSd = 0.2 } = {}) {
   const n = logitPs.length;
@@ -281,72 +281,49 @@ function greedyCaliperMatch(y, logitPs, { ratio = 1, caliperSd = 0.2 } = {}) {
   let matchedControls = 0;
   let pairId = 1;
 
-  let reverseMatched = false;
-  if (ratio === 1 && controls.length < targets.length) {
-    // 1:1 symmetric matching from the smaller comparator arm (analogous to CohortMethod allowReverseMatch)
-    // eliminates PS-tail depletion on asymmetric cohorts.
-    reverseMatched = true;
-    const orderedControls = deterministicShuffle(controls, seed);
-    for (const c of orderedControls) {
-      let bestIdx = -1;
-      let bestDist = caliper + 1e-12;
-      for (let j = 0; j < targets.length; j += 1) {
-        if (targets[j].used) continue;
-        const dist = Math.abs(targets[j].lp - c.lp);
-        if (dist <= caliper && dist < bestDist) {
-          bestDist = dist;
-          bestIdx = j;
-        }
-      }
-      if (bestIdx < 0) continue;
-      targets[bestIdx].used = true;
-      matchedTargets += 1;
-      matchedControls += 1;
-      weights[targets[bestIdx].idx] = 1;
-      weights[c.idx] = 1;
-      stratum[targets[bestIdx].idx] = pairId;
-      stratum[c.idx] = pairId;
-      pairId += 1;
-    }
-    return { weights, stratum, caliper, matchedTargets, matchedControls, reverseMatched };
-  }
+  const reverseMatched = controls.length < targets.length;
+  const anchors = deterministicShuffle(reverseMatched ? controls : targets, seed);
+  const pool = reverseMatched ? targets : controls;
+  const chosenByAnchor = anchors.map(() => []);
 
-  const orderedTargets = deterministicShuffle(targets, seed);
-  const chosenByTarget = orderedTargets.map(() => []);
-
-  // Round-robin passes so every target gets its closest 1st match before any target claims 2nd..kth
+  // Round-robin passes so every anchor gets its closest 1st match before any anchor claims 2nd..kth
   for (let pass = 0; pass < ratio; pass += 1) {
-    for (let ti = 0; ti < orderedTargets.length; ti += 1) {
-      const t = orderedTargets[ti];
-      if (pass > 0 && chosenByTarget[ti].length < pass) continue;
+    for (let ai = 0; ai < anchors.length; ai += 1) {
+      const a = anchors[ai];
+      if (pass > 0 && chosenByAnchor[ai].length < pass) continue;
       let bestIdx = -1;
       let bestDist = caliper + 1e-12;
-      for (let j = 0; j < controls.length; j += 1) {
-        if (controls[j].used) continue;
-        const dist = Math.abs(controls[j].lp - t.lp);
+      for (let j = 0; j < pool.length; j += 1) {
+        if (pool[j].used) continue;
+        const dist = Math.abs(pool[j].lp - a.lp);
         if (dist <= caliper && dist < bestDist) {
           bestDist = dist;
           bestIdx = j;
         }
       }
       if (bestIdx < 0) continue;
-      controls[bestIdx].used = true;
-      chosenByTarget[ti].push(controls[bestIdx].idx);
+      pool[bestIdx].used = true;
+      chosenByAnchor[ai].push(pool[bestIdx].idx);
     }
   }
 
-  for (let ti = 0; ti < orderedTargets.length; ti += 1) {
-    const chosen = chosenByTarget[ti];
+  for (let ai = 0; ai < anchors.length; ai += 1) {
+    const chosen = chosenByAnchor[ai];
     if (!chosen.length) continue;
-    const t = orderedTargets[ti];
-    matchedTargets += 1;
-    matchedControls += chosen.length;
-    weights[t.idx] = 1;
-    stratum[t.idx] = pairId;
-    const ctrlW = 1 / chosen.length;
-    for (const cIdx of chosen) {
-      weights[cIdx] = ctrlW;
-      stratum[cIdx] = pairId;
+    const a = anchors[ai];
+    if (reverseMatched) {
+      matchedControls += 1;
+      matchedTargets += chosen.length;
+    } else {
+      matchedTargets += 1;
+      matchedControls += chosen.length;
+    }
+    weights[a.idx] = 1;
+    stratum[a.idx] = pairId;
+    const matchedW = 1 / chosen.length;
+    for (const mIdx of chosen) {
+      weights[mIdx] = matchedW;
+      stratum[mIdx] = pairId;
     }
     pairId += 1;
   }
@@ -521,7 +498,9 @@ export function runPropensityBalance(bundle, params = {}) {
     matchStratum = res.stratum;
     caliperUsed = Number(res.caliper.toFixed(4));
     reverseMatched = Boolean(res.reverseMatched);
-    methodLabel = `1:${ratio} Caliper Match`;
+    methodLabel = reverseMatched
+      ? (ratio > 1 ? `Reverse ${ratio}:1 Caliper Match (ATC)` : '1:1 Caliper Match (ATC)')
+      : `1:${ratio} Caliper Match`;
   } else if (method === 'iptw_att') {
     methodLabel = 'IPTW (ATT)';
     for (let i = 0; i < n; i += 1) {
@@ -697,6 +676,6 @@ export function runPropensityBalance(bundle, params = {}) {
           items: loveItems,
         }
       : null,
-    note: `Fitted L2 logistic PS model across ${activeCovs.length} covariates (${converged ? 'converged' : 'max iterations reached'}; AUC ${armsSuppressed ? '—' : auc}, equipoise ${armsSuppressed ? '—' : `${equipoisePct}%`}).${reverseMatched ? ' Because the comparator arm is smaller than the target arm, 1:1 caliper matching anchored on the smaller comparator arm (CohortMethod allowReverseMatch style; common-support ATC estimand).' : ''} Send the adjusted CSV to Survival Analysis or Logistic Regression via Open in another webapp.`,
+    note: `Fitted L2 logistic PS model across ${activeCovs.length} covariates (${converged ? 'converged' : 'max iterations reached'}; AUC ${armsSuppressed ? '—' : auc}, equipoise ${armsSuppressed ? '—' : `${equipoisePct}%`}).${reverseMatched ? ` Because the comparator arm is smaller than the target arm, ${methodLabel} anchored on the smaller comparator arm (CohortMethod allowReverseMatch style; common-support ATC estimand).` : ''} Send the adjusted CSV to Survival Analysis or Logistic Regression via Open in another webapp.`,
   };
 }

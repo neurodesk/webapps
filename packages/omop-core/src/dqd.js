@@ -497,6 +497,17 @@ export function evaluateOmopDqd(bundle, { unmappedThresholdPct = 5, minCellCount
     return [cat, subset.length, pass, fail, err, na, evals ? formatPercent(pass, evals) : '—'];
   }).filter(Boolean);
 
+  const STATUS_PRIORITY = {
+    ERROR: 0,
+    FAIL: 1,
+    WARN: 2,
+    PASS: 3,
+    NOT_APPLICABLE: 4,
+  };
+  const sortedChecks = [...exportedChecks].sort(
+    (a, b) => (STATUS_PRIORITY[a.status] ?? 9) - (STATUS_PRIORITY[b.status] ?? 9),
+  );
+
   const headers = [
     'check_id',
     'category',
@@ -509,7 +520,7 @@ export function evaluateOmopDqd(bundle, { unmappedThresholdPct = 5, minCellCount
     'threshold_pct',
     'description',
   ];
-  const rows = exportedChecks.map(c => [
+  const allRows = sortedChecks.map(c => [
     c.checkId,
     c.category,
     c.subcategory,
@@ -532,17 +543,17 @@ export function evaluateOmopDqd(bundle, { unmappedThresholdPct = 5, minCellCount
 
   return {
     headers,
-    rows,
-    count: rows.length,
-    csv: toCsv(headers, rows, { spreadsheetSafe: true }),
-    transferCsv: toCsv(headers, rows, { spreadsheetSafe: false }),
+    rows: allRows.slice(0, 500),
+    count: allRows.length,
+    csv: toCsv(headers, allRows, { spreadsheetSafe: true }),
+    transferCsv: toCsv(headers, allRows, { spreadsheetSafe: false }),
     dqdJson: {
       schema: 'omop-dqd-lite-v1',
       mode,
       cdmVersion,
       minCellCount,
-      summary: { totalChecks: exportedChecks.length, passed: passedCount, failed: failedCount, errors: errorCount, notApplicable: naCount },
-      CheckResults: exportedChecks,
+      summary: { totalChecks: sortedChecks.length, passed: passedCount, failed: failedCount, errors: errorCount, notApplicable: naCount },
+      CheckResults: sortedChecks,
     },
     stats: {
       'Checks Run': exportedChecks.length,

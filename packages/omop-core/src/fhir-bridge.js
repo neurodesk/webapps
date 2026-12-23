@@ -85,14 +85,15 @@ function inferOmopVocabulary(system) {
   if (s.includes('snomed.info/sct')) return 'SNOMED';
   if (s.includes('loinc.org')) return 'LOINC';
   if (s.includes('rxnorm')) return 'RxNorm';
-  if (s.includes('icd-10-cm') || s.includes('icd10cm')) return 'ICD10CM';
-  if (s.includes('icd-10-pcs') || s.includes('icd10pcs')) return 'ICD10PCS';
+  if (s.includes('icd-10-cm') || s.includes('icd10cm') || s.includes('diagnosis-icd10')) return 'ICD10CM';
+  if (s.includes('icd-10-pcs') || s.includes('icd10pcs') || s.includes('procedure-icd10')) return 'ICD10PCS';
   if (s.includes('icd-10') || s.includes('icd10')) return 'ICD10';
-  if (s.includes('icd-9-cm') || s.includes('icd9cm')) return 'ICD9CM';
+  if (s.includes('icd-9-cm') || s.includes('icd9cm') || s.includes('diagnosis-icd9')) return 'ICD9CM';
+  if (s.includes('icd-9-proc') || s.includes('icd9proc') || s.includes('procedure-icd9')) return 'ICD9Proc';
   if (s.includes('ama-assn.org/go/cpt') || s.endsWith('/cpt')) return 'CPT4';
   if (s.includes('/cvx')) return 'CVX';
-  if (s.includes('/ndc')) return 'NDC';
-  if (s.includes('whocc.no/atc')) return 'ATC';
+  if (s.includes('/ndc') || s.endsWith('-ndc')) return 'NDC';
+  if (s.includes('whocc.no/atc') || s.endsWith('/atc')) return 'ATC';
   if (s.includes('hcpcs')) return 'HCPCS';
   return '';
 }
@@ -277,9 +278,11 @@ export function runFhirToOmopBridge(bundle, params = {}) {
     throw new Error('Load a FHIR R4 Bundle JSON, NDJSON file, or ZIP archive of FHIR R4 resources.');
   }
 
-  // Optional vocabulary lookup if user also provided an Athena concept.csv alongside FHIR files.
-  // Keyed by vocabulary_id + concept_code (with domain check) to prevent cross-vocabulary collisions.
+  // Optional vocabulary lookup if user also provided Athena concept.csv (+ optional concept_relationship.csv).
+  // Indexes BOTH standard and non-standard concepts by vocabulary_id + concept_code and resolves
+  // non-standard codes (ICD-10-CM, ICD-9-CM, NDC, ATC, etc.) via active 'Maps to' relationships.
   const vocabCodeMap = new Map();
+  const conceptById = new Map();
   if (bundle.tables?.concept?.rows?.length) {
     const cols = bundle.tables.concept.columns;
     const idI = cols.indexOf('concept_id');
@@ -287,22 +290,51 @@ export function runFhirToOmopBridge(bundle, params = {}) {
     const vocabI = cols.indexOf('vocabulary_id');
     const domI = cols.indexOf('domain_id');
     const stdI = cols.indexOf('standard_concept');
+    const invI = cols.indexOf('invalid_reason');
     if (idI >= 0 && codeI >= 0 && vocabI >= 0) {
       for (const r of bundle.tables.concept.rows) {
-        if (stdI >= 0 && r[stdI] !== 'S') continue;
+        const cid = Number(r[idI]);
+        if (!Number.isFinite(cid) || cid <= 0) continue;
         const code = String(r[codeI] ?? '').trim();
         const vocab = String(r[vocabI] ?? '').trim().toUpperCase();
         const domain = domI >= 0 ? String(r[domI] ?? '').trim() : '';
-        const cid = Number(r[idI]);
-        if (code && vocab && Number.isFinite(cid) && cid > 0) {
+        const standard = stdI >= 0 ? String(r[stdI] ?? '').trim().toUpperCase() : 'S';
+        const invalid = invI >= 0 ? String(r[invI] ?? '').trim() : '';
+        const rec = { cid, domain, standard, invalid };
+        conceptById.set(cid, rec);
+        if (code && vocab) {
           const key = `${vocab}\t${code}`;
           let list = vocabCodeMap.get(key);
           if (!list) {
             list = [];
             vocabCodeMap.set(key, list);
           }
-          list.push({ cid, domain });
+          list.push(rec);
         }
+      }
+    }
+  }
+
+  const mapsToMap = new Map();
+  if (bundle.tables?.concept_relationship?.rows?.length) {
+    const cols = bundle.tables.concept_relationship.columns;
+    const c1I = cols.indexOf('concept_id_1');
+    const c2I = cols.indexOf('concept_id_2');
+    const relI = cols.indexOf('relationship_id');
+    const invI = cols.indexOf('invalid_reason');
+    if (c1I >= 0 && c2I >= 0 && relI >= 0) {
+      for (const r of bundle.tables.concept_relationship.rows) {
+        if (invI >= 0 && String(r[invI] ?? '').trim()) continue;
+        if (String(r[relI] ?? '').trim().toLowerCase() !== 'maps to') continue;
+        const c1 = Number(r[c1I]);
+        const c2 = Number(r[c2I]);
+        if (!Number.isFinite(c1) || !Number.isFinite(c2) || c1 <= 0 || c2 <= 0) continue;
+        let targets = mapsToMap.get(c1);
+        if (!targets) {
+          targets = [];
+          mapsToMap.set(c1, targets);
+        }
+        targets.push(c2);
       }
     }
   }
@@ -384,20 +416,45 @@ export function runFhirToOmopBridge(bundle, params = {}) {
     entry.count += 1;
   };
 
-  const resolveStandardConcept = (coding, expectedDomain) => {
-    if (!coding.code) return 0;
+  const resolveStandardConcepts = (coding, expectedDomain) => {
+    if (!coding.code) return [];
+    const domainMatches = dom => !expectedDomain || !dom || dom.toLowerCase() === expectedDomain.toLowerCase();
     const vocab = inferOmopVocabulary(coding.system);
     if (vocab) {
       const candidates = vocabCodeMap.get(`${vocab.toUpperCase()}\t${coding.code}`);
       if (candidates?.length) {
-        const domainHit = candidates.find(c => !expectedDomain || !c.domain || c.domain.toLowerCase() === expectedDomain.toLowerCase());
-        if (domainHit) return domainHit.cid;
+        // 1. Prefer direct active standard concept(s) matching expected domain
+        const directHits = new Set();
+        for (const cand of candidates) {
+          if (cand.standard === 'S' && !cand.invalid && domainMatches(cand.domain)) {
+            directHits.add(cand.cid);
+          }
+        }
+        if (directHits.size > 0) {
+          return [...directHits].sort((a, b) => a - b);
+        }
+        // 2. Follow active 'Maps to' relationships from non-standard/deprecated source concepts to ALL distinct
+        //    domain-matched standard targets (OHDSI 1-to-many standard mapping semantics, deterministically sorted).
+        const mappedHits = new Set();
+        for (const cand of candidates) {
+          const targetIds = mapsToMap.get(cand.cid);
+          if (!targetIds?.length) continue;
+          for (const targetId of targetIds) {
+            const target = conceptById.get(targetId);
+            if (target && target.standard === 'S' && !target.invalid && domainMatches(target.domain)) {
+              mappedHits.add(target.cid);
+            }
+          }
+        }
+        if (mappedHits.size > 0) {
+          return [...mappedHits].sort((a, b) => a - b);
+        }
       }
       if (vocab === 'LOINC' && (expectedDomain === 'Measurement' || expectedDomain === 'Observation') && COMMON_LOINC_MAP.has(coding.code)) {
-        return COMMON_LOINC_MAP.get(coding.code);
+        return [COMMON_LOINC_MAP.get(coding.code)];
       }
     }
-    return 0;
+    return [];
   };
 
   // Pass 1: Patients (register fullUrl + Patient/id + urn:uuid:id + id)
@@ -509,8 +566,8 @@ export function runFhirToOmopBridge(bundle, params = {}) {
       const vid = resolveRefFromMap(res.encounter, encounterIdMap) ?? '';
       const encDate = resolveRefFromMap(res.encounter, encounterDateMap) ?? '';
       const coding = extractPrimaryCoding(res.code);
-      const cid = resolveStandardConcept(coding, 'Condition');
-      if (cid > 0) st.mappedStandard += 1;
+      const cids = resolveStandardConcepts(coding, 'Condition');
+      if (cids.length > 0) st.mappedStandard += 1;
       else trackUnmapped('Condition', coding);
 
       const startDate = extractDate(res.onsetDateTime)
@@ -522,21 +579,24 @@ export function runFhirToOmopBridge(bundle, params = {}) {
       recordPersonDate(pid, startDate);
       recordPersonDate(pid, endDate);
 
-      condRows.push([
-        condRows.length + 1,
-        pid,
-        cid,
-        startDate,
-        res.onsetDateTime ?? res.recordedDate ?? '',
-        endDate,
-        res.abatementDateTime ?? '',
-        32817,
-        0, '', '', vid, '',
-        includeSourceValues ? coding.code : '',
-        0,
-        '',
-      ]);
-      st.outputRows += 1;
+      const targetCids = cids.length > 0 ? cids : [0];
+      for (const cid of targetCids) {
+        condRows.push([
+          condRows.length + 1,
+          pid,
+          cid,
+          startDate,
+          res.onsetDateTime ?? res.recordedDate ?? '',
+          endDate,
+          res.abatementDateTime ?? '',
+          32817,
+          0, '', '', vid, '',
+          includeSourceValues ? coding.code : '',
+          0,
+          '',
+        ]);
+        st.outputRows += 1;
+      }
     } else if (rType === 'MedicationRequest' || rType === 'MedicationStatement') {
       const st = trackStat(rType, 'drug_exposure', false);
       const pid = getOrCreatePersonId(res.subject);
@@ -551,8 +611,8 @@ export function runFhirToOmopBridge(bundle, params = {}) {
           display: String(res.medicationReference.display ?? ''),
         };
       }
-      const cid = resolveStandardConcept(coding, 'Drug');
-      if (cid > 0) st.mappedStandard += 1;
+      const cids = resolveStandardConcepts(coding, 'Drug');
+      if (cids.length > 0) st.mappedStandard += 1;
       else trackUnmapped('Drug', coding);
 
       const startDate = extractDate(res.authoredOn)
@@ -571,32 +631,35 @@ export function runFhirToOmopBridge(bundle, params = {}) {
       const qty = Number(res.dispenseRequest?.quantity?.value);
       // 32838 = EHR prescription (MedicationRequest); 32817 = EHR (MedicationStatement)
       const drugTypeCid = rType === 'MedicationRequest' ? 32838 : 32817;
-      drugRows.push([
-        drugRows.length + 1,
-        pid,
-        cid,
-        startDate,
-        res.authoredOn ?? res.effectiveDateTime ?? '',
-        endDate,
-        res.dispenseRequest?.validityPeriod?.end ?? '',
-        '',
-        drugTypeCid,
-        '', '',
-        Number.isFinite(qty) ? qty : '',
-        Number.isFinite(daysSupply) ? Math.round(daysSupply) : '',
-        '', 0, '', '', vid, '',
-        includeSourceValues && coding.code !== '[unresolved_medication_ref]' ? coding.code : '',
-        0, '', '',
-      ]);
-      st.outputRows += 1;
+      const targetCids = cids.length > 0 ? cids : [0];
+      for (const cid of targetCids) {
+        drugRows.push([
+          drugRows.length + 1,
+          pid,
+          cid,
+          startDate,
+          res.authoredOn ?? res.effectiveDateTime ?? '',
+          endDate,
+          res.dispenseRequest?.validityPeriod?.end ?? '',
+          '',
+          drugTypeCid,
+          '', '',
+          Number.isFinite(qty) ? qty : '',
+          Number.isFinite(daysSupply) ? Math.round(daysSupply) : '',
+          '', 0, '', '', vid, '',
+          includeSourceValues && coding.code !== '[unresolved_medication_ref]' ? coding.code : '',
+          0, '', '',
+        ]);
+        st.outputRows += 1;
+      }
     } else if (rType === 'Procedure') {
       const st = trackStat('Procedure', 'procedure_occurrence', false);
       const pid = getOrCreatePersonId(res.subject);
       const vid = resolveRefFromMap(res.encounter, encounterIdMap) ?? '';
       const encDate = resolveRefFromMap(res.encounter, encounterDateMap) ?? '';
       const coding = extractPrimaryCoding(res.code);
-      const cid = resolveStandardConcept(coding, 'Procedure');
-      if (cid > 0) st.mappedStandard += 1;
+      const cids = resolveStandardConcepts(coding, 'Procedure');
+      if (cids.length > 0) st.mappedStandard += 1;
       else trackUnmapped('Procedure', coding);
 
       const startDate = extractDate(res.performedDateTime)
@@ -607,20 +670,23 @@ export function runFhirToOmopBridge(bundle, params = {}) {
       recordPersonDate(pid, startDate);
       recordPersonDate(pid, endDate);
 
-      procRows.push([
-        procRows.length + 1,
-        pid,
-        cid,
-        startDate,
-        res.performedDateTime ?? res.performedPeriod?.start ?? '',
-        endDate,
-        res.performedPeriod?.end ?? '',
-        32817,
-        0, '', '', vid, '',
-        includeSourceValues ? coding.code : '',
-        0, '',
-      ]);
-      st.outputRows += 1;
+      const targetCids = cids.length > 0 ? cids : [0];
+      for (const cid of targetCids) {
+        procRows.push([
+          procRows.length + 1,
+          pid,
+          cid,
+          startDate,
+          res.performedDateTime ?? res.performedPeriod?.start ?? '',
+          endDate,
+          res.performedPeriod?.end ?? '',
+          32817,
+          0, '', '', vid, '',
+          includeSourceValues ? coding.code : '',
+          0, '',
+        ]);
+        st.outputRows += 1;
+      }
     } else if (rType === 'Observation') {
       const st = trackStat('Observation', 'measurement / observation', false);
       const pid = getOrCreatePersonId(res.subject);
@@ -636,36 +702,39 @@ export function runFhirToOmopBridge(bundle, params = {}) {
       const components = Array.isArray(res.component) && res.component.length ? res.component : null;
       let anyMapped = false;
       const emitMeasurement = (coding, valQty, refRange) => {
-        const cid = resolveStandardConcept(coding, 'Measurement');
-        if (cid > 0) anyMapped = true;
+        const cids = resolveStandardConcepts(coding, 'Measurement');
+        if (cids.length > 0) anyMapped = true;
         else trackUnmapped('Measurement', coding);
         const unitRaw = String(valQty?.code ?? valQty?.unit ?? '').trim();
         const unitCid = FHIR_UCUM_UNIT_MAP.get(unitRaw.toLowerCase()) ?? 0;
         const low = Number(refRange?.[0]?.low?.value);
         const high = Number(refRange?.[0]?.high?.value);
-        measRows.push([
-          measRows.length + 1,
-          pid,
-          cid,
-          obsDate,
-          res.effectiveDateTime ?? '',
-          '',
-          32817,
-          0,
-          Number(valQty.value),
-          0,
-          unitCid,
-          Number.isFinite(low) ? low : '',
-          Number.isFinite(high) ? high : '',
-          '', vid, '',
-          includeSourceValues ? coding.code : '',
-          0,
-          includeSourceValues ? unitRaw : '',
-          0,
-          '',
-          '', '',
-        ]);
-        st.outputRows += 1;
+        const targetCids = cids.length > 0 ? cids : [0];
+        for (const cid of targetCids) {
+          measRows.push([
+            measRows.length + 1,
+            pid,
+            cid,
+            obsDate,
+            res.effectiveDateTime ?? '',
+            '',
+            32817,
+            0,
+            Number(valQty.value),
+            0,
+            unitCid,
+            Number.isFinite(low) ? low : '',
+            Number.isFinite(high) ? high : '',
+            '', vid, '',
+            includeSourceValues ? coding.code : '',
+            0,
+            includeSourceValues ? unitRaw : '',
+            0,
+            '',
+            '', '',
+          ]);
+          st.outputRows += 1;
+        }
       };
 
       if (components) {
@@ -678,24 +747,27 @@ export function runFhirToOmopBridge(bundle, params = {}) {
         emitMeasurement(extractPrimaryCoding(res.code), res.valueQuantity, res.referenceRange);
       } else {
         const coding = extractPrimaryCoding(res.code);
-        const cid = resolveStandardConcept(coding, 'Observation');
-        if (cid > 0) anyMapped = true;
+        const cids = resolveStandardConcepts(coding, 'Observation');
+        if (cids.length > 0) anyMapped = true;
         else trackUnmapped('Observation', coding);
         const valStr = res.valueString ?? res.valueCodeableConcept?.text ?? res.valueCodeableConcept?.coding?.[0]?.display ?? '';
-        obsRows.push([
-          obsRows.length + 1,
-          pid,
-          cid,
-          obsDate,
-          res.effectiveDateTime ?? '',
-          32817,
-          '',
-          includeSourceValues ? String(valStr).slice(0, 60) : '',
-          0, 0, 0, '', vid, '',
-          includeSourceValues ? coding.code : '',
-          0, '', '', '', '', '',
-        ]);
-        st.outputRows += 1;
+        const targetCids = cids.length > 0 ? cids : [0];
+        for (const cid of targetCids) {
+          obsRows.push([
+            obsRows.length + 1,
+            pid,
+            cid,
+            obsDate,
+            res.effectiveDateTime ?? '',
+            32817,
+            '',
+            includeSourceValues ? String(valStr).slice(0, 60) : '',
+            0, 0, 0, '', vid, '',
+            includeSourceValues ? coding.code : '',
+            0, '', '', '', '', '',
+          ]);
+          st.outputRows += 1;
+        }
       }
       if (anyMapped) st.mappedStandard += 1;
     } else if (rType && rType !== 'Patient' && rType !== 'Encounter' && rType !== 'Medication') {
@@ -789,9 +861,54 @@ export function runFhirToOmopBridge(bundle, params = {}) {
 
   const omopZipBytes = zipSync(omopFiles, { level: 6 });
 
-  // Build aggregate coverage audit table with coupled complementary small-cell suppression
+  // Build aggregate coverage audit table with coupled complementary small-cell suppression.
+  // Guard BOTH 1-to-many expansion AND row loss (`|outputRows - inputCount| > 0`) whenever the delta is
+  // small (< minCellCount) or mapping coverage is suppressed, so `omop_rows_emitted - fhir_resources`
+  // never leaks a suppressed mapped/dropped resource count.
+  const domainsForResourceType = rType => {
+    if (rType === 'Condition') return ['Condition'];
+    if (rType === 'MedicationRequest' || rType === 'MedicationStatement') return ['Drug'];
+    if (rType === 'Procedure') return ['Procedure'];
+    if (rType === 'Observation') return ['Measurement', 'Observation'];
+    return [];
+  };
+
+  // Precompute per-domain unmapped worklist partitions on the FULL unmappedList BEFORE truncating to 500
+  // rows so omitted small-count tail codes (e.g. 500 codes of count 5 + 1 singleton at index 500) still
+  // pull a visible companion inside the domain rather than leaking via `domain_total - visible_sum = 1`!
+  const unmappedList = [...unmappedCodes.values()].sort((a, b) => b.count - a.count);
+  const unmappedByDomainFull = new Map();
+  unmappedList.forEach((u, idx) => {
+    if (!unmappedByDomainFull.has(u.domain)) unmappedByDomainFull.set(u.domain, []);
+    unmappedByDomainFull.get(u.domain).push(idx);
+  });
+  const domainUnmappedParts = new Map();
+  const domainUnmappedTotalUnsafe = new Set();
+  for (const [domain, idxs] of unmappedByDomainFull.entries()) {
+    const part = suppressPartition(idxs.map(i => unmappedList[i].count), minCellCount);
+    domainUnmappedParts.set(domain, part);
+    if (part.suppressTotal) domainUnmappedTotalUnsafe.add(domain);
+  }
+
   const statList = [...resourceStats.values()].sort((a, b) => b.inputCount - a.inputCount);
-  let inPart = suppressPartition(statList.map(s => s.inputCount), minCellCount);
+  const rowMapSup = statList.map(st => (
+    isSuppressedCount(st.mappedStandard, minCellCount)
+    || isSuppressedCount(st.inputCount - st.mappedStandard, minCellCount)
+    || domainsForResourceType(st.rType).some(d => domainUnmappedTotalUnsafe.has(d))
+  ));
+  const forcedRowIdx = new Set();
+  statList.forEach((st, idx) => {
+    const rowDelta = Math.abs(st.outputRows - st.inputCount);
+    const hasUnsafeZeroMappedWorklist = st.mappedStandard === 0
+      && domainsForResourceType(st.rType).some(d => domainUnmappedTotalUnsafe.has(d));
+    if (
+      (rowDelta > 0 && (isSuppressedCount(rowDelta, minCellCount) || rowMapSup[idx]))
+      || hasUnsafeZeroMappedWorklist
+    ) {
+      forcedRowIdx.add(idx);
+    }
+  });
+  let inPart = suppressPartition(statList.map(s => s.inputCount), minCellCount, forcedRowIdx);
   let outPart = suppressPartition(statList.map(s => s.outputRows), minCellCount, inPart.supIdx);
   if (outPart.supIdx.size > inPart.supIdx.size) {
     inPart = suppressPartition(statList.map(s => s.inputCount), minCellCount, outPart.supIdx);
@@ -802,7 +919,7 @@ export function runFhirToOmopBridge(bundle, params = {}) {
   const headers = ['fhir_resource_type', 'omop_cdm_table', 'fhir_resources', 'omop_rows_emitted', 'standard_mapped_pct'];
   const rows = statList.map((st, idx) => {
     const sup = supIdx.has(idx);
-    const mapSup = sup || isSuppressedCount(st.mappedStandard, minCellCount) || isSuppressedCount(st.inputCount - st.mappedStandard, minCellCount);
+    const mapSup = sup || rowMapSup[idx];
     const pct = st.inputCount > 0 ? `${((st.mappedStandard / st.inputCount) * 100).toFixed(1)}%` : '0.0%';
     return [
       st.rType,
@@ -813,39 +930,49 @@ export function runFhirToOmopBridge(bundle, params = {}) {
     ];
   });
 
-  // Suppress unmapped worklist entries for any domain whose resource row is hidden, preventing
-  // lower-bound subtraction from FHIR Resources (e.g. 7 unmapped Procedures + 1 skipped Immunization).
+  // Suppress unmapped worklist entries for any domain whose resource row OR mapping coverage is suppressed,
+  // AND enforce full-list per-domain complementary suppression before slicing the CSV export to 500 rows!
   const suppressedDomains = new Set();
   statList.forEach((st, idx) => {
-    if (!supIdx.has(idx)) return;
-    if (st.rType === 'Condition') suppressedDomains.add('Condition');
-    else if (st.rType === 'MedicationRequest' || st.rType === 'MedicationStatement') suppressedDomains.add('Drug');
-    else if (st.rType === 'Procedure') suppressedDomains.add('Procedure');
-    else if (st.rType === 'Observation') {
-      suppressedDomains.add('Measurement');
-      suppressedDomains.add('Observation');
-    }
+    if (!supIdx.has(idx) && !rowMapSup[idx]) return;
+    for (const d of domainsForResourceType(st.rType)) suppressedDomains.add(d);
   });
 
-  // Unmapped FHIR code worklist CSV (spreadsheet-safe, honoring includeSourceValues & complementary suppression)
-  const unmappedList = [...unmappedCodes.values()].sort((a, b) => b.count - a.count);
-  const unmappedSlice = unmappedList.slice(0, 500);
-  const forcedUnmappedIdx = new Set();
-  unmappedSlice.forEach((u, idx) => {
-    if (suppressedDomains.has(u.domain)) forcedUnmappedIdx.add(idx);
+  const unmappedSupSet = new Set();
+  for (const [domain, idxs] of unmappedByDomainFull.entries()) {
+    if (suppressedDomains.has(domain)) {
+      for (const i of idxs) unmappedSupSet.add(i);
+      continue;
+    }
+    const part = domainUnmappedParts.get(domain);
+    for (const localIdx of part.supIdx) unmappedSupSet.add(idxs[localIdx]);
+  }
+  // Place visible entries first (descending frequency) and suppressed entries AFTER them sorted
+  // lexicographically by (domain, system, code) — completely independent of frequency — so
+  // frequency-dependent row positioning can never establish a lower bound on a suppressed row!
+  const visibleUnmapped = [];
+  const hiddenUnmapped = [];
+  unmappedList.forEach((u, idx) => {
+    if (unmappedSupSet.has(idx)) hiddenUnmapped.push(u);
+    else visibleUnmapped.push(u);
   });
-  const unmappedPart = suppressPartition(unmappedSlice.map(u => u.count), minCellCount, forcedUnmappedIdx);
+  hiddenUnmapped.sort((a, b) => (
+    a.domain.localeCompare(b.domain)
+    || a.system.localeCompare(b.system)
+    || a.code.localeCompare(b.code)
+  ));
+  const orderedUnmapped = [
+    ...visibleUnmapped.map(u => ({ u, rare: false })),
+    ...hiddenUnmapped.map(u => ({ u, rare: true })),
+  ].slice(0, 500);
   const unmappedHeaders = ['domain', 'code_system', 'source_code', 'display_name', 'frequency'];
-  const unmappedRows = unmappedSlice.map((u, idx) => {
-    const rare = unmappedPart.supIdx.has(idx);
-    return [
-      u.domain,
-      u.system,
-      rare ? '[suppressed]' : u.code,
-      rare ? '[suppressed]' : u.display,
-      rare ? '[suppressed]' : String(u.count),
-    ];
-  });
+  const unmappedRows = orderedUnmapped.map(({ u, rare }) => [
+    u.domain,
+    u.system,
+    rare ? '[suppressed]' : u.code,
+    rare ? '[suppressed]' : u.display,
+    rare ? '[suppressed]' : String(u.count),
+  ]);
 
   const totalResources = statList.reduce((s, x) => s + x.inputCount, 0);
   const totalOmopRows = personRows.length + obsPeriodRows.length + visitRows.length + condRows.length
@@ -872,6 +999,9 @@ export function runFhirToOmopBridge(bundle, params = {}) {
     .filter(({ idx, st }) => !supIdx.has(idx) && st.outputRows > 0)
     .map(({ st }) => ({ label: `${st.rType} → ${st.omopTable}`, value: st.outputRows }));
 
+  const distinctUnmappedSystems = new Set(unmappedList.map(u => u.system)).size;
+  const unmappedKpiValue = includeSourceValues ? unmappedList.length : distinctUnmappedSystems;
+
   return {
     headers,
     rows,
@@ -885,7 +1015,7 @@ export function runFhirToOmopBridge(bundle, params = {}) {
       'OMOP Persons': displayPersons,
       'OMOP Rows Emitted': displayTotalOmop,
       'OMOP Tables Built': Object.keys(omopFiles).length,
-      'Unmapped Distinct Codes': unmappedList.length,
+      [includeSourceValues ? 'Unmapped Distinct Codes' : 'Unmapped Code Systems']: unmappedKpiValue,
       'Target CDM': 'v5.4 (756265)',
     },
     details: {
@@ -893,7 +1023,7 @@ export function runFhirToOmopBridge(bundle, params = {}) {
       persons: displayPersons,
       totalOmopRows: displayTotalOmop,
       tablesEmitted: Object.keys(omopFiles).length,
-      unmappedCodeCount: unmappedList.length,
+      unmappedCodeCount: unmappedKpiValue,
       minCellCount,
     },
     plot: chartItems.length

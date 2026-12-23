@@ -40,7 +40,161 @@ const NON_SURNAME_WORDS = new Set([
   'bengal', 'blood', 'bonnet', 'flint', 'knife', 'murmur', 'noted', 'position', 'reflex', 'sign', 'stain', 'titer',
 ]);
 
-const CLINICAL_EPONYM_FOLLOWERS = /^\s+(?:murmur|syndrome|stain|position|sign|test|score|scale|index|disease|phenomenon|triad|criteria|classification|reflex|maneuver|titer|assay)\b/i;
+// Recognized medical eponym pairs (lowercase "first last") that must never be redacted as person names,
+// even when followed by clinical terms (murmur, syndrome, stain, position, test, sign, score, scale, index).
+const CLINICAL_EPONYM_PAIRS = new Set([
+  'austin flint', 'charles bonnet', 'rose bengal', 'jack knife', 'frank blood',
+  'thomas test', 'allen test', 'weber test', 'rinne test', 'bell palsy', 'parkinson disease',
+  'alzheimer disease', 'crohn disease', 'hodgkin lymphoma', 'addison disease', 'graves disease',
+  'cushing syndrome', 'marfan syndrome', 'raynaud phenomenon', 'guillain barre', 'charcot marie',
+  'mallory weiss', 'zollinger ellison', 'wernicke korsakoff', 'salter harris', 'osgood schlatter',
+  'legg calve', 'goodpasture syndrome', 'barthel index', 'apgar score', 'glasgow coma',
+  'beck depression', 'hamilton depression', 'katz index', 'lawton scale', 'braden scale',
+  'morse fall', 'wells score', 'wells criteria', 'ranson criteria', 'bishop score', 'grace score',
+  'child pugh', 'meld score', 'sofa score', 'apache score', 'timi score', 'framingham score',
+  'fowler position', 'sims position', 'trendelenburg position', 'lithotomy position',
+  'williams syndrome', 'turner syndrome', 'edwards syndrome', 'patau syndrome', 'angelman syndrome',
+  'prader willi', 'ehlers danlos', 'sjogren syndrome', 'kawasaki disease', 'alport syndrome',
+  'fanconi syndrome', 'bartter syndrome', 'gitelman syndrome', 'liddle syndrome', 'conn syndrome',
+  'hashimoto thyroiditis', 'sheehan syndrome', 'boerhaave syndrome', 'hirschsprung disease',
+  'whipple procedure', 'gilbert syndrome', 'dubin johnson', 'budd chiari', 'reye syndrome',
+  'horner syndrome', 'wallenberg syndrome', 'pancoast tumor', 'meigs syndrome', 'asherman syndrome',
+  'peyronie disease', 'dupuytren contracture', 'morton neuroma', 'smith fracture', 'jones fracture',
+  'colles fracture', 'barton fracture', 'bennett fracture', 'hill sachs', 'henoch schonlein',
+  'churg strauss', 'takayasu arteritis', 'menetrier disease', 'zenker diverticulum', 'meckel diverticulum',
+]);
+
+// Medical acronyms that must not be treated as ALL-CAPS surnames when adjacent to an ALL-CAPS given name
+const CLINICAL_ALLCAPS_WORDS = new Set([
+  'CT', 'MRI', 'MRA', 'MRV', 'EKG', 'ECG', 'EEG', 'EMG', 'ICU', 'NICU', 'PICU', 'MICU', 'SICU', 'CCU', 'ED', 'ER', 'OR',
+  'WBC', 'RBC', 'HGB', 'HCT', 'PLT', 'MCV', 'MCH', 'MCHC', 'RDW', 'BUN', 'CR', 'INR', 'PT', 'PTT', 'APTT', 'ESR', 'CRP',
+  'ALT', 'AST', 'ALP', 'GGT', 'LDH', 'CK', 'BNP', 'TSH', 'PSA', 'ANA', 'PCR', 'RNA', 'DNA', 'CSF', 'ABG', 'VBG', 'UA',
+  'CBC', 'BMP', 'CMP', 'LFT', 'HIV', 'HBV', 'HCV', 'COPD', 'GERD', 'CHF', 'CAD', 'HTN', 'HLD', 'DM', 'CKD', 'ESRD', 'AKI',
+  'DVT', 'PE', 'MI', 'STEMI', 'NSTEMI', 'CVA', 'TIA', 'AFIB', 'NSR', 'VT', 'VF', 'CPR', 'AED', 'BP', 'HR', 'RR', 'SPO2',
+  'PRN', 'BID', 'TID', 'QID', 'QD', 'QHS', 'PO', 'IV', 'IM', 'SC', 'SQ', 'SL', 'PR', 'STAT', 'NKA', 'NKDA', 'DNR', 'DNI',
+  'PICC', 'PEG', 'NGT', 'ET', 'CPAP', 'BIPAP', 'OD', 'OS', 'OU', 'MD', 'DO', 'RN', 'NP', 'PA', 'DOB', 'MRN', 'SSN', 'NOTE',
+]);
+
+// Genuine EHR section headings and clinical action verbs that must NOT be treated as person names
+// even right after a label or honorific (kept separate from surname-compatible words like "Head", "Day", "May", "Flint", "See", "Blood").
+const CLINICAL_HEADING_WORDS = new Set([
+  'abdomen', 'age', 'allergies', 'allergy', 'assessment', 'bmi', 'cardiovascular', 'chest',
+  'chief', 'clinical', 'complaint', 'complaints', 'course', 'date', 'department', 'diagnosis',
+  'diagnoses', 'discharge', 'dob', 'emergency', 'eval', 'evaluation', 'exam', 'examination',
+  'extremities', 'family', 'findings', 'heent', 'height', 'history', 'hospital', 'hpi', 'imaging',
+  'impression', 'labs', 'laboratory', 'medical', 'medication', 'medications', 'meds', 'mrn',
+  'musculoskeletal', 'note', 'notes', 'objective', 'oxygen', 'past', 'physical', 'plan',
+  'pmh', 'present', 'pressure', 'problem', 'problems', 'procedure', 'procedures', 'progress',
+  'psychiatric', 'pulmonary', 'pulse', 'radiology', 'rate', 'reason', 'respiratory', 'review',
+  'ros', 'saturation', 'score', 'sex', 'social', 'status', 'subjective', 'summary', 'surgical',
+  'symptom', 'symptoms', 'temp', 'temperature', 'vitals', 'weight', 'x-ray', 'xray',
+]);
+
+// Multi-word clinical phrases where the first word can also be a surname (e.g. "Blood Pressure",
+// "Heart Rate", "Pain Scale") so contextual detection preserves clinical headings without dropping "Priya Blood" or "Priya Pain".
+const CLINICAL_HEADING_PHRASES = new Set([
+  'blood count', 'blood culture', 'blood gas', 'blood glucose', 'blood loss', 'blood pressure',
+  'blood sugar', 'blood type', 'body mass', 'chest x-ray', 'chief complaint', 'discharge summary',
+  'emergency department', 'family history', 'heart rate', 'hospital course', 'lab results',
+  'mental status', 'oxygen saturation', 'pain assessment', 'pain level', 'pain rating', 'pain scale',
+  'pain score', 'past history', 'physical exam', 'respiratory rate', 'social history', 'vital signs',
+]);
+
+// Clinical measurement/label nouns that are valid surnames in isolation ("Priya Pain", "Priya Scale", "Priya Blood"),
+// but indicate a clinical heading/metric when immediately followed by ":" or a numeric value ("Scale: 4", "Pain 4/10").
+const COLON_CLINICAL_LABEL_WORDS = new Set([
+  ...CLINICAL_HEADING_WORDS,
+  'blood', 'count', 'dose', 'grade', 'heart', 'index', 'intake', 'level', 'output', 'pain',
+  'rating', 'ratio', 'scale', 'stage', 'titer', 'vital',
+]);
+
+// Function/role words that must not be treated as a single-token surname immediately after an honorific
+// (e.g. "Mr. The", "Seen by Dr.\nPatient tolerated...") while preserving surnames like "May", "Flint", "Day", "Head", "See", "Blood", "Pain".
+const HONORIFIC_NON_NAME_WORDS = new Set([
+  'and', 'are', 'for', 'from', 'had', 'has', 'have', 'not', 'patient', 'pt', 'that', 'the',
+  'this', 'was', 'were', 'with',
+]);
+
+// Clinical, anatomical, and temporal modifiers that must not trigger single-token first-name fallback
+// before a heading/metric (e.g. "Patient: High Blood Pressure: 120/80", "Patient: Abdominal Pain Score: 4",
+// "Patient: Morning Blood Pressure: 120/80"). Never blocks 2-token person names.
+const CLINICAL_QUALIFIER_WORDS = new Set([
+  ...HONORIFIC_NON_NAME_WORDS,
+  'abdominal', 'acute', 'admission', 'afternoon', 'ambulatory', 'arm', 'arterial', 'average',
+  'back', 'baseline', 'bedside', 'bilateral', 'bone', 'brain', 'capillary', 'cardiac', 'central',
+  'cervical', 'chronic', 'complete', 'control', 'cranial', 'current', 'daily', 'diastolic',
+  'elevated', 'epigastric', 'evening', 'exercise', 'eye', 'facial', 'fasting', 'final', 'flank',
+  'followup', 'foot', 'gastric', 'general', 'hand', 'head', 'hepatic', 'high', 'hip', 'home',
+  'hourly', 'inguinal', 'initial', 'inpatient', 'intermittent', 'intestinal', 'intraoperative',
+  'intrapartum', 'joint', 'kidney', 'knee', 'latest', 'left', 'leg', 'limb', 'liver', 'low',
+  'lower', 'lumbar', 'lung', 'maximum', 'mean', 'mild', 'minimum', 'moderate', 'morning', 'muscle',
+  'muscular', 'neck', 'negative', 'nerve', 'neurologic', 'neuropathic', 'new', 'night', 'no',
+  'nocturnal', 'none', 'normal', 'ocular', 'office', 'oral', 'orthostatic', 'outpatient', 'overall',
+  'peak', 'pelvic', 'perineal', 'peripheral', 'persistent', 'pleuritic', 'positive', 'postop',
+  'postoperative', 'postprandial', 'preop', 'preoperative', 'preprandial', 'prior', 'pulmonary',
+  'random', 'recent', 'rectal', 'renal', 'repeat', 'resting', 'right', 'routine', 'sacral',
+  'seated', 'severe', 'shoulder', 'sinus', 'sitting', 'skin', 'somatic', 'spinal', 'stable',
+  'standing', 'sternal', 'stomach', 'substernal', 'supine', 'systolic', 'target', 'thoracic',
+  'throat', 'total', 'triage', 'unilateral', 'upper', 'urinary', 'usual', 'uterine', 'vaginal',
+  'vascular', 'venous', 'visceral', 'vital', 'whole', 'worst', 'wrist',
+]);
+
+// All-caps vital/lab header acronyms (plus mixed-case SpO2/Spo2) that indicate a clinical metric when followed by ":" or a non-age value.
+const CLINICAL_VITAL_ACRONYMS = new Set([
+  'BP', 'HR', 'RR', 'SPO2', 'SpO2', 'Spo2', 'BMI', 'DOB', 'MRN', 'WBC', 'RBC', 'HGB', 'HCT', 'PLT',
+  'INR', 'TSH', 'PSA', 'BUN', 'CR', 'ALT', 'AST', 'BNP', 'CRP', 'ESR', 'CK', 'LDH',
+]);
+
+// Non-name clinical nouns that appear as the 2nd token of an eponym in CLINICAL_EPONYM_PAIRS
+// (distinguishing clinical terms like "Wells Score", "Braden Scale", "Parkinson Disease" from
+// surname-compatible eponyms like "Frank Blood", "Mallory Weiss", "Charles Bonnet", "Salter Harris").
+const CLINICAL_EPONYM_SECOND_WORDS = new Set([
+  'arteritis', 'coma', 'contracture', 'criteria', 'depression', 'disease', 'diverticulum',
+  'fall', 'fracture', 'index', 'lymphoma', 'murmur', 'neuroma', 'palsy', 'phenomenon', 'position',
+  'procedure', 'scale', 'score', 'syndrome', 'test', 'thyroiditis', 'tumor',
+]);
+
+const EPONYM_SURNAME_WORDS = new Set(['bengal', 'blood', 'bonnet', 'flint', 'knife']);
+
+const EPONYM_LABEL_FOLLOWERS = /^[ \t]+(?:score|scale|index|criteria|class|classification|grade|stage|type|tear|laceration|murmur|syndrome|disease|stain|dye|solution|position|sign|phenomenon|triad|reflex|maneuver|titer|assay|fracture|lesion|deformity|defect|impaction|injury|purpura|vasculitis|nephritis|granulomatosis|encephalopathy|spasticity|rigidity|tooth|perthes)\b/i;
+
+const FRANK_BLOOD_CLINICAL_RE = /^[ \t]+(?:pressure\b|(?:(?:seen|observed|found|noted|present)[ \t]+)?(?:in|per|on|from)[ \t]+(?:the[ \t]+)?(?:stool|urine|sputum|emesis|vomitus|rectum|rectal|dre|vagina|vaginal|nose|nares|mouth|throat|wound|drain|dressing|diaper|toilet|bowl|lavage|aspirate|effusion|fluid|csf|sample|specimen)\b(?![ \t]+(?:room|clinic|center|centre|care|unit|ward|dept|department|office|suite|service|team|consult|program)\b)|(?:stool|urine|sputum|emesis|vomitus|rectum|streaking)\b)/i;
+
+const SALTER_CREDENTIAL_RE = /^(?:[ \t]*,[ \t]*|[ \t]+)(?:M\.?D\.?|D\.?O\.?|R\.?N\.?|N\.?P\.?|P\.?A\.?|Ph\.?D\.?|M\.?B\.?B\.?S\.?|M\.?B\.?Ch\.?B\.?|F\.?R\.?A\.?C\.?[SP]\.?|D\.?D\.?S\.?|D\.?M\.?D\.?|D\.?P\.?M\.?|Pharm\.?D\.?|M\.?P\.?H\.?|F\.?A\.?C\.?[SP]\.?|Jr\.?|Sr\.?)(?=\s|$|[,;.)\]!?:/-])/i;
+
+const EXPLICIT_PERSON_NAME_LABEL_RE = /\b(?:Name|Signed[ \t]+by|Dictated[ \t]+by|Attending|PCP|Provider|Clinician|Contact|Spouse|Daughter|Son|Mother|Father)\b/i;
+
+// Recognizes demographic age/sex expressions ("36-year-old", "42M", "45F", ", 52M", "34 y/o", "61 F")
+// so surnames followed by an age ("Priya Blood 36-year-old", "Wei Pain 45F") are never mistaken for metrics.
+const AGE_OR_SEX_NUM_RE = /^(?:,[ \t]*|[ \t]+)\d{1,3}(?:[ \t-]*(?:[MF]\b|y\/?o\b|y\.o\.|yo\b)|[-\s]+(?:year|yr)s?(?:[-\s]*old)?\b)/i;
+const SCORE_FRACTION_RE = /^[ \t]+\d+(?:\.\d+)?[ \t]*\/[ \t]*\d+/;
+
+const CLINICAL_VERB_OR_HEADING_STOP_WORDS = new Set([
+  ...CLINICAL_HEADING_WORDS,
+  'admitted', 'arrived', 'began', 'complains', 'denied', 'denies', 'diagnosed', 'discharged',
+  'discussed', 'endorsed', 'endorses', 'evaluated', 'examined', 'followed', 'had', 'has', 'have',
+  'is', 'no', 'none', 'normal', 'noted', 'ordered', 'please', 'prescribed', 'presented', 'presenting',
+  'presents', 'received', 'recommended', 'referred', 'reported', 'reports', 'reviewed', 'scheduled',
+  'seen', 'signed', 'stable', 'started', 'stated', 'states', 'underwent', 'was', 'were',
+]);
+
+// Clinical verbs, headings, and prose starters that must NOT be consumed as optional 3rd+ trailing name tokens
+// when capitalized after a person's full name (e.g. "John Smith Denies chest pain").
+// Surname-homographs like "Pain", "Blood", and "Scale" are handled contextually via CLINICAL_HEADING_PHRASES + ':'.
+const CLINICAL_TRAILING_STOP_WORDS = new Set([
+  ...NON_SURNAME_WORDS,
+  ...CLINICAL_VERB_OR_HEADING_STOP_WORDS,
+  'baseline', 'bilateral', 'cardiac', 'current', 'fever', 'follow', 'followup', 'general',
+  'head', 'heart', 'index', 'initial', 'left', 'lung', 'lungs', 'neck', 'neuro', 'neurologic',
+  'prior', 'recent', 'regular', 'renal', 'report', 'right', 'screening', 'see', 'skin',
+  'testing', 'tests', 'therapy', 'today', 'treatment', 'vital', 'yesterday',
+]);
+
+// Disjoint-branch linear-time capitalized name token (>= 2 chars; supports Title-Case, ALL-CAPS,
+// McDonald/MacArthur, O'Connor/O\u2019Connor, O\u2019Neill-Jones, Jean-Luc without catastrophic backtracking).
+const NAME_TOK_SRC = "[A-Z](?:[a-z][a-z'\\u2019-]{0,20}(?:[A-Z][a-z'\\u2019-]{1,20}){0,2}|['\\u2019](?:[A-Z][a-z'\\u2019-]{1,20}(?:[A-Z][a-z'\\u2019-]{1,20})?|[A-Z]{2,20})|[A-Z][A-Z'\\u2019-]{0,21})";
+
+const CLINICAL_EPONYM_FOLLOWERS = /^[ \t]+(?:murmur|syndrome|stain|position|sign|phenomenon|triad|criteria|classification|reflex|maneuver|titer|assay)\b/i;
 
 const MONTH_CAP = '(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?|JAN(?:UARY)?|FEB(?:RUARY)?|MAR(?:CH)?|APR(?:IL)?|MAY|JUN(?:E)?|JUL(?:Y)?|AUG(?:UST)?|SEP(?:T(?:EMBER)?)?|OCT(?:OBER)?|NOV(?:EMBER)?|DEC(?:EMBER)?)';
 
@@ -157,39 +311,312 @@ const PHI_TEXT_RULES = [
     customScrub(text) {
       let out = text;
       let count = 0;
-      // 1. Honorific + name (requires a period for all-caps DR./MR./MRS./MS./PROF. so radiology "MR Brain" / "MS Relapse" are preserved)
-      const honorificRe = /\b(?:(?:Dr|Mr|Mrs|Ms|Miss|Prof)(?:\.\s*|\s+)|(?:DR|MR|MRS|MS|PROF)\.\s*)(?:[A-Z]\.?\s+){0,2}[A-Z][A-Za-z'-]{1,24}(?:\s+(?:[A-Z]\.?\s+)?[A-Z][A-Za-z'-]{1,24})?(?=\s|$|[,;.)\]!?:])/g;
-      out = out.replace(honorificRe, () => {
-        count += 1;
-        return '[REDACTED_NAME]';
-      });
-      // 2. Context-labeled person name (supports BOTH "Last, First [M.]" and "First [M.] Last")
-      // Case-insensitive on the label, but strictly requires Title/ALL-CAPS tokens on the name so lowercase prose ("Patient: has been") is NEVER matched!
-      const labelPrefix = '(?:Patient(?:\\s+Name)?|Pt\\.?\\s+Name|Pt|Name|Signed\\s+by|Dictated\\s+by|Attending|PCP|Provider|Clinician|Contact|Spouse|Daughter|Son|Mother|Father|Emergency\\s+Contact|Discharge\\s+summary)';
-      const labelNameRe = new RegExp(
-        `(\\b${labelPrefix}\\s*[:–-]\\s*)([A-Za-z][A-Za-z'-]{1,20}(?:,\\s*[A-Za-z][A-Za-z'-]{1,20}(?:\\s+[A-Za-z]\\.?)?|(?:\\s+[A-Za-z]\\.)?\\s+[A-Za-z][A-Za-z'-]{1,20}))(?=\\s|$|[,;.)\\]!?:])`,
-        'gi',
+
+      const isClinicalAcronym = tok => tok === 'SpO2' || tok === 'Spo2' || (tok === tok.toUpperCase() && CLINICAL_ALLCAPS_WORDS.has(tok));
+      const isValidNameTok = tok => {
+        const low = tok.toLowerCase();
+        if (NON_SURNAME_WORDS.has(low)) return false;
+        if (isClinicalAcronym(tok)) return false;
+        return true;
+      };
+      const startsClinicalHeadingOrMetric = (tok, afterPos, allowBareNumber = false) => {
+        const after = out.slice(afterPos, afterPos + 32);
+        const low = tok.toLowerCase();
+        if (CLINICAL_VITAL_ACRONYMS.has(tok) && /^[ \t]*(?::|\d)/.test(after) && !AGE_OR_SEX_NUM_RE.test(after)) {
+          return true;
+        }
+        if (CLINICAL_HEADING_WORDS.has(low) && /^[ \t]*(?::|\d)/.test(after)) {
+          return true;
+        }
+        if (COLON_CLINICAL_LABEL_WORDS.has(low)) {
+          if (/^[ \t]*:/.test(after) || SCORE_FRACTION_RE.test(after)) return true;
+          if (allowBareNumber && /^[ \t]+\d/.test(after) && !AGE_OR_SEX_NUM_RE.test(after)) return true;
+        }
+        const nextWord = after.match(/^[ \t]+([A-Za-z][A-Za-z'-]{1,20})/)?.[1]?.toLowerCase() ?? '';
+        return Boolean(nextWord && CLINICAL_HEADING_PHRASES.has(`${low} ${nextWord}`));
+      };
+      // Surname position (2nd token after honorific or label): accepts surname-compatible words like
+      // "Head", "Day", "May", "Flint", "Blood", "Pain", "Scale" and ALL-CAPS surnames like "SHARMA",
+      // rejecting clinical verbs, unambiguous headings, acronyms, or tokens starting a clinical heading/metric.
+      // Bare digits (e.g. ages "45F", "36-year-old", "34 y/o") are NOT treated as metrics in surname position.
+      const isValidSurnameAfterContext = (tok, nextChar, afterPos = -1) => {
+        if (isClinicalAcronym(tok)) return false;
+        const low = tok.toLowerCase();
+        if (CLINICAL_VERB_OR_HEADING_STOP_WORDS.has(low)) return false;
+        if (nextChar === ':' && COLON_CLINICAL_LABEL_WORDS.has(low)) return false;
+        if (afterPos >= 0 && startsClinicalHeadingOrMetric(tok, afterPos, false)) return false;
+        return true;
+      };
+      const isValidTrailingTok = (tok, firstAllCaps, nextChar, afterPos = -1) => {
+        if (nextChar === ':') return false;
+        if (!isValidNameTok(tok)) return false;
+        if (CLINICAL_TRAILING_STOP_WORDS.has(tok.toLowerCase())) return false;
+        if (afterPos >= 0 && startsClinicalHeadingOrMetric(tok, afterPos, true)) return false;
+        const tokAllCaps = tok === tok.toUpperCase() && tok.length >= 2;
+        if (!firstAllCaps && tokAllCaps) return false;
+        return true;
+      };
+      const trailingNameTokRe = new RegExp(`^([ \\t]+)(?:([A-Z]\\.?)[ \\t]+)?(${NAME_TOK_SRC})(?=[ \\t]|$|[,;.)\\]!?:\\r\\n])`);
+
+      // 1. Honorific + name: allow at most ONE newline between honorific and the first name token
+      // ("Seen by Dr.\nSmith"), while keeping token-to-token gaps horizontal so headings on the next line
+      // ("Dr. Jane Smith\nAssessment: stable") are never consumed.
+      // Requires a period for all-caps DR./MR./MRS./MS./PROF. so radiology "MR Brain" / "MS Relapse" are preserved.
+      const honorificRe = new RegExp(
+        `\\b(?:(?:Dr|Mr|Mrs|Ms|Miss|Prof)(?:\\.[ \\t]*(?:\\r?\\n[ \\t]*)?|[ \\t]+)|(?:DR|MR|MRS|MS|PROF)\\.[ \\t]*(?:\\r?\\n[ \\t]*)?)(?:[A-Z]\\.?[ \\t]+){0,2}(${NAME_TOK_SRC})(?=[ \\t]|$|[,;.)\\]!?:\\r\\n])`,
+        'g',
       );
-      out = out.replace(labelNameRe, (full, prefix, namePart) => {
-        const tokens = namePart.split(/[\s,]+/).filter(Boolean);
-        if (tokens.length < 2) return full;
-        // Every captured name token must start with an uppercase ASCII letter (blocks "Patient: has been", "Provider: please review", etc.)
-        if (!tokens.every(tok => /^[A-Z]/.test(tok))) return full;
-        if (tokens.some(tok => NON_SURNAME_WORDS.has(tok.toLowerCase()))) return full;
-        count += 1;
-        return `${prefix}[REDACTED_NAME]`;
-      });
-      // 3. Common given name + optional middle initial + capitalized surname (e.g., "John Smith is...", "Jane Q. Doe")
-      // Excludes clinical eponyms and phrases (e.g. "Austin Flint murmur", "Charles Bonnet syndrome", "Frank Blood", "Rose Bengal stain", "Jack Knife position")
-      const givenSurnameRe = /\b([A-Z][a-z]{1,18})(?:\s+([A-Z]\.))?\s+([A-Z][A-Za-z'-]{1,22})(?=\s|$|[,;.)\]!?:])/g;
-      out = out.replace(givenSurnameRe, (full, first, _mid, last, offset, fullStr) => {
-        if (!COMMON_GIVEN_NAMES.has(first.toLowerCase())) return full;
-        if (NON_SURNAME_WORDS.has(last.toLowerCase())) return full;
-        const after = fullStr.slice(offset + full.length, offset + full.length + 32);
-        if (CLINICAL_EPONYM_FOLLOWERS.test(after)) return full;
-        count += 1;
-        return '[REDACTED_NAME]';
-      });
+      {
+        const chunks = [];
+        let cursor = 0;
+        let m;
+        while ((m = honorificRe.exec(out)) !== null) {
+          const offset = m.index;
+          const firstTok = m[1];
+          const nextAfterFirst = out[offset + m[0].length] ?? '';
+          // Right after an honorific, surnames like "May", "Flint", "Day", "Head", "See", "Blood", "Pain" are valid person names;
+          // reject clinical acronyms, function/role words ("Mr. The", "Dr.\nPatient tolerated"), or headings followed by ':'.
+          if (isClinicalAcronym(firstTok)) continue;
+          if (HONORIFIC_NON_NAME_WORDS.has(firstTok.toLowerCase())) continue;
+          if (nextAfterFirst === ':' && CLINICAL_HEADING_WORDS.has(firstTok.toLowerCase())) continue;
+          const firstAllCaps = firstTok === firstTok.toUpperCase() && firstTok.length >= 2;
+          let endPos = offset + m[0].length;
+          for (let extra = 0; extra < 2; extra += 1) {
+            const tail = out.slice(endPos, endPos + 40);
+            const em = trailingNameTokRe.exec(tail);
+            if (!em) break;
+            const afterExtraPos = endPos + em[0].length;
+            const nextChar = out[afterExtraPos] ?? '';
+            const ok = extra === 0
+              ? isValidSurnameAfterContext(em[3], nextChar, afterExtraPos)
+              : isValidTrailingTok(em[3], firstAllCaps, nextChar, afterExtraPos);
+            if (!ok) break;
+            endPos = afterExtraPos;
+          }
+          chunks.push(out.slice(cursor, offset), '[REDACTED_NAME]');
+          cursor = endPos;
+          honorificRe.lastIndex = endPos;
+          count += 1;
+        }
+        if (chunks.length) {
+          chunks.push(out.slice(cursor));
+          out = chunks.join('');
+        }
+      }
+
+      // 2. Context-labeled person name (supports "Last,First [M.]", "Last, First [M.]", "Last , First", and "First [M.] Last [Last2]").
+      // Allows at most ONE newline between the label colon/dash and the first name token ("Patient Name:\nPriya Sharma\nDOB:"),
+      // while keeping token-to-token gaps horizontal so headings on the next line ("Patient: Jane Doe\nDiagnosis:") stay intact.
+      const labelPrefixRe = /\b(?:Patient(?:[ \t]+Name)?|Pt\.?[ \t]+Name|Pt|Name|Signed[ \t]+by|Dictated[ \t]+by|Attending|PCP|Provider|Clinician|Contact|Spouse|Daughter|Son|Mother|Father|Emergency[ \t]+Contact|Discharge[ \t]+summary)[ \t]*[:–-][ \t]*(?:\r?\n[ \t]*)?/gi;
+      const commaNameRe = new RegExp(`^(${NAME_TOK_SRC})[ \\t]*,[ \\t]*(${NAME_TOK_SRC})(?:[ \\t]+([A-Z]\\.?|${NAME_TOK_SRC}))?(?=[ \\t]|$|[,;.)\\]!?:\\r\\n])`);
+      const spaceNameRe = new RegExp(`^(${NAME_TOK_SRC})(?:[ \\t]+([A-Z]\\.?))?[ \\t]+(${NAME_TOK_SRC}|SpO2|Spo2|SPO2)(?=[ \\t]|$|[,;.)\\]!?:\\r\\n])`);
+      {
+        const chunks = [];
+        let cursor = 0;
+        let lm;
+        while ((lm = labelPrefixRe.exec(out)) !== null) {
+          const prefixEnd = lm.index + lm[0].length;
+          const tail = out.slice(prefixEnd, prefixEnd + 96);
+          let matchLen = 0;
+          const cm = commaNameRe.exec(tail);
+          if (cm) {
+            const [, tok1, tok2, tok3] = cm;
+            const end2 = cm[0].indexOf(tok2, tok1.length) + tok2.length;
+            const after2Pos = prefixEnd + end2;
+            const nextAfter2 = out[after2Pos] ?? '';
+            const pairLow = `${tok1.toLowerCase()} ${tok2.toLowerCase()}`;
+            const isHeadingColon = nextAfter2 === ':' && (CLINICAL_HEADING_WORDS.has(tok1.toLowerCase()) || CLINICAL_HEADING_WORDS.has(tok2.toLowerCase()));
+            // In explicit "Last, First" comma format right after a person label, allow surname-homographs
+            // like "Blood, Wei", "See, Wei", and "Course, Mary", rejecting only acronyms, verbs, or heading colons.
+            if (
+              !isClinicalAcronym(tok1)
+              && !HONORIFIC_NON_NAME_WORDS.has(tok1.toLowerCase())
+              && isValidSurnameAfterContext(tok2, nextAfter2, after2Pos)
+              && !CLINICAL_HEADING_PHRASES.has(pairLow)
+              && !isHeadingColon
+            ) {
+              if (tok3) {
+                const after3Pos = prefixEnd + cm[0].length;
+                const nextAfter3 = out[after3Pos] ?? '';
+                const firstAllCaps = tok1 === tok1.toUpperCase() && tok1.length >= 2;
+                const keep3 = tok3.length <= 2
+                  ? (!isClinicalAcronym(tok3) && nextAfter3 !== ':')
+                  : isValidTrailingTok(tok3, firstAllCaps, nextAfter3, after3Pos);
+                matchLen = keep3 ? cm[0].length : end2;
+              } else {
+                matchLen = cm[0].length;
+              }
+            }
+          } else {
+            const sm = spaceNameRe.exec(tail);
+            if (sm) {
+              const [baseFull, tok1, mid, tok2] = sm;
+              const afterBasePos = prefixEnd + baseFull.length;
+              const nextAfterBase = out[afterBasePos] ?? '';
+              const afterBase = out.slice(afterBasePos, afterBasePos + 32);
+              const tok1Low = tok1.toLowerCase();
+              const tok2Low = tok2.toLowerCase();
+              const pairLow = `${tok1Low} ${tok2Low}`;
+              const isExplicitNameLabel = EXPLICIT_PERSON_NAME_LABEL_RE.test(lm[0]);
+              const hasDemographicAge = AGE_OR_SEX_NUM_RE.test(afterBase);
+              const salterRomanMatch = pairLow === 'salter harris'
+                ? afterBase.match(/^[ \t]+(?:I|II|III|IV|V)\b/)
+                : null;
+              const salterAfterRoman = salterRomanMatch ? afterBase.slice(salterRomanMatch[0].length) : '';
+              const isSalterRomanClinical = Boolean(
+                salterRomanMatch
+                && !AGE_OR_SEX_NUM_RE.test(salterAfterRoman)
+                && !SALTER_CREDENTIAL_RE.test(salterAfterRoman),
+              );
+              const isClinicalEponymPair = !mid
+                && !isExplicitNameLabel
+                && !hasDemographicAge
+                && CLINICAL_EPONYM_PAIRS.has(pairLow)
+                && (
+                  CLINICAL_EPONYM_SECOND_WORDS.has(tok2Low)
+                  || EPONYM_LABEL_FOLLOWERS.test(afterBase)
+                  || (pairLow === 'rose bengal' && /^[ \t]+test\b/i.test(afterBase))
+                  || (pairLow === 'child pugh' && /^[ \t]*(?::|[ABC](?=\s|$|[,;.)\]!?:]))/.test(afterBase))
+                  || isSalterRomanClinical
+                  || (pairLow === 'frank blood' && FRANK_BLOOD_CLINICAL_RE.test(afterBase))
+                );
+              const isQualifiedNumericMetric = !mid
+                && CLINICAL_QUALIFIER_WORDS.has(tok1Low)
+                && COLON_CLINICAL_LABEL_WORDS.has(tok2Low)
+                && /^[ \t]+\d/.test(afterBase)
+                && !hasDemographicAge;
+              if (
+                isValidSurnameAfterContext(tok1, '')
+                && !CLINICAL_HEADING_PHRASES.has(pairLow)
+                && !isClinicalEponymPair
+                && !isQualifiedNumericMetric
+              ) {
+                if (isValidSurnameAfterContext(tok2, nextAfterBase, afterBasePos)) {
+                  matchLen = baseFull.length;
+                  const firstAllCaps = tok1 === tok1.toUpperCase() && tok1.length >= 2;
+                  const restTail = out.slice(prefixEnd + matchLen, prefixEnd + matchLen + 40);
+                  const em = trailingNameTokRe.exec(restTail);
+                  if (em) {
+                    const afterExtraPos = prefixEnd + matchLen + em[0].length;
+                    const nextAfterExtra = out[afterExtraPos] ?? '';
+                    if (isValidTrailingTok(em[3], firstAllCaps, nextAfterExtra, afterExtraPos)) {
+                      matchLen += em[0].length;
+                    }
+                  }
+                } else if (
+                  !CLINICAL_QUALIFIER_WORDS.has(tok1Low)
+                  && startsClinicalHeadingOrMetric(tok2, afterBasePos, false)
+                ) {
+                  // A labelled first name (+ optional middle initial) immediately followed by a clinical
+                  // heading/metric (e.g. "Patient: Priya A. Pain Score: 4", "Patient: Priya Assessment: stable",
+                  // "Patient: Priya Blood Pressure: 120/80"): redact the name prefix alone while preserving the heading.
+                  matchLen = baseFull.slice(0, baseFull.length - tok2.length).trimEnd().length;
+                }
+              }
+            }
+          }
+          if (matchLen > 0) {
+            chunks.push(out.slice(cursor, prefixEnd), '[REDACTED_NAME]');
+            cursor = prefixEnd + matchLen;
+            labelPrefixRe.lastIndex = cursor;
+            count += 1;
+          }
+        }
+        if (chunks.length) {
+          chunks.push(out.slice(cursor));
+          out = chunks.join('');
+        }
+      }
+
+      // 3. Common given name + optional middle initial (with or without period) + surname(s) on the SAME line.
+      // Excludes recognized clinical eponym pairs in CLINICAL_EPONYM_PAIRS (never blanket-exempting common given names).
+      // Advances lastIndex by first.length on non-matches so capitalized prefixes ("Patient John Smith",
+      // "Patient JOHN O\u2019Connor", "Patient Mary Ann O\u2019Neill-Jones") never bypass redaction.
+      const givenSurnameRe = new RegExp(
+        `\\b([A-Z](?:[a-z]{1,18}|[A-Z]{1,18}))(?:[ \\t]+([A-Z]\\.?))?[ \\t]+(${NAME_TOK_SRC})(?=[ \\t]|$|[,;.)\\]!?:\\r\\n])`,
+        'g',
+      );
+      const chunks = [];
+      let cursor = 0;
+      let m;
+      while ((m = givenSurnameRe.exec(out)) !== null) {
+        const [full, first, mid, last] = m;
+        const offset = m.index;
+        const firstLow = first.toLowerCase();
+        const lastLow = last.toLowerCase();
+        const isFirstAllCaps = first === first.toUpperCase() && first.length >= 2;
+        const isLastAllCaps = last === last.toUpperCase() && last.length >= 2;
+        const after = out.slice(offset + full.length, offset + full.length + 32);
+        const pairKey = `${firstLow} ${lastLow}`;
+        const isCharcotMarieTooth = !mid
+          && pairKey === 'marie tooth'
+          && /\bCharcot[ \t-]+$/i.test(out.slice(Math.max(0, offset - 12), offset));
+        const isClinicalEponym = isCharcotMarieTooth
+          || (!mid && CLINICAL_EPONYM_PAIRS.has(pairKey) && !AGE_OR_SEX_NUM_RE.test(after))
+          || (NON_SURNAME_WORDS.has(lastLow) && CLINICAL_EPONYM_FOLLOWERS.test(after));
+        // Allow ALL-CAPS given name with ALL-CAPS surname OR mixed/apostrophe surname ("JOHN O\u2019Connor", "JOHN SMITH")
+        const caseCompatible = !isFirstAllCaps || isLastAllCaps || /^[A-Z](?:[a-z]|['\u2019][A-Z])/.test(last);
+        const periodlessMidConflict = Boolean(
+          mid
+          && !mid.endsWith('.')
+          && CLINICAL_TRAILING_STOP_WORDS.has(lastLow)
+          && !(AGE_OR_SEX_NUM_RE.test(after) && EPONYM_SURNAME_WORDS.has(lastLow)),
+        );
+        const afterFullPos = offset + full.length;
+        const nextAfterFull = out[afterFullPos] ?? '';
+        const isGivenBase = COMMON_GIVEN_NAMES.has(firstLow)
+          && !(isFirstAllCaps && CLINICAL_ALLCAPS_WORDS.has(first))
+          && caseCompatible
+          && !isClinicalEponym;
+        const isHeadingAfterGiven = isGivenBase
+          && !periodlessMidConflict
+          && (
+            (nextAfterFull === ':' && COLON_CLINICAL_LABEL_WORDS.has(lastLow))
+            || startsClinicalHeadingOrMetric(last, afterFullPos, false)
+          );
+        if (isHeadingAfterGiven) {
+          // Common given name (+ optional middle initial) immediately followed by a clinical heading/metric
+          // (e.g. "John A. Blood Pressure: 120/80", "John A. Pain Score: 4", "John Scale: 4", "John Pain 4/10"):
+          // redact the given name prefix while preserving the clinical heading/metric verbatim.
+          const prefixEndPos = offset + full.slice(0, full.length - last.length).trimEnd().length;
+          chunks.push(out.slice(cursor, offset), '[REDACTED_NAME]');
+          cursor = prefixEndPos;
+          givenSurnameRe.lastIndex = prefixEndPos;
+          count += 1;
+          continue;
+        }
+        const hasValidPass3Last = isValidNameTok(last)
+          || ((Boolean(mid) || AGE_OR_SEX_NUM_RE.test(after)) && EPONYM_SURNAME_WORDS.has(lastLow));
+        const shouldRedact = isGivenBase
+          && hasValidPass3Last
+          && !periodlessMidConflict;
+        if (shouldRedact) {
+          let endPos = afterFullPos;
+          // Consume up to 2 additional capitalized middle/compound surname tokens on the same line
+          // (e.g. "Mary Ann McDonald", "Patient Mary Ann O\u2019Neill-Jones", "John Smith Jones")
+          // without swallowing clinical verbs/headings ("John Smith Denies", "John Smith Chest X-ray").
+          for (let extra = 0; extra < 2; extra += 1) {
+            const tail = out.slice(endPos, endPos + 40);
+            const em = trailingNameTokRe.exec(tail);
+            if (!em) break;
+            const afterExtraPos = endPos + em[0].length;
+            const nextChar = out[afterExtraPos] ?? '';
+            if (!isValidTrailingTok(em[3], isFirstAllCaps, nextChar, afterExtraPos)) break;
+            endPos = afterExtraPos;
+          }
+          chunks.push(out.slice(cursor, offset), '[REDACTED_NAME]');
+          cursor = endPos;
+          givenSurnameRe.lastIndex = endPos;
+          count += 1;
+        } else {
+          // Resume immediately after the first word so overlapping pairs starting at the second word are evaluated.
+          givenSurnameRe.lastIndex = offset + first.length;
+        }
+      }
+      if (chunks.length) {
+        chunks.push(out.slice(cursor));
+        out = chunks.join('');
+      }
       return { text: out, matches: count };
     },
   },

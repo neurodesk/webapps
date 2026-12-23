@@ -117,11 +117,11 @@ function expandConceptIds(tables, seedSet, includeDescendants) {
 }
 
 const DOMAIN_SPEC = {
-  condition_occurrence: { table: 'condition_occurrence', cid: 'condition_concept_id', date: 'condition_start_date' },
-  drug_exposure: { table: 'drug_exposure', cid: 'drug_concept_id', date: 'drug_exposure_start_date' },
-  drug_era: { table: 'drug_era', cid: 'drug_concept_id', date: 'drug_era_start_date' },
-  procedure_occurrence: { table: 'procedure_occurrence', cid: 'procedure_concept_id', date: 'procedure_date' },
-  measurement: { table: 'measurement', cid: 'measurement_concept_id', date: 'measurement_date' },
+  condition_occurrence: { table: 'condition_occurrence', cid: 'condition_concept_id', date: 'condition_start_date', shortLabel: 'condition' },
+  drug_exposure: { table: 'drug_exposure', cid: 'drug_concept_id', date: 'drug_exposure_start_date', shortLabel: 'drug' },
+  drug_era: { table: 'drug_era', cid: 'drug_concept_id', date: 'drug_era_start_date', shortLabel: 'drug era' },
+  procedure_occurrence: { table: 'procedure_occurrence', cid: 'procedure_concept_id', date: 'procedure_date', shortLabel: 'procedure' },
+  measurement: { table: 'measurement', cid: 'measurement_concept_id', date: 'measurement_date', shortLabel: 'measurement' },
 };
 
 function countDistinctDaysPerPerson(tables, domainKey, conceptIds) {
@@ -410,7 +410,9 @@ export function runPhenotypeEvaluation(bundle, params = {}) {
     sweepCsv: toCsv(sweepHeaders, sweepRows, { spreadsheetSafe: true }),
     stats: {
       'Evaluated N': suppressSmallCell(primary.n, minCellCount),
-      'Reference Mode': useSilverXSpec ? `Self-ref xSpec/xSens (>=${xSpecMinOccurrences}d vs 0d)` : `Independent (${referenceDomain})`,
+      'Reference Mode': useSilverXSpec
+        ? `xSpec/xSens (>=${xSpecMinOccurrences}d vs 0d)`
+        : `Independent (${DOMAIN_SPEC[referenceDomain]?.shortLabel ?? referenceDomain})`,
       'Sensitivity': fmtPct(primary.sens.p, primarySup),
       'Specificity': fmtPct(primary.spec.p, primarySup),
       'PPV / F1': primarySup ? '[suppressed]' : `${fmtPct(primary.ppv.p, false)} / ${fmtNum(primary.f1, false)}`,

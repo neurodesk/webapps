@@ -1,5 +1,6 @@
 import { buildConceptLookup, tableAccessor } from './loader.js';
 import {
+  formatPValue,
   isSuppressedCount,
   parseIsoDate,
   suppressSmallCell,
@@ -635,7 +636,7 @@ export function runSccsAnalysis(bundle, params = {}) {
           Number(irr.toFixed(3)),
           Number(lo.toFixed(3)),
           Number(hi.toFixed(3)),
-          pVal < 0.0001 ? '<0.0001' : Number(pVal.toFixed(4)),
+          formatPValue(pVal),
         ]);
         forestItems.push({ label: stateNames[k], estimate: irr, lower: lo, upper: hi, summary: k === nStates - 1 });
       }

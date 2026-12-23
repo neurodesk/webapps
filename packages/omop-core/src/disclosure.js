@@ -717,9 +717,9 @@ export function runDisclosureAudit(bundle, params = {}) {
     const origPid = pIdx >= 0 ? String(r[pIdx] ?? i + 1) : String(i + 1);
     const newId = newIdForRow[i];
     const shift = pickShift(maxDateShiftDays, randomSeed, i);
-    personShiftMap.set(origPid, { newId, shift });
 
     let yob = yIdx >= 0 && r[yIdx] !== null ? Number(r[yIdx]) : '';
+    let minObsMs = null;
     if (typeof yob === 'number' && Number.isFinite(yob)) {
       if (refYear - yob > 89) {
         yob = refYear - 90;
@@ -727,7 +727,9 @@ export function runDisclosureAudit(bundle, params = {}) {
         // Match the k-anonymity birth-decade equivalence class without pushing <=89 into >89
         yob = Math.max(refYear - 89, Math.floor(yob / 10) * 10);
       }
+      minObsMs = Date.UTC(yob, 0, 1);
     }
+    personShiftMap.set(origPid, { newId, shift, minObsMs });
     deidPersonRows.push([
       newId,
       gIdx >= 0 ? (r[gIdx] ?? 0) : 0,
@@ -739,7 +741,9 @@ export function runDisclosureAudit(bundle, params = {}) {
   }
   deidPersonRows.sort((a, b) => a[0] - b[0]);
 
-  // Consistently date-shifted observation_period CSV (preserves exact within-person relative intervals)
+  // Consistently date-shifted observation_period CSV (preserves within-person relative intervals;
+  // for top-coded age > 89 patients, periods ending before the top-coded birth year are dropped and
+  // clipped intervals are merged so exported observation periods remain valid and non-overlapping).
   const obsTable = tableAccessor(tables.observation_period);
   let deidObsCsv = '';
   if (obsTable && obsTable.rows.length) {
@@ -747,7 +751,8 @@ export function runDisclosureAudit(bundle, params = {}) {
     const opS = obsTable.index('observation_period_start_date');
     const opE = obsTable.index('observation_period_end_date');
     const opT = obsTable.index('period_type_concept_id');
-    const obsRows = [];
+    const datedByPerson = new Map();
+    const undatedRows = [];
     for (let i = 0; i < obsTable.rows.length; i += 1) {
       const r = obsTable.rows[i];
       const mapEntry = personShiftMap.get(String(r[opP] ?? ''));
@@ -755,13 +760,52 @@ export function runDisclosureAudit(bundle, params = {}) {
       const sMs = parseIsoDate(r[opS]);
       const eMs = parseIsoDate(r[opE]);
       const shiftMs = mapEntry.shift * DAY_MS;
-      obsRows.push([
-        mapEntry.newId,
-        sMs !== null ? formatIsoDate(sMs + shiftMs) : '',
-        eMs !== null ? formatIsoDate(eMs + shiftMs) : '',
-        opT >= 0 ? (r[opT] ?? 0) : 0,
-      ]);
+      let shiftedStart = sMs !== null ? sMs + shiftMs : null;
+      let shiftedEnd = eMs !== null ? eMs + shiftMs : null;
+      const periodType = opT >= 0 ? (r[opT] ?? 0) : 0;
+      // Never emit observation dates preceding the de-identified/top-coded year_of_birth:
+      // drop periods wholly before minObsMs and clip surviving intervals at minObsMs.
+      if (mapEntry.minObsMs !== null) {
+        if (shiftedEnd !== null && shiftedEnd < mapEntry.minObsMs) continue;
+        if (shiftedStart !== null && shiftedStart < mapEntry.minObsMs) shiftedStart = mapEntry.minObsMs;
+      }
+      if (shiftedStart !== null && shiftedEnd !== null && shiftedEnd < shiftedStart) {
+        shiftedEnd = shiftedStart;
+      }
+      if (shiftedStart !== null && shiftedEnd !== null) {
+        let list = datedByPerson.get(mapEntry.newId);
+        if (!list) {
+          list = [];
+          datedByPerson.set(mapEntry.newId, list);
+        }
+        list.push({ start: shiftedStart, end: shiftedEnd, periodType });
+      } else {
+        undatedRows.push([
+          mapEntry.newId,
+          shiftedStart !== null ? formatIsoDate(shiftedStart) : '',
+          shiftedEnd !== null ? formatIsoDate(shiftedEnd) : '',
+          periodType,
+        ]);
+      }
     }
+    const obsRows = [];
+    for (const [newId, intervals] of [...datedByPerson.entries()].sort((a, b) => a[0] - b[0])) {
+      intervals.sort((a, b) => a.start - b.start || a.end - b.end);
+      const merged = [intervals[0]];
+      for (let k = 1; k < intervals.length; k += 1) {
+        const cur = intervals[k];
+        const prev = merged[merged.length - 1];
+        if (cur.start <= prev.end) {
+          if (cur.end > prev.end) prev.end = cur.end;
+        } else {
+          merged.push({ ...cur });
+        }
+      }
+      for (const iv of merged) {
+        obsRows.push([newId, formatIsoDate(iv.start), formatIsoDate(iv.end), iv.periodType]);
+      }
+    }
+    obsRows.push(...undatedRows);
     obsRows.sort((a, b) => a[0] - b[0] || a[1].localeCompare(b[1]));
     const numberedObs = obsRows.map((row, idx) => [idx + 1, ...row]);
     deidObsCsv = toCsv(

@@ -519,6 +519,6 @@ export function runOmopSketch(bundle, params = {}) {
           items: chartItems,
         }
       : null,
-    note: `OmopSketch / CdmInspection profile for ${cdmSourceName} (${cdmVersion || 'detected'}): ${passCount} PASS, ${warnCount} WARNING, ${failCount} FAIL across ${reportRows.length} profiled tables. Small-cell suppression (<${minCellCount}) with complementary partition protection applied to all counts, rates, and boundary years.`,
+    note: `OmopSketch / CdmInspection profile for ${cdmSourceName} (${cdmVersion || 'detected'}): ${passCount} PASS, ${warnCount} WARNING, ${failCount} FAIL across ${reportRows.length} profiled tables.${minCellCount > 0 ? ` Small-cell suppression (<${minCellCount}) with complementary partition protection applied to all counts, rates, and boundary years.` : ' Small-cell suppression disabled (minCellCount = 0).'}`,
   };
 }
