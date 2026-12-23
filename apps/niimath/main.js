@@ -14,6 +14,7 @@ import {
   clearProcessedViewerState,
   createProcessedOutput,
   ensureSourceVolumeForProcessing,
+  replaceSourceVolume,
   saveProcessedOutput,
   syncInitialCommand,
 } from './processing.js'
@@ -155,7 +156,9 @@ async function processImage(isOverlay, { command = $('command').value, signal, t
   try {
     signal?.throwIfAborted();
     await runAbortable(signal, ensureNiimath, cancelNiimath);
-    ensureSourceVolumeForProcessing(nv, uneditedImage, processedOutput);
+    if (!ensureSourceVolumeForProcessing(nv, uneditedImage, processedOutput)) {
+      throw new Error('No source volume loaded.');
+    }
     const imageIndex = 0;
     const niiBuffer = await nv.saveImage({ volumeByIndex: imageIndex })
     const niiFile = new File([niiBuffer], 'image.nii')
@@ -296,14 +299,29 @@ function moreCommandsSelected() {
   buttonProcessImage();
 }
 
-async function loadFile(file, signal) {
-  const bytes = await file.arrayBuffer()
-  signal?.throwIfAborted()
+function clearLoadedSession({ preserveDicomPick = false } = {}) {
+  uneditedImage = null
   processedOutput = null
-  clearProcessedViewerState(nv, { keepBaseVolume: false })
-  await nv.loadFromArrayBuffer(bytes, file.name)
-  signal?.throwIfAborted()
-  uneditedImage = nv.volumes[0]
+  $('emptyState').hidden = false
+  $('fileInfo').hidden = true
+  $('fileInfo').textContent = ''
+  $('inputDropZone').classList.remove('has-files')
+  if (!preserveDicomPick) {
+    $('dicomPickField').hidden = true
+    $('dicomPick').replaceChildren()
+    $('dicomPick').onchange = null
+  }
+  $('outputSection').open = false
+  updateImageControls()
+}
+
+async function loadFile(file, signal, { preserveDicomPick = false } = {}) {
+  uneditedImage = await replaceSourceVolume({
+    nv,
+    file,
+    signal,
+    onClear: () => clearLoadedSession({ preserveDicomPick }),
+  })
   nv.updateGLVolume()
   $('emptyState').hidden = true
   $('fileInfo').hidden = false
@@ -313,10 +331,10 @@ async function loadFile(file, signal) {
   updateImageControls()
 }
 
-async function loadImage(file, signal, description = file.name) {
+async function loadImage(file, signal, description = file.name, options = {}) {
   beginWork(`Loading ${description} …`)
   try {
-    await loadFile(file, signal)
+    await loadFile(file, signal, options)
     endWork(`${file.name} loaded (${nv.volumes[0].dims.slice(1, 4).join(' × ')})`)
   } catch (error) {
     endWork(signal?.aborted ? 'Loading cancelled' : `Could not load ${file.name}: ${errorMessage(error)}`, true)
@@ -332,6 +350,8 @@ async function loadDicomFiles(files) {
   try {
     const converted = await readImageFiles(files)
     if (converted.length === 0) throw new Error('No NIfTI image was found in this folder.')
+    if (needsConversion) log.log(`dcm2niix produced ${converted.length} image${converted.length === 1 ? '' : 's'}: ${converted.map((file) => file.name).join(', ')}`, 'info')
+    await loadFile(converted[0])
     const dicomPick = $('dicomPick')
     dicomPick.replaceChildren()
     for (const [index, file] of converted.entries()) {
@@ -341,10 +361,13 @@ async function loadDicomFiles(files) {
       dicomPick.append(option)
     }
     $('dicomPickField').hidden = converted.length < 2
-    if (needsConversion) log.log(`dcm2niix produced ${converted.length} image${converted.length === 1 ? '' : 's'}: ${converted.map((file) => file.name).join(', ')}`, 'info')
-    await loadFile(converted[0])
     endWork(`${converted[0].name} loaded (${nv.volumes[0].dims.slice(1, 4).join(' × ')})`)
-    dicomPick.onchange = () => void runImageTask(() => loadImage(converted[Number(dicomPick.value)]).catch(() => {}))
+    dicomPick.onchange = () => void runImageTask(() => loadImage(
+      converted[Number(dicomPick.value)],
+      undefined,
+      undefined,
+      { preserveDicomPick: true },
+    ).catch(() => {}))
   } catch (error) {
     endWork(`Could not load image: ${errorMessage(error)}`, true)
   }

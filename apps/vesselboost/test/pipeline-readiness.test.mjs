@@ -407,6 +407,106 @@ test('createAdaptiveOrt prefers WebGPU when available and falls back to WASM on 
   }
 });
 
+test('post-inference BET setting changes and BET Run -> Apply preserve segmentation and keep BET enabled', async () => {
+  const { sent, createWorker, emit } = makeFakeWorkerHarness();
+  const pipeline = new VesselBoostPipeline({
+    createWorker,
+    updateOutput: () => {},
+    initTimeoutMs: 2000,
+  });
+
+  const initPromise = pipeline.initialize();
+  emit({ type: 'initialized', wasmPreprocessingAvailable: true, webgpuAvailable: false });
+  await initPromise;
+
+  const nifti = makeTinyNifti();
+  await pipeline.loadVolume(nifti);
+  emit({ type: 'step-complete', step: 'load' });
+
+  await pipeline.runInference({ overlap: 0, threshold: 0.1, minComponentSize: 10, modelName: 'manual' });
+  emit({ type: 'stageData', stage: 'segmentation', niftiData: makeTinyNifti(), description: 'Vessel segmentation' });
+  emit({ type: 'step-complete', step: 'inference' });
+  emit({ type: 'complete' });
+
+  const checkStepEnablement = () => getEnabledSteps({
+    hasInput: true,
+    wasmAvailable: pipeline.wasmAvailable,
+    loadStatus: pipeline.getStepStatus('load'),
+    inferenceStatus: pipeline.getStepStatus('inference'),
+    stepStatuses: {
+      downsample: pipeline.getStepStatus('downsample'),
+      n4: pipeline.getStepStatus('n4'),
+      denoise: pipeline.getStepStatus('denoise'),
+    },
+    isRunning: pipeline.isRunning(),
+  });
+
+  assert.equal(pipeline.getStepStatus('inference'), 'complete');
+  assert.ok(pipeline.getResult('segmentation')?.file);
+  assert.equal(checkStepEnablement().sections.has('bet'), true);
+  assert.equal(checkStepEnablement().buttons.has('bet'), true);
+
+  // Changing BET settings before running BET must not invalidate segmentation or disable BET.
+  const preRunInvalidated = pipeline.invalidateFromStep('bet', { includeSelf: true });
+  assert.deepEqual(preRunInvalidated.nodes, ['bet']);
+  assert.deepEqual(preRunInvalidated.stages, []);
+  assert.equal(pipeline.getStepStatus('inference'), 'complete');
+  assert.ok(pipeline.getResult('segmentation')?.file);
+  assert.equal(checkStepEnablement().sections.has('bet'), true);
+  assert.equal(checkStepEnablement().buttons.has('bet'), true);
+
+  // Running BET must keep segmentation intact and leave BET enabled when complete so Apply works.
+  await pipeline.runBET(0.5, 'bet', './models');
+  assert.equal(sent.at(-1).type, 'run-bet');
+  assert.equal(pipeline.getStepStatus('inference'), 'complete');
+  assert.ok(pipeline.getResult('segmentation')?.file);
+  assert.equal(checkStepEnablement().sections.has('bet'), true);
+  assert.equal(checkStepEnablement().buttons.has('bet'), false);
+
+  emit({ type: 'stageData', stage: 'bet', niftiData: makeTinyNifti(), description: 'Brain extraction (BET)' });
+  emit({ type: 'brain-mask-overlay', niftiData: makeTinyNifti() });
+  emit({ type: 'step-complete', step: 'bet' });
+
+  assert.equal(pipeline.getStepStatus('bet'), 'complete');
+  assert.equal(pipeline.getStepStatus('inference'), 'complete');
+  assert.ok(pipeline.getResult('segmentation')?.file);
+  assert.ok(pipeline.getResult('bet')?.file);
+  assert.ok(pipeline.getResult('brainmask')?.file);
+  assert.equal(checkStepEnablement().sections.has('bet'), true);
+  assert.equal(checkStepEnablement().buttons.has('bet'), true);
+
+  // Applying the brain mask updates segmentation and keeps BET controls enabled.
+  await pipeline.applyBrainMask();
+  assert.equal(sent.at(-1).type, 'apply-brain-mask');
+  const maskedSeg = makeTinyNifti();
+  emit({ type: 'stageData', stage: 'segmentation', niftiData: maskedSeg, description: 'Vessel segmentation' });
+  emit({ type: 'step-complete', step: 'apply-brain-mask' });
+
+  assert.equal(pipeline.getStepStatus('inference'), 'complete');
+  assert.ok(pipeline.getResult('segmentation')?.file);
+  assert.equal(checkStepEnablement().sections.has('bet'), true);
+  assert.equal(checkStepEnablement().buttons.has('bet'), true);
+
+  // Changing BET settings after BET ran invalidates only BET/brainmask, preserving segmentation and BET enablement.
+  const postRunInvalidated = pipeline.invalidateFromStep('bet', { includeSelf: true });
+  assert.deepEqual(postRunInvalidated.nodes, ['bet']);
+  assert.deepEqual(postRunInvalidated.stages.sort(), ['bet', 'brainmask']);
+  assert.equal(pipeline.getResult('bet'), null);
+  assert.equal(pipeline.getResult('brainmask'), null);
+  assert.equal(pipeline.brainMaskOverlayFile, null);
+  assert.equal(pipeline.getStepStatus('inference'), 'complete');
+  assert.ok(pipeline.getResult('segmentation')?.file);
+  assert.equal(checkStepEnablement().sections.has('bet'), true);
+  assert.equal(checkStepEnablement().buttons.has('bet'), true);
+
+  // Upstream inference changes still invalidate both segmentation and downstream BET.
+  const inferenceInvalidated = pipeline.invalidateFromStep('inference', { includeSelf: true });
+  assert.deepEqual(inferenceInvalidated.nodes.sort(), ['bet', 'inference']);
+  assert.equal(pipeline.getStepStatus('inference'), 'pending');
+  assert.equal(pipeline.getResult('segmentation'), null);
+  assert.equal(checkStepEnablement().sections.has('bet'), false);
+});
+
 test('index.html has balanced main/section tags and VIEWER_CONFIG avoids deprecated textHeight', async () => {
   const html = await readFile(new URL('../web/index.html', import.meta.url), 'utf8');
   const openMains = (html.match(/<main\b/g) || []).length;

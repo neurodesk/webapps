@@ -483,6 +483,10 @@ class VesselBoostApp {
       if (overlayControl) overlayControl.classList.add('hidden');
     }
     if (invalidated.stages.includes('bet') || invalidated.stages.includes('brainmask')) {
+      if (invalidated.stages.includes('brainmask')) this._brainMaskOverlayFile = null;
+      if (invalidated.stages.includes('bet') && this.currentResultTab === 'bet') {
+        this.currentResultTab = 'input';
+      }
       const applyGroup = document.getElementById('applyBETGroup');
       if (applyGroup) applyGroup.classList.add('hidden');
     }

@@ -15,7 +15,9 @@ export function createWorkerSession(onProgress) {
     else job.reject(Object.assign(new Error(data.message), { trap: data.name === "RuntimeError" }));
   };
   worker.onerror = (event) => {
-    for (const job of pending.values()) job.reject(new Error(event.message || "The processing worker failed."));
+    for (const job of pending.values()) {
+      job.reject(Object.assign(new Error(event.message || "The processing worker failed."), { trap: true }));
+    }
     pending.clear();
   };
 

@@ -7,6 +7,7 @@ import {
   clearProcessedViewerState,
   createProcessedOutput,
   ensureSourceVolumeForProcessing,
+  replaceSourceVolume,
   saveProcessedOutput,
   syncInitialCommand,
 } from '../processing.js';
@@ -188,4 +189,72 @@ test('populateMoreCommands aligns the initial command input with dropdown option
   syncInitialCommand(commandInput, moreCommandsSelect);
   assert.equal(commandInput.value, firstMenuCommand);
   assert.match(mainSource, /syncInitialCommand\(\$\('command'\),\s*moreCommands\)/);
+});
+
+test('failed or aborted replacement image load clears cached uneditedImage so processing never reuses the previous scan', async () => {
+  const scanA = { id: 'scan-a' };
+  const nv = createMockViewer([scanA], [{ id: 'stale-mesh' }]);
+  let uneditedImage = scanA;
+  let processedOutput = { kind: 'volume', filename: 'niimath.nii.gz' };
+  const clearCalls = [];
+  const onClear = () => {
+    uneditedImage = null;
+    processedOutput = null;
+    clearCalls.push('clear');
+  };
+
+  // 1. Replacement fails inside nv.loadFromArrayBuffer (e.g. corrupt NIfTI).
+  nv.loadFromArrayBuffer = async () => {
+    throw new Error('Corrupt NIfTI header');
+  };
+  const corruptFile = new File([new Uint8Array([1, 2, 3, 4])], 'corrupt.nii.gz');
+  await assert.rejects(
+    () => replaceSourceVolume({ nv, file: corruptFile, onClear }),
+    /Corrupt NIfTI header/,
+  );
+  assert.equal(uneditedImage, null);
+  assert.equal(processedOutput, null);
+  assert.deepEqual(nv.volumes, []);
+  assert.deepEqual(nv.meshes, []);
+  assert.ok(clearCalls.length >= 1);
+  assert.equal(ensureSourceVolumeForProcessing(nv, uneditedImage, processedOutput), false);
+  assert.deepEqual(nv.volumes, []);
+
+  // 2. Replacement resolves without populating nv.volumes[0] (e.g. non-volume file).
+  nv.volumes.push(scanA);
+  uneditedImage = scanA;
+  nv.loadFromArrayBuffer = async () => {
+    nv.meshes.push({ id: 'mesh-only' });
+  };
+  const meshFile = new File([new Uint8Array([1, 2, 3, 4])], 'surface.mz3');
+  await assert.rejects(
+    () => replaceSourceVolume({ nv, file: meshFile, onClear }),
+    /No volume was loaded/,
+  );
+  assert.equal(uneditedImage, null);
+  assert.deepEqual(nv.volumes, []);
+  assert.deepEqual(nv.meshes, []);
+  assert.equal(ensureSourceVolumeForProcessing(nv, uneditedImage, processedOutput), false);
+
+  // 3. Replacement aborts after nv.loadFromArrayBuffer resolves -> clears partial volume and cached state.
+  nv.volumes.push(scanA);
+  uneditedImage = scanA;
+  const ac = new AbortController();
+  nv.loadFromArrayBuffer = async () => {
+    nv.volumes.push({ id: 'partial-scan-b' });
+    ac.abort(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+  };
+  const abortedFile = new File([new Uint8Array([5, 6, 7, 8])], 'scan-b.nii');
+  await assert.rejects(
+    () => replaceSourceVolume({ nv, file: abortedFile, signal: ac.signal, onClear }),
+    { name: 'AbortError' },
+  );
+  assert.equal(uneditedImage, null);
+  assert.deepEqual(nv.volumes, []);
+  assert.equal(ensureSourceVolumeForProcessing(nv, uneditedImage, processedOutput), false);
+
+  // Verify main.js routes loadFile through replaceSourceVolume and guards processImage.
+  const mainSource = await readFile(new URL('../main.js', import.meta.url), 'utf8');
+  assert.match(mainSource, /uneditedImage\s*=\s*await\s+replaceSourceVolume\(/);
+  assert.match(mainSource, /if\s*\(!ensureSourceVolumeForProcessing\(nv,\s*uneditedImage,\s*processedOutput\)\)/);
 });
