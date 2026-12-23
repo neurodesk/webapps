@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { decode } from "fast-png";
 import { generateMandibleCbctPhantom } from "@neurodesk/dental-core/phantoms3d";
+import { verifyOffline } from "../test/offline.mjs";
 
 const examples = regressionFixtures('implant-planner');
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -211,4 +212,16 @@ test("interactive click placement of Crest Entry and Superior Canal Wall / Sinus
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toHaveText(/^Plan ready · FDI #46 /, { timeout: 60000 });
   await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(4);
+});
+
+test("the desktop offline verifier completes on the bundled example", async ({ page }) => {
+  await page.goto("./");
+  await verifyOffline(page, {
+    download: async (selector) => {
+      const pending = page.waitForEvent("download");
+      await page.locator(selector).click();
+      const file = await pending;
+      return { filename: file.suggestedFilename(), bytes: readFileSync(await file.path()) };
+    },
+  });
 });
