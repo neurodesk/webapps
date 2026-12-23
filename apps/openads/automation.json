@@ -111,6 +111,20 @@
         }
       },
       "artifacts": {
+        "stroke_native": {
+          "type": "neuro:label-map",
+          "mediaType": "application/gzip",
+          "minimum": 0,
+          "maximum": 1,
+          "space": "input"
+        },
+        "brain_mask": {
+          "type": "neuro:label-map",
+          "mediaType": "application/gzip",
+          "minimum": 0,
+          "maximum": 1,
+          "space": "input"
+        },
         "lesion_mask": {
           "type": "neuro:label-map",
           "mediaType": "application/gzip",
@@ -137,7 +151,72 @@
           "maximum": 1
         }
       },
-      "engines": ["browser"]
+      "engines": ["browser"],
+      "scanner": {
+        "displayName": "OpenADS Stroke",
+        "description": "Acute ischemic stroke core segmentation (DAGMNet) on DWI+b0/ADC with JHU-ICBM ASPECTS report",
+        "selfCheck": {
+          "args": ["self-check"],
+          "minFreeRamMiB": 4096
+        },
+        "invocation": {
+          "args": ["{input:dwi}", "{output_dir}", "--offline", "--threads", "{threads}", "--report", "{report}"],
+          "optionalArgs": {
+            "b0": ["--b0", "{input:b0}"],
+            "adc": ["--adc", "{input:adc}"]
+          },
+          "optionArgs": {
+            "runSyn": { "true": ["--syn"] },
+            "runShap": { "false": ["--no-shap"] },
+            "threshold": ["--threshold", "{opt:threshold}"]
+          },
+          "timeoutSecs": 2400,
+          "capabilities": ["input.3d-nifti", "output.qc-report"],
+          "reportFlag": "--report"
+        },
+        "inputs": [
+          { "role": "dwi", "required": true, "modalityHint": "DWI", "allowEnhancedMr": true, "minContrasts": 1 },
+          { "role": "b0", "required": false, "allowEnhancedMr": true, "minContrasts": 1 },
+          { "role": "adc", "required": false, "allowEnhancedMr": true, "minContrasts": 1 }
+        ],
+        "outputs": [
+          {
+            "role": "stroke_native",
+            "encoding": "label-map",
+            "seriesDescription": "OpenADS stroke core",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\OPENADS_CORE",
+            "derivationDescription": "Derived from OpenADS DAGMNet acute stroke core segmentation in native DWI space (threshold={opt:threshold})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "allowEmptyMask": true
+          },
+          {
+            "role": "brain_mask",
+            "encoding": "label-map",
+            "seriesDescription": "OpenADS brain mask",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\OPENADS_BRAIN",
+            "derivationDescription": "Derived from OpenADS SynthStrip DWI brain mask",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": false
+          },
+          {
+            "role": "qc-report",
+            "encoding": "qc-report",
+            "seriesDescription": "OpenADS Stroke QC",
+            "derivationDescription": "Derived OpenADS acute stroke infarct volume and territory QC report",
+            "gridMode": "none",
+            "gridCheck": "none",
+            "minInBoundsPercent": 0,
+            "requireNonzeroVoxels": false,
+            "required": false
+          }
+        ]
+      }
     }
   }
 }

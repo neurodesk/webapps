@@ -279,6 +279,94 @@ test('a rate-limited example download is retried and loads', async t => {
   control.destroy();
 });
 
+test('a stalled or mid-body interrupted example download retries automatically with user-facing status', async t => {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+
+  for (const [label, failOnce, expectedStatus] of [
+    ['stalled', async () => { throw new DOMException('no data for 30 s', 'TimeoutError'); }, /stalled; retrying in \d+ s/],
+    ['interrupted', async () => new Response(new ReadableStream({
+      start(controller) { controller.error(new TypeError('network error')); },
+    })), /was interrupted; retrying in \d+ s/],
+  ]) {
+    let calls = 0;
+    globalThis.fetch = async () => (++calls === 1 ? failOnce() : new Response('scan'));
+    const messages = [];
+    const { control, choose } = setup(async (_example, { fetchFiles }) => { await fetchFiles(); });
+    const done = new Promise((resolve, reject) => {
+      control.addEventListener('nd-example-status', event => {
+        messages.push([event.detail.state, event.detail.message]);
+        if (event.detail.state === 'ready') resolve();
+        if (event.detail.state === 'error') reject(new Error(event.detail.message));
+      });
+    });
+    choose();
+    await done;
+    assert.equal(calls, 2, label);
+    assert.ok(messages.some(([state, text]) => state === 'loading' && expectedStatus.test(text)), `${label}: ${JSON.stringify(messages)}`);
+    assert.ok(!messages.some(([state, text]) => state === 'loading' && /\b(error|failed|unable|HTTP 0)\b/i.test(text)), `${label}: ${JSON.stringify(messages)}`);
+    control.destroy();
+  }
+});
+
+test('cancelling during a stall retry wait sends no second request, and exhausted retries abort companions', async t => {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+
+  let cancelCalls = 0;
+  globalThis.fetch = async () => {
+    cancelCalls += 1;
+    throw new DOMException('no data for 30 s', 'TimeoutError');
+  };
+  const { control, choose } = setup(async (_example, { fetchFiles }) => { await fetchFiles(); });
+  const retrying = new Promise(resolve => {
+    control.addEventListener('nd-example-status', event => {
+      if (/stalled; retrying/.test(event.detail.message)) resolve();
+    });
+  });
+  choose();
+  await retrying;
+  control.cancel();
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.equal(cancelCalls, 1);
+  assert.equal(control.dataset.exampleState, 'cancelled');
+  control.destroy();
+
+  let companionAborted = false;
+  let primaryCalls = 0;
+  globalThis.fetch = async (url, { signal }) => {
+    if (url.endsWith('brain.nii')) {
+      primaryCalls += 1;
+      throw new DOMException('no data for 30 s', 'TimeoutError');
+    }
+    return new Promise((_resolve, reject) => {
+      signal.addEventListener('abort', () => {
+        companionAborted = true;
+        reject(signal.reason);
+      }, { once: true });
+    });
+  };
+  const { window } = new JSDOM('<!doctype html><body></body>');
+  const bundle = createExampleSelector({
+    examples: [{ ...examples[0], files: [...examples[0].files, { role: 'metadata', name: 'brain.json', url: 'https://example.test/brain.json' }] }],
+    onLoad: async (_example, { fetchFiles }) => { await fetchFiles(); },
+  }, window.document);
+  window.document.body.append(bundle);
+  const failed = new Promise(resolve => {
+    bundle.addEventListener('nd-example-status', event => {
+      if (event.detail.state === 'error') resolve(event.detail.message);
+    });
+  });
+  bundle.select.value = 'brain';
+  bundle.select.dispatchEvent(new window.Event('change'));
+  const message = await failed;
+  assert.equal(primaryCalls, 2);
+  assert.equal(companionAborted, true);
+  assert.match(message, /stalled \(no data for 30 s\)/);
+  bundle.destroy();
+  window.close();
+});
+
 test('destroy aborts loading and detaches the control', () => {
   let signal;
   const { control, choose } = setup(async (_example, context) => {

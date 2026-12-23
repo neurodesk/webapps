@@ -95,7 +95,7 @@ export async function waitForExampleReady(browser, exampleId, options = {}) {
     let observedLoading = '';
     while (true) {
       settled = await readExampleState(browser);
-      if (settled.state === 'loading' && settled.message) {
+      if (settled.state === 'loading' && settled.message.startsWith('Loading ')) {
         observedLoading = settled.message;
       }
       if (settled.state === 'ready' || settled.state === 'error' || settled.state === 'cancelled') {

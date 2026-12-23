@@ -1,26 +1,29 @@
 {
   "name": "@neurodesk/aurora",
-  "version": "0.1.0",
-  "description": "BrainLes AURORA brain metastasis segmentation (MONAI BasicUNet) for browsers",
+  "version": "0.1.20261126",
+  "description": "BrainLes AURORA brain metastasis segmentation (MONAI BasicUNet) for browsers and command line",
   "type": "module",
   "license": "Apache-2.0",
   "engines": {
     "node": ">=22"
   },
+  "bin": {
+    "aurora": "bin/aurora.js"
+  },
   "exports": {
     ".": "./src/pipeline.js",
     "./models": "./src/models.js",
     "./results": "./src/results.js",
+    "./node": "./src/node.js",
     "./manifest": "./model.manifest.json"
   },
   "scripts": {
     "test": "node --test test/*.test.js",
-    "lint": "node --check src/*.js test/*.test.js"
+    "lint": "node ../../scripts/lint.mjs --workspace"
   },
   "dependencies": {
-    "@neurodesk/webapp-components": "workspace:*"
-  },
-  "devDependencies": {
+    "@neurodesk/node-drivers": "workspace:*",
+    "@neurodesk/webapp-components": "workspace:*",
     "onnxruntime-node": "1.29.0"
   },
   "repository": {
@@ -29,6 +32,7 @@
     "directory": "packages/aurora"
   },
   "files": [
+    "bin",
     "src",
     "model.manifest.json",
     "LICENSE",

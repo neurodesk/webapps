@@ -23,7 +23,6 @@ on:
       - 'package.json'
       - 'packages/components/**'
       - 'packages/components/package.json'
-      - 'packages/components/src/automation/**'
       - 'packages/components/src/fft/**'
       - 'packages/components/src/file-io/**'
       - 'packages/components/src/net/**'
@@ -69,6 +68,7 @@ jobs:
       calls: >-
         ants-native
         aria-report-native
+        aurora-native
         bison-native
         brain-extraction-native
         brain2print-native
@@ -99,17 +99,17 @@ jobs:
         elastix-native
         expression-de-native
         fastq-qc-native
+        gliomoda-native
         hippunfold-native
         hmc-native
         hmc-registration
         interval-tools-native
         lcmodel-native
         lightsheet-atlas-native
-        lst-ai-native
-        microscope-qc-native
       sweeps: >-
         ants-native
         aria-report-native
+        aurora-native
         bison-native
         brain-extraction-native
         brain2print-native
@@ -140,14 +140,13 @@ jobs:
         elastix-native
         expression-de-native
         fastq-qc-native
+        gliomoda-native
         hippunfold-native
         hmc-native
         hmc-registration
         interval-tools-native
         lcmodel-native
         lightsheet-atlas-native
-        lst-ai-native
-        microscope-qc-native
 
   # Fails where ci withholds the full plan too: every call was skipped.
   full-plan-withheld:
@@ -175,6 +174,16 @@ jobs:
     needs: gate
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"aria-report-native"')) }}
     uses: ./.github/workflows/aria-report-native.yml
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      pull-requests: read
+
+  aurora-native:
+    needs: gate
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"aurora-native"')) }}
+    uses: ./.github/workflows/aurora-native.yml
     permissions:
       actions: read
       contents: write
@@ -479,6 +488,16 @@ jobs:
       id-token: write
       pull-requests: read
 
+  gliomoda-native:
+    needs: gate
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"gliomoda-native"')) }}
+    uses: ./.github/workflows/gliomoda-native.yml
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      pull-requests: read
+
   hippunfold-native:
     needs: gate
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"hippunfold-native"')) }}
@@ -532,26 +551,6 @@ jobs:
     needs: gate
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"lightsheet-atlas-native"')) }}
     uses: ./.github/workflows/lightsheet-atlas-native.yml
-    permissions:
-      actions: read
-      contents: write
-      id-token: write
-      pull-requests: read
-
-  lst-ai-native:
-    needs: gate
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"lst-ai-native"')) }}
-    uses: ./.github/workflows/lst-ai-native.yml
-    permissions:
-      actions: read
-      contents: write
-      id-token: write
-      pull-requests: read
-
-  microscope-qc-native:
-    needs: gate
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"microscope-qc-native"')) }}
-    uses: ./.github/workflows/microscope-qc-native.yml
     permissions:
       actions: read
       contents: write

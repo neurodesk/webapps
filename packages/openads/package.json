@@ -1,11 +1,14 @@
 {
   "name": "@neurodesk/openads",
-  "version": "0.1.20261125",
+  "version": "0.1.20261217",
   "description": "OpenADS acute stroke DWI/PWI segmentation, radiological reporting, TreeSHAP and StrokeView cohort analysis",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE",
   "engines": {
     "node": ">=22"
+  },
+  "bin": {
+    "openads": "bin/openads.js"
   },
   "exports": {
     ".": "./src/index.js",
@@ -16,11 +19,18 @@
     "./atlases": "./src/atlases.js",
     "./treeshap": "./src/treeshap.js",
     "./cohort": "./src/cohort.js",
+    "./node": "./src/node.js",
     "./manifest": "./model.manifest.json"
   },
   "scripts": {
     "test": "node --test test/*.test.js",
-    "lint": "node --check src/*.js"
+    "lint": "node ../../scripts/lint.mjs --workspace"
+  },
+  "dependencies": {
+    "@neurodesk/node-drivers": "workspace:*",
+    "@neurodesk/registration": "workspace:*",
+    "@neurodesk/synthstrip": "workspace:*",
+    "onnxruntime-node": "1.29.0"
   },
   "repository": {
     "type": "git",
@@ -28,6 +38,7 @@
     "directory": "packages/openads"
   },
   "files": [
+    "bin",
     "src",
     "model.manifest.json",
     "LICENSE",
