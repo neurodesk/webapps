@@ -153,7 +153,7 @@ export function checkReceipt({ name, digest, platform, native, text: raw }) {
 // The file-name stem of a source's archives: the portable executable's name (FLAMeS ships as flames-...),
 // otherwise the app id.
 function archiveStem(id, spec, platform) {
-  return spec ? spec.targets[platform].executable.replace(/\.exe$/, '') : id;
+  return spec ? (spec.archiveStem ?? spec.targets[platform].executable.replace(/\.exe$/, '')) : id;
 }
 
 // Historical release tags predate `usesModels`; inherit a model-free classification from HEAD
