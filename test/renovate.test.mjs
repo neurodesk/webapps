@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { glob, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { glob, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, matchesGlob } from 'node:path';
 import test from 'node:test';
@@ -71,6 +71,12 @@ test('Renovate opens limited numbers of drafts within the update window', () => 
   assert.equal(config.updateNotScheduled, false);
   assert.deepEqual(config.schedule, ['* 6-11 * * 4']);
   assert.ok(Number(/^(\d+) days$/.exec(config.minimumReleaseAge)?.[1]) >= 3);
+  assert.ok(
+    Number.isInteger(config.toolSettings?.nodeMaxMemory)
+    && config.toolSettings.nodeMaxMemory >= 1536
+    && config.toolSettings.nodeMaxMemory <= 2560,
+    'toolSettings.nodeMaxMemory stays within the Mend-hosted 1.5–2.5 GiB range so pnpm lockfile updates do not OOM',
+  );
   function checkOverrides(value) {
     if (!value || typeof value !== 'object') return;
     assert.notEqual(value.automerge, true);
@@ -245,29 +251,21 @@ test('only the live job on main mints an App token, after validation on the home
     'permission-vulnerability-alerts': 'read',
   });
   assert.deepEqual(workflow.on.pull_request.paths.toSorted(), [configPath, workflowPath]);
-  const crons = workflow.on.schedule.map(({ cron }) => cron);
-  assert.deepEqual(crons, ['53 7 * * *', '53 10 * * 4']);
-  for (const file of await readdir(join(repoRoot, '.github/workflows'))) {
-    if (!file.endsWith('.yml') || file === 'renovate.yml') continue;
-    const other = parse(await read(`.github/workflows/${file}`));
-    for (const cron of crons) {
-      assert.ok(!other.on?.schedule?.some((entry) => entry.cron === cron), `${file} collides with ${cron}`);
-    }
-  }
+  assert.equal(workflow.on.schedule, undefined, 'Mend-hosted Renovate owns scheduled runs; the Actions workflow stays PR-validation and manual dispatch only');
 });
 
-test('token selection handles live runs, dry runs and partially configured credentials', async (t) => {
+test('token selection handles manual live runs, dry runs and partially configured credentials', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'renovate-setup-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const envFile = join(dir, 'env');
   const output = join(dir, 'output');
   const script = workflow.jobs.renovate.steps.find((step) => step.id === 'setup').run;
   for (const [event, dryRun, ignoreSchedule, clientId, hasKey, expected] of [
-    ['schedule', 'off', false, 'client', true, 'app'],
-    ['schedule', 'off', false, '', true, 'none'],
+    ['workflow_dispatch', 'off', false, 'client', true, 'app'],
     ['workflow_dispatch', 'full', true, 'client', false, 'workflow'],
     ['workflow_dispatch', 'full', true, 'client', true, 'app'],
     ['workflow_dispatch', 'off', false, '', false, 'error'],
+    ['workflow_dispatch', 'off', false, 'client', false, 'error'],
   ]) {
     await writeFile(envFile, '');
     await writeFile(output, '');
@@ -280,7 +278,6 @@ test('token selection handles live runs, dry runs and partially configured crede
     const exports = await readFile(envFile, 'utf8');
     assert.equal(exports.includes(`RENOVATE_DRY_RUN=${dryRun}\n`), dryRun !== 'off');
     assert.equal(exports.includes('RENOVATE_FORCE={"schedule":null}\n'), ignoreSchedule);
-    if (expected === 'none') assert.match(run.stdout, /::warning::/);
     if (expected === 'workflow') assert.match(run.stdout, /::notice::/);
     if (expected === 'error') assert.match(run.stdout, /::error::.*docs\/architecture\/renovate\.md/);
   }
@@ -301,7 +298,7 @@ test('the digest-pinned Renovate image is shared by validation and execution and
   const extracted = matcher.exec(workflowText);
   assert.ok(extracted?.groups?.currentValue && extracted?.groups?.currentDigest, 'custom manager extracts version and digest from workflow');
   const run = workflow.jobs.renovate.steps.find((step) => step.uses?.startsWith('renovatebot/github-action@'));
-  assert.equal(run.if, "steps.setup.outputs.token != 'none'");
+  assert.equal(run.if, undefined);
   assert.equal(run.with.token, '${{ steps.app.outputs.token || github.token }}');
   assert.equal(run.with['renovate-image'], '${{ env.RENOVATE_IMAGE }}');
   assert.equal(run.env.RENOVATE_PLATFORM_COMMIT, 'enabled');
