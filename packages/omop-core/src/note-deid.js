@@ -85,7 +85,7 @@ const CLINICAL_HEADING_WORDS = new Set([
   'musculoskeletal', 'note', 'notes', 'objective', 'oxygen', 'past', 'physical', 'plan',
   'pmh', 'present', 'pressure', 'problem', 'problems', 'procedure', 'procedures', 'progress',
   'psychiatric', 'pulmonary', 'pulse', 'radiology', 'rate', 'reason', 'respiratory', 'review',
-  'ros', 'saturation', 'scale', 'score', 'sex', 'social', 'status', 'subjective', 'summary', 'surgical',
+  'ros', 'saturation', 'score', 'sex', 'social', 'status', 'subjective', 'summary', 'surgical',
   'symptom', 'symptoms', 'temp', 'temperature', 'vitals', 'weight', 'x-ray', 'xray',
 ]);
 
@@ -116,13 +116,14 @@ const CLINICAL_VERB_OR_HEADING_STOP_WORDS = new Set([
 ]);
 
 // Clinical verbs, headings, and prose starters that must NOT be consumed as optional 3rd+ trailing name tokens
-// when capitalized after a person's full name (e.g. "John Smith Denies chest pain", "Priya Smith Pain Score: 4").
+// when capitalized after a person's full name (e.g. "John Smith Denies chest pain").
+// Surname-homographs like "Pain", "Blood", and "Scale" are handled contextually via CLINICAL_HEADING_PHRASES + ':'.
 const CLINICAL_TRAILING_STOP_WORDS = new Set([
   ...NON_SURNAME_WORDS,
   ...CLINICAL_VERB_OR_HEADING_STOP_WORDS,
-  'baseline', 'bilateral', 'blood', 'cardiac', 'current', 'fever', 'follow', 'followup', 'general',
+  'baseline', 'bilateral', 'cardiac', 'current', 'fever', 'follow', 'followup', 'general',
   'head', 'heart', 'index', 'initial', 'left', 'lung', 'lungs', 'neck', 'neuro', 'neurologic',
-  'pain', 'prior', 'recent', 'regular', 'renal', 'report', 'right', 'screening', 'see', 'skin',
+  'prior', 'recent', 'regular', 'renal', 'report', 'right', 'screening', 'see', 'skin',
   'testing', 'tests', 'therapy', 'today', 'treatment', 'vital', 'yesterday',
 ]);
 
@@ -255,19 +256,26 @@ const PHI_TEXT_RULES = [
         if (isClinicalAcronym(tok)) return false;
         return true;
       };
+      const startsClinicalHeadingPhrase = (tok, afterPos) => {
+        const nextWord = out.slice(afterPos, afterPos + 32).match(/^[ \t]+([A-Za-z][A-Za-z'-]{1,20})/)?.[1]?.toLowerCase() ?? '';
+        return Boolean(nextWord && CLINICAL_HEADING_PHRASES.has(`${tok.toLowerCase()} ${nextWord}`));
+      };
       // Surname position (2nd token after honorific or label): accepts surname-compatible words like
-      // "Head", "Day", "May", "Flint" and ALL-CAPS surnames like "SHARMA", rejecting only clinical verbs/headings/acronyms.
-      const isValidSurnameAfterContext = (tok, nextChar) => {
+      // "Head", "Day", "May", "Flint", "Blood", "Pain", "Scale" and ALL-CAPS surnames like "SHARMA",
+      // rejecting clinical verbs, unambiguous headings, acronyms, or tokens starting a clinical heading phrase.
+      const isValidSurnameAfterContext = (tok, nextChar, afterPos = -1) => {
         if (isClinicalAcronym(tok)) return false;
         const low = tok.toLowerCase();
         if (CLINICAL_VERB_OR_HEADING_STOP_WORDS.has(low)) return false;
         if (nextChar === ':' && CLINICAL_HEADING_WORDS.has(low)) return false;
+        if (afterPos >= 0 && startsClinicalHeadingPhrase(tok, afterPos)) return false;
         return true;
       };
-      const isValidTrailingTok = (tok, firstAllCaps, nextChar) => {
+      const isValidTrailingTok = (tok, firstAllCaps, nextChar, afterPos = -1) => {
         if (nextChar === ':') return false;
         if (!isValidNameTok(tok)) return false;
         if (CLINICAL_TRAILING_STOP_WORDS.has(tok.toLowerCase())) return false;
+        if (afterPos >= 0 && startsClinicalHeadingPhrase(tok, afterPos)) return false;
         const tokAllCaps = tok === tok.toUpperCase() && tok.length >= 2;
         if (!firstAllCaps && tokAllCaps) return false;
         return true;
@@ -290,7 +298,7 @@ const PHI_TEXT_RULES = [
           const offset = m.index;
           const firstTok = m[1];
           const nextAfterFirst = out[offset + m[0].length] ?? '';
-          // Right after an honorific, surnames like "May", "Flint", "Day", "Head", "See", "Blood" are valid person names;
+          // Right after an honorific, surnames like "May", "Flint", "Day", "Head", "See", "Blood", "Pain" are valid person names;
           // reject clinical acronyms, function/role words ("Mr. The", "Dr.\nPatient tolerated"), or headings followed by ':'.
           if (isClinicalAcronym(firstTok)) continue;
           if (HONORIFIC_NON_NAME_WORDS.has(firstTok.toLowerCase())) continue;
@@ -301,12 +309,13 @@ const PHI_TEXT_RULES = [
             const tail = out.slice(endPos, endPos + 40);
             const em = trailingNameTokRe.exec(tail);
             if (!em) break;
-            const nextChar = out[endPos + em[0].length] ?? '';
+            const afterExtraPos = endPos + em[0].length;
+            const nextChar = out[afterExtraPos] ?? '';
             const ok = extra === 0
-              ? isValidSurnameAfterContext(em[3], nextChar)
-              : isValidTrailingTok(em[3], firstAllCaps, nextChar);
+              ? isValidSurnameAfterContext(em[3], nextChar, afterExtraPos)
+              : isValidTrailingTok(em[3], firstAllCaps, nextChar, afterExtraPos);
             if (!ok) break;
-            endPos += em[0].length;
+            endPos = afterExtraPos;
           }
           chunks.push(out.slice(cursor, offset), '[REDACTED_NAME]');
           cursor = endPos;
@@ -337,7 +346,8 @@ const PHI_TEXT_RULES = [
           if (cm) {
             const [, tok1, tok2, tok3] = cm;
             const end2 = cm[0].indexOf(tok2, tok1.length) + tok2.length;
-            const nextAfter2 = out[prefixEnd + end2] ?? '';
+            const after2Pos = prefixEnd + end2;
+            const nextAfter2 = out[after2Pos] ?? '';
             const pairLow = `${tok1.toLowerCase()} ${tok2.toLowerCase()}`;
             const isHeadingColon = nextAfter2 === ':' && (CLINICAL_HEADING_WORDS.has(tok1.toLowerCase()) || CLINICAL_HEADING_WORDS.has(tok2.toLowerCase()));
             // In explicit "Last, First" comma format right after a person label, allow surname-homographs
@@ -345,16 +355,17 @@ const PHI_TEXT_RULES = [
             if (
               !isClinicalAcronym(tok1)
               && !HONORIFIC_NON_NAME_WORDS.has(tok1.toLowerCase())
-              && isValidSurnameAfterContext(tok2, nextAfter2)
+              && isValidSurnameAfterContext(tok2, nextAfter2, after2Pos)
               && !CLINICAL_HEADING_PHRASES.has(pairLow)
               && !isHeadingColon
             ) {
               if (tok3) {
-                const nextAfter3 = out[prefixEnd + cm[0].length] ?? '';
+                const after3Pos = prefixEnd + cm[0].length;
+                const nextAfter3 = out[after3Pos] ?? '';
                 const firstAllCaps = tok1 === tok1.toUpperCase() && tok1.length >= 2;
                 const keep3 = tok3.length <= 2
                   ? (!isClinicalAcronym(tok3) && nextAfter3 !== ':')
-                  : isValidTrailingTok(tok3, firstAllCaps, nextAfter3);
+                  : isValidTrailingTok(tok3, firstAllCaps, nextAfter3, after3Pos);
                 matchLen = keep3 ? cm[0].length : end2;
               } else {
                 matchLen = cm[0].length;
@@ -364,12 +375,13 @@ const PHI_TEXT_RULES = [
             const sm = spaceNameRe.exec(tail);
             if (sm) {
               const [baseFull, tok1, _mid, tok2] = sm;
-              const nextAfterBase = out[prefixEnd + baseFull.length] ?? '';
+              const afterBasePos = prefixEnd + baseFull.length;
+              const nextAfterBase = out[afterBasePos] ?? '';
               const pairLow = `${tok1.toLowerCase()} ${tok2.toLowerCase()}`;
               const isHeadingColon = nextAfterBase === ':' && (CLINICAL_HEADING_WORDS.has(tok1.toLowerCase()) || CLINICAL_HEADING_WORDS.has(tok2.toLowerCase()));
               if (
                 isValidSurnameAfterContext(tok1, '')
-                && isValidSurnameAfterContext(tok2, nextAfterBase)
+                && isValidSurnameAfterContext(tok2, nextAfterBase, afterBasePos)
                 && !CLINICAL_HEADING_PHRASES.has(pairLow)
                 && !isHeadingColon
               ) {
@@ -378,8 +390,9 @@ const PHI_TEXT_RULES = [
                 const restTail = out.slice(prefixEnd + matchLen, prefixEnd + matchLen + 40);
                 const em = trailingNameTokRe.exec(restTail);
                 if (em) {
-                  const nextAfterExtra = out[prefixEnd + matchLen + em[0].length] ?? '';
-                  if (isValidTrailingTok(em[3], firstAllCaps, nextAfterExtra)) {
+                  const afterExtraPos = prefixEnd + matchLen + em[0].length;
+                  const nextAfterExtra = out[afterExtraPos] ?? '';
+                  if (isValidTrailingTok(em[3], firstAllCaps, nextAfterExtra, afterExtraPos)) {
                     matchLen += em[0].length;
                   }
                 }
@@ -439,9 +452,10 @@ const PHI_TEXT_RULES = [
             const tail = out.slice(endPos, endPos + 40);
             const em = trailingNameTokRe.exec(tail);
             if (!em) break;
-            const nextChar = out[endPos + em[0].length] ?? '';
-            if (!isValidTrailingTok(em[3], isFirstAllCaps, nextChar)) break;
-            endPos += em[0].length;
+            const afterExtraPos = endPos + em[0].length;
+            const nextChar = out[afterExtraPos] ?? '';
+            if (!isValidTrailingTok(em[3], isFirstAllCaps, nextChar, afterExtraPos)) break;
+            endPos = afterExtraPos;
           }
           chunks.push(out.slice(cursor, offset), '[REDACTED_NAME]');
           cursor = endPos;
