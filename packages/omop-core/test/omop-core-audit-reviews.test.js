@@ -1219,6 +1219,10 @@ test('round-4 regressions: note-deid See/Chest/Blood Pressure, survival landmark
   assert.equal(scrubClinicalNoteText('Patient: Frank Blood 45M').scrubbed, 'Patient: [REDACTED_NAME] 45M');
   assert.equal(scrubClinicalNoteText('Patient: Frank Blood in stool').scrubbed, 'Patient: Frank Blood in stool');
   assert.equal(scrubClinicalNoteText('Patient: Frank Blood seen in stool').scrubbed, 'Patient: Frank Blood seen in stool');
+  assert.equal(scrubClinicalNoteText('Patient: Frank Blood in wound.').scrubbed, 'Patient: Frank Blood in wound.');
+  assert.equal(scrubClinicalNoteText('Patient: Frank Blood on rectal exam.').scrubbed, 'Patient: Frank Blood on rectal exam.');
+  assert.equal(scrubClinicalNoteText('Patient: Frank Blood seen in the exam room today.').scrubbed, 'Patient: [REDACTED_NAME] seen in the exam room today.');
+  assert.equal(scrubClinicalNoteText('Patient: Frank Blood seen in wound clinic.').scrubbed, 'Patient: [REDACTED_NAME] seen in wound clinic.');
   assert.equal(scrubClinicalNoteText('Patient: Frank Blood seen in clinic today.').scrubbed, 'Patient: [REDACTED_NAME] seen in clinic today.');
   assert.equal(scrubClinicalNoteText('Patient: Frank Blood seen at home.').scrubbed, 'Patient: [REDACTED_NAME] seen at home.');
   assert.equal(scrubClinicalNoteText('Patient: Frank Blood on dialysis.').scrubbed, 'Patient: [REDACTED_NAME] on dialysis.');
@@ -1229,6 +1233,11 @@ test('round-4 regressions: note-deid See/Chest/Blood Pressure, survival landmark
   assert.equal(scrubClinicalNoteText('Provider: Salter Harris III, MD').scrubbed, 'Provider: [REDACTED_NAME] III, MD');
   assert.equal(scrubClinicalNoteText('Patient: Salter Harris III MD').scrubbed, 'Patient: [REDACTED_NAME] III MD');
   assert.equal(scrubClinicalNoteText('Patient: Salter Harris III, M.D.').scrubbed, 'Patient: [REDACTED_NAME] III, M.D.');
+  assert.equal(scrubClinicalNoteText('Patient: Salter Harris III, MD/PhD').scrubbed, 'Patient: [REDACTED_NAME] III, MD/PhD');
+  assert.equal(scrubClinicalNoteText('Patient: Salter Harris III, PA-C').scrubbed, 'Patient: [REDACTED_NAME] III, PA-C');
+  assert.equal(scrubClinicalNoteText('Patient: Salter Harris III, RN-BC').scrubbed, 'Patient: [REDACTED_NAME] III, RN-BC');
+  assert.equal(scrubClinicalNoteText('Patient: Salter Harris III, MD/MPH').scrubbed, 'Patient: [REDACTED_NAME] III, MD/MPH');
+  assert.equal(scrubClinicalNoteText('Patient: Salter Harris III MBBS').scrubbed, 'Patient: [REDACTED_NAME] III MBBS');
   assert.equal(scrubClinicalNoteText('Patient: Salter Harris III 52M').scrubbed, 'Patient: [REDACTED_NAME] III 52M');
   assert.equal(scrubClinicalNoteText('Patient: Salter Harris II').scrubbed, 'Patient: Salter Harris II');
   assert.equal(scrubClinicalNoteText('Name: Salter, Harris').scrubbed, 'Name: [REDACTED_NAME]');

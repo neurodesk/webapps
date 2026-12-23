@@ -158,9 +158,9 @@ const EPONYM_SURNAME_WORDS = new Set(['bengal', 'blood', 'bonnet', 'flint', 'kni
 
 const EPONYM_LABEL_FOLLOWERS = /^[ \t]+(?:score|scale|index|criteria|class|classification|grade|stage|type|tear|laceration|murmur|syndrome|disease|stain|dye|solution|position|sign|phenomenon|triad|reflex|maneuver|titer|assay|fracture|lesion|deformity|defect|impaction|injury|purpura|vasculitis|nephritis|granulomatosis|encephalopathy|spasticity|rigidity|tooth|perthes)\b/i;
 
-const FRANK_BLOOD_CLINICAL_RE = /^[ \t]+(?:pressure\b|(?:(?:seen|observed|found|noted|present)[ \t]+)?(?:in|per|on|from)[ \t]+(?:the[ \t]+)?(?:stool|urine|sputum|emesis|vomitus|rectum|rectal|dre|exam|vagina|vaginal|nose|nares|mouth|throat|wound|drain|dressing|diaper|toilet|bowl|lavage|aspirate|effusion|fluid|csf|sample|specimen)\b|(?:stool|urine|sputum|emesis|vomitus|rectum|streaking)\b)/i;
+const FRANK_BLOOD_CLINICAL_RE = /^[ \t]+(?:pressure\b|(?:(?:seen|observed|found|noted|present)[ \t]+)?(?:in|per|on|from)[ \t]+(?:the[ \t]+)?(?:stool|urine|sputum|emesis|vomitus|rectum|rectal|dre|vagina|vaginal|nose|nares|mouth|throat|wound|drain|dressing|diaper|toilet|bowl|lavage|aspirate|effusion|fluid|csf|sample|specimen)\b(?![ \t]+(?:room|clinic|center|centre|care|unit|ward|dept|department|office|suite|service|team|consult|program)\b)|(?:stool|urine|sputum|emesis|vomitus|rectum|streaking)\b)/i;
 
-const SALTER_CREDENTIAL_RE = /^(?:[ \t]*,[ \t]*|[ \t]+)(?:M\.?D\.?|D\.?O\.?|R\.?N\.?|N\.?P\.?|P\.?A\.?|Ph\.?D\.?|Jr\.?|Sr\.?)(?=\s|$|[,;.)\]!?:])/i;
+const SALTER_CREDENTIAL_RE = /^(?:[ \t]*,[ \t]*|[ \t]+)(?:M\.?D\.?|D\.?O\.?|R\.?N\.?|N\.?P\.?|P\.?A\.?|Ph\.?D\.?|M\.?B\.?B\.?S\.?|M\.?B\.?Ch\.?B\.?|F\.?R\.?A\.?C\.?[SP]\.?|D\.?D\.?S\.?|D\.?M\.?D\.?|D\.?P\.?M\.?|Pharm\.?D\.?|M\.?P\.?H\.?|F\.?A\.?C\.?[SP]\.?|Jr\.?|Sr\.?)(?=\s|$|[,;.)\]!?:/-])/i;
 
 const EXPLICIT_PERSON_NAME_LABEL_RE = /\b(?:Name|Signed[ \t]+by|Dictated[ \t]+by|Attending|PCP|Provider|Clinician|Contact|Spouse|Daughter|Son|Mother|Father)\b/i;
 
