@@ -142,6 +142,41 @@ export function makeToothRecord(fdi, raw = {}) {
   };
 }
 
+export const CLINICAL_STS2D_OPG_SPEC = Object.freeze({
+  filename: "sts2d-clinical-panoramic.png",
+  sha256: "e1b2e1a858fbfa21ccd39d2ca0ecfb373cb7d2116698ab39e279b33ce52c9d67",
+});
+
+export function isVerifiedClinicalSts2dOpg(filename, sha256) {
+  if (typeof filename !== "string" || typeof sha256 !== "string") return false;
+  const base = filename.replace(/^.*[/\\]/, "").toLowerCase();
+  return (
+    base === CLINICAL_STS2D_OPG_SPEC.filename &&
+    sha256.toLowerCase() === CLINICAL_STS2D_OPG_SPEC.sha256
+  );
+}
+
+/**
+ * Anatomically aligned starter calipers for the shipped STS-2D-Tooth pediatric
+ * mixed-dentition OPG (640×320 px, Patient Left permanent teeth 31–37).
+ */
+export function clinicalSts2dTeeth() {
+  const specs = {
+    "31": { stage: "G", closed: false, openApexPx: 3, crownTip: { x: 326, y: 195 }, apexCenter: { x: 326, y: 250 } },
+    "32": { stage: "F", closed: false, openApexPx: 5, crownTip: { x: 342, y: 200 }, apexCenter: { x: 342, y: 254 } },
+    "33": { stage: "E", closed: false, openApexPx: 14, crownTip: { x: 360, y: 240 }, apexCenter: { x: 356, y: 282 } },
+    "34": { stage: "D", closed: false, openApexPx: 12, crownTip: { x: 389, y: 226 }, apexCenter: { x: 386, y: 260 } },
+    "35": { stage: "D", closed: false, openApexPx: 12, crownTip: { x: 421, y: 222 }, apexCenter: { x: 421, y: 254 } },
+    "36": { stage: "F", closed: false, openApexPx: 9, crownTip: { x: 454, y: 184 }, apexCenter: { x: 460, y: 240 } },
+    "37": { stage: "D", closed: false, openApexPx: 16, crownTip: { x: 494, y: 182 }, apexCenter: { x: 485, y: 215 } },
+  };
+  const out = {};
+  for (const fdi of TOOTH_FDIS) {
+    out[fdi] = makeToothRecord(fdi, specs[fdi]);
+  }
+  return out;
+}
+
 /**
  * Neutral proportional starter tooth calipers for arbitrary (non-phantom) OPG images.
  * Placed across Patient Left (Image Right, x > width / 2) in the lower mandibular arch region.

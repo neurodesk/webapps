@@ -88,11 +88,7 @@ export function volumeWorldBounds(vol) {
   };
 }
 
-/**
- * Initialize 7 editable U-shaped arch control points cleanly centered in the
- * mid-axial plane of an arbitrary CBCT volume (ordered right -> anterior -> left).
- */
-export function buildDefaultArchControlPoints(vol) {
+function buildCenteredFallbackArch(vol) {
   const bounds = volumeWorldBounds(vol);
   const midK = Math.floor((vol.dims[2] - 1) / 2);
   const midWorld = voxelToWorld(
@@ -112,10 +108,227 @@ export function buildDefaultArchControlPoints(vol) {
   ]);
 }
 
+function resamplePolyline2d(pts, count) {
+  if (pts.length === count) return pts;
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) {
+    cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  }
+  const total = cum[cum.length - 1];
+  if (total < 1e-6) return pts.slice(0, count);
+  const out = [];
+  for (let k = 0; k < count; k++) {
+    const target = (total * k) / (count - 1);
+    let idx = 0;
+    while (idx < cum.length - 2 && cum[idx + 1] < target) idx++;
+    const span = Math.max(1e-9, cum[idx + 1] - cum[idx]);
+    const frac = Math.max(0, Math.min(1, (target - cum[idx]) / span));
+    out.push([
+      pts[idx][0] + frac * (pts[idx + 1][0] - pts[idx][0]),
+      pts[idx][1] + frac * (pts[idx + 1][1] - pts[idx][1]),
+    ]);
+  }
+  return out;
+}
+
+/**
+ * Dynamically detect high-intensity bone/dental voxels in the mid-axial slab and fit
+ * 7 smooth editable arch control points inside the occupied anatomical bone arc.
+ * Works for both bilateral full-arch CBCTs and unilateral hemi-jaw ROIs, falling back
+ * to a centered mid-axial horseshoe only when bone voxels are absent.
+ */
+export function fitArchControlPointsFromVolume(vol) {
+  if (!vol?.data || !Array.isArray(vol.dims) || vol.dims.length !== 3) {
+    return null;
+  }
+  const [nx, ny, nz] = vol.dims;
+  const xy = nx * ny;
+  const kLo = Math.max(0, Math.floor(nz * 0.35));
+  const kHi = Math.min(nz - 1, Math.ceil(nz * 0.65));
+
+  let bestK = Math.floor((nz - 1) / 2);
+  let bestScore = -1;
+  for (let k = kLo; k <= kHi; k++) {
+    let score = 0;
+    for (let j = 0; j < ny; j += 2) {
+      const row = k * xy + j * nx;
+      for (let i = 0; i < nx; i += 2) {
+        const v = vol.data[row + i];
+        if (v >= 800) score += 2;
+        else if (v >= 400) score += 1;
+      }
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestK = k;
+    }
+  }
+  if (bestScore < 20) return null;
+
+  const zWorld = voxelToWorld(vol.affine, (nx - 1) * 0.5, (ny - 1) * 0.5, bestK)[2];
+  const slabHalf = Math.max(1, Math.round(nz * 0.08));
+  const sk0 = Math.max(0, bestK - slabHalf);
+  const sk1 = Math.min(nz - 1, bestK + slabHalf);
+  const step = Math.max(1, Math.floor(Math.max(nx, ny) / 96));
+
+  const pts = [];
+  for (const thresh of [600, 350]) {
+    pts.length = 0;
+    for (let j = 0; j < ny; j += step) {
+      for (let i = 0; i < nx; i += step) {
+        let maxV = -Infinity;
+        for (let k = sk0; k <= sk1; k++) {
+          const v = vol.data[k * xy + j * nx + i];
+          if (v > maxV) maxV = v;
+        }
+        if (maxV >= thresh) {
+          const [wx, wy] = voxelToWorld(vol.affine, i, j, bestK);
+          pts.push([wx, wy, Math.min(2500, maxV - thresh + 100)]);
+        }
+      }
+    }
+    if (pts.length >= 40) break;
+  }
+  if (pts.length < 40) return null;
+
+  let sw = 0;
+  let mx = 0;
+  let my = 0;
+  for (const [x, y, w] of pts) {
+    sw += w;
+    mx += x * w;
+    my += y * w;
+  }
+  mx /= sw;
+  my /= sw;
+
+  let cxx = 0;
+  let cxy = 0;
+  let cyy = 0;
+  for (const [x, y, w] of pts) {
+    const dx = x - mx;
+    const dy = y - my;
+    cxx += w * dx * dx;
+    cxy += w * dx * dy;
+    cyy += w * dy * dy;
+  }
+  const angle = 0.5 * Math.atan2(2 * cxy, cxx - cyy);
+  let ux = Math.cos(angle);
+  let uy = Math.sin(angle);
+  if (ux > 0) {
+    ux = -ux;
+    uy = -uy;
+  }
+  const vx = -uy;
+  const vy = ux;
+
+  const proj = pts.map(([x, y, w]) => {
+    const dx = x - mx;
+    const dy = y - my;
+    return { t: dx * ux + dy * uy, s: dx * vx + dy * vy, w, x, y };
+  });
+  proj.sort((a, b) => a.t - b.t);
+  const tMin = proj[Math.floor(proj.length * 0.03)].t;
+  const tMax = proj[Math.floor(proj.length * 0.97)].t;
+  const tSpan = tMax - tMin;
+  if (tSpan < 8) return null;
+
+  const endS = [];
+  const midS = [];
+  for (const p of proj) {
+    const f = (p.t - tMin) / tSpan;
+    if (f < 0.2 || f > 0.8) endS.push(p.s);
+    else if (f > 0.35 && f < 0.65) midS.push(p.s);
+  }
+  const mean = (arr) => arr.reduce((a, b) => a + b, 0) / Math.max(1, arr.length);
+  const sCurve = mean(midS) - mean(endS);
+  const concaveSign = sCurve >= 0 ? -1 : 1;
+  const sVals = proj.map((p) => p.s).sort((a, b) => a - b);
+  const sSpan = sVals[Math.floor(sVals.length * 0.95)] - sVals[Math.floor(sVals.length * 0.05)];
+  const isDeepArch = Math.abs(sCurve) > tSpan * 0.18 && sSpan > tSpan * 0.35;
+
+  const rawCtrl = [];
+  if (isDeepArch) {
+    const focusS = mean(endS) - concaveSign * sSpan * 0.1;
+    const fx = mx + focusS * vx;
+    const fy = my + focusS * vy;
+    const refAngle = Math.atan2(-concaveSign * vy, -concaveSign * vx);
+    const angPts = pts.map(([x, y, w]) => {
+      let da = Math.atan2(y - fy, x - fx) - refAngle;
+      while (da > Math.PI) da -= 2 * Math.PI;
+      while (da < -Math.PI) da += 2 * Math.PI;
+      return { x, y, w, da, r: Math.hypot(x - fx, y - fy) };
+    });
+    angPts.sort((a, b) => a.da - b.da);
+    const aLo = angPts[Math.floor(angPts.length * 0.03)].da;
+    const aHi = angPts[Math.floor(angPts.length * 0.97)].da;
+    const nBins = 7;
+    const binHalf = (aHi - aLo) / (nBins * 1.4);
+    for (let b = 0; b < nBins; b++) {
+      const target = aLo + (aHi - aLo) * (b / (nBins - 1));
+      let wSum = 0;
+      let rSum = 0;
+      for (const p of angPts) {
+        if (Math.abs(p.da - target) <= binHalf) {
+          wSum += p.w;
+          rSum += p.r * p.w;
+        }
+      }
+      if (wSum > 0) {
+        const rMean = rSum / wSum;
+        const ang = refAngle + target;
+        rawCtrl.push([fx + rMean * Math.cos(ang), fy + rMean * Math.sin(ang)]);
+      }
+    }
+  } else {
+    const nBins = 7;
+    const binHalf = tSpan / (nBins * 1.3);
+    for (let b = 0; b < nBins; b++) {
+      const targetT = tMin + tSpan * (b / (nBins - 1));
+      let wSum = 0;
+      let xSum = 0;
+      let ySum = 0;
+      for (const p of proj) {
+        if (Math.abs(p.t - targetT) <= binHalf) {
+          wSum += p.w;
+          xSum += p.x * p.w;
+          ySum += p.y * p.w;
+        }
+      }
+      if (wSum > 0) rawCtrl.push([xSum / wSum, ySum / wSum]);
+    }
+  }
+
+  if (rawCtrl.length < 3) return null;
+  const seven = resamplePolyline2d(rawCtrl, 7);
+  if (seven[0][0] < seven[seven.length - 1][0]) seven.reverse();
+  const bounds = volumeWorldBounds(vol);
+  const clampedZ = Math.max(bounds.minZ, Math.min(bounds.maxZ, zWorld));
+  return {
+    sliceIndex: bestK,
+    points: seven.map(([x, y]) => [
+      Number(Math.max(bounds.minX, Math.min(bounds.maxX, x)).toFixed(2)),
+      Number(Math.max(bounds.minY, Math.min(bounds.maxY, y)).toFixed(2)),
+      Number(clampedZ.toFixed(2)),
+    ]),
+  };
+}
+
+/**
+ * Initialize 7 editable arch control points fitted to the occupied bone/dental arc
+ * in the mid-axial slab (or centered mid-axial horseshoe if bone is absent).
+ */
+export function buildDefaultArchControlPoints(vol) {
+  const fitted = fitArchControlPointsFromVolume(vol);
+  return fitted ? fitted.points : buildCenteredFallbackArch(vol);
+}
+
 export function describeArchOrigin(origin) {
   switch (origin) {
     case "reference-phantom":
       return "Reference mandible phantom arch spline (auto-applied after filename and SHA-256 verification).";
+    case "auto-fitted":
+      return "Auto-fitted mid-axial bone/dental arch spline (editable on the axial CBCT plane).";
     case "user-edited":
       return "User-edited arch spline on the axial CBCT plane.";
     case "parameter-supplied":

@@ -28,7 +28,13 @@ import {
   worldToVoxel,
 } from "@neurodesk/dental-core";
 import { APP, isVerifiedCeph3dPhantom, LANDMARK_DEFS } from "./config.js";
-import { buildCeph3dCsv, buildCeph3dReportJson, computeCeph3dAnalysis } from "./core/ceph3d.js";
+import {
+  buildAnatomicalFrame3d,
+  buildCeph3dCsv,
+  buildCeph3dReportJson,
+  computeCeph3dAnalysis,
+  intersectPlaneWithSlice,
+} from "./core/ceph3d.js";
 import { renderCeph3dReport } from "./display.js";
 import examples from "../examples.json";
 
@@ -74,9 +80,9 @@ $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 
 const results = createResultList({
   element: $("resultList"),
-  onView: () => {
-    viewMode = "report";
-    toolbar.setActive("report");
+  onView: (stage) => {
+    viewMode = stage === "snapshot" ? "mpr" : "report";
+    toolbar.setActive(viewMode);
     updateViewMode();
   },
   onDownload: (_stage, item) => downloadFile(item.file),
@@ -144,21 +150,157 @@ function renderSliceCanvas() {
   lastSliceTransform = transform;
   lastSliceInfo = { plane, idx, slice };
 
+  const projectWorldToSlice = (pt) => {
+    const vox = worldToVoxel(volState.vol.invAffine, pt[0], pt[1], pt[2]);
+    if (plane === "axial") {
+      return { col: vox[0], row: volState.vol.dims[1] - 1 - vox[1], sliceDist: Math.abs(vox[2] - idx) };
+    }
+    if (plane === "coronal") {
+      return { col: vox[0], row: volState.vol.dims[2] - 1 - vox[2], sliceDist: Math.abs(vox[1] - idx) };
+    }
+    return { col: vox[1], row: volState.vol.dims[2] - 1 - vox[2], sliceDist: Math.abs(vox[0] - idx) };
+  };
+
+  const sliceCornerToWorld = (col, row) => {
+    if (plane === "axial") {
+      return voxelToWorld(volState.vol.affine, col, volState.vol.dims[1] - 1 - row, idx);
+    }
+    if (plane === "coronal") {
+      return voxelToWorld(volState.vol.affine, col, idx, volState.vol.dims[2] - 1 - row);
+    }
+    return voxelToWorld(volState.vol.affine, idx, col, volState.vol.dims[2] - 1 - row);
+  };
+
+  const drawPillLabel = (text, x, y, bgColor, fgColor = "#f8fafc") => {
+    ctx.save();
+    ctx.font = "600 11px Inter, system-ui, sans-serif";
+    const padX = 5;
+    const tw = ctx.measureText(text).width;
+    const boxW = tw + padX * 2;
+    const boxH = 18;
+    const bx = Math.max(6, Math.min(w - boxW - 6, x));
+    const by = Math.max(6, Math.min(h - boxH - 6, y));
+    ctx.fillStyle = bgColor;
+    ctx.fillRect(bx, by, boxW, boxH);
+    ctx.fillStyle = fgColor;
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, bx + padX, by + boxH * 0.5);
+    ctx.restore();
+  };
+
+  // Draw 3D cephalometric reference planes and landmark lines after analysis has run
+  if (lastRun) {
+    const frame = lastRun.frame;
+    const cornersWorld = [
+      sliceCornerToWorld(0, 0),
+      sliceCornerToWorld(slice.width - 1, 0),
+      sliceCornerToWorld(slice.width - 1, slice.height - 1),
+      sliceCornerToWorld(0, slice.height - 1),
+    ];
+
+    if (frame) {
+      const planeSpecs = [
+        {
+          label: "FH",
+          origin: frame.fhOrigin || frame.origin,
+          normal: frame.eSuperior,
+          color: "#38bdf8",
+          dash: [7, 4],
+        },
+        {
+          label: "MSP",
+          origin: frame.origin,
+          normal: frame.eRight,
+          color: "#34d399",
+          dash: [4, 4],
+        },
+      ];
+      for (const spec of planeSpecs) {
+        const seg = intersectPlaneWithSlice(spec.origin, spec.normal, cornersWorld, slice.width, slice.height);
+        if (!seg) continue;
+        const [x1, y1] = transform.toCanvas(seg[0][0], seg[0][1]);
+        const [x2, y2] = transform.toCanvas(seg[1][0], seg[1][1]);
+        ctx.save();
+        ctx.strokeStyle = spec.color;
+        ctx.lineWidth = 2;
+        ctx.setLineDash(spec.dash);
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+        ctx.restore();
+        const lx = x1 < x2 ? x1 + 8 : x2 + 8;
+        const ly = x1 < x2 ? y1 - 22 : y2 - 22;
+        drawPillLabel(spec.label, lx, ly, "rgba(15, 23, 42, 0.88)", spec.color);
+      }
+    }
+
+    const lineSpecs = [];
+    if (plane === "sagittal") {
+      lineSpecs.push(
+        { a: landmarks.S, b: landmarks.N, label: "S–N", color: "#f59e0b", width: 2.2 },
+        { a: landmarks.N, b: landmarks.A, label: "N–A", color: "#c084fc", width: 1.6 },
+        { a: landmarks.N, b: landmarks.B, label: "N–B", color: "#fb7185", width: 1.6 },
+      );
+      if (landmarks.GoR && landmarks.GoL && landmarks.Me) {
+        const goMid = [
+          0.5 * (landmarks.GoR[0] + landmarks.GoL[0]),
+          0.5 * (landmarks.GoR[1] + landmarks.GoL[1]),
+          0.5 * (landmarks.GoR[2] + landmarks.GoL[2]),
+        ];
+        lineSpecs.push({ a: goMid, b: landmarks.Me, label: "Go–Me", color: "#facc15", width: 1.8 });
+      }
+    } else if (plane === "coronal") {
+      lineSpecs.push(
+        { a: landmarks.PoR, b: landmarks.PoL, label: "PoR–PoL", color: "#38bdf8", width: 1.8 },
+        { a: landmarks.OrR, b: landmarks.OrL, label: "OrR–OrL", color: "#f59e0b", width: 1.8 },
+        { a: landmarks.GoR, b: landmarks.GoL, label: "GoR–GoL", color: "#facc15", width: 1.8 },
+        { a: landmarks.U6R, b: landmarks.U6L, label: "U6R–U6L", color: "#c084fc", width: 1.8 },
+      );
+    } else {
+      lineSpecs.push(
+        { a: landmarks.S, b: landmarks.N, label: "S–N", color: "#f59e0b", width: 2 },
+        { a: landmarks.PoR, b: landmarks.PoL, label: "PoR–PoL", color: "#38bdf8", width: 1.6 },
+        { a: landmarks.OrR, b: landmarks.OrL, label: "OrR–OrL", color: "#c084fc", width: 1.6 },
+      );
+    }
+
+    for (const seg of lineSpecs) {
+      if (!seg.a || !seg.b) continue;
+      const pa = projectWorldToSlice(seg.a);
+      const pb = projectWorldToSlice(seg.b);
+      const [ax, ay] = transform.toCanvas(pa.col, pa.row);
+      const [bx, by] = transform.toCanvas(pb.col, pb.row);
+      ctx.save();
+      ctx.strokeStyle = seg.color;
+      ctx.lineWidth = seg.width;
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(bx, by);
+      ctx.stroke();
+      ctx.restore();
+      drawPillLabel(seg.label, 0.5 * (ax + bx) + 6, 0.5 * (ay + by) - 20, "rgba(15, 23, 42, 0.86)", seg.color);
+    }
+
+    const s = lastRun.result.sagittal;
+    const summaryParts = [];
+    if (s.snFhDeg !== null) summaryParts.push(`SN–FH ${s.snFhDeg.toFixed(1)}°`);
+    if (s.anbDeg !== null) summaryParts.push(`ANB ${s.anbDeg.toFixed(1)}°`);
+    if (s.fmaDeg !== null) summaryParts.push(`FMA ${s.fmaDeg.toFixed(1)}°`);
+    if (lastRun.result.asymmetry.mentonDeviationMm !== null) {
+      summaryParts.push(`Me ${lastRun.result.asymmetry.mentonDeviationMm.toFixed(1)} mm`);
+    }
+    const badge = summaryParts.length
+      ? `3D Frame · ${summaryParts.join(" · ")}`
+      : `3D Ceph · ${lastRun.result.provenanceStatus.placedCount} landmarks`;
+    drawPillLabel(badge, 10, 10, "rgba(15, 23, 42, 0.9)", "#e2e8f0");
+  }
+
   // Draw landmarks near this slice
   const activeId = $("activeLandmark").value;
   ctx.font = "600 11px Inter, system-ui, sans-serif";
   for (const [id, pt] of Object.entries(landmarks)) {
-    const vox = worldToVoxel(volState.vol.invAffine, pt[0], pt[1], pt[2]);
-    let col = 0;
-    let row = 0;
-    let sliceDist = 0;
-    if (plane === "axial") {
-      col = vox[0]; row = volState.vol.dims[1] - 1 - vox[1]; sliceDist = Math.abs(vox[2] - idx);
-    } else if (plane === "coronal") {
-      col = vox[0]; row = volState.vol.dims[2] - 1 - vox[2]; sliceDist = Math.abs(vox[1] - idx);
-    } else {
-      col = vox[1]; row = volState.vol.dims[2] - 1 - vox[2]; sliceDist = Math.abs(vox[0] - idx);
-    }
+    const { col, row, sliceDist } = projectWorldToSlice(pt);
     if (sliceDist > 6) continue;
     const [cx, cy] = transform.toCanvas(col, row);
     ctx.beginPath();
@@ -379,6 +521,8 @@ function runAnalysis(signal) {
       isVerifiedPhantom: volState.verified,
       landmarkSource,
     });
+    const frame = buildAnatomicalFrame3d(landmarks);
+    lastRun = { result, frame, files: null };
     renderSliceCanvas();
     const ctx = $("canvas").getContext("2d");
     const imgData = ctx.getImageData(0, 0, $("canvas").width, $("canvas").height);
@@ -401,7 +545,7 @@ function runAnalysis(signal) {
         file: new File([csvText], "ceph-3d-metrics.csv", { type: "text/csv" }),
       },
     };
-    lastRun = { result, files };
+    lastRun.files = files;
     renderCeph3dReport($("report"), result, volState.file.name);
     results.render(files);
     $("outputSection").open = true;

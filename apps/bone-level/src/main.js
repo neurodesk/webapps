@@ -32,10 +32,12 @@ import { createRadiographViewer } from "@neurodesk/dental-core/viewer2d";
 import workerUrl from "./worker.js?worker&url";
 import {
   APP,
+  CLINICAL_PERIAPICAL_101,
   DEFAULTS,
   LANDMARK_SPECS,
   SettingsError,
   buildDefaultLandmarks,
+  isVerifiedPeriapical101,
   readSettings,
 } from "./config.js";
 import { extractPhantomPreset, resolveCalibration } from "./core/boneLevel.js";
@@ -375,13 +377,16 @@ function resetLandmarksForCurrentInput() {
   if (input.isSyntheticPhantom) {
     const preset = extractPhantomPreset(getPhantomTruth());
     landmarks = preset.landmarks;
-    $("toothFdi").value = String(preset.toothFdi);
+    populateToothSelect($("notation").value, preset.toothFdi);
     $("pixelsPerMm").value = String(preset.pixelsPerMm);
     baseCalibration = calibrationFromPixelsPerMm(preset.pixelsPerMm, {
       plane: "object plane",
       note: "Synthetic periapical molar phantom scale (10.0 px/mm)",
     });
     manualScaleOverride = false;
+  } else if (input.isPeriapical101) {
+    landmarks = cloneLandmarks(CLINICAL_PERIAPICAL_101.landmarks);
+    populateToothSelect($("notation").value, CLINICAL_PERIAPICAL_101.toothFdi);
   } else {
     landmarks = buildDefaultLandmarks(input.width, input.height);
   }
@@ -424,14 +429,16 @@ async function loadFiles(
     const decoded = await decodeRadiographBytes(bytes, file.name);
     current.throwIfAborted();
 
-    const digest = PHANTOM_SHA256 ? await sha256Hex(bytes) : "";
+    const digest = await sha256Hex(bytes);
     current.throwIfAborted();
     const isSyntheticPhantom = Boolean(PHANTOM_SHA256 && digest === PHANTOM_SHA256);
+    const isPeriapical101 = !isSyntheticPhantom && isVerifiedPeriapical101(file.name, digest);
 
     input = {
       file,
       ...decoded,
       isSyntheticPhantom,
+      isPeriapical101,
     };
 
     $("invertDisplay").checked = false;
@@ -446,6 +453,13 @@ async function loadFiles(
       });
       populateToothSelect($("notation").value, preset.toothFdi);
       $("pixelsPerMm").value = String(preset.pixelsPerMm);
+    } else if (isPeriapical101) {
+      landmarks = cloneLandmarks(CLINICAL_PERIAPICAL_101.landmarks);
+      baseCalibration = decoded.calibration;
+      populateToothSelect($("notation").value, CLINICAL_PERIAPICAL_101.toothFdi);
+      $("pixelsPerMm").value = isCalibrated(decoded.calibration)
+        ? String(Number(decoded.calibration.pixelsPerMm.toFixed(4)))
+        : "0";
     } else {
       landmarks = buildDefaultLandmarks(decoded.width, decoded.height);
       baseCalibration = decoded.calibration;

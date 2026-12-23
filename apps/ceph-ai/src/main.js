@@ -59,14 +59,21 @@ const toolbar = createViewerToolbar({
       active: true,
       onClick: () => {
         viewMode = 'tracing';
+        toolbar.setActive('tracing');
         updateViewMode();
       },
     },
     {
       id: 'report',
       label: 'Report',
+      disabled: true,
       onClick: () => {
+        if (!lastRun) {
+          toolbar.setActive(viewMode);
+          return;
+        }
         viewMode = 'report';
+        toolbar.setActive('report');
         updateViewMode();
       },
     },
@@ -91,9 +98,9 @@ $('privacyBtn').onclick = () => info.open('Privacy', $('privacyContent'));
 
 const results = createResultList({
   element: $('resultList'),
-  onView: () => {
-    viewMode = 'report';
-    toolbar.setActive('report');
+  onView: (stage) => {
+    viewMode = stage === 'tracing' ? 'tracing' : 'report';
+    toolbar.setActive(viewMode);
     updateViewMode();
   },
   onDownload: (_stage, item) => downloadFile(item.file),
@@ -114,6 +121,11 @@ function status(message, error = false) {
   $('statusText').textContent = message;
   $('statusText').classList.toggle('error', error);
   log.log(message, error ? 'error' : 'info');
+}
+
+function syncViewTabs() {
+  const reportTab = toolbar.viewTabs?.querySelector('[data-view="report"]');
+  if (reportTab) reportTab.disabled = !lastRun;
 }
 
 function updateRunButton() {
@@ -233,10 +245,17 @@ function renderTracingCanvas() {
     ctx.fill();
     ctx.stroke();
 
+    const textWidth = ctx.measureText(lm.symbol).width;
+    const rightBound = Math.min(w - 6, ox + drawW - 4);
+    const placeLeft = cx + 6 + textWidth > rightBound;
+    const lx = placeLeft
+      ? Math.max(4, cx - 6 - textWidth)
+      : Math.max(4, cx + 6);
+    const ly = Math.max(10, Math.min(h - 10, cy));
     ctx.fillStyle = '#0f172a';
-    ctx.fillText(lm.symbol, cx + 7, cy + 1);
+    ctx.fillText(lm.symbol, lx + 1, ly + 1);
     ctx.fillStyle = '#f8fafc';
-    ctx.fillText(lm.symbol, cx + 6, cy);
+    ctx.fillText(lm.symbol, lx, ly);
   }
   ctx.restore();
 }
@@ -287,6 +306,7 @@ function recomputeAndPublish(opts, runMeta, snapMeta, inferenceOptions) {
     autoFlipped: Boolean(runMeta?.autoFlipped),
   });
   lastRun = { result, runMeta, snapMeta, inferenceOptions };
+  syncViewTabs();
   const { files, provenanceObj } = buildResultFiles(result, snapMeta);
   results.render(files);
   $('outputSection').open = true;
@@ -412,6 +432,13 @@ async function loadRadiographFiles(files, signal = null) {
   landmarks = null;
   lastRun = null;
   results.render({});
+  $('reportView').replaceChildren();
+  syncViewTabs();
+  if (viewMode === 'report') {
+    viewMode = 'tracing';
+    toolbar.setActive('tracing');
+    updateViewMode();
+  }
   $('emptyState').hidden = true;
 
   if (isVerifiedAarizExample(imgState.meta)) {
@@ -618,8 +645,11 @@ const exampleSelector = createExampleSelector({
       if (!files.length) throw new Error('Example bundle missing radiograph file.');
       const loaded = await loadRadiographFiles(files, signal);
       assertCurrent();
-      if (!loaded) return;
-      progress.end(`Loaded ${example.label}`);
+      if (!loaded) {
+        progress.reset();
+        return;
+      }
+      progress.reset(`Loaded ${example.label}`);
       status(`Loaded ${example.label}`);
     } catch (err) {
       progress.reset();
@@ -639,6 +669,7 @@ $('cancelButton').onclick = () => {
 };
 
 updateRunButton();
+syncViewTabs();
 renderTracingCanvas();
 
 registerAppAutomation({

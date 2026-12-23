@@ -2,7 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { buildEulerRotation3, generateCeph3dPhantom, sha256Hex } from "@neurodesk/dental-core";
 import { isVerifiedCeph3dPhantom, PHANTOM_GUARD } from "../src/config.js";
-import { buildCeph3dCsv, buildCeph3dReportJson, computeCeph3dAnalysis } from "../src/core/ceph3d.js";
+import {
+  buildAnatomicalFrame3d,
+  buildCeph3dCsv,
+  buildCeph3dReportJson,
+  computeCeph3dAnalysis,
+  intersectPlaneWithSlice,
+} from "../src/core/ceph3d.js";
 
 function transformLandmarks(lms, R, t) {
   const out = {};
@@ -121,4 +127,43 @@ test("Unplaced user CBCT returns null ('Not measured') for all 3D cephalometric 
   assert.equal(empty.sagittal.snaDeg, null);
   assert.equal(empty.asymmetry.mentonDeviationMm, null);
   assert.equal(empty.cants.occlusalRollCantDeg, null);
+});
+
+test("intersectPlaneWithSlice computes exact FH and MSP intersections on orthogonal slices", async () => {
+  const phantom = await generateCeph3dPhantom();
+  const frame = buildAnatomicalFrame3d(phantom.landmarks);
+  assert.ok(frame);
+
+  // Sagittal slice at x = 0 spanning y in [-60, 60], z in [-60, 60] (121 x 121)
+  const sagCorners = [
+    [0, -60, 60],
+    [0, 60, 60],
+    [0, 60, -60],
+    [0, -60, -60],
+  ];
+  const fhSeg = intersectPlaneWithSlice(frame.fhOrigin, frame.eSuperior, sagCorners, 121, 121);
+  assert.ok(fhSeg, "expected FH plane to intersect sagittal slice");
+  const [[c1, r1], [c2, r2]] = fhSeg;
+  assert.ok(Math.abs(c1 - c2) > 100, "FH intersection should span across the sagittal slice width");
+  assert.ok(r1 >= 0 && r1 <= 120 && r2 >= 0 && r2 <= 120);
+
+  // Coronal slice at y = 0 spanning x in [-60, 60], z in [-60, 60]
+  const corCorners = [
+    [-60, 0, 60],
+    [60, 0, 60],
+    [60, 0, -60],
+    [-60, 0, -60],
+  ];
+  const mspSeg = intersectPlaneWithSlice(frame.origin, frame.eRight, corCorners, 121, 121);
+  assert.ok(mspSeg, "expected MSP plane to intersect coronal slice");
+  assert.ok(Math.abs(mspSeg[0][1] - mspSeg[1][1]) > 100, "MSP intersection should span vertically across coronal slice");
+
+  // Plane completely outside slice returns null
+  const farCorners = [
+    [-60, 0, 100],
+    [60, 0, 100],
+    [60, 0, 80],
+    [-60, 0, 80],
+  ];
+  assert.equal(intersectPlaneWithSlice(frame.fhOrigin, frame.eSuperior, farCorners, 121, 121), null);
 });

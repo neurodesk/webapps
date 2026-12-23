@@ -469,7 +469,9 @@ function setView(nextView) {
   const showReport = nextView === "report" && Boolean(run);
   $("report").hidden = !showReport;
   canvas.hidden = showReport;
-  if (!showReport) {
+  if (showReport) {
+    $("location").textContent = "";
+  } else {
     refreshOverlay();
     draw();
   }
@@ -859,16 +861,24 @@ async function loadFiles(filesPromise, signal, { label = "Reading wound image…
       format: decoded.format,
       rgba: decoded.data,
     };
+    if (drag) {
+      if (canvas.hasPointerCapture?.(drag.pointerId)) {
+        canvas.releasePointerCapture(drag.pointerId);
+      }
+      drag = null;
+    }
     ruler = null;
     rulerPending = null;
     seed = null;
     $("pixelsPerMm").value = "0";
+    $("location").textContent = "";
     syncCoordinateInputs();
     syncCoordinateBounds();
     clearRun();
     refreshBase();
     refreshOverlay();
     $("emptyState").hidden = true;
+    setTool("inspect");
     setView("ryb");
     draw();
     $("imageInput").dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files: [file] } }));

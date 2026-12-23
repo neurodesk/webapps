@@ -1,11 +1,17 @@
 # Renovate
 
-The `renovate` workflow checks `neurodesk/webapps` daily at 07:53 UTC and runs
-a second pass on Thursdays at 10:53 UTC inside the routine window. Pull requests
-that edit the workflow or its configuration run the same strict repository
-config validator (`--strict --no-global`) as the scheduled job. Routine updates
-have a Thursday window (06:00 through 11:59 UTC) and a three-day minimum release
-age. Live runs only execute on `refs/heads/main` in `neurodesk/webapps`.
+`neurodesk/webapps` uses the **Mend-hosted Renovate** GitHub App with
+`.github/renovate.json`. Routine updates have a Thursday window (06:00 through
+11:59 UTC) and a three-day minimum release age. `toolSettings.nodeMaxMemory` is
+set to `2048` MiB so `pnpm` lockfile regeneration stays above Node's ~1.4 GiB
+container default heap limit without exceeding hosted container RAM.
+
+The `.github/workflows/renovate.yml` workflow validates `.github/renovate.json`
+with `renovate-config-validator --strict --no-global` on pull requests and
+provides manual `workflow_dispatch` runs (read-only dry runs by default, or
+manual live runs on `refs/heads/main` when optional self-hosted GitHub App
+credentials are configured). Its scheduled self-hosted trigger is disabled
+while Mend-hosted Renovate manages the repository.
 
 | Managed updates | When a draft can open |
 | --- | --- |
@@ -32,12 +38,15 @@ apps' lockfile entries.
 | Rust toolchains, QSM git crates (`qsm-core`, `qsmxt-engine`) and Cargo lockfile maintenance | Update in the owning Rust workspace and run its parity checks. |
 | `packageExtensions` pinned parser (`@swc/core` in `pnpm-workspace.yaml`) | Update manually alongside `dependency-cruiser`. |
 
-## GitHub App
+## Optional self-hosted GitHub App
+
+Mend-hosted Renovate does not require repository credentials. The setup below
+is only needed if you want to run live `workflow_dispatch` executions from
+`.github/workflows/renovate.yml` or migrate back to self-hosted runs:
 
 The dedicated App opens draft pull requests that trigger CI and commits via the
 GitHub API (`RENOVATE_PLATFORM_COMMIT=enabled`). The workflow token can read the
-repository for a manual dry run on `main`. A scheduled run with missing App
-credentials logs a warning and exits cleanly. A manual live run requires both
+repository for a manual dry run on `main`. A manual live run requires both
 credentials.
 
 1. Open the [GitHub App creation form](https://github.com/organizations/neurodesk/settings/apps/new).

@@ -33,12 +33,13 @@ export function renderOcclusionReport(container, result, upperName, lowerName) {
   cap.textContent = `3D occlusal contact & clearance summary (${upperName} vs ${lowerName}; target: ${result.settings.targetArch})`;
   const thead = doc.createElement("thead");
   const hr = doc.createElement("tr");
-  for (const h of ["Metric", "Value", "Unit", "Threshold / Notes"]) {
+  ["Metric", "Value", "Unit", "Threshold / Notes"].forEach((h, index) => {
     const th = doc.createElement("th");
     th.scope = "col";
+    if (index === 1) th.className = "nd-numeric";
     th.textContent = h;
     hr.append(th);
-  }
+  });
   thead.append(hr);
 
   const rows = [

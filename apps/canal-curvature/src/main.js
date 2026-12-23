@@ -26,9 +26,11 @@ import { createRadiographViewer } from "@neurodesk/dental-core/viewer2d";
 import workerUrl from "./worker.js?worker&url";
 import {
   APP,
+  CLINICAL_PERIAPICAL_101,
   LANDMARK_IDS,
   SettingsError,
   defaultLandmarksForImage,
+  isVerifiedPeriapical101,
   readSettings,
 } from "./config.js";
 import { analyzeCanalCurvature } from "./core/curvature.js";
@@ -470,9 +472,10 @@ async function loadFiles(
     current.throwIfAborted();
     const decoded = await decodeRadiographBytes(bytes, file.name);
     current.throwIfAborted();
-    const digest = PHANTOM_SHA256 ? await sha256Hex(bytes) : "";
+    const digest = await sha256Hex(bytes);
     current.throwIfAborted();
     const isPhantomBytes = Boolean(PHANTOM_SHA256 && digest === PHANTOM_SHA256);
+    const isPeriapical101 = !isPhantomBytes && isVerifiedPeriapical101(file.name, digest);
     if (!presetLandmarks && isPhantomBytes) {
       const truth = getPhantomTruth();
       presetLandmarks = {
@@ -488,12 +491,14 @@ async function loadFiles(
       }
     }
 
-    input = { file, ...decoded };
+    input = { file, ...decoded, isPeriapical101 };
     invertedDisplay = false;
     invertViewBtn.setAttribute("aria-pressed", "false");
 
     if (presetLandmarks) {
       landmarks = cloneLandmarks(presetLandmarks);
+    } else if (isPeriapical101) {
+      landmarks = cloneLandmarks(CLINICAL_PERIAPICAL_101.landmarks);
     } else {
       landmarks = cloneLandmarks(defaultLandmarksForImage(input.width, input.height));
     }

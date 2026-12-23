@@ -173,6 +173,28 @@ export const SOFT_TISSUE_CHAIN_IDS = Object.freeze([
   "Mep",
 ]);
 
+// Calibrated anatomical starter coordinates on the shipped Aariz clinical
+// lateral cephalogram (1972×2201 px, 10 px/mm): 12 points on the visible
+// soft-tissue facial silhouette + 4 matching skeletal reference landmarks.
+export const CLINICAL_AARIZ_LANDMARKS = Object.freeze({
+  Gp: Object.freeze({ x: 1542, y: 655 }),
+  Np: Object.freeze({ x: 1506, y: 768 }),
+  Pn: Object.freeze({ x: 1894, y: 1185 }),
+  Cm: Object.freeze({ x: 1815, y: 1265 }),
+  Sn: Object.freeze({ x: 1708, y: 1345 }),
+  Ap: Object.freeze({ x: 1695, y: 1408 }),
+  Ls: Object.freeze({ x: 1712, y: 1485 }),
+  Stms: Object.freeze({ x: 1638, y: 1552 }),
+  Li: Object.freeze({ x: 1686, y: 1618 }),
+  Bp: Object.freeze({ x: 1582, y: 1752 }),
+  Pgp: Object.freeze({ x: 1628, y: 1905 }),
+  Mep: Object.freeze({ x: 1442, y: 2030 }),
+  Po: Object.freeze({ x: 475, y: 1005 }),
+  Or: Object.freeze({ x: 1335, y: 1030 }),
+  N: Object.freeze({ x: 1442, y: 768 }),
+  B: Object.freeze({ x: 1430, y: 1772 }),
+});
+
 // Normalized [0, 1] proportional template for arbitrary lateral profiles (facing right).
 const PROPORTIONAL_TEMPLATE = Object.freeze({
   Gp: { x: 438 / 640, y: 132 / 640 },

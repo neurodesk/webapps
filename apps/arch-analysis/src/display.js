@@ -10,12 +10,13 @@ function makeTable(doc, caption, header, rows, { numeric = [] } = {}) {
   cap.textContent = caption;
   const thead = doc.createElement("thead");
   const hr = doc.createElement("tr");
-  for (const h of header) {
+  header.forEach((h, index) => {
     const th = doc.createElement("th");
     th.scope = "col";
+    if (numeric.includes(index)) th.className = "nd-numeric";
     th.textContent = h;
     hr.append(th);
-  }
+  });
   thead.append(hr);
   const tbody = doc.createElement("tbody");
   for (const { cells, flag } of rows) {

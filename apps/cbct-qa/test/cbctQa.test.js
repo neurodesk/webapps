@@ -12,9 +12,11 @@ import {
   analyzeCbctQa,
   buildCbctQaCsv,
   buildCbctQaReportJson,
+  buildQaSliceOverlays,
   computeContrastLinearity,
   computeGeometricAccuracy,
   computePresampledMtf,
+  resolveLabelRects,
   validateQaProtocol,
 } from '../src/core/cbctQa.js';
 
@@ -246,4 +248,36 @@ test('the pinned CatPhan 604 protocol requires the exact acquisition and preserv
     }),
     /without HU reference/,
   );
+});
+
+test('buildQaSliceOverlays projects inserts, background, and uniformity ROIs and resolveLabelRects separates overlaps', async () => {
+  const phantom = await generateCbctQaPhantom();
+  const vol = await decodeNiftiVolume(phantom.niftiGzBytes);
+  const res = analyzeCbctQa(vol, VERIFIED_PHANTOM.protocol, { binWidthMm: 0.1, beadThresholdHu: 1200 });
+  const midK = Math.floor(vol.dims[2] / 2);
+  const overlays = buildQaSliceOverlays(vol, VERIFIED_PHANTOM.protocol, res, midK, vol.dims[1]);
+
+  assert.equal(overlays.inserts.length, 4);
+  assert.ok(overlays.inserts.every((ins) => ins.rxSlice > 2 && ins.innerRxSlice < ins.rxSlice));
+  assert.ok(overlays.inserts.some((ins) => ins.name === 'PTFE' && ins.cnr > 30));
+  assert.ok(overlays.background && overlays.background.rxSlice > 2);
+  assert.ok(overlays.uniformity && overlays.uniformity.rims.length === 4);
+  assert.ok(overlays.mtfRoi && overlays.mtfRoi.maxCol > overlays.mtfRoi.minCol);
+  assert.equal(overlays.beads.length, 4);
+
+  // Overlapping label boxes must be separated and kept strictly inside canvas bounds
+  const boxes = [
+    { x: 100, y: 100, w: 90, h: 18 },
+    { x: 105, y: 102, w: 90, h: 18 },
+    { x: 350, y: 10, w: 90, h: 18 },
+  ];
+  const resolved = resolveLabelRects(boxes, { minX: 8, minY: 26, maxX: 400, maxY: 300 });
+  for (const b of resolved) {
+    assert.ok(b.x >= 8 && b.x + b.w <= 400);
+    assert.ok(b.y >= 26 && b.y + b.h <= 300);
+  }
+  const [a, b] = resolved;
+  const overlapX = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  const overlapY = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  assert.ok(overlapX <= 0 || overlapY <= 0, `Expected separated labels, got overlap (${overlapX}, ${overlapY})`);
 });

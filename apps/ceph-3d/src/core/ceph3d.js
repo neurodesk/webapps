@@ -124,6 +124,8 @@ export function buildAnatomicalFrame3d(landmarks) {
 
   return {
     origin: N,
+    fhOrigin: poMid,
+    orMid,
     eRight,
     eAnterior,
     eSuperior,
@@ -134,6 +136,47 @@ export function buildAnatomicalFrame3d(landmarks) {
       return [dot(d, eRight), dot(d, eAnterior), dot(d, eSuperior)];
     },
   };
+}
+
+/**
+ * Compute the 2D [col, row] line segment where a 3D plane (planeOrigin, planeNormal)
+ * intersects an orthogonal MPR slice rectangle defined by its 4 world-space corners
+ * in cyclic order: top-left (0,0), top-right (w-1,0), bottom-right (w-1,h-1), bottom-left (0,h-1).
+ */
+export function intersectPlaneWithSlice(planeOrigin, planeNormal, sliceCornersWorld, width, height) {
+  if (!isPoint3(planeOrigin) || !isPoint3(planeNormal) || !Array.isArray(sliceCornersWorld) || sliceCornersWorld.length !== 4) {
+    return null;
+  }
+  const coords = [
+    [0, 0],
+    [width - 1, 0],
+    [width - 1, height - 1],
+    [0, height - 1],
+  ];
+  const dists = sliceCornersWorld.map((c) => dot(sub(c, planeOrigin), planeNormal));
+  const hits = [];
+  const edges = [
+    [0, 1],
+    [1, 2],
+    [2, 3],
+    [3, 0],
+  ];
+  for (const [a, b] of edges) {
+    const da = dists[a];
+    const db = dists[b];
+    if (Math.abs(da) < 1e-6 && Math.abs(db) < 1e-6) continue;
+    if ((da <= 0 && db >= 0) || (da >= 0 && db <= 0)) {
+      const denom = da - db;
+      if (Math.abs(denom) < 1e-9) continue;
+      const t = Math.max(0, Math.min(1, da / denom));
+      const col = coords[a][0] + t * (coords[b][0] - coords[a][0]);
+      const row = coords[a][1] + t * (coords[b][1] - coords[a][1]);
+      const duplicate = hits.some((h) => Math.hypot(h[0] - col, h[1] - row) < 1e-3);
+      if (!duplicate) hits.push([col, row]);
+    }
+  }
+  if (hits.length < 2) return null;
+  return [hits[0], hits[1]];
 }
 
 function sagittalProjectedAngleDeg(a, vertex, b, frame) {

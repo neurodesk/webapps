@@ -33,17 +33,18 @@ export function renderIosSuperimposeReport(container, result, t1Name, t2Name) {
   const wrap = doc.createElement("div");
   wrap.className = "nd-table-scroll";
   const table = doc.createElement("table");
-  table.className = "nd-data-table";
+  table.className = "nd-data-table nd-wrap-words";
   const cap = doc.createElement("caption");
   cap.textContent = `Longitudinal 3D scan registration & wear metrics (${t1Name} vs ${t2Name})`;
   const thead = doc.createElement("thead");
   const hr = doc.createElement("tr");
-  for (const h of ["Metric", "Value", "Unit", "Details"]) {
+  ["Metric", "Value", "Unit", "Details"].forEach((h, index) => {
     const th = doc.createElement("th");
     th.scope = "col";
+    if (index === 1) th.className = "nd-numeric";
     th.textContent = h;
     hr.append(th);
-  }
+  });
   thead.append(hr);
 
   const rows = [

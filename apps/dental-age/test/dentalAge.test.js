@@ -5,8 +5,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { generatePediatricOpgPhantom, sha256Hex } from "@neurodesk/dental-core";
 import {
+  CLINICAL_STS2D_OPG_SPEC,
   PHANTOM_SPEC,
   TOOTH_FDIS,
+  clinicalSts2dTeeth,
+  isVerifiedClinicalSts2dOpg,
   isVerifiedPediatricPhantom,
   makeToothRecord,
 } from "../src/config.js";
@@ -302,4 +305,26 @@ test("Pediatric OPG phantom verification, chronological residuals, and CSV/JSON 
   assert.equal(report.results.mincer.stage, "D");
   assert.equal(report.inputMeta.verifiedSyntheticPhantom, true);
   assert.equal(report.references.length, 4);
+});
+
+test("clinical STS-2D-Tooth pediatric OPG starter calipers align inside mandibular arch with realistic mixed-dentition age", () => {
+  assert.equal(
+    isVerifiedClinicalSts2dOpg(CLINICAL_STS2D_OPG_SPEC.filename, CLINICAL_STS2D_OPG_SPEC.sha256),
+    true,
+  );
+  assert.equal(isVerifiedClinicalSts2dOpg("other.png", CLINICAL_STS2D_OPG_SPEC.sha256), false);
+
+  const teeth = clinicalSts2dTeeth();
+  const lengths = new Set();
+  for (const fdi of TOOTH_FDIS) {
+    const t = teeth[fdi];
+    assert.ok(t.crownTip.x > 320 && t.crownTip.x <= 510, `tooth ${fdi} x=${t.crownTip.x} outside arch`);
+    assert.ok(t.apexCenter.y > t.crownTip.y, `tooth ${fdi} should point downward`);
+    lengths.add(Math.round(t.lengthPx));
+  }
+  assert.ok(lengths.size >= 4, "tooth lengths should vary realistically across incisors, canine, premolars, molars");
+
+  const est = estimateDentalAge({ sex: "male", teeth });
+  assert.ok(est.willems.ageYears >= 5.5 && est.willems.ageYears <= 8.5, `Willems=${est.willems.ageYears}`);
+  assert.ok(est.cameriere.ageYears >= 5.5 && est.cameriere.ageYears <= 8.5, `Cameriere=${est.cameriere.ageYears}`);
 });

@@ -6,7 +6,7 @@
 // - Interactive T1 or T2 landmark selection, click-to-place, drag with frozen transform &
 //   offset magnification loupe, and keyboard arrow nudging (Shift = 5 px)
 // - Frozen-snapshot full-resolution composite overlay PNG export via encodeRgbaToPng
-import { encodeRgbaToPng } from "@neurodesk/dental-core";
+import { encodeRgbaToPng, layoutLabels } from "@neurodesk/dental-core";
 import { LANDMARK_IDS } from "./config.js";
 
 const TRACING_SEGMENTS = [
@@ -173,11 +173,13 @@ function drawDisplacementVectors(ctx, landmarksT1, registeredT2, lineWidth) {
   ctx.restore();
 }
 
-function drawLandmarkPoints(ctx, landmarks, { color, activeId, radius, fontPx, showLabels = true }) {
+function drawLandmarkPoints(
+  ctx,
+  landmarks,
+  { color, activeId, radius, fontPx, showLabels = true, labelQueue = null, obstacles = null },
+) {
   if (!landmarks) return;
   ctx.save();
-  ctx.font = `600 ${fontPx}px Inter, system-ui, sans-serif`;
-  ctx.textBaseline = "middle";
   for (const id of LANDMARK_IDS) {
     const pt = landmarks[id];
     if (!pt) continue;
@@ -191,12 +193,70 @@ function drawLandmarkPoints(ctx, landmarks, { color, activeId, radius, fontPx, s
     ctx.strokeStyle = isActive ? color : "#0b0f14";
     ctx.stroke();
 
-    if (showLabels) {
-      ctx.fillStyle = "#0b0f14";
-      ctx.fillText(id, pt.x + r + 3.5, pt.y + 0.8);
-      ctx.fillStyle = isActive ? "#ffffff" : color;
-      ctx.fillText(id, pt.x + r + 2.5, pt.y);
+    if (obstacles) {
+      const pad = r + Math.max(1, radius * 0.35);
+      obstacles.push({ x: pt.x - pad, y: pt.y - pad, w: pad * 2, h: pad * 2 });
     }
+    if (showLabels && labelQueue) {
+      labelQueue.push({
+        text: id,
+        anchorX: pt.x,
+        anchorY: pt.y,
+        dotRadius: r,
+        accent: isActive ? "#ffffff" : color,
+        mode: "landmark",
+        priority: isActive ? 0 : 1,
+      });
+    }
+  }
+  ctx.restore();
+}
+
+function flushLandmarkLabels(ctx, labelQueue, obstacles, { width, height, fontPx, invScale }) {
+  if (!labelQueue.length) return;
+  ctx.save();
+  ctx.font = `600 ${fontPx}px Inter, system-ui, sans-serif`;
+  const padX = 3 * invScale;
+  const badgeH = Math.max(fontPx + 4 * invScale, 13 * invScale);
+  const measured = labelQueue.map((item) => ({
+    ...item,
+    w: ctx.measureText(item.text).width + padX * 2,
+    h: badgeH,
+  }));
+  const margin = 4 * invScale;
+  const bounds = width > 0 && height > 0
+    ? {
+        x: margin,
+        y: margin,
+        w: Math.max(1, width - margin * 2),
+        h: Math.max(1, height - margin * 2),
+      }
+    : null;
+  const placed = layoutLabels(measured, {
+    bounds,
+    obstacles,
+    dpr: invScale,
+  });
+
+  for (const item of placed) {
+    if (!item.displaced || !item.leaderStart || !item.leaderEnd) continue;
+    ctx.save();
+    ctx.strokeStyle = item.accent;
+    ctx.globalAlpha = 0.6;
+    ctx.lineWidth = Math.max(0.9, 0.85 * invScale);
+    ctx.beginPath();
+    ctx.moveTo(item.leaderStart.x, item.leaderStart.y);
+    ctx.lineTo(item.leaderEnd.x, item.leaderEnd.y);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  ctx.textBaseline = "middle";
+  for (const item of placed) {
+    ctx.fillStyle = "rgba(11, 15, 20, 0.82)";
+    ctx.fillRect(item.x, item.y, item.w, item.h);
+    ctx.fillStyle = item.accent;
+    ctx.fillText(item.text, item.x + padX, item.y + item.h * 0.5);
   }
   ctx.restore();
 }
@@ -435,7 +495,9 @@ export function createSuperimposeViewer(canvas, {
         drawDisplacementVectors(targetCtx, state.landmarksT1, reg.registeredT2Landmarks, lw * 1.35);
       }
 
-      // Draw landmarks
+      // Draw landmarks with unified collision-free label placement
+      const labelQueue = [];
+      const obstacles = [];
       const showT1 = exportMode || state.mode !== "flicker" || state.flickerTarget === "t1";
       const showT2 = exportMode || state.mode !== "flicker" || state.flickerTarget === "t2";
       if (showT1) {
@@ -445,6 +507,8 @@ export function createSuperimposeViewer(canvas, {
           radius: r,
           fontPx,
           showLabels: exportMode || state.activeTimepoint === "t1" || state.mode === "vectors",
+          labelQueue,
+          obstacles,
         });
       }
       if (showT2) {
@@ -454,9 +518,14 @@ export function createSuperimposeViewer(canvas, {
           radius: r,
           fontPx,
           showLabels: !exportMode && state.activeTimepoint === "t2",
+          labelQueue,
+          obstacles,
         });
       }
+      flushLandmarkLabels(targetCtx, labelQueue, obstacles, { width, height, fontPx, invScale });
     } else if (t1Buf) {
+      const labelQueue = [];
+      const obstacles = [];
       targetCtx.drawImage(t1Buf.grayCanvas, 0, 0);
       drawTracings(targetCtx, state.landmarksT1, {
         strokeStyle: "rgba(34, 211, 238, 0.9)",
@@ -469,8 +538,13 @@ export function createSuperimposeViewer(canvas, {
         radius: r,
         fontPx,
         showLabels: true,
+        labelQueue,
+        obstacles,
       });
+      flushLandmarkLabels(targetCtx, labelQueue, obstacles, { width, height, fontPx, invScale });
     } else if (t2Buf) {
+      const labelQueue = [];
+      const obstacles = [];
       targetCtx.drawImage(t2Buf.grayCanvas, 0, 0);
       drawTracings(targetCtx, state.landmarksT2, {
         strokeStyle: "rgba(251, 191, 36, 0.9)",
@@ -483,7 +557,10 @@ export function createSuperimposeViewer(canvas, {
         radius: r,
         fontPx,
         showLabels: true,
+        labelQueue,
+        obstacles,
       });
+      flushLandmarkLabels(targetCtx, labelQueue, obstacles, { width, height, fontPx, invScale });
     }
   }
 

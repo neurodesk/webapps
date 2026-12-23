@@ -17,6 +17,9 @@
   "minimumReleaseAge": "3 days",
   "internalChecksFilter": "strict",
   "separateMultipleMajor": true,
+  "toolSettings": {
+    "nodeMaxMemory": 2048
+  },
   "labels": ["dependencies"],
   "prBodyNotes": ["Draft by policy. Wait for this head's draft `ci` and `quality` runs to finish green, apply the `stop-updating` label if needed to freeze pushes while reviewing, then run `gh pr ready <number>`. A ready pull request has two full-plan runs per 24 hours; security fixes, dashboard approvals, and rebase requests can push outside the Thursday window."],
   "ignorePaths": [
