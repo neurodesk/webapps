@@ -118,7 +118,7 @@ async function shadow(pr, scratch) {
     let graph = null;
     let configuration = null;
     try {
-      graph = await loadConservativeWorkspaceGraph(join(dir, 'head'), { replay: true });
+      graph = await loadConservativeWorkspaceGraph(join(dir, 'head'), { optionalJobs: BATCH_JOBS });
     } catch (error) {
       if (!(error instanceof WorkspaceGraphConfigurationError)) throw error;
       configuration = error.message;

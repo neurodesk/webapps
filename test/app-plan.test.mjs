@@ -2224,6 +2224,8 @@ test('a failed run carries the apps whose jobs did not pass, and nothing it cann
   assert.deepEqual(carriedApps([{ name: 'browser-e2e (apps/calmar, calmar)', conclusion: 'failure' }], known).unattributed, ['browser-e2e (apps/calmar, calmar)']);
   assert.deepEqual(carriedApps([{ name: 'browser-e2e (calmar, apps/calmar)', conclusion: null }], known).unattributed, ['browser-e2e (calmar, apps/calmar) (not finished)']);
   assert.deepEqual([...carriedApps([{ name: 'browser-e2e (calmar, apps/calmar)', conclusion: 'failure' }], known).carried.keys()], ['calmar']);
+  // The first push after the batches merged can read a run that still had overflow jobs.
+  assert.deepEqual([...carriedApps(['app-tests-extra', 'browser-e2e-extra'].map((job) => ({ name: `${job} (calmar, apps/calmar)`, conclusion: 'failure' })), known).carried.keys()], ['calmar']);
   // A batch carries the apps its log reports as failed; without them, or with an unknown one, it is tied to none.
   const batch = { name: 'browser-e2e-batch (1/1, calmar zarro, true, true)', conclusion: 'failure' };
   assert.deepEqual([...carriedApps([{ ...batch, failedApps: ['calmar'] }], known).carried], [['calmar', [batch.name]]]);

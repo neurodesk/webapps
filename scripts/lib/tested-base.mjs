@@ -60,7 +60,8 @@ export const BATCH_JOBS = ['app-tests-batch', 'browser-e2e-batch'];
 export const RERUN_JOBS = ['publish', 'workspace-contracts', 'package-tests', 'homepage-easter-egg', 'example-cache-retention', 'turbo-cache-retention', 'full-plan', 'full-plan-withheld'];
 export const SITE_JOBS = ['composite-site', 'site-runtime', 'site-audit', 'site-e2e', 'site-mobile', 'site-webmcp-interaction', 'site-catalog'];
 export const NIGHTLY_JOBS = ['agent-interactions', 'processing-workflows'];
-const APP_JOB = new RegExp(`^(?:${APP_JOBS.join('|')}) \\(([^,)]+)[,)]`);
+// Runs from before the batch jobs also had `-extra` jobs for matrix overflow.
+const APP_JOB = new RegExp(`^(?:${APP_JOBS.join('|')})(?:-extra)? \\(([^,)]+)[,)]`);
 const baseName = (job) => job.name.split(' / ')[0].replace(/ \(.*$/, '');
 const UNPASSED = new Set(['failure', 'cancelled', 'timed_out', 'startup_failure', 'action_required', 'stale']);
 const PASSED = new Set(['success', 'skipped', 'neutral']);
