@@ -636,6 +636,17 @@ export function runOncologyEpisodes(bundle, params = {}) {
         lineNeedsSuppression.add(line === '1L' ? '2L' : '3L+');
       }
     }
+    // Also guard small non-progressor complements between consecutive lines: e.g. 1L: 10 and 2L: 9
+    // exposes `10 - 9 = 1` patient who did not advance to 2L!
+    const count1L = lineCounts.get('1L') ?? 0;
+    const count2L = lineCounts.get('2L') ?? 0;
+    const count3L = lineCounts.get('3L+') ?? 0;
+    if (count1L > 0 && count2L > 0 && count1L > count2L && isSuppressedCount(count1L - count2L, minCellCount)) {
+      lineNeedsSuppression.add('2L');
+    }
+    if (count2L > 0 && count3L > 0 && count2L > count3L && isSuppressedCount(count2L - count3L, minCellCount)) {
+      lineNeedsSuppression.add('3L+');
+    }
   }
   const firstLineUnsafe = lineNeedsSuppression.has('1L');
 

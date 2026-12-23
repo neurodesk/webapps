@@ -873,19 +873,20 @@ export function runFhirToOmopBridge(bundle, params = {}) {
     return [];
   };
 
-  // Precompute per-domain unmapped worklist partitions so small unmapped codes in one domain NEVER
-  // borrow companions from another domain (e.g., Condition [9, 1] + Procedure [5] -> Condition 9 must be
-  // absorbed so `10 - 9 = 1` cannot be recovered from Condition's published resource total & 0% coverage!).
+  // Precompute per-domain unmapped worklist partitions on the FULL unmappedList BEFORE truncating to 500
+  // rows so omitted small-count tail codes (e.g. 500 codes of count 5 + 1 singleton at index 500) still
+  // pull a visible companion inside the domain rather than leaking via `domain_total - visible_sum = 1`!
   const unmappedList = [...unmappedCodes.values()].sort((a, b) => b.count - a.count);
-  const unmappedSlice = unmappedList.slice(0, 500);
-  const unmappedByDomain = new Map();
-  unmappedSlice.forEach((u, idx) => {
-    if (!unmappedByDomain.has(u.domain)) unmappedByDomain.set(u.domain, []);
-    unmappedByDomain.get(u.domain).push(idx);
+  const unmappedByDomainFull = new Map();
+  unmappedList.forEach((u, idx) => {
+    if (!unmappedByDomainFull.has(u.domain)) unmappedByDomainFull.set(u.domain, []);
+    unmappedByDomainFull.get(u.domain).push(idx);
   });
+  const domainUnmappedParts = new Map();
   const domainUnmappedTotalUnsafe = new Set();
-  for (const [domain, idxs] of unmappedByDomain.entries()) {
-    const part = suppressPartition(idxs.map(i => unmappedSlice[i].count), minCellCount);
+  for (const [domain, idxs] of unmappedByDomainFull.entries()) {
+    const part = suppressPartition(idxs.map(i => unmappedList[i].count), minCellCount);
+    domainUnmappedParts.set(domain, part);
     if (part.suppressTotal) domainUnmappedTotalUnsafe.add(domain);
   }
 
@@ -930,7 +931,7 @@ export function runFhirToOmopBridge(bundle, params = {}) {
   });
 
   // Suppress unmapped worklist entries for any domain whose resource row OR mapping coverage is suppressed,
-  // AND enforce complementary suppression independently within each domain!
+  // AND enforce full-list per-domain complementary suppression before slicing the CSV export to 500 rows!
   const suppressedDomains = new Set();
   statList.forEach((st, idx) => {
     if (!supIdx.has(idx) && !rowMapSup[idx]) return;
@@ -938,14 +939,15 @@ export function runFhirToOmopBridge(bundle, params = {}) {
   });
 
   const unmappedSupSet = new Set();
-  for (const [domain, idxs] of unmappedByDomain.entries()) {
+  for (const [domain, idxs] of unmappedByDomainFull.entries()) {
     if (suppressedDomains.has(domain)) {
       for (const i of idxs) unmappedSupSet.add(i);
       continue;
     }
-    const part = suppressPartition(idxs.map(i => unmappedSlice[i].count), minCellCount);
+    const part = domainUnmappedParts.get(domain);
     for (const localIdx of part.supIdx) unmappedSupSet.add(idxs[localIdx]);
   }
+  const unmappedSlice = unmappedList.slice(0, 500);
   const unmappedHeaders = ['domain', 'code_system', 'source_code', 'display_name', 'frequency'];
   const unmappedRows = unmappedSlice.map((u, idx) => {
     const rare = unmappedSupSet.has(idx);

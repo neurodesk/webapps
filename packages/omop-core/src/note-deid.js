@@ -77,13 +77,16 @@ const CLINICAL_ALLCAPS_WORDS = new Set([
 // Genuine EHR section headings and clinical action verbs that must NOT be treated as person names
 // even right after a label or honorific (kept separate from surname-compatible words like "Head", "Day", "May", "Flint").
 const CLINICAL_HEADING_WORDS = new Set([
-  'age', 'allergies', 'allergy', 'assessment', 'chief', 'clinical', 'complaint', 'complaints', 'course',
-  'date', 'diagnosis', 'diagnoses', 'discharge', 'dob', 'eval', 'evaluation', 'exam', 'examination',
-  'family', 'findings', 'history', 'hospital', 'hpi', 'imaging', 'impression', 'labs', 'laboratory',
-  'medical', 'medication', 'medications', 'meds', 'mrn', 'note', 'notes', 'objective', 'past',
-  'physical', 'plan', 'pmh', 'present', 'problem', 'problems', 'procedure', 'procedures', 'progress',
-  'radiology', 'reason', 'review', 'ros', 'sex', 'social', 'status', 'subjective', 'summary',
-  'surgical', 'symptom', 'symptoms', 'vitals',
+  'abdomen', 'age', 'allergies', 'allergy', 'assessment', 'blood', 'bmi', 'cardiovascular', 'chest',
+  'chief', 'clinical', 'complaint', 'complaints', 'course', 'date', 'diagnosis', 'diagnoses',
+  'discharge', 'dob', 'eval', 'evaluation', 'exam', 'examination', 'extremities', 'family', 'findings',
+  'heent', 'height', 'history', 'hospital', 'hpi', 'imaging', 'impression', 'labs', 'laboratory',
+  'medical', 'medication', 'medications', 'meds', 'mrn', 'musculoskeletal', 'note', 'notes', 'objective',
+  'oxygen', 'past', 'physical', 'plan', 'pmh', 'present', 'pressure', 'problem', 'problems',
+  'procedure', 'procedures', 'progress', 'psychiatric', 'pulmonary', 'pulse', 'radiology', 'rate',
+  'reason', 'respiratory', 'review', 'ros', 'saturation', 'sex', 'social', 'status', 'subjective',
+  'summary', 'surgical', 'symptom', 'symptoms', 'temp', 'temperature', 'vitals', 'weight', 'x-ray',
+  'xray',
 ]);
 
 const CLINICAL_VERB_OR_HEADING_STOP_WORDS = new Set([
@@ -92,7 +95,7 @@ const CLINICAL_VERB_OR_HEADING_STOP_WORDS = new Set([
   'discussed', 'endorsed', 'endorses', 'evaluated', 'examined', 'followed', 'had', 'has', 'have',
   'is', 'no', 'none', 'normal', 'noted', 'ordered', 'please', 'prescribed', 'presented', 'presenting',
   'presents', 'received', 'recommended', 'referred', 'reported', 'reports', 'reviewed', 'scheduled',
-  'see', 'seen', 'signed', 'stable', 'started', 'stated', 'states', 'underwent', 'was', 'were',
+  'seen', 'signed', 'stable', 'started', 'stated', 'states', 'underwent', 'was', 'were',
 ]);
 
 // Clinical verbs, headings, and prose starters that must NOT be consumed as optional 3rd+ trailing name tokens
@@ -100,11 +103,10 @@ const CLINICAL_VERB_OR_HEADING_STOP_WORDS = new Set([
 const CLINICAL_TRAILING_STOP_WORDS = new Set([
   ...NON_SURNAME_WORDS,
   ...CLINICAL_VERB_OR_HEADING_STOP_WORDS,
-  'baseline', 'bilateral', 'cardiac', 'chest', 'current', 'fever', 'follow', 'followup', 'general',
+  'baseline', 'bilateral', 'cardiac', 'current', 'fever', 'follow', 'followup', 'general',
   'head', 'heart', 'index', 'initial', 'left', 'lung', 'lungs', 'neck', 'neuro', 'neurologic',
-  'prior', 'pulmonary', 'recent', 'regular', 'renal', 'report', 'respiratory', 'right', 'score',
-  'scale', 'screening', 'skin', 'testing', 'tests', 'therapy', 'today', 'treatment', 'vital',
-  'x-ray', 'xray', 'yesterday',
+  'prior', 'recent', 'regular', 'renal', 'report', 'right', 'score', 'scale', 'screening', 'see',
+  'skin', 'testing', 'tests', 'therapy', 'today', 'treatment', 'vital', 'yesterday',
 ]);
 
 // Disjoint-branch linear-time capitalized name token (>= 2 chars; supports Title-Case, ALL-CAPS,

@@ -104,8 +104,9 @@ function isImportedSuppressed(raw, minCellCount) {
   return isSuppressedCount(raw, minCellCount);
 }
 
-function applyImportedComplementarySuppression(entries, parentIndices, childIndices, supSet, minCellCount) {
-  if (minCellCount <= 0 || parentIndices.length === 0 || childIndices.length === 0) return;
+function applyImportedComplementarySuppression(entries, parentIndices, childIndices, supSet, minCellCount, { peerIndices = [] } = {}) {
+  const hasKnownTotal = parentIndices.length > 0 || peerIndices.length > 0;
+  if (minCellCount <= 0 || !hasKnownTotal || childIndices.length === 0) return;
   const hidden = new Set(childIndices.filter(i => supSet.has(i)));
   if (hidden.size === 0) return;
 
@@ -145,9 +146,10 @@ function applyImportedComplementarySuppression(entries, parentIndices, childIndi
     knownPosCount += 1;
   }
   // If complementary slack across children is still insufficient (e.g., single child row or sum < k + hidden - 1),
-  // suppress the additive parent total row(s) as well so `parent - visibleChildren` cannot pin a hidden count.
+  // suppress the additive parent total row(s) AND any peer margin rows that would otherwise expose that total.
   if (needsMore()) {
     for (const pIdx of parentIndices) supSet.add(pIdx);
+    for (const peerIdx of peerIndices) supSet.add(peerIdx);
   }
 }
 
@@ -237,30 +239,52 @@ function summarizeImportedDiagnostics(tables, minCellCount) {
     });
 
     // Apply complementary suppression across ALL 7 non-empty additive margins of (age_group, gender, calendar_year):
-    // 1-way (age, gen, yr), 2-way (age×gen, age×yr, gen×yr), and 3-way (age×gen×yr) whenever a corresponding
-    // parent total row is present, so `parent - visibleChildren` can never reconstruct a suppressed stratum.
+    // 1-way (age, gen, yr), 2-way (age×gen, age×yr, gen×yr), and 3-way (age×gen×yr) whenever EITHER an explicit
+    // parent total row exists OR a peer complete margin at the same fixed slice exposes the same grand total
+    // (e.g. Age [40, 60] beside Gender [99, 1] without an explicit Overall row -> Gender 99 must be absorbed!).
     if (minCellCount > 0 && irSupSet.size > 0) {
+      // Index child groups by their parent slice key `(cid, fixedAge, fixedGen, fixedYr)` across all 7 masks
+      // so sibling margins sharing the same total (e.g. Age vs Gender at `(cid, __all__, __all__, __all__)`) protect each other.
+      const sliceKeyFor = (it, splitAge, splitGen, splitYr) => (
+        `${it.cidVal}\t${splitAge ? '__all__' : it.ageKey}\t${splitGen ? '__all__' : it.genKey}\t${splitYr ? '__all__' : it.yrKey}`
+      );
       for (let pass = 0; pass < 4; pass += 1) {
         const before = irSupSet.size;
+        // Collect all margin child sets keyed by the exact parent slice they sum to
+        const byParentSlice = new Map();
         for (let mask = 1; mask <= 7; mask += 1) {
           const splitAge = (mask & 1) !== 0;
           const splitGen = (mask & 2) !== 0;
           const splitYr = (mask & 4) !== 0;
-          const groups = new Map();
           parsedIr.forEach((it, idx) => {
-            const key = `${it.cidVal}\t${splitAge ? '*' : it.ageKey}\t${splitGen ? '*' : it.genKey}\t${splitYr ? '*' : it.yrKey}`;
-            let grp = groups.get(key);
-            if (!grp) {
-              grp = { parents: [], children: [] };
-              groups.set(key, grp);
-            }
             const isParent = (!splitAge || !it.hasAge) && (!splitGen || !it.hasGen) && (!splitYr || !it.hasYear);
             const isChild = (!splitAge || it.hasAge) && (!splitGen || it.hasGen) && (!splitYr || it.hasYear);
-            if (isParent) grp.parents.push(idx);
-            else if (isChild) grp.children.push(idx);
+            if (!isParent && !isChild) return;
+            const sKey = sliceKeyFor(it, splitAge, splitGen, splitYr);
+            let slice = byParentSlice.get(sKey);
+            if (!slice) {
+              slice = { parents: new Set(), masks: new Map() };
+              byParentSlice.set(sKey, slice);
+            }
+            if (isParent) {
+              slice.parents.add(idx);
+            } else {
+              if (!slice.masks.has(mask)) slice.masks.set(mask, []);
+              slice.masks.get(mask).push(idx);
+            }
           });
-          for (const grp of groups.values()) {
-            applyImportedComplementarySuppression(parsedIr, grp.parents, grp.children, irSupSet, minCellCount);
+        }
+        for (const slice of byParentSlice.values()) {
+          const parentIndices = [...slice.parents];
+          for (const [mask, childIndices] of slice.masks.entries()) {
+            // Peer margins: any OTHER mask under the same parent slice whose children are ALL visible (so summing them reveals the total!)
+            const peerIndices = [];
+            for (const [otherMask, otherChildren] of slice.masks.entries()) {
+              if (otherMask === mask || otherChildren.length === 0) continue;
+              const allVisible = otherChildren.every(i => !irSupSet.has(i) && Number.isFinite(parsedIr[i].nCases));
+              if (allVisible) peerIndices.push(...otherChildren);
+            }
+            applyImportedComplementarySuppression(parsedIr, parentIndices, childIndices, irSupSet, minCellCount, { peerIndices });
           }
         }
         if (irSupSet.size === before) break;

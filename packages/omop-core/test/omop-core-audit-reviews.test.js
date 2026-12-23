@@ -1152,3 +1152,117 @@ test('round-3 oncology, fhir-bridge, diagnostics, etl-designer and 65-file vocab
   assert.equal(snap.state, 'succeeded', `65-file ZIP automation must succeed: ${JSON.stringify(snap.error)}`);
   assert.ok(snap.report?.artifacts?.['upgradedJson-65']);
 });
+
+test('round-4 regressions: note-deid See/Chest/Blood Pressure, survival landmark-day gap, lab unit ordering, FHIR >500 partition, diagnostics peer margins, oncology 1L-2L complement, ETL aliases', async () => {
+  // 1. Note De-ID: "See" surname redacted while "Chest X-ray" and "Blood Pressure: 120/80" are preserved
+  assert.equal(scrubClinicalNoteText('Patient: See, Wei').scrubbed, 'Patient: [REDACTED_NAME]');
+  assert.equal(scrubClinicalNoteText('Patient: Priya See').scrubbed, 'Patient: [REDACTED_NAME]');
+  assert.equal(scrubClinicalNoteText('Dr. Smith Chest X-ray').scrubbed, '[REDACTED_NAME] Chest X-ray');
+  assert.equal(scrubClinicalNoteText('Patient: Blood Pressure: 120/80').scrubbed, 'Patient: Blood Pressure: 120/80');
+
+  // 2. Survival: N=20 with 5xd10, 4xd50, 1xd91, 5xd200 -> Day 91 landmark at-risk must be suppressed (10 - 9 = 1)
+  const addDays = d => new Date(Date.parse('2020-01-01T00:00:00Z') + d * 86_400_000).toISOString().slice(0, 10);
+  const pRows = ['person_id,gender_concept_id,year_of_birth'];
+  const oRows = ['observation_period_id,person_id,observation_period_start_date,observation_period_end_date'];
+  const eRows = ['drug_era_id,person_id,drug_concept_id,drug_era_start_date,drug_era_end_date'];
+  const cRows = ['condition_occurrence_id,person_id,condition_concept_id,condition_start_date'];
+  let cid = 1;
+  for (let i = 1; i <= 40; i += 1) {
+    pRows.push(`${i},${i <= 20 ? 8532 : 8507},1965`);
+    oRows.push(`${i},${i},2018-01-01,2023-12-31`);
+    eRows.push(`${i},${i},${i <= 20 ? 1118084 : 1124300},2020-01-01,2020-06-01`);
+  }
+  const tEvDays = [10, 10, 10, 10, 10, 50, 50, 50, 50, 91, 200, 200, 200, 200, 200];
+  tEvDays.forEach((day, idx) => cRows.push(`${cid++},${idx + 1},192671,${addDays(day)}`));
+  for (let i = 0; i < 5; i += 1) cRows.push(`${cid++},${21 + i},192671,${addDays(30)}`);
+  const survBundle = await loadOmopFiles([
+    makeFile('PERSON.csv', pRows.join('\n')),
+    makeFile('OBSERVATION_PERIOD.csv', oRows.join('\n')),
+    makeFile('DRUG_ERA.csv', eRows.join('\n')),
+    makeFile('CONDITION_OCCURRENCE.csv', cRows.join('\n')),
+  ]);
+  const survRes = runSurvivalAnalysis(survBundle, { targetConceptIds: '1118084', comparatorConceptIds: '1124300', outcomeConceptIds: '192671', adjustCovariates: false, minCellCount: 5 });
+  const d91 = survRes.details.table.rows.find(r => r[0] === 91);
+  assert.equal(d91[1], '[suppressed]', 'Day 91 at-risk must be suppressed when 1 event occurs on Day 91 itself');
+
+  // 3. Lab Harmonizer: hidden units must be ordered lexicographically, NOT by frequency (so count order never leaks)
+  const makeLabPair = async (gMg, gMmol) => {
+    const mRows = ['measurement_id,person_id,measurement_concept_id,measurement_date,value_as_number,unit_source_value'];
+    let id = 1;
+    for (let i = 0; i < gMg; i += 1) mRows.push(`${id++},${id},3004501,2022-01-01,100,mg/dL`);
+    for (let i = 0; i < gMmol; i += 1) mRows.push(`${id++},${id},3004501,2022-01-01,5.5,mmol/L`);
+    const b = await loadOmopFiles([
+      makeFile('measurement.csv', mRows.join('\n')),
+      makeFile('concept.csv', 'concept_id,concept_name\n3004501,Glucose [Mass/volume] in Serum or Plasma\n'),
+    ]);
+    return runLabHarmonizer(b, { targetUnitSystem: 'si', minCellCount: 5 }).rows[0][6];
+  };
+  const uOrderHigh = await makeLabPair(5, 1);
+  const uOrderLow = await makeLabPair(1, 5);
+  assert.equal(uOrderHigh, uOrderLow, 'Suppressed unit ordering must be invariant to unit frequency');
+  assert.equal(uOrderLow, 'mg/dL ([suppressed]); mmol/L ([suppressed])');
+
+  // 4. FHIR Bridge: partition full unmappedList BEFORE truncating to 500 so 500x5 + 1 singleton hides a visible companion
+  const fhirEntries = [];
+  for (let codeIdx = 0; codeIdx < 500; codeIdx += 1) {
+    for (let k = 0; k < 5; k += 1) {
+      fhirEntries.push({
+        resource: {
+          resourceType: 'Condition',
+          id: `c_${codeIdx}_${k}`,
+          subject: { reference: `Patient/p${k}` },
+          code: { coding: [{ system: 'http://sys.test', code: `C${String(codeIdx).padStart(3, '0')}` }] },
+          onsetDateTime: '2022-01-01',
+        },
+      });
+    }
+  }
+  fhirEntries.push({
+    resource: {
+      resourceType: 'Condition',
+      id: 'c_singleton',
+      subject: { reference: 'Patient/p0' },
+      code: { coding: [{ system: 'http://sys.test', code: 'C_RARE' }] },
+      onsetDateTime: '2022-01-01',
+    },
+  });
+  const fhir501Res = runFhirToOmopBridge(await loadOmopFiles([makeFile('fhir.json', JSON.stringify({ resourceType: 'Bundle', type: 'collection', entry: fhirEntries }))]), { minCellCount: 5 });
+  const unmappedLines = fhir501Res.unmappedCsv.trim().split('\n').slice(1);
+  assert.equal(unmappedLines.length, 500);
+  assert.ok(unmappedLines.some(line => line.endsWith(',[suppressed]')), 'Full-list partition must suppress a visible companion inside the top-500 slice for the omitted singleton');
+
+  // 5. Diagnostics: peer complete margins without an overall parent (Age [40, 60] + Gender [99, 1]) must absorb 99
+  const diagPeerCsv = [
+    'cohort_id,age_group,gender,calendar_year,cohort_count,person_years,incidence_rate',
+    '1,18-49,All,,40,400,100.0',
+    '1,50+,All,,60,600,100.0',
+    '1,All,Male,,99,990,100.0',
+    '1,All,Female,,1,10,100.0',
+  ].join('\n');
+  const diagPeerRes = runCohortDiagnostics(await loadOmopFiles([makeFile('incidence_rate.csv', diagPeerCsv)]), { minCellCount: 5 });
+  const maleRow = diagPeerRes.rows.find(r => r[2].includes('Male'));
+  const femaleRow = diagPeerRes.rows.find(r => r[2].includes('Female'));
+  assert.equal(maleRow[3], '[suppressed]', 'Male=99 must be complementarily suppressed when peer Age margin exposes total 100');
+  assert.equal(femaleRow[3], '[suppressed]');
+
+  // 6. Oncology: derived 1L=10 with 9 advancing to 2L (1 non-progressor) must withhold Line Distribution / totals
+  const oncEra = ['drug_era_id,person_id,drug_concept_id,drug_era_start_date,drug_era_end_date'];
+  let oeid = 1;
+  for (let i = 1; i <= 10; i += 1) {
+    oncEra.push(`${oeid++},${i},100,2020-01-01,2020-02-01`);
+    if (i <= 9) oncEra.push(`${oeid++},${i},200,2020-07-01,2020-08-01`);
+  }
+  const oncCompRes = runOncologyEpisodes(await loadOmopFiles([
+    makeFile('drug_era.csv', oncEra.join('\n')),
+    makeFile('concept.csv', 'concept_id,concept_name\n100,RegA\n200,RegB\n'),
+  ]), { minCellCount: 5 });
+  assert.equal(oncCompRes.stats['Line Distribution'], '[suppressed]', '1L=10 and 2L=9 must not publish both (10 - 9 = 1 non-progressor)');
+  assert.equal(oncCompRes.stats['Regimen Episodes (32531)'], '[suppressed]');
+
+  // 7. ETL Designer: PatientNumber, MemberNumber, PatientIdentifier aliases in location tables
+  for (const keyCol of ['PatientNumber', 'MemberNumber', 'PatientIdentifier']) {
+    const etlRes = runEtlDesigner(await loadOmopFiles([makeFile('location.csv', `${keyCol},city\n1,Boston\n2,\n`)]), { minCellCount: 5 });
+    assert.equal(etlRes.stats['Total Source Rows'], '[suppressed]', `location keyed by ${keyCol} must be suppressed`);
+    assert.equal(etlRes.rows.find(r => r[1] === 'city')[3], '[suppressed]');
+  }
+});

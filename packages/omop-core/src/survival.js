@@ -672,10 +672,16 @@ export function runSurvivalAnalysis(bundle, params = {}) {
     let evBefore = 0;
     let deathBefore = 0;
     let censBefore = 0;
+    let evOnDay = 0;
+    let deathOnDay = 0;
     for (const r of armRecs) {
       const t = Math.max(0, Math.min(followUpDays, r.time));
       if (t >= day) {
         atRisk += 1;
+        if (t === day && day < followUpDays) {
+          if (r.status === 1) evOnDay += 1;
+          else if (r.status === 2) deathOnDay += 1;
+        }
       } else if (r.status === 1) {
         evBefore += 1;
       } else if (r.status === 2) {
@@ -684,7 +690,7 @@ export function runSurvivalAnalysis(bundle, params = {}) {
         censBefore += 1;
       }
     }
-    return { atRisk, evBefore, deathBefore, censBefore };
+    return { atRisk, evBefore, deathBefore, censBefore, evOnDay, deathOnDay };
   };
   const cifHeaders = ['day', 'target_at_risk', 'target_cif_pct', 'target_death_cif_pct', 'comp_at_risk', 'comp_cif_pct', 'comp_death_cif_pct'];
   const suppressAtRiskSteps = eventSmall || deathSmall;
@@ -717,22 +723,24 @@ export function runSurvivalAnalysis(bundle, params = {}) {
       const deltaDeath = Math.max(0, ex.deathBefore - st.prevDeathBefore);
       const remEv = Math.max(0, st.totalEv - ex.evBefore);
       const remDeath = Math.max(0, st.totalDeath - ex.deathBefore);
-      // Guard unexplained exits = (N - atRisk) - (published coarsened events + published coarsened deaths),
-      // so held-back sub-k events between the last coarsened chart step and the landmark cannot be recovered via atRisk!
-      const unexplainedExits = Math.max(0, dropFromStart - (pubCumEv + pubCumDeath));
-      const deltaUnexplained = Math.max(0, unexplainedExits - st.prevUnexplainedExits);
-      const heldBackEv = Math.max(0, ex.evBefore - pubCumEv);
-      const heldBackDeath = Math.max(0, ex.deathBefore - pubCumDeath);
+      // Guard BOTH directions of the discrepancy between (N - atRisk) and published coarsened CIF counts:
+      // positive gap catches held-back events/censorings (< day), negative gap catches events occurring ON the landmark day (t === day)!
+      const exitCifGap = Math.abs(dropFromStart - (pubCumEv + pubCumDeath));
+      const deltaExitCifGap = Math.abs(exitCifGap - st.prevUnexplainedExits);
+      const evCifGap = Math.abs(ex.evBefore - pubCumEv);
+      const deathCifGap = Math.abs(ex.deathBefore - pubCumDeath);
       if (
         isSuppressedCount(dropFromStart, minCellCount)
         || isSuppressedCount(dropFromPrev, minCellCount)
         || isSuppressedCount(dropToHorizon, minCellCount)
         || isSuppressedCount(ex.censBefore, minCellCount)
         || isSuppressedCount(deltaCens, minCellCount)
-        || isSuppressedCount(unexplainedExits, minCellCount)
-        || isSuppressedCount(deltaUnexplained, minCellCount)
-        || isSuppressedCount(heldBackEv, minCellCount)
-        || isSuppressedCount(heldBackDeath, minCellCount)
+        || isSuppressedCount(exitCifGap, minCellCount)
+        || isSuppressedCount(deltaExitCifGap, minCellCount)
+        || isSuppressedCount(evCifGap, minCellCount)
+        || isSuppressedCount(deathCifGap, minCellCount)
+        || isSuppressedCount(ex.evOnDay, minCellCount)
+        || isSuppressedCount(ex.deathOnDay, minCellCount)
         || isSuppressedCount(ex.evBefore, minCellCount)
         || isSuppressedCount(deltaEv, minCellCount)
         || isSuppressedCount(remEv, minCellCount)
@@ -746,7 +754,7 @@ export function runSurvivalAnalysis(bundle, params = {}) {
       st.prevEvBefore = ex.evBefore;
       st.prevDeathBefore = ex.deathBefore;
       st.prevCensBefore = ex.censBefore;
-      st.prevUnexplainedExits = unexplainedExits;
+      st.prevUnexplainedExits = exitCifGap;
     }
     return String(rawRisk);
   };

@@ -575,9 +575,22 @@ export function runLabHarmonizer(bundle, params = {}) {
     const isDimensionless = /\binr\b|\bph\b|specific gravity|\bratio\b|\bindex\b|\bscore\b|^[hil]$/i.test(g.name.trim());
 
     // When `records` or `numeric_rows` is suppressed for this concept, also mask EVERY unit count
-    // inside `distinct_units` so summing unit counts can never recover `g.numeric` / `g.total`.
+    // inside `distinct_units`. Sort suppressed units lexicographically by unit name (independent of
+    // frequency!) so descending count order can never imply `first >= second` across hidden units.
     const unitSummary = unitList.length
-      ? unitList.map(([u, cnt], uIdx) => `${u} (${recSup || numSup || unitPart.supIdx.has(uIdx) ? '[suppressed]' : String(cnt)})`).join('; ')
+      ? (() => {
+          const visibleEntries = [];
+          const hiddenEntries = [];
+          unitList.forEach(([u, cnt], uIdx) => {
+            if (recSup || numSup || unitPart.supIdx.has(uIdx)) hiddenEntries.push(u);
+            else visibleEntries.push([u, cnt]);
+          });
+          hiddenEntries.sort((a, b) => a.localeCompare(b));
+          return [
+            ...visibleEntries.map(([u, cnt]) => `${u} (${String(cnt)})`),
+            ...hiddenEntries.map(u => `${u} ([suppressed])`),
+          ].join('; ');
+        })()
       : (g.numeric > 0 ? (isDimensionless ? 'Dimensionless' : 'Missing units') : 'No numeric values');
 
     let status = 'OK';
