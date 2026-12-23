@@ -244,9 +244,22 @@ test('multi-contrast Dixon uploads default to segmenting in-phase only and nd-re
     { name: 'abdomen_dixon_in_phase.nii', checked: true }
   ]);
 
-  // Seed a stale generated result, then replace inputs via nd-replace and verify Results & Postprocessing clear
-  await page.evaluate(() => {
+  // Seed a stale generated result + in-progress flag, then simulate page-drop replace (nd-replace + immediate change)
+  const replacementCheck = await page.evaluate(async (rawBytes) => {
     const app = window.app;
+    const loadedNames = [];
+    const origLoad = app.viewerController.loadBaseVolume.bind(app.viewerController);
+    app.viewerController.loadBaseVolume = async (file) => {
+      loadedNames.push(file.name);
+      return origLoad(file);
+    };
+    let cancelledRuns = 0;
+    const origCancel = app.cancelSegmentation.bind(app);
+    app.cancelSegmentation = () => {
+      cancelledRuns++;
+      return origCancel();
+    };
+    app._activeWorkerTask = 'segmentation';
     app.segmentationResults = [{
       id: 'generated-stale',
       type: 'generated',
@@ -259,13 +272,19 @@ test('multi-contrast Dixon uploads default to segmenting in-phase only and nd-re
     app.activeSegmentationId = 'generated-stale';
     app.refreshResultsPanel();
     app.syncPostprocessingControls();
-  });
-  await expect(page.locator('#resultsSection')).toBeVisible();
-  await expect(page.locator('#postprocessingSection')).toBeVisible();
 
-  await page.evaluate(() => {
-    document.getElementById('fileInput').dispatchEvent(new Event('nd-replace'));
-  });
+    const input = document.getElementById('fileInput');
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([new Uint8Array(rawBytes)], 'replacement_T1w.nii', { type: 'application/octet-stream' }));
+    input.files = transfer.files;
+    input.dispatchEvent(new Event('nd-replace'));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    await app.inputReady;
+    await new Promise(resolve => setTimeout(resolve, 50));
+    return { loadedNames, cancelledRuns };
+  }, Array.from(imgBuf));
+
+  expect(replacementCheck).toEqual({ loadedNames: ['replacement_T1w.nii'], cancelledRuns: 1 });
   await expect(page.locator('#resultsSection')).toBeHidden();
   await expect(page.locator('#postprocessingSection')).toBeHidden();
 });

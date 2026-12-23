@@ -186,65 +186,12 @@ function resolveSourceChunkSize(setting, sourceDepth) {
   return Math.min(17, sourceDepth);
 }
 
-function extractSourceChunk(data, dims, start, end, axis = 2) {
-  const [nx, ny, nz] = dims;
-  const chunkLen = end - start;
-  if (axis === 2) {
-    const planeSize = nx * ny;
-    return {
-      data: data.slice(start * planeSize, end * planeSize),
-      dims: [nx, ny, chunkLen]
-    };
-  }
-  if (axis === 1) {
-    const out = new data.constructor(nx * chunkLen * nz);
-    const srcPlane = nx * ny;
-    const dstPlane = nx * chunkLen;
-    for (let z = 0; z < nz; z++) {
-      const srcOffset = z * srcPlane + start * nx;
-      out.set(data.subarray(srcOffset, srcOffset + dstPlane), z * dstPlane);
-    }
-    return { data: out, dims: [nx, chunkLen, nz] };
-  }
-  const out = new data.constructor(chunkLen * ny * nz);
-  const srcPlane = nx * ny;
-  const dstPlane = chunkLen * ny;
-  for (let z = 0; z < nz; z++) {
-    const srcZ = z * srcPlane;
-    const dstZ = z * dstPlane;
-    for (let y = 0; y < ny; y++) {
-      const srcOffset = srcZ + y * nx + start;
-      out.set(data.subarray(srcOffset, srcOffset + chunkLen), dstZ + y * chunkLen);
-    }
-  }
-  return { data: out, dims: [chunkLen, ny, nz] };
-}
-
-function writeSourceChunk(target, dims, chunkLabels, start, chunkDims, axis = 2) {
-  const [nx, ny, nz] = dims;
-  if (axis === 2) {
-    target.set(chunkLabels, start * nx * ny);
-    return;
-  }
-  if (axis === 1) {
-    const chunkLen = chunkDims[1];
-    const srcPlane = nx * chunkLen;
-    const dstPlane = nx * ny;
-    for (let z = 0; z < nz; z++) {
-      target.set(chunkLabels.subarray(z * srcPlane, (z + 1) * srcPlane), z * dstPlane + start * nx);
-    }
-    return;
-  }
-  const chunkLen = chunkDims[0];
-  const srcPlane = chunkLen * ny;
-  const dstPlane = nx * ny;
-  for (let z = 0; z < nz; z++) {
-    const srcZ = z * srcPlane;
-    const dstZ = z * dstPlane;
-    for (let y = 0; y < ny; y++) {
-      target.set(chunkLabels.subarray(srcZ + y * chunkLen, srcZ + (y + 1) * chunkLen), dstZ + y * nx + start);
-    }
-  }
+function extractSourceChunk(data, dims, start, end) {
+  const planeSize = dims[0] * dims[1];
+  return {
+    data: data.slice(start * planeSize, end * planeSize),
+    dims: [dims[0], dims[1], end - start]
+  };
 }
 
 function prepareSourceChunk(data, dims, affine, targetSpacing, cropMargin) {
@@ -1485,16 +1432,19 @@ async function runInference(config) {
   const origVoxelSize = [...voxelSize];
 
   const { perm: orientationPerm } = MuscleMapMonaiCompat.getOrientationTransform(affine);
-  const chunkAxis = orientationPerm[2];
-  const sourceDepth = dims[chunkAxis];
-  const sourceChunkSize = resolveSourceChunkSize(sourceChunkSizeSetting, sourceDepth);
-  const sourceChunkCount = Math.ceil(sourceDepth / sourceChunkSize);
+  const sourceChunkSize = resolveSourceChunkSize(sourceChunkSizeSetting, nz);
+  const sourceChunkCount = Math.ceil(nz / sourceChunkSize);
   const inferenceBatchSize = resolveChunkSize(chunkSizeSetting, NUM_CLASSES, ROI_H, ROI_W);
   postLog(
-    `MONAI-compatible pipeline: ${sourceChunkCount} source chunks of up to ${sourceChunkSize} slices` +
-    (chunkAxis !== 2 ? ` (RAS Z on source axis ${chunkAxis})` : '') +
-    `, overlap=${overlap}, inference batch=${inferenceBatchSize}`
+    `MONAI-compatible pipeline: ${sourceChunkCount} source chunks of up to ${sourceChunkSize} slices, ` +
+    `overlap=${overlap}, inference batch=${inferenceBatchSize}`
   );
+  if (orientationPerm[2] !== 2 && sourceChunkCount > 1) {
+    postLog(
+      `Warning: Non-axial volume (RAS Z on source axis ${orientationPerm[2]}). ` +
+      'Source-axis chunking slices along axis 2 to match upstream MuscleMap; choose Full Volume in Source Slices per Chunk to process whole axial slices.'
+    );
+  }
 
   const modelData = await loadModel(model.asset, modelName, 0.05, 0.18);
   postProgress(0.23, 'Loading ONNX model...');
@@ -1505,16 +1455,16 @@ async function runInference(config) {
   const gaussianWeights = computeGaussianWeightMap(ROI_H, ROI_W);
   const inferenceStartTime = performance.now();
   let processedWorkingSlices = 0;
-  let estimatedWorkingSlices = sourceDepth;
+  let estimatedWorkingSlices = sourceChunkCount * Math.max(nx, ny);
 
   try {
-    for (let chunkIndex = 0, start = 0; start < sourceDepth; chunkIndex++, start += sourceChunkSize) {
-      const end = Math.min(start + sourceChunkSize, sourceDepth);
-      const sourceChunk = extractSourceChunk(imageData, dims, start, end, chunkAxis);
-      if (sourceChunkSize < sourceDepth) {
+    for (let chunkIndex = 0, start = 0; start < nz; chunkIndex++, start += sourceChunkSize) {
+      const end = Math.min(start + sourceChunkSize, nz);
+      const sourceChunk = extractSourceChunk(imageData, dims, start, end);
+      if (sourceChunkSize < nz) {
         sourceChunk.data = roundtripTemporaryChunk(sourceChunk.data, header.datatype);
       }
-      postProgress(0.25 + 0.60 * (chunkIndex / sourceChunkCount), `Preprocessing source slices ${start + 1}-${end}/${sourceDepth}`);
+      postProgress(0.25 + 0.60 * (chunkIndex / sourceChunkCount), `Preprocessing source slices ${start + 1}-${end}/${nz}`);
       const prepared = prepareSourceChunk(
         sourceChunk.data,
         sourceChunk.dims,
@@ -1523,7 +1473,7 @@ async function runInference(config) {
         CROP_MARGIN
       );
       const [workingX, workingY, workingZ] = prepared.dims;
-      estimatedWorkingSlices = processedWorkingSlices + workingZ + (sourceDepth - end);
+      estimatedWorkingSlices = processedWorkingSlices + workingZ + (sourceChunkCount - chunkIndex - 1) * workingZ;
       postLog(
         `Source chunk ${chunkIndex + 1}/${sourceChunkCount}: ${start}:${end} -> ` +
         `${Math.max(workingX, SPATIAL_PAD[0], ROI_H)}x${Math.max(workingY, SPATIAL_PAD[1], ROI_W)}x${workingZ}`
@@ -1577,7 +1527,7 @@ async function runInference(config) {
           );
         }
       }
-      writeSourceChunk(outputLabels, dims, chunkLabels, start, sourceChunk.dims, chunkAxis);
+      outputLabels.set(chunkLabels, start * nx * ny);
     }
   } finally {
     await session.release();
