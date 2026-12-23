@@ -836,6 +836,14 @@ fn main() {
         println!("greedy-rs {}", env!("CARGO_PKG_VERSION"));
         return;
     }
+    if args.first().map(String::as_str) == Some("self-check") {
+        run_self_check();
+        return;
+    }
+    if args.first().map(String::as_str) == Some("register") {
+        run_register(&args[1..], jitter);
+        return;
+    }
     if args.iter().any(|arg| arg == "-metric") {
         run_metric(&args);
         return;
@@ -926,4 +934,202 @@ fn main() {
             outside,
         );
     }
+}
+
+fn json_escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+fn run_self_check() {
+    let exe = env::current_exe()
+        .map(|p| p.to_string_lossy().replace('\\', "/"))
+        .unwrap_or_else(|_| "greedy-rs".to_string());
+    let threads = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1);
+    println!(
+        "{{\n  \"greedy\": \"{}\",\n  \"executable\": \"{}\",\n  \"threads\": {}\n}}",
+        json_escape(env!("CARGO_PKG_VERSION")),
+        json_escape(&exe),
+        threads
+    );
+}
+
+fn run_register(args: &[String], jitter: f64) {
+    let mut positional: Vec<String> = Vec::new();
+    let mut method = String::from("deformable");
+    let mut report_path: Option<String> = None;
+    let mut at = 0;
+    while at < args.len() {
+        match args[at].as_str() {
+            "--method" => method = take(args, &mut at, "--method"),
+            "--threads" => {
+                let value = take(args, &mut at, "--threads");
+                let threads: usize = value
+                    .parse()
+                    .unwrap_or_else(|_| fail("--threads requires a positive integer"));
+                if threads == 0 {
+                    fail("--threads requires a positive integer");
+                }
+                greedy_rs_core::set_threads(threads).unwrap_or_else(|e| fail(e));
+            }
+            "--report" => report_path = Some(take(args, &mut at, "--report")),
+            flag if flag.starts_with('-') => fail(format!("unsupported register option {flag}")),
+            value => positional.push(value.to_string()),
+        }
+        at += 1;
+    }
+    if positional.len() != 3 {
+        fail(
+            "usage: greedy-rs register FIXED MOVING OUTPUT_DIR [--method affine|deformable] [--threads N] [--report FILE]",
+        );
+    }
+    if method != "affine" && method != "deformable" {
+        fail(format!(
+            "--method must be affine or deformable, not {method}"
+        ));
+    }
+    let fixed_path = &positional[0];
+    let moving_path = &positional[1];
+    let out_dir = Path::new(&positional[2]);
+    if out_dir.exists() {
+        let is_empty = fs::read_dir(out_dir)
+            .map(|mut entries| entries.next().is_none())
+            .unwrap_or(false);
+        if !is_empty {
+            fail(format!(
+                "output directory {} already exists and is not empty",
+                out_dir.display()
+            ));
+        }
+    } else {
+        fs::create_dir_all(out_dir).unwrap_or_else(|e| fail(format!("{}: {e}", out_dir.display())));
+    }
+
+    let fixed = decode_image(&read(fixed_path)).unwrap_or_else(|e| fail(e));
+    let moving = decode_image(&read(moving_path)).unwrap_or_else(|e| fail(e));
+
+    let affine = register_affine_multichannel(
+        vec![Channel {
+            fixed: fixed.clone(),
+            moving: moving.clone(),
+            weight: 1.0,
+        }],
+        None,
+        None,
+        AffineStart::ImageCenters,
+        AffineMetric::Nmi,
+        [100, 50, 10],
+        false,
+        jitter,
+    )
+    .unwrap_or_else(|e| fail(e));
+
+    let affine_path = out_dir.join("affine.mat");
+    let mut mat_text = String::new();
+    for row in affine.0 {
+        mat_text.push_str(&format!("{} {} {} {}\n", row[0], row[1], row[2], row[3]));
+    }
+    fs::write(&affine_path, mat_text)
+        .unwrap_or_else(|e| fail(format!("{}: {e}", affine_path.display())));
+
+    let mut chain = Vec::new();
+    let mut warp_path_opt: Option<String> = None;
+    if method == "deformable" {
+        let moving_aff = reslice(&fixed.grid, &moving, &[Transform::Affine(affine)], None)
+            .unwrap_or_else(|e| fail(e));
+        let (forward, _) = register_svf_multichannel_restricted(
+            vec![Channel {
+                fixed: fixed.clone(),
+                moving: moving_aff,
+                weight: 1.0,
+            }],
+            None,
+            None,
+            SvfMetric::Ncc([2, 2, 2]),
+            [100, 50, 10],
+            UNRESTRICTED,
+            false,
+            false,
+            |_, _| {},
+        )
+        .unwrap_or_else(|e| fail(e));
+        let warp_path = out_dir.join("warp.nii.gz");
+        fs::write(
+            &warp_path,
+            encode_vector_field_with_precision(&forward, true, DEFAULT_WARP_PRECISION)
+                .unwrap_or_else(|e| fail(e)),
+        )
+        .unwrap_or_else(|e| fail(format!("{}: {e}", warp_path.display())));
+        warp_path_opt = Some(
+            std::path::absolute(&warp_path)
+                .unwrap_or(warp_path)
+                .to_string_lossy()
+                .replace('\\', "/"),
+        );
+        chain.push(Transform::Warp(forward));
+    }
+    chain.push(Transform::Affine(affine));
+
+    let registered = reslice(&fixed.grid, &moving, &chain, None).unwrap_or_else(|e| fail(e));
+    let reg_path = out_dir.join("registered.nii.gz");
+    fs::write(
+        &reg_path,
+        encode_image(&registered, true).unwrap_or_else(|e| fail(e)),
+    )
+    .unwrap_or_else(|e| fail(format!("{}: {e}", reg_path.display())));
+
+    let reg_abs = std::path::absolute(&reg_path)
+        .unwrap_or(reg_path)
+        .to_string_lossy()
+        .replace('\\', "/");
+    let aff_abs = std::path::absolute(&affine_path)
+        .unwrap_or(affine_path)
+        .to_string_lossy()
+        .replace('\\', "/");
+
+    if let Some(report_dest) = report_path {
+        let dest = Path::new(&report_dest);
+        if let Some(parent) = dest.parent() {
+            if !parent.as_os_str().is_empty() {
+                fs::create_dir_all(parent)
+                    .unwrap_or_else(|e| fail(format!("{}: {e}", parent.display())));
+            }
+        }
+        let mut artifacts = vec![
+            format!(
+                "    {{\n      \"role\": \"registered\",\n      \"path\": \"{}\",\n      \"mediaType\": \"application/gzip\"\n    }}",
+                json_escape(&reg_abs)
+            ),
+            format!(
+                "    {{\n      \"role\": \"affine\",\n      \"path\": \"{}\",\n      \"mediaType\": \"text/plain\"\n    }}",
+                json_escape(&aff_abs)
+            ),
+        ];
+        if let Some(warp_abs) = warp_path_opt {
+            artifacts.push(format!(
+                "    {{\n      \"role\": \"warp\",\n      \"path\": \"{}\",\n      \"mediaType\": \"application/gzip\"\n    }}",
+                json_escape(&warp_abs)
+            ));
+        }
+        let report_body = format!(
+            "{{\n  \"schemaVersion\": 1,\n  \"app\": \"greedy\",\n  \"operation\": \"register\",\n  \"parameters\": {{\n    \"method\": \"{}\"\n  }},\n  \"artifacts\": [\n{}\n  ]\n}}\n",
+            json_escape(&method),
+            artifacts.join(",\n")
+        );
+        fs::write(dest, report_body).unwrap_or_else(|e| fail(format!("{}: {e}", dest.display())));
+    }
+    println!("{reg_abs}");
 }

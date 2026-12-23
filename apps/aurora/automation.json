@@ -71,7 +71,78 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "AURORA Metastases",
+        "description": "Brain metastasis segmentation on skull-stripped 1 mm BraTS/SRI24 T1c MRI",
+        "selfCheck": {
+          "args": ["self-check"],
+          "minFreeRamMiB": 4096
+        },
+        "invocation": {
+          "args": ["{input:t1c}", "{output_dir}", "--offline", "--threads", "{threads}", "--report", "{report}"],
+          "optionArgs": {
+            "threshold": ["--threshold", "{opt:threshold}"]
+          },
+          "timeoutSecs": 1200,
+          "capabilities": ["input.3d-nifti", "output.qc-report"],
+          "reportFlag": "--report"
+        },
+        "inputs": [
+          { "role": "t1c", "required": true, "modalityHint": "T1c", "allowEnhancedMr": true, "minContrasts": 1 }
+        ],
+        "outputs": [
+          {
+            "role": "segmentation",
+            "encoding": "label-map",
+            "seriesDescription": "AURORA metastasis seg",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\AURORA_SEG",
+            "derivationDescription": "Derived from BrainLes AURORA t1c-o_best metastasis segmentation (threshold={opt:threshold})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "allowEmptyMask": true
+          },
+          {
+            "role": "whole_mask",
+            "encoding": "label-map",
+            "seriesDescription": "AURORA whole lesion",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\AURORA_WL",
+            "derivationDescription": "Derived from BrainLes AURORA whole lesion mask (oedema + metastasis core)",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "allowEmptyMask": true,
+            "required": false
+          },
+          {
+            "role": "metastasis_mask",
+            "encoding": "label-map",
+            "seriesDescription": "AURORA metastasis core",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\AURORA_MET",
+            "derivationDescription": "Derived from BrainLes AURORA metastasis core mask (enhancing + necrosis)",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "allowEmptyMask": true,
+            "required": false
+          },
+          {
+            "role": "qc-report",
+            "encoding": "qc-report",
+            "seriesDescription": "AURORA QC report",
+            "derivationDescription": "Derived AURORA brain metastasis volume and lesion count QC report",
+            "gridMode": "none",
+            "gridCheck": "none",
+            "minInBoundsPercent": 0,
+            "requireNonzeroVoxels": false,
+            "required": false
+          }
+        ]
+      }
     }
   }
 }

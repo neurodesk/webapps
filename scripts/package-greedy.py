@@ -17,6 +17,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts/lib'))
+import scanner_descriptor
 import windows_signing
 
 CRATE = ROOT / 'exes/greedy'
@@ -34,6 +35,9 @@ def verify(executable, node_cli=False):
     version = subprocess.check_output([*command, '--version'], text=True).strip()
     if version != f'greedy-rs {VERSION}':
         raise ValueError(f'Unexpected executable version: {version}')
+    self_check = json.loads(subprocess.check_output([*command, 'self-check'], text=True))
+    if self_check.get('greedy') != VERSION or not self_check.get('executable'):
+        raise ValueError(f'Unexpected self-check output: {self_check}')
     with tempfile.TemporaryDirectory(prefix='greedy-offline-') as directory:
         work = Path(directory)
         data = bytearray(352 + 64 * 4)
@@ -59,6 +63,24 @@ def verify(executable, node_cli=False):
     return f'{version}\nPASS: gzipped NIfTI identity reslice, all 64 voxels match\n'
 
 
+def write_manifest(root, version, target):
+    files = []
+    for path in sorted(root.rglob('*')):
+        if path.is_symlink():
+            raise ValueError(f'greedy archive cannot contain a symlink: {path}')
+        if path.is_file() and path.name != 'manifest.json':
+            relative = path.relative_to(root).as_posix()
+            files.append({
+                'path': relative,
+                'bytes': path.stat().st_size,
+                'sha256': hashlib.sha256(path.read_bytes()).hexdigest(),
+            })
+    manifest = {'schema': 1, 'version': version, 'target': target, 'files': files}
+    (root / 'manifest.json').write_bytes(
+        (json.dumps(manifest, indent=2, sort_keys=True, ensure_ascii=False) + '\n').encode('utf-8')
+    )
+
+
 def package(target):
     expected_os, expected_arch = TARGETS[target]
     if (platform.system(), platform.machine()) != (expected_os, expected_arch):
@@ -79,13 +101,28 @@ def package(target):
         shutil.copy2(CRATE / 'target/release' / executable, stage / executable)
         for filename in ('README.md', 'LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md'):
             shutil.copy2(CRATE / filename, stage / filename)
+        descriptor = scanner_descriptor.build_scanner_descriptor_from_repo(
+            ROOT,
+            app_id='greedy',
+            version=VERSION,
+            target=target,
+            executable=executable,
+            archive_layout='single-top-dir',
+            notices=['LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md'],
+        )
+        if descriptor is not None:
+            (stage / 'scanner.json').write_bytes(
+                (json.dumps(descriptor, indent=2, sort_keys=True, ensure_ascii=False) + '\n').encode('utf-8')
+            )
         if target == 'windows-x64':
             windows_signing.sign_tree(stage, (executable,))
+            write_manifest(stage, VERSION, target)
             archive = dist / f'{name}.zip'
             with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
-                for item in stage.iterdir():
+                for item in sorted(stage.iterdir()):
                     bundle.write(item, f'{name}/{item.name}')
         else:
+            write_manifest(stage, VERSION, target)
             archive = dist / f'{name}.tar.gz'
             with tarfile.open(archive, 'w:gz') as bundle:
                 bundle.add(stage, arcname=name)
@@ -98,6 +135,11 @@ def package(target):
                 bundle.extractall(extracted, filter='data')
         if target == 'windows-x64':
             windows_signing.verify_tree(extracted / name, (executable,), native=True)
+        for required_meta in ('scanner.json', 'manifest.json'):
+            if not (extracted / name / required_meta).is_file():
+                raise SystemExit(f'{archive.name}: missing embedded {required_meta}')
+        parsed_descriptor = json.loads((extracted / name / 'scanner.json').read_text(encoding='utf-8'))
+        scanner_descriptor.validate_scanner_descriptor(parsed_descriptor)
         report = verify(extracted / name / executable)
         native = ROOT / 'packages/greedy/native' / target
         native.mkdir(parents=True, exist_ok=True)

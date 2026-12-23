@@ -30,6 +30,7 @@ const SCANNER_APPS = [
   'ants-denoise',
   'aria-report',
   'asl-perfusion',
+  'aurora',
   'b1-b0-mapping',
   'bison',
   'brain-extraction',
@@ -55,10 +56,13 @@ const SCANNER_APPS = [
   'edgereg',
   'elastix',
   'fireants',
+  'gliomoda',
+  'greedy',
   'hippunfold',
   'hmc',
   'ivim-dki',
   'laynii',
+  'limbstack',
   'lst-ai',
   'mt-mri',
   'musclemap',
@@ -66,6 +70,7 @@ const SCANNER_APPS = [
   'n4',
   'niimath',
   'noddi',
+  'openads',
   'pc-flow',
   'r2star-iron',
   'sdc',
@@ -84,7 +89,7 @@ const SCANNER_APPS = [
   'white-matter-lesions',
 ];
 
-test('all 56 scanner apps parse through automation.json and produce valid scanner.json descriptors', async () => {
+test('all 61 scanner apps parse through automation.json and produce valid scanner.json descriptors', async () => {
   for (const appId of SCANNER_APPS) {
     const pkg = JSON.parse(await readFile(join(repoRoot, 'apps', appId, 'package.json'), 'utf8'));
     const contract = await loadAppContract({ id: appId }, pkg.version);
@@ -710,6 +715,56 @@ test('Wave 10 MRI descriptors (syncro, aria-report, dwicorrect, hippunfold) expa
       [
         '-c',
         `import json, pathlib, sys; sys.path.insert(0, 'scripts/lib'); import scanner_descriptor as sd; d = sd.build_scanner_descriptor_from_repo(pathlib.Path('.'), app_id='${appId}', version='${pkg.version}', target='linux-x64', executable='${appId}'); print(json.dumps(d, sort_keys=True, indent=2, ensure_ascii=False))`,
+      ],
+      { cwd: repoRoot, encoding: 'utf8' },
+    );
+    assert.equal(
+      pyOut,
+      canonicalJsonBytes(desc).toString('utf8'),
+      `${appId}: JS and Python scanner descriptors must be byte-for-byte identical`,
+    );
+  }
+});
+
+test('Wave 11 MRI descriptors (greedy, aurora, gliomoda, openads, limbstack) expand cleanly and match Python builder byte-for-byte', async () => {
+  const wave11Cases = [
+    ['greedy', 'greedy-rs', { fixed: '/in/fixed.nii.gz', moving: '/in/moving.nii.gz' }, [['--method', 'deformable'], ['--threads', '1']], []],
+    ['aurora', 'aurora', { t1c: '/in/t1c.nii.gz' }, [['--offline'], ['--threads', '1']], []],
+    ['gliomoda', 'gliomoda', { t1c: '/in/t1c.nii.gz' }, [['--offline'], ['--threads', '1']], ['--mirror']],
+    ['openads', 'openads', { dwi: '/in/dwi.nii.gz' }, [['--offline'], ['--threads', '1']], ['--no-atlas', '--no-shap', '--no-cohort']],
+    ['limbstack', 'limbstack', { slab1: '/in/slab1.nii.gz' }, [['--body-part', 'leg'], ['--blend-mode', 'linear'], ['--body-mask-mode', 'auto']], ['--slab2', '--ute-e1']],
+  ];
+  for (const [appId, exe, inputs, expectedPairs, omittedFlags] of wave11Cases) {
+    const pkg = JSON.parse(await readFile(join(repoRoot, 'apps', appId, 'package.json'), 'utf8'));
+    const contract = await loadAppContract({ id: appId }, pkg.version);
+    const desc = buildScannerDescriptor({
+      contract,
+      version: pkg.version,
+      target: 'linux-x64',
+      executable: exe,
+    });
+    const argv = expandScannerCommand(desc, {
+      inputs,
+      outputDir: '/out',
+      reportPath: '/out/report.json',
+      threads: 1,
+    });
+    assert.equal(argv.includes(''), false, `${appId}: default scanner expansion must not emit empty argv tokens`);
+    for (const pair of expectedPairs) {
+      const idx = argv.indexOf(pair[0]);
+      assert.ok(idx >= 0, `${appId}: expected ${pair[0]} in ${argv.join(' ')}`);
+      if (pair.length > 1) {
+        assert.equal(argv[idx + 1], pair[1], `${appId}: expected ${pair[0]} ${pair[1]} in ${argv.join(' ')}`);
+      }
+    }
+    for (const flag of omittedFlags) {
+      assert.equal(argv.includes(flag), false, `${appId}: default option flag ${flag} must be omitted`);
+    }
+    const pyOut = execFileSync(
+      'python3',
+      [
+        '-c',
+        `import json, pathlib, sys; sys.path.insert(0, 'scripts/lib'); import scanner_descriptor as sd; d = sd.build_scanner_descriptor_from_repo(pathlib.Path('.'), app_id='${appId}', version='${pkg.version}', target='linux-x64', executable='${exe}'); print(json.dumps(d, sort_keys=True, indent=2, ensure_ascii=False))`,
       ],
       { cwd: repoRoot, encoding: 'utf8' },
     );

@@ -1,5 +1,5 @@
 import { TiffStore } from "@fideus-labs/fiff";
-import { DOMParser, XMLSerializer } from "@xmldom/xmldom";
+import { DOMParser, onWarningStopParsing, XMLSerializer } from "@xmldom/xmldom";
 import { fromArrayBuffer, fromBlob, fromUrl, GeoTIFFImage } from "geotiff";
 import { normalizeSpatialUnits } from "./outputs.js";
 
@@ -15,10 +15,14 @@ const refusal = (reason) => ({ issue: `OME-TIFF ${reason}. Use NIfTI or OME-Zarr
 
 function originalMetadata(xml) {
   if (typeof xml !== "string") return null;
-  let invalid = false;
-  const document = new DOMParser({ errorHandler: () => { invalid = true; } }).parseFromString(xml.replace(/\0+$/, ""), "application/xml");
+  let document;
+  try {
+    document = new DOMParser({ onError: onWarningStopParsing }).parseFromString(xml.replace(/\0[\s\S]*$/, "").replace(/\uFFFD/g, "?"), "application/xml");
+  } catch {
+    return null;
+  }
   const root = document.documentElement;
-  if (invalid || root?.namespaceURI !== OME_NAMESPACE || root.localName !== "OME") return null;
+  if (root?.namespaceURI !== OME_NAMESPACE || root.localName !== "OME") return null;
   const images = children(root, "Image").map((image) => ({ image, pixels: children(image, "Pixels") }));
   if (!images.length || images.some(({ pixels }) => pixels.length !== 1)) return null;
 
