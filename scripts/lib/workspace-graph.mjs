@@ -49,8 +49,9 @@ const SOURCE_FILE = /\.[cm]?[jt]s$/;
 // `/// <reference path>` directives are compiler inputs.
 const LINE_COMMENT = /^[ \t]*\/\/(?!\/).*$/gm;
 const ROOT_SCRIPT_CALL = /\bpnpm (?:run )?([\w:-]+)/g;
-// An app's code names a file of another app by a relative path: a kit its build
-// stages, a fixture its tests read.
+// An app's code names a file of another app or a root model manifest by a
+// relative path: a kit its build stages, a fixture its tests read, or an
+// imported `models/*.manifest.json`.
 const APP_CODE = /\.[cm]?[jt]sx?$/;
 const RELATIVE_PATH = /(['"`])((?:\.\.\/)+[^'"`\s$]*)\1/g;
 // Lint and mutation-testing configs: their own workflows read them, composite-site never does.
@@ -190,7 +191,8 @@ export async function loadConservativeWorkspaceGraph(root) {
 
   const edges = new Map();
   const pendingRootFiles = [];
-  // App id -> the paths in other app directories its code names.
+  // App node -> the paths in other app directories or root models/*.manifest.json
+  // files (including its own) that its code names by a relative path.
   const appReads = new Map();
   const offlineReaders = new Set();
   for (const node of nodes) {
@@ -311,8 +313,9 @@ export async function loadConservativeWorkspaceGraph(root) {
   // whole package. `manifest` carries `{ before, after }` (or `{ unreadable }`)
   // for shared `.d.ts` declarations so base-side ambient removals fail closed.
   // `appReaders(path)`: the app ids whose code names `path`, or a directory
-  // holding it, in another app's directory. `appsNaming(identifier)`: the app
-  // ids whose code names `identifier`, read on first use.
+  // holding it, in another app's directory, or names an exact root
+  // `models/*.manifest.json` file (including its own). `appsNaming(identifier)`:
+  // the app ids whose code names `identifier`, read on first use.
   let moduleUsers;
   // The root package.json scripts each ci.yml job runs, directly or through
   // other scripts (`pnpm <script>`; a package's own scripts are not root ones).

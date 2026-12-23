@@ -1,0 +1,34 @@
+{
+  "repository": "neurodesk/webapps",
+  "tagPrefix": "limbstack-v",
+  "displayName": "LimbStack MRI",
+  "app": "limbstack",
+  "bundleModels": false,
+  "run": "slab1.nii.gz results --slab2 slab2.nii.gz",
+  "readme": {
+    "run": "Multi-stack limb MRI Z-stitching, body masking, UTE dES tendon mapping, and muscle ROI metrics",
+    "notes": [
+      "Provide one or more overlapping anatomical limb MRI slabs (FSE/T1w NIfTI) and an output directory.",
+      "Optionally pass --ute-e1 and --ute-e2 for dual-echo UTE tendon subtraction (dES), or --segmentation for per-muscle volumetry and UTE metrics.",
+      "No network connection is required. Input is NIfTI only."
+    ]
+  },
+  "validation": "validation/cli-check.mjs",
+  "targets": {
+    "linux-x64": {
+      "label": "Linux x64",
+      "archive": "tar.gz",
+      "executable": "limbstack"
+    },
+    "windows-x64": {
+      "label": "Windows x64",
+      "archive": "zip",
+      "executable": "limbstack.exe"
+    },
+    "macos-arm64": {
+      "label": "macOS Apple silicon",
+      "archive": "pkg",
+      "executable": "limbstack"
+    }
+  }
+}

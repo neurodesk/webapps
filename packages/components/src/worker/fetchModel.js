@@ -7,9 +7,10 @@
  * retaining the last error as cause. AbortError and errors reading or verifying bytes are unchanged.
  * A download whose headers or next body chunk do not arrive within options.stallTimeout
  * (STALL_TIMEOUT by default) fails with a TimeoutError. options.retries and options.onRetry
- * pass to fetchWithRetry; downloads are not retried unless asked.
+ * pass to fetchWithRetry; options.transferRetries restarts stalled or mid-body interrupted
+ * transfers from byte 0 (0 by default); downloads are not retried unless asked.
  */
-import { fetchWithRetry } from '../net/fetchWithRetry.js';
+import { fetchWithRetry, interruptedTransfer, retryDelay, retryWait } from '../net/fetchWithRetry.js';
 import { stallGuard } from '../net/stallGuard.js';
 
 export const VERIFIED_ASSET_CACHE = 'neurodesk-verified-assets-v1';
@@ -23,6 +24,9 @@ export async function fetchModel(asset, options = {}) {
     signal,
     onProgress = () => {},
     retries = 0,
+    transferRetries = 0,
+    baseDelay,
+    maxDelay,
     onRetry,
     stallTimeout,
   } = options;
@@ -85,36 +89,56 @@ export async function fetchModel(asset, options = {}) {
   }
 
   const urls = normalized.urls || [normalized.url];
-  let response;
+  let bytes;
   let selectedUrl;
   let lastError;
   for (const url of urls) {
     signal?.throwIfAborted();
-    try {
-      const candidate = await fetchWithRetry(url, { signal, cache: options.requestCache }, { fetch: fetchImpl, retries, onRetry, stallTimeout });
-      if (!candidate.ok || candidate.headers?.get?.('content-type')?.toLowerCase().includes('text/html')) {
-        try {
-          await candidate.body?.cancel();
-        } catch { /* Cancelling an unusable body must not replace the download or integrity failure. */ }
-        throw new Error(`Model download failed (${candidate.status}): ${url}`);
-      }
-      response = candidate;
-      selectedUrl = url;
-      break;
-    } catch (error) {
+    let urlError;
+    for (let attempt = 0; ; attempt += 1) {
       signal?.throwIfAborted();
-      if (error.name === 'AbortError') throw error;
-      lastError = error;
+      let answered = false;
+      try {
+        const candidate = await fetchWithRetry(
+          url,
+          { signal, cache: options.requestCache },
+          { fetch: fetchImpl, retries, baseDelay, maxDelay, onRetry, stallTimeout },
+        );
+        if (!candidate.ok || candidate.headers?.get?.('content-type')?.toLowerCase().includes('text/html')) {
+          try {
+            await candidate.body?.cancel();
+          } catch { /* Cancelling an unusable body must not replace the download or integrity failure. */ }
+          throw new Error(`Model download failed (${candidate.status}): ${url}`);
+        }
+        answered = true;
+        bytes = await readResponse(candidate, normalized.integrity, onProgress, signal, stallTimeout);
+        selectedUrl = url;
+        urlError = null;
+        break;
+      } catch (error) {
+        signal?.throwIfAborted();
+        const reason = attempt < transferRetries ? interruptedTransfer(error, { signal, answered }) : null;
+        if (reason) {
+          const delay = retryDelay(undefined, attempt, { baseDelay, maxDelay });
+          onRetry?.({ status: 0, reason, attempt: attempt + 1, delay });
+          await retryWait(delay, signal);
+          continue;
+        }
+        if (error.name === 'AbortError' || answered) throw error;
+        urlError = error;
+        break;
+      }
     }
+    if (selectedUrl) break;
+    lastError = urlError;
   }
-  if (!response) {
+  if (!selectedUrl) {
     const error = lastError || new Error(`Model download failed: ${normalized.url}`);
     if (options.requestFailureMessage && error.name !== 'AbortError') {
       throw new Error(options.requestFailureMessage, { cause: error });
     }
     throw error;
   }
-  const bytes = await readResponse(response, normalized.integrity, onProgress, signal, stallTimeout);
 
   await verifyModel(bytes, normalized.integrity);
   signal?.throwIfAborted();

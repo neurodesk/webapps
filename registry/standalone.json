@@ -4400,7 +4400,41 @@
       "desktop": true,
       "profile": "interactive",
       "assets": [],
-      "downloads": [],
+      "downloads": [
+        {
+          "kind": "cli",
+          "platform": "linux-x64",
+          "version": "0.2.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/gliomoda-v0.2.20261219/gliomoda-0.2.20261219-linux-x64.tar.gz",
+          "sha256": "3bd001309ab740cff160b8c1a5747bfa26f529c635cffae79401d6ba8e2bb7d4",
+          "bytes": 404304917,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/gliomoda-v0.2.20261219/gliomoda-0.2.20261219-linux-x64.tar.gz.validation.txt",
+          "modelsIncluded": true,
+          "command": "tar -xzf gliomoda-0.2.20261219-linux-x64.tar.gz\n./gliomoda-0.2.20261219-linux-x64/gliomoda t1c.nii.gz results --t2f flair.nii.gz --no-mirror --offline"
+        },
+        {
+          "kind": "cli",
+          "platform": "macos-arm64",
+          "version": "0.2.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/gliomoda-v0.2.20261219/gliomoda-0.2.20261219-macos-arm64.pkg",
+          "sha256": "c1814a43843a8d35e39bfa9e5ec77a05c772a5d92097d52e065ef91e035b839a",
+          "bytes": 405666516,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/gliomoda-v0.2.20261219/gliomoda-0.2.20261219-macos-arm64.pkg.validation.txt",
+          "modelsIncluded": true,
+          "command": "sudo installer -pkg gliomoda-0.2.20261219-macos-arm64.pkg -target /\ngliomoda self-check\ngliomoda t1c.nii.gz results --t2f flair.nii.gz --no-mirror --offline"
+        },
+        {
+          "kind": "cli",
+          "platform": "windows-x64",
+          "version": "0.2.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/gliomoda-v0.2.20261219/gliomoda-0.2.20261219-windows-x64.zip",
+          "sha256": "e7a8e7d2e2091e8f5448a94bcc0fb07452df51bf5108ed34954f3b04201f71f4",
+          "bytes": 405540600,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/gliomoda-v0.2.20261219/gliomoda-0.2.20261219-windows-x64.zip.validation.txt",
+          "modelsIncluded": true,
+          "command": "Expand-Archive -Path .\\gliomoda-0.2.20261219-windows-x64.zip -DestinationPath .\n.\\gliomoda-0.2.20261219-windows-x64\\gliomoda.exe t1c.nii.gz results --t2f flair.nii.gz --no-mirror --offline"
+        }
+      ],
       "containers": [
         {
           "id": "gliomoda",
@@ -5279,7 +5313,41 @@
       "desktop": true,
       "profile": "interactive",
       "assets": [],
-      "downloads": [],
+      "downloads": [
+        {
+          "kind": "cli",
+          "platform": "linux-x64",
+          "version": "0.1.20261126",
+          "url": "https://github.com/neurodesk/webapps/releases/download/aurora-v0.1.20261126/aurora-0.1.20261126-linux-x64.tar.gz",
+          "sha256": "8a5cf39c782d0957ea4fb66d6cb3340ae959d0b6a6c9b6c47632403cab252f94",
+          "bytes": 75935371,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/aurora-v0.1.20261126/aurora-0.1.20261126-linux-x64.tar.gz.validation.txt",
+          "modelsIncluded": true,
+          "command": "tar -xzf aurora-0.1.20261126-linux-x64.tar.gz\n./aurora-0.1.20261126-linux-x64/aurora t1c.nii.gz results --offline"
+        },
+        {
+          "kind": "cli",
+          "platform": "macos-arm64",
+          "version": "0.1.20261126",
+          "url": "https://github.com/neurodesk/webapps/releases/download/aurora-v0.1.20261126/aurora-0.1.20261126-macos-arm64.pkg",
+          "sha256": "7086346065e2bccc87e666925e413650a4a0a5599cc1481326e1497024e68974",
+          "bytes": 77549642,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/aurora-v0.1.20261126/aurora-0.1.20261126-macos-arm64.pkg.validation.txt",
+          "modelsIncluded": true,
+          "command": "sudo installer -pkg aurora-0.1.20261126-macos-arm64.pkg -target /\naurora self-check\naurora t1c.nii.gz results --offline"
+        },
+        {
+          "kind": "cli",
+          "platform": "windows-x64",
+          "version": "0.1.20261126",
+          "url": "https://github.com/neurodesk/webapps/releases/download/aurora-v0.1.20261126/aurora-0.1.20261126-windows-x64.zip",
+          "sha256": "51c0d1e02b7f94a2687064a629dab75e25d09cf76c8e019940f664f91276b463",
+          "bytes": 78255283,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/aurora-v0.1.20261126/aurora-0.1.20261126-windows-x64.zip.validation.txt",
+          "modelsIncluded": true,
+          "command": "Expand-Archive -Path .\\aurora-0.1.20261126-windows-x64.zip -DestinationPath .\n.\\aurora-0.1.20261126-windows-x64\\aurora.exe t1c.nii.gz results --offline"
+        }
+      ],
       "containers": [
         {
           "id": "brainles-aurora",
@@ -5295,7 +5363,41 @@
       "desktop": true,
       "profile": "interactive",
       "assets": [],
-      "downloads": [],
+      "downloads": [
+        {
+          "kind": "cli",
+          "platform": "linux-x64",
+          "version": "0.1.20261217",
+          "url": "https://github.com/neurodesk/webapps/releases/download/openads-v0.1.20261217/openads-0.1.20261217-linux-x64.tar.gz",
+          "sha256": "cd07a2a60148025b72ac0212d56b74d79d2cfbaf14ef46b7095e308a53211b3f",
+          "bytes": 166374879,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/openads-v0.1.20261217/openads-0.1.20261217-linux-x64.tar.gz.validation.txt",
+          "modelsIncluded": true,
+          "command": "tar -xzf openads-0.1.20261217-linux-x64.tar.gz\n./openads-0.1.20261217-linux-x64/openads dwi.nii.gz results --b0 b0.nii.gz --offline"
+        },
+        {
+          "kind": "cli",
+          "platform": "macos-arm64",
+          "version": "0.1.20261217",
+          "url": "https://github.com/neurodesk/webapps/releases/download/openads-v0.1.20261217/openads-0.1.20261217-macos-arm64.pkg",
+          "sha256": "0ef1ccb7059a7e97f99052d38df16641b9c195ca6205c1773215ab80f1861c7d",
+          "bytes": 167950385,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/openads-v0.1.20261217/openads-0.1.20261217-macos-arm64.pkg.validation.txt",
+          "modelsIncluded": true,
+          "command": "sudo installer -pkg openads-0.1.20261217-macos-arm64.pkg -target /\nopenads self-check\nopenads dwi.nii.gz results --b0 b0.nii.gz --offline"
+        },
+        {
+          "kind": "cli",
+          "platform": "windows-x64",
+          "version": "0.1.20261217",
+          "url": "https://github.com/neurodesk/webapps/releases/download/openads-v0.1.20261217/openads-0.1.20261217-windows-x64.zip",
+          "sha256": "5db9472e0d1f933429dfda3a80e1b46f7351f0a4cdaff953c77a46c325e6a6a9",
+          "bytes": 167784623,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/openads-v0.1.20261217/openads-0.1.20261217-windows-x64.zip.validation.txt",
+          "modelsIncluded": true,
+          "command": "Expand-Archive -Path .\\openads-0.1.20261217-windows-x64.zip -DestinationPath .\n.\\openads-0.1.20261217-windows-x64\\openads.exe dwi.nii.gz results --b0 b0.nii.gz --offline"
+        }
+      ],
       "containers": []
     },
     "instanseg": {
@@ -5505,7 +5607,41 @@
       "desktop": true,
       "profile": "interactive",
       "assets": [],
-      "downloads": [],
+      "downloads": [
+        {
+          "kind": "cli",
+          "platform": "linux-x64",
+          "version": "0.2.20261222",
+          "url": "https://github.com/neurodesk/webapps/releases/download/limbstack-v0.2.20261222/limbstack-0.2.20261222-linux-x64.tar.gz",
+          "sha256": "bb20e0288a107375e72dd14e810c7ea6de3e03d3cf648e37d6321cffd1ed1800",
+          "bytes": 47827167,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/limbstack-v0.2.20261222/limbstack-0.2.20261222-linux-x64.tar.gz.validation.txt",
+          "modelsIncluded": false,
+          "command": "tar -xzf limbstack-0.2.20261222-linux-x64.tar.gz\n./limbstack-0.2.20261222-linux-x64/limbstack slab1.nii.gz results --slab2 slab2.nii.gz"
+        },
+        {
+          "kind": "cli",
+          "platform": "macos-arm64",
+          "version": "0.2.20261222",
+          "url": "https://github.com/neurodesk/webapps/releases/download/limbstack-v0.2.20261222/limbstack-0.2.20261222-macos-arm64.pkg",
+          "sha256": "128ba71db7306d40dc0e6c96da7fd442893f1a25b22bc3679399444c954cb955",
+          "bytes": 41535093,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/limbstack-v0.2.20261222/limbstack-0.2.20261222-macos-arm64.pkg.validation.txt",
+          "modelsIncluded": false,
+          "command": "sudo installer -pkg limbstack-0.2.20261222-macos-arm64.pkg -target /\nlimbstack self-check\nlimbstack slab1.nii.gz results --slab2 slab2.nii.gz"
+        },
+        {
+          "kind": "cli",
+          "platform": "windows-x64",
+          "version": "0.2.20261222",
+          "url": "https://github.com/neurodesk/webapps/releases/download/limbstack-v0.2.20261222/limbstack-0.2.20261222-windows-x64.zip",
+          "sha256": "1dc711837617047bbc17e75c0d1270d3a6924ffa811062d1664aac4d9dd292ae",
+          "bytes": 38625120,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/limbstack-v0.2.20261222/limbstack-0.2.20261222-windows-x64.zip.validation.txt",
+          "modelsIncluded": false,
+          "command": "Expand-Archive -Path .\\limbstack-0.2.20261222-windows-x64.zip -DestinationPath .\n.\\limbstack-0.2.20261222-windows-x64\\limbstack.exe slab1.nii.gz results --slab2 slab2.nii.gz"
+        }
+      ],
       "containers": []
     },
     "tractstudio": {

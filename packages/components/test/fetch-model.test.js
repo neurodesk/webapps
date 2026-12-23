@@ -170,3 +170,170 @@ test('finished downloads leave no abort listeners on a shared caller signal', as
   }
   assert.equal(getEventListeners(controller.signal, 'abort').length, 0);
 });
+
+test('transferRetries recovers from header stalls, mid-body stalls, and interrupted streams and caches verified bytes once', async t => {
+  const { createServer } = await import('node:http');
+  let headerCalls = 0;
+  let bodyCalls = 0;
+  let dropCalls = 0;
+  const server = createServer((request, response) => {
+    if (request.url === '/header-stall') {
+      headerCalls += 1;
+      if (headerCalls === 1) return;
+      response.end('abc');
+      return;
+    }
+    if (request.url === '/body-stall') {
+      bodyCalls += 1;
+      response.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': '3' });
+      response.write('a');
+      if (bodyCalls > 1) response.end('bc');
+      return;
+    }
+    if (request.url === '/body-drop') {
+      dropCalls += 1;
+      response.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': '3' });
+      response.flushHeaders();
+      if (dropCalls === 1) {
+        response.write('a', () => setTimeout(() => response.destroy(), 20));
+      } else {
+        response.end('abc');
+      }
+    }
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  for (const [path, expectedReason] of [
+    ['/header-stall', 'stalled'],
+    ['/body-stall', 'stalled'],
+    ['/body-drop', 'interrupted'],
+  ]) {
+    const cache = memoryCache();
+    let cacheWrites = 0;
+    const set = cache.set;
+    cache.set = async (key, value) => { cacheWrites += 1; return set(key, value); };
+    const retries = [];
+    const bytes = await fetchModel(
+      { url: `${base}${path}`, cacheKey: `key:${path}`, integrity: { bytes: 3, sha256: ABC_SHA256 } },
+      {
+        cache,
+        stallTimeout: 100,
+        transferRetries: 1,
+        baseDelay: 0,
+        onRetry: event => retries.push(event),
+      },
+    );
+    assert.equal(text(bytes), 'abc', path);
+    assert.equal(cacheWrites, 1, `${path}: cache written once`);
+    assert.deepEqual(retries, [{ status: 0, reason: expectedReason, attempt: 1, delay: 0 }], path);
+  }
+});
+
+test('transferRetries stops at the limit, never retries 503/pre-header/SHA failures, and honors caller aborts', async t => {
+  const server = await stallingServer();
+  t.after(() => server.close());
+
+  let silentCalls = 0;
+  const silentFetch = (url, init) => {
+    silentCalls += 1;
+    return globalThis.fetch(url, init);
+  };
+  await assert.rejects(
+    fetchModel(
+      { url: server.url('/silent'), cacheKey: 'silent', integrity: { bytes: 3 } },
+      { cache: null, fetch: silentFetch, stallTimeout: 60, transferRetries: 2, baseDelay: 0 },
+    ),
+    { name: 'TimeoutError' },
+  );
+  assert.equal(silentCalls, 3);
+
+  for (const [label, failingFetch, expected] of [
+    ['pre-header TypeError', async () => { throw new TypeError('Failed to fetch'); }, /Failed to fetch/],
+    ['HTTP 503', async () => new Response('', { status: 503 }), /Model download failed \(503\)/],
+    ['SHA mismatch', async () => respond(new TextEncoder().encode('abd')), /SHA-256 mismatch/],
+  ]) {
+    let calls = 0;
+    await assert.rejects(
+      fetchModel(
+        { url: '/asset', cacheKey: label, integrity: { bytes: 3, sha256: ABC_SHA256 } },
+        {
+          cache: null,
+          transferRetries: 2,
+          baseDelay: 0,
+          fetch: async () => { calls += 1; return failingFetch(); },
+        },
+      ),
+      expected,
+      label,
+    );
+    assert.equal(calls, 1, `${label} must not retry`);
+  }
+
+  // Caller abort during backoff wait rejects with caller reason and sends no second request.
+  let abortWaitCalls = 0;
+  const controller = new AbortController();
+  const pending = fetchModel(
+    { url: '/stalled', cacheKey: 'abort-wait' },
+    {
+      cache: null,
+      signal: controller.signal,
+      transferRetries: 2,
+      baseDelay: 10_000,
+      fetch: async () => {
+        abortWaitCalls += 1;
+        throw new DOMException('no data for 30 s', 'TimeoutError');
+      },
+      onRetry: () => {
+        setTimeout(() => controller.abort(new DOMException('caller stop', 'AbortError')), 10);
+      },
+    },
+  );
+  await assert.rejects(pending, { name: 'AbortError', message: 'caller stop' });
+  assert.equal(abortWaitCalls, 1);
+
+  // A caller abort carrying a TimeoutError reason must not be misclassified as a stall retry.
+  let callerTimeoutCalls = 0;
+  const callerTimeout = new AbortController();
+  await assert.rejects(
+    fetchModel(
+      { url: '/caller-timeout', cacheKey: 'caller-timeout' },
+      {
+        cache: null,
+        signal: callerTimeout.signal,
+        transferRetries: 2,
+        baseDelay: 0,
+        fetch: async () => {
+          callerTimeoutCalls += 1;
+          callerTimeout.abort(new DOMException('caller timeout', 'TimeoutError'));
+          throw callerTimeout.signal.reason;
+        },
+      },
+    ),
+    { name: 'TimeoutError', message: 'caller timeout' },
+  );
+  assert.equal(callerTimeoutCalls, 1);
+
+  // Body failures after 2xx headers never fall through to another mirror or requestFailureMessage.
+  const triedUrls = [];
+  await assert.rejects(
+    fetchModel(
+      { url: '/primary', urls: ['/primary', '/mirror'], cacheKey: 'body-no-mirror' },
+      {
+        cache: null,
+        transferRetries: 1,
+        baseDelay: 0,
+        requestFailureMessage: 'all mirrors unreachable',
+        fetch: async (url) => {
+          triedUrls.push(url);
+          return new Response(new ReadableStream({
+            start(stream) { stream.error(new TypeError('network error')); },
+          }));
+        },
+      },
+    ),
+    /network error/,
+  );
+  assert.deepEqual(triedUrls, ['/primary', '/primary']);
+});
