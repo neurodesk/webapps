@@ -1204,6 +1204,15 @@ test('round-4 regressions: note-deid See/Chest/Blood Pressure, survival landmark
   assert.equal(scrubClinicalNoteText('Patient: Morning Blood Pressure: 120/80').scrubbed, 'Patient: Morning Blood Pressure: 120/80');
   assert.equal(scrubClinicalNoteText('Patient: Priya BP 120/80').scrubbed, 'Patient: [REDACTED_NAME] BP 120/80');
   assert.equal(scrubClinicalNoteText('Patient: Priya HR 80').scrubbed, 'Patient: [REDACTED_NAME] HR 80');
+  assert.equal(scrubClinicalNoteText('Patient: Priya SPO2 98%').scrubbed, 'Patient: [REDACTED_NAME] SPO2 98%');
+  assert.equal(scrubClinicalNoteText('Patient: Priya SpO2 98%').scrubbed, 'Patient: [REDACTED_NAME] SpO2 98%');
+  assert.equal(scrubClinicalNoteText('Name: Charles A. Bonnet 52M').scrubbed, 'Name: [REDACTED_NAME] 52M');
+  assert.equal(scrubClinicalNoteText('Patient Name: Mallory Weiss 42F').scrubbed, 'Patient Name: [REDACTED_NAME] 42F');
+  assert.equal(scrubClinicalNoteText('Name: Salter, Harris').scrubbed, 'Name: [REDACTED_NAME]');
+  assert.equal(scrubClinicalNoteText('Patient: Baseline Pain 4').scrubbed, 'Patient: Baseline Pain 4');
+  assert.equal(scrubClinicalNoteText('Patient: Current Pain 3').scrubbed, 'Patient: Current Pain 3');
+  assert.equal(scrubClinicalNoteText('Patient: Child Pugh: B').scrubbed, 'Patient: Child Pugh: B');
+  assert.equal(scrubClinicalNoteText('Patient: Glasgow Coma Scale: 15').scrubbed, 'Patient: Glasgow Coma Scale: 15');
   assert.equal(scrubClinicalNoteText('Provider: Emergency Department').scrubbed, 'Provider: Emergency Department');
   assert.equal(scrubClinicalNoteText('Mr. The').scrubbed, 'Mr. The');
   assert.equal(scrubClinicalNoteText('Seen by Dr.\nPatient tolerated well.').scrubbed, 'Seen by Dr.\nPatient tolerated well.');
