@@ -54,7 +54,7 @@ let viewMode = 't1';
 const toolbar = createViewerToolbar({
   views: [
     { active: true, id: 't1', label: 'Baseline T1' },
-    { id: 't2', label: 'Follow-up T2' },
+    { id: 't2', label: 'Follow-up T2', disabled: true },
     { id: 'report', label: 'Report' },
   ],
   contrast: false,
@@ -66,6 +66,7 @@ const toolbar = createViewerToolbar({
 });
 toolbar.addEventListener('nd-view-change', ({ detail }) => {
   if (detail.value === 'report' && !lastRun) return toolbar.setActive(viewMode);
+  if (detail.value === 't2' && !t2State) return toolbar.setActive(viewMode);
   viewMode = detail.value;
   updateViewMode();
 });
@@ -82,9 +83,13 @@ $('privacyBtn').onclick = () => info.open('Privacy', $('privacyContent'));
 
 const results = createResultList({
   element: $('resultList'),
-  onView: () => {
-    viewMode = 'report';
-    toolbar.setActive('report');
+  onView: (stage) => {
+    if (stage === 'snapshot' || stage === 'mesh') {
+      viewMode = 't1';
+    } else {
+      viewMode = 'report';
+    }
+    toolbar.setActive(viewMode);
     updateViewMode();
   },
   onDownload: (_stage, item) => downloadFile(item.file),
@@ -115,6 +120,11 @@ function updateSeedReadout() {
   $('seedReadout').textContent = seedRasMm
     ? `Seeds (mm): ${t1Txt}${t2Txt}`
     : 'Click inside the radiolucent lesion on MPR to place seed.';
+}
+
+function syncViewTabs() {
+  const t2Tab = toolbar.viewTabs?.querySelector('[data-view="t2"]');
+  if (t2Tab) t2Tab.disabled = !t2State;
 }
 
 function updateRunButton() {
@@ -280,6 +290,7 @@ function updateViewMode() {
 
 $('canvas').addEventListener('click', (e) => {
   if (!lastSliceTransform || !lastSliceInfo) return;
+  if (viewMode === 't2' && !t2State) return;
   const rect = $('canvas').getBoundingClientRect();
   const cx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * $('canvas').width;
   const cy = ((e.clientY - rect.top) / Math.max(1, rect.height)) * $('canvas').height;
@@ -359,6 +370,7 @@ async function loadCbct(slot, files, signal = null) {
   $('reportView').replaceChildren();
   updateSeedReadout();
   updateRunButton();
+  syncViewTabs();
   if (!t1State && t2State) viewMode = 't2';
   else if (viewMode === 'report' || !t2State) viewMode = 't1';
   toolbar.setActive(viewMode);
@@ -605,7 +617,7 @@ const exampleSelector = createExampleSelector({
         if (seedRasMm) focusBaseline(seedRasMm);
         updateViewMode();
       }
-      progress.end(`Loaded ${example.label}`);
+      progress.reset(`Loaded ${example.label}`);
       status(`Loaded ${example.label}`);
     } catch (err) {
       progress.reset();
@@ -626,6 +638,7 @@ $('cancelButton').onclick = () => {
 
 updateSeedReadout();
 updateRunButton();
+syncViewTabs();
 renderMprCanvas();
 
 registerAppAutomation({

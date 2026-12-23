@@ -9,9 +9,19 @@ export async function checkReportViews(page) {
   await page.locator('nd-viewer-toolbar [data-view]').first().click();
   await expect(report).toBeHidden();
   await expect(page.locator('#canvas')).toBeVisible();
-  await page.locator('#resultList .nd-view-btn').first().click();
+  await page.locator('#resultList [data-stage="provenance"] .nd-view-btn').click();
   await expect(tab).toHaveAttribute('aria-pressed', 'true');
   await expect(report).toBeVisible();
+  const visual = page.locator('#resultList [data-stage="snapshot"] .nd-view-btn, #resultList [data-stage="heatmap"] .nd-view-btn').first();
+  if (await visual.count()) {
+    await visual.click();
+    await expect(tab).toHaveAttribute('aria-pressed', 'false');
+    await expect(report).toBeHidden();
+    await expect(page.locator('#canvas')).toBeVisible();
+    await page.locator('#resultList [data-stage="provenance"] .nd-view-btn').click();
+    await expect(tab).toHaveAttribute('aria-pressed', 'true');
+    await expect(report).toBeVisible();
+  }
 }
 
 export async function checkReportReplacement(page, file) {

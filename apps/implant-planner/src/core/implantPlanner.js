@@ -1205,3 +1205,67 @@ export function evaluateImplantPlan(volume, options = {}) {
     },
   };
 }
+
+/**
+ * Derive an editable starter mandibular alveolar-crest guide point [x, y, z] in mm
+ * directly from a CBCT volume's lower-mid bone ridge geometry.
+ */
+export function estimateStarterCrestMm(volume, boneThreshold = 250) {
+  const [nx, ny, nz] = volume.dims;
+  const xy = nx * ny;
+  const kLo = Math.max(0, Math.floor(nz * 0.22));
+  const kHi = Math.min(nz - 1, Math.floor(nz * 0.56));
+  const kSpan = Math.max(1, kHi - kLo + 1);
+  const step = Math.max(1, Math.floor(Math.max(nx, ny) / 80));
+
+  const cols = [];
+  for (let j = 0; j < ny; j += step) {
+    for (let i = 0; i < nx; i += step) {
+      let count = 0;
+      let topK = -1;
+      for (let k = kLo; k <= kHi; k++) {
+        if (volume.data[k * xy + j * nx + i] >= boneThreshold) {
+          count++;
+          topK = k;
+        }
+      }
+      if (count >= Math.max(3, Math.floor(kSpan * 0.45)) && topK >= kLo) {
+        const [wx, wy, wz] = voxelToWorld(volume.affine, i, j, topK);
+        cols.push({ wx, wy, wz, count });
+      }
+    }
+  }
+
+  if (!cols.length) {
+    const mid = voxelToWorld(volume.affine, (nx - 1) * 0.5, (ny - 1) * 0.5, Math.floor(nz * 0.5));
+    return mid.map((v) => Number(v.toFixed(2)));
+  }
+
+  let mx = 0;
+  let my = 0;
+  for (const c of cols) {
+    mx += c.wx;
+    my += c.wy;
+  }
+  mx /= cols.length;
+  my /= cols.length;
+
+  let best = cols[0];
+  let bestScore = Infinity;
+  for (const c of cols) {
+    const score = Math.hypot(c.wx - mx, c.wy - my) - c.count * 0.08;
+    if (score < bestScore) {
+      bestScore = score;
+      best = c;
+    }
+  }
+
+  const x = best.wx;
+  const y = best.wy;
+  let z = best.wz;
+  const zCap = voxelToWorld(volume.affine, 0, 0, Math.min(nz - 1, Math.floor(nz * 0.58)))[2];
+  while (z + 0.5 <= zCap && sampleVolumeWorld(volume, x, y, z + 0.5, -1000) >= boneThreshold) {
+    z += 0.5;
+  }
+  return [Number(x.toFixed(2)), Number(y.toFixed(2)), Number(z.toFixed(2))];
+}

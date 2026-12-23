@@ -27,10 +27,12 @@ import {
 import workerUrl from "./worker.js?worker&url";
 import {
   APP,
+  CLINICAL_EXAMPLE_REFERENCE,
   DEFAULTS,
   EXAMPLE_REFERENCE,
   PERMANENT_FDI_OPTIONS,
   SettingsError,
+  matchesClinicalExample,
   matchesPinnedExample,
   mergeAutomationParameters,
   readSettings,
@@ -39,6 +41,7 @@ import {
 import {
   computeImplantPose,
   estimateLocalRidgeFrame,
+  estimateStarterCrestMm,
   extractPlanningSlices,
 } from "./core/implantPlanner.js";
 import {
@@ -121,6 +124,7 @@ let crestMm = null;
 let hazardMm = null;
 let crestIsExamplePreset = false;
 let hazardIsExamplePreset = false;
+let presetToothFdi = EXAMPLE_REFERENCE.toothFdi;
 let axialSliceIndex = 0;
 let previewFrame = null;
 let previewPose = null;
@@ -197,6 +201,7 @@ function applyToothLandmarkPolicy(toothFdi) {
     hazardMm,
     crestIsExamplePreset,
     hazardIsExamplePreset,
+    presetToothFdi,
   });
   crestMm = resolved.crestMm;
   hazardMm = resolved.hazardMm;
@@ -572,7 +577,7 @@ function updateControls() {
   $("zoomOutBtn").disabled = busy || !hasInput;
   $("resetViewBtn").disabled = busy || !hasInput;
   exampleControl?.setDisabled(busy);
-  $("runButton").disabled = busy || !hasInput;
+  $("runButton").disabled = busy || !hasInput || !crestMm;
 }
 
 function clearRun({ resetView = true } = {}) {
@@ -642,8 +647,9 @@ function runWorkerTask(message, transfer, { signal, onProgress } = {}) {
   });
 }
 
-function initializeLandmarksForVolume(isReferencePhantom, volume) {
+function initializeLandmarksForVolume(isReferencePhantom, isClinicalExample, volume) {
   if (isReferencePhantom) {
+    presetToothFdi = EXAMPLE_REFERENCE.toothFdi;
     $("toothFdi").value = EXAMPLE_REFERENCE.toothFdi;
     $("hazardRadiusMm").value = "0";
     $("canalCenterlineMode").checked = false;
@@ -653,7 +659,19 @@ function initializeLandmarksForVolume(isReferencePhantom, volume) {
     hazardIsExamplePreset = true;
     const vox = worldToVoxel(volume.invAffine, crestMm[0], crestMm[1], crestMm[2]);
     axialSliceIndex = Math.max(0, Math.min(volume.dims[2] - 1, Math.round(vox[2])));
+  } else if (isClinicalExample) {
+    presetToothFdi = CLINICAL_EXAMPLE_REFERENCE.toothFdi;
+    $("toothFdi").value = CLINICAL_EXAMPLE_REFERENCE.toothFdi;
+    $("hazardRadiusMm").value = "0";
+    $("canalCenterlineMode").checked = false;
+    crestMm = estimateStarterCrestMm(volume, DEFAULTS.boneThreshold);
+    hazardMm = null;
+    crestIsExamplePreset = true;
+    hazardIsExamplePreset = false;
+    const vox = worldToVoxel(volume.invAffine, crestMm[0], crestMm[1], crestMm[2]);
+    axialSliceIndex = Math.max(0, Math.min(volume.dims[2] - 1, Math.round(vox[2])));
   } else {
+    presetToothFdi = EXAMPLE_REFERENCE.toothFdi;
     crestMm = null;
     hazardMm = null;
     crestIsExamplePreset = false;
@@ -742,16 +760,18 @@ async function loadFiles(
     if (seq !== loadSeq) throw superseded;
 
     const isReferencePhantom = matchesPinnedExample(file.name, decoded.sha256);
+    const isClinicalExample = matchesClinicalExample(file.name, decoded.sha256);
     input = {
       file,
       sourceFiles,
       rawBytes,
       sha256: decoded.sha256,
       isReferencePhantom,
+      isClinicalExample,
       volume: decoded.volume,
     };
 
-    initializeLandmarksForVolume(isReferencePhantom, decoded.volume);
+    initializeLandmarksForVolume(isReferencePhantom, isClinicalExample, decoded.volume);
     clearRun();
     rebuildPreviewGeometry();
     $("emptyState").hidden = true;
@@ -760,7 +780,11 @@ async function loadFiles(
 
     const [nx, ny, nz] = decoded.volume.dims;
     const [sx, sy, sz] = decoded.volume.spacing;
-    const refTag = isReferencePhantom ? "Reference #46 landmarks loaded" : "Place crest entry point";
+    const refTag = isReferencePhantom
+      ? "Reference #46 landmarks loaded"
+      : isClinicalExample
+        ? `Starter #${CLINICAL_EXAMPLE_REFERENCE.toothFdi} crest guide loaded`
+        : "Place crest entry point";
     $("fileInfo").hidden = false;
     $("fileInfo").textContent = `${file.name} · ${nx}×${ny}×${nz} · ${sx.toFixed(2)}×${sy.toFixed(2)}×${sz.toFixed(2)} mm · ${refTag}`;
     $("dropZone").classList.add("has-files");
@@ -768,7 +792,9 @@ async function loadFiles(
 
     const readyMsg = isReferencePhantom
       ? `${file.name} loaded with reference #46 crest & superior canal wall · ready to evaluate`
-      : `${file.name} loaded · click Axial view to place alveolar crest entry point`;
+      : isClinicalExample
+        ? `${file.name} loaded with editable starter #${CLINICAL_EXAMPLE_REFERENCE.toothFdi} crest guide · evaluate or click Axial view to adjust`
+        : `${file.name} loaded · click Axial view to place alveolar crest entry point`;
     status(readyMsg);
     log.log(
       `Loaded ${file.name} (${nx}×${ny}×${nz}, ${sx.toFixed(2)} mm, ${decoded.volume.affineSource}, sha256=${decoded.sha256.slice(0, 12)}…)`,
@@ -968,8 +994,9 @@ function handleToothFdiChange() {
     renderViewer();
     updateControls();
     if (cleared) {
+      const kindLabel = input.isReferencePhantom ? "reference" : "starter";
       status(
-        `Switched to FDI #${fdi}; cleared #46 reference landmarks — click Axial view to place crest entry`,
+        `Switched to FDI #${fdi}; cleared #${presetToothFdi} ${kindLabel} landmarks — click Axial view to place crest entry`,
         false,
         "analysis",
       );
@@ -1034,7 +1061,14 @@ $("clearHazardBtn").addEventListener("click", () => {
 
 $("resetLandmarksBtn").addEventListener("click", () => {
   if (!input) return;
-  initializeLandmarksForVolume(input.isReferencePhantom, input.volume);
+  if (input.isReferencePhantom || input.isClinicalExample) {
+    initializeLandmarksForVolume(input.isReferencePhantom, input.isClinicalExample, input.volume);
+  } else {
+    crestMm = null;
+    hazardMm = null;
+    crestIsExamplePreset = false;
+    hazardIsExamplePreset = false;
+  }
   clearStaleRun();
   rebuildPreviewGeometry();
   renderViewer();
@@ -1042,7 +1076,9 @@ $("resetLandmarksBtn").addEventListener("click", () => {
   status(
     input.isReferencePhantom
       ? "Landmarks reset to synthetic #46 crest & superior canal wall positions"
-      : "Landmarks cleared; click Axial view to place crest entry",
+      : input.isClinicalExample
+        ? `Landmarks reset to starter #${CLINICAL_EXAMPLE_REFERENCE.toothFdi} crest guide`
+        : "Landmarks cleared; click Axial view to place crest entry",
     false,
     "analysis",
   );

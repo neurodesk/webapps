@@ -2,6 +2,7 @@
 import { describeTooth, formatTooth, isValidFdi, listPermanentFdi } from "@neurodesk/dental-core/notation";
 import { DENTAL_DISCLAIMER } from "@neurodesk/dental-core/report";
 import automation from "../automation.json" with { type: "json" };
+import examples from "../examples.json" with { type: "json" };
 import packageJson from "../package.json" with { type: "json" };
 
 export const APP = Object.freeze({
@@ -60,10 +61,26 @@ export class SettingsError extends Error {
   }
 }
 
+const clinicalExampleFile = examples.find((item) => item.id === "sts3d-clinical-cbct")?.files?.[0];
+
+export const CLINICAL_EXAMPLE_REFERENCE = Object.freeze({
+  id: "sts3d-clinical-cbct",
+  filename: clinicalExampleFile?.name || "sts3d-clinical-cbct-0p5mm.nii.gz",
+  sha256: clinicalExampleFile?.sha256 || "1ae671f74e5ab8c65b370994328f46bb757f05bb2d829c3ef352ebf10e889c54",
+  toothFdi: "36",
+});
+
 export function matchesPinnedExample(filename, sha256) {
   return (
     String(filename || "") === EXAMPLE_REFERENCE.filename &&
     String(sha256 || "").toLowerCase() === EXAMPLE_REFERENCE.sha256
+  );
+}
+
+export function matchesClinicalExample(filename, sha256) {
+  return (
+    String(filename || "") === CLINICAL_EXAMPLE_REFERENCE.filename &&
+    String(sha256 || "").toLowerCase() === CLINICAL_EXAMPLE_REFERENCE.sha256
   );
 }
 
@@ -192,8 +209,9 @@ export function resolveLandmarksForToothChange({
   hazardMm,
   crestIsExamplePreset = false,
   hazardIsExamplePreset = false,
+  presetToothFdi = EXAMPLE_REFERENCE.toothFdi,
 }) {
-  if (String(toothFdi) === EXAMPLE_REFERENCE.toothFdi) {
+  if (String(toothFdi) === String(presetToothFdi)) {
     return {
       crestMm,
       hazardMm,

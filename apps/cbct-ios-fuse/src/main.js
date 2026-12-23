@@ -88,9 +88,9 @@ $('privacyBtn').onclick = () => info.open('Privacy', $('privacyContent'));
 
 const results = createResultList({
   element: $('resultList'),
-  onView: () => {
-    viewMode = 'report';
-    toolbar.setActive('report');
+  onView: (stage) => {
+    viewMode = stage === 'mesh' ? 'mesh' : stage === 'snapshot' ? 'mpr' : 'report';
+    toolbar.setActive(viewMode);
     updateViewMode();
   },
   onDownload: (_stage, item) => downloadFile(item.file),
@@ -650,7 +650,7 @@ const exampleSelector = createExampleSelector({
         updateRunButton();
         log.log('Estimated surface matches initialized. Check the overlay in all planes.');
       }
-      progress.end(`Loaded ${example.label}`);
+      progress.reset(`Loaded ${example.label}`);
       status(`Loaded ${example.label}`);
     } catch (err) {
       progress.reset();

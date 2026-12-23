@@ -18,6 +18,7 @@ import {
   matchesPinnedExample,
   readSettings,
 } from "../src/config.js";
+import { formatNormStatus } from "../src/display.js";
 
 test("Pullinger & Hollender (1986) linear ratio and ln(PJS/AJS) match exact analytic formulas", () => {
   // Concentric: PJS == AJS -> 0%, ln(1) = 0
@@ -329,4 +330,12 @@ test("default condylar angles follow anatomical posteromedial convergence in RAS
   for (const key of ["mjs", "cjs", "ljs"]) {
     assert.equal(IKEDA_NORMS[key].citation, "Ikeda, Kawamura & Ikeda (2011)");
   }
+});
+
+test("formatNormStatus distinguishes Bite undocumented on measured spaces from Not detected on missing spaces", () => {
+  assert.equal(formatNormStatus("within-1sd", 1.8), "Within ±1 SD");
+  assert.equal(formatNormStatus("above-2sd", 4.1), "Above +2 SD");
+  assert.equal(formatNormStatus("unavailable", 1.25), "Bite undocumented");
+  assert.equal(formatNormStatus("unavailable", null), "Not detected");
+  assert.equal(formatNormStatus("missing", null), "Not detected");
 });

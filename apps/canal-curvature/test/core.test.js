@@ -5,7 +5,7 @@ import { calibrationFromDicomMeta } from "@neurodesk/dental-core/calibration";
 import { generateCurvedCanalPhantom } from "@neurodesk/dental-core/phantoms";
 import { analyzeCanalCurvature, classifySchneider } from "../src/core/curvature.js";
 import { buildMetricsCsvText, buildProvenanceObject } from "../src/outputs.js";
-import { DEFAULTS } from "../src/config.js";
+import { CLINICAL_PERIAPICAL_101, DEFAULTS, isVerifiedPeriapical101 } from "../src/config.js";
 
 test("straight vertical canal yields 0° Schneider, 0° Weine, infinite Pruett radius, and tortuosity 1.0", () => {
   const result = analyzeCanalCurvature({
@@ -252,4 +252,24 @@ test("CSV and provenance serializers emit expected schema and reject degenerate 
       }),
     /distinct points/,
   );
+});
+
+test("clinical periapical-101 starter landmarks follow maxillary incisor orientation and yield straight canal", () => {
+  assert.equal(
+    isVerifiedPeriapical101(CLINICAL_PERIAPICAL_101.filename, CLINICAL_PERIAPICAL_101.sha256),
+    true,
+  );
+  assert.equal(isVerifiedPeriapical101("other.png", CLINICAL_PERIAPICAL_101.sha256), false);
+
+  const lm = CLINICAL_PERIAPICAL_101.landmarks;
+  assert.ok(lm.apex.y < lm.midCurve.y && lm.midCurve.y < lm.curveStart.y && lm.curveStart.y < lm.orifice.y);
+
+  const res = analyzeCanalCurvature({
+    landmarks: lm,
+    settings: { knownFileLengthMm: 21.0, pixelsPerMm: 0 },
+    imageWidth: 1145,
+    imageHeight: 1400,
+  });
+  assert.equal(res.schneider.category.id, "straight");
+  assert.ok(res.schneider.angleDeg <= 5.0);
 });
