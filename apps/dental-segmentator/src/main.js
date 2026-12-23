@@ -55,14 +55,21 @@ const toolbar = createViewerToolbar({
       active: true,
       onClick: () => {
         viewMode = 'mpr';
+        toolbar.setActive('mpr');
         updateViewMode();
       },
     },
     {
       id: 'report',
       label: 'Volumes',
+      disabled: true,
       onClick: () => {
+        if (!lastRun) {
+          toolbar.setActive(viewMode);
+          return;
+        }
         viewMode = 'report';
+        toolbar.setActive('report');
         updateViewMode();
       },
     },
@@ -87,9 +94,9 @@ $('privacyBtn').onclick = () => info.open('Privacy', $('privacyContent'));
 
 const results = createResultList({
   element: $('resultList'),
-  onView: () => {
-    viewMode = 'report';
-    toolbar.setActive('report');
+  onView: (stage) => {
+    viewMode = (stage === 'mask' || stage === 'snapshot' || stage === 'surface') ? 'mpr' : 'report';
+    toolbar.setActive(viewMode);
     updateViewMode();
   },
   onDownload: (_stage, item) => downloadFile(item.file),
@@ -107,6 +114,11 @@ function status(message, error = false) {
   $('statusText').textContent = message;
   $('statusText').classList.toggle('error', error);
   log.log(message, error ? 'error' : 'info');
+}
+
+function syncViewTabs() {
+  const reportTab = toolbar.viewTabs?.querySelector('[data-view="report"]');
+  if (reportTab) reportTab.disabled = !lastRun;
 }
 
 function updateRunButton() {
@@ -261,6 +273,13 @@ async function loadCbctFiles(files, signal = null) {
   volState = { vol, meta: { name, sha256, size: bytes.byteLength, dims: vol.dims } };
   lastRun = null;
   results.render({});
+  $('reportView').replaceChildren();
+  syncViewTabs();
+  if (viewMode === 'report') {
+    viewMode = 'mpr';
+    toolbar.setActive('mpr');
+    updateViewMode();
+  }
   $('emptyState').hidden = true;
 
   const setSlider = (id, dim) => {
@@ -416,6 +435,7 @@ async function runSegmentation(overrideOptions = null, externalSignal = null) {
 
     // Commit UI state only after all async steps succeed and generation/abort checks pass
     lastRun = { result, runMeta, labelVol };
+    syncViewTabs();
     renderMprCanvas();
     const ctx = $('canvas').getContext('2d');
     const imgData = ctx.getImageData(0, 0, $('canvas').width, $('canvas').height);
@@ -509,8 +529,11 @@ const exampleSelector = createExampleSelector({
       if (!files.length) throw new Error('Example bundle missing CBCT volume.');
       const loaded = await loadCbctFiles(files, signal);
       assertCurrent();
-      if (!loaded) return;
-      progress.end(`Loaded ${example.label}`);
+      if (!loaded) {
+        progress.reset();
+        return;
+      }
+      progress.reset(`Loaded ${example.label}`);
       status(`Loaded ${example.label}`);
     } catch (err) {
       progress.reset();
@@ -530,6 +553,7 @@ $('cancelButton').onclick = () => {
 };
 
 updateRunButton();
+syncViewTabs();
 renderMprCanvas();
 
 registerAppAutomation({

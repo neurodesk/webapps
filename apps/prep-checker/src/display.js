@@ -31,12 +31,13 @@ export function renderPrepCheckerReport(container, result, prepName, opposingNam
   cap.textContent = `Crown preparation geometry (${prepName}${opposingName ? ` vs ${opposingName}` : ""})`;
   const thead = doc.createElement("thead");
   const hr = doc.createElement("tr");
-  for (const h of ["Metric", "Value", "Unit", "Reference / Notes"]) {
+  ["Metric", "Value", "Unit", "Reference / Notes"].forEach((h, index) => {
     const th = doc.createElement("th");
     th.scope = "col";
+    if (index === 1) th.className = "nd-numeric";
     th.textContent = h;
     hr.append(th);
-  }
+  });
   thead.append(hr);
 
   const rows = [

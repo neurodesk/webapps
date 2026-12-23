@@ -31,8 +31,10 @@ import {
   TOOTH_FDIS,
   TOOTH_SPECS,
   apexEdgesFromWidth,
+  clinicalSts2dTeeth,
   cloneTeeth,
   defaultTeethForSize,
+  isVerifiedClinicalSts2dOpg,
   isVerifiedPediatricPhantom,
   makeToothRecord,
   mergeTeethOverrides,
@@ -531,7 +533,7 @@ function invalidateRun() {
   status("Inputs changed · estimate dental age to update results");
 }
 
-function applyInitialTeethForInput(isVerifiedPhantom, width, height) {
+function applyInitialTeethForInput(isVerifiedPhantom, width, height, isClinicalSts2d = false) {
   if (isVerifiedPhantom) {
     const phantom = getReferencePhantom();
     const next = {};
@@ -545,7 +547,7 @@ function applyInitialTeethForInput(isVerifiedPhantom, width, height) {
     $("thirdMolarJaw").value = "mandible";
     return true;
   }
-  teeth = defaultTeethForSize(width, height);
+  teeth = isClinicalSts2d ? clinicalSts2dTeeth() : defaultTeethForSize(width, height);
   $("sex").value = "male";
   $("chronologicalAge").value = "";
   $("thirdMolarStage").value = "none";
@@ -639,19 +641,26 @@ async function loadFiles(
 
     // Strict phantom guard: BOTH filename AND SHA-256 must match the pinned example.
     const verifiedPhantom = isVerifiedPediatricPhantom(file.name, digest);
+    const isClinicalSts2d = !verifiedPhantom && isVerifiedClinicalSts2dOpg(file.name, digest);
 
     input = {
       file,
       ...decoded,
       sha256: digest,
       isVerifiedPhantom: verifiedPhantom,
+      isClinicalSts2d,
     };
 
     $("windowCenter").value = "0.5";
     $("windowWidth").value = "1";
     $("invertGray").checked = false;
 
-    const usedPhantomTruth = applyInitialTeethForInput(verifiedPhantom, decoded.width, decoded.height);
+    const usedPhantomTruth = applyInitialTeethForInput(
+      verifiedPhantom,
+      decoded.width,
+      decoded.height,
+      isClinicalSts2d,
+    );
     activeFdi = TOOTH_FDIS[0];
     caliperStep = "CROWN";
     clearRun();
@@ -868,7 +877,12 @@ $("caliperStep").addEventListener("change", (event) => {
 
 $("resetCalipersBtn").addEventListener("click", () => {
   if (!input || loading || running) return;
-  applyInitialTeethForInput(Boolean(input.isVerifiedPhantom), input.width, input.height);
+  applyInitialTeethForInput(
+    Boolean(input.isVerifiedPhantom),
+    input.width,
+    input.height,
+    Boolean(input.isClinicalSts2d),
+  );
   activeFdi = TOOTH_FDIS[0];
   caliperStep = "CROWN";
   clearRun();

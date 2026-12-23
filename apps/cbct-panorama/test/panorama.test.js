@@ -7,6 +7,7 @@ import {
   decodeNiftiVolume,
   dot3,
   encodeNiftiGz,
+  sampleVolumeWorld,
 } from "@neurodesk/dental-core/volume3d";
 import {
   buildMandibleCbctPhantomData,
@@ -26,6 +27,7 @@ import {
   deriveAxialOrientationLabels,
   derivePanoramaEndLabels,
   encodePanoramaNiftiGz,
+  fitArchControlPointsFromVolume,
   getReferenceMandibleArchMm,
   isReferenceMandiblePhantom,
   reconstructCbctPanorama,
@@ -441,4 +443,51 @@ test("deriveAxialOrientationLabels follows RAS+ affine sign for R/L and A/P", ()
     deriveAxialOrientationLabels([-0.8, 0, 0, 30, 0, 0.8, 0, -30, 0, 0, 0.8, -20, 0, 0, 0, 1]),
     { left: "R", right: "L", top: "A", bottom: "P" },
   );
+});
+
+test("fitArchControlPointsFromVolume tracks unilateral hemi-jaw bone and falls back on empty air volumes", async () => {
+  const nx = 80;
+  const ny = 80;
+  const nz = 40;
+  const affine = [
+    1, 0, 0, -40,
+    0, 1, 0, -40,
+    0, 0, 1, -20,
+    0, 0, 0, 1,
+  ];
+  // Build a unilateral left hemi-jaw arc sitting strictly in the -X half (x in [-30, -6], y in [-25, +25])
+  const data = new Float32Array(nx * ny * nz).fill(-1000);
+  const xy = nx * ny;
+  for (let k = 12; k <= 28; k++) {
+    for (let j = 0; j < ny; j++) {
+      const y = -40 + j;
+      if (y < -24 || y > 24) continue;
+      // Smooth curved hemi-arch centerline x(y) = -18 - 0.015 * y^2
+      const cx = -18 - 0.015 * y * y;
+      for (let i = 0; i < nx; i++) {
+        const x = -40 + i;
+        if (Math.abs(x - cx) <= 4.5) {
+          data[k * xy + j * nx + i] = 1200;
+        }
+      }
+    }
+  }
+  const niiGz = await encodeNiftiGz({ dims: [nx, ny, nz], affine, data, datatype: "INT16" });
+  const hemiVol = await decodeNiftiVolume(niiGz);
+  const fitted = fitArchControlPointsFromVolume(hemiVol);
+  assert.ok(fitted, "expected bone-fitted arch on unilateral hemi-jaw");
+  assert.equal(fitted.points.length, 7);
+  for (const [x, y, z] of fitted.points) {
+    assert.ok(x < -8, `expected unilateral arch point x (${x}) inside left hemi-jaw`);
+    const v = sampleVolumeWorld(hemiVol, x, y, z, -1000);
+    assert.ok(v >= 600, `expected arch control point (${x}, ${y}, ${z}) inside bone, got ${v}`);
+  }
+
+  // Empty air-only volume returns null from fitter and valid centered 7-point fallback
+  const emptyData = new Float32Array(nx * ny * nz).fill(-1000);
+  const emptyNii = await encodeNiftiGz({ dims: [nx, ny, nz], affine, data: emptyData, datatype: "INT16" });
+  const emptyVol = await decodeNiftiVolume(emptyNii);
+  assert.equal(fitArchControlPointsFromVolume(emptyVol), null);
+  const fallback = buildDefaultArchControlPoints(emptyVol);
+  assert.equal(fallback.length, 7);
 });

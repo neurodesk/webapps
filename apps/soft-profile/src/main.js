@@ -26,6 +26,7 @@ import { isCalibrated } from "@neurodesk/dental-core/calibration";
 import workerUrl from "./worker.js?worker&url";
 import {
   APP,
+  CLINICAL_AARIZ_LANDMARKS,
   LANDMARK_DEFS,
   LANDMARK_IDS,
   PHANTOM_BAR_MM,
@@ -379,7 +380,9 @@ function applySkeletalMode(omitSkeletal) {
   } else {
     const fallback = input.isPhantom
       ? getPhantomLandmarks()
-      : defaultLandmarksForSize(input.width, input.height, { includeSkeletal: true });
+      : input.isAarizClinical
+        ? CLINICAL_AARIZ_LANDMARKS
+        : defaultLandmarksForSize(input.width, input.height, { includeSkeletal: true });
     for (const id of SKELETAL_IDS) {
       if (!landmarks[id] && fallback[id]) {
         landmarks[id] = { x: Number(fallback[id].x), y: Number(fallback[id].y) };
@@ -465,11 +468,17 @@ function initializeLandmarksForInput(isPhantom, isAarizClinical = false) {
     }
     $("pixelsPerMm").value = String(PHANTOM_PX_PER_MM);
     $("knownMm").value = String(PHANTOM_BAR_MM);
+  } else if (isAarizClinical) {
+    landmarks = cloneLandmarks(CLINICAL_AARIZ_LANDMARKS);
+    if (omitSkeletal) {
+      for (const id of SKELETAL_IDS) delete landmarks[id];
+    }
+    $("pixelsPerMm").value = String(CLINICAL_AARIZ_PX_PER_MM);
   } else {
     landmarks = defaultLandmarksForSize(input.width, input.height, {
       includeSkeletal: !omitSkeletal,
     });
-    $("pixelsPerMm").value = isAarizClinical ? String(CLINICAL_AARIZ_PX_PER_MM) : "0";
+    $("pixelsPerMm").value = "0";
   }
   activeLandmarkId = "Pn";
   activeLandmarkSelect.value = "Pn";

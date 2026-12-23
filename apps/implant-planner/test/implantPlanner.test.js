@@ -19,6 +19,7 @@ import {
   MIN_BUCCAL_WALL_MM,
   MIN_LINGUAL_WALL_MM,
   classifySafetyMargin,
+  estimateStarterCrestMm,
   evaluateImplantPlan,
   formatClearanceStatusLabel,
   pointToFrustumDistance,
@@ -485,4 +486,49 @@ test("readSettings validates FDI codes, bounds, hazardRadiusMm, and JSON point c
   assert.throws(() => readSettings({ diameterMm: 8.5 }), SettingsError);
   assert.throws(() => readSettings({ hazardRadiusMm: 5.0 }), SettingsError);
   assert.throws(() => readSettings({ crestMmJson: "[1, 2]" }), SettingsError);
+});
+
+test("estimateStarterCrestMm locates alveolar bone ridge and resolveLandmarksForToothChange respects custom presetToothFdi", async () => {
+  const volume = await buildAnalyticRidgeVolume({
+    marrowGv: 400,
+    cortexGv: 1200,
+    exteriorGv: -1000,
+  });
+  const crest = estimateStarterCrestMm(volume, 250);
+  assert.equal(crest.length, 3);
+  assert.ok(Math.abs(crest[0]) <= 5.0, `expected crest X (${crest[0]}) within ridge width [-5, 5]`);
+  assert.ok(Math.abs(crest[1]) <= 14.0, `expected crest Y (${crest[1]}) within ridge length [-14, 14]`);
+
+  const plan = evaluateImplantPlan(volume, {
+    toothFdi: "36",
+    diameterMm: 4.0,
+    lengthMm: 8.0,
+    crestMm: crest,
+    hazardMm: null,
+  });
+  assert.ok(plan.ridge.width3Mm >= 9.0, `expected valid ridge width from starter crest, got ${plan.ridge.width3Mm}`);
+  assert.ok(plan.walls.minBuccalWallMm >= 1.5);
+
+  // Switching away from #36 clinical preset clears starter crest while staying on #36 keeps it
+  const kept36 = resolveLandmarksForToothChange({
+    toothFdi: "36",
+    crestMm: crest,
+    hazardMm: null,
+    crestIsExamplePreset: true,
+    hazardIsExamplePreset: false,
+    presetToothFdi: "36",
+  });
+  assert.equal(kept36.cleared, false);
+  assert.deepEqual(kept36.crestMm, crest);
+
+  const cleared36 = resolveLandmarksForToothChange({
+    toothFdi: "46",
+    crestMm: crest,
+    hazardMm: null,
+    crestIsExamplePreset: true,
+    hazardIsExamplePreset: false,
+    presetToothFdi: "36",
+  });
+  assert.equal(cleared36.cleared, true);
+  assert.equal(cleared36.crestMm, null);
 });

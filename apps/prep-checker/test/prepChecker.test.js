@@ -1,7 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buildEulerRotation3, buildMeshObject, decodeMeshBytes, generateCrownPrepPhantom, parsePly, transformMeshRigid } from "@neurodesk/dental-core";
-import { buildPrepCheckerCsv, computeCrownPrepAnalysis, computePathAxis } from "../src/core/prepChecker.js";
+import {
+  assessPrepMeshOrientation,
+  buildPrepCheckerCsv,
+  computeCrownPrepAnalysis,
+  computePathAxis,
+} from "../src/core/prepChecker.js";
 
 function buildCleanFrustum(taperDeg = 8.0) {
   const verts = [];
@@ -135,4 +140,83 @@ test("Prep Checker recovers opposing-wall TOC, undercuts, and 1.50 mm clearance 
   assert.match(csv, /total_occlusal_convergence_deg/);
   assert.match(csv, /undercut_area_mm2/);
   assert.match(csv, /min_occlusal_clearance_mm/);
+});
+
+test("assessPrepMeshOrientation accepts open preparation shells with welded degenerate slivers and flags inverted shells", () => {
+  // Build an open-bottom frustum (occlusal cap + tapered side wall, uncapped bottom)
+  const buildOpenShell = ({ invert = false, addDegenerateSlivers = false } = {}) => {
+    const verts = [];
+    const tris = [];
+    const segs = 32;
+    const h = 5.0;
+    const r0 = 4.6;
+    const r1 = 3.8;
+    for (let i = 0; i < segs; i++) {
+      const th = (i / segs) * Math.PI * 2;
+      verts.push(r0 * Math.cos(th), r0 * Math.sin(th), 0);
+    }
+    for (let i = 0; i < segs; i++) {
+      const th = (i / segs) * Math.PI * 2;
+      verts.push(r1 * Math.cos(th), r1 * Math.sin(th), h);
+    }
+    const pushTri = (a, b, c) => {
+      if (invert) tris.push(a, c, b);
+      else tris.push(a, b, c);
+    };
+    for (let i = 0; i < segs; i++) {
+      const next = (i + 1) % segs;
+      pushTri(i, next, segs + next);
+      pushTri(i, segs + next, segs + i);
+    }
+    const topIdx = verts.length / 3;
+    verts.push(0, 0, h);
+    for (let i = 0; i < segs; i++) {
+      pushTri(topIdx, segs + i, segs + ((i + 1) % segs));
+    }
+    if (addDegenerateSlivers) {
+      // Zero-area welded sliver triangles sharing edges with valid wall faces
+      tris.push(0, 1, 0, 1, 2, 1, segs, segs + 1, segs);
+    }
+    return buildMeshObject(new Float32Array(verts), new Uint32Array(tris), { format: "open-shell" });
+  };
+
+  const openWithSlivers = buildOpenShell({ invert: false, addDegenerateSlivers: true });
+  const orientOk = assessPrepMeshOrientation(openWithSlivers);
+  assert.equal(orientOk.isClosed, false);
+  assert.equal(orientOk.hasConsistentWinding, true);
+  assert.equal(orientOk.isOutward, true);
+  assert.equal(orientOk.degenerateTriangleCount, 3);
+  const resOk = computeCrownPrepAnalysis({ prepMesh: openWithSlivers });
+  assert.equal(
+    resOk.warnings.some((w) => /winding appears inconsistent or inverted/i.test(w)),
+    false,
+    "open outward-wound shell with degenerate slivers must not emit false winding warning",
+  );
+
+  // Truly inverted open shell must still warn
+  const openInverted = buildOpenShell({ invert: true });
+  const orientInv = assessPrepMeshOrientation(openInverted);
+  assert.equal(orientInv.isClosed, false);
+  assert.equal(orientInv.isOutward, false);
+  const resInv = computeCrownPrepAnalysis({ prepMesh: openInverted });
+  assert.equal(
+    resInv.warnings.some((w) => /winding appears inconsistent or inverted/i.test(w)),
+    true,
+    "inverted open shell must trigger winding warning",
+  );
+
+  // Closed inverted frustum must also trigger winding warning
+  const closed = buildCleanFrustum(8.0);
+  const invIndices = new Uint32Array(closed.indices.length);
+  for (let t = 0; t < closed.triangleCount; t++) {
+    invIndices[t * 3] = closed.indices[t * 3];
+    invIndices[t * 3 + 1] = closed.indices[t * 3 + 2];
+    invIndices[t * 3 + 2] = closed.indices[t * 3 + 1];
+  }
+  const closedInverted = buildMeshObject(closed.vertices, invIndices, { format: "closed-inverted" });
+  assert.equal(assessPrepMeshOrientation(closedInverted).isOutward, false);
+  assert.equal(
+    computeCrownPrepAnalysis({ prepMesh: closedInverted }).warnings.some((w) => /winding appears inconsistent or inverted/i.test(w)),
+    true,
+  );
 });

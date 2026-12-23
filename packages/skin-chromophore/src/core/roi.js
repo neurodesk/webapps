@@ -303,56 +303,235 @@ export function buildPerilesionalRing(targetMask, targetCount, validMask, width,
   return { mask: referenceMask, count: refCount };
 }
 
+function medianOfSorted(arr) {
+  const len = arr.length;
+  if (len === 0) return 0;
+  const sorted = arr.slice().sort((u, v) => u - v);
+  return sorted[len >> 1];
+}
+
+function erode3x3(mask, width, height) {
+  const out = new Uint8Array(width * height);
+  for (let y = 1; y < height - 1; y++) {
+    const row = y * width;
+    for (let x = 1; x < width - 1; x++) {
+      const idx = row + x;
+      if (
+        mask[idx]
+        && mask[idx - 1]
+        && mask[idx + 1]
+        && mask[idx - width]
+        && mask[idx + width]
+        && mask[idx - width - 1]
+        && mask[idx - width + 1]
+        && mask[idx + width - 1]
+        && mask[idx + width + 1]
+      ) {
+        out[idx] = 1;
+      }
+    }
+  }
+  return out;
+}
+
+function dilate3x3(mask, width, height, validMask) {
+  const out = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++) {
+    const y0 = Math.max(0, y - 1);
+    const y1 = Math.min(height - 1, y + 1);
+    const row = y * width;
+    for (let x = 0; x < width; x++) {
+      const idx = row + x;
+      if (validMask && !validMask[idx]) continue;
+      if (mask[idx]) {
+        out[idx] = 1;
+        continue;
+      }
+      const x0 = Math.max(0, x - 1);
+      const x1 = Math.min(width - 1, x + 1);
+      let hit = 0;
+      for (let ny = y0; ny <= y1 && !hit; ny++) {
+        const nRow = ny * width;
+        for (let nx = x0; nx <= x1; nx++) {
+          if (mask[nRow + nx]) {
+            hit = 1;
+            break;
+          }
+        }
+      }
+      out[idx] = hit;
+    }
+  }
+  return out;
+}
+
 /**
- * Detects a single central lesion candidate via Otsu CIE L*a*b* contrast against the outer valid ring.
+ * Fills interior 4-connected holes inside `mask` strictly within `validMask` so specular
+ * glare spots inside a detected lesion do not punch holes into the Target ROI.
+ */
+function fillInteriorHoles(mask, width, height, validMask) {
+  const total = width * height;
+  const outside = new Uint8Array(total);
+  const queue = new Int32Array(total);
+  let head = 0;
+  let tail = 0;
+
+  const enqueue = (idx) => {
+    if (!outside[idx] && (!mask[idx] || !validMask[idx])) {
+      outside[idx] = 1;
+      queue[tail++] = idx;
+    }
+  };
+
+  for (let x = 0; x < width; x++) {
+    enqueue(x);
+    enqueue((height - 1) * width + x);
+  }
+  for (let y = 1; y < height - 1; y++) {
+    enqueue(y * width);
+    enqueue(y * width + (width - 1));
+  }
+  for (let i = 0; i < total; i++) {
+    if (!validMask[i]) enqueue(i);
+  }
+
+  while (head < tail) {
+    const idx = queue[head++];
+    const x = idx % width;
+    const y = (idx - x) / width;
+    if (x > 0) enqueue(idx - 1);
+    if (x + 1 < width) enqueue(idx + 1);
+    if (y > 0) enqueue(idx - width);
+    if (y + 1 < height) enqueue(idx + width);
+  }
+
+  const out = new Uint8Array(total);
+  let count = 0;
+  for (let i = 0; i < total; i++) {
+    if (!outside[i] && validMask[i]) {
+      out[i] = 1;
+      count++;
+    }
+  }
+  return { mask: out, count };
+}
+
+/**
+ * Estimates intact background skin CIE L*a*b* from 12 angular sectors of the outer valid
+ * ring, rejecting sectors contaminated by a large overlapping lesion or vignette falloff
+ * via Lab-medoid consistency (breaking close ties toward lower erythema / lower chroma).
+ */
+function estimateOuterRingSkinLab(width, height, validMask, maps, geom, hasExcludedBorder) {
+  const total = width * height;
+  const rOuterLow = 0.65 * geom.radius;
+  const rOuterHigh = (hasExcludedBorder ? 0.88 : 0.96) * geom.radius;
+  const step = Math.max(1, Math.floor(Math.sqrt(total / 65000)));
+  const sectorCount = 12;
+  const sectors = Array.from({ length: sectorCount }, () => ({ L: [], a: [], b: [] }));
+  const allL = [];
+  const allA = [];
+  const allB = [];
+
+  for (let y = 0; y < height; y += step) {
+    const dy = y - geom.cy;
+    const row = y * width;
+    for (let x = 0; x < width; x += step) {
+      const idx = row + x;
+      if (!validMask[idx]) continue;
+      const dx = x - geom.cx;
+      const d = Math.hypot(dx, dy);
+      if (d >= rOuterLow && d <= rOuterHigh) {
+        const angle = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360;
+        const sector = Math.floor((angle / 360) * sectorCount) % sectorCount;
+        sectors[sector].L.push(maps.L[idx]);
+        sectors[sector].a.push(maps.a[idx]);
+        sectors[sector].b.push(maps.b[idx]);
+        allL.push(maps.L[idx]);
+        allA.push(maps.a[idx]);
+        allB.push(maps.b[idx]);
+      }
+    }
+  }
+
+  const summaries = [];
+  for (let s = 0; s < sectorCount; s++) {
+    if (sectors[s].L.length >= 4) {
+      summaries.push({
+        L: medianOfSorted(sectors[s].L),
+        a: medianOfSorted(sectors[s].a),
+        b: medianOfSorted(sectors[s].b),
+      });
+    }
+  }
+
+  if (summaries.length >= 4) {
+    const kHalf = Math.max(1, Math.floor(summaries.length * 0.5));
+    const scored = summaries.map((s) => {
+      const dists = summaries
+        .map((t) => Math.hypot(s.L - t.L, s.a - t.a, s.b - t.b))
+        .sort((u, v) => u - v);
+      return { ...s, medDist: dists[kHalf] };
+    });
+    scored.sort((u, v) => {
+      if (Math.abs(u.medDist - v.medDist) > 2.0) return u.medDist - v.medDist;
+      return (u.a - v.a) + 0.25 * (v.L - u.L);
+    });
+    const inliers = scored.slice(0, Math.max(2, Math.ceil(summaries.length * 0.6)));
+    return {
+      bgL: medianOfSorted(inliers.map((s) => s.L)),
+      bgA: medianOfSorted(inliers.map((s) => s.a)),
+      bgB: medianOfSorted(inliers.map((s) => s.b)),
+    };
+  }
+
+  if (allL.length >= 8) {
+    return {
+      bgL: medianOfSorted(allL),
+      bgA: medianOfSorted(allA),
+      bgB: medianOfSorted(allB),
+    };
+  }
+
+  const fallbackL = [];
+  const fallbackA = [];
+  const fallbackB = [];
+  for (let i = 0; i < total; i += step) {
+    if (!validMask[i]) continue;
+    fallbackL.push(maps.L[i]);
+    fallbackA.push(maps.a[i]);
+    fallbackB.push(maps.b[i]);
+  }
+  return {
+    bgL: fallbackL.length ? medianOfSorted(fallbackL) : 0,
+    bgA: fallbackA.length ? medianOfSorted(fallbackA) : 0,
+    bgB: fallbackB.length ? medianOfSorted(fallbackB) : 0,
+  };
+}
+
+/**
+ * Detects a single central lesion candidate via signed CIE L*a*b* contrast against a robust
+ * angular-sector intact-skin reference from the outer valid ring. Evaluates dark/erythematous
+ * lesions separately from hypopigmented lesions so bright intact skin under uneven illumination
+ * never inverts Target/Reference selection while preserving hypopigmented lesion detection.
  * Returns `{ mask, count }` when a clear lesion component exists, or `null` otherwise.
  */
 function detectAutoLesion(width, height, validMask, validCount, maps, geom) {
   const total = width * height;
-  const rOuterLow = 0.65 * geom.radius;
-  const rOuterHigh = 0.96 * geom.radius;
-  let bgL = 0;
-  let bgA = 0;
-  let bgB = 0;
-  let bgN = 0;
+  const hasExcludedBorder = validCount < total * 0.95;
+  const { bgL, bgA, bgB } = estimateOuterRingSkinLab(
+    width,
+    height,
+    validMask,
+    maps,
+    geom,
+    hasExcludedBorder,
+  );
 
-  for (let y = 0; y < height; y++) {
-    const dy = y - geom.cy;
-    const row = y * width;
-    for (let x = 0; x < width; x++) {
-      const idx = row + x;
-      if (!validMask[idx]) continue;
-      const d = Math.hypot(x - geom.cx, dy);
-      if (d >= rOuterLow && d <= rOuterHigh) {
-        bgL += maps.L[idx];
-        bgA += maps.a[idx];
-        bgB += maps.b[idx];
-        bgN++;
-      }
-    }
-  }
-  if (bgN < 8) {
-    bgL = 0;
-    bgA = 0;
-    bgB = 0;
-    bgN = 0;
-    for (let i = 0; i < total; i++) {
-      if (!validMask[i]) continue;
-      bgL += maps.L[i];
-      bgA += maps.a[i];
-      bgB += maps.b[i];
-      bgN++;
-    }
-  }
-  if (bgN > 0) {
-    bgL /= bgN;
-    bgA /= bgN;
-    bgB /= bgN;
-  }
-
-  const contrast = new Float32Array(total);
+  const centralLimit = (hasExcludedBorder ? 0.84 : 0.80) * geom.radius;
+  const darkRedContrast = new Float32Array(total);
+  const brightContrast = new Float32Array(total);
   const candidateIndices = [];
-  const centralLimit = 0.75 * geom.radius;
+
   for (let y = 0; y < height; y++) {
     const dy = y - geom.cy;
     const row = y * width;
@@ -360,27 +539,91 @@ function detectAutoLesion(width, height, validMask, validCount, maps, geom) {
       const idx = row + x;
       if (!validMask[idx]) continue;
       if (Math.hypot(x - geom.cx, dy) <= centralLimit) {
-        const distLab = Math.hypot(maps.L[idx] - bgL, maps.a[idx] - bgA, maps.b[idx] - bgB);
-        contrast[idx] = distLab;
+        const dL = maps.L[idx] - bgL;
+        const da = maps.a[idx] - bgA;
+        const db = maps.b[idx] - bgB;
+
+        // Pigmented, vascular, and erythematous lesions are darker (dL < 0) and/or redder (da > 0).
+        const darkL = dL < 0 ? -dL : 0;
+        const redA = da > 0 ? da : 0;
+        const chromaB = darkL > 0 || redA > 0 ? db : 0;
+        darkRedContrast[idx] = Math.hypot(darkL, redA, chromaB);
+
+        // Hypopigmented lesions are lighter (dL > 0) and less erythematous (da < 0).
+        const lightL = dL > 0 ? dL : 0;
+        const paleA = da < 0 ? -da : 0;
+        const paleB = lightL > 0 ? 0.5 * db : 0;
+        brightContrast[idx] = Math.hypot(lightL, paleA, paleB);
+
         candidateIndices.push(idx);
       }
     }
   }
 
-  const { threshold, min, max } = otsuThreshold(contrast, candidateIndices);
   const minArea = Math.max(4, Math.floor(validCount * 0.02));
   const maxArea = Math.floor(validCount * 0.65);
+  const openPasses = Math.min(width, height) >= 256 ? 2 : 0;
 
-  if (max - min >= 4.0 && candidateIndices.length >= minArea) {
-    const candidateMask = new Uint8Array(total);
+  const evaluateCandidate = (contrast) => {
+    const { threshold, min, max } = otsuThreshold(contrast, candidateIndices);
+    if (max - min < 4.0 || candidateIndices.length < minArea) return null;
+    let candidateMask = new Uint8Array(total);
+    let fgSum = 0;
+    let fgCount = 0;
+    let bgSum = 0;
+    let bgCount = 0;
     for (let k = 0; k < candidateIndices.length; k++) {
       const idx = candidateIndices[k];
-      if (contrast[idx] >= threshold) candidateMask[idx] = 1;
+      const v = contrast[idx];
+      if (v >= threshold) {
+        candidateMask[idx] = 1;
+        fgSum += v;
+        fgCount++;
+      } else {
+        bgSum += v;
+        bgCount++;
+      }
+    }
+    if (openPasses > 0) {
+      let opened = candidateMask;
+      for (let p = 0; p < openPasses; p++) opened = erode3x3(opened, width, height);
+      for (let p = 0; p < openPasses; p++) opened = dilate3x3(opened, width, height, validMask);
+      let openCount = 0;
+      for (let i = 0; i < total; i++) {
+        if (opened[i]) openCount++;
+      }
+      if (openCount >= minArea) candidateMask = opened;
     }
     const comp = largestCentralComponent(candidateMask, width, height, geom.cx, geom.cy, 0.55 * geom.radius);
-    if (comp.count >= minArea && comp.count <= maxArea) {
-      return { mask: comp.mask, count: comp.count };
+    if (comp.count < minArea || comp.count > maxArea) return null;
+    const filled = fillInteriorHoles(comp.mask, width, height, validMask);
+    const finalMask = filled.count <= maxArea ? filled.mask : comp.mask;
+    const finalCount = filled.count <= maxArea ? filled.count : comp.count;
+
+    let contrastSum = 0;
+    for (let i = 0; i < total; i++) {
+      if (finalMask[i]) contrastSum += contrast[i];
     }
+    const separation = fgCount > 0 && bgCount > 0 ? fgSum / fgCount - bgSum / bgCount : 0;
+    return {
+      mask: finalMask,
+      count: finalCount,
+      meanContrast: contrastSum / finalCount,
+      separation,
+    };
+  };
+
+  const darkCandidate = evaluateCandidate(darkRedContrast);
+  const brightCandidate = evaluateCandidate(brightContrast);
+
+  if (darkCandidate && (!brightCandidate || darkCandidate.meanContrast >= brightCandidate.meanContrast * 0.7)) {
+    return { mask: darkCandidate.mask, count: darkCandidate.count };
+  }
+  if (brightCandidate && (!darkCandidate || brightCandidate.separation >= 8.0)) {
+    return { mask: brightCandidate.mask, count: brightCandidate.count };
+  }
+  if (darkCandidate) {
+    return { mask: darkCandidate.mask, count: darkCandidate.count };
   }
   return null;
 }

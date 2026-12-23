@@ -16,7 +16,7 @@ import {
   sha256Hex,
   uncalibrated,
 } from "@neurodesk/dental-core";
-import { PINNED_EXAMPLE } from "../src/config.js";
+import { CLINICAL_AARIZ_LANDMARKS, PINNED_EXAMPLE } from "../src/config.js";
 import {
   MITO_FORMULA_LABEL,
   evaluateCvmStaging,
@@ -426,4 +426,20 @@ test("buildOutputFiles produces exact artifact filenames with frozen provenance 
   assert.equal(out.record.results.staging.ruleStage, "CS3");
   assert.match(out.csvText, /c2_concavity_depth,/);
   assert.match(out.csvText, /mito_cvba,/);
+});
+
+test("calibrated Aariz clinical C2–C4 starter landmarks sit on lower-left spine and reproduce canonical CS5", () => {
+  for (const [id, pt] of Object.entries(CLINICAL_AARIZ_LANDMARKS)) {
+    assert.ok(pt.x >= 350 && pt.x <= 560, `${id}.x=${pt.x} should sit on lower-left spine`);
+    assert.ok(pt.y >= 1580 && pt.y <= 2100, `${id}.y=${pt.y} should sit on lower-left spine`);
+  }
+
+  const cal = calibrationFromPixelsPerMm(10.0);
+  const res = evaluateCvmStaging(CLINICAL_AARIZ_LANDMARKS, cal, { patientSex: "unspecified" });
+  assert.equal(res.staging.ruleStage, "CS5");
+  assert.equal(res.staging.finalStage, "CS5");
+  assert.equal(res.staging.ambiguous, false);
+  assert.equal(res.vertebrae.C2.concavity.concave, true);
+  assert.equal(res.vertebrae.C3.concavity.concave, true);
+  assert.equal(res.vertebrae.C4.concavity.concave, true);
 });

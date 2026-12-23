@@ -532,3 +532,107 @@ test("manual target ROI inside a lesion places automatic perilesional reference 
   assert.ok(result.roi.comparison.deltaE2000 > 15, `expected strong lesion-vs-skin ΔE2000, got ${result.roi.comparison.deltaE2000}`);
   assert.ok(result.roi.comparison.deltaHemoglobin > 0.5, "manual vascular target keeps elevated ΔHb vs perilesional skin");
 });
+
+test("auto-ROI selects large off-center erythematous or pigmented lesions extending into outer ring instead of bright intact skin", () => {
+  const width = 128;
+  const height = 128;
+  const cx = width / 2;
+  const cy = height / 2;
+  const apertureR = width * 0.46;
+
+  // 1. Large erythematous nodule shifted toward bottom-left (overlapping 0.65-0.96*R outer ring)
+  //    with uneven lighting (brighter intact skin on the right, dimmer intact skin on top-left).
+  const erythRgba = new Uint8ClampedArray(width * height * 4);
+  const lx = 50;
+  const ly = 78;
+  const lr = 28;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const idx = (y * width + x) << 2;
+      const dAp = Math.hypot(x - cx, y - cy);
+      let r;
+      let g;
+      let b;
+      if (dAp > apertureR) {
+        r = 4;
+        g = 4;
+        b = 4;
+      } else if (Math.hypot(x - lx, y - ly) <= lr) {
+        r = 198;
+        g = 72;
+        b = 82;
+      } else {
+        // Illumination gradient across intact skin: brighter on the right side
+        const t = x / width;
+        r = Math.round(182 + 56 * t);
+        g = Math.round(154 + 62 * t);
+        b = Math.round(162 + 58 * t);
+      }
+      erythRgba[idx] = r;
+      erythRgba[idx + 1] = g;
+      erythRgba[idx + 2] = b;
+      erythRgba[idx + 3] = 255;
+    }
+  }
+  const eryth = analyzeSkinImage(erythRgba, width, height, {
+    whiteBalance: false,
+    maskVignette: true,
+    roiMode: "auto",
+  });
+  assert.equal(eryth.roi.strategy, "auto-otsu");
+  assert.equal(eryth.roi.overlapPixels, 0);
+  assert.ok(
+    Math.hypot(eryth.roi.target.centroid.x - lx, eryth.roi.target.centroid.y - ly) < 12,
+    `target centroid (${eryth.roi.target.centroid.x.toFixed(1)}, ${eryth.roi.target.centroid.y.toFixed(1)}) should sit on erythematous lesion (${lx}, ${ly})`,
+  );
+  assert.ok(eryth.roi.comparison.deltaA > 15, `expected elevated Δa*, got ${eryth.roi.comparison.deltaA}`);
+  assert.ok(eryth.roi.comparison.deltaHemoglobin > 0.4, `expected positive ΔHb, got ${eryth.roi.comparison.deltaHemoglobin}`);
+  assert.ok(eryth.roi.comparison.deltaL < -5, `expected darker target than intact skin, got ΔL*=${eryth.roi.comparison.deltaL}`);
+
+  // 2. Large dark pigmented lesion overlapping outer ring under uneven lighting
+  const pigRgba = new Uint8ClampedArray(erythRgba);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const idx = (y * width + x) << 2;
+      if (Math.hypot(x - cx, y - cy) <= apertureR && Math.hypot(x - lx, y - ly) <= lr) {
+        pigRgba[idx] = 68;
+        pigRgba[idx + 1] = 42;
+        pigRgba[idx + 2] = 28;
+      }
+    }
+  }
+  const pig = analyzeSkinImage(pigRgba, width, height, {
+    whiteBalance: false,
+    maskVignette: true,
+    roiMode: "auto",
+  });
+  assert.equal(pig.roi.strategy, "auto-otsu");
+  assert.ok(
+    Math.hypot(pig.roi.target.centroid.x - lx, pig.roi.target.centroid.y - ly) < 12,
+    `target centroid should sit on dark lesion`,
+  );
+  assert.ok(pig.roi.comparison.deltaL < -20, `expected negative ΔL*, got ${pig.roi.comparison.deltaL}`);
+  assert.ok(pig.roi.comparison.deltaMelanin > 0.4, `expected elevated ΔMelanin, got ${pig.roi.comparison.deltaMelanin}`);
+
+  // 3. Central hypopigmented (depigmented) lesion on Fitzpatrick IV-V darker skin
+  const hypoRgba = makeSyntheticDermoscopy({
+    width: 96,
+    height: 96,
+    vignette: true,
+    skinRgb: [142, 96, 68],
+    lesionRgb: [232, 212, 194],
+    lesionRadius: 16,
+  });
+  const hypo = analyzeSkinImage(hypoRgba, 96, 96, {
+    whiteBalance: false,
+    maskVignette: true,
+    roiMode: "auto",
+  });
+  assert.equal(hypo.roi.strategy, "auto-otsu");
+  assert.ok(
+    Math.hypot(hypo.roi.target.centroid.x - 48, hypo.roi.target.centroid.y - 48) < 6,
+    "target centroid should sit on central hypopigmented lesion",
+  );
+  assert.ok(hypo.roi.comparison.deltaL > 20, `expected bright hypopigmented ΔL* > 20, got ${hypo.roi.comparison.deltaL}`);
+  assert.ok(hypo.roi.comparison.deltaMelanin < -0.25, `expected reduced melanin in hypopigmented lesion, got ${hypo.roi.comparison.deltaMelanin}`);
+});

@@ -27,6 +27,7 @@ import { generateLateralCephPhantom } from "@neurodesk/dental-core/phantoms";
 import workerUrl from "./worker.js?worker&url";
 import {
   APP,
+  CLINICAL_AARIZ_LANDMARKS,
   LANDMARK_DEFS,
   LANDMARK_IDS,
   SettingsError,
@@ -423,9 +424,12 @@ function initializeLandmarksForInput(isPhantom, isAarizClinical = false) {
     landmarks = cloneLandmarks(truth.landmarks);
     $("pixelsPerMm").value = String(truth.pixelsPerMm);
     $("knownMm").value = String(truth.ruler.knownMm);
+  } else if (isAarizClinical) {
+    landmarks = cloneLandmarks(CLINICAL_AARIZ_LANDMARKS);
+    $("pixelsPerMm").value = String(CLINICAL_AARIZ_PX_PER_MM);
   } else {
     landmarks = defaultLandmarksForSize(input.width, input.height);
-    $("pixelsPerMm").value = isAarizClinical ? String(CLINICAL_AARIZ_PX_PER_MM) : "0";
+    $("pixelsPerMm").value = "0";
   }
   activeLandmarkId = "S";
   activeLandmarkSelect.value = "S";

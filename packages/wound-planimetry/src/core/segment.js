@@ -1,10 +1,12 @@
 // Pure DOM-free wound-bed segmentation in CIE L*a*b* colour space:
-// border skin reference -> pure contrast gate -> spatial prominence score ->
-// Otsu + sensitivity bias -> border-aware 3x3 morphological closing & guarded
+// border-connected non-skin clutter exclusion -> robust intact periwound skin
+// reference -> pure contrast gate -> spatial prominence score -> Otsu +
+// sensitivity bias -> border-aware 3x3 morphological closing & guarded
 // opening -> transparency-aware hole filling -> component selection.
 
 const MIN_CONTRAST_PEAK = 0.15;
 const MIN_CONTRAST_SEPARATION = 0.12;
+const CLUTTER_FRACTION_THRESHOLD = 0.05;
 
 function clamp(value, min, max) {
   return value < min ? min : value > max ? max : value;
@@ -18,6 +20,12 @@ function countForeground(mask) {
   return total;
 }
 
+function medianOf(values) {
+  if (!values.length) return null;
+  values.sort((u, v) => u - v);
+  return values[values.length >> 1];
+}
+
 function normalizeSeed(seed, width, height) {
   if (!Array.isArray(seed) || seed.length !== 2) return null;
   if (!Number.isFinite(seed[0]) || !Number.isFinite(seed[1])) return null;
@@ -28,17 +36,184 @@ function normalizeSeed(seed, width, height) {
 }
 
 /**
- * Estimate surrounding intact skin / background CIE L*a*b* colour from opaque
- * pixels in the image border band (falling back to all opaque pixels when the
- * border band is transparent). Returns null when the image has no opaque pixels.
+ * Identify non-skin background/clutter pixels (pitch-black room void, dim low-redness
+ * room shadow, cool green/cyan/blue surgical gloves or drapes, achromatic white/grey
+ * gauze or sheets, and yellow-olive non-skin cushions). Used strictly with a
+ * border-seeded flood-fill so intact Fitzpatrick I–VI human skin and interior black
+ * eschar / yellow slough inside a wound bed are never classified as background.
  */
-export function estimateBorderLab(L, a, b, width, height, opaque = null) {
-  const marginX = Math.max(1, Math.round(width * 0.08));
-  const marginY = Math.max(1, Math.round(height * 0.08));
+export function isNonSkinBackgroundPixel(L, a, b) {
+  const chroma = Math.hypot(a, b);
+  if (L < 14) return true;
+  if (L < 28 && a < 5 && chroma < 16) return true;
+  if (a < 3.0) return true;
+  if (b < 1.0 && a < 10) return true;
+  if (chroma < 7.0 && a < 5.0) return true;
+  if (L > 88 && a < 4.0 && chroma < 12) return true;
+  if (a < 9.0 && b > 28 && a < 0.28 * b) return true;
+  return false;
+}
+
+/**
+ * Detect border-connected non-skin room background, surgical gloves, hospital drapes
+ * and gauze via 4-connected flood-fill from the image frame border. Also marks a
+ * narrow foreground rim adjacent to dark room background (L* < 24) where 3D limb
+ * silhouette falloff can otherwise mimic dark eschar.
+ */
+export function detectBorderBackground(L, a, b, width, height, opaque = null) {
+  const count = width * height;
+  const bg = new Uint8Array(count);
+  let opaqueCount = 0;
+  for (let i = 0; i < count; i++) {
+    if (!opaque || opaque[i]) opaqueCount++;
+  }
+  if (opaqueCount === 0) {
+    return {
+      bg,
+      bgCount: 0,
+      fgMask: new Uint8Array(count),
+      darkBgEdge: new Uint8Array(count),
+      hasClutter: false,
+    };
+  }
+
+  const stack = new Int32Array(count);
+  let sp = 0;
+  let bgCount = 0;
+  const trySeed = (idx) => {
+    if (bg[idx]) return;
+    if (opaque && !opaque[idx]) return;
+    if (isNonSkinBackgroundPixel(L[idx], a[idx], b[idx])) {
+      bg[idx] = 1;
+      stack[sp++] = idx;
+      bgCount++;
+    }
+  };
+
+  for (let x = 0; x < width; x++) {
+    trySeed(x);
+    trySeed((height - 1) * width + x);
+  }
+  for (let y = 1; y < height - 1; y++) {
+    trySeed(y * width);
+    trySeed(y * width + (width - 1));
+  }
+
+  while (sp > 0) {
+    const idx = stack[--sp];
+    const x = idx % width;
+    const y = (idx - x) / width;
+    if (x > 0) trySeed(idx - 1);
+    if (x + 1 < width) trySeed(idx + 1);
+    if (y > 0) trySeed(idx - width);
+    if (y + 1 < height) trySeed(idx + width);
+  }
+
+  // Safety guard: never wipe uniformly dark/achromatic images (e.g. uniform black field).
+  if (bgCount >= opaqueCount * 0.92) {
+    bg.fill(0);
+    bgCount = 0;
+  }
+
+  const fgMask = new Uint8Array(count);
+  for (let i = 0; i < count; i++) {
+    if ((!opaque || opaque[i]) && !bg[i]) fgMask[i] = 1;
+  }
+
+  const darkBgEdge = new Uint8Array(count);
+  if (bgCount > 0) {
+    const margin = Math.max(4, Math.min(12, Math.round(Math.min(width, height) * 0.015)));
+    const dist = new Int16Array(count);
+    dist.fill(-1);
+    const queue = new Int32Array(count);
+    let head = 0;
+    let tail = 0;
+    for (let i = 0; i < count; i++) {
+      if (bg[i] && L[i] < 24) {
+        dist[i] = 0;
+        queue[tail++] = i;
+      }
+    }
+    while (head < tail) {
+      const idx = queue[head++];
+      const nextDist = dist[idx] + 1;
+      if (nextDist > margin) continue;
+      const x = idx % width;
+      const y = (idx - x) / width;
+      const push = (n) => {
+        if (dist[n] === -1) {
+          dist[n] = nextDist;
+          if (fgMask[n]) darkBgEdge[n] = 1;
+          queue[tail++] = n;
+        }
+      };
+      if (x > 0) push(idx - 1);
+      if (x + 1 < width) push(idx + 1);
+      if (y > 0) push(idx - width);
+      if (y + 1 < height) push(idx + width);
+    }
+  }
+
+  const hasClutter = bgCount > opaqueCount * CLUTTER_FRACTION_THRESHOLD;
+  return { bg, bgCount, fgMask, darkBgEdge, hasClutter };
+}
+
+function estimateLocalSkinLab(
+  L,
+  a,
+  b,
+  width,
+  height,
+  fgMask,
+  darkBgEdge,
+  cx,
+  cy,
+  rMin,
+  rMax,
+  excludeMask = null,
+) {
+  const stride = Math.max(1, Math.floor(Math.sqrt((width * height) / 40000)));
+  const rMin2 = rMin * rMin;
+  const rMax2 = rMax * rMax;
   const sampleL = [];
   const sampleA = [];
   const sampleB = [];
+  const y0 = Math.max(0, Math.floor(cy - rMax));
+  const y1 = Math.min(height - 1, Math.ceil(cy + rMax));
+  const x0 = Math.max(0, Math.floor(cx - rMax));
+  const x1 = Math.min(width - 1, Math.ceil(cx + rMax));
+
+  for (let y = y0; y <= y1; y += stride) {
+    const dy = y - cy;
+    const dy2 = dy * dy;
+    const row = y * width;
+    for (let x = x0; x <= x1; x += stride) {
+      const dx = x - cx;
+      const d2 = dx * dx + dy2;
+      if (d2 < rMin2 || d2 > rMax2) continue;
+      const idx = row + x;
+      if (!fgMask[idx] || (darkBgEdge && darkBgEdge[idx])) continue;
+      if (excludeMask && excludeMask[idx]) continue;
+      // Exclude obvious wound-bed pixels (intense granulation, black eschar, intense slough).
+      if (a[idx] > 32 || L[idx] < 16 || b[idx] > 45) continue;
+      sampleL.push(L[idx]);
+      sampleA.push(a[idx]);
+      sampleB.push(b[idx]);
+    }
+  }
+
+  if (sampleL.length < 25) return null;
+  return [medianOf(sampleL), medianOf(sampleA), medianOf(sampleB)];
+}
+
+function estimateForegroundSkinLab(L, a, b, width, height, opaque, fgMask, darkBgEdge) {
+  const marginX = Math.max(1, Math.round(width * 0.08));
+  const marginY = Math.max(1, Math.round(height * 0.08));
   const stride = Math.max(1, Math.floor(Math.sqrt((width * height) / 40000)));
+  const borderL = [];
+  const borderA = [];
+  const borderB = [];
+  let borderOpaque = 0;
 
   for (let y = 0; y < height; y += stride) {
     const inYBand = y < marginY || y >= height - marginY;
@@ -46,31 +221,55 @@ export function estimateBorderLab(L, a, b, width, height, opaque = null) {
       if (!inYBand && x >= marginX && x < width - marginX) continue;
       const idx = y * width + x;
       if (opaque && !opaque[idx]) continue;
-      sampleL.push(L[idx]);
-      sampleA.push(a[idx]);
-      sampleB.push(b[idx]);
+      borderOpaque++;
+      if (!fgMask[idx]) continue;
+      borderL.push(L[idx]);
+      borderA.push(a[idx]);
+      borderB.push(b[idx]);
     }
   }
 
-  // If the outer frame is completely transparent, sample all opaque pixels.
-  if (!sampleL.length) {
-    for (let y = 0; y < height; y += stride) {
-      for (let x = 0; x < width; x += stride) {
-        const idx = y * width + x;
-        if (opaque && !opaque[idx]) continue;
-        sampleL.push(L[idx]);
-        sampleA.push(a[idx]);
-        sampleB.push(b[idx]);
+  // Tightly cropped / synthetic wound image where the outer border is intact skin.
+  if (borderOpaque > 0 && borderL.length >= borderOpaque * 0.65 && borderL.length >= 20) {
+    return [medianOf(borderL), medianOf(borderA), medianOf(borderB)];
+  }
+
+  // Clinical photo with non-skin border clutter: sample intact-skin-like foreground pixels.
+  const skinL = [];
+  const skinA = [];
+  const skinB = [];
+  const allL = [];
+  const allA = [];
+  const allB = [];
+  for (let y = 0; y < height; y += stride) {
+    for (let x = 0; x < width; x += stride) {
+      const idx = y * width + x;
+      if (!fgMask[idx]) continue;
+      allL.push(L[idx]);
+      allA.push(a[idx]);
+      allB.push(b[idx]);
+      if ((!darkBgEdge || !darkBgEdge[idx]) && a[idx] <= 32 && L[idx] >= 16 && b[idx] <= 45) {
+        skinL.push(L[idx]);
+        skinA.push(a[idx]);
+        skinB.push(b[idx]);
       }
     }
   }
 
-  if (!sampleL.length) return null;
-  sampleL.sort((u, v) => u - v);
-  sampleA.sort((u, v) => u - v);
-  sampleB.sort((u, v) => u - v);
-  const mid = sampleL.length >> 1;
-  return [sampleL[mid], sampleA[mid], sampleB[mid]];
+  if (skinL.length >= 30) return [medianOf(skinL), medianOf(skinA), medianOf(skinB)];
+  if (allL.length) return [medianOf(allL), medianOf(allA), medianOf(allB)];
+  return null;
+}
+
+/**
+ * Estimate surrounding intact skin CIE L*a*b* colour while excluding border-connected
+ * non-skin clutter (dark room backgrounds, surgical gloves, hospital drapes and gauze).
+ * Falls back cleanly to all opaque pixels when no separate foreground skin exists.
+ * Returns null when the image has no opaque pixels.
+ */
+export function estimateBorderLab(L, a, b, width, height, opaque = null) {
+  const { fgMask, darkBgEdge } = detectBorderBackground(L, a, b, width, height, opaque);
+  return estimateForegroundSkinLab(L, a, b, width, height, opaque, fgMask, darkBgEdge);
 }
 
 /**
@@ -126,85 +325,130 @@ export function otsuThreshold(values, opaque = null) {
   return (0.5 * (bestStart + bestEnd) + 0.5) / 255;
 }
 
+function computeSeparation(values, mask, threshold) {
+  let fgSum = 0;
+  let fgCount = 0;
+  let bgSum = 0;
+  let bgCount = 0;
+  for (let i = 0; i < values.length; i++) {
+    if (mask && !mask[i]) continue;
+    const v = values[i];
+    if (v >= threshold) {
+      fgSum += v;
+      fgCount++;
+    } else {
+      bgSum += v;
+      bgCount++;
+    }
+  }
+  return fgCount > 0 && bgCount > 0 ? fgSum / fgCount - bgSum / bgCount : 0;
+}
+
+function pixelTissueEvidence(L, a, b, L0, a0, b0, hasClutter, onDarkBgEdge) {
+  const dL = L - L0;
+  const da = a - a0;
+  const db = b - b0;
+
+  if (!hasClutter) {
+    const redRelative = clamp(da / 28, 0, 1);
+    const contrast = clamp(Math.hypot(0.65 * dL, da, db) / 30, 0, 1);
+    return Math.max(contrast, 0.7 * redRelative + 0.3 * contrast);
+  }
+
+  // Clinical photo with non-skin background clutter:
+  // emphasize granulation redness, warm yellow slough, and interior black eschar while
+  // suppressing 3D skin shading/glare and dark limb silhouette falloff along background borders.
+  const redRelative = clamp(da / 24, 0, 1);
+  const yellowRelative = b > 20 && a > -8 ? clamp(db / 28, 0, 1) : 0;
+  const escharScale = Math.min(26, Math.max(12, L0 * 0.7));
+  const escharDark = !onDarkBgEdge && L < 32
+    ? clamp((L0 - L) / escharScale, 0, 1) * clamp((34 - L) / 14, 0, 1)
+    : 0;
+
+  const dLTerm = onDarkBgEdge ? 0 : dL < 0 ? 0.28 * (-dL) : 0.08 * dL;
+  const daTerm = da > 0 ? da : 0;
+  const dbTerm = db > 0 ? db : 0;
+  const contrast = clamp(Math.hypot(dLTerm, daTerm, dbTerm) / 26, 0, 1);
+  const tissueEvidence = Math.max(contrast, redRelative, 0.9 * yellowRelative, 0.95 * escharDark);
+  return onDarkBgEdge ? tissueEvidence * 0.45 : tissueEvidence;
+}
+
 /**
- * Compute pure colour/intensity contrast evidence relative to surrounding skin
- * WITHOUT any spatial weighting or absolute-redness bias, and verify genuine
- * foreground-background separation before spatial weighting is ever applied.
+ * Compute pure colour/intensity contrast evidence relative to surrounding intact skin
+ * WITHOUT any spatial weighting or absolute-redness bias, excluding border-connected
+ * non-skin room/glove/drape/gauze clutter, and verify genuine foreground-background
+ * separation before spatial weighting is ever applied.
  */
-export function computeContrastEvidence(colors, width, height) {
+export function computeContrastEvidence(colors, width, height, backgroundInfo = null) {
   const { L, a, b, opaque = null } = colors;
   const count = width * height;
   const evidence = new Float32Array(count);
-  const borderLab = estimateBorderLab(L, a, b, width, height, opaque);
+  const bgInfo = backgroundInfo ?? detectBorderBackground(L, a, b, width, height, opaque);
+  const { fgMask, darkBgEdge, hasClutter } = bgInfo;
+  const borderLab = estimateForegroundSkinLab(L, a, b, width, height, opaque, fgMask, darkBgEdge);
 
   if (!borderLab) {
-    return { evidence, borderLab: null, hasContrast: false, peakEvidence: 0, separation: 0 };
+    return {
+      evidence,
+      borderLab: null,
+      hasContrast: false,
+      peakEvidence: 0,
+      separation: 0,
+      backgroundInfo: bgInfo,
+    };
   }
 
   const [L0, a0, b0] = borderLab;
   let peakEvidence = 0;
 
   for (let i = 0; i < count; i++) {
-    if (opaque && !opaque[i]) continue;
-    const dL = L[i] - L0;
-    const da = a[i] - a0;
-    const db = b[i] - b0;
-    const redRelative = clamp(da / 28, 0, 1);
-    const contrast = clamp(Math.hypot(0.65 * dL, da, db) / 30, 0, 1);
-    const ev = Math.max(contrast, 0.7 * redRelative + 0.3 * contrast);
+    if (!fgMask[i]) continue;
+    const ev = pixelTissueEvidence(L[i], a[i], b[i], L0, a0, b0, hasClutter, Boolean(darkBgEdge[i]));
     evidence[i] = ev;
     if (ev > peakEvidence) peakEvidence = ev;
   }
 
   if (peakEvidence < MIN_CONTRAST_PEAK) {
-    return { evidence, borderLab, hasContrast: false, peakEvidence, separation: 0 };
+    return {
+      evidence,
+      borderLab,
+      hasContrast: false,
+      peakEvidence,
+      separation: 0,
+      backgroundInfo: bgInfo,
+    };
   }
 
-  const pureOtsu = otsuThreshold(evidence, opaque);
-  let fgSum = 0;
-  let fgCount = 0;
-  let bgSum = 0;
-  let bgCount = 0;
-  for (let i = 0; i < count; i++) {
-    if (opaque && !opaque[i]) continue;
-    const ev = evidence[i];
-    if (ev >= pureOtsu) {
-      fgSum += ev;
-      fgCount++;
-    } else {
-      bgSum += ev;
-      bgCount++;
-    }
-  }
-
-  const separation = fgCount > 0 && bgCount > 0 ? fgSum / fgCount - bgSum / bgCount : 0;
+  const pureOtsu = otsuThreshold(evidence, fgMask);
+  const separation = computeSeparation(evidence, fgMask, pureOtsu);
   const hasContrast = separation >= MIN_CONTRAST_SEPARATION;
-  return { evidence, borderLab, hasContrast, peakEvidence, separation };
+  return { evidence, borderLab, hasContrast, peakEvidence, separation, backgroundInfo: bgInfo };
 }
 
-/**
- * Compute normalized [0, 1] wound-bed prominence score combining elevated redness (a*),
- * chromatic/lightness contrast against surrounding skin, and central (or seed) spatial weighting.
- * Transparent pixels always score 0.
- */
-export function woundProminenceMap(colors, width, height, seed = null, borderLabOverride = undefined) {
-  const { L, a, b, opaque = null } = colors;
+function buildProminenceScore(
+  colors,
+  width,
+  height,
+  skinLab,
+  { fgMask, darkBgEdge, hasClutter },
+  focus = null,
+  isSeeded = false,
+) {
+  const { L, a, b } = colors;
   const count = width * height;
   const score = new Float32Array(count);
-  const borderLab = borderLabOverride !== undefined
-    ? borderLabOverride
-    : estimateBorderLab(L, a, b, width, height, opaque);
-  if (!borderLab) return score;
-  const [L0, a0, b0] = borderLab;
+  if (!skinLab) return score;
+  const [L0, a0, b0] = skinLab;
 
-  const hasSeed = Array.isArray(seed) && seed.length === 2 && Number.isFinite(seed[0]) && Number.isFinite(seed[1]);
-  const cx = hasSeed ? clamp(seed[0], 0, width - 1) : (width - 1) * 0.5;
-  const cy = hasSeed ? clamp(seed[1], 0, height - 1) : (height - 1) * 0.5;
+  const focusPt = normalizeSeed(focus, width, height);
+  const hasFocus = focusPt !== null;
+  const cx = hasFocus ? focusPt[0] : (width - 1) * 0.5;
+  const cy = hasFocus ? focusPt[1] : (height - 1) * 0.5;
   const invHalfW = 2 / Math.max(1, width);
   const invHalfH = 2 / Math.max(1, height);
-  const sigma = hasSeed ? 0.75 : 0.9;
+  const sigma = isSeeded ? (hasClutter ? 0.45 : 0.75) : (hasFocus && hasClutter ? 0.55 : 0.9);
   const invTwoSigmaSq = 0.5 / (sigma * sigma);
-  const spatialBase = hasSeed ? 0.35 : 0.55;
+  const spatialBase = isSeeded ? 0.30 : (hasFocus && hasClutter ? 0.40 : 0.55);
   const spatialGain = 1 - spatialBase;
 
   for (let y = 0; y < height; y++) {
@@ -213,27 +457,38 @@ export function woundProminenceMap(colors, width, height, seed = null, borderLab
     const row = y * width;
     for (let x = 0; x < width; x++) {
       const idx = row + x;
-      if (opaque && !opaque[idx]) continue;
+      if (!fgMask[idx]) continue;
       const dx = (x - cx) * invHalfW;
       const spatial = spatialBase + spatialGain * Math.exp(-(dx * dx + dy2) * invTwoSigmaSq);
-
-      const dL = L[idx] - L0;
-      const da = a[idx] - a0;
-      const db = b[idx] - b0;
-
-      // Elevated redness relative to surrounding skin and absolute redness.
-      const redRelative = clamp(da / 28, 0, 1);
-      const redAbsolute = clamp((a[idx] - 14) / 36, 0, 1);
-      const redScore = Math.max(redRelative, 0.75 * redAbsolute);
-
-      // Chromatic and lightness contrast catches granulation, yellow slough and dark eschar.
-      const contrast = clamp(Math.hypot(0.65 * dL, da, db) / 30, 0, 1);
-
-      const tissueEvidence = Math.max(contrast, 0.7 * redScore + 0.3 * contrast);
+      const tissueEvidence = pixelTissueEvidence(
+        L[idx],
+        a[idx],
+        b[idx],
+        L0,
+        a0,
+        b0,
+        hasClutter,
+        Boolean(darkBgEdge[idx]),
+      );
       score[idx] = spatial * tissueEvidence;
     }
   }
   return score;
+}
+
+/**
+ * Compute normalized [0, 1] wound-bed prominence score combining elevated redness (a*),
+ * chromatic/lightness contrast against surrounding intact skin, and central (or seed)
+ * spatial weighting. Transparent and border-connected non-skin clutter pixels score 0.
+ */
+export function woundProminenceMap(colors, width, height, seed = null, borderLabOverride = undefined) {
+  const { L, a, b, opaque = null } = colors;
+  const bgInfo = detectBorderBackground(L, a, b, width, height, opaque);
+  const skinLab = borderLabOverride !== undefined
+    ? borderLabOverride
+    : estimateForegroundSkinLab(L, a, b, width, height, opaque, bgInfo.fgMask, bgInfo.darkBgEdge);
+  if (!skinLab) return new Float32Array(width * height);
+  return buildProminenceScore(colors, width, height, skinLab, bgInfo, seed, normalizeSeed(seed, width, height) !== null);
 }
 
 /** 3x3 binary dilation (never expands into transparent pixels). */
@@ -511,6 +766,89 @@ export function selectWoundComponent(mask, score, width, height, seed = null) {
   return { mask: out, seedFallback };
 }
 
+function buildLocalForegroundMask(fgMask, width, height, cx, cy, radius) {
+  const out = new Uint8Array(width * height);
+  const r2 = radius * radius;
+  const y0 = Math.max(0, Math.floor(cy - radius));
+  const y1 = Math.min(height - 1, Math.ceil(cy + radius));
+  const x0 = Math.max(0, Math.floor(cx - radius));
+  const x1 = Math.min(width - 1, Math.ceil(cx + radius));
+  let count = 0;
+  for (let y = y0; y <= y1; y++) {
+    const dy = y - cy;
+    const dy2 = dy * dy;
+    const row = y * width;
+    for (let x = x0; x <= x1; x++) {
+      const dx = x - cx;
+      if (dx * dx + dy2 <= r2 && fgMask[row + x]) {
+        out[row + x] = 1;
+        count++;
+      }
+    }
+  }
+  return count >= 40 ? out : null;
+}
+
+function maskCentroidAndArea(mask, width, height) {
+  let area = 0;
+  let sumX = 0;
+  let sumY = 0;
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    for (let x = 0; x < width; x++) {
+      if (mask[row + x]) {
+        area++;
+        sumX += x;
+        sumY += y;
+      }
+    }
+  }
+  return {
+    area,
+    centroid: area > 0 ? [sumX / area, sumY / area] : null,
+  };
+}
+
+function thresholdAndClean(score, fgMask, otsuMask, width, height, sensitivity, seedPt) {
+  const count = width * height;
+  const otsu = otsuThreshold(score, otsuMask);
+  const threshold = clamp(otsu - sensitivity, 0.02, 0.98);
+  const binary = new Uint8Array(count);
+  for (let i = 0; i < count; i++) {
+    if (fgMask[i] && score[i] >= threshold) binary[i] = 1;
+  }
+
+  const closed = morphClose3x3(binary, width, height, fgMask);
+  const opened = morphOpen3x3(closed, width, height, fgMask);
+
+  // Preserve small or narrow high-contrast wounds if opening erases the mask or seeded pixel.
+  const seedErased = seedPt !== null
+    && closed[seedPt[1] * width + seedPt[0]] === 1
+    && opened[seedPt[1] * width + seedPt[0]] === 0;
+  const cleaned = countForeground(opened) > 0 && !seedErased ? opened : closed;
+  const filled = fillHoles(cleaned, width, height, fgMask);
+  const { mask, seedFallback } = selectWoundComponent(filled, score, width, height, seedPt);
+  return { mask, otsu, threshold, seedFallback };
+}
+
+function selectPeakCore(score, fgMask, width, height, pass1Otsu, maxScore) {
+  const count = width * height;
+  for (const frac of [0.78, 0.62]) {
+    const coreThresh = Math.max(pass1Otsu, frac * maxScore);
+    const coreBin = new Uint8Array(count);
+    for (let i = 0; i < count; i++) {
+      if (fgMask[i] && score[i] >= coreThresh) coreBin[i] = 1;
+    }
+    const coreClean = morphOpen3x3(morphClose3x3(coreBin, width, height, fgMask), width, height, fgMask);
+    const { mask: coreMask } = selectWoundComponent(coreClean, score, width, height, null);
+    const stats = maskCentroidAndArea(coreMask, width, height);
+    if (stats.area >= 16 && stats.centroid) {
+      return { coreMask, ...stats };
+    }
+  }
+  return null;
+}
+
 /**
  * Full wound-bed segmentation pipeline from precomputed CIE L*a*b* + opacity arrays.
  * @param {{ L: Float32Array, a: Float32Array, b: Float32Array, opaque?: Uint8Array }} colors
@@ -520,8 +858,8 @@ export function selectWoundComponent(mask, score, width, height, seed = null) {
  */
 export function segmentWound(colors, width, height, { sensitivity = 0, seed = null } = {}) {
   const count = width * height;
-  const opaque = colors.opaque ?? null;
-  const { borderLab, hasContrast } = computeContrastEvidence(colors, width, height);
+  const { L, a, b } = colors;
+  const { borderLab, hasContrast, backgroundInfo } = computeContrastEvidence(colors, width, height);
 
   if (!hasContrast) {
     return {
@@ -534,23 +872,124 @@ export function segmentWound(colors, width, height, { sensitivity = 0, seed = nu
     };
   }
 
-  const score = woundProminenceMap(colors, width, height, seed, borderLab);
-  const otsu = otsuThreshold(score, opaque);
-  const threshold = clamp(otsu - sensitivity, 0.02, 0.98);
-  const binary = new Uint8Array(count);
-  for (let i = 0; i < count; i++) {
-    if ((!opaque || opaque[i]) && score[i] >= threshold) binary[i] = 1;
+  const { fgMask, darkBgEdge, hasClutter } = backgroundInfo;
+  const seedPt = normalizeSeed(seed, width, height);
+  const minDim = Math.min(width, height);
+
+  if (hasClutter && seedPt !== null) {
+    const seedIdx = seedPt[1] * width + seedPt[0];
+    if (fgMask[seedIdx]) {
+      const localSkin = estimateLocalSkinLab(
+        L,
+        a,
+        b,
+        width,
+        height,
+        fgMask,
+        darkBgEdge,
+        seedPt[0],
+        seedPt[1],
+        Math.max(12, minDim * 0.08),
+        Math.max(40, minDim * 0.34),
+      );
+      const skinLab = localSkin ?? borderLab;
+      const score = buildProminenceScore(colors, width, height, skinLab, backgroundInfo, seedPt, true);
+      const localMask = buildLocalForegroundMask(fgMask, width, height, seedPt[0], seedPt[1], Math.max(48, minDim * 0.36));
+      let otsuMask = fgMask;
+      if (localMask) {
+        let localPeak = 0;
+        for (let i = 0; i < count; i++) {
+          if (localMask[i] && score[i] > localPeak) localPeak = score[i];
+        }
+        const localOtsu = otsuThreshold(score, localMask);
+        const localSep = computeSeparation(score, localMask, localOtsu);
+        if (localPeak >= MIN_CONTRAST_PEAK && localSep >= MIN_CONTRAST_SEPARATION) {
+          otsuMask = localMask;
+        }
+      }
+      const { mask, otsu, threshold, seedFallback } = thresholdAndClean(
+        score,
+        fgMask,
+        otsuMask,
+        width,
+        height,
+        sensitivity,
+        seedPt,
+      );
+      return { mask, score, otsuThreshold: otsu, threshold, seedFallback, hasContrast: true };
+    }
   }
 
-  const closed = morphClose3x3(binary, width, height, opaque);
-  const opened = morphOpen3x3(closed, width, height, opaque);
+  let score = buildProminenceScore(colors, width, height, borderLab, backgroundInfo, seedPt, seedPt !== null);
+  let otsuMask = fgMask;
 
-  // Preserve small or narrow high-contrast wounds if opening erases the mask or seeded pixel.
-  const seedPt = normalizeSeed(seed, width, height);
-  const seedErased = seedPt !== null && closed[seedPt[1] * width + seedPt[0]] === 1 && opened[seedPt[1] * width + seedPt[0]] === 0;
-  const cleaned = countForeground(opened) > 0 && !seedErased ? opened : closed;
+  // Unseeded clinical photo with border clutter: refine intact periwound skin around the
+  // Pass-1 high-confidence wound core so distant shadows/floors never bias the threshold.
+  if (hasClutter && seedPt === null) {
+    let maxScore = 0;
+    for (let i = 0; i < count; i++) {
+      if (score[i] > maxScore) maxScore = score[i];
+    }
+    const pass1Otsu = otsuThreshold(score, fgMask);
+    const core = selectPeakCore(score, fgMask, width, height, pass1Otsu, maxScore);
+    if (core) {
+      const rCore = Math.sqrt(core.area / Math.PI);
+      const localSkin = estimateLocalSkinLab(
+        L,
+        a,
+        b,
+        width,
+        height,
+        fgMask,
+        darkBgEdge,
+        core.centroid[0],
+        core.centroid[1],
+        Math.max(10, rCore * 0.8),
+        Math.max(48, Math.min(minDim * 0.34, rCore * 3.2)),
+        core.coreMask,
+      );
+      if (localSkin) {
+        const refinedScore = buildProminenceScore(
+          colors,
+          width,
+          height,
+          localSkin,
+          backgroundInfo,
+          core.centroid,
+          false,
+        );
+        const localMask = buildLocalForegroundMask(
+          fgMask,
+          width,
+          height,
+          core.centroid[0],
+          core.centroid[1],
+          Math.max(48, Math.min(minDim * 0.36, rCore * 3.5)),
+        );
+        score = refinedScore;
+        if (localMask) {
+          let localPeak = 0;
+          for (let i = 0; i < count; i++) {
+            if (localMask[i] && score[i] > localPeak) localPeak = score[i];
+          }
+          const localOtsu = otsuThreshold(score, localMask);
+          const localSep = computeSeparation(score, localMask, localOtsu);
+          if (localPeak >= MIN_CONTRAST_PEAK && localSep >= MIN_CONTRAST_SEPARATION) {
+            otsuMask = localMask;
+          }
+        }
+      }
+    }
+  }
 
-  const filled = fillHoles(cleaned, width, height, opaque);
-  const { mask, seedFallback } = selectWoundComponent(filled, score, width, height, seed);
+  const { mask, otsu, threshold, seedFallback } = thresholdAndClean(
+    score,
+    fgMask,
+    otsuMask,
+    width,
+    height,
+    sensitivity,
+    seedPt,
+  );
   return { mask, score, otsuThreshold: otsu, threshold, seedFallback, hasContrast: true };
 }
