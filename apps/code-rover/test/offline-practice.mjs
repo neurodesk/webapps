@@ -9,7 +9,7 @@ const page = await context.newPage();
 const errors = [];
 page.on('pageerror', e => errors.push(e.message));
 try {
-  await page.goto(url);
+  await page.goto(url + '?today=home');
   await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
   await page.locator('#backupProgress').waitFor({ state: 'attached' });
   await page.evaluate(() => window.coiWillReload);

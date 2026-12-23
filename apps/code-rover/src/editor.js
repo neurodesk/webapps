@@ -48,3 +48,26 @@ export function createEditor(parent, run, change) {
     },
   };
 }
+
+// A program to read: the same colours, no editing.
+export function showCode(parent, code) {
+  const extensions = [
+    python(), syntaxHighlighting(colours), EditorView.lineWrapping,
+    EditorState.readOnly.of(true), EditorView.editable.of(false),
+    EditorView.contentAttributes.of({ 'aria-label': 'Python example' }),
+    EditorView.theme({
+      '&': { color: 'var(--nd-color-text)' },
+      '.cm-scroller': { fontFamily: 'Consolas, monospace', lineHeight: '1.6' },
+      '.cm-content': { padding: 'var(--nd-space-sm) 0' },
+      '.cm-line': { padding: '0 var(--nd-space-md)' },
+    }),
+  ];
+  const state = doc => EditorState.create({ doc, extensions });
+  const view = new EditorView({ parent, state: state(code) });
+  return {
+    set: next => {
+      if (next !== view.state.doc.toString()) view.setState(state(next));
+    },
+    destroy: () => view.destroy(),
+  };
+}
