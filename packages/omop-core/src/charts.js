@@ -4,10 +4,11 @@ function setupCanvas(canvas, height) {
   const rect = canvas.getBoundingClientRect();
   const cssWidth = Math.max(320, Math.round(rect.width || 720));
   const cssHeight = Math.max(220, height);
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const view = canvas.ownerDocument?.defaultView ?? globalThis;
+  const dpr = Math.min(view.devicePixelRatio || 1, 2);
   canvas.width = Math.round(cssWidth * dpr);
   canvas.height = Math.round(cssHeight * dpr);
-  canvas.style.height = `${cssHeight}px`;
+  if (canvas.style) canvas.style.height = `${cssHeight}px`;
   const ctx = canvas.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   return { ctx, width: cssWidth, height: cssHeight };
@@ -18,40 +19,81 @@ function truncate(text, max) {
   return s.length > max ? `${s.slice(0, max - 1)}…` : s;
 }
 
+function measureTextWidth(ctx, text) {
+  if (typeof ctx?.measureText === 'function') {
+    const w = ctx.measureText(text)?.width;
+    if (Number.isFinite(w)) return w;
+  }
+  return String(text ?? '').length * 6.5;
+}
+
+function truncateToWidth(ctx, text, maxPx) {
+  const s = String(text ?? '');
+  if (!s || maxPx <= 0) return '';
+  if (measureTextWidth(ctx, s) <= maxPx) return s;
+  const ellipsis = '…';
+  const ellipsisW = measureTextWidth(ctx, ellipsis);
+  if (ellipsisW >= maxPx) return ellipsis;
+  let lo = 0;
+  let hi = s.length - 1;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (measureTextWidth(ctx, s.slice(0, mid)) + ellipsisW <= maxPx) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo > 0 ? `${s.slice(0, lo).trimEnd()}${ellipsis}` : ellipsis;
+}
+
 function drawHbar(canvas, plot, palette) {
   const items = plot.items ?? [];
   const rowH = 26;
   const padTop = 38;
   const padBottom = 34;
-  const padLeft = 180;
-  const padRight = 64;
   const { ctx, width, height } = setupCanvas(canvas, padTop + padBottom + Math.max(4, items.length) * rowH);
-  const plotW = Math.max(120, width - padLeft - padRight);
+  const valueTexts = items.map(item => {
+    const val = Number(item.value) || 0;
+    return item.displayValue != null
+      ? String(item.displayValue)
+      : (Number.isInteger(val) ? val.toLocaleString('en-US') : String(val));
+  });
+
+  ctx.font = '12px system-ui, -apple-system, sans-serif';
+  const maxLabelWidth = items.reduce((m, item) => Math.max(m, measureTextWidth(ctx, String(item.label ?? ''))), 0);
+  const maxValWidth = valueTexts.reduce((m, text) => Math.max(m, measureTextWidth(ctx, text)), 0);
+  const padRight = Math.max(64, Math.min(Math.round(width * 0.32), Math.ceil(maxValWidth) + 16));
+  const minPlotW = Math.min(120, Math.max(80, Math.round(width * 0.25)));
+  const maxPadLeft = Math.max(120, Math.min(Math.round(width * 0.44), width - padRight - minPlotW));
+  const padLeft = Math.max(Math.min(180, maxPadLeft), Math.min(maxPadLeft, Math.ceil(maxLabelWidth) + 20));
+  const plotW = Math.max(80, width - padLeft - padRight);
   const maxVal = plot.maxValue ?? Math.max(1, ...items.map(i => Number(i.value) || 0));
 
   ctx.fillStyle = palette.surface;
   ctx.fillRect(0, 0, width, height);
   ctx.fillStyle = palette.text;
   ctx.font = '600 13px system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'left';
   ctx.fillText(plot.title ?? '', 14, 22);
 
+  const labelMaxPx = Math.max(40, padLeft - 18);
   const regions = [];
   items.forEach((item, idx) => {
     const y = padTop + idx * rowH;
     const val = Number(item.value) || 0;
+    const valueText = valueTexts[idx];
     const barW = Math.max(2, (val / maxVal) * plotW);
 
     ctx.fillStyle = palette.textMuted;
     ctx.font = '12px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'right';
-    ctx.fillText(truncate(item.label, 26), padLeft - 10, y + 16);
+    ctx.fillText(truncateToWidth(ctx, item.label, labelMaxPx), padLeft - 10, y + 16);
 
     ctx.fillStyle = palette.primary;
     ctx.fillRect(padLeft, y + 4, barW, rowH - 10);
 
+    const availValPx = Math.max(40, width - (padLeft + barW + 6) - 6);
     ctx.fillStyle = palette.text;
     ctx.textAlign = 'left';
-    ctx.fillText(Number.isInteger(val) ? val.toLocaleString('en-US') : String(val), padLeft + barW + 6, y + 16);
+    ctx.fillText(truncateToWidth(ctx, valueText, availValPx), padLeft + barW + 6, y + 16);
 
     regions.push({
       kind: 'rect',
@@ -59,7 +101,7 @@ function drawHbar(canvas, plot, palette) {
       y: y + 4,
       w: Math.max(barW, 24),
       h: rowH - 10,
-      label: `${item.label}: ${val}`,
+      label: `${item.label}: ${valueText}`,
     });
   });
 
@@ -74,7 +116,7 @@ function drawHbar(canvas, plot, palette) {
   ctx.textAlign = 'center';
   ctx.fillText(plot.xLabel ?? '', padLeft + plotW / 2, height - 10);
 
-  setCanvasHitRegions(canvas, { regions });
+  setCanvasHitRegions(canvas, regions, { width, height });
 }
 
 function drawLovePlot(canvas, plot, palette) {
@@ -83,10 +125,13 @@ function drawLovePlot(canvas, plot, palette) {
   const rowH = 26;
   const padTop = hasAfter ? 48 : 38;
   const padBottom = 38;
-  const padLeft = 220;
   const padRight = 40;
   const { ctx, width, height } = setupCanvas(canvas, padTop + padBottom + Math.max(5, items.length) * rowH);
-  const plotW = Math.max(140, width - padLeft - padRight);
+  ctx.font = '11px system-ui, -apple-system, sans-serif';
+  const maxLabelWidth = items.reduce((m, item) => Math.max(m, measureTextWidth(ctx, String(item.label ?? ''))), 0);
+  const maxPadLeft = Math.max(140, Math.min(Math.round(width * 0.44), width - padRight - 140));
+  const padLeft = Math.max(Math.min(220, maxPadLeft), Math.min(maxPadLeft, Math.ceil(maxLabelWidth) + 20));
+  const plotW = Math.max(120, width - padLeft - padRight);
   const allSmds = items.flatMap(i => [Number(i.smd), ...(i.afterSmd != null ? [Number(i.afterSmd)] : [])]).filter(v => Number.isFinite(v));
   const maxAbs = Math.max(0.25, ...allSmds.map(v => Math.abs(v))) * 1.15;
   const xOf = v => {
@@ -150,7 +195,7 @@ function drawLovePlot(canvas, plot, palette) {
     ctx.fillStyle = palette.textMuted;
     ctx.font = '11px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'right';
-    ctx.fillText(truncate(item.label, 32), padLeft - 10, y + 4);
+    ctx.fillText(truncateToWidth(ctx, item.label, Math.max(40, padLeft - 18)), padLeft - 10, y + 4);
 
     if (hasAfter && item.afterSmd != null) {
       const aSmd = Number(item.afterSmd);
@@ -215,7 +260,7 @@ function drawLovePlot(canvas, plot, palette) {
   }
   ctx.fillText('Standardized Mean Difference (dashed lines at ±0.1)', padLeft + plotW / 2, height - 4);
 
-  setCanvasHitRegions(canvas, { regions });
+  setCanvasHitRegions(canvas, regions, { width, height });
 }
 
 function drawTimeline(canvas, plot, palette) {
@@ -316,7 +361,7 @@ function drawTimeline(canvas, plot, palette) {
   ctx.fillText(`Day ${maxDay}`, xOf(maxDay), height - 18);
   ctx.fillText('Days relative to index date', padLeft + plotW / 2, height - 4);
 
-  setCanvasHitRegions(canvas, { regions });
+  setCanvasHitRegions(canvas, regions, { width, height });
 }
 
 function drawForestPlot(canvas, plot, palette) {
@@ -324,10 +369,13 @@ function drawForestPlot(canvas, plot, palette) {
   const rowH = 28;
   const padTop = 38;
   const padBottom = 38;
-  const padLeft = 210;
   const padRight = 135;
   const { ctx, width, height } = setupCanvas(canvas, padTop + padBottom + Math.max(4, items.length) * rowH);
-  const plotW = Math.max(140, width - padLeft - padRight);
+  ctx.font = '600 11px system-ui, -apple-system, sans-serif';
+  const maxLabelWidth = items.reduce((m, item) => Math.max(m, measureTextWidth(ctx, String(item.label ?? ''))), 0);
+  const maxPadLeft = Math.max(120, Math.min(Math.round(width * 0.40), width - padRight - 140));
+  const padLeft = Math.max(Math.min(210, maxPadLeft), Math.min(maxPadLeft, Math.ceil(maxLabelWidth) + 20));
+  const plotW = Math.max(120, width - padLeft - padRight);
 
   const logs = [];
   for (const it of items) {
@@ -380,7 +428,7 @@ function drawForestPlot(canvas, plot, palette) {
     ctx.fillStyle = isSummary ? palette.text : palette.textMuted;
     ctx.font = isSummary ? '600 11px system-ui, -apple-system, sans-serif' : '11px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'right';
-    ctx.fillText(truncate(item.label, 30), padLeft - 10, y + 4);
+    ctx.fillText(truncateToWidth(ctx, item.label, Math.max(40, padLeft - 18)), padLeft - 10, y + 4);
 
     if (isSummary) {
       // Pooled / calibrated summary diamond
@@ -453,7 +501,7 @@ function drawForestPlot(canvas, plot, palette) {
   }
   ctx.fillText(plot.xLabel ?? 'Rate / Risk Ratio (log scale, dashed line = 1.0)', padLeft + plotW / 2, height - 4);
 
-  setCanvasHitRegions(canvas, { regions });
+  setCanvasHitRegions(canvas, regions, { width, height });
 }
 
 function drawStepCurves(canvas, plot, palette) {
@@ -578,7 +626,7 @@ function drawStepCurves(canvas, plot, palette) {
     }
   });
 
-  setCanvasHitRegions(canvas, { regions });
+  setCanvasHitRegions(canvas, regions, { width, height });
 }
 
 function drawRocCalibration(canvas, plot, palette) {
@@ -587,10 +635,10 @@ function drawRocCalibration(canvas, plot, palette) {
   const calPts = plot.calibrationPoints ?? [];
   const padTop = 44;
   const padBottom = 40;
-  const padLeft = 48;
+  const padLeft = 50;
   const padRight = 20;
-  const gap = 36;
-  const panelW = Math.max(120, Math.floor((width - padLeft - padRight - gap) / 2));
+  const gap = Math.max(58, Math.round(width * 0.08));
+  const panelW = Math.max(96, Math.floor((width - padLeft - padRight - gap) / 2));
   const panelH = Math.max(120, height - padTop - padBottom);
   const leftX0 = padLeft;
   const rightX0 = padLeft + panelW + gap;
@@ -640,7 +688,7 @@ function drawRocCalibration(canvas, plot, palette) {
     ctx.fillStyle = palette.textMuted;
     ctx.fillText(xLbl, x0 + panelW / 2, height - 6);
     ctx.save();
-    ctx.translate(x0 - 34, padTop + panelH / 2);
+    ctx.translate(x0 - 36, padTop + panelH / 2);
     ctx.rotate(-Math.PI / 2);
     ctx.fillText(yLbl, 0, 0);
     ctx.restore();
@@ -710,7 +758,7 @@ function drawRocCalibration(canvas, plot, palette) {
     }
   }
 
-  setCanvasHitRegions(canvas, { regions });
+  setCanvasHitRegions(canvas, regions, { width, height });
 }
 
 export function drawOmopChart(canvas, plot) {

@@ -175,14 +175,66 @@ function createOmopRunController({ createWorker, fileInput }) {
 
 function displayTable({ headers, rows, count = rows.length }) {
   const numericColumns = new Set();
+  const fractionalColumns = new Set();
   headers.forEach((_, idx) => {
     if (rows.some(r => typeof r[idx] === 'number')) numericColumns.add(idx);
+    if (rows.some(r => typeof r[idx] === 'number' && Number.isFinite(r[idx]) && !Number.isInteger(r[idx]))) {
+      fractionalColumns.add(idx);
+    }
   });
   const preview = rows.length < count
     ? `<p class="nd-report-notes">Showing first ${rows.length} of ${count.toLocaleString('en-US')} rows. Download CSV for full output.</p>`
     : '';
-  const cells = rows.map(row => row.map((v, idx) => formatOmopTableCell(v, headers[idx])));
+  const cells = rows.map(row => row.map((v, idx) => formatOmopTableCell(v, headers[idx], { fixedDecimals: fractionalColumns.has(idx) })));
   return preview + renderDataTable(headers, cells, { numericColumns });
+}
+
+function buildPreviewCaption(source) {
+  if (!source) return '';
+  const fileList = source.files.map(f => f.name).join(' · ');
+  if (source.captionSummary) return `${fileList} · ${source.captionSummary}`;
+  const showCdm = source.showCdmVersion !== false && Boolean(source.cdmVersion) && source.cdmVersion !== 'v5.x (unverified)';
+  const tableCount = source.tableNames?.length ?? 0;
+  const jsonCount = source.jsonArtifacts?.length ?? 0;
+  const parts = [fileList];
+  if (tableCount > 0) parts.push(`${tableCount} table(s)`);
+  if (jsonCount > 0) {
+    parts.push(tableCount > 0 ? `${jsonCount} JSON artifact${jsonCount === 1 ? '' : 's'}` : `${jsonCount} artifact(s)`);
+  }
+  if (showCdm) parts.push(source.cdmVersion);
+  else if (source.inputFormat) parts.push(source.inputFormat);
+  return parts.join(' · ');
+}
+
+function buildPreviewCards(source) {
+  if (Array.isArray(source.previewCards) && source.previewCards.length) {
+    return source.previewCards.map(({ label, value }) => ({
+      label,
+      value: typeof value === 'number' ? formatNumber(value) : String(value ?? '—'),
+    }));
+  }
+  const showCdm = source.showCdmVersion !== false && Boolean(source.cdmVersion) && source.cdmVersion !== 'v5.x (unverified)';
+  const tableCount = source.tableNames?.length ?? 0;
+  const jsonCount = source.jsonArtifacts?.length ?? 0;
+  const cards = [];
+  if (showCdm) {
+    cards.push({ label: 'CDM Version', value: source.cdmVersion });
+  } else {
+    cards.push({ label: 'Input Format', value: source.inputFormat ?? (tableCount > 0 ? 'CSV / Tabular' : 'JSON') });
+  }
+  if (tableCount === 0 && jsonCount > 0) {
+    cards.push({ label: 'Files / Artifacts', value: String(jsonCount) });
+  } else {
+    cards.push({ label: 'Tables', value: String(tableCount) });
+    if (jsonCount > 0) {
+      cards.push({ label: 'JSON Artifacts', value: String(jsonCount) });
+    }
+  }
+  cards.push({
+    label: tableCount === 0 && jsonCount > 0 ? 'Total Records' : 'Total Rows',
+    value: formatNumber(source.totalRows),
+  });
+  return cards;
 }
 
 function readControlValues(schema) {
@@ -276,19 +328,12 @@ export function mountOmopWorkspace({
     report.replaceChildren();
     report.scrollTop = 0;
 
-    const caption = source
-      ? `${source.files.map(f => f.name).join(' · ')} · ${source.tableNames.length} table(s) · ${source.cdmVersion}`
-      : '';
+    const caption = buildPreviewCaption(source);
     byId('viewerInfo').textContent = caption;
     if (!shown) return;
 
     if (view === 'data') {
-      const cards = [
-        { label: 'CDM Version', value: source.cdmVersion },
-        { label: 'Tables', value: String(source.tableNames.length) },
-        { label: 'Total Rows', value: formatNumber(source.totalRows) },
-      ];
-      report.innerHTML = renderStatCards(cards) + displayTable(source);
+      report.innerHTML = renderStatCards(buildPreviewCards(source)) + displayTable(source);
       return;
     }
 
@@ -317,7 +362,7 @@ export function mountOmopWorkspace({
       + `<p class="nd-report-notes">${escapeHtml(outcome.note ?? '')}</p>`
       + extraTable
       + sqlHtml
-      + `<p class="nd-report-lead">${escapeHtml(tableLabel)}</p>`
+      + `<p class="nd-report-lead">${escapeHtml(outcome.tableLabel ?? tableLabel)}</p>`
       + displayTable(outcome);
 
     redraw();
@@ -413,7 +458,9 @@ export function mountOmopWorkspace({
       onPreviewLoaded?.(preview);
       writeControlValues(schema, requested ?? {});
       show('data');
-      log.log(`Loaded ${preview.tableNames.length} OMOP table(s), ${preview.totalRows} total rows (${preview.cdmVersion}).`);
+      const summaryText = preview.captionSummary
+        ?? `${preview.tableNames.length} table(s)${preview.jsonArtifacts?.length ? `, ${preview.jsonArtifacts.length} artifact(s)` : ''}, ${preview.totalRows} total rows (${preview.showCdmVersion === false ? (preview.inputFormat ?? 'tabular') : preview.cdmVersion})`;
+      log.log(`Loaded ${summaryText}.`);
       progress.reset('Ready');
       return readControlValues(schema);
     });
@@ -474,8 +521,9 @@ export function mountOmopWorkspace({
       const summaryFile = new File([JSON.stringify(provenance, null, 2)], `${stem}_summary.json`, { type: 'application/json' });
 
       const disableHandoff = result.transferCsv === null;
+      const resolvedTableLabel = result.tableLabel ?? tableLabel;
       const entries = {
-        table: { description: `${tableLabel} (CSV)`, file: tableFile, handoffFile: !disableHandoff && result.count ? handoffFile : null },
+        table: { description: `${resolvedTableLabel} (CSV)`, file: tableFile, handoffFile: !disableHandoff && result.count ? handoffFile : null },
         summary: { description: 'Summary (JSON)', file: summaryFile, ...(disableHandoff ? { handoffFile: null } : {}) },
       };
       if (extraArtifacts) {
@@ -549,9 +597,8 @@ export function mountOmopWorkspace({
   byId('taskSection')?.addEventListener('input', () => {
     if (!source) return;
     runner.supersedeActive();
-    if (outcome) clearOutput();
     runButton.disabled = false;
-    progress.reset('Ready');
+    progress.reset(outcome ? 'Parameters changed — click Run to update' : 'Ready');
   });
 
   runButton.onclick = () => {

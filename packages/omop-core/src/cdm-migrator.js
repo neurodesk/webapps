@@ -186,7 +186,25 @@ const V55_NEW_TABLES = {
   ],
 };
 
-const DEPRECATED_IN_54 = new Set(['attribute_definition']);
+const DEPRECATED_IN_54 = new Set(['attribute_definition', 'cohort_attribute']);
+const NON_PATIENT_CDM_TABLES = new Set([
+  'cdm_source',
+  'metadata',
+  'concept',
+  'vocabulary',
+  'domain',
+  'concept_class',
+  'concept_relationship',
+  'relationship',
+  'concept_synonym',
+  'concept_ancestor',
+  'source_to_concept_map',
+  'drug_strength',
+  'pack_content',
+  'concept_metadata',
+  'concept_relationship_metadata',
+  'attribute_definition',
+]);
 const MAX_ZIP_ROWS_PER_TABLE = 500_000;
 
 function stripControlChars(text, replacement) {
@@ -574,13 +592,19 @@ export function runCdmMigrator(bundle, params = {}) {
   let compliantChecks = 0;
   let exportedRows = 0;
   let anyRowCountSuppressed = false;
+  let hasPatientTable = false;
   const truncatedTables = [];
 
   for (const name of tableNames) {
     const tbl = tables[name];
     const headers = tbl.columns ?? tbl.headers ?? [];
     const rows = tbl.rows ?? [];
-    if (isSuppressedCount(rows.length, minCellCount)) anyRowCountSuppressed = true;
+    const isMetadataOrVocab = NON_PATIENT_CDM_TABLES.has(name);
+    if (!isMetadataOrVocab) {
+      hasPatientTable = true;
+      if (isSuppressedCount(rows.length, minCellCount)) anyRowCountSuppressed = true;
+    }
+    const rowCountDisplay = isMetadataOrVocab ? String(rows.length) : suppressRowCount(rows.length, minCellCount);
     if (tbl.truncated || rows.length > MAX_ZIP_ROWS_PER_TABLE) {
       truncatedTables.push(name);
     }
@@ -625,7 +649,7 @@ export function runCdmMigrator(bundle, params = {}) {
         act.action,
         act.sourceCol,
         act.targetCol,
-        suppressRowCount(rows.length, minCellCount),
+        rowCountDisplay,
         act.status,
         act.note,
       ]);
@@ -637,7 +661,7 @@ export function runCdmMigrator(bundle, params = {}) {
         'ROW_LIMIT_WARNING',
         '*',
         '*',
-        suppressRowCount(rows.length, minCellCount),
+        rowCountDisplay,
         'WARNING',
         `Table exceeded browser memory row cap (${MAX_ZIP_ROWS_PER_TABLE.toLocaleString('en-US')}); run generated SQL against your database instead of relying on the browser ZIP.`,
       ]);
@@ -651,7 +675,7 @@ export function runCdmMigrator(bundle, params = {}) {
         'NO_CHANGE',
         '—',
         '—',
-        suppressRowCount(rows.length, minCellCount),
+        rowCountDisplay,
         'OK',
         `Schema unchanged for target CDM v${targetVersion} (${headers.length} columns)`,
       ]);
@@ -773,7 +797,9 @@ export function runCdmMigrator(bundle, params = {}) {
       addedColCount,
       droppedColCount,
       compliantChecks,
-      exportedRows: anyRowCountSuppressed ? '[suppressed]' : suppressSmallCell(exportedRows, minCellCount),
+      exportedRows: anyRowCountSuppressed
+        ? '[suppressed]'
+        : (hasPatientTable ? suppressSmallCell(exportedRows, minCellCount) : String(exportedRows)),
       zipTruncated,
       truncatedTables,
       minCellCount,
@@ -786,6 +812,6 @@ export function runCdmMigrator(bundle, params = {}) {
           items: chartItems,
         }
       : null,
-    note: `Audited ${tableNames.length} OMOP table(s) for migration to CDM v${targetVersion}: ${renamedCount} column rename(s), ${addedColCount} column addition(s), ${droppedColCount} drop(s), across ${tablesModified} modified table(s). Small-cell suppression (<${minCellCount}) applies to the aggregate audit table only; the optional migrated ZIP writes normalized CSV tables (trimmed strings, empty cells for NA/NULL tokens, canonical integer concept IDs) whereas the generated SQL modifies native database tables in place.${zipTruncated ? ` WARNING: ${truncatedTables.length} table(s) (${truncatedTables.join(', ')}) hit the ${MAX_ZIP_ROWS_PER_TABLE.toLocaleString('en-US')}-row browser cap — run the generated SQL against your database for full-table migration.` : ''}`,
+    note: `Audited ${tableNames.length} OMOP table(s) for migration to CDM v${targetVersion}: ${renamedCount} column rename(s), ${addedColCount} column addition(s), ${droppedColCount} drop(s), across ${tablesModified} modified table(s).${minCellCount > 0 ? ` Small-cell suppression (<${minCellCount}) applies to patient-table counts in the aggregate audit table only; the` : ' The'} optional migrated ZIP writes normalized CSV tables (trimmed strings, empty cells for NA/NULL tokens, canonical integer concept IDs) whereas the generated SQL modifies native database tables in place.${zipTruncated ? ` WARNING: ${truncatedTables.length} table(s) (${truncatedTables.join(', ')}) hit the ${MAX_ZIP_ROWS_PER_TABLE.toLocaleString('en-US')}-row browser cap — run the generated SQL against your database for full-table migration.` : ''}`,
   };
 }

@@ -1,6 +1,7 @@
 import { buildConceptLookup, tableAccessor } from './loader.js';
 import {
   daysBetween,
+  formatPValue,
   isSuppressedCount,
   parseIsoDate,
   toCsv,
@@ -543,7 +544,7 @@ export function runMetaCalibration(bundle, params = {}) {
     calibrationScope = 'pooled-level';
   }
 
-  const fmtP = p => (p < 0.0001 ? '<0.0001' : Number(p.toFixed(4)));
+  const fmtP = p => formatPValue(p);
   const fmtRow = (role, label, outcome, est, extra = '') => [
     role,
     label,

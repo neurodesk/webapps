@@ -556,21 +556,35 @@ export function runOncologyEpisodes(bundle, params = {}) {
   }
   // Enforce per-line complementary protection so an algorithm-aware attacker combining
   // suppressPartition selection order with cross-line inequalities (2L <= 1L) cannot pin
-  // a lone suppressed row inside any line bucket.
+  // a lone suppressed row or insufficient slack inside any line bucket.
   const lineForced = new Set(epPart.supIdx);
+  const lineNeedsSuppression = new Set();
   if (minCellCount > 0 && lineForced.size > 0) {
     const byLine = new Map();
     topGroups.forEach((g, idx) => {
       if (!byLine.has(g.lineLabel)) byLine.set(g.lineLabel, []);
       byLine.get(g.lineLabel).push(idx);
     });
-    for (const idxs of byLine.values()) {
+    for (const [line, idxs] of byLine.entries()) {
       const hiddenInLine = idxs.filter(idx => lineForced.has(idx));
-      if (hiddenInLine.length === 1 && idxs.length >= 2) {
+      if (hiddenInLine.length === 0) continue;
+      let hiddenSum = hiddenInLine.reduce((s, idx) => s + partCounts[idx], 0);
+      const lineUnsafe = () => (
+        hiddenInLine.length < 2
+        || hiddenSum < minCellCount + hiddenInLine.length - 1
+        || isSuppressedCount(hiddenSum, minCellCount)
+      );
+      while (lineUnsafe()) {
         const companion = idxs
-          .filter(idx => !lineForced.has(idx))
+          .filter(idx => !lineForced.has(idx) && partCounts[idx] > 0)
           .sort((a, b) => partCounts[a] - partCounts[b] || a - b)[0];
-        if (companion !== undefined) lineForced.add(companion);
+        if (companion === undefined) break;
+        lineForced.add(companion);
+        hiddenInLine.push(companion);
+        hiddenSum += partCounts[companion];
+      }
+      if (lineUnsafe() || hiddenInLine.length === idxs.length) {
+        lineNeedsSuppression.add(line);
       }
     }
     if (lineForced.size > epPart.supIdx.size) {
@@ -579,15 +593,20 @@ export function runOncologyEpisodes(bundle, params = {}) {
     }
   }
   const supIdx = epPart.supIdx;
+  const allRowsSuppressed = supIdx.size > 0 && supIdx.size === partCounts.length;
+  const firstLineUnsafe = lineNeedsSuppression.has('1L');
 
-  // Also protect per-line partition so line subtotals cannot reveal a hidden regimen within a line
+  // Protect per-line partition (masking lines whose regimens were fully hidden or lacked complementary slack)
   const lineLabels = ['1L', '2L', '3L+'].filter(l => (lineCounts.get(l) ?? 0) > 0);
-  const linePart = suppressPartition(lineLabels.map(l => lineCounts.get(l) ?? 0), minCellCount);
+  const forcedLineIdx = new Set();
+  lineLabels.forEach((l, idx) => {
+    if (lineNeedsSuppression.has(l)) forcedLineIdx.add(idx);
+  });
+  const linePart = suppressPartition(lineLabels.map(l => lineCounts.get(l) ?? 0), minCellCount, forcedLineIdx);
   const anyLineHidden = linePart.supIdx.size > 0 || linePart.suppressTotal;
 
-  // Mask total episodes and share percentages whenever ANY regimen row is suppressed so the
-  // cross-line inequality (2L <= 1L) combined with total or share_pct cannot pin a hidden cell.
-  const hideEpisodeTotals = supIdx.size > 0 || epPart.suppressTotal;
+  // Mask grand totals only when the total is small, every table row was suppressed, or complementary suppression failed.
+  const hideEpisodeTotals = epPart.suppressTotal || allRowsSuppressed || isSuppressedCount(episodes.length, minCellCount);
 
   const headers = ['line', 'regimen', 'episodes', 'unique_patients', 'share_pct', 'median_duration_days', 'median_cycles', 'median_ttnt_days'];
   const rows = topGroups.map((g, idx) => {
@@ -658,19 +677,40 @@ export function runOncologyEpisodes(bundle, params = {}) {
     }, { level: 6 });
   }
 
-  const comboSup = supIdx.size > 0
+  let supComboCount = 0;
+  let supComboSum = 0;
+  let supMonoCount = 0;
+  let supMonoSum = 0;
+  for (const idx of supIdx) {
+    const g = topGroups[idx];
+    if (!g) continue;
+    if (g.regimenLabel.includes(' + ')) {
+      supComboCount += 1;
+      supComboSum += g.episodes;
+    } else {
+      supMonoCount += 1;
+      supMonoSum += g.episodes;
+    }
+  }
+  const comboResidualLeak = tailEpisodes === 0 && minCellCount > 0 && (
+    supComboCount === 1
+    || isSuppressedCount(supComboSum, minCellCount)
+    || supMonoCount === 1
+    || isSuppressedCount(supMonoSum, minCellCount)
+  );
+  const comboSup = hideEpisodeTotals
+    || comboResidualLeak
     || isSuppressedCount(comboEpisodes, minCellCount)
     || isSuppressedCount(episodes.length - comboEpisodes, minCellCount);
   const displayTotalEpisodes = hideEpisodeTotals ? '[suppressed]' : suppressSmallCell(episodes.length, minCellCount);
-  // Hide patient total whenever ANY regimen row is suppressed so line-1 visible counts cannot
-  // be subtracted from Patients with Regimens to recover a hidden 1L small cell.
-  const displayPersons = (supIdx.size > 0 || epPart.suppressTotal || personPart.suppressTotal)
+  const displayPersons = (hideEpisodeTotals || firstLineUnsafe || personPart.suppressTotal)
     ? '[suppressed]'
     : suppressSmallCell(uniquePersons.size, minCellCount);
-  const lineSummary = anyLineHidden || supIdx.size > 0
+  const lineSummary = anyLineHidden || hideEpisodeTotals
     ? '[suppressed]'
     : lineLabels.map(l => `${l}: ${lineCounts.get(l)}`).join(' · ');
   const displayNonRegimen = nonRegimenEpisodes > 0 ? suppressSmallCell(nonRegimenEpisodes, minCellCount) : '0';
+  const displayEpisodeEvents = hideEpisodeTotals ? '[suppressed]' : suppressSmallCell(episodeEvents.length, minCellCount);
 
   const chartItems = topGroups
     .map((g, idx) => ({ g, idx }))
@@ -684,7 +724,7 @@ export function runOncologyEpisodes(bundle, params = {}) {
     'Line Distribution': lineSummary,
     'Combination Regimens': comboSup ? '[suppressed]' : `${comboEpisodes} (${formatSuppressedPercent(comboEpisodes, episodes.length, minCellCount, 1)})`,
     'Distinct Regimens': allGroups.length,
-    'Episode Events Linked': epPart.suppressTotal || supIdx.size > 0 ? '[suppressed]' : suppressSmallCell(episodeEvents.length, minCellCount),
+    'Episode Events Linked': displayEpisodeEvents,
   };
   if (sourceMode === 'existing_episode_table' && nonRegimenEpisodes > 0) {
     stats['Disease / Other Episodes'] = displayNonRegimen;
@@ -711,7 +751,7 @@ export function runOncologyEpisodes(bundle, params = {}) {
       nonRegimenEpisodes: displayNonRegimen,
       distinctRegimens: allGroups.length,
       comboEpisodes: comboSup ? '[suppressed]' : String(comboEpisodes),
-      episodeEventCount: epPart.suppressTotal || supIdx.size > 0 ? '[suppressed]' : suppressSmallCell(episodeEvents.length, minCellCount),
+      episodeEventCount: displayEpisodeEvents,
       regimenWindowDays,
       gapWindowDays,
       minCellCount,
@@ -724,6 +764,6 @@ export function runOncologyEpisodes(bundle, params = {}) {
           items: chartItems,
         }
       : null,
-    note: `${auditNote}: ${displayTotalEpisodes} regimen episode(s) across ${displayPersons} patient(s). Complementary small-cell suppression (<${minCellCount}) applies to the aggregate regimen report${sourceMode === 'derived' ? '; exported OMOP v5.4 episode.csv / episode_event.csv tables are row-level (episode_object_concept_id = 0 for multi-drug combos without HemOnc concepts) and can be handed off locally.' : '.'}`,
+    note: `${auditNote}: ${displayTotalEpisodes} regimen episode(s) across ${displayPersons} patient(s).${minCellCount > 0 ? ` Complementary small-cell suppression (<${minCellCount}) applies to the aggregate regimen report` : ' Aggregate regimen report is unsuppressed'}${sourceMode === 'derived' ? '; exported OMOP v5.4 episode.csv / episode_event.csv tables are row-level (episode_object_concept_id = 0 for multi-drug combos without HemOnc concepts) and can be handed off locally.' : '.'}`,
   };
 }

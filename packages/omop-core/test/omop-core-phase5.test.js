@@ -212,7 +212,7 @@ test('oncology episode engine derives combination regimens, cycles, line numbers
   assert.equal(onc.rows[0][2], '8');
   assert.equal(onc.rows[1][1], '[suppressed regimen]', 'Complementary suppression must absorb companion regimen and mask label');
   assert.equal(onc.rows[2][1], '[suppressed regimen]');
-  assert.equal(onc.stats['Line Distribution'], '[suppressed]');
+  assert.equal(onc.stats['Line Distribution'], '1L: 16', 'Complementary suppression across 2 hidden 1L regimens preserves safe line total');
   assert.ok(onc.episodeCsv.startsWith('episode_id,person_id,episode_concept_id,'));
   assert.ok(onc.episodeEventCsv.startsWith('episode_id,event_id,episode_event_field_concept_id'));
   assert.ok(onc.episodeZipBytes instanceof Uint8Array);

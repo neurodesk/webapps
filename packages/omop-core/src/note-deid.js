@@ -180,16 +180,33 @@ const PHI_TEXT_RULES = [
         return `${prefix}[REDACTED_NAME]`;
       });
       // 3. Common given name + optional middle initial + capitalized surname (e.g., "John Smith is...", "Jane Q. Doe")
-      // Excludes clinical eponyms and phrases (e.g. "Austin Flint murmur", "Charles Bonnet syndrome", "Frank Blood", "Rose Bengal stain", "Jack Knife position")
+      // Excludes clinical eponyms and phrases (e.g. "Austin Flint murmur", "Charles Bonnet syndrome", "Frank Blood", "Rose Bengal stain", "Jack Knife position").
+      // Scans with explicit lastIndex advance to the second token on non-redacted pairs so capitalized prefixes
+      // like "Patient John Smith" or "Today Mary Jones" never consume and skip the actual person name.
       const givenSurnameRe = /\b([A-Z][a-z]{1,18})(?:\s+([A-Z]\.))?\s+([A-Z][A-Za-z'-]{1,22})(?=\s|$|[,;.)\]!?:])/g;
-      out = out.replace(givenSurnameRe, (full, first, _mid, last, offset, fullStr) => {
-        if (!COMMON_GIVEN_NAMES.has(first.toLowerCase())) return full;
-        if (NON_SURNAME_WORDS.has(last.toLowerCase())) return full;
-        const after = fullStr.slice(offset + full.length, offset + full.length + 32);
-        if (CLINICAL_EPONYM_FOLLOWERS.test(after)) return full;
-        count += 1;
-        return '[REDACTED_NAME]';
-      });
+      const chunks = [];
+      let cursor = 0;
+      let m;
+      while ((m = givenSurnameRe.exec(out)) !== null) {
+        const [full, first, _mid, last] = m;
+        const offset = m.index;
+        const after = out.slice(offset + full.length, offset + full.length + 32);
+        const shouldRedact = COMMON_GIVEN_NAMES.has(first.toLowerCase())
+          && !NON_SURNAME_WORDS.has(last.toLowerCase())
+          && !CLINICAL_EPONYM_FOLLOWERS.test(after);
+        if (shouldRedact) {
+          chunks.push(out.slice(cursor, offset), '[REDACTED_NAME]');
+          cursor = offset + full.length;
+          count += 1;
+        } else {
+          // Resume immediately after the first word so overlapping pairs starting at the second word are evaluated.
+          givenSurnameRe.lastIndex = offset + first.length;
+        }
+      }
+      if (chunks.length) {
+        chunks.push(out.slice(cursor));
+        out = chunks.join('');
+      }
       return { text: out, matches: count };
     },
   },

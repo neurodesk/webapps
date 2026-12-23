@@ -293,6 +293,22 @@ function parseCustomOverrides(rawJson) {
   }
 }
 
+const NON_PATIENT_LOOKUP_RE = /^(?:payers?|organizations?|hospitals?|clinics?|care_sites?|care_site|providers?|clinicians?|physicians?|practitioners?|provider|locations?|addresses?|location|cdm_source|metadata|vocabulary|domain|concept|concept_class|concept_relationship|relationship|concept_synonym|concept_ancestor|source_to_concept_map|drug_strength|pack_content|concept_metadata|concept_relationship_metadata|d_items|d_labitems|d_icd_diagnoses|d_icd_procedures|d_hcpcs)$/i;
+
+function isPatientLevelTable(src) {
+  const name = String(src.sourceTable ?? '').trim().toLowerCase();
+  const hasPatientKey = (src.cols ?? []).some(c => /^(?:patient|patient_id|subject_id|person_id)$/i.test(c.name));
+  if (hasPatientKey) return true;
+  if (/^(?:patients?|person|demographics?|subjects?)$/i.test(name)) return true;
+  if (NON_PATIENT_LOOKUP_RE.test(name)) return false;
+  const spec = OMOP_TABLES[name];
+  if (spec && spec.hasPersonId === false) return false;
+  const inferred = inferTargetTable(name);
+  const targetSpec = OMOP_TABLES[inferred.target];
+  if (targetSpec && targetSpec.hasPersonId === false) return false;
+  return true;
+}
+
 function isSourceScanProfile(tables) {
   const names = Object.keys(tables);
   if (names.length !== 1) return null;
@@ -325,31 +341,57 @@ export function runEtlDesigner(bundle, params = {}) {
   const scanProfile = isSourceScanProfile(tables);
   const mode = scanProfile ? 'source-scan-profile' : 'raw-source-tables';
 
-  // Extract normalized schema entries: { sourceTable, rowCount, cols: [{ name, type, nonNullCount }] }
+  // Extract normalized schema entries: { sourceTable, rowCount, rowCountSuppressed, cols: [{ name, type, nonNullCount, nonNullPct }] }
   const sourceTables = [];
   if (scanProfile) {
     const hdr = scanProfile.columns.map(c => c.toLowerCase());
     const idxTbl = hdr.indexOf('table_name');
     const idxCol = hdr.indexOf('column_name');
     const idxType = hdr.indexOf('inferred_type');
-    const idxPct = hdr.indexOf('non_null_pct');
-    const idxRows = hdr.indexOf('rows');
+    const idxNonNullPct = hdr.indexOf('non_null_pct');
+    const idxMissingPct = hdr.indexOf('missing_pct');
+    const idxRows = hdr.indexOf('rows') >= 0 ? hdr.indexOf('rows') : hdr.indexOf('rows_total');
     const grouped = new Map();
     for (const row of scanProfile.rows ?? []) {
       const tName = String(row[idxTbl] ?? '').trim().toLowerCase();
       const cName = String(row[idxCol] ?? '').trim().toLowerCase();
       if (!tName || !cName) continue;
-      if (!grouped.has(tName)) grouped.set(tName, { sourceTable: tName, rowCount: null, cols: [] });
+      if (!grouped.has(tName)) grouped.set(tName, { sourceTable: tName, rowCount: null, rowCountSuppressed: false, cols: [] });
       const entry = grouped.get(tName);
-      if (idxRows >= 0 && Number.isFinite(Number(row[idxRows]))) {
-        entry.rowCount = Number(row[idxRows]);
+      if (idxRows >= 0) {
+        const rawRows = row[idxRows] === null || row[idxRows] === undefined ? '' : String(row[idxRows]).trim().replace(/^'/, '');
+        if (rawRows !== '' && rawRows !== '—') {
+          if (rawRows.startsWith('<') || rawRows === '[suppressed]') {
+            entry.rowCountSuppressed = true;
+          } else {
+            const parsedRows = Number(rawRows);
+            if (Number.isFinite(parsedRows)) entry.rowCount = parsedRows;
+          }
+        }
       }
-      const rawPct = idxPct >= 0 ? String(row[idxPct] ?? '') : '';
-      const parsedPct = Number(rawPct.replace('%', ''));
+      let nonNullPct = null;
+      if (idxNonNullPct >= 0) {
+        const raw = row[idxNonNullPct] === null || row[idxNonNullPct] === undefined
+          ? ''
+          : String(row[idxNonNullPct]).trim().replace(/^'/, '').replace('%', '');
+        if (raw !== '' && raw !== '—' && raw !== '[suppressed]') {
+          const val = Number(raw);
+          if (Number.isFinite(val)) nonNullPct = Math.max(0, Math.min(100, val));
+        }
+      }
+      if (nonNullPct === null && idxMissingPct >= 0) {
+        const raw = row[idxMissingPct] === null || row[idxMissingPct] === undefined
+          ? ''
+          : String(row[idxMissingPct]).trim().replace(/^'/, '').replace('%', '');
+        if (raw !== '' && raw !== '—' && raw !== '[suppressed]') {
+          const val = Number(raw);
+          if (Number.isFinite(val)) nonNullPct = Math.max(0, Math.min(100, 100 - val));
+        }
+      }
       entry.cols.push({
         name: cName,
         type: String(row[idxType] ?? 'varchar'),
-        nonNullPct: Number.isFinite(parsedPct) ? parsedPct : null,
+        nonNullPct,
         nonNullCount: null,
       });
     }
@@ -377,13 +419,17 @@ export function runEtlDesigner(bundle, params = {}) {
           nonNullPct: rows.length > 0 ? (nonNullCount / rows.length) * 100 : 0,
         };
       });
-      sourceTables.push({ sourceTable: tName, rowCount: rows.length, cols });
+      sourceTables.push({ sourceTable: tName, rowCount: rows.length, rowCountSuppressed: false, cols });
     }
   }
 
-  // Complementary suppression check on table row counts
+  // Complementary suppression check on patient-level table row counts (exempt non-patient reference/lookup tables)
   const rawRowCounts = sourceTables.map(t => t.rowCount).filter(n => n !== null);
-  const anyTableRowSuppressed = rawRowCounts.some(n => isSuppressedCount(n, minCellCount));
+  const patientTables = sourceTables.filter(isPatientLevelTable);
+  const hasPatientRowCounts = patientTables.some(t => t.rowCount !== null || t.rowCountSuppressed);
+  const anyTableRowSuppressed = patientTables.some(
+    t => t.rowCountSuppressed || (t.rowCount !== null && isSuppressedCount(t.rowCount, minCellCount)),
+  );
   const totalSourceRows = rawRowCounts.reduce((acc, n) => acc + n, 0);
 
   const mappingRows = [];
@@ -395,7 +441,8 @@ export function runEtlDesigner(bundle, params = {}) {
 
   for (const src of sourceTables) {
     const inferredTbl = inferTargetTable(src.sourceTable);
-    const rowCountSup = src.rowCount !== null && isSuppressedCount(src.rowCount, minCellCount);
+    const isPatientTbl = isPatientLevelTable(src);
+    const rowCountSup = isPatientTbl && (src.rowCountSuppressed || (src.rowCount !== null && isSuppressedCount(src.rowCount, minCellCount)));
 
     for (const col of src.cols) {
       totalColumns += 1;
@@ -441,14 +488,17 @@ export function runEtlDesigner(bundle, params = {}) {
 
       if (mapped.cdmNote && mapped.cdmNote.includes('v5.5')) v55SpecificCols += 1;
 
-      // Privacy-safe completeness %: suppress if row count, nonNullCount, or nullCount is small!
+      // Privacy-safe completeness %: suppress if patient-table row count, nonNullCount, or nullCount is small
       let completenessDisplay = '—';
       if (src.rowCount !== null && col.nonNullCount !== null) {
         const nullCount = src.rowCount - col.nonNullCount;
         if (
-          rowCountSup
-          || isSuppressedCount(col.nonNullCount, minCellCount)
-          || isSuppressedCount(nullCount, minCellCount)
+          isPatientTbl
+          && (
+            rowCountSup
+            || isSuppressedCount(col.nonNullCount, minCellCount)
+            || isSuppressedCount(nullCount, minCellCount)
+          )
         ) {
           completenessDisplay = '[suppressed]';
         } else if (src.rowCount > 0) {
@@ -629,6 +679,12 @@ export function runEtlDesigner(bundle, params = {}) {
 
   const mappedPct = totalColumns > 0 ? `${((mappedColumns / totalColumns) * 100).toFixed(1)}%` : '0.0%';
 
+  const displayTotalSourceRows = anyTableRowSuppressed
+    ? '[suppressed]'
+    : (rawRowCounts.length
+      ? (hasPatientRowCounts ? suppressSmallCell(totalSourceRows, minCellCount) : String(totalSourceRows))
+      : 'Profile-only');
+
   return {
     headers,
     rows: mappingRows.slice(0, 500),
@@ -643,9 +699,7 @@ export function runEtlDesigner(bundle, params = {}) {
       'OMOP Target Tables': targetCoverage.size,
       'Mapped Columns': `${mappedColumns} / ${totalColumns} (${mappedPct})`,
       'PHI Columns Excluded': phiDroppedColumns,
-      'Total Source Rows': anyTableRowSuppressed
-        ? '[suppressed]'
-        : (rawRowCounts.length ? suppressSmallCell(totalSourceRows, minCellCount) : 'Profile-only'),
+      'Total Source Rows': displayTotalSourceRows,
     },
     details: {
       targetCdmVersion: `v${targetCdmVersion}`,
@@ -657,9 +711,7 @@ export function runEtlDesigner(bundle, params = {}) {
       unmappedColumns: totalColumns - mappedColumns - phiDroppedColumns,
       phiDroppedColumns,
       v55SpecificCols,
-      totalSourceRows: anyTableRowSuppressed
-        ? '[suppressed]'
-        : (rawRowCounts.length ? suppressSmallCell(totalSourceRows, minCellCount) : null),
+      totalSourceRows: rawRowCounts.length || anyTableRowSuppressed ? displayTotalSourceRows : null,
       targetAudit,
       minCellCount,
       warning: overrideWarning,

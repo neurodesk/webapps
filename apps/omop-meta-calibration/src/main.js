@@ -24,6 +24,12 @@ mountOmopWorkspace({
   toolbar: createViewerToolbar(omopToolbar(true)),
   log: createConsole({ id: 'technicalLog', resizable: true }),
   info: createInfoDialog(),
+  onPreviewLoaded: preview => {
+    const localSection = document.getElementById('localCdmSection');
+    if (localSection) {
+      localSection.open = Array.isArray(preview.tableNames) && preview.tableNames.includes('person');
+    }
+  },
   extraArtifacts: ({ result, stem }) => (
     result.negativeControlsCsv
       ? {

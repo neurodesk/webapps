@@ -717,9 +717,9 @@ export function runDisclosureAudit(bundle, params = {}) {
     const origPid = pIdx >= 0 ? String(r[pIdx] ?? i + 1) : String(i + 1);
     const newId = newIdForRow[i];
     const shift = pickShift(maxDateShiftDays, randomSeed, i);
-    personShiftMap.set(origPid, { newId, shift });
 
     let yob = yIdx >= 0 && r[yIdx] !== null ? Number(r[yIdx]) : '';
+    let minObsMs = null;
     if (typeof yob === 'number' && Number.isFinite(yob)) {
       if (refYear - yob > 89) {
         yob = refYear - 90;
@@ -727,7 +727,9 @@ export function runDisclosureAudit(bundle, params = {}) {
         // Match the k-anonymity birth-decade equivalence class without pushing <=89 into >89
         yob = Math.max(refYear - 89, Math.floor(yob / 10) * 10);
       }
+      minObsMs = Date.UTC(yob, 0, 1);
     }
+    personShiftMap.set(origPid, { newId, shift, minObsMs });
     deidPersonRows.push([
       newId,
       gIdx >= 0 ? (r[gIdx] ?? 0) : 0,
@@ -755,10 +757,21 @@ export function runDisclosureAudit(bundle, params = {}) {
       const sMs = parseIsoDate(r[opS]);
       const eMs = parseIsoDate(r[opE]);
       const shiftMs = mapEntry.shift * DAY_MS;
+      let shiftedStart = sMs !== null ? sMs + shiftMs : null;
+      let shiftedEnd = eMs !== null ? eMs + shiftMs : null;
+      // Never emit observation dates preceding the de-identified/top-coded year_of_birth
+      // (prevents age > 89 top-code leakage and pre-birth observation periods).
+      if (mapEntry.minObsMs !== null) {
+        if (shiftedStart !== null && shiftedStart < mapEntry.minObsMs) shiftedStart = mapEntry.minObsMs;
+        if (shiftedEnd !== null && shiftedEnd < mapEntry.minObsMs) shiftedEnd = mapEntry.minObsMs;
+      }
+      if (shiftedStart !== null && shiftedEnd !== null && shiftedEnd < shiftedStart) {
+        shiftedEnd = shiftedStart;
+      }
       obsRows.push([
         mapEntry.newId,
-        sMs !== null ? formatIsoDate(sMs + shiftMs) : '',
-        eMs !== null ? formatIsoDate(eMs + shiftMs) : '',
+        shiftedStart !== null ? formatIsoDate(shiftedStart) : '',
+        shiftedEnd !== null ? formatIsoDate(shiftedEnd) : '',
         opT >= 0 ? (r[opT] ?? 0) : 0,
       ]);
     }

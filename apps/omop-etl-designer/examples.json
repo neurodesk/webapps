@@ -25,7 +25,7 @@
   {
     "id": "mimic-iv-demo-raw-ehr-etl",
     "label": "MIMIC-IV Demo v2.2 · Raw EHR source tables (ODbL-1.0)",
-    "description": "Real de-identified raw source EHR tables from PhysioNet MIMIC-IV Clinical Database Demo v2.2 (patients, admissions, diagnoses_icd, prescriptions, labevents, icustays; ODbL-1.0) paired with the MIMIC-IV Demo OMOP worked answer.",
+    "description": "Real de-identified raw source EHR tables from PhysioNet MIMIC-IV Clinical Database Demo v2.2 (patients, admissions, diagnoses_icd, prescriptions, d_labitems, icustays; ODbL-1.0) paired with the MIMIC-IV Demo OMOP worked answer.",
     "expectedResult": "Maps raw MIMIC-IV EHR tables into OMOP CDM v5.5 target schemas and generates starter dbt SQL models and dqdbt checks.",
     "license": "ODbL-1.0",
     "automation": {

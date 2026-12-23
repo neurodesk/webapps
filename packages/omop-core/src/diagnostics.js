@@ -103,22 +103,31 @@ function summarizeImportedDiagnostics(tables, minCellCount) {
   const ovlAcc = tableAccessor(tables.cohort_overlap);
   const rows = [];
   const headers = ['section', 'cohort_id', 'stratum', 'subjects_or_cases', 'person_years', 'rate_per_1000_py'];
+  const cntPlotItems = [];
+  const irPlotItems = [];
+  const ovlPlotItems = [];
 
   if (cntAcc) {
     const cId = cntAcc.index('cohort_id');
+    const cName = cntAcc.index('cohort_name');
     const cSub = cntAcc.index('cohort_subjects');
     const cEnt = cntAcc.index('cohort_entries');
     for (const r of cntAcc.rows) {
       const subs = cSub >= 0 ? Number(r[cSub]) : 0;
       const ents = cEnt >= 0 ? Number(r[cEnt]) : subs;
+      const cidVal = cId >= 0 ? (r[cId] ?? '—') : '—';
+      const cnameVal = cName >= 0 && r[cName] ? String(r[cName]).trim() : '';
       rows.push([
         'cohort_count',
-        cId >= 0 ? (r[cId] ?? '—') : '—',
+        cidVal,
         `Entries: ${formatImportedCount(ents, minCellCount)}`,
         formatImportedCount(subs, minCellCount),
         '—',
         '—',
       ]);
+      if (!isImportedSuppressed(subs, minCellCount) && Number.isFinite(subs) && subs > 0) {
+        cntPlotItems.push({ label: cnameVal || `Cohort ${cidVal}`, value: subs });
+      }
     }
   }
   if (irAcc) {
@@ -128,18 +137,26 @@ function summarizeImportedDiagnostics(tables, minCellCount) {
     const cases = irAcc.index('cohort_count');
     const py = irAcc.index('person_years');
     const ir = irAcc.index('incidence_rate');
+    const distinctIrCohorts = new Set(irAcc.rows.map(r => (cId >= 0 ? String(r[cId] ?? '') : '')));
+    const multiCohortIr = distinctIrCohorts.size > 1;
     for (const r of irAcc.rows) {
       const nCases = cases >= 0 ? Number(r[cases]) : 0;
       const nPy = py >= 0 ? Number(r[py]) : 0;
+      const nIr = ir >= 0 && r[ir] !== null && r[ir] !== '' ? Number(r[ir]) : NaN;
       const rateSuppressed = isImportedSuppressed(nCases, minCellCount);
+      const cidVal = cId >= 0 ? (r[cId] ?? '—') : '—';
+      const stratum = `${age >= 0 ? (r[age] ?? 'All ages') : 'All ages'} · ${gen >= 0 ? (r[gen] ?? 'All sex') : 'All sex'}`;
       rows.push([
         'incidence_rate',
-        cId >= 0 ? (r[cId] ?? '—') : '—',
-        `${age >= 0 ? (r[age] ?? 'All ages') : 'All ages'} · ${gen >= 0 ? (r[gen] ?? 'All sex') : 'All sex'}`,
+        cidVal,
+        stratum,
         formatImportedCount(nCases, minCellCount),
         rateSuppressed ? '—' : (Number.isFinite(nPy) ? nPy.toFixed(1) : '—'),
         rateSuppressed ? '—' : (ir >= 0 ? (r[ir] ?? '—') : '—'),
       ]);
+      if (!rateSuppressed && Number.isFinite(nIr) && nIr > 0) {
+        irPlotItems.push({ label: multiCohortIr ? `C${cidVal}: ${stratum}` : stratum, value: nIr });
+      }
     }
   }
   if (ovlAcc) {
@@ -151,15 +168,43 @@ function summarizeImportedDiagnostics(tables, minCellCount) {
       const b = same >= 0 ? Number(r[same]) : 0;
       const e = both >= 0 ? Number(r[both]) : 0;
       const pctSuppressed = isImportedSuppressed(b, minCellCount) || isImportedSuppressed(e, minCellCount);
+      const pairLabel = `${tId >= 0 ? r[tId] : '?'} vs ${cId >= 0 ? r[cId] : '?'}`;
       rows.push([
         'cohort_overlap',
-        `${tId >= 0 ? r[tId] : '?'} vs ${cId >= 0 ? r[cId] : '?'}`,
+        pairLabel,
         `Either: ${formatImportedCount(e, minCellCount)}`,
         formatImportedCount(b, minCellCount),
         '—',
         !pctSuppressed && e > 0 ? formatSuppressedPercent(b, e, minCellCount, 1) : '—',
       ]);
+      if (!pctSuppressed && Number.isFinite(b) && b > 0) {
+        ovlPlotItems.push({ label: pairLabel, value: b });
+      }
     }
+  }
+
+  let plot = null;
+  if (irPlotItems.length > 0) {
+    plot = {
+      kind: 'hbar',
+      title: 'Imported incidence rate per 1,000 person-years (top strata)',
+      xLabel: 'Incidence rate / 1,000 PY',
+      items: irPlotItems.sort((a, b) => b.value - a.value).slice(0, 12),
+    };
+  } else if (cntPlotItems.length > 0) {
+    plot = {
+      kind: 'hbar',
+      title: 'Imported cohort subject counts',
+      xLabel: 'Subjects',
+      items: cntPlotItems.sort((a, b) => b.value - a.value).slice(0, 12),
+    };
+  } else if (ovlPlotItems.length > 0) {
+    plot = {
+      kind: 'hbar',
+      title: 'Imported cohort overlap subjects',
+      xLabel: 'Overlapping subjects',
+      items: ovlPlotItems.sort((a, b) => b.value - a.value).slice(0, 12),
+    };
   }
 
   return {
@@ -168,6 +213,7 @@ function summarizeImportedDiagnostics(tables, minCellCount) {
     count: rows.length,
     csv: toCsv(headers, rows, { spreadsheetSafe: true }),
     transferCsv: toCsv(headers, rows, { spreadsheetSafe: false }),
+    tableLabel: 'Imported CohortDiagnostics summary',
     stats: {
       'Mode': 'Imported CohortDiagnostics',
       'Rows': rows.length,
@@ -176,7 +222,7 @@ function summarizeImportedDiagnostics(tables, minCellCount) {
       'Overlap Rows': ovlAcc ? ovlAcc.rows.length : 0,
     },
     details: { mode: 'imported-cohort-diagnostics', minCellCount },
-    plot: null,
+    plot,
     note: `Summarized ${rows.length} rows from imported OHDSI CohortDiagnostics CSV tables.`,
   };
 }

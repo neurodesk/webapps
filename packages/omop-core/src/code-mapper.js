@@ -474,6 +474,15 @@ export function mapSourceCodes(bundle, params = {}) {
     if (minIdx >= 0) bucketSup[minIdx] = true;
   }
   const statusBuckets = rawBuckets.filter((_, idx) => !bucketSup[idx]);
+  const anyBucketSup = bucketSup.some(Boolean);
+  const exactHitsSup = anyBucketSup
+    || isSuppressedCount(exactCodeMatches, minCellCount)
+    || isSuppressedCount(scored.length - exactCodeMatches, minCellCount)
+    || (suggestedCount > 0 && isSuppressedCount(suggestedCount - exactCodeMatches, minCellCount));
+  const stcmCountDisplay = anyBucketSup ? '[suppressed]' : stcmRows.length;
+  const rareSourcesDisplay = anyBucketSup
+    ? '[suppressed]'
+    : (minCellCount > 0 ? suppressSmallCell(suppressedRareCount, minCellCount) : suppressedRareCount);
 
   return {
     headers,
@@ -487,10 +496,12 @@ export function mapSourceCodes(bundle, params = {}) {
       'Suggested': bucketSup[0] ? `[suppressed]` : String(suggestedCount),
       'Needs Review': bucketSup[1] ? `[suppressed]` : String(reviewCount),
       'Unmapped': bucketSup[2] ? `[suppressed]` : String(unmappedOutCount),
-      'Match Rate': minCellCount > 0
-        ? formatSuppressedPercent(suggestedCount, scored.length, minCellCount)
-        : formatPercent(suggestedCount, scored.length),
-      'Exact Code Hits': suppressSmallCell(exactCodeMatches, minCellCount),
+      'Match Rate': anyBucketSup
+        ? '—'
+        : (minCellCount > 0
+          ? formatSuppressedPercent(suggestedCount, scored.length, minCellCount)
+          : formatPercent(suggestedCount, scored.length)),
+      'Exact Code Hits': exactHitsSup ? '[suppressed]' : suppressSmallCell(exactCodeMatches, minCellCount),
     },
     details: {
       mode: extracted.mode,
@@ -498,8 +509,9 @@ export function mapSourceCodes(bundle, params = {}) {
       suggestedCount: bucketSup[0] ? '[suppressed]' : String(suggestedCount),
       reviewCount: bucketSup[1] ? '[suppressed]' : String(reviewCount),
       unmappedCount: bucketSup[2] ? '[suppressed]' : String(unmappedOutCount),
-      suppressedRareSources: suppressedRareCount,
-      stcmCount: stcmRows.length,
+      exactCodeMatches: exactHitsSup ? '[suppressed]' : suppressSmallCell(exactCodeMatches, minCellCount),
+      suppressedRareSources: rareSourcesDisplay,
+      stcmCount: stcmCountDisplay,
       minScore,
       domainFilter,
       minCellCount,

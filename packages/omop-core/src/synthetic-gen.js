@@ -275,7 +275,7 @@ export function runSyntheticGen(bundle, params = {}) {
     const safeRace = Number.isFinite(race) ? Math.trunc(race) : 0;
     const safeEth = Number.isFinite(eth) ? Math.trunc(eth) : 0;
     persons.set(pid, {
-      yob: Number.isFinite(yob) && yob >= 1850 && yob <= 2150 ? Math.trunc(yob) : null,
+      yob: Number.isFinite(yob) && yob >= 1850 && yob <= 2300 ? Math.trunc(yob) : null,
       gender: safeGender,
       race: safeRace,
       eth: safeEth,
@@ -364,7 +364,10 @@ export function runSyntheticGen(bundle, params = {}) {
     && (minCellCount <= 0 || (refDeathCount >= minCellCount && (refN - refDeathCount) >= minCellCount));
   const deathRate = canSynthesizeDeaths ? refDeathCount / refN : 0;
 
-  // Safe observation start & end date bounds using k-th order statistics (>= minCellCount distinct patients at/beyond each bound)
+  // Safe observation start & end date bounds using k-th order statistics (>= minCellCount distinct patients
+  // at/beyond each bound). Date-shifted datasets (e.g. MIMIC-IV 2110–2201) often have < minCellCount
+  // patients per single calendar year, so also accept safe empirical k-trimmed bounds whenever >= 2*kBound
+  // distinct patients have valid observation periods (guaranteeing disjoint k-sized tails on both ends).
   const safeStartYears = [...obsStartYearCounts.entries()]
     .filter(([, cnt]) => minCellCount <= 0 || cnt >= minCellCount)
     .map(([yr]) => yr)
@@ -372,7 +375,10 @@ export function runSyntheticGen(bundle, params = {}) {
   obsStartDates.sort((a, b) => a - b);
   obsEndDates.sort((a, b) => a - b);
   const kBound = minCellCount > 0 ? minCellCount : 1;
-  const hasSafeObsBounds = safeStartYears.length > 0 && obsStartDates.length >= kBound && obsEndDates.length >= kBound;
+  const hasSafeEmpiricalSpan = obsStartDates.length >= 2 * kBound && obsEndDates.length >= 2 * kBound;
+  const hasSafeObsBounds = (safeStartYears.length > 0 || hasSafeEmpiricalSpan)
+    && obsStartDates.length >= kBound
+    && obsEndDates.length >= kBound;
   const startLowIdx = hasSafeObsBounds ? Math.min(kBound - 1, Math.floor((obsStartDates.length - 1) / 2)) : 0;
   const startHighIdx = hasSafeObsBounds ? Math.max(startLowIdx, obsStartDates.length - kBound) : 0;
   const endHighIdx = hasSafeObsBounds ? Math.max(0, obsEndDates.length - kBound) : 0;
@@ -386,7 +392,7 @@ export function runSyntheticGen(bundle, params = {}) {
     : dateMsFromYear(2024, 12, 31);
   const maxSafeStartMs = hasSafeObsBounds
     ? Math.min(maxSafeEndMs, Math.max(minSafeStartMs, obsStartDates[startHighIdx]))
-    : maxSafeEndMs;
+    : dateMsFromYear(2021, 12, 31);
 
   // Compute person-level age at index (Safe Harbor top-coded at 89)
   const personList = [];
@@ -603,7 +609,9 @@ export function runSyntheticGen(bundle, params = {}) {
   const drugsTable = buildSmoothedQuantileTable(Array.from(featCols[5]), minCellCount);
   const procsTable = buildSmoothedQuantileTable(Array.from(featCols[6]), minCellCount);
   const measTable = buildSmoothedQuantileTable(logMeasVals, minCellCount);
-  const obsStartTable = buildSmoothedQuantileTable(obsStartEpochs.length ? obsStartEpochs : [defaultStartMs], minCellCount);
+  const obsStartTable = hasSafeObsBounds && obsStartEpochs.length
+    ? buildSmoothedQuantileTable(obsStartEpochs, minCellCount)
+    : { knots: [minSafeStartMs, maxSafeStartMs] };
 
   // Safe gender probability (respecting minCellCount on both sexes)
   const femCnt = genderCounts.get(8532) ?? 0;
@@ -684,16 +692,21 @@ export function runSyntheticGen(bundle, params = {}) {
     if (synRace > 0) usedConceptIds.add(synRace);
     if (synEth > 0) usedConceptIds.add(synEth);
 
+    const obsDays = Math.max(1, Math.min(89 * 365, Math.round(Math.expm1(sampleFromQuantileTable(obsDaysTable, u[2])))));
+    const desiredSpanMs = (obsDays - 1) * 86400000;
     const rawStartMs = sampleFromQuantileTable(obsStartTable, rng());
     const jitterDaysMs = Math.round(randNorm() * noiseSigma * 90) * 86400000;
-    const obsStartMs = floorUtcDayMs(Math.max(minSafeStartMs, Math.min(maxSafeStartMs, rawStartMs + jitterDaysMs)));
+    let obsStartMs = floorUtcDayMs(Math.max(minSafeStartMs, Math.min(maxSafeStartMs, rawStartMs + jitterDaysMs)));
+    // Preserve realistic observation durations without exceeding maxSafeEndMs by pulling start earlier within [minSafeStartMs, maxSafeStartMs]
+    if (obsStartMs + desiredSpanMs > maxSafeEndMs) {
+      obsStartMs = floorUtcDayMs(Math.max(minSafeStartMs, Math.min(maxSafeStartMs, maxSafeEndMs - desiredSpanMs)));
+    }
     const obsStartDate = new Date(obsStartMs);
     const obsStartYear = obsStartDate.getUTCFullYear();
     const obsStartMonth = obsStartDate.getUTCMonth() + 1;
     const obsStartDay = obsStartDate.getUTCDate();
 
-    const obsDays = Math.max(1, Math.min(89 * 365, Math.round(Math.expm1(sampleFromQuantileTable(obsDaysTable, u[2])))));
-    const obsEndMs = floorUtcDayMs(Math.max(obsStartMs, Math.min(obsStartMs + (obsDays - 1) * 86400000, maxSafeEndMs)));
+    const obsEndMs = floorUtcDayMs(Math.max(obsStartMs, Math.min(obsStartMs + desiredSpanMs, maxSafeEndMs)));
     const obsEndYear = new Date(obsEndMs).getUTCFullYear();
 
     // Enforce Safe Harbor age <= 89 at EVERY date through obs_end_date (and death_date) plus birth_date <= obs_start_date
@@ -711,20 +724,22 @@ export function runSyntheticGen(bundle, params = {}) {
     }
 
     const stratum = ageStratumKey(effectiveStartAge);
+    const maxDomEvents = Math.max(40, Math.min(250, Math.floor(60000 / Math.max(1, targetN))));
+    const maxAuxEvents = Math.max(30, Math.min(200, Math.floor(45000 / Math.max(1, targetN))));
     const nVisits = domainModels.visits.globalWeighted.length
-      ? Math.min(40, Math.max(0, Math.round(Math.expm1(sampleFromQuantileTable(visitsTable, u[3])))))
+      ? Math.min(maxDomEvents, Math.max(0, Math.round(Math.expm1(sampleFromQuantileTable(visitsTable, u[3])))))
       : 0;
     const nConds = domainModels.conds.globalWeighted.length
-      ? Math.min(40, Math.max(0, Math.round(Math.expm1(sampleFromQuantileTable(condsTable, u[4])))))
+      ? Math.min(maxDomEvents, Math.max(0, Math.round(Math.expm1(sampleFromQuantileTable(condsTable, u[4])))))
       : 0;
     const nDrugs = domainModels.drugs.globalWeighted.length
-      ? Math.min(40, Math.max(0, Math.round(Math.expm1(sampleFromQuantileTable(drugsTable, u[5])))))
+      ? Math.min(maxDomEvents, Math.max(0, Math.round(Math.expm1(sampleFromQuantileTable(drugsTable, u[5])))))
       : 0;
     const nProcs = domainModels.procs.globalWeighted.length
-      ? Math.min(30, Math.max(0, Math.round(Math.expm1(sampleFromQuantileTable(procsTable, u[6])))))
+      ? Math.min(maxAuxEvents, Math.max(0, Math.round(Math.expm1(sampleFromQuantileTable(procsTable, u[6])))))
       : 0;
     const nMeas = domainModels.meas.globalWeighted.length
-      ? Math.min(30, Math.max(0, Math.round(Math.expm1(sampleFromQuantileTable(measTable, rng())))))
+      ? Math.min(maxAuxEvents, Math.max(0, Math.round(Math.expm1(sampleFromQuantileTable(measTable, rng())))))
       : 0;
 
     // Sample condition concepts solely from the k-filtered stratum distribution (never querying individual reference rows)

@@ -21,24 +21,29 @@
       </details>
 
       <details class="nd-sidebar-section" id="taskSection" open>
-        <summary class="nd-section-title">Local CDM &amp; calibration</summary>
+        <summary class="nd-section-title">Meta-analysis &amp; calibration</summary>
         <div class="nd-section-content">
-          <label class="nd-field" for="targetConceptIds">
-            <span>Target concept IDs (local CDM)</span>
-            <input id="targetConceptIds" type="text" placeholder="e.g. 1118084" value="1118084" />
-          </label>
-          <label class="nd-field" for="comparatorConceptIds">
-            <span>Comparator concept IDs (local CDM)</span>
-            <input id="comparatorConceptIds" type="text" placeholder="e.g. 1124300" value="1124300" />
-          </label>
-          <label class="nd-field" for="outcomeConceptIds">
-            <span>Primary outcome concept IDs</span>
-            <input id="outcomeConceptIds" type="text" placeholder="e.g. 192671" value="192671" />
-          </label>
-          <label class="nd-field" for="negativeControlIds">
-            <span>Negative-control concept IDs</span>
-            <input id="negativeControlIds" type="text" placeholder="e.g. 40481087,4112343" value="40481087,4112343,260139,372328,28060,81151,378001" />
-          </label>
+          <details class="nd-sidebar-section" id="localCdmSection" open>
+            <summary class="nd-section-title">Local OMOP CDM concepts</summary>
+            <div class="nd-section-content">
+              <label class="nd-field" for="targetConceptIds">
+                <span>Target concept IDs (local CDM)</span>
+                <input id="targetConceptIds" type="text" placeholder="e.g. 1118084" value="1118084" />
+              </label>
+              <label class="nd-field" for="comparatorConceptIds">
+                <span>Comparator concept IDs (local CDM)</span>
+                <input id="comparatorConceptIds" type="text" placeholder="e.g. 1124300" value="1124300" />
+              </label>
+              <label class="nd-field" for="outcomeConceptIds">
+                <span>Primary outcome concept IDs</span>
+                <input id="outcomeConceptIds" type="text" placeholder="e.g. 192671" value="192671" />
+              </label>
+              <label class="nd-field" for="negativeControlIds">
+                <span>Negative-control concept IDs</span>
+                <input id="negativeControlIds" type="text" placeholder="e.g. 40481087,4112343" value="40481087,4112343,260139,372328,28060,81151,378001" />
+              </label>
+            </div>
+          </details>
           <details class="nd-sidebar-section">
             <summary class="nd-section-title">Follow-up &amp; suppression</summary>
             <div class="nd-section-content">

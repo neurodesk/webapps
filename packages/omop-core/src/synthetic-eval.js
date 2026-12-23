@@ -406,17 +406,37 @@ export async function loadSyntheticPairBundle(files, { onProgress } = {}) {
     throw new Error('Upload two OMOP CDM ZIP archives (1st = Reference, 2nd = Synthetic) to run synthetic data evaluation.');
   }
 
+  const combinedTables = {};
+  const combinedTableNames = [];
+  for (const name of refBundle.tableNames) {
+    const key = `reference / ${name}`;
+    combinedTables[key] = refBundle.tables[name];
+    combinedTableNames.push(key);
+  }
+  for (const name of synBundle.tableNames) {
+    const key = `synthetic / ${name}`;
+    combinedTables[key] = synBundle.tables[name];
+    combinedTableNames.push(key);
+  }
+  const refVer = refBundle.cdmVersion && refBundle.cdmVersion !== 'v5.x (unverified)' ? refBundle.cdmVersion : 'OMOP CDM';
+  const synVer = synBundle.cdmVersion && synBundle.cdmVersion !== 'v5.x (unverified)' ? synBundle.cdmVersion : 'OMOP CDM';
+  const bothUnverified = refBundle.cdmVersion === 'v5.x (unverified)' && synBundle.cdmVersion === 'v5.x (unverified)';
+  const totalRows = refBundle.totalRows + synBundle.totalRows;
+
   return {
     syntheticPair: { refBundle, synBundle, refLabel, synLabel },
-    tables: {
-      [`reference__${refLabel}`]: { columns: ['tables', 'rows'], rows: [[refBundle.tableNames.length, refBundle.totalRows]], format: 'zip' },
-      [`synthetic__${synLabel}`]: { columns: ['tables', 'rows'], rows: [[synBundle.tableNames.length, synBundle.totalRows]], format: 'zip' },
-    },
-    tableNames: [`reference__${refLabel}`, `synthetic__${synLabel}`],
-    totalRows: refBundle.totalRows + synBundle.totalRows,
+    tables: combinedTables,
+    tableNames: combinedTableNames,
+    totalRows,
     cdmVersion: `${refBundle.cdmVersion} vs ${synBundle.cdmVersion}`,
     jsonArtifacts: [],
-    warnings: [],
+    warnings: [...(refBundle.warnings ?? []), ...(synBundle.warnings ?? [])],
+    previewCards: [
+      { label: 'Reference CDM', value: `${refVer} (${refBundle.tableNames.length} tables)` },
+      { label: 'Synthetic CDM', value: `${synVer} (${synBundle.tableNames.length} tables)` },
+      { label: 'Total Rows', value: totalRows },
+    ],
+    ...(bothUnverified ? { captionSummary: `${combinedTableNames.length} table(s) · Reference vs Synthetic` } : {}),
   };
 }
 

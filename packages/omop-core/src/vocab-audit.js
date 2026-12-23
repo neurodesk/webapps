@@ -250,24 +250,55 @@ function recommendedAction(issueType, expectedDomain, replacements) {
   return 'REMAP_IN_PLACE';
 }
 
+function classifyConceptSetJson(fileName, obj) {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
+  if (Array.isArray(obj.items)) {
+    return { fileName, kind: 'concept_set', root: obj, sets: [{ name: obj.name ?? fileName, expression: obj }] };
+  }
+  if (Array.isArray(obj.expression?.items)) {
+    return { fileName, kind: 'concept_set', root: obj, sets: [{ name: obj.name ?? fileName, expression: obj.expression }] };
+  }
+  if (Array.isArray(obj.ConceptSets)) {
+    return {
+      fileName,
+      kind: 'circe_cohort',
+      root: obj,
+      sets: obj.ConceptSets.map(cs => ({ name: cs.name ?? `ConceptSet ${cs.id ?? ''}`, expression: cs.expression ?? { items: [] } })),
+    };
+  }
+  if (Array.isArray(obj.expression?.ConceptSets)) {
+    return {
+      fileName,
+      kind: 'circe_cohort_wrapped',
+      root: obj,
+      sets: obj.expression.ConceptSets.map(cs => ({ name: cs.name ?? `ConceptSet ${cs.id ?? ''}`, expression: cs.expression ?? { items: [] } })),
+    };
+  }
+  return null;
+}
+
 function extractConceptSetObjects(dataset) {
-  const extra = dataset.extraFiles ?? [];
   const parsed = [];
-  for (const f of extra) {
+  const seenNames = new Set();
+
+  for (const art of dataset.jsonArtifacts ?? []) {
+    const fileName = art?.name ?? 'concept_set.json';
+    const entry = classifyConceptSetJson(fileName, art?.data);
+    if (entry) {
+      parsed.push(entry);
+      if (art?.name) seenNames.add(art.name);
+    }
+  }
+
+  for (const f of dataset.extraFiles ?? []) {
     if (!/\.json$/i.test(f.name ?? '')) continue;
+    if (f.name && seenNames.has(f.name)) continue;
     try {
-      const obj = JSON.parse(new TextDecoder().decode(f.bytes));
-      if (Array.isArray(obj?.items)) {
-        parsed.push({ fileName: f.name, kind: 'concept_set', root: obj, sets: [{ name: obj.name ?? f.name, expression: obj }] });
-      } else if (Array.isArray(obj?.expression?.items)) {
-        parsed.push({ fileName: f.name, kind: 'concept_set', root: obj, sets: [{ name: obj.name ?? f.name, expression: obj.expression }] });
-      } else if (Array.isArray(obj?.ConceptSets)) {
-        parsed.push({
-          fileName: f.name,
-          kind: 'circe_cohort',
-          root: obj,
-          sets: obj.ConceptSets.map(cs => ({ name: cs.name ?? `ConceptSet ${cs.id ?? ''}`, expression: cs.expression ?? { items: [] } })),
-        });
+      const obj = f.data !== undefined ? f.data : JSON.parse(new TextDecoder().decode(f.bytes));
+      const entry = classifyConceptSetJson(f.name, obj);
+      if (entry) {
+        parsed.push(entry);
+        if (f.name) seenNames.add(f.name);
       }
     } catch {
       // Ignore unrelated non-concept-set JSON files
@@ -286,7 +317,9 @@ function auditConceptSets(csEntries, vocabIdx) {
     const clone = JSON.parse(JSON.stringify(entry.root));
     const cloneSets = entry.kind === 'circe_cohort'
       ? (clone.ConceptSets ?? []).map(cs => ({ name: cs.name ?? `ConceptSet ${cs.id ?? ''}`, expression: cs.expression ?? { items: [] } }))
-      : (Array.isArray(clone.items) ? [{ name: clone.name ?? entry.fileName, expression: clone }] : [{ name: clone.name ?? entry.fileName, expression: clone.expression }]);
+      : entry.kind === 'circe_cohort_wrapped'
+        ? (clone.expression?.ConceptSets ?? []).map(cs => ({ name: cs.name ?? `ConceptSet ${cs.id ?? ''}`, expression: cs.expression ?? { items: [] } }))
+        : (Array.isArray(clone.items) ? [{ name: clone.name ?? entry.fileName, expression: clone }] : [{ name: clone.name ?? entry.fileName, expression: clone.expression }]);
 
     for (const setObj of cloneSets) {
       const items = setObj.expression?.items ?? [];
@@ -774,9 +807,13 @@ export function runVocabAudit(dataset, params = {}) {
     ? ' Warning: no `concept` table was loaded, so only unmapped (0) concepts could be checked.'
     : (vocabIdx.vocabVersions.length > 0 ? ` Vocabularies: ${vocabIdx.vocabVersions.slice(0, 3).join('; ')}.` : '');
 
-  const note = clinicalFindings.length + csFindings.length === 0
-    ? `All ${totalDistinctConceptsAudited} distinct concepts across ${tableSummaries.length} clinical tables are active, standard, and domain-aligned.${vocabNote}`
-    : `Audited ${totalDistinctConceptsAudited} distinct concepts across ${tableSummaries.length} tables (${clinicalFindings.length} clinical issues, ${csFindings.length} concept-set issues; ${autoRemappable} with unique active standard replacements).${supSet.size > 0 ? ` Small-cell suppression (<${minCellCount}) applied to ${supSet.size} findings.` : ''}${vocabNote}`;
+  const note = tableSummaries.length === 0 && csTotalItems > 0
+    ? (csFindings.length === 0
+      ? `Audited ${csTotalItems} Concept Set item(s) with no vocabulary upgrade issues found.${vocabNote}`
+      : `Audited ${csTotalItems} Concept Set item(s) (${csFindings.length} concept-set issues; ${autoRemappable} with unique active standard replacements; ${upgradedCount} upgraded in JSON).${vocabNote}`)
+    : (clinicalFindings.length + csFindings.length === 0
+      ? `All ${totalDistinctConceptsAudited} distinct concepts across ${tableSummaries.length} clinical tables are active, standard, and domain-aligned.${vocabNote}`
+      : `Audited ${totalDistinctConceptsAudited} distinct concepts across ${tableSummaries.length} tables (${clinicalFindings.length} clinical issues, ${csFindings.length} concept-set issues; ${autoRemappable} with unique active standard replacements).${supSet.size > 0 ? ` Small-cell suppression (<${minCellCount}) applied to ${supSet.size} findings.` : ''}${vocabNote}`);
 
   // Clean display fallback if 0 issues
   const displayRows = publishedRows.length > 0

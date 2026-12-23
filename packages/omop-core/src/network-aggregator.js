@@ -286,6 +286,14 @@ function detectAggregateTables(tableList) {
   return { effectTables, irTables, t1Tables };
 }
 
+function normalizeOutcomeQuery(text) {
+  return String(text ?? '')
+    .toLowerCase()
+    .replace(/['’`´"“”]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
 function runEffectAggregation(effectTables, params) {
   const modelPref = String(params.model ?? 'random').trim().toLowerCase() === 'fixed' ? 'fixed' : 'random';
   const focusOutcome = String(params.focusOutcome ?? '').trim().toLowerCase();
@@ -429,7 +437,9 @@ function runEffectAggregation(effectTables, params) {
   // Select primary analysis for the forest plot
   let primary = pooledObjects[0];
   if (focusOutcome) {
-    const matched = pooledObjects.find(o => o.key.toLowerCase().includes(focusOutcome));
+    const normFocus = normalizeOutcomeQuery(focusOutcome);
+    const matched = pooledObjects.find(o => o.key.toLowerCase().includes(focusOutcome))
+      ?? (normFocus ? pooledObjects.find(o => normalizeOutcomeQuery(o.key).includes(normFocus)) : null);
     if (matched) primary = matched;
   }
 

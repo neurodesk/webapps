@@ -85,14 +85,15 @@ function inferOmopVocabulary(system) {
   if (s.includes('snomed.info/sct')) return 'SNOMED';
   if (s.includes('loinc.org')) return 'LOINC';
   if (s.includes('rxnorm')) return 'RxNorm';
-  if (s.includes('icd-10-cm') || s.includes('icd10cm')) return 'ICD10CM';
-  if (s.includes('icd-10-pcs') || s.includes('icd10pcs')) return 'ICD10PCS';
+  if (s.includes('icd-10-cm') || s.includes('icd10cm') || s.includes('diagnosis-icd10')) return 'ICD10CM';
+  if (s.includes('icd-10-pcs') || s.includes('icd10pcs') || s.includes('procedure-icd10')) return 'ICD10PCS';
   if (s.includes('icd-10') || s.includes('icd10')) return 'ICD10';
-  if (s.includes('icd-9-cm') || s.includes('icd9cm')) return 'ICD9CM';
+  if (s.includes('icd-9-cm') || s.includes('icd9cm') || s.includes('diagnosis-icd9')) return 'ICD9CM';
+  if (s.includes('icd-9-proc') || s.includes('icd9proc') || s.includes('procedure-icd9')) return 'ICD9Proc';
   if (s.includes('ama-assn.org/go/cpt') || s.endsWith('/cpt')) return 'CPT4';
   if (s.includes('/cvx')) return 'CVX';
-  if (s.includes('/ndc')) return 'NDC';
-  if (s.includes('whocc.no/atc')) return 'ATC';
+  if (s.includes('/ndc') || s.endsWith('-ndc')) return 'NDC';
+  if (s.includes('whocc.no/atc') || s.endsWith('/atc')) return 'ATC';
   if (s.includes('hcpcs')) return 'HCPCS';
   return '';
 }
@@ -277,9 +278,11 @@ export function runFhirToOmopBridge(bundle, params = {}) {
     throw new Error('Load a FHIR R4 Bundle JSON, NDJSON file, or ZIP archive of FHIR R4 resources.');
   }
 
-  // Optional vocabulary lookup if user also provided an Athena concept.csv alongside FHIR files.
-  // Keyed by vocabulary_id + concept_code (with domain check) to prevent cross-vocabulary collisions.
+  // Optional vocabulary lookup if user also provided Athena concept.csv (+ optional concept_relationship.csv).
+  // Indexes BOTH standard and non-standard concepts by vocabulary_id + concept_code and resolves
+  // non-standard codes (ICD-10-CM, ICD-9-CM, NDC, ATC, etc.) via active 'Maps to' relationships.
   const vocabCodeMap = new Map();
+  const conceptById = new Map();
   if (bundle.tables?.concept?.rows?.length) {
     const cols = bundle.tables.concept.columns;
     const idI = cols.indexOf('concept_id');
@@ -287,22 +290,51 @@ export function runFhirToOmopBridge(bundle, params = {}) {
     const vocabI = cols.indexOf('vocabulary_id');
     const domI = cols.indexOf('domain_id');
     const stdI = cols.indexOf('standard_concept');
+    const invI = cols.indexOf('invalid_reason');
     if (idI >= 0 && codeI >= 0 && vocabI >= 0) {
       for (const r of bundle.tables.concept.rows) {
-        if (stdI >= 0 && r[stdI] !== 'S') continue;
+        const cid = Number(r[idI]);
+        if (!Number.isFinite(cid) || cid <= 0) continue;
         const code = String(r[codeI] ?? '').trim();
         const vocab = String(r[vocabI] ?? '').trim().toUpperCase();
         const domain = domI >= 0 ? String(r[domI] ?? '').trim() : '';
-        const cid = Number(r[idI]);
-        if (code && vocab && Number.isFinite(cid) && cid > 0) {
+        const standard = stdI >= 0 ? String(r[stdI] ?? '').trim().toUpperCase() : 'S';
+        const invalid = invI >= 0 ? String(r[invI] ?? '').trim() : '';
+        const rec = { cid, domain, standard, invalid };
+        conceptById.set(cid, rec);
+        if (code && vocab) {
           const key = `${vocab}\t${code}`;
           let list = vocabCodeMap.get(key);
           if (!list) {
             list = [];
             vocabCodeMap.set(key, list);
           }
-          list.push({ cid, domain });
+          list.push(rec);
         }
+      }
+    }
+  }
+
+  const mapsToMap = new Map();
+  if (bundle.tables?.concept_relationship?.rows?.length) {
+    const cols = bundle.tables.concept_relationship.columns;
+    const c1I = cols.indexOf('concept_id_1');
+    const c2I = cols.indexOf('concept_id_2');
+    const relI = cols.indexOf('relationship_id');
+    const invI = cols.indexOf('invalid_reason');
+    if (c1I >= 0 && c2I >= 0 && relI >= 0) {
+      for (const r of bundle.tables.concept_relationship.rows) {
+        if (invI >= 0 && String(r[invI] ?? '').trim()) continue;
+        if (String(r[relI] ?? '').trim().toLowerCase() !== 'maps to') continue;
+        const c1 = Number(r[c1I]);
+        const c2 = Number(r[c2I]);
+        if (!Number.isFinite(c1) || !Number.isFinite(c2) || c1 <= 0 || c2 <= 0) continue;
+        let targets = mapsToMap.get(c1);
+        if (!targets) {
+          targets = [];
+          mapsToMap.set(c1, targets);
+        }
+        targets.push(c2);
       }
     }
   }
@@ -386,12 +418,25 @@ export function runFhirToOmopBridge(bundle, params = {}) {
 
   const resolveStandardConcept = (coding, expectedDomain) => {
     if (!coding.code) return 0;
+    const domainMatches = dom => !expectedDomain || !dom || dom.toLowerCase() === expectedDomain.toLowerCase();
     const vocab = inferOmopVocabulary(coding.system);
     if (vocab) {
       const candidates = vocabCodeMap.get(`${vocab.toUpperCase()}\t${coding.code}`);
       if (candidates?.length) {
-        const domainHit = candidates.find(c => !expectedDomain || !c.domain || c.domain.toLowerCase() === expectedDomain.toLowerCase());
-        if (domainHit) return domainHit.cid;
+        // 1. Prefer direct active standard concept matching expected domain
+        const directHit = candidates.find(c => c.standard === 'S' && !c.invalid && domainMatches(c.domain));
+        if (directHit) return directHit.cid;
+        // 2. Follow active 'Maps to' relationship from non-standard/deprecated source concepts to standard targets
+        for (const cand of candidates) {
+          const targetIds = mapsToMap.get(cand.cid);
+          if (!targetIds?.length) continue;
+          for (const targetId of targetIds) {
+            const target = conceptById.get(targetId);
+            if (target && target.standard === 'S' && !target.invalid && domainMatches(target.domain)) {
+              return target.cid;
+            }
+          }
+        }
       }
       if (vocab === 'LOINC' && (expectedDomain === 'Measurement' || expectedDomain === 'Observation') && COMMON_LOINC_MAP.has(coding.code)) {
         return COMMON_LOINC_MAP.get(coding.code);
@@ -885,7 +930,7 @@ export function runFhirToOmopBridge(bundle, params = {}) {
       'OMOP Persons': displayPersons,
       'OMOP Rows Emitted': displayTotalOmop,
       'OMOP Tables Built': Object.keys(omopFiles).length,
-      'Unmapped Distinct Codes': unmappedList.length,
+      [includeSourceValues ? 'Unmapped Distinct Codes' : 'Unmapped Code Systems']: unmappedList.length,
       'Target CDM': 'v5.4 (756265)',
     },
     details: {

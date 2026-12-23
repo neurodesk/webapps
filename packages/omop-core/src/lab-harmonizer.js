@@ -309,6 +309,7 @@ function suppressCountPartition(counts, minCellCount, forcedSupIdx = null, lower
   const needsMore = () => {
     if (supIdx.size === 0) return false;
     if (supIdx.size === 1) return true;
+    if (positiveSupCount === 1) return true;
     if (positiveSupCount > 0 && supSum < minCellCount + lbSum - 1) return true;
     return isSuppressedCount(supSum, minCellCount);
   };
@@ -354,7 +355,7 @@ function findMeasurementSource(tables) {
   return null;
 }
 
-const MAX_HARMONIZED_EXPORT_ROWS = 50_000;
+const MAX_HARMONIZED_EXPORT_ROWS = 250_000;
 
 /**
  * OMOP Measurement & UCUM Unit Auditor / Harmonizer:
@@ -530,9 +531,10 @@ export function runLabHarmonizer(bundle, params = {}) {
   const convPart = suppressCountPartition(sortedGroups.map(g => g.converted), minCellCount, convForcedIdx);
   const missPart = suppressCountPartition(sortedGroups.map(g => g.missingUnit), minCellCount, convForcedIdx);
   const flagPart = suppressCountPartition(sortedGroups.map(g => g.flaggedRows), minCellCount, numPart.supIdx);
+  const oorPart = suppressCountPartition(sortedGroups.map(g => g.outOfRange), minCellCount, flagPart.supIdx);
+  const impPart = suppressCountPartition(sortedGroups.map(g => g.implausible), minCellCount, flagPart.supIdx);
 
   let multiUnitConcepts = 0;
-  const anyConceptUnitSuppressTotal = unitTotalSupConceptIdx.size > 0;
 
   const headers = [
     'concept_id',
@@ -621,13 +623,46 @@ export function runLabHarmonizer(bundle, params = {}) {
     .slice(0, 12)
     .map(({ g }) => ({ label: g.name, value: g.total }));
 
-  const displayTotalRows = totalPart.suppressTotal ? '[suppressed]' : suppressSmallCell(totalRows, minCellCount);
-  const displayNumericRows = (numPart.suppressTotal || anyConceptUnitSuppressTotal) ? '[suppressed]' : suppressSmallCell(numericRows, minCellCount);
-  const displayConvertedRows = (convPart.suppressTotal || convPart.supIdx.size > 0) ? '[suppressed]' : suppressSmallCell(convertedRows, minCellCount);
-  const displayMissingUnit = (missPart.suppressTotal || missPart.supIdx.size > 0) ? '[suppressed]' : suppressSmallCell(missingUnitNumeric, minCellCount);
-  const displayOutOfRange = (flagPart.suppressTotal || flagPart.supIdx.size > 0) ? '[suppressed]' : suppressSmallCell(outOfRangeRows, minCellCount);
-  const displayImplausible = (flagPart.suppressTotal || flagPart.supIdx.size > 0) ? '[suppressed]' : suppressSmallCell(implausibleRows, minCellCount);
-  const displayHarmonizedExported = (numPart.suppressTotal || anyConceptUnitSuppressTotal) ? '[suppressed]' : suppressSmallCell(harmonizedRows.length, minCellCount);
+  let supUnconverted = 0;
+  for (const idx of convPart.supIdx) supUnconverted += Math.max(0, sortedGroups[idx].numeric - sortedGroups[idx].converted);
+  let supNonMissing = 0;
+  for (const idx of missPart.supIdx) supNonMissing += Math.max(0, sortedGroups[idx].numeric - sortedGroups[idx].missingUnit);
+  let supUnflagged = 0;
+  for (const idx of flagPart.supIdx) supUnflagged += Math.max(0, sortedGroups[idx].numeric - sortedGroups[idx].flaggedRows);
+
+  const displayTotalRows = totalPart.suppressTotal
+    ? '[suppressed]'
+    : suppressSmallCell(totalRows, minCellCount);
+  const displayNumericRows = (
+    numPart.suppressTotal
+    || isSuppressedCount(totalRows - numericRows, minCellCount)
+  ) ? '[suppressed]' : suppressSmallCell(numericRows, minCellCount);
+  const displayConvertedRows = (
+    convPart.suppressTotal
+    || isSuppressedCount(numericRows - convertedRows, minCellCount)
+    || (convPart.supIdx.size > 0 && isSuppressedCount(supUnconverted, minCellCount))
+  ) ? '[suppressed]' : suppressSmallCell(convertedRows, minCellCount);
+  const displayMissingUnit = (
+    missPart.suppressTotal
+    || isSuppressedCount(numericRows - missingUnitNumeric, minCellCount)
+    || (missPart.supIdx.size > 0 && isSuppressedCount(supNonMissing, minCellCount))
+  ) ? '[suppressed]' : suppressSmallCell(missingUnitNumeric, minCellCount);
+  const displayOutOfRange = (
+    flagPart.suppressTotal
+    || oorPart.suppressTotal
+    || isSuppressedCount(numericRows - outOfRangeRows, minCellCount)
+    || (flagPart.supIdx.size > 0 && isSuppressedCount(supUnflagged, minCellCount))
+  ) ? '[suppressed]' : suppressSmallCell(outOfRangeRows, minCellCount);
+  const displayImplausible = (
+    flagPart.suppressTotal
+    || impPart.suppressTotal
+    || isSuppressedCount(numericRows - implausibleRows, minCellCount)
+    || (flagPart.supIdx.size > 0 && isSuppressedCount(supUnflagged, minCellCount))
+  ) ? '[suppressed]' : suppressSmallCell(implausibleRows, minCellCount);
+  const displayHarmonizedExported = (
+    numPart.suppressTotal
+    || isSuppressedCount(totalRows - numericRows, minCellCount)
+  ) ? '[suppressed]' : suppressSmallCell(harmonizedRows.length, minCellCount);
   const harmonizedTruncated = numericRows > MAX_HARMONIZED_EXPORT_ROWS;
 
   return {

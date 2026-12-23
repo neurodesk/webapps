@@ -143,12 +143,15 @@ export function buildPatientTimeline(bundle, {
 
   let indexMs = null;
   let indexSource = 'first_event';
+  let indexSourceLabel = 'first event';
   const indexCid = normalizeId(indexConceptId) ?? '';
   if (indexCid) {
     const match = allEvents.find(ev => ev.conceptId === indexCid);
     if (match) {
       indexMs = match.startMs;
       indexSource = `concept_${indexCid}`;
+      const resolvedName = concepts.get(indexCid)?.concept_name;
+      indexSourceLabel = resolvedName ? `${resolvedName} (${indexCid})` : `concept ${indexCid}`;
     } else {
       warnings.push(`Index concept_id ${indexCid} was not observed for this patient; falling back to default Day 0.`);
     }
@@ -156,10 +159,12 @@ export function buildPatientTimeline(bundle, {
   if (indexMs === null && cohortIndexMs !== null) {
     indexMs = cohortIndexMs;
     indexSource = 'cohort_start_date';
+    indexSourceLabel = 'cohort start date';
   }
   if (indexMs === null && allEvents.length) {
     indexMs = allEvents[0].startMs;
     indexSource = 'first_event';
+    indexSourceLabel = 'first event';
   }
 
   const allowedDomain = String(domains ?? 'all').toLowerCase();
@@ -236,6 +241,7 @@ export function buildPatientTimeline(bundle, {
       ageAtIndex,
       indexDate: indexMs !== null ? formatIsoDate(indexMs) : null,
       indexSource,
+      indexSourceLabel,
       observationPeriods: obsPeriods.map(([s, e]) => `${formatIsoDate(s)} to ${formatIsoDate(e)}`),
       domainCounts: Object.fromEntries(domainCounts),
       truncatedTo: plottedEvents.length,
@@ -250,7 +256,7 @@ export function buildPatientTimeline(bundle, {
         }
       : null,
     note: events.length
-      ? `Showing ${plottedEvents.length} of ${events.length} chronological events across ${tracks.length} domain(s) (Day 0 = ${indexSource}).${warnings.length ? ` ${warnings.join(' ')}` : ''}`
+      ? `Showing ${plottedEvents.length} of ${events.length} chronological events across ${tracks.length} domain(s) (Day 0 = ${indexSourceLabel}).${warnings.length ? ` ${warnings.join(' ')}` : ''}`
       : 'No clinical events recorded for this person under the selected domain filter.',
   };
 }

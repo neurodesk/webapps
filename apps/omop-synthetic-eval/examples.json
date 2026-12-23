@@ -2,7 +2,7 @@
   {
     "id": "mimic-vs-synthea-bc-eval",
     "label": "MIMIC-IV Demo OMOP vs Synthea Breast Cancer OMOP",
-    "description": "Compares real de-identified PhysioNet MIMIC-IV Demo OMOP v0.9 (100 ICU patients, ODbL-1.0) against synthetic Synthea Breast Cancer OMOP v5.4 (278 patients, Apache-2.0) to demonstrate fidelity, DCR privacy ratio and discriminator AUROC.",
+    "description": "Compares real de-identified PhysioNet MIMIC-IV Demo OMOP v0.9 (100 ICU patients, ODbL-1.0) against synthetic Synthea Breast Cancer OMOP v5.3.1 (278 patients, Apache-2.0) to demonstrate fidelity, DCR privacy ratio and discriminator AUROC.",
     "expectedResult": "Benchmarks 100 real vs 278 synthetic persons across 9 fidelity, correlation, DCR privacy and pMSE utility metrics with zero exact QI memorization.",
     "license": "ODbL-1.0 / Apache-2.0",
     "automation": {
@@ -32,7 +32,7 @@
   {
     "id": "gibleed-vs-synthea-bc-eval",
     "label": "Eunomia GiBleed (2,694) vs Synthea Breast Cancer (278)",
-    "description": "Compares OHDSI Eunomia GiBleed v5.3.1 against Synthea Breast Cancer OMOP v5.4 (both Apache-2.0) across marginal distributions, correlation structure and DCR privacy metrics.",
+    "description": "Compares OHDSI Eunomia GiBleed v5.3.1 against Synthea Breast Cancer OMOP v5.3.1 (both Apache-2.0) across marginal distributions, correlation structure and DCR privacy metrics.",
     "expectedResult": "Evaluates 2,694 vs 278 persons across all 9 fidelity, privacy and utility benchmarks.",
     "license": "Apache-2.0",
     "automation": {

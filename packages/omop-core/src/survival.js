@@ -1,6 +1,7 @@
 import { buildCohortTable1 } from './table1.js';
 import { normalTwoSidedP } from './sccs.js';
 import {
+  formatPValue,
   isSuppressedCount,
   suppressSmallCell,
   toCsv,
@@ -74,8 +75,10 @@ export function computeAalenJohansen(records, horizonDays) {
   const points = [{ t: 0, cif1: 0, cif2: 0, km1: 1, atRisk: n }];
   const kmSteps = []; // { t, d, n, sAfter }
 
+  let atRiskAtHorizon = null;
   for (const t of times) {
     const { e1, e2, cens } = byTime.get(t);
+    if (t === horizonDays) atRiskAtHorizon = atRisk;
     if (atRisk > 0 && (e1 > 0 || e2 > 0)) {
       const sPrev = survAll;
       cif1 += sPrev * (e1 / atRisk);
@@ -90,7 +93,8 @@ export function computeAalenJohansen(records, horizonDays) {
     atRisk -= e1 + e2 + cens;
   }
   if (points[points.length - 1].t < horizonDays) {
-    points.push({ t: horizonDays, cif1, cif2, km1: surv1, atRisk: Math.max(0, atRisk) });
+    const endAtRisk = atRiskAtHorizon !== null ? atRiskAtHorizon : atRisk;
+    points.push({ t: horizonDays, cif1, cif2, km1: surv1, atRisk: Math.max(0, endAtRisk) });
   }
 
   // Exact step-function cause-specific RMST = integral_0^tau S_1(t) dt and Greenwood variance:
@@ -528,7 +532,7 @@ export function runSurvivalAnalysis(bundle, params = {}) {
   const coxUnadj = (!eventSmall && tEvents > 0 && cEvents > 0) ? fitCoxPh(recs, XUnadj, 1) : null;
   const coxDeath = (!deathSmall && tDeaths > 0 && cDeaths > 0) ? fitCoxPh(recs, X, 2) : null;
 
-  const fmtP = p => (!Number.isFinite(p) ? '—' : p < 0.0001 ? '<0.0001' : Number(p.toFixed(4)));
+  const fmtP = p => formatPValue(p);
   const fmtHrRow = (modelName, term, betaVal, seVal, note = '') => {
     const hr = Math.exp(betaVal);
     const lo = Math.exp(betaVal - Z_95 * seVal);

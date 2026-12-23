@@ -33,3 +33,18 @@ mountOmopWorkspace({
     },
   }),
 });
+
+const templateSelect = document.getElementById('templateId');
+const customSqlInput = document.getElementById('customSql');
+if (templateSelect && customSqlInput) {
+  customSqlInput.addEventListener('input', () => {
+    if (customSqlInput.value.trim() && templateSelect.value !== 'custom') {
+      templateSelect.value = 'custom';
+    }
+  });
+  templateSelect.addEventListener('change', () => {
+    if (templateSelect.value !== 'custom' && customSqlInput.value.trim()) {
+      customSqlInput.value = '';
+    }
+  });
+}
