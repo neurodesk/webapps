@@ -122,9 +122,29 @@ export class MuscleMapInputSet {
       file,
       role,
       runSegmentation: role !== 'segmentation',
+      userToggledSegmentation: false,
       labelSpaceId,
       labelEncoding: labelSpaceId ? 'auto' : null
     };
+  }
+
+  static applyDefaultSegmentationSelection(allEntries) {
+    const hasDixonPhase = allEntries.some(entry => (
+      entry.role === 'dixon_in_phase' || entry.role === 'dixon_opposed_phase'
+    ));
+    const hasOtherSegmentableForFat = allEntries.some(entry => (
+      entry.role !== 'segmentation' && entry.role !== 'dixon_fat'
+    ));
+    for (const entry of allEntries) {
+      if (entry.role === 'segmentation' || entry.userToggledSegmentation) continue;
+      if (entry.role === 'dixon_fat') {
+        entry.runSegmentation = !hasOtherSegmentableForFat;
+      } else if (entry.role === 'dixon_water') {
+        entry.runSegmentation = !hasDixonPhase;
+      } else {
+        entry.runSegmentation = true;
+      }
+    }
   }
 
   addFiles(files) {
@@ -152,6 +172,7 @@ export class MuscleMapInputSet {
     }
 
     this.entries.push(...newEntries);
+    MuscleMapInputSet.applyDefaultSegmentationSelection(this.entries);
     this.updateFileListUI();
 
     const primary = this.getPrimaryImageEntry();
@@ -164,6 +185,7 @@ export class MuscleMapInputSet {
   setFiles(files) {
     const niftiFiles = Array.from(files || []).filter(file => MuscleMapInputSet.isNiftiFile(file));
     this.entries = niftiFiles.map(file => this.createEntry(file));
+    MuscleMapInputSet.applyDefaultSegmentationSelection(this.entries);
     this.updateFileListUI();
 
     if (this.entries.length === 0) {
@@ -194,12 +216,16 @@ export class MuscleMapInputSet {
       entry.labelSpaceId = null;
       entry.labelEncoding = null;
     }
+    if (Object.hasOwn(patch, 'role')) {
+      MuscleMapInputSet.applyDefaultSegmentationSelection(this.entries);
+    }
     this.updateFileListUI();
     this.onFilesChanged(this.entries);
   }
 
   removeEntry(id) {
     this.entries = this.entries.filter(entry => entry.id !== id);
+    MuscleMapInputSet.applyDefaultSegmentationSelection(this.entries);
     this.updateFileListUI();
     this.onFilesChanged(this.entries);
   }
@@ -266,7 +292,7 @@ export class MuscleMapInputSet {
         run.checked = entry.runSegmentation;
         run.disabled = entry.role === 'segmentation';
         run.addEventListener('change', (event) => {
-          this.updateEntry(entry.id, { runSegmentation: event.target.checked });
+          this.updateEntry(entry.id, { runSegmentation: event.target.checked, userToggledSegmentation: true });
         });
         runLabel.appendChild(run);
         runLabel.appendChild(document.createTextNode('Include in segmentation'));
