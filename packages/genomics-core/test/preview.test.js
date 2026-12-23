@@ -1243,4 +1243,53 @@ test('indexed preview budgets share ref & gzip-VCF limits across files, signal V
   );
   assert.match(badPrev.html, /bad_trailer\.vcf\.gz<\/td><td>Tabix VCF<\/td><td class="nd-numeric">[^<]+<\/td><td>Header unreadable<\/td>/);
   assert.match(badPrev.html, /after_bad\.vcf\.gz<\/td><td>Tabix VCF<\/td><td class="nd-numeric">[^<]+<\/td><td>Header deferred \(preview budget\)<\/td>/);
+
+  // 8. Corrupt BGZF CRC in BAM and VCF charges inflated bytes BEFORE CRC throws
+  const bamRaw = new Uint8Array(524_288);
+  bamRaw[0] = 66; bamRaw[1] = 65; bamRaw[2] = 77; bamRaw[3] = 1; // BAM\1
+  new DataView(bamRaw.buffer).setUint32(4, 524_200, true); // lText spans full 524,288 bytes
+  bamRaw.fill(65, 8);
+  const corruptBamBytes = encodeBgzf(bamRaw, { blockSize: 60_000 });
+  corruptBamBytes[corruptBamBytes.byteLength - 28 - 8] ^= 0xff; // corrupt CRC32 on final data block before EOF
+  const corruptBamPrev = await buildInputPreview(
+    [makeFile(corruptBamBytes, 'corrupt_crc.bam'), makeFile(line500Gz, 'after_corrupt_bam.vcf.gz')],
+    { kind: 'tracks', parsers: { parseBamHeader, parseVcfContigLengths } },
+  );
+  assert.match(corruptBamPrev.html, /corrupt_crc\.bam<\/td><td>BAM<\/td><td class="nd-numeric">[^<]+<\/td><td>Header unreadable<\/td>/);
+  assert.match(corruptBamPrev.html, /after_corrupt_bam\.vcf\.gz<\/td><td>Tabix VCF<\/td><td class="nd-numeric">[^<]+<\/td><td>Header deferred \(preview budget\)<\/td>/);
+
+  // Corrupt BGZF CRC on VCF charges inflated bytes in both helper and fallback paths
+  const corruptVcfBlk = encodeBgzf(enc.encode(`##fileformat=VCFv4.2\n#${'Z'.repeat(65_000)}\n`));
+  corruptVcfBlk[corruptVcfBlk.byteLength - 8] ^= 0xff;
+  let corruptVcfBytesReported = 0;
+  await assert.rejects(
+    () => parseVcfContigLengths(corruptVcfBlk, { onBytesRead: (n) => { corruptVcfBytesReported = n; } }),
+    /CRC32 mismatch/,
+  );
+  assert.ok(corruptVcfBytesReported > 65_000, `expected >65000 inflated bytes charged before CRC throw, got ${corruptVcfBytesReported}`);
+
+  // 9. Stub injected parsers omitting byte reporting fall back to 64 KiB/file so the 9th file defers
+  const nineBw = Array.from({ length: 9 }, (_, i) => makeFile('stub', `s${i + 1}.bw`));
+  const bwStubPrev = await buildInputPreview(nineBw, {
+    kind: 'tracks',
+    parsers: { parseBigWigHeader: async () => ({ chroms: ['chr1'], chromBounds: { chr1: 1000 } }) },
+  });
+  assert.match(bwStubPrev.html, /s8\.bw<\/td><td>BigWig<\/td><td class="nd-numeric">[^<]+<\/td><td>1 contig\(s\)<\/td>/);
+  assert.match(bwStubPrev.html, /s9\.bw<\/td><td>BigWig<\/td><td class="nd-numeric">[^<]+<\/td><td>Header deferred \(preview budget\)<\/td>/);
+
+  const nineBam = Array.from({ length: 9 }, (_, i) => makeFile('stub', `b${i + 1}.bam`));
+  const bamStubPrev = await buildInputPreview(nineBam, {
+    kind: 'tracks',
+    parsers: { parseBamHeader: async () => ({ refs: [{ name: 'chr1', length: 1000 }] }) },
+  });
+  assert.match(bamStubPrev.html, /b8\.bam<\/td><td>BAM<\/td><td class="nd-numeric">[^<]+<\/td><td>1 @SQ contig\(s\)<\/td>/);
+  assert.match(bamStubPrev.html, /b9\.bam<\/td><td>BAM<\/td><td class="nd-numeric">[^<]+<\/td><td>Header deferred \(preview budget\)<\/td>/);
+
+  const nineVcf = Array.from({ length: 9 }, (_, i) => makeFile('stub', `v${i + 1}.vcf.gz`));
+  const vcfStubPrev = await buildInputPreview(nineVcf, {
+    kind: 'tracks',
+    parsers: { parseVcfContigLengths: async () => ({ chr1: 1000 }) },
+  });
+  assert.match(vcfStubPrev.html, /v8\.vcf\.gz<\/td><td>Tabix VCF<\/td><td class="nd-numeric">[^<]+<\/td><td>1 contig\(s\) in header<\/td>/);
+  assert.match(vcfStubPrev.html, /v9\.vcf\.gz<\/td><td>Tabix VCF<\/td><td class="nd-numeric">[^<]+<\/td><td>Header deferred \(preview budget\)<\/td>/);
 });

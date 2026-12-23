@@ -215,7 +215,7 @@ export function makeVirtualOffset(coffset, uoffset) {
 }
 
 /** Read and bounded-inflate a single BGZF block starting at compressed byte offset `coffset`. */
-export async function readBgzfBlockAt(source, coffset) {
+export async function readBgzfBlockAt(source, coffset, { onInflated = null } = {}) {
   const total = getSourceSize(source);
   if (coffset >= total) return null;
   const slice = await readSourceSlice(source, coffset, Math.min(total, coffset + BGZF_MAX_BLOCK));
@@ -255,7 +255,7 @@ export async function readBgzfBlockAt(source, coffset) {
     throw new GenomicsFormatError(`BGZF ISIZE (${expectedIsize}) exceeds 65536 byte block limit at offset ${coffset}.`);
   }
   const blockSlice = slice.subarray(0, blockSize);
-  const data = inflateBgzfBytes(blockSlice, { maxBytes: BGZF_MAX_BLOCK });
+  const data = inflateBgzfBytes(blockSlice, { maxBytes: BGZF_MAX_BLOCK, onInflated });
   return {
     data,
     coffset,
@@ -534,14 +534,18 @@ export async function parseVcfContigLengths(
   try {
     for (let b = 0; b < maxBlocks; b++) {
       signal?.throwIfAborted();
-      const blk = await readBgzfBlockAt(vcfSource, coff);
+      const blk = await readBgzfBlockAt(vcfSource, coff, {
+        onInflated: (n) => {
+          totalDecompressed += n;
+          onBytesRead?.(totalDecompressed);
+        },
+      });
       if (!blk) {
         reachedEndOfHeader = true;
         break;
       }
       coff = blk.nextCoffset;
       if (!blk.isEmpty) {
-        totalDecompressed += blk.data.byteLength;
         if (totalDecompressed > maxDecompressedBytes) {
           throw new GenomicsLimitError(`VCF header exceeds ${maxDecompressedBytes.toLocaleString()} B decompressed budget.`);
         }
@@ -1317,12 +1321,15 @@ export async function parseBamHeader(
         }
         throw new GenomicsFormatError('BAM header exceeds 1024 BGZF blocks.');
       }
-      const blk = await readBgzfBlockAt(bamSource, coff);
+      const blk = await readBgzfBlockAt(bamSource, coff, {
+        onInflated: (n) => {
+          totalDecompressed += n;
+          onBytesRead?.(totalDecompressed);
+        },
+      });
       if (!blk) throw new GenomicsFormatError('Truncated BAM header.');
       coff = blk.nextCoffset;
       if (!blk.isEmpty) {
-        totalDecompressed += blk.data.byteLength;
-        onBytesRead?.(totalDecompressed);
         if (totalDecompressed > maxDecompressedBytes) {
           throw new GenomicsLimitError(`BAM header exceeds ${maxDecompressedBytes.toLocaleString()} B decompressed budget.`);
         }

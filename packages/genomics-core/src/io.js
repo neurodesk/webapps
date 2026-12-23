@@ -219,7 +219,7 @@ function parseGzipHeader(bytes, isFinal) {
 }
 
 /** Inflate one validated BGZF block with strict output byte, CRC32, and 64 KiB ISIZE checks. */
-function decodeBgzfBlock(blockBytes, headerLen, remainingBudget) {
+function decodeBgzfBlock(blockBytes, headerLen, remainingBudget, onInflated = null) {
   const blockLen = blockBytes.byteLength;
   const expectedCrc = readUint32LE(blockBytes, blockLen - 8);
   const expectedIsize = readUint32LE(blockBytes, blockLen - 4);
@@ -241,6 +241,7 @@ function decodeBgzfBlock(blockBytes, headerLen, remainingBudget) {
   const inf = new Inflate((chunk) => {
     if (!chunk?.byteLength) return;
     produced += chunk.byteLength;
+    onInflated?.(chunk.byteLength);
     if (produced > deflateLimit) {
       limitErr = produced > BGZF_MAX_BLOCK_BYTES
         ? new GenomicsFormatError(`BGZF block expanded past 65536 bytes (${produced})`, 'INVALID_BGZF')
@@ -308,7 +309,7 @@ function decodeBgzfBlock(blockBytes, headerLen, remainingBudget) {
  * Inflate a complete BGZF buffer block-by-block with strict CRC32, BSIZE, ISIZE,
  * and output byte budgeting.
  */
-export function inflateBgzfBytes(bytes, { maxBytes = DEFAULT_MAX_DECOMPRESSED_BYTES, signal } = {}) {
+export function inflateBgzfBytes(bytes, { maxBytes = DEFAULT_MAX_DECOMPRESSED_BYTES, signal, onInflated = null } = {}) {
   const chunks = [];
   let offset = 0;
   let totalOut = 0;
@@ -330,6 +331,7 @@ export function inflateBgzfBytes(bytes, { maxBytes = DEFAULT_MAX_DECOMPRESSED_BY
       bytes.subarray(offset, offset + blockLen),
       header.headerLen,
       maxBytes - totalOut,
+      onInflated,
     );
     totalOut += inflated.byteLength;
     if (inflated.byteLength > 0) chunks.push(inflated);
@@ -528,7 +530,16 @@ export async function* streamDecodedChunks(
               return;
             }
           }
-          const inflated = decodeBgzfBlock(block, activeHeader.headerLen, BGZF_MAX_BLOCK_BYTES);
+          let blockInflated = 0;
+          const inflated = decodeBgzfBlock(
+            block,
+            activeHeader.headerLen,
+            BGZF_MAX_BLOCK_BYTES,
+            (n) => {
+              blockInflated += n;
+              onDecompressedBytes?.(Math.min(maxDecompressedBytes, totalDecompressed + blockInflated));
+            },
+          );
           memberCount += 1;
           state = 'HEADER';
           if (inflated.byteLength > remaining) {
@@ -543,7 +554,16 @@ export async function* streamDecodedChunks(
           if (inflated.byteLength > 0) yield inflated;
           continue;
         }
-        const inflated = decodeBgzfBlock(block, activeHeader.headerLen, maxDecompressedBytes - totalDecompressed);
+        let blockInflated = 0;
+        const inflated = decodeBgzfBlock(
+          block,
+          activeHeader.headerLen,
+          maxDecompressedBytes - totalDecompressed,
+          (n) => {
+            blockInflated += n;
+            onDecompressedBytes?.(totalDecompressed + blockInflated);
+          },
+        );
         totalDecompressed += inflated.byteLength;
         onDecompressedBytes?.(totalDecompressed);
         memberCount += 1;

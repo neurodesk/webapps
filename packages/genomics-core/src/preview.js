@@ -1520,7 +1520,7 @@ async function previewTracks(allFiles, { actionLabel, missingNote, extraCards, p
           if (indexedRemainingBytes <= 0 || indexedRemainingRefs <= 0) {
             summary = 'Header deferred (preview budget)';
           } else {
-            let bwBytesRead = 0;
+            let bwBytesRead = null;
             try {
               const hdr = await parsers.parseBigWigHeader(file, {
                 signal,
@@ -1539,7 +1539,7 @@ async function previewTracks(allFiles, { actionLabel, missingNote, extraCards, p
                 }
               }
             } finally {
-              indexedRemainingBytes = Math.max(0, indexedRemainingBytes - bwBytesRead);
+              indexedRemainingBytes = Math.max(0, indexedRemainingBytes - (bwBytesRead ?? 0));
             }
           }
         } else {
@@ -1550,7 +1550,7 @@ async function previewTracks(allFiles, { actionLabel, missingNote, extraCards, p
           if (indexedRemainingBytes <= 0 || indexedRemainingRefs <= 0) {
             summary = 'Header deferred (preview budget)';
           } else {
-            let bamBytesRead = 0;
+            let bamBytesRead = null;
             try {
               const hdr = await parsers.parseBamHeader(file, {
                 signal,
@@ -1570,7 +1570,7 @@ async function previewTracks(allFiles, { actionLabel, missingNote, extraCards, p
                 }
               }
             } finally {
-              indexedRemainingBytes = Math.max(0, indexedRemainingBytes - bamBytesRead);
+              indexedRemainingBytes = Math.max(0, indexedRemainingBytes - (bamBytesRead ?? 0));
             }
           }
         } else {
@@ -1590,7 +1590,7 @@ async function previewTracks(allFiles, { actionLabel, missingNote, extraCards, p
             deferred = true;
             parsedWithHelper = true;
           } else {
-            let vcfBytesRead = 0;
+            let vcfBytesRead = null;
             try {
               const bounds = await parsers.parseVcfContigLengths(file, {
                 signal,
@@ -1600,6 +1600,7 @@ async function previewTracks(allFiles, { actionLabel, missingNote, extraCards, p
                 onBytesRead: (n) => { vcfBytesRead = n; },
                 onTruncated: () => { vcfBlockTruncated = true; },
               });
+              vcfBytesRead = vcfBytesRead ?? 65536;
               entries = Object.entries(bounds);
               indexedRemainingRefs = Math.max(0, indexedRemainingRefs - entries.length);
               parsedWithHelper = true;
@@ -1613,7 +1614,7 @@ async function previewTracks(allFiles, { actionLabel, missingNote, extraCards, p
                 parsedWithHelper = false;
               }
             } finally {
-              indexedRemainingBytes = Math.max(0, indexedRemainingBytes - vcfBytesRead);
+              indexedRemainingBytes = Math.max(0, indexedRemainingBytes - (vcfBytesRead ?? 0));
             }
           }
         }
