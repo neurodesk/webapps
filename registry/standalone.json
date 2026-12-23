@@ -6214,42 +6214,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.2.20261222",
-          "url": "https://github.com/neurodesk/webapps/releases/download/limbstack-v0.2.20261222/limbstack-0.2.20261222-linux-x64.tar.gz",
-          "sha256": "bb20e0288a107375e72dd14e810c7ea6de3e03d3cf648e37d6321cffd1ed1800",
-          "bytes": 47827167,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/limbstack-v0.2.20261222/limbstack-0.2.20261222-linux-x64.tar.gz.validation.txt",
+          "version": "0.2.20261223",
+          "url": "https://github.com/neurodesk/webapps/releases/download/limbstack-v0.2.20261223/limbstack-0.2.20261223-linux-x64.tar.gz",
+          "sha256": "6d889bcf571626707afcd097a1a77d3baa930432feaddb560ea788ea37a620ca",
+          "bytes": 47828608,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/limbstack-v0.2.20261223/limbstack-0.2.20261223-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": false,
-          "command": "tar -xzf limbstack-0.2.20261222-linux-x64.tar.gz\n./limbstack-0.2.20261222-linux-x64/limbstack slab1.nii.gz results --slab2 slab2.nii.gz",
+          "command": "tar -xzf limbstack-0.2.20261223-linux-x64.tar.gz\n./limbstack-0.2.20261223-linux-x64/limbstack slab1.nii.gz results --slab2 slab2.nii.gz",
           "scanner": {
             "displayName": "LimbStack MRI",
-            "descriptorSha256": "5dc7839e6c355bdec66cc04c665d29909dd7c63c63b781f0697e4c6d98434772"
+            "descriptorSha256": "47e68fd5991b91016295436c63f0728e407d93b34f8c37de7d991368ba1d6fdc"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.2.20261222",
-          "url": "https://github.com/neurodesk/webapps/releases/download/limbstack-v0.2.20261222/limbstack-0.2.20261222-macos-arm64.pkg",
-          "sha256": "128ba71db7306d40dc0e6c96da7fd442893f1a25b22bc3679399444c954cb955",
-          "bytes": 41535093,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/limbstack-v0.2.20261222/limbstack-0.2.20261222-macos-arm64.pkg.validation.txt",
+          "version": "0.2.20261223",
+          "url": "https://github.com/neurodesk/webapps/releases/download/limbstack-v0.2.20261223/limbstack-0.2.20261223-macos-arm64.pkg",
+          "sha256": "79d4a6937d2cc15e8956ad537b1d533b153855dfb65bf43f63f624bbd1148c16",
+          "bytes": 41535042,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/limbstack-v0.2.20261223/limbstack-0.2.20261223-macos-arm64.pkg.validation.txt",
           "modelsIncluded": false,
-          "command": "sudo installer -pkg limbstack-0.2.20261222-macos-arm64.pkg -target /\nlimbstack self-check\nlimbstack slab1.nii.gz results --slab2 slab2.nii.gz"
+          "command": "sudo installer -pkg limbstack-0.2.20261223-macos-arm64.pkg -target /\nlimbstack self-check\nlimbstack slab1.nii.gz results --slab2 slab2.nii.gz"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.2.20261222",
-          "url": "https://github.com/neurodesk/webapps/releases/download/limbstack-v0.2.20261222/limbstack-0.2.20261222-windows-x64.zip",
-          "sha256": "1dc711837617047bbc17e75c0d1270d3a6924ffa811062d1664aac4d9dd292ae",
-          "bytes": 38625120,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/limbstack-v0.2.20261222/limbstack-0.2.20261222-windows-x64.zip.validation.txt",
+          "version": "0.2.20261223",
+          "url": "https://github.com/neurodesk/webapps/releases/download/limbstack-v0.2.20261223/limbstack-0.2.20261223-windows-x64.zip",
+          "sha256": "18af43ba1ecb4ae99415736e1f3a5bdc82ae93b07988ec527cfbfc38e75e7872",
+          "bytes": 38627526,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/limbstack-v0.2.20261223/limbstack-0.2.20261223-windows-x64.zip.validation.txt",
           "modelsIncluded": false,
-          "command": "Expand-Archive -Path .\\limbstack-0.2.20261222-windows-x64.zip -DestinationPath .\n.\\limbstack-0.2.20261222-windows-x64\\limbstack.exe slab1.nii.gz results --slab2 slab2.nii.gz",
+          "command": "Expand-Archive -Path .\\limbstack-0.2.20261223-windows-x64.zip -DestinationPath .\n.\\limbstack-0.2.20261223-windows-x64\\limbstack.exe slab1.nii.gz results --slab2 slab2.nii.gz",
           "scanner": {
             "displayName": "LimbStack MRI",
-            "descriptorSha256": "f2862081f45acd13c0a9757703f708f7f4b6899d23fec5bae61eb777db578dbd"
+            "descriptorSha256": "1a11bc56a7bc196194bbd518f6bd56283af72ec096f6613106ec628a991b3676"
           }
         }
       ],
