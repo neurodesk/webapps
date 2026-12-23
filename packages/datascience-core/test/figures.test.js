@@ -571,6 +571,42 @@ test('histogram hit regions derive edge precision from actual bin width across n
   }, 800, 352);
   assert.equal(offsetHist.regions[0].label, '1384000–1384100 · Count 4');
   assert.equal(offsetHist.regions[1].label, '1384100–1384200 · Count 6');
+
+  // Ultra-narrow 16-decimal domain keeps all 31 edges distinct, and shared boundaries match across adjacent bins.
+  const ultraEdges = Array.from({ length: 31 }, (_, i) => (i === 30 ? 0.100000000000003 : 0.1 + 3e-15 * (i / 30)));
+  const ultraHist = renderSvg({
+    type: 'histogram',
+    x: 'Signal',
+    y: 'Count',
+    edges: ultraEdges,
+    counts: Array(30).fill(1),
+  }, 800, 352);
+  const ultraEdgeStrings = new Set();
+  for (let i = 0; i < ultraHist.regions.length; i++) {
+    const [lo, hi] = ultraHist.regions[i].label.split(' · ')[0].split('–');
+    assert.notEqual(lo, hi, `Collapsed ultra-narrow bin ${i}: ${ultraHist.regions[i].label}`);
+    ultraEdgeStrings.add(lo);
+    ultraEdgeStrings.add(hi);
+    if (i > 0) {
+      const prevHi = ultraHist.regions[i - 1].label.split(' · ')[0].split('–')[1];
+      assert.equal(lo, prevHi);
+    }
+  }
+  assert.equal(ultraEdgeStrings.size, 31);
+
+  const sharedEdges = Array.from({ length: 7 }, (_, i) => (i === 6 ? 7 : 5 + 2 * (i / 6)));
+  const sharedHist = renderSvg({
+    type: 'histogram',
+    x: 'Value',
+    y: 'Count',
+    edges: sharedEdges,
+    counts: Array(6).fill(2),
+  }, 800, 352);
+  for (let i = 1; i < sharedHist.regions.length; i++) {
+    const prevHi = sharedHist.regions[i - 1].label.split(' · ')[0].split('–')[1];
+    const currLo = sharedHist.regions[i].label.split(' · ')[0].split('–')[0];
+    assert.equal(currLo, prevHi, `Shared boundary mismatch at bin ${i}: ${prevHi} vs ${currLo}`);
+  }
 });
 
 test('20-category heatmap gives every strip tier distinct opacity and cutout geometry', () => {

@@ -52,8 +52,30 @@ function formatBinEdge(value, binWidth) {
       return String(fromSig);
     }
   }
-  const decimals = Math.max(0, Math.min(15, Math.ceil(-Math.log10(binWidth)) + 1));
-  return value.toFixed(decimals).replace(/(\.\d*?[1-9])0+$/, '$1').replace(/\.0+$/, '');
+  const decimals = Math.max(0, Math.ceil(-Math.log10(binWidth)) + 1);
+  if (decimals <= 20) {
+    return value.toFixed(decimals).replace(/(\.\d*?[1-9])0+$/, '$1').replace(/\.0+$/, '');
+  }
+  return String(value);
+}
+
+function formatHistogramEdges(edges, fallbackStep) {
+  let minGap = Infinity;
+  for (let i = 0; i + 1 < edges.length; i++) {
+    const gap = Math.abs(edges[i + 1] - edges[i]);
+    if (Number.isFinite(gap) && gap > 0 && gap < minGap) {
+      minGap = gap;
+    }
+  }
+  const refWidth = Number.isFinite(minGap) ? minGap : fallbackStep;
+  const labels = edges.map(edge => formatBinEdge(edge, refWidth));
+  for (let i = 0; i + 1 < edges.length; i++) {
+    if (edges[i] !== edges[i + 1] && labels[i] === labels[i + 1]) {
+      labels[i] = String(edges[i]);
+      labels[i + 1] = String(edges[i + 1]);
+    }
+  }
+  return labels;
 }
 
 export function format(value, precision = 6) {
@@ -234,6 +256,7 @@ export function paintChart(ctx, width, height, plot, palette) {
   const regions = [];
   if (bars) {
     const step = span / Math.max(1, plot.counts.length);
+    const edgeLabels = formatHistogramEdges(plot.edges, xScale.step);
     ctx.fillStyle = palette.baseC;
     plot.counts.forEach((count, i) => {
       const bx = left + step * i;
@@ -243,15 +266,13 @@ export function paintChart(ctx, width, height, plot, palette) {
       ctx.fillRect(bx, by, bw, bh);
       const hitH = Math.max(8, bh);
       const hitY = bh < 8 ? Math.max(top, by - (hitH - bh)) : by;
-      const rawBin = Math.abs(plot.edges[i + 1] - plot.edges[i]);
-      const binWidth = Number.isFinite(rawBin) && rawBin > 0 ? rawBin : xScale.step;
       regions.push({
         kind: 'rect',
         x: bx,
         y: hitY,
         w: Math.max(4, bw),
         h: hitH,
-        label: `${formatBinEdge(plot.edges[i], binWidth)}–${formatBinEdge(plot.edges[i + 1], binWidth)} · ${plot.y} ${count}`,
+        label: `${edgeLabels[i]}–${edgeLabels[i + 1]} · ${plot.y} ${count}`,
       });
     });
     return regions;
