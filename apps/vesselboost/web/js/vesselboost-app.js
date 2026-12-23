@@ -218,10 +218,12 @@ class VesselBoostApp {
         const load = async () => {
           const files = await fetchFiles();
           assertCurrent();
+          this._loadingExample = true;
           this._activeLoadSignal = signal || null;
           try {
             await this.fileIOController._acceptFile(files[0], true);
           } finally {
+            this._loadingExample = false;
             this._activeLoadSignal = null;
           }
           assertCurrent();
@@ -246,11 +248,7 @@ class VesselBoostApp {
     if (fileInput) {
       fileInput.addEventListener('change', (e) => {
         if (!e.target.files?.length) return;
-        const restoreDefaultModel = this._lastInputWasExample;
-        this.runFileImport(async () => {
-          await this.fileIOController.handleFiles(e.target.files);
-          this._resetExampleModelIfNeeded(restoreDefaultModel);
-        }).catch(() => {});
+        this.runFileImport(() => this.fileIOController.handleFiles(e.target.files)).catch(() => {});
       });
     }
 
@@ -431,12 +429,10 @@ class VesselBoostApp {
       zone.classList.remove('dragover');
       const items = e.dataTransfer?.items;
       if (!items?.length) return;
-      const restoreDefaultModel = this._lastInputWasExample;
-      this.runFileImport(async () => {
+      this.runFileImport(() => {
         const files = Array.from(items, item => item.getAsFile?.()).filter(Boolean);
-        if (files.some(isNiftiFile)) await this.fileIOController.handleFiles(files);
-        else await this.fileIOController.dicomController.convertDropItems(items);
-        this._resetExampleModelIfNeeded(restoreDefaultModel);
+        if (files.some(isNiftiFile)) return this.fileIOController.handleFiles(files);
+        return this.fileIOController.dicomController.convertDropItems(items);
       }).catch(() => {});
     });
   }
@@ -657,6 +653,9 @@ class VesselBoostApp {
 
       if (!this.inferenceExecutor.wasmAvailable) {
         throw new Error('Required VesselBoost preprocessing WASM is not initialized.');
+      }
+      if (!this._loadingExample && this._lastInputWasExample) {
+        this._resetExampleModelIfNeeded(true);
       }
       this.syncStepControls();
     } catch (error) {
