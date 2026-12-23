@@ -46,7 +46,7 @@ const CLINICAL_EPONYM_PAIRS = new Set([
   'austin flint', 'charles bonnet', 'rose bengal', 'jack knife', 'frank blood',
   'thomas test', 'allen test', 'weber test', 'rinne test', 'bell palsy', 'parkinson disease',
   'alzheimer disease', 'crohn disease', 'hodgkin lymphoma', 'addison disease', 'graves disease',
-  'cushing syndrome', 'marfan syndrome', 'raynaud phenomenon', 'guillain barre', 'charcot marie',
+  'cushing syndrome', 'marfan syndrome', 'raynaud phenomenon', 'guillain barre', 'charcot marie', 'marie tooth',
   'mallory weiss', 'zollinger ellison', 'wernicke korsakoff', 'salter harris', 'osgood schlatter',
   'legg calve', 'goodpasture syndrome', 'barthel index', 'apgar score', 'glasgow coma',
   'beck depression', 'hamilton depression', 'katz index', 'lawton scale', 'braden scale',
@@ -139,23 +139,26 @@ const CLINICAL_QUALIFIER_WORDS = new Set([
   'vascular', 'venous', 'visceral', 'vital', 'whole', 'worst', 'wrist',
 ]);
 
-// All-caps vital/lab header acronyms (plus mixed-case SpO2) that indicate a clinical metric when followed by ":" or a non-age value.
+// All-caps vital/lab header acronyms (plus mixed-case SpO2/Spo2) that indicate a clinical metric when followed by ":" or a non-age value.
 const CLINICAL_VITAL_ACRONYMS = new Set([
-  'BP', 'HR', 'RR', 'SPO2', 'SpO2', 'BMI', 'DOB', 'MRN', 'WBC', 'RBC', 'HGB', 'HCT', 'PLT',
+  'BP', 'HR', 'RR', 'SPO2', 'SpO2', 'Spo2', 'BMI', 'DOB', 'MRN', 'WBC', 'RBC', 'HGB', 'HCT', 'PLT',
   'INR', 'TSH', 'PSA', 'BUN', 'CR', 'ALT', 'AST', 'BNP', 'CRP', 'ESR', 'CK', 'LDH',
 ]);
 
 // Non-name clinical nouns that appear as the 2nd token of an eponym in CLINICAL_EPONYM_PAIRS
 // (distinguishing clinical terms like "Wells Score", "Braden Scale", "Parkinson Disease" from
-// person-name-shaped eponyms like "Mallory Weiss", "Charles Bonnet", "Salter Harris" in Name/Patient fields).
+// surname-compatible eponyms like "Frank Blood", "Mallory Weiss", "Charles Bonnet", "Salter Harris").
 const CLINICAL_EPONYM_SECOND_WORDS = new Set([
-  ...COLON_CLINICAL_LABEL_WORDS,
   'arteritis', 'coma', 'contracture', 'criteria', 'depression', 'disease', 'diverticulum',
-  'fall', 'fracture', 'lymphoma', 'murmur', 'neuroma', 'palsy', 'phenomenon', 'position',
-  'procedure', 'syndrome', 'test', 'thyroiditis', 'tumor',
+  'fall', 'fracture', 'index', 'lymphoma', 'murmur', 'neuroma', 'palsy', 'phenomenon', 'position',
+  'procedure', 'scale', 'score', 'syndrome', 'test', 'thyroiditis', 'tumor',
 ]);
 
-const EPONYM_LABEL_FOLLOWERS = /^[ \t]+(?:score|scale|index|criteria|class|classification|grade|stage|tear|murmur|syndrome|disease|stain|position|sign|phenomenon|triad|reflex|maneuver|titer|assay)\b/i;
+const EPONYM_SURNAME_WORDS = new Set(['bengal', 'blood', 'bonnet', 'flint', 'knife']);
+
+const EPONYM_LABEL_FOLLOWERS = /^[ \t]+(?:score|scale|index|criteria|class|classification|grade|stage|type|tear|laceration|murmur|syndrome|disease|stain|dye|solution|position|sign|phenomenon|triad|reflex|maneuver|titer|assay|test|fracture|lesion|deformity|defect|impaction|injury|purpura|vasculitis|nephritis|granulomatosis|encephalopathy|spasticity|rigidity|tooth|perthes)\b/i;
+
+const EXPLICIT_PERSON_NAME_LABEL_RE = /\b(?:Name|Signed[ \t]+by|Dictated[ \t]+by|Attending|PCP|Clinician|Contact|Spouse|Daughter|Son|Mother|Father)\b/i;
 
 // Recognizes demographic age/sex expressions ("36-year-old", "42M", "45F", "34 y/o", "61 F")
 // so surnames followed by an age ("Priya Blood 36-year-old", "Wei Pain 45F") are never mistaken for metrics.
@@ -305,7 +308,7 @@ const PHI_TEXT_RULES = [
       let out = text;
       let count = 0;
 
-      const isClinicalAcronym = tok => tok === 'SpO2' || (tok === tok.toUpperCase() && CLINICAL_ALLCAPS_WORDS.has(tok));
+      const isClinicalAcronym = tok => tok === 'SpO2' || tok === 'Spo2' || (tok === tok.toUpperCase() && CLINICAL_ALLCAPS_WORDS.has(tok));
       const isValidNameTok = tok => {
         const low = tok.toLowerCase();
         if (NON_SURNAME_WORDS.has(low)) return false;
@@ -402,7 +405,7 @@ const PHI_TEXT_RULES = [
       // while keeping token-to-token gaps horizontal so headings on the next line ("Patient: Jane Doe\nDiagnosis:") stay intact.
       const labelPrefixRe = /\b(?:Patient(?:[ \t]+Name)?|Pt\.?[ \t]+Name|Pt|Name|Signed[ \t]+by|Dictated[ \t]+by|Attending|PCP|Provider|Clinician|Contact|Spouse|Daughter|Son|Mother|Father|Emergency[ \t]+Contact|Discharge[ \t]+summary)[ \t]*[:–-][ \t]*(?:\r?\n[ \t]*)?/gi;
       const commaNameRe = new RegExp(`^(${NAME_TOK_SRC})[ \\t]*,[ \\t]*(${NAME_TOK_SRC})(?:[ \\t]+([A-Z]\\.?|${NAME_TOK_SRC}))?(?=[ \\t]|$|[,;.)\\]!?:\\r\\n])`);
-      const spaceNameRe = new RegExp(`^(${NAME_TOK_SRC})(?:[ \\t]+([A-Z]\\.?))?[ \\t]+(${NAME_TOK_SRC}|SpO2|SPO2)(?=[ \\t]|$|[,;.)\\]!?:\\r\\n])`);
+      const spaceNameRe = new RegExp(`^(${NAME_TOK_SRC})(?:[ \\t]+([A-Z]\\.?))?[ \\t]+(${NAME_TOK_SRC}|SpO2|Spo2|SPO2)(?=[ \\t]|$|[,;.)\\]!?:\\r\\n])`);
       {
         const chunks = [];
         let cursor = 0;
@@ -450,18 +453,24 @@ const PHI_TEXT_RULES = [
               const tok1Low = tok1.toLowerCase();
               const tok2Low = tok2.toLowerCase();
               const pairLow = `${tok1Low} ${tok2Low}`;
+              const isExplicitNameLabel = EXPLICIT_PERSON_NAME_LABEL_RE.test(lm[0]);
+              const hasDemographicAge = AGE_OR_SEX_NUM_RE.test(afterBase);
               const isClinicalEponymPair = !mid
+                && !isExplicitNameLabel
+                && !hasDemographicAge
                 && CLINICAL_EPONYM_PAIRS.has(pairLow)
                 && (
                   CLINICAL_EPONYM_SECOND_WORDS.has(tok2Low)
-                  || (pairLow === 'child pugh' && nextAfterBase === ':')
                   || EPONYM_LABEL_FOLLOWERS.test(afterBase)
+                  || (pairLow === 'child pugh' && /^[ \t]*(?::|[ABC](?=\s|$|[,;.)\]!?:]))/.test(afterBase))
+                  || (pairLow === 'salter harris' && /^[ \t]+(?:I|II|III|IV|V)\b/.test(afterBase))
+                  || (pairLow === 'frank blood' && /^[ \t]+(?:in|per|pressure|noted|present|stool|urine)\b/i.test(afterBase))
                 );
               const isQualifiedNumericMetric = !mid
                 && CLINICAL_QUALIFIER_WORDS.has(tok1Low)
                 && COLON_CLINICAL_LABEL_WORDS.has(tok2Low)
                 && /^[ \t]+\d/.test(afterBase)
-                && !AGE_OR_SEX_NUM_RE.test(afterBase);
+                && !hasDemographicAge;
               if (
                 isValidSurnameAfterContext(tok1, '')
                 && !CLINICAL_HEADING_PHRASES.has(pairLow)
@@ -525,7 +534,7 @@ const PHI_TEXT_RULES = [
         const isLastAllCaps = last === last.toUpperCase() && last.length >= 2;
         const after = out.slice(offset + full.length, offset + full.length + 32);
         const pairKey = `${firstLow} ${lastLow}`;
-        const isClinicalEponym = CLINICAL_EPONYM_PAIRS.has(pairKey)
+        const isClinicalEponym = (!mid && CLINICAL_EPONYM_PAIRS.has(pairKey) && !AGE_OR_SEX_NUM_RE.test(after))
           || (NON_SURNAME_WORDS.has(lastLow) && CLINICAL_EPONYM_FOLLOWERS.test(after));
         // Allow ALL-CAPS given name with ALL-CAPS surname OR mixed/apostrophe surname ("JOHN O\u2019Connor", "JOHN SMITH")
         const caseCompatible = !isFirstAllCaps || isLastAllCaps || /^[A-Z](?:[a-z]|['\u2019][A-Z])/.test(last);
@@ -553,8 +562,10 @@ const PHI_TEXT_RULES = [
           count += 1;
           continue;
         }
+        const hasValidPass3Last = isValidNameTok(last)
+          || ((Boolean(mid) || AGE_OR_SEX_NUM_RE.test(after)) && EPONYM_SURNAME_WORDS.has(lastLow));
         const shouldRedact = isGivenBase
-          && isValidNameTok(last)
+          && hasValidPass3Last
           && !periodlessMidConflict;
         if (shouldRedact) {
           let endPos = afterFullPos;
