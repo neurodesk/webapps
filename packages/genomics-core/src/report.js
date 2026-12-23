@@ -26,7 +26,7 @@ export function renderDataTable(headers, rows, { numericColumns = new Set(), row
     )).join('');
     return `<tr${flag}>${cells}</tr>`;
   }).join('');
-  return `<div class="nd-table-scroll"><table class="nd-data-table"><thead><tr>${thead}</tr></thead><tbody>${tbody}</tbody></table></div>`;
+  return `<div class="nd-table-scroll"><table class="nd-data-table nd-wrap-words"><thead><tr>${thead}</tr></thead><tbody>${tbody}</tbody></table></div>`;
 }
 
 export function buildProvenanceReport({ app, version, inputName, parameters = {}, summary = {}, note = 'For research use only; not validated for clinical diagnosis.' }) {

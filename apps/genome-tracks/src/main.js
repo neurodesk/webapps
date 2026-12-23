@@ -16,6 +16,7 @@ import { serializeBed } from "@neurodesk/genomics-core/intervals";
 import { sameChromName } from "@neurodesk/genomics-core/indexed";
 import { bindCanvasHoverInspector, canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { drawGenomeTracks } from "@neurodesk/genomics-core/plots-wave2";
+import { createInputPreviewController } from "@neurodesk/genomics-core/preview";
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
 import { createGenomicsRunController, createHandoffActions } from "@neurodesk/genomics-core/runner";
 import workerUrl from "./worker.js?worker&url";
@@ -71,6 +72,10 @@ let currentRun = null;
 let activeView = "tracks";
 let activeRegion = null;
 let exportVersion = 0;
+
+const preview = createInputPreviewController({
+  onUpdate: () => renderActiveView(),
+});
 
 function status(message, isError = false, channel = "technical") {
   const el = $("statusText");
@@ -147,10 +152,31 @@ function renderActiveView() {
   const emptyEl = $("emptyState");
   const hasRun = Boolean(currentRun && activeRegion);
   const hasReadyExports = Boolean(currentRun?.files?.regionBed?.file && activeRegion);
-  emptyEl.hidden = hasRun;
   setNavDisabled(!hasReadyExports);
 
   if (!hasRun) {
+    if (preview.hasPreview()) {
+      const pv = preview.getState();
+      const palette = readGenomicsPalette(document);
+      emptyEl.hidden = true;
+      if (pv.viewerData && activeView !== "report") {
+        canvas.hidden = false;
+        reportEl.hidden = true;
+        drawGenomeTracks(canvas, {
+          tracks: pv.viewerData.tracks,
+          region: pv.viewerData.region,
+          palette,
+        });
+      } else {
+        canvas.hidden = true;
+        reportEl.hidden = false;
+        reportEl.innerHTML = pv.html;
+      }
+      $("viewerPrimary").textContent = pv.primaryText || (currentFiles.length ? `${currentFiles.length} track(s) staged` : "");
+      $("viewerSecondary").textContent = pv.secondaryText || currentFiles.map((f) => f.name).join(", ");
+      return;
+    }
+    emptyEl.hidden = false;
     canvas.hidden = false;
     reportEl.hidden = true;
     clearCanvas(canvas, { palette: readGenomicsPalette(document) });
@@ -158,6 +184,7 @@ function renderActiveView() {
     $("viewerSecondary").textContent = currentFiles.map((f) => f.name).join(", ");
     return;
   }
+  emptyEl.hidden = true;
 
   const { result } = currentRun;
   const palette = readGenomicsPalette(document);
@@ -177,9 +204,15 @@ function renderActiveView() {
 }
 
 function currentIdleSecondary() {
-  if (!currentRun?.result) return currentFiles.map((f) => f.name).join(", ");
-  const { result } = currentRun;
-  return `${result.tracks.length} tracks · ${result.tracks.map((t) => t.format.toUpperCase()).join(" + ")}`;
+  if (currentRun?.result) {
+    const { result } = currentRun;
+    return `${result.tracks.length} tracks · ${result.tracks.map((t) => t.format.toUpperCase()).join(" + ")}`;
+  }
+  if (preview.hasPreview()) {
+    const pv = preview.getState();
+    if (pv.secondaryText) return pv.secondaryText;
+  }
+  return currentFiles.map((f) => f.name).join(", ");
 }
 
 const stopHover = bindCanvasHoverInspector($("canvas"), {
@@ -237,7 +270,17 @@ function setFiles(files, { announce = true } = {}) {
   $("fileInfo").hidden = !currentFiles.length;
   $("runButton").disabled = !currentFiles.length;
   progress.reset(currentFiles.length ? "Ready" : "Drag and drop files");
-  renderActiveView();
+  if (currentFiles.length) {
+    preview.load(currentFiles, {
+      kind: "tracks",
+      viewerKind: "genome-tracks",
+      actionLabel: "Render tracks",
+      region: $("regionInput").value.trim(),
+    });
+  } else {
+    preview.clear();
+    renderActiveView();
+  }
   if (announce) runner.announceFiles(currentFiles);
 }
 
@@ -295,6 +338,9 @@ function adjustRegion(factor, shiftFraction = 0) {
   runRef.files = updated.files;
   results.render(runRef.files);
   handoffActions.render();
+  const regionMsg = `Tracks ready · ${runRef.result.tracks.length} tracks · ${updated.feats.length} features in view`;
+  progress.setText(regionMsg);
+  log.log(regionMsg, "info", "technical");
   let exportCanvas = $("canvas");
   if (activeView !== "tracks") {
     const viewerRect = $("viewer").getBoundingClientRect();
@@ -383,6 +429,7 @@ async function runAnalysis(externalSignal, overrideParams) {
       results.render();
       handoffActions.render();
       $("outputSection").open = false;
+      if (error?.name !== "AbortError") preview.suppress();
       renderActiveView();
       progress.reset(currentFiles.length ? "Ready" : "Drag and drop files");
       if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");
@@ -433,6 +480,17 @@ const exampleControl = createExampleSelector({
 });
 $("exampleControl").append(exampleControl);
 
+$("regionInput").addEventListener("change", () => {
+  if (!currentRun && currentFiles.length) {
+    preview.load(currentFiles, {
+      kind: "tracks",
+      viewerKind: "genome-tracks",
+      actionLabel: "Render tracks",
+      region: $("regionInput").value.trim(),
+    });
+  }
+});
+
 $("runButton").addEventListener("click", () => {
   void runAnalysis().catch(() => {});
 });
@@ -455,6 +513,7 @@ registerAppAutomation({
 });
 
 window.addEventListener("pagehide", (event) => {
+  preview.cancel();
   exampleControl.cancel();
   handoffActions.onPageHide(event);
   if (event.persisted) {

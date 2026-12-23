@@ -14,6 +14,7 @@ import { sendHandoff } from "@neurodesk/webapp-components/handoff";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { buildFilteredVcf, classifyAllele, extractFormatDepth, parseInfoField } from "@neurodesk/genomics-core/vcf";
 import { clearCanvas, drawBarHistogram, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
+import { createInputPreviewController } from "@neurodesk/genomics-core/preview";
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
 import { createGenomicsRunController, createHandoffActions } from "@neurodesk/genomics-core/runner";
 import { serializeDelimited } from "@neurodesk/genomics-core/tables";
@@ -70,6 +71,10 @@ $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 let currentFile = null;
 let currentRun = null;
 let activeView = "table";
+
+const preview = createInputPreviewController({
+  onUpdate: () => renderActiveView(),
+});
 
 function status(message, isError = false, channel = "technical") {
   const el = $("statusText");
@@ -184,8 +189,18 @@ function renderActiveView() {
   const reportEl = $("report");
   const emptyEl = $("emptyState");
   const hasRun = Boolean(currentRun);
-  emptyEl.hidden = hasRun;
   if (!hasRun) {
+    if (preview.hasPreview()) {
+      const pv = preview.getState();
+      emptyEl.hidden = true;
+      canvas.hidden = true;
+      reportEl.hidden = false;
+      reportEl.innerHTML = pv.html;
+      $("viewerPrimary").textContent = pv.primaryText || (currentFile ? currentFile.name : "");
+      $("viewerSecondary").textContent = pv.secondaryText || (currentFile ? `${currentFile.size.toLocaleString()} bytes` : "");
+      return;
+    }
+    emptyEl.hidden = false;
     canvas.hidden = false;
     reportEl.hidden = true;
     clearCanvas(canvas, { palette: readGenomicsPalette(document) });
@@ -193,6 +208,7 @@ function renderActiveView() {
     $("viewerSecondary").textContent = currentFile ? `${currentFile.size.toLocaleString()} bytes` : "";
     return;
   }
+  emptyEl.hidden = true;
 
   const { result } = currentRun;
   const palette = readGenomicsPalette(document);
@@ -206,13 +222,27 @@ function renderActiveView() {
     drawBarHistogram(
       canvas,
       result.qualHistogram.map((b) => ({ label: b.label ?? String(b.binStart), value: b.count })),
-      { palette, title: "Variant QUAL distribution", xLabel: "QUAL bin", yLabel: "Variants", color: palette.primary },
+      {
+        palette,
+        title: "Variant QUAL distribution",
+        xLabel: "QUAL bin",
+        yLabel: "Variants",
+        color: palette.primary,
+        emptyMessage: "No QUAL scores present in this VCF (all QUAL = '.').",
+      },
     );
   } else if (activeView === "dp") {
     drawBarHistogram(
       canvas,
       result.dpHistogram.map((b) => ({ label: b.label ?? String(b.binStart), value: b.count })),
-      { palette, title: "Read depth (INFO/DP or FORMAT/DP) distribution", xLabel: "Depth (DP)", yLabel: "Variants", color: palette.strandFwd },
+      {
+        palette,
+        title: "Read depth (INFO/DP or FORMAT/DP) distribution",
+        xLabel: "Depth (DP)",
+        yLabel: "Variants",
+        color: palette.strandFwd,
+        emptyMessage: "No depth values (INFO/DP or FORMAT/DP) present in this VCF.",
+      },
     );
   } else {
     drawBarHistogram(
@@ -275,7 +305,12 @@ function setFile(file, { announce = true } = {}) {
   $("fileInfo").hidden = !currentFile;
   $("runButton").disabled = !currentFile;
   progress.reset(currentFile ? "Ready" : "Drag and drop files");
-  renderActiveView();
+  if (currentFile) {
+    preview.load([currentFile], { kind: "vcf", actionLabel: "Inspect VCF" });
+  } else {
+    preview.clear();
+    renderActiveView();
+  }
   if (announce) runner.announceFiles(currentFile ? [currentFile] : []);
 }
 
@@ -321,7 +356,7 @@ async function runAnalysis(externalSignal, overrideParams) {
       files: {
         filteredVcf: { description: `Filtered VCF${partialSuffix}`, viewable: true, view: "table", file: filteredVcfFile },
         table: { description: `Variant table (TSV)${partialSuffix}`, viewable: true, view: "table", file: tableFile },
-        summary: { description: "Summary report (JSON)", viewable: true, view: "qual", file: summaryFile },
+        summary: { description: "Summary report (JSON)", viewable: true, view: "table", file: summaryFile },
       },
     };
     activeView = "table";
@@ -352,6 +387,7 @@ async function runAnalysis(externalSignal, overrideParams) {
       results.render();
       handoffActions.render();
       $("outputSection").open = false;
+      if (error?.name !== "AbortError") preview.suppress();
       renderActiveView();
       progress.reset(currentFile ? "Ready" : "Drag and drop files");
       if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");
@@ -432,6 +468,7 @@ registerAppAutomation({
 });
 
 window.addEventListener("pagehide", (event) => {
+  preview.cancel();
   exampleControl.cancel();
   handoffActions.onPageHide(event);
   if (event.persisted) {

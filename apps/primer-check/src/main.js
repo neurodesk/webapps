@@ -13,6 +13,7 @@ import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { drawPrimerDashboard } from "@neurodesk/genomics-core/plots-wave2";
+import { createInputPreviewController } from "@neurodesk/genomics-core/preview";
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
 import { createGenomicsRunController } from "@neurodesk/genomics-core/runner";
 import { serializeDelimited } from "@neurodesk/genomics-core/tables";
@@ -68,6 +69,39 @@ $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 let currentFile = null;
 let currentRun = null;
 let activeView = "amplicon";
+let lastPreviewPrimers = "";
+
+const preview = createInputPreviewController({
+  onUpdate: () => renderActiveView(),
+});
+
+function buildPrimerExtraCards() {
+  const fwd = $("fwdPrimer").value.trim();
+  const rev = $("revPrimer").value.trim();
+  const fmt = (seq) => {
+    if (!seq) return "Not set";
+    const shown = seq.length > 24 ? `${seq.slice(0, 22)}…` : seq;
+    return `${shown} (${seq.length} nt)`;
+  };
+  return [
+    { label: "Forward primer", value: fmt(fwd) },
+    { label: "Reverse primer", value: fmt(rev) },
+  ];
+}
+
+function refreshInputPreview() {
+  lastPreviewPrimers = `${$("fwdPrimer").value.trim()}|${$("revPrimer").value.trim()}`;
+  if (!currentFile) {
+    preview.clear();
+    renderActiveView();
+    return;
+  }
+  preview.load([currentFile], {
+    kind: "genbank",
+    actionLabel: "Check primers",
+    extraCards: buildPrimerExtraCards(),
+  });
+}
 
 function status(message, isError = false, channel = "technical") {
   const el = $("statusText");
@@ -162,8 +196,18 @@ function renderActiveView() {
   const reportEl = $("report");
   const emptyEl = $("emptyState");
   const hasRun = Boolean(currentRun);
-  emptyEl.hidden = hasRun;
   if (!hasRun) {
+    if (preview.hasPreview()) {
+      const pv = preview.getState();
+      emptyEl.hidden = true;
+      canvas.hidden = true;
+      reportEl.hidden = false;
+      reportEl.innerHTML = pv.html;
+      $("viewerPrimary").textContent = pv.primaryText || (currentFile ? currentFile.name : "");
+      $("viewerSecondary").textContent = pv.secondaryText || (currentFile ? `${currentFile.size.toLocaleString()} bytes` : "");
+      return;
+    }
+    emptyEl.hidden = false;
     canvas.hidden = false;
     reportEl.hidden = true;
     clearCanvas(canvas, { palette: readGenomicsPalette(document) });
@@ -171,6 +215,7 @@ function renderActiveView() {
     $("viewerSecondary").textContent = currentFile ? `${currentFile.size.toLocaleString()} bytes` : "";
     return;
   }
+  emptyEl.hidden = true;
 
   const { result } = currentRun;
   const palette = readGenomicsPalette(document);
@@ -216,7 +261,7 @@ function setFile(file, { announce = true } = {}) {
   $("fileInfo").hidden = !currentFile;
   $("runButton").disabled = !currentFile;
   progress.reset(currentFile ? "Ready" : "Drag and drop files");
-  renderActiveView();
+  refreshInputPreview();
   if (announce) runner.announceFiles(currentFile ? [currentFile] : []);
 }
 
@@ -303,6 +348,7 @@ async function runAnalysis(externalSignal, overrideParams) {
       currentRun = null;
       results.render();
       $("outputSection").open = false;
+      if (error?.name !== "AbortError") preview.suppress();
       renderActiveView();
       progress.reset(currentFile ? "Ready" : "Drag and drop files");
       if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");
@@ -353,6 +399,18 @@ const exampleControl = createExampleSelector({
 });
 $("exampleControl").append(exampleControl);
 
+function onPrimerEdit() {
+  if (currentRun || !currentFile) return;
+  const key = `${$("fwdPrimer").value.trim()}|${$("revPrimer").value.trim()}`;
+  if (key === lastPreviewPrimers) return;
+  refreshInputPreview();
+}
+
+$("fwdPrimer").addEventListener("input", onPrimerEdit);
+$("fwdPrimer").addEventListener("change", onPrimerEdit);
+$("revPrimer").addEventListener("input", onPrimerEdit);
+$("revPrimer").addEventListener("change", onPrimerEdit);
+
 $("runButton").addEventListener("click", () => {
   void runAnalysis().catch(() => {});
 });
@@ -381,6 +439,7 @@ registerAppAutomation({
 });
 
 window.addEventListener("pagehide", () => {
+  preview.cancel();
   exampleControl.destroy();
   runner.supersedeActive();
   stopThemeWatch();

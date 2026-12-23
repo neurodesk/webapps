@@ -12,6 +12,7 @@ import {
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { canvasToPngBlob, clearCanvas, drawSangerTrace, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
+import { createInputPreviewController } from "@neurodesk/genomics-core/preview";
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
 import { createGenomicsRunController } from "@neurodesk/genomics-core/runner";
 import { serializeDelimited } from "@neurodesk/genomics-core/tables";
@@ -80,6 +81,12 @@ const runner = createGenomicsRunController({
   fileInput: $("datasetInput"),
   onStatus: (msg) => status(msg, false, "technical"),
   onLog: (msg, level) => log.log(msg, level, "analysis"),
+});
+
+const preview = createInputPreviewController({
+  onUpdate: () => {
+    if (!currentRun) renderActiveView();
+  },
 });
 
 function splitBundle(files) {
@@ -160,11 +167,39 @@ function renderActiveView() {
   const reportEl = $("report");
   const emptyEl = $("emptyState");
   const hasRun = Boolean(currentRun);
-  emptyEl.hidden = hasRun;
+  const pv = preview.getState();
+  const hasPreview = preview.hasPreview();
+  emptyEl.hidden = hasRun || hasPreview;
   if (!hasRun) {
+    const palette = readGenomicsPalette(document);
+    if (hasPreview) {
+      if (pv.viewerData?.ab1 && activeView !== "report") {
+        const maxStart = Math.max(0, pv.viewerData.ab1.sequence.length - 40);
+        $("windowStart").max = String(maxStart);
+        if (Number($("windowStart").value) > maxStart) $("windowStart").value = "0";
+        $("windowStart").disabled = false;
+        canvas.hidden = false;
+        reportEl.hidden = true;
+        drawSangerTrace(canvas, pv.viewerData.ab1, {
+          palette,
+          windowStart: Number($("windowStart").value) || 0,
+          windowBases: 80,
+          title: `${pv.viewerData.ab1.sampleName || ab1File?.name || "Trace"} (${pv.viewerData.ab1.sequence.length} bp · preview)`,
+        });
+      } else {
+        if (!pv.viewerData?.ab1) $("windowStart").disabled = true;
+        canvas.hidden = true;
+        reportEl.hidden = false;
+        reportEl.innerHTML = pv.html;
+      }
+      $("viewerPrimary").textContent = pv.primaryText || (ab1File ? ab1File.name : "");
+      $("viewerSecondary").textContent = pv.secondaryText || (refFile ? `Ref: ${refFile.name}` : "");
+      return;
+    }
+    $("windowStart").disabled = true;
     canvas.hidden = false;
     reportEl.hidden = true;
-    clearCanvas(canvas, { palette: readGenomicsPalette(document) });
+    clearCanvas(canvas, { palette });
     $("viewerPrimary").textContent = ab1File ? ab1File.name : "";
     $("viewerSecondary").textContent = refFile ? `Ref: ${refFile.name}` : "";
     return;
@@ -226,6 +261,7 @@ function setFiles(files, { announce = true, requireTrace = false } = {}) {
     $("fileInfo").hidden = true;
     $("runButton").disabled = true;
     progress.reset("Drag and drop files");
+    preview.clear();
     renderActiveView();
     if (announce) runner.announceFiles([]);
     return;
@@ -253,7 +289,12 @@ function setFiles(files, { announce = true, requireTrace = false } = {}) {
   $("fileInfo").hidden = !ab1File;
   $("runButton").disabled = !ab1File;
   progress.reset("Ready");
-  renderActiveView();
+  void preview.load([ab1File], {
+    kind: "ab1",
+    viewerKind: "sanger-trace",
+    secondaryFiles: refFile ? [refFile] : [],
+    actionLabel: "Analyze trace",
+  });
   if (announce) runner.announceFiles([ab1File, ...(refFile ? [refFile] : [])]);
 }
 
@@ -262,6 +303,7 @@ async function runAnalysis(externalSignal, overrideParams) {
   const runAb1 = ab1File;
   const runRef = refFile;
   const run = runner.beginRun(externalSignal);
+  preview.cancel();
   $("runButton").disabled = true;
   progress.begin(`Analyzing ${runAb1.name}…`);
 
@@ -346,6 +388,7 @@ async function runAnalysis(externalSignal, overrideParams) {
       currentRun = null;
       results.render();
       $("outputSection").open = false;
+      if (error?.name !== "AbortError") preview.suppress();
       renderActiveView();
       progress.reset(ab1File ? "Ready" : "Drag and drop files");
       if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");
@@ -382,6 +425,7 @@ $("datasetInput").addEventListener("change", (event) => {
 
 $("datasetInput").addEventListener("nd-replace", () => {
   exampleControl.cancel();
+  preview.clear();
   setFiles([], { announce: false });
 });
 
@@ -424,6 +468,7 @@ registerAppAutomation({
 
 window.addEventListener("pagehide", () => {
   exampleControl.destroy();
+  preview.cancel();
   runner.abortActive();
   stopThemeWatch();
   resizeObserver?.disconnect();

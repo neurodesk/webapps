@@ -12,8 +12,9 @@ import {
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { sendHandoff } from "@neurodesk/webapp-components/handoff";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
-import { canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
+import { bindCanvasHoverInspector, canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { drawPlasmidVerifyPlot } from "@neurodesk/genomics-core/plots-wave4";
+import { createInputPreviewController } from "@neurodesk/genomics-core/preview";
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
 import { createGenomicsRunController, createHandoffActions } from "@neurodesk/genomics-core/runner";
 import examples from "../examples.json";
@@ -70,6 +71,22 @@ let refFromExample = false;
 const exampleRefFiles = new WeakSet();
 let currentRun = null;
 let activeView = "circle";
+
+const preview = createInputPreviewController({
+  onUpdate: () => renderActiveView(),
+});
+
+function currentIdleSecondary() {
+  if (currentRun?.result) {
+    const { result } = currentRun;
+    return `${result.variants.length} discrepancy(ies) · ${result.dropoutRegions.length} dropout(s) · mean ${result.meanDepth.toFixed(1)}× · ${result.originSpanningReads} origin-spanning`;
+  }
+  if (preview.hasPreview()) {
+    const pv = preview.getState();
+    if (pv.secondaryText) return pv.secondaryText;
+  }
+  return currentRefFile ? `Plasmid: ${currentRefFile.name}` : "";
+}
 
 function status(message, isError = false, channel = "technical") {
   const el = $("statusText");
@@ -170,8 +187,20 @@ function renderActiveView() {
   const reportEl = $("report");
   const emptyEl = $("emptyState");
   const hasRun = Boolean(currentRun);
-  emptyEl.hidden = hasRun;
   if (!hasRun) {
+    if (preview.hasPreview()) {
+      const pv = preview.getState();
+      emptyEl.hidden = true;
+      canvas.hidden = true;
+      reportEl.hidden = false;
+      reportEl.innerHTML = pv.html;
+      $("viewerPrimary").textContent = pv.primaryText || (currentReadFiles.length
+        ? currentReadFiles.map((f) => f.name).join(", ")
+        : (currentRefFile ? currentRefFile.name : ""));
+      $("viewerSecondary").textContent = pv.secondaryText || (currentRefFile ? `Plasmid: ${currentRefFile.name}` : "");
+      return;
+    }
+    emptyEl.hidden = false;
     canvas.hidden = false;
     reportEl.hidden = true;
     clearCanvas(canvas, { palette: readGenomicsPalette(document) });
@@ -179,6 +208,7 @@ function renderActiveView() {
     $("viewerSecondary").textContent = currentRefFile ? `Plasmid: ${currentRefFile.name}` : "";
     return;
   }
+  emptyEl.hidden = true;
 
   const { result } = currentRun;
   const palette = readGenomicsPalette(document);
@@ -193,8 +223,13 @@ function renderActiveView() {
   }
 
   $("viewerPrimary").textContent = `${result.plasmidName} (${result.length.toLocaleString()} bp) · ${result.verdict}`;
-  $("viewerSecondary").textContent = `${result.variants.length} discrepancy(ies) · ${result.dropoutRegions.length} dropout(s) · mean ${result.meanDepth.toFixed(1)}× · ${result.originSpanningReads} origin-spanning`;
+  $("viewerSecondary").textContent = currentIdleSecondary();
 }
+
+const stopHover = bindCanvasHoverInspector($("canvas"), {
+  targetEl: $("viewerSecondary"),
+  getIdleText: currentIdleSecondary,
+});
 
 const results = createResultList({
   element: $("resultList"),
@@ -270,7 +305,21 @@ function setInputs(readFiles, refFile, { announcePrimary = true, announceSeconda
   $("outputSection").open = false;
   updateInputUi();
   progress.reset(currentReadFiles.length && currentRefFile ? "Ready" : "Drag and drop files");
-  renderActiveView();
+  if (currentReadFiles.length || currentRefFile) {
+    preview.load(currentReadFiles, {
+      kind: "reads-ref",
+      secondaryFiles: currentRefFile ? [currentRefFile] : [],
+      actionLabel: "Verify plasmid",
+      missingNote: !currentRefFile
+        ? "Attach a reference plasmid (.gb or .fasta) to enable verification."
+        : !currentReadFiles.length
+          ? "Attach sequencing reads (.fastq, .fasta, or .ab1) to enable verification."
+          : "",
+    });
+  } else {
+    preview.clear();
+    renderActiveView();
+  }
   if (announcePrimary) runner.announceFiles(currentReadFiles);
   if (announceSecondary) announceRef(currentRefFile, { restoreWithUndo: restoreSecondaryWithUndo });
 }
@@ -365,6 +414,7 @@ async function runAnalysis(externalSignal, overrideParams) {
       results.render();
       handoffActions.render();
       $("outputSection").open = false;
+      if (error?.name !== "AbortError") preview.suppress();
       renderActiveView();
       progress.reset(currentReadFiles.length && currentRefFile ? "Ready" : "Drag and drop files");
       if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");
@@ -486,12 +536,14 @@ registerAppAutomation({
 });
 
 window.addEventListener("pagehide", (event) => {
+  preview.cancel();
   exampleControl.cancel();
   handoffActions.onPageHide(event);
   if (event.persisted) {
     runner.cancelActive();
   } else {
     runner.supersedeActive();
+    stopHover();
     exampleControl.destroy();
     stopThemeWatch();
     resizeObserver?.disconnect();

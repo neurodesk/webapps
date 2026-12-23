@@ -12,6 +12,7 @@ import {
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { bindCanvasHoverInspector, canvasToPngBlob, clearCanvas, drawManhattanPlot, drawQqPlot, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
+import { createInputPreviewController } from "@neurodesk/genomics-core/preview";
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
 import { createGenomicsRunController } from "@neurodesk/genomics-core/runner";
 import { serializeDelimited } from "@neurodesk/genomics-core/tables";
@@ -82,6 +83,12 @@ const runner = createGenomicsRunController({
   onLog: (msg, level) => log.log(msg, level, "analysis"),
 });
 
+const preview = createInputPreviewController({
+  onUpdate: () => {
+    if (!currentRun) renderActiveView();
+  },
+});
+
 function normalizeParams(raw = {}) {
   const gwRaw = raw.genomeWideP !== undefined ? Number(raw.genomeWideP) : Number($("genomeWideP").value);
   const sugRaw = raw.suggestiveP !== undefined ? Number(raw.suggestiveP) : Number($("suggestiveP").value);
@@ -128,8 +135,18 @@ function renderActiveView() {
   const reportEl = $("report");
   const emptyEl = $("emptyState");
   const hasRun = Boolean(currentRun);
-  emptyEl.hidden = hasRun;
+  const pv = preview.getState();
+  const hasPreview = preview.hasPreview();
+  emptyEl.hidden = hasRun || hasPreview;
   if (!hasRun) {
+    if (hasPreview) {
+      canvas.hidden = true;
+      reportEl.hidden = false;
+      reportEl.innerHTML = pv.html;
+      $("viewerPrimary").textContent = pv.primaryText || (currentFile ? currentFile.name : "");
+      $("viewerSecondary").textContent = pv.secondaryText || (currentFile ? `${currentFile.size.toLocaleString()} bytes` : "");
+      return;
+    }
     canvas.hidden = false;
     reportEl.hidden = true;
     clearCanvas(canvas, { palette: readGenomicsPalette(document) });
@@ -162,7 +179,10 @@ function renderActiveView() {
 const stopHover = bindCanvasHoverInspector($("canvas"), {
   targetEl: $("viewerSecondary"),
   getIdleText: () => {
-    if (!currentRun?.result) return currentFile ? `${currentFile.size.toLocaleString()} bytes` : "";
+    if (!currentRun?.result) {
+      if (preview.hasPreview()) return preview.getState().secondaryText || (currentFile ? `${currentFile.size.toLocaleString()} bytes` : "");
+      return currentFile ? `${currentFile.size.toLocaleString()} bytes` : "";
+    }
     const { result } = currentRun;
     return `λGC = ${result.lambdaGc.toFixed(3)} · Lead: ${result.topHits[0]?.snp ?? "none"}`;
   },
@@ -195,7 +215,12 @@ function setFile(file, { announce = true } = {}) {
   $("fileInfo").hidden = !currentFile;
   $("runButton").disabled = !currentFile;
   progress.reset(currentFile ? "Ready" : "Drag and drop files");
-  renderActiveView();
+  if (currentFile) {
+    void preview.load([currentFile], { kind: "table", actionLabel: "Plot Manhattan & QQ" });
+  } else {
+    preview.clear();
+    renderActiveView();
+  }
   if (announce) runner.announceFiles(currentFile ? [currentFile] : []);
 }
 
@@ -203,6 +228,7 @@ async function runAnalysis(externalSignal, overrideParams) {
   if (!currentFile) throw new Error("Load a GWAS summary statistics file first.");
   const runFile = currentFile;
   const run = runner.beginRun(externalSignal);
+  preview.cancel();
   $("runButton").disabled = true;
   progress.begin(`Analyzing ${runFile.name}…`);
 
@@ -276,6 +302,7 @@ async function runAnalysis(externalSignal, overrideParams) {
       currentRun = null;
       results.render();
       $("outputSection").open = false;
+      if (error?.name !== "AbortError") preview.suppress();
       renderActiveView();
       progress.reset(currentFile ? "Ready" : "Drag and drop files");
       if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");
@@ -308,6 +335,7 @@ $("datasetInput").addEventListener("change", (event) => {
 
 $("datasetInput").addEventListener("nd-replace", () => {
   exampleControl.cancel();
+  preview.clear();
   setFile(null, { announce: false });
 });
 
@@ -351,6 +379,7 @@ registerAppAutomation({
 
 window.addEventListener("pagehide", (event) => {
   exampleControl.cancel();
+  preview.cancel();
   if (event.persisted) {
     runner.cancelActive();
   } else {

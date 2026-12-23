@@ -13,6 +13,7 @@ import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { bindCanvasHoverInspector, canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { drawSpatialPlot } from "@neurodesk/genomics-core/plots-wave3";
+import { createInputPreviewController } from "@neurodesk/genomics-core/preview";
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
 import { serializeDelimited } from "@neurodesk/genomics-core/tables";
 import { createGenomicsRunController } from "@neurodesk/genomics-core/runner";
@@ -70,6 +71,10 @@ let countsFromExample = false;
 const exampleCountsFiles = new WeakSet();
 let currentRun = null;
 let activeView = "tissue";
+
+const preview = createInputPreviewController({
+  onUpdate: () => renderActiveView(),
+});
 
 function status(message, isError = false, channel = "technical") {
   const el = $("statusText");
@@ -136,8 +141,18 @@ function renderActiveView() {
   const reportEl = $("report");
   const emptyEl = $("emptyState");
   const hasRun = Boolean(currentRun);
-  emptyEl.hidden = hasRun;
   if (!hasRun) {
+    if (preview.hasPreview()) {
+      const pv = preview.getState();
+      emptyEl.hidden = true;
+      canvas.hidden = true;
+      reportEl.hidden = false;
+      reportEl.innerHTML = pv.html;
+      $("viewerPrimary").textContent = pv.primaryText || (currentCoordsFile ? currentCoordsFile.name : "");
+      $("viewerSecondary").textContent = pv.secondaryText || (currentCountsFile ? `Expression: ${currentCountsFile.name}` : "");
+      return;
+    }
+    emptyEl.hidden = false;
     canvas.hidden = false;
     reportEl.hidden = true;
     clearCanvas(canvas, { palette: readGenomicsPalette(document) });
@@ -145,6 +160,7 @@ function renderActiveView() {
     $("viewerSecondary").textContent = currentCountsFile ? `Expression: ${currentCountsFile.name}` : "";
     return;
   }
+  emptyEl.hidden = true;
 
   const { result, params } = currentRun;
   const palette = readGenomicsPalette(document);
@@ -169,9 +185,15 @@ function renderActiveView() {
 const stopHover = bindCanvasHoverInspector($("canvas"), {
   targetEl: $("viewerSecondary"),
   getIdleText: () => {
-    if (!currentRun?.result) return currentCountsFile ? `Expression: ${currentCountsFile.name}` : "";
-    const { result } = currentRun;
-    return `${result.domains.length} domain(s) · ${result.nGenes.toLocaleString()} gene(s)`;
+    if (currentRun?.result) {
+      const { result } = currentRun;
+      return `${result.domains.length} domain(s) · ${result.nGenes.toLocaleString()} gene(s)`;
+    }
+    if (preview.hasPreview()) {
+      const pv = preview.getState();
+      if (pv.secondaryText) return pv.secondaryText;
+    }
+    return currentCountsFile ? `Expression: ${currentCountsFile.name}` : "";
   },
 });
 
@@ -221,7 +243,17 @@ function setInputs(coordsFile, countsFile, { announcePrimary = true, announceSec
   $("outputSection").open = false;
   updateInputUi();
   progress.reset(currentCoordsFile ? "Ready" : "Drag and drop files");
-  renderActiveView();
+  if (currentCoordsFile || currentCountsFile) {
+    preview.load(currentCoordsFile ? [currentCoordsFile] : [], {
+      kind: "spatial",
+      secondaryFiles: currentCountsFile ? [currentCountsFile] : [],
+      actionLabel: "Map spatial tissue",
+      missingNote: !currentCoordsFile ? "Attach a spatial spot coordinates TSV/CSV file to map tissue." : "",
+    });
+  } else {
+    preview.clear();
+    renderActiveView();
+  }
   if (announcePrimary) runner.announceFiles(currentCoordsFile ? [currentCoordsFile] : []);
   if (announceSecondary) announceCounts(currentCountsFile, { restoreWithUndo: restoreSecondaryWithUndo });
 }
@@ -290,7 +322,7 @@ async function runAnalysis(externalSignal, overrideParams) {
       result,
       params,
       files: {
-        domainsCsv: { description: "Domain summary (CSV)", viewable: true, view: "report", file: domainsCsv },
+        domainsCsv: { description: "Domain summary (CSV)", viewable: true, view: "domains", file: domainsCsv },
         genesCsv: { description: "Spatial genes (CSV)", viewable: true, view: "report", file: genesCsv },
         plot: { description: "Tissue map (PNG)", viewable: true, view: "tissue", file: plotFile },
         summary: { description: "Summary report (JSON)", viewable: true, view: "report", file: summaryFile },
@@ -318,6 +350,7 @@ async function runAnalysis(externalSignal, overrideParams) {
       currentRun = null;
       results.render();
       $("outputSection").open = false;
+      if (error?.name !== "AbortError") preview.suppress();
       renderActiveView();
       progress.reset(currentCoordsFile ? "Ready" : "Drag and drop files");
       if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");
@@ -425,6 +458,7 @@ registerAppAutomation({
 });
 
 window.addEventListener("pagehide", (event) => {
+  preview.cancel();
   exampleControl.cancel();
   if (event.persisted) {
     runner.cancelActive();

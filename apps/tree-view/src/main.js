@@ -11,8 +11,9 @@ import {
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
-import { canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
+import { bindCanvasHoverInspector, canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { drawPhylogeneticTree } from "@neurodesk/genomics-core/plots-wave2";
+import { createInputPreviewController } from "@neurodesk/genomics-core/preview";
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
 import { createGenomicsRunController } from "@neurodesk/genomics-core/runner";
 import { serializeDelimited } from "@neurodesk/genomics-core/tables";
@@ -86,6 +87,12 @@ const runner = createGenomicsRunController({
   onLog: (msg, level) => log.log(msg, level, "analysis"),
 });
 
+const preview = createInputPreviewController({
+  onUpdate: () => {
+    if (!currentRun) renderActiveView();
+  },
+});
+
 function normalizeParams(raw = {}) {
   const rooting = raw.rooting ?? $("rootingSelect").value;
   return {
@@ -125,11 +132,32 @@ function renderActiveView() {
   const reportEl = $("report");
   const emptyEl = $("emptyState");
   const hasRun = Boolean(currentRun);
-  emptyEl.hidden = hasRun;
+  const pv = preview.getState();
+  const hasPreview = preview.hasPreview();
+  emptyEl.hidden = hasRun || hasPreview;
   if (!hasRun) {
+    const palette = readGenomicsPalette(document);
+    if (hasPreview) {
+      if (pv.viewerData?.result && activeView !== "report") {
+        canvas.hidden = false;
+        reportEl.hidden = true;
+        drawPhylogeneticTree(canvas, pv.viewerData.result, {
+          layoutMode: activeView === "radial" ? "radial" : "rectangular",
+          showSupport: $("showSupport").checked,
+          palette,
+        });
+      } else {
+        canvas.hidden = true;
+        reportEl.hidden = false;
+        reportEl.innerHTML = pv.html;
+      }
+      $("viewerPrimary").textContent = pv.primaryText || (currentFile ? currentFile.name : "");
+      $("viewerSecondary").textContent = pv.secondaryText || (currentMetaFile ? `Metadata: ${currentMetaFile.name}` : "");
+      return;
+    }
     canvas.hidden = false;
     reportEl.hidden = true;
-    clearCanvas(canvas, { palette: readGenomicsPalette(document) });
+    clearCanvas(canvas, { palette });
     $("viewerPrimary").textContent = currentFile ? currentFile.name : "";
     $("viewerSecondary").textContent = currentMetaFile ? `Metadata: ${currentMetaFile.name}` : "";
     return;
@@ -156,6 +184,24 @@ function renderActiveView() {
     ? `Max depth ${result.maxDepth.toFixed(3)} · total length ${result.totalBranchLength.toFixed(3)}`
     : "Cladogram (no branch lengths)";
 }
+
+function currentIdleSecondary() {
+  if (currentRun?.result) {
+    const { result } = currentRun;
+    return result.hasBranchLengths
+      ? `Max depth ${result.maxDepth.toFixed(3)} · total length ${result.totalBranchLength.toFixed(3)}`
+      : "Cladogram (no branch lengths)";
+  }
+  if (preview.hasPreview()) {
+    return preview.getState().secondaryText || (currentMetaFile ? `Metadata: ${currentMetaFile.name}` : "");
+  }
+  return currentMetaFile ? `Metadata: ${currentMetaFile.name}` : "";
+}
+
+const stopHover = bindCanvasHoverInspector($("canvas"), {
+  targetEl: $("viewerSecondary"),
+  getIdleText: currentIdleSecondary,
+});
 
 const results = createResultList({
   element: $("resultList"),
@@ -204,7 +250,18 @@ function setInputs(file, metaFile, { announcePrimary = true, announceSecondary =
   $("outputSection").open = false;
   updateInputUi();
   progress.reset(currentFile ? "Ready" : "Drag and drop files");
-  renderActiveView();
+  if (currentFile || currentMetaFile) {
+    void preview.load(currentFile ? [currentFile] : [], {
+      kind: "newick",
+      viewerKind: currentFile ? "tree-view" : undefined,
+      secondaryFiles: currentMetaFile ? [currentMetaFile] : [],
+      actionLabel: "Render tree",
+      missingNote: !currentFile && currentMetaFile ? "Drop a Newick tree (.nwk or .tre) to render." : "",
+    });
+  } else {
+    preview.clear();
+    renderActiveView();
+  }
   if (announcePrimary) runner.announceFiles(currentFile ? [currentFile] : []);
   if (announceSecondary) announceMeta(currentMetaFile, { restoreWithUndo: restoreSecondaryWithUndo });
 }
@@ -214,6 +271,7 @@ async function runAnalysis(externalSignal, overrideParams) {
   const runFile = currentFile;
   const runMeta = currentMetaFile;
   const run = runner.beginRun(externalSignal);
+  preview.cancel();
   $("runButton").disabled = true;
   progress.begin(`Parsing ${runFile.name}…`);
 
@@ -288,6 +346,7 @@ async function runAnalysis(externalSignal, overrideParams) {
       currentRun = null;
       results.render();
       $("outputSection").open = false;
+      if (error?.name !== "AbortError") preview.suppress();
       renderActiveView();
       progress.reset(currentFile ? "Ready" : "Drag and drop files");
       if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");
@@ -380,11 +439,18 @@ registerAppAutomation({
   },
 });
 
-window.addEventListener("pagehide", () => {
-  exampleControl.destroy();
-  runner.supersedeActive();
-  stopThemeWatch();
-  resizeObserver?.disconnect();
+window.addEventListener("pagehide", (event) => {
+  exampleControl.cancel();
+  preview.cancel();
+  if (event.persisted) {
+    runner.cancelActive();
+  } else {
+    exampleControl.destroy();
+    runner.supersedeActive();
+    stopHover();
+    stopThemeWatch();
+    resizeObserver?.disconnect();
+  }
 });
 
 export default Object.freeze({ workspace, toolbar, log, info, results });

@@ -13,6 +13,7 @@ import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { drawIdentityMatrix, drawMsaAlignment } from "@neurodesk/genomics-core/plots-wave2";
+import { createInputPreviewController } from "@neurodesk/genomics-core/preview";
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
 import { createGenomicsRunController } from "@neurodesk/genomics-core/runner";
 import { serializeDelimited } from "@neurodesk/genomics-core/tables";
@@ -68,6 +69,43 @@ $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 let currentFile = null;
 let currentRun = null;
 let activeView = "alignment";
+
+const preview = createInputPreviewController({
+  onUpdate: () => renderActiveView(),
+});
+
+function activeAlignmentResult() {
+  if (currentRun?.result) return currentRun.result;
+  if (preview.hasPreview()) {
+    const vd = preview.getState().viewerData;
+    if (vd?.kind === "seq-align" && vd.result) return vd.result;
+  }
+  return null;
+}
+
+function updateWindowNav(alignmentResult) {
+  const prevBtn = $("prevWindowBtn");
+  const nextBtn = $("nextWindowBtn");
+  if (!alignmentResult || alignmentResult.columnCount <= 1) {
+    prevBtn.disabled = true;
+    nextBtn.disabled = true;
+    return;
+  }
+  const maxStart = Math.max(1, alignmentResult.columnCount - 59);
+  const rawStart = Math.round(Number($("windowStart").value) || 1);
+  prevBtn.disabled = rawStart <= 1;
+  nextBtn.disabled = rawStart >= maxStart;
+}
+
+function shiftWindow(delta) {
+  const alignmentResult = activeAlignmentResult();
+  if (!alignmentResult) return;
+  const maxStart = Math.max(1, alignmentResult.columnCount - 59);
+  const current = Math.max(1, Math.min(maxStart, Math.round(Number($("windowStart").value) || 1)));
+  const next = Math.max(1, Math.min(maxStart, current + delta));
+  $("windowStart").value = String(next);
+  renderActiveView();
+}
 
 function status(message, isError = false, channel = "technical") {
   const el = $("statusText");
@@ -126,15 +164,47 @@ function renderActiveView() {
   const reportEl = $("report");
   const emptyEl = $("emptyState");
   const hasRun = Boolean(currentRun);
-  emptyEl.hidden = hasRun;
   if (!hasRun) {
+    if (preview.hasPreview()) {
+      const pv = preview.getState();
+      const vd = pv.viewerData;
+      emptyEl.hidden = true;
+      if (vd && vd.kind === "seq-align" && vd.result && activeView !== "report") {
+        const palette = readGenomicsPalette(document);
+        canvas.hidden = false;
+        reportEl.hidden = true;
+        if (activeView === "identity") {
+          drawIdentityMatrix(canvas, vd.result, { palette });
+        } else {
+          const startCol = Math.max(1, Math.min(vd.result.columnCount, Math.round(Number($("windowStart").value) || 1)));
+          drawMsaAlignment(canvas, vd.result, {
+            windowStart: startCol,
+            windowWidth: Math.min(60, vd.result.columnCount),
+            colorScheme: $("schemeSelect").value,
+            palette,
+          });
+        }
+        updateWindowNav(vd.result);
+      } else {
+        canvas.hidden = true;
+        reportEl.hidden = false;
+        reportEl.innerHTML = pv.html;
+        updateWindowNav(vd?.kind === "seq-align" ? vd.result : null);
+      }
+      $("viewerPrimary").textContent = pv.primaryText || (currentFile ? currentFile.name : "");
+      $("viewerSecondary").textContent = pv.secondaryText || (currentFile ? `${currentFile.size.toLocaleString()} bytes` : "");
+      return;
+    }
+    emptyEl.hidden = false;
     canvas.hidden = false;
     reportEl.hidden = true;
     clearCanvas(canvas, { palette: readGenomicsPalette(document) });
+    updateWindowNav(null);
     $("viewerPrimary").textContent = currentFile ? currentFile.name : "";
     $("viewerSecondary").textContent = currentFile ? `${currentFile.size.toLocaleString()} bytes` : "";
     return;
   }
+  emptyEl.hidden = true;
 
   const { result } = currentRun;
   const palette = readGenomicsPalette(document);
@@ -147,7 +217,7 @@ function renderActiveView() {
   } else if (activeView === "identity") {
     drawIdentityMatrix(canvas, result, { palette });
   } else {
-    const startCol = Math.max(1, Math.min(result.columnCount, Number($("windowStart").value) || 1));
+    const startCol = Math.max(1, Math.min(result.columnCount, Math.round(Number($("windowStart").value) || 1)));
     drawMsaAlignment(canvas, result, {
       windowStart: startCol,
       windowWidth: Math.min(60, result.columnCount),
@@ -155,6 +225,7 @@ function renderActiveView() {
       palette,
     });
   }
+  updateWindowNav(result);
 
   $("viewerPrimary").textContent = `${result.sequenceCount} seqs × ${result.columnCount} cols (${result.alphabet.toUpperCase()}) · ${result.invariantSites} invariant`;
   $("viewerSecondary").textContent = `Mean ID ${result.meanPairwiseIdentity.toFixed(1)}% · Mean conservation ${(result.meanConservation * 100).toFixed(1)}%`;
@@ -187,7 +258,16 @@ function setFile(file, { announce = true } = {}) {
   $("fileInfo").hidden = !currentFile;
   $("runButton").disabled = !currentFile;
   progress.reset(currentFile ? "Ready" : "Drag and drop files");
-  renderActiveView();
+  if (currentFile) {
+    preview.load([currentFile], {
+      kind: "msa",
+      viewerKind: "seq-align",
+      actionLabel: "Inspect alignment",
+    });
+  } else {
+    preview.clear();
+    renderActiveView();
+  }
   if (announce) runner.announceFiles(currentFile ? [currentFile] : []);
 }
 
@@ -277,6 +357,7 @@ async function runAnalysis(externalSignal, overrideParams) {
       currentRun = null;
       results.render();
       $("outputSection").open = false;
+      if (error?.name !== "AbortError") preview.suppress();
       renderActiveView();
       progress.reset(currentFile ? "Ready" : "Drag and drop files");
       if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");
@@ -297,7 +378,10 @@ $("cancelButton").onclick = () => {
 };
 
 $("schemeSelect").addEventListener("change", () => renderActiveView());
+$("windowStart").addEventListener("input", () => renderActiveView());
 $("windowStart").addEventListener("change", () => renderActiveView());
+$("prevWindowBtn").addEventListener("click", () => shiftWindow(-30));
+$("nextWindowBtn").addEventListener("click", () => shiftWindow(30));
 
 $("datasetInput").addEventListener("change", (event) => {
   const files = Array.from(event.target.files ?? []);
@@ -353,6 +437,7 @@ registerAppAutomation({
 });
 
 window.addEventListener("pagehide", () => {
+  preview.cancel();
   exampleControl.destroy();
   runner.supersedeActive();
   stopThemeWatch();

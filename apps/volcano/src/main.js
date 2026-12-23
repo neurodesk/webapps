@@ -12,6 +12,7 @@ import {
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { bindCanvasHoverInspector, canvasToPngBlob, clearCanvas, drawVolcanoOrMa, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
+import { createInputPreviewController } from "@neurodesk/genomics-core/preview";
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
 import { createGenomicsRunController } from "@neurodesk/genomics-core/runner";
 import { serializeDelimited } from "@neurodesk/genomics-core/tables";
@@ -82,6 +83,12 @@ const runner = createGenomicsRunController({
   onLog: (msg, level) => log.log(msg, level, "analysis"),
 });
 
+const preview = createInputPreviewController({
+  onUpdate: () => {
+    if (!currentRun) renderActiveView();
+  },
+});
+
 function normalizeParams(raw = {}) {
   const fcRaw = raw.fcThreshold !== undefined ? Number(raw.fcThreshold) : Number($("fcThreshold").value);
   const pRaw = raw.pThreshold !== undefined ? Number(raw.pThreshold) : Number($("pThreshold").value);
@@ -135,8 +142,18 @@ function renderActiveView() {
   const reportEl = $("report");
   const emptyEl = $("emptyState");
   const hasRun = Boolean(currentRun);
-  emptyEl.hidden = hasRun;
+  const pv = preview.getState();
+  const hasPreview = preview.hasPreview();
+  emptyEl.hidden = hasRun || hasPreview;
   if (!hasRun) {
+    if (hasPreview) {
+      canvas.hidden = true;
+      reportEl.hidden = false;
+      reportEl.innerHTML = pv.html;
+      $("viewerPrimary").textContent = pv.primaryText || (currentFile ? currentFile.name : "");
+      $("viewerSecondary").textContent = pv.secondaryText || (currentFile ? `${currentFile.size.toLocaleString()} bytes` : "");
+      return;
+    }
     canvas.hidden = false;
     reportEl.hidden = true;
     clearCanvas(canvas, { palette: readGenomicsPalette(document) });
@@ -177,7 +194,10 @@ function renderActiveView() {
 const stopHover = bindCanvasHoverInspector($("canvas"), {
   targetEl: $("viewerSecondary"),
   getIdleText: () => {
-    if (!currentRun?.result) return currentFile ? `${currentFile.size.toLocaleString()} bytes` : "";
+    if (!currentRun?.result) {
+      if (preview.hasPreview()) return preview.getState().secondaryText || (currentFile ? `${currentFile.size.toLocaleString()} bytes` : "");
+      return currentFile ? `${currentFile.size.toLocaleString()} bytes` : "";
+    }
     const { result } = currentRun;
     return `|log2FC| ≥ ${result.fcThreshold} · ${result.columns.pvalue} (${result.pvalueType}) ≤ ${result.pThreshold}`;
   },
@@ -211,7 +231,12 @@ function setFile(file, { announce = true } = {}) {
   $("runButton").disabled = !currentFile;
   updateMaTabState(true);
   progress.reset(currentFile ? "Ready" : "Drag and drop files");
-  renderActiveView();
+  if (currentFile) {
+    void preview.load([currentFile], { kind: "table", actionLabel: "Plot Volcano & MA" });
+  } else {
+    preview.clear();
+    renderActiveView();
+  }
   if (announce) runner.announceFiles(currentFile ? [currentFile] : []);
 }
 
@@ -219,6 +244,7 @@ async function runAnalysis(externalSignal, overrideParams) {
   if (!currentFile) throw new Error("Load a CSV or TSV table first.");
   const runFile = currentFile;
   const run = runner.beginRun(externalSignal);
+  preview.cancel();
   $("runButton").disabled = true;
   progress.begin(`Plotting ${runFile.name}…`);
 
@@ -295,6 +321,7 @@ async function runAnalysis(externalSignal, overrideParams) {
       currentRun = null;
       results.render();
       $("outputSection").open = false;
+      if (error?.name !== "AbortError") preview.suppress();
       renderActiveView();
       progress.reset(currentFile ? "Ready" : "Drag and drop files");
       if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");
@@ -327,6 +354,7 @@ $("datasetInput").addEventListener("change", (event) => {
 
 $("datasetInput").addEventListener("nd-replace", () => {
   exampleControl.cancel();
+  preview.clear();
   setFile(null, { announce: false });
 });
 
@@ -369,6 +397,7 @@ registerAppAutomation({
 
 window.addEventListener("pagehide", (event) => {
   exampleControl.cancel();
+  preview.cancel();
   if (event.persisted) {
     runner.cancelActive();
   } else {

@@ -13,6 +13,7 @@ import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { bindCanvasHoverInspector, canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { drawSyntenyPlot } from "@neurodesk/genomics-core/plots-wave3";
+import { createInputPreviewController } from "@neurodesk/genomics-core/preview";
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
 import { serializeDelimited } from "@neurodesk/genomics-core/tables";
 import { createGenomicsRunController } from "@neurodesk/genomics-core/runner";
@@ -82,6 +83,12 @@ const runner = createGenomicsRunController({
   onLog: (msg, level) => log.log(msg, level, "analysis"),
 });
 
+const preview = createInputPreviewController({
+  onUpdate: () => {
+    if (!currentRun) renderActiveView();
+  },
+});
+
 function normalizeParams(raw = {}) {
   const minMapq = raw.minMapq !== undefined ? Number(raw.minMapq) : Number($("minMapq").value);
   const minBlockLen = raw.minBlockLen !== undefined ? Number(raw.minBlockLen) : Number($("minBlockLen").value);
@@ -127,8 +134,18 @@ function renderActiveView() {
   const reportEl = $("report");
   const emptyEl = $("emptyState");
   const hasRun = Boolean(currentRun);
-  emptyEl.hidden = hasRun;
+  const pv = preview.getState();
+  const hasPreview = preview.hasPreview();
+  emptyEl.hidden = hasRun || hasPreview;
   if (!hasRun) {
+    if (hasPreview) {
+      canvas.hidden = true;
+      reportEl.hidden = false;
+      reportEl.innerHTML = pv.html;
+      $("viewerPrimary").textContent = pv.primaryText || (currentFile ? currentFile.name : "");
+      $("viewerSecondary").textContent = pv.secondaryText || "";
+      return;
+    }
     canvas.hidden = false;
     reportEl.hidden = true;
     clearCanvas(canvas, { palette: readGenomicsPalette(document) });
@@ -156,7 +173,7 @@ function renderActiveView() {
 const stopHover = bindCanvasHoverInspector($("canvas"), {
   targetEl: $("viewerSecondary"),
   getIdleText: () => {
-    if (!currentRun?.result) return "";
+    if (!currentRun?.result) return preview.hasPreview() ? preview.getState().secondaryText : "";
     const { result } = currentRun;
     return `${result.targetContigs.length} target × ${result.queryContigs.length} query contigs`;
   },
@@ -189,7 +206,12 @@ function setFile(file, { announce = true } = {}) {
   $("fileInfo").hidden = !currentFile;
   $("runButton").disabled = !currentFile;
   progress.reset(currentFile ? "Ready" : "Drag and drop files");
-  renderActiveView();
+  if (currentFile) {
+    void preview.load([currentFile], { kind: "paf", actionLabel: "Plot synteny" });
+  } else {
+    preview.clear();
+    renderActiveView();
+  }
   if (announce) runner.announceFiles(currentFile ? [currentFile] : []);
 }
 
@@ -197,6 +219,7 @@ async function runAnalysis(externalSignal, overrideParams) {
   if (!currentFile) throw new Error("Load a PAF alignment file first.");
   const runFile = currentFile;
   const run = runner.beginRun(externalSignal);
+  preview.cancel();
   $("runButton").disabled = true;
   progress.begin(`Parsing ${runFile.name}…`);
 
@@ -273,6 +296,7 @@ async function runAnalysis(externalSignal, overrideParams) {
       currentRun = null;
       results.render();
       $("outputSection").open = false;
+      if (error?.name !== "AbortError") preview.suppress();
       renderActiveView();
       progress.reset(currentFile ? "Ready" : "Drag and drop files");
       if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");
@@ -303,6 +327,7 @@ $("datasetInput").addEventListener("change", (event) => {
 
 $("datasetInput").addEventListener("nd-replace", () => {
   exampleControl.cancel();
+  preview.clear();
   setFile(null, { announce: false });
 });
 
@@ -351,6 +376,7 @@ registerAppAutomation({
 
 window.addEventListener("pagehide", (event) => {
   exampleControl.cancel();
+  preview.cancel();
   if (event.persisted) {
     runner.cancelActive();
   } else {

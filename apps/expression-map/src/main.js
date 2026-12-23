@@ -13,6 +13,7 @@ import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { bindCanvasHoverInspector, canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { drawExpressionHeatmap, drawSamplePca } from "@neurodesk/genomics-core/plots-wave2";
+import { createInputPreviewController } from "@neurodesk/genomics-core/preview";
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
 import { createGenomicsRunController } from "@neurodesk/genomics-core/runner";
 import { serializeDelimited } from "@neurodesk/genomics-core/tables";
@@ -86,6 +87,12 @@ const runner = createGenomicsRunController({
   onLog: (msg, level) => log.log(msg, level, "analysis"),
 });
 
+const preview = createInputPreviewController({
+  onUpdate: () => {
+    if (!currentRun) renderActiveView();
+  },
+});
+
 function normalizeParams(raw = {}) {
   const norm = raw.normalization ?? $("normSelect").value;
   const topRaw = raw.topGenes !== undefined ? Number(raw.topGenes) : Number($("topGenes").value);
@@ -138,8 +145,18 @@ function renderActiveView() {
   const reportEl = $("report");
   const emptyEl = $("emptyState");
   const hasRun = Boolean(currentRun);
-  emptyEl.hidden = hasRun;
+  const pv = preview.getState();
+  const hasPreview = preview.hasPreview();
+  emptyEl.hidden = hasRun || hasPreview;
   if (!hasRun) {
+    if (hasPreview) {
+      canvas.hidden = true;
+      reportEl.hidden = false;
+      reportEl.innerHTML = pv.html;
+      $("viewerPrimary").textContent = pv.primaryText || (currentFile ? currentFile.name : "");
+      $("viewerSecondary").textContent = pv.secondaryText || (currentMetaFile ? `Metadata: ${currentMetaFile.name}` : "");
+      return;
+    }
     canvas.hidden = false;
     reportEl.hidden = true;
     clearCanvas(canvas, { palette: readGenomicsPalette(document) });
@@ -174,7 +191,10 @@ function renderActiveView() {
 const stopHover = bindCanvasHoverInspector($("canvas"), {
   targetEl: $("viewerSecondary"),
   getIdleText: () => {
-    if (!currentRun?.result) return currentMetaFile ? `Metadata: ${currentMetaFile.name}` : "";
+    if (!currentRun?.result) {
+      if (preview.hasPreview()) return preview.getState().secondaryText || (currentMetaFile ? `Metadata: ${currentMetaFile.name}` : "");
+      return currentMetaFile ? `Metadata: ${currentMetaFile.name}` : "";
+    }
     const { result } = currentRun;
     return `${result.normalization} · ${result.scaleRows} · ${result.linkage} linkage`;
   },
@@ -227,7 +247,17 @@ function setInputs(file, metaFile, { announcePrimary = true, announceSecondary =
   $("outputSection").open = false;
   updateInputUi();
   progress.reset(currentFile ? "Ready" : "Drag and drop files");
-  renderActiveView();
+  if (currentFile || currentMetaFile) {
+    void preview.load(currentFile ? [currentFile] : [], {
+      kind: "counts-design",
+      secondaryFiles: currentMetaFile ? [currentMetaFile] : [],
+      actionLabel: "Analyze expression",
+      missingNote: !currentFile && currentMetaFile ? "Drop an expression matrix (.tsv or .csv) to analyze." : "",
+    });
+  } else {
+    preview.clear();
+    renderActiveView();
+  }
   if (announcePrimary) runner.announceFiles(currentFile ? [currentFile] : []);
   if (announceSecondary) announceMeta(currentMetaFile, { restoreWithUndo: restoreSecondaryWithUndo });
 }
@@ -237,6 +267,7 @@ async function runAnalysis(externalSignal, overrideParams) {
   const runFile = currentFile;
   const runMeta = currentMetaFile;
   const run = runner.beginRun(externalSignal);
+  preview.cancel();
   $("runButton").disabled = true;
   progress.begin(`Clustering ${runFile.name}…`);
 
@@ -315,6 +346,7 @@ async function runAnalysis(externalSignal, overrideParams) {
       currentRun = null;
       results.render();
       $("outputSection").open = false;
+      if (error?.name !== "AbortError") preview.suppress();
       renderActiveView();
       progress.reset(currentFile ? "Ready" : "Drag and drop files");
       if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");
@@ -408,6 +440,7 @@ registerAppAutomation({
 
 window.addEventListener("pagehide", (event) => {
   exampleControl.cancel();
+  preview.cancel();
   if (event.persisted) {
     runner.cancelActive();
   } else {

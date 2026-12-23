@@ -14,6 +14,7 @@ import { sendHandoff } from "@neurodesk/webapp-components/handoff";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { drawCoveragePlot } from "@neurodesk/genomics-core/plots-wave3";
+import { createInputPreviewController } from "@neurodesk/genomics-core/preview";
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
 import { serializeDelimited } from "@neurodesk/genomics-core/tables";
 import { createGenomicsRunController, createHandoffActions } from "@neurodesk/genomics-core/runner";
@@ -71,6 +72,17 @@ let targetFromExample = false;
 const exampleTargetFiles = new WeakSet();
 let currentRun = null;
 let activeView = "profile";
+
+const preview = createInputPreviewController({
+  onUpdate: () => renderActiveView(),
+});
+
+function currentLogScale() {
+  const mode = $("depthScale")?.value;
+  if (mode === "log") return true;
+  if (mode === "linear") return false;
+  return "auto";
+}
 
 function status(message, isError = false, channel = "technical") {
   const el = $("statusText");
@@ -138,8 +150,18 @@ function renderActiveView() {
   const reportEl = $("report");
   const emptyEl = $("emptyState");
   const hasRun = Boolean(currentRun);
-  emptyEl.hidden = hasRun;
   if (!hasRun) {
+    if (preview.hasPreview()) {
+      const pv = preview.getState();
+      emptyEl.hidden = true;
+      canvas.hidden = true;
+      reportEl.hidden = false;
+      reportEl.innerHTML = pv.html;
+      $("viewerPrimary").textContent = pv.primaryText || (currentFiles.length ? currentFiles.map((f) => f.name).join(" + ") : "");
+      $("viewerSecondary").textContent = pv.secondaryText || (currentTargetFile ? `Targets: ${currentTargetFile.name}` : "");
+      return;
+    }
+    emptyEl.hidden = false;
     canvas.hidden = false;
     reportEl.hidden = true;
     clearCanvas(canvas, { palette: readGenomicsPalette(document) });
@@ -147,6 +169,7 @@ function renderActiveView() {
     $("viewerSecondary").textContent = currentTargetFile ? `Targets: ${currentTargetFile.name}` : "";
     return;
   }
+  emptyEl.hidden = true;
 
   const { result } = currentRun;
   const palette = readGenomicsPalette(document);
@@ -157,7 +180,11 @@ function renderActiveView() {
   if (showReport) {
     reportEl.innerHTML = renderReportHtml(result);
   } else {
-    drawCoveragePlot(canvas, result, { mode: activeView === "breadth" ? "breadth" : "profile", palette });
+    drawCoveragePlot(canvas, result, {
+      mode: activeView === "breadth" ? "breadth" : "profile",
+      palette,
+      logScale: currentLogScale(),
+    });
   }
 
   $("viewerPrimary").textContent = `Mean ${result.meanDepth.toFixed(1)}× · Median ${result.medianDepth}× · ≥20× ${result.breadth20x.toFixed(1)}%`;
@@ -212,6 +239,8 @@ toolbar.addEventListener("nd-view-change", ({ detail }) => {
   renderActiveView();
 });
 
+$("depthScale").addEventListener("change", () => renderActiveView());
+
 function updateInputUi() {
   $("fileInfo").textContent = currentFiles.length
     ? currentFiles.map((f) => `${f.name} (${f.size.toLocaleString()} B)`).join(" · ")
@@ -245,7 +274,17 @@ function setInputs(files, targetFile, { announcePrimary = true, announceSecondar
   $("outputSection").open = false;
   updateInputUi();
   progress.reset(currentFiles.length ? "Ready" : "Drag and drop files");
-  renderActiveView();
+  if (currentFiles.length || currentTargetFile) {
+    preview.load(currentFiles, {
+      kind: "bam",
+      secondaryFiles: currentTargetFile ? [currentTargetFile] : [],
+      actionLabel: "Compute coverage",
+      missingNote: !currentFiles.length ? "Attach a BAM alignment file (.bam) to compute coverage." : "",
+    });
+  } else {
+    preview.clear();
+    renderActiveView();
+  }
   if (announcePrimary) runner.announceFiles(currentFiles);
   if (announceSecondary) announceTarget(currentTargetFile, { restoreWithUndo: restoreSecondaryWithUndo });
 }
@@ -339,6 +378,7 @@ async function runAnalysis(externalSignal, overrideParams) {
       results.render();
       handoffActions.render();
       $("outputSection").open = false;
+      if (error?.name !== "AbortError") preview.suppress();
       renderActiveView();
       progress.reset(currentFiles.length ? "Ready" : "Drag and drop files");
       if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");
@@ -452,6 +492,7 @@ registerAppAutomation({
 });
 
 window.addEventListener("pagehide", (event) => {
+  preview.cancel();
   exampleControl.cancel();
   handoffActions.onPageHide(event);
   if (event.persisted) {
