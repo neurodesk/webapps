@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { gunzipSync, strFromU8, unzipSync } from 'fflate';
-import { buildDataset, datasetPaths, datasetZip, exportMetadata, seriesFromOutputs, validateDataset } from '../src/bids.js';
+import { buildDataset, datasetPaths, datasetZip, exportMetadata, exportReadiness, seriesFromOutputs, validateDataset } from '../src/bids.js';
 
 // A tiny independent NIfTI fixture makes voxel order and text removal observable.
 function image(name = 'scan.nii', volumes = 1) {
@@ -359,4 +359,27 @@ test('unreviewed scans and unsafe labels cannot produce an archive; excluded sca
   const controller = new AbortController();
   controller.abort();
   await assert.rejects(buildDataset([item], settings, { signal: controller.signal }), { name: 'AbortError' });
+});
+
+test('exportReadiness gates Download BIDS ZIP on labels, metadata policy and series confirmation with concise hints', async () => {
+  assert.deepEqual(exportReadiness([], settings), { ready: false, missing: [], hint: '' });
+
+  const unconfirmed = { ...await acquisition('T1w'), reviewed: false };
+  const initial = exportReadiness([unconfirmed], { name: 'MRI examination', subject: '', session: '', privacy: '' });
+  assert.equal(initial.ready, false);
+  assert.deepEqual(initial.missing, ['subject', 'session', 'privacy', 'reviewed']);
+  assert.ok(initial.hint.length > 0 && initial.hint.length <= 90, `hint too long: ${initial.hint}`);
+
+  const worstCase = exportReadiness([{ ...unconfirmed, type: 'exclude' }], { name: '', subject: 'bad-id', session: '', privacy: '' });
+  assert.equal(worstCase.ready, false);
+  assert.deepEqual(worstCase.missing, ['name', 'subject', 'session', 'privacy', 'series']);
+  assert.ok(worstCase.hint.length > 0 && worstCase.hint.length <= 90, `worst-case hint too long: ${worstCase.hint}`);
+
+  const missingConfirm = exportReadiness([unconfirmed], settings);
+  assert.equal(missingConfirm.ready, false);
+  assert.deepEqual(missingConfirm.missing, ['reviewed']);
+  assert.equal(missingConfirm.hint, 'Confirm a series.');
+
+  const ready = exportReadiness([{ ...unconfirmed, reviewed: true }], settings);
+  assert.deepEqual(ready, { ready: true, missing: [], hint: '' });
 });

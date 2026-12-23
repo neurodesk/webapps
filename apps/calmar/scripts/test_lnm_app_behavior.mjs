@@ -23,7 +23,7 @@
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as niftiModule from 'nifti-reader-js';
 import { writeNifti1 } from '../web/js/modules/nifti-writer.js';
 import { runCurrent } from '../web/js/modules/current-task.js';
@@ -100,7 +100,7 @@ globalThis.File = class {
 };
 
 const { LesionNetworkMappingApp, formatVersionLabel, formatKbVersion } =
-  await import(path.join(ROOT, 'web/js/lnm-app.js'));
+  await import(pathToFileURL(path.join(ROOT, 'web/js/lnm-app.js')).href);
 
 // A stub stands for the shared ViewerController, whose loads run the caller's
 // check and then commit in one step.
@@ -1054,7 +1054,7 @@ for (const kind of ['structural', 'lesion']) {
   // Automation prepare-lesion superseded by a newer UI structural import while decoding CT
   // must neither clear/overwrite the newer subject nor emit a discarded offset warning or fail status.
   {
-    const { runOperation } = await import(path.join(ROOT, 'web/js/automation.js'));
+    const { runOperation } = await import(pathToFileURL(path.join(ROOT, 'web/js/automation.js')).href);
     const autoApp = makeApp();
     autoApp.executor = { isRunning: () => false };
     let cleared = 0;

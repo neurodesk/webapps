@@ -2,7 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import { usePyodide } from '../../contexts/PyodideContext';
 import { useProcessing } from '../../contexts/ProcessingContext';
 import { formatMemoryError, isMemoryErrorMessage } from '@neurodesk/webapp-components/ui';
-import { clearRecoveryNotice, LogEntry, useActivity, useRecoveryNotice, useTechnicalLog } from '../../utils/technicalLog';
+import {
+  clearRecoveryNotice,
+  clearStatusNote,
+  LogEntry,
+  useActivity,
+  useRecoveryNotice,
+  useStatusNote,
+  useTechnicalLog,
+} from '../../utils/technicalLog';
 
 function newestError(entries: LogEntry[]): LogEntry | null {
   for (let index = entries.length - 1; index >= 0; index -= 1) {
@@ -46,11 +54,13 @@ export function ActivityStatusFooter({ pyodide, isProcessing = false, processing
   const activity = useActivity();
   const entries = useTechnicalLog();
   const recoveryNotice = useRecoveryNotice();
+  const statusNote = useStatusNote();
   const [now, setNow] = useState(() => Date.now());
   const startedAt = useRef<number | null>(null);
   const lastIdleLogId = useRef(0);
   const processingFloor = useRef(0);
   const wasProcessing = useRef(false);
+  const prevProcessingEffect = useRef(false);
   const text = useRef<HTMLSpanElement>(null);
 
   if (isProcessing && !wasProcessing.current) {
@@ -66,6 +76,13 @@ export function ActivityStatusFooter({ pyodide, isProcessing = false, processing
   // errors logged synchronously right after beginActivity/isProcessing stay visible.
   const candidate = newestError(entries);
   const lastError = candidate && candidate.id > effectiveFloor ? candidate : null;
+
+  useEffect(() => {
+    if (isProcessing && !prevProcessingEffect.current) {
+      clearStatusNote();
+    }
+    prevProcessingEffect.current = isProcessing;
+  }, [isProcessing]);
 
   useEffect(() => {
     if (!workflowRunning) {
@@ -122,10 +139,17 @@ export function ActivityStatusFooter({ pyodide, isProcessing = false, processing
       running: false,
       error: true,
     };
+  } else if (statusNote) {
+    state = {
+      message: statusNote,
+      progress: 0,
+      running: false,
+      error: false,
+    };
   } else {
     state = {
       message: pyodide ? (pyodide.isReady ? 'Ready · load DICOMs, a protocol or a schema' : 'Starting…') : 'Ready',
-      progress: pyodide?.isReady ? 1 : 0,
+      progress: 0,
       running: false,
       error: false,
     };

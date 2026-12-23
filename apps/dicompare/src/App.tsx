@@ -1,9 +1,7 @@
 import React from 'react';
-import { HashRouter, BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { HashRouter, BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { SchemaProvider } from './contexts/SchemaContext';
-import { handoffId } from '@neurodesk/webapp-components/handoff';
-import LandingPage from './pages/LandingPage';
 import UnifiedWorkspacePage from './pages/UnifiedWorkspacePage';
 import SchemaViewerPage from './pages/SchemaViewerPage';
 
@@ -14,10 +12,11 @@ const Router = isElectron ? HashRouter : BrowserRouter;
 const rawBase = import.meta.env.BASE_URL.replace(/\/$/, '');
 const basename = isElectron ? undefined : (rawBase === '.' || rawBase === '') ? '' : rawBase;
 
-// Files another app hands over arrive on the app root; the workspace receives them.
-const Home = () => (handoffId(window.location.hash)
-  ? <Navigate to={{ pathname: '/workspace', hash: window.location.hash }} replace />
-  : <LandingPage />);
+// Open straight into the workspace, preserving search and hash (e.g. #handoff=...).
+const Home = () => {
+  const { search, hash } = useLocation();
+  return <Navigate to={{ pathname: '/workspace', search, hash }} replace />;
+};
 
 function App() {
   return (

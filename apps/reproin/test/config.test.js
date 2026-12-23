@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { conversionOptions, resultRows, shortLabel } from "../src/config.js";
+import { conversionOptions, resultRows, selectInitialPreviewRow, shortLabel } from "../src/config.js";
 
 test("conversion options trim labels and coerce flags", () => {
   assert.deepEqual(conversionOptions({ subject: " 01 ", anonymize: 1 }), {
@@ -22,6 +22,34 @@ test("short labels keep the folder and drop entities the folders state", () => {
   assert.equal(shortLabel("sub-01/ses-1/anat/sub-01_ses-1_acq-tfl3_T1w.nii.gz"), "anat/acq-tfl3_T1w.nii.gz");
   assert.equal(shortLabel("sub-01/func/sub-01_task-rest_bold.json"), "func/task-rest_bold.json");
   assert.equal(shortLabel("README"), "README");
+});
+
+test("initial preview prefers anatomical T1w over BOLD, fieldmaps and derivatives", () => {
+  const dataset = new File([], "bids.zip");
+  const fullTree = new Map([
+    ["study/dataset_description.json", new Blob(["{}"])],
+    ["study/derivatives/scanner/sub-01_scout.nii.gz", new Blob(["s"])],
+    ["study/sub-01/ses-1/fmap/sub-01_ses-1_epi.nii.gz", new Blob(["f"])],
+    ["study/sub-01/ses-1/func/sub-01_ses-1_task-rest_bold.nii.gz", new Blob(["b"])],
+    ["study/sub-01/ses-1/anat/sub-01_ses-1_T2w.nii.gz", new Blob(["2"])],
+    ["study/sub-01/ses-1/anat/sub-01_ses-1_T1w.nii.gz", new Blob(["1"])],
+  ]);
+  assert.equal(
+    selectInitialPreviewRow(resultRows(fullTree, dataset)),
+    "study/sub-01/ses-1/anat/sub-01_ses-1_T1w.nii.gz",
+  );
+
+  const boldOnlyTree = new Map([
+    ["study/derivatives/scanner/sub-01_scout.nii.gz", new Blob(["s"])],
+    ["study/sub-01/func/sub-01_task-rest_bold.nii.gz", new Blob(["b"])],
+  ]);
+  assert.equal(
+    selectInitialPreviewRow(resultRows(boldOnlyTree, dataset)),
+    "study/sub-01/func/sub-01_task-rest_bold.nii.gz",
+  );
+
+  const metadataOnly = new Map([["README", new Blob(["readme"])]]);
+  assert.equal(selectInitialPreviewRow(resultRows(metadataOnly, dataset)), null);
 });
 
 // @niivue/reproin is the reproin-rs v0.1.20261030 release tarball, pinned by URL and pnpm-lock integrity.

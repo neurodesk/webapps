@@ -1224,14 +1224,13 @@ select {
   flex: 1;
   padding: 4px var(--nd-space-sm);
   font-size: 0.75rem;
-  font-weight: 600;
+  font-weight: 500;
   font-family: inherit;
-  color: #fff;
-  background: linear-gradient(100deg, var(--nd-color-primary), var(--nd-color-accent));
-  border: 1px solid transparent;
+  color: var(--nd-color-text);
+  background: var(--nd-color-surface-elevated);
+  border: 1px solid var(--nd-color-border);
   border-radius: var(--nd-radius-sm);
   cursor: pointer;
-  box-shadow: var(--nd-shadow-sm), 0 0 12px rgba(59, 130, 246, 0.25);
   transition: all var(--nd-transition-fast);
 }
 
@@ -1242,14 +1241,13 @@ select {
 }
 
 .export-btn:hover:not(:disabled) {
-  transform: translateY(-1px);
-  box-shadow: var(--nd-shadow-md), 0 0 18px rgba(139, 92, 246, 0.45);
+  background: var(--nd-color-border);
+  border-color: var(--nd-color-border-light);
 }
 
 .export-btn:disabled {
-  opacity: 0.5;
+  opacity: 0.4;
   cursor: not-allowed;
-  box-shadow: none;
 }
 
 .view-tabs {

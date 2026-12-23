@@ -8,7 +8,7 @@ import { readImageFiles, runDcm2niix } from '@neurodesk/runtime-support/dcm2niix
 import { registerAppAutomation, registerViewer, createNiivueAdapter } from '@neurodesk/webapp-components/automation';
 import { toTsv } from '@neurodesk/nii2tvx';
 import { gridAdvice, isGridMismatch, lesionId, tableName } from '@neurodesk/nii2tvx/disconnectome';
-import { APP, ATLASES, DEFAULT_ATLAS, GRID, TEMPLATE, assignInputs, damagedBundles } from './config.js';
+import { APP, ATLASES, CLIP_PLANES, CLIP_PLANE_COLOR, DEFAULT_ATLAS, GRID, TEMPLATE, assignInputs, damagedBundles } from './config.js';
 import examples from '../examples.json';
 import './styles.css';
 
@@ -33,7 +33,11 @@ $('viewer').append(log);
 const info = createInfoDialog({ id: 'infoDialog' });
 $('aboutBtn').onclick = () => info.open('About Disconnectome', $('aboutContent'));
 $('privacyBtn').onclick = () => info.open('Privacy', $('privacyContent'));
-const viewer = new NiiVue({ isDragDropEnabled: false, backgroundColor: [0, 0, 0, 1] });
+const viewer = new NiiVue({
+  isDragDropEnabled: false,
+  backgroundColor: [0, 0, 0, 1],
+  clipPlaneColor: [...CLIP_PLANE_COLOR],
+});
 const toolbar = createViewerToolbar({
   contrast: viewer, overlay: false, colormap: false, download: false, screenshot: false,
   views: [
@@ -344,7 +348,9 @@ async function analyze({ scored = lesion, runAtlas = atlas, signal, progress } =
   }
   // Load-bearing, not cosmetic: the 3D volume render is opaque, so without a clip plane every
   // bundle inside the brain is invisible. Verified by removing it and watching them disappear.
-  viewer.setClipPlanes([[0.1, 180, 20]]);
+  // Keep clipPlaneColor transparent so the cutaway exposes bundles without an opaque magenta slab.
+  viewer.clipPlaneColor = [...CLIP_PLANE_COLOR];
+  viewer.setClipPlanes(CLIP_PLANES.map((plane) => [...plane]));
   viewer.sliceType = SLICE_TYPE.RENDER;
   toolbar.setActive('render');
   $('colorbar').hidden = false;

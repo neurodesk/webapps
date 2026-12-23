@@ -41,3 +41,33 @@ export function resultRows(tree, dataset) {
   }
   return rows;
 }
+
+function previewPriority(path) {
+  const normalized = `/${String(path).replace(/^\/+/, "")}`;
+  const isDerivative = /\/derivatives\//i.test(normalized);
+  if (!isDerivative) {
+    if (/\/anat\/[^/]*_T1w\.nii(\.gz)?$/i.test(normalized)) return 0;
+    if (/\/anat\/[^/]*_T2w\.nii(\.gz)?$/i.test(normalized)) return 1;
+    if (/\/anat\/[^/]*_FLAIR\.nii(\.gz)?$/i.test(normalized)) return 2;
+    if (/\/anat\/[^/]*\.nii(\.gz)?$/i.test(normalized)) return 3;
+    return 4;
+  }
+  return 5;
+}
+
+// Choose the first NIfTI scan to display automatically right after conversion, preferring anatomical scans.
+export function selectInitialPreviewRow(rows) {
+  const candidates = Object.entries(rows ?? {}).filter(([, row]) => row?.viewable === true);
+  if (!candidates.length) return null;
+  let bestStage = candidates[0][0];
+  let bestScore = previewPriority(bestStage);
+  for (let index = 1; index < candidates.length; index += 1) {
+    const [stage] = candidates[index];
+    const score = previewPriority(stage);
+    if (score < bestScore) {
+      bestStage = stage;
+      bestScore = score;
+    }
+  }
+  return bestStage;
+}

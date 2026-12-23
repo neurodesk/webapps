@@ -16,16 +16,26 @@ const renderAt = async (path: string) => {
   });
 };
 
-test('the landing page is the first screen and links to the workspace and schema library', async () => {
+test('the app root opens straight into the workspace with the example selector and schema library link', async () => {
   await renderAt('/');
 
-  expect(screen.getByRole('heading', { name: /mri protocol validation/i })).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: /open workspace/i })).toHaveAttribute('href', '/workspace');
-  const main = screen.getByRole('main');
-  expect(main.querySelector('a[href="/schema"]')).not.toBeNull();
+  expect(window.location.pathname).toBe('/workspace');
+  expect(screen.getByRole('heading', { name: /^workspace$/i })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'From data' })).toBeInTheDocument();
+  expect(document.querySelector('select[data-neurodesk-example]')).not.toBeNull();
   const navigation = screen.getByRole('navigation', { name: 'dicompare' });
+  expect(navigation.querySelector('a[href="/workspace"]')).not.toBeNull();
   expect(navigation.querySelector('a[href="/schema"]')).not.toBeNull();
+  expect(navigation.querySelector('a[href="/"]')).toBeNull();
   expect(navigation.textContent).toMatch(/dicompare-web v\d+\.\d+\.\d+/);
+});
+
+test('the app root preserves handoff hashes when redirecting to /workspace', async () => {
+  await renderAt('/#handoff=test-token');
+
+  expect(window.location.pathname).toBe('/workspace');
+  expect(window.location.hash).toBe('#handoff=test-token');
+  expect(screen.getByRole('button', { name: 'From data' })).toBeInTheDocument();
 });
 
 test('the workspace is at /workspace with the dicompare navigation', async () => {
@@ -34,7 +44,7 @@ test('the workspace is at /workspace with the dicompare navigation', async () =>
   expect(screen.getByRole('heading', { name: /^workspace$/i })).toBeInTheDocument();
   const navigation = screen.getByRole('navigation', { name: 'dicompare' });
   expect(navigation.querySelector('a[href="/schema"]')).not.toBeNull();
-  expect(navigation.querySelector('a[href="/"]')).not.toBeNull();
+  expect(navigation.querySelector('a[href="/workspace"]')).not.toBeNull();
 });
 
 test('status sits in the shared footer with elapsed time, progress and a hidden cancel', async () => {

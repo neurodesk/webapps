@@ -376,6 +376,7 @@ async function switchView(viewId) {
   $("gl1").hidden = inPrompt || !volume;
   toolbar.contrast?.setAvailable(!inPrompt);
   if (inPrompt) {
+    $("location").textContent = "";
     refreshBase();
     refreshOverlay();
     drawPromptCanvas();
@@ -800,6 +801,7 @@ async function activateSeries(file, signal, { windowPreset = null, initialAxis =
     ? initialSlice
     : Math.floor(depth / 2);
   resetSession();
+  $("location").textContent = "";
   if (worker) worker.postMessage({ type: "clearCache", id: ++messageId });
   labels = new Uint8Array(volume.data.length);
   $("windowField").hidden = false;
@@ -1130,6 +1132,7 @@ function setSlice(nextSlice) {
   const clamped = Math.max(0, Math.min(depth - 1, nextSlice));
   if (clamped === currentSlice) return;
   currentSlice = clamped;
+  $("location").textContent = "";
   if (!pending3D) {
     const hadCandidate = Boolean(hasPrompt(prompt) || pending);
     resetPrompt();
@@ -1202,6 +1205,7 @@ promptCanvas.addEventListener("pointercancel", () => {
 $("axisSelect").addEventListener("change", () => {
   axis = $("axisSelect").value;
   currentSlice = Math.floor(geom().depth / 2);
+  $("location").textContent = "";
   const hadCandidate = Boolean(hasPrompt(prompt) || pending || pending3D);
   resetPrompt();
   refreshBase();

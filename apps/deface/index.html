@@ -13,9 +13,8 @@
 <body>
   <header id="controls">
     <details class="nd-sidebar-section" id="inputSection" open>
-      <summary class="nd-section-title">1 · Input image</summary>
+      <summary class="nd-section-title">Input image</summary>
       <div class="nd-section-content">
-        <p class="nd-hint">Choose an example or open NIfTI or DICOM files.</p>
       <div id="exampleControl"></div>
       <label class="nd-file" id="inputDropZone">
         <input id="niftiInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose NIfTI or DICOM files" />
@@ -29,7 +28,7 @@
     </details>
 
     <details class="nd-sidebar-section" id="processingSection" open>
-      <summary class="nd-section-title">2 · Deface</summary>
+      <summary class="nd-section-title">Deface</summary>
       <div class="nd-section-content">
         <div class="nd-field">
           <label for="methodSelect">Method</label>
@@ -50,7 +49,7 @@
     </details>
 
     <details class="nd-sidebar-section" id="outputSection">
-      <summary class="nd-section-title">3 · Output</summary>
+      <summary class="nd-section-title">Output</summary>
       <div class="nd-section-content">
         <button type="button" disabled id="saveBtn" class="nd-btn nd-btn-secondary">Save image</button>
       </div>
@@ -71,6 +70,8 @@
   <footer id="status">
     <span class="nd-status-label">Status</span>
     <span id="statusMsg" class="nd-status-text" role="status" aria-live="polite">Ready</span>
+    <span id="elapsed" class="nd-status-elapsed"></span>
+    <button id="cancelButton" type="button" class="nd-btn-cancel" aria-label="Cancel defacing" hidden>×</button>
     <progress id="loadingCircle" aria-label="Processing progress" max="1" value="0"></progress>
   </footer>
 

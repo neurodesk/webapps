@@ -3,6 +3,7 @@ import { checkSupport, segment } from '@brainchop/core'
 import { MASK_OPTIONS, TENSOR_MAPS, assertMaskOnGrid, extractB0, fitTensor } from '@neurodesk/dwi2trx'
 import { runNiimath } from '@neurodesk/dwi2trx/runner'
 import { isSoftwareAdapter } from '@neurodesk/runtime-support/mindgrab/backend'
+import { formatTensorProgressMessage } from './mask-status'
 import type { DwiInput } from './state'
 
 const bytes = async (file: File) => new Uint8Array(await file.arrayBuffer())
@@ -12,6 +13,7 @@ self.onmessage = async ({ data }: MessageEvent<{ input: DwiInput; mask?: File; a
     const dwi = await bytes(data.input.nifti)
     let mask: Uint8Array | undefined
     let maskFailure: string | null = null
+    let webgpuUnavailable = false
     let maskProvenance: Record<string, unknown> | null = null
     if (data.mask) {
       mask = await bytes(data.mask)
@@ -22,8 +24,11 @@ self.onmessage = async ({ data }: MessageEvent<{ input: DwiInput; mask?: File; a
         const support = await checkSupport(MASK_OPTIONS.model)
         const adapter = support.supported ? await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' }).catch(() => null) : null
         const software = Boolean(support.software) || isSoftwareAdapter(adapter?.info)
-        if (!support.supported || software) {
-          maskFailure = software ? 'WebGPU adapter is software-rendered' : (support.reasons.join('; ') || 'WebGPU is unavailable')
+        if (!support.supported || !adapter || software) {
+          webgpuUnavailable = true
+          maskFailure = software
+            ? 'WebGPU adapter is software-rendered'
+            : (!support.supported ? (support.reasons.join('; ') || 'WebGPU is unavailable') : 'WebGPU adapter unavailable')
         } else {
           const b0 = await extractB0(runNiimath, { dwi, bvalText: await data.input.bval.text() })
           const result = await segment(b0, { ...MASK_OPTIONS, worker: false, backend: 'webgpu', assetPath: data.assetPath })
@@ -38,7 +43,10 @@ self.onmessage = async ({ data }: MessageEvent<{ input: DwiInput; mask?: File; a
         maskFailure = error instanceof Error ? error.message : String(error)
       }
     }
-    self.postMessage({ type: 'progress', message: maskFailure ? `Brain mask failed (${maskFailure}) — fitting without a mask.` : 'Fitting the diffusion tensor (niimath dtifit)…' })
+    self.postMessage({
+      type: 'progress',
+      message: formatTensorProgressMessage(maskFailure, { webgpuUnavailable }),
+    })
     const fitted = await fitTensor(runNiimath, { dwi, bval: await bytes(data.input.bval), bvec: await bytes(data.input.bvec), mask })
     const files = Object.fromEntries(TENSOR_MAPS.map((map) => [map, new File([fitted[map]], `dti_${map}.nii.gz`)]))
     self.postMessage({ type: 'result', result: { maps: { fa: files.FA, v1: files.V1 }, files, masked: Boolean(mask), maskFailure, maskProvenance } })

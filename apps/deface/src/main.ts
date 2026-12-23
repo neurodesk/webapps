@@ -16,7 +16,7 @@ import NiiVueGPU, {
   SLICE_TYPE,
 } from '@niivue/niivue'
 import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-imaging-workspace'
-import { bindFileDrop, createInfoDialog, createConsole, createExampleSelector, createViewerToolbar } from '@neurodesk/webapp-components/ui'
+import { bindFileDrop, createInfoDialog, createConsole, createExampleSelector, createViewerToolbar, ProgressManager } from '@neurodesk/webapp-components/ui'
 import '@neurodesk/webapp-components/styles/imaging-workspace.css'
 import { registerAppAutomation, registerViewer, createNiivueAdapter, runAbortable, type OperationContext } from '@neurodesk/webapp-components/automation'
 import { readImageFiles, runDcm2niix, traverseDataTransferItems } from '@neurodesk/runtime-support/dcm2niix-client'
@@ -53,8 +53,15 @@ function $<T extends HTMLElement>(id: string): T {
 }
 
 // --- DOM handles ---
+const EMPTY_LOCATION = 'Choose an image to begin.'
 const locationEl = $('location')
-const loadingCircle = $('loadingCircle')
+const progressManager = new ProgressManager({
+  progressBarId: 'loadingCircle',
+  statusTextId: 'statusMsg',
+  elapsedId: 'elapsed',
+  cancelId: 'cancelButton',
+})
+let manualRun: AbortController | null = null
 const statusMsg = $<HTMLLabelElement>('statusMsg')
 const methodSelect = $<HTMLSelectElement>('methodSelect')
 const applyBtn = $<HTMLButtonElement>('applyBtn')
@@ -153,8 +160,8 @@ function reportFailure(err: unknown): void {
   console.error('deface task failed', err)
 }
 function spin(on: boolean): void {
-  if (on) loadingCircle.removeAttribute('value')
-  else loadingCircle.setAttribute('value', '0')
+  if (on) progressManager.setIndeterminate(statusMsg.textContent ?? 'Working…')
+  else progressManager.setProgress(0)
 }
 
 // --- Button gating ---
@@ -215,6 +222,7 @@ async function loadFromFile(file: File, asSource = true, signal?: AbortSignal): 
     // divergence). Rethrow so enqueue() still reports the failure.
     if (asSource) {
       sourceFile = null
+      locationEl.textContent = EMPTY_LOCATION
       updateButtons()
     }
     throw err
@@ -224,6 +232,7 @@ async function loadFromFile(file: File, asSource = true, signal?: AbortSignal): 
   if (asSource) sourceFile = file
   // A freshly loaded source is NOT yet defaced; a deface result (asSource=false) is.
   hasDefaced = !asSource
+  locationEl.textContent = asSource ? file.name : `${file.name} (defaced)`
   $<HTMLDetailsElement>('outputSection').open = hasDefaced
   updateButtons()
 }
@@ -316,6 +325,7 @@ async function handleDrop(filesPromise: Promise<File[]>): Promise<void> {
       dicomPick.classList.add('hidden')
       setStatus(`Loading ${files[0].name}…`)
       await loadFromFile(files[0])
+      setStatus(`Loaded ${files[0].name}. Ready to deface.`)
       return
     }
     setStatus(`Converting ${files.length} file(s) with dcm2niix…`)
@@ -344,6 +354,7 @@ async function handleDrop(filesPromise: Promise<File[]>): Promise<void> {
       setStatus(`dcm2niix: 1 NIfTI in ${ms} ms — loading…`)
     }
     await loadFromFile(niftiFiles[0])
+    if (dcmConverted.length === 0) setStatus(`Loaded ${niftiFiles[0].name}. Ready to deface.`)
   } finally {
     spin(false)
   }
@@ -420,7 +431,33 @@ dicomPick.addEventListener(
   },
   ac,
 )
-applyBtn.addEventListener('click', () => enqueue(() => runDeface()), ac)
+$('cancelButton').addEventListener('click', () => manualRun?.abort(), ac)
+applyBtn.addEventListener('click', () => {
+  if (!sourceFile || !refFiles) return
+  enqueue(async () => {
+    const controller = new AbortController()
+    manualRun = controller
+    progressManager.begin('Starting defacing…')
+    try {
+      await runDeface(methodSelect.value, { signal: controller.signal })
+      if (manualRun === controller) {
+        progressManager.end(statusMsg.textContent ?? 'Defacing complete')
+        statusMsg.title = statusMsg.textContent ?? ''
+      }
+    } catch (error) {
+      if (manualRun === controller) {
+        const aborted = controller.signal.aborted
+        const message = aborted ? 'Defacing cancelled.' : 'Defacing failed.'
+        progressManager.end(message, { success: false })
+        statusMsg.title = message
+        if (aborted) technicalLog.log(message, 'info')
+      }
+      if (!controller.signal.aborted) throw error
+    } finally {
+      manualRun = null
+    }
+  })
+}, ac)
 saveBtn.addEventListener('click', () => void runSave(), ac)
 aboutBtn.addEventListener('click', () => aboutDialog.open('Deface', $('aboutContent')), ac)
 $<HTMLButtonElement>('privacyBtn').addEventListener('click', () => privacyDialog.open('Privacy', $('privacyContent')), ac)
@@ -466,10 +503,14 @@ async function cleanup(): Promise<void> {
     if (failures.length === 1) throw failures[0]
     if (failures.length > 1) throw new AggregateError(failures, 'Deface teardown failed')
   }
+  const activeRun = manualRun
+  manualRun = null
   release(() => exampleControl.destroy())
   if (isCleanedUp) return finish()
   isCleanedUp = true
   release(() => listeners.abort())
+  release(() => activeRun?.abort())
+  release(() => progressManager.reset())
   // Terminate the niimath worker FIRST (don't await `pending`): an in-flight run is one
   // uninterruptible WASM call — a Hellinger fit would stall teardown for minutes. The
   // terminated run never resolves, so we deliberately drop the await; any run that already

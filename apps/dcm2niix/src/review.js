@@ -11,11 +11,24 @@ function element(tag, className, text) {
   return node;
 }
 
-export function createSeriesReview({ rows, editor, onChange }) {
+export function createSeriesReview({ rows, editor, onChange, onSelect }) {
   let series = [];
   let selected = null;
+  let selectedItem = null;
+  let locked = false;
   const controls = new Map();
   const gradientReads = new Map();
+
+  function isInert(node) {
+    for (let cur = node; cur; cur = cur.parentElement) {
+      if (cur.inert || cur.hasAttribute?.('inert')) return true;
+    }
+    return false;
+  }
+
+  function isLocked() {
+    return locked || isInert(rows) || isInert(editor);
+  }
 
   function changed(item) {
     item.reviewed = false;
@@ -47,7 +60,9 @@ export function createSeriesReview({ rows, editor, onChange }) {
       }
     }
     input.value = value ?? '';
+    input.disabled = locked;
     input.addEventListener(event, () => {
+      if (isLocked()) return;
       update(input.value);
       input.removeAttribute('aria-invalid');
       changed(item);
@@ -59,7 +74,14 @@ export function createSeriesReview({ rows, editor, onChange }) {
   }
 
   function show(item) {
+    const selectionChanged = item !== selectedItem;
     selected = item.id;
+    selectedItem = item;
+    for (const tr of rows.children) {
+      if (tr.dataset.series === item.id) tr.setAttribute('aria-current', 'true');
+      else tr.removeAttribute('aria-current');
+    }
+    if (selectionChanged) onSelect?.(item);
     editor.replaceChildren();
     controls.clear();
     const section = element('details', 'nd-sidebar-section');
@@ -112,7 +134,9 @@ export function createSeriesReview({ rows, editor, onChange }) {
         check.type = 'checkbox';
         check.value = target.id;
         check.checked = item.targets.includes(target.id);
+        check.disabled = locked;
         check.addEventListener('change', () => {
+          if (isLocked()) return;
           item.targets = check.checked ? [...new Set([...item.targets, target.id])] : item.targets.filter((id) => id !== target.id);
           changed(item);
         });
@@ -134,7 +158,9 @@ export function createSeriesReview({ rows, editor, onChange }) {
       files.multiple = true;
       files.accept = '.bval,.bvec';
       files.setAttribute('data-neurodesk-input', 'gradients');
+      files.disabled = locked;
       files.addEventListener('change', async () => {
+        if (isLocked()) return;
         const selection = Array.from(files.files).filter(file => /\.(bval|bvec)$/i.test(file.name));
         if (!selection.length) return;
         const read = Symbol();
@@ -196,7 +222,9 @@ export function createSeriesReview({ rows, editor, onChange }) {
     });
     const apply = element('button', 'nd-btn nd-btn-secondary', 'Apply metadata');
     apply.type = 'button';
+    apply.disabled = locked;
     apply.addEventListener('click', () => {
+      if (isLocked()) return;
       try {
         const value = JSON.parse(json.value);
         if (!value || Array.isArray(value) || typeof value !== 'object') throw new Error('Enter a JSON object.');
@@ -221,6 +249,10 @@ export function createSeriesReview({ rows, editor, onChange }) {
     for (const item of series) {
       const row = element('tr');
       row.dataset.series = item.id;
+      row.addEventListener('click', (event) => {
+        if (isLocked() || event.target.closest('select, input, label, button')) return;
+        show(item);
+      });
       row.append(element('td', '', item.description), element('td', '', String(item.volumes)));
       const typeCell = element('td');
       const select = field(typeCell, item, 'type', 'Scan type', {
@@ -239,8 +271,10 @@ export function createSeriesReview({ rows, editor, onChange }) {
       check.type = 'checkbox';
       check.dataset.review = item.id;
       check.checked = item.reviewed;
+      check.disabled = locked;
       check.setAttribute('aria-label', `Confirm ${item.description}`);
       check.addEventListener('change', () => {
+        if (isLocked()) return;
         if (gradientReads.has(item)) {
           check.checked = false;
           return;
@@ -255,13 +289,22 @@ export function createSeriesReview({ rows, editor, onChange }) {
       const editCell = element('td');
       const edit = element('button', 'nd-btn nd-btn-secondary nd-btn-sm', 'Edit');
       edit.type = 'button';
+      edit.disabled = locked;
       edit.setAttribute('aria-label', `Edit ${item.description}`);
-      edit.addEventListener('click', () => show(item));
+      edit.addEventListener('click', () => {
+        if (isLocked()) return;
+        show(item);
+      });
       editCell.append(edit);
       row.append(typeCell, confirmedCell, editCell);
       rows.append(row);
     }
     if (series.length) show(series.find((item) => item.id === selected) || series[0]);
+    else {
+      selected = null;
+      selectedItem = null;
+      onSelect?.(null);
+    }
   }
 
   function revealErrors(errors) {
@@ -283,5 +326,10 @@ export function createSeriesReview({ rows, editor, onChange }) {
     }
   }
 
-  return { render, revealErrors, hasPendingEdits: () => gradientReads.size > 0 };
+  return {
+    render,
+    revealErrors,
+    hasPendingEdits: () => gradientReads.size > 0,
+    setLocked: (value) => { locked = Boolean(value); },
+  };
 }

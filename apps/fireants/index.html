@@ -23,7 +23,8 @@
       <details class="nd-sidebar-section" id="taskSection" open>
         <summary class="nd-section-title">Registration</summary>
         <div class="nd-section-content">
-          <label class="nd-check"><input id="useGpu" type="checkbox" /> Use GPU (WebGPU) <span class="nd-info-icon" tabindex="0" aria-label="About GPU execution">i<span class="nd-info-tooltip">CPU and Greedy are the defaults and do not require WebGPU. GPU execution is explicit and never falls back; it remains subject to the browser and adapter's buffer limits.</span></span></label>
+          <label class="nd-check"><input id="useGpu" type="checkbox" disabled /> Use GPU (WebGPU) <span class="nd-info-icon" tabindex="0" aria-label="About GPU execution">i<span class="nd-info-tooltip">CPU and Greedy are the defaults and do not require WebGPU. GPU execution is explicit and never falls back; it remains subject to the browser and adapter's buffer limits.</span></span></label>
+          <p id="gpuUnavailableNote" class="nd-hint" hidden>WebGPU unavailable in this browser; using CPU.</p>
           <label class="nd-check"><input id="useSyn" type="checkbox" /> Use SyN (otherwise Greedy)</label>
           <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Register images</button>
         </div>

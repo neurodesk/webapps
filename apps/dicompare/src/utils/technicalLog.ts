@@ -38,6 +38,8 @@ let nextId = 1;
 const logListeners = new Set<Listener>();
 let recoveryNotice: string | null = null;
 const recoveryListeners = new Set<Listener>();
+let statusNote: string | null = null;
+const statusNoteListeners = new Set<Listener>();
 
 function emitLog() {
   logListeners.forEach((listener) => listener());
@@ -45,6 +47,10 @@ function emitLog() {
 
 function emitRecovery() {
   recoveryListeners.forEach((listener) => listener());
+}
+
+function emitStatusNote() {
+  statusNoteListeners.forEach((listener) => listener());
 }
 
 export function log(message: string, level: LogLevel = 'info'): void {
@@ -71,6 +77,31 @@ export function clearLog(): void {
   entries = [];
   emitLog();
   clearRecoveryNotice();
+  clearStatusNote();
+}
+
+export function getStatusNote(): string | null {
+  return statusNote;
+}
+
+export function setStatusNote(message: string | null): void {
+  const next = message ? message.trim() : null;
+  if (statusNote === next) return;
+  statusNote = next;
+  emitStatusNote();
+}
+
+export function clearStatusNote(): void {
+  setStatusNote(null);
+}
+
+function subscribeStatusNote(listener: Listener) {
+  statusNoteListeners.add(listener);
+  return () => { statusNoteListeners.delete(listener); };
+}
+
+export function useStatusNote(): string | null {
+  return useSyncExternalStore(subscribeStatusNote, getStatusNote, getStatusNote);
 }
 
 export function getRecoveryNotice(): string | null {
@@ -140,6 +171,7 @@ function recompute() {
  */
 export function beginActivity(label: string, options: { silent?: boolean } = {}): (result?: { message?: string; level?: LogLevel }) => void {
   clearRecoveryNotice();
+  if (!options.silent) clearStatusNote();
   if (!options.silent) log(label);
   const activity: Activity = { id: nextActivityId++, label, progress: null, logFloorId: getLatestLogId() };
   activities = [...activities, activity];
@@ -238,7 +270,9 @@ export function resetTechnicalLog(): void {
   activities = [];
   activityState = { label: null, progress: null, startedAt: null, logFloorId: 0 };
   recoveryNotice = null;
+  statusNote = null;
   emitLog();
   emitRecovery();
+  emitStatusNote();
   activityListeners.forEach((listener) => listener());
 }

@@ -21,6 +21,7 @@ import { sliceAxes } from "@neurodesk/degibbs";
 import { gzipFile, sidecarText } from "@neurodesk/webapp-components/file-io/bids-derivatives";
 import { derivativeSidecar, outputNames } from "@neurodesk/degibbs/outputs";
 import { APP } from "./config.js";
+import { computeDisplayWindow, volumeFrameSlice } from "./display-window.js";
 import { correctVolumes } from "./pool.js";
 import examples from "../examples.json";
 
@@ -77,7 +78,7 @@ function status(message, error = false) {
 const results = createResultList({
   element: $("resultList"),
   onView: (_stage, result) => {
-    void showVolume({ file: result.file }).catch((error) => status(error.message, true));
+    void showVolume({ file: result.file, range: result.range }).catch((error) => status(error.message, true));
   },
   onDownload: (_stage, result) => downloadFile(result.file),
 });
@@ -138,7 +139,8 @@ async function loadFiles(filesPromise, signal, runIndex = null) {
     controller.signal.throwIfAborted();
     const frames = readNiftiFrames(buffer);
     const axes = sliceAxes(sidecar?.SliceEncodingDirection);
-    await showVolume({ file: image }, { signal: controller.signal });
+    const inputRange = computeDisplayWindow(volumeFrameSlice(frames.data, frames.dims));
+    await showVolume({ file: image, range: inputRange }, { signal: controller.signal });
     controller.signal.throwIfAborted();
     input = { name: image.name, buffer, ...frames, bval, bvec, sidecar };
     if (runs) chooseBidsRun(runs, index);
@@ -189,7 +191,8 @@ async function removeRinging(signal) {
     const dims = input.frames > 1 ? [...input.dims, input.frames] : input.dims;
     const image = await gzipFile(createNiftiFromData(corrected, input.buffer, { dims }), names.image);
     controller.signal.throwIfAborted();
-    const rows = { image: { description: "Corrected image", file: image } };
+    const imageRange = computeDisplayWindow(volumeFrameSlice(corrected, input.dims));
+    const rows = { image: { description: "Corrected image", file: image, range: imageRange } };
     const artifacts = [{ role: "image", file: image }];
     for (const [role, description] of [["bval", "b-values (unchanged)"], ["bvec", "b-vectors (unchanged)"]]) {
       if (!input[role]) continue;
@@ -200,7 +203,7 @@ async function removeRinging(signal) {
     const sidecar = new File([sidecarText(derivativeSidecar(input.sidecar))], names.sidecar, { type: "application/json" });
     rows.sidecar = { description: "Sidecar", file: sidecar, viewable: false };
     artifacts.push({ role: "sidecar", file: sidecar });
-    await showVolume({ file: image }, { signal: controller.signal });
+    await showVolume({ file: image, range: imageRange }, { signal: controller.signal });
     controller.signal.throwIfAborted();
     outputs = rows;
     results.render(rows);

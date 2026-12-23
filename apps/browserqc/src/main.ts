@@ -18,7 +18,7 @@ import { MODELS, parseModel, type Model } from './models'
 import { version as mindgrabVersion } from '@brainchop/core/package.json'
 import { bindSidecar, readQcReport, renderQc } from './qc'
 import type { QcMetrics, QcReport } from './qc'
-import { resetRating, readRating } from './rate'
+import { clearRating, resetRating, readRating } from './rate'
 import { describeSeries } from './series'
 import examples from '../examples.json'
 import templateCatalogue from '../../../registry/templates.json'
@@ -47,6 +47,7 @@ function $<T extends HTMLElement>(id: string): T {
 }
 
 // --- DOM handles ---
+const EMPTY_LOCATION = 'Choose an image to begin.'
 const locationEl = $('location')
 const progressManager = new ProgressManager({ progressBarId: 'loadingCircle', statusTextId: 'statusMsg' })
 let manualRun: AbortController | null = null
@@ -276,7 +277,7 @@ let viewerReady = false
 async function loadSource(file: File, signal?: AbortSignal): Promise<void> {
   signal?.throwIfAborted()
   sourceFile = null
-  $<HTMLButtonElement>('rateSave').disabled = true
+  clearRating()
   labelSummary = null
   lastReport = null
   clearOutputs()
@@ -284,9 +285,15 @@ async function loadSource(file: File, signal?: AbortSignal): Promise<void> {
   $('fileInfo').hidden = true
   renderQc(qcBody, null)
   $<HTMLDetailsElement>('resultsSection').open = false
-  await nv.loadVolumes([{ url: file, name: file.name }])
+  try {
+    await nv.loadVolumes([{ url: file, name: file.name }])
+  } catch (err) {
+    locationEl.textContent = EMPTY_LOCATION
+    throw err
+  }
   signal?.throwIfAborted()
   sourceFile = file
+  locationEl.textContent = file.name
   resetRating()
   await showView()
   lastReport = null
@@ -447,7 +454,8 @@ async function handleDrop(filesPromise: Promise<File[]>, signal?: AbortSignal): 
       lastReport = null
       clearOutputs()
       $<HTMLButtonElement>('runButton').disabled = true
-      $<HTMLButtonElement>('rateSave').disabled = true
+      clearRating()
+      locationEl.textContent = EMPTY_LOCATION
       renderQc(qcBody, null)
       dicomPick.replaceChildren()
       const prompt = document.createElement('option')
@@ -616,6 +624,7 @@ function cleanup(): void {
     }
   }
   release(() => exampleControl.destroy())
+  release(() => clearRating())
   release(() => listeners.abort())
   release(() => activeRun?.abort())
   release(() => progressManager.reset())

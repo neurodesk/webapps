@@ -3,7 +3,7 @@ import { test, expect } from "@playwright/test";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { unzipSync } from "fflate";
+import { gzipSync, unzipSync } from "fflate";
 import { hardwareGpu } from "../../../test-utils/hardware-gpu.mjs";
 
 test("app boots", async ({ page }) => {
@@ -80,6 +80,64 @@ test("the native folder chooser reads a BIDS tree", async ({ page }, testInfo) =
   await picker(page).selectOption(await picker(page).locator('[data-action="folder"]').elementHandle());
   await (await chooser).setFiles(root);
   await expect(page.locator("#fileInfo")).toHaveText("3 files · sub-01");
+});
+
+test("dataset preview renders RAS slices and filters inventory to the processed subject without derivatives", async ({ page }, testInfo) => {
+  const [nx, ny, nz] = [8, 8, 6];
+  const raw = new Uint8Array(352 + nx * ny * nz * 4);
+  const view = new DataView(raw.buffer);
+  view.setInt32(0, 348, true);
+  view.setInt16(40, 3, true);
+  view.setInt16(42, nx, true);
+  view.setInt16(44, ny, true);
+  view.setInt16(46, nz, true);
+  view.setInt16(48, 1, true);
+  view.setInt16(70, 16, true);
+  view.setInt16(72, 32, true);
+  view.setFloat32(76, 1, true);
+  view.setFloat32(80, 1, true);
+  view.setFloat32(84, 1, true);
+  view.setFloat32(88, 1, true);
+  view.setFloat32(108, 352, true);
+  view.setFloat32(112, 1, true);
+  raw.set(new TextEncoder().encode("n+1\0"), 344);
+  for (let i = 0; i < nx * ny * nz; i += 1) view.setFloat32(352 + i * 4, 100 + i, true);
+  const niiGz = Buffer.from(gzipSync(raw));
+
+  const root = testInfo.outputPath("bids-preview");
+  const files = [
+    ["dataset_description.json", Buffer.from("{}")],
+    ["sub-01/func/sub-01_task-motor_bold.nii.gz", niiGz],
+    ["sub-02/anat/sub-02_T1w.nii.gz", niiGz],
+    ["derivatives/fmriprep/sub-01/anat/sub-01_desc-preproc_T1w.nii.gz", niiGz],
+  ];
+  for (const [rel, body] of files) {
+    mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+    writeFileSync(path.join(root, rel), body);
+  }
+  await page.addInitScript(() => { window.showDirectoryPicker = undefined; });
+  await page.goto("/");
+  const chooser = page.waitForEvent("filechooser");
+  await picker(page).selectOption(await picker(page).locator('[data-action="folder"]').elementHandle());
+  await (await chooser).setFiles(root);
+
+  await expect(page.locator("#previewSplit")).toBeVisible();
+  await expect(page.locator("#datasetSummary")).toBeVisible();
+  await expect(page.locator("#datasetRows tr")).toHaveCount(1);
+  await expect(page.locator("#datasetRows")).toContainText("sub-01_task-motor_bold.nii.gz");
+  await expect(page.locator("#datasetRows")).not.toContainText("sub-02_T1w.nii.gz");
+  await expect(page.locator("#datasetRows")).not.toContainText("desc-preproc");
+  await expect(page.locator("#location")).toHaveText("sub-01_task-motor_bold.nii.gz · 8×8×6");
+  const hasPixels = await page.evaluate(() => {
+    const canvas = document.getElementById("gl1");
+    const ctx = canvas.getContext("2d");
+    const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i] > 20) return true;
+    }
+    return false;
+  });
+  expect(hasPixels).toBe(true);
 });
 
 test("Undo restores an example after a dropped replacement", async ({ page }) => {

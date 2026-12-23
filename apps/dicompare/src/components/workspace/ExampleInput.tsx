@@ -4,7 +4,7 @@ import { handoffId, takeHandoff } from '@neurodesk/webapp-components/handoff';
 import '@neurodesk/webapp-components/styles/imaging-workspace.css';
 import examples from '../../../examples.json';
 import { useWorkspace } from '../../contexts/WorkspaceContext';
-import { log } from '../../utils/technicalLog';
+import { beginActivity, clearStatusNote, log, setStatusNote } from '../../utils/technicalLog';
 
 // Claimed once per page, whatever React does with effects.
 let handoffOpened = handoffId(location.hash) ? takeHandoff() : null;
@@ -24,21 +24,31 @@ export default function ExampleInput() {
         if (text) log(text, error ? 'error' : 'info');
       },
       async onLoad(example, { fetchFiles, assertCurrent }) {
-        const files = await fetchFiles();
-        assertCurrent();
-        const transfer = new DataTransfer();
-        for (const file of files) transfer.items.add(file);
-        if (example.id === 'synthetic-session') {
-          await actions.current.addFromData(transfer.files, 'validation-subject', assertCurrent);
-          return;
+        clearStatusNote();
+        const done = beginActivity(`Loading ${example.label}`, { silent: true });
+        try {
+          const files = await fetchFiles();
+          assertCurrent();
+          const transfer = new DataTransfer();
+          for (const file of files) transfer.items.add(file);
+          if (example.id === 'synthetic-session') {
+            await actions.current.addFromData(transfer.files, 'validation-subject', assertCurrent);
+            assertCurrent();
+            setStatusNote(`Ready · ${example.label} loaded`);
+            return;
+          }
+          const ids = await actions.current.addFromData(transfer.files, 'schema-template', assertCurrent);
+          assertCurrent();
+          const id = ids?.[0];
+          if (!id) throw new Error('The example did not create a reference acquisition.');
+          actions.current.createSchemaForItem(id);
+          actions.current.toggleEditing(id);
+          await actions.current.attachData(id, transfer.files, assertCurrent);
+          assertCurrent();
+          setStatusNote(`Ready · ${example.label} loaded`);
+        } finally {
+          done();
         }
-        const ids = await actions.current.addFromData(transfer.files, 'schema-template', assertCurrent);
-        assertCurrent();
-        const id = ids?.[0];
-        if (!id) throw new Error('The example did not create a reference acquisition.');
-        actions.current.createSchemaForItem(id);
-        actions.current.toggleEditing(id);
-        await actions.current.attachData(id, transfer.files, assertCurrent);
       },
     });
     selector.current = control;
