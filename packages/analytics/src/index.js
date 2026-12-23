@@ -13,6 +13,17 @@ export function isTrackingAllowed(navigatorObject = globalThis.navigator) {
     && navigatorObject.globalPrivacyControl !== true;
 }
 
+// Apps keep their state in the query string and fragment. A page view needs only
+// the origin and path.
+function withoutQuery(address) {
+  try {
+    const { origin, pathname } = new URL(address);
+    return origin === 'null' ? '' : `${origin}${pathname}`;
+  } catch {
+    return '';
+  }
+}
+
 export function initAnalytics(measurementId, environment = {}) {
   if (!MEASUREMENT_ID_PATTERN.test(measurementId ?? '')) {
     throw new Error(`Invalid GA4 measurement id: ${measurementId}`);
@@ -42,10 +53,20 @@ export function initAnalytics(measurementId, environment = {}) {
     windowObject.dataLayer.push(arguments);
   }
   gtag('js', new Date());
+  gtag('set', {
+    page_location: withoutQuery(windowObject.location?.href),
+    page_referrer: withoutQuery(documentObject.referrer),
+  });
   gtag('config', measurementId, {
     send_page_view: true,
     allow_google_signals: false,
     allow_ad_personalization_signals: false,
+  });
+  // GA4 enhanced measurement would go on to send scrolls, and a page view with the
+  // full address each time an app rewrites it, ignoring `page_location`. Google's
+  // opt-out flag, set in queue order after the page view, stops all of them.
+  windowObject.dataLayer.push(() => {
+    windowObject[`ga-disable-${measurementId}`] = true;
   });
 
   const script = documentObject.createElement('script');
