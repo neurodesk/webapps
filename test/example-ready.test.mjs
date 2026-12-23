@@ -90,6 +90,14 @@ test('waitForExampleReady fails immediately on permanent errors, cancellation, o
     [
       [
         { state: 'loading', message: 'Loading Wrong scan…' },
+        { state: 'loading', message: 'The example download stalled; retrying in 1 s…' },
+        { state: 'error', message: 'The download of wrong.nii stalled (no data for 30 s). Load the example again to retry.' },
+      ],
+      /different case.*Wrong scan/,
+    ],
+    [
+      [
+        { state: 'loading', message: 'Loading Wrong scan…' },
         { state: 'error', message: 'Failed to fetch Load the example again to retry.' },
       ],
       /different case.*Wrong scan/,

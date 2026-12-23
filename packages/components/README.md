@@ -81,10 +81,12 @@ controller reads the file once more to log the reason.
 
 `fetchModel` from `@neurodesk/webapp-components/worker` downloads model and example bytes,
 checks their declared size and SHA-256, and reuses verified downloads across apps on the
-same origin. `nd-example-selector` uses the same downloader with `retries: 4`, so its
-HTTP 429 retries continue. A download whose headers or next body chunk do not arrive
-within `stallTimeout` (30 s, `STALL_TIMEOUT` in `net/stallGuard.js`) fails with a
-`TimeoutError`: the window is one of inactivity, not a total deadline, so a large model
+same origin. `nd-example-selector` uses the same downloader with `retries: 4` and
+`transferRetries: TRANSFER_RETRIES` (1), so HTTP 429 retries continue and a stalled or
+mid-body interrupted download restarts once from byte 0 while keeping HTTP status errors
+and pre-header network refusals immediate. A download whose headers or next body chunk do
+not arrive within `stallTimeout` (30 s, `STALL_TIMEOUT` in `net/stallGuard.js`) fails with
+a `TimeoutError`: the window is one of inactivity, not a total deadline, so a large model
 still has minutes to arrive. The waits between retries are not counted.
 
 ```js

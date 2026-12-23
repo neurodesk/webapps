@@ -93,7 +93,65 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "GlioMODA Glioma",
+        "description": "Multi-sequence BraTS glioma segmentation (NCR, oedema, enhancing tumour) on 1 mm SRI24 MRI",
+        "selfCheck": {
+          "args": ["self-check"],
+          "minFreeRamMiB": 4096
+        },
+        "optionOverrides": {
+          "mirror": {
+            "default": false
+          }
+        },
+        "invocation": {
+          "args": ["{input:t1c}", "{output_dir}", "--offline", "--threads", "{threads}", "--report", "{report}"],
+          "optionalArgs": {
+            "t2f": ["--t2f", "{input:t2f}"],
+            "t1n": ["--t1n", "{input:t1n}"],
+            "t2w": ["--t2w", "{input:t2w}"]
+          },
+          "optionArgs": {
+            "mirror": { "false": ["--no-mirror"] }
+          },
+          "timeoutSecs": 2400,
+          "capabilities": ["input.3d-nifti", "output.qc-report"],
+          "reportFlag": "--report"
+        },
+        "inputs": [
+          { "role": "t1c", "required": true, "modalityHint": "T1c", "allowEnhancedMr": true, "minContrasts": 1 },
+          { "role": "t2f", "required": false, "modalityHint": "FLAIR", "allowEnhancedMr": true, "minContrasts": 1 },
+          { "role": "t1n", "required": false, "modalityHint": "T1", "allowEnhancedMr": true, "minContrasts": 1 },
+          { "role": "t2w", "required": false, "modalityHint": "T2", "allowEnhancedMr": true, "minContrasts": 1 }
+        ],
+        "outputs": [
+          {
+            "role": "segmentation",
+            "encoding": "label-map",
+            "seriesDescription": "GlioMODA BraTS seg",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\GLIOMODA_SEG",
+            "derivationDescription": "Derived from GlioMODA nnU-Net BraTS glioma segmentation (mirror={opt:mirror})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "allowEmptyMask": true
+          },
+          {
+            "role": "qc-report",
+            "encoding": "qc-report",
+            "seriesDescription": "GlioMODA QC report",
+            "derivationDescription": "Derived GlioMODA BraTS tumour subregion volume QC report",
+            "gridMode": "none",
+            "gridCheck": "none",
+            "minInBoundsPercent": 0,
+            "requireNonzeroVoxels": false,
+            "required": false
+          }
+        ]
+      }
     }
   }
 }

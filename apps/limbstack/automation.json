@@ -21,6 +21,66 @@
           "source": "files",
           "minimum": 1
         },
+        "slab1": {
+          "type": "neuro:volume",
+          "formats": [
+            "nifti",
+            "dicom"
+          ],
+          "space": "native",
+          "description": "Primary anatomical limb MRI slab (FSE/T1w NIfTI or DICOM series).",
+          "source": "files",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "slab2": {
+          "type": "neuro:volume",
+          "formats": [
+            "nifti",
+            "dicom"
+          ],
+          "space": "native",
+          "description": "Optional second overlapping anatomical limb MRI slab for Z-stitching.",
+          "source": "files",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "slab3": {
+          "type": "neuro:volume",
+          "formats": [
+            "nifti",
+            "dicom"
+          ],
+          "space": "native",
+          "description": "Optional third overlapping anatomical limb MRI slab for Z-stitching.",
+          "source": "files",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "ute-e1": {
+          "type": "neuro:volume",
+          "formats": [
+            "nifti",
+            "dicom"
+          ],
+          "space": "native",
+          "description": "Optional short-TE UTE echo volume for dual-echo subtraction (dES) tendon mapping.",
+          "source": "files",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "ute-e2": {
+          "type": "neuro:volume",
+          "formats": [
+            "nifti",
+            "dicom"
+          ],
+          "space": "native",
+          "description": "Optional long-TE UTE echo volume for dual-echo subtraction (dES) tendon mapping.",
+          "source": "files",
+          "minimum": 0,
+          "maximum": 1
+        },
         "bval": {
           "type": "neuro:gradients",
           "formats": [
@@ -257,8 +317,94 @@
         }
       },
       "engines": [
-        "browser"
-      ]
+        "browser",
+        "native"
+      ],
+      "scanner": {
+        "displayName": "LimbStack MRI",
+        "description": "Multi-stack limb MRI Z-stitching, compartment body masking, and dual-echo UTE tendon mapping",
+        "selfCheck": {
+          "args": ["self-check"],
+          "minFreeRamMiB": 2048
+        },
+        "invocation": {
+          "args": ["{input:slab1}", "{output_dir}", "--quiet", "--report", "{report}"],
+          "optionalArgs": {
+            "slab2": ["--slab2", "{input:slab2}"],
+            "slab3": ["--slab3", "{input:slab3}"],
+            "ute-e1": ["--ute-e1", "{input:ute-e1}"],
+            "ute-e2": ["--ute-e2", "{input:ute-e2}"],
+            "segmentation": ["--segmentation", "{input:segmentation}"]
+          },
+          "optionArgs": {
+            "bodyPart": ["--body-part", "{opt:bodyPart}"],
+            "blendMode": ["--blend-mode", "{opt:blendMode}"],
+            "bodyMaskMode": ["--body-mask-mode", "{opt:bodyMaskMode}"],
+            "bodyMaskThreshold": ["--body-mask-threshold", "{opt:bodyMaskThreshold}"],
+            "labelScheme": ["--label-scheme", "{opt:labelScheme}"]
+          },
+          "timeoutSecs": 900,
+          "capabilities": ["input.3d-nifti", "output.qc-report"],
+          "reportFlag": "--report"
+        },
+        "inputs": [
+          { "role": "slab1", "required": true, "allowEnhancedMr": true, "minContrasts": 1 },
+          { "role": "slab2", "required": false, "allowEnhancedMr": true, "minContrasts": 1 },
+          { "role": "slab3", "required": false, "allowEnhancedMr": true, "minContrasts": 1 },
+          { "role": "ute-e1", "required": false, "allowEnhancedMr": true, "minContrasts": 1 },
+          { "role": "ute-e2", "required": false, "allowEnhancedMr": true, "minContrasts": 1 },
+          { "role": "segmentation", "required": false, "allowEnhancedMr": true, "minContrasts": 1 }
+        ],
+        "outputs": [
+          {
+            "role": "fse-stitched",
+            "encoding": "intensity-image",
+            "seriesDescription": "LimbStack FSE stitched",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\LIMBSTACK_FSE",
+            "derivationDescription": "Derived multi-stack Z-stitched limb FSE MRI ({opt:blendMode} blend)",
+            "gridMode": "nifti-grid",
+            "gridCheck": "none",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true
+          },
+          {
+            "role": "body-mask",
+            "encoding": "label-map",
+            "seriesDescription": "LimbStack body mask",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\LIMBSTACK_MASK",
+            "derivationDescription": "Derived limb compartment body mask ({opt:bodyMaskMode})",
+            "gridMode": "nifti-grid",
+            "gridCheck": "none",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "allowEmptyMask": true,
+            "required": false
+          },
+          {
+            "role": "ute-des",
+            "encoding": "intensity-image",
+            "seriesDescription": "LimbStack UTE dES",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\LIMBSTACK_UTE_DES",
+            "derivationDescription": "Derived dual-echo UTE tendon subtraction (dES) image",
+            "gridMode": "nifti-grid",
+            "gridCheck": "none",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "required": false
+          },
+          {
+            "role": "qc-report",
+            "encoding": "qc-report",
+            "seriesDescription": "LimbStack QC report",
+            "derivationDescription": "Derived multi-stack stitching seam summary and muscle ROI metrics",
+            "gridMode": "none",
+            "gridCheck": "none",
+            "minInBoundsPercent": 0,
+            "requireNonzeroVoxels": false,
+            "required": false
+          }
+        ]
+      }
     }
   }
 }
