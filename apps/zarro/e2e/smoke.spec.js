@@ -3139,4 +3139,34 @@ test('stalled remote EM download and superseded automation open-url do not block
     },
     { timeout: 15_000 },
   ).toBeGreaterThanOrEqual(3);
+
+  // Also cover reloading that already-mounted user layer (bypasses stainLayerRuntimeLoads):
+  // starting automation for the same URL while user reload metadata is pending and cancelling
+  // automation must never claim or dispose the user's reloaded runtime.
+  userOwnedAttrsHeld = false;
+  releaseUserOwnedAttrs = null;
+  await page.getByRole('button', { name: 'Load volume' }).click();
+  await expect.poll(() => userOwnedAttrsHeld, { timeout: 15_000 }).toBe(true);
+
+  await page.evaluate(() =>
+    globalThis.neurodeskAutomation.dispatch('start', {
+      operation: 'open-url',
+      inputs: { store: { url: 'http://localhost:4173/user-owned-zarr/' } },
+    }),
+  );
+  await page.evaluate(() => globalThis.neurodeskAutomation.dispatch('cancel', {}));
+  await expect.poll(
+    async () => (await page.evaluate(() => globalThis.neurodeskAutomation.dispatch('snapshot', {}))).state,
+    { timeout: 15_000 },
+  ).toBe('cancelled');
+  releaseUserOwnedAttrs?.();
+  await expect(page.locator('#status')).toContainText(/user-owned-zarr loaded/i, { timeout: 15_000 });
+  await expect(page.locator('#stainLayers')).toContainText('user-owned-zarr');
+  await expect.poll(
+    async () => {
+      const attr = await page.locator('#nv-canvas').getAttribute('data-loaded-stain-layers');
+      return (attr || '').split(',').filter(Boolean).length;
+    },
+    { timeout: 15_000 },
+  ).toBeGreaterThanOrEqual(3);
 });

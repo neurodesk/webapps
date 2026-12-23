@@ -2261,10 +2261,9 @@ async function loadSelectedStainLayerRuntime(
         targetLayerId: id,
         targetStoreUrls,
         targetLayerName,
+        onRuntimeCreated: options.onRuntimeCreated,
       })
-      const created = stainLayerRuntimes.get(id) ?? null
-      if (created) options.onRuntimeCreated?.(created)
-      return created
+      return stainLayerRuntimes.get(id) ?? null
     } finally {
       stainLayerSceneMutationDepth--
       flushDeferredAdaptiveLod()
@@ -7058,6 +7057,7 @@ interface ReloadOptions {
   targetLayerId?: string | null
   targetStoreUrls?: readonly string[]
   targetLayerName?: string
+  onRuntimeCreated?: (runtime: StainLayerRuntime) => void
 }
 
 function reloadVolume(options: ReloadOptions = {}): Promise<void> {
@@ -7278,6 +7278,7 @@ async function performReloadVolume(
         colormap: chunkedVolume?.volume.colormap ?? els.colormap.value,
       }
       stainLayerRuntimes.set(targetLayerId, runtime)
+      options.onRuntimeCreated?.(runtime)
       activateStainRuntime(runtime)
       await applyCurrentStainLayerVisibility(targetLayerId)
       syncStainLayerTelemetry()
