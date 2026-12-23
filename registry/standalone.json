@@ -5505,7 +5505,41 @@
       "desktop": true,
       "profile": "interactive",
       "assets": [],
-      "downloads": [],
+      "downloads": [
+        {
+          "kind": "cli",
+          "platform": "linux-x64",
+          "version": "0.2.20261222",
+          "url": "https://github.com/neurodesk/webapps/releases/download/limbstack-v0.2.20261222/limbstack-0.2.20261222-linux-x64.tar.gz",
+          "sha256": "bb20e0288a107375e72dd14e810c7ea6de3e03d3cf648e37d6321cffd1ed1800",
+          "bytes": 47827167,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/limbstack-v0.2.20261222/limbstack-0.2.20261222-linux-x64.tar.gz.validation.txt",
+          "modelsIncluded": false,
+          "command": "tar -xzf limbstack-0.2.20261222-linux-x64.tar.gz\n./limbstack-0.2.20261222-linux-x64/limbstack slab1.nii.gz results --slab2 slab2.nii.gz"
+        },
+        {
+          "kind": "cli",
+          "platform": "macos-arm64",
+          "version": "0.2.20261222",
+          "url": "https://github.com/neurodesk/webapps/releases/download/limbstack-v0.2.20261222/limbstack-0.2.20261222-macos-arm64.pkg",
+          "sha256": "128ba71db7306d40dc0e6c96da7fd442893f1a25b22bc3679399444c954cb955",
+          "bytes": 41535093,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/limbstack-v0.2.20261222/limbstack-0.2.20261222-macos-arm64.pkg.validation.txt",
+          "modelsIncluded": false,
+          "command": "sudo installer -pkg limbstack-0.2.20261222-macos-arm64.pkg -target /\nlimbstack self-check\nlimbstack slab1.nii.gz results --slab2 slab2.nii.gz"
+        },
+        {
+          "kind": "cli",
+          "platform": "windows-x64",
+          "version": "0.2.20261222",
+          "url": "https://github.com/neurodesk/webapps/releases/download/limbstack-v0.2.20261222/limbstack-0.2.20261222-windows-x64.zip",
+          "sha256": "1dc711837617047bbc17e75c0d1270d3a6924ffa811062d1664aac4d9dd292ae",
+          "bytes": 38625120,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/limbstack-v0.2.20261222/limbstack-0.2.20261222-windows-x64.zip.validation.txt",
+          "modelsIncluded": false,
+          "command": "Expand-Archive -Path .\\limbstack-0.2.20261222-windows-x64.zip -DestinationPath .\n.\\limbstack-0.2.20261222-windows-x64\\limbstack.exe slab1.nii.gz results --slab2 slab2.nii.gz"
+        }
+      ],
       "containers": []
     },
     "tractstudio": {
