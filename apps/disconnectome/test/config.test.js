@@ -1,7 +1,7 @@
 // DOM-independent unit tests (Node, no browser). Browser behaviour is covered in e2e/.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ATLASES, DEFAULT_ATLAS, GRID, assignInputs, damagedBundles } from '../src/config.js';
+import { ATLASES, CLIP_PLANES, CLIP_PLANE_COLOR, DEFAULT_ATLAS, GRID, assignInputs, damagedBundles } from '../src/config.js';
 import examples from '../examples.json' with { type: 'json' };
 
 test('every asset URL is pinned to an immutable dataset revision', () => {
@@ -73,4 +73,10 @@ test('damaged bundles are filtered, sorted worst first, and never include NaN', 
   assert.deepEqual(damagedBundles(tracts, fractions, 1).map((r) => r.name), ['IFOF_L']);
   // An empty tract is missing data, not zero damage, so it is never drawn.
   assert.ok(!damagedBundles(tracts, fractions, 0).some((r) => r.name === 'empty'));
+});
+
+test('3D clip plane stays active with a transparent colour so bundles are not occluded by a slab', () => {
+  assert.deepEqual(CLIP_PLANES, [[0.1, 180, 20]]);
+  assert.deepEqual(CLIP_PLANE_COLOR, [0, 0, 0, 0]);
+  assert.equal(CLIP_PLANE_COLOR[3], 0);
 });

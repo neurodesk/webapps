@@ -376,12 +376,23 @@ class QSMApp {
     });
   }
 
+  setStatus(text, { error = false } = {}) {
+    const textEl = document.getElementById('statusText');
+    if (textEl) {
+      textEl.textContent = text;
+      textEl.classList.toggle('error', Boolean(error));
+    }
+  }
+
   setProgress(value, text = null) {
     this.automationProgress?.({ value, message: text });
     this.progress = value;
 
     const textEl = document.getElementById('statusText');
-    if (textEl) textEl.textContent = text || `${Math.round(value * 100)}%`;
+    if (textEl) {
+      textEl.classList.remove('error');
+      textEl.textContent = text || `${Math.round(value * 100)}%`;
+    }
 
     // Mask stages (Prepare, BET, ...) are not cancellable jobs; their progress drives the clock.
     if (!this._jobActive) {
@@ -449,7 +460,10 @@ class QSMApp {
         await this._handleUnifiedFiles(files);
         document.getElementById('inputSection').classList.remove('collapsed');
       },
-      onStatus: (message) => this.updateOutput(message),
+      onStatus: (message, error = false) => {
+        this.updateOutput(message);
+        this.setStatus(message, { error });
+      },
     });
     const input = document.getElementById('unifiedFiles');
     input.closest('.section-content').prepend(this.exampleSelector);
@@ -3308,14 +3322,18 @@ class QSMApp {
 
   async runSWI() {
     if (this.maskAlignmentActive) {
-      this.updateOutput('Apply or cancel the mask alignment preview before running.');
+      const msg = 'Apply or cancel the mask alignment preview before running.';
+      this.updateOutput(msg);
+      this.setStatus(msg, { error: true });
       return;
     }
     if (this.fileIOController.hasMask() && !this.maskController.currentMaskData
         && !(await this.loadCustomMaskFile())) return;
     const mode = this.fileIOController.getInputMode();
     if (mode !== 'raw') {
-      this.updateOutput("SWI requires raw magnitude + phase data");
+      const msg = 'SWI requires raw magnitude + phase data';
+      this.updateOutput(msg);
+      this.setStatus(msg, { error: true });
       return;
     }
     await this._startRawRun((data, transfer) => this.pipelineExecutor.runSWI(data, transfer), 'runSWI');
@@ -3323,20 +3341,26 @@ class QSMApp {
 
   async runT2starR2star() {
     if (this.maskAlignmentActive) {
-      this.updateOutput('Apply or cancel the mask alignment preview before running.');
+      const msg = 'Apply or cancel the mask alignment preview before running.';
+      this.updateOutput(msg);
+      this.setStatus(msg, { error: true });
       return;
     }
     if (this.fileIOController.hasMask() && !this.maskController.currentMaskData
         && !(await this.loadCustomMaskFile())) return;
     const mode = this.fileIOController.getInputMode();
     if (mode !== 'raw') {
-      this.updateOutput("T2*/R2* requires raw magnitude and phase data (current mode: " + mode + ")");
+      const msg = `T2*/R2* requires raw magnitude and phase data (current mode: ${mode})`;
+      this.updateOutput(msg);
+      this.setStatus(msg, { error: true });
       return;
     }
 
     const magCount = this.fileIOController.buckets.magnitude.length;
     if (magCount < 3) {
-      this.updateOutput(`T2*/R2* mapping requires 3+ echo magnitudes (found ${magCount})`);
+      const msg = `T2*/R2* mapping requires 3+ echo magnitudes (found ${magCount})`;
+      this.updateOutput(msg);
+      this.setStatus(msg, { error: true });
       return;
     }
     await this._startRawRun(

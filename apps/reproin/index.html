@@ -64,7 +64,25 @@
 
     <main id="viewer">
       <div class="nd-viewer-canvas-wrapper">
-        <canvas id="gl1" aria-label="Image viewer"></canvas>
+        <canvas id="gl1" aria-label="Image viewer" hidden></canvas>
+        <section id="sessionSummary" class="nd-viewer-report" aria-label="Discovered DICOM series" hidden>
+          <p id="sessionLead" class="nd-report-lead"></p>
+          <p id="sessionNote" class="nd-report-notes"></p>
+          <div class="nd-table-scroll">
+            <table class="nd-data-table">
+              <thead>
+                <tr>
+                  <th scope="col">Series</th>
+                  <th scope="col">Description</th>
+                  <th scope="col">Modality</th>
+                  <th scope="col">Matrix</th>
+                  <th scope="col">Files</th>
+                </tr>
+              </thead>
+              <tbody id="sessionRows"></tbody>
+            </table>
+          </div>
+        </section>
         <p id="emptyState" class="nd-viewer-empty">Drop a DICOM folder anywhere, or choose an example.</p>
       </div>
       <div class="nd-viewer-info"><span id="location" class="nd-viewer-info-primary"></span></div>

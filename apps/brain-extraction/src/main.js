@@ -207,6 +207,19 @@ function resetOutputs() {
   refreshPacsSendButtons();
   return cancelled;
 }
+function clearLoadedInput() {
+  source = null;
+  ++viewRevision;
+  $('gl1').hidden = true;
+  toolbar.contrast?.setAvailable(false);
+  $('emptyState').hidden = false;
+  $('viewerNotice').hidden = true;
+  $('location').textContent = '';
+  const cancelled = resetOutputs();
+  $('fileInfo').hidden = true;
+  picker.setHasFiles(false);
+  return cancelled;
+}
 async function ensureViewer() {
   if (!viewerReady) {
     viewerReady = (async () => {
@@ -287,21 +300,13 @@ async function importImages(filesSource, signal) {
   const job = start('loading');
   const abort = () => {
     if (state !== job) return;
+    clearLoadedInput();
     runs.cancel();
     finish(job);
     status('Cancelled');
   };
   signal?.addEventListener('abort', abort, { once: true });
-  source = null;
-  ++viewRevision;
-  $('gl1').hidden = true;
-  toolbar.contrast?.setAvailable(false);
-  $('emptyState').hidden = false;
-  $('viewerNotice').hidden = true;
-  $('location').textContent = '';
-  const cancelled = resetOutputs();
-  $('fileInfo').hidden = true;
-  picker.setHasFiles(false);
+  const cancelled = clearLoadedInput();
   status('Reading images and converting DICOM if needed…');
   try {
     await cancelled;
@@ -320,7 +325,10 @@ async function importImages(filesSource, signal) {
     $('fileInfo').hidden = false;
     $('fileInfo').textContent = `${source.name} · ${volume.dims.join(' × ')} voxels`;
     picker.setHasFiles(true);
-    show(source, 'original');
+    await show(source, 'original');
+    signal?.throwIfAborted();
+    job.run.signal.throwIfAborted();
+    if (!job.run.current || state !== job) return;
     job.run.ready('Image loaded · ready to extract brain');
     finish(job);
     status('Image loaded · ready to extract brain');
@@ -454,6 +462,7 @@ function cancel() {
     return;
   }
   const job = state;
+  if (job.phase === 'loading') clearLoadedInput();
   runs.cancel();
   finish(job);
   $('progress').value = 0;

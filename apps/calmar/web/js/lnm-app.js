@@ -360,6 +360,7 @@ export class LesionNetworkMappingApp {
     this._perfStats = [];            // Phase 19: per-stage runtime markers
     this._perfRunStart = null;       // Phase 19: total runFullPipeline start
     this._pipelineRunning = false;
+    this._pipelineRunToken = 0;
     this._lastStageFailure = null;
     this._stageDataResolvers = new Map();
     this._stepCompleteResolvers = new Map();
@@ -471,7 +472,10 @@ export class LesionNetworkMappingApp {
         }
         this.patientBehavior?.loadExampleContext(example.patientContext);
       },
-      onStatus: (message) => this.updateOutput(message),
+      onStatus: (message, error = false) => {
+        this.updateOutput(message, error ? { level: 'error' } : undefined);
+        this.setStatusText?.(message, { error });
+      },
     });
     const input = document.getElementById('structuralFileInput');
     input.closest('.section-content').prepend(this.exampleSelector);
@@ -510,6 +514,7 @@ export class LesionNetworkMappingApp {
       this.showScanConfirmation().catch(this.reportFailure(null, this.owner(), { level: 'error' }));
     });
     document.getElementById('runLesionPreparationButton')?.addEventListener('click', () => {
+      if (this._pipelineRunning) return;
       const owner = this.owner();
       this.runLesionPreparation(owner).catch(this.reportFailure(null, owner, { level: 'error' }));
     });
@@ -652,6 +657,7 @@ export class LesionNetworkMappingApp {
     const runFullBtn = document.getElementById('runFullPipelineButton');
     if (runFullBtn) {
       runFullBtn.addEventListener('click', () => {
+        if (this._pipelineRunning) return;
         const owner = this.owner();
         this.runReportingAnalysis(owner).catch(this.reportFailure('Full pipeline failed', owner));
       });
@@ -1054,6 +1060,7 @@ export class LesionNetworkMappingApp {
     const reportingReady = !this.maskReviewActive && (
       this.lesionMaskConfirmed || (this.lesionFile && !this.structuralFile && !this.diffusionSeedReady())
     );
+    const busy = Boolean(this._pipelineRunning);
     for (const [id, primary] of [
       ['runLesionPreparationButton', !reportingReady],
       ['runFullPipelineButton', !!reportingReady],
@@ -1062,6 +1069,7 @@ export class LesionNetworkMappingApp {
       if (!button) continue;
       button.classList.toggle('btn-primary', primary);
       button.classList.toggle('btn-secondary', !primary);
+      button.disabled = busy;
     }
   }
 
@@ -1905,7 +1913,7 @@ export class LesionNetworkMappingApp {
   }
 
   // `assertCurrent` is the cancellation check of the example load that asked.
-  async setStructural(file, { fromDiffusion = null, assertCurrent: assertLoadCurrent } = {}) {
+  async setStructural(file, { fromDiffusion = null, assertCurrent: assertLoadCurrent, adoptingForRunToken = null } = {}) {
     if (!file) return;
     if (this.nativeStructuralFile && this.nativeStructuralFile !== file && !this.structuralFromDiffusion) {
       this.patientBehavior?.reset();
@@ -1922,7 +1930,14 @@ export class LesionNetworkMappingApp {
     const assertCurrent = fromDiffusion ? undefined : this.beginImport('structural', assertLoadCurrent);
     // A run on the previous image must not deliver its results to this one,
     // and what the viewer was still loading belonged to the previous image.
-    this.invalidatePipeline('the structural image changed');
+    // Adopting a diffusion stand-in on behalf of the starting run cancels prior
+    // pipeline turns without dropping the run's own pre-flight lock.
+    const adoptingForCurrentRun = Boolean(
+      fromDiffusion && adoptingForRunToken !== null && adoptingForRunToken === this._pipelineRunToken
+    );
+    const cancelledRun = adoptingForCurrentRun
+      ? (this.cancelImports('pipeline'), false)
+      : this.invalidatePipeline('the structural image changed');
     this.resetViewerQueue();
     // Recorded before any await, so a T1 loaded meanwhile is never marked.
     this.structuralFromDiffusion = fromDiffusion;
@@ -1983,6 +1998,11 @@ export class LesionNetworkMappingApp {
     this.updateOutput(this.structuralCt
       ? `Head CT ready: ${this.structuralCt.source.name}. It is in Hounsfield units, so it is shown and analysed through the ${CT_MODEL_WINDOW.lo} to ${CT_MODEL_WINDOW.hi} HU soft-tissue window, and lesion candidates come from the CT model.`
       : `Structural image ready: ${file.name}`);
+    if (!cancelledRun && !fromDiffusion) {
+      this.setStatusText(this.structuralCt
+        ? `Head CT ready: ${this.structuralCt.source.name}`
+        : `Structural image ready: ${file.name}`);
+    }
     // Phase 31: auto-promote the pipeline selection. A structural T1
     // means the explicit Run analysis action should use the full auto chain.
     this._autoPromotePipeline('lnm-yeo-auto');
@@ -2168,18 +2188,21 @@ export class LesionNetworkMappingApp {
     }
     if (!this.maskReviewActive) this.setMaskReview3DRenderEnabled(true);
     const waiting = this._stageDataResolvers.size + this._stepCompleteResolvers.size > 0;
-    if (!this._pipelineRunning && !this.executor?.running && !this.executor?.workerInitializing && !waiting && !preparingDiffusion && !preparingReview) return;
+    if (!this._pipelineRunning && !this.executor?.running && !this.executor?.workerInitializing && !waiting && !preparingDiffusion && !preparingReview) return false;
     try {
       this.executor.cancel();
     } catch (err) {
       this.updateOutput(`Cancel failed: ${err.message}`);
     }
     this._rejectPendingWorkerWaits(new DOMException(`The run was replaced: ${reason}.`, 'AbortError'));
+    this._pipelineRunToken += 1;
     this._pipelineRunning = false;
     this._statusOwner = null;
     this.setStatusError(false);
     this.progress?.reset('Cancelled');
+    this.refreshPrimaryAction();
     this.updateOutput(`Analysis stopped: ${reason}.`, { level: 'warning' });
+    return true;
   }
 
   // A file the user chose: read (DICOM is converted), then kept only if still current.
@@ -2271,9 +2294,9 @@ export class LesionNetworkMappingApp {
     }
     assertCurrent ??= this.beginImport(kind);
     // A DeepISLES run on the old inputs must not deliver its seed.
-    if (this._deepIslesRunning) {
-      this.invalidatePipeline(`the ${label} input changed`);
-    }
+    const cancelledRun = this._deepIslesRunning
+      ? this.invalidatePipeline(`the ${label} input changed`)
+      : false;
     const decoded = await decodeNiftiBuffer(await file.arrayBuffer());
     assertCurrent();
     this.tagDecodedFileSpace(file, decoded, {
@@ -2308,6 +2331,7 @@ export class LesionNetworkMappingApp {
     }
     assertCurrent();
     this.updateOutput(`DeepISLES ${label} input ready: ${file.name}`);
+    if (!cancelledRun) this.setStatusText(`DeepISLES ${label} input ready: ${file.name}`);
     return file;
   }
 
@@ -2376,6 +2400,7 @@ export class LesionNetworkMappingApp {
     assertCurrent();
     this.refreshViewerLayerControls();
     this.updateOutput(`Lesion mask ready: ${file.name}`);
+    this.setStatusText(`Lesion mask ready: ${file.name}`);
     // Phase 31: a manual lesion mask without a structural T1 means the
     // user wants the manual-mask network-map chain (overlap + FC +
     // threshold). With a structural already loaded we leave the auto
@@ -2955,9 +2980,11 @@ export class LesionNetworkMappingApp {
     this.automationProgress?.({ value: frac, message: label });
     if (!this.progress) return;
     if (label === 'Cancelled') {
+      this._pipelineRunToken += 1;
       this._pipelineRunning = false;
       this.setStatusError(false);
       this.progress.reset('Cancelled');
+      this.refreshPrimaryAction();
       return;
     }
     if (label === 'Failed') {
@@ -2970,11 +2997,33 @@ export class LesionNetworkMappingApp {
     this.progress.setCancellable(typeof frac === 'number' && frac >= 0 && frac < 1);
   }
 
+  _acquirePipelineLock(inheritedRunToken = null) {
+    if (inheritedRunToken !== null) {
+      return this._pipelineRunning && inheritedRunToken === this._pipelineRunToken
+        ? { runToken: inheritedRunToken, ownsLock: false }
+        : null;
+    }
+    if (this._pipelineRunning) return null;
+    const runToken = ++this._pipelineRunToken;
+    this._pipelineRunning = true;
+    this.refreshPrimaryAction();
+    return { runToken, ownsLock: true };
+  }
+
+  _releasePipelineLock(runToken) {
+    if (this._pipelineRunToken !== runToken || !this._pipelineRunning) return;
+    this._pipelineRunning = false;
+    this.refreshPrimaryAction();
+  }
+
   // Status footer: a run begins with an indeterminate bar, elapsed timer
   // and (once the worker reports progress) the cancel ×.
   // The returned token owns the status bar until the status is ended, failed
   // or reset by whatever replaced the run.
-  beginStatus(text) {
+  beginStatus(text, { runToken = null } = {}) {
+    if (runToken === null || runToken !== this._pipelineRunToken) {
+      this._pipelineRunToken += 1;
+    }
     this._pipelineRunning = true;
     this._statusOwner = {};
     this._atlasQcStatusShown = false;
@@ -2982,6 +3031,7 @@ export class LesionNetworkMappingApp {
     this.progress.begin(text, { cancellable: false });
     // Node test harnesses must not be kept alive by the elapsed counter.
     this.progress.timer?.unref?.();
+    this.refreshPrimaryAction();
     return this._statusOwner;
   }
 
@@ -2995,6 +3045,7 @@ export class LesionNetworkMappingApp {
     this._atlasQcStatusShown = false;
     this.setStatusError(false);
     this.progress.end(text);
+    this.refreshPrimaryAction();
   }
 
   failStatus(text) {
@@ -3003,6 +3054,18 @@ export class LesionNetworkMappingApp {
     this._atlasQcStatusShown = false;
     this.progress.end(text, { success: false });
     this.setStatusError(true);
+    this.refreshPrimaryAction();
+  }
+
+  setStatusText(text, { error = false } = {}) {
+    if (!text || this._pipelineRunning) return;
+    this._atlasQcStatusShown = false;
+    if (error) {
+      this.progress?.setError?.(text);
+    } else {
+      this.setStatusError(false);
+      this.progress?.setText?.(text);
+    }
   }
 
   setAtlasQcStatus(text) {
@@ -3343,14 +3406,17 @@ export class LesionNetworkMappingApp {
   // DWI/TRACE) stands in: SynthStrip, prealign and SynthMorph do not depend
   // on contrast. The lesion seed then needs SEALS, so ADC or b0 is required.
   // `owner` is the action that asked: the stand-in replaces the subject on its behalf.
-  async ensureStructuralForDiffusion(owner) {
+  async ensureStructuralForDiffusion(owner, { runToken = null } = {}) {
     if (this.structuralFile || !this.deepIslesDwiFile) return;
     if (!this.diffusionSeedReady()) {
       throw new Error('DWI/TRACE needs ADC or b0 for the lesion seed; add one, or a structural T1.');
     }
     const source = this.deepIslesB0File || this.deepIslesDwiFile;
     this.updateOutput(`No structural image: using the ${source === this.deepIslesB0File ? 'b0' : 'DWI/TRACE'} as the structural image.`);
-    const adopted = this.setStructural(new File([source], source.name, { type: source.type }), { fromDiffusion: source });
+    const adopted = this.setStructural(
+      new File([source], source.name, { type: source.type }),
+      { fromDiffusion: source, adoptingForRunToken: runToken }
+    );
     owner?.renew();
     await adopted;
   }
@@ -5291,9 +5357,12 @@ export class LesionNetworkMappingApp {
   // Stages declared as required:false are still run when their module is
   // implemented (e.g. threshold runs with the pipeline's `defaults` if
   // present, falling back to whatever the UI has set).
-  runLesionPreparation(owner = this.owner()) {
+  runLesionPreparation(owner = this.owner(), { runToken: inheritedRunToken = null } = {}) {
+    const lock = this._acquirePipelineLock(inheritedRunToken);
+    if (!lock) return Promise.resolve();
+    const { runToken, ownsLock } = lock;
     return runCurrent(owner, function* () {
-      yield this.ensureStructuralForDiffusion(owner);
+      yield this.ensureStructuralForDiffusion(owner, { runToken });
       if (!this.structuralFile) {
         this.updateOutput('Load a structural or supported diffusion image first.');
         return;
@@ -5302,24 +5371,34 @@ export class LesionNetworkMappingApp {
       const pipeline = { ...source, stages: source.stages.filter(stage => ['brain-extraction', 'prealign', 'inference-pipeline'].includes(stage.module)) };
       this._perfStats = [];
       this._perfRunStart = this._now();
-      yield this._runPipelineWithStatus(pipeline, 0, 'Running lesion segmentation…');
+      yield this._runPipelineWithStatus(pipeline, 0, 'Running lesion segmentation…', { runToken });
       // Acceptance ends preparation; reporting always requires its own button.
       this._pendingMaskResume = null;
-    }.call(this), { stopWhenSuperseded: true });
+    }.call(this), {
+      stopWhenSuperseded: true,
+      onSettled: ownsLock ? () => this._releasePipelineLock(runToken) : undefined,
+    });
   }
 
-  async runReportingAnalysis(owner) {
-    if (this.maskReviewActive || ((this.structuralFile || this.diffusionSeedReady()) && !this.lesionMaskConfirmed)) {
-      this.updateOutput('Review and accept the lesion mask before running reporting analysis.', { level: 'warning' });
-      if (this.maskReviewActive) this.setViewerView('multiplanar');
-      return;
+  async runReportingAnalysis(owner = this.owner(), { runToken: inheritedRunToken = null } = {}) {
+    const lock = this._acquirePipelineLock(inheritedRunToken);
+    if (!lock) return;
+    const { runToken, ownsLock } = lock;
+    try {
+      if (this.maskReviewActive || ((this.structuralFile || this.diffusionSeedReady()) && !this.lesionMaskConfirmed)) {
+        this.updateOutput('Review and accept the lesion mask before running reporting analysis.', { level: 'warning' });
+        if (this.maskReviewActive) this.setViewerView('multiplanar');
+        return;
+      }
+      if (!this.structuralFile) return await this.runFullPipeline(owner, { runToken });
+      const source = getPipelineById('lnm-yeo-auto');
+      const pipeline = { ...source, stages: source.stages.filter(stage => ['registration', 'parcel-overlap', 'fc-weighted-sum', 'threshold', 'kb-report'].includes(stage.module)) };
+      this._perfStats = [];
+      this._perfRunStart = this._now();
+      await this._runPipelineWithStatus(pipeline, 0, 'Running reporting analysis…', { runToken });
+    } finally {
+      if (ownsLock) this._releasePipelineLock(runToken);
     }
-    if (!this.structuralFile) return this.runFullPipeline(owner);
-    const source = getPipelineById('lnm-yeo-auto');
-    const pipeline = { ...source, stages: source.stages.filter(stage => ['registration', 'parcel-overlap', 'fc-weighted-sum', 'threshold', 'kb-report'].includes(stage.module)) };
-    this._perfStats = [];
-    this._perfRunStart = this._now();
-    await this._runPipelineWithStatus(pipeline, 0, 'Running reporting analysis…');
   }
 
   showScanConfirmation(owner = this.owner('pipeline', 'mask')) {
@@ -5346,10 +5425,13 @@ export class LesionNetworkMappingApp {
     }.call(this));
   }
 
-  runFullPipeline(owner = this.owner()) {
+  runFullPipeline(owner = this.owner(), { runToken: inheritedRunToken = null } = {}) {
+    const lock = this._acquirePipelineLock(inheritedRunToken);
+    if (!lock) return Promise.resolve();
+    const { runToken, ownsLock } = lock;
     return runCurrent(owner, function* () {
       try {
-        yield this.ensureStructuralForDiffusion(owner);
+        yield this.ensureStructuralForDiffusion(owner, { runToken });
       } catch (err) {
         this.updateOutput(err.message);
         return;
@@ -5388,14 +5470,17 @@ export class LesionNetworkMappingApp {
 
       this._perfStats = [];
       this._perfRunStart = this._now();
-      const status = yield this._runPipelineWithStatus(pipeline, 0, 'Running analysis…');
+      const status = yield this._runPipelineWithStatus(pipeline, 0, 'Running analysis…', { runToken });
       if (status === 'complete') this.logPipelineComplete();
-    }.call(this), { stopWhenSuperseded: true });
+    }.call(this), {
+      stopWhenSuperseded: true,
+      onSettled: ownsLock ? () => this._releasePipelineLock(runToken) : undefined,
+    });
   }
 
-  async _runPipelineWithStatus(pipeline, startIndex, text) {
+  async _runPipelineWithStatus(pipeline, startIndex, text, { runToken = null } = {}) {
     const assertRun = this.pipelineTurn();
-    const statusOwner = this.beginStatus(text);
+    const statusOwner = this.beginStatus(text, { runToken });
     let status;
     try {
       status = await this._runPipelineStages(pipeline, startIndex, assertRun);

@@ -1,7 +1,7 @@
 import { act, render, screen } from '@testing-library/react';
 import { ActivityStatusFooter } from './StatusFooter';
 import { DicompareWorkerAPI } from '../../services/DicompareWorkerAPI';
-import { beginActivity, installConsoleCapture, log, logError, resetTechnicalLog } from '../../utils/technicalLog';
+import { beginActivity, installConsoleCapture, log, logError, resetTechnicalLog, setStatusNote } from '../../utils/technicalLog';
 
 beforeEach(resetTechnicalLog);
 
@@ -116,6 +116,39 @@ test('a memory recovery notice delivered before Pyodide startup survives until a
   });
   expect(status).toHaveTextContent('Ready · load DICOMs, a protocol or a schema');
   expect(status).not.toHaveClass('error');
+});
+
+test('idle status note replaces the generic ready prompt with zeroed progress and clears on the next workflow', () => {
+  const { rerender } = render(
+    <ActivityStatusFooter pyodide={{ isLoading: false, isReady: true, progress: 100, currentOperation: '', error: null }} />,
+  );
+  const progress = document.getElementById('progress') as HTMLProgressElement;
+  expect(screen.getByRole('status')).toHaveTextContent('Ready · load DICOMs, a protocol or a schema');
+  expect(progress.value).toBe(0);
+
+  act(() => {
+    setStatusNote('Ready · T1 MRI protocol comparison loaded');
+  });
+  expect(screen.getByRole('status')).toHaveTextContent('Ready · T1 MRI protocol comparison loaded');
+  expect(progress.value).toBe(0);
+
+  // Starting a new file processing job clears the previous status note.
+  rerender(
+    <ActivityStatusFooter
+      pyodide={{ isLoading: false, isReady: true, progress: 100, currentOperation: '', error: null }}
+      isProcessing={true}
+      processingProgress={{ currentFile: 4, totalFiles: 10, percentage: 40, currentOperation: 'Reading DICOMs' }}
+    />,
+  );
+  expect(screen.getByRole('status')).toHaveTextContent('Reading DICOMs');
+  rerender(
+    <ActivityStatusFooter
+      pyodide={{ isLoading: false, isReady: true, progress: 100, currentOperation: '', error: null }}
+      isProcessing={false}
+    />,
+  );
+  expect(screen.getByRole('status')).toHaveTextContent('Ready · load DICOMs, a protocol or a schema');
+  expect(progress.value).toBe(0);
 });
 
 test('silent post-startup DicompareWorkerAPI crashes and message errors translate into memory guidance', async () => {

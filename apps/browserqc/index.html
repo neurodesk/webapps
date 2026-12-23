@@ -13,7 +13,7 @@
 <body>
   <aside id="qcPanel" class="nd-imaging-controls" aria-label="Image quality metrics">
     <details class="nd-sidebar-section" id="inputSection" open>
-      <summary class="nd-section-title">1. Input image</summary>
+      <summary class="nd-section-title">Input image</summary>
       <div class="nd-section-content">
       <div id="exampleControl"></div>
       <label class="nd-file" id="inputDropZone">
@@ -27,7 +27,7 @@
     </div>
     </details>
     <details class="nd-sidebar-section" id="processingSection" open>
-      <summary class="nd-section-title">2. Quality control</summary>
+      <summary class="nd-section-title">Quality control</summary>
       <div class="nd-section-content">
       <div class="nd-field">
         <label for="modelPick">Segmentation</label>
@@ -37,7 +37,7 @@
     </div>
     </details>
     <details class="nd-sidebar-section" id="resultsSection">
-      <summary class="nd-section-title">3. Image quality</summary>
+      <summary class="nd-section-title">Image quality</summary>
       <div class="nd-section-content">
         <div class="nd-field">
           <label for="ovlSlider">Opacity</label>
@@ -72,6 +72,7 @@
             <label for="rateComments">Comments</label>
             <textarea id="rateComments" rows="3"></textarea>
           </div>
+          <p id="rateHint" class="nd-hint" role="status" aria-live="polite">Load an image to rate it.</p>
           <button id="rateSave" class="nd-btn nd-btn-secondary" type="button" disabled>Download rating</button>
         </form>
       </div>

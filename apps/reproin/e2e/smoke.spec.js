@@ -51,8 +51,13 @@ test(`example ${example.id} converts to BIDS and downloads the dataset`, async (
   await page.goto("/");
   await page.locator("select[data-neurodesk-example]").selectOption(example.id);
   await expect(page.locator("#fileInfo")).toHaveText(`${example.files.length} DICOM files`, { timeout: 240000 });
+  await expect(page.locator("#sessionSummary")).toBeVisible();
+  await expect(page.locator("#sessionRows tr").first()).toBeVisible({ timeout: 30000 });
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toContainText("BIDS dataset ready", { timeout: 120000 });
+  await expect(page.locator("#sessionSummary")).toBeHidden({ timeout: 60000 });
+  await expect(page.locator("#emptyState")).toBeHidden();
+  await expect(page.locator("#location")).toHaveText(`${T1.slice(5)}.nii.gz`);
   const zip = await downloadDataset(page);
   for (const name of [`${T1}.nii.gz`, `${T1}.json`, `${DATASET}/dataset_description.json`, `${DATASET}/participants.tsv`]) {
     expect(zip.includes(name), name).toBe(true);
@@ -153,6 +158,8 @@ test("cancelling a conversion leaves no result and permits a rerun", async ({ pa
   await page.locator("#cancelButton").click();
   await expect(page.locator("#statusText")).toHaveText("Conversion cancelled");
   await expect(page.locator("#cancelButton")).toBeHidden();
+  await expect(page.locator("#sessionSummary")).toBeVisible();
+  await expect(page.locator("#sessionLead")).not.toContainText("Inspecting");
   await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(0);
   await expect(page.locator("#runButton")).toBeEnabled();
 });

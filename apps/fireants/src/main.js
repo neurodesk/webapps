@@ -12,6 +12,7 @@ import { readImageFiles, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix
 import { registerAppAutomation, registerViewer, createNiivueAdapter } from "@neurodesk/webapp-components/automation";
 import { extractBrain } from "./brain-extraction.js";
 import { formatBytes, startMemorySampler } from "./memory.js";
+import { assertBackendAvailable, detectWebGpuAdapter, syncReslicedReadout, WEBGPU_UNAVAILABLE_REASON } from "./webgpu.js";
 
 const $ = (id) => document.getElementById(id);
 const extractButtons = { fixed: $("fixedExtractButton"), moving: $("movingExtractButton") };
@@ -26,6 +27,7 @@ let output = null;
 let busy = false;
 let viewersReady = false;
 let viewersDestroyed = false;
+let webGpuAvailable = false;
 let registrationController = null;
 let timer;
 
@@ -101,7 +103,7 @@ function setBusy(value) {
   for (const [slot, button] of Object.entries(extractButtons)) {
     button.disabled = disabled || !pair[slot] || pair[slot].image.brainExtracted;
   }
-  $("useGpu").disabled = disabled || !navigator.gpu;
+  $("useGpu").disabled = disabled || !webGpuAvailable;
   $("useSyn").disabled = disabled;
   $("runButton").disabled = disabled || !pair.ready;
   if (!value) {
@@ -181,6 +183,7 @@ async function clearOutput() {
   $("resultList").replaceChildren();
   $("progress").value = 0;
   await viewers.resliced.removeAllVolumes();
+  if (yokedMm.length) renderYokedLocation();
 }
 
 async function perform(message, task) {
@@ -214,7 +217,13 @@ const pair = createImagePair({
     const brainExtracted = candidate.brainExtracted ?? false;
     return { ...await describeNiftiFile(candidate.file), brainExtracted, note: brainExtracted ? "brain extracted" : "not brain extracted" };
   },
-  clear: (slot) => viewers[slot].removeAllVolumes(),
+  clear: (slot) => {
+    if (slot === "fixed") {
+      fixedValue = null;
+      if (yokedMm.length) renderYokedLocation();
+    }
+    return viewers[slot].removeAllVolumes();
+  },
   perform,
   onStatus: status,
   onChange: ({ slot, [slot]: state }) => {
@@ -324,6 +333,7 @@ async function register({
   progress = () => {},
 } = {}) {
   if (!moving || !fixed) throw new Error("Choose both moving and fixed images.");
+  assertBackendAvailable(backend, webGpuAvailable);
   signal?.throwIfAborted();
   // Extraction is the user's call; a scalp-bearing input is only flagged, not forced.
   for (const name of ["fixed", "moving"]) {
@@ -348,6 +358,7 @@ async function register({
     output = new File([data.image], registeredFileName(moving.name));
     await viewers.resliced.loadVolumes([{ url: output, name: output.name }]);
     signal?.throwIfAborted();
+    syncReslicedReadout(viewers);
     results.render({ registered: { description: "Registered moving image", file: output } });
     $("outputSection").open = true;
     $("progress").value = 1;
@@ -386,7 +397,14 @@ $("cancelButton").onclick = () => {
 async function init() {
   await runTask("Initializing image viewers…", async () => {
     try {
-      await attachViewers();
+      const [, adapter] = await Promise.all([attachViewers(), detectWebGpuAdapter()]);
+      webGpuAvailable = Boolean(adapter);
+      if (!webGpuAvailable) {
+        $("useGpu").checked = false;
+        $("useGpu").title = WEBGPU_UNAVAILABLE_REASON;
+        $("useGpu").closest("label")?.setAttribute("title", WEBGPU_UNAVAILABLE_REASON);
+        $("gpuUnavailableNote").hidden = false;
+      }
     } catch (error) {
       destroyViewers();
       $("viewerError").hidden = false;
@@ -415,6 +433,7 @@ registerAppAutomation({
       signal.throwIfAborted();
       if (!viewersReady) throw new Error("The image viewers are unavailable.");
       if (busy) throw new Error("Wait for the current operation to finish.");
+      assertBackendAvailable(parameters.backend, webGpuAvailable);
       pair.exampleControl?.reset();
       setBusy(true);
       try {

@@ -38,8 +38,6 @@ const APP_SECONDS = Number(process.env.WEBMCP_APP_SECONDS ?? 600);
 const MAX_ACTIONS = Number(process.env.WEBMCP_INTERACTION_MAX ?? 40);
 // The longest the work one action starts (an example download, a reported removal) may take.
 const AFTER_ACTION_SECONDS = Number(process.env.WEBMCP_AFTER_ACTION_SECONDS ?? 120);
-// dicompare, a copy of an upstream app, opens on its own home route; its workspace is one link away.
-const WORKSPACE_LINKS = { dicompare: 'Open Workspace' };
 const WORKSPACE = ':not(#neurodeskAgentPrompt *):not(.nd-app-bar *):not(.nd-app-utility-bar *):not(dialog.nd-app-dialog *)';
 const PROMPT = 'dialog#neurodeskAgentPrompt';
 
@@ -283,7 +281,6 @@ async function openPage(context, app) {
   page.settledSnapshot = null;
   await page.goto(`${origin}/${app.path}/`, { waitUntil: 'domcontentloaded', timeout: 90000 });
   await tools(page);
-  if (WORKSPACE_LINKS[app.id]) await page.getByRole('link', { name: WORKSPACE_LINKS[app.id] }).click();
   return page;
 }
 

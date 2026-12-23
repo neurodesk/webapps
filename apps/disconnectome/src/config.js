@@ -30,6 +30,11 @@ export const DEFAULT_ATLAS = ATLASES.find((atlas) => atlas.default) ?? ATLASES[0
 
 export const GRID = Object.freeze({ ...manifest.grid });
 
+/** Load-bearing 3D clip plane: opens the opaque volume render so internal bundles are visible,
+ *  with a fully transparent plane colour so NiiVue does not draw a magenta slab across the brain. */
+export const CLIP_PLANES = Object.freeze([Object.freeze([0.1, 180, 20])]);
+export const CLIP_PLANE_COLOR = Object.freeze([0, 0, 0, 0]);
+
 /** The backdrop for a lesion dropped without its anatomical scan: the pinned copy ANTs and
  *  Greedy offer, not a bundled one, since the site may not carry NIfTI. */
 export const TEMPLATE = Object.freeze({

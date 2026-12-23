@@ -334,8 +334,8 @@ function updateEmptyState() {
 
 const fields = {
   runs: field("runs", { kind: "dataset", multiple: true, text: "Drop runs (GIfTI / NIfTI) or a data folder", label: "Choose run GIfTI or 4D NIfTI files, or a data folder" }),
-  apertures: field("apertures", { kind: "metadata", text: "Drop apertures (.mat, NIfTI or GIF)", label: "Choose the stimulus apertures" }),
-  roi: field("roi", { kind: "surface", text: "Drop an ROI (.label or NIfTI mask)", label: "Choose an optional FreeSurfer ROI label or 3D NIfTI mask" }),
+  apertures: field("apertures", { kind: "metadata", text: "Apertures (.mat, .nii, .gif)", label: "Choose the stimulus apertures" }),
+  roi: field("roi", { kind: "surface", text: "ROI (.label or NIfTI mask)", label: "Choose an optional FreeSurfer ROI label or 3D NIfTI mask" }),
   template: field("template", { kind: "surface", text: "Drop a template map GIfTI (e.g. Benson)", label: "Choose the template map" }),
   seed: field("seed", { kind: "surface", text: "Drop the seed region label", label: "Choose the seed region label" }),
   area: field("area", { kind: "surface", multiple: false, text: "Drop the surface area file (lh.area)", label: "Choose the FreeSurfer surface area file" }),

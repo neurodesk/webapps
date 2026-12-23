@@ -1,13 +1,12 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
-import { BookOpen, Home, Layers } from 'lucide-react';
+import { BookOpen, Layers } from 'lucide-react';
 import { UPSTREAM_RELEASE } from '../../upstreamRelease';
 
 // The shared Neurodesk bar replaces each page's header, which carried these
 // links, so dicompare's own pages and its upstream release stay visible in a
 // strip under the bar.
 const links = [
-  { to: '/', label: 'Home', icon: Home, end: true },
   { to: '/workspace', label: 'Workspace', icon: Layers, end: false },
   { to: '/schema', label: 'Schema Library', icon: BookOpen, end: false },
 ];

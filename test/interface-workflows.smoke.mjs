@@ -534,9 +534,11 @@ try {
     await expect(page.locator('#fileInfo')).toContainText('interface-flair.nii');
     await expect(page.locator('#fileInfo')).toContainText('16 × 16 × 16');
     await expect(page.getByRole('button',{name:'Segment lesions',exact:true})).toBeEnabled();
+    const advanced = page.locator('#advancedSettings > summary');
+    await expect(page.locator('#folds')).toBeHidden();
+    await advanced.tap();
     await page.locator('#folds').selectOption('5');
     await page.locator('#skullStripped').check();
-    const advanced = page.locator('#advancedSettings > summary');
     await advanced.tap();
     await expect(page.locator('#folds')).toBeHidden();
     await advanced.tap();

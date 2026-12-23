@@ -37,6 +37,7 @@ test('the example opens as multi-series that converts, downloads and explains it
   await page.goto('./');
   await picker(page).selectOption(example.id);
   await expect(exampleState(page)).toHaveAttribute('data-example-state', 'ready', { timeout: 180000 });
+  await expect(page.locator('#emptyState')).toBeHidden();
   await expect(page.locator('#fileInfo')).toHaveText('6 images · 5 series');
   await expect(status(page)).toHaveText(EXAMPLE_SERIES, { timeout: 120000 });
   await expect(page.locator('#seriesList')).toContainText('5 · anat-T1w · MR · 1 image');

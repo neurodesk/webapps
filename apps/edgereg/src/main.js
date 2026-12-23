@@ -9,6 +9,7 @@ import { createImagePair, templatesFor, createResultList, createInfoDialog, crea
 import { describeNiftiFile, downloadFile } from "@neurodesk/webapp-components/file-io";
 import { readImageFiles, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";
 import { registerAppAutomation, registerViewer, createNiivueAdapter } from "@neurodesk/webapp-components/automation";
+import { handleRobustFovChange, registrationControlState, syncReslicedReadout } from "./controls.js";
 
 const $ = (id) => document.getElementById(id);
 const viewers = {
@@ -95,10 +96,10 @@ function status(message, error = false) {
 
 function setBusy(value) {
   busy = value;
-  const disabled = value || !viewersReady;
-  pair.disabled = disabled;
-  $("robustFov").disabled = disabled;
-  $("runButton").disabled = disabled || !pair.ready;
+  const controls = registrationControlState({ busy: value, viewersReady, pairReady: pair.ready });
+  pair.disabled = controls.pairDisabled;
+  $("robustFov").disabled = controls.robustFovDisabled;
+  $("runButton").disabled = controls.runDisabled;
   $("cancelButton").hidden = true;
   if (!value) {
     clearInterval(timer);
@@ -183,6 +184,7 @@ async function clearOutput() {
   $("resultList").replaceChildren();
   $("progress").value = 0;
   await viewers.resliced.removeAllVolumes();
+  if (yokedMm.length) renderYokedLocation();
 }
 
 async function perform(message, task) {
@@ -216,7 +218,13 @@ const pair = createImagePair({
     $("emptyState").hidden = true;
     return describeNiftiFile(candidate.file);
   },
-  clear: (slot) => viewers[slot].removeAllVolumes(),
+  clear: (slot) => {
+    if (slot === "fixed") {
+      fixedValue = null;
+      if (yokedMm.length) renderYokedLocation();
+    }
+    return viewers[slot].removeAllVolumes();
+  },
   perform,
   onStatus: status,
   onChange: ({ slot, [slot]: state }) => {
@@ -266,6 +274,7 @@ async function register({
       await clearOutput();
       return;
     }
+    syncReslicedReadout(viewers);
     results.render({ registered: { description: "Registered moving image", file: output } });
     $("outputSection").open = true;
     $("progress").value = 1;
@@ -291,7 +300,12 @@ async function reregister() {
 }
 
 $("runButton").onclick = () => void runTask("Starting registration…", reregister);
-$("robustFov").onchange = () => void runTask("Updating registration…", reregister);
+$("robustFov").onchange = () => {
+  handleRobustFovChange({
+    hasOutput: Boolean(output),
+    invalidate: () => void runTask("Robust FOV changed. Click Register images to re-run.", clearOutput),
+  });
+};
 
 $("cancelButton").onclick = () => {
   cancelled = true;
