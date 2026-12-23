@@ -9,6 +9,11 @@ const platforms = {
 };
 
 const SCANNER_ORDER = ['openrecon', 'pride', 'signaworks'];
+const SCANNER_TARGETS = {
+  pride: 'windows-x64',
+  signaworks: 'linux-x64',
+};
+const SCANNER_CATALOG_URL = 'https://github.com/neurodesk/webapps/releases/tag/scanner-catalog';
 
 const DEFAULT_SCANNERS = {
   openrecon: {
@@ -23,14 +28,49 @@ const DEFAULT_SCANNERS = {
     platform: 'PRIDE',
     repository: 'neurodesk/pride',
     guideUrl: 'https://github.com/neurodesk/pride#readme',
+    catalogUrl: SCANNER_CATALOG_URL,
   },
   signaworks: {
     vendor: 'GE HealthCare',
     platform: 'SIGNAWorks',
     repository: 'neurodesk/gedataapps',
     guideUrl: 'https://github.com/neurodesk/gedataapps#readme',
+    catalogUrl: SCANNER_CATALOG_URL,
   },
 };
+
+function archiveBasename(url) {
+  if (typeof url !== 'string') return null;
+  const last = url.split('/').at(-1);
+  return last && /^[a-zA-Z0-9][a-zA-Z0-9._-]*\.(?:zip|tar\.gz)$/.test(last) ? last : null;
+}
+
+function scannerInstallCommand(platformId, archiveName, meta) {
+  if (!archiveName) return null;
+  if (platformId === 'signaworks') {
+    return [
+      'sudo /opt/gehc/mr_neurodesk_dataapps/run_ge_dataapp \\',
+      `  --install-archive ${archiveName} \\`,
+      '  --catalog scanner-catalog.json \\',
+      '  --catalog-sig scanner-catalog.json.sig \\',
+      '  --register',
+    ].join('\n');
+  }
+  if (platformId === 'pride') {
+    const toolsDir = meta?.adapter ? null : meta?.toolsBundle?.toolsDir;
+    const prefix = toolsDir ? `.\\${toolsDir}\\` : '.\\';
+    return [
+      `${prefix}pride-runner.exe install ${archiveName} \``,
+      '  --install-root E:\\Research\\PRIDE `',
+      '  --xml-dir E:\\Research\\PRIDE\\packageconfiguration `',
+      '  --catalog scanner-catalog.json `',
+      '  --catalog-sig scanner-catalog.json.sig `',
+      `  --dcm2niix ${prefix}dcm2niix.exe \``,
+      `  --trampoline ${prefix}pride-launch.pl`,
+    ].join('\n');
+  }
+  return null;
+}
 
 function filterUserCommands(text) {
   return text?.split('\n').filter(line => !/sha256|sha-256|shasum|get-filehash/i.test(line)).join('\n');
@@ -346,6 +386,65 @@ export function openStandalone({ title, app, scanners = DEFAULT_SCANNERS, instal
           element('a', `${entry.label} recipe`, { href: `https://github.com/${meta.repository}/tree/main/recipes/${entry.recipe}` }),
           doc.createTextNode('.'));
         row.append(download, build);
+      } else if (entry.distribution === 'adapter-and-cli') {
+        const target = SCANNER_TARGETS[id];
+        const cliDownload = (app.downloads ?? []).find((item) => item.kind === 'cli' && item.platform === target);
+        const archiveName = archiveBasename(cliDownload?.url);
+        const adapter = meta.adapter;
+        const toolsBundle = !adapter ? meta.toolsBundle : null;
+        const platformText = target ? ` · ${platforms[target] || target}` : '';
+        row.append(element('h4', `${meta.vendor} · ${meta.platform}${platformText}`));
+        if (id === 'pride') {
+          row.append(element('p', 'Requires Philips PRIDE with EFO key (research use). Install the Windows CLI below.'));
+        } else {
+          row.append(element('p', `Install the ${meta.vendor} ${meta.platform} adapter, then register the Linux CLI below.`));
+        }
+        const links = element('p');
+        const linkParts = [];
+        if (adapter?.url) {
+          const adapterSize = adapter.bytes ? ` (${Math.max(1, Math.round(adapter.bytes / 1e6))} MB)` : '';
+          linkParts.push(element('a', `Download adapter${adapterSize}`, { href: adapter.url }));
+        } else if (toolsBundle?.url) {
+          const toolsSize = toolsBundle.bytes ? ` (${Math.max(1, Math.round(toolsBundle.bytes / 1e6))} MB)` : '';
+          linkParts.push(element('a', `Download PRIDE tools${toolsSize}`, { href: toolsBundle.url }));
+        }
+        if (meta.releaseUrl) linkParts.push(element('a', `${meta.platform}${meta.tag ? ` ${meta.tag}` : ''} release`, { href: meta.releaseUrl }));
+        if (meta.catalogUrl) linkParts.push(element('a', 'Signed scanner catalog', { href: meta.catalogUrl }));
+        if (meta.guideUrl) linkParts.push(element('a', 'Installation guide', { href: meta.guideUrl }));
+        for (const [index, node] of linkParts.entries()) {
+          if (index) links.append(doc.createTextNode(' · '));
+          links.append(node);
+        }
+        row.append(links);
+        const setupArchive = adapter ?? toolsBundle;
+        const setupInstructions = filterUserCommands(setupArchive?.command);
+        const installInstructions = filterUserCommands(scannerInstallCommand(id, archiveName, meta));
+        if (setupInstructions || installInstructions) {
+          const details = element('details');
+          details.append(element('summary', 'Install on scanner'));
+          const archiveNote = archiveName
+            ? `Download this app’s untouched ${platforms[target] || target} CLI archive (${archiveName}) from Command line below together with scanner-catalog.json and scanner-catalog.json.sig from the signed scanner catalog.`
+            : `Download this app’s untouched ${platforms[target] || target} CLI archive from Command line below together with scanner-catalog.json and scanner-catalog.json.sig from the signed scanner catalog.`;
+          const modelNote = cliDownload?.modelsIncluded === false
+            ? ' Models are not bundled in this archive and download on first use.'
+            : '';
+          details.append(element('p', `${archiveNote}${modelNote}`));
+          if (setupInstructions) {
+            const setupHeading = adapter
+              ? `1. Install the ${meta.vendor} ${meta.platform} adapter once:`
+              : `1. Extract the PRIDE tools archive to obtain ${toolsBundle.toolsDir}\\pride-runner.exe, dcm2niix.exe and pride-launch.pl:`;
+            details.append(element('p', setupHeading));
+            command(details, `scanner-adapter-${id}`, setupInstructions);
+          }
+          if (installInstructions) {
+            const folderHint = adapter && id === 'pride'
+              ? '2. From the extracted adapter folder (see the installation guide if paths differ), install the CLI archive:'
+              : `${setupInstructions ? '2. From the folder holding' : 'From the folder holding'} the CLI archive and signed scanner catalog files:`;
+            details.append(element('p', folderHint));
+            command(details, `scanner-${id}`, installInstructions);
+          }
+          row.append(details);
+        }
       } else {
         const download = entry.download;
         const platformText = download?.platform ? ` · ${platforms[download.platform] || download.platform}` : '';
@@ -353,8 +452,6 @@ export function openStandalone({ title, app, scanners = DEFAULT_SCANNERS, instal
         row.append(element('h4', `${meta.vendor} · ${meta.platform}${platformText}${size}`));
         if (entry.relationship === 'related') {
           row.append(element('p', `Related scanner implementation (${entry.label}) for ${meta.vendor} ${meta.platform}.`));
-        } else if (entry.distribution === 'adapter-and-cli') {
-          row.append(element('p', `Install the ${meta.vendor} ${meta.platform} adapter and load this app’s command-line archive.`));
         }
         const links = element('p');
         const linkParts = [];
