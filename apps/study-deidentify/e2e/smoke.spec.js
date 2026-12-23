@@ -926,25 +926,34 @@ test("failed, cancelled, or busy example loads preserve an existing naming CSV",
   await expect(page.locator("#studyRows tr").nth(1)).toContainText("sub-R001/anat/sub-R001_T1w.nii.gz");
   await page.unroute(example.files[0].url);
 
-  // 3) Starting a run while an example download is in flight rejects the late load without dropping the naming CSV.
+  // 3) Starting a run while an example download is in flight cancels the pending example load, so even if
+  //    the run finishes before the held response resolves, the archive, naming key and naming CSV survive.
+  await page.locator("#method").selectOption("none");
+  await expect(page.locator("#allowUndefaced")).toBeVisible();
+  await page.locator("#allowUndefaced").check();
   let releaseBusy;
+  let busyStarted;
+  const busyReady = new Promise((resolve) => { busyStarted = resolve; });
   const busyPaused = new Promise((resolve) => { releaseBusy = resolve; });
   await page.route(example.files[0].url, async (route) => {
+    busyStarted();
     await busyPaused;
-    await route.fallback().catch(() => {});
+    await route.abort("failed").catch(() => {});
   });
   await picker.selectOption(example.id);
+  await busyReady;
   await page.locator("#runButton").click();
-  await expect(page.locator("#cancelButton")).toBeVisible();
-  releaseBusy();
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error", { timeout: 60000 });
-  await expect(page.locator("#mappingInfo")).toContainText("1 naming row");
-  await expect(page.locator("#studyRows tr").nth(1)).toContainText("sub-R001/anat/sub-R001_T1w.nii.gz");
-  await page.locator("#cancelButton").click();
-  await expect(page.locator("#cancelButton")).toBeHidden({ timeout: 30000 });
-  await expect(page.locator("#mappingInfo")).toContainText("1 naming row");
-  await expect(page.locator("#studyRows tr").nth(1)).toContainText("sub-R001/anat/sub-R001_T1w.nii.gz");
+  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "cancelled", { timeout: 30000 });
+  await expect(page.locator("#keyButton")).toBeVisible({ timeout: RUN_TIMEOUT });
+  await expect(page.locator("#statusText")).toHaveText("Study saved · 1 series");
   await page.unroute(example.files[0].url);
+  releaseBusy();
+  await expect(page.locator("#keyButton")).toBeVisible();
+  await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(1);
+  await expect(page.locator("#mappingInfo")).toContainText("1 naming row");
+  await expect(page.locator("#studyRows tr").nth(1)).toContainText("sub-R001/anat/sub-R001_T1w.nii.gz");
+  await page.locator("#allowUndefaced").uncheck();
+  await page.locator("#method").selectOption("allineate");
 
   // 4) Uploading a newer naming CSV while an example download is in flight cancels the example load and keeps the newer CSV.
   await page.evaluate(async () => {

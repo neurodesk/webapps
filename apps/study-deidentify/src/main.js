@@ -587,6 +587,7 @@ async function run({ signal, destination = $("destination").value, report = () =
   mappingSeq++;
   pendingMapping = null;
   pendingImage = null;
+  exampleControl.cancel();
   runNumbers = new Map(runPlan.items.map((item, index) => [item.id, index + 1]));
   const controller = begin(signal, "Starting…");
   // Starting a run is the user's word that the previous output can go.
