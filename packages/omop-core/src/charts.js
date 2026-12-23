@@ -369,13 +369,17 @@ function drawForestPlot(canvas, plot, palette) {
   const rowH = 28;
   const padTop = 38;
   const padBottom = 38;
-  const padRight = 135;
   const { ctx, width, height } = setupCanvas(canvas, padTop + padBottom + Math.max(4, items.length) * rowH);
+  const fmtBound = v => (Number.isFinite(v) ? v.toFixed(2) : '—');
+  const ciLabels = items.map(item => `${Number(item.estimate).toFixed(2)} (${fmtBound(item.lower)}–${fmtBound(item.upper)})`);
   ctx.font = '600 11px system-ui, -apple-system, sans-serif';
+  const maxCiWidth = ciLabels.reduce((m, txt) => Math.max(m, measureTextWidth(ctx, txt)), 0);
+  const minPlotW = width < 400 ? 84 : 120;
+  const padRight = Math.min(Math.round(width * 0.42), Math.max(96, Math.ceil(maxCiWidth) + 16));
   const maxLabelWidth = items.reduce((m, item) => Math.max(m, measureTextWidth(ctx, String(item.label ?? ''))), 0);
-  const maxPadLeft = Math.max(120, Math.min(Math.round(width * 0.40), width - padRight - 140));
-  const padLeft = Math.max(Math.min(210, maxPadLeft), Math.min(maxPadLeft, Math.ceil(maxLabelWidth) + 20));
-  const plotW = Math.max(120, width - padLeft - padRight);
+  const maxPadLeft = Math.max(76, Math.min(Math.round(width * 0.38), width - padRight - minPlotW));
+  const padLeft = Math.max(Math.min(width < 400 ? 96 : 210, maxPadLeft), Math.min(maxPadLeft, Math.ceil(maxLabelWidth) + 20));
+  const plotW = Math.max(minPlotW, width - padLeft - padRight);
 
   const logs = [];
   for (const it of items) {
@@ -467,11 +471,10 @@ function drawForestPlot(canvas, plot, palette) {
       ctx.fillRect(xEst - 4, y - 4, 8, 8);
     }
 
-    const fmtBound = v => (Number.isFinite(v) ? v.toFixed(2) : '—');
-    const ciText = `${est.toFixed(2)} (${fmtBound(item.lower)}–${fmtBound(item.upper)})`;
+    const ciText = ciLabels[idx];
     ctx.fillStyle = isSummary ? palette.text : palette.textMuted;
     ctx.textAlign = 'left';
-    ctx.fillText(ciText, padLeft + plotW + 8, y + 4);
+    ctx.fillText(truncateToWidth(ctx, ciText, Math.max(40, padRight - 12)), padLeft + plotW + 8, y + 4);
 
     regions.push({
       kind: 'point',

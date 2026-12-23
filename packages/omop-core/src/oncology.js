@@ -605,8 +605,12 @@ export function runOncologyEpisodes(bundle, params = {}) {
   const linePart = suppressPartition(lineLabels.map(l => lineCounts.get(l) ?? 0), minCellCount, forcedLineIdx);
   const anyLineHidden = linePart.supIdx.size > 0 || linePart.suppressTotal;
 
-  // Mask grand totals only when the total is small, every table row was suppressed, or complementary suppression failed.
+  // Mask grand totals when the total is small, every table row was suppressed, or complementary suppression failed.
+  // Also protect later-line residuals: since each patient has 1 first-line episode, publishing BOTH uniquePersons
+  // and totalEpisodes when any line is hidden (or episodes - uniquePersons is small) reveals later-line counts!
   const hideEpisodeTotals = epPart.suppressTotal || allRowsSuppressed || isSuppressedCount(episodes.length, minCellCount);
+  const laterLineResidualSmall = isSuppressedCount(Math.max(0, episodes.length - uniquePersons.size), minCellCount);
+  const hidePersonsTotal = hideEpisodeTotals || anyLineHidden || firstLineUnsafe || personPart.suppressTotal || laterLineResidualSmall;
 
   const headers = ['line', 'regimen', 'episodes', 'unique_patients', 'share_pct', 'median_duration_days', 'median_cycles', 'median_ttnt_days'];
   const rows = topGroups.map((g, idx) => {
@@ -703,7 +707,7 @@ export function runOncologyEpisodes(bundle, params = {}) {
     || isSuppressedCount(comboEpisodes, minCellCount)
     || isSuppressedCount(episodes.length - comboEpisodes, minCellCount);
   const displayTotalEpisodes = hideEpisodeTotals ? '[suppressed]' : suppressSmallCell(episodes.length, minCellCount);
-  const displayPersons = (hideEpisodeTotals || firstLineUnsafe || personPart.suppressTotal)
+  const displayPersons = hidePersonsTotal
     ? '[suppressed]'
     : suppressSmallCell(uniquePersons.size, minCellCount);
   const lineSummary = anyLineHidden || hideEpisodeTotals

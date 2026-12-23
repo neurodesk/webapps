@@ -455,27 +455,53 @@ export function mapSourceCodes(bundle, params = {}) {
       '',
     ]);
 
-  // Complementary suppression on status buckets so Total - other buckets cannot recover a masked bucket
+  // Complementary suppression with residual-slack check on status buckets so neither
+  // Total - visible buckets nor minimum positive bounds (supSum < minCellCount + supCount - 1)
+  // can pin or recover a suppressed bucket count (e.g. [1, 1, 10] at k=5).
   const rawBuckets = [
     { label: `Suggested (>= ${minScore})`, value: suggestedCount },
     { label: 'Needs review', value: reviewCount },
     { label: 'Unmapped', value: unmappedOutCount },
   ];
   const bucketSup = rawBuckets.map(b => isSuppressedCount(b.value, minCellCount));
-  if (bucketSup.filter(Boolean).length === 1) {
-    let minVal = Infinity;
-    let minIdx = -1;
-    rawBuckets.forEach((b, idx) => {
-      if (!bucketSup[idx] && b.value > 0 && b.value < minVal) {
-        minVal = b.value;
-        minIdx = idx;
-      }
-    });
-    if (minIdx >= 0) bucketSup[minIdx] = true;
+  let suppressTotalCodes = isSuppressedCount(scored.length, minCellCount);
+  if (minCellCount > 0 && bucketSup.some(Boolean)) {
+    const supStats = () => {
+      let supCount = 0;
+      let supSum = 0;
+      rawBuckets.forEach((b, idx) => {
+        if (bucketSup[idx] && b.value > 0) {
+          supCount += 1;
+          supSum += b.value;
+        }
+      });
+      return { supCount, supSum };
+    };
+    const isUnsafe = () => {
+      const { supCount, supSum } = supStats();
+      return supCount > 0 && (supCount === 1 || supSum < minCellCount + supCount - 1);
+    };
+    while (isUnsafe()) {
+      let minVal = Infinity;
+      let minIdx = -1;
+      rawBuckets.forEach((b, idx) => {
+        if (!bucketSup[idx] && b.value > 0 && b.value < minVal) {
+          minVal = b.value;
+          minIdx = idx;
+        }
+      });
+      if (minIdx < 0) break;
+      bucketSup[minIdx] = true;
+    }
+    if (isUnsafe()) {
+      suppressTotalCodes = true;
+    }
   }
   const statusBuckets = rawBuckets.filter((_, idx) => !bucketSup[idx]);
   const anyBucketSup = bucketSup.some(Boolean);
+  const totalCodesDisplay = suppressTotalCodes ? '[suppressed]' : suppressSmallCell(scored.length, minCellCount);
   const exactHitsSup = anyBucketSup
+    || suppressTotalCodes
     || isSuppressedCount(exactCodeMatches, minCellCount)
     || isSuppressedCount(scored.length - exactCodeMatches, minCellCount)
     || (suggestedCount > 0 && isSuppressedCount(suggestedCount - exactCodeMatches, minCellCount));
@@ -492,7 +518,7 @@ export function mapSourceCodes(bundle, params = {}) {
     transferCsv: toCsv(headers, rows, { spreadsheetSafe: false }),
     stcmCsv: toCsv(stcmHeaders, stcmRows, { spreadsheetSafe: true }),
     stats: {
-      'Source Codes': suppressSmallCell(scored.length, minCellCount),
+      'Source Codes': totalCodesDisplay,
       'Suggested': bucketSup[0] ? `[suppressed]` : String(suggestedCount),
       'Needs Review': bucketSup[1] ? `[suppressed]` : String(reviewCount),
       'Unmapped': bucketSup[2] ? `[suppressed]` : String(unmappedOutCount),
@@ -505,7 +531,7 @@ export function mapSourceCodes(bundle, params = {}) {
     },
     details: {
       mode: extracted.mode,
-      totalCodes: suppressSmallCell(scored.length, minCellCount),
+      totalCodes: totalCodesDisplay,
       suggestedCount: bucketSup[0] ? '[suppressed]' : String(suggestedCount),
       reviewCount: bucketSup[1] ? '[suppressed]' : String(reviewCount),
       unmappedCount: bucketSup[2] ? '[suppressed]' : String(unmappedOutCount),

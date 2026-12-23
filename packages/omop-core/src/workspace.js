@@ -450,9 +450,12 @@ export function mountOmopWorkspace({
       assertCurrent?.();
       source = { ...preview, files: selected };
       runner.announceFiles(selected);
+      const multiSummary = preview.tableNames.length > 0
+        ? `${preview.tableNames.length} OMOP tables`
+        : `${preview.jsonArtifacts?.length || selected.length} artifacts`;
       const label = selected.length === 1
         ? selected[0].name
-        : `${selected.length} files (${preview.tableNames.length} OMOP tables)`;
+        : `${selected.length} files (${multiSummary})`;
       byId('fileInfo').textContent = label;
       byId('fileInfo').hidden = false;
       onPreviewLoaded?.(preview);

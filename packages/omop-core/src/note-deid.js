@@ -40,7 +40,41 @@ const NON_SURNAME_WORDS = new Set([
   'bengal', 'blood', 'bonnet', 'flint', 'knife', 'murmur', 'noted', 'position', 'reflex', 'sign', 'stain', 'titer',
 ]);
 
-const CLINICAL_EPONYM_FOLLOWERS = /^\s+(?:murmur|syndrome|stain|position|sign|test|score|scale|index|disease|phenomenon|triad|criteria|classification|reflex|maneuver|titer|assay)\b/i;
+// Recognized medical eponym pairs (lowercase "first last") that must never be redacted as person names,
+// even when followed by clinical terms (murmur, syndrome, stain, position, test, sign, score, scale, index).
+const CLINICAL_EPONYM_PAIRS = new Set([
+  'austin flint', 'charles bonnet', 'rose bengal', 'jack knife', 'frank blood',
+  'thomas test', 'allen test', 'weber test', 'rinne test', 'bell palsy', 'parkinson disease',
+  'alzheimer disease', 'crohn disease', 'hodgkin lymphoma', 'addison disease', 'graves disease',
+  'cushing syndrome', 'marfan syndrome', 'raynaud phenomenon', 'guillain barre', 'charcot marie',
+  'mallory weiss', 'zollinger ellison', 'wernicke korsakoff', 'salter harris', 'osgood schlatter',
+  'legg calve', 'goodpasture syndrome', 'barthel index', 'apgar score', 'glasgow coma',
+  'beck depression', 'hamilton depression', 'katz index', 'lawton scale', 'braden scale',
+  'morse fall', 'wells score', 'wells criteria', 'ranson criteria', 'bishop score',
+  'fowler position', 'sims position', 'trendelenburg position', 'lithotomy position',
+  'williams syndrome', 'turner syndrome', 'edwards syndrome', 'patau syndrome', 'angelman syndrome',
+  'prader willi', 'ehlers danlos', 'sjogren syndrome', 'kawasaki disease', 'alport syndrome',
+  'fanconi syndrome', 'bartter syndrome', 'gitelman syndrome', 'liddle syndrome', 'conn syndrome',
+  'hashimoto thyroiditis', 'sheehan syndrome', 'boerhaave syndrome', 'hirschsprung disease',
+  'whipple procedure', 'gilbert syndrome', 'dubin johnson', 'budd chiari', 'reye syndrome',
+  'horner syndrome', 'wallenberg syndrome', 'pancoast tumor', 'meigs syndrome', 'asherman syndrome',
+  'peyronie disease', 'dupuytren contracture', 'morton neuroma', 'smith fracture', 'jones fracture',
+  'colles fracture', 'barton fracture', 'bennett fracture', 'hill sachs', 'henoch schonlein',
+  'churg strauss', 'takayasu arteritis', 'menetrier disease', 'zenker diverticulum', 'meckel diverticulum',
+]);
+
+// Medical acronyms that must not be treated as ALL-CAPS surnames when adjacent to an ALL-CAPS given name
+const CLINICAL_ALLCAPS_WORDS = new Set([
+  'CT', 'MRI', 'MRA', 'MRV', 'EKG', 'ECG', 'EEG', 'EMG', 'ICU', 'NICU', 'PICU', 'MICU', 'SICU', 'CCU', 'ED', 'ER', 'OR',
+  'WBC', 'RBC', 'HGB', 'HCT', 'PLT', 'MCV', 'MCH', 'MCHC', 'RDW', 'BUN', 'CR', 'INR', 'PT', 'PTT', 'APTT', 'ESR', 'CRP',
+  'ALT', 'AST', 'ALP', 'GGT', 'LDH', 'CK', 'BNP', 'TSH', 'PSA', 'ANA', 'PCR', 'RNA', 'DNA', 'CSF', 'ABG', 'VBG', 'UA',
+  'CBC', 'BMP', 'CMP', 'LFT', 'HIV', 'HBV', 'HCV', 'COPD', 'GERD', 'CHF', 'CAD', 'HTN', 'HLD', 'DM', 'CKD', 'ESRD', 'AKI',
+  'DVT', 'PE', 'MI', 'STEMI', 'NSTEMI', 'CVA', 'TIA', 'AFIB', 'NSR', 'VT', 'VF', 'CPR', 'AED', 'BP', 'HR', 'RR', 'SPO2',
+  'PRN', 'BID', 'TID', 'QID', 'QD', 'QHS', 'PO', 'IV', 'IM', 'SC', 'SQ', 'SL', 'PR', 'STAT', 'NKA', 'NKDA', 'DNR', 'DNI',
+  'PICC', 'PEG', 'NGT', 'ET', 'CPAP', 'BIPAP', 'OD', 'OS', 'OU', 'MD', 'DO', 'RN', 'NP', 'PA', 'DOB', 'MRN', 'SSN', 'NOTE',
+]);
+
+const CLINICAL_EPONYM_FOLLOWERS = /^\s+(?:murmur|syndrome|stain|position|sign|phenomenon|triad|criteria|classification|reflex|maneuver|titer|assay)\b/i;
 
 const MONTH_CAP = '(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?|JAN(?:UARY)?|FEB(?:RUARY)?|MAR(?:CH)?|APR(?:IL)?|MAY|JUN(?:E)?|JUL(?:Y)?|AUG(?:UST)?|SEP(?:T(?:EMBER)?)?|OCT(?:OBER)?|NOV(?:EMBER)?|DEC(?:EMBER)?)';
 
@@ -157,17 +191,18 @@ const PHI_TEXT_RULES = [
     customScrub(text) {
       let out = text;
       let count = 0;
-      // 1. Honorific + name (requires a period for all-caps DR./MR./MRS./MS./PROF. so radiology "MR Brain" / "MS Relapse" are preserved)
-      const honorificRe = /\b(?:(?:Dr|Mr|Mrs|Ms|Miss|Prof)(?:\.\s*|\s+)|(?:DR|MR|MRS|MS|PROF)\.\s*)(?:[A-Z]\.?\s+){0,2}[A-Z][A-Za-z'-]{1,24}(?:\s+(?:[A-Z]\.?\s+)?[A-Z][A-Za-z'-]{1,24})?(?=\s|$|[,;.)\]!?:])/g;
+      // 1. Honorific + name (supports ASCII ' and typographic \u2019 apostrophes, middle names/initials, and 2-3 name tokens;
+      // requires a period for all-caps DR./MR./MRS./MS./PROF. so radiology "MR Brain" / "MS Relapse" are preserved)
+      const honorificRe = /\b(?:(?:Dr|Mr|Mrs|Ms|Miss|Prof)(?:\.\s*|\s+)|(?:DR|MR|MRS|MS|PROF)\.\s*)(?:[A-Z]\.?\s+){0,2}[A-Z][A-Za-z'\u2019-]{1,24}(?:\s+(?:[A-Z]\.?\s+)?[A-Z][A-Za-z'\u2019-]{1,24}){0,2}(?=\s|$|[,;.)\]!?:])/g;
       out = out.replace(honorificRe, () => {
         count += 1;
         return '[REDACTED_NAME]';
       });
-      // 2. Context-labeled person name (supports BOTH "Last, First [M.]" and "First [M.] Last")
+      // 2. Context-labeled person name (supports BOTH "Last, First [M.]" and "First [M.] Last [Last2]", ASCII/typographic apostrophes)
       // Case-insensitive on the label, but strictly requires Title/ALL-CAPS tokens on the name so lowercase prose ("Patient: has been") is NEVER matched!
       const labelPrefix = '(?:Patient(?:\\s+Name)?|Pt\\.?\\s+Name|Pt|Name|Signed\\s+by|Dictated\\s+by|Attending|PCP|Provider|Clinician|Contact|Spouse|Daughter|Son|Mother|Father|Emergency\\s+Contact|Discharge\\s+summary)';
       const labelNameRe = new RegExp(
-        `(\\b${labelPrefix}\\s*[:–-]\\s*)([A-Za-z][A-Za-z'-]{1,20}(?:,\\s*[A-Za-z][A-Za-z'-]{1,20}(?:\\s+[A-Za-z]\\.?)?|(?:\\s+[A-Za-z]\\.)?\\s+[A-Za-z][A-Za-z'-]{1,20}))(?=\\s|$|[,;.)\\]!?:])`,
+        `(\\b${labelPrefix}\\s*[:–-]\\s*)([A-Za-z][A-Za-z'\\u2019-]{1,20}(?:,\\s*[A-Za-z][A-Za-z'\\u2019-]{1,20}(?:\\s+[A-Za-z]\\.?)?|(?:\\s+[A-Za-z]\\.)?(?:\\s+[A-Za-z][A-Za-z'\\u2019-]{1,20}){1,2}))(?=\\s|$|[,;.)\\]!?:])`,
         'gi',
       );
       out = out.replace(labelNameRe, (full, prefix, namePart) => {
@@ -179,24 +214,57 @@ const PHI_TEXT_RULES = [
         count += 1;
         return `${prefix}[REDACTED_NAME]`;
       });
-      // 3. Common given name + optional middle initial + capitalized surname (e.g., "John Smith is...", "Jane Q. Doe")
-      // Excludes clinical eponyms and phrases (e.g. "Austin Flint murmur", "Charles Bonnet syndrome", "Frank Blood", "Rose Bengal stain", "Jack Knife position").
+      // 3. Common given name + optional middle initial/compound name + surname(s) (Title-Case or ALL-CAPS, ASCII or typographic apostrophe).
+      // Excludes recognized clinical eponym pairs (e.g. "Austin Flint murmur", "Charles Bonnet syndrome", "Frank Blood", "Rose Bengal stain", "Jack Knife position").
       // Scans with explicit lastIndex advance to the second token on non-redacted pairs so capitalized prefixes
-      // like "Patient John Smith" or "Today Mary Jones" never consume and skip the actual person name.
-      const givenSurnameRe = /\b([A-Z][a-z]{1,18})(?:\s+([A-Z]\.))?\s+([A-Z][A-Za-z'-]{1,22})(?=\s|$|[,;.)\]!?:])/g;
+      // like "Patient John Smith", "Patient John O\u2019Connor", "Patient Mary Ann Smith", or "Patient JOHN SMITH" never bypass redaction.
+      const givenSurnameRe = /\b([A-Z](?:[a-z]{1,18}|[A-Z]{1,18}))(?:\s+([A-Z]\.))?\s+([A-Z](?:[A-Za-z'\u2019-]{1,22}))(?=\s|$|[,;.)\]!?:])/g;
+      const extraNameTokRe = /^([ \t]+)([A-Z](?:[a-z'\u2019-]{1,22}|[A-Z'\u2019-]{1,22}|[a-z]?'[A-Z][a-z'\u2019-]{1,20}|[a-z]?\u2019[A-Z][a-z'\u2019-]{1,20}))(?=\s|$|[,;.)\]!?:])/;
+      const isValidNameTok = tok => {
+        const low = tok.toLowerCase();
+        if (NON_SURNAME_WORDS.has(low)) return false;
+        if (tok === tok.toUpperCase() && CLINICAL_ALLCAPS_WORDS.has(tok)) return false;
+        return true;
+      };
       const chunks = [];
       let cursor = 0;
       let m;
       while ((m = givenSurnameRe.exec(out)) !== null) {
         const [full, first, _mid, last] = m;
         const offset = m.index;
+        const firstLow = first.toLowerCase();
+        const lastLow = last.toLowerCase();
+        const isFirstAllCaps = first === first.toUpperCase() && first.length >= 2;
+        const isLastAllCaps = last === last.toUpperCase() && last.length >= 2;
         const after = out.slice(offset + full.length, offset + full.length + 32);
-        const shouldRedact = COMMON_GIVEN_NAMES.has(first.toLowerCase())
-          && !NON_SURNAME_WORDS.has(last.toLowerCase())
-          && !CLINICAL_EPONYM_FOLLOWERS.test(after);
+        const pairKey = `${firstLow} ${lastLow}`;
+        const isClinicalEponym = CLINICAL_EPONYM_PAIRS.has(pairKey)
+          || (NON_SURNAME_WORDS.has(lastLow) && CLINICAL_EPONYM_FOLLOWERS.test(after))
+          || (['austin', 'charles', 'rose', 'jack', 'frank'].includes(firstLow) && CLINICAL_EPONYM_FOLLOWERS.test(after));
+        // Require consistent casing for ALL-CAPS given names (e.g. "JOHN SMITH", not "MAY Normal") and reject medical acronyms
+        const caseCompatible = !isFirstAllCaps || isLastAllCaps || /^[A-Z][a-z]/.test(last);
+        const shouldRedact = COMMON_GIVEN_NAMES.has(firstLow)
+          && isValidNameTok(last)
+          && !(isFirstAllCaps && CLINICAL_ALLCAPS_WORDS.has(first))
+          && caseCompatible
+          && !isClinicalEponym;
         if (shouldRedact) {
+          let endPos = offset + full.length;
+          // Consume up to 2 additional capitalized middle/compound surname tokens (e.g. "Mary Ann Smith", "John Smith Jones")
+          for (let extra = 0; extra < 2; extra += 1) {
+            const tail = out.slice(endPos, endPos + 32);
+            const em = extraNameTokRe.exec(tail);
+            if (!em) break;
+            const nextTok = em[2];
+            const nextAllCaps = nextTok === nextTok.toUpperCase() && nextTok.length >= 2;
+            // Don't consume an ALL-CAPS acronym after a Title-Case name (e.g. "John Smith CT")
+            if (!isFirstAllCaps && nextAllCaps) break;
+            if (!isValidNameTok(nextTok)) break;
+            endPos += em[0].length;
+          }
           chunks.push(out.slice(cursor, offset), '[REDACTED_NAME]');
-          cursor = offset + full.length;
+          cursor = endPos;
+          givenSurnameRe.lastIndex = endPos;
           count += 1;
         } else {
           // Resume immediately after the first word so overlapping pairs starting at the second word are evaluated.

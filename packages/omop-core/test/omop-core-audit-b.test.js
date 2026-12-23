@@ -135,7 +135,7 @@ test('etl-designer imports source-scan CSV missing_pct/rows_total accurately and
   const suppressedStopRow = fromScan.rows.find(r => r[0] === 'conditions' && r[1] === 'stop');
   assert.equal(genderRow[3], '100.0%', '0.0% missing_pct must import as 100.0% completeness');
   assert.equal(deathRow[3], '30.0%', '70.0% missing_pct (6/20 non-null) must import as 30.0% completeness');
-  assert.equal(suppressedStopRow[3], '—', 'Suppressed missing_pct (—) must stay — and never silently become 0.0%');
+  assert.equal(suppressedStopRow[3], '[suppressed]', 'Suppressed source-scan column must remain suppressed and never silently become 0.0%');
 
   // 2. Non-patient lookup table (payers = 2 rows, no patient key) must NOT suppress Total Source Rows
   const withPayersBundle = await loadOmopFiles([

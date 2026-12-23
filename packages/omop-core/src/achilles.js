@@ -229,7 +229,7 @@ export function runAchillesExplorer(bundle, params = {}) {
       const pid = pidRaw !== null ? String(pidRaw) : null;
       const s = sCol >= 0 ? parseIsoDate(r[sCol]) : null;
       const e = eCol >= 0 ? parseIsoDate(r[eCol]) : null;
-      if (pid === null || (validPersonIds.size > 0 && !validPersonIds.has(pid)) || s === null || e === null || e < s) continue;
+      if (pid === null || !validPersonIds.has(pid) || s === null || e === null || e < s) continue;
       const prev = firstObsByPerson.get(pid);
       if (!prev || s < prev[0]) firstObsByPerson.set(pid, [s, e]);
       const yStart = new Date(s).getUTCFullYear();
@@ -310,7 +310,7 @@ export function runAchillesExplorer(bundle, params = {}) {
       const cid = r[cCol];
       if (pidRaw === null || cid === null) continue;
       const pid = String(pidRaw);
-      if (validPersonIds.size > 0 && !validPersonIds.has(pid)) continue;
+      if (!validPersonIds.has(pid)) continue;
       let set = personsByConcept.get(cid);
       if (!set) {
         set = new Set();

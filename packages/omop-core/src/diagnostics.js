@@ -134,6 +134,7 @@ function summarizeImportedDiagnostics(tables, minCellCount) {
     const cId = irAcc.index('cohort_id');
     const age = irAcc.index('age_group');
     const gen = irAcc.index('gender');
+    const calYr = irAcc.index('calendar_year');
     const cases = irAcc.index('cohort_count');
     const py = irAcc.index('person_years');
     const ir = irAcc.index('incidence_rate');
@@ -145,7 +146,10 @@ function summarizeImportedDiagnostics(tables, minCellCount) {
       const nIr = ir >= 0 && r[ir] !== null && r[ir] !== '' ? Number(r[ir]) : NaN;
       const rateSuppressed = isImportedSuppressed(nCases, minCellCount);
       const cidVal = cId >= 0 ? (r[cId] ?? '—') : '—';
-      const stratum = `${age >= 0 ? (r[age] ?? 'All ages') : 'All ages'} · ${gen >= 0 ? (r[gen] ?? 'All sex') : 'All sex'}`;
+      const yrVal = calYr >= 0 && r[calYr] !== null ? String(r[calYr]).trim() : '';
+      const hasYear = yrVal !== '' && yrVal.toLowerCase() !== 'all' && yrVal !== '—';
+      const baseStratum = `${age >= 0 ? (r[age] ?? 'All ages') : 'All ages'} · ${gen >= 0 ? (r[gen] ?? 'All sex') : 'All sex'}`;
+      const stratum = hasYear ? `${baseStratum} (${yrVal})` : baseStratum;
       rows.push([
         'incidence_rate',
         cidVal,
@@ -155,7 +159,7 @@ function summarizeImportedDiagnostics(tables, minCellCount) {
         rateSuppressed ? '—' : (ir >= 0 ? (r[ir] ?? '—') : '—'),
       ]);
       if (!rateSuppressed && Number.isFinite(nIr) && nIr > 0) {
-        irPlotItems.push({ label: multiCohortIr ? `C${cidVal}: ${stratum}` : stratum, value: nIr });
+        irPlotItems.push({ label: multiCohortIr ? `C${cidVal}: ${stratum}` : stratum, value: nIr, hasYear });
       }
     }
   }
@@ -185,11 +189,16 @@ function summarizeImportedDiagnostics(tables, minCellCount) {
 
   let plot = null;
   if (irPlotItems.length > 0) {
+    const overallIrItems = irPlotItems.filter(it => !it.hasYear);
+    const chosenIr = overallIrItems.length > 0 ? overallIrItems : irPlotItems;
     plot = {
       kind: 'hbar',
       title: 'Imported incidence rate per 1,000 person-years (top strata)',
       xLabel: 'Incidence rate / 1,000 PY',
-      items: irPlotItems.sort((a, b) => b.value - a.value).slice(0, 12),
+      items: chosenIr
+        .sort((a, b) => b.value - a.value)
+        .slice(0, 12)
+        .map(({ label, value }) => ({ label, value })),
     };
   } else if (cntPlotItems.length > 0) {
     plot = {

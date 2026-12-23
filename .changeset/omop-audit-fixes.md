@@ -4,11 +4,13 @@
 "omop-etl-designer": patch
 "omop-fhir-bridge": patch
 "omop-inspector": patch
+"omop-lab-harmonizer": patch
 "omop-meta-calibration": patch
 "omop-sql-studio": patch
 "omop-strategus-studio": patch
 "omop-synthetic-eval": patch
 "omop-vocab": patch
+"omop-vocab-audit": patch
 ---
 
 Fix critical, high, and medium/low OMOP audit findings across `@neurodesk/omop-core` and all 36 OMOP webapps:

@@ -624,9 +624,43 @@ export function runLabHarmonizer(bundle, params = {}) {
     .map(({ g }) => ({ label: g.name, value: g.total }));
 
   let supUnconverted = 0;
-  for (const idx of convPart.supIdx) supUnconverted += Math.max(0, sortedGroups[idx].numeric - sortedGroups[idx].converted);
+  let opaqueConvCount = 0;
+  let opaqueConvSum = 0;
+  for (const idx of convPart.supIdx) {
+    const g = sortedGroups[idx];
+    supUnconverted += Math.max(0, g.numeric - g.converted);
+    // A row provides complementary conversion uncertainty ONLY when its numeric count or unit breakdown is suppressed;
+    // otherwise visible numeric_rows + distinct_units + target_unit allow reconstructing its exact conversion count.
+    const isConvOpaque = numPart.supIdx.has(idx) || unitTotalSupConceptIdx.has(idx) || unitSupConceptIdx.has(idx);
+    if (g.converted > 0 && isConvOpaque) {
+      opaqueConvCount += 1;
+      opaqueConvSum += g.converted;
+    }
+  }
+  const hasSmallConv = minCellCount > 0 && sortedGroups.some(g => isSuppressedCount(g.converted, minCellCount));
+  const convOpaqueInsufficient = hasSmallConv && (
+    opaqueConvCount < 2
+    || opaqueConvSum < minCellCount + opaqueConvCount - 1
+  );
+
   let supNonMissing = 0;
-  for (const idx of missPart.supIdx) supNonMissing += Math.max(0, sortedGroups[idx].numeric - sortedGroups[idx].missingUnit);
+  let opaqueMissCount = 0;
+  let opaqueMissSum = 0;
+  for (const idx of missPart.supIdx) {
+    const g = sortedGroups[idx];
+    supNonMissing += Math.max(0, g.numeric - g.missingUnit);
+    const isMissOpaque = numPart.supIdx.has(idx) || unitTotalSupConceptIdx.has(idx) || unitSupConceptIdx.has(idx);
+    if (g.missingUnit > 0 && isMissOpaque) {
+      opaqueMissCount += 1;
+      opaqueMissSum += g.missingUnit;
+    }
+  }
+  const hasSmallMiss = minCellCount > 0 && sortedGroups.some(g => isSuppressedCount(g.missingUnit, minCellCount));
+  const missOpaqueInsufficient = hasSmallMiss && (
+    opaqueMissCount < 2
+    || opaqueMissSum < minCellCount + opaqueMissCount - 1
+  );
+
   let supUnflagged = 0;
   for (const idx of flagPart.supIdx) supUnflagged += Math.max(0, sortedGroups[idx].numeric - sortedGroups[idx].flaggedRows);
 
@@ -639,11 +673,13 @@ export function runLabHarmonizer(bundle, params = {}) {
   ) ? '[suppressed]' : suppressSmallCell(numericRows, minCellCount);
   const displayConvertedRows = (
     convPart.suppressTotal
+    || convOpaqueInsufficient
     || isSuppressedCount(numericRows - convertedRows, minCellCount)
     || (convPart.supIdx.size > 0 && isSuppressedCount(supUnconverted, minCellCount))
   ) ? '[suppressed]' : suppressSmallCell(convertedRows, minCellCount);
   const displayMissingUnit = (
     missPart.suppressTotal
+    || missOpaqueInsufficient
     || isSuppressedCount(numericRows - missingUnitNumeric, minCellCount)
     || (missPart.supIdx.size > 0 && isSuppressedCount(supNonMissing, minCellCount))
   ) ? '[suppressed]' : suppressSmallCell(missingUnitNumeric, minCellCount);

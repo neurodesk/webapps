@@ -233,7 +233,7 @@ test('disclosure audit clamps top-coded age>89 observation_period dates so true 
     }),
   );
   const obsLines = audit.deidObsCsv.trim().split('\n').slice(1).map(l => l.split(','));
-  assert.equal(obsLines.length, 15);
+  assert.equal(obsLines.length, 14, 'Wholly pre-birth period for person 2 must be dropped instead of emitting a duplicate 1-day period');
   let foundClampedToTopCode = false;
   let foundPreserved2190 = false;
   for (const cols of obsLines) {

@@ -208,6 +208,13 @@ function parseCirceDefinition(tables, circe) {
 
   let circeMinAge = null;
   let circeMaxAge = null;
+  const circeExcludedAgeRanges = [];
+  const parseCirceNum = raw => {
+    if (raw === null || raw === undefined) return null;
+    if (typeof raw === 'string' && raw.trim() === '') return null;
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : null;
+  };
   const addCrit = circe.AdditionalCriteria;
   let hasUnsupportedAdditional = false;
   if (addCrit) {
@@ -222,22 +229,24 @@ function parseCirceDefinition(tables, circe) {
         if (keys.some(k => k !== 'Age')) hasUnsupportedAdditional = true;
         if (demo?.Age) {
           const op = String(demo.Age.Op ?? '').trim().toLowerCase();
-          const val = Number(demo.Age.Value);
-          const ext = Number(demo.Age.Extent);
-          if (op === 'bt' && Number.isFinite(val) && Number.isFinite(ext)) {
+          const val = parseCirceNum(demo.Age.Value);
+          const ext = parseCirceNum(demo.Age.Extent);
+          if (op === 'bt' && val !== null && ext !== null) {
             const lo = Math.min(val, ext);
             const hi = Math.max(val, ext);
             circeMinAge = circeMinAge === null ? lo : Math.max(circeMinAge, lo);
             circeMaxAge = circeMaxAge === null ? hi : Math.min(circeMaxAge, hi);
-          } else if (op === 'gte' && Number.isFinite(val)) {
+          } else if (op === '!bt' && val !== null && ext !== null) {
+            circeExcludedAgeRanges.push({ lo: Math.min(val, ext), hi: Math.max(val, ext) });
+          } else if (op === 'gte' && val !== null) {
             circeMinAge = circeMinAge === null ? val : Math.max(circeMinAge, val);
-          } else if (op === 'gt' && Number.isFinite(val)) {
+          } else if (op === 'gt' && val !== null) {
             circeMinAge = circeMinAge === null ? val + 1 : Math.max(circeMinAge, val + 1);
-          } else if (op === 'lte' && Number.isFinite(val)) {
+          } else if (op === 'lte' && val !== null) {
             circeMaxAge = circeMaxAge === null ? val : Math.min(circeMaxAge, val);
-          } else if (op === 'lt' && Number.isFinite(val)) {
+          } else if (op === 'lt' && val !== null) {
             circeMaxAge = circeMaxAge === null ? val - 1 : Math.min(circeMaxAge, val - 1);
-          } else if (op === 'eq' && Number.isFinite(val)) {
+          } else if (op === 'eq' && val !== null) {
             circeMinAge = circeMinAge === null ? val : Math.max(circeMinAge, val);
             circeMaxAge = circeMaxAge === null ? val : Math.min(circeMaxAge, val);
           } else {
@@ -356,6 +365,7 @@ function parseCirceDefinition(tables, circe) {
     entryFirstInHistory,
     minAge: circeMinAge,
     maxAge: circeMaxAge,
+    excludedAgeRanges: circeExcludedAgeRanges,
     priorObsDays,
     postObsDays,
     primaryLimitType,
@@ -454,6 +464,7 @@ function buildReproducibleSql({
   inclusionIgnoreObsPeriod,
   minAge,
   maxAge,
+  excludedAgeRanges = [],
   exitStrategy,
   fixedExitDays,
   hasObsPeriod,
@@ -514,14 +525,20 @@ function buildReproducibleSql({
     );
   }
 
-  const ageWhereLines = [];
+  const agePredicates = [];
   if (minAge !== null && maxAge !== null) {
-    ageWhereLines.push(`  WHERE (EXTRACT(YEAR FROM e.index_date) - p.year_of_birth) BETWEEN ${minAge} AND ${maxAge}`);
+    agePredicates.push(`(EXTRACT(YEAR FROM e.index_date) - p.year_of_birth) BETWEEN ${minAge} AND ${maxAge}`);
   } else if (minAge !== null) {
-    ageWhereLines.push(`  WHERE (EXTRACT(YEAR FROM e.index_date) - p.year_of_birth) >= ${minAge}`);
+    agePredicates.push(`(EXTRACT(YEAR FROM e.index_date) - p.year_of_birth) >= ${minAge}`);
   } else if (maxAge !== null) {
-    ageWhereLines.push(`  WHERE (EXTRACT(YEAR FROM e.index_date) - p.year_of_birth) <= ${maxAge}`);
+    agePredicates.push(`(EXTRACT(YEAR FROM e.index_date) - p.year_of_birth) <= ${maxAge}`);
   }
+  for (const { lo, hi } of excludedAgeRanges ?? []) {
+    agePredicates.push(`NOT ((EXTRACT(YEAR FROM e.index_date) - p.year_of_birth) BETWEEN ${lo} AND ${hi})`);
+  }
+  const ageWhereLines = agePredicates.length
+    ? [`  WHERE ${agePredicates.join('\n    AND ')}`]
+    : [];
 
   lines.push(
     'qualified_events AS (',
@@ -711,6 +728,7 @@ export function buildOmopCohort(bundle, params = {}) {
       entryFirstInHistory: false,
       minAge: Number(params.minAge ?? 0),
       maxAge: Number(params.maxAge ?? 120),
+      excludedAgeRanges: [],
       priorObsDays: Math.max(0, Number(params.priorObsDays ?? 0)),
       postObsDays: 0,
       primaryLimitType: limit,
@@ -737,7 +755,8 @@ export function buildOmopCohort(bundle, params = {}) {
   const includeDescendants = params.includeDescendants !== false;
   const minAge = cfg.minAge;
   const maxAge = cfg.maxAge;
-  const hasAgeFilter = minAge !== null || maxAge !== null;
+  const excludedAgeRanges = cfg.excludedAgeRanges ?? [];
+  const hasAgeFilter = minAge !== null || maxAge !== null || excludedAgeRanges.length > 0;
   const minCellCount = Math.max(0, Number(params.minCellCount ?? 0));
 
   const entryCfg = DOMAIN_CONFIG[cfg.entryDomain];
@@ -849,17 +868,21 @@ export function buildOmopCohort(bundle, params = {}) {
   const afterAge = [];
   const afterAgePersons = new Set();
   for (const ev of afterObs) {
+    // Always enforce person table membership (matching SQL JOIN person), even when Circe omits age rules.
+    if (!personYob.has(ev.pid)) continue;
     if (hasAgeFilter) {
       const yob = personYob.get(ev.pid);
       if (yob === null || yob === undefined) continue;
       const age = new Date(ev.startMs).getUTCFullYear() - yob;
       if ((minAge !== null && age < minAge) || (maxAge !== null && age > maxAge)) continue;
+      if (excludedAgeRanges.some(({ lo, hi }) => age >= lo && age <= hi)) continue;
     }
     afterAge.push(ev);
     afterAgePersons.add(ev.pid);
   }
+  const excludedAgeDesc = excludedAgeRanges.map(({ lo, hi }) => `excl. ${lo}–${hi}`).join(', ');
   const ageStepLabel = hasAgeFilter
-    ? `4. Age ${minAge ?? 0}–${maxAge ?? '∞'} at index`
+    ? `4. Age ${minAge !== null || maxAge !== null ? `${minAge ?? 0}–${maxAge ?? '∞'}` : 'any'}${excludedAgeDesc ? ` (${excludedAgeDesc})` : ''} at index`
     : '4. Age at index (unrestricted by Circe)';
   attrition.push({ step: ageStepLabel, count: afterAgePersons.size });
 
@@ -968,6 +991,7 @@ export function buildOmopCohort(bundle, params = {}) {
     inclusionIgnoreObsPeriod: cfg.inclusionIgnoreObsPeriod,
     minAge,
     maxAge,
+    excludedAgeRanges,
     exitStrategy: cfg.exitStrategy,
     fixedExitDays: cfg.fixedExitDays,
     hasObsPeriod,

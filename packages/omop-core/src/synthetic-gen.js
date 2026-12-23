@@ -318,7 +318,6 @@ export function runSyntheticGen(bundle, params = {}) {
       obsPeriodsByPerson.get(pid).push({ start: s, end: e });
     }
   }
-  const obsStartYearCounts = new Map();
   const obsStartDates = [];
   const obsEndDates = [];
   for (const [pid, intervals] of obsPeriodsByPerson.entries()) {
@@ -326,8 +325,6 @@ export function runSyntheticGen(bundle, params = {}) {
     const p = persons.get(pid);
     p.obsStartMs = intervals[0].start;
     obsStartDates.push(floorUtcDayMs(intervals[0].start));
-    const yr = new Date(intervals[0].start).getUTCFullYear();
-    obsStartYearCounts.set(yr, (obsStartYearCounts.get(yr) ?? 0) + 1);
     let totalDays = 0;
     let cs = intervals[0].start;
     let ce = intervals[0].end;
@@ -365,23 +362,15 @@ export function runSyntheticGen(bundle, params = {}) {
   const deathRate = canSynthesizeDeaths ? refDeathCount / refN : 0;
 
   // Safe observation start & end date bounds using k-th order statistics (>= minCellCount distinct patients
-  // at/beyond each bound). Date-shifted datasets (e.g. MIMIC-IV 2110–2201) often have < minCellCount
-  // patients per single calendar year, so also accept safe empirical k-trimmed bounds whenever >= 2*kBound
-  // distinct patients have valid observation periods (guaranteeing disjoint k-sized tails on both ends).
-  const safeStartYears = [...obsStartYearCounts.entries()]
-    .filter(([, cnt]) => minCellCount <= 0 || cnt >= minCellCount)
-    .map(([yr]) => yr)
-    .sort((a, b) => a - b);
+  // at/beyond each bound). Always require >= 2*kBound distinct patients so both tail bounds remain k-anonymous;
+  // smaller cohorts use the safe fixed fallback window instead of collapsing to a narrow empirical bound.
   obsStartDates.sort((a, b) => a - b);
   obsEndDates.sort((a, b) => a - b);
   const kBound = minCellCount > 0 ? minCellCount : 1;
-  const hasSafeEmpiricalSpan = obsStartDates.length >= 2 * kBound && obsEndDates.length >= 2 * kBound;
-  const hasSafeObsBounds = (safeStartYears.length > 0 || hasSafeEmpiricalSpan)
-    && obsStartDates.length >= kBound
-    && obsEndDates.length >= kBound;
-  const startLowIdx = hasSafeObsBounds ? Math.min(kBound - 1, Math.floor((obsStartDates.length - 1) / 2)) : 0;
-  const startHighIdx = hasSafeObsBounds ? Math.max(startLowIdx, obsStartDates.length - kBound) : 0;
-  const endHighIdx = hasSafeObsBounds ? Math.max(0, obsEndDates.length - kBound) : 0;
+  const hasSafeObsBounds = obsStartDates.length >= 2 * kBound && obsEndDates.length >= 2 * kBound;
+  const startLowIdx = hasSafeObsBounds ? kBound - 1 : 0;
+  const startHighIdx = hasSafeObsBounds ? obsStartDates.length - kBound : 0;
+  const endHighIdx = hasSafeObsBounds ? obsEndDates.length - kBound : 0;
 
   const defaultStartMs = hasSafeObsBounds
     ? obsStartDates[Math.floor(obsStartDates.length / 2)]

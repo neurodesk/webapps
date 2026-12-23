@@ -498,7 +498,9 @@ export function runPropensityBalance(bundle, params = {}) {
     matchStratum = res.stratum;
     caliperUsed = Number(res.caliper.toFixed(4));
     reverseMatched = Boolean(res.reverseMatched);
-    methodLabel = `1:${ratio} Caliper Match`;
+    methodLabel = reverseMatched
+      ? (ratio > 1 ? `Reverse ${ratio}:1 Caliper Match (ATC)` : '1:1 Caliper Match (ATC)')
+      : `1:${ratio} Caliper Match`;
   } else if (method === 'iptw_att') {
     methodLabel = 'IPTW (ATT)';
     for (let i = 0; i < n; i += 1) {
