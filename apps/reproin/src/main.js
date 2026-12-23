@@ -87,6 +87,7 @@ function queueViewerLoad(task) {
 function clearViewer() {
   const token = ++viewToken;
   const generation = inputGeneration;
+  $("gl1").hidden = true;
   return queueViewerLoad(async () => {
     if (token !== viewToken || generation !== inputGeneration || !attached) return;
     await attached;
@@ -100,14 +101,26 @@ function viewResult(stage, result) {
   const generation = inputGeneration;
   return queueViewerLoad(async () => {
     if (token !== viewToken || generation !== inputGeneration) return;
-    await viewer();
-    if (token !== viewToken || generation !== inputGeneration) return;
-    await nv.loadVolumes([{ url: result.file, name: result.file.name }]);
-    if (token !== viewToken || generation !== inputGeneration) return;
+    const hadCanvas = !$("gl1").hidden;
     $("sessionSummary").hidden = true;
     $("emptyState").hidden = true;
-    $("location").textContent = result.path;
-    results.setActive(stage);
+    $("gl1").hidden = false;
+    try {
+      await viewer();
+      if (token !== viewToken || generation !== inputGeneration) return;
+      await nv.loadVolumes([{ url: result.file, name: result.file.name }]);
+      if (token !== viewToken || generation !== inputGeneration) return;
+      nv.resizeListener?.();
+      $("location").textContent = result.path;
+      results.setActive(stage);
+    } catch (error) {
+      if (token === viewToken && generation === inputGeneration && !hadCanvas && !nv.volumes?.length) {
+        $("gl1").hidden = true;
+        if (dicom.length) $("sessionSummary").hidden = false;
+        else $("emptyState").hidden = false;
+      }
+      throw error;
+    }
   });
 }
 
