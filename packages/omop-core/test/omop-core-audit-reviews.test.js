@@ -1166,6 +1166,8 @@ test('round-4 regressions: note-deid See/Chest/Blood Pressure, survival landmark
   assert.equal(scrubClinicalNoteText('Dr. Smith Chest X-ray').scrubbed, '[REDACTED_NAME] Chest X-ray');
   assert.equal(scrubClinicalNoteText('Patient: Blood Pressure: 120/80').scrubbed, 'Patient: Blood Pressure: 120/80');
   assert.equal(scrubClinicalNoteText('Patient: Pain Score: 4').scrubbed, 'Patient: Pain Score: 4');
+  assert.equal(scrubClinicalNoteText('Patient: Pain Scale: 4').scrubbed, 'Patient: Pain Scale: 4');
+  assert.equal(scrubClinicalNoteText('Patient: Priya Smith Pain Score: 4').scrubbed, 'Patient: [REDACTED_NAME] Pain Score: 4');
   assert.equal(scrubClinicalNoteText('Provider: Emergency Department').scrubbed, 'Provider: Emergency Department');
   assert.equal(scrubClinicalNoteText('Mr. The').scrubbed, 'Mr. The');
   assert.equal(scrubClinicalNoteText('Seen by Dr.\nPatient tolerated well.').scrubbed, 'Seen by Dr.\nPatient tolerated well.');

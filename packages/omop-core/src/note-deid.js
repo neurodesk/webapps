@@ -85,22 +85,22 @@ const CLINICAL_HEADING_WORDS = new Set([
   'musculoskeletal', 'note', 'notes', 'objective', 'oxygen', 'past', 'physical', 'plan',
   'pmh', 'present', 'pressure', 'problem', 'problems', 'procedure', 'procedures', 'progress',
   'psychiatric', 'pulmonary', 'pulse', 'radiology', 'rate', 'reason', 'respiratory', 'review',
-  'ros', 'saturation', 'score', 'sex', 'social', 'status', 'subjective', 'summary', 'surgical',
+  'ros', 'saturation', 'scale', 'score', 'sex', 'social', 'status', 'subjective', 'summary', 'surgical',
   'symptom', 'symptoms', 'temp', 'temperature', 'vitals', 'weight', 'x-ray', 'xray',
 ]);
 
 // Multi-word clinical phrases where the first word can also be a surname (e.g. "Blood Pressure",
-// "Heart Rate") so contextual detection preserves clinical headings without dropping "Priya Blood" or "Blood, Wei".
+// "Heart Rate", "Pain Scale") so contextual detection preserves clinical headings without dropping "Priya Blood" or "Priya Pain".
 const CLINICAL_HEADING_PHRASES = new Set([
   'blood count', 'blood culture', 'blood gas', 'blood glucose', 'blood loss', 'blood pressure',
   'blood sugar', 'blood type', 'body mass', 'chest x-ray', 'chief complaint', 'discharge summary',
   'emergency department', 'family history', 'heart rate', 'hospital course', 'lab results',
-  'mental status', 'oxygen saturation', 'pain score', 'past history', 'physical exam',
-  'respiratory rate', 'social history', 'vital signs',
+  'mental status', 'oxygen saturation', 'pain assessment', 'pain level', 'pain rating', 'pain scale',
+  'pain score', 'past history', 'physical exam', 'respiratory rate', 'social history', 'vital signs',
 ]);
 
 // Function/role words that must not be treated as a single-token surname immediately after an honorific
-// (e.g. "Mr. The", "Seen by Dr.\nPatient tolerated...") while preserving surnames like "May", "Flint", "Day", "Head", "See", "Blood".
+// (e.g. "Mr. The", "Seen by Dr.\nPatient tolerated...") while preserving surnames like "May", "Flint", "Day", "Head", "See", "Blood", "Pain".
 const HONORIFIC_NON_NAME_WORDS = new Set([
   'and', 'are', 'for', 'from', 'had', 'has', 'have', 'not', 'patient', 'pt', 'that', 'the',
   'this', 'was', 'were', 'with',
@@ -116,14 +116,14 @@ const CLINICAL_VERB_OR_HEADING_STOP_WORDS = new Set([
 ]);
 
 // Clinical verbs, headings, and prose starters that must NOT be consumed as optional 3rd+ trailing name tokens
-// when capitalized after a person's full name (e.g. "John Smith Denies chest pain", "John Smith Chest X-ray").
+// when capitalized after a person's full name (e.g. "John Smith Denies chest pain", "Priya Smith Pain Score: 4").
 const CLINICAL_TRAILING_STOP_WORDS = new Set([
   ...NON_SURNAME_WORDS,
   ...CLINICAL_VERB_OR_HEADING_STOP_WORDS,
   'baseline', 'bilateral', 'blood', 'cardiac', 'current', 'fever', 'follow', 'followup', 'general',
   'head', 'heart', 'index', 'initial', 'left', 'lung', 'lungs', 'neck', 'neuro', 'neurologic',
-  'prior', 'recent', 'regular', 'renal', 'report', 'right', 'scale', 'screening', 'see',
-  'skin', 'testing', 'tests', 'therapy', 'today', 'treatment', 'vital', 'yesterday',
+  'pain', 'prior', 'recent', 'regular', 'renal', 'report', 'right', 'screening', 'see', 'skin',
+  'testing', 'tests', 'therapy', 'today', 'treatment', 'vital', 'yesterday',
 ]);
 
 // Disjoint-branch linear-time capitalized name token (>= 2 chars; supports Title-Case, ALL-CAPS,
