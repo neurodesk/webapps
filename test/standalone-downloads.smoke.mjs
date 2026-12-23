@@ -105,7 +105,27 @@ async function verifyApp(browser, app, { base, catalog, suiteReleases }) {
       }
       for (const platformId of ['pride', 'signaworks']) {
         const entry = appScanners[platformId];
-        if (entry?.download?.url) {
+        if (!entry) continue;
+        const meta = catalog.scanners?.[platformId];
+        if (entry.distribution === 'adapter-and-cli') {
+          if (meta?.adapter?.url) {
+            await expect(scanner.locator(`a[href="${meta.adapter.url}"]`)).toHaveCount(1);
+          } else if (meta?.toolsBundle?.url) {
+            await expect(scanner.locator(`a[href="${meta.toolsBundle.url}"]`)).toHaveCount(1);
+          }
+          if (meta?.catalogUrl) {
+            await expect(scanner.locator(`a[href="${meta.catalogUrl}"]`).first()).toBeVisible();
+          }
+          if (meta?.releaseUrl) {
+            await expect(scanner.locator(`a[href="${meta.releaseUrl}"]`)).toHaveCount(1);
+          }
+          const target = platformId === 'pride' ? 'windows-x64' : 'linux-x64';
+          const cli = downloads.find((item) => item.kind === 'cli' && item.platform === target);
+          const archiveName = cli?.url.split('/').at(-1);
+          if (archiveName) {
+            await expect(scanner).toContainText(archiveName);
+          }
+        } else if (entry.download?.url) {
           await expect(scanner.locator(`a[href="${entry.download.url}"]`)).toHaveCount(1);
         }
       }

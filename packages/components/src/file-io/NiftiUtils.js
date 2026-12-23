@@ -348,6 +348,68 @@ export function allocateNifti(sourceHeader, ArrayType, length, options = {}) {
   };
 }
 
+const ROBUST_SAMPLE_LIMIT = 65536;
+const INV_2_32 = 1 / 4294967296;
+
+/**
+ * Compute a robust 98th-percentile upper display bound over finite non-zero values
+ * (using deterministic Vitter Algorithm L reservoir sampling). Ignoring exact zeros
+ * keeps skull-stripped / masked volumes (e.g. 80-97% background) unclipped while
+ * rejecting extreme hot-pixel spikes (e.g. 65535 on uint16 MRI).
+ */
+function robustCalMax(data) {
+  if (!data?.length) return -Infinity;
+  // 8-bit label/mask arrays never suffer 16/32-bit hot-pixel spikes and must preserve their highest label ID.
+  if (data instanceof Uint8Array || data instanceof Int8Array) {
+    let max = -Infinity;
+    for (let i = 0; i < data.length; i++) {
+      if (data[i] > max) max = data[i];
+    }
+    return max;
+  }
+  const capacity = Math.min(data.length, ROBUST_SAMPLE_LIMIT);
+  const samples = new Float64Array(capacity);
+  let rawMax = -Infinity;
+  let count = 0;
+  let prng = 0x9e3779b9;
+  let w = 0;
+  let skip = -1;
+  const nextUniform = () => {
+    prng ^= prng << 13;
+    prng ^= prng >>> 17;
+    prng ^= prng << 5;
+    return (prng >>> 0) * INV_2_32;
+  };
+  const nextSkip = (weight) => Math.floor(Math.log(nextUniform()) / Math.log(1 - Math.min(weight, 1 - 1e-12)));
+  for (let i = 0; i < data.length; i++) {
+    const value = data[i];
+    if (!Number.isFinite(value)) continue;
+    if (value > rawMax) rawMax = value;
+    if (value === 0) continue;
+    if (count < capacity) {
+      samples[count++] = value;
+      if (count === capacity) {
+        w = Math.exp(Math.log(nextUniform()) / capacity);
+        skip = nextSkip(w);
+      }
+    } else if (skip > 0) {
+      skip--;
+    } else {
+      samples[Math.floor(nextUniform() * capacity)] = value;
+      w *= Math.exp(Math.log(nextUniform()) / capacity);
+      skip = nextSkip(w);
+    }
+  }
+  if (!Number.isFinite(rawMax)) return -Infinity;
+  if (count < 3) return rawMax;
+
+  const view = count === samples.length ? samples : samples.subarray(0, count);
+  view.sort();
+  const hiIndex = Math.min(count - 1, Math.max(0, Math.floor((count - 1) * 0.98)));
+  const high = view[hiIndex];
+  return Number.isFinite(high) && high > 0 ? high : rawMax;
+}
+
 function writeDisplayFields(view, data, options) {
   const littleEndian = headerIsLittleEndian(view);
   if (options.spacing) {
@@ -365,6 +427,8 @@ function writeDisplayFields(view, data, options) {
       if (value < min) min = value;
       if (value > max) max = value;
     }
+  } else if (max === 'robust') {
+    max = robustCalMax(data);
   } else if (!Number.isFinite(max)) {
     max = -Infinity;
     for (const value of data) if (Number.isFinite(value) && value > max) max = value;

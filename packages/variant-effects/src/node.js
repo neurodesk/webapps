@@ -18,7 +18,7 @@ import { serializeDelimited } from "@neurodesk/genomics-core/tables";
 import { analyzeVariantEffects } from "@neurodesk/genomics-core/variants-effects";
 import packageJson from "../package.json" with { type: "json" };
 
-const ALLOWED_OPTION_KEYS = new Set(["impact", "gene", "all-transcripts", "pass-only", "offline"]);
+const ALLOWED_OPTION_KEYS = new Set(["impact", "gene", "all-transcripts", "pass-only", "include-unfiltered", "offline"]);
 const IMPACTS = ["ALL", "HIGH_MODERATE", "HIGH", "MODERATE", "LOW", "MODIFIER"];
 
 export function parseCliOptions(values = {}) {
@@ -31,8 +31,12 @@ export function parseCliOptions(values = {}) {
   const geneQuery = parseStringOption(opts, "gene", { defaultValue: "" });
   const pickWorst = !parseBooleanOption(opts, "all-transcripts", false);
   const passOnly = parseBooleanOption(opts, "pass-only", false);
+  const includeUnfiltered = parseBooleanOption(opts, "include-unfiltered", false);
+  if (includeUnfiltered && !passOnly) {
+    throw new Error("Option --include-unfiltered requires --pass-only.");
+  }
   parseBooleanOption(opts, "offline", false);
-  return { impactFilter, geneQuery, pickWorst, passOnly };
+  return { impactFilter, geneQuery, pickWorst, passOnly, includeUnfiltered };
 }
 
 export async function runVariantEffects({

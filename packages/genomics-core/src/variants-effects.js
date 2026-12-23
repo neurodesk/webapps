@@ -235,6 +235,7 @@ export async function analyzeVariantEffects(vcfSource, {
   geneQuery = '',
   consequenceQuery = '',
   passOnly = false,
+  includeUnfiltered = false,
   pickWorst = true,
   maxRecords = 200_000,
   maxExport = 100_000,
@@ -294,7 +295,10 @@ export async function analyzeVariantEffects(vcfSource, {
     }
 
     const filter = cols[6];
-    if (passOnly && filter !== 'PASS' && filter !== '.') continue;
+    if (passOnly) {
+      const okFilter = filter === 'PASS' || (includeUnfiltered && filter === '.');
+      if (!okFilter) continue;
+    }
 
     const infoMap = parseInfoField(cols[7]);
     const anns = extractAnnotations(infoMap, csqFields, annFields);

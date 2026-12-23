@@ -134,6 +134,9 @@ test('computeSliderDomain guards against extreme outliers, constant volumes, and
 test('formatIntensity and intensityStep adapt across QSM, FA, MRI, CT, and uint16 ranges', () => {
   assert.equal(formatIntensity(-0.15, 0.3), '-0.15');
   assert.equal(formatIntensity(-0, 1), '0');
+  assert.equal(formatIntensity(-1e-7, 0.003), '0');
+  assert.equal(formatIntensity(-1e-7, 1), '0');
+  assert.equal(formatIntensity(-0.1, 10000), '0');
   assert.equal(formatIntensity(0.25678, 1), '0.257');
   assert.equal(formatIntensity(1234.4, 4000), '1234');
   assert.equal(formatIntensity(123.4, 100), '123.4');

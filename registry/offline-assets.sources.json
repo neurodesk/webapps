@@ -56,6 +56,24 @@
         "bytes": 54458661,
         "kind": "model",
         "license": "MIT"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5bcb0147d2a876c9a53128119a786c96aa6937b0/examples/musclemap/abdominal-dixon/dixon_in_phase.nii.gz",
+        "sha256": "a0423094ed50cc17e8cc2d84c479a4dfc52e3c31c042cbc9c7af9ec75095b453",
+        "bytes": 8875009,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5bcb0147d2a876c9a53128119a786c96aa6937b0/examples/musclemap/abdominal-dixon/dixon_fat.nii.gz",
+        "sha256": "54e50d51545b980e6da3ebbea68845da351d7f0c912180f8268a87587fe78f2c",
+        "bytes": 8510812,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5bcb0147d2a876c9a53128119a786c96aa6937b0/examples/musclemap/abdominal-dixon/dixon_water.nii.gz",
+        "sha256": "16c0d7602811b10063892dd373e339e4b7339609760fa0b71741d7818249796b",
+        "bytes": 7774598,
+        "kind": "example"
       }
     ],
     "vesselboost": [

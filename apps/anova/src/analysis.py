@@ -34,8 +34,16 @@ def analyze():
         labels = [p["group"], p["second"], "Interaction"]
         rows = [[labels[i], row["df"], model.df_resid, row["F"], row["PR(>F)"]]
                 for i, (_, row) in enumerate(tests.iloc[:-1].iterrows())]
-        note = "Type II tests. Interpret main effects in light of any interaction."
+        note = "Type II tests. Interpret main effects in light of any interaction." if mode == "Factorial" else "Type II test for group mean differences."
     means = frame.groupby("factor").value.mean()
+    levels = list(means.index)
+    try:
+        parsed = [float(v) for v in levels]
+        if all(np.isfinite(parsed)):
+            levels = [v for _, v in sorted(zip(parsed, levels))]
+    except ValueError:
+        pass
+    means = means.reindex(levels)
     return result(["term", "df", "residual_df", "F", "p_value"], rows,
                   {"Observations": len(values), "First F": rows[0][3], "First p": rows[0][4]}, note,
                   chart(means.to_numpy(), p["group"], "Mean " + p["column"], list(means.index), "bar"))

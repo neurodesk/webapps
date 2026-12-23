@@ -14,6 +14,7 @@ import { sendHandoff } from "@neurodesk/webapp-components/handoff";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { bindCanvasHoverInspector, canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { drawDePlot } from "@neurodesk/genomics-core/plots-wave4";
+import { createInputPreviewController } from "@neurodesk/genomics-core/preview";
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
 import { createGenomicsRunController, createHandoffActions } from "@neurodesk/genomics-core/runner";
 import examples from "../examples.json";
@@ -83,6 +84,12 @@ const runner = createGenomicsRunController({
   fileInput: $("datasetInput"),
   onStatus: (msg) => status(msg, false, "technical"),
   onLog: (msg, level) => log.log(msg, level, "analysis"),
+});
+
+const preview = createInputPreviewController({
+  onUpdate: () => {
+    if (!currentRun) renderActiveView();
+  },
 });
 
 function csvCell(v, { text = false } = {}) {
@@ -190,8 +197,18 @@ function renderActiveView() {
   const reportEl = $("report");
   const emptyEl = $("emptyState");
   const hasRun = Boolean(currentRun);
-  emptyEl.hidden = hasRun;
+  const pv = preview.getState();
+  const hasPreview = preview.hasPreview();
+  emptyEl.hidden = hasRun || hasPreview;
   if (!hasRun) {
+    if (hasPreview) {
+      canvas.hidden = true;
+      reportEl.hidden = false;
+      reportEl.innerHTML = pv.html;
+      $("viewerPrimary").textContent = pv.primaryText || (currentCountsFile ? currentCountsFile.name : "");
+      $("viewerSecondary").textContent = pv.secondaryText || (currentDesignFile ? `Design: ${currentDesignFile.name}` : "");
+      return;
+    }
     canvas.hidden = false;
     reportEl.hidden = true;
     clearCanvas(canvas, { palette: readGenomicsPalette(document) });
@@ -217,7 +234,10 @@ function renderActiveView() {
 }
 
 function currentIdleSecondary() {
-  if (!currentRun?.result) return currentDesignFile ? `Design: ${currentDesignFile.name}` : "";
+  if (!currentRun?.result) {
+    if (preview.hasPreview()) return preview.getState().secondaryText || (currentDesignFile ? `Design: ${currentDesignFile.name}` : "");
+    return currentDesignFile ? `Design: ${currentDesignFile.name}` : "";
+  }
   const { result } = currentRun;
   return `${result.testedGeneCount.toLocaleString()} tested · ${result.normalization} · d₀ = ${Number.isFinite(result.priorDf) ? result.priorDf.toFixed(1) : "∞"}`;
 }
@@ -295,7 +315,22 @@ function setInputs(countsFile, designFile, { announcePrimary = true, announceSec
   $("outputSection").open = false;
   updateInputUi();
   progress.reset(currentCountsFile && currentDesignFile ? "Ready" : "Drag and drop files");
-  renderActiveView();
+  if (currentCountsFile || currentDesignFile) {
+    const missingNote = currentCountsFile && !currentDesignFile
+      ? "Attach a sample design table (.tsv or .csv) to run DE."
+      : !currentCountsFile && currentDesignFile
+        ? "Attach a gene count matrix (.tsv or .csv) to run DE."
+        : "";
+    void preview.load(currentCountsFile ? [currentCountsFile] : [], {
+      kind: "counts-design",
+      secondaryFiles: currentDesignFile ? [currentDesignFile] : [],
+      actionLabel: "Run DE analysis",
+      missingNote,
+    });
+  } else {
+    preview.clear();
+    renderActiveView();
+  }
   if (announcePrimary) runner.announceFiles(currentCountsFile ? [currentCountsFile] : []);
   if (announceSecondary) announceDesign(currentDesignFile, { restoreWithUndo: restoreSecondaryWithUndo });
 }
@@ -306,6 +341,8 @@ async function runAnalysis(externalSignal, overrideParams) {
   const runCounts = currentCountsFile;
   const runDesign = currentDesignFile;
   const run = runner.beginRun(externalSignal);
+  const previewWasLoading = preview.getState().status === "loading";
+  preview.cancel();
   handoffActions.setBusy(true);
   $("runButton").disabled = true;
   progress.begin(`Analyzing ${runCounts.name}…`);
@@ -382,6 +419,11 @@ async function runAnalysis(externalSignal, overrideParams) {
       results.render();
       handoffActions.render();
       $("outputSection").open = false;
+      if (error?.name !== "AbortError") {
+        preview.suppress();
+      } else if (previewWasLoading) {
+        void preview.reload();
+      }
       renderActiveView();
       progress.reset(currentCountsFile && currentDesignFile ? "Ready" : "Drag and drop files");
       if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");
@@ -507,6 +549,7 @@ registerAppAutomation({
 
 window.addEventListener("pagehide", (event) => {
   exampleControl.cancel();
+  preview.cancel();
   handoffActions.onPageHide(event);
   if (event.persisted) {
     runner.cancelActive();

@@ -2026,7 +2026,11 @@
           "bytes": 648737647,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/musclemap-v1.5.20261219/musclemap-1.5.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf musclemap-1.5.20261219-linux-x64.tar.gz\n./musclemap-1.5.20261219-linux-x64/musclemap image.nii.gz results"
+          "command": "tar -xzf musclemap-1.5.20261219-linux-x64.tar.gz\n./musclemap-1.5.20261219-linux-x64/musclemap image.nii.gz results",
+          "scanner": {
+            "displayName": "MuscleMap",
+            "descriptorSha256": "51d2af5b1af5345eefab89c02a9d6e33df9031c1767b4b45af3de90485aa4db4"
+          }
         },
         {
           "kind": "cli",
@@ -2048,7 +2052,11 @@
           "bytes": 651066247,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/musclemap-v1.5.20261219/musclemap-1.5.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\musclemap-1.5.20261219-windows-x64.zip -DestinationPath .\n.\\musclemap-1.5.20261219-windows-x64\\musclemap.exe image.nii.gz results"
+          "command": "Expand-Archive -Path .\\musclemap-1.5.20261219-windows-x64.zip -DestinationPath .\n.\\musclemap-1.5.20261219-windows-x64\\musclemap.exe image.nii.gz results",
+          "scanner": {
+            "displayName": "MuscleMap",
+            "descriptorSha256": "a7cb315f63c30aa23b69fcb544f0a95b2a6a2aeaf424c41c64df8211a278fb0d"
+          }
         }
       ],
       "containers": [
@@ -2070,29 +2078,13 @@
           "packageId": "musclemap",
           "label": "MuscleMap",
           "relationship": "direct",
-          "distribution": "bundle",
-          "download": {
-            "platform": "windows-x64",
-            "version": "v0.2.0",
-            "url": "https://github.com/neurodesk/pride/releases/download/v0.2.0/neurodesk-pride-musclemap-v0.2.0-windows-x64.zip",
-            "sha256": "7dfa521b52c062012e90192bb3bb917655c651197bed824b4b01811a66537f04",
-            "bytes": 663633434,
-            "command": "Expand-Archive -Path .\\neurodesk-pride-musclemap-v0.2.0-windows-x64.zip -DestinationPath ."
-          }
+          "distribution": "adapter-and-cli"
         },
         "signaworks": {
           "packageId": "musclemap",
           "label": "MuscleMap",
           "relationship": "direct",
-          "distribution": "bundle",
-          "download": {
-            "platform": "linux-x64",
-            "version": "v0.1.6",
-            "url": "https://github.com/neurodesk/gedataapps/releases/download/v0.1.6/neurodesk-gedataapps-musclemap-v0.1.6-linux-x64.tar.gz",
-            "sha256": "75df816429fae8e7615f80569616f54683d2ebe6b5b5313e08619c77f1082053",
-            "bytes": 650060571,
-            "command": "tar -xzf neurodesk-gedataapps-musclemap-v0.1.6-linux-x64.tar.gz\ncd neurodesk-gedataapps-musclemap-v0.1.6-linux-x64\nsudo ./install.sh"
-          }
+          "distribution": "adapter-and-cli"
         }
       }
     },
@@ -2110,7 +2102,11 @@
           "bytes": 172586648,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/vesselboost-v0.7.20261219/vesselboost-0.7.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf vesselboost-0.7.20261219-linux-x64.tar.gz\n./vesselboost-0.7.20261219-linux-x64/vesselboost input.nii.gz results"
+          "command": "tar -xzf vesselboost-0.7.20261219-linux-x64.tar.gz\n./vesselboost-0.7.20261219-linux-x64/vesselboost input.nii.gz results",
+          "scanner": {
+            "displayName": "VesselBoost",
+            "descriptorSha256": "5e321f5e718e9836196a91fe97951dcb8ba44a83f2b4235fcb7c9d8afa7d21f8"
+          }
         },
         {
           "kind": "cli",
@@ -2132,7 +2128,11 @@
           "bytes": 175108477,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/vesselboost-v0.7.20261219/vesselboost-0.7.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\vesselboost-0.7.20261219-windows-x64.zip -DestinationPath .\n.\\vesselboost-0.7.20261219-windows-x64\\vesselboost.exe input.nii.gz results"
+          "command": "Expand-Archive -Path .\\vesselboost-0.7.20261219-windows-x64.zip -DestinationPath .\n.\\vesselboost-0.7.20261219-windows-x64\\vesselboost.exe input.nii.gz results",
+          "scanner": {
+            "displayName": "VesselBoost",
+            "descriptorSha256": "30194df4927f6f60704113517bb6f5fdcb639214889ce7c338c01e568087aee6"
+          }
         }
       ],
       "containers": [
@@ -2149,6 +2149,18 @@
         "openrecon": {
           "recipe": "vesselboost",
           "label": "VesselBoost"
+        },
+        "pride": {
+          "packageId": "vesselboost",
+          "label": "VesselBoost",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "vesselboost",
+          "label": "VesselBoost",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
         }
       }
     },
@@ -2166,7 +2178,11 @@
           "bytes": 179820906,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/spinalcordtoolbox-v0.10.20261219/sct-webapp-0.10.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf sct-webapp-0.10.20261219-linux-x64.tar.gz\n./sct-webapp-0.10.20261219-linux-x64/sct-webapp segment --task spinalcord input.nii.gz results"
+          "command": "tar -xzf sct-webapp-0.10.20261219-linux-x64.tar.gz\n./sct-webapp-0.10.20261219-linux-x64/sct-webapp segment --task spinalcord input.nii.gz results",
+          "scanner": {
+            "displayName": "Spinal Cord Toolbox",
+            "descriptorSha256": "f584ef540f0a517175a80dc307e0d326079fdeafc50a3b43a9f108c1b2139178"
+          }
         },
         {
           "kind": "cli",
@@ -2188,7 +2204,11 @@
           "bytes": 182164114,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/spinalcordtoolbox-v0.10.20261219/sct-webapp-0.10.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\sct-webapp-0.10.20261219-windows-x64.zip -DestinationPath .\n.\\sct-webapp-0.10.20261219-windows-x64\\sct-webapp.exe segment --task spinalcord input.nii.gz results"
+          "command": "Expand-Archive -Path .\\sct-webapp-0.10.20261219-windows-x64.zip -DestinationPath .\n.\\sct-webapp-0.10.20261219-windows-x64\\sct-webapp.exe segment --task spinalcord input.nii.gz results",
+          "scanner": {
+            "displayName": "Spinal Cord Toolbox",
+            "descriptorSha256": "035dc7fa68f6b3162d7a43a50e9f176dbf3e921c89de1f54fecdbeddd06e58ff"
+          }
         }
       ],
       "containers": [
@@ -2205,6 +2225,18 @@
         "openrecon": {
           "recipe": "spinalcordtoolbox",
           "label": "Spinal Cord Toolbox"
+        },
+        "pride": {
+          "packageId": "spinalcordtoolbox",
+          "label": "Spinal Cord Toolbox",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "spinalcordtoolbox",
+          "label": "Spinal Cord Toolbox",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
         }
       }
     },
@@ -2222,7 +2254,11 @@
           "bytes": 266783197,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/calmar-v0.13.20261219/calmar-0.13.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf calmar-0.13.20261219-linux-x64.tar.gz\n./calmar-0.13.20261219-linux-x64/calmar prepare t1.nii.gz candidate-results"
+          "command": "tar -xzf calmar-0.13.20261219-linux-x64.tar.gz\n./calmar-0.13.20261219-linux-x64/calmar prepare t1.nii.gz candidate-results",
+          "scanner": {
+            "displayName": "CALMaR",
+            "descriptorSha256": "bbcfef541bc4cbce9c9ce171adbbb72bd89df5c24d104aca45f045d687c7a9bb"
+          }
         },
         {
           "kind": "cli",
@@ -2244,10 +2280,28 @@
           "bytes": 269346958,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/calmar-v0.13.20261219/calmar-0.13.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\calmar-0.13.20261219-windows-x64.zip -DestinationPath .\n.\\calmar-0.13.20261219-windows-x64\\calmar.exe prepare t1.nii.gz candidate-results"
+          "command": "Expand-Archive -Path .\\calmar-0.13.20261219-windows-x64.zip -DestinationPath .\n.\\calmar-0.13.20261219-windows-x64\\calmar.exe prepare t1.nii.gz candidate-results",
+          "scanner": {
+            "displayName": "CALMaR",
+            "descriptorSha256": "96ec97c9f95e3894aca57d5e9195cbb9d37ad84a830a12be81a1c450b7ca738f"
+          }
         }
       ],
-      "containers": []
+      "containers": [],
+      "scanners": {
+        "pride": {
+          "packageId": "calmar",
+          "label": "CALMaR",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "calmar",
+          "label": "CALMaR",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "qsmbly": {
       "desktop": true,
@@ -2311,11 +2365,11 @@
           "distribution": "bundle",
           "download": {
             "platform": "windows-x64",
-            "version": "v0.2.0",
-            "url": "https://github.com/neurodesk/pride/releases/download/v0.2.0/neurodesk-pride-qsmxt-v0.2.0-windows-x64.zip",
-            "sha256": "c7560bd0da3d9ccb3c80efc7f60c4e473906f045cd71ad4cf322429fffd725b1",
-            "bytes": 25458713,
-            "command": "Expand-Archive -Path .\\neurodesk-pride-qsmxt-v0.2.0-windows-x64.zip -DestinationPath ."
+            "version": "v0.4.4",
+            "url": "https://github.com/neurodesk/pride/releases/download/v0.4.4/neurodesk-pride-qsmxt-v0.4.4-windows-x64.zip",
+            "sha256": "e5d7d7c46c56bd98044baa82fee5cfd287fc099b23a49585e0cccd1c8a86d4c3",
+            "bytes": 25857313,
+            "command": "Expand-Archive -Path .\\neurodesk-pride-qsmxt-v0.4.4-windows-x64.zip -DestinationPath ."
           }
         },
         "signaworks": {
@@ -2325,11 +2379,11 @@
           "distribution": "bundle",
           "download": {
             "platform": "linux-x64",
-            "version": "v0.1.6",
-            "url": "https://github.com/neurodesk/gedataapps/releases/download/v0.1.6/neurodesk-gedataapps-qsmxt-v0.1.6-linux-x64.tar.gz",
-            "sha256": "1866425f92f9c122c51df4a632c588da426e0726d014b01cad5b03cfd627a30b",
-            "bytes": 24896568,
-            "command": "tar -xzf neurodesk-gedataapps-qsmxt-v0.1.6-linux-x64.tar.gz\ncd neurodesk-gedataapps-qsmxt-v0.1.6-linux-x64\nsudo ./install.sh"
+            "version": "v0.3.3",
+            "url": "https://github.com/neurodesk/gedataapps/releases/download/v0.3.3/neurodesk-gedataapps-qsmxt-v0.3.3-linux-x64.tar.gz",
+            "sha256": "1c6cf357e80cd37a978c771562a662a6b7d2f559c47b1723f8fd0d17996b0888",
+            "bytes": 24910410,
+            "command": "tar -xzf neurodesk-gedataapps-qsmxt-v0.3.3-linux-x64.tar.gz\ncd neurodesk-gedataapps-qsmxt-v0.3.3-linux-x64\nsudo ./install.sh"
           }
         }
       }
@@ -2348,7 +2402,11 @@
           "bytes": 1348250388,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/seedseg-v0.8.20261219/seedseg-0.8.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf seedseg-0.8.20261219-linux-x64.tar.gz\n./seedseg-0.8.20261219-linux-x64/seedseg image.nii.gz results"
+          "command": "tar -xzf seedseg-0.8.20261219-linux-x64.tar.gz\n./seedseg-0.8.20261219-linux-x64/seedseg image.nii.gz results",
+          "scanner": {
+            "displayName": "SeedSeg",
+            "descriptorSha256": "a0b58307fdb73fb5727ae23e33ddd62857452cb08f0bfdde5b4a328153dc919f"
+          }
         },
         {
           "kind": "cli",
@@ -2370,10 +2428,28 @@
           "bytes": 1350465577,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/seedseg-v0.8.20261219/seedseg-0.8.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\seedseg-0.8.20261219-windows-x64.zip -DestinationPath .\n.\\seedseg-0.8.20261219-windows-x64\\seedseg.exe image.nii.gz results"
+          "command": "Expand-Archive -Path .\\seedseg-0.8.20261219-windows-x64.zip -DestinationPath .\n.\\seedseg-0.8.20261219-windows-x64\\seedseg.exe image.nii.gz results",
+          "scanner": {
+            "displayName": "SeedSeg",
+            "descriptorSha256": "89392aecaa6fd9a475acc67e4743462c523e2066c1cec74b857b49365ee5ba2e"
+          }
         }
       ],
-      "containers": []
+      "containers": [],
+      "scanners": {
+        "pride": {
+          "packageId": "seedseg",
+          "label": "SeedSeg",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "seedseg",
+          "label": "SeedSeg",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "dicompare": {
       "desktop": true,
@@ -2439,7 +2515,11 @@
           "bytes": 90416750,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/deface-v1.6.20261219/deface-1.6.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf deface-1.6.20261219-linux-x64.tar.gz\n./deface-1.6.20261219-linux-x64/deface head.nii.gz results"
+          "command": "tar -xzf deface-1.6.20261219-linux-x64.tar.gz\n./deface-1.6.20261219-linux-x64/deface head.nii.gz results",
+          "scanner": {
+            "displayName": "Deface",
+            "descriptorSha256": "dbe2520baef496f19fa7fd2711de49cd50e405389ffb5f347a78d6413775eace"
+          }
         },
         {
           "kind": "cli",
@@ -2461,10 +2541,28 @@
           "bytes": 82517494,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/deface-v1.6.20261219/deface-1.6.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\deface-1.6.20261219-windows-x64.zip -DestinationPath .\n.\\deface-1.6.20261219-windows-x64\\deface.exe head.nii.gz results"
+          "command": "Expand-Archive -Path .\\deface-1.6.20261219-windows-x64.zip -DestinationPath .\n.\\deface-1.6.20261219-windows-x64\\deface.exe head.nii.gz results",
+          "scanner": {
+            "displayName": "Deface",
+            "descriptorSha256": "2fec67dc105c28285bc0bbd35ceff9f8493096df593b2493238caad06270e370"
+          }
         }
       ],
-      "containers": []
+      "containers": [],
+      "scanners": {
+        "pride": {
+          "packageId": "deface",
+          "label": "Deface",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "deface",
+          "label": "Deface",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "study-deidentify": {
       "desktop": true,
@@ -2487,7 +2585,11 @@
           "bytes": 47964158,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/easy-mp2rage-v0.9.20261219/easy-mp2rage-0.9.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf easy-mp2rage-0.9.20261219-linux-x64.tar.gz\n./easy-mp2rage-0.9.20261219-linux-x64/easy-mp2rage correct --uni UNI.nii.gz --inv2 INV2.nii.gz --b1 B1.nii.gz --b1-type tfl --mp2rage TR,TI1,TI2,FA1,FA2,NZ1,NZ2,TRFLASH,EFF results"
+          "command": "tar -xzf easy-mp2rage-0.9.20261219-linux-x64.tar.gz\n./easy-mp2rage-0.9.20261219-linux-x64/easy-mp2rage correct --uni UNI.nii.gz --inv2 INV2.nii.gz --b1 B1.nii.gz --b1-type tfl --mp2rage TR,TI1,TI2,FA1,FA2,NZ1,NZ2,TRFLASH,EFF results",
+          "scanner": {
+            "displayName": "Easy MP2RAGE",
+            "descriptorSha256": "dc6a0d682df3764eeb4754c8885ecb9e2732e15f6c798173aeeff8a9ac6fae7e"
+          }
         },
         {
           "kind": "cli",
@@ -2509,7 +2611,11 @@
           "bytes": 38753268,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/easy-mp2rage-v0.9.20261219/easy-mp2rage-0.9.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\easy-mp2rage-0.9.20261219-windows-x64.zip -DestinationPath .\n.\\easy-mp2rage-0.9.20261219-windows-x64\\easy-mp2rage.exe correct --uni UNI.nii.gz --inv2 INV2.nii.gz --b1 B1.nii.gz --b1-type tfl --mp2rage TR,TI1,TI2,FA1,FA2,NZ1,NZ2,TRFLASH,EFF results"
+          "command": "Expand-Archive -Path .\\easy-mp2rage-0.9.20261219-windows-x64.zip -DestinationPath .\n.\\easy-mp2rage-0.9.20261219-windows-x64\\easy-mp2rage.exe correct --uni UNI.nii.gz --inv2 INV2.nii.gz --b1 B1.nii.gz --b1-type tfl --mp2rage TR,TI1,TI2,FA1,FA2,NZ1,NZ2,TRFLASH,EFF results",
+          "scanner": {
+            "displayName": "Easy MP2RAGE",
+            "descriptorSha256": "3a85e78874464a878ef8701b6046a747bc490fed63e0fe00846b227e710617a5"
+          }
         }
       ],
       "containers": [],
@@ -2517,6 +2623,18 @@
         "openrecon": {
           "recipe": "mp2ragedenoise",
           "label": "MP2RAGE UNI denoising"
+        },
+        "pride": {
+          "packageId": "easy-mp2rage",
+          "label": "Easy MP2RAGE",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "easy-mp2rage",
+          "label": "Easy MP2RAGE",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
         }
       }
     },
@@ -2534,7 +2652,11 @@
           "bytes": 44234258,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/niimath-v1.4.20261219/niimath-1.4.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf niimath-1.4.20261219-linux-x64.tar.gz\n./niimath-1.4.20261219-linux-x64/niimath T1.nii.gz -s 2 smooth.nii.gz"
+          "command": "tar -xzf niimath-1.4.20261219-linux-x64.tar.gz\n./niimath-1.4.20261219-linux-x64/niimath T1.nii.gz -s 2 smooth.nii.gz",
+          "scanner": {
+            "displayName": "NiiMath",
+            "descriptorSha256": "3e3cc6136f37f5b19727d12ee36ac7ea1d4394df91835f5a125ca110be13318e"
+          }
         },
         {
           "kind": "cli",
@@ -2556,7 +2678,11 @@
           "bytes": 33973602,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/niimath-v1.4.20261219/niimath-1.4.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\niimath-1.4.20261219-windows-x64.zip -DestinationPath .\n.\\niimath-1.4.20261219-windows-x64\\niimath.exe T1.nii.gz -s 2 smooth.nii.gz"
+          "command": "Expand-Archive -Path .\\niimath-1.4.20261219-windows-x64.zip -DestinationPath .\n.\\niimath-1.4.20261219-windows-x64\\niimath.exe T1.nii.gz -s 2 smooth.nii.gz",
+          "scanner": {
+            "displayName": "NiiMath",
+            "descriptorSha256": "8897a7c9d91fb41bfbab385472a162910f780cb5277fd39e2b3a8ac632bbd662"
+          }
         }
       ],
       "containers": [
@@ -2568,7 +2694,21 @@
           "apptainerUrl": "https://neurocontainers.neurodesk.workers.dev/niimath_1.0.20260703_20260909.simg",
           "apptainerName": "niimath_1.0.20260703_20260909"
         }
-      ]
+      ],
+      "scanners": {
+        "pride": {
+          "packageId": "niimath",
+          "label": "NiiMath",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "niimath",
+          "label": "NiiMath",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "mri2vid": {
       "desktop": true,
@@ -2625,7 +2765,11 @@
           "bytes": 55438421,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/browserqc-v1.8.20261219/browserqc-1.8.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf browserqc-1.8.20261219-linux-x64.tar.gz\n./browserqc-1.8.20261219-linux-x64/browserqc T1w.nii.gz results"
+          "command": "tar -xzf browserqc-1.8.20261219-linux-x64.tar.gz\n./browserqc-1.8.20261219-linux-x64/browserqc T1w.nii.gz results",
+          "scanner": {
+            "displayName": "BrowserQC",
+            "descriptorSha256": "765998ecfec24800256b8e1f991b5747de92c44685c628a5c24ccbb2b3f5bff5"
+          }
         },
         {
           "kind": "cli",
@@ -2647,10 +2791,28 @@
           "bytes": 45180030,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/browserqc-v1.8.20261219/browserqc-1.8.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\browserqc-1.8.20261219-windows-x64.zip -DestinationPath .\n.\\browserqc-1.8.20261219-windows-x64\\browserqc.exe T1w.nii.gz results"
+          "command": "Expand-Archive -Path .\\browserqc-1.8.20261219-windows-x64.zip -DestinationPath .\n.\\browserqc-1.8.20261219-windows-x64\\browserqc.exe T1w.nii.gz results",
+          "scanner": {
+            "displayName": "BrowserQC",
+            "descriptorSha256": "e5377ee3082c0774e9f3bda41eac9dfc3f55f8b3ec45458a8e79ef45e5a12207"
+          }
         }
       ],
-      "containers": []
+      "containers": [],
+      "scanners": {
+        "pride": {
+          "packageId": "browserqc",
+          "label": "BrowserQC",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "browserqc",
+          "label": "BrowserQC",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "surfannotate": {
       "desktop": true,
@@ -2679,7 +2841,11 @@
           "sha256": "18e135d075d16e01e735b1b6632d2688726a89f9a994985f7d9ccba0dd184f16",
           "bytes": 63584276,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/synthsr-v0.7.20261219/synthsr-0.7.20261219-linux-x64.tar.gz.validation.txt",
-          "modelsIncluded": true
+          "modelsIncluded": true,
+          "scanner": {
+            "displayName": "SynthSR",
+            "descriptorSha256": "aad19d352e1d58f6acddd611ce9f3228bd3f485d8a6ec2ed692ead80272cc5f9"
+          }
         },
         {
           "kind": "cli",
@@ -2699,7 +2865,11 @@
           "sha256": "945bfdbf8298648237f6f11d80bc9767d637a3eeaa2693b95af3f909aff84e12",
           "bytes": 58234541,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/synthsr-v0.7.20261219/synthsr-0.7.20261219-windows-x64.zip.validation.txt",
-          "modelsIncluded": true
+          "modelsIncluded": true,
+          "scanner": {
+            "displayName": "SynthSR",
+            "descriptorSha256": "750a21215a3c5efe071f74396022e4cb8d6049f3ddd35f330399402631940e4e"
+          }
         }
       ],
       "containers": [
@@ -2717,29 +2887,13 @@
           "packageId": "synthsr",
           "label": "SynthSR",
           "relationship": "direct",
-          "distribution": "bundle",
-          "download": {
-            "platform": "windows-x64",
-            "version": "v0.2.0",
-            "url": "https://github.com/neurodesk/pride/releases/download/v0.2.0/neurodesk-pride-synthsr-v0.2.0-windows-x64.zip",
-            "sha256": "90491e286e568fce4df0a3463eb2041f14b5c12db70dc6a9ac27af82e8473ea1",
-            "bytes": 70238787,
-            "command": "Expand-Archive -Path .\\neurodesk-pride-synthsr-v0.2.0-windows-x64.zip -DestinationPath ."
-          }
+          "distribution": "adapter-and-cli"
         },
         "signaworks": {
           "packageId": "synthsr",
           "label": "SynthSR",
           "relationship": "direct",
-          "distribution": "bundle",
-          "download": {
-            "platform": "linux-x64",
-            "version": "v0.1.6",
-            "url": "https://github.com/neurodesk/gedataapps/releases/download/v0.1.6/neurodesk-gedataapps-synthsr-v0.1.6-linux-x64.tar.gz",
-            "sha256": "3e0a62465cf2a87a446c09bf7437df4e54843c7a20cb9d70da75e9536ec80b3c",
-            "bytes": 64721994,
-            "command": "tar -xzf neurodesk-gedataapps-synthsr-v0.1.6-linux-x64.tar.gz\ncd neurodesk-gedataapps-synthsr-v0.1.6-linux-x64\nsudo ./install.sh"
-          }
+          "distribution": "adapter-and-cli"
         }
       }
     },
@@ -2757,7 +2911,11 @@
           "bytes": 114474807,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/synthseg-v0.12.20261219/synthseg-0.12.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf synthseg-0.12.20261219-linux-x64.tar.gz\n./synthseg-0.12.20261219-linux-x64/synthseg input.nii.gz results"
+          "command": "tar -xzf synthseg-0.12.20261219-linux-x64.tar.gz\n./synthseg-0.12.20261219-linux-x64/synthseg input.nii.gz results",
+          "scanner": {
+            "displayName": "SynthSeg",
+            "descriptorSha256": "9b58106454e5028de94df325496473dc588e130177bc3987c9920a84666ed6cf"
+          }
         },
         {
           "kind": "cli",
@@ -2778,7 +2936,11 @@
           "bytes": 116806072,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/synthseg-v0.12.20261219/synthseg-0.12.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\synthseg-0.12.20261219-windows-x64.zip -DestinationPath .\n.\\synthseg-0.12.20261219-windows-x64\\synthseg.exe input.nii.gz results"
+          "command": "Expand-Archive -Path .\\synthseg-0.12.20261219-windows-x64.zip -DestinationPath .\n.\\synthseg-0.12.20261219-windows-x64\\synthseg.exe input.nii.gz results",
+          "scanner": {
+            "displayName": "SynthSeg",
+            "descriptorSha256": "76ad6844ef31d285f23e570cfb1672a37bddd4f2cfb008bf48e7b734bb367609"
+          }
         }
       ],
       "containers": [
@@ -2800,29 +2962,13 @@
           "packageId": "synthseg",
           "label": "SynthSeg",
           "relationship": "direct",
-          "distribution": "bundle",
-          "download": {
-            "platform": "windows-x64",
-            "version": "v0.2.0",
-            "url": "https://github.com/neurodesk/pride/releases/download/v0.2.0/neurodesk-pride-synthseg-v0.2.0-windows-x64.zip",
-            "sha256": "4c644f2b8e1d36f643eddbcd2d9ef207b8c7244a2e6fe6344cefd974e1467018",
-            "bytes": 129881654,
-            "command": "Expand-Archive -Path .\\neurodesk-pride-synthseg-v0.2.0-windows-x64.zip -DestinationPath ."
-          }
+          "distribution": "adapter-and-cli"
         },
         "signaworks": {
           "packageId": "synthseg",
           "label": "SynthSeg",
           "relationship": "direct",
-          "distribution": "bundle",
-          "download": {
-            "platform": "linux-x64",
-            "version": "v0.1.6",
-            "url": "https://github.com/neurodesk/gedataapps/releases/download/v0.1.6/neurodesk-gedataapps-synthseg-v0.1.6-linux-x64.tar.gz",
-            "sha256": "9b897fa29ef7e1217c45db3e51121270244a116b8646d9beff3e1b167d306c39",
-            "bytes": 115802054,
-            "command": "tar -xzf neurodesk-gedataapps-synthseg-v0.1.6-linux-x64.tar.gz\ncd neurodesk-gedataapps-synthseg-v0.1.6-linux-x64\nsudo ./install.sh"
-          }
+          "distribution": "adapter-and-cli"
         }
       }
     },
@@ -2840,7 +2986,11 @@
           "bytes": 70155249,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/syncro-v1.0.20261222/syncro-1.0.20261222-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf syncro-1.0.20261222-linux-x64.tar.gz\n./syncro-1.0.20261222-linux-x64/syncro input.nii.gz results --threads 4"
+          "command": "tar -xzf syncro-1.0.20261222-linux-x64.tar.gz\n./syncro-1.0.20261222-linux-x64/syncro input.nii.gz results --threads 4",
+          "scanner": {
+            "displayName": "SYNcro",
+            "descriptorSha256": "14feb794f6d109b8bf82187ba3f81832933d5bb1dc5d8429766643ca8a032a4c"
+          }
         },
         {
           "kind": "cli",
@@ -2862,7 +3012,11 @@
           "bytes": 64969608,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/syncro-v1.0.20261222/syncro-1.0.20261222-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\syncro-1.0.20261222-windows-x64.zip -DestinationPath .\n.\\syncro-1.0.20261222-windows-x64\\syncro.exe input.nii.gz results --threads 4"
+          "command": "Expand-Archive -Path .\\syncro-1.0.20261222-windows-x64.zip -DestinationPath .\n.\\syncro-1.0.20261222-windows-x64\\syncro.exe input.nii.gz results --threads 4",
+          "scanner": {
+            "displayName": "SYNcro",
+            "descriptorSha256": "bba1ceca72b8ba755ec4a6ddf5e752001c9880d379da733e807a91c6b189af36"
+          }
         }
       ],
       "containers": [
@@ -2874,7 +3028,21 @@
           "apptainerUrl": "https://neurocontainers.neurodesk.workers.dev/syncro_0.1.1_20251216.simg",
           "apptainerName": "syncro_0.1.1_20251216"
         }
-      ]
+      ],
+      "scanners": {
+        "pride": {
+          "packageId": "syncro",
+          "label": "SYNcro",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "syncro",
+          "label": "SYNcro",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "dwi2trx": {
       "desktop": true,
@@ -2890,7 +3058,11 @@
           "bytes": 59387989,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dwi2trx-v0.11.20261220/dwi2trx-0.11.20261220-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf dwi2trx-0.11.20261220-linux-x64.tar.gz\n./dwi2trx-0.11.20261220-linux-x64/dwi2trx dwi.nii.gz dwi.bval dwi.bvec results"
+          "command": "tar -xzf dwi2trx-0.11.20261220-linux-x64.tar.gz\n./dwi2trx-0.11.20261220-linux-x64/dwi2trx dwi.nii.gz dwi.bval dwi.bvec results",
+          "scanner": {
+            "displayName": "DWI2TRX",
+            "descriptorSha256": "90561afcc30c0eb5c5c653dd1f249f0209bc6eb1000e03f5faaa64fcbfe801ae"
+          }
         },
         {
           "kind": "cli",
@@ -2912,10 +3084,28 @@
           "bytes": 50257328,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dwi2trx-v0.11.20261220/dwi2trx-0.11.20261220-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\dwi2trx-0.11.20261220-windows-x64.zip -DestinationPath .\n.\\dwi2trx-0.11.20261220-windows-x64\\dwi2trx.exe dwi.nii.gz dwi.bval dwi.bvec results"
+          "command": "Expand-Archive -Path .\\dwi2trx-0.11.20261220-windows-x64.zip -DestinationPath .\n.\\dwi2trx-0.11.20261220-windows-x64\\dwi2trx.exe dwi.nii.gz dwi.bval dwi.bvec results",
+          "scanner": {
+            "displayName": "DWI2TRX",
+            "descriptorSha256": "7b24fe4ad070469256978eb0b40c5eedce4cc496f4403994bad15a6cfa624a54"
+          }
         }
       ],
-      "containers": []
+      "containers": [],
+      "scanners": {
+        "pride": {
+          "packageId": "dwi2trx",
+          "label": "DWI2TRX",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "dwi2trx",
+          "label": "DWI2TRX",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "edgereg": {
       "desktop": true,
@@ -2931,7 +3121,11 @@
           "bytes": 48190793,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/edgereg-v0.6.20261219/edgereg-0.6.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf edgereg-0.6.20261219-linux-x64.tar.gz\n./edgereg-0.6.20261219-linux-x64/edgereg moving.nii.gz fixed.nii.gz results"
+          "command": "tar -xzf edgereg-0.6.20261219-linux-x64.tar.gz\n./edgereg-0.6.20261219-linux-x64/edgereg moving.nii.gz fixed.nii.gz results",
+          "scanner": {
+            "displayName": "EdgeReg",
+            "descriptorSha256": "e7bd4a4650e269dc8392d60cadad08fdb5f19109d29752235f0864f7568ee18b"
+          }
         },
         {
           "kind": "cli",
@@ -2953,10 +3147,28 @@
           "bytes": 38985087,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/edgereg-v0.6.20261219/edgereg-0.6.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\edgereg-0.6.20261219-windows-x64.zip -DestinationPath .\n.\\edgereg-0.6.20261219-windows-x64\\edgereg.exe moving.nii.gz fixed.nii.gz results"
+          "command": "Expand-Archive -Path .\\edgereg-0.6.20261219-windows-x64.zip -DestinationPath .\n.\\edgereg-0.6.20261219-windows-x64\\edgereg.exe moving.nii.gz fixed.nii.gz results",
+          "scanner": {
+            "displayName": "EdgeReg",
+            "descriptorSha256": "ab35e231916a27cc7354088593a75a0b79e6fbe32cf8e0930f7a6579460d336e"
+          }
         }
       ],
-      "containers": []
+      "containers": [],
+      "scanners": {
+        "pride": {
+          "packageId": "edgereg",
+          "label": "EdgeReg",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "edgereg",
+          "label": "EdgeReg",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "greedy": {
       "desktop": true,
@@ -2972,7 +3184,11 @@
           "bytes": 632683,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/greedy-v0.10.20261124/greedy-0.10.20261124-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf greedy-0.10.20261124-linux-x64.tar.gz\n./greedy-0.10.20261124-linux-x64/greedy-rs register fixed.nii.gz moving.nii.gz results --method deformable"
+          "command": "tar -xzf greedy-0.10.20261124-linux-x64.tar.gz\n./greedy-0.10.20261124-linux-x64/greedy-rs register fixed.nii.gz moving.nii.gz results --method deformable",
+          "scanner": {
+            "displayName": "Greedy Registration",
+            "descriptorSha256": "51d2cb5c85c775c741b70aed75bb4e7762aa002f185c586a678a8b6d09c93015"
+          }
         },
         {
           "kind": "cli",
@@ -2994,7 +3210,11 @@
           "bytes": 568109,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/greedy-v0.10.20261124/greedy-0.10.20261124-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\greedy-0.10.20261124-windows-x64.zip -DestinationPath .\n.\\greedy-0.10.20261124-windows-x64\\greedy-rs.exe register fixed.nii.gz moving.nii.gz results --method deformable"
+          "command": "Expand-Archive -Path .\\greedy-0.10.20261124-windows-x64.zip -DestinationPath .\n.\\greedy-0.10.20261124-windows-x64\\greedy-rs.exe register fixed.nii.gz moving.nii.gz results --method deformable",
+          "scanner": {
+            "displayName": "Greedy Registration",
+            "descriptorSha256": "48cce49c47cbcf2a416c8a375cc236319ae86fc5fc589ed438efcdc86205a773"
+          }
         }
       ],
       "containers": [
@@ -3006,7 +3226,21 @@
           "apptainerUrl": "https://neurocontainers.neurodesk.workers.dev/itksnap_4.4.0_20260117.simg",
           "apptainerName": "itksnap_4.4.0_20260117"
         }
-      ]
+      ],
+      "scanners": {
+        "pride": {
+          "packageId": "greedy",
+          "label": "Greedy Registration",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "greedy",
+          "label": "Greedy Registration",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "ants": {
       "desktop": true,
@@ -3022,7 +3256,11 @@
           "bytes": 46596484,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/ants-v0.7.20261219/ants-0.7.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf ants-0.7.20261219-linux-x64.tar.gz\n./ants-0.7.20261219-linux-x64/ants moving.nii.gz fixed.nii.gz results"
+          "command": "tar -xzf ants-0.7.20261219-linux-x64.tar.gz\n./ants-0.7.20261219-linux-x64/ants moving.nii.gz fixed.nii.gz results",
+          "scanner": {
+            "displayName": "ANTs SyN",
+            "descriptorSha256": "62e630e118c34061e086195aa0065afb0c159b27e454eee9ff1a27beb77f4120"
+          }
         },
         {
           "kind": "cli",
@@ -3044,7 +3282,11 @@
           "bytes": 36271273,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/ants-v0.7.20261219/ants-0.7.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\ants-0.7.20261219-windows-x64.zip -DestinationPath .\n.\\ants-0.7.20261219-windows-x64\\ants.exe moving.nii.gz fixed.nii.gz results"
+          "command": "Expand-Archive -Path .\\ants-0.7.20261219-windows-x64.zip -DestinationPath .\n.\\ants-0.7.20261219-windows-x64\\ants.exe moving.nii.gz fixed.nii.gz results",
+          "scanner": {
+            "displayName": "ANTs SyN",
+            "descriptorSha256": "f51bb7c1bfbcc3f71cd1270e339a9e456737d10e96154fb878bb9d150a4acd1f"
+          }
         }
       ],
       "containers": [
@@ -3056,7 +3298,21 @@
           "apptainerUrl": "https://neurocontainers.neurodesk.workers.dev/ants_2.6.5_20261012.simg",
           "apptainerName": "ants_2.6.5_20261012"
         }
-      ]
+      ],
+      "scanners": {
+        "pride": {
+          "packageId": "ants",
+          "label": "ANTs SyN",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "ants",
+          "label": "ANTs SyN",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "brain2print": {
       "desktop": true,
@@ -3072,7 +3328,11 @@
           "bytes": 59332112,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brain2print-v0.7.20261219/brain2print-0.7.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf brain2print-0.7.20261219-linux-x64.tar.gz\n./brain2print-0.7.20261219-linux-x64/brain2print t1.nii.gz results"
+          "command": "tar -xzf brain2print-0.7.20261219-linux-x64.tar.gz\n./brain2print-0.7.20261219-linux-x64/brain2print t1.nii.gz results",
+          "scanner": {
+            "displayName": "Brain2Print",
+            "descriptorSha256": "013f7ebe2b91be3d4aa30b9b975a9146b8c5e6b4eb67b0bcd2789993f5d4c314"
+          }
         },
         {
           "kind": "cli",
@@ -3094,10 +3354,28 @@
           "bytes": 50210873,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brain2print-v0.7.20261219/brain2print-0.7.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\brain2print-0.7.20261219-windows-x64.zip -DestinationPath .\n.\\brain2print-0.7.20261219-windows-x64\\brain2print.exe t1.nii.gz results"
+          "command": "Expand-Archive -Path .\\brain2print-0.7.20261219-windows-x64.zip -DestinationPath .\n.\\brain2print-0.7.20261219-windows-x64\\brain2print.exe t1.nii.gz results",
+          "scanner": {
+            "displayName": "Brain2Print",
+            "descriptorSha256": "9c29b3caf9e75c0332fd23e929ca2533c8992bb5ac51ecd3eb5fcb9fa9f74d4b"
+          }
         }
       ],
-      "containers": []
+      "containers": [],
+      "scanners": {
+        "pride": {
+          "packageId": "brain2print",
+          "label": "Brain2Print",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "brain2print",
+          "label": "Brain2Print",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "topofit": {
       "desktop": true,
@@ -3113,7 +3391,11 @@
           "bytes": 95843445,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/topofit-v0.18.20261219/topofit-0.18.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf topofit-0.18.20261219-linux-x64.tar.gz\n./topofit-0.18.20261219-linux-x64/topofit input.nii.gz results"
+          "command": "tar -xzf topofit-0.18.20261219-linux-x64.tar.gz\n./topofit-0.18.20261219-linux-x64/topofit input.nii.gz results",
+          "scanner": {
+            "displayName": "TopoFit",
+            "descriptorSha256": "049dff49072e83c2c627d521e4ef9d73a47849f85500ae925f67f4b1dd46e751"
+          }
         },
         {
           "kind": "cli",
@@ -3135,7 +3417,11 @@
           "bytes": 98160720,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/topofit-v0.18.20261219/topofit-0.18.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\topofit-0.18.20261219-windows-x64.zip -DestinationPath .\n.\\topofit-0.18.20261219-windows-x64\\topofit.exe input.nii.gz results"
+          "command": "Expand-Archive -Path .\\topofit-0.18.20261219-windows-x64.zip -DestinationPath .\n.\\topofit-0.18.20261219-windows-x64\\topofit.exe input.nii.gz results",
+          "scanner": {
+            "displayName": "TopoFit",
+            "descriptorSha256": "f3591d1db683c4fa1fb59ce8db05633eb2daa31d2cc486ea88f035909050a70f"
+          }
         }
       ],
       "containers": [
@@ -3156,6 +3442,18 @@
         "openrecon": {
           "recipe": "topofit",
           "label": "TopoFit"
+        },
+        "pride": {
+          "packageId": "topofit",
+          "label": "TopoFit",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "topofit",
+          "label": "TopoFit",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
         }
       }
     },
@@ -3173,7 +3471,11 @@
           "bytes": 43716163,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/fireants-v0.6.20261219/fireants-0.6.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf fireants-0.6.20261219-linux-x64.tar.gz\n./fireants-0.6.20261219-linux-x64/fireants moving.nii.gz fixed.nii.gz results"
+          "command": "tar -xzf fireants-0.6.20261219-linux-x64.tar.gz\n./fireants-0.6.20261219-linux-x64/fireants moving.nii.gz fixed.nii.gz results",
+          "scanner": {
+            "displayName": "FireANTs",
+            "descriptorSha256": "c3f457d9114bebccc03e5509ee1878ea4584d5bcd605737022c463d64c7cca3e"
+          }
         },
         {
           "kind": "cli",
@@ -3195,10 +3497,28 @@
           "bytes": 33385480,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/fireants-v0.6.20261219/fireants-0.6.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\fireants-0.6.20261219-windows-x64.zip -DestinationPath .\n.\\fireants-0.6.20261219-windows-x64\\fireants.exe moving.nii.gz fixed.nii.gz results"
+          "command": "Expand-Archive -Path .\\fireants-0.6.20261219-windows-x64.zip -DestinationPath .\n.\\fireants-0.6.20261219-windows-x64\\fireants.exe moving.nii.gz fixed.nii.gz results",
+          "scanner": {
+            "displayName": "FireANTs",
+            "descriptorSha256": "9b52d8e6dbaf06803e5563d4f0a93716eb02211026f8a129cf032ee4ef062ae6"
+          }
         }
       ],
-      "containers": []
+      "containers": [],
+      "scanners": {
+        "pride": {
+          "packageId": "fireants",
+          "label": "FireANTs",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "fireants",
+          "label": "FireANTs",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "brain-extraction": {
       "desktop": true,
@@ -3214,7 +3534,11 @@
           "bytes": 91304569,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brain-extraction-v0.7.20261219/brain-extraction-0.7.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf brain-extraction-0.7.20261219-linux-x64.tar.gz\n./brain-extraction-0.7.20261219-linux-x64/brain-extraction head.nii.gz results"
+          "command": "tar -xzf brain-extraction-0.7.20261219-linux-x64.tar.gz\n./brain-extraction-0.7.20261219-linux-x64/brain-extraction head.nii.gz results",
+          "scanner": {
+            "displayName": "BrainExtraction",
+            "descriptorSha256": "60ad5bc5cc66a3678a904d8f40a23cf9e01586fc50d9e14f353ec0c8a8f31d1d"
+          }
         },
         {
           "kind": "cli",
@@ -3236,38 +3560,26 @@
           "bytes": 92623944,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brain-extraction-v0.7.20261219/brain-extraction-0.7.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\brain-extraction-0.7.20261219-windows-x64.zip -DestinationPath .\n.\\brain-extraction-0.7.20261219-windows-x64\\brain-extraction.exe head.nii.gz results"
+          "command": "Expand-Archive -Path .\\brain-extraction-0.7.20261219-windows-x64.zip -DestinationPath .\n.\\brain-extraction-0.7.20261219-windows-x64\\brain-extraction.exe head.nii.gz results",
+          "scanner": {
+            "displayName": "BrainExtraction",
+            "descriptorSha256": "b71d6354dee59d9920b8fddbd3890cc880b63567fe2dbaa44f1766a973833f66"
+          }
         }
       ],
       "containers": [],
       "scanners": {
         "pride": {
           "packageId": "brain-extraction",
-          "label": "Brain extraction",
+          "label": "BrainExtraction",
           "relationship": "direct",
-          "distribution": "bundle",
-          "download": {
-            "platform": "windows-x64",
-            "version": "v0.2.0",
-            "url": "https://github.com/neurodesk/pride/releases/download/v0.2.0/neurodesk-pride-brain-extraction-v0.2.0-windows-x64.zip",
-            "sha256": "b0b6136662c827ecc31b191b485eb6afb0b516366018ad39d865e0edf335b184",
-            "bytes": 102731181,
-            "command": "Expand-Archive -Path .\\neurodesk-pride-brain-extraction-v0.2.0-windows-x64.zip -DestinationPath ."
-          }
+          "distribution": "adapter-and-cli"
         },
         "signaworks": {
           "packageId": "brain-extraction",
-          "label": "Brain extraction",
+          "label": "BrainExtraction",
           "relationship": "direct",
-          "distribution": "bundle",
-          "download": {
-            "platform": "linux-x64",
-            "version": "v0.1.6",
-            "url": "https://github.com/neurodesk/gedataapps/releases/download/v0.1.6/neurodesk-gedataapps-brain-extraction-v0.1.6-linux-x64.tar.gz",
-            "sha256": "be6f808d9452d8d9adb85b882149273a9f55ffe4ba73769352b307f235f746e3",
-            "bytes": 89693625,
-            "command": "tar -xzf neurodesk-gedataapps-brain-extraction-v0.1.6-linux-x64.tar.gz\ncd neurodesk-gedataapps-brain-extraction-v0.1.6-linux-x64\nsudo ./install.sh"
-          }
+          "distribution": "adapter-and-cli"
         }
       }
     },
@@ -3326,7 +3638,11 @@
           "bytes": 47794116,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/carotid-flow-v0.4.20261124/carotid-flow-0.4.20261124-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf carotid-flow-0.4.20261124-linux-x64.tar.gz\n./carotid-flow-0.4.20261124-linux-x64/carotid-flow amplitude.nii.gz phase.nii.gz results"
+          "command": "tar -xzf carotid-flow-0.4.20261124-linux-x64.tar.gz\n./carotid-flow-0.4.20261124-linux-x64/carotid-flow amplitude.nii.gz phase.nii.gz results",
+          "scanner": {
+            "displayName": "Carotid Flow",
+            "descriptorSha256": "3e655b1f17827a238001b3b4f6a8af6ea4e2f3928a1f392f3949f785e77ef416"
+          }
         },
         {
           "kind": "cli",
@@ -3348,10 +3664,28 @@
           "bytes": 38581039,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/carotid-flow-v0.4.20261124/carotid-flow-0.4.20261124-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\carotid-flow-0.4.20261124-windows-x64.zip -DestinationPath .\n.\\carotid-flow-0.4.20261124-windows-x64\\carotid-flow.exe amplitude.nii.gz phase.nii.gz results"
+          "command": "Expand-Archive -Path .\\carotid-flow-0.4.20261124-windows-x64.zip -DestinationPath .\n.\\carotid-flow-0.4.20261124-windows-x64\\carotid-flow.exe amplitude.nii.gz phase.nii.gz results",
+          "scanner": {
+            "displayName": "Carotid Flow",
+            "descriptorSha256": "05ec4fb725d08c6cb9029e01096f4385c5e128654a1e1778bbdd65157aa10926"
+          }
         }
       ],
-      "containers": []
+      "containers": [],
+      "scanners": {
+        "pride": {
+          "packageId": "carotid-flow",
+          "label": "Carotid Flow",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "carotid-flow",
+          "label": "Carotid Flow",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "white-matter-lesions": {
       "desktop": true,
@@ -3367,7 +3701,11 @@
           "bytes": 245072213,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/white-matter-lesions-v0.7.20261219/flames-0.7.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf flames-0.7.20261219-linux-x64.tar.gz\n./flames-0.7.20261219-linux-x64/flames flair.nii.gz results"
+          "command": "tar -xzf flames-0.7.20261219-linux-x64.tar.gz\n./flames-0.7.20261219-linux-x64/flames flair.nii.gz results",
+          "scanner": {
+            "displayName": "FLAMeS",
+            "descriptorSha256": "36a4c097ec0280cb9983d025207c27bf83fddf45caccfb7df97a21e22cf69bfb"
+          }
         },
         {
           "kind": "cli",
@@ -3389,38 +3727,26 @@
           "bytes": 250279971,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/white-matter-lesions-v0.7.20261219/flames-0.7.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\flames-0.7.20261219-windows-x64.zip -DestinationPath .\n.\\flames-0.7.20261219-windows-x64\\flames.exe flair.nii.gz results"
+          "command": "Expand-Archive -Path .\\flames-0.7.20261219-windows-x64.zip -DestinationPath .\n.\\flames-0.7.20261219-windows-x64\\flames.exe flair.nii.gz results",
+          "scanner": {
+            "displayName": "FLAMeS",
+            "descriptorSha256": "2b316a69c08c988f9425d8012cdba6a752f619676663174978b1d224250f811e"
+          }
         }
       ],
       "containers": [],
       "scanners": {
         "pride": {
-          "packageId": "flames",
+          "packageId": "white-matter-lesions",
           "label": "FLAMeS",
           "relationship": "direct",
-          "distribution": "bundle",
-          "download": {
-            "platform": "windows-x64",
-            "version": "v0.2.0",
-            "url": "https://github.com/neurodesk/pride/releases/download/v0.2.0/neurodesk-pride-flames-v0.2.0-windows-x64.zip",
-            "sha256": "47744edbd922337ff3664ae60d1d0d7a6ba590a674116f7dbd17438c477d555d",
-            "bytes": 262244998,
-            "command": "Expand-Archive -Path .\\neurodesk-pride-flames-v0.2.0-windows-x64.zip -DestinationPath ."
-          }
+          "distribution": "adapter-and-cli"
         },
         "signaworks": {
-          "packageId": "flames",
+          "packageId": "white-matter-lesions",
           "label": "FLAMeS",
           "relationship": "direct",
-          "distribution": "bundle",
-          "download": {
-            "platform": "linux-x64",
-            "version": "v0.1.6",
-            "url": "https://github.com/neurodesk/gedataapps/releases/download/v0.1.6/neurodesk-gedataapps-flames-v0.1.6-linux-x64.tar.gz",
-            "sha256": "0fdbb30424466880f8392b7db1522e2f5a4492a4acf5324f6ace0b7dd8ab8db7",
-            "bytes": 249262821,
-            "command": "tar -xzf neurodesk-gedataapps-flames-v0.1.6-linux-x64.tar.gz\ncd neurodesk-gedataapps-flames-v0.1.6-linux-x64\nsudo ./install.sh"
-          }
+          "distribution": "adapter-and-cli"
         }
       }
     },
@@ -3507,7 +3833,11 @@
           "bytes": 106200820,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/elastix-v0.6.20261219/elastix-register-0.6.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf elastix-register-0.6.20261219-linux-x64.tar.gz\n./elastix-register-0.6.20261219-linux-x64/elastix-register moving.nii.gz fixed.nii.gz results --method affine"
+          "command": "tar -xzf elastix-register-0.6.20261219-linux-x64.tar.gz\n./elastix-register-0.6.20261219-linux-x64/elastix-register moving.nii.gz fixed.nii.gz results --method affine",
+          "scanner": {
+            "displayName": "Elastix",
+            "descriptorSha256": "660910473d281031eec5e6ac914bd1bb808eea20040807acb93b6aa0ab758d7a"
+          }
         },
         {
           "kind": "cli",
@@ -3529,10 +3859,28 @@
           "bytes": 99728230,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/elastix-v0.6.20261219/elastix-register-0.6.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\elastix-register-0.6.20261219-windows-x64.zip -DestinationPath .\n.\\elastix-register-0.6.20261219-windows-x64\\elastix-register.exe moving.nii.gz fixed.nii.gz results --method affine"
+          "command": "Expand-Archive -Path .\\elastix-register-0.6.20261219-windows-x64.zip -DestinationPath .\n.\\elastix-register-0.6.20261219-windows-x64\\elastix-register.exe moving.nii.gz fixed.nii.gz results --method affine",
+          "scanner": {
+            "displayName": "Elastix",
+            "descriptorSha256": "3a6f634122d89088066b6c4046bcb49392a8adb9763f02f2308c570680307242"
+          }
         }
       ],
-      "containers": []
+      "containers": [],
+      "scanners": {
+        "pride": {
+          "packageId": "elastix",
+          "label": "Elastix",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "elastix",
+          "label": "Elastix",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "dicomview": {
       "desktop": true,
@@ -3562,7 +3910,11 @@
           "bytes": 59559824,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/noddi-v0.10.20261220/noddi-0.10.20261220-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf noddi-0.10.20261220-linux-x64.tar.gz\n./noddi-0.10.20261220-linux-x64/noddi dwi.nii.gz dwi.bval dwi.bvec results"
+          "command": "tar -xzf noddi-0.10.20261220-linux-x64.tar.gz\n./noddi-0.10.20261220-linux-x64/noddi dwi.nii.gz dwi.bval dwi.bvec results",
+          "scanner": {
+            "displayName": "NODDI",
+            "descriptorSha256": "5029ebc4b8613b709240db0349df257df1ba2cb2ee5a4563c183b2ded8ef4a7c"
+          }
         },
         {
           "kind": "cli",
@@ -3584,10 +3936,28 @@
           "bytes": 50443501,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/noddi-v0.10.20261220/noddi-0.10.20261220-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\noddi-0.10.20261220-windows-x64.zip -DestinationPath .\n.\\noddi-0.10.20261220-windows-x64\\noddi.exe dwi.nii.gz dwi.bval dwi.bvec results"
+          "command": "Expand-Archive -Path .\\noddi-0.10.20261220-windows-x64.zip -DestinationPath .\n.\\noddi-0.10.20261220-windows-x64\\noddi.exe dwi.nii.gz dwi.bval dwi.bvec results",
+          "scanner": {
+            "displayName": "NODDI",
+            "descriptorSha256": "aac621472ad9184055dd1fad58499c43477cd13b2d87869c38c599808d15bd72"
+          }
         }
       ],
-      "containers": []
+      "containers": [],
+      "scanners": {
+        "pride": {
+          "packageId": "noddi",
+          "label": "NODDI",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "noddi",
+          "label": "NODDI",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "degibbs": {
       "desktop": true,
@@ -3603,7 +3973,11 @@
           "bytes": 47857702,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/degibbs-v0.5.20261219/degibbs-0.5.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf degibbs-0.5.20261219-linux-x64.tar.gz\n./degibbs-0.5.20261219-linux-x64/degibbs sub-01_dwi.nii.gz results"
+          "command": "tar -xzf degibbs-0.5.20261219-linux-x64.tar.gz\n./degibbs-0.5.20261219-linux-x64/degibbs sub-01_dwi.nii.gz results",
+          "scanner": {
+            "displayName": "Degibbs",
+            "descriptorSha256": "4f7496e7df027a6875e0c6649e0a03b99f7216dccd03b33e673a927ef13b4e43"
+          }
         },
         {
           "kind": "cli",
@@ -3625,7 +3999,11 @@
           "bytes": 38639916,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/degibbs-v0.5.20261219/degibbs-0.5.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\degibbs-0.5.20261219-windows-x64.zip -DestinationPath .\n.\\degibbs-0.5.20261219-windows-x64\\degibbs.exe sub-01_dwi.nii.gz results"
+          "command": "Expand-Archive -Path .\\degibbs-0.5.20261219-windows-x64.zip -DestinationPath .\n.\\degibbs-0.5.20261219-windows-x64\\degibbs.exe sub-01_dwi.nii.gz results",
+          "scanner": {
+            "displayName": "Degibbs",
+            "descriptorSha256": "b24361a7f95ebc6e39000df2be092e04cb2c2fc0c455725d0fe0a7e22799465d"
+          }
         }
       ],
       "containers": [],
@@ -3634,29 +4012,13 @@
           "packageId": "degibbs",
           "label": "Degibbs",
           "relationship": "direct",
-          "distribution": "bundle",
-          "download": {
-            "platform": "windows-x64",
-            "version": "v0.2.0",
-            "url": "https://github.com/neurodesk/pride/releases/download/v0.2.0/neurodesk-pride-degibbs-v0.2.0-windows-x64.zip",
-            "sha256": "7f8679d704a834bc52b8c804027f3b8a05fbeb493cde587098831766472ecc0f",
-            "bytes": 50315427,
-            "command": "Expand-Archive -Path .\\neurodesk-pride-degibbs-v0.2.0-windows-x64.zip -DestinationPath ."
-          }
+          "distribution": "adapter-and-cli"
         },
         "signaworks": {
           "packageId": "degibbs",
           "label": "Degibbs",
           "relationship": "direct",
-          "distribution": "bundle",
-          "download": {
-            "platform": "linux-x64",
-            "version": "v0.1.6",
-            "url": "https://github.com/neurodesk/gedataapps/releases/download/v0.1.6/neurodesk-gedataapps-degibbs-v0.1.6-linux-x64.tar.gz",
-            "sha256": "e1607c6a26e3c8347689c2c2428c6312fa419f5f4b0d2be1b064b596e8601cc8",
-            "bytes": 49084276,
-            "command": "tar -xzf neurodesk-gedataapps-degibbs-v0.1.6-linux-x64.tar.gz\ncd neurodesk-gedataapps-degibbs-v0.1.6-linux-x64\nsudo ./install.sh"
-          }
+          "distribution": "adapter-and-cli"
         }
       }
     },
@@ -3674,7 +4036,11 @@
           "bytes": 61434924,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/n4-v0.8.20261219/n4-0.8.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf n4-0.8.20261219-linux-x64.tar.gz\n./n4-0.8.20261219-linux-x64/n4 sub-01_dwi.nii.gz results"
+          "command": "tar -xzf n4-0.8.20261219-linux-x64.tar.gz\n./n4-0.8.20261219-linux-x64/n4 sub-01_dwi.nii.gz results",
+          "scanner": {
+            "displayName": "N4",
+            "descriptorSha256": "344a1b028032984ab18863396a1429892cdc056bc1d411b94d4237518072993a"
+          }
         },
         {
           "kind": "cli",
@@ -3696,7 +4062,11 @@
           "bytes": 52284090,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/n4-v0.8.20261219/n4-0.8.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\n4-0.8.20261219-windows-x64.zip -DestinationPath .\n.\\n4-0.8.20261219-windows-x64\\n4.exe sub-01_dwi.nii.gz results"
+          "command": "Expand-Archive -Path .\\n4-0.8.20261219-windows-x64.zip -DestinationPath .\n.\\n4-0.8.20261219-windows-x64\\n4.exe sub-01_dwi.nii.gz results",
+          "scanner": {
+            "displayName": "N4",
+            "descriptorSha256": "bf9e9c2989fa8fdeeb9f93c03b5f09025eedac3a2b969ad8d4364e3ccff800d6"
+          }
         }
       ],
       "containers": [],
@@ -3705,29 +4075,13 @@
           "packageId": "n4",
           "label": "N4",
           "relationship": "direct",
-          "distribution": "bundle",
-          "download": {
-            "platform": "windows-x64",
-            "version": "v0.2.0",
-            "url": "https://github.com/neurodesk/pride/releases/download/v0.2.0/neurodesk-pride-n4-v0.2.0-windows-x64.zip",
-            "sha256": "86c71d12e4f9d2d6e9b3de50cbbbe70fe1f30cc569dc30ea74f111c883b9b290",
-            "bytes": 60865427,
-            "command": "Expand-Archive -Path .\\neurodesk-pride-n4-v0.2.0-windows-x64.zip -DestinationPath ."
-          }
+          "distribution": "adapter-and-cli"
         },
         "signaworks": {
           "packageId": "n4",
           "label": "N4",
           "relationship": "direct",
-          "distribution": "bundle",
-          "download": {
-            "platform": "linux-x64",
-            "version": "v0.1.6",
-            "url": "https://github.com/neurodesk/gedataapps/releases/download/v0.1.6/neurodesk-gedataapps-n4-v0.1.6-linux-x64.tar.gz",
-            "sha256": "996f922b876deb98e01757da4468ba1533662059af2c6ce315a03ba0ce632691",
-            "bytes": 59618182,
-            "command": "tar -xzf neurodesk-gedataapps-n4-v0.1.6-linux-x64.tar.gz\ncd neurodesk-gedataapps-n4-v0.1.6-linux-x64\nsudo ./install.sh"
-          }
+          "distribution": "adapter-and-cli"
         }
       }
     },
@@ -3752,7 +4106,11 @@
           "bytes": 47797786,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dwidenoise-v0.5.20261219/dwidenoise-0.5.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf dwidenoise-0.5.20261219-linux-x64.tar.gz\n./dwidenoise-0.5.20261219-linux-x64/dwidenoise sub-01_dwi.nii.gz results"
+          "command": "tar -xzf dwidenoise-0.5.20261219-linux-x64.tar.gz\n./dwidenoise-0.5.20261219-linux-x64/dwidenoise sub-01_dwi.nii.gz results",
+          "scanner": {
+            "displayName": "DWIDenoise",
+            "descriptorSha256": "1621dd02283d8d943dc4abb3b745e56ec6b2b64727e22f8111331e2c748d4aba"
+          }
         },
         {
           "kind": "cli",
@@ -3774,38 +4132,26 @@
           "bytes": 38588871,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dwidenoise-v0.5.20261219/dwidenoise-0.5.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\dwidenoise-0.5.20261219-windows-x64.zip -DestinationPath .\n.\\dwidenoise-0.5.20261219-windows-x64\\dwidenoise.exe sub-01_dwi.nii.gz results"
+          "command": "Expand-Archive -Path .\\dwidenoise-0.5.20261219-windows-x64.zip -DestinationPath .\n.\\dwidenoise-0.5.20261219-windows-x64\\dwidenoise.exe sub-01_dwi.nii.gz results",
+          "scanner": {
+            "displayName": "DWIDenoise",
+            "descriptorSha256": "ea9aa7059fa89e0dc682e258816231e40cc198b75b084a58c335ce9eb4837d82"
+          }
         }
       ],
       "containers": [],
       "scanners": {
         "pride": {
           "packageId": "dwidenoise",
-          "label": "Dwidenoise",
+          "label": "DWIDenoise",
           "relationship": "direct",
-          "distribution": "bundle",
-          "download": {
-            "platform": "windows-x64",
-            "version": "v0.2.0",
-            "url": "https://github.com/neurodesk/pride/releases/download/v0.2.0/neurodesk-pride-dwidenoise-v0.2.0-windows-x64.zip",
-            "sha256": "ada3f45201b178b25a3d6fd85bee1ff5f0c3523df3496224528083bc7d52ac5e",
-            "bytes": 50274963,
-            "command": "Expand-Archive -Path .\\neurodesk-pride-dwidenoise-v0.2.0-windows-x64.zip -DestinationPath ."
-          }
+          "distribution": "adapter-and-cli"
         },
         "signaworks": {
           "packageId": "dwidenoise",
-          "label": "Dwidenoise",
+          "label": "DWIDenoise",
           "relationship": "direct",
-          "distribution": "bundle",
-          "download": {
-            "platform": "linux-x64",
-            "version": "v0.1.6",
-            "url": "https://github.com/neurodesk/gedataapps/releases/download/v0.1.6/neurodesk-gedataapps-dwidenoise-v0.1.6-linux-x64.tar.gz",
-            "sha256": "0a15beabb20df330e2b315b0f47638468dc9ca0c186ba8184b7a5e678d881e25",
-            "bytes": 49019508,
-            "command": "tar -xzf neurodesk-gedataapps-dwidenoise-v0.1.6-linux-x64.tar.gz\ncd neurodesk-gedataapps-dwidenoise-v0.1.6-linux-x64\nsudo ./install.sh"
-          }
+          "distribution": "adapter-and-cli"
         }
       }
     },
@@ -3830,7 +4176,11 @@
           "bytes": 119038383,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/sdc-v0.8.20261220/sdc-0.8.20261220-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf sdc-0.8.20261220-linux-x64.tar.gz\n./sdc-0.8.20261220-linux-x64/sdc sub-01_dir-AP_dwi.nii.gz results --t1w sub-01_T1w.nii.gz"
+          "command": "tar -xzf sdc-0.8.20261220-linux-x64.tar.gz\n./sdc-0.8.20261220-linux-x64/sdc sub-01_dir-AP_dwi.nii.gz results --t1w sub-01_T1w.nii.gz",
+          "scanner": {
+            "displayName": "SDC (PyHySCO)",
+            "descriptorSha256": "ffd9b489b8c07f790d5849220ba4471fedf3349956cbd4441549c0dca455a5ec"
+          }
         },
         {
           "kind": "cli",
@@ -3852,10 +4202,28 @@
           "bytes": 111226845,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/sdc-v0.8.20261220/sdc-0.8.20261220-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\sdc-0.8.20261220-windows-x64.zip -DestinationPath .\n.\\sdc-0.8.20261220-windows-x64\\sdc.exe sub-01_dir-AP_dwi.nii.gz results --t1w sub-01_T1w.nii.gz"
+          "command": "Expand-Archive -Path .\\sdc-0.8.20261220-windows-x64.zip -DestinationPath .\n.\\sdc-0.8.20261220-windows-x64\\sdc.exe sub-01_dir-AP_dwi.nii.gz results --t1w sub-01_T1w.nii.gz",
+          "scanner": {
+            "displayName": "SDC (PyHySCO)",
+            "descriptorSha256": "53cc9d9de835ffd2438308952d3ae2630a0cfec63173047eac998585cba156d7"
+          }
         }
       ],
-      "containers": []
+      "containers": [],
+      "scanners": {
+        "pride": {
+          "packageId": "sdc",
+          "label": "SDC (PyHySCO)",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "sdc",
+          "label": "SDC (PyHySCO)",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "dwicorrect": {
       "desktop": true,
@@ -3870,7 +4238,11 @@
           "sha256": "363b707b8fe31197db758ab40782fe8813ec4b60de1a332adde57bcda533537a",
           "bytes": 59603502,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dwicorrect-v0.3.20261222/dwicorrect-0.3.20261222-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf dwicorrect-0.3.20261222-linux-x64.tar.gz\n./dwicorrect-0.3.20261222-linux-x64/dwicorrect sub-01_dwi.nii.gz results --threads 4"
+          "command": "tar -xzf dwicorrect-0.3.20261222-linux-x64.tar.gz\n./dwicorrect-0.3.20261222-linux-x64/dwicorrect sub-01_dwi.nii.gz results --threads 4",
+          "scanner": {
+            "displayName": "DWI Correct",
+            "descriptorSha256": "0ce0211ff0cf29b7b85037e7103b8a5c829a2d5d5c55461a373cac4de696118f"
+          }
         },
         {
           "kind": "cli",
@@ -3890,10 +4262,28 @@
           "sha256": "c2d28b5c5cf18700985fecbe11940d6f61a6306773517d8a2c9a0a82beb7c9ea",
           "bytes": 50395727,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dwicorrect-v0.3.20261222/dwicorrect-0.3.20261222-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\dwicorrect-0.3.20261222-windows-x64.zip -DestinationPath .\n.\\dwicorrect-0.3.20261222-windows-x64\\dwicorrect.exe sub-01_dwi.nii.gz results --threads 4"
+          "command": "Expand-Archive -Path .\\dwicorrect-0.3.20261222-windows-x64.zip -DestinationPath .\n.\\dwicorrect-0.3.20261222-windows-x64\\dwicorrect.exe sub-01_dwi.nii.gz results --threads 4",
+          "scanner": {
+            "displayName": "DWI Correct",
+            "descriptorSha256": "2ce8363b80b0135b97bff36682ee2cd4530ab9c4ff44bcbb10d06e108b7abddc"
+          }
         }
       ],
-      "containers": []
+      "containers": [],
+      "scanners": {
+        "pride": {
+          "packageId": "dwicorrect",
+          "label": "DWI Correct",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "dwicorrect",
+          "label": "DWI Correct",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "pipeline-builder": {
       "desktop": true,
@@ -3916,7 +4306,11 @@
           "bytes": 143636157,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/bison-v0.3.20261219/bison-0.3.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf bison-0.3.20261219-linux-x64.tar.gz\n./bison-0.3.20261219-linux-x64/bison --t1 sub-01_T1w.nii.gz --flair sub-01_FLAIR.nii.gz --output results"
+          "command": "tar -xzf bison-0.3.20261219-linux-x64.tar.gz\n./bison-0.3.20261219-linux-x64/bison --t1 sub-01_T1w.nii.gz --flair sub-01_FLAIR.nii.gz --output results",
+          "scanner": {
+            "displayName": "BISON",
+            "descriptorSha256": "e2786d85a17599ff2efe2a3e9df532aa5be387bb645eaca2e3e1219f3198bf78"
+          }
         },
         {
           "kind": "cli",
@@ -3938,38 +4332,26 @@
           "bytes": 147030571,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/bison-v0.3.20261219/bison-0.3.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\bison-0.3.20261219-windows-x64.zip -DestinationPath .\n.\\bison-0.3.20261219-windows-x64\\bison.exe --t1 sub-01_T1w.nii.gz --flair sub-01_FLAIR.nii.gz --output results"
+          "command": "Expand-Archive -Path .\\bison-0.3.20261219-windows-x64.zip -DestinationPath .\n.\\bison-0.3.20261219-windows-x64\\bison.exe --t1 sub-01_T1w.nii.gz --flair sub-01_FLAIR.nii.gz --output results",
+          "scanner": {
+            "displayName": "BISON",
+            "descriptorSha256": "bd846d186fd804d3955918ab71682efc0d70987beca27c030f67c3dab8aa183f"
+          }
         }
       ],
       "containers": [],
       "scanners": {
         "pride": {
           "packageId": "bison",
-          "label": "BISON tissue segmentation",
+          "label": "BISON",
           "relationship": "direct",
-          "distribution": "bundle",
-          "download": {
-            "platform": "windows-x64",
-            "version": "v0.2.0",
-            "url": "https://github.com/neurodesk/pride/releases/download/v0.2.0/neurodesk-pride-bison-v0.2.0-windows-x64.zip",
-            "sha256": "5bce75d3ee3a540612b3d565f16ff0ea50519a1e31d3cc6ca8d39dd4cb7b1100",
-            "bytes": 160745977,
-            "command": "Expand-Archive -Path .\\neurodesk-pride-bison-v0.2.0-windows-x64.zip -DestinationPath ."
-          }
+          "distribution": "adapter-and-cli"
         },
         "signaworks": {
           "packageId": "bison",
-          "label": "BISON tissue segmentation",
+          "label": "BISON",
           "relationship": "direct",
-          "distribution": "bundle",
-          "download": {
-            "platform": "linux-x64",
-            "version": "v0.1.6",
-            "url": "https://github.com/neurodesk/gedataapps/releases/download/v0.1.6/neurodesk-gedataapps-bison-v0.1.6-linux-x64.tar.gz",
-            "sha256": "bb3fc87d80035e211305153fe35f1f7a8a33bd7140ef688aa25e7092faead951",
-            "bytes": 145437943,
-            "command": "tar -xzf neurodesk-gedataapps-bison-v0.1.6-linux-x64.tar.gz\ncd neurodesk-gedataapps-bison-v0.1.6-linux-x64\nsudo ./install.sh"
-          }
+          "distribution": "adapter-and-cli"
         }
       }
     },
@@ -3987,7 +4369,11 @@
           "bytes": 63403903,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/hmc-v0.7.20261219/hmc-0.7.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf hmc-0.7.20261219-linux-x64.tar.gz\n./hmc-0.7.20261219-linux-x64/hmc sub-01_dwi.nii.gz sub-01_dwi.bval sub-01_dwi.bvec results"
+          "command": "tar -xzf hmc-0.7.20261219-linux-x64.tar.gz\n./hmc-0.7.20261219-linux-x64/hmc sub-01_dwi.nii.gz sub-01_dwi.bval sub-01_dwi.bvec results",
+          "scanner": {
+            "displayName": "HMC",
+            "descriptorSha256": "1cdf252d81d485d4fa82b940da65e7afda10332f1d68527f43914c575b5ad705"
+          }
         },
         {
           "kind": "cli",
@@ -4009,10 +4395,28 @@
           "bytes": 54318681,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/hmc-v0.7.20261219/hmc-0.7.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\hmc-0.7.20261219-windows-x64.zip -DestinationPath .\n.\\hmc-0.7.20261219-windows-x64\\hmc.exe sub-01_dwi.nii.gz sub-01_dwi.bval sub-01_dwi.bvec results"
+          "command": "Expand-Archive -Path .\\hmc-0.7.20261219-windows-x64.zip -DestinationPath .\n.\\hmc-0.7.20261219-windows-x64\\hmc.exe sub-01_dwi.nii.gz sub-01_dwi.bval sub-01_dwi.bvec results",
+          "scanner": {
+            "displayName": "HMC",
+            "descriptorSha256": "6f35d302e870a45f356fceba00b16c96a1ab72514c807cb67705b52b7f87df35"
+          }
         }
       ],
-      "containers": []
+      "containers": [],
+      "scanners": {
+        "pride": {
+          "packageId": "hmc",
+          "label": "HMC",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "hmc",
+          "label": "HMC",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "ants-denoise": {
       "desktop": true,
@@ -4027,7 +4431,11 @@
           "sha256": "fc202617e0ea3165429d45290a1ded3ebbf4eeee4c94783825724edd4122dd38",
           "bytes": 45737872,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/ants-denoise-v0.4.20261220/ants-denoise-0.4.20261220-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf ants-denoise-0.4.20261220-linux-x64.tar.gz\n./ants-denoise-0.4.20261220-linux-x64/ants-denoise scan.nii.gz results"
+          "command": "tar -xzf ants-denoise-0.4.20261220-linux-x64.tar.gz\n./ants-denoise-0.4.20261220-linux-x64/ants-denoise scan.nii.gz results",
+          "scanner": {
+            "displayName": "ANTs DenoiseImage",
+            "descriptorSha256": "33599e2a8c69f8a1a74ec5fa7bd70ec69541affc7fbdfdc70c1082ed6769ee4b"
+          }
         },
         {
           "kind": "cli",
@@ -4047,7 +4455,11 @@
           "sha256": "99643d53a895792d4ec2d3867e979cd5bb4bca12696a64be7e6f4d96426be704",
           "bytes": 35398955,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/ants-denoise-v0.4.20261220/ants-denoise-0.4.20261220-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\ants-denoise-0.4.20261220-windows-x64.zip -DestinationPath .\n.\\ants-denoise-0.4.20261220-windows-x64\\ants-denoise.exe scan.nii.gz results"
+          "command": "Expand-Archive -Path .\\ants-denoise-0.4.20261220-windows-x64.zip -DestinationPath .\n.\\ants-denoise-0.4.20261220-windows-x64\\ants-denoise.exe scan.nii.gz results",
+          "scanner": {
+            "displayName": "ANTs DenoiseImage",
+            "descriptorSha256": "af3b9631c08ec3da2bdb31728416efe2c4701678a113b5aee34691e0777c06bb"
+          }
         }
       ],
       "containers": [
@@ -4059,7 +4471,21 @@
           "apptainerUrl": "https://neurocontainers.neurodesk.workers.dev/ants_2.6.5_20261012.simg",
           "apptainerName": "ants_2.6.5_20261012"
         }
-      ]
+      ],
+      "scanners": {
+        "pride": {
+          "packageId": "ants-denoise",
+          "label": "ANTs DenoiseImage",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "ants-denoise",
+          "label": "ANTs DenoiseImage",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "brainqcnet": {
       "desktop": true,
@@ -4075,7 +4501,11 @@
           "bytes": 284498426,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainqcnet-v0.1.20261124/brainqcnet-0.1.20261124-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf brainqcnet-0.1.20261124-linux-x64.tar.gz\n./brainqcnet-0.1.20261124-linux-x64/brainqcnet t1w.nii.gz results --method percentage --areas 3"
+          "command": "tar -xzf brainqcnet-0.1.20261124-linux-x64.tar.gz\n./brainqcnet-0.1.20261124-linux-x64/brainqcnet t1w.nii.gz results --method percentage --areas 3",
+          "scanner": {
+            "displayName": "BrainQCNet",
+            "descriptorSha256": "2c8ac719fe0e6b512f0afa3d4723ec28fb5bc58d37df95821634466b41e180af"
+          }
         },
         {
           "kind": "cli",
@@ -4097,7 +4527,11 @@
           "bytes": 286862909,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainqcnet-v0.1.20261124/brainqcnet-0.1.20261124-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\brainqcnet-0.1.20261124-windows-x64.zip -DestinationPath .\n.\\brainqcnet-0.1.20261124-windows-x64\\brainqcnet.exe t1w.nii.gz results --method percentage --areas 3"
+          "command": "Expand-Archive -Path .\\brainqcnet-0.1.20261124-windows-x64.zip -DestinationPath .\n.\\brainqcnet-0.1.20261124-windows-x64\\brainqcnet.exe t1w.nii.gz results --method percentage --areas 3",
+          "scanner": {
+            "displayName": "BrainQCNet",
+            "descriptorSha256": "2bf2995a131d282f1b0ce5556e9ee09ed8a0c248ea1ad6b9d67a3f94ce16a71c"
+          }
         }
       ],
       "containers": [
@@ -4107,7 +4541,21 @@
           "url": "https://hub.docker.com/r/garciaml/brainqcnetcpu",
           "dockerImage": "garciaml/brainqcnetcpu:1.0.1"
         }
-      ]
+      ],
+      "scanners": {
+        "pride": {
+          "packageId": "brainqcnet",
+          "label": "BrainQCNet",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "brainqcnet",
+          "label": "BrainQCNet",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "reproin": {
       "desktop": true,
@@ -4225,7 +4673,11 @@
           "bytes": 58927564,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainchop-v0.2.20261219/brainchop-0.2.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf brainchop-0.2.20261219-linux-x64.tar.gz\n./brainchop-0.2.20261219-linux-x64/brainchop t1.nii.gz results"
+          "command": "tar -xzf brainchop-0.2.20261219-linux-x64.tar.gz\n./brainchop-0.2.20261219-linux-x64/brainchop t1.nii.gz results",
+          "scanner": {
+            "displayName": "Brainchop",
+            "descriptorSha256": "230071b261484c8d5acfc87c89c4fa3976a2aa45d71ce55dc19aff8c0d7df4ca"
+          }
         },
         {
           "kind": "cli",
@@ -4247,7 +4699,11 @@
           "bytes": 49784835,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainchop-v0.2.20261219/brainchop-0.2.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\brainchop-0.2.20261219-windows-x64.zip -DestinationPath .\n.\\brainchop-0.2.20261219-windows-x64\\brainchop.exe t1.nii.gz results"
+          "command": "Expand-Archive -Path .\\brainchop-0.2.20261219-windows-x64.zip -DestinationPath .\n.\\brainchop-0.2.20261219-windows-x64\\brainchop.exe t1.nii.gz results",
+          "scanner": {
+            "displayName": "Brainchop",
+            "descriptorSha256": "3821d8a8031ab7b0e16eb824d60902b60dfe6205000289a7fcaf6fdb9873507e"
+          }
         }
       ],
       "containers": [],
@@ -4256,29 +4712,13 @@
           "packageId": "brainchop",
           "label": "Brainchop",
           "relationship": "direct",
-          "distribution": "bundle",
-          "download": {
-            "platform": "windows-x64",
-            "version": "v0.2.0",
-            "url": "https://github.com/neurodesk/pride/releases/download/v0.2.0/neurodesk-pride-brainchop-v0.2.0-windows-x64.zip",
-            "sha256": "961e1ab61f66fe92941597d4ff4484685fa070f3c0fe70473ed3daa1299132f3",
-            "bytes": 61541663,
-            "command": "Expand-Archive -Path .\\neurodesk-pride-brainchop-v0.2.0-windows-x64.zip -DestinationPath ."
-          }
+          "distribution": "adapter-and-cli"
         },
         "signaworks": {
           "packageId": "brainchop",
           "label": "Brainchop",
           "relationship": "direct",
-          "distribution": "bundle",
-          "download": {
-            "platform": "linux-x64",
-            "version": "v0.1.6",
-            "url": "https://github.com/neurodesk/gedataapps/releases/download/v0.1.6/neurodesk-gedataapps-brainchop-v0.1.6-linux-x64.tar.gz",
-            "sha256": "20d9c5d0faefdd1ae2a5fe0c6f2051cffe30c51270f97b7e5d874ddbecae9233",
-            "bytes": 60260910,
-            "command": "tar -xzf neurodesk-gedataapps-brainchop-v0.1.6-linux-x64.tar.gz\ncd neurodesk-gedataapps-brainchop-v0.1.6-linux-x64\nsudo ./install.sh"
-          }
+          "distribution": "adapter-and-cli"
         }
       }
     },
@@ -4413,7 +4853,11 @@
           "bytes": 404304917,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/gliomoda-v0.2.20261219/gliomoda-0.2.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf gliomoda-0.2.20261219-linux-x64.tar.gz\n./gliomoda-0.2.20261219-linux-x64/gliomoda t1c.nii.gz results --t2f flair.nii.gz --no-mirror --offline"
+          "command": "tar -xzf gliomoda-0.2.20261219-linux-x64.tar.gz\n./gliomoda-0.2.20261219-linux-x64/gliomoda t1c.nii.gz results --t2f flair.nii.gz --no-mirror --offline",
+          "scanner": {
+            "displayName": "GlioMODA Glioma",
+            "descriptorSha256": "225cd49c3a2f9500ba8f0dba3a5a704a5a9c11b21aa5b1380291bdfb30cbd3e4"
+          }
         },
         {
           "kind": "cli",
@@ -4435,7 +4879,11 @@
           "bytes": 405540600,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/gliomoda-v0.2.20261219/gliomoda-0.2.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\gliomoda-0.2.20261219-windows-x64.zip -DestinationPath .\n.\\gliomoda-0.2.20261219-windows-x64\\gliomoda.exe t1c.nii.gz results --t2f flair.nii.gz --no-mirror --offline"
+          "command": "Expand-Archive -Path .\\gliomoda-0.2.20261219-windows-x64.zip -DestinationPath .\n.\\gliomoda-0.2.20261219-windows-x64\\gliomoda.exe t1c.nii.gz results --t2f flair.nii.gz --no-mirror --offline",
+          "scanner": {
+            "displayName": "GlioMODA Glioma",
+            "descriptorSha256": "c26f936b2f1be10064f57bf6f94c18d5f5448efb8ac09ae3f248f313554cebfc"
+          }
         }
       ],
       "containers": [
@@ -4447,7 +4895,21 @@
           "apptainerUrl": "https://neurocontainers.neurodesk.workers.dev/gliomoda_0.0.4_20261024.simg",
           "apptainerName": "gliomoda_0.0.4_20261024"
         }
-      ]
+      ],
+      "scanners": {
+        "pride": {
+          "packageId": "gliomoda",
+          "label": "GlioMODA Glioma",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "gliomoda",
+          "label": "GlioMODA Glioma",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "neuromorph": {
       "desktop": true,
@@ -4798,7 +5260,11 @@
           "bytes": 163859130,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/tumour-report-v0.2.20261220/tumour-report-0.2.20261220-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf tumour-report-0.2.20261220-linux-x64.tar.gz\n./tumour-report-0.2.20261220-linux-x64/tumour-report t1c.nii.gz results"
+          "command": "tar -xzf tumour-report-0.2.20261220-linux-x64.tar.gz\n./tumour-report-0.2.20261220-linux-x64/tumour-report t1c.nii.gz results",
+          "scanner": {
+            "displayName": "TumourReport",
+            "descriptorSha256": "83b99577649b096fe8512a0b0099a11dad67b3a374cce41411bff7143f2dcc39"
+          }
         },
         {
           "kind": "cli",
@@ -4820,38 +5286,26 @@
           "bytes": 166367742,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/tumour-report-v0.2.20261220/tumour-report-0.2.20261220-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\tumour-report-0.2.20261220-windows-x64.zip -DestinationPath .\n.\\tumour-report-0.2.20261220-windows-x64\\tumour-report.exe t1c.nii.gz results"
+          "command": "Expand-Archive -Path .\\tumour-report-0.2.20261220-windows-x64.zip -DestinationPath .\n.\\tumour-report-0.2.20261220-windows-x64\\tumour-report.exe t1c.nii.gz results",
+          "scanner": {
+            "displayName": "TumourReport",
+            "descriptorSha256": "cceadcaf085727d21a31de1d0da121babb459817ef263d69b904e0ba8e5f3686"
+          }
         }
       ],
       "containers": [],
       "scanners": {
         "pride": {
           "packageId": "tumour-report",
-          "label": "Brain Tumour Report",
+          "label": "TumourReport",
           "relationship": "direct",
-          "distribution": "bundle",
-          "download": {
-            "platform": "windows-x64",
-            "version": "v0.2.0",
-            "url": "https://github.com/neurodesk/pride/releases/download/v0.2.0/neurodesk-pride-tumour-report-v0.2.0-windows-x64.zip",
-            "sha256": "4fc12af91bee49bf77a6567794d28197e9779a77d00d9c36745ab3d3af0f7323",
-            "bytes": 179688192,
-            "command": "Expand-Archive -Path .\\neurodesk-pride-tumour-report-v0.2.0-windows-x64.zip -DestinationPath ."
-          }
+          "distribution": "adapter-and-cli"
         },
         "signaworks": {
           "packageId": "tumour-report",
-          "label": "Brain Tumour Report",
+          "label": "TumourReport",
           "relationship": "direct",
-          "distribution": "bundle",
-          "download": {
-            "platform": "linux-x64",
-            "version": "v0.1.6",
-            "url": "https://github.com/neurodesk/gedataapps/releases/download/v0.1.6/neurodesk-gedataapps-tumour-report-v0.1.6-linux-x64.tar.gz",
-            "sha256": "52b8e381698a90787dffd25cd765bfb3aa386ccccdca681529087173731e9943",
-            "bytes": 165309688,
-            "command": "tar -xzf neurodesk-gedataapps-tumour-report-v0.1.6-linux-x64.tar.gz\ncd neurodesk-gedataapps-tumour-report-v0.1.6-linux-x64\nsudo ./install.sh"
-          }
+          "distribution": "adapter-and-cli"
         }
       }
     },
@@ -4876,7 +5330,11 @@
           "bytes": 648709250,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/totalsegmentator-v0.2.20261219/totalsegmentator-0.2.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf totalsegmentator-0.2.20261219-linux-x64.tar.gz\n./totalsegmentator-0.2.20261219-linux-x64/totalsegmentator scan.nii.gz out"
+          "command": "tar -xzf totalsegmentator-0.2.20261219-linux-x64.tar.gz\n./totalsegmentator-0.2.20261219-linux-x64/totalsegmentator scan.nii.gz out",
+          "scanner": {
+            "displayName": "TotalSegmentator",
+            "descriptorSha256": "cb5afc397210ffc2557ac0936b90c919b30f1fbe8ed3b63e074361b872bcd19a"
+          }
         },
         {
           "kind": "cli",
@@ -4898,7 +5356,11 @@
           "bytes": 651084283,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/totalsegmentator-v0.2.20261219/totalsegmentator-0.2.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\totalsegmentator-0.2.20261219-windows-x64.zip -DestinationPath .\n.\\totalsegmentator-0.2.20261219-windows-x64\\totalsegmentator.exe scan.nii.gz out"
+          "command": "Expand-Archive -Path .\\totalsegmentator-0.2.20261219-windows-x64.zip -DestinationPath .\n.\\totalsegmentator-0.2.20261219-windows-x64\\totalsegmentator.exe scan.nii.gz out",
+          "scanner": {
+            "displayName": "TotalSegmentator",
+            "descriptorSha256": "d670e83a8892206f60fecb42824d30d2705e985c125c59f97c43407cb6720c65"
+          }
         }
       ],
       "containers": [
@@ -4916,29 +5378,13 @@
           "packageId": "totalsegmentator",
           "label": "TotalSegmentator",
           "relationship": "direct",
-          "distribution": "bundle",
-          "download": {
-            "platform": "windows-x64",
-            "version": "v0.2.0",
-            "url": "https://github.com/neurodesk/pride/releases/download/v0.2.0/neurodesk-pride-totalsegmentator-v0.2.0-windows-x64.zip",
-            "sha256": "b726d8e6568ea440a0fc97edcf610605dd7967eb843aa179588e48d13534df2a",
-            "bytes": 663704074,
-            "command": "Expand-Archive -Path .\\neurodesk-pride-totalsegmentator-v0.2.0-windows-x64.zip -DestinationPath ."
-          }
+          "distribution": "adapter-and-cli"
         },
         "signaworks": {
           "packageId": "totalsegmentator",
           "label": "TotalSegmentator",
           "relationship": "direct",
-          "distribution": "bundle",
-          "download": {
-            "platform": "linux-x64",
-            "version": "v0.1.6",
-            "url": "https://github.com/neurodesk/gedataapps/releases/download/v0.1.6/neurodesk-gedataapps-totalsegmentator-v0.1.6-linux-x64.tar.gz",
-            "sha256": "87cbbde33129f63c8fba31d4ffaed5e07b7c925cd94f4eaaae1e89e9fbde0cd2",
-            "bytes": 650077802,
-            "command": "tar -xzf neurodesk-gedataapps-totalsegmentator-v0.1.6-linux-x64.tar.gz\ncd neurodesk-gedataapps-totalsegmentator-v0.1.6-linux-x64\nsudo ./install.sh"
-          }
+          "distribution": "adapter-and-cli"
         }
       }
     },
@@ -5004,7 +5450,11 @@
           "bytes": 48195200,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainchomp-v0.3.20261219/brainchomp-0.3.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf brainchomp-0.3.20261219-linux-x64.tar.gz\n./brainchomp-0.3.20261219-linux-x64/brainchomp rodent.nii.gz results"
+          "command": "tar -xzf brainchomp-0.3.20261219-linux-x64.tar.gz\n./brainchomp-0.3.20261219-linux-x64/brainchomp rodent.nii.gz results",
+          "scanner": {
+            "displayName": "Brainchomp",
+            "descriptorSha256": "0fba232a72534c3e1432bb71dedf9b2530bcf3455f81a35737ea8f92d5560f85"
+          }
         },
         {
           "kind": "cli",
@@ -5026,10 +5476,28 @@
           "bytes": 38982499,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainchomp-v0.3.20261219/brainchomp-0.3.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\brainchomp-0.3.20261219-windows-x64.zip -DestinationPath .\n.\\brainchomp-0.3.20261219-windows-x64\\brainchomp.exe rodent.nii.gz results"
+          "command": "Expand-Archive -Path .\\brainchomp-0.3.20261219-windows-x64.zip -DestinationPath .\n.\\brainchomp-0.3.20261219-windows-x64\\brainchomp.exe rodent.nii.gz results",
+          "scanner": {
+            "displayName": "Brainchomp",
+            "descriptorSha256": "054297b9303c9783bf3c685391dca2714ab4c3e4abd23f75c1813941b81b1207"
+          }
         }
       ],
-      "containers": []
+      "containers": [],
+      "scanners": {
+        "pride": {
+          "packageId": "brainchomp",
+          "label": "Brainchomp",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "brainchomp",
+          "label": "Brainchomp",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "dermoscope": {
       "desktop": true,
@@ -5238,7 +5706,11 @@
           "bytes": 47823889,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/vesselcharter-v0.2.20261220/vesselcharter-0.2.20261220-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf vesselcharter-0.2.20261220-linux-x64.tar.gz\n./vesselcharter-0.2.20261220-linux-x64/vesselcharter vessels.nii.gz results"
+          "command": "tar -xzf vesselcharter-0.2.20261220-linux-x64.tar.gz\n./vesselcharter-0.2.20261220-linux-x64/vesselcharter vessels.nii.gz results",
+          "scanner": {
+            "displayName": "VesselCharter",
+            "descriptorSha256": "dee5fcc86455da17276dd64a2ff4ca247d1eca9f43c3a370658660f20963e64f"
+          }
         },
         {
           "kind": "cli",
@@ -5260,10 +5732,28 @@
           "bytes": 38624898,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/vesselcharter-v0.2.20261220/vesselcharter-0.2.20261220-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\vesselcharter-0.2.20261220-windows-x64.zip -DestinationPath .\n.\\vesselcharter-0.2.20261220-windows-x64\\vesselcharter.exe vessels.nii.gz results"
+          "command": "Expand-Archive -Path .\\vesselcharter-0.2.20261220-windows-x64.zip -DestinationPath .\n.\\vesselcharter-0.2.20261220-windows-x64\\vesselcharter.exe vessels.nii.gz results",
+          "scanner": {
+            "displayName": "VesselCharter",
+            "descriptorSha256": "3a70ac636a12dccacabb3d88761f45a6d352b9e653b362ebfa6951c2d6434551"
+          }
         }
       ],
-      "containers": []
+      "containers": [],
+      "scanners": {
+        "pride": {
+          "packageId": "vesselcharter",
+          "label": "VesselCharter",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "vesselcharter",
+          "label": "VesselCharter",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "laynii": {
       "desktop": true,
@@ -5278,7 +5768,11 @@
           "sha256": "65821e6f0f55a9e023b81d4a5cfb803be02548b746fbe5467983a8c94103bc1e",
           "bytes": 43411761,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/laynii-v0.1.20261126/laynii-0.1.20261126-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf laynii-0.1.20261126-linux-x64.tar.gz\n./laynii-0.1.20261126-linux-x64/laynii rim.nii.gz results --nr-layers 3 --equivol --thickness"
+          "command": "tar -xzf laynii-0.1.20261126-linux-x64.tar.gz\n./laynii-0.1.20261126-linux-x64/laynii rim.nii.gz results --nr-layers 3 --equivol --thickness",
+          "scanner": {
+            "displayName": "LayNii",
+            "descriptorSha256": "dde311373047106d7d69b0bdcfa7b13b664200cbb0b92aa37d4907b461ca9aea"
+          }
         },
         {
           "kind": "cli",
@@ -5298,7 +5792,11 @@
           "sha256": "34fdefe6181fbe1ba8688c3384898d4d41df30e4152d9d8598e2e78facb182f4",
           "bytes": 33067471,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/laynii-v0.1.20261126/laynii-0.1.20261126-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\laynii-0.1.20261126-windows-x64.zip -DestinationPath .\n.\\laynii-0.1.20261126-windows-x64\\laynii.exe rim.nii.gz results --nr-layers 3 --equivol --thickness"
+          "command": "Expand-Archive -Path .\\laynii-0.1.20261126-windows-x64.zip -DestinationPath .\n.\\laynii-0.1.20261126-windows-x64\\laynii.exe rim.nii.gz results --nr-layers 3 --equivol --thickness",
+          "scanner": {
+            "displayName": "LayNii",
+            "descriptorSha256": "2a725764e8d4e63f259a49a6363c6830361cb08b4c8fca43828fc8aba919ff87"
+          }
         }
       ],
       "containers": [
@@ -5310,7 +5808,21 @@
           "apptainerUrl": "https://neurocontainers.neurodesk.workers.dev/laynii_2.10.0_20261012.simg",
           "apptainerName": "laynii_2.10.0_20261012"
         }
-      ]
+      ],
+      "scanners": {
+        "pride": {
+          "packageId": "laynii",
+          "label": "LayNii",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "laynii",
+          "label": "LayNii",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "aurora": {
       "desktop": true,
@@ -5326,7 +5838,11 @@
           "bytes": 75935371,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/aurora-v0.1.20261126/aurora-0.1.20261126-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf aurora-0.1.20261126-linux-x64.tar.gz\n./aurora-0.1.20261126-linux-x64/aurora t1c.nii.gz results --offline"
+          "command": "tar -xzf aurora-0.1.20261126-linux-x64.tar.gz\n./aurora-0.1.20261126-linux-x64/aurora t1c.nii.gz results --offline",
+          "scanner": {
+            "displayName": "AURORA Metastases",
+            "descriptorSha256": "af47644c96fa60ddd344d1c52d9bc04ca1f12331b436d26951860ac7ce437a9d"
+          }
         },
         {
           "kind": "cli",
@@ -5348,7 +5864,11 @@
           "bytes": 78255283,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/aurora-v0.1.20261126/aurora-0.1.20261126-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\aurora-0.1.20261126-windows-x64.zip -DestinationPath .\n.\\aurora-0.1.20261126-windows-x64\\aurora.exe t1c.nii.gz results --offline"
+          "command": "Expand-Archive -Path .\\aurora-0.1.20261126-windows-x64.zip -DestinationPath .\n.\\aurora-0.1.20261126-windows-x64\\aurora.exe t1c.nii.gz results --offline",
+          "scanner": {
+            "displayName": "AURORA Metastases",
+            "descriptorSha256": "2f18080c89734fb5c66eff0fb7bc4757d1c93f1d5e216d33405c0e10b8aa01af"
+          }
         }
       ],
       "containers": [
@@ -5360,7 +5880,21 @@
           "apptainerUrl": "https://neurocontainers.neurodesk.workers.dev/brainles-aurora_0.2.7_20261024.simg",
           "apptainerName": "brainles-aurora_0.2.7_20261024"
         }
-      ]
+      ],
+      "scanners": {
+        "pride": {
+          "packageId": "aurora",
+          "label": "AURORA Metastases",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "aurora",
+          "label": "AURORA Metastases",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "openads": {
       "desktop": true,
@@ -5376,7 +5910,11 @@
           "bytes": 166374879,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/openads-v0.1.20261217/openads-0.1.20261217-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf openads-0.1.20261217-linux-x64.tar.gz\n./openads-0.1.20261217-linux-x64/openads dwi.nii.gz results --b0 b0.nii.gz --offline"
+          "command": "tar -xzf openads-0.1.20261217-linux-x64.tar.gz\n./openads-0.1.20261217-linux-x64/openads dwi.nii.gz results --b0 b0.nii.gz --offline",
+          "scanner": {
+            "displayName": "OpenADS Stroke",
+            "descriptorSha256": "edf03b92e957f3fbeeedc861bcfb6f9cb4b6ca19c7bf837b8a90758200e2c0fc"
+          }
         },
         {
           "kind": "cli",
@@ -5398,10 +5936,28 @@
           "bytes": 167784623,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/openads-v0.1.20261217/openads-0.1.20261217-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\openads-0.1.20261217-windows-x64.zip -DestinationPath .\n.\\openads-0.1.20261217-windows-x64\\openads.exe dwi.nii.gz results --b0 b0.nii.gz --offline"
+          "command": "Expand-Archive -Path .\\openads-0.1.20261217-windows-x64.zip -DestinationPath .\n.\\openads-0.1.20261217-windows-x64\\openads.exe dwi.nii.gz results --b0 b0.nii.gz --offline",
+          "scanner": {
+            "displayName": "OpenADS Stroke",
+            "descriptorSha256": "93836904dd8145e04b840dc24b65e017cc3102c438195cc745a3ec6728f7c56a"
+          }
         }
       ],
-      "containers": []
+      "containers": [],
+      "scanners": {
+        "pride": {
+          "packageId": "openads",
+          "label": "OpenADS Stroke",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "openads",
+          "label": "OpenADS Stroke",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "instanseg": {
       "desktop": true,
@@ -5531,7 +6087,11 @@
           "bytes": 196803063,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/aria-report-v0.2.20261219/aria-report-0.2.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf aria-report-0.2.20261219-linux-x64.tar.gz\n./aria-report-0.2.20261219-linux-x64/aria-report results --hemo t2star.nii.gz --flair flair.nii.gz"
+          "command": "tar -xzf aria-report-0.2.20261219-linux-x64.tar.gz\n./aria-report-0.2.20261219-linux-x64/aria-report results --hemo t2star.nii.gz --flair flair.nii.gz",
+          "scanner": {
+            "displayName": "ARIA Report",
+            "descriptorSha256": "ae2d73bdccd42f71c0ad6b9074aadf7ae99c3c6881c02938b93eafe7fcbbffab"
+          }
         },
         {
           "kind": "cli",
@@ -5553,10 +6113,28 @@
           "bytes": 199725667,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/aria-report-v0.2.20261219/aria-report-0.2.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\aria-report-0.2.20261219-windows-x64.zip -DestinationPath .\n.\\aria-report-0.2.20261219-windows-x64\\aria-report.exe results --hemo t2star.nii.gz --flair flair.nii.gz"
+          "command": "Expand-Archive -Path .\\aria-report-0.2.20261219-windows-x64.zip -DestinationPath .\n.\\aria-report-0.2.20261219-windows-x64\\aria-report.exe results --hemo t2star.nii.gz --flair flair.nii.gz",
+          "scanner": {
+            "displayName": "ARIA Report",
+            "descriptorSha256": "0432f0a19ab8eee097bb6d323cf8260fc7c8a0badc8b3099f3b6d0214617d975"
+          }
         }
       ],
-      "containers": []
+      "containers": [],
+      "scanners": {
+        "pride": {
+          "packageId": "aria-report",
+          "label": "ARIA Report",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "aria-report",
+          "label": "ARIA Report",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "hippunfold": {
       "desktop": true,
@@ -5572,7 +6150,11 @@
           "bytes": 338647757,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/hippunfold-v0.2.20261219/hippunfold-0.2.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf hippunfold-0.2.20261219-linux-x64.tar.gz\n./hippunfold-0.2.20261219-linux-x64/hippunfold sub-01_T1w.nii.gz results --model t1w"
+          "command": "tar -xzf hippunfold-0.2.20261219-linux-x64.tar.gz\n./hippunfold-0.2.20261219-linux-x64/hippunfold sub-01_T1w.nii.gz results --model t1w",
+          "scanner": {
+            "displayName": "HippUnfold",
+            "descriptorSha256": "35f9c3572a0bf1ddd99089850c0ed062da93f612210d339426bbfb9cc24c63c2"
+          }
         },
         {
           "kind": "cli",
@@ -5594,10 +6176,28 @@
           "bytes": 342032613,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/hippunfold-v0.2.20261219/hippunfold-0.2.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\hippunfold-0.2.20261219-windows-x64.zip -DestinationPath .\n.\\hippunfold-0.2.20261219-windows-x64\\hippunfold.exe sub-01_T1w.nii.gz results --model t1w"
+          "command": "Expand-Archive -Path .\\hippunfold-0.2.20261219-windows-x64.zip -DestinationPath .\n.\\hippunfold-0.2.20261219-windows-x64\\hippunfold.exe sub-01_T1w.nii.gz results --model t1w",
+          "scanner": {
+            "displayName": "HippUnfold",
+            "descriptorSha256": "61db6d24ada49d9361e029ef713066aac92bd3c713cdd91a62c9a2809a2623d4"
+          }
         }
       ],
-      "containers": []
+      "containers": [],
+      "scanners": {
+        "pride": {
+          "packageId": "hippunfold",
+          "label": "HippUnfold",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "hippunfold",
+          "label": "HippUnfold",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "phantomkit": {
       "desktop": true,
@@ -5620,7 +6220,11 @@
           "bytes": 47827167,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/limbstack-v0.2.20261222/limbstack-0.2.20261222-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": false,
-          "command": "tar -xzf limbstack-0.2.20261222-linux-x64.tar.gz\n./limbstack-0.2.20261222-linux-x64/limbstack slab1.nii.gz results --slab2 slab2.nii.gz"
+          "command": "tar -xzf limbstack-0.2.20261222-linux-x64.tar.gz\n./limbstack-0.2.20261222-linux-x64/limbstack slab1.nii.gz results --slab2 slab2.nii.gz",
+          "scanner": {
+            "displayName": "LimbStack MRI",
+            "descriptorSha256": "5dc7839e6c355bdec66cc04c665d29909dd7c63c63b781f0697e4c6d98434772"
+          }
         },
         {
           "kind": "cli",
@@ -5642,10 +6246,28 @@
           "bytes": 38625120,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/limbstack-v0.2.20261222/limbstack-0.2.20261222-windows-x64.zip.validation.txt",
           "modelsIncluded": false,
-          "command": "Expand-Archive -Path .\\limbstack-0.2.20261222-windows-x64.zip -DestinationPath .\n.\\limbstack-0.2.20261222-windows-x64\\limbstack.exe slab1.nii.gz results --slab2 slab2.nii.gz"
+          "command": "Expand-Archive -Path .\\limbstack-0.2.20261222-windows-x64.zip -DestinationPath .\n.\\limbstack-0.2.20261222-windows-x64\\limbstack.exe slab1.nii.gz results --slab2 slab2.nii.gz",
+          "scanner": {
+            "displayName": "LimbStack MRI",
+            "descriptorSha256": "f2862081f45acd13c0a9757703f708f7f4b6899d23fec5bae61eb777db578dbd"
+          }
         }
       ],
-      "containers": []
+      "containers": [],
+      "scanners": {
+        "pride": {
+          "packageId": "limbstack",
+          "label": "LimbStack MRI",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "limbstack",
+          "label": "LimbStack MRI",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "tractstudio": {
       "desktop": true,
@@ -6152,7 +6774,11 @@
           "bytes": 202147030,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/lst-ai-v0.3.20261219/lst-ai-0.3.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf lst-ai-0.3.20261219-linux-x64.tar.gz\n./lst-ai-0.3.20261219-linux-x64/lst-ai --t1 T1w.nii.gz --flair FLAIR.nii.gz --output results"
+          "command": "tar -xzf lst-ai-0.3.20261219-linux-x64.tar.gz\n./lst-ai-0.3.20261219-linux-x64/lst-ai --t1 T1w.nii.gz --flair FLAIR.nii.gz --output results",
+          "scanner": {
+            "displayName": "LST-AI",
+            "descriptorSha256": "0544ac0478e1f76129eff9b18c5cc248e4026775b94f1048e0a1ba0a24872e74"
+          }
         },
         {
           "kind": "cli",
@@ -6174,10 +6800,28 @@
           "bytes": 208815225,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/lst-ai-v0.3.20261219/lst-ai-0.3.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\lst-ai-0.3.20261219-windows-x64.zip -DestinationPath .\n.\\lst-ai-0.3.20261219-windows-x64\\lst-ai.exe --t1 T1w.nii.gz --flair FLAIR.nii.gz --output results"
+          "command": "Expand-Archive -Path .\\lst-ai-0.3.20261219-windows-x64.zip -DestinationPath .\n.\\lst-ai-0.3.20261219-windows-x64\\lst-ai.exe --t1 T1w.nii.gz --flair FLAIR.nii.gz --output results",
+          "scanner": {
+            "displayName": "LST-AI",
+            "descriptorSha256": "61ee73ebe58b6568b2ef43212df09087419a4279783cdc2964c60b87b25ce871"
+          }
         }
       ],
-      "containers": []
+      "containers": [],
+      "scanners": {
+        "pride": {
+          "packageId": "lst-ai",
+          "label": "LST-AI",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "lst-ai",
+          "label": "LST-AI",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "read-mapper": {
       "desktop": true,
@@ -6432,7 +7076,11 @@
           "sha256": "d4210cb53942cc792ca4b6647d56e8868bd4bd57ae3b5b3bfbc9641cd7c03914",
           "bytes": 43283955,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/asl-perfusion-v0.1.20261213/asl-perfusion-0.1.20261213-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf asl-perfusion-0.1.20261213-linux-x64.tar.gz\n./asl-perfusion-0.1.20261213-linux-x64/asl-perfusion control.nii.gz label.nii.gz m0.nii.gz results --delay 1800 --duration 1800"
+          "command": "tar -xzf asl-perfusion-0.1.20261213-linux-x64.tar.gz\n./asl-perfusion-0.1.20261213-linux-x64/asl-perfusion control.nii.gz label.nii.gz m0.nii.gz results --delay 1800 --duration 1800",
+          "scanner": {
+            "displayName": "ASL Perfusion",
+            "descriptorSha256": "5172c7961461379fc246c7906a3cda2ad597674ed17841f9bea0cc973fd0bb88"
+          }
         },
         {
           "kind": "cli",
@@ -6452,10 +7100,28 @@
           "sha256": "1e4c82039ba4763968be74961221833bf465e19608f41dd9ea999a30f496dc36",
           "bytes": 32937439,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/asl-perfusion-v0.1.20261213/asl-perfusion-0.1.20261213-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\asl-perfusion-0.1.20261213-windows-x64.zip -DestinationPath .\n.\\asl-perfusion-0.1.20261213-windows-x64\\asl-perfusion.exe control.nii.gz label.nii.gz m0.nii.gz results --delay 1800 --duration 1800"
+          "command": "Expand-Archive -Path .\\asl-perfusion-0.1.20261213-windows-x64.zip -DestinationPath .\n.\\asl-perfusion-0.1.20261213-windows-x64\\asl-perfusion.exe control.nii.gz label.nii.gz m0.nii.gz results --delay 1800 --duration 1800",
+          "scanner": {
+            "displayName": "ASL Perfusion",
+            "descriptorSha256": "41be1957c14c3ecdcdb0da81b6c41d4cbab0600588c5646a7928070b6736db40"
+          }
         }
       ],
-      "containers": []
+      "containers": [],
+      "scanners": {
+        "pride": {
+          "packageId": "asl-perfusion",
+          "label": "ASL Perfusion",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "asl-perfusion",
+          "label": "ASL Perfusion",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "t2-mapping": {
       "desktop": true,
@@ -6470,7 +7136,11 @@
           "sha256": "ec7058ec2a160154e7d887ed7bc9d4e43a730a7be8ad15d7be2fdf5c6a01afcb",
           "bytes": 43287827,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/t2-mapping-v0.1.20261213/t2-mapping-0.1.20261213-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf t2-mapping-0.1.20261213-linux-x64.tar.gz\n./t2-mapping-0.1.20261213-linux-x64/t2-mapping echoes.nii.gz results --times 10,30,50,70"
+          "command": "tar -xzf t2-mapping-0.1.20261213-linux-x64.tar.gz\n./t2-mapping-0.1.20261213-linux-x64/t2-mapping echoes.nii.gz results --times 10,30,50,70",
+          "scanner": {
+            "displayName": "T2 Mapping",
+            "descriptorSha256": "3bd8eeb1f57a59a8bfd5e07ff81c63b596921939f29cc7b9b0706ed441ee1c1f"
+          }
         },
         {
           "kind": "cli",
@@ -6490,10 +7160,28 @@
           "sha256": "d4a7f29e087f5a821048135342bf7c2c248b7b045a48db842e70f3a4665471e9",
           "bytes": 32937783,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/t2-mapping-v0.1.20261213/t2-mapping-0.1.20261213-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\t2-mapping-0.1.20261213-windows-x64.zip -DestinationPath .\n.\\t2-mapping-0.1.20261213-windows-x64\\t2-mapping.exe echoes.nii.gz results --times 10,30,50,70"
+          "command": "Expand-Archive -Path .\\t2-mapping-0.1.20261213-windows-x64.zip -DestinationPath .\n.\\t2-mapping-0.1.20261213-windows-x64\\t2-mapping.exe echoes.nii.gz results --times 10,30,50,70",
+          "scanner": {
+            "displayName": "T2 Mapping",
+            "descriptorSha256": "405b73b3460aac174972462a1e959a1638902acf525490a6ba387c2f75d7eb80"
+          }
         }
       ],
-      "containers": []
+      "containers": [],
+      "scanners": {
+        "pride": {
+          "packageId": "t2-mapping",
+          "label": "T2 Mapping",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "t2-mapping",
+          "label": "T2 Mapping",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "pet-suvr": {
       "desktop": true,
@@ -6837,7 +7525,11 @@
           "sha256": "e0fd4e9a6729d6ca593a4e9354935229db298728149820166031e705e20fdbac",
           "bytes": 43299554,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dce-mri-v0.1.20261215/dce-mri-0.1.20261215-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf dce-mri-0.1.20261215-linux-x64.tar.gz\n./dce-mri-0.1.20261215-linux-x64/dce-mri dce_4d.nii.gz timing.csv results --model ExtendedTofts --signal-mode spgr"
+          "command": "tar -xzf dce-mri-0.1.20261215-linux-x64.tar.gz\n./dce-mri-0.1.20261215-linux-x64/dce-mri dce_4d.nii.gz timing.csv results --model ExtendedTofts --signal-mode spgr",
+          "scanner": {
+            "displayName": "DCE-MRI",
+            "descriptorSha256": "9f79bdec7f8cfba6b9896070cce2aaca13ed4d4e6487e7cdcdf99689d427e7c8"
+          }
         },
         {
           "kind": "cli",
@@ -6857,10 +7549,28 @@
           "sha256": "76816d4e765f8baf886c3e15d1fd05973695f6f0533ee1e8c99449a9de2c8783",
           "bytes": 32957561,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dce-mri-v0.1.20261215/dce-mri-0.1.20261215-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\dce-mri-0.1.20261215-windows-x64.zip -DestinationPath .\n.\\dce-mri-0.1.20261215-windows-x64\\dce-mri.exe dce_4d.nii.gz timing.csv results --model ExtendedTofts --signal-mode spgr"
+          "command": "Expand-Archive -Path .\\dce-mri-0.1.20261215-windows-x64.zip -DestinationPath .\n.\\dce-mri-0.1.20261215-windows-x64\\dce-mri.exe dce_4d.nii.gz timing.csv results --model ExtendedTofts --signal-mode spgr",
+          "scanner": {
+            "displayName": "DCE-MRI",
+            "descriptorSha256": "a79ba4760cf0f09de05b081b089c1f83fd30711cab38c2fef5c8de7401ae8f15"
+          }
         }
       ],
-      "containers": []
+      "containers": [],
+      "scanners": {
+        "pride": {
+          "packageId": "dce-mri",
+          "label": "DCE-MRI",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "dce-mri",
+          "label": "DCE-MRI",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "dixon-fat": {
       "desktop": true,
@@ -6875,7 +7585,11 @@
           "sha256": "0065d689c52d83e51f4f6ae9a4680982336259e21c134dd0538d28cb6bf54e4e",
           "bytes": 43313007,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dixon-fat-v0.1.20261215/dixon-fat-0.1.20261215-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf dixon-fat-0.1.20261215-linux-x64.tar.gz\n./dixon-fat-0.1.20261215-linux-x64/dixon-fat mag_4d.nii.gz results --phase phase_4d.nii.gz --echo-times auto"
+          "command": "tar -xzf dixon-fat-0.1.20261215-linux-x64.tar.gz\n./dixon-fat-0.1.20261215-linux-x64/dixon-fat mag_4d.nii.gz results --phase phase_4d.nii.gz --echo-times auto",
+          "scanner": {
+            "displayName": "Dixon Fat",
+            "descriptorSha256": "16fcb0dfd2da64f31cedc6f0174c14ed09b5d55bfcaa8d09ccd4c53a931e13c1"
+          }
         },
         {
           "kind": "cli",
@@ -6895,10 +7609,28 @@
           "sha256": "6f0057f0ada97635cd876ab873241655f3622639488ad9e5e2beecec6e98e517",
           "bytes": 32966284,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dixon-fat-v0.1.20261215/dixon-fat-0.1.20261215-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\dixon-fat-0.1.20261215-windows-x64.zip -DestinationPath .\n.\\dixon-fat-0.1.20261215-windows-x64\\dixon-fat.exe mag_4d.nii.gz results --phase phase_4d.nii.gz --echo-times auto"
+          "command": "Expand-Archive -Path .\\dixon-fat-0.1.20261215-windows-x64.zip -DestinationPath .\n.\\dixon-fat-0.1.20261215-windows-x64\\dixon-fat.exe mag_4d.nii.gz results --phase phase_4d.nii.gz --echo-times auto",
+          "scanner": {
+            "displayName": "Dixon Fat",
+            "descriptorSha256": "3cf9ce6d0f79432b7bf3ab64ddc70609e77133ea33f75af997278dc237fa94b9"
+          }
         }
       ],
-      "containers": []
+      "containers": [],
+      "scanners": {
+        "pride": {
+          "packageId": "dixon-fat",
+          "label": "Dixon Fat",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "dixon-fat",
+          "label": "Dixon Fat",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "microct-bone": {
       "desktop": true,
@@ -6920,7 +7652,11 @@
           "sha256": "453d819303c2745464a89b42402bc16f552f011e190d54da75ee7d74c2ee8bf4",
           "bytes": 43301334,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/ivim-dki-v0.2.20261220/ivim-dki-0.2.20261220-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf ivim-dki-0.2.20261220-linux-x64.tar.gz\n./ivim-dki-0.2.20261220-linux-x64/ivim-dki dwi.nii.gz results --mode dki"
+          "command": "tar -xzf ivim-dki-0.2.20261220-linux-x64.tar.gz\n./ivim-dki-0.2.20261220-linux-x64/ivim-dki dwi.nii.gz results --mode dki",
+          "scanner": {
+            "displayName": "IVIM & DKI",
+            "descriptorSha256": "9c637785d3beccaa99b91c9f6e35de65c382d5121bb51886130d1c4693ee0f25"
+          }
         },
         {
           "kind": "cli",
@@ -6940,10 +7676,28 @@
           "sha256": "f63fbe33eae06741edcc0fd7fe150a6422ada1bc0fc50dba231ae8ebb36bf33c",
           "bytes": 32957972,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/ivim-dki-v0.2.20261220/ivim-dki-0.2.20261220-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\ivim-dki-0.2.20261220-windows-x64.zip -DestinationPath .\n.\\ivim-dki-0.2.20261220-windows-x64\\ivim-dki.exe dwi.nii.gz results --mode dki"
+          "command": "Expand-Archive -Path .\\ivim-dki-0.2.20261220-windows-x64.zip -DestinationPath .\n.\\ivim-dki-0.2.20261220-windows-x64\\ivim-dki.exe dwi.nii.gz results --mode dki",
+          "scanner": {
+            "displayName": "IVIM & DKI",
+            "descriptorSha256": "1e705344cc3bae2e43da47e1bab8518a66a72f9d0a291bf6e08ed1b1126f186c"
+          }
         }
       ],
-      "containers": []
+      "containers": [],
+      "scanners": {
+        "pride": {
+          "packageId": "ivim-dki",
+          "label": "IVIM & DKI",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "ivim-dki",
+          "label": "IVIM & DKI",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "t1-mapping": {
       "desktop": true,
@@ -6958,7 +7712,11 @@
           "sha256": "53124a0aede0886f11cccdbd7be4c266b9b257baed34f120cd72559975e67a3b",
           "bytes": 43293922,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/t1-mapping-v0.1.20261215/t1-mapping-0.1.20261215-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf t1-mapping-0.1.20261215-linux-x64.tar.gz\n./t1-mapping-0.1.20261215-linux-x64/t1-mapping vfa.nii.gz results --mode vfa --tr 15 --flip-angles 4,10,20,30"
+          "command": "tar -xzf t1-mapping-0.1.20261215-linux-x64.tar.gz\n./t1-mapping-0.1.20261215-linux-x64/t1-mapping vfa.nii.gz results --mode vfa --tr 15 --flip-angles 4,10,20,30",
+          "scanner": {
+            "displayName": "T1 Mapping",
+            "descriptorSha256": "9ffe94c243624e0469c7a2abf51d8b152911b1800bd1d55b129017f6ec22afa6"
+          }
         },
         {
           "kind": "cli",
@@ -6978,10 +7736,28 @@
           "sha256": "0f2a97a3f95818f989826df40b2209b194428687b367efd094552be34dfcbac7",
           "bytes": 32952655,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/t1-mapping-v0.1.20261215/t1-mapping-0.1.20261215-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\t1-mapping-0.1.20261215-windows-x64.zip -DestinationPath .\n.\\t1-mapping-0.1.20261215-windows-x64\\t1-mapping.exe vfa.nii.gz results --mode vfa --tr 15 --flip-angles 4,10,20,30"
+          "command": "Expand-Archive -Path .\\t1-mapping-0.1.20261215-windows-x64.zip -DestinationPath .\n.\\t1-mapping-0.1.20261215-windows-x64\\t1-mapping.exe vfa.nii.gz results --mode vfa --tr 15 --flip-angles 4,10,20,30",
+          "scanner": {
+            "displayName": "T1 Mapping",
+            "descriptorSha256": "cb274ceac2d7c3cea44b7e103ebf1b5aca5ecaeb37a11939ae2d9807e71371f4"
+          }
         }
       ],
-      "containers": []
+      "containers": [],
+      "scanners": {
+        "pride": {
+          "packageId": "t1-mapping",
+          "label": "T1 Mapping",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "t1-mapping",
+          "label": "T1 Mapping",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "eeg-explorer": {
       "desktop": true,
@@ -7003,7 +7779,11 @@
           "sha256": "0fda91a44745dead494879a803ca2a6fb9ac619fe4397ff37a2fd19161673307",
           "bytes": 43290172,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/mt-mri-v0.1.20261218/mt-mri-0.1.20261218-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf mt-mri-0.1.20261218-linux-x64.tar.gz\n./mt-mri-0.1.20261218-linux-x64/mt-mri mtw.nii.gz pdw.nii.gz results --t1w t1w.nii.gz --mode mtsat"
+          "command": "tar -xzf mt-mri-0.1.20261218-linux-x64.tar.gz\n./mt-mri-0.1.20261218-linux-x64/mt-mri mtw.nii.gz pdw.nii.gz results --t1w t1w.nii.gz --mode mtsat",
+          "scanner": {
+            "displayName": "Magnetization Transfer MRI",
+            "descriptorSha256": "5f104cc09e1abdb0f35763372926a016faad0392164651b1e2effb8141222c94"
+          }
         },
         {
           "kind": "cli",
@@ -7023,10 +7803,28 @@
           "sha256": "b7cc4059480effed3b83c4907310abbcf0486c94028716699a74038f18102136",
           "bytes": 32946106,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/mt-mri-v0.1.20261218/mt-mri-0.1.20261218-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\mt-mri-0.1.20261218-windows-x64.zip -DestinationPath .\n.\\mt-mri-0.1.20261218-windows-x64\\mt-mri.exe mtw.nii.gz pdw.nii.gz results --t1w t1w.nii.gz --mode mtsat"
+          "command": "Expand-Archive -Path .\\mt-mri-0.1.20261218-windows-x64.zip -DestinationPath .\n.\\mt-mri-0.1.20261218-windows-x64\\mt-mri.exe mtw.nii.gz pdw.nii.gz results --t1w t1w.nii.gz --mode mtsat",
+          "scanner": {
+            "displayName": "Magnetization Transfer MRI",
+            "descriptorSha256": "aeaea6377b7c446a1b6b1b6b579cdd06ff3a5930e8d4fa12006e243504145a34"
+          }
         }
       ],
-      "containers": []
+      "containers": [],
+      "scanners": {
+        "pride": {
+          "packageId": "mt-mri",
+          "label": "Magnetization Transfer MRI",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "mt-mri",
+          "label": "Magnetization Transfer MRI",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "myelin-water": {
       "desktop": true,
@@ -7041,7 +7839,11 @@
           "sha256": "4898af40f8a878b050a484c2ace39bc7fa3f0c147bdc639ea7141fa917a54ff7",
           "bytes": 43310666,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/myelin-water-v0.1.20261218/myelin-water-0.1.20261218-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf myelin-water-0.1.20261218-linux-x64.tar.gz\n./myelin-water-0.1.20261218-linux-x64/myelin-water met2.nii.gz results --echo-spacing 10 --model epg"
+          "command": "tar -xzf myelin-water-0.1.20261218-linux-x64.tar.gz\n./myelin-water-0.1.20261218-linux-x64/myelin-water met2.nii.gz results --echo-spacing 10 --model epg",
+          "scanner": {
+            "displayName": "Myelin Water Imaging",
+            "descriptorSha256": "ef2eb259cd3063ec38e9c975633d5fb92e867f8866fb0a2b8a586ed5dbe2f9f7"
+          }
         },
         {
           "kind": "cli",
@@ -7061,10 +7863,28 @@
           "sha256": "b34011490217fd09610b685af53ec912430188972acfa7315cd6a185c1efd117",
           "bytes": 32966017,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/myelin-water-v0.1.20261218/myelin-water-0.1.20261218-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\myelin-water-0.1.20261218-windows-x64.zip -DestinationPath .\n.\\myelin-water-0.1.20261218-windows-x64\\myelin-water.exe met2.nii.gz results --echo-spacing 10 --model epg"
+          "command": "Expand-Archive -Path .\\myelin-water-0.1.20261218-windows-x64.zip -DestinationPath .\n.\\myelin-water-0.1.20261218-windows-x64\\myelin-water.exe met2.nii.gz results --echo-spacing 10 --model epg",
+          "scanner": {
+            "displayName": "Myelin Water Imaging",
+            "descriptorSha256": "8941726071cd005a9b305e8752b10b97c9d7fa4bfb60f1b37f09fb2aba8652a7"
+          }
         }
       ],
-      "containers": []
+      "containers": [],
+      "scanners": {
+        "pride": {
+          "packageId": "myelin-water",
+          "label": "Myelin Water Imaging",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "myelin-water",
+          "label": "Myelin Water Imaging",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "dsc-mri": {
       "desktop": true,
@@ -7079,7 +7899,11 @@
           "sha256": "15beb5033c1c909c2565a9aef43a6ed504efa658f4f44e880e0b0d8d96205be6",
           "bytes": 43299092,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dsc-mri-v0.1.20261218/dsc-mri-0.1.20261218-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf dsc-mri-0.1.20261218-linux-x64.tar.gz\n./dsc-mri-0.1.20261218-linux-x64/dsc-mri dsc_4d.nii.gz results --deconvolution oSVD --leakage-correction bsw --te-ms 45 --tr-sec 2"
+          "command": "tar -xzf dsc-mri-0.1.20261218-linux-x64.tar.gz\n./dsc-mri-0.1.20261218-linux-x64/dsc-mri dsc_4d.nii.gz results --deconvolution oSVD --leakage-correction bsw --te-ms 45 --tr-sec 2",
+          "scanner": {
+            "displayName": "DSC-MRI Brain Perfusion",
+            "descriptorSha256": "2d20cd38a5e84af0046103966bcbdb8cae4928283e136612c37916e1eae9d406"
+          }
         },
         {
           "kind": "cli",
@@ -7099,10 +7923,28 @@
           "sha256": "56b7a2b352e1144c6fa088120fd2a76e12d0dc972e64847ee4a587c4baf7c7bf",
           "bytes": 32956124,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dsc-mri-v0.1.20261218/dsc-mri-0.1.20261218-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\dsc-mri-0.1.20261218-windows-x64.zip -DestinationPath .\n.\\dsc-mri-0.1.20261218-windows-x64\\dsc-mri.exe dsc_4d.nii.gz results --deconvolution oSVD --leakage-correction bsw --te-ms 45 --tr-sec 2"
+          "command": "Expand-Archive -Path .\\dsc-mri-0.1.20261218-windows-x64.zip -DestinationPath .\n.\\dsc-mri-0.1.20261218-windows-x64\\dsc-mri.exe dsc_4d.nii.gz results --deconvolution oSVD --leakage-correction bsw --te-ms 45 --tr-sec 2",
+          "scanner": {
+            "displayName": "DSC-MRI Brain Perfusion",
+            "descriptorSha256": "42e38ba498f848650b47ff54125b5cfa80ebe5e26878dede85116287a01c6349"
+          }
         }
       ],
-      "containers": []
+      "containers": [],
+      "scanners": {
+        "pride": {
+          "packageId": "dsc-mri",
+          "label": "DSC-MRI Brain Perfusion",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "dsc-mri",
+          "label": "DSC-MRI Brain Perfusion",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "cest-mri": {
       "desktop": true,
@@ -7117,7 +7959,11 @@
           "sha256": "ef84b90fe0be65c747b7a67c16e6dda53210ab203688f92457881871bc4a3bed",
           "bytes": 43302914,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/cest-mri-v0.1.20261218/cest-mri-0.1.20261218-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf cest-mri-0.1.20261218-linux-x64.tar.gz\n./cest-mri-0.1.20261218-linux-x64/cest-mri cest_4d.nii.gz results --offsets-ppm auto --analysis-mode asymmetry"
+          "command": "tar -xzf cest-mri-0.1.20261218-linux-x64.tar.gz\n./cest-mri-0.1.20261218-linux-x64/cest-mri cest_4d.nii.gz results --offsets-ppm auto --analysis-mode asymmetry",
+          "scanner": {
+            "displayName": "CEST-MRI",
+            "descriptorSha256": "4b98dc649c655477f3722fb9e85aee7cce7c4f6e6c236131c506e100945487da"
+          }
         },
         {
           "kind": "cli",
@@ -7137,10 +7983,28 @@
           "sha256": "a3f265df1031646609493fd28fe19682abeb1061fc6e5ecb487d43e659d2312e",
           "bytes": 32958385,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/cest-mri-v0.1.20261218/cest-mri-0.1.20261218-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\cest-mri-0.1.20261218-windows-x64.zip -DestinationPath .\n.\\cest-mri-0.1.20261218-windows-x64\\cest-mri.exe cest_4d.nii.gz results --offsets-ppm auto --analysis-mode asymmetry"
+          "command": "Expand-Archive -Path .\\cest-mri-0.1.20261218-windows-x64.zip -DestinationPath .\n.\\cest-mri-0.1.20261218-windows-x64\\cest-mri.exe cest_4d.nii.gz results --offsets-ppm auto --analysis-mode asymmetry",
+          "scanner": {
+            "displayName": "CEST-MRI",
+            "descriptorSha256": "52c9644acb04330722d2dea0dbc957721975e916fcbc691828f43c85e5f473c0"
+          }
         }
       ],
-      "containers": []
+      "containers": [],
+      "scanners": {
+        "pride": {
+          "packageId": "cest-mri",
+          "label": "CEST-MRI",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "cest-mri",
+          "label": "CEST-MRI",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "lung-ct-densitometry": {
       "desktop": true,
@@ -7288,7 +8152,11 @@
           "sha256": "c08d1a3b31cd5a3f4a3e73cbdf04f9eaae625b86b3131668a9d68f0d08d70b0f",
           "bytes": 43291775,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/cartilage-t1rho-v0.1.20261219/cartilage-t1rho-0.1.20261219-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf cartilage-t1rho-0.1.20261219-linux-x64.tar.gz\n./cartilage-t1rho-0.1.20261219-linux-x64/cartilage-t1rho t1rho.nii.gz results --contrast t1rho --times 0,10,20,40,80"
+          "command": "tar -xzf cartilage-t1rho-0.1.20261219-linux-x64.tar.gz\n./cartilage-t1rho-0.1.20261219-linux-x64/cartilage-t1rho t1rho.nii.gz results --contrast t1rho --times 0,10,20,40,80",
+          "scanner": {
+            "displayName": "Cartilage T1rho",
+            "descriptorSha256": "898ec015931d5ba4b0d3ee8fa0bb4139396a26746567f5abb939ebbdc597b2e0"
+          }
         },
         {
           "kind": "cli",
@@ -7308,10 +8176,28 @@
           "sha256": "cd471dd14bbe1a0ae6b446f263019b2c6154370676ac382a6a92a568c9429323",
           "bytes": 32953515,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/cartilage-t1rho-v0.1.20261219/cartilage-t1rho-0.1.20261219-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\cartilage-t1rho-0.1.20261219-windows-x64.zip -DestinationPath .\n.\\cartilage-t1rho-0.1.20261219-windows-x64\\cartilage-t1rho.exe t1rho.nii.gz results --contrast t1rho --times 0,10,20,40,80"
+          "command": "Expand-Archive -Path .\\cartilage-t1rho-0.1.20261219-windows-x64.zip -DestinationPath .\n.\\cartilage-t1rho-0.1.20261219-windows-x64\\cartilage-t1rho.exe t1rho.nii.gz results --contrast t1rho --times 0,10,20,40,80",
+          "scanner": {
+            "displayName": "Cartilage T1rho",
+            "descriptorSha256": "9a63f0e9514175712b66786639a6cafd546f088b3d83dafe911b3fad776c2f32"
+          }
         }
       ],
-      "containers": []
+      "containers": [],
+      "scanners": {
+        "pride": {
+          "packageId": "cartilage-t1rho",
+          "label": "Cartilage T1rho",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "cartilage-t1rho",
+          "label": "Cartilage T1rho",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "omop-cdm-migrator": {
       "desktop": true,
@@ -7459,7 +8345,11 @@
           "sha256": "b609db4d99cf684e8f02797e71578db0e35648ce52477d21fb09c3e0d61c8cbb",
           "bytes": 43310321,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/b1-b0-mapping-v0.1.20261219/b1-b0-mapping-0.1.20261219-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf b1-b0-mapping-0.1.20261219-linux-x64.tar.gz\n./b1-b0-mapping-0.1.20261219-linux-x64/b1-b0-mapping afi_4d.nii.gz results --mode b1_afi --nominal-flip-deg 60 --tr1-ms 20 --tr2-ms 100"
+          "command": "tar -xzf b1-b0-mapping-0.1.20261219-linux-x64.tar.gz\n./b1-b0-mapping-0.1.20261219-linux-x64/b1-b0-mapping afi_4d.nii.gz results --mode b1_afi --nominal-flip-deg 60 --tr1-ms 20 --tr2-ms 100",
+          "scanner": {
+            "displayName": "B1+ & B0 Field Mapping",
+            "descriptorSha256": "a5e3c2e53a61194a43c25e54976e65030793a8c2c77525092f4e11e4dd615052"
+          }
         },
         {
           "kind": "cli",
@@ -7479,10 +8369,28 @@
           "sha256": "0ad0d02d37c1f33dea2fd30390bb1264047e16fc9ee3728f01342af193a23b05",
           "bytes": 32964320,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/b1-b0-mapping-v0.1.20261219/b1-b0-mapping-0.1.20261219-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\b1-b0-mapping-0.1.20261219-windows-x64.zip -DestinationPath .\n.\\b1-b0-mapping-0.1.20261219-windows-x64\\b1-b0-mapping.exe afi_4d.nii.gz results --mode b1_afi --nominal-flip-deg 60 --tr1-ms 20 --tr2-ms 100"
+          "command": "Expand-Archive -Path .\\b1-b0-mapping-0.1.20261219-windows-x64.zip -DestinationPath .\n.\\b1-b0-mapping-0.1.20261219-windows-x64\\b1-b0-mapping.exe afi_4d.nii.gz results --mode b1_afi --nominal-flip-deg 60 --tr1-ms 20 --tr2-ms 100",
+          "scanner": {
+            "displayName": "B1+ & B0 Field Mapping",
+            "descriptorSha256": "14c651e3fdae1dfe338caf01a9fc70ccb3ebd3f65be709cce07cdf98b3d66d8b"
+          }
         }
       ],
-      "containers": []
+      "containers": [],
+      "scanners": {
+        "pride": {
+          "packageId": "b1-b0-mapping",
+          "label": "B1+ & B0 Field Mapping",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "b1-b0-mapping",
+          "label": "B1+ & B0 Field Mapping",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "r2star-iron": {
       "desktop": true,
@@ -7497,7 +8405,11 @@
           "sha256": "0378ad1b430f8d7032603a438fa42984b1e4cdf7059cf7974d55263519630763",
           "bytes": 43291480,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/r2star-iron-v0.1.20261219/r2star-iron-0.1.20261219-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf r2star-iron-0.1.20261219-linux-x64.tar.gz\n./r2star-iron-0.1.20261219-linux-x64/r2star-iron multiecho.nii.gz results --echo-times 2,4,6,8,10,12 --model mono_exp"
+          "command": "tar -xzf r2star-iron-0.1.20261219-linux-x64.tar.gz\n./r2star-iron-0.1.20261219-linux-x64/r2star-iron multiecho.nii.gz results --echo-times 2,4,6,8,10,12 --model mono_exp",
+          "scanner": {
+            "displayName": "R2* & Iron",
+            "descriptorSha256": "4b880a85556085f6db674224009777104a49e468f8bd3cdf300c2f6561da31bf"
+          }
         },
         {
           "kind": "cli",
@@ -7517,10 +8429,28 @@
           "sha256": "72a273976f87afbbe973d4fc4cec1ffa20cb19a420dc55b808ecba5030005e0b",
           "bytes": 32950755,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/r2star-iron-v0.1.20261219/r2star-iron-0.1.20261219-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\r2star-iron-0.1.20261219-windows-x64.zip -DestinationPath .\n.\\r2star-iron-0.1.20261219-windows-x64\\r2star-iron.exe multiecho.nii.gz results --echo-times 2,4,6,8,10,12 --model mono_exp"
+          "command": "Expand-Archive -Path .\\r2star-iron-0.1.20261219-windows-x64.zip -DestinationPath .\n.\\r2star-iron-0.1.20261219-windows-x64\\r2star-iron.exe multiecho.nii.gz results --echo-times 2,4,6,8,10,12 --model mono_exp",
+          "scanner": {
+            "displayName": "R2* & Iron",
+            "descriptorSha256": "da4bde9b34443b9920172f9b5fbe6e36b618258c843547c6d756b1118f79de56"
+          }
         }
       ],
-      "containers": []
+      "containers": [],
+      "scanners": {
+        "pride": {
+          "packageId": "r2star-iron",
+          "label": "R2* & Iron",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "r2star-iron",
+          "label": "R2* & Iron",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "pc-flow": {
       "desktop": true,
@@ -7535,7 +8465,11 @@
           "sha256": "639d18dd79cafb8d5935c223750f3a3f8f4092f9304418638d139a8865eb09be",
           "bytes": 43294330,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/pc-flow-v0.1.20261219/pc-flow-0.1.20261219-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf pc-flow-0.1.20261219-linux-x64.tar.gz\n./pc-flow-0.1.20261219-linux-x64/pc-flow phase_4d.nii.gz results --magnitude mag_4d.nii.gz --venc auto"
+          "command": "tar -xzf pc-flow-0.1.20261219-linux-x64.tar.gz\n./pc-flow-0.1.20261219-linux-x64/pc-flow phase_4d.nii.gz results --magnitude mag_4d.nii.gz --venc auto",
+          "scanner": {
+            "displayName": "PC-MRI Flow Quantification",
+            "descriptorSha256": "8a861a84f988522119da5acbf14d00c0c95e9ddbaea902c7f9bdd673ebdd4c0b"
+          }
         },
         {
           "kind": "cli",
@@ -7555,10 +8489,28 @@
           "sha256": "2dfa322e8aab42bd66a219fdfcf9beef985c9f95f89929444f9c9473073a45df",
           "bytes": 32957196,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/pc-flow-v0.1.20261219/pc-flow-0.1.20261219-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\pc-flow-0.1.20261219-windows-x64.zip -DestinationPath .\n.\\pc-flow-0.1.20261219-windows-x64\\pc-flow.exe phase_4d.nii.gz results --magnitude mag_4d.nii.gz --venc auto"
+          "command": "Expand-Archive -Path .\\pc-flow-0.1.20261219-windows-x64.zip -DestinationPath .\n.\\pc-flow-0.1.20261219-windows-x64\\pc-flow.exe phase_4d.nii.gz results --magnitude mag_4d.nii.gz --venc auto",
+          "scanner": {
+            "displayName": "PC-MRI Flow Quantification",
+            "descriptorSha256": "f1cee59cf9cbeff6d00c76cefeea155eb9b689af1e095e4aeed7e1e9412a5563"
+          }
         }
       ],
-      "containers": []
+      "containers": [],
+      "scanners": {
+        "pride": {
+          "packageId": "pc-flow",
+          "label": "PC-MRI Flow Quantification",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "pc-flow",
+          "label": "PC-MRI Flow Quantification",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "cardiac-cine": {
       "desktop": true,
@@ -7573,7 +8525,11 @@
           "sha256": "f8c6f17230583ad0a88c069b4a73a8dcf46acffdf8925fceeaa5e475b35c5338",
           "bytes": 43304091,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/cardiac-cine-v0.1.20261219/cardiac-cine-0.1.20261219-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf cardiac-cine-0.1.20261219-linux-x64.tar.gz\n./cardiac-cine-0.1.20261219-linux-x64/cardiac-cine cine_4d.nii.gz mask_4d.nii.gz results --label-convention standard_lv"
+          "command": "tar -xzf cardiac-cine-0.1.20261219-linux-x64.tar.gz\n./cardiac-cine-0.1.20261219-linux-x64/cardiac-cine cine_4d.nii.gz mask_4d.nii.gz results --label-convention standard_lv",
+          "scanner": {
+            "displayName": "Cardiac Cine",
+            "descriptorSha256": "ee55cc0d2f5a9f5ad412ff0e84dc271da57b43a803625b08d96954d68017a180"
+          }
         },
         {
           "kind": "cli",
@@ -7593,10 +8549,28 @@
           "sha256": "db08373ec8587b6ee8984abf56054bb525258110c66c4d047df1553cf44dc01a",
           "bytes": 32960203,
           "validationUrl": "https://github.com/neurodesk/webapps/releases/download/cardiac-cine-v0.1.20261219/cardiac-cine-0.1.20261219-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\cardiac-cine-0.1.20261219-windows-x64.zip -DestinationPath .\n.\\cardiac-cine-0.1.20261219-windows-x64\\cardiac-cine.exe cine_4d.nii.gz mask_4d.nii.gz results --label-convention standard_lv"
+          "command": "Expand-Archive -Path .\\cardiac-cine-0.1.20261219-windows-x64.zip -DestinationPath .\n.\\cardiac-cine-0.1.20261219-windows-x64\\cardiac-cine.exe cine_4d.nii.gz mask_4d.nii.gz results --label-convention standard_lv",
+          "scanner": {
+            "displayName": "Cardiac Cine",
+            "descriptorSha256": "0f0032bcedc81de66bdff2cf30b6ab3d98c45d64efa81a0eb9d2a5817c464815"
+          }
         }
       ],
-      "containers": []
+      "containers": [],
+      "scanners": {
+        "pride": {
+          "packageId": "cardiac-cine",
+          "label": "Cardiac Cine",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        },
+        "signaworks": {
+          "packageId": "cardiac-cine",
+          "label": "Cardiac Cine",
+          "relationship": "direct",
+          "distribution": "adapter-and-cli"
+        }
+      }
     },
     "tumor-kinetics": {
       "desktop": true,
@@ -7646,17 +8620,36 @@
       "vendor": "Philips",
       "platform": "PRIDE",
       "repository": "neurodesk/pride",
-      "tag": "v0.2.0",
-      "releaseUrl": "https://github.com/neurodesk/pride/releases/tag/v0.2.0",
-      "guideUrl": "https://github.com/neurodesk/pride#readme"
+      "tag": "v0.4.4",
+      "releaseUrl": "https://github.com/neurodesk/pride/releases/tag/v0.4.4",
+      "guideUrl": "https://github.com/neurodesk/pride#readme",
+      "catalogUrl": "https://github.com/neurodesk/webapps/releases/tag/scanner-catalog",
+      "toolsBundle": {
+        "platform": "windows-x64",
+        "version": "v0.4.4",
+        "url": "https://github.com/neurodesk/pride/releases/download/v0.4.4/neurodesk-pride-qsmxt-v0.4.4-windows-x64.zip",
+        "sha256": "e5d7d7c46c56bd98044baa82fee5cfd287fc099b23a49585e0cccd1c8a86d4c3",
+        "bytes": 25857313,
+        "toolsDir": "inlineQSMxTPride",
+        "command": "Expand-Archive -Path .\\neurodesk-pride-qsmxt-v0.4.4-windows-x64.zip -DestinationPath ."
+      }
     },
     "signaworks": {
       "vendor": "GE HealthCare",
       "platform": "SIGNAWorks",
       "repository": "neurodesk/gedataapps",
-      "tag": "v0.1.6",
-      "releaseUrl": "https://github.com/neurodesk/gedataapps/releases/tag/v0.1.6",
-      "guideUrl": "https://github.com/neurodesk/gedataapps#readme"
+      "tag": "v0.3.3",
+      "releaseUrl": "https://github.com/neurodesk/gedataapps/releases/tag/v0.3.3",
+      "guideUrl": "https://github.com/neurodesk/gedataapps#readme",
+      "catalogUrl": "https://github.com/neurodesk/webapps/releases/tag/scanner-catalog",
+      "adapter": {
+        "platform": "linux-x64",
+        "version": "v0.3.3",
+        "url": "https://github.com/neurodesk/gedataapps/releases/download/v0.3.3/neurodesk-gedataapps-adapter-v0.3.3-linux-x64.tar.gz",
+        "sha256": "c07271c94b06360a34b6ff924a9f1569343cb050ba3b7ad289b747119a6df836",
+        "bytes": 1096243,
+        "command": "tar -xzf neurodesk-gedataapps-adapter-v0.3.3-linux-x64.tar.gz\ncd neurodesk-gedataapps-adapter-v0.3.3-linux-x64\nsudo ./install.sh"
+      }
     }
   }
 }

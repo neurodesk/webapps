@@ -143,7 +143,8 @@ export function formatIntensity(value, span = 1, { integer = false } = {}) {
   }
   const decimals = clamp(Math.ceil(-Math.log10(safeSpan)) + 3, 0, 6);
   const fixed = value.toFixed(decimals);
-  return decimals > 0 ? fixed.replace(/(\.\d*?[1-9])0+$/, '$1').replace(/\.0+$/, '') : fixed;
+  const formatted = decimals > 0 ? fixed.replace(/(\.\d*?[1-9])0+$/, '$1').replace(/\.0+$/, '') : fixed;
+  return formatted === '-0' ? '0' : formatted;
 }
 
 /** Choose a clean 1/2/5 x 10^n step quantum for keyboard nudges inside number inputs. */

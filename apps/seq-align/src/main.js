@@ -11,8 +11,10 @@ import {
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
+import { previewMsaFile } from "@neurodesk/genomics-core/msa";
 import { canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { drawIdentityMatrix, drawMsaAlignment } from "@neurodesk/genomics-core/plots-wave2";
+import { createInputPreviewController, renderMsaPreviewResult } from "@neurodesk/genomics-core/preview";
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
 import { createGenomicsRunController } from "@neurodesk/genomics-core/runner";
 import { serializeDelimited } from "@neurodesk/genomics-core/tables";
@@ -68,6 +70,43 @@ $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 let currentFile = null;
 let currentRun = null;
 let activeView = "alignment";
+
+const preview = createInputPreviewController({
+  onUpdate: () => renderActiveView(),
+});
+
+function activeAlignmentResult() {
+  if (currentRun?.result) return currentRun.result;
+  if (preview.hasPreview()) {
+    const vd = preview.getState().viewerData;
+    if (vd?.kind === "seq-align" && vd.result) return vd.result;
+  }
+  return null;
+}
+
+function updateWindowNav(alignmentResult) {
+  const prevBtn = $("prevWindowBtn");
+  const nextBtn = $("nextWindowBtn");
+  if (!alignmentResult || alignmentResult.columnCount <= 60) {
+    prevBtn.disabled = true;
+    nextBtn.disabled = true;
+    return;
+  }
+  const maxStart = Math.max(1, alignmentResult.columnCount - 59);
+  const currentStart = Math.max(1, Math.min(maxStart, Math.round(Number($("windowStart").value) || 1)));
+  prevBtn.disabled = currentStart <= 1;
+  nextBtn.disabled = currentStart >= maxStart;
+}
+
+function shiftWindow(delta) {
+  const alignmentResult = activeAlignmentResult();
+  if (!alignmentResult) return;
+  const maxStart = Math.max(1, alignmentResult.columnCount - 59);
+  const current = Math.max(1, Math.min(maxStart, Math.round(Number($("windowStart").value) || 1)));
+  const next = Math.max(1, Math.min(maxStart, current + delta));
+  $("windowStart").value = String(next);
+  renderActiveView();
+}
 
 function status(message, isError = false, channel = "technical") {
   const el = $("statusText");
@@ -126,15 +165,48 @@ function renderActiveView() {
   const reportEl = $("report");
   const emptyEl = $("emptyState");
   const hasRun = Boolean(currentRun);
-  emptyEl.hidden = hasRun;
   if (!hasRun) {
+    if (preview.hasPreview()) {
+      const pv = preview.getState();
+      const vd = pv.viewerData;
+      emptyEl.hidden = true;
+      if (vd && vd.kind === "seq-align" && vd.result && activeView !== "report") {
+        const palette = readGenomicsPalette(document);
+        canvas.hidden = false;
+        reportEl.hidden = true;
+        if (activeView === "identity") {
+          drawIdentityMatrix(canvas, vd.result, { palette });
+        } else {
+          const maxStart = Math.max(1, vd.result.columnCount - 59);
+          const startCol = Math.max(1, Math.min(maxStart, Math.round(Number($("windowStart").value) || 1)));
+          drawMsaAlignment(canvas, vd.result, {
+            windowStart: startCol,
+            windowWidth: Math.min(60, vd.result.columnCount),
+            colorScheme: $("schemeSelect").value,
+            palette,
+          });
+        }
+        updateWindowNav(vd.result);
+      } else {
+        canvas.hidden = true;
+        reportEl.hidden = false;
+        reportEl.innerHTML = pv.html;
+        updateWindowNav(vd?.kind === "seq-align" ? vd.result : null);
+      }
+      $("viewerPrimary").textContent = pv.primaryText || (currentFile ? currentFile.name : "");
+      $("viewerSecondary").textContent = pv.secondaryText || (currentFile ? `${currentFile.size.toLocaleString()} bytes` : "");
+      return;
+    }
+    emptyEl.hidden = false;
     canvas.hidden = false;
     reportEl.hidden = true;
     clearCanvas(canvas, { palette: readGenomicsPalette(document) });
+    updateWindowNav(null);
     $("viewerPrimary").textContent = currentFile ? currentFile.name : "";
     $("viewerSecondary").textContent = currentFile ? `${currentFile.size.toLocaleString()} bytes` : "";
     return;
   }
+  emptyEl.hidden = true;
 
   const { result } = currentRun;
   const palette = readGenomicsPalette(document);
@@ -147,7 +219,8 @@ function renderActiveView() {
   } else if (activeView === "identity") {
     drawIdentityMatrix(canvas, result, { palette });
   } else {
-    const startCol = Math.max(1, Math.min(result.columnCount, Number($("windowStart").value) || 1));
+    const maxStart = Math.max(1, result.columnCount - 59);
+    const startCol = Math.max(1, Math.min(maxStart, Math.round(Number($("windowStart").value) || 1)));
     drawMsaAlignment(canvas, result, {
       windowStart: startCol,
       windowWidth: Math.min(60, result.columnCount),
@@ -155,6 +228,7 @@ function renderActiveView() {
       palette,
     });
   }
+  updateWindowNav(result);
 
   $("viewerPrimary").textContent = `${result.sequenceCount} seqs × ${result.columnCount} cols (${result.alphabet.toUpperCase()}) · ${result.invariantSites} invariant`;
   $("viewerSecondary").textContent = `Mean ID ${result.meanPairwiseIdentity.toFixed(1)}% · Mean conservation ${(result.meanConservation * 100).toFixed(1)}%`;
@@ -181,13 +255,45 @@ function setFile(file, { announce = true } = {}) {
   runner.supersedeActive();
   currentFile = file ?? null;
   currentRun = null;
+  $("windowStart").value = "1";
   results.render();
   $("outputSection").open = false;
   $("fileInfo").textContent = currentFile ? `${currentFile.name} (${currentFile.size.toLocaleString()} B)` : "";
   $("fileInfo").hidden = !currentFile;
   $("runButton").disabled = !currentFile;
   progress.reset(currentFile ? "Ready" : "Drag and drop files");
-  renderActiveView();
+  if (currentFile) {
+    void preview.load([currentFile], {
+      kind: "msa",
+      actionLabel: "Inspect alignment",
+      parseViewer: async (files, { signal, maxDecompressedBytes }) => {
+        const stagedFile = files[0];
+        if (!stagedFile) return null;
+        try {
+          signal?.throwIfAborted();
+          const result = await previewMsaFile(stagedFile, {
+            alphabet: "auto",
+            maxDecompressedBytes: Math.min(maxDecompressedBytes ?? (1024 * 1024), 1024 * 1024),
+            maxSequences: 120,
+            maxColumns: 2000,
+            signal,
+          });
+          signal?.throwIfAborted();
+          const summary = renderMsaPreviewResult(result, stagedFile, { actionLabel: "Inspect alignment" });
+          return {
+            viewerData: { kind: "seq-align", result },
+            ...summary,
+          };
+        } catch (err) {
+          if (signal?.aborted) throw err;
+          return null;
+        }
+      },
+    });
+  } else {
+    preview.clear();
+    renderActiveView();
+  }
   if (announce) runner.announceFiles(currentFile ? [currentFile] : []);
 }
 
@@ -195,6 +301,8 @@ async function runAnalysis(externalSignal, overrideParams) {
   if (!currentFile) throw new Error("Load an aligned FASTA or Clustal file first.");
   const runFile = currentFile;
   const run = runner.beginRun(externalSignal);
+  const previewWasLoading = preview.getState().status === "loading";
+  preview.cancel();
   $("runButton").disabled = true;
   progress.begin(`Analyzing ${runFile.name}…`);
 
@@ -202,6 +310,11 @@ async function runAnalysis(externalSignal, overrideParams) {
     const params = normalizeParams(overrideParams);
     const result = await run.executeWorker({ file: runFile, options: params });
     if (!run.isActive()) throw new DOMException("Cancelled", "AbortError");
+
+    const maxStart = Math.max(1, result.columnCount - 59);
+    const effectiveWindowStart = Math.max(1, Math.min(maxStart, params.windowStart));
+    params.windowStart = effectiveWindowStart;
+    $("windowStart").value = String(effectiveWindowStart);
 
     const stem = runFile.name.replace(/\.(?:afa|aln|clustal|fa|fasta|fna|faa)(?:\.gz)?$/i, "") || "msa";
     const consensusFile = new File([`>${stem}_consensus\n${result.consensus}\n`], `${stem}_consensus.fasta`, { type: "text/plain" });
@@ -277,6 +390,11 @@ async function runAnalysis(externalSignal, overrideParams) {
       currentRun = null;
       results.render();
       $("outputSection").open = false;
+      if (error?.name !== "AbortError") {
+        preview.suppress();
+      } else if (previewWasLoading) {
+        void preview.reload();
+      }
       renderActiveView();
       progress.reset(currentFile ? "Ready" : "Drag and drop files");
       if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");
@@ -297,7 +415,10 @@ $("cancelButton").onclick = () => {
 };
 
 $("schemeSelect").addEventListener("change", () => renderActiveView());
+$("windowStart").addEventListener("input", () => renderActiveView());
 $("windowStart").addEventListener("change", () => renderActiveView());
+$("prevWindowBtn").addEventListener("click", () => shiftWindow(-30));
+$("nextWindowBtn").addEventListener("click", () => shiftWindow(30));
 
 $("datasetInput").addEventListener("change", (event) => {
   const files = Array.from(event.target.files ?? []);
@@ -353,6 +474,7 @@ registerAppAutomation({
 });
 
 window.addEventListener("pagehide", () => {
+  preview.cancel();
   exampleControl.destroy();
   runner.supersedeActive();
   stopThemeWatch();

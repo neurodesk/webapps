@@ -9394,6 +9394,27 @@
       "kind": "model",
       "license": "NOASSERTION",
       "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5bcb0147d2a876c9a53128119a786c96aa6937b0/examples/musclemap/abdominal-dixon/dixon_water.nii.gz": {
+      "sha256": "16c0d7602811b10063892dd373e339e4b7339609760fa0b71741d7818249796b",
+      "bytes": 7774598,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5bcb0147d2a876c9a53128119a786c96aa6937b0/examples/musclemap/abdominal-dixon/dixon_fat.nii.gz": {
+      "sha256": "54e50d51545b980e6da3ebbea68845da351d7f0c912180f8268a87587fe78f2c",
+      "bytes": 8510812,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5bcb0147d2a876c9a53128119a786c96aa6937b0/examples/musclemap/abdominal-dixon/dixon_in_phase.nii.gz": {
+      "sha256": "a0423094ed50cc17e8cc2d84c479a4dfc52e3c31c042cbc9c7af9ec75095b453",
+      "bytes": 8875009,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
     }
   },
   "apps": {
@@ -9405,7 +9426,10 @@
       "https://huggingface.co/datasets/sbollmann/neurodesk-webapps-assets/resolve/09599eb2e065662debc491435eadc56b3bb6da11/musclemap/musclemap-pelvis-v0.0-fp32.onnx",
       "https://huggingface.co/datasets/sbollmann/neurodesk-webapps-assets/resolve/09599eb2e065662debc491435eadc56b3bb6da11/musclemap/musclemap-thigh-v0.0-fp32.onnx",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/560955bf9a1a669bbf2a89709b64f3e64eefe008/examples/musclemap/body-mri/body_mri_s0175.nii.gz",
-      "https://huggingface.co/datasets/sbollmann/neurodesk-webapps-assets/resolve/09599eb2e065662debc491435eadc56b3bb6da11/musclemap/musclemap-wholebody-v1.3-fp32.onnx"
+      "https://huggingface.co/datasets/sbollmann/neurodesk-webapps-assets/resolve/09599eb2e065662debc491435eadc56b3bb6da11/musclemap/musclemap-wholebody-v1.3-fp32.onnx",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5bcb0147d2a876c9a53128119a786c96aa6937b0/examples/musclemap/abdominal-dixon/dixon_in_phase.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5bcb0147d2a876c9a53128119a786c96aa6937b0/examples/musclemap/abdominal-dixon/dixon_fat.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5bcb0147d2a876c9a53128119a786c96aa6937b0/examples/musclemap/abdominal-dixon/dixon_water.nii.gz"
     ],
     "vesselboost": [
       "https://cdn.jsdelivr.net/npm/localforage@1.10.0/+esm",

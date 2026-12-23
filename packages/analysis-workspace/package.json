@@ -20,5 +20,8 @@
   "dependencies": {
     "@neurodesk/webapp-components": "workspace:*",
     "@neurodesk/registration": "workspace:*"
+  },
+  "devDependencies": {
+    "jsdom": "24.1.3"
   }
 }

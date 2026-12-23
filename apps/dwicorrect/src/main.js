@@ -309,7 +309,7 @@ async function loadFiles(filesPromise, signal) {
         }
       }
     }
-    const firstFile = new File([await gzipBytes(createNiftiFromData(Float32Array.from(first), dwi.buffer, { dims: frames.dims }))], "first_volume.nii.gz");
+    const firstFile = new File([await gzipBytes(createNiftiFromData(Float32Array.from(first), dwi.buffer, { dims: frames.dims, calMax: "robust" }))], "first_volume.nii.gz");
     controller.signal.throwIfAborted();
     const loaded = {
       name: dwi.image.name,

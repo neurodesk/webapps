@@ -5,6 +5,7 @@ import {
   affineDeterminant3,
 } from "@neurodesk/webapp-components/file-io/nifti-volume";
 import { decodeNiftiBuffer, readNiftiFrames } from "@neurodesk/webapp-components/file-io";
+import { bestNonEmptySlice, robustDisplayWindow } from "./slice-stats.js";
 
 export function requireGrid(first, second) {
   const dimensionsMatch = first.dims.every((n, i) => n === second.dims[i]);
@@ -71,5 +72,13 @@ export function imageResult(title, grid, data, labels = false) {
     { dims: grid.dims, affine: grid.affine, data, transforms: grid.transforms, version: grid.version },
     title
   );
-  return { title, bytes, extension: "nii", preview: { dims: grid.dims, data, labels } };
+  const win = labels ? null : robustDisplayWindow(data);
+  const preview = {
+    dims: grid.dims,
+    data,
+    labels,
+    initial: bestNonEmptySlice(grid.dims, data, { labels, win }),
+    ...(win ? { displayMin: win.min, displayMax: win.max } : {}),
+  };
+  return { title, bytes, extension: "nii", preview };
 }

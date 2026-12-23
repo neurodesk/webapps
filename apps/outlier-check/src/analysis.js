@@ -18,7 +18,8 @@ export function analyze(table, { column, factor }) {
     note: 'Blank flags indicate missing values. Points outside the fences are highlighted.',
     plot: {
       type: 'scatter', x: 'Input row', y: column, limits: [low, high],
-      points: values.map((value, i) => [positions[i] + 1, value, flags[i] === 'Within' ? 0 : 1]),
+      labels: ['Within', 'Flagged'], integerX: true, xRange: [1, table.rows.length],
+      points: values.map((value, i) => [positions[i] + 1, value, flags[i] === 'Within' ? 0 : 1, positions[i] + 1]),
     },
   };
 }

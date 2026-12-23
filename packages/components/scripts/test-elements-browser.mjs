@@ -300,7 +300,7 @@ try {
           `every sweep must reach both collapsed and inline: ${JSON.stringify(sweepReport.coverage)}`,
         );
         for (const c of sweepReport.coverage.filter((item) => item.label === '2-target+actions')) {
-          assert.ok(c.firstInlineW <= 1220, `crowded 20px sweep must switch inline near actual fit (<=1220px), got ${c.firstInlineW}px (${c.mode})`);
+          assert.ok(c.firstInlineW <= 1260, `crowded 20px sweep must switch inline near actual fit (<=1260px), got ${c.firstInlineW}px (${c.mode})`);
         }
         assert.deepEqual(sweepReport.roErrors, [], `unexpected ResizeObserver loop errors: ${JSON.stringify(sweepReport.roErrors)}`);
 

@@ -11,8 +11,11 @@ import {
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
-import { canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
+import { GenomicsLimitError } from "@neurodesk/genomics-core/io";
+import { analyzeTree, parseNewick } from "@neurodesk/genomics-core/newick";
+import { bindCanvasHoverInspector, canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { drawPhylogeneticTree } from "@neurodesk/genomics-core/plots-wave2";
+import { createInputPreviewController, renderNewickPreviewResult, renderStagedFilesPreviewHtml } from "@neurodesk/genomics-core/preview";
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
 import { createGenomicsRunController } from "@neurodesk/genomics-core/runner";
 import { serializeDelimited } from "@neurodesk/genomics-core/tables";
@@ -23,6 +26,44 @@ import pkg from "../package.json";
 const $ = (id) => document.getElementById(id);
 const APP_ID = "tree-view";
 const APP_TITLE = "Tree View";
+const PREVIEW_MAX_NODES = 5000;
+
+function formatPreviewBytes(n) {
+  const bytes = Number(n) || 0;
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function buildMetaPreviewFromResult(result) {
+  const cols = result?.metadata?.columns;
+  if (!Array.isArray(cols) || !cols.length || !Array.isArray(result.tips)) return null;
+  const shownCols = cols.slice(0, 7);
+  const matchedTips = result.tips.filter((t) => t?.attributes && Object.keys(t.attributes).length > 0);
+  if (!matchedTips.length) return null;
+  const displayHeaders = ["Taxon", ...shownCols];
+  const rows = matchedTips.slice(0, 10).map((tip) => [
+    String(tip.name ?? ""),
+    ...shownCols.map((col) => {
+      const val = String(tip.attributes?.[col] ?? "").trim();
+      return val.length > 48 ? `${val.slice(0, 47)}…` : val;
+    }),
+  ]);
+  const numericColumns = new Set();
+  for (let c = 1; c < displayHeaders.length; c++) {
+    let seen = 0;
+    let nums = 0;
+    for (const row of rows) {
+      const val = row[c];
+      if (!val || /^(?:na|nan|null|\.|—|-)$/i.test(val)) continue;
+      seen += 1;
+      if (Number.isFinite(Number(val))) nums += 1;
+    }
+    if (seen > 0 && nums / seen >= 0.7) numericColumns.add(c);
+  }
+  return { displayHeaders, rows, numericColumns };
+}
 
 const workspace = mountImagingWorkspace({
   controls: "#controls",
@@ -86,6 +127,12 @@ const runner = createGenomicsRunController({
   onLog: (msg, level) => log.log(msg, level, "analysis"),
 });
 
+const preview = createInputPreviewController({
+  onUpdate: () => {
+    if (!currentRun) renderActiveView();
+  },
+});
+
 function normalizeParams(raw = {}) {
   const rooting = raw.rooting ?? $("rootingSelect").value;
   return {
@@ -125,11 +172,32 @@ function renderActiveView() {
   const reportEl = $("report");
   const emptyEl = $("emptyState");
   const hasRun = Boolean(currentRun);
-  emptyEl.hidden = hasRun;
+  const pv = preview.getState();
+  const hasPreview = preview.hasPreview();
+  emptyEl.hidden = hasRun || hasPreview;
   if (!hasRun) {
+    const palette = readGenomicsPalette(document);
+    if (hasPreview) {
+      if (pv.viewerData?.result && activeView !== "report") {
+        canvas.hidden = false;
+        reportEl.hidden = true;
+        drawPhylogeneticTree(canvas, pv.viewerData.result, {
+          layoutMode: activeView === "radial" ? "radial" : "rectangular",
+          showSupport: $("showSupport").checked,
+          palette,
+        });
+      } else {
+        canvas.hidden = true;
+        reportEl.hidden = false;
+        reportEl.innerHTML = pv.html;
+      }
+      $("viewerPrimary").textContent = pv.primaryText || (currentFile ? currentFile.name : "");
+      $("viewerSecondary").textContent = pv.secondaryText || (currentMetaFile ? `Metadata: ${currentMetaFile.name}` : "");
+      return;
+    }
     canvas.hidden = false;
     reportEl.hidden = true;
-    clearCanvas(canvas, { palette: readGenomicsPalette(document) });
+    clearCanvas(canvas, { palette });
     $("viewerPrimary").textContent = currentFile ? currentFile.name : "";
     $("viewerSecondary").textContent = currentMetaFile ? `Metadata: ${currentMetaFile.name}` : "";
     return;
@@ -156,6 +224,24 @@ function renderActiveView() {
     ? `Max depth ${result.maxDepth.toFixed(3)} · total length ${result.totalBranchLength.toFixed(3)}`
     : "Cladogram (no branch lengths)";
 }
+
+function currentIdleSecondary() {
+  if (currentRun?.result) {
+    const { result } = currentRun;
+    return result.hasBranchLengths
+      ? `Max depth ${result.maxDepth.toFixed(3)} · total length ${result.totalBranchLength.toFixed(3)}`
+      : "Cladogram (no branch lengths)";
+  }
+  if (preview.hasPreview()) {
+    return preview.getState().secondaryText || (currentMetaFile ? `Metadata: ${currentMetaFile.name}` : "");
+  }
+  return currentMetaFile ? `Metadata: ${currentMetaFile.name}` : "";
+}
+
+const stopHover = bindCanvasHoverInspector($("canvas"), {
+  targetEl: $("viewerSecondary"),
+  getIdleText: currentIdleSecondary,
+});
 
 const results = createResultList({
   element: $("resultList"),
@@ -204,7 +290,76 @@ function setInputs(file, metaFile, { announcePrimary = true, announceSecondary =
   $("outputSection").open = false;
   updateInputUi();
   progress.reset(currentFile ? "Ready" : "Drag and drop files");
-  renderActiveView();
+  if (currentFile || currentMetaFile) {
+    const missingNote = !currentFile && currentMetaFile ? "Drop a Newick tree (.nwk or .tre) to render." : "";
+    void preview.load(currentFile ? [currentFile] : [], {
+      kind: "newick",
+      secondaryFiles: currentMetaFile ? [currentMetaFile] : [],
+      actionLabel: "Render tree",
+      missingNote,
+      parsers: {
+        maxNodes: PREVIEW_MAX_NODES,
+        parseNewick: (text, opts) => parseNewick(text, { ...opts, maxNodes: PREVIEW_MAX_NODES }),
+      },
+      parseViewer: currentFile
+        ? async (allFiles, { signal, maxDecompressedBytes }) => {
+          const treeFile = allFiles[0] ?? null;
+          const metaFile = allFiles[1] ?? null;
+          if (!treeFile) return null;
+          try {
+            signal?.throwIfAborted();
+            const result = await analyzeTree(treeFile, {
+              metadataFile: metaFile,
+              rooting: "as-is",
+              maxDecompressedBytes,
+              maxNodes: PREVIEW_MAX_NODES,
+              signal,
+            });
+            signal?.throwIfAborted();
+            const metaPreview = metaFile ? buildMetaPreviewFromResult(result) : null;
+            const summary = renderNewickPreviewResult(result, treeFile, metaPreview, metaFile, {
+              actionLabel: "Render tree",
+              missingNote,
+            });
+            return {
+              viewerData: { kind: "tree-view", result },
+              ...summary,
+            };
+          } catch (err) {
+            if (signal?.aborted) throw err;
+            const isNodeLimit = /exceeds .* nodes/i.test(err?.message || "");
+            const isByteLimit = err instanceof GenomicsLimitError || err?.name === "GenomicsLimitError";
+            if (isNodeLimit || isByteLimit) {
+              const previewCard = {
+                label: "Preview",
+                value: isNodeLimit
+                  ? "Large tree (>5,000 nodes — click Render tree)"
+                  : "Large input (>2 MB — click Render tree)",
+              };
+              const renderHtml = (extraCards = []) => renderStagedFilesPreviewHtml(allFiles, {
+                actionLabel: "Render tree",
+                missingNote,
+                extraCards: [previewCard, ...(Array.isArray(extraCards) ? extraCards : [])],
+              });
+              const totalBytes = allFiles.reduce((sum, f) => sum + (Number(f?.size) || 0), 0);
+              const sizeText = formatPreviewBytes(totalBytes);
+              return {
+                viewerData: null,
+                html: renderHtml(),
+                renderHtml,
+                primaryText: `${treeFile.name} · large tree staged`,
+                secondaryText: metaFile ? `${sizeText} · Meta: ${metaFile.name}` : sizeText,
+              };
+            }
+            return null;
+          }
+        }
+        : undefined,
+    });
+  } else {
+    preview.clear();
+    renderActiveView();
+  }
   if (announcePrimary) runner.announceFiles(currentFile ? [currentFile] : []);
   if (announceSecondary) announceMeta(currentMetaFile, { restoreWithUndo: restoreSecondaryWithUndo });
 }
@@ -214,6 +369,8 @@ async function runAnalysis(externalSignal, overrideParams) {
   const runFile = currentFile;
   const runMeta = currentMetaFile;
   const run = runner.beginRun(externalSignal);
+  const previewWasLoading = preview.getState().status === "loading";
+  preview.cancel();
   $("runButton").disabled = true;
   progress.begin(`Parsing ${runFile.name}…`);
 
@@ -288,6 +445,11 @@ async function runAnalysis(externalSignal, overrideParams) {
       currentRun = null;
       results.render();
       $("outputSection").open = false;
+      if (error?.name !== "AbortError") {
+        preview.suppress();
+      } else if (previewWasLoading) {
+        void preview.reload();
+      }
       renderActiveView();
       progress.reset(currentFile ? "Ready" : "Drag and drop files");
       if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");
@@ -380,11 +542,18 @@ registerAppAutomation({
   },
 });
 
-window.addEventListener("pagehide", () => {
-  exampleControl.destroy();
-  runner.supersedeActive();
-  stopThemeWatch();
-  resizeObserver?.disconnect();
+window.addEventListener("pagehide", (event) => {
+  exampleControl.cancel();
+  preview.cancel();
+  if (event.persisted) {
+    runner.cancelActive();
+  } else {
+    exampleControl.destroy();
+    runner.supersedeActive();
+    stopHover();
+    stopThemeWatch();
+    resizeObserver?.disconnect();
+  }
 });
 
 export default Object.freeze({ workspace, toolbar, log, info, results });

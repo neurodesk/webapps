@@ -65,7 +65,7 @@ export interface NiftiFromDataOptions {
   preserveScaling?: boolean;
   spacing?: [number, number, number];
   calMin?: number;
-  calMax?: number;
+  calMax?: number | 'robust';
   range?: 'auto';
   clampCalMax?: boolean;
 }

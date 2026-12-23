@@ -9,10 +9,11 @@ import {
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { withTableHandoff } from "./tables.js";
-import { buildInputPreview } from "./preview.js";
+import { buildInputPreview, hasPreviewableInput } from "./preview.js";
 import { showImagePreview, showReport, showSlices } from "./view.js";
 
 const $ = (id) => document.getElementById(id);
+const INPUT_PREVIEW_ROLE = "__input__";
 
 function compute(makeWorker, inputs, parameters, signal) {
   return new Promise((resolve, reject) => {
@@ -60,6 +61,8 @@ export function createAnalysis({
   }
   let output;
   let stopView;
+  let activeViewKind = "empty";
+  let currentResultRole = null;
   let controller;
   let generation = 0;
   let previewToken = 0;
@@ -86,8 +89,26 @@ export function createAnalysis({
   bindInfoTooltips(document);
 
   function view(role) {
+    if (role === INPUT_PREVIEW_ROLE) {
+      if (!Object.keys(inputs).length) return;
+      const prevRole = currentResultRole;
+      resultSelector.value = INPUT_PREVIEW_ROLE;
+      const pendingPreview = showInputPreview({ allowWithOutput: true });
+      const requestToken = previewToken;
+      void pendingPreview.then((shown) => {
+        if (shown) {
+          results.setActive(null);
+        } else if (requestToken === previewToken && activeViewKind === "result" && resultSelector.value === INPUT_PREVIEW_ROLE) {
+          resultSelector.value = prevRole ?? "";
+        }
+      });
+      return;
+    }
     const item = output?.results[role];
     if (!item?.viewable) return;
+    previewToken++;
+    activeViewKind = "result";
+    currentResultRole = role;
     resultSelector.value = role;
     stopView?.();
     stopView = null;
@@ -113,14 +134,22 @@ export function createAnalysis({
     { app: app.id, title: app.title },
     (message) => progress.setError(message)
   );
-  function invalidate() {
-    previewToken++;
+  function clearResults() {
     transfers.render();
-    stopView?.();
-    stopView = null;
     output = null;
+    currentResultRole = null;
     resultSelector.hidden = true;
     resultSelector.replaceChildren();
+    results.setActive(null);
+    results.render();
+    $("outputSection").open = false;
+  }
+  function invalidate() {
+    previewToken++;
+    clearResults();
+    stopView?.();
+    stopView = null;
+    activeViewKind = "empty";
     $("report").hidden = true;
     $("report").replaceChildren();
     $("plane").hidden = true;
@@ -128,9 +157,6 @@ export function createAnalysis({
     $("emptyState").hidden = false;
     $("gl1").width = 1;
     $("location").textContent = "";
-    results.setActive(null);
-    results.render();
-    $("outputSection").open = false;
   }
   function currentParameters() {
     return Object.fromEntries(
@@ -155,28 +181,30 @@ export function createAnalysis({
     if (!activeParameters) return { ...sourceParams };
     return Object.fromEntries(Object.entries(sourceParams).filter(([key]) => activeParameters.has(key)));
   }
-  async function showInputPreview({ allowTable = true } = {}) {
-    if (output || controller || !Object.keys(inputs).length) return;
+  async function showInputPreview({ allowTable = true, allowWithOutput = false } = {}) {
+    if ((output && !allowWithOutput) || !Object.keys(inputs).length) return false;
     const token = ++previewToken;
     const { activeRoles } = activeInputRules();
     const snapshot = filterActiveInputs(inputs, activeRoles);
-    if (!Object.keys(snapshot).length) return;
+    if (!Object.keys(snapshot).length) return false;
     let preview;
     try {
       preview = await buildInputPreview(operation.inputs, snapshot, previewCache);
     } catch {
-      return;
+      return false;
     }
-    if (token !== previewToken || output || controller || !preview) return;
-    if (preview.kind === "table" && !allowTable) return;
+    if (token !== previewToken || (output && !allowWithOutput) || !preview) return false;
+    if (preview.kind === "table" && !allowTable) return false;
     stopView?.();
     stopView = null;
+    activeViewKind = "input";
     if (preview.kind === "slices") {
       $("report").hidden = true;
       $("report").replaceChildren();
       $("emptyState").hidden = true;
       $("gl1").hidden = false;
       stopView = showSlices($("gl1"), $("plane"), $("location"), preview);
+      return true;
     } else if (preview.kind === "image") {
       $("report").hidden = true;
       $("report").replaceChildren();
@@ -184,13 +212,16 @@ export function createAnalysis({
       $("emptyState").hidden = true;
       $("gl1").hidden = false;
       stopView = showImagePreview($("gl1"), $("location"), preview.file, preview.labelPrefix);
+      return true;
     } else if (preview.kind === "table") {
       $("gl1").hidden = true;
       $("plane").hidden = true;
       $("emptyState").hidden = true;
       $("location").textContent = preview.title;
       showReport($("report"), { title: preview.title, columns: preview.columns, rows: preview.rows }, preview.note, null);
+      return true;
     }
+    return false;
   }
   function sync() {
     const busy = !!controller;
@@ -223,6 +254,8 @@ export function createAnalysis({
     $("runButton").disabled = busy || imports.size > 0 || missing.length > 0;
     $("emptyState").textContent = missing.length
       ? "Choose " + missing[0]
+      : busy
+      ? "Analysing…"
       : "Inputs ready · " + operation.title;
     const visibleInputs = filterActiveInputs(inputs, activeRoles);
     const count = Object.values(visibleInputs).flat().length;
@@ -298,8 +331,11 @@ export function createAnalysis({
         let files = await pending;
         if (own !== revision || current !== generation || controller) return;
         invalidate();
-        // A personal scan must never inherit a sample's acquisition timings or calibration.
-        if (beforeExample) {
+        // A personal upload or clearing a required input must never inherit a sample's files or acquisition timings.
+        // Only clearing an optional companion input preserves the example's primary inputs and settings.
+        const { requiredRoles } = activeInputRules();
+        const isClearingOptional = files.length === 0 && spec.minimum === 0 && !requiredRoles?.has(role);
+        if (beforeExample && !isClearingOptional) {
           setParameters(beforeExample);
           beforeExample = undefined;
           inputs = {};
@@ -316,11 +352,23 @@ export function createAnalysis({
         }
         validate(role, files);
         if (files.length) inputs[role] = files;
-        if (!imports.size) progress.reset(files.length ? "Loaded " + files[0].name : "Drag and drop files");
+        if (beforeExample && !Object.keys(inputs).length) {
+          setParameters(beforeExample);
+          beforeExample = undefined;
+        }
+        if (!imports.size) {
+          progress.reset(
+            files.length ? "Loaded " + files[0].name : Object.keys(inputs).length ? "Ready" : "Drag and drop files"
+          );
+        }
       } catch (error) {
         if (own === revision && current === generation) failure(error);
       } finally {
         if (own === revision) imports.delete(role);
+        if (beforeExample && !Object.keys(inputs).length && !imports.size) {
+          setParameters(beforeExample);
+          beforeExample = undefined;
+        }
         sync();
         if (own === revision && current === generation && !imports.size && !controller) {
           void showInputPreview();
@@ -345,15 +393,18 @@ export function createAnalysis({
     generation++;
     cancelImports();
     exampleControl.cancel();
+    const wasResult = activeViewKind === "result";
     if (request.inputs) {
       inputs = { ...request.inputs };
       beforeExample = undefined;
       setParameters(request.parameters);
     }
-    invalidate();
+    if (request.inputs || wasResult) invalidate();
+    else clearResults();
     controller = new AbortController();
     const signal = request.signal ? AbortSignal.any([controller.signal, request.signal]) : controller.signal;
     sync();
+    if (wasResult && !request.inputs && Object.keys(inputs).length) void showInputPreview();
     progress.begin("Analysing…");
     try {
       const rawParameters = currentParameters();
@@ -383,9 +434,15 @@ export function createAnalysis({
       for (const [role, r] of Object.entries(result.results)) {
         if (r.viewable) resultSelector.add(new Option(r.description, role));
       }
+      if (hasPreviewableInput(operation.inputs, runInputs)) {
+        resultSelector.add(new Option("Input preview", INPUT_PREVIEW_ROLE));
+      }
       resultSelector.hidden = resultSelector.options.length < 2;
       $("outputSection").open = true;
-      view("metrics");
+      const initialRole = output.results.metrics?.viewable
+        ? "metrics"
+        : Object.entries(output.results).find(([, r]) => r.viewable)?.[0];
+      if (initialRole) view(initialRole);
       progress.end("Analysis complete");
       log.log(result.note || "Analysis complete");
       return {
@@ -398,7 +455,7 @@ export function createAnalysis({
     } finally {
       controller = null;
       sync();
-      if (!output && Object.keys(inputs).length) void showInputPreview();
+      if (!output && Object.keys(inputs).length && activeViewKind !== "input") void showInputPreview();
     }
   }
   $("runButton").onclick = () => run().catch(() => {});

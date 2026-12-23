@@ -19,5 +19,6 @@ export * from './variants-effects.js';
 export * from './synteny.js';
 export * from './mapper.js';
 export * from './de.js';
+export * from './preview.js';
 export * from './report.js';
 export * from './runner.js';

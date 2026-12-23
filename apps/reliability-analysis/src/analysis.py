@@ -11,10 +11,22 @@ def analyze():
         estimate = (observed-expected)/(1-expected)
         k = 2
         note = "Unweighted agreement beyond chance for two raters. Labels match exactly."
+        cats = sorted(set(a) | set(b))
+        if len(cats) <= 25:
+            index = {cat: i for i, cat in enumerate(cats)}
+            mat = [[0] * len(cats) for _ in cats]
+            for first, second in values:
+                mat[index[first]][index[second]] += 1
+            plot = dict(type="confusion", labels=cats, matrix=mat, x=p["second"], y=p["first"])
+        else:
+            totals = a + b
+            top = [cat for cat, _ in totals.most_common(15)]
+            agreed = Counter(first for first, second in values if first == second)
+            plot = {**chart([agreed[cat] for cat in top], "Category", "Agreed count", top, "bar"), "integer": True}
     else:
         names = [p["first"], p["second"]] if method == "ICC" else p["features"]
         require(len(names) >= 2, "Select at least two numeric items for Cronbach alpha.")
-        _, values = complete(names)
+        pos, values = complete(names)
         x = numeric(values)
         n, k = x.shape
         if method == "Cronbach alpha":
@@ -22,6 +34,17 @@ def analyze():
             require(total > 0, "Total item scores must vary.")
             estimate = k/(k-1)*(1-x.var(axis=0, ddof=1).sum()/total)
             note = "Raw alpha on complete items. Reverse-code any negatively keyed items before use."
+            row_sums = x.sum(axis=1)
+            item_corrs = []
+            for j in range(k):
+                item = x[:, j]
+                rest = row_sums - item
+                if item.std() > 0 and rest.std() > 0:
+                    corr = float(np.corrcoef(item, rest)[0, 1])
+                    item_corrs.append(corr if np.isfinite(corr) else None)
+                else:
+                    item_corrs.append(None)
+            plot = chart(item_corrs, "Item", "Corrected item-total correlation", names, "bar")
         else:
             subjects = x.mean(axis=1, keepdims=True)
             raters = x.mean(axis=0)
@@ -32,6 +55,9 @@ def analyze():
             require(denom > 0, "The ratings have no variation.")
             estimate = (ms_subject-error)/denom
             note = "ICC(2,1) for absolute agreement between the two selected raters."
+            lo = float(x.min())
+            points = [[x[i, 0], x[i, 1], 0, int(pos[i]) + 1] for i in range(n)]
+            plot = scatter(points, p["first"], p["second"], line=dict(x=lo, y=lo, slope=1))
     unit = "Rated items" if method == "Cohen kappa" else "Subjects"
     return result(["method", "estimate", unit.lower().replace(" ", "_"), "ratings"], [[method, estimate, n, k]],
-                  {"Method": method, "Estimate": estimate, unit: n}, note)
+                  {"Method": method, "Estimate": estimate, unit: n}, note, plot)

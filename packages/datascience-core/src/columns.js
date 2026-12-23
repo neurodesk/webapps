@@ -45,19 +45,105 @@ export function resolveSettings(source, schema, selectors, requested = {}) {
   return values;
 }
 
+export function validationError(field, message) {
+  const error = new Error(message);
+  if (field) error.field = field;
+  return error;
+}
+
+function defaultLabel(key) {
+  if (typeof document === 'undefined' || !key) return null;
+  const escaped = key.replace(/["\\]/g, '\\$&');
+  return document.querySelector('label[for="' + escaped + '"]')?.textContent?.trim() || null;
+}
+
+export function formatValidationIssue(issue, schema, getLabel) {
+  const key = typeof issue?.path?.[0] === 'string' ? issue.path[0] : null;
+  const field = key ? schema?.[key] : null;
+  const resolvedLabel = typeof getLabel === 'function' ? getLabel(key) : defaultLabel(key);
+  const label = resolvedLabel || key || 'this setting';
+
+  if (key === 'features') {
+    if (issue.code === 'too_small') {
+      const minimum = field?.minimum ?? issue.minimum ?? 1;
+      const noun = minimum === 1 ? 'feature' : 'features';
+      return validationError(key, 'Select at least ' + minimum + ' numeric ' + noun + '.');
+    }
+    if (issue.code === 'too_big') {
+      const maximum = field?.maximum ?? issue.maximum ?? 32;
+      return validationError(key, 'Select at most ' + maximum + ' numeric features.');
+    }
+    return validationError(key, 'Select valid numeric features.');
+  }
+
+  if (field?.enum) {
+    return validationError(key, 'Choose a valid option for ' + label + '.');
+  }
+
+  if (field?.type === 'number' || field?.type === 'integer') {
+    const hasMin = field.minimum !== undefined;
+    const hasMax = field.maximum !== undefined;
+    if (field.type === 'integer' && issue.code === 'invalid_type' && issue.expected === 'int') {
+      if (hasMin && hasMax) {
+        return validationError(key, 'Enter a whole number between ' + field.minimum + ' and ' + field.maximum + ' for ' + label + '.');
+      }
+      return validationError(key, 'Enter a whole number for ' + label + '.');
+    }
+    if (issue.code === 'not_multiple_of' && field.multipleOf !== undefined) {
+      return validationError(key, 'Enter a multiple of ' + field.multipleOf + ' for ' + label + '.');
+    }
+    if (['too_small', 'too_big', 'invalid_type', 'not_multiple_of'].includes(issue.code)) {
+      if (hasMin && hasMax) {
+        return validationError(key, 'Enter a value between ' + field.minimum + ' and ' + field.maximum + ' for ' + label + '.');
+      }
+      if (hasMin) {
+        return validationError(key, 'Enter a value of at least ' + field.minimum + ' for ' + label + '.');
+      }
+      if (hasMax) {
+        return validationError(key, 'Enter a value of at most ' + field.maximum + ' for ' + label + '.');
+      }
+      return validationError(key, 'Enter a valid number for ' + label + '.');
+    }
+  }
+
+  if (field?.type === 'boolean') {
+    return validationError(key, 'Choose a valid setting for ' + label + '.');
+  }
+
+  if (field?.type === 'string') {
+    return validationError(key, 'Enter a valid value for ' + label + '.');
+  }
+
+  if (issue?.code === 'unrecognized_keys' && Array.isArray(issue.keys) && issue.keys.length) {
+    return validationError(null, 'Unknown setting: ' + issue.keys.join(', ') + '.');
+  }
+
+  return validationError(key, key ? 'Check the value for ' + label + '.' : 'Check the settings.');
+}
+
 export function checkColumns(source, schema, selectors, parameters) {
   for (const [key, field] of Object.entries(schema)) {
     const choices = availableColumns(key, field, source.columns, source.secondary, selectors);
     if (choices && !choices.some(c => c.name === parameters[key])) {
-      throw new Error('Choose an available column for ' + field.description);
+      throw validationError(key, 'Choose an available column for ' + (field.description ?? key));
     }
     if (key === 'features') {
       const names = parameters.features;
-      if (!Array.isArray(names) || names.length < field.minimum || names.length > field.maximum) {
-        throw new Error('Select between ' + field.minimum + ' and ' + field.maximum + ' numeric features.');
+      const minimum = field.minimum ?? 0;
+      const maximum = field.maximum ?? 32;
+      if (!Array.isArray(names) || names.length < minimum || names.length > maximum) {
+        throw validationError('features', 'Select between ' + minimum + ' and ' + maximum + ' numeric features.');
       }
       if (new Set(names).size !== names.length || names.some(name => !source.columns.some(c => c.numeric && c.name === name))) {
-        throw new Error('Choose distinct numeric features from this table.');
+        throw validationError('features', 'Choose distinct numeric features from this table.');
+      }
+      const conflict = schema.target && parameters.target && names.includes(parameters.target)
+        ? parameters.target
+        : schema.group && parameters.group && names.includes(parameters.group)
+          ? parameters.group
+          : null;
+      if (conflict) {
+        throw validationError('features', 'Choose distinct columns: features cannot include ' + conflict + '.');
       }
     }
   }

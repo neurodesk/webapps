@@ -1431,6 +1431,7 @@ async function runInference(config) {
   const origDims = [...dims];
   const origVoxelSize = [...voxelSize];
 
+  const { perm: orientationPerm } = MuscleMapMonaiCompat.getOrientationTransform(affine);
   const sourceChunkSize = resolveSourceChunkSize(sourceChunkSizeSetting, nz);
   const sourceChunkCount = Math.ceil(nz / sourceChunkSize);
   const inferenceBatchSize = resolveChunkSize(chunkSizeSetting, NUM_CLASSES, ROI_H, ROI_W);
@@ -1438,6 +1439,12 @@ async function runInference(config) {
     `MONAI-compatible pipeline: ${sourceChunkCount} source chunks of up to ${sourceChunkSize} slices, ` +
     `overlap=${overlap}, inference batch=${inferenceBatchSize}`
   );
+  if (orientationPerm[2] !== 2 && sourceChunkCount > 1) {
+    postLog(
+      `Warning: Non-axial volume (RAS Z on source axis ${orientationPerm[2]}). ` +
+      'Source-axis chunking slices along axis 2 to match upstream MuscleMap; choose Full Volume in Source Slices per Chunk to process whole axial slices.'
+    );
+  }
 
   const modelData = await loadModel(model.asset, modelName, 0.05, 0.18);
   postProgress(0.23, 'Loading ONNX model...');
@@ -1466,7 +1473,7 @@ async function runInference(config) {
         CROP_MARGIN
       );
       const [workingX, workingY, workingZ] = prepared.dims;
-      estimatedWorkingSlices = sourceChunkCount * workingZ;
+      estimatedWorkingSlices = processedWorkingSlices + workingZ + (sourceChunkCount - chunkIndex - 1) * workingZ;
       postLog(
         `Source chunk ${chunkIndex + 1}/${sourceChunkCount}: ${start}:${end} -> ` +
         `${Math.max(workingX, SPATIAL_PAD[0], ROI_H)}x${Math.max(workingY, SPATIAL_PAD[1], ROI_W)}x${workingZ}`

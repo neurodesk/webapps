@@ -10,40 +10,50 @@ const examples = JSON.parse(await readFile(new URL('../examples.json', import.me
 async function loadAdapter() {
   let options;
   const loaded = [];
-  const app = { updateOutput() {}, fileIOController: { clearFiles() {}, addFiles(files) { loaded.push(...files); } }, inputReady: Promise.resolve() };
+  let resetCalls = 0;
+  const app = {
+    updateOutput() {},
+    resetForInputReplacement() { resetCalls++; },
+    fileIOController: { clearFiles() {}, addFiles(files) { loaded.push(...files); } },
+    inputReady: Promise.resolve()
+  };
   const selector = {};
   const scope = {};
   const input = { closest: () => ({ prepend(element) { assert.equal(element, selector); } }), classList: { remove() {} } };
   const document = { baseURI: 'https://example.org/musclemap/', getElementById: () => input, querySelector: selector => { assert.equal(selector, '.app-container'); return scope; } };
   await setup(value => { options = value; assert.equal(value.scope, scope); return selector; },
     async () => ({ ok: true, json: async () => examples }), document).call(app);
-  return { app, options, loaded };
+  return { app, options, loaded, getResetCalls: () => resetCalls };
 }
 
-test('selecting the example imports its complete scientific inputs without running processing', async () => {
-  const { options, loaded } = await loadAdapter();
+test('selecting the example imports its complete scientific inputs and clears stale results without running processing', async () => {
+  const { options, loaded, getResetCalls } = await loadAdapter();
   const files = examples[0].files.map(file => new File(['example'], file.name));
   await options.onLoad(examples[0], { fetchFiles: async () => files, assertCurrent() {} });
-  assert.equal(loaded.length, 1);
+  assert.equal(getResetCalls(), 1);
+  assert.equal(loaded.length, files.length);
   assert.deepEqual(loaded.map(file => file.name), examples[0].files.map(file => file.name));
 });
 
-test('cancelled download never replaces the current inputs', async () => {
-  const { options, loaded } = await loadAdapter();
+test('cancelled download never replaces the current inputs or clears results', async () => {
+  const { options, loaded, getResetCalls } = await loadAdapter();
   await assert.rejects(options.onLoad(examples[0], {
     fetchFiles: async () => [],
     assertCurrent() { throw new DOMException('Cancelled', 'AbortError'); },
   }), { name: 'AbortError' });
+  assert.equal(getResetCalls(), 0);
   assert.deepEqual(loaded, []);
 });
 
 test('failed download leaves inputs untouched and can be retried', async () => {
-  const { options, loaded } = await loadAdapter();
+  const { options, loaded, getResetCalls } = await loadAdapter();
   await assert.rejects(options.onLoad(examples[0], {
     fetchFiles: async () => { throw new Error('Download failed'); }, assertCurrent() {},
   }), /Download failed/);
+  assert.equal(getResetCalls(), 0);
   assert.deepEqual(loaded, []);
   const files = examples[0].files.map(file => new File(['example'], file.name));
   await options.onLoad(examples[0], { fetchFiles: async () => files, assertCurrent() {} });
-  assert.equal(loaded.length, 1);
+  assert.equal(getResetCalls(), 1);
+  assert.equal(loaded.length, files.length);
 });

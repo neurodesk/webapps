@@ -649,3 +649,31 @@ test('Wave 3 Round 3 regressions: exact BED union read filter, exact integer pro
   assert.equal(mConst.moransI, 0);
   assert.equal(mConst.zScore, null);
 });
+
+test('analyzeVariantEffects passOnly excludes unfiltered FILTER="." records unless includeUnfiltered is true', async () => {
+  const vcf = [
+    '##fileformat=VCFv4.2',
+    '##INFO=<ID=CSQ,Number=.,Type=String,Description="Format: Allele|Consequence|IMPACT|SYMBOL">',
+    '#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO',
+    'chr17\t7674220\trs1\tC\tT\t.\t.\tCSQ=T|stop_gained|HIGH|TP53',
+    'chr17\t7675088\trs2\tC\tT\t99\tLowQual\tCSQ=T|missense_variant|MODERATE|TP53',
+    '',
+  ].join('\n');
+  const bytes = new TextEncoder().encode(vcf);
+
+  const strictPass = await analyzeVariantEffects(bytes, { passOnly: true, pickWorst: true });
+  assert.equal(strictPass.matchedCount, 0);
+  assert.equal(strictPass.records.length, 0);
+
+  const withUnfiltered = await analyzeVariantEffects(bytes, {
+    passOnly: true,
+    includeUnfiltered: true,
+    pickWorst: true,
+  });
+  assert.equal(withUnfiltered.matchedCount, 1);
+  assert.equal(withUnfiltered.records[0].id, 'rs1');
+  assert.equal(withUnfiltered.records[0].filter, '.');
+
+  const unfilteredAll = await analyzeVariantEffects(bytes, { passOnly: false, pickWorst: true });
+  assert.equal(unfilteredAll.matchedCount, 2);
+});

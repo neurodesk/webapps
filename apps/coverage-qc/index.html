@@ -41,6 +41,14 @@
               <input id="targetDepth" type="number" min="1" max="500" step="5" value="20" inputmode="numeric" />
             </div>
           </div>
+          <div class="nd-field">
+            <label for="depthScale">Depth scale</label>
+            <select id="depthScale">
+              <option value="auto" selected>Auto (log on spikes)</option>
+              <option value="linear">Linear</option>
+              <option value="log">Log10</option>
+            </select>
+          </div>
           <label class="nd-check"><input id="excludeDups" type="checkbox" checked /><span>Exclude PCR duplicates (0x400)</span></label>
           <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Compute coverage</button>
           <p class="nd-hint">Research use only. BAM and BED files stay local in your browser.</p>
