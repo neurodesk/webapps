@@ -1557,6 +1557,10 @@ class VesselBoostApp {
         badge.classList.add('badge-pending');
         badge.textContent = 'Pending';
         break;
+      case 'failed':
+        badge.classList.add('badge-skipped');
+        badge.textContent = 'Failed';
+        break;
     }
   }
 
@@ -2030,10 +2034,12 @@ class VesselBoostApp {
     this.setStatusError(true);
     this.progress.end(msg ? `Error: ${msg}` : 'Error', { success: false });
 
-    // Reset any running or failed step badges out of the running state
+    // Reflect failed steps clearly in the sidebar while clearing any leftover running badges
     for (const step of Config.PIPELINE_STEPS) {
       const status = this.inferenceExecutor.getStepStatus(step);
-      if (status === 'running' || status === 'failed') {
+      if (status === 'failed') {
+        this.updateStepBadge(step, 'failed');
+      } else if (status === 'running') {
         this.updateStepBadge(step, 'pending');
       }
     }

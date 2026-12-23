@@ -333,6 +333,16 @@ export function createVesselBoostPipeline({
     }
 
     workerState.nativeRasSpacing = [...prepared.rasSpacing];
+    workerState.preDownsampleData = null;
+    workerState.preDownsampleDims = null;
+    workerState.preDownsampleSpacing = null;
+    workerState.preDownsampleHeaderBytes = null;
+    workerState.preDownsampleOrigDims = null;
+    workerState.preDownsampleOrigHeaderBytes = null;
+    workerState.preDownsamplePerm = null;
+    workerState.preDownsampleFlip = null;
+    workerState.preDownsampleIsIdentity = null;
+    workerState.preN4Data = null;
     workerState.brainMask = null;
     workerState.preBETMask = null;
     workerState.denoisedData = null;

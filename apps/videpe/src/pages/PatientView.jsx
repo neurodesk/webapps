@@ -552,8 +552,18 @@ export const PatientView = () => {
         await Promise.all(loadTasks);
       } catch (taskErr) {
         loadAborted = true;
-        handleEegReset();
-        handleImagingReset();
+        // Only clear viewer state if this load is still the active one; a superseded load's
+        // assertCurrent() error must never wipe what a newer example load has already shown.
+        let stillCurrent = true;
+        try {
+          assertCurrent();
+        } catch {
+          stillCurrent = false;
+        }
+        if (stillCurrent) {
+          handleEegReset();
+          handleImagingReset();
+        }
         throw taskErr;
       }
       assertCurrent();

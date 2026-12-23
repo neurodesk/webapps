@@ -1,4 +1,5 @@
 ---
+"@neurodesk/vesselboost": patch
 "phantomkit": patch
 "videpe": patch
 "vesselboost": patch
