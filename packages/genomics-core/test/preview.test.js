@@ -985,7 +985,7 @@ test('cell-atlas 6,000-gene combined TSV reports exact 6,000 × 3 and single gen
   assert.doesNotMatch(scGenesNamed.html, /Sample Features &amp; Barcodes/);
 });
 
-test('previewNewick enforces 5,000-node fallback cap and renderOversizedTreePreviewResult builds clean summary', async () => {
+test('previewNewick enforces 5,000-node and 2 MiB byte fallback caps and renderOversizedTreePreviewResult builds clean summary', async () => {
   const tips = Array.from({ length: 5050 }, (_, i) => `t${i}:0.1`);
   const bigNewick = `(${tips.join(',')});\n`;
   const prev = await buildInputPreview([makeFile(bigNewick, 'huge.nwk')], {
@@ -995,6 +995,19 @@ test('previewNewick enforces 5,000-node fallback cap and renderOversizedTreePrev
   assert.equal(prev.summary.oversized, true);
   assert.match(prev.html, /Large tree \(&gt; 5,000 nodes\)/);
   assertHintsWithinLimit(prev.html);
+
+  // Compressed tree with only 2 tips (3 nodes) whose decompressed text exceeds 2 MiB reports byte limit, not node limit
+  const bigByteNewick = `(a_${'X'.repeat(1_200_000)}:0.1,b_${'Y'.repeat(1_200_000)}:0.2);\n`;
+  const gzBigTree = makeFile(gzipSync(new TextEncoder().encode(bigByteNewick)), 'huge_compressed.nwk.gz');
+  assert.ok(gzBigTree.size < MAX_VIEWER_PREVIEW_BYTES);
+  const bytePrev = await buildInputPreview([gzBigTree], {
+    kind: 'newick',
+    parsers: { parseNewick },
+  });
+  assert.equal(bytePrev.summary.oversized, true);
+  assert.match(bytePrev.html, /Large tree \(&gt; 2\.00 MB\)/);
+  assert.doesNotMatch(bytePrev.html, /5,000 nodes/);
+  assertHintsWithinLimit(bytePrev.html);
 
   const direct = renderOversizedTreePreviewResult(makeFile('()', 'big.nwk'), null, {
     reason: 'Large tree (> 5,000 nodes) — inspect on Run',
@@ -1122,20 +1135,35 @@ test('Genome Tracks uses 1-based BED coordinates, GenBank header-only avoids 0 f
 });
 
 test('indexed preview budgets share ref & gzip-VCF limits across files, signal VCF block exhaustion, and keep Cell Atlas partial bundles intact', async () => {
-  // 1. Two BAM files with 1,500 refs each share the 2,000-ref preview budget (2nd BAM hits limit)
+  // 1. GRCh38 decoy+HLA scale (3,366 refs) previews cleanly in both BAM and BGZF VCF,
+  //    while a second BAM pushing the aggregate past the shared 5,000-ref budget hits the limit.
   const makeMultiRefBam = (prefix, count) => {
     const refs = Array.from({ length: count }, (_, i) => ({ name: `${prefix}_${i}`, length: 1000 }));
     const { bamBytes } = buildBamAndBaiBytes(refs, []);
     return makeFile(bamBytes, `${prefix}.bam`);
   };
-  const bam1 = makeMultiRefBam('a', 1500);
-  const bam2 = makeMultiRefBam('b', 1500);
+  const bam1 = makeMultiRefBam('a', 3366);
+  const bam2 = makeMultiRefBam('b', 2000);
   const twoBamPrev = await buildInputPreview([bam1, bam2], {
     kind: 'tracks',
     parsers: { parseBamHeader },
   });
-  assert.match(twoBamPrev.html, /1500 @SQ contig\(s\)/);
+  assert.match(twoBamPrev.html, /3366 @SQ contig\(s\)/);
   assert.match(twoBamPrev.html, /Large header \(inspect on Run\)/);
+
+  const grch38VcfLines = [
+    '##fileformat=VCFv4.2',
+    ...Array.from({ length: 3366 }, (_, i) => `##contig=<ID=h${i},length=10000>`),
+    '#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO',
+    'h0\t10\t.\tA\tG\t50\tPASS\t.',
+  ].join('\n') + '\n';
+  const grch38VcfBgzf = encodeBgzf(new TextEncoder().encode(grch38VcfLines));
+  const grch38VcfPrev = await buildInputPreview([makeFile(grch38VcfBgzf, 'grch38.vcf.gz')], {
+    kind: 'tracks',
+    parsers: { parseVcfContigLengths },
+  });
+  assert.match(grch38VcfPrev.html, /3366 contig\(s\) in header/);
+  assert.doesNotMatch(grch38VcfPrev.html, /Large header/);
 
   // 2. Three non-BGZF gzip VCF files share the 512 KiB preview byte budget
   const bigVcfText = [
@@ -1258,15 +1286,43 @@ test('indexed preview budgets share ref & gzip-VCF limits across files, signal V
   assert.match(corruptBamPrev.html, /corrupt_crc\.bam<\/td><td>BAM<\/td><td class="nd-numeric">[^<]+<\/td><td>Header unreadable<\/td>/);
   assert.match(corruptBamPrev.html, /after_corrupt_bam\.vcf\.gz<\/td><td>Tabix VCF<\/td><td class="nd-numeric">[^<]+<\/td><td>Header deferred \(preview budget\)<\/td>/);
 
-  // Corrupt BGZF CRC on VCF charges inflated bytes in both helper and fallback paths
-  const corruptVcfBlk = encodeBgzf(enc.encode(`##fileformat=VCFv4.2\n#${'Z'.repeat(65_000)}\n`));
-  corruptVcfBlk[corruptVcfBlk.byteLength - 8] ^= 0xff;
+  // Corrupt BGZF CRC and ISIZE on the final data block (before the 28-byte EOF marker)
+  // charge inflated bytes in both helper and streaming fallback paths.
+  const corruptVcfPayload = enc.encode(`##fileformat=VCFv4.2\n#${'Z'.repeat(65_000)}\n`);
+  const corruptVcfBlk = encodeBgzf(corruptVcfPayload, { blockSize: 60_000 });
+  corruptVcfBlk[corruptVcfBlk.byteLength - 28 - 8] ^= 0xff; // corrupt CRC32 on final data block
   let corruptVcfBytesReported = 0;
   await assert.rejects(
     () => parseVcfContigLengths(corruptVcfBlk, { onBytesRead: (n) => { corruptVcfBytesReported = n; } }),
     /CRC32 mismatch/,
   );
-  assert.ok(corruptVcfBytesReported > 65_000, `expected >65000 inflated bytes charged before CRC throw, got ${corruptVcfBytesReported}`);
+  assert.equal(corruptVcfBytesReported, corruptVcfPayload.byteLength);
+
+  const corruptVcfIsize = encodeBgzf(corruptVcfPayload, { blockSize: 60_000 });
+  corruptVcfIsize[corruptVcfIsize.byteLength - 28 - 4] ^= 0xff; // corrupt ISIZE on final data block
+  let corruptIsizeBytesReported = 0;
+  await assert.rejects(
+    () => parseVcfContigLengths(corruptVcfIsize, { onBytesRead: (n) => { corruptIsizeBytesReported = n; } }),
+    /ISIZE mismatch/,
+  );
+  assert.equal(corruptIsizeBytesReported, corruptVcfPayload.byteLength);
+
+  // Full 512 KiB BGZF VCF whose final data block CRC is corrupted exhausts the shared budget
+  // in both the parseVcfContigLengths helper path and the pure streaming fallback path.
+  const corruptFullVcfBgzf = encodeBgzf(enc.encode(badPayload), { blockSize: 60_000 });
+  corruptFullVcfBgzf[corruptFullVcfBgzf.byteLength - 28 - 8] ^= 0xff;
+  const corruptVcfHelperPrev = await buildInputPreview(
+    [makeFile(corruptFullVcfBgzf, 'corrupt_bgzf.vcf.gz'), makeFile(line500Gz, 'after_corrupt_vcf.vcf.gz')],
+    { kind: 'tracks', parsers: { parseVcfContigLengths } },
+  );
+  assert.match(corruptVcfHelperPrev.html, /after_corrupt_vcf\.vcf\.gz<\/td><td>Tabix VCF<\/td><td class="nd-numeric">[^<]+<\/td><td>Header deferred \(preview budget\)<\/td>/);
+
+  const corruptVcfFallbackPrev = await buildInputPreview(
+    [makeFile(corruptFullVcfBgzf, 'corrupt_bgzf_fallback.vcf.gz'), makeFile(line500Gz, 'after_corrupt_fallback.vcf.gz')],
+    { kind: 'tracks', parsers: {} },
+  );
+  assert.match(corruptVcfFallbackPrev.html, /corrupt_bgzf_fallback\.vcf\.gz<\/td><td>Tabix VCF<\/td><td class="nd-numeric">[^<]+<\/td><td>Header unreadable<\/td>/);
+  assert.match(corruptVcfFallbackPrev.html, /after_corrupt_fallback\.vcf\.gz<\/td><td>Tabix VCF<\/td><td class="nd-numeric">[^<]+<\/td><td>Header deferred \(preview budget\)<\/td>/);
 
   // 9. Stub injected parsers omitting byte reporting fall back to 64 KiB/file so the 9th file defers
   const nineBw = Array.from({ length: 9 }, (_, i) => makeFile('stub', `s${i + 1}.bw`));

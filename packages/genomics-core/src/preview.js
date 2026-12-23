@@ -5,7 +5,7 @@ export const MAX_VIEWER_PREVIEW_BYTES = 2 * 1024 * 1024;
 const PREVIEW_CHUNK_BYTES = 32768;
 const PREVIEW_MAX_DECOMPRESSED_BYTES = 512 * 1024;
 const INDEXED_PREVIEW_BUDGET_BYTES = 512 * 1024;
-const INDEXED_PREVIEW_MAX_REFS = 2000;
+const INDEXED_PREVIEW_MAX_REFS = 5000;
 const MAX_HINT_CHARS = 90;
 const MAX_PREVIEW_HEADER_COLUMNS = 200_000;
 const DEFAULT_MAX_AB1_BYTES = 8 * 1024 * 1024;
@@ -2694,8 +2694,11 @@ async function previewNewick(primaryFiles, secondaryFiles, { actionLabel, missin
         }
       } catch (error) {
         if (isAbortError(error, signal)) throw error;
-        if (isLimitError(error) || /exceeds .* nodes/i.test(String(error?.message || ''))) {
+        const isNodeLimit = /exceeds .* nodes/i.test(String(error?.message || ''));
+        if (isNodeLimit) {
           treeLimitReason = `Large tree (> ${maxNodes.toLocaleString()} nodes) — inspect on Run`;
+        } else if (isLimitError(error)) {
+          treeLimitReason = `Large tree (> ${formatBytes(MAX_VIEWER_PREVIEW_BYTES)}) — inspect on Run`;
         } else {
           throw error;
         }
