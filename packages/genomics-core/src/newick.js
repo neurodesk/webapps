@@ -1,6 +1,27 @@
-import { readBoundedText } from './io.js';
+import { GenomicsLimitError, readBoundedText } from './io.js';
 
 const MAX_NEWICK_NODES = 20_000;
+
+function utf8ByteLen(str) {
+  let bytes = 0;
+  for (let i = 0; i < str.length; i++) {
+    const code = str.charCodeAt(i);
+    if (code <= 0x7f) bytes += 1;
+    else if (code <= 0x7ff) bytes += 2;
+    else if (code >= 0xd800 && code <= 0xdbff && i + 1 < str.length) {
+      const next = str.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        bytes += 4;
+        i += 1;
+      } else {
+        bytes += 3;
+      }
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
+}
 
 /**
  * Strip nested `[...]` Newick comments outside single-quoted labels and locate
@@ -585,10 +606,21 @@ export async function analyzeTree(file, {
   rooting = 'as-is',
   outgroupTip = '',
   showBranchLengths = true,
+  maxDecompressedBytes,
+  maxNodes,
   signal,
 } = {}) {
-  const text = typeof file === 'string' ? file : await readBoundedText(file, { signal });
-  const parsed = parseNewick(text);
+  const hasFiniteBudget = maxDecompressedBytes !== undefined && Number.isFinite(maxDecompressedBytes);
+  let text;
+  if (typeof file === 'string') {
+    if (hasFiniteBudget && utf8ByteLen(file) > maxDecompressedBytes) {
+      throw new GenomicsLimitError(`Input stream exceeds ${maxDecompressedBytes} byte budget`);
+    }
+    text = file;
+  } else {
+    text = await readBoundedText(file, { maxDecompressedBytes, signal });
+  }
+  const parsed = parseNewick(text, maxNodes !== undefined ? { maxNodes } : undefined);
   const warnings = [...parsed.warnings];
 
   let root = parsed.root;
@@ -611,7 +643,18 @@ export async function analyzeTree(file, {
 
   let metadata = null;
   if (metadataFile) {
-    const metaText = typeof metadataFile === 'string' ? metadataFile : await readBoundedText(metadataFile, { signal });
+    const metaBudget = hasFiniteBudget
+      ? Math.max(0, maxDecompressedBytes - utf8ByteLen(text))
+      : maxDecompressedBytes;
+    let metaText;
+    if (typeof metadataFile === 'string') {
+      if (hasFiniteBudget && utf8ByteLen(metadataFile) > metaBudget) {
+        throw new GenomicsLimitError(`Input stream exceeds ${metaBudget} byte budget`);
+      }
+      metaText = metadataFile;
+    } else {
+      metaText = await readBoundedText(metadataFile, { maxDecompressedBytes: metaBudget, signal });
+    }
     metadata = parseTipMetadata(metaText, tipNames);
     warnings.push(...metadata.warnings);
   }

@@ -1,4 +1,11 @@
-import { prepareCanvas, readGenomicsPalette, setCanvasHitRegions } from './plots.js';
+import {
+  prepareCanvas,
+  readGenomicsPalette,
+  setCanvasHitRegions,
+  placeLabelsWithoutOverlap,
+  repelVerticalLabels,
+  truncateTextToWidth,
+} from './plots.js';
 
 function seriesPalette(palette) {
   return [
@@ -13,6 +20,28 @@ function seriesPalette(palette) {
   ];
 }
 
+function drawDirectionMarker(ctx, direction, px, py) {
+  if (direction === 'UP') {
+    ctx.beginPath();
+    ctx.moveTo(px, py - 3.6);
+    ctx.lineTo(px + 3.2, py + 2.8);
+    ctx.lineTo(px - 3.2, py + 2.8);
+    ctx.closePath();
+    ctx.fill();
+  } else if (direction === 'DOWN') {
+    ctx.beginPath();
+    ctx.moveTo(px, py + 3.6);
+    ctx.lineTo(px + 3.2, py - 2.8);
+    ctx.lineTo(px - 3.2, py - 2.8);
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    ctx.beginPath();
+    ctx.arc(px, py, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
 /**
  * Draw Read Mapper plot: binned reference depth profile OR read identity vs MAPQ scatter.
  */
@@ -21,16 +50,38 @@ export function drawReadMapperPlot(canvas, result, { mode = 'coverage', palette 
   ctx.fillStyle = palette.bg;
   ctx.fillRect(0, 0, w, h);
 
-  const pad = { top: 36, right: 28, bottom: 44, left: 60 };
+  const pad = { top: 36, right: 34, bottom: 44, left: 60 };
   const plotW = Math.max(80, w - pad.left - pad.right);
   const plotH = Math.max(80, h - pad.top - pad.bottom);
+  const gridColor = palette.grid || palette.border;
 
   ctx.fillStyle = palette.text;
   ctx.font = '600 13px Inter, system-ui, sans-serif';
   ctx.textAlign = 'left';
 
   if (mode === 'identity') {
-    ctx.fillText('Mapped Read Identity (%) vs Mapping Quality (MAPQ)', pad.left, 20);
+    const titleMaxW = Math.max(120, plotW - 180);
+    ctx.fillText(truncateTextToWidth(ctx, 'Mapped Read Identity (%) vs Mapping Quality (MAPQ)', titleMaxW), pad.left, 20);
+
+    // Clear + Forward / − Reverse strand legend at top-right
+    const legFwdX = Math.max(pad.left + titleMaxW + 10, w - 188);
+    ctx.fillStyle = palette.strandFwd;
+    ctx.beginPath();
+    ctx.arc(legFwdX, 16, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = palette.textMuted;
+    ctx.font = '10px Inter, system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('+ Forward', legFwdX + 8, 19);
+
+    const legRevX = legFwdX + 76;
+    ctx.fillStyle = palette.strandRev;
+    ctx.beginPath();
+    ctx.arc(legRevX, 16, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = palette.textMuted;
+    ctx.fillText('− Reverse', legRevX + 8, 19);
+
     const mapped = (result.alignments || []).filter((a) => a.mapped);
     if (!mapped.length) {
       ctx.fillStyle = palette.textMuted;
@@ -48,11 +99,19 @@ export function drawReadMapperPlot(canvas, result, { mode = 'coverage', palette 
     const maxId = 100;
     const spanId = Math.max(5, maxId - minId);
 
-    ctx.strokeStyle = palette.grid;
+    // Inner x/y inset so points at MAPQ=0/60 or 100% identity never clip half-off the border
+    const xInset = 6;
+    const yInset = 5;
+    const xSpan = Math.max(1, plotW - xInset * 2);
+    const ySpan = Math.max(1, plotH - yInset * 2);
+    const xOfMq = (mq) => pad.left + xInset + (Math.min(60, Math.max(0, mq)) / 60) * xSpan;
+    const yOfId = (idPct) => pad.top + plotH - yInset - ((Math.min(maxId, Math.max(minId, idPct)) - minId) / spanId) * ySpan;
+
+    ctx.strokeStyle = gridColor;
     ctx.lineWidth = 1;
     for (let t = 0; t <= 4; t++) {
       const val = minId + (t / 4) * spanId;
-      const y = pad.top + plotH - ((val - minId) / spanId) * plotH;
+      const y = yOfId(val);
       ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(pad.left + plotW, y); ctx.stroke();
       ctx.fillStyle = palette.textMuted;
       ctx.font = '10px ui-monospace, monospace';
@@ -60,7 +119,8 @@ export function drawReadMapperPlot(canvas, result, { mode = 'coverage', palette 
       ctx.fillText(`${val.toFixed(0)}%`, pad.left - 8, y + 3);
     }
     for (let mq = 0; mq <= 60; mq += 15) {
-      const x = pad.left + (mq / 60) * plotW;
+      const x = xOfMq(mq);
+      ctx.strokeStyle = gridColor;
       ctx.beginPath(); ctx.moveTo(x, pad.top); ctx.lineTo(x, pad.top + plotH); ctx.stroke();
       ctx.fillStyle = palette.textMuted;
       ctx.textAlign = 'center';
@@ -71,11 +131,12 @@ export function drawReadMapperPlot(canvas, result, { mode = 'coverage', palette 
     ctx.strokeRect(pad.left, pad.top, plotW, plotH);
 
     const step = Math.max(1, Math.floor(mapped.length / 4000));
+    const hitRegions = [];
     for (let i = 0; i < mapped.length; i += step) {
       const a = mapped[i];
-      const x = pad.left + (Math.min(60, Math.max(0, a.mapq)) / 60) * plotW;
-      const idPct = Math.min(100, Math.max(minId, a.identity * 100));
-      const y = pad.top + plotH - ((idPct - minId) / spanId) * plotH;
+      const x = xOfMq(a.mapq);
+      const idPct = a.identity * 100;
+      const y = yOfId(idPct);
       ctx.save();
       ctx.globalAlpha = 0.65;
       ctx.fillStyle = a.strand === '-' ? palette.strandRev : palette.strandFwd;
@@ -83,7 +144,16 @@ export function drawReadMapperPlot(canvas, result, { mode = 'coverage', palette 
       ctx.arc(x, y, 2.8, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
+      hitRegions.push({
+        kind: 'point',
+        x,
+        y,
+        r: 3.4,
+        priority: 1,
+        label: `${a.name || `Read ${i + 1}`} (${a.strand || '+'}) · identity ${idPct.toFixed(1)}% · MAPQ ${a.mapq}`,
+      });
     }
+    setCanvasHitRegions(canvas, hitRegions, { width: w, height: h });
 
     ctx.fillStyle = palette.textMuted;
     ctx.font = '10px Inter, system-ui, sans-serif';
@@ -100,7 +170,7 @@ export function drawReadMapperPlot(canvas, result, { mode = 'coverage', palette 
   if (!profile.length) return;
   const maxD = Math.max(1, ...profile.map((b) => b.maxDepth));
 
-  ctx.strokeStyle = palette.grid;
+  ctx.strokeStyle = gridColor;
   ctx.lineWidth = 1;
   for (let t = 0; t <= 4; t++) {
     const val = (t / 4) * maxD;
@@ -111,7 +181,10 @@ export function drawReadMapperPlot(canvas, result, { mode = 'coverage', palette 
     ctx.textAlign = 'right';
     ctx.fillText(`${val.toFixed(0)}×`, pad.left - 8, y + 3);
   }
+  ctx.strokeStyle = palette.border;
+  ctx.strokeRect(pad.left, pad.top, plotW, plotH);
 
+  const covHits = [];
   for (let i = 0; i < profile.length; i++) {
     const b = profile[i];
     const x1 = pad.left + (b.start / len) * plotW;
@@ -126,15 +199,33 @@ export function drawReadMapperPlot(canvas, result, { mode = 'coverage', palette 
     ctx.restore();
     ctx.fillStyle = palette.strandFwd;
     ctx.fillRect(x1, pad.top + plotH - meanH, bw, meanH);
+    covHits.push({
+      kind: 'rect',
+      x: x1,
+      y: pad.top,
+      w: Math.max(2, x2 - x1),
+      h: plotH,
+      label: `${contig}:${(b.start + 1).toLocaleString()}-${b.end.toLocaleString()} · mean ${b.meanDepth.toFixed(1)}× · max ${b.maxDepth}×`,
+    });
   }
+  setCanvasHitRegions(canvas, covHits, { width: w, height: h });
 
   ctx.fillStyle = palette.textMuted;
   ctx.font = '10px ui-monospace, monospace';
-  ctx.textAlign = 'center';
   for (let t = 0; t <= 4; t++) {
     const bp = Math.round((t / 4) * len);
+    ctx.textAlign = t === 0 ? 'left' : (t === 4 ? 'right' : 'center');
     ctx.fillText(`${bp.toLocaleString()} bp`, pad.left + (t / 4) * plotW, pad.top + plotH + 16);
   }
+}
+
+function formatVerifyVariantHover(v) {
+  const posVal = v.pos ?? ((v.start ?? 0) + 1);
+  const allele = v.ref && v.alt ? ` ${v.ref}>${v.alt}` : '';
+  const dp = Number.isFinite(v.depth) ? ` · DP ${v.depth}×` : '';
+  const af = Number.isFinite(v.altFraction) ? ` · AF ${(v.altFraction * 100).toFixed(1)}%` : '';
+  const feats = Array.isArray(v.features) && v.features.length ? ` · ${v.features.join(', ')}` : '';
+  return `Pos ${Number(posVal).toLocaleString()} · ${v.type || 'VAR'}${allele}${dp}${af}${feats}`;
 }
 
 /**
@@ -146,9 +237,10 @@ export function drawPlasmidVerifyPlot(canvas, result, { mode = 'circle', palette
   ctx.fillRect(0, 0, w, h);
 
   const L = Math.max(1, result.length || 1);
+  const gridColor = palette.grid || palette.border;
 
   if (mode === 'coverage') {
-    const pad = { top: 36, right: 28, bottom: 44, left: 60 };
+    const pad = { top: 36, right: 34, bottom: 44, left: 60 };
     const plotW = Math.max(80, w - pad.left - pad.right);
     const plotH = Math.max(80, h - pad.top - pad.bottom);
 
@@ -160,7 +252,7 @@ export function drawPlasmidVerifyPlot(canvas, result, { mode = 'circle', palette
     const profile = result.profile || [];
     const maxD = Math.max(result.minDepth || 3, ...profile.map((b) => b.maxDepth), 1);
 
-    ctx.strokeStyle = palette.grid;
+    ctx.strokeStyle = gridColor;
     ctx.lineWidth = 1;
     for (let t = 0; t <= 4; t++) {
       const val = (t / 4) * maxD;
@@ -171,16 +263,30 @@ export function drawPlasmidVerifyPlot(canvas, result, { mode = 'circle', palette
       ctx.textAlign = 'right';
       ctx.fillText(`${val.toFixed(0)}×`, pad.left - 8, y + 3);
     }
+    ctx.strokeStyle = palette.border;
+    ctx.strokeRect(pad.left, pad.top, plotW, plotH);
+
+    const hitRegions = [];
 
     // Highlight low-coverage dropout spans
     for (const d of result.dropoutRegions || []) {
       const x1 = pad.left + (d.start / L) * plotW;
       const x2 = pad.left + (d.end / L) * plotW;
+      const dw = Math.max(2, x2 - x1);
       ctx.save();
       ctx.globalAlpha = 0.2;
       ctx.fillStyle = palette.sigUp;
-      ctx.fillRect(x1, pad.top, Math.max(2, x2 - x1), plotH);
+      ctx.fillRect(x1, pad.top, dw, plotH);
       ctx.restore();
+      const feats = Array.isArray(d.features) && d.features.length ? ` · ${d.features.join(', ')}` : '';
+      hitRegions.push({
+        kind: 'rect',
+        x: x1,
+        y: pad.top,
+        w: Math.max(4, dw),
+        h: plotH,
+        label: `Low-depth dropout · ${(d.start + 1).toLocaleString()}-${d.end.toLocaleString()} bp (${d.length ?? (d.end - d.start)} bp)${feats}`,
+      });
     }
 
     for (const b of profile) {
@@ -189,6 +295,14 @@ export function drawPlasmidVerifyPlot(canvas, result, { mode = 'circle', palette
       const bh = (b.meanDepth / maxD) * plotH;
       ctx.fillStyle = b.meanDepth >= (result.minDepth || 3) ? palette.qualityHigh : palette.sigUp;
       ctx.fillRect(x1, pad.top + plotH - bh, Math.max(1, x2 - x1 - 0.3), bh);
+      hitRegions.push({
+        kind: 'rect',
+        x: x1,
+        y: pad.top + plotH - Math.max(8, bh),
+        w: Math.max(2, x2 - x1),
+        h: Math.max(8, bh),
+        label: `${(b.start + 1).toLocaleString()}-${b.end.toLocaleString()} bp · mean ${b.meanDepth.toFixed(1)}×`,
+      });
     }
 
     // Variant markers
@@ -199,22 +313,32 @@ export function drawPlasmidVerifyPlot(canvas, result, { mode = 'circle', palette
       ctx.beginPath(); ctx.moveTo(vx, pad.top); ctx.lineTo(vx, pad.top + plotH); ctx.stroke();
       ctx.fillStyle = palette.sigUp;
       ctx.beginPath(); ctx.arc(vx, pad.top + 8, 3.8, 0, Math.PI * 2); ctx.fill();
+      hitRegions.push({
+        kind: 'point',
+        x: vx,
+        y: pad.top + 8,
+        r: 5,
+        priority: 2,
+        label: formatVerifyVariantHover(v),
+      });
     }
+
+    setCanvasHitRegions(canvas, hitRegions, { width: w, height: h });
 
     ctx.fillStyle = palette.textMuted;
     ctx.font = '10px ui-monospace, monospace';
-    ctx.textAlign = 'center';
     for (let t = 0; t <= 4; t++) {
       const bp = Math.round((t / 4) * L);
+      ctx.textAlign = t === 0 ? 'left' : (t === 4 ? 'right' : 'center');
       ctx.fillText(`${bp.toLocaleString()} bp`, pad.left + (t / 4) * plotW, pad.top + plotH + 16);
     }
     return;
   }
 
-  // Circular verification ring: inner coverage ring, middle backbone + features, outer discrepancy markers
-  const cx = w * 0.44;
-  const cy = h * 0.52;
-  const outerR = Math.max(55, Math.min(cx - 48, cy - 36));
+  // Circular verification ring: inner coverage ring, middle backbone + features, outer discrepancy pins + repelled labels
+  const cx = w * 0.5;
+  const cy = h * 0.54;
+  const outerR = Math.max(48, Math.min(w * 0.25, h * 0.30));
   const featR = outerR * 0.86;
   const covBaseR = outerR * 0.52;
   const covMaxR = outerR * 0.76;
@@ -223,7 +347,27 @@ export function drawPlasmidVerifyPlot(canvas, result, { mode = 'circle', palette
   ctx.fillStyle = palette.text;
   ctx.font = '600 13px Inter, system-ui, sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText(`Plasmid Verification · ${result.plasmidName}`, 18, 22);
+  const titleMaxW = Math.max(120, w - 250);
+  ctx.fillText(truncateTextToWidth(ctx, `Plasmid Verification · ${result.plasmidName}`, titleMaxW), 18, 22);
+
+  // Compact inline legend on top-right header row so left & right margins stay completely free for ring labels
+  const legItems = [
+    { color: palette.qualityHigh, label: `Depth ≥ ${result.minDepth}×` },
+    { color: palette.sigUp, label: `Discrepancies (${(result.variants || []).length})` },
+  ];
+  ctx.font = '10px Inter, system-ui, sans-serif';
+  let legCursor = w - 16;
+  for (let i = legItems.length - 1; i >= 0; i--) {
+    const item = legItems[i];
+    const lblW = typeof ctx.measureText === 'function' ? (ctx.measureText(item.label)?.width || item.label.length * 6) : item.label.length * 6;
+    const xStart = legCursor - lblW - 14;
+    ctx.fillStyle = item.color;
+    ctx.fillRect(xStart, 13, 9, 9);
+    ctx.fillStyle = palette.text;
+    ctx.textAlign = 'left';
+    ctx.fillText(item.label, xStart + 13, 21);
+    legCursor = xStart - 12;
+  }
 
   // Backbone circle
   ctx.strokeStyle = palette.border;
@@ -250,8 +394,11 @@ export function drawPlasmidVerifyPlot(canvas, result, { mode = 'circle', palette
     ctx.restore();
   }
 
-  // Annotated GenBank feature arcs (handles compound & origin-spanning segments cleanly)
   const colors = seriesPalette(palette);
+  const ringLabels = [];
+  const hitRegions = [];
+
+  // Annotated GenBank feature arcs (handles compound & origin-spanning segments cleanly)
   (result.features || []).forEach((f, idx) => {
     const segs = Array.isArray(f.segments) && f.segments.length
       ? f.segments
@@ -260,6 +407,7 @@ export function drawPlasmidVerifyPlot(canvas, result, { mode = 'circle', palette
     ctx.lineWidth = 8;
     let sumCos = 0;
     let sumSin = 0;
+    const featHover = `${f.name || f.type || 'feature'} (${f.type || 'feature'}) · ${((f.start ?? segs[0].start) + 1).toLocaleString()}-${(f.end ?? segs[segs.length - 1].end).toLocaleString()} bp`;
     for (const seg of segs) {
       const a1 = angleOf(seg.start);
       const a2 = angleOf(seg.end);
@@ -270,21 +418,41 @@ export function drawPlasmidVerifyPlot(canvas, result, { mode = 'circle', palette
       const segMid = (a1 + a2) / 2;
       sumCos += Math.cos(segMid) * segLen;
       sumSin += Math.sin(segMid) * segLen;
+      hitRegions.push({
+        kind: 'arc',
+        cx,
+        cy,
+        r: featR,
+        startAngle: a1,
+        endAngle: a2,
+        halfWidth: 6,
+        priority: 0,
+        label: featHover,
+      });
     }
     const mid = (sumCos === 0 && sumSin === 0)
       ? angleOf(segs[0].start)
       : Math.atan2(sumSin, sumCos);
-    const lx = cx + Math.cos(mid) * (featR + 18);
-    const ly = cy + Math.sin(mid) * (featR + 18);
-    ctx.fillStyle = palette.text;
-    ctx.font = '10px Inter, system-ui, sans-serif';
-    ctx.textAlign = Math.cos(mid) >= 0 ? 'left' : 'right';
-    ctx.fillText(f.name.slice(0, 14), lx, ly + 3);
+    const elbowR = outerR + 16;
+    ringLabels.push({
+      ang: mid,
+      ax: cx + Math.cos(mid) * (featR + 4),
+      ay: cy + Math.sin(mid) * (featR + 4),
+      ex: cx + Math.cos(mid) * elbowR,
+      ey: cy + Math.sin(mid) * elbowR,
+      y: cy + Math.sin(mid) * elbowR,
+      text: f.name || f.type || 'feature',
+      color: palette.text,
+      font: '10px Inter, system-ui, sans-serif',
+      kind: 'feature',
+      priority: 1,
+    });
   });
 
-  // Discrepancy ticks outside the ring
+  // Discrepancy pins outside the ring + repelled labels + priority-2 hit regions
   for (const v of result.variants || []) {
-    const a = angleOf(v.start);
+    const posVal = v.pos ?? ((v.start ?? 0) + 1);
+    const a = angleOf(v.start ?? Math.max(0, posVal - 1));
     const x1 = cx + Math.cos(a) * (featR - 6);
     const y1 = cy + Math.sin(a) * (featR - 6);
     const x2 = cx + Math.cos(a) * (outerR + 8);
@@ -294,7 +462,74 @@ export function drawPlasmidVerifyPlot(canvas, result, { mode = 'circle', palette
     ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
     ctx.fillStyle = palette.sigUp;
     ctx.beginPath(); ctx.arc(x2, y2, 3.6, 0, Math.PI * 2); ctx.fill();
+
+    const mutStr = v.type === 'SNP' && v.ref && v.alt ? `${v.ref}>${v.alt}` : (v.type || 'VAR');
+    const pinLabel = `${Number(posVal).toLocaleString()} ${mutStr}`;
+    const elbowR = outerR + 18;
+    ringLabels.push({
+      ang: a,
+      ax: x2,
+      ay: y2,
+      ex: cx + Math.cos(a) * elbowR,
+      ey: cy + Math.sin(a) * elbowR,
+      y: cy + Math.sin(a) * elbowR,
+      text: pinLabel,
+      color: palette.sigUp,
+      font: '600 9.5px ui-monospace, monospace',
+      kind: 'variant',
+      priority: 2,
+    });
+
+    hitRegions.push({
+      kind: 'point',
+      x: x2,
+      y: y2,
+      r: 5.5,
+      priority: 2,
+      label: formatVerifyVariantHover(v),
+    });
   }
+
+  // Repel left & right columns of combined feature + discrepancy labels with leader lines
+  const rightPlaced = repelVerticalLabels(
+    ringLabels.filter((l) => Math.cos(l.ang) >= 0),
+    { minY: 36, maxY: h - 14, minGap: 13 },
+  );
+  const leftPlaced = repelVerticalLabels(
+    ringLabels.filter((l) => Math.cos(l.ang) < 0),
+    { minY: 36, maxY: h - 14, minGap: 13 },
+  );
+
+  const ringClearR = outerR + 18;
+  const drawSide = (items, isRight) => {
+    for (const item of items) {
+      const dy = item.y - cy;
+      const dxRing = Math.abs(dy) < ringClearR ? Math.sqrt(Math.max(0, ringClearR * ringClearR - dy * dy)) : 12;
+      const labelX = isRight
+        ? Math.min(w - 42, Math.max(item.ex + 4, cx + dxRing + 8))
+        : Math.max(42, Math.min(item.ex - 4, cx - dxRing - 8));
+      const availW = isRight ? Math.max(24, w - 8 - labelX) : Math.max(24, labelX - 8);
+
+      ctx.save();
+      ctx.strokeStyle = item.kind === 'variant' ? palette.sigUp : palette.textDim;
+      ctx.globalAlpha = 0.6;
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(item.ax, item.ay);
+      ctx.lineTo(item.ex, item.ey);
+      ctx.lineTo(isRight ? labelX - 3 : labelX + 3, item.y);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.fillStyle = item.color;
+      ctx.font = item.font;
+      ctx.textAlign = isRight ? 'left' : 'right';
+      ctx.fillText(truncateTextToWidth(ctx, item.text, availW), labelX, item.y + 3);
+    }
+  };
+
+  drawSide(rightPlaced, true);
+  drawSide(leftPlaced, false);
 
   // Center label
   ctx.fillStyle = palette.text;
@@ -305,21 +540,7 @@ export function drawPlasmidVerifyPlot(canvas, result, { mode = 'circle', palette
   ctx.font = '10px ui-monospace, monospace';
   ctx.fillText(`${result.meanDepth.toFixed(1)}× mean`, cx, cy + 12);
 
-  // Legend on right
-  const lx = w - 154;
-  ctx.textAlign = 'left';
-  ctx.font = '10px Inter, system-ui, sans-serif';
-  const legendItems = [
-    { color: palette.qualityHigh, label: `Depth ≥ ${result.minDepth}×` },
-    { color: palette.sigUp, label: `Discrepancies (${(result.variants || []).length})` },
-  ];
-  legendItems.forEach((item, idx) => {
-    const ly = 56 + idx * 20;
-    ctx.fillStyle = item.color;
-    ctx.fillRect(lx, ly - 8, 10, 10);
-    ctx.fillStyle = palette.text;
-    ctx.fillText(item.label, lx + 15, ly);
-  });
+  setCanvasHitRegions(canvas, hitRegions, { width: w, height: h });
 }
 
 /**
@@ -333,9 +554,11 @@ export function drawDePlot(canvas, result, { mode = 'volcano', palette = readGen
   const genes = result.genes || [];
   if (!genes.length) return;
 
-  const pad = { top: 38, right: 28, bottom: 44, left: 60 };
+  const pad = { top: 38, right: 28, bottom: 48, left: 60 };
   const plotW = Math.max(80, w - pad.left - pad.right);
   const plotH = Math.max(80, h - pad.top - pad.bottom);
+  const gridColor = palette.grid || palette.border;
+  const downColor = palette.sigDown || palette.strandFwd;
 
   ctx.fillStyle = palette.text;
   ctx.font = '600 13px Inter, system-ui, sans-serif';
@@ -365,7 +588,7 @@ export function drawDePlot(canvas, result, { mode = 'volcano', palette = readGen
     const xOf = (x) => pad.left + ((x - minX) / (maxX - minX)) * plotW;
     const yOf = (y) => pad.top + plotH / 2 - (y / maxAbsY) * (plotH / 2);
 
-    ctx.strokeStyle = palette.grid;
+    ctx.strokeStyle = gridColor;
     ctx.lineWidth = 1;
     for (let t = -2; t <= 2; t++) {
       const val = (t / 2) * maxAbsY;
@@ -375,6 +598,16 @@ export function drawDePlot(canvas, result, { mode = 'volcano', palette = readGen
       ctx.font = '10px ui-monospace, monospace';
       ctx.textAlign = 'right';
       ctx.fillText(val.toFixed(1), pad.left - 8, y + 3);
+    }
+    for (let t = 0; t <= 4; t++) {
+      const val = minX + (t / 4) * (maxX - minX);
+      const x = xOf(val);
+      ctx.strokeStyle = gridColor;
+      ctx.beginPath(); ctx.moveTo(x, pad.top); ctx.lineTo(x, pad.top + plotH); ctx.stroke();
+      ctx.fillStyle = palette.textMuted;
+      ctx.font = '10px ui-monospace, monospace';
+      ctx.textAlign = t === 0 ? 'left' : (t === 4 ? 'right' : 'center');
+      ctx.fillText(val.toFixed(1), x, pad.top + plotH + 15);
     }
     ctx.strokeStyle = palette.border;
     ctx.strokeRect(pad.left, pad.top, plotW, plotH);
@@ -399,13 +632,11 @@ export function drawDePlot(canvas, result, { mode = 'volcano', palette = readGen
       ctx.fillStyle = g.direction === 'UP'
         ? palette.sigUp
         : g.direction === 'DOWN'
-          ? palette.strandFwd
+          ? downColor
           : palette.textDim;
       ctx.save();
-      ctx.globalAlpha = g.direction === 'NS' ? 0.35 : 0.85;
-      ctx.beginPath();
-      ctx.arc(px, py, g.direction === 'NS' ? 2.2 : 3.2, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.globalAlpha = g.direction === 'NS' ? 0.35 : 0.88;
+      drawDirectionMarker(ctx, g.direction, px, py);
       ctx.restore();
     }
     for (let i = 0; i < genes.length; i++) {
@@ -447,7 +678,7 @@ export function drawDePlot(canvas, result, { mode = 'volcano', palette = readGen
   const xOf = (x) => pad.left + ((x + maxAbsX) / (2 * maxAbsX)) * plotW;
   const yOf = (y) => pad.top + plotH - (y / maxY) * plotH;
 
-  ctx.strokeStyle = palette.grid;
+  ctx.strokeStyle = gridColor;
   ctx.lineWidth = 1;
   for (let t = 0; t <= 4; t++) {
     const val = (t / 4) * maxY;
@@ -457,6 +688,16 @@ export function drawDePlot(canvas, result, { mode = 'volcano', palette = readGen
     ctx.font = '10px ui-monospace, monospace';
     ctx.textAlign = 'right';
     ctx.fillText(val.toFixed(1), pad.left - 8, y + 3);
+  }
+  for (let t = 0; t <= 4; t++) {
+    const val = -maxAbsX + (t / 4) * (2 * maxAbsX);
+    const x = xOf(val);
+    ctx.strokeStyle = gridColor;
+    ctx.beginPath(); ctx.moveTo(x, pad.top); ctx.lineTo(x, pad.top + plotH); ctx.stroke();
+    ctx.fillStyle = palette.textMuted;
+    ctx.font = '10px ui-monospace, monospace';
+    ctx.textAlign = t === 0 ? 'left' : (t === 4 ? 'right' : 'center');
+    ctx.fillText(val.toFixed(1), x, pad.top + plotH + 15);
   }
   ctx.strokeStyle = palette.border;
   ctx.strokeRect(pad.left, pad.top, plotW, plotH);
@@ -483,13 +724,11 @@ export function drawDePlot(canvas, result, { mode = 'volcano', palette = readGen
     ctx.fillStyle = g.direction === 'UP'
       ? palette.sigUp
       : g.direction === 'DOWN'
-        ? palette.strandFwd
+        ? downColor
         : palette.textDim;
     ctx.save();
-    ctx.globalAlpha = g.direction === 'NS' ? 0.35 : 0.85;
-    ctx.beginPath();
-    ctx.arc(px, py, g.direction === 'NS' ? 2.2 : 3.4, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.globalAlpha = g.direction === 'NS' ? 0.35 : 0.88;
+    drawDirectionMarker(ctx, g.direction, px, py);
     ctx.restore();
   }
   for (let i = 0; i < genes.length; i++) {
@@ -506,17 +745,45 @@ export function drawDePlot(canvas, result, { mode = 'volcano', palette = readGen
   }
   setCanvasHitRegions(canvas, volHits, { width: w, height: h });
 
-  // Label top 8 significant genes
-  let labeled = 0;
-  ctx.fillStyle = palette.text;
+  // Label top 8 significant genes with collision-free placement + subtle leader lines
   ctx.font = '10px ui-monospace, monospace';
-  ctx.textAlign = 'left';
-  for (let i = 0; i < genes.length && labeled < 8; i++) {
+  const labelCandidates = [];
+  for (let i = 0; i < genes.length && labelCandidates.length < 8; i++) {
     if (genes[i].direction === 'NS') continue;
-    const px = xOf(genes[i].log2FoldChange);
-    const py = yOf(negLogs[i]);
-    ctx.fillText(genes[i].gene.slice(0, 12), Math.min(px + 5, pad.left + plotW - 60), Math.max(pad.top + 10, py - 4));
-    labeled += 1;
+    const text = String(genes[i].gene ?? '').slice(0, 14);
+    if (!text) continue;
+    const measuredW = typeof ctx.measureText === 'function' ? (ctx.measureText(text)?.width || text.length * 6) : text.length * 6;
+    labelCandidates.push({
+      x: xOf(genes[i].log2FoldChange),
+      y: yOf(negLogs[i]),
+      text,
+      width: measuredW,
+      height: 11,
+      offset: 5,
+    });
+  }
+  const placedLabels = placeLabelsWithoutOverlap(labelCandidates, {
+    minX: pad.left + 4,
+    maxX: pad.left + plotW - 4,
+    minY: pad.top + 4,
+    maxY: pad.top + plotH - 4,
+    pad: 2,
+    ctx,
+  });
+  for (const p of placedLabels) {
+    if (p.displaced) {
+      ctx.save();
+      ctx.strokeStyle = palette.textDim;
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(p.leaderX, p.leaderY);
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.fillStyle = palette.text;
+    ctx.textAlign = p.align;
+    ctx.fillText(p.text, p.lx, p.ly);
   }
 
   ctx.fillStyle = palette.textMuted;

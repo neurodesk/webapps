@@ -97,6 +97,7 @@ export function analyzeMsaText(text, {
   consensusThreshold = 0.5,
   maxSequences = MAX_MSA_SEQUENCES,
   maxColumns = MAX_MSA_COLUMNS,
+  skipIdentity = false,
 } = {}) {
   const format = detectMsaFormat(text);
   const parsed = format === 'clustal'
@@ -219,33 +220,44 @@ export function analyzeMsaText(text, {
     };
   });
 
-  // Pairwise identity matrix (capped cleanly for large alignments)
-  const matCount = Math.min(nSeqs, MAX_IDENTITY_MATRIX_SEQS);
-  if (nSeqs > MAX_IDENTITY_MATRIX_SEQS) {
-    warnings.push(`Pairwise identity matrix computed on first ${MAX_IDENTITY_MATRIX_SEQS} of ${nSeqs} sequences.`);
-  }
-  const identityMatrix = Array.from({ length: matCount }, () => new Array(matCount).fill(100));
-  let pairSum = 0;
-  let pairCount = 0;
-  for (let i = 0; i < matCount; i++) {
-    const si = sequences[i].seq;
-    for (let j = i + 1; j < matCount; j++) {
-      const sj = sequences[j].seq;
-      let aligned = 0;
-      let matches = 0;
-      for (let c = 0; c < colCount; c++) {
-        const a = si[c];
-        const b = sj[c];
-        if (GAP_CHARS.has(a) && GAP_CHARS.has(b)) continue;
-        aligned += 1;
-        if (a === b) matches += 1;
-      }
-      const pct = aligned > 0 ? (matches / aligned) * 100 : 0;
-      identityMatrix[i][j] = pct;
-      identityMatrix[j][i] = pct;
-      pairSum += pct;
-      pairCount += 1;
+  // Pairwise identity matrix (capped cleanly for large alignments; skipped in lightweight preview mode)
+  let identityComputed = false;
+  let meanPairwiseIdentity = null;
+  let identityMatrixResult = { ids: [], values: [] };
+  if (!skipIdentity) {
+    identityComputed = true;
+    const matCount = Math.min(nSeqs, MAX_IDENTITY_MATRIX_SEQS);
+    if (nSeqs > MAX_IDENTITY_MATRIX_SEQS) {
+      warnings.push(`Pairwise identity matrix computed on first ${MAX_IDENTITY_MATRIX_SEQS} of ${nSeqs} sequences.`);
     }
+    const identityMatrix = Array.from({ length: matCount }, () => new Array(matCount).fill(100));
+    let pairSum = 0;
+    let pairCount = 0;
+    for (let i = 0; i < matCount; i++) {
+      const si = sequences[i].seq;
+      for (let j = i + 1; j < matCount; j++) {
+        const sj = sequences[j].seq;
+        let aligned = 0;
+        let matches = 0;
+        for (let c = 0; c < colCount; c++) {
+          const a = si[c];
+          const b = sj[c];
+          if (GAP_CHARS.has(a) && GAP_CHARS.has(b)) continue;
+          aligned += 1;
+          if (a === b) matches += 1;
+        }
+        const pct = aligned > 0 ? (matches / aligned) * 100 : 0;
+        identityMatrix[i][j] = pct;
+        identityMatrix[j][i] = pct;
+        pairSum += pct;
+        pairCount += 1;
+      }
+    }
+    meanPairwiseIdentity = pairCount > 0 ? pairSum / pairCount : 100;
+    identityMatrixResult = {
+      ids: sequences.slice(0, matCount).map((s) => s.id),
+      values: identityMatrix,
+    };
   }
 
   return {
@@ -253,24 +265,47 @@ export function analyzeMsaText(text, {
     alphabet: detectedAlphabet,
     sequenceCount: nSeqs,
     columnCount: colCount,
+    truncatedSeqs,
+    truncatedCols,
     sequences,
     consensus: consensusChars,
     columns,
     seqStats,
     meanConservation: totalConservation / colCount,
-    meanPairwiseIdentity: pairCount > 0 ? pairSum / pairCount : 100,
+    identityComputed,
+    meanPairwiseIdentity,
     overallGapPercent: (totalGapCount / (nSeqs * colCount)) * 100,
     invariantSites,
-    identityMatrix: {
-      ids: sequences.slice(0, matCount).map((s) => s.id),
-      values: identityMatrix,
-    },
+    identityMatrix: identityMatrixResult,
     warnings,
   };
 }
 
 /** Stream-read and analyze an aligned FASTA or Clustal file (plain or gzipped). */
 export async function analyzeMsaFile(file, options = {}) {
-  const text = typeof file === 'string' ? file : await readBoundedText(file, { signal: options.signal });
+  const text = typeof file === 'string'
+    ? file
+    : await readBoundedText(file, {
+      maxDecompressedBytes: options.maxDecompressedBytes,
+      signal: options.signal,
+    });
   return analyzeMsaText(text, options);
+}
+
+/** Bounded preview-mode MSA parser that skips O(n^2*L) pairwise identity computation. */
+export function previewMsaFile(file, {
+  alphabet = 'auto',
+  maxDecompressedBytes = 1024 * 1024,
+  maxSequences = 120,
+  maxColumns = 2000,
+  signal,
+} = {}) {
+  return analyzeMsaFile(file, {
+    alphabet,
+    maxDecompressedBytes,
+    maxSequences,
+    maxColumns,
+    skipIdentity: true,
+    signal,
+  });
 }

@@ -3,7 +3,7 @@
     "id": "real-tp53-grch38-ensembl",
     "label": "Real human TP53 variants (Ensembl GRCh38, 195 SNVs)",
     "description": "Stratified sample of 195 genuine GRCh38 TP53 dbSNP SNVs (at most 16 per raw Ensembl consequence class; unfiltered FILTER=.) annotated via live Ensembl REST VEP (EMBL-EBI Ensembl Open Access data terms).",
-    "expectedResult": "Parses 195 unfiltered chr17 SNVs (91 transitions, 104 transversions, Ts/Tv 0.875) with QUAL/chromosome summary and filtered VCF, TSV, and JSON export.",
+    "expectedResult": "Parses 195 unfiltered chr17 SNVs (91 transitions, 104 transversions, Ts/Tv 0.875) with chromosome and Ts/Tv summary and filtered VCF, TSV, and JSON export.",
     "automation": {
       "parameters": {
         "passOnly": false,
