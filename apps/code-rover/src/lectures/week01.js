@@ -47,7 +47,7 @@ const a = {
       tasks: [
         'Change the numbers and run it again.',
         'Add a third line that prints 7 times 6. The times sign is `*`.',
-        'Delete the word `print` and its brackets from one line. What disappears from the output?',
+        'Delete the word `print` and its brackets from the first line. What disappears from the output?',
       ],
       notes: 'Wait for the run count to climb. The first run downloads Python and can take half a minute on a phone. Walk through the third task on the projector: the line still runs, but nothing is shown.',
     },
