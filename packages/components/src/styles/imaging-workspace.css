@@ -504,6 +504,7 @@ nd-imaging-brand {
 .nd-btn-icon:hover:not(:disabled) { color: var(--nd-color-primary); background: var(--nd-color-surface-elevated); }
 .nd-btn-block { width: 100%; font-size: 0.75rem; gap: var(--nd-space-xs); }
 .nd-btn:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
+a.nd-btn { text-decoration: none; }
 
 /* Inside a section every button is a full-width block, as in QSMbly. */
 .nd-imaging-controls .nd-section-content .nd-btn,
@@ -924,7 +925,8 @@ dialog.nd-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
   .nd-imaging-workspace:has(.nd-viewer-canvas-wrapper > .nd-report-flow) { grid-template-rows: auto auto auto auto; height: auto; overflow: visible; }
   .nd-imaging-workspace:has(.nd-viewer-canvas-wrapper > .nd-report-flow) .nd-imaging-status { position: sticky; bottom: 0; z-index: 10; }
   /* In a short reading view give spare height to the viewer, keeping the header and footer compact. */
-  .nd-imaging-workspace:has(.nd-reading-toolbar[hidden]):has(.nd-viewer-canvas-wrapper > .nd-report-flow) {
+  .nd-imaging-workspace:has(.nd-reading-toolbar[hidden]):has(.nd-viewer-canvas-wrapper > .nd-report-flow),
+  .nd-imaging-workspace:has(.nd-viewer-canvas-wrapper > .nd-report-flow .nd-prose) {
     grid-template-rows: auto auto 1fr auto;
   }
   .nd-viewer-canvas-wrapper:has(> .nd-report-flow) { flex: none; }
@@ -1240,6 +1242,35 @@ body:has(> .nd-presentation-layer) > :not(.nd-presentation-layer) { display: non
 .nd-viewer-report .nd-data-table td:first-child { font-family: "SF Mono", Consolas, monospace; white-space: nowrap; }
 .nd-viewer-report .nd-data-table caption { padding: var(--nd-space-md) 0 var(--nd-space-xs); color: var(--nd-color-text); font-weight: 600; text-align: left; }
 
+/* Reading and teaching pages: prose, code cells and their results in one column, with an
+   optional side column. Add .nd-report-presentation to project the same content. */
+.nd-report-column { width: 100%; max-width: 760px; margin-inline: auto; }
+.nd-report-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(15rem, 20rem); align-items: start; gap: var(--nd-space-lg); }
+.nd-report-split > * { min-width: 0; }
+@media (max-width: 900px) { .nd-report-split { grid-template-columns: minmax(0, 1fr); } }
+.nd-prose { font-size: 1rem; line-height: 1.55; overflow-wrap: anywhere; }
+.nd-prose :is(ul, ol) { padding-left: 1.4em; }
+.nd-prose code { font-family: "SF Mono", Consolas, monospace; font-size: 0.92em; }
+.nd-prose .nd-data-table { font-size: inherit; }
+.nd-prose .nd-data-table td:first-child { font-family: inherit; white-space: normal; }
+.nd-prose .nd-message { display: block; font-size: 0.9rem; }
+.nd-code-block { overflow: hidden; border: 1px solid var(--nd-color-border-light); border-radius: var(--nd-radius-sm); background: var(--nd-color-surface); font-size: 1rem; }
+.nd-code-output { margin: 0; padding: var(--nd-space-sm) var(--nd-space-md); max-height: 50vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 0.95rem/1.5 "SF Mono", Consolas, monospace; background: var(--nd-color-surface); border: 1px solid var(--nd-color-border); border-radius: var(--nd-radius-sm); }
+.nd-code-error { color: var(--nd-color-error); }
+.nd-code-plot { align-self: flex-start; max-width: 100%; height: auto; }
+.nd-ballot-shown > button:disabled { opacity: 1; cursor: default; }
+.nd-metric-row progress { accent-color: var(--nd-color-primary); }
+/* A bar after its whole label, which wraps, instead of after a short key. */
+.nd-metric-labelled { grid-template-columns: minmax(0, 1fr) 30% auto; }
+/* Actions in a table keep their words whole. */
+.nd-prose .nd-data-table .nd-btn { white-space: nowrap; }
+/* A column of full-width links with a note at the far end of each. */
+.nd-link-list { display: grid; gap: var(--nd-space-xs); }
+.nd-link-list > a.nd-btn { justify-content: space-between; min-height: 44px; text-align: left; }
+.nd-link-list small { flex: 0 0 auto; color: var(--nd-color-text-muted); }
+.nd-report-presentation .nd-prose { font-size: inherit; }
+.nd-report-presentation :is(.nd-ballot > button, .nd-metric-row, .nd-code-block, .nd-code-output, .nd-data-table) { font-size: clamp(1.1rem, 2.25vw, 2.2rem); }
+
 /* dicompare compliance reports (DicompareReportRenderer), in a report or a dialog. */
 .dicompare-schema-header h4, .dicompare-acquisition h4 { margin: var(--nd-space-md) 0 var(--nd-space-xs); color: var(--nd-color-text); font-size: 0.85rem; }
 .dicompare-schema-header p, .dicompare-empty, .dicompare-error { margin: 0 0 var(--nd-space-xs); color: var(--nd-color-text-muted); font-size: 0.75rem; }
@@ -1459,6 +1490,8 @@ body:has(> .nd-presentation-layer) > :not(.nd-presentation-layer) { display: non
   height: auto;
   justify-self: center;
 }
+/* A QR code beside working controls rather than projected. */
+.nd-qr-compact .nd-qr-panel img { width: min(100%, 24vh); }
 .nd-qr-code {
   font: bold clamp(1.6rem, 4vw, 3.5rem) var(--nd-font-mono, monospace);
   letter-spacing: 0.05em;

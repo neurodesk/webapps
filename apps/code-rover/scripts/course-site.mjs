@@ -66,8 +66,14 @@ await build({
 const config = workerConfig(host, site);
 config.main = main;
 config.assets.binding = 'ASSETS';
-config.durable_objects = { bindings: [{ name: 'CLASSROOMS', class_name: 'Classroom' }] };
-config.migrations = [{ tag: 'engg1001-v1', new_sqlite_classes: ['Classroom'] }];
+config.durable_objects = { bindings: [
+  { name: 'CLASSROOMS', class_name: 'Classroom' },
+  { name: 'LECTURES', class_name: 'LectureRoom' },
+] };
+config.migrations = [
+  { tag: 'engg1001-v1', new_sqlite_classes: ['Classroom'] },
+  { tag: 'engg1001-v2', new_sqlite_classes: ['LectureRoom'] },
+];
 config.triggers = { crons: ['*/15 * * * *'] };
 await writeFile(join(output, site + '.wrangler.json'), JSON.stringify(config, null, 2) + '\n');
 await stageOffline(root, join(dir, 'dist'));

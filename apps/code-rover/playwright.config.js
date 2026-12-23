@@ -7,6 +7,8 @@ const staged = process.env.CODE_ROVER_STAGED === "1";
 // paths are exercised — not just the dev server.
 export default defineConfig({
   testDir: "./e2e",
+  // The lecture pages need the room Worker, which only the staged site runs.
+  testIgnore: staged ? [] : ["lectures.spec.js"],
   webServer: staged ? undefined : {
     command: withBrowserBuild("pnpm preview --host 127.0.0.1 --port 45482 --strictPort"),
     url: "http://127.0.0.1:45482/code-rover/",
