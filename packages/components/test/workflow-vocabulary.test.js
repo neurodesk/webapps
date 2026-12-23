@@ -667,3 +667,27 @@ test('workspace affordances share one stylesheet and respect touch and motion se
   assert.match(css, /\[data-comparison="swipe"\] > \.nd-comparison-reference\s*\{[^}]*clip-path: inset/);
   assert.match(css, /nd-result-list \.nd-view-btn\[hidden\]\s*\{ display: none !important;/);
 });
+
+test('contrast inputs, wide report tables, stat cards and numeric cell gaps prevent clipping', async () => {
+  const css = await readFile(new URL('../src/styles/imaging-workspace.css', import.meta.url), 'utf8');
+  assert.match(css, /\.nd-contrast-input\s*\{[^}]*width:\s*84px;/);
+  assert.match(css, /\.nd-contrast-inline \.nd-contrast-input\s*\{\s*width:\s*76px;\s*\}/);
+
+  assert.match(css, /\.nd-data-table :is\(th, td\)\s*\{[^}]*padding:\s*var\(--nd-space-xs\) var\(--nd-space-sm\);/);
+  assert.match(css, /\.nd-data-table \.nd-numeric \+ :not\(\.nd-numeric\)\s*\{\s*padding-left:\s*var\(--nd-space-md\);\s*\}/);
+
+  const tableScrollWrap = css.indexOf('.nd-table-scroll > .nd-data-table :is(th, td) { overflow-wrap: break-word; }');
+  const wrapWords = css.indexOf('.nd-data-table.nd-wrap-words td { overflow-wrap: normal; }');
+  assert.ok(tableScrollWrap !== -1, 'scrollable tables must use overflow-wrap: break-word');
+  assert.ok(wrapWords > tableScrollWrap, '.nd-data-table.nd-wrap-words td must follow the scroll-table rule so it still wins');
+
+  assert.match(css, /\.nd-report-stack\s*\{[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/);
+  assert.match(css, /\.nd-report-stack > :not\(\.nd-table-scroll, section\),[\s\S]*?\.nd-report-stack section > :not\(\.nd-table-scroll, section\)\s*\{\s*max-width:\s*760px;\s*\}/);
+  assert.match(css, /\.nd-report-stack section\s*\{[^}]*min-width:\s*0;/);
+  assert.match(css, /\.nd-report-stack \.nd-data-table td:first-child:not\(\.nd-numeric\)\s*\{[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*break-word;/);
+
+  assert.match(css, /\.nd-stat-grid\s*\{[^}]*grid-template-columns:\s*repeat\(auto-fit, minmax\(min\(100%, 140px\), 1fr\)\);/);
+  assert.match(css, /\.nd-stat-card\s*\{[^}]*min-width:\s*0;/);
+  assert.match(css, /\.nd-stat-label\s*\{[^}]*min-width:\s*0;[^}]*overflow-wrap:\s*break-word;/);
+  assert.match(css, /\.nd-stat-value\s*\{[^}]*min-width:\s*0;[^}]*line-height:\s*1\.3;[^}]*overflow-wrap:\s*break-word;/);
+});
