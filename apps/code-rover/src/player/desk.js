@@ -135,7 +135,7 @@ function build({ page, progress, technicalLog }, code, lecture, current, send) {
       el('header', { class: 'nd-prose' },
         el('strong', { role: 'heading', 'aria-level': 1 }, lecture.title), ' ',
         position),
-      el('nav', { class: 'nd-row', 'aria-label': 'Lecture blocks' }, previous, next, reveal),
+      el('nav', { class: 'nd-row', 'aria-label': 'Lecture steps' }, previous, next, reveal),
       stage.node,
       upNext),
     el('aside', { class: 'nd-report-stack nd-prose', 'aria-label': 'Class' },
@@ -164,12 +164,12 @@ function build({ page, progress, technicalLog }, code, lecture, current, send) {
     const block = lecture.blocks[index];
     if (stage.show(index)) post();
     const votes = view.totals[index];
-    position.textContent = 'block ' + (index + 1) + ' of ' + (last + 1);
+    position.textContent = 'step ' + (index + 1) + ' of ' + (last + 1);
     previous.disabled = index === 0;
     next.disabled = index === last;
     reveal.hidden = block.type !== 'question';
     reveal.disabled = view.revealed.includes(index);
-    upNext.replaceChildren(...(index < last ? ['Next: ', ...inline(lecture.blocks[index + 1].title)] : ['This is the last block.']));
+    upNext.replaceChildren(...(index < last ? ['Next: ', ...inline(lecture.blocks[index + 1].title)] : ['This is the last step.']));
     online.set(view.online);
     answered.card.hidden = !votes;
     ran.card.hidden = block.type !== 'code';

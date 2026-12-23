@@ -17,7 +17,7 @@ const a = {
         'Predict the order in which Python evaluates an expression',
         'Check an answer with units and a rough estimate',
       ],
-      notes: 'Show the join code and wait until most of the room is in. Say that nothing today is assessed and that a wrong prediction is the useful kind of answer.',
+      notes: 'Show the class code and wait until most of the room is in. Say that nothing today is assessed and that a wrong prediction is the useful kind of answer.',
     },
     {
       type: 'question',

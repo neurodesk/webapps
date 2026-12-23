@@ -490,7 +490,7 @@ print(total, 'km')`,
       type: 'slide',
       title: 'Loops that never end',
       text: [
-        'If the condition never becomes False, the loop runs forever. This is an infinite loop. The course page stops a program that runs for too long and tells you to check your loop.',
+        'If the condition never becomes False, the loop runs forever. This is an infinite loop. The course site stops a program that runs for too long and tells you to check your loop.',
       ],
       table: [
         ['Cause', 'Example with `while level > 0:`'],

@@ -30,7 +30,11 @@ const page = injectCompositeTheme(html, {
     registry, app, version, catalog: hub, siteAppIds: [app.id],
     information: await loadAppInformation(registry),
   }),
-  siteTitle: 'ENGG1001 · SciGet',
+  // On the course site the lectures are the product. Code Rover names only
+  // the practice app behind them.
+  title: 'ENGG1001',
+  description: 'Python for engineers: lectures with questions and live code.',
+  siteTitle: 'SciGet',
   url, canonical: url,
   iconHref: './' + hub.brand.icon,
   moreAppsHref: 'https://' + hub.host + '/',

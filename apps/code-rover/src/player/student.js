@@ -57,7 +57,7 @@ function reader({ page, progress, technicalLog }, lecture, { notes = false, live
   const position = el('span', { class: 'nd-hint', 'data-position': '' });
   const previous = button('Previous', { onclick: () => go(index - 1) });
   const next = primary('Next', { onclick: () => go(index + 1) });
-  const navigation = el('nav', { class: 'nd-row', 'aria-label': 'Lecture blocks' }, previous, next);
+  const navigation = el('nav', { class: 'nd-row', 'aria-label': 'Lecture steps' }, previous, next);
 
   const back = button('Back to the lecturer', { onclick: () => go(room.index) });
   const again = button('Please explain again', { onclick: () => send({ type: 'lost', on: !room.lost }) });
@@ -93,7 +93,7 @@ function reader({ page, progress, technicalLog }, lecture, { notes = false, live
     saved.done ||= index === last;
     store();
     if (stage.show(index)) page.querySelector('header').scrollIntoView({ block: 'nearest' });
-    position.textContent = 'block ' + (index + 1) + ' of ' + (last + 1);
+    position.textContent = 'step ' + (index + 1) + ' of ' + (last + 1);
     previous.disabled = index === 0;
     next.disabled = index >= (room ? room.index : last);
     if (!room) return;

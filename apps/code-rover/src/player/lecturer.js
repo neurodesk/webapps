@@ -10,7 +10,7 @@ export function lecturer(route, { page, progress }) {
   const starts = [];
   async function begin(lecture) {
     for (const start of starts) start.disabled = true;
-    progress.setText('Opening a class room…');
+    progress.setText('Opening a class…');
     try {
       location.assign('?host=' + await createRoom(lecture));
     } catch (error) {
@@ -33,8 +33,8 @@ export function lecturer(route, { page, progress }) {
         open && el('a', { class: small, href: '?host=' + open[0] }, 'Resume'))));
   };
   page.replaceChildren(el('div', { class: 'nd-report-stack nd-prose' },
-    el('a', { href: './' }, 'Student home'),
+    el('a', { href: './' }, 'All lectures'),
     el('div', { class: 'nd-table-scroll' }, el('table', { class: 'nd-data-table' },
-      el('thead', {}, el('tr', {}, ['Week', 'Topic', 'Lecture', 'Blocks', 'Actions'].map(name => el('th', {}, name)))),
+      el('thead', {}, el('tr', {}, ['Week', 'Topic', 'Lecture', 'Steps', 'Actions'].map(name => el('th', {}, name)))),
       el('tbody', {}, lectures.map(row))))));
 }

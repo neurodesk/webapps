@@ -25,7 +25,7 @@ const w00 = {
       options: ['I have never written a program', 'I have edited examples or followed a tutorial', 'I have built a program from my own idea'],
       answer: null,
       why: 'There is no right answer. This course assumes that you have never programmed.',
-      notes: 'Explain how to join with the room code, and that taking part is optional. If many are new, say each line of code aloud today. Invite experienced students to explain a decision without taking over.',
+      notes: 'Explain how to join with the class code, and that taking part is optional. If many are new, say each line of code aloud today. Invite experienced students to explain a decision without taking over.',
     },
     {
       type: 'question',
@@ -191,12 +191,12 @@ const w00 = {
       title: 'How lectures work this semester',
       text: ['You take part on your own phone or laptop. A wrong prediction is useful, because it shows you what to look at next.'],
       points: [
-        'Join with the room code on the screen',
+        'Join with the class code on the screen',
         'Answer the questions, first alone and then with a neighbour',
         'Run each code example, then change it and run it again',
         'Come back later: every lecture stays open for revision',
       ],
-      notes: 'Point to the room code on the screen and say that a new one may be shown each time. Tell students who miss a lecture that they can open it afterwards and run every example. Ask whether anyone could not join, and help them before the next block.',
+      notes: 'Point to the class code on the screen and say that a new one may be shown each time. Tell students who miss a lecture that they can open it afterwards and run every example. Ask whether anyone could not join, and help them before you move on.',
     },
     {
       type: 'code',

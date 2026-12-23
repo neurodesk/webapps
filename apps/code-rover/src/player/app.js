@@ -11,16 +11,18 @@ import { lecturer } from './lecturer.js';
 import { screen } from './screen.js';
 import { joinClass, selfPaced } from './student.js';
 
+// The course site is named for the course. Elsewhere this is the Code Rover app.
+const siteName = import.meta.env.BASE_URL === '/' ? 'ENGG1001' : APP.title;
 const views = { home, lecture: selfPaced, join: joinClass, lecturer, host: desk, screen };
 const $ = id => document.getElementById(id);
 
 export function start(route) {
   mountImagingWorkspace({
     controls: '#controls', viewer: '#viewer', status: '#status',
-    title: APP.title, controlsContract: { about: '#aboutBtn', privacy: '#privacyBtn' },
+    title: siteName, controlsContract: { about: '#aboutBtn', privacy: '#privacyBtn' },
   });
   const info = createInfoDialog();
-  $('aboutBtn').onclick = () => info.open('About ' + APP.title, $('aboutContent'));
+  $('aboutBtn').onclick = () => info.open('About ' + siteName, $('aboutContent'));
   $('privacyBtn').onclick = () => info.open('Privacy', $('privacyContent'));
   for (const node of [$('controls'), $('emptyState'), document.querySelector('.nd-viewer-info')]) node.hidden = true;
   const progress = new ProgressManager();

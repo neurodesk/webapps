@@ -11,7 +11,7 @@ const program = lecture.blocks[codeIndex];
 const wrong = question.answer === 0 ? 1 : 0;
 const python = { timeout: 90_000 };
 
-const position = (page, index) => expect(page.locator('[data-position]')).toHaveText('block ' + (index + 1) + ' of ' + count);
+const position = (page, index) => expect(page.locator('[data-position]')).toHaveText('step ' + (index + 1) + ' of ' + count);
 const option = (page, i) => page.getByRole('group', { name: 'Answers' }).getByRole('button').nth(i);
 const why = page => page.locator('[data-why]');
 const stat = (page, name) => page.locator('[data-stat="' + name + '"] .nd-stat-value');
@@ -20,7 +20,7 @@ const previous = page => page.getByRole('button', { name: 'Previous', exact: tru
 
 // Walks to a block with the page's own buttons.
 async function walk(page, index) {
-  const current = async () => Number((await page.locator('[data-position]').textContent()).match(/block (\d+)/)[1]) - 1;
+  const current = async () => Number((await page.locator('[data-position]').textContent()).match(/step (\d+)/)[1]) - 1;
   for (let at = await current(); at !== index; at += Math.sign(index - at)) {
     await (at < index ? next(page) : previous(page)).click();
     await position(page, at + Math.sign(index - at));
