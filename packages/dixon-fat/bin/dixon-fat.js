@@ -478,6 +478,7 @@ try {
     phaseSign: res.phaseSign,
     wholeSummary: res.wholeSummary,
     roiSummaries: res.roiSummaries,
+    notes: res.diagnostics?.notes ?? [],
     warnings: res.diagnostics?.warnings ?? [],
   };
   const provPath = join(outputDir, `${stem}_provenance.json`);

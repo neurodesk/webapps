@@ -3,17 +3,56 @@ import { fetchModel } from '@neurodesk/webapp-components/worker'
 
 /** @typedef {{ url: string, sha256: string, bytes: number }} ExampleAsset */
 
+const ZARR_METADATA_KEY = /\/(?:zarr\.json|\.zattrs|\.zgroup|\.zarray|\.zmetadata)$/
+
+function normalizeRoot(root) {
+  return root.endsWith('/') ? root : `${root}/`
+}
+
+/**
+ * True when `url` probes a Zarr metadata key under a commit-pinned example store root
+ * whose manifest (`declaredAssets`) does not contain that key. Answering these locally
+ * with a synthetic 404 prevents browser console 404 spam during Zarr v2/v3 format probes.
+ *
+ * @param {string} url
+ * @param {Map<string, ExampleAsset>} declaredAssets
+ * @param {readonly string[]} normalizedRoots
+ */
+export function isAbsentExampleMetadata(url, declaredAssets, normalizedRoots) {
+  if (normalizedRoots.length === 0 || declaredAssets.has(url)) return false
+  if (!normalizedRoots.some((root) => url.startsWith(root))) return false
+  try {
+    const parsed = new URL(url)
+    return !parsed.search && ZARR_METADATA_KEY.test(parsed.pathname)
+  } catch {
+    return false
+  }
+}
+
 /**
  * @param {ExampleAsset[]} assets
- * @param {import('@neurodesk/webapp-components/fetch').RetryOptions} options
+ * @param {import('@neurodesk/webapp-components/fetch').RetryOptions & { exampleRoots?: readonly string[] }} options
  */
 export function createExampleAssetFetch(assets, options = {}) {
+  const { exampleRoots = [], ...retryOptions } = options
   const declaredAssets = new Map(assets.map((asset) => [asset.url, asset]))
+  const normalizedRoots = exampleRoots.filter(Boolean).map(normalizeRoot)
 
   /** @param {Request} request */
   return async (request) => {
     const asset = declaredAssets.get(request.url)
-    const fetchRequest = () => fetchWithRetry(request, {}, options)
+    if (
+      !asset &&
+      (request.method === 'GET' || request.method === 'HEAD') &&
+      isAbsentExampleMetadata(request.url, declaredAssets, normalizedRoots)
+    ) {
+      request.signal.throwIfAborted()
+      return {
+        response: new Response(null, { status: 404, statusText: 'Not Found' }),
+        wireBytes: 0,
+      }
+    }
+    const fetchRequest = () => fetchWithRetry(request, {}, retryOptions)
     if (
       !asset || request.method !== 'GET' ||
       ['Range', 'If-Range', 'If-Match', 'If-None-Match', 'If-Modified-Since', 'If-Unmodified-Since']

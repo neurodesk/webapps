@@ -11,8 +11,10 @@ import {
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
-import { serializeGenBank } from "@neurodesk/genomics-core/genbank";
+import { MAX_GENBANK_BYTES, parseSequenceRecord, serializeGenBank } from "@neurodesk/genomics-core/genbank";
+import { readBoundedText } from "@neurodesk/genomics-core/io";
 import { canvasToPngBlob, clearCanvas, drawPlasmidMap, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
+import { MAX_VIEWER_PREVIEW_BYTES, createInputPreviewController, renderGenbankPreviewResult } from "@neurodesk/genomics-core/preview";
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
 import { createGenomicsRunController } from "@neurodesk/genomics-core/runner";
 import { serializeDelimited } from "@neurodesk/genomics-core/tables";
@@ -68,6 +70,7 @@ $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 let currentFile = null;
 let currentRun = null;
 let activeView = "circular";
+let userPickedView = false;
 
 function status(message, isError = false, channel = "technical") {
   const el = $("statusText");
@@ -81,6 +84,18 @@ const runner = createGenomicsRunController({
   fileInput: $("datasetInput"),
   onStatus: (msg) => status(msg, false, "technical"),
   onLog: (msg, level) => log.log(msg, level, "analysis"),
+});
+
+const preview = createInputPreviewController({
+  onUpdate: (pv) => {
+    if (!currentRun) {
+      if (pv.status === "ready" && pv.viewerData?.record && !userPickedView) {
+        activeView = pv.viewerData.record.topology === "circular" ? "circular" : "linear";
+        toolbar.setActive(activeView);
+      }
+      renderActiveView();
+    }
+  },
 });
 
 function normalizeParams(raw = {}) {
@@ -149,11 +164,35 @@ function renderActiveView() {
   const reportEl = $("report");
   const emptyEl = $("emptyState");
   const hasRun = Boolean(currentRun);
-  emptyEl.hidden = hasRun;
+  const pv = preview.getState();
+  const hasPreview = preview.hasPreview();
+  emptyEl.hidden = hasRun || hasPreview;
   if (!hasRun) {
+    const palette = readGenomicsPalette(document);
+    if (hasPreview) {
+      if (pv.viewerData?.record && activeView !== "report") {
+        canvas.hidden = false;
+        reportEl.hidden = true;
+        drawPlasmidMap(canvas, pv.viewerData.record, {
+          palette,
+          mode: activeView === "linear" ? "linear" : "circular",
+          orfs: [],
+          restrictionSites: [],
+          showOrfs: false,
+          showSites: false,
+        });
+      } else {
+        canvas.hidden = true;
+        reportEl.hidden = false;
+        reportEl.innerHTML = pv.html;
+      }
+      $("viewerPrimary").textContent = pv.primaryText || (currentFile ? currentFile.name : "");
+      $("viewerSecondary").textContent = pv.secondaryText || (currentFile ? `${currentFile.size.toLocaleString()} bytes` : "");
+      return;
+    }
     canvas.hidden = false;
     reportEl.hidden = true;
-    clearCanvas(canvas, { palette: readGenomicsPalette(document) });
+    clearCanvas(canvas, { palette });
     $("viewerPrimary").textContent = currentFile ? currentFile.name : "";
     $("viewerSecondary").textContent = currentFile ? `${currentFile.size.toLocaleString()} bytes` : "";
     return;
@@ -193,6 +232,7 @@ const results = createResultList({
 });
 
 toolbar.addEventListener("nd-view-change", ({ detail }) => {
+  userPickedView = true;
   activeView = detail.value;
   renderActiveView();
 });
@@ -201,13 +241,41 @@ function setFile(file, { announce = true } = {}) {
   runner.supersedeActive();
   currentFile = file ?? null;
   currentRun = null;
+  userPickedView = false;
   results.render();
   $("outputSection").open = false;
   $("fileInfo").textContent = currentFile ? `${currentFile.name} (${currentFile.size.toLocaleString()} B)` : "";
   $("fileInfo").hidden = !currentFile;
   $("runButton").disabled = !currentFile;
   progress.reset(currentFile ? "Ready" : "Drag and drop files");
-  renderActiveView();
+  if (currentFile) {
+    void preview.load([currentFile], {
+      kind: "genbank",
+      actionLabel: "Build plasmid map",
+      parsers: { parseSequenceRecord, maxGenbankBytes: MAX_GENBANK_BYTES },
+      parseViewer: async (files, { signal, maxDecompressedBytes }) => {
+        const stagedFile = files[0];
+        if (!stagedFile) return null;
+        try {
+          const cap = Math.min(maxDecompressedBytes ?? MAX_VIEWER_PREVIEW_BYTES, MAX_VIEWER_PREVIEW_BYTES);
+          const text = await readBoundedText(stagedFile, { maxDecompressedBytes: cap, signal });
+          signal?.throwIfAborted();
+          const record = parseSequenceRecord(text);
+          const summary = renderGenbankPreviewResult(record, stagedFile, { actionLabel: "Build plasmid map" });
+          return {
+            viewerData: { kind: "plasmid-map", record },
+            ...summary,
+          };
+        } catch (err) {
+          if (signal?.aborted) throw err;
+          return null;
+        }
+      },
+    });
+  } else {
+    preview.clear();
+    renderActiveView();
+  }
   if (announce) runner.announceFiles(currentFile ? [currentFile] : []);
 }
 
@@ -215,6 +283,8 @@ async function runAnalysis(externalSignal, overrideParams) {
   if (!currentFile) throw new Error("Load a GenBank or FASTA file first.");
   const runFile = currentFile;
   const run = runner.beginRun(externalSignal);
+  const previewWasLoading = preview.getState().status === "loading";
+  preview.cancel();
   $("runButton").disabled = true;
   progress.begin(`Mapping ${runFile.name}…`);
 
@@ -306,6 +376,11 @@ async function runAnalysis(externalSignal, overrideParams) {
       currentRun = null;
       results.render();
       $("outputSection").open = false;
+      if (error?.name !== "AbortError") {
+        preview.suppress();
+      } else if (previewWasLoading) {
+        void preview.reload();
+      }
       renderActiveView();
       progress.reset(currentFile ? "Ready" : "Drag and drop files");
       if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");
@@ -336,6 +411,7 @@ $("datasetInput").addEventListener("change", (event) => {
 
 $("datasetInput").addEventListener("nd-replace", () => {
   exampleControl.cancel();
+  preview.clear();
   setFile(null, { announce: false });
 });
 
@@ -379,6 +455,7 @@ registerAppAutomation({
 
 window.addEventListener("pagehide", () => {
   exampleControl.destroy();
+  preview.cancel();
   runner.abortActive();
   stopThemeWatch();
   resizeObserver?.disconnect();

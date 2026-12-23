@@ -8,7 +8,7 @@ import { stem } from '@neurodesk/carotid-flow/outputs';
 import { tiltedPhantom } from '@neurodesk/carotid-flow/phantom';
 import { flowChartSvg, tickStep } from '../src/chart.js';
 import { assignSeries } from '../src/config.js';
-import { labelFiles, niftiFile, resultRows, withEditedLabels } from '../src/outputs.js';
+import { labelFiles, metricsCellValues, niftiFile, resultRows, withEditedLabels } from '../src/outputs.js';
 
 test('percentile reproduces MATLAB prctile', () => {
   // Values from MATLAB: prctile([1 2 3 4], 50|20|0|100) and prctile(1:10, 99.9|35).
@@ -361,4 +361,24 @@ test('invalid search geometry fails before the symmetry search', () => {
     assert.throws(() => detectCarotids(series, options), /must be/);
   }
   assert.throws(() => detectCarotids(series, { midline: 0.3, lateral: 0.2 }), /Midline exclusion/);
+});
+
+test('metrics table uses non-wrapping numeric columns so PI values stay on one line', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.match(html, /<table class="nd-data-table nd-wrap-words" id="metricsTable"/);
+  const thead = html.match(/<table[^>]*id="metricsTable"[\s\S]*?<thead>([\s\S]*?)<\/thead>/)?.[1] ?? '';
+  const numericHeaders = [...thead.matchAll(/<th\b[^>]*class="[^"]*\bnd-numeric\b[^"]*"[^>]*>/g)];
+  assert.equal(numericHeaders.length, 4, 'Area, Mean, Peak, and PI headers must all carry .nd-numeric');
+  assert.match(thead, /<th class="nd-numeric">PI<\/th>/);
+
+  const mainSource = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  assert.match(mainSource, /metricsCellValues\(vessel,\s*unit\.digits\)[\s\S]*className:\s*'nd-numeric'/);
+
+  const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
+  assert.match(css, /\.cf-vessel\s*\{\s*white-space:\s*nowrap;\s*\}/);
+
+  assert.deepEqual(
+    metricsCellValues({ areaMm2: 14.04, mean: 231.2, peak: 344.1, peakFrame: 3, pulsatility: 0.874 }, 0),
+    ['14.0', '231', '344 @ 4', '0.87'],
+  );
 });

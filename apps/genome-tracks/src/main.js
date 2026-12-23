@@ -12,10 +12,11 @@ import {
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { sendHandoff } from "@neurodesk/webapp-components/handoff";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
-import { serializeBed } from "@neurodesk/genomics-core/intervals";
-import { sameChromName } from "@neurodesk/genomics-core/indexed";
+import { parseTrackFile, resolveGenomeRegion, serializeBed } from "@neurodesk/genomics-core/intervals";
+import { parseBamHeader, parseBigWigHeader, parseVcfContigLengths, sameChromName } from "@neurodesk/genomics-core/indexed";
 import { bindCanvasHoverInspector, canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { drawGenomeTracks } from "@neurodesk/genomics-core/plots-wave2";
+import { MAX_VIEWER_PREVIEW_BYTES, createInputPreviewController, renderTracksPreviewResult } from "@neurodesk/genomics-core/preview";
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
 import { createGenomicsRunController, createHandoffActions } from "@neurodesk/genomics-core/runner";
 import workerUrl from "./worker.js?worker&url";
@@ -71,6 +72,10 @@ let currentRun = null;
 let activeView = "tracks";
 let activeRegion = null;
 let exportVersion = 0;
+
+const preview = createInputPreviewController({
+  onUpdate: () => renderActiveView(),
+});
 
 function status(message, isError = false, channel = "technical") {
   const el = $("statusText");
@@ -147,10 +152,31 @@ function renderActiveView() {
   const emptyEl = $("emptyState");
   const hasRun = Boolean(currentRun && activeRegion);
   const hasReadyExports = Boolean(currentRun?.files?.regionBed?.file && activeRegion);
-  emptyEl.hidden = hasRun;
   setNavDisabled(!hasReadyExports);
 
   if (!hasRun) {
+    if (preview.hasPreview()) {
+      const pv = preview.getState();
+      const palette = readGenomicsPalette(document);
+      emptyEl.hidden = true;
+      if (pv.viewerData && activeView !== "report") {
+        canvas.hidden = false;
+        reportEl.hidden = true;
+        drawGenomeTracks(canvas, {
+          tracks: pv.viewerData.tracks,
+          region: pv.viewerData.region,
+          palette,
+        });
+      } else {
+        canvas.hidden = true;
+        reportEl.hidden = false;
+        reportEl.innerHTML = pv.html;
+      }
+      $("viewerPrimary").textContent = pv.primaryText || (currentFiles.length ? `${currentFiles.length} track(s) staged` : "");
+      $("viewerSecondary").textContent = pv.secondaryText || currentFiles.map((f) => f.name).join(", ");
+      return;
+    }
+    emptyEl.hidden = false;
     canvas.hidden = false;
     reportEl.hidden = true;
     clearCanvas(canvas, { palette: readGenomicsPalette(document) });
@@ -158,6 +184,7 @@ function renderActiveView() {
     $("viewerSecondary").textContent = currentFiles.map((f) => f.name).join(", ");
     return;
   }
+  emptyEl.hidden = true;
 
   const { result } = currentRun;
   const palette = readGenomicsPalette(document);
@@ -177,9 +204,15 @@ function renderActiveView() {
 }
 
 function currentIdleSecondary() {
-  if (!currentRun?.result) return currentFiles.map((f) => f.name).join(", ");
-  const { result } = currentRun;
-  return `${result.tracks.length} tracks · ${result.tracks.map((t) => t.format.toUpperCase()).join(" + ")}`;
+  if (currentRun?.result) {
+    const { result } = currentRun;
+    return `${result.tracks.length} tracks · ${result.tracks.map((t) => t.format.toUpperCase()).join(" + ")}`;
+  }
+  if (preview.hasPreview()) {
+    const pv = preview.getState();
+    if (pv.secondaryText) return pv.secondaryText;
+  }
+  return currentFiles.map((f) => f.name).join(", ");
 }
 
 const stopHover = bindCanvasHoverInspector($("canvas"), {
@@ -222,6 +255,97 @@ toolbar.addEventListener("nd-view-change", ({ detail }) => {
   renderActiveView();
 });
 
+const PREVIEW_BINARY_OR_VCF_RE = /\.(?:bw|bigwig|bam|bai|tbi|vcf\.gz|vcf\.bgz|vcf|csi|cram|crai)$/i;
+const PREVIEW_MAX_TRACK_INTERVALS = 25_000;
+
+function estimateTrackBytes(file, track) {
+  let est = Number(file.size) || 0;
+  if (track.format === "fasta") est = Math.max(est, Number(track.totalBp) || 0);
+  else if (track.format === "gff") est = Math.max(est, (track.features?.length || 0) * 80);
+  else if (track.format === "bedgraph") est = Math.max(est, (track.bins?.length || 0) * 28);
+  else est = Math.max(est, (track.intervals?.length || 0) * 40);
+  return est;
+}
+
+function trackItemCount(track) {
+  if (track.format === "gff") return track.features?.length || 0;
+  if (track.format === "bedgraph") return track.bins?.length || 0;
+  if (track.format === "bed") return track.intervals?.length || 0;
+  return 0;
+}
+
+function loadTracksPreview(files) {
+  void preview.load(files, {
+    kind: "tracks",
+    actionLabel: "Render tracks",
+    parsers: { parseBamHeader, parseBigWigHeader, parseVcfContigLengths },
+    parseViewer: async (allFiles, { signal, maxDecompressedBytes }) => {
+      if (!allFiles.length || allFiles.some((f) => PREVIEW_BINARY_OR_VCF_RE.test(f.name || ""))) {
+        return null;
+      }
+      try {
+        let remainingBytes = Math.min(maxDecompressedBytes ?? MAX_VIEWER_PREVIEW_BYTES, MAX_VIEWER_PREVIEW_BYTES);
+        let remainingIntervals = PREVIEW_MAX_TRACK_INTERVALS;
+        const tracks = [];
+        const chromBounds = new Map();
+        const chromOrder = [];
+        for (const file of allFiles) {
+          signal?.throwIfAborted();
+          if (remainingBytes <= 0 || remainingIntervals <= 0) return null;
+          const track = await parseTrackFile(file, {
+            maxDecompressedBytes: remainingBytes,
+            maxIntervals: remainingIntervals,
+            maxBp: remainingBytes,
+            signal,
+          });
+          if (track.truncated) return null;
+          remainingBytes -= Number.isFinite(track.decompressedBytes)
+            ? track.decompressedBytes
+            : estimateTrackBytes(file, track);
+          remainingIntervals -= trackItemCount(track);
+          if (remainingBytes < 0 || remainingIntervals < 0) return null;
+          tracks.push(track);
+          for (const [chrom, len] of Object.entries(track.chromBounds || {})) {
+            if (!chromBounds.has(chrom)) chromOrder.push(chrom);
+            chromBounds.set(chrom, Math.max(chromBounds.get(chrom) || 0, len));
+          }
+        }
+        if (!chromOrder.length) return null;
+        const regionText = $("regionInput").value.trim();
+        let resolved;
+        try {
+          resolved = resolveGenomeRegion(chromBounds, chromOrder, regionText);
+        } catch (err) {
+          const fallback = resolveGenomeRegion(chromBounds, chromOrder, "");
+          resolved = {
+            region: fallback.region,
+            warnings: [err?.message || `Invalid region "${regionText}"; showing default contig.`],
+          };
+        }
+        const summary = renderTracksPreviewResult(tracks, allFiles, {
+          region: resolved.region,
+          warnings: resolved.warnings,
+          actionLabel: "Render tracks",
+        });
+        return {
+          viewerData: {
+            kind: "genome-tracks",
+            tracks,
+            chroms: chromOrder,
+            region: resolved.region,
+            warnings: resolved.warnings,
+          },
+          ...summary,
+          secondaryText: resolved.warnings.length ? resolved.warnings[0] : summary.secondaryText,
+        };
+      } catch (err) {
+        if (signal?.aborted) throw err;
+        return null;
+      }
+    },
+  });
+}
+
 function setFiles(files, { announce = true } = {}) {
   runner.supersedeActive();
   currentFiles = Array.isArray(files) ? files.filter(Boolean) : [];
@@ -237,7 +361,12 @@ function setFiles(files, { announce = true } = {}) {
   $("fileInfo").hidden = !currentFiles.length;
   $("runButton").disabled = !currentFiles.length;
   progress.reset(currentFiles.length ? "Ready" : "Drag and drop files");
-  renderActiveView();
+  if (currentFiles.length) {
+    loadTracksPreview(currentFiles);
+  } else {
+    preview.clear();
+    renderActiveView();
+  }
   if (announce) runner.announceFiles(currentFiles);
 }
 
@@ -295,6 +424,9 @@ function adjustRegion(factor, shiftFraction = 0) {
   runRef.files = updated.files;
   results.render(runRef.files);
   handoffActions.render();
+  const regionMsg = `Tracks ready · ${runRef.result.tracks.length} tracks · ${updated.feats.length} features in view`;
+  progress.setText(regionMsg);
+  log.log(regionMsg, "info", "technical");
   let exportCanvas = $("canvas");
   if (activeView !== "tracks") {
     const viewerRect = $("viewer").getBoundingClientRect();
@@ -331,6 +463,8 @@ async function runAnalysis(externalSignal, overrideParams) {
   if (!currentFiles.length) throw new Error("Load at least one BED, bedGraph, GFF3, or FASTA file first.");
   const runFiles = [...currentFiles];
   const run = runner.beginRun(externalSignal);
+  const previewWasLoading = preview.getState().status === "loading";
+  preview.cancel();
   handoffActions.setBusy(true);
   $("runButton").disabled = true;
   progress.begin(`Parsing ${runFiles.length} track(s)…`);
@@ -383,6 +517,11 @@ async function runAnalysis(externalSignal, overrideParams) {
       results.render();
       handoffActions.render();
       $("outputSection").open = false;
+      if (error?.name !== "AbortError") {
+        preview.suppress();
+      } else if (previewWasLoading) {
+        void preview.reload();
+      }
       renderActiveView();
       progress.reset(currentFiles.length ? "Ready" : "Drag and drop files");
       if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");
@@ -433,6 +572,12 @@ const exampleControl = createExampleSelector({
 });
 $("exampleControl").append(exampleControl);
 
+$("regionInput").addEventListener("change", () => {
+  if (!currentRun && currentFiles.length) {
+    loadTracksPreview(currentFiles);
+  }
+});
+
 $("runButton").addEventListener("click", () => {
   void runAnalysis().catch(() => {});
 });
@@ -455,6 +600,7 @@ registerAppAutomation({
 });
 
 window.addEventListener("pagehide", (event) => {
+  preview.cancel();
   exampleControl.cancel();
   handoffActions.onPageHide(event);
   if (event.persisted) {

@@ -12,8 +12,11 @@ import {
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { sendHandoff } from "@neurodesk/webapp-components/handoff";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
-import { canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
+import { MAX_AB1_BYTES, parseAb1 } from "@neurodesk/genomics-core/ab1";
+import { MAX_GENBANK_BYTES, parseSequenceRecord } from "@neurodesk/genomics-core/genbank";
+import { bindCanvasHoverInspector, canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { drawReadMapperPlot } from "@neurodesk/genomics-core/plots-wave4";
+import { createInputPreviewController } from "@neurodesk/genomics-core/preview";
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
 import { createGenomicsRunController, createHandoffActions } from "@neurodesk/genomics-core/runner";
 import examples from "../examples.json";
@@ -85,6 +88,12 @@ const runner = createGenomicsRunController({
   onLog: (msg, level) => log.log(msg, level, "analysis"),
 });
 
+const preview = createInputPreviewController({
+  onUpdate: () => {
+    if (!currentRun) renderActiveView();
+  },
+});
+
 function normalizeParams(raw = {}) {
   const k = raw.k !== undefined ? Number(raw.k) : Number($("kmerSize").value);
   const minMapq = raw.minMapq !== undefined ? Number(raw.minMapq) : Number($("minMapq").value);
@@ -140,8 +149,18 @@ function renderActiveView() {
   const reportEl = $("report");
   const emptyEl = $("emptyState");
   const hasRun = Boolean(currentRun);
-  emptyEl.hidden = hasRun;
+  const pv = preview.getState();
+  const hasPreview = preview.hasPreview();
+  emptyEl.hidden = hasRun || hasPreview;
   if (!hasRun) {
+    if (hasPreview) {
+      canvas.hidden = true;
+      reportEl.hidden = false;
+      reportEl.innerHTML = pv.html;
+      $("viewerPrimary").textContent = pv.primaryText || (currentReadFiles.length ? currentReadFiles.map((f) => f.name).join(", ") : "");
+      $("viewerSecondary").textContent = pv.secondaryText || (currentRefFile ? `Reference: ${currentRefFile.name}` : "");
+      return;
+    }
     canvas.hidden = false;
     reportEl.hidden = true;
     clearCanvas(canvas, { palette: readGenomicsPalette(document) });
@@ -165,6 +184,22 @@ function renderActiveView() {
   $("viewerPrimary").textContent = `${result.mappedReads.toLocaleString()} / ${result.totalReads.toLocaleString()} mapped (${result.mappingRatePct.toFixed(1)}%) · ${result.meanIdentity.toFixed(1)}% identity`;
   $("viewerSecondary").textContent = `${result.profileContig} · mean ${result.meanDepth.toFixed(1)}× · breadth ≥1× ${result.breadth1x.toFixed(1)}%`;
 }
+
+function currentIdleSecondary() {
+  if (currentRun?.result) {
+    const { result } = currentRun;
+    return `${result.profileContig} · mean ${result.meanDepth.toFixed(1)}× · breadth ≥1× ${result.breadth1x.toFixed(1)}%`;
+  }
+  if (preview.hasPreview()) {
+    return preview.getState().secondaryText || (currentRefFile ? `Reference: ${currentRefFile.name}` : "");
+  }
+  return currentRefFile ? `Reference: ${currentRefFile.name}` : "";
+}
+
+const stopHover = bindCanvasHoverInspector($("canvas"), {
+  targetEl: $("viewerSecondary"),
+  getIdleText: currentIdleSecondary,
+});
 
 const results = createResultList({
   element: $("resultList"),
@@ -240,7 +275,28 @@ function setInputs(readFiles, refFile, { announcePrimary = true, announceSeconda
   $("outputSection").open = false;
   updateInputUi();
   progress.reset(currentReadFiles.length && currentRefFile ? "Ready" : "Drag and drop files");
-  renderActiveView();
+  if (currentReadFiles.length || currentRefFile) {
+    const missingNote = currentReadFiles.length && !currentRefFile
+      ? "Attach a reference sequence (.fasta or .gb) to map reads."
+      : !currentReadFiles.length && currentRefFile
+        ? "Attach sequencing reads (.fastq, .fasta, or .ab1) to map."
+        : "";
+    void preview.load(currentReadFiles, {
+      kind: "reads-ref",
+      secondaryFiles: currentRefFile ? [currentRefFile] : [],
+      actionLabel: "Map reads",
+      missingNote,
+      parsers: {
+        parseAb1,
+        maxAb1Bytes: MAX_AB1_BYTES,
+        parseSequenceRecord,
+        maxGenbankBytes: MAX_GENBANK_BYTES,
+      },
+    });
+  } else {
+    preview.clear();
+    renderActiveView();
+  }
   if (announcePrimary) runner.announceFiles(currentReadFiles);
   if (announceSecondary) announceRef(currentRefFile, { restoreWithUndo: restoreSecondaryWithUndo });
 }
@@ -251,6 +307,8 @@ async function runAnalysis(externalSignal, overrideParams) {
   const runReads = [...currentReadFiles];
   const runRef = currentRefFile;
   const run = runner.beginRun(externalSignal);
+  const previewWasLoading = preview.getState().status === "loading";
+  preview.cancel();
   handoffActions.setBusy(true);
   $("runButton").disabled = true;
   progress.begin(`Mapping ${runReads[0].name}…`);
@@ -330,6 +388,11 @@ async function runAnalysis(externalSignal, overrideParams) {
       results.render();
       handoffActions.render();
       $("outputSection").open = false;
+      if (error?.name !== "AbortError") {
+        preview.suppress();
+      } else if (previewWasLoading) {
+        void preview.reload();
+      }
       renderActiveView();
       progress.reset(currentReadFiles.length && currentRefFile ? "Ready" : "Drag and drop files");
       if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");
@@ -452,11 +515,13 @@ registerAppAutomation({
 
 window.addEventListener("pagehide", (event) => {
   exampleControl.cancel();
+  preview.cancel();
   handoffActions.onPageHide(event);
   if (event.persisted) {
     runner.cancelActive();
   } else {
     runner.supersedeActive();
+    stopHover();
     exampleControl.destroy();
     stopThemeWatch();
     resizeObserver?.disconnect();

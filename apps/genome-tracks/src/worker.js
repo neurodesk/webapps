@@ -1,4 +1,4 @@
-import { parseRegionString, parseTrackFile } from '@neurodesk/genomics-core/intervals';
+import { parseTrackFile, resolveGenomeRegion } from '@neurodesk/genomics-core/intervals';
 import { streamLines } from '@neurodesk/genomics-core/io';
 import {
   parseBaiIndex,
@@ -9,7 +9,6 @@ import {
   queryBamRegion,
   queryBigWig,
   queryTabixVcf,
-  sameChromName,
 } from '@neurodesk/genomics-core/indexed';
 
 const MAX_TRACK_FILES = 12;
@@ -192,32 +191,11 @@ self.onmessage = async (event) => {
     const chroms = [...chromBounds.keys()];
     if (!chroms.length) throw new Error('No valid genomic features or contigs were found in the loaded files.');
 
-    let region = null;
-    if (options?.region) {
-      const parsedReg = parseRegionString(options.region);
-      const matchedChrom = chromBounds.has(parsedReg.chrom)
-        ? parsedReg.chrom
-        : chroms.find((c) => sameChromName(c, parsedReg.chrom));
-      if (!matchedChrom) {
-        const fallback = chroms[0];
-        const maxEnd = chromBounds.get(fallback) || 5000;
-        warnings.push(`Contig "${parsedReg.chrom}" was not found; showing full "${fallback}" (1-${maxEnd.toLocaleString()}).`);
-        region = { chrom: fallback, start: 0, end: maxEnd };
-      } else {
-        const chrom = matchedChrom;
-        const maxEnd = chromBounds.get(chrom) || 5000;
-        const start = parsedReg.start !== null ? parsedReg.start : 0;
-        const end = parsedReg.end !== null ? parsedReg.end : maxEnd;
-        if (start >= maxEnd) {
-          warnings.push(`Requested region ${chrom}:${(start + 1).toLocaleString()}-${end.toLocaleString()} lies beyond observed contig end (${maxEnd.toLocaleString()} bp).`);
-        }
-        region = { chrom, start, end };
-      }
-    } else {
-      const chrom = chroms[0];
-      const maxEnd = chromBounds.get(chrom) || 5000;
-      region = { chrom, start: 0, end: Math.min(maxEnd, pendingIndexed.length ? 250_000 : maxEnd) };
-    }
+    const resolved = resolveGenomeRegion(chromBounds, chroms, options?.region, {
+      defaultMaxSpan: pendingIndexed.length ? 250_000 : Infinity,
+    });
+    const region = resolved.region;
+    warnings.push(...resolved.warnings);
 
     // Pass 2: random-access File.slice() queries for indexed binary tracks over the resolved region
     for (let i = 0; i < pendingIndexed.length; i++) {

@@ -7,6 +7,7 @@ export const DEFAULT_MAX_LINE_BYTES = 16 * 1024 * 1024;
 const BGZF_MAX_BLOCK_BYTES = 65536;
 const MAX_GZIP_HEADER_BYTES = 65536;
 const MAX_DEFLATE_SLICE_BYTES = 8192;
+const TRUNCATE_SENTINEL = Symbol('genomics_truncate_limit');
 
 const CRC32_TABLE = new Uint32Array(256);
 for (let i = 0; i < 256; i++) {
@@ -218,7 +219,7 @@ function parseGzipHeader(bytes, isFinal) {
 }
 
 /** Inflate one validated BGZF block with strict output byte, CRC32, and 64 KiB ISIZE checks. */
-function decodeBgzfBlock(blockBytes, headerLen, remainingBudget) {
+function decodeBgzfBlock(blockBytes, headerLen, remainingBudget, onInflated = null) {
   const blockLen = blockBytes.byteLength;
   const expectedCrc = readUint32LE(blockBytes, blockLen - 8);
   const expectedIsize = readUint32LE(blockBytes, blockLen - 4);
@@ -240,6 +241,7 @@ function decodeBgzfBlock(blockBytes, headerLen, remainingBudget) {
   const inf = new Inflate((chunk) => {
     if (!chunk?.byteLength) return;
     produced += chunk.byteLength;
+    onInflated?.(chunk.byteLength);
     if (produced > deflateLimit) {
       limitErr = produced > BGZF_MAX_BLOCK_BYTES
         ? new GenomicsFormatError(`BGZF block expanded past 65536 bytes (${produced})`, 'INVALID_BGZF')
@@ -307,7 +309,7 @@ function decodeBgzfBlock(blockBytes, headerLen, remainingBudget) {
  * Inflate a complete BGZF buffer block-by-block with strict CRC32, BSIZE, ISIZE,
  * and output byte budgeting.
  */
-export function inflateBgzfBytes(bytes, { maxBytes = DEFAULT_MAX_DECOMPRESSED_BYTES, signal } = {}) {
+export function inflateBgzfBytes(bytes, { maxBytes = DEFAULT_MAX_DECOMPRESSED_BYTES, signal, onInflated = null } = {}) {
   const chunks = [];
   let offset = 0;
   let totalOut = 0;
@@ -329,6 +331,7 @@ export function inflateBgzfBytes(bytes, { maxBytes = DEFAULT_MAX_DECOMPRESSED_BY
       bytes.subarray(offset, offset + blockLen),
       header.headerLen,
       maxBytes - totalOut,
+      onInflated,
     );
     totalOut += inflated.byteLength;
     if (inflated.byteLength > 0) chunks.push(inflated);
@@ -455,13 +458,18 @@ export async function* streamDecodedChunks(
     chunkBytes = DEFAULT_CHUNK_BYTES,
     signal,
     onRawBytes,
+    onDecompressedBytes,
+    truncateAtLimit = false,
+    onTruncated = null,
   } = {},
 ) {
+  const canTruncate = Boolean(truncateAtLimit && Number.isFinite(maxDecompressedBytes));
   let decided = false;
   let compressed = false;
   let totalDecompressed = 0;
   let totalRaw = 0;
   let headerCarry = null;
+  let truncated = false;
 
   // Streaming gzip/BGZF state machine
   let state = 'HEADER'; // 'HEADER' | 'BGZF_BLOCK' | 'DEFLATE' | 'TRAILER'
@@ -513,8 +521,51 @@ export async function* streamDecodedChunks(
         }
         const block = buf.subarray(0, blockLen);
         buf = buf.subarray(blockLen);
-        const inflated = decodeBgzfBlock(block, activeHeader.headerLen, maxDecompressedBytes - totalDecompressed);
+        if (canTruncate) {
+          const remaining = maxDecompressedBytes - totalDecompressed;
+          if (remaining <= 0) {
+            const expectedIsize = readUint32LE(block, blockLen - 4);
+            if (expectedIsize > 0) {
+              truncated = true;
+              return;
+            }
+          }
+          let blockInflated = 0;
+          const inflated = decodeBgzfBlock(
+            block,
+            activeHeader.headerLen,
+            BGZF_MAX_BLOCK_BYTES,
+            (n) => {
+              blockInflated += n;
+              onDecompressedBytes?.(Math.min(maxDecompressedBytes, totalDecompressed + blockInflated));
+            },
+          );
+          memberCount += 1;
+          state = 'HEADER';
+          if (inflated.byteLength > remaining) {
+            totalDecompressed = maxDecompressedBytes;
+            onDecompressedBytes?.(totalDecompressed);
+            truncated = true;
+            if (remaining > 0) yield inflated.subarray(0, remaining);
+            return;
+          }
+          totalDecompressed += inflated.byteLength;
+          onDecompressedBytes?.(totalDecompressed);
+          if (inflated.byteLength > 0) yield inflated;
+          continue;
+        }
+        let blockInflated = 0;
+        const inflated = decodeBgzfBlock(
+          block,
+          activeHeader.headerLen,
+          maxDecompressedBytes - totalDecompressed,
+          (n) => {
+            blockInflated += n;
+            onDecompressedBytes?.(totalDecompressed + blockInflated);
+          },
+        );
         totalDecompressed += inflated.byteLength;
+        onDecompressedBytes?.(totalDecompressed);
         memberCount += 1;
         state = 'HEADER';
         if (inflated.byteLength > 0) yield inflated;
@@ -528,7 +579,18 @@ export async function* streamDecodedChunks(
         let limitError = null;
         activeInflate.ondata = (chunk) => {
           if (!chunk?.byteLength) return;
+          if (canTruncate && totalDecompressed + chunk.byteLength > maxDecompressedBytes) {
+            const remaining = maxDecompressedBytes - totalDecompressed;
+            if (remaining > 0) {
+              pendingOut.push(chunk.slice(0, remaining));
+            }
+            totalDecompressed = maxDecompressedBytes;
+            onDecompressedBytes?.(totalDecompressed);
+            truncated = true;
+            throw TRUNCATE_SENTINEL;
+          }
           totalDecompressed += chunk.byteLength;
+          onDecompressedBytes?.(totalDecompressed);
           if (totalDecompressed > maxDecompressedBytes) {
             limitError = new GenomicsLimitError(
               `Decompressed stream exceeds ${maxDecompressedBytes} byte budget`,
@@ -551,9 +613,17 @@ export async function* streamDecodedChunks(
           try {
             activeInflate.push(slice, pushFinal);
           } catch (error) {
+            if (error === TRUNCATE_SENTINEL || truncated) {
+              for (const out of pendingOut) yield out;
+              return;
+            }
             if (limitError) throw limitError;
             if (error instanceof GenomicsLimitError || error instanceof GenomicsFormatError) throw error;
             throw new GenomicsFormatError(`Invalid gzip deflate stream: ${error.message}`, 'INVALID_GZIP');
+          }
+          if (truncated) {
+            for (const out of pendingOut) yield out;
+            return;
           }
           if (limitError) throw limitError;
           for (const out of pendingOut) yield out;
@@ -628,7 +698,20 @@ export async function* streamDecodedChunks(
     }
 
     if (!compressed) {
+      if (canTruncate) {
+        const remaining = maxDecompressedBytes - totalDecompressed;
+        if (chunk.byteLength > remaining) {
+          if (remaining > 0) {
+            totalDecompressed = maxDecompressedBytes;
+            onDecompressedBytes?.(totalDecompressed);
+            yield chunk.subarray(0, remaining);
+          }
+          onTruncated?.();
+          return;
+        }
+      }
       totalDecompressed += chunk.byteLength;
+      onDecompressedBytes?.(totalDecompressed);
       if (totalDecompressed > maxDecompressedBytes) {
         throw new GenomicsLimitError(`Input stream exceeds ${maxDecompressedBytes} byte budget`);
       }
@@ -641,10 +724,27 @@ export async function* streamDecodedChunks(
       signal?.throwIfAborted();
       yield out;
     }
+    if (truncated) {
+      onTruncated?.();
+      return;
+    }
   }
 
   if (headerCarry) {
+    if (canTruncate) {
+      const remaining = maxDecompressedBytes - totalDecompressed;
+      if (headerCarry.byteLength > remaining) {
+        if (remaining > 0) {
+          totalDecompressed = maxDecompressedBytes;
+          onDecompressedBytes?.(totalDecompressed);
+          yield headerCarry.subarray(0, remaining);
+        }
+        onTruncated?.();
+        return;
+      }
+    }
     totalDecompressed += headerCarry.byteLength;
+    onDecompressedBytes?.(totalDecompressed);
     if (totalDecompressed > maxDecompressedBytes) {
       throw new GenomicsLimitError(`Input stream exceeds ${maxDecompressedBytes} byte budget`);
     }
@@ -659,6 +759,10 @@ export async function* streamDecodedChunks(
     for (const out of pumpGzip(true)) {
       signal?.throwIfAborted();
       yield out;
+    }
+    if (truncated) {
+      onTruncated?.();
+      return;
     }
     if (state !== 'HEADER' || memberCount === 0) {
       throw new GenomicsFormatError('Truncated gzip/BGZF stream', 'TRUNCATED_GZIP');
@@ -679,12 +783,16 @@ export async function* streamLines(
     chunkBytes = DEFAULT_CHUNK_BYTES,
     signal,
     onRawBytes,
+    onDecompressedBytes,
+    truncateAtLimit = false,
+    onTruncated = null,
   } = {},
 ) {
   assertPositiveSafeInteger('maxLineBytes', maxLineBytes);
   const decoder = new TextDecoder('utf-8');
   let carry = '';
   let firstLine = true;
+  let truncated = false;
 
   function checkLineLength(line) {
     if (line.length > maxLineBytes || (line.length * 3 > maxLineBytes && utf8ByteLength(line) > maxLineBytes)) {
@@ -692,7 +800,18 @@ export async function* streamLines(
     }
   }
 
-  for await (const bytes of streamDecodedChunks(source, { maxDecompressedBytes, chunkBytes, signal, onRawBytes })) {
+  for await (const bytes of streamDecodedChunks(source, {
+    maxDecompressedBytes,
+    chunkBytes,
+    signal,
+    onRawBytes,
+    onDecompressedBytes,
+    truncateAtLimit,
+    onTruncated: () => {
+      truncated = true;
+      onTruncated?.();
+    },
+  })) {
     signal?.throwIfAborted();
     carry += decoder.decode(bytes, { stream: true });
     let start = 0;
@@ -715,6 +834,7 @@ export async function* streamLines(
   }
 
   signal?.throwIfAborted();
+  if (truncated) return;
   carry += decoder.decode();
   if (carry.length > 0) {
     let line = carry.endsWith('\r') ? carry.slice(0, -1) : carry;

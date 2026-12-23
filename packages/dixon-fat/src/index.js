@@ -7,8 +7,10 @@ import {
   MODES,
   buildOffResonanceGrid,
   buildR2StarGrid,
+  canonicalizePeriodicPsi,
   detectPhaseSign,
   evalSharedPhaseFromDesign,
+  resolveOffResonanceBound,
   solveComplexMultiEcho,
   solveDixonPair,
   solveMagnitudeMultiEcho,
@@ -38,14 +40,17 @@ export {
   PHASE_UNIT_MODES,
   buildOffResonanceGrid,
   buildR2StarGrid,
+  canonicalizePeriodicPsi,
   computeFatDephasing,
   detectPhaseSign,
   evalSharedPhaseFromDesign,
   parseEchoTimesMs,
+  resolveOffResonanceBound,
   resolvePhaseScaling,
   solveComplexMultiEcho,
   solveDixonPair,
   solveMagnitudeMultiEcho,
+  summarizePeriodicDistribution,
   validateImagingFrequencyMHz,
 };
 
@@ -80,6 +85,49 @@ function summarizeDistribution(values) {
     iqr: q75 - q25,
     mean,
     sd: n > 1 ? Math.sqrt(sq / (n - 1)) : 0,
+  };
+}
+
+/**
+ * Circular-wrapped summary statistics modulo `period` for periodic off-resonance maps.
+ * Centers wrapped signed offsets around the circular mean `mu_c` so values straddling
+ * the ±period/2 Nyquist seam (e.g. [-250, +250] Hz modulo 500 Hz) summarize accurately
+ * with median ±250 Hz and IQR/SD = 0 Hz instead of spurious linear midpoints.
+ */
+function summarizePeriodicDistribution(values, period) {
+  const n = values.length;
+  if (!n) return { count: 0, median: null, q25: null, q75: null, iqr: null, mean: null, sd: null };
+  if (!(period > 0)) return summarizeDistribution(values);
+
+  const twoPiOverP = (2 * Math.PI) / period;
+  let sumCos = 0;
+  let sumSin = 0;
+  for (let i = 0; i < n; i++) {
+    const theta = twoPiOverP * values[i];
+    sumCos += Math.cos(theta);
+    sumSin += Math.sin(theta);
+  }
+  const cMean = sumCos / n;
+  const sMean = sumSin / n;
+  const resultant = Math.hypot(cMean, sMean);
+  const muC =
+    resultant >= 1e-12
+      ? canonicalizePeriodicPsi((Math.atan2(sMean, cMean) * period) / (2 * Math.PI), period)
+      : 0;
+
+  const deltas = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    deltas[i] = canonicalizePeriodicPsi(values[i] - muC, period);
+  }
+  const deltaSummary = summarizeDistribution(deltas);
+  return {
+    count: n,
+    median: canonicalizePeriodicPsi(muC + deltaSummary.median, period),
+    q25: canonicalizePeriodicPsi(muC + deltaSummary.q25, period),
+    q75: canonicalizePeriodicPsi(muC + deltaSummary.q75, period),
+    iqr: deltaSummary.iqr,
+    mean: muC,
+    sd: deltaSummary.sd,
   };
 }
 
@@ -422,6 +470,7 @@ export function analyzeDixonFat({
           tissueMask: tissueMaskInfo.tissueMask,
           rssValues: tissueMaskInfo.rss,
           teSec: timingInfo.teSec,
+          timingMeta: timingInfo,
           imagingFrequencyMHz,
           maxOffResonanceHz,
           maxR2Star,
@@ -515,6 +564,15 @@ export function analyzeDixonFat({
     if (maps.explainedEnergyMap) allEn.push(maps.explainedEnergyMap[i]);
   }
 
+  const offResWrapPeriodHz =
+    diagnostics.periodicOffResonanceWrap && diagnostics.aliasPeriodHz > 0
+      ? diagnostics.aliasPeriodHz
+      : 0;
+  const summarizeOffResonance = (vals) =>
+    offResWrapPeriodHz > 0
+      ? summarizePeriodicDistribution(vals, offResWrapPeriodHz)
+      : summarizeDistribution(vals);
+
   const voxelMl = voxelVolumeMm3 / 1000;
   const wholeSummary = {
     maskedVoxels: diagnostics.maskedVoxels,
@@ -523,7 +581,7 @@ export function analyzeDixonFat({
     validVolumeMl: diagnostics.validVoxels * voxelMl,
     fatFraction: summarizeDistribution(allFf),
     r2Star: summarizeDistribution(allR2),
-    offResonanceHz: summarizeDistribution(allB0),
+    offResonanceHz: summarizeOffResonance(allB0),
     explainedEnergy: summarizeDistribution(allEn),
     compartments: {
       waterDominantUnder30Pct: {
@@ -571,7 +629,7 @@ export function analyzeDixonFat({
         validFractionPct: b.total > 0 ? (100 * b.valid) / b.total : 0,
         fatFraction: summarizeDistribution(b.ff),
         r2Star: summarizeDistribution(b.r2),
-        offResonanceHz: summarizeDistribution(b.b0),
+        offResonanceHz: summarizeOffResonance(b.b0),
         explainedEnergy: summarizeDistribution(b.en),
       });
     }

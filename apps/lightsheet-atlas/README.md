@@ -27,8 +27,8 @@ structures before it stops, so a run can peak at about 4.1 GB.
 
 ## Outputs
 
-- `<name>_atlas-grid.nii.gz`: the sample on the 50 µm atlas-orientation grid (registration runs) or
-  on the display grid (detection-only runs).
+- `<name>_atlas-grid.nii.gz` (registration runs) or `<name>_display-grid.nii.gz` (detection-only
+  runs): the sample on the 50 µm atlas-orientation grid or on the display grid.
 - `<name>_registered-atlas.nii.gz`: Allen structure ids (uint32) on that grid, as brainreg's
   `registered_atlas.tiff`.
 - `<name>_candidates.csv`: each cell candidate's stack voxel (x, y, z), and when registered its

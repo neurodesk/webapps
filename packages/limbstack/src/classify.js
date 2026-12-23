@@ -1,5 +1,5 @@
 import { worldZRange } from "./geometry.js";
-import { WORKSHOP_ALL_MUSCLE_CODES } from "./muscles.js";
+import { inferBodyPartFromFilename, WORKSHOP_ALL_MUSCLE_CODES } from "./muscles.js";
 
 /**
  * Discover and group multi-stack limb MRI inputs (FSE, dual-echo UTE, AP/PA DTI,
@@ -136,8 +136,7 @@ export function classifyStudy(items, transforms = []) {
     const nt = vol.dims.length >= 4 ? vol.dims[3] : 1;
 
     if (!detectedBodyPart) {
-      if (/\barm\b|arm\d|forearm/i.test(item.name)) detectedBodyPart = "arm";
-      else if (/\bleg\b|leg\d|calf|tibia|soleus/i.test(item.name)) detectedBodyPart = "leg";
+      detectedBodyPart = inferBodyPartFromFilename(item.name);
     }
 
     const enriched = { ...item, base, zRange, stackHint: extractStackHint(base) };
@@ -343,6 +342,7 @@ export function classifyStudy(items, transforms = []) {
   }
 
   const bodyPart = detectedBodyPart ?? "leg";
+  const acqMatrixFromSidecar = detectedAcqMatrix !== null;
   const acqMatrix = detectedAcqMatrix ?? (bodyPart === "arm" ? 192 : 256);
 
   const counts = {
@@ -363,6 +363,7 @@ export function classifyStudy(items, transforms = []) {
   return {
     bodyPart,
     acqMatrix,
+    acqMatrixFromSidecar,
     stacks,
     segmentation: {
       labelMap,

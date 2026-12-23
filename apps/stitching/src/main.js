@@ -95,6 +95,9 @@ let attached = null;
 function viewerReady() {
   attached ??= viewer.attachTo("gl1").then(() => {
     viewer.isLegendVisible = false;
+    // Microscopy mosaics have no radiological patient axes.
+    viewer.isOrientationTextVisible = false;
+    viewer.isOrientCubeVisible = false;
     viewer.createExtensionContext().on("locationChange", (event) => {
       $("location").textContent = event.detail.string ?? "";
     });
@@ -403,6 +406,8 @@ function setView(view) {
   $("linkReport").hidden = !pairs;
   $("gl1").hidden = pairs;
   toolbar.contrast?.setAvailable(!pairs);
+  outlineToggle.hidden = pairs || !shown;
+  $("outlineLegend").hidden = pairs || !shown;
 }
 
 toolbar.addEventListener("nd-view-change", ({ detail }) => {
@@ -469,7 +474,9 @@ async function renderWanted() {
     if (shown?.scene !== current) showAnnotations(current.annotations);
     viewer.drawScene();
     shown = { scene: current, image };
-    outlineToggle.hidden = false;
+    const onPairs = $("gl1").hidden;
+    outlineToggle.hidden = onPairs;
+    $("outlineLegend").hidden = onPairs;
     $("outlineLegend").textContent = outlineLegend(current.legend);
     $("emptyState").hidden = true;
   }

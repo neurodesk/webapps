@@ -86,13 +86,26 @@ export function parseEchoTimesMs(input, { expectedFrames = null, minEchoes = MIN
     teSec[i] = v * 1e-3;
   }
 
-  const isUniform = maxDeltaMs - minDeltaMs <= 1e-3 * Math.max(1, minDeltaMs);
+  const nSteps = rawValues.length - 1;
+  const meanDeltaMs = (teMs[nSteps] - teMs[0]) / nSteps;
+  let maxStepErrorMs = 0;
+  for (let i = 1; i < rawValues.length; i++) {
+    const err = Math.abs((teMs[i] - teMs[i - 1]) - meanDeltaMs);
+    if (err > maxStepErrorMs) maxStepErrorMs = err;
+  }
+  const relStepDiff = meanDeltaMs > 0 ? (maxDeltaMs - minDeltaMs) / meanDeltaMs : Infinity;
+  // Cumulative phase deviation across the echo train under a 1/meanDelta alias shift:
+  // 2*pi * (maxStepErrorSec * (E - 1)) * (1 / meanDeltaSec) = 2*pi * maxStepErrorMs * nSteps / meanDeltaMs.
+  const maxCumulativeAliasPhaseRad =
+    meanDeltaMs > 0 ? (2 * Math.PI * maxStepErrorMs * nSteps) / meanDeltaMs : Infinity;
+  const isUniform = relStepDiff <= 1e-4 && maxCumulativeAliasPhaseRad <= 0.01;
   return {
     count: rawValues.length,
     teMs,
     teSec,
     minDeltaMs,
     maxDeltaMs,
+    meanDeltaMs,
     isUniform,
   };
 }

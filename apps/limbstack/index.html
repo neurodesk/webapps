@@ -34,16 +34,17 @@
             <label for="bodyPart">Anatomy</label>
             <select id="bodyPart">
               <option value="leg">Lower leg (knee to ankle)</option>
+              <option value="thigh">Thigh / pelvis</option>
               <option value="arm">Arm / forearm</option>
             </select>
           </div>
           <div class="nd-field">
             <label for="segmentationMode">Muscle labels
-              <span class="nd-info-icon" tabindex="0" aria-label="About muscle segmentation">i<span class="nd-info-tooltip">Uses uploaded muscle masks when supplied, or downloads and runs MuscleMap (whole-body v1.4 covers all 11 lower-leg muscles) locally in your browser.</span></span>
+              <span class="nd-info-icon" tabindex="0" aria-label="About muscle segmentation">i<span class="nd-info-tooltip">Uses uploaded muscle masks when supplied, or downloads and runs MuscleMap (whole-body v1.4 covers pelvis, thigh and lower-leg muscles) locally in your browser.</span></span>
             </label>
             <select id="segmentationMode">
               <option value="auto">Uploaded labels, else MuscleMap</option>
-              <option value="musclemap-wholebody">MuscleMap whole-body v1.4 (11 leg muscles)</option>
+              <option value="musclemap-wholebody">MuscleMap whole-body v1.4 (thigh &amp; leg)</option>
               <option value="musclemap-leg">MuscleMap leg compartments v0.0</option>
               <option value="musclemap-forearm">MuscleMap forearm v0.0</option>
               <option value="uploaded">Uploaded labels only</option>

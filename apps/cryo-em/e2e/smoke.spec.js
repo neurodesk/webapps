@@ -799,6 +799,9 @@ test("a failed example download can be retried", async ({ page }) => {
   await expect(page.locator("#option-angpix")).toHaveValue("0.885");
   await expect(page.locator("footer#status #statusText")).toHaveText("Tutorial settings ready. Connect a server with its movies; see Standalone for setup.");
   await expect(page.locator("nd-example-selector [role=status]")).toBeHidden();
+  await expect(page.locator("#tutorialPreview")).toBeVisible();
+  await expect(page.locator("#tutorialPreview")).toContainText("24 movies + gain reference listed (manifest checksums verified)");
+  await expect(page.locator("#gl1")).toBeHidden();
   expect(attempts).toBe(2);
 });
 

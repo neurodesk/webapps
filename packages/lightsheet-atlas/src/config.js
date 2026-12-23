@@ -61,10 +61,10 @@ export function runSettings({ voxelSizeUm, orientation, register, detect, detect
 }
 
 /** Output file names from the input name. */
-export function outputNames(inputName) {
+export function outputNames(inputName, { register = true } = {}) {
   const stem = String(inputName || "sample").replace(/\.ome\.(tiff?|zarr)$/i, "").replace(/\.(tiff?|zarr)$/i, "").replace(/[^A-Za-z0-9._-]+/g, "_");
   return {
-    sample: `${stem}_atlas-grid.nii.gz`,
+    sample: register ? `${stem}_atlas-grid.nii.gz` : `${stem}_display-grid.nii.gz`,
     registeredAtlas: `${stem}_registered-atlas.nii.gz`,
     marks: `${stem}_candidates.nii.gz`,
     candidates: `${stem}_candidates.csv`,

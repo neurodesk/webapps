@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { JSDOM } from "jsdom";
 import { analyze } from "../src/analyze.js";
+import { csv, parseTable } from "../../../packages/analysis-workspace/src/tables.js";
+import { showReport } from "../../../packages/analysis-workspace/src/view.js";
 
 function makeNifti1({
   dims,
@@ -188,4 +191,75 @@ test("analyze() rejects malformed vox_offset, reserved unit codes, unitless prim
     }),
     /grids differ/i
   );
+});
+
+test("analyze() never fabricates heart rate and renders unavailable Cardiac Output as '—' in report while keeping CSV empty", async () => {
+  const { cine, mask, dims } = buildCineAndMask({ esMyo: false });
+  const affMm = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 5, 0], [0, 0, 0, 1]];
+
+  const resNoHr = await analyze(
+    {
+      cine: [makeNifti1({ dims, affine: affMm, data: cine, datatype: 4, xyztUnits: 10 })],
+      mask: [makeNifti1({ dims, affine: affMm, data: mask, datatype: 2, xyztUnits: 10 })],
+    },
+    { unitScale: "preclinical", heartRateBpm: "", bsaM2: "1.8" }
+  );
+
+  // Never fabricates HR or CO
+  assert.equal(resNoHr.details.global.heartRateBpm, null);
+  assert.equal(resNoHr.details.global.cardiacOutputMlMin, null);
+  assert.equal(resNoHr.details.global.cardiacOutputLMin, null);
+
+  const coRow = resNoHr.tables.metrics.rows.find((row) => row[0] === "Cardiac Output (CO)");
+  const ciRow = resNoHr.tables.metrics.rows.find((row) => row[0] === "Cardiac Index (CI)");
+  const esMassRow = resNoHr.tables.metrics.rows.find((row) => row[0] === "LV Myocardial Mass (ES)");
+  assert.equal(coRow[1], null);
+  assert.equal(coRow[3], "Unavailable (no measured HR)");
+  assert.equal(ciRow[1], null);
+  assert.equal(esMassRow[1], null);
+
+  // CSV keeps numeric missing values cleanly empty (not an em-dash string)
+  const parsedCsv = parseTable(csv(resNoHr.tables.metrics));
+  const coCsv = parsedCsv.find((r) => r.Metric === "Cardiac Output (CO)");
+  assert.equal(coCsv.Value, "");
+  assert.equal(coCsv.Unit, "mL/min");
+
+  // Rendered HTML report table via analysis-workspace's showReport displays "—" for unavailable CO and ES metrics
+  const dom = new JSDOM("<!doctype html><html><body><section id='report'></section></body></html>");
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const prevOption = globalThis.Option;
+  globalThis.document = dom.window.document;
+  globalThis.window = dom.window;
+  globalThis.Option = dom.window.Option;
+  globalThis.window.matchMedia = () => ({ matches: false });
+  try {
+    const reportEl = dom.window.document.getElementById("report");
+    showReport(reportEl, resNoHr.tables.metrics, resNoHr.note, resNoHr.plot);
+    const renderedRows = [...reportEl.querySelectorAll("tbody tr")].map((tr) =>
+      [...tr.querySelectorAll("td")].map((td) => td.textContent)
+    );
+    const renderedCo = renderedRows.find((cells) => cells[0] === "Cardiac Output (CO)");
+    const renderedCi = renderedRows.find((cells) => cells[0] === "Cardiac Index (CI)");
+    const renderedEsMass = renderedRows.find((cells) => cells[0] === "LV Myocardial Mass (ES)");
+    assert.equal(renderedCo[1], "—");
+    assert.equal(renderedCi[1], "—");
+    assert.equal(renderedEsMass[1], "—");
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+    globalThis.Option = prevOption;
+  }
+
+  // Providing measured HR computes numeric CO cleanly
+  const resWithHr = await analyze(
+    {
+      cine: [makeNifti1({ dims, affine: affMm, data: cine, datatype: 4, xyztUnits: 10 })],
+      mask: [makeNifti1({ dims, affine: affMm, data: mask, datatype: 2, xyztUnits: 10 })],
+    },
+    { unitScale: "clinical", heartRateBpm: "67" }
+  );
+  const coWithHr = resWithHr.tables.metrics.rows.find((row) => row[0] === "Cardiac Output (CO)");
+  assert.equal(typeof coWithHr[1], "number");
+  assert.ok(coWithHr[1] > 0);
 });

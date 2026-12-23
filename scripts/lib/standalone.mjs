@@ -23,7 +23,7 @@ export function validateStandalone(value, registry) {
     if (app.commandLine && (!Array.isArray(app.commandLine.notes) || !app.commandLine.links?.every(link => link.label && /^https:\/\//.test(link.url)))) throw new Error(`${id}: commandLine needs notes and https links`);
     if (app.computeServer) validateComputeServer(app.computeServer, id);
     if (Object.hasOwn(app, 'openrecon')) throw new Error(`${id}: list OpenRecon under scanners.openrecon`);
-    if (app.scanners) validateAppScanners(app.scanners, value.scanners, id);
+    if (app.scanners) validateAppScanners(app.scanners, value.scanners, id, app.downloads);
   }
   if (value.scanners) validateScannerPlatforms(value.scanners);
   // Each catalogue's desktop suite, once it has been published; a catalogue without one shows no download.
@@ -48,6 +48,20 @@ function validateDownloads(downloads, id) {
     }
     if (!download.platform || !download.version || !['desktop', 'cli', 'container', 'models'].includes(download.kind)) throw new Error(`${id}: incomplete release metadata`);
     if (download.modelsIncluded !== undefined && typeof download.modelsIncluded !== 'boolean') throw new Error(`${id}: modelsIncluded must be boolean when present`);
+    if (download.scanner !== undefined) {
+      if (download.kind !== 'cli' || !['linux-x64', 'windows-x64'].includes(download.platform)) {
+        throw new Error(`${id}: download.scanner is only valid on linux-x64 or windows-x64 cli downloads`);
+      }
+      if (!download.scanner || typeof download.scanner !== 'object' || Array.isArray(download.scanner)) {
+        throw new Error(`${id}: download.scanner must be an object`);
+      }
+      if (typeof download.scanner.displayName !== 'string' || !download.scanner.displayName.trim()) {
+        throw new Error(`${id}: download.scanner requires displayName`);
+      }
+      if (!/^[a-f0-9]{64}$/.test(download.scanner.descriptorSha256 || '')) {
+        throw new Error(`${id}: download.scanner requires a 64-hex descriptorSha256`);
+      }
+    }
   }
 }
 
@@ -92,7 +106,25 @@ export function validateComputeServer(server, id) {
 }
 
 const SCANNER_PLATFORMS = new Set(['openrecon', 'pride', 'signaworks']);
+// Kept local so standalone.mjs stays outside scanner-releases.mjs's import graph for planner/mutation sandboxes.
+const SCANNER_PLATFORM_TARGETS = { pride: 'windows-x64', signaworks: 'linux-x64' };
 const GITHUB_RELEASE_ASSET = /^https:\/\/github\.com\/[^/]+\/[^/]+\/releases\/download\/[^/]+\/[^/]+$/;
+
+function validatePlatformArchive(archive, label, id, platform) {
+  if (!archive || typeof archive !== 'object' || Array.isArray(archive)) {
+    throw new Error(`scanners.${id}: ${label} must be an object`);
+  }
+  if (!GITHUB_RELEASE_ASSET.test(archive.url || '')) throw new Error(`scanners.${id}: ${label} has invalid download URL`);
+  const expectedPrefix = `https://github.com/${platform.repository}/releases/download/${platform.tag}/`;
+  if (!archive.url.startsWith(expectedPrefix)) {
+    throw new Error(`scanners.${id}: ${label} URL must belong to ${platform.repository}@${platform.tag}`);
+  }
+  if (!/^[a-f0-9]{64}$/.test(archive.sha256 || '')) throw new Error(`scanners.${id}: ${label} must have a checksum`);
+  if (!Number.isSafeInteger(archive.bytes) || archive.bytes <= 0) throw new Error(`scanners.${id}: ${label} must have positive bytes`);
+  if (archive.platform !== SCANNER_PLATFORM_TARGETS[id] || archive.version !== platform.tag) {
+    throw new Error(`scanners.${id}: ${label} requires platform ${SCANNER_PLATFORM_TARGETS[id]} and version ${platform.tag}`);
+  }
+}
 
 export function validateScannerPlatforms(scanners) {
   if (!scanners || typeof scanners !== 'object' || Array.isArray(scanners)) {
@@ -109,11 +141,23 @@ export function validateScannerPlatforms(scanners) {
     } else {
       if (typeof platform?.tag !== 'string' || !platform.tag.trim()) throw new Error(`scanners.${id}: missing tag`);
       if (typeof platform?.releaseUrl !== 'string' || !/^https:\/\//.test(platform.releaseUrl)) throw new Error(`scanners.${id}: invalid releaseUrl`);
+      if (platform.catalogUrl !== undefined && (typeof platform.catalogUrl !== 'string' || !/^https:\/\//.test(platform.catalogUrl))) {
+        throw new Error(`scanners.${id}: invalid catalogUrl`);
+      }
+      if (platform.adapter !== undefined) {
+        validatePlatformArchive(platform.adapter, 'adapter', id, platform);
+      }
+      if (platform.toolsBundle !== undefined) {
+        validatePlatformArchive(platform.toolsBundle, 'toolsBundle', id, platform);
+        if (typeof platform.toolsBundle.toolsDir !== 'string' || !/^[A-Za-z0-9._-]+$/.test(platform.toolsBundle.toolsDir)) {
+          throw new Error(`scanners.${id}: toolsBundle requires a safe toolsDir`);
+        }
+      }
     }
   }
 }
 
-export function validateAppScanners(scanners, platforms, id) {
+export function validateAppScanners(scanners, platforms, id, downloads = []) {
   if (!scanners || typeof scanners !== 'object' || Array.isArray(scanners) || !Object.keys(scanners).length) {
     throw new Error(`${id}: scanners must be a non-empty object`);
   }
@@ -135,6 +179,19 @@ export function validateAppScanners(scanners, platforms, id) {
     }
     if (!['bundle', 'adapter-and-cli'].includes(entry.distribution)) {
       throw new Error(`${id}: scanners.${platformId} distribution must be bundle or adapter-and-cli`);
+    }
+    if (entry.distribution === 'adapter-and-cli') {
+      if (entry.download !== undefined) {
+        throw new Error(`${id}: scanners.${platformId} adapter-and-cli must not carry a bundle download`);
+      }
+      const target = SCANNER_PLATFORM_TARGETS[platformId];
+      const matches = (downloads ?? []).filter(
+        (download) => download.kind === 'cli' && download.platform === target && download.scanner,
+      );
+      if (matches.length !== 1) {
+        throw new Error(`${id}: scanners.${platformId} adapter-and-cli requires exactly one scanner-verified ${target} CLI download`);
+      }
+      continue;
     }
     if (entry.distribution === 'bundle') {
       const download = entry.download;

@@ -37,7 +37,11 @@ import { computeMuscleMetrics } from "./metrics.js";
 export async function runLimbStackPipeline(study, options = {}, engines = {}) {
   const {
     bodyPart = study.bodyPart ?? "leg",
-    acqMatrix = study.acqMatrix ?? (bodyPart === "arm" ? 192 : 256),
+    acqMatrix = study.acqMatrixFromSidecar
+      ? study.acqMatrix
+      : (options.bodyPart !== undefined
+          ? (bodyPart === "arm" ? 192 : 256)
+          : (study.acqMatrix ?? (bodyPart === "arm" ? 192 : 256))),
     blendMode = "linear",
     scaleFseIntensity = true,
     scaleDtiIntensity = true,
@@ -53,7 +57,7 @@ export async function runLimbStackPipeline(study, options = {}, engines = {}) {
     jointApPaTensor = true,
     runSegmentation = false,
     muscleMapModel = bodyPart === "arm" ? "forearm" : "wholebody",
-    labelScheme = "generic",
+    labelScheme = "auto",
     runTractography = true,
     trackScale = 1.0,
     faCutoff = 0.1,

@@ -45,16 +45,45 @@ function viewerReady() {
   attached ??= viewer.attachTo("gl1").then(() => {
     viewer.sliceType = layout;
     viewer.isLegendVisible = false;
+    // Microscopy images have no radiological patient axes.
+    viewer.isOrientationTextVisible = false;
+    viewer.isOrientCubeVisible = false;
     viewer.createExtensionContext().on("locationChange", (event) => {
       $("location").textContent = event.detail.string;
     });
   });
   return attached;
 }
-const toolbar = createViewerToolbar({ contrast: viewer, overlay: false, colormap: false, download: false, screenshot: false });
+const THREE_D_VIEWS = new Set(["multiplanar", "coronal", "sagittal", "render"]);
+const toolbar = createViewerToolbar({
+  views: [
+    { id: "multiplanar", label: "3-Plane", active: true },
+    { id: "axial", label: "XY" },
+    { id: "coronal", label: "XZ" },
+    { id: "sagittal", label: "YZ" },
+    { id: "render", label: "3D" },
+  ],
+  contrast: viewer,
+  overlay: false,
+  colormap: false,
+  download: false,
+  screenshot: false,
+});
 function setLayout(id) {
   layout = SLICE_TYPES[id] ?? SLICE_TYPE.MULTIPLANAR;
   if (attached) void attached.then(() => { viewer.sliceType = layout; });
+}
+function syncDimensionViews(is3d) {
+  for (const tab of toolbar.viewTabs.querySelectorAll(".nd-view-tab")) {
+    const only3d = THREE_D_VIEWS.has(tab.dataset.view);
+    tab.hidden = only3d && !is3d;
+    tab.disabled = only3d && !is3d;
+  }
+  const plane = is3d ? "multiplanar" : "axial";
+  toolbar.setActive(plane);
+  setLayout(plane);
+  if (attached) void attached.then(() => { viewer.crosshairWidth = is3d ? 1 : 0; });
+  toolbar.updateContrastLayout?.();
 }
 toolbar.addEventListener("nd-view-change", ({ detail }) => setLayout(detail.value));
 $("viewer").prepend(toolbar);
@@ -166,10 +195,8 @@ async function loadFiles(filesPromise, signal) {
     const file = files.length === 1 ? files[0] : new File([niftiFile(image.data, image, "stack.nii")], `${baseName(name)}_stack.nii`);
     const view = { file: niftiFile(image.data, image, `${name}.nii`), colormap: "gray" };
     await show(view, { signal: current });
-    // A 2D image has one plane to show; a stack starts on all three.
-    const plane = image.dims[2] > 1 ? "multiplanar" : "axial";
-    toolbar.setActive(plane);
-    setLayout(plane);
+    // A 2D image has one plane to show; hide 3D-only views until a 3D stack is loaded.
+    syncDimensionViews(image.dims[2] > 1);
     input = { file, image, view };
     clearOutputs();
     $("imageInput").dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files } }));

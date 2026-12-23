@@ -19,8 +19,9 @@ Options:
       Emit all matching transcript annotations instead of picking the single
       worst matching consequence per VCF record.
   --pass-only
-      Keep only FILTER=PASS and unfiltered (FILTER='.') records, matching the
-      Variant Effects web app.
+      Keep only FILTER=PASS records, matching the Variant Effects web app.
+  --include-unfiltered
+      With --pass-only, also keep unfiltered records with FILTER='.'.
   --offline
       Run strictly offline (variant-effects uses no network resources).
   -h, --help
@@ -36,6 +37,7 @@ try {
       gene: { type: "string" },
       "all-transcripts": { type: "boolean" },
       "pass-only": { type: "boolean" },
+      "include-unfiltered": { type: "boolean" },
       offline: { type: "boolean" },
     },
   });

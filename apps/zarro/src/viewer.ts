@@ -190,8 +190,11 @@ import {
 import {
   addStainLayer,
   serializeStainLayers,
+  snapshotStainLayers,
+  switchStainLayersAtomically,
   updateStainLayer,
   type StainLayer,
+  type StainLayerSnapshot,
 } from './stain_layers'
 import {
   refocusLoadedStainVolumes,
@@ -682,7 +685,9 @@ let nvSlideProxyVolume: NVImage | null = null
 let nvSlideView: NvSlideViewHandle | null = null
 let externalSlideController: ExternalSlideController | null = null
 let externalSlideActive = false
+let activeExternalSlideSource: { input: string | File[]; label: string } | null = null
 let activeEmVolumeName: string | null = null
+let activeEmVolumeSource: { input: string | File | File[]; label: string } | null = null
 let pendingLocalFiles: File[] = []
 let wantedBudgetPlan: BudgetPlanPresetId = DEFAULT_BUDGET_PLAN_ID
 let effectiveBudgetPlan: BudgetPlanPresetId = DEFAULT_BUDGET_PLAN_ID
@@ -697,6 +702,27 @@ let activeStainLayerId: string | null = null
 let committedNextbrainSubject: string | null = null
 let sceneEpoch = 0
 let sceneAbortController = new AbortController()
+let nonStainLoadController: AbortController | null = null
+type NonStainSceneSnapshot =
+  | { kind: 'em'; input: string | File | File[]; label: string }
+  | { kind: 'slide'; input: string | File[]; label: string }
+  | { kind: 'omezarr'; storeUrls: string[]; name: string }
+interface ExampleRollbackContext {
+  snapshot: StainLayerSnapshot
+  agentRoots: Map<string, string>
+  ui: {
+    source: string
+    customName: string
+    customUrls: string[]
+  }
+  hadPriorLoadedScene: boolean
+  nonStainScene: NonStainSceneSnapshot | null
+}
+let activeExampleRollback: ExampleRollbackContext | null = null
+let activeExampleSwitches = 0
+let exampleControlEditRevision = 0
+let exampleSceneTakeoverRevision = 0
+let cancelActiveExample: (() => void) | null = null
 let requestedBaseLevel: number | null = null
 let fixedZarrLevel: number | null = null
 let focusFraction: Shape3 = [0.5, 0.5, 0.5]
@@ -1773,9 +1799,28 @@ function waitForStainLayerUploads(signal?: AbortSignal): Promise<void> {
     const startedAt = performance.now()
     let sawUploadWork = false
     let idleSince: number | null = null
+    let timerId: number | null = null
+    let settled = false
+    const finish = (cb: () => void) => {
+      if (settled) return
+      settled = true
+      if (timerId !== null) {
+        window.clearTimeout(timerId)
+        timerId = null
+      }
+      signal?.removeEventListener('abort', onAbort)
+      cb()
+    }
+    const onAbort = () => finish(() => reject(signal?.reason))
+    if (signal?.aborted) {
+      onAbort()
+      return
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
     const check = () => {
+      if (settled) return
       if (signal?.aborted) {
-        reject(signal.reason)
+        onAbort()
         return
       }
       const stream = nv?.chunkStreamStats()
@@ -1790,15 +1835,15 @@ function waitForStainLayerUploads(signal?: AbortSignal): Promise<void> {
       } else if (sawUploadWork || elapsed >= 250) {
         idleSince ??= performance.now()
         if (performance.now() - idleSince >= 150) {
-          resolve()
+          finish(resolve)
           return
         }
       }
       if (elapsed > 120_000) {
-        reject(new Error('Timed out waiting for streamed stain tiles'))
+        finish(() => reject(new Error('Timed out waiting for streamed stain tiles')))
         return
       }
-      window.setTimeout(check, 50)
+      timerId = window.setTimeout(check, 50)
     }
     check()
   })
@@ -2050,9 +2095,10 @@ function addCustomUrlInput(value = ''): HTMLInputElement {
     removeCustomUrlRow(row, input).catch(reportViewerActionError)
   })
   input.addEventListener('input', () => {
+    cancelExampleForControlEdit()
     shouldInitializeCustomSource = true
     syncUrlRowControls()
-    updateActiveCustomLayerFromControls()
+    if (!activeExampleRollback) updateActiveCustomLayerFromControls()
     updateUrlFromControls()
   })
   input.addEventListener('keydown', (event) => {
@@ -2125,14 +2171,71 @@ function renderStainLayers(): void {
   }
 }
 
+async function disposeOrphanStainRuntimes(): Promise<void> {
+  const listedIds = new Set(stainLayers.map((layer) => layer.id))
+  const orphanIds = [...stainLayerRuntimes.keys()].filter(
+    (id) => !listedIds.has(id),
+  )
+  for (const id of orphanIds) {
+    await removeStainLayerRuntime(id)
+  }
+  if (orphanIds.length > 0) {
+    await applyCurrentStainLayerVisibility()
+  }
+}
+
+async function awaitPendingWithSignal<T>(
+  pending: Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  if (!signal) return pending
+  if (signal.aborted) throw signal.reason
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason)
+    signal.addEventListener('abort', onAbort, { once: true })
+    pending.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort)
+        resolve(value)
+      },
+      (error) => {
+        signal.removeEventListener('abort', onAbort)
+        reject(error)
+      },
+    )
+  })
+}
+
 async function loadSelectedStainLayerRuntime(
   id: string,
   signal?: AbortSignal,
+  options: {
+    preserveView?: boolean
+    onRuntimeCreated?: (runtime: StainLayerRuntime) => void
+  } = {},
 ): Promise<StainLayerRuntime | null> {
   const existing = stainLayerRuntimes.get(id)
-  if (existing || !nv) return existing ?? null
-  const pending = stainLayerRuntimeLoads.get(id)
-  if (pending) return pending
+  if (existing && !existing.readSession.lifetimeSignal.aborted) return existing
+  if (existing) await removeStainLayerRuntime(id)
+  if (!nv || signal?.aborted) return null
+  while (stainLayerRuntimeLoads.has(id)) {
+    const pending = stainLayerRuntimeLoads.get(id)!
+    try {
+      const resolved = await awaitPendingWithSignal(pending, signal)
+      if (resolved && !resolved.readSession.lifetimeSignal.aborted) {
+        return resolved
+      }
+    } catch {
+      // A previous cancelled or failed load should not poison a new caller,
+      // and cancelling our own signal stops waiting without aborting the owner.
+    }
+    if (signal?.aborted || !nv) return null
+    const afterPending = stainLayerRuntimes.get(id)
+    if (afterPending && !afterPending.readSession.lifetimeSignal.aborted) {
+      return afterPending
+    }
+    if (afterPending) await removeStainLayerRuntime(id)
+  }
 
   const dispatchEpoch = sceneEpoch
   const targetLayer = stainLayers.find((layer) => layer.id === id)
@@ -2144,18 +2247,21 @@ async function loadSelectedStainLayerRuntime(
     stainLayerSceneMutationDepth++
     try {
       await waitForAdaptiveLodIdle()
-      if (dispatchEpoch !== sceneEpoch) return null
-      if (stainLayerRuntimes.size > 0) await waitForStainLayerUploads()
-      if (dispatchEpoch !== sceneEpoch) return null
+      if (dispatchEpoch !== sceneEpoch || signal?.aborted) return null
+      await disposeOrphanStainRuntimes()
+      if (dispatchEpoch !== sceneEpoch || signal?.aborted) return null
+      if (stainLayerRuntimes.size > 0) await waitForStainLayerUploads(signal)
+      if (dispatchEpoch !== sceneEpoch || signal?.aborted) return null
       await applyCurrentStainLayerVisibility(id)
       await reloadVolume({
         reloadSource: true,
-        preserveView: true,
+        preserveView: options.preserveView ?? true,
         signal,
         dispatchEpoch,
         targetLayerId: id,
         targetStoreUrls,
         targetLayerName,
+        onRuntimeCreated: options.onRuntimeCreated,
       })
       return stainLayerRuntimes.get(id) ?? null
     } finally {
@@ -2211,6 +2317,7 @@ async function selectStainLayer(id: string, reload: boolean): Promise<void> {
   }
   await applyCurrentStainLayerVisibility()
   if (!reload || !nv) return
+  abortPendingNonStainLoad('Stain layer selection superseded non-stain load')
   await loadSelectedStainLayerRuntime(id)
 }
 
@@ -3001,8 +3108,12 @@ function createTrackedZarrFetch(
   fetchChunk?: typeof fetch,
 ): (request: Request) => Promise<Response> {
   const exampleAssets = examples.flatMap((example) => example.files)
+  const exampleRoots = examples
+    .filter((example) => example.sourceUrl && example.files.some((file) => file.role === 'zarr'))
+    .map((example) => example.sourceUrl)
   return async (request: Request): Promise<Response> => {
     const fetchAsset = createExampleAssetFetch(exampleAssets, {
+      exampleRoots,
       fetch: confineTo === undefined && request.url.endsWith('/.zmetadata')
         ? startupMetadata.fetch
         : fetchChunk,
@@ -4797,6 +4908,7 @@ function syncVolumeScaleCalibration(
 }
 
 function clearExternalSlide(): void {
+  activeExternalSlideSource = null
   if (!externalSlideActive && els.externalSlideCanvas.hidden) return
   externalSlideActive = false
   externalSlideController?.clear()
@@ -4820,11 +4932,12 @@ function syncExternalSlideSelector(
   els.externalSlideControl.hidden = candidates.length <= 1
 }
 
-async function openExternalSlideSource(
+async function performOpenExternalSlideSource(
   input: string | File[],
   label: string,
   signal?: AbortSignal,
 ): Promise<void> {
+  if (signal?.aborted) return
   if (!externalSlideController) {
     externalSlideController = createExternalSlideController(
       els.externalSlideCanvas,
@@ -4836,8 +4949,10 @@ async function openExternalSlideSource(
   }
   status(`Opening ${label}…`, { progress: null })
   await disposeChunkedVolume()
+  if (signal?.aborted) return
   activeSource = null
   activeEmVolumeName = null
+  activeEmVolumeSource = null
   chunkPlan = null
   nvSlideView?.update({ kind: 'hidden' })
   setNvSlideLayout(false)
@@ -4854,6 +4969,14 @@ async function openExternalSlideSource(
         })
       },
     })
+    if (signal?.aborted) {
+      clearExternalSlide()
+      return
+    }
+    activeExternalSlideSource = {
+      input: Array.isArray(input) ? [...input] : input,
+      label,
+    }
     syncExternalSlideSelector(session.candidates, session.activeIndex)
     syncDownloadControl()
     status(
@@ -4865,16 +4988,51 @@ async function openExternalSlideSource(
   }
 }
 
-async function openEmVolumeFromSource(
+async function openExternalSlideSource(
+  input: string | File[],
+  label: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  abortPendingNonStainLoad('New external slide superseded previous non-stain load')
+  const dispatchEpoch = sceneEpoch
+  const dispatchSceneSignal = sceneAbortController.signal
+  const loadController = new AbortController()
+  nonStainLoadController = loadController
+  const signals: AbortSignal[] = [dispatchSceneSignal, loadController.signal]
+  if (signal) signals.push(signal)
+  const outerSignal = AbortSignal.any(signals)
+  await reloadQueue.run(async (queueSignal) => {
+    const taskSignal = AbortSignal.any([queueSignal, outerSignal])
+    if (dispatchEpoch !== sceneEpoch || taskSignal.aborted) return
+    try {
+      await performOpenExternalSlideSource(input, label, taskSignal)
+    } catch (error) {
+      if (dispatchEpoch !== sceneEpoch || taskSignal.aborted) return
+      throw error
+    } finally {
+      if (nonStainLoadController === loadController) {
+        nonStainLoadController = null
+      }
+    }
+  })
+}
+
+async function performOpenEmVolumeFromSource(
   input: string | File | File[],
   label: string,
+  options: { preserveAnnotations?: boolean; signal?: AbortSignal } = {},
 ): Promise<void> {
-  if (!nv) return
+  if (!nv || options.signal?.aborted) return
   clearExternalSlide()
-  resetRenderCropForSourceChange()
+  resetRenderCropForSourceChange({
+    clearMeasurements: !options.preserveAnnotations,
+  })
   status(`Loading EM volume ${label}…`, { progress: null })
   await disposeChunkedVolume()
+  if (options.signal?.aborted) return
   activeSource = null
+  activeEmVolumeName = null
+  activeEmVolumeSource = null
   chunkPlan = null
   let loadTarget: string | File
   if (Array.isArray(input) && shouldStackEmFiles(input)) {
@@ -4886,19 +5044,52 @@ async function openEmVolumeFromSource(
     loadTarget = await stackSlices(sorted, {
       spacingUm: [xNm / 1000, yNm / 1000, zNm / 1000],
       name: `${label.replace(/\.[^.]+$/, '')}-stack.nii`,
+      signal: options.signal,
       onSlice(done, total) {
         status(`Stacking EM slices (${done}/${total})…`, {
           progress: total > 0 ? done / total : null,
         })
       },
     })
+    if (options.signal?.aborted) return
   } else {
-    loadTarget = Array.isArray(input) ? input[0]! : input
+    const rawTarget = Array.isArray(input) ? input[0]! : input
+    if (typeof rawTarget === 'string') {
+      const response = await fetch(rawTarget, { signal: options.signal })
+      if (!response.ok) {
+        throw new Error(`Could not fetch ${label} (HTTP ${response.status})`)
+      }
+      const buffer = await response.arrayBuffer()
+      if (options.signal?.aborted) return
+      let fileName = label
+      try {
+        const lastSegment = new URL(rawTarget, location.href).pathname
+          .split('/')
+          .filter(Boolean)
+          .pop()
+        if (lastSegment) fileName = decodeURIComponent(lastSegment)
+      } catch {
+        // Keep the display label when rawTarget is not a valid URL.
+      }
+      loadTarget = new File([buffer], fileName, {
+        type: response.headers.get('content-type') || 'application/octet-stream',
+      })
+    } else {
+      loadTarget = rawTarget
+    }
   }
   await nv.loadVolumes([{ url: loadTarget }])
+  if (options.signal?.aborted) {
+    if (nv.volumes.length > 0) await nv.removeAllVolumes()
+    return
+  }
   const loaded = nv.volumes[0] ?? null
   if (!loaded) throw new Error(`${label} holds no readable image data`)
   activeEmVolumeName = label
+  activeEmVolumeSource = {
+    input: Array.isArray(input) ? [...input] : input,
+    label,
+  }
   syncVolumeScaleCalibration(loaded, label)
   if (nvSlideLayoutActive()) {
     els.layout.value = String(LAYOUT_PRESET.EQUAL_SLICES_RENDER)
@@ -4916,6 +5107,38 @@ async function openEmVolumeFromSource(
   const dims = loaded.hdr?.dims
   const dimsText = dims ? `${dims[1]} × ${dims[2]} × ${dims[3]}` : ''
   status(`EM volume loaded · ${label}${dimsText ? ` · ${dimsText}` : ''}`)
+}
+
+async function openEmVolumeFromSource(
+  input: string | File | File[],
+  label: string,
+  options: { preserveAnnotations?: boolean; signal?: AbortSignal } = {},
+): Promise<void> {
+  abortPendingNonStainLoad('New EM volume superseded previous non-stain load')
+  const dispatchEpoch = sceneEpoch
+  const dispatchSceneSignal = sceneAbortController.signal
+  const loadController = new AbortController()
+  nonStainLoadController = loadController
+  const signals: AbortSignal[] = [dispatchSceneSignal, loadController.signal]
+  if (options.signal) signals.push(options.signal)
+  const outerSignal = AbortSignal.any(signals)
+  await reloadQueue.run(async (queueSignal) => {
+    const taskSignal = AbortSignal.any([queueSignal, outerSignal])
+    if (dispatchEpoch !== sceneEpoch || taskSignal.aborted) return
+    try {
+      await performOpenEmVolumeFromSource(input, label, {
+        ...options,
+        signal: taskSignal,
+      })
+    } catch (error) {
+      if (dispatchEpoch !== sceneEpoch || taskSignal.aborted) return
+      throw error
+    } finally {
+      if (nonStainLoadController === loadController) {
+        nonStainLoadController = null
+      }
+    }
+  })
 }
 
 function syncCrosshairVisibility(): void {
@@ -5118,8 +5341,10 @@ function handleMeasurementContextMenu(event: MouseEvent): void {
   removeMeasurement(bestIndex)
 }
 
-function resetRenderCropForSourceChange(): void {
-  clearMeasurements()
+function resetRenderCropForSourceChange(
+  options: { clearMeasurements?: boolean } = {},
+): void {
+  if (options.clearMeasurements !== false) clearMeasurements()
   renderCropGeometry = null
   sliceViewBeforeRender = null
   if (!nv || nv.sliceType !== SLICE_TYPE.RENDER) return
@@ -5128,28 +5353,92 @@ function resetRenderCropForSourceChange(): void {
   nv.sliceType = SLICE_TYPE.MULTIPLANAR
 }
 
+function discardUncommittedExampleLayers(): void {
+  if (!activeExampleRollback) return
+  const committed = activeExampleRollback
+  activeExampleRollback = null
+  stainLayerRuntimeLoads.clear()
+  agentLayerRoots.clear()
+  for (const layer of committed.snapshot.layers) {
+    const root = committed.agentRoots.get(layer.id)
+    if (root !== undefined) agentLayerRoots.set(layer.id, root)
+  }
+  stainLayers = committed.snapshot.layers.map((layer) => ({
+    ...layer,
+    storeUrls: [...layer.storeUrls],
+  }))
+  // Deselect any restored layer so a superseding custom Load does not overwrite
+  // its URL with the example URL currently sitting in the form inputs.
+  activeStainLayerId = null
+  renderStainLayers()
+  syncDandiGroupActions()
+  updateUrlFromControls()
+}
+
+function cancelExampleForControlEdit(): void {
+  exampleControlEditRevision += 1
+  cancelActiveExample?.()
+}
+
+function abortPendingNonStainLoad(reason = 'Scene load superseded'): void {
+  if (!nonStainLoadController) return
+  nonStainLoadController.abort(reason)
+  nonStainLoadController = null
+}
+
+function cancelExampleForSceneLoad(
+  options: { replaceScene?: boolean } = {},
+): void {
+  const interruptingExample =
+    activeExampleSwitches > 0 || activeExampleRollback !== null
+  cancelActiveExample?.()
+  abortPendingNonStainLoad(
+    options.replaceScene
+      ? 'Scene replacement superseded non-stain load'
+      : 'Stain layer load superseded non-stain load',
+  )
+  if (!interruptingExample && !options.replaceScene) return
+  if (interruptingExample) exampleSceneTakeoverRevision += 1
+  sceneEpoch += 1
+  sceneAbortController.abort(
+    interruptingExample
+      ? 'Scene load superseded example'
+      : 'Scene replaced by new source',
+  )
+  sceneAbortController = new AbortController()
+  if (interruptingExample) discardUncommittedExampleLayers()
+}
+
 function loadCustomSourceFromInput(): void {
+  const rawUrls = customStoreUrls()
+  if (rawUrls.length === 0) {
+    cancelExampleForControlEdit()
+    status('Add at least one OME-Zarr store URL before loading', { error: true })
+    return
+  }
+  const singleUrlKind =
+    rawUrls.length === 1 ? classifyRemoteUrl(rawUrls[0]!) : null
+  const isFullSceneReplacement =
+    singleUrlKind === 'em-file' || singleUrlKind === 'slide'
+  cancelExampleForSceneLoad({ replaceScene: isFullSceneReplacement })
   resetRenderCropForSourceChange()
   shouldInitializeCustomSource = true
   els.source.value = 'custom'
-  const rawUrls = customStoreUrls()
-  if (rawUrls.length === 1) {
-    const kind = classifyRemoteUrl(rawUrls[0]!)
-    if (kind === 'em-file') {
-      openEmVolumeFromSource(rawUrls[0]!, customStoreName(rawUrls[0]!)).catch(
-        reportViewerActionError,
-      )
-      return
-    }
-    if (kind === 'slide') {
-      openExternalSlideSource(rawUrls[0]!, customStoreName(rawUrls[0]!)).catch(
-        reportViewerActionError,
-      )
-      return
-    }
+  if (singleUrlKind === 'em-file') {
+    openEmVolumeFromSource(rawUrls[0]!, customStoreName(rawUrls[0]!)).catch(
+      reportViewerActionError,
+    )
+    return
+  }
+  if (singleUrlKind === 'slide') {
+    openExternalSlideSource(rawUrls[0]!, customStoreName(rawUrls[0]!)).catch(
+      reportViewerActionError,
+    )
+    return
   }
   clearExternalSlide()
   activeEmVolumeName = null
+  activeEmVolumeSource = null
   let layer: StainLayer
   try {
     layer = commitCustomLayer()
@@ -6768,6 +7057,7 @@ interface ReloadOptions {
   targetLayerId?: string | null
   targetStoreUrls?: readonly string[]
   targetLayerName?: string
+  onRuntimeCreated?: (runtime: StainLayerRuntime) => void
 }
 
 function reloadVolume(options: ReloadOptions = {}): Promise<void> {
@@ -6814,6 +7104,8 @@ async function performReloadVolume(
   taskSignal: AbortSignal,
 ): Promise<void> {
   if (!nv) return
+  await disposeOrphanStainRuntimes()
+  if (taskSignal.aborted) return
   const firstVolume = !activeSource
   const dispatchEpoch = options.dispatchEpoch ?? sceneEpoch
   const targetLayerId =
@@ -6832,6 +7124,7 @@ async function performReloadVolume(
   if (isSuperseded()) return
   clearExternalSlide()
   activeEmVolumeName = null
+  activeEmVolumeSource = null
   stats = freshStats()
   let view = options.view !== undefined ? options.view : null
   const cropGeometry = renderCropGeometry
@@ -6985,6 +7278,7 @@ async function performReloadVolume(
         colormap: chunkedVolume?.volume.colormap ?? els.colormap.value,
       }
       stainLayerRuntimes.set(targetLayerId, runtime)
+      options.onRuntimeCreated?.(runtime)
       activateStainRuntime(runtime)
       await applyCurrentStainLayerVisibility(targetLayerId)
       syncStainLayerTelemetry()
@@ -7171,33 +7465,355 @@ async function main(): Promise<void> {
     syncNvSlideView()
   })
 
+  let pageUnloading = false
+  const captureExampleRollbackContext = (): ExampleRollbackContext => {
+    const snapshot = snapshotStainLayers(stainLayers, activeStainLayerId)
+    const customUrls = customStoreUrls()
+    // Prioritize the actually displayed non-stain source (EM volume or external 2D slide)
+    // even when older stain-layer descriptors remain in `stainLayers`.
+    let nonStainScene: NonStainSceneSnapshot | null = null
+    if (activeEmVolumeSource) {
+      nonStainScene = {
+        kind: 'em',
+        input: Array.isArray(activeEmVolumeSource.input)
+          ? [...activeEmVolumeSource.input]
+          : activeEmVolumeSource.input,
+        label: activeEmVolumeSource.label,
+      }
+    } else if (externalSlideActive && activeExternalSlideSource) {
+      nonStainScene = {
+        kind: 'slide',
+        input: Array.isArray(activeExternalSlideSource.input)
+          ? [...activeExternalSlideSource.input]
+          : activeExternalSlideSource.input,
+        label: activeExternalSlideSource.label,
+      }
+    } else if (snapshot.layers.length === 0 && activeSource) {
+      const urls = currentStoreUrls()
+      if (urls.length > 0) {
+        nonStainScene = {
+          kind: 'omezarr',
+          storeUrls: [...urls],
+          name: activeSource.name,
+        }
+      }
+    }
+    const hadPriorLoadedScene =
+      stainLayerRuntimes.size > 0 ||
+      activeSource !== null ||
+      nonStainScene !== null
+    return {
+      snapshot,
+      agentRoots: new Map(agentLayerRoots),
+      ui: {
+        source: els.source.value,
+        customName: els.customStainName.value,
+        customUrls,
+      },
+      hadPriorLoadedScene,
+      nonStainScene,
+    }
+  }
+
   const exampleSelector = createExampleSelector({
     examples,
     async onLoad(example, { signal, assertCurrent }) {
       assertCurrent()
-      resetRenderCropForSourceChange()
-      activeStainLayerId = null
-      fixedZarrLevel = null
-      requestedBaseLevel = null
-      shouldInitializeCustomSource = true
-      els.source.value = 'custom'
-      els.customStainName.value = example.label
-      setCustomStoreUrls([example.sourceUrl])
-      syncSourceControls()
-      const layer = commitCustomLayer()
+      activeExampleSwitches += 1
       try {
-        const runtime = await loadSelectedStainLayerRuntime(layer.id, signal)
+        const switchControlEditRevision = exampleControlEditRevision
+        const switchSceneTakeoverRevision = exampleSceneTakeoverRevision
+        sceneEpoch += 1
+        const switchEpoch = sceneEpoch
+        sceneAbortController.abort('Example switched')
+        sceneAbortController = new AbortController()
+        const dispatchSceneSignal = sceneAbortController.signal
+
+        let completed = false
+        await reloadQueue.run(async (queueSignal) => {
+          const isSupersededByNewScene = (): boolean =>
+            pageUnloading ||
+            switchEpoch !== sceneEpoch ||
+            exampleSceneTakeoverRevision !== switchSceneTakeoverRevision
+          const shouldPreserveFormControls = (): boolean =>
+            exampleControlEditRevision !== switchControlEditRevision
+          const hadInheritedRollback = activeExampleRollback !== null
+          const rollbackContext =
+            activeExampleRollback ?? captureExampleRollbackContext()
+          activeExampleRollback = rollbackContext
+          const previousSnapshot = rollbackContext.snapshot
+          const previousAgentRoots = rollbackContext.agentRoots
+          const previousUi = rollbackContext.ui
+          const hadPriorLoadedScene = rollbackContext.hadPriorLoadedScene
+          const replacementSignal = AbortSignal.any([
+            queueSignal,
+            dispatchSceneSignal,
+            signal,
+          ])
+          const restoreSignal = AbortSignal.any([
+            queueSignal,
+            dispatchSceneSignal,
+          ])
+
+          const applyLayerState = (
+            nextLayers: StainLayer[],
+            nextActiveLayerId: string | null,
+            { restoring }: { restoring: boolean },
+          ): void => {
+            stainLayerRuntimeLoads.clear()
+            agentLayerRoots.clear()
+            if (restoring) {
+              for (const layer of nextLayers) {
+                const root = previousAgentRoots.get(layer.id)
+                if (root !== undefined) agentLayerRoots.set(layer.id, root)
+              }
+            }
+            stainLayers = nextLayers
+            activeStainLayerId = nextActiveLayerId
+            // Keep existing annotations/measurements intact until replacement load commits.
+            resetRenderCropForSourceChange({ clearMeasurements: false })
+            fixedZarrLevel = null
+            requestedBaseLevel = null
+            shouldInitializeCustomSource = true
+            const preserveControls = restoring && shouldPreserveFormControls()
+            if (!preserveControls) {
+              if (
+                restoring &&
+                (nextLayers.length === 0 ||
+                  rollbackContext.nonStainScene?.kind === 'em' ||
+                  rollbackContext.nonStainScene?.kind === 'slide')
+              ) {
+                els.source.value = previousUi.source
+                if (previousUi.source === 'custom') {
+                  els.customStainName.value = previousUi.customName
+                  setCustomStoreUrls(previousUi.customUrls)
+                }
+              }
+              if (
+                !restoring ||
+                (rollbackContext.nonStainScene?.kind !== 'em' &&
+                  rollbackContext.nonStainScene?.kind !== 'slide')
+              ) {
+                syncControlsToActiveLayer()
+              } else {
+                renderSelectedDandiStores()
+                syncSourceControls()
+              }
+            } else {
+              renderSelectedDandiStores()
+              syncSourceControls()
+            }
+            renderStainLayers()
+            syncDandiGroupActions()
+            updateUrlFromControls()
+          }
+
+          const disposeCurrentVolumes = async (): Promise<void> => {
+            stainLayerSceneMutationDepth++
+            try {
+              await waitForAdaptiveLodIdle()
+              clearExternalSlide()
+              activeEmVolumeName = null
+              activeEmVolumeSource = null
+              if (
+                stainLayerRuntimes.size > 0 ||
+                activeSource !== null ||
+                (nv !== null && nv.volumes.length > 0)
+              ) {
+                await disposeChunkedVolume()
+              }
+            } finally {
+              stainLayerSceneMutationDepth--
+              flushDeferredAdaptiveLod()
+            }
+          }
+
+          const restoreSnapshotVolumes = async (
+            previous: StainLayerSnapshot,
+          ): Promise<void> => {
+            stainLayerSceneMutationDepth++
+            try {
+              const restoreLayer = previous.activeLayerId
+                ? (previous.layers.find(
+                    (layer) => layer.id === previous.activeLayerId,
+                  ) ?? null)
+                : null
+              const nonStain = rollbackContext.nonStainScene
+              if (
+                nonStain &&
+                (nonStain.kind === 'em' || nonStain.kind === 'slide') &&
+                hadPriorLoadedScene
+              ) {
+                if (nonStain.kind === 'em') {
+                  await performOpenEmVolumeFromSource(nonStain.input, nonStain.label, {
+                    preserveAnnotations: true,
+                    signal: restoreSignal,
+                  })
+                } else {
+                  await performOpenExternalSlideSource(
+                    nonStain.input,
+                    nonStain.label,
+                    restoreSignal,
+                  )
+                }
+              } else if (restoreLayer && hadPriorLoadedScene) {
+                await performReloadVolume(
+                  {
+                    reloadSource: true,
+                    preserveView: false,
+                    dispatchEpoch: switchEpoch,
+                    targetLayerId: restoreLayer.id,
+                    targetStoreUrls: restoreLayer.storeUrls,
+                    targetLayerName: restoreLayer.name,
+                  },
+                  restoreSignal,
+                )
+              } else if (nonStain?.kind === 'omezarr' && hadPriorLoadedScene) {
+                await performReloadVolume(
+                  {
+                    reloadSource: true,
+                    preserveView: false,
+                    dispatchEpoch: switchEpoch,
+                    targetLayerId: null,
+                    targetStoreUrls: nonStain.storeUrls,
+                    targetLayerName: nonStain.name,
+                  },
+                  restoreSignal,
+                )
+              } else {
+                activeSource = null
+                chunkPlan = null
+                syncZarrLevelControl()
+                syncActiveLodIndicator(null)
+                syncDownloadControl()
+                showEmptyState(emptySourceMessage())
+              }
+            } finally {
+              stainLayerSceneMutationDepth--
+              flushDeferredAdaptiveLod()
+            }
+          }
+
+          try {
+            // If cancelled before entering the serialized switch after aborting the prior
+            // scene signal, restore the prior scene cleanly so its read session stays live.
+            if (signal.aborted) {
+              if (
+                !isSupersededByNewScene() &&
+                (hadInheritedRollback || hadPriorLoadedScene)
+              ) {
+                try {
+                  await disposeCurrentVolumes()
+                  if (!isSupersededByNewScene()) {
+                    applyLayerState(
+                      previousSnapshot.layers,
+                      previousSnapshot.activeLayerId,
+                      { restoring: true },
+                    )
+                    await restoreSnapshotVolumes(previousSnapshot)
+                  }
+                } catch {
+                  // Best-effort restore must not mask cancellation.
+                }
+              }
+              assertCurrent()
+              return
+            }
+
+            await switchStainLayersAtomically({
+              currentLayers: stainLayers,
+              currentActiveLayerId: activeStainLayerId,
+              rollbackSnapshot: previousSnapshot,
+              next: {
+                name: example.label,
+                source: 'custom',
+                storeUrls: [example.sourceUrl],
+              },
+              assertCurrent: () => {
+                assertCurrent()
+                if (isSupersededByNewScene()) {
+                  throw new DOMException('Example load superseded', 'AbortError')
+                }
+              },
+              applyLayers: applyLayerState,
+              disposeVolumes: disposeCurrentVolumes,
+              loadReplacement: async (layer) => {
+                stainLayerSceneMutationDepth++
+                try {
+                  await performReloadVolume(
+                    {
+                      reloadSource: true,
+                      preserveView: false,
+                      signal: replacementSignal,
+                      dispatchEpoch: switchEpoch,
+                      targetLayerId: layer.id,
+                      targetStoreUrls: layer.storeUrls,
+                      targetLayerName: layer.name,
+                    },
+                    replacementSignal,
+                  )
+                } finally {
+                  stainLayerSceneMutationDepth--
+                  flushDeferredAdaptiveLod()
+                }
+                assertCurrent()
+                const runtime = stainLayerRuntimes.get(layer.id) ?? null
+                if (!runtime) {
+                  throw new Error('The example volume did not load. Please retry.')
+                }
+                await waitForStainLayerUploads(replacementSignal)
+                assertCurrent()
+                if (stats.failures > 0) {
+                  throw new Error(
+                    'Some example image chunks failed to load. Please retry.',
+                  )
+                }
+                return runtime
+              },
+              onCommitted: () => {
+                clearMeasurements()
+                nv?.clearAnnotations()
+                els.measurementStatus.value =
+                  els.interactionTool.getAttribute('aria-pressed') === 'true'
+                    ? 'drag across a structure'
+                    : 'crosshair movement active'
+                els.clearMeasurements.disabled = true
+                if (activeExampleRollback === rollbackContext) {
+                  activeExampleRollback = null
+                }
+              },
+              isSupersededByNewScene,
+              restorePrevious: restoreSnapshotVolumes,
+            })
+            completed = true
+          } finally {
+            // If superseded by a new scene load, dispose any uncommitted example runtime
+            // before reloadQueue yields to the superseding load so no orphan volume remains.
+            if (isSupersededByNewScene() && !pageUnloading) {
+              try {
+                await disposeOrphanStainRuntimes()
+              } catch {
+                // Best-effort cleanup.
+              }
+            }
+            if (
+              !isSupersededByNewScene() &&
+              activeExampleRollback === rollbackContext
+            ) {
+              activeExampleRollback = null
+            }
+          }
+        })
         assertCurrent()
-        if (!runtime) throw new Error('The example volume did not load. Please retry.')
-        await waitForStainLayerUploads(signal)
-        assertCurrent()
-        if (stats.failures > 0) throw new Error('Some example image chunks failed to load. Please retry.')
-      } catch (error) {
-        await removeStainLayer(layer.id)
-        throw error
+        if (!completed) {
+          throw new DOMException('Example load superseded', 'AbortError')
+        }
+      } finally {
+        activeExampleSwitches = Math.max(0, activeExampleSwitches - 1)
       }
     },
   })
+  cancelActiveExample = () => exampleSelector.cancel()
   els.source.closest('label')?.before(exampleSelector)
   exampleSelector.addEventListener('nd-example-status', (event) => {
     const { state, message, error } = (event as CustomEvent<{
@@ -7214,28 +7830,35 @@ async function main(): Promise<void> {
       status(message, { progress: null, onCancel: () => exampleSelector.cancel() })
     } else status(message, { error })
   })
-  window.addEventListener('pagehide', () => exampleSelector.destroy(), { once: true })
+  window.addEventListener(
+    'pagehide',
+    () => {
+      pageUnloading = true
+      cancelActiveExample = null
+      exampleSelector.destroy()
+    },
+    { once: true },
+  )
   for (const input of [
     els.source,
     els.nextbrainCollection,
     els.nextbrainSubject,
     els.zarrUrl,
+    els.customStainName,
     els.dandisetId,
     els.dandiVersion,
   ]) {
-    input.addEventListener('input', () => exampleSelector.cancel())
+    input.addEventListener('input', () => cancelExampleForControlEdit())
   }
   els.nextbrainCollection.addEventListener('change', () => {
-    exampleSelector.cancel()
+    cancelExampleForControlEdit()
     populateNextbrainSubjects(els.nextbrainCollection.value)
   })
   els.nextbrainSubject.addEventListener('change', () => {
-    exampleSelector.cancel()
+    cancelExampleForControlEdit()
   })
 
   els.source.addEventListener('change', () => {
-    exampleSelector.cancel()
-    resetRenderCropForSourceChange()
     fixedZarrLevel = null
     shouldInitializeCustomSource = true
     requestedBaseLevel = null
@@ -7248,11 +7871,20 @@ async function main(): Promise<void> {
       syncLocalMountOptions()
       void localMounts.restore().then(syncLocalMountOptions).catch(() => {})
     }
+    const willLoadNewScene = currentStoreUrls().length > 0
+    if (willLoadNewScene) {
+      cancelExampleForSceneLoad({ replaceScene: true })
+      activeStainLayerId = null
+      resetRenderCropForSourceChange()
+    } else {
+      cancelExampleForControlEdit()
+      if (!activeExampleRollback) resetRenderCropForSourceChange()
+    }
     renderStainLayers()
     setDefaultWindowForSelectedSource()
     syncSourceControls()
     updateUrlFromControls()
-    if (currentStoreUrls().length === 0) {
+    if (!willLoadNewScene) {
       showEmptyState(emptySourceMessage())
       return
     }
@@ -7504,10 +8136,13 @@ async function main(): Promise<void> {
     await openExternalSlideSource(files, label)
   }
   els.localImageFiles.addEventListener('change', () => {
-    exampleSelector.cancel()
     pendingLocalFiles = Array.from(els.localImageFiles.files ?? [])
     els.emStackOptions.hidden = !shouldStackEmFiles(pendingLocalFiles)
-    if (pendingLocalFiles.length === 0) return
+    if (pendingLocalFiles.length === 0) {
+      cancelExampleForControlEdit()
+      return
+    }
+    cancelExampleForSceneLoad({ replaceScene: true })
     if (els.source.value !== 'files') {
       els.source.value = 'files'
       syncSourceControls()
@@ -7531,11 +8166,11 @@ async function main(): Promise<void> {
   els.zarrUrl.addEventListener('input', () => {
     shouldInitializeCustomSource = true
     syncUrlRowControls()
-    updateActiveCustomLayerFromControls()
+    if (!activeExampleRollback) updateActiveCustomLayerFromControls()
     updateUrlFromControls()
   })
   els.customStainName.addEventListener('input', () => {
-    updateActiveCustomLayerFromControls()
+    if (!activeExampleRollback) updateActiveCustomLayerFromControls()
     updateUrlFromControls()
   })
   els.zarrUrl.addEventListener('keydown', (event) => {
@@ -7574,6 +8209,7 @@ async function main(): Promise<void> {
     sceneAbortController.abort('NextBrain hemisphere switched')
     sceneAbortController = new AbortController()
     const dispatchSceneSignal = sceneAbortController.signal
+    activeExampleRollback = null
 
     await reloadQueue.run(async (queueSignal) => {
       if (dispatchEpoch !== sceneEpoch || dispatchSceneSignal.aborted) return
@@ -7653,12 +8289,17 @@ async function main(): Promise<void> {
   }
 
   els.reload.addEventListener('click', () => {
-    exampleSelector.cancel()
     if (els.source.value === 'files') {
+      if (pendingLocalFiles.length > 0) {
+        cancelExampleForSceneLoad({ replaceScene: true })
+      } else {
+        cancelExampleForControlEdit()
+      }
       loadPendingLocalFiles(pendingLocalFiles).catch(reportViewerActionError)
       return
     }
     if (els.source.value === 'nextbrain') {
+      cancelExampleForSceneLoad({ replaceScene: true })
       loadNextbrainSubject(els.nextbrainSubject.value).catch(
         reportViewerActionError,
       )
@@ -7669,12 +8310,14 @@ async function main(): Promise<void> {
       if (rawUrls.length === 1) {
         const kind = classifyRemoteUrl(rawUrls[0]!)
         if (kind === 'em-file') {
+          cancelExampleForSceneLoad({ replaceScene: true })
           openEmVolumeFromSource(rawUrls[0]!, customStoreName(rawUrls[0]!)).catch(
             reportViewerActionError,
           )
           return
         }
         if (kind === 'slide') {
+          cancelExampleForSceneLoad({ replaceScene: true })
           openExternalSlideSource(rawUrls[0]!, customStoreName(rawUrls[0]!)).catch(
             reportViewerActionError,
           )
@@ -7684,12 +8327,20 @@ async function main(): Promise<void> {
     }
     let customLayer: StainLayer | null = null
     if (els.source.value === 'custom') {
+      if (customStoreUrls().length === 0) {
+        cancelExampleForControlEdit()
+        status('Add at least one OME-Zarr store URL before loading', { error: true })
+        return
+      }
+      cancelExampleForSceneLoad({ replaceScene: false })
       try {
         customLayer = commitCustomLayer()
       } catch (error) {
         status(errorText(error), { error: true })
         return
       }
+    } else {
+      cancelExampleForSceneLoad({ replaceScene: activeStainLayerId === null })
     }
     const loading = customLayer && !stainLayerRuntimes.has(customLayer.id)
       ? loadSelectedStainLayerRuntime(customLayer.id)
@@ -7781,11 +8432,22 @@ async function main(): Promise<void> {
   startHudPolling()
 }
 
+interface AutomationLayerClaim {
+  token: symbol
+  createdByAutomation: boolean
+  originalAgentRoot: string | undefined
+}
+const automationLayerOwner = new Map<string, AutomationLayerClaim>()
+
 async function openAutomationStore({ inputs, signal, progress }: OperationContext) {
   await initialized
   signal.throwIfAborted()
   const store = inputs.store
   if (Array.isArray(store)) throw new Error('An OME-Zarr store URL is required')
+  cancelExampleForSceneLoad({ replaceScene: false })
+  const dispatchEpoch = sceneEpoch
+  const dispatchSceneSignal = sceneAbortController.signal
+  const operationSignal = AbortSignal.any([signal, dispatchSceneSignal])
   resetRenderCropForSourceChange()
   activeStainLayerId = null
   fixedZarrLevel = null
@@ -7795,15 +8457,44 @@ async function openAutomationStore({ inputs, signal, progress }: OperationContex
   els.customStainName.value = 'Agent volume'
   setCustomStoreUrls([store.url])
   syncSourceControls()
+  const existingLayerIds = new Set(stainLayers.map((entry) => entry.id))
   const layer = commitCustomLayer()
+  const previousClaim = automationLayerOwner.get(layer.id)
+  const createdByAutomation =
+    !existingLayerIds.has(layer.id) ||
+    Boolean(previousClaim?.createdByAutomation)
+  const originalAgentRoot = previousClaim
+    ? previousClaim.originalAgentRoot
+    : agentLayerRoots.get(layer.id)
+  const opToken = Symbol('automation-open')
+  automationLayerOwner.set(layer.id, {
+    token: opToken,
+    createdByAutomation,
+    originalAgentRoot,
+  })
   agentLayerRoots.set(layer.id, normalizeZarrStoreUrl(store.url))
   progress({ message: 'Loading OME-Zarr metadata and image chunks' })
+  let ownedRuntime: StainLayerRuntime | null = null
   try {
-    const runtime = await loadSelectedStainLayerRuntime(layer.id, signal)
-    if (!runtime) throw new Error('The OME-Zarr volume did not load')
-    await waitForStainLayerUploads(signal)
+    const runtime = await loadSelectedStainLayerRuntime(layer.id, operationSignal, {
+      onRuntimeCreated(created) {
+        ownedRuntime = created
+      },
+    })
+    if (dispatchEpoch !== sceneEpoch || dispatchSceneSignal.aborted) {
+      throw new Error('The OME-Zarr volume load was superseded')
+    }
     signal.throwIfAborted()
+    if (!runtime) throw new Error('The OME-Zarr volume did not load')
+    await waitForStainLayerUploads(operationSignal)
+    signal.throwIfAborted()
+    if (dispatchEpoch !== sceneEpoch || dispatchSceneSignal.aborted) {
+      throw new Error('The OME-Zarr volume load was superseded')
+    }
     if (stats.failures > 0) throw new Error('Some OME-Zarr image chunks failed to load')
+    if (automationLayerOwner.get(layer.id)?.token === opToken) {
+      automationLayerOwner.delete(layer.id)
+    }
     return { artifacts: [], summary: {
       source: store.url,
       geometry: { dimensions: runtime.source.shape, spacing: runtime.source.spacing },
@@ -7812,8 +8503,47 @@ async function openAutomationStore({ inputs, signal, progress }: OperationContex
       view: captureView(),
     } }
   } catch (error) {
-    agentLayerRoots.delete(layer.id)
-    await removeStainLayer(layer.id)
+    const isLatestForLayer =
+      automationLayerOwner.get(layer.id)?.token === opToken
+    if (isLatestForLayer) {
+      automationLayerOwner.delete(layer.id)
+      if (originalAgentRoot !== undefined) {
+        agentLayerRoots.set(layer.id, originalAgentRoot)
+      } else {
+        agentLayerRoots.delete(layer.id)
+      }
+    }
+    const runtimeOwnedByThisOp =
+      ownedRuntime !== null &&
+      stainLayerRuntimes.get(layer.id) === ownedRuntime
+    if (createdByAutomation && isLatestForLayer) {
+      if (dispatchEpoch === sceneEpoch) {
+        await removeStainLayer(layer.id)
+      } else {
+        await removeStainLayerRuntime(layer.id)
+        stainLayers = stainLayers.filter((entry) => entry.id !== layer.id)
+        if (activeStainLayerId === layer.id) activeStainLayerId = null
+        renderStainLayers()
+        syncDandiGroupActions()
+        updateUrlFromControls()
+      }
+    } else {
+      if (runtimeOwnedByThisOp) {
+        await removeStainLayerRuntime(layer.id)
+        if (dispatchEpoch === sceneEpoch && isLatestForLayer) {
+          await applyCurrentStainLayerVisibility()
+        }
+      }
+      if (dispatchEpoch !== sceneEpoch && isLatestForLayer) {
+        if (activeStainLayerId === layer.id) activeStainLayerId = null
+        renderStainLayers()
+        syncDandiGroupActions()
+        updateUrlFromControls()
+      }
+    }
+    if (dispatchEpoch !== sceneEpoch && !signal.aborted) {
+      throw new Error('The OME-Zarr volume load was superseded')
+    }
     throw error
   }
 }

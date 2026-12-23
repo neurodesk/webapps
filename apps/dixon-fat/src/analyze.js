@@ -202,6 +202,9 @@ export async function analyze(inputs, params) {
       `branch gap = ${result.diagnostics.medianBranchGap.toFixed(4)} (${(result.diagnostics.nearTieFraction * 100).toFixed(1)}% near-ties, ${(result.diagnostics.altBranchPreferredFraction * 100).toFixed(1)}% alt-branch preferred)`
     );
   }
+  if (result.diagnostics.notes?.length) {
+    noteParts.push(result.diagnostics.notes.join(" "));
+  }
   if (result.diagnostics.warnings?.length) {
     noteParts.push(result.diagnostics.warnings.join(" "));
   }
