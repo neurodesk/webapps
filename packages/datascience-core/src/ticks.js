@@ -84,6 +84,19 @@ function pushUnique(ticks, value) {
   }
 }
 
+function padConstantDomain(lo, hi, minZero) {
+  if (minZero && lo >= 0) {
+    return [0, hi > 0 ? hi : 1];
+  }
+  const pad = Math.abs(lo) * 0.1 || 1;
+  const nextLo = Number.isFinite(lo - pad) ? lo - pad : -Number.MAX_VALUE;
+  const nextHi = Number.isFinite(hi + pad) ? hi + pad : Number.MAX_VALUE;
+  if (nextLo === nextHi) {
+    return lo >= 0 ? [lo * 0.9, lo] : [lo, lo * 0.9];
+  }
+  return [nextLo, nextHi];
+}
+
 /**
  * Format an axis tick using precision derived from the axis step so adjacent
  * ticks on offset domains (e.g. 2011..2012 or 12341..12349) stay distinct.
@@ -146,14 +159,7 @@ export function niceScale(min, max, targetCount = 5, { integer = false, minZero 
 
   if (hasBounds) {
     if (rawSpan <= 0) {
-      if (minZero && loIn >= 0) {
-        loIn = 0;
-        hiIn = hiIn > 0 ? hiIn : 1;
-      } else {
-        const pad = Math.abs(loIn) * 0.1 || 1;
-        loIn -= pad;
-        hiIn += pad;
-      }
+      [loIn, hiIn] = padConstantDomain(loIn, hiIn, minZero);
       rawSpan = hiIn - loIn;
     } else if (rawSpan <= noiseFloor) {
       return { min: loIn, max: hiIn, step: rawSpan, ticks: [loIn, hiIn] };
@@ -205,13 +211,17 @@ export function niceScale(min, max, targetCount = 5, { integer = false, minZero 
     loIn = 0;
     if (hiIn <= noiseFloor) hiIn = 1;
   } else if (rawSpan <= noiseFloor) {
-    const pad = Math.abs(loIn) * 0.1 || 1;
-    loIn -= pad;
-    hiIn += pad;
+    [loIn, hiIn] = padConstantDomain(loIn, hiIn, false);
   }
   rawSpan = hiIn - loIn;
   if (!Number.isFinite(rawSpan) || rawSpan <= 0) {
-    return { min: loIn, max: hiIn, step: 1, ticks: loIn === hiIn ? [loIn] : [loIn, hiIn] };
+    const halfSpan = hiIn / 2 - loIn / 2;
+    return {
+      min: loIn,
+      max: hiIn,
+      step: Number.isFinite(halfSpan) && halfSpan > 0 ? halfSpan : 1,
+      ticks: loIn === hiIn ? [loIn] : [loIn, hiIn],
+    };
   }
 
   const adjMag = Math.max(Math.abs(loIn), Math.abs(hiIn));
@@ -240,10 +250,31 @@ export function niceScale(min, max, targetCount = 5, { integer = false, minZero 
     }
     const count = Math.min(MAX_TICKS, Math.max(1, kHi - kLo));
     const stride = (kHi - kLo) > MAX_TICKS ? (kHi - kLo) / count : 1;
+    let overflowed = false;
     for (let i = 0; i <= count; i++) {
       const candidate = (kLo + i * stride) * step;
       if (Number.isFinite(candidate)) {
         pushUnique(ticks, snapToStep(candidate, step));
+      } else {
+        overflowed = true;
+      }
+    }
+    if (overflowed) {
+      if (!ticks.length || ticks[0] > loIn) {
+        const cleanLo = Object.is(loIn, -0) ? 0 : loIn;
+        if (ticks.length && ticks[0] - cleanLo < step * 0.25) {
+          ticks[0] = cleanLo;
+        } else {
+          ticks.unshift(cleanLo);
+        }
+      }
+      if (!ticks.length || ticks[ticks.length - 1] < hiIn) {
+        const cleanHi = Object.is(hiIn, -0) ? 0 : hiIn;
+        if (ticks.length && cleanHi - ticks[ticks.length - 1] < step * 0.25) {
+          ticks[ticks.length - 1] = cleanHi;
+        } else {
+          pushUnique(ticks, cleanHi);
+        }
       }
     }
   } else {

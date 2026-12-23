@@ -90,6 +90,9 @@ class ReferenceTests(unittest.TestCase):
         large_dc = [["amplitude"]] + [[str(1e6 + x)] for x in np.sin(2*np.pi*np.arange(128)/16)]
         self.assertEqual(analyze("signal-explorer", large_dc, column="amplitude")["stats"]["Peak Hz"], 8)
         self.assertIsNone(analyze("signal-explorer", large_dc, column="amplitude", low=20, high=30)["stats"]["Peak Hz"])
+        small_ac_large_dc = [["amplitude"]] + [[str(1e6 + 1e-7 * x)] for x in np.sin(2*np.pi*np.arange(128)/16)]
+        self.assertEqual(analyze("signal-explorer", small_ac_large_dc, column="amplitude", low=5, high=10)["stats"]["Peak Hz"], 8)
+        self.assertIsNone(analyze("signal-explorer", small_ac_large_dc, column="amplitude", low=20, high=30)["stats"]["Peak Hz"])
 
     def test_repeated_measures(self):
         data = table("id,visit,y\na,1,2\na,2,4\nb,1,1\nb,2,4\nc,1,3\nc,2,4")

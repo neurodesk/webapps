@@ -36,6 +36,26 @@ export function buildKeyboardSteps(regions) {
   };
 }
 
+function formatBinEdge(value, binWidth) {
+  if (value == null || !Number.isFinite(value)) return format(value, 4);
+  if (value === 0) return '0';
+  if (!Number.isFinite(binWidth) || binWidth <= 0) return format(value, 4);
+  const abs = Math.abs(value);
+  const neededSig = Math.max(4, Math.ceil(Math.log10(abs / binWidth)) + 2);
+  if (abs >= 1e7 || abs < 1e-4) {
+    const sig = Math.min(17, neededSig);
+    return value.toExponential(Math.max(1, sig - 1)).replace(/(\.\d*?[1-9])0+e/, '$1e').replace(/\.0+e/, 'e');
+  }
+  if (neededSig <= 15) {
+    const fromSig = Number(value.toPrecision(neededSig));
+    if (Math.abs(fromSig - value) <= binWidth * 1e-3) {
+      return String(fromSig);
+    }
+  }
+  const decimals = Math.max(0, Math.min(15, Math.ceil(-Math.log10(binWidth)) + 1));
+  return value.toFixed(decimals).replace(/(\.\d*?[1-9])0+$/, '$1').replace(/\.0+$/, '');
+}
+
 export function format(value, precision = 6) {
   if (value == null) return '—';
   if (typeof value !== 'number') return String(value);
@@ -223,13 +243,15 @@ export function paintChart(ctx, width, height, plot, palette) {
       ctx.fillRect(bx, by, bw, bh);
       const hitH = Math.max(8, bh);
       const hitY = bh < 8 ? Math.max(top, by - (hitH - bh)) : by;
+      const rawBin = Math.abs(plot.edges[i + 1] - plot.edges[i]);
+      const binWidth = Number.isFinite(rawBin) && rawBin > 0 ? rawBin : xScale.step;
       regions.push({
         kind: 'rect',
         x: bx,
         y: hitY,
         w: Math.max(4, bw),
         h: hitH,
-        label: `${formatTick(plot.edges[i], xScale.step)}–${formatTick(plot.edges[i + 1], xScale.step)} · ${plot.y} ${count}`,
+        label: `${formatBinEdge(plot.edges[i], binWidth)}–${formatBinEdge(plot.edges[i + 1], binWidth)} · ${plot.y} ${count}`,
       });
     });
     return regions;

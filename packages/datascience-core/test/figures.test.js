@@ -506,6 +506,22 @@ test('niceScale preserves exact fractional, sub-micro, large-offset, and extreme
   assert.ok(!extremeCurve.svg.includes('NaN'));
   assert.ok(extremeCurve.regions.every(reg => Number.isFinite(reg.x) && Number.isFinite(reg.y)));
 
+  const nearMax = niceScale(0, 1.7e308, 4);
+  assert.ok(Number.isFinite(nearMax.min) && Number.isFinite(nearMax.max));
+  assert.ok(nearMax.min <= 0 && nearMax.max >= 1.7e308);
+  const nearMaxScatter = renderSvg({
+    type: 'scatter',
+    x: 'X',
+    y: 'Y',
+    points: [[0, 0], [1, 1.7e308]],
+  }, 800, 400);
+  assert.ok(nearMaxScatter.regions.every(reg => reg.y >= 20 && reg.y <= 360));
+
+  const nearMaxConst = niceScale(1.79e308, 1.79e308, 4);
+  assert.ok(Number.isFinite(nearMaxConst.min) && Number.isFinite(nearMaxConst.max));
+  assert.ok(nearMaxConst.min <= 1.79e308 && nearMaxConst.max >= 1.79e308);
+  assert.ok(nearMaxConst.ticks.every(Number.isFinite));
+
   const narrowInt = niceScale(12341, 12349, 4);
   const narrowLabels = narrowInt.ticks.map(t => formatTick(t, narrowInt.step));
   assert.equal(new Set(narrowLabels).size, narrowLabels.length);
@@ -517,6 +533,44 @@ test('niceScale preserves exact fractional, sub-micro, large-offset, and extreme
   const yearLabels = years.ticks.map(t => formatTick(t, years.step));
   assert.equal(new Set(yearLabels).size, yearLabels.length);
   assert.ok(yearLabels.includes('2011.25') || yearLabels.includes('2011.2'));
+});
+
+test('histogram hit regions derive edge precision from actual bin width across narrow and offset domains', () => {
+  const edges20 = Array.from({ length: 21 }, (_, i) => i / 20);
+  const hist20 = renderSvg({
+    type: 'histogram',
+    x: 'Value',
+    y: 'Count',
+    edges: edges20,
+    counts: Array(20).fill(5),
+  }, 800, 352);
+  assert.equal(hist20.regions[1].label, '0.05–0.1 · Count 5');
+  assert.equal(hist20.regions[2].label, '0.1–0.15 · Count 5');
+  for (const reg of hist20.regions) {
+    const [lo, hi] = reg.label.split(' · ')[0].split('–');
+    assert.notEqual(lo, hi, `Collapsed histogram bin label: ${reg.label}`);
+  }
+
+  const edges30 = Array.from({ length: 31 }, (_, i) => i / 30);
+  const hist30 = renderSvg({
+    type: 'histogram',
+    x: 'Value',
+    y: 'Count',
+    edges: edges30,
+    counts: Array(30).fill(3),
+  }, 360, 250);
+  assert.equal(hist30.regions[0].label, '0–0.03333 · Count 3');
+  assert.equal(hist30.regions[1].label, '0.03333–0.06667 · Count 3');
+
+  const offsetHist = renderSvg({
+    type: 'histogram',
+    x: 'Timestamp',
+    y: 'Count',
+    edges: [1384000, 1384100, 1384200],
+    counts: [4, 6],
+  }, 800, 352);
+  assert.equal(offsetHist.regions[0].label, '1384000–1384100 · Count 4');
+  assert.equal(offsetHist.regions[1].label, '1384100–1384200 · Count 6');
 });
 
 test('20-category heatmap gives every strip tier distinct opacity and cutout geometry', () => {
