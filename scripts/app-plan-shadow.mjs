@@ -183,7 +183,10 @@ async function mainHistory(since) {
       const app = job.name.match(APP_JOB)?.[2];
       let result = null;
       if (app) result = job.conclusion === 'success' ? { passed: [app], failed: [] } : { passed: [], failed: [app] };
-      else if (BATCH_JOB.test(job.name)) result = batchResult(await jobLog(job.id));
+      else if (BATCH_JOB.test(job.name)) {
+        result = batchResult(await jobLog(job.id));
+        if (!result) console.error(`Run ${run.id}: no result in the log of ${job.name}; its apps are left out.`);
+      }
       for (const each of result?.passed ?? []) if (apps.get(each) !== 'failure') apps.set(each, 'success');
       for (const each of result?.failed ?? []) apps.set(each, 'failure');
     }

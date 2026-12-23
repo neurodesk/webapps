@@ -42,9 +42,10 @@ in [batches](ci-selection-rules.md#matrix-size-and-promotion). A configured
 `e2e_shards` entry, hardware GPU, Rust or Python toolchain, shared or
 app-scoped runtime, data provisioner or custom release command disqualifies an
 app, so `app-tests` or `app-tests-batch` runs its unit tests. Drafts, nightlies,
-dispatches and releases never pair. If the planner cannot read
-the workflow's job structure or the static provisioner table, it keeps the full
-unit and browser matrices.
+dispatches and releases never pair. If the planner cannot read the workflow's
+job structure, it pairs nothing. If it cannot read the static provisioner table,
+it neither pairs nor batches browser tests, and a whole-catalogue plan fails
+because its browser rows exceed GitHub's matrix limit.
 
 ## Draft dispatches
 

@@ -116,8 +116,9 @@ const scope = option('--scope') || 'affected';
 if (!['affected', 'all', 'gpu', 'site'].includes(scope)) throw new Error(`Unknown scope ${scope}`);
 const none = { include: [] };
 // A malformed workflow may be missing the browser job that would take
-// over the unit tests. Keep both complete matrices when the graph or
-// provisioner table cannot be read.
+// over the unit tests, so nothing is paired without a graph. Without the
+// provisioner table nothing is paired or batched, and a plan of the whole
+// catalogue then fails in matrixOutputs.
 let matrices = plan;
 const excludedApps = staticProvisionerIds(await readFile(join(repoRoot, E2E_TEST_DATA), 'utf8').catch(() => ''));
 if (excludedApps && graph && !draft && !withheld && !release && ['pull_request', 'push'].includes(process.env.GITHUB_EVENT_NAME)) {

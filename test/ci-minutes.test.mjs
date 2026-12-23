@@ -37,6 +37,7 @@ test('a run is classified only when its planner job succeeded', () => {
   const paired = (conclusion) => ({ name: 'browser-e2e (bone-level)', steps: [{ name: 'Run paired unit tests', conclusion }] });
   const jobs = [...appJobs(1), paired('failure'), paired('skipped')];
   assert.deepEqual(classifyRun({ planJob, log: '', jobs, catalogSize: 2 }), { kind: 'full (inferred)', selected: 2 });
+  assert.equal(classifyRun({ planJob, log: '', jobs: [...jobs, { name: 'app-tests-batch (1/9, calmar zarro)' }], catalogSize: 2 }), null);
   for (const conclusion of ['cancelled', 'failure', null]) {
     assert.equal(classifyRun({ planJob: { ...planJob, conclusion }, log: '', jobs: [], catalogSize: 31 }), null, String(conclusion));
   }

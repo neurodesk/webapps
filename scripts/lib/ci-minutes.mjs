@@ -57,6 +57,8 @@ export function classifyRun({ planJob, log, jobs, catalogSize }) {
   if (planJob?.conclusion !== 'success') return null;
   const logged = selectionFromLog(log);
   if (logged) return logged;
+  // A batch job's name does not hold its number of apps.
+  if (jobs.some((job) => /^(?:app-tests|browser-e2e)-batch \(/.test(job.name))) return null;
   const created = jobs.filter((job) => /^app-tests(?:-extra)? \(/.test(job.name)
     || (/^browser-e2e(?:-extra)? \(/.test(job.name) && job.steps?.some((step) => step.name === 'Run paired unit tests' && step.conclusion !== 'skipped'))).length;
   // A pull request that adds an app tests one more than main's catalog.
