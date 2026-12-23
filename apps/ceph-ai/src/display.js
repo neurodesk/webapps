@@ -3,92 +3,108 @@ function fmtVal(value, unit) {
   return `${value}${unit === '°' ? '°' : ` ${unit}`}`;
 }
 
-export function renderCephAiReport(container, result, runMeta = {}) {
-  container.replaceChildren();
-  const wrap = document.createElement('div');
-  wrap.className = 'nd-report-content';
+function makeTable(doc, caption, headers, rows, { numeric = [] } = {}) {
+  const scroll = doc.createElement('div');
+  scroll.className = 'nd-table-scroll';
+  const table = doc.createElement('table');
+  table.className = 'nd-data-table';
+  const cap = doc.createElement('caption');
+  cap.textContent = caption;
 
-  const h3 = document.createElement('h3');
-  h3.textContent = 'Automatic 29-Landmark Cephalometric Analysis';
-  wrap.append(h3);
-
-  const notice = document.createElement('p');
-  notice.className = 'nd-message warning';
-  notice.textContent = 'Research and educational use only — not a medical device. Visually verify all AI-detected landmarks (drag markers on the tracing view to refine).';
-  wrap.append(notice);
-
-  const sub = document.createElement('p');
-  sub.className = 'nd-help';
-  const calLabel = result.calibrated ? `Calibrated (${result.mmPerPixel} mm/px)` : 'Uncalibrated (angular only)';
-  const timing = runMeta.inferenceMs ? ` · ${runMeta.inferenceMs} ms (${runMeta.backend || 'wasm'})` : '';
-  sub.textContent = `Model: ${result.model.architecture} · ${calLabel} · Facing ${result.facingDirection}${timing}`;
-  wrap.append(sub);
-
-  if (result.warnings.length) {
-    const ul = document.createElement('ul');
-    ul.className = 'nd-warning-list';
-    for (const w of result.warnings) {
-      const li = document.createElement('li');
-      li.textContent = w;
-      ul.append(li);
-    }
-    wrap.append(ul);
-  }
-
-  const table = document.createElement('table');
-  table.className = 'nd-table nd-data-table';
-  const thead = document.createElement('thead');
-  const hr = document.createElement('tr');
-  for (const h of ['Domain', 'Measurement', 'Value', 'Norm', 'Interpretation']) {
-    const th = document.createElement('th');
+  const thead = doc.createElement('thead');
+  const hr = doc.createElement('tr');
+  headers.forEach((h, index) => {
+    const th = doc.createElement('th');
+    th.scope = 'col';
+    if (numeric.includes(index)) th.className = 'nd-numeric';
     th.textContent = h;
     hr.append(th);
-  }
+  });
   thead.append(hr);
-  table.append(thead);
 
-  const tbody = document.createElement('tbody');
-  for (const m of result.measurements) {
-    const tr = document.createElement('tr');
-    for (const text of [m.domain, m.label, fmtVal(m.value, m.unit), m.norm, m.interpretation]) {
-      const td = document.createElement('td');
+  const tbody = doc.createElement('tbody');
+  for (const row of rows) {
+    const tr = doc.createElement('tr');
+    row.forEach((text, index) => {
+      const td = doc.createElement('td');
+      if (numeric.includes(index)) td.className = 'nd-numeric';
       td.textContent = text;
       tr.append(td);
-    }
+    });
     tbody.append(tr);
   }
-  table.append(tbody);
-  wrap.append(table);
 
-  const h4 = document.createElement('h4');
-  h4.textContent = 'Detected CEPHA29 Landmarks (29 Points)';
-  wrap.append(h4);
+  table.append(cap, thead, tbody);
+  scroll.append(table);
+  return scroll;
+}
 
-  const lt = document.createElement('table');
-  lt.className = 'nd-table';
-  const lth = document.createElement('thead');
-  const lhr = document.createElement('tr');
-  for (const h of ['Symbol', 'Anatomical Landmark', 'X (px)', 'Y (px)', 'Peak Conf.', 'Status']) {
-    const th = document.createElement('th');
-    th.textContent = h;
-    lhr.append(th);
-  }
-  lth.append(lhr);
-  lt.append(lth);
+export function renderCephAiReport(container, result, runMeta = {}) {
+  const doc = container.ownerDocument;
+  container.replaceChildren();
+  const stack = doc.createElement('div');
+  stack.className = 'nd-report-stack';
 
-  const ltb = document.createElement('tbody');
-  for (const lm of Object.values(result.landmarks)) {
-    const tr = document.createElement('tr');
-    const st = lm.refined ? 'Refined' : lm.lowConfidence ? 'Low conf — verify' : 'Detected';
-    for (const text of [lm.symbol, lm.name, String(lm.x), String(lm.y), String(lm.confidence), st]) {
-      const td = document.createElement('td');
-      td.textContent = text;
-      tr.append(td);
+  const notice = doc.createElement('p');
+  notice.className = 'nd-message warning';
+  notice.textContent = 'Research and educational use only — not a medical device. Visually verify all AI-detected landmarks (drag markers on the tracing view to refine).';
+  stack.append(notice);
+
+  const lead = doc.createElement('p');
+  lead.className = 'nd-report-lead';
+  const calLabel = result.calibrated ? `Calibrated (${result.mmPerPixel} mm/px)` : 'Uncalibrated (angular only)';
+  const timing = runMeta.inferenceMs ? ` · ${runMeta.inferenceMs} ms (${runMeta.backend || 'wasm'})` : '';
+  lead.textContent = `Model: ${result.model.architecture} · ${calLabel} · Facing ${result.facingDirection}${timing}`;
+  stack.append(lead);
+
+  if (result.warnings.length) {
+    for (const w of result.warnings) {
+      const warn = doc.createElement('p');
+      warn.className = 'nd-message warning';
+      warn.textContent = w;
+      stack.append(warn);
     }
-    ltb.append(tr);
   }
-  lt.append(ltb);
-  wrap.append(lt);
 
-  container.append(wrap);
+  const measureRows = result.measurements.map((m) => [
+    m.domain,
+    m.label,
+    fmtVal(m.value, m.unit),
+    m.norm,
+    m.interpretation,
+  ]);
+  stack.append(
+    makeTable(
+      doc,
+      'Automatic 29-Landmark Cephalometric Analysis',
+      ['Domain', 'Measurement', 'Value', 'Norm', 'Interpretation'],
+      measureRows,
+      { numeric: [2] },
+    ),
+  );
+
+  const landmarkRows = Object.values(result.landmarks).map((lm) => [
+    lm.symbol,
+    lm.name,
+    String(lm.x),
+    String(lm.y),
+    String(lm.confidence),
+    lm.refined ? 'Refined' : lm.lowConfidence ? 'Low conf — verify' : 'Detected',
+  ]);
+  stack.append(
+    makeTable(
+      doc,
+      'Detected CEPHA29 Landmarks (29 Points)',
+      ['Symbol', 'Anatomical Landmark', 'X (px)', 'Y (px)', 'Peak Conf.', 'Status'],
+      landmarkRows,
+      { numeric: [2, 3, 4] },
+    ),
+  );
+
+  const notes = doc.createElement('p');
+  notes.className = 'nd-report-notes';
+  notes.textContent = 'Drag any detected marker in the Tracing view to refine coordinates and recompute Steiner, Tweed, and McNamara measurements.';
+  stack.append(notes);
+
+  container.append(stack);
 }

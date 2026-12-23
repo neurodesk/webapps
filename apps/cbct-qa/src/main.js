@@ -32,7 +32,13 @@ import {
   verifiedProtocol,
   validateQaOptions,
 } from './config.js';
-import { buildCbctQaCsv, buildCbctQaReportJson, validateQaProtocol } from './core/cbctQa.js';
+import {
+  buildCbctQaCsv,
+  buildCbctQaReportJson,
+  buildQaSliceOverlays,
+  resolveLabelRects,
+  validateQaProtocol,
+} from './core/cbctQa.js';
 import { renderCbctQaReport } from './display.js';
 import examples from '../examples.json';
 
@@ -78,9 +84,9 @@ $('privacyBtn').onclick = () => info.open('Privacy', $('privacyContent'));
 
 const results = createResultList({
   element: $('resultList'),
-  onView: () => {
-    viewMode = 'report';
-    toolbar.setActive('report');
+  onView: (stage) => {
+    viewMode = stage === 'snapshot' ? 'qa' : 'report';
+    toolbar.setActive(viewMode);
     updateViewMode();
   },
   onDownload: (_stage, item) => downloadFile(item.file),
@@ -253,10 +259,231 @@ function renderQaCanvas() {
   ctx.textAlign = 'left';
   ctx.fillText(`Axial slice ${idx + 1}/${volState.vol.dims[2]} (Z = ${zWorld.toFixed(1)} mm)`, 12, 18);
 
+  if (activeProtocol && (lastRun || protocolSource === 'click')) {
+    drawQaRoiOverlays(ctx, volState.vol, activeProtocol, lastRun?.result || null, idx, slice, tr, imageW, imageH);
+  }
+
   if (!showPlot) return;
   const plotX = stacked ? 12 : imageW + 8;
   const plotY = stacked ? imageH : 12;
   drawMtfCurvePlot(ctx, lastRun?.result?.mtf, plotX, plotY, w - plotX - 12, h - plotY - 12, colors);
+}
+
+function drawQaRoiOverlays(ctx, vol, protocol, result, sliceIdx, slice, tr, panelW, panelH) {
+  const overlays = buildQaSliceOverlays(vol, protocol, result, sliceIdx, slice.height);
+  if (!overlays) return;
+
+  const scaleX = tr.drawW / Math.max(1, slice.width);
+  const scaleY = tr.drawH / Math.max(1, slice.height);
+  const toRx = (rSlice) => Math.max(3, rSlice * scaleX);
+  const toRy = (rSlice) => Math.max(3, rSlice * scaleY);
+  const labelBoxes = [];
+
+  ctx.save();
+  ctx.font = '600 11px Inter, sans-serif';
+  const boxH = 18;
+  const padX = 5;
+
+  const pushLabel = (text, anchorX, anchorY, x, y, color) => {
+    const w = Math.ceil(ctx.measureText(text).width) + padX * 2;
+    labelBoxes.push({ text, anchorX, anchorY, x, y, w, h: boxH, color });
+  };
+
+  // Determine ring center so insert labels fan cleanly outward without colliding
+  const ringAnchor = overlays.background
+    ? tr.toCanvas(overlays.background.col, overlays.background.row)
+    : overlays.uniformity
+      ? tr.toCanvas(overlays.uniformity.center.col, overlays.uniformity.center.row)
+      : [tr.ox + tr.drawW * 0.5, tr.oy + tr.drawH * 0.5];
+
+  // 1. MTF edge ROI box (if protocol defines one)
+  if (overlays.mtfRoi) {
+    const m = overlays.mtfRoi;
+    const [x0, y0] = tr.toCanvas(m.minCol, m.minRow);
+    const [x1, y1] = tr.toCanvas(m.maxCol, m.maxRow);
+    ctx.strokeStyle = '#c084fc';
+    ctx.lineWidth = m.onSlice ? 2 : 1.3;
+    ctx.setLineDash(m.onSlice ? [] : [5, 4]);
+    ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+    ctx.setLineDash([]);
+    pushLabel('MTF ROI', x0, y0, x0, y0 - boxH - 4, '#c084fc');
+  }
+
+  // 2. Uniformity center + 4 peripheral rim ROI circles
+  if (overlays.uniformity) {
+    const u = overlays.uniformity;
+    const drawUnifCircle = (item, dashed) => {
+      const [cx, cy] = tr.toCanvas(item.col, item.row);
+      const rx = toRx(item.rxSlice);
+      const ry = toRy(item.rySlice);
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+      if (!dashed) {
+        ctx.fillStyle = 'rgba(245, 158, 11, 0.16)';
+        ctx.fill();
+      }
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = dashed ? 1.5 : 2;
+      ctx.setLineDash(dashed ? [5, 3] : []);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      return [cx, cy, rx, ry];
+    };
+
+    const [ucx, ucy, urx, ury] = drawUnifCircle(u.center, !u.onSlice);
+    const unifTag = u.onSlice
+      ? (u.noiseSdHu !== null ? `Unif C · SD ${u.noiseSdHu}` : 'Unif C')
+      : `Unif (z=${u.zMm})`;
+    const unifW = Math.ceil(ctx.measureText(unifTag).width) + padX * 2;
+    pushLabel(unifTag, ucx, ucy, ucx - unifW * 0.5, ucy + ury + 6, '#f59e0b');
+
+    for (const rim of u.rims) {
+      const [rcx, rcy, rrx, rry] = drawUnifCircle(rim, !u.onSlice);
+      if (u.onSlice) {
+        const rimText = rim.meanHu !== null ? `${rim.label} (${rim.meanHu})` : rim.label;
+        const rw = Math.ceil(ctx.measureText(rimText).width) + padX * 2;
+        const dx = rcx - ucx;
+        const dy = rcy - ucy;
+        const lx = Math.abs(dx) > Math.abs(dy)
+          ? (dx > 0 ? rcx + rrx + 6 : rcx - rrx - rw - 6)
+          : rcx - rw * 0.5;
+        const ly = Math.abs(dy) >= Math.abs(dx)
+          ? (dy > 0 ? rcy + rry + 6 : rcy - rry - boxH - 6)
+          : rcy - boxH * 0.5;
+        pushLabel(rimText, rcx, rcy, lx, ly, '#f59e0b');
+      }
+    }
+  }
+
+  // 3. Background ROI circle (drawn only on the contrast module slice)
+  if (overlays.background?.onSlice) {
+    const bg = overlays.background;
+    const [bx, by] = tr.toCanvas(bg.col, bg.row);
+    const rx = toRx(bg.rxSlice);
+    const ry = toRy(bg.rySlice);
+    ctx.beginPath();
+    ctx.ellipse(bx, by, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
+    ctx.fill();
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    const bgText = bg.meanHu !== null ? `BG (${bg.meanHu})` : 'BG';
+    const bgW = Math.ceil(ctx.measureText(bgText).width) + padX * 2;
+    pushLabel(bgText, bx, by, bx - bgW * 0.5, by - ry - boxH - 6, '#38bdf8');
+  }
+
+  // 4. Material insert ROI circles (outer + inner sampling ring) with radial outward labels (on-slice only)
+  const onSliceInserts = overlays.inserts.filter((ins) => ins.onSlice);
+  for (const ins of onSliceInserts) {
+    const [cx, cy] = tr.toCanvas(ins.col, ins.row);
+    const rx = toRx(ins.rxSlice);
+    const ry = toRy(ins.rySlice);
+    const irx = toRx(ins.innerRxSlice);
+    const iry = toRy(ins.innerRySlice);
+
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(34, 197, 94, 0.7)';
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([3, 3]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, irx, iry, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(34, 197, 94, 0.18)';
+    ctx.fill();
+    ctx.strokeStyle = '#22c55e';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    const text = ins.cnr !== null ? `${ins.name} · CNR ${ins.cnr}` : ins.name;
+    const tw = Math.ceil(ctx.measureText(text).width) + padX * 2;
+    const dx = cx - ringAnchor[0];
+    const dy = cy - ringAnchor[1];
+    const dist = Math.hypot(dx, dy) || 1;
+    const ux = dx / dist;
+    const uy = dy / dist;
+    const outX = cx + ux * (rx + 10);
+    const outY = cy + uy * (ry + 10);
+    const lx = ux < -0.35 ? outX - tw : ux > 0.35 ? outX : outX - tw * 0.5;
+    const ly = uy < -0.35 ? outY - boxH : uy > 0.35 ? outY : outY - boxH * 0.5;
+    pushLabel(text, cx, cy, lx, ly, '#4ade80');
+  }
+
+  // 5. 3D geometry beads (if present)
+  for (const bead of overlays.beads) {
+    const [bx, by] = tr.toCanvas(bead.col, bead.row);
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = bead.onSlice ? 2 : 1.2;
+    ctx.beginPath();
+    ctx.moveTo(bx - 5, by);
+    ctx.lineTo(bx + 5, by);
+    ctx.moveTo(bx, by - 5);
+    ctx.lineTo(bx, by + 5);
+    ctx.stroke();
+    if (bead.onSlice) {
+      pushLabel(bead.label, bx, by, bx + 7, by - boxH * 0.5, '#facc15');
+    }
+  }
+
+  // Resolve any remaining label box overlaps and draw crisp leader lines + pills
+  const resolved = resolveLabelRects(labelBoxes, {
+    minX: 8,
+    minY: 26,
+    maxX: panelW - 8,
+    maxY: panelH - 34,
+  });
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  for (const box of resolved) {
+    const nearX = Math.max(box.x, Math.min(box.x + box.w, box.anchorX));
+    const nearY = Math.max(box.y, Math.min(box.y + box.h, box.anchorY));
+    ctx.strokeStyle = box.color;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(box.anchorX, box.anchorY);
+    ctx.lineTo(nearX, nearY);
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+    ctx.fillRect(box.x, box.y, box.w, box.h);
+    ctx.strokeStyle = box.color;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(box.x + 0.5, box.y + 0.5, box.w - 1, box.h - 1);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillText(box.text, box.x + padX, box.y + box.h * 0.5);
+  }
+
+  // Compact bottom legend strip inside the slice pane
+  const legendParts = [];
+  if (onSliceInserts.length) legendParts.push(`Inserts (${onSliceInserts.length})`);
+  if (overlays.background?.onSlice) legendParts.push('BG');
+  if (overlays.uniformity) {
+    const u = overlays.uniformity;
+    const uMetric = u.noiseSdHu !== null
+      ? `Uniformity SD ${u.noiseSdHu} · Cup ${u.cuppingHu ?? '—'}`
+      : `Uniformity (z=${u.zMm} mm)`;
+    legendParts.push(uMetric);
+  }
+  if (legendParts.length) {
+    const legendText = legendParts.join('  ·  ');
+    const lw = Math.max(40, Math.min(panelW - 20, Math.ceil(ctx.measureText(legendText).width) + 14));
+    const ly = panelH - 26;
+    ctx.save();
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+    ctx.fillRect(10, ly, lw, 20);
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+    ctx.strokeRect(10.5, ly + 0.5, lw - 1, 19);
+    ctx.beginPath();
+    ctx.rect(12, ly, Math.max(1, lw - 4), 20);
+    ctx.clip();
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillText(legendText, 17, ly + 10, Math.max(1, lw - 14));
+    ctx.restore();
+  }
+  ctx.restore();
 }
 
 function updateViewMode() {
@@ -490,7 +717,7 @@ const exampleSelector = createExampleSelector({
       if (!files.length) throw new Error('Example bundle missing phantom file.');
       await loadPhantomFiles(files, signal);
       assertCurrent();
-      progress.end(`Loaded ${example.label}`);
+      progress.reset(`Loaded ${example.label}`);
       status(`Loaded ${example.label}`);
     } catch (err) {
       progress.reset();

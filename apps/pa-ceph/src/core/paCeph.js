@@ -990,6 +990,7 @@ export function buildPaCephOverlays(
       color: "#38bdf8",
       width: 2.0,
       label: "Z-plane",
+      labelT: 0.24,
     });
   }
 
@@ -1006,6 +1007,7 @@ export function buildPaCephOverlays(
       width: 2.0,
       dash: [7, 5],
       label: msrMode === "cg-ans" ? "MSR (Cg–ANS)" : "MSR (⊥Z)",
+      labelT: 0.16,
     });
   }
 

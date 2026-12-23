@@ -95,6 +95,42 @@ function separate(grid, field, separation) {
   return { seeds, labels };
 }
 
+function grayscaleUnderlay(values) {
+  const stride = Math.max(1, Math.floor(values.length / 65536));
+  const sample = [];
+  let min = Infinity;
+  let max = -Infinity;
+  for (let i = 0; i < values.length; i += stride) {
+    const v = values[i];
+    if (!Number.isFinite(v)) continue;
+    if (v < min) min = v;
+    if (v > max) max = v;
+    sample.push(v);
+  }
+  let lo = min;
+  let hi = max;
+  if (sample.length > 0 && max > min) {
+    sample.sort((a, b) => a - b);
+    const pLo = sample[Math.floor(sample.length * 0.01)];
+    const pHi = sample[Math.min(sample.length - 1, Math.floor(sample.length * 0.995))];
+    if (pHi > pLo) {
+      lo = pLo;
+      hi = pHi;
+    }
+  } else {
+    lo = 0;
+    hi = 1;
+  }
+  const span = hi - lo || 1;
+  const out = new Uint8Array(values.length);
+  for (let i = 0; i < values.length; i++) {
+    const v = values[i];
+    const norm = Number.isFinite(v) ? (v - lo) / span : 0;
+    out[i] = Math.max(0, Math.min(255, Math.round(norm * 255)));
+  }
+  return out;
+}
+
 export async function analyze({ image }, { threshold, minimum, separation, arch, midline }) {
   const grid = await volume(image[0]);
   const size = voxelSize(grid);
@@ -124,6 +160,8 @@ export async function analyze({ image }, { threshold, minimum, separation, arch,
     });
   }
   const teeth = labels.map((v) => remap[v]);
+  const teethImage = imageResult("Candidate labels", grid, teeth, true);
+  teethImage.preview.background = grayscaleUnderlay(grid.data);
   return {
     tables: {
       metrics: table(
@@ -132,7 +170,7 @@ export async function analyze({ image }, { threshold, minimum, separation, arch,
         rows
       ),
     },
-    images: { teeth: imageResult("Candidate labels", grid, teeth, true) },
+    images: { teeth: teethImage },
     plot: { title: "Candidate volume (mm³)", values: rows.map((r) => r[3]), labels: rows.map((r) => r[0]) },
     note: arch === "unassigned"
       ? "Partial arch. Review the candidate masks. FDI numbers are omitted."

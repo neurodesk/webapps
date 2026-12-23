@@ -11,12 +11,13 @@ function makeTable(doc, caption, header, rows, { numeric = [] } = {}) {
   cap.textContent = caption;
   const thead = doc.createElement("thead");
   const headRow = doc.createElement("tr");
-  for (const label of header) {
+  header.forEach((label, index) => {
     const th = doc.createElement("th");
     th.scope = "col";
+    if (numeric.includes(index)) th.className = "nd-numeric";
     th.textContent = label;
     headRow.append(th);
-  }
+  });
   thead.append(headRow);
   const tbody = doc.createElement("tbody");
   for (const cells of rows) {
@@ -47,7 +48,10 @@ export function renderCephReport(container, run) {
 
   const lead = doc.createElement("p");
   lead.className = "nd-report-lead";
-  lead.textContent = `${synthesis.viewLabel} · ${synthesis.geometryLabel} (${synthesis.magnificationFactor.toFixed(4)}×) · ${synthesis.modeLabel} · ${synthesis.width}×${synthesis.height} px · midsagittal ${synthesis.midplaneMmPerPx.toFixed(4)} mm/px`;
+  const geometryText = synthesis.geometryLabel.includes("×")
+    ? synthesis.geometryLabel
+    : `${synthesis.geometryLabel} (${synthesis.magnificationFactor.toFixed(4)}×)`;
+  lead.textContent = `${synthesis.viewLabel} · ${geometryText} · ${synthesis.modeLabel} · ${synthesis.width}×${synthesis.height} px · midsagittal ${synthesis.midplaneMmPerPx.toFixed(4)} mm/px`;
 
   const scaleInfo = doc.createElement("p");
   scaleInfo.className = "nd-message info";

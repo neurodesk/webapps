@@ -135,6 +135,25 @@ export const CLINICIAN_STAGE_OPTIONS = Object.freeze([
 
 export const CLINICIAN_STAGE_IDS = Object.freeze(CLINICIAN_STAGE_OPTIONS.map((o) => o.id));
 
+// Calibrated anatomical starter coordinates on the shipped Aariz CS5 clinical
+// lateral cephalogram (1972×2201 px, 10 px/mm) placing C2–C4 accurately on the
+// cervical vertebral bodies in the lower-left spine.
+export const CLINICAL_AARIZ_LANDMARKS = Object.freeze({
+  C2p: Object.freeze({ x: 385, y: 1662 }),
+  C2m: Object.freeze({ x: 448, y: 1626 }),
+  C2a: Object.freeze({ x: 526, y: 1685 }),
+  C3up: Object.freeze({ x: 382, y: 1712 }),
+  C3ua: Object.freeze({ x: 520, y: 1736 }),
+  C3lp: Object.freeze({ x: 378, y: 1846 }),
+  C3m: Object.freeze({ x: 446, y: 1826 }),
+  C3la: Object.freeze({ x: 524, y: 1864 }),
+  C4up: Object.freeze({ x: 375, y: 1892 }),
+  C4ua: Object.freeze({ x: 518, y: 1916 }),
+  C4lp: Object.freeze({ x: 378, y: 2036 }),
+  C4m: Object.freeze({ x: 448, y: 2024 }),
+  C4la: Object.freeze({ x: 530, y: 2056 }),
+});
+
 // Proportional template coordinates normalized to [0, 1] for initializing arbitrary
 // lateral cephalograms so all 13 C2–C4 landmarks sit neatly inside image bounds.
 const PROPORTIONAL_TEMPLATE = Object.freeze({

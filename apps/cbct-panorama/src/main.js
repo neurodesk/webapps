@@ -32,6 +32,7 @@ import {
 import {
   buildDefaultArchControlPoints,
   cloneArchPoints,
+  fitArchControlPointsFromVolume,
   getReferenceMandibleArchMm,
   isReferenceMandiblePhantom,
 } from "./core/panorama.js";
@@ -433,6 +434,12 @@ function initializeArchForInput(volume, isReferencePhantom) {
     const [, , fk] = worldToVoxel(volume.invAffine, 0, 0, archControlPointsMm[0][2]);
     return Math.max(0, Math.min(volume.dims[2] - 1, Math.round(fk)));
   }
+  const fitted = fitArchControlPointsFromVolume(volume);
+  if (fitted) {
+    archControlPointsMm = fitted.points;
+    archOrigin = "auto-fitted";
+    return Math.max(0, Math.min(volume.dims[2] - 1, fitted.sliceIndex));
+  }
   archControlPointsMm = buildDefaultArchControlPoints(volume);
   archOrigin = "default-centered";
   return Math.floor((volume.dims[2] - 1) / 2);
@@ -556,7 +563,11 @@ async function loadFiles(
     syncCommittedFiles(false);
 
     const spStr = volume.spacing.map((s) => s.toFixed(2)).join("×");
-    const archTag = isRefPhantom ? "reference arch" : "centered arch";
+    const archTag = isRefPhantom
+      ? "reference arch"
+      : archOrigin === "auto-fitted"
+        ? "auto-fitted arch"
+        : "centered arch";
     $("fileInfo").hidden = false;
     $("fileInfo").textContent = `${file.name} · ${volume.dims.join("×")} · ${spStr} mm (${volume.affineSource}) · ${archTag}`;
     $("dropZone").classList.add("has-files");
@@ -568,7 +579,9 @@ async function loadFiles(
 
     const readyMsg = isRefPhantom
       ? `${file.name} loaded with verified reference mandible arch · ready to reconstruct`
-      : `${file.name} loaded with default centered mid-axial arch · adjust arch and reconstruct`;
+      : archOrigin === "auto-fitted"
+        ? `${file.name} loaded with auto-fitted bone arch · adjust arch or reconstruct`
+        : `${file.name} loaded with default centered mid-axial arch · adjust arch and reconstruct`;
     status(readyMsg);
     log.log(
       `Loaded ${file.name} (${volume.dims.join("×")}, spacing ${spStr} mm, ${volume.affineSource}, sha256 ${sha256.slice(0, 12)}…)`,

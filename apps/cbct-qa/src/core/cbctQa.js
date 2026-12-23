@@ -911,3 +911,191 @@ export function buildCbctQaCsv(result) {
   }
   return `${rows.filter(row => unit === 'HU' || row[2] !== '').map((r) => r.join(',')).join('\n')}\n`;
 }
+
+function projectAxialCircle(vol, centerMm, radiusMm, sliceHeight) {
+  const cVox = worldToVoxel(vol.invAffine, centerMm[0], centerMm[1], centerMm[2]);
+  const xVox = worldToVoxel(vol.invAffine, centerMm[0] + radiusMm, centerMm[1], centerMm[2]);
+  const yVox = worldToVoxel(vol.invAffine, centerMm[0], centerMm[1] + radiusMm, centerMm[2]);
+  const col = cVox[0];
+  const row = sliceHeight - 1 - cVox[1];
+  const rxSlice = Math.hypot(xVox[0] - cVox[0], xVox[1] - cVox[1]);
+  const rySlice = Math.hypot(yVox[0] - cVox[0], yVox[1] - cVox[1]);
+  return { col, row, rxSlice, rySlice };
+}
+
+/**
+ * Compute axial-slice ROI overlay primitives (material inserts, background ROI,
+ * uniformity center + 4 peripheral rim ROIs, MTF box, and 3D beads) in slice coordinates.
+ */
+export function buildQaSliceOverlays(vol, protocol, result, sliceIdx, sliceHeight) {
+  if (!vol || !protocol) return null;
+  const zWorld = voxelToWorld(vol.affine, 0, 0, sliceIdx)[2];
+  const measuredByName = new Map(
+    (result?.contrast?.inserts || []).map((ins) => [ins.name, ins]),
+  );
+
+  const inserts = (protocol.inserts || []).map((ins) => {
+    const outer = projectAxialCircle(vol, ins.center, ins.radius, sliceHeight);
+    const innerR = Math.max(1.5, ins.radius - 1.5);
+    const inner = projectAxialCircle(vol, ins.center, innerR, sliceHeight);
+    const measured = measuredByName.get(ins.name) || null;
+    return {
+      name: ins.name,
+      centerMm: ins.center,
+      radiusMm: ins.radius,
+      innerRadiusMm: innerR,
+      onSlice: Math.abs(zWorld - ins.center[2]) <= 5.0,
+      col: outer.col,
+      row: outer.row,
+      rxSlice: outer.rxSlice,
+      rySlice: outer.rySlice,
+      innerRxSlice: inner.rxSlice,
+      innerRySlice: inner.rySlice,
+      cnr: measured?.cnr ?? null,
+      meanHu: measured?.meanHu ?? null,
+    };
+  });
+
+  let background = null;
+  if (protocol.backgroundRoi) {
+    const bg = protocol.backgroundRoi;
+    const proj = projectAxialCircle(vol, bg.center, bg.radius, sliceHeight);
+    background = {
+      centerMm: bg.center,
+      radiusMm: bg.radius,
+      onSlice: Math.abs(zWorld - bg.center[2]) <= (bg.zHalfSpanMm ?? 3) + 2.5,
+      col: proj.col,
+      row: proj.row,
+      rxSlice: proj.rxSlice,
+      rySlice: proj.rySlice,
+      meanHu: result?.contrast?.background?.meanHu ?? null,
+      sdHu: result?.contrast?.background?.sdHu ?? null,
+    };
+  }
+
+  let uniformity = null;
+  if (protocol.uniformityRoi) {
+    const u = protocol.uniformityRoi;
+    const [cx, cy] = Array.isArray(u.centerXy) ? u.centerXy : [0, 0];
+    const z = u.z;
+    const centerR = u.centerRadiusMm ?? 6;
+    const rimOff = u.rimOffsetMm ?? 22;
+    const rimR = u.rimRadiusMm ?? 5;
+    const centerProj = projectAxialCircle(vol, [cx, cy, z], centerR, sliceHeight);
+    const rimDefs = [
+      { label: '+X', center: [cx + rimOff, cy, z] },
+      { label: '-X', center: [cx - rimOff, cy, z] },
+      { label: '+Y', center: [cx, cy + rimOff, z] },
+      { label: '-Y', center: [cx, cy - rimOff, z] },
+    ];
+    const rims = rimDefs.map((rd, idx) => {
+      const rp = projectAxialCircle(vol, rd.center, rimR, sliceHeight);
+      const measuredRim = result?.uniformity?.rims?.[idx] || null;
+      return {
+        label: rd.label,
+        centerMm: rd.center,
+        col: rp.col,
+        row: rp.row,
+        rxSlice: rp.rxSlice,
+        rySlice: rp.rySlice,
+        meanHu: measuredRim?.meanHu ?? null,
+      };
+    });
+    uniformity = {
+      zMm: z,
+      onSlice: Math.abs(zWorld - z) <= 5.0,
+      center: {
+        centerMm: [cx, cy, z],
+        col: centerProj.col,
+        row: centerProj.row,
+        rxSlice: centerProj.rxSlice,
+        rySlice: centerProj.rySlice,
+      },
+      rims,
+      centerMeanHu: result?.uniformity?.centerMeanHu ?? null,
+      noiseSdHu: result?.uniformity?.noiseSdHu ?? null,
+      cuppingHu: result?.uniformity?.cuppingHu ?? null,
+    };
+  }
+
+  let mtfRoi = null;
+  if (protocol.mtfRoi) {
+    const r = protocol.mtfRoi;
+    const corners = [
+      worldToVoxel(vol.invAffine, r.xMin, r.yMin, r.zMin),
+      worldToVoxel(vol.invAffine, r.xMax, r.yMin, r.zMin),
+      worldToVoxel(vol.invAffine, r.xMax, r.yMax, r.zMax),
+      worldToVoxel(vol.invAffine, r.xMin, r.yMax, r.zMax),
+    ];
+    const cols = corners.map((c) => c[0]);
+    const rows = corners.map((c) => sliceHeight - 1 - c[1]);
+    mtfRoi = {
+      minCol: Math.min(...cols),
+      maxCol: Math.max(...cols),
+      minRow: Math.min(...rows),
+      maxRow: Math.max(...rows),
+      onSlice: zWorld >= r.zMin - 2 && zWorld <= r.zMax + 2,
+    };
+  }
+
+  const beads = [];
+  if (protocol.beads) {
+    for (const [key, pt] of [
+      ['O', protocol.beads.origin],
+      ['+X', protocol.beads.plusX],
+      ['+Y', protocol.beads.plusY],
+      ['-Z', protocol.beads.minusZ],
+    ]) {
+      const v = worldToVoxel(vol.invAffine, pt[0], pt[1], pt[2]);
+      beads.push({
+        label: `Bead ${key}`,
+        col: v[0],
+        row: sliceHeight - 1 - v[1],
+        onSlice: Math.abs(zWorld - pt[2]) <= 5.0,
+      });
+    }
+  }
+
+  return { zWorld, inserts, background, uniformity, mtfRoi, beads };
+}
+
+/**
+ * Clamp and iteratively separate axis-aligned label rectangles within canvas bounds
+ * so ROI annotations never overlap one another or clip off-canvas.
+ */
+export function resolveLabelRects(boxes, bounds) {
+  const placed = boxes.map((b) => ({
+    ...b,
+    x: Math.max(bounds.minX, Math.min(bounds.maxX - b.w, b.x)),
+    y: Math.max(bounds.minY, Math.min(bounds.maxY - b.h, b.y)),
+  }));
+  const pad = 2;
+  for (let iter = 0; iter < 16; iter++) {
+    let moved = false;
+    for (let i = 0; i < placed.length; i++) {
+      for (let j = i + 1; j < placed.length; j++) {
+        const a = placed[i];
+        const b = placed[j];
+        const overlapX = Math.min(a.x + a.w + pad, b.x + b.w + pad) - Math.max(a.x, b.x);
+        const overlapY = Math.min(a.y + a.h + pad, b.y + b.h + pad) - Math.max(a.y, b.y);
+        if (overlapX > 0 && overlapY > 0) {
+          moved = true;
+          const shift = overlapY * 0.5 + 1;
+          if (a.y <= b.y) {
+            a.y = Math.max(bounds.minY, a.y - shift);
+            b.y = Math.min(bounds.maxY - b.h, b.y + shift);
+          } else {
+            b.y = Math.max(bounds.minY, b.y - shift);
+            a.y = Math.min(bounds.maxY - a.h, a.y + shift);
+          }
+        }
+      }
+    }
+    if (!moved) break;
+  }
+  for (const box of placed) {
+    box.x = Math.max(bounds.minX, Math.min(bounds.maxX - box.w, box.x));
+    box.y = Math.max(bounds.minY, Math.min(bounds.maxY - box.h, box.y));
+  }
+  return placed;
+}
