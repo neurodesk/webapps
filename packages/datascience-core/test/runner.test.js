@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createTableRunController } from '../src/runner.js';
 import { serveAnalysis } from '../src/worker.js';
+import { createPythonAnalysis, RUN_WRAPPER } from '../src/python-runtime.js';
 
 function createWarmWorkerFactory() {
   const workers = [];
@@ -29,9 +30,9 @@ function createWarmWorkerFactory() {
           this.onmessage?.({ data: { id, type: 'done', result } });
         }
       },
-      sendError(id, message) {
+      sendError(id, message, fatal = false) {
         if (!this.terminated) {
-          this.onmessage?.({ data: { id, type: 'error', message } });
+          this.onmessage?.({ data: { id, type: 'error', message, fatal } });
         }
       },
       crash(message) {
@@ -327,9 +328,152 @@ test('serveAnalysis tags every message with request id and returns previews for 
     assert.deepEqual(posted, [
       { id: 9, type: 'progress', fraction: 0.2 },
       { id: 9, type: 'progress', fraction: 0.55, message: 'Analysing observations…' },
-      { id: 9, type: 'error', message: 'Bad model setting.' },
+      { id: 9, type: 'error', message: 'Bad model setting.', fatal: false },
     ]);
   } finally {
     globalThis.self = originalSelf;
   }
+});
+
+test('terminates worker on fatal error message and spawns a clean worker on retry', async () => {
+  const { createWorker, workers } = createWarmWorkerFactory();
+  const runner = createTableRunController({ createWorker });
+
+  const run1 = runner.beginRun();
+  const pending1 = run1.executeWorker({ files: ['km.csv'] });
+  workers[0].sendError(run1.runId, 'Pyodide fatally failed.', true);
+  await assert.rejects(pending1, /Pyodide fatally failed\./);
+  assert.equal(workers[0].terminated, true);
+  assert.equal(runner.isWorkerBusy, false);
+  run1.dispose();
+
+  const run2 = runner.beginRun();
+  const pending2 = run2.executeWorker({ files: ['km.csv'] });
+  assert.equal(workers.length, 2);
+  assert.equal(workers[1].terminated, false);
+  workers[1].sendDone(run2.runId, 'recovered-after-fatal');
+  assert.equal(await pending2, 'recovered-after-fatal');
+  run2.dispose();
+});
+
+test('createPythonAnalysis caches runtime/packages, isolates errors, and flags fatal failures for recovery', async () => {
+  let bootCount = 0;
+  let loadAttempts = 0;
+  const loadedByBoot = [];
+  const clearedProxies = [];
+  let mode = 'ok';
+
+  function makeFakeRuntime(bootId) {
+    const loaded = [];
+    loadedByBoot.push(loaded);
+    return {
+      async loadPackage(pkg) {
+        loadAttempts += 1;
+        if (mode === 'pkg-fail') {
+          throw new Error('wheel fetch failed');
+        }
+        loaded.push(pkg);
+      },
+      toPy(obj) {
+        const proxy = {
+          data: obj,
+          cleared: false,
+          destroyed: false,
+          clear() {
+            this.cleared = true;
+          },
+          destroy() {
+            this.destroyed = true;
+            clearedProxies.push({ bootId, cleared: this.cleared, destroyed: this.destroyed });
+          },
+        };
+        return proxy;
+      },
+      runPython(code, { globals }) {
+        assert.equal(code, RUN_WRAPPER);
+        assert.match(code, /with _warnings\.catch_warnings\(\):/);
+        assert.match(code, /_scope\.clear\(\)/);
+        assert.equal(typeof globals.data._payload, 'string');
+        if (mode === 'py-error') {
+          const err = new Error('Traceback...\nValueError: Choose distinct columns.');
+          err.name = 'PythonError';
+          throw err;
+        }
+        if (mode === 'fatal') {
+          const err = new Error('Pyodide already fatally failed');
+          err.pyodide_fatal_error = true;
+          throw err;
+        }
+        const parsed = JSON.parse(globals.data._payload);
+        return JSON.stringify({ stats: { Boot: bootId, Cox: Boolean(parsed.parameters.cox) } });
+      },
+    };
+  }
+
+  const analyze = createPythonAnalysis(
+    'common_code',
+    params => (params.cox ? 'statsmodels' : 'numpy'),
+    'app_code',
+    {
+      loadRuntime: async () => {
+        bootCount += 1;
+        return makeFakeRuntime(bootCount);
+      },
+    },
+  );
+  const tbl = { headers: ['t', 'e'], rows: [['1', '1']] };
+  const progress = [];
+  const report = (fraction, message) => progress.push([fraction, message]);
+
+  // Run 1 (KM): boots runtime 1 and loads numpy.
+  const r1 = await analyze(tbl, { cox: false }, [], report);
+  assert.deepEqual(r1, { stats: { Boot: 1, Cox: false } });
+  assert.equal(bootCount, 1);
+  assert.deepEqual(loadedByBoot[0], ['numpy']);
+
+  // Run 2 (Cox): reuses runtime 1 and incrementally loads statsmodels.
+  const r2 = await analyze(tbl, { cox: true }, [], report);
+  assert.deepEqual(r2, { stats: { Boot: 1, Cox: true } });
+  assert.equal(bootCount, 1);
+  assert.deepEqual(loadedByBoot[0], ['numpy', 'statsmodels']);
+
+  // Run 3 (KM again): zero package loads.
+  const beforeLoads = loadAttempts;
+  const r3 = await analyze(tbl, { cox: false }, [], report);
+  assert.deepEqual(r3, { stats: { Boot: 1, Cox: false } });
+  assert.equal(loadAttempts, beforeLoads);
+
+  // Ordinary PythonError preserves warm runtime and still clears/destroys globals.
+  mode = 'py-error';
+  await assert.rejects(
+    analyze(tbl, { cox: false }, [], report),
+    err => err.message === 'Choose distinct columns.' && !err.fatal,
+  );
+  mode = 'ok';
+  const r4 = await analyze(tbl, { cox: false }, [], report);
+  assert.deepEqual(r4, { stats: { Boot: 1, Cox: false } });
+  assert.equal(bootCount, 1);
+
+  // Fatal Pyodide error resets runtime and flags fatal=true; next call boots fresh runtime 2.
+  mode = 'fatal';
+  await assert.rejects(
+    analyze(tbl, { cox: false }, [], report),
+    err => err.fatal === true && /fatally failed/.test(err.message),
+  );
+  mode = 'ok';
+  const r5 = await analyze(tbl, { cox: false }, [], report);
+  assert.deepEqual(r5, { stats: { Boot: 2, Cox: false } });
+  assert.equal(bootCount, 2);
+
+  // Package load failure resets runtime and flags fatal=true; retry recovers on boot 3.
+  mode = 'pkg-fail';
+  await assert.rejects(
+    analyze(tbl, { cox: true }, [], report),
+    err => err.fatal === true && /wheel fetch failed/.test(err.message),
+  );
+  mode = 'ok';
+  const r6 = await analyze(tbl, { cox: true }, [], report);
+  assert.deepEqual(r6, { stats: { Boot: 3, Cox: true } });
+  assert.equal(bootCount, 3);
+  assert.ok(clearedProxies.every(entry => entry.cleared && entry.destroyed));
 });

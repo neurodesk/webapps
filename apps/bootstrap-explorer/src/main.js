@@ -1,14 +1,13 @@
 import '@neurodesk/webapp-components/styles/imaging-workspace.css';
 import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-imaging-workspace';
 import { createConsole, createInfoDialog, createViewerToolbar } from '@neurodesk/webapp-components/ui';
-import { mountTableWorkspace, tableToolbar } from '@neurodesk/datascience-core/workspace';
+import { mountTableWorkspace, tableToolbar, validationError } from '@neurodesk/datascience-core/workspace';
 import workerUrl from './worker.js?worker&url';
 import contract from '../automation.json';
 import examples from '../examples.json';
 import pkg from '../package.json';
 
 const byId = id => document.getElementById(id);
-const fieldError = (field, message) => Object.assign(new Error(message), { field });
 
 mountImagingWorkspace({
   controls: '#controls',
@@ -31,14 +30,14 @@ mountTableWorkspace({
     if (parameters.method !== 'Permutation') return;
     const { column, group } = parameters;
     if (column === group) {
-      throw fieldError('group', 'Choose distinct measurement and group columns.');
+      throw validationError('group', 'Choose distinct measurement and group columns.');
     }
     const columns = source?.columns ?? [];
     const groupCol = columns.find(item => item.name === group);
     const measCol = columns.find(item => item.name === column);
     const missing = measCol?.missing ?? 0;
     if (groupCol && (groupCol.distinct < 2 || (groupCol.distinct !== 2 && missing === 0) || groupCol.distinct > 2 + missing)) {
-      throw fieldError('group', 'Choose a column with exactly two groups.');
+      throw validationError('group', 'Choose a column with exactly two groups.');
     }
   },
   tableLabel: 'Results',

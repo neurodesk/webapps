@@ -1,13 +1,11 @@
 import '@neurodesk/webapp-components/styles/imaging-workspace.css';
 import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-imaging-workspace';
 import { createConsole, createInfoDialog, createViewerToolbar } from '@neurodesk/webapp-components/ui';
-import { mountTableWorkspace, tableToolbar } from '@neurodesk/datascience-core/workspace';
+import { mountTableWorkspace, tableToolbar, validationError } from '@neurodesk/datascience-core/workspace';
 import workerUrl from './worker.js?worker&url';
 import contract from '../automation.json';
 import examples from '../examples.json';
 import pkg from '../package.json';
-
-const fieldError = (field, message) => Object.assign(new Error(message), { field });
 
 mountImagingWorkspace({
   controls: '#controls',
@@ -27,7 +25,7 @@ mountTableWorkspace({
     const columns = source?.columns ?? [];
     const { group, across, method } = parameters;
     if (group === across) {
-      throw fieldError('across', 'Choose two distinct categorical columns.');
+      throw validationError('across', 'Choose two distinct categorical columns.');
     }
     if (method === 'Fisher exact') {
       const first = columns.find(column => column.name === group);
@@ -35,7 +33,7 @@ mountTableWorkspace({
       if (first && second) {
         const noMissing = first.missing === 0 && second.missing === 0;
         if (first.distinct < 2 || second.distinct < 2 || (noMissing && (first.distinct !== 2 || second.distinct !== 2))) {
-          throw fieldError('method', 'Fisher exact requires a two-by-two table.');
+          throw validationError('method', 'Fisher exact requires a two-by-two table.');
         }
       }
     }

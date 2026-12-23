@@ -14,7 +14,8 @@ def analyze():
     amplitude[1:] *= 2
     if len(x) % 2 == 0:
         amplitude[-1] /= 2
-    peak = frequencies[1 + np.argmax(amplitude[1:])] if np.ptp(x) and len(amplitude) > 1 and amplitude[1:].max() > 1e-12 else None
+    scale = np.ptp(x)
+    peak = frequencies[1 + np.argmax(amplitude[1:])] if scale > 0 and len(amplitude) > 1 and amplitude[1:].max() > scale * 1e-12 else None
     rows = []
     for i, value in enumerate(filtered):
         pair = [frequencies[i], amplitude[i]] if i < len(amplitude) else [None, None]

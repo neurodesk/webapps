@@ -41,10 +41,10 @@ def analyze():
                 rest = row_sums - item
                 if item.std() > 0 and rest.std() > 0:
                     corr = float(np.corrcoef(item, rest)[0, 1])
-                    item_corrs.append(corr if np.isfinite(corr) else 0.0)
+                    item_corrs.append(corr if np.isfinite(corr) else None)
                 else:
-                    item_corrs.append(0.0)
-            plot = chart(item_corrs, "Item", "Item-total correlation", names, "bar")
+                    item_corrs.append(None)
+            plot = chart(item_corrs, "Item", "Corrected item-total correlation", names, "bar")
         else:
             subjects = x.mean(axis=1, keepdims=True)
             raters = x.mean(axis=0)

@@ -4,11 +4,13 @@ import { registerAppAutomation } from '@neurodesk/webapp-components/automation';
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from '@neurodesk/genomics-core/report';
 import { bindCanvasHoverInspector, getCanvasHitRegions, watchThemeChange } from '@neurodesk/genomics-core/plots';
 import { operationParametersSchema } from '@neurodesk/webapp-components/automation/parameters';
-import { availableColumns, checkColumns, formatValidationIssue, resolveSettings } from './columns.js';
+import { availableColumns, checkColumns, formatValidationIssue, resolveSettings, validationError } from './columns.js';
+export { validationError };
 import { createTableRunController } from './runner.js';
 import { installSettings, installOutputActions } from './actions.js';
 import { downloadChart } from './export.js';
-import { drawChart, format } from './charts.js';
+import { buildKeyboardSteps, drawChart, format } from './charts.js';
+export { buildKeyboardSteps };
 
 const byId = id => document.getElementById(id);
 
@@ -66,10 +68,20 @@ function readControls(schema) {
   const params = {};
   for (const [key, field] of Object.entries(schema)) {
     const element = byId(key);
-    if (key === 'features') params[key] = Array.from(element.querySelectorAll('input:checked'), box => box.value);
-    else if (field.type === 'boolean') params[key] = element.checked;
-    else if (element.type === 'number') params[key] = element.valueAsNumber;
-    else params[key] = element.value;
+    const hidden = Boolean(element?.closest('[hidden]'));
+    if (key === 'features') {
+      params[key] = hidden && (field.minimum ?? 0) === 0
+        ? []
+        : Array.from(element.querySelectorAll('input:checked'), box => box.value);
+    } else if (hidden && field.default !== undefined) {
+      params[key] = field.default;
+    } else if (field.type === 'boolean') {
+      params[key] = element.checked;
+    } else if (element.type === 'number') {
+      params[key] = element.valueAsNumber;
+    } else {
+      params[key] = element.value;
+    }
   }
   return params;
 }
@@ -82,37 +94,6 @@ function displayTable({ headers, rows, count = rows.length }) {
   const preview = rows.length < count ? '<p>First ' + rows.length + ' of ' + count + ' rows</p>' : '';
   const cells = rows.map(row => row.map(value => typeof value === 'number' ? format(value) : value ?? '—'));
   return preview + renderDataTable(headers, cells, { numericColumns });
-}
-
-function buildKeyboardSteps(regions) {
-  const labeled = regions.filter(region => typeof region?.label === 'string' && region.label.length > 0);
-  if (labeled.length) {
-    return {
-      count: labeled.length,
-      labelAt: index => labeled[index].label,
-    };
-  }
-  const grids = regions.filter(
-    region => region?.kind === 'grid' && region.rows > 0 && region.cols > 0 && typeof region.getLabel === 'function',
-  );
-  if (!grids.length) return null;
-  let total = 0;
-  const spans = grids.map(grid => {
-    const start = total;
-    total += grid.rows * grid.cols;
-    return { grid, start, end: total };
-  });
-  return {
-    count: total,
-    labelAt(index) {
-      const span = spans.find(item => index >= item.start && index < item.end);
-      if (!span) return '';
-      const offset = index - span.start;
-      const row = Math.floor(offset / span.grid.cols);
-      const col = offset % span.grid.cols;
-      return span.grid.getLabel(row, col) ?? '';
-    },
-  };
 }
 
 function excludedFeatureNames() {
@@ -509,8 +490,8 @@ export function mountTableWorkspace({
       });
     }
   }
-  function validate(parameters) {
-    clearTaskErrors();
+  function validate(parameters, { showField = true } = {}) {
+    if (showField) clearTaskErrors();
     try {
       const parsed = validator.safeParse(parameters);
       if (!parsed.success) {
@@ -519,13 +500,15 @@ export function mountTableWorkspace({
       checkColumns(source ?? empty, schema, selectors, parameters);
       customValidate?.({ parameters, source: source ?? empty });
     } catch (error) {
-      presentFieldError(error);
+      if (showField) presentFieldError(error);
       throw error;
     }
   }
 
   installSettings({
-    app, version, progress, read: () => readControls(schema), validate, current: () => source,
+    app, version, progress, read: () => readControls(schema),
+    validate: parameters => validate(parameters, { showField: false }),
+    current: () => source,
     restore: parameters => {
       applyControls(source ?? empty, parameters, true);
       settingsChanged();

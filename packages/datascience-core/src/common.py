@@ -18,7 +18,6 @@ def record_warning(message, category, *args, **kwargs):
         messages.append(str(message))
 
 
-_original_showwarning = warnings.showwarning
 warnings.showwarning = record_warning
 
 

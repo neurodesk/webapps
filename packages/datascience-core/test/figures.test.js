@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Context } from 'svgcanvas';
 import { readGenomicsPalette } from '@neurodesk/genomics-core/plots';
-import { niceScale } from '../src/ticks.js';
-import { paintChart } from '../src/charts.js';
+import { formatTick, niceScale } from '../src/ticks.js';
+import { buildKeyboardSteps, paintChart } from '../src/charts.js';
 
 const PALETTE = readGenomicsPalette();
 
@@ -223,13 +223,13 @@ test('bar chart renders full feature labels without truncation and expands y-axi
   assert.match(regions[2].label, /mean_smoothness · Mean score 3 \[2\.2, 4\.7\]/);
 });
 
-test('heatmap separates group and cluster strip palettes, renders both legends, and provides grid hover', () => {
+test('heatmap separates 6 group and 6 cluster styles, renders both legends, and reaches cells via keyboard', () => {
   const { svg, regions } = renderSvg({
     type: 'heatmap',
     features: ['sepal_length', 'sepal_width', 'petal_length', 'petal_width'],
-    categories: ['Setosa', 'Versicolor', 'Virginica'],
-    groups: [0, 0, 1, 1, 2, 2],
-    clusters: [1, 1, 2, 3, 3, 2],
+    categories: ['G1', 'G2', 'G3', 'G4', 'G5', 'G6'],
+    groups: [0, 1, 2, 3, 4, 5],
+    clusters: [1, 2, 3, 4, 5, 6],
     matrix: [
       [-1.2, 0.8, -1.4, -1.3],
       [-1.0, 0.6, -1.3, -1.2],
@@ -244,15 +244,15 @@ test('heatmap separates group and cluster strip palettes, renders both legends, 
   assert.ok(texts.includes('Clu'));
   assert.ok(texts.includes('Group:'));
   assert.ok(texts.includes('Cluster:'));
-  assert.ok(texts.includes('● Setosa'));
+  assert.ok(texts.includes('● G1'));
+  assert.ok(texts.includes('◆ G6'));
   assert.ok(texts.includes('■ C1'));
-  assert.ok(texts.includes('■ C2'));
-  assert.ok(texts.includes('■ C3'));
+  assert.ok(texts.includes('□ C6'));
 
   const groupRectFills = new Set([...svg.matchAll(/<rect[^>]*fill="([^"]+)"[^>]*x="8"[^>]*width="13"/g)].map(m => m[1]));
   const clusterRectFills = new Set([...svg.matchAll(/<rect[^>]*fill="([^"]+)"[^>]*x="28"[^>]*width="13"/g)].map(m => m[1]));
-  assert.equal(groupRectFills.size, 3);
-  assert.equal(clusterRectFills.size, 3);
+  assert.equal(groupRectFills.size, 5);
+  assert.equal(clusterRectFills.size, 5);
   for (const fill of groupRectFills) {
     assert.ok(!clusterRectFills.has(fill), `Group fill ${fill} collided with Cluster strip fills`);
   }
@@ -260,8 +260,13 @@ test('heatmap separates group and cluster strip palettes, renders both legends, 
   const matrixGrid = regions.find(reg => reg.kind === 'grid' && reg.cols === 4);
   assert.ok(matrixGrid);
   assert.equal(matrixGrid.rows, 6);
-  assert.match(matrixGrid.getLabel(0, 0), /Setosa · Cluster 1 · sepal_length -1\.2/);
-  assert.match(matrixGrid.getLabel(4, 2), /Virginica · Cluster 3 · petal_length 1\.5/);
+  assert.match(matrixGrid.getLabel(0, 0), /G1 · Cluster 1 · sepal_length -1\.2/);
+  assert.match(matrixGrid.getLabel(4, 2), /G5 · Cluster 5 · petal_length 1\.5/);
+
+  const steps = buildKeyboardSteps(regions);
+  assert.ok(steps && steps.count >= 24);
+  assert.match(steps.labelAt(0), /G1 · Cluster 1 · sepal_length -1\.2/);
+  assert.match(steps.labelAt(23), /G6 · Cluster 6 · petal_width 1\.1/);
 });
 
 test('Kaplan-Meier curve anchors y-axis to [0, 1] and emits censoring marks and hit regions', () => {
@@ -282,7 +287,7 @@ test('Kaplan-Meier curve anchors y-axis to [0, 1] and emits censoring marks and 
   assert.ok(regions.length >= 8);
 });
 
-test('forecast curve renders prediction interval band and includes 95% CI in future hit regions', () => {
+test('forecast curve renders prediction interval band and includes 95% PI in future hit regions', () => {
   const { svg, regions } = renderSvg({
     type: 'curve',
     x: 'Observation',
@@ -292,10 +297,10 @@ test('forecast curve renders prediction interval band and includes 95% CI in fut
     band: [[4, 13, 13], [5, 12.2, 15.8], [6, 11.4, 18.6]],
   });
   assert.match(svg, /fill-opacity="0\.2"|opacity="0\.2"/);
-  const futureHits = regions.filter(reg => reg.label.includes('95% CI'));
+  const futureHits = regions.filter(reg => reg.label.includes('95% PI'));
   assert.equal(futureHits.length, 2);
-  assert.match(futureHits[0].label, /Observation 5 · Observed and forecast 14 · 95% CI \[12\.2, 15\.8\]/);
-  assert.match(futureHits[1].label, /Observation 6 · Observed and forecast 15 · 95% CI \[11\.4, 18\.6\]/);
+  assert.match(futureHits[0].label, /Observation 5 · Observed and forecast 14 · 95% PI \[12\.2, 15\.8\]/);
+  assert.match(futureHits[1].label, /Observation 6 · Observed and forecast 15 · 95% PI \[11\.4, 18\.6\]/);
 });
 
 test('34-node network renders all node labels radially outside and returns 34 point hit regions', () => {
@@ -437,4 +442,79 @@ test('histogram, correlation matrix, distribution, tree, and dendrogram emit val
   assert.equal(dendro.regions.length, 5);
   assert.ok(dendro.regions.some(reg => reg.label === 'Record 1 · Cluster 1'));
   assert.ok(dendro.regions.some(reg => reg.label === 'Merge distance 3.2'));
+});
+
+test('niceScale terminates on rounding-noise, huge-offset, and extreme-magnitude domains and keeps ticks distinct', () => {
+  const noise = niceScale(0.3, 0.1 + 0.2, 4);
+  assert.ok(noise.ticks.length >= 2 && noise.ticks.length <= 33);
+  assert.ok(noise.min < noise.max);
+
+  const tinyOffset = niceScale(100, 100.00000000000001, 4);
+  assert.ok(tinyOffset.ticks.length >= 2 && tinyOffset.min < tinyOffset.max);
+
+  const ulpEdge = niceScale(1e16, 1e16 + 2, 4);
+  assert.ok(ulpEdge.ticks.length >= 2 && ulpEdge.min < ulpEdge.max);
+
+  const trillion = niceScale(1e12, 1e12 + 1, 4);
+  assert.ok(trillion.min < trillion.max);
+  assert.equal(new Set(trillion.ticks).size, trillion.ticks.length);
+
+  const offsetFifty = niceScale(1.7e12, 1.7e12 + 50, 4);
+  assert.ok(offsetFifty.min < offsetFifty.max);
+  assert.ok(offsetFifty.ticks.length >= 2);
+
+  const extreme = niceScale(-1e308, 1e308, 4);
+  assert.ok(Number.isFinite(extreme.min) && Number.isFinite(extreme.max) && Number.isFinite(extreme.step));
+  assert.ok(extreme.ticks.every(Number.isFinite));
+
+  const narrowInt = niceScale(12341, 12349, 4);
+  const narrowLabels = narrowInt.ticks.map(t => formatTick(t, narrowInt.step));
+  assert.equal(new Set(narrowLabels).size, narrowLabels.length);
+  assert.ok(narrowLabels.includes('12342'));
+
+  const years = niceScale(2011, 2012, 4);
+  const yearLabels = years.ticks.map(t => formatTick(t, years.step));
+  assert.equal(new Set(yearLabels).size, yearLabels.length);
+  assert.ok(yearLabels.includes('2011.25') || yearLabels.includes('2011.2'));
+});
+
+test('25-category confusion matrix fits inside 320x250 phone canvas, distribution uses true count, and null bars render cleanly', () => {
+  const labels = Array.from({ length: 25 }, (_, i) => `C${i + 1}`);
+  const matrix = labels.map((_, i) => labels.map((__, j) => (i === j ? 10 : 1)));
+  const conf = renderSvg({ type: 'confusion', x: 'Rater B', y: 'Rater A', labels, matrix }, 320, 250);
+  assert.equal(conf.regions.length, 625);
+  for (const reg of conf.regions) {
+    assert.ok(reg.x >= 0 && reg.y >= 0 && reg.x + reg.w <= 320.5 && reg.y + reg.h <= 250.5);
+  }
+
+  const dist = renderSvg({
+    type: 'distribution',
+    style: 'Box',
+    x: 'Group',
+    y: 'Score',
+    series: [
+      {
+        name: 'Large',
+        count: 300,
+        min: 1,
+        q1: 2,
+        median: 3,
+        q3: 4,
+        max: 5,
+        density: [],
+        points: Array.from({ length: 200 }, (_, i) => 1 + (i % 5)),
+      },
+    ],
+  });
+  assert.match(dist.regions[0].label, /\(n=300\)/);
+
+  const nullBar = renderSvg({
+    type: 'bar',
+    x: 'Item',
+    y: 'Corrected item-total correlation',
+    labels: ['a', 'b', 'const'],
+    values: [0.6, 0.55, null],
+  });
+  assert.ok(svgTexts(nullBar.svg).includes('—'));
+  assert.match(nullBar.regions[2].label, /const · Corrected item-total correlation unavailable/);
 });

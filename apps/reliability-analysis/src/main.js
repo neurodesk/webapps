@@ -1,14 +1,13 @@
 import '@neurodesk/webapp-components/styles/imaging-workspace.css';
 import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-imaging-workspace';
 import { createConsole, createInfoDialog, createViewerToolbar } from '@neurodesk/webapp-components/ui';
-import { mountTableWorkspace, tableToolbar } from '@neurodesk/datascience-core/workspace';
+import { mountTableWorkspace, tableToolbar, validationError } from '@neurodesk/datascience-core/workspace';
 import workerUrl from './worker.js?worker&url';
 import contract from '../automation.json';
 import examples from '../examples.json';
 import pkg from '../package.json';
 
 const byId = id => document.getElementById(id);
-const fieldError = (field, message) => Object.assign(new Error(message), { field });
 
 mountImagingWorkspace({
   controls: '#controls',
@@ -54,19 +53,19 @@ mountTableWorkspace({
     const { method, first, second, features } = parameters;
     if (method === 'Cronbach alpha') {
       if (features.length < 2) {
-        throw fieldError('features', 'Select at least two numeric items for Cronbach alpha.');
+        throw validationError('features', 'Select at least two numeric items for Cronbach alpha.');
       }
       return;
     }
     if (first === second) {
-      throw fieldError('second', 'Choose two different rating columns.');
+      throw validationError('second', 'Choose two different rating columns.');
     }
     if (method === 'ICC') {
       if (!columns.find(column => column.name === first)?.numeric) {
-        throw fieldError('first', 'Choose numeric rating columns for ICC.');
+        throw validationError('first', 'Choose numeric rating columns for ICC.');
       }
       if (!columns.find(column => column.name === second)?.numeric) {
-        throw fieldError('second', 'Choose numeric rating columns for ICC.');
+        throw validationError('second', 'Choose numeric rating columns for ICC.');
       }
     }
   },

@@ -9,18 +9,28 @@ def analyze():
     at_risk = len(times)
     survival = 1.0
     rows = []
-    points = [[0, 1]]
+    event_steps = []
     censoring = []
     unique, indices, counts = np.unique(times, return_inverse=True, return_counts=True)
     deaths = np.bincount(indices, weights=events)
     for time, count, n in zip(unique, counts, deaths):
-        points.append([time, survival])
+        prev = survival
         survival *= 1 - n / at_risk
-        points.append([time, survival])
+        if n > 0:
+            event_steps.append(([time, prev], [time, survival]))
         if count - n > 0:
             censoring.append([time, survival])
         rows.append([time, at_risk, int(n), int(count-n), survival])
         at_risk -= count
+    if len(event_steps) > 1998:
+        chosen = np.linspace(0, len(event_steps) - 1, 1998, dtype=int)
+        event_steps = [event_steps[i] for i in chosen]
+    points = [[0, 1.0]]
+    for before, after in event_steps:
+        points.append(before)
+        points.append(after)
+    if len(unique) and (not points or points[-1][0] < unique[-1]):
+        points.append([unique[-1], survival])
     median = next((r[0] for r in rows if r[4] <= 0.5), "Not reached")
     stats = {"Observations": len(times), "Events": int(events.sum()), "Median": median}
     details = {}
@@ -36,5 +46,5 @@ def analyze():
                                     [[p["covariate"], ratio, *np.exp(fit.conf_int()[0]), fit.pvalues[0]]])
     return result(["time", "at_risk", "events", "censored", "survival"], rows, stats,
                   "Kaplan–Meier estimates assume non-informative censoring. Check proportional hazards before interpreting a hazard ratio.",
-                  dict(type="curve", x=p["time"], y="Survival", points=sample(points, 4000),
+                  dict(type="curve", x=p["time"], y="Survival", points=points,
                        yRange=[0, 1], censoring=sample(censoring, 2000)), **details)

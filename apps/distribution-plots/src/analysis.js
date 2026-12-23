@@ -20,7 +20,7 @@ export function analyze(table, { group, column, style }) {
         density.push([y, weight]);
       }
     }
-    series.push({ name, ...stats, density, points: sample(values, 200).sort((a, b) => a - b) });
+    series.push({ name, count: values.length, ...stats, density, points: sample(values, 200).sort((a, b) => a - b) });
   }
   return { headers: [group, 'n', 'minimum', 'q1', 'median', 'q3', 'maximum'], rows,
     stats: { Groups: groups.size, Observations: rows.reduce((n, row) => n + row[1], 0) },

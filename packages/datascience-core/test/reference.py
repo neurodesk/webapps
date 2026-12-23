@@ -84,6 +84,9 @@ class ReferenceTests(unittest.TestCase):
         signal = 100 + np.sin(2*np.pi*np.arange(128)/16)
         data = [["amplitude"]] + [[str(x)] for x in signal]
         self.assertEqual(analyze("signal-explorer", data, column="amplitude")["stats"]["Peak Hz"], 8)
+        tiny = [["amplitude"]] + [[str(x * 1e-13)] for x in np.sin(2*np.pi*np.arange(128)/16)]
+        self.assertEqual(analyze("signal-explorer", tiny, column="amplitude")["stats"]["Peak Hz"], 8)
+        self.assertIsNone(analyze("signal-explorer", data, column="amplitude", low=20, high=30)["stats"]["Peak Hz"])
 
     def test_repeated_measures(self):
         data = table("id,visit,y\na,1,2\na,2,4\nb,1,1\nb,2,4\nc,1,3\nc,2,4")
@@ -104,6 +107,17 @@ class ReferenceTests(unittest.TestCase):
         data = table("t,event\n1,1\n1,0\n2,0\n3,1")
         result = analyze("survival-analysis", data, time="t", event="event", cox=False)
         np.testing.assert_allclose(result["rows"], [[1, 4, 1, 1, 0.75], [2, 2, 0, 1, 0.75], [3, 1, 1, 0, 0]])
+        censor_heavy = [["t", "event"]] + [[str(i), "0"] for i in range(1, 5000)] + [["5000", "1"]]
+        heavy = analyze("survival-analysis", censor_heavy, time="t", event="event", cox=False)
+        self.assertEqual(heavy["plot"]["points"], [[0, 1.0], [5000.0, 1.0], [5000.0, 0.0]])
+
+    def test_mixed_effects_fixed_table_reports_z_p_and_ci(self):
+        data = [["g", "x", "y"]] + [[f"G{i % 10}", str(i % 4), str(2 + 1.5 * (i % 4) + (i % 10) * 0.2)] for i in range(40)]
+        result = analyze("mixed-effects", data, group="g", x="x", y="y")
+        fixed = result["details"]["table"]
+        self.assertEqual(fixed["headers"], ["Fixed term", "Estimate", "SE", "z", "p", "Lower 95%", "Upper 95%"])
+        self.assertEqual(len(fixed["rows"]), 2)
+        self.assertTrue(all(np.isfinite(val) for row in fixed["rows"] for val in row[1:]))
 
     def test_holdout(self):
         for app in models:

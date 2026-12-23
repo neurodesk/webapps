@@ -1,6 +1,40 @@
 import { drawSpecial } from './figures.js';
-import { niceScale } from './ticks.js';
+import { formatTick, niceScale } from './ticks.js';
 import { prepareCanvas, readGenomicsPalette, setCanvasHitRegions } from '@neurodesk/genomics-core/plots';
+
+export function buildKeyboardSteps(regions) {
+  const grids = regions
+    .filter(region => region?.kind === 'grid' && region.rows > 0 && region.cols > 0 && typeof region.getLabel === 'function')
+    .sort((a, b) => b.rows * b.cols - a.rows * a.cols);
+  const labeled = regions.filter(
+    region => region?.kind !== 'grid' && typeof region?.label === 'string' && region.label.length > 0,
+  );
+  let total = 0;
+  const segments = [];
+  for (const grid of grids) {
+    const start = total;
+    total += grid.rows * grid.cols;
+    segments.push({ kind: 'grid', grid, start, end: total });
+  }
+  if (labeled.length) {
+    const start = total;
+    total += labeled.length;
+    segments.push({ kind: 'labeled', items: labeled, start, end: total });
+  }
+  if (!total) return null;
+  return {
+    count: total,
+    labelAt(index) {
+      const seg = segments.find(item => index >= item.start && index < item.end);
+      if (!seg) return '';
+      const offset = index - seg.start;
+      if (seg.kind === 'labeled') return seg.items[offset].label;
+      const row = Math.floor(offset / seg.grid.cols);
+      const col = offset % seg.grid.cols;
+      return seg.grid.getLabel(row, col) ?? '';
+    },
+  };
+}
 
 export function format(value, precision = 6) {
   if (value == null) return '—';
@@ -56,7 +90,8 @@ function heatmap(ctx, width, height, { features, matrix }, palette) {
 export function drawChart(canvas, plot) {
   const available = canvas.parentElement.clientWidth;
   if (!available) return;
-  const height = Math.min(480, Math.max(250, Math.round(available * (plot.type === 'matrix' ? 0.8 : 0.44))));
+  const aspect = plot.type === 'matrix' || plot.type === 'confusion' ? 0.8 : 0.44;
+  const height = Math.min(480, Math.max(250, Math.round(available * aspect)));
   const { ctx, width } = prepareCanvas(canvas, { width: available, height });
   const regions = paintChart(ctx, width, height, plot, readGenomicsPalette());
   if (regions) setCanvasHitRegions(canvas, regions, { width, height });
@@ -151,7 +186,7 @@ export function paintChart(ctx, width, height, plot, palette) {
   xScale.ticks.forEach((value, idx) => {
     const tx = x(value);
     ctx.textAlign = idx === xScale.ticks.length - 1 && tx > right - 20 ? 'right' : 'center';
-    ctx.fillText(format(value, 4), tx, bottom + 16, xSlot);
+    ctx.fillText(formatTick(value, xScale.step), tx, bottom + 16, xSlot);
   });
 
   const limits = bars ? [] : (plot.limits ?? []);
@@ -168,7 +203,7 @@ export function paintChart(ctx, width, height, plot, palette) {
       && Math.abs(at - y(0)) < 10;
     if (!clashesWithZeroLimit) {
       ctx.fillStyle = palette.textMuted;
-      ctx.fillText(format(value, 4), left - 8, at, left - 12);
+      ctx.fillText(formatTick(value, yScale.step), left - 8, at, left - 12);
     }
   }
   if (zeroLimitInDomain && !zeroAlreadyTick) {

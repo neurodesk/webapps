@@ -1,4 +1,4 @@
-import { niceScale } from './ticks.js';
+import { formatTick, niceScale } from './ticks.js';
 
 function sampleIndices(length, limit = 200) {
   if (length <= limit) return Array.from({ length }, (_, i) => i);
@@ -90,7 +90,7 @@ export function drawSpecial(ctx, width, height, plot, palette, colors, format) {
     for (const value of scale.ticks) {
       const at = y(value);
       path([[left, at], [right, at]], palette.border, 1);
-      text(format(value, 4), left - 7, at, left - 10, 'right', palette.textMuted);
+      text(formatTick(value, scale.step), left - 7, at, left - 10, 'right', palette.textMuted);
     }
     text(plot.y ?? '', 12, 13, width - 24, 'left');
     text(plot.x ?? '', left + w / 2, height - 11, w);
@@ -113,7 +113,8 @@ export function drawSpecial(ctx, width, height, plot, palette, colors, format) {
   function series() {
     const { values, labels } = plot;
     if (!values.length) return;
-    const domain = type === 'line' ? [...values] : [...values, 0];
+    const finiteValues = values.filter(v => typeof v === 'number' && Number.isFinite(v));
+    const domain = type === 'line' ? [...finiteValues] : [...finiteValues, 0];
     if (type === 'bar' && Array.isArray(plot.errors)) {
       for (const pair of plot.errors) {
         if (Array.isArray(pair)) {
@@ -122,14 +123,15 @@ export function drawSpecial(ctx, width, height, plot, palette, colors, format) {
         }
       }
     }
-    const minVal = Math.min(...domain);
-    const maxVal = Math.max(...domain);
+    const minVal = domain.length ? Math.min(...domain) : 0;
+    const maxVal = domain.length ? Math.max(...domain) : 1;
     const allNonNeg = minVal >= 0;
     const minZero = type === 'bar' || type === 'area' ? allNonNeg : false;
     const inferredInt = type === 'bar'
       && !plot.errors
       && maxVal >= 2
-      && values.every(v => Number.isInteger(v) && v >= 0);
+      && finiteValues.length > 0
+      && finiteValues.every(v => Number.isInteger(v) && v >= 0);
     const integer = plot.integer !== undefined ? Boolean(plot.integer) : inferredInt;
     const { y } = grid(minVal, maxVal, {
       minZero,
@@ -146,6 +148,18 @@ export function drawSpecial(ctx, width, height, plot, palette, colors, format) {
       values.forEach((value, i) => {
         const cx = x(i);
         const bx = cx - step * 0.36;
+        if (value == null || !Number.isFinite(value)) {
+          text('—', cx, Math.max(top + 10, y0 - 10), Math.max(16, bw), 'center', palette.textMuted);
+          regions.push({
+            kind: 'rect',
+            x: bx,
+            y: Math.max(top, y0 - 18),
+            w: Math.max(4, bw),
+            h: 18,
+            label: `${labels[i]} · ${plot.y} unavailable`,
+          });
+          return;
+        }
         const yv = y(value);
         const by = Math.min(y0, yv);
         const bh = Math.abs(yv - y0);
@@ -231,7 +245,7 @@ export function drawSpecial(ctx, width, height, plot, palette, colors, format) {
     xScale.ticks.forEach((tick, idx) => {
       const tx = x(tick);
       const align = idx === xScale.ticks.length - 1 && tx > right - 24 ? 'right' : 'center';
-      text(format(tick, 4), tx, bottom + 15, xSlot, align, palette.textMuted);
+      text(formatTick(tick, xScale.step), tx, bottom + 15, xSlot, align, palette.textMuted);
     });
 
     if (band.length >= 2) {
@@ -291,15 +305,15 @@ export function drawSpecial(ctx, width, height, plot, palette, colors, format) {
       });
     }
     for (const [fx, fy] of futurePoints) {
-      const ci = bandByX.get(fx);
-      const ciText = ci && ci[0] !== ci[1] ? ` · 95% CI [${format(ci[0])}, ${format(ci[1])}]` : '';
+      const pi = bandByX.get(fx);
+      const piText = pi && pi[0] !== pi[1] ? ` · 95% PI [${format(pi[0])}, ${format(pi[1])}]` : '';
       regions.push({
         kind: 'point',
         x: x(fx),
         y: y(fy),
         r: 4,
         priority: 1,
-        label: `${plot.x} ${format(fx)} · ${plot.y} ${format(fy)}${ciText}`,
+        label: `${plot.x} ${format(fx)} · ${plot.y} ${format(fy)}${piText}`,
       });
     }
   }
@@ -309,7 +323,7 @@ export function drawSpecial(ctx, width, height, plot, palette, colors, format) {
     if (!groups.length) return;
     const { y } = grid(Math.min(...groups.map(s => s.min)), Math.max(...groups.map(s => s.max)));
     const step = w / groups.length;
-    groups.forEach(({ name, min, q1, median, q3, max, density, points }, i) => {
+    groups.forEach(({ name, count, min, q1, median, q3, max, density, points }, i) => {
       const a = left + step * (i + 0.5);
       const half = Math.min(70, step * 0.41);
       const ink = color(i);
@@ -351,13 +365,14 @@ export function drawSpecial(ctx, width, height, plot, palette, colors, format) {
       const yBot = y(min);
       const boxH = Math.max(12, yBot - yTop);
       const boxY = yBot - yTop < 12 ? yTop - (boxH - (yBot - yTop)) / 2 : yTop;
+      const n = count ?? points.length;
       regions.push({
         kind: 'rect',
         x: left + step * i,
         y: boxY,
         w: step,
         h: boxH,
-        label: `${name} · median ${format(median)} · IQR ${format(q1)}–${format(q3)} (n=${points.length})`,
+        label: `${name} · median ${format(median)} · IQR ${format(q1)}–${format(q3)} (n=${n})`,
       });
     });
   }
@@ -398,24 +413,56 @@ export function drawSpecial(ctx, width, height, plot, palette, colors, format) {
   function heatmap() {
     const { matrix, groups, categories, clusters, features } = plot;
     if (!matrix.length || !features.length) return;
-    const groupPalette = [
+    const dedupe = (candidates, exclude = new Set()) => {
+      const out = [];
+      const seen = new Set(exclude);
+      for (const candidate of candidates) {
+        if (!candidate) continue;
+        const norm = String(candidate).trim().toLowerCase();
+        if (seen.has(norm)) continue;
+        seen.add(norm);
+        out.push(candidate);
+      }
+      return out;
+    };
+    const groupPalette = dedupe([
       palette.baseC,
       palette.baseA,
       palette.baseT,
-      palette.sigDown,
-      palette.qualityHigh,
-      palette.sigUp,
-    ];
-    const clusterPalette = [
+      palette.sigNs,
+      palette.text,
+    ]);
+    const clusterPalette = dedupe([
       palette.strandRev,
       palette.baseG,
       palette.strandFwd,
       palette.primary,
-      palette.qualityMid,
       palette.textDim,
-    ];
-    const groupColor = i => groupPalette[((i % groupPalette.length) + groupPalette.length) % groupPalette.length];
-    const clusterColor = i => clusterPalette[((i % clusterPalette.length) + clusterPalette.length) % clusterPalette.length];
+    ], new Set(groupPalette.map(c => String(c).trim().toLowerCase())));
+    const groupGlyphs = ['●', '◆', '▲', '★'];
+    const clusterGlyphs = ['■', '□', '▤', '▥'];
+    const styleFor = (list, glyphs, index) => {
+      const idx = Math.max(0, index);
+      const base = list[idx % list.length];
+      const tier = Math.floor(idx / list.length);
+      return {
+        color: base,
+        alpha: tier === 0 ? 1 : tier === 1 ? 0.58 : 0.36,
+        tier,
+        glyph: glyphs[Math.min(tier, glyphs.length - 1)],
+      };
+    };
+    const paintStripCell = (sx, sy, sw, sh, style) => {
+      ctx.fillStyle = style.color;
+      ctx.globalAlpha = style.alpha;
+      ctx.fillRect(sx, sy, sw, sh);
+      ctx.globalAlpha = 1;
+      if (style.tier > 0) {
+        ctx.fillStyle = palette.bg;
+        const inset = style.tier === 1 ? sw * 0.32 : sw * 0.2;
+        ctx.fillRect(sx + inset, sy, Math.max(1.5, sw - inset * 2), sh);
+      }
+    };
 
     const heatBottom = height - 62;
     const heatH = Math.max(20, heatBottom - top);
@@ -443,10 +490,8 @@ export function drawSpecial(ctx, width, height, plot, palette, colors, format) {
 
     matrix.forEach((row, i) => {
       const y = top + dy * i;
-      ctx.fillStyle = groupColor(groups[i]);
-      ctx.fillRect(8, y, 13, dy + 0.3);
-      ctx.fillStyle = clusterColor(clusters[i] - 1);
-      ctx.fillRect(28, y, 13, dy + 0.3);
+      paintStripCell(8, y, 13, dy + 0.3, styleFor(groupPalette, groupGlyphs, groups[i]));
+      paintStripCell(28, y, 13, dy + 0.3, styleFor(clusterPalette, clusterGlyphs, clusters[i] - 1));
       row.forEach((value, j) => {
         ctx.fillStyle = value < 0 ? color(0) : color(4);
         ctx.globalAlpha = 0.05 + 0.95 * Math.abs(value) / limit;
@@ -460,14 +505,16 @@ export function drawSpecial(ctx, width, height, plot, palette, colors, format) {
     text('Group:', 8, heatBottom + 13, 56, 'left', palette.textMuted);
     const groupStep = legendSpan / Math.max(1, categories.length);
     categories.forEach((name, i) => {
-      text('● ' + name, legendLeft + groupStep * (i + 0.5), heatBottom + 13, Math.max(24, groupStep - 4), 'center', groupColor(i));
+      const st = styleFor(groupPalette, groupGlyphs, i);
+      text(st.glyph + ' ' + name, legendLeft + groupStep * (i + 0.5), heatBottom + 13, Math.max(24, groupStep - 4), 'center', st.color);
     });
 
     const uniqueClusters = [...new Set(clusters)].sort((a, b) => a - b);
     text('Cluster:', 8, heatBottom + 29, 56, 'left', palette.textMuted);
     const clusterStep = legendSpan / Math.max(1, uniqueClusters.length);
     uniqueClusters.forEach((c, i) => {
-      text('■ C' + c, legendLeft + clusterStep * (i + 0.5), heatBottom + 29, Math.max(24, clusterStep - 4), 'center', clusterColor(c - 1));
+      const st = styleFor(clusterPalette, clusterGlyphs, c - 1);
+      text(st.glyph + ' C' + c, legendLeft + clusterStep * (i + 0.5), heatBottom + 29, Math.max(24, clusterStep - 4), 'center', st.color);
     });
 
     text('−' + format(limit, 3) + '    ·    0    ·    +' + format(limit, 3), width / 2, height - 10, width - 16);
@@ -556,13 +603,15 @@ export function drawSpecial(ctx, width, height, plot, palette, colors, format) {
     if (!n) return;
     const rowAxis = plot.y ?? 'Row';
     const colAxis = plot.x ?? 'Column';
-    const labelLeft = Math.min(116, width * 0.26);
+    const labelLeft = Math.min(116, Math.max(44, width * 0.22));
     const gridTop = 44;
     const gridBottom = height - 30;
-    const cell = Math.max(12, Math.min((width - labelLeft - 16) / n, (gridBottom - gridTop) / n));
+    const availW = Math.max(20, width - labelLeft - 12);
+    const availH = Math.max(20, gridBottom - gridTop);
+    const cell = Math.min(availW / n, availH / n);
     const gridW = cell * n;
-    const startX = labelLeft + Math.max(0, (width - labelLeft - 16 - gridW) / 2);
-    const startY = gridTop + Math.max(0, (gridBottom - gridTop - gridW) / 2);
+    const startX = labelLeft + Math.max(0, (availW - gridW) / 2);
+    const startY = gridTop + Math.max(0, (availH - gridW) / 2);
     let maxCount = 0;
     for (const row of matrix) {
       for (const count of row) {
@@ -570,26 +619,31 @@ export function drawSpecial(ctx, width, height, plot, palette, colors, format) {
       }
     }
     const denom = maxCount || 1;
+    const labelEvery = cell >= 12 ? 1 : Math.max(1, Math.ceil(12 / cell));
     text(colAxis, startX + gridW / 2, 13, width - 24, 'center', palette.text);
-    text(rowAxis, 10, Math.max(26, startY - 14), labelLeft - 12, 'left', palette.text);
+    text(rowAxis, 10, Math.max(26, startY - 14), Math.max(24, labelLeft - 12), 'left', palette.text);
     text('Diagonal = agreement', width / 2, height - 11, width - 24, 'center', palette.textMuted);
 
     labels.forEach((name, i) => {
       const cy = startY + i * cell;
-      text(name, startX - 8, cy + cell / 2, Math.max(20, startX - 16), 'right', palette.text);
-      text(name, startX + (i + 0.5) * cell, startY - 12, Math.max(16, cell - 4), 'center', palette.text);
+      if (i % labelEvery === 0) {
+        text(name, startX - 6, cy + cell / 2, Math.max(16, startX - 12), 'right', palette.text);
+        text(name, startX + (i + 0.5) * cell, startY - 12, Math.max(12, cell * labelEvery - 2), 'center', palette.text);
+      }
       matrix[i].forEach((count, j) => {
         const cx = startX + j * cell;
         const isDiag = i === j;
         ctx.fillStyle = isDiag ? palette.baseA : palette.baseC;
         ctx.globalAlpha = count > 0 ? 0.14 + 0.66 * (count / denom) : 0.06;
-        ctx.fillRect(cx, cy, Math.max(1, cell - 1), Math.max(1, cell - 1));
+        ctx.fillRect(cx, cy, Math.max(0.5, cell - 0.5), Math.max(0.5, cell - 0.5));
         ctx.globalAlpha = 1;
-        ctx.strokeStyle = palette.border;
-        ctx.lineWidth = 1;
-        ctx.strokeRect(cx, cy, Math.max(1, cell - 1), Math.max(1, cell - 1));
-        if (cell >= 20) {
-          text(String(count), cx + cell / 2, cy + cell / 2, Math.max(12, cell - 4), 'center', palette.text);
+        if (cell >= 10) {
+          ctx.strokeStyle = palette.border;
+          ctx.lineWidth = 1;
+          ctx.strokeRect(cx, cy, Math.max(1, cell - 1), Math.max(1, cell - 1));
+        }
+        if (cell >= 18) {
+          text(String(count), cx + cell / 2, cy + cell / 2, Math.max(10, cell - 4), 'center', palette.text);
         }
         regions.push({
           kind: 'rect',

@@ -65,7 +65,12 @@ export function serveAnalysis(analyze, read = readTable) {
         },
       });
     } catch (error) {
-      self.postMessage({ id, type: 'error', message: error.message });
+      self.postMessage({
+        id,
+        type: 'error',
+        message: error.message,
+        fatal: Boolean(error.fatal),
+      });
     }
   };
 }

@@ -128,7 +128,12 @@ export function createTableRunController({ createWorker, fileInput } = {}) {
           }
           if (msg.type === 'error') {
             settled = true;
-            detach();
+            if (msg.fatal && worker === currentWorker) {
+              signal.removeEventListener('abort', handleAbort);
+              terminateWorker();
+            } else {
+              detach();
+            }
             reject(new Error(msg.message || 'Worker error'));
           }
         };
