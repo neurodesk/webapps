@@ -27,10 +27,10 @@ const REQUIRED = {
   'workspace-contracts': { needs: [], if: "github.event.action != 'converted_to_draft' && inputs.scope != 'gpu' && inputs.scope != 'site'" },
   'package-tests': { needs: ['app-plan'], if: "${{ !cancelled() && github.event.action != 'converted_to_draft' && inputs.scope != 'gpu' && inputs.scope != 'site' && (github.event_name != 'pull_request' || !github.event.pull_request.draft || needs.app-plan.result != 'success' || needs.app-plan.outputs.package_tests != 'skip') }}" },
   'app-tests': { needs: ['app-plan'], if: "needs.app-plan.outputs.has_apps == 'true'" },
-  'app-tests-extra': { needs: ['app-plan'], if: "needs.app-plan.outputs.has_apps_extra == 'true'" },
-  // A draft pull request starts neither browser job; it runs app-tests only.
+  'app-tests-batch': { needs: ['app-plan'], if: "needs.app-plan.outputs.has_app_batches == 'true'" },
+  // A draft pull request starts no browser job; it runs the two unit jobs only.
   'browser-e2e': { needs: ['app-plan'], if: "needs.app-plan.outputs.has_browser_apps == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)" },
-  'browser-e2e-extra': { needs: ['app-plan'], if: "needs.app-plan.outputs.has_browser_apps_extra == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)" },
+  'browser-e2e-batch': { needs: ['app-plan'], if: "needs.app-plan.outputs.has_browser_batches == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)" },
   'browser-e2e-gpu': { needs: ['app-plan'], if: "needs.app-plan.outputs.has_gpu_apps == 'true' && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && needs.app-plan.outputs.all_apps != 'true'))" },
   'composite-site': { needs: ['app-plan'], if: "inputs.site_failed != true && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.event_name == 'push' || github.event_name == 'schedule' || needs.app-plan.outputs.has_site == 'true')" },
   'site-runtime': { needs: ['composite-site'], if: "needs.composite-site.result == 'success'" },
@@ -56,7 +56,7 @@ const STEP_CONDITIONS = {
     'Lint every workspace package': "steps.draft.outputs.reuse != 'true'",
     'Check correctness on full CI runs': "${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}" },
   'app-tests': { 'Install pinned nightly toolchain': 'matrix.rust_wasm', 'Compute WASM outputs cache key': 'matrix.rust_wasm', 'Install Python reference dependencies': 'matrix.python_reference', 'Test qsmbly against its built WASM': "matrix.app == 'qsmbly'" },
-  'browser-e2e': { 'Run paired unit tests': "${{ !cancelled() && matrix.run_unit && steps.install.outcome == 'success' }}", 'Install Greedy WebAssembly toolchain': 'matrix.rust_wasm', 'Compute WASM outputs cache key': 'matrix.rust_wasm', 'Install Python reference dependencies': 'matrix.python_reference' },
+  'browser-e2e': { 'Install Greedy WebAssembly toolchain': 'matrix.rust_wasm', 'Compute WASM outputs cache key': 'matrix.rust_wasm', 'Install Python reference dependencies': 'matrix.python_reference' },
   'browser-e2e-gpu': { 'Install Greedy WebAssembly toolchain': 'matrix.rust_wasm', 'Install Python reference dependencies': 'matrix.python_reference' },
   'composite-site': {
     'Check that agent interactions can run': "github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.agentic_mode == 'interactions')",
@@ -430,9 +430,9 @@ function startedJobs(ci, run, values) {
 // The outputs a one-app plan of a hardware-GPU app writes, with overrides.
 const planOutputs = (overrides = {}) => ({
   'app-plan.has_apps': 'true',
-  'app-plan.has_apps_extra': 'false',
+  'app-plan.has_app_batches': 'false',
   'app-plan.has_browser_apps': 'true',
-  'app-plan.has_browser_apps_extra': 'false',
+  'app-plan.has_browser_batches': 'false',
   'app-plan.has_gpu_apps': 'true',
   'app-plan.all_apps': 'false',
   'app-plan.has_site': 'true',
@@ -460,7 +460,7 @@ const JOB_GRAPH_SCENARIOS = {
   'push, one GPU app': [onMain('push'), planOutputs()],
   'push, docs only': [onMain('push'), planOutputs(noApps)],
   'push, build failed': [{ ...onMain('push'), inputs: { site_failed: true } }, planOutputs()],
-  nightly: [onMain('schedule'), planOutputs({ all_apps: 'true', has_apps_extra: 'true', has_browser_apps_extra: 'true', 'composite-site.agent_site_ready': 'true' })],
+  nightly: [onMain('schedule'), planOutputs({ all_apps: 'true', has_app_batches: 'true', has_browser_batches: 'true', 'composite-site.agent_site_ready': 'true' })],
   'dispatch, scope affected': [dispatch('affected'), planOutputs()],
   'dispatch on main, scope affected': [dispatch('affected', 'none', 'refs/heads/main'), planOutputs()],
   'dispatch, scope all': [dispatch('all'), planOutputs({ all_apps: 'true' })],
@@ -473,6 +473,7 @@ const MAIN_RETENTION = ['turbo-cache-retention', 'example-cache-retention'];
 const PLAN_RUN = ['app-plan', 'workspace-contracts', 'package-tests'];
 const DRAFT_PLAN_RUN = ['app-plan', 'workspace-contracts'];
 const APP_RUN = ['app-tests', 'browser-e2e', 'browser-e2e-gpu'];
+const BATCH_RUN = ['app-tests-batch', 'browser-e2e-batch'];
 // What each scenario starts, read off ci.yml by startedJobs. A change to a job
 // condition that moves a job in or out of a row changes this table.
 const EXPECTED_JOB_GRAPH = {
@@ -488,7 +489,7 @@ const EXPECTED_JOB_GRAPH = {
   'push, one GPU app': [...PLAN_RUN, ...APP_RUN, ...SITE_RUN, ...MAIN_RETENTION, 'homepage-easter-egg'],
   'push, docs only': [...PLAN_RUN, ...SITE_RUN, ...MAIN_RETENTION, 'homepage-easter-egg'],
   'push, build failed': [...PLAN_RUN, ...APP_RUN, 'homepage-easter-egg'],
-  nightly: [...PLAN_RUN, ...APP_RUN, 'app-tests-extra', 'browser-e2e-extra', ...SITE_RUN, ...MAIN_RETENTION, 'agent-interactions', 'homepage-easter-egg'],
+  nightly: [...PLAN_RUN, ...APP_RUN, ...BATCH_RUN, ...SITE_RUN, ...MAIN_RETENTION, 'agent-interactions', 'homepage-easter-egg'],
   'dispatch, scope affected': [...PLAN_RUN, ...APP_RUN, ...SITE_RUN, 'homepage-easter-egg'],
   'dispatch on main, scope affected': [...PLAN_RUN, ...APP_RUN, ...SITE_RUN, ...MAIN_RETENTION, 'homepage-easter-egg'],
   'dispatch, scope all': [...PLAN_RUN, ...APP_RUN, ...SITE_RUN, 'homepage-easter-egg'],

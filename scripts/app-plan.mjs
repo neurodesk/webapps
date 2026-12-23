@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { appendFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createAppPlan, E2E_TEST_DATA, fullPlanPolicy, isBroadPlan, linuxMatrixLimits, pairLinuxTests, splitMatrix, staticProvisionerIds, changedManifests, changedPathsFromGit, EASTER_EGG_OUTPUT, UnreadableDiffError } from './lib/app-plan.mjs';
+import { batchLinuxTests, createAppPlan, E2E_TEST_DATA, fullPlanPolicy, isBroadPlan, linuxMatrixLimits, MATRIX_ROWS, pairLinuxTests, staticProvisionerIds, changedManifests, changedPathsFromGit, EASTER_EGG_OUTPUT, UnreadableDiffError } from './lib/app-plan.mjs';
 import { loadAppsRegistry, repoRoot } from './lib/apps-registry.mjs';
 import { FULL_CI_LABEL } from './lib/ci-usage.mjs';
 import { eventPullRequest, fullPlanBudget } from './lib/full-plan-budget.mjs';
@@ -119,13 +119,18 @@ const none = { include: [] };
 // over the unit tests. Keep both complete matrices when the graph or
 // provisioner table cannot be read.
 let matrices = plan;
-if (graph && !draft && !withheld && !release && ['pull_request', 'push'].includes(process.env.GITHUB_EVENT_NAME)) {
-  const excludedApps = staticProvisionerIds(await readFile(join(repoRoot, E2E_TEST_DATA), 'utf8').catch(() => ''));
-  if (excludedApps) matrices = pairLinuxTests(plan, { excludedApps });
+const excludedApps = staticProvisionerIds(await readFile(join(repoRoot, E2E_TEST_DATA), 'utf8').catch(() => ''));
+if (excludedApps && graph && !draft && !withheld && !release && ['pull_request', 'push'].includes(process.env.GITHUB_EVENT_NAME)) {
+  matrices = pairLinuxTests(plan, { excludedApps });
 }
-const scoped = {
+const single = {
   apps: deferUnits || ['gpu', 'site'].includes(scope) ? none : matrices.apps,
   browserApps: withheld || ['gpu', 'site'].includes(scope) ? none : matrices.browserApps,
+};
+// ci.yml runs the light apps in batches. Other consumers (releases and the local CLI) read one row per app.
+const batch = process.argv.includes('--batch');
+const scoped = {
+  ...(batch ? batchLinuxTests({ selected: plan.selected, ...single }, { excludedApps }) : single),
   gpuApps: withheld || scope === 'site' ? none : plan.gpuApps,
   releaseApps: ['gpu', 'site'].includes(scope) ? none : plan.releaseApps,
   site: scope === 'site' || (scope !== 'gpu' && plan.site && !withheld),
@@ -150,21 +155,23 @@ const reasons = {
   site: shorten(plan.reasons.site),
   easter_egg: shorten(plan.easterEgg),
 };
-// Other consumers (including releases and the local CLI) read the complete plan.
-const split = process.argv.includes('--split-matrices');
-const limits = split && linuxMatrixLimits(scoped, process.env);
-function matrixOutputs(key, matrix) {
-  const [first, extra] = split ? splitMatrix(matrix) : [matrix];
-  const output = (name, part) => ({
-    [name]: JSON.stringify(part.include.length ? part : emptyMatrix),
-    [`has_${name}`]: String(part.include.length > 0),
-  });
-  return { ...output(key, first), ...(extra && output(`${key}_extra`, extra)) };
+const limits = batch && linuxMatrixLimits(scoped, process.env);
+const emptyBatch = { include: [{ batch: '__none__', apps: '' }] };
+function matrixOutputs(key, matrix, empty = emptyMatrix) {
+  if (batch && matrix.include.length > MATRIX_ROWS) {
+    const cause = excludedApps ? 'batch more apps (batchLinuxTests)' : `${E2E_TEST_DATA} is unreadable, so no browser test was batched`;
+    throw new Error(`${key} has ${matrix.include.length} rows and GitHub expands ${MATRIX_ROWS}: ${cause}`);
+  }
+  return { [key]: JSON.stringify(matrix.include.length ? matrix : empty), [`has_${key}`]: String(matrix.include.length > 0) };
 }
 const outputs = {
   ...matrixOutputs('apps', scoped.apps),
   ...matrixOutputs('browser_apps', scoped.browserApps),
-  ...(split && { max_parallel: JSON.stringify(limits) }),
+  ...(batch && {
+    ...matrixOutputs('app_batches', scoped.appBatches, emptyBatch),
+    ...matrixOutputs('browser_batches', scoped.browserBatches, emptyBatch),
+    max_parallel: JSON.stringify(limits),
+  }),
   gpu_apps: JSON.stringify(scoped.gpuApps.include.length ? scoped.gpuApps : emptyMatrix),
   release_apps: JSON.stringify(scoped.releaseApps.include.length ? scoped.releaseApps : emptyMatrix),
   selected_ids: JSON.stringify(plan.selected.map((app) => app.id)),

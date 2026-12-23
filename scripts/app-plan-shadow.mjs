@@ -17,9 +17,11 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { parse } from 'yaml';
 import { changedManifests, changedPathsFromGit, createAppPlan, E2E_TEST_DATA, pairLinuxTests, staticProvisionerIds, UnreadableDiffError } from './lib/app-plan.mjs';
+import { batchResult } from './lib/app-batch.mjs';
 import { compareSelection, expectedApps, failureCandidates, parseableClosure, republishedPackages, supersededMerges, uncheckedRules, workspaceClosures } from './lib/app-plan-shadow.mjs';
 import { loadAppsRegistry, repoRoot } from './lib/apps-registry.mjs';
-import { listCiJobs, listCiRuns, mapLimited, mergedPullRequests } from './lib/github-actions.mjs';
+import { jobLog, listCiJobs, listCiRuns, mapLimited, mergedPullRequests } from './lib/github-actions.mjs';
+import { BATCH_JOBS } from './lib/tested-base.mjs';
 import { loadConservativeWorkspaceGraph, WorkspaceGraphConfigurationError } from './lib/workspace-graph.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -167,8 +169,9 @@ async function shadow(pr, scratch) {
 }
 
 const APP_JOB = /^(app-tests|browser-e2e|browser-e2e-gpu)(?:-extra)? \(([^,)]+)/;
+const BATCH_JOB = new RegExp(`^(?:${BATCH_JOBS.join('|')}) \\(`);
 
-// Main's CI in order, with each app's outcome over its per-app jobs.
+// Main's CI in order, with each app's outcome over its own jobs and its batches.
 async function mainHistory(since) {
   const runs = (await listCiRuns({ since, branch: 'main' }))
     .filter((run) => ['push', 'schedule', 'workflow_dispatch'].includes(run.event))
@@ -176,9 +179,13 @@ async function mainHistory(since) {
   return mapLimited(runs, 6, async (run) => {
     const apps = new Map();
     for (const job of await listCiJobs(run.id)) {
+      if (!['success', 'failure'].includes(job.conclusion)) continue;
       const app = job.name.match(APP_JOB)?.[2];
-      if (!app || !['success', 'failure'].includes(job.conclusion)) continue;
-      if (apps.get(app) !== 'failure') apps.set(app, job.conclusion);
+      let result = null;
+      if (app) result = job.conclusion === 'success' ? { passed: [app], failed: [] } : { passed: [], failed: [app] };
+      else if (BATCH_JOB.test(job.name)) result = batchResult(await jobLog(job.id));
+      for (const each of result?.passed ?? []) if (apps.get(each) !== 'failure') apps.set(each, 'success');
+      for (const each of result?.failed ?? []) apps.set(each, 'failure');
     }
     return { id: run.id, sha: run.head_sha, event: run.event, conclusion: run.conclusion, createdAt: run.created_at, apps };
   });

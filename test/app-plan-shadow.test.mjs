@@ -188,10 +188,13 @@ if (path.includes('/workflows/ci.yml/')) {
 } else if (path.includes('/workflows/main-ci.yml/') && path.includes('branch=main') && path.includes('event=push')) {
   run(2, 'push');
 } else if (path.includes('/runs/2/jobs')) {
-  emit({ name: 'checks / browser-e2e-extra (beta, 2)', conclusion: 'failure' });
+  emit({ id: 21, name: 'checks / browser-e2e-batch (1/1, beta delta)', conclusion: 'failure' });
   emit({ name: 'checks / app-tests-extra (beta, apps/beta)', conclusion: 'success' });
   emit({ name: 'checks / browser-e2e-gpu (alpha)', conclusion: 'success' });
   emit({ name: 'publish / deploy-workers (hub)', conclusion: 'success' });
+} else if (path.includes('/jobs/21/logs')) {
+  console.log('2026-12-12T00:00:00.0000000Z App batch: beta delta');
+  console.log('2026-12-12T00:05:00.0000000Z App batch result: {"passed":["delta"],"failed":["beta"]}');
 } else if (path.includes('/jobs')) {
   emit({ name: 'app-tests (gamma)', conclusion: 'success' });
 } else process.exit(1);
@@ -201,7 +204,7 @@ if (path.includes('/workflows/ci.yml/')) {
   });
   const { mainRuns } = JSON.parse(await readFile(output, 'utf8'));
   assert.deepEqual(mainRuns.map((run) => run.id), [1, 2, 3]);
-  assert.deepEqual(mainRuns.map((run) => run.apps), [{ gamma: 'success' }, { beta: 'failure', alpha: 'success' }, { gamma: 'success' }]);
+  assert.deepEqual(mainRuns.map((run) => run.apps), [{ gamma: 'success' }, { beta: 'failure', delta: 'success', alpha: 'success' }, { gamma: 'success' }]);
 });
 
 test('a main failure after a narrowed PR skipped the app is a candidate, once per streak', () => {

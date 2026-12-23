@@ -58,8 +58,8 @@ const RELATIVE_PATH = /(['"`])((?:\.\.\/)+[^'"`\s$]*)\1/g;
 export const INDEPENDENT_CONFIG = /^(?:eslint|knip|stryker)\.config\.m?js$/;
 export const CATALOG = '(catalog)';
 export const SITE = '(site)';
-// The ci.yml jobs that run once per selected app.
-export const CATALOG_JOBS = ['app-tests', 'browser-e2e', 'browser-e2e-gpu'];
+// The ci.yml jobs that test the selected apps, alone or in batches.
+export const CATALOG_JOBS = ['app-tests', 'app-tests-batch', 'browser-e2e', 'browser-e2e-batch', 'browser-e2e-gpu'];
 
 // ci.yml's site jobs: composite-site, which builds the site, every job that
 // waits for a site job (the site-* checks of that build, agent-interactions)

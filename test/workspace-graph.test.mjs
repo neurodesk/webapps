@@ -20,7 +20,9 @@ const CI = jobs({
   // The split form of a root path is not read from CI commands.
   'composite-site': ['pnpm build', null, 'node -e "load(\'registry\', \'ci.json\')"'],
   'app-tests': ['node test/catalog.test.mjs\npnpm --filter @nd/alpha build\npnpm --filter @nd/alpha run unused'],
+  'app-tests-batch': ['echo batch'],
   'browser-e2e': ['pnpm loop'],
+  'browser-e2e-batch': ['echo batch'],
   'browser-e2e-gpu': ['node test-utils/gpu.mjs --flag'],
   lint: ['node scripts/lint-only.mjs'],
 });
@@ -448,7 +450,9 @@ test('script references narrow to complete regular .json files and keep director
     '.github/workflows/ci.yml': stringify(jobs({
       'composite-site': ['node scripts/site.mjs'],
       'app-tests': ['node scripts/app.mjs'],
+      'app-tests-batch': ['echo batch'],
       'browser-e2e': ['echo e2e'],
+      'browser-e2e-batch': ['echo batch'],
       'browser-e2e-gpu': ['echo gpu'],
     })),
     'scripts/site.mjs': [
