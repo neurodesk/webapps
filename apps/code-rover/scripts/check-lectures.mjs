@@ -4,7 +4,8 @@
 //   node scripts/check-lectures.mjs 3 4        only weeks 3 and 4
 // Set PYTHON to an interpreter with numpy and matplotlib for weeks 8 onwards.
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 import { weekProblems } from '../src/lectures/validate.js';
@@ -13,10 +14,12 @@ const dir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'lectures
 const python = process.env.PYTHON || 'python3';
 const asked = process.argv.slice(2).map(Number);
 const weeks = asked.length ? asked : [...Array(15).keys()];
+// Examples that write files do so in a folder that is removed afterwards.
+const scratch = mkdtempSync(join(tmpdir(), 'lectures-'));
 
 function run(code, stdin = '') {
   const result = spawnSync(python, ['-I', '-c', code], {
-    input: stdin, encoding: 'utf8', timeout: 30000, env: { ...process.env, MPLBACKEND: 'Agg' },
+    input: stdin, encoding: 'utf8', timeout: 30000, cwd: scratch, env: { ...process.env, MPLBACKEND: 'Agg' },
   });
   return { out: (result.stdout || '').trimEnd(), err: result.stderr || '', failed: result.status !== 0 };
 }
@@ -59,5 +62,6 @@ for (const week of weeks) {
     });
   }
 }
+rmSync(scratch, { recursive: true, force: true });
 console.log(ran + ' code examples run, ' + problems + ' problem' + (problems === 1 ? '' : 's'));
 process.exit(problems ? 1 : 0);
