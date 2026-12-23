@@ -41,7 +41,10 @@ def complete(names, minimum=2, maximum=100000):
 
 
 def numeric(values):
-    result = np.asarray(values, dtype=float)
+    try:
+        result = np.asarray(values, dtype=float)
+    except (TypeError, ValueError) as error:
+        raise ValueError("Choose finite numeric measurements.") from error
     require(np.isfinite(result).all(), "Choose finite numeric measurements.")
     return result
 

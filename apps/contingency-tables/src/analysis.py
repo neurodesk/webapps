@@ -20,4 +20,5 @@ def analyze():
     rows = [[levels[0][i], levels[1][j], counts[i, j], test.expected_freq[i, j], stats["p"]]
             for i, j in np.ndindex(counts.shape)]
     return result(["row_category", "column_category", "observed", "expected", "p_value"], rows, stats, note,
-                  chart([r[2] for r in rows], "Category pairs", "Count", [str(i+1) for i in range(len(rows))], "bar"))
+                  {**chart([r[2] for r in rows], "Category pairs", "Count", [f"{r[0]} / {r[1]}" for r in rows], "bar"),
+                   "integer": True})
