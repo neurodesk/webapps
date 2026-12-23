@@ -295,7 +295,7 @@ function parseCustomOverrides(rawJson) {
 
 const NON_PATIENT_LOOKUP_RE = /^(?:payers?|organizations?|hospitals?|clinics?|care_sites?|care_site|providers?|clinicians?|physicians?|practitioners?|provider|locations?|addresses?|location|cdm_source|metadata|vocabulary|domain|concept|concept_class|concept_relationship|relationship|concept_synonym|concept_ancestor|source_to_concept_map|drug_strength|pack_content|concept_metadata|concept_relationship_metadata|d_items|d_labitems|d_icd_diagnoses|d_icd_procedures|d_hcpcs)$/i;
 
-const PATIENT_KEY_COL_RE = /^(?:patient|patient_?id|pat_?id|subject_?id|person_?id|mrn|patient_num|hadm_id|encounter_?id|visit_?id|stay_?id|member_?id|beneficiary_?id|enrollee_?id)$/i;
+const PATIENT_KEY_COL_RE = /^(?:patient|patient_?id|pat_?id|subject_?id|person_?id|mrn|medical_record_num(?:ber)?|patient_num|hadm_id|admission_?id|encounter_?id|visit_?id|visit_occurrence_id|visit_detail_id|stay_?id|case_?id|member_?id|member_num|beneficiary_?id|enrollee_?id|person_source_value|subject_source_value|patient_source_value|ssn|national_id)$/i;
 
 function isPatientLevelTable(src) {
   const name = String(src.sourceTable ?? '').trim().toLowerCase();
@@ -531,6 +531,9 @@ export function runEtlDesigner(bundle, params = {}) {
         }
       } else if (col.nonNullPct !== null) {
         let pctUnsafe = rowCountSup || Boolean(col.countSuppressed);
+        if (!pctUnsafe && isPatientTbl && col.nonNullCount !== null && isSuppressedCount(col.nonNullCount, minCellCount)) {
+          pctUnsafe = true;
+        }
         if (!pctUnsafe && isPatientTbl && denomRows !== null && denomRows > 0 && minCellCount > 0) {
           const estNonNull = Math.round((col.nonNullPct / 100) * denomRows);
           const estNull = Math.max(0, denomRows - estNonNull);

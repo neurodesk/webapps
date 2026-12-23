@@ -73,7 +73,7 @@
           "type": "file:json",
           "mediaType": "application/json",
           "minimum": 0,
-          "maximum": 1
+          "maximum": 64
         },
         "summary": {
           "type": "file:json",

@@ -5,7 +5,7 @@ import { operationParametersSchema } from '@neurodesk/webapp-components/automati
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from '@neurodesk/genomics-core/report';
 import { bindCanvasHoverInspector, getCanvasHitRegions, watchThemeChange } from '@neurodesk/genomics-core/plots';
 import { drawOmopChart, exportChartPng } from './charts.js';
-import { formatNumber, formatOmopTableCell } from './privacy.js';
+import { formatNumber, formatOmopTableCell, isSuppressedCount } from './privacy.js';
 
 const RESEARCH_DISCLAIMER = 'For research use only; not validated for clinical diagnosis.';
 const byId = id => document.getElementById(id);
@@ -498,6 +498,12 @@ export function mountOmopWorkspace({
           provenanceParameters[key] = '[redacted]';
         }
       }
+      const activeMinCell = Math.max(0, Number(parsed.data?.minCellCount ?? 0));
+      const safeOutputRows = result.provenanceOutputRows !== undefined
+        ? result.provenanceOutputRows
+        : (activeMinCell > 0 && isSuppressedCount(result.count, activeMinCell)
+            ? `<${activeMinCell}`
+            : result.count);
       const provenance = {
         ...buildProvenanceReport({
           app,
@@ -507,7 +513,7 @@ export function mountOmopWorkspace({
           summary: {
             cdmVersion: source.cdmVersion,
             inputTables: source.tableNames.length,
-            outputRows: result.count,
+            outputRows: safeOutputRows,
             ...result.stats,
           },
           note: result.note,
@@ -561,7 +567,7 @@ export function mountOmopWorkspace({
       log.log(`Created ${Object.values(entries).map(e => e.file.name).join(', ')}.`);
       progress.end('Analysis complete');
 
-      const artifacts = Object.entries(entries).map(([role, entry]) => ({ role, file: entry.file }));
+      const artifacts = Object.entries(entries).map(([key, entry]) => ({ role: entry.role ?? key, file: entry.file }));
       return { artifacts, provenance };
     });
   }

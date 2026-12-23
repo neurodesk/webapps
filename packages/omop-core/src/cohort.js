@@ -210,10 +210,14 @@ function parseCirceDefinition(tables, circe) {
   let circeMaxAge = null;
   const circeExcludedAgeRanges = [];
   const parseCirceNum = raw => {
-    if (raw === null || raw === undefined) return null;
-    if (typeof raw === 'string' && raw.trim() === '') return null;
-    const n = Number(raw);
-    return Number.isFinite(n) ? n : null;
+    if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null;
+    if (typeof raw === 'string') {
+      const trimmed = raw.trim();
+      if (!trimmed) return null;
+      const n = Number(trimmed);
+      return Number.isFinite(n) ? n : null;
+    }
+    return null;
   };
   const addCrit = circe.AdditionalCriteria;
   let hasUnsupportedAdditional = false;
@@ -1040,6 +1044,7 @@ export function buildOmopCohort(bundle, params = {}) {
     headers,
     rows: cohortRows.slice(0, 500),
     count: cohortRows.length,
+    provenanceOutputRows: suppressedEntries,
     csv: toCsv(headers, cohortRows, { spreadsheetSafe: true }),
     transferCsv: toCsv(headers, cohortRows, { spreadsheetSafe: false }),
     sql,

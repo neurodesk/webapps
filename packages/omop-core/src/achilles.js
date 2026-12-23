@@ -148,7 +148,39 @@ export function runAchillesExplorer(bundle, params = {}) {
     throw new Error('Load either precomputed achilles_results.csv or an OMOP CDM dataset containing person.csv.');
   }
 
-  const totalPersons = person.rows.length;
+  // Analysis 2 (Gender), 3 (Year of birth), 4 (Race)
+  // Deduplicate valid non-null person_id rows first so prevalence denominators match distinct valid persons.
+  const pIdx = person.index('person_id');
+  const gIdx = person.index('gender_concept_id');
+  const yIdx = person.index('year_of_birth');
+  const rIdx = person.index('race_concept_id');
+  const validPersonIds = new Set();
+  const genderCounts = new Map();
+  const yobCounts = new Map();
+  const raceCounts = new Map();
+  const birthYears = [];
+
+  for (const r of person.rows) {
+    if (pIdx >= 0) {
+      const pidRaw = r[pIdx];
+      if (pidRaw === null || pidRaw === undefined || String(pidRaw).trim() === '') continue;
+      const pid = String(pidRaw);
+      if (validPersonIds.has(pid)) continue;
+      validPersonIds.add(pid);
+    }
+    const g = gIdx >= 0 && r[gIdx] !== null ? String(r[gIdx]) : '0';
+    genderCounts.set(g, (genderCounts.get(g) ?? 0) + 1);
+    const y = yIdx >= 0 && r[yIdx] !== null ? Number(r[yIdx]) : null;
+    if (Number.isFinite(y) && y >= 1850 && y <= 2100) {
+      birthYears.push(y);
+      const yrKey = String(Math.trunc(y));
+      yobCounts.set(yrKey, (yobCounts.get(yrKey) ?? 0) + 1);
+    }
+    const rc = rIdx >= 0 && r[rIdx] !== null ? String(r[rIdx]) : '0';
+    raceCounts.set(rc, (raceCounts.get(rc) ?? 0) + 1);
+  }
+
+  const totalPersons = pIdx >= 0 ? validPersonIds.size : person.rows.length;
   const achillesRows = [];
   const pushRow = (analysisId, stratum1, stratumName, count, denom = totalPersons, forceSuppressed = false) => {
     achillesRows.push({
@@ -163,31 +195,6 @@ export function runAchillesExplorer(bundle, params = {}) {
   };
 
   pushRow(1, '', 'All persons', totalPersons, totalPersons);
-
-  // Analysis 2 (Gender), 3 (Year of birth), 4 (Race)
-  const pIdx = person.index('person_id');
-  const gIdx = person.index('gender_concept_id');
-  const yIdx = person.index('year_of_birth');
-  const rIdx = person.index('race_concept_id');
-  const validPersonIds = new Set();
-  const genderCounts = new Map();
-  const yobCounts = new Map();
-  const raceCounts = new Map();
-  const birthYears = [];
-
-  for (const r of person.rows) {
-    if (pIdx >= 0 && r[pIdx] !== null) validPersonIds.add(String(r[pIdx]));
-    const g = gIdx >= 0 && r[gIdx] !== null ? String(r[gIdx]) : '0';
-    genderCounts.set(g, (genderCounts.get(g) ?? 0) + 1);
-    const y = yIdx >= 0 && r[yIdx] !== null ? Number(r[yIdx]) : null;
-    if (Number.isFinite(y) && y >= 1850 && y <= 2100) {
-      birthYears.push(y);
-      const yrKey = String(Math.trunc(y));
-      yobCounts.set(yrKey, (yobCounts.get(yrKey) ?? 0) + 1);
-    }
-    const rc = rIdx >= 0 && r[rIdx] !== null ? String(r[rIdx]) : '0';
-    raceCounts.set(rc, (raceCounts.get(rc) ?? 0) + 1);
-  }
 
   const genderEntries = [...genderCounts.entries()]
     .sort((a, b) => b[1] - a[1])

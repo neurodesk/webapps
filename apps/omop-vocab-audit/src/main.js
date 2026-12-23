@@ -38,6 +38,7 @@ mountOmopWorkspace({
     upgradedArts.forEach((upgraded, idx) => {
       const key = idx === 0 ? 'upgradedJson' : `upgradedJson_${idx + 1}`;
       out[key] = {
+        role: 'upgradedJson',
         description: upgraded.label ?? 'Upgraded Concept Set (JSON)',
         file: new File([upgraded.content], `${stem}_${upgraded.name}`, { type: 'application/json' }),
         viewable: false,

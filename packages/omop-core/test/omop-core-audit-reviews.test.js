@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { loadOmopFiles } from '../src/loader.js';
 import { runOncologyEpisodes } from '../src/oncology.js';
 import { runLabHarmonizer } from '../src/lab-harmonizer.js';
@@ -18,6 +19,7 @@ import { runCohortDiagnostics } from '../src/diagnostics.js';
 import { runPropensityBalance } from '../src/propensity.js';
 import { drawOmopChart } from '../src/charts.js';
 import { getCanvasHitRegions } from '@neurodesk/genomics-core/plots';
+import { registerAppAutomation } from '@neurodesk/webapp-components/automation';
 import { unzipSync } from 'fflate';
 
 function makeFile(name, text) {
@@ -381,7 +383,7 @@ test('disclosure drops wholly pre-birth periods and merges clipped intervals; co
         ['source_code', 'source_code_description', 'frequency', 'domain_id'],
         [
           ['C1', 'Hemoglobin Blood', 20, 'Measurement'],
-          ['C2', 'Hemoglobin Serum Extra Words', 20, 'Measurement'],
+          ['C2', 'Hemoglobin', 20, 'Measurement'],
           ...Array.from({ length: 10 }, (_, i) => [`U${i}`, `Completely Unrelated Code ${i}`, 20, 'Measurement']),
         ],
       ),
@@ -393,7 +395,8 @@ test('disclosure drops wholly pre-birth periods and merges clipped intervals; co
   };
   const cmRes = mapSourceCodes(cmBundle, { domain: 'Measurement', minScore: 0.7, minCellCount: 5 });
   assert.equal(cmRes.stats.Suggested, '[suppressed]');
-  assert.equal(cmRes.stats.Unmapped, '[suppressed]', 'Unmapped=10 must be absorbed when hidden sum < k + supCount - 1');
+  assert.equal(cmRes.stats['Needs Review'], '[suppressed]');
+  assert.equal(cmRes.stats.Unmapped, '[suppressed]', 'Unmapped=10 must be absorbed when [1, 1, 10] has insufficient residual slack');
 
   // 3. Achilles with empty validPersonIds (null person_id) must reject orphan conditions
   const achNullBundle = {
@@ -476,4 +479,432 @@ test('disclosure drops wholly pre-birth periods and merges clipped intervals; co
     cdmVersion: 'v5.4',
   }, { targetConceptIds: '1118084', comparatorConceptIds: '1124300', method: 'match_1_to_k', matchRatio: 2, minCellCount: 0 });
   assert.equal(propRes.stats.Method, 'Reverse 2:1 Caliper Match (ATC)');
+});
+
+test('round-2 oncology: suppresses total episodes and TTNT when 1L=[30,20,10], 2L=[5], 3L+=[1] would pin later lines', async () => {
+  const eraRows = ['drug_era_id,person_id,drug_concept_id,drug_era_start_date,drug_era_end_date'];
+  let eid = 1;
+  for (let i = 1; i <= 60; i += 1) {
+    const cid = i <= 30 ? 100 : i <= 50 ? 200 : 300;
+    eraRows.push(`${eid++},${i},${cid},2020-01-01,2020-02-01`);
+    if (i <= 5) {
+      eraRows.push(`${eid++},${i},400,2020-08-01,2020-09-01`);
+    }
+    if (i === 1) {
+      eraRows.push(`${eid++},${i},500,2021-03-01,2021-04-01`);
+    }
+  }
+  const bundle = await loadOmopFiles([
+    makeFile('drug_era.csv', eraRows.join('\n')),
+    makeFile('concept.csv', 'concept_id,concept_name\n100,RegA\n200,RegB\n300,RegC\n400,Reg2L\n500,Reg3L\n'),
+  ]);
+  const res = runOncologyEpisodes(bundle, { minCellCount: 5 });
+  assert.equal(res.stats['Patients with Regimens'], '[suppressed]');
+  assert.equal(res.stats['Regimen Episodes (32531)'], '[suppressed]', 'Total episodes must be suppressed when any line is hidden');
+  assert.equal(res.stats['Line Distribution'], '[suppressed]');
+  assert.equal(res.stats['Episode Events Linked'], '[suppressed]');
+  const row1L = res.rows.find(r => r[1] === 'RegA');
+  assert.equal(row1L[4], '—', 'share_pct must be withheld when total episodes are suppressed');
+  assert.equal(row1L[7], '[suppressed]', 'median_ttnt_days must be withheld when later lines are hidden');
+});
+
+test('round-2 lab-harmonizer: blocks non-converting hidden-unit bypass and complement (unconverted / non-missing) leaks', async () => {
+  // 1. Astra repro: Glucose (9 mmol/L + 1 mg/dL) + Creatinine (10 mg/dL + 5 umol/L + 1 unknown) at SI k=5
+  const astraRows = ['measurement_id,person_id,measurement_concept_id,measurement_date,value_as_number,unit_source_value'];
+  let id = 1;
+  for (let i = 1; i <= 9; i += 1) astraRows.push(`${id++},${i},3004501,2022-01-01,5.5,mmol/L`);
+  astraRows.push(`${id++},10,3004501,2022-01-01,100,mg/dL`);
+  for (let i = 1; i <= 10; i += 1) astraRows.push(`${id++},${i},3016723,2022-01-01,1.1,mg/dL`);
+  for (let i = 11; i <= 15; i += 1) astraRows.push(`${id++},${i},3016723,2022-01-01,95,umol/L`);
+  astraRows.push(`${id++},16,3016723,2022-01-01,1.0,unknown_unit`);
+  const conceptCsv = 'concept_id,concept_name\n3004501,Glucose [Mass/volume] in Serum or Plasma\n3016723,Creatinine [Mass/volume] in Serum or Plasma\n';
+  const astraRes = runLabHarmonizer(await loadOmopFiles([makeFile('measurement.csv', astraRows.join('\n')), makeFile('concept.csv', conceptCsv)]), {
+    targetUnitSystem: 'si',
+    minCellCount: 5,
+  });
+  assert.equal(astraRes.stats['UCUM Converted'], '[suppressed]', 'Non-converting hidden Creatinine units do not hide Glucose conversion count');
+
+  // 2. Opus conversion complement repro: Glucose (97 mg/dL + 3 mmol/L) + Creatinine (5 mg/dL + 10 umol/L) at SI k=5
+  const opusConvRows = ['measurement_id,person_id,measurement_concept_id,measurement_date,value_as_number,unit_source_value'];
+  id = 1;
+  for (let i = 1; i <= 97; i += 1) opusConvRows.push(`${id++},${i},3004501,2022-01-01,100,mg/dL`);
+  for (let i = 98; i <= 100; i += 1) opusConvRows.push(`${id++},${i},3004501,2022-01-01,5.5,mmol/L`);
+  for (let i = 1; i <= 5; i += 1) opusConvRows.push(`${id++},${i},3016723,2022-01-01,1.1,mg/dL`);
+  for (let i = 6; i <= 15; i += 1) opusConvRows.push(`${id++},${i},3016723,2022-01-01,95,umol/L`);
+  const opusConvRes = runLabHarmonizer(await loadOmopFiles([makeFile('measurement.csv', opusConvRows.join('\n')), makeFile('concept.csv', conceptCsv)]), {
+    targetUnitSystem: 'si',
+    minCellCount: 5,
+  });
+  assert.equal(opusConvRes.stats['UCUM Converted'], '[suppressed]', 'Complement conversion leak (102 - 5 = 97 -> 3) must be suppressed');
+
+  // 3. Opus missing-unit complement repro: Glucose (97 missing + 3 mg/dL) + Creatinine (5 missing + 10 mg/dL) at k=5
+  const opusMissRows = ['measurement_id,person_id,measurement_concept_id,measurement_date,value_as_number,unit_source_value'];
+  id = 1;
+  for (let i = 1; i <= 97; i += 1) opusMissRows.push(`${id++},${i},3004501,2022-01-01,100,`);
+  for (let i = 98; i <= 100; i += 1) opusMissRows.push(`${id++},${i},3004501,2022-01-01,100,mg/dL`);
+  for (let i = 1; i <= 5; i += 1) opusMissRows.push(`${id++},${i},3016723,2022-01-01,1.1,`);
+  for (let i = 6; i <= 15; i += 1) opusMissRows.push(`${id++},${i},3016723,2022-01-01,1.1,mg/dL`);
+  const opusMissRes = runLabHarmonizer(await loadOmopFiles([makeFile('measurement.csv', opusMissRows.join('\n')), makeFile('concept.csv', conceptCsv)]), {
+    targetUnitSystem: 'si',
+    minCellCount: 5,
+  });
+  assert.equal(opusMissRes.stats['Missing Units (Numeric)'], '[suppressed]', 'Complement missing-unit leak (102 - 5 = 97 -> 3) must be suppressed');
+});
+
+test('round-2 survival: prevents cross-output risk subtraction, small CIF step jumps, competing-death pinning and early-censoring leaks', async () => {
+  const buildSurvBundle = ({ targetN, compN, targetEvents, compEvents, targetDeaths, compDeaths, targetCensors = [] }) => {
+    const pRows = ['person_id,gender_concept_id,year_of_birth'];
+    const oRows = ['observation_period_id,person_id,observation_period_start_date,observation_period_end_date'];
+    const eRows = ['drug_era_id,person_id,drug_concept_id,drug_era_start_date,drug_era_end_date'];
+    const cRows = ['condition_occurrence_id,person_id,condition_concept_id,condition_start_date'];
+    const dRows = ['person_id,death_date'];
+    const addDays = (iso, d) => new Date(Date.parse(`${iso}T00:00:00Z`) + d * 86_400_000).toISOString().slice(0, 10);
+    let cid = 1;
+    let pid = 1;
+    const censMap = new Map(targetCensors);
+    for (let i = 0; i < targetN; i += 1) {
+      const id = pid++;
+      const endDate = censMap.has(i) ? addDays('2020-01-01', censMap.get(i)) : '2023-12-31';
+      pRows.push(`${id},8532,1965`);
+      oRows.push(`${id},${id},2018-01-01,${endDate}`);
+      eRows.push(`${id},${id},1118084,2020-01-01,2020-06-01`);
+    }
+    targetEvents.forEach(([idx, day]) => cRows.push(`${cid++},${idx + 1},192671,${addDays('2020-01-01', day)}`));
+    targetDeaths.forEach(([idx, day]) => dRows.push(`${idx + 1},${addDays('2020-01-01', day)}`));
+    const baseComp = pid;
+    for (let i = 0; i < compN; i += 1) {
+      const id = pid++;
+      pRows.push(`${id},8507,1965`);
+      oRows.push(`${id},${id},2018-01-01,2023-12-31`);
+      eRows.push(`${id},${id},1124300,2020-01-01,2020-06-01`);
+    }
+    compEvents.forEach(([idx, day]) => cRows.push(`${cid++},${baseComp + idx},192671,${addDays('2020-01-01', day)}`));
+    compDeaths.forEach(([idx, day]) => dRows.push(`${baseComp + idx},${addDays('2020-01-01', day)}`));
+    const files = [
+      makeFile('PERSON.csv', pRows.join('\n')),
+      makeFile('OBSERVATION_PERIOD.csv', oRows.join('\n')),
+      makeFile('DRUG_ERA.csv', eRows.join('\n')),
+      makeFile('CONDITION_OCCURRENCE.csv', cRows.join('\n')),
+    ];
+    if (dRows.length > 1) files.push(makeFile('DEATH.csv', dRows.join('\n')));
+    return loadOmopFiles(files);
+  };
+
+  // 1. Cross-output subtraction + early censoring (Astra #3a): 20 subjects, 5 events d10, 1 censor d100, 5 events d120
+  const b1 = await buildSurvBundle({
+    targetN: 20,
+    compN: 20,
+    targetEvents: [[0, 10], [1, 10], [2, 10], [3, 10], [4, 10], [6, 120], [7, 120], [8, 120], [9, 120], [10, 120]],
+    targetCensors: [[5, 100]],
+    compEvents: [[0, 20], [1, 20], [2, 20], [3, 20], [4, 20]],
+    targetDeaths: [],
+    compDeaths: [],
+  });
+  const s1 = runSurvivalAnalysis(b1, { targetConceptIds: '1118084', comparatorConceptIds: '1124300', outcomeConceptIds: '192671', adjustCovariates: false, minCellCount: 5 });
+  assert.ok(s1.plot.series.every(ser => ser.points.every(pt => pt.atRisk === undefined)), 'Plot points must omit atRisk when minCellCount > 0');
+  const d183 = s1.details.table.rows.find(r => r[0] === 183);
+  assert.equal(d183[1], '[suppressed]', 'Landmark at-risk must suppress single early censoring between Day 91 and Day 183');
+
+  // 2. CIF step reconstruction (Astra #3b): 1 event Day 10 + 5 events Day 200 on N=20
+  const b2 = await buildSurvBundle({
+    targetN: 20,
+    compN: 20,
+    targetEvents: [[0, 10], [1, 200], [2, 200], [3, 200], [4, 200], [5, 200]],
+    compEvents: [[0, 100], [1, 100], [2, 100], [3, 100], [4, 100]],
+    targetDeaths: [],
+    compDeaths: [],
+  });
+  const s2 = runSurvivalAnalysis(b2, { targetConceptIds: '1118084', comparatorConceptIds: '1124300', outcomeConceptIds: '192671', adjustCovariates: false, minCellCount: 5 });
+  const tPts2 = s2.plot.series[0].points;
+  assert.ok(!tPts2.some(pt => pt.t === 10), 'Single-event step at Day 10 (CIF=0.05) must not be emitted on step curve');
+  const d91Row2 = s2.details.table.rows.find(r => r[0] === 91);
+  assert.equal(d91Row2[2], '[suppressed]', 'Landmark CIF at Day 91 must be suppressed when only 1 event occurred');
+
+  // 3. Competing-death pinning (Astra #3c): N=20/20, primary events 19/20, deaths 1/0
+  const b3 = await buildSurvBundle({
+    targetN: 20,
+    compN: 20,
+    targetEvents: Array.from({ length: 19 }, (_, i) => [i, 30]),
+    targetDeaths: [[19, 40]],
+    compEvents: Array.from({ length: 20 }, (_, i) => [i, 30]),
+    compDeaths: [],
+  });
+  const s3 = runSurvivalAnalysis(b3, { targetConceptIds: '1118084', comparatorConceptIds: '1124300', outcomeConceptIds: '192671', adjustCovariates: false, minCellCount: 5 });
+  assert.equal(s3.stats['Competing Deaths (T / C)'], '[suppressed]');
+  assert.equal(s3.stats['Events (T / C)'], '[suppressed]', 'Events must be suppressed jointly when N - Events would pin suppressed deaths');
+});
+
+test('round-2 note-deid: redacts non-US labeled names, multi-word/apostrophe/McDonald/all-caps names without eating headings or clinical verbs', () => {
+  // Opus #1 & Astra #4 labeled names outside COMMON_GIVEN_NAMES followed by lowercase prose or newlines
+  const labeledCases = [
+    ['Patient: Priya Sharma was admitted.', 'Patient: [REDACTED_NAME] was admitted.'],
+    ['Patient: Priya Sharma is a 45 year old female.', 'Patient: [REDACTED_NAME] is a 45 year old female.'],
+    ['Attending: Wei Zhang reviewed the films.', 'Attending: [REDACTED_NAME] reviewed the films.'],
+    ['Signed by: Olga Petrova on call', 'Signed by: [REDACTED_NAME] on call'],
+    ['Patient: Priya Sharma\nHospital Course: stable', 'Patient: [REDACTED_NAME]\nHospital Course: stable'],
+    ['Patient: Taylor Brooks presented today.', 'Patient: [REDACTED_NAME] presented today.'],
+    ['Patient: Zane White seen today.', 'Patient: [REDACTED_NAME] seen today.'],
+    ['Patient: Jane Doe\nDiagnosis: Pneumonia', 'Patient: [REDACTED_NAME]\nDiagnosis: Pneumonia'],
+    ['Dr. Jane Smith\nAssessment: stable', '[REDACTED_NAME]\nAssessment: stable'],
+  ];
+  for (const [input, expected] of labeledCases) {
+    assert.equal(scrubClinicalNoteText(input).scrubbed, expected, `Failed on: ${input}`);
+  }
+
+  // Astra #4 & Opus non-blocking name variants + clinical preservation
+  const variantCases = [
+    ['Mary Ann McDonald discharged.', '[REDACTED_NAME] discharged.'],
+    ['Patient Mary Ann O\u2019Neill-Jones seen', 'Patient [REDACTED_NAME] seen'],
+    ['Patient JOHN O\u2019Connor presented today.', 'Patient [REDACTED_NAME] presented today.'],
+    ['Patient Charles Smith syndrome suspected.', 'Patient [REDACTED_NAME] syndrome suspected.'],
+    ['Patient Frank Miller sign and symptoms', 'Patient [REDACTED_NAME] sign and symptoms'],
+    ['Rose Smith position changed', '[REDACTED_NAME] position changed'],
+    ['Mary A Smith seen.', '[REDACTED_NAME] seen.'],
+    ['John Smith Denies chest pain', '[REDACTED_NAME] Denies chest pain'],
+    ['John Smith Chest X-ray', '[REDACTED_NAME] Chest X-ray'],
+    // Eponyms still preserved
+    ['Austin Flint murmur and Charles Bonnet syndrome noted.', 'Austin Flint murmur and Charles Bonnet syndrome noted.'],
+    ['Rose Bengal stain and Jack Knife position.', 'Rose Bengal stain and Jack Knife position.'],
+  ];
+  for (const [input, expected] of variantCases) {
+    assert.equal(scrubClinicalNoteText(input).scrubbed, expected, `Failed on: ${input}`);
+  }
+});
+
+test('round-2 fhir-bridge: blocks 1-to-many emitted-row subtraction and unmapped worklist coverage recovery', async () => {
+  const conceptCsv = [
+    'concept_id,concept_name,domain_id,vocabulary_id,standard_concept,concept_code,invalid_reason',
+    '1,ICD source,Condition,ICD10CM,,E11.65,',
+    '2,Target A,Condition,SNOMED,S,111,',
+    '3,Target B,Condition,SNOMED,S,222,',
+  ].join('\n');
+  const relCsv = [
+    'concept_id_1,concept_id_2,relationship_id,invalid_reason',
+    '1,2,Maps to,',
+    '1,3,Maps to,',
+  ].join('\n');
+
+  // Opus #2: 100 Conditions (3 mapping 1-to-2 -> 103 emitted rows), 100 Patients, 100 Encounters at k=5
+  const opusFhir = {
+    resourceType: 'Bundle',
+    type: 'collection',
+    entry: [
+      ...Array.from({ length: 100 }, (_, i) => ({ resource: { resourceType: 'Patient', id: `p${i}`, gender: 'female', birthDate: '1980' } })),
+      ...Array.from({ length: 100 }, (_, i) => ({ resource: { resourceType: 'Encounter', id: `e${i}`, subject: { reference: `Patient/p${i}` }, period: { start: '2022-01-01' } } })),
+      ...Array.from({ length: 100 }, (_, i) => ({
+        resource: {
+          resourceType: 'Condition',
+          id: `c${i}`,
+          subject: { reference: `Patient/p${i}` },
+          code: { coding: [{ system: 'http://hl7.org/fhir/sid/icd-10-cm', code: i < 3 ? 'E11.65' : `UNMAP_${i % 2}` }] },
+          onsetDateTime: '2022-01-01',
+        },
+      })),
+    ],
+  };
+  const b1 = await loadOmopFiles([
+    makeFile('fhir.json', JSON.stringify(opusFhir)),
+    makeFile('concept.csv', conceptCsv),
+    makeFile('concept_relationship.csv', relCsv),
+  ]);
+  const r1 = runFhirToOmopBridge(b1, { minCellCount: 5 });
+  const condRow1 = r1.rows.find(r => r[0] === 'Condition');
+  assert.equal(condRow1[2], '[suppressed]', '1-to-many expansion with small delta must suppress Condition input count');
+  assert.equal(condRow1[3], '[suppressed]', '1-to-many expansion with small delta must suppress Condition emitted count');
+  assert.equal(r1.stats['OMOP Rows Emitted'], '[suppressed]', 'Total OMOP Rows Emitted must be suppressed to block 303-300=3');
+
+  // Astra #5: 10 Conditions (1 mapped 1-to-2, 9 unmapped) -> unmapped worklist must NOT publish frequency 9
+  const astraFhir = {
+    resourceType: 'Bundle',
+    type: 'collection',
+    entry: Array.from({ length: 10 }, (_, i) => ({
+      resource: {
+        resourceType: 'Condition',
+        id: `c${i}`,
+        subject: { reference: `Patient/p${i}` },
+        code: { coding: [{ system: 'http://hl7.org/fhir/sid/icd-10-cm', code: i === 0 ? 'E11.65' : 'Z99.9' }] },
+        onsetDateTime: '2022-01-01',
+      },
+    })),
+  };
+  const b2 = await loadOmopFiles([
+    makeFile('fhir.json', JSON.stringify(astraFhir)),
+    makeFile('concept.csv', conceptCsv),
+    makeFile('concept_relationship.csv', relCsv),
+  ]);
+  const r2 = runFhirToOmopBridge(b2, { minCellCount: 5 });
+  assert.ok(!r2.unmappedCsv.includes(',9'), `Unmapped worklist must suppress frequency 9 when Condition mapping coverage is suppressed: ${r2.unmappedCsv}`);
+});
+
+test('round-2 vocab-audit: parses nested ConceptSets string expressions and passes multi-file automation contract', async () => {
+  const conceptCsv = [
+    'concept_id,concept_name,domain_id,vocabulary_id,standard_concept,concept_code,invalid_reason',
+    '1,Old A,Condition,SNOMED,,C1,D',
+    '2,Old B,Condition,SNOMED,,C2,D',
+    '3,New A,Condition,SNOMED,S,C3,',
+    '4,New B,Condition,SNOMED,S,C4,',
+  ].join('\n');
+  const relCsv = [
+    'concept_id_1,concept_id_2,relationship_id,invalid_reason',
+    '1,3,Maps to,',
+    '2,4,Maps to,',
+  ].join('\n');
+  const nestedCohort = {
+    ConceptSets: [
+      { id: 0, name: 'Nested String Set', expression: JSON.stringify({ items: [{ concept: { CONCEPT_ID: 1, CONCEPT_NAME: 'Old A' } }] }) },
+    ],
+  };
+  const secondSet = { items: [{ concept: { conceptId: 2, conceptName: 'Old B' } }] };
+  const bundle = await loadOmopFiles([
+    makeFile('concept.csv', conceptCsv),
+    makeFile('concept_relationship.csv', relCsv),
+    makeFile('cohort_nested.json', JSON.stringify(nestedCohort)),
+    makeFile('set_two.json', JSON.stringify(secondSet)),
+  ]);
+  const res = runVocabAudit(bundle, { minCellCount: 0 });
+  assert.equal(res.stats['Concept Set Items'], 2, 'Must audit items inside nested stringified ConceptSets[i].expression');
+  assert.equal(res.stats['Upgraded in JSON'], 2);
+  const upgradedArts = res.artifacts.filter(a => a.name.startsWith('upgraded_') && a.name.endsWith('.json'));
+  assert.equal(upgradedArts.length, 2);
+  const upNested = JSON.parse(upgradedArts[0].content);
+  assert.equal(typeof upNested.ConceptSets[0].expression, 'string', 'Nested string expression must stay serialized as string');
+  assert.equal(JSON.parse(upNested.ConceptSets[0].expression).items[0].concept.CONCEPT_ID, 3);
+
+  // Verify the real omop-vocab-audit automation.json contract accepts 2+ upgradedJson artifacts under role "upgradedJson"
+  const contract = JSON.parse(fs.readFileSync(new URL('../../../apps/omop-vocab-audit/automation.json', import.meta.url), 'utf8'));
+  const mockDoc = {
+    baseURI: 'http://localhost/',
+    createElement: () => ({ dataset: {} }),
+    getElementById: () => null,
+    body: { append() {} },
+  };
+  const mockTarget = {};
+  let resolveRunDone;
+  const runDone = new Promise(resolve => { resolveRunDone = resolve; });
+  const api = registerAppAutomation({
+    contract: { ...contract, appVersion: '0.1.20261223' },
+    app: 'omop-vocab-audit',
+    document: mockDoc,
+    target: mockTarget,
+    operations: {
+      analyze: async () => {
+        const entries = {
+          table: { file: new File([res.csv], 'out.csv', { type: 'text/csv' }) },
+          summary: { file: new File(['{}'], 'summary.json', { type: 'application/json' }) },
+        };
+        upgradedArts.forEach((a, idx) => {
+          const key = idx === 0 ? 'upgradedJson' : `upgradedJson_${idx + 1}`;
+          entries[key] = { role: 'upgradedJson', file: new File([a.content], `run_${a.name}`, { type: 'application/json' }) };
+        });
+        const mappedArtifacts = Object.entries(entries).map(([key, entry]) => ({ role: entry.role ?? key, file: entry.file }));
+        setTimeout(resolveRunDone, 25);
+        return { artifacts: mappedArtifacts, provenance: { app: 'omop-vocab-audit' } };
+      },
+    },
+  });
+  await mockTarget.neurodeskAutomation.adopt('dataset', [new File([conceptCsv], 'concept.csv', { type: 'text/csv' })]);
+  const started = await api.dispatch('start', { operation: 'analyze', parameters: {} });
+  await runDone;
+  let snap = await api.dispatch('snapshot', { runId: started.runId });
+  for (let i = 0; i < 20 && snap.state === 'running'; i += 1) {
+    await new Promise(r => setTimeout(r, 10));
+    snap = await api.dispatch('snapshot', { runId: started.runId });
+  }
+  assert.equal(snap.state, 'succeeded', `Automation contract must succeed with 2 upgradedJson files: ${JSON.stringify(snap.error)}`);
+  assert.ok(snap.report?.artifacts?.['upgradedJson-1'] && snap.report?.artifacts?.['upgradedJson-2']);
+});
+
+test('round-2 etl-designer, diagnostics, cohort, achilles, code-mapper provenance/summary protections', async () => {
+  // 1. ETL Designer: patient-keyed location tables (visit_occurrence_id, medical_record_number, person_source_value)
+  for (const keyCol of ['visit_occurrence_id', 'medical_record_number', 'person_source_value']) {
+    const locBundle = await loadOmopFiles([makeFile('location.csv', `${keyCol},city\n1,Boston\n2,\n`)]);
+    const locRes = runEtlDesigner(locBundle, { minCellCount: 5 });
+    assert.equal(locRes.stats['Total Source Rows'], '[suppressed]', `location keyed by ${keyCol} must be suppressed`);
+    const cityRow = locRes.rows.find(r => r[1] === 'city');
+    assert.equal(cityRow[3], '[suppressed]', `city completeness in ${keyCol}-keyed location must be suppressed`);
+  }
+  // ETL Designer: imported profile with small non_null_scanned=1 and NO denominator must suppress non_null_pct
+  const noDenomCsv = [
+    'table_name,column_name,inferred_type,non_null_scanned,non_null_pct',
+    'person,death_date,date,1,10.0',
+  ].join('\n');
+  const noDenomRes = runEtlDesigner(await loadOmopFiles([makeFile('scan.csv', noDenomCsv)]), { minCellCount: 5 });
+  assert.equal(noDenomRes.rows[0][3], '[suppressed]', 'Known small numerator without denominator must still be suppressed');
+
+  // 2. Diagnostics: complementary suppression on annual strata (Overall=100, 2020=99, 2021=1) and null cohort_count
+  const diagCsv = [
+    'cohort_id,age_group,gender,calendar_year,cohort_count,person_years,incidence_rate',
+    '1,All,All,,100,1000,100.0',
+    '1,All,All,2020,99,990,100.0',
+    '1,All,All,2021,1,10,100.0',
+    '2,All,All,,,500,20.0',
+  ].join('\n');
+  const diagRes = runCohortDiagnostics(await loadOmopFiles([makeFile('incidence_rate.csv', diagCsv)]), { minCellCount: 5 });
+  const row2020 = diagRes.rows.find(r => r[2].includes('(2020)'));
+  const row2021 = diagRes.rows.find(r => r[2].includes('(2021)'));
+  const rowNull = diagRes.rows.find(r => String(r[1]) === '2');
+  assert.equal(row2020[3], '[suppressed]', '2020=99 must be complementarily suppressed alongside 2021=1');
+  assert.equal(row2021[3], '[suppressed]');
+  assert.equal(rowNull[3], '—', 'Missing cohort_count must not coerce to 0');
+  assert.equal(rowNull[4], '—', 'Missing cohort_count must withhold person_years');
+  assert.equal(rowNull[5], '—', 'Missing cohort_count must withhold incidence_rate');
+
+  // 3. Cohort Builder: reject boolean false and [] in Circe age bounds + expose suppressed provenanceOutputRows
+  const badCirce = {
+    ConceptSets: [{ id: 0, name: 'Drug', expression: { items: [{ concept: { CONCEPT_ID: 1125315 } }] } }],
+    PrimaryCriteria: { CriteriaList: [{ DrugExposure: { CodesetId: 0 } }] },
+    AdditionalCriteria: {
+      Type: 'ALL',
+      DemographicCriteriaList: [
+        { Age: { Op: '!bt', Value: false, Extent: 20 } },
+        { Age: { Op: '!bt', Value: [], Extent: 20 } },
+      ],
+    },
+  };
+  const circeBadBundle = await loadOmopFiles([
+    makeFile('PERSON.csv', 'person_id,gender_concept_id,year_of_birth\n1,8532,1980\n'),
+    makeFile('DRUG_EXPOSURE.csv', 'drug_exposure_id,person_id,drug_concept_id,drug_exposure_start_date\n1,1,1125315,2020-01-01\n'),
+    makeFile('bad_cohort.json', JSON.stringify(badCirce)),
+  ]);
+  const cohortBadRes = buildOmopCohort(circeBadBundle, { minCellCount: 5 });
+  assert.ok(cohortBadRes.details.warnings.some(w => w.includes('AdditionalCriteria')), 'Boolean false / [] in Circe Age.Value must trigger unsupported warning');
+  assert.ok(!cohortBadRes.sql.includes('NOT BETWEEN 0 AND 20'), 'Boolean false / [] must not coerce to 0 in generated SQL');
+  assert.equal(cohortBadRes.provenanceOutputRows, '<5', 'Small cohort must provide suppressed provenanceOutputRows');
+
+  // 4. Achilles: deduplicate valid non-null person_ids in prevalence denominator
+  const achDupBundle = {
+    tableNames: ['person', 'condition_occurrence'],
+    tables: {
+      person: makeTable(['person_id', 'gender_concept_id', 'year_of_birth'], [['1', 8532, 1970], ['1', 8532, 1970], [null, 8507, 1980]]),
+      condition_occurrence: makeTable(['condition_occurrence_id', 'person_id', 'condition_concept_id'], [[1, '1', '80180']]),
+    },
+    cdmVersion: 'v5.4',
+  };
+  const achDupRes = runAchillesExplorer(achDupBundle, { minCellCount: 0 });
+  const cond400 = achDupRes.rows.find(r => r[0] === 400);
+  assert.equal(achDupRes.stats.Persons, '1', 'Duplicate and null person_ids must not inflate totalPersons');
+  assert.equal(cond400[5], '100.0%', 'Condition prevalence denominator must match distinct valid persons (100.0%, not 33.3%)');
+
+  // 5. Code Mapper: narrative and provenanceOutputRows must match suppressed Source Codes on [1, 0, 4]
+  const cm5Bundle = {
+    tableNames: ['local_codes', 'concept'],
+    tables: {
+      local_codes: makeTable(
+        ['source_code', 'source_code_description', 'frequency', 'domain_id'],
+        [
+          ['C1', 'Hemoglobin Blood', 20, 'Measurement'],
+          ...Array.from({ length: 4 }, (_, i) => [`U${i}`, `Completely Unrelated Code ${i}`, 20, 'Measurement']),
+        ],
+      ),
+      concept: makeTable(
+        ['concept_id', 'concept_name', 'domain_id', 'vocabulary_id', 'standard_concept', 'concept_code', 'invalid_reason'],
+        [[3000963, 'Hemoglobin Blood', 'Measurement', 'LOINC', 'S', '718-7', '']],
+      ),
+    },
+  };
+  const cm5Res = mapSourceCodes(cm5Bundle, { domain: 'Measurement', minScore: 0.7, minCellCount: 5 });
+  assert.equal(cm5Res.stats['Source Codes'], '[suppressed]');
+  assert.equal(cm5Res.provenanceOutputRows, '[suppressed]', 'Provenance outputRows must not leak 5 when Source Codes is suppressed');
+  assert.ok(!cm5Res.note.includes('Matched 5 source codes'), `Narrative must not leak 5 source codes: ${cm5Res.note}`);
+  assert.ok(cm5Res.note.includes('Matched [suppressed] source codes'));
 });

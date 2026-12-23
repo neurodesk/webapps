@@ -861,9 +861,23 @@ export function runFhirToOmopBridge(bundle, params = {}) {
 
   const omopZipBytes = zipSync(omopFiles, { level: 6 });
 
-  // Build aggregate coverage audit table with coupled complementary small-cell suppression
+  // Build aggregate coverage audit table with coupled complementary small-cell suppression.
+  // Also guard 1-to-many mapping expansion: whenever outputRows > inputCount and either the extra-row
+  // delta is small (< minCellCount) or the row's mapped/unmapped count is suppressed, suppress the row's
+  // input/output counts (and totals) so `omop_rows_emitted - fhir_resources` never leaks a suppressed mapped count.
   const statList = [...resourceStats.values()].sort((a, b) => b.inputCount - a.inputCount);
-  let inPart = suppressPartition(statList.map(s => s.inputCount), minCellCount);
+  const rowMapSup = statList.map(st => (
+    isSuppressedCount(st.mappedStandard, minCellCount)
+    || isSuppressedCount(st.inputCount - st.mappedStandard, minCellCount)
+  ));
+  const forcedRowIdx = new Set();
+  statList.forEach((st, idx) => {
+    const extraEmitted = Math.max(0, st.outputRows - st.inputCount);
+    if (extraEmitted > 0 && (isSuppressedCount(extraEmitted, minCellCount) || rowMapSup[idx])) {
+      forcedRowIdx.add(idx);
+    }
+  });
+  let inPart = suppressPartition(statList.map(s => s.inputCount), minCellCount, forcedRowIdx);
   let outPart = suppressPartition(statList.map(s => s.outputRows), minCellCount, inPart.supIdx);
   if (outPart.supIdx.size > inPart.supIdx.size) {
     inPart = suppressPartition(statList.map(s => s.inputCount), minCellCount, outPart.supIdx);
@@ -874,7 +888,7 @@ export function runFhirToOmopBridge(bundle, params = {}) {
   const headers = ['fhir_resource_type', 'omop_cdm_table', 'fhir_resources', 'omop_rows_emitted', 'standard_mapped_pct'];
   const rows = statList.map((st, idx) => {
     const sup = supIdx.has(idx);
-    const mapSup = sup || isSuppressedCount(st.mappedStandard, minCellCount) || isSuppressedCount(st.inputCount - st.mappedStandard, minCellCount);
+    const mapSup = sup || rowMapSup[idx];
     const pct = st.inputCount > 0 ? `${((st.mappedStandard / st.inputCount) * 100).toFixed(1)}%` : '0.0%';
     return [
       st.rType,
@@ -885,11 +899,11 @@ export function runFhirToOmopBridge(bundle, params = {}) {
     ];
   });
 
-  // Suppress unmapped worklist entries for any domain whose resource row is hidden, preventing
-  // lower-bound subtraction from FHIR Resources (e.g. 7 unmapped Procedures + 1 skipped Immunization).
+  // Suppress unmapped worklist entries for any domain whose resource row OR mapping coverage is suppressed,
+  // preventing `fhir_resources - unmapped_frequency` from recovering a suppressed mapped count!
   const suppressedDomains = new Set();
   statList.forEach((st, idx) => {
-    if (!supIdx.has(idx)) return;
+    if (!supIdx.has(idx) && !rowMapSup[idx]) return;
     if (st.rType === 'Condition') suppressedDomains.add('Condition');
     else if (st.rType === 'MedicationRequest' || st.rType === 'MedicationStatement') suppressedDomains.add('Drug');
     else if (st.rType === 'Procedure') suppressedDomains.add('Procedure');

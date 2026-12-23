@@ -82,6 +82,13 @@ export function byarPoissonRateCi(events, personYears) {
   };
 }
 
+function parseImportedNumber(raw) {
+  if (raw === null || raw === undefined) return NaN;
+  if (typeof raw === 'string' && raw.trim() === '') return NaN;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : NaN;
+}
+
 function formatImportedCount(raw, minCellCount) {
   if (!Number.isFinite(raw)) return '—';
   if (raw < 0) {
@@ -95,6 +102,53 @@ function isImportedSuppressed(raw, minCellCount) {
   if (!Number.isFinite(raw)) return true;
   if (raw < 0) return true;
   return isSuppressedCount(raw, minCellCount);
+}
+
+function applyImportedComplementarySuppression(entries, parentIndices, childIndices, supSet, minCellCount) {
+  if (minCellCount <= 0 || parentIndices.length === 0 || childIndices.length === 0) return;
+  const hidden = new Set(childIndices.filter(i => supSet.has(i)));
+  if (hidden.size === 0) return;
+
+  let knownPosSum = 0;
+  let knownPosCount = 0;
+  let unknownCount = 0;
+  for (const i of hidden) {
+    const c = entries[i].nCases;
+    if (Number.isFinite(c) && c > 0) {
+      knownPosSum += c;
+      knownPosCount += 1;
+    } else if (!Number.isFinite(c) || c < 0) {
+      unknownCount += 1;
+    }
+  }
+  const hiddenTotal = () => knownPosCount + unknownCount;
+  const needsMore = () => (
+    hiddenTotal() === 1
+    || (unknownCount === 0 && knownPosCount > 0 && (knownPosSum < minCellCount + knownPosCount - 1 || isSuppressedCount(knownPosSum, minCellCount)))
+    || (unknownCount > 0 && (hiddenTotal() < 2 || knownPosSum + unknownCount < minCellCount + hiddenTotal() - 1))
+  );
+  while (needsMore()) {
+    let minVal = Infinity;
+    let minIdx = -1;
+    for (const i of childIndices) {
+      if (hidden.has(i)) continue;
+      const c = entries[i].nCases;
+      if (Number.isFinite(c) && c > 0 && c < minVal) {
+        minVal = c;
+        minIdx = i;
+      }
+    }
+    if (minIdx < 0) break;
+    hidden.add(minIdx);
+    supSet.add(minIdx);
+    knownPosSum += minVal;
+    knownPosCount += 1;
+  }
+  // If complementary slack across children is still insufficient (e.g., single child row or sum < k + hidden - 1),
+  // suppress the additive parent total row(s) as well so `parent - visibleChildren` cannot pin a hidden count.
+  if (needsMore()) {
+    for (const pIdx of parentIndices) supSet.add(pIdx);
+  }
 }
 
 function summarizeImportedDiagnostics(tables, minCellCount) {
@@ -113,8 +167,8 @@ function summarizeImportedDiagnostics(tables, minCellCount) {
     const cSub = cntAcc.index('cohort_subjects');
     const cEnt = cntAcc.index('cohort_entries');
     for (const r of cntAcc.rows) {
-      const subs = cSub >= 0 ? Number(r[cSub]) : 0;
-      const ents = cEnt >= 0 ? Number(r[cEnt]) : subs;
+      const subs = cSub >= 0 ? parseImportedNumber(r[cSub]) : NaN;
+      const ents = cEnt >= 0 ? parseImportedNumber(r[cEnt]) : subs;
       const cidVal = cId >= 0 ? (r[cId] ?? '—') : '—';
       const cnameVal = cName >= 0 && r[cName] ? String(r[cName]).trim() : '';
       rows.push([
@@ -140,28 +194,110 @@ function summarizeImportedDiagnostics(tables, minCellCount) {
     const ir = irAcc.index('incidence_rate');
     const distinctIrCohorts = new Set(irAcc.rows.map(r => (cId >= 0 ? String(r[cId] ?? '') : '')));
     const multiCohortIr = distinctIrCohorts.size > 1;
-    for (const r of irAcc.rows) {
-      const nCases = cases >= 0 ? Number(r[cases]) : 0;
-      const nPy = py >= 0 ? Number(r[py]) : 0;
-      const nIr = ir >= 0 && r[ir] !== null && r[ir] !== '' ? Number(r[ir]) : NaN;
-      const rateSuppressed = isImportedSuppressed(nCases, minCellCount);
+
+    const isAllValue = v => {
+      const s = String(v ?? '').trim().toLowerCase();
+      return s === '' || s === 'all' || s === 'all ages' || s === 'all sex' || s === 'all gender' || s === '—';
+    };
+
+    const parsedIr = irAcc.rows.map(r => {
+      const nCases = cases >= 0 ? parseImportedNumber(r[cases]) : NaN;
+      const nPy = py >= 0 ? parseImportedNumber(r[py]) : NaN;
+      const nIr = ir >= 0 ? parseImportedNumber(r[ir]) : NaN;
       const cidVal = cId >= 0 ? (r[cId] ?? '—') : '—';
-      const yrVal = calYr >= 0 && r[calYr] !== null ? String(r[calYr]).trim() : '';
-      const hasYear = yrVal !== '' && yrVal.toLowerCase() !== 'all' && yrVal !== '—';
-      const baseStratum = `${age >= 0 ? (r[age] ?? 'All ages') : 'All ages'} · ${gen >= 0 ? (r[gen] ?? 'All sex') : 'All sex'}`;
-      const stratum = hasYear ? `${baseStratum} (${yrVal})` : baseStratum;
-      rows.push([
-        'incidence_rate',
+      const ageRaw = age >= 0 && r[age] !== null ? String(r[age]).trim() : '';
+      const genRaw = gen >= 0 && r[gen] !== null ? String(r[gen]).trim() : '';
+      const yrRaw = calYr >= 0 && r[calYr] !== null ? String(r[calYr]).trim() : '';
+      const hasAge = !isAllValue(ageRaw);
+      const hasGen = !isAllValue(genRaw);
+      const hasYear = !isAllValue(yrRaw);
+      const ageLabel = hasAge ? ageRaw : 'All ages';
+      const genLabel = hasGen ? genRaw : 'All sex';
+      const baseStratum = `${ageLabel} · ${genLabel}`;
+      const stratum = hasYear ? `${baseStratum} (${yrRaw})` : baseStratum;
+      return {
+        r,
+        nCases,
+        nPy,
+        nIr,
         cidVal,
+        ageKey: hasAge ? ageRaw.toLowerCase() : '__all__',
+        genKey: hasGen ? genRaw.toLowerCase() : '__all__',
+        yrKey: hasYear ? yrRaw.toLowerCase() : '__all__',
+        hasAge,
+        hasGen,
+        hasYear,
         stratum,
-        formatImportedCount(nCases, minCellCount),
-        rateSuppressed ? '—' : (Number.isFinite(nPy) ? nPy.toFixed(1) : '—'),
-        rateSuppressed ? '—' : (ir >= 0 ? (r[ir] ?? '—') : '—'),
-      ]);
-      if (!rateSuppressed && Number.isFinite(nIr) && nIr > 0) {
-        irPlotItems.push({ label: multiCohortIr ? `C${cidVal}: ${stratum}` : stratum, value: nIr, hasYear });
+      };
+    });
+
+    const irSupSet = new Set();
+    parsedIr.forEach((item, idx) => {
+      if (isImportedSuppressed(item.nCases, minCellCount)) irSupSet.add(idx);
+    });
+
+    // Apply complementary suppression across all additive margins (calendar year, age group, gender, and joint age×sex)
+    // whenever a corresponding parent total row is present, so `parent - visibleChildren` cannot pin a hidden count.
+    if (minCellCount > 0 && irSupSet.size > 0) {
+      for (let pass = 0; pass < 3; pass += 1) {
+        const before = irSupSet.size;
+        const byYearParent = new Map();
+        const byAgeParent = new Map();
+        const byGenParent = new Map();
+        const byAgeGenParent = new Map();
+        parsedIr.forEach((it, idx) => {
+          const yk = `${it.cidVal}\t${it.ageKey}\t${it.genKey}`;
+          if (!byYearParent.has(yk)) byYearParent.set(yk, { parents: [], children: [] });
+          (it.hasYear ? byYearParent.get(yk).children : byYearParent.get(yk).parents).push(idx);
+
+          const ak = `${it.cidVal}\t${it.genKey}\t${it.yrKey}`;
+          if (!byAgeParent.has(ak)) byAgeParent.set(ak, { parents: [], children: [] });
+          (it.hasAge ? byAgeParent.get(ak).children : byAgeParent.get(ak).parents).push(idx);
+
+          const gk = `${it.cidVal}\t${it.ageKey}\t${it.yrKey}`;
+          if (!byGenParent.has(gk)) byGenParent.set(gk, { parents: [], children: [] });
+          (it.hasGen ? byGenParent.get(gk).children : byGenParent.get(gk).parents).push(idx);
+
+          const agk = `${it.cidVal}\t${it.yrKey}`;
+          if (!byAgeGenParent.has(agk)) byAgeGenParent.set(agk, { parents: [], children: [] });
+          if (!it.hasAge && !it.hasGen) byAgeGenParent.get(agk).parents.push(idx);
+          else if (it.hasAge && it.hasGen) byAgeGenParent.get(agk).children.push(idx);
+        });
+        for (const grp of byYearParent.values()) {
+          applyImportedComplementarySuppression(parsedIr, grp.parents, grp.children, irSupSet, minCellCount);
+        }
+        for (const grp of byAgeParent.values()) {
+          applyImportedComplementarySuppression(parsedIr, grp.parents, grp.children, irSupSet, minCellCount);
+        }
+        for (const grp of byGenParent.values()) {
+          applyImportedComplementarySuppression(parsedIr, grp.parents, grp.children, irSupSet, minCellCount);
+        }
+        for (const grp of byAgeGenParent.values()) {
+          applyImportedComplementarySuppression(parsedIr, grp.parents, grp.children, irSupSet, minCellCount);
+        }
+        if (irSupSet.size === before) break;
       }
     }
+
+    parsedIr.forEach((it, idx) => {
+      const missingCount = !Number.isFinite(it.nCases);
+      const compSup = irSupSet.has(idx);
+      const rateSuppressed = missingCount || compSup;
+      const countCell = missingCount
+        ? '—'
+        : (compSup ? '[suppressed]' : formatImportedCount(it.nCases, minCellCount));
+      rows.push([
+        'incidence_rate',
+        it.cidVal,
+        it.stratum,
+        countCell,
+        rateSuppressed ? '—' : (Number.isFinite(it.nPy) ? it.nPy.toFixed(1) : '—'),
+        rateSuppressed ? '—' : (Number.isFinite(it.nIr) ? it.r[ir] : '—'),
+      ]);
+      if (!rateSuppressed && Number.isFinite(it.nIr) && it.nIr > 0) {
+        irPlotItems.push({ label: multiCohortIr ? `C${it.cidVal}: ${it.stratum}` : it.stratum, value: it.nIr, hasYear: it.hasYear });
+      }
+    });
   }
   if (ovlAcc) {
     const tId = ovlAcc.index('target_cohort_id');
@@ -169,8 +305,8 @@ function summarizeImportedDiagnostics(tables, minCellCount) {
     const both = ovlAcc.index('either_subjects');
     const same = ovlAcc.index('both_subjects');
     for (const r of ovlAcc.rows) {
-      const b = same >= 0 ? Number(r[same]) : 0;
-      const e = both >= 0 ? Number(r[both]) : 0;
+      const b = same >= 0 ? parseImportedNumber(r[same]) : NaN;
+      const e = both >= 0 ? parseImportedNumber(r[both]) : NaN;
       const pctSuppressed = isImportedSuppressed(b, minCellCount) || isImportedSuppressed(e, minCellCount);
       const pairLabel = `${tId >= 0 ? r[tId] : '?'} vs ${cId >= 0 ? r[cId] : '?'}`;
       rows.push([

@@ -250,26 +250,33 @@ function recommendedAction(issueType, expectedDomain, replacements) {
   return 'REMAP_IN_PLACE';
 }
 
+function parseMaybeJsonObj(raw) {
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (trimmed.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          return { obj: parsed, wasString: true };
+        }
+      } catch {
+        return { obj: null, wasString: false };
+      }
+    }
+    return { obj: null, wasString: false };
+  }
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    return { obj: raw, wasString: false };
+  }
+  return { obj: null, wasString: false };
+}
+
 function classifyConceptSetJson(fileName, obj) {
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
   if (Array.isArray(obj.items)) {
     return { fileName, kind: 'concept_set', root: obj, expressionWasString: false, sets: [{ name: obj.name ?? fileName, expression: obj }] };
   }
-  let expr = obj.expression;
-  let expressionWasString = false;
-  if (typeof expr === 'string') {
-    const trimmed = expr.trim();
-    if (trimmed.startsWith('{')) {
-      try {
-        expr = JSON.parse(trimmed);
-        expressionWasString = true;
-      } catch {
-        expr = null;
-      }
-    } else {
-      expr = null;
-    }
-  }
+  const { obj: expr, wasString: expressionWasString } = parseMaybeJsonObj(obj.expression);
   if (Array.isArray(expr?.items)) {
     return { fileName, kind: 'concept_set_wrapped', root: obj, expressionWasString, sets: [{ name: obj.name ?? fileName, expression: expr }] };
   }
@@ -279,7 +286,10 @@ function classifyConceptSetJson(fileName, obj) {
       kind: 'circe_cohort',
       root: obj,
       expressionWasString: false,
-      sets: obj.ConceptSets.map(cs => ({ name: cs.name ?? `ConceptSet ${cs.id ?? ''}`, expression: cs.expression ?? { items: [] } })),
+      sets: obj.ConceptSets.map(cs => {
+        const parsed = parseMaybeJsonObj(cs?.expression);
+        return { name: cs?.name ?? `ConceptSet ${cs?.id ?? ''}`, expression: parsed.obj ?? { items: [] } };
+      }),
     };
   }
   if (Array.isArray(expr?.ConceptSets)) {
@@ -288,7 +298,10 @@ function classifyConceptSetJson(fileName, obj) {
       kind: 'circe_cohort_wrapped',
       root: obj,
       expressionWasString,
-      sets: expr.ConceptSets.map(cs => ({ name: cs.name ?? `ConceptSet ${cs.id ?? ''}`, expression: cs.expression ?? { items: [] } })),
+      sets: expr.ConceptSets.map(cs => {
+        const parsed = parseMaybeJsonObj(cs?.expression);
+        return { name: cs?.name ?? `ConceptSet ${cs?.id ?? ''}`, expression: parsed.obj ?? { items: [] } };
+      }),
     };
   }
   return null;
@@ -338,10 +351,19 @@ function auditConceptSets(csEntries, vocabIdx) {
       clone.expression = parsedCloneExpr;
     }
     let fileUpgradedCount = 0;
+    const nestedStringExprHolders = [];
+    const extractCloneConceptSets = list => (list ?? []).map(cs => {
+      const parsed = parseMaybeJsonObj(cs?.expression);
+      if (parsed.wasString && parsed.obj && cs && typeof cs === 'object') {
+        cs.expression = parsed.obj;
+        nestedStringExprHolders.push({ holder: cs, exprObj: parsed.obj });
+      }
+      return { name: cs?.name ?? `ConceptSet ${cs?.id ?? ''}`, expression: parsed.obj ?? { items: [] } };
+    });
     const cloneSets = entry.kind === 'circe_cohort'
-      ? (clone.ConceptSets ?? []).map(cs => ({ name: cs.name ?? `ConceptSet ${cs.id ?? ''}`, expression: cs.expression ?? { items: [] } }))
+      ? extractCloneConceptSets(clone.ConceptSets)
       : entry.kind === 'circe_cohort_wrapped'
-        ? (clone.expression?.ConceptSets ?? []).map(cs => ({ name: cs.name ?? `ConceptSet ${cs.id ?? ''}`, expression: cs.expression ?? { items: [] } }))
+        ? extractCloneConceptSets(clone.expression?.ConceptSets)
         : (entry.kind === 'concept_set_wrapped'
             ? [{ name: clone.name ?? entry.fileName, expression: clone.expression }]
             : [{ name: clone.name ?? entry.fileName, expression: clone }]);
@@ -412,6 +434,9 @@ function auditConceptSets(csEntries, vocabIdx) {
           }
         }
       }
+    }
+    for (const { holder, exprObj } of nestedStringExprHolders) {
+      holder.expression = JSON.stringify(exprObj);
     }
     if (entry.expressionWasString && parsedCloneExpr !== null) {
       clone.expression = JSON.stringify(parsedCloneExpr);

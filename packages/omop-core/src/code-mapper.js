@@ -514,6 +514,7 @@ export function mapSourceCodes(bundle, params = {}) {
     headers,
     rows: rows.slice(0, 500),
     count: rows.length,
+    provenanceOutputRows: totalCodesDisplay,
     csv: toCsv(headers, rows, { spreadsheetSafe: true }),
     transferCsv: toCsv(headers, rows, { spreadsheetSafe: false }),
     stcmCsv: toCsv(stcmHeaders, stcmRows, { spreadsheetSafe: true }),
@@ -550,6 +551,6 @@ export function mapSourceCodes(bundle, params = {}) {
           items: statusBuckets,
         }
       : null,
-    note: `Matched ${suppressSmallCell(scored.length, minCellCount)} source codes against ${standardConcepts.length.toLocaleString('en-US')} standard concepts (${bucketSup[0] ? '[suppressed]' : suggestedCount} suggested at score >= ${minScore}). Review all suggested mappings in draft source_to_concept_map.csv before loading into ETL.`,
+    note: `Matched ${totalCodesDisplay} source codes against ${standardConcepts.length.toLocaleString('en-US')} standard concepts (${bucketSup[0] ? '[suppressed]' : suggestedCount} suggested at score >= ${minScore}). Review all suggested mappings in draft source_to_concept_map.csv before loading into ETL.`,
   };
 }
