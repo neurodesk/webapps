@@ -2781,3 +2781,138 @@ test('delayed OME-Zarr metadata does not overwrite a newer EM volume, and failed
     return (text?.match(/EM volume loaded · latest\.mrc · 16 × 16 × 16/g) ?? []).length;
   }).toBeGreaterThanOrEqual(2);
 });
+
+test('stalled remote EM download and superseded automation open-url do not block or overwrite a newer EM volume', async ({ page }) => {
+  let slowMrcRequested = false;
+  let releaseSlowMrc = null;
+  let delayedAutoRequested = false;
+  let releaseDelayedAuto = null;
+
+  const fulfillTinyZarr = async (route, { hangAttrs = false } = {}) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/.zgroup')) {
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ zarr_format: 2 }) });
+    }
+    if (path.endsWith('/.zattrs') && !path.endsWith('/0/.zattrs')) {
+      if (hangAttrs) {
+        delayedAutoRequested = true;
+        await new Promise((resolve) => {
+          releaseDelayedAuto = resolve;
+        });
+      }
+      try {
+        return await route.fulfill({
+          contentType: 'application/json',
+          body: JSON.stringify({
+            multiscales: [{
+              version: '0.4',
+              axes: ['z', 'y', 'x'].map((name) => ({ name, type: 'space', unit: 'millimeter' })),
+              datasets: [{ path: '0', coordinateTransformations: [{ type: 'scale', scale: [1, 1, 1] }] }],
+            }],
+          }),
+        });
+      } catch {
+        return;
+      }
+    }
+    if (path.endsWith('/0/.zarray')) {
+      try {
+        return await route.fulfill({
+          contentType: 'application/json',
+          body: JSON.stringify({
+            zarr_format: 2, shape: [8, 8, 8], chunks: [8, 8, 8],
+            dtype: '|u1', compressor: null, fill_value: 0, order: 'C', filters: null,
+          }),
+        });
+      } catch {
+        return;
+      }
+    }
+    if (path.endsWith('/.zattrs')) {
+      try {
+        return await route.fulfill({ contentType: 'application/json', body: '{}' });
+      } catch {
+        return;
+      }
+    }
+    if (/\/0\/\d+\.\d+\.\d+$/.test(path)) {
+      try {
+        return await route.fulfill({ contentType: 'application/octet-stream', body: Buffer.alloc(8 ** 3, 140) });
+      } catch {
+        return;
+      }
+    }
+    try {
+      return await route.fulfill({ status: 404, body: 'not found' });
+    } catch {
+      return;
+    }
+  };
+
+  await page.context().route('**/slow-remote-em/**', async (route) => {
+    slowMrcRequested = true;
+    await new Promise((resolve) => {
+      releaseSlowMrc = resolve;
+    });
+    try {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/octet-stream',
+        body: buildTinyMrcBuffer(8, 8, 8),
+      });
+    } catch {
+      // Expected once the aborted fetch disconnects.
+    }
+  });
+  await page.context().route('**/prior-stain/**', (route) => fulfillTinyZarr(route));
+  await page.context().route('**/delayed-auto-zarr/**', (route) => fulfillTinyZarr(route, { hangAttrs: true }));
+
+  // 1. Start a remote EM download that hangs, then immediately load a local EM volume
+  // BEFORE releasing the stalled remote request.
+  await page.goto('/?source=custom&layout=30');
+  await page.getByLabel('OME-Zarr store URL 1').fill('http://localhost:4173/slow-remote-em/slow.mrc');
+  await page.getByRole('button', { name: 'Load volume' }).click();
+  await expect.poll(() => slowMrcRequested, { timeout: 15_000 }).toBe(true);
+
+  await page.locator('#localImageFiles').setInputFiles({
+    name: 'latest.mrc',
+    mimeType: 'application/octet-stream',
+    buffer: buildTinyMrcBuffer(16, 16, 16),
+  });
+  await expect(page.locator('#status')).toContainText(/EM volume loaded · latest\.mrc · 16 × 16 × 16/, { timeout: 15_000 });
+  releaseSlowMrc?.();
+  await page.waitForTimeout(300);
+  await expect(page.locator('#status')).toContainText(/EM volume loaded · latest\.mrc · 16 × 16 × 16/);
+
+  // 2. Load a custom stain layer, start a delayed WebMCP open-url, then replace with latest.mrc.
+  // Superseded automation cleanup must NOT reselect or reload prior-stain over latest.mrc.
+  await page.locator('#source').selectOption('custom');
+  await page.getByLabel('OME-Zarr store URL 1').fill('http://localhost:4173/prior-stain/');
+  await page.getByRole('button', { name: 'Load volume' }).click();
+  await expect(page.locator('#stainLayers')).toContainText('prior-stain', { timeout: 15_000 });
+  await expect(page.locator('#status')).toContainText(/prior-stain loaded/i, { timeout: 15_000 });
+
+  await page.evaluate(() =>
+    globalThis.neurodeskAutomation.dispatch('start', {
+      operation: 'open-url',
+      inputs: { store: { url: 'http://localhost:4173/delayed-auto-zarr/' } },
+    }),
+  );
+  await expect.poll(() => delayedAutoRequested, { timeout: 15_000 }).toBe(true);
+
+  await page.locator('#localImageFiles').setInputFiles({
+    name: 'replacement.mrc',
+    mimeType: 'application/octet-stream',
+    buffer: buildTinyMrcBuffer(16, 16, 16),
+  });
+  await expect(page.locator('#status')).toContainText(/EM volume loaded · replacement\.mrc · 16 × 16 × 16/, { timeout: 15_000 });
+  await expect.poll(
+    async () => (await page.evaluate(() => globalThis.neurodeskAutomation.dispatch('snapshot', {}))).state,
+    { timeout: 15_000 },
+  ).toBe('failed');
+  releaseDelayedAuto?.();
+  await page.waitForTimeout(300);
+  await expect(page.locator('#source')).toHaveValue('files');
+  await expect(page.locator('#status')).toContainText(/EM volume loaded · replacement\.mrc · 16 × 16 × 16/);
+  await expect(page.locator('#stainLayers')).not.toContainText('Agent volume');
+});

@@ -4981,6 +4981,7 @@ async function performOpenEmVolumeFromSource(
     loadTarget = await stackSlices(sorted, {
       spacingUm: [xNm / 1000, yNm / 1000, zNm / 1000],
       name: `${label.replace(/\.[^.]+$/, '')}-stack.nii`,
+      signal: options.signal,
       onSlice(done, total) {
         status(`Stacking EM slices (${done}/${total})…`, {
           progress: total > 0 ? done / total : null,
@@ -4989,7 +4990,30 @@ async function performOpenEmVolumeFromSource(
     })
     if (options.signal?.aborted) return
   } else {
-    loadTarget = Array.isArray(input) ? input[0]! : input
+    const rawTarget = Array.isArray(input) ? input[0]! : input
+    if (typeof rawTarget === 'string') {
+      const response = await fetch(rawTarget, { signal: options.signal })
+      if (!response.ok) {
+        throw new Error(`Could not fetch ${label} (HTTP ${response.status})`)
+      }
+      const buffer = await response.arrayBuffer()
+      if (options.signal?.aborted) return
+      let fileName = label
+      try {
+        const lastSegment = new URL(rawTarget, location.href).pathname
+          .split('/')
+          .filter(Boolean)
+          .pop()
+        if (lastSegment) fileName = decodeURIComponent(lastSegment)
+      } catch {
+        // Keep the display label when rawTarget is not a valid URL.
+      }
+      loadTarget = new File([buffer], fileName, {
+        type: response.headers.get('content-type') || 'application/octet-stream',
+      })
+    } else {
+      loadTarget = rawTarget
+    }
   }
   await nv.loadVolumes([{ url: loadTarget }])
   if (options.signal?.aborted) {
@@ -8349,6 +8373,7 @@ async function openAutomationStore({ inputs, signal, progress }: OperationContex
   const store = inputs.store
   if (Array.isArray(store)) throw new Error('An OME-Zarr store URL is required')
   cancelExampleForSceneLoad({ replaceScene: false })
+  const dispatchEpoch = sceneEpoch
   resetRenderCropForSourceChange()
   activeStainLayerId = null
   fixedZarrLevel = null
@@ -8376,7 +8401,15 @@ async function openAutomationStore({ inputs, signal, progress }: OperationContex
     } }
   } catch (error) {
     agentLayerRoots.delete(layer.id)
-    await removeStainLayer(layer.id)
+    if (dispatchEpoch === sceneEpoch) {
+      await removeStainLayer(layer.id)
+    } else {
+      await removeStainLayerRuntime(layer.id)
+      stainLayers = stainLayers.filter((entry) => entry.id !== layer.id)
+      if (activeStainLayerId === layer.id) activeStainLayerId = null
+      renderStainLayers()
+      syncDandiGroupActions()
+    }
     throw error
   }
 }
