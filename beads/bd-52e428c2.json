@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "id": "bd-52e428c2",
-  "revision": 1,
-  "stateRevision": 1,
+  "revision": 2,
+  "stateRevision": 2,
   "title": "soft-profile: remove or wire up unused DEFAULTS settings object",
   "summary": "DEFAULTS in src/config.js has no reference beyond its declaration (complete app search, no namespace imports). Remove it, or use it where settings are read if it is meant to be the source of default values.",
   "kind": "maintenance",
@@ -21,6 +21,7 @@
     "discoveredFrom": null
   },
   "links": {
+    "pr": 1286,
     "evidence": [
       "apps/soft-profile/src/config.js"
     ]
@@ -33,11 +34,16 @@
       "at": "2026-12-22T04:22:03.278Z",
       "actor": "gh-aw/unused-code-triage",
       "note": "Verified by weekly gh-aw unused-code triage"
+    },
+    {
+      "at": "2026-12-23T02:36:03.476Z",
+      "actor": "gh-aw/beads-pr-worker",
+      "note": "Draft PR #1286 opened (beads/bd-52e428c2-soft-profile-91d8fb1ff1d647cd, 1 file(s)): https://github.com/neurodesk/webapps/pull/1286"
     }
   ],
   "createdAt": "2026-12-22T04:22:03.278Z",
-  "updatedAt": "2026-12-22T04:22:03.278Z",
-  "stateUpdatedAt": "2026-12-22T04:22:03.278Z",
+  "updatedAt": "2026-12-23T02:36:03.476Z",
+  "stateUpdatedAt": "2026-12-23T02:36:03.476Z",
   "lastSeenAt": "2026-12-22T04:22:03.278Z",
   "closedAt": null,
   "reopenedAt": null,
