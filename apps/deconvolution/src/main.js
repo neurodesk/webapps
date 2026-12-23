@@ -234,10 +234,10 @@ async function loadFiles(filesPromise, signal) {
     const volume = await readVolume(file, { signal: current });
     current.throwIfAborted();
     const [nz, ny, nx] = volume.dims;
-    syncDimensionViews(nz > 1);
     const view = volume.format === "nifti" ? file : niftiFor({ ...volume, spacingUm: { x: volume.spacingUm.x ?? 1, y: volume.spacingUm.y ?? 1, z: volume.spacingUm.z ?? 1 } }, `${outputNames(file.name).previewNifti.replace(/\.gz$/, "")}`);
     await show(view, { signal: current });
     current.throwIfAborted();
+    syncDimensionViews(nz > 1);
     input = { ...volume, file, view };
     clearOutputs();
     syncInputFiles("imageInput", files);

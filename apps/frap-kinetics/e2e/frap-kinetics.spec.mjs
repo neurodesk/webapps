@@ -32,6 +32,16 @@ test.describe("FRAP Kinetics E2E", () => {
       page.locator('#resultList .nd-volume-toggle[data-stage="roi_mask"] .nd-download-btn').click(),
     ]);
     expect(dlMask.suggestedFilename()).toBe("frap-kinetics_roi_mask.tif");
+
+    // Click inside Movie & ROIs canvas to reposition circle ROI and inspect pixel intensity
+    await page.locator('[data-view="movie"]').click();
+    await expect(page.locator("#gl1")).toBeVisible();
+    const box = await page.locator("#gl1").boundingBox();
+    expect(box).not.toBeNull();
+    const beforeX = await page.locator("#bleachX").inputValue();
+    await page.mouse.click(box.x + box.width * 0.45, box.y + box.height * 0.55);
+    await expect(page.locator("#location")).toContainText("I=");
+    await expect(page.locator("#bleachX")).not.toHaveValue(beforeX);
   });
 
   test("Example 2 (Grh-WT-Halo CSV) selects double-exponential recovery and suppresses uncalibrated D", async ({ page }) => {
@@ -104,6 +114,8 @@ test.describe("FRAP Kinetics E2E", () => {
       buffer: Buffer.from(csvA, "utf8"),
     });
     await expect(page.locator("#runButton")).toBeEnabled();
+    await expect(page.locator("#gl1")).toBeVisible();
+    await expect(page.locator("#emptyState")).toBeHidden();
     await page.locator("#runButton").click();
     await expect(page.locator("#statusText")).toHaveText("Analysis complete", { timeout: 30000 });
 

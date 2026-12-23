@@ -21,7 +21,7 @@ import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import WorkerUrl from "./worker.js?worker&url";
 import { APP, DETECTION_FIELDS, EXAMPLE_SETTINGS, outputNames, runSettings } from "./config.js";
 import { parseOrientation } from "@neurodesk/lightsheet-atlas/space";
-import { buildPreviewNifti, readPreviewVolume } from "./preview.js";
+import { buildPreviewNifti, createViewQueue, readPreviewVolume } from "./preview.js";
 import examples from "../examples.json";
 
 const $ = (id) => document.getElementById(id);
@@ -87,20 +87,40 @@ function status(message, error = false, channel = "analysis") {
   log.log(message, error ? "error" : "info", channel);
 }
 
-async function show(sample, overlay) {
-  await viewerReady();
-  const layers = [{ url: sample.file, name: sample.file.name }];
-  if (overlay?.kind === "labels") layers.push({ url: overlay.file, name: overlay.file.name, opacity: 0.35 });
-  if (overlay?.kind === "candidates") layers.push({ url: overlay.file, name: overlay.file.name, colormap: "red", calMin: 0.5, calMax: 1, isTransparentBelowCalMin: true, opacity: 1 });
-  await viewer.loadVolumes(layers);
-  if (overlay?.kind === "labels") await applyLabelColormap(viewer, 1, overlay.colormap);
-  $("emptyState").hidden = true;
-  shown = overlay?.stage ?? "sample";
+const viewQueue = createViewQueue();
+
+function formVoxelSizeUm() {
+  return [$("voxelZ").value, $("voxelY").value, $("voxelX").value];
 }
 
-function previewFileFor(preview, inputName, orientation) {
+function show(sample, overlay) {
+  return viewQueue.enqueue(async (isCurrent) => {
+    await viewerReady();
+    if (!isCurrent()) return;
+    if (!sample) {
+      await viewer.loadVolumes([]);
+      if (!isCurrent()) return;
+      $("emptyState").hidden = false;
+      shown = null;
+      return;
+    }
+    const layers = [{ url: sample.file, name: sample.file.name }];
+    if (overlay?.kind === "labels") layers.push({ url: overlay.file, name: overlay.file.name, opacity: 0.35 });
+    if (overlay?.kind === "candidates") layers.push({ url: overlay.file, name: overlay.file.name, colormap: "red", calMin: 0.5, calMax: 1, isTransparentBelowCalMin: true, opacity: 1 });
+    await viewer.loadVolumes(layers);
+    if (!isCurrent()) return;
+    if (overlay?.kind === "labels") {
+      await applyLabelColormap(viewer, 1, overlay.colormap);
+      if (!isCurrent()) return;
+    }
+    $("emptyState").hidden = true;
+    shown = overlay?.stage ?? "sample";
+  });
+}
+
+function previewFileFor(preview, inputName, orientation, voxelSizeUm) {
   const stem = String(inputName || "sample").replace(/\.ome\.(tiff?|zarr)$/i, "").replace(/\.(tiff?|zarr)$/i, "").replace(/[^A-Za-z0-9._-]+/g, "_");
-  const { bytes } = buildPreviewNifti(preview, { orientation });
+  const { bytes } = buildPreviewNifti(preview, { orientation, voxelSizeUm });
   return new File([bytes], `${stem}_preview.nii`, { type: "application/octet-stream" });
 }
 
@@ -175,9 +195,9 @@ async function loadFiles(filesPromise, signal, { exampleSettings } = {}) {
     });
     current.throwIfAborted();
     const previewOrientation = exampleSettings?.orientation ?? $("orientation").value;
-    const previewFile = previewFileFor(preview, stack.name, previewOrientation);
+    const previewFile = previewFileFor(preview, stack.name, previewOrientation, [size.z, size.y, size.x]);
     viewerTouched = true;
-    await show({ file: previewFile });
+    await show({ file: previewFile }, { stage: "preview" });
     current.throwIfAborted();
     input = { files, name: stack.name, shape: stack.shape, dtype: stack.dtype, preview };
     clearOutputs();
@@ -202,11 +222,9 @@ async function loadFiles(filesPromise, signal, { exampleSettings } = {}) {
       if (prevOutputs.sample && prevShown) {
         await show(prevOutputs.sample, overlayOf(prevShown)).catch(() => {});
       } else if (prevInput?.preview) {
-        await show({ file: previewFileFor(prevInput.preview, prevInput.name, $("orientation").value) }).catch(() => {});
+        await show({ file: previewFileFor(prevInput.preview, prevInput.name, $("orientation").value, formVoxelSizeUm()) }, { stage: "preview" }).catch(() => {});
       } else if (attached) {
-        await viewer.loadVolumes([]).catch(() => {});
-        $("emptyState").hidden = false;
-        shown = null;
+        await show(null).catch(() => {});
       }
     }
     throw error;
@@ -334,6 +352,7 @@ for (const id of ["imageInput", "folderInput"]) $(id).addEventListener("change",
   if (files.length) void importFiles(Promise.resolve(files));
 });
 bindFileDrop($("dropZone"), importFiles);
+const PREVIEW_FIELDS = new Set(["voxelZ", "voxelY", "voxelX", "orientation"]);
 for (const id of FORM_IDS.slice(2)) $(id).addEventListener("change", () => {
   const hadOutputs = Object.keys(outputs).length > 0;
   if (hadOutputs) {
@@ -347,9 +366,12 @@ for (const id of FORM_IDS.slice(2)) $(id).addEventListener("change", () => {
     } catch {
       return;
     }
-    void show({ file: previewFileFor(input.preview, input.name, $("orientation").value) }).catch(() => {});
-  } else if (hadOutputs) {
-    void show({ file: previewFileFor(input.preview, input.name, $("orientation").value) }).catch(() => {});
+  }
+  if (PREVIEW_FIELDS.has(id) || hadOutputs) {
+    void show(
+      { file: previewFileFor(input.preview, input.name, $("orientation").value, formVoxelSizeUm()) },
+      { stage: "preview" },
+    ).catch(() => {});
   }
 });
 

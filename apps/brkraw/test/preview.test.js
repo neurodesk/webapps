@@ -139,3 +139,60 @@ test("createPreviewController cancelPending prevents in-flight preview from over
     { name: "AbortError" },
   );
 });
+
+test("createPreviewController aborts stuck in-flight preview on cancelPending/invalidate so subsequent previews never deadlock", async () => {
+  const started = [];
+  const abortedScans = [];
+  const shown = [];
+  const cleared = [];
+
+  const controller = createPreviewController({
+    clearViewer: (msg) => cleared.push(msg),
+    showFile: async (file) => shown.push(file.name),
+    convertForPreview: ({ reco }, { signal }) => {
+      started.push(reco.scanId);
+      signal.addEventListener("abort", () => abortedScans.push(reco.scanId), { once: true });
+      // Simulate an abandoned/terminated worker promise that never manually settles
+      if (reco.scanId === 3 || reco.scanId === 8) {
+        return new Promise(() => {});
+      }
+      return Promise.resolve({ name: `scan${reco.scanId}.nii` });
+    },
+  });
+
+  // 1. Scan switch -> worker terminated / loadStudy calls cancelPending() while original promise never settles
+  const stuckPreview = controller.request({ reco: makeReco({ scanId: 3 }) });
+  assert.deepEqual(started, [3]);
+  controller.cancelPending();
+  assert.deepEqual(abortedScans, [3]);
+
+  // Immediately starting a new preview (simulating new loadStudy() auto-preview) must resolve cleanly
+  const newStudyPreview = controller.request({ reco: makeReco({ scanId: 6 }) });
+  assert.deepEqual(await stuckPreview, { status: "stale" });
+  const studyRes = await newStudyPreview;
+  assert.equal(studyRes.status, "shown");
+  assert.equal(studyRes.file.name, "scan6.nii");
+  assert.deepEqual(started, [3, 6]);
+  assert.deepEqual(shown, ["scan6.nii"]);
+
+  // 2. Scan switch -> cancelPending() (Convert + Cancel) -> next scan switch previews cleanly
+  const switchedPreview = controller.request({ reco: makeReco({ scanId: 8 }) });
+  assert.deepEqual(started, [3, 6, 8]);
+  controller.cancelPending();
+  assert.deepEqual(abortedScans, [3, 8]);
+  assert.deepEqual(await switchedPreview, { status: "stale" });
+
+  const nextScanRes = await controller.request({ reco: makeReco({ scanId: 10 }) });
+  assert.equal(nextScanRes.status, "shown");
+  assert.equal(nextScanRes.file.name, "scan10.nii");
+  assert.deepEqual(shown, ["scan6.nii", "scan10.nii"]);
+
+  // 3. invalidate() also aborts a never-settling preview and clears the viewer before the next preview
+  const stuckBeforeInvalidate = controller.request({ reco: makeReco({ scanId: 3 }) });
+  await controller.invalidate("No convertible scans.");
+  assert.deepEqual(await stuckBeforeInvalidate, { status: "stale" });
+  assert.equal(cleared.at(-1), "No convertible scans.");
+  const afterInvalidate = await controller.request({ reco: makeReco({ scanId: 12 }) });
+  assert.equal(afterInvalidate.status, "shown");
+  assert.equal(afterInvalidate.file.name, "scan12.nii");
+});

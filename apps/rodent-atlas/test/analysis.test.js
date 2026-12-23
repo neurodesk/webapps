@@ -1,7 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { analyze, toGrayscaleBackground } from "../src/analyze.js";
-import { ALLEN_CCFV3_DIVISIONS, describeAtlasRegions, resolveAllenStructure } from "../src/allen-ccf.js";
+import {
+  ALLEN_CCFV3_DIVISIONS,
+  describeAtlasRegions,
+  isAllenCcfLabelSet,
+  resolveAllenStructure,
+} from "../src/allen-ccf.js";
 import { csv, parseTable } from "../../../packages/analysis-workspace/src/tables.js";
 import { readNiftiVolume } from "../../../packages/components/src/file-io/nifti-volume.js";
 import { nii } from "../../../test-utils/analysis-volume.mjs";
@@ -103,27 +108,101 @@ test("Rodent Atlas annotates all 12 Allen CCFv3 major divisions and overlays Tra
   assert.deepEqual(exportedIds, allenIds);
 });
 
-test("Rodent Atlas avoids false Allen attribution on non-Allen atlases and resolves contextual IDs only alongside Allen divisions", async () => {
+test("Rodent Atlas avoids false Allen attribution on custom atlases and verifies pure Allen subsets", async () => {
   assert.equal(resolveAllenStructure(1, [1, 2, 73]), null);
   assert.equal(resolveAllenStructure(73, [1, 2, 73]), null);
-  assert.deepEqual(resolveAllenStructure(73, [73, 315]), { acronym: "VS", name: "ventricular systems" });
+  assert.equal(resolveAllenStructure(313, [1, 2, 313]), null);
+  assert.equal(resolveAllenStructure(313, [313]), null);
+  assert.deepEqual(
+    resolveAllenStructure(73, [73, 313, 315, 512]),
+    { acronym: "VS", name: "ventricular systems" },
+  );
+  assert.deepEqual(
+    resolveAllenStructure(313, [313], { labelFileName: "ccf-divisions.nii.gz" }),
+    { acronym: "MB", name: "Midbrain" },
+  );
   assert.equal(ALLEN_CCFV3_DIVISIONS[1089].name, "Hippocampal formation");
 
-  const customResult = await analyze(
+  // Large sequential custom atlas crossing 73, 313, 315 must NOT trigger Allen attribution
+  const sequential320 = Array.from({ length: 320 }, (_, i) => i + 1);
+  assert.equal(isAllenCcfLabelSet(sequential320), false);
+  assert.equal(isAllenCcfLabelSet([1, 2, 313], { labelFileName: "ccf-divisions.nii.gz" }), false);
+
+  // Stray matching ID [1, 2, 313] on a custom atlas must NOT annotate 313 as Midbrain or set labelOntology
+  const strayMatchResult = await analyze(
     {
       image: nii([50, 100, 150]),
       template: nii([40, 80, 120]),
-      labels: nii([1, 2, 73]),
+      labels: nii([1, 2, 313]),
     },
     {},
     { createEngine: identityEngine() },
   );
-  assert.equal(customResult.details.labelOntology, undefined);
-  assert.deepEqual(customResult.plot.labels, ["1", "2", "73"]);
-  for (const row of customResult.tables.metrics.rows) {
+  assert.equal(strayMatchResult.details.labelOntology, undefined);
+  assert.deepEqual(strayMatchResult.plot.labels, ["1", "2", "313"]);
+  for (const row of strayMatchResult.tables.metrics.rows) {
     assert.equal(row[1], null);
     assert.equal(row[2], null);
   }
+  const strayCsv = parseTable(csv(strayMatchResult.tables.metrics));
+  for (const row of strayCsv) {
+    assert.equal(row.acronym, "");
+    assert.equal(row.structure, "");
+  }
+
+  // Single matching ID [313] without verified Allen filename/metadata must NOT receive Allen ontology
+  const singleIdResult = await analyze(
+    {
+      image: nii([50, 100]),
+      template: nii([40, 80]),
+      labels: nii([313, 313]),
+    },
+    {},
+    { createEngine: identityEngine() },
+  );
+  assert.equal(singleIdResult.details.labelOntology, undefined);
+  assert.deepEqual(singleIdResult.plot.labels, ["313"]);
+  assert.equal(singleIdResult.tables.metrics.rows[0][1], null);
+  assert.equal(singleIdResult.tables.metrics.rows[0][2], null);
+
+  // Sequential custom atlas [1..10] must remain unannotated
+  const seq10 = Array.from({ length: 10 }, (_, i) => i + 1);
+  const seqResult = await analyze(
+    {
+      image: nii(seq10.map((v) => v * 10)),
+      template: nii(seq10.map((v) => v * 12)),
+      labels: nii(seq10),
+    },
+    {},
+    { createEngine: identityEngine() },
+  );
+  assert.equal(seqResult.details.labelOntology, undefined);
+  assert.deepEqual(seqResult.plot.labels, seq10.map(String));
+  for (const row of seqResult.tables.metrics.rows) {
+    assert.equal(row[1], null);
+    assert.equal(row[2], null);
+  }
+
+  // Pure multi-division Allen subset (>= 3 known Allen divisions, 100% match) retains full Allen provenance
+  const subsetResult = await analyze(
+    {
+      image: nii([100, 150, 200]),
+      template: nii([90, 140, 190]),
+      labels: nii([313, 315, 512]),
+    },
+    {},
+    { createEngine: identityEngine() },
+  );
+  assert.equal(subsetResult.details.labelOntology, "Allen Mouse Brain CCFv3");
+  assert.deepEqual(subsetResult.plot.labels, ["MB", "Isocortex", "CB"]);
+  assert.deepEqual(
+    subsetResult.tables.metrics.rows.map((r) => [r[0], r[1], r[2]]),
+    [
+      [313, "MB", "Midbrain"],
+      [315, "Isocortex", "Isocortex"],
+      [512, "CB", "Cerebellum"],
+    ],
+  );
 
   // Constant or non-finite MRI intensities map cleanly to finite 0..255 background values
   const flatBg = toGrayscaleBackground(new Float32Array([5, 5, Number.NaN, 5]));
@@ -131,8 +210,13 @@ test("Rodent Atlas avoids false Allen attribution on non-Allen atlases and resol
   assert.equal(flatBg.length, 4);
   assert.ok(flatBg.every((v) => v >= 0 && v <= 255));
 
-  // Long acronyms (> 10 chars like "fiber tracts") fall back to numeric ID for chart x-ticks
-  const { regions } = describeAtlasRegions([{ id: 1009, n: 10, mm3: 0.08, mean: 1, sd: 0 }]);
-  assert.equal(regions[0].name, "fiber tracts");
-  assert.equal(regions[0].chartLabel, "1009");
+  // Long acronyms (> 10 chars like "fiber tracts") fall back to numeric ID for chart x-ticks in a verified Allen atlas
+  const { regions, hasAllenLabels } = describeAtlasRegions([
+    { id: 313, n: 10, mm3: 0.08, mean: 1, sd: 0 },
+    { id: 315, n: 10, mm3: 0.08, mean: 1, sd: 0 },
+    { id: 1009, n: 10, mm3: 0.08, mean: 1, sd: 0 },
+  ]);
+  assert.equal(hasAllenLabels, true);
+  assert.equal(regions[2].name, "fiber tracts");
+  assert.equal(regions[2].chartLabel, "1009");
 });

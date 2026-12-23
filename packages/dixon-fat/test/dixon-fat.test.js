@@ -804,9 +804,148 @@ test('Uniform-TE Nyquist bound clamps oversized maxOffResonanceHz cleanly with i
   assert.equal(res.diagnostics.offResonanceClamped, true);
   assert.ok(Math.abs(res.diagnostics.effectiveMaxOffResonanceHz - 500 / 1.98) < 1e-6);
   assert.deepEqual(res.diagnostics.warnings, []);
-  assert.ok(res.diagnostics.notes.some((msg) => /Nyquist/i.test(msg) && /252\.5 Hz/.test(msg)));
+  assert.ok(res.diagnostics.notes.some((msg) => /Nyquist/i.test(msg) && /252\.5 Hz/.test(msg) && /wrapped modulo/i.test(msg)));
   assert.ok(Math.abs(res.maps.fatFractionMap[0] - 15) < 0.05);
   assert.ok(Math.abs(res.maps.fatFractionMap[1] - 88) < 0.05);
   assert.ok(Math.abs(res.maps.offResonanceMap[0] - 18) < 0.15);
   assert.ok(Math.abs(res.maps.offResonanceMap[1] - (-35)) < 0.15);
+});
+
+test('Periodic refinement recovers exact FF and wrapped psi across ±Nyquist boundary without bound clipping', () => {
+  const f0 = 123.251256;
+  const schedules = [
+    { teStr: '1.00, 3.00, 5.00, 7.00, 9.00, 11.00', aliasPeriodHz: 500.0, nyquistHz: 250.0 },
+    { teStr: '1.34, 3.32, 5.30, 7.28, 9.26, 11.24', aliasPeriodHz: 1000.0 / 1.98, nyquistHz: 500.0 / 1.98 },
+  ];
+  const boundaryPsis = [246, 248, 249, 250, -246, -256];
+  const fatFractions = [15, 25];
+
+  for (const sched of schedules) {
+    const { teSec } = parseEchoTimesMs(sched.teStr);
+    const voxels = [];
+    for (const ffPct of fatFractions) {
+      for (const psi of boundaryPsis) {
+        voxels.push({ w: 1000 - ffPct * 10, f: ffPct * 10, r2: 45, psi, phi0: 0.4 });
+      }
+    }
+    const { mag, phase } = synthComplexGrid(voxels, teSec, f0, 'ismrm-6peak', 1);
+    const res = analyzeDixonFat({
+      mode: 'multi-echo-complex',
+      primaryData: mag,
+      secondaryData: phase,
+      dims: [voxels.length, 1, 1],
+      expectedFrames: 6,
+      echoTimesMs: sched.teStr,
+      imagingFrequencyMHz: f0,
+      phaseSign: 'auto',
+      phaseUnits: 'radians',
+      maxOffResonanceHz: 300,
+      spatialSmoothness: 0,
+      maskThresholdPct: 1,
+    });
+
+    assert.equal(res.phaseSign.detectedSign, 1);
+    assert.equal(res.diagnostics.validVoxels, voxels.length);
+    assert.equal(res.diagnostics.periodicOffResonanceWrap, true);
+    assert.equal(res.diagnostics.psiBoundHits, 0, 'periodic boundary wraps must not count as clipped psiBoundHits');
+    assert.ok(res.diagnostics.notes.some((msg) => /wrapped modulo/i.test(msg)));
+
+    for (let i = 0; i < voxels.length; i++) {
+      const trueFf = (100 * voxels[i].f) / (voxels[i].w + voxels[i].f);
+      const rawWrapped =
+        ((((voxels[i].psi + sched.nyquistHz) % sched.aliasPeriodHz) + sched.aliasPeriodHz) % sched.aliasPeriodHz) -
+        sched.nyquistHz;
+      const expectedPsi = rawWrapped <= -sched.nyquistHz + 1e-12 ? sched.nyquistHz : rawWrapped;
+      const gotFf = res.maps.fatFractionMap[i];
+      const gotR2 = res.maps.r2StarMap[i];
+      const gotPsi = res.maps.offResonanceMap[i];
+      assert.ok(
+        Math.abs(gotFf - trueFf) < 0.05,
+        `TE=${sched.teStr} psi=${voxels[i].psi} Hz: FF=${gotFf.toFixed(4)}% vs ${trueFf}%`,
+      );
+      assert.ok(Math.abs(gotR2 - 45) < 0.25, `TE=${sched.teStr} psi=${voxels[i].psi} Hz: R2*=${gotR2} vs 45`);
+      assert.ok(
+        gotPsi > -sched.nyquistHz - 1e-4 && gotPsi <= sched.nyquistHz + 1e-4,
+        `wrapped psi=${gotPsi} outside (-${sched.nyquistHz}, +${sched.nyquistHz}]`,
+      );
+      let dPsi = gotPsi - expectedPsi;
+      dPsi -= sched.aliasPeriodHz * Math.round(dPsi / sched.aliasPeriodHz);
+      assert.ok(Math.abs(dPsi) < 0.1, `TE=${sched.teStr} psi=${voxels[i].psi} Hz: got ${gotPsi} vs ${expectedPsi}`);
+    }
+  }
+});
+
+test('Exact-Nyquist maxOffResonanceHz request keeps periodic ICM wrapping active for adjacent +240/-240 Hz voxels', () => {
+  const teStr = '1.00, 3.00, 5.00, 7.00, 9.00, 11.00'; // uniform ΔTE = 2.0 ms -> Nyquist = 250 Hz
+  const timing = parseEchoTimesMs(teStr);
+  const exactBound = resolveOffResonanceBound(250, timing);
+  assert.equal(exactBound.clamped, false);
+  assert.equal(exactBound.periodic, true);
+  assert.equal(exactBound.effectiveHz, 250);
+
+  const f0 = 123.251256;
+  const voxels = [
+    { w: 850, f: 150, r2: 40, psi: 240, phi0: 0.3 },
+    { w: 850, f: 150, r2: 40, psi: -240, phi0: 0.3 },
+  ];
+  const { mag, phase } = synthComplexGrid(voxels, timing.teSec, f0, 'ismrm-6peak', 1);
+  const res = analyzeDixonFat({
+    mode: 'multi-echo-complex',
+    primaryData: mag,
+    secondaryData: phase,
+    dims: [2, 1, 1],
+    expectedFrames: 6,
+    echoTimesMs: teStr,
+    imagingFrequencyMHz: f0,
+    phaseSign: '+1',
+    phaseUnits: 'radians',
+    maxOffResonanceHz: 250,
+    spatialSmoothness: 0.05,
+    maskThresholdPct: 1,
+  });
+
+  assert.equal(res.diagnostics.validVoxels, 2);
+  assert.equal(res.diagnostics.periodicOffResonanceWrap, true);
+  assert.equal(res.diagnostics.psiBoundHits, 0);
+  assert.ok(Math.abs(res.maps.fatFractionMap[0] - 15) < 0.05, `voxel 0 FF=${res.maps.fatFractionMap[0]} vs 15`);
+  assert.ok(Math.abs(res.maps.fatFractionMap[1] - 15) < 0.05, `voxel 1 FF=${res.maps.fatFractionMap[1]} vs 15`);
+  assert.ok(Math.abs(res.maps.offResonanceMap[0] - 240) < 0.15);
+  assert.ok(Math.abs(res.maps.offResonanceMap[1] - (-240)) < 0.15);
+
+  // Smooth 200 -> 300 Hz ramp at 15% FF across exact Nyquist boundary stays completely swap-free
+  const nx = 21;
+  const ny = 4;
+  const nz = 2;
+  const rampVoxels = [];
+  for (let z = 0; z < nz; z++) {
+    for (let y = 0; y < ny; y++) {
+      for (let x = 0; x < nx; x++) {
+        const psi = 200 + 5 * x;
+        rampVoxels.push({ w: 850, f: 150, r2: 40, psi, phi0: 0.5 });
+      }
+    }
+  }
+  const ramp = synthComplexGrid(rampVoxels, timing.teSec, f0, 'ismrm-6peak', 1);
+  const rampRes = analyzeDixonFat({
+    mode: 'multi-echo-complex',
+    primaryData: ramp.mag,
+    secondaryData: ramp.phase,
+    dims: [nx, ny, nz],
+    expectedFrames: 6,
+    echoTimesMs: teStr,
+    imagingFrequencyMHz: f0,
+    phaseSign: '+1',
+    phaseUnits: 'radians',
+    maxOffResonanceHz: 300,
+    spatialSmoothness: 0.05,
+    maskThresholdPct: 1,
+  });
+  assert.equal(rampRes.diagnostics.validVoxels, rampVoxels.length);
+  assert.equal(rampRes.diagnostics.psiBoundHits, 0);
+  let maxFfErr = 0;
+  for (let i = 0; i < rampVoxels.length; i++) {
+    const err = Math.abs(rampRes.maps.fatFractionMap[i] - 15);
+    if (err > maxFfErr) maxFfErr = err;
+  }
+  assert.ok(maxFfErr < 0.05, `200..300 Hz ramp max |dFF| = ${maxFfErr.toFixed(4)}%`);
 });

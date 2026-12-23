@@ -727,3 +727,94 @@ test("MuscleMap whole-body pelvis/thigh dictionary names ROIs, excludes bones, i
     assert.ok(editLut.R[i] + editLut.G[i] + editLut.B[i] > 0, `MaskEditor LUT index ${i} must be visible`);
   }
 });
+
+test("mixed custom label maps never silently drop ROIs under generic or auto label schemes", async () => {
+  const { extractMuscleRois, inferAnatomicalRegion } = await import("../src/muscles.js");
+  const aff = new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+
+  const makeVol = (ids, voxelsPerLabel = 30) => {
+    const data = new Float32Array(ids.length * voxelsPerLabel);
+    ids.forEach((id, idx) => data.fill(id, idx * voxelsPerLabel, (idx + 1) * voxelsPerLabel));
+    return { dims: [voxelsPerLabel, ids.length, 1], affine: aff, data };
+  };
+
+  // Mixed generic maps with an accidental MuscleMap ID collision must stay generic and keep EVERY label
+  const mixedCases = [
+    [1, 2, 7101],
+    [1, 2, 6171],
+    [1, 2, 3, 2101],
+  ];
+  for (const ids of mixedCases) {
+    const vol = makeVol(ids);
+    const expectedCodes = ids.map((id) => `ROI${id}`);
+    for (const labelScheme of ["generic", "auto"]) {
+      const rois = extractMuscleRois({ labelMapVolume: vol, labelScheme, minVoxels: 20 });
+      assert.deepEqual(
+        rois.map((r) => r.code),
+        expectedCodes,
+        `ids=${JSON.stringify(ids)} scheme=${labelScheme} must preserve all generic ROIs`,
+      );
+      assert.ok(rois.every((r) => r.source === "uploaded-labelmap"));
+    }
+  }
+
+  // Explicit labelScheme: "generic" must NEVER classify even pure MuscleMap IDs as MuscleMap
+  const pureWholebody = makeVol([8141, 8142, 6171]);
+  const forcedGeneric = extractMuscleRois({ labelMapVolume: pureWholebody, labelScheme: "generic", minVoxels: 20 });
+  assert.deepEqual(forcedGeneric.map((r) => r.code), ["ROI6171", "ROI8141", "ROI8142"]);
+
+  // Matched MuscleMap volume with an extra custom non-bone ROI preserves the custom ROI while excluding known bone
+  const mostlyMuscleMap = makeVol([7101, 7102, 7111, 7112, 6171, 9999]);
+  const matchedRois = extractMuscleRois({ labelMapVolume: mostlyMuscleMap, labelScheme: "auto", minVoxels: 20 });
+  assert.deepEqual(matchedRois.map((r) => r.code), ["VL_L", "VL_R", "VI_L", "VI_R", "ROI9999"]);
+
+  // Mixed custom labels containing 7101 must NOT override filename region inference
+  assert.equal(
+    inferAnatomicalRegion({
+      labelMapVolume: makeVol([1, 2, 7101]),
+      filenames: ["left_arm_fse.nii.gz"],
+      fallbackBodyPart: "leg",
+    }),
+    "arm",
+  );
+});
+
+test("underscore-delimited filenames infer thigh and arm anatomy accurately and resolve acquisition matrix", async () => {
+  const { inferAnatomicalRegion } = await import("../src/muscles.js");
+  const aff = new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 5, 0, 0, 0, 0, 1]);
+  const fseVol = { dims: [8, 8, 4], affine: aff, data: new Float32Array(256).fill(200) };
+
+  assert.equal(inferAnatomicalRegion({ filenames: ["subject_thigh_fse.nii.gz"], fallbackBodyPart: "leg" }), "thigh");
+  assert.equal(inferAnatomicalRegion({ filenames: ["sub-01_thigh_T2w.nii.gz"], fallbackBodyPart: "leg" }), "thigh");
+  assert.equal(inferAnatomicalRegion({ filenames: ["left_arm_fse.nii.gz"], fallbackBodyPart: "leg" }), "arm");
+  // Non-anatomical substrings must not trigger false matches
+  assert.equal(inferAnatomicalRegion({ filenames: ["warm_phantom.nii.gz"], fallbackBodyPart: "thigh" }), "thigh");
+  assert.equal(inferAnatomicalRegion({ filenames: ["legacy_scan.nii.gz"], fallbackBodyPart: "arm" }), "arm");
+
+  const thighStudy = classifyStudy([{ name: "subject_thigh_fse.nii.gz", volume: fseVol }]);
+  assert.equal(thighStudy.bodyPart, "thigh");
+  assert.equal(thighStudy.acqMatrix, 256);
+  assert.equal(thighStudy.acqMatrixFromSidecar, false);
+
+  const bidsThighStudy = classifyStudy([{ name: "sub-01_thigh_T2w.nii.gz", volume: fseVol }]);
+  assert.equal(bidsThighStudy.bodyPart, "thigh");
+  assert.equal(bidsThighStudy.acqMatrix, 256);
+
+  const armStudy = classifyStudy([{ name: "left_arm_fse.nii.gz", volume: fseVol }]);
+  assert.equal(armStudy.bodyPart, "arm");
+  assert.equal(armStudy.acqMatrix, 192);
+  assert.equal(armStudy.acqMatrixFromSidecar, false);
+
+  // Overriding bodyPart to "arm" on a non-sidecar leg study resolves arm's 192 acquisition matrix
+  const neutralStudy = classifyStudy([{ name: "scan_fse.nii.gz", volume: fseVol }]);
+  assert.equal(neutralStudy.bodyPart, "leg");
+  assert.equal(neutralStudy.acqMatrix, 256);
+  const armRun = await runLimbStackPipeline(neutralStudy, {
+    bodyPart: "arm",
+    registrationMode: "none",
+    bodyMaskMode: "none",
+    runTractography: false,
+  });
+  assert.equal(armRun.provenance.bodyPart, "arm");
+  assert.equal(armRun.provenance.acqMatrix, 192);
+});

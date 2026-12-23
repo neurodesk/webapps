@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { decodeNiftiBuffer, readNiftiImageData } from "@neurodesk/webapp-components/file-io/nifti";
-import { buildPreviewNifti, choosePreviewLevel, previewStrides, readPreviewVolume } from "../src/preview.js";
+import { buildPreviewNifti, choosePreviewLevel, createViewQueue, previewStrides, readPreviewVolume, resolvePreviewSpacingUm } from "../src/preview.js";
 
 test("choosePreviewLevel selects the finest OME-Zarr level within the voxel budget", () => {
   const stack = {
@@ -87,4 +87,108 @@ test("readPreviewVolume respects AbortSignal mid-read", async () => {
     { name: "AbortError" },
   );
   assert.equal(calls, 2);
+});
+
+test("buildPreviewNifti applies anisotropic form voxel sizes, pyramid levelScale, strides, and axis permutation to NIfTI pixdim and sform", async () => {
+  // Multi-level stack where level 1 has 2x Y/X scale (levelScale = [1, 2, 2])
+  // and maxVoxels forces previewStrides [1, 2, 2] on level 1 shape [4, 16, 12] -> [4, 8, 6].
+  const stack = {
+    shape: [4, 32, 24],
+    voxelSizeUm: { z: 5, y: 2, x: null },
+    levels: [
+      { shape: [4, 32, 24], scale: { z: 5, y: 2, x: 2 } },
+      { shape: [4, 16, 12], scale: { z: 5, y: 4, x: 4 } },
+    ],
+    async readPlane(_z, level) {
+      assert.equal(level, 1);
+      return new Uint16Array(16 * 12).fill(42);
+    },
+  };
+  const preview = await readPreviewVolume(stack, { maxVoxels: 250 });
+  assert.equal(preview.level, 1);
+  assert.deepEqual(preview.levelScale, [1, 2, 2]);
+  assert.deepEqual(preview.strides, [1, 2, 2]);
+  assert.deepEqual(preview.shape, [4, 8, 6]);
+
+  // Manual form calibration [10, 3, 2.5] µm -> effective source spacing [10*1*1, 3*2*2, 2.5*2*2] = [10, 12, 10] µm.
+  // Orientation "rps": stack z -> R (axis 2), stack y -> P/A (axis 0, flipped), stack x -> S (axis 1).
+  // So atlas order (A, S, R) shape is [8, 6, 4] and spacingUm is [12, 10, 10] µm -> [0.012, 0.010, 0.010] mm.
+  const built = buildPreviewNifti(preview, { orientation: "rps", voxelSizeUm: ["10", "3", "2.5"] });
+  assert.deepEqual(built.shape, [8, 6, 4]);
+  assert.deepEqual(built.spacingUm, [12, 10, 10]);
+
+  const decoded = await decodeNiftiBuffer(
+    built.bytes.buffer.slice(built.bytes.byteOffset, built.bytes.byteOffset + built.bytes.byteLength),
+  );
+  const { header } = readNiftiImageData(decoded, Float32Array);
+  assert.ok(Math.abs(header.pixDims[1] - 0.012) < 1e-6);
+  assert.ok(Math.abs(header.pixDims[2] - 0.010) < 1e-6);
+  assert.ok(Math.abs(header.pixDims[3] - 0.010) < 1e-6);
+  // gridHeader maps x = -sr, y = -sa, z = -ss (mm)
+  assert.ok(Math.abs(header.affine[0][2] - (-0.010)) < 1e-6);
+  assert.ok(Math.abs(header.affine[1][0] - (-0.012)) < 1e-6);
+  assert.ok(Math.abs(header.affine[2][1] - (-0.010)) < 1e-6);
+
+  // Blank or invalid form values fall back to stack metadata (z=5, y=2) and then 1 µm (x=null -> 1).
+  assert.deepEqual(
+    resolvePreviewSpacingUm(preview, ["", "-4", "abc"]),
+    [5 * 1 * 1, 2 * 2 * 2, 1 * 2 * 2],
+  );
+});
+
+test("createViewQueue serializes overlapping loads and skips superseded revisions", async () => {
+  const viewQueue = createViewQueue();
+  const events = [];
+  let active = 0;
+  let maxActive = 0;
+  let markFirstStarted;
+  const firstStarted = new Promise((resolve) => {
+    markFirstStarted = resolve;
+  });
+  let releaseFirst;
+  const firstGate = new Promise((resolve) => {
+    releaseFirst = resolve;
+  });
+
+  const p1 = viewQueue.enqueue(async (isCurrent) => {
+    active++;
+    maxActive = Math.max(maxActive, active);
+    events.push("start:1");
+    markFirstStarted();
+    await firstGate;
+    active--;
+    events.push(`end:1:current=${isCurrent()}`);
+    return "first";
+  });
+
+  await firstStarted;
+
+  const p2 = viewQueue.enqueue(async () => {
+    active++;
+    maxActive = Math.max(maxActive, active);
+    events.push("start:2");
+    active--;
+    return "second";
+  });
+
+  const p3 = viewQueue.enqueue(async (isCurrent) => {
+    active++;
+    maxActive = Math.max(maxActive, active);
+    events.push("start:3");
+    await Promise.resolve();
+    active--;
+    events.push(`end:3:current=${isCurrent()}`);
+    return "third";
+  });
+
+  assert.equal(viewQueue.revision, 3);
+  releaseFirst();
+  const [r1, r2, r3] = await Promise.all([p1, p2, p3]);
+
+  assert.equal(maxActive, 1);
+  assert.deepEqual(events, ["start:1", "end:1:current=false", "start:3", "end:3:current=true"]);
+  assert.equal(r1.skipped, true);
+  assert.equal(r2.skipped, true);
+  assert.equal(r3.skipped, false);
+  assert.equal(r3.value, "third");
 });

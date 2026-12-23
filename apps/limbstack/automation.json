@@ -136,10 +136,11 @@
           "type": "string",
           "enum": [
             "leg",
+            "thigh",
             "arm"
           ],
           "default": "leg",
-          "description": "Anatomical region (leg defaults to 256 acquisition matrix; arm to 192)."
+          "description": "Anatomical region (leg and thigh default to 256 acquisition matrix; arm to 192)."
         },
         "blendMode": {
           "type": "string",
@@ -192,11 +193,12 @@
         "labelScheme": {
           "type": "string",
           "enum": [
+            "auto",
             "generic",
             "workshop-leg"
           ],
-          "default": "generic",
-          "description": "Naming scheme for uploaded integer label maps (generic ROI IDs or workshop lower-leg taxonomy)."
+          "default": "auto",
+          "description": "Naming scheme for uploaded integer label maps (auto-detect MuscleMap IDs, generic ROI IDs, or workshop lower-leg taxonomy)."
         },
         "degibbs": {
           "type": "boolean",

@@ -189,7 +189,7 @@ $("openTractStudio").onclick = async () => {
     $("openTractStudio").disabled = false;
   }
 };
-let exampleLabelScheme = "generic";
+let exampleLabelScheme = "auto";
 let activeWorker = null; // dedicated to processing + retrack state
 let auxWorkers = new Set(); // short-lived workers for ZIP extraction & classification
 let busy = false;
@@ -462,7 +462,7 @@ async function previewFirstInputVolume() {
 
 let activeAbort = null;
 
-async function loadPrimaryFiles(filesPromise, signal = null, { labelScheme = "generic" } = {}) {
+async function loadPrimaryFiles(filesPromise, signal = null, { labelScheme = "auto" } = {}) {
   if (busy) throw new Error("Processing is active. Cancel or wait before loading new files.");
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -509,7 +509,7 @@ async function loadPrimaryFiles(filesPromise, signal = null, { labelScheme = "ge
 
 function importPrimaryFiles(files) {
   exampleControl.cancel();
-  return loadPrimaryFiles(Promise.resolve(files), null, { labelScheme: "generic" }).catch((error) => {
+  return loadPrimaryFiles(Promise.resolve(files), null, { labelScheme: "auto" }).catch((error) => {
     setStatus(
       error.name === "AbortError" ? "Loading cancelled" : error.message,
       error.name !== "AbortError",
@@ -571,7 +571,7 @@ const exampleControl = createExampleSelector({
     const files = await fetchFiles();
     assertCurrent();
     // Preserve the user's selected algorithm controls; only record the example's label scheme metadata
-    const scheme = example.automation?.parameters?.labelScheme ?? "generic";
+    const scheme = example.automation?.parameters?.labelScheme ?? "auto";
     await loadPrimaryFiles(Promise.resolve(files), signal, { labelScheme: scheme });
     assertCurrent();
   },
@@ -1247,7 +1247,7 @@ registerAppAutomation({
         ...(inputs.sidecar ?? []),
       ];
       await loadPrimaryFiles(Promise.resolve(primary), signal, {
-        labelScheme: parameters?.labelScheme ?? "generic",
+        labelScheme: parameters?.labelScheme ?? "auto",
       });
       if (inputs.segmentation?.length) {
         extraSegFiles = await normalizeDroppedFiles(inputs.segmentation, "segmentation", signal);

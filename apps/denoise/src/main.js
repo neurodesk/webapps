@@ -304,7 +304,6 @@ async function loadFiles(filesPromise, signal, { assertCurrent, label = "Reading
     assertCurrent?.();
     const [nz] = volume.dims;
     const is3dSpatial = nz > 1 && volume.axisKind !== "t";
-    syncDimensionViews(is3dSpatial);
     const names = outputNames(file.name);
     let view;
     if (volume.format === "nifti") {
@@ -318,12 +317,13 @@ async function loadFiles(filesPromise, signal, { assertCurrent, label = "Reading
       );
     }
     await show(view, { signal: current });
+    current.throwIfAborted();
+    assertCurrent?.();
+    syncDimensionViews(is3dSpatial);
     if (attached) {
       viewer.sliceType = layout;
       viewer.crosshairWidth = is3dSpatial ? 1 : 0;
     }
-    current.throwIfAborted();
-    assertCurrent?.();
 
     input = { ...volume, file, view };
     clearOutputs();

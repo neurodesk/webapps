@@ -8,8 +8,14 @@ import { atlasOrderShape, parseOrientation } from "@neurodesk/lightsheet-atlas/s
 export const PREVIEW_MAX_VOXELS = 4_000_000;
 const AXES = ["z", "y", "x"];
 
+function positiveNumber(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
 function positiveSpacing(raw) {
-  return raw.map((v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : 1));
+  return raw.map((v) => positiveNumber(v) ?? 1);
 }
 
 /**
@@ -21,16 +27,17 @@ export function choosePreviewLevel(stack, { voxelSizeUm, maxVoxels = PREVIEW_MAX
     voxelSizeUm ?? [stack.voxelSizeUm?.z, stack.voxelSizeUm?.y, stack.voxelSizeUm?.x],
   );
   if (!Array.isArray(stack.levels) || stack.levels.length <= 1) {
-    return { level: 0, shape: stack.shape, voxelSizeUm: baseSpacing };
+    return { level: 0, shape: stack.shape, voxelSizeUm: baseSpacing, levelScale: [1, 1, 1] };
   }
   const top = stack.levels[0];
   const levelInfo = (level, index) => {
-    const spacing = baseSpacing.map((v, k) => {
-      const declared = level.scale?.[AXES[k]];
-      const base = top.scale?.[AXES[k]];
-      return declared > 0 && base > 0 ? (v * declared) / base : (v * top.shape[k]) / level.shape[k];
+    const levelScale = AXES.map((axis, k) => {
+      const declared = level.scale?.[axis];
+      const base = top.scale?.[axis];
+      return declared > 0 && base > 0 ? declared / base : top.shape[k] / level.shape[k];
     });
-    return { level: index, shape: level.shape, voxelSizeUm: spacing };
+    const spacing = baseSpacing.map((v, k) => v * levelScale[k]);
+    return { level: index, shape: level.shape, voxelSizeUm: spacing, levelScale };
   };
   for (let i = 0; i < stack.levels.length; i++) {
     const candidate = stack.levels[i];
@@ -58,7 +65,9 @@ export function previewStrides(shape, maxVoxels = PREVIEW_MAX_VOXELS) {
  * the full-resolution stack into memory.
  */
 export async function readPreviewVolume(stack, { voxelSizeUm, maxVoxels = PREVIEW_MAX_VOXELS, signal, onProgress } = {}) {
-  const source = choosePreviewLevel(stack, { voxelSizeUm, maxVoxels });
+  const rawMetadata = voxelSizeUm ?? [stack.voxelSizeUm?.z, stack.voxelSizeUm?.y, stack.voxelSizeUm?.x];
+  const metadataVoxelSizeUm = [0, 1, 2].map((k) => positiveNumber(rawMetadata[k]));
+  const source = choosePreviewLevel(stack, { voxelSizeUm: rawMetadata, maxVoxels });
   const [sz, sy, sx] = previewStrides(source.shape, maxVoxels);
   const [nz, ny, nx] = source.shape;
   const outZ = Math.ceil(nz / sz);
@@ -88,13 +97,34 @@ export async function readPreviewVolume(stack, { voxelSizeUm, maxVoxels = PREVIE
     data,
     shape: [outZ, outY, outX],
     spacingUm,
+    metadataVoxelSizeUm,
     level: source.level,
+    levelScale: source.levelScale,
     strides: [sz, sy, sx],
   };
 }
 
+/**
+ * Resolves physical preview voxel spacing (µm along z, y, x) from current form values,
+ * falling back to stack metadata and then 1 µm, scaled by pyramid `levelScale` and `strides`.
+ */
+export function resolvePreviewSpacingUm(preview, voxelSizeUm) {
+  const levelScale = preview.levelScale ?? [1, 1, 1];
+  const strides = preview.strides ?? [1, 1, 1];
+  const metadata = preview.metadataVoxelSizeUm ?? null;
+  return [0, 1, 2].map((k) => {
+    const fromForm = positiveNumber(voxelSizeUm?.[k]);
+    if (fromForm !== null) return fromForm * levelScale[k] * strides[k];
+    const fromMeta = positiveNumber(metadata?.[k]);
+    if (fromMeta !== null) return fromMeta * levelScale[k] * strides[k];
+    const cached = positiveNumber(preview.spacingUm?.[k]);
+    if (cached !== null) return cached;
+    return levelScale[k] * strides[k];
+  });
+}
+
 /** Reorients a preview volume into BrainGlobe `asr` order and encodes display-windowed NIfTI bytes. */
-export function buildPreviewNifti(preview, { orientation = "asr" } = {}) {
+export function buildPreviewNifti(preview, { orientation = "asr", voxelSizeUm } = {}) {
   let effectiveOrientation = "asr";
   let axes;
   try {
@@ -122,8 +152,34 @@ export function buildPreviewNifti(preview, { orientation = "asr" } = {}) {
       }
     }
   }
-  const spacingUm = atlasOrderShape(preview.spacingUm, effectiveOrientation);
+  const sourceSpacingUm = resolvePreviewSpacingUm(preview, voxelSizeUm);
+  const spacingUm = atlasOrderShape(sourceSpacingUm, effectiveOrientation);
   const header = gridHeader(outShape, spacingUm);
   const bytes = new Uint8Array(createNiftiFromData(reoriented, header, displayWindow(reoriented)));
   return { bytes, shape: outShape, spacingUm, orientation: effectiveOrientation };
+}
+
+/**
+ * Serializes async viewer transitions with a monotonic revision counter so rapid form edits
+ * or run transitions never overlap `loadVolumes` and superseded updates cannot commit stale state.
+ */
+export function createViewQueue() {
+  let revision = 0;
+  let queue = Promise.resolve();
+  return {
+    get revision() {
+      return revision;
+    },
+    enqueue(task) {
+      const myRevision = ++revision;
+      const isCurrent = () => myRevision === revision;
+      const run = queue.catch(() => {}).then(async () => {
+        if (!isCurrent()) return { skipped: true, revision: myRevision };
+        const value = await task(isCurrent);
+        return { skipped: !isCurrent(), revision: myRevision, value };
+      });
+      queue = run.catch(() => {});
+      return run;
+    },
+  };
 }

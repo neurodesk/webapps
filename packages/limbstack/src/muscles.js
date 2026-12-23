@@ -166,14 +166,35 @@ const FALLBACK_COLORS = [
   [69, 123, 157], [249, 132, 74], [181, 131, 141], [72, 202, 228],
 ];
 
+const WHOLEBODY_MUSCLE_VALUES = new Set();
 const WHOLEBODY_REGION_BY_VALUE = new Map();
 for (const def of MUSCLEMAP_WHOLEBODY_MUSCLES) {
-  for (const lv of def.wholebodyValues) WHOLEBODY_REGION_BY_VALUE.set(lv, def.region);
+  for (const lv of def.wholebodyValues) {
+    WHOLEBODY_MUSCLE_VALUES.add(lv);
+    WHOLEBODY_REGION_BY_VALUE.set(lv, def.region);
+  }
 }
 for (const boneVal of WHOLEBODY_BONE_VALUES) {
   if (boneVal >= 8000) WHOLEBODY_REGION_BY_VALUE.set(boneVal, "leg");
   else if (boneVal >= 7000) WHOLEBODY_REGION_BY_VALUE.set(boneVal, "thigh");
   else WHOLEBODY_REGION_BY_VALUE.set(boneVal, "pelvis");
+}
+
+const ARM_FILENAME_RE = /(?:^|[^a-z])(?:arm|forearm)(?:[^a-z]|$)/i;
+const THIGH_FILENAME_RE = /(?:^|[^a-z])(?:thigh|femur|quad(?:riceps)?|hamstrings?|glute(?:us|al|s)?|pelvis)(?:[^a-z]|$)/i;
+const LEG_FILENAME_RE = /(?:^|[^a-z])(?:leg|calf|tibia|soleus|gastroc(?:nemius)?)(?:[^a-z]|$)/i;
+
+/**
+ * Infer anatomical region ("arm", "thigh", or "leg") from a filename using
+ * non-letter boundaries so underscore-delimited names (e.g. `subject_thigh_fse.nii.gz`,
+ * `sub-01_thigh_T2w.nii.gz`, `left_arm_fse.nii.gz`) match accurately without false hits.
+ */
+export function inferBodyPartFromFilename(filename) {
+  const name = String(filename || "");
+  if (ARM_FILENAME_RE.test(name)) return "arm";
+  if (THIGH_FILENAME_RE.test(name)) return "thigh";
+  if (LEG_FILENAME_RE.test(name)) return "leg";
+  return null;
 }
 
 const ALL_BY_CODE = new Map([
@@ -209,16 +230,22 @@ function pushBilateralRois(rois, def, values, counts, minVoxels, source) {
 }
 
 function detectLabelSpace(counts) {
-  let knownWholebody = 0;
+  let knownMuscle = 0;
+  let knownBone = 0;
   let total = 0;
   for (const id of counts.keys()) {
     total++;
-    if (WHOLEBODY_REGION_BY_VALUE.has(id)) knownWholebody++;
+    if (WHOLEBODY_MUSCLE_VALUES.has(id)) knownMuscle++;
+    else if (WHOLEBODY_BONE_VALUES.has(id)) knownBone++;
   }
-  if (knownWholebody > 0 && knownWholebody === total) {
+  const knownWholebody = knownMuscle + knownBone;
+  if (knownMuscle === 0 || total === 0) {
+    return "custom";
+  }
+  if (knownWholebody === total) {
     return "musclemap-wholebody-v1.4";
   }
-  if (knownWholebody > 0 && Math.max(...counts.keys()) >= 1101) {
+  if (knownWholebody >= 2 && knownWholebody / total >= 0.8) {
     return "musclemap-wholebody-v1.4";
   }
   return "custom";
@@ -236,24 +263,26 @@ export function inferAnatomicalRegion({
   if (labelMapVolume?.data) {
     const data = labelMapVolume.data;
     const step = Math.max(1, Math.floor(data.length / 50000));
+    const sampledCounts = new Map();
     let thighPelvis = 0;
     let leg = 0;
     for (let i = 0; i < data.length; i += step) {
       const v = Math.round(data[i]);
       if (v <= 0) continue;
+      sampledCounts.set(v, (sampledCounts.get(v) ?? 0) + 1);
       const region = WHOLEBODY_REGION_BY_VALUE.get(v);
       if (region === "thigh" || region === "pelvis") thighPelvis++;
       else if (region === "leg") leg++;
     }
-    if (thighPelvis > 0 && thighPelvis >= leg) return "thigh";
-    if (leg > 0 && leg > thighPelvis) return "leg";
+    if (detectLabelSpace(sampledCounts) === "musclemap-wholebody-v1.4") {
+      if (thighPelvis > 0 && thighPelvis >= leg) return "thigh";
+      if (leg > 0 && leg > thighPelvis) return "leg";
+    }
   }
 
   for (const rawName of filenames) {
-    const name = String(rawName || "");
-    if (/\barm\b|arm\d|forearm/i.test(name)) return "arm";
-    if (/\bthigh\b|thigh\d|femur|quadriceps|hamstring|glute|pelvis/i.test(name)) return "thigh";
-    if (/\bleg\b|leg\d|calf|tibia|soleus/i.test(name)) return "leg";
+    const inferred = inferBodyPartFromFilename(rawName);
+    if (inferred) return inferred;
   }
 
   return fallbackBodyPart ?? "leg";
@@ -262,13 +291,14 @@ export function inferAnatomicalRegion({
 /**
  * Extract trackable muscle ROIs from either:
  *   1. A MuscleMap segmentation volume (whole-body v1.4 incl. pelvis/thigh/leg, thigh/pelvis/leg/forearm v0.0)
- *   2. An uploaded integer label map (using generic ROI<id> names unless `labelScheme: "workshop-leg"` is specified)
+ *   2. An uploaded integer label map (auto-detecting MuscleMap whole-body labels under `labelScheme: "auto"`,
+ *      preserving generic `ROI<id>` names under `"generic"`, or mapping 1..11 under `"workshop-leg"`)
  *   3. Individual binary muscle masks ({ muscleCode, volume }) covering leg, arm, or custom ROIs
  */
 export function extractMuscleRois({
   labelMapVolume = null,
   labelSpaceId = null,
-  labelScheme = "generic", // 'generic' | 'workshop-leg'
+  labelScheme = "auto", // 'auto' | 'generic' | 'workshop-leg'
   muscleMasks = [],
   minVoxels = 20,
 } = {}) {
@@ -306,12 +336,30 @@ export function extractMuscleRois({
   }
   if (counts.size === 0) return [];
 
-  const detectedSpace = labelSpaceId ?? detectLabelSpace(counts);
+  const detectedSpace = labelSpaceId ?? (labelScheme === "auto" ? detectLabelSpace(counts) : "custom");
 
   if (detectedSpace === "musclemap-wholebody-v1.4") {
     const rois = [];
+    const handled = new Set(WHOLEBODY_BONE_VALUES);
     for (const def of MUSCLEMAP_WHOLEBODY_MUSCLES) {
+      for (const lv of def.wholebodyValues) handled.add(lv);
       pushBilateralRois(rois, def, def.wholebodyValues, counts, minVoxels, "musclemap-wholebody-v1.4");
+    }
+    const extraIds = [...counts.keys()]
+      .filter((id) => !handled.has(id) && (counts.get(id) ?? 0) >= minVoxels)
+      .sort((a, b) => a - b);
+    for (const id of extraIds) {
+      rois.push({
+        code: `ROI${id}`,
+        name: `Region ${id}`,
+        region: null,
+        side: null,
+        labelValues: [id],
+        color: distinctColor(rois.length),
+        defaultTracks: 1000,
+        voxelCount: counts.get(id),
+        source: "uploaded-labelmap",
+      });
     }
     return rois;
   }

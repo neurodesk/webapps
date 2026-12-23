@@ -39,14 +39,17 @@ export function resolveOffResonanceBound(maxOffResonanceHz = 300, timingMeta = n
         aliasPeriodHz,
         nyquistHz,
         clamped: true,
+        periodic: true,
       };
     }
+    const periodic = requestedHz >= nyquistHz - 1e-6;
     return {
       requestedHz,
-      effectiveHz: requestedHz,
+      effectiveHz: periodic ? nyquistHz : requestedHz,
       aliasPeriodHz,
       nyquistHz,
       clamped: false,
+      periodic,
     };
   }
   return {
@@ -55,7 +58,20 @@ export function resolveOffResonanceBound(maxOffResonanceHz = 300, timingMeta = n
     aliasPeriodHz: null,
     nyquistHz: null,
     clamped: false,
+    periodic: false,
   };
+}
+
+/**
+ * Wrap an off-resonance frequency modulo `wrapPeriodHz` into the canonical
+ * half-open Nyquist interval `(-wrapPeriodHz / 2, +wrapPeriodHz / 2]`.
+ */
+function canonicalizePeriodicPsi(psi, wrapPeriodHz) {
+  if (!(wrapPeriodHz > 0)) return psi;
+  const half = 0.5 * wrapPeriodHz;
+  let wrapped = ((((psi + half) % wrapPeriodHz) + wrapPeriodHz) % wrapPeriodHz) - half;
+  if (wrapped <= -half + 1e-12) wrapped = half;
+  return wrapped === 0 ? 0 : wrapped;
 }
 
 /**
@@ -548,7 +564,9 @@ export function detectPhaseSign({
 
   // Always use the multipeak ISMRM 6-peak spectrum to break conjugation symmetry
   const { cRe, cIm } = computeFatDephasing(teSec, imagingFrequencyMHz, 'ismrm-6peak', 1);
-  const { effectiveHz: effectiveMaxHz } = resolveOffResonanceBound(maxOffResonanceHz, timingMeta);
+  const bound = resolveOffResonanceBound(maxOffResonanceHz, timingMeta);
+  const effectiveMaxHz = bound.effectiveHz;
+  const wrapPeriodHz = bound.periodic ? bound.aliasPeriodHz : 0;
   const { grid: psiGrid, step: psiStep } = buildOffResonanceGrid(effectiveMaxHz, 10);
   const r2Grid = buildR2StarGrid(maxR2Star, 9);
   const designs = Array.from(r2Grid, (r2) => buildDesignAtR2(teSec, cRe, cIm, r2));
@@ -618,6 +636,8 @@ export function detectPhaseSign({
         }
       }
       const psi0 = psiGrid[bestP];
+      const psiLo = wrapPeriodHz > 0 ? psi0 - psiRefineHalf : Math.max(-effectiveMaxHz, psi0 - psiRefineHalf);
+      const psiHi = wrapPeriodHz > 0 ? psi0 + psiRefineHalf : Math.min(effectiveMaxHz, psi0 + psiRefineHalf);
       const ref = refineComplexVoxel(
         yRe,
         yIm,
@@ -627,8 +647,8 @@ export function detectPhaseSign({
         cIm,
         psi0,
         r2Grid[bestR],
-        Math.max(-effectiveMaxHz, psi0 - psiRefineHalf),
-        Math.min(effectiveMaxHz, psi0 + psiRefineHalf),
+        psiLo,
+        psiHi,
         maxR2Star,
         scratch,
         lmBuf,
@@ -662,11 +682,12 @@ export function detectPhaseSign({
  * Extract up to `maxK` candidate local minima from a 1D cost curve `costs[0..P-1]`,
  * always keeping the global argmin and optional `guidedIdx`.
  */
-function extractTopKCandidates(costs, bestR2Idx, psiGrid, maxK, guidedIdx, outPsi, outR2, outCost, base) {
+function extractTopKCandidates(costs, bestR2Idx, psiGrid, maxK, guidedIdx, outPsi, outR2, outCost, base, periodic = false) {
   const P = costs.length;
+  const searchLen = periodic && P > 2 ? P - 1 : P;
   let globalIdx = 0;
   let globalCost = costs[0];
-  for (let p = 1; p < P; p++) {
+  for (let p = 1; p < searchLen; p++) {
     const c = costs[p];
     if (c < globalCost - 1e-12 || (Math.abs(c - globalCost) <= 1e-12 && Math.abs(psiGrid[p]) < Math.abs(psiGrid[globalIdx]))) {
       globalCost = c;
@@ -675,10 +696,14 @@ function extractTopKCandidates(costs, bestR2Idx, psiGrid, maxK, guidedIdx, outPs
   }
 
   const candIdx = [];
-  for (let p = 0; p < P; p++) {
+  for (let p = 0; p < searchLen; p++) {
     const c = costs[p];
-    const leftOk = p === 0 || c <= costs[p - 1];
-    const rightOk = p === P - 1 || c <= costs[p + 1];
+    const leftOk = periodic
+      ? c <= costs[p === 0 ? searchLen - 1 : p - 1]
+      : p === 0 || c <= costs[p - 1];
+    const rightOk = periodic
+      ? c <= costs[p === searchLen - 1 ? 0 : p + 1]
+      : p === P - 1 || c <= costs[p + 1];
     if (leftOk && rightOk) {
       candIdx.push(p);
     }
@@ -855,7 +880,7 @@ export function solveComplexMultiEcho({
   const bound = resolveOffResonanceBound(maxOffResonanceHz, timingMeta);
   const effectiveMaxHz = bound.effectiveHz;
   const aliasPeriodHz = bound.aliasPeriodHz;
-  const wrapPeriodHz = bound.clamped ? aliasPeriodHz : 0;
+  const wrapPeriodHz = bound.periodic ? aliasPeriodHz : 0;
 
   const { grid: psiGrid, step: psiStep } = buildOffResonanceGrid(effectiveMaxHz, 10);
   const r2Grid = buildR2StarGrid(maxR2Star, 13);
@@ -879,7 +904,7 @@ export function solveComplexMultiEcho({
   const notes = [];
   if (bound.clamped) {
     notes.push(
-      `Off-resonance search bounded to ±${effectiveMaxHz.toFixed(1)} Hz (uniform-TE Nyquist limit, ΔTE = ${timingMeta.minDeltaMs.toFixed(2)} ms; requested ±${bound.requestedHz} Hz).`,
+      `Off-resonance search bounded to ±${effectiveMaxHz.toFixed(1)} Hz (uniform-TE Nyquist limit, ΔTE = ${timingMeta.minDeltaMs.toFixed(2)} ms; requested ±${bound.requestedHz} Hz); true off-resonance values beyond ±${effectiveMaxHz.toFixed(1)} Hz appear wrapped modulo ${aliasPeriodHz.toFixed(1)} Hz in the off-resonance map.`,
     );
   }
 
@@ -1074,6 +1099,7 @@ export function solveComplexMultiEcho({
       candR2Idx,
       candCost,
       slot * TOP_K_CANDIDATES,
+      wrapPeriodHz > 0,
     );
   }
 
@@ -1104,6 +1130,7 @@ export function solveComplexMultiEcho({
         cCandR2,
         cCandCost,
         cs * TOP_K_CANDIDATES,
+        wrapPeriodHz > 0,
       );
       cActive[cs] = 0;
     }
@@ -1221,11 +1248,12 @@ export function solveComplexMultiEcho({
     const chosenK = activeCand[slot];
     const psiInit = psiGrid[candPsiIdx[base + chosenK]];
     const r2Init = r2Grid[candR2Idx[base + chosenK]];
-    const psiLo = Math.max(-effectiveMaxHz, psiInit - psiRefineHalf);
-    const psiHi = Math.min(effectiveMaxHz, psiInit + psiRefineHalf);
+    const psiLo = wrapPeriodHz > 0 ? psiInit - psiRefineHalf : Math.max(-effectiveMaxHz, psiInit - psiRefineHalf);
+    const psiHi = wrapPeriodHz > 0 ? psiInit + psiRefineHalf : Math.min(effectiveMaxHz, psiInit + psiRefineHalf);
 
     const ref = refineComplexVoxel(yRe, yIm, ey, teSec, cRe, cIm, psiInit, r2Init, psiLo, psiHi, maxR2Star, scratch, lmBuf);
     if (!ref.converged) unconvergedVoxels++;
+    const finalPsi = wrapPeriodHz > 0 ? canonicalizePeriodicPsi(ref.psi, wrapPeriodHz) : ref.psi;
 
     const wNN = scratch.wNN * sMax;
     const fNN = scratch.fNN * sMax;
@@ -1270,7 +1298,7 @@ export function solveComplexMultiEcho({
       isFloat32Finite(wNN) &&
       isFloat32Finite(fNN) &&
       isFloat32Finite(ref.r2) &&
-      isFloat32Finite(ref.psi) &&
+      isFloat32Finite(finalPsi) &&
       isFloat32Finite(explainedEnergy);
     if (!allFloat32Safe) float32OverflowRejected++;
 
@@ -1280,11 +1308,11 @@ export function solveComplexMultiEcho({
       waterMap[vox] = wNN;
       fatMap[vox] = fNN;
       r2StarMap[vox] = ref.r2;
-      offResonanceMap[vox] = ref.psi;
+      offResonanceMap[vox] = finalPsi;
       explainedEnergyMap[vox] = Math.max(0, Math.min(1, explainedEnergy));
       validVoxels++;
       if (ref.r2 <= 1e-5 || ref.r2 >= maxR2Star - 1e-5) r2BoundHits++;
-      if (Math.abs(ref.psi) >= effectiveMaxHz - 1e-5) psiBoundHits++;
+      if (wrapPeriodHz <= 0 && Math.abs(finalPsi) >= effectiveMaxHz - 1e-5) psiBoundHits++;
     }
   }
 
@@ -1316,6 +1344,7 @@ export function solveComplexMultiEcho({
       requestedMaxOffResonanceHz: bound.requestedHz,
       effectiveMaxOffResonanceHz: effectiveMaxHz,
       offResonanceClamped: bound.clamped,
+      periodicOffResonanceWrap: wrapPeriodHz > 0,
       globalScaleRef: sRef,
       coarseIcmSweeps: coarseIcmInfo.sweeps,
       fineIcmSweeps: fineIcmInfo.sweeps,

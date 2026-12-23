@@ -13,6 +13,11 @@ const pkg = require('../package.json');
 
 export const LIMBSTACK_VERSION = pkg.version;
 
+const VALID_BODY_PARTS = new Set(['leg', 'thigh', 'arm']);
+const VALID_BLEND_MODES = new Set(['linear', 'upper', 'lower']);
+const VALID_BODY_MASK_MODES = new Set(['auto', 'generate', 'none']);
+const VALID_LABEL_SCHEMES = new Set(['auto', 'generic', 'workshop-leg']);
+
 function cliError(code, message) {
   const err = new Error(message);
   err.code = code;
@@ -82,7 +87,7 @@ export async function runLimbStack({
   blendMode = 'linear',
   bodyMaskMode = 'auto',
   bodyMaskThreshold = 0.25,
-  labelScheme = 'generic',
+  labelScheme = 'auto',
   reportPath = null,
   onLog = () => {},
 } = {}) {
@@ -91,6 +96,18 @@ export async function runLimbStack({
   }
   if (!outputDir) {
     throw cliError('MISSING_OUTPUT', 'An output directory is required.');
+  }
+  if (!VALID_BODY_PARTS.has(bodyPart)) {
+    throw cliError('INVALID_ARGS', `Invalid bodyPart "${bodyPart}" (expected leg, thigh, or arm).`);
+  }
+  if (!VALID_BLEND_MODES.has(blendMode)) {
+    throw cliError('INVALID_ARGS', `Invalid blendMode "${blendMode}" (expected linear, upper, or lower).`);
+  }
+  if (!VALID_BODY_MASK_MODES.has(bodyMaskMode)) {
+    throw cliError('INVALID_ARGS', `Invalid bodyMaskMode "${bodyMaskMode}" (expected auto, generate, or none).`);
+  }
+  if (!VALID_LABEL_SCHEMES.has(labelScheme)) {
+    throw cliError('INVALID_ARGS', `Invalid labelScheme "${labelScheme}" (expected auto, generic, or workshop-leg).`);
   }
 
   const outDir = resolve(outputDir);

@@ -17,7 +17,7 @@ import {
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { APP } from "./config.js";
-import { renderMetricsReport, renderMovieView, renderRecoveryView, renderTablePreview } from "./render.js";
+import { mapCanvasClickToMoviePixel, renderMetricsReport, renderMovieView, renderRecoveryView, renderTablePreview } from "./render.js";
 import { parsePreviewCircleRoi, resolveToolbarViewState } from "./view-state.js";
 import contract from "../automation.json";
 import examples from "../examples.json";
@@ -342,14 +342,17 @@ frameSlider.oninput = () => {
 $("gl1").addEventListener("click", (e) => {
   if (activeView !== "movie" || !lastMovieRect || !currentMovieState) return;
   const rect = $("gl1").getBoundingClientRect();
-  const px = (e.clientX - rect.left - lastMovieRect.dx) / lastMovieRect.scale - 0.5;
-  const py = (e.clientY - rect.top - lastMovieRect.dy) / lastMovieRect.scale - 0.5;
-  if (px < 0 || py < 0 || px >= lastMovieRect.iw || py >= lastMovieRect.ih) return;
-  const ix = Math.round(px);
-  const iy = Math.round(py);
+  const mapped = mapCanvasClickToMoviePixel({
+    clientX: e.clientX,
+    clientY: e.clientY,
+    rect,
+    movieRect: lastMovieRect,
+  });
+  if (!mapped) return;
+  const { px, py, ix, iy } = mapped;
   const fIdx = Math.min(currentMovieState.frames - 1, Math.max(0, Number(frameSlider.value) || 0));
   const val = currentMovieState.framesData[fIdx * lastMovieRect.iw * lastMovieRect.ih + iy * lastMovieRect.iw + ix];
-  $("location").textContent = `x=${ix}, y=${iy} · I=${Number(val).toFixed(1)}`;
+  const locationText = `x=${ix}, y=${iy} · I=${Number(val).toFixed(1)}`;
   if ($("roiMode").value === "circle") {
     $("bleachX").value = px.toFixed(2);
     $("bleachY").value = py.toFixed(2);
@@ -358,6 +361,7 @@ $("gl1").addEventListener("click", (e) => {
     renderActiveView();
     log.log(`Updated circle bleach center to (${px.toFixed(1)}, ${py.toFixed(1)}) px. Re-run analysis to refit.`);
   }
+  $("location").textContent = locationText;
 });
 
 // Atomic Undo banner (for picker replacement; page-drop Undo also supported via snapshot)
@@ -413,6 +417,8 @@ async function restoreUndoSnapshot() {
     hasPresetParams = Boolean(snap.hasPresetParams);
     currentPrimaryFile = snap.primaryFile;
     currentMaskFile = snap.maskFile;
+    currentMovieState = null;
+    currentTablePreview = null;
     reportFieldFiles("primaryInput", snap.primaryFile ? [snap.primaryFile] : []);
     reportFieldFiles("maskInput", snap.maskFile ? [snap.maskFile] : []);
     syncUi();
@@ -442,7 +448,7 @@ async function inspectFile(file, { signal: externalSignal, isUndo = false } = {}
   currentTablePreview = null;
   $("fileInfo").hidden = true;
   $("fileInfo").textContent = "";
-  syncToolbarControls();
+  renderActiveView();
   syncUi();
 
   try {
@@ -517,8 +523,11 @@ async function inspectFile(file, { signal: externalSignal, isUndo = false } = {}
       return;
     }
     if (gen !== loadGeneration) return;
+    currentMovieState = null;
+    currentTablePreview = null;
     $("fileInfo").textContent = err.message;
     $("fileInfo").hidden = false;
+    renderActiveView();
     log.log(`Inspection error: ${err.message}`, "error");
   } finally {
     if (activeController === ctrl) {
@@ -565,6 +574,8 @@ async function loadPrimaryFile(
   }
 
   currentPrimaryFile = file;
+  currentMovieState = null;
+  currentTablePreview = null;
   reportFieldFiles("primaryInput", file ? [file] : []);
   clearResults();
   syncUi();

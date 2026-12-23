@@ -24,7 +24,7 @@ import * as Config from './app/config.js';
 import { registerMuscleMapAutomation } from './automation.js';
 import { generateNiivueColormap, getLabelName, getLabelColor, getMuscleLabels, getLabelsForModel, getLabelsForLabelSpace } from './app/labels.js';
 import { editableLabelNames, editedSegmentation, findEditTarget } from './app/segmentation-edit.js';
-import { applyExampleStatus } from './app/example-status.js';
+import { applyExampleStatus, cancelActiveOperation } from './app/example-status.js';
 
 class MuscleMapApp {
   static VIEWER_UNAVAILABLE_GUIDANCE =
@@ -90,6 +90,8 @@ class MuscleMapApp {
     this._lastLocationData = null;
     this._suppressIntermediateResults = false;
     this._activeWorkerTask = null;
+    this._workerBusy = false;
+    this._exampleLoading = false;
     this.viewerAvailable = false;
     this.viewerUnavailableReason = '';
     this.fallbackPreview = new FallbackNiftiPreview({
@@ -326,11 +328,20 @@ class MuscleMapApp {
   // ==================== Event Listeners ====================
 
   handleExampleStatus(detail) {
+    const state = detail?.state;
+    if (state === 'loading') {
+      this._exampleLoading = true;
+    } else if (state === 'ready' || state === 'cancelled' || state === 'error' || detail?.error) {
+      this._exampleLoading = false;
+    }
     applyExampleStatus({
       progress: this.progress,
       log: (message) => this.updateOutput(message),
       detail,
+      isInferenceActive: this.isWorkerBusy(),
     });
+    this.syncRunButtonState();
+    this.syncPostprocessingControls();
   }
 
   async setupExamples() {
@@ -342,8 +353,14 @@ class MuscleMapApp {
       examples,
       footerStatus: true,
       onLoad: async (example, { fetchFiles, assertCurrent }) => {
+        if (this.isWorkerBusy()) {
+          throw new Error('Wait for processing to finish or cancel it before loading an example.');
+        }
         const files = await fetchFiles();
         assertCurrent();
+        if (this.isWorkerBusy()) {
+          throw new Error('Processing became active while loading the example.');
+        }
         this._imfUserMode = null;
         this.fileIOController.clearFiles();
         this.fileIOController.addFiles(files);
@@ -351,6 +368,7 @@ class MuscleMapApp {
         assertCurrent();
       },
     });
+    this.exampleSelector.setDisabled(this.isWorkerBusy());
     this.exampleSelector.addEventListener('nd-example-status', ({ detail }) => {
       this.handleExampleStatus(detail);
     });
@@ -644,8 +662,7 @@ class MuscleMapApp {
     }
 
     if (this.inputFile !== file) return;
-    const runBtn = document.getElementById('runSegmentation');
-    if (runBtn) runBtn.disabled = this.fileIOController.getSegmentEntries().length === 0;
+    this.syncRunButtonState();
 
     this.currentResultTab = 'input';
     const overlayControl = document.getElementById('overlayControl');
@@ -683,8 +700,7 @@ class MuscleMapApp {
       this.updateOutput('No displayable input image selected');
     }
 
-    const runBtn = document.getElementById('runSegmentation');
-    if (runBtn) runBtn.disabled = this.fileIOController.getSegmentEntries().length === 0;
+    this.syncRunButtonState();
   }
 
   async renderFallbackPreview(file, { stageName = 'Image' } = {}) {
@@ -720,17 +736,38 @@ class MuscleMapApp {
     return Config.MODELS.find(model => model.labelSpaceId === selectedLabelSpaceId) || Config.MODELS[0];
   }
 
-  setWorkerButtonsBusy(busy, statusLabel = 'Processing...') {
+  isExampleLoading() {
+    return Boolean(this._exampleLoading) || this.exampleSelector?.dataset?.exampleState === 'loading';
+  }
+
+  isWorkerBusy() {
+    return Boolean(this._workerBusy) || Boolean(this._activeWorkerTask) || this.inferenceExecutor.isRunning();
+  }
+
+  isActionLocked() {
+    return this.isWorkerBusy() || this.isExampleLoading();
+  }
+
+  syncRunButtonState() {
     const runBtn = document.getElementById('runSegmentation');
+    if (runBtn) {
+      runBtn.disabled = this.isActionLocked() || this.fileIOController.getSegmentEntries().length === 0;
+    }
+  }
+
+  setWorkerButtonsBusy(busy, statusLabel = 'Processing...') {
+    this._workerBusy = Boolean(busy);
     const consolidateBtn = document.getElementById('consolidateSegmentations');
     const calculateMetricsBtn = document.getElementById('calculateMetrics');
     const consolidationSourceCount = this.getAvailableSegmentationSources()
       .filter(source => source.type !== 'consolidated')
       .length;
+    const locked = this.isActionLocked();
 
-    if (runBtn) runBtn.disabled = busy || this.fileIOController.getSegmentEntries().length === 0;
-    if (consolidateBtn) consolidateBtn.disabled = busy || consolidationSourceCount <= 1;
-    if (calculateMetricsBtn) calculateMetricsBtn.disabled = busy || !this.canCalculateMetrics();
+    this.exampleSelector?.setDisabled(this._workerBusy);
+    this.syncRunButtonState();
+    if (consolidateBtn) consolidateBtn.disabled = locked || consolidationSourceCount <= 1;
+    if (calculateMetricsBtn) calculateMetricsBtn.disabled = locked || !this.canCalculateMetrics();
     if (busy) {
       this.setStatusError(false);
       this.progress.begin(statusLabel);
@@ -751,6 +788,14 @@ class MuscleMapApp {
   }
 
   async runSegmentation({ throwOnError = false, signal } = {}) {
+    if (this.isActionLocked()) {
+      const msg = this.isExampleLoading()
+        ? 'Wait for the example download to finish or cancel it before running segmentation.'
+        : 'MuscleMap is already processing an image.';
+      this.updateOutput(msg);
+      if (throwOnError) throw new Error(msg);
+      return;
+    }
     const entries = this.fileIOController.getEntries();
     if (entries.length === 0) {
       this.updateOutput('No input volume loaded');
@@ -991,7 +1036,7 @@ class MuscleMapApp {
       .filter(source => source.type !== 'consolidated')
       .length;
     if (group) group.classList.toggle('hidden', sourceCount <= 1);
-    if (button) button.disabled = this.inferenceExecutor.isRunning() || sourceCount <= 1;
+    if (button) button.disabled = this.isActionLocked() || sourceCount <= 1;
   }
 
   getUploadedSegmentationSources() {
@@ -1075,15 +1120,11 @@ class MuscleMapApp {
           select.value = sources[0].id;
         }
       }
-      select.disabled = sources.length === 0 || this.inferenceExecutor.isRunning();
+      select.disabled = sources.length === 0 || this.isActionLocked();
     }
 
     this.syncConsolidationControls();
     this.syncMetricsActionState();
-  }
-
-  isWorkerBusy() {
-    return Boolean(this._activeWorkerTask) || this.inferenceExecutor.isRunning();
   }
 
   canCalculateMetrics() {
@@ -1094,7 +1135,7 @@ class MuscleMapApp {
   syncMetricsActionState() {
     const button = document.getElementById('calculateMetrics');
     if (!button) return;
-    button.disabled = this.isWorkerBusy() || !this.canCalculateMetrics();
+    button.disabled = this.isActionLocked() || !this.canCalculateMetrics();
   }
 
   clearMetricsIfSourceChanged(sourceId) {
@@ -1105,6 +1146,12 @@ class MuscleMapApp {
   }
 
   async consolidateSegmentations() {
+    if (this.isActionLocked()) {
+      this.updateOutput(this.isExampleLoading()
+        ? 'Wait for the example download to finish or cancel it before consolidating segmentations.'
+        : 'MuscleMap is already processing an image.');
+      return;
+    }
     const sources = this.getAvailableSegmentationSources()
       .filter(source => source.type !== 'consolidated');
     if (sources.length <= 1) {
@@ -1195,6 +1242,14 @@ class MuscleMapApp {
 
   async calculateMetrics({ throwOnError = false, signal } = {}) {
     signal?.throwIfAborted();
+    if (this.isActionLocked()) {
+      const msg = this.isExampleLoading()
+        ? 'Wait for the example download to finish or cancel it before calculating metrics.'
+        : 'MuscleMap is already processing an image.';
+      this.updateOutput(msg);
+      if (throwOnError) throw new Error(msg);
+      return;
+    }
     const segmentationSource = this.getSelectedMetricsSegmentationSource();
     if (!segmentationSource) {
       this.updateOutput('Choose a segmentation label map before calculating metrics.');
@@ -1330,18 +1385,25 @@ class MuscleMapApp {
   }
 
   cancelSegmentation() {
-    if (this.exampleSelector?.dataset?.exampleState === 'loading') {
-      this.exampleSelector.cancel();
-      return;
-    }
-    this.inferenceExecutor.cancel();
-    this._suppressIntermediateResults = false;
-    this._activeWorkerTask = null;
-    const runBtn = document.getElementById('runSegmentation');
-    if (runBtn) runBtn.disabled = this.fileIOController.getSegmentEntries().length === 0;
-    this.setStatusError(false);
-    this.progress.reset('Cancelled');
-    this.syncPostprocessingControls();
+    cancelActiveOperation({
+      isInferenceActive: this.isWorkerBusy(),
+      isExampleLoading: this.isExampleLoading(),
+      cancelExample: () => {
+        this._exampleLoading = false;
+        this.exampleSelector?.cancel();
+      },
+      cancelInference: () => {
+        this.inferenceExecutor.cancel();
+        this._suppressIntermediateResults = false;
+        this._activeWorkerTask = null;
+        this._workerBusy = false;
+        this.exampleSelector?.setDisabled(false);
+        this.setStatusError(false);
+        this.progress.reset('Cancelled');
+        this.syncRunButtonState();
+        this.syncPostprocessingControls();
+      },
+    });
   }
 
   // ==================== Results ====================
@@ -1696,8 +1758,7 @@ class MuscleMapApp {
   onInferenceComplete() {
     if (this._suppressIntermediateResults) return;
 
-    const runBtn = document.getElementById('runSegmentation');
-    if (runBtn) runBtn.disabled = this.fileIOController.getSegmentEntries().length === 0;
+    this.syncRunButtonState();
     this.progress.end('Complete');
 
     if (this._activeWorkerTask === 'metrics') {
@@ -1724,8 +1785,7 @@ class MuscleMapApp {
   }
 
   onInferenceError(msg) {
-    const runBtn = document.getElementById('runSegmentation');
-    if (runBtn) runBtn.disabled = this.fileIOController.getSegmentEntries().length === 0;
+    this.syncRunButtonState();
     if (msg === 'Cancelled') return;
     this.setStatusError(true);
     this.progress.end(msg ? `Error: ${msg}` : 'Error', { success: false });

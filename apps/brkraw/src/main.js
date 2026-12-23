@@ -256,62 +256,91 @@ function end(current, message, { success = true, error = false, value } = {}) {
   return true;
 }
 
+const pendingWorkerRequests = new Set();
+
+function makeAbortError(reason) {
+  if (reason && reason.name === "AbortError") return reason;
+  return new DOMException(typeof reason === "string" ? reason : "Aborted", "AbortError");
+}
+
 function ensureWorker() {
   if (worker) return worker;
   worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
   return worker;
 }
 
-function resetWorker() {
+function resetWorker(reason = new DOMException("Aborted", "AbortError")) {
   workerStudyLoaded = false;
   if (worker) {
     worker.terminate();
     worker = null;
   }
+  if (pendingWorkerRequests.size) {
+    const pending = [...pendingWorkerRequests];
+    pendingWorkerRequests.clear();
+    const abortError = makeAbortError(reason);
+    for (const rejectPending of pending) {
+      rejectPending(abortError);
+    }
+  }
 }
 
 function runWorkerRequest(payload, { signal, onProgress = () => {} } = {}) {
   const id = ++requestSeq;
-  const w = ensureWorker();
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(makeAbortError(signal.reason));
+      return;
+    }
+    const w = ensureWorker();
+    let settled = false;
     const cleanup = () => {
+      pendingWorkerRequests.delete(onReset);
       w.removeEventListener("message", onMessage);
       w.removeEventListener("error", onError);
       w.removeEventListener("messageerror", onMsgError);
       signal?.removeEventListener("abort", onAbort);
     };
-    const onAbort = () => {
+    const settleReject = (err) => {
+      if (settled) return;
+      settled = true;
       cleanup();
-      resetWorker();
-      reject(signal.reason ?? new DOMException("Cancelled", "AbortError"));
+      reject(err);
+    };
+    const settleResolve = (val) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(val);
+    };
+    const onReset = (reason) => {
+      settleReject(makeAbortError(reason));
+    };
+    const onAbort = () => {
+      const abortError = makeAbortError(signal.reason ?? "Cancelled");
+      settleReject(abortError);
+      resetWorker(abortError);
     };
     const onMessage = ({ data }) => {
       if (data.id !== id) return;
       if (data.type === "progress") {
         onProgress(data.value, data.message);
       } else if (data.type === "error") {
-        cleanup();
-        reject(new Error(data.message));
+        settleReject(new Error(data.message));
       } else {
-        cleanup();
-        resolve(data);
+        settleResolve(data);
       }
     };
     const onError = (event) => {
       event.preventDefault?.();
-      cleanup();
+      settleReject(new Error(event.message || "The BrkRaw worker failed. Reload the page and try again."));
       resetWorker();
-      reject(new Error(event.message || "The BrkRaw worker failed. Reload the page and try again."));
     };
     const onMsgError = () => {
-      cleanup();
+      settleReject(new Error("The BrkRaw worker returned an unreadable message."));
       resetWorker();
-      reject(new Error("The BrkRaw worker returned an unreadable message."));
     };
-    if (signal?.aborted) {
-      onAbort();
-      return;
-    }
+    pendingWorkerRequests.add(onReset);
     signal?.addEventListener("abort", onAbort, { once: true });
     w.addEventListener("message", onMessage);
     w.addEventListener("error", onError);
@@ -373,6 +402,12 @@ function clearViewer(emptyMessage = DEFAULT_EMPTY_STATE) {
   return viewQueue;
 }
 
+function resetStalePreviewText() {
+  if (!$("emptyState").hidden && /^Previewing\b/.test($("emptyState").textContent)) {
+    $("emptyState").textContent = DEFAULT_EMPTY_STATE;
+  }
+}
+
 function currentSelectionOptions() {
   const reco = selectedReco();
   const slicePackIndex = $("slicePackField").hidden ? 0 : Number.parseInt($("slicePackSelect").value, 10) || 0;
@@ -383,15 +418,15 @@ function currentSelectionOptions() {
 }
 
 const previewController = createPreviewController({
-  convertForPreview: async (params, { isStale }) => {
-    if (isStale()) return null;
+  convertForPreview: async (params, { isStale, signal }) => {
+    if (isStale() || signal?.aborted) return null;
     if (!workerStudyLoaded) {
       if (!loadedSourcePayload) return null;
       await runWorkerRequest(loadedSourcePayload, {
-        signal: params.signal,
+        signal,
         onProgress: (value, message) => params.onProgress?.(value * 0.25, message),
       });
-      if (isStale()) return null;
+      if (isStale() || signal?.aborted) return null;
       workerStudyLoaded = true;
     }
     const data = await runWorkerRequest(
@@ -406,11 +441,11 @@ const previewController = createPreviewController({
         converterVersion: appPackage.version,
       },
       {
-        signal: params.signal,
+        signal,
         onProgress: (value, message) => params.onProgress?.(0.25 + value * 0.75, message),
       },
     );
-    if (isStale()) return null;
+    if (isStale() || signal?.aborted) return null;
     const stem = outputStem({
       scanId: data.scanId,
       recoId: data.recoId,
@@ -511,6 +546,7 @@ async function loadStudy(chosen, signal, { autoPreview = true } = {}) {
     end(current, `Bruker study loaded (${convertible.length} ${convertible.length === 1 ? "scan" : "scans"})`);
   } catch (error) {
     const cancelled = error.name === "AbortError";
+    resetStalePreviewText();
     end(current, cancelled ? "Loading cancelled" : error.message, { success: false, error: !cancelled });
     if (signal) throw error;
   } finally {
@@ -643,7 +679,10 @@ async function convert(onProgress = () => {}) {
       slicePackCount: data.slicePackCount,
     });
     const gzBytes = await gzip(new Uint8Array(data.niftiBuffer));
-    if (job !== current) return current.completion.promise;
+    if (job !== current) {
+      resetStalePreviewText();
+      return current.completion.promise;
+    }
 
     const niftiFile = new File([gzBytes], `${stem}.nii.gz`, { type: "application/gzip" });
     const sidecarFile = new File([data.sidecarJson], `${stem}.json`, { type: "application/json" });
@@ -694,6 +733,7 @@ async function convert(onProgress = () => {}) {
     return current.completion.promise;
   } catch (error) {
     const cancelled = error.name === "AbortError";
+    resetStalePreviewText();
     end(current, cancelled ? "Conversion cancelled" : error.message, { success: false, error: !cancelled });
     return current.completion.promise;
   }
@@ -710,6 +750,7 @@ function cancel() {
   if (!job) return;
   const current = job;
   current.controller.abort();
+  resetStalePreviewText();
   end(current, current.kind === "running" ? "Conversion cancelled" : "Loading cancelled", { success: false });
 }
 $("cancelButton").onclick = cancel;

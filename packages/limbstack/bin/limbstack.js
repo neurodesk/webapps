@@ -1,6 +1,11 @@
 #!/usr/bin/env node
 import { checkInstallation, LIMBSTACK_VERSION, runLimbStack } from '../src/node.js';
 
+const VALID_BODY_PARTS = new Set(['leg', 'thigh', 'arm']);
+const VALID_BLEND_MODES = new Set(['linear', 'upper', 'lower']);
+const VALID_BODY_MASK_MODES = new Set(['auto', 'generate', 'none']);
+const VALID_LABEL_SCHEMES = new Set(['auto', 'generic', 'workshop-leg']);
+
 function usage() {
   console.log(`LimbStack MRI v${LIMBSTACK_VERSION}
 
@@ -14,11 +19,11 @@ Options:
   --ute-e1 <path>              Short-TE UTE echo volume for dES tendon map
   --ute-e2 <path>              Long-TE UTE echo volume for dES tendon map
   --segmentation <path>        Optional integer muscle label map
-  --body-part <leg|arm>        Anatomical region (default: leg)
+  --body-part <leg|thigh|arm>  Anatomical region (default: leg)
   --blend-mode <linear|upper|lower>  Slab overlap blending mode (default: linear)
   --body-mask-mode <auto|generate|none>  Limb compartment mask mode (default: auto)
   --body-mask-threshold <num>  Otsu threshold scale (default: 0.25)
-  --label-scheme <generic|workshop-leg>  Uploaded label scheme (default: generic)
+  --label-scheme <auto|generic|workshop-leg>  Uploaded label scheme (default: auto)
   --report <path>              Write JSON execution report
   --quiet                      Suppress progress logs
   --version                    Show version
@@ -61,7 +66,7 @@ async function main() {
     blendMode: 'linear',
     bodyMaskMode: 'auto',
     bodyMaskThreshold: 0.25,
-    labelScheme: 'generic',
+    labelScheme: 'auto',
     reportPath: null,
     quiet: false,
   };
@@ -89,18 +94,39 @@ async function main() {
         opts.segmentation = takeValue(argv, i, arg);
         i++;
         break;
-      case '--body-part':
-        opts.bodyPart = takeValue(argv, i, arg);
+      case '--body-part': {
+        const val = takeValue(argv, i, arg);
+        if (!VALID_BODY_PARTS.has(val)) {
+          const err = new Error(`Invalid --body-part value: ${val} (expected leg, thigh, or arm)`);
+          err.code = 'INVALID_ARGS';
+          throw err;
+        }
+        opts.bodyPart = val;
         i++;
         break;
-      case '--blend-mode':
-        opts.blendMode = takeValue(argv, i, arg);
+      }
+      case '--blend-mode': {
+        const val = takeValue(argv, i, arg);
+        if (!VALID_BLEND_MODES.has(val)) {
+          const err = new Error(`Invalid --blend-mode value: ${val} (expected linear, upper, or lower)`);
+          err.code = 'INVALID_ARGS';
+          throw err;
+        }
+        opts.blendMode = val;
         i++;
         break;
-      case '--body-mask-mode':
-        opts.bodyMaskMode = takeValue(argv, i, arg);
+      }
+      case '--body-mask-mode': {
+        const val = takeValue(argv, i, arg);
+        if (!VALID_BODY_MASK_MODES.has(val)) {
+          const err = new Error(`Invalid --body-mask-mode value: ${val} (expected auto, generate, or none)`);
+          err.code = 'INVALID_ARGS';
+          throw err;
+        }
+        opts.bodyMaskMode = val;
         i++;
         break;
+      }
       case '--body-mask-threshold': {
         const raw = takeValue(argv, i, arg);
         const val = Number(raw);
@@ -113,10 +139,17 @@ async function main() {
         i++;
         break;
       }
-      case '--label-scheme':
-        opts.labelScheme = takeValue(argv, i, arg);
+      case '--label-scheme': {
+        const val = takeValue(argv, i, arg);
+        if (!VALID_LABEL_SCHEMES.has(val)) {
+          const err = new Error(`Invalid --label-scheme value: ${val} (expected auto, generic, or workshop-leg)`);
+          err.code = 'INVALID_ARGS';
+          throw err;
+        }
+        opts.labelScheme = val;
         i++;
         break;
+      }
       case '--report':
         opts.reportPath = takeValue(argv, i, arg);
         i++;

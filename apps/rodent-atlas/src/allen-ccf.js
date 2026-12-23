@@ -31,35 +31,96 @@ export const ALLEN_CCFV3_DIVISIONS = Object.freeze({
   1129: Object.freeze({ acronym: "IB", name: "Interbrain" }),
 });
 
-// Low-numbered Allen CCFv3 macro-structures that are resolved only when accompanied by
-// at least one high-ID Allen CCFv3 division (>= 313) in the same label map.
+// Low-numbered Allen CCFv3 macro-structures that are resolved only when the label
+// set as a whole is verified as an Allen CCFv3 atlas.
 const ALLEN_CCFV3_CONTEXTUAL = Object.freeze({
   73: Object.freeze({ acronym: "VS", name: "ventricular systems" }),
 });
 
+const ALLEN_FILENAME_RE =
+  /(?:^|[^a-z0-9])(?:ccf[-_]?divisions|allen[-_ ]?mouse|allen[-_ ]?ccf(?:v3)?|ccfv3)(?:[^a-z0-9]|$)/i;
+
+/**
+ * Return true when an atlas filename explicitly identifies a pinned Allen
+ * Mouse Brain CCFv3 label map (e.g. `ccf-divisions.nii.gz`, `allen_mouse_*`).
+ */
+export function isVerifiedAllenAtlasName(fileName = "") {
+  return typeof fileName === "string" && ALLEN_FILENAME_RE.test(fileName);
+}
+
+/**
+ * Determine whether a non-zero integer label ID set has verified Allen CCFv3
+ * evidence. Prevents false ontology attribution on custom or non-Allen rodent
+ * atlases that happen to contain a stray colliding ID (e.g. `[1, 2, 313]` or `[313]`).
+ */
+export function isAllenCcfLabelSet(allIds = [], { labelFileName = "", ontology = "auto" } = {}) {
+  if (ontology === "none") return false;
+  const uniqueIds = [...new Set(allIds.filter((id) => Number.isInteger(id) && id > 0))];
+  if (!uniqueIds.length) return false;
+
+  let directCount = 0;
+  let contextualCount = 0;
+  let hasUnmatchedLowId = false;
+
+  for (const id of uniqueIds) {
+    if (Object.hasOwn(ALLEN_CCFV3_DIVISIONS, id)) {
+      directCount += 1;
+    } else if (Object.hasOwn(ALLEN_CCFV3_CONTEXTUAL, id)) {
+      contextualCount += 1;
+    } else if (id < 313) {
+      hasUnmatchedLowId = true;
+    }
+  }
+
+  if (directCount === 0) return false;
+
+  const matchedCount = directCount + contextualCount;
+  const allMatch = matchedCount === uniqueIds.length;
+  const matchRatio = matchedCount / uniqueIds.length;
+  const highAgreement = directCount >= 4 && matchRatio >= 0.8 && !hasUnmatchedLowId;
+  const explicitAllen = ontology === "allen-ccfv3" || isVerifiedAllenAtlasName(labelFileName);
+
+  if (explicitAllen) {
+    return allMatch || highAgreement;
+  }
+  return (allMatch && directCount >= 3) || highAgreement;
+}
+
 /**
  * Resolve an integer label ID to its official Allen CCFv3 `{ acronym, name }`, or
- * `null` when the label does not belong to the known Allen CCFv3 divisions.
+ * `null` when the label set does not pass Allen CCFv3 verification or the ID is unknown.
  */
-export function resolveAllenStructure(id, allIds = []) {
-  const direct = ALLEN_CCFV3_DIVISIONS[id];
-  if (direct) return direct;
-  const contextual = ALLEN_CCFV3_CONTEXTUAL[id];
-  if (contextual && allIds.some((other) => Object.hasOwn(ALLEN_CCFV3_DIVISIONS, other))) {
-    return contextual;
-  }
-  return null;
+export function resolveAllenStructure(id, allIds = [], options = {}) {
+  const ids = allIds.length ? allIds : [id];
+  if (!isAllenCcfLabelSet(ids, options)) return null;
+  return ALLEN_CCFV3_DIVISIONS[id] ?? ALLEN_CCFV3_CONTEXTUAL[id] ?? null;
 }
 
 /**
  * Annotate extracted regions with Allen CCFv3 acronym/name metadata and short
- * chart tick labels (<= 10 chars for legible SVG x-ticks).
+ * chart tick labels (<= 10 chars for legible SVG x-ticks) only when the atlas
+ * passes Allen CCFv3 verification.
  */
-export function describeAtlasRegions(regions) {
+export function describeAtlasRegions(regions, { labelFileName = "", ontology = "auto", sourceIds } = {}) {
   const allIds = regions.map((r) => r.id);
+  const idsToVerify = Array.isArray(sourceIds) && sourceIds.length ? sourceIds : allIds;
+  const verifiedAllen = isAllenCcfLabelSet(idsToVerify, { labelFileName, ontology });
+
+  if (!verifiedAllen) {
+    return {
+      regions: regions.map((region) => ({
+        ...region,
+        acronym: null,
+        name: null,
+        chartLabel: String(region.id),
+      })),
+      hasAllenLabels: false,
+    };
+  }
+
   let matchedAllen = 0;
   const annotated = regions.map((region) => {
-    const structure = resolveAllenStructure(region.id, allIds);
+    const structure = ALLEN_CCFV3_DIVISIONS[region.id] ?? ALLEN_CCFV3_CONTEXTUAL[region.id] ?? null;
     if (structure) matchedAllen += 1;
     const acronym = structure?.acronym ?? null;
     const name = structure?.name ?? null;

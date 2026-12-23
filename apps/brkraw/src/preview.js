@@ -33,6 +33,54 @@ export function canPreviewReco(
   return { ok: true, reason: null };
 }
 
+function makeAbortError(reason) {
+  if (reason && reason.name === "AbortError") return reason;
+  return new DOMException(typeof reason === "string" ? reason : "Aborted", "AbortError");
+}
+
+function createLinkedAbort(externalSignal) {
+  const controller = new AbortController();
+  if (!externalSignal) {
+    return { controller, cleanup: () => {} };
+  }
+  const onExternalAbort = () => {
+    controller.abort(makeAbortError(externalSignal.reason));
+  };
+  if (externalSignal.aborted) {
+    onExternalAbort();
+    return { controller, cleanup: () => {} };
+  }
+  externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+  return {
+    controller,
+    cleanup: () => externalSignal.removeEventListener("abort", onExternalAbort),
+  };
+}
+
+function raceWithAbort(promise, signal) {
+  const settled = Promise.resolve(promise);
+  if (signal.aborted) {
+    settled.catch(() => {});
+    return Promise.reject(makeAbortError(signal.reason));
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      reject(makeAbortError(signal.reason));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    settled.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
 export function createPreviewController({
   convertForPreview,
   showFile,
@@ -44,6 +92,7 @@ export function createPreviewController({
   let generation = 0;
   let inFlight = false;
   let pending = null;
+  let activeAbort = null;
 
   function dropPending() {
     if (!pending) return;
@@ -52,22 +101,31 @@ export function createPreviewController({
     dropped.resolve({ status: "stale" });
   }
 
+  function abortActive() {
+    if (!activeAbort) return;
+    const ac = activeAbort;
+    activeAbort = null;
+    ac.abort(new DOMException("Aborted", "AbortError"));
+  }
+
   /**
-   * Drop any pending preview and invalidate in-flight results without clearing
+   * Drop any pending preview and abort/invalidate in-flight results without clearing
    * the canvas (used when Convert to NIfTI starts on an already-previewed scan).
    */
   function cancelPending() {
     generation += 1;
     dropPending();
+    abortActive();
   }
 
   /**
-   * Invalidate any in-flight or pending preview and immediately clear the viewer
+   * Abort/invalidate any in-flight or pending preview and immediately clear the viewer
    * so no stale scan remains displayed.
    */
   function invalidate(emptyMessage) {
     generation += 1;
     dropPending();
+    abortActive();
     return Promise.resolve(clearViewer(emptyMessage));
   }
 
@@ -81,15 +139,34 @@ export function createPreviewController({
         if (token !== generation) {
           resolve({ status: "stale" });
         } else {
+          const { controller: ac, cleanup: cleanupAbort } = createLinkedAbort(params.signal);
+          activeAbort = ac;
           try {
-            const file = await convertForPreview(params, {
-              isStale: () => token !== generation,
-            });
-            if (token !== generation || !file) {
+            if (ac.signal.aborted) {
+              throw makeAbortError(ac.signal.reason);
+            }
+            const file = await raceWithAbort(
+              convertForPreview(params, {
+                isStale: () => token !== generation || ac.signal.aborted,
+                signal: ac.signal,
+              }),
+              ac.signal,
+            );
+            if (token !== generation || ac.signal.aborted || !file) {
               resolve({ status: "stale" });
             } else {
-              await showFile(file, { isStale: () => token !== generation });
-              resolve(token === generation ? { status: "shown", file } : { status: "stale" });
+              await raceWithAbort(
+                showFile(file, {
+                  isStale: () => token !== generation || ac.signal.aborted,
+                  signal: ac.signal,
+                }),
+                ac.signal,
+              );
+              resolve(
+                token === generation && !ac.signal.aborted
+                  ? { status: "shown", file }
+                  : { status: "stale" },
+              );
             }
           } catch (error) {
             if (error?.name === "AbortError") {
@@ -98,13 +175,16 @@ export function createPreviewController({
               } else {
                 resolve({ status: "stale" });
               }
-            } else if (token !== generation) {
+            } else if (token !== generation || ac.signal.aborted) {
               resolve({ status: "stale" });
             } else {
               onWarning(error);
               await clearViewer("Preview unavailable. Click Convert to NIfTI.");
               resolve({ status: "error", error });
             }
+          } finally {
+            cleanupAbort();
+            if (activeAbort === ac) activeAbort = null;
           }
         }
         if (pending) {
@@ -113,6 +193,7 @@ export function createPreviewController({
         }
       }
     } finally {
+      activeAbort = null;
       inFlight = false;
     }
   }

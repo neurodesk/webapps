@@ -50,6 +50,7 @@ export function tutorialPreviewData(checksums) {
     { step: '3D refinement', settings: `Symmetry ${EXAMPLE_SETTINGS.refine3d.options.sym}` },
   ];
   return {
+    lead: `RELION tutorial (EMPIAR-10204 · β-galactosidase) · ${movies.length} movies + gain reference listed (manifest checksums verified)`,
     movies: movies.map(name => ({ name, path: `Movies/${name}`, sha256: checksums[`Movies/${name}`] })),
     gain,
     fileCount: movies.length + 1,

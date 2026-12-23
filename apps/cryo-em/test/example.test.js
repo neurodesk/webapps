@@ -10,6 +10,11 @@ test('tutorialPreviewData builds sorted movie list, gain entry, and pipeline par
     'README.txt': 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd',
   };
   const preview = tutorialPreviewData(checksums);
+  assert.equal(
+    preview.lead,
+    'RELION tutorial (EMPIAR-10204 · β-galactosidase) · 2 movies + gain reference listed (manifest checksums verified)',
+  );
+  assert.doesNotMatch(preview.lead, /gain reference verified/);
   assert.equal(preview.command, EXAMPLE_FETCH_COMMAND);
   assert.equal(preview.fileCount, 3);
   assert.deepEqual(

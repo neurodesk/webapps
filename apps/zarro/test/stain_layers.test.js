@@ -5,6 +5,8 @@ import {
   parseStainLayers,
   replaceStainLayers,
   serializeStainLayers,
+  snapshotStainLayers,
+  switchStainLayersAtomically,
   updateStainLayer,
 } from '../src/stain_layers.ts'
 
@@ -128,4 +130,155 @@ test('ignores removed opacity values in old share links', () => {
     storeUrls: ['old'],
   }])
   assert.equal(serializeStainLayers(restored).includes('opacity'), false)
+})
+
+test('switchStainLayersAtomically detaches prior descriptors before disposal and restores them on cancellation during disposal', async () => {
+  const initial = addStainLayer([], {
+    name: 'Cell microscopy stack (3 planes)',
+    source: 'custom',
+    storeUrls: ['https://example.test/microscopy-stack/'],
+  })
+  let layers = initial.layers
+  let activeLayerId = initial.layer.id
+  const runtimes = new Map([[initial.layer.id, { disposed: false }]])
+  let cancelled = false
+  const events = []
+
+  await assert.rejects(
+    switchStainLayersAtomically({
+      currentLayers: layers,
+      currentActiveLayerId: activeLayerId,
+      next: {
+        name: 'NextBrain Case 1 H&E ROI (0.2 mm)',
+        source: 'custom',
+        storeUrls: ['https://example.test/nextbrain-he-roi-02mm/'],
+      },
+      assertCurrent: () => {
+        if (cancelled) throw new DOMException('Cancelled', 'AbortError')
+      },
+      applyLayers: (nextLayers, nextActiveId, { restoring }) => {
+        events.push(`apply:${restoring ? 'restore' : 'replace'}:${nextLayers.map((l) => l.name).join(',')}`)
+        layers = nextLayers
+        activeLayerId = nextActiveId
+      },
+      disposeVolumes: async () => {
+        // When disposal begins during replacement, stainLayers must ALREADY have detached
+        // the old layer so aborting mid-disposal never leaves stainLayers referencing disposed runtimes.
+        if (events.length === 1) {
+          assert.equal(layers.some((l) => l.id === initial.layer.id), false)
+        }
+        for (const rt of runtimes.values()) rt.disposed = true
+        runtimes.clear()
+        events.push('dispose')
+        if (!cancelled) cancelled = true
+      },
+      loadReplacement: async () => {
+        throw new Error('loadReplacement should not run after mid-disposal cancel')
+      },
+      isSupersededByNewScene: () => false,
+      restorePrevious: async (snapshot) => {
+        events.push(`restoreVolumes:${snapshot.activeLayerId}`)
+        runtimes.set(snapshot.activeLayerId, { disposed: false })
+      },
+    }),
+    { name: 'AbortError' },
+  )
+
+  assert.deepEqual(layers, initial.layers)
+  assert.equal(activeLayerId, initial.layer.id)
+  assert.equal(runtimes.get(initial.layer.id)?.disposed, false)
+  assert.deepEqual(events, [
+    'apply:replace:NextBrain Case 1 H&E ROI (0.2 mm)',
+    'dispose',
+    'dispose',
+    'apply:restore:Cell microscopy stack (3 planes)',
+    `restoreVolumes:${initial.layer.id}`,
+  ])
+})
+
+test('switchStainLayersAtomically rolls back to prior stain layers when replacement load fails', async () => {
+  let state = addStainLayer([], {
+    name: 'LEC',
+    source: 'dandi',
+    storeUrls: ['https://example.test/lec/'],
+  }).layers
+  const second = addStainLayer(state, {
+    name: 'DAPI',
+    source: 'dandi',
+    storeUrls: ['https://example.test/dapi/'],
+  })
+  state = second.layers
+  let activeLayerId = second.layer.id
+  const expectedSnapshot = snapshotStainLayers(state, activeLayerId)
+  let restoredSnapshot = null
+
+  await assert.rejects(
+    switchStainLayersAtomically({
+      currentLayers: state,
+      currentActiveLayerId: activeLayerId,
+      next: {
+        name: 'Failing example',
+        source: 'custom',
+        storeUrls: ['https://example.test/broken/'],
+      },
+      assertCurrent: () => {},
+      applyLayers: (nextLayers, nextActiveId) => {
+        state = nextLayers
+        activeLayerId = nextActiveId
+      },
+      disposeVolumes: async () => {},
+      loadReplacement: async () => {
+        throw new Error('The example volume did not load. Please retry.')
+      },
+      isSupersededByNewScene: () => false,
+      restorePrevious: async (snapshot) => {
+        restoredSnapshot = snapshot
+      },
+    }),
+    /did not load/,
+  )
+
+  assert.deepEqual(state, expectedSnapshot.layers)
+  assert.equal(activeLayerId, expectedSnapshot.activeLayerId)
+  assert.deepEqual(restoredSnapshot, expectedSnapshot)
+})
+
+test('switchStainLayersAtomically skips rollback when superseded by a newer scene transition', async () => {
+  const initial = addStainLayer([], {
+    name: 'Original',
+    source: 'custom',
+    storeUrls: ['https://example.test/original/'],
+  })
+  let layers = initial.layers
+  let activeLayerId = initial.layer.id
+  let restored = false
+
+  await assert.rejects(
+    switchStainLayersAtomically({
+      currentLayers: layers,
+      currentActiveLayerId: activeLayerId,
+      next: {
+        name: 'Interrupted example',
+        source: 'custom',
+        storeUrls: ['https://example.test/interrupted/'],
+      },
+      assertCurrent: () => {},
+      applyLayers: (nextLayers, nextActiveId) => {
+        layers = nextLayers
+        activeLayerId = nextActiveId
+      },
+      disposeVolumes: async () => {},
+      loadReplacement: async () => {
+        throw new DOMException('Superseded', 'AbortError')
+      },
+      isSupersededByNewScene: () => true,
+      restorePrevious: async () => {
+        restored = true
+      },
+    }),
+    { name: 'AbortError' },
+  )
+
+  assert.equal(restored, false)
+  assert.equal(layers[0]?.name, 'Interrupted example')
 })

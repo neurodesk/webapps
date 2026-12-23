@@ -219,7 +219,7 @@ function renderTutorialPreview(preview) {
   }
   const lead = document.createElement('p');
   lead.className = 'nd-report-lead';
-  lead.textContent = `RELION tutorial (EMPIAR-10204 · β-galactosidase) · ${preview.movies.length} movies + gain reference verified`;
+  lead.textContent = preview.lead;
 
   const note = document.createElement('p');
   note.className = 'nd-report-notes';

@@ -2507,3 +2507,58 @@ test('NVSlide layout does not stream hidden 3D bricks or duplicate concurrent ch
   await expectCanvasResolution(page.locator('#nv-canvas'), true);
   await expectCanvasResolution(page.locator('[data-plane="axial"] canvas'));
 });
+
+test('a failed example switch restores the previously loaded stain layer instead of leaving an empty viewer', async ({ page }) => {
+  await page.context().route('**/rollback-fixture/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/.zgroup')) {
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ zarr_format: 2 }) });
+    }
+    if (path.endsWith('/.zattrs') && !path.endsWith('/0/.zattrs')) {
+      return route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify({
+          multiscales: [{
+            version: '0.4',
+            axes: ['z', 'y', 'x'].map((name) => ({ name, type: 'space', unit: 'millimeter' })),
+            datasets: [{ path: '0', coordinateTransformations: [{ type: 'scale', scale: [1, 1, 1] }] }],
+          }],
+        }),
+      });
+    }
+    if (path.endsWith('/0/.zarray')) {
+      return route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify({
+          zarr_format: 2,
+          shape: [8, 8, 8],
+          chunks: [8, 8, 8],
+          dtype: '|u1',
+          compressor: null,
+          fill_value: 0,
+          order: 'C',
+          filters: null,
+        }),
+      });
+    }
+    if (path.endsWith('/.zattrs')) {
+      return route.fulfill({ contentType: 'application/json', body: '{}' });
+    }
+    return route.fulfill({ contentType: 'application/octet-stream', body: Buffer.alloc(8 ** 3, 120) });
+  });
+  await page.context().route('**/examples/zarro/nextbrain-he-roi-02mm/**', (route) =>
+    route.fulfill({ status: 404, body: 'Not Found' }),
+  );
+
+  await page.goto('/?source=custom&layout=30');
+  await page.getByLabel('OME-Zarr store URL 1').fill('http://localhost:4173/rollback-fixture/');
+  await page.getByRole('button', { name: 'Load volume' }).click();
+  await expect(page.locator('#emptyState')).toBeHidden({ timeout: 15_000 });
+  await expect(page.locator('#stainLayers')).toContainText('rollback-fixture');
+
+  await page.locator('[data-neurodesk-example]').selectOption('nextbrain-he-roi-02mm');
+  await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'error', { timeout: 30_000 });
+  await expect(page.locator('#stainLayers')).toContainText('rollback-fixture');
+  await expect(page.locator('#stainLayers')).not.toContainText('NextBrain Case 1 H&E ROI');
+  await expect(page.locator('#emptyState')).toBeHidden();
+});

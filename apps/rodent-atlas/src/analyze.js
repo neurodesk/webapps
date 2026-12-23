@@ -40,11 +40,12 @@ export function toGrayscaleBackground(values) {
   return out;
 }
 
-export async function analyze({ image, template, labels }, _parameters = {}, { createEngine = engine } = {}) {
+export async function analyze({ image, template, labels }, parameters = {}, { createEngine = engine } = {}) {
   const grid = await volume(image[0]);
   const atlas = await volume(template[0]);
   const mask = await volume(labels[0], atlas);
-  if (!checkLabels(mask.data).length) throw new Error("The atlas is empty.");
+  const maskIds = checkLabels(mask.data);
+  if (!maskIds.length) throw new Error("The atlas is empty.");
   const ants = await createEngine();
   let registration;
   try {
@@ -52,7 +53,11 @@ export async function analyze({ image, template, labels }, _parameters = {}, { c
     const warped = ants.apply({ registration, moving: itkImage(mask), interpolation: "nearest" });
     const data = await resampled(warped, grid);
     const registered = await resampled(registration.warped, grid);
-    const { regions, hasAllenLabels } = describeAtlasRegions(regionsOf(grid, { data }));
+    const { regions, hasAllenLabels } = describeAtlasRegions(regionsOf(grid, { data }), {
+      labelFileName: labels[0]?.name ?? "",
+      ontology: parameters?.labelOntology,
+      sourceIds: maskIds,
+    });
     const transform = (title, name, extension) => ({
       title,
       bytes: registration.transforms[name].slice(),

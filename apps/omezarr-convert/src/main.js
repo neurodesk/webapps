@@ -319,13 +319,15 @@ async function showChannels(shape, spacing, channels, units, signal) {
     isColormapInverted: inverted === true,
   }));
   signal?.throwIfAborted();
-  syncDimensionViews(shape[0] > 1);
   await viewerReady();
+  signal?.throwIfAborted();
+  await viewer.loadVolumes(volumes);
+  const is3d = shape[0] > 1;
   geometry = { ...display, units, labels: channels.map(({ label }) => label) };
   $("location").textContent = "";
-  await viewer.loadVolumes(volumes);
+  syncDimensionViews(is3d);
   viewer.sliceType = layout;
-  viewer.crosshairWidth = shape[0] > 1 ? 1 : 0;
+  viewer.crosshairWidth = is3d ? 1 : 0;
   $("emptyState").hidden = true;
 }
 
