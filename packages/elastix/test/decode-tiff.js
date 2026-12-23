@@ -3,7 +3,7 @@ import { DOMParser } from "@xmldom/xmldom";
 
 export async function decodeTiff(bytes) {
   const image = await (await fromArrayBuffer(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength))).getImage();
-  const document = new DOMParser().parseFromString(await image.fileDirectory.loadValue("ImageDescription"), "application/xml");
+  const document = new DOMParser().parseFromString((await image.fileDirectory.loadValue("ImageDescription")).replace(/\0+$/, ""), "application/xml");
   const pixels = document.getElementsByTagNameNS("http://www.openmicroscopy.org/Schemas/OME/2016-06", "Pixels")[0];
   const [data] = await image.readRasters();
   return {
