@@ -64,7 +64,7 @@ export function connect(code, params, { view, closed, status }) {
       delay = 1000;
       if (dropped) {
         dropped = false;
-        status('Connected again.');
+        status('Connected again.', true);
       }
       if (data !== 'pong') view(JSON.parse(data));
     };
@@ -72,7 +72,7 @@ export function connect(code, params, { view, closed, status }) {
       clearTimeout(silence);
       if (event.code === 4404 || event.code === 4403) return stop(event.reason);
       dropped = true;
-      status(event.reason || 'Connection lost. Reconnecting…');
+      status(event.reason || 'Connection lost. Reconnecting…', false);
       retry = setTimeout(open, delay);
       delay = Math.min(delay * 2, 10000);
     };

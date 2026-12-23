@@ -33,9 +33,11 @@ export function desk({ code }, context) {
       context.progress.setText('Class ' + code + ' is open.');
       classDesk = build(context, code, lecture, () => view, send);
     },
-    status(message) {
-      moves.length = 0;
-      classDesk?.disconnected();
+    status(message, connected) {
+      if (!connected) {
+        moves.length = 0;
+        classDesk?.disconnected();
+      }
       context.progress.setText(message);
     },
     closed(reason) {
@@ -201,7 +203,10 @@ function build({ page, progress, technicalLog }, code, lecture, current, send) {
       ...paceLabels.map((label, i) => label + ' ' + (view.pace?.[i] ?? '—'))].join(' · ');
     if (updates.textContent !== summary) updates.textContent = summary;
     const silenced = view.muted || [];
-    const ids = open.map(entry => entry.id).join() + '/' + silenced.join();
+    if (open.length) {
+      heading.textContent = 'Question ' + open[0].id + (open.length > 1 ? ' · ' + (open.length - 1) + ' more waiting' : '');
+    }
+    const ids = (open[0]?.id ?? '') + '/' + silenced.join();
     if (ids === listed) return;
     listed = ids;
     muted.hidden = !silenced.length;
@@ -213,7 +218,6 @@ function build({ page, progress, technicalLog }, code, lecture, current, send) {
     if (!open.length) return questions.replaceChildren();
     // One question at a time so a burst of questions cannot push the lesson off screen.
     const { id, text } = open[0];
-    heading.textContent = 'Question ' + id + (open.length > 1 ? ' · ' + (open.length - 1) + ' more waiting' : '');
     questions.replaceChildren(el('div', { class: 'nd-message', 'data-question': '' },
       el('p', {}, text),
       el('div', { class: 'nd-row' },

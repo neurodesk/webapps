@@ -141,14 +141,24 @@ test('the lecturer sees the first pace choice, changes and departures while ques
     await a.getByLabel('Ask a question').fill('Can we revisit conversion?');
     await choose(a, 'Ask');
     await expect(desk.locator('[data-question]')).toContainText('Can we revisit conversion?');
+    await desk.getByRole('button', { name: 'Done', exact: true }).focus();
+    await b.getByLabel('Ask a question').fill('Could you explain the units?');
+    await choose(b, 'Ask');
+    await expect(desk.getByText(/1 more waiting/)).toBeVisible();
+    await expect(desk.getByRole('button', { name: 'Done', exact: true })).toBeFocused();
+    await a.getByLabel('Ask a question').fill('Unsent draft');
     await expect(screen.locator('#paceTotals, [data-stat], [data-question]')).toHaveCount(0);
     await expect(b.getByText('Can we revisit conversion?')).toHaveCount(0);
     await choose(desk, 'Mute sender');
     await expect(a.getByLabel('Ask a question')).toBeDisabled();
+    await expect(a.getByText('Questions muted by lecturer', { exact: true })).toBeVisible();
+    await expect(desk.locator('[data-question]')).toContainText('Could you explain the units?');
+    await choose(desk, 'Done');
     await expect(b.getByLabel('Ask a question')).toBeEnabled();
     await desk.locator('summary').filter({ hasText: 'Muted senders' }).click();
     await choose(desk, 'Unmute sender of question 1');
     await expect(a.getByLabel('Ask a question')).toBeEnabled();
+    await expect(a.getByLabel('Ask a question')).toHaveValue('Unsent draft');
     await c.close();
     await expect(counts).toHaveText(['1', '1', '0'], { timeout: 15000 });
     for (const [width, height] of [[390, 844], [844, 390], [320, 640]]) {

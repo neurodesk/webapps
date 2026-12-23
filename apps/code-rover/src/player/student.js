@@ -77,12 +77,14 @@ function reader({ page, progress, technicalLog }, lecture, { notes = false, live
     class: 'nd-row',
     onsubmit: event => {
       event.preventDefault();
-      if (!text.value.trim() || !send({ type: 'ask', text: text.value })) return;
+      if (text.disabled || !text.value.trim() || !send({ type: 'ask', text: text.value })) return;
       text.value = '';
       progress.setText('Question sent to your lecturer.');
     },
   }, text, ask);
-  const classControls = live && el('div', { class: 'nd-report-stack' }, back, again, pace, form);
+  const askNote = el('div', { role: 'status', id: 'askNote', class: 'nd-hint', hidden: true });
+  text.setAttribute('aria-describedby', askNote.id);
+  const classControls = live && el('div', { class: 'nd-report-stack' }, back, again, pace, form, askNote);
 
   page.replaceChildren(el('div', { class: 'nd-report-column nd-report-stack' },
     el('header', { class: 'nd-prose' },
@@ -116,7 +118,9 @@ function reader({ page, progress, technicalLog }, lecture, { notes = false, live
     signals.forEach((item, i) => item.setAttribute('aria-pressed', String(i === room.pace)));
     const full = room.open >= 3;
     text.disabled = ask.disabled = full || !!room.muted;
-    text.placeholder = room.muted ? 'Questions muted by lecturer' : full ? 'Three questions are waiting' : 'Ask a question';
+    const reason = room.muted ? 'Questions muted by lecturer' : full ? 'Three questions are waiting' : '';
+    askNote.hidden = !reason;
+    if (askNote.textContent !== reason) askNote.textContent = reason;
   }
 
   render();
