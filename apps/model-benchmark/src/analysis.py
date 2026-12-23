@@ -28,7 +28,11 @@ def analyze():
         rows.append([name, scores.mean(), scores.std(ddof=1), *scores])
     rows.sort(key=lambda row: row[1], reverse=classes)
     metric = "Accuracy" if classes else "RMSE"
+    plot = {
+        **chart([r[1] for r in rows], "Model", metric, [r[0] for r in rows], "bar"),
+        "errors": [[r[1] - r[2], r[1] + r[2]] for r in rows],
+    }
     return result(["model", "mean_score", "sd", *[f"fold_{i+1}" for i in range(folds)]], rows,
                   {"Folds": folds, "Metric": metric, "Best mean": rows[0][0]},
                   "Best mean on these folds only. Confirm the selected model on independent data.",
-                  chart([r[1] for r in rows], "Model", metric, [r[0] for r in rows], "bar"))
+                  plot)

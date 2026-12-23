@@ -1,8 +1,16 @@
+import { niceScale } from './ticks.js';
+
+function sampleIndices(length, limit = 200) {
+  if (length <= limit) return Array.from({ length }, (_, i) => i);
+  return Array.from({ length: limit }, (_, i) => Math.round(i * (length - 1) / (limit - 1)));
+}
+
 // All views paint in logical units, shared by the responsive canvas and file exports.
 export function drawSpecial(ctx, width, height, plot, palette, colors, format) {
   const { type } = plot;
-  if (type === 'scatter' || type === 'histogram') return false;
-  const color = i => colors[i % colors.length];
+  if (type === 'scatter' || type === 'histogram') return null;
+  const color = i => colors[((i % colors.length) + colors.length) % colors.length];
+  const regions = [];
   const left = 66;
   const right = width - 16;
   const top = 30;
@@ -10,18 +18,53 @@ export function drawSpecial(ctx, width, height, plot, palette, colors, format) {
   const w = right - left;
   const h = bottom - top;
 
+  function measureWidth(label) {
+    if (!label) return 0;
+    if (typeof ctx.measureText === 'function') {
+      try {
+        const metrics = ctx.measureText(label);
+        if (metrics && Number.isFinite(metrics.width) && metrics.width > 0) {
+          return metrics.width;
+        }
+      } catch {
+        // Fallback when running in a headless SVG context without DOM canvas metrics.
+      }
+    }
+    return label.length * 6.5;
+  }
+
+  function fitLabel(label, max) {
+    const limit = Math.max(1, max);
+    if (!label || measureWidth(label) <= limit) return label;
+    const ellipsis = '…';
+    if (measureWidth(ellipsis) > limit) return ellipsis;
+    let lo = 0;
+    let hi = label.length - 1;
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      if (measureWidth(label.slice(0, mid) + ellipsis) <= limit) {
+        lo = mid;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    return lo > 0 ? label.slice(0, lo) + ellipsis : ellipsis;
+  }
+
   function text(value, x, y, max, align = 'center', ink = palette.text) {
     ctx.fillStyle = ink;
     ctx.textAlign = align;
-    const limit = Math.max(2, Math.floor(max / 6));
-    const label = String(value);
-    ctx.fillText(label.length > limit ? label.slice(0, limit - 1) + '…' : label, x, y, Math.max(1, max));
+    const label = fitLabel(String(value), max);
+    ctx.fillText(label, x, y, Math.max(1, max));
   }
 
   function path(points, stroke, weight = 1.5, fill = false) {
+    if (!points.length) return;
     ctx.beginPath();
-    ctx.moveTo(...points[0]);
-    for (let i = 1; i < points.length; i++) ctx.lineTo(...points[i]);
+    ctx.moveTo(points[0][0], points[0][1]);
+    for (let i = 1; i < points.length; i++) {
+      ctx.lineTo(points[i][0], points[i][1]);
+    }
     if (fill) {
       ctx.closePath();
       ctx.fillStyle = stroke;
@@ -40,40 +83,95 @@ export function drawSpecial(ctx, width, height, plot, palette, colors, format) {
     ctx.fill();
   }
 
-  function grid(min, max) {
-    if (min === max) {
-      min -= 1;
-      max += 1;
-    }
-    const y = value => bottom - h * ((value - min) / (max - min));
-    for (let i = 0; i <= 4; i++) {
-      const value = min + (max - min) * i / 4;
+  function grid(min, max, options = {}) {
+    const scale = niceScale(min, max, options.targetCount ?? 4, options);
+    const span = (scale.max - scale.min) || 1;
+    const y = value => bottom - h * ((value - scale.min) / span);
+    for (const value of scale.ticks) {
       const at = y(value);
       path([[left, at], [right, at]], palette.border, 1);
       text(format(value, 4), left - 7, at, left - 10, 'right', palette.textMuted);
     }
-    text(plot.y, 12, 13, width - 24, 'left');
-    text(plot.x, left + w / 2, height - 11, w);
-    return y;
+    text(plot.y ?? '', 12, 13, width - 24, 'left');
+    text(plot.x ?? '', left + w / 2, height - 11, w);
+    return { y, scale };
   }
 
   function tickLabels(labels, toX) {
-    const every = Math.max(1, Math.ceil(labels.length * 60 / w));
+    if (!labels.length) return;
+    const perLabel = w / labels.length;
+    const every = labels.length <= 12 && perLabel >= 52
+      ? 1
+      : Math.max(1, Math.ceil(labels.length * 64 / w));
+    const slot = w * every / labels.length;
+    const maxWidth = Math.max(24, slot - 8);
     for (let i = 0; i < labels.length; i += every) {
-      text(labels[i], toX(i), bottom + 15, Math.min(80, w * every / labels.length), 'center', palette.textMuted);
+      text(labels[i], toX(i), bottom + 15, maxWidth, 'center', palette.textMuted);
     }
   }
 
   function series() {
     const { values, labels } = plot;
-    const domain = type === 'line' ? values : [...values, 0];
-    const y = grid(Math.min(...domain), Math.max(...domain));
+    if (!values.length) return;
+    const domain = type === 'line' ? [...values] : [...values, 0];
+    if (type === 'bar' && Array.isArray(plot.errors)) {
+      for (const pair of plot.errors) {
+        if (Array.isArray(pair)) {
+          if (Number.isFinite(pair[0])) domain.push(pair[0]);
+          if (Number.isFinite(pair[1])) domain.push(pair[1]);
+        }
+      }
+    }
+    const minVal = Math.min(...domain);
+    const maxVal = Math.max(...domain);
+    const allNonNeg = minVal >= 0;
+    const minZero = type === 'bar' || type === 'area' ? allNonNeg : false;
+    const inferredInt = type === 'bar'
+      && !plot.errors
+      && maxVal >= 2
+      && values.every(v => Number.isInteger(v) && v >= 0);
+    const integer = plot.integer !== undefined ? Boolean(plot.integer) : inferredInt;
+    const { y } = grid(minVal, maxVal, {
+      minZero,
+      integer,
+      bounds: plot.yRange ?? null,
+    });
     const step = w / values.length;
     const x = index => left + (index + 0.5) * step;
     tickLabels(labels, x);
     if (type === 'bar') {
-      ctx.fillStyle = color(0);
-      values.forEach((value, i) => ctx.fillRect(x(i) - step * 0.36, Math.min(y(0), y(value)), step * 0.72, Math.abs(y(value) - y(0))));
+      const bw = step * 0.72;
+      const cap = Math.min(8, step * 0.14);
+      const y0 = y(0);
+      values.forEach((value, i) => {
+        const cx = x(i);
+        const bx = cx - step * 0.36;
+        const yv = y(value);
+        const by = Math.min(y0, yv);
+        const bh = Math.abs(yv - y0);
+        ctx.fillStyle = color(0);
+        ctx.fillRect(bx, by, bw, bh);
+        const err = Array.isArray(plot.errors) ? plot.errors[i] : null;
+        let errText = '';
+        if (Array.isArray(err) && Number.isFinite(err[0]) && Number.isFinite(err[1])) {
+          const yLo = y(err[0]);
+          const yHi = y(err[1]);
+          path([[cx, yLo], [cx, yHi]], palette.text, 1.5);
+          path([[cx - cap, yLo], [cx + cap, yLo]], palette.text, 1.5);
+          path([[cx - cap, yHi], [cx + cap, yHi]], palette.text, 1.5);
+          errText = ` [${format(err[0])}, ${format(err[1])}]`;
+        }
+        const hitH = Math.max(8, bh);
+        const hitY = bh < 8 ? Math.max(top, by - (hitH - bh)) : by;
+        regions.push({
+          kind: 'rect',
+          x: bx,
+          y: hitY,
+          w: Math.max(4, bw),
+          h: hitH,
+          label: `${labels[i]} · ${plot.y} ${format(value)}${errText}`,
+        });
+      });
     } else {
       const points = values.map((value, i) => [x(i), y(value)]);
       if (type === 'area') {
@@ -82,40 +180,142 @@ export function drawSpecial(ctx, width, height, plot, palette, colors, format) {
         ctx.globalAlpha = 1;
       }
       path(points, color(0), 2);
-      if (points.length < 40) for (const [a, b] of points) point(a, b, 3, color(0));
+      if (points.length < 40) {
+        for (const [a, b] of points) {
+          point(a, b, 3, color(0));
+        }
+      }
+      for (const i of sampleIndices(values.length, 200)) {
+        regions.push({
+          kind: 'point',
+          x: points[i][0],
+          y: points[i][1],
+          r: 4,
+          label: `${plot.x} ${labels[i]} · ${plot.y} ${format(values[i])}`,
+        });
+      }
     }
   }
 
   function curve() {
-    const all = [...plot.points, ...(plot.future ?? [])];
-    const xs = all.map(pair => pair[0]);
-    const ys = all.map(pair => pair[1]).concat(plot.limits ?? []);
-    const low = Math.min(...xs);
-    const high = Math.max(...xs);
-    const x = value => left + w * (value - low) / (high - low || 1);
-    const y = grid(Math.min(...ys), Math.max(...ys));
-    const steps = w < 400 ? 3 : 6;
-    for (let i = 0; i <= steps; i++) {
-      const tick = low + i * (high - low) / steps;
-      text(format(tick, 4), x(tick), bottom + 15, 54, i === steps ? 'right' : 'center', palette.textMuted);
+    const basePoints = plot.points ?? [];
+    const futurePoints = plot.future ?? [];
+    const all = [...basePoints, ...futurePoints];
+    if (!all.length) return;
+    const band = (plot.band ?? []).filter(
+      entry => Array.isArray(entry) && Number.isFinite(entry[0]) && Number.isFinite(entry[1]) && Number.isFinite(entry[2]),
+    );
+    const censoring = (plot.censoring ?? []).filter(
+      entry => Array.isArray(entry) && Number.isFinite(entry[0]) && Number.isFinite(entry[1]),
+    );
+    const xs = all.map(pair => pair[0]).concat(band.map(b => b[0]), censoring.map(c => c[0]));
+    const ys = all.map(pair => pair[1]).concat(
+      plot.limits ?? [],
+      band.flatMap(b => [b[1], b[2]]),
+      censoring.map(c => c[1]),
+    );
+    const xSteps = w < 400 ? 3 : 6;
+    const xScale = niceScale(Math.min(...xs), Math.max(...xs), xSteps, {
+      integer: Boolean(plot.integerX),
+      bounds: plot.xRange ?? null,
+    });
+    const xSpan = (xScale.max - xScale.min) || 1;
+    const x = value => left + w * (value - xScale.min) / xSpan;
+    const { y } = grid(Math.min(...ys), Math.max(...ys), {
+      bounds: plot.yRange ?? null,
+      integer: Boolean(plot.integerY),
+    });
+    const xSlot = xScale.ticks.length > 1
+      ? Math.max(36, w / (xScale.ticks.length - 1) - 6)
+      : w;
+    xScale.ticks.forEach((tick, idx) => {
+      const tx = x(tick);
+      const align = idx === xScale.ticks.length - 1 && tx > right - 24 ? 'right' : 'center';
+      text(format(tick, 4), tx, bottom + 15, xSlot, align, palette.textMuted);
+    });
+
+    if (band.length >= 2) {
+      const upper = band.map(([bx, , hi]) => [x(bx), y(hi)]);
+      const lower = band.map(([bx, lo]) => [x(bx), y(lo)]);
+      ctx.globalAlpha = 0.2;
+      path([...upper, ...lower.slice().reverse()], color(4), 1, true);
+      ctx.globalAlpha = 0.5;
+      path(upper, color(4), 1);
+      path(lower, color(4), 1);
+      ctx.globalAlpha = 1;
+    } else if (band.length === 1) {
+      const [bx, lo, hi] = band[0];
+      path([[x(bx), y(lo)], [x(bx), y(hi)]], color(4), 1.5);
     }
-    const trace = points => points.map(([a, b]) => [x(a), y(b)]);
-    path(trace(plot.points), color(0), 2);
-    if (plot.future) path(trace(plot.future), color(4), 2);
-    for (const level of plot.limits ?? []) path([[left, y(level)], [right, y(level)]], color(4));
+
+    for (const level of plot.limits ?? []) {
+      path([[left, y(level)], [right, y(level)]], color(4), 1.5);
+    }
+
+    const trace = pts => pts.map(([a, b]) => [x(a), y(b)]);
+    if (basePoints.length >= 2) {
+      path(trace(basePoints), color(0), 2);
+    } else if (basePoints.length === 1) {
+      point(x(basePoints[0][0]), y(basePoints[0][1]), 3, color(0));
+    }
+    if (futurePoints.length >= 2) {
+      path(trace(futurePoints), color(4), 2);
+    } else if (futurePoints.length === 1) {
+      point(x(futurePoints[0][0]), y(futurePoints[0][1]), 3, color(4));
+    }
+
+    for (const [cx, cy] of censoring) {
+      const px = x(cx);
+      const py = y(cy);
+      path([[px, py - 4], [px, py + 4]], palette.text, 1.5);
+      path([[px - 4, py], [px + 4, py]], palette.text, 1.5);
+      regions.push({
+        kind: 'point',
+        x: px,
+        y: py,
+        r: 5,
+        priority: 2,
+        label: `${plot.x} ${format(cx)} · ${plot.y} ${format(cy)} · Censored`,
+      });
+    }
+
+    const bandByX = new Map(band.map(([bx, lo, hi]) => [bx, [lo, hi]]));
+    for (const i of sampleIndices(basePoints.length, 200)) {
+      const [px, py] = basePoints[i];
+      regions.push({
+        kind: 'point',
+        x: x(px),
+        y: y(py),
+        r: 4,
+        label: `${plot.x} ${format(px)} · ${plot.y} ${format(py)}`,
+      });
+    }
+    for (const [fx, fy] of futurePoints) {
+      const ci = bandByX.get(fx);
+      const ciText = ci && ci[0] !== ci[1] ? ` · 95% CI [${format(ci[0])}, ${format(ci[1])}]` : '';
+      regions.push({
+        kind: 'point',
+        x: x(fx),
+        y: y(fy),
+        r: 4,
+        priority: 1,
+        label: `${plot.x} ${format(fx)} · ${plot.y} ${format(fy)}${ciText}`,
+      });
+    }
   }
 
   function distributions() {
-    const { series, style } = plot;
-    const y = grid(Math.min(...series.map(s => s.min)), Math.max(...series.map(s => s.max)));
-    const step = w / series.length;
-    series.forEach(({ name, min, q1, median, q3, max, density, points }, i) => {
+    const { series: groups, style } = plot;
+    if (!groups.length) return;
+    const { y } = grid(Math.min(...groups.map(s => s.min)), Math.max(...groups.map(s => s.max)));
+    const step = w / groups.length;
+    groups.forEach(({ name, min, q1, median, q3, max, density, points }, i) => {
       const a = left + step * (i + 0.5);
       const half = Math.min(70, step * 0.41);
       const ink = color(i);
-      text(name, a, bottom + 15, step - 2);
+      text(name, a, bottom + 15, Math.max(24, step - 6));
       if (density.length) {
-        const peak = Math.max(...density.map(row => row[1]));
+        const peak = Math.max(...density.map(row => row[1])) || 1;
         const outline = sign => density.map(([v, mass]) => [a + sign * half * mass / peak, y(v)]);
         ctx.globalAlpha = 0.45;
         path([...outline(-1), ...outline(style === 'Violin' ? 1 : 0).reverse()], ink, 1, true);
@@ -128,7 +328,9 @@ export function drawSpecial(ctx, width, height, plot, palette, colors, format) {
         ctx.fillRect(a - r, y(q3), 2 * r, y(q1) - y(q3));
         path([[a - r, y(median)], [a + r, y(median)]], palette.text, 2);
       }
-      if (style === 'Violin') point(a, y(median), 3, palette.text);
+      if (style === 'Violin') {
+        point(a, y(median), 3, palette.text);
+      }
       if (style === 'Raincloud' || style === 'Swarm') {
         const placed = [];
         const r = Math.max(1, Math.min(3, half / 8));
@@ -145,63 +347,259 @@ export function drawSpecial(ctx, width, height, plot, palette, colors, format) {
           point(a + offset, b, r, ink);
         }
       }
+      const yTop = y(max);
+      const yBot = y(min);
+      const boxH = Math.max(12, yBot - yTop);
+      const boxY = yBot - yTop < 12 ? yTop - (boxH - (yBot - yTop)) / 2 : yTop;
+      regions.push({
+        kind: 'rect',
+        x: left + step * i,
+        y: boxY,
+        w: step,
+        h: boxH,
+        label: `${name} · median ${format(median)} · IQR ${format(q1)}–${format(q3)} (n=${points.length})`,
+      });
     });
   }
 
   function forest() {
     const rows = plot.rows;
+    if (!rows.length) return;
     const low = Math.min(0, ...rows.map(r => r[2]));
     const high = Math.max(0, ...rows.map(r => r[3]));
-    const x = value => width * (0.3 + 0.61 * (value - low) / (high - low));
+    const span = (high - low) || 1;
+    const x = value => width * (0.3 + 0.61 * (value - low) / span);
     path([[x(0), 10], [x(0), bottom]], palette.textDim);
     const step = (bottom - 10) / rows.length;
     rows.forEach(([name, effect, lo, hi, weight], i) => {
       const b = 10 + step * (i + 0.5);
       const ink = i === rows.length - 1 ? color(4) : color(0);
-      if (step >= 12 || i === rows.length - 1) text(name, 6, b, width * 0.26, 'left');
+      if (step >= 12 || i === rows.length - 1) {
+        text(name, 6, b, width * 0.26, 'left');
+      }
       path([[x(lo), b], [x(hi), b]], ink, 2);
-      point(x(effect), b, Math.min(step * 0.4, 2 + 6 * Math.sqrt(weight)), ink);
+      point(x(effect), b, Math.min(step * 0.4, 2 + 6 * Math.sqrt(Math.max(0, weight))), ink);
+      regions.push({
+        kind: 'rect',
+        x: 4,
+        y: 10 + step * i,
+        w: width - 8,
+        h: Math.max(4, step),
+        label: `${name} · ${format(effect)} (95% CI ${format(lo)} to ${format(hi)})`,
+      });
     });
-    for (const v of [low, high]) text(format(v, 4), x(v), bottom + 14, 54);
+    const axisTicks = low === high ? [low] : [low, high];
+    for (const v of axisTicks) {
+      text(format(v, 4), x(v), bottom + 14, 54);
+    }
     text('Effect and 95% interval', width / 2, height - 12, width - 12);
   }
 
   function heatmap() {
     const { matrix, groups, categories, clusters, features } = plot;
-    const dx = (width - 52) / features.length;
-    const dy = h / matrix.length;
+    if (!matrix.length || !features.length) return;
+    const groupPalette = [
+      palette.baseC,
+      palette.baseA,
+      palette.baseT,
+      palette.sigDown,
+      palette.qualityHigh,
+      palette.sigUp,
+    ];
+    const clusterPalette = [
+      palette.strandRev,
+      palette.baseG,
+      palette.strandFwd,
+      palette.primary,
+      palette.qualityMid,
+      palette.textDim,
+    ];
+    const groupColor = i => groupPalette[((i % groupPalette.length) + groupPalette.length) % groupPalette.length];
+    const clusterColor = i => clusterPalette[((i % clusterPalette.length) + clusterPalette.length) % clusterPalette.length];
+
+    const heatBottom = height - 62;
+    const heatH = Math.max(20, heatBottom - top);
+    const matrixLeft = 50;
+    const dx = (width - matrixLeft - 10) / features.length;
+    const dy = heatH / matrix.length;
     const limit = Math.max(...matrix.map(row => Math.max(...row.map(Math.abs)))) || 1;
-    features.forEach((name, i) => text(dx > 28 ? name : i + 1, 42 + (i + 0.5) * dx, 15, dx - 2));
+
+    ctx.font = '10px system-ui';
+    text('Grp', 14.5, 15, 22, 'center', palette.textMuted);
+    text('Clu', 34.5, 15, 22, 'center', palette.textMuted);
+    ctx.font = '12px system-ui';
+
+    features.forEach((name, i) => {
+      text(dx > 28 ? name : i + 1, matrixLeft + (i + 0.5) * dx, 15, Math.max(12, dx - 2));
+      regions.push({
+        kind: 'rect',
+        x: matrixLeft + i * dx,
+        y: 4,
+        w: Math.max(4, dx),
+        h: top - 4,
+        label: `Feature ${name}`,
+      });
+    });
+
     matrix.forEach((row, i) => {
       const y = top + dy * i;
-      ctx.fillStyle = color(groups[i]);
+      ctx.fillStyle = groupColor(groups[i]);
       ctx.fillRect(8, y, 13, dy + 0.3);
-      ctx.fillStyle = color(clusters[i] - 1);
-      ctx.fillRect(24, y, 13, dy + 0.3);
+      ctx.fillStyle = clusterColor(clusters[i] - 1);
+      ctx.fillRect(28, y, 13, dy + 0.3);
       row.forEach((value, j) => {
         ctx.fillStyle = value < 0 ? color(0) : color(4);
         ctx.globalAlpha = 0.05 + 0.95 * Math.abs(value) / limit;
-        ctx.fillRect(42 + j * dx, y, dx - 0.5, dy + 0.2);
+        ctx.fillRect(matrixLeft + j * dx, y, Math.max(0.5, dx - 0.5), dy + 0.2);
       });
       ctx.globalAlpha = 1;
     });
-    const step = width / categories.length;
-    categories.forEach((name, i) => text('● ' + name, step * (i + 0.5), bottom + 14, step - 3, 'center', color(i)));
-    text('−' + format(limit, 3) + '    ·    0    ·    +' + format(limit, 3), width / 2, height - 11, width);
+
+    const legendLeft = 66;
+    const legendSpan = Math.max(80, width - legendLeft - 8);
+    text('Group:', 8, heatBottom + 13, 56, 'left', palette.textMuted);
+    const groupStep = legendSpan / Math.max(1, categories.length);
+    categories.forEach((name, i) => {
+      text('● ' + name, legendLeft + groupStep * (i + 0.5), heatBottom + 13, Math.max(24, groupStep - 4), 'center', groupColor(i));
+    });
+
+    const uniqueClusters = [...new Set(clusters)].sort((a, b) => a - b);
+    text('Cluster:', 8, heatBottom + 29, 56, 'left', palette.textMuted);
+    const clusterStep = legendSpan / Math.max(1, uniqueClusters.length);
+    uniqueClusters.forEach((c, i) => {
+      text('■ C' + c, legendLeft + clusterStep * (i + 0.5), heatBottom + 29, Math.max(24, clusterStep - 4), 'center', clusterColor(c - 1));
+    });
+
+    text('−' + format(limit, 3) + '    ·    0    ·    +' + format(limit, 3), width / 2, height - 10, width - 16);
+
+    regions.push({
+      kind: 'grid',
+      x: matrixLeft,
+      y: top,
+      w: width - matrixLeft - 10,
+      h: heatH,
+      rows: matrix.length,
+      cols: features.length,
+      label: `Heatmap · ${matrix.length} rows × ${features.length} features`,
+      getLabel: (r, c) => `${categories[groups[r]]} · Cluster ${clusters[r]} · ${features[c]} ${format(matrix[r][c])}`,
+    });
+    regions.push({
+      kind: 'grid',
+      x: 8,
+      y: top,
+      w: 13,
+      h: heatH,
+      rows: matrix.length,
+      cols: 1,
+      label: `Groups · ${categories.join(', ')}`,
+      getLabel: r => `Group ${categories[groups[r]]} · Cluster ${clusters[r]}`,
+    });
+    regions.push({
+      kind: 'grid',
+      x: 28,
+      y: top,
+      w: 13,
+      h: heatH,
+      rows: matrix.length,
+      cols: 1,
+      label: `Clusters · ${uniqueClusters.map(c => 'C' + c).join(', ')}`,
+      getLabel: r => `Cluster ${clusters[r]} · Group ${categories[groups[r]]}`,
+    });
   }
 
   function network() {
     const { nodes, edges } = plot;
-    const r = Math.min(width, height) / 2 - 36;
+    if (!nodes.length) return;
+    const showAllLabels = nodes.length <= 60;
+    const r = Math.max(40, Math.min(width, height) / 2 - (showAllLabels ? 48 : 34));
     const coords = nodes.map((_, i) => {
       const angle = i * Math.PI * 2 / nodes.length;
-      return [width / 2 + r * Math.cos(angle), height / 2 + r * Math.sin(angle)];
+      return [width / 2 + r * Math.cos(angle), height / 2 + r * Math.sin(angle), angle];
     });
-    for (const [a, b] of edges) path([coords[a], coords[b]], palette.textDim, 1);
-    coords.forEach(([x, y], i) => {
-      const [name, degree, , component] = nodes[i];
-      point(x, y, Math.min(12, 2 + Math.sqrt(degree) * 2), color(component - 1));
-      if (nodes.length <= 28) text(name, x, y - 16, 64);
+    for (const [a, b] of edges) {
+      path([[coords[a][0], coords[a][1]], [coords[b][0], coords[b][1]]], palette.textDim, 1);
+    }
+    const hubIndices = showAllLabels
+      ? null
+      : new Set(
+          nodes
+            .map((node, i) => [i, node[1]])
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 12)
+            .map(([i]) => i),
+        );
+    coords.forEach(([x, y, angle], i) => {
+      const [name, degree, centrality, component] = nodes[i];
+      const radius = Math.min(12, 2 + Math.sqrt(Math.max(0, degree)) * 2);
+      point(x, y, radius, color(component - 1));
+      if (showAllLabels || hubIndices.has(i)) {
+        const cos = Math.cos(angle);
+        const sin = Math.sin(angle);
+        const lx = width / 2 + (r + radius + 6) * cos;
+        const ly = Math.max(10, Math.min(height - 10, height / 2 + (r + radius + 6) * sin));
+        const align = Math.abs(cos) < 0.15 ? 'center' : cos > 0 ? 'left' : 'right';
+        text(name, lx, ly, 44, align, palette.text);
+      }
+      regions.push({
+        kind: 'point',
+        x,
+        y,
+        r: Math.max(6, radius + 2),
+        label: `${name} · degree ${degree} · centrality ${format(centrality)} · component ${component}`,
+      });
+    });
+  }
+
+  function confusion() {
+    const { labels, matrix } = plot;
+    const n = labels.length;
+    if (!n) return;
+    const rowAxis = plot.y ?? 'Row';
+    const colAxis = plot.x ?? 'Column';
+    const labelLeft = Math.min(116, width * 0.26);
+    const gridTop = 44;
+    const gridBottom = height - 30;
+    const cell = Math.max(12, Math.min((width - labelLeft - 16) / n, (gridBottom - gridTop) / n));
+    const gridW = cell * n;
+    const startX = labelLeft + Math.max(0, (width - labelLeft - 16 - gridW) / 2);
+    const startY = gridTop + Math.max(0, (gridBottom - gridTop - gridW) / 2);
+    let maxCount = 0;
+    for (const row of matrix) {
+      for (const count of row) {
+        if (count > maxCount) maxCount = count;
+      }
+    }
+    const denom = maxCount || 1;
+    text(colAxis, startX + gridW / 2, 13, width - 24, 'center', palette.text);
+    text(rowAxis, 10, Math.max(26, startY - 14), labelLeft - 12, 'left', palette.text);
+    text('Diagonal = agreement', width / 2, height - 11, width - 24, 'center', palette.textMuted);
+
+    labels.forEach((name, i) => {
+      const cy = startY + i * cell;
+      text(name, startX - 8, cy + cell / 2, Math.max(20, startX - 16), 'right', palette.text);
+      text(name, startX + (i + 0.5) * cell, startY - 12, Math.max(16, cell - 4), 'center', palette.text);
+      matrix[i].forEach((count, j) => {
+        const cx = startX + j * cell;
+        const isDiag = i === j;
+        ctx.fillStyle = isDiag ? palette.baseA : palette.baseC;
+        ctx.globalAlpha = count > 0 ? 0.14 + 0.66 * (count / denom) : 0.06;
+        ctx.fillRect(cx, cy, Math.max(1, cell - 1), Math.max(1, cell - 1));
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = palette.border;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(cx, cy, Math.max(1, cell - 1), Math.max(1, cell - 1));
+        if (cell >= 20) {
+          text(String(count), cx + cell / 2, cy + cell / 2, Math.max(12, cell - 4), 'center', palette.text);
+        }
+        regions.push({
+          kind: 'rect',
+          x: cx,
+          y: cy,
+          w: cell,
+          h: cell,
+          label: `${rowAxis} ${labels[i]} · ${colAxis} ${labels[j]} · Count ${count}`,
+        });
+      });
     });
   }
 
@@ -215,19 +613,54 @@ export function drawSpecial(ctx, width, height, plot, palette, colors, format) {
     }
     text(name, x, y, b - a - 4);
     text('n=' + n, x, y + 13, b - a - 4, 'center', palette.textMuted);
+    const boxW = Math.max(24, Math.min(b - a - 4, 140));
+    regions.push({
+      kind: 'rect',
+      x: x - boxW / 2,
+      y: y - 10,
+      w: boxW,
+      h: 32,
+      label: `${name} (n=${n})`,
+    });
     return [x, y - 10];
   }
 
   function dendrogram() {
     const { segments, labels, groups } = plot;
-    const y = grid(0, Math.max(...segments.map(segment => segment[1][1])));
+    if (!labels.length) return;
+    const maxHeight = segments.length ? Math.max(...segments.map(segment => segment[1][1])) : 1;
+    const { y } = grid(0, maxHeight, { minZero: true });
     const dx = w / labels.length;
-    for (const segment of segments) path(segment.map(([a, b]) => [left + dx * a / 10, y(b)]), color(0), 1);
+    for (const segment of segments) {
+      path(segment.map(([a, b]) => [left + dx * a / 10, y(b)]), color(0), 1);
+    }
     groups.forEach((group, i) => {
       ctx.fillStyle = color(group - 1);
       ctx.fillRect(left + dx * i, bottom, dx + 0.1, 6);
     });
     tickLabels(labels, i => left + (i + 0.5) * dx);
+    for (const i of sampleIndices(labels.length, 120)) {
+      regions.push({
+        kind: 'rect',
+        x: left + dx * i,
+        y: bottom - 6,
+        w: Math.max(4, dx),
+        h: 22,
+        label: `${plot.x} ${labels[i]} · Cluster ${groups[i]}`,
+      });
+    }
+    for (const i of sampleIndices(segments.length, 120)) {
+      const seg = segments[i];
+      const midX = left + dx * ((seg[1][0] + seg[2][0]) / 2) / 10;
+      const mergeH = seg[1][1];
+      regions.push({
+        kind: 'point',
+        x: midX,
+        y: y(mergeH),
+        r: 4,
+        label: `${plot.y} ${format(mergeH)}`,
+      });
+    }
   }
 
   switch (type) {
@@ -239,9 +672,10 @@ export function drawSpecial(ctx, width, height, plot, palette, colors, format) {
     case 'forest': forest(); break;
     case 'heatmap': heatmap(); break;
     case 'network': network(); break;
+    case 'confusion': confusion(); break;
     case 'tree': tree(0, 0, width, 0); break;
     case 'dendrogram': dendrogram(); break;
     default: throw new Error('Unsupported plot type.');
   }
-  return true;
+  return regions;
 }

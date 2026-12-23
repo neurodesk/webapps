@@ -1,0 +1,335 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createTableRunController } from '../src/runner.js';
+import { serveAnalysis } from '../src/worker.js';
+
+function createWarmWorkerFactory() {
+  const workers = [];
+  function createWorker() {
+    const instance = {
+      terminated: false,
+      terminateCalls: 0,
+      onmessage: null,
+      onerror: null,
+      posted: [],
+      postMessage(payload) {
+        this.posted.push(payload);
+      },
+      terminate() {
+        this.terminated = true;
+        this.terminateCalls += 1;
+      },
+      sendProgress(id, fraction, message) {
+        if (!this.terminated) {
+          this.onmessage?.({ data: { id, type: 'progress', fraction, message } });
+        }
+      },
+      sendDone(id, result) {
+        if (!this.terminated) {
+          this.onmessage?.({ data: { id, type: 'done', result } });
+        }
+      },
+      sendError(id, message) {
+        if (!this.terminated) {
+          this.onmessage?.({ data: { id, type: 'error', message } });
+        }
+      },
+      crash(message) {
+        if (!this.terminated) {
+          this.onerror?.({ message });
+        }
+      },
+    };
+    workers.push(instance);
+    return instance;
+  }
+  return { createWorker, workers };
+}
+
+test('reuses one warm worker across completed and caught error runs', async () => {
+  const { createWorker, workers } = createWarmWorkerFactory();
+  const runner = createTableRunController({ createWorker });
+
+  const progressEvents = [];
+  const run1 = runner.beginRun();
+  const pending1 = run1.executeWorker({ files: ['iris.csv'] }, {
+    onProgress: msg => progressEvents.push(msg),
+  });
+  assert.equal(workers.length, 1);
+  assert.equal(runner.isWorkerBusy, true);
+  workers[0].sendProgress(run1.runId, 0.25, 'Loading scipy locally…');
+  workers[0].sendDone(run1.runId, { count: 150 });
+  assert.deepEqual(await pending1, { count: 150 });
+  run1.dispose();
+  assert.equal(runner.isWorkerBusy, false);
+  assert.equal(workers[0].terminated, false);
+  assert.deepEqual(progressEvents, [{ id: 1, type: 'progress', fraction: 0.25, message: 'Loading scipy locally…' }]);
+
+  const run2 = runner.beginRun();
+  const pending2 = run2.executeWorker({ files: ['iris.csv'], parameters: { k: 1 } });
+  workers[0].sendError(run2.runId, 'Choose at least two groups.');
+  await assert.rejects(pending2, /Choose at least two groups\./);
+  run2.dispose();
+  assert.equal(workers.length, 1);
+  assert.equal(workers[0].terminated, false);
+  assert.equal(runner.isWorkerBusy, false);
+
+  const run3 = runner.beginRun();
+  const pending3 = run3.executeWorker({ files: ['iris.csv'], parameters: { k: 3 } });
+  workers[0].sendDone(run3.runId, { stats: { Clusters: 3 } });
+  assert.deepEqual(await pending3, { stats: { Clusters: 3 } });
+  run3.dispose();
+
+  assert.equal(workers.length, 1);
+  assert.equal(workers[0].terminated, false);
+  assert.deepEqual(workers[0].posted.map(payload => payload.id), [1, 2, 3]);
+});
+
+test('keeps an idle warm worker alive across supersedeActive and cancelActive', async () => {
+  const { createWorker, workers } = createWarmWorkerFactory();
+  const runner = createTableRunController({ createWorker });
+
+  const run1 = runner.beginRun();
+  const pending1 = run1.executeWorker({ files: ['data.csv'] });
+  workers[0].sendDone(run1.runId, 'warm');
+  assert.equal(await pending1, 'warm');
+  run1.dispose();
+
+  // Simulates settingsChanged() while worker is idle: ownership advances without killing Pyodide.
+  runner.supersedeActive();
+  assert.equal(runner.activeRunId, 2);
+  assert.equal(workers[0].terminated, false);
+
+  // Simulates clicking footer × during a post-worker async step while worker is idle.
+  let releasePostWork;
+  const postWork = new Promise(resolve => {
+    releasePostWork = resolve;
+  });
+  const run2 = runner.beginRun();
+  const pending2 = run2.executeWorker({ files: ['data.csv'], parameters: { x: 'a' } });
+  workers[0].sendDone(run2.runId, 'done-2');
+  await pending2;
+  assert.equal(runner.isWorkerBusy, false);
+
+  runner.cancelActive();
+  releasePostWork();
+  await postWork;
+
+  assert.equal(run2.isOwner(), true);
+  assert.equal(run2.isActive(), false);
+  assert.equal(workers[0].terminated, false);
+  run2.dispose();
+
+  // Next run still reuses the original warm worker.
+  const run3 = runner.beginRun();
+  const pending3 = run3.executeWorker({ files: ['data.csv'], parameters: { x: 'b' } });
+  workers[0].sendDone(run3.runId, 'reused');
+  assert.equal(await pending3, 'reused');
+  assert.equal(workers.length, 1);
+  run3.dispose();
+});
+
+test('terminates a busy worker on cancelActive or supersedeActive and spawns a fresh worker', async () => {
+  const { createWorker, workers } = createWarmWorkerFactory();
+  const runner = createTableRunController({ createWorker });
+
+  const run1 = runner.beginRun();
+  const pending1 = run1.executeWorker({ files: ['slow.csv'], parameters: { n: 1000 } });
+  assert.equal(runner.isWorkerBusy, true);
+  runner.cancelActive();
+  await assert.rejects(pending1, { name: 'AbortError' });
+  assert.equal(run1.isOwner(), true);
+  assert.equal(run1.isActive(), false);
+  assert.equal(workers[0].terminated, true);
+  assert.equal(workers[0].terminateCalls, 1);
+  assert.equal(runner.isWorkerBusy, false);
+  run1.dispose();
+
+  const run2 = runner.beginRun();
+  const pending2 = run2.executeWorker({ files: ['slow.csv'], parameters: { n: 2000 } });
+  assert.equal(workers.length, 2);
+  assert.equal(workers[1].terminated, false);
+
+  // Starting run3 while run2 is busy supersedes run2 and terminates worker 1.
+  const run3 = runner.beginRun();
+  await assert.rejects(pending2, { name: 'AbortError' });
+  assert.equal(run2.isOwner(), false);
+  assert.equal(workers[1].terminated, true);
+  run2.dispose();
+
+  const pending3 = run3.executeWorker({ files: ['fast.csv'], parameters: { n: 10 } });
+  assert.equal(workers.length, 3);
+  workers[2].sendDone(run3.runId, 'fresh-ok');
+  assert.equal(await pending3, 'fresh-ok');
+  assert.equal(workers[2].terminated, false);
+  run3.dispose();
+});
+
+test('terminates on uncaught worker crash and recovers on the next run', async () => {
+  const { createWorker, workers } = createWarmWorkerFactory();
+  const runner = createTableRunController({ createWorker });
+
+  const run1 = runner.beginRun();
+  const pending1 = run1.executeWorker({ files: ['bad.csv'] });
+  workers[0].crash('Out of memory');
+  await assert.rejects(pending1, /Out of memory/);
+  assert.equal(workers[0].terminated, true);
+  assert.equal(runner.isWorkerBusy, false);
+  run1.dispose();
+
+  const run2 = runner.beginRun();
+  const pending2 = run2.executeWorker({ files: ['good.csv'] });
+  assert.equal(workers.length, 2);
+  workers[1].sendDone(run2.runId, 'recovered');
+  assert.equal(await pending2, 'recovered');
+  assert.equal(workers[1].terminated, false);
+  run2.dispose();
+});
+
+test('destroy terminates both idle and busy workers and aborts active runs', async () => {
+  const { createWorker, workers } = createWarmWorkerFactory();
+  const runner = createTableRunController({ createWorker });
+
+  const run1 = runner.beginRun();
+  const pending1 = run1.executeWorker({ files: ['idle.csv'] });
+  workers[0].sendDone(run1.runId, 'ok');
+  await pending1;
+  run1.dispose();
+  assert.equal(workers[0].terminated, false);
+
+  runner.destroy();
+  assert.equal(workers[0].terminated, true);
+
+  const run2 = runner.beginRun();
+  const pending2 = run2.executeWorker({ files: ['busy.csv'] });
+  assert.equal(workers.length, 2);
+  assert.equal(runner.isWorkerBusy, true);
+
+  runner.destroy();
+  await assert.rejects(pending2, { name: 'AbortError' });
+  assert.equal(run2.isOwner(), false);
+  assert.equal(workers[1].terminated, true);
+  assert.equal(runner.isWorkerBusy, false);
+  run2.dispose();
+});
+
+test('ignores stale worker messages whose id does not match the active run', async () => {
+  const { createWorker, workers } = createWarmWorkerFactory();
+  const runner = createTableRunController({ createWorker });
+  const progressEvents = [];
+  let settled = false;
+
+  const run = runner.beginRun();
+  const pending = run.executeWorker({ files: ['data.csv'] }, {
+    onProgress: msg => progressEvents.push(msg),
+  }).then(result => {
+    settled = true;
+    return result;
+  });
+
+  workers[0].sendProgress(999, 0.4, 'Stale progress');
+  workers[0].sendError(999, 'Stale failure');
+  workers[0].sendDone(999, 'stale-result');
+  workers[0].onmessage?.({ data: { type: 'done', result: 'missing-id' } });
+  await Promise.resolve();
+  assert.equal(settled, false);
+  assert.deepEqual(progressEvents, []);
+
+  workers[0].sendProgress(run.runId, 0.55, 'Analysing observations…');
+  workers[0].sendDone(run.runId, 'current-result');
+  assert.equal(await pending, 'current-result');
+  assert.deepEqual(progressEvents, [{ id: run.runId, type: 'progress', fraction: 0.55, message: 'Analysing observations…' }]);
+  run.dispose();
+});
+
+test('external AbortSignal cancels a busy worker while preserving run ownership', async () => {
+  const { createWorker, workers } = createWarmWorkerFactory();
+  const runner = createTableRunController({ createWorker });
+  const external = new AbortController();
+
+  const run = runner.beginRun(external.signal);
+  const pending = run.executeWorker({ files: ['ext.csv'] });
+  external.abort();
+
+  await assert.rejects(pending, { name: 'AbortError' });
+  assert.equal(run.isOwner(), true);
+  assert.equal(run.isActive(), false);
+  assert.equal(workers[0].terminated, true);
+  run.dispose();
+});
+
+test('announces committed files via nd-files CustomEvent for Undo support', () => {
+  const dispatched = [];
+  const fileInput = {
+    dispatchEvent(event) {
+      dispatched.push(event);
+    },
+  };
+  const runner = createTableRunController({ fileInput });
+  const first = new File(['x\n1\n'], 'first.csv');
+  const second = new File(['y\n2\n'], 'second.csv');
+
+  runner.announceFiles([first, second]);
+  assert.equal(dispatched.length, 1);
+  assert.equal(dispatched[0].type, 'nd-files');
+  assert.equal(dispatched[0].bubbles, true);
+  assert.deepEqual(dispatched[0].detail.files, [first, second]);
+});
+
+test('serveAnalysis tags every message with request id and returns previews for all tables', async () => {
+  const originalSelf = globalThis.self;
+  const posted = [];
+  const fakeSelf = {
+    onmessage: null,
+    postMessage(msg) {
+      posted.push(msg);
+    },
+  };
+  globalThis.self = fakeSelf;
+  try {
+    serveAnalysis(async (table, parameters, others, reportProgress) => {
+      reportProgress(0.55, 'Analysing observations…');
+      if (parameters.fail) throw new Error('Bad model setting.');
+      return {
+        headers: ['left_rows', 'right_rows'],
+        rows: [[table.rows.length, others[0]?.rows.length ?? 0]],
+        stats: { Tables: 1 + others.length },
+        note: 'Combined two tables.',
+      };
+    });
+
+    const left = new File(['id,x\n1,10\n2,20\n'], 'left.csv');
+    const right = new File(['id,y\n1,30\n'], 'right.csv');
+
+    await fakeSelf.onmessage({ data: { id: 7, files: [left, right] } });
+    assert.equal(posted.length, 1);
+    assert.equal(posted[0].id, 7);
+    assert.equal(posted[0].type, 'done');
+    assert.equal(posted[0].result.previews.length, 2);
+    assert.deepEqual(posted[0].result.previews[0].headers, ['id', 'x']);
+    assert.deepEqual(posted[0].result.previews[1].headers, ['id', 'y']);
+    assert.deepEqual(posted[0].result.counts, [2, 1]);
+
+    posted.length = 0;
+    await fakeSelf.onmessage({ data: { id: 8, files: [left, right], parameters: { fail: false }, transfer: false } });
+    assert.deepEqual(
+      posted.map(msg => [msg.id, msg.type, msg.fraction ?? null, msg.message ?? null]),
+      [
+        [8, 'progress', 0.2, null],
+        [8, 'progress', 0.55, 'Analysing observations…'],
+        [8, 'progress', 0.85, null],
+        [8, 'done', null, null],
+      ],
+    );
+
+    posted.length = 0;
+    await fakeSelf.onmessage({ data: { id: 9, files: [left, right], parameters: { fail: true }, transfer: false } });
+    assert.deepEqual(posted, [
+      { id: 9, type: 'progress', fraction: 0.2 },
+      { id: 9, type: 'progress', fraction: 0.55, message: 'Analysing observations…' },
+      { id: 9, type: 'error', message: 'Bad model setting.' },
+    ]);
+  } finally {
+    globalThis.self = originalSelf;
+  }
+});

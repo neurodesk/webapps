@@ -1,11 +1,11 @@
-import { createResultList, createExampleSelector, ProgressManager } from '@neurodesk/webapp-components/ui';
+import { createResultList, createExampleSelector, ProgressManager, showFieldError, clearFieldError } from '@neurodesk/webapp-components/ui';
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
 import { registerAppAutomation } from '@neurodesk/webapp-components/automation';
-import { createGenomicsRunController } from '@neurodesk/genomics-core/runner';
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from '@neurodesk/genomics-core/report';
 import { bindCanvasHoverInspector, getCanvasHitRegions, watchThemeChange } from '@neurodesk/genomics-core/plots';
 import { operationParametersSchema } from '@neurodesk/webapp-components/automation/parameters';
-import { availableColumns, checkColumns, resolveSettings } from './columns.js';
+import { availableColumns, checkColumns, formatValidationIssue, resolveSettings } from './columns.js';
+import { createTableRunController } from './runner.js';
 import { installSettings, installOutputActions } from './actions.js';
 import { downloadChart } from './export.js';
 import { drawChart, format } from './charts.js';
@@ -84,12 +84,64 @@ function displayTable({ headers, rows, count = rows.length }) {
   return preview + renderDataTable(headers, cells, { numericColumns });
 }
 
-export function mountTableWorkspace({ contract, version, examples, workerUrl, tableLabel, toolbar, log, info, selectors = {} }) {
+function buildKeyboardSteps(regions) {
+  const labeled = regions.filter(region => typeof region?.label === 'string' && region.label.length > 0);
+  if (labeled.length) {
+    return {
+      count: labeled.length,
+      labelAt: index => labeled[index].label,
+    };
+  }
+  const grids = regions.filter(
+    region => region?.kind === 'grid' && region.rows > 0 && region.cols > 0 && typeof region.getLabel === 'function',
+  );
+  if (!grids.length) return null;
+  let total = 0;
+  const spans = grids.map(grid => {
+    const start = total;
+    total += grid.rows * grid.cols;
+    return { grid, start, end: total };
+  });
+  return {
+    count: total,
+    labelAt(index) {
+      const span = spans.find(item => index >= item.start && index < item.end);
+      if (!span) return '';
+      const offset = index - span.start;
+      const row = Math.floor(offset / span.grid.cols);
+      const col = offset % span.grid.cols;
+      return span.grid.getLabel(row, col) ?? '';
+    },
+  };
+}
+
+function excludedFeatureNames() {
+  const excluded = new Set();
+  for (const id of ['target', 'group']) {
+    const value = byId(id)?.value;
+    if (value) excluded.add(value);
+  }
+  return excluded;
+}
+
+export function mountTableWorkspace({
+  contract,
+  version,
+  examples,
+  workerUrl,
+  tableLabel,
+  toolbar,
+  log,
+  info,
+  selectors = {},
+  syncControls,
+  validate: customValidate,
+}) {
   const { app, title, operations: { analyze: { parameters: schema } } } = contract;
   const dataset = contract.operations.analyze.inputs.dataset;
   const optional = dataset.minimum === 0;
   const validator = operationParametersSchema(schema);
-  const empty = { columns: [], secondary: [], headers: [], rows: [], files: [], count: 0, counts: [] };
+  const empty = { columns: [], secondary: [], headers: [], rows: [], files: [], count: 0, counts: [], previews: [] };
   byId('viewer').prepend(toolbar);
   byId('viewer').append(log);
   byId('privacyBtn').onclick = () => info.open('Privacy', byId('privacyContent'));
@@ -97,7 +149,7 @@ export function mountTableWorkspace({ contract, version, examples, workerUrl, ta
   const runButton = byId('runButton');
   const report = byId('report');
   const progress = new ProgressManager();
-  const runner = createGenomicsRunController({
+  const runner = createTableRunController({
     fileInput: input,
     createWorker: () => new Worker(workerUrl, { type: 'module' }),
   });
@@ -108,6 +160,8 @@ export function mountTableWorkspace({ contract, version, examples, workerUrl, ta
   });
   let source = optional ? empty : null;
   let outcome;
+  let previewIndex = 0;
+  let stopHover = null;
   const actions = installOutputActions({ exportChart: saveFigure });
   const shot = toolbar.control('screenshotViewer');
   const redraw = () => {
@@ -118,6 +172,19 @@ export function mountTableWorkspace({ contract, version, examples, workerUrl, ta
   resize.observe(report);
   const stopWatching = watchThemeChange(redraw);
 
+  function clearTaskErrors() {
+    const section = byId('taskSection');
+    if (!section) return;
+    for (const field of section.querySelectorAll('[aria-invalid="true"]')) {
+      clearFieldError(field);
+    }
+  }
+
+  function applyControls(currentSource, parameters, resetOptions) {
+    setControls(currentSource, schema, selectors, parameters, resetOptions);
+    syncControls?.({ parameters: readControls(schema), source: currentSource });
+  }
+
   function show(view) {
     toolbar.setActive(view);
     for (const tab of toolbar.querySelectorAll('[data-view]')) {
@@ -127,13 +194,43 @@ export function mountTableWorkspace({ contract, version, examples, workerUrl, ta
     const shown = source && (source.files.length || view !== 'data');
     report.hidden = !shown;
     byId('emptyState').hidden = Boolean(shown);
+    stopHover?.();
+    stopHover = null;
     report.replaceChildren();
     report.scrollTop = 0;
     const caption = source?.files.map((file, i) => file.name + ' · ' + source.counts[i] + ' rows').join('  /  ') ?? '';
     byId('viewerInfo').textContent = caption;
     if (!shown) return;
     if (view === 'data') {
-      report.innerHTML = displayTable(source);
+      if (source.files.length > 1 && source.previews?.length > 1) {
+        previewIndex = Math.min(Math.max(0, previewIndex), source.previews.length - 1);
+        const controls = document.createElement('div');
+        controls.className = 'nd-report-controls';
+        const field = document.createElement('div');
+        field.className = 'nd-field';
+        const label = document.createElement('label');
+        label.htmlFor = 'previewTableSelect';
+        label.textContent = 'Input table';
+        const select = document.createElement('select');
+        select.id = 'previewTableSelect';
+        source.files.forEach((file, index) => {
+          const rows = source.counts?.[index] ?? source.previews[index]?.count ?? 0;
+          select.add(new Option(file.name + ' (' + rows + ' rows)', String(index)));
+        });
+        select.value = String(previewIndex);
+        select.addEventListener('change', () => {
+          previewIndex = Number(select.value);
+          show('data');
+          byId('previewTableSelect')?.focus();
+        });
+        field.append(label, select);
+        controls.append(field);
+        const wrapper = document.createElement('div');
+        wrapper.innerHTML = displayTable(source.previews[previewIndex]);
+        report.append(controls, ...wrapper.childNodes);
+      } else {
+        report.innerHTML = displayTable(source);
+      }
     } else if (view === 'summary') {
       const pre = document.createElement('pre');
       pre.className = 'nd-sequence-block';
@@ -151,18 +248,35 @@ export function mountTableWorkspace({ contract, version, examples, workerUrl, ta
         '<p class="nd-report-lead">' + escapeHtml(tableLabel) + '</p>' + displayTable(outcome);
       redraw();
       const canvas = byId('chart');
-      if (canvas && getCanvasHitRegions(canvas)?.regions.length) {
+      const hit = canvas ? getCanvasHitRegions(canvas) : null;
+      if (canvas && hit?.regions.length) {
         const targetEl = byId('viewerInfo');
-        bindCanvasHoverInspector(canvas, { targetEl, getIdleText: () => caption });
-        canvas.tabIndex = 0;
-        let index = -1;
-        canvas.addEventListener('keydown', event => {
-          if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
-          event.preventDefault();
-          const points = getCanvasHitRegions(canvas).regions;
-          index = (index + (event.key === 'ArrowRight' ? 1 : -1) + points.length) % points.length;
-          targetEl.textContent = points[index].label;
-        });
+        stopHover = bindCanvasHoverInspector(canvas, { targetEl, getIdleText: () => caption });
+        if (buildKeyboardSteps(hit.regions)) {
+          canvas.tabIndex = 0;
+          let index = -1;
+          canvas.addEventListener('keydown', event => {
+            if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+            const current = getCanvasHitRegions(canvas)?.regions ?? [];
+            const steps = buildKeyboardSteps(current);
+            if (!steps || !steps.count) return;
+            event.preventDefault();
+            const delta = event.key === 'ArrowRight' ? 1 : -1;
+            let label = '';
+            const attempts = Math.min(steps.count, 64);
+            for (let i = 0; i < attempts; i++) {
+              index = index < 0
+                ? (delta > 0 ? 0 : steps.count - 1)
+                : (index + delta + steps.count) % steps.count;
+              label = steps.labelAt(index);
+              if (label) break;
+            }
+            targetEl.textContent = label || caption;
+          });
+          canvas.addEventListener('blur', () => {
+            targetEl.textContent = caption;
+          });
+        }
       }
     }
   }
@@ -189,12 +303,14 @@ export function mountTableWorkspace({ contract, version, examples, workerUrl, ta
   }
 
   function clearInput() {
+    clearTaskErrors();
+    previewIndex = 0;
     source = optional ? empty : null;
     runButton.disabled = !optional;
     byId('fileInfo').hidden = true;
     byId('fileInfo').textContent = '';
     input.value = '';
-    setControls(empty, schema, selectors, resolveSettings(empty, schema, selectors), false);
+    applyControls(empty, resolveSettings(empty, schema, selectors), false);
     clearOutput();
   }
 
@@ -234,8 +350,9 @@ export function mountTableWorkspace({ contract, version, examples, workerUrl, ta
       run.signal.throwIfAborted();
       assertCurrent?.();
       const parameters = resolveSettings(preview, schema, selectors, requested);
-      setControls(preview, schema, selectors, parameters, Boolean(requested));
+      previewIndex = 0;
       source = { ...preview, files: selected };
+      applyControls(source, parameters, Boolean(requested));
       runner.announceFiles(selected);
       byId('fileInfo').textContent = selected.map(file => file.name).join(' · ');
       byId('fileInfo').hidden = !selected.length;
@@ -247,6 +364,7 @@ export function mountTableWorkspace({ contract, version, examples, workerUrl, ta
   }
 
   function execute(parameters, signal) {
+    clearTaskErrors();
     clearOutput();
     return task('Analysing table…', signal, async run => {
       const { files } = source;
@@ -276,20 +394,42 @@ export function mountTableWorkspace({ contract, version, examples, workerUrl, ta
       const handoffFile = result.transferCsv
         ? new File([result.transferCsv], table.name, { type: table.type })
         : table;
-      const entries = {
-        table: { description: tableLabel + ' (CSV)', file: table, handoffFile: result.count ? handoffFile : null },
-        summary: { description: 'Summary (JSON)', file: summary },
-      };
+      let entries;
+      let createdLog;
       if (result.converted) {
         const { blob, extension } = result.converted;
-        const file = new File([blob], stem + '_converted.' + extension, { type: blob.type });
-        entries.converted = { description: extension.toUpperCase(), file, viewable: false, handoffFile: null };
+        const convertedFile = new File([blob], stem + '_converted.' + extension, { type: blob.type });
+        entries = {
+          converted: {
+            description: tableLabel + ' (' + extension.toUpperCase() + ')',
+            file: convertedFile,
+            viewable: false,
+            handoffFile: null,
+          },
+          table: {
+            description: 'Preview table (CSV)',
+            file: table,
+            handoffFile: result.count ? handoffFile : null,
+          },
+          summary: { description: 'Summary (JSON)', file: summary },
+        };
+        createdLog = 'Created ' + convertedFile.name + ', ' + table.name + ' and ' + summary.name;
+      } else {
+        entries = {
+          table: {
+            description: tableLabel + ' (CSV)',
+            file: table,
+            handoffFile: result.count ? handoffFile : null,
+          },
+          summary: { description: 'Summary (JSON)', file: summary },
+        };
+        createdLog = 'Created ' + table.name + ' and ' + summary.name;
       }
       results.render(entries);
       results.setActive('table');
       actions.show(result);
       byId('outputSection').open = true;
-      log.log('Created ' + table.name + ' and ' + summary.name);
+      log.log(createdLog);
       progress.end(provisional ? 'Iteration limit reached. Results are provisional.' : 'Analysis complete');
       const artifacts = Object.entries(entries).map(([role, entry]) => ({ role, file: entry.file }));
       return { artifacts, provenance };
@@ -325,7 +465,9 @@ export function mountTableWorkspace({ contract, version, examples, workerUrl, ta
     }
   });
   function settingsChanged() {
+    clearTaskErrors();
     if (byId('features')) updateFeatureCount();
+    syncControls?.({ parameters: readControls(schema), source: source ?? empty });
     if (!source) return;
     runner.supersedeActive();
     if (outcome) clearOutput();
@@ -333,38 +475,65 @@ export function mountTableWorkspace({ contract, version, examples, workerUrl, ta
     progress.reset('Ready');
   }
   byId('taskSection').addEventListener('input', event => {
-    if (event.target.id === 'target' && byId('features')) {
+    if ((event.target.id === 'target' || event.target.id === 'group') && byId('features')) {
       for (const box of byId('features').querySelectorAll('input')) {
         if (box.value === event.target.value) box.checked = false;
       }
+      clearFieldError(byId('features'));
     }
     settingsChanged();
   });
   for (const id of ['selectAll', 'clearAll']) {
     byId(id)?.addEventListener('click', () => {
-      for (const box of byId('features').querySelectorAll('input')) box.checked = id === 'selectAll';
+      const excluded = id === 'selectAll' ? excludedFeatureNames() : null;
+      for (const box of byId('features').querySelectorAll('input')) {
+        box.checked = id === 'selectAll' && !excluded.has(box.value);
+      }
+      clearFieldError(byId('features'));
       settingsChanged();
     });
   }
-  function validate(parameters) {
-    const parsed = validator.safeParse(parameters);
-    if (!parsed.success) {
-      const issue = parsed.error.issues[0];
-      throw new Error((schema[issue.path[0]]?.description ?? 'Settings') + ' ' + issue.message);
+  function presentFieldError(error) {
+    if (!error?.field) return;
+    const target = byId(error.field);
+    if (!target) return;
+    if (target.id === 'features') {
+      showFieldError(target, error.message, { focus: false });
+      const focusTarget = target.querySelector('input') ?? byId('selectAll');
+      if (focusTarget && !focusTarget.disabled && !focusTarget.closest('[hidden]')) {
+        focusTarget.focus();
+      }
+    } else {
+      showFieldError(target, error.message, {
+        focus: !target.disabled && !target.closest('[hidden]'),
+      });
     }
-    checkColumns(source ?? empty, schema, selectors, parameters);
+  }
+  function validate(parameters) {
+    clearTaskErrors();
+    try {
+      const parsed = validator.safeParse(parameters);
+      if (!parsed.success) {
+        throw formatValidationIssue(parsed.error.issues[0], schema);
+      }
+      checkColumns(source ?? empty, schema, selectors, parameters);
+      customValidate?.({ parameters, source: source ?? empty });
+    } catch (error) {
+      presentFieldError(error);
+      throw error;
+    }
   }
 
   installSettings({
     app, version, progress, read: () => readControls(schema), validate, current: () => source,
     restore: parameters => {
-      setControls(source ?? empty, schema, selectors, parameters, true);
+      applyControls(source ?? empty, parameters, true);
       settingsChanged();
     },
   });
   runButton.onclick = () => {
     for (const field of byId('taskSection').querySelectorAll('input')) {
-      if (!field.reportValidity()) return;
+      if (!field.closest('[hidden]') && !field.reportValidity()) return;
     }
     void execute(readControls(schema)).catch(() => {});
   };
@@ -379,11 +548,14 @@ export function mountTableWorkspace({ contract, version, examples, workerUrl, ta
       },
     },
   });
+  syncControls?.({ parameters: readControls(schema), source: source ?? empty });
   show('data');
   window.addEventListener('pagehide', event => {
     if (event.persisted) return;
+    stopHover?.();
+    stopHover = null;
     picker.destroy();
-    runner.abortActive();
+    runner.destroy();
     resize.disconnect();
     stopWatching();
   });

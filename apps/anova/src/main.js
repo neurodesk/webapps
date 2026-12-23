@@ -7,6 +7,9 @@ import contract from '../automation.json';
 import examples from '../examples.json';
 import pkg from '../package.json';
 
+const byId = id => document.getElementById(id);
+const fieldError = (field, message) => Object.assign(new Error(message), { field });
+
 mountImagingWorkspace({
   controls: '#controls',
   viewer: '#viewer',
@@ -21,6 +24,18 @@ mountTableWorkspace({
     column: { kind: 'number', prefer: ['value', 'x', 'distance_mm', 'amplitude'] },
     group: { kind: 'any', prefer: ['group', 'visit'] },
     second: { kind: 'any', prefer: ['outcome', 'subject'] },
+  },
+  syncControls({ parameters }) {
+    byId('second').closest('.nd-field').hidden = parameters.method === 'One-way';
+  },
+  validate({ parameters }) {
+    const { method, column, group, second } = parameters;
+    if (column === group) {
+      throw fieldError('group', 'Choose distinct measurement and factor columns.');
+    }
+    if (method !== 'One-way' && (second === column || second === group)) {
+      throw fieldError('second', 'Choose a second column distinct from measurement and factor.');
+    }
   },
   tableLabel: 'Results',
   toolbar: createViewerToolbar(tableToolbar(true)),

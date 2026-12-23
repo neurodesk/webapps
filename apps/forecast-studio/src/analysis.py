@@ -23,6 +23,8 @@ def analyze():
     history = np.column_stack([np.arange(1, len(x)+1), x])
     future = [[len(x), x[-1]], *[row[:2] for row in rows]]
     plot = dict(type="curve", points=sample(history), future=future, x="Observation", y="Observed and forecast")
+    if p["method"] == "ARIMA":
+        plot["band"] = [[len(x), float(x[-1]), float(x[-1])], *[[row[0], row[2], row[3]] for row in rows]]
     return result(["record", "forecast", "lower_95", "upper_95"], rows,
                   {"Samples": len(x), "Steps": horizon, "Next": forecasts[0]},
                   "Orange extends beyond the sample. Only ARIMA reports model-based 95% prediction intervals.", plot)

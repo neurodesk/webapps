@@ -7,6 +7,9 @@ import contract from '../automation.json';
 import examples from '../examples.json';
 import pkg from '../package.json';
 
+const byId = id => document.getElementById(id);
+const fieldError = (field, message) => Object.assign(new Error(message), { field });
+
 mountImagingWorkspace({
   controls: '#controls',
   viewer: '#viewer',
@@ -20,6 +23,23 @@ mountTableWorkspace({
   selectors: {
     column: { kind: 'number', prefer: ['value', 'x', 'distance_mm', 'amplitude'] },
     group: { kind: 'any', prefer: ['group', 'subject'] },
+  },
+  syncControls({ parameters }) {
+    byId('group').closest('.nd-field').hidden = parameters.method !== 'Permutation';
+  },
+  validate({ parameters, source }) {
+    if (parameters.method !== 'Permutation') return;
+    const { column, group } = parameters;
+    if (column === group) {
+      throw fieldError('group', 'Choose distinct measurement and group columns.');
+    }
+    const columns = source?.columns ?? [];
+    const groupCol = columns.find(item => item.name === group);
+    const measCol = columns.find(item => item.name === column);
+    const missing = measCol?.missing ?? 0;
+    if (groupCol && (groupCol.distinct < 2 || (groupCol.distinct !== 2 && missing === 0) || groupCol.distinct > 2 + missing)) {
+      throw fieldError('group', 'Choose a column with exactly two groups.');
+    }
   },
   tableLabel: 'Results',
   toolbar: createViewerToolbar(tableToolbar(true)),

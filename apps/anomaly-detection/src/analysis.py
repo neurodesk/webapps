@@ -13,8 +13,8 @@ def analyze():
     detector.fit(x)
     scores = -detector.decision_function(x)
     rows = [[pos[i]+1, scores[i], int(scores[i] > 0)] for i in np.argsort(-scores)]
-    points = [[a, b, 4 if score > 0 else 0] for (a, b), score in zip(x[:, :2], scores)]
+    points = [[x[i, 0], x[i, 1], 1 if scores[i] > 0 else 0, int(pos[i]) + 1] for i in range(len(x))]
     return result(["record", "score", "anomaly"], rows,
                   {"Flagged": np.sum(scores > 0), "Observations": len(x)},
-                  "Positive scores flag observations in orange. Ties may reduce the count. All selected features contribute.",
-                  scatter(points, *p["features"][:2]))
+                  "Positive scores flag observations. Ties may reduce the count. All selected features contribute.",
+                  scatter(points, *p["features"][:2], labels=["Normal", "Flagged"]))
