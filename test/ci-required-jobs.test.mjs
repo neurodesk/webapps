@@ -80,6 +80,9 @@ function guardProblems(ci, scripts, contractFiles) {
     if (job['continue-on-error'] !== undefined && job['continue-on-error'] !== false) problems.push(`${id} may fail without failing the run (continue-on-error)`);
     if (job.if !== REQUIRED[id].if) problems.push(`${id} runs when ${JSON.stringify(job.if)}, not as the policy says`);
     if (JSON.stringify(needsOf(job)) !== JSON.stringify(REQUIRED[id].needs)) problems.push(`${id} needs ${JSON.stringify(needsOf(job))}, not ${JSON.stringify(REQUIRED[id].needs)}`);
+    for (const name of Object.keys(STEP_CONDITIONS[id] ?? {})) {
+      if (!job.steps.some((step) => step.name === name)) problems.push(`${id} has no step ${name}`);
+    }
     for (const step of job.steps) {
       if (step['continue-on-error'] !== undefined && step['continue-on-error'] !== false) problems.push(`a step of ${id} may fail without failing it (continue-on-error)`);
       if (step.run && step.if !== undefined && STEP_CONDITIONS[id.replace(/-extra$/, '')]?.[step.name] !== step.if) problems.push(`${id} step ${step.name ?? step.run} can be skipped (if: ${step.if})`);

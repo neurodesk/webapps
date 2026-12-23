@@ -873,9 +873,10 @@ jobs:
         run: pnpm --filter ${{ matrix.app }} test:e2e
       # The nightly desktop suite runs this check on three platforms and publishes nothing
       # for a catalogue when one app fails it. Edited apps run it here before they merge.
+      # The limit fits two attempts of the longest check (scripts/desktop/smoke-timeouts.mjs).
       - name: Run the desktop check of ${{ matrix.app }}
         if: matrix.heavy_tests && github.event_name != 'push' && github.event_name != 'schedule' && (matrix.shard == '' || startsWith(matrix.shard, '1/'))
-        timeout-minutes: 60
+        timeout-minutes: 100
         env:
           APP: ${{ matrix.app }}
         run: node scripts/desktop-check.mjs "$APP"

@@ -1,22 +1,24 @@
-// Runs one app's desktop check in Chromium, on the server its own Playwright config starts.
-// The app is the working directory; scripts/desktop-check.mjs sets it.
-import { basename, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+// Runs one app's desktop check in Chromium on its production build.
+// The app is the working directory; scripts/desktop-check.mjs sets it, the served folder and the port.
+import { basename, join, resolve } from 'node:path';
 import { defineConfig } from '@playwright/test';
 import { resolveAppTimeoutMs } from '../scripts/desktop/smoke-timeouts.mjs';
+import { gpuBrowser } from './hardware-gpu.mjs';
 
 const directory = process.cwd();
-const { default: loaded } = await import(pathToFileURL(join(directory, 'playwright.config.js')).href);
-// Playwright compiles the config of a package without "type": "module" to CommonJS.
-const app = loaded.default ?? loaded;
+const app = basename(directory);
+const { DESKTOP_CHECK_SITE: site, DESKTOP_CHECK_PORT: port } = process.env;
+const server = resolve(import.meta.dirname, '../scripts/dev-server.mjs');
+const baseURL = `http://localhost:${port}/${app}/`;
 
 export default defineConfig({
   testDir: import.meta.dirname,
   testMatch: 'desktop-check.spec.mjs',
   outputDir: join(directory, 'test-results/desktop-check'),
-  timeout: resolveAppTimeoutMs(basename(directory), { workflows: true }),
+  timeout: resolveAppTimeoutMs(app, { workflows: true }),
   retries: process.env.CI ? 1 : 0,
-  // The preview server sends the isolation headers, and page.route does not see a service worker's requests.
-  use: { ...app.use, ...app.projects?.[0]?.use, serviceWorkers: 'block' },
-  webServer: [app.webServer].flat().map(server => ({ ...server, cwd: directory })),
+  // WebGPU and WebGL render in software, as in the Linux desktop suite. The server sends the
+  // isolation headers, and page.route does not see a service worker's requests.
+  use: { ...gpuBrowser, baseURL, serviceWorkers: 'block' },
+  webServer: { command: `node "${server}" --dir "${site}" --port ${port}`, url: baseURL },
 });
