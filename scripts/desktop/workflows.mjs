@@ -544,7 +544,8 @@ export async function verifyWorkflow(id, page, { root, resources, desktop, compu
     await page.locator('#protocolSection').evaluate(section => { section.open = true; });
     await page.locator('#protocolButton').click();
     await expect(page.locator('#statusText')).toHaveText('5 acquisitions summarised', { timeout: 600000 });
-    await expect(page.locator('#protocolSummary')).toContainText('RepetitionTime');
+    const t1w = page.locator('#protocolSummary table', { hasText: 'acq-anat-t1w · 192 files' });
+    await expect(t1w.locator('tr', { hasText: 'EchoTime' })).toContainText('2.32');
     return { image, handoff: await verifyLesionHandoff(page, image.filename) };
   }
   if (id === 'degibbs') {
@@ -564,7 +565,7 @@ export async function verifyWorkflow(id, page, { root, resources, desktop, compu
     return field;
   }
   if (id === 'dwicorrect') {
-    // One iteration keeps the 141-volume example short; the output is still the corrected series.
+    // One iteration keeps the 36-volume example short; the output is still the corrected series.
     await expect(page.locator('#runButton')).toBeEnabled({ timeout: 120000 });
     await page.locator('#advancedSettings').evaluate(section => { section.open = true; });
     await page.locator('#iterations').fill('1');
@@ -579,7 +580,7 @@ export async function verifyWorkflow(id, page, { root, resources, desktop, compu
     await page.locator('#runButton').click();
     await expect(page.locator('#statusText')).toHaveText('Bias field corrected', { timeout: 600000 });
     const image = nifti(await download('#resultList .nd-volume-toggle:has-text("Corrected image") .nd-download-btn'));
-    assert.equal(image.filename, 'sub-01_dir-AP_desc-n4_dwi.nii.gz');
+    assert.equal(image.filename, 'dwi_desc-n4.nii.gz');
     return image;
   }
   if (id === 'dwidenoise') {
@@ -648,7 +649,7 @@ export async function verifyWorkflow(id, page, { root, resources, desktop, compu
     return { filename: result.filename, bytes: result.bytes.length };
   }
   if (id === 'lcmodel') {
-    // GE PRESS phantom: FID-A preprocessing, then LCModel with the shaped-pulse TE 35 ms basis set.
+    // Philips PRESS example: FID-A preprocessing, then LCModel with the shaped-pulse TE 35 ms basis set.
     await expect(page.locator('#runButton')).toBeEnabled({ timeout: 120000 });
     await expect(page.locator('#basisSelect')).toHaveValue('press-3t-te35-shaped');
     await page.locator('#runButton').click();
