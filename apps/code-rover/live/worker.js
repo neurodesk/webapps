@@ -8,7 +8,7 @@ import {campaignAction, campaignReport, campaignTerm, ownCampaign} from './campa
 import { capacity, change, expireTurn, newRoom, newSeat, paceOf, paceTotals, personal, setPace, summary } from './engine.js';
 import {predict,ownForecast} from './prediction.js';
 import {publicPrediction} from '../src/prediction.js';
-import { finishCheck, teaching, visibleStep, publicLesson, privateLesson, ownLesson, responseStats } from './seminar.js';
+import { finishCheck, teaching, visibleStep, publicLesson, privateLesson, ownLesson, responseStats, pendingQuestions, muteQuestions } from './seminar.js';
 import { pairInfo, pairAction } from './pairing.js';
 import { monitor, healthStorage } from './monitor.js';
 import { suspend, expeditionAction, voyageReport, myVoyage, termExtras, readiness } from './expedition.js';
@@ -313,7 +313,11 @@ export class Classroom {
         const connected = clients.map(([, a]) => a);
         const help = support(this.room, auth.dashboard ? seats : [], connected);
         report.host.explainCount = report.stage.explainCount = help.signals;
-        report.host.questionCount = report.stage.questionCount = (this.room.wall || []).filter(q => !q.approved).length;
+        // The lecturer can handle questions without fetching the full roster.
+        report.stage.pending = pendingQuestions(this.room);
+        report.host.mutedQuestions = report.stage.mutedQuestions =
+          seats.filter(seat => seat.mutedQuestion).map(seat => seat.mutedQuestion);
+        report.host.questionCount = report.stage.questionCount = report.stage.pending.length;
         const responses = responseStats(this.room, seats);
         if (responses) report.host.replyCount = report.stage.replyCount = responses.n;
         if (auth.dashboard) {
@@ -624,6 +628,16 @@ export class Classroom {
         direct(changed, { me: { duo: pairInfo(this.room, changed, this.seats) } });
       }
       if (delta.target) direct(delta.target, { pairEvent: delta.event });
+      return;
+    }
+    if (msg.type === 'muteQuestions') {
+      if (auth.id !== 0 || auth.tutor) return;
+      const author = muteQuestions(this.room, this.seats, msg);
+      if (!author) return send(ws, { error: 'This question has changed. Check the queue and try again.' });
+      this.save(author.key, author);
+      this.save('room', this.room);
+      this.changedPeers.add(author.id);
+      this.queue();
       return;
     }
     if (['slide', 'illustrate', 'revealCheck', 'respond', 'ask', 'moderate', 'upvote', 'field'].includes(msg.type)) {

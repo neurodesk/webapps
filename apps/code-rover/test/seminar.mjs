@@ -49,7 +49,10 @@ try {
   await a.locator('#wallBox summary').click();
   await a.locator('#wallText').fill('Private marker before moderation');
   await click(a, 'askQuestion');
-  await see(host, 'privateLesson', 'Private marker');
+  await see(host, 'reviewQueue', '1 question');
+  await expect(host.locator('#questionTray')).toBeInViewport();
+  await expect(host.locator('#autoQuestions')).toBeChecked();
+  await see(host, 'questionTray', 'Private marker');
   assert.ok(students.every(p => !JSON.stringify(frames.get(p)).includes('Private marker')));
   await expect(screen.locator('body')).not.toContainText('Private marker');
   await click(host, 'remove-1');
@@ -57,6 +60,7 @@ try {
   await click(a, 'askQuestion');
   await click(host, 'approve-2');
   await see(a, 'questionStatus', 'Published to the class');
+  await click(host, 'closeQuestions');
   await a.locator('#wallText').fill('Why multiply first?');
   await click(a, 'askQuestion');
   await see(a, 'questionStatus', 'unconfirmed');
@@ -64,6 +68,9 @@ try {
   await b.locator('#wallBox summary').click();
   await click(b, 'star-2');
   await see(a, 'questionWall', 'Upvote · 1');
+  await click(host, 'reviewQueue');
+  await see(host, 'questionTray', 'Published · #2 · 1 upvote');
+  await click(host, 'closeQuestions');
   await expect(screen.locator('body')).toContainText('Why multiply first?', { timeout: 10000 });
   await host.locator('#liveWeek').selectOption('1');
   for (const [part, mark] of [['check', 1], ['retry', 3], ['exit', 3]]) {
@@ -79,7 +86,7 @@ try {
     await see(host, 'privateLesson', mark + ' / 3 correct');
     if (part === 'check') {
       await click(host, 'intervene');
-      await see(a, 'currentSlide', 'Explain again');
+      await see(a, 'currentSlide', 'Follow the lecturer');
       await expect(screen.locator('body')).toContainText('Explain again', { timeout: 10000 });
     }
     if (part === 'retry') await see(host, 'privateLesson', '1 / 3 before → 3 / 3 after');

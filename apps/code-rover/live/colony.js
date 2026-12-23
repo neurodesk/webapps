@@ -156,7 +156,9 @@ export function board(room, seats) {
 // Durable classroom state holds per-seat requests for the current round only.
 // A confusion signal is scoped to a socket and never saved to a roster.
 export function support(room, seats, connections) {
-  const signals = connections.filter((a) => a.id && a.lost === epoch(room)).length;
+  const step = epoch(room);
+  const requests = new Set();
+  for (const a of connections) if (a.id > 0 && a.lost === step) requests.add(a.id);
   const queue = [],
     bins = Array(9).fill(0);
   for (const s of seats) {
@@ -172,7 +174,7 @@ export function support(room, seats, connections) {
   }
   queue.sort((a, b) => a.order - b.order || a.id - b.id);
   return {
-    signals,
+    signals: requests.size,
     bins: bins.map((n) => (n >= 3 ? n : 0)),
     queue: queue.map(({ id, name, assigned, zone }) => ({ id, name, assigned, ...(zone==null?{}:{zone}) })),
   };

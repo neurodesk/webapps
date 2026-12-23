@@ -33,7 +33,7 @@ export function focusMode() {
       : v || planet
       ? 'Continue the class mission'
       : slide
-      ? 'Work through the slide'
+      ? $('listen') ? 'Follow the lecturer' : 'Complete the current task'
       : {
           lobby: 'Wait for the first question',
           vote: 'Make a prediction',

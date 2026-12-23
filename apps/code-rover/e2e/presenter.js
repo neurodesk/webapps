@@ -1,3 +1,4 @@
+import { readSlides } from './course-navigation.js';
 import { test, expect } from '@playwright/test';
 import { lessons } from '../src/illustrated-lessons.js';
 
@@ -91,6 +92,7 @@ test('Presenter · a phone teaches the complete weekly sequence without a second
     await student.goto(new URL('?room=' + room, host.url()).href);
     await student.check('#lowData');
     await student.click('#joinRoom');
+    await readSlides(student);
     await at('8/0/0');
     await expect(student.locator('#slideNext, #classFigureNext, #showSlides')).toHaveCount(0);
     await swipe(learner, -100);
@@ -99,6 +101,11 @@ test('Presenter · a phone teaches the complete weekly sequence without a second
     await swipe(card, -95, 0, 2);
     await swipe(card, -20);
     await screen.locator('#displaySettings').click();
+    await expect(screen.locator('#fullScreen')).toHaveText('Full screen');
+    await screen.locator('#fullScreen').click();
+    await expect(screen.locator('#fullScreen')).toHaveText('Exit full screen');
+    await expect(host.locator('.nd-presentation-layer:fullscreen #requestTotal')).toBeInViewport();
+    await screen.locator('#fullScreen').click();
     await expect(screen.locator('#fullScreen')).toHaveText('Full screen');
     await expect(screen.locator('#cinema, #displaySize')).toHaveCount(0);
     await screen.locator('#bigStage').click();

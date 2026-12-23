@@ -1203,6 +1203,84 @@ body:has(> .nd-presentation-layer) > :not(.nd-presentation-layer) { display: non
 }
 .nd-presentation-layer > iframe { width: 100%; height: 100%; border: 0; }
 .nd-presentation-layer > button { min-height: 44px; }
+/* The lecturer keeps this strip outside the shared slide document. */
+@media (max-width: 780px) {
+  /* The report scrolls with the page here. Intermediate scrolling boxes
+     would make the feedback strip disappear with the top of the lesson. */
+  body:has(.nd-imaging-viewer .nd-class-feedback) { overflow: visible; }
+  .nd-imaging-viewer:has(.nd-class-feedback) { overflow: clip; }
+}
+.nd-class-feedback {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  background: var(--nd-color-bg);
+  border-block: 1px solid var(--nd-color-border-light);
+  min-width: 0;
+}
+.nd-presentation-layer > .nd-class-feedback {
+  position: relative;
+  flex-direction: column-reverse;
+  top: auto;
+}
+.nd-class-feedback-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--nd-space-sm);
+  padding: var(--nd-space-sm);
+}
+.nd-class-feedback button { min-height: 44px; }
+.nd-class-feedback-bar > button {
+  flex: 1 1 auto;
+  white-space: normal;
+}
+.nd-request-count {
+  flex: 4 1 15rem;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: var(--nd-space-md);
+  padding: var(--nd-space-xs) var(--nd-space-sm);
+  border: 2px solid transparent;
+  border-radius: var(--nd-radius-sm);
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.nd-request-count strong {
+  grid-row: span 2;
+  font-size: 1.45rem;
+  font-variant-numeric: tabular-nums;
+}
+.nd-request-count meter { width: 100%; min-width: 0; height: 1rem; }
+.nd-request-count meter::-webkit-meter-optimum-value { background: var(--nd-color-warning); }
+.nd-request-count meter::-moz-meter-bar { background: var(--nd-color-warning); }
+.nd-request-count.is-active, .nd-class-feedback-bar > button.has-questions {
+  background: var(--nd-color-warning-bg);
+  color: var(--nd-color-text);
+  border-color: var(--nd-color-warning);
+}
+.nd-question-tray:not([hidden]) {
+  display: grid;
+  gap: var(--nd-space-sm);
+  max-height: min(42dvh, 24rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--nd-space-md);
+  overflow-wrap: anywhere;
+}
+.nd-question-tray > :first-child { justify-content: space-between; }
+.nd-question-tray > :first-child button { flex: 0 1 auto; }
+.nd-question-tray > [role=status]:empty { display: none; }
+@media (max-width: 600px) {
+  .nd-class-feedback-bar { gap: var(--nd-space-xs); padding-block: var(--nd-space-xs); }
+  .nd-class-feedback-bar > button { flex: 1 1 44%; padding-inline: var(--nd-space-xs); }
+  .nd-request-count { flex: 1 1 58%; column-gap: var(--nd-space-sm); }
+  .nd-request-count strong { font-size: 1.2rem; }
+}
 .nd-slide-heading {
   position: sticky;
   top: 0;
