@@ -2791,6 +2791,7 @@ test('stalled remote EM download and superseded automation open-url do not block
   let releaseDelayedUploadChunk = null;
   let hangPriorStainChunk = false;
   let priorStainChunkHeld = false;
+  let priorStainChunkFulfilledCount = 0;
   let releasePriorStainChunk = null;
 
   const fulfillTinyZarr = async (route, { hangAttrs = false, hangChunk = false, onChunkHold } = {}) => {
@@ -2852,7 +2853,9 @@ test('stalled remote EM download and superseded automation open-url do not block
         }
       }
       try {
-        return await route.fulfill({ contentType: 'application/octet-stream', body: Buffer.alloc(8 ** 3, 140) });
+        await route.fulfill({ contentType: 'application/octet-stream', body: Buffer.alloc(8 ** 3, 140) });
+        if (path.includes('/prior-stain/')) priorStainChunkFulfilledCount += 1;
+        return;
       } catch {
         return;
       }
@@ -3006,4 +3009,45 @@ test('stalled remote EM download and superseded automation open-url do not block
   expect(urlAfterExistingLayerSupersede.searchParams.get('activeLayer')).toBeNull();
   expect(urlAfterExistingLayerSupersede.searchParams.getAll('url')).toEqual([]);
   expect(urlAfterExistingLayerSupersede.searchParams.get('layers') ?? '').toContain('prior-stain');
+
+  // 5. Re-open unloaded 'prior-stain' via automation, cancel it mid-upload (same epoch),
+  // and verify the failed runtime is disposed so a clean retry succeeds with fresh chunks.
+  priorStainChunkHeld = false;
+  releasePriorStainChunk = null;
+  hangPriorStainChunk = true;
+  await page.evaluate(() =>
+    globalThis.neurodeskAutomation.dispatch('start', {
+      operation: 'open-url',
+      inputs: { store: { url: 'http://localhost:4173/prior-stain/' } },
+    }),
+  );
+  await expect.poll(() => priorStainChunkHeld, { timeout: 15_000 }).toBe(true);
+  await page.evaluate(() => globalThis.neurodeskAutomation.dispatch('cancel', {}));
+  await expect.poll(
+    async () => (await page.evaluate(() => globalThis.neurodeskAutomation.dispatch('snapshot', {}))).state,
+    { timeout: 15_000 },
+  ).toBe('cancelled');
+  releasePriorStainChunk?.();
+  await expect(page.locator('#stainLayers')).toContainText('prior-stain');
+
+  // Retrying the same existing layer URL must mount a fresh read session, fetch chunks, and succeed.
+  hangPriorStainChunk = false;
+  priorStainChunkHeld = false;
+  const fulfilledBeforeRetry = priorStainChunkFulfilledCount;
+  await page.evaluate(() =>
+    globalThis.neurodeskAutomation.dispatch('start', {
+      operation: 'open-url',
+      inputs: { store: { url: 'http://localhost:4173/prior-stain/' } },
+    }),
+  );
+  await expect.poll(
+    async () => {
+      const snap = await page.evaluate(() => globalThis.neurodeskAutomation.dispatch('snapshot', {}));
+      return { state: snap.state, error: snap.error ?? null };
+    },
+    { timeout: 15_000 },
+  ).toEqual({ state: 'succeeded', error: null });
+  expect(priorStainChunkFulfilledCount).toBeGreaterThan(fulfilledBeforeRetry);
+  await expect(page.locator('#stainLayers')).toContainText('prior-stain');
+  await expect(page.locator('#nv-canvas')).toHaveAttribute('data-niivue-volume-opacities', '1');
 });

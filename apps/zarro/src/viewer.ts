@@ -1799,9 +1799,28 @@ function waitForStainLayerUploads(signal?: AbortSignal): Promise<void> {
     const startedAt = performance.now()
     let sawUploadWork = false
     let idleSince: number | null = null
+    let timerId: number | null = null
+    let settled = false
+    const finish = (cb: () => void) => {
+      if (settled) return
+      settled = true
+      if (timerId !== null) {
+        window.clearTimeout(timerId)
+        timerId = null
+      }
+      signal?.removeEventListener('abort', onAbort)
+      cb()
+    }
+    const onAbort = () => finish(() => reject(signal?.reason))
+    if (signal?.aborted) {
+      onAbort()
+      return
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
     const check = () => {
+      if (settled) return
       if (signal?.aborted) {
-        reject(signal.reason)
+        onAbort()
         return
       }
       const stream = nv?.chunkStreamStats()
@@ -1816,15 +1835,15 @@ function waitForStainLayerUploads(signal?: AbortSignal): Promise<void> {
       } else if (sawUploadWork || elapsed >= 250) {
         idleSince ??= performance.now()
         if (performance.now() - idleSince >= 150) {
-          resolve()
+          finish(resolve)
           return
         }
       }
       if (elapsed > 120_000) {
-        reject(new Error('Timed out waiting for streamed stain tiles'))
+        finish(() => reject(new Error('Timed out waiting for streamed stain tiles')))
         return
       }
-      window.setTimeout(check, 50)
+      timerId = window.setTimeout(check, 50)
     }
     check()
   })
@@ -2171,9 +2190,26 @@ async function loadSelectedStainLayerRuntime(
   options: { preserveView?: boolean } = {},
 ): Promise<StainLayerRuntime | null> {
   const existing = stainLayerRuntimes.get(id)
-  if (existing || !nv) return existing ?? null
+  if (existing && !existing.readSession.lifetimeSignal.aborted) return existing
+  if (existing) await removeStainLayerRuntime(id)
+  if (!nv) return null
   const pending = stainLayerRuntimeLoads.get(id)
-  if (pending) return pending
+  if (pending) {
+    try {
+      const resolved = await pending
+      if (resolved && !resolved.readSession.lifetimeSignal.aborted) {
+        return resolved
+      }
+    } catch {
+      // A previous cancelled or failed load should not poison a new caller.
+    }
+    if (signal?.aborted || !nv) return null
+    const afterPending = stainLayerRuntimes.get(id)
+    if (afterPending && !afterPending.readSession.lifetimeSignal.aborted) {
+      return afterPending
+    }
+    if (afterPending) await removeStainLayerRuntime(id)
+  }
 
   const dispatchEpoch = sceneEpoch
   const targetLayer = stainLayers.find((layer) => layer.id === id)
@@ -8367,11 +8403,14 @@ async function main(): Promise<void> {
   startHudPolling()
 }
 
+let automationOpenSeq = 0
+
 async function openAutomationStore({ inputs, signal, progress }: OperationContext) {
   await initialized
   signal.throwIfAborted()
   const store = inputs.store
   if (Array.isArray(store)) throw new Error('An OME-Zarr store URL is required')
+  const opSeq = ++automationOpenSeq
   cancelExampleForSceneLoad({ replaceScene: false })
   const dispatchEpoch = sceneEpoch
   const dispatchSceneSignal = sceneAbortController.signal
@@ -8388,11 +8427,14 @@ async function openAutomationStore({ inputs, signal, progress }: OperationContex
   const existingLayerIds = new Set(stainLayers.map((entry) => entry.id))
   const layer = commitCustomLayer()
   const createdByAutomation = !existingLayerIds.has(layer.id)
+  const existingRuntimeBefore = stainLayerRuntimes.get(layer.id) ?? null
   const previousAgentRoot = agentLayerRoots.get(layer.id)
   agentLayerRoots.set(layer.id, normalizeZarrStoreUrl(store.url))
   progress({ message: 'Loading OME-Zarr metadata and image chunks' })
+  let mountedRuntime: StainLayerRuntime | null = null
   try {
     const runtime = await loadSelectedStainLayerRuntime(layer.id, operationSignal)
+    mountedRuntime = runtime
     if (dispatchEpoch !== sceneEpoch || dispatchSceneSignal.aborted) {
       throw new Error('The OME-Zarr volume load was superseded')
     }
@@ -8411,12 +8453,22 @@ async function openAutomationStore({ inputs, signal, progress }: OperationContex
       view: captureView(),
     } }
   } catch (error) {
-    if (previousAgentRoot !== undefined) {
-      agentLayerRoots.set(layer.id, previousAgentRoot)
-    } else {
-      agentLayerRoots.delete(layer.id)
+    const isLatestAutomation = opSeq === automationOpenSeq
+    if (isLatestAutomation) {
+      if (previousAgentRoot !== undefined) {
+        agentLayerRoots.set(layer.id, previousAgentRoot)
+      } else {
+        agentLayerRoots.delete(layer.id)
+      }
     }
-    if (createdByAutomation) {
+    const currentRuntime = stainLayerRuntimes.get(layer.id) ?? null
+    const runtimeOwnedByThisOp =
+      currentRuntime !== null &&
+      currentRuntime !== existingRuntimeBefore &&
+      (mountedRuntime === null
+        ? isLatestAutomation || currentRuntime.readSession.lifetimeSignal.aborted
+        : currentRuntime === mountedRuntime)
+    if (createdByAutomation && isLatestAutomation) {
       if (dispatchEpoch === sceneEpoch) {
         await removeStainLayer(layer.id)
       } else {
@@ -8427,11 +8479,19 @@ async function openAutomationStore({ inputs, signal, progress }: OperationContex
         syncDandiGroupActions()
         updateUrlFromControls()
       }
-    } else if (dispatchEpoch !== sceneEpoch) {
-      if (activeStainLayerId === layer.id) activeStainLayerId = null
-      renderStainLayers()
-      syncDandiGroupActions()
-      updateUrlFromControls()
+    } else {
+      if (runtimeOwnedByThisOp) {
+        await removeStainLayerRuntime(layer.id)
+        if (dispatchEpoch === sceneEpoch && isLatestAutomation) {
+          await applyCurrentStainLayerVisibility()
+        }
+      }
+      if (dispatchEpoch !== sceneEpoch && isLatestAutomation) {
+        if (activeStainLayerId === layer.id) activeStainLayerId = null
+        renderStainLayers()
+        syncDandiGroupActions()
+        updateUrlFromControls()
+      }
     }
     if (dispatchEpoch !== sceneEpoch && !signal.aborted) {
       throw new Error('The OME-Zarr volume load was superseded')
