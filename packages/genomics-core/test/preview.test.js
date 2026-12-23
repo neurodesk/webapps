@@ -1120,3 +1120,82 @@ test('Genome Tracks uses 1-based BED coordinates, GenBank header-only avoids 0 f
   assert.match(truncComp.text, /\(41 chars\)$/);
   assert.doesNotMatch(truncComp.text, /\bbp\)/);
 });
+
+test('indexed preview budgets share ref & gzip-VCF limits across files, signal VCF block exhaustion, and keep Cell Atlas partial bundles intact', async () => {
+  // 1. Two BAM files with 1,500 refs each share the 2,000-ref preview budget (2nd BAM hits limit)
+  const makeMultiRefBam = (prefix, count) => {
+    const refs = Array.from({ length: count }, (_, i) => ({ name: `${prefix}_${i}`, length: 1000 }));
+    const { bamBytes } = buildBamAndBaiBytes(refs, []);
+    return makeFile(bamBytes, `${prefix}.bam`);
+  };
+  const bam1 = makeMultiRefBam('a', 1500);
+  const bam2 = makeMultiRefBam('b', 1500);
+  const twoBamPrev = await buildInputPreview([bam1, bam2], {
+    kind: 'tracks',
+    parsers: { parseBamHeader },
+  });
+  assert.match(twoBamPrev.html, /1500 @SQ contig\(s\)/);
+  assert.match(twoBamPrev.html, /Large header \(inspect on Run\)/);
+
+  // 2. Three non-BGZF gzip VCF files share the 512 KiB preview byte budget
+  const bigVcfText = [
+    '##fileformat=VCFv4.2',
+    ...Array.from({ length: 400 }, (_, i) => `##INFO=<ID=F${i},Number=1,Type=String,Description="${'X'.repeat(600)}">`),
+    '##contig=<ID=chr1,length=10000>',
+    '#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO',
+    'chr1\t10\t.\tA\tG\t50\tPASS\t.',
+  ].join('\n');
+  const gzVcfBytes = gzipSync(new TextEncoder().encode(bigVcfText));
+  const vcfFiles = [1, 2, 3, 4].map((i) => makeFile(gzVcfBytes, `plain_${i}.vcf.gz`));
+  const fourVcfPrev = await buildInputPreview(vcfFiles, {
+    kind: 'tracks',
+    parsers: { parseVcfContigLengths },
+  });
+  assert.match(fourVcfPrev.html, /plain_3\.vcf\.gz<\/td><td>Tabix VCF<\/td><td class="nd-numeric">[^<]+<\/td><td>Preview head scanned<\/td>/);
+  assert.match(fourVcfPrev.html, /plain_4\.vcf\.gz<\/td><td>Tabix VCF<\/td><td class="nd-numeric">[^<]+<\/td><td>Header deferred \(preview budget\)<\/td>/);
+
+  // 3. BGZF VCF with >16 tiny blocks signals block exhaustion instead of exact partial count,
+  //    while full-analysis parseVcfContigLengths default keeps maxContigs=Infinity.
+  const enc = new TextEncoder();
+  const blockParts = [encodeBgzf(enc.encode('##fileformat=VCFv4.2\n'))];
+  for (let i = 0; i < 20; i++) {
+    const lines = Array.from({ length: 20 }, (_, j) => `##contig=<ID=c${i}_${j},length=5000>`).join('\n') + '\n';
+    blockParts.push(encodeBgzf(enc.encode(lines)));
+  }
+  blockParts.push(encodeBgzf(enc.encode('#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\nc0_0\t1\t.\tA\tG\t50\tPASS\t.\n')));
+  const totalLen = blockParts.reduce((s, b) => s + b.byteLength, 0);
+  const stitched = new Uint8Array(totalLen);
+  let off = 0;
+  for (const part of blockParts) {
+    stitched.set(part, off);
+    off += part.byteLength;
+  }
+  let truncatedFired = false;
+  const partialBounds = await parseVcfContigLengths(stitched, {
+    maxBlocks: 16,
+    onTruncated: () => { truncatedFired = true; },
+  });
+  assert.equal(truncatedFired, true);
+  assert.ok(Object.keys(partialBounds).length < 400);
+
+  const fullBounds = await parseVcfContigLengths(stitched);
+  assert.equal(Object.keys(fullBounds).length, 400);
+
+  const bgzfPrev = await buildInputPreview([makeFile(stitched, 'many_blocks.vcf.gz')], {
+    kind: 'tracks',
+    parsers: { parseVcfContigLengths },
+  });
+  assert.match(bgzfPrev.html, /≥ \d+ contig\(s\) in header \(sampled\)/);
+
+  // 4. Partial 10x Cell Atlas bundle (features.tsv + barcodes.tsv in either order) keeps feature names
+  const featFile = makeFile('ENSG001\tTP53\nENSG002\tBRCA1\n', 'features.tsv');
+  const bcFile = makeFile('AAAC-1\nAAAG-1\n', 'barcodes.tsv');
+  const orderA = await buildInputPreview([featFile, bcFile], { kind: 'singlecell' });
+  const orderB = await buildInputPreview([bcFile, featFile], { kind: 'singlecell' });
+  assert.match(orderA.html, /Sample Features &amp; Barcodes/);
+  assert.match(orderA.html, /TP53/);
+  assert.match(orderA.html, /AAAC-1/);
+  assert.match(orderB.html, /Sample Features &amp; Barcodes/);
+  assert.match(orderB.html, /TP53/);
+  assert.match(orderB.html, /AAAC-1/);
+});

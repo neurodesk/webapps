@@ -1549,15 +1549,16 @@ export function drawPlasmidMap(
   }
 
   // Repel left and right label columns cleanly with leader lines (restriction sites prioritized over features)
+  const clippedSites = showSites ? Math.max(0, restrictionSites.length - 20) : 0;
   const rightLabels = labels.filter((l) => Math.cos(l.ang) >= 0);
   const leftLabels = labels.filter((l) => Math.cos(l.ang) < 0);
   const baseMaxFit = Math.max(1, Math.floor((height - 16 - 22) / 13) + 1);
-  const maxLabelY = (rightLabels.length > baseMaxFit || leftLabels.length > baseMaxFit)
+  const maxLabelY = (clippedSites > 0 || rightLabels.length > baseMaxFit || leftLabels.length > baseMaxFit)
     ? height - 26
     : height - 16;
   const rightPlaced = repelVerticalLabels(rightLabels, { minY: 22, maxY: maxLabelY, minGap: 13 });
   const leftPlaced = repelVerticalLabels(leftLabels, { minY: 22, maxY: maxLabelY, minGap: 13 });
-  const omittedLabels = (leftLabels.length - leftPlaced.length) + (rightLabels.length - rightPlaced.length);
+  const omittedLabels = (leftLabels.length - leftPlaced.length) + (rightLabels.length - rightPlaced.length) + clippedSites;
 
   const ringClearR = radius + 28;
   const drawRadialLabelSide = (items, isRight) => {

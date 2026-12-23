@@ -1013,6 +1013,7 @@ export function drawPhylogeneticTree(canvas, result, {
   const tipR = tipCount > 150 ? 1.4 : (tipCount > 40 ? 2.2 : 3.5);
   const hitRegions = [];
   let shownStride = 1;
+  let scaleBarRightX = 0;
 
   const makeTipHitLabel = (node) => {
     const info = tipInfoMap.get(node.name);
@@ -1245,7 +1246,12 @@ export function drawPhylogeneticTree(canvas, result, {
       ctx.fillStyle = palette.textMuted;
       ctx.font = '10px ui-monospace, monospace';
       ctx.textAlign = 'left';
-      ctx.fillText(`${barLen} subs/site`, pad.left + barPx + 8, yBar + 3);
+      const scaleText = `${barLen} subs/site`;
+      ctx.fillText(scaleText, pad.left + barPx + 8, yBar + 3);
+      const scaleTextW = typeof ctx.measureText === 'function'
+        ? (ctx.measureText(scaleText)?.width || scaleText.length * 6)
+        : scaleText.length * 6;
+      scaleBarRightX = pad.left + barPx + 8 + scaleTextW;
     }
   }
 
@@ -1255,7 +1261,13 @@ export function drawPhylogeneticTree(canvas, result, {
     ctx.fillStyle = palette.textDim;
     ctx.font = '10px system-ui, sans-serif';
     ctx.textAlign = 'right';
-    ctx.fillText(`showing 1 in ${shownStride} labels · hover tips to inspect`, w - 14, h - 8);
+    const fullNotice = `showing 1 in ${shownStride} labels · hover tips to inspect`;
+    const shortNotice = `1/${shownStride} labels`;
+    const availNoticeW = scaleBarRightX > 0 ? (w - 14 - (scaleBarRightX + 10)) : (w - 28);
+    if (availNoticeW >= 42) {
+      const notice = availNoticeW >= 230 ? fullNotice : shortNotice;
+      ctx.fillText(truncateTextToWidth(ctx, notice, availNoticeW), w - 14, h - 8);
+    }
   }
 }
 
@@ -1673,7 +1685,7 @@ export function drawMsaAlignment(canvas, result, {
   const isTruncated = Boolean(result.truncatedSeqs || result.truncatedCols);
   const seqLabel = `${result.truncatedSeqs ? '≥' : ''}${result.sequenceCount}`;
   const colLabel = `${result.truncatedCols ? '≥' : ''}${result.columnCount}`;
-  const capSuffix = isTruncated ? ' · preview capped' : '';
+  const capSuffix = isTruncated ? (result.identityComputed === false ? ' · preview capped' : ' · capped') : '';
   ctx.fillStyle = palette.text;
   ctx.font = '600 12px system-ui, sans-serif';
   ctx.textAlign = 'left';

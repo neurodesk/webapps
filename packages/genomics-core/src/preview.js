@@ -1506,6 +1506,7 @@ async function previewTracks(allFiles, { actionLabel, missingNote, extraCards, p
   const formatsSeen = new Set();
   const contigNames = new Set();
   let indexedRemainingBytes = INDEXED_PREVIEW_BUDGET_BYTES;
+  let indexedRemainingRefs = INDEXED_PREVIEW_MAX_REFS;
 
   for (const file of allFiles) {
     signal?.throwIfAborted();
@@ -1516,16 +1517,17 @@ async function previewTracks(allFiles, { actionLabel, missingNote, extraCards, p
     try {
       if (fmt === 'BigWig') {
         if (typeof parsers.parseBigWigHeader === 'function') {
-          if (indexedRemainingBytes <= 0) {
+          if (indexedRemainingBytes <= 0 || indexedRemainingRefs <= 0) {
             summary = 'Header deferred (preview budget)';
           } else {
             const hdr = await parsers.parseBigWigHeader(file, {
               signal,
               maxBytesRead: indexedRemainingBytes,
               maxNodes: 512,
-              maxChroms: INDEXED_PREVIEW_MAX_REFS,
+              maxChroms: indexedRemainingRefs,
             });
             indexedRemainingBytes -= (hdr.bytesRead ?? 65536);
+            indexedRemainingRefs -= hdr.chroms.length;
             summary = `${hdr.chroms.length} contig(s)`;
             for (const chrom of hdr.chroms) {
               contigNames.add(chrom);
@@ -1539,17 +1541,18 @@ async function previewTracks(allFiles, { actionLabel, missingNote, extraCards, p
         }
       } else if (fmt === 'BAM') {
         if (typeof parsers.parseBamHeader === 'function') {
-          if (indexedRemainingBytes <= 0) {
+          if (indexedRemainingBytes <= 0 || indexedRemainingRefs <= 0) {
             summary = 'Header deferred (preview budget)';
           } else {
             const hdr = await parsers.parseBamHeader(file, {
               signal,
               maxDecompressedBytes: indexedRemainingBytes,
               maxHeaderBytes: indexedRemainingBytes,
-              maxRefs: INDEXED_PREVIEW_MAX_REFS,
+              maxRefs: indexedRemainingRefs,
               maxBlocks: 16,
             });
             indexedRemainingBytes -= (hdr.decompressedBytes ?? 65536);
+            indexedRemainingRefs -= hdr.refs.length;
             summary = `${hdr.refs.length} @SQ contig(s)`;
             for (const ref of hdr.refs) {
               contigNames.add(ref.name);
@@ -1567,10 +1570,11 @@ async function previewTracks(allFiles, { actionLabel, missingNote, extraCards, p
         let entries = [];
         let hitBudget = false;
         let hitLargeHeader = false;
+        let vcfBlockTruncated = false;
         let deferred = false;
         let parsedWithHelper = false;
         if (typeof parsers.parseVcfContigLengths === 'function') {
-          if (indexedRemainingBytes <= 0) {
+          if (indexedRemainingBytes <= 0 || indexedRemainingRefs <= 0) {
             deferred = true;
             parsedWithHelper = true;
           } else {
@@ -1580,11 +1584,13 @@ async function previewTracks(allFiles, { actionLabel, missingNote, extraCards, p
                 signal,
                 maxDecompressedBytes: indexedRemainingBytes,
                 maxBlocks: 16,
-                maxContigs: INDEXED_PREVIEW_MAX_REFS,
+                maxContigs: indexedRemainingRefs,
                 onBytesRead: (n) => { vcfBytesRead = n; },
+                onTruncated: () => { vcfBlockTruncated = true; },
               });
               indexedRemainingBytes -= (vcfBytesRead ?? 65536);
               entries = Object.entries(bounds);
+              indexedRemainingRefs -= entries.length;
               parsedWithHelper = true;
             } catch (error) {
               if (isAbortError(error, signal)) throw error;
@@ -1599,33 +1605,57 @@ async function previewTracks(allFiles, { actionLabel, missingNote, extraCards, p
           }
         }
         if (!parsedWithHelper) {
-          let scanned = 0;
-          try {
-            for await (const line of streamLines(file, {
-              chunkBytes: PREVIEW_CHUNK_BYTES,
-              maxDecompressedBytes: PREVIEW_MAX_DECOMPRESSED_BYTES,
-              truncateAtLimit: true,
-              onTruncated: () => { hitBudget = true; },
-              signal,
-            })) {
-              scanned += 1;
-              if (scanned > 500 || (line.length > 0 && !line.startsWith('#'))) break;
-              if (line.startsWith('##contig=<')) {
-                const idM = /\bID=([^,>]+)/.exec(line);
-                const lenM = /\blength=(\d+)/.exec(line);
-                if (idM && lenM) {
-                  const len = Number.parseInt(lenM[1], 10);
-                  if (Number.isSafeInteger(len) && len > 0) entries.push([idM[1], len]);
+          if (indexedRemainingBytes <= 0 || indexedRemainingRefs <= 0) {
+            deferred = true;
+          } else {
+            let scanned = 0;
+            let scannedBytes = 0;
+            const streamBudget = Math.min(PREVIEW_MAX_DECOMPRESSED_BYTES, indexedRemainingBytes);
+            try {
+              for await (const line of streamLines(file, {
+                chunkBytes: PREVIEW_CHUNK_BYTES,
+                maxDecompressedBytes: streamBudget,
+                truncateAtLimit: true,
+                onTruncated: () => { hitBudget = true; },
+                signal,
+              })) {
+                scanned += 1;
+                scannedBytes += line.length + 1;
+                if (scanned > 500) {
+                  vcfBlockTruncated = true;
+                  break;
+                }
+                if (line.length > 0 && !line.startsWith('#')) break;
+                if (line.startsWith('##contig=<')) {
+                  const idM = /\bID=([^,>]+)/.exec(line);
+                  const lenM = /\blength=(\d+)/.exec(line);
+                  if (idM && lenM) {
+                    const len = Number.parseInt(lenM[1], 10);
+                    if (Number.isSafeInteger(len) && len > 0) {
+                      if (entries.length >= indexedRemainingRefs) {
+                        hitLargeHeader = true;
+                        indexedRemainingRefs = 0;
+                        break;
+                      }
+                      entries.push([idM[1], len]);
+                    }
+                  }
                 }
               }
+            } catch (error) {
+              if (isAbortError(error, signal)) throw error;
+              if (isLimitError(error)) {
+                hitBudget = true;
+              } else {
+                throw error;
+              }
             }
-          } catch (error) {
-            if (isAbortError(error, signal)) throw error;
-            if (isLimitError(error)) {
-              hitBudget = true;
+            if (hitBudget) {
+              indexedRemainingBytes = 0;
             } else {
-              throw error;
+              indexedRemainingBytes = Math.max(0, indexedRemainingBytes - Math.max(scannedBytes, 1));
             }
+            indexedRemainingRefs = Math.max(0, indexedRemainingRefs - entries.length);
           }
         }
         summary = deferred
@@ -1633,8 +1663,10 @@ async function previewTracks(allFiles, { actionLabel, missingNote, extraCards, p
           : hitLargeHeader
             ? 'Large header (inspect on Run)'
             : entries.length
-              ? `${entries.length} contig(s) in header`
-              : (hitBudget ? 'Preview head scanned' : 'Compressed VCF header');
+              ? ((vcfBlockTruncated || hitBudget)
+                ? `≥ ${entries.length} contig(s) in header (sampled)`
+                : `${entries.length} contig(s) in header`)
+              : (hitBudget || vcfBlockTruncated ? 'Preview head scanned' : 'Compressed VCF header');
         for (const [chrom, len] of entries) {
           contigNames.add(chrom);
           if (contigRows.length < 15) {
@@ -1966,7 +1998,7 @@ async function previewSingleCell(allFiles, { actionLabel, missingNote, extraCard
   const featuresEntry = classified.find((e) => e.role === 'features');
   const barcodesEntry = classified.find((e) => e.role === 'barcodes');
   const tableEntry = classified.find((e) => e.role === 'embedding' || e.role === 'clusters' || e.role === 'table')
-    || (!mtxEntry ? classified.find((e) => /\.(?:tsv|csv|txt)(?:\.gz)?$/i.test(e.file.name || '')) : null);
+    || (!mtxEntry && allFiles.length === 1 && /\.(?:tsv|csv|txt)(?:\.gz)?$/i.test(allFiles[0].name || '') ? classified[0] : null);
 
   const mtxDims = mtxEntry ? await readMatrixMarketHeader(mtxEntry.file, { signal }).catch(() => null) : null;
   const tablePreview = !mtxDims && tableEntry

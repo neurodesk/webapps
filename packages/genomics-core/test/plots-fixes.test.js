@@ -26,6 +26,7 @@ import {
   drawIdentityMatrix,
 } from '../src/plots-wave2.js';
 import { analyzeMsaText } from '../src/msa.js';
+import { layoutTree, parseNewick } from '../src/newick.js';
 import {
   drawCoveragePlot,
   drawSingleCellPlot,
@@ -1236,5 +1237,65 @@ test('analyzeMsaText exposes truncation flags and drawMsaAlignment marks capped 
   drawMsaAlignment(fullCanvas, full);
   const fullTitle = fullCanvas.texts.find((t) => t.text.startsWith('MSA ('));
   assert.ok(fullTitle);
-  assert.doesNotMatch(fullTitle.text, /preview capped|≥/);
+  assert.doesNotMatch(fullTitle.text, /preview capped|capped|≥/);
+
+  // Completed full analysis that hit the full-analysis cap says "capped", NOT "preview capped"
+  const fullCapped = analyzeMsaText(fasta, { maxSequences: 3, maxColumns: 8, skipIdentity: false });
+  assert.equal(fullCapped.identityComputed, true);
+  assert.equal(fullCapped.truncatedSeqs, true);
+  const fullCapCanvas = createRecordingCanvas(680, 300);
+  drawMsaAlignment(fullCapCanvas, fullCapped);
+  const fullCapTitle = fullCapCanvas.texts.find((t) => t.text.startsWith('MSA ('));
+  assert.ok(fullCapTitle);
+  assert.match(fullCapTitle.text, / · capped\)$/);
+  assert.doesNotMatch(fullCapTitle.text, /preview capped/);
+});
+
+test('compact tree avoids scale-bar vs thinning-notice overlap and circular plasmid counts sites beyond 20', () => {
+  // 1. Compact 280x210 tree with 40 tips and branch lengths separates scale label and thinning notice
+  const leaves = Array.from({ length: 40 }, (_, i) => `Taxon_${i}:0.1`);
+  const nwk = `(${leaves.join(',')});`;
+  const parsed = parseNewick(nwk);
+  const layout = layoutTree(parsed.root, { useBranchLengths: true });
+  const treeResult = {
+    rooting: 'as-is',
+    hasBranchLengths: true,
+    useBranchLengths: true,
+    tipCount: layout.tipCount,
+    maxDepth: layout.maxTrueDepth,
+    displayMaxDepth: layout.maxDepth,
+    layout,
+    tips: layout.nodes.filter((n) => n.isTip).map((n) => ({ name: n.name, group: null, rootToTipDistance: n.trueDepth })),
+    groups: [],
+  };
+  const compactCanvas = createRecordingCanvas(280, 210);
+  drawPhylogeneticTree(compactCanvas, treeResult, { layoutMode: 'rectangular' });
+  const scaleText = compactCanvas.texts.find((t) => t.text.includes('subs/site'));
+  const strideText = compactCanvas.texts.find((t) => /labels/.test(t.text));
+  assert.ok(scaleText, 'scale bar label drawn');
+  if (strideText) {
+    const scaleRight = scaleText.wx + scaleText.text.length * 6;
+    const strideLeft = strideText.wx - strideText.text.length * 6;
+    assert.ok(strideLeft >= scaleRight, `thinning notice (${strideLeft}) must not overlap scale label (${scaleRight})`);
+  }
+
+  // 2. Circular plasmid map with 25 sites counts the 5 clipped sites beyond the 20-site cap
+  const sites = Array.from({ length: 25 }, (_, i) => ({
+    enzyme: `Enz${i + 1}`,
+    cutPos: 100 + i * 100,
+    motif: 'GAATTC',
+    strand: '+',
+    overhang: '5-prime',
+    cutCount: 1,
+  }));
+  const circCanvas = createRecordingCanvas(800, 600);
+  drawPlasmidMap(
+    circCanvas,
+    { name: 'pManySites', length: 3000, topology: 'circular', features: [] },
+    { mode: 'circular', restrictionSites: sites, showOrfs: false, showSites: true },
+  );
+  const overflowNote = circCanvas.texts.find((t) => /^\+\d+ more label/.test(t.text));
+  assert.ok(overflowNote, 'circular plasmid must report sites omitted beyond 20-site cap');
+  const omitted = Number.parseInt(overflowNote.text.match(/^\+(\d+)/)[1], 10);
+  assert.ok(omitted >= 5, `expected at least 5 omitted site labels, got ${omitted}`);
 });

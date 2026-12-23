@@ -517,10 +517,11 @@ export async function parseVcfContigLengths(
   vcfSource,
   {
     signal,
-    maxDecompressedBytes = 4 * 1024 * 1024,
+    maxDecompressedBytes = Infinity,
     maxBlocks = 64,
-    maxContigs = 100_000,
+    maxContigs = Infinity,
     onBytesRead = null,
+    onTruncated = null,
   } = {},
 ) {
   const bounds = Object.create(null);
@@ -529,10 +530,14 @@ export async function parseVcfContigLengths(
   let carry = '';
   let totalDecompressed = 0;
   let contigCount = 0;
+  let reachedEndOfHeader = false;
   for (let b = 0; b < maxBlocks; b++) {
     signal?.throwIfAborted();
     const blk = await readBgzfBlockAt(vcfSource, coff);
-    if (!blk) break;
+    if (!blk) {
+      reachedEndOfHeader = true;
+      break;
+    }
     coff = blk.nextCoffset;
     if (!blk.isEmpty) {
       totalDecompressed += blk.data.byteLength;
@@ -564,7 +569,13 @@ export async function parseVcfContigLengths(
         }
       }
     }
-    if (blk.isAtFileEnd) break;
+    if (blk.isAtFileEnd) {
+      reachedEndOfHeader = true;
+      break;
+    }
+  }
+  if (!reachedEndOfHeader) {
+    onTruncated?.();
   }
   onBytesRead?.(totalDecompressed);
   return { ...bounds };
@@ -824,9 +835,9 @@ export async function parseBigWigHeader(
   bwSource,
   {
     signal,
-    maxBytesRead = 16 * 1024 * 1024,
+    maxBytesRead = Infinity,
     maxNodes = 10_000,
-    maxChroms = 1_000_000,
+    maxChroms = Infinity,
   } = {},
 ) {
   signal?.throwIfAborted();
@@ -1279,7 +1290,7 @@ export async function parseBamHeader(
   bamSource,
   {
     signal,
-    maxDecompressedBytes = 36 * 1024 * 1024,
+    maxDecompressedBytes = Infinity,
     maxHeaderBytes = 32 * 1024 * 1024,
     maxRefs = 2_000_000,
     maxBlocks = 1024,
