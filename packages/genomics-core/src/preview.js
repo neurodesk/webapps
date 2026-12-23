@@ -1520,20 +1520,26 @@ async function previewTracks(allFiles, { actionLabel, missingNote, extraCards, p
           if (indexedRemainingBytes <= 0 || indexedRemainingRefs <= 0) {
             summary = 'Header deferred (preview budget)';
           } else {
-            const hdr = await parsers.parseBigWigHeader(file, {
-              signal,
-              maxBytesRead: indexedRemainingBytes,
-              maxNodes: 512,
-              maxChroms: indexedRemainingRefs,
-            });
-            indexedRemainingBytes -= (hdr.bytesRead ?? 65536);
-            indexedRemainingRefs -= hdr.chroms.length;
-            summary = `${hdr.chroms.length} contig(s)`;
-            for (const chrom of hdr.chroms) {
-              contigNames.add(chrom);
-              if (contigRows.length < 15) {
-                contigRows.push([chrom, (hdr.chromBounds[chrom] || 0).toLocaleString(), file.name]);
+            let bwBytesRead = 0;
+            try {
+              const hdr = await parsers.parseBigWigHeader(file, {
+                signal,
+                maxBytesRead: indexedRemainingBytes,
+                maxNodes: 512,
+                maxChroms: indexedRemainingRefs,
+                onBytesRead: (n) => { bwBytesRead = n; },
+              });
+              bwBytesRead = hdr.bytesRead ?? bwBytesRead ?? 65536;
+              indexedRemainingRefs = Math.max(0, indexedRemainingRefs - hdr.chroms.length);
+              summary = `${hdr.chroms.length} contig(s)`;
+              for (const chrom of hdr.chroms) {
+                contigNames.add(chrom);
+                if (contigRows.length < 15) {
+                  contigRows.push([chrom, (hdr.chromBounds[chrom] || 0).toLocaleString(), file.name]);
+                }
               }
+            } finally {
+              indexedRemainingBytes = Math.max(0, indexedRemainingBytes - bwBytesRead);
             }
           }
         } else {
@@ -1544,21 +1550,27 @@ async function previewTracks(allFiles, { actionLabel, missingNote, extraCards, p
           if (indexedRemainingBytes <= 0 || indexedRemainingRefs <= 0) {
             summary = 'Header deferred (preview budget)';
           } else {
-            const hdr = await parsers.parseBamHeader(file, {
-              signal,
-              maxDecompressedBytes: indexedRemainingBytes,
-              maxHeaderBytes: indexedRemainingBytes,
-              maxRefs: indexedRemainingRefs,
-              maxBlocks: 16,
-            });
-            indexedRemainingBytes -= (hdr.decompressedBytes ?? 65536);
-            indexedRemainingRefs -= hdr.refs.length;
-            summary = `${hdr.refs.length} @SQ contig(s)`;
-            for (const ref of hdr.refs) {
-              contigNames.add(ref.name);
-              if (contigRows.length < 15) {
-                contigRows.push([ref.name, ref.length.toLocaleString(), file.name]);
+            let bamBytesRead = 0;
+            try {
+              const hdr = await parsers.parseBamHeader(file, {
+                signal,
+                maxDecompressedBytes: indexedRemainingBytes,
+                maxHeaderBytes: indexedRemainingBytes,
+                maxRefs: indexedRemainingRefs,
+                maxBlocks: 16,
+                onBytesRead: (n) => { bamBytesRead = n; },
+              });
+              bamBytesRead = hdr.decompressedBytes ?? bamBytesRead ?? 65536;
+              indexedRemainingRefs = Math.max(0, indexedRemainingRefs - hdr.refs.length);
+              summary = `${hdr.refs.length} @SQ contig(s)`;
+              for (const ref of hdr.refs) {
+                contigNames.add(ref.name);
+                if (contigRows.length < 15) {
+                  contigRows.push([ref.name, ref.length.toLocaleString(), file.name]);
+                }
               }
+            } finally {
+              indexedRemainingBytes = Math.max(0, indexedRemainingBytes - bamBytesRead);
             }
           }
         } else {
@@ -1578,8 +1590,8 @@ async function previewTracks(allFiles, { actionLabel, missingNote, extraCards, p
             deferred = true;
             parsedWithHelper = true;
           } else {
+            let vcfBytesRead = 0;
             try {
-              let vcfBytesRead = null;
               const bounds = await parsers.parseVcfContigLengths(file, {
                 signal,
                 maxDecompressedBytes: indexedRemainingBytes,
@@ -1588,9 +1600,8 @@ async function previewTracks(allFiles, { actionLabel, missingNote, extraCards, p
                 onBytesRead: (n) => { vcfBytesRead = n; },
                 onTruncated: () => { vcfBlockTruncated = true; },
               });
-              indexedRemainingBytes -= (vcfBytesRead ?? 65536);
               entries = Object.entries(bounds);
-              indexedRemainingRefs -= entries.length;
+              indexedRemainingRefs = Math.max(0, indexedRemainingRefs - entries.length);
               parsedWithHelper = true;
             } catch (error) {
               if (isAbortError(error, signal)) throw error;
@@ -1601,6 +1612,8 @@ async function previewTracks(allFiles, { actionLabel, missingNote, extraCards, p
               } else {
                 parsedWithHelper = false;
               }
+            } finally {
+              indexedRemainingBytes = Math.max(0, indexedRemainingBytes - vcfBytesRead);
             }
           }
         }
@@ -1653,13 +1666,14 @@ async function previewTracks(allFiles, { actionLabel, missingNote, extraCards, p
               } else {
                 throw error;
               }
+            } finally {
+              if (hitBudget) {
+                indexedRemainingBytes = 0;
+              } else {
+                indexedRemainingBytes = Math.max(0, indexedRemainingBytes - decompressedForFile);
+              }
+              indexedRemainingRefs = Math.max(0, indexedRemainingRefs - entries.length);
             }
-            if (hitBudget) {
-              indexedRemainingBytes = 0;
-            } else {
-              indexedRemainingBytes = Math.max(0, indexedRemainingBytes - decompressedForFile);
-            }
-            indexedRemainingRefs = Math.max(0, indexedRemainingRefs - entries.length);
           }
         }
         const isSampledCount = !reachedEndOfHeader && (vcfBlockTruncated || hitBudget);

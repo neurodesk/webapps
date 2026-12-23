@@ -1226,4 +1226,21 @@ test('indexed preview budgets share ref & gzip-VCF limits across files, signal V
   const manyContigBgzf = encodeBgzf(enc.encode(`${manyContigLines.join('\n')}\n`));
   const bigContigs = await parseVcfContigLengths(manyContigBgzf);
   assert.equal(Object.keys(bigContigs).length, 100_001);
+
+  // 7. Truncated gzip trailer error still charges decoded bytes in finally so subsequent files defer
+  const badHeaderLines = [
+    '##fileformat=VCFv4.2',
+    ...Array.from({ length: 398 }, (_, i) => `##INFO=<ID=B${i},Number=1,Type=String,Description="${'Y'.repeat(1260)}">`),
+  ].join('\n') + '\n';
+  const padLen = Math.max(0, 524_288 - badHeaderLines.length - 2);
+  const badPayload = `${badHeaderLines}#${'P'.repeat(padLen)}\n`.slice(0, 524_288);
+  assert.equal(badPayload.length, 524_288);
+  const fullBadGz = gzipSync(enc.encode(badPayload));
+  const truncatedTrailerGz = fullBadGz.subarray(0, fullBadGz.byteLength - 4);
+  const badPrev = await buildInputPreview(
+    [makeFile(truncatedTrailerGz, 'bad_trailer.vcf.gz'), makeFile(line500Gz, 'after_bad.vcf.gz')],
+    { kind: 'tracks', parsers: { parseVcfContigLengths } },
+  );
+  assert.match(badPrev.html, /bad_trailer\.vcf\.gz<\/td><td>Tabix VCF<\/td><td class="nd-numeric">[^<]+<\/td><td>Header unreadable<\/td>/);
+  assert.match(badPrev.html, /after_bad\.vcf\.gz<\/td><td>Tabix VCF<\/td><td class="nd-numeric">[^<]+<\/td><td>Header deferred \(preview budget\)<\/td>/);
 });

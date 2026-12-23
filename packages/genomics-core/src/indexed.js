@@ -531,54 +531,56 @@ export async function parseVcfContigLengths(
   let totalDecompressed = 0;
   let contigCount = 0;
   let reachedEndOfHeader = false;
-  for (let b = 0; b < maxBlocks; b++) {
-    signal?.throwIfAborted();
-    const blk = await readBgzfBlockAt(vcfSource, coff);
-    if (!blk) {
-      reachedEndOfHeader = true;
-      break;
-    }
-    coff = blk.nextCoffset;
-    if (!blk.isEmpty) {
-      totalDecompressed += blk.data.byteLength;
-      if (totalDecompressed > maxDecompressedBytes) {
-        throw new GenomicsLimitError(`VCF header exceeds ${maxDecompressedBytes.toLocaleString()} B decompressed budget.`);
+  try {
+    for (let b = 0; b < maxBlocks; b++) {
+      signal?.throwIfAborted();
+      const blk = await readBgzfBlockAt(vcfSource, coff);
+      if (!blk) {
+        reachedEndOfHeader = true;
+        break;
       }
-      carry += decoder.decode(blk.data, { stream: true });
-      const lines = carry.split(/\r?\n/);
-      carry = lines.pop() ?? '';
-      for (const line of lines) {
-        if (line.startsWith('##contig=<')) {
-          const idM = /\bID=([^,>]+)/.exec(line);
-          const lenM = /\blength=(\d+)/.exec(line);
-          if (idM && lenM) {
-            const len = Number.parseInt(lenM[1], 10);
-            if (Number.isSafeInteger(len) && len > 0) {
-              if (!Object.hasOwn(bounds, idM[1])) {
-                contigCount += 1;
-                if (contigCount > maxContigs) {
-                  throw new GenomicsLimitError(`VCF contig count exceeds ${maxContigs.toLocaleString()} limit.`);
+      coff = blk.nextCoffset;
+      if (!blk.isEmpty) {
+        totalDecompressed += blk.data.byteLength;
+        if (totalDecompressed > maxDecompressedBytes) {
+          throw new GenomicsLimitError(`VCF header exceeds ${maxDecompressedBytes.toLocaleString()} B decompressed budget.`);
+        }
+        carry += decoder.decode(blk.data, { stream: true });
+        const lines = carry.split(/\r?\n/);
+        carry = lines.pop() ?? '';
+        for (const line of lines) {
+          if (line.startsWith('##contig=<')) {
+            const idM = /\bID=([^,>]+)/.exec(line);
+            const lenM = /\blength=(\d+)/.exec(line);
+            if (idM && lenM) {
+              const len = Number.parseInt(lenM[1], 10);
+              if (Number.isSafeInteger(len) && len > 0) {
+                if (!Object.hasOwn(bounds, idM[1])) {
+                  contigCount += 1;
+                  if (contigCount > maxContigs) {
+                    throw new GenomicsLimitError(`VCF contig count exceeds ${maxContigs.toLocaleString()} limit.`);
+                  }
                 }
+                bounds[idM[1]] = len;
               }
-              bounds[idM[1]] = len;
             }
+          } else if (line.startsWith('#CHROM') || (line.length > 0 && !line.startsWith('#'))) {
+            return { ...bounds };
           }
-        } else if (line.startsWith('#CHROM') || (line.length > 0 && !line.startsWith('#'))) {
-          onBytesRead?.(totalDecompressed);
-          return { ...bounds };
         }
       }
+      if (blk.isAtFileEnd) {
+        reachedEndOfHeader = true;
+        break;
+      }
     }
-    if (blk.isAtFileEnd) {
-      reachedEndOfHeader = true;
-      break;
+    if (!reachedEndOfHeader) {
+      onTruncated?.();
     }
+    return { ...bounds };
+  } finally {
+    onBytesRead?.(totalDecompressed);
   }
-  if (!reachedEndOfHeader) {
-    onTruncated?.();
-  }
-  onBytesRead?.(totalDecompressed);
-  return { ...bounds };
 }
 
 /** Parse a binary Tabix (`.tbi`) index file (BGZF/gzip compressed). */
@@ -838,6 +840,7 @@ export async function parseBigWigHeader(
     maxBytesRead = Infinity,
     maxNodes = 10_000,
     maxChroms = Infinity,
+    onBytesRead = null,
   } = {},
 ) {
   signal?.throwIfAborted();
@@ -852,6 +855,7 @@ export async function parseBigWigHeader(
     }
     const slice = await readSourceSlice(bwSource, s, e);
     bytesRead += slice.byteLength;
+    onBytesRead?.(bytesRead);
     if (bytesRead > maxBytesRead) {
       throw new GenomicsLimitError(`BigWig header read exceeds ${maxBytesRead.toLocaleString()} B budget.`);
     }
@@ -1294,6 +1298,7 @@ export async function parseBamHeader(
     maxHeaderBytes = 32 * 1024 * 1024,
     maxRefs = 2_000_000,
     maxBlocks = 1024,
+    onBytesRead = null,
   } = {},
 ) {
   let coff = 0;
@@ -1317,6 +1322,7 @@ export async function parseBamHeader(
       coff = blk.nextCoffset;
       if (!blk.isEmpty) {
         totalDecompressed += blk.data.byteLength;
+        onBytesRead?.(totalDecompressed);
         if (totalDecompressed > maxDecompressedBytes) {
           throw new GenomicsLimitError(`BAM header exceeds ${maxDecompressedBytes.toLocaleString()} B decompressed budget.`);
         }
