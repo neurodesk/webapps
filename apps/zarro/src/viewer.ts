@@ -2184,24 +2184,50 @@ async function disposeOrphanStainRuntimes(): Promise<void> {
   }
 }
 
+async function awaitPendingWithSignal<T>(
+  pending: Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  if (!signal) return pending
+  if (signal.aborted) throw signal.reason
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason)
+    signal.addEventListener('abort', onAbort, { once: true })
+    pending.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort)
+        resolve(value)
+      },
+      (error) => {
+        signal.removeEventListener('abort', onAbort)
+        reject(error)
+      },
+    )
+  })
+}
+
 async function loadSelectedStainLayerRuntime(
   id: string,
   signal?: AbortSignal,
-  options: { preserveView?: boolean } = {},
+  options: {
+    preserveView?: boolean
+    onRuntimeCreated?: (runtime: StainLayerRuntime) => void
+  } = {},
 ): Promise<StainLayerRuntime | null> {
   const existing = stainLayerRuntimes.get(id)
   if (existing && !existing.readSession.lifetimeSignal.aborted) return existing
   if (existing) await removeStainLayerRuntime(id)
-  if (!nv) return null
-  const pending = stainLayerRuntimeLoads.get(id)
-  if (pending) {
+  if (!nv || signal?.aborted) return null
+  while (stainLayerRuntimeLoads.has(id)) {
+    const pending = stainLayerRuntimeLoads.get(id)!
     try {
-      const resolved = await pending
+      const resolved = await awaitPendingWithSignal(pending, signal)
       if (resolved && !resolved.readSession.lifetimeSignal.aborted) {
         return resolved
       }
     } catch {
-      // A previous cancelled or failed load should not poison a new caller.
+      // A previous cancelled or failed load should not poison a new caller,
+      // and cancelling our own signal stops waiting without aborting the owner.
     }
     if (signal?.aborted || !nv) return null
     const afterPending = stainLayerRuntimes.get(id)
@@ -2221,11 +2247,11 @@ async function loadSelectedStainLayerRuntime(
     stainLayerSceneMutationDepth++
     try {
       await waitForAdaptiveLodIdle()
-      if (dispatchEpoch !== sceneEpoch) return null
+      if (dispatchEpoch !== sceneEpoch || signal?.aborted) return null
       await disposeOrphanStainRuntimes()
-      if (dispatchEpoch !== sceneEpoch) return null
-      if (stainLayerRuntimes.size > 0) await waitForStainLayerUploads()
-      if (dispatchEpoch !== sceneEpoch) return null
+      if (dispatchEpoch !== sceneEpoch || signal?.aborted) return null
+      if (stainLayerRuntimes.size > 0) await waitForStainLayerUploads(signal)
+      if (dispatchEpoch !== sceneEpoch || signal?.aborted) return null
       await applyCurrentStainLayerVisibility(id)
       await reloadVolume({
         reloadSource: true,
@@ -2236,7 +2262,9 @@ async function loadSelectedStainLayerRuntime(
         targetStoreUrls,
         targetLayerName,
       })
-      return stainLayerRuntimes.get(id) ?? null
+      const created = stainLayerRuntimes.get(id) ?? null
+      if (created) options.onRuntimeCreated?.(created)
+      return created
     } finally {
       stainLayerSceneMutationDepth--
       flushDeferredAdaptiveLod()
@@ -8403,14 +8431,18 @@ async function main(): Promise<void> {
   startHudPolling()
 }
 
-let automationOpenSeq = 0
+interface AutomationLayerClaim {
+  token: symbol
+  createdByAutomation: boolean
+  originalAgentRoot: string | undefined
+}
+const automationLayerOwner = new Map<string, AutomationLayerClaim>()
 
 async function openAutomationStore({ inputs, signal, progress }: OperationContext) {
   await initialized
   signal.throwIfAborted()
   const store = inputs.store
   if (Array.isArray(store)) throw new Error('An OME-Zarr store URL is required')
-  const opSeq = ++automationOpenSeq
   cancelExampleForSceneLoad({ replaceScene: false })
   const dispatchEpoch = sceneEpoch
   const dispatchSceneSignal = sceneAbortController.signal
@@ -8426,18 +8458,32 @@ async function openAutomationStore({ inputs, signal, progress }: OperationContex
   syncSourceControls()
   const existingLayerIds = new Set(stainLayers.map((entry) => entry.id))
   const layer = commitCustomLayer()
-  const createdByAutomation = !existingLayerIds.has(layer.id)
-  const existingRuntimeBefore = stainLayerRuntimes.get(layer.id) ?? null
-  const previousAgentRoot = agentLayerRoots.get(layer.id)
+  const previousClaim = automationLayerOwner.get(layer.id)
+  const createdByAutomation =
+    !existingLayerIds.has(layer.id) ||
+    Boolean(previousClaim?.createdByAutomation)
+  const originalAgentRoot = previousClaim
+    ? previousClaim.originalAgentRoot
+    : agentLayerRoots.get(layer.id)
+  const opToken = Symbol('automation-open')
+  automationLayerOwner.set(layer.id, {
+    token: opToken,
+    createdByAutomation,
+    originalAgentRoot,
+  })
   agentLayerRoots.set(layer.id, normalizeZarrStoreUrl(store.url))
   progress({ message: 'Loading OME-Zarr metadata and image chunks' })
-  let mountedRuntime: StainLayerRuntime | null = null
+  let ownedRuntime: StainLayerRuntime | null = null
   try {
-    const runtime = await loadSelectedStainLayerRuntime(layer.id, operationSignal)
-    mountedRuntime = runtime
+    const runtime = await loadSelectedStainLayerRuntime(layer.id, operationSignal, {
+      onRuntimeCreated(created) {
+        ownedRuntime = created
+      },
+    })
     if (dispatchEpoch !== sceneEpoch || dispatchSceneSignal.aborted) {
       throw new Error('The OME-Zarr volume load was superseded')
     }
+    signal.throwIfAborted()
     if (!runtime) throw new Error('The OME-Zarr volume did not load')
     await waitForStainLayerUploads(operationSignal)
     signal.throwIfAborted()
@@ -8445,6 +8491,9 @@ async function openAutomationStore({ inputs, signal, progress }: OperationContex
       throw new Error('The OME-Zarr volume load was superseded')
     }
     if (stats.failures > 0) throw new Error('Some OME-Zarr image chunks failed to load')
+    if (automationLayerOwner.get(layer.id)?.token === opToken) {
+      automationLayerOwner.delete(layer.id)
+    }
     return { artifacts: [], summary: {
       source: store.url,
       geometry: { dimensions: runtime.source.shape, spacing: runtime.source.spacing },
@@ -8453,22 +8502,20 @@ async function openAutomationStore({ inputs, signal, progress }: OperationContex
       view: captureView(),
     } }
   } catch (error) {
-    const isLatestAutomation = opSeq === automationOpenSeq
-    if (isLatestAutomation) {
-      if (previousAgentRoot !== undefined) {
-        agentLayerRoots.set(layer.id, previousAgentRoot)
+    const isLatestForLayer =
+      automationLayerOwner.get(layer.id)?.token === opToken
+    if (isLatestForLayer) {
+      automationLayerOwner.delete(layer.id)
+      if (originalAgentRoot !== undefined) {
+        agentLayerRoots.set(layer.id, originalAgentRoot)
       } else {
         agentLayerRoots.delete(layer.id)
       }
     }
-    const currentRuntime = stainLayerRuntimes.get(layer.id) ?? null
     const runtimeOwnedByThisOp =
-      currentRuntime !== null &&
-      currentRuntime !== existingRuntimeBefore &&
-      (mountedRuntime === null
-        ? isLatestAutomation || currentRuntime.readSession.lifetimeSignal.aborted
-        : currentRuntime === mountedRuntime)
-    if (createdByAutomation && isLatestAutomation) {
+      ownedRuntime !== null &&
+      stainLayerRuntimes.get(layer.id) === ownedRuntime
+    if (createdByAutomation && isLatestForLayer) {
       if (dispatchEpoch === sceneEpoch) {
         await removeStainLayer(layer.id)
       } else {
@@ -8482,11 +8529,11 @@ async function openAutomationStore({ inputs, signal, progress }: OperationContex
     } else {
       if (runtimeOwnedByThisOp) {
         await removeStainLayerRuntime(layer.id)
-        if (dispatchEpoch === sceneEpoch && isLatestAutomation) {
+        if (dispatchEpoch === sceneEpoch && isLatestForLayer) {
           await applyCurrentStainLayerVisibility()
         }
       }
-      if (dispatchEpoch !== sceneEpoch && isLatestAutomation) {
+      if (dispatchEpoch !== sceneEpoch && isLatestForLayer) {
         if (activeStainLayerId === layer.id) activeStainLayerId = null
         renderStainLayers()
         syncDandiGroupActions()

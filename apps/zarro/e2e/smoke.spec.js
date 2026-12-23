@@ -2791,8 +2791,13 @@ test('stalled remote EM download and superseded automation open-url do not block
   let releaseDelayedUploadChunk = null;
   let hangPriorStainChunk = false;
   let priorStainChunkHeld = false;
-  let priorStainChunkFulfilledCount = 0;
+  let countRetryChunks = false;
+  let retryPriorStainChunks = 0;
   let releasePriorStainChunk = null;
+  let cancelledLayerAChunkHeld = false;
+  let releaseCancelledLayerAChunk = null;
+  let userOwnedAttrsHeld = false;
+  let releaseUserOwnedAttrs = null;
 
   const fulfillTinyZarr = async (route, { hangAttrs = false, hangChunk = false, onChunkHold } = {}) => {
     const path = new URL(route.request().url()).pathname;
@@ -2842,6 +2847,7 @@ test('stalled remote EM download and superseded automation open-url do not block
       }
     }
     if (/\/0\/\d+\.\d+\.\d+$/.test(path)) {
+      const requestedDuringRetry = countRetryChunks && path.includes('/prior-stain/');
       if (hangChunk) {
         if (onChunkHold) {
           await onChunkHold();
@@ -2854,7 +2860,7 @@ test('stalled remote EM download and superseded automation open-url do not block
       }
       try {
         await route.fulfill({ contentType: 'application/octet-stream', body: Buffer.alloc(8 ** 3, 140) });
-        if (path.includes('/prior-stain/')) priorStainChunkFulfilledCount += 1;
+        if (requestedDuringRetry) retryPriorStainChunks += 1;
         return;
       } catch {
         return;
@@ -2894,6 +2900,27 @@ test('stalled remote EM download and superseded automation open-url do not block
   );
   await page.context().route('**/delayed-auto-zarr/**', (route) => fulfillTinyZarr(route, { hangAttrs: true }));
   await page.context().route('**/delayed-upload-zarr/**', (route) => fulfillTinyZarr(route, { hangChunk: true }));
+  await page.context().route('**/cancelled-layer-a/**', (route) =>
+    fulfillTinyZarr(route, {
+      hangChunk: true,
+      onChunkHold: () =>
+        new Promise((resolve) => {
+          cancelledLayerAChunkHeld = true;
+          releaseCancelledLayerAChunk = resolve;
+        }),
+    }),
+  );
+  await page.context().route('**/fresh-layer-b/**', (route) => fulfillTinyZarr(route));
+  await page.context().route('**/user-owned-zarr/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/.zattrs') && !path.endsWith('/0/.zattrs')) {
+      userOwnedAttrsHeld = true;
+      await new Promise((resolve) => {
+        releaseUserOwnedAttrs = resolve;
+      });
+    }
+    return fulfillTinyZarr(route);
+  });
 
   // 1. Start a remote EM download that hangs, then immediately load a local EM volume
   // BEFORE releasing the stalled remote request.
@@ -3033,7 +3060,8 @@ test('stalled remote EM download and superseded automation open-url do not block
   // Retrying the same existing layer URL must mount a fresh read session, fetch chunks, and succeed.
   hangPriorStainChunk = false;
   priorStainChunkHeld = false;
-  const fulfilledBeforeRetry = priorStainChunkFulfilledCount;
+  countRetryChunks = true;
+  retryPriorStainChunks = 0;
   await page.evaluate(() =>
     globalThis.neurodeskAutomation.dispatch('start', {
       operation: 'open-url',
@@ -3047,7 +3075,68 @@ test('stalled remote EM download and superseded automation open-url do not block
     },
     { timeout: 15_000 },
   ).toEqual({ state: 'succeeded', error: null });
-  expect(priorStainChunkFulfilledCount).toBeGreaterThan(fulfilledBeforeRetry);
+  countRetryChunks = false;
+  expect(retryPriorStainChunks).toBeGreaterThan(0);
   await expect(page.locator('#stainLayers')).toContainText('prior-stain');
   await expect(page.locator('#nv-canvas')).toHaveAttribute('data-niivue-volume-opacities', '1');
+
+  // 6. Cancel a newly created automation layer (A) and immediately open a different new URL (B);
+  // per-layer ownership must still clean up A from both #stainLayers and the URL while B succeeds.
+  await page.evaluate(() =>
+    globalThis.neurodeskAutomation.dispatch('start', {
+      operation: 'open-url',
+      inputs: { store: { url: 'http://localhost:4173/cancelled-layer-a/' } },
+    }),
+  );
+  await expect.poll(() => cancelledLayerAChunkHeld, { timeout: 15_000 }).toBe(true);
+  await page.evaluate(() => globalThis.neurodeskAutomation.dispatch('cancel', {}));
+  await page.evaluate(() =>
+    globalThis.neurodeskAutomation.dispatch('start', {
+      operation: 'open-url',
+      inputs: { store: { url: 'http://localhost:4173/fresh-layer-b/' } },
+    }),
+  );
+  releaseCancelledLayerAChunk?.();
+  await expect.poll(
+    async () => {
+      const snap = await page.evaluate(() => globalThis.neurodeskAutomation.dispatch('snapshot', {}));
+      return { state: snap.state, error: snap.error ?? null };
+    },
+    { timeout: 15_000 },
+  ).toEqual({ state: 'succeeded', error: null });
+  const urlAfterDifferentUrlOpen = new URL(page.url());
+  expect(urlAfterDifferentUrlOpen.searchParams.get('layers') ?? '').not.toContain('cancelled-layer-a');
+  expect(urlAfterDifferentUrlOpen.searchParams.get('layers') ?? '').toContain('fresh-layer-b');
+  await expect(page.locator('#stainLayers')).toContainText('prior-stain');
+  await expect(page.locator('#stainLayers')).toContainText('Agent volume');
+
+  // 7. Start a user-initiated custom layer load (hung on metadata), join it via automation,
+  // cancel automation before metadata settles, then release metadata: the user-owned runtime
+  // must complete and stay mounted without being disposed by automation cleanup.
+  await page.getByRole('button', { name: '+ New stain layer' }).click();
+  await page.getByLabel('OME-Zarr store URL 1').fill('http://localhost:4173/user-owned-zarr/');
+  await page.getByRole('button', { name: 'Load volume' }).click();
+  await expect.poll(() => userOwnedAttrsHeld, { timeout: 15_000 }).toBe(true);
+
+  await page.evaluate(() =>
+    globalThis.neurodeskAutomation.dispatch('start', {
+      operation: 'open-url',
+      inputs: { store: { url: 'http://localhost:4173/user-owned-zarr/' } },
+    }),
+  );
+  await page.evaluate(() => globalThis.neurodeskAutomation.dispatch('cancel', {}));
+  await expect.poll(
+    async () => (await page.evaluate(() => globalThis.neurodeskAutomation.dispatch('snapshot', {}))).state,
+    { timeout: 15_000 },
+  ).toBe('cancelled');
+  releaseUserOwnedAttrs?.();
+  await expect(page.locator('#status')).toContainText(/user-owned-zarr loaded/i, { timeout: 15_000 });
+  await expect(page.locator('#stainLayers')).toContainText('user-owned-zarr');
+  await expect.poll(
+    async () => {
+      const attr = await page.locator('#nv-canvas').getAttribute('data-loaded-stain-layers');
+      return (attr || '').split(',').filter(Boolean).length;
+    },
+    { timeout: 15_000 },
+  ).toBeGreaterThanOrEqual(3);
 });
