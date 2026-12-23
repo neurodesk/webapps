@@ -13,7 +13,7 @@ import { openStandalone } from '../packages/components/src/ui/renderStandalone.j
 import { expectedComputeServerHeading } from './standalone-downloads.smoke.mjs';
 import { portableCommand, releasePlatform } from '../scripts/lib/portable-command.mjs';
 import { externalCatalog, nativeReleases, portableSpecs } from '../scripts/lib/native-releases.mjs';
-import { applyScannerReleases, importScannerRelease, loadScannerReleases, scannerEntriesByApp, scannerPlatforms } from '../scripts/lib/scanner-releases.mjs';
+import { applyScannerReleases, compareSemverTags, importScannerRelease, loadScannerReleases, scannerEntriesByApp, scannerPlatforms } from '../scripts/lib/scanner-releases.mjs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 
@@ -21,27 +21,118 @@ test('scanner packages match pinned scanner-releases.json and render unified MRI
   const registry = await loadAppsRegistry();
   const catalog = await loadStandalone(registry);
   const pins = await loadScannerReleases();
+
+  // Live-catalogue assertions stay strictly invariant so future automatic updates
+  // (PRIDE adding an adapter, new/updated CLI releases, or qsmbly gaining a CLI) never break CI.
   assert.deepEqual(catalog.scanners, scannerPlatforms(pins), 'top-level scanners table matches registry/scanner-releases.json');
-  const expectedByApp = scannerEntriesByApp(pins);
+  assert.ok(catalog.scanners.pride.catalogUrl.endsWith('/releases/tag/scanner-catalog'));
+  assert.ok(catalog.scanners.signaworks.catalogUrl.endsWith('/releases/tag/scanner-catalog'));
+  assert.ok(catalog.scanners.signaworks.adapter?.url, 'GE SIGNAWorks pins its adapter tarball');
+  const expectedByApp = scannerEntriesByApp(pins, catalog);
   for (const [id, app] of Object.entries(catalog.apps)) {
     assert.equal(Object.hasOwn(app, 'openrecon'), false, `${id}: legacy openrecon key must be removed`);
     assert.deepEqual(app.scanners ?? null, expectedByApp.get(id) ?? null, `${id}: regenerate scanners from registry/scanner-releases.json`);
+    if (app.downloads.some((d) => d.kind === 'cli' && d.platform === 'windows-x64' && d.scanner)) {
+      assert.ok(app.scanners?.pride, `${id}: verified Windows CLI must have a Philips PRIDE scanner row`);
+    }
+    if (app.downloads.some((d) => d.kind === 'cli' && d.platform === 'linux-x64' && d.scanner)) {
+      assert.ok(app.scanners?.signaworks, `${id}: verified Linux CLI must have a GE SIGNAWorks scanner row`);
+    }
   }
-  const expectedOpenRecon = { 'easy-mp2rage': 'mp2ragedenoise', musclemap: 'musclemap', qsmbly: 'qsmxt', spinalcordtoolbox: 'spinalcordtoolbox', synthseg: 'synthseg', topofit: 'topofit', vesselboost: 'vesselboost' };
+  const expectedOpenRecon = Object.fromEntries(
+    Object.entries(pins.platforms.openrecon.recipes).map(([id, recipe]) => [id, recipe.recipe]),
+  );
   assert.deepEqual(
     Object.fromEntries(Object.entries(catalog.apps).filter(([, app]) => app.scanners?.openrecon).map(([id, app]) => [id, app.scanners.openrecon.recipe])),
     expectedOpenRecon,
   );
-  const expectedScannerApps = ['bison', 'brain-extraction', 'brainchop', 'degibbs', 'dwidenoise', 'musclemap', 'n4', 'qsmbly', 'synthseg', 'synthsr', 'totalsegmentator', 'tumour-report', 'white-matter-lesions'];
-  assert.deepEqual(Object.entries(catalog.apps).filter(([, app]) => app.scanners?.pride).map(([id]) => id).sort(), expectedScannerApps);
-  assert.deepEqual(Object.entries(catalog.apps).filter(([, app]) => app.scanners?.signaworks).map(([id]) => id).sort(), expectedScannerApps);
-  assert.equal(catalog.apps['white-matter-lesions'].scanners.pride.packageId, 'flames');
-  assert.equal(catalog.apps['white-matter-lesions'].scanners.signaworks.packageId, 'flames');
-  assert.equal(catalog.apps.qsmbly.scanners.pride.relationship, 'related');
-  assert.equal(catalog.apps.qsmbly.scanners.signaworks.relationship, 'related');
+  assert.ok(Object.values(catalog.apps).some((app) => app.scanners?.pride?.distribution === 'adapter-and-cli'));
+  assert.ok(Object.values(catalog.apps).some((app) => app.scanners?.signaworks?.distribution === 'adapter-and-cli'));
 
+  // Fixed-fixture rendering checks (independent of future live catalog churn).
+  const fixedScanners = {
+    openrecon: {
+      vendor: 'Siemens Healthineers',
+      platform: 'OpenRecon',
+      repository: 'neurodesk/openrecon',
+      exchangeUrl: 'https://webclient.us.api.teamplay.siemens-healthineers.com/c2p',
+      guideUrl: 'https://github.com/neurodesk/openrecon/',
+    },
+    pride: {
+      vendor: 'Philips',
+      platform: 'PRIDE',
+      repository: 'neurodesk/pride',
+      tag: 'v0.4.4',
+      releaseUrl: 'https://github.com/neurodesk/pride/releases/tag/v0.4.4',
+      guideUrl: 'https://github.com/neurodesk/pride#readme',
+      catalogUrl: 'https://github.com/neurodesk/webapps/releases/tag/scanner-catalog',
+      toolsBundle: {
+        platform: 'windows-x64',
+        version: 'v0.4.4',
+        url: 'https://github.com/neurodesk/pride/releases/download/v0.4.4/neurodesk-pride-qsmxt-v0.4.4-windows-x64.zip',
+        sha256: 'e'.repeat(64),
+        bytes: 25_857_313,
+        toolsDir: 'inlineQSMxTPride',
+        command: 'Expand-Archive -Path .\\neurodesk-pride-qsmxt-v0.4.4-windows-x64.zip -DestinationPath .',
+      },
+    },
+    signaworks: {
+      vendor: 'GE HealthCare',
+      platform: 'SIGNAWorks',
+      repository: 'neurodesk/gedataapps',
+      tag: 'v0.3.3',
+      releaseUrl: 'https://github.com/neurodesk/gedataapps/releases/tag/v0.3.3',
+      guideUrl: 'https://github.com/neurodesk/gedataapps#readme',
+      catalogUrl: 'https://github.com/neurodesk/webapps/releases/tag/scanner-catalog',
+      adapter: {
+        platform: 'linux-x64',
+        version: 'v0.3.3',
+        url: 'https://github.com/neurodesk/gedataapps/releases/download/v0.3.3/neurodesk-gedataapps-adapter-v0.3.3-linux-x64.tar.gz',
+        sha256: 'c'.repeat(64),
+        bytes: 1_096_243,
+        command: 'tar -xzf neurodesk-gedataapps-adapter-v0.3.3-linux-x64.tar.gz\ncd neurodesk-gedataapps-adapter-v0.3.3-linux-x64\nsudo ./install.sh',
+      },
+    },
+  };
+
+  // Bundle-backed related app (QSMbly -> OpenRecon + PRIDE QSMxT + SIGNAWorks QSMxT).
+  const fixedQsmbly = {
+    downloads: [],
+    containers: [{ id: 'qsmxt', label: 'QSMxT', dockerImage: 'vnmd/qsmxt:1', url: 'https://hub.docker.com/r/vnmd/qsmxt' }],
+    scanners: {
+      openrecon: { recipe: 'qsmxt', label: 'QSMxT', relationship: 'related' },
+      pride: {
+        packageId: 'qsmxt',
+        label: 'QSMxT',
+        relationship: 'related',
+        distribution: 'bundle',
+        download: {
+          platform: 'windows-x64',
+          version: 'v0.4.4',
+          url: fixedScanners.pride.toolsBundle.url,
+          sha256: 'e'.repeat(64),
+          bytes: 25_857_313,
+          command: fixedScanners.pride.toolsBundle.command,
+        },
+      },
+      signaworks: {
+        packageId: 'qsmxt',
+        label: 'QSMxT',
+        relationship: 'related',
+        distribution: 'bundle',
+        download: {
+          platform: 'linux-x64',
+          version: 'v0.3.3',
+          url: 'https://github.com/neurodesk/gedataapps/releases/download/v0.3.3/neurodesk-gedataapps-qsmxt-v0.3.3-linux-x64.tar.gz',
+          sha256: 'f'.repeat(64),
+          bytes: 24_910_410,
+          command: 'tar -xzf neurodesk-gedataapps-qsmxt-v0.3.3-linux-x64.tar.gz\ncd neurodesk-gedataapps-qsmxt-v0.3.3-linux-x64\nsudo ./install.sh',
+        },
+      },
+    },
+  };
   const dom = new JSDOM('<html><body></body></html>');
-  const dialog = openStandalone({ title: 'QSMbly', app: catalog.apps.qsmbly, scanners: catalog.scanners }, dom.window.document);
+  const dialog = openStandalone({ title: 'QSMbly', app: fixedQsmbly, scanners: fixedScanners }, dom.window.document);
   const sections = [...dialog.root.querySelectorAll('section > h3')].map(node => node.textContent);
   assert.deepEqual(sections.filter(name => name !== 'Command line'), ['Neurodesk containers', 'MRI scanner console']);
   const scanner = dialog.root.querySelector('section[aria-labelledby="standalone-scanners"]');
@@ -53,9 +144,136 @@ test('scanner packages match pinned scanner-releases.json and render unified MRI
   assert.match(scanner.textContent, /Related scanner implementation \(QSMxT\)/);
   assert.ok([...scanner.querySelectorAll('a')].some(node => node.href === 'https://webclient.us.api.teamplay.siemens-healthineers.com/c2p'));
   assert.ok([...scanner.querySelectorAll('a')].some(node => node.href === 'https://github.com/neurodesk/openrecon/tree/main/recipes/qsmxt'));
-  assert.ok([...scanner.querySelectorAll('a')].some(node => node.href === catalog.apps.qsmbly.scanners.pride.download.url));
-  assert.ok([...scanner.querySelectorAll('a')].some(node => node.href === catalog.apps.qsmbly.scanners.signaworks.download.url));
+  assert.ok([...scanner.querySelectorAll('a')].some(node => node.href === fixedQsmbly.scanners.pride.download.url));
+  assert.ok([...scanner.querySelectorAll('a')].some(node => node.href === fixedQsmbly.scanners.signaworks.download.url));
   dom.window.close();
+
+  // adapter-and-cli rows render exact CLI archive basename (including stems like flames-),
+  // sudo GE install command, real published PRIDE tools paths (inlineQSMxTPride), concise visible
+  // summaries (< 90 chars), signed scanner catalog link, and no duplicate CLI anchor.
+  const fixedWml = {
+    downloads: [
+      { kind: 'cli', platform: 'linux-x64', version: '0.7.20261219', url: 'https://github.com/neurodesk/webapps/releases/download/white-matter-lesions-v0.7.20261219/flames-0.7.20261219-linux-x64.tar.gz', sha256: 'a'.repeat(64), bytes: 100_000_000, modelsIncluded: true, scanner: { displayName: 'FLAMeS', descriptorSha256: '1'.repeat(64) } },
+      { kind: 'cli', platform: 'windows-x64', version: '0.7.20261219', url: 'https://github.com/neurodesk/webapps/releases/download/white-matter-lesions-v0.7.20261219/flames-0.7.20261219-windows-x64.zip', sha256: 'b'.repeat(64), bytes: 100_000_000, modelsIncluded: false, scanner: { displayName: 'FLAMeS', descriptorSha256: '2'.repeat(64) } },
+    ],
+    containers: [],
+    scanners: {
+      pride: { packageId: 'white-matter-lesions', label: 'FLAMeS', relationship: 'direct', distribution: 'adapter-and-cli' },
+      signaworks: { packageId: 'white-matter-lesions', label: 'FLAMeS', relationship: 'direct', distribution: 'adapter-and-cli' },
+    },
+  };
+  const domWml = new JSDOM('<html><body></body></html>');
+  const wmlDialog = openStandalone({ title: 'White matter lesions', app: fixedWml, scanners: fixedScanners }, domWml.window.document);
+  const wmlScanner = wmlDialog.root.querySelector('section[aria-labelledby="standalone-scanners"]');
+  assert.deepEqual(
+    [...wmlScanner.querySelectorAll('h4')].map(node => node.textContent),
+    ['Philips · PRIDE · Windows · x64', 'GE HealthCare · SIGNAWorks · Linux · x64'],
+  );
+  for (const row of wmlScanner.querySelectorAll('.nd-download-option')) {
+    const summaryParagraph = row.querySelector(':scope > p');
+    assert.ok(summaryParagraph.textContent.length <= 90, `scanner summary stays concise: ${summaryParagraph.textContent}`);
+  }
+  assert.match(wmlScanner.textContent, /Requires Philips PRIDE with EFO key/);
+  assert.match(wmlScanner.textContent, /sudo \/opt\/gehc\/mr_neurodesk_dataapps\/run_ge_dataapp/);
+  assert.match(wmlScanner.textContent, /--install-archive flames-0\.7\.20261219-linux-x64\.tar\.gz/);
+  assert.match(wmlScanner.textContent, /--register/);
+  assert.match(wmlScanner.textContent, /\.\\inlineQSMxTPride\\pride-runner\.exe install flames-0\.7\.20261219-windows-x64\.zip/);
+  assert.match(wmlScanner.textContent, /--dcm2niix \.\\inlineQSMxTPride\\dcm2niix\.exe/);
+  assert.match(wmlScanner.textContent, /--trampoline \.\\inlineQSMxTPride\\pride-launch\.pl/);
+  assert.match(wmlScanner.textContent, /Models are not bundled in this archive/);
+  assert.ok([...wmlScanner.querySelectorAll('a')].some(node => node.href === fixedScanners.signaworks.adapter.url));
+  assert.ok([...wmlScanner.querySelectorAll('a')].some(node => node.href === fixedScanners.pride.toolsBundle.url));
+  assert.ok([...wmlScanner.querySelectorAll('a')].some(node => node.href === fixedScanners.signaworks.catalogUrl));
+  assert.ok([...wmlScanner.querySelectorAll('a')].some(node => node.href === fixedScanners.pride.releaseUrl));
+  for (const download of fixedWml.downloads) {
+    assert.equal(wmlDialog.root.querySelectorAll(`a[href="${download.url}"]`).length, 1, `no duplicate CLI link for ${download.platform}`);
+  }
+  assert.doesNotMatch(wmlDialog.root.textContent, DIALOG_FORBIDDEN);
+  domWml.window.close();
+
+  // Normalized fixture base (decoupled from live registry state so future automatic updates
+  // to PRIDE, n4, or qsmbly never break simulation or schema-rejection tests).
+  const normPins = structuredClone(pins);
+  normPins.platforms.pride.tag = 'v0.4.4';
+  delete normPins.platforms.pride.adapter;
+  normPins.platforms.pride.packages = {
+    qsmxt: {
+      app: 'qsmbly',
+      label: 'QSMxT',
+      relationship: 'related',
+      distribution: 'bundle',
+      platform: 'windows-x64',
+      asset: 'neurodesk-pride-qsmxt-v0.4.4-windows-x64.zip',
+      sha256: 'e'.repeat(64),
+      bytes: 25_857_313,
+      command: 'Expand-Archive -Path .\\neurodesk-pride-qsmxt-v0.4.4-windows-x64.zip -DestinationPath .',
+    },
+  };
+  normPins.platforms.signaworks.tag = 'v0.3.3';
+  normPins.platforms.signaworks.adapter = {
+    platform: 'linux-x64',
+    asset: 'neurodesk-gedataapps-adapter-v0.3.3-linux-x64.tar.gz',
+    sha256: 'c'.repeat(64),
+    bytes: 1_096_243,
+    command: 'tar -xzf neurodesk-gedataapps-adapter-v0.3.3-linux-x64.tar.gz\ncd neurodesk-gedataapps-adapter-v0.3.3-linux-x64\nsudo ./install.sh',
+  };
+  normPins.platforms.signaworks.packages = {
+    qsmxt: {
+      app: 'qsmbly',
+      label: 'QSMxT',
+      relationship: 'related',
+      distribution: 'bundle',
+      platform: 'linux-x64',
+      asset: 'neurodesk-gedataapps-qsmxt-v0.3.3-linux-x64.tar.gz',
+      sha256: 'f'.repeat(64),
+      bytes: 24_910_410,
+      command: 'tar -xzf neurodesk-gedataapps-qsmxt-v0.3.3-linux-x64.tar.gz\ncd neurodesk-gedataapps-qsmxt-v0.3.3-linux-x64\nsudo ./install.sh',
+    },
+  };
+  const normCatalog = structuredClone(catalog);
+  normCatalog.apps.n4.downloads = [
+    { kind: 'cli', platform: 'linux-x64', version: '0.8.20261219', url: 'https://github.com/neurodesk/webapps/releases/download/n4-v0.8.20261219/n4-0.8.20261219-linux-x64.tar.gz', sha256: 'a'.repeat(64), bytes: 100_000, scanner: { displayName: 'N4', descriptorSha256: '1'.repeat(64) } },
+    { kind: 'cli', platform: 'windows-x64', version: '0.8.20261219', url: 'https://github.com/neurodesk/webapps/releases/download/n4-v0.8.20261219/n4-0.8.20261219-windows-x64.zip', sha256: 'b'.repeat(64), bytes: 100_000, scanner: { displayName: 'N4', descriptorSha256: '2'.repeat(64) } },
+  ];
+  normCatalog.apps.qsmbly.downloads = [];
+  applyScannerReleases(normCatalog, normPins);
+
+  // Future-evolution simulations: PRIDE publishes a dedicated adapter, an app loses a marker,
+  // and qsmbly gains its own verified CLI — all pass validateStandalone and live-catalogue invariants.
+  const futurePridePins = structuredClone(normPins);
+  futurePridePins.platforms.pride.tag = 'v0.5.0';
+  futurePridePins.platforms.pride.adapter = {
+    platform: 'windows-x64',
+    asset: 'neurodesk-pride-adapter-v0.5.0-windows-x64.zip',
+    sha256: 'd'.repeat(64),
+    bytes: 12_000_000,
+    command: 'Expand-Archive -Path .\\neurodesk-pride-adapter-v0.5.0-windows-x64.zip -DestinationPath .',
+  };
+  futurePridePins.platforms.pride.packages.qsmxt = {
+    ...futurePridePins.platforms.pride.packages.qsmxt,
+    asset: 'neurodesk-pride-qsmxt-v0.5.0-windows-x64.zip',
+    command: 'Expand-Archive -Path .\\neurodesk-pride-qsmxt-v0.5.0-windows-x64.zip -DestinationPath .',
+  };
+  const futureCatalog = structuredClone(normCatalog);
+  for (const d of futureCatalog.apps.n4.downloads) delete d.scanner;
+  futureCatalog.apps.qsmbly.downloads = [
+    { kind: 'cli', platform: 'linux-x64', version: '0.32.20261219', url: 'https://github.com/neurodesk/webapps/releases/download/qsmbly-v0.32.20261219/qsmbly-0.32.20261219-linux-x64.tar.gz', sha256: 'b'.repeat(64), scanner: { displayName: 'QSMbly', descriptorSha256: 'c'.repeat(64) } },
+  ];
+  applyScannerReleases(futureCatalog, futurePridePins);
+  validateStandalone(futureCatalog, registry);
+  assert.equal(futureCatalog.scanners.pride.toolsBundle, undefined, 'toolsBundle drops once PRIDE ships an adapter');
+  assert.ok(futureCatalog.scanners.pride.adapter.url.endsWith('/neurodesk-pride-adapter-v0.5.0-windows-x64.zip'));
+  assert.equal(futureCatalog.apps.n4.scanners, undefined, 'removing verified markers removes adapter-and-cli rows');
+  assert.equal(futureCatalog.apps.qsmbly.scanners.signaworks.distribution, 'adapter-and-cli', 'direct CLI supersedes related bundle');
+  assert.equal(futureCatalog.apps.qsmbly.scanners.pride.distribution, 'bundle');
+  const domFuture = new JSDOM('<html><body></body></html>');
+  const futureDialog = openStandalone({ title: 'White matter lesions', app: fixedWml, scanners: futureCatalog.scanners }, domFuture.window.document);
+  const futureScanner = futureDialog.root.querySelector('section[aria-labelledby="standalone-scanners"]');
+  assert.ok([...futureScanner.querySelectorAll('a')].some(node => node.href === futureCatalog.scanners.pride.adapter.url));
+  assert.match(futureScanner.textContent, /\.\\pride-runner\.exe install flames-0\.7\.20261219-windows-x64\.zip/);
+  assert.doesNotMatch(futureScanner.textContent, /inlineQSMxTPride/);
+  assert.doesNotMatch(futureDialog.root.textContent, DIALOG_FORBIDDEN);
+  domFuture.window.close();
 
   // Scanner-only app (no CLI downloads) must not show the empty-state fallback, and checksum lines are filtered.
   const dom2 = new JSDOM('<html><body></body></html>');
@@ -79,23 +297,52 @@ test('scanner packages match pinned scanner-releases.json and render unified MRI
       },
     },
   };
-  const d2 = openStandalone({ title: 'Demo', app: scannerOnly, scanners: catalog.scanners }, dom2.window.document);
+  const d2 = openStandalone({ title: 'Demo', app: scannerOnly, scanners: fixedScanners }, dom2.window.document);
   assert.doesNotMatch(d2.root.textContent, /Standalone downloads have not been published yet/);
   assert.doesNotMatch(d2.root.textContent, DIALOG_FORBIDDEN);
   assert.match(d2.root.textContent, /sudo \.\/install\.sh/);
   dom2.window.close();
 
-  // Importer rejects drafts, missing digests, and unknown unmapped packages.
-  const validRelease = {
+  // Importer classifies adapter archives before aliases, allows adapter-only releases, enforces GE adapter, and validates semver.
+  assert.ok(compareSemverTags('v0.10.0', 'v0.2.0') > 0);
+  assert.throws(() => compareSemverTags('0.4.4', 'v0.2.0'), /Invalid scanner release tag/);
+  const validPride = {
+    tag_name: 'v0.1.0',
     draft: false,
     prerelease: false,
     assets: [{ name: 'neurodesk-pride-n4-v0.1.0-windows-x64.zip', size: 100, digest: `sha256:${'a'.repeat(64)}`, browser_download_url: 'https://github.com/neurodesk/pride/releases/download/v0.1.0/neurodesk-pride-n4-v0.1.0-windows-x64.zip' }],
   };
-  const imported = importScannerRelease({ platformId: 'pride', repository: 'neurodesk/pride', tag: 'v0.1.0', release: validRelease, appIds: ['n4'], appTitles: { n4: 'N4' } });
-  assert.equal(imported.n4.app, 'n4');
-  assert.throws(() => importScannerRelease({ platformId: 'pride', repository: 'neurodesk/pride', tag: 'v0.1.0', release: { ...validRelease, draft: true }, appIds: ['n4'] }), /not released yet/);
-  assert.throws(() => importScannerRelease({ platformId: 'pride', repository: 'neurodesk/pride', tag: 'v0.1.0', release: validRelease, appIds: [] }), /unknown webapps app/);
-  assert.throws(() => validateStandalone({ ...catalog, apps: { ...catalog.apps, n4: { ...catalog.apps.n4, openrecon: { label: 'N4', recipe: 'n4' } } } }, registry), /list OpenRecon under scanners\.openrecon/);
+  const importedPride = importScannerRelease({ platformId: 'pride', repository: 'neurodesk/pride', tag: 'v0.1.0', release: validPride, appIds: ['n4'], appTitles: { n4: 'N4' } });
+  assert.equal(importedPride.adapter, null);
+  assert.equal(importedPride.packages.n4.app, 'n4');
+  const adapterOnlyGe = {
+    tag_name: 'v0.3.3',
+    draft: false,
+    prerelease: false,
+    assets: [{ name: 'neurodesk-gedataapps-adapter-v0.3.3-linux-x64.tar.gz', size: 1024, digest: `sha256:${'d'.repeat(64)}`, browser_download_url: 'https://github.com/neurodesk/gedataapps/releases/download/v0.3.3/neurodesk-gedataapps-adapter-v0.3.3-linux-x64.tar.gz' }],
+  };
+  const importedGe = importScannerRelease({ platformId: 'signaworks', repository: 'neurodesk/gedataapps', tag: 'v0.3.3', release: adapterOnlyGe, appIds: [] });
+  assert.equal(importedGe.adapter.asset, 'neurodesk-gedataapps-adapter-v0.3.3-linux-x64.tar.gz');
+  assert.deepEqual(importedGe.packages, {});
+  assert.throws(() => importScannerRelease({ platformId: 'signaworks', repository: 'neurodesk/gedataapps', tag: 'v0.3.3', release: { tag_name: 'v0.3.3', draft: false, prerelease: false, assets: [{ name: 'neurodesk-gedataapps-qsmxt-v0.3.3-linux-x64.tar.gz', size: 100, digest: `sha256:${'a'.repeat(64)}`, browser_download_url: 'https://github.com/neurodesk/gedataapps/releases/download/v0.3.3/neurodesk-gedataapps-qsmxt-v0.3.3-linux-x64.tar.gz' }] }, appIds: ['qsmbly'] }), /lacks required GE SIGNAWorks adapter/);
+  assert.throws(() => importScannerRelease({ platformId: 'pride', repository: 'evil/pride', tag: 'v0.1.0', release: validPride, appIds: ['n4'] }), /unexpected repository/);
+  assert.throws(() => importScannerRelease({ platformId: 'pride', repository: 'neurodesk/pride', tag: 'v0.1.0', release: { ...validPride, draft: true }, appIds: ['n4'] }), /not released yet/);
+  assert.throws(() => importScannerRelease({ platformId: 'pride', repository: 'neurodesk/pride', tag: 'v0.1.0', release: validPride, appIds: [] }), /unknown webapps app/);
+
+  // Schema validator enforces verified CLI download backing for adapter-and-cli and valid adapter/toolsBundle metadata.
+  assert.throws(() => validateStandalone({ ...normCatalog, apps: { ...normCatalog.apps, n4: { ...normCatalog.apps.n4, openrecon: { label: 'N4', recipe: 'n4' } } } }, registry), /list OpenRecon under scanners\.openrecon/);
+  const unbacked = structuredClone(normCatalog);
+  for (const d of unbacked.apps.n4.downloads) delete d.scanner;
+  assert.throws(() => validateStandalone(unbacked, registry), /adapter-and-cli requires exactly one scanner-verified/);
+  const conflicting = structuredClone(normCatalog);
+  conflicting.apps.n4.scanners.signaworks.download = { platform: 'linux-x64', version: 'v0.3.3', url: 'https://github.com/neurodesk/gedataapps/releases/download/v0.3.3/a.tar.gz', sha256: 'a'.repeat(64), bytes: 10 };
+  assert.throws(() => validateStandalone(conflicting, registry), /must not carry a bundle download/);
+  const badAdapter = structuredClone(normCatalog);
+  badAdapter.scanners.signaworks.adapter.url = 'https://github.com/neurodesk/gedataapps/releases/download/v0.1.0/wrong.tar.gz';
+  assert.throws(() => validateStandalone(badAdapter, registry), /adapter URL must belong to/);
+  const badToolsDir = structuredClone(normCatalog);
+  badToolsDir.scanners.pride.toolsBundle.toolsDir = '../evil';
+  assert.throws(() => validateStandalone(badToolsDir, registry), /toolsBundle requires a safe toolsDir/);
   assert.ok(typeof applyScannerReleases === 'function');
 });
 
