@@ -30,6 +30,11 @@ import {
   isImageResultStage,
   isResultStageVisible
 } from './modules/ui/result-display.js';
+import {
+  getEnabledSteps,
+  getOptionalStepsBefore,
+  prepareInputVolume
+} from './modules/pipeline-steps.js';
 
 // Steps the footer cancel button can abort; loading and downsampling run to completion.
 const ABORTABLE_STEPS = ['n4', 'denoise', 'inference', 'bet'];
@@ -79,6 +84,9 @@ class VesselBoostApp {
     this._handoffController = null;
     this._maskActionPending = false;
     this._pendingImports = 0;
+    this._loadGeneration = 0;
+    this._activeLoadSignal = null;
+    this._preparingStep = false;
 
     this.init();
   }
@@ -94,7 +102,7 @@ class VesselBoostApp {
     this.fileIOController = new SimpleFileIOController({
       dcm2niixModuleUrl: new URL('../dcm2niix/index.jpeg.js', import.meta.url).href,
       updateOutput: (msg) => this.updateOutput(msg),
-      onFileLoaded: (file) => this.onFileLoaded(file)
+      onFileLoaded: (file) => this.onFileLoaded(file, { signal: this._activeLoadSignal })
     });
 
     this.viewerController = new VesselBoostViewer({
@@ -204,11 +212,20 @@ class VesselBoostApp {
     this.exampleSelector = createExampleSelector({
       scope: document.querySelector('.app-container'),
       examples,
-      onLoad: async (example, { fetchFiles, assertCurrent }) => this.runFileImport(async () => {
-        const files = await fetchFiles();
-        assertCurrent();
-        await this.fileIOController._acceptFile(files[0], true);
-      }),
+      onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
+        const load = async () => {
+          const files = await fetchFiles();
+          assertCurrent();
+          this._activeLoadSignal = signal || null;
+          try {
+            await this.fileIOController._acceptFile(files[0], true);
+          } finally {
+            this._activeLoadSignal = null;
+          }
+          assertCurrent();
+        };
+        return typeof this.runFileImport === 'function' ? this.runFileImport(load) : load();
+      },
       onStatus: (message) => this.updateOutput(message),
     });
     const input = document.getElementById('fileInput');
@@ -453,16 +470,10 @@ class VesselBoostApp {
 
     for (const node of invalidated.nodes) {
       if (!Config.PIPELINE_STEPS.includes(node)) continue;
-      if (node === changedStep) {
-        this.updateStepBadge(node, 'pending');
-        this.setStepButtonsEnabled(node, true);
-        this.setStepEnabled(node, true);
-      } else {
-        this.updateStepBadge(node, '');
-        this.setStepButtonsEnabled(node, false);
-        this.setStepEnabled(node, false);
-      }
+      this.updateStepBadge(node, node === changedStep ? 'pending' : '');
     }
+
+    this.syncStepControls();
 
     if (invalidated.stages.includes('segmentation')) {
       this.cancelPendingHandoff('reset');
@@ -574,26 +585,71 @@ class VesselBoostApp {
 
   // ==================== File Handling ====================
 
-  async onFileLoaded(file) {
+  async onFileLoaded(file, { signal } = {}) {
+    const generation = ++this._loadGeneration;
     await this.resetForNewFile();
-    this.inputFile = file;
-    this._inputVisible = true;
-    const inputData = await file.arrayBuffer();
-    this.inferenceExecutor.setSourceFile(file, inputData.slice(0));
-    await this.viewerController.loadBaseVolume(file, { stage: 'input', visible: true });
-    this.applyDefaultBaseColormap();
-    this.syncWindowControls();
-    this.applyAutoContrast();
-    this.refreshViewerLayerControls();
+    if (generation !== this._loadGeneration) return;
+    signal?.throwIfAborted();
 
-    // Send data to worker for loading
     this.setStepRunning('load');
-    await this.inferenceExecutor.loadVolume(inputData);
+    const abortLoad = () => {
+      if (generation !== this._loadGeneration) return;
+      this._loadGeneration += 1;
+      if (this.inferenceExecutor.isRunning()) {
+        this.inferenceExecutor.cancel();
+      }
+      this.progress.reset('Cancelled');
+      this.syncStepControls();
+    };
+    signal?.addEventListener('abort', abortLoad, { once: true });
+
+    try {
+      const { inputData, viewerFile } = await prepareInputVolume(file);
+      if (generation !== this._loadGeneration) return;
+      signal?.throwIfAborted();
+
+      this.inputFile = viewerFile;
+      this._inputVisible = true;
+      this.inferenceExecutor.setSourceFile(viewerFile, inputData);
+      await this.viewerController.loadBaseVolume(viewerFile, { stage: 'input', visible: true });
+      if (generation !== this._loadGeneration) return;
+      signal?.throwIfAborted();
+
+      this.applyDefaultBaseColormap();
+      this.syncWindowControls();
+      this.applyAutoContrast();
+      this.refreshViewerLayerControls();
+
+      // Send uncompressed NIfTI to worker and await 'load' completion before resolving.
+      const loadDone = this.inferenceExecutor.waitForStep('load');
+      loadDone.catch(() => {});
+      await this.inferenceExecutor.loadVolume(inputData);
+      await loadDone;
+      if (generation !== this._loadGeneration) return;
+      signal?.throwIfAborted();
+
+      if (!this.inferenceExecutor.wasmAvailable) {
+        throw new Error('Required VesselBoost preprocessing WASM is not initialized.');
+      }
+      this.syncStepControls();
+    } catch (error) {
+      if (generation !== this._loadGeneration) {
+        signal?.throwIfAborted();
+        return;
+      }
+      if (!error?.reportedByWorker && error?.name !== 'AbortError') {
+        this.onInferenceError(error?.message || String(error));
+      }
+      throw error;
+    } finally {
+      signal?.removeEventListener('abort', abortLoad);
+    }
   }
 
   async resetForNewFile() {
     this.cancelPendingHandoff('superseded');
     this._maskActionPending = false;
+    this._preparingStep = false;
     if (this.inferenceExecutor.isRunning()) {
       this.inferenceExecutor.cancel();
     }
@@ -679,18 +735,13 @@ class VesselBoostApp {
 
     for (const step of Config.PIPELINE_STEPS) {
       this.updateStepBadge(step, this.inferenceExecutor.getStepStatus(step));
-      if (checkpoint?.sectionEnabled?.[step] !== undefined) {
-        this.setStepEnabled(step, checkpoint.sectionEnabled[step]);
-      }
-      if (checkpoint?.buttonsEnabled?.[step] !== undefined) {
-        this.setStepButtonsEnabled(step, checkpoint.buttonsEnabled[step]);
-      }
     }
 
     if (abortedStep) {
       this.updateStepBadge(abortedStep, 'pending');
-      this.setStepButtonsEnabled(abortedStep, true);
     }
+
+    this.syncStepControls();
 
     const resultsSection = document.getElementById('resultsSection');
     if (resultsSection) {
@@ -767,8 +818,42 @@ class VesselBoostApp {
     el.textContent = `Resolution: ${dims[0]}x${dims[1]}x${dims[2]} (${spacing.map(v => v.toFixed(3)).join('x')}mm), ${(totalVoxels / 1e6).toFixed(1)}M voxels`;
   }
 
+  async ensureOptionalStepsSkippedBefore(targetStep) {
+    const optionalSteps = getOptionalStepsBefore(targetStep);
+    if (!optionalSteps.length) return;
+
+    this.setAllStepButtonsEnabled(false);
+    for (const step of optionalSteps) {
+      if (this.inferenceExecutor.getStepStatus(step) !== 'pending') continue;
+      const hadDownsample = step === 'downsample' && this.inferenceExecutor.hasWorkerDownsample();
+      const stepDone = this.inferenceExecutor.waitForStep(step);
+      stepDone.catch(() => {});
+      if (step === 'downsample') {
+        await this.inferenceExecutor.skipDownsample();
+        await stepDone;
+        if (hadDownsample && this.inputFile) {
+          await this.viewerController.loadBaseVolume(this.inputFile, {
+            stage: 'input',
+            visible: this.viewerLayerVisibility.image !== false
+          });
+          this.currentResultTab = 'input';
+          this._inputVisible = true;
+          this.applyDefaultBaseColormap();
+          this.syncWindowControls();
+          this.applyAutoContrast();
+        }
+      } else if (step === 'n4') {
+        await this.inferenceExecutor.skipN4();
+        await stepDone;
+      } else if (step === 'denoise') {
+        await this.inferenceExecutor.skipDenoise();
+        await stepDone;
+      }
+    }
+  }
+
   async runDownsample() {
-    if (this.inferenceExecutor.isRunning()) return;
+    if (this.inferenceExecutor.isRunning() || this._preparingStep || !this.inputFile || !this.inferenceExecutor.wasmAvailable) return;
     const factorSelect = document.getElementById('downsampleFactor');
     const factor = factorSelect ? parseInt(factorSelect.value) : 2;
     const invalidated = this.inferenceExecutor.invalidateFromStep('downsample', { includeSelf: true });
@@ -778,9 +863,10 @@ class VesselBoostApp {
   }
 
   async skipDownsample() {
-    if (this.inferenceExecutor.isRunning()) return;
+    if (this.inferenceExecutor.isRunning() || this._preparingStep || !this.inputFile || !this.inferenceExecutor.wasmAvailable) return;
     const invalidated = this.inferenceExecutor.invalidateFromStep('downsample', { includeSelf: true });
     this.applyInvalidationToUI(invalidated, 'downsample');
+    this.setAllStepButtonsEnabled(false);
     this.inferenceExecutor.skipDownsample();
     if (this.inputFile) {
       await this.viewerController.loadBaseVolume(this.inputFile, {
@@ -796,18 +882,26 @@ class VesselBoostApp {
   }
 
   async runN4() {
-    if (this.inferenceExecutor.isRunning()) return;
-    this.beginAbortableStep('n4');
-    const invalidated = this.inferenceExecutor.invalidateFromStep('n4', { includeSelf: true });
-    this.applyInvalidationToUI(invalidated, 'n4');
-    this.setStepRunning('n4');
-    await this.inferenceExecutor.runN4();
+    if (this.inferenceExecutor.isRunning() || this._preparingStep || !this.inputFile || !this.inferenceExecutor.wasmAvailable) return;
+    this._preparingStep = true;
+    try {
+      await this.ensureOptionalStepsSkippedBefore('n4');
+      this.beginAbortableStep('n4');
+      const invalidated = this.inferenceExecutor.invalidateFromStep('n4', { includeSelf: true });
+      this.applyInvalidationToUI(invalidated, 'n4');
+      this.setStepRunning('n4');
+      await this.inferenceExecutor.runN4();
+    } finally {
+      this._preparingStep = false;
+      this.syncStepControls();
+    }
   }
 
   async skipN4() {
-    if (this.inferenceExecutor.isRunning()) return;
+    if (this.inferenceExecutor.isRunning() || this._preparingStep || !this.inputFile || !this.inferenceExecutor.wasmAvailable) return;
     const invalidated = this.inferenceExecutor.invalidateFromStep('n4', { includeSelf: true });
     this.applyInvalidationToUI(invalidated, 'n4');
+    this.setAllStepButtonsEnabled(false);
     this.inferenceExecutor.skipN4();
     const downsampleResult = this.inferenceExecutor.getResult('downsample');
     const baseFile = downsampleResult?.file || this.inputFile;
@@ -825,7 +919,7 @@ class VesselBoostApp {
   }
 
   async runBET() {
-    if (this.inferenceExecutor.isRunning()) return;
+    if (this.inferenceExecutor.isRunning() || this._preparingStep || !this.inputFile || !this.inferenceExecutor.wasmAvailable) return;
     const methodSelect = document.getElementById('betMethodSelect');
     const method = methodSelect ? methodSelect.value : 'bet';
     const betFiInput = document.getElementById('betFiInput');
@@ -839,10 +933,11 @@ class VesselBoostApp {
   }
 
   async skipBET() {
-    if (this.inferenceExecutor.isRunning()) return;
+    if (this.inferenceExecutor.isRunning() || this._preparingStep || !this.inputFile || !this.inferenceExecutor.wasmAvailable) return;
     this.cancelPendingHandoff('reset');
     const invalidated = this.inferenceExecutor.invalidateFromStep('bet', { includeSelf: true });
     this.applyInvalidationToUI(invalidated, 'bet');
+    this.setAllStepButtonsEnabled(false);
     this.inferenceExecutor.skipBET();
   }
 
@@ -892,20 +987,28 @@ class VesselBoostApp {
   }
 
   async runDenoise() {
-    if (this.inferenceExecutor.isRunning()) return;
+    if (this.inferenceExecutor.isRunning() || this._preparingStep || !this.inputFile || !this.inferenceExecutor.wasmAvailable) return;
     const methodSelect = document.getElementById('denoiseMethodSelect');
     const method = methodSelect ? methodSelect.value : 'bilateral';
-    this.beginAbortableStep('denoise');
-    const invalidated = this.inferenceExecutor.invalidateFromStep('denoise', { includeSelf: true });
-    this.applyInvalidationToUI(invalidated, 'denoise');
-    this.setStepRunning('denoise');
-    await this.inferenceExecutor.runDenoise(method);
+    this._preparingStep = true;
+    try {
+      await this.ensureOptionalStepsSkippedBefore('denoise');
+      this.beginAbortableStep('denoise');
+      const invalidated = this.inferenceExecutor.invalidateFromStep('denoise', { includeSelf: true });
+      this.applyInvalidationToUI(invalidated, 'denoise');
+      this.setStepRunning('denoise');
+      await this.inferenceExecutor.runDenoise(method);
+    } finally {
+      this._preparingStep = false;
+      this.syncStepControls();
+    }
   }
 
   async skipDenoise() {
-    if (this.inferenceExecutor.isRunning()) return;
+    if (this.inferenceExecutor.isRunning() || this._preparingStep || !this.inputFile || !this.inferenceExecutor.wasmAvailable) return;
     const invalidated = this.inferenceExecutor.invalidateFromStep('denoise', { includeSelf: true });
     this.applyInvalidationToUI(invalidated, 'denoise');
+    this.setAllStepButtonsEnabled(false);
     this.inferenceExecutor.skipDenoise();
     // Reload the latest preprocessing base (N4 > downsample > input)
     const n4Result = this.inferenceExecutor.getResult('n4');
@@ -925,7 +1028,7 @@ class VesselBoostApp {
   }
 
   async runSegmentation() {
-    if (this.inferenceExecutor.isRunning()) return;
+    if (this.inferenceExecutor.isRunning() || this._preparingStep || !this.inputFile || !this.inferenceExecutor.wasmAvailable) return;
 
     const overlapSelect = document.getElementById('overlapSelect');
     const overlap = overlapSelect ? parseFloat(overlapSelect.value) : Config.INFERENCE_DEFAULTS.overlap;
@@ -942,20 +1045,27 @@ class VesselBoostApp {
     const selectedModel = Config.MODELS.find(m => m.id === selectedModelId) || Config.MODELS[0];
 
     const modelBaseUrl = new URL(Config.MODEL_BASE_URL, window.location.href).href;
-    this.beginAbortableStep('inference');
+    this._preparingStep = true;
+    try {
+      await this.ensureOptionalStepsSkippedBefore('inference');
+      this.beginAbortableStep('inference');
 
-    const invalidated = this.inferenceExecutor.invalidateFromStep('inference', { includeSelf: true });
-    this.applyInvalidationToUI(invalidated, 'inference');
+      const invalidated = this.inferenceExecutor.invalidateFromStep('inference', { includeSelf: true });
+      this.applyInvalidationToUI(invalidated, 'inference');
 
-    this.setStepRunning('inference');
-    await this.inferenceExecutor.runInference({
-      overlap,
-      threshold,
-      minComponentSize,
-      modelName: selectedModel.name,
-      patchSize: selectedModel.patchSize,
-      modelBaseUrl
-    });
+      this.setStepRunning('inference');
+      await this.inferenceExecutor.runInference({
+        overlap,
+        threshold,
+        minComponentSize,
+        modelName: selectedModel.name,
+        patchSize: selectedModel.patchSize,
+        modelBaseUrl
+      });
+    } finally {
+      this._preparingStep = false;
+      this.syncStepControls();
+    }
   }
 
   // ==================== Step UI Management ====================
@@ -963,11 +1073,33 @@ class VesselBoostApp {
   setStepRunning(step) {
     this.cancelPendingHandoff('superseded');
     this.updateStepBadge(step, 'running');
-    this.setStepButtonsEnabled(step, false);
+    this.setAllStepButtonsEnabled(false);
     const cancellable = ABORTABLE_STEPS.includes(step) && this.currentRunningStep === step;
     this.setStatusError(false);
     this.progress.begin(`${STEP_LABELS[step] || 'Processing'}...`, { cancellable });
     this.updateVesselCharterButton();
+  }
+
+  setAllStepButtonsEnabled(enabled) {
+    for (const step of Config.PIPELINE_STEPS) {
+      if (step === 'load') continue;
+      this.setStepButtonsEnabled(step, enabled);
+    }
+  }
+
+  syncStepControls() {
+    const { sections, buttons } = getEnabledSteps({
+      hasInput: Boolean(this.inputFile),
+      wasmAvailable: Boolean(this.inferenceExecutor.wasmAvailable),
+      loadStatus: this.inferenceExecutor.getStepStatus('load'),
+      inferenceStatus: this.inferenceExecutor.getStepStatus('inference'),
+      isRunning: this.inferenceExecutor.isRunning() || this._preparingStep,
+    });
+    for (const step of Config.PIPELINE_STEPS) {
+      if (step === 'load') continue;
+      this.setStepEnabled(step, sections.has(step));
+      this.setStepButtonsEnabled(step, buttons.has(step));
+    }
   }
 
   setStatusError(isError) {
@@ -1154,39 +1286,24 @@ class VesselBoostApp {
   async onStepComplete(step) {
     const status = this.inferenceExecutor.getStepStatus(step);
     this.updateStepBadge(step, status);
-    this.setStepButtonsEnabled(step, true);
 
     if (this.currentRunningStep === step) {
       this.currentRunningStep = null;
       this.abortUICheckpoint = null;
     }
 
-    this.progress.end(`${STEP_LABELS[step] || 'Step'} complete`);
+    if (!this._preparingStep) {
+      this.progress.end(`${STEP_LABELS[step] || 'Step'} complete`);
+    }
 
-    // Enable next step section
+    if (step === 'load') {
+      this.updateDownsampleInfo();
+    }
+
+    this.syncStepControls();
+
+    // Handle post-segmentation BET preview and mask adjustment updates
     switch (step) {
-      case 'load':
-        this.setStepEnabled('downsample', true);
-        this.setStepButtonsEnabled('downsample', true);
-        this.updateDownsampleInfo();
-        break;
-      case 'downsample':
-        this.setStepEnabled('n4', true);
-        this.setStepButtonsEnabled('n4', true);
-        break;
-      case 'n4':
-        this.setStepEnabled('denoise', true);
-        this.setStepButtonsEnabled('denoise', true);
-        break;
-      case 'denoise':
-        this.setStepEnabled('inference', true);
-        this.setStepButtonsEnabled('inference', true);
-        break;
-      case 'inference':
-        // Handled by onInferenceComplete — enable BET after segmentation
-        this.setStepEnabled('bet', true);
-        this.setStepButtonsEnabled('bet', true);
-        break;
       case 'bet': {
         const applyGroup = document.getElementById('applyBETGroup');
         if (status === 'skipped') {
@@ -1870,12 +1987,14 @@ class VesselBoostApp {
       const fiGroup = document.getElementById('betFiGroup');
       if (fiGroup) fiGroup.style.display = 'none';
     }
+    this.syncStepControls();
   }
 
   async onInferenceComplete() {
     this.currentRunningStep = null;
     this.abortUICheckpoint = null;
     this.progress.end('Complete');
+    this.syncStepControls();
 
     const fullResult = this.inferenceExecutor.getResult('segmentation');
     if (fullResult?.file) {
@@ -1889,6 +2008,7 @@ class VesselBoostApp {
   onInferenceError(msg) {
     this.currentRunningStep = null;
     this.abortUICheckpoint = null;
+    this._preparingStep = false;
     this.setStatusError(true);
     this.progress.end(msg ? `Error: ${msg}` : 'Error', { success: false });
 
@@ -1897,9 +2017,9 @@ class VesselBoostApp {
       const status = this.inferenceExecutor.getStepStatus(step);
       if (status === 'running') {
         this.updateStepBadge(step, 'pending');
-        this.setStepButtonsEnabled(step, true);
       }
     }
+    this.syncStepControls();
     this.updateVesselCharterButton();
   }
 

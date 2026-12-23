@@ -1,10 +1,11 @@
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { readNifti } from '../../../packages/components/src/file-io/NiftiUtils.js';
 import { syntheticNifti } from '../../../test-utils/nifti-fixture.mjs';
 
-const fixture = new URL('../../calmar/tests/fixtures/synthstrip-mini/T1.nii.gz', import.meta.url).pathname;
+const fixture = fileURLToPath(new URL('../../calmar/tests/fixtures/synthstrip-mini/T1.nii.gz', import.meta.url));
 const dispatch = (page, command, request = {}) => page.evaluate(({ command, request }) => globalThis.neurodeskAutomation.dispatch(command, request), { command, request });
 async function start(page, command) {
   await page.locator('#neurodesk-input-transfer').setInputFiles(fixture);

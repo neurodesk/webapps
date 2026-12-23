@@ -18,6 +18,12 @@ async function fakeInference(page) {
         super(url, options);
       }
     };
+    const gpu = navigator.gpu;
+    if (gpu && typeof gpu.requestAdapter === 'function') {
+      const nativeRequestAdapter = gpu.requestAdapter.bind(gpu);
+      gpu.requestAdapter = async (options) => (await nativeRequestAdapter(options).catch(() => null))
+        ?? { limits: { maxBufferSize: 1 << 30, maxStorageBufferBindingSize: 1 << 30 } };
+    }
   });
 }
 
@@ -47,6 +53,22 @@ test('a browser without WebGPU explains itself and keeps Run disabled', async ({
   await page.goto('./');
   await expect(page.locator('#statusText')).toContainText('WebGPU');
   await expect(page.locator('#processButton')).toBeDisabled();
+});
+
+test('a browser with navigator.gpu but no adapter explains itself and keeps Run disabled', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, 'gpu', {
+      get: () => ({ requestAdapter: async () => null }),
+      configurable: true,
+    });
+  });
+  await page.goto('./');
+  await expect(page.locator('#statusText')).toContainText('WebGPU');
+  await page.locator('#imageInput').setInputFiles(SMALL);
+  await expect(page.locator('#statusText')).toContainText('this browser cannot run SynthSeg');
+  await expect(page.locator('#statusText')).toHaveAttribute('data-neurodesk-state', 'failed');
+  await expect(page.locator('#processButton')).toBeDisabled();
+  await expect(page.locator('#emptyState')).toBeHidden();
 });
 
 test('WebGPU is available in this Chromium', async ({ page }) => {

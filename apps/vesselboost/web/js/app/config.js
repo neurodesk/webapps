@@ -77,7 +77,8 @@ export const VIEWER_CONFIG = {
   loadingText: "",
   dragToMeasure: false,
   isColorbar: false,
-  textHeight: 0.03,
+  fontMinPx: 7,
+  fontSizeScaling: 0.4,
   show3Dcrosshair: false,
   crosshairColor: [0.23, 0.51, 0.96, 1.0],
   crosshairWidth: 0.75

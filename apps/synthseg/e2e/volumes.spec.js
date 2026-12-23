@@ -24,6 +24,12 @@ async function fakeInference(page) {
         super(url, options);
       }
     };
+    const gpu = navigator.gpu;
+    if (gpu && typeof gpu.requestAdapter === 'function') {
+      const nativeRequestAdapter = gpu.requestAdapter.bind(gpu);
+      gpu.requestAdapter = async (options) => (await nativeRequestAdapter(options).catch(() => null))
+        ?? { limits: { maxBufferSize: 1 << 30, maxStorageBufferBindingSize: 1 << 30 } };
+    }
   });
 }
 

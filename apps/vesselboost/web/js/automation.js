@@ -63,7 +63,7 @@ export function registerVesselBoostAutomation(app) {
               appVersion: VERSION,
               model: model.name,
               modelUrl: `${MODEL_BASE_URL}/${model.name}`,
-              executionProvider: 'wasm',
+              executionProvider: executor.executionProvider || 'wasm',
               processing: executor.currentStepParams,
               spatial: executor.getResult('segmentation').spatial,
             },

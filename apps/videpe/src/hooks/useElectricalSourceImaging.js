@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import toast from 'react-hot-toast';
 import { parseInverseSolutionFieldtrip } from '../loaders/parseInverseSolutionFieldtrip';
 import {
@@ -71,6 +71,14 @@ export function useElectricalSourceImaging({
   const [inverseSolution, setInverseSolution] = useState(null);
   const [inverseSolutionFile, setInverseSolutionFile] = useState(null);
   const inverseSolutionFileName = inverseSolutionFile?.name.replace(/\.[^.]+$/, '') ?? null;
+  const parseControllerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      parseControllerRef.current?.abort();
+      parseControllerRef.current = null;
+    };
+  }, []);
 
   // matchCount/totalCount are name-only; isGoodMatch also requires every needed
   // channel to be typed EEG, so the LED/ESI toggle never show "fully matched" for a case that would still
@@ -109,8 +117,16 @@ export function useElectricalSourceImaging({
    */
   const handleInverseSolutionFile = useCallback(
     async (file) => {
+      parseControllerRef.current?.abort();
+      const controller = new AbortController();
+      parseControllerRef.current = controller;
+
       try {
-        const parsedInverseSolution = await parseInverseSolutionFieldtrip(file);
+        const parsedInverseSolution = await parseInverseSolutionFieldtrip(file, {
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+
         setInverseSolution(parsedInverseSolution);
         setInverseSolutionFile(file);
         // Confirm the load — same reasoning as electrode positions: the compact dropzone
@@ -158,7 +174,12 @@ export function useElectricalSourceImaging({
           }
         }
       } catch (err) {
+        if (controller.signal.aborted || err?.name === 'AbortError') return;
         toast.error(err.message);
+      } finally {
+        if (parseControllerRef.current === controller) {
+          parseControllerRef.current = null;
+        }
       }
     },
     [channelNames, channelTypes]
@@ -176,6 +197,8 @@ export function useElectricalSourceImaging({
    * @returns {void} No return value — this only produces the state reset as a side effect.
    */
   const resetInverseSolution = useCallback(() => {
+    parseControllerRef.current?.abort();
+    parseControllerRef.current = null;
     setInverseSolution(null);
     setInverseSolutionFile(null);
   }, []);

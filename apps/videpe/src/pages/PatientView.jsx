@@ -504,28 +504,43 @@ export const PatientView = () => {
         );
       }
 
+      const loadTasks = [];
+      if (byRole.images.length > 0) {
+        loadTasks.push(
+          filesToLayers(byRole.images).then((imageLayers) => {
+            assertCurrent();
+            setLayers(imageLayers);
+            log(`Loaded ${imageLayers.length} imaging layer(s)`);
+          })
+        );
+      }
       if (byRole.eeg.length > 0) {
-        const result = await detectAndLoadEEG(byRole.eeg);
-        assertCurrent();
-        setEeg(result);
-        log(`Loaded EEG recording (${result.channelNames.length} channels, ${result.fs} Hz)`);
+        loadTasks.push(
+          detectAndLoadEEG(byRole.eeg).then((result) => {
+            assertCurrent();
+            setEeg(result);
+            log(`Loaded EEG recording (${result.channelNames.length} channels, ${result.fs} Hz)`);
+          })
+        );
       }
       if (byRole.electrodes[0]) {
-        await handleElecPosFile(byRole.electrodes[0]);
-        assertCurrent();
-        log(`Loaded electrode positions: ${byRole.electrodes[0].name}`);
+        loadTasks.push(
+          handleElecPosFile(byRole.electrodes[0]).then(() => {
+            assertCurrent();
+            log(`Loaded electrode positions: ${byRole.electrodes[0].name}`);
+          })
+        );
       }
       if (byRole.inverse[0]) {
-        await handleInverseSolutionFile(byRole.inverse[0]);
-        assertCurrent();
-        log(`Loaded inverse solution: ${byRole.inverse[0].name}`);
+        loadTasks.push(
+          handleInverseSolutionFile(byRole.inverse[0]).then(() => {
+            assertCurrent();
+            log(`Loaded inverse solution: ${byRole.inverse[0].name}`);
+          })
+        );
       }
-      if (byRole.images.length > 0) {
-        const imageLayers = await filesToLayers(byRole.images);
-        assertCurrent();
-        setLayers(imageLayers);
-        log(`Loaded ${imageLayers.length} imaging layer(s)`);
-      }
+      await Promise.all(loadTasks);
+      assertCurrent();
       if (waitPromises.length > 0) {
         await Promise.race([
           Promise.all(waitPromises),

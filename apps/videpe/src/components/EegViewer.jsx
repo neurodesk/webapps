@@ -1,4 +1,5 @@
 ﻿import {
+  memo,
   useRef,
   useState,
   useEffect,
@@ -35,6 +36,7 @@ import {
   TableColumnsSplit,
 } from 'lucide-react';
 import { minMaxDownsample } from '@/utils/downsample';
+import { computeVirtualRowWindow } from '@/utils/eegVirtualization';
 import {
   buildMontageDisplayRows,
   computeReferenceSeriesByType,
@@ -104,6 +106,271 @@ const inputWidth = (str) =>
 // VIDEPE uses dedicated time/window controls instead, and leaving drag enabled with dist: 0
 // causes any 1px pointer jitter or fractional OVERDRAW edge snap to swallow click events.
 const NO_DRAG_CURSOR = { setScale: false, x: false, y: false, click: () => {} };
+const HIDDEN_LEGEND = { show: false };
+const CHANNEL_PADDING = [0, PLOT_RIGHT_PAD, 0, Y_AXIS_WIDTH];
+const EMPTY_TICK_VALUES = () => [];
+const EMPTY_ROW_DATA = [[], []];
+const EMPTY_TIMESTAMPS = [];
+const X_AXIS_SERIES = [{}];
+const NOOP = () => {};
+
+// Memoized unstacked uPlot wrapper for a single channel lane. Sub-objects (`cursor`, `scales`,
+// `axes`, `series`) are memoized independently of `plotWidth`/`plotHeight` so uplot-react's
+// `optionsUpdateState` takes the in-place `setSize` path on resize instead of destroying and
+// recreating uPlot, and unrelated EegViewer renders (e.g. toggling ESI, moving the snapshot
+// marker, hovering the scrubber) skip rendering this component entirely.
+const MemoChannelPlot = memo(function MemoChannelPlot({
+  rowId,
+  rowColor,
+  plotWidth,
+  plotHeight,
+  windowSize,
+  startTime,
+  yScale,
+  isDarkMode,
+  syncKey,
+  filteredRows,
+  onPlotOverlayClick,
+}) {
+  const clickCleanupRef = useRef(null);
+
+  const cursor = useMemo(
+    () => ({
+      y: false,
+      sync: { key: syncKey },
+      focus: undefined,
+      drag: NO_DRAG_CURSOR,
+    }),
+    [syncKey]
+  );
+
+  const scales = useMemo(
+    () => ({
+      x: { time: false, range: [startTime, startTime + windowSize] },
+      y: { range: [-yScale * OVERDRAW, yScale * OVERDRAW] },
+    }),
+    [startTime, windowSize, yScale]
+  );
+
+  const axes = useMemo(() => {
+    const gridColor = isDarkMode ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.05)';
+    return [
+      {
+        show: true,
+        size: 0,
+        ticks: { show: false },
+        border: { show: false },
+        values: EMPTY_TICK_VALUES,
+        space: X_AXIS_GRID_SPACE,
+        grid: { show: true, stroke: gridColor, width: 1 },
+      },
+      { show: false },
+    ];
+  }, [isDarkMode]);
+
+  const series = useMemo(() => {
+    const defaultStroke = isDarkMode ? 'rgba(255, 255, 255, 0.8)' : 'rgba(0, 0, 0, 0.8)';
+    return [
+      {},
+      {
+        stroke: rowColor ?? defaultStroke,
+        width: 1,
+      },
+    ];
+  }, [isDarkMode, rowColor]);
+
+  const options = useMemo(
+    () => ({
+      width: plotWidth,
+      height: plotHeight * OVERDRAW,
+      background: 'rgba(0,0,0,0)',
+      cursor,
+      hooks: undefined,
+      scales,
+      axes,
+      series,
+      legend: HIDDEN_LEGEND,
+      padding: CHANNEL_PADDING,
+    }),
+    [plotWidth, plotHeight, cursor, scales, axes, series]
+  );
+
+  const data = useMemo(() => {
+    if (plotWidth === 0 || !filteredRows || filteredRows.timestamps.length === 0) {
+      return EMPTY_ROW_DATA;
+    }
+    const samples = filteredRows.samplesByRowId.get(rowId);
+    return samples
+      ? minMaxDownsample(
+          filteredRows.timestamps,
+          samples,
+          startTime,
+          startTime + windowSize,
+          plotWidth
+        )
+      : EMPTY_ROW_DATA;
+  }, [filteredRows, rowId, startTime, windowSize, plotWidth]);
+
+  const handleCreate = useCallback(
+    (u) => {
+      clickCleanupRef.current?.();
+      const handler = (event) => onPlotOverlayClick(u, event);
+      u.over.addEventListener('click', handler);
+      clickCleanupRef.current = () => {
+        u.over?.removeEventListener?.('click', handler);
+      };
+    },
+    [onPlotOverlayClick]
+  );
+
+  const handleDelete = useCallback(() => {
+    clickCleanupRef.current?.();
+    clickCleanupRef.current = null;
+  }, []);
+
+  return (
+    <UplotReact
+      options={options}
+      data={data}
+      onCreate={handleCreate}
+      onDelete={handleDelete}
+    />
+  );
+});
+
+// Memoized virtualized channel row: label, zero-line, and overdrawn uPlot lane positioned at
+// its absolute offset inside the full-height virtual scroll track.
+const UnstackedChannelRow = memo(function UnstackedChannelRow({
+  rowId,
+  rowName,
+  rowColor,
+  top,
+  plotWidth,
+  plotHeight,
+  windowSize,
+  startTime,
+  yScale,
+  isDarkMode,
+  syncKey,
+  filteredRows,
+  crosshairPos,
+  onPlotOverlayClick,
+  onLabelClick,
+}) {
+  return (
+    <div
+      style={{
+        position: 'absolute',
+        top,
+        left: 0,
+        right: 0,
+        height: plotHeight,
+        overflow: 'visible',
+        borderBottom: `1px solid ${isDarkMode ? ROW_DIVIDER_COLOR_DARK : ROW_DIVIDER_COLOR_LIGHT}`,
+      }}
+    >
+      {/* Channel/Montage Row name label */}
+      <span
+        className={`absolute left-0 top-1/2 -translate-y-1/2 text-xs text-center select-none z-10 px-0.5 truncate ${crosshairPos ? 'cursor-pointer' : 'cursor-not-allowed'}`}
+        style={{ width: Y_AXIS_WIDTH }}
+        title={
+          crosshairPos
+            ? `${rowName} — click to move the 3D cursor to this electrode's position`
+            : `${rowName} — click to move the 3D cursor to this electrode's position (unavailable: load an electrode positions file first)`
+        }
+        onClick={() => crosshairPos && onLabelClick(crosshairPos)}
+      >
+        {rowName}
+      </span>
+      {/* Zero-line at y=0, aligned with the plot area (not drawn by uPlot to avoid grid issues) */}
+      <div
+        className="absolute pointer-events-none"
+        style={{
+          top: '50%',
+          left: Y_AXIS_WIDTH,
+          right: PLOT_RIGHT_PAD,
+          height: 1,
+          backgroundColor: isDarkMode ? ZERO_LINE_COLOR_DARK : ZERO_LINE_COLOR_LIGHT,
+        }}
+      />
+      {/* Canvas wrapper — absolutely positioned to center the taller canvas in the lane */}
+      <div
+        style={{
+          position: 'absolute',
+          top: -((plotHeight * (OVERDRAW - 1)) / 2),
+          left: 0,
+        }}
+      >
+        <MemoChannelPlot
+          rowId={rowId}
+          rowColor={rowColor}
+          plotWidth={plotWidth}
+          plotHeight={plotHeight}
+          windowSize={windowSize}
+          startTime={startTime}
+          yScale={yScale}
+          isDarkMode={isDarkMode}
+          syncKey={syncKey}
+          filteredRows={filteredRows}
+          onPlotOverlayClick={onPlotOverlayClick}
+        />
+      </div>
+    </div>
+  );
+});
+
+// Memoized fixed x-axis strip below the channel scroll container. Avoids tearing down and
+// recreating its synced uPlot instance on yScale, ESI, snapshot, or electrode-match updates.
+const MemoXAxisStrip = memo(function MemoXAxisStrip({
+  plotWidth,
+  height,
+  axisColor,
+  syncKey,
+  startTime,
+  windowSize,
+  timestamps,
+}) {
+  const cursor = useMemo(
+    () => ({ sync: { key: syncKey }, drag: NO_DRAG_CURSOR }),
+    [syncKey]
+  );
+
+  const scales = useMemo(
+    () => ({ x: { time: false, range: [startTime, startTime + windowSize] } }),
+    [startTime, windowSize]
+  );
+
+  const axes = useMemo(
+    () => [
+      {
+        stroke: axisColor,
+        size: 40,
+        space: X_AXIS_GRID_SPACE,
+        grid: { show: false },
+      },
+      { show: false },
+    ],
+    [axisColor]
+  );
+
+  const options = useMemo(
+    () => ({
+      width: plotWidth,
+      height,
+      cursor,
+      scales,
+      axes,
+      series: X_AXIS_SERIES,
+      legend: HIDDEN_LEGEND,
+      padding: CHANNEL_PADDING,
+    }),
+    [plotWidth, height, cursor, scales, axes]
+  );
+
+  const data = useMemo(() => [timestamps ?? EMPTY_TIMESTAMPS], [timestamps]);
+
+  return <UplotReact options={options} data={data} onCreate={NOOP} onDelete={NOOP} />;
+});
 
 // Builds uPlot options for a channel plot — either a single unstacked lane (one series) or
 // the stacked overlay (one series per channel, sharing one uPlot instance). Called once per
@@ -543,12 +810,18 @@ export const EegViewer = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- updateVisibleChannelCount isn't memoized
   }, [visibleChannelCount, displayRows.length]);
 
+  // Track the scroll container's scrollTop for virtualizing unstacked channel rows.
+  // Only commits a state update when scrolling crosses a row-window boundary so pixel-level
+  // scrolling within the same row triggers zero React re-renders.
+  const [scrollTop, setScrollTop] = useState(0);
+
   // Opens the channel list scrolled to where a scene has it
   useSceneChannelScroll({
     containerRef,
     firstVisibleChannel: recordingView?.firstVisibleChannel ?? null,
     rowHeight: eegIsStacked ? 0 : plotHeight,
     rowCount: displayRows.length,
+    onScrollApplied: setScrollTop,
   });
 
   // What a scene saves of this panel (see videpeScene.js for the names). Read when the user saves,
@@ -759,21 +1032,24 @@ export const EegViewer = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- updateYScale isn't memoized
   }, [filteredRows]);
 
-  // Stage 2: downsample the already-filtered signal for the current viewport — reruns on
-  // pan/zoom/resize, but never re-filters.
-  const displayedData = useMemo(() => {
-    // Guards: If we don't have valid dimensions or data yet, return empty arrays for each row to avoid rendering broken plots
-    if (plotWidth === 0 || !filteredRows || filteredRows.timestamps.length === 0)
-      return displayRows.map(() => [[], []]);
+  // Stage 2 (stacked mode only): downsample all filtered rows for the overlaid butterfly plot.
+  // Unstacked mode downsamples only the virtualized visible rows inside MemoChannelPlot.
+  const stackedDisplayData = useMemo(() => {
+    if (!eegIsStacked || plotWidth === 0 || !filteredRows || filteredRows.timestamps.length === 0) {
+      return [];
+    }
     const endTime = startTime + windowSize;
-    // looked up by row id: a row added since the last finished run stays empty until its data is ready
-    return displayRows.map((row) => {
+    const perRow = displayRows.map((row) => {
       const samples = filteredRows.samplesByRowId.get(row.id);
       return samples
         ? minMaxDownsample(filteredRows.timestamps, samples, startTime, endTime, plotWidth)
-        : [[], []];
+        : EMPTY_ROW_DATA;
     });
-  }, [filteredRows, displayRows, startTime, windowSize, plotWidth]);
+    if (perRow.length === 0 || perRow[0][0].length === 0) {
+      return [];
+    }
+    return [perRow[0][0], ...perRow.map(([, ys]) => ys)];
+  }, [eegIsStacked, filteredRows, displayRows, startTime, windowSize, plotWidth]);
 
   // Show the loading spinner while the drawn traces don't match the current view yet
   const isTracesPending =
@@ -1003,24 +1279,35 @@ export const EegViewer = ({
       : null;
 
   // Stacking only makes sense with more than one channel — if bad-channel/montage edits drop
-  // displayedData to ≤1 row while stacked, fall back to unstacked instead of leaving the view
+  // displayRows to ≤1 row while stacked, fall back to unstacked instead of leaving the view
   // showing a "Stacked" single trace behind a now-disabled toggle
   useEffect(() => {
-    if (eegIsStacked && displayedData.length <= 1) {
+    if (eegIsStacked && displayRows.length <= 1) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setEegIsStacked(false);
     }
-  }, [eegIsStacked, displayedData.length]);
+  }, [eegIsStacked, displayRows.length]);
 
   // eegLabelClickId is the count how many times a eeg channel label has been clicked
   // this is used as unique ID to ensure clicking the same channelPos again still triggers
   // moving the cursor despite the state not having changed (=> still the same pos)
   const clickEegLabelIdRef = useRef(0);
+  const onChannelPositionClickRef = useRef(onChannelPositionClick);
+  useEffect(() => {
+    onChannelPositionClickRef.current = onChannelPositionClick;
+  }, [onChannelPositionClick]);
+
+  const handleChannelLabelClick = useCallback((pos) => {
+    onChannelPositionClickRef.current?.({
+      pos,
+      clickId: ++clickEegLabelIdRef.current,
+    });
+  }, []);
 
   // Converts a click on a uPlot overlay into a recording timestamp. Prefers clientX when a
   // real pointer event is present (handles clicks/taps without a prior mousemove where
   // u.cursor.left is still -10), and falls back to u.cursor.left for synthetic clicks.
-  const handleUplotOverlayClick = (u, event) => {
+  const handleUplotOverlayClick = useCallback((u, event) => {
     const rect =
       typeof event?.clientX === 'number' && typeof u.over?.getBoundingClientRect === 'function'
         ? u.over.getBoundingClientRect()
@@ -1033,7 +1320,7 @@ export const EegViewer = ({
       event?.stopPropagation?.();
       setTopoTimepoint(t);
     }
-  };
+  }, []);
 
   // Handles clicks across the entire EEG plot area at the shared container level rather than
   // per-channel u.over nodes. Because unstacked lanes overlap via OVERDRAW, a click whose
@@ -1051,112 +1338,121 @@ export const EegViewer = ({
     }
   };
 
-  // Current default view: one uPlot instance per displayed row, each in its own
-  // horizontal lane with an independent y-baseline (see buildChannelOptions/OVERDRAW
-  // above). Kept as a plain function (not a component) so it closes over the render's
-  // variables directly — a <UnstackedPlots /> component would get a fresh identity every
-  // render and remount its uPlot instances instead of updating them in place.
-  const renderUnstackedPlots = () => (
-    <div className="relative" onClick={handlePlotAreaClick}>
-      {/* Snapshot marker — one continuous vertical line spanning every channel, at the
-          timepoint for the current topography/ESI/3D-render voltages. Rendered once
-          here (rather than per-row) so there's no seam at each row's border, and placed
-          before the rows so it paints behind their canvases like the zero-line does. */}
-      {snapshotMarkerLeft !== null && (
-        <div
-          data-testid="snapshot-marker"
-          className="absolute pointer-events-none top-0 bottom-0 w-0.25"
-          style={{
-            left: snapshotMarkerLeft,
-            backgroundColor: 'var(--c-secondary)',
-          }}
-        />
-      )}
-      {displayRows.map((row, rowIndex) => {
-        // Resolved once per row so the label's cursor/tooltip/click handler all agree on
-        // whether this channel actually has a position to jump the 3D cursor to.
-        const crosshairPos = getRowCrosshairPosition(row, matched);
-        return (
-          // Channel divider below each row
-          <div
-            key={row.id}
-            style={{
-              height: plotHeight,
-              overflow: 'visible',
-              borderBottom: `1px solid ${isDarkMode ? ROW_DIVIDER_COLOR_DARK : ROW_DIVIDER_COLOR_LIGHT}`,
-            }}
-            className="relative"
-          >
-            {/* Channel/Montage Row name label */}
-            <span
-              className={`absolute left-0 top-1/2 -translate-y-1/2 text-xs text-center select-none z-10 px-0.5 truncate ${crosshairPos ? 'cursor-pointer' : 'cursor-not-allowed'}`}
-              style={{ width: Y_AXIS_WIDTH }}
-              title={
-                crosshairPos
-                  ? `${row.name} — click to move the 3D cursor to this electrode's position`
-                  : `${row.name} — click to move the 3D cursor to this electrode's position (unavailable: load an electrode positions file first)`
-              }
-              onClick={() =>
-                crosshairPos &&
-                onChannelPositionClick({
-                  pos: crosshairPos,
-                  clickId: ++clickEegLabelIdRef.current,
-                })
-              }
-            >
-              {row.name}
-            </span>
-            {/* Zero-line at y=0, aligned with the plot area (not drawn by uPlot to avoid grid issues) */}
-            <div
-              className="absolute pointer-events-none"
-              style={{
-                top: '50%',
-                left: Y_AXIS_WIDTH,
-                right: PLOT_RIGHT_PAD,
-                height: 1,
-                backgroundColor: isDarkMode ? ZERO_LINE_COLOR_DARK : ZERO_LINE_COLOR_LIGHT,
-              }}
-            />
-            {/* Canvas wrapper — absolutely positioned to center the taller canvas in the lane */}
-            <div
-              style={{
-                position: 'absolute',
-                top: -((plotHeight * (OVERDRAW - 1)) / 2),
-                left: 0,
-              }}
-            >
-              <UplotReact
-                options={buildChannelOptions({
-                  isDarkMode,
-                  syncKey,
-                  width: plotWidth,
-                  height: plotHeight * OVERDRAW,
-                  windowSize,
-                  startTime,
-                  yScale,
-                  color: row.color,
-                  stacked: false,
-                })}
-                data={displayedData[rowIndex]}
-                onCreate={(u) => {
-                  u.over.addEventListener('click', (event) => handleUplotOverlayClick(u, event));
-                }}
-                onDelete={() => {}}
-              />
-            </div>
-          </div>
-        );
-      })}
-    </div>
+  // Pre-compute each display row's 3D crosshair target once per displayRows/matched change so
+  // virtualized UnstackedChannelRow props keep stable references across unrelated renders.
+  const crosshairPosByRowId = useMemo(() => {
+    const byId = Object.create(null);
+    for (const row of displayRows) {
+      byId[row.id] = getRowCrosshairPosition(row, matched);
+    }
+    return byId;
+  }, [displayRows, matched]);
+
+  // Inclusive range of unstacked rows currently mounted in the DOM (visible rows + overscan).
+  const virtualWindow = useMemo(
+    () =>
+      computeVirtualRowWindow({
+        scrollTop,
+        viewportHeight: channelAreaHeight,
+        rowHeight: plotHeight,
+        rowCount: displayRows.length,
+      }),
+    [scrollTop, channelAreaHeight, plotHeight, displayRows.length]
   );
 
-  const stackedDisplayData = useMemo(() => {
-    if (displayedData.length === 0 || displayedData[0][0].length === 0) {
-      return [];
-    } else {
-      return [displayedData[0][0], ...displayedData.map(([, ys]) => ys)];
+  const handleChannelScroll = useCallback(() => {
+    const el = containerRef.current;
+    if (!el || eegIsStacked || plotHeight <= 0) return;
+    const nextScrollTop = el.scrollTop;
+    setScrollTop((prevScrollTop) => {
+      const prevWin = computeVirtualRowWindow({
+        scrollTop: prevScrollTop,
+        viewportHeight: channelAreaHeight,
+        rowHeight: plotHeight,
+        rowCount: displayRows.length,
+      });
+      const nextWin = computeVirtualRowWindow({
+        scrollTop: nextScrollTop,
+        viewportHeight: channelAreaHeight,
+        rowHeight: plotHeight,
+        rowCount: displayRows.length,
+      });
+      return prevWin.startIndex === nextWin.startIndex && prevWin.endIndex === nextWin.endIndex
+        ? prevScrollTop
+        : nextScrollTop;
+    });
+  }, [containerRef, eegIsStacked, channelAreaHeight, plotHeight, displayRows.length]);
+
+  const stackedClickCleanupRef = useRef(null);
+  const handleStackedCreate = useCallback(
+    (u) => {
+      stackedClickCleanupRef.current?.();
+      const handler = (event) => handleUplotOverlayClick(u, event);
+      u.over.addEventListener('click', handler);
+      stackedClickCleanupRef.current = () => {
+        u.over?.removeEventListener?.('click', handler);
+      };
+    },
+    [handleUplotOverlayClick]
+  );
+  const handleStackedDelete = useCallback(() => {
+    stackedClickCleanupRef.current?.();
+    stackedClickCleanupRef.current = null;
+  }, []);
+
+  // Current default view: virtualized unstacked channel rows, mounting only the visible lanes
+  // plus a small overscan buffer while preserving full scroll height and OVERDRAW peak bleed.
+  const renderUnstackedPlots = () => {
+    const visibleRows = [];
+    for (let rowIndex = virtualWindow.startIndex; rowIndex <= virtualWindow.endIndex; rowIndex++) {
+      const row = displayRows[rowIndex];
+      if (!row) continue;
+      visibleRows.push(
+        <UnstackedChannelRow
+          key={row.id}
+          rowId={row.id}
+          rowName={row.name}
+          rowColor={row.color}
+          top={rowIndex * plotHeight}
+          plotWidth={plotWidth}
+          plotHeight={plotHeight}
+          windowSize={windowSize}
+          startTime={startTime}
+          yScale={yScale}
+          isDarkMode={isDarkMode}
+          syncKey={syncKey}
+          filteredRows={filteredRows}
+          crosshairPos={crosshairPosByRowId[row.id] ?? null}
+          onPlotOverlayClick={handleUplotOverlayClick}
+          onLabelClick={handleChannelLabelClick}
+        />
+      );
     }
-  }, [displayedData]);
+
+    return (
+      <div
+        className="relative"
+        style={{ height: virtualWindow.totalHeight }}
+        onClick={handlePlotAreaClick}
+      >
+        {/* Snapshot marker — one continuous vertical line spanning every channel, at the
+            timepoint for the current topography/ESI/3D-render voltages. Rendered once
+            here (rather than per-row) so there's no seam at each row's border, and placed
+            before the rows so it paints behind their canvases like the zero-line does. */}
+        {snapshotMarkerLeft !== null && (
+          <div
+            data-testid="snapshot-marker"
+            className="absolute pointer-events-none top-0 bottom-0 w-0.25"
+            style={{
+              left: snapshotMarkerLeft,
+              backgroundColor: 'var(--c-secondary)',
+            }}
+          />
+        )}
+        {visibleRows}
+      </div>
+    );
+  };
 
   // Memoized — uplot-react recreates the whole uPlot instance if any nested option object
   // changes reference, which would wipe cursor focus state on every hover-triggered render
@@ -1236,10 +1532,8 @@ export const EegViewer = ({
           <UplotReact
             options={stackedPlotOptions}
             data={stackedDisplayData}
-            onCreate={(u) => {
-              u.over.addEventListener('click', (event) => handleUplotOverlayClick(u, event));
-            }}
-            onDelete={() => {}}
+            onCreate={handleStackedCreate}
+            onDelete={handleStackedDelete}
           />
         </div>
       </div>
@@ -1448,13 +1742,13 @@ export const EegViewer = ({
                       type="button"
                       className="button size-icon"
                       title={
-                        displayedData.length > 1
+                        displayRows.length > 1
                           ? `${eegIsStacked ? 'Unstack' : 'Stack'} EEG Plots`
                           : 'Stacking EEG plots requires more than 1 active channel'
                       }
                       aria-label={`${eegIsStacked ? 'Unstack' : 'Stack'} EEG Plots`}
                       aria-pressed={eegIsStacked}
-                      disabled={displayedData.length <= 1}
+                      disabled={displayRows.length <= 1}
                       onClick={() => setEegIsStacked(!eegIsStacked)}
                     >
                       {eegIsStacked ? (
@@ -1570,6 +1864,7 @@ export const EegViewer = ({
               <div
                 ref={containerRef}
                 className="absolute top-2 left-0 bottom-0 right-0 overflow-y-auto themed-scrollbar"
+                onScroll={handleChannelScroll}
                 title={
                   visibleMatched.length > 0 && topoEnabled && !topoVisible
                     ? 'Click any channel to view the EEG topography for that time point'
@@ -1587,29 +1882,14 @@ export const EegViewer = ({
             {/* Fixed x-axis strip — always visible, never scrolls with the channels */}
             {plotWidth > 0 && (
               <div className="shrink-0" style={{ height: X_AXIS_HEIGHT }}>
-                <UplotReact
-                  options={{
-                    width: plotWidth,
-                    height: X_AXIS_HEIGHT,
-                    cursor: { sync: { key: syncKey }, drag: NO_DRAG_CURSOR },
-                    scales: { x: { time: false, range: [startTime, startTime + windowSize] } },
-                    axes: [
-                      // space matches the channel plots' hidden grid axis so tick labels line up with the gridlines above
-                      {
-                        stroke: axisColor,
-                        size: 40,
-                        space: X_AXIS_GRID_SPACE,
-                        grid: { show: false },
-                      },
-                      { show: false },
-                    ],
-                    series: [{}],
-                    legend: { show: false },
-                    padding: [0, PLOT_RIGHT_PAD, 0, Y_AXIS_WIDTH],
-                  }}
-                  data={[timestamps ?? []]}
-                  onCreate={() => {}}
-                  onDelete={() => {}}
+                <MemoXAxisStrip
+                  plotWidth={plotWidth}
+                  height={X_AXIS_HEIGHT}
+                  axisColor={axisColor}
+                  syncKey={syncKey}
+                  startTime={startTime}
+                  windowSize={windowSize}
+                  timestamps={timestamps}
                 />
               </div>
             )}

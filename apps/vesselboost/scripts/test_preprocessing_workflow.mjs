@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 import { serveSite } from '../../../test-utils/serve-site.mjs';
 
-const site = await serveSite(new URL('../dist/', import.meta.url).pathname);
+const site = await serveSite(fileURLToPath(new URL('../dist/', import.meta.url)));
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage();

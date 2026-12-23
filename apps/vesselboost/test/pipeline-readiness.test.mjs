@@ -1,0 +1,366 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import { gzipSync } from 'node:zlib';
+import { createNiftiFromVolume, isGzipped } from '@neurodesk/webapp-components/file-io';
+import { VIEWER_CONFIG } from '../web/js/app/config.js';
+import { VesselBoostPipeline } from '../web/js/controllers/VesselBoostPipeline.js';
+import {
+  createAdaptiveOrt,
+  isSoftwareWebGpuAdapter,
+  probeHardwareWebGpu,
+  selectExecutionProviders,
+} from '../web/js/modules/execution-provider.js';
+import {
+  getEnabledSteps,
+  getOptionalStepsBefore,
+  prepareInputVolume,
+} from '../web/js/modules/pipeline-steps.js';
+
+function makeFakeWorkerHarness() {
+  const sent = [];
+  let workerInstance = null;
+  const createWorker = () => {
+    workerInstance = {
+      onmessage: null,
+      onerror: null,
+      terminated: false,
+      postMessage(message) {
+        sent.push(message);
+      },
+      terminate() {
+        this.terminated = true;
+      },
+    };
+    return workerInstance;
+  };
+  const emit = (message) => {
+    workerInstance?.onmessage?.({ data: message });
+  };
+  return { sent, createWorker, emit };
+}
+
+function makeTinyNifti() {
+  const img = new Float32Array(8).fill(42);
+  return createNiftiFromVolume({
+    img,
+    hdr: {
+      dims: [3, 2, 2, 2, 1, 1, 1, 1],
+      pixDims: [1, 1, 1, 1, 1, 1, 1, 1],
+      affine: [
+        [1, 0, 0, 0],
+        [0, 1, 0, 0],
+        [0, 0, 1, 0],
+        [0, 0, 0, 1],
+      ],
+    },
+  });
+}
+
+test('step enablement unlocks Step 3 immediately after load only when WASM preprocessing is ready', () => {
+  const beforeLoad = getEnabledSteps({
+    hasInput: true,
+    wasmAvailable: true,
+    loadStatus: 'running',
+    inferenceStatus: 'pending',
+    isRunning: true,
+  });
+  assert.deepEqual([...beforeLoad.sections], []);
+  assert.deepEqual([...beforeLoad.buttons], []);
+
+  const missingWasm = getEnabledSteps({
+    hasInput: true,
+    wasmAvailable: false,
+    loadStatus: 'complete',
+    inferenceStatus: 'pending',
+    isRunning: false,
+  });
+  assert.deepEqual([...missingWasm.sections], []);
+  assert.deepEqual([...missingWasm.buttons], []);
+
+  const ready = getEnabledSteps({
+    hasInput: true,
+    wasmAvailable: true,
+    loadStatus: 'complete',
+    inferenceStatus: 'pending',
+    isRunning: false,
+  });
+  assert.deepEqual([...ready.sections], ['downsample', 'n4', 'denoise', 'inference']);
+  assert.deepEqual([...ready.buttons], ['downsample', 'n4', 'denoise', 'inference']);
+  assert.equal(ready.sections.has('bet'), false);
+
+  const running = getEnabledSteps({
+    hasInput: true,
+    wasmAvailable: true,
+    loadStatus: 'complete',
+    inferenceStatus: 'pending',
+    isRunning: true,
+  });
+  assert.deepEqual([...running.sections], ['downsample', 'n4', 'denoise', 'inference']);
+  assert.deepEqual([...running.buttons], []);
+
+  const postInference = getEnabledSteps({
+    hasInput: true,
+    wasmAvailable: true,
+    loadStatus: 'complete',
+    inferenceStatus: 'complete',
+    isRunning: false,
+  });
+  assert.equal(postInference.sections.has('bet'), true);
+  assert.equal(postInference.buttons.has('bet'), true);
+
+  assert.deepEqual(getOptionalStepsBefore('inference'), ['downsample', 'n4', 'denoise']);
+  assert.deepEqual(getOptionalStepsBefore('denoise'), ['downsample', 'n4']);
+  assert.deepEqual(getOptionalStepsBefore('n4'), ['downsample']);
+  assert.deepEqual(getOptionalStepsBefore('downsample'), []);
+  assert.deepEqual(getOptionalStepsBefore('bet'), []);
+});
+
+test('pipeline waits for worker load completion, avoids redundant downsample re-parses, and tracks execution provider', async () => {
+  const { sent, createWorker, emit } = makeFakeWorkerHarness();
+  const pipeline = new VesselBoostPipeline({
+    createWorker,
+    updateOutput: () => {},
+    initTimeoutMs: 2000,
+  });
+
+  const initPromise = pipeline.initialize();
+  assert.equal(sent.at(-1).type, 'init');
+  emit({ type: 'initialized', wasmPreprocessingAvailable: true, webgpuAvailable: true });
+  await initPromise;
+  assert.equal(pipeline.wasmAvailable, true);
+  assert.equal(pipeline.webgpuAvailable, true);
+
+  const nifti = makeTinyNifti();
+  let loadResolved = false;
+  const loadDone = pipeline.waitForStep('load').then((step) => {
+    loadResolved = true;
+    return step;
+  });
+  await pipeline.loadVolume(nifti);
+  await Promise.resolve();
+  assert.equal(loadResolved, false, 'load waiter must not resolve before worker step-complete');
+  emit({ type: 'step-complete', step: 'load' });
+  assert.equal(await loadDone, 'load');
+  assert.equal(loadResolved, true);
+
+  // Skipping downsample when downsample has never run must not re-send inputData.
+  await pipeline.skipDownsample();
+  assert.equal(sent.at(-1).type, 'skip-downsample');
+  assert.equal(sent.at(-1).data.inputData, undefined);
+  emit({ type: 'step-complete', step: 'downsample' });
+
+  // First downsample runs directly on worker state; second downsample sends uncompressed inputData.
+  await pipeline.downsample(2);
+  assert.equal(sent.at(-1).type, 'downsample');
+  assert.equal(sent.at(-1).data.inputData, undefined);
+  emit({ type: 'step-complete', step: 'downsample' });
+
+  await pipeline.downsample(4);
+  assert.equal(sent.at(-1).type, 'downsample-from-input');
+  assert.ok(sent.at(-1).data.inputData instanceof ArrayBuffer);
+  emit({ type: 'step-complete', step: 'downsample' });
+
+  // Skipping after downsample ran sends inputData to restore original resolution.
+  await pipeline.skipDownsample();
+  assert.equal(sent.at(-1).type, 'skip-downsample');
+  assert.ok(sent.at(-1).data.inputData instanceof ArrayBuffer);
+  emit({ type: 'step-complete', step: 'downsample' });
+
+  emit({ type: 'execution-provider', provider: 'webgpu' });
+  assert.equal(pipeline.executionProvider, 'webgpu');
+
+  const failingLoad = pipeline.waitForStep('load');
+  await pipeline.loadVolume(makeTinyNifti());
+  emit({ type: 'error', message: 'Corrupt NIfTI header' });
+  await assert.rejects(failingLoad, (error) => {
+    assert.match(error.message, /Corrupt NIfTI header/);
+    assert.equal(error.reportedByWorker, true);
+    return true;
+  });
+});
+
+test('prepareInputVolume decompresses .nii.gz once and passes uncompressed bytes to viewer and worker', async () => {
+  const rawNifti = makeTinyNifti();
+  const gzBytes = gzipSync(Buffer.from(rawNifti));
+  const gzFile = new File([gzBytes], 'lausanne_tof.nii.gz', { type: 'application/gzip' });
+
+  let decodeCalls = 0;
+  const prepared = await prepareInputVolume(gzFile, {
+    decode: async (buffer) => {
+      decodeCalls += 1;
+      assert.equal(isGzipped(buffer), true);
+      return rawNifti.slice(0);
+    },
+  });
+
+  assert.equal(decodeCalls, 1);
+  assert.equal(prepared.compressed, true);
+  assert.equal(isGzipped(prepared.inputData), false);
+  assert.equal(prepared.viewerFile.name, 'lausanne_tof.nii');
+  const viewerBytes = new Uint8Array(await prepared.viewerFile.arrayBuffer());
+  assert.deepEqual(viewerBytes, new Uint8Array(prepared.inputData));
+
+  const plainFile = new File([rawNifti], 'lausanne_tof.nii', { type: 'application/octet-stream' });
+  const plainPrepared = await prepareInputVolume(plainFile, {
+    decode: async () => {
+      decodeCalls += 1;
+      throw new Error('should not decode uncompressed NIfTI');
+    },
+  });
+  assert.equal(decodeCalls, 1);
+  assert.equal(plainPrepared.compressed, false);
+  assert.equal(plainPrepared.viewerFile, plainFile);
+});
+
+test('WebGPU probe rejects missing, null, throwing, and software adapters while accepting hardware adapters', async () => {
+  assert.equal((await probeHardwareWebGpu(undefined)).available, false);
+  assert.equal((await probeHardwareWebGpu({ requestAdapter: async () => null })).available, false);
+  assert.equal((await probeHardwareWebGpu({
+    requestAdapter: async () => { throw new Error('adapter blocked'); },
+  })).available, false);
+
+  const swiftShader = { info: { vendor: 'Google Inc.', description: 'SwiftShader Device' } };
+  assert.equal(isSoftwareWebGpuAdapter(swiftShader), true);
+  assert.equal((await probeHardwareWebGpu({ requestAdapter: async () => swiftShader })).available, false);
+
+  const fallbackFlag = { isFallbackAdapter: true, info: { vendor: 'generic' } };
+  assert.equal((await probeHardwareWebGpu({ requestAdapter: async () => fallbackFlag })).available, false);
+
+  let requestedOptions = null;
+  const hardwareAdapter = { info: { vendor: 'apple', architecture: 'metal-3', isFallbackAdapter: false } };
+  const ok = await probeHardwareWebGpu({
+    requestAdapter: async (options) => {
+      requestedOptions = options;
+      return hardwareAdapter;
+    },
+  });
+  assert.equal(ok.available, true);
+  assert.deepEqual(requestedOptions, { powerPreference: 'high-performance' });
+
+  assert.deepEqual(selectExecutionProviders(['webgpu', 'wasm'], true), ['webgpu', 'wasm']);
+  assert.deepEqual(selectExecutionProviders(['webgpu', 'wasm'], false), ['wasm']);
+});
+
+test('createAdaptiveOrt prefers WebGPU when available and falls back to WASM on create or run failure', async () => {
+  const bytes = new Uint8Array([1, 2, 3]);
+
+  // 1. Hardware WebGPU succeeds.
+  {
+    const createCalls = [];
+    const providers = [];
+    const fakeOrt = {
+      Tensor: class {},
+      InferenceSession: {
+        async create(_bytes, options) {
+          createCalls.push(options.executionProviders);
+          return {
+            inputNames: ['x'],
+            outputNames: ['y'],
+            async run() { return { y: { data: new Float32Array([1]) } }; },
+            async release() {},
+          };
+        },
+      },
+    };
+    const adaptive = createAdaptiveOrt(fakeOrt, {
+      webgpuAvailable: true,
+      onProviderSelected: (provider) => providers.push(provider),
+    });
+    const session = await adaptive.InferenceSession.create(bytes, { executionProviders: ['webgpu', 'wasm'] });
+    assert.deepEqual(createCalls, [['webgpu', 'wasm']]);
+    assert.deepEqual(providers, ['webgpu']);
+    await session.release();
+  }
+
+  // 2. WebGPU fails during session.create -> retries cleanly with WASM.
+  {
+    const createCalls = [];
+    const fallbacks = [];
+    const providers = [];
+    const fakeOrt = {
+      Tensor: class {},
+      InferenceSession: {
+        async create(_bytes, options) {
+          createCalls.push(options.executionProviders);
+          if (options.executionProviders.includes('webgpu')) {
+            throw new Error('ConvTranspose3D unsupported on WebGPU');
+          }
+          return {
+            inputNames: ['x'],
+            outputNames: ['y'],
+            async run() { return { y: { data: new Float32Array([2]) } }; },
+            async release() {},
+          };
+        },
+      },
+    };
+    const adaptive = createAdaptiveOrt(fakeOrt, {
+      webgpuAvailable: true,
+      onProviderSelected: (provider) => providers.push(provider),
+      onFallback: (_error, phase) => fallbacks.push(phase),
+    });
+    const session = await adaptive.InferenceSession.create(bytes, { executionProviders: ['webgpu', 'wasm'] });
+    assert.deepEqual(createCalls, [['webgpu', 'wasm'], ['wasm']]);
+    assert.deepEqual(fallbacks, ['create']);
+    assert.deepEqual(providers, ['wasm']);
+    const out = await session.run({ x: {} });
+    assert.equal(out.y.data[0], 2);
+    await session.release();
+  }
+
+  // 3. WebGPU fails during session.run -> releases WebGPU session, recreates on WASM, returns output.
+  {
+    const createCalls = [];
+    const fallbacks = [];
+    const providers = [];
+    let webgpuReleased = false;
+    const fakeOrt = {
+      Tensor: class {},
+      InferenceSession: {
+        async create(_bytes, options) {
+          createCalls.push(options.executionProviders);
+          const isGpu = options.executionProviders.includes('webgpu');
+          return {
+            inputNames: ['x'],
+            outputNames: ['y'],
+            async run() {
+              if (isGpu) throw new Error('GPU shader compilation failed');
+              return { y: { data: new Float32Array([7]) } };
+            },
+            async release() {
+              if (isGpu) webgpuReleased = true;
+            },
+          };
+        },
+      },
+    };
+    const adaptive = createAdaptiveOrt(fakeOrt, {
+      webgpuAvailable: true,
+      onProviderSelected: (provider) => providers.push(provider),
+      onFallback: (_error, phase) => fallbacks.push(phase),
+    });
+    const session = await adaptive.InferenceSession.create(bytes, { executionProviders: ['webgpu', 'wasm'] });
+    const out = await session.run({ x: {} });
+    assert.equal(out.y.data[0], 7);
+    assert.equal(webgpuReleased, true);
+    assert.deepEqual(createCalls, [['webgpu', 'wasm'], ['wasm']]);
+    assert.deepEqual(fallbacks, ['run']);
+    assert.deepEqual(providers, ['webgpu', 'wasm']);
+    await session.release();
+  }
+});
+
+test('index.html has balanced main/section tags and VIEWER_CONFIG avoids deprecated textHeight', async () => {
+  const html = await readFile(new URL('../web/index.html', import.meta.url), 'utf8');
+  const openMains = (html.match(/<main\b/g) || []).length;
+  const closeMains = (html.match(/<\/main>/g) || []).length;
+  const openSections = (html.match(/<section\b/g) || []).length;
+  const closeSections = (html.match(/<\/section>/g) || []).length;
+  assert.equal(openMains, closeMains);
+  assert.equal(openSections, closeSections);
+  assert.doesNotMatch(html, /<body>\s*<\/main>\s*<\/section>/);
+  assert.equal('textHeight' in VIEWER_CONFIG, false);
+  assert.ok(VIEWER_CONFIG.fontMinPx > 0);
+  assert.ok(VIEWER_CONFIG.fontSizeScaling > 0);
+});

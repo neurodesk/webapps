@@ -1,12 +1,22 @@
 import '@neurodesk/webapp-components/styles/imaging-workspace.css'
 import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-imaging-workspace'
 import { bindFileDrop, createConsole, createExampleSelector, createInfoDialog, createViewerToolbar } from '@neurodesk/webapp-components/ui'
+import { downloadBlob } from '@neurodesk/webapp-components/file-io/download'
 import { readImageFiles, runDcm2niix } from '@neurodesk/runtime-support/dcm2niix-client'
 import { registerAppAutomation, runAbortable } from '@neurodesk/webapp-components/automation'
 import { Niivue, SLICE_TYPE, SHOW_RENDER, MULTIPLANAR_TYPE } from '@niivue/niivue'
 import { Niimath } from "@niivue/niimath"
 
 import examples from './examples.json'
+import {
+  applyOverlayAppearance,
+  classifyCommand,
+  clearProcessedViewerState,
+  createProcessedOutput,
+  ensureSourceVolumeForProcessing,
+  saveProcessedOutput,
+  syncInitialCommand,
+} from './processing.js'
 
 const $ = (id) => document.getElementById(id)
 
@@ -72,6 +82,7 @@ function cancelNiimath() {
 // store a reference to an unedited image for
 // use when the user wants to change the command from the dropdown
 let uneditedImage;
+let processedOutput = null;
 let imageBusy = false;
 let imageProcessingReady = false;
 
@@ -121,7 +132,7 @@ function updateImageControls() {
   exampleControl.setDisabled(disabled);
   $("moreCommands").disabled = disabled || !uneditedImage;
   $("processButton").disabled = disabled || !uneditedImage;
-  $("saveButton").disabled = disabled || !uneditedImage;
+  $("saveButton").disabled = disabled || !processedOutput;
   $("resetButton").disabled = disabled || !uneditedImage;
 }
 
@@ -139,48 +150,54 @@ async function runImageTask(task) {
 
 async function processImage(isOverlay, { command = $('command').value, signal, throwOnError = false } = {}) {
   const cmd = command.trim();
+  const spec = classifyCommand(cmd);
   beginWork(`Running niimath ${cmd} …`)
   try {
     signal?.throwIfAborted();
     await runAbortable(signal, ensureNiimath, cancelNiimath);
+    ensureSourceVolumeForProcessing(nv, uneditedImage, processedOutput);
     const imageIndex = 0;
     const niiBuffer = await nv.saveImage({ volumeByIndex: imageIndex })
     const niiFile = new File([niiBuffer], 'image.nii')
     const imageProcessor = niimath.image(niiFile)
-    // check if "mesh" is in the command, and set isMesh
-    const isMesh = cmd.split(/\s+/).includes('-mesh')
-    // check if "bitmap" is in the command, and set isBitmap
-    const isBitmap = cmd.split(/\s+/).includes('-bitmap')
-    // create array of commands by separating on spaces
-    const commands = cmd.split(/\s+/).filter(Boolean)
-    imageProcessor.commands = [...commands]
-    const outName = isMesh ? 'mesh.mz3' : isBitmap ? 'bitmap.png' : 'image.nii.gz'
-    log.log(`niimath ${commands.join(' ')} → ${outName}`, 'info')
-    const processedBlob = await runAbortable(signal, () => imageProcessor.run(outName), cancelNiimath)
-    log.log(`niimath produced ${outName} (${processedBlob.size} bytes)`, 'info')
+    imageProcessor.commands = [...spec.commands]
+    log.log(`niimath ${spec.commands.join(' ')} → ${spec.outName}`, 'info')
+    const processedBlob = await runAbortable(signal, () => imageProcessor.run(spec.outName), cancelNiimath)
+    log.log(`niimath produced ${spec.outName} (${processedBlob.size} bytes)`, 'info')
 
     const arrayBuffer = await processedBlob.arrayBuffer()
     signal?.throwIfAborted();
-    if (!isOverlay) {
-      nv.removeVolume(nv.volumes[0]);
-    }
 
-    if (isBitmap) {
+    processedOutput = null;
+    clearProcessedViewerState(nv, { keepBaseVolume: isOverlay && !spec.isBitmap });
+
+    if (spec.isBitmap) {
       // For bitmap outputs, use arrayBuffer with a name property ending in .png
-      await nv.loadVolumes([{ url: arrayBuffer, name: outName }])
+      await nv.loadVolumes([{ url: arrayBuffer, name: spec.outName }])
     } else {
       // For meshes and nifti files, use loadFromArrayBuffer
-      await nv.loadFromArrayBuffer(arrayBuffer, outName)
+      await nv.loadFromArrayBuffer(arrayBuffer, spec.outName)
     }
 
-    // set the colormap to the value of the color dropdown
-    if (isOverlay) {
+    processedOutput = createProcessedOutput({
+      blob: processedBlob,
+      kind: spec.kind,
+      saveName: spec.saveName,
+      outName: spec.outName,
+      commands: spec.commands,
+    });
+
+    // Apply overlay appearance to the single active overlay volume or mesh.
+    if (isOverlay && !spec.isBitmap) {
+      setOverlayOpacity();
       setOverlayColor();
     }
     $('outputSection').open = true;
-    endWork(`${outName} ready${isOverlay ? ' as overlay' : ''}`)
-    return { file: new File([processedBlob], outName), type: isMesh ? 'neuro:surface' : isBitmap ? 'file:image' : 'neuro:volume', commands };
+    updateImageControls();
+    endWork(`${spec.saveName} ready${isOverlay && !spec.isBitmap ? ' as overlay' : ''}`)
+    return { file: new File([processedBlob], spec.outName), type: spec.artifactType, commands: spec.commands };
   } catch (error) {
+    updateImageControls();
     endWork(`niimath failed: ${errorMessage(error)}`, true)
     if (throwOnError) throw error;
   }
@@ -195,31 +212,23 @@ function buttonProcessImage() {
 // set overlay opacity
 function setOverlayOpacity() {
   const opacity = parseFloat($('overlayOpacity').value);
-  if (nv.volumes.length > 1) {
-    nv.setOpacity(1, opacity);
-  }
+  applyOverlayAppearance(nv, { opacity });
 }
 
 // set overlay color
 function setOverlayColor() {
   const overlayColor = $('overlayColor');
   // get the text value of the selected option
-  const colormap = overlayColor.options[overlayColor.selectedIndex].text;
-  if (nv.volumes.length > 1) {
-    nv.setColormap(nv.volumes[1].id, colormap)
-  }
-
-  // if meshes are present, set their color too
-  if (nv.meshes.length > 0) {
-    nv.setMeshProperty(nv.meshes[0].id, 'colormap', colormap);
-  }
+  const colormap = overlayColor.options[overlayColor.selectedIndex]?.text;
+  applyOverlayAppearance(nv, { colormap });
 }
 
 // remove every processed result (meshes, overlays, bitmaps) and show the unedited image again
 function restoreOriginal() {
-  for (const mesh of [...nv.meshes]) nv.removeMesh(mesh)
-  for (const volume of [...nv.volumes]) nv.removeVolume(volume)
-  nv.addVolume(uneditedImage)
+  processedOutput = null
+  clearProcessedViewerState(nv, { keepBaseVolume: false })
+  if (uneditedImage) nv.addVolume(uneditedImage)
+  updateImageControls()
 }
 
 // on reset button click
@@ -273,8 +282,9 @@ function populateMoreCommands() {
     option.text = commands[i];
     moreCommands.add(option);
   }
-  // set the default command
+  // set the default command and align the command input with option 0
   moreCommands.selectedIndex = 0;
+  syncInitialCommand($('command'), moreCommands);
 }
 
 // when the user selects a command from the moreCommands dropdown
@@ -289,8 +299,8 @@ function moreCommandsSelected() {
 async function loadFile(file, signal) {
   const bytes = await file.arrayBuffer()
   signal?.throwIfAborted()
-  for (const mesh of [...nv.meshes]) nv.removeMesh(mesh)
-  for (const volume of [...nv.volumes]) nv.removeVolume(volume)
+  processedOutput = null
+  clearProcessedViewerState(nv, { keepBaseVolume: false })
   await nv.loadFromArrayBuffer(bytes, file.name)
   signal?.throwIfAborted()
   uneditedImage = nv.volumes[0]
@@ -300,6 +310,7 @@ async function loadFile(file, signal) {
   $('fileInfo').textContent = file.name
   $('inputDropZone').classList.add('has-files')
   $('outputSection').open = false
+  updateImageControls()
 }
 
 async function loadImage(file, signal, description = file.name) {
@@ -379,9 +390,8 @@ async function main() {
     $('processButton').onclick = buttonProcessImage;
   }
   $('saveButton').onclick = function () {
-    const volumeByIndex = nv.volumes.length < 2 ? 0 : 1
-    nv.saveImage({ filename: "niimath.nii.gz", isSaveDrawing: false, volumeByIndex });
-    status('niimath.nii.gz saved')
+    const savedFilename = saveProcessedOutput(processedOutput, downloadBlob)
+    if (savedFilename) status(`${savedFilename} saved`)
   }
   const niftiInput = $('niftiInput')
   niftiInput.onchange = async function () {

@@ -5,7 +5,9 @@
 // The .wasm is built by `wasm-pack build --target web` and staged into web/vendor/easy-mp2rage/wasm/.
 import init, { t1map_sa2rage, t1map_b1, denoise_uni, version } from '../vendor/easy-mp2rage/wasm/mp2rage_wasm.js';
 
-const ready = init(new URL('../vendor/easy-mp2rage/wasm/mp2rage_wasm_bg.wasm', import.meta.url));
+const ready = init({
+  module_or_path: new URL('../vendor/easy-mp2rage/wasm/mp2rage_wasm_bg.wasm', import.meta.url),
+});
 
 self.onmessage = async (e) => {
   const msg = e.data || {};
