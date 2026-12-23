@@ -17,7 +17,8 @@ import {
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { APP } from "./config.js";
-import { renderMetricsReport, renderMovieView, renderRecoveryView } from "./render.js";
+import { mapCanvasClickToMoviePixel, renderMetricsReport, renderMovieView, renderRecoveryView, renderTablePreview } from "./render.js";
+import { parsePreviewCircleRoi, resolveToolbarViewState } from "./view-state.js";
 import contract from "../automation.json";
 import examples from "../examples.json";
 
@@ -91,6 +92,7 @@ $("maskSlot").append(maskField);
 let currentPrimaryFile = null;
 let currentMaskFile = null;
 let currentMovieState = null; // { width, height, frames, framesData, timeSec, pixelSizeUm, vMin, vMax }
+let currentTablePreview = null; // { timeSec, bleach, reference, background, columns, rowCount, durationSec }
 let currentAnalysis = null;
 let activeView = "recovery";
 let lastMovieRect = null;
@@ -221,21 +223,38 @@ function clearResults() {
   renderActiveView();
 }
 
+function previewCircleRoi() {
+  return parsePreviewCircleRoi({
+    roiMode: $("roiMode")?.value,
+    bleachX: $("bleachX")?.value,
+    bleachY: $("bleachY")?.value,
+    bleachRadiusPx: $("bleachRadiusPx")?.value,
+  });
+}
+
 function syncToolbarControls() {
   const hasMovie = Boolean(currentMovieState?.framesData);
+  const viewState = resolveToolbarViewState({
+    activeView,
+    hasMovie,
+    hasTablePreview: Boolean(currentTablePreview),
+    hasAnalysis: Boolean(currentAnalysis),
+  });
+  activeView = viewState.activeView;
+  toolbar.setActive(activeView);
+  const recoveryBtn = toolbar.querySelector('[data-view="recovery"]');
   const movieBtn = toolbar.querySelector('[data-view="movie"]');
-  if (movieBtn) movieBtn.disabled = !hasMovie;
+  const metricsBtn = toolbar.querySelector('[data-view="metrics"]');
+  if (recoveryBtn) recoveryBtn.disabled = viewState.recoveryDisabled;
+  if (movieBtn) movieBtn.disabled = viewState.movieDisabled;
+  if (metricsBtn) metricsBtn.disabled = viewState.metricsDisabled;
   if (hasMovie) {
     frameSlider.max = String(Math.max(0, currentMovieState.frames - 1));
-    frameControl.hidden = activeView !== "movie";
+    frameControl.hidden = !viewState.showFrameControl;
     const idx = Math.min(currentMovieState.frames - 1, Math.max(0, Number(frameSlider.value) || 0));
     frameLabel.textContent = `${idx + 1}/${currentMovieState.frames}`;
   } else {
     frameControl.hidden = true;
-    if (activeView === "movie") {
-      activeView = "recovery";
-      toolbar.setActive("recovery");
-    }
   }
 }
 
@@ -264,7 +283,7 @@ function renderActiveView() {
     canvas.hidden = false;
     empty.hidden = true;
     const fIdx = Math.min(currentMovieState.frames - 1, Math.max(0, Number(frameSlider.value) || 0));
-    lastMovieRect = renderMovieView(canvas, currentMovieState, fIdx, currentAnalysis);
+    lastMovieRect = renderMovieView(canvas, currentMovieState, fIdx, currentAnalysis, previewCircleRoi());
     return;
   }
 
@@ -276,11 +295,19 @@ function renderActiveView() {
     return;
   }
 
+  if (currentTablePreview) {
+    canvas.hidden = false;
+    empty.hidden = true;
+    lastMovieRect = null;
+    renderTablePreview(canvas, currentTablePreview);
+    return;
+  }
+
   if (currentMovieState?.framesData) {
     canvas.hidden = false;
     empty.hidden = true;
     const fIdx = Math.min(currentMovieState.frames - 1, Math.max(0, Number(frameSlider.value) || 0));
-    lastMovieRect = renderMovieView(canvas, currentMovieState, fIdx, null);
+    lastMovieRect = renderMovieView(canvas, currentMovieState, fIdx, null, previewCircleRoi());
     return;
   }
 
@@ -298,6 +325,10 @@ toolbar.addEventListener("nd-view-change", ({ detail }) => {
     toolbar.setActive(activeView);
     return;
   }
+  if (detail?.value === "recovery" && !currentAnalysis && !currentTablePreview && currentMovieState?.framesData) {
+    toolbar.setActive(activeView);
+    return;
+  }
   if (detail?.value) setView(detail.value);
 });
 
@@ -311,21 +342,26 @@ frameSlider.oninput = () => {
 $("gl1").addEventListener("click", (e) => {
   if (activeView !== "movie" || !lastMovieRect || !currentMovieState) return;
   const rect = $("gl1").getBoundingClientRect();
-  const px = (e.clientX - rect.left - lastMovieRect.dx) / lastMovieRect.scale - 0.5;
-  const py = (e.clientY - rect.top - lastMovieRect.dy) / lastMovieRect.scale - 0.5;
-  if (px < 0 || py < 0 || px >= lastMovieRect.iw || py >= lastMovieRect.ih) return;
-  const ix = Math.round(px);
-  const iy = Math.round(py);
+  const mapped = mapCanvasClickToMoviePixel({
+    clientX: e.clientX,
+    clientY: e.clientY,
+    rect,
+    movieRect: lastMovieRect,
+  });
+  if (!mapped) return;
+  const { px, py, ix, iy } = mapped;
   const fIdx = Math.min(currentMovieState.frames - 1, Math.max(0, Number(frameSlider.value) || 0));
   const val = currentMovieState.framesData[fIdx * lastMovieRect.iw * lastMovieRect.ih + iy * lastMovieRect.iw + ix];
-  $("location").textContent = `x=${ix}, y=${iy} · I=${Number(val).toFixed(1)}`;
+  const locationText = `x=${ix}, y=${iy} · I=${Number(val).toFixed(1)}`;
   if ($("roiMode").value === "circle") {
     $("bleachX").value = px.toFixed(2);
     $("bleachY").value = py.toFixed(2);
     if (!$("bleachRadiusPx").value) $("bleachRadiusPx").value = "10";
     onTaskSettingChanged();
+    renderActiveView();
     log.log(`Updated circle bleach center to (${px.toFixed(1)}, ${py.toFixed(1)}) px. Re-run analysis to refit.`);
   }
+  $("location").textContent = locationText;
 });
 
 // Atomic Undo banner (for picker replacement; page-drop Undo also supported via snapshot)
@@ -381,6 +417,8 @@ async function restoreUndoSnapshot() {
     hasPresetParams = Boolean(snap.hasPresetParams);
     currentPrimaryFile = snap.primaryFile;
     currentMaskFile = snap.maskFile;
+    currentMovieState = null;
+    currentTablePreview = null;
     reportFieldFiles("primaryInput", snap.primaryFile ? [snap.primaryFile] : []);
     reportFieldFiles("maskInput", snap.maskFile ? [snap.maskFile] : []);
     syncUi();
@@ -407,9 +445,10 @@ async function inspectFile(file, { signal: externalSignal, isUndo = false } = {}
   activeController = ctrl;
   activeMode = "inspect";
   currentMovieState = null;
+  currentTablePreview = null;
   $("fileInfo").hidden = true;
   $("fileInfo").textContent = "";
-  syncToolbarControls();
+  renderActiveView();
   syncUi();
 
   try {
@@ -425,6 +464,7 @@ async function inspectFile(file, { signal: externalSignal, isUndo = false } = {}
     if (gen !== loadGeneration) return;
 
     if (infoRes.sourceKind === "movie") {
+      currentTablePreview = null;
       currentMovieState = {
         width: infoRes.width,
         height: infoRes.height,
@@ -436,10 +476,24 @@ async function inspectFile(file, { signal: externalSignal, isUndo = false } = {}
         vMax: null,
       };
       frameSlider.value = "0";
+      activeView = "movie";
+      toolbar.setActive("movie");
       const pxText = infoRes.pixelSizeUm != null ? `${infoRes.pixelSizeUm.toFixed(4)} µm/px` : "uncalibrated px";
       $("fileInfo").textContent = `${infoRes.width}×${infoRes.height} × ${infoRes.frames} frames · ${infoRes.durationSec.toFixed(1)} s · ${pxText}`;
       $("fileInfo").hidden = false;
     } else {
+      currentMovieState = null;
+      currentTablePreview = {
+        timeSec: infoRes.timeSec,
+        bleach: infoRes.bleach,
+        reference: infoRes.reference,
+        background: infoRes.background,
+        columns: infoRes.columns,
+        rowCount: infoRes.rowCount,
+        durationSec: infoRes.durationSec,
+      };
+      activeView = "recovery";
+      toolbar.setActive("recovery");
       const cols = infoRes.columns;
       const roles = [
         `t=${cols.time.name}`,
@@ -458,6 +512,7 @@ async function inspectFile(file, { signal: externalSignal, isUndo = false } = {}
         // Cancelled mid-inspection (e.g. cancelled example load): clear retained uninspected file
         currentPrimaryFile = null;
         currentMovieState = null;
+        currentTablePreview = null;
         activeExampleId = null;
         hasPresetParams = false;
         reportFieldFiles("primaryInput", []);
@@ -468,8 +523,11 @@ async function inspectFile(file, { signal: externalSignal, isUndo = false } = {}
       return;
     }
     if (gen !== loadGeneration) return;
+    currentMovieState = null;
+    currentTablePreview = null;
     $("fileInfo").textContent = err.message;
     $("fileInfo").hidden = false;
+    renderActiveView();
     log.log(`Inspection error: ${err.message}`, "error");
   } finally {
     if (activeController === ctrl) {
@@ -516,6 +574,8 @@ async function loadPrimaryFile(
   }
 
   currentPrimaryFile = file;
+  currentMovieState = null;
+  currentTablePreview = null;
   reportFieldFiles("primaryInput", file ? [file] : []);
   clearResults();
   syncUi();
@@ -532,6 +592,7 @@ function clearWorkspace({ fromUndo = false } = {}) {
   currentPrimaryFile = null;
   currentMaskFile = null;
   currentMovieState = null;
+  currentTablePreview = null;
   activeExampleId = null;
   hasPresetParams = false;
   undoSnapshot = null;
@@ -609,6 +670,7 @@ async function runAnalysis(request = {}) {
     if (request.inputs?.input?.length) {
       currentPrimaryFile = runPrimaryFile;
       currentMovieState = null;
+      currentTablePreview = null;
       reportFieldFiles("primaryInput", [runPrimaryFile]);
     }
     currentMaskFile = runMaskFile;
@@ -882,6 +944,8 @@ const onTaskSettingChanged = (event) => {
   const targetId = event?.target?.id;
   if ((targetId === "frameIntervalSec" || targetId === "pixelSizeUm") && currentPrimaryFile && /\.(?:tif|tiff)$/i.test(currentPrimaryFile.name)) {
     inspectFile(currentPrimaryFile).catch(() => {});
+  } else if (["roiMode", "bleachX", "bleachY", "bleachRadiusPx"].includes(targetId) && activeView === "movie" && currentMovieState) {
+    renderActiveView();
   }
 };
 $("taskSection").addEventListener("input", onTaskSettingChanged);

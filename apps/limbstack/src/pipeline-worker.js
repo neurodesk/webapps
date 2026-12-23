@@ -21,6 +21,7 @@ import {
   formatBval,
   formatBvec,
   formatMetricsTable,
+  inferAnatomicalRegion,
   mat4Det3,
   normalizePathStem,
   normalizeStem,
@@ -58,7 +59,7 @@ let sdcPromise = null;
 let shorelinePromise = null;
 let greedyPromise = null;
 let lastState = null;
-let lastLabelScheme = "generic";
+let lastLabelScheme = "auto";
 
 function getDegibbs() {
   degibbsPromise ??= loadDegibbs(fetch(degibbsWasmUrl));
@@ -801,11 +802,20 @@ self.onmessage = async ({ data: msg }) => {
     if (msg.type === "classify") {
       const { items, transforms } = parseInputEntries(msg.files);
       const study = classifyStudy(items, transforms);
+      const bodyPart = inferAnatomicalRegion({
+        labelMapVolume: study.segmentation?.labelMap?.volume ?? null,
+        filenames: items.map((i) => i.name),
+        fallbackBodyPart: study.bodyPart,
+      });
+      const acqMatrix = study.acqMatrixFromSidecar
+        ? study.acqMatrix
+        : (bodyPart === "arm" ? 192 : 256);
       self.postMessage({
         type: "classified",
         summary: {
-          bodyPart: study.bodyPart,
-          acqMatrix: study.acqMatrix,
+          bodyPart,
+          acqMatrix,
+          acqMatrixFromSidecar: study.acqMatrixFromSidecar,
           counts: study.counts,
           warnings: study.warnings,
           stacks: study.stacks.map((s) => ({
@@ -830,7 +840,13 @@ self.onmessage = async ({ data: msg }) => {
 
       const segMode = msg.options.segmentationMode ?? "auto";
       let runSegmentation = false;
-      let muscleMapModel = study.bodyPart === "arm" ? "forearm" : "wholebody";
+      const inferredBodyPart = inferAnatomicalRegion({
+        labelMapVolume: study.segmentation?.labelMap?.volume ?? null,
+        filenames: items.map((i) => i.name),
+        fallbackBodyPart: study.bodyPart,
+      });
+      const effectiveBodyPart = msg.options.bodyPart ?? inferredBodyPart;
+      let muscleMapModel = effectiveBodyPart === "arm" ? "forearm" : "wholebody";
       if (segMode === "auto") {
         runSegmentation = !study.counts.hasSegmentation && study.counts.fse > 0;
       } else if (segMode.startsWith("musclemap-")) {
@@ -842,7 +858,7 @@ self.onmessage = async ({ data: msg }) => {
         study.segmentation = { labelMap: null, muscleMasks: [] };
       }
 
-      const labelScheme = msg.options.labelScheme ?? "generic";
+      const labelScheme = msg.options.labelScheme ?? "auto";
       lastLabelScheme = labelScheme;
 
       const editedBodyMask = msg.editedBodyMaskBuffer

@@ -3,6 +3,8 @@ import test from "node:test";
 import { writeTiffStack } from "@neurodesk/webapp-components/file-io/tiff";
 import { soumpasisPhi } from "@neurodesk/frap-kinetics";
 import { analyzeFrapBuffers, inspectFrapInput, parseOmePlaneTimes } from "../src/io.js";
+import { mapCanvasClickToMoviePixel, niceTicks } from "../src/render.js";
+import { parsePreviewCircleRoi, resolveToolbarViewState } from "../src/view-state.js";
 
 function makeSyntheticOmeTiff({ width = 32, height = 32, frames = 24, pxUm = 0.2, dtSec = 0.5 }) {
   const data = new Uint8Array(frames * width * height);
@@ -75,9 +77,21 @@ test("App I/O layer parses CSV tables, validates ROI mask mismatches, and conver
       return `${t},${(1000 * frac + 20).toFixed(4)},${(1000 + 20).toFixed(4)},20`;
     }),
   ].join("\n");
+  const csvBuffer = new TextEncoder().encode(csv).buffer;
+  const inspectedCsv = await inspectFrapInput({
+    primaryName: "curve.csv",
+    primaryBuffer: csvBuffer,
+  });
+  assert.equal(inspectedCsv.sourceKind, "table");
+  assert.equal(inspectedCsv.rowCount, 30);
+  assert.ok(inspectedCsv.timeSec instanceof Float64Array && inspectedCsv.timeSec.length === 30);
+  assert.ok(inspectedCsv.bleach instanceof Float64Array && inspectedCsv.bleach.length === 30);
+  assert.ok(inspectedCsv.reference instanceof Float64Array && inspectedCsv.reference.length === 30);
+  assert.ok(inspectedCsv.background instanceof Float64Array && inspectedCsv.background.length === 30);
+
   const out = await analyzeFrapBuffers({
     primaryName: "curve.csv",
-    primaryBuffer: new TextEncoder().encode(csv).buffer,
+    primaryBuffer: csvBuffer,
     params: { normalization: "double", model: "auto" },
   });
   assert.equal(out.result.selectedModel, "single_exp");
@@ -162,4 +176,129 @@ test("App I/O rejects ImageJ hyperstacks, suppresses D on anisotropic pixels, an
   // 4. Non-monotonic Plane DeltaT throws explicitly
   const badDeltaXml = `<OME><Image><Pixels><Plane TheZ="0" TheC="0" TheT="0" DeltaT="1.0" DeltaTUnit="s"/><Plane TheZ="0" TheC="0" TheT="1" DeltaT="0.5" DeltaTUnit="s"/></Pixels></Image></OME>`;
   assert.throws(() => parseOmePlaneTimes(badDeltaXml, 2), /not strictly increasing/i);
+});
+
+test("View state auto-switches movies to Movie & ROIs with frame slider and previews CSV tables in Recovery", () => {
+  const moviePreRun = resolveToolbarViewState({
+    activeView: "recovery",
+    hasMovie: true,
+    hasTablePreview: false,
+    hasAnalysis: false,
+  });
+  assert.equal(moviePreRun.activeView, "movie");
+  assert.equal(moviePreRun.showFrameControl, true);
+  assert.equal(moviePreRun.movieDisabled, false);
+  assert.equal(moviePreRun.recoveryDisabled, true);
+  assert.equal(moviePreRun.metricsDisabled, true);
+
+  const csvPreRun = resolveToolbarViewState({
+    activeView: "movie",
+    hasMovie: false,
+    hasTablePreview: true,
+    hasAnalysis: false,
+  });
+  assert.equal(csvPreRun.activeView, "recovery");
+  assert.equal(csvPreRun.showFrameControl, false);
+  assert.equal(csvPreRun.recoveryDisabled, false);
+  assert.equal(csvPreRun.movieDisabled, true);
+  assert.equal(csvPreRun.metricsDisabled, true);
+
+  const moviePostRun = resolveToolbarViewState({
+    activeView: "recovery",
+    hasMovie: true,
+    hasTablePreview: false,
+    hasAnalysis: true,
+  });
+  assert.equal(moviePostRun.activeView, "recovery");
+  assert.equal(moviePostRun.recoveryDisabled, false);
+  assert.equal(moviePostRun.movieDisabled, false);
+  assert.equal(moviePostRun.metricsDisabled, false);
+  assert.equal(moviePostRun.showFrameControl, false);
+
+  assert.deepEqual(
+    parsePreviewCircleRoi({ roiMode: "circle", bleachX: "48.5", bleachY: "32", bleachRadiusPx: "10" }),
+    { x: 48.5, y: 32, radiusPx: 10 },
+  );
+  assert.equal(parsePreviewCircleRoi({ roiMode: "auto", bleachX: "48.5", bleachY: "32", bleachRadiusPx: "10" }), null);
+  assert.equal(parsePreviewCircleRoi({ roiMode: "circle", bleachX: "", bleachY: "32", bleachRadiusPx: "10" }), null);
+});
+
+test("niceTicks terminates cleanly on constant high-magnitude curves and non-finite bounds", () => {
+  // Constant 1e9 table with sub-ULP perturbation used to hang when v + step === v
+  const subUlp = niceTicks(1e9 - 0.08e-6, 1e9 + 0.1e-6, 5);
+  assert.equal(subUlp.length, 1);
+  assert.equal(subUlp[0], 1e9 - 0.08e-6);
+
+  const exactConst = niceTicks(1e9, 1e9, 5);
+  assert.deepEqual(exactConst, [1e9]);
+
+  // Magnitude-aware padded constant 1e9 curve produces finite strictly increasing bounded ticks
+  const padded = niceTicks(1e9 - 80, 1e9 + 100, 5);
+  assert.ok(padded.length >= 2 && padded.length <= 20);
+  for (let i = 1; i < padded.length; i++) {
+    assert.ok(padded[i] > padded[i - 1], `ticks must strictly increase: ${padded}`);
+  }
+
+  assert.deepEqual(niceTicks(Number.NaN, 10), []);
+  assert.deepEqual(niceTicks(0, Number.POSITIVE_INFINITY), []);
+});
+
+test("mapCanvasClickToMoviePixel scales CSS coordinates into clamped logical canvas space", () => {
+  const movieRect = {
+    dx: 40,
+    dy: 30,
+    scale: 2,
+    iw: 100,
+    ih: 80,
+    logicalW: 320,
+    logicalH: 260,
+  };
+
+  // 1:1 CSS box matching logical canvas size
+  const direct = mapCanvasClickToMoviePixel({
+    clientX: 10 + 40 + 20.5 * 2,
+    clientY: 20 + 30 + 10.5 * 2,
+    rect: { left: 10, top: 20, width: 320, height: 260 },
+    movieRect,
+  });
+  assert.ok(direct);
+  assert.ok(Math.abs(direct.px - 20) < 1e-9);
+  assert.ok(Math.abs(direct.py - 10) < 1e-9);
+  assert.equal(direct.ix, 20);
+  assert.equal(direct.iy, 10);
+
+  // Narrow viewport where CSS box (160x130) is half the minimum logical canvas (320x260)
+  const scaled = mapCanvasClickToMoviePixel({
+    clientX: 10 + (40 + 50.5 * 2) * 0.5,
+    clientY: 20 + (30 + 40.5 * 2) * 0.5,
+    rect: { left: 10, top: 20, width: 160, height: 130 },
+    movieRect,
+  });
+  assert.ok(scaled);
+  assert.ok(Math.abs(scaled.px - 50) < 1e-9);
+  assert.ok(Math.abs(scaled.py - 40) < 1e-9);
+  assert.equal(scaled.ix, 50);
+  assert.equal(scaled.iy, 40);
+
+  // Far-edge click stays within [0, iw - 1] and [0, ih - 1]
+  const edge = mapCanvasClickToMoviePixel({
+    clientX: 40 + 100 * 2 - 0.1,
+    clientY: 30 + 80 * 2 - 0.1,
+    rect: { left: 0, top: 0, width: 320, height: 260 },
+    movieRect,
+  });
+  assert.ok(edge);
+  assert.equal(edge.ix, 99);
+  assert.equal(edge.iy, 79);
+
+  // Click outside drawn movie bounds returns null
+  assert.equal(
+    mapCanvasClickToMoviePixel({
+      clientX: 5,
+      clientY: 5,
+      rect: { left: 0, top: 0, width: 320, height: 260 },
+      movieRect,
+    }),
+    null,
+  );
 });

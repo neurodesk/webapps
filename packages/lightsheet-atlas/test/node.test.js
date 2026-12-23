@@ -443,7 +443,8 @@ test("detect-only pipeline runs offline on a synthetic bead TIFF stack and write
         offline: true,
       },
     });
-    assert.ok(result.files.includes("synthetic_cells_atlas-grid.nii.gz"));
+    assert.ok(result.files.includes("synthetic_cells_display-grid.nii.gz"));
+    assert.ok(!result.files.includes("synthetic_cells_atlas-grid.nii.gz"));
     assert.ok(result.files.includes("synthetic_cells_candidates.csv"));
     assert.ok(result.files.includes("synthetic_cells_candidates.nii.gz"));
     assert.ok(result.files.includes("synthetic_cells_provenance.json"));
@@ -451,7 +452,7 @@ test("detect-only pipeline runs offline on a synthetic bead TIFF stack and write
 
     const csv = await readFile(join(outDir, "synthetic_cells_candidates.csv"), "utf8");
     assert.match(csv, /^x,y,z,x_um,y_um,z_um\n/);
-    const gridGz = await readFile(join(outDir, "synthetic_cells_atlas-grid.nii.gz"));
+    const gridGz = await readFile(join(outDir, "synthetic_cells_display-grid.nii.gz"));
     assert.equal(gridGz[0], 0x1f);
     assert.equal(gridGz[1], 0x8b);
   } finally {

@@ -117,3 +117,48 @@ test('declared asset corruption fails integrity verification and is never publis
   await assert.rejects(fetchAsset(new Request(asset.url)), /SHA-256 mismatch/)
   assert.equal(stored.size, 0)
 })
+
+test('absent Zarr metadata probes under pinned example roots return 404 without network requests', async (t) => {
+  browserCache(t)
+  const root = 'https://example.org/examples/zarro/microscopy-stack/'
+  const zgroup = {
+    url: `${root}.zgroup`,
+    bytes: bytes.byteLength,
+    sha256: asset.sha256,
+  }
+  let networkCalls = 0
+  const fetchAsset = createExampleAssetFetch([zgroup], {
+    exampleRoots: [root],
+    fetch: async (request) => {
+      networkCalls++
+      if (request.url === zgroup.url) return response()
+      return new Response('ok', { status: 200, headers: { 'Content-Length': '2' } })
+    },
+  })
+
+  // Probes for absent Zarr v2/v3 metadata keys under the pinned example store do not hit the network.
+  for (const key of ['zarr.json', '.zmetadata', '0/.zattrs', '3/.zattrs']) {
+    const result = await fetchAsset(new Request(`${root}${key}`))
+    assert.equal(result.response.status, 404)
+    assert.equal(result.wireBytes, 0)
+  }
+  assert.equal(networkCalls, 0)
+
+  // Declared metadata keys in the same example store still fetch and verify normally.
+  const present = await fetchAsset(new Request(zgroup.url))
+  assert.equal(present.response.status, 200)
+  assert.equal(networkCalls, 1)
+
+  // Probes under unrelated user URLs still reach the network.
+  const external = await fetchAsset(new Request('https://user.example.org/custom/zarr.json'))
+  assert.equal(external.response.status, 200)
+  assert.equal(networkCalls, 2)
+
+  // Aborted metadata probes still reject with AbortError.
+  const controller = new AbortController()
+  controller.abort()
+  await assert.rejects(
+    fetchAsset(new Request(`${root}zarr.json`, { signal: controller.signal })),
+    { name: 'AbortError' },
+  )
+})

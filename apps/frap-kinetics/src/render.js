@@ -63,16 +63,48 @@ function setupCanvas(canvas) {
   return { ctx, w, h };
 }
 
-function niceTicks(minVal, maxVal, targetCount = 5) {
-  if (!(maxVal > minVal)) return [minVal];
-  const rawStep = (maxVal - minVal) / targetCount;
+export function niceTicks(minVal, maxVal, targetCount = 5) {
+  if (!Number.isFinite(minVal) || !Number.isFinite(maxVal)) return [];
+  const magnitude = Math.max(Math.abs(minVal), Math.abs(maxVal), 1);
+  if (!(maxVal > minVal) || maxVal - minVal <= magnitude * 1e-9) return [minVal];
+  const count = Math.max(1, Math.min(20, Math.round(targetCount) || 5));
+  const rawStep = (maxVal - minVal) / count;
+  if (!(rawStep > 0) || !Number.isFinite(rawStep)) return [minVal];
   const pow10 = 10 ** Math.floor(Math.log10(rawStep));
   const norm = rawStep / pow10;
   const step = (norm < 1.5 ? 1 : norm < 3 ? 2 : norm < 7 ? 5 : 10) * pow10;
+  if (!(step > 0) || !Number.isFinite(step)) return [minVal];
   const start = Math.ceil(minVal / step) * step;
+  const limit = maxVal + 1e-9 * step;
+  const maxSteps = Math.min(19, Math.max(0, Math.floor((limit - start) / step)));
   const out = [];
-  for (let v = start; v <= maxVal + 1e-9 * step; v += step) out.push(v);
-  return out;
+  for (let k = 0; k <= maxSteps; k++) {
+    const next = start + k * step;
+    if (!Number.isFinite(next) || next > limit) break;
+    if (out.length > 0 && next <= out[out.length - 1]) break;
+    out.push(next);
+  }
+  return out.length > 0 ? out : [minVal];
+}
+
+/**
+ * Maps a pointer click in CSS viewport coordinates onto a rendered movie pixel,
+ * accounting for logical canvas clamping when CSS dimensions are smaller than minimum logical size.
+ */
+export function mapCanvasClickToMoviePixel({ clientX, clientY, rect, movieRect }) {
+  if (!rect || !movieRect || !(rect.width > 0) || !(rect.height > 0) || !(movieRect.scale > 0)) {
+    return null;
+  }
+  const logicalW = movieRect.logicalW ?? rect.width;
+  const logicalH = movieRect.logicalH ?? rect.height;
+  const canvasX = ((clientX - rect.left) / rect.width) * logicalW;
+  const canvasY = ((clientY - rect.top) / rect.height) * logicalH;
+  const px = (canvasX - movieRect.dx) / movieRect.scale - 0.5;
+  const py = (canvasY - movieRect.dy) / movieRect.scale - 0.5;
+  if (px < 0 || py < 0 || px >= movieRect.iw || py >= movieRect.ih) return null;
+  const ix = Math.min(movieRect.iw - 1, Math.max(0, Math.round(px)));
+  const iy = Math.min(movieRect.ih - 1, Math.max(0, Math.round(py)));
+  return { px, py, ix, iy };
 }
 
 function fmtNum(v, digits = 3) {
@@ -112,15 +144,20 @@ export function renderRecoveryView(canvas, analysis) {
   let yMin = Infinity;
   let yMax = -Infinity;
   for (let i = 0; i < n; i++) {
-    if (ys[i] < yMin) yMin = ys[i];
-    if (ys[i] > yMax) yMax = ys[i];
+    const v = ys[i];
+    if (!Number.isFinite(v)) continue;
+    if (v < yMin) yMin = v;
+    if (v > yMax) yMax = v;
   }
-  const ySpan = Math.max(yMax - yMin, 0.2);
+  if (!Number.isFinite(yMin) || !Number.isFinite(yMax)) return;
+  const ySpan = Math.max(yMax - yMin, Math.max(Math.abs(yMin), Math.abs(yMax)) * 1e-6, 0.2);
   yMin = Math.min(0, yMin - 0.08 * ySpan);
   yMax = Math.max(1.05, yMax + 0.1 * ySpan);
 
-  const xOf = (t) => padL + ((t - tMin) / Math.max(tMax - tMin, 1e-9)) * plotW;
-  const yOf = (y) => padT + (1 - (y - yMin) / Math.max(yMax - yMin, 1e-9)) * mainH;
+  const tSpan = Math.max(tMax - tMin, Math.max(Math.abs(tMin), Math.abs(tMax)) * 1e-9, 1e-9);
+  const yRange = Math.max(yMax - yMin, Math.max(Math.abs(yMin), Math.abs(yMax)) * 1e-9, 1e-9);
+  const xOf = (t) => padL + ((t - tMin) / tSpan) * plotW;
+  const yOf = (y) => padT + (1 - (y - yMin) / yRange) * mainH;
 
   // Grid & axes (main plot)
   ctx.strokeStyle = pal.grid;
@@ -307,10 +344,165 @@ export function renderRecoveryView(canvas, analysis) {
 }
 
 /**
+ * Render an immediate pre-run preview of a loaded CSV/TSV FRAP table (raw bleach, optional
+ * reference, and optional background traces) so tabular inputs are visible right away.
+ */
+export function renderTablePreview(canvas, tablePreview) {
+  const { ctx, w, h } = setupCanvas(canvas);
+  const pal = themeColors();
+  ctx.fillStyle = pal.bg;
+  ctx.fillRect(0, 0, w, h);
+
+  const times = tablePreview?.timeSec;
+  const bleach = tablePreview?.bleach;
+  const n = times?.length ?? 0;
+  if (n < 2 || !bleach) return;
+
+  const series = [
+    { arr: bleach, label: `Bleach (${tablePreview.columns?.bleach?.name ?? "bleach"})`, color: pal.dataPoint, dash: null },
+  ];
+  if (tablePreview.reference) {
+    series.push({
+      arr: tablePreview.reference,
+      label: `Ref (${tablePreview.columns?.reference?.name ?? "ref"})`,
+      color: pal.selectedFit,
+      dash: [6, 4],
+    });
+  }
+  if (tablePreview.background) {
+    series.push({
+      arr: tablePreview.background,
+      label: `Bg (${tablePreview.columns?.background?.name ?? "bg"})`,
+      color: pal.alt1,
+      dash: [2, 3],
+    });
+  }
+
+  const compact = w < 540;
+  const padL = compact ? 54 : 68;
+  const padR = compact ? 14 : 24;
+  const padT = compact ? 46 : 34;
+  const padB = 42;
+  const plotW = Math.max(120, w - padL - padR);
+  const plotH = Math.max(140, h - padT - padB);
+
+  const tMin = times[0];
+  const tMax = times[n - 1];
+  let yMin = Infinity;
+  let yMax = -Infinity;
+  for (const s of series) {
+    for (let i = 0; i < n; i++) {
+      const v = s.arr[i];
+      if (!Number.isFinite(v)) continue;
+      if (v < yMin) yMin = v;
+      if (v > yMax) yMax = v;
+    }
+  }
+  if (!Number.isFinite(yMin) || !Number.isFinite(yMax)) return;
+  const ySpan = Math.max(yMax - yMin, Math.max(Math.abs(yMin), Math.abs(yMax)) * 1e-6, 1e-6);
+  yMin -= 0.08 * ySpan;
+  yMax += 0.1 * ySpan;
+
+  const tSpan = Math.max(tMax - tMin, Math.max(Math.abs(tMin), Math.abs(tMax)) * 1e-9, 1e-9);
+  const yRange = Math.max(yMax - yMin, Math.max(Math.abs(yMin), Math.abs(yMax)) * 1e-9, 1e-9);
+  const xOf = (t) => padL + ((t - tMin) / tSpan) * plotW;
+  const yOf = (y) => padT + (1 - (y - yMin) / yRange) * plotH;
+
+  ctx.strokeStyle = pal.grid;
+  ctx.lineWidth = 1;
+  ctx.font = "11px Inter, system-ui, sans-serif";
+  ctx.fillStyle = pal.muted;
+
+  for (const yt of niceTicks(yMin, yMax, 5)) {
+    const py = yOf(yt);
+    ctx.beginPath();
+    ctx.moveTo(padL, py);
+    ctx.lineTo(padL + plotW, py);
+    ctx.stroke();
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+    ctx.fillText(fmtNum(yt, 2), padL - 8, py);
+  }
+  const xTicks = niceTicks(tMin, tMax, 6);
+  for (const xt of xTicks) {
+    const px = xOf(xt);
+    ctx.beginPath();
+    ctx.moveTo(px, padT);
+    ctx.lineTo(px, padT + plotH);
+    ctx.stroke();
+  }
+
+  for (const s of series) {
+    ctx.save();
+    ctx.strokeStyle = s.color;
+    ctx.lineWidth = s.dash ? 1.6 : 2.0;
+    if (s.dash) ctx.setLineDash(s.dash);
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      const px = xOf(times[i]);
+      const py = yOf(s.arr[i]);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  ctx.fillStyle = pal.dataPoint;
+  for (let i = 0; i < n; i++) {
+    ctx.beginPath();
+    ctx.arc(xOf(times[i]), yOf(bleach[i]), n > 200 ? 1.8 : 2.6, 0, 2 * Math.PI);
+    ctx.fill();
+  }
+
+  ctx.strokeStyle = pal.axis;
+  ctx.lineWidth = 1;
+  ctx.strokeRect(padL, padT, plotW, plotH);
+
+  ctx.fillStyle = pal.text;
+  ctx.font = compact ? "600 11px Inter, system-ui, sans-serif" : "600 12px Inter, system-ui, sans-serif";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+  const dur = tablePreview.durationSec ?? (tMax - tMin);
+  const title = compact
+    ? `Raw table (${n} pts)`
+    : `Raw table preview · ${n} pts (${dur.toFixed(1)} s) · Analyze FRAP to fit`;
+  ctx.fillText(title, padL, 10);
+
+  let lx = padL + plotW;
+  const ly = compact ? 26 : 11;
+  ctx.font = "11px Inter, system-ui, sans-serif";
+  ctx.textAlign = "right";
+  for (const s of [...series].reverse()) {
+    ctx.fillStyle = s.color;
+    ctx.fillText(s.label, lx, ly);
+    lx -= ctx.measureText(s.label).width + 12;
+  }
+
+  ctx.save();
+  ctx.translate(15, padT + plotH / 2);
+  ctx.rotate(-Math.PI / 2);
+  ctx.fillStyle = pal.muted;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+  ctx.fillText("Raw intensity", 0, 0);
+  ctx.restore();
+
+  ctx.fillStyle = pal.muted;
+  ctx.font = "11px Inter, system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+  for (const xt of xTicks) {
+    ctx.fillText(fmtNum(xt, 1), xOf(xt), padT + plotH + 6);
+  }
+  ctx.fillText("Time (s)", padL + plotW / 2, padT + plotH + 22);
+}
+
+/**
  * Render a 2D movie frame with Inferno fluorescence LUT and Bleach (cyan) / Reference (lime) /
  * Background (dashed white) ROI overlays. Returns the rendered image rect for click-to-place ROI.
  */
-export function renderMovieView(canvas, movieState, frameIndex, analysis) {
+export function renderMovieView(canvas, movieState, frameIndex, analysis, previewCircleRoi = null) {
   const { ctx, w, h } = setupCanvas(canvas);
   const pal = themeColors();
   ctx.fillStyle = pal.bg;
@@ -364,27 +556,49 @@ export function renderMovieView(canvas, movieState, frameIndex, analysis) {
   }
   octx.putImageData(imgData, 0, 0);
 
+  const tStr = timeSec?.[fIdx] != null ? `${timeSec[fIdx].toFixed(2)} s` : `idx ${fIdx}`;
+  const bleachTag = analysis?.bleachFrame === fIdx ? " · BLEACH FRAME" : "";
+  const frameText = `Frame ${fIdx + 1}/${nFrames} (idx ${fIdx}, ${tStr})${bleachTag}`;
+  const legendText = w < 540 ? "Cyan: Bleach · Green: Ref · Blue: Bg" : "Cyan: Bleach · Green tint: Reference · Blue tint: Background";
+
+  ctx.font = "600 12px Inter, system-ui, sans-serif";
+  const frameWidth = ctx.measureText(frameText).width;
+  ctx.font = "11px Inter, system-ui, sans-serif";
+  const legendWidth = ctx.measureText(legendText).width;
+
   const pad = 28;
-  const scale = Math.min((w - 2 * pad) / iw, (h - 2 * pad - 20) / ih);
-  const drawW = iw * scale;
-  const drawH = ih * scale;
-  const dx = Math.round((w - drawW) / 2);
-  const dy = Math.round((h - drawH) / 2 + 6);
+  const computeLayout = (topPad) => {
+    const scale = Math.min((w - 2 * pad) / iw, (h - topPad - pad) / ih);
+    const drawW = iw * scale;
+    const drawH = ih * scale;
+    const dx = Math.round((w - drawW) / 2);
+    const dy = Math.round(topPad + (h - topPad - pad - drawH) / 2);
+    return { scale, drawW, drawH, dx, dy };
+  };
+  let geom = computeLayout(28);
+  const stackedHeader = frameWidth + legendWidth + 16 > geom.drawW;
+  if (stackedHeader) {
+    geom = computeLayout(44);
+  }
+  const { scale, drawW, drawH, dx, dy } = geom;
 
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(offCanvas, dx, dy, drawW, drawH);
 
-  // Draw crisp bleach circle outline
+  // Draw crisp bleach circle outline (from analysis or pre-run explicit circle settings)
   const roi = analysis?.roiSummary;
-  if (roi?.bleachCenterPx && roi?.bleachRadiusPx) {
+  const circle = roi?.bleachCenterPx && roi?.bleachRadiusPx
+    ? { x: roi.bleachCenterPx.x, y: roi.bleachCenterPx.y, radiusPx: roi.bleachRadiusPx }
+    : previewCircleRoi;
+  if (circle) {
     ctx.save();
     ctx.strokeStyle = "#22d3ee";
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(
-      dx + (roi.bleachCenterPx.x + 0.5) * scale,
-      dy + (roi.bleachCenterPx.y + 0.5) * scale,
-      roi.bleachRadiusPx * scale,
+      dx + (circle.x + 0.5) * scale,
+      dy + (circle.y + 0.5) * scale,
+      circle.radiusPx * scale,
       0,
       2 * Math.PI,
     );
@@ -397,16 +611,19 @@ export function renderMovieView(canvas, movieState, frameIndex, analysis) {
   ctx.font = "600 12px Inter, system-ui, sans-serif";
   ctx.textAlign = "left";
   ctx.textBaseline = "top";
-  const tStr = timeSec?.[fIdx] != null ? `${timeSec[fIdx].toFixed(2)} s` : `idx ${fIdx}`;
-  const bleachTag = analysis?.bleachFrame === fIdx ? " · BLEACH FRAME" : "";
-  ctx.fillText(`Frame ${fIdx + 1}/${nFrames} (idx ${fIdx}, ${tStr})${bleachTag}`, dx, 8);
+  ctx.fillText(frameText, dx, 8);
 
   ctx.fillStyle = pal.muted;
   ctx.font = "11px Inter, system-ui, sans-serif";
-  ctx.textAlign = "right";
-  ctx.fillText("Cyan: Bleach · Green tint: Reference · Blue tint: Background", dx + drawW, 9);
+  if (stackedHeader) {
+    ctx.textAlign = "left";
+    ctx.fillText(legendText, dx, 25);
+  } else {
+    ctx.textAlign = "right";
+    ctx.fillText(legendText, dx + drawW, 9);
+  }
 
-  return { dx, dy, scale, iw, ih };
+  return { dx, dy, scale, iw, ih, logicalW: w, logicalH: h };
 }
 
 function escapeHtml(s) {

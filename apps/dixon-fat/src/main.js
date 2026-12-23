@@ -1,3 +1,4 @@
+import { parseEchoTimesMs, resolveOffResonanceBound } from "@neurodesk/dixon-fat";
 import { readImageFiles } from "@neurodesk/runtime-support/dcm2niix-client";
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
@@ -73,6 +74,28 @@ function syncVisibleControls() {
         }
       }
     }
+  }
+
+  const hint = document.getElementById("offResonanceHint");
+  if (hint) {
+    let text = "";
+    if (isComplex) {
+      const teRaw = document.getElementById("echoTimesMs")?.value ?? "";
+      const maxHz = document.getElementById("maxOffResonanceHz")?.valueAsNumber;
+      if (teRaw.trim() && Number.isFinite(maxHz) && maxHz > 0) {
+        try {
+          const timing = parseEchoTimesMs(teRaw);
+          const bound = resolveOffResonanceBound(maxHz, timing);
+          if (bound.clamped) {
+            text = `Uniform ΔTE ${timing.minDeltaMs.toFixed(2)} ms: bounded to ±${bound.effectiveHz.toFixed(1)} Hz (Nyquist).`;
+          }
+        } catch {
+          text = "";
+        }
+      }
+    }
+    hint.textContent = text;
+    hint.hidden = !text;
   }
 }
 

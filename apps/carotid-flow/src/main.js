@@ -20,7 +20,7 @@ import { curvesTable, measurements, stem, variabilityImage } from '@neurodesk/ca
 import { readSeries, readVolume } from '@neurodesk/carotid-flow/series';
 import { flowChartSvg } from './chart.js';
 import { APP, assignSeries } from './config.js';
-import { labelFiles, niftiFile, resultRows, withEditedLabels } from './outputs.js';
+import { labelFiles, metricsCellValues, niftiFile, resultRows, withEditedLabels } from './outputs.js';
 import examples from '../examples.json';
 import './styles.css';
 
@@ -358,16 +358,13 @@ function renderOutputs() {
     const vessel = result.found[side];
     const row = document.createElement('tr');
     const name = document.createElement('td');
+    name.className = 'cf-vessel';
     const swatch = document.createElement('span');
     swatch.className = 'cf-swatch';
     swatch.style.background = SIDES[side].color;
     name.append(swatch, SIDES[side].label);
-    const cells = [
-      vessel.areaMm2.toFixed(1),
-      vessel.mean.toFixed(unit.digits),
-      `${vessel.peak.toFixed(unit.digits)} @ ${vessel.peakFrame + 1}`,
-      vessel.pulsatility.toFixed(2),
-    ].map((text) => Object.assign(document.createElement('td'), { textContent: text }));
+    const cells = metricsCellValues(vessel, unit.digits)
+      .map((text) => Object.assign(document.createElement('td'), { className: 'nd-numeric', textContent: text }));
     row.append(name, ...cells);
     return row;
   }));

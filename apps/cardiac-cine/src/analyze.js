@@ -170,7 +170,7 @@ async function readCineNifti(file, { kind = "cine", reference = null } = {}) {
 }
 
 function fmt(v, digits = 2) {
-  if (v === null || v === undefined || !Number.isFinite(v)) return "";
+  if (v === null || v === undefined || !Number.isFinite(v)) return null;
   return Number(v.toFixed(digits));
 }
 
@@ -282,27 +282,29 @@ export async function analyze(inputs, params = {}, reportProgress) {
     ["LV Ejection Fraction (EF)", fmt(res.global.efPct, 2), "%", "100 × SV / EDV"],
     [
       "Cardiac Output (CO)",
-      coValue !== null ? fmt(coValue, 2) : "",
+      coValue !== null ? fmt(coValue, 2) : null,
       coUnit,
       res.global.heartRateBpm !== null ? `Measured HR ${res.global.heartRateBpm} bpm` : "Unavailable (no measured HR)",
     ],
     [
       "LV Myocardial Mass (ED)",
-      res.global.myoMassEdG !== null ? fmt(res.global.myoMassEdG * massFactor, 2) : "",
+      res.global.myoMassEdG !== null ? fmt(res.global.myoMassEdG * massFactor, 2) : null,
       massUnit,
       res.global.myoMassEdG !== null ? `ρ = ${myocardialDensity} g/mL (${res.global.myoVoxelsEd} voxels)` : "Unavailable",
     ],
     [
       "LV Myocardial Mass (ES)",
-      res.global.myoMassEsG !== null ? fmt(res.global.myoMassEsG * massFactor, 2) : "",
+      res.global.myoMassEsG !== null ? fmt(res.global.myoMassEsG * massFactor, 2) : null,
       massUnit,
       res.global.myoMassEsG !== null
-        ? `ΔMass ${res.global.myoMassDiffPct >= 0 ? "+" : ""}${fmt(res.global.myoMassDiffPct, 1)}% vs ED`
+        ? (res.global.myoMassDiffPct !== null
+            ? `ΔMass ${res.global.myoMassDiffPct >= 0 ? "+" : ""}${fmt(res.global.myoMassDiffPct, 1)}% vs ED`
+            : `ρ = ${myocardialDensity} g/mL (${res.global.myoVoxelsEs} voxels)`)
         : "Unavailable (ES myocardium not labeled)",
     ],
     [
       "Mass-to-Volume Ratio (MVR)",
-      res.global.mvrGMl !== null ? fmt(res.global.mvrGMl, 3) : "",
+      res.global.mvrGMl !== null ? fmt(res.global.mvrGMl, 3) : null,
       "g/mL",
       "ED Myocardial Mass / EDV",
     ],
@@ -404,7 +406,7 @@ export async function analyze(inputs, params = {}, reportProgress) {
       fmt(s.endoEquivRadiusChangePct, 2),
       fmt(s.midEquivRadiusChangePct, 2),
       fmt(s.edCoveragePct, 1),
-      s.edRingStatus ?? "",
+      s.edRingStatus ?? null,
     ]);
 
   const sectorColumns = [

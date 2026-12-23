@@ -19,22 +19,19 @@ import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { writeTiffStack } from "@neurodesk/webapp-components/file-io/tiff";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { ANALYSES, APP, SettingsError, boxHalfWidth, checkFileSize, provenance, readSettings, saturationLevel, suggestedAnalysis } from "./config.js";
-import { MICROSCOPES } from "./core/optics.js";
 import { maxProjection } from "./core/psf.js";
 import {
   beadRecords,
-  beadStatus,
   beadsCsv,
   fieldMetricsCsv,
   fieldPointsCsv,
-  fieldProfileLegend,
-  fieldProfileSvg,
   fieldProfilesCsv,
   outputStem,
   profilesCsv,
   psfSummaryCsv,
   reportJson,
 } from "./outputs.js";
+import { buildFieldReportNodes, buildPsfReportNodes } from "./report.js";
 import { BEAD_COLORMAP, beadOverlay, displayNifti, displaySpacing, zoneColormap, zoneLabels } from "./display.js";
 import examples from "../examples.json";
 
@@ -78,9 +75,13 @@ $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 const viewer = new NiiVue({ isDragDropEnabled: false });
 toolbar.contrast?.attach(viewer);
 let attached = null;
+let overlayOpacity = 0.8;
 function viewerReady() {
   attached ??= viewer.attachTo("gl1").then(() => {
     viewer.isLegendVisible = false;
+    // Microscopy bead and field images have no radiological patient axes.
+    viewer.isOrientationTextVisible = false;
+    viewer.isOrientCubeVisible = false;
     viewer.createExtensionContext().on("locationChange", (event) => {
       const vox = event.detail.vox;
       const value = event.detail.values?.[0]?.value;
@@ -290,90 +291,12 @@ function textFile(text, name, type) {
 
 const formatNumber = (value, digits = 3) => (value === null || value === undefined || !Number.isFinite(value) ? "–" : Number(value).toFixed(digits));
 
-function table(caption, header, rows, { numeric = [] } = {}) {
-  const wrapper = document.createElement("div");
-  wrapper.className = "nd-table-scroll";
-  const element = document.createElement("table");
-  element.className = "nd-data-table";
-  const title = document.createElement("caption");
-  title.textContent = caption;
-  const head = document.createElement("thead");
-  const headRow = document.createElement("tr");
-  for (const name of header) {
-    const th = document.createElement("th");
-    th.scope = "col";
-    th.textContent = name;
-    headRow.append(th);
-  }
-  head.append(headRow);
-  const body = document.createElement("tbody");
-  for (const { cells, flag } of rows) {
-    const tr = document.createElement("tr");
-    if (flag) tr.dataset.flag = flag;
-    cells.forEach((value, k) => {
-      const td = document.createElement("td");
-      if (numeric.includes(k)) td.className = "nd-numeric";
-      td.textContent = value;
-      tr.append(td);
-    });
-    body.append(tr);
-  }
-  element.append(title, head, body);
-  wrapper.append(element);
-  return wrapper;
-}
-
-function paragraph(className, text) {
-  const p = document.createElement("p");
-  p.className = className;
-  p.textContent = text;
-  return p;
-}
-
 function renderPsfReport() {
-  const { summary, beads, settings, halfBox, prominence } = run;
-  const lead = paragraph("nd-report-lead", `${summary.used} of ${summary.beads} beads used · lateral ${formatNumber(summary.x.mean)} / ${formatNumber(summary.y.mean)} µm, axial ${formatNumber(summary.z.mean)} µm (FWHM, mean)`);
-  const axes = [["x", "Lateral x"], ["y", "Lateral y"], ["z", "Axial z"]];
-  const summaryTable = table("FWHM summary (µm)", ["Axis", "Beads", "Mean", "SD", "Median", "Theory", "Mean / theory"], axes.map(([axis, label]) => {
-    const s = summary[axis];
-    return { cells: [label, String(s.n), formatNumber(s.mean), formatNumber(s.sd), formatNumber(s.median), formatNumber(s.theoretical), formatNumber(s.ratio, 2)], flag: s.ratio > 1.5 ? "above 1.5 × theory" : undefined };
-  }).concat([{ cells: ["Lateral asymmetry", String(summary.lar.n), formatNumber(summary.lar.mean, 2), formatNumber(summary.lar.sd, 2), formatNumber(summary.lar.median, 2), "1", ""] }]), { numeric: [1, 2, 3, 4, 5, 6] });
-  const beadTable = table("Beads", ["Bead", "Status", "x, y, z (px)", "FWHM x", "FWHM y", "FWHM z", "R² x", "R² y", "R² z"], beads.map((bead) => ({
-    cells: [String(bead.id), beadStatus(bead), bead.z === undefined ? `${bead.peakX}, ${bead.peakY}` : `${bead.x}, ${bead.y}, ${bead.z}`, formatNumber(bead.fwhm?.x), formatNumber(bead.fwhm?.y), formatNumber(bead.fwhm?.z), formatNumber(bead.r2?.x), formatNumber(bead.r2?.y), formatNumber(bead.r2?.z)],
-    flag: bead.rejection || !bead.goodFit ? "excluded" : undefined,
-  })), { numeric: [3, 4, 5, 6, 7, 8] });
-  const notes = paragraph("nd-report-notes", `${MICROSCOPES[settings.microscope]}, NA ${settings.na}, n ${settings.refractiveIndex}, theory ${formatNumber(settings.theory.lateral)} µm lateral and ${formatNumber(settings.theory.axial)} µm axial. Box ±${halfBox} px, prominence ${formatNumber(prominence, 1)}, minimum R² ${settings.minR2}. Bold rows are flagged or left out.`);
-  $("report").replaceChildren(lead, summaryTable, beadTable, notes);
+  $("report").replaceChildren(...buildPsfReportNodes(run));
 }
 
 function renderFieldReport() {
-  const { field } = run;
-  const lead = paragraph("nd-report-lead", `Uniformity ${formatNumber(field.uniformity, 1)} % · field uniformity ${formatNumber(field.fieldUniformity, 1)} % · centering accuracy ${formatNumber(field.centeringAccuracy, 1)} %`);
-  const metrics = table("Field illumination", ["Metric", "Value (%)"], [
-    { cells: ["Uniformity", formatNumber(field.uniformity, 1)], flag: field.uniformity < 50 ? "below 50 %" : undefined },
-    { cells: ["Field uniformity", formatNumber(field.fieldUniformity, 1)] },
-    { cells: ["Centering accuracy", formatNumber(field.centeringAccuracy, 1)], flag: field.centeringAccuracy < 50 ? "below 50 %" : undefined },
-  ], { numeric: [1] });
-  const points = table("Reference points", ["Point", "x, y (px)", "Intensity", "Relative", "To centre (px)"], field.points.map((point) => ({
-    cells: [point.name, `${formatNumber(point.x, 1)}, ${formatNumber(point.y, 1)}`, formatNumber(point.intensity, 1), formatNumber(point.relative, 3), formatNumber(point.distanceToCentre, 1)],
-  })), { numeric: [2, 3, 4] });
-  const figure = document.createElement("figure");
-  figure.className = "nd-chart-figure";
-  const caption = document.createElement("figcaption");
-  caption.textContent = "Intensity profiles, relative to the maximum";
-  figure.append(caption);
-  figure.insertAdjacentHTML("beforeend", fieldProfileSvg(field));
-  const legend = document.createElement("ul");
-  legend.className = "nd-chart-legend";
-  for (const { label, dash } of fieldProfileLegend()) {
-    const item = document.createElement("li");
-    item.insertAdjacentHTML("beforeend", `<svg viewBox="0 0 18 10" aria-hidden="true"><line x1="0" x2="18" y1="5" y2="5" stroke="currentColor" stroke-width="1.5"${dash ? ` stroke-dasharray="${dash}"` : ""}/></svg>`);
-    item.append(label);
-    legend.append(item);
-  }
-  figure.append(legend);
-  const notes = paragraph("nd-report-notes", `${run.settings.blur ? "Gaussian blur σ = 2 px. " : ""}Reference: ${run.settings.referenceZone ? `${100 - run.settings.step}–100 % zone, ${field.referencePixels} pixels` : "brightest pixel"}. Bold rows are below MetroloJ_QC's 50 % tolerance.${field.saturatedPixels ? ` ${field.saturatedPixels} pixels are saturated.` : ""}`);
-  $("report").replaceChildren(lead, metrics, figure, legend, points, notes);
+  $("report").replaceChildren(...buildFieldReportNodes(run));
 }
 
 function setView(view) {
@@ -382,7 +305,16 @@ function setView(view) {
   $("report").hidden = !showReport;
   $("gl1").hidden = showReport;
   toolbar.contrast?.setAvailable(!showReport);
+  const overlayControl = toolbar.control("overlayOpacityControl");
+  if (overlayControl) overlayControl.hidden = showReport;
 }
+
+toolbar.addEventListener("nd-overlay-change", ({ detail }) => {
+  overlayOpacity = detail.value;
+  if (attached && viewer.volumes.length >= 2) {
+    void viewer.setVolume(1, { opacity: overlayOpacity }).catch(() => {});
+  }
+});
 
 toolbar.addEventListener("nd-view-change", ({ detail }) => {
   if (detail.value === "report" && !run) {
@@ -414,7 +346,7 @@ async function show(stage) {
   await viewerReady();
   const base = inputDisplay();
   const volumes = [{ url: base.file, name: base.file.name, colormap: "gray" }];
-  if (stage === "overlay" && run) volumes.push({ url: run.overlay, name: run.overlay.name, opacity: 0.8 });
+  if (stage === "overlay" && run) volumes.push({ url: run.overlay, name: run.overlay.name, opacity: overlayOpacity });
   await viewer.loadVolumes(volumes);
   if (stage === "overlay" && run) await applyLabelColormap(viewer, 1, run.analysis === "psf" ? BEAD_COLORMAP : zoneColormap(run.settings.step));
   viewer.sliceType = SLICE_TYPE.AXIAL;
