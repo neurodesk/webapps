@@ -83,6 +83,11 @@
   --color-warning-bg: 50 40 15;
 }
 
+/* Keep upstream page headers hidden before the Neurodesk shell bar mounts on the next frame. */
+html[data-neurodesk-app] #root header > :not(.nd-app-bar) {
+  display: none;
+}
+
 /* Custom utility classes */
 .line-clamp-2 {
   display: -webkit-box;

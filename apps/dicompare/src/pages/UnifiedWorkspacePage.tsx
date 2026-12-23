@@ -22,7 +22,7 @@ const UnifiedWorkspacePage: React.FC = () => {
         <div className="min-h-screen flex flex-col bg-surface">
           {/* Header */}
           <header className="bg-surface-primary shadow-sm">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex items-center justify-between">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-wrap items-center justify-between gap-y-2">
               <div className="flex items-center">
                 <Link to="/" className="flex items-center hover:opacity-80 transition-opacity">
                   <ShieldCheck className="h-8 w-8 text-brand-600 mr-2" />
@@ -32,7 +32,7 @@ const UnifiedWorkspacePage: React.FC = () => {
                 <Layers className="h-6 w-6 text-brand-600 mr-2" />
                 <h1 className="text-xl font-semibold text-content-secondary">Workspace</h1>
               </div>
-              <div className="flex items-center gap-1">
+              <div className="flex flex-wrap items-center gap-1">
                 <ThemeToggle />
                 <Link
                   to="/schema"
@@ -40,7 +40,7 @@ const UnifiedWorkspacePage: React.FC = () => {
                   title="Browse community schemas"
                 >
                   <BookOpen className="h-5 w-5" />
-                  <span>Schema Library</span>
+                  <span className="hidden sm:inline">Schema Library</span>
                 </Link>
                 <button
                   onClick={() => setShowPrivacy(true)}
@@ -48,7 +48,7 @@ const UnifiedWorkspacePage: React.FC = () => {
                   title="Privacy"
                 >
                   <Shield className="h-5 w-5" />
-                  <span>Privacy</span>
+                  <span className="hidden sm:inline">Privacy</span>
                 </button>
                 <button
                   onClick={() => setShowCitation(true)}
@@ -56,7 +56,7 @@ const UnifiedWorkspacePage: React.FC = () => {
                   title="Cite dicompare"
                 >
                   <Quote className="h-5 w-5" />
-                  <span>Cite</span>
+                  <span className="hidden sm:inline">Cite</span>
                 </button>
                 <a
                   href={`${import.meta.env.BASE_URL}../`}
@@ -64,7 +64,7 @@ const UnifiedWorkspacePage: React.FC = () => {
                   title="More Neurodesk web apps"
                 >
                   <LayoutGrid className="h-5 w-5" />
-                  <span>More Apps</span>
+                  <span className="hidden sm:inline">More Apps</span>
                 </a>
                 <a
                   href="https://github.com/neurodesk/webapps/tree/main/apps/dicompare"
@@ -73,7 +73,7 @@ const UnifiedWorkspacePage: React.FC = () => {
                   className="inline-flex items-center gap-1.5 px-2 py-2 rounded-lg text-sm text-content-secondary hover:text-content-primary hover:bg-surface-secondary transition-colors"
                 >
                   <Github className="h-5 w-5" />
-                  <span>GitHub</span>
+                  <span className="hidden sm:inline">GitHub</span>
                 </a>
                 <VersionBadge />
               </div>
