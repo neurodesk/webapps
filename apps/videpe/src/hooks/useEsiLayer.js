@@ -7,6 +7,7 @@ import {
   orderNvVolumes,
   ESI_LAYER_URL,
   rotateViews,
+  withBatchedGlVolumeUpdate,
 } from '@/utils/NiiViewer.utils';
 import {
   selectEntry,
@@ -282,47 +283,45 @@ export function useEsiLayer({
 
       // activeEsiLayer.bytes is the raw NIfTI-1 Uint8Array (from NVImage.createNiftiArray) —
       // NVImage.loadFromUrl accepts raw bytes directly as `url`, same as a real file's blob URL.
-      nv.addVolumesFromUrl([{ url: activeEsiLayer.bytes, name: activeEsiLayer.name }])
-        .then(() => {
-          const nvIndex = nv.volumes.length - 1; // just-appended volume is always last
-          const nvVolume = nv.volumes[nvIndex];
-          esiVolumeRef.current = nvVolume; // track it so the next change/removal can find it
+      withBatchedGlVolumeUpdate(nv, async () => {
+        await nv.addVolumesFromUrl([{ url: activeEsiLayer.bytes, name: activeEsiLayer.name }]);
+        const nvIndex = nv.volumes.length - 1; // just-appended volume is always last
+        const nvVolume = nv.volumes[nvIndex];
+        esiVolumeRef.current = nvVolume; // track it so the next change/removal can find it
 
-          // nv.setColormap() calls updateGLVolume() internally, which re-triggers NiiVue's
-          // own cal_min/cal_max auto-scan => cal_min/cal_max/colormapType MUST be set after
-          // this block, not before, or they get silently fall back to the auto-scanned values.
-          nv.setOpacity(nvIndex, settings.visible ? settings.opacity : 0);
-          nv.setColormap(nvVolume.id, settings.colormap);
-          if (settings.invert) nvVolume.colormapInvert = true;
-          nvVolume.colorbarVisible = settings.showColorbar;
-          // The scene-wide switch for colorbars, as this layer can start with its own on (a scene)
-          nv.opts.isColorbar = isAnyColorbarActive(selectLayerSettings(layerState));
+        // nv.setColormap() calls updateGLVolume() internally, which re-triggers NiiVue's
+        // own cal_min/cal_max auto-scan => cal_min/cal_max/colormapType MUST be set after
+        // this block, not before, or they get silently fall back to the auto-scanned values.
+        nv.setOpacity(nvIndex, settings.visible ? settings.opacity : 0);
+        nv.setColormap(nvVolume.id, settings.colormap);
+        if (settings.invert) nvVolume.colormapInvert = true;
+        nvVolume.colorbarVisible = settings.showColorbar;
+        // The scene-wide switch for colorbars, as this layer can start with its own on (a scene)
+        nv.opts.isColorbar = isAnyColorbarActive(selectLayerSettings(layerState));
 
-          // Fixed cal_min/cal_max (rather than NiiVue's auto-scan) keeps the color scale
-          // consistent with connectome mode, and avoids a "% of voxels are zero" warning
-          // from the auto-scan seeing this grid's mostly-empty background. Resolved from the
-          // user's chosen fraction of this layer's own boundMin/boundMax, same as connectome
-          // mode above — so it survives into the next click's new bound instead of resetting.
-          const { boundMin: esiVolBoundMin, boundMax: esiVolBoundMax } =
-            getCalBounds(activeEsiLayer);
-          nvVolume.cal_min = fractionToCalValue(settings.cal_min, esiVolBoundMin, esiVolBoundMax);
-          nvVolume.cal_max = fractionToCalValue(settings.cal_max, esiVolBoundMin, esiVolBoundMax);
-          // 2 = ZERO_TO_MAX_TRANSLUCENT_BELOW_MIN (COLORMAP_TYPE isn't a runtime export of
-          // @niivue/niivue, only a TS-only enum). Voxels below cal_min get a hard alpha=0
-          // cutoff in NiiVue's shader — unlike type 1's smooth (f/cal_min)² ramp, there's no
-          // continuous scaling near-zero values can land on unpredictably.
-          nvVolume.colormapType = 2;
+        // Fixed cal_min/cal_max (rather than NiiVue's auto-scan) keeps the color scale
+        // consistent with connectome mode, and avoids a "% of voxels are zero" warning
+        // from the auto-scan seeing this grid's mostly-empty background. Resolved from the
+        // user's chosen fraction of this layer's own boundMin/boundMax, same as connectome
+        // mode above — so it survives into the next click's new bound instead of resetting.
+        const { boundMin: esiVolBoundMin, boundMax: esiVolBoundMax } =
+          getCalBounds(activeEsiLayer);
+        nvVolume.cal_min = fractionToCalValue(settings.cal_min, esiVolBoundMin, esiVolBoundMax);
+        nvVolume.cal_max = fractionToCalValue(settings.cal_max, esiVolBoundMin, esiVolBoundMax);
+        // 2 = ZERO_TO_MAX_TRANSLUCENT_BELOW_MIN (COLORMAP_TYPE isn't a runtime export of
+        // @niivue/niivue, only a TS-only enum). Voxels below cal_min get a hard alpha=0
+        // cutoff in NiiVue's shader — unlike type 1's smooth (f/cal_min)² ramp, there's no
+        // continuous scaling near-zero values can land on unpredictably.
+        nvVolume.colormapType = 2;
 
-          if (staleVolume) {
-            const staleIndex = nv.volumes.indexOf(staleVolume);
-            if (staleIndex !== -1) nv.removeVolumeByIndex(staleIndex);
-          }
-          moveVolumeToCardPlace(nv);
+        if (staleVolume) {
+          const staleIndex = nv.volumes.indexOf(staleVolume);
+          if (staleIndex !== -1) nv.removeVolumeByIndex(staleIndex);
+        }
+        moveVolumeToCardPlace(nv);
 
-          showStrongestSource(nv, esiLayer.maxSourcePowerLocation);
-          nv.updateGLVolume();
-        })
-        .catch((err) => console.error('ESI volume failed to load', err));
+        showStrongestSource(nv, esiLayer.maxSourcePowerLocation);
+      }).catch((err) => console.error('ESI volume failed to load', err));
     }
   }, [esiLayer, isEsiVolumeMode, isLoading, layerState, nvRef, nvTopoRef]);
 

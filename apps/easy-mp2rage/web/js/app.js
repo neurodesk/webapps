@@ -1,5 +1,10 @@
 import { createDicomConverter, registerAppAutomation } from '../vendor/webapp-components/src/automation/index.js';
 import { anatomicalGrid } from "./orientation.js";
+import {
+  formatFilenameHtml,
+  selectAutoPreviewTarget,
+  selectInitialPreviewFile,
+} from "./input-preview.js";
 import { fileField, technicalLog, setViewerVisible } from "./workspace.js";
 import {
   ProgressManager,
@@ -25,9 +30,12 @@ import initWasm, {
 let wasmReady;
 function ensureWasm() {
   if (!wasmReady)
-    wasmReady = initWasm(
-      new URL("../vendor/easy-mp2rage/wasm/mp2rage_wasm_bg.wasm", import.meta.url)
-    );
+    wasmReady = initWasm({
+      module_or_path: new URL(
+        "../vendor/easy-mp2rage/wasm/mp2rage_wasm_bg.wasm",
+        import.meta.url
+      ),
+    });
   return wasmReady;
 }
 
@@ -205,6 +213,7 @@ async function addFiles(fileList) {
     log('In BIDS mode, switch to "Single dataset" to load individual files.');
     return;
   }
+  const added = [];
   for (const file of fileList) {
     const lower = file.name.toLowerCase();
     const buf = await file.arrayBuffer();
@@ -226,6 +235,7 @@ async function addFiles(fileList) {
     try {
       const rec = await readImageRecord(file, buf);
       state.files.push(rec);
+      added.push(rec);
       log(`loaded ${file.name}  [${rec.dims.join("×")}]  → ${rec.role}`);
     } catch (e) {
       log(`failed to read ${file.name}: ${e}`);
@@ -234,6 +244,7 @@ async function addFiles(fileList) {
   if (typeof invalidatePacsResult === "function") invalidatePacsResult();
   renderTable();
   refreshRunState();
+  autoPreviewAddedInputs(added);
 }
 
 function applySidecar(name, js) {
@@ -283,7 +294,7 @@ function renderTable() {
     nameTd.setAttribute("role", "button");
     nameTd.setAttribute("tabindex", "0");
     nameTd.setAttribute("aria-label", "Preview " + f.name);
-    nameTd.innerHTML = `👁 <span>${esc(f.name)}</span><p class="nd-hint">${f.dims.join(" × ")}</p>`;
+    nameTd.innerHTML = `👁 <span>${formatFilenameHtml(f.name, esc)}</span><p class="nd-hint">${f.dims.join(" × ")}</p>`;
     nameTd.onclick = () => previewInput(f);
     nameTd.onkeydown = (e) => {
       if (e.key === "Enter" || e.key === " ") {
@@ -314,7 +325,16 @@ function renderTable() {
     b.textContent = "✕";
     b.setAttribute("aria-label", "Remove " + f.name);
     b.onclick = () => {
-      state.files.splice(i, 1);
+      const [removed] = state.files.splice(i, 1);
+      if (removed === currentPreviewFile) {
+        currentPreviewFile = null;
+        delete outputs.__preview;
+        if (!isShowingComputedResult()) {
+          const fallback = selectInitialPreviewFile(state.files);
+          if (fallback) previewInput(fallback, true, { scroll: false });
+          else setViewerVisible(false);
+        }
+      }
       invalidatePacsResult();
       renderTable();
       refreshRunState();
@@ -326,8 +346,9 @@ function renderTable() {
   // JSON sidecar rows
   for (const [i, j] of state.jsons.entries()) {
     const tr = document.createElement("tr");
-    tr.innerHTML = `<td>📄 ${esc(
-      j.name
+    tr.innerHTML = `<td>📄 ${formatFilenameHtml(
+      j.name,
+      esc
     )}</td><td class="nd-hint">JSON parameters</td>`;
     const del = document.createElement("td");
     const b = document.createElement("button");
@@ -503,7 +524,7 @@ async function addDicomFolder(name, files) {
     return;
   }
   const dims = Array.from(v.dims);
-  state.files.push({
+  const rec = {
     name,
     dims,
     affine: v.affine,
@@ -513,7 +534,8 @@ async function addDicomFolder(name, files) {
     imageType: v.image_type,
     seriesDesc: v.series_desc,
     src: { concat, offsets },
-  });
+  };
+  state.files.push(rec);
   if (typeof invalidatePacsResult === "function") invalidatePacsResult();
   log(
     `  ${name} → [${dims.join("×")}] role ${v.role}${
@@ -541,6 +563,7 @@ async function addDicomFolder(name, files) {
   if (typeof invalidatePacsResult === "function") invalidatePacsResult();
   renderTable();
   refreshRunState();
+  autoPreviewAddedInputs([rec]);
 }
 
 fileField.onFiles(async (files) => {
@@ -611,9 +634,30 @@ function freshWorker() {
 }
 
 const outputs = {}; // key -> {data, dims, affine, label, range, cmap}
+let curKey = "t1";
+let lastViews = null; // result view list, so input previews can offer a way back
+let currentPreviewFile = null;
+function isShowingComputedResult() {
+  return (
+    !$("#viewerWrap").hidden
+    && curKey !== "__preview"
+    && Boolean(outputs[curKey])
+  );
+}
+function autoPreviewAddedInputs(addedFiles, { includeResultViews = true } = {}) {
+  const target = selectAutoPreviewTarget({
+    addedFiles,
+    allFiles: state.files,
+    currentPreviewFile,
+    showingComputedResult: isShowingComputedResult(),
+  });
+  if (target) previewInput(target, includeResultViews, { scroll: false });
+}
 function clearOutputs() {
   derivedFiles = [];
   lastT1Run = null;
+  lastViews = null;
+  currentPreviewFile = null;
   for (const k of Object.keys(outputs)) delete outputs[k];
   results.render();
   $("#outputSection").open = false;
@@ -1291,8 +1335,6 @@ const CMAPS = {
     [240, 249, 33],
   ]),
 };
-let curKey = "t1";
-let lastViews = null; // result view list, so input previews can offer a way back
 const planeIdx = { ax: 0, co: 0, sa: 0 }; // current slice index per orthogonal plane
 
 // default slice positions for a freshly shown volume: axial ~2/3 up, others mid
@@ -1347,12 +1389,13 @@ function robustRange(data) {
 
 // Load an input volume into the same slice viewer used for outputs, so inputs
 // can be checked visually before/after running.
-function previewInput(f, includeResultViews = true) {
+function previewInput(f, includeResultViews = true, { scroll = true } = {}) {
   if (!f || !f.data || !f.data.length) {
     log(`cannot preview ${f?.name || "?"} (no data, re-add the file)`);
     return;
   }
   const dims = (f.dims || []).slice(0, 3);
+  currentPreviewFile = f;
   outputs.__preview = {
     data: f.data,
     dims,
@@ -1374,7 +1417,7 @@ function previewInput(f, includeResultViews = true) {
   setViewerVisible(true);
   $("#viewSel").value = "__preview";
   showView("__preview");
-  if (!bidsMode)
+  if (scroll && !bidsMode)
     $("#viewerWrap").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
@@ -2736,7 +2779,6 @@ async function setupExamples() {
       clearOutputs();
       revokeDownloadUrls();
       $("#downloads").replaceChildren();
-      setViewerVisible(false);
       state.files = records;
       state.jsons = [];
       if (typeof resetPacsSession === "function") resetPacsSession();
@@ -2749,6 +2791,12 @@ async function setupExamples() {
       $("#paramSrcNote").textContent = "Published example acquisition settings";
       renderTable();
       refreshRunState();
+      const previewTarget = selectInitialPreviewFile(state.files);
+      if (previewTarget && typeof previewInput === "function") {
+        await previewInput(previewTarget, false, { scroll: false });
+      } else {
+        setViewerVisible(false);
+      }
     },
     onStatus: (message) => log(message),
   });
@@ -2852,6 +2900,8 @@ function setupPacsPanel() {
       renderTable();
       refreshRunState();
       refreshPacsSendButton();
+      const previewTarget = selectInitialPreviewFile(state.files);
+      if (previewTarget) previewInput(previewTarget, false, { scroll: false });
     },
     onDiscarded: () => {
       activePacsContext = null;

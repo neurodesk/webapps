@@ -17,5 +17,6 @@ def analyze():
     return result(["record", "observed", "probability"], rows,
                   {"Complete": len(y), "Positive": label, "Pseudo R²": fit.prsquared},
                   "Fitted probabilities are in-sample. Intervals are 95% Wald intervals for odds ratios.",
-                  scatter([[pr, int(cls)] for pr, cls in zip(prob, y)], "Probability", "Observed positive"),
+                  scatter([[pr, int(cls), 0, int(i) + 1] for i, pr, cls in zip(pos, prob, y)],
+                          "Probability", "Observed positive", xRange=[0, 1], yRange=[0, 1]),
                   table=subtable(["Term", "Log odds", "Odds ratio", "Lower", "Upper", "p"], coefficients))

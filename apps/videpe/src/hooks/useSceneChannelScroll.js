@@ -13,7 +13,13 @@ import { useLayoutEffect, useRef } from 'react';
  *   yet, or stacked).
  * @param {number} params.rowCount - how many rows there are.
  */
-export function useSceneChannelScroll({ containerRef, firstVisibleChannel, rowHeight, rowCount }) {
+export function useSceneChannelScroll({
+  containerRef,
+  firstVisibleChannel,
+  rowHeight,
+  rowCount,
+  onScrollApplied,
+}) {
   const heldChannelRef = useRef(firstVisibleChannel); // null once the user takes over
 
   // The user takes over: by wheel, or by pressing on the list, its scrollbar or a touchscreen
@@ -35,6 +41,8 @@ export function useSceneChannelScroll({ containerRef, firstVisibleChannel, rowHe
     // No scene position (any more), or no rows to scroll to
     if (!heldChannelRef.current || rowHeight === 0) return;
     // The browser stops at the end of the list by itself
-    containerRef.current.scrollTop = (heldChannelRef.current - 1) * rowHeight;
-  }, [containerRef, rowHeight, rowCount]);
+    const targetScrollTop = (heldChannelRef.current - 1) * rowHeight;
+    containerRef.current.scrollTop = targetScrollTop;
+    onScrollApplied?.(containerRef.current.scrollTop);
+  }, [containerRef, rowHeight, rowCount, onScrollApplied]);
 }

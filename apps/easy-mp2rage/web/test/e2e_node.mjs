@@ -5,15 +5,14 @@
 //
 // run:  node web/test/e2e_node.mjs
 import { readFileSync } from 'fs';
-import { fileURLToPath } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 import { dirname, resolve } from 'path';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(here, '..', '..');
-const readNifti = (await import(resolve(here, '../vendor/easy-mp2rage/src/nifti.js'))).readNifti;
-const { writeNiftiGz } = await import(resolve(here, '../vendor/easy-mp2rage/src/nifti.js'));
-const wasm = await import(resolve(here, '../vendor/easy-mp2rage/wasm/mp2rage_wasm.js'));
-await wasm.default(readFileSync(resolve(here, '../vendor/easy-mp2rage/wasm/mp2rage_wasm_bg.wasm')));
+const { readNifti, writeNiftiGz } = await import(pathToFileURL(resolve(here, '../vendor/easy-mp2rage/src/nifti.js')).href);
+const wasm = await import(pathToFileURL(resolve(here, '../vendor/easy-mp2rage/wasm/mp2rage_wasm.js')).href);
+await wasm.default({ module_or_path: readFileSync(resolve(here, '../vendor/easy-mp2rage/wasm/mp2rage_wasm_bg.wasm')) });
 
 const ab = (p) => { const b = readFileSync(p); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); };
 function readNpy(p) {

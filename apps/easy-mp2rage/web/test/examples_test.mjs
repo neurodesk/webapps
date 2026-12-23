@@ -1,25 +1,63 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { selectInitialPreviewFile } from '../js/input-preview.js';
 
 const examples = JSON.parse(await readFile(new URL('../../examples.json', import.meta.url)));
 const source = await readFile(new URL('../js/app.js', import.meta.url), 'utf8');
 const setupBody = source.split('async function setupExamples() {')[1].split('\nvoid setupExamples()')[0];
-const makeSetup = new Function('createExampleSelector', 'fetch', 'document', '$', 'running', 'state', 'setAppMode', 'readImageRecord', 'renderTable', 'refreshRunState', 'log', `let exampleSelector; const clearOutputs = () => {}; const revokeDownloadUrls = () => {}; const setViewerVisible = () => {}; return async function() {${setupBody}`);
+const makeSetup = new Function(
+  'createExampleSelector',
+  'fetch',
+  'document',
+  '$',
+  'running',
+  'state',
+  'setAppMode',
+  'readImageRecord',
+  'renderTable',
+  'refreshRunState',
+  'log',
+  'selectInitialPreviewFile',
+  'previewInput',
+  'setViewerVisible',
+  `let exampleSelector; const clearOutputs = () => {}; const revokeDownloadUrls = () => {}; return async function() {${setupBody}`,
+);
 
-test('the real brain example loads its complete bundle and matched acquisition parameters', async () => {
+test('the real brain example loads its complete bundle, matched parameters, and previews UNI before ready', async () => {
   let options;
   const selector = {};
   const state = { files: [], jsons: [] };
   const fields = new Map();
+  const previewCalls = [];
+  const visibilityCalls = [];
   const $ = id => {
     if (!fields.has(id)) fields.set(id, { value: '', replaceChildren() {}, before(element) { assert.equal(element, selector); } });
     return fields.get(id);
   };
   $('#taskSel').value = 'b1only';
-  const setup = makeSetup(value => { options = value; return selector; },
-    async () => ({ ok: true, json: async () => examples }), { baseURI: 'https://example.org/easy-mp2rage/' },
-    $, false, state, () => {}, async file => ({ name: file.name }), () => {}, () => {}, () => {});
+  const setup = makeSetup(
+    value => { options = value; return selector; },
+    async () => ({ ok: true, json: async () => examples }),
+    { baseURI: 'https://example.org/easy-mp2rage/' },
+    $,
+    false,
+    state,
+    () => {},
+    async file => ({
+      name: file.name,
+      role: /uni/i.test(file.name) ? 'UNI' : /inv1/i.test(file.name) ? 'INV1' : /inv2/i.test(file.name) ? 'INV2' : 'B1 map',
+      data: new Float32Array([1, 2, 3]),
+    }),
+    () => {},
+    () => {},
+    () => {},
+    selectInitialPreviewFile,
+    async (file, includeResultViews, opts) => {
+      previewCalls.push({ name: file.name, role: file.role, includeResultViews, opts });
+    },
+    (visible) => visibilityCalls.push(visible),
+  );
   await setup();
   const files = examples[0].files.map(file => new File(['volume'], file.name));
   await options.onLoad(examples[0], { fetchFiles: async () => files, assertCurrent() {} });
@@ -28,6 +66,13 @@ test('the real brain example loads its complete bundle and matched acquisition p
   assert.equal($('#mp_ti1').value, 0.8);
   assert.equal($('#b1_type').value, 'relative');
   assert.equal($('#taskSel').value, 'b1only');
+  assert.deepEqual(previewCalls, [{
+    name: 'MP2RAGE_UNI.nii.gz',
+    role: 'UNI',
+    includeResultViews: false,
+    opts: { scroll: false },
+  }]);
+  assert.deepEqual(visibilityCalls, []);
 });
 
 for (const stage of ['file read', 'NIfTI decode']) {
@@ -40,6 +85,7 @@ for (const stage of ['file read', 'NIfTI decode']) {
     const gate = new Promise(resolve => { resume = resolve; });
     const state = { files: [{ name: 'original_UNI.nii' }], jsons: [] };
     const fields = new Map();
+    const previewCalls = [];
     const $ = id => {
       if (!fields.has(id)) fields.set(id, { value: 'original', replaceChildren() {}, before(element) { assert.equal(element, selector); } });
       return fields.get(id);
@@ -53,9 +99,22 @@ for (const stage of ['file read', 'NIfTI decode']) {
     }, () => 'UNI');
     const file = new File(['image'], 'phantom_UNI.nii');
     if (stage === 'file read') file.arrayBuffer = async () => { entered(); await gate; return new ArrayBuffer(1); };
-    const setup = makeSetup(value => { options = value; return selector; },
-      async () => ({ ok: true, json: async () => examples }), { baseURI: 'https://example.org/easy-mp2rage/' },
-      $, false, state, () => {}, readRecord, () => {}, () => {}, () => {});
+    const setup = makeSetup(
+      value => { options = value; return selector; },
+      async () => ({ ok: true, json: async () => examples }),
+      { baseURI: 'https://example.org/easy-mp2rage/' },
+      $,
+      false,
+      state,
+      () => {},
+      readRecord,
+      () => {},
+      () => {},
+      () => {},
+      selectInitialPreviewFile,
+      (fileRecord) => previewCalls.push(fileRecord),
+      () => {},
+    );
     await setup();
     const loading = options.onLoad(examples[0], { fetchFiles: async () => [file], assertCurrent: () => controller.signal.throwIfAborted() });
     await paused;
@@ -67,5 +126,6 @@ for (const stage of ['file read', 'NIfTI decode']) {
     await assert.rejects(loading, { name: 'AbortError' });
     assert.deepEqual(state.files, [{ name: 'patient_UNI.nii' }]);
     assert.equal($('#mp_tr').value, 'patient parameter');
+    assert.deepEqual(previewCalls, []);
   });
 }

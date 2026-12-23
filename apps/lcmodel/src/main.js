@@ -85,6 +85,12 @@ import { renderErrorBudgetView } from "./error-budget-view.js";
 import { renderFmrsTables } from "./fmrs-view.js";
 import { renderGroupTable } from "./group-view.js";
 import { createMrsiViewer } from "./mrsi-view.js";
+import {
+  buildRawFilePreview,
+  fetchFidaRawPreview,
+  rawPreviewCaption,
+  renderRawPreviewSvg,
+} from "./raw-preview.js";
 import { createTissuePanel } from "./tissue-panel.js";
 import { createWorkerSession } from "./worker-session.js";
 
@@ -284,6 +290,9 @@ let activeBasisReadGen = null; // basisGeneration of the current in-flight loadB
 let pendingDeferredBasis = null; // { gen, basis, file } finished reading while an import was busy
 /** Each dataset's last fit, fitted, failed or cancelled, by dataset index. */
 const fits = new Map();
+/** Cached raw (unfitted) spectrum previews by dataset index (0 for .RAW). */
+const rawPreviews = new Map();
+let previewRequestGen = 0;
 let processed = null; // FID-A result shown in the viewer
 let fit = null; // parsed LCModel output shown in the viewer
 let activeEntry = null; // entry currently shown in the viewer (conventional, grand mean, or fMRS window)
@@ -556,6 +565,49 @@ function syncConcPanel({ resetScroll = false } = {}) {
   }
 }
 
+/** The cached raw (unfitted) spectrum preview for the active dataset, if any. */
+function currentRawPreview() {
+  if (!input || input.kind === "mrsi") return null;
+  return rawPreviews.get(input.kind === "fida" ? input.index : 0) ?? null;
+}
+
+/** Recompute (for .RAW) or fetch on demand (for FID-A) the active dataset's raw preview. */
+function refreshActivePreview() {
+  if (!input || input.kind === "mrsi") return;
+  if (input.kind === "raw") {
+    const preview = buildRawFilePreview(input.text, {
+      ...acquisitionFromFields(),
+      edited: isEdited(0),
+      label: input.name,
+    });
+    if (preview) rawPreviews.set(0, preview);
+    else rawPreviews.delete(0);
+    setViewEnabled("fit", Boolean(fit || preview));
+    if (!fit && view === "fit") showView("fit");
+    return;
+  }
+  const targetIndex = input.index;
+  if (rawPreviews.has(targetIndex)) {
+    setViewEnabled("fit", Boolean(fit || rawPreviews.get(targetIndex)));
+    if (!fit && !fits.get(targetIndex) && view === "fit") showView("fit");
+    return;
+  }
+  if (busy || !worker || input.stale) return;
+  const gen = ++previewRequestGen;
+  const ownerSession = spectraSessionId;
+  const session = worker;
+  void fetchFidaRawPreview(session, input, targetIndex)
+    .then((preview) => {
+      if (gen !== previewRequestGen || spectraSessionId !== ownerSession || input?.kind !== "fida") return;
+      if (preview) rawPreviews.set(targetIndex, preview);
+      if (input.index === targetIndex) {
+        setViewEnabled("fit", Boolean(fit || preview));
+        if (!busy && !fit && !fits.get(targetIndex) && view === "fit") showView("fit");
+      }
+    })
+    .catch(() => {});
+}
+
 /** Clear the fit shown in the viewer and sidebar (stored fits stay). */
 function clearResults() {
   processed = null;
@@ -575,6 +627,7 @@ function clearResults() {
   syncConcPanel();
   tissue.hide();
   for (const v of VIEWS) if (!["group", "voxel", "fmrs", "mrsi"].includes(v.id)) setViewEnabled(v.id, false);
+  setViewEnabled("fit", Boolean(currentRawPreview()));
   setViewEnabled("fmrs", Boolean(fmrsResult));
   setViewEnabled("mrsi", input?.kind === "mrsi" || Boolean(mrsiResult));
   renderResultList();
@@ -1338,6 +1391,25 @@ async function loadFiles(request, signal) {
         droppedEvents = { ambiguous: evFiles.length };
       }
     }
+    const restoredSession = !automation && next && change.kind === "replacement" && undoSessionState && sameFileList(undoSessionState.files, files)
+      ? undoSessionState
+      : null;
+    if (restoredSession && next?.kind === "fida") {
+      if (restoredSession.editOverrides?.size) {
+        for (const ds of next.datasets) {
+          if (restoredSession.editOverrides.has(ds.path)) ds.editOverride = restoredSession.editOverrides.get(ds.path);
+        }
+      }
+      if (restoredSession.selectedPath) {
+        const idx = next.datasets.findIndex((d) => d.path === restoredSession.selectedPath);
+        if (idx >= 0) next.index = idx;
+      }
+    }
+    let stagedPreview = null;
+    if (!automation && next?.kind === "fida" && candidate?.session) {
+      progress.setIndeterminate("Generating spectrum preview…");
+      stagedPreview = await fetchFidaRawPreview(candidate.session, next, next.index, importSignal);
+    }
     importSignal.throwIfAborted();
     importSignal.removeEventListener("abort", stopCandidate);
     signal?.removeEventListener("abort", abort);
@@ -1380,24 +1452,10 @@ async function loadFiles(request, signal) {
       const prevEditOverrides = input?.kind === "fida"
         ? new Map(input.datasets.filter((d) => d.editOverride !== undefined).map((d) => [d.path, d.editOverride]))
         : null;
-      const restoredSession = !automation && change.kind === "replacement" && undoSessionState && sameFileList(undoSessionState.files, files)
-        ? undoSessionState
-        : null;
       if (change.kind === "replacement" || change.kind === "water-reference") {
         undoSessionState = !automation && prevSpectra.length
           ? { files: prevSpectra, mode: prevMode, selectedPath: prevSelectedPath, editOverrides: prevEditOverrides }
           : null;
-      }
-      if (restoredSession && next.kind === "fida") {
-        if (restoredSession.editOverrides?.size) {
-          for (const ds of next.datasets) {
-            if (restoredSession.editOverrides.has(ds.path)) ds.editOverride = restoredSession.editOverrides.get(ds.path);
-          }
-        }
-        if (restoredSession.selectedPath) {
-          const idx = next.datasets.findIndex((d) => d.path === restoredSession.selectedPath);
-          if (idx >= 0) next.index = idx;
-        }
       }
       worker?.terminate();
       worker = ((next.kind === "fida" || next.kind === "mrsi") && candidate?.session) ? candidate.session : null;
@@ -1405,6 +1463,9 @@ async function loadFiles(request, signal) {
       input = next;
       if (input.kind === "fida") syncWaterTargets(input);
       fits.clear();
+      previewRequestGen += 1;
+      rawPreviews.clear();
+      if (input.kind === "fida" && stagedPreview) rawPreviews.set(input.index, stagedPreview);
       fmrsResult = null;
       fmrsWindowIndex = -1;
       mrsiResult = input.prefittedResult ?? null;
@@ -1434,6 +1495,15 @@ async function loadFiles(request, signal) {
         if (p.frequencyMHz) $("hzpppmInput").value = String(p.frequencyMHz);
         if (p.dwellTimeMs) $("dwellInput").value = String(p.dwellTimeMs);
       }
+      if (!automation && input.kind === "raw") {
+        const rawPrev = buildRawFilePreview(input.text, {
+          ...acquisitionFromFields(),
+          edited: isEdited(0),
+          label: input.name,
+        });
+        if (rawPrev) rawPreviews.set(0, rawPrev);
+      }
+      setViewEnabled("fit", Boolean(fit || currentRawPreview()));
       $("fileInfo").hidden = false;
       const sourceNames = (input.kind === "fida" || input.kind === "mrsi") ? [...new Set(input.sources.map((s) => s.file.name))] : [];
       $("fileInfo").textContent = input.kind === "raw" ? input.name : sourceNames.length > 6 ? `${sourceNames.length} files` : sourceNames.join(", ");
@@ -1441,7 +1511,7 @@ async function loadFiles(request, signal) {
       $("emptyState").textContent = input.kind === "mrsi"
         ? "MRSI grid loaded. Check the basis set and mask, then fit."
         : datasetCount() > 1 ? "Data loaded. Check the basis set, then fit all datasets." : "Data loaded. Check the basis set, then preprocess and fit.";
-      $("emptyState").hidden = input.kind === "mrsi";
+      $("emptyState").hidden = input.kind === "mrsi" || Boolean(currentRawPreview());
       if (input.kind === "mrsi") {
         const g = input.grids[input.index];
         if (!automation && !g.prefitted) $("fitMethod").value = "quest";
@@ -1510,7 +1580,13 @@ async function loadFiles(request, signal) {
     if (nextT1) {
       $("tissueSection").open = true;
       await abortable(presentation, importSignal);
-    } else if (next && view === "voxel" && tissue.hasT1) showView("voxel");
+    } else if (next && view === "voxel" && tissue.hasT1) {
+      showView("voxel");
+    } else if (next && next.kind !== "mrsi" && !(view === "group" && hasGroup()) && !(view === "fmrs" && fmrsResult)) {
+      showView("fit");
+    } else if (anatomy.kind === "clear" && view === "voxel") {
+      showView(input?.kind === "mrsi" ? "mrsi" : "fit");
+    }
     const waterMessage = wildcardWater
       ? wildcardWater.attached < wildcardWater.total
         ? `Water reference attached to ${wildcardWater.attached} of ${wildcardWater.total} datasets (incompatible or overridden datasets kept their existing references).`
@@ -2043,6 +2119,7 @@ async function run({ throwOnError = false } = {}) {
     if (error.name === "AbortError") {
       progress.reset("Cancelled");
       status("Cancelled");
+      if (!fit && currentRawPreview() && view === "fit") showView("fit");
     } else {
       progress.end(error.message, { success: false });
       status(error.message, true);
@@ -2269,6 +2346,7 @@ async function runFmrs({ throwOnError = false } = {}) {
     if (error.name === "AbortError") {
       progress.reset("Cancelled");
       status("Cancelled");
+      if (!fit && currentRawPreview() && view === "fit") showView("fit");
     } else {
       progress.end(error.message, { success: false });
       status(error.message, true);
@@ -2534,7 +2612,13 @@ function selectDataset(k, { keepView = false } = {}) {
   renderGroup();
   const entry = fits.get(k);
   if (entry) showEntry(entry, { view: keepView && view === "group" ? "group" : "fit" });
-  else clearResults();
+  else {
+    clearResults();
+    if (!keepView || (view !== "group" && !(view === "voxel" && tissue.hasT1) && !(view === "fmrs" && fmrsResult))) {
+      showView(view === "voxel" && tissue.hasT1 ? "voxel" : "fit");
+    }
+    refreshActivePreview();
+  }
 }
 
 function showView(id) {
@@ -2710,8 +2794,17 @@ function showView(id) {
     }
     $("plotLabel").textContent = `Data (grey), ${label} (coloured), baseline (dashed), residual (top)${fit.coord.gaps.length ? "; shaded: not fitted" : ""}`;
   } else {
-    plot.replaceChildren();
-    $("plotLabel").textContent = "";
+    const preview = id === "fit" ? currentRawPreview() : null;
+    const failedEntry = input && input.kind !== "mrsi" ? fits.get(input.kind === "fida" ? input.index : 0) : null;
+    if (preview && !failedEntry) {
+      plot.innerHTML = renderRawPreviewSvg(preview);
+      $("emptyState").hidden = true;
+      $("plotLabel").textContent = rawPreviewCaption(preview, { datasetCount: datasetCount() });
+    } else {
+      plot.replaceChildren();
+      $("plotLabel").textContent = "";
+      if (!failedEntry && input && input.kind !== "mrsi") $("emptyState").hidden = false;
+    }
   }
 }
 
@@ -3020,10 +3113,13 @@ $("editedToggle").addEventListener("change", () => {
   ds.editOverride = $("editedToggle").checked;
   // The stored fit and any fMRS analysis used the other reading of the transients.
   fits.delete(input.index);
+  rawPreviews.delete(input.index);
   clearFmrsResult();
   clearResults();
   showDataset();
   renderGroup();
+  if (view !== "voxel" || !tissue.hasT1) showView("fit");
+  refreshActivePreview();
 });
 $("basisSelect").addEventListener("change", () => {
   showBasisAdvice();
@@ -3122,6 +3218,7 @@ groupShow.addEventListener("change", renderGroup);
 for (const id of ["hzpppmInput", "dwellInput"]) $(id).addEventListener("input", () => {
   recommend();
   updateRunButton();
+  if (input?.kind === "raw" && !fit) refreshActivePreview();
 });
 $("runButton").addEventListener("click", () => void (fmrsActive() ? runFmrs() : datasetCount() > 1 ? runGroup() : run()));
 $("runSelectedButton").addEventListener("click", () => void run());
@@ -3387,6 +3484,7 @@ async function runMrsi({ throwOnError = false, mrsiOptions = mrsiSettings() } = 
     if (error.name === "AbortError") {
       progress.reset("Cancelled");
       status("Cancelled");
+      if (!fit && currentRawPreview() && view === "fit") showView("fit");
     } else {
       progress.end(error.message, { success: false });
       status(error.message, true);
