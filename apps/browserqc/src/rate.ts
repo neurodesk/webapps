@@ -25,6 +25,7 @@ export const MIN_RATING_SECONDS = 10 // MRIQC's MINIMUM_RATING_TIME: discourages
 
 const MIN_RATING_MS = MIN_RATING_SECONDS * 1000
 const IDLE_HINT = 'Load an image to rate it.'
+const INTERACTION_HINT = 'Adjust rating or add a note to save.'
 const READY_HINT = 'Ready to download rating.'
 
 function unrefTimer(handle: ReturnType<typeof setTimeout> | ReturnType<typeof setInterval>): void {
@@ -63,6 +64,7 @@ export function createRatingController(root: Document = document): RatingControl
   const hint = root.querySelector<HTMLElement>('#rateHint')
 
   let started = 0 // set by resetRating() once an image is displayed
+  let interacted = false // require at least one user input so untouched defaults are not exported
   let unlockTimer: ReturnType<typeof setTimeout> | null = null
   let countdownTimer: ReturnType<typeof setInterval> | null = null
 
@@ -93,9 +95,14 @@ export function createRatingController(root: Document = document): RatingControl
     }
     const remainingMs = MIN_RATING_MS - (Date.now() - started)
     if (remainingMs <= 0) {
+      stopTimers()
+      if (!interacted) {
+        saveBtn.disabled = true
+        if (hint) hint.textContent = INTERACTION_HINT
+        return
+      }
       saveBtn.disabled = false
       if (hint) hint.textContent = READY_HINT
-      stopTimers()
       return
     }
     saveBtn.disabled = true
@@ -118,6 +125,7 @@ export function createRatingController(root: Document = document): RatingControl
   }
 
   const updateOutputs = (): void => {
+    if (started) interacted = true
     const value = Number(slider.value)
     const band = value < 1.5 ? 'Exclude' : value < 2.5 ? 'Poor' : value <= 3.5 ? 'Acceptable' : 'Excellent'
     ratingValue.textContent = `${value.toFixed(1)} · ${band}`
@@ -125,7 +133,7 @@ export function createRatingController(root: Document = document): RatingControl
     syncRatingGate()
   }
 
-  slider.oninput = confidence.oninput = comments.oninput = artifacts.onchange = updateOutputs
+  slider.oninput = slider.onchange = confidence.oninput = confidence.onchange = comments.oninput = artifacts.onchange = updateOutputs
   syncRatingGate()
 
   // A new image: a blank form and a fresh 10 s review clock.
@@ -136,6 +144,7 @@ export function createRatingController(root: Document = document): RatingControl
     ratingValue.textContent = '3.0 · Acceptable'
     confidenceValue.textContent = '2.0 · Confident'
     started = Date.now()
+    interacted = false
     syncRatingGate()
     scheduleUnlock()
   }
@@ -143,6 +152,7 @@ export function createRatingController(root: Document = document): RatingControl
   const clearRating = (): void => {
     stopTimers()
     started = 0
+    interacted = false
     syncRatingGate()
   }
 

@@ -14,7 +14,8 @@ function sliceBetween(startMarker, endMarker) {
 }
 
 function createHarness() {
-  const importSrc = sliceBetween('function clearLoadedInput()', '\npicker.onFiles(importImages);');
+  const clearSrc = sliceBetween('function clearLoadedInput()', '\nasync function ensureViewer(');
+  const importSrc = sliceBetween('async function importImages(', '\npicker.onFiles(importImages);');
   const cancelSrc = sliceBetween('function cancel()', "\n$('cancelButton').onclick = cancel;");
 
   const elements = new Map();
@@ -112,6 +113,7 @@ function createHarness() {
     function __setState(next) { state = next; }
     function __getState() { return state; }
     function __getSnapshot() { return { source, statePhase: state.phase, viewRevision }; }
+    ${clearSrc}
     ${importSrc}
     ${cancelSrc}
   `, context);

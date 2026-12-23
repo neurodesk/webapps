@@ -124,8 +124,6 @@ try {
           const enter = page.locator('#enterAppButton, #landingLaunch').filter({ visible: true }).first();
           if (await enter.count()) await enter.tap();
           if (app.id === 'dicompare') {
-            const openWorkspace = page.getByRole('link', { name: 'Open Workspace', exact: true });
-            if (await openWorkspace.isVisible()) await openWorkspace.tap();
             await expect(page.getByRole('button', { name: 'From data', exact: true })).toBeVisible();
           }
           const welcome = page.locator('#welcomeLater');

@@ -53,7 +53,7 @@ test('ratings require inspection, export MRIQC fields and reset on a new image',
   }
 })
 
-test('rating countdown unlocks download automatically after 10 s without extra edits', async (t) => {
+test('rating countdown requires both 10 s review and user interaction before unlocking download', async (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: 5000 })
   const dom = new JSDOM(indexHtml)
   const { createRatingController } = await import('../src/rate.ts')
@@ -62,6 +62,7 @@ test('rating countdown unlocks download automatically after 10 s without extra e
     const doc = dom.window.document
     const save = doc.querySelector('#rateSave')
     const hint = doc.querySelector('#rateHint')
+    const rating = doc.querySelector('#rating')
     const comments = doc.querySelector('#rateComments')
 
     // Editing before any image loads must not enable Download rating.
@@ -71,7 +72,7 @@ test('rating countdown unlocks download automatically after 10 s without extra e
     assert.equal(save.disabled, true)
     assert.equal(hint.textContent, 'Load an image to rate it.')
 
-    // Loading an image starts a live 10 s countdown.
+    // Loading an image starts a live 10 s countdown; untouched defaults stay locked at 10 s.
     controller.resetRating()
     assert.equal(save.disabled, true)
     assert.equal(hint.textContent, 'Review image before saving (10s remaining)')
@@ -80,12 +81,25 @@ test('rating countdown unlocks download automatically after 10 s without extra e
     assert.equal(save.disabled, true)
     assert.equal(hint.textContent, 'Review image before saving (6s remaining)')
 
-    t.mock.timers.tick(5000)
+    t.mock.timers.tick(6000)
     assert.equal(save.disabled, true)
-    assert.equal(hint.textContent, 'Review image before saving (1s remaining)')
+    assert.equal(hint.textContent, 'Adjust rating or add a note to save.')
 
-    // Without touching any control again, reaching 10 s enables Download rating.
-    t.mock.timers.tick(1000)
+    // Once the reviewer interacts after 10 s, Download rating unlocks immediately.
+    comments.value = 'Checked slices'
+    comments.dispatchEvent(new dom.window.Event('input'))
+    assert.equal(save.disabled, false)
+    assert.equal(hint.textContent, 'Ready to download rating.')
+
+    // Interacting during the countdown unlocks automatically when the 10 s timer finishes.
+    controller.resetRating()
+    t.mock.timers.tick(2000)
+    rating.value = '3.5'
+    rating.dispatchEvent(new dom.window.Event('input'))
+    assert.equal(save.disabled, true)
+    assert.equal(hint.textContent, 'Review image before saving (8s remaining)')
+
+    t.mock.timers.tick(8000)
     assert.equal(save.disabled, false)
     assert.equal(hint.textContent, 'Ready to download rating.')
   } finally {

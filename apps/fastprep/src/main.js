@@ -65,8 +65,16 @@ let reportUrls = [];
 let previewGeneration = 0;
 let currentMosaic = null;
 let currentScanPath = null;
+let lastPreviewLocation = "";
 const scanCells = new Map();
 const decodedCache = new WeakMap();
+
+function setPreviewLocation(text) {
+  lastPreviewLocation = text;
+  if (!$("previewSplit").hidden) {
+    $("location").textContent = text;
+  }
+}
 
 function viewTab(id) {
   return toolbar.viewTabs.querySelector(`[data-view="${id}"]`);
@@ -78,7 +86,12 @@ function showView(id) {
   const showingReport = id === "report" && Boolean(frame);
   if (frame) frame.hidden = !showingReport;
   $("previewSplit").hidden = showingReport || !dataset;
-  if (!showingReport && currentMosaic) paintMosaic(currentMosaic);
+  if (showingReport) {
+    $("location").textContent = `Report · sub-${label}`;
+  } else {
+    $("location").textContent = lastPreviewLocation;
+    if (currentMosaic) paintMosaic(currentMosaic);
+  }
 }
 
 function paintMosaic(mosaic) {
@@ -113,15 +126,32 @@ function paintMosaic(mosaic) {
   ctx.imageSmoothingEnabled = true;
   ctx.drawImage(offscreen, dx, dy, drawW, drawH);
 
-  // Subtle plane labels inside each rendered slice panel.
+  // Subtle plane labels and radiological R/L markers inside each rendered slice panel.
   const panelCount = mosaic.planes.length;
   const panelW = drawW / panelCount;
   ctx.font = `${Math.round(11 * dpr)}px sans-serif`;
   ctx.fillStyle = "rgba(255, 255, 255, 0.78)";
-  ctx.textBaseline = "top";
+  ctx.shadowColor = "rgba(0, 0, 0, 0.75)";
+  ctx.shadowBlur = Math.round(2 * dpr);
   for (let i = 0; i < panelCount; i += 1) {
-    ctx.fillText(mosaic.planes[i], dx + Math.round(i * panelW + 8 * dpr), dy + Math.round(6 * dpr));
+    const panelLeft = dx + Math.round(i * panelW);
+    const panelRight = dx + Math.round((i + 1) * panelW);
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    ctx.fillText(mosaic.planes[i], panelLeft + Math.round(8 * dpr), dy + Math.round(6 * dpr));
+    const marker = mosaic.markers?.[i];
+    if (marker) {
+      const midY = dy + Math.round(drawH / 2);
+      ctx.textBaseline = "middle";
+      ctx.textAlign = "left";
+      ctx.fillText(marker.left, panelLeft + Math.round(6 * dpr), midY);
+      ctx.textAlign = "right";
+      ctx.fillText(marker.right, panelRight - Math.round(6 * dpr), midY);
+    }
   }
+  ctx.textAlign = "left";
+  ctx.shadowColor = "transparent";
+  ctx.shadowBlur = 0;
 }
 
 if (typeof ResizeObserver === "function") {
@@ -154,9 +184,12 @@ async function renderScanPreview(scan, generation) {
     return;
   }
   markActiveScanRow(scan.path);
-  $("location").textContent = `${scan.name} · loading preview…`;
+  let mosaic = decodedCache.get(scan.file);
+  if (!mosaic) {
+    clearCanvas();
+    setPreviewLocation(`${scan.name} · loading preview…`);
+  }
   try {
-    let mosaic = decodedCache.get(scan.file);
     if (!mosaic) {
       const buffer = await scan.file.arrayBuffer();
       if (generation !== previewGeneration || currentScanPath !== scan.path) return;
@@ -172,22 +205,25 @@ async function renderScanPreview(scan, generation) {
     const dimsText = formatDimensions(mosaic.dims, mosaic.frames);
     const entry = scanCells.get(scan.path);
     if (entry) entry.details.textContent = `${dimsText} · ${formatBytes(scan.sizeBytes)}`;
-    $("location").textContent = `${scan.name} · ${dimsText}`;
+    setPreviewLocation(`${scan.name} · ${dimsText}`);
   } catch {
     if (generation !== previewGeneration || currentScanPath !== scan.path) return;
     clearCanvas();
     $("previewStage").hidden = true;
-    $("location").textContent = `${scan.name} · ${formatBytes(scan.sizeBytes)} · click Run fastprep`;
+    setPreviewLocation(`${scan.name} · ${formatBytes(scan.sizeBytes)} · click Run fastprep`);
   }
 }
 
 function renderDatasetSummary(summary, generation) {
   scanCells.clear();
-  const subjectsText = summary.subjects.join(", ");
+  const leadSubject = summary.subject || summary.subjects.join(", ");
+  const extraSubjects = summary.subject && summary.subjects.length > 1
+    ? ` (1 of ${summary.subjects.length} subjects)`
+    : "";
   const ancillary = summary.ancillaryCount
     ? ` + ${summary.ancillaryCount} metadata file${summary.ancillaryCount === 1 ? "" : "s"}`
     : "";
-  $("datasetSummaryLead").textContent = `${subjectsText} · ${summary.scans.length} scan${summary.scans.length === 1 ? "" : "s"}${ancillary}`;
+  $("datasetSummaryLead").textContent = `${leadSubject}${extraSubjects} · ${summary.scans.length} scan${summary.scans.length === 1 ? "" : "s"}${ancillary}`;
   const rows = summary.scans.map((scan) => {
     const tr = document.createElement("tr");
     const modTd = document.createElement("td");
@@ -254,18 +290,20 @@ function showReport() {
 
 function setDataset(files) {
   const paths = datasetPaths(files.map((f) => f.webkitRelativePath || f.name));
-  const subjects = new Set(paths.map((p) => p.split("/")[0]).filter((s) => s.startsWith("sub-")));
-  if (!subjects.size) throw new Error("No sub-* folders found. Choose the BIDS dataset folder.");
+  const subjects = [...new Set(paths.map((p) => p.split("/")[0]).filter((s) => s.startsWith("sub-")))].sort();
+  if (!subjects.length) throw new Error("No sub-* folders found. Choose the BIDS dataset folder.");
   if (active) fail("Cancelled", false);
   const generation = ++previewGeneration;
   dataset = files.map((f, i) => [paths[i], f]);
-  label = [...subjects][0].slice(4);
+  label = subjects[0].slice(4);
+  const activeSubject = `sub-${label}`;
   outputs = null;
+  lastPreviewLocation = "";
   clearReport();
   clearCanvas();
   results.render();
   $("fileInfo").hidden = false;
-  $("fileInfo").textContent = `${files.length} files · ${[...subjects].join(", ")}`;
+  $("fileInfo").textContent = `${files.length} files · ${subjects.join(", ")}`;
   $("dropZone").classList.add("has-files");
   $("emptyState").hidden = true;
   $("previewSplit").hidden = false;
@@ -274,16 +312,16 @@ function setDataset(files) {
   $("gl1").hidden = false;
   showView("preview");
   $("runButton").disabled = false;
-  const summary = summarizeBidsDataset(dataset);
+  const summary = summarizeBidsDataset(dataset, { subject: activeSubject });
   renderDatasetSummary(summary, generation);
-  const primary = selectPreviewScan(summary.scans);
+  const primary = selectPreviewScan(summary, { subject: activeSubject });
   if (primary) {
     void renderScanPreview(primary, generation);
   } else {
     $("previewStage").hidden = true;
-    $("location").textContent = `${files.length} files (${[...subjects].join(", ")}) · click Run fastprep`;
+    setPreviewLocation(`${files.length} files (${activeSubject}) · click Run fastprep`);
   }
-  status(subjects.size > 1 ? "Several subjects: only the first is processed here." : "Dataset loaded");
+  status(subjects.length > 1 ? "Several subjects: only the first is processed here." : "Dataset loaded");
   $("imageInput").dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files } }));
 }
 

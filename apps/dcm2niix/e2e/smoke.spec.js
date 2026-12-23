@@ -31,6 +31,48 @@ test('boots into the shared workspace, isolated and ready for local input', asyn
   await expect(page.locator('#runButton')).toBeDisabled();
 });
 
+test('export hint guides required fields and orthogonal preview scrubs slices without resetting on edits', async ({ page }) => {
+  await page.goto('./');
+  await page.locator('#imageInput').setInputFiles(dicomSeries());
+  await expect(page.locator('#seriesRows tr')).toHaveCount(1, { timeout: 120000 });
+  await expect(page.locator('#runButton')).toBeDisabled();
+  await expect(page.locator('#exportHint')).toBeVisible();
+  await expect(page.locator('#exportHint')).toContainText(/subject/i);
+
+  await expect(page.locator('#seriesPreview')).toBeVisible();
+  await expect(page.locator('#previewCanvas')).toBeVisible();
+  await expect(page.locator('#previewCaption')).toContainText('16×16×4');
+  await expect(page.locator('#previewSliceControls')).toBeVisible();
+  await expect(page.locator('#previewSlice')).toHaveAttribute('max', '3');
+  await expect(page.locator('#previewSliceLabel')).toHaveText('3 / 4');
+
+  const hasPixels = await page.evaluate(() => {
+    const canvas = document.getElementById('previewCanvas');
+    const ctx = canvas.getContext('2d');
+    const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i] > 20) return true;
+    }
+    return false;
+  });
+  expect(hasPixels).toBe(true);
+
+  await page.locator('#previewSlice').fill('0');
+  await expect(page.locator('#previewSliceLabel')).toHaveText('1 / 4');
+
+  await page.locator('#seriesRows select').selectOption('T1w');
+  await page.locator('#seriesRows input[type=checkbox]').check();
+  await expect(page.locator('#previewSliceLabel')).toHaveText('1 / 4');
+  await expect(page.locator('#runButton')).toBeDisabled();
+  await expect(page.locator('#exportHint')).toBeVisible();
+
+  await page.locator('#subject').fill('01');
+  await page.locator('#session').fill('01');
+  await page.locator('#privacy').selectOption('omit');
+  await expect(page.locator('#exportHint')).toBeHidden();
+  await expect(page.locator('#runButton')).toBeEnabled();
+});
+
 for (const type of ['T1w', 'T2w', 'FLAIR']) {
   test(`a single ${type} exports BIDS through the real converter without other modalities`, async ({ page }) => {
     await page.goto('./');

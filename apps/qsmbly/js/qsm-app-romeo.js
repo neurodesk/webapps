@@ -462,15 +462,7 @@ class QSMApp {
       },
       onStatus: (message, error = false) => {
         this.updateOutput(message);
-        if (typeof this.setStatus === 'function') {
-          this.setStatus(message, { error });
-        } else {
-          const textEl = document.getElementById('statusText');
-          if (textEl) {
-            textEl.textContent = message;
-            textEl.classList?.toggle('error', Boolean(error));
-          }
-        }
+        this.setStatus(message, { error });
       },
     });
     const input = document.getElementById('unifiedFiles');

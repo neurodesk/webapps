@@ -3,6 +3,8 @@
  * (DOM-independent so unit tests run directly under Node).
  */
 
+export const WEBGPU_UNAVAILABLE_REASON = "WebGPU unavailable: no compatible GPU adapter found.";
+
 /**
  * Probe for a compatible WebGPU adapter rather than checking only `navigator.gpu`.
  * Browsers such as headless Chromium expose `navigator.gpu` even when
@@ -15,6 +17,17 @@ export async function detectWebGpuAdapter(gpu = globalThis.navigator?.gpu) {
   } catch {
     return null;
   }
+}
+
+/**
+ * Reject explicit WebGPU requests when adapter probing determined WebGPU is
+ * unavailable, before mutating UI controls or starting a registration run.
+ */
+export function assertBackendAvailable(backend, webGpuAvailable) {
+  if (backend === "webgpu" && !webGpuAvailable) {
+    throw new Error(WEBGPU_UNAVAILABLE_REASON);
+  }
+  return backend;
 }
 
 /**

@@ -36,6 +36,7 @@ import {
   viewerEmptyMessage,
 } from './series-text.js';
 import { handoffBlocker, handoffFiles } from './handoff.js';
+import { shouldCancelExample, shouldRethrowViewerError, waitForActiveViewer } from './viewer-lifecycle.js';
 import examples from '../examples.json';
 
 const $ = (id) => document.getElementById(id);
@@ -158,7 +159,7 @@ function notify(message, error = false) {
 }
 
 $('cancelButton').onclick = () => {
-  if (shown === 'index' || exampleControl.dataset.exampleState === 'loading') exampleControl.cancel();
+  if (shouldCancelExample(shown, exampleControl.dataset.exampleState)) exampleControl.cancel();
   if (shown === 'viewer') conversions.cancel(state.seriesUid);
   jobs.get(shown)?.controller.abort();
 };
@@ -299,10 +300,21 @@ async function loadFiles(files, { signal, assertCurrent = () => {}, waitForViewe
     signal?.removeEventListener('abort', abort);
     if (!jobs.has('index')) seriesList.inert = false;
   }
+  const generation = state.generation;
   const showing = selectSeries(first.uid, { signal, rethrow: waitForViewer });
   if (waitForViewer) {
-    await showing;
-    assertCurrent();
+    await waitForActiveViewer({
+      initialPromise: showing,
+      getActivePromise: () => activeViewerPromise,
+      isSameGeneration: () => state.generation === generation,
+      signal,
+      assertCurrent,
+      onAbort: () => {
+        if (state.generation !== generation) return;
+        conversions.cancel(state.seriesUid);
+        jobs.get('viewer')?.controller.abort(signal?.reason);
+      },
+    });
   }
 }
 
@@ -311,6 +323,7 @@ function commit(index) {
   state.index = index;
   state.seriesUid = null;
   state.outputs = null;
+  activeViewerPromise = null;
   conversions.clear(new DOMException('A new input replaced this one', 'AbortError'));
   void clearImage();
   state.acquisitions = null;
@@ -428,7 +441,13 @@ async function showSeries(series, { signal, rethrow = false } = {}) {
       });
     }
     finish('viewer', controller, `${describeSeries(series)} · conversion`, { error });
-    if (rethrow) throw error;
+    if (shouldRethrowViewerError({
+      rethrow,
+      error,
+      signalAborted: Boolean(signal?.aborted),
+      sameGeneration: state.generation === generation,
+      sameSeries: state.seriesUid === series.uid,
+    })) throw error;
   } finally {
     signal?.removeEventListener('abort', abort);
   }

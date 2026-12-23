@@ -1,54 +1,12 @@
 /**
  * Robust display-window calculation for N4 viewer contrast.
  *
- * Computes percentile display bounds `[calMin, calMax]` without altering saved
- * voxel intensities, so outside-mask N4 bias-extrapolation spikes cannot inflate
- * NiiVue's automatic contrast window and darken the corrected brain.
+ * Delegates percentile sampling to `@neurodesk/webapp-components/volume` so
+ * outside-mask N4 bias-extrapolation spikes cannot inflate NiiVue's automatic
+ * contrast window and darken the corrected brain, without altering saved voxels.
  */
 
-const MAX_RESERVOIR_SAMPLES = 65536;
-const INV_2_32 = 1 / 4294967296;
-
-function createReservoir(capacity) {
-  const samples = new Float64Array(capacity);
-  let seen = 0;
-  let count = 0;
-  let state = 0x9e3779b9;
-
-  const nextUniform = () => {
-    state ^= state << 13;
-    state ^= state >>> 17;
-    state ^= state << 5;
-    return (state >>> 0) * INV_2_32;
-  };
-
-  return {
-    get count() {
-      return count;
-    },
-    add(value) {
-      seen += 1;
-      if (count < capacity) {
-        samples[count] = value;
-        count += 1;
-        return;
-      }
-      const slot = Math.floor(nextUniform() * seen);
-      if (slot < capacity) samples[slot] = value;
-    },
-    sorted() {
-      const view = count === samples.length ? samples : samples.subarray(0, count);
-      view.sort();
-      return view;
-    },
-  };
-}
-
-function percentile(sorted, fraction) {
-  if (sorted.length === 1) return sorted[0];
-  const index = Math.min(sorted.length - 1, Math.max(0, Math.round((sorted.length - 1) * fraction)));
-  return sorted[index];
-}
+import { sampleOrderStats } from "@neurodesk/webapp-components/volume";
 
 /** Return the first 3D volume (frame 0) of a 3D or 4D flattened buffer. */
 export function firstFrame(data, dims) {
@@ -74,60 +32,56 @@ export function robustWindow(
   }
 
   const useMask = Boolean(mask && mask.length === data.length);
-  const cap = Math.min(data.length, MAX_RESERVOIR_SAMPLES);
-  const posSamples = createReservoir(cap);
-  const allSamples = createReservoir(cap);
-  const backgroundPosSamples = useMask && anchorBackground ? createReservoir(cap) : null;
+  if (!useMask) {
+    const stats = sampleOrderStats(data, { lowPct, highPct });
+    if (!stats.finiteCount || stats.constant || stats.high <= stats.low) return null;
+    return [stats.low, stats.high];
+  }
 
-  let totalFinite = 0;
+  let maskedCount = 0;
   let totalPos = 0;
   let totalNonPos = 0;
-  let allMin = Infinity;
-  let allMax = -Infinity;
-
   for (let i = 0; i < data.length; i += 1) {
     const value = data[i];
     if (!Number.isFinite(value)) continue;
-    totalFinite += 1;
-    if (value < allMin) allMin = value;
-    if (value > allMax) allMax = value;
-    if (value > 0) {
-      totalPos += 1;
-      backgroundPosSamples?.add(value);
-    } else {
-      totalNonPos += 1;
-    }
-    if (useMask && !mask[i]) continue;
-    allSamples.add(value);
-    if (value > 0) posSamples.add(value);
+    if (value > 0) totalPos += 1;
+    else totalNonPos += 1;
+    if (mask[i]) maskedCount += 1;
+  }
+  if (maskedCount === 0) {
+    return robustWindow(data, { lowPct, highPct, anchorBackground });
   }
 
-  if (totalFinite === 0 || allMax <= allMin) return null;
-
-  const pool = posSamples.count > 0 ? posSamples : allSamples;
-  const values = pool.sorted();
-  if (values.length === 0) {
-    return useMask ? robustWindow(data, { lowPct, highPct, anchorBackground }) : null;
+  const maskedValues = new Float64Array(maskedCount);
+  let offset = 0;
+  for (let i = 0; i < data.length; i += 1) {
+    const value = data[i];
+    if (!Number.isFinite(value) || !mask[i]) continue;
+    maskedValues[offset] = value;
+    offset += 1;
   }
 
-  let calMin = percentile(values, lowPct);
-  const calMax = percentile(values, highPct);
+  const maskedStats = sampleOrderStats(maskedValues, { lowPct, highPct });
+  if (!maskedStats.finiteCount) return null;
 
-  if (anchorBackground && posSamples.count > 0) {
+  let calMin = maskedStats.low;
+  const calMax = maskedStats.high;
+
+  if (anchorBackground && maskedStats.max > 0) {
     if (totalNonPos >= Math.max(1, Math.round(totalPos * lowPct))) {
-      calMin = 0;
-    } else if (backgroundPosSamples && backgroundPosSamples.count > 0) {
-      const backgroundLow = percentile(backgroundPosSamples.sorted(), lowPct);
-      if (backgroundLow < calMin) calMin = backgroundLow;
+      calMin = Math.min(calMin, 0);
+    } else {
+      const fullStats = sampleOrderStats(data, { lowPct, highPct });
+      if (fullStats.finiteCount && fullStats.low < calMin) {
+        calMin = fullStats.low;
+      }
     }
   }
 
   if (!Number.isFinite(calMin) || !Number.isFinite(calMax) || calMax <= calMin) {
-    const poolMin = values[0];
-    const poolMax = values[values.length - 1];
-    if (poolMax > poolMin) return [poolMin, poolMax];
-    if (allMax > allMin) return [allMin, allMax];
-    return null;
+    if (maskedStats.max > maskedStats.min) return [maskedStats.min, maskedStats.max];
+    const fullStats = sampleOrderStats(data, { lowPct, highPct });
+    return fullStats.finiteCount && !fullStats.constant ? [fullStats.min, fullStats.max] : null;
   }
 
   return [calMin, calMax];

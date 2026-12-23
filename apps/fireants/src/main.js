@@ -12,7 +12,7 @@ import { readImageFiles, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix
 import { registerAppAutomation, registerViewer, createNiivueAdapter } from "@neurodesk/webapp-components/automation";
 import { extractBrain } from "./brain-extraction.js";
 import { formatBytes, startMemorySampler } from "./memory.js";
-import { detectWebGpuAdapter, syncReslicedReadout } from "./webgpu.js";
+import { assertBackendAvailable, detectWebGpuAdapter, syncReslicedReadout, WEBGPU_UNAVAILABLE_REASON } from "./webgpu.js";
 
 const $ = (id) => document.getElementById(id);
 const extractButtons = { fixed: $("fixedExtractButton"), moving: $("movingExtractButton") };
@@ -333,6 +333,7 @@ async function register({
   progress = () => {},
 } = {}) {
   if (!moving || !fixed) throw new Error("Choose both moving and fixed images.");
+  assertBackendAvailable(backend, webGpuAvailable);
   signal?.throwIfAborted();
   // Extraction is the user's call; a scalp-bearing input is only flagged, not forced.
   for (const name of ["fixed", "moving"]) {
@@ -399,10 +400,9 @@ async function init() {
       const [, adapter] = await Promise.all([attachViewers(), detectWebGpuAdapter()]);
       webGpuAvailable = Boolean(adapter);
       if (!webGpuAvailable) {
-        const unavailableReason = "WebGPU unavailable: no compatible GPU adapter found.";
         $("useGpu").checked = false;
-        $("useGpu").title = unavailableReason;
-        $("useGpu").closest("label")?.setAttribute("title", unavailableReason);
+        $("useGpu").title = WEBGPU_UNAVAILABLE_REASON;
+        $("useGpu").closest("label")?.setAttribute("title", WEBGPU_UNAVAILABLE_REASON);
         $("gpuUnavailableNote").hidden = false;
       }
     } catch (error) {
@@ -433,6 +433,7 @@ registerAppAutomation({
       signal.throwIfAborted();
       if (!viewersReady) throw new Error("The image viewers are unavailable.");
       if (busy) throw new Error("Wait for the current operation to finish.");
+      assertBackendAvailable(parameters.backend, webGpuAvailable);
       pair.exampleControl?.reset();
       setBusy(true);
       try {

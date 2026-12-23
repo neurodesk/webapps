@@ -3,8 +3,10 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 const source = await readFile(new URL('../js/qsm-app-romeo.js', import.meta.url), 'utf8');
+const setStatusBody = source.split('  setStatus(text, { error = false } = {}) {')[1].split('\n  setProgress(')[0];
+const makeSetStatus = new Function('document', `return function(text, { error = false } = {}) {${setStatusBody}`);
 const body = source.split('  async setupExamples() {')[1].split('\n  setupEventListeners() {')[0];
-const setup = new Function('createExampleSelector', 'fetch', 'document', `return async function() {${body}`) ;
+const setup = new Function('createExampleSelector', 'fetch', 'document', `return async function() {${body}`);
 const examples = JSON.parse(await readFile(new URL('../examples.json', import.meta.url), 'utf8'));
 
 async function loadAdapter() {
@@ -21,15 +23,6 @@ async function loadAdapter() {
       },
     },
   };
-  const app = {
-    updateOutput(message) { logs.push(message); },
-    setStatus(text, { error = false } = {}) {
-      statusText.textContent = text;
-      statusText.classList.toggle('error', Boolean(error));
-    },
-    fileIOController: { clearAllFiles() {} },
-    async _handleUnifiedFiles(files) { loaded.push(...files); },
-  };
   const selector = {};
   const scope = {};
   const input = { closest: () => ({ prepend(element) { assert.equal(element, selector); } }), classList: { remove() {} } };
@@ -37,6 +30,12 @@ async function loadAdapter() {
     baseURI: 'https://example.org/qsmbly/',
     getElementById: (id) => (id === 'statusText' ? statusText : input),
     querySelector: selector => { assert.equal(selector, '.app-container'); return scope; },
+  };
+  const app = {
+    updateOutput(message) { logs.push(message); },
+    setStatus: makeSetStatus(document),
+    fileIOController: { clearAllFiles() {} },
+    async _handleUnifiedFiles(files) { loaded.push(...files); },
   };
   await setup(value => { options = value; assert.equal(value.scope, scope); return selector; },
     async () => ({ ok: true, json: async () => examples }), document).call(app);

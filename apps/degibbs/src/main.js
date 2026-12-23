@@ -139,7 +139,8 @@ async function loadFiles(filesPromise, signal, runIndex = null) {
     controller.signal.throwIfAborted();
     const frames = readNiftiFrames(buffer);
     const axes = sliceAxes(sidecar?.SliceEncodingDirection);
-    await showVolume({ file: image }, { signal: controller.signal });
+    const inputRange = computeDisplayWindow(volumeFrameSlice(frames.data, frames.dims));
+    await showVolume({ file: image, range: inputRange }, { signal: controller.signal });
     controller.signal.throwIfAborted();
     input = { name: image.name, buffer, ...frames, bval, bvec, sidecar };
     if (runs) chooseBidsRun(runs, index);

@@ -1,19 +1,22 @@
 // Pure-JS NIfTI-1 volume-0 slice decoder and 3-plane orthogonal preview renderer.
 import { Gunzip } from 'fflate';
-import { isGzipped, parseNiftiHeader } from '@neurodesk/webapp-components/file-io/nifti';
+import { isGzipped, isValidNifti1, parseNiftiHeader } from '@neurodesk/webapp-components/file-io/nifti';
+import { computeAutoWindow, getOrientationTransform, orientToRAS } from '@neurodesk/webapp-components/volume';
 
-const BYTES_PER_VOXEL = Object.freeze({
-  2: 1,
-  4: 2,
-  8: 4,
-  16: 4,
-  64: 8,
-  256: 1,
-  512: 2,
-  768: 4,
+const DATATYPE_INFO = Object.freeze({
+  2: { stride: 1, bitpix: 8 },
+  4: { stride: 2, bitpix: 16 },
+  8: { stride: 4, bitpix: 32 },
+  16: { stride: 4, bitpix: 32 },
+  64: { stride: 8, bitpix: 64 },
+  256: { stride: 1, bitpix: 8 },
+  512: { stride: 2, bitpix: 16 },
+  768: { stride: 4, bitpix: 32 },
 });
 
-const MAX_PREVIEW_VOXELS = 64 * 1024 * 1024;
+export const MAX_PREVIEW_VOXELS = 64 * 1024 * 1024;
+export const MAX_PREVIEW_BYTES = 256 * 1024 * 1024;
+const HEADER_PROBE_CHUNK_BYTES = 4096;
 const GUNZIP_CHUNK_BYTES = 65536;
 
 function toUint8(bufferLike) {
@@ -25,20 +28,94 @@ function toUint8(bufferLike) {
   throw new Error('Expected an ArrayBuffer or typed array.');
 }
 
+function hasSingleFileNifti1Magic(bytes) {
+  return bytes.byteLength >= 348
+    && isValidNifti1(bytes)
+    && bytes[345] === 0x2b
+    && bytes[347] === 0x00;
+}
+
+function validateNiftiHeader(bytes) {
+  if (!hasSingleFileNifti1Magic(bytes)) {
+    throw new Error('Input must be a single-file NIfTI-1 (n+1) image.');
+  }
+  const header = parseNiftiHeader(bytes);
+  const ndim = header.dims[0];
+  if (!Number.isInteger(ndim) || ndim < 2 || ndim > 7) {
+    throw new Error('Unsupported NIfTI dimensionality for preview.');
+  }
+  const nx = header.nx;
+  const ny = header.ny;
+  const rawNz = header.nz;
+  if (!Number.isInteger(nx) || nx < 1 || !Number.isInteger(ny) || ny < 1) {
+    throw new Error('Unsupported NIfTI dimensions for preview.');
+  }
+  if (ndim >= 3) {
+    if (!Number.isInteger(rawNz) || rawNz < 1) {
+      throw new Error('Unsupported NIfTI dimensions for preview.');
+    }
+  } else if (rawNz !== 0 && rawNz !== 1) {
+    throw new Error('Unsupported NIfTI dimensions for preview.');
+  }
+  for (let d = 4; d <= ndim; d += 1) {
+    if (!Number.isInteger(header.dims[d]) || header.dims[d] < 1) {
+      throw new Error('Unsupported NIfTI dimensions for preview.');
+    }
+  }
+  const nz = ndim === 2 ? 1 : rawNz;
+  const totalVoxels = nx * ny * nz;
+  if (!Number.isSafeInteger(totalVoxels) || totalVoxels < 1 || totalVoxels > MAX_PREVIEW_VOXELS) {
+    throw new Error('Unsupported NIfTI dimensions for preview.');
+  }
+  const typeInfo = DATATYPE_INFO[header.datatype];
+  if (!typeInfo) {
+    throw new Error(`Unsupported NIfTI datatype: ${header.datatype}`);
+  }
+  if (header.bitpix !== typeInfo.bitpix) {
+    throw new Error(`NIfTI bitpix (${header.bitpix}) does not match datatype ${header.datatype}.`);
+  }
+  if (!Number.isFinite(header.voxOffset) || header.voxOffset < 348) {
+    throw new Error('Invalid NIfTI voxel offset.');
+  }
+  const dataStart = Math.ceil(header.voxOffset);
+  const volumeBytes = totalVoxels * typeInfo.stride;
+  const totalBytes = dataStart + volumeBytes;
+  if (!Number.isSafeInteger(dataStart) || !Number.isSafeInteger(totalBytes) || totalBytes > MAX_PREVIEW_BYTES) {
+    throw new Error('NIfTI preview exceeds memory limit.');
+  }
+  return {
+    header,
+    nx,
+    ny,
+    nz,
+    totalVoxels,
+    stride: typeInfo.stride,
+    dataStart,
+    totalBytes,
+  };
+}
+
 function readGzipPrefix(compressed, targetBytes) {
   const chunks = [];
-  let collected = 0;
-  const gunzip = new Gunzip((chunk) => {
-    chunks.push(chunk);
-    collected += chunk.byteLength;
+  const state = {
+    chunks,
+    stored: 0,
+    offset: 0,
+    gunzip: null,
+  };
+  state.gunzip = new Gunzip((chunk) => {
+    const remaining = MAX_PREVIEW_BYTES - state.stored;
+    if (remaining <= 0) return;
+    const take = Math.min(remaining, chunk.byteLength);
+    chunks.push(take === chunk.byteLength ? chunk : chunk.subarray(0, take));
+    state.stored += take;
   });
-  let offset = 0;
-  while (offset < compressed.byteLength && collected < targetBytes) {
-    const end = Math.min(offset + GUNZIP_CHUNK_BYTES, compressed.byteLength);
-    gunzip.push(compressed.subarray(offset, end), end >= compressed.byteLength);
-    offset = end;
+  while (state.offset < compressed.byteLength && state.stored < targetBytes) {
+    const end = Math.min(state.offset + HEADER_PROBE_CHUNK_BYTES, compressed.byteLength);
+    state.gunzip.push(compressed.subarray(state.offset, end), end >= compressed.byteLength);
+    state.offset = end;
   }
-  const out = new Uint8Array(Math.min(collected, targetBytes));
+  const out = new Uint8Array(Math.min(state.stored, targetBytes));
   let written = 0;
   for (const chunk of chunks) {
     const remaining = out.byteLength - written;
@@ -47,22 +124,24 @@ function readGzipPrefix(compressed, targetBytes) {
     out.set(chunk.subarray(0, take), written);
     written += take;
   }
-  return { bytes: out, gunzip, chunks, collected, offset };
+  return { bytes: out, state };
 }
 
 function continueGzipPrefix(state, compressed, targetBytes) {
-  let { collected, offset } = state;
-  const { chunks, gunzip } = state;
-  while (offset < compressed.byteLength && collected < targetBytes) {
-    const end = Math.min(offset + GUNZIP_CHUNK_BYTES, compressed.byteLength);
-    gunzip.push(compressed.subarray(offset, end), end >= compressed.byteLength);
-    offset = end;
-    collected = chunks.reduce((sum, item) => sum + item.byteLength, 0);
+  if (targetBytes > MAX_PREVIEW_BYTES) {
+    throw new Error('NIfTI preview exceeds memory limit.');
   }
-  if (collected < targetBytes) throw new Error('NIfTI voxel data is truncated.');
+  while (state.offset < compressed.byteLength && state.stored < targetBytes) {
+    const end = Math.min(state.offset + GUNZIP_CHUNK_BYTES, compressed.byteLength);
+    state.gunzip.push(compressed.subarray(state.offset, end), end >= compressed.byteLength);
+    state.offset = end;
+  }
+  if (state.stored < targetBytes) {
+    throw new Error('NIfTI voxel data is truncated.');
+  }
   const out = new Uint8Array(targetBytes);
   let written = 0;
-  for (const chunk of chunks) {
+  for (const chunk of state.chunks) {
     const remaining = targetBytes - written;
     if (remaining <= 0) break;
     const take = Math.min(remaining, chunk.byteLength);
@@ -86,85 +165,67 @@ function readRawVoxel(view, dataStart, index, datatype, littleEndian) {
   }
 }
 
-export function computeRobustWindow(data) {
-  const total = data.length;
-  const step = Math.max(1, Math.floor(total / 100000));
-  const nonZero = [];
-  const finite = [];
-  for (let i = 0; i < total; i += step) {
-    const value = data[i];
-    if (!Number.isFinite(value)) continue;
-    finite.push(value);
-    if (value !== 0) nonZero.push(value);
-  }
-  if (!finite.length) return [0, 1];
-  const sample = nonZero.length >= Math.max(16, finite.length * 0.02) ? nonZero : finite;
-  sample.sort((a, b) => a - b);
-  const lo = sample[Math.floor((sample.length - 1) * 0.02)];
-  const hi = sample[Math.floor((sample.length - 1) * 0.98)];
-  if (hi > lo) return [lo, hi];
-  const min = sample[0];
-  const max = sample[sample.length - 1];
-  return max > min ? [min, max] : [min, min + 1];
+function isFiniteAffine(affine) {
+  return Array.isArray(affine)
+    && affine.length >= 3
+    && [0, 1, 2].every((row) => [0, 1, 2].every((col) => Number.isFinite(affine[row]?.[col])));
 }
 
 /**
- * Decode volume 0 of a NIfTI-1 (.nii or .nii.gz) buffer with robust p2-p98 contrast.
+ * Decode volume 0 of a NIfTI-1 (.nii or .nii.gz) buffer, reoriented to RAS with
+ * robust p2-p98 contrast windowing.
  */
 export function decodeNiftiPreview(bufferLike) {
   const input = toUint8(bufferLike);
   if (input.byteLength < 16) throw new Error('Input is too small to be a NIfTI image.');
 
   let rawBytes;
-  let header;
+  let validated;
   if (isGzipped(input)) {
-    const state = readGzipPrefix(input, 352);
-    header = parseNiftiHeader(state.bytes);
-    const stride = BYTES_PER_VOXEL[header.datatype];
-    if (!stride) throw new Error(`Unsupported NIfTI datatype: ${header.datatype}`);
-    const nx = header.nx;
-    const ny = header.ny;
-    const nz = Math.max(1, header.nz);
-    const totalVoxels = nx * ny * nz;
-    if (nx < 1 || ny < 1 || nz < 1 || !Number.isSafeInteger(totalVoxels) || totalVoxels > MAX_PREVIEW_VOXELS) {
-      throw new Error('Unsupported NIfTI dimensions for preview.');
-    }
-    const dataStart = Math.ceil(header.voxOffset);
-    if (!Number.isSafeInteger(dataStart) || dataStart < 348) throw new Error('Invalid NIfTI voxel offset.');
-    rawBytes = continueGzipPrefix(state, input, dataStart + totalVoxels * stride);
+    const { bytes, state } = readGzipPrefix(input, 352);
+    validated = validateNiftiHeader(bytes);
+    rawBytes = continueGzipPrefix(state, input, validated.totalBytes);
   } else {
-    header = parseNiftiHeader(input);
+    validated = validateNiftiHeader(input);
+    if (validated.totalBytes > input.byteLength) {
+      throw new Error('NIfTI voxel data is truncated.');
+    }
     rawBytes = input;
   }
 
-  const stride = BYTES_PER_VOXEL[header.datatype];
-  if (!stride) throw new Error(`Unsupported NIfTI datatype: ${header.datatype}`);
-  const nx = header.nx;
-  const ny = header.ny;
-  const nz = Math.max(1, header.nz);
-  const totalVoxels = nx * ny * nz;
-  if (nx < 1 || ny < 1 || nz < 1 || !Number.isSafeInteger(totalVoxels) || totalVoxels > MAX_PREVIEW_VOXELS) {
-    throw new Error('Unsupported NIfTI dimensions for preview.');
-  }
-  const dataStart = Math.ceil(header.voxOffset);
-  if (!Number.isSafeInteger(dataStart) || dataStart < 348 || dataStart + totalVoxels * stride > rawBytes.byteLength) {
-    throw new Error('NIfTI voxel data is truncated.');
-  }
-
+  const { header, nx, ny, nz, totalVoxels, dataStart } = validated;
   const view = new DataView(rawBytes.buffer, rawBytes.byteOffset, rawBytes.byteLength);
-  const data = new Float32Array(totalVoxels);
+  const rawData = new Float32Array(totalVoxels);
+  const sclSlope = header.sclSlope;
+  const sclInter = Number.isFinite(header.sclInter) ? header.sclInter : 0;
   for (let i = 0; i < totalVoxels; i += 1) {
-    data[i] = readRawVoxel(view, dataStart, i, header.datatype, header.littleEndian) * header.sclSlope + header.sclInter;
+    rawData[i] = readRawVoxel(view, dataStart, i, header.datatype, header.littleEndian) * sclSlope + sclInter;
   }
 
+  const validAffine = isFiniteAffine(header.affine);
+  const { perm, flip } = validAffine
+    ? getOrientationTransform(header.affine)
+    : { perm: [0, 1, 2], flip: [false, false, false] };
+  const oriented = orientToRAS(rawData, [nx, ny, nz], perm, flip);
+
+  const rawVoxelSize = [0, 1, 2].map((axis) => {
+    if (validAffine) {
+      const norm = Math.hypot(header.affine[0][axis], header.affine[1][axis], header.affine[2][axis]);
+      if (Number.isFinite(norm) && norm > 0) return norm;
+    }
+    const pix = header.voxelSize[axis];
+    return Number.isFinite(pix) && Math.abs(pix) > 0 ? Math.abs(pix) : 1;
+  });
+  const voxelSize = [rawVoxelSize[perm[0]], rawVoxelSize[perm[1]], rawVoxelSize[perm[2]]];
+
+  const win = computeAutoWindow(oriented.data, { lowPct: 0.02, highPct: 0.98 });
   const frames = header.dims[0] >= 4 && header.dims[4] > 1 ? header.dims[4] : 1;
-  const voxelSize = header.voxelSize.map((v) => (Number.isFinite(v) && Math.abs(v) > 0 ? Math.abs(v) : 1));
   return {
-    data,
-    dims: [nx, ny, nz],
+    data: oriented.data,
+    dims: oriented.dims,
     frames,
     voxelSize,
-    window: computeRobustWindow(data),
+    window: [win.low, win.high],
   };
 }
 
@@ -182,38 +243,45 @@ function samplePlane(volume, plane, sliceIndex) {
     const sliceOffset = z * nx * ny;
     return {
       label: 'Axial',
+      lrMarkers: true,
       width: nx,
       height: ny,
       physW: nx * dx,
       physH: ny * dy,
-      at: (col, row) => volume.data[sliceOffset + (ny - 1 - row) * nx + col],
+      // Radiological convention: screen left = patient Right (x = nx - 1), screen top = Anterior (y = ny - 1).
+      at: (col, row) => volume.data[sliceOffset + (ny - 1 - row) * nx + (nx - 1 - col)],
     };
   }
   if (plane === 'Coronal') {
     const y = Math.max(0, Math.min(ny - 1, sliceIndex));
     return {
       label: 'Coronal',
+      lrMarkers: true,
       width: nx,
       height: nz,
       physW: nx * dx,
       physH: nz * dz,
-      at: (col, row) => volume.data[(nz - 1 - row) * nx * ny + y * nx + col],
+      // Radiological convention: screen left = patient Right (x = nx - 1), screen top = Superior (z = nz - 1).
+      at: (col, row) => volume.data[(nz - 1 - row) * nx * ny + y * nx + (nx - 1 - col)],
     };
   }
   const x = Math.max(0, Math.min(nx - 1, sliceIndex));
   return {
     label: 'Sagittal',
+    lrMarkers: false,
     width: ny,
     height: nz,
     physW: ny * dy,
     physH: nz * dz,
+    // Screen left = Posterior (y = 0), screen right = Anterior (y = ny - 1), screen top = Superior (z = nz - 1).
     at: (col, row) => volume.data[(nz - 1 - row) * nx * ny + col * nx + x],
   };
 }
 
 /**
  * Render an aspect-ratio-preserving 3-plane orthogonal mosaic (or single Axial plane
- * for 2D inputs) into RGBA pixels. Supports scrubbing the axial slice index.
+ * for 2D inputs) into RGBA pixels in radiological orientation. Supports scrubbing the
+ * RAS axial (Z) slice index.
  */
 export function renderOrthogonalMosaic(volume, { axialSlice, maxPanelSize = 220, gap = 2 } = {}) {
   const [nx, ny, nz] = volume.dims;
@@ -282,5 +350,6 @@ export function renderOrthogonalMosaic(volume, { axialSlice, maxPanelSize = 220,
     window: volume.window,
     axialSlice: z,
     planes: panels.map((panel) => panel.label),
+    markers: panels.map((panel) => (panel.lrMarkers ? { left: 'R', right: 'L' } : null)),
   };
 }

@@ -92,6 +92,12 @@ for (const outcome of ["done", "error", "crash"]) {
     }, outcome);
     await expect.poll(() => state(page)).toBe(outcome === "done" ? "succeeded" : "failed");
     await expect(page.locator("#runButton")).toBeEnabled();
+    if (outcome === "done") {
+      await expect(page.locator("#location")).toHaveText("Report · sub-01");
+      await page.locator('[data-view="preview"]').click();
+      await expect(page.locator("#location")).toContainText("sub-01_T1w.nii.gz");
+      await expect(page.locator("#location")).not.toContainText("Report ·");
+    }
     expect(await page.evaluate(() => window.pipelineWorkers[0].terminated)).toBe(true);
     expect(await page.evaluate(() => window.runControllers[0].listeners.size)).toBe(0);
     await start(page, "02");

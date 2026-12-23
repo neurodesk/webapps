@@ -330,7 +330,7 @@ function begin(kind, message, signal = null) {
   progress.begin(message);
   status(message);
   refreshControls();
-updateOverlayControlVisibility();
+  updateOverlayControlVisibility();
   return current;
 }
 
@@ -342,7 +342,7 @@ function end(current, message, { success = true, error = false, value } = {}) {
   progress.end(message, { success });
   status(message, error);
   refreshControls();
-updateOverlayControlVisibility();
+  updateOverlayControlVisibility();
   if (current.completion) {
     if (success) current.completion.resolve(value);
     else current.completion.reject(current.controller.signal.aborted ? current.controller.signal.reason : new Error(message));
@@ -361,7 +361,7 @@ function renderInputs() {
   }
   $('sequenceFields').hidden = files.length === 0;
   refreshControls();
-updateOverlayControlVisibility();
+  updateOverlayControlVisibility();
 }
 
 function buildInputOutputs() {

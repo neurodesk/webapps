@@ -76,18 +76,39 @@ let dicom = [];
 let running = null;
 let inputGeneration = 0;
 let viewToken = 0;
+let viewerLoads = Promise.resolve();
 
-async function viewResult(stage, result) {
+function queueViewerLoad(task) {
+  const run = viewerLoads.then(task);
+  viewerLoads = run.catch(() => {});
+  return run;
+}
+
+function clearViewer() {
   const token = ++viewToken;
   const generation = inputGeneration;
-  await viewer();
-  if (token !== viewToken || generation !== inputGeneration) return;
-  await nv.loadVolumes([{ url: result.file, name: result.file.name }]);
-  if (token !== viewToken || generation !== inputGeneration) return;
-  $("sessionSummary").hidden = true;
-  $("emptyState").hidden = true;
-  $("location").textContent = result.path;
-  results.setActive(stage);
+  return queueViewerLoad(async () => {
+    if (token !== viewToken || generation !== inputGeneration || !attached) return;
+    await attached;
+    if (token !== viewToken || generation !== inputGeneration) return;
+    await nv.removeAllVolumes();
+  });
+}
+
+function viewResult(stage, result) {
+  const token = ++viewToken;
+  const generation = inputGeneration;
+  return queueViewerLoad(async () => {
+    if (token !== viewToken || generation !== inputGeneration) return;
+    await viewer();
+    if (token !== viewToken || generation !== inputGeneration) return;
+    await nv.loadVolumes([{ url: result.file, name: result.file.name }]);
+    if (token !== viewToken || generation !== inputGeneration) return;
+    $("sessionSummary").hidden = true;
+    $("emptyState").hidden = true;
+    $("location").textContent = result.path;
+    results.setActive(stage);
+  });
 }
 
 const results = createResultList({
@@ -128,13 +149,12 @@ function renderSessionSummary(summary) {
 
 function setInputs(files) {
   const generation = ++inputGeneration;
-  viewToken += 1;
   dicom = files;
   $("dicomInput").dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files } }));
   running?.abort();
   results.setActive(null);
   results.render();
-  if (attached) void nv.removeAllVolumes().catch(() => {});
+  void clearViewer().catch(() => {});
   $("outputSection").open = false;
   $("fileInfo").hidden = !files.length;
   $("fileInfo").textContent = `${files.length} DICOM file${files.length === 1 ? "" : "s"}`;
@@ -157,7 +177,7 @@ function setInputs(files) {
   $("location").textContent = `${files.length} file${files.length === 1 ? "" : "s"} loaded`;
   status(`${files.length} files ready`);
   void summarizeDicomFiles(files).then((summary) => {
-    if (generation !== inputGeneration || running || $("sessionSummary").hidden) return;
+    if (generation !== inputGeneration || $("sessionSummary").hidden) return;
     renderSessionSummary(summary);
   }).catch(() => {});
 }

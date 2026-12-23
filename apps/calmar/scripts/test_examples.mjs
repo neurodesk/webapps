@@ -58,6 +58,31 @@ test('selecting the example imports its complete scientific inputs without runni
   ]);
 });
 
+test('loading an example while a pipeline runs cancels the active run on commit and announces loaded once idle', async () => {
+  const { app, options } = await loadAdapter();
+  let running = true;
+  let footerStatus = 'Running lesion segmentation…';
+  app.clearResults = ({ full }) => {
+    assert.equal(full, true);
+    running = false;
+    footerStatus = 'Cancelled';
+  };
+  app.setStatusText = (message) => {
+    if (!running) footerStatus = message;
+  };
+  // During download, active pipeline owns the footer status.
+  options.onStatus(`Loading ${examples[0].label}…`, false);
+  assert.equal(footerStatus, 'Running lesion segmentation…');
+  // Once fetched, onLoad clears results (cancelling the run) and imports the example.
+  const files = examples[0].files.map(file => new File(['example'], file.name));
+  await options.onLoad(examples[0], { fetchFiles: async () => files, assertCurrent() {} });
+  assert.equal(running, false);
+  assert.equal(footerStatus, 'Cancelled');
+  // createExampleSelector then emits "<label> loaded." once the example is ready.
+  options.onStatus(`${examples[0].label} loaded.`, false);
+  assert.equal(footerStatus, `${examples[0].label} loaded.`);
+});
+
 test('cancelled download never replaces the current inputs', async () => {
   const { options, loaded, contexts } = await loadAdapter();
   await assert.rejects(options.onLoad(examples[0], {

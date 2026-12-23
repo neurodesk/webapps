@@ -2,7 +2,8 @@
 // Reads only a small prefix per file and never throws on non-DICOM or truncated files.
 
 const HEADER_BYTES = 65536;
-const LONG_VRS = new Set(["OB", "OD", "OF", "OL", "OW", "SQ", "UC", "UN", "UR", "UT"]);
+const LONG_VRS = new Set(["OB", "OD", "OF", "OL", "OV", "OW", "SQ", "SV", "UC", "UN", "UR", "UT", "UV"]);
+const MAX_SEQUENCE_DEPTH = 64;
 const ASCII = new TextDecoder("latin1");
 
 function trimDicomText(bytes) {
@@ -12,46 +13,66 @@ function trimDicomText(bytes) {
 function readTagKey(view, offset, littleEndian) {
   const group = view.getUint16(offset, littleEndian);
   const element = view.getUint16(offset + 2, littleEndian);
-  return (group << 16) | element;
+  return ((group << 16) | element) >>> 0;
 }
 
-// Advance past an undefined-length sequence (0xFFFFFFFF) by tracking nested SQ/item delimiters.
-function skipUndefinedLength(view, start, littleEndian) {
+// Advance past an undefined-length item (FFFE,E000 with 0xFFFFFFFF) by walking
+// its nested elements until the matching Item Delimitation Item (FFFE,E00D).
+function skipUndefinedItem(view, start, encoding, depth) {
+  if (depth > MAX_SEQUENCE_DEPTH) return view.byteLength;
   let offset = start;
-  let depth = 1;
-  while (offset + 8 <= view.byteLength && depth > 0) {
-    const group = view.getUint16(offset, littleEndian);
-    const element = view.getUint16(offset + 2, littleEndian);
+  while (offset + 8 <= view.byteLength) {
+    const group = view.getUint16(offset, encoding.littleEndian);
+    const element = view.getUint16(offset + 2, encoding.littleEndian);
     if (group === 0xfffe) {
-      const length = view.getUint32(offset + 4, littleEndian);
+      if (element === 0xe00d) return offset + 8;
+      if (element === 0xe0dd || element === 0xe000) return offset;
+      return view.byteLength;
+    }
+    const tag = readElement(view, offset, encoding, depth);
+    if (!tag || tag.next <= offset) return view.byteLength;
+    offset = tag.next;
+  }
+  return view.byteLength;
+}
+
+// Advance past an undefined-length sequence or encapsulated value (0xFFFFFFFF)
+// by walking its items until the matching Sequence Delimitation Item (FFFE,E0DD).
+function skipUndefinedLength(view, start, { explicit, littleEndian, isUn = false }, depth = 0) {
+  if (depth > MAX_SEQUENCE_DEPTH) return view.byteLength;
+  // Per DICOM PS3.5 Section 6.2.2, undefined-length UN elements carry Implicit VR Little Endian items.
+  const itemEncoding = isUn ? { explicit: false, littleEndian: true } : { explicit, littleEndian };
+  let offset = start;
+  while (offset + 8 <= view.byteLength) {
+    const group = view.getUint16(offset, itemEncoding.littleEndian);
+    const element = view.getUint16(offset + 2, itemEncoding.littleEndian);
+    const length = view.getUint32(offset + 4, itemEncoding.littleEndian);
+    if (group === 0xfffe && element === 0xe0dd) {
+      return offset + 8;
+    }
+    if (group === 0xfffe && element === 0xe000) {
       offset += 8;
-      if (element === 0xe0dd) {
-        depth -= 1;
-      } else if (element === 0xe000) {
-        if (length === 0xffffffff) {
-          depth += 1;
-        } else {
-          offset += length;
-        }
-      } else if (element === 0xe00d) {
-        depth -= 1;
+      if (length === 0xffffffff) {
+        offset = skipUndefinedItem(view, offset, itemEncoding, depth + 1);
+      } else {
+        if (offset + length > view.byteLength) return view.byteLength;
+        offset += length;
       }
       continue;
     }
-    // Scan forward in 2-byte steps inside an undefined-length value when nested tags differ in VR.
-    offset += 2;
+    return view.byteLength;
   }
-  return offset;
+  return view.byteLength;
 }
 
-function readElement(view, offset, { explicit, littleEndian }) {
+function readElement(view, offset, { explicit, littleEndian }, depth = 0) {
   if (offset + 8 > view.byteLength) return null;
   const group = view.getUint16(offset, littleEndian);
   const element = view.getUint16(offset + 2, littleEndian);
   if (group === 0xfffe) {
     const length = view.getUint32(offset + 4, littleEndian);
     const valueStart = offset + 8;
-    const next = length === 0xffffffff ? valueStart : valueStart + length;
+    const next = length === 0xffffffff ? valueStart : Math.min(valueStart + length, view.byteLength);
     return { group, element, vr: "", valueStart, length: 0, next };
   }
   let vr = "";
@@ -70,8 +91,8 @@ function readElement(view, offset, { explicit, littleEndian }) {
     length = view.getUint32(offset + 4, littleEndian);
   }
   const next = length === 0xffffffff
-    ? skipUndefinedLength(view, valueStart, littleEndian)
-    : valueStart + length;
+    ? skipUndefinedLength(view, valueStart, { explicit, littleEndian, isUn: explicit && vr === "UN" }, depth + 1)
+    : Math.min(valueStart + length, view.byteLength);
   return { group, element, vr, valueStart, length, next };
 }
 

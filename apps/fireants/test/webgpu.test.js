@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { detectWebGpuAdapter, syncReslicedReadout } from "../src/webgpu.js";
+import { assertBackendAvailable, detectWebGpuAdapter, syncReslicedReadout, WEBGPU_UNAVAILABLE_REASON } from "../src/webgpu.js";
+
+test("assertBackendAvailable rejects explicit webgpu requests when no adapter is available", () => {
+  assert.equal(assertBackendAvailable("cpu", false), "cpu");
+  assert.equal(assertBackendAvailable("webgpu", true), "webgpu");
+  assert.throws(
+    () => assertBackendAvailable("webgpu", false),
+    { message: WEBGPU_UNAVAILABLE_REASON },
+  );
+});
 
 test("detectWebGpuAdapter returns null when navigator.gpu is missing, returns null, or rejects", async () => {
   assert.equal(await detectWebGpuAdapter(undefined), null);

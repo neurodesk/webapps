@@ -207,6 +207,19 @@ function resetOutputs() {
   refreshPacsSendButtons();
   return cancelled;
 }
+function clearLoadedInput() {
+  source = null;
+  ++viewRevision;
+  $('gl1').hidden = true;
+  toolbar.contrast?.setAvailable(false);
+  $('emptyState').hidden = false;
+  $('viewerNotice').hidden = true;
+  $('location').textContent = '';
+  const cancelled = resetOutputs();
+  $('fileInfo').hidden = true;
+  picker.setHasFiles(false);
+  return cancelled;
+}
 async function ensureViewer() {
   if (!viewerReady) {
     viewerReady = (async () => {
@@ -276,19 +289,6 @@ function show(file, stage, { throwOnError = false, overlay = null } = {}) {
     if (throwOnError) throw error;
   });
   return viewQueue;
-}
-function clearLoadedInput() {
-  source = null;
-  ++viewRevision;
-  $('gl1').hidden = true;
-  toolbar.contrast?.setAvailable(false);
-  $('emptyState').hidden = false;
-  $('viewerNotice').hidden = true;
-  $('location').textContent = '';
-  const cancelled = resetOutputs();
-  $('fileInfo').hidden = true;
-  picker.setHasFiles(false);
-  return cancelled;
 }
 async function importImages(filesSource, signal) {
   if (!signal) exampleControl.cancel();

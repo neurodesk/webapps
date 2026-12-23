@@ -12,7 +12,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { JSDOM } from 'jsdom';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -30,9 +30,9 @@ globalThis.Worker = class {
   terminate() {}
 };
 
-const { LesionNetworkMappingApp } = await import(path.join(ROOT, 'web/js/lnm-app.js'));
-const { MaskDrawingController } = await import(path.join(ROOT, 'web/js/controllers/MaskDrawingController.js'));
-const { ATLAS_OPTIONS, getAtlasOptionById } = await import(path.join(ROOT, 'web/js/app/atlas-options.js'));
+const { LesionNetworkMappingApp } = await import(pathToFileURL(path.join(ROOT, 'web/js/lnm-app.js')).href);
+const { MaskDrawingController } = await import(pathToFileURL(path.join(ROOT, 'web/js/controllers/MaskDrawingController.js')).href);
+const { ATLAS_OPTIONS, getAtlasOptionById } = await import(pathToFileURL(path.join(ROOT, 'web/js/app/atlas-options.js')).href);
 
 function makeApp() {
   const app = new LesionNetworkMappingApp();
@@ -574,6 +574,116 @@ for (const [input, load] of [
   await app.setStructural({ name: 'replacement-T1.nii.gz' });
   assert.equal(statusEl.textContent, 'Cancelled', 'replacing input during an active run preserves Cancelled status');
   assert.equal(statusEl.classList.contains('error'), false);
+
+  // Selecting an example while a run is active leaves footer status untouched during download,
+  // then clearResults cancels the run and the example selector announces "<label> loaded." once ready.
+  app.beginStatus('Running lesion segmentation…');
+  statusEl.textContent = 'Running lesion segmentation…';
+  app.setStatusText('Loading Chronic stroke T1 (ARC sub-M2051)…');
+  assert.equal(statusEl.textContent, 'Running lesion segmentation…', 'example download status does not clobber active run');
+  app.clearResults({ full: true });
+  assert.equal(statusEl.textContent, 'Cancelled');
+  await app.setStructural({ name: 'sub-M2051_T1w.nii.gz' });
+  app.setStatusText('Chronic stroke T1 (ARC sub-M2051) loaded.');
+  assert.equal(statusEl.textContent, 'Chronic stroke T1 (ARC sub-M2051) loaded.');
+}
+
+// ---- Pre-flight synchronous lock prevents duplicate pipeline dispatch across async pre-checks ----
+{
+  const app = makeApp();
+  const prepBtn = document.getElementById('runLesionPreparationButton');
+  const reportBtn = document.getElementById('runFullPipelineButton');
+  let releaseDiffusionCheck;
+  let precheckCalls = 0;
+  let pipelineStarts = 0;
+  app.structuralFile = { name: 'T1.nii' };
+  app.ensureStructuralForDiffusion = () => {
+    precheckCalls += 1;
+    return new Promise(resolve => { releaseDiffusionCheck = resolve; });
+  };
+  app._runPipelineWithStatus = async () => {
+    pipelineStarts += 1;
+    return 'paused';
+  };
+
+  const first = app.runLesionPreparation();
+  assert.equal(app._pipelineRunning, true, 'lock is acquired synchronously before first await');
+  assert.equal(prepBtn.disabled, true, 'segmentation button disables synchronously before async pre-check');
+  assert.equal(reportBtn.disabled, true, 'reporting button disables synchronously before async pre-check');
+  const second = app.runLesionPreparation();
+  await second;
+  assert.equal(precheckCalls, 1, 'second concurrent click does not re-enter async pre-check');
+  releaseDiffusionCheck();
+  await first;
+  assert.equal(pipelineStarts, 1, 'only one lesion preparation pipeline executes');
+  assert.equal(app._pipelineRunning, false, 'lock releases after settlement');
+  assert.equal(prepBtn.disabled, false);
+  assert.equal(reportBtn.disabled, false);
+
+  // Re-entrant runReportingAnalysis -> runFullPipeline with delayed _lesionFileMatchesAtlasGrid.
+  let releaseAtlasGridCheck;
+  let atlasChecks = 0;
+  let fullRuns = 0;
+  app.structuralFile = null;
+  app.lesionFile = { name: 'atlas-lesion.nii' };
+  app.selectedPipeline = { id: 'manual', displayName: 'Manual', stages: [{ id: 'overlap', module: 'parcel-overlap' }] };
+  app.ensureStructuralForDiffusion = async () => {};
+  app._lesionFileMatchesAtlasGrid = () => {
+    atlasChecks += 1;
+    return new Promise(resolve => { releaseAtlasGridCheck = resolve; });
+  };
+  app._runPipelineWithStatus = async () => {
+    fullRuns += 1;
+    return 'complete';
+  };
+
+  const firstReport = app.runReportingAnalysis();
+  assert.equal(app._pipelineRunning, true, 'reporting lock is acquired synchronously before delegating');
+  assert.equal(prepBtn.disabled, true);
+  assert.equal(reportBtn.disabled, true);
+  const secondReport = app.runReportingAnalysis();
+  const concurrentFull = app.runFullPipeline();
+  await Promise.all([secondReport, concurrentFull]);
+  assert.equal(atlasChecks, 1, 'concurrent calls do not duplicate _lesionFileMatchesAtlasGrid');
+  releaseAtlasGridCheck(true);
+  await firstReport;
+  assert.equal(fullRuns, 1, 're-entrant runReportingAnalysis -> runFullPipeline runs once');
+  assert.equal(app._pipelineRunning, false);
+  assert.equal(prepBtn.disabled, false);
+  assert.equal(reportBtn.disabled, false);
+
+  // Adopting a diffusion stand-in during runLesionPreparation must keep the run's lock without cancelling itself.
+  const diffApp = makeApp();
+  diffApp.viewerController = { setViewType() {}, removeVolumeForStage() {} };
+  diffApp.loadViewerBaseVolume = async () => {};
+  diffApp.refreshViewerLayerControls = () => {};
+  diffApp.deepIslesDwiFile = new File(['dwi'], 'dwi.nii');
+  diffApp.deepIslesAdcFile = new File(['adc'], 'adc.nii');
+  let diffRuns = 0;
+  diffApp._runPipelineWithStatus = async () => {
+    diffRuns += 1;
+    assert.equal(diffApp._pipelineRunning, true, 'diffusion stand-in adoption keeps pipeline lock active');
+    return 'paused';
+  };
+  await diffApp.runLesionPreparation();
+  assert.equal(diffRuns, 1, 'diffusion pipeline proceeds after adopting stand-in structural image');
+  assert.equal(diffApp._pipelineRunning, false);
+  assert.ok(!diffApp.messages.some(msg => msg.includes('Analysis stopped')), 'adopting stand-in does not log Analysis stopped');
+
+  // Invalidating a pre-flight run and immediately starting a successor must not let the old run release the new lock.
+  let releaseStaleCheck;
+  const raceApp = makeApp();
+  raceApp.structuralFile = { name: 'T1.nii' };
+  raceApp.ensureStructuralForDiffusion = () => new Promise(resolve => { releaseStaleCheck = resolve; });
+  const stale = raceApp.runLesionPreparation();
+  raceApp.invalidatePipeline('replaced');
+  const nextOwner = raceApp.beginStatus('Replacement run');
+  assert.ok(nextOwner);
+  releaseStaleCheck();
+  await stale;
+  assert.equal(raceApp._pipelineRunning, true, 'settled stale run must not release a newer run lock');
+  raceApp.endStatus('Complete');
+  assert.equal(raceApp._pipelineRunning, false);
 }
 
 console.log('LNM app OK: stage dispatch, pipeline timing, CSV export, reset and atlas registry executed.');

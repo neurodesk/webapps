@@ -69,7 +69,14 @@ let generation = 0;
 let previewToken = 0;
 let activePreviewVolume = null;
 let activePreviewItem = null;
-const previewCache = new WeakMap();
+let previewLoading = false;
+let previewCache = null; // { item, volume } — single-entry cache for active series only
+
+function clearPreviewCanvas() {
+  const canvas = $('previewCanvas');
+  const ctx = canvas.getContext?.('2d');
+  if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+}
 
 function drawPreviewMosaic(mosaic) {
   const canvas = $('previewCanvas');
@@ -105,10 +112,27 @@ function drawPreviewMosaic(mosaic) {
   const panelW = drawW / mosaic.planes.length;
   ctx.font = `${Math.round(11 * dpr)}px sans-serif`;
   ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
-  ctx.textBaseline = 'top';
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.75)';
+  ctx.shadowBlur = Math.round(2 * dpr);
   for (let i = 0; i < mosaic.planes.length; i += 1) {
-    ctx.fillText(mosaic.planes[i], dx + Math.round(i * panelW + 8 * dpr), dy + Math.round(6 * dpr));
+    const panelLeft = dx + Math.round(i * panelW);
+    const panelRight = dx + Math.round((i + 1) * panelW);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillText(mosaic.planes[i], panelLeft + Math.round(8 * dpr), dy + Math.round(6 * dpr));
+    const marker = mosaic.markers?.[i];
+    if (marker) {
+      const midY = dy + Math.round(drawH / 2);
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      ctx.fillText(marker.left, panelLeft + Math.round(6 * dpr), midY);
+      ctx.textAlign = 'right';
+      ctx.fillText(marker.right, panelRight - Math.round(6 * dpr), midY);
+    }
   }
+  ctx.textAlign = 'left';
+  ctx.shadowColor = 'transparent';
+  ctx.shadowBlur = 0;
 }
 
 function renderActiveSlice(sliceIndex) {
@@ -125,8 +149,12 @@ function hidePreview() {
   previewToken += 1;
   activePreviewVolume = null;
   activePreviewItem = null;
+  previewLoading = false;
+  previewCache = null;
+  clearPreviewCanvas();
   $('seriesPreview').hidden = true;
   $('previewSliceControls').hidden = true;
+  $('previewSliceLabel').textContent = '';
   $('previewCaption').textContent = '';
 }
 
@@ -135,20 +163,34 @@ async function showSeriesPreview(item) {
     hidePreview();
     return;
   }
+  if (
+    activePreviewItem === item
+    && !$('seriesPreview').hidden
+    && (activePreviewVolume || previewLoading)
+  ) {
+    return;
+  }
   const token = ++previewToken;
   activePreviewItem = item;
+  activePreviewVolume = null;
+  previewLoading = true;
+  if (previewCache?.item !== item) previewCache = null;
+  clearPreviewCanvas();
+  $('previewSliceControls').hidden = true;
+  $('previewSliceLabel').textContent = '';
   $('seriesPreview').hidden = false;
-  $('previewCaption').textContent = `Preview · ${item.description} (loading…)`;
+  $('previewCaption').textContent = `Loading preview · ${item.description}…`;
   try {
-    let volume = previewCache.get(item.image);
+    let volume = previewCache?.item === item ? previewCache.volume : null;
     if (!volume) {
       const buffer = await item.image.arrayBuffer();
       if (token !== previewToken) return;
       volume = decodeNiftiPreview(buffer);
-      previewCache.set(item.image, volume);
+      previewCache = { item, volume };
     }
     if (token !== previewToken) return;
     activePreviewVolume = volume;
+    previewLoading = false;
     const [nx, ny, nz] = volume.dims;
     const vols = volume.frames > 1 ? ` × ${volume.frames}` : '';
     $('previewCaption').textContent = `Preview · ${item.description} · ${nx}×${ny}×${nz}${vols}`;
@@ -198,6 +240,8 @@ function busy(value) {
   $('imageInput').disabled = value;
   $('retryButton').disabled = value;
   $('clearButton').disabled = value || !sourceFiles.length;
+  $('seriesReport').inert = value;
+  review.setLocked(value);
   exampleControl.setDisabled(value);
   for (const input of document.querySelectorAll('#taskSection input, #taskSection select, #seriesReport input, #seriesReport select, #seriesReport textarea, #seriesReport button')) {
     input.disabled = value;
