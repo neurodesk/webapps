@@ -5,21 +5,27 @@ import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'fflate';
 import { parseAb1 } from '../src/ab1.js';
 import { MAX_GENBANK_BYTES, parseSequenceRecord } from '../src/genbank.js';
-import { parseBamHeader, parseBigWigHeader, parseVcfContigLengths } from '../src/indexed.js';
+import {
+  buildBamAndBaiBytes,
+  encodeBgzf,
+  parseBamHeader,
+  parseBigWigHeader,
+  parseVcfContigLengths,
+} from '../src/indexed.js';
 import { parseGff3, parseTrackFile, resolveGenomeRegion } from '../src/intervals.js';
-import { GenomicsLimitError, readBoundedText } from '../src/io.js';
+import { GenomicsLimitError, readBoundedText, streamLines } from '../src/io.js';
 import { analyzeMsaText, previewMsaFile } from '../src/msa.js';
 import { analyzeTree, parseNewick } from '../src/newick.js';
 import {
   MAX_VIEWER_PREVIEW_BYTES,
   buildInputPreview,
-  buildViewerPreview,
   createInputPreviewController,
   previewDelimitedFile,
   renderAb1PreviewResult,
   renderGenbankPreviewResult,
   renderMsaPreviewResult,
   renderNewickPreviewResult,
+  renderOversizedTreePreviewResult,
   renderStagedFilesPreviewHtml,
   renderTracksPreviewResult,
 } from '../src/preview.js';
@@ -607,10 +613,12 @@ test('buildInputPreview handles counts-design, spatial, intervals, paf, reads-re
   assert.match(badBin.html, /broken\.bam/);
 });
 
-test('pure summary builders and decoupled buildViewerPreview support all 5 viewer types with byte caps', async () => {
+test('pure summary builders and controller parseViewer support all 5 viewer types with byte caps', async () => {
   const plasmid = generateSyntheticPlasmid();
   const plasmidFile = makeFile(plasmid.text, plasmid.name);
-  const pvPlasmid = await buildViewerPreview('plasmid-map', [plasmidFile], {
+  const ctrl = createInputPreviewController();
+  const pvPlasmid = await ctrl.load([plasmidFile], {
+    kind: 'genbank',
     parseViewer: async ([file], { signal, maxDecompressedBytes }) => {
       const text = await readBoundedText(file, { maxDecompressedBytes, signal });
       const record = parseSequenceRecord(text);
@@ -639,6 +647,7 @@ test('pure summary builders and decoupled buildViewerPreview support all 5 viewe
   const nwkFromAnalyze = renderNewickPreviewResult(analyzedTree, treeFile, null, metaFile);
   assert.equal(nwkFromAnalyze.summary.tipCount, nwk.truth.tipCount);
   assert.match(nwkFromAnalyze.html, /Sample Taxa/);
+  assert.match(nwkFromAnalyze.html, /Tip Metadata Preview/);
   assertHintsWithinLimit(nwkFromAnalyze.html);
 
   const msa = generateSyntheticMsa();
@@ -661,19 +670,25 @@ test('pure summary builders and decoupled buildViewerPreview support all 5 viewe
   assert.match(tracksSummary.html, /chr1:100-2,000/);
   assertHintsWithinLimit(tracksSummary.html);
 
-  // Without parseViewer, buildViewerPreview returns null.
-  assert.equal(await buildViewerPreview('plasmid-map', [plasmidFile]), null);
-
-  // Oversized file (> MAX_VIEWER_PREVIEW_BYTES) must return null without calling parseViewer.
-  let called = false;
-  const oversized = { name: 'big.gb', size: MAX_VIEWER_PREVIEW_BYTES + 1 };
-  assert.equal(await buildViewerPreview('plasmid-map', [oversized], {
-    parseViewer: async () => {
-      called = true;
-      return { ok: true };
+  // Oversized file (> MAX_VIEWER_PREVIEW_BYTES) skips parseViewer and falls back cleanly.
+  let parseViewerCalled = false;
+  const oversized = {
+    name: 'big.gb',
+    size: MAX_VIEWER_PREVIEW_BYTES + 1,
+    slice() {
+      return { arrayBuffer: async () => new TextEncoder().encode('LOCUS big_gb 5000000 bp DNA circular\n').buffer };
     },
-  }), null);
-  assert.equal(called, false);
+  };
+  const overRes = await ctrl.load([oversized], {
+    kind: 'genbank',
+    parseViewer: async () => {
+      parseViewerCalled = true;
+      return { viewerData: { ok: true } };
+    },
+  });
+  assert.equal(parseViewerCalled, false);
+  assert.equal(overRes.viewerData, null);
+  assert.match(overRes.html, /big_gb/);
 });
 
 test('createInputPreviewController supports race guard, single-pass parseViewer, zero-I/O updateExtraCards, and reload after cancel', async () => {
@@ -807,4 +822,301 @@ test('createInputPreviewController supports race guard, single-pass parseViewer,
   assert.equal(emptyRes, null);
   assert.equal(updates.length, beforeEmpty + 1);
   assert.equal(updates[updates.length - 1].status, 'idle');
+});
+
+test('bounded gzip/BGZF prefix delivery yields full preview lines on highly compressible >1 MiB streams', async () => {
+  // 1. Highly compressible gzipped VCF (~1.5 MiB uncompressed, < 30 KB compressed)
+  const vcfHeader = '##fileformat=VCFv4.2\n##INFO=<ID=DP,Number=1,Type=Integer,Description="Depth">\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n';
+  const vcfRow = 'chr1\t1000\trs12345\tA\tG\t99\tPASS\tDP=50;NOTE=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n';
+  const bigVcfText = vcfHeader + vcfRow.repeat(18_000);
+  const gzVcf = gzipSync(new TextEncoder().encode(bigVcfText), { mtime: 0 });
+  assert.ok(gzVcf.byteLength < 50_000, `expected small compressed VCF, got ${gzVcf.byteLength}`);
+  assert.ok(bigVcfText.length > 1024 * 1024);
+
+  const vcfPreview = await buildInputPreview([makeFile(gzVcf, 'dense.vcf.gz')], { kind: 'vcf' });
+  assert.equal(vcfPreview.summary.fallback, undefined);
+  assert.equal(vcfPreview.summary.previewVariants, 12);
+  assert.match(vcfPreview.html, /rs12345/);
+
+  // Strict readBoundedText (default truncateAtLimit: false) still throws GenomicsLimitError
+  await assert.rejects(
+    () => readBoundedText(gzVcf, { maxDecompressedBytes: 512 * 1024 }),
+    GenomicsLimitError,
+  );
+
+  // 2. Highly compressible gzipped FASTQ (> 1.2 MiB uncompressed)
+  const fqRec = '@read_rep\n' + 'ACGT'.repeat(50) + '\n+\n' + 'I'.repeat(200) + '\n';
+  const gzFq = gzipSync(new TextEncoder().encode(fqRec.repeat(3200)), { mtime: 0 });
+  const fqPreview = await buildInputPreview([makeFile(gzFq, 'dense.fastq.gz')], { kind: 'fastq' });
+  assert.equal(fqPreview.summary.sampledReads, 12);
+  assert.equal(fqPreview.summary.minLength, 200);
+
+  // 3. Highly compressible gzipped TSV (> 1.2 MiB uncompressed)
+  const tsvHeader = 'gene\tlog2fc\tpval\tnote\n';
+  const tsvRow = 'TP53\t2.5\t1e-8\t' + 'X'.repeat(120) + '\n';
+  const gzTsv = gzipSync(new TextEncoder().encode(tsvHeader + tsvRow.repeat(10_000)), { mtime: 0 });
+  const tsvPreview = await buildInputPreview([makeFile(gzTsv, 'dense.tsv.gz')], { kind: 'table' });
+  assert.equal(tsvPreview.summary.previewRows, 12);
+  assert.equal(tsvPreview.summary.columns, 4);
+
+  // 4. BGZF stream with truncateAtLimit drops trailing incomplete line and calls onTruncated
+  const bgzfPayload = 'row_0123456789\n'.repeat(10_000); // 150 KB
+  const bgzfBytes = encodeBgzf(new TextEncoder().encode(bgzfPayload), { blockSize: 16_384 });
+  let sawTruncated = false;
+  const bgzfLines = [];
+  for await (const line of streamLines(bgzfBytes, {
+    maxDecompressedBytes: 40_005, // lands mid-line inside block 3
+    truncateAtLimit: true,
+    onTruncated: () => { sawTruncated = true; },
+  })) {
+    bgzfLines.push(line);
+  }
+  assert.equal(sawTruncated, true);
+  assert.equal(bgzfLines.length, Math.floor(40_005 / 15));
+  assert.ok(bgzfLines.every((l) => l === 'row_0123456789'), 'no partial trailing line may be yielded');
+});
+
+test('indexed preview budgets reject >512 KiB BAM headers cleanly and defer subsequent indexed files', async () => {
+  // Synthetic BAM whose SAM header alone is ~620 KiB uncompressed
+  const hugePg = `@PG\tID:test\tCL:${'A'.repeat(620 * 1024)}`;
+  const { bamBytes: hugeBam } = buildBamAndBaiBytes([{ name: 'chr1', length: 5000 }], [], { pgLine: hugePg });
+  const { bamBytes: smallBam } = buildBamAndBaiBytes([{ name: 'chr2', length: 3000 }], []);
+
+  await assert.rejects(
+    () => parseBamHeader(hugeBam, { maxDecompressedBytes: 512 * 1024, maxHeaderBytes: 512 * 1024 }),
+    GenomicsLimitError,
+  );
+
+  // previewBam renders clean Large header summary instead of falling back to null
+  const bamPrev = await buildInputPreview([makeFile(hugeBam, 'huge_hdr.bam')], {
+    kind: 'bam',
+    parsers: { parseBamHeader },
+  });
+  assert.equal(bamPrev.summary.headerTooLarge, true);
+  assert.equal(bamPrev.summary.fallback, undefined);
+  assert.match(bamPrev.html, /Large header \(inspect on Run\)/);
+  assert.doesNotMatch(bamPrev.html, /Header unreadable/);
+
+  // previewTracks marks oversized BAM and defers subsequent BAM within shared 512 KiB budget
+  const tracksPrev = await buildInputPreview(
+    [makeFile(hugeBam, 'huge_hdr.bam'), makeFile(smallBam, 'second.bam')],
+    { kind: 'tracks', parsers: { parseBamHeader } },
+  );
+  assert.match(tracksPrev.html, /Large header \(inspect on Run\)/);
+  assert.match(tracksPrev.html, /Header deferred \(preview budget\)/);
+  assert.doesNotMatch(tracksPrev.html, /Header unreadable/);
+
+  // BigWig & Tabix VCF header parsers report bytesRead / onBytesRead and enforce preview limits
+  const idx = generateSyntheticIndexedTracks();
+  const bwHdr = await parseBigWigHeader(idx.bigwig.bytes);
+  assert.ok(bwHdr.bytesRead > 0);
+  await assert.rejects(
+    () => parseBigWigHeader(idx.bigwig.bytes, { maxChroms: 0 }),
+    GenomicsLimitError,
+  );
+  let vcfBytesReported = -1;
+  const vcfBounds = await parseVcfContigLengths(idx.vcfGz.bytes, {
+    onBytesRead: (n) => { vcfBytesReported = n; },
+  });
+  assert.ok(vcfBytesReported > 0);
+  assert.ok(Object.keys(vcfBounds).length >= 1);
+  await assert.rejects(
+    () => parseVcfContigLengths(idx.vcfGz.bytes, { maxContigs: 0 }),
+    GenomicsLimitError,
+  );
+});
+
+test('previewDelimitedFile preserves #CHROM GWAS headers under default and explicit skipHashComments while skipping featureCounts # lines', async () => {
+  const gwasText = [
+    '##source=plink2',
+    '#CHROM\tPOS\tID\tP',
+    '1\t100500\trs111\t1.2e-9',
+    '2\t200500\trs222\t0.04',
+  ].join('\n') + '\n';
+
+  const defaultPrev = await buildInputPreview([makeFile(gwasText, 'gwas.tsv')], { kind: 'table' });
+  assert.match(defaultPrev.html, /<th[^>]*>#CHROM<\/th>/);
+  assert.match(defaultPrev.html, /rs111/);
+  assert.equal(defaultPrev.summary.previewRows, 2);
+
+  const explicitNoSkip = await buildInputPreview([makeFile(gwasText, 'gwas.tsv')], {
+    kind: 'table',
+    skipHashComments: false,
+  });
+  assert.match(explicitNoSkip.html, /<th[^>]*>#CHROM<\/th>/);
+  assert.equal(explicitNoSkip.summary.previewRows, 2);
+
+  // Leading # Program:featureCounts comment is still skipped by default
+  const fcText = '# Program:featureCounts v2.0.3\nGeneid\ts1\ts2\nTP53\t10\t20\n';
+  const fcPrev = await previewDelimitedFile(makeFile(fcText, 'counts.txt'));
+  assert.deepEqual(fcPrev.headers, ['Geneid', 's1', 's2']);
+  assert.equal(fcPrev.rows[0][0], 'TP53');
+});
+
+test('cell-atlas 6,000-gene combined TSV reports exact 6,000 × 3 and single genes.tsv previews as combined cell table', async () => {
+  const geneCols = Array.from({ length: 6000 }, (_, i) => `G${i + 1}`);
+  const header = ['barcode', 'umap_1', 'umap_2', 'cluster', ...geneCols].join('\t');
+  const makeRow = (cellIdx) => [
+    `CELL_${cellIdx}`,
+    String(cellIdx),
+    String(-cellIdx),
+    `C${cellIdx % 2}`,
+    ...Array.from({ length: 6000 }, (_, g) => (g % 200 === 0 ? '1' : '0')),
+  ].join('\t');
+  const wideTsv = `${header}\n${makeRow(1)}\n${makeRow(2)}\n${makeRow(3)}\n`;
+
+  const scWide = await buildInputPreview([makeFile(wideTsv, 'atlas_6k.tsv')], { kind: 'singlecell' });
+  assert.equal(scWide.summary.geneColumns, 6000);
+  assert.equal(scWide.summary.sampledCells, 3);
+  assert.equal(scWide.summary.totalColsTruncated, false);
+  assert.match(scWide.html, />6,000 × 3</);
+  assert.doesNotMatch(scWide.html, /4,092/);
+
+  // Single combined table named genes.tsv must still preview as a combined cell table
+  const genesNamedCombined = [
+    'barcode\tumap_1\tumap_2\tcluster\tCD3D\tMS4A1',
+    'C1\t0.5\t-0.2\tT\t5\t0',
+    'C2\t-1.1\t0.9\tB\t0\t8',
+  ].join('\n') + '\n';
+  const scGenesNamed = await buildInputPreview([makeFile(genesNamedCombined, 'genes.tsv')], { kind: 'singlecell' });
+  assert.equal(scGenesNamed.summary.geneColumns, 2);
+  assert.equal(scGenesNamed.summary.sampledCells, 2);
+  assert.match(scGenesNamed.html, /Table Preview \(genes\.tsv\)/);
+  assert.doesNotMatch(scGenesNamed.html, /Sample Features &amp; Barcodes/);
+});
+
+test('previewNewick enforces 5,000-node fallback cap and renderOversizedTreePreviewResult builds clean summary', async () => {
+  const tips = Array.from({ length: 5050 }, (_, i) => `t${i}:0.1`);
+  const bigNewick = `(${tips.join(',')});\n`;
+  const prev = await buildInputPreview([makeFile(bigNewick, 'huge.nwk')], {
+    kind: 'newick',
+    parsers: { parseNewick },
+  });
+  assert.equal(prev.summary.oversized, true);
+  assert.match(prev.html, /Large tree \(&gt; 5,000 nodes\)/);
+  assertHintsWithinLimit(prev.html);
+
+  const direct = renderOversizedTreePreviewResult(makeFile('()', 'big.nwk'), null, {
+    reason: 'Large tree (> 5,000 nodes) — inspect on Run',
+    actionLabel: 'Render tree',
+  });
+  assert.equal(direct.summary.oversized, true);
+  assert.match(direct.html, /big\.nwk/);
+});
+
+test('createInputPreviewController preserves in-flight updateExtraCards and supports unsuppress: true', async () => {
+  const updates = [];
+  const controller = createInputPreviewController({ onUpdate: (st) => updates.push(st) });
+  const tsv = 'gene\tval\nTP53\t10\nBRCA1\t20\n';
+  let release;
+  let gate = new Promise((resolve) => { release = resolve; });
+  let sliceReads = 0;
+  const deferredFile = {
+    name: 'deferred.tsv',
+    size: tsv.length,
+    slice(start, end) {
+      return {
+        async arrayBuffer() {
+          sliceReads += 1;
+          await gate;
+          return new TextEncoder().encode(tsv.slice(start, end)).buffer;
+        },
+      };
+    },
+  };
+
+  // Call updateExtraCards WHILE load() is still awaiting
+  const loadPromise = controller.load([deferredFile], {
+    kind: 'table',
+    extraCards: [{ label: 'Forward primer', value: 'AAAA' }],
+  });
+  assert.equal(controller.getState().status, 'loading');
+  assert.match(controller.getState().html, /AAAA/);
+
+  controller.updateExtraCards([{ label: 'Forward primer', value: 'CCCC' }]);
+  assert.match(controller.getState().html, /CCCC/);
+  assert.doesNotMatch(controller.getState().html, /AAAA/);
+
+  release();
+  const readyState = await loadPromise;
+  assert.equal(readyState.status, 'ready');
+  assert.match(readyState.html, /CCCC/, 'in-flight updateExtraCards must NOT be overwritten when load completes');
+  assert.doesNotMatch(readyState.html, /AAAA/);
+
+  // suppress() followed by updateExtraCards(..., { unsuppress: true }) restores preview with ZERO extra I/O
+  const readsBeforeUnsuppress = sliceReads;
+  controller.suppress();
+  assert.equal(controller.getState().suppressed, true);
+  assert.equal(controller.hasPreview(), false);
+
+  controller.updateExtraCards([{ label: 'Forward primer', value: 'GGGG' }], { unsuppress: true });
+  assert.equal(controller.getState().suppressed, false);
+  assert.equal(controller.getState().status, 'ready');
+  assert.equal(controller.hasPreview(), true);
+  assert.equal(sliceReads, readsBeforeUnsuppress, 'unsuppress after ready must restore with zero file I/O');
+  assert.match(controller.getState().html, /GGGG/);
+
+  // suppress() while loading followed by updateExtraCards(..., { unsuppress: true }) reloads cleanly
+  gate = new Promise((resolve) => { release = resolve; });
+  const p2 = controller.load([deferredFile], { kind: 'table', extraCards: [{ label: 'P', value: 'OLD' }] });
+  controller.suppress();
+  release();
+  await p2;
+
+  gate = Promise.resolve();
+  const updatesBeforeReload = updates.length;
+  controller.updateExtraCards([{ label: 'P', value: 'FRESH' }], { unsuppress: true });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(updates.length > updatesBeforeReload);
+  assert.equal(controller.getState().suppressed, false);
+  assert.equal(controller.getState().status, 'ready');
+  assert.match(controller.getState().html, /FRESH/);
+});
+
+test('Genome Tracks uses 1-based BED coordinates, GenBank header-only avoids 0 features, and multi-allelic truncateAllele uses chars', async () => {
+  // 1. BED 0..100 displays as 1..100 in kind: 'tracks', while kind: 'intervals' preserves 0..100
+  const bedFile = makeFile('chr1\t0\t100\tpeak1\n', 'peaks.bed');
+  const tracksPrev = await buildInputPreview([bedFile], { kind: 'tracks' });
+  assert.match(tracksPrev.html, /<td>chr1<\/td><td class="nd-numeric">1<\/td><td class="nd-numeric">100<\/td>/);
+
+  const ivPrev = await buildInputPreview([bedFile], { kind: 'intervals' });
+  assert.match(ivPrev.html, /<td>chr1<\/td><td class="nd-numeric">0<\/td><td class="nd-numeric">100<\/td>/);
+
+  // 2. Large (>2 MiB) GenBank LOCUS fallback reports unknown feature count (not 0 features)
+  const gbHead = 'LOCUS       large_vec              12000 bp    DNA     circular SYN 01-JAN-2026\nFEATURES             Location/Qualifiers\n';
+  const bigGbFile = {
+    name: 'large_vec.gb',
+    size: MAX_VIEWER_PREVIEW_BYTES + 1024,
+    slice(start, end) {
+      const sliceStr = gbHead.slice(start, end);
+      return { arrayBuffer: async () => new TextEncoder().encode(sliceStr).buffer };
+    },
+  };
+  const gbPrev = await buildInputPreview([bigGbFile], { kind: 'genbank', parsers: { parseSequenceRecord } });
+  assert.equal(gbPrev.summary.featureCount, null);
+  assert.match(gbPrev.html, />— \(on Run\)</);
+  assert.match(gbPrev.secondaryText, /Header only/);
+  assert.doesNotMatch(gbPrev.secondaryText, /0 features/);
+
+  const rrPrev = await buildInputPreview([], {
+    kind: 'reads-ref',
+    secondaryFiles: [bigGbFile],
+    parsers: { parseSequenceRecord },
+  });
+  assert.equal(rrPrev.summary.featureCount, null);
+  assert.match(rrPrev.html, />— \(on Run\)</);
+  assert.match(rrPrev.secondaryText, /Header only/);
+  assert.doesNotMatch(rrPrev.secondaryText, /0 features/);
+
+  // 3. Multi-allelic and REF>ALT strings report chars, never bp
+  const multiAlt = `${'A'.repeat(21)},${'C'.repeat(20)}`; // length 42
+  const truncMulti = truncateAllele(multiAlt, 28);
+  assert.equal(typeof truncMulti, 'object');
+  assert.match(truncMulti.text, /\(42 chars\)$/);
+  assert.doesNotMatch(truncMulti.text, /\bbp\)/);
+
+  const composite = `${'A'.repeat(20)}>${'G'.repeat(20)}`; // length 41
+  const truncComp = truncateAllele(composite, 28);
+  assert.match(truncComp.text, /\(41 chars\)$/);
+  assert.doesNotMatch(truncComp.text, /\bbp\)/);
 });

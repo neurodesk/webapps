@@ -232,7 +232,7 @@ function setFile(file, { announce = true } = {}) {
   updateMaTabState(true);
   progress.reset(currentFile ? "Ready" : "Drag and drop files");
   if (currentFile) {
-    void preview.load([currentFile], { kind: "table", actionLabel: "Plot Volcano & MA" });
+    void preview.load([currentFile], { kind: "table", actionLabel: "Plot Volcano & MA", skipHashComments: false });
   } else {
     preview.clear();
     renderActiveView();

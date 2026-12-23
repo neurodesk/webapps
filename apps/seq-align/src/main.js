@@ -311,6 +311,11 @@ async function runAnalysis(externalSignal, overrideParams) {
     const result = await run.executeWorker({ file: runFile, options: params });
     if (!run.isActive()) throw new DOMException("Cancelled", "AbortError");
 
+    const maxStart = Math.max(1, result.columnCount - 59);
+    const effectiveWindowStart = Math.max(1, Math.min(maxStart, params.windowStart));
+    params.windowStart = effectiveWindowStart;
+    $("windowStart").value = String(effectiveWindowStart);
+
     const stem = runFile.name.replace(/\.(?:afa|aln|clustal|fa|fasta|fna|faa)(?:\.gz)?$/i, "") || "msa";
     const consensusFile = new File([`>${stem}_consensus\n${result.consensus}\n`], `${stem}_consensus.fasta`, { type: "text/plain" });
     const consCsv = serializeDelimited(

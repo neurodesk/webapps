@@ -265,6 +265,8 @@ export function analyzeMsaText(text, {
     alphabet: detectedAlphabet,
     sequenceCount: nSeqs,
     columnCount: colCount,
+    truncatedSeqs,
+    truncatedCols,
     sequences,
     consensus: consensusChars,
     columns,

@@ -158,6 +158,8 @@ export function drawCoveragePlot(
     if (Math.abs(lastTickY - maxTickY) >= 12) {
       yTicks.push(Math.round(maxD));
     }
+  } else if (maxD <= 10) {
+    yTicks = integerTicks(maxD, 5);
   } else {
     yTicks = [0, 1, 2, 3, 4].map((t) => (t / 4) * maxD);
   }

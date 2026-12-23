@@ -6,6 +6,7 @@ import {
   setCanvasHitRegions,
   readGenomicsPalette,
   truncateTextToWidth,
+  integerTicks,
   repelVerticalLabels,
   placeLabelsWithoutOverlap,
   drawBaseComposition,
@@ -21,8 +22,10 @@ import {
   drawPhylogeneticTree,
   drawIntervalSummary,
   drawPrimerDashboard,
+  drawMsaAlignment,
   drawIdentityMatrix,
 } from '../src/plots-wave2.js';
+import { analyzeMsaText } from '../src/msa.js';
 import {
   drawCoveragePlot,
   drawSingleCellPlot,
@@ -553,7 +556,11 @@ test('drawIntervalSummary and drawSpatialPlot (domains) draw numeric y-axis tick
     warnings: ['Track B had 2 intervals clipped to contig bounds.'],
   }, { mode: 'lengths' });
   const lenYTicks = lenCanvas.texts.filter((t) => /^\d[\d,]*$/.test(t.text) && t.wx < 74);
-  assert.equal(lenYTicks.length, 5, 'interval lengths mode must draw 5 numeric y-ticks');
+  assert.deepEqual(
+    lenYTicks.map((t) => t.text),
+    ['0', '10', '20', '30', '40', '50'],
+    'interval lengths mode must draw evenly spaced numeric y-ticks',
+  );
   assert.ok(lenCanvas.texts.some((t) => t.text === 'Count'));
   assert.ok(lenCanvas.texts.some((t) => t.text.includes('Notice: Track B')));
   const maxLenTick = lenCanvas.texts.find((t) => t.text === '2,400 bp');
@@ -1063,4 +1070,171 @@ test('drawIdentityMatrix renders compute-on-run placeholder when identityCompute
   const combined = canvas.texts.map((t) => t.text).join(' ');
   assert.ok(combined.includes('Pairwise identity matrix is computed when you click Inspect alignment.'));
   assert.ok(canvas.rects.some((r) => r.kind === 'stroke'));
+});
+
+test('compact 280x210 drawPhylogeneticTree with 8 long group names keeps all tips inside canvas bounds', () => {
+  const groups = Array.from({ length: 8 }, (_, i) => `VeryLongPhylogeneticCladeName_${i + 1}`);
+  const tipCount = 16;
+  const root = { id: 0, name: '', isTip: false, normX: 0, normY: 0.5, angle: 0, y: tipCount / 2 };
+  const nodes = [root];
+  const edges = [];
+  const tips = [];
+  for (let i = 0; i < tipCount; i++) {
+    const node = {
+      id: i + 1,
+      name: `Species_${i + 1}`,
+      isTip: true,
+      normX: 1,
+      normY: i / (tipCount - 1),
+      angle: (i / tipCount) * Math.PI * 2,
+      y: i,
+      trueDepth: 0.25,
+    };
+    nodes.push(node);
+    edges.push({ from: root, to: node, length: 0.25 });
+    tips.push({ name: node.name, group: groups[i % groups.length], rootToTipDistance: 0.25 });
+  }
+  const canvas = createRecordingCanvas(280, 210);
+  drawPhylogeneticTree(canvas, {
+    tipCount,
+    rooting: 'midpoint',
+    hasBranchLengths: true,
+    useBranchLengths: true,
+    maxDepth: 0.25,
+    displayMaxDepth: 0.25,
+    groups,
+    tips,
+    layout: { nodes, edges, tipCount },
+  }, { layoutMode: 'rectangular' });
+
+  const tipHits = getCanvasHitRegions(canvas).regions;
+  assert.equal(tipHits.length, tipCount);
+  for (const hit of tipHits) {
+    assert.ok(hit.y >= 38 && hit.y <= 210 - 16, `tip hit clipped at y=${hit.y} on 280x210 canvas`);
+  }
+  assert.ok(canvas.texts.some((t) => /^\+\d+$/.test(t.text)), 'expected +N legend overflow indicator on compact canvas');
+});
+
+test('dense linear drawPlasmidMap at 360x404 with ORFs has zero overlap between +N more, +N more sites, and title', () => {
+  const features = Array.from({ length: 26 }, (_, i) => ({
+    label: `Feat_${i + 1}`,
+    start: 200 + (i % 4) * 40,
+    end: 900 + (i % 4) * 40,
+    strand: i < 14 ? 1 : -1,
+  }));
+  const sites = Array.from({ length: 16 }, (_, i) => ({
+    enzyme: `Enz${i + 1}`,
+    cutPos: 300 + i * 25,
+  }));
+  const orfs = Array.from({ length: 8 }, (_, i) => ({
+    start: 100 + i * 250,
+    end: 300 + i * 250,
+    strand: i % 2 === 0 ? 1 : -1,
+  }));
+  const canvas = createRecordingCanvas(360, 404);
+  drawPlasmidMap(
+    canvas,
+    { name: 'pDenseConstructWithLongName', length: 3000, topology: 'circular', features },
+    { mode: 'linear', restrictionSites: sites, orfs, showSites: true, showOrfs: true },
+  );
+
+  const titleTxt = canvas.texts.find((t) => t.text.startsWith('pDense'));
+  const fwdMore = canvas.texts.find((t) => /^\+\d+ more$/.test(t.text) && t.wy < 250);
+  const sitesMore = canvas.texts.find((t) => /^\+\d+ more sites$/.test(t.text));
+  assert.ok(titleTxt && fwdMore && sitesMore, 'expected title, forward +N more, and +N more sites');
+  assert.equal(boxesOverlap(fwdMore, sitesMore), false, '+N more and +N more sites must not overlap');
+  assert.equal(boxesOverlap(titleTxt, sitesMore), false, 'title and +N more sites must not overlap');
+  const siteLabels = canvas.texts.filter((t) => t.text.startsWith('Enz'));
+  for (const s of siteLabels) {
+    assert.ok(s.wy >= 34, `site label "${s.text}" overlapped title row at y=${s.wy}`);
+    assert.equal(boxesOverlap(s, fwdMore), false, `site label "${s.text}" overlapped +N more`);
+  }
+});
+
+test('circular drawPlasmidMap prioritizes restriction sites over 90 features and reports +N more labels', () => {
+  const features = Array.from({ length: 90 }, (_, i) => ({
+    label: `ORF_${i + 1}`,
+    start: 1 + i * 40,
+    end: 35 + i * 40,
+    strand: i % 2 === 0 ? 1 : -1,
+  }));
+  const sites = Array.from({ length: 12 }, (_, i) => ({
+    enzyme: `Site${i + 1}`,
+    cutPos: 150 + i * 300,
+  }));
+  const canvas = createRecordingCanvas(720, 420);
+  drawPlasmidMap(
+    canvas,
+    { name: 'pCrowded', length: 4000, topology: 'circular', features },
+    { mode: 'circular', restrictionSites: sites, showSites: true, showOrfs: false },
+  );
+
+  for (const s of sites) {
+    assert.ok(
+      canvas.texts.some((t) => t.text.startsWith(`${s.enzyme} (`)),
+      `restriction site ${s.enzyme} must be prioritized over crowded features`,
+    );
+  }
+  const moreLabels = canvas.texts.find((t) => /^\+\d+ more labels?$/.test(t.text));
+  assert.ok(moreLabels, 'expected +N more labels summary when circular labels are omitted');
+});
+
+test('integerTicks emits evenly spaced ticks and small-max interval chroms & coverage linear plots avoid duplicate ticks', () => {
+  assert.deepEqual(integerTicks(5, 5), [0, 1, 2, 3, 4, 5]);
+  assert.deepEqual(integerTicks(10, 5), [0, 2, 4, 6, 8, 10]);
+  assert.deepEqual(integerTicks(42, 5), [0, 10, 20, 30, 40]);
+
+  const chrCanvas = createRecordingCanvas(620, 320);
+  drawIntervalSummary(chrCanvas, {
+    operation: 'merge',
+    byChrom: [
+      { chrom: 'chr1', bpA: 2, bpB: 0, bpResult: 2 },
+      { chrom: 'chr2', bpA: 1, bpB: 0, bpResult: 1 },
+    ],
+  }, { mode: 'chroms' });
+  const chrTicks = chrCanvas.texts.filter((t) => /^\d+ bp$/.test(t.text) && t.wx < 74).map((t) => t.text);
+  assert.deepEqual(chrTicks, ['0 bp', '1 bp', '2 bp']);
+
+  const covCanvas = createRecordingCanvas(620, 320);
+  drawCoveragePlot(covCanvas, {
+    profileContig: 'chr1',
+    profileLength: 500,
+    targetDepth: 2,
+    profile: [
+      { meanDepth: 1, maxDepth: 2 },
+      { meanDepth: 2, maxDepth: 2 },
+    ],
+  }, { mode: 'profile', logScale: false });
+  const covTicks = covCanvas.texts.filter((t) => /^\d+×$/.test(t.text) && t.wx < 64).map((t) => t.text);
+  assert.deepEqual(covTicks, ['0×', '1×', '2×']);
+});
+
+test('analyzeMsaText exposes truncation flags and drawMsaAlignment marks capped previews in title', () => {
+  const fasta = [
+    '>s1\nACGTACGTACGT',
+    '>s2\nACGTACGTACGT',
+    '>s3\nACGTACGTACGT',
+    '>s4\nACGTACGTACGT',
+    '>s5\nACGTACGTACGT',
+  ].join('\n');
+
+  const capped = analyzeMsaText(fasta, { maxSequences: 3, maxColumns: 8, skipIdentity: true });
+  assert.equal(capped.truncatedSeqs, true);
+  assert.equal(capped.truncatedCols, true);
+
+  const capCanvas = createRecordingCanvas(680, 300);
+  drawMsaAlignment(capCanvas, capped);
+  const capTitle = capCanvas.texts.find((t) => t.text.startsWith('MSA ('));
+  assert.ok(capTitle);
+  assert.match(capTitle.text, /≥3 seqs × ≥8 cols/);
+  assert.match(capTitle.text, /preview capped/);
+
+  const full = analyzeMsaText(fasta);
+  assert.equal(full.truncatedSeqs, false);
+  assert.equal(full.truncatedCols, false);
+  const fullCanvas = createRecordingCanvas(680, 300);
+  drawMsaAlignment(fullCanvas, full);
+  const fullTitle = fullCanvas.texts.find((t) => t.text.startsWith('MSA ('));
+  assert.ok(fullTitle);
+  assert.doesNotMatch(fullTitle.text, /preview capped|≥/);
 });

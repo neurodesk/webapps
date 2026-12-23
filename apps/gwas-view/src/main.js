@@ -216,7 +216,7 @@ function setFile(file, { announce = true } = {}) {
   $("runButton").disabled = !currentFile;
   progress.reset(currentFile ? "Ready" : "Drag and drop files");
   if (currentFile) {
-    void preview.load([currentFile], { kind: "table", actionLabel: "Plot Manhattan & QQ" });
+    void preview.load([currentFile], { kind: "table", actionLabel: "Plot Manhattan & QQ", skipHashComments: false });
   } else {
     preview.clear();
     renderActiveView();

@@ -11,10 +11,11 @@ import {
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
+import { GenomicsLimitError } from "@neurodesk/genomics-core/io";
 import { analyzeTree, parseNewick } from "@neurodesk/genomics-core/newick";
 import { bindCanvasHoverInspector, canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { drawPhylogeneticTree } from "@neurodesk/genomics-core/plots-wave2";
-import { createInputPreviewController, previewDelimitedFile, renderNewickPreviewResult } from "@neurodesk/genomics-core/preview";
+import { createInputPreviewController, renderNewickPreviewResult, renderStagedFilesPreviewHtml } from "@neurodesk/genomics-core/preview";
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
 import { createGenomicsRunController } from "@neurodesk/genomics-core/runner";
 import { serializeDelimited } from "@neurodesk/genomics-core/tables";
@@ -25,6 +26,44 @@ import pkg from "../package.json";
 const $ = (id) => document.getElementById(id);
 const APP_ID = "tree-view";
 const APP_TITLE = "Tree View";
+const PREVIEW_MAX_NODES = 5000;
+
+function formatPreviewBytes(n) {
+  const bytes = Number(n) || 0;
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function buildMetaPreviewFromResult(result) {
+  const cols = result?.metadata?.columns;
+  if (!Array.isArray(cols) || !cols.length || !Array.isArray(result.tips)) return null;
+  const shownCols = cols.slice(0, 7);
+  const matchedTips = result.tips.filter((t) => t?.attributes && Object.keys(t.attributes).length > 0);
+  if (!matchedTips.length) return null;
+  const displayHeaders = ["Taxon", ...shownCols];
+  const rows = matchedTips.slice(0, 10).map((tip) => [
+    String(tip.name ?? ""),
+    ...shownCols.map((col) => {
+      const val = String(tip.attributes?.[col] ?? "").trim();
+      return val.length > 48 ? `${val.slice(0, 47)}…` : val;
+    }),
+  ]);
+  const numericColumns = new Set();
+  for (let c = 1; c < displayHeaders.length; c++) {
+    let seen = 0;
+    let nums = 0;
+    for (const row of rows) {
+      const val = row[c];
+      if (!val || /^(?:na|nan|null|\.|—|-)$/i.test(val)) continue;
+      seen += 1;
+      if (Number.isFinite(Number(val))) nums += 1;
+    }
+    if (seen > 0 && nums / seen >= 0.7) numericColumns.add(c);
+  }
+  return { displayHeaders, rows, numericColumns };
+}
 
 const workspace = mountImagingWorkspace({
   controls: "#controls",
@@ -258,7 +297,10 @@ function setInputs(file, metaFile, { announcePrimary = true, announceSecondary =
       secondaryFiles: currentMetaFile ? [currentMetaFile] : [],
       actionLabel: "Render tree",
       missingNote,
-      parsers: { parseNewick },
+      parsers: {
+        maxNodes: PREVIEW_MAX_NODES,
+        parseNewick: (text, opts) => parseNewick(text, { ...opts, maxNodes: PREVIEW_MAX_NODES }),
+      },
       parseViewer: currentFile
         ? async (allFiles, { signal, maxDecompressedBytes }) => {
           const treeFile = allFiles[0] ?? null;
@@ -270,13 +312,11 @@ function setInputs(file, metaFile, { announcePrimary = true, announceSecondary =
               metadataFile: metaFile,
               rooting: "as-is",
               maxDecompressedBytes,
-              maxNodes: 5000,
+              maxNodes: PREVIEW_MAX_NODES,
               signal,
             });
             signal?.throwIfAborted();
-            const metaPreview = metaFile
-              ? await previewDelimitedFile(metaFile, { maxRows: 10, maxCols: 8, signal }).catch(() => null)
-              : null;
+            const metaPreview = metaFile ? buildMetaPreviewFromResult(result) : null;
             const summary = renderNewickPreviewResult(result, treeFile, metaPreview, metaFile, {
               actionLabel: "Render tree",
               missingNote,
@@ -287,6 +327,30 @@ function setInputs(file, metaFile, { announcePrimary = true, announceSecondary =
             };
           } catch (err) {
             if (signal?.aborted) throw err;
+            const isNodeLimit = /exceeds .* nodes/i.test(err?.message || "");
+            const isByteLimit = err instanceof GenomicsLimitError || err?.name === "GenomicsLimitError";
+            if (isNodeLimit || isByteLimit) {
+              const previewCard = {
+                label: "Preview",
+                value: isNodeLimit
+                  ? "Large tree (>5,000 nodes — click Render tree)"
+                  : "Large input (>2 MB — click Render tree)",
+              };
+              const renderHtml = (extraCards = []) => renderStagedFilesPreviewHtml(allFiles, {
+                actionLabel: "Render tree",
+                missingNote,
+                extraCards: [previewCard, ...(Array.isArray(extraCards) ? extraCards : [])],
+              });
+              const totalBytes = allFiles.reduce((sum, f) => sum + (Number(f?.size) || 0), 0);
+              const sizeText = formatPreviewBytes(totalBytes);
+              return {
+                viewerData: null,
+                html: renderHtml(),
+                renderHtml,
+                primaryText: `${treeFile.name} · large tree staged`,
+                secondaryText: metaFile ? `${sizeText} · Meta: ${metaFile.name}` : sizeText,
+              };
+            }
             return null;
           }
         }

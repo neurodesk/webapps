@@ -410,9 +410,10 @@ $("exampleControl").append(exampleControl);
 function onPrimerEdit() {
   if (currentRun || !currentFile) return;
   const key = `${$("fwdPrimer").value.trim()}|${$("revPrimer").value.trim()}`;
-  if (key === lastPreviewPrimers) return;
+  const wasSuppressed = Boolean(preview.getState().suppressed);
+  if (!wasSuppressed && key === lastPreviewPrimers) return;
   lastPreviewPrimers = key;
-  preview.updateExtraCards(buildPrimerExtraCards());
+  preview.updateExtraCards(buildPrimerExtraCards(), { unsuppress: true });
 }
 
 $("fwdPrimer").addEventListener("input", onPrimerEdit);
@@ -434,7 +435,6 @@ registerAppAutomation({
     check: async ({ inputs, parameters, signal }) => {
       const files = inputs.dataset ?? [];
       if (!files.length) throw new Error("Missing template sequence input");
-      setFile(files[0]);
       const params = normalizeParams(parameters);
       $("fwdPrimer").value = params.forwardPrimer;
       $("revPrimer").value = params.reversePrimer;
@@ -442,6 +442,7 @@ registerAppAutomation({
       $("mgMm").value = String(params.mgMm);
       $("dntpMm").value = String(params.dntpMm);
       $("maxMismatch").value = String(params.maxMismatches);
+      setFile(files[0]);
       return runAnalysis(signal, params);
     },
   },

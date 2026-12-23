@@ -495,21 +495,21 @@ export function truncateTextToWidth(ctx, text, maxPx) {
   return head ? `${head}${ell}` : ell;
 }
 
-/** Return sorted unique integer tick values spanning `0..maxVal` (up to `maxTicks`). */
+/** Return sorted unique evenly spaced integer tick values spanning `0..maxVal`. */
 export function integerTicks(maxVal, maxTicks = 5) {
   const cap = Math.max(1, Math.round(maxVal));
   const limit = Math.max(2, Math.floor(maxTicks));
-  if (cap <= limit - 1) {
+  if (cap <= limit) {
     return Array.from({ length: cap + 1 }, (_, i) => i);
   }
-  const seen = new Set();
+  const rawStep = cap / limit;
+  const pow = 10 ** Math.floor(Math.log10(rawStep));
+  const norm = rawStep / pow;
+  const nice = norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 5 ? 5 : 10;
+  const step = Math.max(1, Math.round(nice * pow));
   const out = [];
-  for (let t = 0; t < limit; t++) {
-    const val = Math.round((t / (limit - 1)) * cap);
-    if (!seen.has(val)) {
-      seen.add(val);
-      out.push(val);
-    }
+  for (let v = 0; v <= cap; v += step) {
+    out.push(v);
   }
   return out;
 }
@@ -1188,15 +1188,6 @@ export function drawPlasmidMap(
     const minLabelX = pad.left + 2;
     const maxLabelX = width - pad.right - 2;
 
-    ctx.fillStyle = palette.text;
-    ctx.font = '600 13px system-ui, sans-serif';
-    ctx.textAlign = 'left';
-    ctx.fillText(
-      truncateTextToWidth(ctx, `${record.name} · ${record.length.toLocaleString()} bp (${record.topology})`, spanW),
-      pad.left,
-      22,
-    );
-
     ctx.strokeStyle = palette.border;
     ctx.lineWidth = 3;
     ctx.beginPath();
@@ -1258,7 +1249,7 @@ export function drawPlasmidMap(
     const featLaneStep = 23;
     const titleBottomY = 34;
     const hasSites = Boolean(showSites && restrictionSites.length);
-    const fwdMinY = hasSites ? 64 : 46;
+    const fwdMinY = hasSites ? (showOrfs ? 76 : 64) : (showOrfs ? 56 : 46);
     const maxFwdLanes = Math.max(1, Math.floor((lineY - 24 - fwdMinY) / featLaneStep) + 1);
     const revMaxY = height - 22;
     const maxRevLanes = Math.max(1, Math.floor((revMaxY - (lineY + 26) - 18) / featLaneStep) + 1);
@@ -1284,12 +1275,10 @@ export function drawPlasmidMap(
       ctx.fillText(item.label, item.lx, y - 3);
     }
     if (overflowFwd > 0) {
-      const noteY = Math.max(titleBottomY + 12, fwdTopY - 2);
       ctx.fillStyle = palette.textDim;
       ctx.font = '9.5px ui-monospace, monospace';
       ctx.textAlign = 'right';
-      ctx.fillText(`+${overflowFwd} more`, pad.left + spanW, noteY);
-      fwdTopY = Math.min(fwdTopY, noteY - 10);
+      ctx.fillText(`+${overflowFwd} more`, pad.left + spanW, lineY - 7);
     }
 
     let revBottomY = lineY + 24;
@@ -1337,6 +1326,8 @@ export function drawPlasmidMap(
       if (drewFwdOrf) fwdTopY = Math.min(fwdTopY, fwdOrfY - 4);
     }
 
+    let overflowSites = 0;
+    let siteBadgeW = 0;
     if (hasSites) {
       const sites = [...restrictionSites.slice(0, 20)].sort((a, b) => a.cutPos - b.cutPos);
       ctx.font = '9px system-ui, sans-serif';
@@ -1364,7 +1355,7 @@ export function drawPlasmidMap(
       };
 
       const placedSites = [];
-      let overflowSites = Math.max(0, restrictionSites.length - sites.length);
+      overflowSites = Math.max(0, restrictionSites.length - sites.length);
       for (const s of sites) {
         const x = sx(s.cutPos);
         const text = `${s.enzyme} (${s.cutPos})`;
@@ -1404,35 +1395,16 @@ export function drawPlasmidMap(
         placedSites.push({ s, x, lx: best.cx, ly, halfW, lane: best.lane, text });
       }
 
-      const topSiteLane = maxSiteLanes - 1;
-      const topSiteY = Math.max(siteMinY, siteBaseY - topSiteLane * siteLaneStep);
-      let drawnSites = placedSites;
       if (overflowSites > 0) {
-        ctx.font = '9px ui-monospace, monospace';
-        let badgeText = `+${overflowSites} more sites`;
-        let badgeW = measureLabelWidth(ctx, badgeText, 5.5);
-        drawnSites = placedSites.filter((ps) => {
-          if (ps.lane === topSiteLane && ps.lx + ps.halfW + 4 > maxLabelX - badgeW) {
-            overflowSites += 1;
-            badgeText = `+${overflowSites} more sites`;
-            badgeW = measureLabelWidth(ctx, badgeText, 5.5);
-            ctx.strokeStyle = palette.primary;
-            ctx.lineWidth = 1;
-            ctx.beginPath();
-            ctx.moveTo(ps.x, lineY - 10);
-            ctx.lineTo(ps.x, lineY + 10);
-            ctx.stroke();
-            return false;
-          }
-          return true;
-        });
+        const badgeText = `+${overflowSites} more sites`;
         ctx.fillStyle = palette.textDim;
         ctx.font = '9px ui-monospace, monospace';
         ctx.textAlign = 'right';
-        ctx.fillText(badgeText, maxLabelX, topSiteY);
+        siteBadgeW = measureLabelWidth(ctx, badgeText, 5.5);
+        ctx.fillText(badgeText, width - pad.right, 22);
       }
 
-      for (const ps of drawnSites) {
+      for (const ps of placedSites) {
         ctx.strokeStyle = palette.primary;
         ctx.lineWidth = 1;
         ctx.beginPath();
@@ -1460,6 +1432,18 @@ export function drawPlasmidMap(
         ctx.fillText(ps.text, ps.lx, ps.ly);
       }
     }
+
+    const titleMaxW = overflowSites > 0
+      ? Math.max(60, spanW - Math.max(95, siteBadgeW + 10))
+      : spanW;
+    ctx.fillStyle = palette.text;
+    ctx.font = '600 13px system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(
+      truncateTextToWidth(ctx, `${record.name} · ${record.length.toLocaleString()} bp (${record.topology})`, titleMaxW),
+      pad.left,
+      22,
+    );
     return;
   }
 
@@ -1519,6 +1503,7 @@ export function drawPlasmidMap(
       color: palette.text,
       font: '10px system-ui, sans-serif',
       kind: 'feature',
+      priority: 1,
     });
   });
 
@@ -1558,19 +1543,21 @@ export function drawPlasmidMap(
         color: palette.primary,
         font: '9px system-ui, sans-serif',
         kind: 'site',
+        priority: 2,
       });
     });
   }
 
-  // Repel left and right label columns cleanly with leader lines
-  const rightPlaced = repelVerticalLabels(
-    labels.filter((l) => Math.cos(l.ang) >= 0),
-    { minY: 22, maxY: height - 16, minGap: 13 },
-  );
-  const leftPlaced = repelVerticalLabels(
-    labels.filter((l) => Math.cos(l.ang) < 0),
-    { minY: 22, maxY: height - 16, minGap: 13 },
-  );
+  // Repel left and right label columns cleanly with leader lines (restriction sites prioritized over features)
+  const rightLabels = labels.filter((l) => Math.cos(l.ang) >= 0);
+  const leftLabels = labels.filter((l) => Math.cos(l.ang) < 0);
+  const baseMaxFit = Math.max(1, Math.floor((height - 16 - 22) / 13) + 1);
+  const maxLabelY = (rightLabels.length > baseMaxFit || leftLabels.length > baseMaxFit)
+    ? height - 26
+    : height - 16;
+  const rightPlaced = repelVerticalLabels(rightLabels, { minY: 22, maxY: maxLabelY, minGap: 13 });
+  const leftPlaced = repelVerticalLabels(leftLabels, { minY: 22, maxY: maxLabelY, minGap: 13 });
+  const omittedLabels = (leftLabels.length - leftPlaced.length) + (rightLabels.length - rightPlaced.length);
 
   const ringClearR = radius + 28;
   const drawRadialLabelSide = (items, isRight) => {
@@ -1602,6 +1589,13 @@ export function drawPlasmidMap(
 
   drawRadialLabelSide(rightPlaced, true);
   drawRadialLabelSide(leftPlaced, false);
+
+  if (omittedLabels > 0) {
+    ctx.fillStyle = palette.textDim;
+    ctx.font = '9.5px ui-monospace, monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText(`+${omittedLabels} more label${omittedLabels === 1 ? '' : 's'}`, width - 14, height - 10);
+  }
 }
 
 /** Render Volcano or MA plot from an analyzeVolcanoTable result. */

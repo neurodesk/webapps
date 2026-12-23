@@ -74,16 +74,20 @@ const exampleTargetFiles = new WeakSet();
 let currentRun = null;
 let activeView = "profile";
 let exportVersion = 0;
+let activeAnalysisRunId = 0;
 
 const preview = createInputPreviewController({
   onUpdate: () => renderActiveView(),
 });
 
-function currentLogScale() {
-  const mode = $("depthScale")?.value;
+function logScaleForMode(mode) {
   if (mode === "log") return true;
   if (mode === "linear") return false;
   return "auto";
+}
+
+function currentLogScale() {
+  return logScaleForMode($("depthScale")?.value);
 }
 
 function status(message, isError = false, channel = "technical") {
@@ -249,7 +253,7 @@ async function refreshDepthScaleExport() {
   const runRef = currentRun;
   const rawScale = $("depthScale").value;
   const depthScale = ["auto", "linear", "log"].includes(rawScale) ? rawScale : "auto";
-  const logScale = depthScale === "log" ? true : depthScale === "linear" ? false : "auto";
+  const logScale = logScaleForMode(depthScale);
 
   let exportCanvas = $("canvas");
   if (activeView !== "profile") {
@@ -291,6 +295,7 @@ async function refreshDepthScaleExport() {
 }
 
 $("depthScale").addEventListener("change", () => {
+  if (activeAnalysisRunId !== 0) return;
   renderActiveView();
   void refreshDepthScaleExport();
 });
@@ -317,6 +322,8 @@ function announceTarget(file, { restoreWithUndo = false } = {}) {
 
 function setInputs(files, targetFile, { announcePrimary = true, announceSecondary = false, restoreSecondaryWithUndo = false, fromExample = false } = {}) {
   runner.supersedeActive();
+  activeAnalysisRunId = 0;
+  $("depthScale").disabled = false;
   exportVersion += 1;
   currentFiles = Array.isArray(files) ? files.filter(Boolean) : [];
   currentTargetFile = targetFile ?? null;
@@ -350,12 +357,16 @@ async function runAnalysis(externalSignal, overrideParams) {
   const runFiles = [...currentFiles];
   const runTarget = currentTargetFile;
   const run = runner.beginRun(externalSignal);
+  activeAnalysisRunId = run.runId;
   exportVersion += 1;
   const previewWasLoading = preview.getState().status === "loading";
   preview.cancel();
   handoffActions.setBusy(true);
   $("runButton").disabled = true;
+  $("depthScale").disabled = true;
   progress.begin(`Analyzing ${runFiles[0].name}…`);
+  let committedRun = null;
+  let committedDepthScale = null;
 
   try {
     const params = normalizeParams(overrideParams);
@@ -399,15 +410,21 @@ async function runAnalysis(externalSignal, overrideParams) {
     });
     const summaryFile = new File([JSON.stringify(provenance, null, 2)], `${stem}_coverage_summary.json`, { type: "application/json" });
 
-    currentRun = { result, provenance, files: {} };
-    activeView = "profile";
-    toolbar.setActive("profile");
-    renderActiveView();
+    $("emptyState").hidden = true;
+    $("canvas").hidden = false;
+    $("report").hidden = true;
+    drawCoveragePlot($("canvas"), result, {
+      mode: "profile",
+      palette: readGenomicsPalette(document),
+      logScale: logScaleForMode(params.depthScale),
+    });
     const plotBlob = await canvasToPngBlob($("canvas"));
     if (!run.isActive()) throw new DOMException("Cancelled", "AbortError");
     const plotFile = new File([plotBlob], `${stem}_coverage.png`, { type: "image/png" });
 
     exportVersion += 1;
+    activeView = "profile";
+    toolbar.setActive("profile");
     currentRun = {
       result,
       provenance,
@@ -417,6 +434,9 @@ async function runAnalysis(externalSignal, overrideParams) {
         summary: { description: "Summary report (JSON)", viewable: true, view: "report", file: summaryFile },
       },
     };
+    committedRun = currentRun;
+    committedDepthScale = params.depthScale;
+    renderActiveView();
     results.render(currentRun.files);
     handoffActions.render();
     $("outputSection").open = true;
@@ -454,9 +474,17 @@ async function runAnalysis(externalSignal, overrideParams) {
     throw error;
   } finally {
     run.dispose();
+    if (activeAnalysisRunId === run.runId) {
+      activeAnalysisRunId = 0;
+      $("depthScale").disabled = false;
+    }
     if (run.isOwner()) {
       handoffActions.setBusy(false);
       $("runButton").disabled = !currentFiles.length;
+      if (committedRun && currentRun === committedRun && $("depthScale").value !== committedDepthScale) {
+        renderActiveView();
+        void refreshDepthScaleExport();
+      }
     }
   }
 }

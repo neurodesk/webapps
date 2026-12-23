@@ -1033,25 +1033,34 @@ export function drawPhylogeneticTree(canvas, result, {
     20,
   );
 
-  // Horizontal group legend strip below title (leaves right gutter free for tip labels)
+  // Horizontal group legend strip below title (capped to 1-2 rows so tips stay inside compact canvases)
   const legendGroups = groups.slice(0, 8);
   let legendH = 0;
   if (legendGroups.length) {
     ctx.font = '10px system-ui, sans-serif';
     ctx.textAlign = 'left';
+    const maxLegendRows = h < 260 ? 1 : 2;
+    const maxLegendX = w - 16;
+    const maxItemLabelW = Math.min(110, Math.max(40, w < 360 ? Math.floor((w - 64) / 2) : (w - 48)));
     let lx = 20;
     let ly = 35;
     let rowsUsed = 1;
-    const maxLegendX = w - 16;
-    const maxItemLabelW = Math.min(110, Math.max(48, w - 48));
-    for (const g of legendGroups) {
+    let renderedCount = 0;
+    for (let i = 0; i < legendGroups.length; i++) {
+      const g = legendGroups[i];
       const lbl = truncateTextToWidth(ctx, String(g), maxItemLabelW);
       const lblW = typeof ctx.measureText === 'function' ? (ctx.measureText(lbl)?.width || lbl.length * 6) : lbl.length * 6;
       const itemW = 14 + lblW + 12;
-      if (lx > 20 && lx + itemW > maxLegendX) {
+      const hasMoreAfter = (groups.length - (i + 1)) > 0;
+      const overflowReserve = rowsUsed === maxLegendRows && hasMoreAfter ? 28 : 0;
+      if (lx > 20 && lx + itemW + overflowReserve > maxLegendX) {
+        if (rowsUsed >= maxLegendRows) break;
         rowsUsed += 1;
         lx = 20;
         ly = 35 + (rowsUsed - 1) * 16;
+      }
+      if (rowsUsed === maxLegendRows && lx + itemW + overflowReserve > maxLegendX && renderedCount > 0) {
+        break;
       }
       ctx.fillStyle = groupColor.get(g) || palette.primary;
       ctx.beginPath();
@@ -1060,15 +1069,21 @@ export function drawPhylogeneticTree(canvas, result, {
       ctx.fillStyle = palette.textMuted;
       ctx.fillText(lbl, lx + 8, ly + 3);
       lx += itemW;
+      renderedCount += 1;
+    }
+    const omittedGroups = groups.length - renderedCount;
+    if (omittedGroups > 0) {
+      ctx.fillStyle = palette.textDim;
+      ctx.fillText(`+${omittedGroups}`, Math.min(lx, maxLegendX - 20), ly + 3);
     }
     legendH = rowsUsed * 16 + 4;
   }
 
   if (layoutMode === 'radial') {
     const topStart = 28 + legendH;
-    const availH = Math.max(80, h - topStart - 16);
+    const availH = Math.max(24, h - topStart - 16);
     const labelMargin = Math.min(104, Math.max(38, Math.round(Math.min(w, availH) * 0.21)));
-    const radius = Math.max(36, Math.min(w / 2 - labelMargin, availH / 2 - labelMargin));
+    const radius = Math.max(16, Math.min(w / 2 - labelMargin, availH / 2 - labelMargin));
     const cx = w / 2;
     const cy = topStart + availH / 2;
     const denseRadial = tipCount > 36;
@@ -1155,12 +1170,12 @@ export function drawPhylogeneticTree(canvas, result, {
   } else {
     const pad = {
       left: 24,
-      right: Math.min(180, Math.max(115, Math.round(w * 0.24))),
+      right: Math.min(180, Math.max(Math.min(115, Math.round(w * 0.36)), Math.round(w * 0.24))),
       top: 38 + legendH,
-      bottom: 38,
+      bottom: Math.min(38, Math.max(18, Math.round(h * 0.14))),
     };
-    const plotW = Math.max(80, w - pad.left - pad.right);
-    const plotH = Math.max(80, h - pad.top - pad.bottom);
+    const plotW = Math.max(60, w - pad.left - pad.right);
+    const plotH = Math.max(24, h - pad.top - pad.bottom);
     const xOf = (n) => pad.left + n.normX * plotW;
     const yOf = (n) => pad.top + n.normY * plotH;
 
@@ -1220,7 +1235,7 @@ export function drawPhylogeneticTree(canvas, result, {
     if (result.hasBranchLengths && result.useBranchLengths !== false && scaleMax > 0) {
       const barLen = Number((scaleMax * 0.2).toPrecision(1));
       const barPx = (barLen / scaleMax) * plotW;
-      const yBar = h - 16;
+      const yBar = h - Math.max(12, Math.round(pad.bottom * 0.42));
       ctx.strokeStyle = palette.text;
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -1368,7 +1383,7 @@ export function drawIntervalSummary(canvas, result, { mode = 'chroms', palette =
     if (r.bpB > maxBp) maxBp = r.bpB;
     if (r.bpResult > maxBp) maxBp = r.bpResult;
   }
-  drawYAxis(maxBp, formatCompactBp, 'Coverage (bp)');
+  drawYAxis(maxBp, formatCompactBp, 'Coverage (bp)', { integer: maxBp <= 10 });
 
   const groupW = plotW / rows.length;
   const nBars = hasB ? 3 : 2;
@@ -1655,11 +1670,15 @@ export function drawMsaAlignment(canvas, result, {
   const maxRows = Math.min(result.sequenceCount, Math.max(2, Math.floor(plotH / 16)));
   const rowH = Math.min(20, Math.floor(plotH / maxRows));
 
+  const isTruncated = Boolean(result.truncatedSeqs || result.truncatedCols);
+  const seqLabel = `${result.truncatedSeqs ? '≥' : ''}${result.sequenceCount}`;
+  const colLabel = `${result.truncatedCols ? '≥' : ''}${result.columnCount}`;
+  const capSuffix = isTruncated ? ' · preview capped' : '';
   ctx.fillStyle = palette.text;
   ctx.font = '600 12px system-ui, sans-serif';
   ctx.textAlign = 'left';
   ctx.fillText(
-    `MSA (${result.sequenceCount} seqs × ${result.columnCount} cols · ${result.alphabet.toUpperCase()} · cols ${startCol + 1}–${startCol + visCols})`,
+    `MSA (${seqLabel} seqs × ${colLabel} cols · ${result.alphabet.toUpperCase()} · cols ${startCol + 1}–${startCol + visCols}${capSuffix})`,
     pad.left,
     18,
   );

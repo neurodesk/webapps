@@ -9,7 +9,7 @@ export function escapeHtml(value) {
     .replaceAll("'", '&#39;');
 }
 
-const ALLELE_SEQUENCE_RE = /^[ACGTNacgtn,.*>/-]+$/;
+const ALLELE_SEQUENCE_RE = /^[ACGTNacgtn*-]+$/;
 
 export function truncateAllele(value, maxLen = 28) {
   const str = String(value ?? '');

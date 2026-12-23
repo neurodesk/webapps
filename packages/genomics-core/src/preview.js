@@ -4,9 +4,16 @@ import { escapeHtml, renderDataTable, renderStatCards, truncateAllele } from './
 export const MAX_VIEWER_PREVIEW_BYTES = 2 * 1024 * 1024;
 const PREVIEW_CHUNK_BYTES = 32768;
 const PREVIEW_MAX_DECOMPRESSED_BYTES = 512 * 1024;
+const INDEXED_PREVIEW_BUDGET_BYTES = 512 * 1024;
+const INDEXED_PREVIEW_MAX_REFS = 2000;
 const MAX_HINT_CHARS = 90;
-const MAX_PREVIEW_TABLE_COLUMNS = 4096;
+const MAX_PREVIEW_HEADER_COLUMNS = 200_000;
 const DEFAULT_MAX_AB1_BYTES = 8 * 1024 * 1024;
+const RECOGNIZED_HASH_HEADER_RE = /^#(?:chrom|chr|snp|rsid|marker|variant)\b/i;
+
+function isLimitError(error) {
+  return Boolean(error instanceof GenomicsLimitError || error?.name === 'GenomicsLimitError');
+}
 
 function normalizeFileList(input) {
   if (!input) return [];
@@ -113,37 +120,55 @@ function parseNullableNumber(value) {
   return Number.isFinite(num) ? num : null;
 }
 
-function splitDelimitedLine(line, delimiter) {
+function parseDelimitedFields(
+  line,
+  delimiter,
+  { maxFields = MAX_PREVIEW_HEADER_COLUMNS, maxStore = maxFields } = {},
+) {
   const fields = [];
+  const storeLimit = Math.min(maxFields, maxStore);
+  let totalCount = 0;
   let cur = '';
+  let fieldEmpty = true;
+  let curHasContent = false;
   let inQuotes = false;
+
   for (let i = 0; i < line.length; i++) {
     const ch = line[i];
     if (inQuotes) {
       if (ch === '"') {
         if (line[i + 1] === '"') {
-          cur += '"';
+          if (totalCount < storeLimit) cur += '"';
+          curHasContent = true;
           i += 1;
         } else {
           inQuotes = false;
         }
       } else {
-        cur += ch;
+        if (totalCount < storeLimit) cur += ch;
+        if (ch !== ' ' && ch !== '\t' && ch !== '\r') curHasContent = true;
       }
-    } else if (ch === '"' && cur.length === 0) {
+    } else if (ch === '"' && fieldEmpty) {
       inQuotes = true;
+      fieldEmpty = false;
     } else if (ch === delimiter) {
-      fields.push(cur);
+      if (totalCount < storeLimit) fields.push(cur);
+      totalCount += 1;
       cur = '';
-      if (fields.length >= MAX_PREVIEW_TABLE_COLUMNS) {
-        return fields;
+      fieldEmpty = true;
+      curHasContent = false;
+      if (totalCount >= maxFields) {
+        return { fields, count: totalCount, truncated: true, lastNonEmpty: false };
       }
     } else {
-      cur += ch;
+      fieldEmpty = false;
+      if (totalCount < storeLimit) cur += ch;
+      if (ch !== ' ' && ch !== '\t' && ch !== '\r') curHasContent = true;
     }
   }
-  fields.push(cur);
-  return fields;
+  if (totalCount < storeLimit) fields.push(cur);
+  totalCount += 1;
+  return { fields, count: totalCount, truncated: false, lastNonEmpty: curHasContent };
 }
 
 function gcPercentOf(sequence) {
@@ -256,61 +281,86 @@ function detectNumericColumns(rows, colCount) {
 
 /**
  * Bounded streaming preview for TSV/CSV/delimited tables (plain or gzipped).
- * Skips leading `#` comment lines by default, aligns R-style shifted headers, and
- * treats preview byte-budget exhaustion cleanly as end-of-sample.
+ * Always skips leading `##` metadata lines (up to 50), skips single-`#` comment lines by default
+ * except recognized delimited genomic headers (`#CHROM`, `#CHR`, `#SNP`, `#RSID`, `#MARKER`, `#VARIANT`),
+ * aligns R-style shifted headers, and treats preview byte-budget exhaustion cleanly as end-of-sample.
  */
 export async function previewDelimitedFile(
   file,
   { maxRows = 12, maxCols = 12, skipHashComments = true, signal } = {},
 ) {
   let headers = null;
+  let totalColsTruncated = false;
   let delimiter = '\t';
   const rows = [];
   let hasMore = false;
+  let hitBudget = false;
+  let metaSkips = 0;
   let commentSkips = 0;
 
   try {
     for await (const rawLine of streamLines(file, {
       chunkBytes: PREVIEW_CHUNK_BYTES,
       maxDecompressedBytes: PREVIEW_MAX_DECOMPRESSED_BYTES,
+      truncateAtLimit: true,
+      onTruncated: () => { hitBudget = true; },
       signal,
     })) {
       if (hasBinaryBytes(rawLine)) return null;
       const trimmed = rawLine.trim();
       if (!trimmed) continue;
-      if (headers === null && skipHashComments && trimmed.startsWith('#') && commentSkips < 200) {
-        commentSkips += 1;
-        continue;
-      }
       if (headers === null) {
+        if (trimmed.startsWith('##') && metaSkips < 50) {
+          metaSkips += 1;
+          continue;
+        }
+        if (
+          skipHashComments
+          && trimmed.startsWith('#')
+          && !trimmed.startsWith('##')
+          && !RECOGNIZED_HASH_HEADER_RE.test(trimmed)
+          && commentSkips < 200
+        ) {
+          commentSkips += 1;
+          continue;
+        }
         delimiter = detectDelimiter(rawLine);
-        const parsedHeaders = splitDelimitedLine(rawLine, delimiter).map((h) => h.trim());
+        const parsedHeader = parseDelimitedFields(rawLine, delimiter, {
+          maxFields: MAX_PREVIEW_HEADER_COLUMNS,
+        });
+        const parsedHeaders = parsedHeader.fields.map((h) => h.trim());
         if (parsedHeaders.length < 2) return null;
         headers = parsedHeaders;
+        totalColsTruncated = parsedHeader.truncated;
         continue;
       }
       if (rows.length >= maxRows) {
         hasMore = true;
         break;
       }
-      rows.push(splitDelimitedLine(rawLine, delimiter));
+      rows.push(parseDelimitedFields(rawLine, delimiter, {
+        maxFields: MAX_PREVIEW_HEADER_COLUMNS,
+        maxStore: maxCols + 1,
+      }));
     }
   } catch (error) {
     if (isAbortError(error, signal)) throw error;
-    if (error instanceof GenomicsLimitError) {
-      hasMore = true;
+    if (isLimitError(error)) {
+      hitBudget = true;
     } else {
       throw error;
     }
   }
 
+  if (hitBudget) hasMore = true;
   if (!headers) return null;
 
   // Detect R-style tables where data rows carry a leading row-name column not present in header.
   if (
     rows.length > 0
-    && rows[0].length === headers.length + 1
-    && rows.some((r) => r.length === headers.length + 1 && String(r[r.length - 1] ?? '').trim() !== '')
+    && !totalColsTruncated
+    && rows[0].count === headers.length + 1
+    && rows.some((r) => r.count === headers.length + 1 && r.lastNonEmpty)
   ) {
     headers = ['Feature', ...headers];
   }
@@ -320,7 +370,7 @@ export async function previewDelimitedFile(
   const displayRows = rows.map((row) => {
     const out = new Array(shownCols);
     for (let c = 0; c < shownCols; c++) {
-      out[c] = truncateText(String(row[c] ?? '').trim(), 48);
+      out[c] = truncateText(String(row.fields[c] ?? '').trim(), 48);
     }
     return out;
   });
@@ -334,6 +384,7 @@ export async function previewDelimitedFile(
     displayHeaders,
     rows: displayRows,
     totalCols: headers.length,
+    totalColsTruncated,
     hiddenCols: Math.max(0, headers.length - shownCols),
     hasMore,
     numericColumns,
@@ -559,6 +610,24 @@ export function renderNewickPreviewResult(
       `<h3>Tip Metadata Preview (${escapeHtml(metaFile?.name || 'metadata')})</h3>`
       + renderDataTable(metaPreview.displayHeaders, metaPreview.rows, { numericColumns: metaPreview.numericColumns }),
     );
+  } else if (parsedOrResult?.metadata?.columns?.length && Array.isArray(parsedOrResult?.tips)) {
+    const metaCols = parsedOrResult.metadata.columns.slice(0, 7);
+    const matchedTips = parsedOrResult.tips.filter(
+      (t) => t && typeof t === 'object' && t.attributes && Object.keys(t.attributes).length > 0,
+    );
+    const shownMetaTips = (matchedTips.length ? matchedTips : parsedOrResult.tips).slice(0, 10);
+    if (shownMetaTips.length && metaCols.length) {
+      const headers = ['Taxon', ...metaCols];
+      const rows = shownMetaTips.map((t) => [
+        truncateText(typeof t === 'string' ? t : String(t?.name ?? ''), 32),
+        ...metaCols.map((col) => truncateText(String(t?.attributes?.[col] ?? '—'), 36)),
+      ]);
+      const numericColumns = detectNumericColumns(rows, headers.length);
+      sections.push(
+        `<h3>Tip Metadata Preview (${escapeHtml(metaFile?.name || 'metadata')})</h3>`
+        + renderDataTable(headers, rows, { numericColumns }),
+      );
+    }
   }
 
   return makePreviewResult({
@@ -579,6 +648,48 @@ export function renderNewickPreviewResult(
       nodeCount: parsedOrResult ? nodeCount : 0,
       hasBranchLengths,
       hasMetadata: Boolean(metaFile || parsedOrResult?.metadata),
+    },
+  });
+}
+
+/**
+ * Pure HTML summary builder for a Newick tree that exceeds interactive preview size or node caps.
+ */
+export function renderOversizedTreePreviewResult(
+  treeFile = null,
+  metaFile = null,
+  { reason = '', metaPreview = null, actionLabel = 'Run', missingNote = '', extraCards = [] } = {},
+) {
+  const totalBytes = (Number(treeFile?.size) || 0) + (Number(metaFile?.size) || 0);
+  const statusLabel = reason || 'Large tree (render on Run)';
+  const baseCards = [
+    { label: 'Tree file', value: treeFile ? treeFile.name : 'Not attached' },
+    { label: 'Preview', value: statusLabel },
+    { label: 'Metadata', value: metaFile ? metaFile.name : 'Optional' },
+    { label: 'Size', value: formatBytes(totalBytes) },
+  ];
+  const sections = [];
+  if (metaPreview) {
+    sections.push(
+      `<h3>Tip Metadata Preview (${escapeHtml(metaFile?.name || 'metadata')})</h3>`
+      + renderDataTable(metaPreview.displayHeaders, metaPreview.rows, { numericColumns: metaPreview.numericColumns }),
+    );
+  }
+  return makePreviewResult({
+    baseCards,
+    bodyHtml: sections.join(''),
+    actionLabel,
+    missingNote,
+    extraCards,
+    primaryText: `${treeFile?.name || 'tree.nwk'} · ${statusLabel}`,
+    secondaryText: [metaFile ? `Meta: ${metaFile.name}` : null, formatBytes(totalBytes)].filter(Boolean).join(' · '),
+    format: 'Newick',
+    summary: {
+      tipCount: 0,
+      nodeCount: 0,
+      oversized: true,
+      reason: statusLabel,
+      hasMetadata: Boolean(metaFile),
     },
   });
 }
@@ -764,6 +875,7 @@ function inferPreviewKind(primaryFiles, secondaryFiles) {
 async function previewFastq(file, { actionLabel, missingNote, extraCards, signal }) {
   const records = [];
   let hasMore = false;
+  let hitBudget = false;
   let lineIdx = 0;
   let buf = [];
 
@@ -771,6 +883,8 @@ async function previewFastq(file, { actionLabel, missingNote, extraCards, signal
     for await (const line of streamLines(file, {
       chunkBytes: PREVIEW_CHUNK_BYTES,
       maxDecompressedBytes: PREVIEW_MAX_DECOMPRESSED_BYTES,
+      truncateAtLimit: true,
+      onTruncated: () => { hitBudget = true; },
       signal,
     })) {
       if (hasBinaryBytes(line)) return null;
@@ -797,13 +911,14 @@ async function previewFastq(file, { actionLabel, missingNote, extraCards, signal
     }
   } catch (error) {
     if (isAbortError(error, signal)) throw error;
-    if (error instanceof GenomicsLimitError) {
-      hasMore = true;
+    if (isLimitError(error)) {
+      hitBudget = true;
     } else {
       throw error;
     }
   }
 
+  if (hitBudget && records.length > 0) hasMore = true;
   if (!records.length) return null;
 
   let minLen = Infinity;
@@ -894,6 +1009,8 @@ async function previewVcf(file, { actionLabel, missingNote, extraCards, signal }
     for await (const line of streamLines(file, {
       chunkBytes: PREVIEW_CHUNK_BYTES,
       maxDecompressedBytes: PREVIEW_MAX_DECOMPRESSED_BYTES,
+      truncateAtLimit: true,
+      onTruncated: () => { hitBudget = true; },
       signal,
     })) {
       if (hasBinaryBytes(line)) return null;
@@ -948,16 +1065,17 @@ async function previewVcf(file, { actionLabel, missingNote, extraCards, signal }
     }
   } catch (error) {
     if (isAbortError(error, signal)) throw error;
-    if (error instanceof GenomicsLimitError) {
+    if (isLimitError(error)) {
       hitBudget = true;
-      if (variants.length > 0) hasMore = true;
-      if (!sawChromHeader || variants.length === 0) stoppedAtHeaderLimit = true;
     } else {
       throw error;
     }
   }
 
-  if (hitBudget && !sawChromHeader) stoppedAtHeaderLimit = true;
+  if (hitBudget) {
+    if (variants.length > 0) hasMore = true;
+    if (!sawChromHeader || variants.length === 0) stoppedAtHeaderLimit = true;
+  }
   if (!sawChromHeader && !fileformat && !variants.length && !stoppedAtHeaderLimit) return null;
 
   const headerTruncatedBeforeChrom = !sawChromHeader && stoppedAtHeaderLimit;
@@ -1022,10 +1140,13 @@ async function previewTable(file, { actionLabel, missingNote, extraCards, skipHa
   if (!parsed) return null;
   const gzTag = isGzipName(file.name) ? ' (.gz)' : '';
   const colNote = parsed.hiddenCols > 0 ? ` (+${parsed.hiddenCols} more)` : '';
+  const totalColsLabel = parsed.totalColsTruncated
+    ? `≥ ${parsed.totalCols.toLocaleString()}`
+    : String(parsed.totalCols);
   const baseCards = [
     { label: 'File', value: file.name || 'table.tsv' },
     { label: 'Format', value: `${parsed.formatLabel}${gzTag}` },
-    { label: 'Columns', value: `${parsed.totalCols}${colNote}` },
+    { label: 'Columns', value: `${totalColsLabel}${colNote}` },
     { label: 'Preview rows', value: `${parsed.rows.length}${parsed.hasMore ? '+' : ''}` },
     { label: 'Size', value: formatBytes(file.size) },
   ];
@@ -1038,11 +1159,12 @@ async function previewTable(file, { actionLabel, missingNote, extraCards, skipHa
     actionLabel,
     missingNote,
     extraCards,
-    primaryText: `${file.name} · ${parsed.totalCols} columns · ${parsed.rows.length}${parsed.hasMore ? '+' : ''} rows previewed`,
+    primaryText: `${file.name} · ${totalColsLabel} columns · ${parsed.rows.length}${parsed.hasMore ? '+' : ''} rows previewed`,
     secondaryText: `${parsed.formatLabel}${gzTag} · ${formatBytes(file.size)}`,
     format: parsed.formatLabel,
     summary: {
       columns: parsed.totalCols,
+      totalColsTruncated: parsed.totalColsTruncated,
       previewRows: parsed.rows.length,
       delimiter: parsed.delimiter,
       hiddenCols: parsed.hiddenCols,
@@ -1050,12 +1172,20 @@ async function previewTable(file, { actionLabel, missingNote, extraCards, skipHa
   });
 }
 
-async function previewCountsDesign(primaryFiles, secondaryFiles, { actionLabel, missingNote, extraCards, signal }) {
+async function previewCountsDesign(
+  primaryFiles,
+  secondaryFiles,
+  { actionLabel, missingNote, extraCards, skipHashComments = true, signal },
+) {
   const countsFile = primaryFiles[0] ?? null;
   const designFile = secondaryFiles[0] ?? null;
   const totalBytes = [...primaryFiles, ...secondaryFiles].reduce((s, f) => s + (Number(f.size) || 0), 0);
-  const counts = countsFile ? await previewDelimitedFile(countsFile, { maxRows: 10, maxCols: 8, signal }) : null;
-  const design = designFile ? await previewDelimitedFile(designFile, { maxRows: 12, maxCols: 10, signal }) : null;
+  const counts = countsFile
+    ? await previewDelimitedFile(countsFile, { maxRows: 10, maxCols: 8, skipHashComments, signal })
+    : null;
+  const design = designFile
+    ? await previewDelimitedFile(designFile, { maxRows: 12, maxCols: 10, skipHashComments, signal })
+    : null;
   if (!counts && !design) return null;
 
   const colValue = counts
@@ -1106,12 +1236,20 @@ async function previewCountsDesign(primaryFiles, secondaryFiles, { actionLabel, 
   });
 }
 
-async function previewSpatial(primaryFiles, secondaryFiles, { actionLabel, missingNote, extraCards, signal }) {
+async function previewSpatial(
+  primaryFiles,
+  secondaryFiles,
+  { actionLabel, missingNote, extraCards, skipHashComments = true, signal },
+) {
   const coordFile = primaryFiles[0] ?? null;
   const exprFile = secondaryFiles[0] ?? null;
   const totalBytes = [...primaryFiles, ...secondaryFiles].reduce((s, f) => s + (Number(f.size) || 0), 0);
-  const coords = coordFile ? await previewDelimitedFile(coordFile, { maxRows: 10, maxCols: 10, signal }) : null;
-  const expr = exprFile ? await previewDelimitedFile(exprFile, { maxRows: 8, maxCols: 8, signal }) : null;
+  const coords = coordFile
+    ? await previewDelimitedFile(coordFile, { maxRows: 10, maxCols: 10, skipHashComments, signal })
+    : null;
+  const expr = exprFile
+    ? await previewDelimitedFile(exprFile, { maxRows: 8, maxCols: 8, skipHashComments, signal })
+    : null;
   if (!coords && !expr) return null;
 
   const baseCards = [
@@ -1161,6 +1299,8 @@ async function readIntervalHead(file, { maxRows = 10, allowEmptyOnBudget = false
     for await (const raw of streamLines(file, {
       chunkBytes: PREVIEW_CHUNK_BYTES,
       maxDecompressedBytes: PREVIEW_MAX_DECOMPRESSED_BYTES,
+      truncateAtLimit: true,
+      onTruncated: () => { hitBudget = true; },
       signal,
     })) {
       if (hasBinaryBytes(raw)) return null;
@@ -1176,20 +1316,21 @@ async function readIntervalHead(file, { maxRows = 10, allowEmptyOnBudget = false
     }
   } catch (error) {
     if (isAbortError(error, signal)) throw error;
-    if (error instanceof GenomicsLimitError) {
+    if (isLimitError(error)) {
       hitBudget = true;
-      hasMore = true;
     } else {
       throw error;
     }
   }
 
+  if (hitBudget) hasMore = true;
   if (!sampleLines.length) {
     if (allowEmptyOnBudget && hitBudget) {
       return {
         format: detectFileFormatLabel(file.name),
         headers: [],
         rows: [],
+        oneBasedStarts: [],
         numericColumns: new Set(),
         contigs: new Set(),
         hasMore: true,
@@ -1218,6 +1359,7 @@ async function readIntervalHead(file, { maxRows = 10, allowEmptyOnBudget = false
       format: 'Genome sizes',
       headers: ['Contig', 'Length (bp)'],
       rows,
+      oneBasedStarts: rows.map(() => 1),
       numericColumns: new Set([1]),
       contigs,
       hasMore,
@@ -1227,6 +1369,7 @@ async function readIntervalHead(file, { maxRows = 10, allowEmptyOnBudget = false
 
   if (detected === 'gff') {
     const rows = [];
+    const oneBasedStarts = [];
     for (const line of sampleLines) {
       const cols = line.split('\t');
       if (cols.length < 9) continue;
@@ -1234,6 +1377,7 @@ async function readIntervalHead(file, { maxRows = 10, allowEmptyOnBudget = false
       const end = Number.parseInt(cols[4], 10);
       if (!Number.isInteger(start) || !Number.isInteger(end)) continue;
       contigs.add(cols[0]);
+      oneBasedStarts.push(start);
       rows.push([cols[0], cols[2], start.toLocaleString(), end.toLocaleString(), cols[6] || '.', truncateText(cols[8], 40)]);
     }
     if (!rows.length) return null;
@@ -1241,6 +1385,7 @@ async function readIntervalHead(file, { maxRows = 10, allowEmptyOnBudget = false
       format: 'GFF3',
       headers: ['Chrom', 'Type', 'Start', 'End', 'Strand', 'Attributes'],
       rows,
+      oneBasedStarts,
       numericColumns: new Set([2, 3]),
       contigs,
       hasMore,
@@ -1250,6 +1395,7 @@ async function readIntervalHead(file, { maxRows = 10, allowEmptyOnBudget = false
 
   if (detected === 'bedgraph') {
     const rows = [];
+    const oneBasedStarts = [];
     for (const line of sampleLines) {
       const cols = line.split(/\s+/);
       if (cols.length < 4) continue;
@@ -1257,6 +1403,7 @@ async function readIntervalHead(file, { maxRows = 10, allowEmptyOnBudget = false
       const end = Number.parseInt(cols[2], 10);
       if (!Number.isInteger(start) || !Number.isInteger(end)) continue;
       contigs.add(cols[0]);
+      oneBasedStarts.push(start + 1);
       rows.push([cols[0], start.toLocaleString(), end.toLocaleString(), cols[3]]);
     }
     if (!rows.length) return null;
@@ -1264,6 +1411,7 @@ async function readIntervalHead(file, { maxRows = 10, allowEmptyOnBudget = false
       format: 'bedGraph',
       headers: ['Chrom', 'Start', 'End', 'Value'],
       rows,
+      oneBasedStarts,
       numericColumns: new Set([1, 2, 3]),
       contigs,
       hasMore,
@@ -1272,6 +1420,7 @@ async function readIntervalHead(file, { maxRows = 10, allowEmptyOnBudget = false
   }
 
   const rows = [];
+  const oneBasedStarts = [];
   for (const line of sampleLines) {
     const cols = line.includes('\t') ? line.split('\t') : line.split(/\s+/);
     if (cols.length < 3) continue;
@@ -1279,6 +1428,7 @@ async function readIntervalHead(file, { maxRows = 10, allowEmptyOnBudget = false
     const end = Number.parseInt(cols[2], 10);
     if (!Number.isInteger(start) || !Number.isInteger(end)) continue;
     contigs.add(cols[0]);
+    oneBasedStarts.push(start + 1);
     rows.push([
       cols[0],
       start.toLocaleString(),
@@ -1293,6 +1443,7 @@ async function readIntervalHead(file, { maxRows = 10, allowEmptyOnBudget = false
     format: 'BED',
     headers: ['Chrom', 'Start', 'End', 'Name', 'Score', 'Strand'],
     rows,
+    oneBasedStarts,
     numericColumns: new Set([1, 2, 4]),
     contigs,
     hasMore,
@@ -1354,6 +1505,7 @@ async function previewTracks(allFiles, { actionLabel, missingNote, extraCards, p
   const featureRows = [];
   const formatsSeen = new Set();
   const contigNames = new Set();
+  let indexedRemainingBytes = INDEXED_PREVIEW_BUDGET_BYTES;
 
   for (const file of allFiles) {
     signal?.throwIfAborted();
@@ -1364,12 +1516,22 @@ async function previewTracks(allFiles, { actionLabel, missingNote, extraCards, p
     try {
       if (fmt === 'BigWig') {
         if (typeof parsers.parseBigWigHeader === 'function') {
-          const hdr = await parsers.parseBigWigHeader(file, { signal });
-          summary = `${hdr.chroms.length} contig(s)`;
-          for (const chrom of hdr.chroms) {
-            contigNames.add(chrom);
-            if (contigRows.length < 15) {
-              contigRows.push([chrom, (hdr.chromBounds[chrom] || 0).toLocaleString(), file.name]);
+          if (indexedRemainingBytes <= 0) {
+            summary = 'Header deferred (preview budget)';
+          } else {
+            const hdr = await parsers.parseBigWigHeader(file, {
+              signal,
+              maxBytesRead: indexedRemainingBytes,
+              maxNodes: 512,
+              maxChroms: INDEXED_PREVIEW_MAX_REFS,
+            });
+            indexedRemainingBytes -= (hdr.bytesRead ?? 65536);
+            summary = `${hdr.chroms.length} contig(s)`;
+            for (const chrom of hdr.chroms) {
+              contigNames.add(chrom);
+              if (contigRows.length < 15) {
+                contigRows.push([chrom, (hdr.chromBounds[chrom] || 0).toLocaleString(), file.name]);
+              }
             }
           }
         } else {
@@ -1377,12 +1539,23 @@ async function previewTracks(allFiles, { actionLabel, missingNote, extraCards, p
         }
       } else if (fmt === 'BAM') {
         if (typeof parsers.parseBamHeader === 'function') {
-          const hdr = await parsers.parseBamHeader(file, { signal });
-          summary = `${hdr.refs.length} @SQ contig(s)`;
-          for (const ref of hdr.refs) {
-            contigNames.add(ref.name);
-            if (contigRows.length < 15) {
-              contigRows.push([ref.name, ref.length.toLocaleString(), file.name]);
+          if (indexedRemainingBytes <= 0) {
+            summary = 'Header deferred (preview budget)';
+          } else {
+            const hdr = await parsers.parseBamHeader(file, {
+              signal,
+              maxDecompressedBytes: indexedRemainingBytes,
+              maxHeaderBytes: indexedRemainingBytes,
+              maxRefs: INDEXED_PREVIEW_MAX_REFS,
+              maxBlocks: 16,
+            });
+            indexedRemainingBytes -= (hdr.decompressedBytes ?? 65536);
+            summary = `${hdr.refs.length} @SQ contig(s)`;
+            for (const ref of hdr.refs) {
+              contigNames.add(ref.name);
+              if (contigRows.length < 15) {
+                contigRows.push([ref.name, ref.length.toLocaleString(), file.name]);
+              }
             }
           }
         } else {
@@ -1393,15 +1566,36 @@ async function previewTracks(allFiles, { actionLabel, missingNote, extraCards, p
       } else if (fmt === 'Tabix VCF') {
         let entries = [];
         let hitBudget = false;
+        let hitLargeHeader = false;
+        let deferred = false;
         let parsedWithHelper = false;
         if (typeof parsers.parseVcfContigLengths === 'function') {
-          try {
-            const bounds = await parsers.parseVcfContigLengths(file, { signal });
-            entries = Object.entries(bounds);
+          if (indexedRemainingBytes <= 0) {
+            deferred = true;
             parsedWithHelper = true;
-          } catch (error) {
-            if (isAbortError(error, signal)) throw error;
-            parsedWithHelper = false;
+          } else {
+            try {
+              let vcfBytesRead = null;
+              const bounds = await parsers.parseVcfContigLengths(file, {
+                signal,
+                maxDecompressedBytes: indexedRemainingBytes,
+                maxBlocks: 16,
+                maxContigs: INDEXED_PREVIEW_MAX_REFS,
+                onBytesRead: (n) => { vcfBytesRead = n; },
+              });
+              indexedRemainingBytes -= (vcfBytesRead ?? 65536);
+              entries = Object.entries(bounds);
+              parsedWithHelper = true;
+            } catch (error) {
+              if (isAbortError(error, signal)) throw error;
+              if (isLimitError(error)) {
+                indexedRemainingBytes = 0;
+                hitLargeHeader = true;
+                parsedWithHelper = true;
+              } else {
+                parsedWithHelper = false;
+              }
+            }
           }
         }
         if (!parsedWithHelper) {
@@ -1410,6 +1604,8 @@ async function previewTracks(allFiles, { actionLabel, missingNote, extraCards, p
             for await (const line of streamLines(file, {
               chunkBytes: PREVIEW_CHUNK_BYTES,
               maxDecompressedBytes: PREVIEW_MAX_DECOMPRESSED_BYTES,
+              truncateAtLimit: true,
+              onTruncated: () => { hitBudget = true; },
               signal,
             })) {
               scanned += 1;
@@ -1425,16 +1621,20 @@ async function previewTracks(allFiles, { actionLabel, missingNote, extraCards, p
             }
           } catch (error) {
             if (isAbortError(error, signal)) throw error;
-            if (error instanceof GenomicsLimitError) {
+            if (isLimitError(error)) {
               hitBudget = true;
             } else {
               throw error;
             }
           }
         }
-        summary = entries.length
-          ? `${entries.length} contig(s) in header`
-          : (hitBudget ? 'Preview head scanned' : 'Compressed VCF header');
+        summary = deferred
+          ? 'Header deferred (preview budget)'
+          : hitLargeHeader
+            ? 'Large header (inspect on Run)'
+            : entries.length
+              ? `${entries.length} contig(s) in header`
+              : (hitBudget ? 'Preview head scanned' : 'Compressed VCF header');
         for (const [chrom, len] of entries) {
           contigNames.add(chrom);
           if (contigRows.length < 15) {
@@ -1448,6 +1648,8 @@ async function previewTracks(allFiles, { actionLabel, missingNote, extraCards, p
           for await (const line of streamLines(file, {
             chunkBytes: PREVIEW_CHUNK_BYTES,
             maxDecompressedBytes: PREVIEW_MAX_DECOMPRESSED_BYTES,
+            truncateAtLimit: true,
+            onTruncated: () => { hitBudget = true; },
             signal,
           })) {
             if (hasBinaryBytes(line)) break;
@@ -1471,7 +1673,7 @@ async function previewTracks(allFiles, { actionLabel, missingNote, extraCards, p
           }
         } catch (error) {
           if (isAbortError(error, signal)) throw error;
-          if (error instanceof GenomicsLimitError) {
+          if (isLimitError(error)) {
             hitBudget = true;
           } else {
             throw error;
@@ -1487,6 +1689,8 @@ async function previewTracks(allFiles, { actionLabel, missingNote, extraCards, p
           for await (const line of streamLines(file, {
             chunkBytes: PREVIEW_CHUNK_BYTES,
             maxDecompressedBytes: PREVIEW_MAX_DECOMPRESSED_BYTES,
+            truncateAtLimit: true,
+            onTruncated: () => { hitBudget = true; },
             signal,
           })) {
             if (hasBinaryBytes(line)) break;
@@ -1502,7 +1706,7 @@ async function previewTracks(allFiles, { actionLabel, missingNote, extraCards, p
           }
         } catch (error) {
           if (isAbortError(error, signal)) throw error;
-          if (error instanceof GenomicsLimitError) {
+          if (isLimitError(error)) {
             hitBudget = true;
           } else {
             throw error;
@@ -1516,12 +1720,18 @@ async function previewTracks(allFiles, { actionLabel, missingNote, extraCards, p
         if (head && head.rows.length) {
           summary = `${head.rows.length}${head.hasMore ? '+' : ''} feature(s)`;
           for (const c of head.contigs) contigNames.add(c);
-          for (const r of head.rows) {
+          for (let i = 0; i < head.rows.length; i++) {
             if (featureRows.length >= 10) break;
+            const r = head.rows[i];
             if (head.format === 'GFF3') {
               featureRows.push([file.name, r[0], r[2], r[3], r[1]]);
+            } else if (head.format === 'Genome sizes') {
+              featureRows.push([file.name, r[0], '1', r[1], head.format]);
             } else {
-              featureRows.push([file.name, r[0], r[1], r[2], r[3] || head.format]);
+              const start1 = head.oneBasedStarts?.[i] !== undefined
+                ? head.oneBasedStarts[i].toLocaleString()
+                : r[1];
+              featureRows.push([file.name, r[0], start1, r[2], r[3] || head.format]);
             }
           }
         } else if (head?.hitBudget) {
@@ -1530,7 +1740,16 @@ async function previewTracks(allFiles, { actionLabel, missingNote, extraCards, p
       }
     } catch (error) {
       if (isAbortError(error, signal)) throw error;
-      summary = error instanceof GenomicsLimitError ? 'Preview head scanned' : 'Header unreadable';
+      if (isLimitError(error)) {
+        if (fmt === 'BigWig' || fmt === 'BAM' || fmt === 'Tabix VCF') {
+          indexedRemainingBytes = 0;
+          summary = 'Large header (inspect on Run)';
+        } else {
+          summary = 'Preview head scanned';
+        }
+      } else {
+        summary = 'Header unreadable';
+      }
     }
 
     trackRows.push([file.name, fmt, formatBytes(file.size), summary]);
@@ -1581,22 +1800,37 @@ async function previewBam(primaryFiles, secondaryFiles, { actionLabel, missingNo
   const bedFile = all.find((f) => /\.(?:bed|gff3?|gtf|narrowpeak|broadpeak)(?:\.gz)?$/i.test(f.name || '')) ?? null;
 
   let bamHeader = null;
+  let bamHeaderTooLarge = false;
   if (bamFile && typeof parsers.parseBamHeader === 'function') {
     try {
-      bamHeader = await parsers.parseBamHeader(bamFile, { signal });
+      bamHeader = await parsers.parseBamHeader(bamFile, {
+        signal,
+        maxDecompressedBytes: INDEXED_PREVIEW_BUDGET_BYTES,
+        maxHeaderBytes: INDEXED_PREVIEW_BUDGET_BYTES,
+        maxRefs: INDEXED_PREVIEW_MAX_REFS,
+        maxBlocks: 16,
+      });
     } catch (error) {
       if (isAbortError(error, signal)) throw error;
+      if (isLimitError(error)) {
+        bamHeaderTooLarge = true;
+      }
       bamHeader = null;
     }
   }
   const targets = bedFile ? await readIntervalHead(bedFile, { maxRows: 10, signal }) : null;
-  if (!bamHeader && !targets) return null;
+  if (!bamHeader && !bamHeaderTooLarge && !targets) return null;
 
   const baseCards = [
     { label: 'BAM file', value: bamFile ? bamFile.name : 'Not attached' },
     { label: 'Index (.bai)', value: baiFile ? baiFile.name : 'Optional' },
     { label: 'BED targets', value: bedFile ? bedFile.name : 'Whole BAM' },
-    { label: 'Contigs', value: bamHeader ? String(bamHeader.refs.length) : '—' },
+    {
+      label: 'Contigs',
+      value: bamHeader
+        ? String(bamHeader.refs.length)
+        : (bamHeaderTooLarge ? 'Large header (inspect on Run)' : '—'),
+    },
   ];
   const sections = [];
   if (bamHeader && bamHeader.refs.length) {
@@ -1624,12 +1858,13 @@ async function previewBam(primaryFiles, secondaryFiles, { actionLabel, missingNo
     missingNote,
     extraCards,
     primaryText: bamFile
-      ? `${bamFile.name} · ${bamHeader ? `${bamHeader.refs.length} contigs` : 'BAM staged'}`
+      ? `${bamFile.name} · ${bamHeader ? `${bamHeader.refs.length} contigs` : (bamHeaderTooLarge ? 'Large header (inspect on Run)' : 'BAM staged')}`
       : `${bedFile.name} · target intervals staged`,
     secondaryText: [baiFile ? 'Indexed (.bai)' : 'No .bai', bedFile ? `Targets: ${bedFile.name}` : null].filter(Boolean).join(' · '),
     format: 'BAM',
     summary: {
-      contigCount: bamHeader?.refs.length ?? 0,
+      contigCount: bamHeader?.refs.length ?? (bamHeaderTooLarge ? null : 0),
+      headerTooLarge: bamHeaderTooLarge,
       hasIndex: Boolean(baiFile),
       hasTargets: Boolean(bedFile),
     },
@@ -1666,6 +1901,7 @@ async function readMatrixMarketHeader(file, { signal } = {}) {
     for await (const line of streamLines(file, {
       chunkBytes: PREVIEW_CHUNK_BYTES,
       maxDecompressedBytes: PREVIEW_MAX_DECOMPRESSED_BYTES,
+      truncateAtLimit: true,
       signal,
     })) {
       if (hasBinaryBytes(line)) return null;
@@ -1690,7 +1926,7 @@ async function readMatrixMarketHeader(file, { signal } = {}) {
     }
   } catch (error) {
     if (isAbortError(error, signal)) throw error;
-    if (error instanceof GenomicsLimitError) return null;
+    if (isLimitError(error)) return null;
     throw error;
   }
   return null;
@@ -1702,6 +1938,7 @@ async function readHeadList(file, { maxItems = 10, signal } = {}) {
     for await (const line of streamLines(file, {
       chunkBytes: PREVIEW_CHUNK_BYTES,
       maxDecompressedBytes: PREVIEW_MAX_DECOMPRESSED_BYTES,
+      truncateAtLimit: true,
       signal,
     })) {
       if (hasBinaryBytes(line)) return [];
@@ -1712,7 +1949,7 @@ async function readHeadList(file, { maxItems = 10, signal } = {}) {
     }
   } catch (error) {
     if (isAbortError(error, signal)) throw error;
-    if (!(error instanceof GenomicsLimitError)) throw error;
+    if (!isLimitError(error)) throw error;
   }
   return items;
 }
@@ -1728,18 +1965,25 @@ async function previewSingleCell(allFiles, { actionLabel, missingNote, extraCard
   const mtxEntry = classified.find((e) => e.role === 'matrix');
   const featuresEntry = classified.find((e) => e.role === 'features');
   const barcodesEntry = classified.find((e) => e.role === 'barcodes');
-  const tableEntry = classified.find((e) => e.role === 'embedding' || e.role === 'clusters' || e.role === 'table');
+  const tableEntry = classified.find((e) => e.role === 'embedding' || e.role === 'clusters' || e.role === 'table')
+    || (!mtxEntry ? classified.find((e) => /\.(?:tsv|csv|txt)(?:\.gz)?$/i.test(e.file.name || '')) : null);
 
   const mtxDims = mtxEntry ? await readMatrixMarketHeader(mtxEntry.file, { signal }).catch(() => null) : null;
-  const sampleFeatures = featuresEntry ? await readHeadList(featuresEntry.file, { maxItems: 10, signal }).catch(() => []) : [];
-  const sampleBarcodes = barcodesEntry ? await readHeadList(barcodesEntry.file, { maxItems: 10, signal }).catch(() => []) : [];
   const tablePreview = !mtxDims && tableEntry
     ? await previewDelimitedFile(tableEntry.file, { maxRows: 10, maxCols: 10, signal }).catch(() => null)
     : null;
+  const useTableInsteadOfFeatures = Boolean(tablePreview && featuresEntry && featuresEntry === tableEntry);
+  const sampleFeatures = featuresEntry && !useTableInsteadOfFeatures
+    ? await readHeadList(featuresEntry.file, { maxItems: 10, signal }).catch(() => [])
+    : [];
+  const sampleBarcodes = barcodesEntry && (!tablePreview || barcodesEntry !== tableEntry)
+    ? await readHeadList(barcodesEntry.file, { maxItems: 10, signal }).catch(() => [])
+    : [];
 
   let dimCard = { label: 'Genes × Cells', value: '—' };
   let sampledCells = null;
   let geneColumns = null;
+  let geneColsDisplay = null;
   if (mtxDims) {
     dimCard = { label: 'Genes × Cells', value: `${mtxDims.nGenes.toLocaleString()} × ${mtxDims.nCells.toLocaleString()}` };
   } else if (tablePreview) {
@@ -1752,14 +1996,20 @@ async function previewSingleCell(allFiles, { actionLabel, missingNote, extraCard
       const reserved = new Set([idIdx, xIdx, yIdx, clIdx].filter((i) => i >= 0));
       geneColumns = Math.max(0, headers.length - reserved.size);
       sampledCells = tablePreview.rows.length;
+      geneColsDisplay = tablePreview.totalColsTruncated
+        ? `≥ ${geneColumns.toLocaleString()}`
+        : geneColumns.toLocaleString();
       dimCard = {
         label: 'Genes × Sampled cells',
-        value: `${geneColumns.toLocaleString()} × ${sampledCells}${tablePreview.hasMore ? '+' : ''}`,
+        value: `${geneColsDisplay} × ${sampledCells}${tablePreview.hasMore ? '+' : ''}`,
       };
     } else {
+      const totalColsDisplay = tablePreview.totalColsTruncated
+        ? `≥ ${tablePreview.totalCols.toLocaleString()}`
+        : String(tablePreview.totalCols);
       dimCard = {
         label: 'Sampled rows × cols',
-        value: `${tablePreview.rows.length}${tablePreview.hasMore ? '+' : ''} × ${tablePreview.totalCols}`,
+        value: `${tablePreview.rows.length}${tablePreview.hasMore ? '+' : ''} × ${totalColsDisplay}`,
       };
     }
   }
@@ -1773,7 +2023,12 @@ async function previewSingleCell(allFiles, { actionLabel, missingNote, extraCard
 
   const bundleTable = renderDataTable(
     ['File', 'Role', 'Size'],
-    classified.map((e) => [e.file.name, SC_ROLE_LABELS[e.role] || 'File', formatBytes(e.file.size)]),
+    classified.map((e) => {
+      const effectiveRole = (e === tableEntry && geneColumns !== null && e.role !== 'embedding')
+        ? 'table'
+        : e.role;
+      return [e.file.name, SC_ROLE_LABELS[effectiveRole] || 'File', formatBytes(e.file.size)];
+    }),
     { numericColumns: new Set([2]) },
   );
 
@@ -1810,7 +2065,7 @@ async function previewSingleCell(allFiles, { actionLabel, missingNote, extraCard
     primaryText: mtxDims
       ? `${mtxDims.nGenes.toLocaleString()} genes × ${mtxDims.nCells.toLocaleString()} cells staged`
       : geneColumns !== null
-        ? `${geneColumns.toLocaleString()} genes × ${sampledCells}${tablePreview?.hasMore ? '+' : ''} sampled cells`
+        ? `${geneColsDisplay} genes × ${sampledCells}${tablePreview?.hasMore ? '+' : ''} sampled cells`
         : `${allFiles.length} single-cell file(s) staged`,
     secondaryText: mtxDims
       ? `${mtxDims.nnz.toLocaleString()} non-zero entries · ${formatBytes(totalBytes)}`
@@ -1823,6 +2078,7 @@ async function previewSingleCell(allFiles, { actionLabel, missingNote, extraCard
       nnz: mtxDims?.nnz ?? null,
       sampledCells,
       geneColumns,
+      totalColsTruncated: Boolean(tablePreview?.totalColsTruncated),
       totalBytes,
     },
   });
@@ -1833,11 +2089,14 @@ async function previewPaf(file, { actionLabel, missingNote, extraCards, signal }
   const queryContigs = new Set();
   const targetContigs = new Set();
   let hasMore = false;
+  let hitBudget = false;
 
   try {
     for await (const raw of streamLines(file, {
       chunkBytes: PREVIEW_CHUNK_BYTES,
       maxDecompressedBytes: PREVIEW_MAX_DECOMPRESSED_BYTES,
+      truncateAtLimit: true,
+      onTruncated: () => { hitBudget = true; },
       signal,
     })) {
       if (hasBinaryBytes(raw)) return null;
@@ -1880,13 +2139,14 @@ async function previewPaf(file, { actionLabel, missingNote, extraCards, signal }
     }
   } catch (error) {
     if (isAbortError(error, signal)) throw error;
-    if (error instanceof GenomicsLimitError) {
-      if (blocks.length > 0) hasMore = true;
+    if (isLimitError(error)) {
+      hitBudget = true;
     } else {
       throw error;
     }
   }
 
+  if (hitBudget && blocks.length > 0) hasMore = true;
   if (!blocks.length) return null;
   const gzTag = isGzipName(file.name) ? ' (.gz)' : '';
   const baseCards = [
@@ -1939,10 +2199,13 @@ async function readFastaReadsHead(file, { maxReads = 10, maxLines = 8000, signal
     });
   }
 
+  let hitBudget = false;
   try {
     for await (const raw of streamLines(file, {
       chunkBytes: PREVIEW_CHUNK_BYTES,
       maxDecompressedBytes: PREVIEW_MAX_DECOMPRESSED_BYTES,
+      truncateAtLimit: true,
+      onTruncated: () => { hitBudget = true; },
       signal,
     })) {
       if (hasBinaryBytes(raw)) return [];
@@ -1985,13 +2248,14 @@ async function readFastaReadsHead(file, { maxReads = 10, maxLines = 8000, signal
     }
   } catch (error) {
     if (isAbortError(error, signal)) throw error;
-    if (error instanceof GenomicsLimitError) {
-      stoppedEarly = true;
+    if (isLimitError(error)) {
+      hitBudget = true;
     } else {
       throw error;
     }
   }
 
+  if (hitBudget) stoppedEarly = true;
   if (cur && reads.length < maxReads) {
     pushRecord(cur, !stoppedEarly);
   }
@@ -2021,12 +2285,11 @@ async function readReferenceSummary(refFile, { parsers = {}, signal } = {}) {
           gcSampled: false,
           features: record.features,
           featureCount: record.features.length,
-          contigs: null,
           fastaRecords: null,
         };
       } catch (error) {
         if (isAbortError(error, signal)) throw error;
-        if (!(error instanceof GenomicsLimitError)) throw error;
+        if (!isLimitError(error)) throw error;
         // Exceeded decompressed preview cap: fall through to streaming FASTA/GenBank head.
       }
     }
@@ -2047,7 +2310,6 @@ async function readReferenceSummary(refFile, { parsers = {}, signal } = {}) {
         gcSampled: !first.complete,
         features: [],
         featureCount: 0,
-        contigs: null,
         fastaRecords: fastaReads,
       };
     }
@@ -2061,7 +2323,6 @@ async function readReferenceSummary(refFile, { parsers = {}, signal } = {}) {
       gcSampled: false,
       features: [],
       featureCount: 0,
-      contigs: null,
       fastaRecords: fastaReads,
     };
   }
@@ -2071,6 +2332,7 @@ async function readReferenceSummary(refFile, { parsers = {}, signal } = {}) {
     for await (const raw of streamLines(refFile, {
       chunkBytes: PREVIEW_CHUNK_BYTES,
       maxDecompressedBytes: PREVIEW_MAX_DECOMPRESSED_BYTES,
+      truncateAtLimit: true,
       signal,
     })) {
       if (hasBinaryBytes(raw)) return null;
@@ -2081,7 +2343,7 @@ async function readReferenceSummary(refFile, { parsers = {}, signal } = {}) {
     }
   } catch (error) {
     if (isAbortError(error, signal)) throw error;
-    if (!(error instanceof GenomicsLimitError)) throw error;
+    if (!isLimitError(error)) throw error;
   }
 
   if (locusLine) {
@@ -2096,8 +2358,7 @@ async function readReferenceSummary(refFile, { parsers = {}, signal } = {}) {
         gcPercent: null,
         gcSampled: false,
         features: [],
-        featureCount: 0,
-        contigs: null,
+        featureCount: null,
         fastaRecords: null,
       };
     }
@@ -2131,6 +2392,7 @@ async function previewReadsRef(primaryFiles, secondaryFiles, { actionLabel, miss
           for await (const line of streamLines(firstRead, {
             chunkBytes: PREVIEW_CHUNK_BYTES,
             maxDecompressedBytes: PREVIEW_MAX_DECOMPRESSED_BYTES,
+            truncateAtLimit: true,
             signal,
           })) {
             if (hasBinaryBytes(line)) {
@@ -2158,7 +2420,7 @@ async function previewReadsRef(primaryFiles, secondaryFiles, { actionLabel, miss
           }
         } catch (error) {
           if (isAbortError(error, signal)) throw error;
-          if (!(error instanceof GenomicsLimitError)) throw error;
+          if (!isLimitError(error)) throw error;
         }
       } else {
         const fastaReads = await readFastaReadsHead(firstRead, { maxReads: 8, maxLines: 8000, signal });
@@ -2203,12 +2465,18 @@ async function previewReadsRef(primaryFiles, secondaryFiles, { actionLabel, miss
       ? `≥ ${refInfo.length.toLocaleString()} bp (sampled)`
       : `${refInfo.length.toLocaleString()} bp (${refInfo.topology})`)
     : '—';
+  const refFeaturesDisplay = !refInfo
+    ? '—'
+    : (refInfo.featureCount === null ? '— (on Run)' : String(refInfo.featureCount));
+  const refFeatSummary = refInfo?.featureCount === null
+    ? 'Header only'
+    : `${refInfo?.featureCount ?? 0} features`;
 
   const baseCards = [
     { label: 'Read files', value: primaryFiles.length ? `${primaryFiles.length} (${readFormat})` : 'Not attached' },
     { label: 'Reference', value: refInfo ? refInfo.name : (refFile ? refFile.name : 'Not attached') },
     { label: 'Ref length', value: refLenDisplay },
-    { label: 'Ref features', value: refInfo ? String(refInfo.featureCount) : '—' },
+    { label: 'Ref features', value: refFeaturesDisplay },
     { label: 'Total size', value: formatBytes(totalBytes) },
   ];
 
@@ -2238,11 +2506,6 @@ async function previewReadsRef(primaryFiles, secondaryFiles, { actionLabel, miss
         { numericColumns: new Set([1, 2]) },
       ),
     );
-  } else if (refInfo?.contigs?.length) {
-    sections.push(
-      `<h3>Reference Contigs (first ${refInfo.contigs.length})</h3>`
-      + renderDataTable(['Contig', 'Description'], refInfo.contigs.map((c) => [c.name, truncateText(c.description, 52)])),
-    );
   }
 
   return makePreviewResult({
@@ -2255,14 +2518,14 @@ async function previewReadsRef(primaryFiles, secondaryFiles, { actionLabel, miss
       ? `${primaryFiles.map((f) => f.name).join(', ')}${refInfo ? ` → ${refInfo.name}` : ''}`
       : `Reference: ${refInfo ? refInfo.name : refFile.name}`,
     secondaryText: refInfo?.length !== null && refInfo?.length !== undefined
-      ? `Ref ${refLenDisplay} · ${refInfo.featureCount} features`
+      ? `Ref ${refLenDisplay} · ${refFeatSummary}`
       : formatBytes(totalBytes),
     format: `${readFormat}${refInfo ? ` + ${refInfo.format}` : ''}`,
     summary: {
       readFileCount: primaryFiles.length,
       referenceName: refInfo?.name ?? null,
       referenceLength: refInfo?.length ?? null,
-      featureCount: refInfo?.featureCount ?? 0,
+      featureCount: refInfo ? refInfo.featureCount : 0,
     },
   });
 }
@@ -2281,6 +2544,8 @@ async function previewGenbank(file, { actionLabel, missingNote, extraCards, pars
     : info.gcSampled
       ? `${info.gcPercent.toFixed(1)}% (sampled)`
       : `${info.gcPercent.toFixed(1)}%`;
+  const featuresDisplay = info.featureCount === null ? '— (on Run)' : String(info.featureCount);
+  const featSummary = info.featureCount === null ? 'Header only' : `${info.featureCount} features`;
 
   const baseCards = [
     { label: 'Construct', value: info.name },
@@ -2288,7 +2553,7 @@ async function previewGenbank(file, { actionLabel, missingNote, extraCards, pars
     { label: 'Length', value: lengthLabel },
     { label: 'Topology', value: info.topology },
     { label: 'GC content', value: gcLabel },
-    { label: 'Features', value: String(info.featureCount) },
+    { label: 'Features', value: featuresDisplay },
   ];
 
   let bodyHtml = '';
@@ -2313,9 +2578,6 @@ async function previewGenbank(file, { actionLabel, missingNote, extraCards, pars
         info.fastaRecords.map((c) => [c.id, formatFastaLengthCell(c), formatFastaGcCell(c), truncateText(c.previewSeq, 44)]),
         { numericColumns: new Set([1, 2]) },
       );
-  } else if (info.contigs?.length) {
-    bodyHtml = `<h3>FASTA Contigs (first ${info.contigs.length})</h3>`
-      + renderDataTable(['Contig', 'Description'], info.contigs.map((c) => [c.name, truncateText(c.description, 52)]));
   } else if (info.format === 'FASTA') {
     const fastaContigs = await readFastaReadsHead(file, { maxReads: 12, maxLines: 8000, signal }).catch(() => []);
     if (fastaContigs.length) {
@@ -2335,7 +2597,7 @@ async function previewGenbank(file, { actionLabel, missingNote, extraCards, pars
     missingNote,
     extraCards,
     primaryText: `${info.name} · ${info.length !== null ? lengthLabel : info.format} (${info.topology})`,
-    secondaryText: `${info.gcPercent !== null ? `GC ${gcLabel} · ` : ''}${info.featureCount} features · ${formatBytes(file.size)}`,
+    secondaryText: `${info.gcPercent !== null ? `GC ${gcLabel} · ` : ''}${featSummary} · ${formatBytes(file.size)}`,
     format: info.format,
     summary: {
       name: info.name,
@@ -2365,20 +2627,39 @@ async function previewAb1(primaryFiles, secondaryFiles, { actionLabel, missingNo
 async function previewNewick(primaryFiles, secondaryFiles, { actionLabel, missingNote, extraCards, parsers = {}, signal }) {
   const treeFile = primaryFiles[0] ?? null;
   const metaFile = secondaryFiles[0] ?? null;
+  const maxNodes = Number.isFinite(parsers.maxNodes) ? parsers.maxNodes : 5000;
 
   let parsed = null;
-  if (treeFile && typeof parsers.parseNewick === 'function' && (Number(treeFile.size) || 0) <= MAX_VIEWER_PREVIEW_BYTES) {
-    try {
-      const text = await readBoundedText(treeFile, { maxDecompressedBytes: MAX_VIEWER_PREVIEW_BYTES, signal });
-      if (!hasBinaryBytes(text)) {
-        parsed = parsers.parseNewick(text);
+  let treeLimitReason = '';
+  if (treeFile && typeof parsers.parseNewick === 'function') {
+    if ((Number(treeFile.size) || 0) > MAX_VIEWER_PREVIEW_BYTES) {
+      treeLimitReason = `Large tree (> ${formatBytes(MAX_VIEWER_PREVIEW_BYTES)}) — inspect on Run`;
+    } else {
+      try {
+        const text = await readBoundedText(treeFile, { maxDecompressedBytes: MAX_VIEWER_PREVIEW_BYTES, signal });
+        if (!hasBinaryBytes(text)) {
+          parsed = parsers.parseNewick(text, { maxNodes });
+        }
+      } catch (error) {
+        if (isAbortError(error, signal)) throw error;
+        if (isLimitError(error) || /exceeds .* nodes/i.test(String(error?.message || ''))) {
+          treeLimitReason = `Large tree (> ${maxNodes.toLocaleString()} nodes) — inspect on Run`;
+        } else {
+          throw error;
+        }
       }
-    } catch (error) {
-      if (isAbortError(error, signal)) throw error;
-      if (!(error instanceof GenomicsLimitError)) throw error;
     }
   }
   const metaPreview = metaFile ? await previewDelimitedFile(metaFile, { maxRows: 10, maxCols: 8, signal }) : null;
+  if (!parsed && treeLimitReason) {
+    return renderOversizedTreePreviewResult(treeFile, metaFile, {
+      reason: treeLimitReason,
+      metaPreview,
+      actionLabel,
+      missingNote,
+      extraCards,
+    });
+  }
   if (!parsed && !metaPreview) return null;
 
   return renderNewickPreviewResult(parsed, treeFile, metaPreview, metaFile, {
@@ -2394,6 +2675,7 @@ async function previewMsa(file, { actionLabel, missingNote, extraCards, signal }
     for await (const raw of streamLines(file, {
       chunkBytes: PREVIEW_CHUNK_BYTES,
       maxDecompressedBytes: PREVIEW_MAX_DECOMPRESSED_BYTES,
+      truncateAtLimit: true,
       signal,
     })) {
       if (hasBinaryBytes(raw)) return null;
@@ -2402,7 +2684,7 @@ async function previewMsa(file, { actionLabel, missingNote, extraCards, signal }
     }
   } catch (error) {
     if (isAbortError(error, signal)) throw error;
-    if (!(error instanceof GenomicsLimitError)) throw error;
+    if (!isLimitError(error)) throw error;
   }
   if (!lines.length) return null;
 
@@ -2543,37 +2825,17 @@ export async function buildInputPreview(
 }
 
 /**
- * Invoke a caller-provided direct viewer parser when total input fits within `maxDecompressedBytes`.
- * Returns null if no `parseViewer` callback is provided, files exceed the cap, or parsing fails.
- */
-export async function buildViewerPreview(
-  kind,
-  files,
-  { parseViewer, signal, maxDecompressedBytes = MAX_VIEWER_PREVIEW_BYTES } = {},
-) {
-  const list = normalizeFileList(files);
-  if (!list.length || typeof parseViewer !== 'function') return null;
-  const totalBytes = list.reduce((sum, f) => sum + (Number(f.size) || 0), 0);
-  if (totalBytes > maxDecompressedBytes) return null;
-
-  try {
-    signal?.throwIfAborted();
-    return await parseViewer(list, { kind, signal, maxDecompressedBytes });
-  } catch {
-    return null;
-  }
-}
-
-/**
  * Generation-guarded, cancellable controller for immediate staged & parsed input previews.
- * Supports single-pass `parseViewer` (avoiding double-parsing), zero-I/O `updateExtraCards`,
- * and `reload()` after `cancel()`.
+ * Supports single-pass `parseViewer` (avoiding double-parsing), zero-I/O `updateExtraCards`
+ * (including in-flight preservation and optional unsuppress), and `reload()` after `cancel()`.
  */
 export function createInputPreviewController({ onUpdate } = {}) {
   let activeGen = 0;
   let activeAbort = null;
   let lastLoadArgs = null;
   let lastRenderHtml = null;
+  let lastReadySnapshot = null;
+  let latestExtraCards = [];
   let state = {
     status: 'idle',
     html: '',
@@ -2610,6 +2872,8 @@ export function createInputPreviewController({ onUpdate } = {}) {
     if (!allFiles.length) {
       lastLoadArgs = null;
       lastRenderHtml = null;
+      lastReadySnapshot = null;
+      latestExtraCards = [];
       state = {
         status: 'idle',
         html: '',
@@ -2622,11 +2886,13 @@ export function createInputPreviewController({ onUpdate } = {}) {
       return Promise.resolve(null);
     }
 
+    latestExtraCards = Array.isArray(options.extraCards) ? [...options.extraCards] : [];
     lastLoadArgs = {
       files: primary,
-      options: { ...options, secondaryFiles: secondary },
+      options: { ...options, secondaryFiles: secondary, extraCards: latestExtraCards },
     };
     lastRenderHtml = null;
+    lastReadySnapshot = null;
 
     const gen = activeGen;
     const controller = new AbortController();
@@ -2669,7 +2935,6 @@ export function createInputPreviewController({ onUpdate } = {}) {
         }
         if (gen !== activeGen || signal.aborted) return null;
 
-        const currentExtraCards = lastLoadArgs?.options?.extraCards ?? options.extraCards ?? [];
         let resolvedHtml = '';
         let resolvedPrimary = '';
         let resolvedSecondary = '';
@@ -2680,7 +2945,7 @@ export function createInputPreviewController({ onUpdate } = {}) {
           resolvedViewerData = 'viewerData' in viewerResult ? viewerResult.viewerData : viewerResult;
           if (typeof viewerResult.renderHtml === 'function') {
             nextRenderHtml = viewerResult.renderHtml;
-            resolvedHtml = viewerResult.renderHtml(currentExtraCards);
+            resolvedHtml = viewerResult.renderHtml(latestExtraCards);
           } else if (typeof viewerResult.html === 'string' && viewerResult.html) {
             resolvedHtml = viewerResult.html;
           }
@@ -2691,7 +2956,7 @@ export function createInputPreviewController({ onUpdate } = {}) {
         if (!resolvedHtml) {
           const preview = await buildInputPreview(primary, {
             ...options,
-            extraCards: currentExtraCards,
+            extraCards: latestExtraCards,
             secondaryFiles: secondary,
             signal,
           });
@@ -2704,12 +2969,23 @@ export function createInputPreviewController({ onUpdate } = {}) {
 
         if (activeAbort === controller) activeAbort = null;
         lastRenderHtml = nextRenderHtml;
+        const finalHtml = typeof lastRenderHtml === 'function'
+          ? lastRenderHtml(latestExtraCards)
+          : (resolvedHtml || stagedHtml);
+        const finalPrimary = resolvedPrimary || stagedPrimary;
+        const finalSecondary = resolvedSecondary || stagedSecondary;
+        const finalViewerData = resolvedViewerData ?? null;
+        lastReadySnapshot = {
+          viewerData: finalViewerData,
+          primaryText: finalPrimary,
+          secondaryText: finalSecondary,
+        };
         state = {
           status: 'ready',
-          html: resolvedHtml || stagedHtml,
-          viewerData: resolvedViewerData ?? null,
-          primaryText: resolvedPrimary || stagedPrimary,
-          secondaryText: resolvedSecondary || stagedSecondary,
+          html: finalHtml,
+          viewerData: finalViewerData,
+          primaryText: finalPrimary,
+          secondaryText: finalSecondary,
           suppressed: false,
         };
         const snapshot = getState();
@@ -2732,15 +3008,38 @@ export function createInputPreviewController({ onUpdate } = {}) {
     return load(lastLoadArgs.files, lastLoadArgs.options);
   }
 
-  function updateExtraCards(nextExtraCards = []) {
-    const cards = Array.isArray(nextExtraCards) ? nextExtraCards : [];
+  function updateExtraCards(nextExtraCards = [], { unsuppress = false } = {}) {
+    latestExtraCards = Array.isArray(nextExtraCards) ? [...nextExtraCards] : [];
     if (lastLoadArgs) {
       lastLoadArgs = {
         ...lastLoadArgs,
-        options: { ...lastLoadArgs.options, extraCards: cards },
+        options: { ...lastLoadArgs.options, extraCards: latestExtraCards },
       };
     }
-    if (state.suppressed || state.status === 'idle') return;
+    if (state.suppressed) {
+      if (!unsuppress) return;
+      state = { ...state, suppressed: false };
+      if (state.status === 'idle') {
+        if (lastLoadArgs && typeof lastRenderHtml === 'function' && lastReadySnapshot) {
+          state = {
+            status: 'ready',
+            html: lastRenderHtml(latestExtraCards),
+            viewerData: lastReadySnapshot.viewerData,
+            primaryText: lastReadySnapshot.primaryText,
+            secondaryText: lastReadySnapshot.secondaryText,
+            suppressed: false,
+          };
+          onUpdate?.(getState());
+          return;
+        }
+        if (lastLoadArgs) {
+          void load(lastLoadArgs.files, lastLoadArgs.options);
+          return;
+        }
+        return;
+      }
+    }
+    if (state.status === 'idle') return;
     if (state.status === 'loading' && lastLoadArgs) {
       const allFiles = [
         ...lastLoadArgs.files,
@@ -2753,10 +3052,10 @@ export function createInputPreviewController({ onUpdate } = {}) {
       onUpdate?.(getState());
       return;
     }
-    if (typeof lastRenderHtml === 'function') {
+    if (state.status === 'ready' && typeof lastRenderHtml === 'function') {
       state = {
         ...state,
-        html: lastRenderHtml(cards),
+        html: lastRenderHtml(latestExtraCards),
       };
       onUpdate?.(getState());
     }
@@ -2765,7 +3064,6 @@ export function createInputPreviewController({ onUpdate } = {}) {
   function suppress() {
     activeGen += 1;
     abortInFlight();
-    lastRenderHtml = null;
     state = {
       status: 'idle',
       html: '',
@@ -2781,6 +3079,8 @@ export function createInputPreviewController({ onUpdate } = {}) {
     abortInFlight();
     lastLoadArgs = null;
     lastRenderHtml = null;
+    lastReadySnapshot = null;
+    latestExtraCards = [];
     state = {
       status: 'idle',
       html: '',
