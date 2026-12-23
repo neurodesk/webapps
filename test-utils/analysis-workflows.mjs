@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { expect } from "@playwright/test";
+import { waitForExampleReady } from "./example-ready.mjs";
 import { parseTable } from "../packages/analysis-workspace/src/tables.js";
 import { readNiftiVolume } from "../packages/components/src/file-io/nifti-volume.js";
 import { readNiftiFrames } from "../packages/components/src/file-io/NiftiUtils.js";
@@ -563,11 +564,14 @@ async function checkExports(id, rows, download) {
   }
 }
 
+// A CI runner has lost Hugging Face for over three minutes while others reached it. These
+// eight attempts wait 254 s in total.
+export function loadExample(page, id) {
+  return waitForExampleReady(page, id, { selectFirst: true, timeoutMs: 300_000, maxAttempts: 8 });
+}
+
 export async function exampleWorkflow(page, id, download) {
-  const picker = page.locator("select[data-neurodesk-example]");
-  await picker.selectOption({ index: 1 });
-  const state = page.locator("[data-neurodesk-examples]");
-  await expect(state).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+  await loadExample(page, await page.locator("select[data-neurodesk-example] option").nth(1).getAttribute("value"));
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toHaveText("Analysis complete", { timeout: 180000 });
   await expect(page.locator("#report table tbody tr").first()).toBeVisible();
@@ -596,7 +600,7 @@ export async function exampleWorkflow(page, id, download) {
 export function analysisBrowserTests(test, id, example) {
   test.use({ serviceWorkers: "block" });
   test("cancel, retry and download verified example measurements", async ({ page }) => {
-    test.setTimeout(360000);
+    test.setTimeout(600000);
     await page.goto("./");
     const contract = await page.evaluate(() => globalThis.neurodeskAutomation.dispatch("describe"));
     expect(contract).toMatchObject({ app: id, defaultOperation: "analyze" });

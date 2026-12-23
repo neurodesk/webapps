@@ -35,6 +35,8 @@ export function readExampleState(browser) {
   });
 }
 
+/** @typedef {{ url: () => string, failure: () => { errorText: string } | null }} FailedRequest */
+
 /**
  * Waits for a pinned example download to finish, retrying recognized transient
  * host/network errors (stalls, `Failed to fetch`, `network error`, `Load failed`,
@@ -48,9 +50,15 @@ export function readExampleState(browser) {
  * to retry so a wrong agent selection is not masked (note that if a wrong pick
  * had already failed before the first poll, no loading label can be observed).
  *
+ * `Failed to fetch` hides its cause from page code. With a Playwright `Page`,
+ * retry warnings and errors also name the network error and host, for example
+ * `net::ERR_NAME_NOT_RESOLVED huggingface.co`.
+ *
  * @param {{
  *   evaluate: (fn: () => { state: string, message: string }) => Promise<{ state: string, message: string }>,
  *   locator: (selector: string) => { selectOption: (value: { value: string }, options?: { timeout?: number }) => Promise<unknown> },
+ *   on?: (event: 'requestfailed', listener: (request: FailedRequest) => void) => unknown,
+ *   off?: (event: 'requestfailed', listener: (request: FailedRequest) => void) => unknown,
  * }} browser
  * @param {string} exampleId
  * @param {{
@@ -65,6 +73,25 @@ export function readExampleState(browser) {
  * }} [options]
  */
 export async function waitForExampleReady(browser, exampleId, options = {}) {
+  /** @type {Set<string>} */
+  const networkErrors = new Set();
+  /** @param {FailedRequest} request */
+  const record = request => networkErrors.add(`${request.failure()?.errorText} ${new URL(request.url()).host}`);
+  browser.on?.('requestfailed', record);
+  try {
+    await loadWithRetries(browser, exampleId, options, networkErrors);
+  } finally {
+    browser.off?.('requestfailed', record);
+  }
+}
+
+/**
+ * @param {Parameters<typeof waitForExampleReady>[0]} browser
+ * @param {string} exampleId
+ * @param {NonNullable<Parameters<typeof waitForExampleReady>[2]>} options
+ * @param {Set<string>} networkErrors
+ */
+async function loadWithRetries(browser, exampleId, options, networkErrors) {
   const {
     selectFirst = false,
     expectedLabel,
@@ -112,6 +139,7 @@ export async function waitForExampleReady(browser, exampleId, options = {}) {
     }
 
     if (settled.state === 'ready') return;
+    if (networkErrors.size) settled.message += ` (${[...networkErrors].join(', ')})`;
     if (settled.state === 'cancelled') {
       throw new Error(`Example ${exampleId} loading was cancelled: ${settled.message || settled.state}`);
     }
@@ -134,6 +162,7 @@ export async function waitForExampleReady(browser, exampleId, options = {}) {
     if (remaining <= 0 || delay >= remaining) {
       throw new Error(`Example ${exampleId} failed to load before deadline: ${lastError}`);
     }
+    console.warn(`Retrying example ${exampleId} in ${delay / 1000} s: ${lastError}`);
     await sleep(delay);
     await selectWithDeadline();
   }
