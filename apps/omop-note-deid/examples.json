@@ -1,5 +1,28 @@
 [
   {
+    "id": "eunomia-gibleed-notes-deid",
+    "label": "OHDSI Eunomia · 80 clinical notes & note_nlp (surrogate PHI)",
+    "description": "Eighty OMOP CDM v5.3 discharge and progress notes derived from OHDSI Eunomia GiBleed (Apache-2.0) with clearly labeled fictional surrogate HIPAA Safe Harbor PHI across 10 identifier categories, 15 pre-redacted notes, and paired SNOMED CT note_nlp annotations including negated findings.",
+    "expectedResult": "Audits 80 notes, redacts 658 surrogate Safe Harbor PHI matches across 10 identifier categories, detects 15 pre-redacted notes, and summarizes 400 note_nlp entities (80 negated).",
+    "license": "Apache-2.0",
+    "automation": {
+      "parameters": {
+        "redactDates": true,
+        "redactNames": true,
+        "minCellCount": 5
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "eunomia_clinical_notes_deid.zip",
+        "bytes": 14040,
+        "sha256": "26e89c0198e2b80b563891c0532c1675a4b116a2b2a56d712d090f20079c2a46",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/omop-note-deid/eunomia-gibleed-notes-deid/eunomia_clinical_notes_deid.zip"
+      }
+    ]
+  },
+  {
     "id": "mimic-iv-demo-clinical-notes",
     "label": "MIMIC-IV Clinical Demo v2.2 · 18,454 clinical lab notes",
     "description": "Real Beth Israel Deaconess Medical Center clinical pathologist and lab comments from PhysioNet MIMIC-IV Clinical Database Demo v2.2 (DOI 10.13026/dp1f-ex47, ODbL 1.0) formatted as OMOP note.csv.",

@@ -17,4 +17,4 @@ export function syntheticArchPairFiles() {
   };
 }
 
-export const verifyOffline = dentalReportWorkflow("arch-analysis", "serial-casts", "Bolton Ant");
+export const verifyOffline = dentalReportWorkflow("arch-analysis", "xiangli-permanent-arches", "Bolton Ant");

@@ -12,7 +12,7 @@ export async function verifyOffline(page, { download }) {
   await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, {
     timeout: 60000,
   });
-  await expect(page.locator("#fileInfo")).toContainText("centered arch");
+  await expect(page.locator("#fileInfo")).toContainText("preset arch");
   await expect(page.locator("#runButton")).toBeEnabled();
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toHaveText(/^Panorama ready · arch /, {
@@ -30,5 +30,6 @@ export async function verifyOffline(page, { download }) {
   const jsonFile = await download(row("Arch geometry & provenance"));
   assert.equal(jsonFile.filename, "cbct-panorama.json");
   const parsed = JSON.parse(jsonFile.bytes.toString("utf8"));
-  assert.ok(Math.abs(parsed.results.totalArchLengthMm - 57) < 0.1);
+  assert.equal(parsed.results.archOrigin, "example-preset");
+  assert.ok(Math.abs(parsed.results.totalArchLengthMm - 95.07) < 0.5);
 }

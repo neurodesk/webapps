@@ -1,24 +1,27 @@
 [
   {
-    "id": "sts3d",
-    "label": "Dental CBCT · partial arch",
-    "description": "STS-3D-Tooth ROI_L_004 (CC BY 4.0), partial arch crop at 0.5 mm with restorations.",
-    "expectedResult": "Nine regions. The first volume is 384.875 ± 0.001 mm³. The partial arch prevents reliable FDI assignment.",
+    "id": "dentvoxel-lower-arch",
+    "label": "Complete permanent lower arch · 16 teeth (DentVoxel Case 1)",
+    "description": "DentVoxel v4 case 1 (CC BY 4.0, Figshare 31239889.v4), symmetric crown-level single-arch crop of all 16 permanent mandibular teeth (FDI 41–48 and 31–38) at 0.6 mm isotropic RAS.",
+    "expectedResult": "Separates 16 tooth candidates (8 right, 8 left) and proposes complete permanent mandibular FDI numbers 41–48 and 31–38 for review.",
+    "source": "https://doi.org/10.6084/m9.figshare.31239889.v4",
+    "license": "CC-BY-4.0",
     "files": [
       {
         "role": "image",
-        "name": "sts3d-partial.nii.gz",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/sts3d-partial.nii.gz",
-        "sha256": "5eb82864b561d2b3c90d54ee493871e45fb7ab00a858120d71e12bc9a1453a4d",
-        "bytes": 1116625
+        "name": "dentvoxel-case01-lower-arch.nii.gz",
+        "bytes": 468043,
+        "sha256": "7e4591b5cf763a3a053c0f043c323fd73988f1ffc6dcb1a646907096d5d4a379",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/tooth-segmentation/dentvoxel-lower-arch/dentvoxel-case01-lower-arch.nii.gz"
       }
     ],
     "automation": {
       "parameters": {
-        "arch": "unassigned",
-        "threshold": 1400,
-        "minimum": 20,
-        "separation": 5
+        "arch": "lower",
+        "threshold": 2150,
+        "minimum": 80,
+        "separation": 4.6,
+        "midline": 0.8
       }
     }
   }

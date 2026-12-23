@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { COMPUTE_PORT, COMPUTE_TOKEN, E2E_ROOT } from "../playwright.config.js";
 import { writeMrc } from "../../../test-utils/relion-simulator.mjs";
 
-const [example] = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
+const example = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8")).find((item) => item.id === "relion-tutorial");
 const COMPUTE_URL = `http://127.0.0.1:${COMPUTE_PORT}`;
 const STEP_TIMEOUT = 30000;
 const LABELS = {
@@ -1217,4 +1217,52 @@ test("a pending output cannot override a newer toolbar view selection", async ({
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await expect(page.locator("#classView")).toBeVisible();
   await expect(page.locator("#gl1")).toBeHidden();
+});
+
+test("browser preview examples load map, particles, FSC, and micrograph without a compute server", async ({ page }) => {
+  test.setTimeout(120000);
+  await page.goto("/");
+  const picker = page.locator("select[data-neurodesk-example]");
+  await picker.selectOption("empiar10204-preview");
+  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 90000 });
+  await expect(page.locator("#imageLabel")).toContainText("emd2984_betagal_D2_64.mrc");
+  await page.locator("nd-viewer-toolbar").getByRole("button", { name: "Classes", exact: true }).click();
+  await expect(page.locator("#classView")).toBeVisible();
+  await expect(page.locator("#classView img")).toHaveCount(16);
+  await page.locator("nd-viewer-toolbar").getByRole("button", { name: "FSC", exact: true }).click();
+  await expect(page.locator("#fscView")).toBeVisible();
+  await expect(page.locator("#fscView svg.nd-chart")).toBeVisible();
+  await expect(page.locator("#fscView svg.nd-chart")).toHaveAttribute("aria-label", /Fourier shell correlation/);
+
+  await picker.selectOption("empiar10204-micrograph");
+  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 90000 });
+  await expect(page.locator("#imageLabel")).toContainText("empiar10204_00001_micrograph_bin6.mrc");
+});
+
+test("cancelling browser preview mid-viewer decode leaves FSC and Classes unmutated", async ({ page }) => {
+  test.setTimeout(120000);
+  await page.addInitScript(() => {
+    window.holdImageCommit = true;
+    const OriginalWorker = window.Worker;
+    window.Worker = class extends OriginalWorker {
+      postMessage(...args) {
+        if (window.holdImageCommit && args[0]?.url instanceof File && args[0].url.name.endsWith(".nii")) {
+          window.holdImageCommit = false;
+          window.imageCommitHeld = true;
+          window.releaseImageCommit = () => super.postMessage(...args);
+          return;
+        }
+        return super.postMessage(...args);
+      }
+    };
+  });
+  await page.goto("/");
+  await page.locator("select[data-neurodesk-example]").selectOption("empiar10204-preview");
+  await expect.poll(() => page.evaluate(() => Boolean(window.imageCommitHeld)), { timeout: 90000 }).toBe(true);
+  await page.getByRole("button", { name: "Cancel example download", exact: true }).click();
+  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "cancelled");
+  await page.evaluate(() => window.releaseImageCommit());
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(page.locator("#classGrid > *")).toHaveCount(0);
+  await expect(page.locator("#fscChart svg")).toHaveCount(0);
 });

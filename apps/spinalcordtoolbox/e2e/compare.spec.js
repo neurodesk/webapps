@@ -188,7 +188,7 @@ test.describe('Compare', () => {
   test('a segmentation run on one image leaves the other image\'s results in place', { tag: '@slow' }, async ({ page }) => {
     test.setTimeout(900000);
     await openApp(page);
-    // B: the real T2 example. A: a second image with a result of its own.
+    // B: the first real spinal-cord example. A: a second image with a result of its own.
     await page.locator('select[data-neurodesk-example]').selectOption(examples[0].id);
     await poll(() => page.evaluate(() => app.getActiveSession()?.name), { timeout: 300000 }).toBe(examples[0].files[0].name);
     await addImage(page, 'earlier.nii', GRIDS.pre);

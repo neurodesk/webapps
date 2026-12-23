@@ -1,35 +1,51 @@
 [
   {
-    "id": "isic-pair",
-    "label": "Dermoscopy · paired captures",
-    "description": "Two captures of ISIC lesion IL_7114869, CC0. Capture times and physical scale are unknown.",
-    "expectedResult": "Areas of 24,418 and 23,732 pixels (±350 across JPEG decoders). Neither image is calibrated for area in mm².",
+    "id": "isic-reticle-longitudinal",
+    "label": "Longitudinal dermoscopy · 4 calibrated visits (ISIC 571, CC BY 4.0)",
+    "description": "Four longitudinal contact dermoscopy captures of melanocytic lesion IL_1022425 (days 287, 471, 618, 800) from ISIC Collection 571 (Sequential Dermoscopy, DOI 10.34970/975908, CC BY 4.0), each containing an engraved 10 mm glass reticle calibrated in captures.csv (~53.25 px/mm).",
+    "expectedResult": "Calibrated physical areas across all 4 visits (day-287: 1.64 mm², day-471: 4.71 mm², day-618: 3.88 mm², day-800: 1.77 mm²) with populated baseline_mm2, area_mm2, change_mm2, change_pct, zero uncalibrated/edge flags, and a calibrated mm² longitudinal trend line chart.",
+    "license": "CC-BY-4.0",
     "files": [
       {
         "role": "photos",
-        "name": "ISIC_0011414_1024.jpg",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/ISIC_0011414_1024.jpg",
-        "sha256": "519c6d516470221e837307532771c59644ef941adba09de8554bd3affcae4401",
-        "bytes": 145916
+        "name": "IL_1022425_day-287_ISIC_9635387.jpg",
+        "bytes": 141596,
+        "sha256": "cab019a6409014f93ec73c000a851a6e6ea6fefd62761aa04566ab0cce06f8ca",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/photo-followup/isic-reticle-longitudinal/IL_1022425_day-287_ISIC_9635387.jpg"
       },
       {
         "role": "photos",
-        "name": "ISIC_0011415_1024.jpg",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/ISIC_0011415_1024.jpg",
-        "sha256": "3b49df2fdd3b755a9a56ebae7f44f6a0d95f008083d279bd337df1b2d3aab77d",
-        "bytes": 196049
+        "name": "IL_1022425_day-471_ISIC_0404850.jpg",
+        "bytes": 174298,
+        "sha256": "73297b311e2211cea6ecd5c437fd93f9b3b415151ae0848ddf72409881c3a683",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/photo-followup/isic-reticle-longitudinal/IL_1022425_day-471_ISIC_0404850.jpg"
+      },
+      {
+        "role": "photos",
+        "name": "IL_1022425_day-618_ISIC_0327286.jpg",
+        "bytes": 188423,
+        "sha256": "269da43a2475ea3a4977d44524bd41f23773f5dbf6ef6ded87aba3ac2fff0d78",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/photo-followup/isic-reticle-longitudinal/IL_1022425_day-618_ISIC_0327286.jpg"
+      },
+      {
+        "role": "photos",
+        "name": "IL_1022425_day-800_ISIC_4979173.jpg",
+        "bytes": 166257,
+        "sha256": "3fbe011106d8856c90a4c9b1904a4a3b012308db848f440e960fa502582e38d1",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/photo-followup/isic-reticle-longitudinal/IL_1022425_day-800_ISIC_4979173.jpg"
       },
       {
         "role": "visits",
         "name": "captures.csv",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/captures.csv",
-        "sha256": "d55ecbb51d6f2a953d55d1fc529c5c304aca8148cba95ae30488188a82d69e99",
-        "bytes": 141
+        "bytes": 331,
+        "sha256": "7ba693b6f9151e2321084a9c8417b4e5e4aa1300f43a0b417c75526caa143256",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/photo-followup/isic-reticle-longitudinal/captures.csv"
       }
     ],
     "automation": {
       "parameters": {
-        "threshold": 100
+        "mode": "dark areas",
+        "threshold": 125
       }
     }
   }

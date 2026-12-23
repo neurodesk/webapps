@@ -480,7 +480,7 @@ async function loadFiles(
       activeSide = settings.side;
       $("side").value = settings.side;
       $("targetIntensity").value = String(settings.targetIntensity);
-      seeds = { startMm: settings.startMm, endMm: settings.endMm, rootApexMm: null };
+      seeds = { startMm: settings.startMm, endMm: settings.endMm, rootApexMm: settings.rootApexMm ?? null };
       $("seedMode").value = "rootApex";
     } else if (verifiedPhantom) {
       const ref = referenceSeedsForSide(activeSide);

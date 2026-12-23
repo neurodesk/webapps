@@ -9,7 +9,7 @@ import { dicomSeries, explicit, localizerFile } from '../../../test-utils/dicom-
 import { PREFIX_BYTES } from '../src/dicom-index.js';
 
 const [example] = JSON.parse(readFileSync(new URL('../examples.json', import.meta.url), 'utf8'));
-const EXAMPLE_SERIES = 'Series 2: t1_mpr_tra_gk_v4 · 1 image';
+const EXAMPLE_SERIES = 'Series 5: anat-T1w · 1 image';
 
 const picker = (page) => page.getByRole('combobox', { name: 'Input', exact: true });
 const exampleState = (page) => page.locator('[data-neurodesk-examples]');
@@ -32,60 +32,67 @@ test('the shared app bar owns information actions and the page is cross-origin i
   expect(await page.evaluate(() => self.crossOriginIsolated)).toBe(true);
 });
 
-test('the example opens as one series that converts, downloads and explains its header', async ({ page }) => {
+test('the example opens as multi-series that converts, downloads and explains its header', async ({ page }) => {
   test.setTimeout(300000);
   await page.goto('./');
   await picker(page).selectOption(example.id);
   await expect(exampleState(page)).toHaveAttribute('data-example-state', 'ready', { timeout: 180000 });
   await expect(page.locator('#emptyState')).toBeHidden();
-  await expect(page.locator('#fileInfo')).toHaveText('120 images · 1 series');
+  await expect(page.locator('#fileInfo')).toHaveText('6 images · 5 series');
   await expect(status(page)).toHaveText(EXAMPLE_SERIES, { timeout: 120000 });
-  await expect(page.locator('#seriesList')).toContainText('2 · t1_mpr_tra_gk_v4 · MR · 120 images');
-  const background = (selector) => page.locator(selector).evaluate((node) => getComputedStyle(node).backgroundColor);
+  await expect(page.locator('#seriesList')).toContainText('5 · anat-T1w · MR · 1 image');
+  const background = (selector) => page.locator(selector).first().evaluate((node) => getComputedStyle(node).backgroundColor);
   await expect(page.locator('#seriesList .nd-view-btn.active')).toHaveCount(1);
   expect(await background('#seriesList .nd-view-btn.active')).not.toBe(await background('#seriesList .nd-download-btn'));
-  await expect(page.locator('#seriesInfo')).toHaveText('T1 · 512 × 512 · TR 1900 ms · TE 2.97 ms · TI 1100 ms · FA 15° · slice 1.5 mm · 9 fields vary');
+  await expect(page.locator('#seriesInfo')).toHaveText('T1 · 256 × 256');
   await expect(page.locator('#imageLabel')).toHaveText(/\.nii$/);
 
   const downloads = [];
   page.on('download', (download) => downloads.push(download));
-  await page.locator('#seriesList').getByRole('button', { name: 'Download', exact: true }).click();
+  await page.locator('#seriesList .nd-volume-toggle', { hasText: '5 · anat-T1w' }).getByRole('button', { name: 'Download', exact: true }).click();
   await expect.poll(() => downloads.length).toBe(2);
   const [image, sidecar] = downloads;
   for (const download of [image, sidecar]) {
     const name = download.suggestedFilename();
-    expect(name, 'no study date or time').not.toMatch(/19940904|0842/);
+    expect(name, 'no study date or time').not.toMatch(/20200101|0900/);
     expect(name, 'no folder name dcm2niix saw').not.toMatch(/input/i);
   }
-  expect([image.suggestedFilename(), sidecar.suggestedFilename()]).toEqual(['series2_t1_mpr_tra_gk_v4.nii', 'series2_t1_mpr_tra_gk_v4.json']);
-  expect(niftiDims(readFileSync(await image.path()))).toEqual([512, 512, 120]);
-  expect(JSON.parse(readFileSync(await sidecar.path(), 'utf8')).EchoTime).toBe(0.00297);
+  expect([image.suggestedFilename(), sidecar.suggestedFilename()]).toEqual(['series5_anat-T1w.nii', 'series5_anat-T1w.json']);
+  expect(niftiDims(readFileSync(await image.path()))).toEqual([192, 256, 256]);
+  expect(JSON.parse(readFileSync(await sidecar.path(), 'utf8')).EchoTime).toBe(0.00232);
 
   await page.locator('[data-view="header"]').click();
   await expect(page.locator('#headerReport')).toBeVisible();
-  await expect(page.locator('#headerNote')).toContainText('1-001.dcm');
+  await expect(page.locator('#headerNote')).toContainText('s05_t1w_0001.dcm');
   expect(await headerRows(page).count()).toBeGreaterThan(150);
-  await page.locator('#headerFilter').fill('SliceLocation');
-  await expect(headerRows(page)).toHaveCount(1);
-  const first = await headerRows(page).locator('td').nth(3).textContent();
-  await page.locator('#instanceSlider').fill('59');
-  await expect(page.locator('#instanceLabel')).toHaveText('60 of 120');
-  await expect(headerRows(page).locator('td').nth(3)).not.toHaveText(first);
-  await page.locator('#headerFilter').fill('');
-  await page.locator('#varyingOnly').check();
-  await expect(headerRows(page)).toHaveCount(9);
-  await expect(page.locator('#headerRows tr:not([data-flag])')).toHaveCount(0);
-  await expect(page.locator('#headerRows')).toContainText('ImagePositionPatient');
 
   await page.locator('#headerSource').selectOption('sidecar');
   await expect(page.locator('#instanceSlider')).toBeDisabled();
   await page.locator('#headerFilter').fill('EchoTime');
-  await expect(headerRows(page).first()).toContainText('0.00297');
+  await expect(headerRows(page).first()).toContainText('0.00232');
   const csv = page.waitForEvent('download');
   await page.locator('#downloadHeader').click();
   const table = await csv;
-  expect(table.suggestedFilename()).toBe('series2_sidecar.csv');
-  expect(readFileSync(await table.path(), 'utf8')).toMatch(/^tag,keyword,vr,value,depth,varies\n,EchoTime,,0.00297,0,false\n/);
+  expect(table.suggestedFilename()).toBe('series5_sidecar.csv');
+  expect(readFileSync(await table.path(), 'utf8')).toContain(',EchoTime,,0.00232,0,false');
+
+  // Switch to the 2-instance BOLD series to exercise instance scrubbing and varying-only filtering.
+  await page.locator('[data-view="image"]').click();
+  await page.locator('#seriesList .nd-volume-toggle', { hasText: '12 · func-bold_task-smt' }).getByRole('button', { name: 'View', exact: true }).click();
+  await expect(status(page)).toHaveText('Series 12: func-bold_task-smt · 1 image', { timeout: 120000 });
+  await page.locator('[data-view="header"]').click();
+  await page.locator('#headerSource').selectOption('dicom');
+  await page.locator('#headerFilter').fill('(0020,0012)');
+  await expect(headerRows(page)).toHaveCount(1);
+  const first = await headerRows(page).locator('td').nth(3).textContent();
+  await page.locator('#instanceSlider').fill('1');
+  await expect(page.locator('#instanceLabel')).toHaveText('2 of 2');
+  await expect(headerRows(page).locator('td').nth(3)).not.toHaveText(first);
+  await page.locator('#headerFilter').fill('');
+  await page.locator('#varyingOnly').check();
+  await expect(headerRows(page)).toHaveCount(5);
+  await expect(page.locator('#headerRows tr:not([data-flag])')).toHaveCount(0);
+  await expect(page.locator('#headerRows')).toContainText('AcquisitionNumber');
 });
 
 test('dicompare fails, cancels and retries, then summarises the example and checks a schema', async ({ page }) => {
@@ -151,15 +158,14 @@ test('dicompare fails, cancels and retries, then summarises the example and chec
   await held[0].continue();
   await held[1].continue();
   await page.context().unroute(workerScript);
-  await expect(status(page)).toHaveText('1 acquisition summarised', { timeout: 600000 });
+  await expect(status(page)).toHaveText('5 acquisitions summarised', { timeout: 600000 });
   expect(await page.evaluate(() => window.blobWorkers.size), 'the cancelled start-up created no worker').toBe(workersBefore + 1);
   await expect(page.locator('#protocolReport')).toBeVisible();
-  await expect(page.locator('#protocolSummary caption')).toHaveText('acq-t1mprtragkv4 · 120 files');
-  await expect(page.locator('#protocolSummary tr', { hasText: 'RepetitionTime' })).toContainText('1900');
+  await expect(page.locator('#protocolSummary caption', { hasText: 'acq-anat-t1w · 192 files' })).toBeVisible();
   const analyzed = await page.evaluate(() => window.analyzed);
-  expect(analyzed.files).toBe(120);
-  expect(analyzed.transferred, 'the buffers move to the worker').toBe(120);
-  expect(analyzed.bytes, 'headers only: 120 slices of 512 × 512 16-bit pixels are 63 MB').toBeLessThan(120 * 512 * 512 * 2 / 10);
+  expect(analyzed.files).toBe(6);
+  expect(analyzed.transferred, 'the buffers move to the worker').toBe(6);
+  expect(analyzed.bytes, 'headers only: pixel data excluded').toBeLessThan(12 * 1024 * 1024);
 
   await page.locator('#schemaSelect').selectOption({ label: 'QSM Consensus Guidelines' });
   await expect(button).toHaveText('Check compliance');
@@ -174,14 +180,14 @@ test('dicompare fails, cancels and retries, then summarises the example and chec
   await page.evaluate(() => { window.holdChecks = false; });
   await expect(button).toBeEnabled();
   await button.click();
-  await expect(status(page)).toHaveText('1 acquisition checked against QSM Consensus Guidelines', { timeout: 120000 });
+  await expect(status(page)).toHaveText('5 acquisitions checked against QSM Consensus Guidelines', { timeout: 120000 });
   await expect(page.locator('#complianceReport .dicompare-error')).toHaveCount(0);
-  await expect(page.locator('#complianceReport .dicompare-summary')).toContainText('5 Passed');
+  await expect(page.locator('#complianceReport .dicompare-summary')).toContainText('21 Passed');
   await expect(page.locator('#complianceReport .dicompare-status-fail').first()).toBeVisible();
 
   await page.evaluate(() => { window.breakChecks = true; });
   await button.click();
-  await expect(status(page)).toHaveText(/^1 acquisition could not be checked against QSM Consensus Guidelines: ValueError: Invalid acquisition index 99\./, { timeout: 120000 });
+  await expect(status(page)).toHaveText(/^5 acquisitions could not be checked against QSM Consensus Guidelines: ValueError: Invalid acquisition index 99\./, { timeout: 120000 });
   await expect(status(page)).toHaveClass(/error/);
 });
 

@@ -1,32 +1,30 @@
 [
   {
     "id": "incisor-followup",
-    "label": "Incisor radiographs at 6 and 12 months · online",
-    "description": "Deepanjan et al. (2025), figures 15 and 16, CC BY 4.0. Review the estimated landmarks on the central incisor in the right panel of each image. Projection differences affect the ratio. Neither figure has a verified scale.",
-    "expectedResult": "Compare the root and crown proportions for tooth 21. Absolute length change is unavailable.",
-    "source": "https://doi.org/10.1155/crid/6262904",
+    "label": "Incisor follow-up · 6 and 12 months (single panel)",
+    "description": "Deepanjan et al. (2025), Case Reports in Dentistry, figures 15 and 16 (doi:10.1155/crid/6262904, CC BY 4.0). Single-panel crops of the right-hand maxillary central incisor (#21) periapical radiograph at 6 months (T1) and 12 months (T2), removing the journal composite gutter. Neither figure includes a documented physical scale.",
+    "expectedResult": "Computes Linge & Linge (1983) crown-ratio magnification-corrected percentage root shortening for Tooth 21 (~19.5% shortening).",
     "license": "CC-BY-4.0",
+    "source": "https://doi.org/10.1155/crid/6262904",
     "files": [
       {
         "role": "baseline",
-        "name": "incisors-t1-6mo.jpg",
-        "url": "https://cdn.ncbi.nlm.nih.gov/pmc/blobs/7023/12588763/61c18c5ddef4/CRID2025-6262904.015.jpg",
-        "sha256": "2afcff92f149584d76b8b9d78c55d9e498dd474cf41cd98e6379cf60ddefb601",
-        "bytes": 69797,
-        "publisher": "root-resorption"
+        "name": "incisor-t1-6mo.png",
+        "bytes": 46782,
+        "sha256": "ccf7541f71e258937d9d0917173ab3bfae8617e14c54ffb65ad371daed9c7922",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/root-resorption/incisor-followup/incisor-t1-6mo.png"
       },
       {
         "role": "followup",
-        "name": "incisors-t2-12mo.jpg",
-        "url": "https://cdn.ncbi.nlm.nih.gov/pmc/blobs/7023/12588763/6b1e41f1e5dc/CRID2025-6262904.016.jpg",
-        "sha256": "bc3875755796d9ed7f262d3ad4fce1bead70b239f0da9579e3740be6197fb032",
-        "bytes": 76460,
-        "publisher": "root-resorption"
+        "name": "incisor-t2-12mo.png",
+        "bytes": 54257,
+        "sha256": "e7ac9bc18c2f65cc3e114089beccfc5f7b3c11867fb1af98d583aeca354a9b80",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/root-resorption/incisor-followup/incisor-t2-12mo.png"
       }
     ],
     "automation": {
       "parameters": {
-        "landmarksJson": "{\"t1\":{\"21\":{\"incisal\":{\"x\":548,\"y\":344},\"cej\":{\"x\":536,\"y\":236},\"apex\":{\"x\":511,\"y\":62}}},\"t2\":{\"21\":{\"incisal\":{\"x\":499,\"y\":365},\"cej\":{\"x\":484,\"y\":247},\"apex\":{\"x\":453,\"y\":98}}}}"
+        "landmarksJson": "{\"t1\":{\"21\":{\"incisal\":{\"x\":169,\"y\":344},\"cej\":{\"x\":157,\"y\":236},\"apex\":{\"x\":132,\"y\":62}}},\"t2\":{\"21\":{\"incisal\":{\"x\":144,\"y\":365},\"cej\":{\"x\":129,\"y\":247},\"apex\":{\"x\":98,\"y\":98}}}}"
       }
     }
   }

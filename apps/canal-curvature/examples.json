@@ -1,21 +1,42 @@
 [
   {
-    "id": "periapical-101",
-    "label": "Periapical film · anterior teeth",
-    "description": "Fretes López et al., Zenodo 13772918, CC BY 4.0. Digitized film 1.101, rotated and reduced. Initial guides are unverified.",
-    "expectedResult": "Place canal points to measure a projected angle. Lengths are uncalibrated.",
+    "id": "molar-36-curved-working-length",
+    "label": "Mandibular molar (#36) · curved canal with K-files",
+    "description": "Working-length periapical radiograph of mandibular left first molar (#36) showing endodontic #15 K-files negotiating curved mesial and radix entomolaris root canals (Mohan et al., Cureus 2026, Fig. 3B, doi:10.7759/cureus.115749, CC BY 4.0; Panel B cropped cleanly from composite figure).",
+    "expectedResult": "Measures severe mesial root canal curvature (Schneider angle ~29°, Weine angle ~51°, Pruett radius of curvature) along the working-length K-file in FDI Tooth #36.",
     "license": "CC-BY-4.0",
+    "source": "https://doi.org/10.7759/cureus.115749",
     "files": [
       {
         "role": "image",
-        "name": "periapical-101.png",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/periapical-101.png",
-        "bytes": 792052,
-        "sha256": "59c34c9635f7053306b1c252be4012bc48d7f64143e6825363284f487af11406"
+        "name": "molar-36-curved-kfile.png",
+        "bytes": 226582,
+        "sha256": "6c0f60074c3ca8b84abd436b930b867ed1b1637c98b10ada5bf03816b048c5e6",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/canal-curvature/molar-36-curved-working-length/molar-36-curved-kfile.png"
       }
     ],
     "automation": {
-      "unavailable": "Manual placement is required on the uncalibrated radiograph."
+      "parameters": {
+        "notation": "fdi",
+        "toothId": "36",
+        "pixelsPerMm": 0,
+        "orifice": [
+          270,
+          290
+        ],
+        "curveStart": [
+          160,
+          395
+        ],
+        "midCurve": [
+          62,
+          550
+        ],
+        "apex": [
+          74,
+          678
+        ]
+      }
     }
   }
 ]

@@ -103,7 +103,7 @@ let inputs;
 let dataRoot;
 if (name === 'dwi') {
   const examples = JSON.parse(await readFile(join(root, 'apps/dwicorrect/examples.json')));
-  const example = examples.find(entry => entry.id === 'ds006676-s3p1');
+  const example = examples.find(entry => entry.id === 'ds006676-s3p1-compact');
   assert.ok(example, 'The DWI template needs its pinned multi-shell AP/PA example');
   const select = (role, direction) => {
     const file = example.files.find(entry => entry.role === role && entry.name.includes(`_dir-${direction}_`));

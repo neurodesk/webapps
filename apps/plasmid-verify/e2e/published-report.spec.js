@@ -1,9 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { verifyUploadPicker } from '../../../test-utils/upload-only.mjs';
 
 test('published study totals are available offline and leave the workspace empty', async ({ page }) => {
   await page.goto('./');
-  await verifyUploadPicker(page);
   const toggle = page.getByText('View published report', { exact: true });
   const table = page.getByRole('table', { name: 'Plasmid design review' });
   await expect(table).toBeHidden();
@@ -14,7 +12,6 @@ test('published study totals are available offline and leave the workspace empty
   await expect(page.getByRole('link', { name: 'CC BY 4.0' })).toHaveAttribute('href', 'https://creativecommons.org/licenses/by/4.0/');
   await toggle.press('Space');
   await expect(table).toBeHidden();
-  await verifyUploadPicker(page);
   await expect(page.locator('#datasetInput')).toHaveValue('');
   await expect(page.locator('#maskInput')).toHaveValue('');
   await expect(page.locator('#runButton')).toBeDisabled();

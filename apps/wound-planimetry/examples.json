@@ -1,5 +1,26 @@
 [
   {
+    "id": "calibrated-dfu-ruler",
+    "label": "Diabetic leg ulcer with physical mm ruler (CC BY 4.0)",
+    "description": "Clinical photograph of a chronic lower-leg ulcer alongside an in-frame 0–11 cm metric ruler (1 mm graduations; measured scale ≈ 4.54 px/mm across the 0–5 cm wound plane) from Lasers in Medical Science (PMC13401530, DOI 10.1007/s10103-026-04963-9, CC BY 4.0).",
+    "expectedResult": "Calibrate directly on the visible metric ruler (~4.54 px/mm) to obtain calibrated wound area (cm²), Kundin ellipsoid area, length/width, and Red-Yellow-Black (granulation/slough) tissue fractions.",
+    "license": "CC-BY-4.0",
+    "files": [
+      {
+        "role": "image",
+        "name": "diabetic_leg_ulcer_mm_ruler.jpg",
+        "bytes": 76243,
+        "sha256": "7e76d06e3e00a43649ec906ee1278217c6d04378c74a8a3bea3f1b689fdd3ad3",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/wound-planimetry/calibrated-dfu-ruler/diabetic_leg_ulcer_mm_ruler.jpg"
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "pixelsPerMm": 4.54
+      }
+    }
+  },
+  {
     "id": "diabetic-heel-ulcer",
     "label": "Diabetic neuropathic heel ulcer (CC BY 3.0)",
     "description": "Clinical photograph of a diabetic neuropathic heel ulcer for digital planimetry and RYB tissue composition analysis.",

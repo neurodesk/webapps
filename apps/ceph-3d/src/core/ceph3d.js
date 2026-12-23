@@ -325,7 +325,7 @@ export function computeCeph3dAnalysis({
 
   const resolvedSource = landmarkSource || (isVerifiedPhantom ? "example-reference" : "user-placed");
   if (resolvedSource === "example-estimated") {
-    warnings.push("Cranial guides are estimates from an ex vivo skull without a mandible. Review each guide before interpreting the frame.");
+    warnings.push("Starting landmark guides are pre-placed estimates for this example. Review each guide before interpreting measurements.");
   }
   const recordedLandmarks = {};
   for (const [k, v] of Object.entries(landmarks)) {

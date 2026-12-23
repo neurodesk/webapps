@@ -1,27 +1,27 @@
 [
   {
-    "id": "halle-skull-pa",
-    "label": "Ex vivo skull · frontal exposure (6 MB online)",
-    "description": "Thomas Kirchner, A micro-CT of a human skull, CC BY 4.0 (https://doi.org/10.5281/zenodo.6108435). Detector exposure 1251 from the published scan. The 0.2 mm detector pitch and source distances give 8.00017 pixels/mm at isocenter.",
-    "expectedResult": "Check the six estimated upper facial guides and export the projected facial width. Magnification varies with depth. The specimen lacks the mandible.",
+    "id": "totalseg-head-pa-drr",
+    "label": "Calibrated PA frontal cephalogram DRR · intact mandible & dentition (2.0 px/mm)",
+    "description": "Orthogonal posteroanterior frontal DRR (0.5 mm/px = 2.0 px/mm, zero perspective distortion) synthesized from TotalSegmentator v2.0.1 case s1138 (CC BY 4.0, Zenodo 10047292) with intact cranium, mandible, and dentition plus editable starting guides for all 19 Grummons & Ricketts landmarks.",
+    "expectedResult": "Computes all 4 Grummons paired triangles, 4 horizontal plane cants, 4 MSR midline deviations, and all 9 Ricketts frontal transverse widths in calibrated millimetres (facial width ~122 mm, MMW ~12.9 mm).",
+    "source": "https://doi.org/10.5281/zenodo.10047292",
     "license": "CC-BY-4.0",
-    "source": "https://doi.org/10.5281/zenodo.6108435",
     "files": [
       {
-        "publisher": "pa-ceph",
         "role": "image",
-        "name": "halle_skull_1251.tif",
-        "url": "https://zenodo.org/api/records/6108435/files/halle_skull_2D_projections.zip/content",
-        "bytes": 7000126,
-        "sha256": "282062ae09e184706c33665d93c5ac4925f5bf646140bf2b55cab1faebe5e803"
+        "name": "totalseg-s1138-pa-drr.png",
+        "bytes": 47663,
+        "sha256": "bbf00d17f05a724a6c868373b5cd5d1b1bb00fcc035763e947681cf9be92b471",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/pa-ceph/totalseg-head-pa-drr/totalseg-s1138-pa-drr.png"
       }
     ],
     "automation": {
       "parameters": {
+        "msrMode": "grummons-z-perp",
         "viewerLeftIsPatientRight": true,
         "calibrationMode": "manual",
-        "pixelsPerMm": 8.000168840282209,
-        "landmarksJson": "{\"ZR\": {\"x\": 520, \"y\": 982}, \"ZL\": {\"x\": 1169, \"y\": 994}, \"Cg\": {\"x\": 845, \"y\": 998}, \"ANS\": {\"x\": 829, \"y\": 1351}, \"ZA_R\": {\"x\": 357, \"y\": 1254}, \"ZA_L\": {\"x\": 1318, \"y\": 1261}}"
+        "pixelsPerMm": 2,
+        "landmarksJson": "{\"Cg\":{\"x\":179,\"y\":244},\"ZR\":{\"x\":92,\"y\":248},\"ZL\":{\"x\":266,\"y\":248},\"ZA_R\":{\"x\":56,\"y\":310},\"ZA_L\":{\"x\":300,\"y\":310},\"CoR\":{\"x\":78,\"y\":298},\"CoL\":{\"x\":279,\"y\":298},\"JR\":{\"x\":122,\"y\":364},\"JL\":{\"x\":236,\"y\":364},\"ANS\":{\"x\":179,\"y\":353},\"UMR\":{\"x\":125,\"y\":400},\"UML\":{\"x\":233,\"y\":400},\"LMR\":{\"x\":127,\"y\":414},\"LML\":{\"x\":231,\"y\":414},\"U1\":{\"x\":179,\"y\":408},\"L1\":{\"x\":179,\"y\":416},\"AgR\":{\"x\":99,\"y\":444},\"AgL\":{\"x\":259,\"y\":444},\"Me\":{\"x\":179,\"y\":500}}"
       }
     }
   }

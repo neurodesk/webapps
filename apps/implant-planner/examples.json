@@ -1,21 +1,34 @@
 [
   {
-    "id": "sts3d-clinical-cbct",
-    "label": "Clinical hemi-jaw CBCT ROI (STS-3D-Tooth 0.5 mm, CC-BY-4.0)",
-    "description": "De-identified clinical 3D dental hemi-jaw CBCT ROI (ROI_L_004, 160×160×120 @ 0.50 mm isotropic canonical RAS, 80×80×60 mm) from STS-3D-Tooth (Zenodo 10597292, CC-BY-4.0). Click an alveolar crest site interactively to plan.",
-    "expectedResult": "Loads the real clinical hemi-jaw CBCT into multiplanar view so clinicians can click an alveolar crest site and optional canal hazard point to measure ridge bone thickness, safety margin, and export STL/JSON.",
+    "id": "dentvoxel-edentulous-46",
+    "label": "Edentulous mandibular molar site (FDI 46) · DentVoxel Case 29",
+    "description": "DentVoxel v4 case 29 (CC BY 4.0, Figshare 31239889.v4), 0.3 mm native right posterior mandible crop showing a genuine missing FDI 46 edentulous ridge between teeth 45 and 47 above the right mandibular canal, with editable alveolar crest and superior canal wall landmarks.",
+    "expectedResult": "Evaluates a 4.1 x 10.0 mm virtual implant at FDI 46 with ~13.2 mm ridge width, >2 mm buccal and lingual residual walls, ~4.7 mm canal clearance (adequate), and exports the RAS STL plan.",
+    "source": "https://doi.org/10.6084/m9.figshare.31239889.v4",
     "license": "CC-BY-4.0",
     "files": [
       {
         "role": "image",
-        "name": "sts3d-clinical-cbct-0p5mm.nii.gz",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/14d38c9623eaa3b0b89c3ef71885c346cc80af92/dental/clinical-examples/sts3d-clinical-cbct-0p5mm.nii.gz",
-        "sha256": "1ae671f74e5ab8c65b370994328f46bb757f05bb2d829c3ef352ebf10e889c54",
-        "bytes": 3570108
+        "name": "dentvoxel-case29-edentulous-46.nii.gz",
+        "bytes": 4325450,
+        "sha256": "d2a9d4590a8c84c92a4095f5c6a954fc93c6c6de93c6fa67b780ef7e2b43986a",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/implant-planner/dentvoxel-edentulous-46/dentvoxel-case29-edentulous-46.nii.gz"
       }
     ],
     "automation": {
-      "unavailable": "Interactive clinical hemi-jaw CBCT ROI — requires interactive alveolar crest site placement (or explicit crestMmJson)."
+      "parameters": {
+        "toothFdi": "46",
+        "diameterMm": 4.1,
+        "lengthMm": 10,
+        "taperRatio": 0.9,
+        "buccolingualTiltDeg": 0,
+        "mesiodistalTiltDeg": 0,
+        "subcrestalDepthMm": 0.5,
+        "boneThreshold": 350,
+        "hazardRadiusMm": 0,
+        "crestMmJson": "[18.4,25.2,-17.4]",
+        "hazardMmJson": "[21.6,25.2,-32.4]"
+      }
     }
   }
 ]

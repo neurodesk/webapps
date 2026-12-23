@@ -596,10 +596,15 @@ async function serveExampleFixtures(page, list = examples) {
     const response = await route.fetch();
     let body = await response.text();
     for (const file of files) {
-      const pinned = `sha256:"${file.sha256}",bytes:${file.bytes}`;
-      if (!body.includes(pinned)) continue;
-      body = body.replace(pinned, `sha256:"${sha256(file.buffer)}",bytes:${file.buffer.length}`);
-      patched++;
+      const shaPat = `sha256:"${file.sha256}",bytes:${file.bytes}`;
+      const bytesPat = `bytes:${file.bytes},sha256:"${file.sha256}"`;
+      if (body.includes(shaPat)) {
+        body = body.replace(shaPat, `sha256:"${sha256(file.buffer)}",bytes:${file.buffer.length}`);
+        patched++;
+      } else if (body.includes(bytesPat)) {
+        body = body.replace(bytesPat, `bytes:${file.buffer.length},sha256:"${sha256(file.buffer)}"`);
+        patched++;
+      }
     }
     await route.fulfill({ response, body });
   });
@@ -638,7 +643,7 @@ test.describe("examples", () => {
       await expect(page.locator("#rotation")).toHaveValue("0");
       await expect(page.locator("#flip")).toHaveValue("x");
       await expect(page.locator("#mirroredValue")).toHaveText("Yes");
-      await expect(page.locator("#pixelSize")).toHaveValue("4");
+      await expect(page.locator("#pixelSize")).toHaveValue(String(example.automation.parameters.pixelSizeUm[0]));
       await expect(page.locator("#pixelSource")).toHaveText("From the example.");
       await expect(page.locator("#pixelConfirm")).toHaveCount(0);
       // A raw slide without a tissue mask: cleanslide is on and the example's RANSAC size is 3.
@@ -666,7 +671,7 @@ test.describe("examples", () => {
         `  --mri-mask ${name("brain-mask")} \\`,
         `  -o out/${name("section").replace(/\.tif$/, "")} \\`,
         "  --orientation coronal \\",
-        "  --histo-pixel-size 4 \\",
+        `  --histo-pixel-size ${example.automation.parameters.pixelSizeUm[0]} \\`,
         "  --rotation 0 \\",
         "  --flip x \\",
         "  --cleanslide \\",
@@ -711,7 +716,7 @@ test.describe("examples", () => {
       await expect(page.locator("#ransacSampleSize")).toHaveValue("3");
       await expect(page.locator("#rotation")).toHaveValue("0");
       await expect(page.locator("#flip")).toHaveValue("x");
-      await expect(page.locator("#pixelSize")).toHaveValue("4");
+      await expect(page.locator("#pixelSize")).toHaveValue(String(example.automation.parameters.pixelSizeUm[0]));
       await expect(page.locator("#cleanslide")).toBeChecked();
       await expect(page.locator("#cleanView")).toHaveValue("raw");
       await expect(page.locator("#browserRunButton")).toBeEnabled();

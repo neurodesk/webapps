@@ -133,21 +133,28 @@ try {
     expect(csv).toContain(",124437,");
   });
   await check("table-cleaner", "cohort-explorer", async (page) => {
-    await selectCase(page, "orthodont-growth");
+    const cohortExample = await firstExample("cohort-explorer");
+    const file = await loadInput(cohortExample.files[0]);
+    await page.locator("#datasetInput").setInputFiles(file);
+    await expect(page.locator("#runButton")).toBeEnabled();
     await openTable(page, "table", "cohort-explorer");
-    await expect(page.locator("#tablesFiles")).toContainText("orthodont_table-cleaner.csv");
+    await expect(page.locator("#tablesFiles")).toContainText("msc_longitudinal_t1w_morphometry_table-cleaner.csv");
     const csv = await readCsv(page, "metrics");
-    expect(csv).toContain("8,distance_mm,27,22.185");
-    expect(csv).toContain("14,distance_mm,27,26.092");
+    expect(csv).toContain("session-1-run-1,icvs_gm,10,0.41427");
+    expect(csv).toContain("session-2-run-2,icvs_gm,10,0.41382");
   });
   for (const target of ["table-profile", "histogram"]) {
     await check("cohort-explorer", target, async (page) => {
-      await selectCase(page, "orthodont-growth");
+      await selectCase(page, "msc-longitudinal-mriqc");
       await openTable(page, "metrics", target);
       await expect(page.locator("#fileInfo")).toHaveText("cohort-explorer_metrics.csv");
       const csv = await readCsv(page, "table");
-      if (target === "table-profile") expect(csv).toContain("visit,Numeric,0,4,11,");
-      else expect(csv.trimEnd().split("\n").slice(1).reduce((n, line) => n + Number(line.split(",")[2]), 0)).toBe(4);
+      if (target === "table-profile") {
+        expect(csv).toContain("visit,Text,0,4,");
+        expect(csv).toContain("n,Numeric,0,1,10,");
+      } else {
+        expect(csv.trimEnd().split("\n").slice(1).reduce((n, line) => n + Number(line.split(",")[2]), 0)).toBe(4);
+      }
     });
   }
   await check("cellpose", "cell-tracker", async (page) => {

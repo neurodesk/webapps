@@ -1,27 +1,25 @@
 [
   {
     "id": "vishnani-laterals",
-    "label": "Lateral cephalograms before and after treatment · online",
-    "description": "Vishnani et al., Cureus (2024), figures 3 and 12, CC BY 4.0. These are two visits from one case. Review the estimated landmarks on both images. The published figures lack a verified physical scale.",
-    "expectedResult": "Align the cranial base and export the overlay. Distances are in pixels.",
-    "source": "https://doi.org/10.7759/cureus.57665",
+    "label": "Lateral cephalograms before and after treatment",
+    "description": "Vishnani et al., Cureus (2024), figures 3 and 12, CC BY 4.0 (doi:10.7759/cureus.57665). Pre- and post-treatment lateral cephalograms from one orthodontic patient, mirrored offline with 19 editable cranial-base, skeletal, and dental landmarks. The published paper does not document the physical cephalostat ruler interval, so linear Pancherz displacements remain honestly in pixels.",
+    "expectedResult": "Aligns T2 onto T1 via cranial-base Kabsch fit, displays composite overlay, and computes angular deltas and Pancherz sagittal displacements.",
     "license": "CC-BY-4.0",
+    "source": "https://doi.org/10.7759/cureus.57665",
     "files": [
       {
         "role": "baseline",
         "name": "lateral-t1.jpg",
-        "url": "https://cdn.ncbi.nlm.nih.gov/pmc/blobs/7988/11070212/925c8ce0d7a2/cureus-0016-00000057665-i03.jpg",
-        "sha256": "afd0e8620c084091a18852214fd355cdd6d04ec6c5ce63b9327d14aa289f9853",
         "bytes": 149556,
-        "publisher": "ceph-superimpose"
+        "sha256": "afd0e8620c084091a18852214fd355cdd6d04ec6c5ce63b9327d14aa289f9853",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/ceph-superimpose/vishnani-laterals/lateral-t1.jpg"
       },
       {
         "role": "followup",
         "name": "lateral-t2.jpg",
-        "url": "https://cdn.ncbi.nlm.nih.gov/pmc/blobs/7988/11070212/3f330e8e9c63/cureus-0016-00000057665-i12.jpg",
-        "sha256": "d4d349c41b780ff050a24727bcb1fed7ac8cd7476171d9c8b1f5ec843681fcd6",
         "bytes": 157291,
-        "publisher": "ceph-superimpose"
+        "sha256": "d4d349c41b780ff050a24727bcb1fed7ac8cd7476171d9c8b1f5ec843681fcd6",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/ceph-superimpose/vishnani-laterals/lateral-t2.jpg"
       }
     ],
     "automation": {

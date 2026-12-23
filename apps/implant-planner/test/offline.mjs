@@ -11,13 +11,7 @@ export async function verifyOffline(page, { download }) {
   await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, {
     timeout: 60000,
   });
-  // Exercise placement on the axial panel. The point tests the UI only.
-  await expect(page.locator("#fileInfo")).toContainText("Place crest entry point");
-  const canvas = page.locator("#canvas");
-  const box = await canvas.boundingBox();
-  assert.ok(box);
-  await page.locator("#clickMode").selectOption("crest");
-  await canvas.click({ position: { x: box.width * 0.28, y: box.height * 0.42 } });
+  await expect(page.locator("#fileInfo")).toContainText("Preset #46 landmarks loaded");
   await expect(page.locator("#runButton")).toBeEnabled();
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toHaveText(/^Plan ready · FDI #46 /, {

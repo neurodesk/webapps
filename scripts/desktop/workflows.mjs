@@ -120,7 +120,7 @@ export async function verifyWorkflow(id, page, { root, resources, desktop, compu
     const examples = JSON.parse(await readFile(join(root, 'apps', id, 'examples.json')));
     const selector = page.getByRole('combobox', { name: 'Input', exact: true });
     await expect(selector).toBeEnabled({ timeout: 120000 });
-    await selector.selectOption(examples[0].id);
+    await selector.selectOption(id === 'me-ica' ? 'motor-3echo' : examples[0].id);
     await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', { timeout: 120000 });
   }
   if (id === 'bison') {
@@ -165,12 +165,13 @@ export async function verifyWorkflow(id, page, { root, resources, desktop, compu
     return { filename: archive.filename, bytes: archive.bytes.length, components, accepted, rejected, outputs };
   }
   if (id === 'dcm2niix') {
-    await expect(page.locator('#seriesRows tr')).toHaveCount(1, { timeout: 120000 });
+    await expect(page.locator('#seriesRows tr')).toHaveCount(4, { timeout: 120000 });
     await page.locator('#subject').fill('01');
     await page.locator('#session').fill('01');
     await page.locator('#privacy').selectOption('omit');
-    await page.locator('#seriesRows select').selectOption('T1w');
-    await page.locator('#seriesRows input[type=checkbox]').check();
+    const t1Row = page.locator('#seriesRows tr', { hasText: 'anat-T1w' });
+    await t1Row.locator('select').selectOption('T1w');
+    await t1Row.locator('input[type=checkbox]').check();
     const archive = await download('#runButton');
     const { unzipSync } = createRequire(join(root, 'apps/dcm2niix/package.json'))('fflate');
     const entries = unzipSync(archive.bytes);
@@ -537,12 +538,12 @@ export async function verifyWorkflow(id, page, { root, resources, desktop, compu
     return { filename: result.filename, damaged: 31 };
   }
   if (id === 'dicomview') {
-    await expect(page.locator('#statusText')).toHaveText('Series 2: t1_mpr_tra_gk_v4 · 1 image', { timeout: 120000 });
-    const image = nifti(await download('#seriesList button:has-text("Download")'));
+    await expect(page.locator('#statusText')).toHaveText('Series 5: anat-T1w · 1 image', { timeout: 120000 });
+    const image = nifti(await download('#seriesList .nd-volume-toggle:has-text("5 · anat-T1w") button:has-text("Download")'));
     // dicompare runs on the bundled Pyodide and wheels, with no network.
     await page.locator('#protocolSection').evaluate(section => { section.open = true; });
     await page.locator('#protocolButton').click();
-    await expect(page.locator('#statusText')).toHaveText('1 acquisition summarised', { timeout: 600000 });
+    await expect(page.locator('#statusText')).toHaveText('5 acquisitions summarised', { timeout: 600000 });
     await expect(page.locator('#protocolSummary')).toContainText('RepetitionTime');
     return { image, handoff: await verifyLesionHandoff(page, image.filename) };
   }

@@ -1,16 +1,24 @@
 [
   {
-    "id": "real-tp53-compara-ensembl",
-    "label": "Real TP53 gene family tree (Ensembl Compara, 663 tips)",
-    "description": "EMBL-EBI Ensembl Compara gene tree retrieved using human TP53 (ENSG00000141510), containing 663 tips total (chordates rooted on a Drosophila p53 outgroup) with evolutionary branch lengths (Ensembl Open Access data terms).",
-    "expectedResult": "Renders the 663-tip phylogram with midpoint or outgroup rerooting, human TP53 nested within vertebrate clades, and Newick/PNG/JSON exports.",
+    "id": "vertebrate-tp53-compara",
+    "label": "Vertebrate TP53 phylogeny · 33 species with clades & bootstraps",
+    "description": "Pruned 33-species vertebrate TP53 ortholog phylogeny from EMBL-EBI Ensembl Compara (ENSG00000141510) retaining evolutionary branch lengths, TreeBeST internal bootstrap support values, and a companion 2-column taxonomic clade TSV for clade coloring (Ensembl Open Access).",
+    "expectedResult": "Renders a legible 33-tip phylogram in Rectangular and Radial views with 23 internal bootstrap labels and 100% (33/33) clade metadata coloring across 8 taxonomic groups.",
+    "license": "CC0-1.0",
     "files": [
       {
         "role": "dataset",
-        "name": "tp53-compara-ensembl.nwk",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/tp53-compara-ensembl.nwk",
-        "sha256": "60aff01a5253cd6b01a8a8b79b864f913f188efbe5ce5fd91a4b8c0567be66c3",
-        "bytes": 30887
+        "name": "tp53-vertebrates-33.nwk",
+        "bytes": 1251,
+        "sha256": "b81b287102fce1d9b13f3a6fd7640457a00fccffb737b01eaceda1113b8c6778",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/tree-view/vertebrate-tp53-compara/tp53-vertebrates-33.nwk"
+      },
+      {
+        "role": "metadata",
+        "name": "tp53-vertebrates-clades.tsv",
+        "bytes": 981,
+        "sha256": "379db1cf92a88241f81131fd3c0c71f8a9bd1ae6d539699507e68ecba274c57c",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/tree-view/vertebrate-tp53-compara/tp53-vertebrates-clades.tsv"
       }
     ]
   }

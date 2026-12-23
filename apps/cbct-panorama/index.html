@@ -145,13 +145,13 @@
 
     <template id="aboutContent">
       <p>CBCT Panorama reconstructs curved panoramic multiplanar reformations (ray-sum, mean, and maximum intensity projection slabs) and perpendicular buccal-lingual cross-sections from 3D dental CBCT NIfTI-1 volumes or DICOM series locally inside a browser Web Worker.</p>
-      <p><strong>Geometry &amp; affine provenance.</strong> All arch control points, arc-length resampling, slab thickness integration, and oblique cross-sectional planes are computed in patient-space millimetres using the NIfTI-1 sform, qform, or pixdim affine matrix. Anisotropic voxel spacing is preserved by trilinear world-space sampling. Curved panoramic reformats introduce geometric distortion away from the focal trough, and CBCT grey values are relative rather than calibrated Hounsfield Units. The example is a de-identified clinical hemi-jaw CBCT ROI from STS-3D-Tooth (0.5 mm isotropic) for interactive arch placement.</p>
+      <p><strong>Geometry &amp; affine provenance.</strong> All arch control points, arc-length resampling, slab thickness integration, and oblique cross-sectional planes are computed in patient-space millimetres using the NIfTI-1 sform, qform, or pixdim affine matrix. Anisotropic voxel spacing is preserved by trilinear world-space sampling. Curved panoramic reformats introduce geometric distortion away from the focal trough, and CBCT grey values are relative rather than calibrated Hounsfield Units. The example is a bilateral full-arch dental CBCT crop from DentVoxel v4 (<a href="https://doi.org/10.6084/m9.figshare.31239889.v4" target="_blank" rel="noopener noreferrer">Figshare 31239889.v4</a>, CC BY 4.0, 0.6 mm isotropic RAS) with an editable 8-point mandibular arch spline.</p>
       <p><strong>Exports.</strong> Reconstructed outputs are captured from a frozen run snapshot and cleared automatically whenever arch control points or reconstruction parameters change: panoramic PNG, cross-section montage PNG, 3D curved panoramic NIfTI-1 (.nii.gz), and arch geometry CSV and JSON reports.</p>
       <p>Research and educational tool only; not a medical device or clinical diagnosis.</p>
     </template>
 
     <template id="privacyContent">
-      <p>3D CBCT NIfTI volumes and DICOM series are converted, decoded, and resliced locally inside your browser using Web Workers and are never uploaded to any server. Only the optional de-identified STS-3D-Tooth clinical hemi-jaw ROI is downloaded from the Neurodesk dataset on Hugging Face when selected.</p>
+      <p>3D CBCT NIfTI volumes and DICOM series are converted, decoded, and resliced locally inside your browser using Web Workers and are never uploaded to any server. Only the optional de-identified DentVoxel v4 bilateral dental CBCT crop is downloaded from the Neurodesk dataset on Hugging Face (or loaded offline in desktop builds) when selected.</p>
     </template>
 
     <script type="module" src="/src/main.js"></script>

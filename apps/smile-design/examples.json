@@ -1,24 +1,23 @@
 [
   {
-    "id": "adult-teeth",
-    "label": "Adult teeth · photograph (ratios only)",
-    "description": "Genusfotografen (Tomas Gunnarsson) / Wikimedia, Adult human teeth (2016), CC BY-SA 4.0. Unmodified 500 px Wikimedia preview with editable guides estimated from the image.",
-    "expectedResult": "Review relative tooth widths and incisor proportions. Without a physical scale or the whole face, millimeters, pupil-based cant and facial midline offsets are unavailable.",
-    "source": "https://commons.wikimedia.org/wiki/File:Adult_human_teeth.jpg",
-    "license": "CC-BY-SA-4.0",
+    "id": "frontal-smile-portrait",
+    "label": "Full-face frontal smiling portrait (Public Domain)",
+    "description": "High-resolution (1280×1600) frontal studio portrait cropped to full face from NASA official portrait (U.S. Government Public Domain, 17 U.S.C. § 105, via Wikimedia Commons), showing both pupils, facial midline, commissures, lower lip contour, and maxillary anterior teeth 13–23 with all 20 editable guides.",
+    "expectedResult": "Computes interpupillary-referenced commissure cant, facial-to-dental midline shift (% central width), central incisor W/H ratio (~75%), Ward RED proportions, buccal corridor ratio, and Sarver (2001) consonant smile arc.",
+    "license": "Public-Domain",
+    "source": "https://commons.wikimedia.org/wiki/File:Jonny_Kim_official_portrait.jpg",
     "files": [
       {
         "role": "photo",
-        "name": "adult-teeth.jpg",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/706d18511cfcee5bc219b8da98e498f17a1e1057/education/wikimedia-adult-teeth/adult-teeth.jpg",
-        "sha256": "529158e8c37e5da58fb413fecb023a659487b38dd57779b116ccb040851aa9ce",
-        "bytes": 32238,
-        "license": "CC-BY-SA-4.0"
+        "name": "frontal-smile-portrait.jpg",
+        "bytes": 441026,
+        "sha256": "7282fc439e6b3ef76ea88992774dadd9baa098e3da7d5e1e60d4c3a6818a840c",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/smile-design/frontal-smile-portrait/frontal-smile-portrait.jpg"
       }
     ],
     "automation": {
       "parameters": {
-        "landmarksJson": "{\"commissureRight\": {\"x\": 120, \"y\": 133}, \"commissureLeft\": {\"x\": 343, \"y\": 132}, \"dentalMidline\": {\"x\": 225, \"y\": 142}, \"tooth13Distal\": {\"x\": 155, \"y\": 139}, \"tooth12Distal\": {\"x\": 171, \"y\": 141}, \"tooth11Distal\": {\"x\": 192, \"y\": 142}, \"tooth11Zenith\": {\"x\": 209, \"y\": 109}, \"tooth11Incisal\": {\"x\": 209, \"y\": 142}, \"tooth21Zenith\": {\"x\": 241, \"y\": 109}, \"tooth21Incisal\": {\"x\": 241, \"y\": 143}, \"tooth21Distal\": {\"x\": 257, \"y\": 144}, \"tooth22Distal\": {\"x\": 280, \"y\": 146}, \"tooth23Distal\": {\"x\": 303, \"y\": 147}}"
+        "landmarksJson": "{\"pupilRight\":{\"x\":454,\"y\":787},\"pupilLeft\":{\"x\":866,\"y\":777},\"facialMidTop\":{\"x\":658,\"y\":690},\"facialMidBot\":{\"x\":650,\"y\":1560},\"commissureRight\":{\"x\":477,\"y\":1247},\"commissureLeft\":{\"x\":826,\"y\":1254},\"dentalMidline\":{\"x\":645,\"y\":1295},\"tooth13Distal\":{\"x\":536,\"y\":1283},\"tooth12Distal\":{\"x\":561,\"y\":1290},\"tooth11Distal\":{\"x\":594,\"y\":1295},\"tooth11Zenith\":{\"x\":617,\"y\":1247},\"tooth11Incisal\":{\"x\":619,\"y\":1318},\"tooth21Zenith\":{\"x\":672,\"y\":1247},\"tooth21Incisal\":{\"x\":672,\"y\":1317},\"tooth21Distal\":{\"x\":699,\"y\":1293},\"tooth22Distal\":{\"x\":734,\"y\":1290},\"tooth23Distal\":{\"x\":766,\"y\":1285},\"tooth13Incisal\":{\"x\":548,\"y\":1299},\"tooth23Incisal\":{\"x\":749,\"y\":1303},\"lowerLipMid\":{\"x\":648,\"y\":1343}}"
       }
     }
   }

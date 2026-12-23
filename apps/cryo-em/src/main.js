@@ -1212,8 +1212,48 @@ const exampleControl = createExampleSelector({
   examples,
   fileActions: false,
   scope: $('controls'),
-  onLoad: async (_example, { fetchFiles, assertCurrent, setMessage }) => {
-    const [checksums] = await fetchFiles();
+  onLoad: async (example, { fetchFiles, assertCurrent, setMessage, signal }) => {
+    const files = await fetchFiles();
+    signal?.throwIfAborted();
+    assertCurrent();
+    if (example.files.some(entry => entry.role === 'map' || entry.role === 'micrograph' || entry.role === 'fsc' || entry.role === 'classes')) {
+      const current = currentView(() => !signal?.aborted);
+      const byName = new Map(files.map(file => [file.name, file]));
+      const pick = role => {
+        const spec = example.files.find(entry => entry.role === role);
+        return spec ? byName.get(spec.name) : null;
+      };
+      const fscFile = pick('fsc');
+      const classesFile = pick('classes');
+      const mapFile = pick('map') || pick('micrograph');
+      // Parse all preview assets before mutating any viewer panel so partial errors or
+      // cancellations never leave stale FSC/classes behind.
+      const parsedFsc = fscFile ? postprocessFsc(await fscFile.text()) : null;
+      signal?.throwIfAborted();
+      assertCurrent();
+      const parsedClasses = classesFile ? readMrc(await classesFile.arrayBuffer()) : null;
+      signal?.throwIfAborted();
+      assertCurrent();
+      const parsedMap = mapFile ? readMrc(await mapFile.arrayBuffer()) : null;
+      signal?.throwIfAborted();
+      assertCurrent();
+      if (!current()) return;
+      if (parsedMap) {
+        await showMrc(parsedMap, mapFile.name, current);
+        signal?.throwIfAborted();
+        assertCurrent();
+        if (!current()) return;
+      }
+      if (parsedFsc) showFsc(parsedFsc, fscFile.name);
+      if (parsedClasses) showStack(parsedClasses, classesFile.name);
+      if (parsedMap) setView('image');
+      signal?.throwIfAborted();
+      assertCurrent();
+      setMessage('', { inline: false });
+      updateState({ exampleActivity: null });
+      return;
+    }
+    const [checksums] = files;
     const parsedChecksums = parseChecksums(await checksums.text());
     const movies = exampleMovies(parsedChecksums);
     const preview = tutorialPreviewData(parsedChecksums);

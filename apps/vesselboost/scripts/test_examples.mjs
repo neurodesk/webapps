@@ -14,18 +14,29 @@ async function loadAdapter() {
   const selector = {};
   const scope = {};
   const input = { closest: () => ({ prepend(element) { assert.equal(element, selector); } }), classList: { remove() {} } };
-  const document = { baseURI: 'https://example.org/vesselboost/', getElementById: () => input, querySelector: selector => { assert.equal(selector, '.app-container'); return scope; } };
+  const modelSelect = {
+    value: 'manual',
+    options: [{ value: 'manual' }, { value: 't2s' }],
+    events: [],
+    dispatchEvent(event) { this.events.push(event.type); },
+  };
+  const document = {
+    baseURI: 'https://example.org/vesselboost/',
+    getElementById: (id) => (id === 'modelSelect' ? modelSelect : input),
+    querySelector: selector => { assert.equal(selector, '.app-container'); return scope; },
+  };
   await setup(value => { options = value; assert.equal(value.scope, scope); return selector; },
     async () => ({ ok: true, json: async () => examples }), document).call(app);
-  return { app, options, loaded };
+  return { app, options, loaded, modelSelect };
 }
 
 test('selecting the example imports its complete scientific inputs without running processing', async () => {
-  const { options, loaded } = await loadAdapter();
+  const { options, loaded, modelSelect } = await loadAdapter();
   const files = examples[0].files.map(file => new File(['example'], file.name));
   await options.onLoad(examples[0], { fetchFiles: async () => files, assertCurrent() {} });
   assert.equal(loaded.length, 1);
   assert.deepEqual(loaded.map(file => file.name), examples[0].files.map(file => file.name));
+  assert.equal(modelSelect.value, examples[0].automation?.parameters?.model ?? 'manual');
 });
 
 test('cancelled download never replaces the current inputs', async () => {

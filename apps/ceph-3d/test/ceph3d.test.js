@@ -167,3 +167,16 @@ test("intersectPlaneWithSlice computes exact FH and MSP intersections on orthogo
   ];
   assert.equal(intersectPlaneWithSlice(frame.fhOrigin, frame.eSuperior, farCorners, 121, 121), null);
 });
+
+test("example-estimated provenance uses dataset-neutral guide warning without mandible-free claim", async () => {
+  const phantom = await generateCeph3dPhantom();
+  const estimated = computeCeph3dAnalysis({
+    volumeMeta: { dims: phantom.dims, spacing: phantom.spacing },
+    landmarks: phantom.landmarks,
+    isVerifiedPhantom: false,
+    landmarkSource: "example-estimated",
+  });
+  assert.equal(estimated.provenanceStatus.landmarkSource, "example-estimated");
+  assert.ok(estimated.warnings.some((w) => /pre-placed estimates/i.test(w)));
+  assert.ok(!estimated.warnings.some((w) => /ex vivo|without a mandible/i.test(w)));
+});

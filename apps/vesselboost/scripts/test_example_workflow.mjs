@@ -25,7 +25,7 @@ try {
     const toggle = page.locator(`#${id} [data-disclosure-toggle]`);
     if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
   };
-  await page.locator('select[data-neurodesk-example]').selectOption('lausanne-tof');
+  await page.locator('select[data-neurodesk-example]').selectOption('lausanne-tof-cow');
   console.log('Example selected');
   await expect(page.locator('#skipDownsampleBtn')).toBeEnabled({ timeout: 180000 });
   await expect(page.locator('#modelSelect')).toHaveValue('manual');
