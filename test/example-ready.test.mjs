@@ -243,8 +243,9 @@ test('waitForExampleReady blames each failure only on its own network errors', a
     { state: 'error', message: 'Could not download scan.nii.gz (HTTP 404). Load the example again to retry.' },
   ]));
   const { evaluate } = page;
-  // The first attempt loses its connection. Each failure also aborts the example's other downloads.
-  const failures = [['net::ERR_NAME_NOT_RESOLVED', 'net::ERR_ABORTED'], ['net::ERR_ABORTED']];
+  // The first attempt loses its connection and aborts the example's other downloads. An
+  // unrelated request fails during the second attempt.
+  const failures = [['net::ERR_NAME_NOT_RESOLVED', 'net::ERR_ABORTED'], ['net::ERR_CONNECTION_RESET']];
   page.evaluate = () => {
     for (const errorText of failures.shift()) {
       page.emit('requestfailed', { url: () => 'https://huggingface.co/a/scan.nii.gz', failure: () => ({ errorText }) });

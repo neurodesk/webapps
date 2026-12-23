@@ -1,8 +1,11 @@
-const TRANSIENT_EXAMPLE_ERROR_RE = /^(?:Failed to fetch|Load failed|NetworkError\b|network error\b|The download of .+ stalled \(|Could not download .+ \(HTTP (?:429|502|503|504)\))/i;
+// Browsers give page code only these words for a failed connection, never the cause.
+const NETWORK_ERROR_RE = /^(?:Failed to fetch|Load failed|NetworkError\b|network error\b)/i;
+const TRANSIENT_DOWNLOAD_ERROR_RE = /^(?:The download of .+ stalled \(|Could not download .+ \(HTTP (?:429|502|503|504)\))/i;
 
 /** @param {string} message */
 export function isTransientExampleError(message) {
-  return TRANSIENT_EXAMPLE_ERROR_RE.test(String(message ?? '').trim());
+  const text = String(message ?? '').trim();
+  return NETWORK_ERROR_RE.test(text) || TRANSIENT_DOWNLOAD_ERROR_RE.test(text);
 }
 
 /**
@@ -145,7 +148,7 @@ async function loadWithRetries(browser, exampleId, options, networkErrors) {
     }
 
     if (settled.state === 'ready') return;
-    if (networkErrors.size) settled.message += ` (${[...networkErrors].join(', ')})`;
+    if (networkErrors.size && NETWORK_ERROR_RE.test(settled.message)) settled.message += ` (${[...networkErrors].join(', ')})`;
     if (settled.state === 'cancelled') {
       throw new Error(`Example ${exampleId} loading was cancelled: ${settled.message || settled.state}`);
     }
