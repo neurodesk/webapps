@@ -1,107 +1,80 @@
 [
   {
-    "id": "x001-bars",
-    "label": "Sweeping bars, left hemisphere (SamSrf X001)",
-    "description": "Six original whole-surface X001 sweeping-bar runs (TR 1 s), with a V1–V3 analysis ROI, bar apertures, a V1 seed and Benson template. Whole-surface data preserves global-signal correction for connective fields. SamSrf example data, OSF h92mr, CC BY 4.0.",
-    "expectedResult": "Polar angle, eccentricity, pRF size and R² maps across V1 to V3 for the chosen analysis, as the GIfTI files SamSrf exports.",
+    "id": "bars-fsaverage5",
+    "label": "Sweeping bars, left hemisphere fsaverage5 (SamSrf X001, 2 runs)",
+    "description": "Two whole-surface SamSrf X001 sweeping-bar runs (TR 1 s, 250 volumes each) spherically resampled onto canonical FreeSurfer fsaverage5 (10,242 vertices) with V1-V3 ROI (303 vertices), V1 seed (125 vertices), Benson template, bar apertures, and fsaverage5 surfaces. Preserves split-half noise ceiling and whole-surface global-signal correction for connective fields (~50x smaller than native resolution). SamSrf X001 (OSF h92mr, CC-BY-4.0).",
+    "expectedResult": "Fast polar angle, eccentricity, pRF size, R², and split-half noise ceiling maps across V1-V3 for forward pRF, reverse-correlation pRF, and connective field analyses.",
+    "license": "CC-BY-4.0",
     "files": [
       {
         "role": "run",
         "name": "lh_uBars1.gii",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/702c48a3204d546abc28f0da625fd9672c8e3b1f/samsrf/example-full/lh_uBars1.gii",
-        "sha256": "5def0707a842514ea060d925d768b0f234bbd32cef429fd1cd5141118f94c3b3",
-        "bytes": 128881573
+        "bytes": 10469635,
+        "sha256": "40fad8a728dd11f7b18e9df62c7298cc2667379a1d14f7fddcb9795b465d8b48",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/samsrf/bars-fsaverage5/lh_uBars1.gii"
       },
       {
         "role": "run",
         "name": "lh_uBars2.gii",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/702c48a3204d546abc28f0da625fd9672c8e3b1f/samsrf/example-full/lh_uBars2.gii",
-        "sha256": "bc27861c00e067dbb1023dc8cb6dd30dd8eecbb9db18bdd49985f09a47330109",
-        "bytes": 128898481
-      },
-      {
-        "role": "run",
-        "name": "lh_uBars3.gii",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/702c48a3204d546abc28f0da625fd9672c8e3b1f/samsrf/example-full/lh_uBars3.gii",
-        "sha256": "233f0a6e2e122cfab4f7e031af153e1c19c30fb889545f6b2033e239fa5551ba",
-        "bytes": 128904153
-      },
-      {
-        "role": "run",
-        "name": "lh_uBars4.gii",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/702c48a3204d546abc28f0da625fd9672c8e3b1f/samsrf/example-full/lh_uBars4.gii",
-        "sha256": "2fd966b625e7a49140be014525fb9a56cbcf2fb9be25cde12289000a556181da",
-        "bytes": 128886221
-      },
-      {
-        "role": "run",
-        "name": "lh_uBars5.gii",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/702c48a3204d546abc28f0da625fd9672c8e3b1f/samsrf/example-full/lh_uBars5.gii",
-        "sha256": "49bf7b137ea6e2501bb81923cad656145f9fb62e3b3a9d9bc3470bfbb64c5567",
-        "bytes": 128900065
-      },
-      {
-        "role": "run",
-        "name": "lh_uBars6.gii",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/702c48a3204d546abc28f0da625fd9672c8e3b1f/samsrf/example-full/lh_uBars6.gii",
-        "sha256": "21ae574635b8974ced357fe48b0f4d2fd3cea3ec9ee7ffb9cb20e4b0c3e00134",
-        "bytes": 128895789
+        "bytes": 10471171,
+        "sha256": "811de06fca5ffe9856b554e5d042a828c23e13a06c79af5a6a9583aa69f3eb05",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/samsrf/bars-fsaverage5/lh_uBars2.gii"
       },
       {
         "role": "apertures",
         "name": "aps_Bars.mat",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ffa0486c3e716e257551c1ae9471ea996b19be59/samsrf/example/aps_Bars.mat",
+        "bytes": 1091391,
         "sha256": "901749ddd3643c60a02ed620ecb8237955af94a54c86679d425f5a8d3ea2d638",
-        "bytes": 1091391
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/samsrf/bars-fsaverage5/aps_Bars.mat"
       },
       {
         "role": "roi",
         "name": "lh.V123.label",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ffa0486c3e716e257551c1ae9471ea996b19be59/samsrf/example/lh.V123.label",
-        "sha256": "4a248c6862d5858eb4a4379918222afe9055164e802c749df2f0ce528a5c348f",
-        "bytes": 261998
+        "bytes": 12058,
+        "sha256": "b2f6a7ef220c004579481c25bc7851e9e4eac59486bab2527b0cb1954cc5652c",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/samsrf/bars-fsaverage5/lh.V123.label"
       },
       {
         "role": "seed",
         "name": "lh.V1_seed.label",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ffa0486c3e716e257551c1ae9471ea996b19be59/samsrf/example/lh.V1_seed.label",
-        "sha256": "a72a0f3b863f7b374764d17bcd7a4bc461821019d514bfa29c74f6b49645944a",
-        "bytes": 114693
+        "bytes": 4954,
+        "sha256": "fac07f25f8ef1015ec23c1f929abd9010309758a9c1576c315c84fe776e1412f",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/samsrf/bars-fsaverage5/lh.V1_seed.label"
       },
       {
         "role": "template",
         "name": "lh_benson.gii",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ffa0486c3e716e257551c1ae9471ea996b19be59/samsrf/example/lh_benson.gii",
-        "sha256": "719b670e3c5d3d24861f3d3f88c5889afc6197f3e4e5bb3a92620c9b6a181853",
-        "bytes": 154916
+        "bytes": 11868,
+        "sha256": "fdb368c22ad46c761d4390f301c94ee7835261f3bf0ebea548586fc13cd4c2ae",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/samsrf/bars-fsaverage5/lh_benson.gii"
       },
       {
         "role": "white",
         "name": "lh.white",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ffa0486c3e716e257551c1ae9471ea996b19be59/samsrf/example/lh.white",
-        "sha256": "366658ba58865c930f0f8d856cb81bbdff0081aaff008831d96a2fd7fd0dfb7d",
-        "bytes": 4834713
+        "bytes": 368897,
+        "sha256": "08ecf303c249ade919fb5e1de8a2f2f1f2ab3d4e568d62dbe26ba65ddb0e696f",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/samsrf/bars-fsaverage5/lh.white"
       },
       {
         "role": "inflated",
         "name": "lh.inflated",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ffa0486c3e716e257551c1ae9471ea996b19be59/samsrf/example/lh.inflated",
-        "sha256": "b32b70c4274429e0e99f7b9a1452d758464df5e51015728e0e8c145ec32bcedb",
-        "bytes": 4835530
+        "bytes": 368897,
+        "sha256": "ece1f61d3f8b0dd2b2e74f600657add6f68f2ab04b40a19eaae41746d23691a0",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/samsrf/bars-fsaverage5/lh.inflated"
       },
       {
         "role": "curv",
         "name": "lh.curv",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ffa0486c3e716e257551c1ae9471ea996b19be59/samsrf/example/lh.curv",
-        "sha256": "48e8392d5de3a0c61e0b88dde6d4480b9c1608bc1a70be10090cc7a410e22b1e",
-        "bytes": 537055
+        "bytes": 40983,
+        "sha256": "5defb44a41ed373aef2006cac8c234dcb8bb557a1d46cb8680896cf82cc8b4f5",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/samsrf/bars-fsaverage5/lh.curv"
       },
       {
         "role": "area",
         "name": "lh.area",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ffa0486c3e716e257551c1ae9471ea996b19be59/samsrf/example/lh.area",
-        "sha256": "d00d0bbb96d03e7b6e0811c9ae7f9c828cef9cb4ecc95171ef91a4b4e572b2cf",
-        "bytes": 537055
+        "bytes": 40983,
+        "sha256": "6736944031cbcadddae3cb5fa540347980e27f52c3c97f8ddb706e98d8a40c0a",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/samsrf/bars-fsaverage5/lh.area"
       }
     ],
     "automation": {

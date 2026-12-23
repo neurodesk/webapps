@@ -1,22 +1,46 @@
 [
   {
-    "id": "left-cortex",
-    "label": "Left cortical surface",
-    "description": "Left pial surface reconstructed by TopoFit from its public validation MRI.",
-    "expectedResult": "Draw a cortical ROI, close its border, and export a FreeSurfer label.",
+    "id": "ds001421-lh-cortex",
+    "label": "Left hemisphere cortex · pial + inflated + curvature + Desikan-Killiany (ds001421, CC0)",
+    "description": "Same-topology FreeSurfer left cortical hemisphere from OpenNeuro ds001421 (sub-01 ses-baseline, 137,677 vertices, 275,350 triangles, CC0): folded lh.pial and lh.inflated meshes paired with sulcal curvature (lh.curv) and Desikan-Killiany parcellation (lh.aparc.annot) overlays.",
+    "expectedResult": "Loads both lh.pial and lh.inflated sharing exact topology plus curvature and Desikan-Killiany overlays; switching surfaces preserves drawn ROI borders and shared overlays.",
+    "license": "CC0-1.0",
     "files": [
       {
         "role": "surface",
         "name": "lh.pial",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/1c3a4b2c508b01171540e3870272d39f66b04004/topofit/0.5.1/onnx-20260911/validation/browser/end-to-end/lh.pial",
-        "sha256": "068982cfa4533bb5ca228c7743b0fa93da1b055df6391444f8505d426b39be96",
-        "bytes": 8847582
+        "bytes": 4957340,
+        "sha256": "6d9e30eebcad2d3ba7760a38dceb1a06c261af8c92ba7531f003df92a7390738",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/surfannotate/ds001421-lh-cortex/lh.pial"
+      },
+      {
+        "role": "surface",
+        "name": "lh.inflated",
+        "bytes": 4958156,
+        "sha256": "74bebdb49ae153e9d3bc5f95e7e5345c4c0420ac024b099e528a69ea05c52e3a",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/surfannotate/ds001421-lh-cortex/lh.inflated"
+      },
+      {
+        "role": "overlay",
+        "name": "lh.curv",
+        "bytes": 550723,
+        "sha256": "cddaa525fc5534252cb2f884c48be22c31ca6be4e572b78e20204c250277be99",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/surfannotate/ds001421-lh-cortex/lh.curv"
+      },
+      {
+        "role": "overlay",
+        "name": "lh.aparc.annot",
+        "bytes": 1102929,
+        "sha256": "1392000e987b09c529fc0f9cd69d3471326f7cc1ce52f9ac56aa052671579d65",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/surfannotate/ds001421-lh-cortex/lh.aparc.annot"
       }
     ],
     "automation": {
       "roles": {
-        "surface": "surfaces"
-      }
+        "surface": "surfaces",
+        "overlay": null
+      },
+      "reason": "The open-surface automation contract takes surfaces and optional ROI session regions; overlays load in the UI."
     }
   }
 ]

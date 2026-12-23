@@ -1,24 +1,25 @@
 [
   {
-    "id": "heart-failure-followup",
-    "label": "Heart failure · 299 follow-up records",
-    "description": "Follow-up in days. Event 1 indicates death and 0 indicates censoring. Only these two fields are included. Adapted from UCI Heart Failure Clinical Records, doi.org/10.24432/C5Z89R (CC BY 4.0).",
-    "expectedResult": "96 events, 203 censored observations and 148 distinct follow-up times. Median survival is not reached.",
+    "id": "support2-chf-survival",
+    "label": "SUPPORT2 heart failure · 771 survival records",
+    "description": "Follow-up in days and nine clinical covariates for 771 hospitalized congestive heart failure patients from the SUPPORT2 study (Harrell, UCI id=880, CC BY 4.0). Event 1 indicates death and 0 censoring.",
+    "expectedResult": "771 observations, 462 events, Kaplan-Meier median survival 666 days, and convergent univariate Cox proportional hazards model on age and clinical labs.",
     "license": "CC-BY-4.0",
     "files": [
       {
         "role": "dataset",
-        "name": "followup-days.csv",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/followup-days.csv",
-        "sha256": "86ae9291652aacab12f7c0be937242397c7208de0260d66489d2fe41da03fff6",
-        "bytes": 1673
+        "name": "support2-chf-survival.csv",
+        "bytes": 34346,
+        "sha256": "f25a329a8167c5ab1752b3638ce58c054268d09648a7805068ea14454bae35a6",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/survival-analysis/support2-chf-survival/support2-chf-survival.csv"
       }
     ],
     "automation": {
       "parameters": {
-        "time": "days",
+        "time": "time",
         "event": "event",
-        "cox": false
+        "covariate": "age",
+        "cox": true
       }
     }
   }

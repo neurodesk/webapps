@@ -3,11 +3,9 @@ import assert from 'node:assert/strict';
 // Regression checks on the original 344 Palmer LTER observations at default settings.
 export const penguinResults = {
   'table-profile': [8, 'species,Text,0,3'],
-  'table-cleaner': [344, 'Adelie,Torgersen,39.1,18.7,181,3750,male,2007'],
   'feature-scaling': [344, 'Adelie,Torgersen,-0.883204'],
   'group-summary': [2, 'male,168,0,45.85476'],
   histogram: [10, '32.1,34.85,9,'],
-  'outlier-check': [344, 'Within,Adelie,Torgersen,39.1'],
   'correlation-matrix': [5, 'bill_length_mm,1,-0.23505'],
   'linear-regression': [344, '17.561136'],
   'pca-explorer': [344, '-1.84074'],
@@ -35,16 +33,16 @@ function wisconsinClassifier(accuracy) {
 
 // Example id, CSV column, exported rows, summary statistic, reference value and optional CSV check.
 export const studyResults = {
-  'anomaly-detection': ['palmer-penguins', 'anomaly', 342, 'Flagged', 18],
+  'anomaly-detection': ['uci-thyroid-endocrine', 'anomaly', 3772, 'Flagged', 189],
   anova: ['palmer-penguins', 'df', 1, 'First F', 343.626275205],
   'bootstrap-explorer': ['adelie-mass', 'replicate', 1000, 'Lower', 3631.096854305],
   'chart-studio': ['bike-daily', 'value', 731, 'Displayed', 731],
   'contingency-tables': ['palmer-penguins', 'observed', 6, 'χ²', 0.0486071701],
   'data-wrangler': ['palmer-penguins', 'bill_ratio', 342, 'Filtered', 2],
-  dbscan: ['palmer-penguins', 'cluster', 342, 'Noise', 1],
+  dbscan: ['pbmc3k-immune-embedding', 'cluster', 800, 'Noise', 67],
   'decision-trees': wisconsinClassifier(0.8531468531),
   'distribution-plots': ['palmer-penguins', 'median', 3, 'Observations', 342],
-  'feature-selection': ['wisconsin-training', 'mutual_information', 3, 'Observations', 426],
+  'feature-selection': ['wisconsin-full-30-training', 'mutual_information', 30, 'Observations', 426],
   'forecast-studio': ['bike-forecast', 'forecast', 14, 'Next', 4.9054291295],
   'gradient-boosting': wisconsinClassifier(0.9090909091),
   'group-comparison': ['adelie-mass', 'p_value', 1, 'Statistic', -13.1262859235],
@@ -77,7 +75,7 @@ export const studyResults = {
     assert.equal(Number(lines[2].split(',')[0]), 0.02);
   }],
   'support-vector-machines': wisconsinClassifier(0.9230769231),
-  'survival-analysis': ['heart-failure-followup', 'survival', 148, 'Events', 96],
+  'survival-analysis': ['support2-chf-survival', 'survival', 569, 'Events', 462],
   'table-join': ['bike-weather', 'hum', 731, 'Unmatched left', 0],
   'table-stack': ['bike-years', 'source_file', 731, 'Columns', 17],
   'time-series': ['bike-daily', 'seasonal', 731, 'Lag 1', 0.8461804479],

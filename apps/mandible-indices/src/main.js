@@ -348,7 +348,7 @@ function finishOperation(operation) {
   updateControls();
 }
 
-function applyInitialLandmarksForFile(isSyntheticOpg, width, height, isClinicalSts2d = false) {
+function applyInitialLandmarksForFile(isSyntheticOpg, width, height, isClinicalSts2d = false, examplePreset = null) {
   if (isSyntheticOpg) {
     const { truth } = generatePanoramicPhantom();
     landmarks = Object.fromEntries(
@@ -356,6 +356,14 @@ function applyInitialLandmarksForFile(isSyntheticOpg, width, height, isClinicalS
     );
     $("pixelsPerMm").value = String(truth.pixelsPerMm);
     return true;
+  }
+  if (examplePreset?.automation?.parameters) {
+    const preset = readSettings({ ...formValues(), ...examplePreset.automation.parameters });
+    landmarks = preset.landmarksJson
+      ? normalizeLandmarks(preset.landmarksJson, { width, height })
+      : defaultLandmarksForSize(width, height);
+    applyFormSettings(preset);
+    return false;
   }
   if (isClinicalSts2d) {
     landmarks = Object.fromEntries(
@@ -405,9 +413,16 @@ async function loadFiles(
     const digest = await sha256Hex(bytes);
     current.throwIfAborted();
     const isSyntheticOpg = Boolean(PHANTOM_SHA256 && digest === PHANTOM_SHA256);
-    const isClinicalSts2d = !isSyntheticOpg && isVerifiedClinicalSts2dOpg(file.name, digest);
+    const examplePreset = !isSyntheticOpg
+      ? examples.find(
+          (item) => Boolean(item.automation?.parameters)
+            && item.files?.some((f) => f.name === file.name && f.sha256 === digest),
+        ) ?? null
+      : null;
+    const isClinicalSts2d = !isSyntheticOpg && !examplePreset && isVerifiedClinicalSts2dOpg(file.name, digest);
 
-    input = { file, ...decoded, isSyntheticOpg, isClinicalSts2d };
+    input = { file, ...decoded, isSyntheticOpg, isClinicalSts2d, examplePreset };
+    $("autoRefineCortex").checked = false;
     $("mciRight").value = "unscored";
     $("mciLeft").value = "unscored";
     $("windowCenter").value = "0.5";
@@ -425,6 +440,7 @@ async function loadFiles(
       decoded.width,
       decoded.height,
       isClinicalSts2d,
+      examplePreset,
     );
     activeLandmarkId = LANDMARK_IDS[0];
     clearRun();
@@ -687,6 +703,7 @@ $("defaultLandmarksBtn").addEventListener("click", () => {
     input.width,
     input.height,
     Boolean(input.isClinicalSts2d),
+    input.examplePreset ?? null,
   );
   activeLandmarkId = LANDMARK_IDS[0];
   clearRun();

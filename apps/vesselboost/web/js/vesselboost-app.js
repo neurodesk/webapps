@@ -210,6 +210,7 @@ class VesselBoostApp {
     const response = await fetch(new URL('examples.json', document.baseURI));
     if (!response.ok) throw new Error('Could not load the example catalog.');
     const examples = await response.json();
+    this._lastInputWasExample = false;
     this.exampleSelector = createExampleSelector({
       scope: document.querySelector('.app-container'),
       examples,
@@ -217,13 +218,22 @@ class VesselBoostApp {
         const load = async () => {
           const files = await fetchFiles();
           assertCurrent();
+          this._loadingExample = true;
           this._activeLoadSignal = signal || null;
           try {
             await this.fileIOController._acceptFile(files[0], true);
           } finally {
+            this._loadingExample = false;
             this._activeLoadSignal = null;
           }
           assertCurrent();
+          const modelSelect = document.getElementById('modelSelect');
+          const declaredModel = example.automation?.parameters?.model;
+          if (modelSelect && declaredModel && Array.from(modelSelect.options ?? []).some(o => o.value === declaredModel)) {
+            modelSelect.value = declaredModel;
+            modelSelect.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+          this._lastInputWasExample = true;
         };
         return typeof this.runFileImport === 'function' ? this.runFileImport(load) : load();
       },
@@ -387,6 +397,18 @@ class VesselBoostApp {
     if (privacyBtn) privacyBtn.addEventListener('click', () => this.privacyModal.open());
     const closePrivacy = document.getElementById('closePrivacy');
     if (closePrivacy) closePrivacy.addEventListener('click', () => this.privacyModal.close());
+  }
+
+  _resetExampleModelIfNeeded(restoreDefaultModel) {
+    if (restoreDefaultModel) {
+      const modelSelect = document.getElementById('modelSelect');
+      const defaultModel = Config.MODELS[0]?.id || 'manual';
+      if (modelSelect && modelSelect.value !== defaultModel) {
+        modelSelect.value = defaultModel;
+        modelSelect.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    }
+    this._lastInputWasExample = false;
   }
 
   setupDropZone() {
@@ -635,6 +657,9 @@ class VesselBoostApp {
 
       if (!this.inferenceExecutor.wasmAvailable) {
         throw new Error('Required VesselBoost preprocessing WASM is not initialized.');
+      }
+      if (!this._loadingExample && this._lastInputWasExample) {
+        this._resetExampleModelIfNeeded(true);
       }
       this.syncStepControls();
     } catch (error) {

@@ -34,15 +34,17 @@ export function parseRecoKey(key) {
 
 /**
  * Choose the best default reconstruction when a Bruker study loads:
- * prefers the first convertible single-pack anatomical multi-slice or 3D scan
- * over a 1-slice localizer, falling back to the first convertible reco.
+ * prefers the first convertible single-pack 3D anatomical multi-slice/volume scan
+ * over a 1-slice localizer or 4D fieldmap, falling back to the first convertible reco.
  */
 export function defaultRecoOf(summary) {
   const recos = (summary?.scans ?? []).flatMap((s) => s.recos).filter((r) => r.convertible);
   if (!recos.length) return null;
-  const preferred = recos.find(
-    (r) => r.numSlicePacks === 1 && (r.dim === 3 || (r.numSlices?.[0] ?? 0) > 1) && !/localizer|pilot/i.test(r.protocol),
-  );
+  const is3d = (r) => !(r.shape?.slice(3).some((n) => n > 1));
+  const isAnat = (r) => r.numSlicePacks === 1 && (r.dim === 3 || (r.numSlices?.[0] ?? 0) > 1);
+  const preferred =
+    recos.find((r) => isAnat(r) && is3d(r) && !/localizer|pilot|fieldmap|b0map|shim/i.test(r.protocol)) ??
+    recos.find((r) => isAnat(r) && !/localizer|pilot/i.test(r.protocol));
   return preferred ?? recos.find((r) => r.numSlicePacks === 1 && (r.shape?.[2] ?? 0) > 1) ?? recos[0];
 }
 

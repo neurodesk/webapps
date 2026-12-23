@@ -121,7 +121,7 @@ test('quantitative apps and SeedSeg ship only the reviewed real-data bundles', a
     const examples = await loadAppExamples({ id, ci: { browser_test: true } });
     if (genomicsStudies[id]) {
       assert.equal(examples[0].id, genomicsStudies[id].id, id);
-      const licenses = { 'coverage-qc': 'LGPL-2.1-or-later', 'block-map': 'CC0-1.0' };
+      const licenses = { 'coverage-qc': 'LGPL-2.1-or-later', 'block-map': 'Public-Domain' };
       assert.equal(examples[0].license, licenses[id] ?? 'CC-BY-4.0', id);
     }
     if (studyResults[id]) {
@@ -154,17 +154,19 @@ test('quantitative apps and SeedSeg ship only the reviewed real-data bundles', a
 test('public measurements are the first menu choice and locked to the reviewed studies', async () => {
   const { apps } = await loadAppsRegistry();
   const cases = {
-    'cbct-qa': 'radrepro-catphan',
+    'cbct-qa': 'pylinac-catphan604',
     'agreement-analysis': 'osc-aus-systolic',
-    'arch-analysis': 'serial-casts',
+    'arch-analysis': 'xiangli-permanent-arches',
     'occlusion-map': 'serial-casts',
-    'ios-superimpose': 'serial-growth',
-    'mandible-indices': 'sts2d-panoramic',
-    'bone-level': 'periapical-101',
-    'dental-film-ruler': 'periapical-101',
-    'canal-curvature': 'periapical-101',
+    'ios-superimpose': 'molar-crown-reduction',
+    'mandible-indices': 'dentex-adult-opg',
+    'bone-level': 'molar-26-vertical-defect',
+    'dental-film-ruler': 'aariz-calibrated-ceph-rod',
+    'canal-curvature': 'molar-36-curved-working-length',
     'bitewing-overlap': 'bitewing-27',
-    limbstack: 's0175-slabs',
+    'table-cleaner': 'palmer-penguins-raw',
+    'outlier-check': 'heart-failure-labs',
+    limbstack: 'bolsterlee-calf-s04',
   };
   for (const app of apps) {
     const examples = await loadAppExamples(app);
@@ -174,7 +176,7 @@ test('public measurements are the first menu choice and locked to the reviewed s
     if (cases[app.id] || penguinResults[app.id]) {
       const [study] = examples;
       assert.equal(study.id, cases[app.id] ?? 'palmer-penguins');
-      assert.match(study.license, /^CC/);
+      assert.match(study.license, /^(?:CC|MIT|Public-Domain)/);
       if (app.id === 'agreement-analysis') {
         assert.equal(examples.length, 1);
         assert.equal(study.files[0].sha256, 'bc568acb642143f2120178d81d5e13d84c0ca542c4b026ecb10a5181c3fb9a17');
@@ -239,6 +241,23 @@ test('offline examples include source notices and the terms for redistributed pa
       assert.equal(lock.assets[url].kind, 'attribution');
     }
   }
+  // Every Wave 2 bundle redistributed offline must lock README.md, LICENSE, and NOTICE.txt.
+  const { apps } = await loadAppsRegistry();
+  for (const app of apps) {
+    const manifest = await loadAppExamples(app);
+    const wave2Dirs = new Set(
+      exampleAssets(manifest)
+        .filter(file => !file.publisher && file.url.includes('/examples-wave2/'))
+        .map(file => file.url.replace(/\/[^/]+$/, '/')),
+    );
+    for (const dirUrl of wave2Dirs) {
+      for (const doc of ['README.md', 'LICENSE', 'NOTICE.txt']) {
+        const expectedUrl = dirUrl + doc;
+        assert.ok((lock.apps[app.id] ?? []).includes(expectedUrl), `${app.id} missing offline attribution ${expectedUrl}`);
+        assert.equal(lock.assets[expectedUrl]?.kind, 'attribution', `${app.id} ${expectedUrl} must have kind=attribution`);
+      }
+    }
+  }
 });
 
 test('publisher examples stay out of disconnected pickers and have two integrity checks', async () => {
@@ -267,7 +286,7 @@ test('publisher examples stay out of disconnected pickers and have two integrity
 test('direct publisher files pin their licence, original bytes and input role', async t => {
   const root = await mkdtemp(join(tmpdir(), 'direct-examples-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  for (const id of ['ceph-superimpose', 'root-resorption', 'prep-checker', 'nesvor']) {
+  for (const id of ['nesvor']) {
     const app = { id, ci: { browser_test: true } };
     const [item] = await loadAppExamples(app);
     const dir = join(root, 'apps', id);
@@ -287,8 +306,14 @@ test('direct publisher files pin their licence, original bytes and input role', 
 });
 
 test('publisher downloads reject replacements, cancellation, whole archives and wrong ranges', async t => {
-  const { apps } = await loadAppsRegistry();
-  const [asset] = exampleAssets(await loadAppExamples(apps.find(app => app.id === 'canal-tracer')));
+  const asset = {
+    publisher: 'canal-tracer',
+    role: 'image',
+    name: 'left-canal.nii',
+    url: 'https://ndownloader.figshare.com/files/71291560',
+    bytes: 1000,
+    sha256: 'a'.repeat(64),
+  };
   const fetches = t.mock.method(globalThis, 'fetch', async (url, init) => {
     assert.equal(url, asset.url);
     assert.equal(init.headers.Range, 'bytes=6088810762-6176739193');
@@ -377,13 +402,22 @@ test('menus cannot include simulations and upload-only fixtures stay out of publ
 test('an upload-only app still requires its manifest, CI coverage and removal of stale exceptions', async t => {
   const root = await mkdtemp(join(tmpdir(), 'upload-only-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const [id] = Object.keys(uploadOnly);
+  // Verify empty manifest rejection when no upload-only exception applies.
+  const regularApp = { id: 'plasmid-verify', ci: { browser_test: true } };
+  const regularDir = join(root, 'apps', regularApp.id);
+  await mkdir(regularDir, { recursive: true });
+  await writeFile(join(regularDir, 'examples.json'), '[]');
+  await assert.rejects(loadAppExamples(regularApp, root), /at least one/);
+  // Exercise upload-only contract rules via an injected exception map even when registry/upload-only.json is empty.
+  const id = Object.keys(uploadOnly)[0] ?? 'upload-only-contract-probe';
+  const uploadOnlyMap = { [id]: { reason: 'contract test probe' } };
   const app = { id, ci: { browser_test: true } };
-  const dir = join(root, 'apps', app.id);
+  const dir = join(root, 'apps', id);
   await mkdir(dir, { recursive: true });
-  await assert.rejects(loadAppExamples(app, root), /provide examples.json/);
+  await assert.rejects(loadAppExamples(app, root, { uploadOnlyMap }), /provide examples.json/);
   await writeFile(join(dir, 'examples.json'), '[]');
-  await assert.rejects(loadAppExamples({ ...app, ci: {} }, root), /enable ci.browser_test/);
+  await assert.rejects(loadAppExamples({ ...app, ci: {} }, root, { uploadOnlyMap }), /enable ci.browser_test/);
+  assert.deepEqual(await loadAppExamples(app, root, { uploadOnlyMap }), []);
   await writeFile(join(dir, 'examples.json'), JSON.stringify([example]));
-  await assert.rejects(loadAppExamples(app, root), /remove the upload-only entry/);
+  await assert.rejects(loadAppExamples(app, root, { uploadOnlyMap }), /remove the upload-only entry/);
 });

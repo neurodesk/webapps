@@ -1,38 +1,32 @@
 [
   {
-    "id": "orthodont-m01",
-    "label": "Cephalometric growth · four ages",
-    "description": "Four radiographic distances from the pituitary to the pterygomaxillary fissure for subject M01 in the UNC study (nlme Orthodont).",
-    "expectedResult": "26 mm at age eight and 31 mm at fourteen. The 5 mm change describes a single participant.",
-    "license": "GPL-2.0-or-later",
+    "id": "class3-longitudinal-ceph",
+    "label": "Longitudinal Class III cephalometry · 3 visits (20 metrics)",
+    "description": "Twenty standard skeletal, dental, and soft-tissue cephalometric measurements across pre-treatment, post-treatment, and 2-year follow-up visits from a single published skeletal Class III case report (Dentistry Journal 2026, doi:10.3390/dj14110714, CC BY 4.0).",
+    "expectedResult": "Compares 20 longitudinal metrics across 3 visits with interactive trajectory plotting: ANB improves from -8.2° to +2.1° (+1.1° at 2-year follow-up) and Wits from -7.5 mm to +0.8 mm (+0.4 mm).",
+    "license": "CC-BY-4.0",
+    "source": "https://doi.org/10.3390/dj14110714",
     "files": [
       {
         "role": "tables",
-        "name": "age-08.csv",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/age-08.csv",
-        "sha256": "28ab6c3fd194710ddb42bb6efa3f1ba0efc799c8a5dbac35ffeb5205431308ac",
-        "bytes": 83
+        "name": "01-pretreatment.csv",
+        "bytes": 649,
+        "sha256": "e46ca5be66017e2a4e0053ece082ac83ef9cd4e0d20e1eb2a1ba5adcc0523853",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/ortho-progress/class3-longitudinal-ceph/01-pretreatment.csv"
       },
       {
         "role": "tables",
-        "name": "age-10.csv",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/age-10.csv",
-        "sha256": "971cd6088864bd012d6c9976a9370d3318406be3d686187fa460f896522408b1",
-        "bytes": 83
+        "name": "02-posttreatment.csv",
+        "bytes": 645,
+        "sha256": "886774c59a260c318211bea4f9aa7fbde74a8853dcb5919ba7e5faa6f4f59d1b",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/ortho-progress/class3-longitudinal-ceph/02-posttreatment.csv"
       },
       {
         "role": "tables",
-        "name": "age-12.csv",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/age-12.csv",
-        "sha256": "975812f0a7afee26221cfecc3862742d49a5c010834c6f7bc1a1b1b97c0f7068",
-        "bytes": 83
-      },
-      {
-        "role": "tables",
-        "name": "age-14.csv",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/age-14.csv",
-        "sha256": "26c5e15a53382f44eec8f2dea614c793587383e568b2c4972354f07a7e8042f3",
-        "bytes": 83
+        "name": "03-two-year-followup.csv",
+        "bytes": 644,
+        "sha256": "6fcf6c0d42d09aa86cc149ff7df98e3c26fcad580a5aedb6189792ff3299ef88",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/ortho-progress/class3-longitudinal-ceph/03-two-year-followup.csv"
       }
     ]
   }

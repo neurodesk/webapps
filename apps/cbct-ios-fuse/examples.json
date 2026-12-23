@@ -1,27 +1,25 @@
 [
   {
     "id": "paired-lower-arch",
-    "label": "Lower arch · CBCT and oral scan (195 MB online)",
-    "description": "Matched acquisition from Xiang Li, 3D multimodal dental dataset based on CBCT and oral scan, v3 (CC BY 4.0, https://doi.org/10.6084/m9.figshare.26965903.v3). The browser extracts the dental region and removes the mesh header. Four approximate surface correspondences initialize registration.",
-    "expectedResult": "Inspect the contour in all planes and export the rigid transform and discrepancy report. The guide points are estimated and have no clinical adjudication.",
-    "license": "CC-BY-4.0",
+    "label": "Matched lower arch · CBCT & intraoral scan (Xiang Li Case 021)",
+    "description": "Matched acquisition from Xiang Li, 3D multimodal dental dataset based on CBCT and oral scan, v3 (case 021, CC BY 4.0, Figshare 26965903.v3). Compact offline-ready 0.35 mm mandible CBCT and header-stripped, decimated (~49k tris) lower IOS mesh with four tooth-cusp correspondences.",
+    "expectedResult": "Converges via Horn fiducials + trimmed ICP to ~0.87 mm surface RMS (~0.46 mm median) in <1 s offline and exports the aligned STL and multi-planar contour QA.",
     "source": "https://doi.org/10.6084/m9.figshare.26965903.v3",
+    "license": "CC-BY-4.0",
     "files": [
       {
-        "publisher": "cbct-ios-fuse",
         "role": "cbct",
-        "name": "mandible.nii",
-        "url": "https://ndownloader.figshare.com/files/49083148",
-        "bytes": 16961200,
-        "sha256": "21eaf2eea050a482b46f1d8b894700713653b4f86c516527d1735cd6617df6b7"
+        "name": "mandible-0p35mm.nii.gz",
+        "bytes": 4648976,
+        "sha256": "8ba6b615a7a5ec553317f685c27d128418dab9f9ce50ee735bf1f363d5bec2fd",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/cbct-ios-fuse/paired-lower-arch/mandible-0p35mm.nii.gz"
       },
       {
-        "publisher": "cbct-ios-fuse",
         "role": "ios",
-        "name": "lower.stl",
-        "url": "https://ndownloader.figshare.com/files/49083148",
-        "bytes": 9830784,
-        "sha256": "5bd6e7e0c80201dd36d653ce4e03e776b0c7e45f67abcc4fd9483fa209498a9c"
+        "name": "lower-45k.stl",
+        "bytes": 2448884,
+        "sha256": "0c6dce539a5e0e17b34c61f9b031b09840125754c33ec7c87af035805a147a6a",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/cbct-ios-fuse/paired-lower-arch/lower-45k.stl"
       }
     ],
     "automation": {
@@ -30,8 +28,8 @@
         "thresholdHu": 1350,
         "trimFraction": 0.65,
         "maxIterations": 60,
-        "cbctFiducialsJson": "{\"46\": [-98.355, -47.808, -72.75], \"43\": [-88.146, -31.374, -72.5], \"33\": [-67.977, -30.876, -71.75], \"36\": [-54.531, -51.045, -71.75]}",
-        "iosFiducialsJson": "{\"46\": [19.066, -6.953, -2.041], \"43\": [10.053, -1.966, 14.429], \"33\": [-10.002, -1.34, 15.863], \"36\": [-24.751, -8.328, -2.005]}"
+        "cbctFiducialsJson": "{\"46\":[-98.355,-47.808,-72.75],\"43\":[-88.146,-31.374,-72.5],\"33\":[-67.977,-30.876,-71.75],\"36\":[-54.531,-51.045,-71.75]}",
+        "iosFiducialsJson": "{\"46\":[19.066,-6.953,-2.041],\"43\":[10.053,-1.966,14.429],\"33\":[-10.002,-1.34,15.863],\"36\":[-24.751,-8.328,-2.005]}"
       }
     }
   }

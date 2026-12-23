@@ -485,7 +485,14 @@ async function loadFiles(
       decoded.meta.imagerPixelSpacing[0] > 0 &&
       decoded.meta.imagerPixelSpacing[1] > 0;
 
-    input = { file, ...decoded };
+    const examplePreset = !synthetic
+      ? examples.find(
+          (item) => Boolean(item.automation?.parameters)
+            && item.files?.some((f) => f.name === file.name && f.sha256 === digest),
+        ) ?? null
+      : null;
+
+    input = { file, ...decoded, examplePreset };
     isSyntheticInput = synthetic;
     extraPoints = [];
     landmarks = defaultLandmarksForImage(decoded.width, decoded.height, { synthetic });
@@ -497,8 +504,22 @@ async function loadFiles(
       $("referencePlane").value = "object";
       $("manualPixelsPerMm").value = "0";
       $("magnificationFactor").value = "1";
+    } else if (examplePreset?.automation?.parameters) {
+      $("calibrationMode").value = "none";
+      $("referenceMm").value = "10";
+      $("referencePlane").value = "object";
+      $("manualPixelsPerMm").value = "0";
+      $("magnificationFactor").value = "1";
+      const preset = readSettings({ ...formValues(), ...examplePreset.automation.parameters });
+      applyFormSettings(preset);
+      if (preset.ref1) landmarks.REF_1 = { ...preset.ref1 };
+      if (preset.ref2) landmarks.REF_2 = { ...preset.ref2 };
+      if (preset.p1) landmarks.P1 = { ...preset.p1 };
+      if (preset.p2) landmarks.P2 = { ...preset.p2 };
+      if (preset.p3) landmarks.P3 = { ...preset.p3 };
     } else if (decoded.meta?.format === "dicom" && (hasPixelSpacing || hasImagerSpacing)) {
       $("calibrationMode").value = "dicom";
+      $("referenceMm").value = "10";
       $("referencePlane").value = "object";
       $("manualPixelsPerMm").value = "0";
       const dicomMag = decoded.meta.magnificationFactor;
@@ -509,6 +530,7 @@ async function loadFiles(
       }
     } else {
       $("calibrationMode").value = "none";
+      $("referenceMm").value = "10";
       $("referencePlane").value = "object";
       $("manualPixelsPerMm").value = "0";
       $("magnificationFactor").value = "1";
@@ -812,6 +834,15 @@ $("resetPointsButton").addEventListener("click", () => {
   if (!input) return;
   extraPoints = [];
   landmarks = defaultLandmarksForImage(input.width, input.height, { synthetic: isSyntheticInput });
+  if (input.examplePreset?.automation?.parameters) {
+    const preset = readSettings({ ...formValues(), ...input.examplePreset.automation.parameters });
+    applyFormSettings(preset);
+    if (preset.ref1) landmarks.REF_1 = { ...preset.ref1 };
+    if (preset.ref2) landmarks.REF_2 = { ...preset.ref2 };
+    if (preset.p1) landmarks.P1 = { ...preset.p1 };
+    if (preset.p2) landmarks.P2 = { ...preset.p2 };
+    if (preset.p3) landmarks.P3 = { ...preset.p3 };
+  }
   invalidateRun();
   rebuildActivePointOptions("");
   updateControls();

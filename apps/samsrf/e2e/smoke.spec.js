@@ -18,8 +18,8 @@ const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
 const example = examples[0];
 const local = process.env.SAMSRF_EXAMPLE_DIR;
-// lh.white and lh.inflated of the example both have this many vertices.
-const VERTICES = 134260;
+// lh.white and lh.inflated of the example both have this many vertices (fsaverage5).
+const VERTICES = 10242;
 let dataServer;
 
 test.beforeAll(async () => {
@@ -53,7 +53,7 @@ async function loadExample(page) {
   await page.goto("/");
   await page.getByRole("combobox", { name: "Input", exact: true }).selectOption(example.id);
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 300000 });
-  await expect(page.locator("#runsInfo")).toContainText("lh_uBars6.gii");
+  await expect(page.locator("#runsInfo")).toContainText("lh_uBars2.gii");
 }
 
 /** The one map a SamSrf GIfTI holds. */
@@ -91,7 +91,8 @@ const RUNS = {
 const SMALL_ROI = 150;
 
 async function useSmallRoi(page) {
-  const lines = (await exampleBytes(example.files[7])).toString("utf8").split("\n");
+  const roiFile = example.files.find(({ role }) => role === "roi");
+  const lines = (await exampleBytes(roiFile)).toString("utf8").split("\n");
   const vertices = lines.slice(2, 2 + SMALL_ROI);
   const label = [lines[0], String(vertices.length), ...vertices, ""].join("\n");
   await page.locator("#roiInput").setInputFiles({ name: "lh.V123_small.label", mimeType: "application/octet-stream", buffer: Buffer.from(label) });
@@ -320,10 +321,11 @@ test("a failed example download can be retried", async ({ page }) => {
   test.setTimeout(600000);
   await serveLocalExample(page);
   let attempts = 0;
-  await page.route(example.files[6].url, async (route) => {
+  const aperturesFile = example.files.find(({ role }) => role === "apertures");
+  await page.route(aperturesFile.url, async (route) => {
     attempts++;
     if (attempts === 1) return route.fulfill({ status: 404, body: "" });
-    return route.fulfill({ body: await exampleBytes(example.files[6]) });
+    return route.fulfill({ body: await exampleBytes(aperturesFile) });
   });
   await page.goto("/");
   const picker = page.getByRole("combobox", { name: "Input", exact: true });
@@ -491,7 +493,12 @@ test("a surface the viewer cannot read is reported in the status bar", async ({ 
 
 test("automation runs a reverse-correlation analysis on the example's files", async ({ page }, testInfo) => {
   test.setTimeout(1800000);
-  const roles = { runs: example.files.filter(({ role }) => role === "run").slice(0, 1), apertures: [example.files[6]], roi: [example.files[7]], surfaces: [example.files[10], example.files[11]] };
+  const roles = {
+    runs: example.files.filter(({ role }) => role === "run").slice(0, 1),
+    apertures: example.files.filter(({ role }) => role === "apertures"),
+    roi: example.files.filter(({ role }) => role === "roi"),
+    surfaces: example.files.filter(({ role }) => role === "white" || role === "inflated"),
+  };
   await page.goto("/");
   await page.locator("#preset").selectOption("tuning-circular");
   for (const [role, files] of Object.entries(roles)) {

@@ -46,7 +46,7 @@ test('selecting the example imports its complete scientific inputs without runni
   const { options, loaded } = await loadAdapter();
   const files = examples[0].files.map(file => new File(['example'], file.name));
   await options.onLoad(examples[0], { fetchFiles: async () => files, assertCurrent() {} });
-  assert.equal(loaded.length, 4);
+  assert.equal(loaded.length, examples[0].files.length);
   assert.deepEqual(loaded.map(file => file.name), examples[0].files.map(file => file.name));
 });
 
@@ -67,7 +67,7 @@ test('failed download leaves inputs untouched and can be retried', async () => {
   assert.deepEqual(loaded, []);
   const files = examples[0].files.map(file => new File(['example'], file.name));
   await options.onLoad(examples[0], { fetchFiles: async () => files, assertCurrent() {} });
-  assert.equal(loaded.length, 4);
+  assert.equal(loaded.length, examples[0].files.length);
 });
 
 test('example status updates both the footer status text and the technical log', async () => {

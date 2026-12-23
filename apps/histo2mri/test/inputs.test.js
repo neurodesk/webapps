@@ -81,7 +81,7 @@ test("the examples carry their settings, not a sidecar file", () => {
     assert.deepEqual(example.files.map((file) => file.role).sort(), ["brain-mask", "mri", "section"]);
     assert.deepEqual(example.parameters, { cleanslide: true, ransacSampleSize: 3 });
     const { orientation, rotation, flip, pixelSizeUm } = example.automation.parameters;
-    assert.deepEqual({ orientation, rotation, flip, pixelSizeUm }, { orientation: "coronal", rotation: 0, flip: "x", pixelSizeUm: [4] });
+    assert.deepEqual({ orientation, rotation, flip, pixelSizeUm }, { orientation: "coronal", rotation: 0, flip: "x", pixelSizeUm: [20] });
   }
   assert.match(main, /applyExampleParameters\(\{ \.\.\.example\.automation\?\.parameters, \.\.\.example\.parameters \}\)/);
 });

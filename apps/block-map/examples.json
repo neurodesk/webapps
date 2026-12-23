@@ -1,17 +1,24 @@
 [
   {
-    "id": "t2t-reference-blocks",
-    "label": "CHM13 and GRCh38 · Reference blocks",
-    "description": "T2T Consortium v1_nfLO alignment of CHM13v2.0 (query) to GRCh38 (target), CC0 1.0. Only the 12 PAF columns are retained. Mapping quality is unavailable.",
-    "expectedResult": "678 of 747 blocks span at least 1,000 bp. Length-weighted identity is 99.571%, with 0.67% in reverse orientation.",
-    "license": "CC0-1.0",
+    "id": "yeast-scer-spar-synteny",
+    "label": "S. cerevisiae S288C vs S. paradoxus UFRJ50816 · 16-chr synteny",
+    "description": "Whole-genome minimap2 base-level alignment (-c -x asm20 --secondary=yes) of South American S. paradoxus UFRJ50816 against reference S. cerevisiae S288C across all 16 nuclear chromosomes, retaining full MAPQ (0-60) and tp:A:P/S alignment tags (NCBI GenBank/RefSeq, Public Domain).",
+    "expectedResult": "Displays 993 primary synteny blocks >= 1 kb (86.8% weighted identity, 4.9% inverted, 243 inter-chromosomal translocation blocks) with 32 filterable secondary alignments and full MAPQ 0-60 filtering.",
+    "license": "Public-Domain",
+    "automation": {
+      "parameters": {
+        "minMapq": 0,
+        "minBlockLen": 1000,
+        "primaryOnly": true
+      }
+    },
     "files": [
       {
         "role": "dataset",
-        "name": "chm13v2-grch38-blocks.paf",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3c34f9c0a97941515bd6cb4cc2a37ee4dd3f1bde/public-studies/t2t-v1/chm13v2-grch38-blocks.paf",
-        "sha256": "a47f0a0a31ab236c9fa728cb1b3e1a1cb579d230aeaa2631309cdae6f5219e72",
-        "bytes": 63650
+        "name": "scer-s288c-vs-spar-ufrj50816.paf",
+        "bytes": 142992,
+        "sha256": "5e31873223c2b5146da67216e16948ca66efb4e47b630c5126fd88ae9cdc9c0f",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/block-map/yeast-scer-spar-synteny/scer-s288c-vs-spar-ufrj50816.paf"
       }
     ]
   }

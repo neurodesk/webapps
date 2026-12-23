@@ -68,4 +68,31 @@ test("defaultRecoOf prefers multi-slice anatomical scan and labels over-cap scan
   assert.match(scanOptionLabel(chosen), /Scan 6 · Reco 1 — CAMRI_T2_RARE_2D_ax/);
   assert.match(scanMetaSummary(chosen), /384 × 384 × 12/);
   assert.match(scanOptionLabel(summary.scans[2].recos[0]), /\[exceeds 1 GiB limit\]$/);
+
+  const ratStudy = {
+    scans: [
+      {
+        scanId: 3,
+        recos: [{
+          scanId: 3, recoId: 1, protocol: "Localizer_FLASH", methodName: "Bruker:FLASH",
+          dim: 2, shape: [256, 256, 3], numSlicePacks: 3, numSlices: [1, 1, 1], convertible: true,
+        }],
+      },
+      {
+        scanId: 4,
+        recos: [{
+          scanId: 4, recoId: 1, protocol: "B0_FieldMap", methodName: "Bruker:FieldMap",
+          dim: 3, shape: [64, 64, 64, 2], numSlicePacks: 1, numSlices: [64], convertible: true,
+        }],
+      },
+      {
+        scanId: 9,
+        recos: [{
+          scanId: 9, recoId: 1, protocol: "T2_TurboRARE", methodName: "Bruker:RARE",
+          dim: 2, shape: [256, 256, 32], numSlicePacks: 1, numSlices: [32], convertible: true,
+        }],
+      },
+    ],
+  };
+  assert.equal(defaultRecoOf(ratStudy).scanId, 9);
 });

@@ -424,16 +424,31 @@ function finishOperation(operation) {
   updateControls();
 }
 
-function initializeArchForInput(volume, isReferencePhantom) {
+function matchExamplePreset(name, sha256) {
+  return examples.find(
+    (item) => Boolean(item.automation?.parameters)
+      && item.files?.some((f) => f.name === name && f.sha256 === sha256),
+  ) ?? null;
+}
+
+function initializeArchForInput(volume, isReferencePhantom, examplePreset = null, resetDefaults = false) {
   addPointMode = false;
   viewer.setAddPointMode(false);
   if (isReferencePhantom) {
+    if (resetDefaults) applyFormSettings(readSettings({}));
     archControlPointsMm = getReferenceMandibleArchMm();
     archOrigin = "reference-phantom";
     // Align axial slider to the reference arch z = 6.0 mm plane
     const [, , fk] = worldToVoxel(volume.invAffine, 0, 0, archControlPointsMm[0][2]);
     return Math.max(0, Math.min(volume.dims[2] - 1, Math.round(fk)));
   }
+  if (examplePreset?.automation?.parameters) {
+    applyFormSettings(readSettings({ ...examplePreset.automation.parameters }));
+    archOrigin = "example-preset";
+    const [, , fk] = worldToVoxel(volume.invAffine, 0, 0, archControlPointsMm[0][2]);
+    return Math.max(0, Math.min(volume.dims[2] - 1, Math.round(fk)));
+  }
+  if (resetDefaults) applyFormSettings(readSettings({}));
   const fitted = fitArchControlPointsFromVolume(volume);
   if (fitted) {
     archControlPointsMm = fitted.points;
@@ -538,17 +553,20 @@ async function loadFiles(
     current.throwIfAborted();
     if (mySeq !== loadSeq) throw makeSupersededError();
 
+    const hadExamplePreset = Boolean(input?.examplePreset);
     const { volume, sha256 } = decoded;
     const isRefPhantom = isReferenceMandiblePhantom(file.name, sha256);
+    const examplePreset = !isRefPhantom ? matchExamplePreset(file.name, sha256) : null;
 
     input = {
       file,
       volume,
       sha256,
       isReferencePhantom: isRefPhantom,
+      examplePreset,
     };
 
-    const initialAxialIdx = initializeArchForInput(volume, isRefPhantom);
+    const initialAxialIdx = initializeArchForInput(volume, isRefPhantom, examplePreset, hadExamplePreset);
     $("axialSlice").min = "0";
     $("axialSlice").max = String(Math.max(0, volume.dims[2] - 1));
     $("axialSlice").value = String(initialAxialIdx);
@@ -565,9 +583,11 @@ async function loadFiles(
     const spStr = volume.spacing.map((s) => s.toFixed(2)).join("×");
     const archTag = isRefPhantom
       ? "reference arch"
-      : archOrigin === "auto-fitted"
-        ? "auto-fitted arch"
-        : "centered arch";
+      : archOrigin === "example-preset"
+        ? "preset arch"
+        : archOrigin === "auto-fitted"
+          ? "auto-fitted arch"
+          : "centered arch";
     $("fileInfo").hidden = false;
     $("fileInfo").textContent = `${file.name} · ${volume.dims.join("×")} · ${spStr} mm (${volume.affineSource}) · ${archTag}`;
     $("dropZone").classList.add("has-files");
@@ -579,9 +599,11 @@ async function loadFiles(
 
     const readyMsg = isRefPhantom
       ? `${file.name} loaded with verified reference mandible arch · ready to reconstruct`
-      : archOrigin === "auto-fitted"
-        ? `${file.name} loaded with auto-fitted bone arch · adjust arch or reconstruct`
-        : `${file.name} loaded with default centered mid-axial arch · adjust arch and reconstruct`;
+      : archOrigin === "example-preset"
+        ? `${file.name} loaded with preset mandibular arch · adjust arch or reconstruct`
+        : archOrigin === "auto-fitted"
+          ? `${file.name} loaded with auto-fitted bone arch · adjust arch or reconstruct`
+          : `${file.name} loaded with default centered mid-axial arch · adjust arch and reconstruct`;
     status(readyMsg);
     log.log(
       `Loaded ${file.name} (${volume.dims.join("×")}, spacing ${spStr} mm, ${volume.affineSource}, sha256 ${sha256.slice(0, 12)}…)`,
@@ -828,7 +850,7 @@ $("removePointBtn").addEventListener("click", () => {
 
 $("resetArchBtn").addEventListener("click", () => {
   if (!input) return;
-  const axialIdx = initializeArchForInput(input.volume, input.isReferencePhantom);
+  const axialIdx = initializeArchForInput(input.volume, input.isReferencePhantom, input.examplePreset);
   $("axialSlice").value = String(axialIdx);
   $("axialSliceValue").textContent = `${axialIdx + 1} / ${input.volume.dims[2]}`;
   viewer.setAxialSlice(axialIdx);

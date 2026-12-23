@@ -25,4 +25,4 @@ export async function routeExampleAssets(page) {
   }
 }
 
-export const verifyOffline = dentalReportWorkflow('smile-design', 'adult-teeth', 'RED');
+export const verifyOffline = dentalReportWorkflow('smile-design', 'frontal-smile-portrait', 'RED');

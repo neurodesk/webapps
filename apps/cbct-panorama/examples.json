@@ -1,21 +1,29 @@
 [
   {
-    "id": "sts3d-clinical-cbct",
-    "label": "Clinical hemi-jaw CBCT ROI (STS-3D-Tooth 0.5 mm, CC-BY-4.0)",
-    "description": "De-identified clinical 3D dental hemi-jaw CBCT ROI (ROI_L_004, 160×160×120 @ 0.50 mm isotropic canonical RAS, 80×80×60 mm) from STS-3D-Tooth (Zenodo 10597292, CC-BY-4.0). Adjust arch control points along the hemi-arch before reconstructing.",
-    "expectedResult": "Loads the real clinical hemi-jaw CBCT into axial MPR view so clinicians can place arch control points along the unilateral tooth-bearing region, reconstruct curved panoramic MPR and cross-sections, and export PNG/NIfTI/JSON/CSV.",
+    "id": "dentvoxel-bilateral-arch",
+    "label": "Bilateral full-arch dental CBCT · pre-fitted arch spline (DentVoxel Case 1)",
+    "description": "DentVoxel v4 case 1 (CC BY 4.0, Figshare 31239889.v4), full bilateral maxillary and mandibular dental arch crop at 0.6 mm isotropic RAS with an editable 8-point mandibular horseshoe arch spline derived from the published FDI tooth centroids.",
+    "expectedResult": "Immediately reconstructs a bilateral curved panoramic OPG MPR (ray-sum 10 mm slab) and 20 perpendicular buccal-lingual cross-sections across both quadrants.",
+    "source": "https://doi.org/10.6084/m9.figshare.31239889.v4",
     "license": "CC-BY-4.0",
     "files": [
       {
         "role": "image",
-        "name": "sts3d-clinical-cbct-0p5mm.nii.gz",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/14d38c9623eaa3b0b89c3ef71885c346cc80af92/dental/clinical-examples/sts3d-clinical-cbct-0p5mm.nii.gz",
-        "sha256": "1ae671f74e5ab8c65b370994328f46bb757f05bb2d829c3ef352ebf10e889c54",
-        "bytes": 3570108
+        "name": "dentvoxel-case01-bilateral-arch.nii.gz",
+        "bytes": 2702410,
+        "sha256": "651d0bb6995bb928b64b6faa47d7e2d50ba023afd077113a7a5b651390c8f8a9",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/cbct-panorama/dentvoxel-bilateral-arch/dentvoxel-case01-bilateral-arch.nii.gz"
       }
     ],
     "automation": {
-      "unavailable": "Interactive clinical hemi-jaw CBCT ROI — requires clinician arch-spline adjustment (or explicit archPointsJson) to follow the unilateral dental arch."
+      "parameters": {
+        "slabThicknessMm": 10,
+        "slabMode": "raysum",
+        "crossSectionSpacingMm": 5,
+        "crossSectionWidthMm": 24,
+        "crossSectionHeightMm": 32,
+        "archPointsJson": "[[26.24,13.56,-10.27],[18.34,32.25,-10.27],[12.55,45.06,-10.27],[3.2,49.41,-10.27],[-1.6,49.25,-10.27],[-11.79,46.53,-10.27],[-18.89,33.84,-10.27],[-26.2,15.3,-10.27]]"
+      }
     }
   }
 ]

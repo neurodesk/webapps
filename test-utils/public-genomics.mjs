@@ -3,18 +3,18 @@ import { expect } from '@playwright/test';
 
 export const genomicsStudies = {
   'block-map': {
-    id: 't2t-reference-blocks',
-    status: 'Synteny ready · 678 blocks',
+    id: 'yeast-scer-spar-synteny',
+    status: 'Synteny ready · 993 blocks',
     views: ['Synteny Ribbons', 'Blocks'],
-    report: 'Unavailable',
+    report: 'Spar_chr1',
     summary: {
-      validLines: 747, keptBlocks: 678, queryContigs: 24, targetContigs: 24,
-      weightedIdentity: 99.571, inversionPct: 0.67, totalBlockBp: 2870360552,
+      validLines: 1138, keptBlocks: 993, queryContigs: 16, targetContigs: 16,
+      weightedIdentity: 86.839, inversionPct: 4.95, totalBlockBp: 10265889,
     },
-    exports: { blocksTsv: ['chr1\t248387328\t146255029\t148491499\t-\tchr1\t248956422\t146316860\t'] },
+    exports: { blocksTsv: ['Spar_chr1\t220177\t6444\t8174\t+\tScer_chr1\t230218\t7290\t'] },
     checkRows(rows) {
-      assert.equal(rows.length, 678);
-      assert.equal(rows.filter(row => row.split('\t')[4] === '-').length, 140);
+      assert.equal(rows.length, 993);
+      assert.equal(rows.filter(row => row.split('\t')[4] === '-').length, 67);
     },
   },
   'cell-atlas': {
@@ -32,14 +32,14 @@ export const genomicsStudies = {
     },
   },
   'spatial-map': {
-    id: 'visium-coronal',
+    id: 'visium-mouse-brain-coronal',
     status: 'Spatial ready · 2702 spots · Mbp',
     views: ['Domain Summary', 'Spatial Genes'],
     report: 'Mbp',
-    summary: { nSpots: 2702, nGenes: 5, selectedGene: 'Mbp', moransI: 0.86905 },
+    summary: { nSpots: 2702, nGenes: 45, selectedGene: 'Mbp', moransI: 0.86905 },
     exports: {
-      domainsCsv: ['Unassigned,2702,'],
-      genesCsv: ['Mbp,0.86905,', 'Mobp,', 'Slc17a7,', 'Gfap,', 'Gad1,'],
+      domainsCsv: ['Domain_01,565,'],
+      genesCsv: ['Nrgn,0.88340,', 'Mbp,0.86905,', 'Slc17a7,0.86605,'],
     },
   },
   'gwas-view': {

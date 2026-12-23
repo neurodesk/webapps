@@ -14,7 +14,7 @@ The [exported workflow CI](../../.github/workflows/neuroflow.yml) pins NeuroFlow
 
 ## Scientific inputs and checks
 
-The existing DWI Correct example `ds006676-s3p1` supplies the scientific inputs. [Its manifest](../../apps/dwicorrect/examples.json) pins each file, checksum and byte count. The primary image, bval, bvec and sidecar fill the four primary workflow inputs. The PA image and its sidecar fill `reverse` and `reverseSidecar`. The example is a 112 × 112 × 72 series with 141 volumes, including 13 b0 volumes and two diffusion shells. It is a full public series, not a cropped fixture.
+The existing DWI Correct example `ds006676-s3p1-compact` supplies the scientific inputs. [Its manifest](../../apps/dwicorrect/examples.json) pins each file, checksum and byte count. The primary image, bval, bvec and sidecar fill the four primary workflow inputs. The PA image and its sidecar fill `reverse` and `reverseSidecar`. The example is a 112 × 112 × 72 series with 36 volumes, including b0 volumes and two diffusion shells extracted from the full public `ds006676` acquisition.
 
 The [DWI Correct browser test](../../apps/dwicorrect/e2e/smoke.spec.js) sends these files through the split automation roles and checks correction, rotated gradients, acquisition metadata, motion/outlier reports and the corrected mean-b0 download. The mean includes corrected volumes whose b-value is at most 50 s/mm². `DwicorrectSettings.MeanB0Threshold` records that threshold. The browser test also checks that missing acquisition metadata fails before correction starts.
 

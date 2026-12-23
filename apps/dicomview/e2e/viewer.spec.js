@@ -21,7 +21,7 @@ test('the example image can be windowed from the keyboard in FreeBrowse', async 
   test.setTimeout(300000);
   await page.goto('./');
   await page.getByRole('combobox', { name: 'Input', exact: true }).selectOption(example.id);
-  await expect(page.locator('#statusText')).toHaveText('Series 2: t1_mpr_tra_gk_v4 · 1 image', { timeout: 240000 });
+  await expect(page.locator('#statusText')).toHaveText('Series 5: anat-T1w · 1 image', { timeout: 240000 });
   const viewer = page.locator('#freebrowseViewer');
   const canvas = viewer.locator('canvas');
   await expect(canvas).toHaveAttribute('aria-label', 'Image of the selected series');
@@ -29,7 +29,7 @@ test('the example image can be windowed from the keyboard in FreeBrowse', async 
   await expect(page.locator('#emptyState')).toBeHidden();
 
   // The Volumes panel starts closed, leaving the image the whole viewer.
-  const volume = viewer.getByRole('button', { name: 'series2_t1_mpr_tra_gk_v4.nii', exact: true });
+  const volume = viewer.getByRole('button', { name: 'series5_anat-T1w.nii', exact: true });
   await expect(volume).toBeHidden();
   await viewer.getByRole('button', { name: 'Show sidebar' }).click();
   await expect(volume, 'FreeBrowse lists the volume under its date-free name').toHaveAttribute('aria-pressed', 'false');

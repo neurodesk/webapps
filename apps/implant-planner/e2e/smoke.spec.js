@@ -270,3 +270,21 @@ test("changing toothFdi away from #46 clears #46 preset landmarks and prevents i
   await page.mouse.click(box.x + box.width * 0.28, box.y + box.height * 0.42);
   await expect(page.locator("#runButton")).toBeEnabled();
 });
+
+test("bundled DentVoxel FDI 46 example clears preset landmarks on tooth change and restores them on Reset", async ({ page }) => {
+  test.setTimeout(120000);
+  const manifest = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
+  await page.goto("./");
+  await page.locator("select[data-neurodesk-example]").selectOption(manifest[0].id);
+  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 60000 });
+  await expect(page.locator("#fileInfo")).toContainText("Preset #46 landmarks loaded");
+  await expect(page.locator("#runButton")).toBeEnabled();
+
+  await page.locator("#toothFdi").selectOption("36");
+  await expect(page.locator("#statusText")).toContainText("cleared #46 starter landmarks");
+  await expect(page.locator("#runButton")).toBeDisabled();
+
+  await page.locator("#resetLandmarksBtn").click();
+  await expect(page.locator("#toothFdi")).toHaveValue("46");
+  await expect(page.locator("#runButton")).toBeEnabled();
+});

@@ -1,27 +1,38 @@
 [
   {
-    "id": "palmer-penguins",
-    "label": "Palmer Penguins · 344 observations",
-    "description": "Palmer Station LTER, 2007–2009. Three penguin species from the Palmer Archipelago. Original missing values retained (Gorman et al., palmerpenguins, CC0).",
-    "expectedResult": "Two clusters and one noise point among 342 complete observations.",
-    "license": "CC0-1.0",
+    "id": "pbmc3k-immune-embedding",
+    "label": "PBMC 3k · 800 immune cell embeddings",
+    "description": "Non-convex 2D t-SNE and 10-component PCA single-cell embeddings for 800 human peripheral blood mononuclear cells (10x Genomics PBMC 3k, Cell Ranger 1.1.0, CC BY 4.0).",
+    "expectedResult": "Identifies 3 dense immune-cell clusters and 68 noise cells (8.5%) at default radius 1.0 and minimum 5 points.",
+    "license": "CC-BY-4.0",
     "files": [
       {
         "role": "dataset",
-        "name": "penguins.csv",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/penguins.csv",
-        "sha256": "f204db2c753b0937caac3cb35258562c14f073e4bbc76be24b4c51ce22767a93",
-        "bytes": 15241
+        "name": "pbmc3k-embeddings.csv",
+        "bytes": 96685,
+        "sha256": "01d9388210a58b4c1b259ae26b5859084492aa372d11b99c8a869e8ffe667931",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dbscan/pbmc3k-immune-embedding/pbmc3k-embeddings.csv"
       }
     ],
     "automation": {
       "parameters": {
         "features": [
-          "bill_length_mm",
-          "bill_depth_mm",
-          "flipper_length_mm",
-          "body_mass_g"
-        ]
+          "tsne_1",
+          "tsne_2",
+          "pc_1",
+          "pc_2",
+          "pc_3",
+          "pc_4",
+          "pc_5",
+          "pc_6",
+          "pc_7",
+          "pc_8",
+          "pc_9",
+          "pc_10"
+        ],
+        "radius": 1,
+        "minimum": 5,
+        "standardize": true
       }
     }
   }

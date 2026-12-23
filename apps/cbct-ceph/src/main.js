@@ -486,15 +486,16 @@ async function loadFiles(
 
     const { volume, sha256 } = decoded;
     const verifiedPhantom = isVerifiedSkullPhantom(file.name, sha256);
-    const boneExample = examples.find(({ files }) => files[0].name === file.name && files[0].sha256 === sha256);
-    if (boneExample) applyFormSettings(readSettings(boneExample.automation.parameters));
+    const matchedExample = examples.find(({ files }) => files[0].name === file.name && files[0].sha256 === sha256);
+    if (matchedExample?.automation?.parameters) applyFormSettings(readSettings(matchedExample.automation.parameters));
+    const isBoneFraction = matchedExample?.id === "halle-skull-bone";
 
     input = {
       file,
       volume,
       sha256,
       isVerifiedPhantom: verifiedPhantom,
-      boneFraction: Boolean(boneExample),
+      boneFraction: isBoneFraction,
     };
     customFrankfortLandmarks = null;
 
@@ -508,7 +509,11 @@ async function loadFiles(
     syncCommittedFiles(false);
 
     const spStr = volume.spacing.map((s) => s.toFixed(2)).join("×");
-    const fhTag = boneExample ? "bone fraction · no mandible" : verifiedPhantom ? "demo FH landmarks available" : "manual Euler reorientation";
+    const fhTag = isBoneFraction
+      ? "bone fraction · no mandible"
+      : verifiedPhantom
+        ? "demo FH landmarks available"
+        : "manual Euler reorientation";
     $("fileInfo").hidden = false;
     $("fileInfo").textContent = `${file.name} · ${volume.dims.join("×")} · ${spStr} mm (${volume.affineSource}) · ${fhTag}`;
     $("dropZone").classList.add("has-files");

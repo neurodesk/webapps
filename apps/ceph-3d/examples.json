@@ -1,24 +1,23 @@
 [
   {
-    "id": "halle-skull-bone",
-    "label": "Ex vivo skull · estimated landmarks (37 MB online)",
-    "description": "Thomas Kirchner, A micro-CT of a human skull, CC BY 4.0 (https://doi.org/10.5281/zenodo.6108435). Each 1.25 mm block stores the count of bone voxels in the published, manually corrected segmentation. The specimen lacks the mandible.",
-    "expectedResult": "Review the six editable cranial guides and measure the S–N inclination. The guides are visual estimates from the scan. Mandibular measurements are unavailable.",
+    "id": "totalseg-head-ct",
+    "label": "Full-head clinical CT · all 20 cranial, mandibular & dental landmarks (TotalSegmentator)",
+    "description": "TotalSegmentator v2.0.1 case s1138 (CC BY 4.0, Zenodo 10047292), Frankfort-leveled at 1.5 mm isotropic in canonical RAS coordinates with editable starting guides for all 20 3D cephalometric landmarks.",
+    "expectedResult": "Computes complete Swennen (2006) 3D cephalometry: SNA (~77.6°), SNB (~74.1°), ANB (~3.6°), SN-FH (~5.6°), FMA (~36.9°), bilateral ramal/mandibular lengths, bicondylar/bigonial/intermolar widths, and occlusal/gonial cants.",
+    "source": "https://doi.org/10.5281/zenodo.10047292",
     "license": "CC-BY-4.0",
-    "source": "https://doi.org/10.5281/zenodo.6108435",
     "files": [
       {
-        "publisher": "ceph-3d",
         "role": "cbct",
-        "name": "halle-skull-bone.nii",
-        "url": "https://zenodo.org/api/records/6108435/files/halle_skull_segmented.nrrd/content",
-        "bytes": 5474352,
-        "sha256": "3a84829e4dc4a6b9fa607222757d72d83549b56c78fb407751b785f2359beaa5"
+        "name": "totalseg-s1138-head.nii.gz",
+        "bytes": 4159518,
+        "sha256": "99109e620f5447e54d68b4e46bc70fb15cc91d0d4184608e677c4f39857dfc45",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/ceph-3d/totalseg-head-ct/totalseg-s1138-head.nii.gz"
       }
     ],
     "automation": {
       "parameters": {
-        "landmarksJson": "{\"S\": [-2.5, 24.375, -16.875], \"N\": [-2.5, 88.125, -0.625], \"PoR\": [51.25, 5.625, -31.875], \"PoL\": [-53.75, -5.625, -33.125], \"OrR\": [32.5, 80.625, -31.875], \"OrL\": [-38.75, 75.625, -34.375]}"
+        "landmarksJson": "{\"S\":[0.0,10.5,-14.5],\"N\":[0.0,81.5,-7.5],\"Ba\":[0.0,-15.5,-54.0],\"PoR\":[52.0,-8.0,-37.5],\"PoL\":[-50.0,-9.0,-37.5],\"OrR\":[33.5,64.0,-37.5],\"OrL\":[-32.5,63.0,-37.5],\"ANS\":[0.0,80.5,-67.5],\"PNS\":[0.0,28.0,-64.5],\"A\":[0.0,73.5,-75.0],\"B\":[0.0,62.5,-112.0],\"Pg\":[0.0,58.0,-130.0],\"Me\":[0.0,52.0,-141.0],\"CoR\":[50.5,2.0,-41.0],\"CoL\":[-49.5,0.0,-41.0],\"GoR\":[44.0,9.0,-108.0],\"GoL\":[-43.0,7.0,-108.0],\"U6R\":[27.0,44.0,-91.0],\"U6L\":[-27.0,42.0,-91.0],\"U1\":[0.0,74.5,-96.5]}"
       }
     }
   }

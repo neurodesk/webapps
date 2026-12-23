@@ -10,14 +10,14 @@ export function exampleAssets(examples) {
 }
 
 /** @returns {Promise<import('../../packages/components/src/elements/example-selector.js').AppExample[]>} */
-export async function loadAppExamples(app, root = repoRoot) {
+export async function loadAppExamples(app, root = repoRoot, { uploadOnlyMap = uploadOnly } = {}) {
   let examples;
   try {
     examples = JSON.parse(await readFile(join(root, 'apps', app.id, 'examples.json'), 'utf8'));
   } catch (error) {
     throw new Error(`${app.id}: provide examples.json with a working, pinned example`, { cause: error });
   }
-  const uploads = Object.hasOwn(uploadOnly, app.id);
+  const uploads = Object.hasOwn(uploadOnlyMap, app.id);
   if (!Array.isArray(examples) || (!uploads && examples.length === 0)) {
     throw new Error(`${app.id}: examples.json must contain at least one example`);
   }

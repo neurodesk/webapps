@@ -752,9 +752,23 @@ async function init() {
     async onLoad(example, { fetchFiles, assertCurrent }) {
       const files = await fetchFiles();
       await enqueueLoad(async () => {
-        for (const file of files) {
+        const loadedSurfaces = [];
+        for (let idx = 0; idx < files.length; idx++) {
           assertCurrent();
-          await loadSurface(file, { assertCurrent, rethrow: true });
+          const role = example.files?.[idx]?.role;
+          if (role === 'overlay') {
+            const targetEntry = loadedSurfaces[loadedSurfaces.length - 1] ?? activeSurface();
+            await addOverlay(files[idx], {
+              assertCurrent,
+              rethrow: true,
+              targetEntry,
+              shareToEntries: loadedSurfaces.filter(entry => entry !== targetEntry),
+            });
+          } else {
+            await loadSurface(files[idx], { assertCurrent, rethrow: true });
+            const active = activeSurface();
+            if (active && !loadedSurfaces.includes(active)) loadedSurfaces.push(active);
+          }
         }
       });
     },
@@ -1332,23 +1346,31 @@ function removeSurface(id) {
   setStatus(`Removed ${entry.name}; load a surface to begin`);
 }
 
-async function addOverlay(file) {
-  const entry = activeSurface();
+async function addOverlay(file, { assertCurrent, rethrow = false, targetEntry = null, shareToEntries = null } = {}) {
+  const entry = targetEntry ?? activeSurface();
   if (!entry) return;
-  setStatus(`Loading overlay ${file.name}…`, { busy: true });
+  setStatus(`Loading overlay ${file.name}…`, { busy: true, cancel: Boolean(assertCurrent) });
+  let layer = null;
   try {
     const display = {
       opacity: Number(ui.overlayOpacity.value),
       colormap: selectedColormapKey()
     };
+    const isLabel = await isFreeSurferLabel(file);
+    assertCurrent?.();
     // NiiVue cannot read a FreeSurfer .label, so we expand it ourselves. It is
     // also sparse — a list of the vertices in the region — where every format
     // NiiVue does read is one value per vertex.
-    const layer = await isFreeSurferLabel(file)
-      ? attachValueLayer(state.nv, entry.mesh,
-        labelToValues(await file.text(), entry.geometry.vertexCount).values,
-        { ...display, name: file.name })
-      : await loadOverlay(state.nv, entry.mesh, file, display);
+    if (isLabel) {
+      const text = await file.text();
+      assertCurrent?.();
+      layer = attachValueLayer(state.nv, entry.mesh,
+        labelToValues(text, entry.geometry.vertexCount).values,
+        { ...display, name: file.name });
+    } else {
+      layer = await loadOverlay(state.nv, entry.mesh, file, display);
+      assertCurrent?.();
+    }
 
     const initialLayerState = overlayLayerState(layer);
     const overlay = {
@@ -1368,34 +1390,61 @@ async function addOverlay(file) {
       // one checkbox away.
       ignoreMask: isCurvatureName(file.name)
     };
-    entry.overlays.push(overlay);
-    entry.activeOverlayId = overlay.id;
-    state.overlayLayer = layer;
-    state.overlayAutoRange = overlay.autoRange;
+    const prevActiveOverlayId = entry.activeOverlayId;
+    const prevOverlayLayer = state.overlayLayer;
+    const prevOverlayAutoRange = state.overlayAutoRange;
+    const sharedClones = [];
+    try {
+      entry.overlays.push(overlay);
+      entry.activeOverlayId = overlay.id;
+      state.overlayLayer = layer;
+      state.overlayAutoRange = overlay.autoRange;
 
-    // readLayer appends, so the ROI layer is no longer last, and an exempt
-    // overlay has to sink below the ones the mask cuts holes in.
-    applyOverlayMask(entry, overlay);
-    restackLayers(entry);
+      // readLayer appends, so the ROI layer is no longer last, and an exempt
+      // overlay has to sink below the ones the mask cuts holes in.
+      applyOverlayMask(entry, overlay);
+      restackLayers(entry);
 
-    syncOverlayControls();
-    // Before the status line, so an overlay loaded while one of these maps is
-    // already selected gets the same window, and the message reports it.
-    const snapped = applyColormapWindow();
-    // After the window, so the copies start with the same one. Same subject
-    // means the same vertex indexing, and one value per vertex means the file
-    // says the same thing on lh.white as on lh.inflated.
-    const shared = ui.overlayShare.checked ? shareOverlay(entry, overlay) : 0;
-    const sharedNote = shared ? ` Applied to ${shared} matching surface${shared === 1 ? '' : 's'} too.` : '';
-    const displayedRange = overlayLayerState(layer).range;
-    setStatus(`Overlay ${file.name} loaded`, {
-      detail: (snapped
-        ? snapped.note
-        : `Display window ${displayedRange.low.toFixed(3)} to ${displayedRange.high.toFixed(3)}.`)
-        + sharedNote
-    });
-    repaint();
+      syncOverlayControls();
+      // Before the status line, so an overlay loaded while one of these maps is
+      // already selected gets the same window, and the message reports it.
+      const snapped = applyColormapWindow();
+      // After the window, so the copies start with the same one. Same subject
+      // means the same vertex indexing, and one value per vertex means the file
+      // says the same thing on lh.white as on lh.inflated.
+      const shareTargets = ui.overlayShare.checked ? null : shareToEntries;
+      const shared = (ui.overlayShare.checked || (shareTargets && shareTargets.length > 0))
+        ? shareOverlay(entry, overlay, shareTargets, sharedClones)
+        : 0;
+      const sharedNote = shared ? ` Applied to ${shared} matching surface${shared === 1 ? '' : 's'} too.` : '';
+      const displayedRange = overlayLayerState(layer).range;
+      setStatus(`Overlay ${file.name} loaded`, {
+        detail: (snapped
+          ? snapped.note
+          : `Display window ${displayedRange.low.toFixed(3)} to ${displayedRange.high.toFixed(3)}.`)
+          + sharedNote
+      });
+      repaint();
+    } catch (commitError) {
+      const ovIdx = entry.overlays.indexOf(overlay);
+      if (ovIdx !== -1) entry.overlays.splice(ovIdx, 1);
+      entry.activeOverlayId = prevActiveOverlayId;
+      state.overlayLayer = prevOverlayLayer;
+      state.overlayAutoRange = prevOverlayAutoRange;
+      for (const { surface, cloned } of sharedClones) {
+        const ci = surface.overlays.indexOf(cloned);
+        if (ci !== -1) surface.overlays.splice(ci, 1);
+        const li = surface.mesh?.layers?.indexOf(cloned.layer) ?? -1;
+        if (li !== -1) surface.mesh.layers.splice(li, 1);
+      }
+      throw commitError;
+    }
   } catch (error) {
+    if (layer && entry.mesh?.layers) {
+      const idx = entry.mesh.layers.indexOf(layer);
+      if (idx !== -1) entry.mesh.layers.splice(idx, 1);
+    }
+    if (rethrow) throw error;
     setStatus(`Could not load overlay ${file.name}: ${error.message}`, { error: true });
   }
 }
@@ -1558,13 +1607,20 @@ function matchingSurfaces(entry) {
  *
  * @returns {number} how many surfaces received a copy
  */
-function shareOverlay(entry, overlay) {
+function shareOverlay(entry, overlay, targets = null, record = null) {
   overlay.groupId ??= state.nextId++;
   let copies = 0;
-  for (const other of matchingSurfaces(entry)) {
+  const candidates = targets
+    ? matchingSurfaces(entry).filter((other) => targets.includes(other))
+    : matchingSurfaces(entry);
+  for (const other of candidates) {
     if (other.overlays.some((candidate) => candidate.groupId === overlay.groupId)) continue;
     // Separate loads retain their identity even when filenames match.
+    const before = other.overlays.length;
     cloneOverlayTo(other, overlay);
+    if (record && other.overlays.length > before) {
+      record.push({ surface: other, cloned: other.overlays[other.overlays.length - 1] });
+    }
     copies++;
   }
   return copies;

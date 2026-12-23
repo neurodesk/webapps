@@ -1,5 +1,35 @@
 [
   {
+    "id": "eunomia-vocab-upgrade-audit",
+    "label": "OHDSI Eunomia · Vocabulary upgrade & replacement benchmark",
+    "description": "Compact 250-patient OHDSI Eunomia CDM v5.3 cohort paired with a legacy Sinusitis Drugs Concept Set JSON (Apache-2.0) containing deprecated (D/U), non-standard ICD10CM/NDC, domain-migrated, multi-hop 'Concept replaced by' chains, and unmapped concepts.",
+    "expectedResult": "Audits 2,489 clinical rows (92.45% standard), flagging 3 deprecated, 3 non-standard, 1 domain-mismatched, and 2 unmapped concepts with 6 auto-remappable replacement mappings.",
+    "license": "Apache-2.0",
+    "automation": {
+      "parameters": {
+        "focusTable": "all",
+        "includeUnmapped": true,
+        "minCellCount": 5
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "eunomia_vocab_upgrade_audit.zip",
+        "bytes": 89362,
+        "sha256": "050fbc23af8490bc94dbe2187b9cf5b9ad3f77173cca7dfbc9d7c41654cb14bc",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/omop-vocab-audit/eunomia-vocab-upgrade-audit/eunomia_vocab_upgrade_audit.zip"
+      },
+      {
+        "role": "dataset",
+        "name": "sinusitis_drugs_legacy_concept_set.json",
+        "bytes": 5464,
+        "sha256": "6fe8a4903987b296d9b402b5f144b8229b354a64eeb35a22a3a691536a4c49cc",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/omop-vocab-audit/eunomia-vocab-upgrade-audit/sinusitis_drugs_legacy_concept_set.json"
+      }
+    ]
+  },
+  {
     "id": "eunomia-gibleed-vocab-audit",
     "label": "OHDSI Eunomia GiBleed · CDM v5.3 vocabulary audit",
     "description": "Audits all 335,242 clinical rows across populated domain tables in OHDSI EunomiaDatasets GiBleed (Apache-2.0) against its loaded Athena vocabulary tables.",

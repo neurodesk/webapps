@@ -1,19 +1,19 @@
 {
   "inputs": {
-    "ds005577-slab": {
-      "sub-107_dir-AP_desc-slab_dwi.nii.gz": "d72d28a4bc8e897e093547b6915cb3eb49f0da3e8b4fbb2233377c5be32c0c4b",
-      "sub-107_dir-AP_desc-slab_dwi.bval": "da890b74d0a531fda05d164ad12600aec9507cf42854bc04303b0f29b62f70f1",
-      "sub-107_dir-AP_desc-slab_dwi.bvec": "6f8270c6568dd1b6e781bfb746ec221a2e4e484be0950a4a7c4deaed35303794",
-      "sub-107_dir-AP_desc-slab_dwi.json": "85cab96a1aa3b9edcdcd22e7699262ec7bc4c9d6abebe79635db5eb177524af6"
+    "ds005577-fullbrain": {
+      "sub-107_dir-AP_desc-fullbrain8vol_dwi.nii.gz": "5725c023f1b77f81eacf507e811ae25c9f3f14d3d63c45c51d2c8fa17cdaa74f",
+      "sub-107_dir-AP_desc-fullbrain8vol_dwi.bval": "28e1c9b5c2e4b3f9a1ce5434683bf949f688b36388d03a11058f4c5af1a86e3b",
+      "sub-107_dir-AP_desc-fullbrain8vol_dwi.bvec": "d1abe17795d1a25c18ef51f2dd115a786e8433cc096b67ec32e7cc7471e060bd",
+      "sub-107_dir-AP_desc-fullbrain8vol_dwi.json": "d5b92a311a1b48cee9a0d5eaf8f190e7429f262012a294fba713476926cb16bc"
     }
   },
   "browser": {
     "path": "apps/degibbs/e2e/reference.spec.js: the app's degibbs automation, degibbs workers, built assets",
-    "app": "degibbs 0.3.20261022",
+    "app": "degibbs 0.5.20261219",
     "browser": "Chromium 156.0.8078.4",
-    "seconds": 9,
+    "seconds": 26,
     "provenance": {
-      "ds005577-slab": {
+      "ds005577-fullbrain": {
         "method": "mrdegibbs-3.0.8-port",
         "sliceAxes": [
           0,
@@ -27,13 +27,13 @@
             "converter": null,
             "candidates": [
               {
-                "filename": "sub-107_dir-AP_desc-slab_dwi.nii.gz",
-                "sha256": "ab50eb0896a7b2cf22033b657dad444e7b14533e6e062ed75f0a747dca46370a",
+                "filename": "sub-107_dir-AP_desc-fullbrain8vol_dwi.nii.gz",
+                "sha256": "9f14db04252d9817902cb290be3bcdf2f589bfd91a9326a64277d264fb1c295f",
                 "dimensions": [
                   120,
                   120,
-                  8,
-                  101
+                  75,
+                  8
                 ],
                 "metadata": {
                   "Modality": "MR",
@@ -54,34 +54,34 @@
               }
             ],
             "selected": [
-              "ab50eb0896a7b2cf22033b657dad444e7b14533e6e062ed75f0a747dca46370a"
+              "9f14db04252d9817902cb290be3bcdf2f589bfd91a9326a64277d264fb1c295f"
             ]
           }
         }
       }
     },
     "outputs": {
-      "ds005577-slab": {
+      "ds005577-fullbrain": {
         "image": {
           "name": "sub-107_dir-AP_desc-degibbs_dwi.nii.gz",
-          "bytes": 40971234,
-          "sha256": "f4c48e5c6208f50cd3b58088efd18064f8223157116418bdf84b0f78dbad25ea",
-          "decompressedSha256": "74f3c01817406b4f8e8ee5679010c57b6483a08ae7ef53afcf04b38e68109598"
+          "bytes": 30257017,
+          "sha256": "da74434c630972a4d3ab22d5b92f338c2486af8d3add195d881c94a3765c5e22",
+          "decompressedSha256": "265b6e37a1039e54bf662ce344c1a1471fdcef1ba3b1b5978da566b4df54b633"
         },
         "bval": {
           "name": "sub-107_dir-AP_desc-degibbs_dwi.bval",
-          "bytes": 472,
-          "sha256": "da890b74d0a531fda05d164ad12600aec9507cf42854bc04303b0f29b62f70f1"
+          "bytes": 34,
+          "sha256": "28e1c9b5c2e4b3f9a1ce5434683bf949f688b36388d03a11058f4c5af1a86e3b"
         },
         "bvec": {
           "name": "sub-107_dir-AP_desc-degibbs_dwi.bvec",
-          "bytes": 2630,
-          "sha256": "6f8270c6568dd1b6e781bfb746ec221a2e4e484be0950a4a7c4deaed35303794"
+          "bytes": 183,
+          "sha256": "d1abe17795d1a25c18ef51f2dd115a786e8433cc096b67ec32e7cc7471e060bd"
         },
         "sidecar": {
           "name": "sub-107_dir-AP_desc-degibbs_dwi.json",
-          "bytes": 2442,
-          "sha256": "9e319def376daafaef729a74520040c4cc51e198150f651af75c6a10cac998bd"
+          "bytes": 3464,
+          "sha256": "e26e65c10b524dc0de6b0f14742231afc9e90fea38cc53c1a8d229438066ebf6"
         }
       }
     }

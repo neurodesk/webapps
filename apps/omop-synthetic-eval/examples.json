@@ -1,5 +1,35 @@
 [
   {
+    "id": "eunomia-gibleed-matched-twin",
+    "label": "OHDSI Eunomia GiBleed · Reference vs statistical twin (CDM v5.4)",
+    "description": "Matched comparison of OHDSI Eunomia GiBleed v5.3.1 (2,694 patients, Apache-2.0) against a 1,500-patient Gaussian-copula OMOP CDM v5.4 statistical twin generated with omop-core (seed 2026), demonstrating PASS, WARNING, and REVIEW fidelity, privacy, and utility tiers.",
+    "expectedResult": "Benchmarks 2,694 reference vs 1,500 twin persons across 9 fidelity, correlation, DCR privacy, and pMSE utility metrics with Condition/Drug Spearman rho > 0.99, Age KS < 0.05, and DCR ratio ~1.25.",
+    "license": "Apache-2.0",
+    "automation": {
+      "parameters": {
+        "topConcepts": 50,
+        "maxPrivacySample": 500,
+        "minCellCount": 5
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "GiBleed_5.3.zip",
+        "bytes": 6861852,
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip"
+      },
+      {
+        "role": "dataset",
+        "name": "gibleed_statistical_twin_5.4.zip",
+        "bytes": 1313961,
+        "sha256": "d86993076bb577f20e186c891d523b351ff3cc1b8dd87cd5dea1e72b558831e7",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/omop-synthetic-eval/eunomia-gibleed-matched-twin/gibleed_statistical_twin_5.4.zip"
+      }
+    ]
+  },
+  {
     "id": "mimic-vs-synthea-bc-eval",
     "label": "MIMIC-IV Demo OMOP vs Synthea Breast Cancer OMOP",
     "description": "Compares real de-identified PhysioNet MIMIC-IV Demo OMOP v0.9 (100 ICU patients, ODbL-1.0) against synthetic Synthea Breast Cancer OMOP v5.3.1 (278 patients, Apache-2.0) to demonstrate fidelity, DCR privacy ratio and discriminator AUROC.",

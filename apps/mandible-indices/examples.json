@@ -1,21 +1,28 @@
 [
   {
-    "id": "sts2d-panoramic",
-    "label": "Panoramic radiograph · mixed dentition",
-    "description": "STS-2D-Tooth C_L_01, CC BY 4.0. Pediatric panoramic radiograph without a verified calibration.",
-    "expectedResult": "Place bilateral landmarks for ratios only. Absolute thicknesses and adult screening thresholds do not apply.",
+    "id": "dentex-adult-opg",
+    "label": "Adult panoramic radiograph · permanent dentition (DENTEX)",
+    "description": "High-resolution adult permanent-dentition panoramic radiograph (val_18, 2000×876 px) from the MICCAI 2023 DENTEX Challenge dataset (Zenodo 7812323, CC BY 4.0), with verified bilateral condyle, gonion, mental foramen, and inferior mandibular cortex landmarks.",
+    "expectedResult": "Computes bilateral Panoramic Mandibular Index (PMI), Habets-type ramus height asymmetry (Co–Go), Klemetti MCI cortical class (C1), and perpendicular inferior cortical intensity profiles.",
     "license": "CC-BY-4.0",
+    "source": "https://doi.org/10.5281/zenodo.7812323",
     "files": [
       {
         "role": "image",
-        "name": "sts2d-clinical-panoramic.png",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/14d38c9623eaa3b0b89c3ef71885c346cc80af92/dental/clinical-examples/sts2d-clinical-panoramic.png",
-        "sha256": "e1b2e1a858fbfa21ccd39d2ca0ecfb373cb7d2116698ab39e279b33ce52c9d67",
-        "bytes": 97180
+        "name": "dentex-adult-panoramic.png",
+        "bytes": 873996,
+        "sha256": "48e6f1372b095b5f4190c176af61be15a58e0d438bc7c2f84c37f394676bef43",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/mandible-indices/dentex-adult-opg/dentex-adult-panoramic.png"
       }
     ],
     "automation": {
-      "unavailable": "Requires manual mandibular landmark placement."
+      "parameters": {
+        "autoRefineCortex": true,
+        "pixelsPerMm": 0,
+        "mciRight": "C1",
+        "mciLeft": "C1",
+        "landmarksJson": "{\"R_CO\":{\"x\":342,\"y\":205},\"R_GO\":{\"x\":382,\"y\":558},\"R_MF\":{\"x\":752,\"y\":655},\"R_MC_IN\":{\"x\":735,\"y\":745},\"R_MC_OUT\":{\"x\":722,\"y\":778},\"L_CO\":{\"x\":1678,\"y\":205},\"L_GO\":{\"x\":1622,\"y\":558},\"L_MF\":{\"x\":1265,\"y\":655},\"L_MC_IN\":{\"x\":1278,\"y\":746},\"L_MC_OUT\":{\"x\":1290,\"y\":779}}"
+      }
     }
   }
 ]

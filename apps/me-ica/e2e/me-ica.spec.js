@@ -11,7 +11,7 @@ import { gzipSync, gunzipSync } from "node:zlib";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const expected = JSON.parse(readFileSync(new URL("./expected.json", import.meta.url), "utf8"));
-const example = examples[0];
+const example = examples.find((e) => e.id === "motor-3echo") ?? examples[0];
 const local = process.env.ME_ICA_EXAMPLE_DIR;
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
@@ -72,9 +72,10 @@ async function openLifecycleExample(page, firstResponse) {
     });
   }
   await page.goto("/");
-  await page.locator("[data-neurodesk-examples]").evaluate((selector, files) => {
-    selector.examples = [{ ...selector.examples[0], label: "Synthetic echo lifecycle fixture", files }];
-  }, files);
+  await page.locator("[data-neurodesk-examples]").evaluate((selector, { id, files }) => {
+    const base = selector.examples.find((entry) => entry.id === id) ?? selector.examples[0];
+    selector.examples = [{ ...base, id, label: "Synthetic echo lifecycle fixture", files }];
+  }, { id: example.id, files });
   return () => attempts;
 }
 

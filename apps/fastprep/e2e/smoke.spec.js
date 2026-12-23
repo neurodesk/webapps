@@ -194,7 +194,7 @@ test("the example runs end to end and downloads the derivatives @slow", async ({
   const log = [];
   page.on("console", (m) => log.push(m.text()));
   await page.goto("/");
-  await page.locator("select[data-neurodesk-example]").selectOption("motor3t");
+  await page.locator("select[data-neurodesk-example]").selectOption("motor3t-compact");
   await expect(page.locator("#fileInfo")).toContainText("6 files · sub-01", { timeout: 300_000 });
   const t0 = Date.now();
   await page.locator("#runButton").click();

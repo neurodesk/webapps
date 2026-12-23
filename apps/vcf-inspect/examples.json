@@ -1,22 +1,25 @@
 [
   {
-    "id": "real-tp53-grch38-ensembl",
-    "label": "Real human TP53 variants (Ensembl GRCh38, 195 SNVs)",
-    "description": "Stratified sample of 195 genuine GRCh38 TP53 dbSNP SNVs (at most 16 per raw Ensembl consequence class; unfiltered FILTER=.) annotated via live Ensembl REST VEP (EMBL-EBI Ensembl Open Access data terms).",
-    "expectedResult": "Parses 195 unfiltered chr17 SNVs (91 transitions, 104 transversions, Ts/Tv 0.875) with chromosome and Ts/Tv summary and filtered VCF, TSV, and JSON export.",
+    "id": "giab-ashkenazim-trio-grch38",
+    "label": "NIST GIAB Ashkenazim Trio (GRCh38) · 2,670 variants",
+    "description": "Three-sample NIST/GIAB v4.2.1 Ashkenazim Trio (HG002, HG003, HG004) GRCh38 PacBio HiFi DeepVariant VCF spanning chr17 (TP53), chr20, and chr22 (CYP2D6) with continuous QUAL, INFO/DP, FORMAT/GT:DP:GQ, SNVs, indels, and both PASS and RefCall sites (U.S. Government Public Domain).",
+    "expectedResult": "Retains 2,250 PASS variants across chr17/chr20/chr22 (1,732 SNVs, 256 ins, 262 del, Ts/Tv 2.63) with rich QUAL, Depth, Chroms, and 3-sample genotype summaries; unchecking PASS-only reveals 420 RefCall sites.",
+    "license": "Public-Domain",
     "automation": {
       "parameters": {
-        "passOnly": false,
+        "passOnly": true,
+        "minQual": 0,
+        "minDepth": 0,
         "chrom": ""
       }
     },
     "files": [
       {
         "role": "dataset",
-        "name": "tp53-ensembl-grch38-vep.vcf.gz",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/tp53-ensembl-grch38-vep.vcf.gz",
-        "sha256": "0f12c1087880c1119ba0a6d4490382cb3c9f4f6f0243a23456a2be508cb77cf8",
-        "bytes": 17712
+        "name": "giab-hg002-trio-grch38.vcf.gz",
+        "bytes": 60811,
+        "sha256": "41b71043a33c4848a6afd25eca577370b71a6fdbdeb9c118e9eac70dc416e575",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/vcf-inspect/giab-ashkenazim-trio-grch38/giab-hg002-trio-grch38.vcf.gz"
       }
     ]
   }

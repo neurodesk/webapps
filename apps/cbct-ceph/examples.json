@@ -1,25 +1,24 @@
 [
   {
-    "id": "halle-skull-bone",
-    "label": "Ex vivo skull · bone fraction (37 MB online)",
-    "description": "Thomas Kirchner, A micro-CT of a human skull, CC BY 4.0 (https://doi.org/10.5281/zenodo.6108435). Each 1.25 mm block stores the count of bone voxels in the published, manually corrected segmentation. The specimen lacks the mandible.",
-    "expectedResult": "Project the measured bone distribution and check the exported image scale. This example demonstrates projection geometry only. It has no tissue attenuation values or validated clinical landmarks.",
+    "id": "totalseg-head-ct",
+    "label": "Full-head clinical CT · intact cranium, mandible & soft tissue (TotalSegmentator)",
+    "description": "TotalSegmentator v2.0.1 case s1138 (CC BY 4.0, Zenodo 10047292), Frankfort-leveled and centered at 1.5 mm isotropic resolution in calibrated Hounsfield Units. Contains intact cranium, mandible, dentition in occlusion without streak artifact, and soft-tissue nasal/lip/chin profile.",
+    "expectedResult": "Synthesizes a calibrated perspective lateral cephalogram showing cranial base, maxilla, intact mandible, dentition, and soft-tissue profile in <1 s offline.",
+    "source": "https://doi.org/10.5281/zenodo.10047292",
     "license": "CC-BY-4.0",
-    "source": "https://doi.org/10.5281/zenodo.6108435",
     "files": [
       {
-        "publisher": "cbct-ceph",
         "role": "image",
-        "name": "halle-skull-bone.nii",
-        "url": "https://zenodo.org/api/records/6108435/files/halle_skull_segmented.nrrd/content",
-        "bytes": 5474352,
-        "sha256": "3a84829e4dc4a6b9fa607222757d72d83549b56c78fb407751b785f2359beaa5"
+        "name": "totalseg-s1138-head.nii.gz",
+        "bytes": 4159518,
+        "sha256": "99109e620f5447e54d68b4e46bc70fb15cc91d0d4184608e677c4f39857dfc45",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/cbct-ceph/totalseg-head-ct/totalseg-s1138-head.nii.gz"
       }
     ],
     "automation": {
       "parameters": {
         "view": "lateral-right",
-        "geometry": "orthogonal",
+        "geometry": "perspective",
         "mode": "ray-sum"
       }
     }

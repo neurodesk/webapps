@@ -1,5 +1,26 @@
 [
   {
+    "id": "sct-t2star-graymatter",
+    "label": "Axial T2* spinal cord MRI · gray matter (SCT, MIT)",
+    "description": "Real axial T2*-weighted human cervical spinal cord MRI from Spinal Cord Toolbox testing data (r20250506, MIT). Choose the Gray matter task to segment the butterfly-shaped cord gray matter.",
+    "expectedResult": "Segments the cervical spinal cord gray matter butterfly cleanly and exports a downloadable mask.",
+    "license": "MIT",
+    "files": [
+      {
+        "role": "image",
+        "name": "sct_t2star_cervical_cord.nii.gz",
+        "bytes": 764351,
+        "sha256": "5f82e4bb4320e8b95825d96031c9e009c911e2dad8c893058f466f867c38a2a8",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/spinalcordtoolbox/sct-t2star-graymatter/sct_t2star_cervical_cord.nii.gz"
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "task": "graymatter"
+      }
+    }
+  },
+  {
     "id": "t2-cord",
     "label": "T2-weighted spinal cord MRI",
     "description": "The SCT T2 spinal-cord reference case. Choose the Spinal cord task to segment the cord.",

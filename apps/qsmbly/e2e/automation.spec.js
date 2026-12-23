@@ -4,7 +4,8 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readNifti } from '../../../packages/components/src/file-io/NiftiUtils.js';
 
-const [example] = JSON.parse(await readFile(new URL('../examples.json', import.meta.url)));
+const examples = JSON.parse(await readFile(new URL('../examples.json', import.meta.url)));
+const example = examples.find(entry => entry.id === 'real-brain-qsm') ?? examples[0];
 
 test('typed QSM reconstruction runs the real brain example to a susceptibility download', async ({ page }) => {
   test.setTimeout(600000);

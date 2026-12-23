@@ -4,7 +4,9 @@ import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const [example] = JSON.parse(await readFile(new URL('../../../apps/qsmbly/examples.json', import.meta.url), 'utf8'));
+const examples = JSON.parse(await readFile(new URL('../../../apps/qsmbly/examples.json', import.meta.url), 'utf8'));
+const example = examples.find((entry) => entry.id === 'real-brain-qsm');
+if (!example) throw new Error('apps/qsmbly/examples.json is missing real-brain-qsm');
 export const EXAMPLE = example;
 
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');

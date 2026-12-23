@@ -48,7 +48,7 @@ async function prefetch(id, workDir) {
 const work = await mkdtemp(join(tmpdir(), "vcf-inspect-cli-check-"));
 try {
   const synPath = await prefetch("synthetic-vcf-chr20-21", work);
-  const tp53Path = await prefetch("real-tp53-grch38-ensembl", work);
+  const giabPath = await prefetch("giab-ashkenazim-trio-grch38", work);
 
   const selfCheck = runCli(["self-check"]);
   check(selfCheck.status === 0, `self-check exits 0 (status ${selfCheck.status})`);
@@ -63,11 +63,12 @@ try {
   check(Math.abs(synSum.tsTvRatio - 2.0) < 1e-6, `synthetic PASS Ts/Tv = ${synSum.tsTvRatio} (expected 2.00)`);
 
   const outReal = join(work, "out-real");
-  const runReal = runCli([tp53Path, outReal, "--all", "--offline"]);
-  check(runReal.status === 0, `real-tp53-grch38-ensembl --all exits 0${runReal.status ? ` (${runReal.stderr.trim()})` : ""}`);
-  const realSum = JSON.parse(await readFile(join(outReal, "tp53-ensembl-grch38-vep_summary.json"), "utf8")).summary;
-  check(realSum.totalRecords === 195 && realSum.matchedRecords === 195, `TP53 Ensembl records = ${realSum.matchedRecords}/${realSum.totalRecords} (expected 195)`);
-  const filteredVcf = await readFile(join(outReal, "tp53-ensembl-grch38-vep_filtered.vcf"), "utf8");
+  const runReal = runCli([giabPath, outReal, "--offline"]);
+  check(runReal.status === 0, `giab-ashkenazim-trio-grch38 (PASS-only) exits 0${runReal.status ? ` (${runReal.stderr.trim()})` : ""}`);
+  const realSum = JSON.parse(await readFile(join(outReal, "giab-hg002-trio-grch38_summary.json"), "utf8")).summary;
+  check(realSum.matchedRecords === 2250 && realSum.totalRecords >= 2250, `GIAB Trio PASS records = ${realSum.matchedRecords}/${realSum.totalRecords} (expected 2250)`);
+  check(Math.abs(realSum.tsTvRatio - 2.63) < 0.02, `GIAB Trio PASS Ts/Tv = ${realSum.tsTvRatio} (expected ~2.63)`);
+  const filteredVcf = await readFile(join(outReal, "giab-hg002-trio-grch38_filtered.vcf"), "utf8");
   check(filteredVcf.includes("#CHROM\tPOS\tID\tREF\tALT"), "filtered VCF carries standard header");
 } finally {
   await rm(work, { recursive: true, force: true });

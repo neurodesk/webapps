@@ -1,5 +1,26 @@
 [
   {
+    "id": "eunomia-multiage-diagnostics-bundle",
+    "label": "OHDSI Eunomia · Multi-age overlapping CohortDiagnostics CSV bundle",
+    "description": "Precomputed OHDSI CohortDiagnostics CSV bundle derived from Eunomia GiBleed (Apache-2.0) covering 5 overlapping multi-age cohorts (Acetaminophen, Ibuprofen, Aspirin, Viral sinusitis, Acute viral pharyngitis) with 31 populated age/sex incidence strata and 10 non-zero pairwise overlaps.",
+    "expectedResult": "Imports 46 CohortDiagnostics rows (5 cohort counts, 31 populated age/sex incidence strata, and 10 non-zero pairwise overlap comparisons).",
+    "license": "Apache-2.0",
+    "automation": {
+      "parameters": {
+        "minCellCount": 5
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "eunomia_multiage_cohort_diagnostics.zip",
+        "bytes": 1449,
+        "sha256": "1e60bf95da4ab6eb9c42f67a1fbce2c8b58fe765b9c04e24d6a8a0feadac6b0b",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/omop-cohort-diagnostics/eunomia-multiage-diagnostics-bundle/eunomia_multiage_cohort_diagnostics.zip"
+      }
+    ]
+  },
+  {
     "id": "eunomia-gibleed-diagnostics",
     "label": "OHDSI Eunomia GiBleed · Celecoxib vs Diclofenac diagnostics",
     "description": "Computes 5-window temporal characterization, cohort overlap and age/sex-stratified incidence rates (with Byar 95% Poisson CIs) for Celecoxib vs Diclofenac in GiBleed (Apache-2.0).",
@@ -21,27 +42,6 @@
         "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
         "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
         "bytes": 6861852
-      }
-    ]
-  },
-  {
-    "id": "gibleed-cohort-diagnostics-bundle",
-    "label": "OHDSI CohortDiagnostics CSV · Precomputed bundle",
-    "description": "Precomputed OHDSI CohortDiagnostics CSV tables (cohort_count.csv, incidence_rate.csv and cohort_overlap.csv) for in-observation Celecoxib (1,800), Diclofenac (830) and GI Hemorrhage (479) cohorts derived from Eunomia GiBleed (Apache-2.0).",
-    "expectedResult": "Imports 36 CohortDiagnostics summary rows (3 cohort counts, 30 age/sex incidence strata and 3 pairwise overlap comparisons).",
-    "license": "Apache-2.0",
-    "automation": {
-      "parameters": {
-        "minCellCount": 5
-      }
-    },
-    "files": [
-      {
-        "role": "dataset",
-        "name": "gibleed_cohort_diagnostics_bundle.zip",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/02806917f13d90b140d2d5a7e8e0c60399a47a39/omop/clinical-examples-v4/gibleed_cohort_diagnostics_bundle.zip",
-        "sha256": "b263a27037b08723d9caf2d19045a68ad8f02a98a28077cf4d03f7fe34d0d2b9",
-        "bytes": 1180
       }
     ]
   }

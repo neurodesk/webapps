@@ -10,10 +10,11 @@ const near = (value, target, tolerance = 0.001) =>
   assert.ok(value !== "" && Math.abs(Number(value) - target) < tolerance, value + " should be near " + target);
 const checks = {
   "mask-compare": (rows) => {
-    near(rows[0].hausdorff_mm, 42.43474);
-    near(rows[0].dice, 0.981271, 1e-5);
-    near(rows[0].jaccard, 0.96323058, 1e-6);
-    near(rows[0].mean_symmetric_surface_mm, 1.078908);
+    assert.equal(rows.length, 16);
+    near(rows[0].hausdorff_mm, 6.928203);
+    near(rows[0].dice, 0.924929, 1e-5);
+    near(rows[0].jaccard, 0.860343, 1e-5);
+    near(rows[0].mean_symmetric_surface_mm, 0.404587);
   },
   "roi-statistics": (rows) => {
     assert.equal(rows.length, 7);
@@ -29,12 +30,12 @@ const checks = {
     near(rows[0].landmarks, 1);
   },
   "cohort-explorer": (rows) => {
-    assert.deepEqual(rows.map((r) => r.visit), ["8", "10", "12", "14"]);
-    for (const row of rows) near(row.n, 27);
-    near(rows[0].mean, 22.185185);
-    near(rows[3].mean, 26.092593);
-    assert.deepEqual(rows.map((r) => Number(r.median)), [22, 23, 24, 26]);
-    near(rows[2].sd, 2.764908);
+    assert.deepEqual(rows.map((r) => r.visit), ["session-1-run-1", "session-1-run-2", "session-2-run-1", "session-2-run-2"]);
+    for (const row of rows) near(row.n, 10);
+    near(rows[0].mean, 0.414276);
+    near(rows[3].mean, 0.413826);
+    near(rows[0].median, 0.418379);
+    near(rows[2].sd, 0.012224);
   },
   "connectome-studio": (rows) => {
     assert.equal(rows.length, 13);
@@ -68,10 +69,10 @@ const checks = {
     assert.ok(!("speed_um_s" in rows[0]));
   },
   colocalisation: (rows) => {
-    near(rows[0].pearson, -0.373447);
-    near(rows[0].overlap_pixels, 822);
-    near(rows[0].manders_m1, 0.0486985, 1e-6);
-    near(rows[0].manders_m2, 0.0294447, 1e-6);
+    near(rows[0].pearson, 0.887749);
+    near(rows[0].overlap_pixels, 73505);
+    near(rows[0].manders_m1, 0.948645, 1e-5);
+    near(rows[0].manders_m2, 0.967241, 1e-5);
   },
   "asl-perfusion": (rows) => {
     near(rows[0].valid_voxels, 20351);
@@ -209,24 +210,28 @@ const checks = {
     assert.ok(Number(cortex.volume_mm3) > 0 && Number(cortex.volume_mm3) < 400);
   },
   "tooth-segmentation": (rows) => {
-    assert.equal(rows.length, 9);
-    assert.ok(rows.every((r) => r.proposed_fdi === "" && r.flag === "partial arch"));
-    near(rows[0].volume_mm3, 384.875);
+    assert.equal(rows.length, 16);
+    assert.ok(rows.every((r) => r.proposed_fdi !== "" && r.flag === "review"));
+    near(rows[0].volume_mm3, 229.176);
   },
   "photo-followup": (rows) => {
-    assert.equal(rows.length, 2);
+    assert.equal(rows.length, 4);
+    assert.deepEqual(rows.map((r) => r.visit), ["day-287", "day-471", "day-618", "day-800"]);
     for (const row of rows) {
-      assert.equal(row.lesion, "IL_7114869");
-      assert.equal(row.area_mm2, "");
-      assert.match(row.flag, /uncalibrated/);
-      // JPEG decoding and luminance rounding vary slightly between platforms.
-      near(row.pixels, row.visit === "1414" ? 24418 : 23732, 350);
+      assert.equal(row.lesion, "IL_1022425");
+      assert.equal(row.flag, "");
+      assert.ok(Number(row.area_mm2) > 1 && Number(row.area_mm2) < 6);
     }
+    // JPEG decoding and luminance rounding vary slightly between platforms.
+    near(rows[0].pixels, 4649, 120);
+    near(rows[1].pixels, 13373, 250);
   },
   "ortho-progress": (rows) => {
-    near(rows[0].first, 26);
-    near(rows[0].last, 31);
-    near(rows[0].change, 5);
+    assert.equal(rows.length, 20);
+    assert.equal(rows[0].id, "sna");
+    near(rows[0].first, 74.7);
+    near(rows[0].last, 80.4);
+    near(rows[0].change, 5.7);
   },
   "cest-mri": (rows) => {
     assert.equal(rows.length, 5);
@@ -365,8 +370,8 @@ async function checkResultSelection(page) {
 // negative values, points in different slices and the transformed landmark.
 const imageReferences = {
   "mask-compare": {
-    dims: [51, 68, 46],
-    differences: [[0, 0], [7673, 1], [39848, 1], [107061, 0]],
+    dims: [71, 75, 90],
+    differences: [[0, 0], [13731, 1], [18634, 2], [18857, 3]],
   },
   "transform-studio": {
     dims: [64, 57, 16],
@@ -535,14 +540,14 @@ async function checkExports(id, rows, download) {
   }
   if (id === "ortho-progress") {
     const visits = parseTable(new TextDecoder().decode(await read("changes", "csv")));
-    assert.deepEqual(visits.map((v) => v.from_baseline), ["0", "-1", "3", "5"]);
+    const sna = visits.filter((v) => v.id === "sna");
+    assert.deepEqual(sna.map((v) => Number(v.from_baseline).toFixed(1)), ["0.0", "5.5", "5.7"]);
   }
   if (id === "photo-followup") {
     const visits = parseTable(new TextDecoder().decode(await read("changes", "csv")));
-    assert.deepEqual(visits.map((v) => v.visit), ["1414", "1415"]);
-    for (const v of visits) {
-      assert.deepEqual([v.baseline_mm2, v.area_mm2, v.change_mm2, v.change_pct], ["", "", "", ""]);
-    }
+    assert.deepEqual(visits.map((v) => v.visit), ["day-287", "day-471", "day-618", "day-800"]);
+    near(visits[0].change_mm2, 0);
+    near(visits[1].area_mm2, 4.711, 0.15);
   }
   if (id === "rodent-atlas" || id === "tooth-segmentation") {
     // Recount labels in the actual export. Consistency does not imply anatomical accuracy.
@@ -553,7 +558,7 @@ async function checkExports(id, rows, download) {
     assert.equal(counts.size, rows.length);
     for (const row of rows) {
       const count = counts.get(Number(atlas ? row.label : row.mask_value));
-      near(row.volume_mm3, count * (atlas ? 0.008 : 0.125));
+      near(row.volume_mm3, count * (atlas ? 0.008 : 0.216));
     }
   }
 }
@@ -576,8 +581,8 @@ export async function exampleWorkflow(page, id, download) {
   // The table can scroll horizontally. Never split a short visit ID or unit
   // across lines just to squeeze all columns onto a phone.
   if (id === "photo-followup" || id === "ortho-progress") {
-    const name = id === "photo-followup" ? "1414" : "mm";
-    const cell = page.locator("#report").getByRole("cell", { name, exact: true });
+    const name = id === "photo-followup" ? "day-287" : "mm";
+    const cell = page.locator("#report").getByRole("cell", { name, exact: true }).first();
     const lines = await cell.evaluate((node) => {
       const range = document.createRange();
       range.selectNodeContents(node);

@@ -1,19 +1,18 @@
 [
   {
     "id": "dentvoxel-sinus",
-    "label": "Left maxillary sinus · DentVoxel (88 MB online)",
-    "description": "Case 37, 0.3 mm. The seed is inside the annotated left sinus. The upper limit excludes part of its superior extent. Your browser extracts this region from DentVoxel v4 by You Zhou, Yan Xu and Mihai-Adrian Tarce (CC BY 4.0, https://doi.org/10.6084/m9.figshare.31239889.v4).",
-    "expectedResult": "Export the connected air pocket within the bounds. The result excludes tissue and does not represent the entire sinus.",
+    "label": "Left maxillary sinus · 0.3 mm offline mirror (DentVoxel Case 37)",
+    "description": "DentVoxel v4 case 37 (CC BY 4.0, Figshare 31239889.v4), native 0.3 mm left maxillary sinus crop with verified interior seed and sinus-floor graft fill calculation.",
+    "expectedResult": "Segments the connected left maxillary sinus air pocket within the Z bound, computes sinus volume and 6 mm virtual sinus-floor graft fill volume, and exports NIfTI mask and STL offline.",
     "source": "https://doi.org/10.6084/m9.figshare.31239889.v4",
     "license": "CC-BY-4.0",
     "files": [
       {
         "role": "image",
-        "name": "left-sinus.nii",
-        "url": "https://ndownloader.figshare.com/files/71291560",
-        "sha256": "8dcac1977abb3b4c29e0c55371fea08af46b17248a9b5fa831a903020f2713d2",
-        "bytes": 4318368,
-        "publisher": "dental-airway"
+        "name": "left-sinus.nii.gz",
+        "bytes": 3376257,
+        "sha256": "cf1a408d4251c5c69c8fca4c01f3280274812f435bd603ea1b755579eeb73041",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dental-airway/dentvoxel-sinus/left-sinus.nii.gz"
       }
     ],
     "automation": {
@@ -21,7 +20,34 @@
         "mode": "sinus",
         "maxIntensity": -800,
         "zMaxMm": 51,
+        "graftLiftMm": 6,
         "seedMmJson": "[-26.4,10.8,34.8]"
+      }
+    }
+  },
+  {
+    "id": "totalseg-pharynx-osa",
+    "label": "Pharyngeal airway · OSA axial MCA profiling (TotalSegmentator s1138)",
+    "description": "TotalSegmentator v2.0.1 case s1138 (CC BY 4.0, Zenodo 10047292), Frankfort-leveled 1.25 mm isotropic oropharyngeal/velopharyngeal airway crop in calibrated HU with verified interior airway lumen seed.",
+    "expectedResult": "Segments the enclosed pharyngeal airway (~19.1 mL, zero leak warnings), locates axial minimum cross-sectional area (MCA ~118.8 mm² at Z=-107.25 mm), and exports airway STL, mask, and profile CSV.",
+    "source": "https://doi.org/10.5281/zenodo.10047292",
+    "license": "CC-BY-4.0",
+    "files": [
+      {
+        "role": "image",
+        "name": "totalseg-s1138-pharynx.nii.gz",
+        "bytes": 680914,
+        "sha256": "70c614605b5649c22bd24930ab89068424f50f2a063f82ad8daa139196db1d6b",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dental-airway/totalseg-pharynx-osa/totalseg-s1138-pharynx.nii.gz"
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "mode": "airway",
+        "maxIntensity": -400,
+        "zMinMm": -126,
+        "zMaxMm": -70,
+        "seedMmJson": "[-0.5,3.5,-84.75]"
       }
     }
   }

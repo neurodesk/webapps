@@ -1,34 +1,39 @@
 [
   {
-    "id": "palmer-penguins",
-    "label": "Palmer Penguins · 344 observations",
-    "description": "Palmer Station LTER, 2007–2009. Three penguin species from the Palmer Archipelago. Original missing values retained (Gorman et al., palmerpenguins, CC0).",
-    "expectedResult": "Inspect and fill missing measurements across 344 records, then download the completed table.",
-    "license": "CC0-1.0",
+    "id": "ckd-clinical-labs",
+    "label": "Chronic kidney disease · 400 clinical lab records",
+    "description": "Fourteen clinical lab measurements across 400 nephrology patients with 778 genuine missing numeric values (2% to 33% missing per lab). Adapted from UCI doi:10.24432/C5G020 (CC BY 4.0).",
+    "expectedResult": "Displays missingness counts across all 14 clinical lab columns (778 missing cells) and imputes every numeric gap using Median, Mean, or Forward fill.",
+    "license": "CC-BY-4.0",
     "files": [
       {
         "role": "dataset",
-        "name": "penguins.csv",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/penguins.csv",
-        "sha256": "f204db2c753b0937caac3cb35258562c14f073e4bbc76be24b4c51ce22767a93",
-        "bytes": 15241
+        "name": "ckd-clinical-labs.csv",
+        "bytes": 20249,
+        "sha256": "2b50b78d7b9af4bccaecbdefedfe5dcdc02282faf67e483de9be763ce9ec9b86",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/missing-data/ckd-clinical-labs/ckd-clinical-labs.csv"
       }
-    ]
-  },
-  {
-    "id": "orthodont-growth",
-    "label": "Orthodontic growth · 27 subjects",
-    "description": "Longitudinal craniofacial distances in millimetres at ages 8, 10, 12 and 14 from the UNC study (nlme Orthodont).",
-    "expectedResult": "Use visit and distance_mm to explore the 108 longitudinal observations.",
-    "license": "GPL-2.0-or-later",
-    "files": [
-      {
-        "role": "dataset",
-        "name": "orthodont.csv",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
-        "sha256": "35fbc2217cc2d1f34dcf95981c5bde62d9958aa4907815d6002044d5e5758ea2",
-        "bytes": 1181
+    ],
+    "automation": {
+      "parameters": {
+        "features": [
+          "age",
+          "blood_pressure",
+          "specific_gravity",
+          "albumin",
+          "sugar",
+          "blood_glucose_random",
+          "blood_urea",
+          "serum_creatinine",
+          "sodium",
+          "potassium",
+          "hemoglobin",
+          "packed_cell_volume",
+          "white_blood_cell_count",
+          "red_blood_cell_count"
+        ],
+        "method": "Median"
       }
-    ]
+    }
   }
 ]

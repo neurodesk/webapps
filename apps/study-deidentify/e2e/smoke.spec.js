@@ -267,13 +267,14 @@ test("cancelling a run saves nothing and the run can start again", async ({ page
   await loadExample(page);
   await page.locator("#runButton").click();
   await expect(page.locator("#cancelButton")).toBeVisible();
-  await expect(page.locator("#studyRows tr")).toContainText(/Converting|Defacing/, { timeout: 120000 });
+  const row = page.locator("#studyRows tr");
+  await expect(row).toContainText(/Converting|Defacing/, { timeout: 120000 });
   await page.locator("#cancelButton").click();
   await expect(page.locator("#statusText")).toHaveText("Cancelled");
   await expect(page.locator("#cancelButton")).toBeHidden();
   await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(0);
   await expect(page.locator("#keyButton")).toBeHidden();
-  await expect(page.locator("#studyRows tr")).toContainText("Ready");
+  await expect(row).toContainText("Ready");
   await expect(page.locator("#runButton")).toBeEnabled();
 });
 
@@ -331,7 +332,7 @@ test("the automation operation returns the archive and records no identifier", {
     document.getElementById("neurodesk-input-transfer").files = transfer.files;
     await globalThis.neurodeskAutomation.dispatch("adopt", { role: "study" });
     await globalThis.neurodeskAutomation.dispatch("start", { parameters: { preset: "clinical_research", method: "allineate" } });
-  }, example.files);
+  }, example.files.filter(f => f.role === "study"));
   await expect.poll(
     () => page.evaluate(async () => (await globalThis.neurodeskAutomation.dispatch("snapshot")).state),
     { timeout: RUN_TIMEOUT },
@@ -889,4 +890,97 @@ test("brain CT exports cleanly with FN SN + DOB CSV matching while XA is clearly
   expect(report.completed).toBe(1);
   expect(report.series[0].defaced).toBe(false);
   expect(report.series[0].reviewRequired).toBe(true);
+});
+
+test("failed, cancelled, or busy example loads preserve an existing naming CSV", async ({ page }) => {
+  test.setTimeout(RUN_TIMEOUT);
+  await routeStudyExample(page);
+  await page.goto("/");
+  await page.locator("#imageInput").setInputFiles(canaryStudy());
+  await expect(page.locator("#studyRows tr")).toHaveCount(2);
+  await page.locator("#mappingInput").setInputFiles(namingCsv(["Synthetic^Phantom,2,R001,T1w,,yes"]));
+  await expect(page.locator("#mappingInfo")).toContainText("1 naming row");
+  await expect(page.locator("#studyRows tr").nth(1)).toContainText("sub-R001/anat/sub-R001_T1w.nii.gz");
+
+  const picker = page.getByRole("combobox", { name: "Input", exact: true });
+
+  // 1) Failed example download preserves existing study and naming CSV.
+  await page.route(example.files[0].url, (route) => route.fulfill({ status: 503, body: "" }));
+  await picker.selectOption(example.id);
+  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error");
+  await expect(page.locator("#mappingInfo")).toContainText("1 naming row");
+  await expect(page.locator("#studyRows tr").nth(1)).toContainText("sub-R001/anat/sub-R001_T1w.nii.gz");
+  await page.unroute(example.files[0].url);
+
+  // 2) Cancelled example download preserves existing study and naming CSV.
+  let release;
+  await page.route(example.files[0].url, async (route) => {
+    await new Promise((resolve) => { release = resolve; });
+    await route.abort("failed");
+  });
+  await picker.selectOption(example.id);
+  await page.getByRole("button", { name: "Cancel example download", exact: true }).click();
+  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "cancelled");
+  release?.();
+  await expect(page.locator("#mappingInfo")).toContainText("1 naming row");
+  await expect(page.locator("#studyRows tr").nth(1)).toContainText("sub-R001/anat/sub-R001_T1w.nii.gz");
+  await page.unroute(example.files[0].url);
+
+  // 3) Starting a run while an example download is in flight cancels the pending example load, so even if
+  //    the run finishes before the held response resolves, the archive, naming key and naming CSV survive.
+  await page.locator("#method").selectOption("none");
+  await expect(page.locator("#allowUndefaced")).toBeVisible();
+  await page.locator("#allowUndefaced").check();
+  let releaseBusy;
+  let busyStarted;
+  const busyReady = new Promise((resolve) => { busyStarted = resolve; });
+  const busyPaused = new Promise((resolve) => { releaseBusy = resolve; });
+  await page.route(example.files[0].url, async (route) => {
+    busyStarted();
+    await busyPaused;
+    await route.abort("failed").catch(() => {});
+  });
+  await picker.selectOption(example.id);
+  await busyReady;
+  await page.locator("#runButton").click();
+  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "cancelled", { timeout: 30000 });
+  await expect(page.locator("#keyButton")).toBeVisible({ timeout: RUN_TIMEOUT });
+  await expect(page.locator("#statusText")).toHaveText("Study saved · 1 series");
+  await page.unroute(example.files[0].url);
+  releaseBusy();
+  await expect(page.locator("#keyButton")).toBeVisible();
+  await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(1);
+  await expect(page.locator("#mappingInfo")).toContainText("1 naming row");
+  await expect(page.locator("#studyRows tr").nth(1)).toContainText("sub-R001/anat/sub-R001_T1w.nii.gz");
+  await page.locator("#allowUndefaced").uncheck();
+  await page.locator("#method").selectOption("allineate");
+
+  // 4) Uploading a newer naming CSV while an example download is in flight cancels the example load and keeps the newer CSV.
+  await page.evaluate(async () => {
+    for (const name of await caches.keys()) await caches.delete(name);
+  });
+  let releaseConcurrent;
+  let concurrentStarted;
+  const concurrentReady = new Promise((resolve) => { concurrentStarted = resolve; });
+  const concurrentPaused = new Promise((resolve) => { releaseConcurrent = resolve; });
+  await page.route(example.files[0].url, async (route) => {
+    concurrentStarted();
+    await concurrentPaused;
+    await route.abort("failed").catch(() => {});
+  });
+  await picker.selectOption(example.id);
+  await concurrentReady;
+  await page.locator("#mappingInput").setInputFiles(namingCsv(["Synthetic^Phantom,2,USER99,T1w,,yes"]));
+  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "cancelled", { timeout: 30000 });
+  await page.unroute(example.files[0].url);
+  releaseConcurrent();
+  await expect(page.locator("#mappingInfo")).toContainText("1 naming row");
+  await expect(page.locator("#studyRows tr").nth(1)).toContainText("sub-USER99/anat/sub-USER99_T1w.nii.gz");
+
+  // 5) Loading the example cleanly clears the previous study's stale naming CSV after indexing succeeds.
+  await picker.selectOption(example.id);
+  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+  await expect(page.locator("#fileInfo")).toHaveText("1 participant · 1 series · 120 files");
+  await expect(page.locator("#mappingInfo")).toBeHidden();
+  await expect(page.locator("#studyRows tr")).toContainText("sub-01/anat/sub-01_T1w.nii.gz");
 });

@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
-const primaryExample = examples[0];
+const primaryExample = examples.find((e) => e.id === "unc-pv6-phantom") ?? examples[0];
 const primaryFile = primaryExample.files[0];
 
 // Upstream BrkRaw v0.5.7 payload SHA-256 on UNC_PV6.0.1_FLASH_TurboRARE_EPI.zip:

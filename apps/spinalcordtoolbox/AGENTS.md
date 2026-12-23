@@ -157,7 +157,7 @@ Common issues it catches:
 
 ## Examples
 
-The example uses the pinned T2 spinal-cord reference case and preserves the selected SCT task. When changing example input handling, run `pnpm test:examples` as well as the shared example contract tests.
+The examples use pinned spinal-cord reference cases (axial T2* gray-matter and T2w cord scans) and preserve the selected SCT task. When changing example input handling, run `pnpm test:examples` as well as the shared example contract tests.
 
 ## Native mask analysis
 
