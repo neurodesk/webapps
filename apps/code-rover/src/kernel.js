@@ -190,6 +190,7 @@ export class Notebook {
           setup: mission.setup,
           position: mission.position,
           telemetry: mission.telemetry,
+          printedOnly: mission.printedOnly,
           checks: mission.checks.map(([, expression]) => expression),
         });
       } catch (error) {
