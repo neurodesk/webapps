@@ -1127,29 +1127,39 @@ const exampleControl = createExampleSelector({
   examples,
   fileActions: false,
   scope: $('controls'),
-  onLoad: async (example, { fetchFiles, assertCurrent, setMessage }) => {
+  onLoad: async (example, { fetchFiles, assertCurrent, setMessage, signal }) => {
     const files = await fetchFiles();
+    signal?.throwIfAborted();
     assertCurrent();
-    if (example.files.some(entry => entry.role === 'map' || entry.role === 'fsc' || entry.role === 'classes')) {
+    if (example.files.some(entry => entry.role === 'map' || entry.role === 'micrograph' || entry.role === 'fsc' || entry.role === 'classes')) {
+      const current = currentView(() => !signal?.aborted);
       const byName = new Map(files.map(file => [file.name, file]));
       const pick = role => {
         const spec = example.files.find(entry => entry.role === role);
         return spec ? byName.get(spec.name) : null;
       };
       const fscFile = pick('fsc');
-      if (fscFile) showFsc(postprocessFsc(await fscFile.text()), fscFile.name);
-      assertCurrent();
       const classesFile = pick('classes');
-      if (classesFile) showStack(readMrc(await classesFile.arrayBuffer()), classesFile.name);
-      assertCurrent();
       const mapFile = pick('map') || pick('micrograph');
-      if (mapFile) {
-        const current = currentView(() => true);
-        await showMrc(readMrc(await mapFile.arrayBuffer()), mapFile.name, current);
-      }
+      // Parse all preview assets before mutating any viewer panel so partial errors or
+      // cancellations never leave stale FSC/classes behind.
+      const parsedFsc = fscFile ? postprocessFsc(await fscFile.text()) : null;
+      signal?.throwIfAborted();
+      assertCurrent();
+      const parsedClasses = classesFile ? readMrc(await classesFile.arrayBuffer()) : null;
+      signal?.throwIfAborted();
+      assertCurrent();
+      const parsedMap = mapFile ? readMrc(await mapFile.arrayBuffer()) : null;
+      signal?.throwIfAborted();
+      assertCurrent();
+      if (!current()) return;
+      if (parsedFsc) showFsc(parsedFsc, fscFile.name);
+      if (parsedClasses) showStack(parsedClasses, classesFile.name);
+      if (parsedMap) await showMrc(parsedMap, mapFile.name, current);
+      signal?.throwIfAborted();
       assertCurrent();
       setMessage('', { inline: false });
-      status(`Loaded ${example.label}`);
+      updateState({ exampleActivity: null });
       return;
     }
     const [checksums] = files;

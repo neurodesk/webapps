@@ -12,7 +12,7 @@
         "name": "tmj-region-0p6mm.nii.gz",
         "bytes": 1972359,
         "sha256": "731eb10a8d58986c0d9c9fec8afb67485762c3fad49011b8c657073a0ece4fec",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/tmj-space/dentvoxel-joints/tmj-region-0p6mm.nii.gz"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/tmj-space/dentvoxel-joints/tmj-region-0p6mm.nii.gz"
       }
     ],
     "automation": {

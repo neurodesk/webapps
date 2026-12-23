@@ -12,7 +12,7 @@
         "name": "catphan604-varian-hu.nii.gz",
         "bytes": 7841761,
         "sha256": "365048f755d7013471d6beba72f62184482376a5f9ce60636c60fd5739188965",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/cbct-qa/pylinac-catphan604/catphan604-varian-hu.nii.gz"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/cbct-qa/pylinac-catphan604/catphan604-varian-hu.nii.gz"
       }
     ],
     "automation": {

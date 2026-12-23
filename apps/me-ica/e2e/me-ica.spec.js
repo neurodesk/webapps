@@ -72,9 +72,10 @@ async function openLifecycleExample(page, firstResponse) {
     });
   }
   await page.goto("/");
-  await page.locator("[data-neurodesk-examples]").evaluate((selector, files) => {
-    selector.examples = [{ ...selector.examples[0], label: "Synthetic echo lifecycle fixture", files }];
-  }, files);
+  await page.locator("[data-neurodesk-examples]").evaluate((selector, { id, files }) => {
+    const base = selector.examples.find((entry) => entry.id === id) ?? selector.examples[0];
+    selector.examples = [{ ...base, id, label: "Synthetic echo lifecycle fixture", files }];
+  }, { id: example.id, files });
   return () => attempts;
 }
 

@@ -5,48 +5,49 @@
     "description": "Anonymized 3T Siemens XA60 Enhanced MR brain study containing 5 series (localizer scout, 3D T1w MPRAGE, AP & PA EPI field maps, and BOLD fMRI) in 6 compact DICOM files (Public Domain).",
     "expectedResult": "Auto-skips the localizer to open T1w first, lets you switch between all 5 series, inspect per-instance headers, Convert all series, and run dicompare protocol summary.",
     "license": "Public-Domain",
+    "source": "https://huggingface.co/datasets/neurodeskorg/webapps/tree/0d94f8656a0727041433340f805b5e295b2a516f/examples/reproin/xa60",
     "files": [
       {
         "role": "dicom",
         "name": "s02_scout_0001.dcm",
         "bytes": 284874,
         "sha256": "9f49218576ab1349722fb679406b7f020328dc14454c95e16184fd96f4ac460b",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/dicomview/xa60-multiseries-dicom/s02_scout_0001.dcm"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dicomview/xa60-multiseries-dicom/s02_scout_0001.dcm"
       },
       {
         "role": "dicom",
         "name": "s05_t1w_0001.dcm",
         "bytes": 9385032,
         "sha256": "9141c94b4a889a9e9e2d500cba965810f207ef072e2a05df66973eeef49973fd",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/dicomview/xa60-multiseries-dicom/s05_t1w_0001.dcm"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dicomview/xa60-multiseries-dicom/s05_t1w_0001.dcm"
       },
       {
         "role": "dicom",
         "name": "s09_fmap_ap_0001.dcm",
         "bytes": 817214,
         "sha256": "1051ccf0153c0b5107348cbb19d819343baebd74a7120fca2d63e8153cb3386a",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/dicomview/xa60-multiseries-dicom/s09_fmap_ap_0001.dcm"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dicomview/xa60-multiseries-dicom/s09_fmap_ap_0001.dcm"
       },
       {
         "role": "dicom",
         "name": "s10_fmap_pa_0001.dcm",
         "bytes": 820542,
         "sha256": "eba866e37f99a63c79c7560de0015d21f2de6b11a942c7eb3962939d21975bc3",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/dicomview/xa60-multiseries-dicom/s10_fmap_pa_0001.dcm"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dicomview/xa60-multiseries-dicom/s10_fmap_pa_0001.dcm"
       },
       {
         "role": "dicom",
         "name": "s12_bold_0001.dcm",
         "bytes": 562518,
         "sha256": "d3636af80f6c6e6a36015bd253862a0dc827b6f7e5555e8aa4fb8ea911dbfa66",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/dicomview/xa60-multiseries-dicom/s12_bold_0001.dcm"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dicomview/xa60-multiseries-dicom/s12_bold_0001.dcm"
       },
       {
         "role": "dicom",
         "name": "s12_bold_0002.dcm",
         "bytes": 562398,
         "sha256": "a7fc4ec38d94b971109817c029098b47732b2209862fa5cadb594c9942aa5841",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/dicomview/xa60-multiseries-dicom/s12_bold_0002.dcm"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dicomview/xa60-multiseries-dicom/s12_bold_0002.dcm"
       }
     ]
   }

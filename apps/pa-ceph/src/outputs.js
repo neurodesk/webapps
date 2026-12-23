@@ -78,7 +78,13 @@ export function buildOutputFiles(
     calibration: analysis.calibration,
     notation: "pa-cephalometric",
     parameters: {
-      ...(exposure ? { source: exposure.source, sha256: exposure.files[0].sha256, scalePlane: "scanner isocenter" } : {}),
+      ...(exposure
+        ? {
+            source: exposure.source,
+            sha256: exposure.files[0].sha256,
+            ...(exposure.id === "halle-skull-pa" ? { scalePlane: "scanner isocenter" } : {}),
+          }
+        : {}),
       msrMode: settings.msrMode,
       viewerLeftIsPatientRight: settings.viewerLeftIsPatientRight,
       calibrationMode: settings.calibrationMode,

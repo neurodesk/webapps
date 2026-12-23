@@ -11,21 +11,21 @@
         "name": "sub-V1_knee_T1w.nii.gz",
         "bytes": 768340,
         "sha256": "a4ef0a3b292947235f5ff85c4b365d1f30fc776b8c0c057e05ff854c68c4759b",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/musclemap/rossi-v1-dixon/sub-V1_knee_T1w.nii.gz"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/musclemap/rossi-v1-dixon/sub-V1_knee_T1w.nii.gz"
       },
       {
         "role": "image",
         "name": "sub-V1_knee_dixon-fat.nii.gz",
         "bytes": 698996,
         "sha256": "c0af7edca8a1e296203b10bf4b266436d3808a2710f8190e2eb14cbc9880f5af",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/musclemap/rossi-v1-dixon/sub-V1_knee_dixon-fat.nii.gz"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/musclemap/rossi-v1-dixon/sub-V1_knee_dixon-fat.nii.gz"
       },
       {
         "role": "image",
         "name": "sub-V1_knee_dixon-water.nii.gz",
         "bytes": 609076,
         "sha256": "19a600973972517f57fbf16659c49cd8d4363a9a76422df0d122c2fc5e08a189",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/musclemap/rossi-v1-dixon/sub-V1_knee_dixon-water.nii.gz"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/musclemap/rossi-v1-dixon/sub-V1_knee_dixon-water.nii.gz"
       }
     ],
     "automation": {

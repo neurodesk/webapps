@@ -3,43 +3,44 @@
     "id": "xa60-multiseries-bids",
     "label": "Multi-series 3T MRI exam: T1w + AP/PA EPI fieldmaps + BOLD (5 DICOM files)",
     "description": "Anonymized 3T Siemens XA60 brain MRI examination with 4 series (3D T1w MPRAGE, AP spin-echo EPI fieldmap, PA spin-echo EPI fieldmap, and BOLD fMRI) in 5 compact Enhanced DICOM files (Public Domain).",
-    "expectedResult": "Converts all 4 series cleanly with dcm2niix, exercises multi-modality Scan type assignment (T1w + AP/PA EPI fieldmaps + Exclude toggle), privacy policy choice, and BIDS ZIP download.",
+    "expectedResult": "Converts all 4 series cleanly with dcm2niix, lets users assign the 3D T1w to anat/ and exclude the remaining non-DWI EPI/BOLD series, choose a privacy policy, and download a BIDS ZIP archive.",
     "license": "Public-Domain",
+    "source": "https://huggingface.co/datasets/neurodeskorg/webapps/tree/0d94f8656a0727041433340f805b5e295b2a516f/examples/reproin/xa60",
     "files": [
       {
         "role": "dicom",
         "name": "s05_t1w_0001.dcm",
         "bytes": 9385032,
         "sha256": "a04268da5c4d4d32c6b0681de4e0d86d461f371ce62399d5123c776911e82b7d",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/dcm2niix/xa60-multiseries-bids/s05_t1w_0001.dcm"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dcm2niix/xa60-multiseries-bids/s05_t1w_0001.dcm"
       },
       {
         "role": "dicom",
         "name": "s09_fmap_ap_0001.dcm",
         "bytes": 817214,
         "sha256": "ab63f8c57e2e67edd610f610576ade3ba1ff8640b33252470348aa3b893b7bc0",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/dcm2niix/xa60-multiseries-bids/s09_fmap_ap_0001.dcm"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dcm2niix/xa60-multiseries-bids/s09_fmap_ap_0001.dcm"
       },
       {
         "role": "dicom",
         "name": "s10_fmap_pa_0001.dcm",
         "bytes": 820542,
         "sha256": "e8febe9f6ef7864bba197a9e4aeac528203414e08c2cbafd00147f578f85f2a7",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/dcm2niix/xa60-multiseries-bids/s10_fmap_pa_0001.dcm"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dcm2niix/xa60-multiseries-bids/s10_fmap_pa_0001.dcm"
       },
       {
         "role": "dicom",
         "name": "s12_bold_0001.dcm",
         "bytes": 562518,
         "sha256": "941cd8b4f045b5b7f7004f1d1b65c07f4146e95a6668d0aa9d83f1f9030f708d",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/dcm2niix/xa60-multiseries-bids/s12_bold_0001.dcm"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dcm2niix/xa60-multiseries-bids/s12_bold_0001.dcm"
       },
       {
         "role": "dicom",
         "name": "s12_bold_0002.dcm",
         "bytes": 562398,
         "sha256": "e304ff846adfefb3fee99b19e6444cca15375918553d27428e582e674a8ea19e",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/dcm2niix/xa60-multiseries-bids/s12_bold_0002.dcm"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dcm2niix/xa60-multiseries-bids/s12_bold_0002.dcm"
       }
     ],
     "automation": {
@@ -47,7 +48,7 @@
         "subject": "01",
         "session": "01",
         "privacy": "omit",
-        "assignments": "[{\"type\": \"epi\", \"direction\": \"j-\"}, {\"type\": \"epi\", \"direction\": \"j\"}, {\"type\": \"T1w\"}, {\"type\": \"exclude\"}]"
+        "assignments": "[{\"type\": \"exclude\"}, {\"type\": \"exclude\"}, {\"type\": \"T1w\"}, {\"type\": \"exclude\"}]"
       }
     }
   }

@@ -11,14 +11,14 @@
         "name": "ds001421_aseg_refined_16labels.nii.gz",
         "bytes": 36626,
         "sha256": "30107ea67373a50a7a275f4fac24ff4f1813456b10214e57612267406e4aa64f",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/mask-compare/ds001421-freesurfer-subcortical/ds001421_aseg_refined_16labels.nii.gz"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/mask-compare/ds001421-freesurfer-subcortical/ds001421_aseg_refined_16labels.nii.gz"
       },
       {
         "role": "candidate",
         "name": "ds001421_aseg_auto_16labels.nii.gz",
         "bytes": 33744,
         "sha256": "b48de2edf5674fcdd32df1f7ae6945140e42c152579abdaeb43e8b4e11da281d",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/mask-compare/ds001421-freesurfer-subcortical/ds001421_aseg_auto_16labels.nii.gz"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/mask-compare/ds001421-freesurfer-subcortical/ds001421_aseg_auto_16labels.nii.gz"
       }
     ]
   }

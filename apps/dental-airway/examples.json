@@ -12,7 +12,7 @@
         "name": "left-sinus.nii.gz",
         "bytes": 3376257,
         "sha256": "cf1a408d4251c5c69c8fca4c01f3280274812f435bd603ea1b755579eeb73041",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/dental-airway/dentvoxel-sinus/left-sinus.nii.gz"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dental-airway/dentvoxel-sinus/left-sinus.nii.gz"
       }
     ],
     "automation": {
@@ -38,7 +38,7 @@
         "name": "totalseg-s1138-pharynx.nii.gz",
         "bytes": 680914,
         "sha256": "70c614605b5649c22bd24930ab89068424f50f2a063f82ad8daa139196db1d6b",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/dental-airway/totalseg-pharynx-osa/totalseg-s1138-pharynx.nii.gz"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dental-airway/totalseg-pharynx-osa/totalseg-s1138-pharynx.nii.gz"
       }
     ],
     "automation": {

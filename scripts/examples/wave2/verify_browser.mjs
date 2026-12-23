@@ -24,10 +24,21 @@ if (!process.env.PLAYWRIGHT_BROWSERS_PATH && existsSync('D:/caches/ms-playwright
   process.env.PLAYWRIGHT_BROWSERS_PATH = 'D:/caches/ms-playwright';
 }
 
+const defaultStaging = process.platform === 'win32'
+  ? 'D:/Temp/hf-wave2-staging'
+  : existsSync('/mnt/d/Temp/hf-wave2-staging')
+    ? '/mnt/d/Temp/hf-wave2-staging'
+    : join(process.env.TMPDIR || '/var/tmp', 'hf-wave2-staging');
+const defaultDist = process.platform === 'win32'
+  ? 'D:/Temp/audit-site-dist'
+  : existsSync('/mnt/d/Temp/audit-site-dist')
+    ? '/mnt/d/Temp/audit-site-dist'
+    : join(process.cwd(), 'dist');
+
 const { values } = parseArgs({
   options: {
-    dist: { type: 'string', default: 'D:/Temp/audit-site-dist' },
-    staging: { type: 'string', default: 'D:/Temp/hf-wave2-staging' },
+    dist: { type: 'string', default: defaultDist },
+    staging: { type: 'string', default: defaultStaging },
     bundle: { type: 'string' },
     apps: { type: 'string' },
     all: { type: 'boolean', default: false },
@@ -194,8 +205,10 @@ async function verifyBundle(browser, origin, bundleDir) {
         result.loadMs = Date.now() - loadStart;
         if (finalState === 'ready') {
           result.loaded = true;
+          result.loadMethod = 'selector';
         } else {
           const errText = await page.locator('footer#status').innerText().catch(() => '');
+          result.selectorError = errText || 'example-state=error';
           result.notes.push(`example-state=error: ${errText}`);
         }
       } else {
@@ -203,8 +216,8 @@ async function verifyBundle(browser, origin, bundleDir) {
       }
     }
 
-    // Fallback: direct file upload via <input type="file"> (handles upload-only apps like plasmid-verify)
-    if (!result.loaded) {
+    // Fallback: direct file upload via <input type="file"> ONLY when the selector did not error
+    if (!result.loaded && !result.selectorError) {
       const inputs = page.locator('input[type="file"]:not([webkitdirectory])');
       const count = await inputs.count();
       if (count > 0) {
@@ -256,6 +269,7 @@ async function verifyBundle(browser, origin, bundleDir) {
         await page.waitForTimeout(1500);
         result.loadMs = Date.now() - loadStart;
         result.loaded = true;
+        result.loadMethod = 'fallback-upload';
         result.notes.push('Loaded via direct file input fallback');
       }
     }
@@ -266,11 +280,13 @@ async function verifyBundle(browser, origin, bundleDir) {
 
     if (shouldRun && result.loaded) {
       const primary = page.locator('button.nd-btn-primary:visible').first();
-      const canClick = await primary.isVisible().catch(() => false) && await primary.isEnabled().catch(() => false);
+      const hasPrimary = (await primary.count()) > 0;
+      const canClick = hasPrimary && await primary.isVisible().catch(() => false) && await primary.isEnabled().catch(() => false);
       if (canClick) {
         const runStart = Date.now();
         await primary.click();
         // Wait for footer status to settle or output section / results / canvas to populate
+        let timedOut = false;
         await page.waitForFunction(
           () => {
             const footer = document.querySelector('footer#status');
@@ -282,13 +298,21 @@ async function verifyBundle(browser, origin, bundleDir) {
           },
           null,
           { timeout: timeoutMs }
-        ).catch(() => result.notes.push(`Run still active after ${timeoutMs}ms`));
+        ).catch(() => {
+          timedOut = true;
+          result.notes.push(`Run timed out after ${timeoutMs}ms`);
+        });
         await page.waitForTimeout(1000);
         result.runMs = Date.now() - runStart;
-        result.ran = true;
+        result.ran = !timedOut;
+        result.runTimedOut = timedOut;
         result.statusText = (await page.locator('footer#status').innerText().catch(() => '')).trim();
+      } else if (hasPrimary) {
+        result.primaryDisabled = true;
+        result.notes.push('Visible .nd-btn-primary remained disabled after loading');
       } else {
-        result.notes.push('No enabled visible .nd-btn-primary button (may be pure viewer or require extra step)');
+        result.pureViewer = true;
+        result.notes.push('No visible .nd-btn-primary button (pure viewer)');
       }
     }
 
@@ -296,12 +320,28 @@ async function verifyBundle(browser, origin, bundleDir) {
     const summary = await page.evaluate(() => {
       const canvases = [...document.querySelectorAll('canvas')].filter(c => c.width > 0 && c.height > 0).length;
       const tables = document.querySelectorAll('table tbody tr').length;
+      const downloads = document.querySelectorAll('#resultList .nd-volume-toggle, #resultList a[download], #resultList button').length;
       const textLen = (document.querySelector('#viewer, main')?.innerText || '').trim().length;
-      return { canvases, tables, textLen };
+      return { canvases, tables, downloads, textLen };
     });
     result.domSummary = summary;
-    const fatalErrors = result.pageErrors.length > 0 || /error|failed|exception|invalid/i.test(result.statusText);
-    result.verdict = result.loaded && !fatalErrors ? 'PASS' : 'FAIL';
+    const fatalErrors = Boolean(result.selectorError)
+      || result.pageErrors.length > 0
+      || Boolean(result.runTimedOut)
+      || Boolean(result.primaryDisabled)
+      || /error|failed|exception|invalid/i.test(result.statusText);
+    if (!result.loaded || fatalErrors) {
+      result.verdict = 'FAIL';
+    } else if (result.loadMethod === 'fallback-upload') {
+      result.verdict = 'FALLBACK';
+    } else if (!shouldRun || result.pureViewer) {
+      result.verdict = 'LOAD_ONLY';
+    } else if (result.ran && (summary.downloads > 0 || summary.tables > 0 || summary.canvases > 0)) {
+      result.verdict = 'PASS';
+    } else {
+      result.verdict = 'FAIL';
+      result.notes.push('Primary run completed without detectable outputs, tables, or rendered canvases');
+    }
   } catch (err) {
     result.pageErrors.push(String(err));
     result.verdict = 'FAIL';
@@ -313,8 +353,8 @@ async function verifyBundle(browser, origin, bundleDir) {
 
 const bundles = discoverBundles();
 if (!bundles.length) {
-  console.log('No staged Wave 2 bundles found.');
-  process.exit(0);
+  console.error('No staged Wave 2 bundles found.');
+  process.exit(1);
 }
 
 const filesMap = collectStagedFilesMap(bundles);

@@ -1,48 +1,58 @@
 [
   {
     "id": "empiar10204-preview",
-    "label": "Beta-galactosidase browser preview (EMPIAR-10204 + EMD-2984, CC0)",
-    "description": "Compact offline cryo-EM inspection bundle derived from EMPIAR-10204 (beta-galactosidase movie 00001, CC0) and EMDB EMD-2984 (2.2 Å D2 beta-galactosidase map and gold-standard FSC, CC0): 6×-binned drift-corrected micrograph (.mrc), 16 LoG-picked particle crops (.mrcs), 64³ binned D2 density map (.mrc), and postprocess.star.",
-    "expectedResult": "Opens the binned micrograph and 64³ D2 density map in Image view, 16 particle crops in Classes view, and the EMD-2984 gold-standard FSC curve (2.24 Å at FSC=0.143) in FSC view.",
+    "label": "Beta-galactosidase browser preview: map + particles + FSC (EMPIAR-10204 + EMD-2984, CC0)",
+    "description": "Compact offline cryo-EM inspection bundle derived from EMPIAR-10204 (beta-galactosidase movie 00001, CC0) and EMDB EMD-2984 (2.2 Å D2 beta-galactosidase map and gold-standard FSC, CC0): 64³ binned D2 density map (.mrc), 16 LoG-picked particle crops (.mrcs), and postprocess.star.",
+    "expectedResult": "Opens the 64³ D2 density map in Image view, 16 particle crops in Classes view, and the EMD-2984 gold-standard FSC curve (2.24 Å at FSC=0.143) in FSC view.",
     "license": "CC0-1.0",
+    "source": "https://www.ebi.ac.uk/empiar/EMPIAR-10204/",
     "files": [
       {
         "role": "map",
         "name": "emd2984_betagal_D2_64.mrc",
         "bytes": 1049600,
         "sha256": "b87bc26ea4d988d947acaa9f88904648c67e2503c34199f905c5c30c7af77b0d",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/cryo-em/empiar10204-preview/emd2984_betagal_D2_64.mrc"
-      },
-      {
-        "role": "micrograph",
-        "name": "empiar10204_00001_micrograph_bin6.mrc",
-        "bytes": 1580632,
-        "sha256": "f33ec4bb8a627848403482f3fffeac1ed2baeae94e6538a4eeb69a14008028ef",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/cryo-em/empiar10204-preview/empiar10204_00001_micrograph_bin6.mrc"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/cryo-em/empiar10204-preview/emd2984_betagal_D2_64.mrc"
       },
       {
         "role": "classes",
         "name": "empiar10204_particles_16x64.mrcs",
         "bytes": 263168,
         "sha256": "2df19b3c8342151c023b0b7da05b936fd3ad089a7675f6ddc5051e6a16abaf96",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/cryo-em/empiar10204-preview/empiar10204_particles_16x64.mrcs"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/cryo-em/empiar10204-preview/empiar10204_particles_16x64.mrcs"
       },
       {
         "role": "fsc",
         "name": "postprocess.star",
         "bytes": 6759,
         "sha256": "57858b73a769947b10dd408136bbf1b765d5303834812ccb5141f5fa7d620165",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/cryo-em/empiar10204-preview/postprocess.star"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/cryo-em/empiar10204-preview/postprocess.star"
       }
     ],
     "automation": {
       "roles": {
-        "micrograph": null,
         "classes": null,
         "fsc": null
       },
       "reason": "The open-map automation contract accepts a single MRC map/micrograph/stack."
     }
+  },
+  {
+    "id": "empiar10204-micrograph",
+    "label": "Beta-galactosidase drift-corrected micrograph (EMPIAR-10204, CC0)",
+    "description": "6×-binned drift-corrected cryo-EM micrograph derived from EMPIAR-10204 beta-galactosidase movie 00001 (CC0) for interactive 2D micrograph inspection.",
+    "expectedResult": "Opens the 6×-binned beta-galactosidase micrograph directly in Image view.",
+    "license": "CC0-1.0",
+    "source": "https://www.ebi.ac.uk/empiar/EMPIAR-10204/",
+    "files": [
+      {
+        "role": "map",
+        "name": "empiar10204_00001_micrograph_bin6.mrc",
+        "bytes": 1580632,
+        "sha256": "f33ec4bb8a627848403482f3fffeac1ed2baeae94e6538a4eeb69a14008028ef",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/cryo-em/empiar10204-preview/empiar10204_00001_micrograph_bin6.mrc"
+      }
+    ]
   },
   {
     "id": "relion-tutorial",

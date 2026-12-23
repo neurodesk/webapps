@@ -372,6 +372,13 @@ function finishOperation(operation) {
   updateControls();
 }
 
+function matchExamplePreset(name, sha256) {
+  return examples.find(
+    (item) => Boolean(item.automation?.parameters)
+      && item.files?.some((f) => f.name === name && f.sha256 === sha256),
+  ) ?? null;
+}
+
 function resetLandmarksForCurrentInput() {
   if (!input) return;
   if (input.isSyntheticPhantom) {
@@ -383,6 +390,12 @@ function resetLandmarksForCurrentInput() {
       plane: "object plane",
       note: "Synthetic periapical molar phantom scale (10.0 px/mm)",
     });
+    manualScaleOverride = false;
+  } else if (input.examplePreset?.automation?.parameters) {
+    const preset = readSettings({ ...DEFAULTS, ...input.examplePreset.automation.parameters });
+    landmarks = buildDefaultLandmarks(input.width, input.height);
+    if (preset.landmarksOverride) landmarks = { ...landmarks, ...preset.landmarksOverride };
+    applyFormSettings(preset);
     manualScaleOverride = false;
   } else if (input.isPeriapical101) {
     landmarks = cloneLandmarks(CLINICAL_PERIAPICAL_101.landmarks);
@@ -431,14 +444,17 @@ async function loadFiles(
 
     const digest = await sha256Hex(bytes);
     current.throwIfAborted();
+    const hadExamplePreset = Boolean(input?.examplePreset);
     const isSyntheticPhantom = Boolean(PHANTOM_SHA256 && digest === PHANTOM_SHA256);
-    const isPeriapical101 = !isSyntheticPhantom && isVerifiedPeriapical101(file.name, digest);
+    const examplePreset = !isSyntheticPhantom ? matchExamplePreset(file.name, digest) : null;
+    const isPeriapical101 = !isSyntheticPhantom && !examplePreset && isVerifiedPeriapical101(file.name, digest);
 
     input = {
       file,
       ...decoded,
       isSyntheticPhantom,
       isPeriapical101,
+      examplePreset,
     };
 
     $("invertDisplay").checked = false;
@@ -453,6 +469,12 @@ async function loadFiles(
       });
       populateToothSelect($("notation").value, preset.toothFdi);
       $("pixelsPerMm").value = String(preset.pixelsPerMm);
+    } else if (examplePreset?.automation?.parameters) {
+      baseCalibration = decoded.calibration;
+      landmarks = buildDefaultLandmarks(decoded.width, decoded.height);
+      const preset = readSettings({ ...DEFAULTS, ...examplePreset.automation.parameters });
+      if (preset.landmarksOverride) landmarks = { ...landmarks, ...preset.landmarksOverride };
+      applyFormSettings(preset);
     } else if (isPeriapical101) {
       landmarks = cloneLandmarks(CLINICAL_PERIAPICAL_101.landmarks);
       baseCalibration = decoded.calibration;
@@ -461,6 +483,9 @@ async function loadFiles(
         ? String(Number(decoded.calibration.pixelsPerMm.toFixed(4)))
         : "0";
     } else {
+      if (hadExamplePreset) {
+        applyFormSettings(readSettings(DEFAULTS));
+      }
       landmarks = buildDefaultLandmarks(decoded.width, decoded.height);
       baseCalibration = decoded.calibration;
       $("pixelsPerMm").value = isCalibrated(decoded.calibration)
@@ -757,12 +782,6 @@ const exampleControl = createExampleSelector({
       { message: `Loading ${example.label}…`, restoreOnError: true },
     );
     assertCurrent();
-    if (example.automation?.parameters) {
-      const preset = readSettings({ ...formValues(), ...example.automation.parameters });
-      if (preset.landmarksOverride) landmarks = { ...landmarks, ...preset.landmarksOverride };
-      applyFormSettings(preset);
-      viewer.render();
-    }
   },
 });
 $("exampleControl").append(exampleControl);

@@ -40,7 +40,7 @@ test('the example opens as multi-series that converts, downloads and explains it
   await expect(page.locator('#fileInfo')).toHaveText('6 images · 5 series');
   await expect(status(page)).toHaveText(EXAMPLE_SERIES, { timeout: 120000 });
   await expect(page.locator('#seriesList')).toContainText('5 · anat-T1w · MR · 1 image');
-  const background = (selector) => page.locator(selector).evaluate((node) => getComputedStyle(node).backgroundColor);
+  const background = (selector) => page.locator(selector).first().evaluate((node) => getComputedStyle(node).backgroundColor);
   await expect(page.locator('#seriesList .nd-view-btn.active')).toHaveCount(1);
   expect(await background('#seriesList .nd-view-btn.active')).not.toBe(await background('#seriesList .nd-download-btn'));
   await expect(page.locator('#seriesInfo')).toHaveText('T1 · 256 × 256');
@@ -53,6 +53,7 @@ test('the example opens as multi-series that converts, downloads and explains it
   const [image, sidecar] = downloads;
   for (const download of [image, sidecar]) {
     const name = download.suggestedFilename();
+    expect(name, 'no study date or time').not.toMatch(/20200101|0900/);
     expect(name, 'no folder name dcm2niix saw').not.toMatch(/input/i);
   }
   expect([image.suggestedFilename(), sidecar.suggestedFilename()]).toEqual(['series5_anat-T1w.nii', 'series5_anat-T1w.json']);
@@ -80,7 +81,7 @@ test('the example opens as multi-series that converts, downloads and explains it
   await expect(status(page)).toHaveText('Series 12: func-bold_task-smt · 1 image', { timeout: 120000 });
   await page.locator('[data-view="header"]').click();
   await page.locator('#headerSource').selectOption('dicom');
-  await page.locator('#headerFilter').fill('AcquisitionNumber');
+  await page.locator('#headerFilter').fill('(0020,0012)');
   await expect(headerRows(page)).toHaveCount(1);
   const first = await headerRows(page).locator('td').nth(3).textContent();
   await page.locator('#instanceSlider').fill('1');

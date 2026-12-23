@@ -12,14 +12,14 @@
         "name": "lateral-t1.jpg",
         "bytes": 149556,
         "sha256": "afd0e8620c084091a18852214fd355cdd6d04ec6c5ce63b9327d14aa289f9853",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/ceph-superimpose/vishnani-laterals/lateral-t1.jpg"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/ceph-superimpose/vishnani-laterals/lateral-t1.jpg"
       },
       {
         "role": "followup",
         "name": "lateral-t2.jpg",
         "bytes": 157291,
         "sha256": "d4d349c41b780ff050a24727bcb1fed7ac8cd7476171d9c8b1f5ec843681fcd6",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/ceph-superimpose/vishnani-laterals/lateral-t2.jpg"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/ceph-superimpose/vishnani-laterals/lateral-t2.jpg"
       }
     ],
     "automation": {

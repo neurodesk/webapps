@@ -17,9 +17,9 @@
       {
         "role": "dataset",
         "name": "giab-hg002-trio-grch38.vcf.gz",
-        "bytes": 60575,
-        "sha256": "7e7c3337166af034725126bf04344ee04aff21e6dc07717f54b6f3e88b38343f",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/vcf-inspect/giab-ashkenazim-trio-grch38/giab-hg002-trio-grch38.vcf.gz"
+        "bytes": 60811,
+        "sha256": "41b71043a33c4848a6afd25eca577370b71a6fdbdeb9c118e9eac70dc416e575",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/vcf-inspect/giab-ashkenazim-trio-grch38/giab-hg002-trio-grch38.vcf.gz"
       }
     ]
   }

@@ -188,9 +188,22 @@ def fetch_url(
             req = urllib.request.Request(url, headers=headers)
             tmp = target.with_suffix(target.suffix + ".part")
             with urllib.request.urlopen(req, timeout=timeout) as resp:
-                if byte_range is not None and getattr(resp, "status", 200) not in (206, 200):
-                    raise RuntimeError(f"Unexpected HTTP {resp.status} for {url}")
+                status = getattr(resp, "status", 200)
+                if byte_range is not None:
+                    expected_len = end - start + 1
+                    if status != 206:
+                        raise RuntimeError(
+                            f"Range request expected HTTP 206 for {url}, got HTTP {status}"
+                        )
+                    content_range = resp.headers.get("Content-Range", "")
+                    if not content_range.startswith(f"bytes {start}-{end}/"):
+                        raise RuntimeError(
+                            f"Unexpected Content-Range '{content_range}' for {url} (expected bytes {start}-{end}/...)"
+                        )
+                elif status != 200:
+                    raise RuntimeError(f"Unexpected HTTP {status} for {url}")
                 h = hashlib.sha256()
+                received = 0
                 with tmp.open("wb") as out:
                     while True:
                         chunk = resp.read(1024 * 1024)
@@ -198,6 +211,12 @@ def fetch_url(
                             break
                         out.write(chunk)
                         h.update(chunk)
+                        received += len(chunk)
+            if byte_range is not None and received != expected_len:
+                tmp.unlink(missing_ok=True)
+                raise ValueError(
+                    f"Range byte count mismatch for {url}: expected {expected_len}, got {received}"
+                )
             digest = h.hexdigest()
             if expected_sha256 is not None and digest != expected_sha256:
                 tmp.unlink(missing_ok=True)
@@ -235,31 +254,6 @@ LICENSE_TEXTS: dict[str, str] = {
         "appropriate credit is given, a link to the license is provided, and any changes are indicated.\n\n"
         "Full text: https://creativecommons.org/licenses/by/3.0/legalcode\n"
     ),
-    "MIT": (
-        "MIT License\n\n"
-        "Permission is hereby granted, free of charge, to any person obtaining a copy of this software\n"
-        "and associated documentation files, to deal in the Software without restriction, including\n"
-        "without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense,\n"
-        "and/or sell copies of the Software, subject to preserving the copyright and permission notice.\n\n"
-        "Full text: https://opensource.org/licenses/MIT\n"
-    ),
-    "Apache-2.0": (
-        "Apache License, Version 2.0\n\n"
-        "Licensed under the Apache License, Version 2.0. You may obtain a copy of the License at\n"
-        "https://www.apache.org/licenses/LICENSE-2.0\n"
-    ),
-    "BSD-2-Clause": (
-        "BSD 2-Clause License\n\n"
-        "Redistribution and use in source and binary forms, with or without modification, are permitted\n"
-        "provided that the original copyright notice and disclaimer are retained.\n\n"
-        "Full text: https://opensource.org/licenses/BSD-2-Clause\n"
-    ),
-    "BSD-3-Clause": (
-        "BSD 3-Clause License\n\n"
-        "Redistribution and use in source and binary forms, with or without modification, are permitted\n"
-        "provided that the original copyright notice, list of conditions, and disclaimer are retained.\n\n"
-        "Full text: https://opensource.org/licenses/BSD-3-Clause\n"
-    ),
     "ODbL-1.0": (
         "Open Data Commons Open Database License (ODbL) v1.0\n\n"
         "Full text: https://opendatacommons.org/licenses/odbl/1-0/\n"
@@ -269,6 +263,16 @@ LICENSE_TEXTS: dict[str, str] = {
         "This dataset is in the public domain and free of copyright restrictions.\n"
     ),
 }
+
+VERBATIM_REQUIRED_LICENSES = frozenset({"MIT", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0"})
+
+
+def load_verbatim_license(filename: str) -> str:
+    """Load a verbatim upstream license file stored under scripts/examples/wave2/licenses/."""
+    path = Path(__file__).resolve().parent / "licenses" / filename
+    if not path.is_file():
+        raise FileNotFoundError(f"Missing verbatim license file: {path}")
+    return path.read_text(encoding="utf-8")
 
 
 def write_bundle_metadata(
@@ -348,15 +352,24 @@ def write_bundle_metadata(
         encoding="utf-8",
     )
 
+    if license_spdx in VERBATIM_REQUIRED_LICENSES and not (license_text and license_text.strip()):
+        raise ValueError(
+            f"License '{license_spdx}' requires verbatim upstream license_text preserving copyright and disclaimer."
+        )
     lic_body = license_text or LICENSE_TEXTS.get(license_spdx)
     if not lic_body:
         raise ValueError(f"Unknown license_spdx '{license_spdx}'; provide explicit license_text.")
     (bundle_dir / "LICENSE").write_text(lic_body.rstrip() + "\n", encoding="utf-8")
 
-    sources_md = "\n".join(
-        f"- {src.get('name', 'source')}: {src['url']} (SHA-256: `{src.get('sha256', 'verified')}`)"
-        for src in upstream_sources
-    )
+    def _format_source_line(src: dict[str, Any]) -> str:
+        sha = src.get("sha256")
+        if isinstance(sha, str) and len(sha) == 64 and all(c in "0123456789abcdef" for c in sha.lower()):
+            return f"- {src.get('name', 'source')}: {src['url']} (SHA-256: `{sha}`)"
+        if src.get("subset"):
+            return f"- {src.get('name', 'source')}: {src['url']} (subset `{src['subset']}` verified on extracted bytes)"
+        raise ValueError(f"Upstream source '{src.get('name', src.get('url'))}' missing 64-hex sha256 or subset provenance")
+
+    sources_md = "\n".join(_format_source_line(src) for src in upstream_sources)
     files_md = "\n".join(
         f"- `{f.get('path', f['name'])}` ({f.get('role', 'data')}, {format_bytes(f['bytes'])}, SHA-256 `{f['sha256'][:16]}…`)"
         for f in verified_files

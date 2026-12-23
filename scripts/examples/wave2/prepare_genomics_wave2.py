@@ -287,9 +287,9 @@ def prepare_vcf_inspect(staging: Path, cache: Path) -> dict[str, Any]:
         for sname in ("HG002", "HG003", "HG004"):
             c = calls.get(sname)
             if c is None:
-                # Reference-concordant in uncalled trio member (no alt call in DeepVariant VCF)
-                sample_strs.append("0/0:.:.:.")
-                an += 2
+                # Preserve missing genotype when absent from a variant-only VCF
+                # (absence from a variant-only VCF does not prove homozygous reference 0/0).
+                sample_strs.append("./.:.:.:.")
             else:
                 gt = c["gt"]
                 tot_dp += c["dp"]

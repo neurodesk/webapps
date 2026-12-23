@@ -233,14 +233,23 @@ test("the example is corrected: field from the PA b0, motion, outliers, download
   const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
   expect(sidecar.GeneratedBy[0].Version).toBe(version);
   expect(fieldSidecar.GeneratedBy[0].Version).toBe(version);
+  const outlierRows = (await download(page, "Outlier slices")).toString().trim().split("\n").slice(1)
+    .map((line) => line.split("\t").map(Number));
+  expect(outlierRows).toHaveLength(36);
+  const replacedSlices = outlierRows.reduce((sum, row) => sum + row.reduce((a, b) => a + b, 0), 0);
+  const flaggedVolumes = outlierRows.filter((row) => row.some((v) => v > 0)).length;
   const mask = sidecar.DwicorrectSettings.BrainMask;
   expect(mask).toMatch(/^mindgrab-/);
-  await expect(page.locator("#statusText"), `outliers with the mask from ${mask}`).toContainText(OUTLIER_PATTERN);
+  const expectedOutlierText = replacedSlices === 1
+    ? "1 outlier slice replaced"
+    : `${replacedSlices} outlier slices replaced`;
+  await expect(page.locator("#statusText"), `outliers with the mask from ${mask}`).toContainText(expectedOutlierText);
   await expect(page.locator("#preview")).toBeVisible();
   expect(await page.locator("#preview").evaluate((img) => img.naturalWidth > 0 && img.src.startsWith("blob:"))).toBe(true);
   await page.locator("#viewer .nd-view-tab", { hasText: "Motion" }).click();
   await expect(page.locator("#motionReport")).toBeVisible();
   await expect(page.locator("#motionReport tbody tr")).toHaveCount(36);
+  await expect(page.locator("#motionReport tr[data-flag]")).toHaveCount(flaggedVolumes);
 });
 
 test("without the reverse b0 the series is corrected without a field", async ({ page }) => {

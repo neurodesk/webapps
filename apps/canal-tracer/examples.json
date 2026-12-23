@@ -12,7 +12,7 @@
         "name": "left-canal-0p5mm.nii.gz",
         "bytes": 1253106,
         "sha256": "cd73305a6172c897d292b6e6733c5b67143bf529215059e4595c5bd4ae0bcbca",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/canal-tracer/dentvoxel-canal/left-canal-0p5mm.nii.gz"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/canal-tracer/dentvoxel-canal/left-canal-0p5mm.nii.gz"
       }
     ],
     "automation": {

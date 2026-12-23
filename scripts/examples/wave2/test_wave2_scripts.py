@@ -13,7 +13,9 @@ import numpy as np
 import pytest
 
 from scripts.examples.wave2.common import (
+    fetch_url,
     gzip_bytes_deterministic,
+    load_verbatim_license,
     save_nifti_deterministic,
     verify_bundle,
     write_bundle_metadata,
@@ -138,6 +140,64 @@ def test_bundle_metadata_and_verification_detect_corruption(tmp_path: Path) -> N
     (bundle / "LICENSE").unlink()
     with pytest.raises(ValueError, match="Missing or empty LICENSE"):
         verify_bundle(bundle)
+
+    # MIT/BSD/Apache licenses require verbatim upstream license_text
+    for spdx in ("MIT", "BSD-2-Clause", "Apache-2.0"):
+        with pytest.raises(ValueError, match="requires verbatim upstream license_text"):
+            write_bundle_metadata(
+                bundle,
+                app_id="demo-app",
+                example_id="demo-case",
+                title="Demo",
+                license_spdx=spdx,
+                upstream_sources=[{"name": "s", "url": "https://example.org/s", "sha256": "a" * 64}],
+                files_spec=[{"name": "sample.csv", "role": "dataset"}],
+                processing_notes="Test.",
+                citation="Author (2026).",
+                suggested_example={"id": "demo-case", "files": [{"role": "dataset", "name": "sample.csv"}]},
+            )
+    assert "James Kerns" in load_verbatim_license("pylinac-MIT.txt")
+    assert "Chris Rorden" in load_verbatim_license("dcm_qa_nih-BSD-2-Clause.txt")
+
+
+def test_fetch_url_range_rejects_http_200_and_length_mismatch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import io
+    import urllib.request
+
+    class FakeResp(io.BytesIO):
+        def __init__(self, payload: bytes, status: int, content_range: str = ""):
+            super().__init__(payload)
+            self.status = status
+            self.headers = {"Content-Range": content_range} if content_range else {}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    monkeypatch.setattr(urllib.request, "urlopen", lambda req, timeout=180: FakeResp(b"full-body", 200))
+    with pytest.raises(RuntimeError, match="expected HTTP 206"):
+        fetch_url("https://example.org/archive.zip", tmp_path, filename="slice.bin", byte_range=(0, 3), retries=1)
+
+    monkeypatch.setattr(
+        urllib.request,
+        "urlopen",
+        lambda req, timeout=180: FakeResp(b"ab", 206, "bytes 0-3/100"),
+    )
+    with pytest.raises(ValueError, match="Range byte count mismatch"):
+        fetch_url("https://example.org/archive.zip", tmp_path, filename="slice.bin", byte_range=(0, 3), retries=1)
+
+    monkeypatch.setattr(
+        urllib.request,
+        "urlopen",
+        lambda req, timeout=180: FakeResp(b"abcd", 206, "bytes 0-3/100"),
+    )
+    path, digest = fetch_url(
+        "https://example.org/archive.zip", tmp_path, filename="slice.bin", byte_range=(0, 3), retries=1
+    )
+    assert path.read_bytes() == b"abcd"
+    assert digest == hashlib.sha256(b"abcd").hexdigest()
 
 
 def test_format_examples_patch_preview_pins_immutable_hf_urls() -> None:

@@ -12,14 +12,14 @@
         "name": "incisor-t1-6mo.png",
         "bytes": 46782,
         "sha256": "ccf7541f71e258937d9d0917173ab3bfae8617e14c54ffb65ad371daed9c7922",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/root-resorption/incisor-followup/incisor-t1-6mo.png"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/root-resorption/incisor-followup/incisor-t1-6mo.png"
       },
       {
         "role": "followup",
         "name": "incisor-t2-12mo.png",
         "bytes": 54257,
         "sha256": "e7ac9bc18c2f65cc3e114089beccfc5f7b3c11867fb1af98d583aeca354a9b80",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/root-resorption/incisor-followup/incisor-t2-12mo.png"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/root-resorption/incisor-followup/incisor-t2-12mo.png"
       }
     ],
     "automation": {

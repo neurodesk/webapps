@@ -891,3 +891,58 @@ test("brain CT exports cleanly with FN SN + DOB CSV matching while XA is clearly
   expect(report.series[0].defaced).toBe(false);
   expect(report.series[0].reviewRequired).toBe(true);
 });
+
+test("failed, cancelled, or busy example loads preserve an existing naming CSV", async ({ page }) => {
+  test.setTimeout(RUN_TIMEOUT);
+  await routeStudyExample(page);
+  await page.goto("/");
+  await page.locator("#imageInput").setInputFiles(canaryStudy());
+  await expect(page.locator("#studyRows tr")).toHaveCount(2);
+  await page.locator("#mappingInput").setInputFiles(namingCsv(["Synthetic^Phantom,2,R001,T1w,,yes"]));
+  await expect(page.locator("#mappingInfo")).toContainText("1 naming row");
+  await expect(page.locator("#studyRows tr").nth(1)).toContainText("sub-R001/anat/sub-R001_T1w.nii.gz");
+
+  const picker = page.getByRole("combobox", { name: "Input", exact: true });
+
+  // 1) Failed example download preserves existing study and naming CSV.
+  await page.route(example.files[0].url, (route) => route.fulfill({ status: 503, body: "" }));
+  await picker.selectOption(example.id);
+  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error");
+  await expect(page.locator("#mappingInfo")).toContainText("1 naming row");
+  await expect(page.locator("#studyRows tr").nth(1)).toContainText("sub-R001/anat/sub-R001_T1w.nii.gz");
+  await page.unroute(example.files[0].url);
+
+  // 2) Cancelled example download preserves existing study and naming CSV.
+  let release;
+  await page.route(example.files[0].url, async (route) => {
+    await new Promise((resolve) => { release = resolve; });
+    await route.abort("failed");
+  });
+  await picker.selectOption(example.id);
+  await page.getByRole("button", { name: "Cancel example download", exact: true }).click();
+  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "cancelled");
+  release?.();
+  await expect(page.locator("#mappingInfo")).toContainText("1 naming row");
+  await expect(page.locator("#studyRows tr").nth(1)).toContainText("sub-R001/anat/sub-R001_T1w.nii.gz");
+  await page.unroute(example.files[0].url);
+
+  // 3) Starting a run while an example download is in flight rejects the late load without dropping the naming CSV.
+  let releaseBusy;
+  const busyPaused = new Promise((resolve) => { releaseBusy = resolve; });
+  await page.route(example.files[0].url, async (route) => {
+    await busyPaused;
+    await route.fallback().catch(() => {});
+  });
+  await picker.selectOption(example.id);
+  await page.locator("#runButton").click();
+  await expect(page.locator("#cancelButton")).toBeVisible();
+  releaseBusy();
+  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error", { timeout: 60000 });
+  await expect(page.locator("#mappingInfo")).toContainText("1 naming row");
+  await expect(page.locator("#studyRows tr").nth(1)).toContainText("sub-R001/anat/sub-R001_T1w.nii.gz");
+  await page.locator("#cancelButton").click();
+  await expect(page.locator("#cancelButton")).toBeHidden({ timeout: 30000 });
+  await expect(page.locator("#mappingInfo")).toContainText("1 naming row");
+  await expect(page.locator("#studyRows tr").nth(1)).toContainText("sub-R001/anat/sub-R001_T1w.nii.gz");
+  await page.unroute(example.files[0].url);
+});

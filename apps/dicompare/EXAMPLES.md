@@ -1,13 +1,13 @@
 # DICOM comparison example
 
-The example contains the complete 120-instance `VS-SEG-001` T1 series published
-in [NiiVue's demo images](https://github.com/niivue/niivue-demo-images), pinned
-to commit `f6f98294c1fa89a3a32e8a44eab92368374150a0`. The app downloads the
-unchanged files from `neurodeskorg/webapps` at Hugging Face commit
-`560955bf9a1a669bbf2a89709b64f3e64eefe008`, under
-`examples/dicompare/t1-dicom-protocol/`. The series is about 63 MB.
-The DICOM metadata identifies a Siemens Avanto scanner and protocol
-`t1_mpr_tra_gk_v4`; the public sample uses pseudonymous patient identifiers.
+The example contains 6 anonymized Enhanced MR DICOM files across 5 distinct
+acquisitions (scout, 3D T1w MPRAGE, AP & PA spin-echo EPI fieldmaps, and BOLD
+fMRI; ~11.9 MB total) derived from the public-domain 3 T Siemens XA60 ReproIn
+session in `neurodeskorg/webapps` at Hugging Face commit
+`6f80d6d7790bc000afe0b6e59d165cd7d8b60730`, under
+`examples-wave2/dicompare/xa60-multiseries-protocol/`. All patient, date,
+institution, and UID tags were deterministically de-identified while preserving
+MR physics and Enhanced Functional Group metadata.
 
 The ordinary DICOM parser imports the series as a reference acquisition. The
 same files are then attached as test data to provide a matching baseline.

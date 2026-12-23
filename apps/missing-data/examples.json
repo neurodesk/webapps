@@ -11,7 +11,7 @@
         "name": "ckd-clinical-labs.csv",
         "bytes": 20249,
         "sha256": "2b50b78d7b9af4bccaecbdefedfe5dcdc02282faf67e483de9be763ce9ec9b86",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/missing-data/ckd-clinical-labs/ckd-clinical-labs.csv"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/missing-data/ckd-clinical-labs/ckd-clinical-labs.csv"
       }
     ],
     "automation": {

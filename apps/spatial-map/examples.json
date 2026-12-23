@@ -11,14 +11,14 @@
         "name": "coronal-spots.tsv",
         "bytes": 105394,
         "sha256": "a666cbd961bf0e015470b0631cc42fb9ecdf2443c0a606a78b223c11b177edb4",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/spatial-map/visium-mouse-brain-coronal/coronal-spots.tsv"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/spatial-map/visium-mouse-brain-coronal/coronal-spots.tsv"
       },
       {
         "role": "mask",
         "name": "coronal-expr.tsv",
         "bytes": 701895,
         "sha256": "d4cc79f72929f82ce6b4a087ff843b5c04e0481dec672dee239e0ff1d241a778",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/spatial-map/visium-mouse-brain-coronal/coronal-expr.tsv"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/spatial-map/visium-mouse-brain-coronal/coronal-expr.tsv"
       }
     ]
   }

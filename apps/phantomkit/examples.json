@@ -56,7 +56,7 @@
         "name": "SPIRIT_ImageTemplate_compact.nii.gz",
         "bytes": 6976206,
         "sha256": "77a2409ddb446be1bcbb8c1ab69f36e3d176222b38ccb05ce1ecb3b56cebddf0",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/phantomkit/spirit-t1-compact/SPIRIT_ImageTemplate_compact.nii.gz"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/phantomkit/spirit-t1-compact/SPIRIT_ImageTemplate_compact.nii.gz"
       }
     ]
   }

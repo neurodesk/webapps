@@ -1804,9 +1804,9 @@ try {
     await expect(page.locator('#cmbThreshold')).toBeHidden();
     await advanced.tap();
     await expect(page.locator('#cmbThreshold')).toHaveValue('0.45');
-    await page.getByLabel('Input', { exact: true }).selectOption('real-flair-wmh');
+    await page.getByLabel('Input', { exact: true }).selectOption('ds007522-longitudinal-flair-t2star');
     await expect(page.locator('#runButton')).toBeEnabled({ timeout: 60000 });
-    await expect(page.locator('#modeHint')).toContainText('Single-scan FLAIR');
+    await expect(page.locator('#modeHint')).toContainText('Longitudinal ARIA-E');
   });
   await check('eeg-explorer', async (page) => {
     await expect(page.locator('#statusText')).toHaveText('Drag and drop files', { timeout: 60000 });

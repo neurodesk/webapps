@@ -318,6 +318,37 @@ test('an example download failure allows retry and the real example converts thr
   }
   const entries = await downloadDataset(page);
   expect(entries['sub-01/ses-01/anat/sub-01_ses-01_T1w.nii.gz'].length).toBeGreaterThan(1000);
+
+  // Verify the declared example.automation.parameters.assignments export cleanly via automation.
+  await page.goto('./');
+  await page.evaluate(() => { window.failExample = false; });
+  await page.evaluate(async (ex) => {
+    const dt = new DataTransfer();
+    for (const f of ex.files) {
+      const resp = await fetch(f.url);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status} for ${f.name}`);
+      dt.items.add(new File([await resp.blob()], f.name));
+    }
+    document.getElementById('neurodesk-input-transfer').files = dt.files;
+    await globalThis.neurodeskAutomation.dispatch('adopt', { role: 'dicom' });
+    await globalThis.neurodeskAutomation.dispatch('start', {
+      operation: 'convert-bids',
+      parameters: ex.automation.parameters,
+    });
+  }, example);
+  await expect.poll(
+    () => page.evaluate(async () => (await globalThis.neurodeskAutomation.dispatch('snapshot')).state),
+    { timeout: 120000 },
+  ).toBe('succeeded');
+  const snap = await page.evaluate(() => globalThis.neurodeskAutomation.dispatch('snapshot'));
+  expect(snap.report.artifacts.bids).toBeDefined();
+  await expect(page.locator('#seriesRows tr', { hasText: 'anat-T1w' }).locator('select')).toHaveValue('T1w');
+  const autoDownload = page.waitForEvent('download');
+  await page.evaluate(() => globalThis.neurodeskAutomation.dispatch('download', { artifactId: 'bids' }));
+  const autoEntries = unzipSync(readFileSync(await (await autoDownload).path()));
+  const autoT1Meta = JSON.parse(strFromU8(autoEntries['sub-01/ses-01/anat/sub-01_ses-01_T1w.json']));
+  expect(autoT1Meta.MRAcquisitionType).toBe('3D');
+  expect(autoEntries['sub-01/ses-01/anat/sub-01_ses-01_T1w.nii.gz'].length).toBeGreaterThan(100000);
 });
 
 test('cancelling input conversion discards late outputs and permits retry', async ({ page }) => {

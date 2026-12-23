@@ -2,21 +2,21 @@
 
 This document records the reproducible preparation scripts, verified provenance/license inventory, Playwright verification results, and published Hugging Face commit for **Example Data Wave 2** across **69 webapps (75 published bundles, 215 data files, 404.85 MB)**.
 
-All 75 bundles have been published to [`neurodeskorg/webapps`](https://huggingface.co/datasets/neurodeskorg/webapps/tree/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2) at immutable commit **`825f065315d9edb5b6fdd1895ee2882d2517731d`**. No binary datasets are committed to this repository; **71 real-measured bundles across 66 apps** are pinned into `apps/*/examples.json`, `registry/offline-assets.sources.json`, and `registry/offline-assets.lock.json`, and `registry/upload-only.json` is now empty (`{}`). The 4 explicitly labeled `synthetic: true` DRO/benchmark fixtures remain published at the same HF commit as reference validation assets without entering default real-data menus.
+All 75 bundles have been published to [`neurodeskorg/webapps`](https://huggingface.co/datasets/neurodeskorg/webapps/tree/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2) at immutable commit **`6f80d6d7790bc000afe0b6e59d165cd7d8b60730`** (updated from initial upload `825f065315d9edb5b6fdd1895ee2882d2517731d` with honest `./.` missing VCF genotypes, FreeSurfer `volume_info` surface tags, refreshed `limbstack` README, and verbatim upstream MIT/BSD/Apache-2.0 LICENSE texts). No binary datasets are committed to this repository; **71 real-measured bundles across 66 apps** (plus 213 `README.md`/`LICENSE`/`NOTICE.txt` attribution assets) are pinned into `apps/*/examples.json`, `registry/offline-assets.sources.json`, and `registry/offline-assets.lock.json`, and `registry/upload-only.json` is now empty (`{}`). The 4 explicitly labeled `synthetic: true` DRO/benchmark fixtures remain published at the same HF commit as reference validation assets without entering default real-data menus.
 
 ## Executive Summary
 
 | Metric | Value |
 | --- | --- |
-| **Published Hugging Face commit** | [`825f065315d9edb5b6fdd1895ee2882d2517731d`](https://huggingface.co/datasets/neurodeskorg/webapps/tree/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2) (`neurodeskorg/webapps/examples-wave2/`) |
+| **Published Hugging Face commit** | [`6f80d6d7790bc000afe0b6e59d165cd7d8b60730`](https://huggingface.co/datasets/neurodeskorg/webapps/tree/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2) (`neurodeskorg/webapps/examples-wave2/`) |
 | **Prepared & published bundles** | **75 bundles** across **69 apps** (215 data files; **71 real-measured bundles wired into 66 apps** + **4 DRO/validation fixtures**) |
 | **Total published payload** | **404.85 MB** (424,511,858 bytes) |
 | **Tier A bloat reduction (14 replaced bundles)** | **1.89 GB → 243.23 MB** (**7.96× smaller**, saves 1.65 GB) |
 | **Upload-only elimination** | `plasmid-verify` (`puc19-nanopore`, 136.28 KB Public-Domain ENA PromethION Q30 pUC19 reads + NCBI GenBank `M77789.1`); `registry/upload-only.json` is now `{}` |
 | **Offline-safe publisher mirrors** | All **12/12** dental online-only `publisher` apps wired offline via immutable HF URLs (`nesvor` keeps its direct real-clinical PVR stacks in default menus while `fabian-fetal-svr-3stacks` is published as a reference fixture) |
-| **Playwright browser verification** | **68 PASS / 0 FAIL / 7 SKIP** across full staged sweep + **24/24 PASS** on freshly rebuilt dental, `surfannotate`, `plasmid-verify`, `cryo-em`, `dicomview`, `dcm2niix`, `study-deidentify`, `degibbs`, `vcf-inspect`, and `samsrf` bundles |
+| **Playwright browser verification** | Live Hugging Face Playwright E2E verified on rebuilt target apps (`plasmid-verify`, `vcf-inspect`, `cbct-qa`, `histo2mri`, `samsrf`, `dcm2niix`, `dicomview`, `study-deidentify`, `surfannotate`, `cryo-em`, `implant-planner`, `cbct-panorama`, `bone-level`, `canal-curvature`, `mandible-indices`, `dental-film-ruler`, `smile-design`, `ceph-3d`, `pa-ceph`, `prep-checker`, `tooth-segmentation`, `wound-planimetry`) plus staged bundle verification across the remaining built apps |
 | **Contract & lock test suites** | **35/35 PASS** across `app-examples`, `offline-asset-pins`, `offline-asset-lock`, `webmcp-examples`, `example-ready`, and `dental-offline` |
-| **Per-bundle provenance files** | Every bundle includes `provenance.json`, `README.md`, `LICENSE`, and `NOTICE.txt` |
+| **Per-bundle attribution & provenance** | Every bundle includes `provenance.json`, `README.md`, verbatim `LICENSE`, and `NOTICE.txt`; all 213 attribution files for the 71 wired bundles are locked with `kind: "attribution"` in `registry/offline-assets.{sources,lock}.json` |
 
 ---
 

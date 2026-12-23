@@ -343,6 +343,7 @@ def stage_bundle(
     processing_notes: str,
     citation: str,
     suggested_example: dict,
+    license_text: str | None = None,
 ) -> Path:
     bundle_dir = staging_root / "examples-wave2" / app_id / example_id
     bundle_dir.mkdir(parents=True, exist_ok=True)
@@ -366,6 +367,7 @@ def stage_bundle(
         processing_notes=processing_notes,
         citation=citation,
         suggested_example=suggested_example,
+        license_text=license_text,
         tier="A",
         replaces_bytes=REPLACES_BYTES,
     )
@@ -497,11 +499,12 @@ def prepare(staging_root: Path, cache_root: Path) -> None:
                 "Enhanced DICOM files (Public Domain)."
             ),
             "expectedResult": (
-                "Converts all 4 series cleanly with dcm2niix, exercises multi-modality Scan type "
-                "assignment (T1w + AP/PA EPI fieldmaps + Exclude toggle), privacy policy choice, "
-                "and BIDS ZIP download."
+                "Converts all 4 series cleanly with dcm2niix, lets users assign the 3D T1w to anat/ "
+                "and exclude the remaining non-DWI EPI/BOLD series, choose a privacy policy, and "
+                "download a BIDS ZIP archive."
             ),
             "license": "Public-Domain",
+            "source": "https://huggingface.co/datasets/neurodeskorg/webapps/tree/0d94f8656a0727041433340f805b5e295b2a516f/examples/reproin/xa60",
             "files": [{"role": "dicom", "name": name} for name, _ in xa60_bids],
             "automation": {
                 "parameters": {
@@ -510,8 +513,8 @@ def prepare(staging_root: Path, cache_root: Path) -> None:
                     "privacy": "omit",
                     "assignments": json.dumps(
                         [
-                            {"type": "epi", "direction": "j-"},
-                            {"type": "epi", "direction": "j"},
+                            {"type": "exclude"},
+                            {"type": "exclude"},
                             {"type": "T1w"},
                             {"type": "exclude"},
                         ]
@@ -528,6 +531,7 @@ def prepare(staging_root: Path, cache_root: Path) -> None:
         example_id="multiseries-two-participant-study",
         title="Two-participant multi-series MRI de-identification study + naming CSV (10 DICOMs)",
         license_spdx="BSD-2-Clause",
+        license_text=common.load_verbatim_license("dcm_qa_nih-BSD-2-Clause.txt"),
         role="study",
         dicom_files=p1_prefixed + p2_files,
         extra_files=[("mapping", "study_naming_example.csv", naming_csv)],

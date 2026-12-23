@@ -12,14 +12,14 @@
         "name": "molar36-intact-t1.stl",
         "bytes": 4391084,
         "sha256": "52cace01393e09cbb5db3775bca0fdccfecf187bd3ce41597dbbba7555fa09b6",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/ios-superimpose/molar-crown-reduction/molar36-intact-t1.stl"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/ios-superimpose/molar-crown-reduction/molar36-intact-t1.stl"
       },
       {
         "role": "followup",
         "name": "molar36-prepared-t2.stl",
         "bytes": 4135184,
         "sha256": "31158eb9b2ff2851c9ee5164cfe0f82e43296355f1a29805b9ae443297c0a8aa",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/ios-superimpose/molar-crown-reduction/molar36-prepared-t2.stl"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/ios-superimpose/molar-crown-reduction/molar36-prepared-t2.stl"
       }
     ],
     "automation": {

@@ -551,6 +551,7 @@ def prepare_spinalcordtoolbox(staging_root: Path, cache_dir: Path) -> list[dict]
             "from spinalcordtoolbox/sct_testing_data release r20250506 (MIT) without modifying voxel intensities."
         ),
         citation="De Leener B et al. SCT: Spinal Cord Toolbox, NeuroImage 145:24-43 (2017); sct_testing_data r20250506 (MIT).",
+        license_text=common.load_verbatim_license("sct_testing_data-MIT.txt"),
         suggested_example={
             "id": ex_gm,
             "label": "Axial T2* spinal cord MRI · gray matter (SCT, MIT)",
@@ -599,6 +600,7 @@ def prepare_spinalcordtoolbox(staging_root: Path, cache_dir: Path) -> list[dict]
             "non-open institutional/challenge DUAs."
         ),
         citation="De Leener B et al. SCT: Spinal Cord Toolbox, NeuroImage 145:24-43 (2017); sct_testing_data r20250506 (MIT).",
+        license_text=common.load_verbatim_license("sct_testing_data-MIT.txt"),
         suggested_example={
             "id": ex_les,
             "label": "T2w spinal cord lesion fixture (SCT test benchmark, MIT)",
@@ -1180,6 +1182,7 @@ def prepare_phantomkit(staging_root: Path, cache_dir: Path) -> dict:
             "Australian Imaging Service (AIS). PhantomKit SPIRIT Phantom Reference Template "
             "(github.com/Australian-Imaging-Service/phantomkit, Apache-2.0 / CC BY 4.0)."
         ),
+        license_text=common.load_verbatim_license("AIS-phantomkit-Apache-2.0.txt"),
         suggested_example=suggested,
         tier="B",
         replaces_bytes=35536673,

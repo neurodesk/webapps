@@ -18,14 +18,14 @@
         "name": "eunomia_vocab_upgrade_audit.zip",
         "bytes": 89362,
         "sha256": "050fbc23af8490bc94dbe2187b9cf5b9ad3f77173cca7dfbc9d7c41654cb14bc",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/omop-vocab-audit/eunomia-vocab-upgrade-audit/eunomia_vocab_upgrade_audit.zip"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/omop-vocab-audit/eunomia-vocab-upgrade-audit/eunomia_vocab_upgrade_audit.zip"
       },
       {
         "role": "dataset",
         "name": "sinusitis_drugs_legacy_concept_set.json",
         "bytes": 5464,
         "sha256": "6fe8a4903987b296d9b402b5f144b8229b354a64eeb35a22a3a691536a4c49cc",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/omop-vocab-audit/eunomia-vocab-upgrade-audit/sinusitis_drugs_legacy_concept_set.json"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/omop-vocab-audit/eunomia-vocab-upgrade-audit/sinusitis_drugs_legacy_concept_set.json"
       }
     ]
   },

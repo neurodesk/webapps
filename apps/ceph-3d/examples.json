@@ -12,7 +12,7 @@
         "name": "totalseg-s1138-head.nii.gz",
         "bytes": 4159518,
         "sha256": "99109e620f5447e54d68b4e46bc70fb15cc91d0d4184608e677c4f39857dfc45",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/ceph-3d/totalseg-head-ct/totalseg-s1138-head.nii.gz"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/ceph-3d/totalseg-head-ct/totalseg-s1138-head.nii.gz"
       }
     ],
     "automation": {

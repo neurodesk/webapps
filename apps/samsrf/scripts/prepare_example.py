@@ -156,8 +156,28 @@ def write_fs_label(path: Path, vertices: list[int], white_coords: np.ndarray, va
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+FSA5_CREATE_STAMP = "created by neurodesk-webapps samsrf prepare_example.py"
+FSA5_VOLUME_INFO = {
+    "head": np.array([2, 0, 20], dtype=np.int32),
+    "valid": "1  # volume info valid",
+    "filename": "fsaverage5",
+    "volume": np.array([256, 256, 256], dtype=np.int32),
+    "voxelsize": np.array([1.0, 1.0, 1.0], dtype=np.float64),
+    "xras": np.array([-1.0, 0.0, 0.0], dtype=np.float64),
+    "yras": np.array([0.0, 0.0, -1.0], dtype=np.float64),
+    "zras": np.array([0.0, 1.0, 0.0], dtype=np.float64),
+    "cras": np.array([0.0, 0.0, 0.0], dtype=np.float64),
+}
+
+
 def write_fs_geometry(path: Path, coords: np.ndarray, faces: np.ndarray) -> None:
-    nib.freesurfer.io.write_geometry(str(path), coords.astype(np.float32), faces.astype(np.int32))
+    nib.freesurfer.io.write_geometry(
+        str(path),
+        coords.astype(np.float32),
+        faces.astype(np.int32),
+        create_stamp=FSA5_CREATE_STAMP,
+        volume_info=FSA5_VOLUME_INFO,
+    )
 
 
 def write_fs_morph(path: Path, values: np.ndarray) -> None:

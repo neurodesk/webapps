@@ -12,14 +12,14 @@
         "name": "upper-arch-ras.stl",
         "bytes": 2892484,
         "sha256": "fa68f6a1a331a8ff9f9dc3d9de9aa9c30f36e36a6dd8f94f7366c36d7c609f84",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/arch-analysis/xiangli-permanent-arches/upper-arch-ras.stl"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/arch-analysis/xiangli-permanent-arches/upper-arch-ras.stl"
       },
       {
         "role": "lower",
         "name": "lower-arch-ras.stl",
         "bytes": 2448884,
         "sha256": "ec9214b841f9dfddef94917af96b7da9c3bd5ad4a9121c8c807fe709939b47d5",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/arch-analysis/xiangli-permanent-arches/lower-arch-ras.stl"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/arch-analysis/xiangli-permanent-arches/lower-arch-ras.stl"
       }
     ],
     "automation": {

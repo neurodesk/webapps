@@ -27,6 +27,7 @@ import workerUrl from "./worker.js?worker&url";
 import {
   APP,
   CLINICAL_PERIAPICAL_101,
+  DEFAULTS,
   LANDMARK_IDS,
   SettingsError,
   defaultLandmarksForImage,
@@ -474,8 +475,16 @@ async function loadFiles(
     current.throwIfAborted();
     const digest = await sha256Hex(bytes);
     current.throwIfAborted();
+    const hadExamplePreset = Boolean(input?.examplePreset);
     const isPhantomBytes = Boolean(PHANTOM_SHA256 && digest === PHANTOM_SHA256);
-    const isPeriapical101 = !isPhantomBytes && isVerifiedPeriapical101(file.name, digest);
+    const examplePreset = !isPhantomBytes
+      ? examples.find(
+          (item) => Boolean(item.automation?.parameters)
+            && item.files?.some((f) => f.name === file.name && f.sha256 === digest),
+        ) ?? null
+      : null;
+    const isPeriapical101 = !isPhantomBytes && !examplePreset && isVerifiedPeriapical101(file.name, digest);
+    const toPt = (raw) => (Array.isArray(raw) ? { x: Number(raw[0]), y: Number(raw[1]) } : raw);
     if (!presetLandmarks && isPhantomBytes) {
       const truth = getPhantomTruth();
       presetLandmarks = {
@@ -489,9 +498,21 @@ async function loadFiles(
       if (presetKnownFileLengthMm == null) {
         presetKnownFileLengthMm = truth.fileRef.knownMm;
       }
+    } else if (!presetLandmarks && examplePreset?.automation?.parameters) {
+      const params = examplePreset.automation.parameters;
+      if (params.orifice && params.curveStart && params.midCurve && params.apex) {
+        presetLandmarks = {
+          orifice: toPt(params.orifice),
+          curveStart: toPt(params.curveStart),
+          midCurve: toPt(params.midCurve),
+          apex: toPt(params.apex),
+          fileStart: params.fileStart ? toPt(params.fileStart) : null,
+          fileEnd: params.fileEnd ? toPt(params.fileEnd) : null,
+        };
+      }
     }
 
-    input = { file, ...decoded, isPeriapical101 };
+    input = { file, ...decoded, isPeriapical101, examplePreset };
     invertedDisplay = false;
     invertViewBtn.setAttribute("aria-pressed", "false");
 
@@ -504,6 +525,11 @@ async function loadFiles(
     }
     initialLandmarks = cloneLandmarks(landmarks);
 
+    if (examplePreset?.automation?.parameters) {
+      applyFormSettings(readSettings({ ...DEFAULTS, ...examplePreset.automation.parameters }));
+    } else if (hadExamplePreset) {
+      applyFormSettings(readSettings(DEFAULTS));
+    }
     if (presetKnownFileLengthMm !== null) {
       $("knownFileLengthMm").value = String(presetKnownFileLengthMm);
       $("pixelsPerMm").value = "0";
@@ -530,8 +556,11 @@ async function loadFiles(
     $("dropZone").classList.add("has-files");
     progress.setProgress(0);
 
+    const hasFileRef = Boolean(landmarks.fileStart && landmarks.fileEnd);
     const calNote = presetLandmarks
-      ? "example landmarks & 21 mm file pre-placed"
+      ? hasFileRef
+        ? "example landmarks & 21 mm file pre-placed"
+        : "example landmarks pre-placed"
       : "default landmarks placed — drag A, B, M, C to canal";
     status(`${file.name} loaded · ${calNote}`);
     log.log(
@@ -761,8 +790,6 @@ const exampleControl = createExampleSelector({
   onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
     const isPhantom = example.id === EXAMPLE_SYNTHETIC_ID;
     const truth = isPhantom ? getPhantomTruth() : null;
-    const params = example.automation?.parameters;
-    const toPt = (raw) => (Array.isArray(raw) ? { x: Number(raw[0]), y: Number(raw[1]) } : raw);
     const presetLandmarks = truth
       ? {
           orifice: truth.points.orifice,
@@ -772,16 +799,7 @@ const exampleControl = createExampleSelector({
           fileStart: truth.fileRef.p1,
           fileEnd: truth.fileRef.p2,
         }
-      : params?.orifice && params?.curveStart && params?.midCurve && params?.apex
-        ? {
-            orifice: toPt(params.orifice),
-            curveStart: toPt(params.curveStart),
-            midCurve: toPt(params.midCurve),
-            apex: toPt(params.apex),
-            fileStart: null,
-            fileEnd: null,
-          }
-        : null;
+      : null;
     await loadFiles(
       async (loadSignal) => {
         const files = await fetchFiles();
@@ -798,11 +816,6 @@ const exampleControl = createExampleSelector({
       },
     );
     assertCurrent();
-    if (!isPhantom && params) {
-      applyFormSettings(readSettings({ ...formValues(), ...params }));
-      recomputePreview();
-      viewer.render();
-    }
   },
 });
 $("exampleControl").append(exampleControl);

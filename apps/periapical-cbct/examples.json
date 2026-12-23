@@ -12,14 +12,14 @@
         "name": "apical-t1.nii.gz",
         "bytes": 1861966,
         "sha256": "d14093d8a14c6de3d004284b3fddc5e1937efb8dad10f92154de39bfecbfb436",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/periapical-cbct/invaginatus-longitudinal/apical-t1.nii.gz"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/periapical-cbct/invaginatus-longitudinal/apical-t1.nii.gz"
       },
       {
         "role": "followup",
         "name": "apical-t2.nii.gz",
         "bytes": 1907836,
         "sha256": "0a0b24a508ad84ba6e1604eab0798bf18adc70f9b7cd26b679b13e8736914eec",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/periapical-cbct/invaginatus-longitudinal/apical-t2.nii.gz"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/periapical-cbct/invaginatus-longitudinal/apical-t2.nii.gz"
       }
     ],
     "automation": {

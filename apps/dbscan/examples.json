@@ -11,7 +11,7 @@
         "name": "pbmc3k-embeddings.csv",
         "bytes": 96685,
         "sha256": "01d9388210a58b4c1b259ae26b5859084492aa372d11b99c8a869e8ffe667931",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/dbscan/pbmc3k-immune-embedding/pbmc3k-embeddings.csv"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dbscan/pbmc3k-immune-embedding/pbmc3k-embeddings.csv"
       }
     ],
     "automation": {

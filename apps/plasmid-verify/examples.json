@@ -11,14 +11,14 @@
         "name": "puc19_SRR35033893_80reads.fastq.gz",
         "bytes": 133750,
         "sha256": "ba7eab0276037da0059b9b87d053466023be7e82c7f8ae12a5abe67a671e4766",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/plasmid-verify/puc19-nanopore/puc19_SRR35033893_80reads.fastq.gz"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/plasmid-verify/puc19-nanopore/puc19_SRR35033893_80reads.fastq.gz"
       },
       {
         "role": "mask",
         "name": "puc19-M77789.gb",
         "bytes": 5801,
         "sha256": "14b0b5ba06c7e24e0e2c2205c63f58155c17ea74e3ec5806243aba87e8394c22",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/plasmid-verify/puc19-nanopore/puc19-M77789.gb"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/plasmid-verify/puc19-nanopore/puc19-M77789.gb"
       }
     ],
     "automation": {

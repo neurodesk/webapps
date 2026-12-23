@@ -5,83 +5,84 @@
     "description": "Compact 2-participant MRI study (10 DICOM files, ~13 MB) combining a 5-series 3T head exam (T1w + BOLD + AP/PA fmaps + derived scout, Public Domain) and a 2-series Siemens exam (dcm_qa_nih, BSD-2-Clause) with fictional surrogate identifiers and a companion naming CSV.",
     "expectedResult": "Populates a 2-participant, 7-series Study table (with derived scout skipped and T1w queued for defacing), supports naming CSV renaming (R001/R002), and exports a scrubbed, defaced BIDS ZIP archive.",
     "license": "BSD-2-Clause",
+    "source": "https://github.com/neurolabusc/dcm_qa_nih/tree/6c9e2838b3765f4abcafe5fbb71da64ed893c85f",
     "files": [
       {
         "role": "study",
         "name": "p1_s02_scout_0001.dcm",
         "bytes": 284880,
         "sha256": "95a968c077693f48fd2e6574a4e877d53dbe0178a29af49bb35a61e0b212f03d",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/study-deidentify/multiseries-two-participant-study/p1_s02_scout_0001.dcm"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/study-deidentify/multiseries-two-participant-study/p1_s02_scout_0001.dcm"
       },
       {
         "role": "study",
         "name": "p1_s05_t1w_0001.dcm",
         "bytes": 9385038,
         "sha256": "ffd12f2570f383827305895f60a3408bf372461c8bad851119486cc42079774e",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/study-deidentify/multiseries-two-participant-study/p1_s05_t1w_0001.dcm"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/study-deidentify/multiseries-two-participant-study/p1_s05_t1w_0001.dcm"
       },
       {
         "role": "study",
         "name": "p1_s09_fmap_ap_0001.dcm",
         "bytes": 817220,
         "sha256": "faaf7326d04b5d0673d9c7fe03f24555c658d86a2a0c1ad462b0317634535cf9",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/study-deidentify/multiseries-two-participant-study/p1_s09_fmap_ap_0001.dcm"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/study-deidentify/multiseries-two-participant-study/p1_s09_fmap_ap_0001.dcm"
       },
       {
         "role": "study",
         "name": "p1_s10_fmap_pa_0001.dcm",
         "bytes": 820548,
         "sha256": "e0aacb4039acad919d4ae0ef001f0f54406b12c8e239bbd838670f9f2b053319",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/study-deidentify/multiseries-two-participant-study/p1_s10_fmap_pa_0001.dcm"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/study-deidentify/multiseries-two-participant-study/p1_s10_fmap_pa_0001.dcm"
       },
       {
         "role": "study",
         "name": "p1_s12_bold_0001.dcm",
         "bytes": 562524,
         "sha256": "6726f04d1403b1e097a3ddcebffcdb0eb47e4075f28114401d38c1c0aa9db9be",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/study-deidentify/multiseries-two-participant-study/p1_s12_bold_0001.dcm"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/study-deidentify/multiseries-two-participant-study/p1_s12_bold_0001.dcm"
       },
       {
         "role": "study",
         "name": "p1_s12_bold_0002.dcm",
         "bytes": 562404,
         "sha256": "1f7a58a1c67a9b02a2f9240fba7807a1ff6dcd2418b8b7bc4d9ffa4cdb2c9d87",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/study-deidentify/multiseries-two-participant-study/p1_s12_bold_0002.dcm"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/study-deidentify/multiseries-two-participant-study/p1_s12_bold_0002.dcm"
       },
       {
         "role": "study",
         "name": "p2_s03_epi_ap_ref_0001.dcm",
         "bytes": 215710,
         "sha256": "1f363ad2c3c56f2bb6907ec05b52073deb0702644f2a282b57550e14cb058ec2",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/study-deidentify/multiseries-two-participant-study/p2_s03_epi_ap_ref_0001.dcm"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/study-deidentify/multiseries-two-participant-study/p2_s03_epi_ap_ref_0001.dcm"
       },
       {
         "role": "study",
         "name": "p2_s03_epi_ap_ref_0002.dcm",
         "bytes": 215714,
         "sha256": "fb0a96183aa9c5448c700c17fdf837b6c21d93821f33691f33301be0b0e48c51",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/study-deidentify/multiseries-two-participant-study/p2_s03_epi_ap_ref_0002.dcm"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/study-deidentify/multiseries-two-participant-study/p2_s03_epi_ap_ref_0002.dcm"
       },
       {
         "role": "study",
         "name": "p2_s04_epi_pa_ref_0001.dcm",
         "bytes": 215920,
         "sha256": "290ab62a3e6d8567736f8781a7555b91c39c4b2055ab736cd1dfbc4062b30305",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/study-deidentify/multiseries-two-participant-study/p2_s04_epi_pa_ref_0001.dcm"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/study-deidentify/multiseries-two-participant-study/p2_s04_epi_pa_ref_0001.dcm"
       },
       {
         "role": "study",
         "name": "p2_s04_epi_pa_ref_0002.dcm",
         "bytes": 215924,
         "sha256": "545e62e4453cb5282e5c96f103065ba985bb68bf6d3989e2844b4a4e053a94eb",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/study-deidentify/multiseries-two-participant-study/p2_s04_epi_pa_ref_0002.dcm"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/study-deidentify/multiseries-two-participant-study/p2_s04_epi_pa_ref_0002.dcm"
       },
       {
         "role": "mapping",
         "name": "study_naming_example.csv",
         "bytes": 110,
         "sha256": "3d7650f61c29c5721d5912fae0fdae0ee130cad8191bfd6f9ae9a2ad1b66c017",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/study-deidentify/multiseries-two-participant-study/study_naming_example.csv"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/study-deidentify/multiseries-two-participant-study/study_naming_example.csv"
       }
     ]
   }

@@ -11,7 +11,7 @@
         "name": "sct_t2star_cervical_cord.nii.gz",
         "bytes": 764351,
         "sha256": "5f82e4bb4320e8b95825d96031c9e009c911e2dad8c893058f466f867c38a2a8",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/spinalcordtoolbox/sct-t2star-graymatter/sct_t2star_cervical_cord.nii.gz"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/spinalcordtoolbox/sct-t2star-graymatter/sct_t2star_cervical_cord.nii.gz"
       }
     ],
     "automation": {

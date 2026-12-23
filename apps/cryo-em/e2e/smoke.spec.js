@@ -1215,3 +1215,23 @@ test("a pending output cannot override a newer toolbar view selection", async ({
   await expect(page.locator("#classView")).toBeVisible();
   await expect(page.locator("#gl1")).toBeHidden();
 });
+
+test("browser preview examples load map, particles, FSC, and micrograph without a compute server", async ({ page }) => {
+  test.setTimeout(120000);
+  await page.goto("/");
+  const picker = page.locator("select[data-neurodesk-example]");
+  await picker.selectOption("empiar10204-preview");
+  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 90000 });
+  await expect(page.locator("#imageLabel")).toContainText("emd2984_betagal_D2_64.mrc");
+  await page.locator("nd-viewer-toolbar").getByRole("button", { name: "Classes", exact: true }).click();
+  await expect(page.locator("#classView")).toBeVisible();
+  await expect(page.locator("#classView img")).toHaveCount(16);
+  await page.locator("nd-viewer-toolbar").getByRole("button", { name: "FSC", exact: true }).click();
+  await expect(page.locator("#fscView")).toBeVisible();
+  await expect(page.locator("#fscView svg.nd-chart")).toBeVisible();
+  await expect(page.locator("#fscView svg.nd-chart")).toHaveAttribute("aria-label", /Fourier shell correlation/);
+
+  await picker.selectOption("empiar10204-micrograph");
+  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 90000 });
+  await expect(page.locator("#imageLabel")).toContainText("empiar10204_00001_micrograph_bin6.mrc");
+});

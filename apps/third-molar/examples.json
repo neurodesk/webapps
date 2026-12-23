@@ -12,7 +12,7 @@
         "name": "left-molars.nii.gz",
         "bytes": 1805694,
         "sha256": "9feb849a6c688978d09d758283aeecf6db42c7c547146c1702a02070d002be41",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/third-molar/dentvoxel-molars/left-molars.nii.gz"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/third-molar/dentvoxel-molars/left-molars.nii.gz"
       }
     ],
     "automation": {

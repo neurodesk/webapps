@@ -11,7 +11,7 @@
         "name": "penguins-raw.csv",
         "bytes": 53098,
         "sha256": "144f623143c9360fd77322a4f86acb06dc198814dbd2669724c63e6457b907bd",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/table-cleaner/palmer-penguins-raw/penguins-raw.csv"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/table-cleaner/palmer-penguins-raw/penguins-raw.csv"
       }
     ]
   }

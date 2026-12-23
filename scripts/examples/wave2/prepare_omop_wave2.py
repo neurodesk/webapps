@@ -30,6 +30,7 @@ from common import (
     default_staging_root,
     fetch_url,
     format_bytes,
+    load_verbatim_license,
     verify_bundle,
     write_bundle_metadata,
 )
@@ -384,6 +385,7 @@ console.log(JSON.stringify({ stats: res.stats, categories: res.rows.map(r => [r[
         example_id=example_id,
         title="OHDSI Eunomia · 80 clinical notes & note_nlp (surrogate PHI)",
         license_spdx="Apache-2.0",
+        license_text=load_verbatim_license("OHDSI-EunomiaDatasets-Apache-2.0.txt"),
         upstream_sources=[
             {"name": "OHDSI Eunomia GiBleed v5.3.1", "url": GIBLEED_URL, "sha256": gibleed_sha}
         ],
@@ -693,6 +695,7 @@ console.log(JSON.stringify({ stats: res.stats, remapLines: remap.trim().split('\
         example_id=example_id,
         title="OHDSI Eunomia · Vocabulary upgrade & replacement benchmark",
         license_spdx="Apache-2.0",
+        license_text=load_verbatim_license("OHDSI-EunomiaDatasets-Apache-2.0.txt"),
         upstream_sources=[
             {"name": "OHDSI Eunomia GiBleed v5.3.1", "url": GIBLEED_URL, "sha256": gibleed_sha},
             {"name": "OHDSI Eunomia Sinusitis Drugs Concept Set JSON", "url": SINUSITIS_CS_URL, "sha256": sin_sha},
@@ -848,6 +851,7 @@ console.log(JSON.stringify({ stats: ev.stats, rows: ev.rows }));
         example_id=example_id,
         title="OHDSI Eunomia GiBleed · Reference vs statistical twin (CDM v5.4)",
         license_spdx="Apache-2.0",
+        license_text=load_verbatim_license("OHDSI-EunomiaDatasets-Apache-2.0.txt"),
         upstream_sources=[
             {"name": "OHDSI Eunomia GiBleed v5.3.1 (already mirrored on HF)", "url": GIBLEED_URL, "sha256": gibleed_sha}
         ],
@@ -1053,6 +1057,7 @@ console.log(JSON.stringify({ stats: res.stats, totalRows: res.count }));
         example_id=example_id,
         title="OHDSI Eunomia · Multi-age overlapping CohortDiagnostics CSV bundle",
         license_spdx="Apache-2.0",
+        license_text=load_verbatim_license("OHDSI-EunomiaDatasets-Apache-2.0.txt"),
         upstream_sources=[
             {"name": "OHDSI Eunomia GiBleed v5.3.1", "url": GIBLEED_URL, "sha256": gibleed_sha}
         ],

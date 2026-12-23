@@ -425,12 +425,14 @@ function initializeLandmarksForInput(isPhantom) {
   if (input.exposure) {
     const preset = input.exposure.automation.parameters;
     landmarks = cloneLandmarks(JSON.parse(preset.landmarksJson));
+    $("msrMode").value = preset.msrMode ?? "grummons-z-perp";
     $("viewerLeftIsPatientRight").checked = preset.viewerLeftIsPatientRight;
     $("calibrationMode").value = preset.calibrationMode;
     $("pixelsPerMm").value = String(preset.pixelsPerMm);
   } else if (isPhantom) {
     const ref = getPhantomReference();
     landmarks = cloneLandmarks(ref.landmarks);
+    $("msrMode").value = "grummons-z-perp";
     $("viewerLeftIsPatientRight").checked = true;
     $("calibrationMode").value = "manual";
     $("pixelsPerMm").value = String(ref.pxPerMm);
@@ -439,6 +441,7 @@ function initializeLandmarksForInput(isPhantom) {
     landmarks = defaultLandmarksForSize(input.width, input.height, {
       viewerLeftIsPatientRight: $("viewerLeftIsPatientRight").checked,
     });
+    $("msrMode").value = "grummons-z-perp";
     $("calibrationMode").value = "auto";
     $("pixelsPerMm").value = "0";
   }

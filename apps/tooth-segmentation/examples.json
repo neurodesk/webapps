@@ -12,7 +12,7 @@
         "name": "dentvoxel-case01-lower-arch.nii.gz",
         "bytes": 468043,
         "sha256": "7e4591b5cf763a3a053c0f043c323fd73988f1ffc6dcb1a646907096d5d4a379",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/tooth-segmentation/dentvoxel-lower-arch/dentvoxel-case01-lower-arch.nii.gz"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/tooth-segmentation/dentvoxel-lower-arch/dentvoxel-case01-lower-arch.nii.gz"
       }
     ],
     "automation": {

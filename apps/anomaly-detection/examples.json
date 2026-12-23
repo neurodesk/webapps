@@ -11,7 +11,7 @@
         "name": "uci-thyroid-labs.csv",
         "bytes": 200612,
         "sha256": "bf351c05d4c5bac121be4c5005e9dc176f9e99a01c77cd68550e8b8d5d8cdc94",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/anomaly-detection/uci-thyroid-endocrine/uci-thyroid-labs.csv"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/anomaly-detection/uci-thyroid-endocrine/uci-thyroid-labs.csv"
       }
     ],
     "automation": {

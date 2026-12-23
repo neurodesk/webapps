@@ -206,6 +206,24 @@ test('offline examples include source notices and the terms for redistributed pa
       assert.equal(lock.assets[url].kind, 'attribution');
     }
   }
+  // Every Wave 2 bundle redistributed offline must lock README.md, LICENSE, and NOTICE.txt.
+  const { apps } = await loadAppsRegistry();
+  for (const app of apps) {
+    const manifest = await loadAppExamples(app);
+    const wave2Dirs = new Set(
+      exampleAssets(manifest)
+        .filter(file => !file.publisher && file.url.includes('/examples-wave2/'))
+        .map(file => file.url.replace(/\/[^/]+$/, '/')),
+    );
+    for (const dirUrl of wave2Dirs) {
+      for (const doc of ['README.md', 'LICENSE', 'NOTICE.txt']) {
+        const expectedSuffix = dirUrl.replace(/^https:\/\/huggingface\.co\/datasets\/neurodeskorg\/webapps\/resolve\/[a-f0-9]{40}\//, '') + doc;
+        const lockedUrl = (lock.apps[app.id] ?? []).find(u => u.endsWith('/' + expectedSuffix));
+        assert.ok(lockedUrl, `${app.id} missing offline attribution ${expectedSuffix}`);
+        assert.equal(lock.assets[lockedUrl]?.kind, 'attribution', `${app.id} ${expectedSuffix} must have kind=attribution`);
+      }
+    }
+  }
 });
 
 test('publisher examples stay out of disconnected pickers and have two integrity checks', async () => {
@@ -350,25 +368,22 @@ test('menus cannot include simulations and upload-only fixtures stay out of publ
 test('an upload-only app still requires its manifest, CI coverage and removal of stale exceptions', async t => {
   const root = await mkdtemp(join(tmpdir(), 'upload-only-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const ids = Object.keys(uploadOnly);
-  if (ids.length === 0) {
-    // Every catalog app now ships a real pinned example; empty manifests are rejected for all apps.
-    const app = { id: 'plasmid-verify', ci: { browser_test: true } };
-    const dir = join(root, 'apps', app.id);
-    await mkdir(dir, { recursive: true });
-    await writeFile(join(dir, 'examples.json'), '[]');
-    await assert.rejects(loadAppExamples(app, root), /at least one/);
-    const manifest = await loadAppExamples(app);
-    assert.ok(manifest.length >= 1 && manifest[0].files.length >= 2);
-    return;
-  }
-  const [id] = ids;
+  // Verify empty manifest rejection when no upload-only exception applies.
+  const regularApp = { id: 'plasmid-verify', ci: { browser_test: true } };
+  const regularDir = join(root, 'apps', regularApp.id);
+  await mkdir(regularDir, { recursive: true });
+  await writeFile(join(regularDir, 'examples.json'), '[]');
+  await assert.rejects(loadAppExamples(regularApp, root), /at least one/);
+  // Exercise upload-only contract rules via an injected exception map even when registry/upload-only.json is empty.
+  const id = Object.keys(uploadOnly)[0] ?? 'upload-only-contract-probe';
+  const uploadOnlyMap = { [id]: { reason: 'contract test probe' } };
   const app = { id, ci: { browser_test: true } };
-  const dir = join(root, 'apps', app.id);
+  const dir = join(root, 'apps', id);
   await mkdir(dir, { recursive: true });
-  await assert.rejects(loadAppExamples(app, root), /provide examples.json/);
+  await assert.rejects(loadAppExamples(app, root, { uploadOnlyMap }), /provide examples.json/);
   await writeFile(join(dir, 'examples.json'), '[]');
-  await assert.rejects(loadAppExamples({ ...app, ci: {} }, root), /enable ci.browser_test/);
+  await assert.rejects(loadAppExamples({ ...app, ci: {} }, root, { uploadOnlyMap }), /enable ci.browser_test/);
+  assert.deepEqual(await loadAppExamples(app, root, { uploadOnlyMap }), []);
   await writeFile(join(dir, 'examples.json'), JSON.stringify([example]));
-  await assert.rejects(loadAppExamples(app, root), /remove the upload-only entry/);
+  await assert.rejects(loadAppExamples(app, root, { uploadOnlyMap }), /remove the upload-only entry/);
 });

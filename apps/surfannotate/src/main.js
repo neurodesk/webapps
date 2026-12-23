@@ -752,11 +752,23 @@ async function init() {
     async onLoad(example, { fetchFiles, assertCurrent }) {
       const files = await fetchFiles();
       await enqueueLoad(async () => {
+        const loadedSurfaces = [];
         for (let idx = 0; idx < files.length; idx++) {
           assertCurrent();
           const role = example.files?.[idx]?.role;
-          if (role === 'overlay') await addOverlay(files[idx]);
-          else await loadSurface(files[idx], { assertCurrent, rethrow: true });
+          if (role === 'overlay') {
+            const targetEntry = loadedSurfaces[loadedSurfaces.length - 1] ?? activeSurface();
+            await addOverlay(files[idx], {
+              assertCurrent,
+              rethrow: true,
+              targetEntry,
+              shareToEntries: loadedSurfaces.filter(entry => entry !== targetEntry),
+            });
+          } else {
+            await loadSurface(files[idx], { assertCurrent, rethrow: true });
+            const active = activeSurface();
+            if (active && !loadedSurfaces.includes(active)) loadedSurfaces.push(active);
+          }
         }
       });
     },
@@ -1334,23 +1346,31 @@ function removeSurface(id) {
   setStatus(`Removed ${entry.name}; load a surface to begin`);
 }
 
-async function addOverlay(file) {
-  const entry = activeSurface();
+async function addOverlay(file, { assertCurrent, rethrow = false, targetEntry = null, shareToEntries = null } = {}) {
+  const entry = targetEntry ?? activeSurface();
   if (!entry) return;
-  setStatus(`Loading overlay ${file.name}…`, { busy: true });
+  setStatus(`Loading overlay ${file.name}…`, { busy: true, cancel: Boolean(assertCurrent) });
+  let layer = null;
   try {
     const display = {
       opacity: Number(ui.overlayOpacity.value),
       colormap: selectedColormapKey()
     };
+    const isLabel = await isFreeSurferLabel(file);
+    assertCurrent?.();
     // NiiVue cannot read a FreeSurfer .label, so we expand it ourselves. It is
     // also sparse — a list of the vertices in the region — where every format
     // NiiVue does read is one value per vertex.
-    const layer = await isFreeSurferLabel(file)
-      ? attachValueLayer(state.nv, entry.mesh,
-        labelToValues(await file.text(), entry.geometry.vertexCount).values,
-        { ...display, name: file.name })
-      : await loadOverlay(state.nv, entry.mesh, file, display);
+    if (isLabel) {
+      const text = await file.text();
+      assertCurrent?.();
+      layer = attachValueLayer(state.nv, entry.mesh,
+        labelToValues(text, entry.geometry.vertexCount).values,
+        { ...display, name: file.name });
+    } else {
+      layer = await loadOverlay(state.nv, entry.mesh, file, display);
+      assertCurrent?.();
+    }
 
     const initialLayerState = overlayLayerState(layer);
     const overlay = {
@@ -1387,7 +1407,9 @@ async function addOverlay(file) {
     // After the window, so the copies start with the same one. Same subject
     // means the same vertex indexing, and one value per vertex means the file
     // says the same thing on lh.white as on lh.inflated.
-    const shared = ui.overlayShare.checked ? shareOverlay(entry, overlay) : 0;
+    const shared = (ui.overlayShare.checked || (shareToEntries && shareToEntries.length > 0))
+      ? shareOverlay(entry, overlay)
+      : 0;
     const sharedNote = shared ? ` Applied to ${shared} matching surface${shared === 1 ? '' : 's'} too.` : '';
     const displayedRange = overlayLayerState(layer).range;
     setStatus(`Overlay ${file.name} loaded`, {
@@ -1398,6 +1420,11 @@ async function addOverlay(file) {
     });
     repaint();
   } catch (error) {
+    if (layer && entry.mesh?.layers) {
+      const idx = entry.mesh.layers.indexOf(layer);
+      if (idx !== -1) entry.mesh.layers.splice(idx, 1);
+    }
+    if (rethrow) throw error;
     setStatus(`Could not load overlay ${file.name}: ${error.message}`, { error: true });
   }
 }

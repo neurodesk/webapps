@@ -527,20 +527,28 @@ function commitMapping(next, file) {
   $("mappingInput").dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files: [file] } }));
 }
 
-async function loadMapping(file, expectedSeq = ++mappingSeq) {
+async function loadMapping(file, expectedSeq = ++mappingSeq, { signal, assertCurrent } = {}) {
   if (busy) throw new Error("Wait for the current task to finish, or cancel it, then retry.");
+  signal?.throwIfAborted();
+  assertCurrent?.();
   const seq = expectedSeq;
   mappingLoads++;
   updateControls();
   let next;
   try {
     try {
-      next = readMapping(parseDelimited(new Uint8Array(await file.arrayBuffer())));
+      const raw = await file.arrayBuffer();
+      signal?.throwIfAborted();
+      assertCurrent?.();
+      next = readMapping(parseDelimited(new Uint8Array(raw)));
     } catch (error) {
+      if (error?.name === "AbortError") throw error;
       if (seq !== mappingSeq) return;
       throw new Error(`Naming CSV: ${error.message}`, { cause: error });
     }
     if (seq !== mappingSeq) return;
+    signal?.throwIfAborted();
+    assertCurrent?.();
     if (!next.rows.length) throw new Error("Naming CSV: no rows below the header.");
     // If a study drop started while this CSV was being read, apply it once indexing finishes.
     if (studyLoad) {
@@ -904,17 +912,27 @@ const exampleControl = createExampleSelector({
   examples,
   onStatus: status,
   onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
+    if (busy) throw new Error("Wait for the current task to finish, or cancel it, then retry.");
     const files = await fetchFiles();
     assertCurrent();
+    if (busy) throw new Error("Wait for the current task to finish, or cancel it, then retry.");
     const mappingNames = new Set(example.files.filter(f => f.role === "mapping").map(f => f.name));
     const studyFiles = files.filter(f => !mappingNames.has(f.name));
     const mappingFile = files.find(f => mappingNames.has(f.name));
-    clearMapping();
     await loadStudy(Promise.resolve(studyFiles), signal);
     assertCurrent();
     if (mappingFile) {
-      await loadMapping(mappingFile);
+      try {
+        await loadMapping(mappingFile, ++mappingSeq, { signal, assertCurrent });
+      } catch (error) {
+        clearMapping();
+        replan();
+        throw error;
+      }
       assertCurrent();
+    } else {
+      clearMapping();
+      replan();
     }
   },
 });

@@ -101,6 +101,7 @@ export async function verifyPublicDental(page, example) {
   }
   if (id === 'totalseg-head-pa-drr') {
     expect(record.parameters.sha256).toBe(example.files[0].sha256);
+    expect(record.parameters.scalePlane).toBeUndefined();
     expect(record.results.landmarkCount).toBe(19);
     expect(record.results.viewerLeftIsPatientRight).toBe(true);
     expect(record.results.measures.find(m => m.id === 'facial_width').value).toBeCloseTo(122, 1);

@@ -32,6 +32,7 @@ from scripts.examples.wave2.common import (
     default_staging_root,
     fetch_url,
     format_bytes,
+    load_verbatim_license,
     save_nifti_deterministic,
     sha256_file,
     verify_bundle,
@@ -245,6 +246,7 @@ def prepare_cbct_qa(staging_root: Path) -> dict:
             "scrubbed all DICOM/NIfTI free-text metadata, and wrote deterministic gzip int16 NIfTI-1."
         ),
         citation="Kerns, J. R. (2023). pylinac: Radiotherapy QA Analysis in Python (CatPhan 604 demo dataset, MIT License). https://github.com/jrkerns/pylinac",
+        license_text=load_verbatim_license("pylinac-MIT.txt"),
         suggested_example=suggested,
         tier="B",
         replaces_bytes=14195094,

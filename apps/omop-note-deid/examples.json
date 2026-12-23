@@ -18,7 +18,7 @@
         "name": "eunomia_clinical_notes_deid.zip",
         "bytes": 14040,
         "sha256": "26e89c0198e2b80b563891c0532c1675a4b116a2b2a56d712d090f20079c2a46",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/omop-note-deid/eunomia-gibleed-notes-deid/eunomia_clinical_notes_deid.zip"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/omop-note-deid/eunomia-gibleed-notes-deid/eunomia_clinical_notes_deid.zip"
       }
     ]
   },

@@ -210,7 +210,14 @@ function applyToothLandmarkPolicy(toothFdi) {
   return resolved.cleared;
 }
 
-function applyFormSettings(settings) {
+function matchExamplePreset(name, sha256) {
+  return examples.find(
+    (item) => Boolean(item.automation?.parameters)
+      && item.files?.some((f) => f.name === name && f.sha256 === sha256),
+  ) ?? null;
+}
+
+function applyFormSettings(settings, { markAsExamplePreset = false } = {}) {
   $("toothFdi").value = settings.toothFdi;
   $("diameterMm").value = String(settings.diameterMm);
   $("lengthMm").value = String(settings.lengthMm);
@@ -221,10 +228,14 @@ function applyFormSettings(settings) {
   $("boneThreshold").value = String(settings.boneThreshold);
   $("hazardRadiusMm").value = String(settings.hazardRadiusMm);
   $("canalCenterlineMode").checked = settings.hazardRadiusMm > 0;
-  applyToothLandmarkPolicy(settings.toothFdi);
+  if (markAsExamplePreset) {
+    presetToothFdi = settings.toothFdi;
+  } else {
+    applyToothLandmarkPolicy(settings.toothFdi);
+  }
   if (settings.crestOverrideMm) {
     crestMm = [...settings.crestOverrideMm];
-    crestIsExamplePreset = false;
+    crestIsExamplePreset = markAsExamplePreset;
     if (input) {
       const vox = worldToVoxel(input.volume.invAffine, crestMm[0], crestMm[1], crestMm[2]);
       axialSliceIndex = Math.max(0, Math.min(input.volume.dims[2] - 1, Math.round(vox[2])));
@@ -232,7 +243,7 @@ function applyFormSettings(settings) {
   }
   if (settings.hazardOverrideMm) {
     hazardMm = [...settings.hazardOverrideMm];
-    hazardIsExamplePreset = false;
+    hazardIsExamplePreset = markAsExamplePreset;
   }
 }
 
@@ -647,8 +658,9 @@ function runWorkerTask(message, transfer, { signal, onProgress } = {}) {
   });
 }
 
-function initializeLandmarksForVolume(isReferencePhantom, isClinicalExample, volume) {
+function initializeLandmarksForVolume(isReferencePhantom, isClinicalExample, volume, examplePreset = null, resetDefaults = false) {
   if (isReferencePhantom) {
+    if (resetDefaults) applyFormSettings(readSettings(DEFAULTS));
     presetToothFdi = EXAMPLE_REFERENCE.toothFdi;
     $("toothFdi").value = EXAMPLE_REFERENCE.toothFdi;
     $("hazardRadiusMm").value = "0";
@@ -659,7 +671,18 @@ function initializeLandmarksForVolume(isReferencePhantom, isClinicalExample, vol
     hazardIsExamplePreset = true;
     const vox = worldToVoxel(volume.invAffine, crestMm[0], crestMm[1], crestMm[2]);
     axialSliceIndex = Math.max(0, Math.min(volume.dims[2] - 1, Math.round(vox[2])));
+  } else if (examplePreset?.automation?.parameters) {
+    const preset = readSettings(mergeAutomationParameters(DEFAULTS, examplePreset.automation.parameters));
+    crestMm = null;
+    hazardMm = null;
+    crestIsExamplePreset = false;
+    hazardIsExamplePreset = false;
+    applyFormSettings(preset, { markAsExamplePreset: true });
+    if (!crestMm) {
+      axialSliceIndex = Math.floor(volume.dims[2] * 0.5);
+    }
   } else if (isClinicalExample) {
+    if (resetDefaults) applyFormSettings(readSettings(DEFAULTS));
     presetToothFdi = CLINICAL_EXAMPLE_REFERENCE.toothFdi;
     $("toothFdi").value = CLINICAL_EXAMPLE_REFERENCE.toothFdi;
     $("hazardRadiusMm").value = "0";
@@ -671,6 +694,7 @@ function initializeLandmarksForVolume(isReferencePhantom, isClinicalExample, vol
     const vox = worldToVoxel(volume.invAffine, crestMm[0], crestMm[1], crestMm[2]);
     axialSliceIndex = Math.max(0, Math.min(volume.dims[2] - 1, Math.round(vox[2])));
   } else {
+    if (resetDefaults) applyFormSettings(readSettings(DEFAULTS));
     presetToothFdi = EXAMPLE_REFERENCE.toothFdi;
     crestMm = null;
     hazardMm = null;
@@ -759,8 +783,10 @@ async function loadFiles(
     current.throwIfAborted();
     if (seq !== loadSeq) throw superseded;
 
+    const hadExamplePreset = Boolean(input?.examplePreset);
     const isReferencePhantom = matchesPinnedExample(file.name, decoded.sha256);
-    const isClinicalExample = matchesClinicalExample(file.name, decoded.sha256);
+    const examplePreset = !isReferencePhantom ? matchExamplePreset(file.name, decoded.sha256) : null;
+    const isClinicalExample = !isReferencePhantom && !examplePreset && matchesClinicalExample(file.name, decoded.sha256);
     input = {
       file,
       sourceFiles,
@@ -768,10 +794,11 @@ async function loadFiles(
       sha256: decoded.sha256,
       isReferencePhantom,
       isClinicalExample,
+      examplePreset,
       volume: decoded.volume,
     };
 
-    initializeLandmarksForVolume(isReferencePhantom, isClinicalExample, decoded.volume);
+    initializeLandmarksForVolume(isReferencePhantom, isClinicalExample, decoded.volume, examplePreset, hadExamplePreset);
     clearRun();
     rebuildPreviewGeometry();
     $("emptyState").hidden = true;
@@ -782,9 +809,11 @@ async function loadFiles(
     const [sx, sy, sz] = decoded.volume.spacing;
     const refTag = isReferencePhantom
       ? "Reference #46 landmarks loaded"
-      : isClinicalExample
-        ? `Starter #${CLINICAL_EXAMPLE_REFERENCE.toothFdi} crest guide loaded`
-        : "Place crest entry point";
+      : examplePreset && crestMm
+        ? `Preset #${presetToothFdi} landmarks loaded`
+        : isClinicalExample
+          ? `Starter #${CLINICAL_EXAMPLE_REFERENCE.toothFdi} crest guide loaded`
+          : "Place crest entry point";
     $("fileInfo").hidden = false;
     $("fileInfo").textContent = `${file.name} · ${nx}×${ny}×${nz} · ${sx.toFixed(2)}×${sy.toFixed(2)}×${sz.toFixed(2)} mm · ${refTag}`;
     $("dropZone").classList.add("has-files");
@@ -792,9 +821,11 @@ async function loadFiles(
 
     const readyMsg = isReferencePhantom
       ? `${file.name} loaded with reference #46 crest & superior canal wall · ready to evaluate`
-      : isClinicalExample
-        ? `${file.name} loaded with editable starter #${CLINICAL_EXAMPLE_REFERENCE.toothFdi} crest guide · evaluate or click Axial view to adjust`
-        : `${file.name} loaded · click Axial view to place alveolar crest entry point`;
+      : examplePreset && crestMm
+        ? `${file.name} loaded with preset #${presetToothFdi} landmarks · evaluate or click Axial view to adjust`
+        : isClinicalExample
+          ? `${file.name} loaded with editable starter #${CLINICAL_EXAMPLE_REFERENCE.toothFdi} crest guide · evaluate or click Axial view to adjust`
+          : `${file.name} loaded · click Axial view to place alveolar crest entry point`;
     status(readyMsg);
     log.log(
       `Loaded ${file.name} (${nx}×${ny}×${nz}, ${sx.toFixed(2)} mm, ${decoded.volume.affineSource}, sha256=${decoded.sha256.slice(0, 12)}…)`,
@@ -1061,8 +1092,13 @@ $("clearHazardBtn").addEventListener("click", () => {
 
 $("resetLandmarksBtn").addEventListener("click", () => {
   if (!input) return;
-  if (input.isReferencePhantom || input.isClinicalExample) {
-    initializeLandmarksForVolume(input.isReferencePhantom, input.isClinicalExample, input.volume);
+  if (input.isReferencePhantom || input.isClinicalExample || input.examplePreset) {
+    initializeLandmarksForVolume(
+      input.isReferencePhantom,
+      input.isClinicalExample,
+      input.volume,
+      input.examplePreset,
+    );
   } else {
     crestMm = null;
     hazardMm = null;
@@ -1076,9 +1112,11 @@ $("resetLandmarksBtn").addEventListener("click", () => {
   status(
     input.isReferencePhantom
       ? "Landmarks reset to synthetic #46 crest & superior canal wall positions"
-      : input.isClinicalExample
-        ? `Landmarks reset to starter #${CLINICAL_EXAMPLE_REFERENCE.toothFdi} crest guide`
-        : "Landmarks cleared; click Axial view to place crest entry",
+      : input.examplePreset
+        ? `Landmarks reset to preset #${presetToothFdi} crest & canal wall guides`
+        : input.isClinicalExample
+          ? `Landmarks reset to starter #${CLINICAL_EXAMPLE_REFERENCE.toothFdi} crest guide`
+          : "Landmarks cleared; click Axial view to place crest entry",
     false,
     "analysis",
   );
@@ -1119,14 +1157,6 @@ const exampleControl = createExampleSelector({
       },
     );
     assertCurrent();
-    if (example.automation?.parameters) {
-      applyFormSettings(readSettings(mergeAutomationParameters(formValues(), example.automation.parameters)));
-      previewAxialSlice = extractOrthoSlice(input.volume, "axial", axialSliceIndex);
-      updateAxialSliceControl();
-      rebuildPreviewGeometry();
-      renderViewer();
-      updateControls();
-    }
   },
 });
 $("exampleControl").append(exampleControl);

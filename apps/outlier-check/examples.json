@@ -11,7 +11,7 @@
         "name": "heart-failure-labs.csv",
         "bytes": 12248,
         "sha256": "d59d9377db2ea60e57a0d0ca7cb9f433250f758aa2ed33a06b5c8e10e870c9ca",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/outlier-check/heart-failure-labs/heart-failure-labs.csv"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/outlier-check/heart-failure-labs/heart-failure-labs.csv"
       }
     ],
     "automation": {

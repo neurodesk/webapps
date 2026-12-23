@@ -12,14 +12,14 @@
         "name": "mandible-0p35mm.nii.gz",
         "bytes": 4648976,
         "sha256": "8ba6b615a7a5ec553317f685c27d128418dab9f9ce50ee735bf1f363d5bec2fd",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/cbct-ios-fuse/paired-lower-arch/mandible-0p35mm.nii.gz"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/cbct-ios-fuse/paired-lower-arch/mandible-0p35mm.nii.gz"
       },
       {
         "role": "ios",
         "name": "lower-45k.stl",
         "bytes": 2448884,
         "sha256": "0c6dce539a5e0e17b34c61f9b031b09840125754c33ec7c87af035805a147a6a",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/825f065315d9edb5b6fdd1895ee2882d2517731d/examples-wave2/cbct-ios-fuse/paired-lower-arch/lower-45k.stl"
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/cbct-ios-fuse/paired-lower-arch/lower-45k.stl"
       }
     ],
     "automation": {
