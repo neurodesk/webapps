@@ -1154,11 +1154,19 @@ test('round-3 oncology, fhir-bridge, diagnostics, etl-designer and 65-file vocab
 });
 
 test('round-4 regressions: note-deid See/Chest/Blood Pressure, survival landmark-day gap, lab unit ordering, FHIR >500 partition, diagnostics peer margins, oncology 1L-2L complement, ETL aliases', async () => {
-  // 1. Note De-ID: "See" surname redacted while "Chest X-ray" and "Blood Pressure: 120/80" are preserved
+  // 1. Note De-ID: "See"/"Blood"/"Course" surnames & spaced-comma redacted while clinical headings/phrases & honorific non-names are preserved
   assert.equal(scrubClinicalNoteText('Patient: See, Wei').scrubbed, 'Patient: [REDACTED_NAME]');
   assert.equal(scrubClinicalNoteText('Patient: Priya See').scrubbed, 'Patient: [REDACTED_NAME]');
+  assert.equal(scrubClinicalNoteText('Patient: Blood, Wei').scrubbed, 'Patient: [REDACTED_NAME]');
+  assert.equal(scrubClinicalNoteText('Patient: Priya Blood').scrubbed, 'Patient: [REDACTED_NAME]');
+  assert.equal(scrubClinicalNoteText('Patient: Sharma , Priya').scrubbed, 'Patient: [REDACTED_NAME]');
+  assert.equal(scrubClinicalNoteText('Patient: Course, Mary').scrubbed, 'Patient: [REDACTED_NAME]');
   assert.equal(scrubClinicalNoteText('Dr. Smith Chest X-ray').scrubbed, '[REDACTED_NAME] Chest X-ray');
   assert.equal(scrubClinicalNoteText('Patient: Blood Pressure: 120/80').scrubbed, 'Patient: Blood Pressure: 120/80');
+  assert.equal(scrubClinicalNoteText('Patient: Pain Score: 4').scrubbed, 'Patient: Pain Score: 4');
+  assert.equal(scrubClinicalNoteText('Provider: Emergency Department').scrubbed, 'Provider: Emergency Department');
+  assert.equal(scrubClinicalNoteText('Mr. The').scrubbed, 'Mr. The');
+  assert.equal(scrubClinicalNoteText('Seen by Dr.\nPatient tolerated well.').scrubbed, 'Seen by Dr.\nPatient tolerated well.');
 
   // 2. Survival: N=20 with 5xd10, 4xd50, 1xd91, 5xd200 -> Day 91 landmark at-risk must be suppressed (10 - 9 = 1)
   const addDays = d => new Date(Date.parse('2020-01-01T00:00:00Z') + d * 86_400_000).toISOString().slice(0, 10);
@@ -1229,7 +1237,8 @@ test('round-4 regressions: note-deid See/Chest/Blood Pressure, survival landmark
   const fhir501Res = runFhirToOmopBridge(await loadOmopFiles([makeFile('fhir.json', JSON.stringify({ resourceType: 'Bundle', type: 'collection', entry: fhirEntries }))]), { minCellCount: 5 });
   const unmappedLines = fhir501Res.unmappedCsv.trim().split('\n').slice(1);
   assert.equal(unmappedLines.length, 500);
-  assert.ok(unmappedLines.some(line => line.endsWith(',[suppressed]')), 'Full-list partition must suppress a visible companion inside the top-500 slice for the omitted singleton');
+  assert.ok(!unmappedLines[0].endsWith(',[suppressed]'), 'Suppressed entry must NOT appear at row 0 before visible frequency-5 rows');
+  assert.ok(unmappedLines[499].endsWith(',[suppressed]'), 'Suppressed companion must be placed after visible rows (independent of frequency ordering)');
 
   // 5. Diagnostics: peer complete margins without an overall parent (Age [40, 60] + Gender [99, 1]) must absorb 99
   const diagPeerCsv = [
@@ -1258,6 +1267,8 @@ test('round-4 regressions: note-deid See/Chest/Blood Pressure, survival landmark
   ]), { minCellCount: 5 });
   assert.equal(oncCompRes.stats['Line Distribution'], '[suppressed]', '1L=10 and 2L=9 must not publish both (10 - 9 = 1 non-progressor)');
   assert.equal(oncCompRes.stats['Regimen Episodes (32531)'], '[suppressed]');
+  assert.ok(oncCompRes.rows.every(r => r[2] === '[suppressed]'), '1L=10, 2L=9 regimen rows must also be suppressed in CSV/table');
+  assert.equal(oncCompRes.plot, null, '1L=10, 2L=9 chart must not publish both counts either');
 
   // 7. ETL Designer: PatientNumber, MemberNumber, PatientIdentifier aliases in location tables
   for (const keyCol of ['PatientNumber', 'MemberNumber', 'PatientIdentifier']) {

@@ -75,18 +75,35 @@ const CLINICAL_ALLCAPS_WORDS = new Set([
 ]);
 
 // Genuine EHR section headings and clinical action verbs that must NOT be treated as person names
-// even right after a label or honorific (kept separate from surname-compatible words like "Head", "Day", "May", "Flint").
+// even right after a label or honorific (kept separate from surname-compatible words like "Head", "Day", "May", "Flint", "See", "Blood").
 const CLINICAL_HEADING_WORDS = new Set([
-  'abdomen', 'age', 'allergies', 'allergy', 'assessment', 'blood', 'bmi', 'cardiovascular', 'chest',
-  'chief', 'clinical', 'complaint', 'complaints', 'course', 'date', 'diagnosis', 'diagnoses',
-  'discharge', 'dob', 'eval', 'evaluation', 'exam', 'examination', 'extremities', 'family', 'findings',
-  'heent', 'height', 'history', 'hospital', 'hpi', 'imaging', 'impression', 'labs', 'laboratory',
-  'medical', 'medication', 'medications', 'meds', 'mrn', 'musculoskeletal', 'note', 'notes', 'objective',
-  'oxygen', 'past', 'physical', 'plan', 'pmh', 'present', 'pressure', 'problem', 'problems',
-  'procedure', 'procedures', 'progress', 'psychiatric', 'pulmonary', 'pulse', 'radiology', 'rate',
-  'reason', 'respiratory', 'review', 'ros', 'saturation', 'sex', 'social', 'status', 'subjective',
-  'summary', 'surgical', 'symptom', 'symptoms', 'temp', 'temperature', 'vitals', 'weight', 'x-ray',
-  'xray',
+  'abdomen', 'age', 'allergies', 'allergy', 'assessment', 'bmi', 'cardiovascular', 'chest',
+  'chief', 'clinical', 'complaint', 'complaints', 'course', 'date', 'department', 'diagnosis',
+  'diagnoses', 'discharge', 'dob', 'emergency', 'eval', 'evaluation', 'exam', 'examination',
+  'extremities', 'family', 'findings', 'heent', 'height', 'history', 'hospital', 'hpi', 'imaging',
+  'impression', 'labs', 'laboratory', 'medical', 'medication', 'medications', 'meds', 'mrn',
+  'musculoskeletal', 'note', 'notes', 'objective', 'oxygen', 'pain', 'past', 'physical', 'plan',
+  'pmh', 'present', 'pressure', 'problem', 'problems', 'procedure', 'procedures', 'progress',
+  'psychiatric', 'pulmonary', 'pulse', 'radiology', 'rate', 'reason', 'respiratory', 'review',
+  'ros', 'saturation', 'score', 'sex', 'social', 'status', 'subjective', 'summary', 'surgical',
+  'symptom', 'symptoms', 'temp', 'temperature', 'vitals', 'weight', 'x-ray', 'xray',
+]);
+
+// Multi-word clinical phrases where the first word can also be a surname (e.g. "Blood Pressure",
+// "Heart Rate") so contextual detection preserves clinical headings without dropping "Priya Blood" or "Blood, Wei".
+const CLINICAL_HEADING_PHRASES = new Set([
+  'blood count', 'blood culture', 'blood gas', 'blood glucose', 'blood loss', 'blood pressure',
+  'blood sugar', 'blood type', 'body mass', 'chest x-ray', 'chief complaint', 'discharge summary',
+  'emergency department', 'family history', 'heart rate', 'hospital course', 'lab results',
+  'mental status', 'oxygen saturation', 'pain score', 'past history', 'physical exam',
+  'respiratory rate', 'social history', 'vital signs',
+]);
+
+// Function/role words that must not be treated as a single-token surname immediately after an honorific
+// (e.g. "Mr. The", "Seen by Dr.\nPatient tolerated...") while preserving surnames like "May", "Flint", "Day", "Head", "See", "Blood".
+const HONORIFIC_NON_NAME_WORDS = new Set([
+  'and', 'are', 'for', 'from', 'had', 'has', 'have', 'not', 'patient', 'pt', 'that', 'the',
+  'this', 'was', 'were', 'with',
 ]);
 
 const CLINICAL_VERB_OR_HEADING_STOP_WORDS = new Set([
@@ -103,9 +120,9 @@ const CLINICAL_VERB_OR_HEADING_STOP_WORDS = new Set([
 const CLINICAL_TRAILING_STOP_WORDS = new Set([
   ...NON_SURNAME_WORDS,
   ...CLINICAL_VERB_OR_HEADING_STOP_WORDS,
-  'baseline', 'bilateral', 'cardiac', 'current', 'fever', 'follow', 'followup', 'general',
+  'baseline', 'bilateral', 'blood', 'cardiac', 'current', 'fever', 'follow', 'followup', 'general',
   'head', 'heart', 'index', 'initial', 'left', 'lung', 'lungs', 'neck', 'neuro', 'neurologic',
-  'prior', 'recent', 'regular', 'renal', 'report', 'right', 'score', 'scale', 'screening', 'see',
+  'prior', 'recent', 'regular', 'renal', 'report', 'right', 'scale', 'screening', 'see',
   'skin', 'testing', 'tests', 'therapy', 'today', 'treatment', 'vital', 'yesterday',
 ]);
 
@@ -273,9 +290,10 @@ const PHI_TEXT_RULES = [
           const offset = m.index;
           const firstTok = m[1];
           const nextAfterFirst = out[offset + m[0].length] ?? '';
-          // Right after an honorific, surnames like "May", "Flint", "Day", "Head" are valid person names;
-          // reject only clinical acronyms or genuine EHR headings followed by a colon.
+          // Right after an honorific, surnames like "May", "Flint", "Day", "Head", "See", "Blood" are valid person names;
+          // reject clinical acronyms, function/role words ("Mr. The", "Dr.\nPatient tolerated"), or headings followed by ':'.
           if (isClinicalAcronym(firstTok)) continue;
+          if (HONORIFIC_NON_NAME_WORDS.has(firstTok.toLowerCase())) continue;
           if (nextAfterFirst === ':' && CLINICAL_HEADING_WORDS.has(firstTok.toLowerCase())) continue;
           const firstAllCaps = firstTok === firstTok.toUpperCase() && firstTok.length >= 2;
           let endPos = offset + m[0].length;
@@ -301,11 +319,11 @@ const PHI_TEXT_RULES = [
         }
       }
 
-      // 2. Context-labeled person name (supports "Last,First [M.]", "Last, First [M.]", and "First [M.] Last [Last2]").
+      // 2. Context-labeled person name (supports "Last,First [M.]", "Last, First [M.]", "Last , First", and "First [M.] Last [Last2]").
       // Allows at most ONE newline between the label colon/dash and the first name token ("Patient Name:\nPriya Sharma\nDOB:"),
       // while keeping token-to-token gaps horizontal so headings on the next line ("Patient: Jane Doe\nDiagnosis:") stay intact.
       const labelPrefixRe = /\b(?:Patient(?:[ \t]+Name)?|Pt\.?[ \t]+Name|Pt|Name|Signed[ \t]+by|Dictated[ \t]+by|Attending|PCP|Provider|Clinician|Contact|Spouse|Daughter|Son|Mother|Father|Emergency[ \t]+Contact|Discharge[ \t]+summary)[ \t]*[:–-][ \t]*(?:\r?\n[ \t]*)?/gi;
-      const commaNameRe = new RegExp(`^(${NAME_TOK_SRC}),[ \\t]*(${NAME_TOK_SRC})(?:[ \\t]+([A-Z]\\.?|${NAME_TOK_SRC}))?(?=[ \\t]|$|[,;.)\\]!?:\\r\\n])`);
+      const commaNameRe = new RegExp(`^(${NAME_TOK_SRC})[ \\t]*,[ \\t]*(${NAME_TOK_SRC})(?:[ \\t]+([A-Z]\\.?|${NAME_TOK_SRC}))?(?=[ \\t]|$|[,;.)\\]!?:\\r\\n])`);
       const spaceNameRe = new RegExp(`^(${NAME_TOK_SRC})(?:[ \\t]+([A-Z]\\.?))?[ \\t]+(${NAME_TOK_SRC})(?=[ \\t]|$|[,;.)\\]!?:\\r\\n])`);
       {
         const chunks = [];
@@ -320,10 +338,15 @@ const PHI_TEXT_RULES = [
             const [, tok1, tok2, tok3] = cm;
             const end2 = cm[0].indexOf(tok2, tok1.length) + tok2.length;
             const nextAfter2 = out[prefixEnd + end2] ?? '';
+            const pairLow = `${tok1.toLowerCase()} ${tok2.toLowerCase()}`;
             const isHeadingColon = nextAfter2 === ':' && (CLINICAL_HEADING_WORDS.has(tok1.toLowerCase()) || CLINICAL_HEADING_WORDS.has(tok2.toLowerCase()));
+            // In explicit "Last, First" comma format right after a person label, allow surname-homographs
+            // like "Blood, Wei", "See, Wei", and "Course, Mary", rejecting only acronyms, verbs, or heading colons.
             if (
-              isValidSurnameAfterContext(tok1, '')
+              !isClinicalAcronym(tok1)
+              && !HONORIFIC_NON_NAME_WORDS.has(tok1.toLowerCase())
               && isValidSurnameAfterContext(tok2, nextAfter2)
+              && !CLINICAL_HEADING_PHRASES.has(pairLow)
               && !isHeadingColon
             ) {
               if (tok3) {
@@ -342,10 +365,12 @@ const PHI_TEXT_RULES = [
             if (sm) {
               const [baseFull, tok1, _mid, tok2] = sm;
               const nextAfterBase = out[prefixEnd + baseFull.length] ?? '';
+              const pairLow = `${tok1.toLowerCase()} ${tok2.toLowerCase()}`;
               const isHeadingColon = nextAfterBase === ':' && (CLINICAL_HEADING_WORDS.has(tok1.toLowerCase()) || CLINICAL_HEADING_WORDS.has(tok2.toLowerCase()));
               if (
                 isValidSurnameAfterContext(tok1, '')
                 && isValidSurnameAfterContext(tok2, nextAfterBase)
+                && !CLINICAL_HEADING_PHRASES.has(pairLow)
                 && !isHeadingColon
               ) {
                 matchLen = baseFull.length;

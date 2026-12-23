@@ -637,15 +637,33 @@ export function runOncologyEpisodes(bundle, params = {}) {
       }
     }
     // Also guard small non-progressor complements between consecutive lines: e.g. 1L: 10 and 2L: 9
-    // exposes `10 - 9 = 1` patient who did not advance to 2L!
+    // exposes `10 - 9 = 1` patient who did not advance to 2L! Propagate suppression into both
+    // `lineNeedsSuppression` AND the regimen rows/chart (`epPart.supIdx`) so neither the aggregate
+    // table nor the bar chart can publish both line counts.
     const count1L = lineCounts.get('1L') ?? 0;
     const count2L = lineCounts.get('2L') ?? 0;
     const count3L = lineCounts.get('3L+') ?? 0;
+    const complementForcedRows = new Set();
     if (count1L > 0 && count2L > 0 && count1L > count2L && isSuppressedCount(count1L - count2L, minCellCount)) {
       lineNeedsSuppression.add('2L');
+      topGroups.forEach((g, idx) => {
+        if (g.lineLabel === '2L') complementForcedRows.add(idx);
+      });
     }
     if (count2L > 0 && count3L > 0 && count2L > count3L && isSuppressedCount(count2L - count3L, minCellCount)) {
       lineNeedsSuppression.add('3L+');
+      topGroups.forEach((g, idx) => {
+        if (g.lineLabel === '3L+') complementForcedRows.add(idx);
+      });
+    }
+    if (complementForcedRows.size > 0) {
+      const mergedForced = new Set([...supIdx, ...complementForcedRows]);
+      epPart = suppressPartition(partCounts, minCellCount, mergedForced);
+      personPart = suppressPartition(personCounts, minCellCount, epPart.supIdx);
+      for (const idx of epPart.supIdx) {
+        supIdx.add(idx);
+        ttntSupIdx.add(idx);
+      }
     }
   }
   const firstLineUnsafe = lineNeedsSuppression.has('1L');

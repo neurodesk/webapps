@@ -947,18 +947,32 @@ export function runFhirToOmopBridge(bundle, params = {}) {
     const part = domainUnmappedParts.get(domain);
     for (const localIdx of part.supIdx) unmappedSupSet.add(idxs[localIdx]);
   }
-  const unmappedSlice = unmappedList.slice(0, 500);
-  const unmappedHeaders = ['domain', 'code_system', 'source_code', 'display_name', 'frequency'];
-  const unmappedRows = unmappedSlice.map((u, idx) => {
-    const rare = unmappedSupSet.has(idx);
-    return [
-      u.domain,
-      u.system,
-      rare ? '[suppressed]' : u.code,
-      rare ? '[suppressed]' : u.display,
-      rare ? '[suppressed]' : String(u.count),
-    ];
+  // Place visible entries first (descending frequency) and suppressed entries AFTER them sorted
+  // lexicographically by (domain, system, code) — completely independent of frequency — so
+  // frequency-dependent row positioning can never establish a lower bound on a suppressed row!
+  const visibleUnmapped = [];
+  const hiddenUnmapped = [];
+  unmappedList.forEach((u, idx) => {
+    if (unmappedSupSet.has(idx)) hiddenUnmapped.push(u);
+    else visibleUnmapped.push(u);
   });
+  hiddenUnmapped.sort((a, b) => (
+    a.domain.localeCompare(b.domain)
+    || a.system.localeCompare(b.system)
+    || a.code.localeCompare(b.code)
+  ));
+  const orderedUnmapped = [
+    ...visibleUnmapped.map(u => ({ u, rare: false })),
+    ...hiddenUnmapped.map(u => ({ u, rare: true })),
+  ].slice(0, 500);
+  const unmappedHeaders = ['domain', 'code_system', 'source_code', 'display_name', 'frequency'];
+  const unmappedRows = orderedUnmapped.map(({ u, rare }) => [
+    u.domain,
+    u.system,
+    rare ? '[suppressed]' : u.code,
+    rare ? '[suppressed]' : u.display,
+    rare ? '[suppressed]' : String(u.count),
+  ]);
 
   const totalResources = statList.reduce((s, x) => s + x.inputCount, 0);
   const totalOmopRows = personRows.length + obsPeriodRows.length + visitRows.length + condRows.length
