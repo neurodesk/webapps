@@ -8,4 +8,4 @@
 - ME-ICA runs after the apply stage for runs with ≥3 magnitude echoes (`--meica auto|on|off`, default `auto`): the core emits `meica` and `meica --denoise` argv, writing `space-*_desc-denoised_bold` beside each preproc. The Rust core must match `fastprep.py`'s commands and ME-ICA outputs.
 - `meica` is `@niivue/meica`, pinned exactly in `packages/fastprep` and `apps/fastprep` (single-threaded WASM, staged into `public/meica` by `scripts/copy-runtime.mjs`, driven by `meicaDriver`); the native CLI runs the meica-rs binary from `<home>/bin`.
 - When head motion is locked to the task, tedana's default tree can reject task signal (motor3T: task>baseline |t|>5 voxels 4565 → 86). The report warns; denoised is a separate output, never a replacement. Full results: `~/src/fastprep/plan_meica.md`.
-- The multi-echo example `motor3t-me-compact` (50-volume trimmed 3-echo BOLD + 2 mm T1w, HF `examples-wave2/fastprep/motor3t-me-compact`) has its own `@slow` hardware-GPU e2e test.
+- The multi-echo example `motor3t-me` (HF `fastprep/example-me`, staged by `stage_me_example.py` in fastprep.py's repository) has its own `@slow` hardware-GPU e2e test.

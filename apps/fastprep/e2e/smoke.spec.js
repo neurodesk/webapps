@@ -224,7 +224,7 @@ test("the multi-echo example runs ME-ICA end to end @slow", async ({ page }) => 
   test.skip(!hardwareGpu, "needs a hardware GPU");
   test.setTimeout(60 * 60 * 1000);
   await page.goto("/");
-  await page.locator("select[data-neurodesk-example]").selectOption("motor3t-me-compact");
+  await page.locator("select[data-neurodesk-example]").selectOption("motor3t-me");
   await expect(page.locator("#fileInfo")).toContainText("10 files · sub-01", { timeout: 600_000 });
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toContainText(/fastprep finished|error|failed/i, { timeout: 55 * 60 * 1000 });

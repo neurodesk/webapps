@@ -913,13 +913,13 @@ const exampleControl = createExampleSelector({
   onStatus: status,
   onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
     if (busy) throw new Error("Wait for the current task to finish, or cancel it, then retry.");
+    const preMappingSeq = mappingSeq;
     const files = await fetchFiles();
     assertCurrent();
     if (busy) throw new Error("Wait for the current task to finish, or cancel it, then retry.");
     const mappingNames = new Set(example.files.filter(f => f.role === "mapping").map(f => f.name));
     const studyFiles = files.filter(f => !mappingNames.has(f.name));
     const mappingFile = files.find(f => mappingNames.has(f.name));
-    const preMappingSeq = mappingSeq;
     await loadStudy(Promise.resolve(studyFiles), signal);
     assertCurrent();
     if (mappingFile) {

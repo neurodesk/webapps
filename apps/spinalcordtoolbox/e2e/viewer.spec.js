@@ -134,7 +134,9 @@ test.describe('FreeBrowse viewer', () => {
     // FreeBrowse downloads the current image; SCT keeps only the screenshot.
     const screenshot = page.waitForEvent('download');
     await page.locator('#screenshotViewer').click();
-    expect((await screenshot).suggestedFilename()).toBe('sct_T2_spinalcord_screenshot.png');
+    expect((await screenshot).suggestedFilename()).toBe(
+      `${example.files[0].name.replace(/\.nii(\.gz)?$/i, '')}_screenshot.png`,
+    );
     await viewer.locator('button[title="Show sidebar"]').click();
     await viewer.getByRole('button', { name: 'Download' }).click();
     const image = page.waitForEvent('download');

@@ -40,7 +40,7 @@ async function loadExample(page) {
   const picker = page.getByRole("combobox", { name: "Input", exact: true });
   await picker.selectOption(example.id);
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
-  await expect(page.locator("#fileInfo")).toHaveText("2 participants · 7 series · 10 files");
+  await expect(page.locator("#fileInfo")).toHaveText("1 participant · 1 series · 120 files");
 }
 
 const logText = (page) => page.locator("#technicalLog").evaluate(node => node.textContent);
@@ -197,11 +197,10 @@ test(`example ${example.id} is converted, defaced, scrubbed and downloaded as on
   await routeStudyExample(page);
   await page.goto("/");
   await loadExample(page);
-  const rows = page.locator("#studyRows tr");
-  await expect(rows).toHaveCount(7);
-  const row = rows.filter({ hasText: "anat-T1w" });
-  await expect(row).toContainText("sub-R001/anat/sub-R001_T1w.nii.gz");
-  await expect(row.getByRole("button", { name: /View series/ })).toBeDisabled();
+  const row = page.locator("#studyRows tr");
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText("sub-01/anat/sub-01_T1w.nii.gz");
+  await expect(row.getByRole("button", { name: "View series 1" })).toBeDisabled();
   await page.locator("#runButton").click();
   await expect(page.locator("#keyButton")).toBeVisible({ timeout: RUN_TIMEOUT });
   await expect(page.locator("#statusText")).toHaveText("Study saved · 1 series");
@@ -218,18 +217,18 @@ test(`example ${example.id} is converted, defaced, scrubbed and downloaded as on
     "deidentification_report.json",
     "deidentification_report.tsv",
     "participants.tsv",
-    "sub-R001/anat/sub-R001_T1w.json",
-    "sub-R001/anat/sub-R001_T1w.nii.gz",
+    "sub-01/anat/sub-01_T1w.json",
+    "sub-01/anat/sub-01_T1w.nii.gz",
   ]);
   const text = (name) => Buffer.from(entries[name]).toString("utf8");
-  const sidecar = JSON.parse(text("sub-R001/anat/sub-R001_T1w.json"));
+  const sidecar = JSON.parse(text("sub-01/anat/sub-01_T1w.json"));
   for (const key of ["PatientName", "PatientID", "PatientBirthDate", "StudyDate", "AcquisitionTime", "SeriesInstanceUID", "InstitutionName"]) {
     expect(sidecar).not.toHaveProperty(key);
   }
   expect(sidecar.Modality).toBe("MR");
   const report = JSON.parse(text("deidentification_report.json"));
   expect(report).toMatchObject({ preset: "strict", completed: 1, failed: 0 });
-  expect(text("participants.tsv")).toBe("participant_id\nsub-R001\n");
+  expect(text("participants.tsv")).toBe("participant_id\nsub-01\n");
 
   // The naming key is a private download of its own, never a result row.
   await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(1);
@@ -237,12 +236,12 @@ test(`example ${example.id} is converted, defaced, scrubbed and downloaded as on
   await page.locator("#keyButton").click();
   const key = await keyPromise;
   expect(key.suggestedFilename()).toBe("naming-key-private.csv");
-  expect(readFileSync(await key.path(), "utf8")).toContain("sub-R001/anat/sub-R001_T1w.nii.gz");
+  expect(readFileSync(await key.path(), "utf8")).toContain("sub-01/anat/sub-01_T1w.nii.gz");
 
   // Quality control: the saved image opens in the viewer, and Study returns to the table.
   await expect(page.locator("#gl1")).toBeHidden();
-  await row.getByRole("button", { name: /View series/ }).click();
-  await expect(page.locator("#location")).toHaveText("sub-R001/anat/sub-R001_T1w.nii.gz");
+  await row.getByRole("button", { name: "View series 1" }).click();
+  await expect(page.locator("#location")).toHaveText("sub-01/anat/sub-01_T1w.nii.gz");
   await expect(page.locator("#studyReport")).toBeHidden();
   await expect(page.locator("#gl1")).toBeVisible();
   await page.getByRole("button", { name: "Study", exact: true }).click();
@@ -252,7 +251,7 @@ test(`example ${example.id} is converted, defaced, scrubbed and downloaded as on
   // A setting changed after the run plans again, and the saved result stays until the next run or Clear study.
   await page.locator("#layout").selectOption("flat");
   await expect(page.locator("#statusText")).toHaveText(STALE_NOTE);
-  await expect(row).toContainText("sub-R001_T1w.nii.gz");
+  await expect(row).toContainText("sub-01_T1w.nii.gz");
   await expect(row).toContainText("Ready");
   await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(1);
   await expect(page.locator("#keyButton")).toBeVisible();
@@ -268,13 +267,14 @@ test("cancelling a run saves nothing and the run can start again", async ({ page
   await loadExample(page);
   await page.locator("#runButton").click();
   await expect(page.locator("#cancelButton")).toBeVisible();
-  await expect(page.locator("#studyRows tr")).toContainText(/Converting|Defacing/, { timeout: 120000 });
+  const row = page.locator("#studyRows tr");
+  await expect(row).toContainText(/Converting|Defacing/, { timeout: 120000 });
   await page.locator("#cancelButton").click();
   await expect(page.locator("#statusText")).toHaveText("Cancelled");
   await expect(page.locator("#cancelButton")).toBeHidden();
   await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(0);
   await expect(page.locator("#keyButton")).toBeHidden();
-  await expect(page.locator("#studyRows tr")).toContainText("Ready");
+  await expect(row).toContainText("Ready");
   await expect(page.locator("#runButton")).toBeEnabled();
 });
 
@@ -342,7 +342,7 @@ test("the automation operation returns the archive and records no identifier", {
   expect(report.provenance).toMatchObject({ method: "allineate", preset: "clinical_research", layout: "bids", seriesSaved: 1, seriesNotSaved: 0 });
   // The inputs are recorded as a count and a size: no file name, path or hash of a source file.
   expect(Object.keys(report.inputs.study).sort()).toEqual(["bytes", "count"]);
-  expect(report.inputs.study.count).toBe(10);
+  expect(report.inputs.study.count).toBe(120);
   expect(report.artifacts.archive.sha256).toMatch(/^[0-9a-f]{64}$/);
   const download = page.waitForEvent("download");
   await page.evaluate(() => globalThis.neurodeskAutomation.dispatch("download", { artifactId: "archive" }));
@@ -946,31 +946,32 @@ test("failed, cancelled, or busy example loads preserve an existing naming CSV",
   await expect(page.locator("#studyRows tr").nth(1)).toContainText("sub-R001/anat/sub-R001_T1w.nii.gz");
   await page.unroute(example.files[0].url);
 
-  // 4) Replacing the naming CSV while an example CSV read is delayed and fails must keep the newer user CSV.
-  await page.evaluate(() => {
-    const original = File.prototype.arrayBuffer;
-    let releaseFail;
-    window.__releaseExampleCsvFail = () => releaseFail?.();
-    window.__exampleCsvReadStarted = false;
-    File.prototype.arrayBuffer = function patchedArrayBuffer(...args) {
-      if (this.name === "study_naming_example.csv") {
-        window.__exampleCsvReadStarted = true;
-        return new Promise((_, reject) => {
-          releaseFail = () => {
-            File.prototype.arrayBuffer = original;
-            reject(new Error("Injected example CSV read failure"));
-          };
-        });
-      }
-      return original.apply(this, args);
-    };
+  // 4) Uploading a newer naming CSV while an example download is in flight cancels the example load and keeps the newer CSV.
+  await page.evaluate(async () => {
+    for (const name of await caches.keys()) await caches.delete(name);
+  });
+  let releaseConcurrent;
+  let concurrentStarted;
+  const concurrentReady = new Promise((resolve) => { concurrentStarted = resolve; });
+  const concurrentPaused = new Promise((resolve) => { releaseConcurrent = resolve; });
+  await page.route(example.files[0].url, async (route) => {
+    concurrentStarted();
+    await concurrentPaused;
+    await route.abort("failed").catch(() => {});
   });
   await picker.selectOption(example.id);
-  await page.waitForFunction(() => window.__exampleCsvReadStarted === true, null, { timeout: 60000 });
-  await page.locator("#mappingInput").setInputFiles(namingCsv(["Example^Alice,5,USER99,T1w,,yes"]));
-  await expect(page.locator("#mappingInfo")).toContainText("1 naming row");
-  await page.evaluate(() => window.__releaseExampleCsvFail());
+  await concurrentReady;
+  await page.locator("#mappingInput").setInputFiles(namingCsv(["Synthetic^Phantom,2,USER99,T1w,,yes"]));
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "cancelled", { timeout: 30000 });
+  await page.unroute(example.files[0].url);
+  releaseConcurrent();
   await expect(page.locator("#mappingInfo")).toContainText("1 naming row");
-  await expect(page.locator("#studyRows tr").filter({ hasText: "anat-T1w" })).toContainText("sub-USER99/anat/sub-USER99_T1w.nii.gz");
+  await expect(page.locator("#studyRows tr").nth(1)).toContainText("sub-USER99/anat/sub-USER99_T1w.nii.gz");
+
+  // 5) Loading the example cleanly clears the previous study's stale naming CSV after indexing succeeds.
+  await picker.selectOption(example.id);
+  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+  await expect(page.locator("#fileInfo")).toHaveText("1 participant · 1 series · 120 files");
+  await expect(page.locator("#mappingInfo")).toBeHidden();
+  await expect(page.locator("#studyRows tr")).toContainText("sub-01/anat/sub-01_T1w.nii.gz");
 });
