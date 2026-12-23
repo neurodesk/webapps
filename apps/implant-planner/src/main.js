@@ -994,8 +994,9 @@ function handleToothFdiChange() {
     renderViewer();
     updateControls();
     if (cleared) {
+      const kindLabel = input.isReferencePhantom ? "reference" : "starter";
       status(
-        `Switched to FDI #${fdi}; cleared #${presetToothFdi} starter landmarks — click Axial view to place crest entry`,
+        `Switched to FDI #${fdi}; cleared #${presetToothFdi} ${kindLabel} landmarks — click Axial view to place crest entry`,
         false,
         "analysis",
       );
@@ -1060,8 +1061,8 @@ $("clearHazardBtn").addEventListener("click", () => {
 
 $("resetLandmarksBtn").addEventListener("click", () => {
   if (!input) return;
-  if (input.isReferencePhantom) {
-    initializeLandmarksForVolume(true, false, input.volume);
+  if (input.isReferencePhantom || input.isClinicalExample) {
+    initializeLandmarksForVolume(input.isReferencePhantom, input.isClinicalExample, input.volume);
   } else {
     crestMm = null;
     hazardMm = null;
@@ -1075,7 +1076,9 @@ $("resetLandmarksBtn").addEventListener("click", () => {
   status(
     input.isReferencePhantom
       ? "Landmarks reset to synthetic #46 crest & superior canal wall positions"
-      : "Landmarks cleared; click Axial view to place crest entry",
+      : input.isClinicalExample
+        ? `Landmarks reset to starter #${CLINICAL_EXAMPLE_REFERENCE.toothFdi} crest guide`
+        : "Landmarks cleared; click Axial view to place crest entry",
     false,
     "analysis",
   );

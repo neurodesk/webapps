@@ -44,14 +44,26 @@ function normalizeSeed(seed, width, height) {
  */
 export function isNonSkinBackgroundPixel(L, a, b) {
   const chroma = Math.hypot(a, b);
+  // Protect warm high-chroma yellow slough so it is never flood-filled away even if
+  // adjacent to gauze, gloves, or drapes.
+  if (L >= 42 && a >= -12 && b >= 40 && chroma >= 40) return false;
   if (L < 14) return true;
   if (L < 28 && a < 5 && chroma < 16) return true;
   if (a < 3.0) return true;
   if (b < 1.0 && a < 10) return true;
   if (chroma < 7.0 && a < 5.0) return true;
   if (L > 88 && a < 4.0 && chroma < 12) return true;
-  if (a < 9.0 && b > 28 && a < 0.28 * b) return true;
+  if (a < 9.0 && b > 28 && b < 40 && a < 0.28 * b) return true;
   return false;
+}
+
+function canFloodStep(L, a, b, fromIdx, toIdx) {
+  // Never cross a sharp lightness cliff from bright/medium cloth or glove into dark eschar
+  // (still allowing pitch-black cool room voids trapped behind drapes to flood-fill).
+  if (L[fromIdx] >= 32 && L[toIdx] < 20 && (L[toIdx] >= 4.5 || a[toIdx] > 0.2)) return false;
+  // Never cross from achromatic/cool/dark clutter into warm yellow slough.
+  if (b[fromIdx] < 18 && b[toIdx] > 32 && a[toIdx] > -10) return false;
+  return true;
 }
 
 /**
@@ -80,14 +92,14 @@ export function detectBorderBackground(L, a, b, width, height, opaque = null) {
   const stack = new Int32Array(count);
   let sp = 0;
   let bgCount = 0;
-  const trySeed = (idx) => {
+  const trySeed = (idx, fromIdx = -1) => {
     if (bg[idx]) return;
     if (opaque && !opaque[idx]) return;
-    if (isNonSkinBackgroundPixel(L[idx], a[idx], b[idx])) {
-      bg[idx] = 1;
-      stack[sp++] = idx;
-      bgCount++;
-    }
+    if (!isNonSkinBackgroundPixel(L[idx], a[idx], b[idx])) return;
+    if (fromIdx >= 0 && !canFloodStep(L, a, b, fromIdx, idx)) return;
+    bg[idx] = 1;
+    stack[sp++] = idx;
+    bgCount++;
   };
 
   for (let x = 0; x < width; x++) {
@@ -103,10 +115,10 @@ export function detectBorderBackground(L, a, b, width, height, opaque = null) {
     const idx = stack[--sp];
     const x = idx % width;
     const y = (idx - x) / width;
-    if (x > 0) trySeed(idx - 1);
-    if (x + 1 < width) trySeed(idx + 1);
-    if (y > 0) trySeed(idx - width);
-    if (y + 1 < height) trySeed(idx + width);
+    if (x > 0) trySeed(idx - 1, idx);
+    if (x + 1 < width) trySeed(idx + 1, idx);
+    if (y > 0) trySeed(idx - width, idx);
+    if (y + 1 < height) trySeed(idx + width, idx);
   }
 
   // Safety guard: never wipe uniformly dark/achromatic images (e.g. uniform black field).
@@ -123,28 +135,27 @@ export function detectBorderBackground(L, a, b, width, height, opaque = null) {
   const darkBgEdge = new Uint8Array(count);
   if (bgCount > 0) {
     const margin = Math.max(4, Math.min(12, Math.round(Math.min(width, height) * 0.015)));
-    const dist = new Int16Array(count);
-    dist.fill(-1);
-    const queue = new Int32Array(count);
+    const dist = new Uint8Array(count);
+    dist.fill(255);
     let head = 0;
     let tail = 0;
     for (let i = 0; i < count; i++) {
       if (bg[i] && L[i] < 24) {
         dist[i] = 0;
-        queue[tail++] = i;
+        stack[tail++] = i;
       }
     }
     while (head < tail) {
-      const idx = queue[head++];
+      const idx = stack[head++];
       const nextDist = dist[idx] + 1;
       if (nextDist > margin) continue;
       const x = idx % width;
       const y = (idx - x) / width;
       const push = (n) => {
-        if (dist[n] === -1) {
+        if (dist[n] === 255) {
           dist[n] = nextDist;
           if (fgMask[n]) darkBgEdge[n] = 1;
-          queue[tail++] = n;
+          stack[tail++] = n;
         }
       };
       if (x > 0) push(idx - 1);
@@ -481,9 +492,16 @@ function buildProminenceScore(
  * chromatic/lightness contrast against surrounding intact skin, and central (or seed)
  * spatial weighting. Transparent and border-connected non-skin clutter pixels score 0.
  */
-export function woundProminenceMap(colors, width, height, seed = null, borderLabOverride = undefined) {
+export function woundProminenceMap(
+  colors,
+  width,
+  height,
+  seed = null,
+  borderLabOverride = undefined,
+  backgroundInfo = null,
+) {
   const { L, a, b, opaque = null } = colors;
-  const bgInfo = detectBorderBackground(L, a, b, width, height, opaque);
+  const bgInfo = backgroundInfo ?? detectBorderBackground(L, a, b, width, height, opaque);
   const skinLab = borderLabOverride !== undefined
     ? borderLabOverride
     : estimateForegroundSkinLab(L, a, b, width, height, opaque, bgInfo.fgMask, bgInfo.darkBgEdge);

@@ -188,7 +188,7 @@ export const CLINICAL_AARIZ_LANDMARKS = Object.freeze({
   Li: Object.freeze({ x: 1686, y: 1618 }),
   Bp: Object.freeze({ x: 1582, y: 1752 }),
   Pgp: Object.freeze({ x: 1628, y: 1905 }),
-  Mep: Object.freeze({ x: 1425, y: 2098 }),
+  Mep: Object.freeze({ x: 1442, y: 2030 }),
   Po: Object.freeze({ x: 475, y: 1005 }),
   Or: Object.freeze({ x: 1335, y: 1030 }),
   N: Object.freeze({ x: 1442, y: 768 }),

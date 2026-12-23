@@ -166,4 +166,15 @@ test('placeLabelRect clamps to canvas edges and adds leader line when displaced 
   assert.equal(displaced.displaced, true);
   assert.ok(displaced.leaderStart && displaced.leaderEnd);
   assert.ok(Math.hypot(displaced.leaderStart.x - 150, displaced.leaderStart.y - 100) >= 4.5);
+
+  // When zoomed in (skipOffscreen: true), off-screen anchors are omitted instead of piling onto canvas edges.
+  const zoomed = layoutLabels(
+    [
+      { text: 'OnScreen', anchorX: 120, anchorY: 90, w: 56, h: 15, mode: 'landmark', priority: 1 },
+      { text: 'FarLeft', anchorX: -240, anchorY: 90, w: 48, h: 15, mode: 'landmark', priority: 1 },
+      { text: 'FarBottom', anchorX: 120, anchorY: 540, w: 58, h: 15, mode: 'landmark', priority: 1 },
+    ],
+    { bounds, dpr: 1, skipOffscreen: true },
+  );
+  assert.deepEqual(zoomed.map((z) => z.text), ['OnScreen']);
 });

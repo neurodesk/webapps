@@ -5,7 +5,7 @@
 // - Touch-friendly offset magnification loupe during landmark drag
 // - Vector overlay rendering (segments, polylines, circles, polygons, angles, labels)
 // - Deterministic screen-space label de-collision across overlay & landmark badges
-// - Snapshot-consistent annotated PNG export at full image resolution
+// - Full-resolution annotated PNG export with independent label layout
 
 export function rectOverlapArea(a, b, gap = 0) {
   const ox = Math.min(a.x + a.w + gap, b.x + b.w) - Math.max(a.x - gap, b.x);
@@ -202,20 +202,41 @@ export function placeLabelRect(
 
 export function layoutLabels(
   items,
-  { bounds = null, obstacles = [], dpr = 1, gap = 2.5 * dpr } = {},
+  { bounds = null, obstacles = [], dpr = 1, gap = 2.5 * dpr, skipOffscreen = false, offscreenMargin = 16 * dpr } = {},
 ) {
+  const inView = (item) => {
+    if (!skipOffscreen || !bounds || bounds.w <= 0 || bounds.h <= 0) return true;
+    const minX = bounds.x - offscreenMargin;
+    const maxX = bounds.x + bounds.w + offscreenMargin;
+    const minY = bounds.y - offscreenMargin;
+    const maxY = bounds.y + bounds.h + offscreenMargin;
+    return (
+      item.anchorX >= minX
+      && item.anchorX <= maxX
+      && item.anchorY >= minY
+      && item.anchorY <= maxY
+    );
+  };
   const ordered = items
     .map((item, order) => ({ item, order, priority: item.priority ?? 1 }))
+    .filter((entry) => inView(entry.item))
     .sort((a, b) => (a.priority - b.priority) || (a.order - b.order));
   const placedRects = [];
-  const results = new Array(items.length);
+  const placedByOrder = new Map();
   for (const entry of ordered) {
-    results[entry.order] = placeLabelRect(entry.item, placedRects, {
-      bounds,
-      obstacles,
-      dpr,
-      gap,
-    });
+    placedByOrder.set(
+      entry.order,
+      placeLabelRect(entry.item, placedRects, {
+        bounds,
+        obstacles,
+        dpr,
+        gap,
+      }),
+    );
+  }
+  const results = [];
+  for (let i = 0; i < items.length; i++) {
+    if (placedByOrder.has(i)) results.push(placedByOrder.get(i));
   }
   return results;
 }
@@ -502,6 +523,7 @@ export function createRadiographViewer(canvas, {
       bounds,
       obstacles: dotObstacles,
       dpr,
+      skipOffscreen: true,
     });
 
     // Subtle leader lines first (behind badges)

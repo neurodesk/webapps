@@ -736,4 +736,72 @@ test("clinical border clutter (dark room, blue glove, white drape) is excluded w
     Math.abs(darkGeom.areaPx - darkSkin.trueWound) / darkSkin.trueWound < 0.25,
     `dark-skin ulcer area ${darkGeom.areaPx} vs ${darkSkin.trueWound}`,
   );
+
+  // 5. Yellow slough and black eschar directly touching a white hospital drape stay in the wound mask
+  const adjRgba = new Uint8ClampedArray(width * height * 4);
+  const adjCx = 60;
+  const adjCy = 84;
+  let adjWound = 0;
+  let adjSlough = 0;
+  let adjEschar = 0;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const idx = (y * width + x) * 4;
+      const inUlcer = Math.hypot(x - adjCx, y - adjCy) <= 16;
+      const inDrape = x < 48 && !inUlcer;
+      const inLimb = !inDrape && ((x - limbCx) / 58) ** 2 + ((y - limbCy) / 62) ** 2 <= 1;
+      let r;
+      let g;
+      let b;
+      if (inUlcer) {
+        adjWound++;
+        if (x < adjCx && y < adjCy) {
+          // Yellow slough directly touching the left white drape
+          r = 220;
+          g = 192;
+          b = 62;
+          adjSlough++;
+        } else if (x < adjCx && y >= adjCy) {
+          // Black eschar directly touching the left white drape
+          r = 18;
+          g = 16;
+          b = 16;
+          adjEschar++;
+        } else {
+          r = 176;
+          g = 42;
+          b = 40;
+        }
+      } else if (inDrape) {
+        r = 198;
+        g = 200;
+        b = 204;
+      } else if (inLimb) {
+        r = 194;
+        g = 134;
+        b = 98;
+      } else {
+        r = 8;
+        g = 10;
+        b = 10;
+      }
+      adjRgba[idx] = r;
+      adjRgba[idx + 1] = g;
+      adjRgba[idx + 2] = b;
+      adjRgba[idx + 3] = 255;
+    }
+  }
+  const adjColors = rgbaToColorArrays(adjRgba, width, height);
+  const adjBg = detectBorderBackground(adjColors.L, adjColors.a, adjColors.b, width, height, adjColors.opaque);
+  assert.equal(adjBg.bg[(adjCy - 4) * width + (adjCx - 12)], 0, "drape-adjacent slough must not be flood-filled as background");
+  assert.equal(adjBg.bg[(adjCy + 4) * width + (adjCx - 12)], 0, "drape-adjacent eschar must not be flood-filled as background");
+  const adjSeg = segmentWound(adjColors, width, height);
+  const adjGeom = measurePlanimetry(adjSeg.mask, width, height, 0, adjColors.opaque);
+  const adjRyb = classifyRyb(adjColors, adjSeg.mask);
+  assert.ok(
+    Math.abs(adjGeom.areaPx - adjWound) / adjWound < 0.2,
+    `drape-adjacent ulcer area ${adjGeom.areaPx} should match ${adjWound}`,
+  );
+  assert.ok(adjRyb.classes.yellow.pixels >= adjSlough * 0.75, "drape-adjacent yellow slough preserved");
+  assert.ok(adjRyb.classes.black.pixels >= adjEschar * 0.75, "drape-adjacent black eschar preserved");
 });

@@ -80,12 +80,34 @@ test("non-example upload does not fabricate crest/canal landmarks and rejects un
   });
   await expect(page.locator("#fileInfo")).toContainText("user-mandible-cbct.nii.gz");
   await expect(page.locator("#fileInfo")).toContainText("Place crest entry point");
-  await expect(page.locator("#runButton")).toBeEnabled();
-
-  await page.locator("#runButton").click();
-  await expect(page.locator("#statusText")).toHaveClass(/error/);
-  await expect(page.locator("#statusText")).toContainText("crest entry landmark is required");
+  await expect(page.locator("#runButton")).toBeDisabled();
   await expect(page.locator("#outputSection")).not.toHaveAttribute("open", "");
+
+  // Programmatic automation still enforces crest requirement even without the button guard.
+  await page.locator("#neurodesk-input-transfer").setInputFiles({
+    name: "user-mandible-cbct.nii.gz",
+    mimeType: "application/gzip",
+    buffer: buf,
+  });
+  await page.evaluate(async () => {
+    await globalThis.neurodeskAutomation.dispatch("adopt", { role: "image" });
+    await globalThis.neurodeskAutomation.dispatch("start", { parameters: {} });
+  });
+  await expect
+    .poll(
+      () => page.evaluate(async () => (await globalThis.neurodeskAutomation.dispatch("snapshot")).state),
+      { timeout: 15000 },
+    )
+    .toBe("failed");
+  const snap = await page.evaluate(() => globalThis.neurodeskAutomation.dispatch("snapshot"));
+  expect(snap.error?.message || String(snap.error)).toContain("crest entry landmark is required");
+
+  // Placing a crest point on the axial pane enables evaluation.
+  const box = await page.locator("#canvas").boundingBox();
+  expect(box).not.toBeNull();
+  await page.locator("#clickMode").selectOption("crest");
+  await page.mouse.click(box.x + box.width * 0.28, box.y + box.height * 0.42);
+  await expect(page.locator("#runButton")).toBeEnabled();
 });
 
 test("corrupt local upload reports error, preserves prior input, and restores nd-files", async ({ page }) => {
@@ -240,8 +262,11 @@ test("changing toothFdi away from #46 clears #46 preset landmarks and prevents i
 
   await page.locator("#toothFdi").selectOption("36");
   await expect(page.locator("#statusText")).toContainText("cleared #46 reference landmarks");
+  await expect(page.locator("#runButton")).toBeDisabled();
 
-  await page.locator("#runButton").click();
-  await expect(page.locator("#statusText")).toHaveClass(/error/);
-  await expect(page.locator("#statusText")).toContainText("crest entry landmark is required");
+  const box = await page.locator("#canvas").boundingBox();
+  expect(box).not.toBeNull();
+  await page.locator("#clickMode").selectOption("crest");
+  await page.mouse.click(box.x + box.width * 0.28, box.y + box.height * 0.42);
+  await expect(page.locator("#runButton")).toBeEnabled();
 });

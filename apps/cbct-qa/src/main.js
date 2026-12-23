@@ -355,8 +355,8 @@ function drawQaRoiOverlays(ctx, vol, protocol, result, sliceIdx, slice, tr, pane
     }
   }
 
-  // 3. Background ROI circle
-  if (overlays.background) {
+  // 3. Background ROI circle (drawn only on the contrast module slice)
+  if (overlays.background?.onSlice) {
     const bg = overlays.background;
     const [bx, by] = tr.toCanvas(bg.col, bg.row);
     const rx = toRx(bg.rxSlice);
@@ -373,8 +373,9 @@ function drawQaRoiOverlays(ctx, vol, protocol, result, sliceIdx, slice, tr, pane
     pushLabel(bgText, bx, by, bx - bgW * 0.5, by - ry - boxH - 6, '#38bdf8');
   }
 
-  // 4. Material insert ROI circles (outer + inner sampling ring) with radial outward labels
-  for (const ins of overlays.inserts) {
+  // 4. Material insert ROI circles (outer + inner sampling ring) with radial outward labels (on-slice only)
+  const onSliceInserts = overlays.inserts.filter((ins) => ins.onSlice);
+  for (const ins of onSliceInserts) {
     const [cx, cy] = tr.toCanvas(ins.col, ins.row);
     const rx = toRx(ins.rxSlice);
     const ry = toRy(ins.rySlice);
@@ -457,8 +458,8 @@ function drawQaRoiOverlays(ctx, vol, protocol, result, sliceIdx, slice, tr, pane
 
   // Compact bottom legend strip inside the slice pane
   const legendParts = [];
-  if (overlays.inserts.length) legendParts.push(`Inserts (${overlays.inserts.length})`);
-  if (overlays.background) legendParts.push('BG');
+  if (onSliceInserts.length) legendParts.push(`Inserts (${onSliceInserts.length})`);
+  if (overlays.background?.onSlice) legendParts.push('BG');
   if (overlays.uniformity) {
     const u = overlays.uniformity;
     const uMetric = u.noiseSdHu !== null
@@ -468,14 +469,19 @@ function drawQaRoiOverlays(ctx, vol, protocol, result, sliceIdx, slice, tr, pane
   }
   if (legendParts.length) {
     const legendText = legendParts.join('  ·  ');
-    const lw = Math.min(panelW - 20, Math.ceil(ctx.measureText(legendText).width) + 14);
+    const lw = Math.max(40, Math.min(panelW - 20, Math.ceil(ctx.measureText(legendText).width) + 14));
     const ly = panelH - 26;
+    ctx.save();
     ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
     ctx.fillRect(10, ly, lw, 20);
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
     ctx.strokeRect(10.5, ly + 0.5, lw - 1, 19);
+    ctx.beginPath();
+    ctx.rect(12, ly, Math.max(1, lw - 4), 20);
+    ctx.clip();
     ctx.fillStyle = '#e2e8f0';
-    ctx.fillText(legendText, 17, ly + 10);
+    ctx.fillText(legendText, 17, ly + 10, Math.max(1, lw - 14));
+    ctx.restore();
   }
   ctx.restore();
 }

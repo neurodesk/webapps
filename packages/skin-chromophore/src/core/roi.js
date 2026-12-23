@@ -473,8 +473,9 @@ function estimateOuterRingSkinLab(width, height, validMask, maps, geom, hasExclu
       return { ...s, medDist: dists[kHalf] };
     });
     scored.sort((u, v) => {
-      if (Math.abs(u.medDist - v.medDist) > 2.0) return u.medDist - v.medDist;
-      return (u.a - v.a) + 0.25 * (v.L - u.L);
+      const band = Math.round(u.medDist / 2) - Math.round(v.medDist / 2);
+      if (band !== 0) return band;
+      return (u.a - 0.25 * u.L) - (v.a - 0.25 * v.L);
     });
     const inliers = scored.slice(0, Math.max(2, Math.ceil(summaries.length * 0.6)));
     return {
