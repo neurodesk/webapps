@@ -47,7 +47,7 @@
   {
     "id": "brain-ct",
     "label": "Brain CT",
-    "description": "Head CT in Hounsfield units demonstrating CT brain segmentation (Hounsfield units detected automatically).",
+    "description": "Head CT in Hounsfield units demonstrating CT brain segmentation (sets ct: true to clamp Hounsfield units to 0–80 HU).",
     "expectedResult": "FreeSurfer-compatible anatomical labels and volume measurements from head CT.",
     "files": [
       {

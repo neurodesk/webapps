@@ -4,7 +4,7 @@
     "label": "Brain MRI · 56 spin echoes (3T CALIPR, Zenodo 8049179)",
     "license": "CC-BY-4.0",
     "description": "Philips 3T human brain 56-echo CALIPR 3D GRASE slab (80 × 80 × 2 × 56, 3.0 × 3.0 × 1.0 mm, TE 6–336 ms in 6 ms steps) from Dvorak et al. 2023 Science Advances, Zenodo 8049179 (CC BY 4.0).",
-    "expectedResult": "5,380 valid voxels (minR2 = 0.9) with mean mono-exponential T2 of 137.03 ± 75.75 ms across parenchyma and CSF (min 51.3 ms). Check the echo times and fit exclusions.",
+    "expectedResult": "5,380 valid voxels (minR2 = 0.9) with mean apparent mono-exponential T2 of 137.03 ± 75.75 ms across parenchyma and CSF (min 51.3 ms; long GRASE echoes and CSF inflate apparent T2). Check the echo times and fit exclusions.",
     "files": [
       {
         "role": "echoes",

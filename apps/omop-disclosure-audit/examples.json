@@ -50,7 +50,7 @@
   {
     "id": "darwin-breast-cancer-suppression-audit",
     "label": "DARWIN-EU Breast Cancer · Primary & secondary cell suppression",
-    "description": "Audits 278 breast cancer patients from DARWIN-EU / OHDSI CDMConnector synthea-breast_cancer-10k (Apache-2.0) at a 10-patient small-cell threshold to exercise RREF complementary cell suppression alongside Safe Harbor checks.",
+    "description": "Audits 278 synthetic breast cancer patients from DARWIN-EU / OHDSI CDMConnector synthea-breast_cancer-10k (Apache-2.0) at a 10-patient small-cell threshold to exercise RREF complementary cell suppression alongside Safe Harbor checks.",
     "expectedResult": "Flags 113 ages > 89, 278 exact birth dates, UUID keys, 55 patients (19.8%) at k < 5, and suppresses 3 primary and 3 secondary complementary Gender × Age cells.",
     "license": "Apache-2.0",
     "automation": {

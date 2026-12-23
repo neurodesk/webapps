@@ -47,7 +47,7 @@ async function verifyApp(browser, app, { base, catalog, suiteReleases }) {
   try {
     const page = await context.newPage();
     await page.context().route(/googletagmanager\.com|google-analytics\.com/, route => route.fulfill({ body: '' }));
-    if (app.id === 'browserqc') await page.context().route(/\/browserqc\/t1_crop\.nii\.gz$/, route => route.abort());
+    if (app.id === 'browserqc') await page.context().route(/\/sub-000103_acq-standard_T1w\.nii\.gz$/, route => route.abort());
     const response = await page.goto(new URL(`${app.path}/`, base).href, { waitUntil: 'domcontentloaded' });
     assert.ok(response?.ok(), `${app.id} page must load`);
     await waitForStableIsolation(page);

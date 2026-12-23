@@ -2,7 +2,7 @@
   {
     "id": "darwin-breast-cancer-competing-risks",
     "label": "DARWIN-EU Breast Cancer · Anthracycline vs other systemic therapy",
-    "description": "Compares anthracycline regimens (doxorubicin 1338512, epirubicin 1344354) against non-anthracycline systemic therapy on 5-year time to teleradiotherapy (4141448) with competing all-cause mortality across 278 breast cancer patients from DARWIN-EU / OHDSI CDMConnector synthea-breast_cancer-10k (Apache-2.0).",
+    "description": "Compares anthracycline regimens (doxorubicin 1338512, epirubicin 1344354) against non-anthracycline systemic therapy on 5-year time to teleradiotherapy (4141448) with competing all-cause mortality across 278 synthetic breast cancer patients from DARWIN-EU / OHDSI CDMConnector synthea-breast_cancer-10k (Apache-2.0).",
     "expectedResult": "Evaluates 13 vs 44 patients with 6 vs 6 radiotherapy events and 7 vs 12 competing deaths (cause-specific HR 6.53, 95% CI 2.09–20.47; competing death HR 7.55 across 19 deaths; log-rank p = 0.0002; four-curve Aalen–Johansen CIF plot).",
     "license": "Apache-2.0",
     "automation": {

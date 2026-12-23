@@ -3454,6 +3454,27 @@
         "sha256": "e3a56197a80911612d29ea9172788e82231f159a67a80cbb9c815630d4420e94",
         "bytes": 1746254,
         "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3390ec024ac302bde8f365a4f6169b4a1580538f/fastprep/templates/tpl-MNI152NLin2009cAsym/LICENSE",
+        "sha256": "46e280fe1a24c6f37feef2445ed288435e0ad063504a06030b206b12fdd2629d",
+        "bytes": 682,
+        "kind": "attribution",
+        "license": "McConnell Brain Imaging Centre permissive notice"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/d4bc98640074b65aff51e453f962975d12762e55/examples/calmar/ct/uclh/NOTICE.txt",
+        "sha256": "48e02fd312c29308eb8e90aa8a303c68faff4d003e60f1de324db5659594c251",
+        "bytes": 1485,
+        "kind": "attribution",
+        "license": "CC-BY-4.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/d4bc98640074b65aff51e453f962975d12762e55/examples/calmar/ct/uclh/README.md",
+        "sha256": "61f5f950ef04e5798fc54ce6c2fea2d984d21b1ad8df6f79c6106110a48c9cf9",
+        "bytes": 1358,
+        "kind": "attribution",
+        "license": "CC-BY-4.0"
       }
     ],
     "dwi2trx": [
@@ -3555,6 +3576,13 @@
         "bytes": 3388655,
         "kind": "template",
         "license": "McConnell Brain Imaging Centre permissive notice"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3390ec024ac302bde8f365a4f6169b4a1580538f/fastprep/templates/tpl-MNI152NLin2009cAsym/LICENSE",
+        "sha256": "46e280fe1a24c6f37feef2445ed288435e0ad063504a06030b206b12fdd2629d",
+        "bytes": 682,
+        "kind": "attribution",
+        "license": "McConnell Brain Imaging Centre permissive notice"
       }
     ],
     "greedy": [
@@ -3584,6 +3612,13 @@
         "bytes": 13685075,
         "kind": "template",
         "license": "McConnell Brain Imaging Centre permissive notice"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3390ec024ac302bde8f365a4f6169b4a1580538f/fastprep/templates/tpl-MNI152NLin2009cAsym/LICENSE",
+        "sha256": "46e280fe1a24c6f37feef2445ed288435e0ad063504a06030b206b12fdd2629d",
+        "bytes": 682,
+        "kind": "attribution",
+        "license": "McConnell Brain Imaging Centre permissive notice"
       }
     ],
     "ants": [
@@ -3612,6 +3647,13 @@
         "sha256": "1f27aabea9f7183dc0c69dafa71e1787b921ca778d655d9c1bf302b273d5627a",
         "bytes": 13685075,
         "kind": "template",
+        "license": "McConnell Brain Imaging Centre permissive notice"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3390ec024ac302bde8f365a4f6169b4a1580538f/fastprep/templates/tpl-MNI152NLin2009cAsym/LICENSE",
+        "sha256": "46e280fe1a24c6f37feef2445ed288435e0ad063504a06030b206b12fdd2629d",
+        "bytes": 682,
+        "kind": "attribution",
         "license": "McConnell Brain Imaging Centre permissive notice"
       }
     ],
@@ -3887,6 +3929,13 @@
         "sha256": "1f27aabea9f7183dc0c69dafa71e1787b921ca778d655d9c1bf302b273d5627a",
         "bytes": 13685075,
         "kind": "template",
+        "license": "McConnell Brain Imaging Centre permissive notice"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3390ec024ac302bde8f365a4f6169b4a1580538f/fastprep/templates/tpl-MNI152NLin2009cAsym/LICENSE",
+        "sha256": "46e280fe1a24c6f37feef2445ed288435e0ad063504a06030b206b12fdd2629d",
+        "bytes": 682,
+        "kind": "attribution",
         "license": "McConnell Brain Imaging Centre permissive notice"
       }
     ],
@@ -4493,6 +4542,13 @@
         "sha256": "1f27aabea9f7183dc0c69dafa71e1787b921ca778d655d9c1bf302b273d5627a",
         "bytes": 13685075,
         "kind": "template",
+        "license": "McConnell Brain Imaging Centre permissive notice"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3390ec024ac302bde8f365a4f6169b4a1580538f/fastprep/templates/tpl-MNI152NLin2009cAsym/LICENSE",
+        "sha256": "46e280fe1a24c6f37feef2445ed288435e0ad063504a06030b206b12fdd2629d",
+        "bytes": 682,
+        "kind": "attribution",
         "license": "McConnell Brain Imaging Centre permissive notice"
       }
     ],
@@ -11613,6 +11669,13 @@
         "sha256": "fe7e3986c581348bd00893e68169aff6b0fb87db79d582514deef2af27d8d0da",
         "bytes": 37878,
         "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/55c1f410397cfbf38ff09b81b4476d7c71b5b68c/lung-ct-densitometry/examples/README.md",
+        "sha256": "11ef14c68c7df20af287c7fc81621d8ff395afb3d5b6275acf57fb64be092992",
+        "bytes": 2177,
+        "kind": "attribution",
+        "license": "CC-BY-4.0"
       }
     ],
     "cell-tracker": [
@@ -11699,6 +11762,13 @@
         "sha256": "d6f9b2d905ce004819b37126ff9dff4c512e9c54b46e541b8c9857c09b0e5676",
         "bytes": 722316,
         "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f92d72ea4aba3cb3774dfa84cfda5f88996dd798/myelin-water/examples/README.md",
+        "sha256": "0f37c6a8dcd28e22e6813a70c3d9ef3fe4327b873df6aaadc4bebbaec61f82b7",
+        "bytes": 2050,
+        "kind": "attribution",
+        "license": "CC-BY-4.0"
       }
     ],
     "pet-suvr": [

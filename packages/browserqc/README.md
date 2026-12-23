@@ -109,16 +109,18 @@ worker thread with one thread per logical core.
 ### Release check
 
 `validation/cli-check.mjs --executable PATH` runs a command line on the app's
-pinned example (`t1_crop.nii.gz` and its sidecar) with each of the four models,
-then with `16chan18cls` on a decompressed `.nii` copy without a sidecar. It
-compares every download with the app's own, recorded in
-`validation/reference.json` by `apps/browserqc/e2e/reference.spec.js` from the
-built app's automation on its CPU backend in Chromium. Images must lie on the
-input grid, have the reference's header, datatype, compression and value
-domain, and match its voxel sum, label counts and bytes. The QC report must
-have the same metrics with the same values, the same provenance, the sidecar
-as `bids_meta` (or none), and the same bytes. Both runtimes run the same
-WebAssembly, so every comparison is exact.
+pinned defaced CC0 MR-ART example (`sub-000103_acq-standard_T1w.nii.gz`, plus
+its BIDS sidecar when present) with each of the four models, then with
+`16chan18cls` on a decompressed `.nii` copy without a sidecar. (`--bids`
+sidecar pass-through is also verified in `test/reference.test.js` and
+`apps/browserqc/e2e/automation.spec.js`.) It compares every download with the
+app's own, recorded in `validation/reference.json` by
+`apps/browserqc/e2e/reference.spec.js` from the built app's automation on its
+CPU backend in Chromium. Images must lie on the input grid, have the
+reference's header, datatype, compression and value domain, and match its voxel
+sum, label counts and bytes. The QC report must have the same metrics with the
+same values, the same provenance, the sidecar as `bids_meta` (or none), and the
+same bytes. Both runtimes run the same WebAssembly, so every comparison is exact.
 `.github/workflows/browserqc-native.yml` first reruns the browser side
 against the reference, then builds and checks every archive.
 
