@@ -95,15 +95,17 @@ async function runJobs({ repository, runId, attempt, token, apiUrl = 'https://ap
   }
 }
 
-// The apps a batch job that did not pass reports as failed, or undefined when
-// its log cannot be read.
+// The apps to test again after a batch job that did not pass: those its log
+// reports as failed, or all of them when it reports none. Undefined when the
+// log cannot be read or does not name them.
 async function failedApps({ repository, jobId, token, apiUrl = 'https://api.github.com', fetchImpl = fetch }) {
   try {
     const response = await fetchImpl(`${apiUrl}/repos/${repository}/actions/jobs/${jobId}/logs`, {
       headers: { authorization: `Bearer ${token}`, 'x-github-api-version': '2022-11-28' },
       signal: AbortSignal.timeout(30_000),
     });
-    return response.ok ? batchResult(await response.text())?.failed : undefined;
+    const result = response.ok ? batchResult(await response.text()) : null;
+    return result?.failed.length ? result.failed : result?.passed;
   } catch {
     return undefined;
   }
@@ -113,7 +115,9 @@ async function failedApps({ repository, jobId, token, apiUrl = 'https://api.gith
 // nearest finished push or nightly run, green or failed. After a failed run
 // only the apps whose jobs failed are untested at its head, so they are
 // selected again instead of every app since the last green run. When a failed
-// job cannot be tied to an app, the base is the last green run as before.
+// job cannot be tied to an app, the base is the last green run as before. A
+// failed batch whose apps are unknown leaves no base: the last green run can
+// be of the same commit (a push, then a nightly), and a diff from it is empty.
 export async function resolveCiBase({ head, branch = 'main', cwd, env = process.env, fetchImpl, appIds }) {
   const git = gitAncestry(cwd);
   const sha = git.resolve(head);
@@ -130,9 +134,12 @@ export async function resolveCiBase({ head, branch = 'main', cwd, env = process.
     finished = testedBase({ runs, head: sha, branch, git, conclusions: ['success', 'failure'] });
     if (finished.run?.conclusion !== 'failure') return { ...finished, carried: new Map() };
     const jobs = await runJobs({ repository, runId: finished.run.id, attempt: finished.run.run_attempt ?? 1, token, apiUrl: env.GITHUB_API_URL, fetchImpl });
-    await Promise.all(jobs.filter((job) => UNPASSED.has(job.conclusion) && BATCH_JOBS.includes(baseName(job))).map(async (job) => {
+    const batches = jobs.filter((job) => UNPASSED.has(job.conclusion) && BATCH_JOBS.includes(baseName(job)));
+    await Promise.all(batches.map(async (job) => {
       job.failedApps = await failedApps({ repository, jobId: job.id, token, apiUrl: env.GITHUB_API_URL, fetchImpl });
     }));
+    const unread = batches.find((job) => !job.failedApps);
+    if (unread) return { base: null, carried: new Map(), reason: `the log of ${unread.name} in the failed ci run ${finished.run.id} does not name its apps` };
     const { carried, unattributed } = carriedApps(jobs, appIds);
     // A matrix expansion failure may have no failed job at all.
     if (jobs.every((job) => PASSED.has(job.conclusion))) unattributed.push('missing failed job');

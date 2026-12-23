@@ -864,13 +864,16 @@ with the newest pending push. The next run compares against the nearest
 finished main run, covering accumulated merges. When that run failed, the
 push also selects the apps whose `app-tests` or browser jobs did not pass
 there (`resolveCiBase`, `carriedApps`). For a failed batch those are the apps
-its log reports as failed. On 13 November 2026 synthsr's GPU job
+its log reports as failed, or the whole batch when the log holds no complete
+result. When the log cannot be read, nothing names the apps and the push tests
+every app: the last green run can be of the same commit as a failed nightly,
+so a diff from it would miss them. On 13 November 2026 synthsr's GPU job
 failed for 7 hours, and each push in that time tested all 63 apps from the
 last green run; replayed, the second of them selects synthsr alone. The push
 goes back to the last green run after a failed job that belongs to no app, such
 as the plan itself or a site job (it checked only the apps of its own run), a
-batch whose log cannot be read, a job of that attempt that has not finished, or
-an app id the registry does not know. A carried app runs all its jobs again, but a push
+job of that attempt that has not finished, or an app id the registry does not
+know. A carried app runs all its jobs again, but a push
 leaves out `@slow` tests, so an app a nightly failed in a `@slow` test is
 retested in full only by the next nightly. The agentic jobs only the nightly
 or a dispatch runs (`agent-interactions`, `processing-workflows`) are not

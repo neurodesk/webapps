@@ -6,7 +6,7 @@ import { delimiter, join } from 'node:path';
 import test from 'node:test';
 import { parse } from 'yaml';
 import { repoRoot } from '../scripts/lib/apps-registry.mjs';
-import { batchResult } from '../scripts/lib/app-batch.mjs';
+import { batchResult, resultLine } from '../scripts/lib/app-batch.mjs';
 
 // Runs a batch with a `pnpm` that records each call. `broken` maps
 // `<app> <script>` to the shell command it runs instead of passing.
@@ -23,36 +23,37 @@ esac
   await chmod(join(dir, 'pnpm'), 0o755);
   const env = { ...process.env, PATH: dir + delimiter + process.env.PATH, GITHUB_STEP_SUMMARY: join(dir, 'summary'), NEURODESK_E2E_PREBUILT: '' };
   const { status, stdout } = spawnSync(process.execPath, ['scripts/test-app-batch.mjs', ...args], { cwd: repoRoot, env, encoding: 'utf8' });
-  return { status, stdout, dir, calls: (await readFile(join(dir, 'calls'), 'utf8')).trim().split('\n'), summary: await readFile(join(dir, 'summary'), 'utf8') };
+  const log = `App batch: ${args.slice(1).join(' ').replace(/ --timeout.*/, '')}\n${stdout}`;
+  return { status, stdout, log, dir, calls: (await readFile(join(dir, 'calls'), 'utf8')).trim().split('\n'), summary: await readFile(join(dir, 'summary'), 'utf8') };
 }
 
 test('a batch tests every app after one fails, and reports which failed', async (t) => {
-  const { status, stdout, calls, summary } = await runBatch(t, ['unit', 'alpha', 'beta', 'gamma'], { 'beta test': 'exit 3' });
+  const { status, stdout, log, calls, summary } = await runBatch(t, ['unit', 'alpha', 'beta', 'gamma'], { 'beta test': 'exit 3' });
   assert.equal(status, 1);
   assert.deepEqual(calls, ['alpha test fresh', 'alpha build fresh', 'beta test fresh', 'gamma test fresh', 'gamma build fresh']);
-  assert.deepEqual(batchResult(stdout), { passed: ['alpha', 'gamma'], failed: ['beta'] });
+  assert.deepEqual(batchResult(log), { passed: ['alpha', 'gamma'], failed: ['beta'] });
   assert.match(stdout, /^::error title=beta::test failed \(exit 3\)$/m);
   assert.match(summary, /^1 of 3 apps failed\.$/m);
   assert.match(summary, /^\| beta \| test failed \(exit 3\) \| \d+ \|$/m);
 });
 
 test('paired unit tests run last and still run after a browser or build failure', async (t) => {
-  const { status, stdout, calls } = await runBatch(t, ['browser-and-unit', 'alpha', 'beta', 'gamma'], { 'alpha test:e2e': 'exit 1', 'beta build': 'exit 1' });
+  const { status, log, calls } = await runBatch(t, ['browser-and-unit', 'alpha', 'beta', 'gamma'], { 'alpha test:e2e': 'exit 1', 'beta build': 'exit 1' });
   assert.equal(status, 1);
   assert.deepEqual(calls, [
     'alpha build fresh', 'alpha test:e2e 1', 'alpha test fresh',
     'beta build fresh', 'beta test fresh',
     'gamma build fresh', 'gamma test:e2e 1', 'gamma test fresh',
   ]);
-  assert.deepEqual(batchResult(stdout), { passed: ['gamma'], failed: ['alpha', 'beta'] });
+  assert.deepEqual(batchResult(log), { passed: ['gamma'], failed: ['alpha', 'beta'] });
 });
 
 test('an app that hangs fails alone, with the processes it started', async (t) => {
   // Like Playwright's preview server, the child has a session of its own.
-  const { status, stdout, dir } = await runBatch(t, ['browser', 'alpha', 'beta', '--timeout', '0.02'], { 'alpha test:e2e': 'setsid sleep 300 & echo $! > "$(dirname "$0")/server"; wait' });
+  const { status, stdout, log, dir } = await runBatch(t, ['browser', 'alpha', 'beta', '--timeout', '0.02'], { 'alpha test:e2e': 'setsid sleep 300 & echo $! > "$(dirname "$0")/server"; wait' });
   assert.equal(status, 1);
   assert.match(stdout, /^alpha: test:e2e timed out after 0\.02 minutes/m);
-  assert.deepEqual(batchResult(stdout), { passed: ['beta'], failed: ['alpha'] });
+  assert.deepEqual(batchResult(log), { passed: ['beta'], failed: ['alpha'] });
   const server = (await readFile(join(dir, 'server'), 'utf8')).trim();
   const state = spawnSync('ps', ['-o', 'stat=', '-p', server], { encoding: 'utf8' }).stdout.trim();
   assert.ok(state === '' || state.startsWith('Z'), `the server is ${state}`);
@@ -76,5 +77,22 @@ test('a batch job that stops before its result names every app it held', async (
     assert.deepEqual(batchResult(`${log}2026-12-23T00:09:00.1234567Z App batch result: {"passed":["calmar","zarro"],"failed":[]}\r\n`), { passed: ['calmar', 'zarro'], failed: [] }, job);
     assert.ok(rest.some((step) => step.run?.startsWith('node scripts/test-app-batch.mjs ')), job);
   }
-  for (const log of ['', 'App batch result: {"passed":', 'App batch: calmar\nApp batch: zarro', 'App batch result: {}\nApp batch result: {}']) assert.equal(batchResult(log), null, log);
+});
+
+test('a batch result counts only when it covers exactly the apps the job listed', () => {
+  const listed = 'App batch: calmar zarro\n';
+  const own = `${resultLine({ passed: ['calmar'], failed: ['zarro'] })}\n`;
+  const none = { passed: [], failed: ['calmar', 'zarro'] };
+  assert.deepEqual(batchResult(listed + own), { passed: ['calmar'], failed: ['zarro'] });
+  // The output of a test can look like a result or a list, and an interrupted job has no result of its own.
+  for (const output of [
+    'App batch result: {"passed":[],"failed":["dicompare"]}\n',
+    'App batch result: {"passed":["calmar"],"failed":[]}\n',
+    'App batch result: {"passed":\n',
+    'App batch result: null\n',
+    'App batch result: {}\n',
+    own + own,
+    'App batch: dicompare\n',
+  ]) assert.deepEqual(batchResult(listed + output), none, output);
+  for (const log of ['', own]) assert.equal(batchResult(log), null, 'a log without the list names no app');
 });

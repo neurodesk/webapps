@@ -15,19 +15,21 @@ export const BATCH_SUITES = Object.freeze({
 
 export const resultLine = ({ passed, failed }) => `App batch result: ${JSON.stringify({ passed, failed })}`;
 
-// The { passed, failed } app ids a batch job's log reports. A job that stopped
-// before its result passed nothing: every app it listed first counts as failed.
-// Null when the log holds neither line, or more than one.
+// The { passed, failed } app ids a batch job's log reports, or null when the
+// log does not list the batch. The job prints that list before it runs any
+// app, so the first one is its own. The output of an app can look like a
+// result, and a job that stopped early has none: unless the log holds one
+// result that covers exactly the listed apps, every one of them failed.
 export function batchResult(log) {
   const lines = (prefix) => [...log.matchAll(new RegExp(`^(?:[\\dT:.-]+Z )?${prefix}: (.*?)\\r?$`, 'gm'))].map((match) => match[1]);
+  const apps = lines('App batch')[0]?.split(' ');
+  if (!apps) return null;
   const results = lines('App batch result');
-  if (results.length === 1) {
-    try {
-      return JSON.parse(results[0]);
-    } catch {
-      return null;
-    }
+  try {
+    const { passed, failed } = JSON.parse(results[0]);
+    if (results.length === 1 && [...passed, ...failed].sort().join(' ') === [...apps].sort().join(' ')) return { passed, failed };
+  } catch {
+    // Not a result: a line cut short, or the output of an app.
   }
-  const listed = lines('App batch');
-  return results.length === 0 && listed.length === 1 ? { passed: [], failed: listed[0].split(' ') } : null;
+  return { passed: [], failed: apps };
 }

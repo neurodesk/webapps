@@ -2337,12 +2337,21 @@ test('a push run tests the merges whose own runs were cancelled, and falls back 
   assert.deepEqual(JSON.parse(carried.selected_ids), sorted(['calmar', 'zarro']));
   assert.match(carried.stderr, new RegExp(`base ${before} is the head of the last failed ci run on main \\(push run 3\\); it failed for calmar, which is selected again`));
   assert.match(carried.stderr, /- calmar: failed in the base run \(browser-e2e \(calmar/);
-  // A failed batch carries the apps its log names, and falls back to the last green run without that log.
+  // A failed batch carries the apps its log reports as failed, or all of them when the log reports none.
   jobs = { 3: [{ id: 31, name: 'app-tests-batch (1/1, calmar niimath)', conclusion: 'failure' }] };
-  logs = { 31: '2026-12-23T00:00:00.0000000Z App batch result: {"passed":["calmar"],"failed":["niimath"]}\n' };
+  const stamped = (...lines) => lines.map((line) => `2026-12-23T00:00:00.0000000Z ${line}\n`).join('');
+  logs = { 31: stamped('App batch: calmar niimath', 'App batch result: {"passed":["calmar"],"failed":["niimath"]}') };
   assert.deepEqual(JSON.parse((await plan()).selected_ids), sorted(['niimath', 'zarro']));
+  logs = { 31: stamped('App batch: calmar niimath', 'App batch result: {"passed":["calmar","niimath"],"failed":[]}') };
+  assert.deepEqual(JSON.parse((await plan()).selected_ids), sorted(['calmar', 'niimath', 'zarro']));
+  // Without the log nothing names the batch's apps. A diff from the last green
+  // run would miss them when a nightly failed where the push had passed.
   logs = {};
-  assert.deepEqual(JSON.parse((await plan()).selected_ids), sorted(['niimath', 'calmar', 'lcmodel', 'zarro']));
+  runs.push({ id: 4, name: 'main-ci', event: 'push', head_branch: 'main', head_sha: before, conclusion: 'success' });
+  const unread = await plan();
+  assert.equal(unread.all_apps, 'true');
+  assert.match(unread.fallback_reason, /^the log of app-tests-batch \(1\/1, calmar niimath\) in the failed ci run 3 does not name its apps$/);
+  runs.pop();
   // A failure no app owns (the plan itself) falls back to the last green run.
   jobs = { 3: [{ name: 'app-plan', conclusion: 'failure' }] };
   const unowned = await plan();

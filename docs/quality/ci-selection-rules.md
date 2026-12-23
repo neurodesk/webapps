@@ -42,7 +42,9 @@ On pushes to `main` that select more than 40 Linux app jobs, the planner limits
 those jobs to 40 at a time. Every batch runs, because each holds many apps. The
 single jobs share the remaining slots: unit jobs get at least 4 and browser
 jobs get the rest. If one suite has fewer rows than slots, the other can use
-the difference. The plan summary shows each active matrix's limit.
+the difference. The single jobs always keep 8 slots, so more than 32 batches
+would exceed the 40; a push of the whole catalogue has 13. The plan summary
+shows each active matrix's limit.
 
 This leaves room for publication and site checks when runners are busy.
 The limit applies per run and reserves no runners. Smaller pushes, PRs,

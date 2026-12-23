@@ -185,7 +185,8 @@ async function mainHistory(since) {
       if (app) result = job.conclusion === 'success' ? { passed: [app], failed: [] } : { passed: [], failed: [app] };
       else if (BATCH_JOB.test(job.name)) {
         result = batchResult(await jobLog(job.id));
-        if (!result) console.error(`Run ${run.id}: no result in the log of ${job.name}; its apps are left out.`);
+        if (!result) console.error(`Run ${run.id}: the log of ${job.name} does not list its apps; they are left out.`);
+        else if (job.conclusion === 'success') result = { passed: [...result.passed, ...result.failed], failed: [] };
       }
       for (const each of result?.passed ?? []) if (apps.get(each) !== 'failure') apps.set(each, 'success');
       for (const each of result?.failed ?? []) apps.set(each, 'failure');
@@ -201,7 +202,7 @@ function markdown(rows, candidates, superseded) {
   const lines = [
     `Replayed ${done.length} merged pull requests (${rows.length - done.length} skipped). Narrowed: ${narrowed.length}; full catalog: ${done.length - narrowed.length}.`,
     '',
-    `Per-app jobs selected versus full catalog: app-tests ${total('app', 'planned')}/${total('app', 'full')}, browser-e2e ${total('browser', 'planned')}/${total('browser', 'full')}, macOS GPU ${total('gpu', 'planned')}/${total('gpu', 'full')}.`,
+    `Per-app test rows selected versus full catalog, before CI batches the light apps into fewer jobs: app-tests ${total('app', 'planned')}/${total('app', 'full')}, browser-e2e ${total('browser', 'planned')}/${total('browser', 'full')}, macOS GPU ${total('gpu', 'planned')}/${total('gpu', 'full')}.`,
     '',
     `Oracle misses: ${done.reduce((sum, row) => sum + row.misses.length, 0)}.`,
     '',
