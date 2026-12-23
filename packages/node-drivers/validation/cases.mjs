@@ -1,8 +1,8 @@
 // Cases shared by the browser reference run (browser-reference.mjs) and the
 // Node driver tests. reference.json pins what the browser produced for each.
 
-import { createHash } from 'node:crypto';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -83,17 +83,32 @@ export function sha256(bytes) {
   return createHash('sha256').update(bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : bytes).digest('hex');
 }
 
-/** Downloads a pinned file once into os.tmpdir() and checks its digest. */
-export async function pinnedFile({ name, url, sha256: expected }) {
-  const path = join(tmpdir(), 'neurodesk-node-drivers-validation', expected, name);
-  const cached = await readFile(path).catch(() => null);
-  if (cached && sha256(cached) === expected) return cached;
+/**
+ * Reads a pinned file from `directory`, downloading it there first unless a verified copy exists.
+ * Test files run in parallel processes, so each caller stages its own partial file.
+ */
+export async function pinnedFile({ name, url, sha256: expected }, directory = join(tmpdir(), 'neurodesk-node-drivers-validation')) {
+  const path = join(directory, expected, name);
+  const readCached = async () => {
+    const bytes = await readFile(path).catch(() => null);
+    return bytes && sha256(bytes) === expected ? bytes : null;
+  };
+  const cached = await readCached();
+  if (cached) return cached;
   const response = await fetch(url);
   if (!response.ok) throw new Error(`Download failed: ${url} (${response.status})`);
   const bytes = new Uint8Array(await response.arrayBuffer());
   if (sha256(bytes) !== expected) throw new Error(`Checksum mismatch for ${name}`);
   await mkdir(dirname(path), { recursive: true });
-  await writeFile(`${path}.part`, bytes);
-  await rename(`${path}.part`, path);
+  const partial = `${path}.${randomUUID()}.partial`;
+  try {
+    await writeFile(partial, bytes, { flag: 'wx' });
+    await rename(partial, path);
+  } catch (error) {
+    // Windows can refuse a rename onto a file another caller is caching at the same moment.
+    if (!await readCached()) throw error;
+  } finally {
+    await rm(partial, { force: true });
+  }
   return bytes;
 }
