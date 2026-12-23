@@ -564,10 +564,15 @@ async function checkExports(id, rows, download) {
   }
 }
 
-// A CI runner has lost Hugging Face for over three minutes while others reached it. These
-// eight attempts wait 254 s in total.
+// A CI runner has lost Hugging Face for over three minutes while others reached it. Only the
+// deadline ends the retries, so slow failures do not shorten them.
 export function loadExample(page, id) {
-  return waitForExampleReady(page, id, { selectFirst: true, timeoutMs: 300_000, maxAttempts: 8 });
+  return waitForExampleReady(page, id, {
+    selectFirst: true,
+    timeoutMs: 300_000,
+    maxAttempts: Infinity,
+    maxDelayMs: 30_000,
+  });
 }
 
 export async function exampleWorkflow(page, id, download) {
