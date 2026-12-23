@@ -1,25 +1,5 @@
 [
   {
-    "id": "ge-press-phantom",
-    "label": "GE PRESS 3 T, TE 35 ms (phantom)",
-    "description": "GE P-file from FID-A: PRESS at 3 T, TE 35 ms, 32 channels, 16 averages and water frames, acquired in a spectroscopy phantom.",
-    "expectedResult": "FID-A combines coils and aligns averages; LCModel fits it with the PRESS TE 35 ms basis and reports water-scaled concentrations for NAA, Cr, Cho, mI, Glu and Lac.",
-    "files": [
-      {
-        "role": "spectrum",
-        "name": "P17920.7",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/fdd562269124c0465a3e6ac25180db51d1695e0f/lcmodel/examples/ge-press-phantom/P17920.7",
-        "sha256": "e2c9aec2b310567ebf91239c96e5b25b875ccdbd96f8d338133d1267f11d20f5",
-        "bytes": 20080220
-      }
-    ],
-    "automation": {
-      "roles": {
-        "spectrum": "spectra"
-      }
-    }
-  },
-  {
     "id": "philips-press-t1",
     "label": "Philips PRESS 3 T, TE 35 ms, with T1 (tissue correction)",
     "description": "Philips SDAT/SPAR from Osprey (MIT): PRESS at 3 T, TE 35 ms, 30 mm voxel in the posterior cingulate, water reference, and the same session's T1 (defaced).",
@@ -65,6 +45,26 @@
       "roles": {
         "spectrum": "spectra",
         "water": "spectra"
+      }
+    }
+  },
+  {
+    "id": "ge-press-phantom",
+    "label": "GE PRESS 3 T, TE 35 ms (phantom)",
+    "description": "GE P-file from FID-A: PRESS at 3 T, TE 35 ms, 32 channels, 16 averages and water frames, acquired in a spectroscopy phantom.",
+    "expectedResult": "FID-A combines coils and aligns averages; LCModel fits it with the PRESS TE 35 ms basis and reports water-scaled concentrations for NAA, Cr, Cho, mI, Glu and Lac.",
+    "files": [
+      {
+        "role": "spectrum",
+        "name": "P17920.7",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/fdd562269124c0465a3e6ac25180db51d1695e0f/lcmodel/examples/ge-press-phantom/P17920.7",
+        "sha256": "e2c9aec2b310567ebf91239c96e5b25b875ccdbd96f8d338133d1267f11d20f5",
+        "bytes": 20080220
+      }
+    ],
+    "automation": {
+      "roles": {
+        "spectrum": "spectra"
       }
     }
   },

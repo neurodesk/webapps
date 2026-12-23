@@ -34,11 +34,15 @@ as the browser automation contract. The examples illustrate the methods on
 particular observations. They cannot establish clinical performance.
 
 - **Palmer Penguins** (Gorman et al., [CC0](https://allisonhorst.github.io/palmerpenguins/)).
-  Heatmap Studio, DBSCAN, Hierarchical Clustering, Anomaly Detection, t-SNE
-  and UMAP use the four body measurements. There are 342 complete rows.
-  Contingency Tables uses the 333 observations with recorded species and sex.
-  Group Comparison uses the 152 Adélie records to compare mass by sex within
-  one species. Missing cells stay missing.
+  Heatmap Studio, DBSCAN, Hierarchical Clustering, Anomaly Detection, t-SNE,
+  UMAP, PCA Explorer and K-Means use the four body measurements (excluding
+  survey `year`). There are 342 complete rows. Contingency Tables uses the 333
+  observations with recorded species and sex. Group Comparison and Bootstrap
+  Explorer use the 152 Adélie records (`adelie.csv`) to compare body mass by
+  sex within one species. ANOVA, Data Wrangler, Pivot Tables, Scatter Explorer
+  and Distribution Plots also default to Palmer Penguins for multi-group,
+  multi-variable exploration (ANOVA keeps the UNC growth study as a secondary
+  repeated-measures example). Missing cells stay missing.
 - **[Wisconsin Diagnostic](https://doi.org/10.24432/C5DW2B)** (Wolberg et al.,
   1993, UCI, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
   Remove sample IDs. Retain the means of radius, texture and smoothness.
@@ -50,7 +54,10 @@ particular observations. They cannot establish clinical performance.
   Fit the scaler and logistic regression separately inside each training fold.
   The resulting ROC area is about 0.9791.
 - **[Bike Sharing](https://doi.org/10.24432/C5W894)** (Fanaee-T, 2013, UCI,
-  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Table Join
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Multiple
+  Regression predicts daily rentals (`cnt`) from `temp`, `hum`, `windspeed`
+  and `workingday` in `bikes-2011.csv`. Chart Studio plots the 731 sequential
+  daily rental counts in `rentals.csv`. Table Join
   matches daily counts with normalised weather observations by date. Table
   Stack combines the 365 and 366 days of 2011 and 2012. Time Series fits a
   seven-day period to the uninterrupted counts. Forecast Studio uses the

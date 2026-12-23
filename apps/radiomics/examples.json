@@ -20,5 +20,28 @@
         "bytes": 67866
       }
     ]
+  },
+  {
+    "id": "mouse-lung-ct-texture",
+    "label": "Thorax Micro-CT · bilateral lung texture (140 µm, M01)",
+    "license": "CC-BY-4.0",
+    "description": "Preclinical 140 µm isotropic in-vivo mouse thorax micro-CT M01_002h (Rosenhain et al., Scientific Data 2018, Figshare 7058615, CC0) paired with the expert bilateral lung label map (1 = Right Lung, 2 = Left Lung; Malimban et al., Scientific Reports 2022, Zenodo 5121272, CC BY 4.0).",
+    "expectedResult": "Two regions: label 1 (84,918 voxels, 233.02 mm³, 242,983 face pairs, entropy 4.970 bits) and label 2 (50,013 voxels, 137.24 mm³, 141,700 face pairs, entropy 5.736 bits) at 32 grey levels.",
+    "files": [
+      {
+        "role": "image",
+        "name": "mouse_thorax_m01_ct140.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/55c1f410397cfbf38ff09b81b4476d7c71b5b68c/lung-ct-densitometry/examples/mouse_thorax_m01_ct140.nii.gz",
+        "sha256": "6bd404161f7ada9eb075989de0ab6571dc64227fb04629b507884a0ae7dc7872",
+        "bytes": 2507749
+      },
+      {
+        "role": "labels",
+        "name": "mouse_thorax_m01_lung_mask.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/55c1f410397cfbf38ff09b81b4476d7c71b5b68c/lung-ct-densitometry/examples/mouse_thorax_m01_lung_mask.nii.gz",
+        "sha256": "fe7e3986c581348bd00893e68169aff6b0fb87db79d582514deef2af27d8d0da",
+        "bytes": 37878
+      }
+    ]
   }
 ]

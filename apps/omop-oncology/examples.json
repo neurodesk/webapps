@@ -3,7 +3,7 @@
     "id": "synthea-breast-cancer-oncology",
     "label": "DARWIN-EU Synthea Breast Cancer · Chemotherapy & CDK4/6i regimens",
     "description": "278 synthetic breast cancer patients (concept 4112853) from DARWIN-EU / OHDSI CDMConnector synthea-breast_cancer-10k (Apache-2.0) with q21d paclitaxel, doxorubicin, epirubicin, cyclophosphamide, trastuzumab, tamoxifen and CDK4/6 inhibitor exposures.",
-    "expectedResult": "Derives systemic breast cancer regimen episodes (8.0-cycle q21d paclitaxel/doxorubicin/epirubicin/cyclophosphamide, tamoxifen + ribociclib combinations, TTNT and downloadable v5.4 episode.csv + episode_event.csv; rare regimens and summary totals with hidden companions are suppressed).",
+    "expectedResult": "Derives 158 systemic breast cancer regimen episodes across 104 patients (1L: 104, 2L: 47, 3L+: 7; 54 combination regimens, 34.2%; 732 linked events) including 8.0-cycle q21d paclitaxel (13.9%), doxorubicin (12.0%), epirubicin (8.9%), cyclophosphamide, tamoxifen + ribociclib, TTNT and downloadable v5.4 episode.csv + episode_event.csv (small-cell suppression set to 0 for this public demonstration cohort).",
     "license": "Apache-2.0",
     "automation": {
       "parameters": {
@@ -11,7 +11,7 @@
         "regimenDrugIds": "1436678,1378382,1338512,1344354,1310317,1592911,792649,45892075,1387104,1348265,1315946,1304044,1398399,1344905,1359548",
         "regimenWindowDays": 28,
         "gapWindowDays": 90,
-        "minCellCount": 5
+        "minCellCount": 0
       }
     },
     "files": [

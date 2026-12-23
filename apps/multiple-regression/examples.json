@@ -1,17 +1,29 @@
 [
   {
-    "id": "orthodont-growth",
-    "label": "Orthodontic growth · 27 subjects",
-    "description": "Longitudinal craniofacial distances in millimetres at ages 8, 10, 12 and 14 from the UNC study (nlme Orthodont).",
-    "expectedResult": "Use visit and distance_mm to explore the 108 longitudinal observations.",
+    "id": "bike-weather-regression",
+    "label": "Bike rentals · weather predictors",
+    "description": "365 daily bike-sharing counts from 2011 with normalised temperature, humidity, wind speed and working-day indicator. Adapted from Fanaee-T, UCI Bike Sharing, doi.org/10.24432/C5W894 (CC BY 4.0).",
+    "expectedResult": "Multiple OLS of daily rentals on temperature, humidity, wind speed and working day across 365 days (R² ≈ 0.6550).",
+    "license": "CC-BY-4.0",
     "files": [
       {
         "role": "dataset",
-        "name": "orthodont.csv",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
-        "sha256": "35fbc2217cc2d1f34dcf95981c5bde62d9958aa4907815d6002044d5e5758ea2",
-        "bytes": 1181
+        "name": "bikes-2011.csv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/bikes-2011.csv",
+        "sha256": "b0793fa9c49b072d1ce7c109a91abfebbaa873c6bb525c4a749a58403aed8754",
+        "bytes": 28291
       }
-    ]
+    ],
+    "automation": {
+      "parameters": {
+        "target": "cnt",
+        "features": [
+          "workingday",
+          "temp",
+          "hum",
+          "windspeed"
+        ]
+      }
+    }
   }
 ]

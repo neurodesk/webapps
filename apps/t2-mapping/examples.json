@@ -1,5 +1,28 @@
 [
   {
+    "id": "calipr-3t-brain-mese",
+    "label": "Brain MRI · 56 spin echoes (3T CALIPR, Zenodo 8049179)",
+    "license": "CC-BY-4.0",
+    "description": "Philips 3T human brain 56-echo CALIPR 3D GRASE slab (80 × 80 × 2 × 56, 3.0 × 3.0 × 1.0 mm, TE 6–336 ms in 6 ms steps) from Dvorak et al. 2023 Science Advances, Zenodo 8049179 (CC BY 4.0).",
+    "expectedResult": "5,380 valid voxels (minR2 = 0.9) with mean apparent mono-exponential T2 of 137.03 ± 75.75 ms across parenchyma and CSF (min 51.3 ms; long GRASE echoes and CSF inflate apparent T2). Check the echo times and fit exclusions.",
+    "files": [
+      {
+        "role": "echoes",
+        "name": "calipr_3t_brain_mese.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f92d72ea4aba3cb3774dfa84cfda5f88996dd798/myelin-water/examples/calipr_3t_brain_mese.nii.gz",
+        "sha256": "d6f9b2d905ce004819b37126ff9dff4c512e9c54b46e541b8c9857c09b0e5676",
+        "bytes": 722316
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "times": "6,12,18,24,30,36,42,48,54,60,66,72,78,84,90,96,102,108,114,120,126,132,138,144,150,156,162,168,174,180,186,192,198,204,210,216,222,228,234,240,246,252,258,264,270,276,282,288,294,300,306,312,318,324,330,336",
+        "floor": 0,
+        "minR2": 0.9
+      }
+    }
+  },
+  {
     "id": "renal-spin-echo",
     "label": "Renal MRI · ten spin echoes",
     "description": "Siemens renal MRI from A. J. Daniel, Zenodo 8160856, CC BY 4.0. Ten echoes from 12.9 to 129 ms.",

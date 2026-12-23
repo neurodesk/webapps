@@ -20,6 +20,7 @@
     "label": "Orthodontic growth · 27 subjects",
     "description": "Longitudinal craniofacial distances in millimetres at ages 8, 10, 12 and 14 from the UNC study (nlme Orthodont).",
     "expectedResult": "Inspect 108 observations of age and distance in 27 participants.",
+    "license": "GPL-2.0-or-later",
     "files": [
       {
         "role": "dataset",

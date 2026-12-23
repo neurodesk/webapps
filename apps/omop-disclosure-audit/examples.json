@@ -22,5 +22,53 @@
         "bytes": 6861852
       }
     ]
+  },
+  {
+    "id": "mimic-iv-demo-privacy-audit",
+    "label": "MIMIC-IV Demo OMOP v0.9 · 100 ICU patients k-anonymity audit",
+    "description": "Audits 100 real de-identified ICU patients from PhysioNet MIMIC-IV Clinical Database Demo in OMOP CDM v0.9 (DOI 10.13026/p1f5-7x35, ODbL-1.0) for quasi-identifier k-anonymity and direct-identifier columns.",
+    "expectedResult": "Flags 60 of 100 patients (60.0%) in 43 small quasi-identifier classes (k < 5) and person_source_value keys; all shifted birth years fall in one age band so Gender × Age cells stay above 5.",
+    "license": "ODbL-1.0",
+    "automation": {
+      "parameters": {
+        "kThreshold": 5,
+        "minCellCount": 5,
+        "generalizeBirthYear": true,
+        "maxDateShiftDays": 30
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "mimic_iv_demo_omop_v09.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e3559cf6a86995ad5fa0f5bc2388eb101f092a4d/omop/clinical-examples-v6/mimic_iv_demo_omop_v09.zip",
+        "sha256": "0a98047f97ab857981124fbb171e63f30625a16ae3ef7ddc00459a9d60acfbd1",
+        "bytes": 3524871
+      }
+    ]
+  },
+  {
+    "id": "darwin-breast-cancer-suppression-audit",
+    "label": "DARWIN-EU Breast Cancer · Primary & secondary cell suppression",
+    "description": "Audits 278 synthetic breast cancer patients from DARWIN-EU / OHDSI CDMConnector synthea-breast_cancer-10k (Apache-2.0) at a 10-patient small-cell threshold to exercise RREF complementary cell suppression alongside Safe Harbor checks.",
+    "expectedResult": "Flags 113 ages > 89, 278 exact birth dates, UUID keys, 55 patients (19.8%) at k < 5, and suppresses 3 primary and 3 secondary complementary Gender × Age cells.",
+    "license": "Apache-2.0",
+    "automation": {
+      "parameters": {
+        "kThreshold": 5,
+        "minCellCount": 10,
+        "generalizeBirthYear": true,
+        "maxDateShiftDays": 30
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "synthea_breast_cancer_omop.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e3f36e611007d458578f0a583e1376beabb2784e/omop/clinical-examples-v3/synthea_breast_cancer_omop.zip",
+        "sha256": "4da903d5ad3ad165c9308bb4a27617709b1a5bffec5e0841c9672cb74d4e4e4a",
+        "bytes": 297063
+      }
+    ]
   }
 ]

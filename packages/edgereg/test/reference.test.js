@@ -21,7 +21,8 @@ function volume({ value = blob, edit = () => {} } = {}) {
 
 function blob(i, shift = 0) {
   const [x, y, z] = [i % SIZE, Math.floor(i / SIZE) % SIZE, Math.floor(i / SIZE ** 2)];
-  return 250 * Math.exp(-((x - 8 - shift) ** 2 + (y - 7) ** 2 + (z - 8) ** 2) / 18);
+  const radius = Math.hypot(x - 8 - shift, y - 7, z - 8);
+  return 250 / (1 + Math.exp((radius - 5) / 0.6));
 }
 
 const fixed = gzipSync(volume({ value: (i) => blob(i, 0.5) }));

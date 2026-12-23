@@ -1,5 +1,10 @@
 {
   "inputs": {
+    "dwi": {
+      "dwi.nii.gz": "9007c69e6f93b94fd57bf427415a7b4bd2c0822a6b5ee334cb561b8a6ebcd50f",
+      "dwi.bval": "5b7b0b81f43794445d5b12fb227a5f4ed838c9df384d9a639d47d18fb067118b",
+      "dwi.bvec": "709d68fced5a626dc8496cd0d2950efe18d29187f6aa028bd05551c69e0f6376"
+    },
     "ds005134-slab": {
       "sub-01_dir-AP_desc-slab_dwi.nii.gz": "1e7c8461d9bfc3c80633f930dc1df16d892a6bfd5e15db4c5a2be9d021e48d00",
       "sub-01_dir-AP_desc-slab_dwi.bval": "5f990dc6bfeb61653df62e49437d1e71c1a4e4d487c478c7dd7571307566ff19",
@@ -8,11 +13,6 @@
     },
     "t1-head": {
       "T1_head.nii.gz": "58220b40d179b7a93dd3ce231dd7afaa39989c75658b2b8e4c2f34abf8f16416"
-    },
-    "dwi": {
-      "dwi.nii.gz": "9007c69e6f93b94fd57bf427415a7b4bd2c0822a6b5ee334cb561b8a6ebcd50f",
-      "dwi.bval": "5b7b0b81f43794445d5b12fb227a5f4ed838c9df384d9a639d47d18fb067118b",
-      "dwi.bvec": "709d68fced5a626dc8496cd0d2950efe18d29187f6aa028bd05551c69e0f6376"
     }
   },
   "masks": {
@@ -23,6 +23,15 @@
       "backend": "cpu"
     },
     "examples": {
+      "dwi": {
+        "name": "dwi_desc-brain_mask.nii.gz",
+        "bytes": 3414,
+        "sha256": "9aa2d97d08c6650bb6a3fd7da16217f4c2c9dc7cf0b6c8e8d67154c2bc661982",
+        "decompressedSha256": "146ba0952e3d3d01d9010a37c6c3fd4e8ab4d56987c05209e467cb7b0875e637",
+        "nonFinite": 0,
+        "nonzero": 47987,
+        "mean": 0.2373526036720481
+      },
       "ds005134-slab": {
         "name": "sub-01_dir-AP_desc-brain_mask.nii.gz",
         "bytes": 1761,
@@ -40,15 +49,6 @@
         "nonFinite": 0,
         "nonzero": 1596893,
         "mean": 0.28630468301778544
-      },
-      "dwi": {
-        "name": "dwi_desc-brain_mask.nii.gz",
-        "bytes": 3414,
-        "sha256": "9aa2d97d08c6650bb6a3fd7da16217f4c2c9dc7cf0b6c8e8d67154c2bc661982",
-        "decompressedSha256": "146ba0952e3d3d01d9010a37c6c3fd4e8ab4d56987c05209e467cb7b0875e637",
-        "nonFinite": 0,
-        "nonzero": 47987,
-        "mean": 0.2373526036720481
       }
     }
   },
@@ -57,6 +57,83 @@
     "app": "n4 0.6.20261119",
     "browser": "Chromium 156.0.8078.4",
     "cases": {
+      "dwi": {
+        "provenance": {
+          "method": "ants-n4-2.6.2-wasm",
+          "procedure": "mrtrix-dwibiascorrect-ants",
+          "mask": "supplied",
+          "shrink": 4,
+          "bspline": [
+            100,
+            3
+          ],
+          "convergence": [
+            1000,
+            0
+          ],
+          "inputConversions": {
+            "image": {
+              "converter": null,
+              "candidates": [
+                {
+                  "filename": "dwi.nii.gz",
+                  "sha256": "9ecb22510ffab7fdcb534158b7652449e1d9f010b91fb3f3971622fbed339cb9",
+                  "dimensions": [
+                    72,
+                    72,
+                    39,
+                    21
+                  ],
+                  "metadata": {}
+                }
+              ],
+              "selected": [
+                "9ecb22510ffab7fdcb534158b7652449e1d9f010b91fb3f3971622fbed339cb9"
+              ]
+            }
+          }
+        },
+        "seconds": 10,
+        "outputs": {
+          "image": {
+            "name": "dwi_desc-n4.nii.gz",
+            "bytes": 8849578,
+            "sha256": "a184b964128613583ba0828bc6ae3277d418df73fe164986dd6ab7204d82a719",
+            "decompressedSha256": "2474b4c5366f986f97d9b569c3ab4b021f95bcce8bd944010bcf5001b7908f8f",
+            "nonFinite": 0,
+            "nonzero": 2354072,
+            "mean": 34.77098377690112
+          },
+          "bias": {
+            "name": "dwi_desc-n4_biasfield.nii.gz",
+            "bytes": 694838,
+            "sha256": "77bcf4e6192b3c05af694cfb1cb665ae35c9a2f06866af0717befcc1bed8b4be",
+            "decompressedSha256": "9cbcf5e47b12fcb2a1278b822f70fb2b1c1f61a74dd454709eef436ff8663333",
+            "nonFinite": 0,
+            "nonzero": 202176,
+            "mean": 1.3463729874249495
+          },
+          "mask": {
+            "name": "dwi_desc-brain_mask.nii.gz",
+            "bytes": 3414,
+            "sha256": "9aa2d97d08c6650bb6a3fd7da16217f4c2c9dc7cf0b6c8e8d67154c2bc661982",
+            "decompressedSha256": "146ba0952e3d3d01d9010a37c6c3fd4e8ab4d56987c05209e467cb7b0875e637",
+            "nonFinite": 0,
+            "nonzero": 47987,
+            "mean": 0.2373526036720481
+          },
+          "bval": {
+            "name": "dwi_desc-n4.bval",
+            "bytes": 102,
+            "sha256": "5b7b0b81f43794445d5b12fb227a5f4ed838c9df384d9a639d47d18fb067118b"
+          },
+          "bvec": {
+            "name": "dwi_desc-n4.bvec",
+            "bytes": 535,
+            "sha256": "709d68fced5a626dc8496cd0d2950efe18d29187f6aa028bd05551c69e0f6376"
+          }
+        }
+      },
       "ds005134-slab": {
         "provenance": {
           "method": "ants-n4-2.6.2-wasm",
@@ -217,83 +294,6 @@
             "nonFinite": 0,
             "nonzero": 1596893,
             "mean": 0.28630468301778544
-          }
-        }
-      },
-      "dwi": {
-        "provenance": {
-          "method": "ants-n4-2.6.2-wasm",
-          "procedure": "mrtrix-dwibiascorrect-ants",
-          "mask": "supplied",
-          "shrink": 4,
-          "bspline": [
-            100,
-            3
-          ],
-          "convergence": [
-            1000,
-            0
-          ],
-          "inputConversions": {
-            "image": {
-              "converter": null,
-              "candidates": [
-                {
-                  "filename": "dwi.nii.gz",
-                  "sha256": "9ecb22510ffab7fdcb534158b7652449e1d9f010b91fb3f3971622fbed339cb9",
-                  "dimensions": [
-                    72,
-                    72,
-                    39,
-                    21
-                  ],
-                  "metadata": {}
-                }
-              ],
-              "selected": [
-                "9ecb22510ffab7fdcb534158b7652449e1d9f010b91fb3f3971622fbed339cb9"
-              ]
-            }
-          }
-        },
-        "seconds": 10,
-        "outputs": {
-          "image": {
-            "name": "dwi_desc-n4.nii.gz",
-            "bytes": 8849578,
-            "sha256": "a184b964128613583ba0828bc6ae3277d418df73fe164986dd6ab7204d82a719",
-            "decompressedSha256": "2474b4c5366f986f97d9b569c3ab4b021f95bcce8bd944010bcf5001b7908f8f",
-            "nonFinite": 0,
-            "nonzero": 2354072,
-            "mean": 34.77098377690112
-          },
-          "bias": {
-            "name": "dwi_desc-n4_biasfield.nii.gz",
-            "bytes": 694838,
-            "sha256": "77bcf4e6192b3c05af694cfb1cb665ae35c9a2f06866af0717befcc1bed8b4be",
-            "decompressedSha256": "9cbcf5e47b12fcb2a1278b822f70fb2b1c1f61a74dd454709eef436ff8663333",
-            "nonFinite": 0,
-            "nonzero": 202176,
-            "mean": 1.3463729874249495
-          },
-          "mask": {
-            "name": "dwi_desc-brain_mask.nii.gz",
-            "bytes": 3414,
-            "sha256": "9aa2d97d08c6650bb6a3fd7da16217f4c2c9dc7cf0b6c8e8d67154c2bc661982",
-            "decompressedSha256": "146ba0952e3d3d01d9010a37c6c3fd4e8ab4d56987c05209e467cb7b0875e637",
-            "nonFinite": 0,
-            "nonzero": 47987,
-            "mean": 0.2373526036720481
-          },
-          "bval": {
-            "name": "dwi_desc-n4.bval",
-            "bytes": 102,
-            "sha256": "5b7b0b81f43794445d5b12fb227a5f4ed838c9df384d9a639d47d18fb067118b"
-          },
-          "bvec": {
-            "name": "dwi_desc-n4.bvec",
-            "bytes": 535,
-            "sha256": "709d68fced5a626dc8496cd0d2950efe18d29187f6aa028bd05551c69e0f6376"
           }
         }
       }

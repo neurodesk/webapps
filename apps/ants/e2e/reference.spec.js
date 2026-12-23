@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { artifactName } from "../../../packages/ants/src/outputs.js";
-import { ROLES, compare, pinnedExample, readReference, summarize, writeReference } from "../../../packages/ants/validation/reference.mjs";
+import { EXAMPLE_SHA256, ROLES, compare, pinnedExample, readReference, summarize, writeReference } from "../../../packages/ants/validation/reference.mjs";
 
 // Registers the pinned 1 mm example through the app itself (automation, worker, served assets)
 // and compares its four downloads with packages/ants/validation/t1-mni-reference.json, which the
@@ -38,6 +38,8 @@ test("web app SyN registration of the pinned example matches the browser referen
   const actual = summarize(files, await readFile(example.fixed.path));
   const reference = await readReference();
   if (mode === "write") {
+    reference.example = example.id;
+    reference.inputs = EXAMPLE_SHA256;
     reference.browser = {
       path: "apps/ants/e2e/reference.spec.js: the app's register automation, registration worker, built assets",
       app: `ants ${report.appVersion}`,

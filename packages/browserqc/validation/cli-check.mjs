@@ -30,11 +30,11 @@ check(JSON.stringify(reference.inputs) === JSON.stringify(EXAMPLE_SHA256), 'refe
 check(CASES.every((model) => reference.browser?.cases?.[model]?.artifacts), `reference holds the web app's downloads for ${CASES.join(', ')}`);
 
 const example = await pinnedExample();
-const sidecar = JSON.parse(await readFile(example.sidecar.path, 'utf8'));
+const sidecar = example.sidecar ? JSON.parse(await readFile(example.sidecar.path, 'utf8')) : undefined;
 const work = await mkdtemp(join(tmpdir(), 'browserqc-cli-check-'));
 try {
   // Every model on the example as the app receives it, then the plain .nii path without a sidecar.
-  const plainInput = join(work, 't1_crop.nii');
+  const plainInput = join(work, example.image.name.replace(/\.gz$/, ''));
   await writeFile(plainInput, gunzipSync(await readFile(example.image.path)));
   const runs = [
     ...CASES.map((model) => ({ id: model, model, input: example.image.path, sidecar })),
@@ -43,7 +43,7 @@ try {
   for (const { id, model, input, sidecar: given } of runs) {
     const recorded = reference.browser?.cases?.[model]?.artifacts;
     if (!recorded) continue;
-    const expected = given ? recorded : withoutSidecar(recorded);
+    const expected = given || !example.sidecar ? recorded : withoutSidecar(recorded);
     const output = join(work, id);
     const started = performance.now();
     const args = [...command.slice(1), input, output, '--model', model, ...(given ? ['--bids', example.sidecar.path] : [])];

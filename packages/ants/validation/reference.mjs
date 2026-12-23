@@ -13,7 +13,7 @@ export const REFERENCE = new URL('./t1-mni-reference.json', import.meta.url);
 // examples.json pins the dataset revision but not file checksums, so the checks pin the bytes.
 export const EXAMPLE_SHA256 = Object.freeze({
   't1_brain.nii.gz': '553e242f330381aa7a5bdac5db27e971d9ee8001e63375d3b01fb00ec0e31bff',
-  'MNI152_T1_1mm_brain.nii.gz': '32d5be33460f995a5d305507053c8862c823d9ca6bfb543381308df14590f212',
+  'tpl-MNI152NLin2009cAsym_res-01_desc-brain_T1w.nii.gz': '0d3f168c8f9990197d6dad59a7bab8e4f144fcc8a4e3e5513053ebd533edc309',
 });
 export const ROLES = Object.freeze(Object.keys(ARTIFACTS));
 // The voxel and byte hashes are the gates: the kernel is single-threaded WebAssembly with a fixed

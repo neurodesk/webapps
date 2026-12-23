@@ -19,11 +19,11 @@ export const PRESETS = Object.freeze(Object.keys(PRESET_STAGES));
 const ELASTIX_WASM = new URL('pipelines/elastix.wasm.zst', import.meta.resolve('@itk-wasm/elastix'));
 // The registered image is held to the web app's within these limits, a tenth
 // of the smallest shift the smallest legitimate change to a run caused on the
-// pinned example: elastix's sampler seed (RandomSeed 121213 instead of the
-// default 121212) moved the rigid preset's mean by 1.7e-6 and its std by
-// 7.5e-6 (relative), and the B-spline preset's fixed-image correlation by
-// 1.1e-3. Parameter files, HDF5 transforms and OME-Zarr transforms must be
-// identical.
+// original 1 mm brain-to-MNI152 pair: elastix's sampler seed (RandomSeed 121213
+// instead of the default 121212) moved the rigid preset's mean by 1.7e-6 and
+// its std by 7.5e-6 (relative), and the B-spline preset's fixed-image
+// correlation by 1.1e-3. Parameter files, HDF5 transforms and OME-Zarr
+// transforms must be identical.
 export const TOLERANCES = Object.freeze({
   // Mean and standard deviation of every voxel value, relative to the reference.
   intensity: 1e-7,
