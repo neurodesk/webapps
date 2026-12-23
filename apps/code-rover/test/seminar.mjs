@@ -34,6 +34,7 @@ try {
   await click(host, 'openDisplay');
   const screen = await opened;
   await expect(screen.locator('body')).toContainText(room, { timeout: 12000 });
+  await expect(host.locator('#autoQuestions')).toBeChecked();
   assert.equal(await screen.evaluate(() => sessionStorage.getItem('engg1001:rally:v1')), null);
   await host.evaluate(() => window.lectureSocket.close());
   await expect(screen.locator('body')).toContainText('Waiting for the lecturer');
@@ -145,6 +146,8 @@ try {
   for (const p of students) assert.ok(frames.get(p).every(f => !('pending' in f || 'responses' in f || 'rows' in f)));
   await expect(screen.locator('body')).not.toContainText('Private pair marker');
   await click(host, 'closeDisplay');
+  await expect(host.locator('#autoQuestions')).not.toBeChecked();
+  await expect(host.locator('#questionTray')).toBeHidden();
   await expect(screen.locator('body')).toContainText('Waiting for the lecturer');
   assert.deepEqual(errors, []);
   console.log('Projector, moderation, check-ins, intervention, matched responses, exit ticket, private pair resync and handover passed.');

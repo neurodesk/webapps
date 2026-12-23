@@ -171,11 +171,14 @@ export function classFeedback(send) {
   function clear() {
     finish('');
     suspend();
+    auto.checked = false;
     seen = 0;
     panel.remove();
   }
   function suspend() {
-    privateScreen(false);
+    // Hide private content immediately. A network interruption leaves the
+    // same presentation in place, so keep the lecturer's popup preference.
+    toggle(false);
     state = null;
     live.textContent = replies.textContent = '';
     review.disabled = true;

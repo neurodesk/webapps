@@ -586,7 +586,11 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
   const present = (part, week = Number($('liveWeek').value)) =>
     send({ type: 'slide', part, week, step: state.segment?.id || 0 });
   function buildHost() {
-    if (!layer) feedback.mount();
+    if (!layer) {
+      feedback.mount();
+      // A cached projector can signal readiness before room creation finishes.
+      if (displayReady) feedback.privateScreen(true);
+    }
     const close = action('closeDisplay', 'Stop projection', revoke);
     close.hidden = !channel;
     const buttons = group(...slides.map(([part, name]) => action('slide-' + part, name, () => present(part))));

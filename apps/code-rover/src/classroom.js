@@ -271,6 +271,9 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
   const paths=liveSupport(player,openPractice);
   const lecture = seminar(send, joinField, () => tools.slideActions(), notebook, warmed,
     () => select(activity(1, false), true));
+  $('readSlides').addEventListener('change', () => {
+    if (state?.me) focus(state);
+  });
   const staff=staffTools(send);
   const share=studentShare(send);
   const client = roomClient({ firstCommit(id,stage){

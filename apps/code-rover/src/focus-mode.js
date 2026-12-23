@@ -1,5 +1,6 @@
 import { $ } from './study-tools.js';
 import { aim } from './mission-control.js';
+import { needsStudent } from './lecture-tasks.js';
 
 // Change only visibility. The activity keeps its original editor, listeners
 // and unsent draft. Pause, help, connection status, the clock and exit stay put.
@@ -33,7 +34,8 @@ export function focusMode() {
       : v || planet
       ? 'Continue the class mission'
       : slide
-      ? $('listen') ? 'Follow the lecturer' : 'Complete the current task'
+      ? needsStudent(state.segment) ? 'Complete the current task'
+        : $('readSlides').checked ? 'Read along with the lecturer' : 'Follow the lecturer'
       : {
           lobby: 'Wait for the first question',
           vote: 'Make a prediction',

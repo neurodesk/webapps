@@ -1207,6 +1207,7 @@ body:has(> .nd-presentation-layer) > :not(.nd-presentation-layer) { display: non
 @media (max-width: 780px) {
   /* The report scrolls with the page here. Intermediate scrolling boxes
      would make the feedback strip disappear with the top of the lesson. */
+  :root[data-neurodesk-app] body:has(.nd-imaging-viewer .nd-class-feedback),
   body:has(.nd-imaging-viewer .nd-class-feedback) { overflow: visible; }
   .nd-imaging-viewer:has(.nd-class-feedback) { overflow: clip; }
 }
