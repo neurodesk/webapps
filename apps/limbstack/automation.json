@@ -353,7 +353,7 @@
           { "role": "slab3", "required": false, "allowEnhancedMr": true, "minContrasts": 1 },
           { "role": "ute-e1", "required": false, "allowEnhancedMr": true, "minContrasts": 1 },
           { "role": "ute-e2", "required": false, "allowEnhancedMr": true, "minContrasts": 1 },
-          { "role": "segmentation", "required": false, "allowEnhancedMr": true, "minContrasts": 1 }
+          { "role": "segmentation", "kind": "volume", "required": false, "allowEnhancedMr": true, "minContrasts": 1 }
         ],
         "outputs": [
           {

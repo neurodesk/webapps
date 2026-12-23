@@ -1,5 +1,11 @@
 # @neurodesk/limbstack
 
+## 0.2.20261223
+
+### Patch Changes
+
+- Synchronize package version with `limbstack` scanner descriptor fix.
+
 ## 0.2.20261222
 
 ## 0.2.20261220
