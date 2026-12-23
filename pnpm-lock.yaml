@@ -5794,10 +5794,12 @@ importers:
 
   packages/aurora:
     dependencies:
+      '@neurodesk/node-drivers':
+        specifier: workspace:*
+        version: link:../node-drivers
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../components
-    devDependencies:
       onnxruntime-node:
         specifier: 1.29.0
         version: 1.29.0
@@ -6259,8 +6261,8 @@ importers:
         specifier: 1.1.0
         version: 1.1.0
       '@xmldom/xmldom':
-        specifier: 0.8.13
-        version: 0.8.13
+        specifier: 0.9.12
+        version: 0.9.12
       '@zarrita/storage':
         specifier: 0.2.0
         version: 0.2.0
@@ -6344,10 +6346,12 @@ importers:
 
   packages/gliomoda:
     dependencies:
+      '@neurodesk/node-drivers':
+        specifier: workspace:*
+        version: link:../node-drivers
       '@neurodesk/synthsr':
         specifier: workspace:*
         version: link:../synthsr
-    devDependencies:
       onnxruntime-node:
         specifier: 1.29.0
         version: 1.29.0
@@ -6472,6 +6476,9 @@ importers:
 
   packages/limbstack:
     dependencies:
+      '@neurodesk/node-drivers':
+        specifier: workspace:*
+        version: link:../node-drivers
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../components
@@ -6666,7 +6673,20 @@ importers:
         specifier: 0.8.3
         version: 0.8.3
 
-  packages/openads: {}
+  packages/openads:
+    dependencies:
+      '@neurodesk/node-drivers':
+        specifier: workspace:*
+        version: link:../node-drivers
+      '@neurodesk/registration':
+        specifier: workspace:*
+        version: link:../registration
+      '@neurodesk/synthstrip':
+        specifier: workspace:*
+        version: link:../synthstrip
+      onnxruntime-node:
+        specifier: 1.29.0
+        version: 1.29.0
 
   packages/pc-flow: {}
 
@@ -11048,11 +11068,6 @@ packages:
   '@xhmikosr/decompress@11.1.4':
     resolution: {integrity: sha512-ZbYL7SAfY37/TMpopqBR3mQiuQ76kI/RNpN4q82YHSw/UxktZNy8P4wgiKPSrTImMAWRaUG8UK1pgEa56YdLaw==}
     engines: {node: '>=20'}
-
-  '@xmldom/xmldom@0.8.13':
-    resolution: {integrity: sha512-KRYzxepc14G/CEpEGc3Yn+JKaAeT63smlDr+vjB8jRfgTBBI9wRj/nkQEO+ucV8p8I9bfKLWp37uHgFrbntPvw==}
-    engines: {node: '>=10.0.0'}
-    deprecated: this version has critical issues, please update to the latest version
 
   '@xmldom/xmldom@0.9.12':
     resolution: {integrity: sha512-5AXjrcMClTryPe9LgZrygpB1lj7s0S9E0+W+AHaVKAVyHanafK86iPSvG5xHVSp/jC+VH1UXu0TAEmY279xH7A==}
@@ -20182,8 +20197,6 @@ snapshots:
       - bare-abort-controller
       - react-native-b4a
       - supports-color
-
-  '@xmldom/xmldom@0.8.13': {}
 
   '@xmldom/xmldom@0.9.12': {}
 
