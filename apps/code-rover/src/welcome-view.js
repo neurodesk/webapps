@@ -42,7 +42,7 @@ function journey([speed, a, b, c, distance]) {
 
 // This renderer is shared by the public screen, student, and preview. Speaker
 // prompts never enter the slide, even while a poll is open.
-export function welcomeSlide(segment, submit, choice, { practice, reflect } = {}) {
+export function welcomeSlide(segment, submit, choice, { practice, reflect, taskOnly } = {}) {
   const index = welcomeIndex(segment);
   const item = welcome[index];
   if (!item) return box(note('Return to Teach and reload Lecture 0.'));
@@ -64,7 +64,18 @@ export function welcomeSlide(segment, submit, choice, { practice, reflect } = {}
     line.append(node('b', label + ' · '), node('span', explanation));
     card.append(line);
   }
-  if (item.task) card.append(node('div', reflect && item.solo || item.task, 'rover-goal'));
+  if (practice && taskOnly !== undefined && (item.practice || index === welcome.length - 1)) {
+    // Changing the reading preference must leave the running cell and its
+    // private edits, output and controls in place.
+    const context = [...card.children];
+    const prompt = node('div', '', 'rover-goal');
+    card.append(prompt);
+    card.readAlong = show => {
+      for (const part of context) part.toggleAttribute('hidden', !show);
+      prompt.textContent = item.practice || show ? item.task : 'Open the first mission and repair the distance calculation.';
+    };
+    card.readAlong(!taskOnly);
+  } else if (item.task) card.append(node('div', reflect && item.solo || item.task, 'rover-goal'));
   if (item.estimate) {
     if (practice) card.append(practice.distance());
     else card.append(note('Write down your estimate or enter it on your device. Keep it for the next step.'));

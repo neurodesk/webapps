@@ -108,9 +108,15 @@ test('Live feedback · one student changes a vote, asks for help and gets a mode
     await expect(board.locator('progress')).toHaveCount(0);
     await a.click('#confused');
     await expect(a.locator('#confused')).toContainText('Request sent');
-    await expect(host.locator('#leaveSlides')).toContainText('Please explain again', wait);
+    await expect(host.locator('#requestTotal')).toHaveText('1 / 1', wait);
+    await expect(host.locator('#requestMeter')).toHaveJSProperty('value', 1);
     await expect(screen.locator('body')).not.toContainText('request to explain');
     await host.tap('#leaveSlides');
+    await expect(host.locator('#requestTotal')).toBeInViewport();
+    await host.evaluate(() => window.scrollBy(0, 600));
+    await expect(host.locator('#hostLiveBar')).not.toBeInViewport();
+    await expect(host.locator('#requestTotal')).toBeInViewport();
+    await expect(host.locator('#reviewQueue')).toBeInViewport();
     await expect(host.locator('#roomFeedback')).toContainText('1 request to explain again');
     await expect(host.locator('#roomFeedback')).toContainText('1 response');
     await host.click('#deskLabel');
@@ -122,11 +128,11 @@ test('Live feedback · one student changes a vote, asks for help and gets a mode
     await host.tap('#joinLive');
     await expect(board).toHaveAttribute('data-welcome', '1', wait);
     await next.click();
-    for (const view of [board, a.locator('#currentSlide')]) {
-      await expect(view).toContainText('Poll closed · 1 vote', wait);
-      await expect(view.locator('progress').nth(1)).toHaveAttribute('value', '1');
-      await expect(view.locator('progress').first()).toHaveAttribute('value', '0');
-    }
+    await expect(board).toContainText('Poll closed · 1 vote', wait);
+    await expect(board.locator('progress').nth(1)).toHaveAttribute('value', '1');
+    await expect(board.locator('progress').first()).toHaveAttribute('value', '0');
+    await expect(a.locator('#listen')).toContainText('Your vote · B', wait);
+    await expect(a.locator('#currentSlide progress')).toHaveCount(0);
     await expect(board).not.toContainText('Your vote');
     await expect(a.locator('#currentSlide')).toContainText('Your vote');
     await expect(a.locator('#pollAnswer1')).toHaveCount(0);
@@ -137,12 +143,12 @@ test('Live feedback · one student changes a vote, asks for help and gets a mode
     await a.fill('#wallText', question);
     await a.click('#askQuestion');
     await expect(a.locator('#questionStatus')).toContainText('Sent for review', wait);
-    await expect(host.locator('#leaveSlides')).toContainText('Question waiting', wait);
+    await expect(host.locator('#reviewQueue')).toContainText('1 question', wait);
+    await expect(host.locator('#questionTray')).toBeHidden();
     await expect(screen.locator('body')).not.toContainText(question);
     await expect(b.locator('#questionWall')).toBeEmpty();
-    await host.tap('#leaveSlides');
-    await host.click('#reviewQueue');
-    await expect(host.locator('#privateLesson')).toContainText(question, wait);
+    await host.tap('#reviewQueue');
+    await expect(host.locator('#questionTray')).toContainText(question, wait);
     await host.click('#approve-1');
     await expect(a.locator('#questionStatus')).toContainText('Published', wait);
     await expect(b.locator('#questionWall')).toContainText(question, wait);
@@ -154,7 +160,7 @@ test('Live feedback · one student changes a vote, asks for help and gets a mode
     await expect(a.locator('#myQuestions')).toContainText('Question 1 · Published');
     await a.reload();
     await expect(a.locator('#questionStatus')).toContainText('Closed by staff', wait);
-    await host.tap('#joinLive');
+    await host.tap('#closeQuestions');
     await expect(screen.locator('body')).toContainText(question, wait);
     await expect(screen.locator('body')).not.toContainText('Another private question');
     await next.click();
@@ -187,7 +193,9 @@ test('Live feedback · Week 1 closes a numeric check, shows one response and ret
     const a = await join();
     for (let frame = 1; frame <= 4; frame++) {
       await next.click();
-      await expect(a.locator('#currentSlide [data-lesson]')).toHaveAttribute('data-lesson', '1/0/' + frame, wait);
+      await expect(screen.locator('[data-lesson]')).toHaveAttribute('data-lesson', '1/0/' + frame, wait);
+      await expect(a.locator('#listen')).toBeVisible();
+      await expect(a.locator('#currentSlide [data-lesson]')).toHaveCount(0);
     }
     await next.click();
     await a.fill('#responseCard0', '16');
@@ -200,7 +208,8 @@ test('Live feedback · Week 1 closes a numeric check, shows one response and ret
     await expect(screen.locator('body')).not.toContainText('1 / 1 correct');
     await next.click();
     await expect(screen.locator('body')).toContainText('1 / 1 correct', wait);
-    await expect(a.locator('#currentSlide')).toContainText('Output · 25');
+    await expect(a.locator('#listen')).toContainText('Your response was counted', wait);
+    await expect(a.locator('#currentSlide')).not.toContainText('Output · 25');
     await expect(a.locator('#answerSlide')).toHaveCount(0);
     await host.click('#leaveSlides');
     await host.reload();
@@ -210,9 +219,163 @@ test('Live feedback · Week 1 closes a numeric check, shows one response and ret
     await expect(screen.locator('body')).toContainText('1 / 1 correct', wait);
     await next.click();
     await expect(screen.locator('[data-demo]')).toBeVisible(wait);
+    await expect(a.locator('#forkDemo')).toBeVisible(wait);
+    await expect(a.locator('#campaignStage [data-demo]')).toBeHidden();
+    await a.click('#classSettings > summary');
+    await a.check('#readSlides');
+    await expect(a.locator('#campaignStage [data-demo]')).toBeVisible();
+    await a.uncheck('#readSlides');
+    await expect(a.locator('#campaignStage [data-demo]')).toBeHidden();
+    await a.click('#classSettings > summary');
     await expect(a.locator('#roundPanel')).toBeHidden();
     await a.click('[data-view="mission"]');
     await a.click('#joinLive');
     await expect(a.locator('#campaignStage')).toBeVisible();
   });
+});
+
+test('Live feedback · three students, private popups, room mute and recovery without leaving the lesson', async ({ browser, baseURL }) => {
+  await rehearse(browser, baseURL, 0, async ({ host, screen, next, join }) => {
+    const [a, b, c] = await Promise.all([join(), join({}), join()]);
+    const tray = host.locator('#questionTray');
+    const total = host.locator('#requestTotal');
+    const meter = host.locator('#requestMeter');
+    const audience = screen.locator('body');
+    for (const p of [a, b, c]) {
+      await expect(p.locator('#listen')).toContainText('Follow the lecturer', wait);
+      await expect(p.locator('#currentSlide [data-welcome], #questionTray, #reviewQueue, #requestMeter')).toHaveCount(0);
+    }
+    await expect(total).toHaveText('0 / 3', wait);
+    await b.click('#classSettings > summary');
+    await b.click('#focusClass');
+    await expect(b.locator('#focusAim')).toContainText('Follow the lecturer');
+    await b.check('#readSlides');
+    await expect(b.locator('#focusAim')).toContainText('Read along with the lecturer');
+    await b.uncheck('#readSlides');
+    await expect(b.locator('#focusAim')).toContainText('Follow the lecturer');
+    await b.click('#focusClass');
+    await b.click('#classSettings > summary');
+    await Promise.all([a.click('#confused'), c.click('#confused')]);
+    await expect(total).toHaveText('2 / 3', wait);
+    await expect(total).toBeInViewport();
+    await expect(meter).toHaveJSProperty('max', 3);
+    await expect(meter).toHaveJSProperty('value', 2);
+    await expect(host.locator('.nd-request-count')).toHaveClass(/is-active/);
+    await c.click('#confused');
+    await expect(total).toHaveText('1 / 3', wait);
+    await expect(screen.locator('#requestTotal, #questionTray, #autoQuestions')).toHaveCount(0);
+    await host.tap('#reviewQueue');
+    await expect(host.locator('#autoQuestions')).not.toBeChecked();
+    await host.check('#autoQuestions');
+    await host.click('#closeQuestions');
+    await next.click();
+    await expect(total).toHaveText('0 / 3', wait);
+    await expect(a.locator('#pollAnswer0')).toBeVisible(wait);
+    async function ask(p, question) {
+      if (!await p.locator('#wallBox').evaluate(el => el.open)) await p.click('#wallBox > summary');
+      await p.fill('#wallText', question);
+      await p.click('#askQuestion');
+      await expect(p.locator('#wallText')).toHaveValue('', wait);
+      await expect(p.locator('#questionStatus')).toContainText('Sent for review', wait);
+    }
+    await ask(a, 'Private first question');
+    await expect(tray).toBeInViewport(wait);
+    await expect(tray).toContainText('Private first question');
+    await ask(a, 'Another from the same student');
+    await ask(b, 'A different question');
+    await expect(host.locator('#reviewQueue')).toContainText('3 questions', wait);
+    await expect(host.locator('#wallBox')).toBeHidden();
+    await expect(audience).not.toContainText('Private first question');
+    await expect(b.locator('body')).not.toContainText('Private first question');
+    await expect(next).toBeVisible();
+    await host.click('#mute-1');
+    await expect(a.locator('#questionStatus')).toContainText('muted in this room', wait);
+    await expect(host.locator('#unmute-1')).toBeEnabled(wait);
+    await expect(tray).not.toContainText('Private first question');
+    await expect(tray).not.toContainText('Another from the same student');
+    await expect(tray).toContainText('A different question');
+    await expect(b.locator('#askQuestion')).toBeEnabled();
+    await expect(host.locator('#reviewQueue')).toContainText('1 question');
+    await a.reload();
+    await expect(a.locator('#askQuestion')).toBeDisabled(wait);
+    await a.click('#pollAnswer0');
+    await expect(a.locator('#pollStatus')).toContainText('Vote recorded · A', wait);
+    await a.click('#confused');
+    await expect(total).toHaveText('1 / 3', wait);
+    await host.reload();
+    await expect(next).toBeEnabled(wait);
+    await expect(tray).toBeHidden();
+    await host.click('#reviewQueue');
+    await host.click('#unmute-1');
+    await expect(a.locator('#askQuestion')).toBeEnabled(wait);
+    await ask(a, 'New after unmute');
+    await expect(tray).toContainText('New after unmute', wait);
+    await host.click('#approve-3');
+    await expect(audience).toContainText('A different question', wait);
+    await expect(c.locator('#questionWall')).toContainText('A different question', wait);
+    await expect(audience).not.toContainText('New after unmute');
+    await expect(audience).not.toContainText('Mute sender');
+    await host.click('#remove-4');
+    await expect(a.locator('#questionStatus')).toContainText('Closed by staff', wait);
+    await host.click('#closeQuestions');
+    await next.click();
+    await expect(audience).toContainText('Poll closed · 1 vote', wait);
+    await expect(a.locator('#listen')).toContainText('Your vote · A', wait);
+  });
+});
+
+test('Live feedback · a separate projector ready before the room opens keeps questions private through a pause', async ({
+  page: host, browser,
+}) => {
+  test.skip(process.env.CODE_ROVER_STAGED !== '1', 'Requires the course Worker');
+  test.setTimeout(80000);
+  const student = await browser.newPage({ serviceWorkers: 'block' });
+  await host.addInitScript(() => {
+    window.BroadcastChannel = class extends BroadcastChannel {
+      constructor(name) {
+        super(name);
+        this.addEventListener('message', e => {
+          if (e.data === 'ready') window.displayConnected = true;
+        });
+      }
+    };
+  });
+  await host.route('**/api/class', async route => {
+    await host.waitForFunction(() => window.displayConnected);
+    await route.continue();
+  });
+  await host.goto('./?teach=rehearse&week=1');
+  await host.uncheck('#presentHere');
+  const [screen] = await Promise.all([host.context().waitForEvent('page'), host.click('#rehearseLecture')]);
+  try {
+    await expect(screen.locator('[data-lesson]')).toBeVisible(wait);
+    await expect(host.locator('#autoQuestions')).toBeChecked();
+    const room = (await host.textContent('#classCode')).split(' ')[1];
+    await student.goto(new URL('?room=' + room, host.url()).href);
+    await student.check('#lowData');
+    await student.click('#joinRoom');
+    await student.click('#wallBox > summary');
+    await student.fill('#wallText', 'Keep this off the projector');
+    await student.click('#askQuestion');
+    await expect(host.locator('#questionTray')).toBeInViewport(wait);
+    await expect(screen.locator('body')).not.toContainText('Keep this off the projector');
+    await host.click('#closeQuestions');
+    await host.click('#pauseLive');
+    await expect(host.locator('#pauseLive')).toHaveText('Resume class', wait);
+    await host.click('#reviewQueue');
+    for (const button of ['approve-1', 'remove-1', 'mute-1'])
+      await expect(host.locator('#' + button)).toBeDisabled();
+    await host.click('#closeQuestions');
+    await host.click('#pauseLive');
+    await expect(host.locator('#pauseLive')).toHaveText('Pause class', wait);
+    await host.click('#reviewQueue');
+    await expect(host.locator('#mute-1')).toBeEnabled(wait);
+    await host.click('#remove-1');
+    await expect(student.locator('#questionStatus')).toContainText('Closed by staff', wait);
+    await expect(screen.locator('body')).not.toContainText('Keep this off the projector');
+  } finally {
+    await host.evaluate(() => document.getElementById('endClass')?.click()).catch(() => {});
+    await student.close();
+    await screen.close();
+  }
 });

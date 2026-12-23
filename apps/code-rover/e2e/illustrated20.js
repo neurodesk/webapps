@@ -1,3 +1,4 @@
+import { readSlides } from './course-navigation.js';
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { boardPage, exampleCode, lessons } from '../src/illustrated-lessons.js';
@@ -162,6 +163,8 @@ test('Illustrated 20 · frame changes survive a pause and sync to the projector 
     await student.goto(new URL('?room=' + room, page.url()).href);
     await student.check('#lowData');
     await student.click('#joinRoom');
+    await expect(student.locator('#listen')).toBeVisible();
+    await readSlides(student);
     await expect(student.locator('#currentSlide')).toBeVisible();
     expect(await student.locator('#currentSlide').evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     for (const viewer of viewers) {

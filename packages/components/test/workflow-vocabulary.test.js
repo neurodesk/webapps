@@ -11,6 +11,12 @@ import { createResultList } from '../src/elements/result-list.js';
 import { LabelLegend } from '../src/ui/LabelLegend.js';
 import { readFile } from 'node:fs/promises';
 
+test('a presentation keeps the lecturer controls touch sized and bounds long question lists', async () => {
+  const css = await readFile(new URL('../src/styles/imaging-workspace.css', import.meta.url), 'utf8');
+  assert.match(css, /\.nd-class-feedback button\s*\{[^}]*min-height: 44px;/);
+  assert.match(css, /\.nd-question-tray:not\(\[hidden\]\)\s*\{[^}]*max-height:[^}]*overflow: auto;/);
+});
+
 test('reading workspaces can hide their controls and keep text tabs touch sized', async () => {
   const css = await readFile(new URL('../src/styles/imaging-workspace.css', import.meta.url), 'utf8');
   assert.match(css, /\.nd-imaging-controls\[hidden\] ~ \.nd-imaging-viewer\s*\{[^}]*grid-column: 1 \/ -1;/);

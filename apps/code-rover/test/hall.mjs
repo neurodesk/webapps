@@ -108,7 +108,8 @@ try {
           status() {},
           exit(m) { if (!m.includes('ended')) window.traffic.errors.push(m); },
           update(s) {
-            if (s.rows || s.pending || s.host || s.term || s.support || s.readiness || (s.phase === 'vote' && (s.counts || s.reason))) {
+            if (s.rows || s.pending || s.mutedQuestions || s.explainCount != null || s.questionCount != null ||
+                s.host || s.term || s.support || s.readiness || (s.phase === 'vote' && (s.counts || s.reason))) {
               window.traffic.errors.push('unexpected disclosure');
             }
             if (s.phase === 'lobby' && !seat.ready) {

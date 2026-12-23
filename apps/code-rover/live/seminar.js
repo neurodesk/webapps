@@ -114,7 +114,7 @@ export function teaching(room, seat, msg, roster) {
   }
   const wall = room.wall || [];
   if (msg.type === 'ask' && seat) {
-    if (typeof msg.question !== 'string' || !msg.question.trim() || msg.question.length > 160 ||
+    if (seat.mutedQuestion || typeof msg.question !== 'string' || !msg.question.trim() || msg.question.length > 160 ||
         wall.length >= 32 || (seat.asked || 0) >= 3) return false;
     const question = msg.question.replace(/\s+/g, ' ').trim();
     if (wall.some(q => q.text === question)) return false;
@@ -142,6 +142,30 @@ export function teaching(room, seat, msg, roster) {
     return 'seat';
   }
   return false;
+}
+
+// Only the host can request this, using a current question rather than a
+// student identifier. Keep the reference on the seat, never on a public item.
+export function muteQuestions(room, roster, msg) {
+  const { qid, muted } = msg;
+  if (room.hold || msg.round !== room.weeks.length || msg.phase !== room.phase ||
+      !Number.isSafeInteger(qid) || qid < 1 || typeof muted !== 'boolean') return;
+  if (muted && !room.wall?.some(q => q.id === qid)) return;
+  for (const seat of roster.values()) {
+    if (muted) {
+      if (seat.mutedQuestion || !seat.questionIds?.includes(qid)) continue;
+      seat.mutedQuestion = qid;
+      room.wall = room.wall.filter(q => !seat.questionIds.includes(q.id));
+    } else {
+      if (seat.mutedQuestion !== qid) continue;
+      delete seat.mutedQuestion;
+    }
+    return seat;
+  }
+}
+
+export function pendingQuestions(room) {
+  return (room.wall || []).filter(q => !q.approved).map(({ id, text }) => ({ id, text }));
 }
 
 // Voting and coding retain the room's step counter for later slides, but the
@@ -209,7 +233,7 @@ export function ownLesson(room, seat) {
     answered: !!s && seat.reply?.step === s.id,
     ...(s && seat.reply?.step === s.id && seat.reply.revision ? { answerRevision: seat.reply.revision } : {}),
     ...(choice === undefined ? {} : { pollChoice: choice }),
-    ...(seat.questionIds ? { myQuestions: seat.questionIds.map(id => {
+    ...(seat.questionIds ? { questionsMuted: !!seat.mutedQuestion, myQuestions: seat.questionIds.map(id => {
       const q = room.wall?.find(item => item.id === id);
       return { id, status: !q ? 'removed' : q.approved ? 'published' : 'pending' };
     }) } : {}),
@@ -217,5 +241,5 @@ export function ownLesson(room, seat) {
   };
 }
 export function privateLesson(room, seats, responses = responseStats(room, seats)) {
-  return { ...(room.patterns?.length?{patterns:room.patterns}:{}), responses, pending: room.wall?.filter(q => !q.approved) || [] };
+  return { ...(room.patterns?.length?{patterns:room.patterns}:{}), responses, pending: pendingQuestions(room) };
 }

@@ -412,6 +412,19 @@ export function liveCampaign(send, book, notebook, refreshPlan, player, openPrac
       output = status('campaignFeedback'),
       badge = status('campaignReceipt');
     stage.replaceChildren(display, workspace, badge);
+    let showDemo, dispose = () => {};
+    if (!host && is(e, 'demo')) {
+      const done = note('Demo complete. Your next activity will appear here.');
+      if (e.closed) workspace.append(done);
+      const slides = $('readSlides');
+      showDemo = () => {
+        display.hidden = !slides.checked && !state.campaign?.spot?.startsWith('Predict');
+        done.hidden = !display.hidden;
+      };
+      showDemo();
+      slides.addEventListener('change', showDemo);
+      dispose = () => slides.removeEventListener('change', showDemo);
+    }
     let lastAtlas = e.atlas, positions=e.sites?.join(), city, link;
     if(e.kind==='commons'){
       city = settlementView(terrain(lastAtlas),false,e);
@@ -441,8 +454,7 @@ export function liveCampaign(send, book, notebook, refreshPlan, player, openPrac
       return sent;
     };
     let onUpdate = () => {},
-      disable = () => {},
-      dispose = () => {};
+      disable = () => {};
     if (host && !e.closed) {
       const controls = isWorld(e.kind) ? worldControls(e,workspace) : e.kind==='roverConvoy'&&!e.stage?selectCircuit(workspace):null;
       stormPanel = controls?.review;
@@ -571,9 +583,9 @@ export function liveCampaign(send, book, notebook, refreshPlan, player, openPrac
         onUpdate=predictions.update;
         workspace.append(predictions.target,
           note(
-            'Read the lecturer’s code before running a copy. Only run code you trust. New revisions leave your edits intact.',
+            'Try the demo yourself. Read the code before you run it. Your edits stay private.',
           ),
-          action('forkDemo', 'Fork published code', () => {
+          action('forkDemo', 'Copy code to try it', () => {
             if (
               !editor.hidden &&
               editor.value !== state.campaign.code &&
@@ -583,7 +595,7 @@ export function liveCampaign(send, book, notebook, refreshPlan, player, openPrac
             editor.value = state.campaign.code;
             editor.hidden = preview.hidden = false;
             editor.dispatchEvent(new Event('input'));
-            line.textContent = 'Private fork · revision ' + state.campaign.version;
+            line.textContent = 'Private copy · revision ' + state.campaign.version;
           }),
           editor,
           line,
@@ -855,6 +867,7 @@ export function liveCampaign(send, book, notebook, refreshPlan, player, openPrac
       const label = info(latest);
       if (infoLine.textContent !== label) infoLine.textContent = label;
       const block = display.querySelector('[data-demo]');
+      showDemo?.();
       const spotlight=display.querySelector('[data-spot]');
       if(spotlight&&spotlight.textContent!==(latest.spot||'')){spotlight.textContent=latest.spot||'';spotlight.hidden=!latest.spot}
       if (block && block.textContent !== latest.code) {

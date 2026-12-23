@@ -17,6 +17,8 @@ import { isWelcome, welcome, welcomeIndex } from './welcome.js';
 import { welcomePractice } from './welcome-practice.js';
 import { welcomeSlide } from './welcome-view.js';
 import { ballot } from './ballot.js';
+import { classFeedback } from './class-feedback.js';
+import { needsStudent, studentNotice } from './lecture-tasks.js';
 import { boardContent, boardControls } from './lesson-board.js';
 import { moveSlide, presenterBar, presenterLink, presentHere } from './presenter.js';
 import { slideKeys, slideSwipes } from './slide-navigation.js';
@@ -189,18 +191,23 @@ export function projectorPage(fragment) {
   document.title = 'ENGG1001 · Classroom display';
   let city,cityInfo,expiry, previous, step, frame, game, headerText, publicNotes, voyage, replay, wide=false;
   let joinImage, joinRoom;
+  // In a same-tab presentation fullscreen must retain the host's controls
+  // alongside the audience iframe. A separate projector only fills its window.
+  const fullTarget = window.frameElement?.closest('.nd-presentation-layer') || document.documentElement;
+  const fullDoc = fullTarget.ownerDocument;
   const fullScreen = action('fullScreen', 'Full screen', async () => {
     try {
-      if (document.fullscreenElement) await document.exitFullscreen();
-      else await document.documentElement.requestFullscreen();
+      if (fullDoc.fullscreenElement) await fullDoc.exitFullscreen();
+      else await fullTarget.requestFullscreen();
     } catch {
       fullScreen.textContent = 'Full screen unavailable';
     }
   });
-  fullScreen.hidden = !document.fullscreenEnabled;
-  document.addEventListener('fullscreenchange', () => {
-    fullScreen.textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
-  });
+  fullScreen.hidden = !fullDoc.fullscreenEnabled;
+  const resize = () => {
+    fullScreen.textContent = fullDoc.fullscreenElement ? 'Exit full screen' : 'Full screen';
+  };
+  fullTarget.addEventListener('fullscreenchange', resize);
   function blank() {
     presenter?.update(null);
     voyage=null;
@@ -393,6 +400,12 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
   const controls = () => !suspended && state?.host ? actions() : null;
   const move = direction => moveSlide(controls(), direction);
   const surface = $('currentSlide');
+  const feedback = classFeedback(send);
+  $('readSlides').onchange = () => {
+    if (!state?.me || suspended) return;
+    update(state, room);
+    surface.firstElementChild?.readAlong?.($('readSlides').checked);
+  };
   slideSwipes(surface, () => controls()?.view, move);
   document.addEventListener('keydown', event => {
     if (!state?.host || layer || $('live').hidden || $('arena').inert) return;
@@ -450,6 +463,7 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
     channel.postMessage({view:[e.id,e.stage,true,e.version].join('/'),networkFrame:v.slice()});
   }
   function questionError() {
+    feedback.failure();
     $('arena').querySelectorAll('.nd-ballot').forEach(list => list.rejectVote?.());
     const check = $('answerSlide');
     if (check?.disabled) {
@@ -458,11 +472,13 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
     }
     if (!pendingQuestion) return;
     pendingQuestion = null;
+    if (state?.me?.questionsMuted) return;
     $('askQuestion').disabled = false;
     $('questionStatus').textContent = 'Submission unconfirmed. Check your connection or try a different question.';
   }
   function suspend() {
     suspended = true;
+    feedback.suspend();
     practice.stop();
     clicker?.refresh();
     device.clear();
@@ -478,6 +494,8 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
     projectFrame($('campaignStage').querySelector('[data-world-replay]')?.currentFrame?.());
   }
   function revoke(cover = false) {
+    if (layer?.querySelector('.nd-class-feedback')) feedback.mount();
+    else feedback.privateScreen(false);
     clearInterval(timer);
     clearTimeout(readyTimer);projectorNote.textContent='';
     channel?.postMessage(null);
@@ -513,6 +531,7 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
         revoke(!!state?.host);
         projectorNote.textContent = 'Display closed. Check again to reopen it.';
       } else if (data === 'ready') {
+        if (!layer && !displayReady) feedback.privateScreen(true);
         displayReady = true;
         clearTimeout(readyTimer);
         projectorNote.textContent = 'Projector connected';
@@ -532,7 +551,8 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
           $('hostLiveBar').scrollIntoView({ block: 'start' });
         }
       });
-      showFeedback();
+      feedback.mount(layer);
+      if (state?.host) feedback.update(state);
     } else window.open(url, '_blank', 'noopener,noreferrer');
     timer = setInterval(() => {
       publish();
@@ -566,6 +586,11 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
   const present = (part, week = Number($('liveWeek').value)) =>
     send({ type: 'slide', part, week, step: state.segment?.id || 0 });
   function buildHost() {
+    if (!layer) {
+      feedback.mount();
+      // A cached projector can signal readiness before room creation finishes.
+      if (displayReady) feedback.privateScreen(true);
+    }
     const close = action('closeDisplay', 'Stop projection', revoke);
     close.hidden = !channel;
     const buttons = group(...slides.map(([part, name]) => action('slide-' + part, name, () => present(part))));
@@ -580,31 +605,6 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
     $('teaching').replaceChildren(projectorNote,device.panel,
       buttons, note('Slides use Round mission below. During scored rounds the projector follows the vote and coding task.'));
   }
-  function showFeedback() {
-    if (!state?.host) return;
-    const { explainCount = 0, questionCount = 0 } = state;
-    const replies = state.prediction ? state.predictCount : state.replyCount;
-    const text = [
-      replies == null ? '' : replies + (replies === 1 ? ' response' : ' responses'),
-      explainCount + (explainCount === 1 ? ' request' : ' requests') + ' to explain again',
-    ].filter(Boolean).join(' · ');
-    if ($('roomFeedback').textContent !== text) $('roomFeedback').textContent = text;
-    $('reviewQueue').textContent = 'Review questions · ' + questionCount + ' pending';
-    const leave = layer?.querySelector('#leaveSlides');
-    // The host may be mirroring this tab. No question, signal count or
-    // individual answer travels to the audience document.
-    if (leave) leave.textContent = [
-      explainCount ? 'Please explain again' : '', questionCount ? 'Question waiting' : '', 'Back to private desk',
-    ].filter(Boolean).join(' · ');
-  }
-  $('reviewQueue').onclick = () => {
-    if (!state?.host) return;
-    $('desk').open = true;
-    const panel = $('privateLesson');
-    panel.tabIndex = -1;
-    panel.focus({ preventScroll: true });
-    panel.scrollIntoView({ block: 'center' });
-  };
   function buildStudent() {
     const input = node('textarea', '', 'rover-notes');
     input.id = 'wallText';
@@ -618,7 +618,7 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
     history.setAttribute('role', 'status');
     $('askField').replaceChildren(note('Up to three questions. Staff can publish them without your name. Leave out personal details.'),
       input, action('askQuestion', 'Send to lecturer', () => {
-        if (pendingQuestion) return;
+        if (pendingQuestion || state?.me?.questionsMuted) return;
         if (!input.value.trim()) {
           notice.textContent = 'Type your question first.';
           input.focus();
@@ -639,13 +639,15 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
     suspended = false;
     room = id;
     if (!state) {
+      $('wallBox').hidden = !!s.host;
       if (s.host) {
         restoreSlides(s);
         buildHost();
       }
       else buildStudent();
     }
-    if (s.me && JSON.stringify(s.me.myQuestions) !== JSON.stringify(state?.me?.myQuestions)) {
+    if (s.me && (s.me.questionsMuted !== state?.me?.questionsMuted ||
+        JSON.stringify(s.me.myQuestions) !== JSON.stringify(state?.me?.myQuestions))) {
       const messages = s.me.myQuestions || [];
       if (pendingQuestion && s.me.asked > (state?.me?.asked || 0)) {
         if ($('wallText').value === pendingQuestion) $('wallText').value = '';
@@ -658,32 +660,38 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
       };
       const receipts = messages.map(({ status }, i) => 'Question ' + (i + 1) + ' · ' + labels[status]);
       $('myQuestions').replaceChildren(...receipts.slice(0, -1).map(note));
-      $('questionStatus').textContent = receipts.at(-1) || '';
-      $('askQuestion').disabled = !!pendingQuestion || messages.length >= 3;
-      if (messages.length >= 3) $('askQuestion').textContent = 'All three questions sent';
+      const muted = !!s.me.questionsMuted;
+      if (muted) pendingQuestion = null;
+      $('questionStatus').textContent = muted ? 'Your questions are muted in this room. You can still vote and request help.'
+        : receipts.at(-1) || '';
+      $('askQuestion').disabled = muted || !!pendingQuestion || messages.length >= 3;
+      $('askQuestion').textContent = muted ? 'Questions muted' : messages.length >= 3 ? 'All three questions sent' : 'Send to lecturer';
     }
     if (isWelcome(state?.segment) && !isWelcome(s.segment)) practice.clear();
     state = s;
     const active = s.segment?.part && s.segment.part !== 'off';
     if (s.host) {
       $('slideControls').hidden = !['lobby', 'results'].includes(s.phase);
-      showFeedback();
+      feedback.update(s);
       publish();
       if (resuming) syncReplay();
     }
     const intro = isWelcome(s.segment);
-    const key = [active ? s.segment.id : 'off', s.segment?.frame, !!s.segment?.results,
-      intro && !!s.hold, JSON.stringify(s.field)].join('-');
+    const listen = s.me && active && !$('readSlides').checked && !needsStudent(s.segment);
+    const key = [active ? s.segment.id : 'off', listen ? 'listen' : s.segment?.frame, !!s.segment?.results,
+      !!listen, intro && !!s.hold, JSON.stringify(s.field)].join('-');
     if (key !== slideKey) {
       practice.stop();
       slideKey = key;
       const area = $('currentSlide');
       const diagram = active && hasBoard(s.segment);
       const focus = area.contains(document.activeElement) && document.activeElement.id;
-      area.setAttribute('aria-live', (diagram || isWelcome(s.segment)) && !s.host ? 'polite' : 'off');
-      if (intro && !s.hold) {
+      area.setAttribute('aria-live', active && !s.host ? 'polite' : 'off');
+      if (listen) {
+        area.replaceChildren(studentNotice(s.segment, s.me, practice));
+      } else if (intro && !s.hold) {
         area.replaceChildren(welcomeSlide(s.segment, s.host ? null : send, s.me?.pollChoice,
-          { practice: s.host ? null : practice }));
+          { practice: s.host ? null : practice, taskOnly: !s.host && !$('readSlides').checked }));
         if (!s.host && welcomeIndex(s.segment) === welcome.length - 1)
           area.append(group(action('roomWeekOne', 'Start Week 1 →', startWeekOne)));
       } else {
@@ -736,6 +744,13 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
     if (s.me && s.segment?.part === 'opinion')
       surface.querySelector('.nd-ballot')?.confirmVote(s.me.pollChoice);
     if (s.me) $('currentSlide').firstElementChild?.confirmResponse?.(s.me);
+    if (!s.host) return studentWall(s);
+    const nextDesk = JSON.stringify([s.responses, s.segment?.id, $('desk').open, s.rows?.length, s.misses]);
+    if (deskKey === nextDesk && $('privateLesson').childElementCount) return;
+    deskKey = nextDesk;
+    renderDesk(s);
+  }
+  function studentWall(s) {
     const wall = [...(s.wall || [])].sort((a, b) => b.votes - a.votes);
     $('wallBox').querySelector('summary').textContent = 'Class questions' +
       (wall.length ? ' · ' + wall.length + ' published' : '');
@@ -744,20 +759,14 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
       wallKey = nextWall;
       $('questionWall').replaceChildren(...wall.map(q => {
         const item = box(node('span', q.text));
-        if (s.host) item.append(note(q.votes + ' upvotes'));
-        else {
-          const btn = action('star-' + q.id, '▲ Upvote · ' + q.votes, () => send({ type: 'upvote', qid: q.id }));
-          btn.disabled = s.me.stars?.includes(q.id);
-          item.append(btn);
-        }
+        const btn = action('star-' + q.id, '▲ Upvote · ' + q.votes, () => send({ type: 'upvote', qid: q.id }));
+        btn.disabled = s.me.stars?.includes(q.id);
+        item.append(btn);
         return item;
       }));
     }
-    if (!s.host) return;
-    const pending = s.pending || [];
-    const nextDesk = JSON.stringify([s.responses, pending, s.wall, s.segment?.id, $('desk').open, s.rows?.length, s.misses]);
-    if (deskKey === nextDesk && $('privateLesson').childElementCount) return;
-    deskKey = nextDesk;
+  }
+  function renderDesk(s) {
     const desk = $('privateLesson');
     desk.replaceChildren();
     if (!s.rows || !$('desk').open) return;
@@ -776,21 +785,6 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
         present('explain', s.week);
       }));
     }
-    const queue = node('div', '', 'rover-stack');
-    queue.append(node('strong', 'Class questions · ' + pending.length + ' pending · ' + wall.length + ' / 8 published'));
-    if (wall.length >= 8) queue.append(note('Remove a published question before publishing another.'));
-    desk.prepend(queue);
-    for (const q of [...pending, ...wall]) {
-      const controls = group();
-      const moderate = accept => send({ type: 'moderate', qid: q.id, accept });
-      if (!q.approved) {
-        const publish = action('approve-' + q.id, 'Publish', () => moderate(true));
-        publish.disabled = wall.length >= 8;
-        controls.append(publish);
-      }
-      controls.append(action('remove-' + q.id, q.approved ? 'Remove' : 'Dismiss', () => moderate(false)));
-      queue.append(box(node('span', q.text), controls));
-    }
   }
   function clear() {
     practice.clear();
@@ -799,7 +793,8 @@ export function seminar(send, joinField, actions, notebook, warmed, startWeekOne
     paired = false;
     returnHere = false;
     $('presentationActions').replaceChildren();
-    $('roomFeedback').textContent = '';
+    feedback.clear();
+    $('readSlides').checked = false;
     state = room = slideKey = wallKey = deskKey = pendingQuestion = null;
     for (const id of ['askField', 'questionWall', 'currentSlide', 'privateLesson', 'teaching']) $(id).replaceChildren();
     $('wallBox').open = false;

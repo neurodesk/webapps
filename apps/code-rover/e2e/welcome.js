@@ -1,3 +1,4 @@
+import { readSlides } from './course-navigation.js';
 import { test, expect } from '@playwright/test';
 import { semesterKey } from '../src/save-keys.js';
 import { welcome } from '../src/welcome.js';
@@ -126,7 +127,7 @@ test('Lecture 0 · the private desk closes a poll once and a paused welcome neve
     const room = (await page.textContent('#classCode')).split(' ')[1];
     await student.goto(new URL('?room=' + room, page.url()).href);
     await student.click('#joinRoom');
-    await expect(student.locator('#currentSlide')).toContainText(welcome[0].title);
+    await expect(student.locator('#listen')).toContainText('Follow the lecturer');
     await page.click('#advancePlan');
     await expect(page.locator('#revealPoll')).toBeVisible();
     await page.evaluate(() => {
@@ -172,6 +173,7 @@ test('Lecture 0 · a mobile lecturer and three learners close optional surveys, 
       await p.goto(new URL('?room=' + room, host.url()).href);
       await p.uncheck('#lowData');
       await p.click('#joinRoom');
+      await readSlides(p);
       await expect(p.locator('#currentSlide')).toContainText(welcome[0].title);
       await expect(p.locator('#pythonReady')).toContainText('without loading Python');
     }));
@@ -189,6 +191,15 @@ test('Lecture 0 · a mobile lecturer and three learners close optional surveys, 
         await learner.locator('#roomIntroCode').fill('private_rover = 60\nprint(private_rover * 6)');
         await learner.locator('#roomIntroRun').click();
         await expect(learner.locator('#roomIntroOutput')).toHaveText('360', { timeout: 125000 });
+        const reader = students[0];
+        await reader.click('#classSettings > summary');
+        await reader.uncheck('#readSlides');
+        await expect(learner.locator('.rover-title')).toBeHidden();
+        await expect(learner.locator('#roomIntroCode')).toHaveValue('private_rover = 60\nprint(private_rover * 6)');
+        await expect(learner.locator('#roomIntroOutput')).toHaveText('360');
+        await reader.check('#readSlides');
+        await expect(learner.locator('.rover-title')).toBeVisible();
+        await reader.click('#classSettings > summary');
         await expect(students[0].locator('#pythonReady')).toContainText('Python ready');
         await expect(students[1].locator('#roomIntroCode')).toHaveValue(welcome[4].code);
         await expect(students[1].locator('#roomIntroOutput')).toBeEmpty();
@@ -212,6 +223,7 @@ test('Lecture 0 · a mobile lecturer and three learners close optional surveys, 
           await host.reload();
           await expect(next).toHaveText('Close poll →', { timeout: 16000 });
           await students[0].reload();
+          await readSlides(students[0]);
           await expect(learner).toContainText('Vote recorded');
           await expect(learner.locator('#pollAnswer0')).toHaveAttribute('aria-pressed', 'true');
         }

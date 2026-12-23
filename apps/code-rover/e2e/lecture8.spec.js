@@ -1,4 +1,4 @@
-import { lecturerTools, moreAction } from './course-navigation.js';
+import { lecturerTools, moreAction, readSlides } from './course-navigation.js';
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { progressKey } from '../src/save-keys.js';
@@ -112,6 +112,7 @@ test('Week 9 Friday plots render in local demos, forks and lecture notes only', 
     const code = (await p.locator('#classCode').innerText()).split(' ')[1];
     await student.goto(new URL('?room=' + code, p.url()).href);
     await student.click('#joinRoom');
+    await readSlides(student);
     await expect(student.locator('#currentSlide')).toContainText('Friday lecture');
     await p.click('#advancePlan');
     await expect(display.locator('body')).toContainText('plt.plot');
@@ -163,6 +164,7 @@ test('Friday launch, projected demo and downloadable learner notebook', async ({
     const code = (await p.locator('#classCode').innerText()).split(' ')[1];
     await student.goto(new URL('?room=' + code, p.url()).href);
     await student.click('#joinRoom');
+    await readSlides(student);
     await expect(student.locator('#currentSlide')).toContainText('Friday lecture');
     await p.click('#advancePlan');
     await expect(display.locator('body')).toContainText('volts');

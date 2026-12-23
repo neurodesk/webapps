@@ -91,7 +91,8 @@ test('present an earlier saved lecture, collect a private ballot and send a Pyth
     const code = (await p.locator('#classCode').innerText()).split(' ')[1];
     await student.goto(new URL('?room=' + code, p.url()).href);
     await student.click('#joinRoom');
-    await expect(student.locator('#currentSlide')).toContainText('A pump goes offline');
+    await expect(student.locator('#listen')).toContainText('Follow the lecturer');
+    await expect(student.locator('#currentSlide')).not.toContainText('A pump goes offline');
     await expect(display.locator('body')).not.toContainText('793142');
     await p.click('#advancePlan');
     await student.click('#pollAnswer0');

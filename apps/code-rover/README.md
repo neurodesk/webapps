@@ -32,11 +32,15 @@ Lecturers can bookmark [Teach](https://engg1001.sciget.org/?teach=present&week=1
 
 ### Taking part in a live class
 
-Open **Join class** or scan the QR code. The active task appears first. Use **Please explain again** for another explanation or **Class questions → Send to lecturer** for a question that staff can publish. If you open your own practice, choose **Return to class** to rejoin the activity. Optional tools sit below the task.
+Open **Join class** or scan the QR code. During explanations, look up at the lecturer. Your device shows the next poll, prediction or exercise when it’s time to participate. After a vote closes, check your own receipt. To read along, open **Class settings and extra activities → Show lecture slides on my device**. If you open your own practice, choose **Return to class** to rejoin the activity.
 
 Choose one answer and look for the tick and **Vote recorded**. You can change your choice until the vote closes. For a weekly prediction, enter the output and press **Send prediction**. Edit and press **Update prediction** to replace it. Only your most recent accepted answer counts. The room keeps correctness and a temporary flag for a matching error pattern during the check. It does not save the number typed.
 
-Lecturers can see requests for clarification and pending questions even with the dashboard collapsed. In a single-tab presentation, **Back to private desk** indicates when attention is needed. Stop mirroring before opening the desk. Choose **Review questions** to publish or dismiss, then **Return to class** to present again. Project only the separate display when keeping the desk open.
+Tap **Please explain again** to ask for another explanation. Tap again to withdraw. The lecturer’s bar shows the number asking out of the number online and fills proportionally. It counts each connected student once during the current step. Moving through frames of one example keeps the count. Changing activities clears it.
+
+Use **Class questions → Send to lecturer** to ask a question. On the lecturer’s private screen, new questions pop up automatically when the separate projector is connected. While presenting in the same tab, a highlighted **Questions** button shows how many are waiting. Stop sharing that tab before opening it. You can opt into automatic popups there too. The separate projector receives only published questions.
+
+Choose **Publish** to share a question or **Dismiss** to close it privately. **Mute sender** removes that sender’s pending and published questions and blocks further questions from their current room seat, including after a reconnect. Votes and requests for another explanation still work. **Unmute** lets the sender use any questions remaining in their three-question allowance. Removed questions stay removed. The room keeps no permanent block list.
 
 **Close check and show results** reveals the expected output and number correct. Advance again for the next activity. Any class size can see a live result. In a one-student test this necessarily reveals the answer or correctness. Saved group reports, matched comparisons and the Python error breakdown still have their own minimum group sizes.
 
@@ -88,7 +92,7 @@ Expand **Teaching materials · standard lecture → Private teaching guide** to 
 
 Students can revisit both examples in [Interactive slides · Week 8](https://engg1001.sciget.org/?today=slides&week=8) under **Illustrated examples · predict, trace and run**. They choose when to run the code. For offline practice, save the practice site on the device while online. Joining and controlling a room needs a connection.
 
-**Supervised, ungraded pilot. Venue rehearsal pending.** In [Rehearse](https://engg1001.sciget.org/?teach=rehearse&week=8), select the standard lecture and **Start rehearsal**. Check the selected sensor column, changed line and second example from the back row and on a phone that joins midway. Also complete the Week 8 venue exercise below with 20–30 volunteers before full lectures. End active rooms and export backups before switching releases. Reopen online for classroom edition `course-23`. Existing progress and semester formats are unchanged.
+**Supervised, ungraded pilot. Venue rehearsal pending.** In [Rehearse](https://engg1001.sciget.org/?teach=rehearse&week=8), select the standard lecture and **Start rehearsal**. Check the selected sensor column, changed line and second example from the back row and on a phone that joins midway. Also complete the Week 8 venue exercise below with 20–30 volunteers before full lectures. End active rooms and export backups before switching releases. Reopen online for classroom edition `course-24`. Existing progress and semester formats are unchanged.
 
 ## Lecture controls and earlier plans
 
@@ -856,7 +860,7 @@ For a first session, ask students to open the [Week 1 walkthrough](https://engg1
 2. Select **Round mission**. Show **Objective**, then **Trace together**. Ask what changes on each line. Open **First check** and give the class a minute to predict the output. No Python download is needed to answer.
 3. Watch the private response count. Choose **Close check and show results** to show the output and number correct, including for one response. A lone response reveals whether that student was correct. Below 70% correct, a button offers to work through the example. Choose **Second check** to see how the same students respond to a different example. Matched counts require three repeat respondents. This is a change in responses and cannot establish a learning effect.
 4. Use **Open class vote** for the scored coding round. The vote automatically closes the slide. Between rounds choose **Exit ticket** for three fresh predictions. Save the current breakdown with **Download progress CSV** before moving on. Individual code and free text stay out of this file.
-5. Students can submit three short questions through **Class questions**. Choose **Send to lecturer** and check the receipt. The lecturer can use **Review questions** to publish, dismiss or remove them. Senders see their own status changes. Everyone can upvote each published item once per seat. The wall hides author names. Timing and wording can still identify someone in a small class. Never include personal details. At most 32 questions may be queued or open, including eight published at once.
+5. Students can submit three short questions through **Class questions**. Choose **Send to lecturer** and check the receipt. The lecturer can use **Questions** to publish, dismiss or remove them, or mute a sender for this room. Senders see their own status changes. Everyone can upvote each published item once per seat. The wall hides author names. Timing and wording can still identify someone in a small class. Never include personal details. At most 32 questions may be queued or open, including eight published at once.
 
 ### Practise together
 

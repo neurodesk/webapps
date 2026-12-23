@@ -24,6 +24,7 @@ import qrcode from 'qrcode-generator';
 import { roomClient, validCode } from './room-client.js';
 import { isWelcome } from './welcome.js';
 import { lessonWeek, seminar } from './seminar.js';
+import { needsStudent } from './lecture-tasks.js';
 import { sharedCell } from './shared-cell.js';
 
 const $ = id => document.getElementById(id);
@@ -270,6 +271,9 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
   const paths=liveSupport(player,openPractice);
   const lecture = seminar(send, joinField, () => tools.slideActions(), notebook, warmed,
     () => select(activity(1, false), true));
+  $('readSlides').addEventListener('change', () => {
+    if (state?.me) focus(state);
+  });
   const staff=staffTools(send);
   const share=studentShare(send);
   const client = roomClient({ firstCommit(id,stage){
@@ -631,7 +635,8 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
       if (state && !s.host && (s.phase === 'vote' || s.phase === 'results') && !$('live').hidden) $('live').scrollTop = 0;
     }
     const incoming=[s.round,s.phase,s.segment?.id,s.campaign?.stage,s.voyage?.stage].join('/');
-    const follow=!s.host&&!s.hold&&stepKey&&stepKey!==incoming&&$('followRoom').checked;
+    const listen = s.me && s.segment && s.segment.part !== 'off' && !needsStudent(s.segment) && !$('readSlides').checked;
+    const follow=!s.host&&!s.hold&&!listen&&stepKey&&stepKey!==incoming&&$('followRoom').checked;
     if(!s.hold)stepKey=incoming;
     show('followControls',!s.host);
     show('classSettings', !s.host);
@@ -661,7 +666,15 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
     const who = s.host ? 'Lecturer' : s.me.name + (s.me.crew ? ' · Crew ' + s.me.crew : '');
     const lesson = lessonWeek(s);
     const welcome = isWelcome(s.segment);
-    show('classTitle', s.host || !(lesson || welcome));
+    const teaching = !s.host && (lesson || welcome || (s.segment && s.segment.part !== 'off'));
+    show('classTitle', !teaching);
+    for (const id of ['pythonReady', 'warmPython', 'roomPace']) {
+      const container = teaching ? $('studentTools') : $('roomTools').parentElement;
+      if ($(id).parentElement !== container) {
+        if (teaching) container.append($(id));
+        else $('roomTools').before($(id));
+      }
+    }
     const identity = welcome ? 'Lecture 0' : lesson ? 'Lecture' : s.round ? 'Round ' + s.round : 'Lobby';
     $('classIdentity').textContent = (s.practiceRoom ? 'Rehearsal · ' : '') + who + ' · ' + identity;
     $('classTitle').textContent = welcome ? 'Welcome to ENGG1001' : lesson ? 'Week ' + lesson + ' · ' + missions[lesson - 1].topic
