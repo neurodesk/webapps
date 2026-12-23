@@ -99,11 +99,29 @@ const CLINICAL_HEADING_PHRASES = new Set([
   'pain score', 'past history', 'physical exam', 'respiratory rate', 'social history', 'vital signs',
 ]);
 
+// Clinical measurement/label nouns that are valid surnames in isolation ("Priya Pain", "Priya Scale", "Priya Blood"),
+// but indicate a clinical heading/metric when immediately followed by ":" or a numeric value ("Scale: 4", "Pain 4/10").
+const COLON_CLINICAL_LABEL_WORDS = new Set([
+  ...CLINICAL_HEADING_WORDS,
+  'blood', 'count', 'dose', 'grade', 'heart', 'index', 'intake', 'level', 'output', 'pain',
+  'rating', 'ratio', 'scale', 'stage', 'titer', 'vital',
+]);
+
 // Function/role words that must not be treated as a single-token surname immediately after an honorific
 // (e.g. "Mr. The", "Seen by Dr.\nPatient tolerated...") while preserving surnames like "May", "Flint", "Day", "Head", "See", "Blood", "Pain".
 const HONORIFIC_NON_NAME_WORDS = new Set([
   'and', 'are', 'for', 'from', 'had', 'has', 'have', 'not', 'patient', 'pt', 'that', 'the',
   'this', 'was', 'were', 'with',
+]);
+
+// Clinical modifiers that must not trigger single-token first-name fallback before a heading/metric
+// (e.g. "Patient: High Blood Pressure: 120/80", "Patient: Baseline Pain Score: 4", "Patient: Mild Pain Score: 4").
+const CLINICAL_QUALIFIER_WORDS = new Set([
+  ...HONORIFIC_NON_NAME_WORDS,
+  'acute', 'average', 'baseline', 'chronic', 'current', 'daily', 'diastolic', 'elevated', 'final',
+  'general', 'high', 'initial', 'low', 'maximum', 'mean', 'mild', 'minimum', 'moderate', 'negative',
+  'new', 'no', 'none', 'normal', 'overall', 'peak', 'positive', 'prior', 'recent', 'resting',
+  'routine', 'severe', 'stable', 'systolic', 'total', 'usual', 'vital',
 ]);
 
 const CLINICAL_VERB_OR_HEADING_STOP_WORDS = new Set([
@@ -256,26 +274,29 @@ const PHI_TEXT_RULES = [
         if (isClinicalAcronym(tok)) return false;
         return true;
       };
-      const startsClinicalHeadingPhrase = (tok, afterPos) => {
-        const nextWord = out.slice(afterPos, afterPos + 32).match(/^[ \t]+([A-Za-z][A-Za-z'-]{1,20})/)?.[1]?.toLowerCase() ?? '';
-        return Boolean(nextWord && CLINICAL_HEADING_PHRASES.has(`${tok.toLowerCase()} ${nextWord}`));
+      const startsClinicalHeadingOrMetric = (tok, afterPos) => {
+        const after = out.slice(afterPos, afterPos + 32);
+        const low = tok.toLowerCase();
+        if (COLON_CLINICAL_LABEL_WORDS.has(low) && /^[ \t]*(?::|\d)/.test(after)) return true;
+        const nextWord = after.match(/^[ \t]+([A-Za-z][A-Za-z'-]{1,20})/)?.[1]?.toLowerCase() ?? '';
+        return Boolean(nextWord && CLINICAL_HEADING_PHRASES.has(`${low} ${nextWord}`));
       };
       // Surname position (2nd token after honorific or label): accepts surname-compatible words like
       // "Head", "Day", "May", "Flint", "Blood", "Pain", "Scale" and ALL-CAPS surnames like "SHARMA",
-      // rejecting clinical verbs, unambiguous headings, acronyms, or tokens starting a clinical heading phrase.
+      // rejecting clinical verbs, unambiguous headings, acronyms, or tokens starting a clinical heading/metric.
       const isValidSurnameAfterContext = (tok, nextChar, afterPos = -1) => {
         if (isClinicalAcronym(tok)) return false;
         const low = tok.toLowerCase();
         if (CLINICAL_VERB_OR_HEADING_STOP_WORDS.has(low)) return false;
-        if (nextChar === ':' && CLINICAL_HEADING_WORDS.has(low)) return false;
-        if (afterPos >= 0 && startsClinicalHeadingPhrase(tok, afterPos)) return false;
+        if (nextChar === ':' && COLON_CLINICAL_LABEL_WORDS.has(low)) return false;
+        if (afterPos >= 0 && startsClinicalHeadingOrMetric(tok, afterPos)) return false;
         return true;
       };
       const isValidTrailingTok = (tok, firstAllCaps, nextChar, afterPos = -1) => {
         if (nextChar === ':') return false;
         if (!isValidNameTok(tok)) return false;
         if (CLINICAL_TRAILING_STOP_WORDS.has(tok.toLowerCase())) return false;
-        if (afterPos >= 0 && startsClinicalHeadingPhrase(tok, afterPos)) return false;
+        if (afterPos >= 0 && startsClinicalHeadingOrMetric(tok, afterPos)) return false;
         const tokAllCaps = tok === tok.toUpperCase() && tok.length >= 2;
         if (!firstAllCaps && tokAllCaps) return false;
         return true;
@@ -378,23 +399,30 @@ const PHI_TEXT_RULES = [
               const afterBasePos = prefixEnd + baseFull.length;
               const nextAfterBase = out[afterBasePos] ?? '';
               const pairLow = `${tok1.toLowerCase()} ${tok2.toLowerCase()}`;
-              const isHeadingColon = nextAfterBase === ':' && (CLINICAL_HEADING_WORDS.has(tok1.toLowerCase()) || CLINICAL_HEADING_WORDS.has(tok2.toLowerCase()));
               if (
                 isValidSurnameAfterContext(tok1, '')
-                && isValidSurnameAfterContext(tok2, nextAfterBase, afterBasePos)
                 && !CLINICAL_HEADING_PHRASES.has(pairLow)
-                && !isHeadingColon
               ) {
-                matchLen = baseFull.length;
-                const firstAllCaps = tok1 === tok1.toUpperCase() && tok1.length >= 2;
-                const restTail = out.slice(prefixEnd + matchLen, prefixEnd + matchLen + 40);
-                const em = trailingNameTokRe.exec(restTail);
-                if (em) {
-                  const afterExtraPos = prefixEnd + matchLen + em[0].length;
-                  const nextAfterExtra = out[afterExtraPos] ?? '';
-                  if (isValidTrailingTok(em[3], firstAllCaps, nextAfterExtra, afterExtraPos)) {
-                    matchLen += em[0].length;
+                if (isValidSurnameAfterContext(tok2, nextAfterBase, afterBasePos)) {
+                  matchLen = baseFull.length;
+                  const firstAllCaps = tok1 === tok1.toUpperCase() && tok1.length >= 2;
+                  const restTail = out.slice(prefixEnd + matchLen, prefixEnd + matchLen + 40);
+                  const em = trailingNameTokRe.exec(restTail);
+                  if (em) {
+                    const afterExtraPos = prefixEnd + matchLen + em[0].length;
+                    const nextAfterExtra = out[afterExtraPos] ?? '';
+                    if (isValidTrailingTok(em[3], firstAllCaps, nextAfterExtra, afterExtraPos)) {
+                      matchLen += em[0].length;
+                    }
                   }
+                } else if (
+                  !CLINICAL_QUALIFIER_WORDS.has(tok1.toLowerCase())
+                  && startsClinicalHeadingOrMetric(tok2, afterBasePos)
+                ) {
+                  // A labelled first name (+ optional middle initial) immediately followed by a clinical
+                  // heading/metric (e.g. "Patient: Priya A. Pain Score: 4", "Patient: Priya Assessment: stable",
+                  // "Patient: Priya Blood Pressure: 120/80"): redact the name prefix alone while preserving the heading.
+                  matchLen = baseFull.slice(0, baseFull.length - tok2.length).trimEnd().length;
                 }
               }
             }
@@ -444,7 +472,23 @@ const PHI_TEXT_RULES = [
           && caseCompatible
           && !isClinicalEponym;
         if (shouldRedact) {
-          let endPos = offset + full.length;
+          const afterFullPos = offset + full.length;
+          const nextAfterFull = out[afterFullPos] ?? '';
+          if (
+            (nextAfterFull === ':' && COLON_CLINICAL_LABEL_WORDS.has(lastLow))
+            || startsClinicalHeadingOrMetric(last, afterFullPos)
+          ) {
+            // Common given name (+ optional middle initial) immediately followed by a clinical heading/metric
+            // (e.g. "John A. Pain Score: 4", "John Pain Score: 4", "John Scale: 4", "John Pain 4/10"):
+            // redact the given name prefix while preserving the clinical heading/metric verbatim.
+            const prefixEndPos = offset + full.slice(0, full.length - last.length).trimEnd().length;
+            chunks.push(out.slice(cursor, offset), '[REDACTED_NAME]');
+            cursor = prefixEndPos;
+            givenSurnameRe.lastIndex = prefixEndPos;
+            count += 1;
+            continue;
+          }
+          let endPos = afterFullPos;
           // Consume up to 2 additional capitalized middle/compound surname tokens on the same line
           // (e.g. "Mary Ann McDonald", "Patient Mary Ann O\u2019Neill-Jones", "John Smith Jones")
           // without swallowing clinical verbs/headings ("John Smith Denies", "John Smith Chest X-ray").
