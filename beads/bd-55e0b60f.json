@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "id": "bd-55e0b60f",
+  "revision": 1,
+  "stateRevision": 1,
+  "title": "Bump dicompare once it reads shared functional groups, then check RepetitionTime in dicomview",
+  "summary": "Siemens XA enhanced files show no RepetitionTime or FlipAngle in DICOM View and dicompare. The fix is https://github.com/astewartau/dicompare/pull/41. After a dicompare release contains it, bump the pinned wheel (packages/dicompare/python.manifest.json and the offline sources) and make the dicomview desktop check expect the T1w RepetitionTime of 2300.",
+  "kind": "maintenance",
+  "status": "open",
+  "priority": 2,
+  "scope": {
+    "type": "app",
+    "targets": [
+      "dicomview"
+    ]
+  },
+  "dedupeKey": "dicompare:enhanced-shared-groups",
+  "deps": {
+    "blockedBy": [],
+    "parent": null,
+    "discoveredFrom": null
+  },
+  "links": {
+    "evidence": [
+      "scripts/desktop/workflows.mjs"
+    ]
+  },
+  "lease": null,
+  "releasedLeases": [],
+  "leaseFloorAt": null,
+  "journal": [],
+  "createdAt": "2026-12-23T23:57:52.216Z",
+  "updatedAt": "2026-12-23T23:57:52.216Z",
+  "stateUpdatedAt": "2026-12-23T23:57:52.216Z",
+  "lastSeenAt": "2026-12-23T23:57:52.216Z",
+  "closedAt": null,
+  "reopenedAt": null,
+  "closeReason": null
+}
