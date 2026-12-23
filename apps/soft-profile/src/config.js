@@ -215,17 +215,6 @@ const PROPORTIONAL_TEMPLATE = Object.freeze({
   B: { x: 398 / 640, y: 440 / 640 },
 });
 
-export const DEFAULTS = Object.freeze({
-  pixelsPerMm: 0,
-  knownMm: 50,
-  showContour: true,
-  showELine: true,
-  showSLine: true,
-  showHLine: true,
-  showZLine: true,
-  omitSkeletal: false,
-});
-
 export class SettingsError extends Error {
   constructor(field, message) {
     super(message);
