@@ -210,6 +210,7 @@ class VesselBoostApp {
     const response = await fetch(new URL('examples.json', document.baseURI));
     if (!response.ok) throw new Error('Could not load the example catalog.');
     const examples = await response.json();
+    this._lastInputWasExample = false;
     this.exampleSelector = createExampleSelector({
       scope: document.querySelector('.app-container'),
       examples,
@@ -224,6 +225,13 @@ class VesselBoostApp {
             this._activeLoadSignal = null;
           }
           assertCurrent();
+          const modelSelect = document.getElementById('modelSelect');
+          const declaredModel = example.automation?.parameters?.model;
+          if (modelSelect && declaredModel && Array.from(modelSelect.options).some(o => o.value === declaredModel)) {
+            modelSelect.value = declaredModel;
+            modelSelect.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+          this._lastInputWasExample = true;
         };
         return typeof this.runFileImport === 'function' ? this.runFileImport(load) : load();
       },
@@ -238,7 +246,19 @@ class VesselBoostApp {
     if (fileInput) {
       fileInput.addEventListener('change', (e) => {
         if (!e.target.files?.length) return;
-        this.runFileImport(() => this.fileIOController.handleFiles(e.target.files)).catch(() => {});
+        const restoreDefaultModel = this._lastInputWasExample;
+        this.runFileImport(async () => {
+          await this.fileIOController.handleFiles(e.target.files);
+          if (restoreDefaultModel) {
+            const modelSelect = document.getElementById('modelSelect');
+            const defaultModel = Config.MODELS[0]?.id || 'manual';
+            if (modelSelect && modelSelect.value !== defaultModel) {
+              modelSelect.value = defaultModel;
+              modelSelect.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+          }
+          this._lastInputWasExample = false;
+        }).catch(() => {});
       });
     }
 

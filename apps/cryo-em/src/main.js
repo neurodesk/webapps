@@ -1153,9 +1153,15 @@ const exampleControl = createExampleSelector({
       signal?.throwIfAborted();
       assertCurrent();
       if (!current()) return;
+      if (parsedMap) {
+        await showMrc(parsedMap, mapFile.name, current);
+        signal?.throwIfAborted();
+        assertCurrent();
+        if (!current()) return;
+      }
       if (parsedFsc) showFsc(parsedFsc, fscFile.name);
       if (parsedClasses) showStack(parsedClasses, classesFile.name);
-      if (parsedMap) await showMrc(parsedMap, mapFile.name, current);
+      if (parsedMap) setView('image');
       signal?.throwIfAborted();
       assertCurrent();
       setMessage('', { inline: false });

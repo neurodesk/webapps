@@ -170,9 +170,11 @@ def fetch_url(
     target = cache_base / cache_name
 
     if target.is_file() and target.stat().st_size > 0:
-        digest = sha256_file(target)
-        if expected_sha256 is None or digest == expected_sha256:
-            return target, digest
+        size_ok = byte_range is None or target.stat().st_size == (byte_range[1] - byte_range[0] + 1)
+        if size_ok:
+            digest = sha256_file(target)
+            if expected_sha256 is None or digest == expected_sha256:
+                return target, digest
         target.unlink()
 
     headers = {"User-Agent": USER_AGENT}

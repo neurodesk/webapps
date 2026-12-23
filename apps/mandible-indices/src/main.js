@@ -422,6 +422,7 @@ async function loadFiles(
     const isClinicalSts2d = !isSyntheticOpg && !examplePreset && isVerifiedClinicalSts2dOpg(file.name, digest);
 
     input = { file, ...decoded, isSyntheticOpg, isClinicalSts2d, examplePreset };
+    $("autoRefineCortex").checked = false;
     $("mciRight").value = "unscored";
     $("mciLeft").value = "unscored";
     $("windowCenter").value = "0.5";

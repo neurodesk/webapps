@@ -64,10 +64,22 @@ test('hosted cortical example supports landmark selection, dual-surface overlays
 });
 
 test('example overlay decode failure reports error instead of ready', async ({ page }) => {
+  const { createHash } = await import('node:crypto');
   const examples = JSON.parse(readFileSync(join(here, '..', 'examples.json'), 'utf8'));
-  const ex = examples[0];
-  const overlay = ex.files.find((f) => f.role === 'overlay');
-  await page.evaluate((targetUrl) => {
+  const corruptBytes = Buffer.alloc(32, 0);
+  const corruptSha = createHash('sha256').update(corruptBytes).digest('hex');
+  const base = examples[0];
+  const overlayUrl = 'https://example.invalid/corrupt-lh.curv';
+  const injected = {
+    ...base,
+    id: 'corrupt-overlay-test',
+    label: 'Corrupt overlay test',
+    files: [
+      base.files[0],
+      { role: 'overlay', name: 'lh.curv', bytes: corruptBytes.length, sha256: corruptSha, url: overlayUrl },
+    ],
+  };
+  await page.evaluate(({ targetUrl, ex }) => {
     const orig = window.fetch;
     window.fetch = (input, init) => {
       const url = String(input instanceof Request ? input.url : input);
@@ -79,10 +91,13 @@ test('example overlay decode failure reports error instead of ready', async ({ p
       }
       return orig(input, init);
     };
-  }, overlay.url);
-  await page.locator('[data-neurodesk-example]').selectOption(ex.id);
+    const sel = document.querySelector('[data-neurodesk-examples]');
+    sel.examples = [...sel.examples, ex];
+  }, { targetUrl: overlayUrl, ex: injected });
+  await page.locator('[data-neurodesk-example]').selectOption(injected.id);
   await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'error', { timeout: 60_000 });
   await expect(page.locator('#statusText')).toContainText('Example failed to load');
+  await expect(page.locator('#technicalLog')).toContainText(/CURV file/i);
 });
 
 test('the shell mounts with the shared workspace and a link back to the catalog', async ({ page }) => {

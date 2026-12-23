@@ -1235,3 +1235,31 @@ test("browser preview examples load map, particles, FSC, and micrograph without 
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 90000 });
   await expect(page.locator("#imageLabel")).toContainText("empiar10204_00001_micrograph_bin6.mrc");
 });
+
+test("cancelling browser preview mid-viewer decode leaves FSC and Classes unmutated", async ({ page }) => {
+  test.setTimeout(120000);
+  await page.addInitScript(() => {
+    window.holdImageCommit = true;
+    const OriginalWorker = window.Worker;
+    window.Worker = class extends OriginalWorker {
+      postMessage(...args) {
+        if (window.holdImageCommit && args[0]?.url instanceof File && args[0].url.name.endsWith(".nii")) {
+          window.holdImageCommit = false;
+          window.imageCommitHeld = true;
+          window.releaseImageCommit = () => super.postMessage(...args);
+          return;
+        }
+        return super.postMessage(...args);
+      }
+    };
+  });
+  await page.goto("/");
+  await page.locator("select[data-neurodesk-example]").selectOption("empiar10204-preview");
+  await expect.poll(() => page.evaluate(() => Boolean(window.imageCommitHeld)), { timeout: 90000 }).toBe(true);
+  await page.getByRole("button", { name: "Cancel example download", exact: true }).click();
+  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "cancelled");
+  await page.evaluate(() => window.releaseImageCommit());
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(page.locator("#classGrid > *")).toHaveCount(0);
+  await expect(page.locator("#fscChart svg")).toHaveCount(0);
+});

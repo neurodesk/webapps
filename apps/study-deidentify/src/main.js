@@ -919,18 +919,22 @@ const exampleControl = createExampleSelector({
     const mappingNames = new Set(example.files.filter(f => f.role === "mapping").map(f => f.name));
     const studyFiles = files.filter(f => !mappingNames.has(f.name));
     const mappingFile = files.find(f => mappingNames.has(f.name));
+    const preMappingSeq = mappingSeq;
     await loadStudy(Promise.resolve(studyFiles), signal);
     assertCurrent();
     if (mappingFile) {
+      const seq = ++mappingSeq;
       try {
-        await loadMapping(mappingFile, ++mappingSeq, { signal, assertCurrent });
+        await loadMapping(mappingFile, seq, { signal, assertCurrent });
       } catch (error) {
-        clearMapping();
-        replan();
+        if (seq === mappingSeq) {
+          clearMapping();
+          replan();
+        }
         throw error;
       }
       assertCurrent();
-    } else {
+    } else if (preMappingSeq === mappingSeq) {
       clearMapping();
       replan();
     }

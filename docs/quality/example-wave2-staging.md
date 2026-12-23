@@ -180,7 +180,7 @@ node scripts/examples/wave2/verify_browser.mjs --all --run
 
 ## Published Hugging Face Commit & Re-Pinning Procedure
 
-All 75 bundles were published atomically to `neurodeskorg/webapps` at commit **`825f065315d9edb5b6fdd1895ee2882d2517731d`**, verified live (`HTTP 200`), and locked into `apps/*/examples.json`, `registry/upload-only.json`, `registry/offline-assets.sources.json`, and `registry/offline-assets.lock.json`.
+All 75 prepared bundles (71 wired across 66 apps plus 4 retained archival/companion staging bundles) were published atomically to `neurodeskorg/webapps` at commit **`6f80d6d7790bc000afe0b6e59d165cd7d8b60730`**, verified live (`HTTP 200`), and locked (including all 213 Wave 2 attribution files: `README.md`, verbatim `LICENSE`, `NOTICE.txt`) into `apps/*/examples.json`, `registry/upload-only.json`, `registry/offline-assets.sources.json`, and `registry/offline-assets.lock.json`.
 
 To re-publish after future edits to any Wave 2 preparation script:
 

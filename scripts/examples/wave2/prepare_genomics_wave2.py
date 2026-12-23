@@ -212,10 +212,16 @@ def prepare_vcf_inspect(staging: Path, cache: Path) -> dict[str, Any]:
                 }
 
         upstream_sources.append({
-            "name": f"NIST/GIAB {sample_name} GRCh38 v4.2.1 PacBio HiFi DeepVariant VCF (.tbi verified)",
-            "url": vcf_url,
+            "name": f"NIST/GIAB {sample_name} GRCh38 v4.2.1 PacBio HiFi DeepVariant tabix index (.tbi)",
+            "url": tbi_url,
             "sha256": tbi_sha,
-            "notes": f"tbi_sha256={tbi_sha}; window_slices={','.join(sample_shas)}",
+            "notes": f"Index used to locate BGZF byte ranges in {vcf_url}",
+        })
+        upstream_sources.append({
+            "name": f"NIST/GIAB {sample_name} GRCh38 v4.2.1 PacBio HiFi DeepVariant VCF (BGZF range slices)",
+            "url": vcf_url,
+            "sha256": hashlib.sha256(",".join(sample_shas).encode("utf-8")).hexdigest(),
+            "notes": f"Composite SHA-256 over BGZF range slices: {','.join(sample_shas)}",
         })
 
     # Build merged 3-sample Ashkenazim Trio VCF across chr17, chr20, chr22.

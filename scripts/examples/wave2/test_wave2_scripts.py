@@ -199,6 +199,14 @@ def test_fetch_url_range_rejects_http_200_and_length_mismatch(tmp_path: Path, mo
     assert path.read_bytes() == b"abcd"
     assert digest == hashlib.sha256(b"abcd").hexdigest()
 
+    # Corrupt cached range length must not be reused silently.
+    path.write_bytes(b"xy")
+    path2, digest2 = fetch_url(
+        "https://example.org/archive.zip", tmp_path, filename="slice.bin", byte_range=(0, 3), retries=1
+    )
+    assert path2.read_bytes() == b"abcd"
+    assert digest2 == digest
+
 
 def test_format_examples_patch_preview_pins_immutable_hf_urls() -> None:
     commit = "0123456789abcdef0123456789abcdef01234567"

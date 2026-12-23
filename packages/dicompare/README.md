@@ -48,8 +48,9 @@ include every package.
 
 ## Validation
 
-`validation/cli-check.mjs [--executable PATH]` runs the command line on the app's
-example, `t1-dicom-protocol` from `apps/dicompare/examples.json`, and compares
+`validation/cli-check.mjs [--executable PATH]` runs the command line on the
+historical single-acquisition validation fixture `t1-dicom-protocol` (pinned in
+`packages/dicompare/validation/t1-dicom-protocol.json`) and compares
 each report with `validation/browser-reference.json`. The browser references come
 from the production app's automation in Chromium. They cover `analyze`,
 `compare` against a library schema, and `compare` against the schema the

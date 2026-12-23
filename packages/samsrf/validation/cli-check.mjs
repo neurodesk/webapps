@@ -15,15 +15,15 @@ import { fileURLToPath } from 'node:url';
 import { analysisSpec, createJob, exportGiis, losslessName, readAnalysisInputs, readGifti, runJob, writeLossless } from '../src/node.js';
 import { MODELS } from './example-inputs.mjs';
 
-const TOTAL_VERTICES = 134260;
+const TOTAL_VERTICES = 10242;
 const SMALL_ROI = 200;
 const MAPS = {
   rc: ['pol', 'ecc', 'r^2', 'x0', 'y0', 'fwhm', 'beta', 'noise_ceiling'].map((map) => `lh_pRF_Rcp_${map}.gii`),
   prf: ['pol', 'ecc', 'nr^2', 'x0', 'y0', 'sigma', 'beta', 'baseline', 'noise_ceiling', 'r^2'].map((map) => `lh_pRF_Gaussian_${map}.gii`),
   cf: ['pol', 'ecc', 'r^2', 'x0', 'y0', 'centre', 'surround', 'beta', 'suppression', 'fwhm', 'vx', 'noise_ceiling'].map((map) => `lh_CF_Rcp_${map}.gii`),
 };
-// The fewest ROI vertices with R^2 > 0.1 each case must reach (the example gives several times more).
-const FITTED = { rc: 2000, prf: 50, cf: 50 };
+// The fewest ROI vertices with R^2 > 0.1 each case must reach on fsaverage5 (303 V1-V3 ROI vertices).
+const FITTED = { rc: 100, prf: 50, cf: 50 };
 
 const [example] = JSON.parse(await readFile(new URL('../../../apps/samsrf/examples.json', import.meta.url), 'utf8'));
 const { values } = parseArgs({ options: { executable: { type: 'string' } } });

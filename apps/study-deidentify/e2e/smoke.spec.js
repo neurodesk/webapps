@@ -945,4 +945,32 @@ test("failed, cancelled, or busy example loads preserve an existing naming CSV",
   await expect(page.locator("#mappingInfo")).toContainText("1 naming row");
   await expect(page.locator("#studyRows tr").nth(1)).toContainText("sub-R001/anat/sub-R001_T1w.nii.gz");
   await page.unroute(example.files[0].url);
+
+  // 4) Replacing the naming CSV while an example CSV read is delayed and fails must keep the newer user CSV.
+  await page.evaluate(() => {
+    const original = File.prototype.arrayBuffer;
+    let releaseFail;
+    window.__releaseExampleCsvFail = () => releaseFail?.();
+    window.__exampleCsvReadStarted = false;
+    File.prototype.arrayBuffer = function patchedArrayBuffer(...args) {
+      if (this.name === "study_naming_example.csv") {
+        window.__exampleCsvReadStarted = true;
+        return new Promise((_, reject) => {
+          releaseFail = () => {
+            File.prototype.arrayBuffer = original;
+            reject(new Error("Injected example CSV read failure"));
+          };
+        });
+      }
+      return original.apply(this, args);
+    };
+  });
+  await picker.selectOption(example.id);
+  await page.waitForFunction(() => window.__exampleCsvReadStarted === true, null, { timeout: 60000 });
+  await page.locator("#mappingInput").setInputFiles(namingCsv(["Example^Alice,5,USER99,T1w,,yes"]));
+  await expect(page.locator("#mappingInfo")).toContainText("1 naming row");
+  await page.evaluate(() => window.__releaseExampleCsvFail());
+  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "cancelled", { timeout: 30000 });
+  await expect(page.locator("#mappingInfo")).toContainText("1 naming row");
+  await expect(page.locator("#studyRows tr").filter({ hasText: "anat-T1w" })).toContainText("sub-USER99/anat/sub-USER99_T1w.nii.gz");
 });

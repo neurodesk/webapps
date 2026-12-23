@@ -217,10 +217,9 @@ test('offline examples include source notices and the terms for redistributed pa
     );
     for (const dirUrl of wave2Dirs) {
       for (const doc of ['README.md', 'LICENSE', 'NOTICE.txt']) {
-        const expectedSuffix = dirUrl.replace(/^https:\/\/huggingface\.co\/datasets\/neurodeskorg\/webapps\/resolve\/[a-f0-9]{40}\//, '') + doc;
-        const lockedUrl = (lock.apps[app.id] ?? []).find(u => u.endsWith('/' + expectedSuffix));
-        assert.ok(lockedUrl, `${app.id} missing offline attribution ${expectedSuffix}`);
-        assert.equal(lock.assets[lockedUrl]?.kind, 'attribution', `${app.id} ${expectedSuffix} must have kind=attribution`);
+        const expectedUrl = dirUrl + doc;
+        assert.ok((lock.apps[app.id] ?? []).includes(expectedUrl), `${app.id} missing offline attribution ${expectedUrl}`);
+        assert.equal(lock.assets[expectedUrl]?.kind, 'attribution', `${app.id} ${expectedUrl} must have kind=attribution`);
       }
     }
   }

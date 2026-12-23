@@ -2,7 +2,7 @@
   {
     "id": "class3-longitudinal-ceph",
     "label": "Longitudinal Class III cephalometry · 3 visits (20 metrics)",
-    "description": "Twenty standard skeletal, dental, and soft-tissue cephalometric measurements across pre-treatment, post-treatment, and 2-year follow-up visits from a single published skeletal Class III case report (, Dentistry Journal 2026, doi:10.3390/dj14110714, CC BY 4.0).",
+    "description": "Twenty standard skeletal, dental, and soft-tissue cephalometric measurements across pre-treatment, post-treatment, and 2-year follow-up visits from a single published skeletal Class III case report (Dentistry Journal 2026, doi:10.3390/dj14110714, CC BY 4.0).",
     "expectedResult": "Compares 20 longitudinal metrics across 3 visits with interactive trajectory plotting: ANB improves from -8.2° to +2.1° (+1.1° at 2-year follow-up) and Wits from -7.5 mm to +0.8 mm (+0.4 mm).",
     "license": "CC-BY-4.0",
     "source": "https://doi.org/10.3390/dj14110714",

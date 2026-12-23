@@ -336,11 +336,11 @@ async function verifyBundle(browser, origin, bundleDir) {
       result.verdict = 'FALLBACK';
     } else if (!shouldRun || result.pureViewer) {
       result.verdict = 'LOAD_ONLY';
-    } else if (result.ran && (summary.downloads > 0 || summary.tables > 0 || summary.canvases > 0)) {
+    } else if (result.ran && (summary.downloads > 0 || summary.tables > 0 || /ready|complete|done|saved|finished/i.test(result.statusText))) {
       result.verdict = 'PASS';
     } else {
       result.verdict = 'FAIL';
-      result.notes.push('Primary run completed without detectable outputs, tables, or rendered canvases');
+      result.notes.push('Primary run completed without detectable outputs, tables, or completion status');
     }
   } catch (err) {
     result.pageErrors.push(String(err));

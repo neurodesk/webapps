@@ -1390,35 +1390,55 @@ async function addOverlay(file, { assertCurrent, rethrow = false, targetEntry = 
       // one checkbox away.
       ignoreMask: isCurvatureName(file.name)
     };
-    entry.overlays.push(overlay);
-    entry.activeOverlayId = overlay.id;
-    state.overlayLayer = layer;
-    state.overlayAutoRange = overlay.autoRange;
+    const prevActiveOverlayId = entry.activeOverlayId;
+    const prevOverlayLayer = state.overlayLayer;
+    const prevOverlayAutoRange = state.overlayAutoRange;
+    const sharedClones = [];
+    try {
+      entry.overlays.push(overlay);
+      entry.activeOverlayId = overlay.id;
+      state.overlayLayer = layer;
+      state.overlayAutoRange = overlay.autoRange;
 
-    // readLayer appends, so the ROI layer is no longer last, and an exempt
-    // overlay has to sink below the ones the mask cuts holes in.
-    applyOverlayMask(entry, overlay);
-    restackLayers(entry);
+      // readLayer appends, so the ROI layer is no longer last, and an exempt
+      // overlay has to sink below the ones the mask cuts holes in.
+      applyOverlayMask(entry, overlay);
+      restackLayers(entry);
 
-    syncOverlayControls();
-    // Before the status line, so an overlay loaded while one of these maps is
-    // already selected gets the same window, and the message reports it.
-    const snapped = applyColormapWindow();
-    // After the window, so the copies start with the same one. Same subject
-    // means the same vertex indexing, and one value per vertex means the file
-    // says the same thing on lh.white as on lh.inflated.
-    const shared = (ui.overlayShare.checked || (shareToEntries && shareToEntries.length > 0))
-      ? shareOverlay(entry, overlay)
-      : 0;
-    const sharedNote = shared ? ` Applied to ${shared} matching surface${shared === 1 ? '' : 's'} too.` : '';
-    const displayedRange = overlayLayerState(layer).range;
-    setStatus(`Overlay ${file.name} loaded`, {
-      detail: (snapped
-        ? snapped.note
-        : `Display window ${displayedRange.low.toFixed(3)} to ${displayedRange.high.toFixed(3)}.`)
-        + sharedNote
-    });
-    repaint();
+      syncOverlayControls();
+      // Before the status line, so an overlay loaded while one of these maps is
+      // already selected gets the same window, and the message reports it.
+      const snapped = applyColormapWindow();
+      // After the window, so the copies start with the same one. Same subject
+      // means the same vertex indexing, and one value per vertex means the file
+      // says the same thing on lh.white as on lh.inflated.
+      const shareTargets = ui.overlayShare.checked ? null : shareToEntries;
+      const shared = (ui.overlayShare.checked || (shareTargets && shareTargets.length > 0))
+        ? shareOverlay(entry, overlay, shareTargets, sharedClones)
+        : 0;
+      const sharedNote = shared ? ` Applied to ${shared} matching surface${shared === 1 ? '' : 's'} too.` : '';
+      const displayedRange = overlayLayerState(layer).range;
+      setStatus(`Overlay ${file.name} loaded`, {
+        detail: (snapped
+          ? snapped.note
+          : `Display window ${displayedRange.low.toFixed(3)} to ${displayedRange.high.toFixed(3)}.`)
+          + sharedNote
+      });
+      repaint();
+    } catch (commitError) {
+      const ovIdx = entry.overlays.indexOf(overlay);
+      if (ovIdx !== -1) entry.overlays.splice(ovIdx, 1);
+      entry.activeOverlayId = prevActiveOverlayId;
+      state.overlayLayer = prevOverlayLayer;
+      state.overlayAutoRange = prevOverlayAutoRange;
+      for (const { surface, cloned } of sharedClones) {
+        const ci = surface.overlays.indexOf(cloned);
+        if (ci !== -1) surface.overlays.splice(ci, 1);
+        const li = surface.mesh?.layers?.indexOf(cloned.layer) ?? -1;
+        if (li !== -1) surface.mesh.layers.splice(li, 1);
+      }
+      throw commitError;
+    }
   } catch (error) {
     if (layer && entry.mesh?.layers) {
       const idx = entry.mesh.layers.indexOf(layer);
@@ -1587,13 +1607,20 @@ function matchingSurfaces(entry) {
  *
  * @returns {number} how many surfaces received a copy
  */
-function shareOverlay(entry, overlay) {
+function shareOverlay(entry, overlay, targets = null, record = null) {
   overlay.groupId ??= state.nextId++;
   let copies = 0;
-  for (const other of matchingSurfaces(entry)) {
+  const candidates = targets
+    ? matchingSurfaces(entry).filter((other) => targets.includes(other))
+    : matchingSurfaces(entry);
+  for (const other of candidates) {
     if (other.overlays.some((candidate) => candidate.groupId === overlay.groupId)) continue;
     // Separate loads retain their identity even when filenames match.
+    const before = other.overlays.length;
     cloneOverlayTo(other, overlay);
+    if (record && other.overlays.length > before) {
+      record.push({ surface: other, cloned: other.overlays[other.overlays.length - 1] });
+    }
     copies++;
   }
   return copies;
