@@ -186,6 +186,7 @@ test('the shared stylesheet defines the whole vocabulary the template and docs r
     '.nd-mask-editor', '.nd-tool-group', '.nd-tool-btn', '.nd-brush-control', '.nd-edit-btn',
     '.nd-contrast-trigger', '.nd-contrast-row', '.nd-contrast-slider', '.nd-contrast-input',
     '.nd-viewer-report', '.nd-report-stack', '.nd-report-heading', '.nd-data-table caption', '.nd-chart-grid', '.nd-chart-figure', '.nd-chart', '.nd-chart-legend',
+    '.nd-report-column', '.nd-report-split', '.nd-prose', '.nd-code-block', '.nd-code-output', '.nd-code-error', '.nd-code-plot', '.nd-ballot-shown', '.nd-link-list',
   ]) {
     assert.ok(css.includes(selector), `imaging-workspace.css must define ${selector}`);
   }
