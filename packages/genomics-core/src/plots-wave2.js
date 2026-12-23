@@ -1,4 +1,11 @@
-import { prepareCanvas, readGenomicsPalette, setCanvasHitRegions } from './plots.js';
+import {
+  prepareCanvas,
+  readGenomicsPalette,
+  setCanvasHitRegions,
+  placeLabelsWithoutOverlap,
+  truncateTextToWidth,
+  integerTicks,
+} from './plots.js';
 import { packIntervalRows } from './intervals.js';
 import { sameChromName } from './indexed.js';
 
@@ -55,6 +62,197 @@ function mixColor(hexA, hexB, t) {
   return `rgb(${r} ${g} ${b})`;
 }
 
+const GFF_CHILD_TYPES = new Set([
+  'exon',
+  'cds',
+  'five_prime_utr',
+  'three_prime_utr',
+  'utr',
+  '5_utr',
+  '3_utr',
+  'start_codon',
+  'stop_codon',
+]);
+const GFF_TRANSCRIPT_TYPES = new Set([
+  'mrna',
+  'transcript',
+  'lnc_rna',
+  'ncrna',
+  'trna',
+  'rrna',
+  'snorna',
+  'mirna',
+  'snrna',
+  'primary_transcript',
+  'processed_transcript',
+  'pseudogenic_transcript',
+]);
+const GFF_GENE_TYPES = new Set(['gene', 'pseudogene', 'ncrna_gene']);
+
+const GFF_GROUPED_CACHE = new WeakMap();
+
+function normalizeChromKey(chrom) {
+  if (!chrom) return '';
+  const str = String(chrom);
+  return str.startsWith('chr') && str.length > 3 ? str.slice(3) : str;
+}
+
+function extractParentIds(feature) {
+  if (!feature) return [];
+  if (Array.isArray(feature.parents)) {
+    return feature.parents.map((s) => String(s).trim()).filter(Boolean);
+  }
+  if (feature.parent) {
+    return String(feature.parent)
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+  return [];
+}
+
+function groupGffTranscripts(allFeatures) {
+  const featureById = new Map();
+  const geneMetaById = new Map();
+  for (const f of allFeatures) {
+    const t = String(f.type || '').toLowerCase();
+    if (f.id && !GFF_CHILD_TYPES.has(t)) {
+      if (!featureById.has(f.id) || GFF_TRANSCRIPT_TYPES.has(t)) {
+        featureById.set(f.id, f);
+      }
+    }
+    if (f.id && GFF_GENE_TYPES.has(t)) geneMetaById.set(f.id, f);
+  }
+
+  const groupsByParent = new Map();
+  const standalone = [];
+
+  for (const f of allFeatures) {
+    const t = String(f.type || '').toLowerCase();
+    if (!GFF_CHILD_TYPES.has(t)) continue;
+    const parentIds = extractParentIds(f);
+    if (!parentIds.length) {
+      standalone.push(f);
+      continue;
+    }
+    for (const pid of parentIds) {
+      let grp = groupsByParent.get(pid);
+      if (!grp) {
+        grp = {
+          pid,
+          chrom: f.chrom,
+          strand: f.strand,
+          start: f.start,
+          end: f.end,
+          firstName: f.name || pid,
+          exons: [],
+          cds: [],
+          utrs: [],
+          codons: [],
+          childCount: 0,
+        };
+        groupsByParent.set(pid, grp);
+      }
+      if (f.start < grp.start) grp.start = f.start;
+      if (f.end > grp.end) grp.end = f.end;
+      if (t === 'cds') grp.cds.push(f);
+      else if (t === 'exon') grp.exons.push(f);
+      else if (t === 'start_codon' || t === 'stop_codon') grp.codons.push(f);
+      else grp.utrs.push(f);
+      grp.childCount += 1;
+    }
+  }
+
+  const absorbedParentIds = new Set();
+  const genesWithTranscripts = new Set();
+  const models = [];
+
+  for (const [pid, grp] of groupsByParent.entries()) {
+    const txMeta = featureById.get(pid);
+    if (txMeta) absorbedParentIds.add(pid);
+
+    const candidateGeneIds = extractParentIds(txMeta).filter((id) => id !== pid);
+    if (txMeta?.attributes?.gene_id && !candidateGeneIds.includes(txMeta.attributes.gene_id)) {
+      candidateGeneIds.push(txMeta.attributes.gene_id);
+    }
+    let geneMeta = null;
+    for (const gid of candidateGeneIds) {
+      if (geneMetaById.has(gid)) {
+        genesWithTranscripts.add(gid);
+        if (!geneMeta) geneMeta = geneMetaById.get(gid);
+      }
+    }
+    if (!geneMeta && geneMetaById.has(pid)) {
+      geneMeta = geneMetaById.get(pid);
+      genesWithTranscripts.add(pid);
+    }
+
+    const start = txMeta ? Math.min(txMeta.start, grp.start) : grp.start;
+    const end = txMeta ? Math.max(txMeta.end, grp.end) : grp.end;
+    const name = txMeta?.name || geneMeta?.name || grp.firstName || pid;
+    models.push({
+      chrom: txMeta?.chrom || grp.chrom,
+      start,
+      end,
+      strand: txMeta?.strand || grp.strand,
+      name,
+      geneName: geneMeta?.name || null,
+      type: 'transcript',
+      isCompositeTranscript: true,
+      exons: grp.exons,
+      cds: grp.cds,
+      utrs: grp.utrs,
+      codons: grp.codons,
+      childCount: grp.childCount,
+    });
+  }
+
+  for (const f of allFeatures) {
+    const t = String(f.type || '').toLowerCase();
+    if (GFF_CHILD_TYPES.has(t)) continue;
+    if (f.id && absorbedParentIds.has(f.id)) continue;
+    if (GFF_GENE_TYPES.has(t) && f.id && genesWithTranscripts.has(f.id)) continue;
+    standalone.push(f);
+  }
+
+  return [...models, ...standalone];
+}
+
+function getGroupedGffForChrom(features, chrom) {
+  if (!Array.isArray(features) || !features.length || !chrom) return [];
+  let entry = GFF_GROUPED_CACHE.get(features);
+  if (!entry || entry.length !== features.length) {
+    const rawByChrom = new Map();
+    for (let i = 0; i < features.length; i++) {
+      const f = features[i];
+      if (!f || !f.chrom) continue;
+      const key = normalizeChromKey(f.chrom);
+      let list = rawByChrom.get(key);
+      if (!list) {
+        list = [];
+        rawByChrom.set(key, list);
+      }
+      list.push(f);
+    }
+    entry = { length: features.length, rawByChrom, groupedByChrom: new Map() };
+    GFF_GROUPED_CACHE.set(features, entry);
+  }
+  const key = normalizeChromKey(chrom);
+  let grouped = entry.groupedByChrom.get(key);
+  if (!grouped) {
+    const raw = entry.rawByChrom.get(key);
+    grouped = raw ? groupGffTranscripts(raw) : [];
+    entry.groupedByChrom.set(key, grouped);
+  }
+  return grouped;
+}
+
+function formatCompactBp(bp) {
+  if (bp >= 1_000_000) return `${(bp / 1_000_000).toFixed(1)} Mb`;
+  if (bp >= 1_000) return `${(bp / 1_000).toFixed(1)} kb`;
+  return `${Math.round(bp)} bp`;
+}
+
 /**
  * Draw multi-track genome browser (ruler, FASTA sequence if zoomed in, GFF3 gene/exon/CDS models,
  * BED intervals, and bedGraph signal tracks).
@@ -67,17 +265,17 @@ export function drawGenomeTracks(canvas, { tracks, region, palette = readGenomic
   if (!tracks?.length || !region) return;
   const { chrom, start, end } = region;
   const span = Math.max(1, end - start);
-  const pad = { left: 96, right: 20, top: 44, bottom: 24 };
+  const pad = { left: 96, right: 24, top: 52, bottom: 24 };
   const plotW = Math.max(80, w - pad.left - pad.right);
   const xOf = (pos) => pad.left + ((pos - start) / span) * plotW;
 
-  // Header & coordinate ruler
+  // Header & coordinate ruler (separated vertically so ticks never touch the title)
   ctx.fillStyle = palette.text;
   ctx.font = '600 12px system-ui, sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText(`${chrom}:${(start + 1).toLocaleString()}-${end.toLocaleString()} (${span.toLocaleString()} bp)`, pad.left, 18);
+  ctx.fillText(`${chrom}:${(start + 1).toLocaleString()}-${end.toLocaleString()} (${span.toLocaleString()} bp)`, pad.left, 16);
 
-  const rulerY = 34;
+  const rulerY = 42;
   ctx.strokeStyle = palette.border;
   ctx.lineWidth = 1;
   ctx.beginPath();
@@ -85,18 +283,40 @@ export function drawGenomeTracks(canvas, { tracks, region, palette = readGenomic
   ctx.lineTo(pad.left + plotW, rulerY);
   ctx.stroke();
 
-  const tickCount = Math.min(8, Math.max(4, Math.floor(plotW / 110)));
+  const start1 = start + 1;
+  const end1 = Math.max(start1, end);
   ctx.fillStyle = palette.textMuted;
   ctx.font = '10px ui-monospace, monospace';
-  ctx.textAlign = 'center';
-  for (let i = 0; i <= tickCount; i++) {
-    const bp = Math.round(start + (span * i) / tickCount);
-    const tx = xOf(bp);
+  if (end1 === start1) {
+    const tx = pad.left;
     ctx.beginPath();
     ctx.moveTo(tx, rulerY - 4);
     ctx.lineTo(tx, rulerY + 4);
     ctx.stroke();
-    ctx.fillText((bp + 1).toLocaleString(), tx, rulerY - 7);
+    ctx.textAlign = 'left';
+    ctx.fillText(start1.toLocaleString(), tx, rulerY - 7);
+  } else {
+    const tickCount = Math.min(8, Math.max(2, Math.floor(plotW / 110)), end1 - start1);
+    for (let i = 0; i <= tickCount; i++) {
+      let labelPos;
+      let tx;
+      if (i === 0) {
+        labelPos = start1;
+        tx = pad.left;
+      } else if (i === tickCount) {
+        labelPos = end1;
+        tx = pad.left + plotW;
+      } else {
+        labelPos = Math.max(start1, Math.min(end1, Math.round(start1 + ((end1 - start1) * i) / tickCount)));
+        tx = pad.left + (i / tickCount) * plotW;
+      }
+      ctx.beginPath();
+      ctx.moveTo(tx, rulerY - 4);
+      ctx.lineTo(tx, rulerY + 4);
+      ctx.stroke();
+      ctx.textAlign = i === 0 ? 'left' : (i === tickCount ? 'right' : 'center');
+      ctx.fillText(labelPos.toLocaleString(), tx, rulerY - 7);
+    }
   }
 
   const availH = Math.max(80, h - pad.top - pad.bottom);
@@ -278,40 +498,99 @@ export function drawGenomeTracks(canvas, { tracks, region, palette = readGenomic
         ctx.fillText(`+${packed.overflow} more reads`, pad.left + plotW - 6, top + bodyH - 4);
       }
     } else {
-      const rawItems = (track.format === 'gff' ? track.features : track.intervals) || [];
-      const visible = rawItems.filter((iv) => sameChromName(iv.chrom, chrom) && iv.end > start && iv.start < end);
-      const packed = packIntervalRows(visible, { minGapBp: Math.ceil(span * 0.01), maxRows: Math.max(2, Math.floor((bodyH - 8) / 16)) });
-      const rowH = Math.min(16, Math.max(8, Math.floor((bodyH - 8) / Math.max(1, packed.rows))));
+      let visible;
+      if (track.format === 'gff') {
+        const grouped = getGroupedGffForChrom(track.features || [], chrom);
+        visible = grouped.filter((iv) => iv.end > start && iv.start < end);
+      } else {
+        const rawItems = track.intervals || [];
+        visible = rawItems.filter((iv) => sameChromName(iv.chrom, chrom) && iv.end > start && iv.start < end);
+      }
+      const packed = packIntervalRows(visible, {
+        minGapBp: Math.ceil(span * 0.01),
+        maxRows: Math.max(2, Math.floor((bodyH - 8) / 14)),
+      });
+      const rowH = Math.min(16, Math.max(8, Math.floor((bodyH - 8) / Math.max(1, packed.rows)) - 1));
       for (const iv of packed.placed) {
         const x1 = xOf(Math.max(start, iv.start));
         const x2 = Math.max(x1 + 3, xOf(Math.min(end, iv.end)));
         const y = top + 5 + iv.row * (rowH + 2);
         const color = iv.strand === '-' ? palette.strandRev : iv.strand === '+' ? palette.strandFwd : palette.primary;
         ctx.fillStyle = color;
-        if (iv.type === 'gene' || iv.type === 'mRNA' || iv.type === 'transcript') {
-          ctx.fillRect(x1, y + rowH * 0.35, x2 - x1, Math.max(2, rowH * 0.3));
+
+        if (iv.isCompositeTranscript) {
+          // Genome-browser transcript model: thin intron line, medium exons/UTRs, tall solid CDS
+          const midY = y + rowH / 2;
+          const intronH = Math.max(1.5, rowH * 0.16);
+          ctx.fillRect(x1, midY - intronH / 2, x2 - x1, intronH);
+
+          const exonH = Math.max(4, rowH * 0.56);
+          for (const ex of iv.exons) {
+            if (ex.end <= start || ex.start >= end) continue;
+            const ex1 = xOf(Math.max(start, ex.start));
+            const ex2 = Math.max(ex1 + 2, xOf(Math.min(end, ex.end)));
+            ctx.fillRect(ex1, midY - exonH / 2, ex2 - ex1, exonH);
+          }
+          for (const utr of iv.utrs) {
+            if (utr.end <= start || utr.start >= end) continue;
+            const ux1 = xOf(Math.max(start, utr.start));
+            const ux2 = Math.max(ux1 + 2, xOf(Math.min(end, utr.end)));
+            ctx.fillRect(ux1, midY - exonH / 2, ux2 - ux1, exonH);
+          }
+          const cdsH = Math.max(6, rowH * 0.9);
+          for (const cd of iv.cds) {
+            if (cd.end <= start || cd.start >= end) continue;
+            const cx1 = xOf(Math.max(start, cd.start));
+            const cx2 = Math.max(cx1 + 2, xOf(Math.min(end, cd.end)));
+            ctx.fillRect(cx1, midY - cdsH / 2, cx2 - cx1, cdsH);
+          }
+          for (const cod of iv.codons || []) {
+            if (cod.end <= start || cod.start >= end) continue;
+            const cx1 = xOf(Math.max(start, cod.start));
+            const cx2 = Math.max(cx1 + 2, xOf(Math.min(end, cod.end)));
+            ctx.fillRect(cx1, midY - cdsH / 2, cx2 - cx1, cdsH);
+          }
+
+          if (trackHitCount < perTrackBudget) {
+            trackHitCount += 1;
+            const geneSuffix = iv.geneName && iv.geneName !== iv.name ? ` · ${iv.geneName}` : '';
+            const strandLbl = iv.strand ? `, ${iv.strand}` : '';
+            hitRegions.push({
+              kind: 'rect',
+              x: x1,
+              y,
+              w: Math.max(4, x2 - x1),
+              h: Math.max(6, rowH),
+              label: `${iv.name}${geneSuffix} (transcript${strandLbl}, ${iv.exons.length} exons, ${iv.cds.length} CDS) · ${iv.chrom}:${(iv.start + 1).toLocaleString()}-${iv.end.toLocaleString()}`,
+            });
+          }
         } else {
-          ctx.fillRect(x1, y, x2 - x1, Math.max(4, rowH - 2));
+          if (iv.type === 'gene' || iv.type === 'mRNA' || iv.type === 'transcript') {
+            ctx.fillRect(x1, y + rowH * 0.35, x2 - x1, Math.max(2, rowH * 0.3));
+          } else {
+            ctx.fillRect(x1, y, x2 - x1, Math.max(4, rowH - 2));
+          }
+          if (trackHitCount < perTrackBudget) {
+            trackHitCount += 1;
+            const kindLbl = iv.type || track.format.toUpperCase();
+            const strandLbl = iv.strand ? `, ${iv.strand}` : '';
+            hitRegions.push({
+              kind: 'rect',
+              x: x1,
+              y,
+              w: Math.max(4, x2 - x1),
+              h: Math.max(6, rowH),
+              label: `${iv.name || kindLbl} (${kindLbl}${strandLbl}) · ${iv.chrom}:${(iv.start + 1).toLocaleString()}-${iv.end.toLocaleString()}`,
+            });
+          }
         }
-        if (trackHitCount < perTrackBudget) {
-          trackHitCount += 1;
-          const kindLbl = iv.type || track.format.toUpperCase();
-          const strandLbl = iv.strand ? `, ${iv.strand}` : '';
-          hitRegions.push({
-            kind: 'rect',
-            x: x1,
-            y,
-            w: Math.max(4, x2 - x1),
-            h: Math.max(6, rowH),
-            label: `${iv.name || kindLbl} (${kindLbl}${strandLbl}) · ${iv.chrom}:${(iv.start + 1).toLocaleString()}-${iv.end.toLocaleString()}`,
-          });
-        }
+
         if (x2 - x1 >= 34 && iv.name) {
           ctx.fillStyle = palette.text;
           ctx.font = '10px system-ui, sans-serif';
           ctx.textAlign = 'left';
           const lbl = `${iv.name}${iv.strand === '+' ? ' →' : iv.strand === '-' ? ' ←' : ''}`;
-          ctx.fillText(lbl.slice(0, Math.floor((x2 - x1) / 6)), x1 + 3, y + rowH - 3);
+          ctx.fillText(truncateTextToWidth(ctx, lbl, x2 - x1 - 6), x1 + 3, y + rowH - 3);
         }
       }
       if (!visible.length) {
@@ -346,9 +625,12 @@ export function drawExpressionHeatmap(canvas, result, { colorScale = 'diverging'
   const nCols = hm.samples.length;
   const hasGroups = hm.groups?.some(Boolean);
   const dendroLeft = 36;
-  const dendroTop = 30;
+  const dendroTop = 28;
+  const groupLegendH = hasGroups ? 18 : 0;
   const groupBarH = hasGroups ? 12 : 0;
-  const pad = { left: dendroLeft + 8, right: 112, top: dendroTop + groupBarH + 22, bottom: 72 };
+  const maxSampleChars = Math.min(18, Math.max(6, ...hm.samples.map((s) => String(s ?? '').length)));
+  const bottomPad = Math.min(104, Math.max(92, 20 + Math.round(maxSampleChars * 4.6)));
+  const pad = { left: dendroLeft + 8, right: 122, top: dendroTop + groupLegendH + groupBarH + 22, bottom: bottomPad };
   const plotW = Math.max(80, w - pad.left - pad.right);
   const plotH = Math.max(80, h - pad.top - pad.bottom);
   const cellW = plotW / nCols;
@@ -364,11 +646,32 @@ export function drawExpressionHeatmap(canvas, result, { colorScale = 'diverging'
     16,
   );
 
-  // Sample group color bar
+  // Sample group color bar & visible Sample Group Legend strip
   const colors = seriesColors(palette);
   const groupNames = [...new Set((hm.groups || []).filter(Boolean))];
   const groupColorMap = new Map(groupNames.map((g, i) => [g, colors[i % colors.length]]));
   if (hasGroups) {
+    let lx = pad.left;
+    const ly = 32;
+    const maxLegendX = w - 16;
+    ctx.font = '10px system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    for (let gi = 0; gi < groupNames.length; gi++) {
+      const gName = String(groupNames[gi]);
+      const shortG = gName.length > 18 ? `${gName.slice(0, 17)}…` : gName;
+      const itemW = 14 + shortG.length * 6 + 14;
+      if (gi > 0 && lx + itemW > maxLegendX) {
+        ctx.fillStyle = palette.textDim;
+        ctx.fillText(`+${groupNames.length - gi}`, lx, ly);
+        break;
+      }
+      ctx.fillStyle = groupColorMap.get(gName) || palette.border;
+      ctx.fillRect(lx, ly - 8, 9, 9);
+      ctx.fillStyle = palette.textMuted;
+      ctx.fillText(shortG, lx + 13, ly);
+      lx += itemW;
+    }
+
     const barY = pad.top - groupBarH - 4;
     for (let c = 0; c < nCols; c++) {
       ctx.fillStyle = groupColorMap.get(hm.groups[c]) || palette.border;
@@ -382,12 +685,13 @@ export function drawExpressionHeatmap(canvas, result, { colorScale = 'diverging'
   const maxColH = Math.max(1e-9, ...hm.colCluster.merges.map((m) => m.height));
   ctx.strokeStyle = palette.textDim;
   ctx.lineWidth = 1;
+  const dendroTopLimit = 22 + groupLegendH;
   for (const m of hm.colCluster.merges) {
     const xL = colPos.get(m.left);
     const xR = colPos.get(m.right);
     if (xL === undefined || xR === undefined) continue;
     const yBase = pad.top - groupBarH - 6;
-    const yTop = Math.max(22, yBase - (m.height / maxColH) * (dendroTop - 10));
+    const yTop = Math.max(dendroTopLimit, yBase - (m.height / maxColH) * (dendroTop - 8));
     ctx.beginPath();
     ctx.moveTo(xL, yBase);
     ctx.lineTo(xL, yTop);
@@ -468,25 +772,30 @@ export function drawExpressionHeatmap(canvas, result, { colorScale = 'diverging'
     ctx.fillText(hm.genes[r].slice(0, 14), pad.left + plotW + 6, pad.top + (r + 0.7) * cellH);
   }
 
-  // Sample labels along bottom (rotated 45 deg)
+  // Sample labels along bottom (rotated 45 deg, up to 18 chars cleanly inside pad.bottom)
   const sampleStride = Math.max(1, Math.ceil(14 / Math.max(1, cellW)));
+  const maxSamplePx = Math.max(54, Math.floor((pad.bottom - 14) / Math.SQRT1_2));
+  ctx.font = '10px ui-monospace, monospace';
   for (let c = 0; c < nCols; c += sampleStride) {
+    const rawName = String(hm.samples[c] ?? '');
+    const capped = rawName.length > 18 ? `${rawName.slice(0, 17)}…` : rawName;
+    const sampleLbl = truncateTextToWidth(ctx, capped, maxSamplePx);
     ctx.save();
     ctx.translate(pad.left + (c + 0.5) * cellW, pad.top + plotH + 8);
     ctx.rotate(Math.PI / 4);
     ctx.fillStyle = palette.textMuted;
     ctx.textAlign = 'left';
-    ctx.fillText(hm.samples[c].slice(0, 14), 0, 0);
+    ctx.fillText(sampleLbl, 0, 0);
     ctx.restore();
   }
 
-  // Legend colorbar at bottom-right
-  const cbW = 84;
+  // Legend colorbar placed cleanly above right-side gene labels (never collides with rotated sample names)
+  const cbW = Math.min(92, pad.right - 22);
   const cbH = 8;
-  const cbX = w - cbW - 14;
-  const cbY = h - 22;
+  const cbX = pad.left + plotW + 10;
+  const cbY = Math.max(28, pad.top - 16);
   for (let i = 0; i < cbW; i++) {
-    const v = lo + (i / (cbW - 1)) * (hi - lo);
+    const v = lo + (i / Math.max(1, cbW - 1)) * (hi - lo);
     ctx.fillStyle = cellFill(v);
     ctx.fillRect(cbX + i, cbY, 1.5, cbH);
   }
@@ -509,7 +818,7 @@ export function drawSamplePca(canvas, result, { palette = readGenomicsPalette() 
   const scores = result?.pca?.scores || [];
   if (!scores.length) return;
 
-  const pad = { left: 60, right: 120, top: 36, bottom: 44 };
+  const pad = { left: 64, right: 124, top: 36, bottom: 50 };
   const plotW = Math.max(80, w - pad.left - pad.right);
   const plotH = Math.max(80, h - pad.top - pad.bottom);
 
@@ -533,6 +842,36 @@ export function drawSamplePca(canvas, result, { palette = readGenomicsPalette() 
   const xOf = (x) => pad.left + ((x - minX) / (maxX - minX)) * plotW;
   const yOf = (y) => pad.top + plotH - ((y - minY) / (maxY - minY)) * plotH;
 
+  // Numeric X & Y axis ticks and subtle gridlines
+  const gridColor = palette.grid || palette.border;
+  const xDecimals = (maxX - minX) < 1 ? 2 : 1;
+  const yDecimals = (maxY - minY) < 1 ? 2 : 1;
+  ctx.font = '10px ui-monospace, monospace';
+  for (let i = 0; i <= 4; i++) {
+    const vx = minX + ((maxX - minX) * i) / 4;
+    const tx = xOf(vx);
+    ctx.strokeStyle = gridColor;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(tx, pad.top);
+    ctx.lineTo(tx, pad.top + plotH);
+    ctx.stroke();
+    ctx.fillStyle = palette.textMuted;
+    ctx.textAlign = i === 0 ? 'left' : (i === 4 ? 'right' : 'center');
+    ctx.fillText(vx.toFixed(xDecimals), tx, pad.top + plotH + 15);
+
+    const vy = minY + ((maxY - minY) * i) / 4;
+    const ty = yOf(vy);
+    ctx.strokeStyle = gridColor;
+    ctx.beginPath();
+    ctx.moveTo(pad.left, ty);
+    ctx.lineTo(pad.left + plotW, ty);
+    ctx.stroke();
+    ctx.fillStyle = palette.textMuted;
+    ctx.textAlign = 'right';
+    ctx.fillText(vy.toFixed(yDecimals), pad.left - 8, ty + 3);
+  }
+
   ctx.strokeStyle = palette.border;
   ctx.lineWidth = 1;
   ctx.strokeRect(pad.left, pad.top, plotW, plotH);
@@ -540,6 +879,7 @@ export function drawSamplePca(canvas, result, { palette = readGenomicsPalette() 
   // Zero reference crosshairs
   ctx.save();
   ctx.setLineDash([4, 4]);
+  ctx.strokeStyle = palette.textDim;
   if (minX < 0 && maxX > 0) {
     ctx.beginPath();
     ctx.moveTo(xOf(0), pad.top);
@@ -559,6 +899,9 @@ export function drawSamplePca(canvas, result, { palette = readGenomicsPalette() 
   const groupIdx = new Map(groups.map((g, i) => [g, i]));
 
   const pcaHits = [];
+  const labelCandidates = [];
+  const dotObstacles = [];
+  ctx.font = '10px ui-monospace, monospace';
   for (const s of scores) {
     const idx = groupIdx.get(s.group || 'All samples') ?? 0;
     const cx = xOf(s.pc1);
@@ -567,10 +910,18 @@ export function drawSamplePca(canvas, result, { palette = readGenomicsPalette() 
     ctx.strokeStyle = palette.bg;
     ctx.lineWidth = 1.2;
     drawShape(ctx, idx, cx, cy, 5.5);
-    ctx.fillStyle = palette.text;
-    ctx.font = '10px ui-monospace, monospace';
-    ctx.textAlign = 'left';
-    ctx.fillText(s.sample.slice(0, 14), cx + 8, cy + 3);
+    dotObstacles.push({ x: cx, y: cy, r: 6.5 });
+    const rawSample = String(s.sample ?? '');
+    const lblText = rawSample.length > 16 ? `${rawSample.slice(0, 15)}…` : rawSample;
+    const measuredW = typeof ctx.measureText === 'function' ? (ctx.measureText(lblText)?.width || lblText.length * 6) : lblText.length * 6;
+    labelCandidates.push({
+      x: cx,
+      y: cy,
+      text: lblText,
+      width: measuredW,
+      height: 11,
+      offset: 8,
+    });
     const grp = s.group ? ` (${s.group})` : '';
     pcaHits.push({
       kind: 'point',
@@ -582,6 +933,33 @@ export function drawSamplePca(canvas, result, { palette = readGenomicsPalette() 
     });
   }
   setCanvasHitRegions(canvas, pcaHits, { width: w, height: h });
+
+  // Collision-free sample labels avoiding other labels AND sample dots
+  const placedLabels = placeLabelsWithoutOverlap(labelCandidates, {
+    minX: pad.left + 4,
+    maxX: pad.left + plotW - 4,
+    minY: pad.top + 4,
+    maxY: pad.top + plotH - 4,
+    pad: 2,
+    obstacles: dotObstacles,
+    ctx,
+  });
+  for (const p of placedLabels) {
+    if (p.displaced) {
+      ctx.save();
+      ctx.strokeStyle = palette.textDim;
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(p.leaderX, p.leaderY);
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.fillStyle = palette.text;
+    ctx.font = '10px ui-monospace, monospace';
+    ctx.textAlign = p.align;
+    ctx.fillText(p.text, p.lx, p.ly);
+  }
 
   // Labels & legend
   const v1 = (result.pca.varianceExplained[0] ?? 0).toFixed(1);
@@ -595,7 +973,7 @@ export function drawSamplePca(canvas, result, { palette = readGenomicsPalette() 
   ctx.textAlign = 'center';
   ctx.fillText(`PC1 (${v1}% variance)`, pad.left + plotW / 2, h - 10);
   ctx.save();
-  ctx.translate(16, pad.top + plotH / 2);
+  ctx.translate(14, pad.top + plotH / 2);
   ctx.rotate(-Math.PI / 2);
   ctx.fillText(`PC2 (${v2}% variance)`, 0, 0);
   ctx.restore();
@@ -628,25 +1006,96 @@ export function drawPhylogeneticTree(canvas, result, {
 
   const colors = seriesColors(palette);
   const groups = result.groups || [];
+  const tipInfoMap = new Map((result.tips || []).map((t) => [t.name, t]));
   const tipGroupMap = new Map((result.tips || []).map((t) => [t.name, t.group]));
   const groupColor = new Map(groups.map((g, i) => [g, colors[i % colors.length]]));
+  const tipCount = layout.tipCount || result.tipCount || 0;
+  const tipR = tipCount > 150 ? 1.4 : (tipCount > 40 ? 2.2 : 3.5);
+  const hitRegions = [];
+  let shownStride = 1;
+  let scaleBarRightX = 0;
+
+  const makeTipHitLabel = (node) => {
+    const info = tipInfoMap.get(node.name);
+    const grp = info?.group ? ` (${info.group})` : '';
+    const dist = Number.isFinite(info?.rootToTipDistance)
+      ? info.rootToTipDistance
+      : (Number.isFinite(node.trueDepth) ? node.trueDepth : node.depth);
+    const distStr = Number.isFinite(dist) ? ` · dist ${dist.toFixed(4)}` : '';
+    return `${node.name || 'tip'}${grp}${distStr}`;
+  };
 
   ctx.fillStyle = palette.text;
   ctx.font = '600 12px system-ui, sans-serif';
   ctx.textAlign = 'left';
   ctx.fillText(
-    `Phylogenetic Tree (${result.tipCount} tips · ${result.rooting} rooting · ${layoutMode})`,
+    truncateTextToWidth(ctx, `Phylogenetic Tree (${result.tipCount} tips · ${result.rooting} rooting · ${layoutMode})`, Math.max(80, w - 32)),
     16,
     20,
   );
 
+  // Horizontal group legend strip below title (capped to 1-2 rows so tips stay inside compact canvases)
+  const legendGroups = groups.slice(0, 8);
+  let legendH = 0;
+  if (legendGroups.length) {
+    ctx.font = '10px system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    const maxLegendRows = h < 260 ? 1 : 2;
+    const maxLegendX = w - 16;
+    const maxItemLabelW = Math.min(110, Math.max(40, w < 360 ? Math.floor((w - 64) / 2) : (w - 48)));
+    let lx = 20;
+    let ly = 35;
+    let rowsUsed = 1;
+    let renderedCount = 0;
+    for (let i = 0; i < legendGroups.length; i++) {
+      const g = legendGroups[i];
+      const lbl = truncateTextToWidth(ctx, String(g), maxItemLabelW);
+      const lblW = typeof ctx.measureText === 'function' ? (ctx.measureText(lbl)?.width || lbl.length * 6) : lbl.length * 6;
+      const itemW = 14 + lblW + 12;
+      const hasMoreAfter = (groups.length - (i + 1)) > 0;
+      const overflowReserve = rowsUsed === maxLegendRows && hasMoreAfter ? 28 : 0;
+      if (lx > 20 && lx + itemW + overflowReserve > maxLegendX) {
+        if (rowsUsed >= maxLegendRows) break;
+        rowsUsed += 1;
+        lx = 20;
+        ly = 35 + (rowsUsed - 1) * 16;
+      }
+      if (rowsUsed === maxLegendRows && lx + itemW + overflowReserve > maxLegendX && renderedCount > 0) {
+        break;
+      }
+      ctx.fillStyle = groupColor.get(g) || palette.primary;
+      ctx.beginPath();
+      ctx.arc(lx, ly, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = palette.textMuted;
+      ctx.fillText(lbl, lx + 8, ly + 3);
+      lx += itemW;
+      renderedCount += 1;
+    }
+    const omittedGroups = groups.length - renderedCount;
+    if (omittedGroups > 0) {
+      ctx.fillStyle = palette.textDim;
+      ctx.fillText(`+${omittedGroups}`, Math.min(lx, maxLegendX - 20), ly + 3);
+    }
+    legendH = rowsUsed * 16 + 4;
+  }
+
   if (layoutMode === 'radial') {
-    const cx = w / 2 - (groups.length ? 36 : 0);
-    const cy = h / 2 + 8;
-    const radius = Math.max(40, Math.min(w - 170, h - 100) / 2);
+    const topStart = 28 + legendH;
+    const availH = Math.max(24, h - topStart - 16);
+    const labelMargin = Math.min(104, Math.max(38, Math.round(Math.min(w, availH) * 0.21)));
+    const radius = Math.max(16, Math.min(w / 2 - labelMargin, availH / 2 - labelMargin));
+    const cx = w / 2;
+    const cy = topStart + availH / 2;
+    const denseRadial = tipCount > 36;
+    const labelBaseR = radius + 8;
+    const circ = 2 * Math.PI * labelBaseR;
+    const maxLabels = Math.max(8, Math.min(denseRadial ? 36 : tipCount, Math.floor(circ / (denseRadial ? 18 : 13))));
+    const labelStride = Math.max(1, Math.ceil(tipCount / maxLabels));
+    shownStride = labelStride;
 
     ctx.strokeStyle = palette.textMuted;
-    ctx.lineWidth = 1.4;
+    ctx.lineWidth = tipCount > 150 ? 0.65 : 1.4;
     for (const edge of layout.edges) {
       const r1 = edge.from.normX * radius;
       const r2 = edge.to.normX * radius;
@@ -659,37 +1108,80 @@ export function drawPhylogeneticTree(canvas, result, {
       ctx.stroke();
     }
 
+    let tipIdx = 0;
+    const maxRightX = w - 8;
     for (const node of layout.nodes) {
       if (!node.isTip) continue;
       const r = node.normX * radius;
       const a = node.angle;
-      const tx = cx + r * Math.cos(a);
-      const ty = cy + r * Math.sin(a);
+      const cosA = Math.cos(a);
+      const sinA = Math.sin(a);
+      const tx = cx + r * cosA;
+      const ty = cy + r * sinA;
       const grp = tipGroupMap.get(node.name);
       ctx.fillStyle = grp ? (groupColor.get(grp) || palette.primary) : palette.primary;
       ctx.beginPath();
-      ctx.arc(tx, ty, 3.5, 0, Math.PI * 2);
+      ctx.arc(tx, ty, tipR, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.save();
-      ctx.translate(cx + (r + 8) * Math.cos(a), cy + (r + 8) * Math.sin(a));
-      const flip = Math.cos(a) < 0;
-      ctx.rotate(flip ? a + Math.PI : a);
-      ctx.fillStyle = palette.text;
-      ctx.font = '10px ui-monospace, monospace';
-      ctx.textAlign = flip ? 'right' : 'left';
-      ctx.fillText(node.name.slice(0, 22), 0, 3);
-      ctx.restore();
+      hitRegions.push({
+        kind: 'point',
+        x: tx,
+        y: ty,
+        r: Math.max(3, tipR + 1),
+        priority: 1,
+        label: makeTipHitLabel(node),
+      });
+
+      const orderIdx = Number.isFinite(node.y) ? Math.round(node.y) : tipIdx;
+      if (orderIdx % labelStride === 0) {
+        const labelR = denseRadial ? Math.max(r + 8, radius + 8) : r + 8;
+        if (denseRadial && labelR > r + 10) {
+          ctx.save();
+          ctx.strokeStyle = palette.textDim;
+          ctx.lineWidth = 0.6;
+          ctx.setLineDash([2, 2]);
+          ctx.beginPath();
+          ctx.moveTo(tx, ty);
+          ctx.lineTo(cx + (labelR - 3) * cosA, cy + (labelR - 3) * sinA);
+          ctx.stroke();
+          ctx.restore();
+        }
+        const lx = cx + labelR * cosA;
+        const ly = cy + labelR * sinA;
+        let maxLabelPx = labelMargin - 12;
+        if (cosA > 1e-4) maxLabelPx = Math.min(maxLabelPx, (maxRightX - lx) / cosA);
+        else if (cosA < -1e-4) maxLabelPx = Math.min(maxLabelPx, (8 - lx) / cosA);
+        if (sinA > 1e-4) maxLabelPx = Math.min(maxLabelPx, (h - 20 - ly) / sinA);
+        else if (sinA < -1e-4) maxLabelPx = Math.min(maxLabelPx, (topStart + 4 - ly) / sinA);
+        maxLabelPx = Math.max(18, maxLabelPx);
+
+        ctx.save();
+        ctx.translate(lx, ly);
+        const flip = cosA < 0;
+        ctx.rotate(flip ? a + Math.PI : a);
+        ctx.fillStyle = palette.text;
+        ctx.font = '10px ui-monospace, monospace';
+        ctx.textAlign = flip ? 'right' : 'left';
+        ctx.fillText(truncateTextToWidth(ctx, node.name, maxLabelPx), 0, 3);
+        ctx.restore();
+      }
+      tipIdx += 1;
     }
   } else {
-    const pad = { left: 24, right: 165, top: 38, bottom: 38 };
-    const plotW = Math.max(80, w - pad.left - pad.right);
-    const plotH = Math.max(80, h - pad.top - pad.bottom);
+    const pad = {
+      left: 24,
+      right: Math.min(180, Math.max(Math.min(115, Math.round(w * 0.36)), Math.round(w * 0.24))),
+      top: 38 + legendH,
+      bottom: Math.min(38, Math.max(18, Math.round(h * 0.14))),
+    };
+    const plotW = Math.max(60, w - pad.left - pad.right);
+    const plotH = Math.max(24, h - pad.top - pad.bottom);
     const xOf = (n) => pad.left + n.normX * plotW;
     const yOf = (n) => pad.top + n.normY * plotH;
 
     ctx.strokeStyle = palette.textMuted;
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = tipCount > 150 ? 0.65 : 1.5;
     for (const edge of layout.edges) {
       const x1 = xOf(edge.from);
       const y1 = yOf(edge.from);
@@ -702,7 +1194,9 @@ export function drawPhylogeneticTree(canvas, result, {
       ctx.stroke();
     }
 
-    const labelStride = Math.max(1, Math.ceil((layout.tipCount * 12) / plotH));
+    const labelStride = Math.max(1, Math.ceil((Math.max(1, tipCount) * 14) / plotH));
+    shownStride = labelStride;
+    const maxTipLabelW = Math.max(80, pad.right - 16);
     let tipIdx = 0;
     for (const node of layout.nodes) {
       const nx = xOf(node);
@@ -711,13 +1205,22 @@ export function drawPhylogeneticTree(canvas, result, {
         const grp = tipGroupMap.get(node.name);
         ctx.fillStyle = grp ? (groupColor.get(grp) || palette.primary) : palette.primary;
         ctx.beginPath();
-        ctx.arc(nx, ny, 3.5, 0, Math.PI * 2);
+        ctx.arc(nx, ny, tipR, 0, Math.PI * 2);
         ctx.fill();
-        if (tipIdx % labelStride === 0) {
+        hitRegions.push({
+          kind: 'point',
+          x: nx,
+          y: ny,
+          r: Math.max(3, tipR + 1),
+          priority: 1,
+          label: makeTipHitLabel(node),
+        });
+        const orderIdx = Number.isFinite(node.y) ? Math.round(node.y) : tipIdx;
+        if (orderIdx % labelStride === 0) {
           ctx.fillStyle = palette.text;
           ctx.font = '11px ui-monospace, monospace';
           ctx.textAlign = 'left';
-          ctx.fillText(node.name.slice(0, 22), nx + 8, ny + 4);
+          ctx.fillText(truncateTextToWidth(ctx, node.name, maxTipLabelW), nx + 8, ny + 4);
         }
         tipIdx += 1;
       } else if (showSupport && node.support !== null && node.support !== undefined) {
@@ -733,7 +1236,7 @@ export function drawPhylogeneticTree(canvas, result, {
     if (result.hasBranchLengths && result.useBranchLengths !== false && scaleMax > 0) {
       const barLen = Number((scaleMax * 0.2).toPrecision(1));
       const barPx = (barLen / scaleMax) * plotW;
-      const yBar = h - 16;
+      const yBar = h - Math.max(12, Math.round(pad.bottom * 0.42));
       ctx.strokeStyle = palette.text;
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -743,23 +1246,29 @@ export function drawPhylogeneticTree(canvas, result, {
       ctx.fillStyle = palette.textMuted;
       ctx.font = '10px ui-monospace, monospace';
       ctx.textAlign = 'left';
-      ctx.fillText(`${barLen} subs/site`, pad.left + barPx + 8, yBar + 3);
+      const scaleText = `${barLen} subs/site`;
+      ctx.fillText(scaleText, pad.left + barPx + 8, yBar + 3);
+      const scaleTextW = typeof ctx.measureText === 'function'
+        ? (ctx.measureText(scaleText)?.width || scaleText.length * 6)
+        : scaleText.length * 6;
+      scaleBarRightX = pad.left + barPx + 8 + scaleTextW;
     }
   }
 
-  // Group legend
-  groups.slice(0, 8).forEach((g, idx) => {
-    const lx = w - 108;
-    const ly = 36 + idx * 16;
-    ctx.fillStyle = groupColor.get(g) || palette.primary;
-    ctx.beginPath();
-    ctx.arc(lx, ly, 4, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = palette.textMuted;
+  setCanvasHitRegions(canvas, hitRegions, { width: w, height: h });
+
+  if (shownStride > 1) {
+    ctx.fillStyle = palette.textDim;
     ctx.font = '10px system-ui, sans-serif';
-    ctx.textAlign = 'left';
-    ctx.fillText(String(g).slice(0, 14), lx + 8, ly + 3);
-  });
+    ctx.textAlign = 'right';
+    const fullNotice = `showing 1 in ${shownStride} labels · hover tips to inspect`;
+    const shortNotice = `1/${shownStride} labels`;
+    const availNoticeW = scaleBarRightX > 0 ? (w - 14 - (scaleBarRightX + 10)) : (w - 28);
+    if (availNoticeW >= 42) {
+      const notice = availNoticeW >= 230 ? fullNotice : shortNotice;
+      ctx.fillText(truncateTextToWidth(ctx, notice, availNoticeW), w - 14, h - 8);
+    }
+  }
 }
 
 /** Draw per-chromosome interval coverage comparison or output interval length distribution. */
@@ -768,12 +1277,46 @@ export function drawIntervalSummary(canvas, result, { mode = 'chroms', palette =
   ctx.fillStyle = palette.bg;
   ctx.fillRect(0, 0, w, h);
 
-  const pad = { left: 68, right: 24, top: 38, bottom: 48 };
+  const hasWarnings = Boolean(result?.warnings?.length);
+  const pad = { left: 74, right: 24, top: hasWarnings ? 52 : 38, bottom: 48 };
   const plotW = Math.max(80, w - pad.left - pad.right);
   const plotH = Math.max(80, h - pad.top - pad.bottom);
+  const gridColor = palette.grid || palette.border;
 
-  ctx.strokeStyle = palette.border;
-  ctx.strokeRect(pad.left, pad.top, plotW, plotH);
+  if (hasWarnings) {
+    ctx.fillStyle = palette.qualityMid;
+    ctx.font = '10px system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(truncateTextToWidth(ctx, `Notice: ${result.warnings[0]}`, plotW), pad.left, 36);
+  }
+
+  const drawYAxis = (maxVal, formatTick, axisTitle, { integer = false } = {}) => {
+    ctx.font = '10px ui-monospace, monospace';
+    const values = integer
+      ? integerTicks(maxVal, 5)
+      : [0, 1, 2, 3, 4].map((t) => (t / 4) * maxVal);
+    for (const val of values) {
+      const frac = maxVal > 0 ? val / maxVal : 0;
+      const y = pad.top + plotH - frac * (plotH - 12);
+      ctx.strokeStyle = gridColor;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(pad.left, y);
+      ctx.lineTo(pad.left + plotW, y);
+      ctx.stroke();
+      ctx.fillStyle = palette.textMuted;
+      ctx.textAlign = 'right';
+      ctx.fillText(formatTick(val), pad.left - 8, y + 3);
+    }
+    ctx.save();
+    ctx.translate(15, pad.top + plotH / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillStyle = palette.textMuted;
+    ctx.font = '11px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(axisTitle, 0, 0);
+    ctx.restore();
+  };
 
   if (mode === 'lengths') {
     const hist = result?.lengthHistogram;
@@ -783,6 +1326,8 @@ export function drawIntervalSummary(canvas, result, { mode = 'chroms', palette =
     ctx.font = '600 12px system-ui, sans-serif';
     ctx.textAlign = 'left';
     ctx.fillText(`Output Interval Length Distribution (${totalCount.toLocaleString()} intervals)`, pad.left, 20);
+    ctx.strokeStyle = palette.border;
+    ctx.strokeRect(pad.left, pad.top, plotW, plotH);
     if (!totalCount) return;
 
     let minL;
@@ -810,18 +1355,25 @@ export function drawIntervalSummary(canvas, result, { mode = 'chroms', palette =
     }
     const bins = counts.length;
     const maxC = Math.max(1, ...counts);
+    drawYAxis(maxC, (v) => Math.round(v).toLocaleString(), 'Count', { integer: true });
+
     const barW = plotW / bins;
     for (let i = 0; i < bins; i++) {
-      const bh = (counts[i] / maxC) * (plotH - 8);
+      const bh = (counts[i] / maxC) * (plotH - 12);
       ctx.fillStyle = palette.strandFwd;
       ctx.fillRect(pad.left + i * barW + 2, pad.top + plotH - bh, Math.max(2, barW - 4), bh);
     }
+    ctx.strokeStyle = palette.border;
+    ctx.strokeRect(pad.left, pad.top, plotW, plotH);
+
     ctx.fillStyle = palette.textMuted;
     ctx.font = '10px ui-monospace, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(`${minL.toLocaleString()} bp`, pad.left, pad.top + plotH + 16);
     ctx.textAlign = 'center';
-    ctx.fillText(`${minL} bp`, pad.left + 12, h - 18);
-    ctx.fillText(`${Math.round((minL + maxL) / 2)} bp`, pad.left + plotW / 2, h - 18);
-    ctx.fillText(`${maxL} bp`, pad.left + plotW - 14, h - 18);
+    ctx.fillText(`${Math.round((minL + maxL) / 2).toLocaleString()} bp`, pad.left + plotW / 2, pad.top + plotH + 16);
+    ctx.textAlign = 'right';
+    ctx.fillText(`${maxL.toLocaleString()} bp`, pad.left + plotW, pad.top + plotH + 16);
     return;
   }
 
@@ -830,7 +1382,11 @@ export function drawIntervalSummary(canvas, result, { mode = 'chroms', palette =
   ctx.font = '600 12px system-ui, sans-serif';
   ctx.textAlign = 'left';
   ctx.fillText(`Per-Chromosome Coverage (${result.operation.toUpperCase()})`, pad.left, 20);
-  if (!rows.length) return;
+  if (!rows.length) {
+    ctx.strokeStyle = palette.border;
+    ctx.strokeRect(pad.left, pad.top, plotW, plotH);
+    return;
+  }
 
   const hasB = rows.some((r) => r.bpB > 0);
   let maxBp = 1;
@@ -839,6 +1395,8 @@ export function drawIntervalSummary(canvas, result, { mode = 'chroms', palette =
     if (r.bpB > maxBp) maxBp = r.bpB;
     if (r.bpResult > maxBp) maxBp = r.bpResult;
   }
+  drawYAxis(maxBp, formatCompactBp, 'Coverage (bp)', { integer: maxBp <= 10 });
+
   const groupW = plotW / rows.length;
   const nBars = hasB ? 3 : 2;
   const barW = Math.max(3, (groupW * 0.78) / nBars);
@@ -858,6 +1416,9 @@ export function drawIntervalSummary(canvas, result, { mode = 'chroms', palette =
     ctx.textAlign = 'center';
     ctx.fillText(r.chrom.slice(0, 8), pad.left + (idx + 0.5) * groupW, pad.top + plotH + 16);
   });
+
+  ctx.strokeStyle = palette.border;
+  ctx.strokeRect(pad.left, pad.top, plotW, plotH);
 
   // Legend
   const items = hasB
@@ -888,38 +1449,55 @@ export function drawPrimerDashboard(canvas, result, { mode = 'amplicon', palette
     ctx.textAlign = 'left';
     ctx.fillText('Secondary Structures (37 °C Nearest-Neighbor ΔG)', 18, 22);
 
+    const fallbackStruct = { dG37: 0, involves3Prime: false, diagram: 'Not computed.' };
     const panels = [
-      ['Forward Hairpin', result.forward.hairpin],
-      ['Reverse Hairpin', result.reverse.hairpin],
-      ['Forward Homodimer', result.forward.homodimer],
-      ['F-R Heterodimer', result.heterodimer],
+      ['Forward Hairpin', result.forward?.hairpin || fallbackStruct],
+      ['Reverse Hairpin', result.reverse?.hairpin || fallbackStruct],
+      ['Forward Homodimer', result.forward?.homodimer || fallbackStruct],
+      ['Reverse Homodimer', result.reverse?.homodimer || fallbackStruct],
+      ['F-R Heterodimer', result.heterodimer || fallbackStruct],
     ];
-    const colW = Math.floor((w - 48) / 2);
-    const rowH = Math.floor((h - 56) / 2);
+    const marginX = 18;
+    const topY = 34;
+    const gapX = 12;
+    const gapY = 8;
+    const colW = Math.floor((w - marginX * 2 - gapX) / 2);
+    const rowH = Math.max(70, Math.floor((h - topY - 12 - gapY * 2) / 3));
+
     panels.forEach(([title, item], idx) => {
-      const col = idx % 2;
-      const row = Math.floor(idx / 2);
-      const px = 18 + col * (colW + 12);
-      const py = 36 + row * (rowH + 10);
+      const isFullRow = idx === 4;
+      const col = isFullRow ? 0 : (idx % 2);
+      const row = isFullRow ? 2 : Math.floor(idx / 2);
+      const px = marginX + col * (colW + gapX);
+      const py = topY + row * (rowH + gapY);
+      const pw = isFullRow ? (w - marginX * 2) : colW;
+
       ctx.fillStyle = palette.surface;
-      ctx.fillRect(px, py, colW, rowH);
+      ctx.fillRect(px, py, pw, rowH);
       ctx.strokeStyle = item.involves3Prime && item.dG37 <= -2 ? palette.qualityLow : palette.border;
-      ctx.strokeRect(px, py, colW, rowH);
+      ctx.strokeRect(px, py, pw, rowH);
 
       ctx.fillStyle = palette.text;
       ctx.font = '600 11px system-ui, sans-serif';
-      ctx.fillText(`${title} · ΔG = ${item.dG37.toFixed(2)} kcal/mol`, px + 10, py + 18);
+      ctx.textAlign = 'left';
+      ctx.fillText(`${title} · ΔG = ${item.dG37.toFixed(2)} kcal/mol`, px + 10, py + 16);
       if (item.involves3Prime) {
         ctx.fillStyle = palette.qualityLow;
         ctx.font = '600 10px system-ui, sans-serif';
-        ctx.fillText('3′ end involved', px + 10, py + 32);
+        ctx.textAlign = 'right';
+        ctx.fillText('3′ end involved', px + pw - 10, py + 16);
       }
 
       ctx.fillStyle = palette.textMuted;
-      ctx.font = '11px ui-monospace, monospace';
+      ctx.font = '10.5px ui-monospace, monospace';
+      ctx.textAlign = 'left';
       const lines = String(item.diagram || '').split('\n');
+      const maxChars = Math.max(12, Math.floor((pw - 20) / 6.5));
       lines.forEach((line, li) => {
-        ctx.fillText(line.slice(0, Math.floor((colW - 20) / 6.8)), px + 10, py + 52 + li * 16);
+        const ly = py + 34 + li * 14;
+        if (ly <= py + rowH - 6) {
+          ctx.fillText(line.slice(0, maxChars), px + 10, ly);
+        }
       });
     });
     return;
@@ -932,22 +1510,22 @@ export function drawPrimerDashboard(canvas, result, { mode = 'amplicon', palette
   ctx.fillText(
     `Primer QC & In-Silico PCR · F Tm ${result.forward.tmC.toFixed(1)} °C · R Tm ${result.reverse.tmC.toFixed(1)} °C · ΔTm ${result.deltaTmC.toFixed(1)} °C`,
     18,
-    22,
+    20,
   );
 
   // Template track box
   const tpl = result.templates[0];
   const trackX = 24;
-  const trackY = 44;
+  const trackY = 32;
   const trackW = w - 48;
-  const trackH = Math.min(130, Math.floor(h * 0.42));
+  const trackH = Math.min(108, Math.max(74, Math.floor(h * 0.34)));
   ctx.fillStyle = palette.surface;
   ctx.fillRect(trackX, trackY, trackW, trackH);
   ctx.strokeStyle = palette.border;
   ctx.strokeRect(trackX, trackY, trackW, trackH);
 
   if (tpl && tpl.length > 0) {
-    const midY = trackY + trackH * 0.52;
+    const midY = trackY + trackH * 0.54;
     const xOf = (pos) => trackX + 20 + (pos / tpl.length) * (trackW - 40);
     ctx.strokeStyle = palette.textMuted;
     ctx.lineWidth = 3;
@@ -981,32 +1559,82 @@ export function drawPrimerDashboard(canvas, result, { mode = 'amplicon', palette
     ctx.fillText('No template loaded (showing primer thermodynamic QC only).', trackX + 16, trackY + trackH / 2);
   }
 
-  // Thermodynamic metric bars below
-  const barTop = trackY + trackH + 24;
-  const metrics = [
-    ['Forward Tm (°C)', result.forward.tmC, 40, 80, palette.strandFwd],
-    ['Reverse Tm (°C)', result.reverse.tmC, 40, 80, palette.strandRev],
-    ['Forward GC (%)', result.forward.gcPercent, 0, 100, palette.qualityHigh],
-    ['Reverse GC (%)', result.reverse.gcPercent, 0, 100, palette.qualityMid],
-  ];
-  const barX = 156;
-  const barW = Math.max(80, w - barX - 72);
-  metrics.forEach(([label, val, lo, hi, color], idx) => {
-    const y = barTop + idx * 28;
-    ctx.fillStyle = palette.textMuted;
-    ctx.font = '11px system-ui, sans-serif';
-    ctx.textAlign = 'right';
-    ctx.fillText(label, barX - 10, y + 11);
-    ctx.fillStyle = palette.surface;
-    ctx.fillRect(barX, y, barW, 14);
-    const frac = Math.max(0, Math.min(1, (val - lo) / (hi - lo)));
-    ctx.fillStyle = color;
-    ctx.fillRect(barX, y, frac * barW, 14);
+  // Two distinct thermodynamic sub-groups with explicit scale headers & tick rulers
+  const barX = 148;
+  const barW = Math.max(80, w - barX - 82);
+  const gridColor = palette.grid || palette.border;
+
+  const drawMetricGroup = (topY, groupTitle, ticks, rows) => {
     ctx.fillStyle = palette.text;
-    ctx.font = '11px ui-monospace, monospace';
+    ctx.font = '600 10.5px system-ui, sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText(val.toFixed(1), barX + barW + 8, y + 11);
-  });
+    ctx.fillText(groupTitle, 24, topY);
+
+    ctx.font = '9.5px ui-monospace, monospace';
+    ctx.fillStyle = palette.textDim;
+    for (const [frac, tickLbl] of ticks) {
+      const tx = barX + frac * barW;
+      ctx.textAlign = frac === 0 ? 'left' : (frac === 1 ? 'right' : 'center');
+      ctx.fillText(tickLbl, tx, topY);
+    }
+
+    const barsTop = topY + 6;
+    const barsHeight = rows.length * 22 - 8;
+    ctx.strokeStyle = gridColor;
+    ctx.lineWidth = 1;
+    for (const [frac] of ticks) {
+      const tx = barX + frac * barW;
+      ctx.beginPath();
+      ctx.moveTo(tx, barsTop);
+      ctx.lineTo(tx, barsTop + barsHeight);
+      ctx.stroke();
+    }
+
+    rows.forEach(([label, val, lo, hi, color, unitStr], idx) => {
+      const y = barsTop + idx * 22;
+      ctx.fillStyle = palette.textMuted;
+      ctx.font = '11px system-ui, sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillText(label, barX - 10, y + 11);
+      ctx.fillStyle = palette.surface;
+      ctx.fillRect(barX, y, barW, 14);
+      const frac = Math.max(0, Math.min(1, (val - lo) / (hi - lo)));
+      ctx.fillStyle = color;
+      ctx.fillRect(barX, y, frac * barW, 14);
+      ctx.fillStyle = palette.text;
+      ctx.font = '11px ui-monospace, monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(`${val.toFixed(1)}${unitStr}`, barX + barW + 8, y + 11);
+    });
+    return barsTop + barsHeight;
+  };
+
+  const tmEndY = drawMetricGroup(
+    trackY + trackH + 22,
+    'Melting Temp (Tm °C)',
+    [[0, '40°C'], [0.5, '60°C'], [1, '80°C']],
+    [
+      ['Forward Tm', result.forward.tmC, 40, 80, palette.strandFwd, ' °C'],
+      ['Reverse Tm', result.reverse.tmC, 40, 80, palette.strandRev, ' °C'],
+    ],
+  );
+
+  ctx.strokeStyle = palette.border;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(24, tmEndY + 10);
+  ctx.lineTo(w - 24, tmEndY + 10);
+  ctx.stroke();
+
+  drawMetricGroup(
+    tmEndY + 28,
+    'GC Content (%)',
+    [[0, '0%'], [0.5, '50%'], [1, '100%']],
+    [
+      ['Forward GC', result.forward.gcPercent, 0, 100, palette.qualityHigh, '%'],
+      ['Reverse GC', result.reverse.gcPercent, 0, 100, palette.qualityMid, '%'],
+    ],
+  );
 }
 
 function residueColor(ch, alphabet, scheme, colInfo, palette) {
@@ -1054,11 +1682,15 @@ export function drawMsaAlignment(canvas, result, {
   const maxRows = Math.min(result.sequenceCount, Math.max(2, Math.floor(plotH / 16)));
   const rowH = Math.min(20, Math.floor(plotH / maxRows));
 
+  const isTruncated = Boolean(result.truncatedSeqs || result.truncatedCols);
+  const seqLabel = `${result.truncatedSeqs ? '≥' : ''}${result.sequenceCount}`;
+  const colLabel = `${result.truncatedCols ? '≥' : ''}${result.columnCount}`;
+  const capSuffix = isTruncated ? (result.identityComputed === false ? ' · preview capped' : ' · capped') : '';
   ctx.fillStyle = palette.text;
   ctx.font = '600 12px system-ui, sans-serif';
   ctx.textAlign = 'left';
   ctx.fillText(
-    `MSA (${result.sequenceCount} seqs × ${result.columnCount} cols · ${result.alphabet.toUpperCase()} · cols ${startCol + 1}–${startCol + visCols})`,
+    `MSA (${seqLabel} seqs × ${colLabel} cols · ${result.alphabet.toUpperCase()} · cols ${startCol + 1}–${startCol + visCols}${capSuffix})`,
     pad.left,
     18,
   );
@@ -1128,7 +1760,45 @@ export function drawIdentityMatrix(canvas, result, { palette = readGenomicsPalet
   const ids = result?.identityMatrix?.ids || [];
   const mat = result?.identityMatrix?.values || [];
   const n = ids.length;
-  if (!n) return;
+  if (result?.identityComputed === false || !n) {
+    const pad = { left: 32, right: 32, top: 36, bottom: 28 };
+    const boxW = Math.max(80, w - pad.left - pad.right);
+    const boxH = Math.max(80, h - pad.top - pad.bottom);
+    ctx.fillStyle = palette.text;
+    ctx.font = '600 12px system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('Pairwise Sequence Identity', pad.left, 20);
+    ctx.fillStyle = palette.surface;
+    ctx.fillRect(pad.left, pad.top, boxW, boxH);
+    ctx.strokeStyle = palette.border;
+    ctx.strokeRect(pad.left, pad.top, boxW, boxH);
+
+    const msg = 'Pairwise identity matrix is computed when you click Inspect alignment.';
+    ctx.fillStyle = palette.textMuted;
+    ctx.font = '12px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    const maxLineW = Math.max(80, boxW - 28);
+    const words = msg.split(/\s+/);
+    const lines = [];
+    let cur = '';
+    for (const word of words) {
+      const next = cur ? `${cur} ${word}` : word;
+      const nextW = typeof ctx.measureText === 'function' ? (ctx.measureText(next)?.width || next.length * 6.5) : next.length * 6.5;
+      if (cur && nextW > maxLineW) {
+        lines.push(cur);
+        cur = word;
+      } else {
+        cur = next;
+      }
+    }
+    if (cur) lines.push(cur);
+    const lineH = 17;
+    const startY = pad.top + boxH / 2 - ((lines.length - 1) * lineH) / 2 + 4;
+    lines.forEach((line, idx) => {
+      ctx.fillText(line, pad.left + boxW / 2, startY + idx * lineH);
+    });
+    return;
+  }
 
   const pad = { left: 100, right: 24, top: 36, bottom: 72 };
   const side = Math.max(80, Math.min(w - pad.left - pad.right, h - pad.top - pad.bottom));

@@ -30,6 +30,7 @@
     "./synteny": "./src/synteny.js",
     "./mapper": "./src/mapper.js",
     "./de": "./src/de.js",
+    "./preview": "./src/preview.js",
     "./report": "./src/report.js",
     "./runner": "./src/runner.js",
     "./cli-io": "./src/cli-io.js",

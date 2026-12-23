@@ -23,7 +23,8 @@ import { allOrAbort } from "./tasks.js";
 import { addDiscRoi, removeRoiAt } from "./core/rois.js";
 import { borderMargin } from "./core/pipeline.js";
 import { PATCH_SPECTRA_BUDGET, patchSpectraBytes } from "./core/registration.js";
-import { outputStem, roisCsv, shiftSvg, shiftsCsv, toInputType, traceSvg, tracesCsv } from "./outputs.js";
+import { outputStem, roisCsv, shiftsCsv, toInputType, traceSvg, tracesCsv } from "./outputs.js";
+import { buildTraceReportNodes } from "./report.js";
 import { displayNifti, displaySpacing, roiColormap } from "./display.js";
 import examples from "../examples.json";
 
@@ -81,6 +82,9 @@ function viewerReady() {
   attached ??= viewer.attachTo("gl1").then(() => {
     viewer.sliceType = SLICE_TYPE.AXIAL;
     viewer.isLegendVisible = false;
+    // A two-photon microscopy movie has no radiological patient axes.
+    viewer.isOrientationTextVisible = false;
+    viewer.isOrientCubeVisible = false;
     viewer.createExtensionContext().on("locationChange", (event) => {
       const vox = event.detail.vox;
       cursor = vox ? { x: Math.round(vox[0]), y: Math.round(vox[1]) } : null;
@@ -350,37 +354,33 @@ function buildOutputs() {
 
 function renderReport() {
   const { frames } = input.dims;
-  const rate = run.settings.frameRate;
-  const cells = run.analysis.cells;
-  const figure = (caption, svg) => {
-    const element = document.createElement("figure");
-    element.className = "nd-chart-figure";
-    const title = document.createElement("figcaption");
-    title.textContent = caption;
-    element.append(title);
-    element.insertAdjacentHTML("beforeend", svg);
-    return element;
-  };
-  const lead = document.createElement("p");
-  lead.className = "nd-report-lead";
-  const flagged = cells.filter((cell) => cell.undefinedSamples > 0).length;
-  lead.textContent = `${cells.length} ROIs${flagged ? ` · ${flagged} with a non-positive baseline (ΔF/F undefined)` : ""}`;
-  const notes = document.createElement("p");
-  notes.className = "nd-report-notes";
-  notes.textContent = "Grey: ΔF/F. Green: OASIS denoised calcium. Each row has its own scale, given at the left.";
-  const children = [lead, figure("ΔF/F per ROI", traceSvg(cells, frames, rate))];
-  if (run.settings.motion !== "none") children.push(figure("Rigid shifts", shiftSvg(run.shifts, rate)));
-  children.push(notes);
+  const children = buildTraceReportNodes({
+    cells: run.analysis.cells,
+    frames,
+    frameRate: run.settings.frameRate,
+    motion: run.settings.motion,
+    shifts: run.shifts,
+  });
   $("traceReport").replaceChildren(...children);
 }
 
 function setView(view) {
   toolbar.setActive(view);
-  const traces = view === "traces";
-  $("traceReport").hidden = !traces || !run;
-  $("gl1").hidden = traces && Boolean(run);
-  toolbar.contrast?.setAvailable(!(traces && Boolean(run)));
+  const traces = view === "traces" && Boolean(run);
+  $("traceReport").hidden = !traces;
+  $("gl1").hidden = traces;
+  toolbar.contrast?.setAvailable(!traces);
+  const overlayControl = toolbar.control("overlayOpacityControl");
+  if (overlayControl) overlayControl.hidden = traces;
+  frameControl.hidden = traces || !(shown === "input" || shown === "registered");
 }
+
+toolbar.addEventListener("nd-overlay-change", ({ detail }) => {
+  overlayOpacity = detail.value;
+  if (attached && viewer.volumes.length >= 2) {
+    void viewer.setVolume(1, { opacity: overlayOpacity }).catch(() => {});
+  }
+});
 
 toolbar.addEventListener("nd-view-change", ({ detail }) => {
   if (detail.value === "traces" && !run) {

@@ -68,6 +68,7 @@ test("hosted example handles download failure, retry, and cancel during inspecti
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 90000 });
   await expect(page.locator("#fileInfo")).toContainText("ParaVision 6.0.1");
   await expect(page.locator("#scanSelect")).toHaveValue("6:1");
+  await expect(page.locator("#emptyState")).toBeHidden();
   await expect(page.locator("#runButton")).toBeEnabled();
   expect(attempts).toBe(2);
 });
@@ -164,11 +165,13 @@ test("converts 2D TurboRARE, multi-slicepack localizer, and 3D FieldMap matching
   expect(sidecarText).not.toContain("1.2.3.4.5");
   expect(sidecarText).not.toContain("2020-01-12");
 
-  // 2. Switching scan clears stale outputs, then converts multi-slicepack localizer scan 3, pack 1
+  // 2. Switching scan clears stale outputs and auto-previews the new scan, then converts multi-slicepack localizer scan 3, pack 1
   await page.locator("#scanSelect").selectOption("3:1");
   await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(0);
   await expect(page.locator("#slicePackField")).toBeVisible();
+  await expect(page.locator("#emptyState")).toBeHidden({ timeout: 30000 });
   await page.locator("#slicePackSelect").selectOption("1");
+  await expect(page.locator("#emptyState")).toBeHidden({ timeout: 30000 });
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toHaveText(/^Converted scan 3 · /, { timeout: 60000 });
 

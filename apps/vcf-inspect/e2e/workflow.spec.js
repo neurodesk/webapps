@@ -10,6 +10,9 @@ test("pinned synthetic BGZF VCF inspects 11 PASS variants with Ts/Tv 2.00 and do
   await addRegressionFixture(page, example);
   await page.locator("select[data-neurodesk-example]").selectOption(example.id);
   await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, { timeout: 60000 });
+  await expect(page.locator("#emptyState")).toBeHidden();
+  await expect(page.locator("#report")).toBeVisible();
+  await expect(page.locator("#report")).toContainText("VCF");
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toContainText("VCF ready · 11 variants · Ts/Tv 2.00", { timeout: 60000 });
   await expect(page.locator("#report")).toContainText("NA12878_SYN");

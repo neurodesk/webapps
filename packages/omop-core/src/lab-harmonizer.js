@@ -309,6 +309,7 @@ function suppressCountPartition(counts, minCellCount, forcedSupIdx = null, lower
   const needsMore = () => {
     if (supIdx.size === 0) return false;
     if (supIdx.size === 1) return true;
+    if (positiveSupCount === 1) return true;
     if (positiveSupCount > 0 && supSum < minCellCount + lbSum - 1) return true;
     return isSuppressedCount(supSum, minCellCount);
   };
@@ -354,7 +355,7 @@ function findMeasurementSource(tables) {
   return null;
 }
 
-const MAX_HARMONIZED_EXPORT_ROWS = 50_000;
+const MAX_HARMONIZED_EXPORT_ROWS = 250_000;
 
 /**
  * OMOP Measurement & UCUM Unit Auditor / Harmonizer:
@@ -420,6 +421,7 @@ export function runLabHarmonizer(bundle, params = {}) {
         implausible: 0,
         flaggedRows: 0,
         unitCounts: new Map(),
+        convertedByUnit: new Map(),
         harmonizedUnits: new Set(),
         values: [],
       };
@@ -449,6 +451,7 @@ export function runLabHarmonizer(bundle, params = {}) {
       if (conv.converted) {
         convertedRows += 1;
         g.converted += 1;
+        if (canonUnit) g.convertedByUnit.set(canonUnit, (g.convertedByUnit.get(canonUnit) ?? 0) + 1);
       }
       g.harmonizedUnits.add(conv.unit || '(missing)');
       g.values.push(conv.value);
@@ -527,12 +530,18 @@ export function runLabHarmonizer(bundle, params = {}) {
   const totalPart = suppressCountPartition(sortedGroups.map(g => g.total), minCellCount, personSmallIdx, conceptLowerBounds);
   const numPart = suppressCountPartition(sortedGroups.map(g => g.numeric), minCellCount, new Set([...totalPart.supIdx, ...unitTotalSupConceptIdx]), conceptLowerBounds);
   const convForcedIdx = new Set([...numPart.supIdx, ...unitSupConceptIdx]);
+  const missForcedIdx = new Set([...numPart.supIdx, ...unitSupConceptIdx]);
+  sortedGroups.forEach((g, idx) => {
+    if (isSuppressedCount(g.numeric - g.converted, minCellCount)) convForcedIdx.add(idx);
+    if (isSuppressedCount(g.numeric - g.missingUnit, minCellCount)) missForcedIdx.add(idx);
+  });
   const convPart = suppressCountPartition(sortedGroups.map(g => g.converted), minCellCount, convForcedIdx);
-  const missPart = suppressCountPartition(sortedGroups.map(g => g.missingUnit), minCellCount, convForcedIdx);
+  const missPart = suppressCountPartition(sortedGroups.map(g => g.missingUnit), minCellCount, missForcedIdx);
   const flagPart = suppressCountPartition(sortedGroups.map(g => g.flaggedRows), minCellCount, numPart.supIdx);
+  const oorPart = suppressCountPartition(sortedGroups.map(g => g.outOfRange), minCellCount, flagPart.supIdx);
+  const impPart = suppressCountPartition(sortedGroups.map(g => g.implausible), minCellCount, flagPart.supIdx);
 
   let multiUnitConcepts = 0;
-  const anyConceptUnitSuppressTotal = unitTotalSupConceptIdx.size > 0;
 
   const headers = [
     'concept_id',
@@ -566,9 +575,22 @@ export function runLabHarmonizer(bundle, params = {}) {
     const isDimensionless = /\binr\b|\bph\b|specific gravity|\bratio\b|\bindex\b|\bscore\b|^[hil]$/i.test(g.name.trim());
 
     // When `records` or `numeric_rows` is suppressed for this concept, also mask EVERY unit count
-    // inside `distinct_units` so summing unit counts can never recover `g.numeric` / `g.total`.
+    // inside `distinct_units`. Sort suppressed units lexicographically by unit name (independent of
+    // frequency!) so descending count order can never imply `first >= second` across hidden units.
     const unitSummary = unitList.length
-      ? unitList.map(([u, cnt], uIdx) => `${u} (${recSup || numSup || unitPart.supIdx.has(uIdx) ? '[suppressed]' : String(cnt)})`).join('; ')
+      ? (() => {
+          const visibleEntries = [];
+          const hiddenEntries = [];
+          unitList.forEach(([u, cnt], uIdx) => {
+            if (recSup || numSup || unitPart.supIdx.has(uIdx)) hiddenEntries.push(u);
+            else visibleEntries.push([u, cnt]);
+          });
+          hiddenEntries.sort((a, b) => a.localeCompare(b));
+          return [
+            ...visibleEntries.map(([u, cnt]) => `${u} (${String(cnt)})`),
+            ...hiddenEntries.map(u => `${u} ([suppressed])`),
+          ].join('; ');
+        })()
       : (g.numeric > 0 ? (isDimensionless ? 'Dimensionless' : 'Missing units') : 'No numeric values');
 
     let status = 'OK';
@@ -621,13 +643,316 @@ export function runLabHarmonizer(bundle, params = {}) {
     .slice(0, 12)
     .map(({ g }) => ({ label: g.name, value: g.total }));
 
-  const displayTotalRows = totalPart.suppressTotal ? '[suppressed]' : suppressSmallCell(totalRows, minCellCount);
-  const displayNumericRows = (numPart.suppressTotal || anyConceptUnitSuppressTotal) ? '[suppressed]' : suppressSmallCell(numericRows, minCellCount);
-  const displayConvertedRows = (convPart.suppressTotal || convPart.supIdx.size > 0) ? '[suppressed]' : suppressSmallCell(convertedRows, minCellCount);
-  const displayMissingUnit = (missPart.suppressTotal || missPart.supIdx.size > 0) ? '[suppressed]' : suppressSmallCell(missingUnitNumeric, minCellCount);
-  const displayOutOfRange = (flagPart.suppressTotal || flagPart.supIdx.size > 0) ? '[suppressed]' : suppressSmallCell(outOfRangeRows, minCellCount);
-  const displayImplausible = (flagPart.suppressTotal || flagPart.supIdx.size > 0) ? '[suppressed]' : suppressSmallCell(implausibleRows, minCellCount);
-  const displayHarmonizedExported = (numPart.suppressTotal || anyConceptUnitSuppressTotal) ? '[suppressed]' : suppressSmallCell(harmonizedRows.length, minCellCount);
+  // Exact unit-level opacity checks across the full 3-way partition of numeric rows:
+  //   A = converted (named unit, converted)
+  //   B = missingUnit (no unit, never converted)
+  //   C = unconvertedWithUnit (named unit, not converted)
+  // with A + B + C = numeric. Every published grand total (Numeric, Converted, Missing) and their
+  // joint remainder C = Numeric - Converted - Missing must leave >= 2 truly opaque concept rows with
+  // sufficient slack above the per-slot lower bounds (counting visible unit names even when numeric_rows is hidden!).
+  const rowOpacity = sortedGroups.map((g, idx) => {
+    const { unitList, unitPart } = conceptUnitData[idx];
+    const isNumHidden = totalPart.supIdx.has(idx) || numPart.supIdx.has(idx) || unitTotalSupConceptIdx.has(idx);
+    const unconverted = Math.max(0, g.numeric - g.converted);
+    const nonMissing = Math.max(0, g.numeric - g.missingUnit);
+    const unconvNamed = Math.max(0, g.numeric - g.converted - g.missingUnit);
+
+    let unknownConv = 0;
+    let unknownConvLb = 0;
+    let unknownUnconv = 0;
+    let unknownUnconvLb = 0;
+    let unknownMiss = 0;
+    let unknownMissLb = 0;
+    let unknownPres = 0;
+    let unknownPresLb = 0;
+    let unknownC = 0;
+    let unknownCLb = 0;
+    let hasSmallHiddenConvSlot = false;
+    let hasSmallHiddenUnconvSlot = false;
+    let hasSmallHiddenPresSlot = false;
+
+    if (isNumHidden) {
+      let convUnitNames = 0;
+      let nonConvUnitNames = 0;
+      for (const [uName, cnt] of unitList) {
+        const cCnt = g.convertedByUnit.get(uName) ?? 0;
+        const ncCnt = Math.max(0, cnt - cCnt);
+        if (cCnt > 0) {
+          convUnitNames += 1;
+          if (isSuppressedCount(cCnt, minCellCount)) hasSmallHiddenConvSlot = true;
+        }
+        if (ncCnt > 0) {
+          nonConvUnitNames += 1;
+          if (isSuppressedCount(ncCnt, minCellCount)) hasSmallHiddenUnconvSlot = true;
+        }
+        if (isSuppressedCount(cnt, minCellCount)) hasSmallHiddenPresSlot = true;
+      }
+      if (isSuppressedCount(g.missingUnit, minCellCount)) hasSmallHiddenUnconvSlot = true;
+      if (g.converted > 0) {
+        unknownConv = g.converted;
+        unknownConvLb = Math.max(1, convUnitNames);
+      }
+      if (unconverted > 0) {
+        unknownUnconv = unconverted;
+        unknownUnconvLb = Math.max(1, nonConvUnitNames + (g.missingUnit > 0 ? 1 : 0));
+      }
+      if (g.missingUnit > 0) {
+        unknownMiss = g.missingUnit;
+        unknownMissLb = 1;
+      }
+      if (nonMissing > 0) {
+        unknownPres = nonMissing;
+        unknownPresLb = Math.max(1, unitList.length);
+      }
+      if (unconvNamed > 0) {
+        unknownC = unconvNamed;
+        unknownCLb = Math.max(1, nonConvUnitNames);
+      }
+    } else {
+      let hidConv = 0;
+      let hidConvSlots = 0;
+      let hidNcNamed = 0;
+      let hidNcNamedSlots = 0;
+      for (const uIdx of unitPart.supIdx) {
+        if (uIdx < unitList.length) {
+          const [uName, cnt] = unitList[uIdx];
+          const cCnt = g.convertedByUnit.get(uName) ?? 0;
+          const ncCnt = Math.max(0, cnt - cCnt);
+          if (cCnt > 0) {
+            hidConv += cCnt;
+            hidConvSlots += 1;
+            if (isSuppressedCount(cCnt, minCellCount)) hasSmallHiddenConvSlot = true;
+          }
+          if (ncCnt > 0) {
+            hidNcNamed += ncCnt;
+            hidNcNamedSlots += 1;
+            if (isSuppressedCount(ncCnt, minCellCount)) hasSmallHiddenUnconvSlot = true;
+          }
+          if (isSuppressedCount(cnt, minCellCount)) hasSmallHiddenPresSlot = true;
+        }
+      }
+      const hidMiss = unitPart.supIdx.has(unitList.length) ? g.missingUnit : 0;
+      if (isSuppressedCount(hidMiss, minCellCount)) hasSmallHiddenUnconvSlot = true;
+      const hidMissSlots = hidMiss > 0 ? 1 : 0;
+      const hidNonConv = hidNcNamed + hidMiss;
+      const hidNonConvSlots = hidNcNamedSlots + hidMissSlots;
+      const hidPres = hidConv + hidNcNamed;
+      const hidPresSlots = hidConvSlots + hidNcNamedSlots;
+
+      if (hidConv > 0 && hidNonConv > 0) {
+        unknownConv = hidConv;
+        unknownConvLb = hidConvSlots;
+        unknownUnconv = hidNonConv;
+        unknownUnconvLb = hidNonConvSlots;
+      }
+      if (hidMiss > 0 && hidPres > 0) {
+        unknownMiss = hidMiss;
+        unknownMissLb = hidMissSlots;
+        unknownPres = hidPres;
+        unknownPresLb = hidPresSlots;
+      }
+      if (hidNcNamed > 0 && (hidConv > 0 || hidMiss > 0)) {
+        unknownC = hidNcNamed;
+        unknownCLb = hidNcNamedSlots;
+      }
+    }
+    return {
+      isNumHidden,
+      unconverted,
+      nonMissing,
+      unconvNamed,
+      unknownConv,
+      unknownConvLb,
+      unknownUnconv,
+      unknownUnconvLb,
+      unknownMiss,
+      unknownMissLb,
+      unknownPres,
+      unknownPresLb,
+      unknownC,
+      unknownCLb,
+      hasSmallHiddenConvSlot,
+      hasSmallHiddenUnconvSlot,
+      hasSmallHiddenPresSlot,
+    };
+  });
+
+  let opaqueConvRows = 0;
+  let opaqueConvSum = 0;
+  let opaqueConvLb = 0;
+  let opaqueUnconvRows = 0;
+  let opaqueUnconvSum = 0;
+  let opaqueUnconvLb = 0;
+  let allConvOpaqueVisibleNum = true;
+  let hasSensitiveConv = false;
+  let hasSensitiveUnconv = false;
+
+  for (const idx of convPart.supIdx) {
+    const g = sortedGroups[idx];
+    const op = rowOpacity[idx];
+    if (
+      isSuppressedCount(g.converted, minCellCount)
+      || isSuppressedCount(op.unknownConv, minCellCount)
+      || (op.unknownConv > 0 && (op.hasSmallHiddenConvSlot || op.unknownConv < minCellCount + op.unknownConvLb - 1))
+    ) {
+      hasSensitiveConv = true;
+    }
+    if (
+      isSuppressedCount(op.unconverted, minCellCount)
+      || isSuppressedCount(op.unknownUnconv, minCellCount)
+      || (op.unknownUnconv > 0 && (op.hasSmallHiddenUnconvSlot || op.unknownUnconv < minCellCount + op.unknownUnconvLb - 1))
+    ) {
+      hasSensitiveUnconv = true;
+    }
+    if (op.unknownConv > 0) {
+      opaqueConvRows += 1;
+      opaqueConvSum += op.unknownConv;
+      opaqueConvLb += op.unknownConvLb;
+      if (op.isNumHidden) allConvOpaqueVisibleNum = false;
+    }
+    if (op.unknownUnconv > 0) {
+      opaqueUnconvRows += 1;
+      opaqueUnconvSum += op.unknownUnconv;
+      opaqueUnconvLb += op.unknownUnconvLb;
+      if (op.isNumHidden) allConvOpaqueVisibleNum = false;
+    }
+  }
+  const convDirectInsufficient = hasSensitiveConv && (
+    opaqueConvRows < 2
+    || opaqueConvSum < minCellCount + opaqueConvLb - 1
+    || (allConvOpaqueVisibleNum && opaqueUnconvSum < minCellCount + opaqueUnconvLb - 1)
+  );
+  const convComplementInsufficient = hasSensitiveUnconv && (
+    opaqueUnconvRows < 2
+    || opaqueUnconvSum < minCellCount + opaqueUnconvLb - 1
+    || (allConvOpaqueVisibleNum && opaqueConvSum < minCellCount + opaqueConvLb - 1)
+  );
+  const convOpaqueInsufficient = minCellCount > 0 && (convDirectInsufficient || convComplementInsufficient);
+
+  let opaqueMissRows = 0;
+  let opaqueMissSum = 0;
+  let opaqueMissLb = 0;
+  let opaquePresRows = 0;
+  let opaquePresSum = 0;
+  let opaquePresLb = 0;
+  let allMissOpaqueVisibleNum = true;
+  let hasSensitiveMiss = false;
+  let hasSensitivePres = false;
+
+  for (const idx of missPart.supIdx) {
+    const g = sortedGroups[idx];
+    const op = rowOpacity[idx];
+    if (isSuppressedCount(g.missingUnit, minCellCount) || isSuppressedCount(op.unknownMiss, minCellCount)) {
+      hasSensitiveMiss = true;
+    }
+    if (
+      isSuppressedCount(op.nonMissing, minCellCount)
+      || isSuppressedCount(op.unknownPres, minCellCount)
+      || (op.unknownPres > 0 && (op.hasSmallHiddenPresSlot || op.unknownPres < minCellCount + op.unknownPresLb - 1))
+    ) {
+      hasSensitivePres = true;
+    }
+    if (op.unknownMiss > 0) {
+      opaqueMissRows += 1;
+      opaqueMissSum += op.unknownMiss;
+      opaqueMissLb += op.unknownMissLb;
+      if (op.isNumHidden) allMissOpaqueVisibleNum = false;
+    }
+    if (op.unknownPres > 0) {
+      opaquePresRows += 1;
+      opaquePresSum += op.unknownPres;
+      opaquePresLb += op.unknownPresLb;
+      if (op.isNumHidden) allMissOpaqueVisibleNum = false;
+    }
+  }
+  const missDirectInsufficient = hasSensitiveMiss && (
+    opaqueMissRows < 2
+    || opaqueMissSum < minCellCount + opaqueMissLb - 1
+    || (allMissOpaqueVisibleNum && opaquePresSum < minCellCount + opaquePresLb - 1)
+  );
+  const missComplementInsufficient = hasSensitivePres && (
+    opaquePresRows < 2
+    || opaquePresSum < minCellCount + opaquePresLb - 1
+    || (allMissOpaqueVisibleNum && opaqueMissSum < minCellCount + opaqueMissLb - 1)
+  );
+  const missOpaqueInsufficient = minCellCount > 0 && (missDirectInsufficient || missComplementInsufficient);
+
+  // Joint 3-way partition guard for C = Numeric - Converted - Missing (unconverted rows with a named unit).
+  // Publishing both Converted and Missing alongside known Numeric total exposes C_hidden = (Numeric - Converted - Missing) - C_visible;
+  // withhold both KPIs whenever C_total or C_hidden is small, or only 1 opaque row carries hidden C (or slack < k),
+  // preventing `Numeric - Converted - Missing` from reconstructing suppressed non-converting units!
+  const unconvNamedTotal = Math.max(0, numericRows - convertedRows - missingUnitNumeric);
+  let opaqueCRows = 0;
+  let opaqueCSum = 0;
+  let opaqueCLb = 0;
+  let anyRowHasHiddenC = false;
+  let allNumRowsVisible = true;
+  rowOpacity.forEach(op => {
+    if (op.isNumHidden) allNumRowsVisible = false;
+    if (op.unknownC > 0) {
+      anyRowHasHiddenC = true;
+      opaqueCRows += 1;
+      opaqueCSum += op.unknownC;
+      opaqueCLb += op.unknownCLb;
+    }
+  });
+
+  let supUnflagged = 0;
+  for (const idx of flagPart.supIdx) supUnflagged += Math.max(0, sortedGroups[idx].numeric - sortedGroups[idx].flaggedRows);
+
+  const displayTotalRows = totalPart.suppressTotal
+    ? '[suppressed]'
+    : suppressSmallCell(totalRows, minCellCount);
+  const displayNumericRows = (
+    numPart.suppressTotal
+    || isSuppressedCount(totalRows - numericRows, minCellCount)
+  ) ? '[suppressed]' : suppressSmallCell(numericRows, minCellCount);
+
+  const rawConvSup = convPart.suppressTotal
+    || convOpaqueInsufficient
+    || isSuppressedCount(numericRows - convertedRows, minCellCount)
+    || (convPart.supIdx.size > 0 && isSuppressedCount(opaqueUnconvSum, minCellCount));
+  const rawMissSup = missPart.suppressTotal
+    || missOpaqueInsufficient
+    || isSuppressedCount(numericRows - missingUnitNumeric, minCellCount)
+    || (missPart.supIdx.size > 0 && isSuppressedCount(opaquePresSum, minCellCount));
+
+  const numericTotalKnown = displayNumericRows !== '[suppressed]' || allNumRowsVisible;
+  const threeWayJointUnsafe = minCellCount > 0
+    && numericTotalKnown
+    && !rawConvSup
+    && !rawMissSup
+    && (
+      isSuppressedCount(unconvNamedTotal, minCellCount)
+      || (anyRowHasHiddenC && (
+        opaqueCRows < 2
+        || isSuppressedCount(opaqueCSum, minCellCount)
+        || opaqueCSum < minCellCount + opaqueCLb - 1
+      ))
+    );
+
+  const displayConvertedRows = (rawConvSup || threeWayJointUnsafe)
+    ? '[suppressed]'
+    : suppressSmallCell(convertedRows, minCellCount);
+  const displayMissingUnit = (rawMissSup || threeWayJointUnsafe)
+    ? '[suppressed]'
+    : suppressSmallCell(missingUnitNumeric, minCellCount);
+  const displayOutOfRange = (
+    flagPart.suppressTotal
+    || oorPart.suppressTotal
+    || isSuppressedCount(numericRows - outOfRangeRows, minCellCount)
+    || (flagPart.supIdx.size > 0 && isSuppressedCount(supUnflagged, minCellCount))
+  ) ? '[suppressed]' : suppressSmallCell(outOfRangeRows, minCellCount);
+  const displayImplausible = (
+    flagPart.suppressTotal
+    || impPart.suppressTotal
+    || isSuppressedCount(numericRows - implausibleRows, minCellCount)
+    || (flagPart.supIdx.size > 0 && isSuppressedCount(supUnflagged, minCellCount))
+  ) ? '[suppressed]' : suppressSmallCell(implausibleRows, minCellCount);
+  const displayHarmonizedExported = (
+    numPart.suppressTotal
+    || isSuppressedCount(totalRows - numericRows, minCellCount)
+  ) ? '[suppressed]' : suppressSmallCell(harmonizedRows.length, minCellCount);
   const harmonizedTruncated = numericRows > MAX_HARMONIZED_EXPORT_ROWS;
 
   return {

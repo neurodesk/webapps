@@ -43,8 +43,9 @@ function viewerReady() {
   attached ??= viewer.attachTo("gl1").then(() => {
     viewer.sliceType = layout;
     viewer.isLegendVisible = false;
-    // Anatomical letters (A, L) mean nothing on a microscope stack.
+    // Anatomical letters (A, L) and 3D orientation cube mean nothing on a microscope stack.
     viewer.isOrientationTextVisible = false;
+    viewer.isOrientCubeVisible = false;
     viewer.createExtensionContext().on("locationChange", (event) => {
       $("location").textContent = event.detail.string;
     });

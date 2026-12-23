@@ -551,7 +551,7 @@ export function runDoseProfiler(dataset, params = {}) {
 
   const rows = [];
   const tierRows = [];
-  const plotItems = [];
+  const plotCandidates = [];
 
   drugs.forEach((d, idx) => {
     const isSup = supSet.has(idx);
@@ -598,15 +598,51 @@ export function runDoseProfiler(dataset, params = {}) {
       }
     }
 
-    if (!isSup && plotItems.length < 15) {
-      plotItems.push({
-        label: d.drugName,
-        value: d.personCount,
-        displayValue: !doseQuantSup && d.med !== null
-          ? `${d.personCount.toLocaleString('en-US')} pts (med ${formatDose(d.med)} ${d.unit})`
-          : `${d.personCount.toLocaleString('en-US')} pts`,
-      });
+    if (!isSup && plotCandidates.length < 15) {
+      plotCandidates.push({ d, doseQuantSup });
     }
+  });
+
+  // Disambiguate plotted bars whenever the same drugName appears across multiple dose/unit strata
+  const DOSE_SOURCE_TAGS = {
+    prescriptions_order: 'order',
+    prescriptions_daily: 'daily',
+    drug_strength: 'strength',
+    rxnorm_unit_strength: 'rxnorm',
+    duration_only: 'duration',
+  };
+  const plottedNameCounts = new Map();
+  const plottedNameUnitCounts = new Map();
+  for (const { d } of plotCandidates) {
+    const nKey = d.drugName.toLowerCase();
+    const nuKey = `${nKey}|${String(d.unit ?? '').toLowerCase()}`;
+    plottedNameCounts.set(nKey, (plottedNameCounts.get(nKey) ?? 0) + 1);
+    plottedNameUnitCounts.set(nuKey, (plottedNameUnitCounts.get(nuKey) ?? 0) + 1);
+  }
+  const usedLabels = new Set();
+  const plotItems = plotCandidates.map(({ d, doseQuantSup }) => {
+    const nKey = d.drugName.toLowerCase();
+    const nuKey = `${nKey}|${String(d.unit ?? '').toLowerCase()}`;
+    let label = d.drugName;
+    if ((plottedNameCounts.get(nKey) ?? 0) > 1) {
+      if ((plottedNameUnitCounts.get(nuKey) ?? 0) === 1) {
+        label = `${d.drugName} (${d.unit})`;
+      } else {
+        const srcTag = DOSE_SOURCE_TAGS[d.doseSource] ?? d.doseSource;
+        label = `${d.drugName} (${srcTag}, ${d.unit})`;
+      }
+    }
+    if (usedLabels.has(label) && d.drugId && d.drugId !== '—') {
+      label = `${label} [${d.drugId}]`;
+    }
+    usedLabels.add(label);
+    return {
+      label,
+      value: d.personCount,
+      displayValue: !doseQuantSup && d.med !== null
+        ? `${d.personCount.toLocaleString('en-US')} pts (med ${formatDose(d.med)} ${d.unit})`
+        : `${d.personCount.toLocaleString('en-US')} pts`,
+    };
   });
 
   const drugsWithDose = drugs.filter(d => d.doses.length > 0).length;

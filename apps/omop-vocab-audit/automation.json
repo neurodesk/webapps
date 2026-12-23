@@ -72,8 +72,7 @@
         "upgradedJson": {
           "type": "file:json",
           "mediaType": "application/json",
-          "minimum": 0,
-          "maximum": 1
+          "minimum": 0
         },
         "summary": {
           "type": "file:json",

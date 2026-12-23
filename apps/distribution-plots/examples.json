@@ -1,17 +1,25 @@
 [
   {
-    "id": "orthodont-growth",
-    "label": "Orthodontic growth · 27 subjects",
-    "description": "Longitudinal craniofacial distances in millimetres at ages 8, 10, 12 and 14 from the UNC study (nlme Orthodont).",
-    "expectedResult": "Use visit and distance_mm to explore the 108 longitudinal observations.",
+    "id": "palmer-penguins",
+    "label": "Palmer Penguins · 344 observations",
+    "description": "Palmer Station LTER, 2007–2009. Independent body-mass distributions across three penguin species with original missing values retained (Gorman et al., palmerpenguins, CC0).",
+    "expectedResult": "Raincloud plot and quartile summary across three species (342 complete rows; Gentoo median 5,000 g vs Adelie and Chinstrap 3,700 g).",
+    "license": "CC0-1.0",
     "files": [
       {
         "role": "dataset",
-        "name": "orthodont.csv",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
-        "sha256": "35fbc2217cc2d1f34dcf95981c5bde62d9958aa4907815d6002044d5e5758ea2",
-        "bytes": 1181
+        "name": "penguins.csv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/penguins.csv",
+        "sha256": "f204db2c753b0937caac3cb35258562c14f073e4bbc76be24b4c51ce22767a93",
+        "bytes": 15241
       }
-    ]
+    ],
+    "automation": {
+      "parameters": {
+        "group": "species",
+        "column": "body_mass_g",
+        "style": "Raincloud"
+      }
+    }
   }
 ]

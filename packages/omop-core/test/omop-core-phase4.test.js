@@ -80,15 +80,15 @@ test('survival engine computes exact Aalen-Johansen CIF, Greenwood RMST, log-ran
   // RMST = 10*1 + 20*0.75 + 10*0.375 = 28.75
   assert.ok(Math.abs(aj.rmst - 28.75) < 1e-9);
 
-  // Two-arm synthetic OMOP cohort: 20 Target (12 early events, 5 competing deaths) vs 20 Comparator (6 late events, 5 competing deaths)
+  // Two-arm synthetic OMOP cohort: 22 Target (12 early events, 5 competing deaths, 5 censored) vs 22 Comparator (6 late events, 5 competing deaths, 11 censored)
   const personRows = ['person_id,gender_concept_id,year_of_birth'];
   const obsRows = ['observation_period_id,person_id,observation_period_start_date,observation_period_end_date,period_type_concept_id'];
   const eraRows = ['drug_era_id,person_id,drug_concept_id,drug_era_start_date,drug_era_end_date,drug_exposure_count'];
   const condRows = ['condition_occurrence_id,person_id,condition_concept_id,condition_start_date,condition_end_date,condition_type_concept_id'];
   const deathRows = ['person_id,death_date'];
   let cid = 1;
-  for (let i = 1; i <= 40; i += 1) {
-    const isTarget = i <= 20;
+  for (let i = 1; i <= 44; i += 1) {
+    const isTarget = i <= 22;
     personRows.push(`${i},${i % 2 === 0 ? 8532 : 8507},${1950 + (i % 20)}`);
     obsRows.push(`${i},${i},2018-01-01,2023-12-31,44814724`);
     eraRows.push(`${i},${i},${isTarget ? 1118084 : 1124300},2020-01-01,2020-06-01,1`);
@@ -96,9 +96,9 @@ test('survival engine computes exact Aalen-Johansen CIF, Greenwood RMST, log-ran
       condRows.push(`${cid++},${i},192671,2020-02-15,2020-02-15,32020`);
     } else if (isTarget && i <= 17) {
       deathRows.push(`${i},2020-03-01`);
-    } else if (!isTarget && i <= 26) {
+    } else if (!isTarget && i <= 28) {
       condRows.push(`${cid++},${i},192671,2020-09-01,2020-09-01,32020`);
-    } else if (!isTarget && i <= 31) {
+    } else if (!isTarget && i <= 33) {
       deathRows.push(`${i},2020-04-01`);
     }
   }

@@ -148,7 +148,39 @@ export function runAchillesExplorer(bundle, params = {}) {
     throw new Error('Load either precomputed achilles_results.csv or an OMOP CDM dataset containing person.csv.');
   }
 
-  const totalPersons = person.rows.length;
+  // Analysis 2 (Gender), 3 (Year of birth), 4 (Race)
+  // Deduplicate valid non-null person_id rows first so prevalence denominators match distinct valid persons.
+  const pIdx = person.index('person_id');
+  const gIdx = person.index('gender_concept_id');
+  const yIdx = person.index('year_of_birth');
+  const rIdx = person.index('race_concept_id');
+  const validPersonIds = new Set();
+  const genderCounts = new Map();
+  const yobCounts = new Map();
+  const raceCounts = new Map();
+  const birthYears = [];
+
+  for (const r of person.rows) {
+    if (pIdx >= 0) {
+      const pidRaw = r[pIdx];
+      if (pidRaw === null || pidRaw === undefined || String(pidRaw).trim() === '') continue;
+      const pid = String(pidRaw);
+      if (validPersonIds.has(pid)) continue;
+      validPersonIds.add(pid);
+    }
+    const g = gIdx >= 0 && r[gIdx] !== null ? String(r[gIdx]) : '0';
+    genderCounts.set(g, (genderCounts.get(g) ?? 0) + 1);
+    const y = yIdx >= 0 && r[yIdx] !== null ? Number(r[yIdx]) : null;
+    if (Number.isFinite(y) && y >= 1850 && y <= 2100) {
+      birthYears.push(y);
+      const yrKey = String(Math.trunc(y));
+      yobCounts.set(yrKey, (yobCounts.get(yrKey) ?? 0) + 1);
+    }
+    const rc = rIdx >= 0 && r[rIdx] !== null ? String(r[rIdx]) : '0';
+    raceCounts.set(rc, (raceCounts.get(rc) ?? 0) + 1);
+  }
+
+  const totalPersons = pIdx >= 0 ? validPersonIds.size : person.rows.length;
   const achillesRows = [];
   const pushRow = (analysisId, stratum1, stratumName, count, denom = totalPersons, forceSuppressed = false) => {
     achillesRows.push({
@@ -163,28 +195,6 @@ export function runAchillesExplorer(bundle, params = {}) {
   };
 
   pushRow(1, '', 'All persons', totalPersons, totalPersons);
-
-  // Analysis 2 (Gender), 3 (Year of birth), 4 (Race)
-  const gIdx = person.index('gender_concept_id');
-  const yIdx = person.index('year_of_birth');
-  const rIdx = person.index('race_concept_id');
-  const genderCounts = new Map();
-  const yobCounts = new Map();
-  const raceCounts = new Map();
-  const birthYears = [];
-
-  for (const r of person.rows) {
-    const g = gIdx >= 0 && r[gIdx] !== null ? String(r[gIdx]) : '0';
-    genderCounts.set(g, (genderCounts.get(g) ?? 0) + 1);
-    const y = yIdx >= 0 && r[yIdx] !== null ? Number(r[yIdx]) : null;
-    if (Number.isFinite(y) && y >= 1850 && y <= 2100) {
-      birthYears.push(y);
-      const yrKey = String(Math.trunc(y));
-      yobCounts.set(yrKey, (yobCounts.get(yrKey) ?? 0) + 1);
-    }
-    const rc = rIdx >= 0 && r[rIdx] !== null ? String(r[rIdx]) : '0';
-    raceCounts.set(rc, (raceCounts.get(rc) ?? 0) + 1);
-  }
 
   const genderEntries = [...genderCounts.entries()]
     .sort((a, b) => b[1] - a[1])
@@ -222,10 +232,11 @@ export function runAchillesExplorer(bundle, params = {}) {
     const eCol = obsTable.index('observation_period_end_date');
     const firstObsByPerson = new Map();
     for (const r of obsTable.rows) {
-      const pid = pCol >= 0 ? r[pCol] : null;
+      const pidRaw = pCol >= 0 ? r[pCol] : null;
+      const pid = pidRaw !== null ? String(pidRaw) : null;
       const s = sCol >= 0 ? parseIsoDate(r[sCol]) : null;
       const e = eCol >= 0 ? parseIsoDate(r[eCol]) : null;
-      if (pid === null || s === null || e === null || e < s) continue;
+      if (pid === null || !validPersonIds.has(pid) || s === null || e === null || e < s) continue;
       const prev = firstObsByPerson.get(pid);
       if (!prev || s < prev[0]) firstObsByPerson.set(pid, [s, e]);
       const yStart = new Date(s).getUTCFullYear();
@@ -273,11 +284,11 @@ export function runAchillesExplorer(bundle, params = {}) {
       3,
       'Year of birth distribution',
       suppressSmallCell(byDist.count, minCellCount),
-      minCellCount > 0 ? '—' : byDist.min,
-      byDist.p25,
-      byDist.median,
-      byDist.p75,
-      minCellCount > 0 ? '—' : byDist.max,
+      minCellCount > 0 ? '—' : String(byDist.min),
+      String(byDist.p25),
+      String(byDist.median),
+      String(byDist.p75),
+      minCellCount > 0 ? '—' : String(byDist.max),
       `${byDist.mean} ± ${byDist.sd}`,
     ]);
   }
@@ -302,9 +313,11 @@ export function runAchillesExplorer(bundle, params = {}) {
     domainsPopulated += 1;
     const personsByConcept = new Map();
     for (const r of acc.rows) {
-      const pid = r[pCol];
+      const pidRaw = r[pCol];
       const cid = r[cCol];
-      if (pid === null || cid === null) continue;
+      if (pidRaw === null || cid === null) continue;
+      const pid = String(pidRaw);
+      if (!validPersonIds.has(pid)) continue;
       let set = personsByConcept.get(cid);
       if (!set) {
         set = new Set();

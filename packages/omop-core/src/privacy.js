@@ -83,12 +83,22 @@ export function redactText(text, tokens = []) {
   return result;
 }
 
-export function formatNumber(value, digits = 2) {
+export function formatNumber(value, digits = 2, { fixed = false, group = true } = {}) {
   if (value === null || value === undefined || value === '') return '—';
   if (typeof value === 'string') return value;
   if (!Number.isFinite(value)) return value > 0 ? '∞' : (value < 0 ? '-∞' : '—');
-  if (Number.isInteger(value)) return value.toLocaleString('en-US');
-  return value.toFixed(digits);
+  if (!fixed && Number.isInteger(value)) {
+    return group ? value.toLocaleString('en-US') : String(value);
+  }
+  return group
+    ? value.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })
+    : value.toFixed(digits);
+}
+
+export function formatPValue(p) {
+  if (p === null || p === undefined || p === '' || !Number.isFinite(Number(p))) return '—';
+  const n = Number(p);
+  return n < 0.0001 ? '<0.0001' : n.toFixed(4);
 }
 
 export function formatPercent(numerator, denominator, digits = 1) {
@@ -123,12 +133,13 @@ export function daysBetween(startUtcMs, endUtcMs) {
   return Math.round((endUtcMs - startUtcMs) / 86_400_000);
 }
 
-const RAW_INTEGER_COL_RE = /^(?:.*_id|id|year|yob|year_of_birth|birth_year|stratum_1)$/i;
+const RAW_INTEGER_COL_RE = /^(?:.*_id|id|year|yob|year_of_birth|birth_year|min_yob|max_yob|.*_yob|.*_year|stratum_1)$/i;
 
-export function formatOmopTableCell(value, header) {
+export function formatOmopTableCell(value, header, { fixedDecimals = false } = {}) {
   if (typeof value === 'number') {
-    const rawInt = RAW_INTEGER_COL_RE.test(String(header ?? '').trim()) && Number.isInteger(value);
-    return rawInt ? String(value) : formatNumber(value);
+    const isRawCol = RAW_INTEGER_COL_RE.test(String(header ?? '').trim());
+    if (isRawCol && Number.isInteger(value)) return String(value);
+    return formatNumber(value, 2, { fixed: fixedDecimals, group: !isRawCol });
   }
   return value === null || value === undefined || value === '' ? '—' : String(value);
 }

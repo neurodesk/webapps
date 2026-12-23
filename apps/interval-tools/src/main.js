@@ -13,6 +13,7 @@ import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { drawIntervalSummary } from "@neurodesk/genomics-core/plots-wave2";
+import { createInputPreviewController } from "@neurodesk/genomics-core/preview";
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
 import { createGenomicsRunController } from "@neurodesk/genomics-core/runner";
 import { serializeDelimited } from "@neurodesk/genomics-core/tables";
@@ -71,6 +72,10 @@ let trackBFromExample = false;
 const exampleTrackBFiles = new WeakSet();
 let currentRun = null;
 let activeView = "chroms";
+
+const preview = createInputPreviewController({
+  onUpdate: () => renderActiveView(),
+});
 
 function status(message, isError = false, channel = "technical") {
   const el = $("statusText");
@@ -141,8 +146,18 @@ function renderActiveView() {
   const reportEl = $("report");
   const emptyEl = $("emptyState");
   const hasRun = Boolean(currentRun);
-  emptyEl.hidden = hasRun;
   if (!hasRun) {
+    if (preview.hasPreview()) {
+      const pv = preview.getState();
+      emptyEl.hidden = true;
+      canvas.hidden = true;
+      reportEl.hidden = false;
+      reportEl.innerHTML = pv.html;
+      $("viewerPrimary").textContent = pv.primaryText || (currentFileA ? currentFileA.name : "");
+      $("viewerSecondary").textContent = pv.secondaryText || (currentFileB ? `Track B: ${currentFileB.name}` : "");
+      return;
+    }
+    emptyEl.hidden = false;
     canvas.hidden = false;
     reportEl.hidden = true;
     clearCanvas(canvas, { palette: readGenomicsPalette(document) });
@@ -150,6 +165,7 @@ function renderActiveView() {
     $("viewerSecondary").textContent = currentFileB ? `Track B: ${currentFileB.name}` : "";
     return;
   }
+  emptyEl.hidden = true;
 
   const { result } = currentRun;
   const palette = readGenomicsPalette(document);
@@ -164,8 +180,9 @@ function renderActiveView() {
   }
 
   const jacText = result.jaccard ? ` · Jaccard ${result.jaccard.jaccard.toFixed(4)}` : "";
+  const warnSuffix = result.warnings?.length ? ` · Notice: ${result.warnings[0]}` : "";
   $("viewerPrimary").textContent = `${result.operation.toUpperCase()} · ${result.resultCount.toLocaleString()} intervals · ${result.totalResultBp.toLocaleString()} bp${jacText}`;
-  $("viewerSecondary").textContent = `${result.byChrom.length} contig(s)`;
+  $("viewerSecondary").textContent = `${result.byChrom.length} contig(s)${warnSuffix}`;
 }
 
 const results = createResultList({
@@ -215,7 +232,17 @@ function setInputs(fileA, fileB, { announcePrimary = true, announceSecondary = f
   $("outputSection").open = false;
   updateInputUi();
   progress.reset(currentFileA ? "Ready" : "Drag and drop files");
-  renderActiveView();
+  if (currentFileA || currentFileB) {
+    preview.load(currentFileA ? [currentFileA] : [], {
+      kind: "intervals",
+      secondaryFiles: currentFileB ? [currentFileB] : [],
+      actionLabel: "Run operation",
+      missingNote: !currentFileA ? "Attach Track A (.bed or .gff3) to run interval operations." : "",
+    });
+  } else {
+    preview.clear();
+    renderActiveView();
+  }
   if (announcePrimary) runner.announceFiles(currentFileA ? [currentFileA] : []);
   if (announceSecondary) announceTrackB(currentFileB, { restoreWithUndo: restoreSecondaryWithUndo });
 }
@@ -225,6 +252,8 @@ async function runAnalysis(externalSignal, overrideParams) {
   const runA = currentFileA;
   const runB = currentFileB;
   const run = runner.beginRun(externalSignal);
+  const previewWasLoading = preview.getState().status === "loading";
+  preview.cancel();
   $("runButton").disabled = true;
   progress.begin(`Running interval algebra on ${runA.name}…`);
 
@@ -280,8 +309,12 @@ async function runAnalysis(externalSignal, overrideParams) {
     results.render(currentRun.files);
     $("outputSection").open = true;
 
+    if (result.warnings?.length) {
+      for (const w of result.warnings) log.log(w, "warn", "analysis");
+    }
     const jacStr = result.jaccard ? ` · Jaccard ${result.jaccard.jaccard.toFixed(4)}` : "";
-    const doneMsg = `Intervals ready · ${result.resultCount} output · ${result.totalResultBp} bp${jacStr}`;
+    const warnTag = result.warnings?.length ? ` · Notice: ${result.warnings[0]}` : "";
+    const doneMsg = `Intervals ready · ${result.resultCount} output · ${result.totalResultBp} bp${jacStr}${warnTag}`;
     log.log(doneMsg, "info", "analysis");
     progress.end(doneMsg);
     status(doneMsg, false, "technical");
@@ -300,6 +333,11 @@ async function runAnalysis(externalSignal, overrideParams) {
       currentRun = null;
       results.render();
       $("outputSection").open = false;
+      if (error?.name !== "AbortError") {
+        preview.suppress();
+      } else if (previewWasLoading) {
+        void preview.reload();
+      }
       renderActiveView();
       progress.reset(currentFileA ? "Ready" : "Drag and drop files");
       if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");
@@ -392,6 +430,7 @@ registerAppAutomation({
 });
 
 window.addEventListener("pagehide", () => {
+  preview.cancel();
   exampleControl.destroy();
   runner.supersedeActive();
   stopThemeWatch();

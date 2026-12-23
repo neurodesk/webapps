@@ -1,29 +1,36 @@
 [
   {
-    "id": "t1-head",
-    "label": "T1-weighted brain MRI with acquisition metadata",
-    "description": "A structural brain scan and its BIDS sidecar.",
-    "expectedResult": "Run quality control to view segmentation and download a QC report.",
+    "id": "mr-art-standard",
+    "label": "Still defaced T1w brain MRI (MR-ART)",
+    "license": "CC0-1.0",
+    "source": "OpenNeuro ds004173 (MR-ART, Nárai et al. 2022, Scientific Data, sub-000103, acq-standard)",
+    "description": "Defaced 3D T1-weighted MPRAGE of a still adult participant rated 1 (good) by experts; MR-ART sub-000103 (OpenNeuro ds004173, CC0).",
+    "expectedResult": "Run quality control to view brain tissue segmentation and download an MRIQC-style JSON quality report.",
     "files": [
       {
         "role": "image",
-        "name": "t1_crop.nii.gz",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12eb1069c34097b7c0881b22e1f7e4ed953aa5cc/browserqc/t1_crop.nii.gz",
-        "sha256": "1a91502c8997981a1103cc5f2a3ada12c79dfb0498047f9e931fa358bb953886",
-        "bytes": 8788862
-      },
+        "name": "sub-000103_acq-standard_T1w.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/9afd0f8eabb2e0348c413530fbff42f7bf7a5134/brainqcnet/examples/sub-000103_acq-standard_T1w.nii.gz",
+        "sha256": "5cbe235acfdccd9b6f406a6f5a6f5bd61483ead7789c8d7ec6167dc64cb3c7bc",
+        "bytes": 11088525
+      }
+    ]
+  },
+  {
+    "id": "mr-art-headmotion",
+    "label": "Head-motion defaced T1w brain MRI (MR-ART)",
+    "license": "CC0-1.0",
+    "source": "OpenNeuro ds004173 (MR-ART, Nárai et al. 2022, Scientific Data, sub-000103, acq-headmotion2)",
+    "description": "Defaced 3D T1-weighted MPRAGE of the same participant nodding on cue, rated 3 (severe motion) by experts; MR-ART sub-000103, acq-headmotion2 (OpenNeuro ds004173, CC0).",
+    "expectedResult": "Run quality control to inspect degraded contrast and motion metrics relative to the still MR-ART scan.",
+    "files": [
       {
-        "role": "metadata",
-        "name": "t1_crop.json",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12eb1069c34097b7c0881b22e1f7e4ed953aa5cc/browserqc/t1_crop.json",
-        "sha256": "5201efd81abd53a7adc5b698517894ed8b9ca1cb5ed57b30a075ba1010bb4da8",
-        "bytes": 474
+        "role": "image",
+        "name": "sub-000103_acq-headmotion2_T1w.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/9afd0f8eabb2e0348c413530fbff42f7bf7a5134/brainqcnet/examples/sub-000103_acq-headmotion2_T1w.nii.gz",
+        "sha256": "754432d53bf5013ac672f0370b6427fab73a2954e0fdc9e8cb7b380f70978b6d",
+        "bytes": 11626660
       }
-    ],
-    "automation": {
-      "roles": {
-        "metadata": "sidecar"
-      }
-    }
+    ]
   }
 ]

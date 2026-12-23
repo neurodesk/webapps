@@ -28,8 +28,11 @@ test('form values become run settings, and errors name their field', () => {
   assert.equal(field({ voxelSizeUm: [5, 2, 2], orientation: 'asr', register: false, detect: true, detection: { ballOverlapFraction: 2 } }), 'ballOverlapFraction');
 });
 
-test('outputs are named after the input', () => {
+test('outputs are named after the input and distinguish registered vs non-registered grids', () => {
   assert.equal(outputNames('cellfinder-crop.ome.tif').candidates, 'cellfinder-crop_candidates.csv');
   assert.equal(outputNames('cellfinder-crop.ome.tif').marks, 'cellfinder-crop_candidates.nii.gz');
+  assert.equal(outputNames('cellfinder-crop.ome.tif', { register: false }).sample, 'cellfinder-crop_display-grid.nii.gz');
+  assert.equal(outputNames('brainreg-test-brain.ome.tif', { register: true }).sample, 'brainreg-test-brain_atlas-grid.nii.gz');
+  assert.equal(outputNames('brainreg-test-brain.ome.tif').sample, 'brainreg-test-brain_atlas-grid.nii.gz');
   assert.equal(outputNames('my brain.zarr').registeredAtlas, 'my_brain_registered-atlas.nii.gz');
 });

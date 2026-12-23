@@ -1,12 +1,222 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { analyze } from "../src/analyze.js";
+import { analyze, toGrayscaleBackground } from "../src/analyze.js";
+import {
+  ALLEN_CCFV3_DIVISIONS,
+  describeAtlasRegions,
+  isAllenCcfLabelSet,
+  resolveAllenStructure,
+} from "../src/allen-ccf.js";
+import { csv, parseTable } from "../../../packages/analysis-workspace/src/tables.js";
+import { readNiftiVolume } from "../../../packages/components/src/file-io/nifti-volume.js";
 import { nii } from "../../../test-utils/analysis-volume.mjs";
 
-test("Rodent Atlas · Register atlas", async () => {
+function identityEngine() {
+  return async () => ({
+    register: ({ moving }) => ({
+      warped: moving,
+      seed: 42,
+      transforms: {
+        "0GenericAffine.mat": new Uint8Array([1, 2, 3]),
+        "1Warp.nii.gz": new Uint8Array([4, 5]),
+        "1InverseWarp.nii.gz": new Uint8Array([6, 7]),
+      },
+    }),
+    apply: ({ moving }) => moving,
+    release: () => {},
+    terminate: () => {},
+  });
+}
+
+test("Rodent Atlas · Register atlas rejects empty labels and mismatched grids", async () => {
   await assert.rejects(analyze({ image: nii([1, 2]), template: nii([3, 4]), labels: nii([0, 0]) }), /empty/);
   await assert.rejects(
     analyze({ image: nii([1, 2]), template: nii([3, 4]), labels: nii([1, 2, 3]) }),
     /grids differ/
   );
+});
+
+test("Rodent Atlas annotates all 12 Allen CCFv3 major divisions and overlays Transferred atlas onto subject MRI", async () => {
+  const allenIds = [313, 315, 354, 477, 512, 549, 698, 703, 771, 803, 1089, 1097];
+  const expectedNames = {
+    313: ["MB", "Midbrain"],
+    315: ["Isocortex", "Isocortex"],
+    354: ["MY", "Medulla"],
+    477: ["STR", "Striatum"],
+    512: ["CB", "Cerebellum"],
+    549: ["TH", "Thalamus"],
+    698: ["OLF", "Olfactory areas"],
+    703: ["CTXsp", "Cortical subplate"],
+    771: ["P", "Pons"],
+    803: ["PAL", "Pallidum"],
+    1089: ["HPF", "Hippocampal formation"],
+    1097: ["HY", "Hypothalamus"],
+  };
+
+  // Non-uniform MRI intensities across all 12 labeled voxels so background underlay has visible grayscale contrast
+  const subjectSignal = allenIds.map((_, idx) => 100 + idx * 50);
+  const templateSignal = allenIds.map((_, idx) => 200 + idx * 25);
+
+  const result = await analyze(
+    {
+      image: nii(subjectSignal),
+      template: nii(templateSignal),
+      labels: nii(allenIds),
+    },
+    {},
+    { createEngine: identityEngine() },
+  );
+
+  // Table preserves numeric label column in ascending order while adding official Allen CCFv3 acronym & structure
+  assert.deepEqual(result.tables.metrics.columns, [
+    "label",
+    "acronym",
+    "structure",
+    "voxels",
+    "volume_mm3",
+    "mean_signal",
+    "sd",
+  ]);
+  const parsedCsv = parseTable(csv(result.tables.metrics));
+  assert.deepEqual(parsedCsv.map((row) => Number(row.label)), allenIds);
+  for (const row of parsedCsv) {
+    const [acronym, name] = expectedNames[Number(row.label)];
+    assert.equal(row.acronym, acronym);
+    assert.equal(row.structure, name);
+  }
+  assert.equal(result.details.labelOntology, "Allen Mouse Brain CCFv3");
+
+  // Bar chart labels use legible official Allen acronyms fitting within view.js's 10-char tick budget
+  assert.deepEqual(
+    result.plot.labels,
+    allenIds.map((id) => expectedNames[id][0]),
+  );
+  assert.ok(result.plot.labels.every((label) => label.length <= 10));
+
+  // Transferred atlas preview carries a dedicated grayscale MRI underlay instead of rendering on pure black
+  const alignedPreview = result.images.aligned.preview;
+  assert.equal(alignedPreview.labels, true);
+  assert.ok(alignedPreview.background instanceof Uint8Array);
+  assert.equal(alignedPreview.background.length, alignedPreview.data.length);
+  assert.notEqual(alignedPreview.background.buffer, alignedPreview.data.buffer);
+  assert.ok(alignedPreview.overlayAlpha > 0 && alignedPreview.overlayAlpha < 1);
+  assert.ok(alignedPreview.background.some((v) => v > 100), "MRI underlay should carry bright anatomical signal");
+
+  // Exported aligned NIfTI retains exact integer Allen CCFv3 label IDs
+  const exported = readNiftiVolume(result.images.aligned.bytes);
+  const exportedIds = [...new Set(exported.data.filter((v) => v > 0))].sort((a, b) => a - b);
+  assert.deepEqual(exportedIds, allenIds);
+});
+
+test("Rodent Atlas avoids false Allen attribution on custom atlases and verifies pure Allen subsets", async () => {
+  assert.equal(resolveAllenStructure(1, [1, 2, 73]), null);
+  assert.equal(resolveAllenStructure(73, [1, 2, 73]), null);
+  assert.equal(resolveAllenStructure(313, [1, 2, 313]), null);
+  assert.equal(resolveAllenStructure(313, [313]), null);
+  assert.deepEqual(
+    resolveAllenStructure(73, [73, 313, 315, 512]),
+    { acronym: "VS", name: "ventricular systems" },
+  );
+  assert.deepEqual(
+    resolveAllenStructure(313, [313], { labelFileName: "ccf-divisions.nii.gz" }),
+    { acronym: "MB", name: "Midbrain" },
+  );
+  assert.equal(ALLEN_CCFV3_DIVISIONS[1089].name, "Hippocampal formation");
+
+  // Large sequential custom atlas crossing 73, 313, 315 must NOT trigger Allen attribution
+  const sequential320 = Array.from({ length: 320 }, (_, i) => i + 1);
+  assert.equal(isAllenCcfLabelSet(sequential320), false);
+  assert.equal(isAllenCcfLabelSet([1, 2, 313], { labelFileName: "ccf-divisions.nii.gz" }), false);
+
+  // Stray matching ID [1, 2, 313] on a custom atlas must NOT annotate 313 as Midbrain or set labelOntology
+  const strayMatchResult = await analyze(
+    {
+      image: nii([50, 100, 150]),
+      template: nii([40, 80, 120]),
+      labels: nii([1, 2, 313]),
+    },
+    {},
+    { createEngine: identityEngine() },
+  );
+  assert.equal(strayMatchResult.details.labelOntology, undefined);
+  assert.deepEqual(strayMatchResult.plot.labels, ["1", "2", "313"]);
+  for (const row of strayMatchResult.tables.metrics.rows) {
+    assert.equal(row[1], null);
+    assert.equal(row[2], null);
+  }
+  const strayCsv = parseTable(csv(strayMatchResult.tables.metrics));
+  for (const row of strayCsv) {
+    assert.equal(row.acronym, "");
+    assert.equal(row.structure, "");
+  }
+
+  // Single matching ID [313] without verified Allen filename/metadata must NOT receive Allen ontology
+  const singleIdResult = await analyze(
+    {
+      image: nii([50, 100]),
+      template: nii([40, 80]),
+      labels: nii([313, 313]),
+    },
+    {},
+    { createEngine: identityEngine() },
+  );
+  assert.equal(singleIdResult.details.labelOntology, undefined);
+  assert.deepEqual(singleIdResult.plot.labels, ["313"]);
+  assert.equal(singleIdResult.tables.metrics.rows[0][1], null);
+  assert.equal(singleIdResult.tables.metrics.rows[0][2], null);
+
+  // Sequential custom atlas [1..10] must remain unannotated
+  const seq10 = Array.from({ length: 10 }, (_, i) => i + 1);
+  const seqResult = await analyze(
+    {
+      image: nii(seq10.map((v) => v * 10)),
+      template: nii(seq10.map((v) => v * 12)),
+      labels: nii(seq10),
+    },
+    {},
+    { createEngine: identityEngine() },
+  );
+  assert.equal(seqResult.details.labelOntology, undefined);
+  assert.deepEqual(seqResult.plot.labels, seq10.map(String));
+  for (const row of seqResult.tables.metrics.rows) {
+    assert.equal(row[1], null);
+    assert.equal(row[2], null);
+  }
+
+  // Pure multi-division Allen subset (>= 3 known Allen divisions, 100% match) retains full Allen provenance
+  const subsetResult = await analyze(
+    {
+      image: nii([100, 150, 200]),
+      template: nii([90, 140, 190]),
+      labels: nii([313, 315, 512]),
+    },
+    {},
+    { createEngine: identityEngine() },
+  );
+  assert.equal(subsetResult.details.labelOntology, "Allen Mouse Brain CCFv3");
+  assert.deepEqual(subsetResult.plot.labels, ["MB", "Isocortex", "CB"]);
+  assert.deepEqual(
+    subsetResult.tables.metrics.rows.map((r) => [r[0], r[1], r[2]]),
+    [
+      [313, "MB", "Midbrain"],
+      [315, "Isocortex", "Isocortex"],
+      [512, "CB", "Cerebellum"],
+    ],
+  );
+
+  // Constant or non-finite MRI intensities map cleanly to finite 0..255 background values
+  const flatBg = toGrayscaleBackground(new Float32Array([5, 5, Number.NaN, 5]));
+  assert.ok(flatBg instanceof Uint8Array);
+  assert.equal(flatBg.length, 4);
+  assert.ok(flatBg.every((v) => v >= 0 && v <= 255));
+
+  // Long acronyms (> 10 chars like "fiber tracts") fall back to numeric ID for chart x-ticks in a verified Allen atlas
+  const { regions, hasAllenLabels } = describeAtlasRegions([
+    { id: 313, n: 10, mm3: 0.08, mean: 1, sd: 0 },
+    { id: 315, n: 10, mm3: 0.08, mean: 1, sd: 0 },
+    { id: 1009, n: 10, mm3: 0.08, mean: 1, sd: 0 },
+  ]);
+  assert.equal(hasAllenLabels, true);
+  assert.equal(regions[2].name, "fiber tracts");
+  assert.equal(regions[2].chartLabel, "1009");
 });

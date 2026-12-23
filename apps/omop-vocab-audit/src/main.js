@@ -34,14 +34,16 @@ mountOmopWorkspace({
         viewable: false,
       };
     }
-    const upgraded = result.artifacts?.find(a => a.name === 'upgraded_concept_set.json');
-    if (upgraded) {
-      out.upgradedJson = {
+    const upgradedArts = (result.artifacts ?? []).filter(a => a.name.startsWith('upgraded_') && a.name.endsWith('.json'));
+    upgradedArts.forEach((upgraded, idx) => {
+      const key = idx === 0 ? 'upgradedJson' : `upgradedJson_${idx + 1}`;
+      out[key] = {
+        role: 'upgradedJson',
         description: upgraded.label ?? 'Upgraded Concept Set (JSON)',
-        file: new File([upgraded.content], `${stem}_upgraded_concept_set.json`, { type: 'application/json' }),
+        file: new File([upgraded.content], `${stem}_${upgraded.name}`, { type: 'application/json' }),
         viewable: false,
       };
-    }
+    });
     return out;
   },
 });

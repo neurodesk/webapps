@@ -11,6 +11,8 @@ import { segment3D } from "./stardist3d.js";
 
 ort.env.wasm.wasmPaths = { wasm: wasmURL, mjs: wasmModuleURL };
 ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(8, navigator.hardwareConcurrency || 1) : 1;
+// Suppress benign ORT opset-13 UpsampleBase deprecation warnings printed to stderr/console.error.
+ort.env.logLevel = "error";
 
 const progress = (value, message) => self.postMessage({ type: "progress", value, message });
 const log = (message) => self.postMessage({ type: "log", message });
@@ -24,7 +26,11 @@ self.onmessage = async ({ data: job }) => {
       onProgress: ({ fraction }) => progress(0.1 * (fraction || 0), `Downloading StarDist ${spec.name} · ${Math.floor(100 * (fraction || 0))} %`),
     });
     log(`Model ${spec.name} ready in ${((performance.now() - fetched) / 1000).toFixed(1)} s`);
-    const session = await ort.InferenceSession.create(model, { executionProviders: ["wasm"], graphOptimizationLevel: "all" });
+    const session = await ort.InferenceSession.create(model, {
+      executionProviders: ["wasm"],
+      graphOptimizationLevel: "all",
+      logSeverityLevel: 3,
+    });
     log(`ONNX Runtime ${ort.env.versions?.web ?? ""} on WebAssembly, ${ort.env.wasm.numThreads} threads`);
     const started = performance.now();
     let result;

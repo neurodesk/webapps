@@ -10,6 +10,8 @@ test("pinned synthetic pSYN19 plasmid maps features, switches views, and downloa
   await addRegressionFixture(page, example);
   await page.locator("select[data-neurodesk-example]").selectOption(example.id);
   await expect(page.locator("#fileInfo")).toContainText("pSYN19.gb", { timeout: 60000 });
+  await expect(page.locator("#emptyState")).toBeHidden();
+  await expect(page.locator("#canvas")).toBeVisible();
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toContainText("Map ready · pSYN19 (2,400 bp)", { timeout: 60000 });
 
@@ -36,4 +38,20 @@ test("real pUC19 M77789.2 GenBank example maps 2,686 bp circular vector with Eco
   await page.locator("nd-viewer-toolbar").getByRole("button", { name: "Features & Sites", exact: true }).click();
   await expect(page.locator("#report")).toContainText("EcoRI");
   await expect(page.locator("#report")).toContainText("HindIII");
+});
+
+test("linear FASTA sequence previews immediately in Linear mode automatically", async ({ page }) => {
+  await page.goto("./");
+  const linearFasta = `>linear_amplicon\n${"ATGCTAGCTAGCTAGCATGC".repeat(15)}\n`;
+  await page.locator("#datasetInput").setInputFiles({
+    name: "linear_amplicon.fasta",
+    mimeType: "text/plain",
+    buffer: Buffer.from(linearFasta, "utf8"),
+  });
+
+  await expect(page.locator("#emptyState")).toBeHidden();
+  await expect(page.locator("#canvas")).toBeVisible();
+  await expect(page.locator("#viewerPrimary")).toContainText("linear_amplicon");
+  await expect(page.locator("nd-viewer-toolbar").getByRole("button", { name: "Linear", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("nd-viewer-toolbar").getByRole("button", { name: "Circular", exact: true })).toHaveAttribute("aria-pressed", "false");
 });

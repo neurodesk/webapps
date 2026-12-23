@@ -886,7 +886,7 @@ export function runCohortOverlap(dataset, params = {}) {
     })),
   }, null, 2);
 
-  const note = `Compared ${k} cohorts (${cohorts.map(c => c.name).join(', ')}) across ${publishUnion ? unionN.toLocaleString('en-US') : '[suppressed]'} union subjects.${supList.length > 0 ? ` Rare exclusive intersections rolled up under complementary small-cell protection (<${minCellCount}).` : ''} Pairwise overlap matrix and cohort attrition tables are available in Downloads.`;
+  const note = `Compared ${k} cohorts (${cohorts.map(c => c.name).join(', ')}) across ${publishUnion ? unionN.toLocaleString('en-US') : '[suppressed]'} union subjects.${supList.length > 0 ? ` Rare exclusive intersections rolled up under complementary small-cell protection (<${minCellCount}).` : ''} Pairwise Jaccard summary shown below; full UpSet, pairwise and cohort attrition CSVs are available in Downloads.`;
 
   return {
     headers: upsetHeaders,
@@ -898,7 +898,7 @@ export function runCohortOverlap(dataset, params = {}) {
     plot: plotItems.length > 0
       ? {
         kind: 'hbar',
-        title: `UpSet Exclusive Cohort Intersections (${k} cohorts)`,
+        title: `Exclusive Cohort Intersections (${k} cohorts)`,
         xLabel: 'Subjects',
         items: plotItems.slice(0, 20),
       }
@@ -939,6 +939,9 @@ export function runCohortOverlap(dataset, params = {}) {
       cohortTotalsPublished: cohortPublishTotal,
       pairwiseSuppressedCount: pairwiseRows.filter(p => p.suppressed).length,
       mode: resolvedMode,
+      table: pairwiseCsvRows.length
+        ? { headers: pairwiseHeaders, rows: pairwiseCsvRows, count: pairwiseCsvRows.length }
+        : null,
     },
   };
 }

@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { readTransformArchive, resampleThroughArchive } from "./ome-zarr-transform.mjs";
 
 const examples = JSON.parse(await readFile(new URL("../examples.json", import.meta.url), "utf8"));
+const exampleUrls = new Set(examples.flatMap((example) => example.files.map((file) => file.url)));
 const fixture = await readFile(new URL("../../../exes/synthseg/test/fixtures/small.nii.gz", import.meta.url));
 
 async function configureExampleFixtures(page, files) {
@@ -15,7 +16,7 @@ async function configureExampleFixtures(page, files) {
 }
 
 function serveExamples(page, bodyFor) {
-  return page.context().route("**/reg/**", (route) => route.fulfill({
+  return page.context().route((url) => exampleUrls.has(url.href), (route) => route.fulfill({
     body: bodyFor(route.request().url()),
     contentType: "application/gzip",
     headers: {
@@ -39,7 +40,7 @@ async function selectExample(page, files) {
   await page.locator("[data-neurodesk-example]").selectOption("t1-mni");
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120_000 });
   await expect(page.locator("#movingInfo")).toContainText("t1_brain.nii.gz");
-  await expect(page.locator("#fixedInfo")).toContainText("MNI152_T1_1mm_brain.nii.gz");
+  await expect(page.locator("#fixedInfo")).toContainText("tpl-MNI152NLin2009cAsym_res-01_desc-brain_T1w.nii.gz");
   await expect(page.locator("#resultList")).toBeEmpty();
 }
 
@@ -122,7 +123,7 @@ async function expectTransformArchiveReproduces(bytes, type, registered, moving,
 test("a built-in template as the fixed image registers a user's moving image", async ({ page }) => {
   test.setTimeout(600_000);
   const templates = JSON.parse(await readFile(new URL("../../../registry/templates.json", import.meta.url), "utf8")).templates;
-  const template = templates.find(({ id }) => id === "mni152-fsl-t1-1mm-brain");
+  const template = templates.find(({ id }) => id === "mni152-2009c-t1-1mm-brain");
   const templateBytes = await fetchPinnedExample(template.url);
   const { files } = await downsampledExamplePair(examples[0], 2);
   const movingName = examples[0].files.find(({ role }) => role === "moving").name;
@@ -138,7 +139,7 @@ test("a built-in template as the fixed image registers a user's moving image", a
   await page.goto("/");
   await expect(page.locator("#fixedTemplate")).toBeEnabled({ timeout: 60_000 });
   await page.locator("#fixedTemplate").selectOption(template.id);
-  await expect(page.locator("#fixedInfo")).toContainText(`${template.label} · 182×218×182 · 1×1×1 mm`, { timeout: 60_000 });
+  await expect(page.locator("#fixedInfo")).toContainText(`${template.label} · 193×229×193 · 1×1×1 mm`, { timeout: 60_000 });
   expect(templateHits).toBe(1);
   await expect(page.locator("#fixedTemplate")).toHaveValue(template.id);
   await page.locator("#movingInput").setInputFiles({ name: movingName, mimeType: "application/gzip", buffer: files[movingName] });

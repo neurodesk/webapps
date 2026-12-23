@@ -13,6 +13,7 @@ import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { bindCanvasHoverInspector, canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { drawSingleCellPlot } from "@neurodesk/genomics-core/plots-wave3";
+import { createInputPreviewController } from "@neurodesk/genomics-core/preview";
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
 import { serializeDelimited } from "@neurodesk/genomics-core/tables";
 import { createGenomicsRunController } from "@neurodesk/genomics-core/runner";
@@ -67,6 +68,25 @@ $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 let currentFiles = [];
 let currentRun = null;
 let activeView = "embedding";
+
+const preview = createInputPreviewController({
+  onUpdate: () => renderActiveView(),
+});
+
+function atlasSecondaryText() {
+  if (currentRun?.result) {
+    const { result } = currentRun;
+    if (result.warnings?.length) {
+      return `Notice: ${result.warnings[0]} · Selected gene: ${result.selectedGene}`;
+    }
+    return `Selected gene: ${result.selectedGene} · ${result.nnz.toLocaleString()} non-zero entries`;
+  }
+  if (preview.hasPreview()) {
+    const pv = preview.getState();
+    if (pv.secondaryText) return pv.secondaryText;
+  }
+  return currentFiles.map((f) => f.name).join(", ");
+}
 
 function status(message, isError = false, channel = "technical") {
   const el = $("statusText");
@@ -133,8 +153,18 @@ function renderActiveView() {
   const reportEl = $("report");
   const emptyEl = $("emptyState");
   const hasRun = Boolean(currentRun);
-  emptyEl.hidden = hasRun;
   if (!hasRun) {
+    if (preview.hasPreview()) {
+      const pv = preview.getState();
+      emptyEl.hidden = true;
+      canvas.hidden = true;
+      reportEl.hidden = false;
+      reportEl.innerHTML = pv.html;
+      $("viewerPrimary").textContent = pv.primaryText || (currentFiles.length ? `${currentFiles.length} file(s) staged` : "");
+      $("viewerSecondary").textContent = pv.secondaryText || currentFiles.map((f) => f.name).join(", ");
+      return;
+    }
+    emptyEl.hidden = false;
     canvas.hidden = false;
     reportEl.hidden = true;
     clearCanvas(canvas, { palette: readGenomicsPalette(document) });
@@ -142,6 +172,7 @@ function renderActiveView() {
     $("viewerSecondary").textContent = currentFiles.map((f) => f.name).join(", ");
     return;
   }
+  emptyEl.hidden = true;
 
   const { result, params } = currentRun;
   const palette = readGenomicsPalette(document);
@@ -160,16 +191,12 @@ function renderActiveView() {
   }
 
   $("viewerPrimary").textContent = `${result.nCells.toLocaleString()} cells × ${result.nGenes.toLocaleString()} genes · ${result.clusters.length} clusters`;
-  $("viewerSecondary").textContent = `Selected gene: ${result.selectedGene} · ${result.nnz.toLocaleString()} non-zero entries`;
+  $("viewerSecondary").textContent = atlasSecondaryText();
 }
 
 const stopHover = bindCanvasHoverInspector($("canvas"), {
   targetEl: $("viewerSecondary"),
-  getIdleText: () => {
-    if (!currentRun?.result) return currentFiles.map((f) => f.name).join(", ");
-    const { result } = currentRun;
-    return `Selected gene: ${result.selectedGene} · ${result.nnz.toLocaleString()} non-zero entries`;
-  },
+  getIdleText: atlasSecondaryText,
 });
 
 const results = createResultList({
@@ -203,7 +230,12 @@ function setFiles(files, { announce = true } = {}) {
   $("fileInfo").hidden = !currentFiles.length;
   $("runButton").disabled = !currentFiles.length;
   progress.reset(currentFiles.length ? "Ready" : "Drag and drop files");
-  renderActiveView();
+  if (currentFiles.length) {
+    preview.load(currentFiles, { kind: "singlecell", actionLabel: "Explore atlas" });
+  } else {
+    preview.clear();
+    renderActiveView();
+  }
   if (announce) runner.announceFiles(currentFiles);
 }
 
@@ -211,6 +243,8 @@ async function runAnalysis(externalSignal, overrideParams) {
   if (!currentFiles.length) throw new Error("Load a single-cell MatrixMarket bundle or TSV table first.");
   const runFiles = [...currentFiles];
   const run = runner.beginRun(externalSignal);
+  const previewWasLoading = preview.getState().status === "loading";
+  preview.cancel();
   $("runButton").disabled = true;
   progress.begin(`Loading ${runFiles.length} single-cell file(s)…`);
 
@@ -279,7 +313,11 @@ async function runAnalysis(externalSignal, overrideParams) {
     results.render(currentRun.files);
     $("outputSection").open = true;
 
-    const doneMsg = `Atlas ready · ${result.nCells.toLocaleString()} cells · ${result.clusters.length} clusters · ${result.selectedGene}`;
+    if (result.warnings?.length) {
+      for (const w of result.warnings) log.log(w, "warn", "analysis");
+    }
+    const warnTag = result.warnings?.length ? ` · Notice: ${result.warnings[0]}` : "";
+    const doneMsg = `Atlas ready · ${result.nCells.toLocaleString()} cells · ${result.clusters.length} clusters · ${result.selectedGene}${warnTag}`;
     log.log(doneMsg, "info", "analysis");
     progress.end(doneMsg);
     status(doneMsg, false, "technical");
@@ -298,6 +336,11 @@ async function runAnalysis(externalSignal, overrideParams) {
       currentRun = null;
       results.render();
       $("outputSection").open = false;
+      if (error?.name !== "AbortError") {
+        preview.suppress();
+      } else if (previewWasLoading) {
+        void preview.reload();
+      }
       renderActiveView();
       progress.reset(currentFiles.length ? "Ready" : "Drag and drop files");
       if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");
@@ -374,6 +417,7 @@ registerAppAutomation({
 });
 
 window.addEventListener("pagehide", (event) => {
+  preview.cancel();
   exampleControl.cancel();
   if (event.persisted) {
     runner.cancelActive();

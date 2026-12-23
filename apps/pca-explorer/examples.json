@@ -3,7 +3,7 @@
     "id": "palmer-penguins",
     "label": "Palmer Penguins · 344 observations",
     "description": "Palmer Station LTER, 2007–2009. Three penguin species from the Palmer Archipelago. Original missing values retained (Gorman et al., palmerpenguins, CC0).",
-    "expectedResult": "The first PC1 score has magnitude 1.9545 ± 0.0001. Axis signs are arbitrary. Year is included.",
+    "expectedResult": "The first PC1 score has magnitude 1.8407 ± 0.0001 across the four body measurements (excluding year). Axis signs are arbitrary.",
     "license": "CC0-1.0",
     "files": [
       {
@@ -13,13 +13,24 @@
         "sha256": "f204db2c753b0937caac3cb35258562c14f073e4bbc76be24b4c51ce22767a93",
         "bytes": 15241
       }
-    ]
+    ],
+    "automation": {
+      "parameters": {
+        "features": [
+          "bill_length_mm",
+          "bill_depth_mm",
+          "flipper_length_mm",
+          "body_mass_g"
+        ]
+      }
+    }
   },
   {
     "id": "orthodont-growth",
     "label": "Orthodontic growth · 27 subjects",
     "description": "Longitudinal craniofacial distances in millimetres at ages 8, 10, 12 and 14 from the UNC study (nlme Orthodont).",
     "expectedResult": "Inspect 108 observations of age and distance in 27 participants.",
+    "license": "GPL-2.0-or-later",
     "files": [
       {
         "role": "dataset",

@@ -211,6 +211,139 @@ function buildStrategusFromCirce(jsonArtifacts, governanceFloor) {
   };
 }
 
+function countSharedResources(sharedResources) {
+  let cohortCount = 0;
+  let subsetCount = 0;
+  let negativeControlCount = 0;
+  for (const res of Array.isArray(sharedResources) ? sharedResources : []) {
+    if (Array.isArray(res?.cohortDefinitions)) {
+      cohortCount += res.cohortDefinitions.length;
+    }
+    if (Array.isArray(res?.cohortSubsets)) {
+      subsetCount += res.cohortSubsets.length;
+    }
+    const ncArrays = [
+      Array.isArray(res?.negativeControlOutcomes) ? res.negativeControlOutcomes : null,
+      Array.isArray(res?.negativeControlOutcomes?.negativeControlOutcomeCohortSet)
+        ? res.negativeControlOutcomes.negativeControlOutcomeCohortSet
+        : null,
+      Array.isArray(res?.negativeControlOutcomeCohortSet) ? res.negativeControlOutcomeCohortSet : null,
+    ].filter(Boolean);
+    for (const ncList of ncArrays) negativeControlCount += ncList.length;
+  }
+  return { cohortCount, subsetCount, negativeControlCount };
+}
+
+/**
+ * Build a rich pre-run preview for OHDSI Strategus AnalysisSpecification JSONs
+ * or ATLAS Circe Cohort JSONs so the Tables tab immediately summarizes modules,
+ * cohorts and negative controls before running validation.
+ */
+export function previewStrategusBundle(bundle) {
+  const jsonArtifacts = bundle.jsonArtifacts ?? [];
+  const tableNames = bundle.tableNames ?? [];
+  const headers = ['component', 'category', 'items_or_settings', 'source'];
+
+  const specArt = jsonArtifacts.find(
+    art => art?.data && (Array.isArray(art.data.moduleSpecifications) || Array.isArray(art.data.sharedResources)),
+  );
+  if (specArt) {
+    const spec = specArt.data;
+    const strategusVersion = stripControlChars(spec.strategusVersion ?? '1.6.0', '').trim() || '1.6.0';
+    const modules = Array.isArray(spec.moduleSpecifications) ? spec.moduleSpecifications : [];
+    const { cohortCount, subsetCount, negativeControlCount } = countSharedResources(spec.sharedResources);
+    const rows = [
+      ['CohortDefinitions', 'Shared resource', cohortCount, specArt.name],
+      ['NegativeControlOutcomes', 'Shared resource', negativeControlCount, specArt.name],
+    ];
+    if (subsetCount > 0) {
+      rows.push(['CohortSubsets', 'Shared resource', subsetCount, specArt.name]);
+    }
+    for (const mod of modules) {
+      const modName = stripControlChars(mod?.module ?? 'UnknownModule', ' ').trim() || 'UnknownModule';
+      const settingsCount = mod?.settings && typeof mod.settings === 'object' ? Object.keys(mod.settings).length : 0;
+      const category = KNOWN_STRATEGUS_MODULES.includes(modName) ? 'HADES module' : 'Custom module';
+      rows.push([modName, category, settingsCount, specArt.name]);
+    }
+    return {
+      headers,
+      rows,
+      count: rows.length,
+      cdmVersion: `Strategus v${strategusVersion}`,
+      tableNames,
+      totalRows: modules.length + cohortCount + negativeControlCount + subsetCount,
+      jsonArtifacts: jsonArtifacts.map(j => j.name),
+      warnings: bundle.warnings ?? [],
+      previewCards: [
+        { label: 'Strategus Version', value: `v${strategusVersion}` },
+        { label: 'Modules', value: modules.length },
+        { label: 'Cohorts', value: cohortCount },
+        { label: 'Negative Controls', value: negativeControlCount },
+      ],
+      captionSummary: `${modules.length} module(s) · ${cohortCount} cohort(s) · Strategus v${strategusVersion}`,
+    };
+  }
+
+  const circeArts = jsonArtifacts.filter(
+    art => art?.data && (art.data.PrimaryCriteria || art.data.ConceptSets || art.data.expression),
+  );
+  if (circeArts.length) {
+    let totalConceptSets = 0;
+    const rows = circeArts.map((art, idx) => {
+      const raw = art.data;
+      const name = stripControlChars(raw.name ?? art.name.replace(/\.json$/i, ''), ' ').trim() || `Cohort ${idx + 1}`;
+      let expr = raw;
+      if (raw.expression && typeof raw.expression === 'object' && !Array.isArray(raw.expression)) {
+        expr = raw.expression;
+      } else if (typeof raw.expression === 'string' && raw.expression.trim()) {
+        try {
+          const parsed = JSON.parse(raw.expression);
+          if (parsed && typeof parsed === 'object') expr = parsed;
+        } catch {
+          // keep raw fallback
+        }
+      }
+      const conceptSets = Array.isArray(expr?.ConceptSets) ? expr.ConceptSets.length : 0;
+      totalConceptSets += conceptSets;
+      return [name, 'ATLAS Circe cohort', conceptSets, art.name];
+    });
+    return {
+      headers,
+      rows,
+      count: rows.length,
+      cdmVersion: 'ATLAS Circe JSON',
+      tableNames,
+      totalRows: circeArts.length,
+      jsonArtifacts: jsonArtifacts.map(j => j.name),
+      warnings: bundle.warnings ?? [],
+      previewCards: [
+        { label: 'Input Format', value: 'ATLAS Circe JSON' },
+        { label: 'Cohorts', value: circeArts.length },
+        { label: 'Modules (auto)', value: 3 },
+        { label: 'Concept Sets', value: totalConceptSets },
+      ],
+      captionSummary: `${circeArts.length} Circe cohort(s) · ATLAS Circe JSON`,
+    };
+  }
+
+  const fallbackRows = [
+    ...jsonArtifacts.map(j => [j.name, 'JSON artifact', j.data && typeof j.data === 'object' ? Object.keys(j.data).length : 0, 'json']),
+    ...tableNames.map(name => [name, 'Table', bundle.tables?.[name]?.rows?.length ?? 0, bundle.tables?.[name]?.format ?? 'csv']),
+  ];
+  return {
+    headers,
+    rows: fallbackRows,
+    count: fallbackRows.length,
+    cdmVersion: bundle.cdmVersion ?? 'v5.x (unverified)',
+    inputFormat: 'JSON',
+    showCdmVersion: false,
+    tableNames,
+    totalRows: (bundle.totalRows ?? 0) + jsonArtifacts.length,
+    jsonArtifacts: jsonArtifacts.map(j => j.name),
+    warnings: bundle.warnings ?? [],
+  };
+}
+
 /**
  * OHDSI Strategus Study Specification Studio & Study-Agent Governance Validator.
  * Validates Strategus AnalysisSpecification JSONs (or composes one from ATLAS Circe cohort JSONs),

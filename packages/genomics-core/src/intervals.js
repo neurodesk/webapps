@@ -27,6 +27,56 @@ export function parseRegionString(regionText) {
   return { chrom, start: start1 - 1, end: end1 };
 }
 
+function sameChrom(a, b) {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  const na = String(a).toLowerCase().replace(/^chr/, '');
+  const nb = String(b).toLowerCase().replace(/^chr/, '');
+  return na === nb;
+}
+
+/**
+ * Resolve an optional genomic region string against observed contig bounds and ordering,
+ * returning `{ region, warnings }` matching Genome Tracks semantics.
+ */
+export function resolveGenomeRegion(chromBounds, chromOrder, regionText, { defaultMaxSpan = Infinity } = {}) {
+  const isMap = chromBounds instanceof Map;
+  const hasBound = (k) => (isMap ? chromBounds.has(k) : Boolean(chromBounds && Object.hasOwn(chromBounds, k)));
+  const getBound = (k) => (isMap ? chromBounds.get(k) : (chromBounds && Object.hasOwn(chromBounds, k) ? chromBounds[k] : undefined));
+  const chroms = Array.isArray(chromOrder) && chromOrder.length
+    ? chromOrder
+    : (isMap ? [...chromBounds.keys()] : Object.keys(chromBounds || {}));
+  if (!chroms.length) {
+    return { region: null, warnings: [] };
+  }
+
+  const warnings = [];
+  if (regionText && String(regionText).trim()) {
+    const parsedReg = parseRegionString(regionText);
+    const matchedChrom = hasBound(parsedReg.chrom)
+      ? parsedReg.chrom
+      : chroms.find((c) => sameChrom(c, parsedReg.chrom));
+    if (!matchedChrom) {
+      const fallback = chroms[0];
+      const maxEnd = getBound(fallback) || 5000;
+      warnings.push(`Contig "${parsedReg.chrom}" was not found; showing full "${fallback}" (1-${maxEnd.toLocaleString()}).`);
+      return { region: { chrom: fallback, start: 0, end: maxEnd }, warnings };
+    }
+    const maxEnd = getBound(matchedChrom) || 5000;
+    const start = parsedReg.start !== null ? parsedReg.start : 0;
+    const end = parsedReg.end !== null ? parsedReg.end : maxEnd;
+    if (start >= maxEnd) {
+      warnings.push(`Requested region ${matchedChrom}:${(start + 1).toLocaleString()}-${end.toLocaleString()} lies beyond observed contig end (${maxEnd.toLocaleString()} bp).`);
+    }
+    return { region: { chrom: matchedChrom, start, end }, warnings };
+  }
+
+  const chrom = chroms[0];
+  const maxEnd = getBound(chrom) || 5000;
+  const end = Math.min(maxEnd, defaultMaxSpan);
+  return { region: { chrom, start: 0, end }, warnings };
+}
+
 /** Detect genomic track format from filename and optional leading text lines. */
 export function detectTrackFormat(name = '', sampleText = '') {
   const lower = String(name).toLowerCase().replace(/\.gz$/, '');
@@ -66,6 +116,7 @@ function decodeGffValue(raw) {
 
 function parseGffAttributes(attrText = '') {
   const attrs = {};
+  const rawParents = [];
   const parts = String(attrText).split(';');
   for (const part of parts) {
     const trimmed = part.trim();
@@ -73,14 +124,23 @@ function parseGffAttributes(attrText = '') {
     const eqIdx = trimmed.indexOf('=');
     if (eqIdx > 0) {
       const key = trimmed.slice(0, eqIdx).trim();
-      const val = decodeGffValue(trimmed.slice(eqIdx + 1).trim());
-      attrs[key] = val;
+      const rawVal = trimmed.slice(eqIdx + 1).trim();
+      attrs[key] = decodeGffValue(rawVal);
+      if (key === 'Parent') {
+        for (const item of rawVal.split(',')) {
+          const decoded = decodeGffValue(item.trim());
+          if (decoded) rawParents.push(decoded);
+        }
+      }
     } else {
       const m = trimmed.match(/^([^\s]+)\s+"?([^"]*)"?$/);
       if (m) attrs[m[1]] = m[2];
     }
   }
-  return attrs;
+  const parents = rawParents.length > 0
+    ? rawParents
+    : (attrs.transcript_id ? [attrs.transcript_id] : (attrs.gene_id ? [attrs.gene_id] : []));
+  return { attrs, parents };
 }
 
 /**
@@ -251,7 +311,7 @@ export function parseGff3(text, { maxIntervals = MAX_DEFAULT_INTERVALS, name = '
       truncated = true;
       break;
     }
-    const attrs = parseGffAttributes(cols[8]);
+    const { attrs, parents } = parseGffAttributes(cols[8]);
     const scoreRaw = cols[5] !== '.' ? Number(cols[5]) : null;
     const start = start1 - 1;
     const end = end1;
@@ -267,6 +327,7 @@ export function parseGff3(text, { maxIntervals = MAX_DEFAULT_INTERVALS, name = '
       phase: cols[7] === '.' ? null : cols[7],
       id: attrs.ID || attrs.transcript_id || attrs.gene_id || null,
       parent: attrs.Parent || attrs.transcript_id || attrs.gene_id || null,
+      parents,
       name: label,
       attributes: attrs,
     });
@@ -345,15 +406,24 @@ export function parseFastaTracks(text, { maxBp = MAX_DEFAULT_FASTA_BP, name = 'r
   };
 }
 
+const UTF8_ENCODER = new TextEncoder();
+
 /** Parse any supported text genomic track (BED, bedGraph, GFF3/GTF, FASTA), plain or gzipped. */
 export async function parseTrackFile(file, options = {}) {
-  const text = await readBoundedText(file, { signal: options.signal });
+  const text = await readBoundedText(file, {
+    maxDecompressedBytes: options.maxDecompressedBytes,
+    signal: options.signal,
+  });
   const format = options.format || detectTrackFormat(file?.name || options.name || '', text);
   const name = file?.name || options.name || `track.${format}`;
-  if (format === 'bedgraph') return parseBedGraph(text, { ...options, name });
-  if (format === 'gff') return parseGff3(text, { ...options, name });
-  if (format === 'fasta') return parseFastaTracks(text, { ...options, name });
-  return parseBed(text, { ...options, name });
+  const parsed = format === 'bedgraph'
+    ? parseBedGraph(text, { ...options, name })
+    : format === 'gff'
+      ? parseGff3(text, { ...options, name })
+      : format === 'fasta'
+        ? parseFastaTracks(text, { ...options, name })
+        : parseBed(text, { ...options, name });
+  return { ...parsed, decompressedBytes: UTF8_ENCODER.encode(text).byteLength };
 }
 
 /** Parse BED or GFF3/GTF into normalized interval records for interval algebra. */

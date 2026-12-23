@@ -98,12 +98,12 @@ test("cancelling stops the worker and permits another run", async ({ page }) => 
 
 // Rows: the input image, then the outputs.
 const EXAMPLE_RUNS = {
+  dwi: { image: "dwi.nii.gz", rows: 6, volumes: 21, stem: "dwi", prefix: "dwi_desc-n4" },
   "ds005134-slab": { image: "sub-01_dir-AP_desc-slab_dwi.nii.gz", rows: 7, volumes: 137, stem: "sub-01_dir-AP", prefix: "sub-01_dir-AP_desc-n4_dwi" },
   "t1-head": { image: "T1_head.nii.gz", rows: 4, volumes: 1, stem: "T1", prefix: "T1_desc-n4_head" },
-  dwi: { image: "dwi.nii.gz", rows: 6, volumes: 21, stem: "dwi", prefix: "dwi_desc-n4" },
 };
 
-test("the first example is the ds005134 multi-shell slab", () => {
+test("the first example is the single-shell DWI", () => {
   expect(examples.map((example) => example.id)).toEqual(Object.keys(EXAMPLE_RUNS));
 });
 
@@ -339,7 +339,8 @@ test("DICOM correction downloads an anonymized sidecar", async ({ page }) => {
 
 test("a dropped BIDS folder corrects the chosen run and keeps its sidecar", async ({ page }) => {
   test.setTimeout(240000);
-  const tree = await exampleBidsTree(page.request, examples[0], { runs: 2 });
+  const slab = examples.find((example) => example.id === "ds005134-slab");
+  const tree = await exampleBidsTree(page.request, slab, { runs: 2 });
   await page.goto("/");
   await expect(page.locator("#statusText")).toHaveText("Drag and drop files");
   await expect(page.getByRole("combobox", { name: "DWI run" })).toBeHidden();

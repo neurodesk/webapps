@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       releases:
-        description: Space-separated app@VERSION releases whose verified archives are attached (webapps@VERSION for the desktop suite)
+        description: Space-separated app@VERSION or (pride|signaworks)@vX.Y.Z releases whose verified archives are attached (webapps@VERSION for the desktop suite)
         type: string
         required: true
 
@@ -111,6 +111,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           UPDATE: ${{ runner.temp }}/catalog/update.json
           BASE_CATALOG: ${{ runner.temp }}/base-standalone.json
+          BASE_SCANNER_PINS: ${{ runner.temp }}/base-scanner-releases.json
+          SCANNER_VERIFY_CACHE: ${{ runner.temp }}/scanner-verify-cache.json
           PARTIAL_OK: ${{ (github.event_name == 'repository_dispatch' || github.event_name == 'schedule') && '1' || '0' }}
         run: |
           git config user.name "github-actions[bot]"
@@ -124,19 +126,20 @@ jobs:
             git fetch --quiet "$remote" main
             git reset --quiet --hard FETCH_HEAD
             cp registry/standalone.json "$BASE_CATALOG"
+            cp registry/scanner-releases.json "$BASE_SCANNER_PINS"
             node scripts/apply-catalog-update.mjs "$UPDATE"
-            if git diff --quiet registry/standalone.json; then
+            if git diff --quiet registry/standalone.json registry/scanner-releases.json; then
               releases=$(node -p "require(process.env.UPDATE).map((entry) => entry.id + ' ' + entry.version).join(', ')")
               echo "main already lists ${releases}"
               exit 0
             fi
             node scripts/verify-catalog-update.mjs "$UPDATE"
-            if git diff --quiet registry/standalone.json; then
+            if git diff --quiet registry/standalone.json registry/scanner-releases.json; then
               echo "main already lists every remaining verified release"
               exit 0
             fi
             releases=$(node -p "require(process.env.UPDATE).map((entry) => entry.id + ' ' + entry.version).join(', ')")
-            git commit --quiet -m "chore(standalone): publish ${releases} downloads" registry/standalone.json
+            git commit --quiet -m "chore(standalone): publish ${releases} downloads" registry/standalone.json registry/scanner-releases.json
             if GIT_CONFIG_COUNT=1 \
               GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL%/}/.extraheader" \
               GIT_CONFIG_VALUE_0="${AUTH_HEADER}" \

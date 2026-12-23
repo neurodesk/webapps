@@ -31,7 +31,7 @@ export const OMOP_SQL_TEMPLATES = {
     ].join('\n'),
   },
   person_demographics: {
-    label: 'Person demographics by gender & birth decade',
+    label: 'Person demographics by gender',
     sql: [
       'SELECT p.gender_concept_id, c.concept_name AS gender, COUNT(*) AS persons, MIN(p.year_of_birth) AS min_yob, MAX(p.year_of_birth) AS max_yob',
       'FROM @cdmDatabaseSchema.person p',
@@ -982,7 +982,9 @@ export function runSqlStudio(bundle, params = {}) {
     throw new Error('Load an OMOP CDM ZIP archive or CSV/Parquet tables to query.');
   }
 
-  const activeSql = templateId === 'custom'
+  const useCustom = templateId === 'custom' || Boolean(customSql);
+  const effectiveTemplateId = useCustom ? 'custom' : templateId;
+  const activeSql = useCustom
     ? customSql
     : (OMOP_SQL_TEMPLATES[templateId]?.sql ?? OMOP_SQL_TEMPLATES.top_conditions.sql);
   if (!activeSql) {
@@ -1023,20 +1025,34 @@ export function runSqlStudio(bundle, params = {}) {
   let plot = null;
   if (exec.isAggregate && exec.headers.length >= 2 && exec.countColIndices.size > 0) {
     const countIdx = [...exec.countColIndices][0];
-    const labelIdx = exec.headers.findIndex((_, i) => i !== countIdx && !exec.countColIndices.has(i));
-    if (labelIdx >= 0) {
-      const items = displayRows
-        .filter(r => r[countIdx] !== '[suppressed]' && Number.isFinite(Number(r[countIdx])) && Number(r[countIdx]) > 0)
-        .slice(0, 12)
-        .map(r => ({ label: String(r[labelIdx] || '(blank)'), value: Number(r[countIdx]) }));
-      if (items.length) {
-        plot = {
-          kind: 'hbar',
-          title: OMOP_SQL_TEMPLATES[templateId]?.label ?? 'SQL query summary',
-          xLabel: exec.headers[countIdx],
-          items,
-        };
-      }
+    const visibleRows = displayRows
+      .filter(r => r[countIdx] !== '[suppressed]' && Number.isFinite(Number(r[countIdx])) && Number(r[countIdx]) > 0)
+      .slice(0, 12);
+    const groupPool = [...exec.groupKeyColIndices].filter(i => i !== countIdx && !exec.countColIndices.has(i));
+    const pool = groupPool.length
+      ? groupPool
+      : exec.headers.map((_, i) => i).filter(i => i !== countIdx && !exec.countColIndices.has(i));
+    const isIdHeader = h => /(?:^|_)id$/i.test(String(h ?? '').trim());
+    const isDescriptiveHeader = h => /(?:name|title|label|desc|domain|gender|sex|setting|category|type|stratum|status|concept_code|source_value)/i.test(String(h ?? '').trim()) && !isIdHeader(h);
+    const hasNonBlank = idx => visibleRows.some(r => String(r[idx] ?? '').trim() !== '' && r[idx] !== '[suppressed]');
+    const hasNonNumericText = idx => visibleRows.some(r => {
+      const s = String(r[idx] ?? '').trim();
+      return s !== '' && s !== '[suppressed]' && !/^[+-]?\d+(?:\.\d+)?$/.test(s);
+    });
+    const labelIdx = pool.find(i => isDescriptiveHeader(exec.headers[i]) && hasNonBlank(i))
+      ?? pool.find(i => !isIdHeader(exec.headers[i]) && hasNonNumericText(i))
+      ?? pool.find(i => !isIdHeader(exec.headers[i]) && hasNonBlank(i))
+      ?? pool.find(i => hasNonBlank(i))
+      ?? pool[0]
+      ?? -1;
+    if (labelIdx >= 0 && visibleRows.length) {
+      const items = visibleRows.map(r => ({ label: String(r[labelIdx] || '(blank)'), value: Number(r[countIdx]) }));
+      plot = {
+        kind: 'hbar',
+        title: OMOP_SQL_TEMPLATES[effectiveTemplateId]?.label ?? 'SQL query summary',
+        xLabel: exec.headers[countIdx],
+        items,
+      };
     }
   }
 
@@ -1062,7 +1078,7 @@ export function runSqlStudio(bundle, params = {}) {
       'Suppressed Rows': exec.isAggregate && minCellCount > 0 ? suppressedRows : 'N/A (row-level)',
     },
     details: {
-      templateId,
+      templateId: effectiveTemplateId,
       isAggregate: exec.isAggregate,
       rowsReturned: displayRows.length,
       totalMatches: exec.totalBeforeLimit,

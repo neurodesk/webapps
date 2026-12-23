@@ -239,6 +239,10 @@ function capturingLog(onLog, run) {
   }
 }
 
+function ensureGzipped(bytes) {
+  return bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b ? bytes : gzipSync(bytes);
+}
+
 function toUint8MaskBytes(vol) {
   const u8 = new Float32Array(vol.voxels.length);
   for (let i = 0; i < vol.voxels.length; i++) u8[i] = vol.voxels[i] > 0.5 ? 1 : 0;
@@ -436,8 +440,8 @@ export async function runOpenAds({
       transforms: [{ name: 'identity.txt', bytes: identityTransformBytes }],
       interpolation: 'nearest',
     }));
-    nativeStrokeGz = gzipSync(strokeNativeRaw);
-    nativeBrainMaskGz = gzipSync(brainMaskNativeRaw);
+    nativeStrokeGz = ensureGzipped(strokeNativeRaw);
+    nativeBrainMaskGz = ensureGzipped(brainMaskNativeRaw);
 
     const strokeNativeVol = await loadNiftiBytes(strokeNativeRaw);
     nativeVolumeMl = computeLesionVolumes(

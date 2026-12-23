@@ -43,9 +43,10 @@ function viewerReady() {
   attached ??= viewer.attachTo("gl1").then(() => {
     viewer.sliceType = SLICE_TYPE.AXIAL;
     viewer.isLegendVisible = false;
-    // A microscopy image has no patient axes: no orientation letters.
+    // A microscopy image has no patient axes: no orientation letters or 3D cube.
     viewer.crosshairWidth = 0;
     viewer.isOrientationTextVisible = false;
+    viewer.isOrientCubeVisible = false;
     viewer.createExtensionContext().on("locationChange", (event) => {
       $("location").textContent = event.detail.string;
     });

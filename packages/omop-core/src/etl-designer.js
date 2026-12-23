@@ -293,6 +293,19 @@ function parseCustomOverrides(rawJson) {
   }
 }
 
+const NON_PATIENT_LOOKUP_RE = /^(?:payers?|organizations?|hospitals?|clinics?|care_sites?|care_site|providers?|clinicians?|physicians?|practitioners?|provider|locations?|addresses?|location|cdm_source|metadata|vocabulary|domain|concept|concept_class|concept_relationship|relationship|concept_synonym|concept_ancestor|source_to_concept_map|drug_strength|pack_content|concept_metadata|concept_relationship_metadata|d_items|d_labitems|d_icd_diagnoses|d_icd_procedures|d_hcpcs)$/i;
+
+const PATIENT_KEY_COL_NORM_RE = /^(?:patient|mrn|ssn|nationalid|(?:patient|pat|person|subject|member|beneficiary|enrollee|visit|visitoccurrence|visitdetail|encounter|admission|hadm|stay|case|medicalrecord|mrn|chart|account|record)(?:id|identifier|num|number|no|key|code|sourcevalue))$/;
+
+function isPatientLevelTable(src) {
+  const name = String(src.sourceTable ?? '').trim().toLowerCase();
+  const hasPatientKey = (src.cols ?? []).some(c => PATIENT_KEY_COL_NORM_RE.test(String(c.name ?? '').replace(/[^a-z0-9]/gi, '').toLowerCase()));
+  if (hasPatientKey) return true;
+  if (/^(?:patients?|person|demographics?|subjects?)$/i.test(name)) return true;
+  if (NON_PATIENT_LOOKUP_RE.test(name)) return false;
+  return true;
+}
+
 function isSourceScanProfile(tables) {
   const names = Object.keys(tables);
   if (names.length !== 1) return null;
@@ -325,32 +338,80 @@ export function runEtlDesigner(bundle, params = {}) {
   const scanProfile = isSourceScanProfile(tables);
   const mode = scanProfile ? 'source-scan-profile' : 'raw-source-tables';
 
-  // Extract normalized schema entries: { sourceTable, rowCount, cols: [{ name, type, nonNullCount }] }
+  // Extract normalized schema entries: { sourceTable, rowCount, rowCountSuppressed, cols: [{ name, type, nonNullCount, nonNullPct }] }
   const sourceTables = [];
   if (scanProfile) {
     const hdr = scanProfile.columns.map(c => c.toLowerCase());
     const idxTbl = hdr.indexOf('table_name');
     const idxCol = hdr.indexOf('column_name');
     const idxType = hdr.indexOf('inferred_type');
-    const idxPct = hdr.indexOf('non_null_pct');
-    const idxRows = hdr.indexOf('rows');
+    const idxNonNullPct = hdr.indexOf('non_null_pct');
+    const idxMissingPct = hdr.indexOf('missing_pct');
+    const idxRows = hdr.indexOf('rows') >= 0 ? hdr.indexOf('rows') : hdr.indexOf('rows_total');
+    const idxRowsScanned = hdr.indexOf('rows_scanned');
+    const idxNonNullScanned = hdr.indexOf('non_null_scanned');
     const grouped = new Map();
     for (const row of scanProfile.rows ?? []) {
       const tName = String(row[idxTbl] ?? '').trim().toLowerCase();
       const cName = String(row[idxCol] ?? '').trim().toLowerCase();
       if (!tName || !cName) continue;
-      if (!grouped.has(tName)) grouped.set(tName, { sourceTable: tName, rowCount: null, cols: [] });
+      if (!grouped.has(tName)) grouped.set(tName, { sourceTable: tName, rowCount: null, rowCountSuppressed: false, cols: [] });
       const entry = grouped.get(tName);
-      if (idxRows >= 0 && Number.isFinite(Number(row[idxRows]))) {
-        entry.rowCount = Number(row[idxRows]);
+      if (idxRows >= 0) {
+        const rawRows = row[idxRows] === null || row[idxRows] === undefined ? '' : String(row[idxRows]).trim().replace(/^'/, '');
+        if (rawRows !== '' && rawRows !== '—') {
+          if (rawRows.startsWith('<') || rawRows === '[suppressed]') {
+            entry.rowCountSuppressed = true;
+          } else {
+            const parsedRows = Number(rawRows);
+            if (Number.isFinite(parsedRows)) entry.rowCount = parsedRows;
+          }
+        }
       }
-      const rawPct = idxPct >= 0 ? String(row[idxPct] ?? '') : '';
-      const parsedPct = Number(rawPct.replace('%', ''));
+      let rowsScanned = null;
+      let rowsScannedSuppressed = false;
+      if (idxRowsScanned >= 0) {
+        const rawSc = row[idxRowsScanned] === null || row[idxRowsScanned] === undefined ? '' : String(row[idxRowsScanned]).trim().replace(/^'/, '');
+        if (rawSc !== '' && rawSc !== '—') {
+          if (rawSc.startsWith('<') || rawSc === '[suppressed]') rowsScannedSuppressed = true;
+          else if (Number.isFinite(Number(rawSc))) rowsScanned = Number(rawSc);
+        }
+      }
+      let nonNullCount = null;
+      let nonNullSuppressed = false;
+      if (idxNonNullScanned >= 0) {
+        const rawNn = row[idxNonNullScanned] === null || row[idxNonNullScanned] === undefined ? '' : String(row[idxNonNullScanned]).trim().replace(/^'/, '');
+        if (rawNn !== '' && rawNn !== '—') {
+          if (rawNn.startsWith('<') || rawNn === '[suppressed]') nonNullSuppressed = true;
+          else if (Number.isFinite(Number(rawNn))) nonNullCount = Number(rawNn);
+        }
+      }
+      let nonNullPct = null;
+      if (idxNonNullPct >= 0) {
+        const raw = row[idxNonNullPct] === null || row[idxNonNullPct] === undefined
+          ? ''
+          : String(row[idxNonNullPct]).trim().replace(/^'/, '').replace('%', '');
+        if (raw !== '' && raw !== '—' && raw !== '[suppressed]') {
+          const val = Number(raw);
+          if (Number.isFinite(val)) nonNullPct = Math.max(0, Math.min(100, val));
+        }
+      }
+      if (nonNullPct === null && idxMissingPct >= 0) {
+        const raw = row[idxMissingPct] === null || row[idxMissingPct] === undefined
+          ? ''
+          : String(row[idxMissingPct]).trim().replace(/^'/, '').replace('%', '');
+        if (raw !== '' && raw !== '—' && raw !== '[suppressed]') {
+          const val = Number(raw);
+          if (Number.isFinite(val)) nonNullPct = Math.max(0, Math.min(100, 100 - val));
+        }
+      }
       entry.cols.push({
         name: cName,
         type: String(row[idxType] ?? 'varchar'),
-        nonNullPct: Number.isFinite(parsedPct) ? parsedPct : null,
-        nonNullCount: null,
+        nonNullPct,
+        nonNullCount,
+        rowsScanned,
+        countSuppressed: rowsScannedSuppressed || nonNullSuppressed,
       });
     }
     for (const entry of grouped.values()) sourceTables.push(entry);
@@ -377,13 +438,17 @@ export function runEtlDesigner(bundle, params = {}) {
           nonNullPct: rows.length > 0 ? (nonNullCount / rows.length) * 100 : 0,
         };
       });
-      sourceTables.push({ sourceTable: tName, rowCount: rows.length, cols });
+      sourceTables.push({ sourceTable: tName, rowCount: rows.length, rowCountSuppressed: false, cols });
     }
   }
 
-  // Complementary suppression check on table row counts
+  // Complementary suppression check on patient-level table row counts (exempt non-patient reference/lookup tables)
   const rawRowCounts = sourceTables.map(t => t.rowCount).filter(n => n !== null);
-  const anyTableRowSuppressed = rawRowCounts.some(n => isSuppressedCount(n, minCellCount));
+  const patientTables = sourceTables.filter(isPatientLevelTable);
+  const hasPatientRowCounts = patientTables.some(t => t.rowCount !== null || t.rowCountSuppressed);
+  const anyTableRowSuppressed = patientTables.some(
+    t => t.rowCountSuppressed || (t.rowCount !== null && isSuppressedCount(t.rowCount, minCellCount)),
+  );
   const totalSourceRows = rawRowCounts.reduce((acc, n) => acc + n, 0);
 
   const mappingRows = [];
@@ -395,7 +460,8 @@ export function runEtlDesigner(bundle, params = {}) {
 
   for (const src of sourceTables) {
     const inferredTbl = inferTargetTable(src.sourceTable);
-    const rowCountSup = src.rowCount !== null && isSuppressedCount(src.rowCount, minCellCount);
+    const isPatientTbl = isPatientLevelTable(src);
+    const rowCountSup = isPatientTbl && (src.rowCountSuppressed || (src.rowCount !== null && isSuppressedCount(src.rowCount, minCellCount)));
 
     for (const col of src.cols) {
       totalColumns += 1;
@@ -441,23 +507,43 @@ export function runEtlDesigner(bundle, params = {}) {
 
       if (mapped.cdmNote && mapped.cdmNote.includes('v5.5')) v55SpecificCols += 1;
 
-      // Privacy-safe completeness %: suppress if row count, nonNullCount, or nullCount is small!
+      // Privacy-safe completeness %: suppress if patient-table row count, nonNullCount, or nullCount is small
+      // (including imported k=0 source-scan profiles re-evaluated under a stricter active minCellCount).
       let completenessDisplay = '—';
-      if (src.rowCount !== null && col.nonNullCount !== null) {
-        const nullCount = src.rowCount - col.nonNullCount;
+      const denomRows = col.rowsScanned ?? src.rowCount;
+      if (denomRows !== null && col.nonNullCount !== null) {
+        const nullCount = Math.max(0, denomRows - col.nonNullCount);
         if (
-          rowCountSup
-          || isSuppressedCount(col.nonNullCount, minCellCount)
-          || isSuppressedCount(nullCount, minCellCount)
+          isPatientTbl
+          && (
+            rowCountSup
+            || col.countSuppressed
+            || isSuppressedCount(denomRows, minCellCount)
+            || isSuppressedCount(col.nonNullCount, minCellCount)
+            || isSuppressedCount(nullCount, minCellCount)
+          )
         ) {
           completenessDisplay = '[suppressed]';
-        } else if (src.rowCount > 0) {
-          completenessDisplay = `${((col.nonNullCount / src.rowCount) * 100).toFixed(1)}%`;
+        } else if (denomRows > 0) {
+          completenessDisplay = `${((col.nonNullCount / denomRows) * 100).toFixed(1)}%`;
         } else {
           completenessDisplay = '0.0%';
         }
       } else if (col.nonNullPct !== null) {
-        completenessDisplay = rowCountSup ? '[suppressed]' : `${col.nonNullPct.toFixed(1)}%`;
+        let pctUnsafe = rowCountSup || Boolean(col.countSuppressed);
+        if (!pctUnsafe && isPatientTbl && col.nonNullCount !== null && isSuppressedCount(col.nonNullCount, minCellCount)) {
+          pctUnsafe = true;
+        }
+        if (!pctUnsafe && isPatientTbl && denomRows !== null && denomRows > 0 && minCellCount > 0) {
+          const estNonNull = Math.round((col.nonNullPct / 100) * denomRows);
+          const estNull = Math.max(0, denomRows - estNonNull);
+          if (isSuppressedCount(denomRows, minCellCount) || isSuppressedCount(estNonNull, minCellCount) || isSuppressedCount(estNull, minCellCount)) {
+            pctUnsafe = true;
+          }
+        }
+        completenessDisplay = pctUnsafe ? '[suppressed]' : `${col.nonNullPct.toFixed(1)}%`;
+      } else if (isPatientTbl && (rowCountSup || col.countSuppressed)) {
+        completenessDisplay = '[suppressed]';
       }
 
       mappingRows.push([
@@ -629,6 +715,12 @@ export function runEtlDesigner(bundle, params = {}) {
 
   const mappedPct = totalColumns > 0 ? `${((mappedColumns / totalColumns) * 100).toFixed(1)}%` : '0.0%';
 
+  const displayTotalSourceRows = anyTableRowSuppressed
+    ? '[suppressed]'
+    : (rawRowCounts.length
+      ? (hasPatientRowCounts ? suppressSmallCell(totalSourceRows, minCellCount) : String(totalSourceRows))
+      : 'Profile-only');
+
   return {
     headers,
     rows: mappingRows.slice(0, 500),
@@ -643,9 +735,7 @@ export function runEtlDesigner(bundle, params = {}) {
       'OMOP Target Tables': targetCoverage.size,
       'Mapped Columns': `${mappedColumns} / ${totalColumns} (${mappedPct})`,
       'PHI Columns Excluded': phiDroppedColumns,
-      'Total Source Rows': anyTableRowSuppressed
-        ? '[suppressed]'
-        : (rawRowCounts.length ? suppressSmallCell(totalSourceRows, minCellCount) : 'Profile-only'),
+      'Total Source Rows': displayTotalSourceRows,
     },
     details: {
       targetCdmVersion: `v${targetCdmVersion}`,
@@ -657,9 +747,7 @@ export function runEtlDesigner(bundle, params = {}) {
       unmappedColumns: totalColumns - mappedColumns - phiDroppedColumns,
       phiDroppedColumns,
       v55SpecificCols,
-      totalSourceRows: anyTableRowSuppressed
-        ? '[suppressed]'
-        : (rawRowCounts.length ? suppressSmallCell(totalSourceRows, minCellCount) : null),
+      totalSourceRows: rawRowCounts.length || anyTableRowSuppressed ? displayTotalSourceRows : null,
       targetAudit,
       minCellCount,
       warning: overrideWarning,

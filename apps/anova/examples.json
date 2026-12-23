@@ -1,9 +1,34 @@
 [
   {
+    "id": "palmer-penguins",
+    "label": "Palmer Penguins · 344 observations",
+    "description": "Palmer Station LTER, 2007–2009. Independent body-mass measurements across three penguin species and two sexes. Original missing values retained (Gorman et al., palmerpenguins, CC0).",
+    "expectedResult": "One-way ANOVA of body mass across three species (342 complete rows, F ≈ 343.63); switch to Factorial to test species × sex.",
+    "license": "CC0-1.0",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "penguins.csv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/penguins.csv",
+        "sha256": "f204db2c753b0937caac3cb35258562c14f073e4bbc76be24b4c51ce22767a93",
+        "bytes": 15241
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "method": "One-way",
+        "column": "body_mass_g",
+        "group": "species",
+        "second": "sex"
+      }
+    }
+  },
+  {
     "id": "orthodont-growth",
-    "label": "Orthodontic growth · 27 subjects",
-    "description": "Longitudinal craniofacial distances in millimetres at ages 8, 10, 12 and 14 from the UNC study (nlme Orthodont).",
-    "expectedResult": "Use visit and distance_mm to explore the 108 longitudinal observations.",
+    "label": "Orthodontic growth · repeated measures",
+    "description": "Longitudinal craniofacial distances in millimetres at ages 8, 10, 12 and 14 across 27 subjects from the UNC study (nlme Orthodont).",
+    "expectedResult": "Repeated-measures ANOVA across 27 subjects at four ages (108 rows, F ≈ 38.04, p < 0.0001).",
+    "license": "GPL-2.0-or-later",
     "files": [
       {
         "role": "dataset",
@@ -12,6 +37,14 @@
         "sha256": "35fbc2217cc2d1f34dcf95981c5bde62d9958aa4907815d6002044d5e5758ea2",
         "bytes": 1181
       }
-    ]
+    ],
+    "automation": {
+      "parameters": {
+        "method": "Repeated measures",
+        "column": "distance_mm",
+        "group": "visit",
+        "second": "subject"
+      }
+    }
   }
 ]

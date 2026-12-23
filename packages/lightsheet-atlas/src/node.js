@@ -600,7 +600,7 @@ export async function runLightsheetAtlas({
     });
 
     const packed = resultFiles(result, { register: settings.register, voxelSizeUm: settings.voxelSizeUm });
-    const names = outputNames(inputName);
+    const names = outputNames(inputName, { register: settings.register });
     const encoder = new TextEncoder();
     const outputs = [
       { name: names.sample, bytes: new Uint8Array(gzipSync(packed.files.sample)) },

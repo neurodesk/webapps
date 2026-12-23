@@ -8,6 +8,7 @@ import { readFile } from "node:fs/promises";
 import { affineDifference, downsampledExamplePair, ncc, readVolume, resampleToGrid } from "../../../test-utils/registration-similarity.mjs";
 
 const examples = JSON.parse(await readFile(new URL("../examples.json", import.meta.url), "utf8"));
+const exampleUrls = new Set(examples.flatMap((example) => example.files.map((file) => file.url)));
 const fixture = await readFile(new URL("../../../exes/synthseg/test/fixtures/small.nii.gz", import.meta.url));
 
 async function configureExampleFixtures(page, files) {
@@ -17,7 +18,7 @@ async function configureExampleFixtures(page, files) {
 }
 
 function serveExamples(page, bodyFor) {
-  return page.context().route("**/reg/**", (route) => route.fulfill({
+  return page.context().route((url) => exampleUrls.has(url.href), (route) => route.fulfill({
     body: bodyFor(route.request().url()),
     contentType: "application/gzip",
     headers: {
@@ -55,7 +56,7 @@ test("affine registration aligns the example T1 with the MNI template on the tem
   await page.locator("[data-neurodesk-example]").selectOption("t1-mni");
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120_000 });
   await expect(page.locator("#movingInfo")).toContainText("t1_crop.nii.gz");
-  await expect(page.locator("#fixedInfo")).toContainText("MNI152_T1_1mm.nii.gz");
+  await expect(page.locator("#fixedInfo")).toContainText("tpl-MNI152NLin2009cAsym_res-01_T1w.nii.gz");
   await expect(page.locator("#resultList")).toBeEmpty();
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toHaveText("Registration complete", { timeout: 240_000 });

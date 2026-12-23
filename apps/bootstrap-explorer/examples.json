@@ -1,17 +1,27 @@
 [
   {
-    "id": "orthodont-growth",
-    "label": "Orthodontic growth · 27 subjects",
-    "description": "Longitudinal craniofacial distances in millimetres at ages 8, 10, 12 and 14 from the UNC study (nlme Orthodont).",
-    "expectedResult": "Use visit and distance_mm to explore the 108 longitudinal observations.",
+    "id": "adelie-mass",
+    "label": "Adélie penguins · body mass",
+    "description": "Independent Adélie penguin body mass measurements with recorded sex. All 152 observations retained, including missing values (Gorman et al., Palmer Station LTER, CC0).",
+    "expectedResult": "1,000 bootstrap replicates of mean body mass (95% percentile interval 3631.10–3768.75 g); switch to Permutation to compare sexes.",
+    "license": "CC0-1.0",
     "files": [
       {
         "role": "dataset",
-        "name": "orthodont.csv",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
-        "sha256": "35fbc2217cc2d1f34dcf95981c5bde62d9958aa4907815d6002044d5e5758ea2",
-        "bytes": 1181
+        "name": "adelie.csv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/adelie.csv",
+        "sha256": "f427b96024cbfa225b111918f0c06e90d7a2bbb1c9eb4fc8ca8cfbbe4f0ea0ad",
+        "bytes": 6770
       }
-    ]
+    ],
+    "automation": {
+      "parameters": {
+        "column": "body_mass_g",
+        "group": "sex",
+        "method": "Mean",
+        "repeats": 1000,
+        "seed": 42
+      }
+    }
   }
 ]

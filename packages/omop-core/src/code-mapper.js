@@ -455,51 +455,90 @@ export function mapSourceCodes(bundle, params = {}) {
       '',
     ]);
 
-  // Complementary suppression on status buckets so Total - other buckets cannot recover a masked bucket
+  // Complementary suppression with residual-slack check on status buckets so neither
+  // Total - visible buckets nor minimum positive bounds (supSum < minCellCount + supCount - 1)
+  // can pin or recover a suppressed bucket count (e.g. [1, 1, 10] at k=5).
   const rawBuckets = [
     { label: `Suggested (>= ${minScore})`, value: suggestedCount },
     { label: 'Needs review', value: reviewCount },
     { label: 'Unmapped', value: unmappedOutCount },
   ];
   const bucketSup = rawBuckets.map(b => isSuppressedCount(b.value, minCellCount));
-  if (bucketSup.filter(Boolean).length === 1) {
-    let minVal = Infinity;
-    let minIdx = -1;
-    rawBuckets.forEach((b, idx) => {
-      if (!bucketSup[idx] && b.value > 0 && b.value < minVal) {
-        minVal = b.value;
-        minIdx = idx;
-      }
-    });
-    if (minIdx >= 0) bucketSup[minIdx] = true;
+  let suppressTotalCodes = isSuppressedCount(scored.length, minCellCount);
+  if (minCellCount > 0 && bucketSup.some(Boolean)) {
+    const supStats = () => {
+      let supCount = 0;
+      let supSum = 0;
+      rawBuckets.forEach((b, idx) => {
+        if (bucketSup[idx] && b.value > 0) {
+          supCount += 1;
+          supSum += b.value;
+        }
+      });
+      return { supCount, supSum };
+    };
+    const isUnsafe = () => {
+      const { supCount, supSum } = supStats();
+      return supCount > 0 && (supCount === 1 || supSum < minCellCount + supCount - 1);
+    };
+    while (isUnsafe()) {
+      let minVal = Infinity;
+      let minIdx = -1;
+      rawBuckets.forEach((b, idx) => {
+        if (!bucketSup[idx] && b.value > 0 && b.value < minVal) {
+          minVal = b.value;
+          minIdx = idx;
+        }
+      });
+      if (minIdx < 0) break;
+      bucketSup[minIdx] = true;
+    }
+    if (isUnsafe()) {
+      suppressTotalCodes = true;
+    }
   }
   const statusBuckets = rawBuckets.filter((_, idx) => !bucketSup[idx]);
+  const anyBucketSup = bucketSup.some(Boolean);
+  const totalCodesDisplay = suppressTotalCodes ? '[suppressed]' : suppressSmallCell(scored.length, minCellCount);
+  const exactHitsSup = anyBucketSup
+    || suppressTotalCodes
+    || isSuppressedCount(exactCodeMatches, minCellCount)
+    || isSuppressedCount(scored.length - exactCodeMatches, minCellCount)
+    || (suggestedCount > 0 && isSuppressedCount(suggestedCount - exactCodeMatches, minCellCount));
+  const stcmCountDisplay = anyBucketSup ? '[suppressed]' : stcmRows.length;
+  const rareSourcesDisplay = anyBucketSup
+    ? '[suppressed]'
+    : (minCellCount > 0 ? suppressSmallCell(suppressedRareCount, minCellCount) : suppressedRareCount);
 
   return {
     headers,
     rows: rows.slice(0, 500),
     count: rows.length,
+    provenanceOutputRows: totalCodesDisplay,
     csv: toCsv(headers, rows, { spreadsheetSafe: true }),
     transferCsv: toCsv(headers, rows, { spreadsheetSafe: false }),
     stcmCsv: toCsv(stcmHeaders, stcmRows, { spreadsheetSafe: true }),
     stats: {
-      'Source Codes': suppressSmallCell(scored.length, minCellCount),
+      'Source Codes': totalCodesDisplay,
       'Suggested': bucketSup[0] ? `[suppressed]` : String(suggestedCount),
       'Needs Review': bucketSup[1] ? `[suppressed]` : String(reviewCount),
       'Unmapped': bucketSup[2] ? `[suppressed]` : String(unmappedOutCount),
-      'Match Rate': minCellCount > 0
-        ? formatSuppressedPercent(suggestedCount, scored.length, minCellCount)
-        : formatPercent(suggestedCount, scored.length),
-      'Exact Code Hits': suppressSmallCell(exactCodeMatches, minCellCount),
+      'Match Rate': anyBucketSup
+        ? '—'
+        : (minCellCount > 0
+          ? formatSuppressedPercent(suggestedCount, scored.length, minCellCount)
+          : formatPercent(suggestedCount, scored.length)),
+      'Exact Code Hits': exactHitsSup ? '[suppressed]' : suppressSmallCell(exactCodeMatches, minCellCount),
     },
     details: {
       mode: extracted.mode,
-      totalCodes: suppressSmallCell(scored.length, minCellCount),
+      totalCodes: totalCodesDisplay,
       suggestedCount: bucketSup[0] ? '[suppressed]' : String(suggestedCount),
       reviewCount: bucketSup[1] ? '[suppressed]' : String(reviewCount),
       unmappedCount: bucketSup[2] ? '[suppressed]' : String(unmappedOutCount),
-      suppressedRareSources: suppressedRareCount,
-      stcmCount: stcmRows.length,
+      exactCodeMatches: exactHitsSup ? '[suppressed]' : suppressSmallCell(exactCodeMatches, minCellCount),
+      suppressedRareSources: rareSourcesDisplay,
+      stcmCount: stcmCountDisplay,
       minScore,
       domainFilter,
       minCellCount,
@@ -512,6 +551,6 @@ export function mapSourceCodes(bundle, params = {}) {
           items: statusBuckets,
         }
       : null,
-    note: `Matched ${suppressSmallCell(scored.length, minCellCount)} source codes against ${standardConcepts.length.toLocaleString('en-US')} standard concepts (${bucketSup[0] ? '[suppressed]' : suggestedCount} suggested at score >= ${minScore}). Review all suggested mappings in draft source_to_concept_map.csv before loading into ETL.`,
+    note: `Matched ${totalCodesDisplay} source codes against ${standardConcepts.length.toLocaleString('en-US')} standard concepts (${bucketSup[0] ? '[suppressed]' : suggestedCount} suggested at score >= ${minScore}). Review all suggested mappings in draft source_to_concept_map.csv before loading into ETL.`,
   };
 }

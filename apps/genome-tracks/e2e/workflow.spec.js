@@ -10,6 +10,8 @@ test("pinned synthetic chr1 tracks render 3 tracks, zoom cleanly, and download B
   await addRegressionFixture(page, example);
   await page.locator("select[data-neurodesk-example]").selectOption(example.id);
   await expect(page.locator("#fileInfo")).toContainText("synthetic-genes.gff3", { timeout: 60000 });
+  await expect(page.locator("#emptyState")).toBeHidden();
+  await expect(page.locator("#canvas")).toBeVisible();
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toContainText("Tracks ready · 3 tracks · 12 features in view", { timeout: 60000 });
 

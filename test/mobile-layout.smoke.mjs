@@ -108,7 +108,7 @@ try {
     // This suite measures layout, not inference. Avoid blocking Chromium's
     // renderer on BrowserQC's automatic full sample segmentation.
     if (app.id === 'browserqc') {
-      await context.route(/\/browserqc\/t1_crop\.nii\.gz$/, route => route.abort());
+      await context.route(/\/sub-000103_acq-standard_T1w\.nii\.gz$/, route => route.abort());
     }
     await context.route(/googletagmanager\.com|google-analytics\.com|analytics\.google\.com/,
       route => route.fulfill({ status: 200, body: '' }));

@@ -13,22 +13,11 @@ still includes scalp registers with artifacts, so the technical log notes it.
 
 ## Example data
 
-The registration-family examples live in the `neurodeskorg/webapps` Hugging
-Face dataset under `reg/templates` and `reg/moving`. From the webapps repository
-root, prepare and upload the two Greedy examples with:
-
-```bash
-cd /Users/chris/src/webapps
-GREEDY_DATA_SOURCE=${GREEDY_DATA_SOURCE:-../cfireants/validate/medium}
-mkdir -p reg/templates reg/moving
-cp "$GREEDY_DATA_SOURCE/MNI152_T1_1mm_brain.nii.gz" reg/templates/
-cp "$GREEDY_DATA_SOURCE/t1_brain.nii.gz" reg/moving/
-hf auth login
-hf upload neurodeskorg/webapps ./reg reg --repo-type dataset
-```
-
-The app pins dataset revision `544f1362f367355e61a85e0694f5075aba2792b6`
-so releases remain reproducible.
+The registration-family moving images live in the `neurodeskorg/webapps` Hugging
+Face dataset under `reg/moving`, and the permissive MNI152NLin2009cAsym 1 mm
+brain template lives under `fastprep/templates/tpl-MNI152NLin2009cAsym`.
+`examples.json` pins the exact Hugging Face commit for each file so releases
+remain reproducible.
 
 ## Build and test
 

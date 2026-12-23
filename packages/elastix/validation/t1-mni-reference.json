@@ -2,12 +2,12 @@
   "example": "t1-mni",
   "inputs": {
     "t1_brain.nii.gz": "553e242f330381aa7a5bdac5db27e971d9ee8001e63375d3b01fb00ec0e31bff",
-    "MNI152_T1_1mm_brain.nii.gz": "32d5be33460f995a5d305507053c8862c823d9ca6bfb543381308df14590f212"
+    "tpl-MNI152NLin2009cAsym_res-01_desc-brain_T1w.nii.gz": "0d3f168c8f9990197d6dad59a7bab8e4f144fcc8a4e3e5513053ebd533edc309"
   },
   "elastixWasmSha256": "780e1219d49d0fb086f5899e7a353aeddf52122767978401593f24cb274cbb6f",
   "browser": {
     "path": "apps/elastix/e2e/reference.spec.js: the app's file inputs, registration and IO workers, built assets",
-    "app": "elastix 0.2.20261012",
+    "app": "elastix 0.6.20261219",
     "browser": "Chromium 156.0.8078.4",
     "presets": {
       "rigid": {
@@ -24,9 +24,9 @@
             "geometry": {
               "dims": [
                 3,
-                182,
-                218,
-                182
+                193,
+                229,
+                193
               ],
               "pixdim": [
                 1,
@@ -37,53 +37,53 @@
               "sformCode": 1,
               "quatern": [
                 0,
-                1,
                 0,
-                90,
-                -126,
-                -72
+                0,
+                -96,
+                -132,
+                -78
               ],
               "srow": [
-                -1,
+                1,
                 0,
                 0,
-                90,
+                -96,
                 0,
                 1,
                 0,
-                -126,
+                -132,
                 0,
                 0,
                 1,
-                -72
+                -78
               ]
             },
             "datatype": 16,
-            "voxelSha256": "1a96c3665a8d95e43246d926f2eb42e89c5babc4739777fe29b181d35615108c",
+            "voxelSha256": "1790f077a43fd86f2b9d5184ead302e3545e907cb8ff28d7b1722e30c6ccd797",
             "onFixedGrid": true,
-            "mean": 41.729262612406224,
-            "std": 93.4328438711871,
-            "fixedCorrelation": 0.4471963680769822
+            "mean": 35.32580722201308,
+            "std": 87.27204565663644,
+            "fixedCorrelation": 0.35007104231369907
           },
           "parameters": [
             {
               "name": "t1_brain_TransformParameters.0.toml",
-              "sha256": "0c778637ac70d15702bb60245be7669c0b20cba2e1741cd83d84811bc822b05c"
+              "sha256": "5663254773a2c841186c2bb14225d20bc1dc41b9eb6f60e590e031e6b95a26fb"
             },
             {
               "name": "t1_brain_TransformParameters.1.toml",
-              "sha256": "4b8e2a177f537cf0529ffaeb486d678006706c77e797f72c91f499148e91b360"
+              "sha256": "7acbe641e00463d9a443a896efddc74281593c2a7013e09672071ea6bb3bc1b8"
             }
           ],
           "transform": [
             {
               "type": "Euler3D",
-              "parametersSha256": "d4c302fd8ab14d9111d57d49610cea835b76b3415d91a9d17e7ed9bd03896713",
-              "fixedParametersSha256": "558cd3b9a9de44a7f2a238866c387ce156510fe964131fca2aad76cad45def76"
+              "parametersSha256": "e67007480a79b9b7b0da6cec54ecca3c6119c030c8cc86b01641d0991804f069",
+              "fixedParametersSha256": "3d4ddff694fe9e8cf44418b274de00158f3a6932bdc6b15d3f0a3c7adf0ee175"
             },
             {
               "type": "Translation",
-              "parametersSha256": "e61b2c08e50fe7dfcac6bb4deae61d4107af83b6e16513066116241fde20f198",
+              "parametersSha256": "2b2ef23d96b4552db654ec91d38d762c55f674679c00f72cc8533e1043835810",
               "fixedParametersSha256": "cbb43772f49fee23df7254e29e7ea6c605268521223c241bb81c73644101f02b"
             }
           ],
@@ -107,22 +107,22 @@
                         },
                         "affine": [
                           [
-                            0.9993776991881061,
-                            0.0023425092345559172,
-                            -0.03519574647450313,
-                            2.6434214950096333
+                            0.9994767023405684,
+                            0.006259780507861597,
+                            0.03173591328474377,
+                            -5.146093335027189
                           ],
                           [
-                            -0.0016868443778868232,
-                            0.9998246997182815,
-                            0.018647620691120206,
-                            -74.11650222373112
+                            -0.005644048253695476,
+                            0.9997948261729451,
+                            -0.01945410668849945,
+                            -82.51205885880859
                           ],
                           [
-                            0.03523323857817195,
-                            -0.01857662897917537,
-                            0.9992064345031152,
-                            5.170547569968974
+                            0.03185118424395733,
+                            -0.01926478952692253,
+                            -0.9993069451302287,
+                            196.81844181234106
                           ]
                         ]
                       }
@@ -141,7 +141,7 @@
         }
       },
       "affine": {
-        "seconds": 28,
+        "seconds": 31,
         "artifacts": {
           "files": [
             "t1_brain_TransformParameters.0.toml",
@@ -155,9 +155,9 @@
             "geometry": {
               "dims": [
                 3,
-                182,
-                218,
-                182
+                193,
+                229,
+                193
               ],
               "pixdim": [
                 1,
@@ -168,62 +168,62 @@
               "sformCode": 1,
               "quatern": [
                 0,
-                1,
                 0,
-                90,
-                -126,
-                -72
+                0,
+                -96,
+                -132,
+                -78
               ],
               "srow": [
-                -1,
+                1,
                 0,
                 0,
-                90,
+                -96,
                 0,
                 1,
                 0,
-                -126,
+                -132,
                 0,
                 0,
                 1,
-                -72
+                -78
               ]
             },
             "datatype": 16,
-            "voxelSha256": "46e7dea5408626df7362ce96319dc370ec7d8865d6bed45bc95afc3020103cb9",
+            "voxelSha256": "72c0425b01b2244f7c4c56b1ad1f9b14c0694428a0657bdb969d6b134ffc67f6",
             "onFixedGrid": true,
-            "mean": 57.739212150043755,
-            "std": 105.61325967072852,
-            "fixedCorrelation": 0.5518464108194642
+            "mean": 50.93405204552856,
+            "std": 100.92619016211107,
+            "fixedCorrelation": 0.5267273950540554
           },
           "parameters": [
             {
               "name": "t1_brain_TransformParameters.0.toml",
-              "sha256": "0c778637ac70d15702bb60245be7669c0b20cba2e1741cd83d84811bc822b05c"
+              "sha256": "5663254773a2c841186c2bb14225d20bc1dc41b9eb6f60e590e031e6b95a26fb"
             },
             {
               "name": "t1_brain_TransformParameters.1.toml",
-              "sha256": "4b8e2a177f537cf0529ffaeb486d678006706c77e797f72c91f499148e91b360"
+              "sha256": "7acbe641e00463d9a443a896efddc74281593c2a7013e09672071ea6bb3bc1b8"
             },
             {
               "name": "t1_brain_TransformParameters.2.toml",
-              "sha256": "f936dc49dc19ba153b8d60709b03c41afbb04768573772b597889c40f6146c83"
+              "sha256": "8f70c7f038d57304700c9a8e01f123a12af067a51f98aae41b5b62475c2856e5"
             }
           ],
           "transform": [
             {
               "type": "Affine",
-              "parametersSha256": "d66764468776697335567b9ae099033cc5a32bfa0e240960d2dd813918cf4442",
-              "fixedParametersSha256": "68dd7cd288a929a6c0a0f6e5b234dd4622919eac217b7e37edcf1d723ece7adc"
+              "parametersSha256": "2d755899c6a9885fc091c4faf913171b6b88add178fb257e069a514d6d089224",
+              "fixedParametersSha256": "b9806deb64acba4c2f3648db2af43f06b2c87ea60bf121f2e022cd75e9a79a5d"
             },
             {
               "type": "Euler3D",
-              "parametersSha256": "d4c302fd8ab14d9111d57d49610cea835b76b3415d91a9d17e7ed9bd03896713",
-              "fixedParametersSha256": "558cd3b9a9de44a7f2a238866c387ce156510fe964131fca2aad76cad45def76"
+              "parametersSha256": "e67007480a79b9b7b0da6cec54ecca3c6119c030c8cc86b01641d0991804f069",
+              "fixedParametersSha256": "3d4ddff694fe9e8cf44418b274de00158f3a6932bdc6b15d3f0a3c7adf0ee175"
             },
             {
               "type": "Translation",
-              "parametersSha256": "e61b2c08e50fe7dfcac6bb4deae61d4107af83b6e16513066116241fde20f198",
+              "parametersSha256": "2b2ef23d96b4552db654ec91d38d762c55f674679c00f72cc8533e1043835810",
               "fixedParametersSha256": "cbb43772f49fee23df7254e29e7ea6c605268521223c241bb81c73644101f02b"
             }
           ],
@@ -247,22 +247,22 @@
                         },
                         "affine": [
                           [
-                            0.8655547726878804,
-                            0.031287804177279874,
-                            -0.027816303527157565,
-                            -1.7705991173402396
+                            0.8506335678199926,
+                            0.03821450890156264,
+                            0.036368674288193396,
+                            -10.543456860670915
                           ],
                           [
-                            0.013205522990358142,
-                            0.8579655561578982,
-                            0.012551667281935798,
-                            -42.62143259436391
+                            0.011330225815375392,
+                            0.8508520513250112,
+                            -0.019984475026528073,
+                            -46.868121344399924
                           ],
                           [
-                            0.03020878243182903,
-                            -0.016485252001318517,
-                            0.9725139155901598,
-                            4.737964741533787
+                            0.03929523440698795,
+                            -0.020172224233024894,
+                            -0.9566325663278498,
+                            188.64030607338793
                           ]
                         ]
                       }
@@ -281,7 +281,7 @@
         }
       },
       "bspline": {
-        "seconds": 119,
+        "seconds": 144,
         "artifacts": {
           "files": [
             "t1_brain_TransformParameters.0.toml",
@@ -295,9 +295,9 @@
             "geometry": {
               "dims": [
                 3,
-                182,
-                218,
-                182
+                193,
+                229,
+                193
               ],
               "pixdim": [
                 1,
@@ -308,50 +308,50 @@
               "sformCode": 1,
               "quatern": [
                 0,
-                1,
                 0,
-                90,
-                -126,
-                -72
+                0,
+                -96,
+                -132,
+                -78
               ],
               "srow": [
-                -1,
+                1,
                 0,
                 0,
-                90,
+                -96,
                 0,
                 1,
                 0,
-                -126,
+                -132,
                 0,
                 0,
                 1,
-                -72
+                -78
               ]
             },
             "datatype": 16,
-            "voxelSha256": "fe41631bad9d9b122ca0c09b59ef38ddee5df92d5271878bff286ce7e46d3098",
+            "voxelSha256": "0d5338e439ea25ac6984308c0481f2ac25d3123c67435918c57def2eb942bc76",
             "onFixedGrid": true,
-            "mean": 61.08665316109365,
-            "std": 110.12378736294613,
-            "fixedCorrelation": 0.7018855287666587
+            "mean": 52.745612962658754,
+            "std": 103.94680105165567,
+            "fixedCorrelation": 0.6398798124301629
           },
           "parameters": [
             {
               "name": "t1_brain_TransformParameters.0.toml",
-              "sha256": "0c778637ac70d15702bb60245be7669c0b20cba2e1741cd83d84811bc822b05c"
+              "sha256": "5663254773a2c841186c2bb14225d20bc1dc41b9eb6f60e590e031e6b95a26fb"
             },
             {
               "name": "t1_brain_TransformParameters.1.toml",
-              "sha256": "4b8e2a177f537cf0529ffaeb486d678006706c77e797f72c91f499148e91b360"
+              "sha256": "7acbe641e00463d9a443a896efddc74281593c2a7013e09672071ea6bb3bc1b8"
             },
             {
               "name": "t1_brain_TransformParameters.2.toml",
-              "sha256": "f936dc49dc19ba153b8d60709b03c41afbb04768573772b597889c40f6146c83"
+              "sha256": "8f70c7f038d57304700c9a8e01f123a12af067a51f98aae41b5b62475c2856e5"
             },
             {
               "name": "t1_brain_TransformParameters.3.toml",
-              "sha256": "6203f22789c5e09560c111538c1aa92495d1c502e362e631410ecfbabc07eccf"
+              "sha256": "69ad8f6db26bd483c1f08bb4471cc9f0c21591d66d905b50f783c5518cb46062"
             }
           ],
           "transform": null,
@@ -422,7 +422,7 @@
                                       "type": "space",
                                       "orientation": {
                                         "type": "anatomical",
-                                        "value": "right-to-left"
+                                        "value": "left-to-right"
                                       }
                                     }
                                   ]
@@ -455,9 +455,9 @@
                                           "type": "translation",
                                           "translation": [
                                             0,
-                                            -72,
-                                            126,
-                                            -90
+                                            -78,
+                                            132,
+                                            96
                                           ]
                                         }
                                       ]
@@ -480,9 +480,9 @@
                       "node_type": "array",
                       "shape": [
                         3,
-                        182,
-                        218,
-                        182
+                        193,
+                        229,
+                        193
                       ],
                       "data_type": "float32",
                       "chunk_grid": {
@@ -490,9 +490,9 @@
                         "configuration": {
                           "chunk_shape": [
                             3,
-                            182,
-                            218,
-                            182
+                            193,
+                            229,
+                            193
                           ]
                         }
                       },
@@ -566,7 +566,7 @@
                                 "type": "space",
                                 "orientation": {
                                   "type": "anatomical",
-                                  "value": "right-to-left"
+                                  "value": "left-to-right"
                                 }
                               }
                             ]
@@ -599,9 +599,9 @@
                                     "type": "translation",
                                     "translation": [
                                       0,
-                                      -72,
-                                      126,
-                                      -90
+                                      -78,
+                                      132,
+                                      96
                                     ]
                                   }
                                 ]
@@ -622,9 +622,9 @@
                       "node_type": "array",
                       "shape": [
                         3,
-                        182,
-                        218,
-                        182
+                        193,
+                        229,
+                        193
                       ],
                       "data_type": "float32",
                       "chunk_grid": {
@@ -632,9 +632,9 @@
                         "configuration": {
                           "chunk_shape": [
                             3,
-                            182,
-                            218,
-                            182
+                            193,
+                            229,
+                            193
                           ]
                         }
                       },
@@ -674,9 +674,9 @@
                 "node_type": "array",
                 "shape": [
                   3,
-                  182,
-                  218,
-                  182
+                  193,
+                  229,
+                  193
                 ],
                 "data_type": "float32",
                 "chunk_grid": {
@@ -684,9 +684,9 @@
                   "configuration": {
                     "chunk_shape": [
                       3,
-                      182,
-                      218,
-                      182
+                      193,
+                      229,
+                      193
                     ]
                   }
                 },
@@ -722,12 +722,12 @@
               "displacements/scale0": {
                 "shape": [
                   3,
-                  182,
-                  218,
-                  182
+                  193,
+                  229,
+                  193
                 ],
-                "valuesSha256": "bd7895d0d7ac60323c26939b8deb7e72cbe9ad3217bab7e6614b9122a0576ca7",
-                "maxAbs": 100.14976501464844
+                "valuesSha256": "8cae4cb5ef5a41bd330304133740d2e34f71a696d3567ad3d70637a7c6e220a0",
+                "maxAbs": 385.19677734375
               }
             }
           }

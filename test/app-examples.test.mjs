@@ -184,11 +184,46 @@ test('public measurements are the first menu choice and locked to the reviewed s
       if (penguinResults[app.id]) {
         const growth = examples.filter(example => example.id === 'orthodont-growth');
         assert.equal(growth.length, 1, app.id);
+        assert.equal(growth[0].license, 'GPL-2.0-or-later', app.id);
         assert.equal(growth[0].files[0].sha256, '35fbc2217cc2d1f34dcf95981c5bde62d9958aa4907815d6002044d5e5758ea2');
         assert.equal(study.files[0].sha256, 'f204db2c753b0937caac3cb35258562c14f073e4bbc76be24b4c51ce22767a93');
+        if (app.id === 'pca-explorer' || app.id === 'k-means') {
+          const features = study.automation?.parameters?.features;
+          assert.ok(Array.isArray(features) && features.length === 4, `${app.id}: pin morphological features`);
+          assert.ok(!features.includes('year'), `${app.id}: exclude survey year from default features`);
+        }
+      }
+    }
+    for (const item of examples) {
+      if (item.id === 'orthodont-growth' || item.id === 'orthodont-m01') {
+        assert.equal(item.license, 'GPL-2.0-or-later', `${app.id}/${item.id}: declare nlme GPL license`);
       }
     }
   }
+});
+
+test('Wave 1 privacy, domain ordering, permissive licensing and alias bounds hold', async () => {
+  const read = id => loadAppExamples({ id, ci: { browser_test: true } });
+  const browserqc = await read('browserqc');
+  assert.equal(browserqc[0].id, 'mr-art-standard');
+  assert.equal(browserqc[0].license, 'CC0-1.0');
+  assert.ok(browserqc.every(ex => ex.files.every(file => !file.url.includes('t1_crop'))));
+  assert.equal((await read('t1-mapping'))[0].id, 'qmri-bids-vfa-brain');
+  assert.equal((await read('t2-mapping'))[0].id, 'calipr-3t-brain-mese');
+  assert.equal((await read('n4'))[0].id, 'dwi');
+  assert.equal((await read('lcmodel'))[0].id, 'philips-press-t1');
+  const [dixon] = await read('dixon-fat');
+  assert.ok(dixon.automation.parameters.maxOffResonanceHz <= 250);
+  const [fastq] = await read('fastq-qc');
+  assert.match(fastq.expectedResult, /43\.7%/);
+  for (const id of ['edgereg', 'greedy', 'ants', 'fireants', 'elastix']) {
+    const [reg] = await read(id);
+    assert.ok(reg.files.every(file => !file.url.includes('MNI152_T1_1mm')), `${id}: avoid non-commercial FSL template`);
+  }
+  const syncro = await read('syncro');
+  const ct = syncro.find(ex => ex.id === 'ct-only');
+  assert.equal(ct.license, 'CC-BY-4.0');
+  assert.ok(ct.files.every(file => !file.url.includes('/syncro/tutorials/CT')));
 });
 
 test('offline examples include source notices and the terms for redistributed package data', async () => {

@@ -1,6 +1,7 @@
 import { buildCohortTable1 } from './table1.js';
 import { normalTwoSidedP } from './sccs.js';
 import {
+  formatPValue,
   isSuppressedCount,
   suppressSmallCell,
   toCsv,
@@ -71,26 +72,33 @@ export function computeAalenJohansen(records, horizonDays) {
   let surv1 = 1.0;   // Cause-specific KM for primary outcome only
   let cif1 = 0.0;
   let cif2 = 0.0;
-  const points = [{ t: 0, cif1: 0, cif2: 0, km1: 1, atRisk: n }];
+  let cumE1 = 0;
+  let cumE2 = 0;
+  const points = [{ t: 0, cif1: 0, cif2: 0, km1: 1, atRisk: n, cumE1: 0, cumE2: 0 }];
   const kmSteps = []; // { t, d, n, sAfter }
 
+  let atRiskAtHorizon = null;
   for (const t of times) {
     const { e1, e2, cens } = byTime.get(t);
+    if (t === horizonDays) atRiskAtHorizon = atRisk;
     if (atRisk > 0 && (e1 > 0 || e2 > 0)) {
       const sPrev = survAll;
       cif1 += sPrev * (e1 / atRisk);
       cif2 += sPrev * (e2 / atRisk);
+      cumE1 += e1;
+      cumE2 += e2;
       survAll *= 1 - (e1 + e2) / atRisk;
       if (e1 > 0) {
         surv1 *= 1 - e1 / atRisk;
         kmSteps.push({ t, d: e1, n: atRisk, sAfter: surv1 });
       }
-      points.push({ t, cif1, cif2, km1: surv1, atRisk });
+      points.push({ t, cif1, cif2, km1: surv1, atRisk, cumE1, cumE2 });
     }
     atRisk -= e1 + e2 + cens;
   }
   if (points[points.length - 1].t < horizonDays) {
-    points.push({ t: horizonDays, cif1, cif2, km1: surv1, atRisk: Math.max(0, atRisk) });
+    const endAtRisk = atRiskAtHorizon !== null ? atRiskAtHorizon : atRisk;
+    points.push({ t: horizonDays, cif1, cif2, km1: surv1, atRisk: Math.max(0, endAtRisk), cumE1, cumE2 });
   }
 
   // Exact step-function cause-specific RMST = integral_0^tau S_1(t) dt and Greenwood variance:
@@ -132,26 +140,55 @@ export function computeAalenJohansen(records, horizonDays) {
 }
 
 /**
- * Filter Aalen-Johansen points down to only times where the requested curve actually changes
- * (plus t=0 and the horizon), preventing flat points at hidden competing-event or primary-event times
- * from revealing suppressed counts in chart hover regions or serialized plot JSON.
+ * Build a coarsened step curve where every intermediate jump represents >= minCellCount events
+ * AND leaves either 0 or >= minCellCount events remaining to the horizon.
+ * Both the plotted step series AND the landmark CIF table sample this exact shared schedule so
+ * cross-output subtraction between plot points and landmarks cannot recover small event counts.
  */
-function buildStepSeriesPoints(points, field, includeAtRisk, minCellCount) {
+function buildCoarsenedStepSchedule(points, field, includeAtRisk, minCellCount, armN = null) {
   if (!points.length) return [];
+  const cumField = field === 'cif2' ? 'cumE2' : 'cumE1';
+  const totalCum = points[points.length - 1]?.[cumField] ?? 0;
   const out = [];
   let prevVal = null;
+  let lastEmittedCum = 0;
+  let prevPublishedRisk = armN;
   for (let i = 0; i < points.length; i += 1) {
     const pt = points[i];
     const val = pt[field];
+    const cum = pt[cumField] ?? 0;
     const isEndpoint = i === 0 || i === points.length - 1;
-    if (isEndpoint || val !== prevVal) {
-      const entry = { t: pt.t, y: val };
-      if (includeAtRisk) entry.atRisk = suppressSmallCell(pt.atRisk, minCellCount);
+    let shouldEmit = isEndpoint;
+    if (!shouldEmit && val !== prevVal) {
+      if (minCellCount > 0) {
+        const delta = cum - lastEmittedCum;
+        const remaining = totalCum - cum;
+        shouldEmit = delta >= minCellCount && (remaining === 0 || remaining >= minCellCount);
+      } else {
+        shouldEmit = true;
+      }
+    }
+    if (shouldEmit) {
+      const entry = { t: pt.t, y: val, cum };
+      if (includeAtRisk) {
+        const dropFromStart = armN !== null ? Math.max(0, armN - pt.atRisk) : 0;
+        const dropFromPrev = prevPublishedRisk !== null ? Math.max(0, prevPublishedRisk - pt.atRisk) : 0;
+        const hideRisk = isSuppressedCount(pt.atRisk, minCellCount)
+          || isSuppressedCount(dropFromStart, minCellCount)
+          || isSuppressedCount(dropFromPrev, minCellCount);
+        entry.atRisk = hideRisk ? '[suppressed]' : String(pt.atRisk);
+        if (!hideRisk) prevPublishedRisk = pt.atRisk;
+      }
       out.push(entry);
       prevVal = val;
+      lastEmittedCum = cum;
     }
   }
   return out;
+}
+
+function toPlotPoints(schedule) {
+  return schedule.map(({ t, y, atRisk }) => (atRisk !== undefined ? { t, y, atRisk } : { t, y }));
 }
 
 /**
@@ -474,8 +511,30 @@ export function runSurvivalAnalysis(bundle, params = {}) {
   const totalDeaths = tDeaths + cDeaths;
 
   const armSmall = isSuppressedCount(targetRecs.length, minCellCount) || isSuppressedCount(compRecs.length, minCellCount);
-  const eventSmall = isSuppressedCount(tEvents, minCellCount) || isSuppressedCount(cEvents, minCellCount);
-  const deathSmall = isSuppressedCount(tDeaths, minCellCount) || isSuppressedCount(cDeaths, minCellCount);
+  let eventSmall = isSuppressedCount(tEvents, minCellCount)
+    || isSuppressedCount(cEvents, minCellCount)
+    || isSuppressedCount(targetRecs.length - tEvents, minCellCount)
+    || isSuppressedCount(compRecs.length - cEvents, minCellCount);
+  let deathSmall = isSuppressedCount(tDeaths, minCellCount)
+    || isSuppressedCount(cDeaths, minCellCount)
+    || isSuppressedCount(targetRecs.length - tDeaths, minCellCount)
+    || isSuppressedCount(compRecs.length - cDeaths, minCellCount);
+  // Joint complementary protection across arm totals, primary outcomes, competing deaths, and censored remainder:
+  // prevents e.g. N=20/20, Events=19/20, Deaths=[suppressed] from proving cDeaths=0 and tDeaths=1!
+  if (minCellCount > 0) {
+    if (deathSmall && (targetRecs.length - tEvents < minCellCount || compRecs.length - cEvents < minCellCount)) {
+      eventSmall = true;
+    }
+    if (eventSmall && (targetRecs.length - tDeaths < minCellCount || compRecs.length - cDeaths < minCellCount)) {
+      deathSmall = true;
+    }
+    const tCensTotal = targetRecs.length - tEvents - tDeaths;
+    const cCensTotal = compRecs.length - cEvents - cDeaths;
+    if (!eventSmall && !deathSmall && (isSuppressedCount(tCensTotal, minCellCount) || isSuppressedCount(cCensTotal, minCellCount))) {
+      if (totalDeaths > 0) deathSmall = true;
+      else eventSmall = true;
+    }
+  }
 
   if (armSmall) {
     throw new Error(`Target or comparator cohort size is below minCellCount (${minCellCount}); survival curves and hazard ratios withheld.`);
@@ -528,7 +587,7 @@ export function runSurvivalAnalysis(bundle, params = {}) {
   const coxUnadj = (!eventSmall && tEvents > 0 && cEvents > 0) ? fitCoxPh(recs, XUnadj, 1) : null;
   const coxDeath = (!deathSmall && tDeaths > 0 && cDeaths > 0) ? fitCoxPh(recs, X, 2) : null;
 
-  const fmtP = p => (!Number.isFinite(p) ? '—' : p < 0.0001 ? '<0.0001' : Number(p.toFixed(4)));
+  const fmtP = p => formatPValue(p);
   const fmtHrRow = (modelName, term, betaVal, seVal, note = '') => {
     const hr = Math.exp(betaVal);
     const lo = Math.exp(betaVal - Z_95 * seVal);
@@ -588,29 +647,132 @@ export function runSurvivalAnalysis(bundle, params = {}) {
     ]);
   }
 
-  // Life-table / CIF summary at landmark time points (0%, 25%, 50%, 75%, 100% of horizon)
+  // Build ONE shared coarsened publication schedule per arm & cause so the step chart and the
+  // landmark table publish identical coarsened CIF curves (preventing chart-vs-landmark subtraction).
+  // Omit atRisk from plot hover points whenever minCellCount > 0 so landmark at-risk counts are
+  // the sole risk-set output.
+  const includeAtRiskOnPlot = minCellCount === 0 && !deathSmall && !eventSmall;
+  const targetCif1Sched = eventSmall ? [] : buildCoarsenedStepSchedule(ajTarget.points, 'cif1', includeAtRiskOnPlot, minCellCount, targetRecs.length);
+  const compCif1Sched = eventSmall ? [] : buildCoarsenedStepSchedule(ajComp.points, 'cif1', includeAtRiskOnPlot, minCellCount, compRecs.length);
+  const targetCif2Sched = deathSmall ? [] : buildCoarsenedStepSchedule(ajTarget.points, 'cif2', false, minCellCount);
+  const compCif2Sched = deathSmall ? [] : buildCoarsenedStepSchedule(ajComp.points, 'cif2', false, minCellCount);
+
+  // Life-table / CIF summary at landmark time points (0%, 25%, 50%, 75%, 100% of horizon).
   const landmarks = [0, Math.round(followUpDays * 0.25), Math.round(followUpDays * 0.5), Math.round(followUpDays * 0.75), followUpDays];
-  const sampleAt = (pts, day) => {
-    let cur = pts[0] ?? { cif1: 0, cif2: 0, km1: 1, atRisk: 0 };
-    for (const pt of pts) {
+  const sampleScheduleAt = (sched, day) => {
+    let cur = sched[0] ?? { t: 0, y: 0, cum: 0 };
+    for (const pt of sched) {
       if (pt.t <= day) cur = pt;
       else break;
     }
     return cur;
   };
+  const landmarkExitStats = (armRecs, day) => {
+    let atRisk = 0;
+    let evBefore = 0;
+    let deathBefore = 0;
+    let censBefore = 0;
+    let evOnDay = 0;
+    let deathOnDay = 0;
+    for (const r of armRecs) {
+      const t = Math.max(0, Math.min(followUpDays, r.time));
+      if (t >= day) {
+        atRisk += 1;
+        if (t === day && day < followUpDays) {
+          if (r.status === 1) evOnDay += 1;
+          else if (r.status === 2) deathOnDay += 1;
+        }
+      } else if (r.status === 1) {
+        evBefore += 1;
+      } else if (r.status === 2) {
+        deathBefore += 1;
+      } else {
+        censBefore += 1;
+      }
+    }
+    return { atRisk, evBefore, deathBefore, censBefore, evOnDay, deathOnDay };
+  };
   const cifHeaders = ['day', 'target_at_risk', 'target_cif_pct', 'target_death_cif_pct', 'comp_at_risk', 'comp_cif_pct', 'comp_death_cif_pct'];
-  const maskCount = n => (isSuppressedCount(n, minCellCount) ? '[suppressed]' : String(n));
+  const suppressAtRiskSteps = eventSmall || deathSmall;
+  const targetHorizonStats = landmarkExitStats(targetRecs, followUpDays);
+  const compHorizonStats = landmarkExitStats(compRecs, followUpDays);
+  const makeArmState = (armN, totalEv, totalDeath, horizonStats) => ({
+    armN,
+    totalEv,
+    totalDeath,
+    horizonRisk: horizonStats.atRisk,
+    prevRisk: armN,
+    prevEvBefore: 0,
+    prevDeathBefore: 0,
+    prevCensBefore: 0,
+    prevUnexplainedExits: 0,
+  });
+  const tState = makeArmState(targetRecs.length, tEvents, tDeaths, targetHorizonStats);
+  const cState = makeArmState(compRecs.length, cEvents, cDeaths, compHorizonStats);
+
+  const formatLandmarkRisk = (day, st, ex, pubCumEv, pubCumDeath) => {
+    const rawRisk = ex.atRisk;
+    if (isSuppressedCount(rawRisk, minCellCount)) return '[suppressed]';
+    if (day > 0) {
+      if (suppressAtRiskSteps) return '[suppressed]';
+      const dropFromStart = Math.max(0, st.armN - rawRisk);
+      const dropFromPrev = Math.max(0, st.prevRisk - rawRisk);
+      const dropToHorizon = Math.max(0, rawRisk - st.horizonRisk);
+      const deltaCens = Math.max(0, ex.censBefore - st.prevCensBefore);
+      const deltaEv = Math.max(0, ex.evBefore - st.prevEvBefore);
+      const deltaDeath = Math.max(0, ex.deathBefore - st.prevDeathBefore);
+      const remEv = Math.max(0, st.totalEv - ex.evBefore);
+      const remDeath = Math.max(0, st.totalDeath - ex.deathBefore);
+      // Guard BOTH directions of the discrepancy between (N - atRisk) and published coarsened CIF counts:
+      // positive gap catches held-back events/censorings (< day), negative gap catches events occurring ON the landmark day (t === day)!
+      const exitCifGap = Math.abs(dropFromStart - (pubCumEv + pubCumDeath));
+      const deltaExitCifGap = Math.abs(exitCifGap - st.prevUnexplainedExits);
+      const evCifGap = Math.abs(ex.evBefore - pubCumEv);
+      const deathCifGap = Math.abs(ex.deathBefore - pubCumDeath);
+      if (
+        isSuppressedCount(dropFromStart, minCellCount)
+        || isSuppressedCount(dropFromPrev, minCellCount)
+        || isSuppressedCount(dropToHorizon, minCellCount)
+        || isSuppressedCount(ex.censBefore, minCellCount)
+        || isSuppressedCount(deltaCens, minCellCount)
+        || isSuppressedCount(exitCifGap, minCellCount)
+        || isSuppressedCount(deltaExitCifGap, minCellCount)
+        || isSuppressedCount(evCifGap, minCellCount)
+        || isSuppressedCount(deathCifGap, minCellCount)
+        || isSuppressedCount(ex.evOnDay, minCellCount)
+        || isSuppressedCount(ex.deathOnDay, minCellCount)
+        || isSuppressedCount(ex.evBefore, minCellCount)
+        || isSuppressedCount(deltaEv, minCellCount)
+        || isSuppressedCount(remEv, minCellCount)
+        || isSuppressedCount(ex.deathBefore, minCellCount)
+        || isSuppressedCount(deltaDeath, minCellCount)
+        || isSuppressedCount(remDeath, minCellCount)
+      ) {
+        return '[suppressed]';
+      }
+      st.prevRisk = rawRisk;
+      st.prevEvBefore = ex.evBefore;
+      st.prevDeathBefore = ex.deathBefore;
+      st.prevCensBefore = ex.censBefore;
+      st.prevUnexplainedExits = exitCifGap;
+    }
+    return String(rawRisk);
+  };
   const cifRows = landmarks.map(day => {
-    const tPt = sampleAt(ajTarget.points, day);
-    const cPt = sampleAt(ajComp.points, day);
+    const tC1 = sampleScheduleAt(targetCif1Sched, day);
+    const tC2 = sampleScheduleAt(targetCif2Sched, day);
+    const cC1 = sampleScheduleAt(compCif1Sched, day);
+    const cC2 = sampleScheduleAt(compCif2Sched, day);
+    const tEx = landmarkExitStats(targetRecs, day);
+    const cEx = landmarkExitStats(compRecs, day);
     return [
       day,
-      maskCount(tPt.atRisk),
-      eventSmall ? '[suppressed]' : Number((tPt.cif1 * 100).toFixed(2)),
-      deathSmall ? '[suppressed]' : Number((tPt.cif2 * 100).toFixed(2)),
-      maskCount(cPt.atRisk),
-      eventSmall ? '[suppressed]' : Number((cPt.cif1 * 100).toFixed(2)),
-      deathSmall ? '[suppressed]' : Number((cPt.cif2 * 100).toFixed(2)),
+      formatLandmarkRisk(day, tState, tEx, tC1.cum, tC2.cum),
+      eventSmall ? '[suppressed]' : Number((tC1.y * 100).toFixed(2)),
+      deathSmall ? '[suppressed]' : Number((tC2.y * 100).toFixed(2)),
+      formatLandmarkRisk(day, cState, cEx, cC1.cum, cC2.cum),
+      eventSmall ? '[suppressed]' : Number((cC1.y * 100).toFixed(2)),
+      deathSmall ? '[suppressed]' : Number((cC2.y * 100).toFixed(2)),
     ];
   });
 
@@ -621,31 +783,28 @@ export function runSurvivalAnalysis(bundle, params = {}) {
     ? `${Math.exp(primaryHr.beta[0]).toFixed(2)} (${Math.exp(primaryHr.beta[0] - Z_95 * primaryHr.se[0]).toFixed(2)}–${Math.exp(primaryHr.beta[0] + Z_95 * primaryHr.se[0]).toFixed(2)}; p=${fmtP(normalTwoSidedP(primaryHr.beta[0] / primaryHr.se[0]))})${primaryHr.converged ? '' : ' [non-converged]'}`
     : 'Withheld / Non-estimable';
 
-  // Emit only event-specific change points per curve (plus endpoints) so suppressed death/outcome times
-  // never appear as flat points on the published curve or hover labels.
-  const includeAtRiskOnPlot = !deathSmall && !eventSmall;
   const plotSeries = eventSmall
     ? []
     : [
         {
           label: `Target CIF (N=${targetRecs.length})`,
-          points: buildStepSeriesPoints(ajTarget.points, 'cif1', includeAtRiskOnPlot, minCellCount),
+          points: toPlotPoints(targetCif1Sched),
         },
         {
           label: `Comparator CIF (N=${compRecs.length})`,
-          points: buildStepSeriesPoints(ajComp.points, 'cif1', includeAtRiskOnPlot, minCellCount),
+          points: toPlotPoints(compCif1Sched),
         },
       ];
   if (!deathSmall && totalDeaths > 0) {
     plotSeries.push({
       label: 'Target Competing Death',
       dashed: true,
-      points: buildStepSeriesPoints(ajTarget.points, 'cif2', false, minCellCount),
+      points: toPlotPoints(targetCif2Sched),
     });
     plotSeries.push({
       label: 'Comparator Competing Death',
       dashed: true,
-      points: buildStepSeriesPoints(ajComp.points, 'cif2', false, minCellCount),
+      points: toPlotPoints(compCif2Sched),
     });
   }
 

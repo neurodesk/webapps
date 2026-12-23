@@ -1,51 +1,11 @@
 {
   "schemaVersion": 1,
   "assets": {
-    "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/+esm": {
-      "sha256": "dafc0c81f18d85686264cd081af9a2053d0b291a55241ff1c9367d86663ff4a1",
-      "bytes": 26815,
-      "contentType": "application/javascript; charset=utf-8",
-      "kind": "runtime-cdn",
-      "dependencies": [
-        "https://cdn.jsdelivr.net/npm/apache-arrow@17.0.0/+esm"
-      ]
-    },
-    "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-browser-eh.worker.js": {
-      "sha256": "107f554b8311552239b5cc4d6f2ab9a76a3d62eab588943cafe924cca1cec23f",
-      "bytes": 771557,
-      "contentType": "application/javascript; charset=utf-8",
-      "kind": "runtime-cdn",
-      "dependencies": []
-    },
-    "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-eh.wasm": {
-      "sha256": "5c11d89272279142ddc69be39d35a4f9b290f859ca1e78a0c41691fc62a87bd5",
-      "bytes": 33504918,
-      "contentType": "application/wasm",
-      "kind": "runtime-cdn",
-      "dependencies": []
-    },
     "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-mvp.wasm": {
       "sha256": "828ee46ad8cca8d3f50fe47ed3b9415bb6494e776764fa3603711f68676f06ab",
       "bytes": 38372638,
       "contentType": "application/wasm",
       "kind": "runtime-cdn",
-      "dependencies": []
-    },
-    "https://cdn.jsdelivr.net/npm/apache-arrow@17.0.0/+esm": {
-      "sha256": "2df175d5ca788380f3794ad2afcf86d84eb188c902e90f9cf90f2b3e33913ffc",
-      "bytes": 200034,
-      "contentType": "application/javascript; charset=utf-8",
-      "kind": "runtime",
-      "dependencies": [
-        "https://cdn.jsdelivr.net/npm/flatbuffers@24.3.25/+esm",
-        "https://cdn.jsdelivr.net/npm/tslib@2.6.3/+esm"
-      ]
-    },
-    "https://cdn.jsdelivr.net/npm/flatbuffers@24.3.25/+esm": {
-      "sha256": "e2e255fa750cc1ba9c2dbae40290cc8cb00a39546c926f86a49164ad1dea308f",
-      "bytes": 9269,
-      "contentType": "application/javascript; charset=utf-8",
-      "kind": "runtime",
       "dependencies": []
     },
     "https://cdn.jsdelivr.net/npm/localforage@1.10.0/+esm": {
@@ -61,13 +21,6 @@
       "contentType": "application/wasm",
       "kind": "runtime-cdn",
       "license": "MIT",
-      "dependencies": []
-    },
-    "https://cdn.jsdelivr.net/npm/tslib@2.6.3/+esm": {
-      "sha256": "4f4982b6423bc56309d1d97cc76b26a4dc0e36c6cec7fee540a2ff8e0f408115",
-      "bytes": 10708,
-      "contentType": "application/javascript; charset=utf-8",
-      "kind": "runtime",
       "dependencies": []
     },
     "https://cdn.jsdelivr.net/pyodide/v0.26.4/full/cycler-0.12.1-py3-none-any.whl": {
@@ -854,27 +807,6 @@
       "kind": "example",
       "dependencies": []
     },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/02806917f13d90b140d2d5a7e8e0c60399a47a39/omop/clinical-examples-v4/gibleed_achilles_precomputed.zip": {
-      "sha256": "c2c9a30003f9718a406604dc178447cf85293484579ab7de809bbc4acaaa9958",
-      "bytes": 13197,
-      "contentType": "application/octet-stream",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/02806917f13d90b140d2d5a7e8e0c60399a47a39/omop/clinical-examples-v4/mimic_iv_demo_dqd_results.zip": {
-      "sha256": "f663cf7139709fc9185b74a62e0131bf897e42935b0f820d296d38681c6022f6",
-      "bytes": 215254,
-      "contentType": "application/octet-stream",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/02806917f13d90b140d2d5a7e8e0c60399a47a39/omop/clinical-examples-v4/mimic_iv_demo_lab_codes_expanded.zip": {
-      "sha256": "452d1046035088a3ee2c018d7e271c1422ebbf350219e6d6d01b614e7e0ca888",
-      "bytes": 19590,
-      "contentType": "application/octet-stream",
-      "kind": "example",
-      "dependencies": []
-    },
     "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/02fb0301173cf259099cc528b944a54a92075a03/deconvolution/example/hela-phalloidin488-confocal.tif": {
       "sha256": "a79ed0b43b7ed37fa6b70eed6a2b72202daf67e528db871533d77c9b6ae8f266",
       "bytes": 2782466,
@@ -981,70 +913,6 @@
       "bytes": 4422271,
       "contentType": "application/gzip",
       "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0ab0b8bdf1ba425681911215fe7c5502ace4a081/sdc/synb0-disco/models/fold1.onnx": {
-      "sha256": "4b9821cc6cf34fe8f27a15b60e6e4d1c17a4131b0b5f04631ef6d7a251c8ef07",
-      "bytes": 77358051,
-      "contentType": "application/octet-stream",
-      "kind": "model",
-      "license": "NOASSERTION",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0ab0b8bdf1ba425681911215fe7c5502ace4a081/sdc/synb0-disco/models/fold2.onnx": {
-      "sha256": "775a761bf017ed2eefb3d3ea354052f1f16e25a76de535f2461796811e0bcdbe",
-      "bytes": 77358051,
-      "contentType": "application/octet-stream",
-      "kind": "model",
-      "license": "NOASSERTION",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0ab0b8bdf1ba425681911215fe7c5502ace4a081/sdc/synb0-disco/models/fold3.onnx": {
-      "sha256": "820f546139286f89445c065850e9c792ab43a7e22b17905315e8cafba2da9194",
-      "bytes": 77358051,
-      "contentType": "application/octet-stream",
-      "kind": "model",
-      "license": "NOASSERTION",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0ab0b8bdf1ba425681911215fe7c5502ace4a081/sdc/synb0-disco/models/fold4.onnx": {
-      "sha256": "51f0fa894e45feba505b5a3d9e1bbc258968b912f873670f2663f1e9142ee956",
-      "bytes": 77358051,
-      "contentType": "application/octet-stream",
-      "kind": "model",
-      "license": "NOASSERTION",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0ab0b8bdf1ba425681911215fe7c5502ace4a081/sdc/synb0-disco/models/fold5.onnx": {
-      "sha256": "d2bef27be97ca77905a87c07b5ad8b7252e677b0f9ab81119bf195f07fe02bc4",
-      "bytes": 77358051,
-      "contentType": "application/octet-stream",
-      "kind": "model",
-      "license": "NOASSERTION",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0ab0b8bdf1ba425681911215fe7c5502ace4a081/sdc/synb0-disco/models/mni_icbm152_t1_tal_nlin_asym_09c_2_5.nii.gz": {
-      "sha256": "2b42cad99220f6f37528e3b2906b4a1b6f4e87532c570d656b166d4913858453",
-      "bytes": 1926444,
-      "contentType": "application/octet-stream",
-      "kind": "model",
-      "license": "LicenseRef-MNI-ICBM152",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0ab0b8bdf1ba425681911215fe7c5502ace4a081/sdc/synb0-disco/models/mni_icbm152_t1_tal_nlin_asym_09c_mask_2_5.nii.gz": {
-      "sha256": "4ab74a441331706ecc923ab412da2b8bf1da5ecc118eb3e19e5530bf18d4a54f",
-      "bytes": 709140,
-      "contentType": "application/octet-stream",
-      "kind": "model",
-      "license": "LicenseRef-MNI-ICBM152",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0ab0b8bdf1ba425681911215fe7c5502ace4a081/sdc/synb0-disco/models/mni_icbm152_t1_tal_nlin_asym_09c_mask.nii.gz": {
-      "sha256": "bfdceba18ba0a7d72eab955253f42502736c1e0abdc04dfa0a04aac3fac6cbf8",
-      "bytes": 6277876,
-      "contentType": "application/octet-stream",
-      "kind": "model",
-      "license": "LicenseRef-MNI-ICBM152",
       "dependencies": []
     },
     "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0b20de3eec996544836cb4617ada4df570d94878/eeg-explorer/examples/README.md": {
@@ -1614,49 +1482,6 @@
       "bytes": 995290,
       "contentType": "application/gzip",
       "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/10761b770b5f185e5c495c1f079642bd023feefe/cartilage-t1rho/human_femoral_cartilage_mask.nii.gz": {
-      "sha256": "910ae6bae79596427f15f48c9af46e20a01866975493f946a09e9564d5e57047",
-      "bytes": 241,
-      "contentType": "application/gzip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/10761b770b5f185e5c495c1f079642bd023feefe/cartilage-t1rho/human_femoral_cartilage_t1rho_500hz.nii.gz": {
-      "sha256": "3e0a80a3b3591fab111bcc07a4ec8da1731aebb13b989591dcceabdaa77df584",
-      "bytes": 930368,
-      "contentType": "application/gzip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/10761b770b5f185e5c495c1f079642bd023feefe/cartilage-t1rho/human_tibial_cartilage_mask.nii.gz": {
-      "sha256": "e3a8b01bc557cc35a33ec2e7d88eb52b3ebd54b6b05bac4b42a82adb501f47a7",
-      "bytes": 226,
-      "contentType": "application/gzip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/10761b770b5f185e5c495c1f079642bd023feefe/cartilage-t1rho/human_tibial_cartilage_t1rho_200hz.nii.gz": {
-      "sha256": "817aeff843d5e0bd21aa52347169a1d16b37d00f02d7c447433023d560add659",
-      "bytes": 930072,
-      "contentType": "application/gzip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/10761b770b5f185e5c495c1f079642bd023feefe/cartilage-t1rho/README.md": {
-      "sha256": "92cfd0e17db6039a42a8056d43db4a8f31c67d83d5f5e17deb494f37fadc8391",
-      "bytes": 2458,
-      "contentType": "text/plain; charset=utf-8",
-      "kind": "attribution",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12eb1069c34097b7c0881b22e1f7e4ed953aa5cc/browserqc/t1_crop.json": {
-      "sha256": "5201efd81abd53a7adc5b698517894ed8b9ca1cb5ed57b30a075ba1010bb4da8",
-      "bytes": 474,
-      "contentType": "text/plain; charset=utf-8",
-      "kind": "example-or-support-data",
-      "license": "NOASSERTION",
       "dependencies": []
     },
     "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12eb1069c34097b7c0881b22e1f7e4ed953aa5cc/browserqc/t1_crop.nii.gz": {
@@ -2245,20 +2070,6 @@
       "kind": "attribution",
       "dependencies": []
     },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/2d8b90765d820008a247f052855220d45e520a6d/frap-kinetics/chromatin_grh_wt_frap.csv": {
-      "sha256": "1316dba04718f66542e97c09080f84f26a8db2e661a8f63ea37fed26dfec47c7",
-      "bytes": 15535,
-      "contentType": "text/plain; charset=utf-8",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/2d8b90765d820008a247f052855220d45e520a6d/frap-kinetics/live_cell_circle_frap.ome.tif": {
-      "sha256": "09252c9b4b335c30bbfdc9f9da09d4a043dd9c8238eee1465476e9b355ba9941",
-      "bytes": 1799340,
-      "contentType": "image/tiff",
-      "kind": "example",
-      "dependencies": []
-    },
     "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/301fd1a9934cfbd1bebd688d956fdcff2a59dc1b/hippunfold/atlases/multihist7sgi/tpl-multihist7sgi_hemi-L_space-unfold2d_label-hipp_curvature.nii.gz": {
       "sha256": "c97c5317f3edb4cf6aed346b0486c9b3386fc0b1f2523de1c1f701d6776889c5",
       "bytes": 60648,
@@ -2514,27 +2325,6 @@
       "kind": "example",
       "dependencies": []
     },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/337e4ef7709fb6ba120c685a7869265cc56395a9/fnirs-explorer/examples/fresh_audio_sub04_speech.snirf": {
-      "sha256": "71c60ca6618ea5a5e1249a1b2d76633e542fa7c486a8413fe474fd094aca6aa2",
-      "bytes": 3633800,
-      "contentType": "application/octet-stream",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/337e4ef7709fb6ba120c685a7869265cc56395a9/fnirs-explorer/examples/fresh_motor_sub01_right3s.snirf": {
-      "sha256": "ed42587675b765f83cc0966c7c2c4e44efb1dfd16992e55a050ca65fd98a9abb",
-      "bytes": 6255664,
-      "contentType": "application/octet-stream",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/337e4ef7709fb6ba120c685a7869265cc56395a9/fnirs-explorer/examples/README.md": {
-      "sha256": "593918281b7a6c351a6f5aaed7518b76d60a1f5f86ae5c924b1b6fed74206dbe",
-      "bytes": 1971,
-      "contentType": "text/plain; charset=utf-8",
-      "kind": "attribution",
-      "dependencies": []
-    },
     "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3390ec024ac302bde8f365a4f6169b4a1580538f/fastprep/example/dataset_description.json": {
       "sha256": "5389aee8d4012972303be53ec7bdce986e30c3205b3eb7e8cfdbe5030c7c93bb",
       "bytes": 137,
@@ -2653,27 +2443,6 @@
       "contentType": "application/octet-stream",
       "dependencies": []
     },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3d1865ca1ef936a20f5fd17c26e54680aef867f0/flim-phasor/cfp_and_cfp_yfp.ref": {
-      "sha256": "f4f494d5e71836aeacfa8796dcf9b92bbc0f62b8176d6c10d5ab9ce202313257",
-      "bytes": 1310720,
-      "contentType": "application/octet-stream",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3d1865ca1ef936a20f5fd17c26e54680aef867f0/flim-phasor/embryo_tcspc_256.tif": {
-      "sha256": "48ff27e4e706977628251c0682c297fa18d2d33c22fc5843070ec6a54d9c8346",
-      "bytes": 1840391,
-      "contentType": "image/tiff",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3d1865ca1ef936a20f5fd17c26e54680aef867f0/flim-phasor/fluorescein_ref_64.tif": {
-      "sha256": "fce1cc2d58a6a1e4d34683f464f0982516411315c8c5bf9eddf5b2098d25460e",
-      "bytes": 193587,
-      "contentType": "image/tiff",
-      "kind": "example",
-      "dependencies": []
-    },
     "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3df17c47dc569e817546713e9e82ee0652359bfb/dermatology/examples/ISIC_0000000.jpg": {
       "sha256": "fc5880144d267ae257a8e2bf25315ea5291c958a452de98c920c71904c71326e",
       "bytes": 54143,
@@ -2744,20 +2513,6 @@
       "kind": "example",
       "dependencies": []
     },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3f834c22121a4620994bd39ced9b932115e5355a/emg-explorer/biceps-pushups-fatigue.csv.gz": {
-      "sha256": "e5539f84e78fa60ab980a549890adc5e7ec16ca9894ae63fb09c22e70817bc06",
-      "bytes": 444754,
-      "contentType": "application/gzip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3f834c22121a4620994bd39ced9b932115e5355a/emg-explorer/e83df390-phe-1.csv.gz": {
-      "sha256": "fbca95bdddf6ddabbced2c772c15f213f164edb2773361676e13292b94e785de",
-      "bytes": 890368,
-      "contentType": "application/gzip",
-      "kind": "example",
-      "dependencies": []
-    },
     "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/415cbe385f64599db5bac5f99f493da29c0553f7/mt-mri/examples/README.md": {
       "sha256": "68ae298122dad1e1a67b51196b56c8efccb12ad467f1837cf3bc7a0a137bb85e",
       "bytes": 2986,
@@ -2794,20 +2549,6 @@
       "license": "CC-BY-NC-SA-4.0",
       "dependencies": []
     },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/444fd496704f2ac5fd06ed28d614f1b6acfc6fcb/syncro/tutorials/CT-lesion.nii.gz": {
-      "sha256": "a5b1503f73baf467d104296d18a9e89c694f52ae35c2849962abd8331a9b9eed",
-      "bytes": 7925,
-      "contentType": "application/gzip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/444fd496704f2ac5fd06ed28d614f1b6acfc6fcb/syncro/tutorials/CT.nii.gz": {
-      "sha256": "d1df3c9899b5703da5237c2f6f7c0f7e95652400973e9239e895292a1dd6fa7a",
-      "bytes": 5812929,
-      "contentType": "application/gzip",
-      "kind": "example",
-      "dependencies": []
-    },
     "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/444fd496704f2ac5fd06ed28d614f1b6acfc6fcb/syncro/tutorials/sub-101_rec-TRACE_dwi.nii.gz": {
       "sha256": "27303b7a328840c20b5f736ab1aebd6d9d5fee55e62eac840a271864e689c73d",
       "bytes": 631349,
@@ -2841,55 +2582,6 @@
       "bytes": 3438242,
       "contentType": "application/gzip",
       "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/44f508b8efa6b934bd602f5a8a559f895cd578b6/b1-b0-mapping/examples/afi_human_brain_tr1.nii.gz": {
-      "sha256": "90b3e7bcb5b70f7fcbdf022628b5c079175ff359ee3d3a54131d454ef780c72a",
-      "bytes": 472031,
-      "contentType": "application/gzip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/44f508b8efa6b934bd602f5a8a559f895cd578b6/b1-b0-mapping/examples/afi_human_brain_tr2.nii.gz": {
-      "sha256": "70e9e7df1869b749886f4b2e96f65d36ca8091ce87a62852106224469108aac8",
-      "bytes": 463535,
-      "contentType": "application/gzip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/44f508b8efa6b934bd602f5a8a559f895cd578b6/b1-b0-mapping/examples/b0_narps_sub001_magnitude1.nii.gz": {
-      "sha256": "fe998b074c9f4c9f9bd79417e9baad7b556080b78092304a1c8c53ca81b23561",
-      "bytes": 470227,
-      "contentType": "application/gzip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/44f508b8efa6b934bd602f5a8a559f895cd578b6/b1-b0-mapping/examples/b0_narps_sub001_phasediff.nii.gz": {
-      "sha256": "bf54aa76a48d59515afc444ad7bf31c8a12381aa16ea3e4a70890efe5b0db01f",
-      "bytes": 592807,
-      "contentType": "application/gzip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/44f508b8efa6b934bd602f5a8a559f895cd578b6/b1-b0-mapping/examples/dam_human_brain_120deg.nii.gz": {
-      "sha256": "1ce740051acc17fe9e7bfb6755450fc400b36429bd849567a41525cb93ab6680",
-      "bytes": 896998,
-      "contentType": "application/gzip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/44f508b8efa6b934bd602f5a8a559f895cd578b6/b1-b0-mapping/examples/dam_human_brain_60deg.nii.gz": {
-      "sha256": "9c555f398c776c3f6c46b0b24b93cc3505e985c171aca0a11e3cadc90073fbdb",
-      "bytes": 859470,
-      "contentType": "application/gzip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/44f508b8efa6b934bd602f5a8a559f895cd578b6/b1-b0-mapping/examples/README.md": {
-      "sha256": "e8a1ed7ec86561be87e03dbea9a20141937de4cd4e2e92430b54bff51c426709",
-      "bytes": 2577,
-      "contentType": "text/plain; charset=utf-8",
-      "kind": "attribution",
       "dependencies": []
     },
     "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/4c6c9e8efd8a1f4d110501f6fe30a10029bec570/sdc/prior/fmap_atlas_2_MNI152NLin2009cAsym_affine.mat": {
@@ -2945,13 +2637,6 @@
     "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/4ddce56a93ea1e69e9852099934836ad4827159c/brkraw/examples/UNC_PV6.0.1_FLASH_TurboRARE_EPI.zip": {
       "sha256": "f889c7618d7afd5a42ab5302746f17d0bd2fcf44ae77eee1946f18ff9036523d",
       "bytes": 7344749,
-      "contentType": "application/zip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/51881ac1d4297f4a608adf94f52ea2b822fce7cd/omop/clinical-examples-v3/mimic_iv_demo_fhir_r4.zip": {
-      "sha256": "c8e4f42a92dea4bde6c374dc77a7ae484ddf3c4484b8096c249f23077ab5869c",
-      "bytes": 1924339,
       "contentType": "application/zip",
       "kind": "example",
       "dependencies": []
@@ -3036,62 +2721,6 @@
       "sha256": "8fd1ed64bed1350597957b648b3b86a8c411b33c4b6733a7fbfe374243aad265",
       "bytes": 129856,
       "contentType": "image/tiff",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/55c1f410397cfbf38ff09b81b4476d7c71b5b68c/lung-ct-densitometry/examples/mouse_thorax_m01_ct140.nii.gz": {
-      "sha256": "6bd404161f7ada9eb075989de0ab6571dc64227fb04629b507884a0ae7dc7872",
-      "bytes": 2507749,
-      "contentType": "application/gzip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/55c1f410397cfbf38ff09b81b4476d7c71b5b68c/lung-ct-densitometry/examples/mouse_thorax_m01_lung_mask.nii.gz": {
-      "sha256": "fe7e3986c581348bd00893e68169aff6b0fb87db79d582514deef2af27d8d0da",
-      "bytes": 37878,
-      "contentType": "application/gzip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/55c1f410397cfbf38ff09b81b4476d7c71b5b68c/lung-ct-densitometry/examples/mouse_thorax_m02_ct140.nii.gz": {
-      "sha256": "82f34add5ab80a3007692e4da5eb0b66fdecdf41c06fc9476f166a6dc9bcc223",
-      "bytes": 2641419,
-      "contentType": "application/gzip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/55c1f410397cfbf38ff09b81b4476d7c71b5b68c/lung-ct-densitometry/examples/README.md": {
-      "sha256": "11ef14c68c7df20af287c7fc81621d8ff395afb3d5b6275acf57fb64be092992",
-      "bytes": 2177,
-      "contentType": "text/plain; charset=utf-8",
-      "kind": "attribution",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/55c787faf1329d85fd7ea126ed770065131504da/omop/clinical-examples-v7/csiro_au_qld_open_codes.zip": {
-      "sha256": "1f3ea130d29251bc66b7cf4e8347a526a446c5457954583422ce6e10b17524d7",
-      "bytes": 23492,
-      "contentType": "application/zip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/55c787faf1329d85fd7ea126ed770065131504da/omop/clinical-examples-v7/eunomia_synthea_cdm_v55.zip": {
-      "sha256": "2ae44f89ed1cff91148cccc687232960d0252b3b48d08b7149139b1c2c242043",
-      "bytes": 339096,
-      "contentType": "application/zip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/55c787faf1329d85fd7ea126ed770065131504da/omop/clinical-examples-v7/ohdsi_eunomia_acetaminophen_circe_cohort.json": {
-      "sha256": "01d0030f47a93976018c72e7651baf7d2f56fdcb91f5a9f18716577bdf8fd237",
-      "bytes": 1330,
-      "contentType": "text/plain; charset=utf-8",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/55c787faf1329d85fd7ea126ed770065131504da/omop/clinical-examples-v7/ohdsi_eunomia_sinusitis_drugs_concept_set.json": {
-      "sha256": "10abdec586e133058f3a36dc733ac4e43399051cb411983ad4822ccf92526191",
-      "bytes": 4921,
-      "contentType": "text/plain; charset=utf-8",
       "kind": "example",
       "dependencies": []
     },
@@ -4117,41 +3746,6 @@
       "kind": "example",
       "dependencies": []
     },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5c077a639d649198db711ae2a51fc4f00b8417e5/r2star-iron/examples/abdomen_inphase_3t_12echo.nii.gz": {
-      "sha256": "2900574d06af65b0caaa695d104550707388c12eb5ace602dda9e3bed6ede62c",
-      "bytes": 1103981,
-      "contentType": "application/gzip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5c077a639d649198db711ae2a51fc4f00b8417e5/r2star-iron/examples/iron_fecl3_vials_3t_11echo.nii.gz": {
-      "sha256": "6624fcc282f635d716a75936b2fca159718377839c648206e28f499c83c6fa3a",
-      "bytes": 217218,
-      "contentType": "application/gzip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5e761108b54e15077da78ae7d1b11adf137e0c37/pc-flow/examples/neck_pc_carotid_roi4d.nii.gz": {
-      "sha256": "3dd53f0301945f0fa32ac8f6b98b64bab3cfedb35b620cc04755a918b556dd44",
-      "bytes": 5131,
-      "contentType": "application/gzip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5e761108b54e15077da78ae7d1b11adf137e0c37/pc-flow/examples/neck_pc_modulus.nii.gz": {
-      "sha256": "f3f9b7c00cb57c758db9463abe087c62ae4d2441c598d2f62f33af4c72b69893",
-      "bytes": 948637,
-      "contentType": "application/gzip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5e761108b54e15077da78ae7d1b11adf137e0c37/pc-flow/examples/neck_pc_velocity.nii.gz": {
-      "sha256": "d3ccb40d7d2ea6ed045f4f7616a5e1e7a529b9327dd1d170bc7ccdb2bb9cbff7",
-      "bytes": 876324,
-      "contentType": "application/gzip",
-      "kind": "example",
-      "dependencies": []
-    },
     "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5fefd28435b9dde73b63629ee4de1381a962de8a/pipeline-builder/examples/dwi-preprocessing.workflow.json": {
       "sha256": "c47a4024d6fb542ae719cdda6de08474b34a683d00c269dfbbc79a66fc161c88",
       "bytes": 4986,
@@ -5109,13 +4703,6 @@
       "kind": "example-template",
       "dependencies": []
     },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/67c378c8f8ac5313e5dbeee4c8d95ebe2a2f79c9/reg/templates/MNI152_T1_1mm.nii.gz": {
-      "sha256": "d1f03e160c2548592a01d98d44d7e0ffa8a8ef58bc9b07d26369e214ba170edb",
-      "bytes": 10963667,
-      "contentType": "application/gzip",
-      "kind": "example-template",
-      "dependencies": []
-    },
     "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/67c378c8f8ac5313e5dbeee4c8d95ebe2a2f79c9/reg/templates/MNI152_T1_ext.nii.gz": {
       "sha256": "826ae250948639119420f2331e039b147463cbd4967be29287ff1570c0cfcd29",
       "bytes": 6451684,
@@ -5154,34 +4741,6 @@
     "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/698a5aa0f5b571c7b6e86ac60246c0d90c010d0b/lcmodel/examples/philips-press-t1/sub-01_T1w_defaced.nii.gz": {
       "sha256": "15f4f19fef726947de2cdf53e86be76bb9fe6539630e382aca0b042b04fc23a5",
       "bytes": 4438531,
-      "contentType": "application/gzip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/722f00b9f4ae6d369cf4597147be3176e5170ea8/tumor-kinetics/proteas_p08_masks_4d.nii.gz": {
-      "sha256": "69a921b612d070d074e3b0d191f92c34775be737f0a585a5d65f7b02e743907e",
-      "bytes": 78273,
-      "contentType": "application/gzip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/722f00b9f4ae6d369cf4597147be3176e5170ea8/tumor-kinetics/proteas_p08_t1c_baseline.nii.gz": {
-      "sha256": "e31dc540924dbe32d21510052328ac98c2ea7b9f4d25b0595754d505dbaff497",
-      "bytes": 1989688,
-      "contentType": "application/gzip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/722f00b9f4ae6d369cf4597147be3176e5170ea8/tumor-kinetics/proteas_p17a_masks_4d.nii.gz": {
-      "sha256": "3b29b7dd3741015d0e77cf5cd8d912d5f0308202e377e0d536f4177cf609bc0b",
-      "bytes": 86750,
-      "contentType": "application/gzip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/722f00b9f4ae6d369cf4597147be3176e5170ea8/tumor-kinetics/proteas_p17a_t1c_baseline.nii.gz": {
-      "sha256": "e8cc2196f4926441b5ad8cb52b1ded7fa03c30b0c20b910451a20062fad8b55d",
-      "bytes": 1932601,
       "contentType": "application/gzip",
       "kind": "example",
       "dependencies": []
@@ -5434,20 +4993,6 @@
       "license": "Apache-2.0",
       "dependencies": []
     },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8ab044c9e44e665ca49d220ac8104706e26a8c80/omop/clinical-examples-v5/ohdsi_aesi_12db_comorbidity_irr.csv": {
-      "sha256": "163447ae587f3533930edca8cd4615274efcf950a7c9658ecb304d734e498f0f",
-      "bytes": 7623,
-      "contentType": "application/octet-stream",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8ab044c9e44e665ca49d220ac8104706e26a8c80/omop/clinical-examples-v5/ohdsi_aesi_12db_incidence_rates.csv": {
-      "sha256": "14120f6a7e59689f91df770318554f7e30a0e73755662741532b74267fe54a38",
-      "bytes": 7996,
-      "contentType": "application/octet-stream",
-      "kind": "example",
-      "dependencies": []
-    },
     "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8ae6df3b7fb7b890a0fd4594ce3d63a3261a8b60/runtimes/nesvor/n4-itk-5.4.6-654e04600c4d/nesvor-n4.mjs": {
       "sha256": "ece05b066c5c0e2d25e09a339083ff3527870d43b4e9effcbd790495ab94a3cd",
       "bytes": 93058,
@@ -5462,55 +5007,6 @@
       "kind": "runtime",
       "license": "Apache-2.0 AND MIT",
       "contentType": "application/wasm",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip": {
-      "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
-      "bytes": 6861852,
-      "contentType": "application/zip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/Synthea27NjParquet_5.4.zip": {
-      "sha256": "456cbf60024dddab17a2ff68f4001872200cf3a24c32cb5ce2db79b52ef20a48",
-      "bytes": 2717412,
-      "contentType": "application/zip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8dbb19472c2f55025d0c8f6e83e6afa56de14b8e/cest-mri/examples/mouse_gbm_11p7t_b0_ppm.nii.gz": {
-      "sha256": "40ef001b028b7d6f4625253348a1a7a20f9a594a2aa1bc9fde4c05db258a94b5",
-      "bytes": 7168,
-      "contentType": "application/gzip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8dbb19472c2f55025d0c8f6e83e6afa56de14b8e/cest-mri/examples/mouse_gbm_11p7t_cest.nii.gz": {
-      "sha256": "89a6c4ada1a19acd67d70d55f0582b12f619d9e628306767ec350a591e63935c",
-      "bytes": 395853,
-      "contentType": "application/gzip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8dbb19472c2f55025d0c8f6e83e6afa56de14b8e/cest-mri/examples/mouse_gbm_11p7t_m2_cest.nii.gz": {
-      "sha256": "4cbf27e3bdb178c448b9effd1ea253118c637c82ebcb7daf4c5496c86d51d7b8",
-      "bytes": 431857,
-      "contentType": "application/gzip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8dbb19472c2f55025d0c8f6e83e6afa56de14b8e/cest-mri/examples/mouse_gbm_11p7t_roi_mask.nii.gz": {
-      "sha256": "ebcc3cbe15b4ff752631156ae039b93d99eed8e8a3926f6889439c7e2f38e5dd",
-      "bytes": 337,
-      "contentType": "application/gzip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8dbb19472c2f55025d0c8f6e83e6afa56de14b8e/cest-mri/examples/README.md": {
-      "sha256": "2ccc5745265ea09b43ef08436f0524acc0986ccf06a8ec50ae1b994218f43acc",
-      "bytes": 3752,
-      "contentType": "text/plain; charset=utf-8",
-      "kind": "attribution",
       "dependencies": []
     },
     "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/9afd0f8eabb2e0348c413530fbff42f7bf7a5134/brainqcnet/examples/sub-000103_acq-headmotion2_T1w.nii.gz": {
@@ -5641,27 +5137,6 @@
       "contentType": "application/octet-stream",
       "kind": "example",
       "license": "CC-BY-4.0",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/b2afe58e559fca2c8e1eab824ec696e39961b683/dsc-mri/examples/README.md": {
-      "sha256": "d6be988413439cf5212c66522754995fd62d1c5f8d2f0b8c180e733afc989854",
-      "bytes": 1722,
-      "contentType": "text/plain; charset=utf-8",
-      "kind": "attribution",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/b2afe58e559fca2c8e1eab824ec696e39961b683/dsc-mri/examples/upenn_gbm_00006_dsc_3t.nii.gz": {
-      "sha256": "0a529ce77c69a77dd1480276d79499edccd7290c8f84e7acecb0669b68a880c6",
-      "bytes": 2786315,
-      "contentType": "application/gzip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/b2afe58e559fca2c8e1eab824ec696e39961b683/dsc-mri/examples/upenn_gbm_00007_dsc_3t_preload.nii.gz": {
-      "sha256": "5c016babc2a141c1a695f78de5629ceec6d38b597a9e97865ba587e65a8ac2dc",
-      "bytes": 2566612,
-      "contentType": "application/gzip",
-      "kind": "example",
       "dependencies": []
     },
     "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/b438d1162e7192ca425ca47282b06fe62340c85a/topofit/0.5.1/onnx-20260911/faces-lh.i32": {
@@ -6271,97 +5746,6 @@
       "contentType": "application/octet-stream",
       "kind": "model",
       "license": "BSD-3-Clause",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bfc6742372b707ed1edd59dd03dc1394cbf75c9f/omop/clinical-examples-v1/mimic_iv_demo_ehr_tables.zip": {
-      "sha256": "b8fd6c752d75a69a11ac00495969dd8c2c7fbaa89070bb4751b3cf96b85c2fe8",
-      "bytes": 660492,
-      "contentType": "application/zip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bfc6742372b707ed1edd59dd03dc1394cbf75c9f/omop/clinical-examples-v1/mimic_iv_demo_labs.zip": {
-      "sha256": "14ff1617a93f7e25b1545fee0d84b447839501a29558826bb65112cd3e9dea0d",
-      "bytes": 764576,
-      "contentType": "application/zip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bfc6742372b707ed1edd59dd03dc1394cbf75c9f/omop/clinical-examples-v1/ohdsi_schuemie2018_dabigatran_calibration.csv": {
-      "sha256": "9cda4932fd607defb4e628a45c3615105cb29014c1cc8481199756856c7fa07a",
-      "bytes": 25991,
-      "contentType": "text/plain; charset=utf-8",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/anat/sub-synth_atlas-L2018_res-scale2_dseg.nii.gz": {
-      "sha256": "94427be7c9b3d5d7b3f633e9e5219a7cd098572f6e399640ef21cdba43b0802b",
-      "bytes": 492418,
-      "contentType": "application/octet-stream",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/anat/sub-synth_label-WM_dseg.nii.gz": {
-      "sha256": "726edfecc4aa2324c4bb378f953406637569be37e88d035bc78ad611a9105461",
-      "bytes": 177649,
-      "contentType": "application/octet-stream",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/anat/sub-synth_T1w.nii.gz": {
-      "sha256": "b4859ce387e2271b369ef56b27ba324528057eeb6a3a90d3367e7d5c4385073d",
-      "bytes": 5090178,
-      "contentType": "application/octet-stream",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/eeg/sub-synth_desc-eloreta_inversefilters.mat": {
-      "sha256": "2eea227083cc24ed72166696883486d350290249404dac78ebda121ad3881d46",
-      "bytes": 22956824,
-      "contentType": "application/octet-stream",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/eeg/sub-synth_electrodes.tsv": {
-      "sha256": "373372f942f97455c0e8f69b78b6a3d1b0d10f5834645133aa674ef510c8e6e6",
-      "bytes": 14585,
-      "contentType": "application/octet-stream",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/eeg/sub-synth_task-rest_desc-spkavgall_eeg.eeg": {
-      "sha256": "25e9d38c1b7bf2b16b08a510855558a951de2b43cad1adc01a07beb1794b78b4",
-      "bytes": 1371352,
-      "contentType": "application/octet-stream",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/eeg/sub-synth_task-rest_desc-spkavgall_eeg.vhdr": {
-      "sha256": "7a022e6e03c82f3e1a9d36609eddb1dee491052fc06c58c4d79e23a12a7de3f4",
-      "bytes": 3739,
-      "contentType": "application/octet-stream",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/ieeg/sub-synth_electrodes.tsv": {
-      "sha256": "41da5231242b72ce46412b4f50e98deaf1d5581a682b43ef5ab532d1f55fa05a",
-      "bytes": 10497,
-      "contentType": "application/octet-stream",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/ieeg/sub-synth_task-rest_desc-spkavgall_ieeg.eeg": {
-      "sha256": "49dafe29ec1b656a0fe4723cc454bd4f81353633997aa000c8e5127924885707",
-      "bytes": 1296648,
-      "contentType": "application/octet-stream",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/ieeg/sub-synth_task-rest_desc-spkavgall_ieeg.vhdr": {
-      "sha256": "c46a5ae1ff7848e3506e5dad06e1e2455af058d37453557bb8f6f06c15aaa928",
-      "bytes": 3502,
-      "contentType": "application/octet-stream",
-      "kind": "example",
       "dependencies": []
     },
     "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c4c85eb64bb6df8ddbc6fc55287857604ef5b184/neuromorph/example/5-27-11cell1-nonFS-BC.CNG.swc": {
@@ -6993,39 +6377,6 @@
       "kind": "attribution",
       "dependencies": []
     },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e3559cf6a86995ad5fa0f5bc2388eb101f092a4d/omop/clinical-examples-v6/csiro_au_synthea_qld_250.zip": {
-      "sha256": "5028f4d1c2c2fcae3d3cb0ce27546a20acd46c3254d5067ce6f0081e6e00e7c2",
-      "bytes": 2510817,
-      "contentType": "application/zip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e3559cf6a86995ad5fa0f5bc2388eb101f092a4d/omop/clinical-examples-v6/mimic_iv_demo_omop_v09.zip": {
-      "sha256": "0a98047f97ab857981124fbb171e63f30625a16ae3ef7ddc00459a9d60acfbd1",
-      "bytes": 3524871,
-      "contentType": "application/zip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e3559cf6a86995ad5fa0f5bc2388eb101f092a4d/omop/clinical-examples-v6/ohdsi_ares_3db_network.zip": {
-      "sha256": "a93737cd5cede2dce09b8c9a1c0607792b71dea892d6a99fb1c889f659969553",
-      "bytes": 271794,
-      "contentType": "application/zip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e3559cf6a86995ad5fa0f5bc2388eb101f092a4d/omop/clinical-examples-v6/ohdsi_strategus_eunomia_spec.json": {
-      "sha256": "2a82ba26a2260c4b1582ae4a008163fdccb1cad1e09c2c3e29cb4f4c16ccde6b",
-      "bytes": 163946,
-      "contentType": "text/plain; charset=utf-8",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e3f36e611007d458578f0a583e1376beabb2784e/omop/clinical-examples-v3/synthea_breast_cancer_omop.zip": {
-      "sha256": "4da903d5ad3ad165c9308bb4a27617709b1a5bffec5e0841c9672cb74d4e4e4a",
-      "bytes": 297063,
-      "kind": "example"
-    },
     "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e4132e3bb59a1afbadb73838b8f0cf70186c48b7/dental/wave-4/synthetic-lower-arch.stl": {
       "sha256": "1f5757f7bfbf062035401fb3092f913e7e16157b107aff747f597e5dae19d93d",
       "bytes": 80484,
@@ -7132,20 +6483,6 @@
       "sha256": "f9ccc1571b92c861ff87e28463068b43f61bd47357ed0503f711e5cd1eb97750",
       "bytes": 524544,
       "contentType": "image/tiff",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e8f339694f3a628986e111f0134db1415efc91cf/omop/clinical-examples-v2/mimic_iv_demo_clinical_notes.zip": {
-      "sha256": "a366102fbcd487eed6ac358fa7e88fb82fbbc2f29a2ea1137533f933a5eaed35",
-      "bytes": 230290,
-      "contentType": "application/zip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e8f339694f3a628986e111f0134db1415efc91cf/omop/clinical-examples-v2/mimic_iv_demo_visits.zip": {
-      "sha256": "0d910c4123a576b45d6f22854c2b6dc723e2c0c0be902978d470a1f4dc00bb60",
-      "bytes": 51031,
-      "contentType": "application/zip",
       "kind": "example",
       "dependencies": []
     },
@@ -7589,34 +6926,6 @@
       "bytes": 2050,
       "contentType": "text/plain; charset=utf-8",
       "kind": "attribution",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f94ea8c11cfe7ec77e677ade00e9ebac823b3cf8/cardiac-cine/human_sunnybrook_cine.nii.gz": {
-      "sha256": "62aa359570168018b07022b76096fc07922117338cc5554e6f483039ee34ea22",
-      "bytes": 3194768,
-      "contentType": "application/gzip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f94ea8c11cfe7ec77e677ade00e9ebac823b3cf8/cardiac-cine/human_sunnybrook_mask.nii.gz": {
-      "sha256": "33fb61f4037ce3e4cc40ddcc34360499efdf8d25bff828edcbfa5dfc2be859c2",
-      "bytes": 4648,
-      "contentType": "application/gzip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f94ea8c11cfe7ec77e677ade00e9ebac823b3cf8/cardiac-cine/mouse_9t_cine.nii.gz": {
-      "sha256": "1f3bc261a41429522e70d74d5df32dde759965909ceaf09bae242c76c0f73ac6",
-      "bytes": 4733504,
-      "contentType": "application/gzip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f94ea8c11cfe7ec77e677ade00e9ebac823b3cf8/cardiac-cine/mouse_9t_mask.nii.gz": {
-      "sha256": "b160eef88f32e18cde3828c8a7219dbf80bce0240332cd719897b973eeb894e1",
-      "bytes": 5968,
-      "contentType": "application/gzip",
-      "kind": "example",
       "dependencies": []
     },
     "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/fc661cbc3b5937c7f1b60b8fc54404315c01bb28/simcortex/LICENSE": {
@@ -8881,6 +8190,689 @@
       "bytes": 68826,
       "contentType": "text/javascript; charset=utf-8",
       "kind": "runtime-cdn",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/b2afe58e559fca2c8e1eab824ec696e39961b683/dsc-mri/examples/upenn_gbm_00007_dsc_3t_preload.nii.gz": {
+      "sha256": "5c016babc2a141c1a695f78de5629ceec6d38b597a9e97865ba587e65a8ac2dc",
+      "bytes": 2566612,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/b2afe58e559fca2c8e1eab824ec696e39961b683/dsc-mri/examples/upenn_gbm_00006_dsc_3t.nii.gz": {
+      "sha256": "0a529ce77c69a77dd1480276d79499edccd7290c8f84e7acecb0669b68a880c6",
+      "bytes": 2786315,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/b2afe58e559fca2c8e1eab824ec696e39961b683/dsc-mri/examples/README.md": {
+      "sha256": "d6be988413439cf5212c66522754995fd62d1c5f8d2f0b8c180e733afc989854",
+      "bytes": 1722,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "attribution",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8dbb19472c2f55025d0c8f6e83e6afa56de14b8e/cest-mri/examples/mouse_gbm_11p7t_cest.nii.gz": {
+      "sha256": "89a6c4ada1a19acd67d70d55f0582b12f619d9e628306767ec350a591e63935c",
+      "bytes": 395853,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8dbb19472c2f55025d0c8f6e83e6afa56de14b8e/cest-mri/examples/mouse_gbm_11p7t_b0_ppm.nii.gz": {
+      "sha256": "40ef001b028b7d6f4625253348a1a7a20f9a594a2aa1bc9fde4c05db258a94b5",
+      "bytes": 7168,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8dbb19472c2f55025d0c8f6e83e6afa56de14b8e/cest-mri/examples/mouse_gbm_11p7t_roi_mask.nii.gz": {
+      "sha256": "ebcc3cbe15b4ff752631156ae039b93d99eed8e8a3926f6889439c7e2f38e5dd",
+      "bytes": 337,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8dbb19472c2f55025d0c8f6e83e6afa56de14b8e/cest-mri/examples/mouse_gbm_11p7t_m2_cest.nii.gz": {
+      "sha256": "4cbf27e3bdb178c448b9effd1ea253118c637c82ebcb7daf4c5496c86d51d7b8",
+      "bytes": 431857,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8dbb19472c2f55025d0c8f6e83e6afa56de14b8e/cest-mri/examples/README.md": {
+      "sha256": "2ccc5745265ea09b43ef08436f0524acc0986ccf06a8ec50ae1b994218f43acc",
+      "bytes": 3752,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "attribution",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/55c1f410397cfbf38ff09b81b4476d7c71b5b68c/lung-ct-densitometry/examples/mouse_thorax_m01_ct140.nii.gz": {
+      "sha256": "6bd404161f7ada9eb075989de0ab6571dc64227fb04629b507884a0ae7dc7872",
+      "bytes": 2507749,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/55c1f410397cfbf38ff09b81b4476d7c71b5b68c/lung-ct-densitometry/examples/mouse_thorax_m01_lung_mask.nii.gz": {
+      "sha256": "fe7e3986c581348bd00893e68169aff6b0fb87db79d582514deef2af27d8d0da",
+      "bytes": 37878,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/55c1f410397cfbf38ff09b81b4476d7c71b5b68c/lung-ct-densitometry/examples/mouse_thorax_m02_ct140.nii.gz": {
+      "sha256": "82f34add5ab80a3007692e4da5eb0b66fdecdf41c06fc9476f166a6dc9bcc223",
+      "bytes": 2641419,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/55c1f410397cfbf38ff09b81b4476d7c71b5b68c/lung-ct-densitometry/examples/README.md": {
+      "sha256": "11ef14c68c7df20af287c7fc81621d8ff395afb3d5b6275acf57fb64be092992",
+      "bytes": 2177,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "attribution",
+      "dependencies": []
+    },
+    "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/+esm": {
+      "sha256": "dafc0c81f18d85686264cd081af9a2053d0b291a55241ff1c9367d86663ff4a1",
+      "bytes": 26815,
+      "contentType": "application/javascript; charset=utf-8",
+      "kind": "runtime-cdn",
+      "dependencies": [
+        "https://cdn.jsdelivr.net/npm/apache-arrow@17.0.0/+esm"
+      ]
+    },
+    "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-browser-eh.worker.js": {
+      "sha256": "107f554b8311552239b5cc4d6f2ab9a76a3d62eab588943cafe924cca1cec23f",
+      "bytes": 771557,
+      "contentType": "application/javascript; charset=utf-8",
+      "kind": "runtime-cdn",
+      "dependencies": []
+    },
+    "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-eh.wasm": {
+      "sha256": "5c11d89272279142ddc69be39d35a4f9b290f859ca1e78a0c41691fc62a87bd5",
+      "bytes": 33504918,
+      "contentType": "application/wasm",
+      "kind": "runtime-cdn",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/Synthea27NjParquet_5.4.zip": {
+      "sha256": "456cbf60024dddab17a2ff68f4001872200cf3a24c32cb5ce2db79b52ef20a48",
+      "bytes": 2717412,
+      "contentType": "application/zip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip": {
+      "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+      "bytes": 6861852,
+      "contentType": "application/zip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://cdn.jsdelivr.net/npm/apache-arrow@17.0.0/+esm": {
+      "sha256": "2df175d5ca788380f3794ad2afcf86d84eb188c902e90f9cf90f2b3e33913ffc",
+      "bytes": 200034,
+      "contentType": "application/javascript; charset=utf-8",
+      "kind": "runtime",
+      "dependencies": [
+        "https://cdn.jsdelivr.net/npm/flatbuffers@24.3.25/+esm",
+        "https://cdn.jsdelivr.net/npm/tslib@2.6.3/+esm"
+      ]
+    },
+    "https://cdn.jsdelivr.net/npm/flatbuffers@24.3.25/+esm": {
+      "sha256": "e2e255fa750cc1ba9c2dbae40290cc8cb00a39546c926f86a49164ad1dea308f",
+      "bytes": 9269,
+      "contentType": "application/javascript; charset=utf-8",
+      "kind": "runtime",
+      "dependencies": []
+    },
+    "https://cdn.jsdelivr.net/npm/tslib@2.6.3/+esm": {
+      "sha256": "4f4982b6423bc56309d1d97cc76b26a4dc0e36c6cec7fee540a2ff8e0f408115",
+      "bytes": 10708,
+      "contentType": "application/javascript; charset=utf-8",
+      "kind": "runtime",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bfc6742372b707ed1edd59dd03dc1394cbf75c9f/omop/clinical-examples-v1/ohdsi_schuemie2018_dabigatran_calibration.csv": {
+      "sha256": "9cda4932fd607defb4e628a45c3615105cb29014c1cc8481199756856c7fa07a",
+      "bytes": 25991,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bfc6742372b707ed1edd59dd03dc1394cbf75c9f/omop/clinical-examples-v1/mimic_iv_demo_ehr_tables.zip": {
+      "sha256": "b8fd6c752d75a69a11ac00495969dd8c2c7fbaa89070bb4751b3cf96b85c2fe8",
+      "bytes": 660492,
+      "contentType": "application/zip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bfc6742372b707ed1edd59dd03dc1394cbf75c9f/omop/clinical-examples-v1/mimic_iv_demo_labs.zip": {
+      "sha256": "14ff1617a93f7e25b1545fee0d84b447839501a29558826bb65112cd3e9dea0d",
+      "bytes": 764576,
+      "contentType": "application/zip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/10761b770b5f185e5c495c1f079642bd023feefe/cartilage-t1rho/human_femoral_cartilage_t1rho_500hz.nii.gz": {
+      "sha256": "3e0a80a3b3591fab111bcc07a4ec8da1731aebb13b989591dcceabdaa77df584",
+      "bytes": 930368,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/10761b770b5f185e5c495c1f079642bd023feefe/cartilage-t1rho/human_femoral_cartilage_mask.nii.gz": {
+      "sha256": "910ae6bae79596427f15f48c9af46e20a01866975493f946a09e9564d5e57047",
+      "bytes": 241,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/10761b770b5f185e5c495c1f079642bd023feefe/cartilage-t1rho/human_tibial_cartilage_t1rho_200hz.nii.gz": {
+      "sha256": "817aeff843d5e0bd21aa52347169a1d16b37d00f02d7c447433023d560add659",
+      "bytes": 930072,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/10761b770b5f185e5c495c1f079642bd023feefe/cartilage-t1rho/human_tibial_cartilage_mask.nii.gz": {
+      "sha256": "e3a8b01bc557cc35a33ec2e7d88eb52b3ebd54b6b05bac4b42a82adb501f47a7",
+      "bytes": 226,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/10761b770b5f185e5c495c1f079642bd023feefe/cartilage-t1rho/README.md": {
+      "sha256": "92cfd0e17db6039a42a8056d43db4a8f31c67d83d5f5e17deb494f37fadc8391",
+      "bytes": 2458,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "attribution",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e8f339694f3a628986e111f0134db1415efc91cf/omop/clinical-examples-v2/mimic_iv_demo_visits.zip": {
+      "sha256": "0d910c4123a576b45d6f22854c2b6dc723e2c0c0be902978d470a1f4dc00bb60",
+      "bytes": 51031,
+      "contentType": "application/zip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e8f339694f3a628986e111f0134db1415efc91cf/omop/clinical-examples-v2/mimic_iv_demo_clinical_notes.zip": {
+      "sha256": "a366102fbcd487eed6ac358fa7e88fb82fbbc2f29a2ea1137533f933a5eaed35",
+      "bytes": 230290,
+      "contentType": "application/zip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/337e4ef7709fb6ba120c685a7869265cc56395a9/fnirs-explorer/examples/fresh_motor_sub01_right3s.snirf": {
+      "sha256": "ed42587675b765f83cc0966c7c2c4e44efb1dfd16992e55a050ca65fd98a9abb",
+      "bytes": 6255664,
+      "contentType": "application/octet-stream",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/337e4ef7709fb6ba120c685a7869265cc56395a9/fnirs-explorer/examples/fresh_audio_sub04_speech.snirf": {
+      "sha256": "71c60ca6618ea5a5e1249a1b2d76633e542fa7c486a8413fe474fd094aca6aa2",
+      "bytes": 3633800,
+      "contentType": "application/octet-stream",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/337e4ef7709fb6ba120c685a7869265cc56395a9/fnirs-explorer/examples/README.md": {
+      "sha256": "593918281b7a6c351a6f5aaed7518b76d60a1f5f86ae5c924b1b6fed74206dbe",
+      "bytes": 1971,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "attribution",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/51881ac1d4297f4a608adf94f52ea2b822fce7cd/omop/clinical-examples-v3/mimic_iv_demo_fhir_r4.zip": {
+      "sha256": "c8e4f42a92dea4bde6c374dc77a7ae484ddf3c4484b8096c249f23077ab5869c",
+      "bytes": 1924339,
+      "contentType": "application/zip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e3f36e611007d458578f0a583e1376beabb2784e/omop/clinical-examples-v3/synthea_breast_cancer_omop.zip": {
+      "sha256": "4da903d5ad3ad165c9308bb4a27617709b1a5bffec5e0841c9672cb74d4e4e4a",
+      "bytes": 297063,
+      "kind": "example"
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/44f508b8efa6b934bd602f5a8a559f895cd578b6/b1-b0-mapping/examples/afi_human_brain_tr1.nii.gz": {
+      "sha256": "90b3e7bcb5b70f7fcbdf022628b5c079175ff359ee3d3a54131d454ef780c72a",
+      "bytes": 472031,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/44f508b8efa6b934bd602f5a8a559f895cd578b6/b1-b0-mapping/examples/afi_human_brain_tr2.nii.gz": {
+      "sha256": "70e9e7df1869b749886f4b2e96f65d36ca8091ce87a62852106224469108aac8",
+      "bytes": 463535,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/44f508b8efa6b934bd602f5a8a559f895cd578b6/b1-b0-mapping/examples/dam_human_brain_60deg.nii.gz": {
+      "sha256": "9c555f398c776c3f6c46b0b24b93cc3505e985c171aca0a11e3cadc90073fbdb",
+      "bytes": 859470,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/44f508b8efa6b934bd602f5a8a559f895cd578b6/b1-b0-mapping/examples/dam_human_brain_120deg.nii.gz": {
+      "sha256": "1ce740051acc17fe9e7bfb6755450fc400b36429bd849567a41525cb93ab6680",
+      "bytes": 896998,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/44f508b8efa6b934bd602f5a8a559f895cd578b6/b1-b0-mapping/examples/b0_narps_sub001_phasediff.nii.gz": {
+      "sha256": "bf54aa76a48d59515afc444ad7bf31c8a12381aa16ea3e4a70890efe5b0db01f",
+      "bytes": 592807,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/44f508b8efa6b934bd602f5a8a559f895cd578b6/b1-b0-mapping/examples/b0_narps_sub001_magnitude1.nii.gz": {
+      "sha256": "fe998b074c9f4c9f9bd79417e9baad7b556080b78092304a1c8c53ca81b23561",
+      "bytes": 470227,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/44f508b8efa6b934bd602f5a8a559f895cd578b6/b1-b0-mapping/examples/README.md": {
+      "sha256": "e8a1ed7ec86561be87e03dbea9a20141937de4cd4e2e92430b54bff51c426709",
+      "bytes": 2577,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "attribution",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5c077a639d649198db711ae2a51fc4f00b8417e5/r2star-iron/examples/abdomen_inphase_3t_12echo.nii.gz": {
+      "sha256": "2900574d06af65b0caaa695d104550707388c12eb5ace602dda9e3bed6ede62c",
+      "bytes": 1103981,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5c077a639d649198db711ae2a51fc4f00b8417e5/r2star-iron/examples/iron_fecl3_vials_3t_11echo.nii.gz": {
+      "sha256": "6624fcc282f635d716a75936b2fca159718377839c648206e28f499c83c6fa3a",
+      "bytes": 217218,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5e761108b54e15077da78ae7d1b11adf137e0c37/pc-flow/examples/neck_pc_velocity.nii.gz": {
+      "sha256": "d3ccb40d7d2ea6ed045f4f7616a5e1e7a529b9327dd1d170bc7ccdb2bb9cbff7",
+      "bytes": 876324,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5e761108b54e15077da78ae7d1b11adf137e0c37/pc-flow/examples/neck_pc_modulus.nii.gz": {
+      "sha256": "f3f9b7c00cb57c758db9463abe087c62ae4d2441c598d2f62f33af4c72b69893",
+      "bytes": 948637,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5e761108b54e15077da78ae7d1b11adf137e0c37/pc-flow/examples/neck_pc_carotid_roi4d.nii.gz": {
+      "sha256": "3dd53f0301945f0fa32ac8f6b98b64bab3cfedb35b620cc04755a918b556dd44",
+      "bytes": 5131,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f94ea8c11cfe7ec77e677ade00e9ebac823b3cf8/cardiac-cine/mouse_9t_cine.nii.gz": {
+      "sha256": "1f3bc261a41429522e70d74d5df32dde759965909ceaf09bae242c76c0f73ac6",
+      "bytes": 4733504,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f94ea8c11cfe7ec77e677ade00e9ebac823b3cf8/cardiac-cine/mouse_9t_mask.nii.gz": {
+      "sha256": "b160eef88f32e18cde3828c8a7219dbf80bce0240332cd719897b973eeb894e1",
+      "bytes": 5968,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f94ea8c11cfe7ec77e677ade00e9ebac823b3cf8/cardiac-cine/human_sunnybrook_cine.nii.gz": {
+      "sha256": "62aa359570168018b07022b76096fc07922117338cc5554e6f483039ee34ea22",
+      "bytes": 3194768,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f94ea8c11cfe7ec77e677ade00e9ebac823b3cf8/cardiac-cine/human_sunnybrook_mask.nii.gz": {
+      "sha256": "33fb61f4037ce3e4cc40ddcc34360499efdf8d25bff828edcbfa5dfc2be859c2",
+      "bytes": 4648,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/02806917f13d90b140d2d5a7e8e0c60399a47a39/omop/clinical-examples-v4/mimic_iv_demo_lab_codes_expanded.zip": {
+      "sha256": "452d1046035088a3ee2c018d7e271c1422ebbf350219e6d6d01b614e7e0ca888",
+      "bytes": 19590,
+      "contentType": "application/octet-stream",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/02806917f13d90b140d2d5a7e8e0c60399a47a39/omop/clinical-examples-v4/gibleed_achilles_precomputed.zip": {
+      "sha256": "c2c9a30003f9718a406604dc178447cf85293484579ab7de809bbc4acaaa9958",
+      "bytes": 13197,
+      "contentType": "application/octet-stream",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/02806917f13d90b140d2d5a7e8e0c60399a47a39/omop/clinical-examples-v4/mimic_iv_demo_dqd_results.zip": {
+      "sha256": "f663cf7139709fc9185b74a62e0131bf897e42935b0f820d296d38681c6022f6",
+      "bytes": 215254,
+      "contentType": "application/octet-stream",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/722f00b9f4ae6d369cf4597147be3176e5170ea8/tumor-kinetics/proteas_p17a_masks_4d.nii.gz": {
+      "sha256": "3b29b7dd3741015d0e77cf5cd8d912d5f0308202e377e0d536f4177cf609bc0b",
+      "bytes": 86750,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/722f00b9f4ae6d369cf4597147be3176e5170ea8/tumor-kinetics/proteas_p17a_t1c_baseline.nii.gz": {
+      "sha256": "e8cc2196f4926441b5ad8cb52b1ded7fa03c30b0c20b910451a20062fad8b55d",
+      "bytes": 1932601,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/722f00b9f4ae6d369cf4597147be3176e5170ea8/tumor-kinetics/proteas_p08_masks_4d.nii.gz": {
+      "sha256": "69a921b612d070d074e3b0d191f92c34775be737f0a585a5d65f7b02e743907e",
+      "bytes": 78273,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/722f00b9f4ae6d369cf4597147be3176e5170ea8/tumor-kinetics/proteas_p08_t1c_baseline.nii.gz": {
+      "sha256": "e31dc540924dbe32d21510052328ac98c2ea7b9f4d25b0595754d505dbaff497",
+      "bytes": 1989688,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/2d8b90765d820008a247f052855220d45e520a6d/frap-kinetics/live_cell_circle_frap.ome.tif": {
+      "sha256": "09252c9b4b335c30bbfdc9f9da09d4a043dd9c8238eee1465476e9b355ba9941",
+      "bytes": 1799340,
+      "contentType": "image/tiff",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/2d8b90765d820008a247f052855220d45e520a6d/frap-kinetics/chromatin_grh_wt_frap.csv": {
+      "sha256": "1316dba04718f66542e97c09080f84f26a8db2e661a8f63ea37fed26dfec47c7",
+      "bytes": 15535,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8ab044c9e44e665ca49d220ac8104706e26a8c80/omop/clinical-examples-v5/ohdsi_aesi_12db_comorbidity_irr.csv": {
+      "sha256": "163447ae587f3533930edca8cd4615274efcf950a7c9658ecb304d734e498f0f",
+      "bytes": 7623,
+      "contentType": "application/octet-stream",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8ab044c9e44e665ca49d220ac8104706e26a8c80/omop/clinical-examples-v5/ohdsi_aesi_12db_incidence_rates.csv": {
+      "sha256": "14120f6a7e59689f91df770318554f7e30a0e73755662741532b74267fe54a38",
+      "bytes": 7996,
+      "contentType": "application/octet-stream",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3d1865ca1ef936a20f5fd17c26e54680aef867f0/flim-phasor/embryo_tcspc_256.tif": {
+      "sha256": "48ff27e4e706977628251c0682c297fa18d2d33c22fc5843070ec6a54d9c8346",
+      "bytes": 1840391,
+      "contentType": "image/tiff",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3d1865ca1ef936a20f5fd17c26e54680aef867f0/flim-phasor/fluorescein_ref_64.tif": {
+      "sha256": "fce1cc2d58a6a1e4d34683f464f0982516411315c8c5bf9eddf5b2098d25460e",
+      "bytes": 193587,
+      "contentType": "image/tiff",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3d1865ca1ef936a20f5fd17c26e54680aef867f0/flim-phasor/cfp_and_cfp_yfp.ref": {
+      "sha256": "f4f494d5e71836aeacfa8796dcf9b92bbc0f62b8176d6c10d5ab9ce202313257",
+      "bytes": 1310720,
+      "contentType": "application/octet-stream",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3f834c22121a4620994bd39ced9b932115e5355a/emg-explorer/e83df390-phe-1.csv.gz": {
+      "sha256": "fbca95bdddf6ddabbced2c772c15f213f164edb2773361676e13292b94e785de",
+      "bytes": 890368,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3f834c22121a4620994bd39ced9b932115e5355a/emg-explorer/biceps-pushups-fatigue.csv.gz": {
+      "sha256": "e5539f84e78fa60ab980a549890adc5e7ec16ca9894ae63fb09c22e70817bc06",
+      "bytes": 444754,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e3559cf6a86995ad5fa0f5bc2388eb101f092a4d/omop/clinical-examples-v6/ohdsi_strategus_eunomia_spec.json": {
+      "sha256": "2a82ba26a2260c4b1582ae4a008163fdccb1cad1e09c2c3e29cb4f4c16ccde6b",
+      "bytes": 163946,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e3559cf6a86995ad5fa0f5bc2388eb101f092a4d/omop/clinical-examples-v6/ohdsi_ares_3db_network.zip": {
+      "sha256": "a93737cd5cede2dce09b8c9a1c0607792b71dea892d6a99fb1c889f659969553",
+      "bytes": 271794,
+      "contentType": "application/zip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e3559cf6a86995ad5fa0f5bc2388eb101f092a4d/omop/clinical-examples-v6/csiro_au_synthea_qld_250.zip": {
+      "sha256": "5028f4d1c2c2fcae3d3cb0ce27546a20acd46c3254d5067ce6f0081e6e00e7c2",
+      "bytes": 2510817,
+      "contentType": "application/zip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e3559cf6a86995ad5fa0f5bc2388eb101f092a4d/omop/clinical-examples-v6/mimic_iv_demo_omop_v09.zip": {
+      "sha256": "0a98047f97ab857981124fbb171e63f30625a16ae3ef7ddc00459a9d60acfbd1",
+      "bytes": 3524871,
+      "contentType": "application/zip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/eeg/sub-synth_task-rest_desc-spkavgall_eeg.vhdr": {
+      "sha256": "7a022e6e03c82f3e1a9d36609eddb1dee491052fc06c58c4d79e23a12a7de3f4",
+      "bytes": 3739,
+      "contentType": "application/octet-stream",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/eeg/sub-synth_electrodes.tsv": {
+      "sha256": "373372f942f97455c0e8f69b78b6a3d1b0d10f5834645133aa674ef510c8e6e6",
+      "bytes": 14585,
+      "contentType": "application/octet-stream",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/anat/sub-synth_label-WM_dseg.nii.gz": {
+      "sha256": "726edfecc4aa2324c4bb378f953406637569be37e88d035bc78ad611a9105461",
+      "bytes": 177649,
+      "contentType": "application/octet-stream",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/anat/sub-synth_atlas-L2018_res-scale2_dseg.nii.gz": {
+      "sha256": "94427be7c9b3d5d7b3f633e9e5219a7cd098572f6e399640ef21cdba43b0802b",
+      "bytes": 492418,
+      "contentType": "application/octet-stream",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/ieeg/sub-synth_task-rest_desc-spkavgall_ieeg.vhdr": {
+      "sha256": "c46a5ae1ff7848e3506e5dad06e1e2455af058d37453557bb8f6f06c15aaa928",
+      "bytes": 3502,
+      "contentType": "application/octet-stream",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/eeg/sub-synth_task-rest_desc-spkavgall_eeg.eeg": {
+      "sha256": "25e9d38c1b7bf2b16b08a510855558a951de2b43cad1adc01a07beb1794b78b4",
+      "bytes": 1371352,
+      "contentType": "application/octet-stream",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/ieeg/sub-synth_electrodes.tsv": {
+      "sha256": "41da5231242b72ce46412b4f50e98deaf1d5581a682b43ef5ab532d1f55fa05a",
+      "bytes": 10497,
+      "contentType": "application/octet-stream",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/ieeg/sub-synth_task-rest_desc-spkavgall_ieeg.eeg": {
+      "sha256": "49dafe29ec1b656a0fe4723cc454bd4f81353633997aa000c8e5127924885707",
+      "bytes": 1296648,
+      "contentType": "application/octet-stream",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/anat/sub-synth_T1w.nii.gz": {
+      "sha256": "b4859ce387e2271b369ef56b27ba324528057eeb6a3a90d3367e7d5c4385073d",
+      "bytes": 5090178,
+      "contentType": "application/octet-stream",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/c0739a11c27be49cb4f9febbdef807db28de3a6e/videpe/examples/eeg/sub-synth_desc-eloreta_inversefilters.mat": {
+      "sha256": "2eea227083cc24ed72166696883486d350290249404dac78ebda121ad3881d46",
+      "bytes": 22956824,
+      "contentType": "application/octet-stream",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/55c787faf1329d85fd7ea126ed770065131504da/omop/clinical-examples-v7/csiro_au_qld_open_codes.zip": {
+      "sha256": "1f3ea130d29251bc66b7cf4e8347a526a446c5457954583422ce6e10b17524d7",
+      "bytes": 23492,
+      "contentType": "application/zip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/55c787faf1329d85fd7ea126ed770065131504da/omop/clinical-examples-v7/ohdsi_eunomia_acetaminophen_circe_cohort.json": {
+      "sha256": "01d0030f47a93976018c72e7651baf7d2f56fdcb91f5a9f18716577bdf8fd237",
+      "bytes": 1330,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/55c787faf1329d85fd7ea126ed770065131504da/omop/clinical-examples-v7/ohdsi_eunomia_sinusitis_drugs_concept_set.json": {
+      "sha256": "10abdec586e133058f3a36dc733ac4e43399051cb411983ad4822ccf92526191",
+      "bytes": 4921,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/55c787faf1329d85fd7ea126ed770065131504da/omop/clinical-examples-v7/eunomia_synthea_cdm_v55.zip": {
+      "sha256": "2ae44f89ed1cff91148cccc687232960d0252b3b48d08b7149139b1c2c242043",
+      "bytes": 339096,
+      "contentType": "application/zip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0ab0b8bdf1ba425681911215fe7c5502ace4a081/sdc/synb0-disco/models/fold3.onnx": {
+      "sha256": "820f546139286f89445c065850e9c792ab43a7e22b17905315e8cafba2da9194",
+      "bytes": 77358051,
+      "contentType": "application/octet-stream",
+      "kind": "model",
+      "license": "NOASSERTION",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0ab0b8bdf1ba425681911215fe7c5502ace4a081/sdc/synb0-disco/models/fold4.onnx": {
+      "sha256": "51f0fa894e45feba505b5a3d9e1bbc258968b912f873670f2663f1e9142ee956",
+      "bytes": 77358051,
+      "contentType": "application/octet-stream",
+      "kind": "model",
+      "license": "NOASSERTION",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0ab0b8bdf1ba425681911215fe7c5502ace4a081/sdc/synb0-disco/models/fold2.onnx": {
+      "sha256": "775a761bf017ed2eefb3d3ea354052f1f16e25a76de535f2461796811e0bcdbe",
+      "bytes": 77358051,
+      "contentType": "application/octet-stream",
+      "kind": "model",
+      "license": "NOASSERTION",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0ab0b8bdf1ba425681911215fe7c5502ace4a081/sdc/synb0-disco/models/fold1.onnx": {
+      "sha256": "4b9821cc6cf34fe8f27a15b60e6e4d1c17a4131b0b5f04631ef6d7a251c8ef07",
+      "bytes": 77358051,
+      "contentType": "application/octet-stream",
+      "kind": "model",
+      "license": "NOASSERTION",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0ab0b8bdf1ba425681911215fe7c5502ace4a081/sdc/synb0-disco/models/mni_icbm152_t1_tal_nlin_asym_09c_mask.nii.gz": {
+      "sha256": "bfdceba18ba0a7d72eab955253f42502736c1e0abdc04dfa0a04aac3fac6cbf8",
+      "bytes": 6277876,
+      "contentType": "application/octet-stream",
+      "kind": "model",
+      "license": "LicenseRef-MNI-ICBM152",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0ab0b8bdf1ba425681911215fe7c5502ace4a081/sdc/synb0-disco/models/mni_icbm152_t1_tal_nlin_asym_09c_2_5.nii.gz": {
+      "sha256": "2b42cad99220f6f37528e3b2906b4a1b6f4e87532c570d656b166d4913858453",
+      "bytes": 1926444,
+      "contentType": "application/octet-stream",
+      "kind": "model",
+      "license": "LicenseRef-MNI-ICBM152",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0ab0b8bdf1ba425681911215fe7c5502ace4a081/sdc/synb0-disco/models/mni_icbm152_t1_tal_nlin_asym_09c_mask_2_5.nii.gz": {
+      "sha256": "4ab74a441331706ecc923ab412da2b8bf1da5ecc118eb3e19e5530bf18d4a54f",
+      "bytes": 709140,
+      "contentType": "application/octet-stream",
+      "kind": "model",
+      "license": "LicenseRef-MNI-ICBM152",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0ab0b8bdf1ba425681911215fe7c5502ace4a081/sdc/synb0-disco/models/fold5.onnx": {
+      "sha256": "d2bef27be97ca77905a87c07b5ad8b7252e677b0f9ab81119bf195f07fe02bc4",
+      "bytes": 77358051,
+      "contentType": "application/octet-stream",
+      "kind": "model",
+      "license": "NOASSERTION",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5bcb0147d2a876c9a53128119a786c96aa6937b0/examples/musclemap/abdominal-dixon/dixon_water.nii.gz": {
+      "sha256": "16c0d7602811b10063892dd373e339e4b7339609760fa0b71741d7818249796b",
+      "bytes": 7774598,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5bcb0147d2a876c9a53128119a786c96aa6937b0/examples/musclemap/abdominal-dixon/dixon_fat.nii.gz": {
+      "sha256": "54e50d51545b980e6da3ebbea68845da351d7f0c912180f8268a87587fe78f2c",
+      "bytes": 8510812,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5bcb0147d2a876c9a53128119a786c96aa6937b0/examples/musclemap/abdominal-dixon/dixon_in_phase.nii.gz": {
+      "sha256": "a0423094ed50cc17e8cc2d84c479a4dfc52e3c31c042cbc9c7af9ec75095b453",
+      "bytes": 8875009,
+      "contentType": "application/gzip",
+      "kind": "example",
       "dependencies": []
     },
     "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/anomaly-detection/uci-thyroid-endocrine/uci-thyroid-labs.csv": {
@@ -11793,27 +11785,6 @@
       "contentType": "text/plain; charset=utf-8",
       "kind": "attribution",
       "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5bcb0147d2a876c9a53128119a786c96aa6937b0/examples/musclemap/abdominal-dixon/dixon_water.nii.gz": {
-      "sha256": "16c0d7602811b10063892dd373e339e4b7339609760fa0b71741d7818249796b",
-      "bytes": 7774598,
-      "contentType": "application/gzip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5bcb0147d2a876c9a53128119a786c96aa6937b0/examples/musclemap/abdominal-dixon/dixon_fat.nii.gz": {
-      "sha256": "54e50d51545b980e6da3ebbea68845da351d7f0c912180f8268a87587fe78f2c",
-      "bytes": 8510812,
-      "contentType": "application/gzip",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5bcb0147d2a876c9a53128119a786c96aa6937b0/examples/musclemap/abdominal-dixon/dixon_in_phase.nii.gz": {
-      "sha256": "a0423094ed50cc17e8cc2d84c479a4dfc52e3c31c042cbc9c7af9ec75095b453",
-      "bytes": 8875009,
-      "contentType": "application/gzip",
-      "kind": "example",
-      "dependencies": []
     }
   },
   "apps": {
@@ -12175,9 +12146,9 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/356a4adbce52cf9052d61ef90b14ba263e7c25e9/synthseg/validation/T1_head.nii.gz"
     ],
     "browserqc": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12eb1069c34097b7c0881b22e1f7e4ed953aa5cc/browserqc/t1_crop.json",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12eb1069c34097b7c0881b22e1f7e4ed953aa5cc/browserqc/t1_crop.nii.gz",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/67c378c8f8ac5313e5dbeee4c8d95ebe2a2f79c9/reg/templates/avg152T1.nii.gz"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/67c378c8f8ac5313e5dbeee4c8d95ebe2a2f79c9/reg/templates/avg152T1.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/9afd0f8eabb2e0348c413530fbff42f7bf7a5134/brainqcnet/examples/sub-000103_acq-standard_T1w.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/9afd0f8eabb2e0348c413530fbff42f7bf7a5134/brainqcnet/examples/sub-000103_acq-headmotion2_T1w.nii.gz"
     ],
     "surfannotate": [
       "https://fonts.gstatic.com/s/pontanosans/v19/qFdD35GdgYR8EzR6oBLDHa3axT8N.woff2",
@@ -12237,7 +12208,10 @@
       "https://raw.githubusercontent.com/neurodesk/neurocontainers/347cf6fb613527c8a562cf086a9e476228a53068/recipes/synthseg/brainquant_norms.json",
       "https://raw.githubusercontent.com/neurodesk/neurocontainers/347cf6fb613527c8a562cf086a9e476228a53068/recipes/synthseg/brainquant_norms_7t.json",
       "https://raw.githubusercontent.com/neurodesk/neurocontainers/84e39bc0f298de386e0e0321ce05719b436a1a94/recipes/synthseg/brainquant_norms_normal.json",
-      "https://raw.githubusercontent.com/neurodesk/neurocontainers/84e39bc0f298de386e0e0321ce05719b436a1a94/recipes/synthseg/brainquant_norms_7t_normal.json"
+      "https://raw.githubusercontent.com/neurodesk/neurocontainers/84e39bc0f298de386e0e0321ce05719b436a1a94/recipes/synthseg/brainquant_norms_7t_normal.json",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/560955bf9a1a669bbf2a89709b64f3e64eefe008/examples/synthsr/flair/FLAIR.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/67c378c8f8ac5313e5dbeee4c8d95ebe2a2f79c9/reg/moving/chris_t2.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/67c378c8f8ac5313e5dbeee4c8d95ebe2a2f79c9/reg/moving/CT_Philips.nii.gz"
     ],
     "syncro": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/88c3dd6b9aac13429f760d9b0b48249040d3ee5f/synthsr/models/synthsr-v2.onnx",
@@ -12245,11 +12219,13 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/444fd496704f2ac5fd06ed28d614f1b6acfc6fcb/syncro/tutorials/sub-101_T1w.nii.gz",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/444fd496704f2ac5fd06ed28d614f1b6acfc6fcb/syncro/tutorials/sub-101_space-TRACE_desc-lesion_mask.nii.gz",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/444fd496704f2ac5fd06ed28d614f1b6acfc6fcb/syncro/tutorials/sub-101_rec-TRACE_dwi.nii.gz",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/444fd496704f2ac5fd06ed28d614f1b6acfc6fcb/syncro/tutorials/CT.nii.gz",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/444fd496704f2ac5fd06ed28d614f1b6acfc6fcb/syncro/tutorials/CT-lesion.nii.gz",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/444fd496704f2ac5fd06ed28d614f1b6acfc6fcb/syncro/tutorials/T1w.nii.gz",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/444fd496704f2ac5fd06ed28d614f1b6acfc6fcb/syncro/tutorials/T1w-lesion.nii.gz",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3390ec024ac302bde8f365a4f6169b4a1580538f/fastprep/templates/tpl-MNI152NLin2009cAsym/tpl-MNI152NLin2009cAsym_res-01_desc-brain_T1w.nii.gz"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3390ec024ac302bde8f365a4f6169b4a1580538f/fastprep/templates/tpl-MNI152NLin2009cAsym/tpl-MNI152NLin2009cAsym_res-01_desc-brain_T1w.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/d4bc98640074b65aff51e453f962975d12762e55/examples/calmar/ct/uclh/uclh-p26-ct.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3390ec024ac302bde8f365a4f6169b4a1580538f/fastprep/templates/tpl-MNI152NLin2009cAsym/LICENSE",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/d4bc98640074b65aff51e453f962975d12762e55/examples/calmar/ct/uclh/NOTICE.txt",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/d4bc98640074b65aff51e453f962975d12762e55/examples/calmar/ct/uclh/README.md"
     ],
     "dwi2trx": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/4247dd46949521cf9cc21399c6015b41c0ca176f/dwi2trx/fixtures/dwi.bval",
@@ -12270,22 +12246,25 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/67c378c8f8ac5313e5dbeee4c8d95ebe2a2f79c9/reg/moving/fmri_pitch.nii.gz",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/67c378c8f8ac5313e5dbeee4c8d95ebe2a2f79c9/reg/moving/pcasl.nii.gz",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/67c378c8f8ac5313e5dbeee4c8d95ebe2a2f79c9/reg/moving/t1_crop.nii.gz",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/67c378c8f8ac5313e5dbeee4c8d95ebe2a2f79c9/reg/templates/MNI152_T1_1mm.nii.gz",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/67c378c8f8ac5313e5dbeee4c8d95ebe2a2f79c9/reg/templates/MNI152_T1_ext.nii.gz",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/67c378c8f8ac5313e5dbeee4c8d95ebe2a2f79c9/reg/templates/avg152T1.nii.gz",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/544f1362f367355e61a85e0694f5075aba2792b6/reg/templates/MNI152_T1_1mm_brain.nii.gz"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3390ec024ac302bde8f365a4f6169b4a1580538f/fastprep/templates/tpl-MNI152NLin2009cAsym/tpl-MNI152NLin2009cAsym_res-01_T1w.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3390ec024ac302bde8f365a4f6169b4a1580538f/fastprep/templates/tpl-MNI152NLin2009cAsym/tpl-MNI152NLin2009cAsym_res-01_desc-brain_T1w.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3390ec024ac302bde8f365a4f6169b4a1580538f/fastprep/templates/tpl-MNI152NLin2009cAsym/LICENSE"
     ],
     "greedy": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/544f1362f367355e61a85e0694f5075aba2792b6/reg/moving/t1_brain.nii.gz",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/544f1362f367355e61a85e0694f5075aba2792b6/reg/templates/MNI152_T1_1mm_brain.nii.gz",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/67c378c8f8ac5313e5dbeee4c8d95ebe2a2f79c9/reg/templates/MNI152_T1_1mm.nii.gz",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/67c378c8f8ac5313e5dbeee4c8d95ebe2a2f79c9/reg/templates/avg152T1.nii.gz"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/67c378c8f8ac5313e5dbeee4c8d95ebe2a2f79c9/reg/templates/avg152T1.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3390ec024ac302bde8f365a4f6169b4a1580538f/fastprep/templates/tpl-MNI152NLin2009cAsym/tpl-MNI152NLin2009cAsym_res-01_desc-brain_T1w.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3390ec024ac302bde8f365a4f6169b4a1580538f/fastprep/templates/tpl-MNI152NLin2009cAsym/tpl-MNI152NLin2009cAsym_res-01_T1w.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3390ec024ac302bde8f365a4f6169b4a1580538f/fastprep/templates/tpl-MNI152NLin2009cAsym/LICENSE"
     ],
     "ants": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/544f1362f367355e61a85e0694f5075aba2792b6/reg/moving/t1_brain.nii.gz",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/544f1362f367355e61a85e0694f5075aba2792b6/reg/templates/MNI152_T1_1mm_brain.nii.gz",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/67c378c8f8ac5313e5dbeee4c8d95ebe2a2f79c9/reg/templates/MNI152_T1_1mm.nii.gz",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/67c378c8f8ac5313e5dbeee4c8d95ebe2a2f79c9/reg/templates/avg152T1.nii.gz"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/67c378c8f8ac5313e5dbeee4c8d95ebe2a2f79c9/reg/templates/avg152T1.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3390ec024ac302bde8f365a4f6169b4a1580538f/fastprep/templates/tpl-MNI152NLin2009cAsym/tpl-MNI152NLin2009cAsym_res-01_desc-brain_T1w.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3390ec024ac302bde8f365a4f6169b4a1580538f/fastprep/templates/tpl-MNI152NLin2009cAsym/tpl-MNI152NLin2009cAsym_res-01_T1w.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3390ec024ac302bde8f365a4f6169b4a1580538f/fastprep/templates/tpl-MNI152NLin2009cAsym/LICENSE"
     ],
     "brain2print": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12eb1069c34097b7c0881b22e1f7e4ed953aa5cc/browserqc/t1_crop.nii.gz"
@@ -12328,9 +12307,10 @@
     ],
     "fireants": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/544f1362f367355e61a85e0694f5075aba2792b6/reg/moving/t1_brain.nii.gz",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/544f1362f367355e61a85e0694f5075aba2792b6/reg/templates/MNI152_T1_1mm_brain.nii.gz",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/67c378c8f8ac5313e5dbeee4c8d95ebe2a2f79c9/reg/templates/MNI152_T1_1mm.nii.gz",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/67c378c8f8ac5313e5dbeee4c8d95ebe2a2f79c9/reg/templates/avg152T1.nii.gz"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/67c378c8f8ac5313e5dbeee4c8d95ebe2a2f79c9/reg/templates/avg152T1.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3390ec024ac302bde8f365a4f6169b4a1580538f/fastprep/templates/tpl-MNI152NLin2009cAsym/tpl-MNI152NLin2009cAsym_res-01_desc-brain_T1w.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3390ec024ac302bde8f365a4f6169b4a1580538f/fastprep/templates/tpl-MNI152NLin2009cAsym/tpl-MNI152NLin2009cAsym_res-01_T1w.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3390ec024ac302bde8f365a4f6169b4a1580538f/fastprep/templates/tpl-MNI152NLin2009cAsym/LICENSE"
     ],
     "brain-extraction": [
       "https://huggingface.co/datasets/sbollmann/neurodesk-webapps-assets/resolve/e0a056b3d6b2b075bab5b780281af17fc9d6421d/syncro/synthstrip-browser.onnx",
@@ -12432,9 +12412,10 @@
     ],
     "elastix": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/544f1362f367355e61a85e0694f5075aba2792b6/reg/moving/t1_brain.nii.gz",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/544f1362f367355e61a85e0694f5075aba2792b6/reg/templates/MNI152_T1_1mm_brain.nii.gz",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/67c378c8f8ac5313e5dbeee4c8d95ebe2a2f79c9/reg/templates/MNI152_T1_1mm.nii.gz",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/67c378c8f8ac5313e5dbeee4c8d95ebe2a2f79c9/reg/templates/avg152T1.nii.gz"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/67c378c8f8ac5313e5dbeee4c8d95ebe2a2f79c9/reg/templates/avg152T1.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3390ec024ac302bde8f365a4f6169b4a1580538f/fastprep/templates/tpl-MNI152NLin2009cAsym/tpl-MNI152NLin2009cAsym_res-01_desc-brain_T1w.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3390ec024ac302bde8f365a4f6169b4a1580538f/fastprep/templates/tpl-MNI152NLin2009cAsym/tpl-MNI152NLin2009cAsym_res-01_T1w.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3390ec024ac302bde8f365a4f6169b4a1580538f/fastprep/templates/tpl-MNI152NLin2009cAsym/LICENSE"
     ],
     "dicomview": [
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/attrs-23.2.0-py3-none-any.whl",
@@ -13741,7 +13722,10 @@
     ],
     "radiomics": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/hrrt-pet.nii.gz",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/hrrt-parc.nii.gz"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/hrrt-parc.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/55c1f410397cfbf38ff09b81b4476d7c71b5b68c/lung-ct-densitometry/examples/mouse_thorax_m01_ct140.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/55c1f410397cfbf38ff09b81b4476d7c71b5b68c/lung-ct-densitometry/examples/mouse_thorax_m01_lung_mask.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/55c1f410397cfbf38ff09b81b4476d7c71b5b68c/lung-ct-densitometry/examples/README.md"
     ],
     "cell-tracker": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/migration-00.tif",
@@ -13766,7 +13750,9 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/m0scan.nii.gz"
     ],
     "t2-mapping": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/renal-spin-echoes.nii.gz"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/renal-spin-echoes.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f92d72ea4aba3cb3774dfa84cfda5f88996dd798/myelin-water/examples/calipr_3t_brain_mese.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f92d72ea4aba3cb3774dfa84cfda5f88996dd798/myelin-water/examples/README.md"
     ],
     "pet-suvr": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/hrrt-pet.nii.gz",
@@ -13814,10 +13800,10 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/bikes-2012.csv"
     ],
     "data-wrangler": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/penguins.csv"
     ],
     "pivot-tables": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/penguins.csv"
     ],
     "missing-data": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/missing-data/ckd-clinical-labs/ckd-clinical-labs.csv",
@@ -13830,10 +13816,10 @@
       "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-mvp.wasm"
     ],
     "scatter-explorer": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/penguins.csv"
     ],
     "distribution-plots": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/penguins.csv"
     ],
     "heatmap-studio": [
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
@@ -13847,7 +13833,7 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/penguins.csv"
     ],
     "chart-studio": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/rentals.csv"
     ],
     "group-comparison": [
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
@@ -13876,7 +13862,8 @@
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/six-1.16.0-py2.py3-none-any.whl",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pytz-2024.1-py2.py3-none-any.whl",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/patsy-0.5.6-py2.py3-none-any.whl",
-      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/packaging-23.2-py3-none-any.whl"
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/packaging-23.2-py3-none-any.whl",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/penguins.csv"
     ],
     "contingency-tables": [
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
@@ -13890,7 +13877,6 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/penguins.csv"
     ],
     "multiple-regression": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
@@ -13905,7 +13891,8 @@
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/six-1.16.0-py2.py3-none-any.whl",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pytz-2024.1-py2.py3-none-any.whl",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/patsy-0.5.6-py2.py3-none-any.whl",
-      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/packaging-23.2-py3-none-any.whl"
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/packaging-23.2-py3-none-any.whl",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/bikes-2011.csv"
     ],
     "logistic-regression": [
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
@@ -13993,7 +13980,6 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ee73554d3917d772e97cb4d38c780f6ffd804cb9/public-studies/v1/public-studies.py"
     ],
     "bootstrap-explorer": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
@@ -14001,7 +13987,8 @@
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
-      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip"
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/adelie.csv"
     ],
     "decision-trees": [
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
@@ -14416,7 +14403,9 @@
       "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/+esm",
       "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-browser-eh.worker.js",
       "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-eh.wasm",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e3559cf6a86995ad5fa0f5bc2388eb101f092a4d/omop/clinical-examples-v6/mimic_iv_demo_omop_v09.zip",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e3f36e611007d458578f0a583e1376beabb2784e/omop/clinical-examples-v3/synthea_breast_cancer_omop.zip"
     ],
     "omop-treatment-pathways": [
       "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/+esm",
@@ -14468,7 +14457,8 @@
       "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/+esm",
       "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-browser-eh.worker.js",
       "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-eh.wasm",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e3f36e611007d458578f0a583e1376beabb2784e/omop/clinical-examples-v3/synthea_breast_cancer_omop.zip"
     ],
     "omop-utilization": [
       "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/+esm",

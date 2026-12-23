@@ -70,6 +70,13 @@ test('every link a Standalone dialog offers is checked, with where the catalog n
     }
     if (app.computeServer?.download) assert.ok(links.has(app.computeServer.download.url), id);
   }
+  for (const platformId of ['pride', 'signaworks']) {
+    const meta = catalog.scanners[platformId];
+    assert.ok(links.has(meta.releaseUrl), `${platformId}: releaseUrl`);
+    assert.ok(links.has(meta.catalogUrl), `${platformId}: catalogUrl`);
+    if (meta.adapter?.url) assert.ok(links.has(meta.adapter.url), `${platformId}: adapter.url`);
+    if (meta.toolsBundle?.url) assert.ok(links.has(meta.toolsBundle.url), `${platformId}: toolsBundle.url`);
+  }
   const simcortexImage = catalog.apps.simcortex.containers[0].dockerImage;
   const simcortexUrl = dockerImageUrl(simcortexImage);
   assert.match(simcortexUrl, /^https:\/\/ghcr\.io\/v2\/neurodesk\/simcortex\/manifests\//);

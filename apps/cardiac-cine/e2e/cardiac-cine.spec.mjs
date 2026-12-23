@@ -50,6 +50,8 @@ test("runs both mouse and Sunnybrook examples and verifies CSV and NIfTI exports
   expect(text1).toContain("69.63");
   expect(text1).toContain("114.06");
   expect(text1).toContain("49.42");
+  const coRow1 = page.locator("#report tbody tr").filter({ hasText: "Cardiac Output (CO)" });
+  await expect(coRow1.locator("td").nth(1)).toHaveText("—");
 
   const [csv1] = await Promise.all([
     page.waitForEvent("download"),
@@ -58,6 +60,7 @@ test("runs both mouse and Sunnybrook examples and verifies CSV and NIfTI exports
   expect(csv1.suggestedFilename()).toBe("cardiac-cine_metrics.csv");
   const csvText1 = await readFile(await csv1.path(), "utf8");
   expect(csvText1).toContain("LV End-Diastolic Volume (EDV),74.67");
+  expect(csvText1).toContain("Cardiac Output (CO),,mL/min,Unavailable (no measured HR)");
   expect(csvText1).toContain("Systolic Wall Thickening,49.42");
 
   await expect(page.locator('#resultList .nd-volume-toggle[data-stage="wall_thickness_es"]')).toBeVisible();

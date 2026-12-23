@@ -11,8 +11,10 @@ import {
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
+import { MAX_GENBANK_BYTES, parseSequenceRecord } from "@neurodesk/genomics-core/genbank";
 import { canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { drawPrimerDashboard } from "@neurodesk/genomics-core/plots-wave2";
+import { createInputPreviewController } from "@neurodesk/genomics-core/preview";
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
 import { createGenomicsRunController } from "@neurodesk/genomics-core/runner";
 import { serializeDelimited } from "@neurodesk/genomics-core/tables";
@@ -68,6 +70,40 @@ $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 let currentFile = null;
 let currentRun = null;
 let activeView = "amplicon";
+let lastPreviewPrimers = "";
+
+const preview = createInputPreviewController({
+  onUpdate: () => renderActiveView(),
+});
+
+function buildPrimerExtraCards() {
+  const fwd = $("fwdPrimer").value.trim();
+  const rev = $("revPrimer").value.trim();
+  const fmt = (seq) => {
+    if (!seq) return "Not set";
+    const shown = seq.length > 24 ? `${seq.slice(0, 22)}…` : seq;
+    return `${shown} (${seq.length} nt)`;
+  };
+  return [
+    { label: "Forward primer", value: fmt(fwd) },
+    { label: "Reverse primer", value: fmt(rev) },
+  ];
+}
+
+function refreshInputPreview() {
+  lastPreviewPrimers = `${$("fwdPrimer").value.trim()}|${$("revPrimer").value.trim()}`;
+  if (!currentFile) {
+    preview.clear();
+    renderActiveView();
+    return;
+  }
+  void preview.load([currentFile], {
+    kind: "genbank",
+    actionLabel: "Check primers",
+    extraCards: buildPrimerExtraCards(),
+    parsers: { parseSequenceRecord, maxGenbankBytes: MAX_GENBANK_BYTES },
+  });
+}
 
 function status(message, isError = false, channel = "technical") {
   const el = $("statusText");
@@ -162,8 +198,18 @@ function renderActiveView() {
   const reportEl = $("report");
   const emptyEl = $("emptyState");
   const hasRun = Boolean(currentRun);
-  emptyEl.hidden = hasRun;
   if (!hasRun) {
+    if (preview.hasPreview()) {
+      const pv = preview.getState();
+      emptyEl.hidden = true;
+      canvas.hidden = true;
+      reportEl.hidden = false;
+      reportEl.innerHTML = pv.html;
+      $("viewerPrimary").textContent = pv.primaryText || (currentFile ? currentFile.name : "");
+      $("viewerSecondary").textContent = pv.secondaryText || (currentFile ? `${currentFile.size.toLocaleString()} bytes` : "");
+      return;
+    }
+    emptyEl.hidden = false;
     canvas.hidden = false;
     reportEl.hidden = true;
     clearCanvas(canvas, { palette: readGenomicsPalette(document) });
@@ -171,6 +217,7 @@ function renderActiveView() {
     $("viewerSecondary").textContent = currentFile ? `${currentFile.size.toLocaleString()} bytes` : "";
     return;
   }
+  emptyEl.hidden = true;
 
   const { result } = currentRun;
   const palette = readGenomicsPalette(document);
@@ -216,7 +263,7 @@ function setFile(file, { announce = true } = {}) {
   $("fileInfo").hidden = !currentFile;
   $("runButton").disabled = !currentFile;
   progress.reset(currentFile ? "Ready" : "Drag and drop files");
-  renderActiveView();
+  refreshInputPreview();
   if (announce) runner.announceFiles(currentFile ? [currentFile] : []);
 }
 
@@ -224,6 +271,8 @@ async function runAnalysis(externalSignal, overrideParams) {
   if (!currentFile) throw new Error("Load a FASTA or GenBank template first.");
   const runFile = currentFile;
   const run = runner.beginRun(externalSignal);
+  const previewWasLoading = preview.getState().status === "loading";
+  preview.cancel();
   $("runButton").disabled = true;
   progress.begin(`Checking primers on ${runFile.name}…`);
 
@@ -303,6 +352,11 @@ async function runAnalysis(externalSignal, overrideParams) {
       currentRun = null;
       results.render();
       $("outputSection").open = false;
+      if (error?.name !== "AbortError") {
+        preview.suppress();
+      } else if (previewWasLoading) {
+        void preview.reload();
+      }
       renderActiveView();
       progress.reset(currentFile ? "Ready" : "Drag and drop files");
       if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");
@@ -353,6 +407,20 @@ const exampleControl = createExampleSelector({
 });
 $("exampleControl").append(exampleControl);
 
+function onPrimerEdit() {
+  if (currentRun || !currentFile) return;
+  const key = `${$("fwdPrimer").value.trim()}|${$("revPrimer").value.trim()}`;
+  const wasSuppressed = Boolean(preview.getState().suppressed);
+  if (!wasSuppressed && key === lastPreviewPrimers) return;
+  lastPreviewPrimers = key;
+  preview.updateExtraCards(buildPrimerExtraCards(), { unsuppress: true });
+}
+
+$("fwdPrimer").addEventListener("input", onPrimerEdit);
+$("fwdPrimer").addEventListener("change", onPrimerEdit);
+$("revPrimer").addEventListener("input", onPrimerEdit);
+$("revPrimer").addEventListener("change", onPrimerEdit);
+
 $("runButton").addEventListener("click", () => {
   void runAnalysis().catch(() => {});
 });
@@ -367,7 +435,6 @@ registerAppAutomation({
     check: async ({ inputs, parameters, signal }) => {
       const files = inputs.dataset ?? [];
       if (!files.length) throw new Error("Missing template sequence input");
-      setFile(files[0]);
       const params = normalizeParams(parameters);
       $("fwdPrimer").value = params.forwardPrimer;
       $("revPrimer").value = params.reversePrimer;
@@ -375,12 +442,14 @@ registerAppAutomation({
       $("mgMm").value = String(params.mgMm);
       $("dntpMm").value = String(params.dntpMm);
       $("maxMismatch").value = String(params.maxMismatches);
+      setFile(files[0]);
       return runAnalysis(signal, params);
     },
   },
 });
 
 window.addEventListener("pagehide", () => {
+  preview.cancel();
   exampleControl.destroy();
   runner.supersedeActive();
   stopThemeWatch();

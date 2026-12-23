@@ -22,6 +22,8 @@ export const EXAMPLE_SETTINGS = Object.freeze({
   refine3d: { options: { sym: 'D2' } },
 });
 
+export const EXAMPLE_FETCH_COMMAND = 'neurodesk-compute fetch-example relion-tutorial';
+
 /** The tutorial's movie names from its SHA256SUMS (`{ path: sha256 }`). */
 export function exampleMovies(checksums) {
   const movies = Object.keys(checksums)
@@ -29,4 +31,30 @@ export function exampleMovies(checksums) {
     .map(path => path.slice('Movies/'.length));
   if (!movies.length || !checksums['Movies/gain.mrc']) throw new Error('SHA256SUMS does not list the tutorial movies and gain reference');
   return movies.sort();
+}
+
+/**
+ * Structured offline summary of the RELION tutorial manifest (`SHA256SUMS`) and
+ * pre-filled pipeline settings, shown in the viewer when no compute server is connected.
+ */
+export function tutorialPreviewData(checksums) {
+  const movies = exampleMovies(checksums);
+  const gain = { path: 'Movies/gain.mrc', sha256: checksums['Movies/gain.mrc'] };
+  const steps = [
+    { step: 'Import movies', settings: `${EXAMPLE_SETTINGS.import.options.angpix} Å/px · ${EXAMPLE_SETTINGS.import.options.kV} kV · Cs ${EXAMPLE_SETTINGS.import.options.Cs} mm` },
+    { step: 'Motion correction', settings: `gain.mrc · ${EXAMPLE_SETTINGS.motioncorr.options.dosePerFrame} e⁻/Å²/frame · ${EXAMPLE_SETTINGS.motioncorr.options.patchX}×${EXAMPLE_SETTINGS.motioncorr.options.patchY} patches` },
+    { step: 'Particle picking', settings: `LoG ${EXAMPLE_SETTINGS.autopick.options.logDiamMin}–${EXAMPLE_SETTINGS.autopick.options.logDiamMax} Å` },
+    { step: 'Particle extraction', settings: `${EXAMPLE_SETTINGS.extract.options.extractSize} px box, rescaled to ${EXAMPLE_SETTINGS.extract.options.rescale} px` },
+    { step: '2D classification', settings: `${EXAMPLE_SETTINGS.class2d.options.nrClasses} classes` },
+    { step: 'Initial model', settings: `Symmetry ${EXAMPLE_SETTINGS.initialmodel.options.sym}` },
+    { step: '3D refinement', settings: `Symmetry ${EXAMPLE_SETTINGS.refine3d.options.sym}` },
+  ];
+  return {
+    lead: `RELION tutorial (EMPIAR-10204 · β-galactosidase) · ${movies.length} movies + gain reference listed (manifest checksums verified)`,
+    movies: movies.map(name => ({ name, path: `Movies/${name}`, sha256: checksums[`Movies/${name}`] })),
+    gain,
+    fileCount: movies.length + 1,
+    command: EXAMPLE_FETCH_COMMAND,
+    steps,
+  };
 }
