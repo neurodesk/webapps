@@ -2675,3 +2675,109 @@ test('adding a second stain layer keeps the first layer streaming on zoom, and i
   await page.locator('#stainLayers button', { hasText: 'multi-store-a' }).first().click();
   await expect(page.getByLabel('OME-Zarr store URL 1')).toHaveValue('http://localhost:4173/multi-store-a/');
 });
+
+test('delayed OME-Zarr metadata does not overwrite a newer EM volume, and failed example rollback restores the EM volume', async ({ page }) => {
+  let releaseDelayedMetadata = null;
+  let delayedMetadataRequested = false;
+  let delayedZarrChunkRequests = 0;
+
+  await page.context().route('**/delayed-zarr/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/.zgroup')) {
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ zarr_format: 2 }) });
+    }
+    if (path.endsWith('/.zattrs') && !path.endsWith('/0/.zattrs')) {
+      delayedMetadataRequested = true;
+      await new Promise((resolve) => {
+        releaseDelayedMetadata = resolve;
+      });
+      try {
+        return await route.fulfill({
+          contentType: 'application/json',
+          body: JSON.stringify({
+            multiscales: [{
+              version: '0.4',
+              axes: ['z', 'y', 'x'].map((name) => ({ name, type: 'space', unit: 'millimeter' })),
+              datasets: [{ path: '0', coordinateTransformations: [{ type: 'scale', scale: [1, 1, 1] }] }],
+            }],
+          }),
+        });
+      } catch {
+        // Expected when the browser aborts the superseded metadata request.
+        return;
+      }
+    }
+    if (path.endsWith('/0/.zarray')) {
+      try {
+        return await route.fulfill({
+          contentType: 'application/json',
+          body: JSON.stringify({
+            zarr_format: 2, shape: [8, 8, 8], chunks: [8, 8, 8],
+            dtype: '|u1', compressor: null, fill_value: 0, order: 'C', filters: null,
+          }),
+        });
+      } catch {
+        return;
+      }
+    }
+    if (path.endsWith('/.zattrs')) {
+      try {
+        return await route.fulfill({ contentType: 'application/json', body: '{}' });
+      } catch {
+        return;
+      }
+    }
+    if (/\/0\/\d+\.\d+\.\d+$/.test(path)) {
+      delayedZarrChunkRequests += 1;
+      try {
+        return await route.fulfill({ contentType: 'application/octet-stream', body: Buffer.alloc(8 ** 3, 210) });
+      } catch {
+        return;
+      }
+    }
+    try {
+      return await route.fulfill({ status: 404, body: 'not found' });
+    } catch {
+      return;
+    }
+  });
+  await page.context().route('**/examples/zarro/nextbrain-he-roi-02mm/**', (route) =>
+    route.fulfill({ status: 404, body: 'Not Found' }),
+  );
+
+  // 1. Start loading a slow custom OME-Zarr whose .zattrs request hangs.
+  await page.goto('/?source=custom&layout=30');
+  await page.getByLabel('OME-Zarr store URL 1').fill('http://localhost:4173/delayed-zarr/');
+  await page.getByRole('button', { name: 'Load volume' }).click();
+  await expect.poll(() => delayedMetadataRequested, { timeout: 15_000 }).toBe(true);
+
+  // 2. Replace the scene with a local EM volume while the OME-Zarr metadata is still pending.
+  await page.locator('#localImageFiles').setInputFiles({
+    name: 'latest.mrc',
+    mimeType: 'application/octet-stream',
+    buffer: buildTinyMrcBuffer(16, 16, 16),
+  });
+  await expect(page.locator('#status')).toContainText(/EM volume loaded · latest\.mrc · 16 × 16 × 16/, { timeout: 30_000 });
+  await expect(page.locator('#renderMode option[value="cinematic-faster"]')).toBeEnabled();
+  await expect(page.locator('#emptyState')).toBeHidden();
+
+  // 3. Release the delayed Zarr metadata response and verify it does NOT overwrite latest.mrc.
+  releaseDelayedMetadata?.();
+  await page.waitForTimeout(400);
+  await expect(page.locator('#status')).toContainText(/EM volume loaded · latest\.mrc · 16 × 16 × 16/);
+  await expect(page.locator('#renderMode option[value="cinematic-faster"]')).toBeEnabled();
+  await expect(page.locator('#emptyState')).toBeHidden();
+  expect(delayedZarrChunkRequests).toBe(0);
+
+  // 4. Trigger a failing example switch while the stale Zarr descriptor still sits in #stainLayers;
+  // rollback must restore latest.mrc instead of the unloaded stain descriptor or an empty viewer.
+  await page.locator('[data-neurodesk-example]').selectOption('nextbrain-he-roi-02mm');
+  await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'error', { timeout: 30_000 });
+  await expect(page.locator('#emptyState')).toBeHidden();
+  await expect(page.locator('#source')).toHaveValue('files');
+  await expect(page.locator('#renderMode option[value="cinematic-faster"]')).toBeEnabled();
+  await expect.poll(async () => {
+    const text = await page.locator('#technicalLogOutput').textContent();
+    return (text?.match(/EM volume loaded · latest\.mrc · 16 × 16 × 16/g) ?? []).length;
+  }).toBeGreaterThanOrEqual(2);
+});

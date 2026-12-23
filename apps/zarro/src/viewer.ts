@@ -702,6 +702,7 @@ let activeStainLayerId: string | null = null
 let committedNextbrainSubject: string | null = null
 let sceneEpoch = 0
 let sceneAbortController = new AbortController()
+let nonStainLoadController: AbortController | null = null
 type NonStainSceneSnapshot =
   | { kind: 'em'; input: string | File | File[]; label: string }
   | { kind: 'slide'; input: string | File[]; label: string }
@@ -2253,6 +2254,7 @@ async function selectStainLayer(id: string, reload: boolean): Promise<void> {
   }
   await applyCurrentStainLayerVisibility()
   if (!reload || !nv) return
+  abortPendingNonStainLoad('Stain layer selection superseded non-stain load')
   await loadSelectedStainLayerRuntime(id)
 }
 
@@ -4867,11 +4869,12 @@ function syncExternalSlideSelector(
   els.externalSlideControl.hidden = candidates.length <= 1
 }
 
-async function openExternalSlideSource(
+async function performOpenExternalSlideSource(
   input: string | File[],
   label: string,
   signal?: AbortSignal,
 ): Promise<void> {
+  if (signal?.aborted) return
   if (!externalSlideController) {
     externalSlideController = createExternalSlideController(
       els.externalSlideCanvas,
@@ -4883,6 +4886,7 @@ async function openExternalSlideSource(
   }
   status(`Opening ${label}…`, { progress: null })
   await disposeChunkedVolume()
+  if (signal?.aborted) return
   activeSource = null
   activeEmVolumeName = null
   activeEmVolumeSource = null
@@ -4921,7 +4925,36 @@ async function openExternalSlideSource(
   }
 }
 
-async function openEmVolumeFromSource(
+async function openExternalSlideSource(
+  input: string | File[],
+  label: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  abortPendingNonStainLoad('New external slide superseded previous non-stain load')
+  const dispatchEpoch = sceneEpoch
+  const dispatchSceneSignal = sceneAbortController.signal
+  const loadController = new AbortController()
+  nonStainLoadController = loadController
+  const signals: AbortSignal[] = [dispatchSceneSignal, loadController.signal]
+  if (signal) signals.push(signal)
+  const outerSignal = AbortSignal.any(signals)
+  await reloadQueue.run(async (queueSignal) => {
+    const taskSignal = AbortSignal.any([queueSignal, outerSignal])
+    if (dispatchEpoch !== sceneEpoch || taskSignal.aborted) return
+    try {
+      await performOpenExternalSlideSource(input, label, taskSignal)
+    } catch (error) {
+      if (dispatchEpoch !== sceneEpoch || taskSignal.aborted) return
+      throw error
+    } finally {
+      if (nonStainLoadController === loadController) {
+        nonStainLoadController = null
+      }
+    }
+  })
+}
+
+async function performOpenEmVolumeFromSource(
   input: string | File | File[],
   label: string,
   options: { preserveAnnotations?: boolean; signal?: AbortSignal } = {},
@@ -4987,6 +5020,38 @@ async function openEmVolumeFromSource(
   const dims = loaded.hdr?.dims
   const dimsText = dims ? `${dims[1]} × ${dims[2]} × ${dims[3]}` : ''
   status(`EM volume loaded · ${label}${dimsText ? ` · ${dimsText}` : ''}`)
+}
+
+async function openEmVolumeFromSource(
+  input: string | File | File[],
+  label: string,
+  options: { preserveAnnotations?: boolean; signal?: AbortSignal } = {},
+): Promise<void> {
+  abortPendingNonStainLoad('New EM volume superseded previous non-stain load')
+  const dispatchEpoch = sceneEpoch
+  const dispatchSceneSignal = sceneAbortController.signal
+  const loadController = new AbortController()
+  nonStainLoadController = loadController
+  const signals: AbortSignal[] = [dispatchSceneSignal, loadController.signal]
+  if (options.signal) signals.push(options.signal)
+  const outerSignal = AbortSignal.any(signals)
+  await reloadQueue.run(async (queueSignal) => {
+    const taskSignal = AbortSignal.any([queueSignal, outerSignal])
+    if (dispatchEpoch !== sceneEpoch || taskSignal.aborted) return
+    try {
+      await performOpenEmVolumeFromSource(input, label, {
+        ...options,
+        signal: taskSignal,
+      })
+    } catch (error) {
+      if (dispatchEpoch !== sceneEpoch || taskSignal.aborted) return
+      throw error
+    } finally {
+      if (nonStainLoadController === loadController) {
+        nonStainLoadController = null
+      }
+    }
+  })
 }
 
 function syncCrosshairVisibility(): void {
@@ -5228,16 +5293,33 @@ function cancelExampleForControlEdit(): void {
   cancelActiveExample?.()
 }
 
-function cancelExampleForSceneLoad(): void {
+function abortPendingNonStainLoad(reason = 'Scene load superseded'): void {
+  if (!nonStainLoadController) return
+  nonStainLoadController.abort(reason)
+  nonStainLoadController = null
+}
+
+function cancelExampleForSceneLoad(
+  options: { replaceScene?: boolean } = {},
+): void {
   const interruptingExample =
     activeExampleSwitches > 0 || activeExampleRollback !== null
   cancelActiveExample?.()
-  if (!interruptingExample) return
-  exampleSceneTakeoverRevision += 1
+  abortPendingNonStainLoad(
+    options.replaceScene
+      ? 'Scene replacement superseded non-stain load'
+      : 'Stain layer load superseded non-stain load',
+  )
+  if (!interruptingExample && !options.replaceScene) return
+  if (interruptingExample) exampleSceneTakeoverRevision += 1
   sceneEpoch += 1
-  sceneAbortController.abort('Scene load superseded example')
+  sceneAbortController.abort(
+    interruptingExample
+      ? 'Scene load superseded example'
+      : 'Scene replaced by new source',
+  )
   sceneAbortController = new AbortController()
-  discardUncommittedExampleLayers()
+  if (interruptingExample) discardUncommittedExampleLayers()
 }
 
 function loadCustomSourceFromInput(): void {
@@ -5247,24 +5329,25 @@ function loadCustomSourceFromInput(): void {
     status('Add at least one OME-Zarr store URL before loading', { error: true })
     return
   }
-  cancelExampleForSceneLoad()
+  const singleUrlKind =
+    rawUrls.length === 1 ? classifyRemoteUrl(rawUrls[0]!) : null
+  const isFullSceneReplacement =
+    singleUrlKind === 'em-file' || singleUrlKind === 'slide'
+  cancelExampleForSceneLoad({ replaceScene: isFullSceneReplacement })
   resetRenderCropForSourceChange()
   shouldInitializeCustomSource = true
   els.source.value = 'custom'
-  if (rawUrls.length === 1) {
-    const kind = classifyRemoteUrl(rawUrls[0]!)
-    if (kind === 'em-file') {
-      openEmVolumeFromSource(rawUrls[0]!, customStoreName(rawUrls[0]!)).catch(
-        reportViewerActionError,
-      )
-      return
-    }
-    if (kind === 'slide') {
-      openExternalSlideSource(rawUrls[0]!, customStoreName(rawUrls[0]!)).catch(
-        reportViewerActionError,
-      )
-      return
-    }
+  if (singleUrlKind === 'em-file') {
+    openEmVolumeFromSource(rawUrls[0]!, customStoreName(rawUrls[0]!)).catch(
+      reportViewerActionError,
+    )
+    return
+  }
+  if (singleUrlKind === 'slide') {
+    openExternalSlideSource(rawUrls[0]!, customStoreName(rawUrls[0]!)).catch(
+      reportViewerActionError,
+    )
+    return
   }
   clearExternalSlide()
   activeEmVolumeName = null
@@ -7473,12 +7556,12 @@ async function main(): Promise<void> {
                 hadPriorLoadedScene
               ) {
                 if (nonStain.kind === 'em') {
-                  await openEmVolumeFromSource(nonStain.input, nonStain.label, {
+                  await performOpenEmVolumeFromSource(nonStain.input, nonStain.label, {
                     preserveAnnotations: true,
                     signal: restoreSignal,
                   })
                 } else {
-                  await openExternalSlideSource(
+                  await performOpenExternalSlideSource(
                     nonStain.input,
                     nonStain.label,
                     restoreSignal,
@@ -7701,7 +7784,7 @@ async function main(): Promise<void> {
     }
     const willLoadNewScene = currentStoreUrls().length > 0
     if (willLoadNewScene) {
-      cancelExampleForSceneLoad()
+      cancelExampleForSceneLoad({ replaceScene: true })
       activeStainLayerId = null
       resetRenderCropForSourceChange()
     } else {
@@ -7970,7 +8053,7 @@ async function main(): Promise<void> {
       cancelExampleForControlEdit()
       return
     }
-    cancelExampleForSceneLoad()
+    cancelExampleForSceneLoad({ replaceScene: true })
     if (els.source.value !== 'files') {
       els.source.value = 'files'
       syncSourceControls()
@@ -8118,13 +8201,16 @@ async function main(): Promise<void> {
 
   els.reload.addEventListener('click', () => {
     if (els.source.value === 'files') {
-      if (pendingLocalFiles.length > 0) cancelExampleForSceneLoad()
-      else cancelExampleForControlEdit()
+      if (pendingLocalFiles.length > 0) {
+        cancelExampleForSceneLoad({ replaceScene: true })
+      } else {
+        cancelExampleForControlEdit()
+      }
       loadPendingLocalFiles(pendingLocalFiles).catch(reportViewerActionError)
       return
     }
     if (els.source.value === 'nextbrain') {
-      cancelExampleForSceneLoad()
+      cancelExampleForSceneLoad({ replaceScene: true })
       loadNextbrainSubject(els.nextbrainSubject.value).catch(
         reportViewerActionError,
       )
@@ -8135,14 +8221,14 @@ async function main(): Promise<void> {
       if (rawUrls.length === 1) {
         const kind = classifyRemoteUrl(rawUrls[0]!)
         if (kind === 'em-file') {
-          cancelExampleForSceneLoad()
+          cancelExampleForSceneLoad({ replaceScene: true })
           openEmVolumeFromSource(rawUrls[0]!, customStoreName(rawUrls[0]!)).catch(
             reportViewerActionError,
           )
           return
         }
         if (kind === 'slide') {
-          cancelExampleForSceneLoad()
+          cancelExampleForSceneLoad({ replaceScene: true })
           openExternalSlideSource(rawUrls[0]!, customStoreName(rawUrls[0]!)).catch(
             reportViewerActionError,
           )
@@ -8157,7 +8243,7 @@ async function main(): Promise<void> {
         status('Add at least one OME-Zarr store URL before loading', { error: true })
         return
       }
-      cancelExampleForSceneLoad()
+      cancelExampleForSceneLoad({ replaceScene: false })
       try {
         customLayer = commitCustomLayer()
       } catch (error) {
@@ -8165,7 +8251,7 @@ async function main(): Promise<void> {
         return
       }
     } else {
-      cancelExampleForSceneLoad()
+      cancelExampleForSceneLoad({ replaceScene: activeStainLayerId === null })
     }
     const loading = customLayer && !stainLayerRuntimes.has(customLayer.id)
       ? loadSelectedStainLayerRuntime(customLayer.id)
@@ -8262,7 +8348,7 @@ async function openAutomationStore({ inputs, signal, progress }: OperationContex
   signal.throwIfAborted()
   const store = inputs.store
   if (Array.isArray(store)) throw new Error('An OME-Zarr store URL is required')
-  cancelExampleForSceneLoad()
+  cancelExampleForSceneLoad({ replaceScene: false })
   resetRenderCropForSourceChange()
   activeStainLayerId = null
   fixedZarrLevel = null
