@@ -1,5 +1,11 @@
 # openads
 
+## 0.2.20261223
+
+### Minor Changes
+
+- Avoid double-gzipping native-space stroke and brain mask NIfTI outputs already returned as `.nii.gz` by `ants.applyTransforms`.
+
 ## 0.1.20261223
 
 ### Patch Changes
