@@ -189,6 +189,7 @@ import {
 } from './share_state'
 import {
   addStainLayer,
+  replaceStainLayers,
   serializeStainLayers,
   updateStainLayer,
   type StainLayer,
@@ -2128,6 +2129,7 @@ function renderStainLayers(): void {
 async function loadSelectedStainLayerRuntime(
   id: string,
   signal?: AbortSignal,
+  options: { preserveView?: boolean } = {},
 ): Promise<StainLayerRuntime | null> {
   const existing = stainLayerRuntimes.get(id)
   if (existing || !nv) return existing ?? null
@@ -2150,7 +2152,7 @@ async function loadSelectedStainLayerRuntime(
       await applyCurrentStainLayerVisibility(id)
       await reloadVolume({
         reloadSource: true,
-        preserveView: true,
+        preserveView: options.preserveView ?? true,
         signal,
         dispatchEpoch,
         targetLayerId: id,
@@ -3001,8 +3003,12 @@ function createTrackedZarrFetch(
   fetchChunk?: typeof fetch,
 ): (request: Request) => Promise<Response> {
   const exampleAssets = examples.flatMap((example) => example.files)
+  const exampleRoots = examples
+    .filter((example) => example.sourceUrl && example.files.some((file) => file.role === 'zarr'))
+    .map((example) => example.sourceUrl)
   return async (request: Request): Promise<Response> => {
     const fetchAsset = createExampleAssetFetch(exampleAssets, {
+      exampleRoots,
       fetch: confineTo === undefined && request.url.endsWith('/.zmetadata')
         ? startupMetadata.fetch
         : fetchChunk,
@@ -7175,18 +7181,54 @@ async function main(): Promise<void> {
     examples,
     async onLoad(example, { signal, assertCurrent }) {
       assertCurrent()
-      resetRenderCropForSourceChange()
-      activeStainLayerId = null
-      fixedZarrLevel = null
-      requestedBaseLevel = null
-      shouldInitializeCustomSource = true
-      els.source.value = 'custom'
-      els.customStainName.value = example.label
-      setCustomStoreUrls([example.sourceUrl])
-      syncSourceControls()
-      const layer = commitCustomLayer()
+      sceneEpoch += 1
+      sceneAbortController.abort('Example switched')
+      sceneAbortController = new AbortController()
+
+      let layer: StainLayer
+      stainLayerSceneMutationDepth++
       try {
-        const runtime = await loadSelectedStainLayerRuntime(layer.id, signal)
+        await waitForAdaptiveLodIdle()
+        assertCurrent()
+        resetRenderCropForSourceChange()
+        fixedZarrLevel = null
+        requestedBaseLevel = null
+        shouldInitializeCustomSource = true
+        if (stainLayers.length > 0 || stainLayerRuntimes.size > 0) {
+          await disposeChunkedVolume()
+          assertCurrent()
+          stainLayerRuntimeLoads.clear()
+          for (const existing of stainLayers) agentLayerRoots.delete(existing.id)
+          stainLayers = []
+          activeStainLayerId = null
+          nv?.clearAnnotations()
+          els.measurementStatus.value = ''
+          els.clearMeasurements.disabled = true
+        } else {
+          activeStainLayerId = null
+        }
+        els.source.value = 'custom'
+        els.customStainName.value = example.label
+        setCustomStoreUrls([example.sourceUrl])
+        const replaced = replaceStainLayers({
+          name: example.label,
+          source: 'custom',
+          storeUrls: [example.sourceUrl],
+        })
+        stainLayers = replaced.layers
+        activeStainLayerId = replaced.layer.id
+        layer = replaced.layer
+        syncControlsToActiveLayer()
+        renderStainLayers()
+        syncDandiGroupActions()
+        updateUrlFromControls()
+      } finally {
+        stainLayerSceneMutationDepth--
+        flushDeferredAdaptiveLod()
+      }
+
+      try {
+        const runtime = await loadSelectedStainLayerRuntime(layer.id, signal, { preserveView: false })
         assertCurrent()
         if (!runtime) throw new Error('The example volume did not load. Please retry.')
         await waitForStainLayerUploads(signal)

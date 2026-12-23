@@ -22,6 +22,15 @@ export function resultRows(result) {
   };
 }
 
+export function metricsCellValues(vessel, digits) {
+  return [
+    vessel.areaMm2.toFixed(1),
+    vessel.mean.toFixed(digits),
+    `${vessel.peak.toFixed(digits)} @ ${vessel.peakFrame + 1}`,
+    vessel.pulsatility.toFixed(2),
+  ];
+}
+
 /** The result with its label map replaced by an edit. Curves and metrics keep the detection's
  *  pixels; `originalMask` keeps the detected labels across repeated edits. */
 export function withEditedLabels(result, file, labels, original) {

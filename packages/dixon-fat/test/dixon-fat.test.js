@@ -6,6 +6,7 @@ import {
   checkGridAlignment,
   computeFatDephasing,
   parseEchoTimesMs,
+  resolveOffResonanceBound,
   resolvePhaseScaling,
   validateImagingFrequencyMHz,
 } from '../src/index.js';
@@ -758,4 +759,54 @@ test('Regression: 10% FF auto phase sign, Float32 overflow rejection, bound R2* 
     if (steepRes.maps.validMask[i] && Math.abs(steepRes.maps.fatFractionMap[i] - trueFf[i]) > 35) steepSwaps++;
   }
   assert.ok(steepSwaps / steepRes.diagnostics.validVoxels < 0.01, `steep-gradient swaps too high: ${steepSwaps}`);
+});
+
+test('Uniform-TE Nyquist bound clamps oversized maxOffResonanceHz cleanly with informational note and no wrap warning', () => {
+  const teStr = '1.34, 3.32, 5.30, 7.28, 9.26, 11.24'; // uniform ΔTE = 1.98 ms -> Nyquist = 252.525 Hz
+  const uniformTiming = parseEchoTimesMs(teStr);
+  const clamped = resolveOffResonanceBound(300, uniformTiming);
+  assert.equal(clamped.clamped, true);
+  assert.equal(clamped.requestedHz, 300);
+  assert.ok(Math.abs(clamped.effectiveHz - 500 / 1.98) < 1e-6);
+  assert.ok(Math.abs(clamped.aliasPeriodHz - 1000 / 1.98) < 1e-6);
+
+  const within = resolveOffResonanceBound(200, uniformTiming);
+  assert.equal(within.clamped, false);
+  assert.equal(within.effectiveHz, 200);
+
+  const irregularTiming = parseEchoTimesMs('1.25, 2.95, 4.80, 6.75, 9.10, 11.65');
+  const nonUniform = resolveOffResonanceBound(300, irregularTiming);
+  assert.equal(nonUniform.clamped, false);
+  assert.equal(nonUniform.nyquistHz, null);
+
+  // Full complex solve with default 300 Hz on uniform ΔTE = 1.98 ms clamps to ±252.5 Hz without emitting a wrap warning
+  const f0 = 123.251;
+  const voxels = [
+    { w: 850, f: 150, r2: 45, psi: 18, phi0: 0.4 },
+    { w: 120, f: 880, r2: 60, psi: -35, phi0: -0.9 },
+  ];
+  const { mag, phase } = synthComplexGrid(voxels, uniformTiming.teSec, f0, 'ismrm-6peak', 1);
+  const res = analyzeDixonFat({
+    mode: 'multi-echo-complex',
+    primaryData: mag,
+    secondaryData: phase,
+    dims: [2, 1, 1],
+    expectedFrames: 6,
+    echoTimesMs: teStr,
+    imagingFrequencyMHz: f0,
+    phaseSign: 'auto',
+    phaseUnits: 'radians',
+    maxOffResonanceHz: 300,
+    spatialSmoothness: 0.005,
+    maskThresholdPct: 1,
+  });
+  assert.equal(res.phaseSign.detectedSign, 1);
+  assert.equal(res.diagnostics.offResonanceClamped, true);
+  assert.ok(Math.abs(res.diagnostics.effectiveMaxOffResonanceHz - 500 / 1.98) < 1e-6);
+  assert.deepEqual(res.diagnostics.warnings, []);
+  assert.ok(res.diagnostics.notes.some((msg) => /Nyquist/i.test(msg) && /252\.5 Hz/.test(msg)));
+  assert.ok(Math.abs(res.maps.fatFractionMap[0] - 15) < 0.05);
+  assert.ok(Math.abs(res.maps.fatFractionMap[1] - 88) < 0.05);
+  assert.ok(Math.abs(res.maps.offResonanceMap[0] - 18) < 0.15);
+  assert.ok(Math.abs(res.maps.offResonanceMap[1] - (-35)) < 0.15);
 });

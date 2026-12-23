@@ -65,6 +65,16 @@ export function addStainLayer(
   return { layers: [...layers, layer], layer, added: true }
 }
 
+/** Replaces all stain layers with a single standalone layer (e.g. when switching examples). */
+export function replaceStainLayers(input: {
+  name: string
+  source: StainLayerSource
+  storeUrls: readonly string[]
+}): { layers: StainLayer[]; layer: StainLayer } {
+  const { layers, layer } = addStainLayer([], input)
+  return { layers, layer }
+}
+
 export function updateStainLayer(
   layers: readonly StainLayer[],
   id: string,

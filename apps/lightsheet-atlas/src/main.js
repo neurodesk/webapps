@@ -20,6 +20,8 @@ import { openMicroscopyStack } from "@neurodesk/webapp-components/file-io/micros
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import WorkerUrl from "./worker.js?worker&url";
 import { APP, DETECTION_FIELDS, EXAMPLE_SETTINGS, outputNames, runSettings } from "./config.js";
+import { parseOrientation } from "@neurodesk/lightsheet-atlas/space";
+import { buildPreviewNifti, readPreviewVolume } from "./preview.js";
 import examples from "../examples.json";
 
 const $ = (id) => document.getElementById(id);
@@ -87,13 +89,19 @@ function status(message, error = false, channel = "analysis") {
 
 async function show(sample, overlay) {
   await viewerReady();
-  $("emptyState").hidden = true;
   const layers = [{ url: sample.file, name: sample.file.name }];
   if (overlay?.kind === "labels") layers.push({ url: overlay.file, name: overlay.file.name, opacity: 0.35 });
   if (overlay?.kind === "candidates") layers.push({ url: overlay.file, name: overlay.file.name, colormap: "red", calMin: 0.5, calMax: 1, isTransparentBelowCalMin: true, opacity: 1 });
   await viewer.loadVolumes(layers);
   if (overlay?.kind === "labels") await applyLabelColormap(viewer, 1, overlay.colormap);
+  $("emptyState").hidden = true;
   shown = overlay?.stage ?? "sample";
+}
+
+function previewFileFor(preview, inputName, orientation) {
+  const stem = String(inputName || "sample").replace(/\.ome\.(tiff?|zarr)$/i, "").replace(/\.(tiff?|zarr)$/i, "").replace(/[^A-Za-z0-9._-]+/g, "_");
+  const { bytes } = buildPreviewNifti(preview, { orientation });
+  return new File([bytes], `${stem}_preview.nii`, { type: "application/octet-stream" });
 }
 
 // The overlay a result row shows over the sample: atlas labels or candidate marks.
@@ -148,29 +156,60 @@ function finish(operation) {
 
 const formatUm = (value) => (value === null || value === undefined ? "" : String(Number(value.toPrecision(6))));
 
-async function loadFiles(filesPromise, signal) {
+async function loadFiles(filesPromise, signal, { exampleSettings } = {}) {
   const operation = begin("Reading the stack…", signal);
   loading = operation.controller;
   const current = operation.controller.signal;
+  const prevInput = input;
+  const prevOutputs = outputs;
+  const prevShown = shown;
+  let viewerTouched = false;
   try {
     const files = await filesPromise;
     const stack = await openMicroscopyStack(files);
-    await stack.readPlane(0);
-    current.throwIfAborted();
-    input = { files, name: stack.name, shape: stack.shape, dtype: stack.dtype };
-    clearOutputs();
     const size = stack.voxelSizeUm;
+    const preview = await readPreviewVolume(stack, {
+      voxelSizeUm: [size.z, size.y, size.x],
+      signal: current,
+      onProgress: (fraction) => progress.setProgress(fraction * 0.9, "Reading the stack…"),
+    });
+    current.throwIfAborted();
+    const previewOrientation = exampleSettings?.orientation ?? $("orientation").value;
+    const previewFile = previewFileFor(preview, stack.name, previewOrientation);
+    viewerTouched = true;
+    await show({ file: previewFile });
+    current.throwIfAborted();
+    input = { files, name: stack.name, shape: stack.shape, dtype: stack.dtype, preview };
+    clearOutputs();
+    shown = "preview";
     $("voxelZ").value = formatUm(size.z);
     $("voxelY").value = formatUm(size.y);
     $("voxelX").value = formatUm(size.x);
+    if (exampleSettings) {
+      $("orientation").value = exampleSettings.orientation;
+      $("register").checked = exampleSettings.register;
+      $("detect").checked = exampleSettings.detect;
+    }
     $("imageInput").dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files } }));
     $("fileInfo").hidden = false;
     $("fileInfo").textContent = `${stack.name} · ${stack.shape.join(" × ")} (z × y × x) · ${stack.dtype}`;
     $("dropZone").classList.add("has-files");
-    if (!shown) $("emptyState").textContent = "Run the analysis to show the stack here.";
     progress.setProgress(0);
     const missing = [size.z, size.y, size.x].some((v) => v === null);
     status(missing ? `${stack.name} loaded · enter the voxel size` : `${stack.name} loaded`);
+  } catch (error) {
+    if (viewerTouched) {
+      if (prevOutputs.sample && prevShown) {
+        await show(prevOutputs.sample, overlayOf(prevShown)).catch(() => {});
+      } else if (prevInput?.preview) {
+        await show({ file: previewFileFor(prevInput.preview, prevInput.name, $("orientation").value) }).catch(() => {});
+      } else if (attached) {
+        await viewer.loadVolumes([]).catch(() => {});
+        $("emptyState").hidden = false;
+        shown = null;
+      }
+    }
+    throw error;
   } finally {
     loading = null;
     finish(operation);
@@ -239,7 +278,7 @@ async function analyse(signal, settings = formSettings()) {
     const started = performance.now();
     const result = await runWorker({ files: input.files, voxelSizeUm: settings.voxelSizeUm, orientation: settings.orientation, register: settings.register, detect: settings.detect, detectOptions: settings.detection }, current);
     current.throwIfAborted();
-    const names = outputNames(input.name);
+    const names = outputNames(input.name, { register: settings.register });
     const nifti = (bytes, name) => gzipFile(bytes, name, current);
     const csv = (bytes, name) => new File([bytes], name, { type: "text/csv" });
     const next = {};
@@ -296,19 +335,23 @@ for (const id of ["imageInput", "folderInput"]) $(id).addEventListener("change",
 });
 bindFileDrop($("dropZone"), importFiles);
 for (const id of FORM_IDS.slice(2)) $(id).addEventListener("change", () => {
-  if (Object.keys(outputs).length) {
+  const hadOutputs = Object.keys(outputs).length > 0;
+  if (hadOutputs) {
     clearOutputs();
     status("Settings changed · run again for new results");
   }
+  if (!input?.preview || loading || running) return;
+  if (id === "orientation") {
+    try {
+      parseOrientation($("orientation").value);
+    } catch {
+      return;
+    }
+    void show({ file: previewFileFor(input.preview, input.name, $("orientation").value) }).catch(() => {});
+  } else if (hadOutputs) {
+    void show({ file: previewFileFor(input.preview, input.name, $("orientation").value) }).catch(() => {});
+  }
 });
-
-function applyExample(id) {
-  const settings = EXAMPLE_SETTINGS[id];
-  if (!settings) return;
-  $("orientation").value = settings.orientation;
-  $("register").checked = settings.register;
-  $("detect").checked = settings.detect;
-}
 
 const exampleControl = createExampleSelector({
   examples,
@@ -316,9 +359,8 @@ const exampleControl = createExampleSelector({
   onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
     const files = await fetchFiles();
     assertCurrent();
-    await loadFiles(Promise.resolve(files), signal);
+    await loadFiles(Promise.resolve(files), signal, { exampleSettings: EXAMPLE_SETTINGS[example.id] });
     assertCurrent();
-    applyExample(example.id);
   },
 });
 $("exampleControl").append(exampleControl);

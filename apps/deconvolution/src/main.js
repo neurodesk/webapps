@@ -51,13 +51,47 @@ function viewerReady() {
   attached ??= viewer.attachTo("gl1").then(() => {
     viewer.sliceType = layout;
     viewer.isLegendVisible = false;
+    // Microscopy stacks have no radiological patient axes.
+    viewer.isOrientationTextVisible = false;
+    viewer.isOrientCubeVisible = false;
     viewer.createExtensionContext().on("locationChange", (event) => {
       $("location").textContent = event.detail.string;
     });
   });
   return attached;
 }
-const toolbar = createViewerToolbar({ contrast: viewer, overlay: false, colormap: false, download: false, screenshot: false });
+const THREE_D_VIEWS = new Set(["multiplanar", "coronal", "sagittal", "render"]);
+const toolbar = createViewerToolbar({
+  views: [
+    { id: "multiplanar", label: "3-Plane", active: true },
+    { id: "axial", label: "XY" },
+    { id: "coronal", label: "XZ" },
+    { id: "sagittal", label: "YZ" },
+    { id: "render", label: "3D" },
+  ],
+  contrast: viewer,
+  overlay: false,
+  colormap: false,
+  download: false,
+  screenshot: false,
+});
+function syncDimensionViews(is3d) {
+  for (const tab of toolbar.viewTabs.querySelectorAll(".nd-view-tab")) {
+    const only3d = THREE_D_VIEWS.has(tab.dataset.view);
+    tab.hidden = only3d && !is3d;
+    tab.disabled = only3d && !is3d;
+  }
+  const viewId = is3d ? "multiplanar" : "axial";
+  layout = SLICE_TYPES[viewId];
+  toolbar.setActive(viewId);
+  if (attached) {
+    void attached.then(() => {
+      viewer.sliceType = layout;
+      viewer.crosshairWidth = is3d ? 1 : 0;
+    });
+  }
+  toolbar.updateContrastLayout?.();
+}
 toolbar.addEventListener("nd-view-change", ({ detail }) => {
   layout = SLICE_TYPES[detail.value] ?? SLICE_TYPE.MULTIPLANAR;
   if (attached) void attached.then(() => { viewer.sliceType = layout; });
@@ -200,6 +234,7 @@ async function loadFiles(filesPromise, signal) {
     const volume = await readVolume(file, { signal: current });
     current.throwIfAborted();
     const [nz, ny, nx] = volume.dims;
+    syncDimensionViews(nz > 1);
     const view = volume.format === "nifti" ? file : niftiFor({ ...volume, spacingUm: { x: volume.spacingUm.x ?? 1, y: volume.spacingUm.y ?? 1, z: volume.spacingUm.z ?? 1 } }, `${outputNames(file.name).previewNifti.replace(/\.gz$/, "")}`);
     await show(view, { signal: current });
     current.throwIfAborted();

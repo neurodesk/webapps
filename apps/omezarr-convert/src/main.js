@@ -54,6 +54,9 @@ function viewerReady() {
   attached ??= viewer.attachTo("gl1").then(() => {
     viewer.sliceType = layout;
     viewer.isLegendVisible = false;
+    // Microscopy images have no radiological patient axes.
+    viewer.isOrientationTextVisible = false;
+    viewer.isOrientCubeVisible = false;
     viewer.createExtensionContext().on("locationChange", ({ detail }) => {
       if (!geometry) return;
       // Without a unit the scale was drawn as millimetres, so undo trueMicrometres' factor of 1000.
@@ -65,7 +68,38 @@ function viewerReady() {
   });
   return attached;
 }
-const toolbar = createViewerToolbar({ contrast: viewer, overlay: false, colormap: false, download: false, screenshot: false });
+const THREE_D_VIEWS = new Set(["multiplanar", "coronal", "sagittal", "render"]);
+const toolbar = createViewerToolbar({
+  views: [
+    { id: "multiplanar", label: "3-Plane", active: true },
+    { id: "axial", label: "XY" },
+    { id: "coronal", label: "XZ" },
+    { id: "sagittal", label: "YZ" },
+    { id: "render", label: "3D" },
+  ],
+  contrast: viewer,
+  overlay: false,
+  colormap: false,
+  download: false,
+  screenshot: false,
+});
+function syncDimensionViews(is3d) {
+  for (const tab of toolbar.viewTabs.querySelectorAll(".nd-view-tab")) {
+    const only3d = THREE_D_VIEWS.has(tab.dataset.view);
+    tab.hidden = only3d && !is3d;
+    tab.disabled = only3d && !is3d;
+  }
+  const viewId = is3d ? "multiplanar" : "axial";
+  layout = SLICE_TYPES[viewId];
+  toolbar.setActive(viewId);
+  if (attached) {
+    void attached.then(() => {
+      viewer.sliceType = layout;
+      viewer.crosshairWidth = is3d ? 1 : 0;
+    });
+  }
+  toolbar.updateContrastLayout?.();
+}
 toolbar.addEventListener("nd-view-change", ({ detail }) => {
   layout = SLICE_TYPES[detail.value] ?? SLICE_TYPE.MULTIPLANAR;
   if (attached) void attached.then(() => { viewer.sliceType = layout; });
@@ -285,10 +319,13 @@ async function showChannels(shape, spacing, channels, units, signal) {
     isColormapInverted: inverted === true,
   }));
   signal?.throwIfAborted();
+  syncDimensionViews(shape[0] > 1);
   await viewerReady();
   geometry = { ...display, units, labels: channels.map(({ label }) => label) };
   $("location").textContent = "";
   await viewer.loadVolumes(volumes);
+  viewer.sliceType = layout;
+  viewer.crosshairWidth = shape[0] > 1 ? 1 : 0;
   $("emptyState").hidden = true;
 }
 

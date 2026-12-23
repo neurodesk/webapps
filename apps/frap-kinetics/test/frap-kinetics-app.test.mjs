@@ -3,6 +3,7 @@ import test from "node:test";
 import { writeTiffStack } from "@neurodesk/webapp-components/file-io/tiff";
 import { soumpasisPhi } from "@neurodesk/frap-kinetics";
 import { analyzeFrapBuffers, inspectFrapInput, parseOmePlaneTimes } from "../src/io.js";
+import { parsePreviewCircleRoi, resolveToolbarViewState } from "../src/view-state.js";
 
 function makeSyntheticOmeTiff({ width = 32, height = 32, frames = 24, pxUm = 0.2, dtSec = 0.5 }) {
   const data = new Uint8Array(frames * width * height);
@@ -75,9 +76,21 @@ test("App I/O layer parses CSV tables, validates ROI mask mismatches, and conver
       return `${t},${(1000 * frac + 20).toFixed(4)},${(1000 + 20).toFixed(4)},20`;
     }),
   ].join("\n");
+  const csvBuffer = new TextEncoder().encode(csv).buffer;
+  const inspectedCsv = await inspectFrapInput({
+    primaryName: "curve.csv",
+    primaryBuffer: csvBuffer,
+  });
+  assert.equal(inspectedCsv.sourceKind, "table");
+  assert.equal(inspectedCsv.rowCount, 30);
+  assert.ok(inspectedCsv.timeSec instanceof Float64Array && inspectedCsv.timeSec.length === 30);
+  assert.ok(inspectedCsv.bleach instanceof Float64Array && inspectedCsv.bleach.length === 30);
+  assert.ok(inspectedCsv.reference instanceof Float64Array && inspectedCsv.reference.length === 30);
+  assert.ok(inspectedCsv.background instanceof Float64Array && inspectedCsv.background.length === 30);
+
   const out = await analyzeFrapBuffers({
     primaryName: "curve.csv",
-    primaryBuffer: new TextEncoder().encode(csv).buffer,
+    primaryBuffer: csvBuffer,
     params: { normalization: "double", model: "auto" },
   });
   assert.equal(out.result.selectedModel, "single_exp");
@@ -162,4 +175,49 @@ test("App I/O rejects ImageJ hyperstacks, suppresses D on anisotropic pixels, an
   // 4. Non-monotonic Plane DeltaT throws explicitly
   const badDeltaXml = `<OME><Image><Pixels><Plane TheZ="0" TheC="0" TheT="0" DeltaT="1.0" DeltaTUnit="s"/><Plane TheZ="0" TheC="0" TheT="1" DeltaT="0.5" DeltaTUnit="s"/></Pixels></Image></OME>`;
   assert.throws(() => parseOmePlaneTimes(badDeltaXml, 2), /not strictly increasing/i);
+});
+
+test("View state auto-switches movies to Movie & ROIs with frame slider and previews CSV tables in Recovery", () => {
+  const moviePreRun = resolveToolbarViewState({
+    activeView: "recovery",
+    hasMovie: true,
+    hasTablePreview: false,
+    hasAnalysis: false,
+  });
+  assert.equal(moviePreRun.activeView, "movie");
+  assert.equal(moviePreRun.showFrameControl, true);
+  assert.equal(moviePreRun.movieDisabled, false);
+  assert.equal(moviePreRun.recoveryDisabled, true);
+  assert.equal(moviePreRun.metricsDisabled, true);
+
+  const csvPreRun = resolveToolbarViewState({
+    activeView: "movie",
+    hasMovie: false,
+    hasTablePreview: true,
+    hasAnalysis: false,
+  });
+  assert.equal(csvPreRun.activeView, "recovery");
+  assert.equal(csvPreRun.showFrameControl, false);
+  assert.equal(csvPreRun.recoveryDisabled, false);
+  assert.equal(csvPreRun.movieDisabled, true);
+  assert.equal(csvPreRun.metricsDisabled, true);
+
+  const moviePostRun = resolveToolbarViewState({
+    activeView: "recovery",
+    hasMovie: true,
+    hasTablePreview: false,
+    hasAnalysis: true,
+  });
+  assert.equal(moviePostRun.activeView, "recovery");
+  assert.equal(moviePostRun.recoveryDisabled, false);
+  assert.equal(moviePostRun.movieDisabled, false);
+  assert.equal(moviePostRun.metricsDisabled, false);
+  assert.equal(moviePostRun.showFrameControl, false);
+
+  assert.deepEqual(
+    parsePreviewCircleRoi({ roiMode: "circle", bleachX: "48.5", bleachY: "32", bleachRadiusPx: "10" }),
+    { x: 48.5, y: 32, radiusPx: 10 },
+  );
+  assert.equal(parsePreviewCircleRoi({ roiMode: "auto", bleachX: "48.5", bleachY: "32", bleachRadiusPx: "10" }), null);
+  assert.equal(parsePreviewCircleRoi({ roiMode: "circle", bleachX: "", bleachY: "32", bleachRadiusPx: "10" }), null);
 });

@@ -663,7 +663,67 @@ test("semi-automatic limb compartment body mask auto-generates from FSE without 
   assert.equal(outEdited.bodyMaskSource, "manual-edited");
   // Inferior slice (k = 0) of FA should be completely zeroed out by editedBodyMask
   const [dnx, dny] = outEdited.tensor.fa.dims;
-  let infFaSum = 0;
-  for (let i = 0; i < dnx * dny; i++) infFaSum += outEdited.tensor.fa.data[i];
+  const infFaSum = outEdited.tensor.fa.data.slice(0, dnx * dny).reduce((s, v) => s + v, 0);
   assert.equal(infFaSum, 0, "manual editedBodyMask must mask out inferior DTI slices");
+});
+
+test("MuscleMap whole-body pelvis/thigh dictionary names ROIs, excludes bones, infers thigh anatomy, and builds full 28-ROI MaskEditor LUT", async () => {
+  const {
+    MUSCLEMAP_THIGH_MUSCLES,
+    buildEditableLabelColormap,
+    buildRoiDisplayColormap,
+    extractMuscleRois,
+    inferAnatomicalRegion,
+  } = await import("../src/muscles.js");
+
+  const aff = new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  // Build a synthetic thigh+pelvis MuscleMap wholebody volume containing 13 thigh pairs (26)
+  // + Gluteus Maximus L/R (6121, 6122 -> 28 muscles) + Femur L/R bones (6171, 6172).
+  const ids = [
+    6121, 6122,
+    ...MUSCLEMAP_THIGH_MUSCLES.flatMap((m) => m.wholebodyValues),
+    6171, 6172,
+  ];
+  const voxelsPerLabel = 30;
+  const data = new Float32Array(ids.length * voxelsPerLabel);
+  ids.forEach((id, idx) => data.fill(id, idx * voxelsPerLabel, (idx + 1) * voxelsPerLabel));
+  const vol = { dims: [voxelsPerLabel, ids.length, 1], affine: aff, data };
+
+  // 1. Auto-detects wholebody v1.4 even when max label is 7222 (< 8000), names real muscles, excludes femur bones
+  const rois = extractMuscleRois({ labelMapVolume: vol, minVoxels: 20 });
+  assert.equal(rois.length, 28);
+  assert.ok(rois.every((r) => r.source === "musclemap-wholebody-v1.4"));
+  assert.ok(rois.some((r) => r.code === "GMAX_L" && r.name === "Gluteus Maximus (L)"));
+  assert.ok(rois.some((r) => r.code === "VL_L" && r.name === "Vastus Lateralis (L)"));
+  assert.ok(rois.some((r) => r.code === "AB_R" && r.name === "Adductor Brevis (R)"));
+  assert.ok(!rois.some((r) => r.labelValues.includes(6171) || r.labelValues.includes(6172)), "femur bones must be excluded from trackable muscle ROIs");
+
+  // 2. Anatomical region inference matches thigh/pelvis labels over default lower-leg
+  assert.equal(inferAnatomicalRegion({ labelMapVolume: vol, fallbackBodyPart: "leg" }), "thigh");
+  assert.equal(inferAnatomicalRegion({ filenames: ["thigh-anatomy-00.nii.gz"], fallbackBodyPart: "leg" }), "thigh");
+  assert.equal(inferAnatomicalRegion({ filenames: ["forearm_fse.nii.gz"], fallbackBodyPart: "leg" }), "arm");
+  const legVol = { dims: [6, 6, 2], affine: aff, data: new Float32Array(72).fill(8141) };
+  assert.equal(inferAnatomicalRegion({ labelMapVolume: legVol, fallbackBodyPart: "thigh" }), "leg");
+
+  // 3. Display LUT and MaskEditor LUT cover all 28 ROIs (+ bone label 29) with opaque vivid colors (never transparent for index >= 7)
+  const displayLut = buildRoiDisplayColormap(rois);
+  assert.equal(displayLut.R.length, 29);
+  assert.equal(displayLut.A[0], 0);
+  for (let i = 1; i <= 28; i++) {
+    assert.equal(displayLut.I[i], i);
+    assert.equal(displayLut.A[i], 255);
+    assert.ok(displayLut.R[i] + displayLut.G[i] + displayLut.B[i] > 0, `display LUT index ${i} must be visible`);
+  }
+
+  const editToOrig = new Map(ids.map((orig, idx) => [idx + 1, orig]));
+  const editLut = buildEditableLabelColormap(editToOrig, rois);
+  assert.equal(editLut.R.length, 31);
+  assert.equal(editLut.A[0], 0);
+  assert.equal(editLut.labels[1], "GMAX_L (Gluteus Maximus (L))");
+  assert.equal(editLut.labels[29], "Femur (L)");
+  for (let i = 1; i <= 30; i++) {
+    assert.equal(editLut.I[i], i);
+    assert.equal(editLut.A[i], 255);
+    assert.ok(editLut.R[i] + editLut.G[i] + editLut.B[i] > 0, `MaskEditor LUT index ${i} must be visible`);
+  }
 });

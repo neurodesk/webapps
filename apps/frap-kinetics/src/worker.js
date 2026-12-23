@@ -10,6 +10,9 @@ self.onmessage = async (event) => {
       const transfers = [];
       if (info.previewFrames?.buffer) transfers.push(info.previewFrames.buffer);
       if (info.timeSec?.buffer) transfers.push(info.timeSec.buffer);
+      if (info.bleach?.buffer) transfers.push(info.bleach.buffer);
+      if (info.reference?.buffer) transfers.push(info.reference.buffer);
+      if (info.background?.buffer) transfers.push(info.background.buffer);
       self.postMessage({ id, ok: true, result: info }, transfers);
       return;
     }

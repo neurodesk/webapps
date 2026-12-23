@@ -25,7 +25,7 @@ import { ENUM_TEXT, STEPS, classSelectionInputs, defaultInput, finalIterationFir
 import { displayRange, imagePixels, mrcImage, readMrc } from './mrc.js';
 import { parseChecksums, postprocessFsc } from './star.js';
 import { fscChartSvg } from './fsc-chart.js';
-import { EXAMPLE_ROOT, EXAMPLE_SETTINGS, exampleMovies } from './example.js';
+import { EXAMPLE_ROOT, EXAMPLE_SETTINGS, exampleMovies, tutorialPreviewData } from './example.js';
 import examples from '../examples.json';
 import { idleGuidance } from './guidance.js';
 
@@ -192,6 +192,7 @@ toolbar.contrast?.attach(viewer);
 let attached = null;
 let imageLoading = Promise.resolve();
 let displayedImage = null;
+let activeView = 'image';
 
 function currentView(context) {
   const current = currentContext({ keys: [], channel: 'view' });
@@ -202,25 +203,108 @@ function viewerReady() {
   attached ??= viewer.attachTo('gl1').then(() => {
     if (!pageActive) return;
     viewer.isLegendVisible = false;
+    // Cryo-EM micrographs and macromolecular maps have no radiological patient axes.
+    viewer.isOrientationTextVisible = false;
+    viewer.isOrientCubeVisible = false;
     viewer.createExtensionContext().on('locationChange', event => { if (pageActive) $('location').textContent = event.detail.string; });
   });
   return attached;
 }
 
+function renderTutorialPreview(preview) {
+  const container = $('tutorialPreview');
+  if (!preview) {
+    container.replaceChildren();
+    return;
+  }
+  const lead = document.createElement('p');
+  lead.className = 'nd-report-lead';
+  lead.textContent = `RELION tutorial (EMPIAR-10204 · β-galactosidase) · ${preview.movies.length} movies + gain reference verified`;
+
+  const note = document.createElement('p');
+  note.className = 'nd-report-notes';
+  note.textContent = 'No neurodesk-compute server is connected, so RELION steps cannot run in this browser. Start neurodesk-compute on your cluster (see Standalone in the top bar), fetch the tutorial movies with the command below, connect, and create a project to run all 11 steps.';
+
+  const command = document.createElement('pre');
+  command.className = 'nd-command';
+  command.textContent = preview.command;
+
+  const buildTable = (captionText, headers, rows) => {
+    const scroll = document.createElement('div');
+    scroll.className = 'nd-table-scroll';
+    const table = document.createElement('table');
+    table.className = 'nd-data-table';
+    const caption = document.createElement('caption');
+    caption.textContent = captionText;
+    const thead = document.createElement('thead');
+    const headRow = document.createElement('tr');
+    for (const text of headers) {
+      const th = document.createElement('th');
+      th.scope = 'col';
+      th.textContent = text;
+      headRow.append(th);
+    }
+    thead.append(headRow);
+    const tbody = document.createElement('tbody');
+    for (const cells of rows) {
+      const tr = document.createElement('tr');
+      for (const value of cells) {
+        const td = document.createElement('td');
+        td.textContent = value;
+        tr.append(td);
+      }
+      tbody.append(tr);
+    }
+    table.append(caption, thead, tbody);
+    scroll.append(table);
+    return scroll;
+  };
+
+  const stepsTable = buildTable(
+    'Pre-filled RELION tutorial parameters',
+    ['Step', 'Settings'],
+    preview.steps.map(({ step, settings }) => [step, settings]),
+  );
+
+  const manifestRows = [
+    [preview.gain.path, preview.gain.sha256.slice(0, 16)],
+    ...preview.movies.map(movie => [movie.path, movie.sha256.slice(0, 16)]),
+  ];
+  const manifestTable = buildTable(
+    `Server dataset manifest (SHA256SUMS · ${preview.fileCount} files)`,
+    ['Path in examples root', 'SHA-256 (prefix)'],
+    manifestRows,
+  );
+
+  container.replaceChildren(lead, note, command, stepsTable, manifestTable);
+}
+
 function setView(view) {
+  activeView = view;
   toolbar.setActive(view);
+  const offlineTutorial = view === 'image' && !state.views.image && Boolean(state.tutorial?.preview) && !state.client;
   $('classView').hidden = view !== 'classes';
   $('fscView').hidden = view !== 'fsc';
-  $('gl1').hidden = view !== 'image';
-  toolbar.contrast?.setAvailable(view === 'image');
-  $('emptyState').hidden = view !== 'image' || Boolean(state.views.image);
-  $('imageLabel').textContent = state.views[view] ?? '';
+  $('tutorialPreview').hidden = !offlineTutorial;
+  $('gl1').hidden = view !== 'image' || offlineTutorial;
+  toolbar.contrast?.setAvailable(view === 'image' && !offlineTutorial);
+  $('emptyState').hidden = view !== 'image' || Boolean(state.views.image) || offlineTutorial;
+  $('imageLabel').textContent = offlineTutorial
+    ? 'RELION tutorial (EMPIAR-10204) · offline manifest preview'
+    : (state.views[view] ?? '');
 }
 
 toolbar.addEventListener('nd-view-change', ({ detail }) => {
   requests.delete('view');
   if (!state.views[detail.value]) {
-    status({ image: 'Open a micrograph or map from a job first', classes: 'Open class averages or particles from a job first', fsc: 'Open postprocess.star from a Post-processing job first' }[detail.value]);
+    if (detail.value === 'image' && state.tutorial?.preview && !state.client) {
+      setView('image');
+      return;
+    }
+    const messages = state.client
+      ? { image: 'Open a micrograph or map from a job first', classes: 'Open class averages or particles from a job first', fsc: 'Open postprocess.star from a Post-processing job first' }
+      : { image: 'Connect a server and run a step to view micrographs or maps.', classes: 'Connect a server and run 2D classification to view class averages.', fsc: 'Connect a server and run Post-processing to view the FSC curve.' };
+    status(messages[detail.value]);
     setView(Object.keys(state.views).find(view => view === 'image' || state.views[view]) ?? 'image');
     return;
   }
@@ -376,6 +460,7 @@ connection.addEventListener('nd-compute-change', ({ detail }) => {
     renderProjects([]);
     renderJobs();
   }
+  if (activeView === 'image' && !state.views.image) setView('image');
   syncControls();
 });
 
@@ -1129,7 +1214,9 @@ const exampleControl = createExampleSelector({
   scope: $('controls'),
   onLoad: async (_example, { fetchFiles, assertCurrent, setMessage }) => {
     const [checksums] = await fetchFiles();
-    const movies = exampleMovies(parseChecksums(await checksums.text()));
+    const parsedChecksums = parseChecksums(await checksums.text());
+    const movies = exampleMovies(parsedChecksums);
+    const preview = tutorialPreviewData(parsedChecksums);
     assertCurrent();
     const client = state.client;
     let checkedClient = null;
@@ -1148,7 +1235,9 @@ const exampleControl = createExampleSelector({
       Object.assign(state.values[command].inputs, structuredClone(settings.inputs ?? {}));
       Object.assign(state.values[command].options, structuredClone(settings.options ?? {}));
     }
-    updateState({ command: 'import', tutorial: { movies, client: checkedClient }, exampleActivity: null });
+    updateState({ command: 'import', tutorial: { movies, client: checkedClient, preview }, exampleActivity: null });
+    renderTutorialPreview(preview);
+    if (!state.client && !state.views.image) setView('image');
     renderForm();
     // Completion only signals a state change; the footer derives its own help.
     setMessage('', { inline: false });

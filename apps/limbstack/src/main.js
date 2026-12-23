@@ -19,12 +19,15 @@ import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { createNiivueAdapter, registerAppAutomation, registerViewer } from "@neurodesk/webapp-components/automation";
 import { readDiffusionSeries, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";
 import {
+  WHOLEBODY_BONE_NAMES,
+  buildEditableLabelColormap,
+  buildRoiDisplayColormap,
   formatMetricsTable,
   parseNiftiBuffer,
   resampleVolumeToGrid,
   writeNiftiBuffer,
 } from "@neurodesk/limbstack";
-import { APP } from "./config.js";
+import { APP, selectInitialResultArtifact } from "./config.js";
 import examples from "../examples.json";
 
 const $ = (id) => document.getElementById(id);
@@ -594,7 +597,10 @@ function findMatchingBaseArtifact(overlayArt) {
 
 async function showResultInViewer(artifact) {
   if (artifact.kind === "table" || artifact.kind === "sidecar") {
-    if (artifact.kind === "table") setViewerMode("report");
+    if (artifact.kind === "table") {
+      setViewerMode("report");
+      results.setActive(artifact.id);
+    }
     return;
   }
   setViewerMode(artifact.kind === "tracts" ? "render" : activeView === "report" ? "coronal" : activeView);
@@ -627,21 +633,15 @@ async function showResultInViewer(artifact) {
       nv.volumeIllumination = 0.5;
       nv.sliceType = SLICE_TYPE.RENDER;
     } else if (artifact.kind === "labels") {
-      // Build a 1..K display label volume with exact per-ROI RGB LUT so high MuscleMap IDs (8101..8222)
+      // Build a 1..K display label volume with exact per-ROI RGB LUT so high MuscleMap IDs (6101..8222)
       // render in distinct colors matching the LabelLegend while downloads keep official label values.
       const baseFile = new File([baseArt.bytes], baseArt.filename);
       const segVol = parseNiftiBuffer(artifact.bytes);
       const valToIdx = new Map();
-      const R = [0], G = [0], B = [0], A = [0], labels = ["Background"];
-      for (let rIdx = 0; rIdx < (lastResult.rois?.length ?? 0); rIdx++) {
-        const roi = lastResult.rois[rIdx];
+      const rois = lastResult.rois ?? [];
+      for (let rIdx = 0; rIdx < rois.length; rIdx++) {
         const dispId = rIdx + 1;
-        for (const lv of roi.labelValues) valToIdx.set(lv, dispId);
-        R.push(roi.color[0]);
-        G.push(roi.color[1]);
-        B.push(roi.color[2]);
-        A.push(255);
-        labels.push(`${roi.code} (${roi.name})`);
+        for (const lv of rois[rIdx].labelValues) valToIdx.set(lv, dispId);
       }
       const dispData = new Uint8Array(segVol.data.length);
       for (let i = 0; i < segVol.data.length; i++) {
@@ -666,7 +666,7 @@ async function showResultInViewer(artifact) {
         },
       ]);
       if (nv.volumes.length > 1) {
-        await applyLabelColormap(nv, 1, { R, G, B, A, labels });
+        await applyLabelColormap(nv, 1, buildRoiDisplayColormap(rois));
       }
     } else if (artifact.kind === "mask") {
       const baseFile = new File([baseArt.bytes], baseArt.filename);
@@ -708,6 +708,7 @@ async function showResultInViewer(artifact) {
     toolbar.contrast?.setAvailable?.(true);
     nv.drawScene();
     $("emptyState").hidden = true;
+    results.setActive(artifact.id);
   } catch (err) {
     log.log(`Viewer render warning: ${err?.message || err}`, "warning", "technical");
   }
@@ -819,14 +820,22 @@ function prepareEditableBodyMask(maskArtifact) {
     baseFile: matchBaseFileForMask(maskArtifact, maskVol),
     editFile: new File([editNifti], "editable_body_mask.nii.gz"),
     editLabelNames: { 1: "Limb compartment" },
+    editColormap: {
+      R: [0, 46],
+      G: [0, 204],
+      B: [0, 113],
+      A: [0, 255],
+      I: [0, 1],
+      labels: ["Background", "Limb compartment"],
+    },
     editToOrig: null,
   };
 }
 
 /**
- * Prepare a uint8 [1..K] remapped label volume + matching base volume for MaskEditor
- * so high anatomical label IDs (e.g. MuscleMap WholeBody 8101..8222) are never clamped to 255
- * and the base grid always matches the mask grid.
+ * Prepare a uint8 [1..K] remapped label volume + matching base volume + full drawing
+ * colormap for MaskEditor so high anatomical label IDs (e.g. MuscleMap WholeBody 6101..8222)
+ * are never clamped to 255, every ROI 1..K is vividly colored, and the base grid matches.
  */
 function prepareEditableLabels(labelArtifact) {
   const segVol = parseNiftiBuffer(labelArtifact.bytes);
@@ -851,7 +860,7 @@ function prepareEditableLabels(labelArtifact) {
       editId = nextId++;
       origToEdit.set(orig, editId);
       editToOrig.set(editId, orig);
-      editLabelNames[editId] = roiNameByVal.get(orig) ?? `Label ${orig}`;
+      editLabelNames[editId] = roiNameByVal.get(orig) ?? WHOLEBODY_BONE_NAMES.get(orig) ?? `Label ${orig}`;
     }
     remapped[i] = editId;
   }
@@ -868,6 +877,7 @@ function prepareEditableLabels(labelArtifact) {
     baseFile: matchBaseFileForMask(labelArtifact, segVol),
     editFile: new File([editNifti], "editable_labels.nii.gz"),
     editLabelNames,
+    editColormap: buildEditableLabelColormap(editToOrig, lastResult?.rois ?? [], editLabelNames),
     editToOrig,
   };
 }
@@ -903,7 +913,7 @@ const results = createResultList({
     await viewerReady;
     const isBodyMask = stage === "body-mask";
     try {
-      const { baseFile, editFile, editLabelNames, editToOrig } = isBodyMask
+      const { baseFile, editFile, editLabelNames, editColormap, editToOrig } = isBodyMask
         ? prepareEditableBodyMask(entry.artifact)
         : prepareEditableLabels(entry.artifact);
       activeMaskEditMap = editToOrig;
@@ -913,8 +923,11 @@ const results = createResultList({
       nv.setClipPlanes?.([]);
       await nv.loadVolumes([
         { url: baseFile, name: baseFile.name },
-        { url: editFile, name: editFile.name, colormap: "roi_i256", isNearestInterpolation: true, opacity: isBodyMask ? 0.45 : 0.55 },
+        { url: editFile, name: editFile.name, isNearestInterpolation: true, opacity: isBodyMask ? 0.45 : 0.6 },
       ]);
+      if (nv.volumes.length > 1) {
+        await applyLabelColormap(nv, 1, editColormap);
+      }
       nv.drawScene();
 
       const editorOptions = {
@@ -969,6 +982,7 @@ const results = createResultList({
         file: editFile,
         label: isBodyMask ? "limb body mask" : "muscle labels",
         overlayIndex: nv.volumes.length > 1 ? 1 : null,
+        colormap: editColormap,
       });
     } catch (err) {
       activeMaskEditMap = null;
@@ -1027,9 +1041,7 @@ function applyRunResult(result) {
     log.log(w, "warning", "analysis");
   }
 
-  const firstView = result.artifacts.find((a) => a.id === "fse-resampled")
-    ?? result.artifacts.find((a) => a.id === "fse-stitched")
-    ?? result.artifacts[0];
+  const firstView = selectInitialResultArtifact(result.artifacts, result.rois);
   if (firstView) void showResultInViewer(firstView);
 }
 

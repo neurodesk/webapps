@@ -245,6 +245,10 @@ export async function inspectFrapInput({ primaryName, primaryBuffer, params = {}
     columns: parsed.columns,
     headers: parsed.headers,
     warnings: parsed.warnings,
+    timeSec: parsed.timeSec,
+    bleach: parsed.bleach,
+    reference: parsed.reference,
+    background: parsed.background,
   };
 }
 

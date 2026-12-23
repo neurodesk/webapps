@@ -24,6 +24,7 @@ import * as Config from './app/config.js';
 import { registerMuscleMapAutomation } from './automation.js';
 import { generateNiivueColormap, getLabelName, getLabelColor, getMuscleLabels, getLabelsForModel, getLabelsForLabelSpace } from './app/labels.js';
 import { editableLabelNames, editedSegmentation, findEditTarget } from './app/segmentation-edit.js';
+import { applyExampleStatus } from './app/example-status.js';
 
 class MuscleMapApp {
   static VIEWER_UNAVAILABLE_GUIDANCE =
@@ -324,6 +325,14 @@ class MuscleMapApp {
 
   // ==================== Event Listeners ====================
 
+  handleExampleStatus(detail) {
+    applyExampleStatus({
+      progress: this.progress,
+      log: (message) => this.updateOutput(message),
+      detail,
+    });
+  }
+
   async setupExamples() {
     const response = await fetch(new URL('examples.json', document.baseURI));
     if (!response.ok) throw new Error('Could not load the example catalog.');
@@ -331,6 +340,7 @@ class MuscleMapApp {
     this.exampleSelector = createExampleSelector({
       scope: document.querySelector('.app-container'),
       examples,
+      footerStatus: true,
       onLoad: async (example, { fetchFiles, assertCurrent }) => {
         const files = await fetchFiles();
         assertCurrent();
@@ -338,8 +348,11 @@ class MuscleMapApp {
         this.fileIOController.clearFiles();
         this.fileIOController.addFiles(files);
         await this.inputReady;
+        assertCurrent();
       },
-      onStatus: (message) => this.updateOutput(message),
+    });
+    this.exampleSelector.addEventListener('nd-example-status', ({ detail }) => {
+      this.handleExampleStatus(detail);
     });
     document.getElementById('fileInput').closest('.section-content').prepend(this.exampleSelector);
   }
@@ -1317,6 +1330,10 @@ class MuscleMapApp {
   }
 
   cancelSegmentation() {
+    if (this.exampleSelector?.dataset?.exampleState === 'loading') {
+      this.exampleSelector.cancel();
+      return;
+    }
     this.inferenceExecutor.cancel();
     this._suppressIntermediateResults = false;
     this._activeWorkerTask = null;

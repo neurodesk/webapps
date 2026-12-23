@@ -1,3 +1,12 @@
+/* Example selector: keep the info icon beside the dropdown instead of wrapping below it. */
+nd-example-selector[data-neurodesk-examples] {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+nd-example-selector[data-neurodesk-examples] > label {
+  display: contents;
+}
+
 /* File List */
 .file-list {
   margin-top: var(--nd-space-xs);

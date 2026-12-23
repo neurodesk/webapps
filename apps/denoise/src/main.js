@@ -49,6 +49,9 @@ function viewerReady() {
   attached ??= viewer.attachTo("gl1").then(() => {
     viewer.sliceType = layout;
     viewer.isLegendVisible = false;
+    // Microscopy images have no radiological patient axes.
+    viewer.isOrientationTextVisible = false;
+    viewer.isOrientCubeVisible = false;
     viewer.createExtensionContext().on("locationChange", (event) => {
       $("location").textContent = event.detail.string;
     });
@@ -56,7 +59,38 @@ function viewerReady() {
   return attached;
 }
 
-const toolbar = createViewerToolbar({ contrast: viewer, overlay: false, colormap: false, download: false, screenshot: false });
+const THREE_D_VIEWS = new Set(["multiplanar", "coronal", "sagittal", "render"]);
+const toolbar = createViewerToolbar({
+  views: [
+    { id: "multiplanar", label: "3-Plane" },
+    { id: "axial", label: "XY", active: true },
+    { id: "coronal", label: "XZ" },
+    { id: "sagittal", label: "YZ" },
+    { id: "render", label: "3D" },
+  ],
+  contrast: viewer,
+  overlay: false,
+  colormap: false,
+  download: false,
+  screenshot: false,
+});
+function syncDimensionViews(is3d) {
+  for (const tab of toolbar.viewTabs.querySelectorAll(".nd-view-tab")) {
+    const only3d = THREE_D_VIEWS.has(tab.dataset.view);
+    tab.hidden = only3d && !is3d;
+    tab.disabled = only3d && !is3d;
+  }
+  const viewId = is3d ? "multiplanar" : "axial";
+  layout = SLICE_TYPES[viewId];
+  toolbar.setActive(viewId);
+  if (attached) {
+    void attached.then(() => {
+      viewer.sliceType = layout;
+      viewer.crosshairWidth = is3d ? 1 : 0;
+    });
+  }
+  toolbar.updateContrastLayout?.();
+}
 toolbar.addEventListener("nd-view-change", ({ detail }) => {
   layout = SLICE_TYPES[detail.value] ?? SLICE_TYPE.MULTIPLANAR;
   if (attached) void attached.then(() => { viewer.sliceType = layout; });
@@ -270,9 +304,7 @@ async function loadFiles(filesPromise, signal, { assertCurrent, label = "Reading
     assertCurrent?.();
     const [nz] = volume.dims;
     const is3dSpatial = nz > 1 && volume.axisKind !== "t";
-    const viewId = is3dSpatial ? "multiplanar" : "axial";
-    layout = SLICE_TYPES[viewId];
-    toolbar.setActive(viewId);
+    syncDimensionViews(is3dSpatial);
     const names = outputNames(file.name);
     let view;
     if (volume.format === "nifti") {
@@ -286,7 +318,10 @@ async function loadFiles(filesPromise, signal, { assertCurrent, label = "Reading
       );
     }
     await show(view, { signal: current });
-    if (attached) viewer.sliceType = layout;
+    if (attached) {
+      viewer.sliceType = layout;
+      viewer.crosshairWidth = is3dSpatial ? 1 : 0;
+    }
     current.throwIfAborted();
     assertCurrent?.();
 

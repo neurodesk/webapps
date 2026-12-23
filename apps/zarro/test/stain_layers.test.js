@@ -3,6 +3,7 @@ import test from 'node:test'
 import {
   addStainLayer,
   parseStainLayers,
+  replaceStainLayers,
   serializeStainLayers,
   updateStainLayer,
 } from '../src/stain_layers.ts'
@@ -90,6 +91,25 @@ test('round-trips layers through the share-link payload', () => {
     })),
   )
   assert.deepEqual(parseStainLayers('not json'), [])
+})
+
+test('replaceStainLayers discards prior datasets instead of stacking examples', () => {
+  const first = replaceStainLayers({
+    name: 'Cell microscopy stack (3 planes)',
+    source: 'custom',
+    storeUrls: ['https://example.test/microscopy-stack/'],
+  })
+  assert.equal(first.layers.length, 1)
+  assert.equal(first.layer.name, 'Cell microscopy stack (3 planes)')
+
+  const second = replaceStainLayers({
+    name: 'NextBrain Case 1 H&E ROI (0.2 mm)',
+    source: 'custom',
+    storeUrls: ['https://example.test/nextbrain-he-roi-02mm/'],
+  })
+  assert.equal(second.layers.length, 1)
+  assert.equal(second.layer.name, 'NextBrain Case 1 H&E ROI (0.2 mm)')
+  assert.notEqual(second.layer.id, first.layer.id)
 })
 
 test('ignores removed opacity values in old share links', () => {

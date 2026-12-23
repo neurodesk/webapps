@@ -21,6 +21,7 @@ import {
   formatBval,
   formatBvec,
   formatMetricsTable,
+  inferAnatomicalRegion,
   mat4Det3,
   normalizePathStem,
   normalizeStem,
@@ -801,10 +802,15 @@ self.onmessage = async ({ data: msg }) => {
     if (msg.type === "classify") {
       const { items, transforms } = parseInputEntries(msg.files);
       const study = classifyStudy(items, transforms);
+      const bodyPart = inferAnatomicalRegion({
+        labelMapVolume: study.segmentation?.labelMap?.volume ?? null,
+        filenames: items.map((i) => i.name),
+        fallbackBodyPart: study.bodyPart,
+      });
       self.postMessage({
         type: "classified",
         summary: {
-          bodyPart: study.bodyPart,
+          bodyPart,
           acqMatrix: study.acqMatrix,
           counts: study.counts,
           warnings: study.warnings,
@@ -830,7 +836,8 @@ self.onmessage = async ({ data: msg }) => {
 
       const segMode = msg.options.segmentationMode ?? "auto";
       let runSegmentation = false;
-      let muscleMapModel = study.bodyPart === "arm" ? "forearm" : "wholebody";
+      const effectiveBodyPart = msg.options.bodyPart ?? study.bodyPart;
+      let muscleMapModel = effectiveBodyPart === "arm" ? "forearm" : "wholebody";
       if (segMode === "auto") {
         runSegmentation = !study.counts.hasSegmentation && study.counts.fse > 0;
       } else if (segMode.startsWith("musclemap-")) {

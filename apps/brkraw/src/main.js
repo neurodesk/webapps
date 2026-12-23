@@ -30,8 +30,10 @@ import {
   scanMetaSummary,
   scanOptionLabel,
 } from "./config.js";
+import { createPreviewController } from "./preview.js";
 
 const $ = (id) => document.getElementById(id);
+const DEFAULT_EMPTY_STATE = $("emptyState").textContent;
 
 const workspace = mountImagingWorkspace({
   controls: "#controls",
@@ -339,7 +341,9 @@ function show(file) {
     if (revision !== viewRevision) return;
     if (!file) return;
     const nv = await ensureViewer();
+    if (revision !== viewRevision) return;
     await nv.loadVolumes([{ url: file, name: file.name }]);
+    if (revision !== viewRevision) return;
     $("emptyState").hidden = true;
     $("viewerNotice").hidden = true;
   }).catch((error) => {
@@ -349,6 +353,85 @@ function show(file) {
     log.log(error.message, "error");
   });
   return viewQueue;
+}
+
+function clearViewer(emptyMessage = DEFAULT_EMPTY_STATE) {
+  const revision = ++viewRevision;
+  $("emptyState").textContent = emptyMessage;
+  $("emptyState").hidden = false;
+  $("viewerNotice").hidden = true;
+  $("location").textContent = "";
+  viewQueue = viewQueue.then(async () => {
+    if (revision !== viewRevision) return;
+    if (!viewer) return;
+    while (viewer.volumes.length) await viewer.removeVolume(0);
+    viewer.drawScene();
+  }).catch((error) => {
+    if (revision !== viewRevision) return;
+    log.log(`Viewer reset failed: ${error?.message || error}`, "warn");
+  });
+  return viewQueue;
+}
+
+function currentSelectionOptions() {
+  const reco = selectedReco();
+  const slicePackIndex = $("slicePackField").hidden ? 0 : Number.parseInt($("slicePackSelect").value, 10) || 0;
+  const space = normalizeSpace($("space").value);
+  const overrideSubjectType = space === "subject_ras" ? normalizeSubjectType($("subjectType").value) : "";
+  const overrideSubjectPose = space === "subject_ras" ? normalizeSubjectPose($("subjectPose").value) : "";
+  return { reco, slicePackIndex, space, overrideSubjectType, overrideSubjectPose };
+}
+
+const previewController = createPreviewController({
+  convertForPreview: async (params, { isStale }) => {
+    if (isStale()) return null;
+    if (!workerStudyLoaded) {
+      if (!loadedSourcePayload) return null;
+      await runWorkerRequest(loadedSourcePayload, {
+        signal: params.signal,
+        onProgress: (value, message) => params.onProgress?.(value * 0.25, message),
+      });
+      if (isStale()) return null;
+      workerStudyLoaded = true;
+    }
+    const data = await runWorkerRequest(
+      {
+        type: "convert",
+        scanId: params.reco.scanId,
+        recoId: params.reco.recoId,
+        slicePackIndex: params.slicePackIndex,
+        space: params.space,
+        overrideSubjectType: params.overrideSubjectType,
+        overrideSubjectPose: params.overrideSubjectPose,
+        converterVersion: appPackage.version,
+      },
+      {
+        signal: params.signal,
+        onProgress: (value, message) => params.onProgress?.(0.25 + value * 0.75, message),
+      },
+    );
+    if (isStale()) return null;
+    const stem = outputStem({
+      scanId: data.scanId,
+      recoId: data.recoId,
+      slicePackIndex: data.slicePackIndex,
+      slicePackCount: data.slicePackCount,
+    });
+    return new File([data.niftiBuffer], `${stem}.nii`, { type: "application/octet-stream" });
+  },
+  showFile: async (file, { isStale }) => {
+    if (isStale()) return;
+    await show(file);
+  },
+  clearViewer,
+  onWarning: (error) => {
+    log.log(`Preview skipped: ${error?.message || error}`, "warn");
+  },
+});
+
+function requestSelectionPreview() {
+  if (!studySummary || job) return Promise.resolve({ status: "skipped" });
+  return previewController.request(currentSelectionOptions());
 }
 
 function buildInspectPayload(chosen) {
@@ -363,8 +446,9 @@ function buildInspectPayload(chosen) {
   return { type: "inspect", entries };
 }
 
-async function loadStudy(chosen, signal) {
+async function loadStudy(chosen, signal, { autoPreview = true } = {}) {
   if (job) throw new Error("Wait for the current operation to finish or cancel it, then retry.");
+  previewController.cancelPending();
   const current = begin("loading", "Inspecting Bruker study…");
   const abort = () => current.controller.abort();
   signal?.addEventListener("abort", abort, { once: true });
@@ -374,7 +458,7 @@ async function loadStudy(chosen, signal) {
     resetWorker();
     const response = await runWorkerRequest(payload, {
       signal: current.controller.signal,
-      onProgress: (val, msg) => progress.setProgress(val, msg),
+      onProgress: (val, msg) => progress.setProgress(val * (autoPreview ? 0.45 : 1), msg),
     });
     current.controller.signal.throwIfAborted();
     studySummary = response.summary;
@@ -391,6 +475,8 @@ async function loadStudy(chosen, signal) {
       log.log(`Scan ${reco.scanId} reco ${reco.recoId} unavailable: ${reco.error || "unsupported"}`, "warn");
     }
     if (!convertible.length) {
+      clearResults();
+      await previewController.invalidate("No convertible Bruker 2dseq reconstructions found.");
       throw new Error(
         skipped[0]?.error || "No convertible Bruker 2dseq reconstructions were found in this study.",
       );
@@ -405,6 +491,23 @@ async function loadStudy(chosen, signal) {
     populateScanSelect(studySummary);
     clearResults();
     log.log(`Loaded Bruker study (${pv}, ${convertible.length} convertible reconstructions; subject ${studySummary.subjectType || "unspecified"}, ${studySummary.subjectPosition || "Head_Supine"})`);
+
+    if (autoPreview) {
+      const selection = currentSelectionOptions();
+      if (selection.reco) {
+        progress.setProgress(0.55, `Previewing scan ${selection.reco.scanId}…`);
+      }
+      await previewController.request({
+        ...selection,
+        signal: current.controller.signal,
+        propagateAbort: true,
+        onProgress: (val, msg) => progress.setProgress(0.5 + val * 0.45, msg),
+      });
+      current.controller.signal.throwIfAborted();
+    } else {
+      await previewController.invalidate();
+    }
+
     end(current, `Bruker study loaded (${convertible.length} ${convertible.length === 1 ? "scan" : "scans"})`);
   } catch (error) {
     const cancelled = error.name === "AbortError";
@@ -443,14 +546,25 @@ $("scanSelect").addEventListener("change", () => {
   syncSlicePackControl();
   clearResults();
   refreshControls();
+  void requestSelectionPreview();
 });
-$("slicePackSelect").addEventListener("change", clearResults);
+$("slicePackSelect").addEventListener("change", () => {
+  clearResults();
+  void requestSelectionPreview();
+});
 $("space").addEventListener("change", () => {
   syncOrientationControls();
   clearResults();
+  void requestSelectionPreview();
 });
-$("subjectType").addEventListener("change", clearResults);
-$("subjectPose").addEventListener("change", clearResults);
+$("subjectType").addEventListener("change", () => {
+  clearResults();
+  void requestSelectionPreview();
+});
+$("subjectPose").addEventListener("change", () => {
+  clearResults();
+  void requestSelectionPreview();
+});
 
 const exampleControl = createExampleSelector({
   examples,
@@ -468,15 +582,12 @@ $("exampleControl").append(exampleControl);
 const gzip = (bytes) => new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer();
 
 async function convert(onProgress = () => {}) {
-  const reco = selectedReco();
+  const { reco, slicePackIndex, space, overrideSubjectType, overrideSubjectPose } = currentSelectionOptions();
   if (!studySummary || !reco || job) {
     throw new Error("Load a Bruker ParaVision study and choose a scan before converting.");
   }
-  const slicePackIndex = $("slicePackField").hidden ? 0 : Number.parseInt($("slicePackSelect").value, 10) || 0;
-  const space = normalizeSpace($("space").value);
-  const overrideSubjectType = space === "subject_ras" ? normalizeSubjectType($("subjectType").value) : "";
-  const overrideSubjectPose = space === "subject_ras" ? normalizeSubjectPose($("subjectPose").value) : "";
 
+  previewController.cancelPending();
   clearResults();
   const current = begin("running", `Converting scan ${reco.scanId}…`);
   current.completion = Promise.withResolvers();
@@ -609,7 +720,7 @@ registerAppAutomation({
     convert: async ({ inputs, parameters, signal, progress: reportProgress }) => {
       exampleControl.cancel();
       const chosen = inputs.study ?? [];
-      await loadStudy(chosen, signal);
+      await loadStudy(chosen, signal, { autoPreview: false });
       signal.throwIfAborted();
       if (parameters.scanId !== undefined) {
         const target = recoKey(Number(parameters.scanId), Number(parameters.recoId ?? 1));
@@ -641,6 +752,7 @@ registerAppAutomation({
 
 window.addEventListener("pagehide", () => {
   exampleControl.destroy();
+  previewController.cancelPending();
   cancel();
   resetWorker();
 });
