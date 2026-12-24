@@ -44,9 +44,9 @@ web app.
 ## Template and face mask
 
 The template is the MNI152NLin2009cAsym 1 mm head, whose licence allows redistribution.
-`src/face-mask.js` draws the mask in its millimetre space: a line from the jaw to the brow,
-and bounds at the ears and around the head. The line stays at least 6 mm in front of the
-template's brain. Until December 2026 the package used avg152T1 and a mask drawn on it,
+`src/face-mask.js` draws the mask in its millimetre space: a surface that follows the
+forehead, cuts back into the eye sockets and runs to the back of the jaw, and bounds at the
+ears and around the head. It stays about 6 mm or more from the template's brain. Until December 2026 the package used avg152T1 and a mask drawn on it,
 neither with a recorded licence, so outputs of the allineate methods differ from
 earlier versions.
 

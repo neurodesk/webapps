@@ -5,9 +5,26 @@
 const DIMS = [193, 229, 193];
 const ORIGIN = [-96, -132, -78];
 
-// The face lies in front of this line, given as [z, y] in mm at any x. It runs from the back of the
-// jaw, under the frontal lobes, to the brow, and stays at least 6 mm in front of the template brain.
-const FACE_LINE = [[-78, 12], [-60, 22], [-48, 34], [-42, 40], [-36, 50], [-30, 61], [-24, 72], [-18, 75], [-10, 79]];
+// The front of what is kept, as y in mm at |x| (columns) and z (rows), with straight lines between.
+// It follows the forehead, cuts back into the eye sockets (|x| 24 to 48, z -36 to -30) and runs
+// along the skull base to the back of the jaw.
+const FRONT_X = [0, 16, 24, 32, 48, 64, 77];
+const FRONT = [
+  [-78, [12, 12, 12, 12, 12, 12, 12]],
+  [-60, [22, 22, 22, 22, 22, 22, 22]],
+  [-48, [34, 34, 34, 34, 34, 34, 34]],
+  [-42, [40, 40, 40, 40, 40, 40, 40]],
+  [-36, [60, 58, 48, 42, 44, 42, 40]],
+  [-30, [70, 70, 60, 48, 48, 46, 40]],
+  [-24, [76, 76, 74, 66, 60, 50, 40]],
+  [-18, [79, 79, 77, 75, 68, 54, 40]],
+  [0, [82, 82, 81, 79, 71, 54, 38]],
+  [20, [82, 82, 80, 77, 67, 48, 32]],
+  [40, [76, 75, 73, 69, 57, 34, 14]],
+  [60, [63, 61, 58, 53, 38, 10, -20]],
+  [80, [38, 34, 30, 22, -2, -40, -60]],
+  [104, [0, -4, -8, -16, -40, -70, -80]],
+];
 
 // Beyond these lie the ears (|x|) and the air behind and above the head, which can hold a wrapped face.
 const LATERAL_MM = 77;
@@ -16,18 +33,25 @@ const SUPERIOR_MM = 104;
 
 const HEADER_BYTES = 352;
 
-function faceLine(z) {
-  const above = FACE_LINE.findIndex(([height]) => z <= height);
-  if (above < 0) return FACE_LINE.at(-1)[1];
-  if (above === 0) return FACE_LINE[0][1];
-  const [z0, y0] = FACE_LINE[above - 1];
-  const [z1, y1] = FACE_LINE[above];
-  return y0 + ((y1 - y0) * (z - z0)) / (z1 - z0);
+function between(points, value) {
+  const upper = Math.max(1, points.findIndex(point => value <= point));
+  return { upper, fraction: (value - points[upper - 1]) / (points[upper] - points[upper - 1]) };
+}
+
+const FRONT_Z = FRONT.map(([z]) => z);
+const mix = (from, to, fraction) => from + (to - from) * fraction;
+
+function front(x, z) {
+  const column = between(FRONT_X, Math.abs(x));
+  const row = between(FRONT_Z, z);
+  const at = ([, ys]) => mix(ys[column.upper - 1], ys[column.upper], column.fraction);
+  return mix(at(FRONT[row.upper - 1]), at(FRONT[row.upper]), row.fraction);
 }
 
 /** Whether the voxel at these template millimetres survives defacing. */
 export function isKept(x, y, z) {
-  return y <= faceLine(z) && Math.abs(x) <= LATERAL_MM && y >= POSTERIOR_MM && z <= SUPERIOR_MM;
+  if (Math.abs(x) > LATERAL_MM || y < POSTERIOR_MM || z < ORIGIN[2] || z > SUPERIOR_MM) return false;
+  return y <= front(x, z);
 }
 
 /** The mask as an uncompressed uint8 NIfTI-1 file on the template's grid. */
@@ -36,12 +60,13 @@ export function createFaceMask() {
   const bytes = new Uint8Array(HEADER_BYTES + nx * ny * nz);
   const header = new DataView(bytes.buffer, 0, HEADER_BYTES);
   header.setInt32(0, 348, true);
-  // dim, datatype (uint8), bitpix, and sform_code 4 (MNI152).
-  for (const [offset, value] of [[40, 3], [42, nx], [44, ny], [46, nz], [48, 1], [50, 1], [52, 1], [54, 1], [70, 2], [72, 8], [254, 4]]) header.setInt16(offset, value, true);
-  // pixdim, vox_offset and scl_slope.
+  // dim, datatype (uint8), bitpix, and qform_code and sform_code 4 (MNI152).
+  for (const [offset, value] of [[40, 3], [42, nx], [44, ny], [46, nz], [48, 1], [50, 1], [52, 1], [54, 1], [70, 2], [72, 8], [252, 4], [254, 4]]) header.setInt16(offset, value, true);
+  // pixdim (with qfac), vox_offset and scl_slope.
   for (const [offset, value] of [[76, 1], [80, 1], [84, 1], [88, 1], [108, HEADER_BYTES], [112, 1]]) header.setFloat32(offset, value, true);
   header.setUint8(123, 2); // millimetres
   ORIGIN.forEach((origin, axis) => {
+    header.setFloat32(268 + 4 * axis, origin, true);
     header.setFloat32(280 + 16 * axis + 4 * axis, 1, true);
     header.setFloat32(280 + 16 * axis + 12, origin, true);
   });

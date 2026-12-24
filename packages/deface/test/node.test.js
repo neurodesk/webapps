@@ -96,16 +96,19 @@ test('the face mask lies on the template grid and separates the face from the br
   // Millimetre position (x, y, z) through the header's sform.
   const origin = [292, 308, 324].map((offset) => view.getFloat32(offset, true));
   assert.deepEqual(origin, [-96, -132, -78]);
+  assert.deepEqual([268, 272, 276].map((offset) => view.getFloat32(offset, true)), origin, 'qform');
   const at = (x, y, z) => mask[352 + (x - origin[0]) + 193 * ((y - origin[1]) + 229 * (z - origin[2]))];
   const landmarks = {
     'frontal pole': [0, 72, 0, 1], 'orbitofrontal cortex': [20, 60, -24, 1], 'temporal pole': [40, 24, -36, 1],
     cerebellum: [20, -60, -40, 1], 'occipital pole': [0, -104, 0, 1], vertex: [0, -20, 82, 1],
-    'nose tip': [0, 96, -45, 0], eye: [32, 70, -36, 0], mouth: [0, 80, -72, 0], ear: [82, -20, -30, 0],
+    'nose tip': [0, 96, -45, 0], eye: [32, 70, -36, 0], 'back of the eye': [32, 54, -34, 0], 'air above the forehead': [0, 75, 80, 0],
+    mouth: [0, 80, -72, 0], ear: [82, -20, -30, 0],
   };
   for (const [name, [x, y, z, kept]] of Object.entries(landmarks)) {
     assert.equal(at(x, y, z), kept, name);
     assert.equal(isKept(x, y, z), kept === 1, name);
   }
+  assert.equal(isKept(0, 0, -100), false, 'below the template');
 });
 
 test('an uncompressed input is staged under a .nii name', async () => {

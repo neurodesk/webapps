@@ -16,7 +16,7 @@ import { testShards } from '../scripts/desktop/ci-apps.mjs';
 import { modelsPack } from '../scripts/desktop/models-pack.mjs';
 import { renderInstallationNotes } from '../scripts/desktop/release-notes.mjs';
 import { suiteCatalog, suiteHasModels, suitePlatforms } from '../scripts/desktop/suite.mjs';
-import { withoutModels } from '../scripts/desktop/without-models.mjs';
+import { staysWithoutModels, withoutModels } from '../scripts/desktop/without-models.mjs';
 import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileHash, verifyBundle } from '../packages/desktop/src/bundle.js';
@@ -256,6 +256,14 @@ test('a model-free catalogue suite assembles, skips the model pack, and prepares
   assert.doesNotMatch(notes, /optional model pack|extracted model pack/);
   const install = renderInstallationNotes(publishedCatalog.suites.genomics.downloads, undefined, catalog.desktop);
   assert.doesNotMatch(install, /optional model pack|Model pack/);
+});
+
+test('the package without models keeps the template Deface loads on opening', async () => {
+  const lock = JSON.parse(await readFile(join(repoRoot, 'registry/offline-assets.lock.json'), 'utf8'));
+  const template = lock.apps.deface.filter(url => /tpl-MNI152NLin2009cAsym_res-01_T1w/.test(url));
+  assert.equal(template.length, 1);
+  for (const url of lock.apps.deface) assert.ok(staysWithoutModels(url, lock.assets[url]), url);
+  assert.equal(staysWithoutModels('https://example.test/weights.onnx', { kind: 'model' }), false);
 });
 
 async function releaseFixture(root, catalog, modelSources) {

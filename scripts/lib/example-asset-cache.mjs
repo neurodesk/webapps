@@ -26,8 +26,8 @@ export const PAGE_ASSET_APPS = ['dicompare', 'zarro', 'deface', 'disconnectome',
 const OFFLINE_KINDS = new Set(['runtime', 'python-runtime', 'python-wheel', 'runtime-cdn', 'font', 'example-template', 'example-or-support-data']);
 
 // The lock gives a shared URL one kind, and fastprep registers this template as a model. Deface's
-// page loads it before a run.
-const PAGE_TEMPLATES = { deface: /\/tpl-MNI152NLin2009cAsym_res-01_T1w\.nii\.gz$/ };
+// page loads it before a run, so the desktop edition without models keeps it too.
+export const PAGE_TEMPLATES = { deface: /\/tpl-MNI152NLin2009cAsym_res-01_T1w\.nii\.gz$/ };
 
 export function auditedOfflineFiles(app, lock) {
   if (!PAGE_ASSET_APPS.includes(app.id)) return [];

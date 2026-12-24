@@ -7,7 +7,7 @@ Third-party components
 @neurodesk/deface, BSD-2-Clause, packages/deface
   The defacing pipeline. It runs niimath (BSD-2-Clause, https://github.com/rordenlab/niimath)
   and MindGrab from @brainchop/core (MIT, https://github.com/neuroneural/brainchop-core).
-  See packages/deface/NOTICE.
+  See packages/deface/NOTICE (licenses/deface/NOTICE in the built app).
 @niivue/dcm2niix, BSD-2-Clause, https://github.com/rordenlab/dcm2niix
   DICOM to NIfTI conversion in WebAssembly. The package's NOTICES file lists the parts of
   dcm2niix under other terms.

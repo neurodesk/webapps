@@ -4,7 +4,7 @@
  *
  * Pipeline: load a NIfTI (or DICOM folder via dcm2niix) → deface it with
  * `@neurodesk/deface`, the pipeline the `deface` command line runs: niimath
- * `-deface` (affine registration of a bundled MNI template + face mask, all BSD)
+ * `-deface` (affine registration of an MNI template, with a face mask drawn in code)
  * or MindGrab brain extraction → show + save the result. All niimath I/O is
  * uncompressed (`-gz 0`) for speed — NiiVue re-gzips on Save.
  */
