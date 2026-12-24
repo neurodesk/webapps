@@ -81,10 +81,12 @@ const release = process.argv.includes('--release');
 let plan = createAppPlan(registry, fallbackReason ? [] : changedPaths, graph, manifests, { draft, release, carried });
 
 // A push repeats no test that passed in the pull request it merges. The apps a
-// failed run on main left untested run again whatever a pull request showed.
+// failed run on main left untested run again whatever a pull request showed, and
+// so does everything on a re-run.
 const notRepeated = [];
 const rows = ({ apps, browserApps, gpuApps }) => [apps, browserApps, gpuApps].map((matrix) => matrix.include.length);
-if (process.env.GITHUB_EVENT_NAME === 'push' && option('--base') === TESTED_BASE && !fallbackReason && rows(plan).some(Boolean)) {
+const firstPush = process.env.GITHUB_EVENT_NAME === 'push' && (process.env.GITHUB_RUN_ATTEMPT ?? '1') === '1';
+if (firstPush && option('--base') === TESTED_BASE && !fallbackReason && rows(plan).some(Boolean)) {
   // The apps a change between the tested merge and head reaches. That merge is
   // not on main, so a commit with head's files on top of it is what the planner compares.
   const reachedSince = (tested) => {

@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { APP_JOBS, BATCH_JOBS, runJobs } from './tested-base.mjs';
 
 // A ready pull request tests its merge with main, and the push run after the
 // merge would test the same apps again. So the pull request's planner logs the
@@ -36,8 +37,11 @@ function parseTests(log) {
   return tests;
 }
 
+const isAppJob = ({ name }) => [...APP_JOBS, ...BATCH_JOBS].some((id) => name.startsWith(`${id} (`));
+
 // What the green ready run of each pull request merged in `base..head` tested,
 // newest merge first, and why a merge has none. The tested commits are fetched.
+// Throws when a run on main in that range may have failed one of those tests.
 export async function mergedPullRequestTests({ base, head, cwd, env = process.env }) {
   const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 20_000 }).trim();
   const { GITHUB_REPOSITORY: repository, GITHUB_TOKEN: token, GITHUB_API_URL: apiUrl = 'https://api.github.com' } = env;
@@ -64,6 +68,18 @@ export async function mergedPullRequestTests({ base, head, cwd, env = process.en
     }
     return { reason: `#${pull.number} has no green ready run that lists its tests` };
   };
+  const since = new Set(git('rev-list', `${base}..${head}`).split('\n'));
+  const listed = await Promise.all(['ci.yml', 'main-ci.yml'].map((workflow) => get(`actions/workflows/${workflow}/runs?branch=main&status=completed&per_page=100`)));
+  for (const run of listed.flatMap((list) => list.workflow_runs)) {
+    if (!since.has(run.head_sha) || run.event === 'pull_request' || run.conclusion === 'success') continue;
+    // A push that a newer one replaced started no app job. A job that reached
+    // its time limit can be the only one that did not pass in a cancelled run.
+    if (run.conclusion === 'cancelled') {
+      const jobs = await runJobs({ repository, runId: run.id, attempt: run.run_attempt, token, apiUrl });
+      if (!jobs.some((job) => isAppJob(job) && job.conclusion !== 'success')) continue;
+    }
+    throw new Error(`run ${run.id} on main did not pass since the tested base`);
+  }
   const merges = git('rev-list', '--first-parent', `--max-count=${MERGES}`, `${base}..${head}`).split('\n').filter(Boolean);
   const found = await Promise.all(merges.map(async (merge) => ({ merge, ...await passed(merge).catch((error) => ({ reason: error.message })) })));
   return found.map((each) => {

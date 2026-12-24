@@ -670,9 +670,8 @@ The three extra segmentations take about 125, 126 and 54 s (nightly run
 whole-catalogue run.
 
 A failed site job names no app, so the next push to main diffs from the last
-green `ci` run instead: it checks the apps that the merges
-since that run reach, its own change's apps, the apps whose own jobs failed and
-the canaries. That covers what
+green `ci` run instead and carries no app: it checks the apps that the merges
+since that run reach, its own change's apps and the canaries. That covers what
 a failed push run checked, since that run's changes are among those merges. It
 does not cover an app that a failed nightly run found broken but no merge since
 the last green run reaches. The next nightly run checks it again, as does a
@@ -903,7 +902,7 @@ last green run; replayed, the second of them selects synthsr alone. The push
 goes back to the last green run after a failed job that belongs to no app, such
 as the plan itself or a site job (it checked only the apps of its own run), a
 job of that attempt that has not finished, or an app id the registry does not
-know. It still selects the apps whose own jobs failed there. A carried app runs all its jobs again, but a push
+know. A carried app runs all its jobs again, but a push
 leaves out `@slow` tests, so an app a nightly failed in a `@slow` test is
 retested in full only by the next nightly. The agentic jobs only the nightly
 or a dispatch runs (`agent-interactions`, `processing-workflows`) are not

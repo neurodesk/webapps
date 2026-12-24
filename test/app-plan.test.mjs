@@ -2460,14 +2460,23 @@ test('a push repeats no test that passed in the pull request it merges', async (
     'actions/runs/70/attempts/2/jobs': { jobs: [{ id: 71, name: 'app-plan', conclusion: 'success' }, { id: 72, name: 'app-tests (niimath, apps/niimath)', conclusion: 'success' }] },
     'actions/jobs/71/logs': ready,
   };
-  const push = async (changes = {}, { event = 'push', pushed = head, args = [] } = {}) => {
+  const push = async (changes = {}, { event = 'push', pushed = head, args = [], env = {} } = {}) => {
     for (const key of Object.keys(api)) delete api[key];
     Object.assign(api, answers, changes);
-    return plan(event, ['--base', 'last-success', '--head', pushed, ...args]);
+    return plan(event, ['--base', 'last-success', '--head', pushed, ...args], env);
   };
+  // A push run on main of the commit between the base and head.
+  const mainRan = (conclusion, jobs) => ({
+    'actions/workflows/main-ci.yml/runs?branch=main': { workflow_runs: [{ id: 2, name: 'main-ci', event: 'push', run_attempt: 1, head_branch: 'main', head_sha: later, conclusion }] },
+    'actions/runs/2/attempts/1/jobs': { jobs },
+  });
 
-  const calmar = startedTests(await push());
-  assert.deepEqual([calmar.unit, calmar.browser], [['calmar'], ['calmar']]);
+  // A newer push replaced this run before it tested anything.
+  const replaced = mainRan('cancelled', [{ name: 'build', conclusion: 'success' }, { name: 'checks / app-plan', conclusion: 'cancelled' }]);
+  for (const changes of [{}, replaced]) {
+    const calmar = startedTests(await push(changes));
+    assert.deepEqual([calmar.unit, calmar.browser], [['calmar'], ['calmar']]);
+  }
   // ci.yml batches: with nothing left to run, every matrix is empty and the site checks keep their apps.
   const nothing = await push({}, { pushed: upToDate, args: ['--batch'] });
   assert.deepEqual(['apps', 'app_batches', 'browser_apps', 'browser_batches', 'gpu_apps'].map((key) => nothing[`has_${key}`]), Array(5).fill('false'));
@@ -2483,10 +2492,14 @@ test('a push repeats no test that passed in the pull request it merges', async (
       'actions/workflows/ci.yml/runs?branch=main': { workflow_runs: [{ ...green, conclusion: 'failure' }] },
       'actions/runs/1/attempts/1/jobs': { jobs: [{ name: 'app-tests (niimath, apps/niimath)', conclusion: 'failure' }] },
     }],
-    ['that failed run also failed a site check, so the base is an older green run', {
-      'actions/workflows/ci.yml/runs?branch=main': { workflow_runs: [{ ...green, conclusion: 'failure' }, { ...green, id: 2 }] },
-      'actions/runs/1/attempts/1/jobs': { jobs: [{ name: 'app-tests (niimath, apps/niimath)', conclusion: 'failure' }, { name: 'site-audit', conclusion: 'failure' }] },
-    }],
+    // The base is then the green run before it, which does not name niimath.
+    ['a newer run on main failed an app and a site check', mainRan('failure', [
+      { name: 'checks / app-tests (niimath, apps/niimath)', conclusion: 'failure' }, { name: 'checks / site-audit', conclusion: 'failure' },
+    ])],
+    ['a newer run on main stopped at the time limit of an app job', mainRan('cancelled', [
+      { name: 'checks / app-plan', conclusion: 'success' }, { name: 'checks / browser-e2e-batch (1/1, niimath)', conclusion: 'cancelled' },
+    ])],
+    ['a re-run', {}, { env: { GITHUB_RUN_ATTEMPT: '2' } }],
     ['a dispatched run', {}, { event: 'workflow_dispatch' }],
   ]) {
     const started = startedTests(await push(changes, options));
