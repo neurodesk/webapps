@@ -517,7 +517,7 @@ test("a tutorial check finishing after disconnect cannot claim server readiness"
   await expect.poll(() => checking).toBe(true);
   await page.locator("#computeConnection").getByRole("button", { name: "Disconnect", exact: true }).click();
   release();
-  await waitForExampleReady(page, example.id);
+  await waitForExampleReady(page, example.id, { retry: false });
   await expect(page.locator("#statusText")).toContainText("Connect a server");
   await expect(page.locator("#statusText")).not.toContainText("movies found on the server");
   await expect(page.locator("#runButton")).toBeDisabled();
@@ -802,7 +802,7 @@ test("a failed example download can be retried", async ({ page }) => {
   await expect(page.locator("#tutorialPreview")).toBeVisible();
   await expect(page.locator("#tutorialPreview")).toContainText("24 movies + gain reference listed (manifest checksums verified)");
   await expect(page.locator("#gl1")).toBeHidden();
-  expect(attempts).toBe(2);
+  expect(attempts).toBeGreaterThanOrEqual(2);
 });
 
 

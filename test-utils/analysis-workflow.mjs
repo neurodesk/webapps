@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { waitForExampleReady } from './example-ready.mjs';
 import { selectExample } from './load-example.mjs';
 
 const stage = key => '#resultList [data-stage="' + key + '"] .nd-download-btn';
@@ -9,7 +8,7 @@ const picker = 'select[data-neurodesk-example]';
 
 export function verifyExampleTable(id, header, count, statistic, value, verifyRows) {
   return async (page, { download, example }) => {
-    await waitForExampleReady(page, id, { selectFirst: true, timeoutMs: 90_000 });
+    await selectExample(page, id);
     await page.locator('#runButton').click();
     await expect(page.locator('#statusText')).toHaveText('Analysis complete', { timeout: 150000 });
     const csv = await download(stage('table'));

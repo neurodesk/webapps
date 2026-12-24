@@ -15,6 +15,9 @@ function runningTest() {
  * host cannot be reached. The time this takes, up to `timeoutMs`, is added to
  * the running test's own time limit.
  *
+ * Call it from a test or `beforeEach`, after any `test.setTimeout()` and one at a
+ * time. In `beforeAll`, Playwright reports the test's limit, not the hook's.
+ *
  * @param {import('@playwright/test').Page} page
  * @param {string} id
  * @param {{ timeoutMs?: number, retry?: boolean }} [options] `retry: false` is for

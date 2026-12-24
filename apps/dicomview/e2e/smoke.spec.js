@@ -130,7 +130,7 @@ test('dicompare fails, cancels and retries, then summarises the example and chec
     };
   });
   await page.goto('./');
-  await picker(page).selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(status(page)).toHaveText(EXAMPLE_SERIES, { timeout: 180000 });
   await page.locator('#protocolSection > summary').click();
   const button = page.locator('#protocolButton');
