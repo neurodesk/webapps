@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import test from 'node:test';
-import { observePageDiagnostics } from '../scripts/desktop/page-diagnostics.mjs';
+import { failedResponse, observePageDiagnostics } from '../scripts/desktop/page-diagnostics.mjs';
 
 test('a failed shell request records its URL, resource and transport error', () => {
   const page = new EventEmitter();
@@ -42,4 +42,15 @@ test('cleanup aborts and absent transport details remain diagnostics only', () =
   }
   assert.deepEqual(diagnostics.requestFailures.map(failure => failure.error), ['net::ERR_ABORTED', null]);
   assert.deepEqual(Object.keys(diagnostics).sort(), ['consoleErrors', 'requestFailures']);
+});
+
+test('an error response fails the check, except the compute probe and a mounted folder', () => {
+  const page = { url: () => 'http://localhost:4173/cryo-em/' };
+  const failed = (status, url) => failedResponse({ status: () => status, url: () => url }, page);
+  assert.equal(failed(404, 'http://localhost:4173/cryo-em/assets/missing.wasm'), '404 http://localhost:4173/cryo-em/assets/missing.wasm');
+  assert.equal(failed(404, 'http://127.0.0.1:9000/api/v1/info'), '404 http://127.0.0.1:9000/api/v1/info');
+  assert.equal(failed(500, 'http://localhost:4173/api/v1/info'), '500 http://localhost:4173/api/v1/info');
+  for (const [status, url] of [[200, 'http://localhost:4173/cryo-em/'], [404, 'http://localhost:4173/api/v1/info'], [404, 'http://localhost:4173/_local/1/zarr.json']]) {
+    assert.equal(failed(status, url), null);
+  }
 });
