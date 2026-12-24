@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { selectExample } from '../../../test-utils/load-example.mjs';
 
 const examples = JSON.parse(await readFile(new URL('../examples.json', import.meta.url)));
 for (const id of ['stroke-dwi-adc-soop', 'stroke-dwi-adc-isles2022']) {
@@ -11,8 +12,7 @@ for (const id of ['stroke-dwi-adc-soop', 'stroke-dwi-adc-isles2022']) {
     test.setTimeout(1800000);
     await page.goto('/');
     await page.waitForFunction(() => globalThis.app?.nv?.canvas, null, { timeout: 60000 });
-    await page.locator('select[data-neurodesk-example]').selectOption(id);
-    await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', { timeout: 120000 });
+    await selectExample(page, id);
     expect(await page.evaluate(() => app.diffusionSeedReady())).toBe(true);
     expect(await page.evaluate(() => app.structuralFile)).toBeNull();
     await page.locator('#runLesionPreparationButton').click();
@@ -45,8 +45,7 @@ for (const id of ['stroke-dwi-adc-soop', 'stroke-dwi-adc-isles2022']) {
     }
     await page.screenshot({ path: test.info().outputPath(`${id}.png`), fullPage: true });
     if (id === 'stroke-dwi-adc-soop') {
-      await page.locator('select[data-neurodesk-example]').selectOption('stroke-dwi-adc-isles2022');
-      await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', { timeout: 120000 });
+      await selectExample(page, 'stroke-dwi-adc-isles2022');
       expect(await page.evaluate(() => app.maskReviewActive)).toBe(false);
       expect(await page.evaluate(() => app.lesionMaskConfirmed)).toBe(false);
       await expect(page.locator('#downloadEditedLesionMaskButton')).toBeDisabled();
@@ -61,8 +60,7 @@ async function checkNamedCases(page) {
   const selector = page.locator('[data-neurodesk-examples]');
   // Each entry loads the scan it names; choosing one again repeats it, and switching replaces the previous case.
   for (const id of ['stroke-dwi-adc-soop', 'stroke-dwi-adc-isles2022', 'stroke-dwi-adc-isles2022', 'stroke-dwi-adc-soop']) {
-    await page.locator('select[data-neurodesk-example]').selectOption(id);
-    await expect(selector).toHaveAttribute('data-example-state', 'ready', { timeout: 120000 });
+    await selectExample(page, id);
     await expect(selector).toHaveAttribute('data-example-id', id);
     const example = examples.find(item => item.id === id);
     await expect(selector.locator('[role="status"]')).toHaveText(`${example.label} loaded.`);
@@ -104,8 +102,7 @@ test.describe('download fault injection', () => {
     await expect(selector).toHaveAttribute('data-example-state', 'error', { timeout: 30000 });
     expect(await page.evaluate(() => app.deepIslesDwiFile)).toBeNull();
     await page.unroute(soop.files[0].url);
-    await menu.selectOption(soop.id);
-    await expect(selector).toHaveAttribute('data-example-state', 'ready', { timeout: 120000 });
+    await selectExample(page, soop.id);
     await expect(selector).toHaveAttribute('data-example-id', soop.id);
     let release;
     const gate = new Promise(resolve => { release = resolve; });
@@ -122,8 +119,7 @@ test.describe('download fault injection', () => {
     await expect(page.locator('#patientAge')).toHaveValue('');
     release();
     await page.unroute(isles.files[0].url);
-    await menu.selectOption(isles.id);
-    await expect(selector).toHaveAttribute('data-example-state', 'ready', { timeout: 120000 });
+    await selectExample(page, isles.id);
     await expect(selector).toHaveAttribute('data-example-id', isles.id);
   });
 
@@ -157,8 +153,7 @@ test.describe('download fault injection', () => {
     await menu.selectOption(first.id);
     const aborted = (await requested).response().catch(() => null);
     await cancel.click();
-    await menu.selectOption(second.id);
-    await expect(selector).toHaveAttribute('data-example-state', 'ready', { timeout: 120000 });
+    await selectExample(page, second.id);
     await expect(page.locator('#patientAge')).toHaveValue('38');
     release();
     expect(await aborted).toBeNull();
@@ -188,8 +183,7 @@ test.describe('download fault injection', () => {
     await menu.selectOption(soop.id);
     await page.waitForFunction(() => globalThis.releaseStaleRead, null, { timeout: 120000 });
     await cancel.click();
-    await menu.selectOption(second.id);
-    await expect(selector).toHaveAttribute('data-example-state', 'ready', { timeout: 120000 });
+    await selectExample(page, second.id);
     await expect(page.locator('#patientAge')).toHaveValue('38');
     await page.evaluate(() => {
       globalThis.releaseStaleRead();
@@ -275,8 +269,7 @@ test.describe('a local diffusion file that finishes decoding late', () => {
     const second = examples.find(item => item.id === 'stroke-lesion-m2001');
     // An example loaded meanwhile is a new subject: the pending local file must not join it.
     await hold('Dwi', 'held-local-DWI.nii');
-    await page.locator('select[data-neurodesk-example]').selectOption(second.id);
-    await expect(selector).toHaveAttribute('data-example-state', 'ready', { timeout: 120000 });
+    await selectExample(page, second.id);
     await expect(page.locator('#patientAge')).toHaveValue('38');
     expect(await release('held-local-DWI.nii')).toBe('AbortError');
     await expect(selector).toHaveAttribute('data-example-id', second.id);

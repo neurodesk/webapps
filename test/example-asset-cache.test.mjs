@@ -319,8 +319,7 @@ test('each page-asset app\'s audit files hold what its page fetched from other h
   // What each page fetched from other hosts in the audit on 2026-11-16, besides its example.
   const fetched = {
     deface: [
-      'https://huggingface.co/datasets/neurodeskorg/webapps/resolve/67c378c8f8ac5313e5dbeee4c8d95ebe2a2f79c9/reg/templates/avg152T1.nii.gz',
-      'https://huggingface.co/datasets/sbollmann/neurodesk-webapps-assets/resolve/49b12b87f4e5def9672cf582b93ecd4a54273608/deface/avg152T1mask.nii.gz',
+      'https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3390ec024ac302bde8f365a4f6169b4a1580538f/fastprep/templates/tpl-MNI152NLin2009cAsym/tpl-MNI152NLin2009cAsym_res-01_T1w.nii.gz',
     ],
     disconnectome: ['https://huggingface.co/datasets/neurodeskorg/webapps/resolve/544f1362f367355e61a85e0694f5075aba2792b6/reg/templates/MNI152_T1_1mm_brain.nii.gz'],
     qsmbly: ['https://unpkg.com/@yaireo/tagify@4.39.0/dist/tagify.js', 'https://unpkg.com/@yaireo/tagify@4.39.0/dist/tagify.css'],

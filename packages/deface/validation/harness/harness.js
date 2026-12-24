@@ -11,7 +11,7 @@ globalThis.runCase = async ({ id, method }) => {
   const result = await deface({
     input: await fetchBytes('/input/example'),
     method,
-    templates: { template: await fetchBytes('/input/template'), mask: await fetchBytes('/input/mask') },
+    template: await fetchBytes('/input/template'),
     niimath,
     mindgrab,
     mindgrabOptions: { backend: 'cpu', assetPath: '/mindgrab/' },

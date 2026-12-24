@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/tumor-kinetics",
-  "version": "0.1.20261219",
+  "version": "0.2.20261224",
   "description": "Pure-JavaScript longitudinal tumor volumetry, threshold-derived RECIST 1.1 / RANO-BM / RANO 2.0 tracking, nonlinear growth kinetics, and spatial change mapping.",
   "license": "MIT",
   "type": "module",

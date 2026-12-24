@@ -38,6 +38,17 @@ let pairingServer = null;
 let baseUrl = external;
 let pairingUrl = externalPairing;
 let token;
+let fileLinks = true;
+
+// Windows needs administrator rights or developer mode for a link to a file, but not for a junction.
+function linkFile(target, path) {
+  try {
+    symlinkSync(target, path);
+  } catch (error) {
+    if (process.platform !== 'win32' || error.code !== 'EPERM') throw error;
+    fileLinks = false;
+  }
+}
 
 function buildFixture(root, outside) {
   for (const name of ['2026-11', 'links', 'paging', 'vanishing', 'gain']) rmSync(join(root, name), { recursive: true, force: true });
@@ -48,9 +59,9 @@ function buildFixture(root, outside) {
   writeFileSync(join(grid, 'notes.txt'), 'notes\n');
   writeFileSync(join(grid, 'raw/frame.tiff'), 'frame\n');
   mkdirSync(join(root, 'links'));
-  symlinkSync(join(outside, 'secret.tiff'), join(root, 'links/escape.tiff'));
-  symlinkSync(outside, join(root, 'links/escape-dir'));
-  symlinkSync('../2026-11/grid3/FoilHole_1.tiff', join(root, 'links/inside.tiff'));
+  linkFile(join(outside, 'secret.tiff'), join(root, 'links/escape.tiff'));
+  symlinkSync(outside, join(root, 'links/escape-dir'), 'junction');
+  linkFile('../2026-11/grid3/FoilHole_1.tiff', join(root, 'links/inside.tiff'));
   mkdirSync(join(root, 'paging'));
   for (let index = 0; index < PAGING_FILES; index += 1) writeFileSync(join(root, 'paging', `file-${String(index).padStart(4, '0')}.tiff`), '');
   mkdirSync(join(root, 'vanishing'));
@@ -257,7 +268,7 @@ test('roots list one directory level without dotfiles or escaping links', async 
   assert.equal(folder.kind, 'directory');
   assert.equal(folder.bytes, null);
   const links = await client.entries(ROOT, 'links');
-  assert.deepEqual(links.entries.map(entry => [entry.name, entry.kind]), [['inside.tiff', 'file']]);
+  assert.deepEqual(links.entries.map(entry => [entry.name, entry.kind]), fileLinks ? [['inside.tiff', 'file']] : []);
 });
 
 test('listings refuse paths outside the root as not found', async () => {
@@ -343,7 +354,7 @@ test('import specs that leave the root or match nothing are invalid', async () =
   await assert.rejects(client.submit(importSpec('f'.repeat(32)), {}), isInvalid, 'unknown project');
   // A link that stays inside the root is refused too: jobs read the folder at
   // /data/<root>, where a link's host target does not exist.
-  await assert.rejects(client.submit(importSpec(project.id, 'links', 'inside.tiff'), {}), error => isInvalid(error) && /symbolic link/.test(error.message));
+  if (fileLinks) await assert.rejects(client.submit(importSpec(project.id, 'links', 'inside.tiff'), {}), error => isInvalid(error) && /symbolic link/.test(error.message));
   assert.deepEqual((await client.project(project.id)).jobs.length, 0, 'refused specs allocate no job directory');
   await client.removeProject(project.id);
 });
@@ -487,7 +498,7 @@ test('a job directory swapped for a symlink to outside the project serves nothin
   writeFileSync(join(outside, 'movies.star'), 'outside the project\n');
   const jobDir = join(dataDir, 'projects', project.id, 'Import/job001');
   rmSync(jobDir, { recursive: true });
-  symlinkSync(outside, jobDir);
+  symlinkSync(outside, jobDir, 'junction');
   const response = await raw(`jobs/${imported.id}/outputs/${name}`);
   assert.equal(response.status, 404);
   await client.removeProject(project.id);

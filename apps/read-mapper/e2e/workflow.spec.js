@@ -1,6 +1,7 @@
 import { regressionFixtures, addRegressionFixture } from '../../../test-utils/example-fixtures.mjs';
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = [...regressionFixtures('read-mapper'), ...JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"))];
 
@@ -8,7 +9,7 @@ test("pinned synthetic amplicon maps 112/120 reads and downloads SAM and BAM", a
   const example = examples[0];
   await page.goto("./");
   await addRegressionFixture(page, example);
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toContainText("synthetic-reads.fastq", { timeout: 60000 });
   await expect(page.locator("#refInfo")).toContainText("synthetic-amplicon.fasta");
   await page.locator("#runButton").click();
@@ -46,7 +47,7 @@ test("pinned synthetic amplicon maps 112/120 reads and downloads SAM and BAM", a
 test("real SARS-CoV-2 SRR11140744 MiSeq example maps 356/400 reads onto NC_045512.2", async ({ page }) => {
   const realExample = examples[1];
   await page.goto("./");
-  await page.locator("select[data-neurodesk-example]").selectOption(realExample.id);
+  await selectExample(page, realExample.id);
   await expect(page.locator("#fileInfo")).toContainText("srr11140744-sars2-400reads.fastq", { timeout: 60000 });
   await expect(page.locator("#refInfo")).toContainText("sars2-NC_045512.2.fasta");
   await page.locator("#runButton").click();

@@ -3,6 +3,7 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { analysisBrowserTests } from "../../../test-utils/analysis-workflows.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
@@ -38,11 +39,7 @@ analysisBrowserTests(test, automation.app, examples[0]);
 test("switches between SRTM2, LoganRef, and PatlakRef with model-specific artifacts and plots", async ({ page }) => {
   test.setTimeout(180000);
   await page.goto("./");
-  const picker = page.locator("select[data-neurodesk-example]");
-  await picker.selectOption(examples[0].id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", {
-    timeout: 120000,
-  });
+  await selectExample(page, examples[0].id);
 
   // SRTM2 (auto k2')
   await page.locator("#model").selectOption("SRTM2");

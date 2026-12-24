@@ -13,9 +13,10 @@ async function execGh(args, { signal } = {}) {
   return stdout;
 }
 
-// GitHub answers large job listings with an occasional 502; retry those.
+// GitHub answers large job listings with an occasional 502 or drops the
+// connection, which `gh` words in several ways; retry those.
 // Each attempt is one call of `send`.
-const RETRYABLE = /HTTP 5\d\d|timed out|ECONNRESET/;
+const RETRYABLE = /HTTP 5\d\d|timed out|timeout|ECONNRESET|connection reset|stream error|unexpected EOF/;
 async function retried(send, args, attempts = 4) {
   for (let attempt = 1; ; attempt += 1) {
     try {

@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { omopWorkflowTests } from '../../../test-utils/omop-workflow.mjs';
 import { verifyOffline } from '../test/offline.mjs';
+import { selectExample } from '../../../test-utils/load-example.mjs';
 
 const [gibleed, syntheaParquet] = JSON.parse(readFileSync(new URL('../examples.json', import.meta.url)));
 
@@ -14,7 +15,7 @@ omopWorkflowTests(gibleed, {
 
 test('loads OMOP CDM v5.4 Parquet archive via DuckDB-WASM and inspects exact table counts', async ({ page }) => {
   await page.goto('./');
-  await page.locator('select[data-neurodesk-example]').selectOption(syntheaParquet.id);
+  await selectExample(page, syntheaParquet.id);
   await expect(page.locator('#fileInfo')).toHaveText(syntheaParquet.files[0].name, { timeout: 90_000 });
   await page.locator('#runButton').click();
   await expect(page.locator('#statusText')).toHaveText('Analysis complete', { timeout: 90_000 });

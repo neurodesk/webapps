@@ -3,6 +3,7 @@ import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { analysisBrowserTests } from "../../../test-utils/analysis-workflows.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
@@ -43,8 +44,7 @@ test("3T abdomen mono_exp and 3T iron phantom sqexp compute verified maps and do
   const state = page.locator("[data-neurodesk-examples]");
 
   // Example 1: 3T abdomen nominal in-phase (mono_exp)
-  await picker.selectOption(examples[0].id);
-  await expect(state).toHaveAttribute("data-example-state", "ready", { timeout: 60000 });
+  await selectExample(page, examples[0].id);
   await expect(page.locator("#runButton")).toBeEnabled();
   await page.locator("#runButton").click();
   await expect(page.locator("#report table tbody tr")).toHaveCount(1, { timeout: 60000 });
@@ -66,8 +66,7 @@ test("3T abdomen mono_exp and 3T iron phantom sqexp compute verified maps and do
   expect(r2sDl.suggestedFilename()).toBe("r2star-iron_r2star_s1.nii");
 
   // Example 2: 3T FeCl3/NiCl2 phantom (sqexp)
-  await picker.selectOption(examples[1].id);
-  await expect(state).toHaveAttribute("data-example-state", "ready", { timeout: 60000 });
+  await selectExample(page, examples[1].id);
   await expect(page.locator("#model")).toHaveValue("sqexp");
   await page.locator("#runButton").click();
   await expect(page.locator("#report table tbody tr")).toHaveCount(1, { timeout: 60000 });
@@ -116,8 +115,7 @@ test.describe("example failure, cancel, retry, and primary replacement with Undo
     await picker.selectOption(examples[0].id);
     await expect(state).toHaveAttribute("data-example-state", "error", { timeout: 15000 });
     await page.unroute(glob);
-    await picker.selectOption(examples[0].id);
-    await expect(state).toHaveAttribute("data-example-state", "ready", { timeout: 60000 });
+    await selectExample(page, examples[0].id);
 
     const origTes = await page.locator("#echoTimesMs").inputValue();
     expect(origTes).toContain("4.61");

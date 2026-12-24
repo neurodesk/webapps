@@ -17,9 +17,11 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { parse } from 'yaml';
 import { changedManifests, changedPathsFromGit, createAppPlan, E2E_TEST_DATA, pairLinuxTests, staticProvisionerIds, UnreadableDiffError } from './lib/app-plan.mjs';
+import { batchResult } from './lib/app-batch.mjs';
 import { compareSelection, expectedApps, failureCandidates, parseableClosure, republishedPackages, supersededMerges, uncheckedRules, workspaceClosures } from './lib/app-plan-shadow.mjs';
 import { loadAppsRegistry, repoRoot } from './lib/apps-registry.mjs';
-import { listCiJobs, listCiRuns, mapLimited, mergedPullRequests } from './lib/github-actions.mjs';
+import { jobLog, listCiJobs, listCiRuns, mapLimited, mergedPullRequests } from './lib/github-actions.mjs';
+import { BATCH_JOBS } from './lib/tested-base.mjs';
 import { loadConservativeWorkspaceGraph, WorkspaceGraphConfigurationError } from './lib/workspace-graph.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -116,7 +118,7 @@ async function shadow(pr, scratch) {
     let graph = null;
     let configuration = null;
     try {
-      graph = await loadConservativeWorkspaceGraph(join(dir, 'head'));
+      graph = await loadConservativeWorkspaceGraph(join(dir, 'head'), { optionalJobs: BATCH_JOBS });
     } catch (error) {
       if (!(error instanceof WorkspaceGraphConfigurationError)) throw error;
       configuration = error.message;
@@ -167,8 +169,9 @@ async function shadow(pr, scratch) {
 }
 
 const APP_JOB = /^(app-tests|browser-e2e|browser-e2e-gpu)(?:-extra)? \(([^,)]+)/;
+const BATCH_JOB = new RegExp(`^(?:${BATCH_JOBS.join('|')}) \\(`);
 
-// Main's CI in order, with each app's outcome over its per-app jobs.
+// Main's CI in order, with each app's outcome over its own jobs and its batches.
 async function mainHistory(since) {
   const runs = (await listCiRuns({ since, branch: 'main' }))
     .filter((run) => ['push', 'schedule', 'workflow_dispatch'].includes(run.event))
@@ -176,9 +179,17 @@ async function mainHistory(since) {
   return mapLimited(runs, 6, async (run) => {
     const apps = new Map();
     for (const job of await listCiJobs(run.id)) {
+      if (!['success', 'failure'].includes(job.conclusion)) continue;
       const app = job.name.match(APP_JOB)?.[2];
-      if (!app || !['success', 'failure'].includes(job.conclusion)) continue;
-      if (apps.get(app) !== 'failure') apps.set(app, job.conclusion);
+      let result = null;
+      if (app) result = job.conclusion === 'success' ? { passed: [app], failed: [] } : { passed: [], failed: [app] };
+      else if (BATCH_JOB.test(job.name)) {
+        result = batchResult(await jobLog(job.id));
+        if (!result) console.error(`Run ${run.id}: the log of ${job.name} does not list its apps; they are left out.`);
+        else if (job.conclusion === 'success') result = { passed: [...result.passed, ...result.failed], failed: [] };
+      }
+      for (const each of result?.passed ?? []) if (apps.get(each) !== 'failure') apps.set(each, 'success');
+      for (const each of result?.failed ?? []) apps.set(each, 'failure');
     }
     return { id: run.id, sha: run.head_sha, event: run.event, conclusion: run.conclusion, createdAt: run.created_at, apps };
   });
@@ -191,7 +202,7 @@ function markdown(rows, candidates, superseded) {
   const lines = [
     `Replayed ${done.length} merged pull requests (${rows.length - done.length} skipped). Narrowed: ${narrowed.length}; full catalog: ${done.length - narrowed.length}.`,
     '',
-    `Per-app jobs selected versus full catalog: app-tests ${total('app', 'planned')}/${total('app', 'full')}, browser-e2e ${total('browser', 'planned')}/${total('browser', 'full')}, macOS GPU ${total('gpu', 'planned')}/${total('gpu', 'full')}.`,
+    `Per-app test rows selected versus full catalog, before CI batches the light apps into fewer jobs: app-tests ${total('app', 'planned')}/${total('app', 'full')}, browser-e2e ${total('browser', 'planned')}/${total('browser', 'full')}, macOS GPU ${total('gpu', 'planned')}/${total('gpu', 'full')}.`,
     '',
     `Oracle misses: ${done.reduce((sum, row) => sum + row.misses.length, 0)}.`,
     '',

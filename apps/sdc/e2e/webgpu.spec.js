@@ -17,6 +17,7 @@ import { gunzipSync } from "node:zlib";
 import { readNifti, readNiftiFrames } from "@neurodesk/webapp-components/file-io";
 import { assertHardwareAdapter, gpuBrowser, hardwareGpu, readAdapterInfo } from "../../../test-utils/hardware-gpu.mjs";
 import { adoptPair, pinnedBytes, routeExample } from "./fixtures.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 test.use(gpuBrowser);
 
@@ -239,7 +240,7 @@ test("the app's worker picks the backend and its example field agrees with the n
     };
   });
   await page.goto("/");
-  await page.locator("select[data-neurodesk-example]").selectOption(examples[0].id);
+  await selectExample(page, examples[0].id);
   await expect(page.locator("#runButton")).toBeEnabled({ timeout: 120000 });
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toContainText("Field estimated", { timeout: 120000 });

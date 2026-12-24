@@ -4,30 +4,7 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     # Only what this workflow owns: the builder, the template apps and NeuroFlow's runtime,
-    # scripts and tests. The shared packages they build on are covered by the nightly run below.
-    paths:
-      - '.github/workflows/neuroflow.yml'
-      - 'apps/pipeline-builder/**'
-      - 'apps/n4/**'
-      - 'apps/brain-extraction/**'
-      - 'apps/synthseg/**'
-      - 'apps/dwidenoise/**'
-      - 'apps/degibbs/**'
-      - 'apps/dwicorrect/**'
-      - 'apps/noddi/**'
-      - 'apps/dwi2trx/**'
-      - 'apps/calmar/tests/fixtures/synthstrip-mini/**'
-      - 'packages/desktop/neuroflow/**'
-      - 'test/neuroflow*'
-      - 'test/pipeline-builder*'
-      - 'scripts/generate-neuroflow.mjs'
-      - 'scripts/neuroflow-select.mjs'
-      - 'scripts/desktop/neuroflow-*'
-      - 'scripts/desktop/artifact-completion-smoke.mjs'
-      - 'scripts/lib/neuroflow-*'
-  push:
-    branches: [main]
-    # The same paths as a pull request: a run takes hours, and most merges touch a shared tree.
+    # scripts and tests. The nightly run below covers main and the shared packages they build on.
     paths:
       - '.github/workflows/neuroflow.yml'
       - 'apps/pipeline-builder/**'
@@ -65,8 +42,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Release bookkeeping (changelogs, version bumps) runs this workflow neither
-  # for a pull request nor for a push to main (scripts/lib/workflow-gate.mjs).
+  # Release bookkeeping (changelogs, version bumps) does not run this workflow
+  # for a pull request (scripts/lib/workflow-gate.mjs).
   gate:
     if: (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft'))
     uses: ./.github/workflows/pr-gate.yml

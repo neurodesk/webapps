@@ -1,5 +1,12 @@
 # @neurodesk/study-deidentify
 
+## 0.3.20261224
+
+### Patch Changes
+
+- Updated dependencies [e17486b]
+  - @neurodesk/deface@1.7.20261224
+
 ## 0.2.20261219
 
 ### Minor Changes

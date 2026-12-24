@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { decode } from "fast-png";
 import { syntheticLesionPng } from "../test/offline.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -32,7 +33,7 @@ test("real ISIC example runs through DullRazor + experimental ABCD analysis, vie
   const example = examples[0]; // ISIC_0000022.jpg (melanoma in situ with hairs)
   await page.goto("./");
 
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, { timeout: 60000 });
   await expect(page.locator("#runButton")).toBeEnabled();
 

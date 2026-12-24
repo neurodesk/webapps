@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { decode } from "fast-png";
 import { syntheticCephPng } from "../test/offline.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = [...regressionFixtures('ceph-tracer'), ...JSON.parse(
   readFileSync(new URL("../examples.json", import.meta.url), "utf8"),
@@ -38,7 +39,7 @@ test("real pinned synthetic example computes all 6 schools, updates SNB/ANB when
   await page.goto("./");
 
   await addRegressionFixture(page, example);
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, {
     timeout: 60000,
   });
@@ -219,9 +220,7 @@ test("Aariz clinical example auto-applies 10 px/mm calibration and preserves it 
   );
 
   await page.goto("./");
-  const picker = page.getByRole("combobox", { name: "Input", exact: true });
-  await picker.selectOption(clinical.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 30000 });
+  await selectExample(page, clinical.id);
   await expect(page.locator("#fileInfo")).toContainText("10.0 px/mm (Aariz clinical)");
   await expect(page.locator("#pixelsPerMm")).toHaveValue("10");
 

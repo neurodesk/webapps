@@ -355,7 +355,11 @@ test('every embedded version site in the real repo resolves', async () => {
   for (const [appId, sites] of Object.entries(EMBEDDED_VERSION_SITES)) {
     for (const site of sites) {
       const text = await readFile(join(repoRoot, site.file), 'utf8');
-      assert.ok(site.pattern.test(text), `${appId}: ${site.file} matches its version pattern`);
+      const lf = text.replaceAll('\r\n', '\n');
+      // Git checks Cargo files out with CRLF on Windows.
+      for (const [ending, checkout] of [['LF', lf], ['CRLF', lf.replaceAll('\n', '\r\n')]]) {
+        assert.ok(site.pattern.test(checkout), `${appId}: ${site.file} matches its version pattern with ${ending} line endings`);
+      }
     }
   }
   const pkg = [...packages.values()].find((item) => item.id === 'zarro');

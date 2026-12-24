@@ -1,8 +1,10 @@
 import { regressionFixtures, addRegressionFixture } from '../../../test-utils/example-fixtures.mjs';
-import { download } from "../../../test-utils/analysis-workflow.mjs";
+import { download as downloadOutput } from "../../../test-utils/analysis-workflow.mjs";
 import { verifyOffline } from "../test/offline.mjs";
 import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import { gunzipSync, unzipSync } from "fflate";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = [...regressionFixtures('limbstack'), ...JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"))];
 
@@ -27,7 +29,7 @@ test.describe("LimbStack MRI", () => {
     const selector = page.locator("select[data-neurodesk-example]");
     await expect(selector).toBeVisible();
     await addRegressionFixture(page, regressionFixtures('limbstack')[0]);
-    await selector.selectOption("synthetic-lower-limb");
+    await selectExample(page, "synthetic-lower-limb");
 
     // Wait for classification summary to appear and Run to enable
     await expect(page.locator("#fileInfo")).toContainText("3 stacks", { timeout: 30_000 });
@@ -40,7 +42,12 @@ test.describe("LimbStack MRI", () => {
     await page.locator("#tractSettings > summary").click();
     await page.locator("#trackScale").selectOption("0.25");
     await page.locator("#runButton").click();
-    await expect(page.locator("#statusText")).toContainText("Done", { timeout: 120_000 });
+    const outputsAtFullProgress = await page.waitForFunction(() => {
+      const outputs = document.querySelectorAll("#resultList [data-stage]").length;
+      return document.querySelector("#status progress").value === 1 && { outputs };
+    }, null, { timeout: 120_000 });
+    expect((await outputsAtFullProgress.jsonValue()).outputs).toBeGreaterThan(0);
+    await expect(page.locator("#statusText")).toContainText("Done");
     await expect(page.locator("#outputSection")).toHaveAttribute("open", "");
 
     // Verify LabelLegend rendered color swatches for GM and SOL and NiiVue viewer loaded output
@@ -89,6 +96,20 @@ test.describe("LimbStack MRI", () => {
     expect(csv).toContain("GM,Medial Gastrocnemius");
     expect(csv).toContain("SOL,Soleus");
 
+    // The bundle holds the same volumes as the individual downloads, and the study cannot change while it is built
+    const pendingBundle = page.waitForEvent("download");
+    const inputsHeld = await page.evaluate(() => {
+      document.querySelector("#downloadAllButton").click();
+      return document.querySelector("#imageInput").disabled;
+    });
+    expect(inputsHeld).toBe(true);
+    const bundle = readFileSync(await (await pendingBundle).path());
+    await expect(page.locator("#imageInput")).toBeEnabled();
+    const { bytes: fa } = await downloadOutput(page, '#resultList [data-stage="fa"] .nd-download-btn');
+    const bundled = unzipSync(new Uint8Array(bundle));
+    expect(Object.keys(bundled)).toEqual(expect.arrayContaining(["DTI_FA.nii.gz", "DTI_tensor.nii.gz", "tracts/GM.tck", "muscle_metrics.csv", "provenance.json"]));
+    expect(Buffer.from(gunzipSync(bundled["DTI_FA.nii.gz"])).equals(Buffer.from(gunzipSync(new Uint8Array(fa))))).toBe(true);
+
     // Re-run tractography with updated FA cutoff (tractSettings is already open)
     await page.locator("#faCutoff").fill("0.15");
     await page.locator("#retrackButton").click();
@@ -116,8 +137,7 @@ test.describe("LimbStack MRI", () => {
     // Retry should succeed once network recovers
     shouldFail = false;
     await addRegressionFixture(page, example);
-    await selector.selectOption(example.id);
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 30_000 });
+    await selectExample(page, example.id);
     await expect(page.locator("#fileInfo")).toContainText("3 stacks");
     await expect(page.locator("#runButton")).toBeEnabled();
   });
@@ -149,7 +169,7 @@ test.describe("LimbStack MRI", () => {
 
     // Retry after cancellation succeeds
     await addRegressionFixture(page, example);
-    await selector.selectOption(example.id);
+    await selectExample(page, example.id);
     await expect(page.locator("#fileInfo")).toContainText("3 stacks", { timeout: 30_000 });
     await expect(page.locator("#runButton")).toBeEnabled();
   });
@@ -160,6 +180,6 @@ test("public calf slabs reconstruct the stitched anatomical grid", async ({ page
   await page.goto("./");
   const picker = page.locator("select[data-neurodesk-example]");
   await expect(picker.locator("option").nth(1)).toHaveAttribute("value", "bolsterlee-calf-s04");
-  const result = await verifyOffline(page, { download: selector => download(page, selector) });
+  const result = await verifyOffline(page, { download: selector => downloadOutput(page, selector) });
   expect(result.filename).toBe("FSE_stitched_native.nii.gz");
 });

@@ -6,6 +6,7 @@ import { installTestExample } from "../../../test-utils/upload-only.mjs";
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { syntheticAirwaySinusNiiGz } from "../test/offline.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const automation = JSON.parse(
   readFileSync(new URL("../automation.json", import.meta.url), "utf8"),
@@ -165,11 +166,7 @@ for (const failure of ["download", "corrupt volume"]) {
     await expect(page.locator("#runButton")).toBeDisabled();
     await expect(picker).toBeEnabled();
 
-    await picker.selectOption(example.id);
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute(
-      "data-example-state",
-      "ready",
-    );
+    await selectExample(page, example.id);
     await expect(page.locator("#runButton")).toBeEnabled();
     expect(attempts).toBe(2);
   });

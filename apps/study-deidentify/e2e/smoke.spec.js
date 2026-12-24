@@ -8,6 +8,7 @@ import { gunzipSync, unzipSync } from "fflate";
 import { exampleCachePath, fillExampleCache } from "../../../scripts/lib/example-asset-cache.mjs";
 import { dicomSeries } from "../../../test-utils/dicom-fixture.mjs";
 import { PATIENTS, canaries, clinicalCsv, ctPhantomSeries, installFakeDirectoryPicker, phantomSeries, xaPhantomSeries } from "./phantom.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
@@ -38,8 +39,7 @@ async function routeStudyExample(page) {
 
 async function loadExample(page) {
   const picker = page.getByRole("combobox", { name: "Input", exact: true });
-  await picker.selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toHaveText("1 participant · 1 series · 120 files");
 }
 
@@ -293,8 +293,7 @@ test("a failed example download can retry the same example", async ({ page }) =>
   await expect(page.locator("#runButton")).toBeDisabled();
   await expect(page.locator("#fileInfo")).toBeHidden();
   await expect(picker).toBeEnabled();
-  await picker.selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+  await selectExample(page, example.id);
   await expect(page.locator("#runButton")).toBeEnabled();
   expect(attempts).toBe(2);
 });
@@ -318,8 +317,7 @@ test("cancelling an example download leaves no study and permits a retry", async
   await expect(page.locator("#runButton")).toBeDisabled();
   await expect(picker).toBeEnabled();
   await page.unroute(example.files[0].url);
-  await picker.selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+  await selectExample(page, example.id);
 });
 
 test("the automation operation returns the archive and records no identifier", { tag: "@slow" }, async ({ page }) => {
@@ -978,8 +976,7 @@ test("failed, cancelled, or busy example loads preserve an existing naming CSV",
   await expect(page.locator("#studyRows tr").nth(1)).toContainText("sub-USER99/anat/sub-USER99_T1w.nii.gz");
 
   // 5) Loading the example cleanly clears the previous study's stale naming CSV after indexing succeeds.
-  await picker.selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toHaveText("1 participant · 1 series · 120 files");
   await expect(page.locator("#mappingInfo")).toBeHidden();
   await expect(page.locator("#studyRows tr")).toContainText("sub-01/anat/sub-01_T1w.nii.gz");

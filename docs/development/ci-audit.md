@@ -37,8 +37,8 @@ test data affect comparisons.
 | Workspace syntax/type tasks | `ci / workspace-contracts` | Preserves workspace checks not replaced by central lint. |
 | Dependency and unused-code analysis | `quality / dependencies` and `quality / unused-code` | Their analyses are distinct from root tests of the tools. |
 | Mutation checks | `quality / mutation` | PR smoke plus the complete scheduled/manual mutation run. |
-| App unit tests and builds | `ci / app-tests` | Affected-app matrix and conservative dependency fallback. |
-| Scientific browser tests | `ci / browser-e2e` and `browser-e2e-gpu` | Pinned data, output parity, CPU and real GPU behavior. Broad PRs defer the GPU matrix to main/nightly under the existing policy. |
+| App unit tests and builds | `ci / app-tests` and `app-tests-batch` | Affected-app matrix and conservative dependency fallback. |
+| Scientific browser tests | `ci / browser-e2e`, `browser-e2e-batch` and `browser-e2e-gpu` | Pinned data, output parity, CPU and real GPU behavior. Broad PRs defer the GPU matrix to main/nightly under the existing policy. |
 | Built runtime assembly | `ci / composite-site` | Requires the assembled production site and the per-app builds. Source-only runtime contract tests belong to root contracts. |
 | Production browser, automation, interface, upload and mobile checks | `ci / site-runtime`, `site-audit`, `site-e2e`, `site-mobile`, `site-webmcp-interaction`, `site-catalog` | Different checks of the one build `composite-site` uploads; retain all. Per-app checks cover the selected apps and canaries on pull requests and pushes, every app nightly. |
 | Agent interactions | Scheduled/manual CI | External model calls are separate from deterministic browser coverage. |

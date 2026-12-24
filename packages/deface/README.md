@@ -14,7 +14,7 @@ WebAssembly and write the same files.
 deface head.nii.gz results                              # allineate (fast)
 deface head.nii.gz results --method allineate_hel       # exhaustive Hellinger
 deface head.nii.gz results --method mindgrab8           # MindGrab, 8 mm border
-deface download-models                                  # MNI template and face mask, once
+deface download-models                                  # MNI template, once
 deface self-check
 ```
 
@@ -37,9 +37,18 @@ niimath runs the frozen BSD-2 WebAssembly build the app uses
 `@neurodesk/node-drivers/niimath`. MindGrab runs `@brainchop/mindgrab`'s threaded
 CPU module through `@neurodesk/node-drivers/mindgrab`: about 50 s and 2.6 GB on the
 1 mm example with 16 cores. Its weights are compiled into the module, so only the
-MNI template (554 KB) and face mask (7 KB) are downloaded, pinned by
+MNI template (13 MB) is downloaded, pinned by
 `model.manifest.json` and checked by SHA-256 on every load. DICOM input needs the
 web app.
+
+## Template and face mask
+
+The template is the MNI152NLin2009cAsym 1 mm head, whose licence allows redistribution.
+`src/face-mask.js` draws the mask in its millimetre space: a surface that follows the
+forehead, cuts back into the eye sockets and runs to the back of the jaw, another that follows the
+back of the scalp, and bounds at the ears and above the head. It stays about 6 mm or more from the template's brain. Until December 2026 the package used avg152T1 and a mask drawn on it,
+neither with a recorded licence, so outputs of the allineate methods differ from
+earlier versions.
 
 ## MindGrab
 

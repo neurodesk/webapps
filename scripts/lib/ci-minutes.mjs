@@ -44,7 +44,7 @@ export function jobTiming(job) {
 export function selectionFromLog(log) {
   const full = log.match(/Full catalog and site selected: (.*)/);
   if (full) return { kind: 'full', reason: full[1].trim() };
-  const narrowed = log.match(/Selected (\d+) of (\d+) apps; site build (runs|skipped)/);
+  const narrowed = log.match(/Selected (\d+) of (\d+) apps; site build (runs|skipped|deferred)/);
   if (!narrowed) return null;
   const [selected, total] = [Number(narrowed[1]), Number(narrowed[2])];
   return { kind: selected === total ? 'full' : selected === 0 ? 'no apps' : 'narrowed', selected, total, site: narrowed[3] === 'runs' };
@@ -57,6 +57,8 @@ export function classifyRun({ planJob, log, jobs, catalogSize }) {
   if (planJob?.conclusion !== 'success') return null;
   const logged = selectionFromLog(log);
   if (logged) return logged;
+  // A batch job's name does not hold its number of apps.
+  if (jobs.some((job) => /^(?:app-tests|browser-e2e)-batch \(/.test(job.name))) return null;
   const created = jobs.filter((job) => /^app-tests(?:-extra)? \(/.test(job.name)
     || (/^browser-e2e(?:-extra)? \(/.test(job.name) && job.steps?.some((step) => step.name === 'Run paired unit tests' && step.conclusion !== 'skipped'))).length;
   // A pull request that adds an app tests one more than main's catalog.

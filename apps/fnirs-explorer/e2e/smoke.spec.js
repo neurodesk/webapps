@@ -2,6 +2,7 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
@@ -42,10 +43,7 @@ test("FRESH Motor and FRESH Audio CC0 examples run, switch all 4 views, export v
 
   // Example 1: FRESH Motor (68 pairs, 4 short, 30 trials)
   const picker = page.locator("select[data-neurodesk-example]");
-  await picker.selectOption(examples[0].id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", {
-    timeout: 60000,
-  });
+  await selectExample(page, examples[0].id);
   await expect(page.locator("#fileInfo")).toContainText("68 fNIRS pairs");
   // Preview traces render immediately on load before clicking Analyze fNIRS
   await expect(page.locator("#emptyState")).toBeHidden();
@@ -124,10 +122,7 @@ test("FRESH Motor and FRESH Audio CC0 examples run, switch all 4 views, export v
   await page.locator("#lengthUnit").selectOption("cm");
 
   // Example 2: FRESH Audio (33 pairs, 8 short, Speech/Noise/Control)
-  await picker.selectOption(examples[1].id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", {
-    timeout: 60000,
-  });
+  await selectExample(page, examples[1].id);
   await expect(page.locator("#lengthUnit")).toHaveValue("auto");
   await expect(page.locator("#fileInfo")).toContainText("33 fNIRS pairs (8 short)");
   await page.locator("#runButton").click();
@@ -199,8 +194,7 @@ test.describe("example failure, cancel, retry, and invalid drop recovery", () =>
     await expect(state).toHaveAttribute("data-example-state", "error");
     await expect(page.locator("#runButton")).toBeDisabled();
     await page.unroute(glob);
-    await picker.selectOption(examples[1].id);
-    await expect(state).toHaveAttribute("data-example-state", "ready", { timeout: 60000 });
+    await selectExample(page, examples[1].id);
     await expect(page.locator("#recordingFiles")).toContainText("fresh_audio_sub04_speech.snirf");
 
     // Dropping a corrupt non-HDF5 file reports an error without wiping the loaded recording

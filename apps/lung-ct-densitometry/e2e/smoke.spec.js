@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { gzipSync } from "node:zlib";
 import { analysisBrowserTests } from "../../../test-utils/analysis-workflows.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
@@ -73,11 +74,7 @@ test("mouse M02 auto-segmentation example parity and preliminary dense-tissue wa
   await expect(page.locator("#imageInput")).toHaveAttribute("data-neurodesk-input", "image");
   await expect(page.locator("#maskInput")).toHaveAttribute("data-neurodesk-input", "mask");
 
-  const picker = page.locator("select[data-neurodesk-example]");
-  await picker.selectOption(examples[1].id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", {
-    timeout: 60000,
-  });
+  await selectExample(page, examples[1].id);
 
   await expect(page.locator("#aerationPreset")).toHaveValue("preclinical_murine");
   await expect(page.locator("#advancedSettings")).toBeVisible();
@@ -154,11 +151,7 @@ test("Clear volume, primary slot drop, and page drop over example keep lung mask
   await expect(page.locator("#maskFiles")).toBeHidden();
 
   // 4. Page-wide drop over loaded Example 1 offers Undo restoring both example files
-  const picker = page.locator("select[data-neurodesk-example]");
-  await picker.selectOption(examples[0].id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", {
-    timeout: 60000,
-  });
+  await selectExample(page, examples[0].id);
   await expect(page.locator("#imageFiles")).toContainText("mouse_thorax_m01_ct140.nii.gz");
   await expect(page.locator("#maskFiles")).toContainText("mouse_thorax_m01_lung_mask.nii.gz");
 

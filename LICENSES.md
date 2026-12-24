@@ -28,7 +28,7 @@ canonical source commit and declared licence for each app are recorded in
 - `apps/vesselboost` and `packages/vesselboost`: MIT (`apps/vesselboost/LICENSE`,
   `packages/vesselboost/LICENSE`, `packages/vesselboost/NOTICE`); QSM.rs and Rust
   third-party notices are under `packages/vesselboost/preprocessing/`, and
-  pretrained model weights retain their manifest terms
+  the pretrained VesselBoost model weights are MIT
 - `apps/limbstack`: `Apache-2.0 AND BSD-3-Clause AND GPL-3.0-or-later AND MPL-2.0 AND MIT`
   because the browser bundle integrates Greedy (`Apache-2.0`), Shoreline
   (`Apache-2.0 AND BSD-3-Clause`), PyHySCO (`GPL-3.0-or-later`), Patch2Self
@@ -68,8 +68,8 @@ canonical source commit and declared licence for each app are recorded in
 - `apps/study-deidentify` and `packages/study-deidentify`: MIT (`apps/study-deidentify/LICENSE`,
   `packages/study-deidentify/LICENSE`); attribution in `apps/study-deidentify/NOTICE`. The app runs
   `@neurodesk/deface` (BSD-2-Clause: niimath and MindGrab), the dcm2niix WebAssembly build and
-  fflate (MIT); the MNI152 template keeps the ICBM152 copyright notice of the Montreal
-  Neurological Institute, and the example DICOM series is CC BY 4.0
+  fflate (MIT); the MNI152NLin2009cAsym template keeps the permissive notice of the McConnell
+  Brain Imaging Centre (`packages/deface/NOTICE`), and the example DICOM series is CC BY 4.0
 - `apps/easy-mp2rage` and `packages/easy-mp2rage`: GPL-3.0-or-later
   (`apps/easy-mp2rage/LICENSE`, `packages/easy-mp2rage/LICENSE`,
   `packages/easy-mp2rage/NOTICE`); Rust/WebAssembly port of José Marques's

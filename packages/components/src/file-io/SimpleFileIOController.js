@@ -74,10 +74,13 @@ export class SimpleFileIOController {
       fileList.innerHTML = '';
       const fileItem = document.createElement('div');
       fileItem.className = 'file-item';
-      fileItem.innerHTML = `
-        <span>${filename}</span>
-        <button class="file-remove" onclick="app.clearFiles()">&times;</button>
-      `;
+      const name = document.createElement('span');
+      name.textContent = filename;
+      const remove = document.createElement('button');
+      remove.className = 'file-remove';
+      remove.textContent = '\u00d7';
+      remove.addEventListener('click', () => this.clearFiles());
+      fileItem.append(name, remove);
       fileList.appendChild(fileItem);
     }
   }

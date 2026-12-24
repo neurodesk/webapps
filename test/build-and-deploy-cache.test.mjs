@@ -377,7 +377,7 @@ test('MindGrab CPU parity fingerprint covers runtime-cache manifests, headless s
   }
 });
 
-test('deploy-pages.yml and ci.yml enforce unified turbo-ci- cache, best-effort pruning, and main-push-only parity skip', () => {
+test('deploy-pages.yml and ci.yml enforce unified turbo-ci- cache, best-effort pruning, and a parity skip for pushes and catalogue refreshes only', () => {
   const pages = readWorkflow('deploy-pages.yml');
   const ci = readWorkflow('ci.yml');
 
@@ -410,7 +410,8 @@ test('deploy-pages.yml and ci.yml enforce unified turbo-ci- cache, best-effort p
 
   const verifyStep = pagesBuild.find(step => (step.run ?? '').includes('pnpm test:runtime-startup'));
   const expr = verifyStep.env.SHARED_BINARY_PARITY_VERIFIED_FINGERPRINT.replace(/^\$\{\{\s*|\s*\}\}$/g, '').replace(/\.(\w+-[\w-]+)/g, '["$1"]');
-  const evalExpr = (eventName, ref, hit) => runInNewContext(expr, {
+  const evalExpr = (eventName, ref, hit, inputs = {}) => runInNewContext(expr, {
+    inputs,
     github: { event_name: eventName, ref },
     steps: {
       'parity-cache': { outputs: { 'cache-hit': hit } },
@@ -422,6 +423,10 @@ test('deploy-pages.yml and ci.yml enforce unified turbo-ci- cache, best-effort p
   assert.equal(evalExpr('schedule', 'refs/heads/main', 'true'), '', 'nightly schedule must always run full MindGrab parity');
   assert.equal(evalExpr('workflow_dispatch', 'refs/heads/main', 'true'), '', 'manual dispatch must always run full MindGrab parity');
   assert.equal(evalExpr('push', 'refs/heads/other', 'true'), '');
+  const refresh = { catalog_refresh: true };
+  assert.equal(evalExpr('workflow_dispatch', 'refs/heads/main', 'true', refresh), 'deadbeef', 'a download listing changes no runtime');
+  assert.equal(evalExpr('workflow_dispatch', 'refs/heads/main', 'false', refresh), '');
+  assert.equal(evalExpr('workflow_dispatch', 'refs/heads/other', 'true', refresh), '');
 
   const ciRuntimeYaml = JSON.stringify(ci.jobs['site-runtime']);
   assert.ok(!ciRuntimeYaml.includes('SHARED_BINARY_PARITY_VERIFIED_FINGERPRINT'), 'ci.yml site-runtime must never skip MindGrab parity');
@@ -463,7 +468,7 @@ test('selectWasmBuilds subsets WASM_BUILDS for targeted caches such as neuroflow
 test('app-tests and browser-e2e restore built WASM outputs after toolchain setup without poisoning Cargo caches', () => {
   const ci = readWorkflow('ci.yml');
   const expectedRustSaveIf = "matrix.rust_wasm && steps.rust-cache.outputs.cache-hit != 'true' && hashFiles(format('apps/{0}/**/target/**/.rustc_info.json', matrix.app), 'exes/greedy/target/**/.rustc_info.json', 'exes/dwi/target/**/.rustc_info.json') != ''";
-  for (const jobId of ['app-tests', 'app-tests-extra', 'browser-e2e', 'browser-e2e-extra']) {
+  for (const jobId of ['app-tests', 'browser-e2e']) {
     const steps = ci.jobs[jobId].steps;
     const bindgenAt = steps.findIndex(step => step.uses === './.github/actions/setup-wasm-bindgen');
     const keyAt = steps.findIndex(step => step.id === 'wasm-key');

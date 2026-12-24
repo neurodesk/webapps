@@ -5,6 +5,7 @@ import { installTestExample } from "../../../test-utils/upload-only.mjs";
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { syntheticSerialCephPair } from "../test/offline.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const automation = JSON.parse(
   readFileSync(new URL("../automation.json", import.meta.url), "utf8"),
@@ -142,12 +143,7 @@ for (const failure of ["download", "corrupt image"]) {
     await expect(page.locator("#runButton")).toBeDisabled();
     await expect(picker).toBeEnabled();
 
-    await picker.selectOption(example.id);
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute(
-      "data-example-state",
-      "ready",
-      { timeout: 30000 },
-    );
+    await selectExample(page, example.id);
     await expect(page.locator("#t1FileInfo")).toContainText(example.files[0].name);
     await expect(page.locator("#t2FileInfo")).toContainText(example.files[1].name);
     await expect(page.locator("#runButton")).toBeEnabled();
@@ -195,11 +191,6 @@ test("cancelling during example reading prevents late commit and permits retry",
   await expect(page.locator("#runButton")).toBeDisabled();
   await expect(picker).toBeEnabled();
 
-  await picker.selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute(
-    "data-example-state",
-    "ready",
-    { timeout: 30000 },
-  );
+  await selectExample(page, example.id);
   await expect(page.locator("#runButton")).toBeEnabled();
 });

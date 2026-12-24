@@ -1,10 +1,11 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 test("NIfTI-MRS PRESS example fits with its water reference and exports correct timing", async ({ page }) => {
   test.setTimeout(300000);
   await page.goto("/");
-  await page.getByRole("combobox", { name: "Input", exact: true }).selectOption("nifti-mrs-press");
+  await selectExample(page, "nifti-mrs-press");
   await expect(page.locator("#datasetSummary")).toContainText("TE 35 ms", { timeout: 120000 });
   await expect(page.locator("#datasetSummary")).toContainText("with water");
   await expect(page.locator("#basisSelect")).toHaveValue("press-3t-te35-shaped");

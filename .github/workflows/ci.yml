@@ -53,20 +53,22 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-      # Reads main's finished ci runs to find the last tested commit, and a
-      # ready pull request's earlier runs for its whole-catalogue budget.
+      # Reads main's finished ci runs to find the last tested commit, the runs of
+      # the pull requests merged since, and a ready pull request's earlier runs
+      # for its whole-catalogue budget.
       actions: read
-      # Reads the pull request's labels (full-ci restores a withheld plan).
+      # Reads the pull request's labels (full-ci restores a withheld plan), and
+      # on main which pull request each merge came from.
       pull-requests: read
     outputs:
       apps: ${{ steps.plan.outputs.apps }}
-      apps_extra: ${{ steps.plan.outputs.apps_extra }}
       has_apps: ${{ steps.plan.outputs.has_apps }}
-      has_apps_extra: ${{ steps.plan.outputs.has_apps_extra }}
+      app_batches: ${{ steps.plan.outputs.app_batches }}
+      has_app_batches: ${{ steps.plan.outputs.has_app_batches }}
       browser_apps: ${{ steps.plan.outputs.browser_apps }}
-      browser_apps_extra: ${{ steps.plan.outputs.browser_apps_extra }}
       has_browser_apps: ${{ steps.plan.outputs.has_browser_apps }}
-      has_browser_apps_extra: ${{ steps.plan.outputs.has_browser_apps_extra }}
+      browser_batches: ${{ steps.plan.outputs.browser_batches }}
+      has_browser_batches: ${{ steps.plan.outputs.has_browser_batches }}
       max_parallel: ${{ steps.plan.outputs.max_parallel }}
       gpu_apps: ${{ steps.plan.outputs.gpu_apps }}
       has_gpu_apps: ${{ steps.plan.outputs.has_gpu_apps }}
@@ -101,7 +103,7 @@ jobs:
           CI_DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft }}
           SCOPE: ${{ inputs.scope }}
           GITHUB_TOKEN: ${{ github.token }}
-        run: node scripts/app-plan.mjs --base "$BASE_SHA" --head "$HEAD_SHA" --scope "$SCOPE" --split-matrices
+        run: node scripts/app-plan.mjs --base "$BASE_SHA" --head "$HEAD_SHA" --scope "$SCOPE" --batch
 
       - name: Whole catalogue selected
         if: steps.plan.outputs.all_apps == 'true'
@@ -224,7 +226,7 @@ jobs:
       fail-fast: false
       max-parallel: ${{ fromJSON(needs.app-plan.outputs.max_parallel).apps }}
       matrix: ${{ fromJSON(needs.app-plan.outputs.apps) }}
-    steps: &app-tests-steps
+    steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
@@ -320,16 +322,32 @@ jobs:
           QSMBLY_REQUIRE_WASM: '1'
         run: pnpm --filter qsmbly test -- js/modules/ConfigBridge.roundtrip.test.js
 
-  app-tests-extra:
+  app-tests-batch:
+    # Apps that need only Node share a runner: setting one up takes longer than
+    # most of their tests (batchLinuxTests).
     needs: app-plan
-    if: needs.app-plan.outputs.has_apps_extra == 'true'
+    if: needs.app-plan.outputs.has_app_batches == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
-      max-parallel: ${{ fromJSON(needs.app-plan.outputs.max_parallel).apps_extra }}
-      matrix: ${{ fromJSON(needs.app-plan.outputs.apps_extra) }}
-    steps: *app-tests-steps
+      max-parallel: ${{ fromJSON(needs.app-plan.outputs.max_parallel).app_batches }}
+      matrix: ${{ fromJSON(needs.app-plan.outputs.app_batches) }}
+    env:
+      APPS: ${{ matrix.apps }}
+    steps:
+      # First, so the log names the apps even when a later step stops the job.
+      - name: List the batch
+        run: 'echo "App batch: $APPS"'
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Test and build each app
+        run: node scripts/test-app-batch.mjs unit $APPS
 
   composite-site:
     needs: app-plan
@@ -701,7 +719,11 @@ jobs:
     needs: [composite-site, site-runtime, site-audit, site-e2e, site-mobile, site-webmcp-interaction, site-catalog]
     if: needs.composite-site.outputs.agent_site_ready == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 140
+    timeout-minutes: 230
+    permissions:
+      contents: read
+      # Reads the steps an earlier run recorded.
+      actions: read
     strategy:
       fail-fast: false
       # NEURODESK_API_KEY allows four model requests at once (max_parallel_requests);
@@ -725,13 +747,43 @@ jobs:
         with:
           browsers: chromium
       - uses: ./.github/actions/composite-site
+      # The runner replays a step that passed before and asks the model only when the step
+      # is new or its page changed. Artifacts carry the recordings from run to run, because
+      # the full Actions cache evicts entries within a day. Without them every step runs live.
+      - name: Restore the steps an earlier run recorded
+        id: recorded
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RECORDINGS: agent-recordings-${{ matrix.target }}-${{ matrix.shard }}
+        run: |
+          # Without `keep`, this run does not upload its own, possibly partial, recordings
+          # as a newer set than the one it could not read.
+          run_live() {
+            rm -rf .e2e/cache
+            echo '::warning::Could not restore the recorded steps; the model runs every step.'
+            exit 0
+          }
+          mkdir -p .e2e/cache
+          artifacts=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$RECORDINGS&per_page=100") || run_live
+          id=$(jq -r --arg branch "$GITHUB_REF_NAME" '[.artifacts[] | select(.expired | not) | select(.workflow_run | .head_repository_id == .repository_id and (.head_branch == "main" or .head_branch == $branch))] | max_by(.created_at).id // empty' <<< "$artifacts") || run_live
+          if [ -n "$id" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/agent-recordings.zip" || run_live
+            unzip -q "$RUNNER_TEMP/agent-recordings.zip" -d .e2e/cache || run_live
+          else
+            echo '::notice::No recorded steps to replay; the model runs every step.'
+          fi
+          echo 'keep=true' >> "$GITHUB_OUTPUT"
       # Each target runs the selected tests in six shards on one worker each (12 jobs
       # scheduled across a rolling max-parallel: 3 pool). With 213 apps and ~1,134 agent
       # actions per target, three shards reached 100-120 minutes and timed out at 120
       # minutes (ci run 49710035230); with six shards at max-parallel: 4, ci run
       # 49967567390 completed all 12 jobs in 44-63 minutes each (~160 minutes wall time).
+      # Model calls are over 90% of a shard's time, so the limit covers a slow provider:
+      # ci run 51500624798 made the same calls at 9-17 s instead of 4-7 s each, and four
+      # shards that needed about 121-162 minutes were stopped at 120. The largest shard
+      # needs about 195 minutes at 17 s per call.
       - name: Run Neurodesk agent interactions across the catalog
-        timeout-minutes: 120
+        timeout-minutes: 210
         env:
           NEURODESK_API_KEY: ${{ secrets.NEURODESK_API_KEY }}
           AGENTIC_APPS: ${{ inputs.agentic_apps }}
@@ -749,6 +801,15 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7
+      - name: Keep the recorded steps for the next run
+        if: ${{ !cancelled() && steps.recorded.outputs.keep == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: agent-recordings-${{ matrix.target }}-${{ matrix.shard }}
+          path: .e2e/cache/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 14
 
   browser-e2e:
     needs: app-plan
@@ -761,7 +822,7 @@ jobs:
       fail-fast: false
       max-parallel: ${{ fromJSON(needs.app-plan.outputs.max_parallel).browser_apps }}
       matrix: ${{ fromJSON(needs.app-plan.outputs.browser_apps) }}
-    steps: &browser-e2e-steps
+    steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
@@ -805,8 +866,7 @@ jobs:
         if: matrix.python_reference
         with:
           python-version: '3.13'
-      - id: install
-        run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile
       - name: Install Python reference dependencies
         if: matrix.python_reference
         run: pip install --retries 5 --timeout 60 -r apps/${{ matrix.app }}/requirements.txt nibabel
@@ -857,8 +917,7 @@ jobs:
             exes/dwi/target
           key: ${{ steps.rust-cache.outputs.cache-primary-key }}
       - name: Test ${{ matrix.app }} in a browser${{ matrix.shard && format(' (shard {0})', matrix.shard) || '' }}
-        # Keep the browser step timeout below the 160-minute job timeout so a
-        # hang fails the step instead of cancelling paired unit tests below.
+        # Below the 160-minute job timeout, so a hang still uploads its results.
         timeout-minutes: 145
         env:
           NEURODESK_E2E_PREBUILT: '1'
@@ -871,13 +930,15 @@ jobs:
           # (unless a whole-catalogue pull request defers the GPU matrix).
           NEURODESK_E2E_SKIP_GPU_OWNED: ${{ matrix.hardware_gpu && (github.event.schedule == '23 3 * * 1-6' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && needs.app-plan.outputs.all_apps != 'true')) && '1' || '' }}
         run: pnpm --filter ${{ matrix.app }} test:e2e
-      # Run last so unit tests cannot change the production build or browser data.
-      # A browser or build failure still reports the unit result independently.
-      - name: Run paired unit tests
-        if: ${{ !cancelled() && matrix.run_unit && steps.install.outcome == 'success' }}
+      # The nightly desktop suite runs this check on three platforms and publishes nothing
+      # for a catalogue when one app fails it. Edited apps run it here before they merge.
+      # The limit fits two attempts of the longest check (scripts/desktop/smoke-timeouts.mjs).
+      - name: Run the desktop check of ${{ matrix.app }}
+        if: matrix.heavy_tests && github.event_name != 'push' && github.event_name != 'schedule' && (matrix.shard == '' || startsWith(matrix.shard, '1/'))
+        timeout-minutes: 100
         env:
           APP: ${{ matrix.app }}
-        run: pnpm --filter "$APP" run test
+        run: node scripts/desktop-check.mjs "$APP"
       # A failed test's error-context.md holds the page's accessibility snapshot, so
       # the status text behind a wrong example state or empty file info survives the run.
       - uses: actions/upload-artifact@v7
@@ -888,16 +949,48 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  browser-e2e-extra:
+  browser-e2e-batch:
+    # Apps that need only Node and Chromium: no toolchain, GPU, shards or test data.
     needs: app-plan
-    if: needs.app-plan.outputs.has_browser_apps_extra == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    if: needs.app-plan.outputs.has_browser_batches == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-latest
-    timeout-minutes: 160
+    timeout-minutes: 120
     strategy:
       fail-fast: false
-      max-parallel: ${{ fromJSON(needs.app-plan.outputs.max_parallel).browser_apps_extra }}
-      matrix: ${{ fromJSON(needs.app-plan.outputs.browser_apps_extra) }}
-    steps: *browser-e2e-steps
+      max-parallel: ${{ fromJSON(needs.app-plan.outputs.max_parallel).browser_batches }}
+      matrix: ${{ fromJSON(needs.app-plan.outputs.browser_batches) }}
+    env:
+      APPS: ${{ matrix.apps }}
+    steps:
+      # First, so the log names the apps even when a later step stops the job.
+      - name: List the batch
+        run: 'echo "App batch: $APPS"'
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install browser
+        uses: ./.github/actions/setup-playwright
+        with:
+          browsers: chromium
+      - name: Test each app in a browser
+        env:
+          SUITE: ${{ matrix.run_unit && 'browser-and-unit' || 'browser' }}
+          # An app reached only through shared code leaves its @heavy tests to the nightly run.
+          NEURODESK_E2E_SKIP_HEAVY: ${{ !matrix.heavy_tests && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && '1' || '' }}
+          # As in browser-e2e, edited apps run their desktop check before they merge.
+          DESKTOP_CHECK: ${{ matrix.heavy_tests && github.event_name != 'push' && github.event_name != 'schedule' && '--desktop-check' || '' }}
+        run: node scripts/test-app-batch.mjs "$SUITE" $APPS $DESKTOP_CHECK
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: ${{ github.job }}-${{ strategy.job-index }}
+          path: apps/*/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
 
   # The free macOS runners expose a paravirtual Apple GPU that full Chromium
   # reaches through Metal, for WebGL2 and WebGPU alike (niivue/mono#199). This

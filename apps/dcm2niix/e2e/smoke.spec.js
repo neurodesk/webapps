@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync, strFromU8, unzipSync, zipSync } from 'fflate';
 import { dicomSeries, explicit } from '../../../test-utils/dicom-fixture.mjs';
+import { selectExample } from '../../../test-utils/load-example.mjs';
 
 const examples = JSON.parse(readFileSync(new URL('../examples.json', import.meta.url), 'utf8'));
 
@@ -344,8 +345,7 @@ test('an example download failure allows retry and the real example converts thr
   await picker.selectOption(example.id);
   await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'error');
   await page.evaluate(() => { window.failExample = false; });
-  await picker.selectOption(example.id);
-  await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', { timeout: 120000 });
+  await selectExample(page, example.id);
   await expect(page.locator('#seriesRows tr')).toHaveCount(4, { timeout: 120000 });
   await page.locator('#subject').fill('01');
   await page.locator('#session').fill('01');

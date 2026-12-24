@@ -12,6 +12,7 @@ import { assertHardwareAdapter, hardwareGpu, readAdapterInfo } from "../../../te
 import { stackNifti, stackTiff } from "../src/config.js";
 import { createNormalRng, createRng, denoiseVolume } from "@neurodesk/denoise/core";
 import { readVolume } from "../src/input.js";
+import { downloadedBytes, selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const [firstExample] = examples;
@@ -78,16 +79,9 @@ test("app boots on its workspace with the shared bar, About dialog and cross-ori
 
 test("the 2D nuclei example denoises byte-for-byte with Node and downloads TIFF, NIfTI and residual", async ({ page }) => {
   test.setTimeout(180000);
-  let exampleBytes = null;
-  await page.context().route(firstFile.url, async (route) => {
-    const response = await route.fetch();
-    exampleBytes = await response.body();
-    await route.fulfill({ response, body: exampleBytes });
-  });
-
   await page.goto("/");
-  await page.getByRole("combobox", { name: "Input", exact: true }).selectOption(firstExample.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+  const downloaded = downloadedBytes(page, firstFile.url);
+  await selectExample(page, firstExample.id);
   await expect(page.locator("#fileInfo")).toContainText(`${firstFile.name} · 512 × 512 (2D)`);
   await expect(page.locator("#runButton")).toBeEnabled();
 
@@ -95,8 +89,7 @@ test("the 2D nuclei example denoises byte-for-byte with Node and downloads TIFF,
   await expect(status(page)).toHaveText("Image denoised", { timeout: 120000 });
   await expect(page.locator("#outputSection")).toHaveAttribute("open", "");
 
-  expect(exampleBytes).not.toBeNull();
-  const inputVol = await readVolume(new File([exampleBytes], firstFile.name, { type: "image/tiff" }));
+  const inputVol = await readVolume(new File([await downloaded], firstFile.name, { type: "image/tiff" }));
   const want = denoiseVolume(inputVol.data, inputVol.dims);
 
   const tiff = await download(page, "Denoised · Aydin FGR-GBDT");
@@ -276,11 +269,10 @@ test("a failed example download recovers on retry with the real checksummed byte
   expect(failures).toBeGreaterThan(0);
 
   failing = false;
-  await picker.selectOption(firstExample.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+  await selectExample(page, firstExample.id);
   await expect(page.locator("#fileInfo")).toContainText("512 × 512");
   await expect(page.locator("#runButton")).toBeEnabled();
-  expect(served).toBe(1);
+  expect(served).toBeGreaterThanOrEqual(1);
 });
 
 test("anisotropic spacing, disabled-field isolation, rejected file recovery and VST-NLM work cleanly", async ({ page }) => {

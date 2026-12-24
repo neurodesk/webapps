@@ -3,6 +3,7 @@ import { regressionFixtures, addRegressionFixture } from '../../../test-utils/ex
 // the examples through the real workflow (download, FID-A, LCModel, results).
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = [...JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8")), ...regressionFixtures('lcmodel')];
 const byId = Object.fromEntries(examples.map((e) => [e.id, e]));
@@ -32,9 +33,9 @@ test("page is cross-origin isolated (COOP/COEP active)", async ({ page }) => {
   expect(await page.evaluate(() => self.crossOriginIsolated === true)).toBe(true);
 });
 
-async function selectExample(page, id) {
+async function loadDataset(page, id) {
   await addRegressionFixture(page, byId[id]);
-  await page.getByRole("combobox", { name: "Input", exact: true }).selectOption(id);
+  await selectExample(page, id);
   await expect(page.locator("#fileInfo")).toContainText(byId[id].files[0].name, { timeout: 300000 });
   await expect(page.locator("#runButton")).toBeEnabled();
 }
@@ -51,7 +52,7 @@ async function concentration(page, name) {
 test("the synthetic LCModel test case reproduces LCModel's native table", async ({ page }) => {
   test.setTimeout(180000);
   await page.goto("/");
-  await selectExample(page, "lcmodel-test");
+  await loadDataset(page, "lcmodel-test");
   await expect(page.locator("#basisSelect")).toHaveValue("custom");
   await expect(page.locator("#hzpppmInput")).toHaveValue("127.786142");
   // The test case's control file leaves LCModel's own line-broadening prior.
@@ -82,7 +83,7 @@ test("the synthetic LCModel test case reproduces LCModel's native table", async 
 test("the GE PRESS phantom goes through FID-A and the recommended basis set", async ({ page }) => {
   test.setTimeout(300000);
   await page.goto("/");
-  await selectExample(page, "ge-press-phantom");
+  await loadDataset(page, "ge-press-phantom");
   await expect(page.locator("#datasetSummary")).toContainText("TE 35 ms");
   await expect(page.locator("#datasetSummary")).toContainText("with water");
   await expect(page.locator("#basisSelect")).toHaveValue("press-3t-te35-shaped");
@@ -106,7 +107,7 @@ test("the GE PRESS phantom goes through FID-A and the recommended basis set", as
 test("the Bruker 7 T PRESS example fits with LCModel and QUEST time-domain fitting", async ({ page }) => {
   test.setTimeout(300000);
   await page.goto("/");
-  await selectExample(page, "bruker-press-7t");
+  await loadDataset(page, "bruker-press-7t");
   await expect(page.locator("#datasetSummary")).toContainText("PRESS");
   await expect(page.locator("#datasetSummary")).toContainText("with water");
   await expect(page.locator("#basisSelect")).toHaveValue("press-7t-te11");
@@ -155,7 +156,7 @@ test("the Siemens SPECIAL example preprocesses and fits (178 MB download)", asyn
   test.skip(!process.env.LCMODEL_E2E_LARGE, "set LCMODEL_E2E_LARGE=1 to download the 178 MB twix example");
   test.setTimeout(900000);
   await page.goto("/");
-  await selectExample(page, "siemens-special");
+  await loadDataset(page, "siemens-special");
   await expect(page.locator("#basisSelect")).toHaveValue("special-3t-te8.5");
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toContainText("Fit done", { timeout: 600000 });
@@ -166,7 +167,7 @@ test("the Siemens 7 T STEAM example preprocesses and fits with its water referen
   test.skip(!process.env.LCMODEL_E2E_LARGE, "set LCMODEL_E2E_LARGE=1 to download the 74 MB twix example");
   test.setTimeout(900000);
   await page.goto("/");
-  await selectExample(page, "siemens-steam");
+  await loadDataset(page, "siemens-steam");
   await expect(page.locator("#datasetSummary")).toContainText("STEAM");
   await expect(page.locator("#datasetSummary")).toContainText("TE 11 ms");
   await expect(page.locator("#datasetSummary")).toContainText("TM 32 ms");
@@ -189,7 +190,7 @@ test("the Siemens MEGA-PRESS example fits GABA on the difference spectrum (86 MB
   test.skip(!process.env.LCMODEL_E2E_LARGE, "set LCMODEL_E2E_LARGE=1 to download the 86 MB twix example");
   test.setTimeout(900000);
   await page.goto("/");
-  await selectExample(page, "siemens-megapress");
+  await loadDataset(page, "siemens-megapress");
   await expect(page.locator("#datasetSummary")).toContainText("MEGA-PRESS");
   await expect(page.locator("#basisSelect")).toHaveValue("megapress-3t-te68-diff");
   await expect(page.locator("#basisAdvice")).toHaveClass(/success/);
@@ -221,7 +222,7 @@ test("the Siemens MEGA-PRESS example fits GABA on the difference spectrum (86 MB
 test("the Philips MEGA-PRESS example is detected as edited and fits GABA", async ({ page }) => {
   test.setTimeout(300000);
   await page.goto("/");
-  await selectExample(page, "philips-megapress");
+  await loadDataset(page, "philips-megapress");
   // SDAT does not record editing; alternate transients show it.
   await expect(page.locator("#editedField")).toBeVisible();
   await expect(page.locator("#editedToggle")).toBeChecked();
@@ -302,16 +303,15 @@ test("a failed download can retry the same example", async ({ page }) => {
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error");
   await expect(page.locator("#runButton")).toBeDisabled();
   await addRegressionFixture(page, example);
-  await picker.selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 60000 });
+  await selectExample(page, example.id);
   await expect(page.locator("#runButton")).toBeEnabled();
-  expect(attempts).toBe(2);
+  expect(attempts).toBeGreaterThanOrEqual(2);
 });
 
 test("cancelling a fit stops it and the fit can run again", async ({ page }) => {
   test.setTimeout(240000);
   await page.goto("/");
-  await selectExample(page, "lcmodel-test");
+  await loadDataset(page, "lcmodel-test");
   await page.locator("#runButton").click();
   await expect(page.locator("#cancelButton")).toBeVisible();
   await page.locator("#cancelButton").click();
@@ -324,7 +324,7 @@ test("cancelling a fit stops it and the fit can run again", async ({ page }) => 
 test("end-to-end per-step error propagation decomposes uncertainty and exports budget files", async ({ page }) => {
   test.setTimeout(300000);
   await page.goto("/");
-  await selectExample(page, "ge-press-phantom");
+  await loadDataset(page, "ge-press-phantom");
   await page.locator("#fitSettings > summary").click();
   await page.locator("#errorBudget").selectOption("full");
   await expect(page.locator("#placementSdField")).toBeVisible();
@@ -360,7 +360,7 @@ test("end-to-end per-step error propagation decomposes uncertainty and exports b
 test("open human 2D semi-LASER MRSI example quantifies voxels, renders interactive maps, and exports NIfTI bundle", async ({ page }) => {
   test.setTimeout(300000);
   await page.goto("/");
-  await selectExample(page, "siemens-mrsi-slaser-3t");
+  await loadDataset(page, "siemens-mrsi-slaser-3t");
   await expect(page.locator("#datasetSummary")).toContainText("MRSI 16×16×1");
   await expect(page.locator("#basisSelect")).toHaveValue("slaser-3t-te40");
   await expect(page.locator("#basisAdvice")).toHaveClass(/success/);

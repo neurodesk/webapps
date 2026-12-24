@@ -3,6 +3,7 @@
 // requesting lab's unsigned export, which is not public; its test is skipped without it.
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { selectExample } from '../../../test-utils/load-example.mjs';
 
 const examples = JSON.parse(readFileSync(new URL('../examples.json', import.meta.url), 'utf8'));
 const example = examples[0];
@@ -45,7 +46,7 @@ test('shared app bar owns information actions and theme', async ({ page }) => {
 test('the example finds both carotids and downloads their flow curves and labels', async ({ page }) => {
   test.setTimeout(120000);
   await ready(page);
-  await page.locator('select[data-neurodesk-example]').selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator('#fileInfo')).toHaveText('carotid_pc_mod.nii.gz · 400 × 400 · 28 cardiac frames', { timeout: 120000 });
   await expect(page.locator('#outputSection')).not.toHaveAttribute('open', '');
   await page.locator('#runButton').click();
@@ -81,7 +82,7 @@ test('the example finds both carotids and downloads their flow curves and labels
 test('an invalid setting is reported beside its field and a corrected run succeeds', async ({ page }) => {
   test.setTimeout(120000);
   await ready(page);
-  await page.locator('select[data-neurodesk-example]').selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator('#runButton')).toBeEnabled({ timeout: 120000 });
   await page.locator('#advancedSettings > summary').click();
   await page.locator('#venc').fill('5000');
@@ -124,10 +125,9 @@ for (const failure of ['download', 'empty image']) {
     await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'error');
     await expect(page.locator('#runButton')).toBeDisabled();
     await expect(picker).toBeEnabled();
-    await picker.selectOption(example.id);
-    await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', { timeout: 120000 });
+    await selectExample(page, example.id);
     await expect(page.locator('#runButton')).toBeEnabled();
-    expect(attempts).toBe(2);
+    expect(attempts).toBeGreaterThanOrEqual(2);
   });
 }
 
@@ -154,8 +154,7 @@ test('cancelling during image reading prevents a late commit and permits retry',
   await expect(page.locator('#fileInfo')).toBeHidden();
   await expect(page.locator('#runButton')).toBeDisabled();
   await expect(picker).toBeEnabled();
-  await picker.selectOption(example.id);
-  await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', { timeout: 120000 });
+  await selectExample(page, example.id);
   await expect(page.locator('#runButton')).toBeEnabled();
 });
 

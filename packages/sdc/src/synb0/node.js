@@ -2,18 +2,16 @@
 // The Node runtimes of the Synb0-DisCo pipeline (synb0/pipeline.js): N4 and greedy in worker
 // threads (the single-threaded builds a browser runs), MindGrab's CPU modules, ONNX Runtime for
 // Node, @neurodesk/pepolar's single-threaded WebAssembly and zlib.
-import { createHash } from 'node:crypto';
-import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { availableParallelism, homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { loadMindgrabCpu } from '@neurodesk/node-drivers/mindgrab';
 import { runPepolar } from '@neurodesk/pepolar';
 import { runGreedy, runN4Weighted } from '../syn/node.js';
+import { cachePinnedFile, sha256 } from '../syn/pinned-cache.js';
 import { NOT_HOSTED, SYNB0_ASSETS, SYNB0_BASE_URL } from './assets.js';
 import { correctSynb0 } from './pipeline.js';
-
-const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
 /** Loads pepolar's single-threaded module (pnpm --filter @neurodesk/pepolar build:wasm builds it). */
 async function loadPepolarSingle() {
@@ -89,9 +87,7 @@ export async function readAssets({ directory = defaultAssetDirectory(), offline 
     if (!response.ok) throw new Error(`${name}: HTTP ${response.status}`);
     const bytes = new Uint8Array(await response.arrayBuffer());
     if (sha256(bytes) !== expected) throw new Error(`${name}: the download does not match its pinned SHA-256.`);
-    await mkdir(directory, { recursive: true });
-    await writeFile(`${path}.partial`, bytes);
-    await rename(`${path}.partial`, path);
+    await cachePinnedFile(path, bytes, expected);
     assets[name] = bytes;
   }
   return assets;

@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { writeHarmonizedNifti } from "@neurodesk/lst-ai/nifti";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const exampleManifest = JSON.parse(await readFile(new URL("../examples.json", import.meta.url), "utf8"));
 
@@ -11,7 +12,7 @@ test("loads the hosted paired T1 and FLAIR example and preserves settings across
 
   const selector = page.locator("select[data-neurodesk-example]");
   await expect(selector).toBeVisible();
-  await selector.selectOption("ms-t1-flair");
+  await selectExample(page, "ms-t1-flair");
 
   await expect(page.locator("#fileInfo")).toContainText("MSLesSeg_P57_T1_FLAIR.nii.gz", { timeout: 60000 });
   await expect(page.locator("#t1Info")).toContainText("MSLesSeg_P57_T1_T1.nii.gz", { timeout: 60000 });
@@ -49,7 +50,7 @@ test("reports download failure and succeeds on retry", async ({ page }) => {
 
   // Retry succeeds once the host responds
   shouldFail = false;
-  await selector.selectOption("ms-t1-flair");
+  await selectExample(page, "ms-t1-flair");
   await expect(page.locator("#fileInfo")).toContainText("MSLesSeg_P57_T1_FLAIR.nii.gz", { timeout: 60000 });
   await expect(page.locator("#runButton")).toBeEnabled();
 });

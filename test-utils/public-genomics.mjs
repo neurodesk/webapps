@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { expect } from '@playwright/test';
+import { selectExample } from './load-example.mjs';
 
 export const genomicsStudies = {
   'block-map': {
@@ -70,8 +71,7 @@ const stage = key => '#resultList [data-stage="' + key + '"] .nd-download-btn';
 export function verifyGenomicsStudy(app) {
   const study = genomicsStudies[app];
   return async (page, { download }) => {
-    await page.locator('select[data-neurodesk-example]').selectOption(study.id);
-    await expect(page.locator('nd-example-selector')).toHaveAttribute('data-example-state', 'ready', { timeout: 90000 });
+    await selectExample(page, study.id);
     await page.locator('#runButton').click();
     await expect(page.locator('#statusText')).toContainText(study.status, { timeout: 90000 });
     for (const name of study.views) {
