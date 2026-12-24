@@ -130,6 +130,7 @@ test('JS, TypeScript and worker correctness canaries report real errors', async 
     ['packages/components/src/canary.js', 'export const ok = (values, data, test, only, run) => [values.only, data.test.only, test[only], run({ only: true })];'],
     ['apps/deface/e2e/canary.spec.js', 'export const ok = (test) => test.describe.configure({ mode: "parallel" });'],
     ['apps/deface/e2e/canary.spec.js', 'export const ok = (expect, state) => expect(state).toHaveAttribute("data-example-state", "error");'],
+    ['apps/deface/e2e/canary.spec.js', 'export const ok = (expect, state) => expect(state).not.toHaveAttribute("data-example-state", "ready");'],
   ]) {
     const [result] = await eslint.lintText(code, { filePath: join(root, filePath) });
     assert.deepEqual(result.messages, [], filePath);
