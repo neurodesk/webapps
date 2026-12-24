@@ -2172,42 +2172,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.10.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/spinalcordtoolbox-v0.10.20261219/sct-webapp-0.10.20261219-linux-x64.tar.gz",
-          "sha256": "8b2cbbfd564e914e92ebc7214d95817a27634d8958f6cde638894466a2633f9a",
-          "bytes": 179820906,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/spinalcordtoolbox-v0.10.20261219/sct-webapp-0.10.20261219-linux-x64.tar.gz.validation.txt",
+          "version": "0.10.20261224",
+          "url": "https://github.com/neurodesk/webapps/releases/download/spinalcordtoolbox-v0.10.20261224/sct-webapp-0.10.20261224-linux-x64.tar.gz",
+          "sha256": "78e9fb4ae4e19883f21914372792f0dcb617ede958fd6b4d34022715c9290c3a",
+          "bytes": 179821317,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/spinalcordtoolbox-v0.10.20261224/sct-webapp-0.10.20261224-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf sct-webapp-0.10.20261219-linux-x64.tar.gz\n./sct-webapp-0.10.20261219-linux-x64/sct-webapp segment --task spinalcord input.nii.gz results",
+          "command": "tar -xzf sct-webapp-0.10.20261224-linux-x64.tar.gz\n./sct-webapp-0.10.20261224-linux-x64/sct-webapp segment --task spinalcord input.nii.gz results",
           "scanner": {
             "displayName": "Spinal Cord Toolbox",
-            "descriptorSha256": "f584ef540f0a517175a80dc307e0d326079fdeafc50a3b43a9f108c1b2139178"
+            "descriptorSha256": "a169d649ab7537f7e1aa02870add7aebc51111a95b522e2f5e2af6e5df51db7a"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.10.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/spinalcordtoolbox-v0.10.20261219/sct-webapp-0.10.20261219-macos-arm64.pkg",
-          "sha256": "370699ba539c858a50a8209b47b533ec48c395e5e4064acf36b7fb32f7820535",
-          "bytes": 181435496,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/spinalcordtoolbox-v0.10.20261219/sct-webapp-0.10.20261219-macos-arm64.pkg.validation.txt",
+          "version": "0.10.20261224",
+          "url": "https://github.com/neurodesk/webapps/releases/download/spinalcordtoolbox-v0.10.20261224/sct-webapp-0.10.20261224-macos-arm64.pkg",
+          "sha256": "79b8b16d36820416ea29c423fcbf10d522e4f2e83843a6fce4cf348fbb137679",
+          "bytes": 181438458,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/spinalcordtoolbox-v0.10.20261224/sct-webapp-0.10.20261224-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg sct-webapp-0.10.20261219-macos-arm64.pkg -target /\nsct-webapp self-check\nsct-webapp segment --task spinalcord input.nii.gz results"
+          "command": "sudo installer -pkg sct-webapp-0.10.20261224-macos-arm64.pkg -target /\nsct-webapp self-check\nsct-webapp segment --task spinalcord input.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.10.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/spinalcordtoolbox-v0.10.20261219/sct-webapp-0.10.20261219-windows-x64.zip",
-          "sha256": "196ee792866e7d6b7901508039681526031e3bda2543c4a95cc49bdcb2064603",
-          "bytes": 182164114,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/spinalcordtoolbox-v0.10.20261219/sct-webapp-0.10.20261219-windows-x64.zip.validation.txt",
+          "version": "0.10.20261224",
+          "url": "https://github.com/neurodesk/webapps/releases/download/spinalcordtoolbox-v0.10.20261224/sct-webapp-0.10.20261224-windows-x64.zip",
+          "sha256": "7a9623a5af887e002b10213dbf817758502264cda4f59bf096f28929480667a8",
+          "bytes": 182167471,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/spinalcordtoolbox-v0.10.20261224/sct-webapp-0.10.20261224-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\sct-webapp-0.10.20261219-windows-x64.zip -DestinationPath .\n.\\sct-webapp-0.10.20261219-windows-x64\\sct-webapp.exe segment --task spinalcord input.nii.gz results",
+          "command": "Expand-Archive -Path .\\sct-webapp-0.10.20261224-windows-x64.zip -DestinationPath .\n.\\sct-webapp-0.10.20261224-windows-x64\\sct-webapp.exe segment --task spinalcord input.nii.gz results",
           "scanner": {
             "displayName": "Spinal Cord Toolbox",
-            "descriptorSha256": "035dc7fa68f6b3162d7a43a50e9f176dbf3e921c89de1f54fecdbeddd06e58ff"
+            "descriptorSha256": "049b0a26e827123bde746d5164383389316acb590b2e3333784bc68b94d06695"
           }
         }
       ],
