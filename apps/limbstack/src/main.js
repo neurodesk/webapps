@@ -198,8 +198,8 @@ let exampleLabelScheme = "auto";
 let activeWorker = null; // dedicated to processing + retrack state
 let auxWorkers = new Set(); // short-lived workers for ZIP extraction & classification
 let busy = false;
+let editing = false; // an open mask edit holds the viewer and the results it was opened on
 let maskEditor = null;
-let activeMaskEditMap = null; // Map<number, number> | null (for 16-bit muscle labels)
 let editedBodyMaskBytes = null; // Uint8Array | null (manual MaskEditor body mask override)
 
 function setStatus(message, isError = false, channel = "analysis") {
@@ -209,14 +209,20 @@ function setStatus(message, isError = false, channel = "analysis") {
 }
 
 function updateRunEnabled() {
-  const ready = !busy && loadedFiles.length > 0;
-  $("runButton").disabled = !ready;
-  $("retrackButton").disabled = busy;
-  $("downloadAllButton").disabled = busy;
-  $("imageInput").disabled = busy;
-  segField.disabled = busy;
-  transformField.disabled = busy;
-  exampleControl.setDisabled(busy);
+  const locked = busy || editing;
+  $("runButton").disabled = locked || !loadedFiles.length;
+  $("retrackButton").disabled = locked || !activeWorker;
+  $("downloadAllButton").disabled = locked;
+  $("imageInput").disabled = locked;
+  segField.disabled = locked;
+  transformField.disabled = locked;
+  exampleControl.setDisabled(locked);
+  results.setEditingEnabled(!locked);
+}
+
+function setEditing(value) {
+  editing = value;
+  updateRunEnabled();
 }
 
 function createWorker() {
@@ -474,6 +480,7 @@ let activeAbort = null;
 
 async function loadPrimaryFiles(filesPromise, signal = null, { labelScheme = "auto" } = {}) {
   if (busy) throw new Error("Processing is active. Cancel or wait before loading new files.");
+  if (editing) throw new Error("Apply or cancel the mask edit before loading new files.");
   const controller = new AbortController();
   const abort = () => controller.abort();
   signal?.throwIfAborted();
@@ -915,20 +922,28 @@ function restoreEditedLabels(editedBytes, editToOrig) {
 const results = createResultList({
   element: $("resultList"),
   onView: (_stage, entry) => {
+    if (editing) {
+      setStatus("Apply or cancel the mask edit before viewing another result");
+      return;
+    }
     void showResultInViewer(entry.artifact);
   },
   onDownload: (_stage, entry) => {
     downloadFile(entry.file);
   },
   onEdit: async (stage, entry) => {
-    if (!nv || !lastResult || busy) return;
-    await viewerReady;
+    if (!nv || !lastResult || busy || editing) return;
     const isBodyMask = stage === "body-mask";
+    if (!isBodyMask && !activeWorker) {
+      setStatus("Process the study again before editing the muscle labels", true);
+      return;
+    }
+    setEditing(true);
+    await viewerReady;
     try {
       const { baseFile, editFile, editLabelNames, editColormap, editToOrig } = isBodyMask
         ? prepareEditableBodyMask(entry.artifact)
         : prepareEditableLabels(entry.artifact);
-      activeMaskEditMap = editToOrig;
 
       setViewerMode(activeView === "report" || activeView === "render" ? "multiplanar" : activeView);
       await clearMeshes();
@@ -946,9 +961,6 @@ const results = createResultList({
         nv,
         labelNames: editLabelNames,
         onApply: async (editStage, editedFile) => {
-          results.setEditingEnabled(true);
-          const map = activeMaskEditMap;
-          activeMaskEditMap = null;
           if (!editedFile) return;
           const rawBytes = new Uint8Array(await editedFile.arrayBuffer());
           if (editStage === "body-mask") {
@@ -966,29 +978,22 @@ const results = createResultList({
             });
             setStatus("Re-running pipeline with edited limb body mask…");
             void runPipeline({ editedBodyMaskBytes }).catch(() => {});
-          } else if (map) {
-            const restored = restoreEditedLabels(rawBytes, map);
-            void runRetrack(restored);
+          } else {
+            void runRetrack(restoreEditedLabels(rawBytes, editToOrig));
           }
         },
-        onCancel: () => {
-          activeMaskEditMap = null;
-          results.setEditingEnabled(true);
-        },
-        onError: (_editStage, err) => {
-          activeMaskEditMap = null;
-          results.setEditingEnabled(true);
-          setStatus(err?.message ?? String(err), true);
-        },
+        onCancel: () => setStatus("Edit discarded"),
+        onError: (_editStage, err) => setStatus(err?.message ?? String(err), true),
       };
 
       if (!maskEditor) {
         maskEditor = createMaskEditor(editorOptions);
+        maskEditor.addEventListener("nd-mask-edit-start", ({ detail }) => setStatus(detail.message));
+        maskEditor.addEventListener("nd-mask-edit-end", () => setEditing(false));
         toolbar.after(maskEditor);
       } else {
         maskEditor.configure(editorOptions);
       }
-      results.setEditingEnabled(false);
       await maskEditor.start({
         stage,
         file: editFile,
@@ -997,8 +1002,7 @@ const results = createResultList({
         colormap: editColormap,
       });
     } catch (err) {
-      activeMaskEditMap = null;
-      results.setEditingEnabled(true);
+      setEditing(false);
       setStatus(err?.message ?? String(err), true);
     }
   },
@@ -1098,7 +1102,6 @@ async function runPipeline(optionOverrides = {}, externalSignal = null) {
   try {
     const result = await new Promise((resolve, reject) => {
       const onAbort = () => {
-        terminatePipelineWorker();
         const err = new Error("Processing cancelled.");
         err.name = "AbortError";
         reject(err);
@@ -1120,7 +1123,6 @@ async function runPipeline(optionOverrides = {}, externalSignal = null) {
       };
       worker.onerror = (ev) => {
         controller.signal.removeEventListener("abort", onAbort);
-        terminatePipelineWorker();
         reject(new Error(ev.message || "Processing worker crashed."));
       };
       const transfer = payload.map((p) => p.buffer);
@@ -1144,6 +1146,7 @@ async function runPipeline(optionOverrides = {}, externalSignal = null) {
       provenance: result.provenance,
     };
   } catch (error) {
+    terminatePipelineWorker();
     if (error.name === "AbortError") {
       progress.reset("Processing cancelled");
       setStatus("Processing cancelled");

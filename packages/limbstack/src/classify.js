@@ -107,6 +107,21 @@ function detectNamedMuscleMask(name) {
   return null;
 }
 
+/** Side named in the file (`left_GM`, `GM_R`), else in the nearest folder, where a bare L or R means nothing. */
+function detectSide(name) {
+  const [stem, ...folders] = normalizePathStem(name).toLowerCase().split("/").reverse();
+  const inFile = sideIn(stem, /^l(eft)?$/, /^r(ight)?$/);
+  return folders.reduce((side, folder) => side ?? sideIn(folder, /^left$/, /^right$/), inFile);
+}
+
+function sideIn(text, left, right) {
+  const words = text.split(/[\s._-]+/);
+  const isLeft = words.some((word) => left.test(word));
+  const isRight = words.some((word) => right.test(word));
+  if (isLeft === isRight) return null;
+  return isLeft ? "left" : "right";
+}
+
 function stackContainsHint(stack, hint) {
   if (hint === null || hint === undefined) return false;
   const members = [stack.fse, stack.bodyMask, stack.ute.e1, stack.ute.e2, stack.dwi.ap, stack.dwi.pa].filter(Boolean);
@@ -145,7 +160,9 @@ export function classifyStudy(items, transforms = []) {
     if (item.roleHint === "segmentation" || item.roleHint === "muscle-mask") {
       const muscleCode = detectNamedMuscleMask(base);
       if (isBinaryVolume(vol.data)) {
-        muscleMasks.push({ ...enriched, muscleCode: muscleCode ?? normalizeStem(base) });
+        muscleMasks.push(muscleCode
+          ? { ...enriched, muscleCode, side: detectSide(item.name) }
+          : { ...enriched, muscleCode: normalizeStem(base) });
       } else {
         if (labelMap) {
           warnings.push(`Multiple multi-label segmentation files supplied; using ${base} instead of ${labelMap.base}.`);
@@ -171,7 +188,7 @@ export function classifyStudy(items, transforms = []) {
     // Named individual muscle mask (leg or arm: GM, SOL, ECR, FCU, BR, ...)
     const muscleCode = detectNamedMuscleMask(base);
     if (muscleCode && isBinaryVolume(vol.data)) {
-      muscleMasks.push({ ...enriched, muscleCode });
+      muscleMasks.push({ ...enriched, muscleCode, side: detectSide(item.name) });
       continue;
     }
 

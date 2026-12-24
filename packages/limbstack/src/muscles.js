@@ -206,14 +206,31 @@ const ALL_BY_CODE = new Map([
   ...WORKSHOP_ARM_MUSCLES.map((m) => [m.code, m]),
 ]);
 
+const SIDES = {
+  left: { suffix: "_L", sideLabel: " (L)", side: "left" },
+  right: { suffix: "_R", sideLabel: " (R)", side: "right" },
+};
+const NO_SIDE = { suffix: "", sideLabel: "", side: null };
+
+/** ROI codes name the tract files and key the metrics, so no two may match, even where file names ignore case. */
+function withUniqueCodes(rois) {
+  const taken = new Set();
+  return rois.map((roi) => {
+    let code = roi.code;
+    for (let n = 2; taken.has(code.toUpperCase()); n++) code = `${roi.code}_${n}`;
+    taken.add(code.toUpperCase());
+    return code === roi.code ? roi : { ...roi, code, name: `${roi.name} (${roi.file ?? code})` };
+  });
+}
+
 function pushBilateralRois(rois, def, values, counts, minVoxels, source) {
   // Odd value = Left, even value = Right in MuscleMap wholebody v1.4, thigh/pelvis/leg v0.0.
   const sides = values.length === 2
     ? [
-        { lv: values[0], suffix: "_L", sideLabel: " (L)", side: "left" },
-        { lv: values[1], suffix: "_R", sideLabel: " (R)", side: "right" },
+        { lv: values[0], ...SIDES.left },
+        { lv: values[1], ...SIDES.right },
       ]
-    : values.map((lv) => ({ lv, suffix: "", sideLabel: "", side: null }));
+    : values.map((lv) => ({ lv, ...NO_SIDE }));
 
   for (const s of sides) {
     const c = counts.get(s.lv) ?? 0;
@@ -297,7 +314,7 @@ export function inferAnatomicalRegion({
  *   1. A MuscleMap segmentation volume (whole-body v1.4 incl. pelvis/thigh/leg, thigh/pelvis/leg/forearm v0.0)
  *   2. An uploaded integer label map (auto-detecting MuscleMap whole-body labels under `labelScheme: "auto"`,
  *      preserving generic `ROI<id>` names under `"generic"`, or mapping 1..11 under `"workshop-leg"`)
- *   3. Individual binary muscle masks ({ muscleCode, volume }) covering leg, arm, or custom ROIs
+ *   3. Individual binary muscle masks ({ muscleCode, side, volume }) covering leg, arm, or custom ROIs
  */
 export function extractMuscleRois({
   labelMapVolume = null,
@@ -308,17 +325,19 @@ export function extractMuscleRois({
 } = {}) {
   // Case 1: individual named binary muscle masks (GM.nii.gz, SOL.nii.gz, ECR.nii.gz, ...)
   if (muscleMasks && muscleMasks.length > 0) {
-    return muscleMasks.map((entry, idx) => {
+    return withUniqueCodes(muscleMasks.map((entry, idx) => {
       const code = entry.muscleCode ?? `ROI${idx + 1}`;
       const ref = ALL_BY_CODE.get(code.toUpperCase()) ?? null;
+      const { suffix, sideLabel, side } = SIDES[entry.side] ?? NO_SIDE;
       let count = 0;
       const d = entry.volume.data;
       for (let i = 0; i < d.length; i++) if (d[i] > 0.5) count++;
       return {
-        code: ref?.code ?? code,
-        name: ref?.name ?? code,
+        code: `${ref?.code ?? code}${suffix}`,
+        name: `${ref?.name ?? code}${sideLabel}`,
+        file: entry.name,
         region: ref?.region ?? null,
-        side: null,
+        side,
         labelValues: [1],
         color: ref?.color ?? FALLBACK_COLORS[idx % FALLBACK_COLORS.length],
         defaultTracks: ref?.defaultTracks ?? 1000,
@@ -326,7 +345,7 @@ export function extractMuscleRois({
         maskVolume: entry.volume,
         source: "uploaded-mask",
       };
-    }).filter((r) => r.voxelCount >= minVoxels);
+    }).filter((r) => r.voxelCount >= minVoxels));
   }
 
   if (!labelMapVolume) return [];
