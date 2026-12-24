@@ -41,7 +41,8 @@ test('both full-catalog agent targets run in six shards on isolated runners and 
   assert.equal(job.strategy['fail-fast'], false);
   assert.ok(job.needs.includes('composite-site'));
   assert.equal(job['runs-on'], 'ubuntu-latest');
-  assert.equal(interact['timeout-minutes'], 120);
+  assert.equal(interact['timeout-minutes'], 210);
+  assert.ok(job['timeout-minutes'] > interact['timeout-minutes'], 'leave time to upload the evidence of a shard that timed out');
   assert.ok(!site.steps.some(step => step.run?.includes('pnpm test:e2e:agent')), 'the serial two-target call must not remain in composite-site');
   assert.match(await readFile(new URL('../e2e.config.ts', import.meta.url), 'utf8'), /workers: 1,/);
   for (const [event, mode, expected] of [['schedule', '', true], ['workflow_dispatch', 'interactions', true], ['workflow_dispatch', 'pipeline', false], ['push', '', false], ['pull_request', '', false]]) {
