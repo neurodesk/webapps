@@ -41,9 +41,9 @@ const APP_JOB = new RegExp(`^(?:${[...APP_JOBS, ...BATCH_JOBS].join('|')}) \\(`)
 
 // What the green ready run of each pull request merged in `base..head` tested,
 // newest merge first, and why a merge has none. The tested commits are fetched.
-// Throws when an app job of a run on main in that range did not pass: the push
-// may plan from a green run before it, which does not name the app.
-export async function mergedPullRequestTests({ base, head, cwd, env = process.env }) {
+// Throws when an app job of a run on main since `baseRun`, the run the push plans
+// from, did not pass: the plan does not name that app.
+export async function mergedPullRequestTests({ base, baseRun, head, cwd, env = process.env }) {
   const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 20_000 }).trim();
   const { GITHUB_REPOSITORY: repository, GITHUB_TOKEN: token, GITHUB_API_URL: apiUrl = 'https://api.github.com' } = env;
   // One limit for all requests: the merges it leaves unread are tested in full.
@@ -72,10 +72,10 @@ export async function mergedPullRequestTests({ base, head, cwd, env = process.en
   // Jobs rather than conclusions: a run still publishes the site after its tests
   // failed, and one job at its time limit makes GitHub call the run cancelled.
   // A re-run hides what its first attempt found, so it counts until it is green.
-  const since = new Set(git('rev-list', `${base}..${head}`).split('\n'));
+  const since = new Set([base, ...git('rev-list', `${base}..${head}`).split('\n')]);
   const listed = await Promise.all(['ci.yml', 'main-ci.yml'].map((workflow) => get(`actions/workflows/${workflow}/runs?branch=main&per_page=100`)));
   const unproven = listed.flatMap((list) => list.workflow_runs)
-    .filter((run) => since.has(run.head_sha) && run.event !== 'pull_request' && run.conclusion !== 'success');
+    .filter((run) => since.has(run.head_sha) && run.id !== baseRun && run.event !== 'pull_request' && run.conclusion !== 'success');
   await Promise.all(unproven.map(async (run) => {
     if (run.run_attempt !== 1) throw new Error(`run ${run.id} on main was started again and is not green`);
     const jobs = await runJobs({ repository, runId: run.id, attempt: 1, token, apiUrl, fetchImpl: (url, options) => fetch(url, { ...options, signal }) });

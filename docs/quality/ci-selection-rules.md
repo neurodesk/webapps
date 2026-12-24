@@ -84,9 +84,9 @@ Everything else runs as before:
 - The macOS GPU tests of a whole-catalogue pull request, which that run leaves
   to `main`.
 - Apps that a failed run on `main` left untested.
-- Every selected app when an app job of a run on `main` since the tested base did
-  not pass, or when such a run was started again and is not green yet. The planner
-  cannot always tell which app the run found broken.
+- Every selected app when an app job of another run on `main`, at the tested base
+  or since, did not pass, or when such a run was started again and is not green
+  yet. The planner cannot always tell which app the run found broken.
 - Site checks, contracts, package tests and the easter egg. The site checks
   still cover every app the push selects.
 - Nightly runs, dispatches and "Re-run all jobs", which repeat every test they

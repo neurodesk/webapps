@@ -25,6 +25,8 @@ let base = option('--base');
 let baseFallback = '';
 // Apps a failed run on main left untested at the base (resolveCiBase).
 let carried = new Map();
+// The run whose head is the base.
+let baseRun;
 // `--base merge-base` (a dispatched run): diff a branch from where it left
 // main; a commit already on main diffs from the tested base like a push.
 if (base === 'merge-base') {
@@ -43,6 +45,7 @@ if (base === TESTED_BASE) {
   console.error(`App planner: ${tested.reason}`);
   base = tested.base;
   carried = tested.carried;
+  baseRun = tested.run?.id;
   if (!base) baseFallback = tested.reason;
 }
 // A diff git cannot read is never an empty one: the run tests everything.
@@ -100,7 +103,7 @@ if (firstPush && option('--base') === TESTED_BASE && !fallbackReason && rows(pla
   };
   try {
     const pulls = [];
-    for (const { merge, number, run, tests, reason } of await mergedPullRequestTests({ base, head, cwd: repoRoot })) {
+    for (const { merge, number, run, tests, reason } of await mergedPullRequestTests({ base, baseRun, head, cwd: repoRoot })) {
       if (!tests) {
         notRepeated.push(`- ${merge.slice(0, 9)}: ${reason}`);
         continue;

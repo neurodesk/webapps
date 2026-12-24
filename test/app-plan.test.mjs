@@ -2476,6 +2476,10 @@ test('a push repeats no test that passed in the pull request it merges', async (
   for (const [name, changes] of [
     ['no other run on main', {}],
     ['a newer push replaced the run before it tested anything', mainRan('cancelled', [{ ...planned, conclusion: 'cancelled' }])],
+    ['the run at the tested base failed calmar only', {
+      'actions/workflows/ci.yml/runs?branch=main': { workflow_runs: [{ ...green, conclusion: 'failure' }] },
+      'actions/runs/1/attempts/1/jobs': { jobs: [{ name: 'app-tests (calmar, apps/calmar)', conclusion: 'failure' }] },
+    }],
     ['a run on main failed a site check only', mainRan('failure', [planned, passed, { name: 'checks / site-audit', conclusion: 'failure' }])],
   ]) {
     const calmar = startedTests(await push(changes));
@@ -2508,7 +2512,15 @@ test('a push repeats no test that passed in the pull request it merges', async (
     ['a newer run on main failed an app and still publishes the site', mainRan(null, [
       planned, { ...passed, conclusion: 'failure' }, { name: 'publish / deploy', conclusion: null },
     ])],
-    ['a newer run on main was started again and has not reached its app jobs', mainRan(null, [{ name: 'build', conclusion: null }], 2)],
+    ['a newer run on main was started again and has not reached its app jobs', {
+      ...mainRan(null, [{ name: 'build', conclusion: null }], 2), 'actions/runs/2/attempts/1/jobs': { jobs: [planned, passed] },
+    }],
+    // The base is the green push run of the same commit, which does not name niimath.
+    ['a nightly run of the tested base failed an app and a site check', {
+      'actions/workflows/ci.yml/runs?branch=main': { workflow_runs: [{ ...green, id: 3, event: 'schedule', run_attempt: 1, conclusion: 'failure' }] },
+      'actions/workflows/main-ci.yml/runs?branch=main': { workflow_runs: [green] },
+      'actions/runs/3/attempts/1/jobs': { jobs: [{ ...passed, conclusion: 'failure' }, { name: 'site-audit', conclusion: 'failure' }] },
+    }],
     ['a re-run', {}, { env: { GITHUB_RUN_ATTEMPT: '2' } }],
     ['a dispatched run', {}, { event: 'workflow_dispatch' }],
   ]) {
