@@ -96,7 +96,15 @@ Without an NVIDIA GPU that Docker can use, the server refuses NeSVoR jobs unless
 
 ## Connect
 
-1. Open the printed address in your browser once and accept the certificate. The server makes its own; accept it only after confirming the address is your server.
+1. Give the browser a certificate it can trust:
+   - For routine or clinical use, start the server with a certificate that your browsers already trust, for example one from your site: \`./start.sh --runner docker --tls-cert /path/to/cert.pem --tls-key /path/to/key.pem\`. There is then no browser warning.
+   - For testing, you can accept the certificate that the server makes itself. Check first that it really comes from your server. In a second terminal on the server, show the fingerprint of the file that the server names after "tls:", by default:
+
+     \`\`\`sh
+     openssl x509 -noout -fingerprint -sha256 -in ~/.local/share/neurodesk-compute/cert.pem
+     \`\`\`
+
+     Open the printed address in your browser, view the certificate and compare its SHA-256 fingerprint, ignoring colons and capital letters. Continue only if they match.
 2. Open the app:
    - NeSVoR: \`/nesvor/\` on the printed address, or <https://webapps.neurodesk.org/nesvor/>
    - Spinal Cord Toolbox: <https://webapps.neurodesk.org/sct/>
@@ -109,7 +117,7 @@ The server accepts its own page and webapps.neurodesk.org. To use an app on any 
 
 ## Finished jobs are deleted after one hour
 
-The server deletes the inputs and results of a job one hour after the job ends. Download the results before that, or keep them longer with \`--retain\`, for example \`./start.sh --runner docker --retain 24h\` (\`30m\` and \`7d\` also work).
+The server deletes the inputs and results of a job one hour after the job ends. Download the results before that, or keep them longer with \`--retain\`, for example \`./start.sh --runner docker --retain 24h\` (\`30m\` and \`7d\` also work).${cryoEm ? ' Cryo-EM projects and their jobs are kept until you delete them.' : ''}
 
 ## Before offline or clinical use
 

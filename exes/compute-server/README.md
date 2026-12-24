@@ -91,9 +91,15 @@ same-origin with the API, so no certificate warning has to be accepted twice.
 **B. Hosted page.** The way to use Spinal Cord Toolbox and Histology to MRI, whose
 pages the archive does not include.
 
-1. Open `https://<server>:8765/` once and accept the server's self-signed
-   certificate, after confirming the address is your server. A site-trusted
-   certificate does not need this step.
+1. With a site-trusted certificate (`--tls-cert`, `--tls-key`), which clinical use
+   needs, go to step 2. For testing with the server's own certificate, open
+   `https://<server>:8765/` and compare the SHA-256 fingerprint of the certificate in
+   the browser with that of the file the server names after `tls:`. Accept it only if
+   they match:
+
+   ```sh
+   openssl x509 -noout -fingerprint -sha256 -in ~/.local/share/neurodesk-compute/cert.pem
+   ```
 2. Open the webapp from the table above. In NeSVoR, first set **Process with** to the
    option that starts with "Remote"; it means your compute server, also one started
    with `--cpu`. In the compute server panel enter
@@ -116,16 +122,18 @@ always allowed unless the server runs with `--strict-origins`; other origins, su
 NeSVoR needs an NVIDIA GPU, a compatible driver, Docker and the
 [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/).
 `docker run --gpus all` must work. When the server starts, it tries that with
-`nvidia-smi` in the first image present that uses the GPU. The result is one of three:
+`nvidia-smi` in the image of each tool that uses the GPU, because one image can need a
+newer driver than another. The result for each tool is one of three:
 
 - **The GPU works.** Jobs run on it.
 - **Jobs cannot use one**: this host has none, or Docker refused to pass it on. NeSVoR
   jobs are refused at submission with a message that quotes the error; Spinal Cord
   Toolbox and Histology to MRI jobs run on the CPU. The next submission after ten
   seconds checks again, so you need not restart the server after a repair.
-- **Not confirmed**, for example because no image is present yet or the container took
-  too long to start. Jobs are tried on the GPU. If Docker then refuses it, NeSVoR jobs
-  fail with the same message and Histology to MRI jobs start again on the CPU.
+- **Not confirmed**, for example because the image is not present yet or the check took
+  longer than 60 seconds (20 at a submission). Jobs are tried on the GPU. If Docker then
+  refuses it, NeSVoR jobs fail with the same message and Histology to MRI jobs start
+  again on the CPU.
 
 With `--cpu` NeSVoR runs on the CPU. A job with the default settings takes an estimated
 day or longer. This is calculated from measured training steps, not from a complete
@@ -137,6 +145,8 @@ server starts it as `python3 -c …` instead of `nesvor`, which keeps its progre
 lines. With `--runner native`, `python3` on `PATH` must therefore be the one that has
 NeSVoR: activate its virtual environment before you start the server. `doctor` checks
 this.
+
+`--cpu` does not change jobs on a Slurm cluster, which get the GPUs of their profile.
 
 NeSVoR on the CPU, macOS, Windows, native and Apptainer paths
 are development options, not validated scientific release targets. Production
@@ -178,7 +188,8 @@ until its process exits; `DELETE /jobs/{id}` accepts only terminal jobs. Failed
 container termination leaves the job nonterminal and stops admission of new work.
 A finished job's directory, with its inputs and results, is removed on DELETE or one
 hour after the job ends. Change that time with `--retain`, for example
-`--retain 24h` (`30m` and `7d` also work). Download results before then.
+`--retain 24h` (`30m` and `7d` also work). Download results before then. Projects and
+their jobs are kept until you delete them ([HPC](#hpc-single-owner-mode-and-slurm)).
 Shutdown stops active jobs and preserves records and results. Restart recovers
 results and marks interrupted work failed after stopping surviving named Docker
 containers. It never silently replays scientific work. Interrupted native/Apptainer
@@ -200,9 +211,9 @@ analytics. Model acquisition must be completed separately before offline operati
 | `--data-dir DIR` | platform data dir, `neurodesk-compute` | Jobs, token, TLS files, apptainer image. |
 | `--runner R` | auto (docker, apptainer, native) | `docker`, `apptainer`, `native`, `simulate` or `slurm`. |
 | `--image REF` | pinned digest / `<data-dir>/nesvor_0.5.0_20260722.simg` | Docker image or `.simg` path. |
-| `--cpu` | off | No GPU for any tool. NeSVoR runs with `--device -1` and without `result.json`. |
+| `--cpu` | off | No GPU for any tool; does not change Slurm jobs. NeSVoR runs with `--device -1` and without `result.json`. |
 | `--parallel N` | 1 | Must be 1 for production runners; larger values are simulator-only. |
-| `--retain DUR` | `1h` | Delete finished jobs after this. |
+| `--retain DUR` | `1h` | Delete finished jobs after this, except project jobs. |
 | `--allow-origin O` | — | Extra CORS origin (repeatable). |
 | `--tls-cert PEM --tls-key PEM` | self-signed | Site certificate. |
 | `--insecure-http` | off | Plain HTTP. |
@@ -522,10 +533,11 @@ exact image on the compute host first (`docker pull` with the reference above);
 the server starts it with `--pull=never`. An `--image` override never replaces
 it.
 
-GPU use is optional. When the server finds a GPU at start that Docker can use, and
-runs without `--cpu`, it passes `--gpus all` and histo2mri uses CUDA; otherwise the
-tool runs on the CPU, much more slowly, and is still advertised and accepted. Full-resolution
-sections can need tens of GB of memory.
+GPU use is optional. Without `--cpu` the server passes `--gpus all` and histo2mri uses
+CUDA, unless a check confirmed that this image cannot use a GPU. If Docker refuses the
+GPU only when a job starts, the job starts again on the CPU. On the CPU the tool is much
+slower; its jobs are still accepted. Full-resolution sections can need tens of GB of
+memory.
 
 The client uploads the MRI and brain mask (NIfTI), the histology (TIFF or
 BigTIFF) and, unless it asks for `cleanslide`, the tissue mask (TIFF). Pixel

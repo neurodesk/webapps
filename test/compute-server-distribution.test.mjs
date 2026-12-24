@@ -50,6 +50,7 @@ test('archive contains frontend at its production base and honest runtime manife
     const { containers } = JSON.parse(await readFile(new URL('../registry/neurocontainers.json', import.meta.url), 'utf8'));
     for (const id of ['nesvor', 'spinalcordtoolbox', 'histo2mri']) assert.ok(install.includes(`docker pull ${containers[id].image}\n`), `INSTALL.md pulls ${id}`);
     assert.match(install, /--retain 24h/);
+    assert.match(install, /clinical use, .*--tls-cert .*openssl x509 .*-fingerprint -sha256 .*Continue only if they match/s);
     assert.match(install, /Local network access/);
     assert.match(install, /--allow-origin https:\/\/microscopyapps\.sciget\.org/);
     assert.doesNotMatch(install, /Cryo-EM/, 'this archive has no cryo-EM page');
