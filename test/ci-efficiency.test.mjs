@@ -8,7 +8,7 @@ import { runInNewContext } from 'node:vm';
 import { parse } from 'yaml';
 import { dataKey } from '../scripts/e2e-data-key.mjs';
 import { identity, passingDraft } from '../scripts/verify-draft.mjs';
-import { createAppPlan, E2E_TEST_DATA, linuxMatrixLimits, pairLinuxTests, PAIRED_RUNTIMES, splitMatrix, staticProvisionerIds } from '../scripts/lib/app-plan.mjs';
+import { BATCH_APPS, batchLinuxTests, createAppPlan, E2E_TEST_DATA, linuxMatrixLimits, MATRIX_ROWS, pairLinuxTests, PAIRED_RUNTIMES, staticProvisionerIds } from '../scripts/lib/app-plan.mjs';
 import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { captureInterface } from '../scripts/lib/audit-capture.mjs';
 import { mergeToLive } from '../scripts/lib/ci-measures.mjs';
@@ -170,12 +170,6 @@ test('only single-lane, lightweight non-provisioned apps share an install and a 
     1,
     'excludedApps disqualifies pairing',
   );
-  const steps = ci.jobs['browser-e2e'].steps;
-  const browserStepIndex = steps.findIndex((step) => step.env?.NEURODESK_E2E_PREBUILT === '1');
-  const unitStepIndex = steps.findIndex((step) => step.name === 'Run paired unit tests');
-  assert.ok(unitStepIndex > browserStepIndex);
-  const browserTimeout = steps[browserStepIndex]['timeout-minutes'];
-  assert.ok(Number.isInteger(browserTimeout) && browserTimeout > 0 && browserTimeout < ci.jobs['browser-e2e']['timeout-minutes'], 'browser test step timeout stays below job timeout so paired units still run on a hang');
 });
 
 test('promotion requires an identical, trusted, recent draft and positive evidence of every test step', async () => {
@@ -385,42 +379,58 @@ test('merge to live recognizes both generations of publication jobs and ignores 
   assert.equal(mergeToLive([push], [stale], new Map([[1, [{ name: 'release / deploy', conclusion: 'success' }]]])).median, 10);
 });
 
-test('only large pushes to main share the Linux app job limit, including both overflow matrices', () => {
+test('only large pushes to main share the Linux app job limit, and never at the cost of a batch', () => {
   const main = { GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/main' };
-  const limits = (units, browsers, env = main) => linuxMatrixLimits({
-    apps: { include: Array(units) }, browserApps: { include: Array(browsers) },
+  const matrix = (length) => ({ include: Array(length) });
+  const limits = (units, unitBatches, browsers, browserBatches, env = main) => linuxMatrixLimits({
+    apps: matrix(units), appBatches: matrix(unitBatches), browserApps: matrix(browsers), browserBatches: matrix(browserBatches),
   }, env);
-  assert.deepEqual(limits(256, 266), { apps: 12, apps_extra: 1, browser_apps: 26, browser_apps_extra: 2 });
-  assert.deepEqual(limits(512, 512), { apps: 6, apps_extra: 6, browser_apps: 14, browser_apps_extra: 14 });
-  assert.deepEqual(limits(257, 0), { apps: 39, apps_extra: 1, browser_apps: 1, browser_apps_extra: 1 });
-  assert.deepEqual(limits(0, 0), { apps: 1, apps_extra: 1, browser_apps: 1, browser_apps_extra: 1 });
-  assert.equal(limits(20, 20).apps, 20);
-  assert.equal(limits(2, 100).browser_apps, 38);
+  assert.deepEqual(limits(14, 2, 67, 11), { apps: 4, app_batches: 2, browser_apps: 23, browser_batches: 11 });
+  // A suite with few rows leaves its slots to the other.
+  assert.deepEqual(limits(2, 1, 100, 1), { apps: 2, app_batches: 1, browser_apps: 36, browser_batches: 1 });
+  assert.deepEqual(limits(60, 1, 2, 1), { apps: 36, app_batches: 1, browser_apps: 2, browser_batches: 1 });
+  assert.deepEqual(limits(20, 20, 20, 20), { apps: 4, app_batches: 20, browser_apps: 4, browser_batches: 20 });
+  assert.deepEqual(limits(10, 1, 28, 1), { apps: 10, app_batches: 1, browser_apps: 28, browser_batches: 1 });
+  assert.deepEqual(limits(0, 0, 0, 0), { apps: 1, app_batches: 1, browser_apps: 1, browser_batches: 1 });
   for (const env of [
     { ...main, GITHUB_REF: 'refs/heads/feature' },
     ...['pull_request', 'schedule', 'workflow_dispatch'].map(GITHUB_EVENT_NAME => ({ ...main, GITHUB_EVENT_NAME })),
   ]) {
-    assert.deepEqual(limits(300, 400, env), { apps: 256, apps_extra: 44, browser_apps: 256, browser_apps_extra: 144 });
+    assert.deepEqual(limits(14, 2, 67, 11, env), { apps: 14, app_batches: 2, browser_apps: 67, browser_batches: 11 });
   }
 });
 
-test('both Linux matrices keep every selected row, shard and paired unit exactly once', () => {
-  for (const length of [0, 1, 255, 256, 257, 512]) {
-    const include = Array.from({ length }, (_, index) => ({ app: String(index) }));
-    const [first, second] = splitMatrix({ include });
-    assert.ok(first.include.length <= 256 && second.include.length <= 256);
-    assert.deepEqual([...first.include, ...second.include], include);
-  }
-  assert.throws(() => splitMatrix({ include: Array(513) }), /third matrix/);
+test('batches and single jobs together hold every selected row, shard and paired unit exactly once', () => {
+  const excludedApps = staticProvisionerIds(read(E2E_TEST_DATA));
   const full = createAppPlan(registry);
-  for (const matrices of [full, pairLinuxTests(full)]) {
-    for (const matrix of [matrices.apps, matrices.browserApps]) {
-      assert.deepEqual(splitMatrix(matrix).flatMap((batch) => batch.include), matrix.include);
+  const listed = (matrix) => matrix.include.flatMap((batch) => batch.apps.split(' '));
+  for (const plan of [full, pairLinuxTests(full, { excludedApps })]) {
+    const batched = batchLinuxTests(plan, { excludedApps });
+    for (const [single, batches, rows, size] of [
+      [batched.apps, batched.appBatches, plan.apps, BATCH_APPS.unit],
+      [batched.browserApps, batched.browserBatches, plan.browserApps, BATCH_APPS.browser],
+    ]) {
+      assert.ok(batches.include.length > 0);
+      assert.deepEqual([...single.include.map((row) => row.app), ...listed(batches)].sort(), rows.include.map((row) => row.app).sort());
+      for (const { apps } of batches.include) assert.ok(apps.split(' ').length <= size, apps);
+      for (const { include } of [single, batches]) assert.ok(include.length <= MATRIX_ROWS, 'GitHub expands the matrix');
     }
+    // A single browser job runs no unit tests, so every paired row is in a batch.
+    assert.ok(!batched.browserApps.include.some((row) => row.run_unit));
   }
-  assert.match(ci.jobs['app-plan'].steps.find((step) => step.id === 'plan').run, /--split-matrices/);
-  for (const job of ['app-tests', 'browser-e2e']) {
-    const extra = ci.jobs[`${job}-extra`];
-    for (const key of ['runs-on', 'timeout-minutes', 'steps']) assert.deepEqual(extra[key], ci.jobs[job][key]);
-  }
+  // An app that needs a toolchain, test data or its own command keeps its runner.
+  const alone = batchLinuxTests(full, { excludedApps });
+  const toolchains = (app) => registry.apps.find(({ id }) => id === app).ci.toolchains;
+  for (const app of listed(alone.appBatches)) assert.ok(!toolchains(app).some((name) => ['rust-wasm', 'python-reference'].includes(name)), app);
+  for (const app of listed(alone.browserBatches)) assert.ok(!excludedApps.has(app), app);
+  // Without the provisioner table no app is known to need no data.
+  assert.deepEqual(batchLinuxTests(full, { excludedApps: null }).browserApps.include, full.browserApps.include);
+  // A batch has one setting for @heavy tests, so edited apps and those reached through shared code never share one.
+  const [first, second] = listed(alone.browserBatches);
+  const rows = [first, second].map((app, index) => ({ ...full.browserApps.include.find((row) => row.app === app), heavy_tests: index === 0 }));
+  const mixed = batchLinuxTests({ apps: { include: [] }, browserApps: { include: rows } }, { excludedApps });
+  assert.deepEqual(mixed.browserBatches.include, [
+    { batch: '1/1', apps: first, heavy_tests: true, run_unit: false },
+    { batch: '1/1', apps: second, heavy_tests: false, run_unit: false },
+  ]);
 });

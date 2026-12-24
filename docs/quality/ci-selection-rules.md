@@ -6,21 +6,46 @@ Detailed reference extracted from root [AGENTS.md](../../AGENTS.md) (`## CI scop
 
 ### Matrix size and promotion
 
-After pairing unit and browser jobs and assigning shards, `--split-matrices`
-puts the first 256 rows of each Linux matrix in its usual job. Remaining
-rows run with the same steps in `app-tests-extra` or `browser-e2e-extra`.
-Each job respects the [matrix limit](https://docs.github.com/en/actions/reference/limits).
-Above 512 rows the planner fails explicitly. Plan summaries, smoke selection
-and release tooling still use the entire selection.
+Setting up a runner takes longer than most apps' tests. With `--batch`, which
+only `ci.yml` passes, `batchLinuxTests` moves the light apps off runners of
+their own:
 
-On pushes to `main` that select more than 40 Linux app jobs after pairing
-and sharding, the planner limits those jobs to 40 at a time. Unit jobs
-get 12 slots and browser jobs get 28, based on their share of runner time
-in [run 50814858264](https://github.com/neurodesk/webapps/actions/runs/50814858264).
-If one suite has fewer rows than slots, the other can use the difference.
-The planner splits each suite's slots between its primary and overflow
-matrices in proportion to their row counts, rounding the overflow share up.
-The plan summary shows each active matrix's limit.
+- `app-tests-batch` tests and builds up to 30 apps that need neither a Rust or
+  Python toolchain nor their own release command.
+- `browser-e2e-batch` runs the browser tests of up to 20 apps that qualify for
+  [pairing](ci-development-tiers.md#what-repeats-on-promotion), on every event.
+  When a run pairs unit tests, the batch runs those too.
+
+Every other app, and every shard, keeps its own `app-tests` or `browser-e2e`
+job. In December 2026 the full catalogue took 14 single and 9 batched unit
+jobs, and 67 single and 11 batched browser jobs, instead of 265 and 268. Apps
+are dealt out in registry order, so similar apps land in different batches. A
+browser batch never mixes apps whose `@heavy` tests run with apps whose
+`@heavy` tests wait for the nightly.
+
+`scripts/test-app-batch.mjs` runs the apps of a batch one after another. An app
+that fails, or that hangs for 20 minutes in one script, does not stop the
+others. The job summary lists each app with its result and time, and an error
+annotation names each app that failed. Re-running a failed batch tests all of
+its apps again. To repeat one locally, copy its command:
+`node scripts/test-app-batch.mjs browser-and-unit <app>...`.
+
+A batch job's name does not identify the app that failed, so its log does. The
+first step lists the apps and the last line gives the result, marked with a
+random key that the output of an app cannot repeat. After a failed run on
+`main`, the next push reads both to select the failed apps again.
+
+Each matrix respects the [matrix limit](https://docs.github.com/en/actions/reference/limits)
+of 256 rows; above it the planner fails explicitly. Plan summaries, smoke
+selection and release tooling still use the entire selection.
+
+On pushes to `main` that select more than 40 Linux app jobs, the planner limits
+those jobs to 40 at a time. Every batch runs, because each holds many apps. The
+single jobs share the remaining slots: unit jobs get at least 4 and browser
+jobs get the rest. If one suite has fewer rows than slots, the other can use
+the difference. The single jobs always keep 8 slots, so more than 32 batches
+would exceed the 40; a push of the whole catalogue has 13. The plan summary
+shows each active matrix's limit.
 
 This leaves room for publication and site checks when runners are busy.
 The limit applies per run and reserves no runners. Smaller pushes, PRs,
