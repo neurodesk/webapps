@@ -136,13 +136,17 @@ const DOCKER_SERVER = {
   },
 };
 
-/** Setup steps for a server that runs one app's jobs in Docker, from download to saved results. */
+/**
+ * Setup steps for a server that runs one app's jobs in Docker, from download to saved results.
+ * The copy of an app inside the server's archive (`bundled`) starts at connecting.
+ */
 function renderDockerServer({ title, app, section, element, command }, doc) {
   const server = app.computeServer;
   const container = app.containers.find(item => item.id === server.tool) ?? app.containers[0];
   const { heading, needs, check } = DOCKER_SERVER[server.gpu ?? 'none'];
-  const root = section('standalone-compute', heading,
-    `The compute server runs ${title} jobs on a Linux x86-64 machine that you control. You keep working in this webapp.`);
+  const root = server.bundled
+    ? section('standalone-compute', 'Compute server · this page', `This page comes from your compute server, which runs the ${title} jobs. To set up the server itself, see INSTALL.md in its folder.`)
+    : section('standalone-compute', heading, `The compute server runs ${title} jobs on a Linux x86-64 machine that you control. You keep working in this webapp.`);
   const rich = (tag, text) => appendRich(element(tag), text, doc);
   const steps = (...texts) => {
     const list = element('ol');
@@ -157,71 +161,81 @@ function renderDockerServer({ title, app, section, element, command }, doc) {
     return details;
   };
 
-  root.append(element('p', needs));
-  const guides = element('p');
-  guides.append(element('a', 'Install Docker', { href: 'https://docs.docker.com/engine/install/' }));
-  if (server.gpu !== 'none') guides.append(doc.createTextNode(' · '), element('a', 'Install NVIDIA Container Toolkit', { href: NVIDIA_TOOLKIT_GUIDE }));
-  root.append(guides);
+  const origin = doc.location?.origin;
+  // The server always accepts its own page.
+  const allowOrigin = !server.bundled && /^https?:\/\//.test(origin ?? '') ? ` --allow-origin '${origin.replaceAll("'", "'\\''")}'` : '';
+  const start = `./start.sh --runner docker${allowOrigin}`;
+  let step = 0;
+  const stepHeading = text => root.append(element('h4', `${step += 1}. ${text}`));
 
-  root.append(element('h4', '1. Download and extract on the compute machine'));
-  const { download } = server;
-  if (download) {
-    if (download.preview) root.append(element('p', 'Preview build for testing.', { className: 'nd-message warning' }));
-    const links = element('p');
-    links.append(element('a', `Download Linux x86-64 server (${(download.bytes / 1e6).toFixed(1)} MB)`, { href: download.url, download: download.filename }));
-    if (download.checksumUrl) links.append(doc.createTextNode(' · '), element('a', 'Checksum file', { href: download.checksumUrl }));
-    root.append(links);
-    root.append(element('p', 'In a terminal, open the folder where you saved the archive, then run:'));
-    command(root, 'compute-extract', `tar -xzf ${download.filename}\ncd ${download.filename.replace(/\.tar\.gz$/, '')}`);
-  } else {
-    const notice = element('p', 'A released server download is not available yet. ');
-    notice.append(element('a', 'Source and build instructions', { href: server.documentation }));
-    root.append(notice);
-    root.append(element('p', 'After extracting a server archive, open a terminal inside its extracted folder.'));
+  if (!server.bundled) {
+    root.append(element('p', needs));
+    const guides = element('p');
+    guides.append(element('a', 'Install Docker', { href: 'https://docs.docker.com/engine/install/' }));
+    if (server.gpu !== 'none') guides.append(doc.createTextNode(' · '), element('a', 'Install NVIDIA Container Toolkit', { href: NVIDIA_TOOLKIT_GUIDE }));
+    root.append(guides);
+
+    stepHeading('Download and extract on the compute machine');
+    const { download } = server;
+    if (download) {
+      if (download.preview) root.append(element('p', 'Preview build for testing.', { className: 'nd-message warning' }));
+      const links = element('p');
+      links.append(element('a', `Download Linux x86-64 server (${(download.bytes / 1e6).toFixed(1)} MB)`, { href: download.url, download: download.filename }));
+      if (download.checksumUrl) links.append(doc.createTextNode(' · '), element('a', 'Checksum file', { href: download.checksumUrl }));
+      root.append(links);
+      root.append(element('p', 'In a terminal, open the folder where you saved the archive, then run:'));
+      command(root, 'compute-extract', `tar -xzf ${download.filename}\ncd ${download.filename.replace(/\.tar\.gz$/, '')}`);
+    } else {
+      const notice = element('p', 'A released server download is not available yet. ');
+      notice.append(element('a', 'Source and build instructions', { href: server.documentation }));
+      root.append(notice);
+      root.append(element('p', 'After extracting a server archive, open a terminal inside its extracted folder.'));
+    }
+
+    stepHeading('Check the machine and get the container image');
+    command(root, 'compute-doctor', './neurodesk-compute doctor');
+    root.append(element('p', check));
+    // The server's own pull command fetches the NeSVoR image only.
+    command(root, 'compute-pull', server.tool === 'nesvor' ? './neurodesk-compute pull --runner docker' : `docker pull ${container.dockerImage}`);
+    root.append(element('p', `You need this image once. The download needs internet access and can take a while.${server.image ? ` ${server.image}` : ''}`));
+
+    stepHeading('Start the server');
+    command(root, 'compute-start', start);
+    root.append(element('p', 'Leave this terminal open. It prints the server’s https:// addresses and a line that starts with “pair code:”. That is the pairing code for step 5.'));
+    root.append(element('p', 'Use an address that the computer with your browser can reach, such as https://192.168.1.20:8765. Use localhost only if the browser runs on the compute machine.'));
+    root.append(element('p', 'Ctrl+C stops the server and any running job.'));
+
+    stepHeading('Allow the server in your browser');
+    steps(
+      'In the browser you use for this webapp, open the printed address in a new tab. The browser warns you because the server makes its own certificate.',
+      'Check that it is your own server, then select **Advanced** and continue. When a page opens, you can close that tab. The browser may ask again after some days.',
+      'When you connect in step 5, the browser may ask whether this site can access devices on your local network. Select **Allow**, or the webapp cannot reach the server.',
+    );
+    disclosure('If you blocked local network access',
+      'Chrome or Edge: select the icon to the left of the page address, open the site settings and allow **Local network** (older versions: **Local network access**). For a server on the same computer, allow **Loopback network** too.',
+      'Firefox: open **Settings**, **Privacy & Security**, **Permissions**, then **Local network devices**.',
+      'On a Mac, also allow the browser under **System Settings**, **Privacy & Security**, **Local Network**.',
+      'Then reload this webapp and connect again.');
   }
 
-  root.append(element('h4', '2. Check the machine and get the container image'));
-  command(root, 'compute-doctor', './neurodesk-compute doctor');
-  root.append(element('p', check));
-  // The server's own pull command fetches the NeSVoR image only.
-  command(root, 'compute-pull', server.tool === 'nesvor' ? './neurodesk-compute pull --runner docker' : `docker pull ${container.dockerImage}`);
-  root.append(element('p', `You need this image once. The download needs internet access and can take a while.${server.image ? ` ${server.image}` : ''}`));
-
-  root.append(element('h4', '3. Start the server'));
-  const origin = doc.location?.origin;
-  const allowOrigin = origin && /^https?:\/\//.test(origin) ? ` --allow-origin '${origin.replaceAll("'", "'\\''")}'` : '';
-  const start = `./start.sh --runner docker${allowOrigin}`;
-  command(root, 'compute-start', start);
-  root.append(element('p', 'Leave this terminal open. It prints the server’s https:// addresses and a line that starts with “pair code:”. That is the pairing code for step 5.'));
-  root.append(element('p', 'Use an address that the computer with your browser can reach, such as https://192.168.1.20:8765. Use localhost only if the browser runs on the compute machine.'));
-  root.append(element('p', 'Ctrl+C stops the server and any running job.'));
-
-  root.append(element('h4', '4. Allow the server in your browser'));
-  steps(
-    'In the browser you use for this webapp, open the printed address in a new tab. The browser warns you because the server makes its own certificate.',
-    'Check that it is your own server, then select **Advanced** and continue. When a page opens, you can close that tab. The browser may ask again after some days.',
-    'When you connect in step 5, the browser may ask whether this site can access devices on your local network. Select **Allow**, or the webapp cannot reach the server.',
-  );
-  disclosure('If you blocked local network access',
-    'Chrome or Edge: select the icon to the left of the page address, open the site settings and allow **Local network** (older versions: **Local network access**). For a server on the same computer, allow **Loopback network** too.',
-    'Firefox: open **Settings**, **Privacy & Security**, **Permissions**, then **Local network devices**.',
-    'On a Mac, also allow the browser under **System Settings**, **Privacy & Security**, **Local Network**.',
-    'Then reload this webapp and connect again.');
-
-  root.append(element('h4', '5. Connect from this webapp'));
+  stepHeading('Connect from this webapp');
   steps(...[
     server.connect,
-    'Enter the printed address in **Server address**, including https:// and :8765.',
+    server.bundled ? 'Leave **Server address** as it is: it already names this server.' : 'Enter the printed address in **Server address**, including https:// and :8765.',
     'Enter the code printed after “pair code:” in **Pairing code**, then select **Connect**.',
     server.gpu === 'required' && 'Check that the message names your GPU. If it says “no GPU visible”, jobs fail or take hours: stop the server, fix what doctor reports and start it again.',
   ].filter(Boolean));
 
-  root.append(element('h4', '6. Run and save your results'));
+  stepHeading('Run and save your results');
   if (server.run) root.append(rich('p', server.run));
   root.append(element('p', 'Keep this tab open until you have saved your results. If you close it, you lose access to its jobs, even to one that is still running, and pairing again does not bring them back.'));
   root.append(element('p', 'The server deletes finished jobs after one hour. To keep them for a day, for example, start it with:'));
   command(root, 'compute-retain', `${start} --retain 24h`);
 
+  if (server.bundled) {
+    root.append(element('a', 'Compute server documentation', { href: server.documentation }));
+    return;
+  }
   const details = disclosure('Network access and your own certificate',
     'If the browser cannot reach the server, ask your network administrator to allow TCP port 8765 from that computer to the compute machine.',
     'With a certificate that your browsers already trust, there is no warning in step 4. Replace these example paths:');

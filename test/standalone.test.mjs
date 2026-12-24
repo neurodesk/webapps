@@ -583,6 +583,24 @@ test('every app with remote_compute explains its server from download to saved r
   assert.throws(() => validateStandalone(unlisted, registry), /spinalcordtoolbox: remote_compute .* go together/);
 });
 
+test('the NeSVoR page a compute server serves explains connecting and saving results, not installing', async () => {
+  const app = structuredClone((await loadStandalone(await loadAppsRegistry())).apps.nesvor);
+  // As scripts/package-compute-server.mjs writes it.
+  delete app.computeServer.download;
+  app.computeServer.bundled = true;
+  const dom = new JSDOM('<html><body></body></html>', { url: 'https://192.168.1.20:8765/nesvor/' });
+  const { root } = openStandalone({ title: 'NeSVoR', app }, dom.window.document);
+  const section = root.querySelector('#standalone-compute').parentElement;
+  assert.deepEqual([...section.querySelectorAll('h4')].map(node => node.textContent), ['1. Connect from this webapp', '2. Run and save your results']);
+  assert.match(section.textContent, /printed after “pair code:” in Pairing code, then select Connect/);
+  assert.match(section.textContent, /INSTALL\.md/);
+  assert.match(section.textContent, /deletes finished jobs after one hour/);
+  // The server accepts its own page without --allow-origin.
+  assert.equal(section.querySelector('#compute-retain').textContent, './start.sh --runner docker --retain 24h');
+  for (const id of ['compute-extract', 'compute-doctor', 'compute-start']) assert.equal(section.querySelector(`#${id}`), null, id);
+  dom.window.close();
+});
+
 test('the server steps name controls as the apps label them', async () => {
   const { apps } = await loadStandalone(await loadAppsRegistry());
   const sources = {
