@@ -3,8 +3,8 @@ import * as ort from "onnxruntime-web/webgpu";
 import ortWasmUrl from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url";
 import ortMjsUrl from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url";
 import { fetchModel } from "@neurodesk/webapp-components/worker";
-import { loadDegibbs, sliceAxes } from "@neurodesk/degibbs";
-import degibbsWasmUrl from "@neurodesk/degibbs/wasm?url";
+import { sliceAxes } from "@neurodesk/degibbs";
+import { correctVolumes } from "@neurodesk/degibbs/pool";
 import { loadDwidenoise } from "@neurodesk/dwidenoise";
 import dwidenoiseWasmUrl from "@neurodesk/dwidenoise/wasm?url";
 import { loadSdc } from "@neurodesk/sdc";
@@ -53,18 +53,12 @@ const MAX_ZIP_UNCOMPRESSED_BYTES = 1.5 * 1024 * 1024 * 1024; // 1.5 GiB safety b
 const log = (message, channel = "technical") => self.postMessage({ type: "log", message, channel });
 const progress = (value, message) => self.postMessage({ type: "progress", value, message });
 
-let degibbsPromise = null;
 let dwidenoisePromise = null;
 let sdcPromise = null;
 let shorelinePromise = null;
 let greedyPromise = null;
 let lastState = null;
 let lastLabelScheme = "auto";
-
-function getDegibbs() {
-  degibbsPromise ??= loadDegibbs(fetch(degibbsWasmUrl));
-  return degibbsPromise;
-}
 
 function getDwidenoise() {
   dwidenoisePromise ??= loadDwidenoise(fetch(dwidenoiseWasmUrl));
@@ -135,9 +129,12 @@ function gridsMatch(volA, volB, tol = 1e-2) {
 function createEngines() {
   return {
     async degibbs(dwiVol, onLog) {
-      const { degibbs } = await getDegibbs();
-      const axes = sliceAxes("k");
-      const corrected = degibbs(dwiVol.data, dwiVol.dims.slice(0, 3), dwiVol.dims[3] ?? 1, { axes });
+      const corrected = await correctVolumes({
+        data: dwiVol.data,
+        dims: dwiVol.dims.slice(0, 3),
+        frames: dwiVol.dims[3] ?? 1,
+        axes: sliceAxes("k"),
+      });
       onLog("Applied mrdegibbs ringing removal", "technical");
       return { ...dwiVol, data: corrected };
     },

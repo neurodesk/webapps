@@ -1,0 +1,60 @@
+// The pool in Node: fake workers run the real module and answer out of order.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { correctVolumes } from "../src/pool.js";
+import { loadDegibbs } from "../src/wasm.js";
+
+const { degibbs } = await loadDegibbs(readFileSync(new URL("../src/degibbs.wasm", import.meta.url)));
+const dims = [16, 12, 2];
+const frames = 9;
+const axes = [0, 2];
+const voxels = dims[0] * dims[1] * dims[2];
+const data = Float32Array.from({ length: voxels * frames }, (_, i) => ((i % 16) > 5 && (i % 16) < 11 ? 100 : (i * 7919) % 13));
+
+function pool(reply) {
+  const workers = [];
+  const spawn = () => {
+    const worker = {
+      handled: 0,
+      terminated: false,
+      postMessage(message, transfer) {
+        const copy = structuredClone(message, { transfer });
+        worker.handled++;
+        setTimeout(() => {
+          if (!worker.terminated) worker.onmessage({ data: reply(copy) });
+        }, copy.id === 0 ? 20 : 1);
+      },
+      terminate() {
+        worker.terminated = true;
+      },
+    };
+    workers.push(worker);
+    return worker;
+  };
+  return { spawn, workers };
+}
+const correct = (message) => ({ id: message.id, data: degibbs(message.data, message.dims, 1, { axes: message.axes }) });
+
+test("the workers' result equals one call on the whole series bit for bit", async () => {
+  const { spawn, workers } = pool(correct);
+  const seen = [];
+  const out = await correctVolumes({ data, dims, frames, axes, spawn, onProgress: (fraction) => seen.push(fraction) });
+  assert.deepEqual(out, degibbs(data, dims, frames, { axes }));
+  assert.equal(workers.reduce((sum, worker) => sum + worker.handled, 0), frames);
+  assert.ok(workers.every((worker) => worker.terminated));
+  assert.equal(seen.at(-1), 1);
+});
+
+test("a failed volume or a cancel rejects and stops every worker", async () => {
+  const failing = pool((message) => (message.id === 2 ? { id: 2, error: "bad volume" } : correct(message)));
+  await assert.rejects(correctVolumes({ data, dims, frames, axes, spawn: failing.spawn }), /bad volume/);
+  assert.ok(failing.workers.every((worker) => worker.terminated));
+
+  const cancelled = pool(correct);
+  const controller = new AbortController();
+  const run = correctVolumes({ data, dims, frames, axes, spawn: cancelled.spawn, signal: controller.signal });
+  controller.abort();
+  await assert.rejects(run, { name: "AbortError" });
+  assert.ok(cancelled.workers.every((worker) => worker.terminated));
+});

@@ -1,11 +1,14 @@
-// Spreads the volumes of a series over a few workers and collects the corrected series.
+// Spreads the volumes of a series over a few Web Workers and collects the corrected series. Each
+// volume is corrected on its own, so the result equals one degibbs call on the whole series.
 
-export function workerCount(hardware = globalThis.navigator?.hardwareConcurrency ?? 2) {
+function workerCount(hardware = globalThis.navigator?.hardwareConcurrency ?? 2) {
   return Math.max(1, Math.min(4, hardware - 1));
 }
 
+const startWorker = () => new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
+
 /** Corrects every volume of `data` (dims[0] × dims[1] × dims[2] × frames, frame-major). */
-export function correctVolumes({ data, dims, frames, axes, signal, onProgress }) {
+export function correctVolumes({ data, dims, frames, axes, signal, onProgress, spawn = startWorker }) {
   const voxels = dims[0] * dims[1] * dims[2];
   const out = new Float32Array(data.length);
   const workers = [];
@@ -31,7 +34,7 @@ export function correctVolumes({ data, dims, frames, axes, signal, onProgress })
       worker.postMessage({ id, data: volume, dims, axes }, [volume.buffer]);
     };
     for (let w = 0; w < Math.min(workerCount(), frames); w++) {
-      const worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
+      const worker = spawn();
       workers.push(worker);
       worker.onerror = (event) => finish(new Error(event.message || "A correction worker failed."));
       worker.onmessage = ({ data: message }) => {
