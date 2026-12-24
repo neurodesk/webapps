@@ -9,5 +9,16 @@ niimath, BSD-2-Clause, https://github.com/rordenlab/niimath
   affine -deface engine.
 @brainchop/core, MIT, https://github.com/neuroneural/brainchop-core
   MindGrab brain extraction, weights compiled into its WebAssembly.
-MNI152 average template avg152T1 and its face mask, downloaded once from the
-  Hugging Face revision pinned in model.manifest.json and checked by SHA-256.
+MNI152NLin2009cAsym T1w template (Fonov et al., NeuroImage 2011;54:313-327), 1 mm,
+  downloaded once from the Hugging Face revision pinned in model.manifest.json and
+  checked by SHA-256. The face mask is part of this package (src/face-mask.js).
+  The template carries this notice:
+
+  Copyright (C) 1993–2004 Louis Collins, McConnell Brain Imaging Centre, Montreal
+  Neurological Institute, McGill University. Permission to use, copy, modify, and
+  distribute this software and its documentation for any purpose and without fee is
+  hereby granted, provided that the above copyright notice appear in all copies. The
+  authors and McGill University make no representations about the suitability of this
+  software for any purpose. It is provided “as is” without express or implied warranty.
+  The authors are not responsible for any data loss, equipment damage, property loss, or
+  injury to subjects or patients resulting from the use or misuse of this software package.

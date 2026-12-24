@@ -1,7 +1,7 @@
 VesselBoost pipeline extracted from apps/vesselboost in neurodesk/webapps.
 Application and package source: MIT (see LICENSE).
-Pretrained VesselBoost model weights retain their manifest NOASSERTION status
-in model.manifest.json; this package does not grant a new license for those weights.
+Pretrained VesselBoost model weights: MIT, ONNX conversions of the checkpoints published at
+https://huggingface.co/BrainVascuLab/VesselBoost.
 
 VesselBoost scientific method:
 Xu M, Ribeiro FL, Barth M, et al. VesselBoost: A Python Toolbox for Small Blood

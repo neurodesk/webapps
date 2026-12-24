@@ -21,20 +21,19 @@ import '@neurodesk/webapp-components/styles/imaging-workspace.css'
 import { registerAppAutomation, registerViewer, createNiivueAdapter, runAbortable, type OperationContext } from '@neurodesk/webapp-components/automation'
 import { readImageFiles, runDcm2niix, traverseDataTransferItems } from '@neurodesk/runtime-support/dcm2niix-client'
 import { fetchModel } from '@neurodesk/webapp-components/worker'
-import { deface, TEMPLATE_NAMES } from '@neurodesk/deface'
+import { deface, TEMPLATE_NAME } from '@neurodesk/deface'
 import { createNiimathCommand, mindgrab } from '@neurodesk/deface/browser'
 import { TEMPLATE_ASSETS } from '@neurodesk/deface/templates'
 import examples from '../examples.json'
 
-// The template is the avg152 entry of registry/templates.json (test/templates.test.mjs
-// keeps them equal); the face mask drawn on it is deface's own asset.
+// The template is the 2009c head entry of registry/templates.json (test/templates.test.mjs
+// keeps them equal); @neurodesk/deface draws the face mask on it.
 const templateAsset = (name: string) => {
   const asset = TEMPLATE_ASSETS.find((item) => item.filename === name)
   if (!asset) throw new Error(`${name} is not pinned in @neurodesk/deface`)
   return asset
 }
-const MNI_URL = templateAsset(TEMPLATE_NAMES.template).url
-const MASK_URL = templateAsset(TEMPLATE_NAMES.mask).url
+const MNI_URL = templateAsset(TEMPLATE_NAME).url
 
 mountImagingWorkspace({
   controls: '#controls',
@@ -131,8 +130,8 @@ let initializationFailure: Error | null = null
 // methods re-run on the pristine source rather than degrading an already-cropped,
 // already-defaced image.
 let sourceFile: File | null = null
-// Bundled MNI template + face mask, fetched once and reused for every run.
-let refFiles: { template: Uint8Array; mask: Uint8Array } | null = null
+// Bundled MNI template, fetched once and reused for every run.
+let refTemplate: Uint8Array | null = null
 // True once the CURRENTLY displayed volume is a defaced result. Save is gated on
 // this so a user can't download the un-defaced source under the name defaced.nii.gz
 // (a privacy footgun for an anonymization tool). Reset when a new source loads.
@@ -167,8 +166,8 @@ function spin(on: boolean): void {
 // --- Button gating ---
 function updateButtons(): void {
   const busy = isBusy()
-  applyBtn.disabled = busy || !sourceFile || !refFiles
-  exampleControl.setDisabled(busy || !refFiles)
+  applyBtn.disabled = busy || !sourceFile || !refTemplate
+  exampleControl.setDisabled(busy || !refTemplate)
   methodSelect.disabled = busy
   saveBtn.disabled = busy || !hasDefaced
   aboutBtn.disabled = false
@@ -252,9 +251,9 @@ const methodLabels: Record<string, string> = {
 async function runDeface(method = methodSelect.value, options: { signal?: AbortSignal; progress?: OperationContext['progress'] } = {}): Promise<File> {
   const signal = options.signal ?? new AbortController().signal
   signal.throwIfAborted()
-  if (!sourceFile || !refFiles) throw new Error('Load an image and the MNI reference before defacing.')
+  if (!sourceFile || !refTemplate) throw new Error('Load an image and the MNI reference before defacing.')
   const inputFile = sourceFile
-  const templates = refFiles
+  const template = refTemplate
   const report = (message: string) => {
     signal.throwIfAborted()
     if (isCleanedUp) throw new Error('The Deface workspace has closed.')
@@ -274,7 +273,7 @@ async function runDeface(method = methodSelect.value, options: { signal?: AbortS
     // Cancelling terminates the niimath worker and MindGrab's.
     const result = await runAbortable(
       signal,
-      () => deface({ input, method, templates, niimath, mindgrab, mindgrabOptions: { assetPath: mindgrabAssets, signal }, onProgress: report }),
+      () => deface({ input, method, template, niimath, mindgrab, mindgrabOptions: { assetPath: mindgrabAssets, signal }, onProgress: report }),
       () => niimath.dispose(),
     )
     const out = new File([result.image.bytes.slice().buffer], result.image.name)
@@ -370,7 +369,7 @@ async function init(): Promise<void> {
   } catch (err) {
     // Almost always missing graphics support; warn (not error, so the smoke's
     // console.error gate stays meaningful) so another init bug isn't silently
-    // mislabeled. Either way return fail-closed: sourceFile/refFiles stay unset.
+    // mislabeled. Either way return fail-closed: sourceFile/refTemplate stay unset.
     initializationFailure = new Error(noGraphics, { cause: err })
     console.warn('deface: viewer init failed', err)
     document.querySelector('.nd-viewer-canvas-wrapper > [role="alert"]')?.remove()
@@ -379,12 +378,8 @@ async function init(): Promise<void> {
     return
   }
   setStatus('Loading MNI template…')
-  // Fetch the bundled template/mask once; load the default subject.
-  const [mni, mask] = await Promise.all([
-    fetchBytes(TEMPLATE_NAMES.template),
-    fetchBytes(TEMPLATE_NAMES.mask),
-  ])
-  refFiles = { template: mni, mask }
+  // Fetch the bundled template once; load the default subject.
+  refTemplate = await fetchBytes(TEMPLATE_NAME)
   setStatus('Drag and drop files')
 }
 
@@ -433,7 +428,7 @@ dicomPick.addEventListener(
 )
 $('cancelButton').addEventListener('click', () => manualRun?.abort(), ac)
 applyBtn.addEventListener('click', () => {
-  if (!sourceFile || !refFiles) return
+  if (!sourceFile || !refTemplate) return
   enqueue(async () => {
     const controller = new AbortController()
     manualRun = controller
@@ -546,11 +541,11 @@ registerAppAutomation({
       const job = pending.then(async () => {
         signal.throwIfAborted()
         if (initializationFailure) throw initializationFailure
-        if (!refFiles || !ctx) throw new Error('Deface could not initialize its viewer or MNI reference.')
+        if (!refTemplate || !ctx) throw new Error('Deface could not initialize its viewer or MNI reference.')
         await loadFromFile(files[0], true, signal)
         const file = await runDeface(method, { signal, progress })
         signal.throwIfAborted()
-        return { artifacts: [{ role: 'image', file }], provenance: { method, engine: method.startsWith('mindgrab') ? 'mindgrab-niimath' : 'niimath-wasm', reference: MNI_URL, faceMask: MASK_URL } }
+        return { artifacts: [{ role: 'image', file }], provenance: { method, engine: method.startsWith('mindgrab') ? 'mindgrab-niimath' : 'niimath-wasm', reference: MNI_URL } }
       }).finally(() => { inFlightCount--; updateButtons() })
       pending = job.catch(() => {})
       return job

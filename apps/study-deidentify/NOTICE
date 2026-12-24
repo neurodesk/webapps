@@ -15,9 +15,10 @@ fflate, MIT, https://github.com/101arrowz/fflate
   gzip and ZIP output, through @neurodesk/study-deidentify.
 NiiVue, BSD-2-Clause, https://github.com/niivue/niivue
   The quality-control image viewer.
-MNI152 average template avg152T1 and its face mask, downloaded once from the Hugging Face
-  revisions pinned in packages/deface/model.manifest.json and checked by SHA-256. The template
-  carries the ICBM152 copyright notice of the Montreal Neurological Institute.
+MNI152NLin2009cAsym T1w template, downloaded once from the Hugging Face revision pinned in
+  packages/deface/model.manifest.json and checked by SHA-256. Copyright (C) 1993–2004 Louis
+  Collins, McConnell Brain Imaging Centre, Montreal Neurological Institute, McGill University;
+  its full notice is in packages/deface/NOTICE.
 
 Example data
 

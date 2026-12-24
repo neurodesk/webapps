@@ -28,7 +28,7 @@ canonical source commit and declared licence for each app are recorded in
 - `apps/vesselboost` and `packages/vesselboost`: MIT (`apps/vesselboost/LICENSE`,
   `packages/vesselboost/LICENSE`, `packages/vesselboost/NOTICE`); QSM.rs and Rust
   third-party notices are under `packages/vesselboost/preprocessing/`, and
-  pretrained model weights retain their manifest terms
+  the pretrained VesselBoost model weights are MIT
 - `apps/limbstack`: `Apache-2.0 AND BSD-3-Clause AND GPL-3.0-or-later AND MPL-2.0 AND MIT`
   because the browser bundle integrates Greedy (`Apache-2.0`), Shoreline
   (`Apache-2.0 AND BSD-3-Clause`), PyHySCO (`GPL-3.0-or-later`), Patch2Self

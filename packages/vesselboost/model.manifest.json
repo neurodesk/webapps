@@ -4,7 +4,7 @@
   "repository": "sbollmann/neurodesk-webapps-assets",
   "revision": "a8cdbf8c2874e1a2f617ecc6695244a0810eac11",
   "base_url": "https://huggingface.co/datasets/sbollmann/neurodesk-webapps-assets/resolve/a8cdbf8c2874e1a2f617ecc6695244a0810eac11/vesselboost/",
-  "license": "NOASSERTION",
+  "license": "MIT",
   "preprocessing_contract": {
     "patch_size": [64, 64, 64],
     "source": "packages/vesselboost/src/pipeline.js"

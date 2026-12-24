@@ -3,7 +3,7 @@
   "consumers": {
     "ants": { "ids": ["mni152-2009c-t1-1mm-brain", "mni152-2009c-t1-1mm", "icbm152-avg152-t1-2mm"] },
     "browserqc": { "ids": ["icbm152-avg152-t1-2mm"] },
-    "deface": { "ids": ["icbm152-avg152-t1-2mm"] },
+    "deface": { "ids": ["mni152-2009c-t1-1mm"] },
     "edgereg": { "ids": ["mni152-2009c-t1-1mm-brain", "mni152-2009c-t1-1mm", "icbm152-avg152-t1-2mm"] },
     "elastix": { "ids": ["mni152-2009c-t1-1mm-brain", "mni152-2009c-t1-1mm", "icbm152-avg152-t1-2mm"], "dimensionality": 3 },
     "fireants": { "ids": ["mni152-2009c-t1-1mm-brain", "mni152-2009c-t1-1mm", "icbm152-avg152-t1-2mm"] },
