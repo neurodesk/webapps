@@ -357,6 +357,13 @@ test('compute-server setup is reachable from the connection workflow', async ({ 
   expect(copy.y + copy.height).toBeLessThanOrEqual(box.y + box.height);
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(page.locator('#computeConnection')).toBeVisible();
+  // At this width the Standalone action sits in the closed Menu; closing the dialog still returns to the panel.
+  const setup = page.locator('#computeConnection').getByRole('button', { name: 'Download and set up compute server' });
+  await setup.press('Enter');
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(setup).toBeFocused();
 });
 
  test('help is keyboard accessible and stays inside a phone viewport', async ({ page }) => {
