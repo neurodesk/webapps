@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
@@ -37,6 +37,7 @@ import { buildSignedCatalogIndex, inspectArchiveScannerMarker } from '../scripts
 import { generateEd25519Keypair, signScannerCatalog } from '../scripts/scanner-catalog.mjs';
 import { descriptorSha256 } from '../scripts/lib/scanner-descriptor.mjs';
 import { verifyComputeReleaseDir } from '../scripts/verify-compute-release.mjs';
+import { stubCommand } from '../test-utils/stub-command.mjs';
 
 const CATALOG_DISPATCH = 'gh api "repos/$GITHUB_REPOSITORY/dispatches" -f event_type=standalone-catalog -f "client_payload[releases]=$RELEASE"';
 
@@ -497,9 +498,8 @@ async function dispatchedBy(app, tag) {
   const bin = await mkdtemp(join(tmpdir(), 'dispatch-native-release-'));
   try {
     const log = join(bin, 'calls');
-    await writeFile(join(bin, 'gh'), `#!/bin/sh\necho "$*" >> "${log}"\n`);
-    await chmod(join(bin, 'gh'), 0o755);
-    execFileSync(process.execPath, [fileURLToPath(new URL('../scripts/dispatch-native-release.mjs', import.meta.url)), app, tag], { env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}` }, stdio: 'pipe' });
+    const stub = stubCommand(bin, 'gh', `require('node:fs').appendFileSync(${JSON.stringify(log)}, process.argv.slice(2).join(' ') + '\\n');`);
+    execFileSync(process.execPath, [fileURLToPath(new URL('../scripts/dispatch-native-release.mjs', import.meta.url)), app, tag], { env: { ...process.env, ...stub }, stdio: 'pipe' });
     return (await readFile(log, 'utf8').catch(() => '')).split('\n').filter(Boolean);
   } finally {
     await rm(bin, { recursive: true, force: true });
