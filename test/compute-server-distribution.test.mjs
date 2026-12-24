@@ -46,6 +46,13 @@ test('archive contains frontend at its production base and honest runtime manife
     assert.match(runtime.image, /@sha256:[a-f0-9]{64}$/);
     assert.ok((await stat(join(bundle, 'start.sh'))).mode & 0o100);
     assert.match(await readFile(join(bundle, 'start.sh'), 'utf8'), /--www/);
+    const install = await readFile(join(bundle, 'INSTALL.md'), 'utf8');
+    const { containers } = JSON.parse(await readFile(new URL('../registry/neurocontainers.json', import.meta.url), 'utf8'));
+    for (const id of ['nesvor', 'spinalcordtoolbox', 'histo2mri']) assert.ok(install.includes(`docker pull ${containers[id].image}\n`), `INSTALL.md pulls ${id}`);
+    assert.match(install, /--retain 24h/);
+    assert.match(install, /Local network access/);
+    assert.match(install, /--allow-origin https:\/\/microscopyapps\.sciget\.org/);
+    assert.doesNotMatch(install, /Cryo-EM/, 'this archive has no cryo-EM page');
   } finally { await rm(fixtureData.directory, { recursive: true, force: true }); }
 });
 
@@ -78,5 +85,6 @@ test('archive serves the cryo-em app marked as the server’s own page, keeping 
     assert.match(await readFile(join(bundle, 'www/index.html'), 'utf8'), /href="\/cryo-em\/"/);
     const catalog = JSON.parse(await readFile(join(bundle, 'www/cryo-em/standalone.json'), 'utf8'));
     assert.deepEqual(catalog.apps['cryo-em'].computeServer, { runner: 'slurm' });
+    assert.match(await readFile(join(bundle, 'INSTALL.md'), 'utf8'), /neurodesk-compute cryo-em/);
   } finally { await rm(fixtureData.directory, { recursive: true, force: true }); }
 });

@@ -29,7 +29,9 @@ PACS policy and an eligible isolated pairing grant.
   `Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS`,
   `Access-Control-Allow-Private-Network: true`, `Access-Control-Max-Age: 600`, and
   `Vary: Origin`. Requests from other origins are rejected before executing a handler. `Origin`-less
-  requests (same origin, curl) are always allowed.
+  requests (same origin, curl) are always allowed. So is the server's own origin, which browsers
+  send with same-origin POSTs: the server compares it with the request's `Host`, or with
+  `:authority`, which replaces `Host` in HTTP/2.
 - Errors: `{ "error": { "code": string, "message": string } }`. Codes: `invalid-spec` (400),
   `unauthorized` (401), `not-found` (404), `conflict` (409), `too-large` (413),
   `runner-unavailable` (503).
@@ -66,6 +68,9 @@ container. `gpu.name` is `null` when unknown. A tool entry may carry
 detected one and was not started with `--cpu`, and runs on the CPU otherwise).
 Absent means `false`.
 
+A server that detected no GPU still advertises a `gpuRequired` tool, and refuses
+its jobs unless it was started with `--cpu` (see `POST /api/v1/jobs`).
+
 ### `POST /api/v1/jobs`
 
 `Idempotency-Key` is required and scoped to the paired owner. Retrying the same
@@ -85,6 +90,14 @@ Response `202 Accepted`:
 ```
 
 `position` is the number of jobs ahead in the queue.
+
+A job of a `gpuRequired` tool is refused with 503 `runner-unavailable` when the
+server detected no NVIDIA GPU at start and was not started with `--cpu`. The
+message says that a GPU is needed and what the operator can do. The server
+answers after it has read the whole upload, and only once the spec is valid;
+retrying an already accepted key still returns that job. `gpuOptional` and CPU
+tools are never refused for lack of a GPU, nor are simulated jobs or jobs that
+run on a cluster.
 
 ### `GET /api/v1/jobs/{id}`
 
@@ -109,7 +122,8 @@ Response `202 Accepted`:
 
 `status` is one of `queued`, `running`, `cancelling`, `succeeded`, `failed`, `cancelled`.
 `progress` is a fraction in `[0, 1]` or `null` before the first progress event.
-`outputs` is filled when the job succeeded:
+`outputs` is filled when the job succeeded. It lists only the files the job
+has, so read it before fetching an output that a tool marks optional:
 
 ```json
 "outputs": [
@@ -229,8 +243,15 @@ nesvor reconstruct
 Masks must be supplied for every stack or for none. Partial mask bundles are
 rejected instead of silently discarding masks.
 
-Outputs: `volume.nii.gz`, `result.json` and `log.txt` (the complete stdout and
-stderr of the tool). A failed job still exposes `log.txt` through the events
+With `--cpu` the server appends `--device -1` and leaves out `--output-json`.
+NeSVoR 0.5.0 writes that record last and parses its device as a CUDA index
+(`nesvor/cli/io.py`), so on the CPU it would exit with an error after the
+volume is written.
+
+Outputs: `volume.nii.gz`, `result.json` (absent with `--cpu`) and `log.txt` (the
+complete stdout and stderr of the tool). The record holds only the resolved
+arguments of the run; `log.txt` starts with the command line in both modes. A
+failed job still exposes `log.txt` through the events
 stream's log lines and in `GET /jobs/{id}`'s `error.message`.
 
 ## Progress mapping for `nesvor`
@@ -260,7 +281,8 @@ With `--runner simulate` (Rust) or by default (Node reference server) the `nesvo
 tool is replaced by a placeholder: the server decompresses every stack, averages the
 voxels of all stacks that share the first stack's dimensions, writes the mean as a
 float32 NIfTI-1 gzipped volume with the first stack's header, and writes
-`result.json` as `{ "simulated": true, "stacks": N, "options": {…} }`. It logs the
+`result.json` as `{ "simulated": true, "stacks": N, "options": {…} }` (not with
+`--cpu`). It logs the
 `argv` it would have run and the stage lines of the table above so that progress
 parsing is exercised. `info.simulated` and every job's `simulated` are `true`.
 

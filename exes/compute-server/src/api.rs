@@ -387,6 +387,11 @@ async fn create_job(
             Json(json!({ "id": view.id, "status": view.status, "position": view.position })),
         ));
     }
+    // After the receipt, so that retrying an accepted key still returns its
+    // job, and with the body read, so that every client sees the message.
+    if let Some(message) = tools::missing_gpu(&state.config, tool.as_ref()) {
+        return Err(ApiError::runner_unavailable(message));
+    }
     uploads::resolve_project(&state, tool.as_ref(), &mut validated).await?;
     if matches!(tool.layout(), tools::Layout::Files(_)) {
         tokio::fs::create_dir_all(job_dir.join("out"))

@@ -70,6 +70,12 @@ test("the command line matches the protocol document", () => {
   const partial = validateNesvorSpec(spec(), parts);
   assert.ok(!nesvorArgv(partial).includes("--stack-masks"), "masks are passed only when every stack has one");
   assert.ok(nesvorArgv(partial, () => false).includes("/job/in/stack-0.nii"));
+  const record = " --output-json /job/out/result.json";
+  assert.equal(
+    nesvorArgv(valid, undefined, { cpu: true }).join(" "),
+    `${nesvorArgv(valid).join(" ").replace(record, "")} --device -1`,
+    "a CPU run leaves out the record NeSVoR cannot write there",
+  );
   assert.equal(masksComplete(partial.stacks), false);
   assert.equal(masksComplete(valid.stacks), true);
 });

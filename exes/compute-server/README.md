@@ -1,12 +1,18 @@
 # neurodesk-compute
 
-A small, token-protected HTTP + Server-Sent-Events server that runs the
-Neurodesk `nesvor` container (fetal MRI slice-to-volume reconstruction, GPU) on
-a machine you control, so that the browser webapp at
-<https://webapps.neurodesk.org/nesvor/> can offload the reconstruction. In
-single-owner mode it also runs project tools on a Slurm cluster (see
-[HPC](#hpc-single-owner-mode-and-slurm)). The first supported scientific deployment is Linux x86-64 with an NVIDIA GPU
-and Docker. The server executable does not need Python or Node.js; the scientific
+A small, token-protected HTTP + Server-Sent-Events server that runs pinned
+Neurodesk containers on a machine you control, so that the browser webapps can
+send processing to it. Set up only the tools you want:
+
+| Webapp | Tool | NVIDIA GPU | Image to pull |
+| --- | --- | --- | --- |
+| [NeSVoR](https://webapps.neurodesk.org/nesvor/) | `nesvor` | Required, or start with `--cpu` (can take hours per job) | `vnmd/nesvor_0.5.0@sha256:4a9b346297bd5c10af4047745b6fa82f2912e06c8fecaab615f2adcb32599f64` |
+| [Spinal Cord Toolbox](https://webapps.neurodesk.org/sct/) | `sct` | Not needed | `vnmd/spinalcordtoolbox_7.3.3@sha256:974f6019415df81465ac03102d27b8a23945155b96a45e7b5f525a3d0d55ab83` |
+| [Histology to MRI](https://webapps.neurodesk.org/histo2mri/) | `histo2mri` | Optional; on the CPU it is much slower | `vnmd/histo2mri_0.2.0@sha256:fd1e60506ad8beae62be58f5087a6c2419b9a1d952b18280769be4f3db8e7d6a` |
+
+In single-owner mode it also runs Cryo-EM on a Slurm cluster (see
+[HPC](#hpc-single-owner-mode-and-slurm)). The supported deployment is Linux x86-64
+with Docker, and with an NVIDIA GPU for NeSVoR. The server executable does not need Python or Node.js; the scientific
 container, models, Docker and NVIDIA runtime are separate requirements. The wire
 protocol is in
 [docs/architecture/remote-compute-protocol.md](../../docs/architecture/remote-compute-protocol.md)
@@ -15,23 +21,22 @@ and the design in
 
 ## Install
 
-1. In the NeSVoR webapp, open **Standalone** or **Download and set up compute server**.
-   The **Compute server · Linux with NVIDIA GPU** section provides any available
-   backend archive and copyable setup commands. Preview builds are labelled; they
+1. In the webapp, open **Standalone**. Its **Compute server** section provides any
+   available backend archive and copyable setup commands. Preview builds are labelled; they
    are not validated scientific releases. If no download is available, build with
    `make build`, or use a published Linux x86-64 archive when available.
    Verify its `.sha256` before extraction. CI artifacts and draft releases are not
    evidence that reconstruction or offline installation has passed.
-2. Check the host: `neurodesk-compute doctor` reports whether docker (and the
-   NVIDIA container runtime), apptainer or a native `nesvor` are present, whether
-   `nvidia-smi` sees a GPU, whether the pinned image is downloaded, and prints the
-   URLs and the pairing code.
-3. Fetch the pinned image once: `neurodesk-compute pull` (`docker pull` of
-   `vnmd/nesvor_0.5.0@sha256:4a9b3462…`, or `apptainer pull` of
-   `nesvor_0.5.0_20260722.simg` into the data directory).
-4. From the extracted archive, start `./start.sh --runner docker`. When connecting
-   from a preview or another hosted origin, append `--allow-origin https://YOUR-WEBAPP-HOST`.
-   The Standalone dialog includes the current page origin in its startup command.
+2. Fetch the image of each tool you want once, with `docker pull` and the image in
+   the table above. `neurodesk-compute pull` does this for NeSVoR only (`docker pull`,
+   or `apptainer pull` of `nesvor_0.5.0_20260722.simg` into the data directory).
+   The server never downloads the other two images itself.
+3. Check the setup with `neurodesk-compute doctor` (see [below](#doctor)).
+4. From the extracted archive, start `./start.sh --runner docker`. When you open the
+   webapp on any site other than `https://webapps.neurodesk.org`, append
+   `--allow-origin` with that site's address, for example
+   `--allow-origin https://microscopyapps.sciget.org`, the home of Histology to MRI and
+   Cryo-EM. The Standalone dialog includes the current page origin in its startup command.
    Leave the terminal open. The server prints
    the listening URLs for every local IPv4 address, the pairing code, the runner, GPU
    availability and the TLS mode.
@@ -46,6 +51,31 @@ sessions. `DELETE /api/v1/session` revokes the current token. The operator can r
 other identities by stopping the server and removing their records from the
 owner-readable `sessions.json`; do not edit it while the service is running.
 
+### doctor
+
+`neurodesk-compute doctor` takes the same flags as `serve`, so pass the ones you
+will start the server with (`--runner`, `--cpu`, `--image`). It checks the host:
+Docker, the NVIDIA Container Toolkit, `nvidia-smi`, Apptainer and a native
+`nesvor`. It then reports each tool as ready or not. A tool is ready when the
+selected runner offers it, its image is present and, if it needs or would be
+given a GPU, one is detected and Docker can pass it on. Under a tool that is not
+ready it prints the command or step that fixes it:
+
+```
+tools:
+[--] NeSVoR (nesvor): not ready; no NVIDIA GPU detected
+     fix: Start the server on a machine with an NVIDIA GPU and driver, or restart it with --cpu to run much more slowly on the CPU
+[ok] Spinal Cord Toolbox (sct): ready; runs on the CPU, needs no GPU
+```
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | At least one tool is ready. |
+| 1 | No tool is ready, or no runner is usable. |
+
+A host set up for one tool therefore passes. Read the tool's own line to find out
+about a particular one. `doctor` does not look inside images and starts no job.
+
 ## Using it from a browser
 
 **A. Bundled page.** Open `https://<server>:8765/` (or `http://` with
@@ -54,20 +84,40 @@ executable with the built nesvor app, which the server serves at `/` with
 cross-origin-isolation headers; `--www DIR` points at another build. The page is
 same-origin with the API, so no certificate warning has to be accepted twice.
 
-**B. Hosted page.** Open <https://webapps.neurodesk.org/nesvor/>, choose the
-remote compute option and enter `https://<server>:8765` and the pairing code. Use a site-trusted TLS certificate for clinical connections.
-Self-signed certificates are a development option and require browser trust setup.
-Browser permission and mixed-content behavior varies; plain HTTP is not the
-supported clinical connection. A reverse proxy can terminate trusted TLS.
+**B. Hosted page.** The way to use Spinal Cord Toolbox and Histology to MRI, whose
+pages the archive does not include.
 
-`http://localhost:*` and `http://127.0.0.1:*` origins are always allowed for
-development; other origins need `--allow-origin`.
+1. Open `https://<server>:8765/` once and accept the server's self-signed
+   certificate, after confirming the address is your server. A site-trusted
+   certificate does not need this step.
+2. Open the webapp from the table above. In its compute server panel enter
+   `https://<server>:8765` and the pairing code, and select **Connect**.
+3. Chrome and Edge ask whether the site may connect to devices on your local
+   network. Choose **Allow**. If you blocked it before, set **Local network access**
+   to **Allow** in the site settings, next to the address bar, and reload. This is a
+   browser permission; it is separate from the server's `--allow-origin`.
+
+Use a site-trusted TLS certificate for clinical connections. Self-signed
+certificates are a development option. Plain HTTP is not the supported clinical
+connection. A reverse proxy can terminate trusted TLS.
+
+`https://webapps.neurodesk.org`, `http://localhost:*` and `http://127.0.0.1:*` are
+always allowed unless the server runs with `--strict-origins`; other origins, such as
+`https://microscopyapps.sciget.org`, need `--allow-origin`.
 
 ## GPU requirements
 
-Linux x86-64 needs an NVIDIA GPU, a compatible driver, Docker and the
+NeSVoR needs an NVIDIA GPU, a compatible driver, Docker and the
 [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/).
-`docker run --gpus all` must work. CPU, macOS, Windows, native and Apptainer paths
+`docker run --gpus all` must work. The server looks for a GPU with `nvidia-smi` when it
+starts. If it finds none, it refuses NeSVoR jobs at submission with a message that
+says so; Spinal Cord Toolbox and Histology to MRI jobs run on the CPU.
+
+With `--cpu` NeSVoR runs on the CPU, which can take hours. NeSVoR 0.5.0 cannot write
+its `result.json` there, so such a job returns only the volume and `log.txt`. It also
+prints no progress on the CPU, so the job shows as running without a stage.
+
+NeSVoR on the CPU, macOS, Windows, native and Apptainer paths
 are development options, not validated scientific release targets. Production
 runners require `--parallel 1` until GPU allocation is implemented.
 
@@ -105,7 +155,9 @@ Unfinished upload directories are removed after an interrupted request or at sta
 `POST /jobs/{id}/cancel` requests cancellation. A running job remains `cancelling`
 until its process exits; `DELETE /jobs/{id}` accepts only terminal jobs. Failed
 container termination leaves the job nonterminal and stops admission of new work.
-A finished job's directory is removed on DELETE or after `--retain` (default 1 h).
+A finished job's directory, with its inputs and results, is removed on DELETE or one
+hour after the job ends. Change that time with `--retain`, for example
+`--retain 24h` (`30m` and `7d` also work). Download results before then.
 Shutdown stops active jobs and preserves records and results. Restart recovers
 results and marks interrupted work failed after stopping surviving named Docker
 containers. It never silently replays scientific work. Interrupted native/Apptainer
@@ -127,7 +179,7 @@ analytics. Model acquisition must be completed separately before offline operati
 | `--data-dir DIR` | platform data dir, `neurodesk-compute` | Jobs, token, TLS files, apptainer image. |
 | `--runner R` | auto (docker, apptainer, native) | `docker`, `apptainer`, `native`, `simulate` or `slurm`. |
 | `--image REF` | pinned digest / `<data-dir>/nesvor_0.5.0_20260722.simg` | Docker image or `.simg` path. |
-| `--cpu` | off | No GPU passthrough, adds `--device -1`. |
+| `--cpu` | off | No GPU for any tool. NeSVoR runs with `--device -1` and without `result.json`. |
 | `--parallel N` | 1 | Must be 1 for production runners; larger values are simulator-only. |
 | `--retain DUR` | `1h` | Delete finished jobs after this. |
 | `--allow-origin O` | — | Extra CORS origin (repeatable). |
@@ -145,7 +197,7 @@ analytics. Model acquisition must be completed separately before offline operati
 `--listen`. `--parallel` then caps the jobs handed to Slurm; the production
 `--parallel 1` rule does not apply to it.
 
-Subcommands: `serve` (default), `doctor`, `pull` (all accept the same flags),
+Subcommands: `serve` (default), [`doctor`](#doctor), `pull` (all accept the same flags),
 `unlock --data-dir DIR` and `check-slurm --slurm-config FILE --profile NAME
 [--data-root ID=PATH] [--data-dir DIR] [--timeout 1h]`, `fetch-example NAME
 --dest DIR`, `fetch-image NAME --dest DIR` and `cryo-em` (see "Quick start").

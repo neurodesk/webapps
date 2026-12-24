@@ -11,7 +11,7 @@ use compute_server::profiles::Profiles;
 use compute_server::roots::DataRoot;
 use compute_server::runner::slurm::{probe, SlurmConfig, SlurmSettings, SlurmTimings};
 use compute_server::{
-    detect, instance, server, tls, www, NESVOR_DOCKER_IMAGE, NESVOR_SIMG_NAME, NESVOR_SIMG_URL,
+    detect, doctor, instance, server, tls, tools, www, NESVOR_DOCKER_IMAGE, NESVOR_SIMG_NAME,
 };
 use rand::RngCore;
 
@@ -29,9 +29,12 @@ struct Cli {
 enum Command {
     /// Start the server (the default when no subcommand is given).
     Serve(ServeArgs),
-    /// Check runners, GPU, image and print the URLs and token.
+    /// Check the host and report which tools can run here; print the URLs and token.
+    ///
+    /// Exits with 0 when at least one tool is ready and with 1 when none is, or
+    /// when no runner is usable.
     Doctor(ServeArgs),
-    /// Fetch the pinned container image for the selected runner.
+    /// Fetch the pinned NeSVoR image for the selected runner.
     Pull(ServeArgs),
     /// Remove a stale instance lock after confirming its server is stopped.
     Unlock(UnlockArgs),
@@ -274,7 +277,7 @@ struct ServeArgs {
     /// Docker image reference or path to the apptainer .simg file.
     #[arg(long)]
     image: Option<String>,
-    /// Run the tool on the CPU (no GPU passthrough, --device -1).
+    /// Run every tool on the CPU (no GPU passthrough); NeSVoR then takes hours.
     #[arg(long)]
     cpu: bool,
     /// Number of jobs that run at the same time.
@@ -686,7 +689,13 @@ async fn serve(args: ServeArgs, next_steps: Option<String>) -> Result<(), String
         (false, _) if config.runner == RunnerKind::Slurm => {
             println!("gpu:       per profile on the compute nodes")
         }
-        (false, _) => println!("gpu:       not detected (nvidia-smi absent or failed)"),
+        (false, _) if config.runner == RunnerKind::Simulate => println!("gpu:       not used"),
+        (false, _) => {
+            println!("gpu:       not detected (nvidia-smi absent or failed)");
+            println!(
+                "           NeSVoR jobs are refused; restart with --cpu to run them on the CPU"
+            );
+        }
     }
     if config.runner == RunnerKind::Simulate {
         println!("mode:      SIMULATED - results are placeholders, not reconstructions");
@@ -944,19 +953,20 @@ async fn wait_for_shutdown() {
     }
 }
 
+/// `doctor`: checks the host, then reports for each tool whether its jobs can
+/// run here and how to fix what is missing. Fails only when no tool is ready,
+/// so a host set up for one tool passes.
 async fn doctor(args: ServeArgs) -> Result<(), String> {
-    let mut ok = true;
     let report = |label: &str, good: bool, detail: &str| {
         println!("[{}] {label}: {detail}", if good { "ok" } else { "--" });
     };
+    let yes_no = |present: bool| if present { "yes" } else { "no" };
 
+    println!("host:");
     let docker_present = detect::which("docker").is_some();
-    report(
-        "docker on PATH",
-        docker_present,
-        if docker_present { "yes" } else { "no" },
-    );
+    report("docker on PATH", docker_present, yes_no(docker_present));
     let mut docker_ok = false;
+    let mut docker_gpu = false;
     if docker_present {
         let info = detect::docker_info().await;
         docker_ok = info.ok;
@@ -970,14 +980,17 @@ async fn doctor(args: ServeArgs) -> Result<(), String> {
             },
         );
         if info.ok {
-            let nvidia = detect::docker_has_nvidia_runtime(&info.output);
+            // dockerd also offers `--gpus` when it finds this hook, without
+            // listing a runtime.
+            docker_gpu = detect::docker_lists_nvidia(&info.output)
+                || detect::which("nvidia-container-runtime-hook").is_some();
             report(
-                "nvidia container runtime",
-                nvidia,
-                if nvidia {
+                "NVIDIA Container Toolkit",
+                docker_gpu,
+                if docker_gpu {
                     "present"
                 } else {
-                    "not listed in docker info (install nvidia-container-toolkit)"
+                    "not found (only needed for GPU jobs)"
                 },
             );
         }
@@ -989,7 +1002,7 @@ async fn doctor(args: ServeArgs) -> Result<(), String> {
         gpu.name.as_deref().unwrap_or(if gpu.available {
             "GPU present"
         } else {
-            "not found"
+            "no NVIDIA GPU detected"
         }),
     );
     let apptainer_present =
@@ -997,14 +1010,10 @@ async fn doctor(args: ServeArgs) -> Result<(), String> {
     report(
         "apptainer on PATH",
         apptainer_present,
-        if apptainer_present { "yes" } else { "no" },
+        yes_no(apptainer_present),
     );
     let nesvor_present = detect::which("nesvor").is_some();
-    report(
-        "nesvor on PATH",
-        nesvor_present,
-        if nesvor_present { "yes" } else { "no" },
-    );
+    report("nesvor on PATH", nesvor_present, yes_no(nesvor_present));
 
     let resolved = match resolve(&args, false).await {
         Ok(resolved) => resolved,
@@ -1014,53 +1023,40 @@ async fn doctor(args: ServeArgs) -> Result<(), String> {
         }
     };
     let config = resolved.config;
-    report("runner", true, config.runner.id());
-    match config.runner {
-        RunnerKind::Docker => {
-            let present = docker_ok && detect::docker_image_present(&config.image).await;
-            ok &= present;
-            report(
-                "image",
-                present,
-                &format!(
-                    "{} ({})",
-                    config.image,
-                    if present {
-                        "present"
-                    } else {
-                        "missing; run neurodesk-compute pull"
-                    }
-                ),
-            );
-        }
-        RunnerKind::Apptainer => {
-            let present = detect::simg_present(std::path::Path::new(&config.image));
-            ok &= present;
-            report(
-                "image",
-                present,
-                &format!(
-                    "{} ({})",
-                    config.image,
-                    if present {
-                        "present"
-                    } else {
-                        "missing; run neurodesk-compute pull"
-                    }
-                ),
-            );
-        }
-        RunnerKind::Native => {
-            ok &= nesvor_present;
-            report("image", nesvor_present, "native nesvor on PATH");
-        }
-        RunnerKind::Simulate => report("image", true, "not needed (simulated)"),
-        RunnerKind::Slurm => report(
-            "image",
-            true,
-            "checked at startup; run neurodesk-compute check-slurm per profile",
-        ),
+    let runner_problem = match config.runner {
+        RunnerKind::Docker if !docker_ok => Some("Docker is not reachable"),
+        RunnerKind::Apptainer if !apptainer_present => Some("apptainer is not on PATH"),
+        RunnerKind::Native if !nesvor_present => Some("nesvor is not on PATH"),
+        _ => None,
+    };
+    report(
+        "runner",
+        runner_problem.is_none(),
+        runner_problem.unwrap_or(config.runner.id()),
+    );
+
+    println!("tools:");
+    let host = doctor::Host {
+        runner_problem: runner_problem.map(str::to_string),
+        docker_gpu,
+    };
+    let tools = tools::registry();
+    let available = tools::available(&config, tools.clone());
+    let mut ready = 0;
+    for tool in &tools {
+        let offered = tools::find(&available, tool.id()).is_some();
+        let image_present = match doctor::image(&config, tool.as_ref()) {
+            Some(image) if offered && runner_problem.is_none() => match config.runner {
+                RunnerKind::Docker => detect::docker_image_present(image).await,
+                _ => detect::simg_present(std::path::Path::new(image)),
+            },
+            _ => false,
+        };
+        let line = doctor::readiness(&config, &host, tool.as_ref(), offered, image_present);
+        ready += usize::from(line.ready);
+        println!("{line}");
     }
+
     let port: u16 = config
         .listen
         .parse::<std::net::SocketAddr>()
@@ -1072,36 +1068,25 @@ async fn doctor(args: ServeArgs) -> Result<(), String> {
     }
     println!("pair code: {}", config.token);
     println!("data dir: {}", config.data_dir.display());
-    if ok {
+    println!("{ready} of {} tools ready", tools.len());
+    if ready > 0 {
         Ok(())
     } else {
-        Err("doctor found problems".to_string())
+        Err("no tool is ready; set up at least one".to_string())
     }
 }
 
 async fn pull(args: ServeArgs) -> Result<(), String> {
-    let resolved = resolve(&args, false).await?;
-    let config = resolved.config;
-    let status = match config.runner {
-        RunnerKind::Docker => {
-            println!("docker pull {}", config.image);
-            tokio::process::Command::new("docker")
-                .args(["pull", &config.image])
-                .status()
-                .await
-        }
-        RunnerKind::Apptainer => {
-            println!("apptainer pull {} {}", config.image, NESVOR_SIMG_URL);
-            tokio::process::Command::new("apptainer")
-                .args(["pull", &config.image, NESVOR_SIMG_URL])
-                .status()
-                .await
-        }
-        RunnerKind::Native | RunnerKind::Simulate | RunnerKind::Slurm => {
-            println!("nothing to pull for runner '{}'", config.runner.id());
-            return Ok(());
-        }
+    let config = resolve(&args, false).await?.config;
+    let Some(command) = doctor::pull_command(&config, &config.image) else {
+        println!("nothing to pull for runner '{}'", config.runner.id());
+        return Ok(());
     };
+    println!("{}", command.join(" "));
+    let status = tokio::process::Command::new(&command[0])
+        .args(&command[1..])
+        .status()
+        .await;
     match status {
         Ok(status) if status.success() => Ok(()),
         Ok(status) => Err(format!("pull exited with {status}")),

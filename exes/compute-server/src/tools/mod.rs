@@ -198,6 +198,10 @@ pub struct OutputSpec {
 pub trait Tool: Send + Sync {
     /// Tool identifier (`nesvor`).
     fn id(&self) -> &'static str;
+    /// The tool's name as people know it, for messages.
+    fn label(&self) -> &'static str {
+        self.id()
+    }
     /// Tool version (`0.5.0`).
     fn version(&self) -> &'static str;
     /// Container image that replaces the configured `--image`, for tools pinned
@@ -247,12 +251,12 @@ pub trait FileTool: Send + Sync {
         let _ = name;
         PartFormat::Nifti
     }
-    /// Arguments appended to a GPU tool's command line when it runs on the CPU.
-    fn cpu_flags(&self) -> &'static [&'static str] {
-        &[]
-    }
     /// Builds the tool command line (first element is the program name).
     fn argv(&self, job: &ValidatedJob, paths: &ToolPaths) -> Vec<String>;
+    /// The command line of a GPU tool on a server started with `--cpu`.
+    fn cpu_argv(&self, job: &ValidatedJob, paths: &ToolPaths) -> Vec<String> {
+        self.argv(job, paths)
+    }
     /// The outputs the tool produces.
     fn outputs(&self, job: &ValidatedJob) -> &'static [OutputSpec];
     /// `(file the tool writes in out/, output name)`: after a successful run
@@ -297,6 +301,26 @@ pub fn available(
             }
         })
         .collect()
+}
+
+/// Why this server cannot run `tool` for lack of a GPU, and what to do about
+/// it. `None` when the tool does not require one, when the server detected one
+/// at start or runs on the CPU, and when jobs run elsewhere (Slurm) or are
+/// simulated.
+pub fn missing_gpu(config: &crate::config::ServeConfig, tool: &dyn Tool) -> Option<String> {
+    use crate::config::RunnerKind;
+    let local = matches!(
+        config.runner,
+        RunnerKind::Docker | RunnerKind::Apptainer | RunnerKind::Native
+    );
+    (local && tool.uses_gpu() && !config.cpu && !config.gpu.available).then(|| {
+        format!(
+            "{} needs an NVIDIA GPU, and none was detected on the compute server (nvidia-smi is \
+             missing or failed). Start the server on a machine with an NVIDIA GPU and driver, or \
+             restart it with --cpu to run much more slowly on the CPU",
+            tool.label()
+        )
+    })
 }
 
 /// Looks up a tool by id.

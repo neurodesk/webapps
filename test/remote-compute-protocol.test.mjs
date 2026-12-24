@@ -112,6 +112,23 @@ test('a job streams status, progress, log and done, then serves its outputs', as
   await assert.rejects(client.job(submitted.id), error => error.status === 404 && error.code === 'not-found');
 });
 
+test('a server started with --cpu runs nesvor on the CPU and lists no result.json', { skip: external && 'the external server chose its own mode; exes/compute-server/tests/gpu.rs covers it' }, async () => {
+  const cpuServer = await startReferenceServer({ token: pairingCode, stageDelayMs: 1, cpu: true });
+  try {
+    const client = createComputeClient({ baseUrl: cpuServer.origin });
+    await client.pair(pairingCode);
+    const submitted = await client.submit(spec(), { 'stack-0': stackA(), 'stack-1': stackB() });
+    const done = await client.watch(submitted.id);
+    assert.deepEqual(done.outputs.map(output => output.name), ['volume.nii.gz', 'log.txt']);
+    const log = await (await client.output(submitted.id, 'log.txt')).text();
+    assert.match(log, /--device -1/);
+    assert.doesNotMatch(log, /--output-json/);
+    await assert.rejects(client.output(submitted.id, 'result.json'), error => error.status === 404);
+  } finally {
+    await cpuServer.close();
+  }
+});
+
 test('cancelling a running job ends the watch with a cancelled error', async () => {
   const client = createComputeClient({ baseUrl, token });
   const submitted = await client.submit(spec({ options: { registration: 'stack', iterations: 20000 } }), { 'stack-0': stackA(), 'stack-1': stackB() });

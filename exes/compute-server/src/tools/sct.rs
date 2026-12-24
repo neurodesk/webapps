@@ -78,6 +78,10 @@ impl Tool for Sct {
     fn id(&self) -> &'static str {
         "sct"
     }
+
+    fn label(&self) -> &'static str {
+        "Spinal Cord Toolbox"
+    }
     fn version(&self) -> &'static str {
         VERSION
     }

@@ -101,11 +101,13 @@ pub async fn docker_info() -> Probe {
     probe("docker", &["info"], Duration::from_secs(20)).await
 }
 
-/// Whether the docker daemon lists an `nvidia` runtime.
-pub fn docker_has_nvidia_runtime(info_output: &str) -> bool {
-    info_output
-        .lines()
-        .any(|line| line.trim_start().starts_with("Runtimes:") && line.contains("nvidia"))
+/// Whether `docker info` lists an `nvidia` runtime or an NVIDIA CDI device,
+/// either of which lets `--gpus all` work.
+pub fn docker_lists_nvidia(info_output: &str) -> bool {
+    info_output.lines().map(str::trim_start).any(|line| {
+        (line.starts_with("Runtimes:") && line.contains("nvidia"))
+            || (line.starts_with("cdi:") && line.contains("nvidia.com/gpu"))
+    })
 }
 
 /// Whether a docker image is present locally.
@@ -177,11 +179,14 @@ mod tests {
 
     #[test]
     fn nvidia_runtime_detection() {
-        assert!(docker_has_nvidia_runtime(
+        assert!(docker_lists_nvidia(
             " Runtimes: io.containerd.runc.v2 nvidia runc\n"
         ));
-        assert!(!docker_has_nvidia_runtime(
-            " Runtimes: io.containerd.runc.v2 runc\n"
+        assert!(docker_lists_nvidia(
+            " Discovered Devices:\n  cdi: nvidia.com/gpu=all\n Runtimes: runc\n"
+        ));
+        assert!(!docker_lists_nvidia(
+            " CDI spec directories:\n  /etc/cdi\n Runtimes: io.containerd.runc.v2 runc\n"
         ));
     }
 }

@@ -121,7 +121,8 @@ function pad3(value) {
  * holds the projects (default: a temporary directory removed on close);
  * `maxDownloadBytes` marks larger project outputs `download: false`;
  * `localProfile` is the built-in `local` resource profile; `clock` returns
- * the time in milliseconds for session idle expiry.
+ * the time in milliseconds for session idle expiry. `cpu` is the server's
+ * `--cpu` mode, where nesvor has no result.json.
  */
 export function startReferenceServer({
   port = 0,
@@ -139,6 +140,7 @@ export function startReferenceServer({
   clock = Date.now,
   pacs = null,
   strictOrigins = false,
+  cpu = false,
 } = {}) {
   const jobs = new Map();
   const sessions = new Map();
@@ -497,7 +499,7 @@ export function startReferenceServer({
     if (job.spec.tool === 'sct') return runSct(job);
     if (job.spec.tool === 'histo2mri') return runHisto2mri(job);
     if (job.spec.tool === 'relion') return runRelion(job);
-    log(job, 'info', `Simulated run of: nesvor ${nesvorArgv(job.validated).join(' ')}`);
+    log(job, 'info', `Simulated run of: nesvor ${nesvorArgv(job.validated, undefined, { cpu }).join(' ')}`);
     const wantsFailure = failNext;
     failNext = null;
     for (const [line, stage, fraction] of STAGES) {
@@ -541,7 +543,7 @@ export function startReferenceServer({
       progress(job, 1, 'Finished');
       job.outputs = [
         { name: 'volume.nii.gz', bytes: volume, contentType: 'application/gzip' },
-        { name: 'result.json', bytes: result, contentType: 'application/json' },
+        ...(cpu ? [] : [{ name: 'result.json', bytes: result, contentType: 'application/json' }]),
         { name: 'log.txt', bytes: Buffer.from(`${job.log.join('\n')}\n`), contentType: 'text/plain' },
       ];
       finish(job, 'succeeded');

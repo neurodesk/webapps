@@ -144,8 +144,8 @@ pub struct RunRequest {
     /// Absolute directory the job writes: the record directory with `in/` and
     /// `out/`, or the project job's `<Type>/jobNNN`.
     pub job_dir: PathBuf,
-    /// Complete tool command line, including the tool's CPU flags when a GPU
-    /// tool runs on the CPU; empty when a project job re-attaches.
+    /// Complete tool command line, the CPU one when a GPU tool runs on the
+    /// CPU; empty when a project job re-attaches.
     pub argv: Vec<String>,
     /// The validated job.
     pub job: ValidatedJob,
@@ -175,10 +175,11 @@ impl RunRequest {
         cpu: bool,
         gpu_available: bool,
     ) -> Self {
-        let mut argv = file_tool.argv(&job, paths);
-        if cpu && tool.uses_gpu() {
-            argv.extend(file_tool.cpu_flags().iter().map(|flag| flag.to_string()));
-        }
+        let argv = if cpu && tool.uses_gpu() {
+            file_tool.cpu_argv(&job, paths)
+        } else {
+            file_tool.argv(&job, paths)
+        };
         let gpu = if tool.uses_gpu() {
             !cpu
         } else {

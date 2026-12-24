@@ -65,6 +65,57 @@ async function addFrontend(directory, id, frontend, { servedByServer = false } =
   await writeFile(indexPath, index);
 }
 
+// INSTALL.md of the archive: what each app needs, in the order an operator does it.
+export function installGuide(images, { cryoEm = false } = {}) {
+  return `# Neurodesk compute server for Linux x86-64
+
+This archive contains the compute server and the web page${cryoEm ? 's of NeSVoR and Cryo-EM' : ' of NeSVoR'}. Docker, NVIDIA drivers, the NVIDIA Container Toolkit and the scientific containers are not bundled. Set up only the apps you want to use:
+
+| App | NVIDIA GPU | Container image |
+| --- | --- | --- |
+| NeSVoR | Required, or start the server with \`--cpu\`, which can take hours per job | \`${images.nesvor}\` |
+| Spinal Cord Toolbox | Not needed | \`${images.spinalcordtoolbox}\` |
+| Histology to MRI | Optional; without one it runs on the CPU, much more slowly | \`${images.histo2mri}\` |
+${cryoEm ? '\nCryo-EM runs on a Slurm cluster with Apptainer instead of Docker. Run \`./neurodesk-compute cryo-em\` on the cluster and follow "Quick start" in README.md; the steps below do not apply to it.\n' : ''}
+## Set up
+
+1. Install Docker using your site's supported procedure. To use a GPU, also install the NVIDIA driver and the NVIDIA Container Toolkit.
+2. While connected to the internet, pull the image of each app you want:
+
+   \`\`\`sh
+   docker pull ${images.nesvor}
+   docker pull ${images.spinalcordtoolbox}
+   docker pull ${images.histo2mri}
+   \`\`\`
+
+   The server never downloads the Spinal Cord Toolbox and Histology to MRI images itself. \`./neurodesk-compute pull --runner docker\` pulls only the NeSVoR image.
+3. Run \`./neurodesk-compute doctor\`. It says for each app whether it is ready and how to fix what is missing. It exits with 0 when at least one app is ready, and with 1 when none is.
+4. Run \`./start.sh --runner docker\` and leave the terminal open. It prints the server's HTTPS addresses and a pair code.
+
+Without an NVIDIA GPU the server refuses NeSVoR jobs unless you add \`--cpu\`. The other apps keep working.
+
+## Connect
+
+1. Open the printed address in your browser once and accept the certificate. The server makes its own; accept it only after confirming the address is your server.
+2. Open the app:
+   - NeSVoR: \`/nesvor/\` on the printed address, or <https://webapps.neurodesk.org/nesvor/>
+   - Spinal Cord Toolbox: <https://webapps.neurodesk.org/sct/>
+   - Histology to MRI: <https://webapps.neurodesk.org/histo2mri/>
+3. In the app's compute server panel, enter the printed address, including \`:8765\`, and the pair code, then select Connect.
+4. On webapps.neurodesk.org or another hosted site, Chrome and Edge ask whether the site may connect to devices on your local network. Choose Allow. If you blocked it before, set "Local network access" to Allow in the site settings, next to the address bar, and reload. The server's own page does not need this permission.
+
+The server accepts its own page and webapps.neurodesk.org. To use an app on any other site, name that site with \`--allow-origin\` when you start the server. For microscopyapps.sciget.org, the home of Histology to MRI${cryoEm ? ' and Cryo-EM' : ''}, run \`./start.sh --runner docker --allow-origin https://microscopyapps.sciget.org\`.
+
+## Finished jobs are deleted after one hour
+
+The server deletes the inputs and results of a job one hour after the job ends. Download the results before that, or keep them longer with \`--retain\`, for example \`./start.sh --runner docker --retain 24h\` (\`30m\` and \`7d\` also work).
+
+## Before offline or clinical use
+
+The server and its own page${cryoEm ? 's' : ''} work without internet access. Offline processing also requires container model assets and example data that the operator has staged and verified. This archive does not establish offline reconstruction readiness and includes no patient or example volumes. Validate a real CUDA reconstruction before clinical use of NeSVoR.
+`;
+}
+
 export async function packageComputeServer({ binary, frontend, cryoEmFrontend, out, version, repository = root }) {
   if (!/^\d+\.\d+\.\d{8}$/.test(version)) throw new Error('Expected MAJOR.MINOR.YYYYMMDD version');
   const name = `neurodesk-compute-${version}-linux-x64`;
@@ -80,13 +131,17 @@ export async function packageComputeServer({ binary, frontend, cryoEmFrontend, o
   } else {
     await writeFile(join(directory, 'www/index.html'), '<!doctype html>\n<html lang="en"><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=/nesvor/"><title>NeSVoR</title><a href="/nesvor/">Open NeSVoR</a></html>\n');
   }
-  const registry = JSON.parse(await readFile(join(repository, 'registry/neurocontainers.json'), 'utf8'));
-  const image = registry.containers.nesvor.image;
-  if (!/^vnmd\/nesvor_0\.5\.0@sha256:[a-f0-9]{64}$/.test(image)) throw new Error('NeSVoR runtime is not digest pinned');
+  const { containers } = JSON.parse(await readFile(join(repository, 'registry/neurocontainers.json'), 'utf8'));
+  const images = Object.fromEntries(['nesvor', 'spinalcordtoolbox', 'histo2mri'].map(id => {
+    const { image } = containers[id];
+    if (!/^vnmd\/[\w.]+@sha256:[a-f0-9]{64}$/.test(image)) throw new Error(`${id} runtime is not digest pinned`);
+    return [id, image];
+  }));
+  const image = images.nesvor;
   await writeFile(join(directory, 'runtime.json'), `${JSON.stringify({ schemaVersion: 1, platform: 'linux-x64', image, included: ['server', 'frontend'], prerequisites: ['Linux x86-64', 'NVIDIA GPU and compatible driver', 'Docker with NVIDIA Container Toolkit'], scientificRuntimeBundled: false, firstRunRequiresImagePull: true }, null, 2)}\n`);
   await writeFile(join(directory, 'start.sh'), `#!/bin/sh\nset -eu\ncd "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"\nexec ./neurodesk-compute serve --www "$PWD/www" "$@"\n`);
   await chmod(join(directory, 'start.sh'), 0o755);
-  await writeFile(join(directory, 'INSTALL.md'), `# Linux NVIDIA backend\n\nThis archive contains the compute server and production NeSVoR frontend. Docker, NVIDIA drivers, the NVIDIA Container Toolkit and the scientific container are not bundled.\n\n1. Install Docker and the NVIDIA Container Toolkit using your site's supported procedure.\n2. Run \`./neurodesk-compute doctor\` and resolve the reported prerequisites.\n3. Run \`./neurodesk-compute pull --runner docker\` while connected to the network to fetch the pinned runtime below.\n4. Run \`./start.sh\` and open the printed HTTPS URL. Open \`/nesvor/\` and pair using the installation code.\n\nPinned image: \`${image}\`.\n\nThe frontend can be served without internet access. Scientific offline readiness also requires container model assets and example data to have been staged and verified by the operator. This archive does not establish offline reconstruction readiness or include patient/example volumes. A real CUDA reconstruction must be validated before clinical deployment.\n`);
+  await writeFile(join(directory, 'INSTALL.md'), installGuide(images, { cryoEm: Boolean(cryoEmFrontend) }));
   await checkFrontend(join(directory, 'www'));
   const archive = join(out, `${name}.tar.gz`);
   const result = spawnSync('tar', ['-czf', archive, '-C', out, name], { encoding: 'utf8' });

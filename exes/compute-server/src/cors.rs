@@ -27,8 +27,8 @@ pub struct CorsPolicy {
 }
 
 impl CorsPolicy {
-    /// Whether `origin` may call the API. `host` is the request's `Host`
-    /// header, so that the server's own origin is allowed.
+    /// Whether `origin` may call the API. `host` is the host the request
+    /// addressed, so that the server's own origin is allowed.
     pub fn allows(&self, origin: &str, host: Option<&str>) -> bool {
         let origin_lower = origin.to_ascii_lowercase();
         if !self.strict_origins && BUILTIN_ORIGINS.contains(&origin_lower.as_str()) {
@@ -72,6 +72,18 @@ pub fn is_loopback_origin(origin: &str) -> bool {
     }
 }
 
+/// The host the client addressed. HTTP/1.1 names it in `Host`; HTTP/2, which
+/// browsers use over TLS, sends `:authority` instead, which arrives in the
+/// request's URI.
+fn request_host(request: &Request) -> Option<String> {
+    request
+        .headers()
+        .get(HOST)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_string)
+        .or_else(|| request.uri().authority().map(|name| name.to_string()))
+}
+
 /// Middleware that answers preflights and decorates responses.
 pub async fn cors(State(policy): State<CorsPolicy>, request: Request, next: Next) -> Response {
     let origin = request
@@ -79,11 +91,7 @@ pub async fn cors(State(policy): State<CorsPolicy>, request: Request, next: Next
         .get(ORIGIN)
         .and_then(|value| value.to_str().ok())
         .map(str::to_string);
-    let host = request
-        .headers()
-        .get(HOST)
-        .and_then(|value| value.to_str().ok())
-        .map(str::to_string);
+    let host = request_host(&request);
     let allowed = origin
         .as_deref()
         .map(|origin| policy.allows(origin, host.as_deref()));

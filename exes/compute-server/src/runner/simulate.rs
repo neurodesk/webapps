@@ -519,8 +519,13 @@ async fn simulate(
         "stacks": request.job.stacks().len(),
         "options": request.job.options,
     });
+    // Like the real tool, write the record only when the command line asks for it.
+    let record = request.argv.iter().any(|flag| flag == "--output-json");
     let written = tokio::task::spawn_blocking(move || {
         write_mean_volume(&out_dir.join("volume.nii.gz"), &volumes)?;
+        if !record {
+            return Ok(());
+        }
         let result_text = serde_json::to_string_pretty(&result)
             .map_err(|error| io::Error::other(error.to_string()))?;
         std::fs::write(out_dir.join("result.json"), result_text)

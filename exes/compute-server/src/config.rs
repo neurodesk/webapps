@@ -84,7 +84,7 @@ pub struct ServeConfig {
     pub runner: RunnerKind,
     /// Docker image reference or path to the `.simg` file.
     pub image: String,
-    /// Run without GPU (`--device -1`, no `--gpus all` / `--nv`).
+    /// Run without GPU (NeSVoR's `--device -1`, no `--gpus all` / `--nv`).
     pub cpu: bool,
     /// Number of jobs that run concurrently.
     pub parallel: usize,
@@ -134,7 +134,7 @@ impl ServeConfig {
             data_dir,
             runner: RunnerKind::Simulate,
             image: crate::NESVOR_DOCKER_IMAGE.to_string(),
-            cpu: true,
+            cpu: false,
             parallel: 1,
             retain: Duration::from_secs(3600),
             allow_origins: Vec::new(),
