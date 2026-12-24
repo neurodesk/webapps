@@ -381,6 +381,8 @@ test('runtime caching preserves the Calmar generated-download route', async () =
 function dispatchFetch({ config = {}, origin = 'https://webapps.example.test' } = {}, { url, mode, method = 'GET' }) {
   const listeners = new Map();
   const fetched = [];
+  // A page cannot read a cross-origin no-cors response, and neither can the worker.
+  const opaque = { type: 'opaque', status: 0, headers: new Headers(), body: null };
   const configured = source.replace('/*__COI_RUNTIME_CONFIG__*/ {}', JSON.stringify(config));
   vm.runInNewContext(configured, {
     self: {
@@ -392,6 +394,7 @@ function dispatchFetch({ config = {}, origin = 'https://webapps.example.test' } 
     caches: { open: async () => ({ match: async () => undefined, put: async () => {}, delete: async () => false }) },
     fetch: async request => {
       fetched.push(request.url);
+      if (request.mode === 'no-cors' && new URL(request.url).origin !== origin) return opaque;
       return new Response('from the worker');
     },
     console: { warn() {}, log() {}, error() {} },
@@ -407,7 +410,7 @@ function dispatchFetch({ config = {}, origin = 'https://webapps.example.test' } 
     resultingClientId: '',
     respondWith: promise => { response = promise; },
   });
-  return { handled: response !== undefined, response, fetched };
+  return { handled: response !== undefined, response, fetched, opaque };
 }
 
 const cacheRouteConfig = { cacheRoute: '/__lnm_downloads/', cacheName: 'lnm-mask-downloads-v1', alwaysRegister: true };
@@ -435,19 +438,25 @@ for (const [name, config] of workerConfigs) {
     }
   });
 
-  test(`${name}: same-origin and no-cors requests still get isolation headers`, async () => {
+  test(`${name}: same-origin requests still get isolation headers`, async () => {
     for (const request of [
       { url: '/app/assets/index.js', mode: 'cors' },
       { url: '/app/api/v1/jobs', mode: 'cors', method: 'POST' },
       { url: '/app/assets/worker.js', mode: 'same-origin' },
       { url: '/app/logo.svg', mode: 'no-cors' },
-      { url: 'https://images.example.test/logo.png', mode: 'no-cors' },
     ]) {
       const { handled, response, fetched } = dispatchFetch({ config }, request);
       assert.equal(handled, true, `${request.mode} ${request.url} goes through the worker`);
       assert.equal((await response).headers.get('Cross-Origin-Opener-Policy'), 'same-origin');
       assert.equal(fetched.length, 1);
     }
+  });
+
+  test(`${name}: a cross-origin no-cors response goes through the worker unchanged`, async () => {
+    const { handled, response, fetched, opaque } = dispatchFetch({ config }, { url: 'https://images.example.test/logo.png', mode: 'no-cors' });
+    assert.equal(handled, true);
+    assert.equal(await response, opaque);
+    assert.equal(fetched.length, 1);
   });
 }
 
