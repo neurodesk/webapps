@@ -219,7 +219,9 @@ test("synthetic 3-stack limb phantom passes classification, stitching, UTE dES, 
   assert.equal(study.counts.bodyMasks, 3);
   assert.equal(study.counts.hasSegmentation, true);
 
+  const reported = [];
   const out = await runLimbStackPipeline(study, {
+    onProgress: (value) => reported.push(value),
     blendMode: "linear",
     scaleFseIntensity: true,
     scaleDtiIntensity: true,
@@ -232,6 +234,9 @@ test("synthetic 3-stack limb phantom passes classification, stitching, UTE dES, 
     trackScale: 0.05, // 50 tracts GM, 150 tracts SOL
     faCutoff: 0.1,
   });
+
+  // Callers still have outputs to write, so only they can report completion
+  assert.ok(reported.length > 0 && Math.max(...reported) < 1, `pipeline reported ${Math.max(...reported)}`);
 
   // 1. FSE stitched geometry and intensity gain recovery
   assert.deepEqual(out.fseNative.dims, [64, 64, groundTruth.expectedStitchedSlices]);

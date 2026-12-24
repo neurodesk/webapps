@@ -221,7 +221,7 @@ function createEngines() {
             affine: apCur.volume.affine,
             data: Float32Array.from(sdcOut.field),
             datatype: "float32",
-            compress: true,
+            compress: false,
           });
           onLog(`DTI Stack ${stackIndex}: PyHySCO converged in ${sdcOut.iterations} iterations`, "technical");
         }
@@ -260,28 +260,28 @@ function createEngines() {
         affine: ref.volume.affine,
         data: combinedData,
         datatype: "float32",
-        compress: true,
+        compress: false,
       });
       const maskBytes = writeNiftiBuffer({
         dims: [nx, ny, nz],
         affine: ref.volume.affine,
         data: mask.data,
         datatype: "uint8",
-        compress: true,
+        compress: false,
       });
 
       const enc = new TextEncoder();
       const files = {
-        "dwi.nii.gz": dwiBytes,
-        "mask.nii.gz": maskBytes,
+        "dwi.nii": dwiBytes,
+        "mask.nii": maskBytes,
         "dwi.bval": enc.encode(formatBval(combinedBvals)),
         "dwi.bvec": enc.encode(formatBvec(combinedBvecs)),
         "acqp.txt": enc.encode(`${acqpLines.join("\n")}\n`),
         "index.txt": enc.encode(`${indexEntries.join(" ")}\n`),
       };
       const args = [
-        "--imain=dwi.nii.gz",
-        "--mask=mask.nii.gz",
+        "--imain=dwi.nii",
+        "--mask=mask.nii",
         "--index=index.txt",
         "--acqp=acqp.txt",
         "--bvecs=dwi.bvec",
@@ -291,8 +291,8 @@ function createEngines() {
         "--out=eddy",
       ];
       if (fieldBytes) {
-        files["field.nii.gz"] = fieldBytes;
-        args.push("--field=field.nii.gz");
+        files["field.nii"] = fieldBytes;
+        args.push("--field=field.nii");
       }
 
       const { api, threads } = await getShoreline();
@@ -666,12 +666,10 @@ function serializeOutputs(out) {
     warnings: out.warnings,
   }, null, 2));
 
-  const zipBytes = zipSync(bundleFiles, { level: 3 });
-
   return {
     artifacts,
     tractOverlays,
-    zipBytes,
+    bundleFiles,
     metrics: out.metrics,
     rois: out.rois.map(({ code, name, color, labelValues, voxelCount, source }) => ({
       code, name, color, labelValues, voxelCount, source,
@@ -684,6 +682,13 @@ function serializeOutputs(out) {
     warnings: out.warnings,
     provenance: out.provenance,
   };
+}
+
+function postResult(out) {
+  progress(0.98, "Preparing outputs…");
+  const result = serializeOutputs(out);
+  const transfer = uniqueTransferBuffers(Object.values(result.bundleFiles).map((bytes) => bytes.buffer));
+  self.postMessage({ type: "complete", result }, transfer);
 }
 
 function lookupByPathOrUniqueBase(pathMap, baseMap, pathStem, baseStem) {
@@ -799,6 +804,12 @@ self.onmessage = async ({ data: msg }) => {
       return;
     }
 
+    if (msg.type === "bundle") {
+      const bytes = zipSync(msg.files, { level: 3 });
+      self.postMessage({ type: "bundled", bytes }, [bytes.buffer]);
+      return;
+    }
+
     if (msg.type === "classify") {
       const { items, transforms } = parseInputEntries(msg.files);
       const study = classifyStudy(items, transforms);
@@ -881,13 +892,7 @@ self.onmessage = async ({ data: msg }) => {
       );
 
       lastState = out;
-      const serialized = serializeOutputs(out);
-      const transfer = uniqueTransferBuffers([
-        serialized.zipBytes.buffer,
-        ...serialized.artifacts.map((a) => a.bytes.buffer),
-        ...serialized.tractOverlays.map((t) => t.tckBytes.buffer),
-      ]);
-      self.postMessage({ type: "complete", result: serialized }, transfer);
+      postResult(out);
       return;
     }
 
@@ -953,14 +958,7 @@ self.onmessage = async ({ data: msg }) => {
         }));
       }
 
-      progress(1, "Tractography complete");
-      const serialized = serializeOutputs(lastState);
-      const transfer = uniqueTransferBuffers([
-        serialized.zipBytes.buffer,
-        ...serialized.artifacts.map((a) => a.bytes.buffer),
-        ...serialized.tractOverlays.map((t) => t.tckBytes.buffer),
-      ]);
-      self.postMessage({ type: "complete", result: serialized }, transfer);
+      postResult(lastState);
     }
   } catch (error) {
     self.postMessage({ type: "error", message: error?.message ?? String(error) });
