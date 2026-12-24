@@ -159,10 +159,8 @@ export async function runJob(contents, job, { signal, onProgress = () => {}, art
       }
     };
     if (contract) await performSteps();
-    else await artifacts.collectUnlabelled(job.expectedDownloads, performSteps, received => {
-      if (Date.now() > deadline) throw new Error(`Expected ${job.expectedDownloads} outputs, received ${received}`);
-      return check();
-    });
+    else await artifacts.collectUnlabelled(job.expectedDownloads, performSteps,
+      received => check(`Expected ${job.expectedDownloads} outputs, received ${received}`));
     await check();
     if (contract && snapshot?.runId !== currentRunId) throw new Error('App run changed before its outputs were saved');
     return await artifacts.verify(({ output, downloads }) => {
