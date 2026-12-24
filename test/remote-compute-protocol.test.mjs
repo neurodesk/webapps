@@ -1,7 +1,9 @@
 // Conformance suite for the remote compute protocol v1. Runs against the Node
 // reference server by default; set COMPUTE_SERVER_URL and COMPUTE_SERVER_TOKEN
-// to run the same checks against a running `neurodesk-compute --runner simulate`.
+// to run the same checks against a running `neurodesk-compute --runner simulate`,
+// and COMPUTE_SERVER_CPU=1 when that server was started with `--cpu`.
 import assert from 'node:assert/strict';
+import { connect } from 'node:net';
 import test, { after, before } from 'node:test';
 import { gunzipSync } from 'node:zlib';
 import { startReferenceServer } from '../test-utils/compute-reference-server.mjs';
@@ -13,6 +15,7 @@ import { matchMri, readTransformGrid } from '../apps/histo2mri/src/result.js';
 import { crc32 } from 'node:zlib';
 
 const external = process.env.COMPUTE_SERVER_URL;
+const externalCpu = Boolean(external) && process.env.COMPUTE_SERVER_CPU === '1';
 let server = null;
 let baseUrl = external;
 const pairingCode = process.env.COMPUTE_SERVER_TOKEN || 'test-token';
@@ -74,6 +77,30 @@ test('CORS preflights admit the hosted site with private network access and refu
   assert.equal(refused.headers.get('access-control-allow-origin'), null);
 });
 
+// `fetch` sets `Host` itself, so this writes the request. Resolves to the status code.
+function statusOf(target, hosts) {
+  const { hostname, port } = new URL(baseUrl);
+  const lines = [`GET ${target} HTTP/1.1`, ...hosts.map(host => `Host: ${host}`), 'Connection: close', '', ''];
+  return new Promise((resolve, reject) => {
+    let answer = '';
+    const socket = connect(Number(port), hostname, () => socket.write(lines.join('\r\n')));
+    socket.on('data', bytes => { answer += bytes; });
+    socket.on('error', reject);
+    socket.on('close', () => resolve(Number(/^HTTP\/1\.1 (\d{3})/.exec(answer)?.[1])));
+  });
+}
+
+test('a request that names its host twice or in conflicting ways is refused', async () => {
+  const path = '/api/v1/info';
+  assert.equal(await statusOf(path, ['lab.example:8765']), 200);
+  assert.equal(await statusOf(`http://lab.example${path}`, ['LAB.example:80']), 200, 'the default port and case do not matter');
+  assert.equal(await statusOf(path, ['lab.example', 'evil.example']), 400);
+  assert.equal(await statusOf(path, ['lab.example', 'lab.example']), 400);
+  assert.equal(await statusOf(path, ['lab.example/path']), 400);
+  assert.equal(await statusOf(`http://lab.example${path}`, ['evil.example']), 400);
+  assert.equal(await statusOf(`http://lab.example${path}`, ['lab.example:8765']), 400);
+});
+
 test('a job streams status, progress, log and done, then serves its outputs', async () => {
   const client = createComputeClient({ baseUrl, token });
   const submitted = await client.submit(spec(), { 'stack-0': stackA(), 'stack-1': stackB() });
@@ -93,7 +120,7 @@ test('a job streams status, progress, log and done, then serves its outputs', as
   assert.ok(seen.progress.every((value, index) => index === 0 || value >= seen.progress[index - 1]), 'progress never decreases');
   assert.equal(seen.progress.at(-1), 1);
   assert.ok(seen.log.some(line => /\[INFO\] Registration starts/.test(line)));
-  assert.deepEqual(done.outputs.map(output => output.name), ['volume.nii.gz', 'result.json', 'log.txt']);
+  assert.deepEqual(done.outputs.map(output => output.name), externalCpu ? ['volume.nii.gz', 'log.txt'] : ['volume.nii.gz', 'result.json', 'log.txt']);
   const detail = await client.job(submitted.id);
   assert.equal(detail.status, 'succeeded');
   assert.equal(detail.tool, 'nesvor');
@@ -104,19 +131,22 @@ test('a job streams status, progress, log and done, then serves its outputs', as
   const parsed = readVolume(bytes);
   assert.deepEqual(parsed.dims, [4, 4, 4]);
   if (detail.simulated) assert.ok(parsed.data.every(value => Math.abs(value - 3) < 1e-6), 'simulated output is the mean of the stacks');
-  const result = JSON.parse(await (await client.output(submitted.id, 'result.json')).text());
-  assert.equal(result.simulated, detail.simulated);
+  if (!externalCpu) {
+    const result = JSON.parse(await (await client.output(submitted.id, 'result.json')).text());
+    assert.equal(result.simulated, detail.simulated);
+  }
   const log = await (await client.output(submitted.id, 'log.txt')).text();
   assert.match(log, /nesvor/);
   await client.remove(submitted.id);
   await assert.rejects(client.job(submitted.id), error => error.status === 404 && error.code === 'not-found');
 });
 
-test('a server started with --cpu runs nesvor on the CPU and lists no result.json', { skip: external && 'the external server chose its own mode; exes/compute-server/tests/gpu.rs covers it' }, async () => {
-  const cpuServer = await startReferenceServer({ token: pairingCode, stageDelayMs: 1, cpu: true });
+test('a server started with --cpu runs nesvor on the CPU and lists no result.json', { skip: external && !externalCpu && 'the external server runs on the GPU; scripts/conformance.sh also starts one with --cpu' }, async () => {
+  const cpuServer = externalCpu ? null : await startReferenceServer({ token: pairingCode, stageDelayMs: 1, cpu: true });
   try {
-    const client = createComputeClient({ baseUrl: cpuServer.origin });
+    const client = createComputeClient({ baseUrl: cpuServer?.origin ?? baseUrl });
     await client.pair(pairingCode);
+    assert.equal((await client.info()).gpu.available, false);
     const submitted = await client.submit(spec(), { 'stack-0': stackA(), 'stack-1': stackB() });
     const done = await client.watch(submitted.id);
     assert.deepEqual(done.outputs.map(output => output.name), ['volume.nii.gz', 'log.txt']);
@@ -125,7 +155,7 @@ test('a server started with --cpu runs nesvor on the CPU and lists no result.jso
     assert.doesNotMatch(log, /--output-json/);
     await assert.rejects(client.output(submitted.id, 'result.json'), error => error.status === 404);
   } finally {
-    await cpuServer.close();
+    await cpuServer?.close();
   }
 });
 

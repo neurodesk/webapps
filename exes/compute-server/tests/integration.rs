@@ -386,6 +386,26 @@ async fn own_origin_is_admitted_over_tls_with_both_http_versions() {
                 );
             }
         }
+        // HTTP/2 carries `:authority`, which a `Host` header must not contradict.
+        let client = builder().build().unwrap();
+        for (host, status) in [
+            (name.to_uppercase(), StatusCode::BAD_REQUEST),
+            (
+                format!("evil.example:{}", running.addr.port()),
+                StatusCode::BAD_REQUEST,
+            ),
+            (own.replace("https://", "").to_uppercase(), StatusCode::OK),
+        ] {
+            let response = client
+                .get(format!("{own}/api/v1/info"))
+                .version(reqwest::Version::HTTP_2)
+                .header("Host", &host)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.version(), reqwest::Version::HTTP_2);
+            assert_eq!(response.status(), status, "{host}");
+        }
         running.shutdown().await;
     }
 }
