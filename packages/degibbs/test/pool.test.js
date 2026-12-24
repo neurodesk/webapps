@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { correctVolumes } from "../src/pool.js";
 import { loadDegibbs } from "../src/wasm.js";
 
+Object.defineProperty(navigator, "hardwareConcurrency", { value: 5 }); // four workers on any machine
 const { degibbs } = await loadDegibbs(readFileSync(new URL("../src/degibbs.wasm", import.meta.url)));
 const dims = [16, 12, 2];
 const frames = 9;
@@ -92,4 +93,28 @@ test("a series that does not fill its volumes is refused", async () => {
   const { spawn } = pool(correct);
   await assert.rejects(correctVolumes({ data, dims, frames: frames - 1, axes, spawn }), /Expected 3072 voxels, received 3456/);
   await assert.rejects(correctVolumes({ data: new Float32Array(0), dims, frames: 0, axes, spawn }), /no volumes/);
+});
+
+test("a worker that crashes or never starts ends the correction, a slow volume does not", async () => {
+  const never = () => {
+    const { spawn, workers } = pool(correct);
+    return { workers, spawn: () => Object.assign(spawn(), { postMessage() {} }) };
+  };
+  const silent = never();
+  await assert.rejects(correctVolumes({ data, dims, frames, axes, spawn: silent.spawn, startTimeoutMs: 20 }), /did not start/);
+  assert.equal(silent.workers.length, 4);
+  assert.ok(silent.workers.every((worker) => worker.terminated));
+
+  const crashing = never();
+  const crashed = correctVolumes({ data, dims, frames, axes, spawn: crashing.spawn });
+  const event = new Event("error", { cancelable: true });
+  crashing.workers[1].onerror(event);
+  await assert.rejects(crashed, /worker failed/);
+  assert.ok(event.defaultPrevented, "the error must not reach the worker that runs the pool");
+  assert.ok(crashing.workers.every((worker) => worker.terminated));
+
+  const slow = pool(correct);
+  const run = correctVolumes({ data, dims, frames, axes, spawn: slow.spawn, startTimeoutMs: 10 }); // volume 0 takes 20 ms
+  for (const worker of slow.workers) worker.onmessage({ data: { ready: true } });
+  assert.deepEqual(await run, degibbs(data, dims, frames, { axes }));
 });

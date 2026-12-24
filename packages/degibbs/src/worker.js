@@ -1,5 +1,5 @@
 // One worker of pool.js: loads the WebAssembly once, then corrects one volume per message.
-// In: { id, data, dims, axes }. Out: { id, data } or { id, error }.
+// In: { id, data, dims, axes }. Out: { ready } once, then { id, data } or { id, error }.
 import { loadDegibbs } from "./wasm.js";
 
 const ready = loadDegibbs(fetch(new URL("./degibbs.wasm", import.meta.url)));
@@ -13,3 +13,4 @@ self.onmessage = async ({ data: message }) => {
     self.postMessage({ id: message.id, error: error?.message ?? String(error) });
   }
 };
+ready.then(() => self.postMessage({ ready: true }), () => {}); // a failed load is the answer to each volume

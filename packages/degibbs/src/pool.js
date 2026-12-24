@@ -7,8 +7,11 @@ function workerCount(hardware = globalThis.navigator?.hardwareConcurrency ?? 2) 
 
 const startWorker = () => new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
 
-/** Corrects every volume of the typed array `data` (dims[0] × dims[1] × dims[2] × frames, frame-major). */
-export async function correctVolumes({ data, dims, frames, axes, signal, onProgress, spawn = startWorker }) {
+/**
+ * Corrects every volume of the typed array `data` (dims[0] × dims[1] × dims[2] × frames, frame-major).
+ * With `startTimeoutMs` it rejects when a worker is not ready in that time.
+ */
+export async function correctVolumes({ data, dims, frames, axes, signal, onProgress, startTimeoutMs, spawn = startWorker }) {
   const voxels = dims[0] * dims[1] * dims[2];
   if (!frames) throw new Error("The series has no volumes.");
   if (data.length !== voxels * frames) throw new Error(`Expected ${voxels * frames} voxels, received ${data.length}.`);
@@ -17,11 +20,14 @@ export async function correctVolumes({ data, dims, frames, axes, signal, onProgr
   return new Promise((resolve, reject) => {
     let next = 0;
     let done = 0;
+    let ready = 0;
     let settled = false;
+    let startTimer;
     const finish = (error) => {
       if (settled) return;
       settled = true;
       signal?.removeEventListener("abort", abort);
+      clearTimeout(startTimer);
       for (const worker of workers) {
         worker.onmessage = null;
         worker.terminate();
@@ -39,6 +45,10 @@ export async function correctVolumes({ data, dims, frames, axes, signal, onProgr
       worker.postMessage({ id, data: volume, dims, axes }, [volume.buffer]);
     };
     const receive = (worker, message) => {
+      if (message.ready) {
+        if (++ready === workers.length) clearTimeout(startTimer);
+        return;
+      }
       if (message.error) throw new Error(message.error);
       out.set(message.data, message.id * voxels);
       done++;
@@ -50,7 +60,10 @@ export async function correctVolumes({ data, dims, frames, axes, signal, onProgr
       for (let w = 0; w < Math.min(workerCount(), frames); w++) {
         const worker = spawn();
         workers.push(worker);
-        worker.onerror = (event) => finish(new Error(event.message || "A correction worker failed."));
+        worker.onerror = (event) => {
+          event.preventDefault(); // or the error also reaches a worker that runs this pool, and ends it
+          finish(new Error(event.message || "A correction worker failed."));
+        };
         worker.onmessage = ({ data: message }) => {
           try {
             receive(worker, message);
@@ -59,6 +72,9 @@ export async function correctVolumes({ data, dims, frames, axes, signal, onProgr
           }
         };
         send(worker);
+      }
+      if (startTimeoutMs) {
+        startTimer = setTimeout(() => finish(new Error("A correction worker did not start.")), startTimeoutMs);
       }
     } catch (error) {
       finish(error);

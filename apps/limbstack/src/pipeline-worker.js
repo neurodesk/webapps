@@ -2,7 +2,7 @@ import { gunzipSync, unzipSync, zipSync } from "fflate";
 import * as ort from "onnxruntime-web/webgpu";
 import ortWasmUrl from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url";
 import ortMjsUrl from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url";
-import { canStartNestedWorkers, fetchModel } from "@neurodesk/webapp-components/worker";
+import { fetchModel } from "@neurodesk/webapp-components/worker";
 import { loadDegibbs, sliceAxes } from "@neurodesk/degibbs";
 import degibbsWasmUrl from "@neurodesk/degibbs/wasm?url";
 import { correctVolumes } from "@neurodesk/degibbs/pool";
@@ -55,7 +55,7 @@ const log = (message, channel = "technical") => self.postMessage({ type: "log", 
 const progress = (value, message) => self.postMessage({ type: "progress", value, message });
 
 let degibbsPromise = null;
-let nestedWorkersPromise = null;
+let gibbsPoolFailed = false;
 let dwidenoisePromise = null;
 let sdcPromise = null;
 let shorelinePromise = null;
@@ -68,13 +68,13 @@ function getDegibbs() {
   return degibbsPromise;
 }
 
-/** One volume, or a browser that cannot run workers inside this one, is corrected on this thread. */
+/** One volume is corrected on this thread, and so is a series if this browser cannot run workers inside this one. */
 async function removeRinging(data, dims, frames, axes) {
-  if (frames > 1 && (await (nestedWorkersPromise ??= canStartNestedWorkers()))) {
+  if (frames > 1 && !gibbsPoolFailed) {
     try {
-      return await correctVolumes({ data, dims, frames, axes });
+      return await correctVolumes({ data, dims, frames, axes, startTimeoutMs: 10_000 });
     } catch (error) {
-      nestedWorkersPromise = Promise.resolve(false);
+      gibbsPoolFailed = true;
       log(`Gibbs correction continues on one thread: ${error.message}`);
     }
   }
