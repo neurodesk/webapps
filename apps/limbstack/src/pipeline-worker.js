@@ -68,10 +68,16 @@ function getDegibbs() {
   return degibbsPromise;
 }
 
-/** One volume, or a browser that refuses workers inside this one, is corrected on this thread. */
+/** One volume, or a browser that cannot run workers inside this one, is corrected on this thread. */
 async function removeRinging(data, dims, frames, axes) {
-  nestedWorkersPromise ??= canStartNestedWorkers();
-  if (frames > 1 && (await nestedWorkersPromise)) return correctVolumes({ data, dims, frames, axes });
+  if (frames > 1 && (await (nestedWorkersPromise ??= canStartNestedWorkers()))) {
+    try {
+      return await correctVolumes({ data, dims, frames, axes });
+    } catch (error) {
+      nestedWorkersPromise = Promise.resolve(false);
+      log(`Gibbs correction continues on one thread: ${error.message}`);
+    }
+  }
   const { degibbs } = await getDegibbs();
   return degibbs(data, dims, frames, { axes });
 }

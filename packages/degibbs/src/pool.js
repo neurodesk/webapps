@@ -22,15 +22,18 @@ export async function correctVolumes({ data, dims, frames, axes, signal, onProgr
       if (settled) return;
       settled = true;
       signal?.removeEventListener("abort", abort);
-      for (const worker of workers) worker.terminate();
+      for (const worker of workers) {
+        worker.onmessage = null;
+        worker.terminate();
+      }
       if (error) reject(error);
       else resolve(out);
     };
-    const abort = () => finish(signal.reason ?? new DOMException("Correction cancelled", "AbortError"));
+    const abort = () => finish(signal.reason || new DOMException("Correction cancelled", "AbortError"));
     if (signal?.aborted) return abort();
     signal?.addEventListener("abort", abort, { once: true });
     const send = (worker) => {
-      if (next >= frames) return;
+      if (settled || next >= frames) return;
       const id = next++;
       const volume = data.slice(id * voxels, (id + 1) * voxels);
       worker.postMessage({ id, data: volume, dims, axes }, [volume.buffer]);

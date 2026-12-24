@@ -22,7 +22,7 @@ function pool(reply) {
         const copy = structuredClone(message, { transfer });
         worker.handled++;
         setTimeout(() => {
-          if (!worker.terminated) worker.onmessage({ data: reply(copy) });
+          worker.onmessage?.({ data: reply(copy) });
         }, copy.id === 0 ? 20 : 1);
       },
       terminate() {
@@ -65,6 +65,27 @@ test("a failed volume, a refused worker or a cancel rejects and stops every work
   controller.abort();
   await assert.rejects(run, { name: "AbortError" });
   assert.ok(cancelled.workers.every((worker) => worker.terminated));
+});
+
+test("a progress report that throws or cancels ends the correction", async () => {
+  const throwing = pool(correct);
+  const onProgress = () => {
+    throw new Error("no display");
+  };
+  await assert.rejects(correctVolumes({ data, dims, frames, axes, spawn: throwing.spawn, onProgress }), /no display/);
+  assert.ok(throwing.workers.every((worker) => worker.terminated));
+
+  const { spawn, workers } = pool(correct);
+  const controller = new AbortController();
+  let reports = 0;
+  const cancel = () => {
+    reports++;
+    controller.abort();
+  };
+  await assert.rejects(correctVolumes({ data, dims, frames, axes, spawn, signal: controller.signal, onProgress: cancel }), { name: "AbortError" });
+  await new Promise((resolve) => setTimeout(resolve, 40)); // the other workers answer after the cancel
+  assert.equal(reports, 1);
+  assert.ok(workers.every((worker) => worker.handled === 1));
 });
 
 test("a series that does not fill its volumes is refused", async () => {
