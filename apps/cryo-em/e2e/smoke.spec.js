@@ -164,31 +164,40 @@ test("the RELION tutorial runs from import to post-processing", async ({ page })
   await expect(page.locator("#imageLabel")).toContainText("× 32 × 32");
 });
 
-test("a local .mrcs stack opens as a grid and a 3D map without a space group as a volume", async ({ page }) => {
+test("open-map shows a local .mrcs stack as a grid and a 3D map without a space group as a volume", async ({ page }) => {
   await page.goto("/");
   await page.waitForFunction(() => window.neurodeskAutomation);
+  const dispatch = (command, request) => page.evaluate(([name, args]) => window.neurodeskAutomation.dispatch(name, args), [command, request]);
   const open = async (name, bytes) => {
     await page.locator("#neurodesk-input-transfer").setInputFiles({ name, mimeType: "application/octet-stream", buffer: bytes });
-    await page.evaluate(async () => {
-      const { dispatch } = window.neurodeskAutomation;
-      await dispatch("adopt", { role: "map" });
-      await dispatch("start", { operation: "open-map" });
-    });
+    await dispatch("adopt", { role: "map" });
+    await dispatch("start", { operation: "open-map" });
     await page.waitForFunction(() => !window.neurodeskAutomation.running());
+    const { state, error, report } = await dispatch("snapshot");
+    expect(state, error?.message).toBe("succeeded");
+    return report.summary;
   };
+  const tabs = async () => (await dispatch("viewers.state", { viewerId: "main" })).tabs;
   const size = 16;
   const averages = writeMrc({ nx: size, ny: size, nz: 10, data: new Float32Array(10 * size * size), stack: "whole" });
   expect(averages.readInt32LE(36)).toBe(10);
-  await open("run_it040_classes.mrcs", averages);
+  expect(await open("run_it040_classes.mrcs", averages)).toMatchObject({ nz: 10, stack: true });
   await expect(page.locator("#classView")).toBeVisible();
   await expect(page.locator("#classGrid img")).toHaveCount(10);
+  expect(await tabs()).toEqual([{ id: "classes", label: "Classes", active: true }]);
 
   // RELION 5.0 and older leave ISPG 0 in every header.
   const map = writeMrc({ nx: size, ny: size, nz: size, data: Float32Array.from({ length: size ** 3 }, (_, index) => index % 7) });
   map.writeInt32LE(0, 88);
-  await open("run_class001.mrc", map);
+  expect(await open("run_class001.mrc", map)).toMatchObject({ nz: size, stack: false });
   await expect(page.locator("#imageLabel")).toContainText("run_class001.mrc · 16 × 16 × 16");
   await expect(page.locator("#classView")).toBeHidden();
+  expect(await dispatch("viewers.volumes", { viewerId: "main" })).toMatchObject([{ name: "run_class001.mrc.nii" }]);
+  expect((await dispatch("viewers.canvas", { viewerId: "main" })).width).toBeGreaterThan(0);
+
+  await dispatch("viewers.tab", { viewerId: "main", tabId: "classes" });
+  await expect(page.locator("#classGrid img").first()).toBeVisible();
+  expect(await tabs()).toEqual([{ id: "image", label: "Image", active: false }, { id: "classes", label: "Classes", active: true }]);
 });
 
 test("a step whose input file is gone fails, and runs again once the input is rebuilt", async ({ page }) => {
@@ -740,9 +749,13 @@ test("a rejected submission replaces readiness and stops progress", async ({ pag
 });
 
 test("a late cancel error cannot replace disconnected guidance", async ({ page }) => {
+  test.setTimeout(120000);
   await connect(page);
   await createProject(page, "Disconnect during cancel");
   await loadExample(page);
+  // An import can end before the click on a busy machine; motion correction runs longer.
+  await run(page, "import");
+  await page.locator("#stepSelect").selectOption("motioncorr");
   let release;
   const held = new Promise(resolve => { release = resolve; });
   let cancelling = false;

@@ -18,7 +18,7 @@ import {
 import { createComputeConnection } from '@neurodesk/webapp-components/elements/compute-connection';
 import { createNiftiFromData, createNiftiHeaderFromVolume, downloadFile } from '@neurodesk/webapp-components/file-io';
 import { ComputeError } from '@neurodesk/webapp-components/compute';
-import { registerAppAutomation } from '@neurodesk/webapp-components/automation';
+import { createNiivueAdapter, registerAppAutomation } from '@neurodesk/webapp-components/automation';
 import { validateRelionSpec } from '@neurodesk/cryo-em';
 import { APP } from './config.js';
 import { ENUM_TEXT, STEPS, classSelectionInputs, defaultInput, finalResultFirst, inputChoices, jobType, parseOption, stepForm, stepLabel, typeLabel } from './steps.js';
@@ -45,12 +45,13 @@ const workspace = mountImagingWorkspace({
 });
 
 // 2. Viewer chrome: the image, class and FSC views above, the job log below.
+const VIEWS = [
+  { id: 'image', label: 'Image', active: true },
+  { id: 'classes', label: 'Classes' },
+  { id: 'fsc', label: 'FSC' },
+];
 const toolbar = createViewerToolbar({
-  views: [
-    { id: 'image', label: 'Image', active: true },
-    { id: 'classes', label: 'Classes' },
-    { id: 'fsc', label: 'FSC' },
-  ],
+  views: VIEWS,
   contrast: true, overlay: false, colormap: false, download: false, screenshot: false,
 });
 $('viewer').prepend(toolbar);
@@ -207,6 +208,15 @@ function viewerReady() {
     viewer.isOrientationTextVisible = false;
     viewer.isOrientCubeVisible = false;
     viewer.createExtensionContext().on('locationChange', event => { if (pageActive) $('location').textContent = event.detail.string; });
+    automation.registerViewer('main', createNiivueAdapter(viewer, {
+      tabs: {
+        list: () => VIEWS.filter(({ id }) => state.views[id]).map(({ id, label }) => ({ id, label, active: id === activeView })),
+        select: id => {
+          requests.delete('view');
+          setView(id);
+        },
+      },
+    }));
   });
   return attached;
 }
@@ -1290,13 +1300,15 @@ exampleControl.addEventListener('nd-example-status', ({ detail }) => {
 $('exampleControl').append(exampleControl);
 
 // 12. Automation: open an MRC map or image in the viewer.
-registerAppAutomation({
+const automation = registerAppAutomation({
   app: APP.id,
   operations: {
     'open-map': async ({ inputs, signal }) => {
       const current = currentView(() => !signal.aborted);
       const [file] = inputs.map;
       const mrc = readMrc(await file.arrayBuffer(), file.name);
+      // Attaching registers the viewer, which a run must have even when it shows a stack as a grid.
+      await viewerReady();
       signal.throwIfAborted();
       if (!current()) throw new DOMException('A newer view superseded this map', 'AbortError');
       if (mrc.stack) showStack(mrc, file.name);
