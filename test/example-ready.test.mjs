@@ -3,8 +3,8 @@ import { EventEmitter } from 'node:events';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
 import { createExampleSelector } from '../packages/components/src/elements/example-selector.js';
-import { loadExample } from '../test-utils/analysis-workflows.mjs';
 import { isTransientExampleError, waitForExampleReady } from '../test-utils/example-ready.mjs';
+import { selectExample } from '../test-utils/load-example.mjs';
 
 function fakeBrowser(steps) {
   let index = 0;
@@ -65,7 +65,6 @@ test('waitForExampleReady retries transient stalls, network errors, and mid-body
   await waitForExampleReady(browser, 'halle-skull-bone', {
     selectFirst: true,
     timeoutMs: 60_000,
-    maxAttempts: 4,
     baseDelayMs: 2_000,
     pollIntervalMs: 250,
     now: () => clock,
@@ -150,7 +149,6 @@ test('waitForExampleReady with selectFirst false never selects an idle selector 
     waitForExampleReady(stuckRetry, 'case-1', {
       selectFirst: true,
       timeoutMs: 3_000,
-      maxAttempts: 4,
       baseDelayMs: 2_000,
       pollIntervalMs: 500,
       now: () => clock,
@@ -160,50 +158,31 @@ test('waitForExampleReady with selectFirst false never selects an idle selector 
   );
 });
 
-test('waitForExampleReady stops when maxAttempts or deadline is exhausted', async () => {
+test('waitForExampleReady stops at its deadline, or at the first failure without retries', async () => {
+  const failing = () => fakeBrowser([
+    { state: 'error', message: 'Failed to fetch Load the example again to retry.' },
+  ]);
   let clock = 0;
   const sleeps = [];
-  const exhausted = fakeBrowser([
-    { state: 'error', message: 'Failed to fetch Load the example again to retry.' },
-  ]);
-  await assert.rejects(
-    waitForExampleReady(exhausted, 'case-1', {
-      selectFirst: true,
-      timeoutMs: 60_000,
-      maxAttempts: 3,
-      baseDelayMs: 2_000,
-      now: () => clock,
-      sleep: async (ms) => {
-        sleeps.push(ms);
-        clock += ms;
-      },
-    }),
-    /Failed to fetch/,
-  );
-  assert.equal(exhausted.selections.length, 3);
+  const load = (browser, options) => waitForExampleReady(browser, 'case-1', {
+    selectFirst: true,
+    now: () => clock,
+    sleep: async (ms) => {
+      sleeps.push(ms);
+      clock += ms;
+    },
+    ...options,
+  });
+
+  const repeated = failing();
+  await assert.rejects(load(repeated, { timeoutMs: 10_000 }), /before deadline: Failed to fetch/);
+  assert.equal(repeated.selections.length, 3);
   assert.deepEqual(sleeps, [2_000, 4_000]);
 
-  clock = 0;
-  const shortSleeps = [];
-  const deadlineHit = fakeBrowser([
-    { state: 'error', message: 'Failed to fetch Load the example again to retry.' },
-  ]);
-  await assert.rejects(
-    waitForExampleReady(deadlineHit, 'case-1', {
-      selectFirst: true,
-      timeoutMs: 1_500,
-      maxAttempts: 4,
-      baseDelayMs: 2_000,
-      now: () => clock,
-      sleep: async (ms) => {
-        shortSleeps.push(ms);
-        clock += ms;
-      },
-    }),
-    /before deadline/,
-  );
-  assert.equal(deadlineHit.selections.length, 1);
-  assert.deepEqual(shortSleeps, []);
+  const single = failing();
+  await assert.rejects(load(single, { retry: false }), /failed to load: Failed to fetch/);
+  assert.equal(single.selections.length, 1);
+  assert.deepEqual(sleeps, [2_000, 4_000]);
 });
 
 test('waitForExampleReady names the network error and host behind a generic fetch failure', async (t) => {
@@ -222,7 +201,7 @@ test('waitForExampleReady names the network error and host behind a generic fetc
       }
       return step;
     };
-    return { page, done: waitForExampleReady(page, 'case-1', { selectFirst: true, maxAttempts: 2, now: () => 0, sleep: async () => {} }) };
+    return { page, done: waitForExampleReady(page, 'case-1', { selectFirst: true, timeoutMs: 3_000, now: () => 0, sleep: async () => {} }) };
   };
 
   const failed = load([error]);
@@ -266,7 +245,7 @@ test('waitForExampleReady blames each failure only on its own network errors', a
   assert.match(warn.mock.calls[1].arguments[0], /\(failed requests: net::ERR_CONNECTION_RESET huggingface\.co\)$/);
 });
 
-test('loadExample outlasts a three-minute outage however slowly each download fails', async (t) => {
+test('selectExample outlasts a three-minute outage however slowly each download fails', async (t) => {
   t.mock.method(console, 'warn', () => {});
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   for (const failureMs of [0, 7_000, 20_000]) {
@@ -282,7 +261,7 @@ test('loadExample outlasts a three-minute outage however slowly each download fa
     };
 
     let settled = false;
-    const loaded = loadExample(page, 'brain').finally(() => { settled = true; });
+    const loaded = selectExample(page, 'brain').finally(() => { settled = true; });
     loaded.catch(() => {});
     while (!settled) {
       t.mock.timers.tick(250);
@@ -321,7 +300,6 @@ test('waitForExampleReady and readExampleState drive the real nd-example-selecto
     await waitForExampleReady(jsdomBrowser(window), 'brain', {
       selectFirst: true,
       timeoutMs: 5_000,
-      maxAttempts: 3,
       baseDelayMs: 1,
       pollIntervalMs: 1,
       sleep: () => new Promise(resolve => setImmediate(resolve)),

@@ -1,0 +1,33 @@
+import { test } from '@playwright/test';
+import { waitForExampleReady } from './example-ready.mjs';
+
+// The shared drivers also run in plain Node scripts, where test.info() throws.
+function runningTest() {
+  try {
+    return test.info();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Selects an example and waits until the app has loaded it, retrying while its
+ * host cannot be reached. The time this takes, up to `timeoutMs`, is added to
+ * the running test's own time limit.
+ *
+ * @param {import('@playwright/test').Page} page
+ * @param {string} id
+ * @param {{ timeoutMs?: number, retry?: boolean }} [options] `retry: false` is for
+ *   tests in which the app itself has to recover from a failure.
+ */
+export async function selectExample(page, id, { timeoutMs = 300_000, retry = true } = {}) {
+  const info = runningTest();
+  const limit = info?.timeout;
+  const started = Date.now();
+  if (limit) info.setTimeout(limit + timeoutMs);
+  try {
+    await waitForExampleReady(page, id, { selectFirst: true, timeoutMs, retry });
+  } finally {
+    if (limit) info.setTimeout(limit + Date.now() - started);
+  }
+}
