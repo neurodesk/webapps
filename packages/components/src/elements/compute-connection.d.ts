@@ -8,7 +8,7 @@ export interface ComputeConnectionConfig {
   tool?: string;
   disabled?: boolean;
   autodetect?: boolean;
-  /** False when this connection starts no jobs: hides the setup button and the note about saving results. */
+  /** False when this connection starts no jobs: hides the setup button and says nothing about tools, GPUs or saving results. */
   jobs?: boolean;
   fetch?: typeof fetch;
   createClient?(options: ComputeClientOptions): ComputeClient;

@@ -569,10 +569,15 @@ test('every app with remote_compute explains its server from download to saved r
       const headings = [...section.querySelectorAll('h4')].map(node => node.textContent);
       const allow = headings.indexOf('4. Allow the server in your browser');
       assert.ok(allow > 0 && headings[allow + 1].startsWith('5. Connect'), id);
-      const steps = section.querySelectorAll('ol')[0].textContent;
-      assert.match(steps, /own certificate/, id);
-      assert.match(steps, /devices on your local network\. Select Allow/, id);
-      assert.match(section.textContent, /If you blocked local network access.*Local network.*Firefox/, id);
+      // A trusted certificate for routine use comes first; the server's own is checked before it is accepted.
+      const certificate = `${section.textContent.slice(section.textContent.indexOf(headings[allow]))}`;
+      assert.match(certificate, /^4\..*For routine or clinical use, .*certificate that your browsers already trust.*--allow-origin 'https:\/\/webapps\.example' --tls-cert .*For testing and development.*openssl x509 .*-fingerprint.*Continue only if they match/s, id);
+      assert.match(certificate, /devices on your local network, or apps and services on this device\. Select Allow/, id);
+      assert.match(certificate, /If you blocked local network access.*Local network.*Loopback network.*Firefox.*Local network devices.*same computer, open Device apps and services.*Safari does not need/s, id);
+      assert.doesNotMatch(section.textContent, /checkpoint/, id);
+      // Only an app that can use either a GPU or the CPU offers the CPU as a way out.
+      const cpu = section.querySelector('#compute-cpu')?.textContent;
+      assert.equal(cpu, app.computeServer.gpu === 'optional' ? "./start.sh --runner docker --allow-origin 'https://webapps.example' --cpu" : undefined, id);
       assert.match(section.textContent, /deletes finished jobs after one hour.*start\.sh --runner docker.*--retain 24h/, id);
       assert.ok(app.computeServer.connect && app.computeServer.run, `${id}: names its own controls`);
     }
@@ -594,10 +599,31 @@ test('the NeSVoR page a compute server serves explains connecting and saving res
   assert.deepEqual([...section.querySelectorAll('h4')].map(node => node.textContent), ['1. Connect from this webapp', '2. Run and save your results']);
   assert.match(section.textContent, /printed after “pair code:” in Pairing code, then select Connect/);
   assert.match(section.textContent, /INSTALL\.md/);
+  // The panel keeps an address saved earlier, which may be another server's.
+  assert.match(section.textContent, /Check that Server address is https:\/\/192\.168\.1\.20:8765, the address of this page/);
   assert.match(section.textContent, /deletes finished jobs after one hour/);
   // The server accepts its own page without --allow-origin.
   assert.equal(section.querySelector('#compute-retain').textContent, './start.sh --runner docker --retain 24h');
   for (const id of ['compute-extract', 'compute-doctor', 'compute-start']) assert.equal(section.querySelector(`#${id}`), null, id);
+  dom.window.close();
+});
+
+test('an installed application explains the servers and certificates it accepts instead of browser steps', async () => {
+  const app = (await loadStandalone(await loadAppsRegistry())).apps.histo2mri;
+  const dom = new JSDOM('<html><body></body></html>', { url: 'http://127.0.0.1:41234/histo2mri/' });
+  const { root } = openStandalone({ title: 'Histology to MRI', app, installed: true }, dom.window.document);
+  const section = root.querySelector('#standalone-compute').parentElement;
+  const command = id => section.querySelector(`#compute-${id}`)?.textContent;
+  assert.equal([...section.querySelectorAll('h4')][3].textContent, '4. Allow the server in this application');
+  // Its links are blocked, so the archive comes through the terminal; its loopback page needs no --allow-origin.
+  assert.ok(command('extract').startsWith(`curl -fLO ${app.computeServer.download.url}\ntar -xzf `));
+  assert.equal(command('start'), './start.sh --runner docker');
+  assert.match(command('tls'), /^\.\/start\.sh --runner docker --tls-cert /);
+  assert.match(command('origins'), /^export NEURODESK_COMPUTE_ORIGINS=https:/);
+  assert.match(command('origins-windows'), /^\$env:NEURODESK_COMPUTE_ORIGINS = 'https:/);
+  assert.equal(command('fingerprint'), undefined, 'it cannot accept the server\'s own certificate');
+  assert.doesNotMatch(section.textContent, /Firefox|Safari|local network/i);
+  assert.match(section.textContent, /Enter the address from step 4 in Server address/);
   dom.window.close();
 });
 
@@ -615,8 +641,19 @@ test('the server steps name controls as the apps label them', async () => {
     assert.ok(names.length >= 2, id);
     for (const name of names) assert.match(text, new RegExp(`[>'"]${name}\\s*[<'"]`), `${id}: no control is called ${name}`);
   }
-  const unclosed = { name: 'neurodesk-compute', documentation: 'https://github.com/neurodesk/webapps/', connect: 'Open **Compute server.' };
-  assert.throws(() => validateComputeServer(unclosed, 'demo'), /demo: compute server connect must be text/);
+});
+
+test('a compute server entry names its container and leaves the bundled mark to the packager', () => {
+  const server = { name: 'neurodesk-compute', documentation: 'https://github.com/neurodesk/webapps/', tool: 'demo' };
+  const containers = [{ id: 'demo', dockerImage: 'vnmd/demo:1' }, { id: 'other', dockerImage: 'vnmd/other:1' }, { id: 'sif-only' }];
+  const check = changes => validateComputeServer({ ...server, ...changes }, 'demo', containers);
+  assert.doesNotThrow(() => check({}));
+  assert.doesNotThrow(() => check({ tool: 'renamed', container: 'other' }));
+  assert.throws(() => check({ tool: undefined }), /demo: a Docker compute server needs a tool/);
+  for (const changes of [{ tool: 'renamed' }, { container: 'sif-only' }]) assert.throws(() => check(changes), /demo: .*its container with a dockerImage/);
+  assert.doesNotThrow(() => check({ tool: undefined, runner: 'slurm' }), 'a cluster server pulls no Docker image');
+  for (const bundled of [true, false, 'false']) assert.throws(() => check({ bundled }), /demo: only scripts\/package-compute-server\.mjs sets bundled/);
+  assert.throws(() => check({ connect: 'Open **Compute server.' }), /demo: compute server connect must be text/);
 });
 
 test('Cryo-EM separates the SSH, allocation, compute shell, tmux and server prompts', async () => {

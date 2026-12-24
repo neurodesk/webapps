@@ -153,10 +153,17 @@ test('a connected panel says how results get lost, except where jobs outlive the
   };
   const { panel, note } = await connect();
   assert.equal(note.hidden, false);
-  const [text, icon] = note.childNodes;
+  const text = note.firstChild;
   assert.ok(text.textContent.trim().length <= 90, 'visible help keeps to 90 characters');
   assert.match(text.textContent, /Keep this tab open.*deleted after 1 hour by default/);
-  assert.match(icon.textContent, /close the tab or disconnect, you lose access.*still running.*Standalone dialog shows how/);
+  // A button, so that a tap opens it on a phone, where the shared styles give it a 44 px target.
+  const icon = note.querySelector('button.nd-info-icon');
+  const help = note.querySelector('.nd-info-tooltip');
+  assert.equal(icon.getAttribute('aria-label'), 'About keeping results');
+  assert.equal(help.hidden, true);
+  icon.click();
+  assert.equal(help.hidden, false);
+  assert.match(help.textContent, /close the tab or disconnect, you lose access.*still running.*Standalone dialog shows how/);
   await panel.disconnect();
   assert.equal(note.hidden, true);
   assert.equal((await connect({}, { ownership: 'single' })).note.hidden, true, 'a single-owner server keeps its projects');
@@ -186,7 +193,7 @@ test('a missing GPU is a warning only for tools that need one', async () => {
   assert.equal(nesvor.state, 'connected');
   assert.equal(nesvor.missingGpu, true);
   assert.equal(nesvor.message.className, 'nd-message warning');
-  assert.match(nesvor.message.textContent, /no GPU visible\. These jobs need an NVIDIA GPU.*neurodesk-compute doctor/);
+  assert.match(nesvor.message.textContent, /no GPU visible\. These jobs need an NVIDIA GPU.*refused or fail.*--cpu.*a day or longer.*neurodesk-compute doctor/);
   for (const [tool, words] of [['sct', /docker, no GPU needed$/], ['histo2mri', /no GPU visible, runs on the CPU$/]]) {
     const panel = await connect(tool);
     assert.equal(panel.missingGpu, false, tool);
@@ -198,6 +205,20 @@ test('a missing GPU is a warning only for tools that need one', async () => {
   const cluster = await connect('nesvor', { runner: 'slurm' });
   assert.equal(cluster.missingGpu, false, 'Slurm jobs get their GPU from the cluster');
   assert.doesNotMatch(cluster.message.textContent, /GPU/);
+});
+
+test('a connection that starts no jobs says nothing about the server\'s tools or GPU', async () => {
+  const window = setup();
+  // As the server lists them: NeSVoR, which needs a GPU, comes first.
+  const { createClient } = fakeClient({ service: 'neurodesk-compute', tools: [{ id: 'nesvor', version: '0.5.0', gpuRequired: true }], runner: 'docker', gpu: { available: false, name: null } });
+  const panel = createComputeConnection({ storageKey: 'pacs', autodetect: false, jobs: false, createClient }, window.document);
+  window.document.body.append(panel);
+  panel.address = 'https://gateway.example:8765';
+  panel.token = 'code';
+  await panel.connect();
+  assert.equal(panel.missingGpu, false);
+  assert.equal(panel.message.className, 'nd-message success');
+  assert.equal(panel.message.textContent, 'Connected to gateway.example:8765');
 });
 
 test('an expired pairing asks for the code again', async () => {
@@ -255,6 +276,18 @@ test('a page served by a compute server adopts its own origin', async () => {
   hosted.document.body.append(other);
   await tick();
   assert.equal(other.address, '');
+});
+
+test('a page served by a compute server keeps the address of another server saved earlier', async () => {
+  const window = setup('https://192.168.1.20:8765/nesvor/');
+  window.localStorage.setItem('own', JSON.stringify({ address: 'https://192.168.1.30:8765' }));
+  const { createClient, calls } = fakeClient({ service: 'neurodesk-compute' });
+  const panel = createComputeConnection({ storageKey: 'own', createClient }, window.document);
+  window.document.body.append(panel);
+  await tick();
+  // The Standalone dialog therefore names the address to expect (test/standalone.test.mjs).
+  assert.equal(panel.address, 'https://192.168.1.30:8765');
+  assert.equal(calls.length, 0);
 });
 
 test('saved connections are restored and disabled panels stay inert', async () => {

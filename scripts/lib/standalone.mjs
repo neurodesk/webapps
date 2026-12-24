@@ -22,7 +22,7 @@ export function validateStandalone(value, registry) {
     }
     validateDownloads(app.downloads, id);
     if (app.commandLine && (!Array.isArray(app.commandLine.notes) || !app.commandLine.links?.every(link => link.label && /^https:\/\//.test(link.url)))) throw new Error(`${id}: commandLine needs notes and https links`);
-    if (app.computeServer) validateComputeServer(app.computeServer, id);
+    if (app.computeServer) validateComputeServer(app.computeServer, id, app.containers);
     // The app's connection panel and catalogue card point at the dialog's server steps.
     if (Boolean(app.computeServer) !== Boolean(remote.get(id))) throw new Error(`${id}: remote_compute in apps.yml and computeServer in standalone.json go together`);
     if (Object.hasOwn(app, 'openrecon')) throw new Error(`${id}: list OpenRecon under scanners.openrecon`);
@@ -69,8 +69,8 @@ function validateDownloads(downloads, id) {
 }
 
 // Shared modules the app shell imports at run time (Standalone dialog, page-wide drop, handoff sweep).
-/** Build or checksum instructions the Standalone dialog must never show users. */
-export const DIALOG_FORBIDDEN = /cargo build|compile from source|make macos-release|sha-256|sha256|shasum|Prepare this upstream/i;
+/** Build or checksum instructions the Standalone dialog must never show users; a certificate's fingerprint is no download checksum. */
+export const DIALOG_FORBIDDEN = /cargo build|compile from source|make macos-release|sha-256|(?<!-fingerprint -)sha256|shasum|Prepare this upstream/i;
 
 export const SHELL_COMPONENTS = [
   'core/dom.js', 'ui/ConsoleOutput.js', 'ui/renderInfoDialog.js', 'ui/renderStandalone.js', 'ui/pageDrop.js', 'ui/memoryCrash.js', 'file-io/detectFiles.js', 'handoff/index.js', 'handoff/receive.js', 'styles/imaging-workspace.css', 'styles/base.css',
@@ -91,14 +91,16 @@ export async function stageStandaloneAssets(destination) {
   }
 }
 
-export function validateComputeServer(server, id) {
+export function validateComputeServer(server, id, containers) {
   if (server.name !== 'neurodesk-compute' || !/^https:\/\/github\.com\/neurodesk\/webapps\//.test(server.documentation)) throw new Error(`${id}: invalid compute server metadata`);
   // The dialog's setup steps: docker on one machine (NeSVoR or another tool) or a user's own server on a Slurm cluster.
   if (server.runner !== undefined && server.runner !== 'slurm') throw new Error(`${id}: compute server runner must be slurm or left out`);
-  if (server.tool !== undefined && (typeof server.tool !== 'string' || !server.tool.trim())) throw new Error(`${id}: compute server tool must be a non-empty string`);
+  // The dialog pulls this container, whose id is the tool's unless `container` names it.
+  if (server.runner !== 'slurm' && (!server.tool || !containers.find(item => item.id === (server.container ?? server.tool))?.dockerImage)) throw new Error(`${id}: a Docker compute server needs a tool and its container with a dockerImage`);
+  if (Object.hasOwn(server, 'bundled')) throw new Error(`${id}: only scripts/package-compute-server.mjs sets bundled`);
   if (server.gpu !== undefined && !['required', 'optional', 'none'].includes(server.gpu)) throw new Error(`${id}: compute server gpu must be required, optional, or none`);
   // The dialog's app-specific steps, with control names in **bold**.
-  for (const key of ['image', 'connect', 'run']) {
+  for (const key of ['connect', 'run']) {
     const text = server[key];
     if (text === undefined) continue;
     if (typeof text !== 'string' || !text.trim() || text.split('**').length % 2 === 0) throw new Error(`${id}: compute server ${key} must be text with closed **bold** names`);

@@ -227,6 +227,7 @@ export function defineComputeConnection(view = globalThis.window) {
     }
 
     #tool(info) {
+      if (!this.#jobs) return undefined;
       const selected = this.getAttribute('tool');
       return selected ? info?.tools?.find(item => item.id === selected) : info?.tools?.[0];
     }
@@ -242,12 +243,14 @@ export function defineComputeConnection(view = globalThis.window) {
       const selected = this.getAttribute('tool');
       const tool = this.#tool(info);
       const parts = [`Connected to ${new URL(this.#client.baseUrl).host}`];
-      if (selected && !tool) parts.push(`${selected} unavailable`);
-      if (tool) parts.push(`${tool.id} ${tool.version}`);
-      parts.push([info.runner || 'unknown runner', describeGpu(info, tool)].filter(Boolean).join(', '));
+      if (this.#jobs) {
+        if (selected && !tool) parts.push(`${selected} unavailable`);
+        if (tool) parts.push(`${tool.id} ${tool.version}`);
+        parts.push([info.runner || 'unknown runner', describeGpu(info, tool)].filter(Boolean).join(', '));
+      }
       const text = parts.join(' · ');
       if (info.simulated) return `${text}. Simulated mode: results are placeholders, not scientific results.`;
-      if (this.missingGpu) return `${text}. These jobs need an NVIDIA GPU: without one they fail or take hours. Run ./neurodesk-compute doctor on the server.`;
+      if (this.missingGpu) return `${text}. These jobs need an NVIDIA GPU. Without a usable one they are refused or fail; with --cpu they take about a day or longer. Run ./neurodesk-compute doctor on the server.`;
       return text;
     }
 
@@ -393,7 +396,7 @@ export function defineComputeConnection(view = globalThis.window) {
       this.#message.textContent = 'Not connected. Processing runs on the compute server you name here.';
       this.#jobsHint = doc.createElement('p');
       this.#jobsHint.className = 'nd-hint';
-      this.#jobsHint.append(JOBS_HINT, renderInfoIcon(JOBS_HELP, { label: 'About keeping results' }, doc));
+      this.#jobsHint.append(JOBS_HINT, renderInfoIcon(JOBS_HELP, { label: 'About keeping results', button: true }, doc));
       this.#setup = doc.createElement('button');
       this.#setup.type = 'button';
       this.#setup.className = 'nd-btn nd-btn-secondary nd-btn-sm';

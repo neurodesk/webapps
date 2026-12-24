@@ -120,6 +120,9 @@ test('describeConnectionError explains mixed content, certificates, tokens and u
   const desktop = describeConnectionError(failed, { pageOrigin: 'http://127.0.0.1:41234', baseUrl: 'https://pacs.clinic.local:8765', isDesktopOffline: true });
   assert.equal(desktop.code, 'unreachable');
   assert.match(desktop.message, /NEURODESK_COMPUTE_ORIGINS/);
+  // The suite opens no other page and accepts no self-signed certificate.
+  assert.match(desktop.message, /certificate that this computer trusts/);
+  assert.doesNotMatch(desktop.message, /new tab/);
   const originDenied = describeConnectionError(new ComputeError('http-403', '403 Forbidden', { status: 403 }), {});
   assert.equal(originDenied.code, 'origin-denied');
   assert.match(originDenied.message, /--allow-origin/);

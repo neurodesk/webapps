@@ -103,10 +103,12 @@ export function describeConnectionError(error, { pageOrigin = '', baseUrl = '', 
       ? ' Also confirm the server was started with --allow-origin for this site.'
       : '';
   if (target?.protocol === 'https:') {
+    const certificate = isDesktopOffline
+      ? 'The desktop suite needs a server certificate that this computer trusts; it cannot accept the server’s own.'
+      : `If the server uses its own certificate, open ${baseUrl}/api/v1/info in a new tab once, accept the certificate, then connect again.`;
     return {
       code: 'unreachable',
-      message: `Could not reach ${target.host}. If the server uses its own certificate, open ${baseUrl}/api/v1/info in a new tab once, `
-        + `accept the certificate, then connect again. Otherwise check the address, port and firewall.${pnaHint}${desktopHint}`,
+      message: `Could not reach ${target.host}. ${certificate} Otherwise check the address, port and firewall.${pnaHint}${desktopHint}`,
     };
   }
   return {

@@ -2225,6 +2225,7 @@
         "name": "neurodesk-compute",
         "documentation": "https://github.com/neurodesk/webapps/tree/main/exes/compute-server",
         "tool": "sct",
+        "container": "spinalcordtoolbox",
         "gpu": "none",
         "connect": "In **SCT analysis**, set **Run on** to **Compute server**.",
         "run": "Choose your masks and select **Run analysis**. After a reload, connect again and open the job under **Previous analysis jobs**.",
@@ -3786,7 +3787,6 @@
         "documentation": "https://github.com/neurodesk/webapps/tree/main/exes/compute-server",
         "tool": "nesvor",
         "gpu": "required",
-        "image": "It includes all NeSVoR model checkpoints.",
         "connect": "In **Processing**, set **Process with** to **Remote compute server**.",
         "run": "Load your stacks and select **Reconstruct volume**. After a reload, connect again and open the job under **Previous jobs**.",
         "download": {
@@ -5220,7 +5220,7 @@
         "tool": "histo2mri",
         "gpu": "optional",
         "connect": "Open the **Compute server** section.",
-        "run": "Load your images and select **Run on compute server**. To prepare a raw MRI there, select **Preprocess MRI on compute server**. Do not reload the page during a job.",
+        "run": "For a first run, choose an example under **Input**, then select **Run on compute server**. For your own images, load the MRI, a TIFF slide, a brain mask and a tissue mask, and fill in **Section mounting**. Without a brain mask, turn on **Preprocess raw MRI**; without a tissue mask, turn on cleaning of the raw slide. Do not reload the page during a job.",
         "download": {
           "filename": "neurodesk-compute-0.4.20261218-linux-x64.tar.gz",
           "version": "0.4.20261218",
