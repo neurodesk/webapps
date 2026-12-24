@@ -97,7 +97,7 @@ Without an NVIDIA GPU that Docker can use, the server refuses NeSVoR jobs unless
 ## Connect
 
 1. Give the browser a certificate it can trust:
-   - For routine or clinical use, start the server with a certificate that your browsers already trust, for example one from your site: \`./start.sh --runner docker --tls-cert /path/to/cert.pem --tls-key /path/to/key.pem\`. There is then no browser warning.
+   - For routine or clinical use, start the server with a certificate that your browsers already trust, for example one from your site: \`./start.sh --runner docker --tls-cert /path/to/cert.pem --tls-key /path/to/key.pem\`. There is then no browser warning. Use the name in the certificate as the address, for example https://compute.example.org:8765, instead of the printed one.
    - For testing, you can accept the certificate that the server makes itself. Check first that it really comes from your server. In a second terminal on the server, show the fingerprint of the file that the server names after "tls:", by default:
 
      \`\`\`sh
