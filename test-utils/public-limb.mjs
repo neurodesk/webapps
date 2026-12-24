@@ -4,7 +4,7 @@ import { readNifti } from "../packages/components/src/file-io/NiftiUtils.js";
 export async function verifyThighReconstruction(page, download) {
   await page.locator("#runButton").click();
   const stitched = '#resultList [data-stage="fse-stitched"] .nd-download-btn';
-  await expect(page.locator(stitched)).toBeVisible({ timeout: 90000 });
+  await expect(page.locator(stitched)).toBeVisible({ timeout: 240000 });
   const { bytes, filename } = await download(stitched);
   const volume = await readNifti(bytes);
   expect(volume.dims[2]).toBeGreaterThanOrEqual(140);

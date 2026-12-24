@@ -123,6 +123,10 @@ try {
     await writeFile(outPath, gzipSync(denoised));
 
     const report = {
+      schemaVersion: 1,
+      app: 'ants-denoise',
+      operation: 'denoise',
+      ok: true,
       output: outAbs,
       files: [outName],
       artifacts: [{ role: 'image', path: outPath }],

@@ -54,8 +54,9 @@ export function readExampleState(browser) {
  * had already failed before the first poll, no loading label can be observed).
  *
  * `Failed to fetch` hides its cause from page code. With a Playwright `Page`,
- * retry warnings and errors also name that attempt's network error and host, for
- * example `net::ERR_NAME_NOT_RESOLVED huggingface.co`.
+ * retry warnings and errors also list the requests the page lost during that
+ * attempt, for example `failed requests: net::ERR_NAME_NOT_RESOLVED huggingface.co`.
+ * The list can include requests that do not belong to the example.
  *
  * @param {{
  *   evaluate: (fn: () => { state: string, message: string }) => Promise<{ state: string, message: string }>,
@@ -148,7 +149,7 @@ async function loadWithRetries(browser, exampleId, options, networkErrors) {
     }
 
     if (settled.state === 'ready') return;
-    if (networkErrors.size && NETWORK_ERROR_RE.test(settled.message)) settled.message += ` (${[...networkErrors].join(', ')})`;
+    if (networkErrors.size && NETWORK_ERROR_RE.test(settled.message)) settled.message += ` (failed requests: ${[...networkErrors].join(', ')})`;
     if (settled.state === 'cancelled') {
       throw new Error(`Example ${exampleId} loading was cancelled: ${settled.message || settled.state}`);
     }

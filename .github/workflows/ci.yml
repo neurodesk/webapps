@@ -885,6 +885,15 @@ jobs:
           # (unless a whole-catalogue pull request defers the GPU matrix).
           NEURODESK_E2E_SKIP_GPU_OWNED: ${{ matrix.hardware_gpu && (github.event.schedule == '23 3 * * 1-6' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && needs.app-plan.outputs.all_apps != 'true')) && '1' || '' }}
         run: pnpm --filter ${{ matrix.app }} test:e2e
+      # The nightly desktop suite runs this check on three platforms and publishes nothing
+      # for a catalogue when one app fails it. Edited apps run it here before they merge.
+      # The limit fits two attempts of the longest check (scripts/desktop/smoke-timeouts.mjs).
+      - name: Run the desktop check of ${{ matrix.app }}
+        if: matrix.heavy_tests && github.event_name != 'push' && github.event_name != 'schedule' && (matrix.shard == '' || startsWith(matrix.shard, '1/'))
+        timeout-minutes: 100
+        env:
+          APP: ${{ matrix.app }}
+        run: node scripts/desktop-check.mjs "$APP"
       # A failed test's error-context.md holds the page's accessibility snapshot, so
       # the status text behind a wrong example state or empty file info survives the run.
       - uses: actions/upload-artifact@v7
@@ -927,7 +936,9 @@ jobs:
           SUITE: ${{ matrix.run_unit && 'browser-and-unit' || 'browser' }}
           # An app reached only through shared code leaves its @heavy tests to the nightly run.
           NEURODESK_E2E_SKIP_HEAVY: ${{ !matrix.heavy_tests && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && '1' || '' }}
-        run: node scripts/test-app-batch.mjs "$SUITE" $APPS
+          # As in browser-e2e, edited apps run their desktop check before they merge.
+          DESKTOP_CHECK: ${{ matrix.heavy_tests && github.event_name != 'push' && github.event_name != 'schedule' && '--desktop-check' || '' }}
+        run: node scripts/test-app-batch.mjs "$SUITE" $APPS $DESKTOP_CHECK
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

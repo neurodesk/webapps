@@ -92,6 +92,7 @@ try {
   check(run.status === 0, `denoise exited 0 (got ${run.status}: ${run.stderr?.trim() ?? ''})`);
   if (run.status === 0) {
     const rep = JSON.parse(await readFile(reportPath, 'utf8'));
+    check(rep.schemaVersion === 1 && rep.app === 'ants-denoise' && rep.operation === 'denoise', 'report includes standard scanner envelope');
     const imgArt = rep.artifacts?.find((a) => a.role === 'image');
     check(Boolean(imgArt?.path), 'report includes image artifact');
     if (imgArt?.path) {

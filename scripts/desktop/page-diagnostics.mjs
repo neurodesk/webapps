@@ -20,3 +20,12 @@ export function observePageDiagnostics(page, { label, log = console.log }) {
   });
   return diagnostics;
 }
+
+/** An error response that fails the check, as `<status> <url>`; null for any other response. */
+export function failedResponse(response, page) {
+  const url = new URL(response.url());
+  if (response.status() < 400 || url.pathname.startsWith('/_local/')) return null;
+  // nd-compute-connection probes the page's own origin for a compute server that serves the app; neither the desktop nor a static server is one.
+  if (response.status() === 404 && url.origin === new URL(page.url()).origin && url.pathname === '/api/v1/info') return null;
+  return `${response.status()} ${response.url()}`;
+}
