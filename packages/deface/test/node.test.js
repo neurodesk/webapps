@@ -101,7 +101,7 @@ test('the face mask lies on the template grid and separates the face from the br
   const landmarks = {
     'frontal pole': [0, 72, 0, 1], 'orbitofrontal cortex': [20, 60, -24, 1], 'temporal pole': [40, 24, -36, 1],
     cerebellum: [20, -60, -40, 1], 'occipital pole': [0, -104, 0, 1], vertex: [0, -20, 82, 1],
-    'nose tip': [0, 96, -45, 0], eye: [32, 70, -36, 0], 'back of the eye': [32, 54, -34, 0], 'air above the forehead': [0, 75, 80, 0],
+    'nose tip': [0, 96, -45, 0], eye: [32, 70, -36, 0], 'back of the eye': [32, 54, -34, 0], 'air above the forehead': [0, 75, 80, 0], 'air behind the neck': [0, -120, -60, 0],
     mouth: [0, 80, -72, 0], ear: [82, -20, -30, 0],
   };
   for (const [name, [x, y, z, kept]] of Object.entries(landmarks)) {

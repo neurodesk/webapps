@@ -8,7 +8,7 @@ const ORIGIN = [-96, -132, -78];
 // The front of what is kept, as y in mm at |x| (columns) and z (rows), with straight lines between.
 // It follows the forehead, cuts back into the eye sockets (|x| 24 to 48, z -36 to -30) and runs
 // along the skull base to the back of the jaw.
-const FRONT_X = [0, 16, 24, 32, 48, 64, 77];
+const COLUMNS = [0, 16, 24, 32, 48, 64, 77];
 const FRONT = [
   [-78, [12, 12, 12, 12, 12, 12, 12]],
   [-60, [22, 22, 22, 22, 22, 22, 22]],
@@ -26,9 +26,22 @@ const FRONT = [
   [104, [0, -4, -8, -16, -40, -70, -80]],
 ];
 
-// Beyond these lie the ears (|x|) and the air behind and above the head, which can hold a wrapped face.
+// The back of what is kept, on the same columns. It follows the scalp, because the air behind the
+// head can hold a nose that wrapped round.
+const BACK = [
+  [-78, [-112, -112, -109, -106, -96, -78, -44]],
+  [-60, [-112, -112, -110, -108, -98, -80, -54]],
+  [-36, [-116, -115, -113, -110, -102, -86, -66]],
+  [-10, [-118, -118, -115, -113, -105, -90, -70]],
+  [20, [-116, -114, -112, -110, -102, -88, -68]],
+  [40, [-110, -108, -106, -104, -96, -82, -62]],
+  [60, [-100, -98, -96, -94, -84, -66, -40]],
+  [80, [-84, -82, -79, -76, -62, -50, -60]],
+  [104, [-44, -42, -40, -36, -40, -70, -80]],
+];
+
+// Beyond these lie the ears (|x|) and the air above the head.
 const LATERAL_MM = 77;
-const POSTERIOR_MM = -122;
 const SUPERIOR_MM = 104;
 
 const HEADER_BYTES = 352;
@@ -38,20 +51,25 @@ function between(points, value) {
   return { upper, fraction: (value - points[upper - 1]) / (points[upper] - points[upper - 1]) };
 }
 
-const FRONT_Z = FRONT.map(([z]) => z);
 const mix = (from, to, fraction) => from + (to - from) * fraction;
 
-function front(x, z) {
-  const column = between(FRONT_X, Math.abs(x));
-  const row = between(FRONT_Z, z);
+function edge(rows, x, z) {
+  const column = between(COLUMNS, Math.abs(x));
+  const row = between(rows.map(([height]) => height), z);
   const at = ([, ys]) => mix(ys[column.upper - 1], ys[column.upper], column.fraction);
-  return mix(at(FRONT[row.upper - 1]), at(FRONT[row.upper]), row.fraction);
+  return mix(at(rows[row.upper - 1]), at(rows[row.upper]), row.fraction);
+}
+
+// The first and last y kept at this x and z, or null where nothing is.
+function limits(x, z) {
+  if (Math.abs(x) > LATERAL_MM || z < ORIGIN[2] || z > SUPERIOR_MM) return null;
+  return [edge(BACK, x, z), edge(FRONT, x, z)];
 }
 
 /** Whether the voxel at these template millimetres survives defacing. */
 export function isKept(x, y, z) {
-  if (Math.abs(x) > LATERAL_MM || y < POSTERIOR_MM || z < ORIGIN[2] || z > SUPERIOR_MM) return false;
-  return y <= front(x, z);
+  const kept = limits(x, z);
+  return kept !== null && y >= kept[0] && y <= kept[1];
 }
 
 /** The mask as an uncompressed uint8 NIfTI-1 file on the template's grid. */
@@ -71,10 +89,12 @@ export function createFaceMask() {
     header.setFloat32(280 + 16 * axis + 12, origin, true);
   });
   bytes.set([0x6e, 0x2b, 0x31, 0], 344);
-  let index = HEADER_BYTES;
   for (let z = 0; z < nz; z++) {
-    for (let y = 0; y < ny; y++) {
-      for (let x = 0; x < nx; x++) bytes[index++] = isKept(x + ORIGIN[0], y + ORIGIN[1], z + ORIGIN[2]) ? 1 : 0;
+    for (let x = 0; x < nx; x++) {
+      const kept = limits(x + ORIGIN[0], z + ORIGIN[2]);
+      if (!kept) continue;
+      const last = Math.floor(kept[1]) - ORIGIN[1];
+      for (let y = Math.ceil(kept[0]) - ORIGIN[1]; y <= last; y++) bytes[HEADER_BYTES + x + nx * (y + ny * z)] = 1;
     }
   }
   return bytes;
