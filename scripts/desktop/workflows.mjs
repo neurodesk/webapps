@@ -280,7 +280,8 @@ export async function verifyWorkflow(id, page, { root, resources, desktop, compu
     return nifti(await download('#resultList button:has-text("Download") >> nth=0'));
   }
   if (id === 'dicompare') {
-    const worker = (await readdir(join(resources, 'site/dicompare/assets'))).find(name => /^pyodide\.worker-.*\.js$/.test(name));
+    const assets = resources ? join(resources, 'site/dicompare/assets') : join(root, 'apps/dicompare/dist/assets');
+    const worker = (await readdir(assets)).find(name => /^pyodide\.worker-.*\.js$/.test(name));
     assert.ok(worker, 'Compiled Python worker must be included');
     const files = dicomSeries().map(file => ({ name: file.name, bytes: [...file.buffer] }));
     const acquisitions = await page.evaluate(({ worker, files }) => new Promise((resolve, reject) => {
@@ -545,8 +546,9 @@ export async function verifyWorkflow(id, page, { root, resources, desktop, compu
     await page.locator('#protocolButton').click();
     await expect(page.locator('#statusText')).toHaveText('5 acquisitions summarised', { timeout: 600000 });
     const t1w = page.locator('#protocolSummary table', { hasText: 'acq-anat-t1w · 192 files' });
-    await expect(t1w.locator('tr', { hasText: 'EchoTime' })).toContainText('2.32');
-    return { image, handoff: await verifyLesionHandoff(page, image.filename) };
+    await expect(t1w.locator('tr', { hasText: 'EchoTime' }).locator('th, td')).toHaveText(['EchoTime', '2.32']);
+    // The receiving app is on the same origin only in the suite.
+    return { image, handoff: resources ? await verifyLesionHandoff(page, image.filename) : null };
   }
   if (id === 'degibbs') {
     await expect(page.locator('#runButton')).toBeEnabled({ timeout: 60000 });

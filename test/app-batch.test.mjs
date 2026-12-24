@@ -8,7 +8,7 @@ import { parse } from 'yaml';
 import { repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { batchResult } from '../scripts/lib/app-batch.mjs';
 
-// Runs a batch with a `pnpm` that records each call. `broken` maps
+// Runs a batch with a `pnpm` and a `node` that record each call. `broken` maps
 // `<app> <script>` to the shell command it runs instead of passing.
 async function runBatch(t, args, broken = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'app-batch-'));
@@ -20,7 +20,13 @@ case "$2 $5" in
 ${cases}
 esac
 `);
-  await chmod(join(dir, 'pnpm'), 0o755);
+  await writeFile(join(dir, 'node'), `#!/bin/bash
+echo "$2 $1" >> '${dir}/calls'
+case "$2 $1" in
+${cases}
+esac
+`);
+  await Promise.all(['pnpm', 'node'].map((command) => chmod(join(dir, command), 0o755)));
   const env = { ...process.env, PATH: dir + delimiter + process.env.PATH, GITHUB_STEP_SUMMARY: join(dir, 'summary'), NEURODESK_E2E_PREBUILT: '' };
   const { status, stdout } = spawnSync(process.execPath, ['scripts/test-app-batch.mjs', ...args], { cwd: repoRoot, env, encoding: 'utf8' });
   const log = `App batch: ${args.slice(1).join(' ').replace(/ --timeout.*/, '')}\n${stdout}`;
@@ -46,6 +52,28 @@ test('paired unit tests run last and still run after a browser or build failure'
     'gamma build fresh', 'gamma test:e2e 1', 'gamma test fresh',
   ]);
   assert.deepEqual(batchResult(log), { passed: ['gamma'], failed: ['alpha', 'beta'] });
+});
+
+test('edited apps run their desktop check between the browser and unit tests', async (t) => {
+  const broken = { 'alpha scripts/desktop-check.mjs': 'exit 1', 'beta test:e2e': 'exit 1' };
+  const { status, log, calls } = await runBatch(t, ['browser-and-unit', 'alpha', 'beta', '--desktop-check'], broken);
+  assert.equal(status, 1);
+  assert.deepEqual(calls, [
+    'alpha build fresh', 'alpha test:e2e 1', 'alpha scripts/desktop-check.mjs', 'alpha test fresh',
+    'beta build fresh', 'beta test:e2e 1', 'beta test fresh',
+  ]);
+  assert.deepEqual(batchResult(log), { passed: [], failed: ['alpha', 'beta'] });
+  assert.deepEqual((await runBatch(t, ['browser', 'alpha', '--desktop-check'])).calls, ['alpha build fresh', 'alpha test:e2e 1', 'alpha scripts/desktop-check.mjs']);
+});
+
+test('single and batched browser jobs run the desktop check for the same apps and events', async () => {
+  const { jobs } = parse(await readFile(join(repoRoot, '.github/workflows/ci.yml'), 'utf8'));
+  const single = jobs['browser-e2e'].steps.find((step) => step.run?.startsWith('node scripts/desktop-check.mjs '));
+  const batch = jobs['browser-e2e-batch'].steps.find((step) => step.run?.startsWith('node scripts/test-app-batch.mjs '));
+  const [, condition] = batch.env.DESKTOP_CHECK.match(/^\$\{\{ (.+) && '--desktop-check' \|\| '' \}\}$/);
+  // Batched apps have no shards; a sharded app runs its check on the first.
+  assert.equal(single.if, `${condition} && (matrix.shard == '' || startsWith(matrix.shard, '1/'))`);
+  assert.match(batch.run, / \$APPS \$DESKTOP_CHECK$/);
 });
 
 test('an app that hangs fails alone, with the processes it started', async (t) => {

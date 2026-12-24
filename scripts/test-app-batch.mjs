@@ -3,7 +3,7 @@
 // checkout and install. Every app runs whatever happened to the ones before
 // it, and the command fails when any of them failed.
 //
-//   node scripts/test-app-batch.mjs <unit|browser|browser-and-unit> <app>... [--timeout <minutes>]
+//   node scripts/test-app-batch.mjs <unit|browser|browser-and-unit> <app>... [--desktop-check] [--timeout <minutes>]
 import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync } from 'node:fs';
@@ -13,9 +13,10 @@ const argv = process.argv.slice(2);
 const at = argv.indexOf('--timeout');
 // Four times what the slowest batched app needs, so one that hangs fails alone.
 const minutes = at < 0 ? 20 : Number(argv.splice(at, 2)[1]);
-const [suite, ...apps] = argv;
+const desktopCheck = argv.includes('--desktop-check');
+const [suite, ...apps] = argv.filter((arg) => arg !== '--desktop-check');
 if (!Object.hasOwn(BATCH_SUITES, suite ?? '') || !apps.length || !(minutes > 0)) {
-  console.error(`Usage: test-app-batch.mjs <${Object.keys(BATCH_SUITES).join('|')}> <app>... [--timeout <minutes>]`);
+  console.error(`Usage: test-app-batch.mjs <${Object.keys(BATCH_SUITES).join('|')}> <app>... [--desktop-check] [--timeout <minutes>]`);
   process.exit(2);
 }
 
@@ -36,10 +37,11 @@ function killTree(root) {
 }
 
 // Why the script failed, or null.
-function run(app, { script, env }) {
+function run(app, { script, root, env }) {
+  const [command, args] = root ? ['node', [root, app]] : ['pnpm', ['--filter', app, '--fail-if-no-match', 'run', script]];
   return new Promise((resolve) => {
     let timedOut = false;
-    const child = spawn('pnpm', ['--filter', app, '--fail-if-no-match', 'run', script], { stdio: 'inherit', env: { ...process.env, ...env } });
+    const child = spawn(command, args, { stdio: 'inherit', env: { ...process.env, ...env } });
     const timer = setTimeout(() => {
       timedOut = true;
       killTree(child.pid);
@@ -64,6 +66,7 @@ for (const app of apps) {
   const problems = [];
   for (const step of BATCH_SUITES[suite]) {
     if (problems.length && !step.always) continue;
+    if (step.optional && !desktopCheck) continue;
     console.log(`::group::${app}: ${step.script}`);
     const problem = await run(app, step);
     console.log('::endgroup::');

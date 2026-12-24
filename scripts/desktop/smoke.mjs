@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import { prepareWorkflow, verifyWorkflow } from './workflows.mjs';
 import { diagnosticLines, failureSnapshot } from './smoke-diagnostics.mjs';
 import { isTransientDesktopFailure, resolveAppTimeoutMs } from './smoke-timeouts.mjs';
-import { observePageDiagnostics } from './page-diagnostics.mjs';
+import { failedResponse, observePageDiagnostics } from './page-diagnostics.mjs';
 import { verifyBundle } from '../../packages/desktop/src/bundle.js';
 import { clickStandalone } from '../../test-utils/standalone-dialog.mjs';
 
@@ -94,11 +94,9 @@ async function runSingleApp(app) {
       }, 10000);
       diagnostics = observePageDiagnostics(page, { label: app.id });
       page.on('pageerror', error => { console.error(`${app.id} pageerror: ${error.stack || error.message}`); errors.push(error.stack || error.message); });
-      // nd-compute-connection probes the page's own origin for a compute server that serves the app; the desktop never is one.
-      const computeProbe = (response, url) => response.status() === 404 && url.origin === new URL(page.url()).origin && url.pathname === '/api/v1/info';
       page.on('response', response => {
-        const url = new URL(response.url());
-        if (response.status() >= 400 && !url.pathname.startsWith('/_local/') && !computeProbe(response, url)) missing.push(`${response.status()} ${response.url()}`);
+        const failure = failedResponse(response, page);
+        if (failure) missing.push(failure);
       });
       await page.waitForLoadState('domcontentloaded');
       if (bundle.modelsIncluded === false && !modelDownloadTested && process.env.NEURODESK_CONTAINER !== '1') {

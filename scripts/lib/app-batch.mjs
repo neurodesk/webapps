@@ -2,15 +2,17 @@
 // its log that say which apps it holds and which of them failed. The job is
 // named by its batch, not by an app, so a later run on main reads them.
 
-// The package scripts of each suite, in order. An app stops at its first
-// failure, except for an `always` script, which reports independently.
+// The scripts of each suite, in order: package scripts, or a root script that
+// takes the app. An app stops at its first failure, except for an `always`
+// script, which reports independently. An `optional` script needs its flag.
 const BUILD = { script: 'build' };
 const BROWSER = { script: 'test:e2e', env: { NEURODESK_E2E_PREBUILT: '1' } };
+const DESKTOP = { script: 'desktop-check', root: 'scripts/desktop-check.mjs', optional: true };
 export const BATCH_SUITES = Object.freeze({
   unit: [{ script: 'test' }, BUILD],
-  browser: [BUILD, BROWSER],
+  browser: [BUILD, BROWSER, DESKTOP],
   // Unit tests run last so they cannot change the build the browser tests load.
-  'browser-and-unit': [BUILD, BROWSER, { script: 'test', always: true }],
+  'browser-and-unit': [BUILD, BROWSER, DESKTOP, { script: 'test', always: true }],
 });
 
 // The runner prints a random key before it starts any app and repeats it in its

@@ -65,7 +65,7 @@ Brain extraction and suite 0.4.20260915 landed while this change was in progress
 
 ## fastprep hardware evidence, 18 October 2026
 
-[Standalone run 39148546224](https://github.com/neurodesk/webapps/actions/runs/39148546224), source `ad4c57cd`, ran fastprep's complete offline workflow in the installed macOS ARM64 desktop on its Metal WebGPU adapter: the pinned motor-task example through brain extraction, registration, tissue segmentation, SynthSR distortion correction and the GLM, 40 files in the results archive, in 5.5 minutes. The Linux runner and the model-pack job failed the same workflow at tissue segmentation ("the mindmap module exited with status 1"), and Windows ran out of its 30 minutes. Electron 40 under Xvfb with the desktop's SwiftShader switches on a Linux host without a GPU reproduced the Linux failure at the same step and timing, and MindGrab's own log named the cause: it selects its WebGL2 backend, brain extraction returns a blank brain ("the network found no brain; the output will be blank") and tissue segmentation exits with status 1 after 49 seconds. fastprep is therefore listed with the hardware-GPU workflows in `scripts/desktop/ci-apps.mjs`, and `test/standalone.test.mjs` requires that listing for every app whose browser tests declare `ci.hardware_gpu` and compute in the browser.
+[Standalone run 39148546224](https://github.com/neurodesk/webapps/actions/runs/39148546224), source `ad4c57cd`, ran fastprep's complete offline workflow in the installed macOS ARM64 desktop on its Metal WebGPU adapter: the pinned motor-task example through brain extraction, registration, tissue segmentation, SynthSR distortion correction and the GLM, 40 files in the results archive, in 5.5 minutes. The Linux runner and the model-pack job failed the same workflow at tissue segmentation ("the mindmap module exited with status 1"), and Windows ran out of its 30 minutes. Electron 40 under Xvfb with the desktop's SwiftShader switches on a Linux host without a GPU reproduced the Linux failure at the same step and timing, and MindGrab's own log named the cause: it selects its WebGL2 backend, brain extraction returns a blank brain ("the network found no brain; the output will be blank") and tissue segmentation exits with status 1 after 49 seconds. fastprep is therefore listed with the hardware-GPU workflows in `scripts/desktop/workflow-apps.mjs`, and `test/standalone.test.mjs` requires that listing for every app whose browser tests declare `ci.hardware_gpu` and compute in the browser.
 
 ## SDC hosted CPU evidence, 21 October 2026
 
@@ -87,7 +87,7 @@ What is proven on current main, where MindGrab runs its CPU module on a software
 
 Timeout headroom, estimated rather than measured on a full suite: the normal nightly ([run 39195749092](https://github.com/neurodesk/webapps/actions/runs/39195749092)) took 17:25 on Windows and 26:49 on Linux; adding fastprep's workflow gives about 32:29 and 42:47 against the jobs' 100-minute limit, and fastprep keeps its own 30-minute deadline in `scripts/desktop/workflows.mjs`.
 
-fastprep is back in the hosted desktop workflow coverage, listed in `cpuWorkflowApps` in `scripts/desktop/ci-apps.mjs`; `test/standalone.test.mjs` requires every app in that set, and fastprep by name, to stay in the hosted selection.
+fastprep is back in the hosted desktop workflow coverage, listed in `cpuWorkflowApps` in `scripts/desktop/workflow-apps.mjs`; `test/standalone.test.mjs` requires every app in that set, and fastprep by name, to stay in the hosted selection.
 
 ## Release gates
 

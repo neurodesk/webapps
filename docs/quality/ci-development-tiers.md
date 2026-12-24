@@ -540,6 +540,33 @@ at 03:23 UTC, both platforms also run each other's tagged tests. Manual and
 release runs retain that comparison. Dispatch `ci` on the branch to compare
 platforms before merging a shared change.
 
+## Desktop checks before merge
+
+The nightly `standalone` workflow runs the desktop checks
+(`scripts/desktop/workflows.mjs`, or `verifyOffline` in the app's
+`test/offline.mjs`) in Electron on three platforms, and one failure keeps that
+app's whole catalogue from publishing. An example or output that changed without
+its check used to merge green and fail the next night.
+
+`browser-e2e` and `browser-e2e-batch` now run the same check in Chromium, after
+the app's own browser tests, for each app a pull request edits (`heavy_tests` in
+the matrix) and on dispatches. `scripts/desktop-check.mjs <app>` runs it on the app's production
+build, served at the app's path as on the site, without WebGPU. Locally:
+
+```sh
+pnpm --filter <app> build && node scripts/desktop-check.mjs <app>
+```
+
+It covers the workflow and its expected outputs. It does not cover:
+
+- the apps in `hardwareWorkflowApps` (`scripts/desktop/workflow-apps.mjs`), whose desktop
+  checks the nightly leaves out too, because they are validated on hardware GPUs;
+- what needs the packaged suite: the offline bundle and its blocked network, macOS
+  and Windows, and DICOM View's handoff to another app;
+- an app that a change reaches only through shared code;
+- a change that edits only `workflows.mjs`, which does not select the apps whose
+  checks it holds. Run those locally.
+
 ## Composite site checks
 
 The interface audit waits for fonts and layout before capturing a full-page
