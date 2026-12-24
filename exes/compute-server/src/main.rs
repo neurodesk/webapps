@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use clap::{Args, Parser, Subcommand};
 use compute_server::config::{RunnerKind, ServeConfig, TlsMode};
-use compute_server::gpu::{Gpu, GpuState};
+use compute_server::gpu::{Gpu, GpuInfo, GpuState};
 use compute_server::profiles::Profiles;
 use compute_server::roots::DataRoot;
 use compute_server::runner::slurm::{probe, SlurmConfig, SlurmSettings, SlurmTimings};
@@ -539,14 +539,13 @@ async fn resolve(args: &ServeArgs, need_listener: bool) -> Result<Resolved, Stri
     let gpu = if matches!(runner, RunnerKind::Simulate | RunnerKind::Slurm) || args.cpu {
         Gpu::default()
     } else {
-        // NeSVoR's image first: its jobs are the ones refused without a GPU.
-        let mut images = vec![image.clone()];
-        for tool in tools::registry() {
-            if tool.uses_gpu() || tool.gpu_optional() {
-                images.extend(tool.pinned_image().map(str::to_string));
-            }
-        }
-        Gpu::new(runner, images)
+        // Only Docker runs the tools that pin an image.
+        let tools = tools::registry();
+        let pinned = tools
+            .iter()
+            .filter(|tool| runner == RunnerKind::Docker && (tool.uses_gpu() || tool.gpu_optional()))
+            .filter_map(|tool| tool.pinned_image());
+        Gpu::new(runner, image.clone(), pinned.collect())
     };
     let www = args.www.clone().or_else(www::default_www_dir);
     let data_roots = args
@@ -670,6 +669,27 @@ fn listening_urls(config: &ServeConfig, port: u16) -> Vec<String> {
     }
 }
 
+/// What the jobs of `tool` run on, for the start-up summary.
+fn gpu_line(tool: &dyn tools::Tool, gpu: &GpuInfo) -> String {
+    let label = tool.label();
+    match (&gpu.state, gpu.problem()) {
+        (_, Some(problem)) if tool.uses_gpu() => {
+            format!(
+                "{label} jobs are refused. {}. {}",
+                problem.reason, problem.fix
+            )
+        }
+        (_, Some(problem)) => format!("{label} jobs run on the CPU. {}", problem.reason),
+        (GpuState::Unknown(reason), _) => {
+            format!("{label} jobs are tried on it; not confirmed ({reason})")
+        }
+        _ => format!(
+            "{label} jobs run on {}",
+            gpu.name.as_deref().unwrap_or("it")
+        ),
+    }
+}
+
 async fn serve(args: ServeArgs, next_steps: Option<String>) -> Result<(), String> {
     let resolved = resolve(&args, true).await?;
     let config = resolved.config;
@@ -690,21 +710,18 @@ async fn serve(args: ServeArgs, next_steps: Option<String>) -> Result<(), String
         None => println!("image:     {}", config.image),
     }
     println!("data dir:  {}", config.data_dir.display());
-    let gpu = config.gpu.info();
-    match (&gpu.state, gpu.problem()) {
-        (_, Some(problem)) => {
-            println!("gpu:       {}", problem.reason);
-            println!("           NeSVoR jobs are refused. {}", problem.fix);
+    match config.runner {
+        RunnerKind::Slurm => println!("gpu:       per profile on the compute nodes"),
+        RunnerKind::Simulate => println!("gpu:       not used"),
+        _ if config.cpu => println!("gpu:       disabled (--cpu)"),
+        _ => {
+            for tool in tools::available(&config, tools::registry()) {
+                if tool.uses_gpu() || tool.gpu_optional() {
+                    let gpu = config.gpu.info(tool.pinned_image());
+                    println!("gpu:       {}", gpu_line(tool.as_ref(), &gpu));
+                }
+            }
         }
-        (GpuState::Unknown(reason), _) => {
-            println!("gpu:       not confirmed ({reason}); jobs are tried on it")
-        }
-        (GpuState::NotUsed, _) if config.cpu => println!("gpu:       disabled (--cpu)"),
-        (GpuState::NotUsed, _) if config.runner == RunnerKind::Slurm => {
-            println!("gpu:       per profile on the compute nodes")
-        }
-        (GpuState::NotUsed, _) => println!("gpu:       not used"),
-        _ => println!("gpu:       {}", gpu.name.as_deref().unwrap_or("available")),
     }
     if config.runner == RunnerKind::Simulate {
         println!("mode:      SIMULATED - results are placeholders, not reconstructions");
@@ -1068,15 +1085,6 @@ async fn doctor(args: ServeArgs) -> Result<(), String> {
     if runner_problem.is_none() {
         config.gpu.check().await;
     }
-    let gpu = config.gpu.info();
-    if config.runner == RunnerKind::Docker && !config.cpu && docker_ok {
-        let label = "GPU in Docker containers";
-        match (&gpu.state, gpu.problem()) {
-            (_, Some(problem)) => report(label, false, &problem.reason),
-            (GpuState::Unknown(reason), _) => println!("[??] {label}: not confirmed ({reason})"),
-            _ => report(label, true, gpu.name.as_deref().unwrap_or("available")),
-        }
-    }
 
     println!("tools:");
     let mut ready = 0;
@@ -1102,11 +1110,7 @@ async fn doctor(args: ServeArgs) -> Result<(), String> {
         println!("{line}");
     }
 
-    let port: u16 = config
-        .listen
-        .parse::<std::net::SocketAddr>()
-        .map(|addr| addr.port())
-        .unwrap_or(8765);
+    let port = server::address(&config.listen).map_or(8765, |address| address.port());
     println!("urls:");
     for url in listening_urls(&config, port) {
         println!("  {url}");

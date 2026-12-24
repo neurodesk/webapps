@@ -33,10 +33,12 @@ pub fn docker_args(image: &str, request: &RunRequest) -> Vec<String> {
         "--name".to_string(),
         container_name(&request.job_id),
     ];
-    if request.gpu {
-        args.push("--gpus".to_string());
-        args.push("all".to_string());
-    }
+    // An image can ask Docker's NVIDIA runtime for every GPU, as NeSVoR's does.
+    let gpu = match request.gpu {
+        true => ["--gpus", "all"],
+        false => ["--env", "NVIDIA_VISIBLE_DEVICES=void"],
+    };
+    args.extend(gpu.map(String::from));
     if let Some(user) = owner_of(&request.job_dir) {
         args.push("--user".to_string());
         args.push(user);
@@ -165,9 +167,9 @@ mod tests {
             gpu: false,
             ..request.clone()
         };
-        assert!(!docker_args("img", &cpu_request)
-            .join(" ")
-            .contains("--gpus"));
+        let cpu = docker_args("img", &cpu_request).join(" ");
+        assert!(!cpu.contains("--gpus"));
+        assert!(cpu.contains("--env NVIDIA_VISIBLE_DEVICES=void -v /data/jobs/abc:/job img"));
 
         let pinned = RunRequest {
             image: Some("pinned@sha256:abc"),

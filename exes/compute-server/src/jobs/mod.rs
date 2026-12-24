@@ -884,7 +884,7 @@ impl JobStore {
             job.validated.clone(),
             &paths,
             self.options.cpu,
-            self.options.gpu.info().offered(),
+            self.options.gpu.info(job.tool.pinned_image()).offered(),
         );
         request.resume = resume;
         Ok(Started {
@@ -938,7 +938,7 @@ impl JobStore {
         };
         let mut outcome = self.runner.run(request.clone(), context.clone()).await;
         if let Ok(RunOutcome::GpuRefused(error)) = &outcome {
-            self.options.gpu.refused(error.clone());
+            self.options.gpu.refused(request.image, error.clone());
             // Nothing ran yet, so the same command can start without the GPU.
             if gpu_optional && !context.cancel.is_cancelled() {
                 let note = "Docker cannot pass the GPU to the container; running on the CPU";

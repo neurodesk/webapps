@@ -853,7 +853,7 @@ export function startReferenceServer({
 
   const server = createServer(async (request, response) => {
     if (ownOrigin(request) === null) {
-      response.writeHead(400);
+      response.writeHead(400, { 'Cache-Control': 'no-store' });
       response.end();
       return;
     }

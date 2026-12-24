@@ -70,12 +70,18 @@ container. `gpu.name` is `null` when unknown. A tool entry may carry
 and the server was not started with `--cpu`, and runs on the CPU otherwise).
 Absent means `false`.
 
-`gpu.available` says whether jobs are given a GPU. It is `false` with `--cpu`, and
-when the server confirmed that jobs cannot use one: the host has none, or Docker
-refused to pass it to a container (`gpu.name` may still name it). It is `true` when
-the server could not find out, for example because no image is present yet; jobs are
-then tried on the GPU. A server whose jobs cannot use a GPU still advertises a
-`gpuRequired` tool, and refuses its jobs unless it was started with `--cpu` (see
+The server checks for each tool whether its jobs can use a GPU, because Docker can
+pass the GPU to one image and refuse it to another, for example when an image needs a
+newer driver. A check has one of three results: the GPU works; jobs cannot use one,
+because the host has none or Docker refused to pass it to a container of this image;
+or not confirmed, for example because the image is not present yet. Jobs are then
+tried on the GPU.
+
+`gpu.available` sums this up for display. It is `true` when the GPU works for at least
+one tool, and when no check was conclusive. It is `false` with `--cpu`, and when it
+works for no tool and the server confirmed for at least one that jobs cannot use it
+(`gpu.name` may still name it). A server whose jobs cannot use a GPU still advertises
+a `gpuRequired` tool, and refuses its jobs unless it was started with `--cpu` (see
 `POST /api/v1/jobs`).
 
 ### `POST /api/v1/jobs`
@@ -98,15 +104,16 @@ Response `202 Accepted`:
 
 `position` is the number of jobs ahead in the queue.
 
-A job of a `gpuRequired` tool is refused with 503 `runner-unavailable` when the
-server confirmed that jobs cannot use a GPU and was not started with `--cpu`. The
-message says what is missing, quoting Docker or `nvidia-smi`, and what the operator
-can do. Unless it checked within the last seconds, the server checks again before it
+A job of a `gpuRequired` tool is refused with 503 `runner-unavailable` when the server
+confirmed that jobs of this tool cannot use a GPU and was not started with `--cpu`. The
+message says what is missing, quoting Docker or `nvidia-smi`, and what the operator can
+do. Unless it checked within the last seconds, the server checks again before it
 refuses, so a repaired driver or NVIDIA Container Toolkit takes effect without a
-restart. The server answers after it has read the whole upload, and only once the
-spec is valid; retrying an already accepted key still returns that job. `gpuOptional` and CPU
-tools are never refused for lack of a GPU, nor are simulated jobs or jobs that
-run on a cluster.
+restart. A check that has no answer after 20 seconds counts as not confirmed, and the
+job is accepted. The server answers after it has read the whole upload, and only once
+the spec is valid; retrying an already accepted key still returns that job.
+`gpuOptional` and CPU tools are never refused for lack of a GPU, nor are simulated jobs
+or jobs that run on a cluster.
 
 ### `GET /api/v1/jobs/{id}`
 
@@ -371,14 +378,14 @@ needs histo2mri 0.2.0 or later in the image, which the pinned image provides.
 Like SCT, the tool is advertised and accepted only with Docker (`--pull=never`;
 the operator pulls the image first) or the explicit simulator.
 
-GPU use is optional. histo2mri uses CUDA when PyTorch sees a GPU and the CPU
-otherwise (much more slowly); results agree up to floating-point order. The
-server passes `--gpus all` to Docker while `info.gpu.available` is `true`. When
-Docker refuses to pass the GPU to a job's container, the server starts the container
-again without it. A CPU-only host advertises and
-runs the tool without GPU flags; it never refuses a job for lack of a GPU. No
-device flag is added to the command line. The image is published for amd64
-only.
+GPU use is optional. histo2mri uses CUDA when PyTorch sees a GPU and the CPU otherwise
+(much more slowly); results agree up to floating-point order. The server
+passes `--gpus all` to Docker unless it confirmed that this tool's jobs cannot use a GPU. When Docker
+refuses to pass the GPU to a job's container, the server starts the container again
+without it, unless the job was cancelled. Without a GPU the container gets
+`NVIDIA_VISIBLE_DEVICES=void` in place of `--gpus all`. A CPU-only host advertises and
+runs the tool; it never refuses a job for lack of a GPU. No device flag is added to the
+command line. The image is published for amd64 only.
 
 ```json
 {

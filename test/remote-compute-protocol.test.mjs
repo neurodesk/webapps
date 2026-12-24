@@ -77,8 +77,8 @@ test('CORS preflights admit the hosted site with private network access and refu
   assert.equal(refused.headers.get('access-control-allow-origin'), null);
 });
 
-// `fetch` sets `Host` itself, so this writes the request. Resolves to the status code.
-function statusOf(target, hosts) {
+// `fetch` sets `Host` itself, so this writes the request. Resolves to the raw answer.
+function answerTo(target, hosts) {
   const { hostname, port } = new URL(baseUrl);
   const lines = [`GET ${target} HTTP/1.1`, ...hosts.map(host => `Host: ${host}`), 'Connection: close', '', ''];
   return new Promise((resolve, reject) => {
@@ -86,19 +86,26 @@ function statusOf(target, hosts) {
     const socket = connect(Number(port), hostname, () => socket.write(lines.join('\r\n')));
     socket.on('data', bytes => { answer += bytes; });
     socket.on('error', reject);
-    socket.on('close', () => resolve(Number(/^HTTP\/1\.1 (\d{3})/.exec(answer)?.[1])));
+    socket.on('close', () => resolve(answer));
   });
 }
 
 test('a request that names its host twice or in conflicting ways is refused', async () => {
   const path = '/api/v1/info';
-  assert.equal(await statusOf(path, ['lab.example:8765']), 200);
-  assert.equal(await statusOf(`http://lab.example${path}`, ['LAB.example:80']), 200, 'the default port and case do not matter');
-  assert.equal(await statusOf(path, ['lab.example', 'evil.example']), 400);
-  assert.equal(await statusOf(path, ['lab.example', 'lab.example']), 400);
-  assert.equal(await statusOf(path, ['lab.example/path']), 400);
-  assert.equal(await statusOf(`http://lab.example${path}`, ['evil.example']), 400);
-  assert.equal(await statusOf(`http://lab.example${path}`, ['lab.example:8765']), 400);
+  assert.match(await answerTo(path, ['lab.example:8765']), /^HTTP\/1\.1 200 /);
+  // The default port and case do not matter.
+  assert.match(await answerTo(`http://lab.example${path}`, ['LAB.example:80']), /^HTTP\/1\.1 200 /);
+  for (const [target, hosts] of [
+    [path, ['lab.example', 'evil.example']],
+    [path, ['lab.example', 'lab.example']],
+    [path, ['lab.example/path']],
+    [`http://lab.example${path}`, ['evil.example']],
+    [`http://lab.example${path}`, ['lab.example:8765']],
+  ]) {
+    const answer = await answerTo(target, hosts);
+    assert.match(answer, /^HTTP\/1\.1 400 /, `${target} ${hosts}`);
+    assert.match(answer, /^cache-control: no-store\r$/im);
+  }
 });
 
 test('a job streams status, progress, log and done, then serves its outputs', async () => {

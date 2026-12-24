@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio::process::Command;
 
@@ -87,11 +87,13 @@ const NVIDIA_TRACES: [&str; 3] = [
     "/usr/lib/wsl/lib/nvidia-smi",
 ];
 
-/// The GPU that jobs of `runner` get. `images` are the images of the tools that
-/// use it; a test container may take `limit` to run.
-pub async fn gpu_for(runner: RunnerKind, images: &[String], limit: Duration) -> GpuInfo {
+/// How long removing a test container may take, on top of the check's limit.
+const REMOVAL: Duration = Duration::from_secs(5);
+
+/// The GPU that jobs of `runner` get in `image`, as far as `limit` allows to find out.
+pub async fn gpu_for(runner: RunnerKind, image: &str, limit: Duration) -> GpuInfo {
     match runner {
-        RunnerKind::Docker => docker_gpu(images, limit).await,
+        RunnerKind::Docker => docker_gpu(image, limit).await,
         RunnerKind::Apptainer | RunnerKind::Native => host_gpu().await,
         RunnerKind::Simulate | RunnerKind::Slurm => GpuInfo::default(),
     }
@@ -100,37 +102,39 @@ pub async fn gpu_for(runner: RunnerKind, images: &[String], limit: Duration) -> 
 /// Lists the GPUs in a container started like a job's. What Docker reports
 /// about itself is not enough: a listed NVIDIA runtime or device can fail, and
 /// a GPU can work without a listing.
-async fn docker_gpu(images: &[String], limit: Duration) -> GpuInfo {
-    let (host, info) = tokio::join!(host_gpu(), docker_info());
+async fn docker_gpu(image: &str, limit: Duration) -> GpuInfo {
+    let start = Instant::now();
+    let left = || limit.saturating_sub(start.elapsed());
+    let (host, info) = tokio::join!(host_gpu(), probe("docker", &["info"], left()));
+    let unknown = |reason: String| GpuInfo {
+        state: GpuState::Unknown(reason),
+        name: host.name.clone(),
+    };
     if !info.ok {
-        let reason = format!("Docker does not answer: {}", said(&info.output));
-        return GpuInfo {
-            state: GpuState::Unknown(reason),
-            ..host
-        };
+        return unknown(format!("Docker does not answer: {}", said(&info.output)));
     }
     let here = hostname().is_some_and(|name| docker_runs_on(&info.output, &name));
     if here && matches!(host.state, GpuState::Missing(_)) && !docker_lists_nvidia(&info.output) {
         return host;
     }
-    let mut present = None;
-    for image in images {
-        if docker_image_present(image).await {
-            present = Some(image.as_str());
-            break;
-        }
+    let present = probe("docker", &["image", "inspect", image], left()).await;
+    if !present.ok {
+        return unknown(match present.code {
+            Some(_) => "the image to try it with is not present".to_string(),
+            None => said(&present.output),
+        });
     }
-    let Some(image) = present else {
-        let reason = "no image that uses it is present to try it with".to_string();
-        return GpuInfo {
-            state: GpuState::Unknown(reason),
-            ..host
-        };
-    };
-    let mut args = vec!["run", "--rm", "--pull=never", "--network", "none"];
-    args.extend(["--gpus", "all", "--entrypoint", "nvidia-smi", image]);
+    let name = format!("neurodesk-compute-gpu-{}", std::process::id());
+    let mut args = vec!["run", "--rm", "--name", &name, "--pull=never"];
+    args.extend(["--network", "none", "--gpus", "all"]);
+    args.extend(["--entrypoint", "nvidia-smi", image]);
     args.extend(LIST_GPUS);
-    let container = probe("docker", &args, limit).await;
+    let container = probe("docker", &args, left()).await;
+    // The limit stops only the client. If the container cannot be removed now,
+    // its name keeps the next check from starting another, which tries again.
+    if container.code.is_none() || container.output.contains(&name) {
+        probe("docker", &["rm", "--force", &name], REMOVAL).await;
+    }
     let refusal = docker_gpu_error(&container.output).filter(|_| !container.ok);
     let found = match refusal {
         Some(error) => GpuInfo {
@@ -160,10 +164,10 @@ pub async fn host_gpu() -> GpuInfo {
     GpuInfo { state, name: None }
 }
 
-/// Reads an `nvidia-smi` run. It exits with 6 when it finds no device and with
-/// 9 when the driver is not loaded; other failures do not rule a GPU out.
+/// Reads an `nvidia-smi` run. It exits with 9 when the driver is not loaded and
+/// says so when it finds no device; other failures do not rule a GPU out.
 fn listed(smi: &Probe) -> GpuInfo {
-    let none = matches!(smi.code, Some(6 | 9)) || smi.output.contains("No devices were found");
+    let none = smi.code == Some(9) || smi.output.contains("No devices were found");
     let name = smi.output.lines().next().map(str::trim);
     match name.filter(|name| !name.is_empty() && smi.ok) {
         _ if none => GpuInfo {
@@ -197,6 +201,7 @@ pub fn said(output: &str) -> String {
     let line = line
         .strip_prefix("Error response from daemon: ")
         .unwrap_or(line);
+    let line = line.strip_suffix(": unknown.").unwrap_or(line);
     let short: String = line.chars().take(300).collect();
     short.trim_end_matches('.').to_string()
 }
@@ -205,20 +210,22 @@ pub fn said(output: &str) -> String {
 /// or device, or the NVIDIA toolkit failed before the program started. Any
 /// other error says nothing about the GPU.
 pub fn docker_gpu_error(output: &str) -> Option<String> {
-    const SIGNS: [&str; 5] = [
+    const SIGNS: [&str; 6] = [
         "could not select device driver",
         "gpu vendor",
         "nvidia-container",
+        "nvidia container runtime hook",
         "nvidia.com/gpu",
         "cdi device",
     ];
-    output
-        .lines()
-        .find(|line| {
-            let line = line.to_ascii_lowercase();
-            SIGNS.iter().any(|sign| line.contains(sign))
-        })
-        .map(said)
+    let signed = |text: &&str| {
+        let text = text.to_ascii_lowercase();
+        SIGNS.iter().any(|sign| text.contains(sign))
+    };
+    let line = output.lines().find(signed)?;
+    // Docker puts what the toolkit printed at the end of a long line.
+    let printed = line.rsplit("stderr: ").next().filter(signed);
+    Some(said(printed.unwrap_or(line)))
 }
 
 /// Whether `docker info` succeeds.
@@ -344,7 +351,16 @@ mod tests {
             ),
             (
                 "docker: Error response from daemon: failed to create shim task: OCI runtime create failed: error running prestart hook #0: exit status 1, stdout: , stderr: Auto-detected mode as 'legacy'\nnvidia-container-cli: initialization error: nvml error: driver not loaded: unknown.\n",
-                "nvidia-container-cli: initialization error: nvml error: driver not loaded: unknown",
+                "nvidia-container-cli: initialization error: nvml error: driver not loaded",
+            ),
+            (
+                "docker: Error response from daemon: failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: error during container init: error running prestart hook #0: exit status 1, stdout: , stderr: Using requested mode 'cdi'\ninvoking the NVIDIA Container Runtime Hook directly (e.g. specifying the docker --gpus flag) is not supported. Please use the NVIDIA Container Runtime (e.g. specify the --runtime=nvidia flag) instead.: unknown.\n\nRun 'docker run --help' for more information\n",
+                "invoking the NVIDIA Container Runtime Hook directly (e.g. specifying the docker --gpus flag) is not supported. Please use the NVIDIA Container Runtime (e.g. specify the --runtime=nvidia flag) instead",
+            ),
+            // On one line, the part that explains would be cut off.
+            (
+                "docker: Error response from daemon: failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: error during container init: error running prestart hook #0: exit status 1, stdout: , stderr: nvidia-container-cli: requirement error: unsatisfied condition: cuda>=11.7, please update your driver to a newer version: unknown.",
+                "nvidia-container-cli: requirement error: unsatisfied condition: cuda>=11.7, please update your driver to a newer version",
             ),
         ] {
             assert_eq!(docker_gpu_error(output).as_deref(), Some(error));
@@ -384,6 +400,7 @@ mod tests {
         }
         for (code, output) in [
             (Some(0), ""),
+            (Some(6), "a query failed"),
             (Some(14), "NVIDIA RTX A6000\nWARNING: infoROM is corrupted at gpu 0000:3B:00.0"),
             (Some(127), "docker: Error response from daemon: exec: \"nvidia-smi\": executable file not found in $PATH"),
             (None, "nvidia-smi timed out after 10s"),

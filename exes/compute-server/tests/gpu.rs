@@ -13,6 +13,7 @@ use compute_server::config::{RunnerKind, ServeConfig};
 use compute_server::detect;
 use compute_server::gpu::{Gpu, GpuState};
 use compute_server::server::{self, Running};
+use compute_server::tools;
 use reqwest::multipart::{Form, Part};
 use reqwest::StatusCode;
 use serde_json::{json, Value};
@@ -68,24 +69,30 @@ def main():
 ];
 
 /// Docker for images named after what they show. `info` always lists an NVIDIA
-/// runtime, which proves nothing. `works` passes the GPU on, `refused` never,
-/// `repaired:FILE` once FILE exists, `later` only to the test container, and so
-/// does the pinned histo2mri image to none; `bare` has no nvidia-smi, `slow`
-/// takes too long and `absent` is not there.
+/// runtime, which proves nothing. `works` gets the GPU, `refused` never,
+/// `repaired:FILE` once FILE exists and `later` only as a test container.
+/// `hook` and the pinned histo2mri image never get it either, with the error of
+/// an NVIDIA toolkit in `cdi` mode. `bare` has no nvidia-smi, `slow` takes too
+/// long to start and `unanswered` to be looked up, `taken` meets a container
+/// left behind and `absent` is not there. Removed containers are listed in
+/// `removed`.
 const DOCKER: &str = r#"#!/bin/sh
 [ -z "$DOCKER_CALLS" ] || echo "$*" >> "$DOCKER_CALLS"
 case "$1" in
   info) printf ' Runtimes: io.containerd.runc.v2 nvidia runc\n Name: elsewhere\n'; exit ;;
-  image) [ "$3" != absent ]; exit ;;
+  image) [ "$3" != unanswered ] || exec sleep 20; [ "$3" != absent ]; exit ;;
+  rm) echo "$3" >> "$(dirname "$0")/removed"; exit ;;
   pull) exit ;;
 esac
-gpus= smi= image=
+gpus= smi= image= name= last=
 for word; do
+  [ "$last" != --name ] || name=$word
+  last=$word
   case "$word" in
     --gpus) gpus=yes ;;
     nvidia-smi) smi=yes ;;
     *:/job) out=${word%:/job}/out ;;
-    works|refused|repaired:*|later|bare|slow|vnmd/*) image=$word ;;
+    works|refused|hook|repaired:*|later|bare|slow|taken|vnmd/*) image=$word ;;
   esac
 done
 refuse() {
@@ -93,7 +100,15 @@ refuse() {
   exit 125
 }
 case "$gpus$image" in
-  yesrefused|yesvnmd/histo2mri*) refuse ;;
+  yesrefused) refuse ;;
+  yeshook|yesvnmd/histo2mri*)
+    cat >&2 <<'END'
+docker: Error response from daemon: failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: error during container init: error running prestart hook #0: exit status 1, stdout: , stderr: Using requested mode 'cdi'
+invoking the NVIDIA Container Runtime Hook directly (e.g. specifying the docker --gpus flag) is not supported. Please use the NVIDIA Container Runtime (e.g. specify the --runtime=nvidia flag) instead.
+
+Run 'docker run --help' for more information
+END
+    exit 125 ;;
   yesrepaired:*) [ -e "${image#repaired:}" ] || refuse ;;
   yeslater) [ -n "$smi" ] || refuse ;;
 esac
@@ -101,6 +116,7 @@ if [ -n "$smi" ]; then
   case "$image" in
     bare) echo 'docker: Error response from daemon: exec: "nvidia-smi": executable file not found in $PATH.' >&2; exit 127 ;;
     slow) exec sleep 20 ;;
+    taken) echo "docker: Error response from daemon: Conflict. The container name \"/$name\" is already in use by container \"7f\"." >&2; exit 125 ;;
   esac
   echo 'Container GPU'
   exit
@@ -133,6 +149,9 @@ fn stand_ins() -> &'static Path {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, text).unwrap();
         }
+        let broken = dir.path().join("broken/nesvor");
+        std::fs::create_dir_all(&broken).unwrap();
+        std::fs::write(broken.join("__init__.py"), "raise ImportError('no torch')").unwrap();
         let path = std::env::var("PATH").unwrap_or_default();
         std::env::set_var("PATH", format!("{}:{path}", dir.path().display()));
         std::env::set_var("PYTHONPATH", dir.path().join("python"));
@@ -256,10 +275,11 @@ async fn docker(data: &Path, image: &str, gpu: Gpu) -> Server {
 }
 
 fn gpu(image: &str) -> Gpu {
-    Gpu::new(RunnerKind::Docker, vec![image.to_string()])
+    Gpu::new(RunnerKind::Docker, image.to_string(), Vec::new())
 }
 
 const REFUSAL: &str = "could not select device driver \"\" with capabilities: [[gpu]]";
+const HOOK: &str = "invoking the NVIDIA Container Runtime Hook directly (e.g. specifying the docker --gpus flag) is not supported. Please use the NVIDIA Container Runtime (e.g. specify the --runtime=nvidia flag) instead";
 
 fn assert_refused(status: StatusCode, body: &Value, parts: &[&str]) {
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
@@ -294,7 +314,7 @@ async fn nesvor_keeps_its_json_record_on_the_gpu() {
     let data = tempfile::tempdir().unwrap();
     let server = Server::start(data.path(), |config| {
         config.runner = RunnerKind::Native;
-        config.gpu = Gpu::new(RunnerKind::Native, Vec::new()).into();
+        config.gpu = Gpu::new(RunnerKind::Native, String::new(), Vec::new()).into();
     })
     .await;
     assert_eq!(
@@ -333,31 +353,72 @@ async fn without_a_gpu_only_tools_that_need_one_are_refused() {
 #[tokio::test]
 async fn a_test_container_decides_whether_docker_can_use_the_gpu() {
     stand_ins();
-    let find = |images: &'static [&'static str], seconds| async move {
-        let images: Vec<String> = images.iter().map(|image| image.to_string()).collect();
-        let limit = Duration::from_secs(seconds);
-        detect::gpu_for(RunnerKind::Docker, &images, limit).await
+    let find = |image: &'static str, seconds| async move {
+        detect::gpu_for(RunnerKind::Docker, image, Duration::from_secs(seconds)).await
     };
-    // Absent images are skipped; the name is the one the container sees.
-    let works = find(&["absent", "works"], 30).await;
+    // The name is the one the container sees.
+    let works = find("works", 30).await;
     assert_eq!(works.state, GpuState::Works);
     assert_eq!(works.name.as_deref(), Some("Container GPU"));
 
-    let refused = find(&["refused", "works"], 30).await;
-    assert_eq!(refused.state, GpuState::Refused(REFUSAL.into()));
-    assert_eq!(refused.name.as_deref(), Some("Test GPU"));
+    for (image, error) in [("refused", REFUSAL), ("hook", HOOK)] {
+        let refused = find(image, 30).await;
+        assert_eq!(refused.state, GpuState::Refused(error.into()));
+        assert_eq!(refused.name.as_deref(), Some("Test GPU"));
+    }
 
-    for (image, seconds, reason) in [
-        (&["bare"], 30, "executable file not found"),
-        (&["slow"], 1, "timed out"),
-        (&["absent"], 30, "no image"),
+    // A test container that may still exist is removed.
+    let removed = || {
+        let names = std::fs::read_to_string(stand_ins().join("removed"));
+        names.unwrap_or_default()
+    };
+    let container = format!("neurodesk-compute-gpu-{}\n", std::process::id());
+    for (image, seconds, reason, removals) in [
+        ("bare", 30, "executable file not found", 0),
+        ("absent", 30, "not present", 0),
+        ("unanswered", 1, "timed out", 0),
+        ("slow", 1, "timed out", 1),
+        ("taken", 30, "already in use", 2),
     ] {
+        let start = std::time::Instant::now();
         let unknown = find(image, seconds).await;
+        assert!(start.elapsed() < Duration::from_secs(10), "{image}");
         assert!(unknown.offered() && unknown.problem().is_none());
         let GpuState::Unknown(why) = unknown.state else {
-            panic!("{image:?}: {unknown:?}");
+            panic!("{image}: {unknown:?}");
         };
         assert!(why.contains(reason), "{why}");
+        assert_eq!(removed(), container.repeat(removals), "{image}");
+    }
+}
+
+#[tokio::test]
+async fn a_finding_about_one_image_leaves_the_tools_of_another_alone() {
+    stand_ins();
+    let data = tempfile::tempdir().unwrap();
+    let pinned = |id| {
+        let tool = tools::find(&tools::registry(), id).unwrap();
+        tool.pinned_image().unwrap()
+    };
+    // The whole server has a GPU when it works for some tool.
+    for (image, works) in [("works", true), ("bare", false)] {
+        let gpu = Gpu::new(
+            RunnerKind::Docker,
+            image.to_string(),
+            vec![pinned("histo2mri")],
+        );
+        gpu.check().await;
+        let refused = gpu.info(Some(pinned("histo2mri"))).state;
+        assert_eq!(refused, GpuState::Refused(HOOK.into()));
+        assert_eq!(gpu.info(None).state == GpuState::Works, works);
+        assert_eq!(gpu.summary().offered(), works, "{image}");
+
+        let server = docker(data.path(), image, gpu).await;
+        for (spec, part) in [(histo2mri(), "mri"), (nesvor(), "stack-0")] {
+            let job = server.run(&spec, part).await;
+            assert_eq!(job["status"], "succeeded", "{image}: {job}");
+        }
+        server.running.shutdown().await;
     }
 }
 
@@ -423,13 +484,16 @@ async fn a_recent_refusal_stands_without_another_container() {
 
 #[tokio::test]
 async fn a_gpu_that_docker_refuses_to_an_accepted_job_gives_the_same_message() {
-    let data = tempfile::tempdir().unwrap();
-    let server = docker(data.path(), "later", gpu("later")).await;
-    let job = server.run(&nesvor(), "stack-0").await;
-    assert_eq!(job["status"], "failed", "{job}");
-    assert_refused(StatusCode::SERVICE_UNAVAILABLE, &job, &[REFUSAL]);
-    assert_eq!(server.get("/info").await["gpu"]["available"], false);
-    server.running.shutdown().await;
+    let unknown = Gpu::fixed(GpuState::Unknown("not checked yet".into()));
+    for (image, gpu, error) in [("later", gpu("later"), REFUSAL), ("hook", unknown, HOOK)] {
+        let data = tempfile::tempdir().unwrap();
+        let server = docker(data.path(), image, gpu).await;
+        let job = server.run(&nesvor(), "stack-0").await;
+        assert_eq!(job["status"], "failed", "{job}");
+        assert_refused(StatusCode::SERVICE_UNAVAILABLE, &job, &[error]);
+        assert_eq!(server.get("/info").await["gpu"]["available"], false);
+        server.running.shutdown().await;
+    }
 }
 
 #[tokio::test]
@@ -440,9 +504,12 @@ async fn an_optional_gpu_that_docker_refuses_is_left_out_and_the_job_runs() {
     let job = server.run(&histo2mri(), "mri").await;
     assert_eq!(job["status"], "succeeded", "{job}");
     let log = server.text(&job, "outputs/log.txt").await;
-    for part in [REFUSAL, "running on the CPU"] {
+    for part in [HOOK, "running on the CPU"] {
         assert!(log.contains(part), "{log}");
     }
+    // The refusal is about histo2mri's image, not NeSVoR's.
+    let job = server.run(&nesvor(), "stack-0").await;
+    assert_eq!(job["status"], "succeeded", "{job}");
     server.running.shutdown().await;
 }
 
@@ -519,27 +586,28 @@ fn doctor_exits_with_0_only_when_serve_would_start_with_a_tool_that_is_ready() {
         "",
         0,
         &[
-            "[--] GPU in Docker containers",
             REFUSAL,
             "[--] NeSVoR (nesvor): not ready; Docker cannot pass",
             "[ok] Spinal Cord Toolbox",
+            "[ok] Histology to MRI (histo2mri): ready; runs on the CPU, because",
+            HOOK,
         ],
     );
     doctor(
         &["docker", "--image", "bare"],
         "",
         0,
-        &[
-            "[??] GPU in Docker containers: not confirmed",
-            "is tried on the GPU",
-        ],
+        &["is tried on the GPU, which could not be confirmed (exec: "],
     );
-    doctor(&["simulate"], "", 0, &["simulated"]);
+    let named = ["simulate", "--listen", "localhost:9123"];
+    doctor(&named, "", 0, &["simulated", ":9123"]);
 
     // What serve refuses.
     let refuses = "serve refuses these flags";
     let parallel = ["docker", "--parallel", "2"];
     doctor(&parallel, "", 1, &["require --parallel 1", refuses]);
+    let listen = ["docker", "--listen", "invalid"];
+    doctor(&listen, "", 1, &["cannot listen on 'invalid'", refuses]);
     doctor(&["slurm"], "", 1, &["requires --single-owner", refuses]);
     doctor(
         &["slurm", "--single-owner", "--listen", "127.0.0.1:0"],
@@ -559,6 +627,11 @@ fn doctor_exits_with_0_only_when_serve_would_start_with_a_tool_that_is_ready() {
         1,
         &["[--] runner: ", "RELION (relion): not ready"],
     );
+    let spaced = directory.path().join("raw data");
+    std::fs::create_dir(&spaced).unwrap();
+    let root = format!("raw={}", spaced.display());
+    slurm.extend(["--data-root", &root]);
+    doctor(&slurm, "", 1, &["a batch script cannot carry", refuses]);
     let certificate = [
         "docker",
         "--tls-cert",
@@ -571,12 +644,9 @@ fn doctor_exits_with_0_only_when_serve_would_start_with_a_tool_that_is_ready() {
     // A CPU job outside a container starts python3, whose NeSVoR counts.
     let cpu = ["native", "--cpu"];
     doctor(&cpu, &package, 0, &["[ok] NeSVoR in python3", ready]);
-    doctor(
-        &cpu,
-        "",
-        1,
-        &["cannot import NeSVoR (ModuleNotFoundError", "/bin/activate"],
-    );
+    let broken = stand_ins().join("broken").display().to_string();
+    let error = "cannot import NeSVoR (ImportError: no torch)";
+    doctor(&cpu, &broken, 1, &[error, "/bin/activate"]);
 }
 
 #[test]

@@ -208,8 +208,8 @@ pub fn router(state: AppState) -> Router {
         .route("/pair", post(pair))
         .merge(protected)
         .fallback(api_not_found)
-        .layer(middleware::from_fn(no_store))
         .layer(middleware::from_fn_with_state(policy, cors::cors))
+        .layer(middleware::from_fn(no_store))
         .with_state(state)
 }
 
@@ -256,7 +256,7 @@ async fn info(State(state): State<AppState>, request: Request) -> Result<Json<Va
             })
         })
         .collect();
-    let gpu = state.config.gpu.info();
+    let gpu = state.config.gpu.summary();
     let gpu = json!({ "available": gpu.offered(), "name": gpu.name });
     let config = &state.config;
     if let Some(object) = body.as_object_mut() {
@@ -387,7 +387,7 @@ async fn create_job(
     // After the receipt, so that retrying an accepted key still returns its
     // job, and with the body read, so that every client sees the message.
     if tool.uses_gpu() || tool.gpu_optional() {
-        let gpu = state.config.gpu.settled().await;
+        let gpu = state.config.gpu.settled(tool.pinned_image()).await;
         if let Some(message) = tools::gpu_refusal(tool.as_ref(), &gpu) {
             return Err(ApiError::runner_unavailable(message));
         }

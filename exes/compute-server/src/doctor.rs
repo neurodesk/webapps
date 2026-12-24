@@ -117,7 +117,8 @@ pub fn readiness(
                 problem(format!("image {image} is missing"), command.join(" "));
             }
         }
-        if let Some(gpu) = config.gpu.info().problem().filter(|_| tool.uses_gpu()) {
+        let gpu = config.gpu.info(tool.pinned_image());
+        if let Some(gpu) = gpu.problem().filter(|_| tool.uses_gpu()) {
             problem(gpu.reason, gpu.fix.to_string());
         }
     }
@@ -135,7 +136,7 @@ pub fn readiness(
 
 /// How a ready tool runs.
 fn how(config: &ServeConfig, tool: &dyn Tool) -> String {
-    let gpu = config.gpu.info();
+    let gpu = config.gpu.info(tool.pinned_image());
     let uses_gpu = tool.uses_gpu() || tool.gpu_optional();
     match config.runner {
         RunnerKind::Simulate => "simulated, results are placeholders".to_string(),

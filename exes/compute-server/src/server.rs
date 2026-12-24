@@ -1,7 +1,7 @@
 //! Builds the router and binds the listener.
 
 use std::io;
-use std::net::SocketAddr;
+use std::net::{SocketAddr, ToSocketAddrs};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -14,6 +14,7 @@ use crate::api::{self, AppState};
 use crate::config::{RunnerKind, ServeConfig, TlsMode};
 use crate::jobs::{JobStore, StoreOptions};
 use crate::pacs::store::PacsStore;
+use crate::runner::slurm::checks;
 use crate::tools::{Layout, Tool};
 use crate::{runner, tools, www};
 
@@ -163,6 +164,10 @@ pub fn validate(config: &ServeConfig, tools: &[Arc<dyn Tool>]) -> io::Result<()>
     if slurm && !is_loopback(&config.listen) {
         return refuse("--runner slurm listens on loopback only (--listen 127.0.0.1:<port>); reach it through an SSH tunnel");
     }
+    address(&config.listen)?;
+    if slurm {
+        checks::paths(&config.data_dir, &config.data_roots).map_err(io::Error::other)?;
+    }
     let mut ids: Vec<&str> = config
         .data_roots
         .iter()
@@ -180,6 +185,17 @@ pub fn validate(config: &ServeConfig, tools: &[Arc<dyn Tool>]) -> io::Result<()>
         }
     }
     Ok(())
+}
+
+/// The address that `listen` names, also by a host name.
+pub fn address(listen: &str) -> io::Result<SocketAddr> {
+    let found = listen.to_socket_addrs().map(|mut found| found.next());
+    match found {
+        Ok(Some(address)) => Ok(address),
+        Ok(None) => Err(format!("cannot listen on '{listen}': no address found")),
+        Err(error) => Err(format!("cannot listen on '{listen}': {error}")),
+    }
+    .map_err(io::Error::other)
 }
 
 /// Loads the certificate the server would present.
@@ -223,7 +239,7 @@ pub async fn start_with_tools(
     let locks = crate::instance::acquire(&config.data_dir, config.runner == RunnerKind::Slurm)?;
     crate::pacs::operator::write_runtime_mode(&config.data_dir, config.single_owner)?;
     if let Some(settings) = &config.slurm {
-        crate::runner::slurm::checks::startup(settings, &config.data_dir, &config.data_roots)
+        checks::startup(settings, &config.data_dir, &config.data_roots)
             .await
             .map_err(io::Error::other)?;
     }

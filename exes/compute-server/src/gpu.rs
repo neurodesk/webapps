@@ -1,13 +1,14 @@
 //! What the server knows about the GPU its jobs would get, and when it looks
 //! again.
 
+use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::config::RunnerKind;
 use crate::detect;
 
-/// How long the test container may take to start at startup and in `doctor`.
+/// How long checking one image may take at startup and in `doctor`.
 const PATIENT: Duration = Duration::from_secs(60);
 /// The same while a client waits for the answer to its submission.
 const BRIEF: Duration = Duration::from_secs(20);
@@ -74,23 +75,29 @@ impl GpuInfo {
     }
 }
 
+/// Which image a finding is about: the one that a tool pins, or `None` for the
+/// server's own. An image can need a newer driver than another one does.
+pub type Pinned = Option<&'static str>;
+
 /// The server's view of the GPU, shared by submissions and running jobs.
 #[derive(Debug, Default)]
 pub struct Gpu {
-    /// The runner and the images of the tools that use the GPU; `None` when
-    /// there is nothing to check.
-    source: Option<(RunnerKind, Vec<String>)>,
-    found: Mutex<(GpuInfo, Option<Instant>)>,
+    /// The runner, its own image and the pinned images of the tools that use
+    /// the GPU; `None` when there is nothing to check.
+    source: Option<(RunnerKind, String, Vec<&'static str>)>,
+    /// What holds for an image that was not tried.
+    untried: GpuInfo,
+    found: Mutex<HashMap<Pinned, (GpuInfo, Instant)>>,
     checking: tokio::sync::Mutex<()>,
     recheck_after: Duration,
 }
 
 impl Gpu {
-    /// The GPU that jobs of `runner` would get, not looked for yet. Docker is
-    /// tried with the first of `images` that is present.
-    pub fn new(runner: RunnerKind, images: Vec<String>) -> Gpu {
+    /// The GPU that jobs of `runner` would get in its `image` and in the
+    /// `pinned` ones, not looked for yet.
+    pub fn new(runner: RunnerKind, image: String, pinned: Vec<&'static str>) -> Gpu {
         Gpu {
-            source: Some((runner, images)),
+            source: Some((runner, image, pinned)),
             recheck_after: RECHECK_AFTER,
             ..Gpu::fixed(GpuState::Unknown("not checked yet".to_string()))
         }
@@ -99,7 +106,7 @@ impl Gpu {
     /// A state that no check changes, for tests.
     pub fn fixed(state: GpuState) -> Gpu {
         Gpu {
-            found: Mutex::new((GpuInfo { state, name: None }, None)),
+            untried: GpuInfo { state, name: None },
             ..Gpu::default()
         }
     }
@@ -110,46 +117,70 @@ impl Gpu {
         self
     }
 
-    fn found(&self) -> MutexGuard<'_, (GpuInfo, Option<Instant>)> {
+    fn found(&self) -> MutexGuard<'_, HashMap<Pinned, (GpuInfo, Instant)>> {
         self.found.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// What the last check found.
-    pub fn info(&self) -> GpuInfo {
-        self.found().0.clone()
+    fn images(&self) -> Vec<Pinned> {
+        let pinned = self.source.iter().flat_map(|(_, _, pinned)| pinned);
+        [None]
+            .into_iter()
+            .chain(pinned.map(|image| Some(*image)))
+            .collect()
     }
 
-    /// Looks for the GPU, at startup and in `doctor`.
+    /// What is known about jobs in this image.
+    pub fn info(&self, image: Pinned) -> GpuInfo {
+        let found = self.found();
+        let info = found.get(&image).map(|(info, _)| info);
+        info.unwrap_or(&self.untried).clone()
+    }
+
+    /// The server as a whole: a GPU that works in some image, or else the first
+    /// confirmed problem.
+    pub fn summary(&self) -> GpuInfo {
+        let infos: Vec<GpuInfo> = self.images().into_iter().map(|i| self.info(i)).collect();
+        let works = infos.iter().find(|info| info.state == GpuState::Works);
+        works
+            .or_else(|| infos.iter().find(|info| info.problem().is_some()))
+            .unwrap_or(&infos[0])
+            .clone()
+    }
+
+    /// Looks for the GPU in every image, at startup and in `doctor`.
     pub async fn check(&self) {
-        self.look(PATIENT).await;
+        for image in self.images() {
+            self.look(image, PATIENT).await;
+        }
     }
 
     /// For a job that would use the GPU: looks again unless it works or the
     /// last check is recent, so that a repaired driver or toolkit takes effect
     /// without a restart.
-    pub async fn settled(&self) -> GpuInfo {
+    pub async fn settled(&self, image: Pinned) -> GpuInfo {
         let _one_at_a_time = self.checking.lock().await;
-        let settled = {
-            let (info, at) = &*self.found();
-            info.state == GpuState::Works || at.is_some_and(|at| at.elapsed() < self.recheck_after)
-        };
+        let settled = self.found().get(&image).is_some_and(|(info, at)| {
+            info.state == GpuState::Works || at.elapsed() < self.recheck_after
+        });
         if !settled {
-            self.look(BRIEF).await;
+            self.look(image, BRIEF).await;
         }
-        self.info()
+        self.info(image)
     }
 
     /// Records that Docker refused the GPU to a job's container.
-    pub fn refused(&self, error: String) {
-        let mut found = self.found();
-        found.0.state = GpuState::Refused(error);
-        found.1 = Some(Instant::now());
+    pub fn refused(&self, image: Pinned, error: String) {
+        let info = GpuInfo {
+            state: GpuState::Refused(error),
+            ..self.info(image)
+        };
+        self.found().insert(image, (info, Instant::now()));
     }
 
-    async fn look(&self, limit: Duration) {
-        if let Some((runner, images)) = &self.source {
-            let info = detect::gpu_for(*runner, images, limit).await;
-            *self.found() = (info, Some(Instant::now()));
+    async fn look(&self, image: Pinned, limit: Duration) {
+        if let Some((runner, own, _)) = &self.source {
+            let info = detect::gpu_for(*runner, image.unwrap_or(own), limit).await;
+            self.found().insert(image, (info, Instant::now()));
         }
     }
 }
