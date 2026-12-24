@@ -4,7 +4,7 @@ import { expect } from '@playwright/test';
 import { unzipSync } from 'fflate';
 
 // The pinned example (one T1 DICOM series) through conversion, defacing, scrubbing and the ZIP:
-// dcm2niix, niimath, the MNI template and the face mask must all come from the offline bundle.
+// dcm2niix, niimath, and the MNI template must all come from the offline bundle.
 export async function verifyOffline(page, { download }) {
   const examples = JSON.parse(await readFile(new URL('../examples.json', import.meta.url), 'utf8'));
   const picker = page.getByRole('combobox', { name: 'Input', exact: true });

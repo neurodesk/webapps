@@ -9,4 +9,5 @@ Vendored upstream Spinal Cord Toolbox Python modules under vendor/sct/
 License, version 3 (see vendor/sct/LICENSE).
 
 Converted deep-learning model weights retain their upstream release licenses
-and provenance as recorded in models/spinalcordtoolbox.manifest.json.
+and provenance as recorded in models/spinalcordtoolbox.manifest.json. The bundled
+spinal cord model is MIT.
