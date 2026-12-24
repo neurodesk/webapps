@@ -908,8 +908,8 @@
       }
     },
     "msk": {
-      "version": "0.49.20261223",
-      "revision": "0d1c0c63cdba5c598cf3d60bc850c5c7f43f8a9c",
+      "version": "0.49.20261224",
+      "revision": "c28181fcd9b4a2a794876a0d877b67fb37823df7",
       "apps": [
         {
           "id": "musclemap",
@@ -961,7 +961,7 @@
         },
         {
           "id": "limbstack",
-          "version": "0.2.20261222"
+          "version": "0.2.20261223"
         },
         {
           "id": "tractstudio",
@@ -1013,7 +1013,7 @@
         },
         {
           "id": "microct-bone",
-          "version": "0.1.20261215"
+          "version": "0.2.20261224"
         },
         {
           "id": "ivim-dki",
@@ -1045,72 +1045,72 @@
         },
         {
           "id": "tumor-kinetics",
-          "version": "0.1.20261219"
+          "version": "0.2.20261224"
         },
         {
           "id": "emg-explorer",
-          "version": "0.1.20261220"
+          "version": "0.2.20261224"
         }
       ],
       "downloads": [
         {
           "kind": "desktop",
           "platform": "macos-arm64",
-          "version": "0.49.20261223",
-          "bytes": 458341696,
-          "url": "https://github.com/neurodesk/webapps/releases/download/msk-webapps-v0.49.20261223/msk-webapps-0.49.20261223-mac-arm64.zip",
-          "sha256": "2626e9e405ef061a36632c9026399f90e791c39dc1fb16ded4d563a331e0adfd",
-          "command": "unzip msk-webapps-0.49.20261223-mac-arm64.zip"
+          "version": "0.49.20261224",
+          "bytes": 455194049,
+          "url": "https://github.com/neurodesk/webapps/releases/download/msk-webapps-v0.49.20261224/msk-webapps-0.49.20261224-mac-arm64.zip",
+          "sha256": "dda0373d868d2b396e859914a6a2e6e0ee4a81329b401aaa840a6bcde8f6c843",
+          "command": "unzip msk-webapps-0.49.20261224-mac-arm64.zip"
         },
         {
           "kind": "desktop",
           "platform": "linux-x64",
-          "version": "0.49.20261223",
-          "bytes": 465484381,
-          "url": "https://github.com/neurodesk/webapps/releases/download/msk-webapps-v0.49.20261223/msk-webapps-0.49.20261223-linux-x64.tar.gz",
-          "sha256": "1339f592ff2e458cc1429e87e0f360d8d039a8d451efdc1aa24297226153ee1b",
-          "command": "tar -xzf msk-webapps-0.49.20261223-linux-x64.tar.gz"
+          "version": "0.49.20261224",
+          "bytes": 462522124,
+          "url": "https://github.com/neurodesk/webapps/releases/download/msk-webapps-v0.49.20261224/msk-webapps-0.49.20261224-linux-x64.tar.gz",
+          "sha256": "f43f410c8e8096d6051d0187aa181de2e1fd7d8c878784beb5988ae0d8565d4c",
+          "command": "tar -xzf msk-webapps-0.49.20261224-linux-x64.tar.gz"
         },
         {
           "kind": "desktop",
           "platform": "windows-x64",
-          "version": "0.49.20261223",
-          "bytes": 489948236,
-          "url": "https://github.com/neurodesk/webapps/releases/download/msk-webapps-v0.49.20261223/msk-webapps-0.49.20261223-win-x64.zip",
-          "sha256": "34960b25df756e43d529aafdee1352a22873b5099c126062147c08fd6c21e0b0",
-          "command": "Expand-Archive msk-webapps-0.49.20261223-win-x64.zip -DestinationPath MSKWebapps"
+          "version": "0.49.20261224",
+          "bytes": 486984830,
+          "url": "https://github.com/neurodesk/webapps/releases/download/msk-webapps-v0.49.20261224/msk-webapps-0.49.20261224-win-x64.zip",
+          "sha256": "f20dfa258f08aaf88cd476663dc4f51a36c8eef6a4ba978e77a6d2d239ba3d28",
+          "command": "Expand-Archive msk-webapps-0.49.20261224-win-x64.zip -DestinationPath MSKWebapps"
         }
       ],
       "models": {
         "kind": "models",
         "platform": "any",
-        "version": "0.49.20261216",
-        "bytes": 4415787671,
-        "url": "https://github.com/neurodesk/webapps/releases/download/msk-webapps-v0.49.20261216/msk-webapps-0.49.20261216-models.tar.gz.install.txt",
-        "sha256": "3ebd5990a6d2272028804c1cf396192b080941e5319e49fbd7d2ebf5e8378e1c",
+        "version": "0.49.20261224",
+        "bytes": 4432849234,
+        "url": "https://github.com/neurodesk/webapps/releases/download/msk-webapps-v0.49.20261224/msk-webapps-0.49.20261224-models.tar.gz.install.txt",
+        "sha256": "73679db349089f983be386c101f7425d93e85f74851cb95f58f97fb4220c52ca",
         "parts": [
           {
-            "filename": "msk-webapps-0.49.20261216-models.tar.gz.part01",
-            "url": "https://github.com/neurodesk/webapps/releases/download/msk-webapps-v0.49.20261216/msk-webapps-0.49.20261216-models.tar.gz.part01",
+            "filename": "msk-webapps-0.49.20261224-models.tar.gz.part01",
+            "url": "https://github.com/neurodesk/webapps/releases/download/msk-webapps-v0.49.20261224/msk-webapps-0.49.20261224-models.tar.gz.part01",
             "bytes": 1900000000,
-            "sha256": "2fe33f1a46c18fe05a7a2dfbf1c324fd8964202826b1537f962184e5c5886b71"
+            "sha256": "e26cee96081c4fd13936a0d70866dd9fc2e686065bec62c1ba841528b6a7ee68"
           },
           {
-            "filename": "msk-webapps-0.49.20261216-models.tar.gz.part02",
-            "url": "https://github.com/neurodesk/webapps/releases/download/msk-webapps-v0.49.20261216/msk-webapps-0.49.20261216-models.tar.gz.part02",
+            "filename": "msk-webapps-0.49.20261224-models.tar.gz.part02",
+            "url": "https://github.com/neurodesk/webapps/releases/download/msk-webapps-v0.49.20261224/msk-webapps-0.49.20261224-models.tar.gz.part02",
             "bytes": 1900000000,
-            "sha256": "699aeb1914b2fbedfccb5e13d882f21d7c4d77640da8ee2bc596413cb732098f"
+            "sha256": "f9a95623ac3f027789d204871cd1e887fe6147f39b123babb56e227167cad2c6"
           },
           {
-            "filename": "msk-webapps-0.49.20261216-models.tar.gz.part03",
-            "url": "https://github.com/neurodesk/webapps/releases/download/msk-webapps-v0.49.20261216/msk-webapps-0.49.20261216-models.tar.gz.part03",
-            "bytes": 615787671,
-            "sha256": "7e5073da979c9a5b782d685fb9ec54149a109dec7edfc8f1bad725dbb79b0333"
+            "filename": "msk-webapps-0.49.20261224-models.tar.gz.part03",
+            "url": "https://github.com/neurodesk/webapps/releases/download/msk-webapps-v0.49.20261224/msk-webapps-0.49.20261224-models.tar.gz.part03",
+            "bytes": 632849234,
+            "sha256": "d8f06adeebd6baa51a11e8f4e3dead6d01ea6159950f60e00129bcd74f899667"
           }
         ],
-        "archiveSha256": "5c4be4ac938ef026d6f6b584515d2254d79feaadf4f469fb00d5b188bab822e7",
-        "archiveFilename": "msk-webapps-0.49.20261216-models.tar.gz",
-        "command": "cat msk-webapps-0.49.20261216-models.tar.gz.part01 msk-webapps-0.49.20261216-models.tar.gz.part02 msk-webapps-0.49.20261216-models.tar.gz.part03 > msk-webapps-0.49.20261216-models.tar.gz\nmkdir models\ntar -xzf msk-webapps-0.49.20261216-models.tar.gz -C models"
+        "archiveSha256": "e7fc0f79156c3fa358a7dc3c8d83abf116db3d3440ea523171f24053de9027a2",
+        "archiveFilename": "msk-webapps-0.49.20261224-models.tar.gz",
+        "command": "cat msk-webapps-0.49.20261224-models.tar.gz.part01 msk-webapps-0.49.20261224-models.tar.gz.part02 msk-webapps-0.49.20261224-models.tar.gz.part03 > msk-webapps-0.49.20261224-models.tar.gz\nmkdir models\ntar -xzf msk-webapps-0.49.20261224-models.tar.gz -C models"
       }
     },
     "datascience": {
