@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { routeExample, syntheticPair } from "./fixtures.mjs";
 import { synthetic as syntheticSyn } from "../../../packages/sdc/test/syn-fixture.js";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const manifest = JSON.parse(readFileSync(new URL("../../../models/sdc.manifest.json", import.meta.url), "utf8"));
@@ -195,8 +196,7 @@ test("a SyN-SDC run after a failed prior download can run again and be cancelled
     return route.fulfill({ status: 503, body: "" });
   });
   await page.goto("/");
-  await page.getByRole("combobox", { name: "Input", exact: true }).selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+  await selectExample(page, example.id);
   await expect(page.locator("#method")).toHaveValue("syn");
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toHaveClass(/error/, { timeout: 120000 });
@@ -215,7 +215,7 @@ test("SyN-SDC on the example writes the Node pipeline's outputs", { tag: ['@heav
   test.setTimeout(4 * HOUR);
   await routeExample(page.context(), exampleUrls);
   await page.goto("/");
-  await page.getByRole("combobox", { name: "Input", exact: true }).selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toHaveText("DWI: sub-01_dir-AP_desc-slab_dwi.nii.gz · 67×92×10×137 · b = 0 mean of 13", { timeout: 120000 });
   await expect(page.locator("#pairInfo")).toHaveText("T1w: sub-01_run-001_T1w.nii.gz");
   await expect(page.locator("#directionField")).toBeHidden();

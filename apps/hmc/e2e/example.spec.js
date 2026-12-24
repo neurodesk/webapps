@@ -9,6 +9,7 @@ import { convertDicom } from "../../../packages/node-drivers/src/dcm2niix.js";
 const dcm2niixGlue = new URL("./dist/dcm2niix.jpeg.js", pathToFileURL(createRequire(import.meta.url).resolve("@niivue/dcm2niix/package.json")));
 import { createNiftiFromData, decodeNiftiBuffer, readNiftiFrames } from "@neurodesk/webapp-components/file-io/nifti";
 import { fixture } from "./fixtures.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const [example] = JSON.parse(await readFile(new URL("../examples.json", import.meta.url), "utf8"));
 
@@ -29,8 +30,7 @@ test("a failed example download can retry the same selection", async ({ page }) 
   await selector.selectOption(example.id);
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error");
   await expect(page.locator("#runButton")).toBeDisabled();
-  await selector.selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready");
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toContainText(example.files[0].name);
   await expect(page.locator("#runButton")).toBeEnabled();
 });

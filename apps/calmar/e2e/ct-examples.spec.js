@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { selectExample } from '../../../test-utils/load-example.mjs';
 
 const examples = JSON.parse(await readFile(new URL('../examples.json', import.meta.url)));
 const ctIds = ['stroke-ct-uclh-p26', 'stroke-ct-uclh-p09'];
@@ -13,8 +14,7 @@ test('head CT examples load through the soft-tissue window with published contex
 
   for (const id of ctIds) {
     const example = examples.find(item => item.id === id);
-    await menu.selectOption(id);
-    await expect(selector).toHaveAttribute('data-example-state', 'ready', { timeout: 120000 });
+    await selectExample(page, id);
     await expect(selector).toHaveAttribute('data-example-id', id);
     await expect(selector.locator('[role="status"]')).toHaveText(`${example.label} loaded.`);
     const state = await page.evaluate(() => ({
@@ -53,8 +53,7 @@ test.describe('CT example download fault injection', () => {
     expect(await page.evaluate(() => app.structuralFile)).toBeNull();
     await page.unroute(p09.files[0].url);
 
-    await menu.selectOption(p09.id);
-    await expect(selector).toHaveAttribute('data-example-state', 'ready', { timeout: 120000 });
+    await selectExample(page, p09.id);
     await expect(selector).toHaveAttribute('data-example-id', p09.id);
     expect(await page.evaluate(() => app.structuralCt?.source?.name)).toBe(p09.files[0].name);
 
@@ -79,8 +78,7 @@ test('UCLH patient 9 head CT produces a downloadable native lesion candidate', {
   test.setTimeout(1800000);
   await page.goto('/');
   await page.waitForFunction(() => globalThis.app?.nv?.canvas, null, { timeout: 60000 });
-  await page.locator('select[data-neurodesk-example]').selectOption('stroke-ct-uclh-p09');
-  await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', { timeout: 120000 });
+  await selectExample(page, 'stroke-ct-uclh-p09');
   expect(await page.evaluate(() => Boolean(app.structuralCt))).toBe(true);
 
   await page.locator('#runLesionPreparationButton').click();

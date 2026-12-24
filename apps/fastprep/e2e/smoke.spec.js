@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { gzipSync, unzipSync } from "fflate";
 import { hardwareGpu } from "../../../test-utils/hardware-gpu.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 test("app boots", async ({ page }) => {
   await page.goto("/");
@@ -142,7 +143,7 @@ test("dataset preview renders RAS slices and filters inventory to the processed 
 
 test("Undo restores an example after a dropped replacement", async ({ page }) => {
   await openExampleFixture(page);
-  await picker(page).selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toHaveText("6 files · sub-01", { timeout: 300_000 });
   await page.locator("#synthsr").selectOption("off");
   await page.evaluate(() => {
@@ -168,7 +169,7 @@ test("a failed example download can be retried", async ({ page }) => {
   await expect(exampleState(page)).toHaveAttribute("data-example-state", "error", { timeout: 60_000 });
   await expect(page.locator("#runButton")).toBeDisabled();
   failing = false;
-  await picker(page).selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toHaveText("6 files · sub-01", { timeout: 300_000 });
   await expect(page.locator("#runButton")).toBeEnabled();
 });
@@ -183,7 +184,7 @@ test("a cancelled example download loads nothing and can be retried", async ({ p
   await held[0].abort();
   await expect(page.locator("#fileInfo")).toBeHidden();
   await expect(page.locator("#runButton")).toBeDisabled();
-  await picker(page).selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toHaveText("6 files · sub-01", { timeout: 300_000 });
 });
 
@@ -194,7 +195,7 @@ test("the example runs end to end and downloads the derivatives @slow", async ({
   const log = [];
   page.on("console", (m) => log.push(m.text()));
   await page.goto("/");
-  await page.locator("select[data-neurodesk-example]").selectOption("motor3t-compact");
+  await selectExample(page, "motor3t-compact");
   await expect(page.locator("#fileInfo")).toContainText("6 files · sub-01", { timeout: 300_000 });
   const t0 = Date.now();
   await page.locator("#runButton").click();
@@ -224,7 +225,7 @@ test("the multi-echo example runs ME-ICA end to end @slow", async ({ page }) => 
   test.skip(!hardwareGpu, "needs a hardware GPU");
   test.setTimeout(60 * 60 * 1000);
   await page.goto("/");
-  await page.locator("select[data-neurodesk-example]").selectOption("motor3t-me");
+  await selectExample(page, "motor3t-me", { timeoutMs: 600_000 });
   await expect(page.locator("#fileInfo")).toContainText("10 files · sub-01", { timeout: 600_000 });
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toContainText(/fastprep finished|error|failed/i, { timeout: 55 * 60 * 1000 });

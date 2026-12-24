@@ -1,6 +1,7 @@
 import { regressionFixtures, addRegressionFixture } from '../../../test-utils/example-fixtures.mjs';
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = [...regressionFixtures('genome-tracks'), ...JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"))];
 
@@ -8,7 +9,7 @@ test("pinned synthetic chr1 tracks render 3 tracks, zoom cleanly, and download B
   const example = examples[0];
   await page.goto("./");
   await addRegressionFixture(page, example);
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toContainText("synthetic-genes.gff3", { timeout: 60000 });
   await expect(page.locator("#emptyState")).toBeHidden();
   await expect(page.locator("#canvas")).toBeVisible();
@@ -45,7 +46,7 @@ test("pinned indexed BigWig and Tabix VCF tracks load via File.slice random acce
   const indexedExample = examples.find((e) => e.id === "synthetic-indexed-chr1");
   await page.goto("./");
   await addRegressionFixture(page, indexedExample);
-  await page.locator("select[data-neurodesk-example]").selectOption(indexedExample.id);
+  await selectExample(page, indexedExample.id);
   await expect(page.locator("#fileInfo")).toContainText("synthetic-chip.bw", { timeout: 60000 });
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toContainText("Tracks ready · 2 tracks · 5 features in view", { timeout: 60000 });
@@ -59,7 +60,7 @@ test("pinned indexed BigWig and Tabix VCF tracks load via File.slice random acce
 test("real Ensembl GRCh38 TP53 GFF3 example auto-focuses chr17 locus and renders 818 features", async ({ page }) => {
   const realExample = examples.find((e) => e.id === "real-tp53-grch38-gff3");
   await page.goto("./");
-  await page.locator("select[data-neurodesk-example]").selectOption(realExample.id);
+  await selectExample(page, realExample.id);
   await expect(page.locator("#fileInfo")).toContainText("tp53-grch38-ensembl.gff3", { timeout: 60000 });
   await expect(page.locator("#regionInput")).toHaveValue("17:7661000-7704000");
   await page.locator("#runButton").click();
@@ -68,7 +69,7 @@ test("real Ensembl GRCh38 TP53 GFF3 example auto-focuses chr17 locus and renders
 
   // Switching back to the synthetic example clears the TP53 chr17 region cleanly
   await addRegressionFixture(page, examples[0]);
-  await page.locator("select[data-neurodesk-example]").selectOption(examples[0].id);
+  await selectExample(page, examples[0].id);
   await expect(page.locator("#fileInfo")).toContainText("synthetic-genes.gff3", { timeout: 60000 });
   await expect(page.locator("#regionInput")).toHaveValue("");
   await page.locator("#runButton").click();

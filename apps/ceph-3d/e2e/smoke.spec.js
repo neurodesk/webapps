@@ -4,6 +4,7 @@ import { checkReportViews } from "../../../test-utils/dental-file-drop.mjs";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { syntheticCeph3dFile, uploadFixture } from "../test/offline.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../../../test/example-fixtures/ceph-3d.json", import.meta.url), "utf8"));
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -49,8 +50,7 @@ test("example retry, cancellation, and neurodeskAutomation download checksum ver
   const picker = page.getByRole("combobox", { name: "Input", exact: true });
   await picker.selectOption(example.id);
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error");
-  await picker.selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready");
+  await selectExample(page, example.id);
 
   await page.locator("#neurodesk-input-transfer").setInputFiles(cbct);
   await page.evaluate(async () => {

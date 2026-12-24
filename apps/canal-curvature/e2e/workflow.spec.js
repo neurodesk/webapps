@@ -7,6 +7,7 @@ import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { decode } from "fast-png";
 import { syntheticCanalPng, verifyOffline } from "../test/offline.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = regressionFixtures('canal-curvature');
 
@@ -25,9 +26,8 @@ test("pinned synthetic curved canal example computes exact 30.0° Schneider and 
   const example = examples[0];
 
   await page.goto("./");
-  const picker = page.getByRole("combobox", { name: "Input", exact: true });
   await addRegressionFixture(page, example);
-  await picker.selectOption(example.id);
+  await selectExample(page, example.id);
 
   await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, { timeout: 60000 });
   await expect(page.locator("#runButton")).toBeEnabled();

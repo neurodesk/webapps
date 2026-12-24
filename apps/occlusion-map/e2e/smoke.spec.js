@@ -4,6 +4,7 @@ import { checkReportViews } from "../../../test-utils/dental-file-drop.mjs";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { syntheticOcclusionPairFiles } from "../test/offline.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = regressionFixtures('occlusion-map');
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -17,7 +18,7 @@ test("boots cleanly, runs pinned synthetic occlusion map, and exports 4 verified
   await expect(page.locator("#runButton")).toBeDisabled();
 
   await addRegressionFixture(page, example);
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator("#upperFileInfo")).toContainText("synthetic-upper-arch.stl", { timeout: 60000 });
   await expect(page.locator("#lowerFileInfo")).toContainText("synthetic-lower-arch.stl", { timeout: 60000 });
   await expect(page.locator("#runButton")).toBeEnabled();
@@ -61,8 +62,7 @@ test("example failure retries cleanly and neurodeskAutomation exports checksum-v
   await picker.selectOption(example.id);
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error");
   await addRegressionFixture(page, example);
-  await picker.selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready");
+  await selectExample(page, example.id);
 
   await page.locator("#neurodesk-input-transfer").setInputFiles(pair.upper);
   await page.evaluate(() => globalThis.neurodeskAutomation.dispatch("adopt", { role: "upper" }));

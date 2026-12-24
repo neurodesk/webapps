@@ -259,7 +259,8 @@ test('correctness lint runs on every CI event with no duplicate routine gate', a
   }
   const standalone = quality.jobs.correctness.steps.find((step) => step.run === 'pnpm lint:correctness');
   assert.ok(standalone);
-  assert.equal(standalone.if, undefined);
+  // It gives way only to its own draft result for the same merge (scripts/verify-draft.mjs).
+  assert.equal(standalone.if, "steps.draft.outputs.reuse != 'true'");
   const full = ci.jobs['workspace-contracts'].steps.find((step) => step.run === 'pnpm lint:correctness');
   assert.ok(full);
   // A status function overrides GitHub's implicit success() guard after a package failure.
@@ -271,13 +272,14 @@ test('correctness lint runs on every CI event with no duplicate routine gate', a
   const workspace = ci.jobs['workspace-contracts'].steps.find((step) => step.run === 'node scripts/lint-workspaces.mjs');
   assert.ok(workspace);
   assert.equal(workspace.if, "steps.draft.outputs.reuse != 'true'");
-  for (const id of ['workspace-contracts', 'package-tests']) {
-    const job = ci.jobs[id];
+  for (const job of [ci.jobs['workspace-contracts'], ci.jobs['package-tests'], quality.jobs.correctness, quality.jobs['unused-code'], quality.jobs.dependencies]) {
     const proof = job.steps.find((step) => step.id === 'draft');
     assert.equal(proof.run, 'node scripts/verify-draft.mjs');
     assert.equal(job.permissions.actions, 'read');
     assert.equal(proof.if, undefined);
-    for (const step of job.steps.filter((step) => ['pnpm test:packages', 'pnpm test:contracts', 'node scripts/lint-workspaces.mjs'].includes(step.run))) {
+    const suites = job.steps.filter((step) => ['pnpm test:packages', 'pnpm test:contracts', 'node scripts/lint-workspaces.mjs', 'pnpm lint:correctness', 'pnpm check:test-quality', 'pnpm quality:unused', 'pnpm check:dependencies'].includes(step.run) && !step.if?.includes('cancelled()'));
+    assert.ok(suites.length);
+    for (const step of suites) {
       assert.ok(job.steps.indexOf(step) > job.steps.indexOf(proof));
       assert.equal(step.if, "steps.draft.outputs.reuse != 'true'");
     }

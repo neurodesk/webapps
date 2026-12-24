@@ -6,6 +6,7 @@ import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { decode } from "fast-png";
 import { parseCsvMetrics, syntheticWoundPng, uniformFieldPng } from "../test/offline.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 
@@ -202,7 +203,7 @@ test("bundled example loads, runs through planimetry and downloads parsed CSV", 
   test.setTimeout(120000);
   const example = examples[0];
   await page.goto("./");
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, { timeout: 120000 });
   await expect(page.locator("#runButton")).toBeEnabled();
   await page.locator("#runButton").click();

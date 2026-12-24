@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { selectExample } from '../../../test-utils/load-example.mjs';
 
 test.describe('VIDEPE browser smoke', () => {
   test('opens directly into the workspace with shared Neurodesk shell and loads scalp EEG + ESI demo', async ({ page }) => {
@@ -18,8 +19,7 @@ test.describe('VIDEPE browser smoke', () => {
     await expect(state).toHaveAttribute('data-example-state', 'idle');
 
     // Load scalp EEG + eLORETA inverse solution + MRI demo.
-    await selector.selectOption('scalp-eeg-eloreta-mri');
-    await expect(state).toHaveAttribute('data-example-state', 'ready', { timeout: 180_000 });
+    await selectExample(page, 'scalp-eeg-eloreta-mri');
     await expect(state).toHaveAttribute('data-example-id', 'scalp-eeg-eloreta-mri');
 
     // Both EEG viewer and neuroimaging viewer should now be mounted with Reset visible.
@@ -96,8 +96,7 @@ test.describe('VIDEPE browser smoke', () => {
 
     // 3. Retry succeeds cleanly once the transient outage clears.
     mode = 'pass';
-    await selector.selectOption('ieeg-seeg-mri');
-    await expect(state).toHaveAttribute('data-example-state', 'ready', { timeout: 180_000 });
+    await selectExample(page, 'ieeg-seeg-mri');
     await expect(state).toHaveAttribute('data-example-id', 'ieeg-seeg-mri');
     await expect(page.getByRole('button', { name: 'Reset', exact: true })).toBeVisible();
   });

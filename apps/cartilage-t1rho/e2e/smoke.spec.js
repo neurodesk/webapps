@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { gzipSync } from "node:zlib";
 import { analysisBrowserTests } from "../../../test-utils/analysis-workflows.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
@@ -79,11 +80,7 @@ test("tibial 200 Hz dispersion example parity and baseline-offset model export",
   await expect(page.locator("#maskInput")).toHaveAttribute("data-neurodesk-input", "mask");
   await expect(page.locator("#bone_maskInput")).toHaveAttribute("data-neurodesk-input", "mask");
 
-  const picker = page.locator("select[data-neurodesk-example]");
-  await picker.selectOption(examples[1].id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", {
-    timeout: 60000,
-  });
+  await selectExample(page, examples[1].id);
   await expect(page.locator("#timesMs")).toHaveValue("0, 4, 8, 16, 32, 64, 128");
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toHaveText("Analysis complete", { timeout: 60000 });
@@ -176,10 +173,7 @@ test("personal scan requires timing, bone_mask produces laminar gradient, and co
   await expect(page.locator("#imageFiles")).toBeHidden();
 
   // Loading Example 1 then adding a bone mask preserves scan, cartilage mask, and timesMs
-  await page.locator("select[data-neurodesk-example]").selectOption(examples[0].id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", {
-    timeout: 60000,
-  });
+  await selectExample(page, examples[0].id);
   await expect(page.locator("#maskFiles")).toContainText("human_femoral_cartilage_mask.nii.gz");
   await page.locator("#bone_maskInput").setInputFiles({ name: "extra_bone.nii.gz", mimeType: "application/gzip", buffer: boneGz });
   await expect(page.locator("#bone_maskFiles")).toContainText("extra_bone.nii.gz");

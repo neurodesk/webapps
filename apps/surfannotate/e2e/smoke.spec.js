@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { readFile, writeFile } from 'node:fs/promises';
+import { selectExample } from '../../../test-utils/load-example.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FIXTURES = join(here, '..', 'test', 'fixtures');
@@ -35,8 +36,7 @@ async function loadSurface(page) {
 
 test('hosted cortical example supports landmark selection, dual-surface overlays and download', async ({ page }) => {
   test.setTimeout(180_000);
-  await page.locator('[data-neurodesk-example]').selectOption('ds001421-lh-cortex');
-  await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', { timeout: 120_000 });
+  await selectExample(page, 'ds001421-lh-cortex');
   await expect(page.locator('#surfaceList')).toContainText('lh.pial');
   await expect(page.locator('#surfaceList')).toContainText('lh.inflated');
   // Both bundled overlays attach to both surfaces so switching surfaces preserves overlays.

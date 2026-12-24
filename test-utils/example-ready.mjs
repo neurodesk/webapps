@@ -43,8 +43,9 @@ export function readExampleState(browser) {
 /**
  * Waits for a pinned example download to finish, retrying recognized transient
  * host/network errors (stalls, `Failed to fetch`, `network error`, `Load failed`,
- * `NetworkError`, `429`/`502`/`503`/`504`) with exponential backoff within a
- * single deadline.
+ * `NetworkError`, `429`/`502`/`503`/`504`) with exponential backoff until a
+ * single deadline. A CI runner has lost Hugging Face for over three minutes
+ * while others reached it.
  *
  * Permanent failures (cancelled, HTTP 404, checksum mismatch, import errors)
  * throw immediately. When `selectFirst` is false (agent-initiated selection),
@@ -69,7 +70,7 @@ export function readExampleState(browser) {
  *   selectFirst?: boolean,
  *   expectedLabel?: string,
  *   timeoutMs?: number,
- *   maxAttempts?: number,
+ *   retry?: boolean,
  *   baseDelayMs?: number,
  *   maxDelayMs?: number,
  *   pollIntervalMs?: number,
@@ -104,10 +105,10 @@ async function loadWithRetries(browser, exampleId, options, networkErrors) {
   const {
     selectFirst = false,
     expectedLabel,
-    timeoutMs = 90_000,
-    maxAttempts = 4,
+    timeoutMs = 300_000,
+    retry = true,
     baseDelayMs = 2_000,
-    maxDelayMs = Infinity,
+    maxDelayMs = 30_000,
     pollIntervalMs = 250,
     now = Date.now,
     sleep = defaultSleep,
@@ -127,7 +128,7 @@ async function loadWithRetries(browser, exampleId, options, networkErrors) {
   }
 
   let lastError = '';
-  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+  for (let attempt = 0; ; attempt += 1) {
     let settled = { state: '', message: '' };
     let observedLoading = '';
     while (true) {
@@ -162,7 +163,7 @@ async function loadWithRetries(browser, exampleId, options, networkErrors) {
     ) {
       throw new Error(`Example ${exampleId} failed after loading a different case (${observedLoading}): ${settled.message || settled.state}`);
     }
-    if (attempt === maxAttempts - 1 || !isTransientExampleError(settled.message)) {
+    if (!retry || !isTransientExampleError(settled.message)) {
       throw new Error(`Example ${exampleId} failed to load: ${settled.message || settled.state}`);
     }
 
