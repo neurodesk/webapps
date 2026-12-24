@@ -13,24 +13,20 @@ export const BATCH_SUITES = Object.freeze({
   'browser-and-unit': [BUILD, BROWSER, { script: 'test', always: true }],
 });
 
-export const resultLine = ({ passed, failed }) => `App batch result: ${JSON.stringify({ passed, failed })}`;
+// The runner prints a random key before it starts any app and repeats it in its
+// result, so the output of an app cannot pass for one.
+export const keyLine = (key) => `App batch key: ${key}`;
+export const resultLine = (key, { passed, failed }) => `App batch result ${key}: ${JSON.stringify({ passed, failed })}`;
 
-// The { passed, failed } app ids a batch job's log reports, or null when the
-// log does not list the batch. The job prints that list before it runs any
-// app, so the first one is its own. A line without its end may be cut short
-// and does not count. The output of an app can look like a result, and a job
-// that stopped early has none: unless the log holds one result that covers
-// exactly the listed apps, every one of them failed.
+// The { passed, failed } app ids a batch job's log reports. A job that stopped
+// before its result passed nothing: every app it listed first counts as failed.
+// Null when the log does not list the apps. A line without its end may be cut
+// short and does not count.
 export function batchResult(log) {
-  const lines = (prefix) => [...log.matchAll(new RegExp(`^(?:[\\dT:.-]+Z )?${prefix}: (.*?)\\r?\\n`, 'gm'))].map((match) => match[1]);
-  const apps = lines('App batch')[0]?.split(' ');
+  const first = (label) => log.match(new RegExp(`^(?:[\\dT:.-]+Z )?${label}: (.*?)\\r?\\n`, 'm'))?.[1];
+  const apps = first('App batch')?.split(' ');
   if (!apps) return null;
-  const results = lines('App batch result');
-  try {
-    const { passed, failed } = JSON.parse(results[0]);
-    if (results.length === 1 && [...passed, ...failed].sort().join(' ') === [...apps].sort().join(' ')) return { passed, failed };
-  } catch {
-    // Not a result: a line cut short, or the output of an app.
-  }
-  return { passed: [], failed: apps };
+  const key = first('App batch key');
+  const result = key && first(`App batch result ${key}`);
+  return result ? JSON.parse(result) : { passed: [], failed: apps };
 }

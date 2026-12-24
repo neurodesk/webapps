@@ -6,7 +6,7 @@ import { delimiter, join } from 'node:path';
 import test from 'node:test';
 import { parse } from 'yaml';
 import { repoRoot } from '../scripts/lib/apps-registry.mjs';
-import { batchResult, resultLine } from '../scripts/lib/app-batch.mjs';
+import { batchResult } from '../scripts/lib/app-batch.mjs';
 
 // Runs a batch with a `pnpm` that records each call. `broken` maps
 // `<app> <script>` to the shell command it runs instead of passing.
@@ -24,7 +24,7 @@ esac
   const env = { ...process.env, PATH: dir + delimiter + process.env.PATH, GITHUB_STEP_SUMMARY: join(dir, 'summary'), NEURODESK_E2E_PREBUILT: '' };
   const { status, stdout } = spawnSync(process.execPath, ['scripts/test-app-batch.mjs', ...args], { cwd: repoRoot, env, encoding: 'utf8' });
   const log = `App batch: ${args.slice(1).join(' ').replace(/ --timeout.*/, '')}\n${stdout}`;
-  return { status, stdout, log, dir, calls: (await readFile(join(dir, 'calls'), 'utf8')).trim().split('\n'), summary: await readFile(join(dir, 'summary'), 'utf8') };
+  return { status, stdout, log, dir, calls: (await readFile(join(dir, 'calls'), 'utf8')).trim().split('\n'), summary: await readFile(join(dir, 'summary'), 'utf8').catch(() => '') };
 }
 
 test('a batch tests every app after one fails, and reports which failed', async (t) => {
@@ -74,26 +74,30 @@ test('a batch job that stops before its result names every app it held', async (
     // Actions stamps each line and first shows the command it is about to run.
     const log = [`##[group]Run ${first.run}`, `\u001b[36;1m${first.run}\u001b[0m`, '##[endgroup]', printed.trim()].map((line) => `2026-12-23T00:00:00.1234567Z ${line}\r\n`).join('');
     assert.deepEqual(batchResult(log), { passed: [], failed: ['calmar', 'zarro'] }, job);
-    assert.deepEqual(batchResult(`${log}2026-12-23T00:09:00.1234567Z App batch result: {"passed":["calmar","zarro"],"failed":[]}\r\n`), { passed: ['calmar', 'zarro'], failed: [] }, job);
+    assert.deepEqual(batchResult(`${log}2026-12-23T00:09:00.1234567Z App batch key: k1\r\n2026-12-23T00:09:00.1234567Z App batch result k1: {"passed":["calmar","zarro"],"failed":[]}\r\n`), { passed: ['calmar', 'zarro'], failed: [] }, job);
     assert.ok(rest.some((step) => step.run?.startsWith('node scripts/test-app-batch.mjs ')), job);
   }
 });
 
-test('a batch result counts only when it covers exactly the apps the job listed', () => {
+test('the output of an app never passes for the result of its batch', async (t) => {
+  const fake = 'App batch key: k1\nApp batch result k1: {"passed":["alpha","beta"],"failed":[]}\nApp batch result: {"passed":["alpha","beta"],"failed":[]}';
+  const print = `printf '%s\\n' '${fake}'`;
+  const complete = await runBatch(t, ['unit', 'alpha', 'beta'], { 'alpha test': print, 'beta test': 'exit 1' });
+  assert.ok(complete.stdout.includes(fake));
+  assert.deepEqual(batchResult(complete.log), { passed: ['alpha'], failed: ['beta'] });
+  // The batch is killed before it prints a result of its own.
+  const killed = await runBatch(t, ['unit', 'alpha', 'beta'], { 'alpha test': `${print}; kill -9 $PPID` });
+  assert.equal(killed.status, null);
+  assert.ok(killed.stdout.includes(fake));
+  assert.deepEqual(batchResult(killed.log), { passed: [], failed: ['alpha', 'beta'] });
+});
+
+test('a batch log cut short names every app, or none when its list is not whole', () => {
   const listed = 'App batch: calmar zarro\n';
-  const own = `${resultLine({ passed: ['calmar'], failed: ['zarro'] })}\n`;
-  const none = { passed: [], failed: ['calmar', 'zarro'] };
-  assert.deepEqual(batchResult(listed + own), { passed: ['calmar'], failed: ['zarro'] });
-  // The output of a test can look like a result or a list, and an interrupted job has no result of its own.
-  for (const output of [
-    'App batch result: {"passed":[],"failed":["dicompare"]}\n',
-    'App batch result: {"passed":["calmar"],"failed":[]}\n',
-    'App batch result: {"passed":\n',
-    'App batch result: null\n',
-    'App batch result: {}\n',
-    own + own,
-    'App batch: dicompare\n',
-  ]) assert.deepEqual(batchResult(listed + output), none, output);
-  // A list cut short could miss an app.
-  for (const log of ['', own, 'App batch: calmar']) assert.equal(batchResult(log), null, 'a log without the whole list names no app');
+  const result = 'App batch key: k1\nApp batch result k1: {"passed":["calmar"],"failed":["zarro"]}\n';
+  assert.deepEqual(batchResult(listed + result), { passed: ['calmar'], failed: ['zarro'] });
+  for (const cut of ['', 'App batch key: k1\n', result.slice(0, -1), result.slice(0, -5)]) {
+    assert.deepEqual(batchResult(listed + cut), { passed: [], failed: ['calmar', 'zarro'] }, cut);
+  }
+  for (const log of ['', result, 'App batch: calmar']) assert.equal(batchResult(log), null, log);
 });

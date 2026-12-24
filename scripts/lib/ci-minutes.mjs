@@ -44,7 +44,7 @@ export function jobTiming(job) {
 export function selectionFromLog(log) {
   const full = log.match(/Full catalog and site selected: (.*)/);
   if (full) return { kind: 'full', reason: full[1].trim() };
-  const narrowed = log.match(/Selected (\d+) of (\d+) apps; site build (runs|skipped)/);
+  const narrowed = log.match(/Selected (\d+) of (\d+) apps; site build (runs|skipped|deferred)/);
   if (!narrowed) return null;
   const [selected, total] = [Number(narrowed[1]), Number(narrowed[2])];
   return { kind: selected === total ? 'full' : selected === 0 ? 'no apps' : 'narrowed', selected, total, site: narrowed[3] === 'runs' };

@@ -194,7 +194,8 @@ if (path.includes('/workflows/ci.yml/')) {
   emit({ name: 'publish / deploy-workers (hub)', conclusion: 'success' });
 } else if (path.includes('/jobs/21/logs')) {
   console.log('2026-12-12T00:00:00.0000000Z App batch: beta delta');
-  console.log('2026-12-12T00:05:00.0000000Z App batch result: {"passed":["delta"],"failed":["beta"]}');
+  console.log('2026-12-12T00:01:00.0000000Z App batch key: k1');
+  console.log('2026-12-12T00:05:00.0000000Z App batch result k1: {"passed":["delta"],"failed":["beta"]}');
 } else if (path.includes('/jobs')) {
   emit({ name: 'app-tests (gamma)', conclusion: 'success' });
 } else process.exit(1);

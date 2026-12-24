@@ -31,8 +31,9 @@ its apps again. To repeat one locally, copy its command:
 `node scripts/test-app-batch.mjs browser-and-unit <app>...`.
 
 A batch job's name does not identify the app that failed, so its log does. The
-first step lists the apps and the last line gives the result. After a failed run
-on `main`, the next push reads both to select the failed apps again.
+first step lists the apps and the last line gives the result, marked with a
+random key that the output of an app cannot repeat. After a failed run on
+`main`, the next push reads both to select the failed apps again.
 
 Each matrix respects the [matrix limit](https://docs.github.com/en/actions/reference/limits)
 of 256 rows; above it the planner fails explicitly. Plan summaries, smoke

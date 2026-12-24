@@ -5,8 +5,9 @@
 //
 //   node scripts/test-app-batch.mjs <unit|browser|browser-and-unit> <app>... [--timeout <minutes>]
 import { execFileSync, spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { appendFileSync } from 'node:fs';
-import { BATCH_SUITES, resultLine } from './lib/app-batch.mjs';
+import { BATCH_SUITES, keyLine, resultLine } from './lib/app-batch.mjs';
 
 const argv = process.argv.slice(2);
 const at = argv.indexOf('--timeout');
@@ -55,6 +56,8 @@ function run(app, { script, env }) {
   });
 }
 
+const key = randomUUID();
+console.log(keyLine(key));
 const results = [];
 for (const app of apps) {
   const started = Date.now();
@@ -81,5 +84,5 @@ if (process.env.GITHUB_STEP_SUMMARY) {
   const rows = results.map(({ app, outcome, seconds }) => `| ${app} | ${outcome} | ${seconds} |`);
   appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${failed.length} of ${apps.length} apps failed.\n\n| App | Result | Seconds |\n| --- | --- | --- |\n${rows.join('\n')}\n`);
 }
-console.log(resultLine({ passed, failed }));
+console.log(resultLine(key, { passed, failed }));
 process.exitCode = failed.length ? 1 : 0;

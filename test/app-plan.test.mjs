@@ -2342,9 +2342,9 @@ test('a push run tests the merges whose own runs were cancelled, and falls back 
   // A failed batch carries the apps its log reports as failed, or all of them when the log reports none.
   jobs = { 3: [{ id: 31, name: 'app-tests-batch (1/1, calmar niimath)', conclusion: 'failure' }] };
   const stamped = (...lines) => lines.map((line) => `2026-12-23T00:00:00.0000000Z ${line}\n`).join('');
-  logs = { 31: stamped('App batch: calmar niimath', 'App batch result: {"passed":["calmar"],"failed":["niimath"]}') };
+  logs = { 31: stamped('App batch: calmar niimath', 'App batch key: k1', 'App batch result k1: {"passed":["calmar"],"failed":["niimath"]}') };
   assert.deepEqual(JSON.parse((await plan()).selected_ids), sorted(['niimath', 'zarro']));
-  logs = { 31: stamped('App batch: calmar niimath', 'App batch result: {"passed":["calmar","niimath"],"failed":[]}') };
+  logs = { 31: stamped('App batch: calmar niimath', 'App batch key: k1', 'App batch result k1: {"passed":["calmar","niimath"],"failed":[]}') };
   assert.deepEqual(JSON.parse((await plan()).selected_ids), sorted(['calmar', 'niimath', 'zarro']));
   // Without the log nothing names the batch's apps. A diff from the last green
   // run would miss them when a nightly failed where the push had passed.
