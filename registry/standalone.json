@@ -7509,7 +7509,38 @@
       "desktop": true,
       "profile": "interactive",
       "assets": [],
-      "downloads": [],
+      "downloads": [
+        {
+          "kind": "cli",
+          "platform": "linux-x64",
+          "version": "0.2.20261224",
+          "url": "https://github.com/neurodesk/webapps/releases/download/pet-kinetics-v0.2.20261224/pet-kinetics-0.2.20261224-linux-x64.tar.gz",
+          "sha256": "4a9b481dc74444d370c9eddb89221cbba92b2a7276e3797609ef966b8f376c0e",
+          "bytes": 43289819,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/pet-kinetics-v0.2.20261224/pet-kinetics-0.2.20261224-linux-x64.tar.gz.validation.txt",
+          "command": "tar -xzf pet-kinetics-0.2.20261224-linux-x64.tar.gz\n./pet-kinetics-0.2.20261224-linux-x64/pet-kinetics pet_4d.nii.gz atlas_3d.nii.gz timing.csv results --model SRTM --reference 6"
+        },
+        {
+          "kind": "cli",
+          "platform": "macos-arm64",
+          "version": "0.2.20261224",
+          "url": "https://github.com/neurodesk/webapps/releases/download/pet-kinetics-v0.2.20261224/pet-kinetics-0.2.20261224-macos-arm64.pkg",
+          "sha256": "fd2fcb14addc953e39b425341af43a0498427425ada8ce819e9a419b1d73d9d0",
+          "bytes": 36738073,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/pet-kinetics-v0.2.20261224/pet-kinetics-0.2.20261224-macos-arm64.pkg.validation.txt",
+          "command": "sudo installer -pkg pet-kinetics-0.2.20261224-macos-arm64.pkg -target /\npet-kinetics self-check\npet-kinetics pet_4d.nii.gz atlas_3d.nii.gz timing.csv results --model SRTM --reference 6"
+        },
+        {
+          "kind": "cli",
+          "platform": "windows-x64",
+          "version": "0.2.20261224",
+          "url": "https://github.com/neurodesk/webapps/releases/download/pet-kinetics-v0.2.20261224/pet-kinetics-0.2.20261224-windows-x64.zip",
+          "sha256": "41c4f43c2b0810897926e7e715b20c7aad2cfeda610d33587c244fd56ce1956f",
+          "bytes": 32952133,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/pet-kinetics-v0.2.20261224/pet-kinetics-0.2.20261224-windows-x64.zip.validation.txt",
+          "command": "Expand-Archive -Path .\\pet-kinetics-0.2.20261224-windows-x64.zip -DestinationPath .\n.\\pet-kinetics-0.2.20261224-windows-x64\\pet-kinetics.exe pet_4d.nii.gz atlas_3d.nii.gz timing.csv results --model SRTM --reference 6"
+        }
+      ],
       "containers": []
     },
     "dce-mri": {
