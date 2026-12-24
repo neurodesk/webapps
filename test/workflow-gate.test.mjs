@@ -685,7 +685,7 @@ test('a skipped push or sweep never moves the base past a change the other would
   assert.equal(onMain('schedule', []).run, false, 'nothing changed since the last green run');
   assert.equal(onMain('schedule', ['docs/readme.md']).run, false);
   assert.equal(onMain('push', ['docs/readme.md']).run, true);
-  // A workflow without a shared pull request filter keeps a plain nightly run; its pushes still skip release bookkeeping.
+  // A workflow without a shared pull request filter keeps a plain nightly run; its other runs still skip release bookkeeping.
   const [sdc, neuroflow] = [await real('sdc-registration-gate'), await real('neuroflow')];
   for (const plain of [sdc, neuroflow]) assert.equal(mainWorkflow({ flow: plain, changedPaths: [], registry, event: 'schedule' }).run, true);
   const sdcRelease = new Map([versionBump('packages/sdc/package.json')]);
