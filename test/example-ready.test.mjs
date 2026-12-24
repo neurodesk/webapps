@@ -240,12 +240,17 @@ test('waitForExampleReady blames each failure only on its own network errors', a
   const warn = t.mock.method(console, 'warn', () => {});
   const page = Object.assign(new EventEmitter(), fakeBrowser([
     { state: 'error', message: 'Failed to fetch Load the example again to retry.' },
+    { state: 'error', message: 'Failed to fetch Load the example again to retry.' },
     { state: 'error', message: 'Could not download scan.nii.gz (HTTP 404). Load the example again to retry.' },
   ]));
   const { evaluate } = page;
-  // The first attempt loses its connection and aborts the example's other downloads. An
-  // unrelated request fails during the second attempt.
-  const failures = [['net::ERR_NAME_NOT_RESOLVED', 'net::ERR_ABORTED'], ['net::ERR_CONNECTION_RESET']];
+  // The first attempt loses its connection and aborts the example's other downloads. The
+  // second fails for a different reason. An unrelated request fails during the third.
+  const failures = [
+    ['net::ERR_NAME_NOT_RESOLVED', 'net::ERR_ABORTED'],
+    ['net::ERR_CONNECTION_RESET'],
+    ['net::ERR_TIMED_OUT'],
+  ];
   page.evaluate = () => {
     for (const errorText of failures.shift()) {
       page.emit('requestfailed', { url: () => 'https://huggingface.co/a/scan.nii.gz', failure: () => ({ errorText }) });
@@ -257,7 +262,8 @@ test('waitForExampleReady blames each failure only on its own network errors', a
     waitForExampleReady(page, 'case-1', { selectFirst: true, now: () => 0, sleep: async () => {} }),
     (error) => /HTTP 404/.test(error.message) && !/net::/.test(error.message),
   );
-  assert.match(warn.mock.calls[0].arguments[0], /\(net::ERR_NAME_NOT_RESOLVED huggingface\.co\)$/);
+  assert.match(warn.mock.calls[0].arguments[0], /\(failed requests: net::ERR_NAME_NOT_RESOLVED huggingface\.co\)$/);
+  assert.match(warn.mock.calls[1].arguments[0], /\(failed requests: net::ERR_CONNECTION_RESET huggingface\.co\)$/);
 });
 
 test('loadExample outlasts a three-minute outage however slowly each download fails', async (t) => {

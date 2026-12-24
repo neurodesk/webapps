@@ -36,7 +36,8 @@ test("page is cross-origin isolated (COOP/COEP active)", async ({ page }) => {
 analysisBrowserTests(test, automation.app, examples[0]);
 
 test("Example 1 (dynamic 4D ROI) and Example 2 (sign-separated auto-detection) compute verified flow and maps", async ({ page }) => {
-  test.setTimeout(480000);
+  // Two loads may each retry for 300 s, plus 120 s for the workflow.
+  test.setTimeout(720000);
   await page.goto("./");
 
   // Example 1: Dynamic 4D carotid ROI with linear background correction
@@ -84,7 +85,8 @@ test("Example 1 (dynamic 4D ROI) and Example 2 (sign-separated auto-detection) c
 });
 
 test("companion clear preserves example, primary replacement resets VENC, and Undo restores all", async ({ page }) => {
-  test.setTimeout(480000);
+  // Three loads may each retry for 300 s, plus 120 s for the workflow.
+  test.setTimeout(1020000);
   await page.goto("./");
 
   await loadExample(page, examples[0].id);
