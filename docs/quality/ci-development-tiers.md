@@ -914,8 +914,8 @@ NeuroFlow and the SDC registration gate start for a pull request only on their
 own paths: the builder, the template apps and NeuroFlow's scripts and tests;
 the SDC pipeline, the registration kernel and their reference pins. Both take
 hours of runner time. A merge starts no NeuroFlow run: from 12 November to 24
-December 2026, 57 of 60 such runs passed, one failed and two were cancelled, for
-about 20 macOS hours a week. Its nightly run has no filter, covers main and the
+December 2026, 57 of 60 such runs passed, one failed on a download and two were
+cancelled, for 77 macOS hours. Its nightly run has no filter, covers main and the
 packages its apps build on, and opens an issue when it fails. The SDC gate also
 starts on main for the files it imports from other packages. To test a change to
 a shared package before merging, dispatch the workflow on the branch.

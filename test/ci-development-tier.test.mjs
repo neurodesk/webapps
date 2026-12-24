@@ -102,7 +102,7 @@ test('ready and updated PRs run deferred native jobs; pushes and dispatches keep
       }
       const sweeps = dispatcher ? flow.jobs.gate.with.sweeps.split(' ').filter(Boolean) : null;
       for (const event_name of ['push', 'schedule', 'workflow_dispatch']) {
-        // neuroflow.yml's select job only narrows PR templates; push/schedule/dispatch skip it and run both templates.
+        // neuroflow.yml's select job only narrows PR templates; other events skip it and run both templates.
         const expected = file === 'neuroflow.yml' && id === 'select'
           ? false
           : dispatcher && id !== 'gate' && event_name === 'schedule' ? sweeps.includes(id) : true;
@@ -204,7 +204,7 @@ test('NeuroFlow and the SDC registration gate start for a pull request only on t
     const own = flow.on.pull_request.paths;
     assert.deepEqual(own.filter(isSharedFilter), [], `${file} filters pull requests on shared paths`);
     assert.equal(flow.jobs.gate.uses, './.github/workflows/pr-gate.yml', file);
-    // A nested file each pull request filter matches, which a push filter has to match too.
+    // A nested file each pull request filter matches, which the SDC gate's push filter has to match too.
     const sample = (filter) => filter.replace('**', 'nested/file.js').replace('*', 'name');
     for (const filter of own) assert.ok(pathGlob(filter).test(sample(filter)), `${file}: ${sample(filter)} is a file ${filter} matches`);
     assert.ok(flow.on.schedule.length, `${file} keeps its nightly run`);
