@@ -68,10 +68,10 @@ for (const failure of ["download", "unreadable image"]) {
   test(`a failed ${failure} can retry the same example`, async ({ page }) => {
     test.setTimeout(120000);
     let attempts = 0;
-    await page.route(exampleFile.url, async (route) => {
+    await page.route(exampleFile.url, (route) => {
       attempts++;
       if (attempts === 1) return route.fulfill({ status: failure === "download" ? 503 : 200, body: failure === "download" ? "" : "not an image" });
-      return route.fulfill({ response: await route.fetch() });
+      return route.continue();
     });
     await page.goto("./");
     const picker = page.getByRole("combobox", { name: "Input", exact: true });

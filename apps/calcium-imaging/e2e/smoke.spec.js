@@ -293,9 +293,9 @@ for (const failure of ["download", "corrupt bytes"]) {
   test(`a failed ${failure} can retry the same example`, async ({ page }) => {
     test.setTimeout(240000);
     let attempts = 0;
-    await page.context().route(exampleFile.url, async (route) => {
+    await page.context().route(exampleFile.url, (route) => {
       attempts++;
-      if (attempts > 1) return route.fulfill({ body: await exampleBytes(), contentType: "image/tiff" });
+      if (attempts > 1) return route.fallback();
       return route.fulfill(failure === "download" ? { status: 503, body: "" } : { status: 200, body: "not the example" });
     });
     await page.goto("/");
@@ -306,7 +306,7 @@ for (const failure of ["download", "corrupt bytes"]) {
     await expect(picker).toBeEnabled();
     await selectExample(page, example.id);
     await expect(page.locator("#runButton")).toBeEnabled();
-    expect(attempts).toBe(2);
+    expect(attempts).toBeGreaterThanOrEqual(2);
   });
 }
 

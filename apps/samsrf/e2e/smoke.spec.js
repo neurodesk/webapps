@@ -322,10 +322,10 @@ test("a failed example download can be retried", async ({ page }) => {
   await serveLocalExample(page);
   let attempts = 0;
   const aperturesFile = example.files.find(({ role }) => role === "apertures");
-  await page.route(aperturesFile.url, async (route) => {
+  await page.route(aperturesFile.url, (route) => {
     attempts++;
     if (attempts === 1) return route.fulfill({ status: 404, body: "" });
-    return route.fulfill({ body: await exampleBytes(aperturesFile) });
+    return route.fallback();
   });
   await page.goto("/");
   const picker = page.getByRole("combobox", { name: "Input", exact: true });

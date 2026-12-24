@@ -156,7 +156,7 @@ test("a failed example download is retried with the real, checksummed bytes", as
   await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toContainText("256 × 256 × 41");
   await expect(page.locator("#runButton")).toBeEnabled();
-  expect(served).toBe(1);
+  expect(served).toBeGreaterThanOrEqual(1);
 });
 
 test("a measured PSF on an odd-sized TIFF stack gives the Node result", async ({ page }) => {

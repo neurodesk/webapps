@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { COMPUTE_PORT, COMPUTE_TOKEN, E2E_ROOT } from "../playwright.config.js";
 import { writeMrc } from "../../../test-utils/relion-simulator.mjs";
 import { waitForExampleReady } from "../../../test-utils/example-ready.mjs";
-import { selectExample } from "../../../test-utils/load-example.mjs";
+import { downloadedBytes, selectExample } from "../../../test-utils/load-example.mjs";
 
 const example = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8")).find((item) => item.id === "relion-tutorial");
 const COMPUTE_URL = `http://127.0.0.1:${COMPUTE_PORT}`;
@@ -97,13 +97,9 @@ test("the RELION tutorial runs from import to post-processing", async ({ page })
   test.setTimeout(300000);
   await connect(page);
   const project = await createProject(page, "Tutorial chain");
-  const checksums = page.waitForResponse(response => {
-    let request = response.request();
-    while (request.redirectedFrom()) request = request.redirectedFrom();
-    return request.url() === example.files[0].url && response.ok();
-  });
+  const checksums = downloadedBytes(page, example.files[0].url);
   await loadExample(page);
-  expect((await (await checksums).body()).length).toBe(example.files[0].bytes);
+  expect((await checksums).length).toBe(example.files[0].bytes);
   await expect(page.locator("#option-angpix")).toHaveValue("0.885");
   await expect(page.locator("#input-movies-pattern")).toHaveValue("*.tiff");
   await expect(page.locator("#stepForm .nd-file-info")).toContainText("24 of 25 files match");

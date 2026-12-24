@@ -131,7 +131,7 @@ test("a failed example download can be retried", async ({ page }) => {
   await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toHaveText("experiment_1_smfish_fov_1.tif · 23 × 650 × 500 · uint16");
   await expect(page.locator("#runButton")).toBeEnabled();
-  expect(attempts).toBe(failed + 1);
+  expect(attempts).toBeGreaterThan(failed);
 });
 
 test("a corrupt example file is reported and leaves no input", async ({ page }) => {

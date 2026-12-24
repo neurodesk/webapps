@@ -34,3 +34,19 @@ export async function selectExample(page, id, { timeoutMs = 300_000, retry = tru
     if (limit) info.setTimeout(limit + Date.now() - started);
   }
 }
+
+/**
+ * The bytes of the next complete download of `url`. Call it before the load and
+ * await it afterwards: a download that breaks off and is retried does not count.
+ *
+ * @param {import('@playwright/test').Page} page
+ * @param {string} url
+ */
+export async function downloadedBytes(page, url) {
+  const response = await page.waitForResponse(async (candidate) => {
+    let request = candidate.request();
+    while (request.redirectedFrom()) request = request.redirectedFrom();
+    return request.url() === url && candidate.ok() && await candidate.finished() === null;
+  });
+  return response.body();
+}

@@ -4,7 +4,7 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { selectExample } from "../../../test-utils/load-example.mjs";
+import { downloadedBytes, selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
@@ -56,15 +56,11 @@ for (const example of examples) {
   test(`example ${example.id} runs the demonstration and downloads its unchanged image`, async ({ page }) => {
     test.setTimeout(120000);
     await page.goto("/");
-    const responsePromise = page.waitForResponse(response => {
-      let request = response.request();
-      while (request.redirectedFrom()) request = request.redirectedFrom();
-      return request.url() === example.files[0].url && response.ok();
-    });
+    const downloaded = downloadedBytes(page, example.files[0].url);
     await selectExample(page, example.id);
     await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, { timeout: 120000 });
     await expect(page.locator("#runButton")).toBeEnabled();
-    const inputBytes = await (await responsePromise).body();
+    const inputBytes = await downloaded;
     expect(inputBytes.length).toBeGreaterThan(0);
     await page.locator("#runButton").click();
     await expect(page.locator("#statusText")).toHaveText("Input copy ready · no scientific processing applied");

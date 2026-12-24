@@ -2,7 +2,7 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { selectExample } from '../../../test-utils/load-example.mjs';
+import { downloadedBytes, selectExample } from '../../../test-utils/load-example.mjs';
 
 const examples = JSON.parse(readFileSync(new URL('../examples.json', import.meta.url), 'utf8'));
 const automation = JSON.parse(readFileSync(new URL('../automation.json', import.meta.url), 'utf8'));
@@ -71,15 +71,11 @@ for (const example of examples) {
   test(`example ${example.id} loads hosted bytes, runs characterisation, opens Report and downloads CSV`, async ({ page }) => {
     test.setTimeout(180000);
     await page.goto('/');
-    const responsePromise = page.waitForResponse((response) => {
-      let request = response.request();
-      while (request.redirectedFrom()) request = request.redirectedFrom();
-      return request.url() === example.files[0].url && response.ok();
-    });
+    const downloaded = downloadedBytes(page, example.files[0].url);
     await selectExample(page, example.id);
     await expect(page.locator('#fileInfo')).toContainText(example.files[0].name, { timeout: 120000 });
     await expect(page.locator('#runButton')).toBeEnabled({ timeout: 60000 });
-    const inputBytes = await (await responsePromise).body();
+    const inputBytes = await downloaded;
     expect(inputBytes.length).toBe(example.files[0].bytes);
 
     await page.locator('#runButton').click();
