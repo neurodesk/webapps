@@ -751,25 +751,28 @@ jobs:
       # is new or its page changed. Artifacts carry the recordings from run to run, because
       # the full Actions cache evicts entries within a day. Without them every step runs live.
       - name: Restore the steps an earlier run recorded
+        id: recorded
         env:
           GH_TOKEN: ${{ github.token }}
           RECORDINGS: agent-recordings-${{ matrix.target }}-${{ matrix.shard }}
         run: |
-          if ! artifacts=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$RECORDINGS&per_page=100"); then
-            echo '::warning::Could not look up the recorded steps; the model runs every step.'
+          # Without `keep`, this run does not upload its own, possibly partial, recordings
+          # as a newer set than the one it could not read.
+          run_live() {
+            rm -rf .e2e/cache
+            echo '::warning::Could not restore the recorded steps; the model runs every step.'
             exit 0
-          fi
-          id=$(jq -r --arg branch "$GITHUB_REF_NAME" '[.artifacts[] | select(.expired | not) | select(.workflow_run | .head_repository_id == .repository_id and (.head_branch == "main" or .head_branch == $branch))] | max_by(.created_at).id // empty' <<< "$artifacts")
-          if [ -z "$id" ]; then
-            echo '::notice::No recorded steps to replay; the model runs every step.'
-            exit 0
-          fi
-          if ! gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/agent-recordings.zip"; then
-            echo '::warning::Could not download the recorded steps; the model runs every step.'
-            exit 0
-          fi
+          }
           mkdir -p .e2e/cache
-          unzip -q "$RUNNER_TEMP/agent-recordings.zip" -d .e2e/cache
+          artifacts=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$RECORDINGS&per_page=100") || run_live
+          id=$(jq -r --arg branch "$GITHUB_REF_NAME" '[.artifacts[] | select(.expired | not) | select(.workflow_run | .head_repository_id == .repository_id and (.head_branch == "main" or .head_branch == $branch))] | max_by(.created_at).id // empty' <<< "$artifacts") || run_live
+          if [ -n "$id" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/agent-recordings.zip" || run_live
+            unzip -q "$RUNNER_TEMP/agent-recordings.zip" -d .e2e/cache || run_live
+          else
+            echo '::notice::No recorded steps to replay; the model runs every step.'
+          fi
+          echo 'keep=true' >> "$GITHUB_OUTPUT"
       # Each target runs the selected tests in six shards on one worker each (12 jobs
       # scheduled across a rolling max-parallel: 3 pool). With 213 apps and ~1,134 agent
       # actions per target, three shards reached 100-120 minutes and timed out at 120
@@ -799,7 +802,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
       - name: Keep the recorded steps for the next run
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.recorded.outputs.keep == 'true' }}
         uses: actions/upload-artifact@v7
         with:
           name: agent-recordings-${{ matrix.target }}-${{ matrix.shard }}

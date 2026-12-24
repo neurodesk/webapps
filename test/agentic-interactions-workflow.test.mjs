@@ -89,44 +89,63 @@ test('a shard replays the newest steps its own branch or main recorded, and noth
     id, expired, created_at: `2026-12-${day}T06:00:00Z`,
     workflow_run: { head_branch: branch, head_repository_id: from, repository_id: REPOSITORY },
   });
-  const restore = async (artifacts, { branch = 'main', listExit = 0, downloadExit = 0 } = {}) => {
+  // A shell function, because Git Bash on Windows would start the installed gh.
+  const gh = `gh() {
+  case "$2" in
+    "repos/owner/webapps/actions/artifacts?name=recordings&per_page=100") cat list.json; return "$LIST_EXIT" ;;
+    repos/owner/webapps/actions/artifacts/*/zip) local id=\${2%/zip}; cat "\${id##*/}.zip"; return "$DOWNLOAD_EXIT" ;;
+    *) echo "unexpected request: $*" >&2; return 9 ;;
+  esac
+}
+`;
+  const restore = async (artifacts, { branch = 'main', listExit = 0, downloadExit = 0, list, zip } = {}) => {
     const root = await scratch(t);
-    const bin = join(root, 'bin');
-    await mkdir(bin);
     for (const { id } of artifacts) {
       await mkdir(join(root, `artifact-${id}`));
       await writeFile(join(root, `artifact-${id}`, 'step.json'), String(id));
       execFileSync('python3', ['-I', '-m', 'zipfile', '-c', join(root, `${id}.zip`), join(root, `artifact-${id}`, 'step.json')]);
+      if (zip) await writeFile(join(root, `${id}.zip`), zip(await readFile(join(root, `${id}.zip`))));
     }
-    await writeFile(join(root, 'list.json'), JSON.stringify({ artifacts }));
-    await writeFile(join(bin, 'gh'), `#!/usr/bin/env bash
-case "$2" in
-  "repos/owner/webapps/actions/artifacts?name=recordings&per_page=100") cat list.json; exit ${listExit} ;;
-  repos/owner/webapps/actions/artifacts/*/zip) id=\${2%/zip}; cat "\${id##*/}.zip"; exit ${downloadExit} ;;
-  *) echo "unexpected request: $*" >&2; exit 9 ;;
-esac
-`, { mode: 0o755 });
-    const annotation = shell(restoreSteps.run, root, { PATH: `${bin}${delimiter}${process.env.PATH}`, RUNNER_TEMP: root, RECORDINGS: 'recordings', GITHUB_REPOSITORY: 'owner/webapps', GITHUB_REF_NAME: branch });
-    return String(annotation) || readFile(join(root, '.e2e/cache/step.json'), 'utf8');
+    await writeFile(join(root, 'list.json'), list ?? JSON.stringify({ artifacts }));
+    await writeFile(join(root, 'output'), '');
+    const annotation = String(shell(gh + restoreSteps.run, root, {
+      LIST_EXIT: listExit, DOWNLOAD_EXIT: downloadExit, GITHUB_OUTPUT: join(root, 'output'), RUNNER_TEMP: root,
+      RECORDINGS: 'recordings', GITHUB_REPOSITORY: 'owner/webapps', GITHUB_REF_NAME: branch,
+    }));
+    const steps = await readFile(join(root, '.e2e/cache/step.json'), 'utf8').catch(() => null);
+    const [, keep = ''] = (await readFile(join(root, 'output'), 'utf8')).match(/^keep=(.*)$/m) ?? [];
+    const uploads = runInNewContext(keepSteps.if.slice(3, -2), { cancelled: () => false, steps: { [restoreSteps.id]: { outputs: { keep } } } });
+    return { steps, uploads, annotation: annotation.match(/^::\w+::/)?.[0] };
   };
-  assert.equal(await restore([artifact(1, 21), artifact(2, 23), artifact(3, 22)]), '2', 'the newest recording wins');
-  assert.equal(await restore([artifact(1, 21), artifact(2, 23, { from: 8 })]), '1', 'a fork may name its branch main');
-  assert.equal(await restore([artifact(1, 21), artifact(2, 23, { branch: 'topic' })]), '1', 'main ignores other branches');
-  assert.equal(await restore([artifact(1, 21), artifact(2, 23, { branch: 'topic' })], { branch: 'topic' }), '2');
-  assert.equal(await restore([artifact(1, 21), artifact(2, 23, { expired: true })]), '1');
-  assert.match(await restore([]), /^::notice::No recorded steps/);
-  assert.match(await restore([artifact(1, 21)], { listExit: 1 }), /^::warning::Could not look up/);
-  assert.match(await restore([artifact(1, 21)], { downloadExit: 1 }), /^::warning::Could not download/);
+  const replays = id => ({ steps: id, uploads: true, annotation: undefined });
+  assert.deepEqual(await restore([artifact(1, 21), artifact(2, 23), artifact(3, 22)]), replays('2'), 'the newest recording wins');
+  assert.deepEqual(await restore([artifact(1, 21), artifact(2, 23, { from: 8 })]), replays('1'), 'a fork may name its branch main');
+  assert.deepEqual(await restore([artifact(1, 21), artifact(2, 23, { branch: 'topic' })]), replays('1'), 'main ignores other branches');
+  assert.deepEqual(await restore([artifact(1, 21), artifact(2, 23, { branch: 'topic' })], { branch: 'topic' }), replays('2'));
+  assert.deepEqual(await restore([artifact(1, 21), artifact(2, 23, { expired: true })]), replays('1'));
+  assert.deepEqual(await restore([]), { steps: null, uploads: true, annotation: '::notice::' }, 'the first run records a new set');
+
+  // The shard still runs, but its possibly partial set must not replace the one it could not read.
+  const runsLive = { steps: null, uploads: false, annotation: '::warning::' };
+  for (const [failure, options] of Object.entries({
+    'failed lookup': { listExit: 1 },
+    'lookup that is not JSON': { list: '<html>502 Bad Gateway</html>' },
+    'lookup without artifacts': { list: '{"message":"unexpected"}' },
+    'failed download': { downloadExit: 1 },
+    'empty download': { zip: () => '' },
+    'truncated download': { zip: bytes => bytes.subarray(0, bytes.length - 30) },
+  })) assert.deepEqual(await restore([artifact(1, 21)], options), runsLive, failure);
 });
 
 test('a shard keeps what it recorded when a test fails or the step times out', async () => {
   const order = [restoreSteps, interact, keepSteps].map(step => job.steps.indexOf(step));
   assert.deepEqual(order, [...order].sort((a, b) => a - b));
   assert.deepEqual(job.permissions, { contents: 'read', actions: 'read' });
-  assert.equal(keepSteps.if, '${{ !cancelled() }}');
+  assert.equal(restoreSteps.env.GH_TOKEN, '${{ github.token }}');
+  assert.match(keepSteps.if, /!cancelled\(\)/);
   assert.equal(keepSteps.with.path, '.e2e/cache/');
   assert.equal(keepSteps.with['include-hidden-files'], true);
-  assert.match(await readFile(new URL('../e2e.config.ts', import.meta.url), 'utf8'), /cache: 'read-write',/);
+  assert.match(await readFile(new URL('../e2e.config.ts', import.meta.url), 'utf8'), /^ *cache: 'read-write',/m);
 });
 
 test('the workspace e2e catalog checks the apps SMOKE_APPS lists against the built site, or every app', async t => {
