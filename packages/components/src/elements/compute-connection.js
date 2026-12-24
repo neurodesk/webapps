@@ -5,6 +5,7 @@ import { bindInfoTooltips, renderInfoIcon } from '../ui/bindInfoTooltips.js';
 
 let nextId = 0;
 
+const SETUP = 'Download and set up compute server';
 const JOBS_HINT = 'Keep this tab open and save results: finished jobs are deleted after 1 hour by default. ';
 const JOBS_HELP = 'The server ties your jobs to this tab. If you close the tab or disconnect, you lose access to them, '
   + 'even to a job that is still running, and pairing again does not bring them back. '
@@ -191,7 +192,7 @@ export function defineComputeConnection(view = globalThis.window) {
         }
         const pageOrigin = this.ownerDocument.defaultView?.location?.origin || '';
         const isDesktopOffline = Boolean(this.ownerDocument.documentElement?.hasAttribute('data-neurodesk-offline'));
-        this.#set('error', describeConnectionError(error, { pageOrigin, baseUrl, isDesktopOffline }).message);
+        this.#set('error', describeConnectionError(error, { pageOrigin, baseUrl, isDesktopOffline, setupSteps: this.#setup.hidden ? '' : SETUP }).message);
         return null;
       }
     }
@@ -250,7 +251,7 @@ export function defineComputeConnection(view = globalThis.window) {
       }
       const text = parts.join(' · ');
       if (info.simulated) return `${text}. Simulated mode: results are placeholders, not scientific results.`;
-      if (this.missingGpu) return `${text}. These jobs need an NVIDIA GPU. Without a usable one they are refused or fail; with --cpu they take about a day or longer. Run ./neurodesk-compute doctor on the server.`;
+      if (this.missingGpu) return `${text}. These jobs normally need an NVIDIA GPU. Run ./neurodesk-compute doctor on the server to check it.`;
       return text;
     }
 
@@ -400,7 +401,7 @@ export function defineComputeConnection(view = globalThis.window) {
       this.#setup = doc.createElement('button');
       this.#setup.type = 'button';
       this.#setup.className = 'nd-btn nd-btn-secondary nd-btn-sm';
-      this.#setup.textContent = 'Download and set up compute server';
+      this.#setup.textContent = SETUP;
       this.append(
         field('Server address', this.#address, 'The address printed when neurodesk-compute starts, for example https://192.168.1.20:8765.'),
         field('Pairing code', this.#token, 'The server prints it after “pair code:” when it starts.'),
@@ -435,6 +436,8 @@ export function defineComputeConnection(view = globalThis.window) {
 
     // The shell's Standalone dialog holds the setup steps (registry/standalone.json, computeServer).
     #onSetup = () => {
+      // Safari does not focus a clicked button; the dialog returns focus to what had it.
+      this.#setup.focus({ preventScroll: true });
       this.ownerDocument.querySelector('[data-neurodesk-shell-control="standalone"]')?.click();
     };
   }, view);

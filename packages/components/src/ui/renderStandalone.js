@@ -118,6 +118,7 @@ function appendRich(parent, text, doc) {
 }
 
 const NVIDIA_TOOLKIT_GUIDE = 'https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html';
+const NAMED_ADDRESS = 'https://compute.example.org:8765';
 const DOCKER_SERVER = {
   required: {
     heading: 'Compute server · Linux with NVIDIA GPU',
@@ -170,7 +171,6 @@ function renderDockerServer({ title, app, installed, section, element, command }
   const stepHeading = text => root.append(element('h4', `${step += 1}. ${text}`));
 
   if (!server.bundled) {
-    const siteCertificate = () => command(root, 'compute-tls', `${start} --tls-cert /path/to/cert.pem --tls-key /path/to/key.pem`);
     const container = app.containers.find(item => item.id === (server.container ?? server.tool));
     if (installed) root.append(element('p', 'This installed application does not open links. Open this webapp in a browser to use them.', { className: 'nd-message' }));
     root.append(element('p', needs));
@@ -204,39 +204,36 @@ function renderDockerServer({ title, app, installed, section, element, command }
     command(root, 'compute-pull', server.tool === 'nesvor' ? './neurodesk-compute pull --runner docker' : `docker pull ${container.dockerImage}`);
     root.append(element('p', 'You need this image once. The download needs internet access and can take a while.'));
 
+    // The certificate is chosen before the first start: a second server cannot use the same data folder and port.
     stepHeading('Start the server');
-    command(root, 'compute-start', start);
-    if (server.gpu === 'optional') {
-      root.append(element('p', 'If the machine has an NVIDIA GPU that Docker cannot use, for example because the NVIDIA Container Toolkit is missing, use the CPU instead:'));
-      command(root, 'compute-cpu', `${start} --cpu`);
+    root.append(rich('p', installed
+      ? 'This application accepts only a certificate that this computer already trusts, for example one from your site. Replace these example paths:'
+      : '**For routine or clinical use**, start it with a certificate that your browsers already trust, for example one from your site. Replace these example paths:'));
+    command(root, 'compute-tls', `${start} --tls-cert /path/to/cert.pem --tls-key /path/to/key.pem`);
+    root.append(element('p', `The server’s address is then the name in the certificate, such as ${NAMED_ADDRESS}, not a numeric address that it prints.`));
+    if (!installed) {
+      root.append(rich('p', '**For testing and development**, the server can make its own certificate:'));
+      command(root, 'compute-start', start);
     }
-    root.append(element('p', 'Leave this terminal open. It prints the server’s https:// addresses and a line that starts with “pair code:”. That is the pairing code for step 5.'));
-    if (!installed) root.append(element('p', 'Use an address that the computer with your browser can reach, such as https://192.168.1.20:8765. Use localhost only if the browser runs on the compute machine.'));
-    root.append(element('p', 'Ctrl+C stops the server and any running job.'));
+    if (server.gpu === 'optional') root.append(element('p', 'If the machine has an NVIDIA GPU that Docker cannot use, for example because the NVIDIA Container Toolkit is missing, add --cpu to your start command.'));
+    root.append(element('p', 'Leave this terminal open. After “pair code:” it prints the pairing code for step 5. Ctrl+C stops the server and any running job.'));
 
     if (installed) {
       stepHeading('Allow the server in this application');
-      root.append(element('p', 'This application needs a certificate that this computer already trusts, for example one from your site. It cannot accept the one that the server makes itself. Replace these example paths:'));
-      siteCertificate();
       root.append(element('p', 'It connects only to servers that you name when you start it. Close it, set this variable in a terminal and start it again from there. Use the name in the certificate:'));
-      command(root, 'compute-origins', 'export NEURODESK_COMPUTE_ORIGINS=https://compute.example.org:8765');
+      command(root, 'compute-origins', `export NEURODESK_COMPUTE_ORIGINS=${NAMED_ADDRESS}`);
       root.append(element('p', 'On Windows, in PowerShell:'));
-      command(root, 'compute-origins-windows', "$env:NEURODESK_COMPUTE_ORIGINS = 'https://compute.example.org:8765'");
+      command(root, 'compute-origins-windows', `$env:NEURODESK_COMPUTE_ORIGINS = '${NAMED_ADDRESS}'`);
     } else {
       stepHeading('Allow the server in your browser');
-      root.append(rich('p', '**For routine or clinical use**, start the server with a certificate that your browsers already trust, for example one from your site. There is then no browser warning. Replace these example paths:'));
-      siteCertificate();
-      root.append(rich('p', '**For testing and development**, you can accept the certificate that the server makes itself. Check first that it really comes from your server. In a second terminal on the compute machine, show the fingerprint of the file that the server names after “tls:”:'));
+      root.append(element('p', 'With a trusted certificate there is nothing to accept. If the server made its own, check it before you accept it. In a second terminal on the compute machine, show its SHA-256 fingerprint. Use the path that the server prints after “tls:”, for example:'));
       command(root, 'compute-fingerprint', 'openssl x509 -noout -fingerprint -sha256 -in ~/.local/share/neurodesk-compute/cert.pem');
       steps(
         'In the browser you use for this webapp, open the printed address in a new tab. The browser warns you about the certificate.',
-        'View the certificate and compare its fingerprint with the one in the terminal, ignoring colons and capital letters. Continue only if they match.',
-        'When a page opens, you can close that tab. The browser may ask again after some days.',
+        'View the certificate: look in the warning’s details, or select the warning beside the page address. Compare its SHA-256 fingerprint with the one in the terminal, ignoring colons and capital letters.',
+        'Only if they match, choose to continue to the site; the option is in the warning’s details. When a page opens, you can close that tab. The browser may ask again after some days.',
       );
-      disclosure('Where to find the certificate in each browser',
-        'Chrome or Edge: select **Not secure** next to the page address, then the certificate details. To continue, select **Advanced**, then the link that ends in “(unsafe)”.',
-        'Firefox: select **Advanced**, then **View Certificate**. To continue, select **Accept the Risk and Continue**.',
-        'Safari: select **Show Details** or **Show Certificate**, depending on the version, and view the certificate. To continue, choose to visit the website.');
+      root.append(element('p', 'If the browser offers no way to continue, use a trusted certificate.'));
       root.append(rich('p', 'With either certificate, the browser may ask in step 5 whether this site can access devices on your local network, or apps and services on this device. Select **Allow**, or the webapp cannot reach the server.'));
       disclosure('If you blocked local network access',
         'Chrome or Edge: select the icon to the left of the page address, open the site settings and allow **Local network** (older versions: **Local network access**). For a server on the same computer, allow **Loopback network**.',
@@ -251,16 +248,15 @@ function renderDockerServer({ title, app, installed, section, element, command }
     server.connect,
     server.bundled ? `Check that **Server address** is ${origin}, the address of this page. If it names another server, replace it.`
       : installed ? 'Enter the address from step 4 in **Server address**, including https:// and :8765.'
-        : 'Enter the printed address in **Server address**, including https:// and :8765.',
+        : `In **Server address**, enter the name in your trusted certificate, such as ${NAMED_ADDRESS}. With the server’s own certificate, enter a printed address that this computer can reach, such as https://192.168.1.20:8765; localhost works only on the compute machine itself.`,
     'Enter the code printed after “pair code:” in **Pairing code**, then select **Connect**.',
-    server.gpu === 'required' && 'Check that the message names your GPU. If it says “no GPU visible”, jobs are refused or fail: stop the server, fix what doctor reports and start it again.',
+    server.gpu === 'required' && 'Check that the message names your GPU. If it says “no GPU visible”, stop the server, fix what doctor reports and start it again.',
   ].filter(Boolean));
 
   stepHeading('Run and save your results');
   if (server.run) root.append(rich('p', server.run));
   root.append(element('p', 'Keep this tab open until you have saved your results. If you close it, you lose access to its jobs, even to one that is still running, and pairing again does not bring them back.'));
-  root.append(element('p', 'The server deletes finished jobs after one hour. To keep them for a day, for example, add --retain 24h to your start command:'));
-  command(root, 'compute-retain', `${start} --retain 24h`);
+  root.append(element('p', 'The server deletes finished jobs after one hour. To keep them for a day, for example, add --retain 24h to your start command.'));
 
   if (server.bundled) {
     root.append(element('a', 'Compute server documentation', { href: server.documentation }));

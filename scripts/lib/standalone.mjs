@@ -70,7 +70,7 @@ function validateDownloads(downloads, id) {
 
 // Shared modules the app shell imports at run time (Standalone dialog, page-wide drop, handoff sweep).
 /** Build or checksum instructions the Standalone dialog must never show users; a certificate's fingerprint is no download checksum. */
-export const DIALOG_FORBIDDEN = /cargo build|compile from source|make macos-release|sha-256|(?<!-fingerprint -)sha256|shasum|Prepare this upstream/i;
+export const DIALOG_FORBIDDEN = /cargo build|compile from source|make macos-release|sha-256(?! fingerprint)|(?<!-fingerprint -)sha256|shasum|Prepare this upstream/i;
 
 export const SHELL_COMPONENTS = [
   'core/dom.js', 'ui/ConsoleOutput.js', 'ui/renderInfoDialog.js', 'ui/renderStandalone.js', 'ui/pageDrop.js', 'ui/memoryCrash.js', 'file-io/detectFiles.js', 'handoff/index.js', 'handoff/receive.js', 'styles/imaging-workspace.css', 'styles/base.css',
@@ -95,9 +95,10 @@ export function validateComputeServer(server, id, containers) {
   if (server.name !== 'neurodesk-compute' || !/^https:\/\/github\.com\/neurodesk\/webapps\//.test(server.documentation)) throw new Error(`${id}: invalid compute server metadata`);
   // The dialog's setup steps: docker on one machine (NeSVoR or another tool) or a user's own server on a Slurm cluster.
   if (server.runner !== undefined && server.runner !== 'slurm') throw new Error(`${id}: compute server runner must be slurm or left out`);
+  if (server.tool !== undefined && (typeof server.tool !== 'string' || !server.tool.trim())) throw new Error(`${id}: compute server tool must be a non-empty string`);
   // The dialog pulls this container, whose id is the tool's unless `container` names it.
   if (server.runner !== 'slurm' && (!server.tool || !containers.find(item => item.id === (server.container ?? server.tool))?.dockerImage)) throw new Error(`${id}: a Docker compute server needs a tool and its container with a dockerImage`);
-  if (Object.hasOwn(server, 'bundled')) throw new Error(`${id}: only scripts/package-compute-server.mjs sets bundled`);
+  if (Object.hasOwn(server, 'bundled')) throw new Error(`${id}: only the compute server packager sets bundled`);
   if (server.gpu !== undefined && !['required', 'optional', 'none'].includes(server.gpu)) throw new Error(`${id}: compute server gpu must be required, optional, or none`);
   // The dialog's app-specific steps, with control names in **bold**.
   for (const key of ['connect', 'run']) {

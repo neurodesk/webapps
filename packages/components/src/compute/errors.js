@@ -61,7 +61,7 @@ function isPrivateOrLocalHost(hostname) {
  * CORS origin rejections and unreachable hosts with the same opaque TypeError, so
  * the explanation is derived from the two origins and environment.
  */
-export function describeConnectionError(error, { pageOrigin = '', baseUrl = '', isDesktopOffline = false } = {}) {
+export function describeConnectionError(error, { pageOrigin = '', baseUrl = '', isDesktopOffline = false, setupSteps = '' } = {}) {
   if (error instanceof ComputeError && error.code === 'invalid-address') return { code: error.code, message: error.message };
   if (error?.name === 'AbortError') return { code: 'cancelled', message: 'Connection cancelled' };
   if (error instanceof ComputeError && error.status === 401) {
@@ -105,7 +105,7 @@ export function describeConnectionError(error, { pageOrigin = '', baseUrl = '', 
   if (target?.protocol === 'https:') {
     const certificate = isDesktopOffline
       ? 'The desktop suite needs a server certificate that this computer trusts; it cannot accept the server’s own.'
-      : `If the server uses its own certificate, open ${baseUrl}/api/v1/info in a new tab once, accept the certificate, then connect again.`;
+      : `If the server uses its own certificate, check and accept it first${setupSteps && `: “${setupSteps}” shows how`}. Clinical use needs a certificate that the browser already trusts.`;
     return {
       code: 'unreachable',
       message: `Could not reach ${target.host}. ${certificate} Otherwise check the address, port and firewall.${pnaHint}${desktopHint}`,

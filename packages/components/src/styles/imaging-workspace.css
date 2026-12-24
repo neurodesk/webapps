@@ -937,6 +937,7 @@ dialog.nd-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
 .nd-dialog-body h3 { margin: var(--nd-space-lg) 0 var(--nd-space-xs); padding-bottom: var(--nd-space-xs); border-bottom: 1px solid var(--nd-color-border); color: var(--nd-color-primary); font-size: 0.9rem; font-weight: 600; }
 .nd-dialog-body h3:first-child { margin-top: 0; }
 .nd-dialog-section {
+  overflow-wrap: break-word;
   padding: var(--nd-space-lg);
   border: 1px solid var(--nd-color-border);
   border-radius: var(--nd-radius-sm);

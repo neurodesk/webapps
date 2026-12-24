@@ -111,17 +111,21 @@ test('the panel leads to the setup steps until it is connected or served by the 
   const window = setup();
   const { document } = window;
   let opened = 0;
+  let focused;
   const standalone = document.createElement('button');
   standalone.dataset.neurodeskShellControl = 'standalone';
-  standalone.addEventListener('click', () => { opened += 1; });
+  standalone.addEventListener('click', () => { opened += 1; focused = document.activeElement; });
   const { createClient } = fakeClient({ service: 'neurodesk-compute', tools: [{ id: 'sct', version: '7.3', gpuRequired: false }], runner: 'docker' });
   const panel = createComputeConnection({ autodetect: false, createClient }, document);
   document.body.append(standalone, panel);
   const button = [...panel.querySelectorAll('button')].find(item => item.textContent === 'Download and set up compute server');
   assert.equal(button.hidden, false);
   assert.equal(button.classList.contains('nd-btn-primary'), false);
+  // Like Safari, jsdom leaves focus where it was when a button is clicked. The dialog returns focus to what had it.
+  panel.addressInput.focus();
   button.click();
   assert.equal(opened, 1);
+  assert.equal(focused, button);
   panel.address = 'https://compute.example:8765';
   panel.token = 'code';
   await panel.connect();
@@ -193,7 +197,7 @@ test('a missing GPU is a warning only for tools that need one', async () => {
   assert.equal(nesvor.state, 'connected');
   assert.equal(nesvor.missingGpu, true);
   assert.equal(nesvor.message.className, 'nd-message warning');
-  assert.match(nesvor.message.textContent, /no GPU visible\. These jobs need an NVIDIA GPU.*refused or fail.*--cpu.*a day or longer.*neurodesk-compute doctor/);
+  assert.match(nesvor.message.textContent, /no GPU visible\. These jobs normally need an NVIDIA GPU\. Run \.\/neurodesk-compute doctor/);
   for (const [tool, words] of [['sct', /docker, no GPU needed$/], ['histo2mri', /no GPU visible, runs on the CPU$/]]) {
     const panel = await connect(tool);
     assert.equal(panel.missingGpu, false, tool);
@@ -245,7 +249,7 @@ test('network failures are explained from the two origins', async () => {
   assert.match(panel.message.textContent, /HTTPS/);
   panel.address = 'https://192.168.1.20:8765';
   await panel.connect();
-  assert.match(panel.message.textContent, /accept the certificate/);
+  assert.match(panel.message.textContent, /check and accept it first: “Download and set up compute server” shows how\. Clinical use/);
 });
 
 test('a token in the page URL is discarded and removed from the address bar', async () => {

@@ -140,5 +140,6 @@ export function normalizeBaseUrl(input: string): string;
 export function isLoopback(baseUrl: string): boolean;
 export function describeConnectionError(
   error: unknown,
-  context?: { pageOrigin?: string; baseUrl?: string; isDesktopOffline?: boolean },
+  /** `setupSteps` names the control that opens the steps for checking the server's certificate. */
+  context?: { pageOrigin?: string; baseUrl?: string; isDesktopOffline?: boolean; setupSteps?: string },
 ): { code: string; message: string };
