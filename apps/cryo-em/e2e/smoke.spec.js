@@ -67,9 +67,26 @@ const COMMANDS = { MotionCorr: "motioncorr", Class2D: "class2d", InitialModel: "
 
 /**
  * Projects with jobs that already ran, answered in place of the server's own:
- * `{ [project]: { [directory]: { status, files: { [name]: bytes } } } }`.
+ * `{ [project]: { [directory]: { status, files: { [name]: bytes } } } }`. A job of
+ * status "running" ends when the test calls `finish(directory)`. `projectRead`
+ * can hold or fail reading a project, and `submitted()` gives the specs sent; the
+ * server refuses each, so no job follows.
  */
 async function serveProjects(page, contents) {
+  await page.addInitScript(() => {
+    window.submittedSpecs = [];
+    const append = FormData.prototype.append;
+    FormData.prototype.append = function (name, value, ...rest) {
+      if (name === "spec") window.submittedSpecs.push(value.text());
+      return append.call(this, name, value, ...rest);
+    };
+  });
+  const endings = new Map();
+  const server = {
+    projectRead: null,
+    finish: directory => endings.get(directory)(),
+    submitted: () => page.evaluate(async () => (await Promise.all(window.submittedSpecs)).map(text => JSON.parse(text))),
+  };
   const id = number => number.toString(16).padStart(32, "0");
   const projects = Object.entries(contents).map(([name, jobs], index) => ({
     id: id(index + 1),
@@ -83,14 +100,23 @@ async function serveProjects(page, contents) {
     })),
   }));
   const summary = ({ files, ...job }) => job;
-  await page.route(`${COMPUTE_URL}/api/v1/**`, route => {
+  const detail = job => ({ ...summary(job), outputs: job.status === "running" ? [] : Object.keys(job.files).map(name => ({ name: `${job.directory}/${name}` })) });
+  const ended = new Map(projects.flatMap(project => project.jobs).filter(job => job.status === "running").map(job => [job.id, new Promise(resolve => {
+    endings.set(job.directory, () => {
+      job.status = "succeeded";
+      resolve();
+    });
+  })]));
+  await page.route(`${COMPUTE_URL}/api/v1/**`, async route => {
     const [kind, key, , output] = new URL(route.request().url()).pathname.replace("/api/v1/", "").split("/").map(decodeURIComponent);
     const method = route.request().method();
     if (kind === "projects" && method === "GET") {
       if (!key) return route.fulfill({ json: { projects: projects.map(({ id: project, name }) => ({ id: project, name })) } });
       const project = projects.find(item => item.id === key);
+      if (await server.projectRead?.() === "fail") return route.fulfill({ status: 500, json: { error: { code: "internal", message: "Project not readable" } } });
       return route.fulfill({ json: { ...project, jobs: project.jobs.map(summary) } });
     }
+    if (kind === "jobs" && method === "POST") return route.fulfill({ status: 400, json: { error: { code: "invalid-spec", message: "Refused by the test" } } });
     const owner = kind === "jobs" && projects.find(item => item.jobs.some(job => job.id === key));
     if (!owner) return route.fallback();
     const job = owner.jobs.find(item => item.id === key);
@@ -99,9 +125,68 @@ async function serveProjects(page, contents) {
       return route.fulfill({ status: 204 });
     }
     if (output) return route.fulfill({ body: Buffer.from(job.files[output.slice(job.directory.length + 1)]) });
-    return route.fulfill({ json: { ...summary(job), outputs: Object.keys(job.files).map(name => ({ name: `${job.directory}/${name}` })) } });
+    if (route.request().url().endsWith("/events")) {
+      await ended.get(job.id);
+      return route.fulfill({ contentType: "text/event-stream", body: `event: done\ndata: ${JSON.stringify(detail(job))}\n\n` });
+    }
+    return route.fulfill({ json: detail(job) });
+  });
+  return server;
+}
+
+/** Holds the next image the app hands NiiVue while `window.holdImage` is set, until `window.releaseImage()`. */
+async function holdImages(page) {
+  await page.addInitScript(() => {
+    const OriginalWorker = window.Worker;
+    window.Worker = class extends OriginalWorker {
+      postMessage(...args) {
+        if (window.holdImage && args[0]?.url instanceof File && args[0].url.name.endsWith(".nii")) {
+          window.holdImage = false;
+          window.releaseImage = () => {
+            window.releaseImage = null;
+            window.imageDecoded = false;
+            this.addEventListener("message", () => { window.imageDecoded = true; }, { once: true });
+            super.postMessage(...args);
+          };
+          return;
+        }
+        return super.postMessage(...args);
+      }
+    };
   });
 }
+
+async function releaseImage(page) {
+  await page.waitForFunction(() => window.releaseImage);
+  await page.evaluate(() => window.releaseImage());
+  await page.waitForFunction(() => window.imageDecoded);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+}
+
+/** Loads a 12 × 10 × 8 NIfTI as the agent tool does: NiiVue gets the bytes under a local address, then released. */
+async function loadAgentImage(page) {
+  await page.evaluate(async () => {
+    const [nx, ny, nz] = [12, 10, 8];
+    const bytes = new ArrayBuffer(352 + nx * ny * nz * 4);
+    const header = new DataView(bytes);
+    header.setInt32(0, 348, true);
+    [3, nx, ny, nz, 1, 1, 1, 1].forEach((value, index) => header.setInt16(40 + 2 * index, value, true));
+    header.setInt16(70, 16, true);
+    header.setInt16(72, 32, true);
+    [1, 1, 1, 1].forEach((value, index) => header.setFloat32(76 + 4 * index, value, true));
+    header.setFloat32(108, 352, true);
+    header.setFloat32(112, 1, true);
+    header.setInt16(254, 1, true);
+    [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]].flat().forEach((value, index) => header.setFloat32(280 + 4 * index, value, true));
+    header.setUint32(344, 0x6e2b3100, false);
+    for (let index = 0; index < nx * ny * nz; index += 1) header.setFloat32(352 + 4 * index, index % 9, true);
+    const url = URL.createObjectURL(new Blob([bytes]));
+    await window.neurodeskAutomation.dispatch("viewers.niivue", { viewerId: "main", method: "load_volume", params: { url, name: "agent.nii" } });
+    URL.revokeObjectURL(url);
+  });
+}
+
+const shownVolumes = async page => (await dispatch(page, "viewers.volumes", { viewerId: "main" })).map(({ name }) => name);
 
 async function openOutput(page, directory, name) {
   await page.getByRole("button", { name: `View ${directory}`, exact: true }).click();
@@ -370,6 +455,125 @@ test("typed classes stay with the particles they were typed for when a newer cla
   await expect(page.locator("#input-optimiser")).toHaveValue("Class2D/job006/run_it200_optimiser.star");
 });
 
+test("another particle file clears the classes chosen for the one before", async ({ page }) => {
+  const server = await serveProjects(page, { Two: {
+    "Class2D/job006": { files: classification(200) },
+    "Class2D/job007": { files: classification(200) },
+  } });
+  await connect(page);
+  await page.locator("#projectSelect").selectOption({ label: "Two" });
+  await openOutput(page, "Class2D/job006", "run_it200_classes.mrcs");
+  await page.locator('#classGrid button[data-class="2"]').click();
+  await page.locator("#stepSelect").selectOption("select");
+  await expect(page.locator("#option-classes")).toHaveValue("2");
+  await page.locator("#input-particles").selectOption("Class2D/job007/run_it200_data.star");
+  await expect(page.locator("#option-classes")).toHaveValue("");
+  await expect(page.locator("#formMessage")).toHaveText("Classes cleared: they were chosen for another particle file.");
+  await expect(page.locator('#classGrid button[aria-pressed="true"]')).toHaveCount(0);
+  await page.locator("#runButton").click();
+  await expect(page.locator("#formMessage")).toContainText("classes");
+  expect(await server.submitted()).toEqual([]);
+
+  await page.locator("#option-classes").fill("4");
+  await page.locator("#runButton").click();
+  await expect.poll(server.submitted).toMatchObject([{ inputs: { particles: "Class2D/job007/run_it200_data.star" }, options: { classes: [4] } }]);
+});
+
+test("a run submits the files its form shows while a newer job's refresh is pending", async ({ page }) => {
+  const server = await serveProjects(page, { Busy: {
+    "Class2D/job006": { files: classification(200) },
+    "Class2D/job007": { status: "running", files: classification(200) },
+  } });
+  await connect(page);
+  await page.locator("#projectSelect").selectOption({ label: "Busy" });
+  await expect(page.locator("#cancelButton")).toBeVisible();
+  await page.locator("#stepSelect").selectOption("select");
+  await page.locator("#option-mode").selectOption("classes");
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  server.projectRead = () => held;
+  server.finish("Class2D/job007");
+  await expect(page.locator("#statusText")).toContainText("(Class2D/job007) finished");
+  await expect(page.locator("#input-particles")).toHaveValue("Class2D/job006/run_it200_data.star");
+  await page.locator("#option-classes").fill("1, 3");
+  await page.locator("#runButton").click();
+  await expect.poll(server.submitted).toMatchObject([{ inputs: { particles: "Class2D/job006/run_it200_data.star" }, options: { classes: [1, 3] } }]);
+  release("fail");
+  await expect(page.locator("#input-particles")).toHaveValue("Class2D/job006/run_it200_data.star");
+});
+
+test("classes typed before there is a particle file do not attach to a later one", async ({ page }) => {
+  const server = await serveProjects(page, { Empty: { "Class2D/job006": { status: "running", files: classification(200) } } });
+  await connect(page);
+  await page.locator("#projectSelect").selectOption({ label: "Empty" });
+  await expect(page.locator("#cancelButton")).toBeVisible();
+  await page.locator("#stepSelect").selectOption("select");
+  await page.locator("#option-mode").selectOption("classes");
+  await page.locator("#option-classes").fill("1");
+  await page.locator("#option-classes").blur();
+  server.finish("Class2D/job006");
+  await expect(page.locator("#input-particles")).toHaveValue("Class2D/job006/run_it200_data.star");
+  await expect(page.locator("#option-classes")).toHaveValue("");
+  await expect(page.locator("#formMessage")).toContainText("Classes cleared");
+});
+
+test("classes still being typed when a job ends keep the file they were typed for", async ({ page }) => {
+  const server = await serveProjects(page, { Typing: {
+    "Class2D/job006": { files: classification(200) },
+    "Class2D/job007": { status: "running", files: classification(200) },
+  } });
+  await connect(page);
+  await page.locator("#projectSelect").selectOption({ label: "Typing" });
+  await expect(page.locator("#cancelButton")).toBeVisible();
+  await page.locator("#stepSelect").selectOption("select");
+  await page.locator("#option-mode").selectOption("classes");
+  await page.locator("#option-classes").pressSequentially("1, 3");
+  server.finish("Class2D/job007");
+  await expect(page.locator('#input-particles option[value="Class2D/job007/run_it200_data.star"]')).toHaveCount(1);
+  await expect(page.locator("#input-particles")).toHaveValue("Class2D/job006/run_it200_data.star");
+  await expect(page.locator("#option-classes")).toHaveValue("1, 3");
+  await page.locator("#runButton").click();
+  await expect.poll(server.submitted).toMatchObject([{ inputs: { particles: "Class2D/job006/run_it200_data.star" }, options: { classes: [1, 3] } }]);
+});
+
+test("clicking a class adds to the classes typed in the form", async ({ page }) => {
+  await serveProjects(page, { Mixed: { "Class2D/job006": { files: classification(200) } } });
+  await connect(page);
+  await page.locator("#projectSelect").selectOption({ label: "Mixed" });
+  await openOutput(page, "Class2D/job006", "run_it200_classes.mrcs");
+  const pressed = page.locator('#classGrid button[aria-pressed="true"]');
+  await page.locator('#classGrid button[data-class="1"]').click();
+  await expect(pressed).toHaveText(["1"]);
+  await page.locator("#stepSelect").selectOption("select");
+  await page.locator("#option-classes").fill("2");
+  await page.locator("#option-classes").blur();
+  await expect(pressed).toHaveText(["2"]);
+  await page.locator('#classGrid button[data-class="3"]').click();
+  await expect(page.locator("#option-classes")).toHaveValue("2, 3");
+  await expect(pressed).toHaveText(["2", "3"]);
+});
+
+test("a file chosen from a job that is then deleted is not submitted", async ({ page }) => {
+  const models = { "initial_model.mrc": "", "run_it010_class001.mrc": "" };
+  const server = await serveProjects(page, { Models: {
+    "Extract/job005": { files: { "particles.star": "" } },
+    "InitialModel/job008": { files: models },
+    "InitialModel/job009": { files: models },
+  } });
+  await connect(page);
+  await page.locator("#projectSelect").selectOption({ label: "Models" });
+  await page.locator("#stepSelect").selectOption("refine3d");
+  await page.locator("#input-reference").selectOption("InitialModel/job008/run_it010_class001.mrc");
+  await page.getByRole("button", { name: "View InitialModel/job008", exact: true }).click();
+  server.projectRead = () => "fail";
+  await page.locator("#deleteJob").click();
+  await page.locator("#confirmDialog").getByRole("button", { name: "Delete job", exact: true }).click();
+  await expect(page.locator("#statusText")).toContainText("Project refresh failed");
+  await expect(page.locator("#input-reference")).toHaveValue("InitialModel/job009/initial_model.mrc");
+  await page.locator("#runButton").click();
+  await expect.poll(server.submitted).toMatchObject([{ inputs: { reference: "InitialModel/job009/initial_model.mrc" } }]);
+});
+
 for (const [problem, reason, job] of [
   ["a failed job", "this 2D classification has not finished successfully", { status: "failed", files: classification(100) }],
   ["an iteration without its particle file", "the job has no particle file for this iteration", { files: { ...classification(75), ...classification(100, { particles: false }) } }],
@@ -455,6 +659,7 @@ test("the next image retries a viewer that could not start", async ({ page }) =>
 for (const [shown, directory, name, view] of [
   ["class averages", "Class2D/job006", "run_it200_classes.mrcs", "#classView"],
   ["an FSC curve", "PostProcess/job011", "postprocess.star", "#fscView"],
+  ["a view opened before", null, "Classes", "#classView"],
 ]) {
   test(`showing ${shown} clears an earlier display error`, async ({ page }) => {
     await serveProjects(page, { Existing: {
@@ -464,9 +669,11 @@ for (const [shown, directory, name, view] of [
     } });
     await connect(page);
     await page.locator("#projectSelect").selectOption({ label: "Existing" });
+    if (!directory) await openOutput(page, "Class2D/job006", "run_it200_classes.mrcs");
     await openOutput(page, "InitialModel/job008", "initial_model.mrc");
     await expect(page.locator("#viewerError")).toContainText("Cannot show InitialModel/job008/initial_model.mrc");
-    await openOutput(page, directory, name);
+    if (directory) await openOutput(page, directory, name);
+    else await page.locator("nd-viewer-toolbar").getByRole("button", { name, exact: true }).click();
     await expect(page.locator(view)).toBeVisible();
     await expect(page.locator("#viewerError")).toBeHidden();
   });
@@ -474,22 +681,7 @@ for (const [shown, directory, name, view] of [
 
 for (const view of ["Image", "Classes"]) {
   test(`an image an agent loads from the ${view} view is shown under its own name`, async ({ page }) => {
-    await page.addInitScript(() => {
-      const OriginalWorker = window.Worker;
-      window.Worker = class extends OriginalWorker {
-        postMessage(...args) {
-          if (window.holdImage && args[0]?.url instanceof File && args[0].url.name.endsWith(".nii")) {
-            window.holdImage = false;
-            window.releaseImage = () => {
-              this.addEventListener("message", () => { window.imageDecoded = true; }, { once: true });
-              super.postMessage(...args);
-            };
-            return;
-          }
-          return super.postMessage(...args);
-        }
-      };
-    });
+    await holdImages(page);
     await serveProjects(page, { Existing: {
       "Class2D/job006": { files: classification(200) },
       "InitialModel/job008": { files: { "initial_model.mrc": mapFile(16) } },
@@ -502,28 +694,8 @@ for (const view of ["Image", "Classes"]) {
       await openOutput(page, "Class2D/job006", "run_it200_classes.mrcs");
       await expect(page.locator("#classView")).toBeVisible();
     }
-    // The tool hands NiiVue the approved bytes under a local address it then releases.
-    await page.evaluate(async () => {
-      const [nx, ny, nz] = [12, 10, 8];
-      const bytes = new ArrayBuffer(352 + nx * ny * nz * 4);
-      const header = new DataView(bytes);
-      header.setInt32(0, 348, true);
-      [3, nx, ny, nz, 1, 1, 1, 1].forEach((value, index) => header.setInt16(40 + 2 * index, value, true));
-      header.setInt16(70, 16, true);
-      header.setInt16(72, 32, true);
-      [1, 1, 1, 1].forEach((value, index) => header.setFloat32(76 + 4 * index, value, true));
-      header.setFloat32(108, 352, true);
-      header.setFloat32(112, 1, true);
-      header.setInt16(254, 1, true);
-      [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]].flat().forEach((value, index) => header.setFloat32(280 + 4 * index, value, true));
-      header.setUint32(344, 0x6e2b3100, false);
-      for (let index = 0; index < nx * ny * nz; index += 1) header.setFloat32(352 + 4 * index, index % 9, true);
-      const url = URL.createObjectURL(new Blob([bytes]));
-      await window.neurodeskAutomation.dispatch("viewers.niivue", { viewerId: "main", method: "load_volume", params: { url, name: "agent.nii" } });
-      URL.revokeObjectURL(url);
-    });
-    const shown = async () => (await dispatch(page, "viewers.volumes", { viewerId: "main" })).map(({ name }) => name);
-    expect(await shown()).toEqual(["agent.nii"]);
+    await loadAgentImage(page);
+    expect(await shownVolumes(page)).toEqual(["agent.nii"]);
     await expect(page.locator("#imageLabel")).toHaveText("agent.nii · 12 × 10 × 8");
     await expect(page.locator("#gl1")).toBeVisible();
     await expect(page.locator("#classView")).toBeHidden();
@@ -535,13 +707,33 @@ for (const view of ["Image", "Classes"]) {
     await openOutput(page, "InitialModel/job008", "initial_model.mrc");
     await page.waitForFunction(() => window.releaseImage);
     await page.locator("#computeConnection").getByRole("button", { name: "Disconnect", exact: true }).click();
-    await page.evaluate(() => window.releaseImage());
-    await page.waitForFunction(() => window.imageDecoded);
-    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    expect(await shown()).toEqual(["agent.nii"]);
+    await releaseImage(page);
+    expect(await shownVolumes(page)).toEqual(["agent.nii"]);
     await expect(page.locator("#imageLabel")).toHaveText("agent.nii · 12 × 10 × 8");
   });
 }
+
+test("an image restored over one an agent loaded is shown under its own name", async ({ page }) => {
+  await holdImages(page);
+  await serveProjects(page, { Existing: { "InitialModel/job008": { files: { "initial_model.mrc": mapFile(16), "run_it010_class001.mrc": mapFile(8) } } } });
+  await connect(page);
+  await page.locator("#projectSelect").selectOption({ label: "Existing" });
+  await openOutput(page, "InitialModel/job008", "initial_model.mrc");
+  await expect(page.locator("#imageLabel")).toContainText("initial_model.mrc · 16 × 16 × 16");
+  await page.evaluate(() => { window.holdImage = true; });
+  await openOutput(page, "InitialModel/job008", "run_it010_class001.mrc");
+  await page.waitForFunction(() => window.releaseImage);
+  await page.locator("#computeConnection").getByRole("button", { name: "Disconnect", exact: true }).click();
+  // The abandoned map gives the first one back, which is held in turn.
+  await page.evaluate(() => { window.holdImage = true; });
+  await releaseImage(page);
+  await page.waitForFunction(() => window.releaseImage);
+  await loadAgentImage(page);
+  await expect(page.locator("#imageLabel")).toHaveText("agent.nii · 12 × 10 × 8");
+  await releaseImage(page);
+  expect(await shownVolumes(page)).toEqual(["InitialModel_job008_initial_model.mrc.nii"]);
+  await expect(page.locator("#imageLabel")).toContainText("initial_model.mrc · 16 × 16 × 16");
+});
 
 test("a step whose input file is gone fails, and runs again once the input is rebuilt", async ({ page }) => {
   test.setTimeout(120000);

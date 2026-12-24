@@ -294,13 +294,13 @@ export function isClassAverages(name) {
 }
 
 /**
- * The Class selection inputs that belong to a viewed class-average stack:
- * `run_itNNN_classes.mrcs` → that iteration's `_data.star` and `_optimiser.star`,
- * each only when the job wrote it.
+ * The Class selection inputs of one iteration, from its class averages or its
+ * particle file: `run_itNNN_classes.mrcs` → that iteration's `_data.star` and
+ * `_optimiser.star`, each only when the job wrote it.
  */
-export function classSelectionInputs(classes, outputs) {
+export function classSelectionInputs(file, outputs) {
   const names = new Set(outputs.map(output => output.name));
-  const prefix = classes.replace(/_classes\.mrcs$/, '');
+  const prefix = file.replace(/_(classes\.mrcs|data\.star)$/, '');
   const inputs = {};
   if (names.has(`${prefix}_data.star`)) inputs.particles = `${prefix}_data.star`;
   if (names.has(`${prefix}_optimiser.star`)) inputs.optimiser = `${prefix}_optimiser.star`;
@@ -335,18 +335,33 @@ export function defaultInput(input, jobs) {
   return inputChoices(input, jobs)[0]?.path;
 }
 
-/**
- * Drops chosen files whose job is not among `jobs`, and with its particles the
- * classes chosen for them. RELION numbers jobs from 1 in every project, so none
- * of the choices made in another project (`sameProject` false) may stay.
- */
-export function forgetMissingJobs(values, jobs, sameProject) {
-  const directories = new Set(sameProject ? jobs.map(job => job.directory) : []);
-  const gone = path => typeof path === 'string' && !directories.has(path.split('/').slice(0, 2).join('/'));
-  if (!sameProject || gone(values.select.inputs.particles)) delete values.select.options.classes;
+/** The value an input shows: the user's choice while it can be chosen, else the default. */
+export function shownInput(input, chosen, jobs) {
+  if (typeof chosen === 'object') return chosen;
+  return inputChoices(input, jobs).some(({ path }) => path === chosen) ? chosen : defaultInput(input, jobs);
+}
+
+/** Drops chosen project files: RELION numbers jobs from 1 in every project, so their paths repeat. */
+export function forgetProjectFiles(values) {
   for (const { inputs } of Object.values(values)) {
-    for (const [name, value] of Object.entries(inputs)) if (gone(value)) delete inputs[name];
+    for (const [name, value] of Object.entries(inputs)) if (typeof value === 'string') delete inputs[name];
   }
+}
+
+/**
+ * Class numbers mean something only for the particle file they were chosen for,
+ * so Class selection keeps that file (`{ project, particles, optimiser }`) with them.
+ */
+export function chooseClassesFor(select, { project, particles, optimiser }, classes) {
+  select.classesFrom = `${project}/${particles}`;
+  select.options.classes = classes;
+  Object.assign(select.inputs, { particles, optimiser });
+}
+
+/** The classes chosen for this particle file, or null when they were chosen for another. */
+export function classesFor(select, { project, particles }) {
+  const { classes = [] } = select.options;
+  return !classes.length || (particles && select.classesFrom === `${project}/${particles}`) ? classes : null;
 }
 
 /** Parse what the user typed into an option's control. Empty is "use the default". */

@@ -21,7 +21,7 @@ import { ComputeError } from '@neurodesk/webapp-components/compute';
 import { createNiivueAdapter, registerAppAutomation } from '@neurodesk/webapp-components/automation';
 import { validateRelionSpec } from '@neurodesk/cryo-em';
 import { APP } from './config.js';
-import { ENUM_TEXT, STEPS, classSelectionInputs, defaultInput, finalResultFirst, forgetMissingJobs, inputChoices, isClassAverages, parseOption, stepForm, stepLabel, typeLabel } from './steps.js';
+import { ENUM_TEXT, STEPS, chooseClassesFor, classSelectionInputs, classesFor, finalResultFirst, forgetProjectFiles, inputChoices, isClassAverages, parseOption, shownInput, stepForm, stepLabel, typeLabel } from './steps.js';
 import { displayRange, imagePixels, mrcImage, readMrc } from './mrc.js';
 import { parseChecksums, postprocessFsc } from './star.js';
 import { fscChartSvg } from './fsc-chart.js';
@@ -81,6 +81,8 @@ const state = {
   values: Object.fromEntries(STEPS.map(step => [step.command, { inputs: {}, options: {}, profile: '' }])),
   // The project whose files `values` names.
   valuesProject: null,
+  // The inputs the step form shows and their project; a run submits exactly these.
+  shown: { project: null, inputs: {} },
   uploads: {},
   selectedJob: null,
   jobSelection: null,
@@ -194,8 +196,8 @@ const viewer = new NiiVue({ isDragDropEnabled: false });
 toolbar.contrast?.attach(viewer);
 let attached = null;
 let imageLoading = Promise.resolve();
-// What loadVolumes needs to show the image on display again.
-let displayedImage = null;
+// The image on display, as { image, label }: what loadVolumes needs to show it again, and its name.
+let displayed = null;
 // The address NiiVue gives the image the app itself loads; any other image is an agent's.
 let ownAddress = null;
 let activeView = 'image';
@@ -224,7 +226,7 @@ function viewerReady() {
         list: () => VIEWS.filter(({ id }) => state.views[id]).map(({ id, label }) => ({ id, label, active: id === activeView })),
         select: id => {
           requests.delete('view');
-          setView(id);
+          showView(id, state.views[id]);
         },
       },
     }));
@@ -252,14 +254,14 @@ function showView(view, label) {
 function showAgentImage(volume) {
   requests.delete('view');
   // NiiVue empties a volume it replaces, so keep a copy that still holds the pixels.
-  displayedImage = { ...volume };
   const { dims } = volume.hdr;
-  showView('image', `${volume.name} · ${dims.slice(1, dims[3] > 1 ? 4 : 3).join(' × ')}`);
+  displayed = { image: { ...volume }, label: `${volume.name} · ${dims.slice(1, dims[3] > 1 ? 4 : 3).join(' × ')}` };
+  showView('image', displayed.label);
 }
 
-function loadImage(image) {
-  ownAddress = image && (image.url.name ?? image.url);
-  return viewer.loadVolumes(image ? [image] : []);
+function loadImage(shown) {
+  ownAddress = shown && (shown.image.url.name ?? shown.image.url);
+  return viewer.loadVolumes(shown ? [shown.image] : []);
 }
 
 function renderTutorialPreview(preview) {
@@ -359,7 +361,7 @@ toolbar.addEventListener('nd-view-change', ({ detail }) => {
     setView(Object.keys(state.views).find(view => view === 'image' || state.views[view]) ?? 'image');
     return;
   }
-  setView(detail.value);
+  showView(detail.value, state.views[detail.value]);
 });
 
 /** An MRC image or map as a NIfTI that only feeds NiiVue; spacing is the pixel size. */
@@ -379,23 +381,35 @@ function showMrc(mrc, label, current) {
     await viewerReady();
     if (!current()) return;
     const file = displayFile(mrc, label.replace(/[^\w.-]+/g, '_'));
-    const image = { url: file, name: file.name, colormap: 'gray' };
+    const volume = !mrc.stack && mrc.nz > 1;
+    const next = {
+      image: { url: file, name: file.name, colormap: 'gray' },
+      label: `${label} · ${mrc.nx} × ${mrc.ny}${volume ? ` × ${mrc.nz}` : ''} · ${mrc.angpix.toFixed(3)} Å/px`,
+    };
     try {
-      await loadImage(image);
+      await loadImage(next);
     } finally {
       // loadVolumes commits inside NiiVue after its own async decode. Restore the
       // last committed image if this request lost ownership during that decode.
-      if (!current() && pageActive) await loadImage(displayedImage);
+      if (!current() && pageActive) {
+        const restored = displayed;
+        await loadImage(restored);
+        // An agent's image may have landed before the restored one: name what NiiVue shows.
+        if (displayed !== restored && viewer.volumes[0]?.url === ownAddress) {
+          displayed = restored;
+          state.views.image = restored.label;
+          setView(activeView);
+        }
+      }
     }
     if (!current()) return;
-    displayedImage = image;
-    const volume = !mrc.stack && mrc.nz > 1;
+    displayed = next;
     viewer.sliceType = volume ? SLICE_TYPE.MULTIPLANAR : SLICE_TYPE.AXIAL;
     if (volume) {
       viewer.multiplanarType = MULTIPLANAR_TYPE.GRID;
       viewer.showRender = SHOW_RENDER.ALWAYS;
     }
-    showView('image', `${label} · ${mrc.nx} × ${mrc.ny}${volume ? ` × ${mrc.nz}` : ''} · ${mrc.angpix.toFixed(3)} Å/px`);
+    showView('image', next.label);
   });
   return imageLoading;
 }
@@ -421,7 +435,7 @@ function showStack(mrc, label, job = null) {
     pictures,
     summary: `${images}${mrc.nz > count ? `, the first ${count} shown` : ''}`,
     source: job && isClassAverages(label) ? { job, name: label, owner: currentContext() } : null,
-    selectable: false,
+    file: null,
   };
   renderStack();
   showReport('classes', `${label} · ${images} of ${mrc.nx} × ${mrc.ny}`);
@@ -437,52 +451,49 @@ function selectionProblem({ job, name, owner }) {
   return '';
 }
 
-/** Makes averages on show view only once their project, connection or job is gone. */
+/** Marks the chosen classes, or makes the grid view only once its project, connection or job is gone. */
 function syncStack() {
-  if (shownStack?.selectable && selectionProblem(shownStack.source)) renderStack();
+  if (!shownStack?.file) return;
+  if (selectionProblem(shownStack.source)) return renderStack();
+  const chosen = classesFor(state.values.select, shownStack.file) ?? [];
+  for (const cell of $('classGrid').children) cell.setAttribute('aria-pressed', String(chosen.includes(Number(cell.dataset.class))));
 }
 
 function renderStack() {
   const { pictures, summary, source } = shownStack;
   const problem = source ? selectionProblem(source) : '';
-  const selectable = Boolean(source) && !problem;
-  shownStack.selectable = selectable;
-  const inputs = selectable ? classSelectionInputs(source.name, state.jobs.get(source.job).outputs) : {};
-  const chosen = new Set(selectable && state.values.select.inputs.particles === inputs.particles ? state.values.select.options.classes ?? [] : []);
+  const file = source && !problem ? { project: state.project.id, ...classSelectionInputs(source.name, state.jobs.get(source.job).outputs) } : null;
+  shownStack.file = file;
   const cells = pictures.map((picture, index) => {
     const number = index + 1;
-    const cell = document.createElement(selectable ? 'button' : 'div');
+    const cell = document.createElement(file ? 'button' : 'div');
     cell.className = 'cryoem-class';
     const caption = document.createElement('span');
     caption.textContent = String(number);
     cell.append(picture, caption);
-    if (selectable) {
+    if (file) {
       cell.type = 'button';
       cell.dataset.class = String(number);
       cell.setAttribute('aria-label', `Class ${number}`);
-      cell.setAttribute('aria-pressed', String(chosen.has(number)));
       cell.onclick = () => {
-        const on = cell.getAttribute('aria-pressed') !== 'true';
-        cell.setAttribute('aria-pressed', String(on));
-        if (on) chosen.add(number);
-        else chosen.delete(number);
-        chooseClasses(inputs, [...chosen].sort((a, b) => a - b));
+        const chosen = new Set(classesFor(state.values.select, file));
+        if (!chosen.delete(number)) chosen.add(number);
+        chooseClasses(file, [...chosen].sort((a, b) => a - b));
       };
     }
     return cell;
   });
   $('classGrid').replaceChildren(...cells);
-  $('classSummary').textContent = selectable ? 'Click the classes to keep; they fill Class selection.' : problem || summary;
+  $('classSummary').textContent = file ? 'Click the classes to keep; they fill Class selection.' : problem || summary;
+  if (file) syncStack();
 }
 
 /** Fills Class selection from the classes clicked in one iteration's averages. */
-function chooseClasses(inputs, classes) {
+function chooseClasses(file, classes) {
   settingsChanged();
-  const select = state.values.select;
-  select.options.mode = 'classes';
-  select.options.classes = classes;
-  select.inputs.particles = inputs.particles;
-  select.inputs.optimiser = inputs.optimiser;
+  $('formMessage').hidden = true;
+  state.values.select.options.mode = 'classes';
+  chooseClassesFor(state.values.select, file, classes);
   status(classes.length ? `Classes ${classes.join(', ')} chosen for Class selection` : 'No classes chosen');
   if (state.command === 'select') renderForm();
 }
@@ -623,7 +634,7 @@ async function refreshProject() {
     }
     for (const job of project.jobs) job.status = state.jobs.get(job.id).status;
     for (const id of state.jobs.keys()) if (!project.jobs.some(job => job.id === id)) state.jobs.delete(id);
-    forgetMissingJobs(state.values, project.jobs, project.id === state.valuesProject);
+    if (project.id !== state.valuesProject) forgetProjectFiles(state.values);
     updateState({ project, valuesProject: project.id }, { preserveNotice: true });
     renderJobs();
     renderForm();
@@ -833,7 +844,7 @@ $('deleteJob').addEventListener('click', async () => {
     // Successful deletions change this project even if another mutation or run started.
     if (!projectCurrent()) return;
     state.jobs.delete(job.id);
-    syncControls();
+    renderForm();
     if (state.selectedJob === job.id) {
       if (current()) status(`${job.directory} deleted`);
       selectJob(null);
@@ -852,6 +863,7 @@ $('deleteJob').addEventListener('click', async () => {
 const stepSelect = $('stepSelect');
 stepSelect.replaceChildren(...STEPS.map(step => new Option(step.label, step.command)));
 stepSelect.addEventListener('change', () => {
+  $('formMessage').hidden = true;
   settingsChanged({ command: stepSelect.value });
   renderForm();
 });
@@ -879,7 +891,7 @@ function optionControl(command, option) {
   const onChange = event => {
     const target = event.currentTarget;
     values[option.name] = parseOption(option, option.type === 'bool' ? target.checked : target.value);
-    if (command === 'select' && option.name === 'classes') pinParticles();
+    if (option.name === 'classes') chooseClassesFor(state.values.select, shownParticles(), values.classes);
     $('formMessage').hidden = true;
     settingsChanged();
     if (stepForm(command, state.values[command]).controlling.has(option.name)) renderForm();
@@ -918,34 +930,30 @@ function optionControl(command, option) {
   return fieldElement(id, option.label, option.unit, option.help, control);
 }
 
-/** The input's value: the user's choice, else the newest matching output. */
-function inputValue(command, input) {
-  const chosen = state.values[command].inputs[input.name];
-  if (chosen !== undefined) return chosen;
-  return defaultInput(input, state.project?.jobs?.map(job => state.jobs.get(job.id) ?? job) ?? []);
+function projectJobs() {
+  return state.project?.jobs?.map(job => state.jobs.get(job.id) ?? job) ?? [];
 }
 
-/** Class numbers belong to one iteration: keeps its files when a newer job would become the default. */
-function pinParticles() {
-  const select = state.values.select;
-  const particles = inputValue('select', stepForm('select', select).inputs.find(input => input.name === 'particles'));
-  const job = [...state.jobs.values()].find(({ directory }) => particles?.startsWith(`${directory}/`));
-  if (job) Object.assign(select.inputs, { optimiser: undefined }, classSelectionInputs(particles.replace(/_data\.star$/, '_classes.mrcs'), job.outputs));
+/** The particle file Class selection shows, with the optimiser of its iteration. */
+function shownParticles() {
+  const { project, inputs } = state.shown;
+  return { project, ...classSelectionInputs(inputs.particles ?? '', projectJobs().flatMap(job => job.outputs ?? [])) };
 }
 
 function inputControl(command, input) {
   const id = `input-${input.name}`;
   const values = state.values[command].inputs;
-  const value = inputValue(command, input);
+  const shown = state.shown.inputs;
+  const value = shown[input.name];
+  const browsed = next => { values[input.name] = shown[input.name] = next; };
   const wrapper = document.createElement('div');
   if (input.accept.includes('dataRoot')) {
-    wrapper.append(rootBrowser(id, input, value, next => { values[input.name] = next; }));
+    wrapper.append(rootBrowser(id, input, value, browsed));
     return wrapper;
   }
   const select = document.createElement('select');
   select.id = id;
-  const jobs = state.project?.jobs?.map(job => state.jobs.get(job.id) ?? job) ?? [];
-  const choices = inputChoices(input, jobs);
+  const choices = inputChoices(input, projectJobs());
   if (input.optional) select.append(new Option('None', ''));
   else if (!choices.length) select.append(new Option(`Run ${input.from.map(typeLabel).join(' or ')} first`, ''));
   for (const choice of choices) select.append(new Option(choice.path, choice.path));
@@ -964,7 +972,7 @@ function inputControl(command, input) {
     renderForm();
   });
   wrapper.append(fieldElement(id, input.label, '', input.help, select));
-  if (kind === '@dataFile') wrapper.append(rootBrowser(`${id}-file`, input, value, next => { values[input.name] = next; }));
+  if (kind === '@dataFile') wrapper.append(rootBrowser(`${id}-file`, input, value, browsed));
   if (kind === '@part') {
     const picker = $(PICKERS[input.name]);
     const file = state.uploads[input.name];
@@ -1087,9 +1095,20 @@ function profileControl(command) {
 }
 
 function renderForm() {
+  // Confirm text still being typed while the form shows the file it is meant for.
+  if ($('stepForm').contains(document.activeElement)) document.activeElement.blur();
   const command = state.command;
   stepSelect.value = command;
   const form = stepForm(command, state.values[command]);
+  const jobs = projectJobs();
+  const chosen = state.values[command].inputs;
+  state.shown = { project: state.project?.id, inputs: Object.fromEntries(form.inputs.map(input => [input.name, shownInput(input, chosen[input.name], jobs)])) };
+  if (state.project?.jobs && command === 'select' && 'particles' in state.shown.inputs && !classesFor(state.values.select, shownParticles())) {
+    delete state.values.select.options.classes;
+    delete chosen.optimiser;
+    $('formMessage').textContent = 'Classes cleared: they were chosen for another particle file.';
+    $('formMessage').hidden = false;
+  }
   // Pickers go back to their holder before the form is rebuilt.
   for (const id of Object.values(PICKERS)) $('pickers').append($(id));
   const nodes = [
@@ -1136,7 +1155,7 @@ function buildSpec() {
   const inputs = {};
   const files = {};
   for (const input of form.inputs) {
-    const value = inputValue(command, input);
+    const value = state.shown.inputs[input.name];
     if (value === null || value === undefined || value === '') continue;
     if (value.part) {
       if (!state.uploads[input.name]) throw new Error(`Choose an MRC file for ${input.label.toLowerCase()}`);
@@ -1149,6 +1168,7 @@ function buildSpec() {
     const value = state.values[command].options[option.name];
     if (value !== undefined) options[option.name] = value;
   }
+  if (options.classes && !classesFor(state.values.select, shownParticles())) throw new Error('Choose the classes again: they do not belong to the particle file shown');
   const spec = { tool: 'relion', command, project: state.project.id, inputs, options };
   if (state.values[command].profile) spec.profile = state.values[command].profile;
   validateRelionSpec(spec, { parts: Object.keys(files) });

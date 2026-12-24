@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { RELION_COMMANDS, RELION_DEFINITION, validateRelionSpec } from '@neurodesk/cryo-em';
-import { INPUT_TEXT, OPTION_TEXT, STEPS, classSelectionInputs, defaultInput, finalResultFirst, forgetMissingJobs, inputChoices, isClassAverages, parseOption, stepForm, typeLabel } from '../src/steps.js';
+import { INPUT_TEXT, OPTION_TEXT, STEPS, chooseClassesFor, classSelectionInputs, classesFor, defaultInput, finalResultFirst, forgetProjectFiles, inputChoices, isClassAverages, parseOption, shownInput, stepForm, typeLabel } from '../src/steps.js';
 import { EXAMPLE_SETTINGS, exampleMovies } from '../src/example.js';
 
 const PROJECT = '0123456789abcdef0123456789abcdef';
@@ -188,31 +188,43 @@ test('only the averages a 2D classification wrote are class averages', () => {
   assert.equal(isClassAverages('run_it025_classes.mrcs'), false, 'a local file belongs to no job');
 });
 
-test('chosen files and classes do not outlive their job or their project', () => {
-  const upload = { part: 'mask' };
-  const movies = { root: 'examples', path: 'Movies', pattern: '*.tiff' };
-  const chosen = () => ({
-    import: { inputs: { movies }, options: { angpix: 0.885 } },
-    select: { inputs: { particles: 'Class2D/job006/run_it025_data.star' }, options: { mode: 'classes', classes: [1, 3] } },
-    refine3d: { inputs: { reference: 'InitialModel/job008/run_it010_class001.mrc', mask: upload }, options: {} },
-  });
+test('an input shows the chosen file while it can be chosen, else the default', () => {
+  const particles = formInput('select', 'particles', { mode: 'classes' });
   const jobs = tutorialJobs();
-  const kept = chosen();
-  forgetMissingJobs(kept, jobs, true);
-  assert.deepEqual(kept, chosen());
+  assert.equal(shownInput(particles, undefined, jobs), 'Class2D/job006/run_it040_data.star');
+  assert.equal(shownInput(particles, 'Class2D/job006/run_it010_data.star', jobs), 'Class2D/job006/run_it010_data.star');
+  assert.equal(shownInput(particles, 'Class2D/job099/run_it010_data.star', jobs), 'Class2D/job006/run_it040_data.star');
+  assert.equal(shownInput(particles, 'Class2D/job006/run_it010_data.star', []), undefined);
+  const upload = { part: 'mask' };
+  assert.equal(shownInput(formInput('postprocess', 'mask'), upload, jobs), upload);
+  assert.equal(shownInput(formInput('refine3d', 'mask'), null, jobs), null, 'None stays None');
+});
 
-  const deleted = chosen();
-  forgetMissingJobs(deleted, jobs.filter(job => job.directory !== 'Class2D/job006'), true);
-  assert.deepEqual(deleted, { ...chosen(), select: { inputs: {}, options: { mode: 'classes' } } });
+test('another project keeps settings, data roots and uploads but no chosen project file', () => {
+  const values = {
+    import: { inputs: { movies: { root: 'examples', path: 'Movies', pattern: '*.tiff' } }, options: { angpix: 0.885 } },
+    refine3d: { inputs: { reference: 'InitialModel/job008/run_it010_class001.mrc', mask: { part: 'mask' } }, options: { sym: 'D2' } },
+  };
+  const expected = structuredClone(values);
+  delete expected.refine3d.inputs.reference;
+  forgetProjectFiles(values);
+  assert.deepEqual(values, expected);
+});
 
-  // Another project has jobs of the same numbers.
-  const switched = chosen();
-  forgetMissingJobs(switched, jobs, false);
-  assert.deepEqual(switched, {
-    import: { inputs: { movies }, options: { angpix: 0.885 } },
-    select: { inputs: {}, options: { mode: 'classes' } },
-    refine3d: { inputs: { mask: upload }, options: {} },
-  });
+test('classes belong to the particle file they were chosen for and to no other', () => {
+  const select = { inputs: {}, options: { mode: 'classes' } };
+  const file = { project: 'a', particles: 'Class2D/job006/run_it040_data.star', optimiser: 'Class2D/job006/run_it040_optimiser.star' };
+  assert.deepEqual(classesFor(select, file), [], 'nothing chosen contradicts no file');
+  chooseClassesFor(select, file, [1, 3]);
+  assert.deepEqual(select.inputs, { particles: file.particles, optimiser: file.optimiser });
+  assert.deepEqual(classesFor(select, file), [1, 3]);
+  assert.equal(classesFor(select, { ...file, particles: 'Class2D/job006/run_it010_data.star' }), null, 'another iteration');
+  assert.equal(classesFor(select, { ...file, particles: 'Class2D/job007/run_it040_data.star' }), null, 'another job');
+  assert.equal(classesFor(select, { ...file, project: 'b' }), null, 'the same path in another project');
+
+  chooseClassesFor(select, { project: 'a' }, [2]);
+  assert.equal(classesFor(select, { project: 'a' }), null, 'no particle file');
+  assert.equal(classesFor(select, file), null, 'a file that came later');
 });
 
 test('typed values parse to what the spec validation expects', () => {

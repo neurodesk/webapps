@@ -807,7 +807,8 @@ export function startReferenceServer({
       'Content-Length': size,
       'Content-Disposition': `attachment; filename="${name.split('/').at(-1)}"`,
     });
-    createReadStream(path).pipe(response);
+    // A test may delete the file while it is served; that ends this response, not the server.
+    createReadStream(path).on('error', () => response.destroy()).pipe(response);
     return null;
   };
 
