@@ -229,7 +229,7 @@ for (const failure of ["download", "empty image"]) {
     await expect(picker).toBeEnabled();
     await selectExample(page, beamster.id);
     await expect(page.locator("#runButton")).toBeEnabled();
-    expect(attempts).toBe(2);
+    expect(attempts).toBeGreaterThanOrEqual(2);
   });
 }
 

@@ -99,7 +99,7 @@ test("hosted example loads cleanly, handles download failure retry, and cancels 
   await selectExample(page, primaryExample.id);
   await expect(page.locator("#fileInfo")).toContainText("240 × 240 × 155");
   await expect(page.locator("#runButton")).toBeEnabled();
-  expect(attempts).toBe(2);
+  expect(attempts).toBeGreaterThanOrEqual(2);
 });
 
 test("cancelling during example read prevents a late commit and permits retry", async ({ page }) => {

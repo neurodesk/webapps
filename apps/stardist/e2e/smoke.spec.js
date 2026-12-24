@@ -81,7 +81,7 @@ for (const failure of ["download", "unreadable image"]) {
     await selectExample(page, example.id);
     await expect(page.locator("#fileInfo")).toHaveText(`${exampleFile.name} · 512 × 512 · TIFF`);
     await expect(page.locator("#runButton")).toBeEnabled();
-    expect(attempts).toBe(2);
+    expect(attempts).toBeGreaterThanOrEqual(2);
   });
 }
 

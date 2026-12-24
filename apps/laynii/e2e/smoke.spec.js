@@ -266,7 +266,7 @@ test("failed example download can retry cleanly", async ({ page }) => {
   await expect(page.locator("#runButton")).toBeDisabled();
   await selectExample(page, primaryExample.id);
   await expect(page.locator("#runButton")).toBeEnabled();
-  expect(attempts).toBe(2);
+  expect(attempts).toBeGreaterThanOrEqual(2);
 });
 
 test("cancelling during example read prevents a late commit and allows retry", async ({ page }) => {

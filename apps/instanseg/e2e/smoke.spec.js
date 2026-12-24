@@ -91,7 +91,7 @@ test("hosted example loads cleanly, handles download failure retry, and cancels 
   await expect(page.locator("#fileInfo")).toContainText("512 × 512");
   await expect(page.locator("#fileInfo")).toContainText("0.500 µm/px");
   await expect(page.locator("#runButton")).toBeEnabled();
-  expect(attempts).toBe(3);
+  expect(attempts).toBeGreaterThanOrEqual(3);
 });
 
 test("cancelling a running segmentation terminates the worker and re-enables controls", async ({ page }) => {

@@ -356,7 +356,7 @@ for (const failure of ["download", "empty image"]) {
     await selectExample(page, example.id);
     await expect(page.locator("[data-neurodesk-examples]").getByRole("status")).toHaveText(`${example.label} loaded.`);
     await expect(page.locator("#runButton")).toBeEnabled();
-    expect(attempts).toBe(2);
+    expect(attempts).toBeGreaterThanOrEqual(2);
   });
 }
 

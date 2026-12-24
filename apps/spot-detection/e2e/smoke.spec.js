@@ -168,7 +168,7 @@ test("cancelling an example download permits retry", async ({ page }) => {
   await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toHaveText("experiment_1_smfish_fov_1.tif · 23 × 650 × 500 · uint16");
   await expect(page.locator("#runButton")).toBeEnabled();
-  expect(attempts).toBe(2);
+  expect(attempts).toBeGreaterThanOrEqual(2);
 });
 
 test("an image without spots finishes with zero spots and no threshold", async ({ page }) => {

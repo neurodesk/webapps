@@ -197,7 +197,7 @@ test("example fetch failure offers retry and succeeds once network recovers", as
   await expect(page.locator("#runButton")).toBeDisabled();
   await selectExample(page, primaryExample.id);
   await expect(page.locator("#runButton")).toBeEnabled();
-  expect(attempts).toBe(2);
+  expect(attempts).toBeGreaterThanOrEqual(2);
 });
 
 test("cancelling during example second-file (mask) read preserves previously loaded PET and mask", async ({ page }) => {

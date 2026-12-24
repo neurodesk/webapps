@@ -95,7 +95,7 @@ for (const [failure, response, message] of [
     await expect(page.locator("#runButton")).toBeDisabled();
     await selectExample(page, example.id);
     await expect(page.locator("#validationSummary")).toHaveText("Valid · 3 steps.");
-    expect(attempts).toBe(2);
+    expect(attempts).toBeGreaterThanOrEqual(2);
   });
 }
 

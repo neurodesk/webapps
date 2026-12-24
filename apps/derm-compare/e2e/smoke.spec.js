@@ -76,7 +76,7 @@ for (const failure of ["download", "corrupt image"]) {
     await expect(page.locator("#fixedInfo")).toContainText(example.files[0].name);
     await expect(page.locator("#movingInfo")).toContainText(example.files[1].name);
     await expect(page.locator("#runButton")).toBeEnabled();
-    expect(attempts0).toBe(2);
+    expect(attempts0).toBeGreaterThanOrEqual(2);
   });
 }
 

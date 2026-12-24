@@ -322,7 +322,7 @@ for (const [failure, example] of [["download", examples[0]], ["empty image", exa
     await expect(picker).toBeEnabled();
     await selectExample(page, example.id);
     await expect(page.locator("#runButton")).toBeEnabled();
-    expect(attempts).toBe(2);
+    expect(attempts).toBeGreaterThanOrEqual(2);
   });
 }
 

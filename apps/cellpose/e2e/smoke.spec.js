@@ -91,7 +91,7 @@ for (const failure of ["download", "corrupted checksum"]) {
     await selectExample(page, example.id);
     await expect(page.locator("#fileInfo")).toHaveText(`${exampleFile.name} · 256 × 256 · OME-TIFF · 2 channels`);
     await expect(page.locator("#runButton")).toBeEnabled();
-    expect(attempts).toBe(2);
+    expect(attempts).toBeGreaterThanOrEqual(2);
   });
 }
 

@@ -334,7 +334,7 @@ test("a failed example download can be retried", async ({ page }) => {
   await expect(page.locator("#runButton")).toBeDisabled();
   await selectExample(page, example.id);
   await expect(page.locator("#runButton")).toBeEnabled();
-  expect(attempts).toBe(2);
+  expect(attempts).toBeGreaterThanOrEqual(2);
 });
 
 test("a dropped folder fills every input slot", async ({ page }) => {

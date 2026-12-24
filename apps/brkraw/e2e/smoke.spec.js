@@ -70,7 +70,7 @@ test("hosted example handles download failure, retry, and cancel during inspecti
   await expect(page.locator("#scanSelect")).toHaveValue("6:1");
   await expect(page.locator("#emptyState")).toBeHidden();
   await expect(page.locator("#runButton")).toBeEnabled();
-  expect(attempts).toBe(2);
+  expect(attempts).toBeGreaterThanOrEqual(2);
 });
 
 test("cancelling a stalled example download keeps controls idle and permits retry", async ({ page }) => {

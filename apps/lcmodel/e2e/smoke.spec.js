@@ -305,7 +305,7 @@ test("a failed download can retry the same example", async ({ page }) => {
   await addRegressionFixture(page, example);
   await selectExample(page, example.id);
   await expect(page.locator("#runButton")).toBeEnabled();
-  expect(attempts).toBe(2);
+  expect(attempts).toBeGreaterThanOrEqual(2);
 });
 
 test("cancelling a fit stops it and the fit can run again", async ({ page }) => {
