@@ -35,7 +35,7 @@ function parseTests(log) {
 // What the green ready run of each pull request merged in `base..head` tested,
 // newest merge first, and why a merge has none. The tested commits are fetched.
 export async function mergedPullRequestTests({ base, head, cwd, env = process.env }) {
-  const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 30_000 }).trim();
   const { GITHUB_REPOSITORY: repository, GITHUB_TOKEN: token, GITHUB_API_URL: apiUrl = 'https://api.github.com' } = env;
   const get = async (path, body = 'json') => {
     const response = await fetch(`${apiUrl}/repos/${repository}/${path}`, {

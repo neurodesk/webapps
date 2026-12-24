@@ -116,9 +116,10 @@ async function failedApps({ repository, jobId, token, apiUrl = 'https://api.gith
 // nearest finished push or nightly run, green or failed. After a failed run
 // only the apps whose jobs failed are untested at its head, so they are
 // selected again instead of every app since the last green run. When a failed
-// job cannot be tied to an app, the base is the last green run as before. A
-// failed batch whose apps are unknown leaves no base: the last green run can
-// be of the same commit (a push, then a nightly), and a diff from it is empty.
+// job cannot be tied to an app, the base is the last green run as before, and
+// the apps whose own jobs failed are still selected again. A failed batch whose
+// apps are unknown leaves no base: the last green run can be of the same commit
+// (a push, then a nightly), and a diff from it is empty.
 export async function resolveCiBase({ head, branch = 'main', cwd, env = process.env, fetchImpl, appIds }) {
   const git = gitAncestry(cwd);
   const sha = git.resolve(head);
@@ -147,15 +148,13 @@ export async function resolveCiBase({ head, branch = 'main', cwd, env = process.
     if (finished.run.name === 'main-ci' && !jobs.some((job) => job.name === 'app-plan' && job.conclusion === 'success')) {
       unattributed.push('missing successful main plan');
     }
-    if (!unattributed.length) {
-      const apps = [...carried.keys()];
-      const why = apps.length
-        ? `it failed for ${apps.join(', ')}, which ${apps.length === 1 ? 'is' : 'are'} selected again (without @slow tests on a push)`
-        : 'it failed only in jobs every push runs again or only the nightly runs';
-      return { ...finished, carried, reason: `${finished.reason}; ${why}` };
-    }
+    const apps = [...carried.keys()];
+    const why = apps.length
+      ? `it failed for ${apps.join(', ')}, which ${apps.length === 1 ? 'is' : 'are'} selected again (without @slow tests on a push)`
+      : 'it failed only in jobs every push runs again or only the nightly runs';
+    if (!unattributed.length) return { ...finished, carried, reason: `${finished.reason}; ${why}` };
     const green = testedBase({ runs, head: sha, branch, git });
-    return { ...green, carried: new Map(), reason: `${green.reason}; the nearest finished run failed in ${unattributed.slice(0, 3).join(', ')}, which no app owns` };
+    return { ...green, carried, reason: `${green.reason}; the nearest finished run failed in ${unattributed.slice(0, 3).join(', ')}, which no app owns${apps.length ? `; ${why}` : ''}` };
   } catch (error) {
     return { base: null, carried: new Map(), reason: `the last finished ci run on ${branch} is unknown: ${error.message}` };
   }

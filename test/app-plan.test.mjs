@@ -2469,6 +2469,10 @@ test('a push repeats no test that passed in the pull request it merges', async (
       'actions/workflows/ci.yml/runs?branch=main': { workflow_runs: [{ ...green, conclusion: 'failure' }] },
       'actions/runs/1/attempts/1/jobs': { jobs: [{ name: 'app-tests (niimath, apps/niimath)', conclusion: 'failure' }] },
     }],
+    ['that failed run also failed a site check, so the base is an older green run', {
+      'actions/workflows/ci.yml/runs?branch=main': { workflow_runs: [{ ...green, conclusion: 'failure' }, { ...green, id: 2 }] },
+      'actions/runs/1/attempts/1/jobs': { jobs: [{ name: 'app-tests (niimath, apps/niimath)', conclusion: 'failure' }, { name: 'site-audit', conclusion: 'failure' }] },
+    }],
     ['a dispatched run', {}, 'workflow_dispatch'],
   ]) {
     const started = await push(changes, event);
