@@ -1,6 +1,7 @@
 import { sendHandoff } from "@neurodesk/webapp-components/handoff";
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
 import NiiVue, { SLICE_TYPE } from "@niivue/niivue";
+import { zip } from "fflate";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import {
   applyLabelColormap,
@@ -1231,8 +1232,13 @@ $("retrackButton").addEventListener("click", () => {
   void runRetrack();
 });
 $("downloadAllButton").addEventListener("click", () => {
-  if (!lastResult?.zipBytes) return;
-  downloadFile(new File([lastResult.zipBytes], "limbstack-outputs.zip", { type: "application/zip" }));
+  if (!lastResult) return;
+  $("downloadAllButton").disabled = true;
+  zip(lastResult.bundleFiles, { level: 3 }, (error, bytes) => {
+    $("downloadAllButton").disabled = false;
+    if (error) setStatus(`Could not create the bundle: ${error.message}`, true);
+    else downloadFile(new File([bytes], "limbstack-outputs.zip", { type: "application/zip" }));
+  });
 });
 $("downloadCsvBtn").addEventListener("click", () => {
   if (!lastResult?.metrics?.length) return;
