@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { MODEL_ASSETS, checkInstallation, defaultCacheDir, downloadModels } from '../src/node.js';
-import { METHODS, deface } from '../src/pipeline.js';
+import { createFaceMask, isKept } from '../src/face-mask.js';
+import { METHODS, TEMPLATE_NAME, deface } from '../src/pipeline.js';
 
 const cli = fileURLToPath(new URL('../bin/deface.js', import.meta.url));
 const fixture = fileURLToPath(new URL('../../../apps/calmar/tests/fixtures/synthstrip-mini/T1.nii.gz', import.meta.url));
@@ -50,37 +51,36 @@ function recordingNiimath() {
 }
 
 const gzipped = Uint8Array.of(0x1f, 0x8b, 0);
-const templates = { template: Uint8Array.of(1), mask: Uint8Array.of(2) };
+const template = Uint8Array.of(1);
 
 test('the command line offers exactly the web app\'s methods', () => {
   assert.deepEqual(Object.keys(METHODS), automation.operations.deface.parameters.method.enum);
   assert.equal(automation.operations.deface.parameters.method.default, 'allineate');
 });
 
-test('installation holds the MNI template and face mask the registry pins', async () => {
+test('installation holds the MNI template the registry pins', async () => {
   const registry = JSON.parse(await readFile(new URL('../../../models/deface.manifest.json', import.meta.url), 'utf8'));
-  assert.deepEqual(MODEL_ASSETS.map(({ filename }) => filename), ['avg152T1.nii.gz', 'avg152T1mask.nii.gz']);
+  assert.deepEqual(MODEL_ASSETS.map(({ filename }) => filename), [TEMPLATE_NAME]);
   for (const asset of MODEL_ASSETS) {
     const pinned = registry.assets.find(({ filename }) => filename === asset.filename);
     assert.deepEqual({ ...pinned, url: undefined }, { filename: asset.filename, bytes: asset.bytes, sha256: asset.sha256, url: undefined });
-    // The template names the shared catalogue's address; the mask keeps deface's base_url.
-    assert.equal(asset.url, pinned.url ?? registry.base_url + asset.filename);
+    assert.equal(asset.url, pinned.url);
   }
 });
 
 test('each allineate method is one niimath -deface argv in the input datatype', async () => {
   const expected = {
-    allineate: ['-deface', 'avg152T1.nii.gz', 'avg152T1mask.nii.gz'],
-    allineate_robustfov: ['-robustfov', '-deface', 'avg152T1.nii.gz', 'avg152T1mask.nii.gz'],
-    allineate_hel: ['-deface', 'avg152T1.nii.gz', 'avg152T1mask.nii.gz', '-cost', 'hel'],
-    allineate_hel_robustfov: ['-robustfov', '-deface', 'avg152T1.nii.gz', 'avg152T1mask.nii.gz', '-cost', 'hel'],
+    allineate: ['-deface', TEMPLATE_NAME, 'face-mask.nii'],
+    allineate_robustfov: ['-robustfov', '-deface', TEMPLATE_NAME, 'face-mask.nii'],
+    allineate_hel: ['-deface', TEMPLATE_NAME, 'face-mask.nii', '-cost', 'hel'],
+    allineate_hel_robustfov: ['-robustfov', '-deface', TEMPLATE_NAME, 'face-mask.nii', '-cost', 'hel'],
   };
   for (const [method, operations] of Object.entries(expected)) {
     const niimath = recordingNiimath();
-    const result = await deface({ input: gzipped, method, templates, niimath });
+    const result = await deface({ input: gzipped, method, template, niimath });
     assert.deepEqual(niimath.calls, [{
       args: ['input.nii.gz', '-gz', '0', ...operations, 'defaced.nii', '-odt', 'input'],
-      inputs: ['input.nii.gz', 'avg152T1.nii.gz', 'avg152T1mask.nii.gz'],
+      inputs: ['input.nii.gz', TEMPLATE_NAME, 'face-mask.nii'],
       output: 'defaced.nii',
     }], method);
     assert.equal(result.image.name, 'defaced.nii');
@@ -88,14 +88,37 @@ test('each allineate method is one niimath -deface argv in the input datatype', 
   }
 });
 
+test('the face mask lies on the template grid and separates the face from the brain', () => {
+  const mask = createFaceMask();
+  const view = new DataView(mask.buffer);
+  assert.deepEqual([42, 44, 46].map((offset) => view.getInt16(offset, true)), [193, 229, 193]);
+  assert.equal(mask.length, 352 + 193 * 229 * 193);
+  // Millimetre position (x, y, z) through the header's sform.
+  const origin = [292, 308, 324].map((offset) => view.getFloat32(offset, true));
+  assert.deepEqual(origin, [-96, -132, -78]);
+  assert.deepEqual([268, 272, 276].map((offset) => view.getFloat32(offset, true)), origin, 'qform');
+  const at = (x, y, z) => mask[352 + (x - origin[0]) + 193 * ((y - origin[1]) + 229 * (z - origin[2]))];
+  const landmarks = {
+    'frontal pole': [0, 72, 0, 1], 'orbitofrontal cortex': [20, 60, -24, 1], 'temporal pole': [40, 24, -36, 1],
+    cerebellum: [20, -60, -40, 1], 'occipital pole': [0, -104, 0, 1], vertex: [0, -20, 82, 1],
+    'nose tip': [0, 96, -45, 0], eye: [32, 70, -36, 0], 'back of the eye': [32, 54, -34, 0], 'air above the forehead': [0, 75, 80, 0], 'air behind the neck': [0, -120, -60, 0],
+    mouth: [0, 80, -72, 0], ear: [82, -20, -30, 0],
+  };
+  for (const [name, [x, y, z, kept]] of Object.entries(landmarks)) {
+    assert.equal(at(x, y, z), kept, name);
+    assert.equal(isKept(x, y, z), kept === 1, name);
+  }
+  assert.equal(isKept(0, 0, -100), false, 'below the template');
+});
+
 test('an uncompressed input is staged under a .nii name', async () => {
   const niimath = recordingNiimath();
-  await deface({ input: Uint8Array.of(92, 1, 0, 0), method: 'allineate', templates, niimath });
+  await deface({ input: Uint8Array.of(92, 1, 0, 0), method: 'allineate', template, niimath });
   assert.equal(niimath.calls[0].args[0], 'input.nii');
 });
 
-test('the allineate methods refuse to run without the templates', async () => {
-  await assert.rejects(deface({ input: gzipped, method: 'allineate', niimath: recordingNiimath() }), /MNI template and face mask/);
+test('the allineate methods refuse to run without the template', async () => {
+  await assert.rejects(deface({ input: gzipped, method: 'allineate', niimath: recordingNiimath() }), /need the MNI template/);
 });
 
 test('MindGrab methods multiply the (cropped) input by its mask, grown for a border', async () => {
@@ -131,7 +154,7 @@ test('MindGrab methods multiply the (cropped) input by its mask, grown for a bor
 
 test('an unknown method is refused before anything runs', async () => {
   const niimath = recordingNiimath();
-  await assert.rejects(deface({ input: gzipped, method: 'spm', templates, niimath }), /Method must be allineate, .* or mindgrab_robust8, not "spm"/);
+  await assert.rejects(deface({ input: gzipped, method: 'spm', template, niimath }), /Method must be allineate, .* or mindgrab_robust8, not "spm"/);
   assert.deepEqual(niimath.calls, []);
 });
 
@@ -149,7 +172,7 @@ test('the template directory comes from the launcher variable', () => {
 test('offline installation names the missing template and never downloads', async (t) => {
   const { cache } = await workspace(t);
   const requests = forbidNetwork(t);
-  await assert.rejects(downloadModels({ cacheDir: cache, offline: true }), /avg152T1\.nii\.gz is missing from the offline model directory/);
+  await assert.rejects(downloadModels({ cacheDir: cache, offline: true }), /res-01_T1w\.nii\.gz is missing from the offline model directory/);
   assert.deepEqual(requests, []);
 });
 
@@ -157,8 +180,8 @@ test('a corrupted cached template fails verification instead of loading', async 
   const { cache } = await workspace(t);
   forbidNetwork(t);
   await mkdir(cache);
-  await writeFile(join(cache, 'avg152T1.nii.gz'), 'not the template');
-  await assert.rejects(downloadModels({ cacheDir: cache }), /Cached avg152T1\.nii\.gz failed checksum verification/);
+  await writeFile(join(cache, TEMPLATE_NAME), 'not the template');
+  await assert.rejects(downloadModels({ cacheDir: cache }), /Cached .*res-01_T1w\.nii\.gz failed checksum verification/);
 });
 
 test('the launcher environment alone keeps the allineate methods offline and writes nothing', async (t) => {
@@ -167,7 +190,7 @@ test('the launcher environment alone keeps the allineate methods offline and wri
   await copyFile(fixture, input);
   const result = run([input, join(root, 'out')], { NEURODESK_DEFACE_MODEL_DIR: cache });
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /avg152T1\.nii\.gz is missing from the offline model directory/);
+  assert.match(result.stderr, /res-01_T1w\.nii\.gz is missing from the offline model directory/);
   assert.deepEqual(await readdir(root), ['head.nii.gz']);
 });
 

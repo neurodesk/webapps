@@ -20,7 +20,7 @@ All processing runs in WebAssembly (and WebGPU or WebGL2 for MindGrab, when avai
 The core operation is a single niimath chain, e.g.:
 
 ```
-niimath input -gz 0 -robustfov -deface avg152T1 avg152T1mask defaced.nii
+niimath input -gz 0 -robustfov -deface tpl-MNI152NLin2009cAsym_res-01_T1w face-mask defaced.nii
 ```
 
 All niimath I/O is uncompressed (`-gz 0`) for speed; NiiVue re-gzips when you Save.

@@ -62,5 +62,5 @@ These hold in every change. A test that needs one relaxed is wrong.
   comparison is offered only for a single-volume series whose method keeps the input grid
   (not the robustfov methods), and closes on return to the Study tab.
 - MindGrab's assets are staged under `mindgrab/` by the Vite plugin in `vite.config.js`,
-  as in `apps/deface`; the MNI template and face mask are the pins of
+  as in `apps/deface`; the MNI template is the pin of
   `packages/deface/model.manifest.json`, fetched through `fetchModel`.

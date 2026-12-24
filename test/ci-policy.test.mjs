@@ -143,7 +143,7 @@ test('every deterministic interface check runs before optional agent checks', ()
   assert.equal(ci.jobs['composite-site'].outputs.agent_site_ready, '${{ steps.agent-site.outputs.ready }}');
   assert.deepEqual(interactions.strategy.matrix.target, ['desktop', 'phone']);
   assert.deepEqual(interactions.strategy.matrix.shard, [1, 2, 3, 4, 5, 6]);
-  assert.equal(interactions.steps.find((step) => step.run?.includes('pnpm test:e2e:agent'))['timeout-minutes'], 120);
+  assert.equal(interactions.steps.find((step) => step.run?.includes('pnpm test:e2e:agent'))['timeout-minutes'], 210);
   for (const command of ['pnpm audit:interfaces', 'pnpm test:interface-workflows', 'pnpm test:image-uploads', 'pnpm test:mobile']) {
     assert.equal(SITE_CHECKS.filter((id) => commands(ci.jobs[id]).includes(command)).length, 1, command);
   }

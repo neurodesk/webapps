@@ -58,6 +58,46 @@ edits alone, the CI and native gates require green draft checks for the same
 PR and head. A missing diff or failed graph keeps full coverage. See [readiness and budget enforcement](ci-development-tiers.md#enforcement-in-ci)
 for the evidence, fallback and explicit override. Nightly coverage is unchanged.
 
+## Tests that a merge does not repeat
+
+A ready pull request tests its merge with `main`. The push run after the merge
+used to test the same apps again. In 31 runs on `main` from 21 to 24 December
+2026, 135 of the 250 hours of app tests repeated a result that the pull request
+already had.
+
+So a ready pull request's planner logs the commit it tests and the apps whose
+unit, browser and macOS GPU tests it starts (`testsLine` in
+`scripts/lib/pull-request-tests.mjs`). For each merge since the tested base, the
+planner on `main` finds the last green ready `ci` run of the pull request's
+final head and reads that line. It leaves out a test when both of these hold:
+
+- The test passed in that run. A test with `@heavy` tests counts only if the
+  pull request ran those too.
+- No change between the tested commit and the pushed commit reaches the app.
+  The planner compares the two trees with the rules it uses for any other
+  change, so a pull request that was behind `main` still counts for the apps
+  that the newer merges do not reach. A change to the planner itself
+  (`PLANNER_FILES`) counts as reaching every app.
+
+Everything else runs as before:
+
+- The macOS GPU tests of a whole-catalogue pull request, which that run leaves
+  to `main`.
+- Apps that a failed run on `main` left untested.
+- Every selected app when an app job of another run on `main`, at the tested base
+  or since, did not pass, or when such a run was started again and is not green
+  yet. The planner cannot always tell which app the run found broken.
+- Site checks, contracts, package tests and the easter egg. The site checks
+  still cover every app the push selects.
+- Nightly runs, dispatches and "Re-run all jobs", which repeat every test they
+  select.
+
+A merge without that evidence is tested in full: no green ready run on the final
+head, an expired log, or a tested commit that GitHub no longer has. The planner
+reads only the 20 newest commits since the tested base. The plan summary gives
+the reason for each merge and the number of tests it left out. `gh workflow run ci -f scope=all` tests
+every app on `main` anyway.
+
 ## Offline assets
 
 The planner compares both revisions of the sources and lock inventories.
@@ -93,4 +133,4 @@ Pull requests and pushes to main skip Playwright tests tagged `@slow`; nightly a
 
 The main push builder or, on other events, `composite-site` builds the site once and uploads `dist/`. `site-runtime`, `site-audit`, `site-e2e`, `site-mobile`, `site-webmcp-interaction` and `site-catalog` check that build in parallel, and `agent-interactions`, `processing-workflows` and `example-cache-retention` wait for all of them. The build artifact is kept 3 days; after that, "Re-run all jobs" rebuilds it. Checks that read `dist-sites/` or the per-app builds (`audit:artifacts`, `runtime-assets.test.mjs`, `catalog-sites.test.mjs`) stay in `composite-site`. On pull requests and pushes the per-app site checks (runtime startup, the interface audit, the composite smoke, the e2e catalog, interface workflows and mobile layouts) cover the apps the plan selected and one canary per shell (`CANARY_APPS` in `scripts/lib/smoke-apps.mjs`), through `SMOKE_APPS`. They cover every app on the nightly run, on a dispatch with `scope=all` or `scope=site`, when the plan selects every app, and when the plan's `site_code` output is true: the change reaches code the site jobs run (a check, the composite build or what they import, a site job of `ci.yml`, a `site` key written into every app page). Landing page files, registry, app information and standalone entries, the scoped offline inventories and the `site` keys in `SITE_DATA_KEYS` are data and leave it false. Catalogue-level checks run whenever the site is built. An unknown `SMOKE_APPS` id or canary, or a narrowed check that checks no app, fails. A narrowed check is sound only where its result for an app depends on that app alone: a check that compares an app with others or reads another app's files declares `needs` (the apps to add when an app is listed, derived from the facts it reads, or null for every app), and `smokeApps` adds them before it runs ([composite site checks](../../docs/quality/ci-development-tiers.md#composite-site-checks)).
 
-The nightly `agent-interactions` job runs each viewport's catalog in six `--shard` slices on one worker each (12 jobs scheduled across a rolling `max-parallel: 3` pool, leaving one request of headroom below the model key's four-request limit after 67 HTTP 429 waits in `ci` run 50963261923): as the catalog grew to 213 apps (~1,134 actions per target), three shards reached 100–120 minutes and timed out (`ci` run 49710035230), while six shards at `max-parallel: 4` completed all 12 jobs in 44–63 minutes each (~160 minutes wall time in `ci` run 49967567390). An app can set `ci.e2e_shards` in `registry/apps.yml` to an integer `2–4` (Playwright count sharding) or to `2–4` explicit file-pattern groups with one `['*']` fallback group (mapped to `testMatch` / `testIgnore` via `NEURODESK_E2E_SHARD_MATCH` / `NEURODESK_E2E_SHARD_IGNORE`, verified disjoint and complete by `test/e2e-tier.test.mjs`). The CPU browser job splits its selected tests accordingly; unit/build and hardware GPU jobs stay unsharded. CI builds each app before its browser tests and sets `NEURODESK_E2E_PREBUILT=1`, so the example smoke driver uses that production bundle. Its standalone invocation retains the normal build. Rust jobs restore Cargo build directories using lockfile-based cache keys, including the shared Greedy workspace.
+The nightly `agent-interactions` job runs each viewport's catalog in six `--shard` slices on one worker each (12 jobs scheduled across a rolling `max-parallel: 3` pool, leaving one request of headroom below the model key's four-request limit after 67 HTTP 429 waits in `ci` run 50963261923): as the catalog grew to 213 apps (~1,134 actions per target), three shards reached 100–120 minutes and timed out (`ci` run 49710035230), while six shards at `max-parallel: 4` completed all 12 jobs in 44–63 minutes each (~160 minutes wall time in `ci` run 49967567390). Each shard may run for 210 minutes, because model calls are over 90% of its time and the provider can slow down: `ci` run 51500624798 made the same calls at 9–17 s instead of 4–7 s each, and four shards that needed about 121–162 minutes were stopped at the earlier 120-minute limit. An app can set `ci.e2e_shards` in `registry/apps.yml` to an integer `2–4` (Playwright count sharding) or to `2–4` explicit file-pattern groups with one `['*']` fallback group (mapped to `testMatch` / `testIgnore` via `NEURODESK_E2E_SHARD_MATCH` / `NEURODESK_E2E_SHARD_IGNORE`, verified disjoint and complete by `test/e2e-tier.test.mjs`). The CPU browser job splits its selected tests accordingly; unit/build and hardware GPU jobs stay unsharded. CI builds each app before its browser tests and sets `NEURODESK_E2E_PREBUILT=1`, so the example smoke driver uses that production bundle. Its standalone invocation retains the normal build. Rust jobs restore Cargo build directories using lockfile-based cache keys, including the shared Greedy workspace.

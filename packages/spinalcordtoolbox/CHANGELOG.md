@@ -1,5 +1,11 @@
 # @neurodesk/spinalcordtoolbox
 
+## 0.10.20261224
+
+### Patch Changes
+
+- e17486b: State that the pretrained VesselBoost weights and the bundled spinal cord model are MIT licensed.
+
 ## 0.10.20261219
 
 ### Minor Changes

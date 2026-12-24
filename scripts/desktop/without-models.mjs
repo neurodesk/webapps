@@ -2,13 +2,19 @@ import { cp, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadBundle, verifyBundle } from '../../packages/desktop/src/bundle.js';
+import { PAGE_TEMPLATES } from '../lib/example-asset-cache.mjs';
+
+/** Whether an asset stays in the package without models: everything but models, and templates a page loads on opening. */
+export function staysWithoutModels(url, asset) {
+  return asset.kind !== 'model' || Object.values(PAGE_TEMPLATES).some(template => template.test(url));
+}
 
 export async function withoutModels(source, destination) {
   if (resolve(source) === resolve(destination)) throw new Error('Use a separate destination for the package without models');
   await verifyBundle(source);
   const bundle = await loadBundle(source);
   bundle.modelsIncluded = false;
-  const requiredPaths = new Set(Object.values(bundle.assets).filter(asset => asset.kind !== 'model').map(asset => asset.path));
+  const requiredPaths = new Set(Object.entries(bundle.assets).filter(([url, asset]) => staysWithoutModels(url, asset)).map(([, asset]) => asset.path));
   const allModelAssets = Object.entries(bundle.assets).filter(([, asset]) => asset.kind === 'model');
   const modelAssets = allModelAssets.filter(([, asset]) => !requiredPaths.has(asset.path));
   const modelsByHash = new Map(modelAssets.map(([url, asset]) => [asset.sha256, url]));

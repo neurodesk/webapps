@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative as relativePath, resolve as resolvePath } from 'node:path';
+import { dirname, join, relative, resolve as resolvePath, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { parse, stringify } from 'yaml';
@@ -13,13 +13,16 @@ import { siteCheckApps, smokeApps } from '../scripts/lib/smoke-apps.mjs';
 import { loadAppInformation } from '../scripts/lib/app-information.mjs';
 import { hostedThemeOptions } from '../scripts/lib/catalog-sites.mjs';
 import { betNeeds } from '../test-utils/qsm-bet-runtime-startup.mjs';
+import { stubCommand } from '../test-utils/stub-command.mjs';
 import { assertParity, parityPeers, segmentationsToRun } from '../test-utils/shared-binary-startup.mjs';
+import { testsLine, withoutPassed } from '../scripts/lib/pull-request-tests.mjs';
 import { APP_JOBS, BATCH_JOBS, carriedApps, NIGHTLY_JOBS, RERUN_JOBS, SITE_JOBS, testedBase } from '../scripts/lib/tested-base.mjs';
 import { lockfileImpact } from '../scripts/lib/lockfile-impact.mjs';
 import { loadAppsRegistry, parseAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { CATALOG, CATALOG_JOBS, loadConservativeWorkspaceGraph, reachableFrom, SITE, siteJobNames, WorkspaceGraphConfigurationError } from '../scripts/lib/workspace-graph.mjs';
 
 const graph = loadConservativeWorkspaceGraph(repoRoot);
+const relativePath = (from, to) => relative(from, to).split(sep).join('/');
 
 test('app-local changes select only that webapp', async () => {
   const registry = await loadAppsRegistry();
@@ -853,7 +856,7 @@ test('HANDOFF_CATALOG_READERS are the functions that read the handoff catalog an
     .filter((file) => /\.[cm]?[jt]sx?$/.test(file) && !file.startsWith('site/easter-eggs/'));
   const readers = [];
   for (const file of sources) {
-    const text = await readFile(join(repoRoot, file), 'utf8');
+    const text = (await readFile(join(repoRoot, file), 'utf8')).replaceAll('\r\n', '\n');
     if (!text.includes('data-neurodesk-app-information')) continue;
     for (const [, name, body] of text.matchAll(/export function (\w+)\([^)]*\) \{\n([\s\S]*?)\n\}/g)) {
       if (/\.catalog\b/.test(body)) readers.push(`${file}:${name}`);
@@ -1608,7 +1611,7 @@ test('the app-plan CLI selects explicit apps without a base revision', () => {
   const output = execFileSync(process.execPath, ['scripts/app-plan.mjs', '--only', 'lcmodel,calmar'], {
     cwd: repoRoot,
     encoding: 'utf8',
-    env: { ...process.env, GITHUB_OUTPUT: '' },
+    env: { ...process.env, GITHUB_EVENT_PATH: '', GITHUB_OUTPUT: '' },
   });
   const plan = JSON.parse(output);
   assert.deepEqual(JSON.parse(plan.selected_ids).sort(), ['calmar', 'lcmodel']);
@@ -1799,11 +1802,13 @@ async function plannerFixture(t, event = '', env = {}) {
   for (const path of ['scripts/lib', 'registry', '.github/workflows']) {
     await mkdir(join(root, path), { recursive: true });
   }
-  for (const path of ['scripts/app-plan.mjs', 'scripts/lib/app-plan.mjs', 'scripts/lib/e2e-test-data.mjs', 'scripts/lib/offline-inputs.mjs', 'scripts/lib/offline-impact.mjs', 'scripts/lib/lockfile-impact.mjs', 'scripts/lib/module-closure.mjs', 'scripts/lib/shared-module-users.mjs', 'scripts/lib/workspace-graph.mjs', 'scripts/lib/apps-registry.mjs', 'scripts/lib/tested-base.mjs', 'scripts/lib/app-batch.mjs', 'scripts/lib/ci-usage.mjs', 'scripts/lib/github-actions.mjs', 'scripts/lib/full-plan-budget.mjs', 'scripts/lib/release-bookkeeping.mjs', 'scripts/lib/embedded-version-sites.mjs', 'scripts/lib/standalone.mjs', 'scripts/lib/app-information.mjs', 'registry/apps.yml']) {
+  for (const path of ['scripts/app-plan.mjs', 'scripts/lib/app-plan.mjs', 'scripts/lib/e2e-test-data.mjs', 'scripts/lib/offline-inputs.mjs', 'scripts/lib/offline-impact.mjs', 'scripts/lib/lockfile-impact.mjs', 'scripts/lib/module-closure.mjs', 'scripts/lib/shared-module-users.mjs', 'scripts/lib/workspace-graph.mjs', 'scripts/lib/apps-registry.mjs', 'scripts/lib/tested-base.mjs', 'scripts/lib/pull-request-tests.mjs', 'scripts/lib/app-batch.mjs', 'scripts/lib/ci-usage.mjs', 'scripts/lib/github-actions.mjs', 'scripts/lib/full-plan-budget.mjs', 'scripts/lib/release-bookkeeping.mjs', 'scripts/lib/embedded-version-sites.mjs', 'scripts/lib/standalone.mjs', 'scripts/lib/app-information.mjs', 'registry/apps.yml']) {
     await copyFile(join(repoRoot, path), join(root, path));
   }
   await writeFile(join(root, 'package.json'), JSON.stringify({ type: 'module', scripts: {} }));
   await symlink(join(repoRoot, 'node_modules'), join(root, 'node_modules'), 'junction');
+  // Git on Windows adds what the link points to, not the link.
+  await writeFile(join(root, '.gitignore'), 'node_modules\n');
   const ci = { jobs: Object.fromEntries(['composite-site', ...CATALOG_JOBS].map(name => [name, { steps: [{ run: 'echo fixture' }] }])) };
   await writeFile(join(root, '.github/workflows/ci.yml'), stringify(ci));
   const run = (...args) => spawnSync(process.execPath, ['scripts/app-plan.mjs', ...args], {
@@ -1910,7 +1915,7 @@ async function budgetFixture(t) {
   git('commit', '--quiet', '-am', 'head');
   const bin = join(root, 'stub-bin');
   await mkdir(bin);
-  await writeFile(join(bin, 'gh'), `#!/usr/bin/env node
+  const stub = stubCommand(bin, 'gh', `
 const { readFileSync } = require('node:fs');
 const state = JSON.parse(readFileSync(process.env.GH_STUB_STATE, 'utf8'));
 const args = process.argv.slice(2);
@@ -1937,9 +1942,6 @@ if (/\\/pulls\\/\\d+$/.test(path)) {
   for (const job of (state.jobs[/\\/runs\\/(\\d+)\\//.exec(path)[1]] ?? []).slice((page - 1) * 30, page * 30)) console.log(JSON.stringify(job));
 } else fail('unexpected ' + path);
 `);
-  await chmod(join(bin, 'gh'), 0o755);
-  // gh is a CommonJS script beside an ESM package.json.
-  await writeFile(join(bin, 'package.json'), JSON.stringify({ type: 'commonjs' }));
   await writeFile(join(root, 'event.json'), JSON.stringify({ pull_request: {
     number: 827, labels: [{ name: 'full-ci' }], head: { ref: 'feature', sha: 'b'.repeat(40), repo: { full_name: 'neurodesk/webapps' } }, base: { repo: { full_name: 'neurodesk/webapps' } },
   } }));
@@ -1962,7 +1964,7 @@ if (/\\/pulls\\/\\d+$/.test(path)) {
       cwd: root,
       encoding: 'utf8',
       env: {
-        ...process.env, PATH: `${bin}:${process.env.PATH}`, GH_STUB_STATE: join(root, 'state.json'), GITHUB_OUTPUT: outputFile,
+        ...process.env, ...stub, GH_STUB_STATE: join(root, 'state.json'), GITHUB_OUTPUT: outputFile,
         GITHUB_EVENT_NAME: 'pull_request', CI_DRAFT: String(isDraft), GITHUB_EVENT_PATH: join(root, 'event.json'), GITHUB_RUN_ID: '1', GITHUB_REPOSITORY: 'neurodesk/webapps',
       },
     });
@@ -2039,6 +2041,7 @@ test('a ready pull request over its full-plan budget is planned as a draft and m
   assert.equal(outputs.has_apps, 'false');
   assert.match(stderr, /#827 already started 2 full-plan ci runs in 24 hours \(budget 2\)/);
   assert.match(stderr, /add the full-ci label and use "Re-run all jobs"/);
+  assert.doesNotMatch(stderr, /^Pull request tests: /m, 'main must still run what this plan left out');
 });
 
 test('the full-plan budget keeps the full plan when it cannot justify withholding it', async (t) => {
@@ -2081,7 +2084,7 @@ test('workflow outputs include the fallback reason and complete matrices', async
   await writeFile(join(root, '.github/workflows/ci.yml'), stringify(ci));
   const outputFile = join(root, 'github-output');
   const result = spawnSync(process.execPath, ['scripts/app-plan.mjs', '--only', 'niimath'], {
-    cwd: root, encoding: 'utf8', env: { ...process.env, GITHUB_OUTPUT: outputFile },
+    cwd: root, encoding: 'utf8', env: { ...process.env, GITHUB_EVENT_PATH: '', GITHUB_OUTPUT: outputFile },
   });
   assert.equal(result.status, 0, result.stderr);
   const outputs = Object.fromEntries((await readFile(outputFile, 'utf8')).trim().split('\n').map(line => {
@@ -2159,7 +2162,7 @@ test('the CLI compares the lockfile at the merge base and reports why it selecte
   git('commit', '--quiet', '-am', 'head');
   const summaryFile = join(root, 'step-summary');
   const result = spawnSync(process.execPath, ['scripts/app-plan.mjs', '--base', base, '--head', 'HEAD'], {
-    cwd: root, encoding: 'utf8', env: { ...process.env, GITHUB_OUTPUT: '', GITHUB_STEP_SUMMARY: summaryFile },
+    cwd: root, encoding: 'utf8', env: { ...process.env, GITHUB_EVENT_PATH: '', GITHUB_OUTPUT: '', GITHUB_STEP_SUMMARY: summaryFile },
   });
   assert.equal(result.status, 0, result.stderr);
   const output = JSON.parse(result.stdout);
@@ -2287,7 +2290,7 @@ test('a push run tests the merges whose own runs were cancelled, and falls back 
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
-  const env = { ...process.env, GITHUB_OUTPUT: '', GITHUB_REPOSITORY: 'neurodesk/webapps', GITHUB_TOKEN: 'token', GITHUB_API_URL: `http://127.0.0.1:${server.address().port}` };
+  const env = { ...process.env, GITHUB_EVENT_PATH: '', GITHUB_OUTPUT: '', GITHUB_REPOSITORY: 'neurodesk/webapps', GITHUB_TOKEN: 'token', GITHUB_API_URL: `http://127.0.0.1:${server.address().port}` };
   const plan = async () => {
     const result = await new Promise((resolve) => {
       const child = spawn(process.execPath, ['scripts/app-plan.mjs', '--base', 'last-success', '--head', head], { cwd: root, env });
@@ -2374,6 +2377,176 @@ test('a push run tests the merges whose own runs were cancelled, and falls back 
     assert.equal(fallback.all_apps, 'true', name);
     assert.match(fallback.fallback_reason, /ci run on main/, name);
   }
+});
+
+// The apps whose unit, browser and GPU tests a plan's output starts.
+function startedTests(outputs) {
+  const rows = (key) => (outputs[`has_${key}`] === 'true' ? JSON.parse(outputs[key]).include : []);
+  const ids = (list) => [...new Set(list.map((row) => row.app))].sort();
+  return {
+    unit: ids([...rows('apps'), ...rows('browser_apps').filter((row) => row.run_unit)]),
+    browser: ids(rows('browser_apps')),
+    gpu: ids(rows('gpu_apps')),
+  };
+}
+
+test('a push repeats no test that passed in the pull request it merges', async (t) => {
+  const { root } = await plannerFixture(t);
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=planner', '-c', 'user.email=planner@example.org', ...args], { cwd: root, encoding: 'utf8' }).trim();
+  const commit = async (...paths) => {
+    for (const path of paths) {
+      await mkdir(join(root, path, '..'), { recursive: true });
+      await writeFile(join(root, path), path);
+      git('add', path);
+    }
+    git('commit', '--quiet', '-m', paths.join(' '));
+    return git('rev-parse', 'HEAD');
+  };
+  git('init', '--quiet', '--initial-branch=main');
+  git('remote', 'add', 'origin', root);
+  const base = await commit('README.md');
+  git('switch', '--quiet', '--create', 'pull');
+  const pullHead = await commit('apps/niimath/edited.js', 'apps/calmar/edited.js');
+  git('switch', '--quiet', '--detach', 'main');
+  git('merge', '--quiet', '--no-ff', '-m', 'merge', 'pull');
+  const tested = git('rev-parse', 'HEAD');
+  git('update-ref', 'refs/pull/7/merge', tested);
+  // Another change reaches calmar before the pull request merges.
+  git('switch', '--quiet', 'main');
+  const later = await commit('apps/calmar/later.js');
+  git('merge', '--quiet', '--squash', 'pull');
+  git('commit', '--quiet', '-m', 'squash');
+  const head = git('rev-parse', 'HEAD');
+  git('add', 'scripts/lib/app-plan.mjs');
+  git('commit', '--quiet', '-m', 'planner');
+  const plannerChanged = git('rev-parse', 'HEAD');
+  // The same merge as GitHub tested it, without another change before it.
+  const upToDate = git('commit-tree', `${tested}^{tree}`, '-p', base, '-m', 'squash');
+  const otherMerge = git('commit-tree', `${head}^{tree}`, '-p', base, '-p', later, '-m', 'merge');
+
+  const green = { id: 1, event: 'push', head_branch: 'main', head_sha: base, conclusion: 'success' };
+  const api = {};
+  const server = createServer((request, response) => {
+    const path = request.url.replace('/repos/neurodesk/webapps/', '');
+    const answer = api[Object.keys(api).find((prefix) => path.startsWith(prefix))];
+    response.writeHead(answer === undefined ? 404 : 200);
+    response.end(typeof answer === 'string' ? answer : JSON.stringify(answer ?? {}));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const plan = async (event, args, env = {}) => {
+    const child = spawn(process.execPath, ['scripts/app-plan.mjs', ...args], {
+      cwd: root,
+      env: { ...process.env, GITHUB_OUTPUT: '', GITHUB_STEP_SUMMARY: '', GITHUB_EVENT_PATH: '', GITHUB_EVENT_NAME: event, GITHUB_REPOSITORY: 'neurodesk/webapps', GITHUB_TOKEN: 'token', GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`, ...env },
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk) => { stdout += chunk; });
+    child.stderr.on('data', (chunk) => { stderr += chunk; });
+    const code = await new Promise((resolve) => { child.on('close', resolve); });
+    assert.equal(code, 0, stderr);
+    return { ...JSON.parse(stdout), stderr };
+  };
+  const pullPlan = (draft) => plan('pull_request', ['--base', base, '--head', pullHead], { GITHUB_SHA: tested, CI_DRAFT: draft });
+  const log = (text) => text.replace(/^/gm, '2026-12-24T00:00:00.0000000Z ');
+  const ready = log((await pullPlan('false')).stderr);
+  const pullRuns = `actions/workflows/ci.yml/runs?event=pull_request&status=success&per_page=5&head_sha=${pullHead}`;
+  const answers = {
+    'actions/workflows/ci.yml/runs?branch=main': { workflow_runs: [green] },
+    'actions/workflows/main-ci.yml/runs?branch=main': { workflow_runs: [] },
+    ...Object.fromEntries([head, upToDate].map((merge) => [`commits/${merge}/pulls`, [
+      { number: 6, merge_commit_sha: null, head: { sha: base } }, { number: 7, merge_commit_sha: merge, head: { sha: pullHead } },
+    ]])),
+    'commits/': [],
+    [pullRuns]: { workflow_runs: [{ id: 70, run_attempt: 2 }] },
+    'actions/runs/70/attempts/2/jobs': { jobs: [{ id: 71, name: 'app-plan', conclusion: 'success' }, { id: 72, name: 'app-tests (niimath, apps/niimath)', conclusion: 'success' }] },
+    'actions/jobs/71/logs': ready,
+  };
+  const push = async (changes = {}, { event = 'push', pushed = head, args = [], env = {} } = {}) => {
+    for (const key of Object.keys(api)) delete api[key];
+    Object.assign(api, answers, changes);
+    return plan(event, ['--base', 'last-success', '--head', pushed, ...args], env);
+  };
+  // A push run on main of the commit between the base and head.
+  const mainRan = (conclusion, jobs, attempt = 1) => ({
+    'actions/workflows/main-ci.yml/runs?branch=main': { workflow_runs: [{ id: 2, name: 'main-ci', event: 'push', run_attempt: attempt, head_branch: 'main', head_sha: later, conclusion }] },
+    [`actions/runs/2/attempts/${attempt}/jobs`]: { jobs },
+  });
+
+  const [planned, passed] = [{ name: 'checks / app-plan', conclusion: 'success' }, { name: 'checks / app-tests (niimath, apps/niimath)', conclusion: 'success' }];
+  for (const [name, changes] of [
+    ['no other run on main', {}],
+    ['a newer push replaced the run before it tested anything', mainRan('cancelled', [{ ...planned, conclusion: 'cancelled' }])],
+    ['the run at the tested base failed calmar only', {
+      'actions/workflows/ci.yml/runs?branch=main': { workflow_runs: [{ ...green, conclusion: 'failure' }] },
+      'actions/runs/1/attempts/1/jobs': { jobs: [{ name: 'app-tests (calmar, apps/calmar)', conclusion: 'failure' }] },
+    }],
+    ['a run on main failed a site check only', mainRan('failure', [planned, passed, { name: 'checks / site-audit', conclusion: 'failure' }])],
+  ]) {
+    const calmar = startedTests(await push(changes));
+    assert.deepEqual([calmar.unit, calmar.browser], [['calmar'], ['calmar']], name);
+  }
+  // ci.yml batches: with nothing left to run, every matrix is empty and the site checks keep their apps.
+  const nothing = await push({}, { pushed: upToDate, args: ['--batch'] });
+  assert.deepEqual(['apps', 'app_batches', 'browser_apps', 'browser_batches', 'gpu_apps'].map((key) => nothing[`has_${key}`]), Array(5).fill('false'));
+  assert.deepEqual(JSON.parse(nothing.selected_ids).sort(), ['calmar', 'niimath']);
+  const both = ['calmar', 'niimath'];
+  for (const [name, changes, options] of [
+    ['the pull request has no green run', { [pullRuns]: { workflow_runs: [] } }],
+    ['only a draft run is green', { 'actions/jobs/71/logs': log((await pullPlan('true')).stderr) }],
+    ['the log is gone', { 'actions/jobs/71/logs': undefined }],
+    ['the log lists the tests twice', { 'actions/jobs/71/logs': ready.repeat(2) }],
+    ['the log names a ref, which can move', { 'actions/jobs/71/logs': ready.replaceAll(tested, 'refs/pull/7/merge') }],
+    ['the run tested another merge', { 'actions/jobs/71/logs': ready.replaceAll(tested, otherMerge) }],
+    ['the planner changed after the run', {}, { pushed: plannerChanged }],
+    ['a failed run on main left the app untested', {
+      'actions/workflows/ci.yml/runs?branch=main': { workflow_runs: [{ ...green, conclusion: 'failure' }] },
+      'actions/runs/1/attempts/1/jobs': { jobs: [{ name: 'app-tests (niimath, apps/niimath)', conclusion: 'failure' }] },
+    }],
+    // The base is then the green run before it, which does not name niimath.
+    ['a newer run on main failed an app and a site check', mainRan('failure', [
+      planned, { ...passed, conclusion: 'failure' }, { name: 'checks / site-audit', conclusion: 'failure' },
+    ])],
+    ['a newer run on main stopped at the time limit of an app job', mainRan('cancelled', [
+      planned, { name: 'checks / browser-e2e-batch (1/1, niimath)', conclusion: 'cancelled' },
+    ])],
+    ['a newer run on main failed an app and still publishes the site', mainRan(null, [
+      planned, { ...passed, conclusion: 'failure' }, { name: 'publish / deploy', conclusion: null },
+    ])],
+    ['a newer run on main was started again and has not reached its app jobs', {
+      ...mainRan(null, [{ name: 'build', conclusion: null }], 2), 'actions/runs/2/attempts/1/jobs': { jobs: [planned, passed] },
+    }],
+    // The base is the green push run of the same commit, which does not name niimath.
+    ['a nightly run of the tested base failed an app and a site check', {
+      'actions/workflows/ci.yml/runs?branch=main': { workflow_runs: [{ ...green, id: 3, event: 'schedule', run_attempt: 1, conclusion: 'failure' }] },
+      'actions/workflows/main-ci.yml/runs?branch=main': { workflow_runs: [green] },
+      'actions/runs/3/attempts/1/jobs': { jobs: [{ ...passed, conclusion: 'failure' }, { name: 'site-audit', conclusion: 'failure' }] },
+    }],
+    ['a re-run', {}, { env: { GITHUB_RUN_ATTEMPT: '2' } }],
+    ['a dispatched run', {}, { event: 'workflow_dispatch' }],
+  ]) {
+    const started = startedTests(await push(changes, options));
+    assert.deepEqual([started.unit, started.browser], [both, both], name);
+  }
+});
+
+test('a push still runs the GPU and heavy tests its pull request left out', async () => {
+  const [registry, workspace] = [await loadAppsRegistry(), await graph];
+  const left = (pull, push, reached = []) => {
+    const line = testsLine('0'.repeat(40), pull);
+    const rest = withoutPassed(push, [{ tests: JSON.parse(line.slice(line.indexOf('{'))), reached: new Set(reached) }]);
+    return [rest.apps, rest.browserApps, rest.gpuApps].map((matrix) => new Set(matrix.include.map((row) => row.app)));
+  };
+  const edited = createAppPlan(registry, ['apps/synthseg/src/main.js'], workspace);
+  assert.deepEqual(left(edited, edited).map((apps) => apps.size), [0, 0, 0]);
+  assert.deepEqual(left(edited, edited, ['synthseg']).map((apps) => apps.has('synthseg')), [true, true, true]);
+  // The pull request reached every app through shared code only.
+  const shared = createAppPlan(registry, ['packages/components/src/styles/imaging-workspace.css'], workspace);
+  assert.equal(shared.allApps, true);
+  assert.deepEqual(left(shared, edited).map((apps) => apps.has('synthseg')), [false, true, true]);
+  const [units, browsers, gpu] = left(shared, shared);
+  assert.deepEqual([units.size, browsers.size], [0, 0]);
+  assert.deepEqual([...gpu], registry.apps.filter((app) => app.ci.hardware_gpu).map((app) => app.id));
 });
 
 // A repository with one commit of `files`, and a function that commits more changes.

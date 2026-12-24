@@ -94,4 +94,5 @@ option.
 
 The application and package source are MIT licensed (`LICENSE`). Converted
 upstream SCT model weights keep their manifest provenance and upstream release
-licenses; see `NOTICE` and `model.manifest.json`.
+licenses; the spinal cord model in the portable release is MIT. See `NOTICE` and
+`model.manifest.json`.

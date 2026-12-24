@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { join } from 'node:path';
 import test from 'node:test';
 import { stringify } from 'yaml';
+import { stubCommand } from '../test-utils/stub-command.mjs';
 import {
   closureChange,
   compareSelection,
@@ -178,7 +179,7 @@ test('the shadow CLI combines old pushes, nightlies and nested checks on main', 
   const input = join(dir, 'rows.json');
   const output = join(dir, 'history.json');
   await writeFile(input, JSON.stringify({ rows: [{ pr: 11, mergedAt: '2026-12-10T00:00:00Z', skipped: 'fixture' }] }));
-  await writeFile(join(dir, 'gh'), `#!/usr/bin/env node
+  const stub = stubCommand(dir, 'gh', `
 const path = process.argv.find((arg) => arg.startsWith('repos/'));
 const emit = (row) => console.log(JSON.stringify(row));
 const run = (id, event) => emit({ id, head_sha: 'm'+id, event, conclusion: 'success', created_at: '2026-12-1'+id+'T00:00:00Z' });
@@ -199,9 +200,9 @@ if (path.includes('/workflows/ci.yml/')) {
 } else if (path.includes('/jobs')) {
   emit({ name: 'app-tests (gamma)', conclusion: 'success' });
 } else process.exit(1);
-`, { mode: 0o755 });
+`);
   execFileSync(process.execPath, ['scripts/app-plan-shadow.mjs', '--main', 'HEAD', '--ci-history', '--rows', input, '--json', output], {
-    env: { ...process.env, PATH: dir + delimiter + process.env.PATH },
+    env: { ...process.env, ...stub },
   });
   const { mainRuns } = JSON.parse(await readFile(output, 'utf8'));
   assert.deepEqual(mainRuns.map((run) => run.id), [1, 2, 3]);

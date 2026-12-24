@@ -57,6 +57,5 @@ optional preprocessing downloads must match browser bytes exactly. See
 `apps/vesselboost/test/fixtures/upstream-reference/README.md` for scientific provenance.
 
 The VesselBoost application and package source are distributed under the MIT
-License (`LICENSE`). Pretrained VesselBoost model weights retain **NOASSERTION**
-status in `model.manifest.json`. `NOTICE` and preprocessing
+License (`LICENSE`), and so are the pretrained VesselBoost model weights. `NOTICE` and preprocessing
 license files record separately licensed QSM.rs, Rust, components, ORT and SynthStrip.

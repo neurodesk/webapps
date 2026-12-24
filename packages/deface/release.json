@@ -11,7 +11,7 @@
       "Add --method mindgrab (or mindgrab8, mindgrab_robust, mindgrab_robust8) to keep only",
       "the brain with MindGrab on the CPU, about a minute and 2.6 GB of memory; it also",
       "writes brain-mask.nii. Add --help for the allineate variants.",
-      "The MNI template and face mask are included and checked locally; MindGrab's",
+      "The MNI template is included and checked locally; MindGrab's",
       "weights are part of its WebAssembly. No network connection is required.",
       "Input is NIfTI only: convert DICOM with dcm2niix first, or use the web app.",
       "",
