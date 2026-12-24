@@ -3569,6 +3569,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "brain-extraction",
+          "label": "BrainExtraction"
+        },
         "pride": {
           "packageId": "brain-extraction",
           "label": "BrainExtraction",
@@ -3736,6 +3740,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "whitematterlesions",
+          "label": "FLAMeS"
+        },
         "pride": {
           "packageId": "white-matter-lesions",
           "label": "FLAMeS",
@@ -4008,6 +4016,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "degibbs",
+          "label": "Degibbs"
+        },
         "pride": {
           "packageId": "degibbs",
           "label": "Degibbs",
@@ -4071,6 +4083,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "n4",
+          "label": "N4"
+        },
         "pride": {
           "packageId": "n4",
           "label": "N4",
@@ -4708,6 +4724,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "brainchop",
+          "label": "Brainchop"
+        },
         "pride": {
           "packageId": "brainchop",
           "label": "Brainchop",

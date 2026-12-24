@@ -8,6 +8,18 @@
       "exchangeUrl": "https://webclient.us.api.teamplay.siemens-healthineers.com/c2p",
       "guideUrl": "https://github.com/neurodesk/openrecon/",
       "recipes": {
+        "brain-extraction": {
+          "recipe": "brain-extraction",
+          "label": "BrainExtraction"
+        },
+        "brainchop": {
+          "recipe": "brainchop",
+          "label": "Brainchop"
+        },
+        "degibbs": {
+          "recipe": "degibbs",
+          "label": "Degibbs"
+        },
         "easy-mp2rage": {
           "recipe": "mp2ragedenoise",
           "label": "MP2RAGE UNI denoising"
@@ -15,6 +27,10 @@
         "musclemap": {
           "recipe": "musclemap",
           "label": "MuscleMap"
+        },
+        "n4": {
+          "recipe": "n4",
+          "label": "N4"
         },
         "qsmbly": {
           "recipe": "qsmxt",
@@ -36,6 +52,10 @@
         "vesselboost": {
           "recipe": "vesselboost",
           "label": "VesselBoost"
+        },
+        "white-matter-lesions": {
+          "recipe": "whitematterlesions",
+          "label": "FLAMeS"
         }
       }
     },
