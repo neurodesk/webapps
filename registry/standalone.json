@@ -3787,7 +3787,7 @@
         "tool": "nesvor",
         "gpu": "required",
         "image": "It includes all NeSVoR model checkpoints.",
-        "connect": "In **Processing**, set **Process with** to **Remote NVIDIA GPU**.",
+        "connect": "In **Processing**, set **Process with** to **Remote compute server**.",
         "run": "Load your stacks and select **Reconstruct volume**. After a reload, connect again and open the job under **Previous jobs**.",
         "download": {
           "filename": "neurodesk-compute-0.4.20261218-linux-x64.tar.gz",
