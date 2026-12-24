@@ -1,9 +1,29 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { join } from 'node:path';
 import test from 'node:test';
+
+// Shell functions, because Git Bash on Windows puts its own git before any folder on PATH.
+const mocks = `
+git() {
+  printf 'git %s\\n' "$*" >> "$COMMAND_LOG"
+  case "$1" in
+    rev-parse) printf 'previous-head\\n' ;;
+    diff) test "$MATCHING_BRANCH" = 1 ;;
+  esac
+}
+gh() {
+  printf 'gh %s\\n' "$*" >> "$COMMAND_LOG"
+  case "$1 $2" in
+    'pr list') printf '%s' "$OPEN_PR" ;;
+    'pr create') test "$FAIL_CREATE" != 1 ;;
+    'pr edit') return 0 ;;
+    *) return 2 ;;
+  esac
+}
+`;
 
 test('publication retries create a missing PR and refresh an existing PR when the branch already matches', async () => {
   const workflow = (await readFile(new URL('../.github/workflows/standalone-links.yml', import.meta.url), 'utf8')).replaceAll('\r\n', '\n');
@@ -13,34 +33,15 @@ test('publication retries create a missing PR and refresh an existing PR when th
   const script = match[1].replace(/^ {10}/gm, '');
   const root = await realpath(await mkdtemp(join(tmpdir(), 'repin-publication-')));
   try {
-    const bin = join(root, 'bin');
-    await mkdir(bin);
-    await writeFile(join(bin, 'git'), `#!/usr/bin/env bash
-printf 'git %s\\n' "$*" >> "$COMMAND_LOG"
-case "$1" in
-  rev-parse) printf 'previous-head\\n' ;;
-  diff) test "$MATCHING_BRANCH" = 1 ;;
-esac
-`, { mode: 0o755 });
-    await writeFile(join(bin, 'gh'), `#!/usr/bin/env bash
-printf 'gh %s\\n' "$*" >> "$COMMAND_LOG"
-case "$1 $2" in
-  'pr list') printf '%s' "$OPEN_PR" ;;
-  'pr create') test "$FAIL_CREATE" != 1 ;;
-  'pr edit') exit 0 ;;
-  *) exit 2 ;;
-esac
-`, { mode: 0o755 });
     const log = join(root, 'commands.log');
     const run = async (overrides) => {
       await writeFile(log, '');
-      const result = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', script], {
+      const result = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', mocks + script], {
         cwd: root,
         encoding: 'utf8',
         timeout: 15_000,
         env: {
           ...process.env,
-          PATH: `${bin}${delimiter}${process.env.PATH}`,
           COMMAND_LOG: log,
           MATCHING_BRANCH: '0',
           OPEN_PR: '',
