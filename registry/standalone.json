@@ -8607,7 +8607,38 @@
       "desktop": true,
       "profile": "interactive",
       "assets": [],
-      "downloads": [],
+      "downloads": [
+        {
+          "kind": "cli",
+          "platform": "linux-x64",
+          "version": "0.2.20261224",
+          "url": "https://github.com/neurodesk/webapps/releases/download/tumor-kinetics-v0.2.20261224/tumor-kinetics-0.2.20261224-linux-x64.tar.gz",
+          "sha256": "ef17d7adfc74a59adda3c0b77445f2fe7b82cd4bdb067debcc653200e09c8d0b",
+          "bytes": 43312200,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/tumor-kinetics-v0.2.20261224/tumor-kinetics-0.2.20261224-linux-x64.tar.gz.validation.txt",
+          "command": "tar -xzf tumor-kinetics-0.2.20261224-linux-x64.tar.gz\n./tumor-kinetics-0.2.20261224-linux-x64/tumor-kinetics visit1.nii.gz visit2.nii.gz visit3.nii.gz results --timepoints 0,52,140"
+        },
+        {
+          "kind": "cli",
+          "platform": "macos-arm64",
+          "version": "0.2.20261224",
+          "url": "https://github.com/neurodesk/webapps/releases/download/tumor-kinetics-v0.2.20261224/tumor-kinetics-0.2.20261224-macos-arm64.pkg",
+          "sha256": "be965bfca55346c5347a055da04f3496badbafb8a4b1eb2b752f382ced3fdcca",
+          "bytes": 36747378,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/tumor-kinetics-v0.2.20261224/tumor-kinetics-0.2.20261224-macos-arm64.pkg.validation.txt",
+          "command": "sudo installer -pkg tumor-kinetics-0.2.20261224-macos-arm64.pkg -target /\ntumor-kinetics self-check\ntumor-kinetics visit1.nii.gz visit2.nii.gz visit3.nii.gz results --timepoints 0,52,140"
+        },
+        {
+          "kind": "cli",
+          "platform": "windows-x64",
+          "version": "0.2.20261224",
+          "url": "https://github.com/neurodesk/webapps/releases/download/tumor-kinetics-v0.2.20261224/tumor-kinetics-0.2.20261224-windows-x64.zip",
+          "sha256": "378696ba7b30d5a1025a1e2ef814578a0ab4768d01ce265abab767b88e2104a7",
+          "bytes": 32964349,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/tumor-kinetics-v0.2.20261224/tumor-kinetics-0.2.20261224-windows-x64.zip.validation.txt",
+          "command": "Expand-Archive -Path .\\tumor-kinetics-0.2.20261224-windows-x64.zip -DestinationPath .\n.\\tumor-kinetics-0.2.20261224-windows-x64\\tumor-kinetics.exe visit1.nii.gz visit2.nii.gz visit3.nii.gz results --timepoints 0,52,140"
+        }
+      ],
       "containers": []
     },
     "frap-kinetics": {
