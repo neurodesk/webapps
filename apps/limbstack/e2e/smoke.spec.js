@@ -66,8 +66,13 @@ test.describe("LimbStack MRI", () => {
     // Open the built-in MaskEditor on the limb body mask and cancel cleanly
     await editButtons.first().click();
     await expect(page.getByRole("button", { name: "Apply" })).toBeVisible({ timeout: 10_000 });
+    // Nothing may replace the results or start a run under an open edit
+    for (const id of ["runButton", "retrackButton", "downloadAllButton", "imageInput", "segInput"]) {
+      await expect(page.locator(`#${id}`)).toBeDisabled();
+    }
     await page.getByRole("button", { name: "Cancel" }).click();
     await expect(page.getByRole("button", { name: "Apply" })).toBeHidden({ timeout: 5_000 });
+    await expect(page.locator("#runButton")).toBeEnabled();
 
     // Verify Shoreline + PyHySCO + Greedy succeeded without falling back silently or viewer render errors
     const logText = await page.locator("#technicalLog").textContent();
@@ -113,6 +118,22 @@ test.describe("LimbStack MRI", () => {
     await page.locator("#faCutoff").fill("0.15");
     await page.locator("#retrackButton").click();
     await expect(page.locator("#statusText")).toContainText("Tractography updated", { timeout: 30_000 });
+
+    // A label edit survives a click on another result, and Apply sends it to tractography
+    await editButtons.last().click();
+    await expect(page.getByRole("button", { name: "Apply" })).toBeVisible({ timeout: 10_000 });
+    await page.locator('#resultList [data-stage="fa"] .nd-view-btn').click();
+    await page.getByRole("button", { name: "Apply" }).click();
+    await expect(page.locator("#statusText")).toContainText("Tractography updated", { timeout: 30_000 });
+
+    // Cancelling a new run drops the tractography state, so label editing is refused before anyone draws
+    await page.locator("#runButton").click();
+    await page.locator("#cancelButton").click();
+    await expect(page.locator("#statusText")).toContainText("Processing cancelled");
+    await expect(page.locator("#retrackButton")).toBeDisabled();
+    await editButtons.last().click();
+    await expect(page.locator("#statusText")).toContainText("Process the study again");
+    await expect(page.getByRole("button", { name: "Apply" })).toBeHidden();
 
     expect(errors).toEqual([]);
   });

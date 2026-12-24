@@ -528,6 +528,28 @@ test("UTE computeDes marks out-of-FOV echo-2 voxels invalid rather than dES=1", 
   assert.ok(Math.abs(out.desVolume.data[inIdx] - 1 / 3) < 1e-4);
 });
 
+test("masks of one muscle stay separate ROIs, named by side or by file", async () => {
+  const { extractMuscleRois } = await import("../src/muscles.js");
+  const affine = new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  const volume = { dims: [6, 6, 6], affine, data: Float32Array.from({ length: 216 }, (_, i) => (i < 40 ? 1 : 0)) };
+  const rois = (...names) => extractMuscleRois({
+    muscleMasks: classifyStudy(names.map((name) => ({ name, volume, roleHint: "segmentation" }))).segmentation.muscleMasks,
+  }).map(({ code, name, side }) => [code, name, side]);
+
+  const bothSides = [["GM_L", "Medial Gastrocnemius (L)", "left"], ["GM_R", "Medial Gastrocnemius (R)", "right"]];
+  assert.deepEqual(rois("left_GM.nii.gz", "right_GM.nii.gz"), bothSides);
+  assert.deepEqual(rois("sub-01_GM_L.nii.gz", "sub-01_GM_R.nii.gz"), bothSides);
+  assert.deepEqual(rois("Left leg/GM.nii.gz", "Right leg/GM.nii.gz"), bothSides);
+
+  assert.deepEqual(rois("left_right_GM.nii.gz"), [["GM", "Medial Gastrocnemius", null]]);
+  assert.deepEqual(rois("R/GM_R1.nii.gz"), [["GM", "Medial Gastrocnemius", null]]);
+  assert.deepEqual(rois("GM.nii.gz", "rater2_GM.nii.gz"), [
+    ["GM", "Medial Gastrocnemius", null],
+    ["GM_2", "Medial Gastrocnemius (rater2_GM.nii.gz)", null],
+  ]);
+  assert.deepEqual(rois("a/custom.nii.gz", "b/Custom.nii.gz").map(([code]) => code), ["custom", "Custom_2"]);
+});
+
 test("arm muscle masks, bilateral MuscleMap L/R ROIs, generic integer labels, and full-ROI DTI coverage work accurately", async () => {
   const { extractMuscleRois } = await import("../src/muscles.js");
   const { computeMuscleMetrics } = await import("../src/metrics.js");
