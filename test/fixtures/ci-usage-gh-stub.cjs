@@ -9,6 +9,7 @@
 //   fallback-502  per_page=100 job listings for run 1 steadily answer HTTP 502
 //   hang-jobs     job listings never answer
 //   retry         the first job listing of run 4 answers HTTP 502 once
+//   dropped       GitHub drops the connection of that listing instead
 //   empty-pr      the pull request search answers [{}]
 //   null-cursor   the pull request search announces a second page without a cursor
 //   bad-job       job records carry a start time that is not a time
@@ -61,9 +62,9 @@ if (args[0] === 'api' && args[1] === 'graphql') {
   else {
     if (modes.has('fallback-502') && id === 1 && perPage === 100) fail('gh: Server Error (HTTP 502)');
     const marker = join(process.env.GH_STUB_STATE, `retried-${id}`);
-    if (modes.has('retry') && id === 4 && !existsSync(marker)) {
+    if ((modes.has('retry') || modes.has('dropped')) && id === 4 && !existsSync(marker)) {
       writeFileSync(marker, '');
-      fail('gh: Server Error (HTTP 502)');
+      fail(modes.has('dropped') ? 'stream error: stream ID 1; CANCEL; received from peer' : 'gh: Server Error (HTTP 502)');
     }
     if (modes.has('skipped-deploy') && id === 1000) {
       print({ total: 1, items: [{ name: 'release / deploy', status: 'completed', conclusion: 'skipped', run_attempt: 1, started_at: null, completed_at: null, runner_name: null, steps: null }] });
