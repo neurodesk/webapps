@@ -1,8 +1,11 @@
-const TRANSIENT_EXAMPLE_ERROR_RE = /^(?:Failed to fetch|Load failed|NetworkError\b|network error\b|The download of .+ stalled \(|Could not download .+ \(HTTP (?:429|502|503|504)\))/i;
+// Browsers give page code only these words for a failed connection, never the cause.
+const NETWORK_ERROR_RE = /^(?:Failed to fetch|Load failed|NetworkError\b|network error\b)/i;
+const TRANSIENT_DOWNLOAD_ERROR_RE = /^(?:The download of .+ stalled \(|Could not download .+ \(HTTP (?:429|502|503|504)\))/i;
 
 /** @param {string} message */
 export function isTransientExampleError(message) {
-  return TRANSIENT_EXAMPLE_ERROR_RE.test(String(message ?? '').trim());
+  const text = String(message ?? '').trim();
+  return NETWORK_ERROR_RE.test(text) || TRANSIENT_DOWNLOAD_ERROR_RE.test(text);
 }
 
 /**
@@ -35,6 +38,8 @@ export function readExampleState(browser) {
   });
 }
 
+/** @typedef {{ url: () => string, failure: () => { errorText: string } | null }} FailedRequest */
+
 /**
  * Waits for a pinned example download to finish, retrying recognized transient
  * host/network errors (stalls, `Failed to fetch`, `network error`, `Load failed`,
@@ -48,9 +53,15 @@ export function readExampleState(browser) {
  * to retry so a wrong agent selection is not masked (note that if a wrong pick
  * had already failed before the first poll, no loading label can be observed).
  *
+ * `Failed to fetch` hides its cause from page code. With a Playwright `Page`,
+ * retry warnings and errors also name that attempt's network error and host, for
+ * example `net::ERR_NAME_NOT_RESOLVED huggingface.co`.
+ *
  * @param {{
  *   evaluate: (fn: () => { state: string, message: string }) => Promise<{ state: string, message: string }>,
  *   locator: (selector: string) => { selectOption: (value: { value: string }, options?: { timeout?: number }) => Promise<unknown> },
+ *   on?: (event: 'requestfailed', listener: (request: FailedRequest) => void) => unknown,
+ *   off?: (event: 'requestfailed', listener: (request: FailedRequest) => void) => unknown,
  * }} browser
  * @param {string} exampleId
  * @param {{
@@ -59,18 +70,43 @@ export function readExampleState(browser) {
  *   timeoutMs?: number,
  *   maxAttempts?: number,
  *   baseDelayMs?: number,
+ *   maxDelayMs?: number,
  *   pollIntervalMs?: number,
  *   now?: () => number,
  *   sleep?: (ms: number) => Promise<void>,
  * }} [options]
  */
 export async function waitForExampleReady(browser, exampleId, options = {}) {
+  /** @type {Set<string>} */
+  const networkErrors = new Set();
+  /** @param {FailedRequest} request */
+  const record = request => {
+    const errorText = request.failure()?.errorText;
+    // One failed file aborts the example's other downloads, so an abort is never the cause.
+    if (errorText !== 'net::ERR_ABORTED') networkErrors.add(`${errorText} ${new URL(request.url()).host}`);
+  };
+  browser.on?.('requestfailed', record);
+  try {
+    await loadWithRetries(browser, exampleId, options, networkErrors);
+  } finally {
+    browser.off?.('requestfailed', record);
+  }
+}
+
+/**
+ * @param {Parameters<typeof waitForExampleReady>[0]} browser
+ * @param {string} exampleId
+ * @param {NonNullable<Parameters<typeof waitForExampleReady>[2]>} options
+ * @param {Set<string>} networkErrors
+ */
+async function loadWithRetries(browser, exampleId, options, networkErrors) {
   const {
     selectFirst = false,
     expectedLabel,
     timeoutMs = 90_000,
     maxAttempts = 4,
     baseDelayMs = 2_000,
+    maxDelayMs = Infinity,
     pollIntervalMs = 250,
     now = Date.now,
     sleep = defaultSleep,
@@ -112,6 +148,7 @@ export async function waitForExampleReady(browser, exampleId, options = {}) {
     }
 
     if (settled.state === 'ready') return;
+    if (networkErrors.size && NETWORK_ERROR_RE.test(settled.message)) settled.message += ` (${[...networkErrors].join(', ')})`;
     if (settled.state === 'cancelled') {
       throw new Error(`Example ${exampleId} loading was cancelled: ${settled.message || settled.state}`);
     }
@@ -129,12 +166,14 @@ export async function waitForExampleReady(browser, exampleId, options = {}) {
     }
 
     lastError = settled.message || settled.state;
-    const delay = baseDelayMs * (2 ** attempt);
+    const delay = Math.min(baseDelayMs * (2 ** attempt), maxDelayMs);
     const remaining = deadline - now();
     if (remaining <= 0 || delay >= remaining) {
       throw new Error(`Example ${exampleId} failed to load before deadline: ${lastError}`);
     }
+    console.warn(`Retrying example ${exampleId} in ${delay / 1000} s: ${lastError}`);
     await sleep(delay);
+    networkErrors.clear();
     await selectWithDeadline();
   }
 }

@@ -20,7 +20,9 @@ const CI = jobs({
   // The split form of a root path is not read from CI commands.
   'composite-site': ['pnpm build', null, 'node -e "load(\'registry\', \'ci.json\')"'],
   'app-tests': ['node test/catalog.test.mjs\npnpm --filter @nd/alpha build\npnpm --filter @nd/alpha run unused'],
+  'app-tests-batch': ['echo batch'],
   'browser-e2e': ['pnpm loop'],
+  'browser-e2e-batch': ['echo batch'],
   'browser-e2e-gpu': ['node test-utils/gpu.mjs --flag'],
   lint: ['node scripts/lint-only.mjs'],
 });
@@ -433,6 +435,20 @@ test('a missing or step-less CI job is a configuration error naming the job', as
   }
 });
 
+test('a replay reads a revision from before the batch jobs, which the live plan refuses', async () => {
+  const { 'app-tests-batch': unit, 'browser-e2e-batch': browser, ...older } = CI.jobs;
+  const optionalJobs = ['app-tests-batch', 'browser-e2e-batch'];
+  const root = await fixture({ 'package.json': ROOT_PACKAGE, '.github/workflows/ci.yml': stringify({ jobs: older }) });
+  await assert.rejects(loadConservativeWorkspaceGraph(root), WorkspaceGraphConfigurationError);
+  const graph = await loadConservativeWorkspaceGraph(root, { optionalJobs });
+  assert.ok(graph.rootScriptsRun.get(CATALOG).has('loop'), 'the per-app jobs are still read');
+  const { 'app-tests': missing, ...broken } = older;
+  for (const jobs of [broken, { ...older, 'app-tests-batch': { ...unit, steps: [] } }]) {
+    await writeFile(join(root, '.github/workflows/ci.yml'), stringify({ jobs }));
+    await assert.rejects(loadConservativeWorkspaceGraph(root, { optionalJobs }), WorkspaceGraphConfigurationError);
+  }
+});
+
 test('lint and mutation-testing configs are independent of the site build', () => {
   for (const name of ['eslint.config.js', 'eslint.config.mjs', 'knip.config.js', 'knip.config.mjs', 'stryker.config.js', 'stryker.config.mjs']) {
     assert.ok(INDEPENDENT_CONFIG.test(name), name);
@@ -448,7 +464,9 @@ test('script references narrow to complete regular .json files and keep director
     '.github/workflows/ci.yml': stringify(jobs({
       'composite-site': ['node scripts/site.mjs'],
       'app-tests': ['node scripts/app.mjs'],
+      'app-tests-batch': ['echo batch'],
       'browser-e2e': ['echo e2e'],
+      'browser-e2e-batch': ['echo batch'],
       'browser-e2e-gpu': ['echo gpu'],
     })),
     'scripts/site.mjs': [

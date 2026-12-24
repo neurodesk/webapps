@@ -2,7 +2,7 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { analysisBrowserTests } from "../../../test-utils/analysis-workflows.mjs";
+import { analysisBrowserTests, loadExample } from "../../../test-utils/analysis-workflows.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
@@ -36,15 +36,11 @@ test("page is cross-origin isolated (COOP/COEP active)", async ({ page }) => {
 analysisBrowserTests(test, automation.app, examples[0]);
 
 test("Example 1 (dynamic 4D ROI) and Example 2 (sign-separated auto-detection) compute verified flow and maps", async ({ page }) => {
-  test.setTimeout(120000);
+  test.setTimeout(480000);
   await page.goto("./");
 
-  const picker = page.locator("select[data-neurodesk-example]");
-  const state = page.locator("[data-neurodesk-examples]");
-
   // Example 1: Dynamic 4D carotid ROI with linear background correction
-  await picker.selectOption(examples[0].id);
-  await expect(state).toHaveAttribute("data-example-state", "ready", { timeout: 60000 });
+  await loadExample(page, examples[0].id);
   await expect(page.locator("#vencCmS")).toHaveValue("100");
   await expect(page.locator("#maskFiles")).toBeVisible();
   await expect(page.locator("#runButton")).toBeEnabled();
@@ -70,8 +66,7 @@ test("Example 1 (dynamic 4D ROI) and Example 2 (sign-separated auto-detection) c
   expect(velDl.suggestedFilename()).toBe("pc-flow_mean_velocity.nii");
 
   // Example 2: Sign-separated multi-vessel auto-detection with aliasing unwrapping
-  await picker.selectOption(examples[1].id);
-  await expect(state).toHaveAttribute("data-example-state", "ready", { timeout: 60000 });
+  await loadExample(page, examples[1].id);
   await expect(page.locator("#maskFiles")).toBeHidden();
   await expect(page.locator("#unwrapAliasing")).toHaveValue("on");
   await page.locator("#runButton").click();
@@ -89,14 +84,10 @@ test("Example 1 (dynamic 4D ROI) and Example 2 (sign-separated auto-detection) c
 });
 
 test("companion clear preserves example, primary replacement resets VENC, and Undo restores all", async ({ page }) => {
-  test.setTimeout(120000);
+  test.setTimeout(480000);
   await page.goto("./");
 
-  const picker = page.locator("select[data-neurodesk-example]");
-  const state = page.locator("[data-neurodesk-examples]");
-
-  await picker.selectOption(examples[0].id);
-  await expect(state).toHaveAttribute("data-example-state", "ready", { timeout: 60000 });
+  await loadExample(page, examples[0].id);
   await expect(page.locator("#maskFiles")).toBeVisible();
   await expect(page.locator("#vencCmS")).toHaveValue("100");
 
@@ -119,8 +110,7 @@ test("companion clear preserves example, primary replacement resets VENC, and Un
   await expect(page.locator("#runButton")).toBeDisabled();
 
   // Re-load Example 1, customize RR, replace primary via file picker -> Undo restores exact files + VENC + RR
-  await picker.selectOption(examples[0].id);
-  await expect(state).toHaveAttribute("data-example-state", "ready", { timeout: 60000 });
+  await loadExample(page, examples[0].id);
   await expect(page.locator("#maskFiles")).toHaveText("neck_pc_carotid_roi4d.nii.gz");
   await page.locator("#advancedSettings > summary").click();
   await page.locator("#rrIntervalMs").fill("880");
@@ -133,8 +123,7 @@ test("companion clear preserves example, primary replacement resets VENC, and Un
   await expect(page.locator("#runButton")).toBeEnabled();
 
   // Re-load Example 1 and test primary replacement + full Undo restoration
-  await picker.selectOption(examples[0].id);
-  await expect(state).toHaveAttribute("data-example-state", "ready", { timeout: 60000 });
+  await loadExample(page, examples[0].id);
   await page.locator("#rrIntervalMs").fill("880");
 
   await page.locator("#phaseInput").setInputFiles({

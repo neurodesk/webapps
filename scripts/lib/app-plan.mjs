@@ -1295,11 +1295,12 @@ export function selectPackageTests(changedPaths) {
 // Lightweight Linux webapps whose unit tests share browser-e2e's checkout,
 // pnpm install and production build on PRs and main pushes. Any hardware GPU,
 // Rust/Python toolchain, shared/app-scoped runtime, non-default test script,
-// configured e2e sharding or data provisioner disqualifies an app so it keeps
-// its standalone app-tests runner.
+// configured e2e sharding or data provisioner disqualifies an app, so an
+// app-tests job runs its unit tests.
 export const PAIRED_RUNTIMES = Object.freeze(['vite-wasm', 'react-vite', 'vite-webgpu']);
 
-export function pairLinuxTests(plan, { excludedApps = new Set() } = {}) {
+// The apps whose Linux browser row needs nothing but Node and Chromium.
+function lightBrowserApps(plan, excludedApps) {
   const excluded = excludedApps instanceof Set ? excludedApps : new Set(excludedApps);
   const configuredShards = new Set(
     (plan.selected ?? []).filter((app) => Boolean(app.ci?.e2e_shards)).map((app) => app.id),
@@ -1308,16 +1309,52 @@ export function pairLinuxTests(plan, { excludedApps = new Set() } = {}) {
   for (const entry of plan.browserApps.include) {
     browserCounts.set(entry.app, (browserCounts.get(entry.app) ?? 0) + 1);
   }
-  const paired = new Set(plan.browserApps.include.filter((row) => PAIRED_RUNTIMES.includes(row.runtime)
+  return new Set(plan.browserApps.include.filter((row) => PAIRED_RUNTIMES.includes(row.runtime)
     && !excluded.has(row.app)
     && !configuredShards.has(row.app)
     && !row.hardware_gpu && !row.rust_wasm && !row.python_reference && !row.shared_runtime
     && !row.app_scoped_runtime && row.release_test === 'test'
     && !row.shard && !row.shard_match && !row.shard_ignore
     && browserCounts.get(row.app) === 1).map((row) => row.app));
+}
+
+export function pairLinuxTests(plan, { excludedApps = new Set() } = {}) {
+  const paired = lightBrowserApps(plan, excludedApps);
   return {
+    selected: plan.selected,
     apps: { include: plan.apps.include.filter((row) => !paired.has(row.app)) },
     browserApps: { include: plan.browserApps.include.map((row) => paired.has(row.app) ? { ...row, run_unit: true } : row) },
+  };
+}
+
+// Apps per batch. A unit test and build take about 10 s and a light app's
+// browser tests about 25 s, against 45 to 70 s to set up a runner
+// (December 2026), so a full batch works for 5 to 10 minutes.
+export const BATCH_APPS = Object.freeze({ unit: 30, browser: 20 });
+
+// Deals the rows out like cards: neighbours in the registry are often alike,
+// so a slow family of apps spreads over the batches.
+function dealBatches(rows, size, fields) {
+  const batches = Array.from({ length: Math.ceil(rows.length / size) }, () => []);
+  rows.forEach((row, index) => batches[index % batches.length].push(row.app));
+  return batches.map((apps, index) => ({ batch: `${index + 1}/${batches.length}`, apps: apps.join(' '), ...fields }));
+}
+
+// Moves the rows that need no toolchain of their own off their single runners
+// and into batches (scripts/test-app-batch.mjs). Every row stays exactly once,
+// alone or in a batch. Without a readable provisioner table (`excludedApps`
+// null) no browser row is known to need no test data, so none is batched.
+export function batchLinuxTests(plan, { excludedApps }) {
+  const units = Map.groupBy(plan.apps.include, (row) => !row.rust_wasm && !row.python_reference && row.release_test === 'test');
+  const light = excludedApps ? lightBrowserApps(plan, excludedApps) : new Set();
+  const browsers = Map.groupBy(plan.browserApps.include, (row) => light.has(row.app));
+  // The flags a batch's one browser command line takes for all its apps.
+  const alike = Map.groupBy(browsers.get(true) ?? [], (row) => `${Boolean(row.heavy_tests)} ${Boolean(row.run_unit)}`);
+  return {
+    apps: { include: units.get(false) ?? [] },
+    appBatches: { include: dealBatches(units.get(true) ?? [], BATCH_APPS.unit) },
+    browserApps: { include: browsers.get(false) ?? [] },
+    browserBatches: { include: [...alike.values()].flatMap((rows) => dealBatches(rows, BATCH_APPS.browser, { heavy_tests: Boolean(rows[0].heavy_tests), run_unit: Boolean(rows[0].run_unit) })) },
   };
 }
 
@@ -1485,31 +1522,23 @@ export function attributeChanges({ base, head, cwd }) {
   return files.split('\0').filter(Boolean).filter((file) => key(before.get(file)) !== key(after.get(file)));
 }
 
-const MATRIX_ROWS = 256;
-
-// GitHub expands at most 256 jobs per matrix. Split *after* pairing, scoping
-// and sharding, keeping every row (including multiple rows for one app).
-export function splitMatrix({ include }) {
-  if (include.length > 2 * MATRIX_ROWS) throw new Error('CI needs a third matrix to run more than 512 jobs');
-  return [{ include: include.slice(0, MATRIX_ROWS) }, { include: include.slice(MATRIX_ROWS) }];
-}
+// GitHub expands at most 256 jobs per matrix.
+export const MATRIX_ROWS = 256;
 
 // Leave capacity for site checks and publication during large main pushes.
-// Units accounted for about 30% of Linux app time in run 50814858264.
-// Give unused slots to the other suite before splitting off overflow jobs.
-export function linuxMatrixLimits({ apps, browserApps }, env) {
+// Batches each hold many apps, so all of them run. The single jobs share what
+// is left: their unit tests take about a tenth of the time their browser
+// tests do (December 2026).
+export function linuxMatrixLimits({ apps, appBatches, browserApps, browserBatches }, env) {
   const units = apps.include.length;
   const browsers = browserApps.include.length;
+  const batches = appBatches.include.length + browserBatches.include.length;
   const budget = 40;
-  const limited = env.GITHUB_EVENT_NAME === 'push' && env.GITHUB_REF === 'refs/heads/main' && units + browsers > budget;
-  const unitSlots = limited ? Math.min(units, Math.max(12, budget - browsers)) : units;
-  const browserSlots = limited ? budget - unitSlots : browsers;
-
-  // Each matrix has its own max-parallel. Even a skipped matrix gets a
-  // positive value, just as it gets a placeholder row in the workflow.
-  function limits(key, rows, slots) {
-    const extra = rows > MATRIX_ROWS ? Math.ceil(slots * (rows - MATRIX_ROWS) / rows) : 0;
-    return { [key]: Math.max(1, slots - extra), [`${key}_extra`]: Math.max(1, extra) };
-  }
-  return { ...limits('apps', units, unitSlots), ...limits('browser_apps', browsers, browserSlots) };
+  const limited = env.GITHUB_EVENT_NAME === 'push' && env.GITHUB_REF === 'refs/heads/main' && units + browsers + batches > budget;
+  const singles = Math.max(8, budget - batches);
+  const unitSlots = limited ? Math.min(units, Math.max(4, singles - browsers)) : units;
+  const browserSlots = limited ? Math.min(browsers, singles - unitSlots) : browsers;
+  // Even a skipped matrix needs a positive value, just as it gets a placeholder row in the workflow.
+  const slots = { apps: unitSlots, app_batches: appBatches.include.length, browser_apps: browserSlots, browser_batches: browserBatches.include.length };
+  return Object.fromEntries(Object.entries(slots).map(([key, value]) => [key, Math.max(1, value)]));
 }

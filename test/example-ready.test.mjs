@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
 import { createExampleSelector } from '../packages/components/src/elements/example-selector.js';
+import { loadExample } from '../test-utils/analysis-workflows.mjs';
 import { isTransientExampleError, waitForExampleReady } from '../test-utils/example-ready.mjs';
 
 function fakeBrowser(steps) {
@@ -202,6 +204,86 @@ test('waitForExampleReady stops when maxAttempts or deadline is exhausted', asyn
   );
   assert.equal(deadlineHit.selections.length, 1);
   assert.deepEqual(shortSleeps, []);
+});
+
+test('waitForExampleReady names the network error and host behind a generic fetch failure', async (t) => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  const error = { state: 'error', message: 'Failed to fetch Load the example again to retry.' };
+  const load = (steps) => {
+    const page = Object.assign(new EventEmitter(), fakeBrowser(steps));
+    const { evaluate } = page;
+    page.evaluate = async () => {
+      const step = await evaluate();
+      if (step.state === 'error') {
+        page.emit('requestfailed', {
+          url: () => 'https://huggingface.co/datasets/a/scan.nii.gz',
+          failure: () => ({ errorText: 'net::ERR_NAME_NOT_RESOLVED' }),
+        });
+      }
+      return step;
+    };
+    return { page, done: waitForExampleReady(page, 'case-1', { selectFirst: true, maxAttempts: 2, now: () => 0, sleep: async () => {} }) };
+  };
+
+  const failed = load([error]);
+  await assert.rejects(failed.done, /Failed to fetch.*net::ERR_NAME_NOT_RESOLVED huggingface\.co/);
+  assert.equal(failed.page.listenerCount('requestfailed'), 0);
+
+  warn.mock.resetCalls();
+  const recovered = load([error, { state: 'ready', message: 'Loaded.' }]);
+  await recovered.done;
+  assert.equal(warn.mock.callCount(), 1);
+  assert.match(warn.mock.calls[0].arguments[0], /case-1.*net::ERR_NAME_NOT_RESOLVED huggingface\.co/);
+});
+
+test('waitForExampleReady blames each failure only on its own network errors', async (t) => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  const page = Object.assign(new EventEmitter(), fakeBrowser([
+    { state: 'error', message: 'Failed to fetch Load the example again to retry.' },
+    { state: 'error', message: 'Could not download scan.nii.gz (HTTP 404). Load the example again to retry.' },
+  ]));
+  const { evaluate } = page;
+  // The first attempt loses its connection and aborts the example's other downloads. An
+  // unrelated request fails during the second attempt.
+  const failures = [['net::ERR_NAME_NOT_RESOLVED', 'net::ERR_ABORTED'], ['net::ERR_CONNECTION_RESET']];
+  page.evaluate = () => {
+    for (const errorText of failures.shift()) {
+      page.emit('requestfailed', { url: () => 'https://huggingface.co/a/scan.nii.gz', failure: () => ({ errorText }) });
+    }
+    return evaluate();
+  };
+
+  await assert.rejects(
+    waitForExampleReady(page, 'case-1', { selectFirst: true, now: () => 0, sleep: async () => {} }),
+    (error) => /HTTP 404/.test(error.message) && !/net::/.test(error.message),
+  );
+  assert.match(warn.mock.calls[0].arguments[0], /\(net::ERR_NAME_NOT_RESOLVED huggingface\.co\)$/);
+});
+
+test('loadExample outlasts a three-minute outage however slowly each download fails', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  for (const failureMs of [0, 7_000, 20_000]) {
+    const outageEnds = Date.now() + 181_000;
+    let selectedAt = 0;
+    const page = {
+      async evaluate() {
+        if (selectedAt >= outageEnds) return { state: 'ready', message: 'Loaded.' };
+        if (Date.now() - selectedAt < failureMs) return { state: 'loading', message: 'Loading Brain MRI…' };
+        return { state: 'error', message: 'Failed to fetch Load the example again to retry.' };
+      },
+      locator: () => ({ async selectOption() { selectedAt = Date.now(); } }),
+    };
+
+    let settled = false;
+    const loaded = loadExample(page, 'brain').finally(() => { settled = true; });
+    loaded.catch(() => {});
+    while (!settled) {
+      t.mock.timers.tick(250);
+      await new Promise(resolve => setImmediate(resolve));
+    }
+    await assert.doesNotReject(loaded, `each download fails after ${failureMs} ms`);
+  }
 });
 
 test('waitForExampleReady and readExampleState drive the real nd-example-selector DOM in inline and footer modes', async (t) => {
