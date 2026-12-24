@@ -3,7 +3,6 @@
 import { basename, join } from 'node:path';
 import { defineConfig } from '@playwright/test';
 import { resolveAppTimeoutMs } from '../scripts/desktop/smoke-timeouts.mjs';
-import { gpuBrowser } from './hardware-gpu.mjs';
 
 const directory = process.cwd();
 
@@ -13,7 +12,8 @@ export default defineConfig({
   outputDir: join(directory, 'test-results/desktop-check'),
   timeout: resolveAppTimeoutMs(basename(directory), { workflows: true }),
   retries: process.env.CI ? 1 : 0,
-  // WebGPU and WebGL render in software, as in the Linux desktop suite. The server sends the
-  // isolation headers, and page.route does not see a service worker's requests.
-  use: { ...gpuBrowser, serviceWorkers: 'block' },
+  // No WebGPU, so the apps compute on the CPU. White matter lesions needs over 20 minutes on
+  // software WebGPU here; in the Linux desktop suite that fails early and it uses the CPU too.
+  // The server sends the isolation headers, and page.route does not see a service worker's requests.
+  use: { serviceWorkers: 'block' },
 });

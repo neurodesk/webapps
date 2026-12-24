@@ -550,7 +550,7 @@ its check used to merge green and fail the next night.
 `browser-e2e` now runs the same check in Chromium, after the app's own browser
 tests, for each app a pull request edits (`heavy_tests` in the matrix) and on
 dispatches. `scripts/desktop-check.mjs <app>` runs it on the app's production
-build, served at `/<app>/` as on the site. Locally:
+build, served at the app's path as on the site, without WebGPU. Locally:
 
 ```sh
 pnpm --filter <app> build && node scripts/desktop-check.mjs <app>

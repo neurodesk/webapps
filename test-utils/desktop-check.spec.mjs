@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm, symlink } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -33,13 +33,17 @@ function browserDesktop(page) {
   return { evaluate: async (callback, argument) => callback({}, argument) };
 }
 
-// The site serves an app at /<id>/, and some builds only work there.
+// Most builds only work at the app's path on the site, and name it in their links. It is usually
+// the id. Reading it from the registry would make every app's CI jobs depend on the registry.
 async function serveBuild() {
+  const build = join(root, 'apps', id, 'dist');
+  const [, path = id] = (await readFile(join(build, 'index.html'), 'utf8')).match(/(?:src|href)="\/([\w-]+)\//) ?? [];
   const site = await mkdtemp(join(tmpdir(), 'desktop-check-'));
-  await symlink(join(root, 'apps', id, 'dist'), join(site, id), 'junction');
+  await symlink(build, join(site, path), 'junction');
   const { origin, close } = await serveSite(site);
   return {
     origin,
+    url: `${origin}/${path}/`,
     async close() {
       await close();
       await rm(site, { recursive: true, force: true });
@@ -56,9 +60,10 @@ test(`the desktop check of ${id} passes in a browser`, async ({ page }) => {
     const failure = response.url().startsWith(build.origin) && failedResponse(response, page);
     if (failure) errors.push(failure);
   });
-  const prepared = await prepareWorkflow(id);
+  let prepared;
   try {
-    await page.goto(`${build.origin}/${id}/`);
+    prepared = await prepareWorkflow(id);
+    await page.goto(build.url);
     await verifyWorkflow(id, page, { root, desktop: browserDesktop(page), ...prepared?.context });
   } finally {
     await prepared?.close();
