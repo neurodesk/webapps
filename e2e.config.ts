@@ -21,6 +21,8 @@ export default {
   actionTimeout: 60000,
   assertionTimeout: 60000,
   trace: 'retain-on-failure',
+  // CI would only replay by default; the nightly also records, for the next run.
+  cache: 'read-write',
   output: process.env.E2E_OUTPUT ?? '.e2e',
   reporters: ['list', 'junit'],
   ...(process.env.NEURODESK_API_KEY ? { secrets: { neurodeskApiKey: process.env.NEURODESK_API_KEY } } : {}),
