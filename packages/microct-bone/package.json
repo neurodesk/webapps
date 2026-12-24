@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/microct-bone",
-  "version": "0.1.20261215",
+  "version": "0.2.20261224",
   "type": "module",
   "license": "MIT",
   "description": "3D Micro-CT trabecular and cortical bone morphometry (Bouxsein 2010, Hildebrand-Ruegsegger 1997, Odgaard-Gundersen 1993)",

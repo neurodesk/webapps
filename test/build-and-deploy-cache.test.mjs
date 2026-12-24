@@ -463,7 +463,7 @@ test('selectWasmBuilds subsets WASM_BUILDS for targeted caches such as neuroflow
 test('app-tests and browser-e2e restore built WASM outputs after toolchain setup without poisoning Cargo caches', () => {
   const ci = readWorkflow('ci.yml');
   const expectedRustSaveIf = "matrix.rust_wasm && steps.rust-cache.outputs.cache-hit != 'true' && hashFiles(format('apps/{0}/**/target/**/.rustc_info.json', matrix.app), 'exes/greedy/target/**/.rustc_info.json', 'exes/dwi/target/**/.rustc_info.json') != ''";
-  for (const jobId of ['app-tests', 'app-tests-extra', 'browser-e2e', 'browser-e2e-extra']) {
+  for (const jobId of ['app-tests', 'browser-e2e']) {
     const steps = ci.jobs[jobId].steps;
     const bindgenAt = steps.findIndex(step => step.uses === './.github/actions/setup-wasm-bindgen');
     const keyAt = steps.findIndex(step => step.id === 'wasm-key');

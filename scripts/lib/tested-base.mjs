@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { batchResult } from './app-batch.mjs';
 
 // Push runs on main supersede each other, so a merge whose own run was
 // cancelled is tested by no later run that diffs only from its own `before`.
@@ -45,18 +46,23 @@ export function testedBase({ runs, head, branch, git, workflow = 'ci', atHead = 
 // A run that failed tested every app it selected; only those whose jobs did
 // not pass are untested at its head. `jobs` ({ name, conclusion }) are the
 // listed attempt's, and `appIds` the registry's. The per-app jobs are named by
-// their matrix, whose first value is the app id (matrixEntry). Jobs every push
-// runs again whatever its plan, and the agentic jobs only the nightly (which
-// tests every app) or a dispatch runs, need no carrying. Any other failed job (the plan itself), a job
-// that has not finished, or an app id the registry does not know cannot be
-// tied to an app. The site jobs check only the apps their run selected and the
+// their matrix, whose first value is the app id (matrixEntry). A batch job
+// tests many apps, so its `failedApps`, read from its log, name them; without
+// them it is tied to no app. Jobs every push runs again whatever its plan, and
+// the agentic jobs only the nightly (which tests every app) or a dispatch
+// runs, need no carrying. Any other failed job (the plan itself), a job that
+// has not finished, or an app id the registry does not know cannot be tied to
+// an app. The site jobs check only the apps their run selected and the
 // canaries (scripts/lib/smoke-apps.mjs) and name no app, so a failure there is
 // tied to none either. test/app-plan.test.mjs holds ci.yml to these job lists.
-export const APP_JOBS = ['app-tests', 'app-tests-extra', 'browser-e2e', 'browser-e2e-extra', 'browser-e2e-gpu'];
+export const APP_JOBS = ['app-tests', 'browser-e2e', 'browser-e2e-gpu'];
+export const BATCH_JOBS = ['app-tests-batch', 'browser-e2e-batch'];
 export const RERUN_JOBS = ['publish', 'workspace-contracts', 'package-tests', 'homepage-easter-egg', 'example-cache-retention', 'turbo-cache-retention', 'full-plan', 'full-plan-withheld'];
 export const SITE_JOBS = ['composite-site', 'site-runtime', 'site-audit', 'site-e2e', 'site-mobile', 'site-webmcp-interaction', 'site-catalog'];
 export const NIGHTLY_JOBS = ['agent-interactions', 'processing-workflows'];
-const APP_JOB = new RegExp(`^(?:${APP_JOBS.join('|')}) \\(([^,)]+)[,)]`);
+// Runs from before the batch jobs also had `-extra` jobs for matrix overflow.
+const APP_JOB = new RegExp(`^(?:${APP_JOBS.join('|')})(?:-extra)? \\(([^,)]+)[,)]`);
+const baseName = (job) => job.name.split(' / ')[0].replace(/ \(.*$/, '');
 const UNPASSED = new Set(['failure', 'cancelled', 'timed_out', 'startup_failure', 'action_required', 'stale']);
 const PASSED = new Set(['success', 'skipped', 'neutral']);
 export function carriedApps(jobs, appIds) {
@@ -64,11 +70,11 @@ export function carriedApps(jobs, appIds) {
   const unattributed = [];
   for (const job of jobs) {
     if (PASSED.has(job.conclusion)) continue;
-    const app = job.name.match(APP_JOB)?.[1];
-    const base = job.name.split(' / ')[0].replace(/ \(.*$/, '');
+    const apps = job.failedApps ?? job.name.match(APP_JOB)?.slice(1, 2) ?? [];
     if (!UNPASSED.has(job.conclusion)) unattributed.push(`${job.name} (not finished)`);
-    else if (app && (!appIds || appIds.has(app))) carried.set(app, [...(carried.get(app) ?? []), job.name]);
-    else if (app || ![...RERUN_JOBS, ...NIGHTLY_JOBS].includes(base)) unattributed.push(job.name);
+    else if (apps.length && (!appIds || apps.every((app) => appIds.has(app)))) {
+      for (const app of apps) carried.set(app, [...(carried.get(app) ?? []), job.name]);
+    } else if (apps.length || ![...RERUN_JOBS, ...NIGHTLY_JOBS].includes(baseName(job))) unattributed.push(job.name);
   }
   return { carried, unattributed };
 }
@@ -85,8 +91,24 @@ async function runJobs({ repository, runId, attempt, token, apiUrl = 'https://ap
     });
     if (!response.ok) throw new Error(`the Actions API answered ${response.status} for the jobs of run ${runId}`);
     const batch = (await response.json()).jobs ?? [];
-    jobs.push(...batch.map(({ name, conclusion }) => ({ name, conclusion })));
+    jobs.push(...batch.map(({ id, name, conclusion }) => ({ id, name: name.replace(/^checks \/ /, ''), conclusion })));
     if (batch.length < 50) return jobs;
+  }
+}
+
+// The apps to test again after a batch job that did not pass: those its log
+// reports as failed, or all of them when it reports none. Undefined when the
+// log cannot be read or does not name them.
+async function failedApps({ repository, jobId, token, apiUrl = 'https://api.github.com', fetchImpl = fetch }) {
+  try {
+    const response = await fetchImpl(`${apiUrl}/repos/${repository}/actions/jobs/${jobId}/logs`, {
+      headers: { authorization: `Bearer ${token}`, 'x-github-api-version': '2022-11-28' },
+      signal: AbortSignal.timeout(30_000),
+    });
+    const result = response.ok ? batchResult(await response.text()) : null;
+    return result?.failed.length ? result.failed : result?.passed;
+  } catch {
+    return undefined;
   }
 }
 
@@ -94,7 +116,9 @@ async function runJobs({ repository, runId, attempt, token, apiUrl = 'https://ap
 // nearest finished push or nightly run, green or failed. After a failed run
 // only the apps whose jobs failed are untested at its head, so they are
 // selected again instead of every app since the last green run. When a failed
-// job cannot be tied to an app, the base is the last green run as before.
+// job cannot be tied to an app, the base is the last green run as before. A
+// failed batch whose apps are unknown leaves no base: the last green run can
+// be of the same commit (a push, then a nightly), and a diff from it is empty.
 export async function resolveCiBase({ head, branch = 'main', cwd, env = process.env, fetchImpl, appIds }) {
   const git = gitAncestry(cwd);
   const sha = git.resolve(head);
@@ -111,11 +135,16 @@ export async function resolveCiBase({ head, branch = 'main', cwd, env = process.
     finished = testedBase({ runs, head: sha, branch, git, conclusions: ['success', 'failure'] });
     if (finished.run?.conclusion !== 'failure') return { ...finished, carried: new Map() };
     const jobs = await runJobs({ repository, runId: finished.run.id, attempt: finished.run.run_attempt ?? 1, token, apiUrl: env.GITHUB_API_URL, fetchImpl });
-    const checks = jobs.map((job) => ({ ...job, name: job.name.replace(/^checks \/ /, '') }));
-    const { carried, unattributed } = carriedApps(checks, appIds);
+    const batches = jobs.filter((job) => UNPASSED.has(job.conclusion) && BATCH_JOBS.includes(baseName(job)));
+    await Promise.all(batches.map(async (job) => {
+      job.failedApps = await failedApps({ repository, jobId: job.id, token, apiUrl: env.GITHUB_API_URL, fetchImpl });
+    }));
+    const unread = batches.find((job) => !job.failedApps);
+    if (unread) return { base: null, carried: new Map(), reason: `the log of ${unread.name} in the failed ci run ${finished.run.id} does not name its apps` };
+    const { carried, unattributed } = carriedApps(jobs, appIds);
     // A matrix expansion failure may have no failed job at all.
     if (jobs.every((job) => PASSED.has(job.conclusion))) unattributed.push('missing failed job');
-    if (finished.run.name === 'main-ci' && !jobs.some((job) => job.name === 'checks / app-plan' && job.conclusion === 'success')) {
+    if (finished.run.name === 'main-ci' && !jobs.some((job) => job.name === 'app-plan' && job.conclusion === 'success')) {
       unattributed.push('missing successful main plan');
     }
     if (!unattributed.length) {

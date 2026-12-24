@@ -2,14 +2,12 @@
 "@neurodesk/lightsheet-atlas": patch
 "lightsheet-atlas": patch
 "zarro": patch
-"frap-kinetics": patch
 "calcium-imaging": patch
 "stitching": patch
 "structure-tensor": patch
 "microscope-qc": patch
 "deconvolution": patch
 "omezarr-convert": patch
-"denoise": patch
 "stardist": patch
 "cryo-em": patch
 "spot-detection": patch

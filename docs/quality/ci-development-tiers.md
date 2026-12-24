@@ -5,7 +5,7 @@ fast quality checks (`correctness`, `unused-code` and `dependencies`, deferring 
 `mutation` until ready), shared package tests (`package-tests`, which runs in parallel
 with `workspace-contracts` and skips doc/changeset/easter-egg-only drafts), the homepage
 easter egg unless every changed path lies in a tree it cannot read, and app unit and build
-tests (`app-tests`) for directly edited `apps/<id>/` files and `models/*.manifest.json`
+tests (`app-tests`, `app-tests-batch`) for directly edited `apps/<id>/` files and `models/*.manifest.json`
 attributed to the app (by filename or top-level `app` field).
 If the diff cannot be determined, the app planner keeps its conservative full
 selection. Changes confined to shared packages receive package tests during
@@ -36,19 +36,20 @@ browser and mutation tests still run when due.
 
 On ready PRs and main pushes, eligible single-shard, non-GPU, non-provisioned
 Linux webapps (`vite-wasm`, `react-vite` and non-GPU `vite-webgpu`) share the
-Linux browser job's checkout, install and production build (`pairLinuxTests`). A
-separate unit step runs last even after a build or browser failure (including a
-145-minute browser step timeout) if installation succeeded. A configured
+Linux browser job's checkout, install and production build (`pairLinuxTests`).
+The unit tests run last, even after a build or browser failure. These apps run
+in [batches](ci-selection-rules.md#matrix-size-and-promotion). A configured
 `e2e_shards` entry, hardware GPU, Rust or Python toolchain, shared or
 app-scoped runtime, data provisioner or custom release command disqualifies an
-app so it retains its standalone unit job. Drafts, nightlies, dispatches and
-releases retain standalone unit jobs when selected. If the planner cannot read
-the workflow's job structure or the static provisioner table, it keeps the full
-unit and browser matrices.
+app, so `app-tests` or `app-tests-batch` runs its unit tests. Drafts, nightlies,
+dispatches and releases never pair. If the planner cannot read the workflow's
+job structure, it pairs nothing. If it cannot read the static provisioner table,
+it neither pairs nor batches browser tests, and a whole-catalogue plan fails
+because its browser rows exceed GitHub's matrix limit.
 
 ## Draft dispatches
 
-A draft starts no browser job (`browser-e2e`, `browser-e2e-gpu`) or native
+A draft starts no browser job (`browser-e2e`, `browser-e2e-batch`, `browser-e2e-gpu`) or native
 suite. To test a directly edited app's native workflow while still in draft,
 dispatch that specific workflow (`gh workflow run <app>-native.yml --ref <branch>`).
 To run the browser tests of a narrow draft, dispatch `ci` on its branch:
@@ -862,12 +863,17 @@ Main CI lets a running push finish while GitHub replaces older pending pushes
 with the newest pending push. The next run compares against the nearest
 finished main run, covering accumulated merges. When that run failed, the
 push also selects the apps whose `app-tests` or browser jobs did not pass
-there (`resolveCiBase`, `carriedApps`): on 13 November 2026 synthsr's GPU job
+there (`resolveCiBase`, `carriedApps`). For a failed batch those are the apps
+its log reports as failed, or the whole batch when the log holds no complete
+result. When the log cannot be read, nothing names the apps and the push tests
+every app: the last green run can be of the same commit as a failed nightly,
+so a diff from it would miss them. On 13 November 2026 synthsr's GPU job
 failed for 7 hours, and each push in that time tested all 63 apps from the
-last green run; replayed, the second of them selects synthsr alone. A failed
-job that belongs to no app, such as the plan itself or a site job (it checked
-only the apps of its own run), a job of that attempt that has not finished, or
-an app id the registry does not know sends the push back to the last green run. A carried app runs all its jobs again, but a push
+last green run; replayed, the second of them selects synthsr alone. The push
+goes back to the last green run after a failed job that belongs to no app, such
+as the plan itself or a site job (it checked only the apps of its own run), a
+job of that attempt that has not finished, or an app id the registry does not
+know. A carried app runs all its jobs again, but a push
 leaves out `@slow` tests, so an app a nightly failed in a `@slow` test is
 retested in full only by the next nightly. The agentic jobs only the nightly
 or a dispatch runs (`agent-interactions`, `processing-workflows`) are not

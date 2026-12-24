@@ -60,13 +60,13 @@ jobs:
       pull-requests: read
     outputs:
       apps: ${{ steps.plan.outputs.apps }}
-      apps_extra: ${{ steps.plan.outputs.apps_extra }}
       has_apps: ${{ steps.plan.outputs.has_apps }}
-      has_apps_extra: ${{ steps.plan.outputs.has_apps_extra }}
+      app_batches: ${{ steps.plan.outputs.app_batches }}
+      has_app_batches: ${{ steps.plan.outputs.has_app_batches }}
       browser_apps: ${{ steps.plan.outputs.browser_apps }}
-      browser_apps_extra: ${{ steps.plan.outputs.browser_apps_extra }}
       has_browser_apps: ${{ steps.plan.outputs.has_browser_apps }}
-      has_browser_apps_extra: ${{ steps.plan.outputs.has_browser_apps_extra }}
+      browser_batches: ${{ steps.plan.outputs.browser_batches }}
+      has_browser_batches: ${{ steps.plan.outputs.has_browser_batches }}
       max_parallel: ${{ steps.plan.outputs.max_parallel }}
       gpu_apps: ${{ steps.plan.outputs.gpu_apps }}
       has_gpu_apps: ${{ steps.plan.outputs.has_gpu_apps }}
@@ -101,7 +101,7 @@ jobs:
           CI_DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft }}
           SCOPE: ${{ inputs.scope }}
           GITHUB_TOKEN: ${{ github.token }}
-        run: node scripts/app-plan.mjs --base "$BASE_SHA" --head "$HEAD_SHA" --scope "$SCOPE" --split-matrices
+        run: node scripts/app-plan.mjs --base "$BASE_SHA" --head "$HEAD_SHA" --scope "$SCOPE" --batch
 
       - name: Whole catalogue selected
         if: steps.plan.outputs.all_apps == 'true'
@@ -224,7 +224,7 @@ jobs:
       fail-fast: false
       max-parallel: ${{ fromJSON(needs.app-plan.outputs.max_parallel).apps }}
       matrix: ${{ fromJSON(needs.app-plan.outputs.apps) }}
-    steps: &app-tests-steps
+    steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
@@ -320,16 +320,32 @@ jobs:
           QSMBLY_REQUIRE_WASM: '1'
         run: pnpm --filter qsmbly test -- js/modules/ConfigBridge.roundtrip.test.js
 
-  app-tests-extra:
+  app-tests-batch:
+    # Apps that need only Node share a runner: setting one up takes longer than
+    # most of their tests (batchLinuxTests).
     needs: app-plan
-    if: needs.app-plan.outputs.has_apps_extra == 'true'
+    if: needs.app-plan.outputs.has_app_batches == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
-      max-parallel: ${{ fromJSON(needs.app-plan.outputs.max_parallel).apps_extra }}
-      matrix: ${{ fromJSON(needs.app-plan.outputs.apps_extra) }}
-    steps: *app-tests-steps
+      max-parallel: ${{ fromJSON(needs.app-plan.outputs.max_parallel).app_batches }}
+      matrix: ${{ fromJSON(needs.app-plan.outputs.app_batches) }}
+    env:
+      APPS: ${{ matrix.apps }}
+    steps:
+      # First, so the log names the apps even when a later step stops the job.
+      - name: List the batch
+        run: 'echo "App batch: $APPS"'
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Test and build each app
+        run: node scripts/test-app-batch.mjs unit $APPS
 
   composite-site:
     needs: app-plan
@@ -761,7 +777,7 @@ jobs:
       fail-fast: false
       max-parallel: ${{ fromJSON(needs.app-plan.outputs.max_parallel).browser_apps }}
       matrix: ${{ fromJSON(needs.app-plan.outputs.browser_apps) }}
-    steps: &browser-e2e-steps
+    steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
@@ -805,8 +821,7 @@ jobs:
         if: matrix.python_reference
         with:
           python-version: '3.13'
-      - id: install
-        run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile
       - name: Install Python reference dependencies
         if: matrix.python_reference
         run: pip install --retries 5 --timeout 60 -r apps/${{ matrix.app }}/requirements.txt nibabel
@@ -857,8 +872,7 @@ jobs:
             exes/dwi/target
           key: ${{ steps.rust-cache.outputs.cache-primary-key }}
       - name: Test ${{ matrix.app }} in a browser${{ matrix.shard && format(' (shard {0})', matrix.shard) || '' }}
-        # Keep the browser step timeout below the 160-minute job timeout so a
-        # hang fails the step instead of cancelling paired unit tests below.
+        # Below the 160-minute job timeout, so a hang still uploads its results.
         timeout-minutes: 145
         env:
           NEURODESK_E2E_PREBUILT: '1'
@@ -871,13 +885,6 @@ jobs:
           # (unless a whole-catalogue pull request defers the GPU matrix).
           NEURODESK_E2E_SKIP_GPU_OWNED: ${{ matrix.hardware_gpu && (github.event.schedule == '23 3 * * 1-6' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && needs.app-plan.outputs.all_apps != 'true')) && '1' || '' }}
         run: pnpm --filter ${{ matrix.app }} test:e2e
-      # Run last so unit tests cannot change the production build or browser data.
-      # A browser or build failure still reports the unit result independently.
-      - name: Run paired unit tests
-        if: ${{ !cancelled() && matrix.run_unit && steps.install.outcome == 'success' }}
-        env:
-          APP: ${{ matrix.app }}
-        run: pnpm --filter "$APP" run test
       # A failed test's error-context.md holds the page's accessibility snapshot, so
       # the status text behind a wrong example state or empty file info survives the run.
       - uses: actions/upload-artifact@v7
@@ -888,16 +895,46 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  browser-e2e-extra:
+  browser-e2e-batch:
+    # Apps that need only Node and Chromium: no toolchain, GPU, shards or test data.
     needs: app-plan
-    if: needs.app-plan.outputs.has_browser_apps_extra == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    if: needs.app-plan.outputs.has_browser_batches == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-latest
-    timeout-minutes: 160
+    timeout-minutes: 120
     strategy:
       fail-fast: false
-      max-parallel: ${{ fromJSON(needs.app-plan.outputs.max_parallel).browser_apps_extra }}
-      matrix: ${{ fromJSON(needs.app-plan.outputs.browser_apps_extra) }}
-    steps: *browser-e2e-steps
+      max-parallel: ${{ fromJSON(needs.app-plan.outputs.max_parallel).browser_batches }}
+      matrix: ${{ fromJSON(needs.app-plan.outputs.browser_batches) }}
+    env:
+      APPS: ${{ matrix.apps }}
+    steps:
+      # First, so the log names the apps even when a later step stops the job.
+      - name: List the batch
+        run: 'echo "App batch: $APPS"'
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install browser
+        uses: ./.github/actions/setup-playwright
+        with:
+          browsers: chromium
+      - name: Test each app in a browser
+        env:
+          SUITE: ${{ matrix.run_unit && 'browser-and-unit' || 'browser' }}
+          # An app reached only through shared code leaves its @heavy tests to the nightly run.
+          NEURODESK_E2E_SKIP_HEAVY: ${{ !matrix.heavy_tests && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && '1' || '' }}
+        run: node scripts/test-app-batch.mjs "$SUITE" $APPS
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: ${{ github.job }}-${{ strategy.job-index }}
+          path: apps/*/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
 
   # The free macOS runners expose a paravirtual Apple GPU that full Chromium
   # reaches through Metal, for WebGL2 and WebGPU alike (niivue/mono#199). This
