@@ -108,17 +108,19 @@ function detectNamedMuscleMask(name) {
 }
 
 /**
- * Side named in the file of a mask of muscle `code`: `left_GM`, `GM_R`, `GM-R` or BIDS `hemi-R`. Null when
- * unsure, as in `sub-R_GM`, `GM_R_1` or `right-handed_GM`: a wrong side is worse than none.
+ * Side named in the file of a mask of muscle `code`: `left_GM`, `GM_R`, `GM-R` or BIDS `hemi-R`. The marker has to
+ * be a field of its own, or belong to hemi, side or the code. Null when unsure, as in `sub-Right_GM`, `GM_R_1`,
+ * `right-handed_GM` or a name with both sides: a wrong side is worse than none.
  */
 function detectSide(name, code) {
   const stem = normalizeStem(name).toUpperCase();
-  const words = stem.matchAll(/(?<![A-Z])(LEFT|RIGHT)(?![A-Z]|[\s._-]*HAND)/g);
-  const letters = stem.matchAll(
-    new RegExp(`(?:^|[\\s._])(?:(?:HEMI|SIDE|${code})-)?([LR])(?=$|[\\s._]+(?![\\s._\\d-])|-${code}(?:[\\s._]|$))`, "g"),
-  );
-  const sides = new Set([...words, ...letters].map(([, side]) => (side[0] === "L" ? "left" : "right")));
-  return sides.size === 1 ? [...sides][0] : null;
+  const mentions = (side) => new RegExp(`(?<![A-Z])${side}|(?<![A-Z\\d])${side[0]}(?![A-Z\\d])`).test(stem);
+  if (mentions("LEFT") && mentions("RIGHT")) return null;
+  const start = `(?:^|[\\s._]|(?:^|[\\s._-])(?:HEMI|SIDE|${code})-)`;
+  const word = "(?:LEFT|RIGHT)(?![A-Z]|[\\s._-]*HAND)";
+  const letter = `[LR](?=$|[\\s._]+(?![\\s._\\d-])|-${code}(?:[\\s._-]|$))`;
+  const marker = stem.match(new RegExp(`${start}(${word}|${letter})`))?.[1];
+  return marker ? (marker[0] === "L" ? "left" : "right") : null;
 }
 
 function stackContainsHint(stack, hint) {

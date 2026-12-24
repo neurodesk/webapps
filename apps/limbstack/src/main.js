@@ -553,35 +553,48 @@ $("imageInput").addEventListener("change", (event) => {
   if (files.length) void importPrimaryFiles(files);
 });
 
-segField.onFiles(async (filesPromise) => {
+/** Adds masks or transforms to the study, which stays locked while they are read. */
+async function importStudyFiles(field, filesPromise, roleHint, noun, store) {
   if (busy) return;
+  const controller = new AbortController();
+  activeAbort = controller;
+  busy = true;
+  updateRunEnabled();
   try {
     const files = await filesPromise;
     if (!files.length) return;
-    extraSegFiles = await normalizeDroppedFiles(files, "segmentation");
-    segField.setText(`${extraSegFiles.length} segmentation file(s)`);
-    segField.setHasFiles(extraSegFiles.length > 0);
+    progress.begin(`Reading ${noun} files…`);
+    progress.setCancellable(true);
+    const entries = await normalizeDroppedFiles(files, roleHint, controller.signal);
+    controller.signal.throwIfAborted();
+    progress.setCancellable(false);
+    store(entries);
+    field.setText(`${entries.length} ${noun} file(s)`);
+    field.setHasFiles(entries.length > 0);
     if (loadedFiles.length) await classifyLoadedStudy();
-    setStatus(`Added ${extraSegFiles.length} muscle segmentation file(s)`);
-  } catch (err) {
-    setStatus(err.message, true);
+    progress.end("Files added");
+    setStatus(`Added ${entries.length} ${noun} file(s)`);
+  } catch (error) {
+    const cancelled = error.name === "AbortError";
+    progress.reset(cancelled ? "Import cancelled" : "Import failed");
+    setStatus(cancelled ? "Import cancelled" : error.message, !cancelled);
+  } finally {
+    activeAbort = null;
+    busy = false;
+    progress.stopTimer();
+    progress.setCancellable(false);
+    updateRunEnabled();
   }
-});
+}
 
-transformField.onFiles(async (filesPromise) => {
-  if (busy) return;
-  try {
-    const files = await filesPromise;
-    if (!files.length) return;
-    extraTransformFiles = await normalizeDroppedFiles(files, "transform");
-    transformField.setText(`${extraTransformFiles.length} transform file(s)`);
-    transformField.setHasFiles(extraTransformFiles.length > 0);
-    if (loadedFiles.length) await classifyLoadedStudy();
-    setStatus(`Added ${extraTransformFiles.length} Slicer transform file(s)`);
-  } catch (err) {
-    setStatus(err.message, true);
-  }
-});
+segField.onFiles((files) =>
+  importStudyFiles(segField, files, "segmentation", "muscle segmentation", (entries) => {
+    extraSegFiles = entries;
+  }));
+transformField.onFiles((files) =>
+  importStudyFiles(transformField, files, "transform", "Slicer transform", (entries) => {
+    extraTransformFiles = entries;
+  }));
 
 $("bodyPart").addEventListener("change", () => {
   if (!studySummary?.acqMatrixFromSidecar) {

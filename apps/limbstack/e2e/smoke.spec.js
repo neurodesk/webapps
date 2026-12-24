@@ -147,18 +147,67 @@ test.describe("LimbStack MRI", () => {
     await expect(page.locator("#statusText")).toContainText("Process the study again");
     await expect(page.getByRole("button", { name: "Apply" })).toBeHidden();
 
-    // A new study replaces the old image, tracts and report; the report opens once the tracts are drawn
-    for (const stage of ["tracts", "metrics"]) {
-      await page.locator(`#resultList [data-stage="${stage}"] .nd-view-btn`).click();
-    }
-    await expect(page.locator("#reportView")).toBeVisible({ timeout: 15_000 });
-    await selectExample(page, "synthetic-lower-limb");
+    // A new study replaces the old results while the tracts still load, the report waits for them and its tab is open
+    await page.evaluate(() => {
+      const send = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function (...args) {
+        if (args[0]?.type || globalThis.releaseView) send.apply(this, args); // the app's own workers have a type
+        else globalThis.releaseView = () => send.apply(this, args);
+      };
+    });
+    await page.locator('#resultList [data-stage="tracts"] .nd-view-btn').click();
+    await page.waitForFunction(() => globalThis.releaseView);
+    await page.locator('#resultList [data-stage="metrics"] .nd-view-btn').click();
+    await page.locator('.nd-view-tab[data-view="report"]').click();
+    await expect(page.locator("#metricsBody")).toContainText("Soleus");
+    const loaded = selectExample(page, "synthetic-lower-limb");
+    await expect(page.locator("#resultList [data-stage]")).toHaveCount(0, { timeout: 30_000 });
+    const early = await Promise.race([loaded.then(() => true), page.waitForTimeout(3000)]);
+    expect(early, "the new study waits for the view in progress").toBeUndefined();
+    await page.evaluate(() => globalThis.releaseView());
+    await loaded;
     await expect(page.locator("#reportView")).toBeHidden();
     await expect(page.locator("#metricsBody tr")).toHaveCount(0);
     await page.locator("#technicalLog .nd-console-title").click(); // opened by the refusal above, it makes the viewer smaller
     await expect.poll(async () => (await page.locator("#gl1").screenshot()).equals(preview)).toBe(true);
 
     expect(errors).toEqual([]);
+  });
+
+  test("a study without diffusion offers no label edit, and stays locked while transforms are read", async ({ page }) => {
+    const fixture = regressionFixtures("limbstack")[0];
+    const files = fixture.files.filter(({ name }) => /fse|label/i.test(name));
+    await page.goto("./");
+    await addRegressionFixture(page, { ...fixture, id: "no-diffusion", files });
+    await selectExample(page, "no-diffusion");
+    await expect(page.locator("#fileInfo")).toContainText("labels loaded");
+    await page.locator("#runButton").click();
+    await expect(page.locator("#statusText")).toContainText("Done", { timeout: 60_000 });
+    await expect(page.locator('#resultList [data-stage="labels"]')).toBeVisible();
+    await expect(page.locator("#resultList").getByRole("button", { name: "Edit" })).toHaveCount(1);
+
+    // Files that are still being read cannot end up in the next study
+    await page.evaluate(() => {
+      const read = File.prototype.arrayBuffer;
+      File.prototype.arrayBuffer = async function () {
+        await new Promise((resolve) => { globalThis.finishReading = resolve; });
+        return read.call(this);
+      };
+    });
+    const transform = { name: "leg.tfm", mimeType: "text/plain", buffer: Buffer.from("#Insight Transform File V1.0\n") };
+    await page.locator("#transformInput").setInputFiles(transform);
+    await page.waitForFunction(() => globalThis.finishReading);
+    await expect(page.locator("#imageInput")).toBeDisabled();
+    await expect(page.locator("#runButton")).toBeDisabled();
+    await page.locator("#cancelButton").click();
+    await page.evaluate(() => globalThis.finishReading());
+    await expect(page.locator("#statusText")).toContainText("Import cancelled");
+    await expect(page.locator("#imageInput")).toBeEnabled();
+
+    await page.locator("#transformInput").setInputFiles(transform);
+    await page.evaluate(() => globalThis.finishReading());
+    await expect(page.locator("#statusText")).toContainText("Added 1 Slicer transform file(s)");
+    await expect(page.locator("#runButton")).toBeEnabled();
   });
 
   test("handles example download failure and retries cleanly", async ({ page }) => {
