@@ -19,6 +19,10 @@ const LABELS = {
 
 async function connect(page) {
   await page.goto("/");
+  await connectServer(page);
+}
+
+async function connectServer(page) {
   const panel = page.locator("#computeConnection");
   await panel.locator('input[type="text"]').fill(COMPUTE_URL);
   await panel.locator('input[type="password"]').fill(COMPUTE_TOKEN);
@@ -320,6 +324,50 @@ test("classes chosen in one project are not kept for another with the same job n
   await expect(page.locator("#input-particles")).toHaveValue("Class2D/job006/run_it200_data.star");
   await openOutput(page, "Class2D/job006", "run_it100_classes.mrcs");
   await expect(page.locator('#classGrid button[aria-pressed="false"]')).toHaveCount(4);
+});
+
+test("choices stay when the same project is opened again after a disconnect", async ({ page }) => {
+  await serveProjects(page, { Kept: {
+    "Class2D/job006": { files: { ...classification(100), ...classification(200) } },
+    "InitialModel/job008": { files: { "initial_model.mrc": "", "run_it010_class001.mrc": "" } },
+  } });
+  await connect(page);
+  await page.locator("#projectSelect").selectOption({ label: "Kept" });
+  await openOutput(page, "Class2D/job006", "run_it100_classes.mrcs");
+  await page.locator('#classGrid button[data-class="2"]').click();
+  await page.locator("#stepSelect").selectOption("refine3d");
+  await page.locator("#input-reference").selectOption("InitialModel/job008/run_it010_class001.mrc");
+  await page.locator("#computeConnection").getByRole("button", { name: "Disconnect", exact: true }).click();
+  await expect(page.locator("#projectSelect")).toBeDisabled();
+
+  await connectServer(page);
+  await expect(page.locator("#projectSelect option:checked")).toHaveText("Kept");
+  await expect(page.locator("#runButton")).toBeEnabled();
+  await expect(page.locator("#input-reference")).toHaveValue("InitialModel/job008/run_it010_class001.mrc");
+  await page.locator("#stepSelect").selectOption("select");
+  await expect(page.locator("#option-classes")).toHaveValue("2");
+  await expect(page.locator("#input-particles")).toHaveValue("Class2D/job006/run_it100_data.star");
+});
+
+test("typed classes stay with the particles they were typed for when a newer classification ends", async ({ page }) => {
+  test.setTimeout(120000);
+  await connect(page);
+  await createProject(page, "Typed classes");
+  await loadExample(page);
+  for (const command of ["import", "motioncorr", "ctffind", "autopick", "extract", "class2d"]) await run(page, command);
+  await page.locator("#stepSelect").selectOption("select");
+  await page.locator("#option-mode").selectOption("classes");
+  await page.locator("#option-classes").fill("1, 3");
+  await page.locator("#option-classes").blur();
+  await run(page, "class2d");
+  await expect(page.locator("#jobList")).toContainText("Class2D/job007 · succeeded");
+
+  await run(page, "select");
+  const submitted = page.locator("#technicalLog").getByText("Submitted Class selection");
+  await expect(submitted).toContainText('"particles":"Class2D/job006/run_it200_data.star"');
+  await expect(submitted).toContainText('"classes":[1,3]');
+  await page.locator("#option-mode").selectOption("ranker");
+  await expect(page.locator("#input-optimiser")).toHaveValue("Class2D/job006/run_it200_optimiser.star");
 });
 
 for (const [problem, reason, job] of [

@@ -879,6 +879,7 @@ function optionControl(command, option) {
   const onChange = event => {
     const target = event.currentTarget;
     values[option.name] = parseOption(option, option.type === 'bool' ? target.checked : target.value);
+    if (command === 'select' && option.name === 'classes') pinParticles();
     $('formMessage').hidden = true;
     settingsChanged();
     if (stepForm(command, state.values[command]).controlling.has(option.name)) renderForm();
@@ -922,6 +923,14 @@ function inputValue(command, input) {
   const chosen = state.values[command].inputs[input.name];
   if (chosen !== undefined) return chosen;
   return defaultInput(input, state.project?.jobs?.map(job => state.jobs.get(job.id) ?? job) ?? []);
+}
+
+/** Class numbers belong to one iteration: keeps its files when a newer job would become the default. */
+function pinParticles() {
+  const select = state.values.select;
+  const particles = inputValue('select', stepForm('select', select).inputs.find(input => input.name === 'particles'));
+  const job = [...state.jobs.values()].find(({ directory }) => particles?.startsWith(`${directory}/`));
+  if (job) Object.assign(select.inputs, { optimiser: undefined }, classSelectionInputs(particles.replace(/_data\.star$/, '_classes.mrcs'), job.outputs));
 }
 
 function inputControl(command, input) {
