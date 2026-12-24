@@ -67,6 +67,27 @@ test('Windows producers get OIDC permission and suppress activation in pull requ
   }
 });
 
+test('every job that signs uses the windows-signing environment, and only while signing is enabled', async () => {
+  const signing = [];
+  for (const file of await readdir(new URL('.github/workflows/', root))) {
+    if (!file.endsWith('.yml')) continue;
+    const name = file.slice(0, -4);
+    for (const [id, job] of Object.entries((await workflow(name)).jobs || {})) {
+      const signs = job.steps?.some(step => step.uses === './.github/actions/windows-signing');
+      if (!signs) {
+        assert.doesNotMatch(JSON.stringify(job.environment ?? ''), /windows-signing/, `${name}.${id} does not sign`);
+        continue;
+      }
+      signing.push(name);
+      const windowsJob = name === 'desktop-suite'
+        ? "matrix.os == 'windows-latest' && matrix.shard.suffix == '' && github.ref == 'refs/heads/main'"
+        : "matrix.platform == 'windows-x64'";
+      assert.equal(job.environment, `\${{ ${windowsJob} && github.event_name != 'pull_request' && vars.WINDOWS_SIGNING_ENABLED == 'true' && 'windows-signing' || '' }}`, `${name}.${id}`);
+    }
+  }
+  assert.deepEqual(signing.sort(), ['desktop-suite', 'greedy-native', 'node-cli-portable', 'qiba-msk-native', 'syncro-native', 'synthsr-native']);
+});
+
 test('portable and native release gates verify Windows archives before publishing', async () => {
   const node = await read('exes/node-cli/scripts/portable_release.py');
   assert.ok(node.indexOf('windows_signing.sign_tree(stage') < node.indexOf('manifest = create_manifest(stage'));
