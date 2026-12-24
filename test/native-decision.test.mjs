@@ -4,7 +4,7 @@ import { runInNewContext } from 'node:vm';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import test from 'node:test';
 import YAML from 'yaml';
 import { loadAppsRegistry, registryPath, repoRoot } from '../scripts/lib/apps-registry.mjs';
@@ -12,6 +12,7 @@ import { publishNative, pullRequestSelection, sweepSelection } from '../scripts/
 import { WITHHELD_CONDITION, callCondition, dispatchedWorkflows, shardWorkflows } from '../scripts/lib/native-workflow.mjs';
 import { certainOwnStart, dispatchDecision, reachesSharedPaths, readChangedPaths, swept } from '../scripts/lib/workflow-gate.mjs';
 import { loadConservativeWorkspaceGraph } from '../scripts/lib/workspace-graph.mjs';
+import { stubCommand } from '../test-utils/stub-command.mjs';
 
 // native.yml's gate may leave a workflow out only on what it read in full.
 // A wrong skip hides a regression until main; a wrong run costs one run.
@@ -287,7 +288,7 @@ async function gateStep(id, environment, stubs = {}, shells = [['-eo', 'pipefail
     const run = spawnSync('bash', [...shell, '-c', step.run], {
       cwd: repoRoot,
       encoding: 'utf8',
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, WORKFLOW: 'native', EVENT_NAME: 'pull_request', BASE_SHA: 'base', HEAD_SHA: 'head', CALLS: callNames.join(' '), SWEEPS: sweepNames.join(' '), RUNNER_TEMP: temp, GITHUB_OUTPUT: output, ...environment },
+      env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, WORKFLOW: 'native', EVENT_NAME: 'pull_request', BASE_SHA: 'base', HEAD_SHA: 'head', CALLS: callNames.join(' '), SWEEPS: sweepNames.join(' '), RUNNER_TEMP: temp, GITHUB_OUTPUT: output, ...environment },
     });
     results.push({ status: run.status, output: readFileSync(output, 'utf8'), stderr: run.stderr, stdout: run.stdout });
   }
@@ -410,8 +411,7 @@ test('a confirmed budget denial survives an unwritable summary and skips every c
   const head = git(['commit-tree', git(['write-tree']), '-p', base, '-m', 'shared change'], '');
   const bin = join(temp, 'bin');
   mkdirSync(bin);
-  writeFileSync(join(bin, 'package.json'), JSON.stringify({ type: 'commonjs' }));
-  writeFileSync(join(bin, 'gh'), `#!/usr/bin/env node
+  const stub = stubCommand(bin, 'gh', `
 const state = JSON.parse(require('node:fs').readFileSync(process.env.GH_STUB_STATE, 'utf8'));
 const path = process.argv.slice(2).find((arg) => arg.startsWith('repos/'));
 if (/\\/pulls\\/\\d+$/.test(path)) console.log(JSON.stringify(state.labels));
@@ -419,7 +419,6 @@ else if (path.includes('/workflows/ci.yml/runs?')) for (const run of state.runs)
 else if (/\\/runs\\/\\d+\\/jobs/.test(path)) for (const job of state.jobs[/\\/runs\\/(\\d+)\\//.exec(path)[1]] ?? []) console.log(JSON.stringify(job));
 else { process.stderr.write('HTTP 404: unexpected ' + path); process.exit(1); }
 `);
-  chmodSync(join(bin, 'gh'), 0o755);
   const ago = (hours) => new Date(Date.now() - hours * 3600e3).toISOString().replace(/\.\d+Z$/, 'Z');
   const run = (id) => ({ id, name: 'ci', event: 'pull_request', status: 'completed', conclusion: 'success', head_branch: 'feature', head_sha: 'a'.repeat(40), created_at: ago(2), run_started_at: ago(2), updated_at: ago(1.5), pull_requests: [827], head_repository: 'neurodesk/webapps' });
   const marked = ['app-plan', 'full-plan', 'app-tests (calmar)'].map((job) => ({ name: job, conclusion: 'success' }));
@@ -432,7 +431,7 @@ else { process.stderr.write('HTTP 404: unexpected ' + path); process.exit(1); }
   const summary = join(temp, 'summary-is-a-directory');
   mkdirSync(summary);
   const environment = (labels) => ({
-    ...gitEnvironment, PATH: `${bin}:${process.env.PATH}`, GH_STUB_STATE: state(labels), BASE_SHA: base, HEAD_SHA: head, NATIVE_ELIGIBLE: 'calmar-native',
+    ...gitEnvironment, ...stub, GH_STUB_STATE: state(labels), BASE_SHA: base, HEAD_SHA: head, NATIVE_ELIGIBLE: 'calmar-native',
     GITHUB_EVENT_NAME: 'pull_request', GITHUB_EVENT_PATH: join(temp, 'event.json'), GITHUB_REPOSITORY: 'neurodesk/webapps', GITHUB_STEP_SUMMARY: summary,
   });
   const denied = await decideStep({ ...environment([]), CALLS: 'calmar-native' });

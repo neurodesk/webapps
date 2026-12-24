@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import test from 'node:test';
 
 test('publication retries create a missing PR and refresh an existing PR when the branch already matches', async () => {
-  const workflow = await readFile(new URL('../.github/workflows/standalone-links.yml', import.meta.url), 'utf8');
+  const workflow = (await readFile(new URL('../.github/workflows/standalone-links.yml', import.meta.url), 'utf8')).replaceAll('\r\n', '\n');
   const step = workflow.slice(workflow.indexOf('      - name: Open or refresh the pull request\n'));
   const match = /^ {8}run: \|\n((?: {10}.*\n|\n)+)/m.exec(step);
   assert.ok(match, 'the publication step has a shell script');
@@ -40,7 +40,7 @@ esac
         timeout: 15_000,
         env: {
           ...process.env,
-          PATH: `${bin}:${process.env.PATH}`,
+          PATH: `${bin}${delimiter}${process.env.PATH}`,
           COMMAND_LOG: log,
           MATCHING_BRANCH: '0',
           OPEN_PR: '',

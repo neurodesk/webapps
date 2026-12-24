@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative as relativePath, resolve as resolvePath } from 'node:path';
+import { dirname, join, relative, resolve as resolvePath, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { parse, stringify } from 'yaml';
@@ -13,6 +13,7 @@ import { siteCheckApps, smokeApps } from '../scripts/lib/smoke-apps.mjs';
 import { loadAppInformation } from '../scripts/lib/app-information.mjs';
 import { hostedThemeOptions } from '../scripts/lib/catalog-sites.mjs';
 import { betNeeds } from '../test-utils/qsm-bet-runtime-startup.mjs';
+import { stubCommand } from '../test-utils/stub-command.mjs';
 import { assertParity, parityPeers, segmentationsToRun } from '../test-utils/shared-binary-startup.mjs';
 import { APP_JOBS, BATCH_JOBS, carriedApps, NIGHTLY_JOBS, RERUN_JOBS, SITE_JOBS, testedBase } from '../scripts/lib/tested-base.mjs';
 import { lockfileImpact } from '../scripts/lib/lockfile-impact.mjs';
@@ -20,6 +21,7 @@ import { loadAppsRegistry, parseAppsRegistry, repoRoot } from '../scripts/lib/ap
 import { CATALOG, CATALOG_JOBS, loadConservativeWorkspaceGraph, reachableFrom, SITE, siteJobNames, WorkspaceGraphConfigurationError } from '../scripts/lib/workspace-graph.mjs';
 
 const graph = loadConservativeWorkspaceGraph(repoRoot);
+const relativePath = (from, to) => relative(from, to).split(sep).join('/');
 
 test('app-local changes select only that webapp', async () => {
   const registry = await loadAppsRegistry();
@@ -853,7 +855,7 @@ test('HANDOFF_CATALOG_READERS are the functions that read the handoff catalog an
     .filter((file) => /\.[cm]?[jt]sx?$/.test(file) && !file.startsWith('site/easter-eggs/'));
   const readers = [];
   for (const file of sources) {
-    const text = await readFile(join(repoRoot, file), 'utf8');
+    const text = (await readFile(join(repoRoot, file), 'utf8')).replaceAll('\r\n', '\n');
     if (!text.includes('data-neurodesk-app-information')) continue;
     for (const [, name, body] of text.matchAll(/export function (\w+)\([^)]*\) \{\n([\s\S]*?)\n\}/g)) {
       if (/\.catalog\b/.test(body)) readers.push(`${file}:${name}`);
@@ -1804,6 +1806,8 @@ async function plannerFixture(t, event = '', env = {}) {
   }
   await writeFile(join(root, 'package.json'), JSON.stringify({ type: 'module', scripts: {} }));
   await symlink(join(repoRoot, 'node_modules'), join(root, 'node_modules'), 'junction');
+  // Git on Windows adds what the link points to, not the link.
+  await writeFile(join(root, '.gitignore'), 'node_modules\n');
   const ci = { jobs: Object.fromEntries(['composite-site', ...CATALOG_JOBS].map(name => [name, { steps: [{ run: 'echo fixture' }] }])) };
   await writeFile(join(root, '.github/workflows/ci.yml'), stringify(ci));
   const run = (...args) => spawnSync(process.execPath, ['scripts/app-plan.mjs', ...args], {
@@ -1910,7 +1914,7 @@ async function budgetFixture(t) {
   git('commit', '--quiet', '-am', 'head');
   const bin = join(root, 'stub-bin');
   await mkdir(bin);
-  await writeFile(join(bin, 'gh'), `#!/usr/bin/env node
+  const stub = stubCommand(bin, 'gh', `
 const { readFileSync } = require('node:fs');
 const state = JSON.parse(readFileSync(process.env.GH_STUB_STATE, 'utf8'));
 const args = process.argv.slice(2);
@@ -1937,9 +1941,6 @@ if (/\\/pulls\\/\\d+$/.test(path)) {
   for (const job of (state.jobs[/\\/runs\\/(\\d+)\\//.exec(path)[1]] ?? []).slice((page - 1) * 30, page * 30)) console.log(JSON.stringify(job));
 } else fail('unexpected ' + path);
 `);
-  await chmod(join(bin, 'gh'), 0o755);
-  // gh is a CommonJS script beside an ESM package.json.
-  await writeFile(join(bin, 'package.json'), JSON.stringify({ type: 'commonjs' }));
   await writeFile(join(root, 'event.json'), JSON.stringify({ pull_request: {
     number: 827, labels: [{ name: 'full-ci' }], head: { ref: 'feature', sha: 'b'.repeat(40), repo: { full_name: 'neurodesk/webapps' } }, base: { repo: { full_name: 'neurodesk/webapps' } },
   } }));
@@ -1962,7 +1963,7 @@ if (/\\/pulls\\/\\d+$/.test(path)) {
       cwd: root,
       encoding: 'utf8',
       env: {
-        ...process.env, PATH: `${bin}:${process.env.PATH}`, GH_STUB_STATE: join(root, 'state.json'), GITHUB_OUTPUT: outputFile,
+        ...process.env, ...stub, GH_STUB_STATE: join(root, 'state.json'), GITHUB_OUTPUT: outputFile,
         GITHUB_EVENT_NAME: 'pull_request', CI_DRAFT: String(isDraft), GITHUB_EVENT_PATH: join(root, 'event.json'), GITHUB_RUN_ID: '1', GITHUB_REPOSITORY: 'neurodesk/webapps',
       },
     });

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
-import { chmod, cp, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { delimiter, dirname, join } from 'node:path';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
 import { catalogApps, findCatalog, loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
@@ -21,6 +21,7 @@ import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileHash, verifyBundle } from '../packages/desktop/src/bundle.js';
 import { startOfflineServer } from '../packages/desktop/src/server.js';
+import { stubCommand } from '../test-utils/stub-command.mjs';
 
 const registry = await loadAppsRegistry();
 const standalone = await loadStandalone(registry);
@@ -352,9 +353,7 @@ test('publish.mjs keeps an already published same-day suite only when --keep-exi
     targetCommitish: existingRevision,
     assets: [{ name: 'standalone-catalog.json', url: `http://127.0.0.1:${port}/standalone-catalog.json` }],
   });
-  const ghPath = join(bin, 'gh');
-  await writeFile(ghPath, [
-    '#!/usr/bin/env node',
+  const stub = stubCommand(bin, 'gh', [
     'const fs = require("node:fs");',
     'const args = process.argv.slice(2);',
     `fs.appendFileSync(${JSON.stringify(callsLog)}, args.join(" ") + "\\n");`,
@@ -365,7 +364,6 @@ test('publish.mjs keeps an already published same-day suite only when --keep-exi
     'process.stderr.write("unexpected gh call: " + args.join(" "));',
     'process.exit(1);',
   ].join('\n'));
-  await chmod(ghPath, 0o755);
 
   const execFileAsync = promisify(execFile);
   const runPublish = extra => execFileAsync(
@@ -373,7 +371,7 @@ test('publish.mjs keeps an already published same-day suite only when --keep-exi
     ['scripts/desktop/publish.mjs', artifacts, '--catalog', catalog.id, ...extra],
     {
       cwd: repoRoot,
-      env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, GITHUB_SHA: currentRevision, WINDOWS_SIGNING_ENABLED: 'false' },
+      env: { ...process.env, ...stub, GITHUB_SHA: currentRevision, WINDOWS_SIGNING_ENABLED: 'false' },
       encoding: 'utf8',
     },
   );

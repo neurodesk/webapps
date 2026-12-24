@@ -519,7 +519,7 @@ function importJob(context) {
   // relion_import refuses absolute paths; the STAR file names the link.
   const link = join(context.projectDir, context.directory, 'data');
   rmSync(link, { force: true });
-  symlinkSync(realpathSync(join(context.dataRoots.get(root), path)), link);
+  symlinkSync(realpathSync(join(context.dataRoots.get(root), path)), link, 'junction');
   const files = matched.names.map(name => `${context.directory}/data/${name}`);
   const opticsColumns = ['rlnOpticsGroupName', 'rlnOpticsGroup', 'rlnMicrographOriginalPixelSize', 'rlnVoltage', 'rlnSphericalAberration', 'rlnAmplitudeContrast'];
   const opticsRow = [OPTICS_GROUP, 1, options.angpix, options.kV, options.Cs, options.Q0];
