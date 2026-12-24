@@ -7,7 +7,6 @@
 "niimath": patch
 "easy-mp2rage": patch
 "lcmodel": patch
-"tumor-kinetics": patch
 ---
 
 Fix 2 critical and 6 high-severity bugs across 8 Neuro webapps identified by the catalog-wide QA audit:

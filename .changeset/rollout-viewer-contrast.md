@@ -9,7 +9,6 @@
 "cellpose": minor
 "cryo-em": minor
 "deconvolution": minor
-"denoise": minor
 "disconnectome": minor
 "greedy": minor
 "instanseg": minor

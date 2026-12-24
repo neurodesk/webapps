@@ -7,7 +7,6 @@
 "blastct": patch
 "brainqcnet": patch
 "deconvolution": patch
-"denoise": patch
 "greedy": patch
 "laynii": patch
 "petpvc": patch
