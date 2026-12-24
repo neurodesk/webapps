@@ -115,7 +115,7 @@ function detectSide(name, code) {
   const stem = normalizeStem(name).toUpperCase();
   const words = stem.matchAll(/(?<![A-Z])(LEFT|RIGHT)(?![A-Z]|[\s._-]*HAND)/g);
   const letters = stem.matchAll(
-    new RegExp(`(?:^|[\\s._])(?:(?:HEMI|SIDE|${code})-)?([LR])(?=$|[\\s._]+(?![\\s._\\d])|-${code}(?:[\\s._]|$))`, "g"),
+    new RegExp(`(?:^|[\\s._])(?:(?:HEMI|SIDE|${code})-)?([LR])(?=$|[\\s._]+(?![\\s._\\d-])|-${code}(?:[\\s._]|$))`, "g"),
   );
   const sides = new Set([...words, ...letters].map(([, side]) => (side[0] === "L" ? "left" : "right")));
   return sides.size === 1 ? [...sides][0] : null;

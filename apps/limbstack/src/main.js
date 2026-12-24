@@ -248,6 +248,9 @@ function invalidateResults() {
   lastResult = null;
   terminatePipelineWorker();
   results.render();
+  renderReportTable({ metrics: [], seams: {} });
+  $("reportSummary").textContent = "";
+  if (activeView === "report") setViewerMode("coronal");
   $("outputSection").open = false;
   $("downloadAllButton").hidden = true;
   $("retrackButton").hidden = true;
@@ -462,6 +465,7 @@ async function classifyLoadedStudy(signal = null) {
 async function previewFirstInputVolume() {
   if (!nv) return;
   await viewerReady;
+  await viewing;
   const firstFse = loadedFiles.find((f) => /fse/i.test(f.name) && /\.nii/i.test(f.name))
     ?? loadedFiles.find((f) => /\.nii/i.test(f.name));
   if (!firstFse) return;
@@ -615,10 +619,12 @@ function findMatchingBaseArtifact(overlayArt) {
     ?? overlayArt;
 }
 
-let viewing = Promise.resolve(); // result views load one at a time, and an edit waits for them
+// Result views load one at a time; an edit and the preview of a new study wait for them.
+let viewing = Promise.resolve();
 function viewResult(artifact) {
+  const result = lastResult;
   viewing = viewing
-    .then(() => showResultInViewer(artifact))
+    .then(() => result === lastResult && showResultInViewer(artifact)) // skipped once these results are replaced
     .catch((err) => log.log(`Viewer render warning: ${err?.message || err}`, "warning", "technical"));
 }
 

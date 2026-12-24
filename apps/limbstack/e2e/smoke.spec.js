@@ -74,6 +74,7 @@ test.describe("LimbStack MRI", () => {
     await page.getByRole("button", { name: "Cancel" }).click();
     await expect(page.getByRole("button", { name: "Apply" })).toBeHidden({ timeout: 5_000 });
     await expect(page.locator("#runButton")).toBeEnabled();
+    await expect(page.locator("#openTractStudio")).toBeEnabled();
 
     // Verify Shoreline + PyHySCO + Greedy succeeded without falling back silently or viewer render errors
     const logText = await page.locator("#technicalLog").textContent();
@@ -129,7 +130,7 @@ test.describe("LimbStack MRI", () => {
     const canvas = await page.locator("#gl1").boundingBox();
     await page.mouse.move(canvas.x + canvas.width * 0.1, canvas.y + canvas.height * 0.1);
     await page.mouse.down();
-    await page.mouse.move(canvas.x + canvas.width * 0.4, canvas.y + canvas.height * 0.45, { steps: 12 });
+    await page.mouse.move(canvas.x + canvas.width * 0.7, canvas.y + canvas.height * 0.7, { steps: 12 });
     await page.mouse.up();
     await page.locator('#resultList [data-stage="fa"] .nd-view-btn').click();
     await page.getByRole("button", { name: "Apply" }).click();
@@ -144,6 +145,16 @@ test.describe("LimbStack MRI", () => {
     await editButtons.last().click();
     await expect(page.locator("#statusText")).toContainText("Process the study again");
     await expect(page.getByRole("button", { name: "Apply" })).toBeHidden();
+
+    // A new study replaces the old report, and drops views of the old results that still wait for the viewer
+    await page.evaluate(() => {
+      for (const stage of ["tracts", "labels", "tracts", "labels", "tracts", "labels", "metrics"]) {
+        document.querySelector(`#resultList [data-stage="${stage}"] .nd-view-btn`).click();
+      }
+    });
+    await selectExample(page, "synthetic-lower-limb");
+    await expect(page.locator("#reportView")).toBeHidden();
+    await expect(page.locator("#metricsBody tr")).toHaveCount(0);
 
     expect(errors).toEqual([]);
   });
