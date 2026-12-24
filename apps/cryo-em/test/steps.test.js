@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { RELION_COMMANDS, RELION_DEFINITION, validateRelionSpec } from '@neurodesk/cryo-em';
-import { INPUT_TEXT, OPTION_TEXT, STEPS, classSelectionInputs, defaultInput, finalResultFirst, inputChoices, parseOption, stepForm, typeLabel } from '../src/steps.js';
+import { INPUT_TEXT, OPTION_TEXT, STEPS, classSelectionInputs, defaultInput, finalResultFirst, forgetMissingJobs, inputChoices, isClassAverages, parseOption, stepForm, typeLabel } from '../src/steps.js';
 import { EXAMPLE_SETTINGS, exampleMovies } from '../src/example.js';
 
 const PROJECT = '0123456789abcdef0123456789abcdef';
@@ -141,9 +141,19 @@ test('a mask uploaded for a refinement is not offered as a map', () => {
 });
 
 test('post-processing takes the final half maps over the ones a solvent-corrected FSC writes every iteration', () => {
-  const names = ['run_half1_class001_unfil.mrc', 'run_half2_class001_unfil.mrc', ...iterations([0, 18], ['half1_class001_unfil.mrc', 'half2_class001_unfil.mrc'])];
+  const names = ['run_half1_class001_unfil.mrc', 'run_half2_class001_unfil.mrc', ...iterations([0, 12], ['half1_class001_unfil.mrc', 'half2_class001_unfil.mrc'])];
   const refine = { id: 'r', directory: 'Refine3D/job009', status: 'succeeded', outputs: names.map(name => ({ name: `Refine3D/job009/${name}` })) };
-  assert.equal(defaultInput(formInput('postprocess', 'halfMap'), [refine]), 'Refine3D/job009/run_half1_class001_unfil.mrc');
+  const halfMap = formInput('postprocess', 'halfMap');
+  assert.equal(defaultInput(halfMap, [refine]), 'Refine3D/job009/run_half1_class001_unfil.mrc');
+  assert.deepEqual(choicePaths(halfMap, [refine]), [
+    'Refine3D/job009/run_half1_class001_unfil.mrc',
+    'Refine3D/job009/run_half2_class001_unfil.mrc',
+    'Refine3D/job009/run_it012_half1_class001_unfil.mrc',
+    'Refine3D/job009/run_it012_half2_class001_unfil.mrc',
+    'Refine3D/job009/run_it000_half1_class001_unfil.mrc',
+    'Refine3D/job009/run_it000_half2_class001_unfil.mrc',
+  ]);
+  assert.deepEqual(choicePaths(formInput('maskcreate', 'map'), [refine]), choicePaths(halfMap, [refine]), 'a mask can be made from any of them');
 });
 
 test('picking is not offered the imported movies', () => {
@@ -168,6 +178,40 @@ test('Class2D outputs default to the final iteration; clicked classes take their
   });
   assert.deepEqual(classSelectionInputs('Class2D/job006/run_it100_classes.mrcs', outputs.filter(output => !output.name.includes('_it100_data'))), {
     optimiser: 'Class2D/job006/run_it100_optimiser.star',
+  });
+});
+
+test('only the averages a 2D classification wrote are class averages', () => {
+  assert.equal(isClassAverages('Class2D/job006/run_it025_classes.mrcs'), true);
+  assert.equal(isClassAverages('Class2D/job006/run_it025_1moment.mrcs'), false);
+  assert.equal(isClassAverages('Extract/job005/Movies/m_classes.mrcs'), false);
+  assert.equal(isClassAverages('run_it025_classes.mrcs'), false, 'a local file belongs to no job');
+});
+
+test('chosen files and classes do not outlive their job or their project', () => {
+  const upload = { part: 'mask' };
+  const movies = { root: 'examples', path: 'Movies', pattern: '*.tiff' };
+  const chosen = () => ({
+    import: { inputs: { movies }, options: { angpix: 0.885 } },
+    select: { inputs: { particles: 'Class2D/job006/run_it025_data.star' }, options: { mode: 'classes', classes: [1, 3] } },
+    refine3d: { inputs: { reference: 'InitialModel/job008/run_it010_class001.mrc', mask: upload }, options: {} },
+  });
+  const jobs = tutorialJobs();
+  const kept = chosen();
+  forgetMissingJobs(kept, jobs, true);
+  assert.deepEqual(kept, chosen());
+
+  const deleted = chosen();
+  forgetMissingJobs(deleted, jobs.filter(job => job.directory !== 'Class2D/job006'), true);
+  assert.deepEqual(deleted, { ...chosen(), select: { inputs: {}, options: { mode: 'classes' } } });
+
+  // Another project has jobs of the same numbers.
+  const switched = chosen();
+  forgetMissingJobs(switched, jobs, false);
+  assert.deepEqual(switched, {
+    import: { inputs: { movies }, options: { angpix: 0.885 } },
+    select: { inputs: {}, options: { mode: 'classes' } },
+    refine3d: { inputs: { mask: upload }, options: {} },
   });
 });
 

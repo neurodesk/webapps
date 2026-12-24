@@ -1450,6 +1450,33 @@
       }
     },
     {
+      "name": "mask from an unfiltered half map of one iteration",
+      "spec": {
+        "tool": "relion",
+        "command": "maskcreate",
+        "project": "0123456789abcdef0123456789abcdef",
+        "inputs": {
+          "map": "Refine3D/job009/run_it012_half1_class001_unfil.mrc"
+        }
+      },
+      "parts": [],
+      "validated": {
+        "tool": "relion",
+        "command": "maskcreate",
+        "project": "0123456789abcdef0123456789abcdef",
+        "inputs": {
+          "map": "Refine3D/job009/run_it012_half1_class001_unfil.mrc"
+        },
+        "options": {
+          "lowpassFilter": 15,
+          "angpix": -1,
+          "inimaskThreshold": 0.02,
+          "extendInimask": 3,
+          "widthMaskEdge": 3
+        }
+      }
+    },
+    {
       "name": "mask from a gradient moment",
       "spec": {
         "tool": "relion",
@@ -1557,6 +1584,37 @@
       },
       "parts": [],
       "error": "inputs.halfMap must contain half[12]"
+    },
+    {
+      "name": "half map of one iteration",
+      "spec": {
+        "tool": "relion",
+        "command": "postprocess",
+        "project": "0123456789abcdef0123456789abcdef",
+        "inputs": {
+          "halfMap": "Refine3D/job009/run_it012_half1_class001_unfil.mrc",
+          "mask": "MaskCreate/job010/mask.mrc"
+        }
+      },
+      "parts": [],
+      "validated": {
+        "tool": "relion",
+        "command": "postprocess",
+        "project": "0123456789abcdef0123456789abcdef",
+        "inputs": {
+          "halfMap": "Refine3D/job009/run_it012_half1_class001_unfil.mrc",
+          "mask": "MaskCreate/job010/mask.mrc"
+        },
+        "options": {
+          "angpix": -1,
+          "doAutoBfac": true,
+          "autobLowres": 10,
+          "doAdhocBfac": false,
+          "adhocBfac": -1000,
+          "doSkipFscWeighting": false,
+          "lowPass": 5
+        }
+      }
     },
     {
       "name": "half map and an uploaded mask",

@@ -59,6 +59,84 @@ function projectDir(id) {
   return join(E2E_ROOT, "data/projects", id);
 }
 
+const COMMANDS = { MotionCorr: "motioncorr", Class2D: "class2d", InitialModel: "initialmodel", PostProcess: "postprocess" };
+
+/**
+ * Projects with jobs that already ran, answered in place of the server's own:
+ * `{ [project]: { [directory]: { status, files: { [name]: bytes } } } }`.
+ */
+async function serveProjects(page, contents) {
+  const id = number => number.toString(16).padStart(32, "0");
+  const projects = Object.entries(contents).map(([name, jobs], index) => ({
+    id: id(index + 1),
+    name,
+    jobs: Object.entries(jobs).map(([directory, { status = "succeeded", files }], position) => ({
+      id: id((index + 1) * 100 + position),
+      directory,
+      command: COMMANDS[directory.split("/")[0]],
+      status,
+      files,
+    })),
+  }));
+  const summary = ({ files, ...job }) => job;
+  await page.route(`${COMPUTE_URL}/api/v1/**`, route => {
+    const [kind, key, , output] = new URL(route.request().url()).pathname.replace("/api/v1/", "").split("/").map(decodeURIComponent);
+    const method = route.request().method();
+    if (kind === "projects" && method === "GET") {
+      if (!key) return route.fulfill({ json: { projects: projects.map(({ id: project, name }) => ({ id: project, name })) } });
+      const project = projects.find(item => item.id === key);
+      return route.fulfill({ json: { ...project, jobs: project.jobs.map(summary) } });
+    }
+    const owner = kind === "jobs" && projects.find(item => item.jobs.some(job => job.id === key));
+    if (!owner) return route.fallback();
+    const job = owner.jobs.find(item => item.id === key);
+    if (method === "DELETE") {
+      owner.jobs = owner.jobs.filter(item => item !== job);
+      return route.fulfill({ status: 204 });
+    }
+    if (output) return route.fulfill({ body: Buffer.from(job.files[output.slice(job.directory.length + 1)]) });
+    return route.fulfill({ json: { ...summary(job), outputs: Object.keys(job.files).map(name => ({ name: `${job.directory}/${name}` })) } });
+  });
+}
+
+async function openOutput(page, directory, name) {
+  await page.getByRole("button", { name: `View ${directory}`, exact: true }).click();
+  await page.locator(`#resultList [data-stage="${directory}/${name}"] .nd-view-btn`).click();
+}
+
+/** The files of one 2D classification iteration, by default with its particles. */
+function classification(iteration, { classes = 4, particles = true } = {}) {
+  const root = `run_it${String(iteration).padStart(3, "0")}`;
+  return {
+    [`${root}_classes.mrcs`]: writeMrc({ nx: 8, ny: 8, nz: classes, data: Float32Array.from({ length: classes * 64 }, (_, index) => index % 5), stack: "whole" }),
+    [`${root}_optimiser.star`]: "",
+    ...(particles && { [`${root}_data.star`]: "" }),
+  };
+}
+
+const mapFile = size => writeMrc({ nx: size, ny: size, nz: size, data: Float32Array.from({ length: size ** 3 }, (_, index) => index % 7) });
+
+const FSC_STAR = `
+data_general
+
+_rlnFinalResolution 4.5
+_rlnBfactorUsedForSharpening -60
+
+data_fsc
+
+loop_
+_rlnSpectralIndex #1
+_rlnResolution #2
+_rlnAngstromResolution #3
+_rlnFourierShellCorrelationCorrected #4
+_rlnCorrectedFourierShellCorrelationPhaseRandomizedMaskedMaps #5
+0 0.0 999.0 1.0 1.0
+1 0.1 10.0 0.9 0.1
+2 0.2 5.0 0.1 0.0
+`;
+
+const dispatch = (page, command, request) => page.evaluate(([name, args]) => window.neurodeskAutomation.dispatch(name, args), [command, request]);
+
 test("boots on the workspace with the shared bar and a disabled run", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator(".nd-app-bar:visible")).toHaveCount(1);
@@ -167,17 +245,16 @@ test("the RELION tutorial runs from import to post-processing", async ({ page })
 test("open-map shows a local .mrcs stack as a grid and a 3D map without a space group as a volume", async ({ page }) => {
   await page.goto("/");
   await page.waitForFunction(() => window.neurodeskAutomation);
-  const dispatch = (command, request) => page.evaluate(([name, args]) => window.neurodeskAutomation.dispatch(name, args), [command, request]);
   const open = async (name, bytes) => {
     await page.locator("#neurodesk-input-transfer").setInputFiles({ name, mimeType: "application/octet-stream", buffer: bytes });
-    await dispatch("adopt", { role: "map" });
-    await dispatch("start", { operation: "open-map" });
+    await dispatch(page, "adopt", { role: "map" });
+    await dispatch(page, "start", { operation: "open-map" });
     await page.waitForFunction(() => !window.neurodeskAutomation.running());
-    const { state, error, report } = await dispatch("snapshot");
+    const { state, error, report } = await dispatch(page, "snapshot");
     expect(state, error?.message).toBe("succeeded");
     return report.summary;
   };
-  const tabs = async () => (await dispatch("viewers.state", { viewerId: "main" })).tabs;
+  const tabs = async () => (await dispatch(page, "viewers.state", { viewerId: "main" })).tabs;
   const size = 16;
   const averages = writeMrc({ nx: size, ny: size, nz: 10, data: new Float32Array(10 * size * size), stack: "whole" });
   expect(averages.readInt32LE(36)).toBe(10);
@@ -192,13 +269,231 @@ test("open-map shows a local .mrcs stack as a grid and a 3D map without a space 
   expect(await open("run_class001.mrc", map)).toMatchObject({ nz: size, stack: false });
   await expect(page.locator("#imageLabel")).toContainText("run_class001.mrc · 16 × 16 × 16");
   await expect(page.locator("#classView")).toBeHidden();
-  expect(await dispatch("viewers.volumes", { viewerId: "main" })).toMatchObject([{ name: "run_class001.mrc.nii" }]);
-  expect((await dispatch("viewers.canvas", { viewerId: "main" })).width).toBeGreaterThan(0);
+  expect(await dispatch(page, "viewers.volumes", { viewerId: "main" })).toMatchObject([{ name: "run_class001.mrc.nii" }]);
+  expect((await dispatch(page, "viewers.canvas", { viewerId: "main" })).width).toBeGreaterThan(0);
 
-  await dispatch("viewers.tab", { viewerId: "main", tabId: "classes" });
+  await dispatch(page, "viewers.tab", { viewerId: "main", tabId: "classes" });
   await expect(page.locator("#classGrid img").first()).toBeVisible();
   expect(await tabs()).toEqual([{ id: "image", label: "Image", active: false }, { id: "classes", label: "Classes", active: true }]);
 });
+
+for (const [change, reason, act] of [
+  ["another project opens", "the project or connection changed", page => page.locator("#projectSelect").selectOption({ label: "Second" })],
+  ["the server disconnects", "the project or connection changed", page => page.locator("#computeConnection").getByRole("button", { name: "Disconnect", exact: true }).click()],
+  ["their job is deleted", "the job that wrote these averages was deleted", async page => {
+    await page.locator("#deleteJob").click();
+    await page.locator("#confirmDialog").getByRole("button", { name: "Delete job", exact: true }).click();
+  }],
+]) {
+  test(`class averages on show choose no classes once ${change}`, async ({ page }) => {
+    const averages = { "Class2D/job006": { files: classification(200) } };
+    await serveProjects(page, { First: averages, Second: averages });
+    await connect(page);
+    await page.locator("#projectSelect").selectOption({ label: "First" });
+    await openOutput(page, "Class2D/job006", "run_it200_classes.mrcs");
+    await expect(page.locator("#classGrid button[data-class]")).toHaveCount(4);
+    await act(page);
+    await expect(page.locator("#classSummary")).toContainText(`View only: ${reason}`);
+    await expect(page.locator("#classGrid button")).toHaveCount(0);
+    await expect(page.locator("#classGrid img")).toHaveCount(4);
+    await page.locator("#classGrid .cryoem-class").nth(1).click();
+    // Clicking a class that can be chosen sets how Class selection chooses.
+    await page.locator("#stepSelect").selectOption("select");
+    await expect(page.locator("#option-mode")).toHaveValue("");
+  });
+}
+
+test("classes chosen in one project are not kept for another with the same job numbers", async ({ page }) => {
+  const averages = { "Class2D/job006": { files: { ...classification(100), ...classification(200) } } };
+  await serveProjects(page, { First: averages, Second: averages });
+  await connect(page);
+  await page.locator("#projectSelect").selectOption({ label: "First" });
+  await openOutput(page, "Class2D/job006", "run_it100_classes.mrcs");
+  await page.locator('#classGrid button[data-class="2"]').click();
+  await page.locator("#stepSelect").selectOption("select");
+  await expect(page.locator("#option-classes")).toHaveValue("2");
+  await expect(page.locator("#input-particles")).toHaveValue("Class2D/job006/run_it100_data.star");
+
+  await page.locator("#projectSelect").selectOption({ label: "Second" });
+  await expect(page.locator("#runButton")).toBeEnabled();
+  await expect(page.locator("#option-classes")).toHaveValue("");
+  await expect(page.locator("#input-particles")).toHaveValue("Class2D/job006/run_it200_data.star");
+  await openOutput(page, "Class2D/job006", "run_it100_classes.mrcs");
+  await expect(page.locator('#classGrid button[aria-pressed="false"]')).toHaveCount(4);
+});
+
+for (const [problem, reason, job] of [
+  ["a failed job", "this 2D classification has not finished successfully", { status: "failed", files: classification(100) }],
+  ["an iteration without its particle file", "the job has no particle file for this iteration", { files: { ...classification(75), ...classification(100, { particles: false }) } }],
+]) {
+  test(`class averages of ${problem} are view only`, async ({ page }) => {
+    await serveProjects(page, { Mixed: { "Class2D/job006": { files: classification(200) }, "Class2D/job007": job } });
+    await connect(page);
+    await page.locator("#projectSelect").selectOption({ label: "Mixed" });
+    await openOutput(page, "Class2D/job007", "run_it100_classes.mrcs");
+    await expect(page.locator("#classGrid img")).toHaveCount(4);
+    await expect(page.locator("#classGrid button")).toHaveCount(0);
+    await expect(page.locator("#classSummary")).toHaveText(`View only: ${reason}.`);
+    await openOutput(page, "Class2D/job006", "run_it200_classes.mrcs");
+    await expect(page.locator("#classGrid button[data-class]")).toHaveCount(4);
+  });
+}
+
+test("the average of a single class can be chosen and selected", async ({ page }) => {
+  test.setTimeout(120000);
+  await connect(page);
+  await createProject(page, "One class");
+  await loadExample(page);
+  for (const command of ["import", "motioncorr", "ctffind", "autopick", "extract"]) await run(page, command);
+  await page.locator("#stepSelect").selectOption("class2d");
+  await page.locator("#stepSettings > summary").click();
+  await page.locator("#option-nrClasses").fill("1");
+  await run(page, "class2d");
+  await expect(page.locator("#imageLabel")).toContainText("_classes.mrcs · 1 image of 32 × 32");
+  await page.locator('#classGrid button[data-class="1"]').click();
+  await page.locator("#stepSelect").selectOption("select");
+  await expect(page.locator("#option-classes")).toHaveValue("1");
+  await expect(page.locator("#input-particles")).toHaveValue(/^Class2D\/job006\/run_it\d{3}_data\.star$/);
+  await run(page, "select");
+  await expect(page.locator('#resultList [data-stage="Select/job007/particles.star"]')).toHaveCount(1);
+});
+
+for (const [first, directory, name, view] of [
+  ["class averages", "Class2D/job006", "run_it200_classes.mrcs", "classes"],
+  ["an FSC curve", "PostProcess/job011", "postprocess.star", "fsc"],
+]) {
+  test(`opening ${first} first registers the viewer, and a map can follow`, async ({ page }) => {
+    await serveProjects(page, { Existing: {
+      "Class2D/job006": { files: classification(200) },
+      "InitialModel/job008": { files: { "initial_model.mrc": mapFile(16) } },
+      "PostProcess/job011": { files: { "postprocess.star": FSC_STAR } },
+    } });
+    await connect(page);
+    await page.locator("#projectSelect").selectOption({ label: "Existing" });
+    await openOutput(page, directory, name);
+    await expect(page.locator("#imageLabel")).toContainText(name);
+    await expect.poll(async () => (await dispatch(page, "viewers.list")).map(({ id }) => id)).toEqual(["main"]);
+    expect((await dispatch(page, "viewers.state", { viewerId: "main" })).tabs).toMatchObject([{ id: view, active: true }]);
+    await openOutput(page, "InitialModel/job008", "initial_model.mrc");
+    await expect(page.locator("#imageLabel")).toContainText("initial_model.mrc · 16 × 16 × 16");
+    const canvas = await dispatch(page, "viewers.canvas", { viewerId: "main" });
+    expect(canvas.width).toBeGreaterThan(100);
+    expect(canvas.height).toBeGreaterThan(100);
+  });
+}
+
+test("the next image retries a viewer that could not start", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.graphicsBlocked = true;
+    const original = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
+      return window.graphicsBlocked && kind !== "2d" ? null : original.call(this, kind, ...rest);
+    };
+  });
+  await serveProjects(page, { Existing: {
+    "InitialModel/job008": { files: { "initial_model.mrc": mapFile(16) } },
+  } });
+  await connect(page);
+  await page.locator("#projectSelect").selectOption({ label: "Existing" });
+  await openOutput(page, "InitialModel/job008", "initial_model.mrc");
+  await expect(page.locator("#viewerError")).toContainText("Cannot show InitialModel/job008/initial_model.mrc");
+  expect(await dispatch(page, "viewers.list")).toEqual([]);
+  await page.evaluate(() => { window.graphicsBlocked = false; });
+  await openOutput(page, "InitialModel/job008", "initial_model.mrc");
+  await expect(page.locator("#imageLabel")).toContainText("initial_model.mrc · 16 × 16 × 16");
+  expect(await dispatch(page, "viewers.volumes", { viewerId: "main" })).toHaveLength(1);
+});
+
+for (const [shown, directory, name, view] of [
+  ["class averages", "Class2D/job006", "run_it200_classes.mrcs", "#classView"],
+  ["an FSC curve", "PostProcess/job011", "postprocess.star", "#fscView"],
+]) {
+  test(`showing ${shown} clears an earlier display error`, async ({ page }) => {
+    await serveProjects(page, { Existing: {
+      "Class2D/job006": { files: classification(200) },
+      "InitialModel/job008": { files: { "initial_model.mrc": "not an MRC file" } },
+      "PostProcess/job011": { files: { "postprocess.star": FSC_STAR } },
+    } });
+    await connect(page);
+    await page.locator("#projectSelect").selectOption({ label: "Existing" });
+    await openOutput(page, "InitialModel/job008", "initial_model.mrc");
+    await expect(page.locator("#viewerError")).toContainText("Cannot show InitialModel/job008/initial_model.mrc");
+    await openOutput(page, directory, name);
+    await expect(page.locator(view)).toBeVisible();
+    await expect(page.locator("#viewerError")).toBeHidden();
+  });
+}
+
+for (const view of ["Image", "Classes"]) {
+  test(`an image an agent loads from the ${view} view is shown under its own name`, async ({ page }) => {
+    await page.addInitScript(() => {
+      const OriginalWorker = window.Worker;
+      window.Worker = class extends OriginalWorker {
+        postMessage(...args) {
+          if (window.holdImage && args[0]?.url instanceof File && args[0].url.name.endsWith(".nii")) {
+            window.holdImage = false;
+            window.releaseImage = () => {
+              this.addEventListener("message", () => { window.imageDecoded = true; }, { once: true });
+              super.postMessage(...args);
+            };
+            return;
+          }
+          return super.postMessage(...args);
+        }
+      };
+    });
+    await serveProjects(page, { Existing: {
+      "Class2D/job006": { files: classification(200) },
+      "InitialModel/job008": { files: { "initial_model.mrc": mapFile(16) } },
+    } });
+    await connect(page);
+    await page.locator("#projectSelect").selectOption({ label: "Existing" });
+    await openOutput(page, "InitialModel/job008", "initial_model.mrc");
+    await expect(page.locator("#imageLabel")).toContainText("initial_model.mrc");
+    if (view === "Classes") {
+      await openOutput(page, "Class2D/job006", "run_it200_classes.mrcs");
+      await expect(page.locator("#classView")).toBeVisible();
+    }
+    // The tool hands NiiVue the approved bytes under a local address it then releases.
+    await page.evaluate(async () => {
+      const [nx, ny, nz] = [12, 10, 8];
+      const bytes = new ArrayBuffer(352 + nx * ny * nz * 4);
+      const header = new DataView(bytes);
+      header.setInt32(0, 348, true);
+      [3, nx, ny, nz, 1, 1, 1, 1].forEach((value, index) => header.setInt16(40 + 2 * index, value, true));
+      header.setInt16(70, 16, true);
+      header.setInt16(72, 32, true);
+      [1, 1, 1, 1].forEach((value, index) => header.setFloat32(76 + 4 * index, value, true));
+      header.setFloat32(108, 352, true);
+      header.setFloat32(112, 1, true);
+      header.setInt16(254, 1, true);
+      [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]].flat().forEach((value, index) => header.setFloat32(280 + 4 * index, value, true));
+      header.setUint32(344, 0x6e2b3100, false);
+      for (let index = 0; index < nx * ny * nz; index += 1) header.setFloat32(352 + 4 * index, index % 9, true);
+      const url = URL.createObjectURL(new Blob([bytes]));
+      await window.neurodeskAutomation.dispatch("viewers.niivue", { viewerId: "main", method: "load_volume", params: { url, name: "agent.nii" } });
+      URL.revokeObjectURL(url);
+    });
+    const shown = async () => (await dispatch(page, "viewers.volumes", { viewerId: "main" })).map(({ name }) => name);
+    expect(await shown()).toEqual(["agent.nii"]);
+    await expect(page.locator("#imageLabel")).toHaveText("agent.nii · 12 × 10 × 8");
+    await expect(page.locator("#gl1")).toBeVisible();
+    await expect(page.locator("#classView")).toBeHidden();
+    const { tabs } = await dispatch(page, "viewers.state", { viewerId: "main" });
+    expect(tabs.filter(({ active }) => active)).toEqual([{ id: "image", label: "Image", active: true }]);
+
+    // A map whose request ends while NiiVue decodes it gives the agent's image back.
+    await page.evaluate(() => { window.holdImage = true; });
+    await openOutput(page, "InitialModel/job008", "initial_model.mrc");
+    await page.waitForFunction(() => window.releaseImage);
+    await page.locator("#computeConnection").getByRole("button", { name: "Disconnect", exact: true }).click();
+    await page.evaluate(() => window.releaseImage());
+    await page.waitForFunction(() => window.imageDecoded);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    expect(await shown()).toEqual(["agent.nii"]);
+    await expect(page.locator("#imageLabel")).toHaveText("agent.nii · 12 × 10 × 8");
+  });
+}
 
 test("a step whose input file is gone fails, and runs again once the input is rebuilt", async ({ page }) => {
   test.setTimeout(120000);

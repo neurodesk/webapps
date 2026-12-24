@@ -21,7 +21,7 @@ import { ComputeError } from '@neurodesk/webapp-components/compute';
 import { createNiivueAdapter, registerAppAutomation } from '@neurodesk/webapp-components/automation';
 import { validateRelionSpec } from '@neurodesk/cryo-em';
 import { APP } from './config.js';
-import { ENUM_TEXT, STEPS, classSelectionInputs, defaultInput, finalResultFirst, inputChoices, jobType, parseOption, stepForm, stepLabel, typeLabel } from './steps.js';
+import { ENUM_TEXT, STEPS, classSelectionInputs, defaultInput, finalResultFirst, forgetMissingJobs, inputChoices, isClassAverages, parseOption, stepForm, stepLabel, typeLabel } from './steps.js';
 import { displayRange, imagePixels, mrcImage, readMrc } from './mrc.js';
 import { parseChecksums, postprocessFsc } from './star.js';
 import { fscChartSvg } from './fsc-chart.js';
@@ -79,6 +79,8 @@ const state = {
   jobs: new Map(),
   command: 'import',
   values: Object.fromEntries(STEPS.map(step => [step.command, { inputs: {}, options: {}, profile: '' }])),
+  // The project whose files `values` names.
+  valuesProject: null,
   uploads: {},
   selectedJob: null,
   jobSelection: null,
@@ -192,8 +194,13 @@ const viewer = new NiiVue({ isDragDropEnabled: false });
 toolbar.contrast?.attach(viewer);
 let attached = null;
 let imageLoading = Promise.resolve();
+// What loadVolumes needs to show the image on display again.
 let displayedImage = null;
+// The address NiiVue gives the image the app itself loads; any other image is an agent's.
+let ownAddress = null;
 let activeView = 'image';
+// The stack in the Classes view; `source` names the job of class averages.
+let shownStack = null;
 
 function currentView(context) {
   const current = currentContext({ keys: [], channel: 'view' });
@@ -207,7 +214,11 @@ function viewerReady() {
     // Cryo-EM micrographs and macromolecular maps have no radiological patient axes.
     viewer.isOrientationTextVisible = false;
     viewer.isOrientCubeVisible = false;
-    viewer.createExtensionContext().on('locationChange', event => { if (pageActive) $('location').textContent = event.detail.string; });
+    const events = viewer.createExtensionContext();
+    events.on('locationChange', event => { if (pageActive) $('location').textContent = event.detail.string; });
+    events.on('volumeLoaded', ({ detail: { volume } }) => {
+      if (volume === viewer.volumes[0] && volume.url !== ownAddress) showAgentImage(volume);
+    });
     automation.registerViewer('main', createNiivueAdapter(viewer, {
       tabs: {
         list: () => VIEWS.filter(({ id }) => state.views[id]).map(({ id, label }) => ({ id, label, active: id === activeView })),
@@ -217,8 +228,38 @@ function viewerReady() {
         },
       },
     }));
+  }).catch(error => {
+    // The next image opened tries again.
+    attached = null;
+    throw error;
   });
   return attached;
+}
+
+/** Shows a view that needs no image, and registers the viewer for agents all the same. */
+function showReport(view, label) {
+  showView(view, label);
+  viewerReady().catch(error => log.log(`Image viewer unavailable: ${error.message}`, 'warning'));
+}
+
+function showView(view, label) {
+  state.views[view] = label;
+  $('viewerError').hidden = true;
+  setView(view);
+}
+
+/** An image a browser agent loaded into NiiVue (viewers_niivue) replaces the app's own. */
+function showAgentImage(volume) {
+  requests.delete('view');
+  // NiiVue empties a volume it replaces, so keep a copy that still holds the pixels.
+  displayedImage = { ...volume };
+  const { dims } = volume.hdr;
+  showView('image', `${volume.name} · ${dims.slice(1, dims[3] > 1 ? 4 : 3).join(' × ')}`);
+}
+
+function loadImage(image) {
+  ownAddress = image && (image.url.name ?? image.url);
+  return viewer.loadVolumes(image ? [image] : []);
 }
 
 function renderTutorialPreview(preview) {
@@ -338,39 +379,35 @@ function showMrc(mrc, label, current) {
     await viewerReady();
     if (!current()) return;
     const file = displayFile(mrc, label.replace(/[^\w.-]+/g, '_'));
+    const image = { url: file, name: file.name, colormap: 'gray' };
     try {
-      await viewer.loadVolumes([{ url: file, name: file.name, colormap: 'gray' }]);
+      await loadImage(image);
     } finally {
       // loadVolumes commits inside NiiVue after its own async decode. Restore the
       // last committed image if this request lost ownership during that decode.
-      if (!current() && pageActive) {
-        await viewer.loadVolumes(displayedImage ? [{ url: displayedImage, name: displayedImage.name, colormap: 'gray' }] : []);
-      }
+      if (!current() && pageActive) await loadImage(displayedImage);
     }
     if (!current()) return;
-    displayedImage = file;
+    displayedImage = image;
     const volume = !mrc.stack && mrc.nz > 1;
     viewer.sliceType = volume ? SLICE_TYPE.MULTIPLANAR : SLICE_TYPE.AXIAL;
     if (volume) {
       viewer.multiplanarType = MULTIPLANAR_TYPE.GRID;
       viewer.showRender = SHOW_RENDER.ALWAYS;
     }
-    state.views.image = `${label} · ${mrc.nx} × ${mrc.ny}${volume ? ` × ${mrc.nz}` : ''} · ${mrc.angpix.toFixed(3)} Å/px`;
-    $('viewerError').hidden = true;
-    setView('image');
+    showView('image', `${label} · ${mrc.nx} × ${mrc.ny}${volume ? ` × ${mrc.nz}` : ''} · ${mrc.angpix.toFixed(3)} Å/px`);
   });
   return imageLoading;
 }
 
-function showStack(mrc, label, { job, name } = {}) {
-  const selectable = job && jobType(job.directory) === 'Class2D' && name.endsWith('_classes.mrcs');
-  const inputs = selectable ? classSelectionInputs(name, state.jobs.get(job.id)?.outputs ?? []) : {};
-  const chosen = new Set(inputs.particles && state.values.select.inputs.particles === inputs.particles ? state.values.select.options.classes ?? [] : []);
+/** Shows the images of a stack; the class averages of `job` are for choosing classes. */
+function showStack(mrc, label, job = null) {
   const count = Math.min(mrc.nz, 400);
+  const images = `${mrc.nz} image${mrc.nz === 1 ? '' : 's'}`;
   const canvas = document.createElement('canvas');
   canvas.width = mrc.nx;
   canvas.height = mrc.ny;
-  const cells = [];
+  const pictures = [];
   for (let index = 0; index < count; index += 1) {
     const image = mrcImage(mrc, index);
     // An <img>, because the shared stylesheet stretches every canvas in the viewer.
@@ -378,6 +415,41 @@ function showStack(mrc, label, { job, name } = {}) {
     const picture = document.createElement('img');
     picture.src = canvas.toDataURL();
     picture.alt = '';
+    pictures.push(picture);
+  }
+  shownStack = {
+    pictures,
+    summary: `${images}${mrc.nz > count ? `, the first ${count} shown` : ''}`,
+    source: job && isClassAverages(label) ? { job, name: label, owner: currentContext() } : null,
+    selectable: false,
+  };
+  renderStack();
+  showReport('classes', `${label} · ${images} of ${mrc.nx} × ${mrc.ny}`);
+}
+
+/** Why class averages cannot choose classes, or '' when they can. */
+function selectionProblem({ job, name, owner }) {
+  if (!owner()) return 'View only: the project or connection changed since these were opened.';
+  const written = state.jobs.get(job);
+  if (!written) return 'View only: the job that wrote these averages was deleted.';
+  if (written.status !== 'succeeded') return 'View only: this 2D classification has not finished successfully.';
+  if (!classSelectionInputs(name, written.outputs ?? []).particles) return 'View only: the job has no particle file for this iteration.';
+  return '';
+}
+
+/** Makes averages on show view only once their project, connection or job is gone. */
+function syncStack() {
+  if (shownStack?.selectable && selectionProblem(shownStack.source)) renderStack();
+}
+
+function renderStack() {
+  const { pictures, summary, source } = shownStack;
+  const problem = source ? selectionProblem(source) : '';
+  const selectable = Boolean(source) && !problem;
+  shownStack.selectable = selectable;
+  const inputs = selectable ? classSelectionInputs(source.name, state.jobs.get(source.job).outputs) : {};
+  const chosen = new Set(selectable && state.values.select.inputs.particles === inputs.particles ? state.values.select.options.classes ?? [] : []);
+  const cells = pictures.map((picture, index) => {
     const number = index + 1;
     const cell = document.createElement(selectable ? 'button' : 'div');
     cell.className = 'cryoem-class';
@@ -397,14 +469,10 @@ function showStack(mrc, label, { job, name } = {}) {
         chooseClasses(inputs, [...chosen].sort((a, b) => a - b));
       };
     }
-    cells.push(cell);
-  }
+    return cell;
+  });
   $('classGrid').replaceChildren(...cells);
-  $('classSummary').textContent = selectable
-    ? 'Click the classes to keep; they fill Class selection.'
-    : `${mrc.nz} images${mrc.nz > count ? `, the first ${count} shown` : ''}`;
-  state.views.classes = `${label} · ${mrc.nz} images of ${mrc.nx} × ${mrc.ny}`;
-  setView('classes');
+  $('classSummary').textContent = selectable ? 'Click the classes to keep; they fill Class selection.' : problem || summary;
 }
 
 /** Fills Class selection from the classes clicked in one iteration's averages. */
@@ -413,7 +481,8 @@ function chooseClasses(inputs, classes) {
   const select = state.values.select;
   select.options.mode = 'classes';
   select.options.classes = classes;
-  Object.assign(select.inputs, inputs);
+  select.inputs.particles = inputs.particles;
+  select.inputs.optimiser = inputs.optimiser;
   status(classes.length ? `Classes ${classes.join(', ')} chosen for Class selection` : 'No classes chosen');
   if (state.command === 'select') renderForm();
 }
@@ -421,8 +490,7 @@ function chooseClasses(inputs, classes) {
 function showFsc(fsc, label) {
   $('fscLead').textContent = `Final resolution ${fsc.finalResolution.toFixed(2)} Å · B-factor ${fsc.bfactor} Å²`;
   $('fscChart').innerHTML = fscChartSvg(fsc);
-  state.views.fsc = `${label} · ${fsc.finalResolution.toFixed(2)} Å`;
-  setView('fsc');
+  showReport('fsc', `${label} · ${fsc.finalResolution.toFixed(2)} Å`);
 }
 
 // 5. Compute server connection; the app needs the HPC features (protocol "HPC features").
@@ -555,7 +623,8 @@ async function refreshProject() {
     }
     for (const job of project.jobs) job.status = state.jobs.get(job.id).status;
     for (const id of state.jobs.keys()) if (!project.jobs.some(job => job.id === id)) state.jobs.delete(id);
-    updateState({ project }, { preserveNotice: true });
+    forgetMissingJobs(state.values, project.jobs, project.id === state.valuesProject);
+    updateState({ project, valuesProject: project.id }, { preserveNotice: true });
     renderJobs();
     renderForm();
     const active = [...project.jobs].reverse().find(job => ACTIVE.has(job.status));
@@ -726,7 +795,7 @@ async function viewOutput(id, name) {
       const buffer = await file.arrayBuffer();
       if (!current()) return;
       const mrc = readMrc(buffer, name);
-      if (mrc.stack) showStack(mrc, name, { job, name });
+      if (mrc.stack || isClassAverages(name)) showStack(mrc, name, id);
       else await showMrc(mrc, name, current);
     }
   } catch (error) {
@@ -763,6 +832,8 @@ $('deleteJob').addEventListener('click', async () => {
     await client.remove(job.id);
     // Successful deletions change this project even if another mutation or run started.
     if (!projectCurrent()) return;
+    state.jobs.delete(job.id);
+    syncControls();
     if (state.selectedJob === job.id) {
       if (current()) status(`${job.directory} deleted`);
       selectJob(null);
@@ -1045,6 +1116,7 @@ function syncControls() {
   $('runButton').disabled = !connected || !state.project || busy;
   $('runButton').title = !connected ? 'Connect to a compute server first' : !state.project ? 'Choose or create a project first' : busy ? 'Wait for the running job to end' : '';
   document.querySelector('nd-example-selector')?.setDisabled(busy);
+  syncStack();
   renderStatus();
 }
 

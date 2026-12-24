@@ -288,6 +288,11 @@ export function finalResultFirst(a, b) {
   return iteration(b) - iteration(a) || (a < b ? -1 : a > b ? 1 : 0);
 }
 
+/** Whether an output is a 2D classification's class averages, which stay a stack even with one class. */
+export function isClassAverages(name) {
+  return jobType(name) === 'Class2D' && name.endsWith('_classes.mrcs');
+}
+
 /**
  * The Class selection inputs that belong to a viewed class-average stack:
  * `run_itNNN_classes.mrcs` → that iteration's `_data.star` and `_optimiser.star`,
@@ -328,6 +333,20 @@ export function inputChoices(input, jobs) {
 export function defaultInput(input, jobs) {
   if (input.optional) return undefined;
   return inputChoices(input, jobs)[0]?.path;
+}
+
+/**
+ * Drops chosen files whose job is not among `jobs`, and with its particles the
+ * classes chosen for them. RELION numbers jobs from 1 in every project, so none
+ * of the choices made in another project (`sameProject` false) may stay.
+ */
+export function forgetMissingJobs(values, jobs, sameProject) {
+  const directories = new Set(sameProject ? jobs.map(job => job.directory) : []);
+  const gone = path => typeof path === 'string' && !directories.has(path.split('/').slice(0, 2).join('/'));
+  if (!sameProject || gone(values.select.inputs.particles)) delete values.select.options.classes;
+  for (const { inputs } of Object.values(values)) {
+    for (const [name, value] of Object.entries(inputs)) if (gone(value)) delete inputs[name];
+  }
 }
 
 /** Parse what the user typed into an option's control. Empty is "use the default". */
