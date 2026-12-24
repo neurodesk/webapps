@@ -53,10 +53,12 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-      # Reads main's finished ci runs to find the last tested commit, and a
-      # ready pull request's earlier runs for its whole-catalogue budget.
+      # Reads main's finished ci runs to find the last tested commit, the runs of
+      # the pull requests merged since, and a ready pull request's earlier runs
+      # for its whole-catalogue budget.
       actions: read
-      # Reads the pull request's labels (full-ci restores a withheld plan).
+      # Reads the pull request's labels (full-ci restores a withheld plan), and
+      # on main which pull request each merge came from.
       pull-requests: read
     outputs:
       apps: ${{ steps.plan.outputs.apps }}

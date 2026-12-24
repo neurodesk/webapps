@@ -871,7 +871,9 @@ head or a green draft run does not satisfy that requirement.
 
 ## Workflow coverage
 
-No label or previous successful commit opts a new commit out of testing.
+No label opts a new commit out of testing. A push to `main` does not repeat an
+app's tests that passed in the merged pull request when nothing the app depends
+on has changed since ([details](ci-selection-rules.md#tests-that-a-merge-does-not-repeat)).
 The existing wide-PR macOS GPU policy remains: full-catalog GPU validation
 runs on main, nightly, or manual dispatch. A draft runs no GPU job; a ready
 pull request runs its directly selected GPU apps.
