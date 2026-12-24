@@ -13,6 +13,7 @@ pub mod cors;
 pub mod detect;
 pub mod doctor;
 pub mod examples;
+pub mod gpu;
 pub mod instance;
 pub mod jobs;
 pub mod pacs;

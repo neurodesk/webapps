@@ -211,9 +211,9 @@ pub trait Tool: Send + Sync {
     }
     /// Whether the tool runs on the GPU unless the server is started with `--cpu`.
     fn uses_gpu(&self) -> bool;
-    /// Whether a tool that does not require a GPU is given one when the server
-    /// detected one and was not started with `--cpu`; it runs on the CPU
-    /// otherwise and is never refused for lack of a GPU.
+    /// Whether a tool that does not require a GPU is given one unless jobs are
+    /// known not to be able to use it or the server was started with `--cpu`;
+    /// it then runs on the CPU and is never refused for lack of a GPU.
     fn gpu_optional(&self) -> bool {
         false
     }
@@ -303,34 +303,17 @@ pub fn available(
         .collect()
 }
 
-/// Why this server cannot run `tool` for lack of a GPU, and what to do about
-/// it. `None` when the tool does not require one, when the server found one it
-/// can use at start or runs on the CPU, and when jobs run elsewhere (Slurm) or
-/// are simulated.
-pub fn missing_gpu(config: &crate::config::ServeConfig, tool: &dyn Tool) -> Option<String> {
-    use crate::config::RunnerKind;
-    let local = matches!(
-        config.runner,
-        RunnerKind::Docker | RunnerKind::Apptainer | RunnerKind::Native
-    );
-    (local && tool.uses_gpu() && !config.cpu && !config.gpu.available).then(|| {
-        let (reason, fix) = if config.gpu.blocked_by_docker {
-            (
-                "Docker on the compute server cannot pass its GPU to containers",
-                "Install the NVIDIA Container Toolkit, then restart Docker and the server",
-            )
-        } else {
-            (
-                "none was detected on the compute server (nvidia-smi is missing or failed)",
-                "Start the server on a machine with an NVIDIA GPU and driver",
-            )
-        };
-        format!(
-            "{} needs an NVIDIA GPU, and {reason}. {fix}, or restart it with --cpu to run much \
-             more slowly on the CPU",
-            tool.label()
-        )
-    })
+/// The message that refuses a job of `tool`: it requires a GPU, and jobs were
+/// confirmed not to be able to use one. `None` for every other tool and while
+/// the server does not know.
+pub fn gpu_refusal(tool: &dyn Tool, gpu: &crate::gpu::GpuInfo) -> Option<String> {
+    let problem = gpu.problem().filter(|_| tool.uses_gpu())?;
+    Some(format!(
+        "{} needs an NVIDIA GPU on the compute server. {}. {}",
+        tool.label(),
+        problem.reason,
+        problem.fix
+    ))
 }
 
 /// Looks up a tool by id.

@@ -30,8 +30,10 @@ PACS policy and an eligible isolated pairing grant.
   `Access-Control-Allow-Private-Network: true`, `Access-Control-Max-Age: 600`, and
   `Vary: Origin`. Requests from other origins are rejected before executing a handler. `Origin`-less
   requests (same origin, curl) are always allowed. So is the server's own origin, which browsers
-  send with same-origin POSTs: the server compares it with the request's `Host`, or with
-  `:authority`, which replaces `Host` in HTTP/2.
+  send with same-origin POSTs: the server compares it with the host the request names, in `Host`
+  or, in HTTP/2, in `:authority`. A missing port means the scheme's default (80 or 443). A request
+  that repeats `Host`, or whose `Host` differs from its `:authority` or absolute request target,
+  is refused with 400.
 - Errors: `{ "error": { "code": string, "message": string } }`. Codes: `invalid-spec` (400),
   `unauthorized` (401), `not-found` (404), `conflict` (409), `too-large` (413),
   `runner-unavailable` (503).
@@ -68,10 +70,13 @@ container. `gpu.name` is `null` when unknown. A tool entry may carry
 and the server was not started with `--cpu`, and runs on the CPU otherwise).
 Absent means `false`.
 
-`gpu.available` says whether jobs are given a GPU. It is `false` with `--cpu`, when
-`nvidia-smi` finds none at start, and when Docker cannot pass the one named by
-`gpu.name` to containers. Such a server still advertises a `gpuRequired` tool, and
-refuses its jobs unless it was started with `--cpu` (see `POST /api/v1/jobs`).
+`gpu.available` says whether jobs are given a GPU. It is `false` with `--cpu`, and
+when the server confirmed that jobs cannot use one: the host has none, or Docker
+refused to pass it to a container (`gpu.name` may still name it). It is `true` when
+the server could not find out, for example because no image is present yet; jobs are
+then tried on the GPU. A server whose jobs cannot use a GPU still advertises a
+`gpuRequired` tool, and refuses its jobs unless it was started with `--cpu` (see
+`POST /api/v1/jobs`).
 
 ### `POST /api/v1/jobs`
 
@@ -94,10 +99,12 @@ Response `202 Accepted`:
 `position` is the number of jobs ahead in the queue.
 
 A job of a `gpuRequired` tool is refused with 503 `runner-unavailable` when the
-server found no NVIDIA GPU at start that it can use and was not started with
-`--cpu`. The message says what is missing and what the operator can do. The server
-answers after it has read the whole upload, and only once the spec is valid;
-retrying an already accepted key still returns that job. `gpuOptional` and CPU
+server confirmed that jobs cannot use a GPU and was not started with `--cpu`. The
+message says what is missing, quoting Docker or `nvidia-smi`, and what the operator
+can do. Unless it checked within the last seconds, the server checks again before it
+refuses, so a repaired driver or NVIDIA Container Toolkit takes effect without a
+restart. The server answers after it has read the whole upload, and only once the
+spec is valid; retrying an already accepted key still returns that job. `gpuOptional` and CPU
 tools are never refused for lack of a GPU, nor are simulated jobs or jobs that
 run on a cluster.
 
@@ -136,7 +143,9 @@ has, so read it before fetching an output that a tool marks optional:
 ```
 
 `error` is `{ "code": "tool-failed", "message": "nesvor exited with status 1" }`
-for failed jobs and `null` otherwise.
+for failed jobs and `null` otherwise. When Docker refuses to pass the GPU to the
+container of an accepted `gpuRequired` job, the code is `runner-unavailable` and the
+message is the one of a refused submission.
 
 ### `GET /api/v1/jobs/{id}/events`
 
@@ -277,8 +286,9 @@ Log lines follow Python logging: `YYYY-MM-DD HH:MM:SS [LEVEL] message`.
 | `finished, overall time` | Finished | 1.00 |
 
 A training row is a line whose message consists of whitespace-separated columns
-where the first column parses as `H:MM:SS` and the third as an integer. The upstream
-spelling `Reconsturction` is a typo in NeSVoR 0.5.0 and must be matched.
+where the first column parses as `H:MM:SS` and the third as an integer. After 24
+hours the time has a prefix, `1 day, 2:03:04` or `2 days, 2:03:04`, which is part of
+the first column. The upstream spelling `Reconsturction` is a typo in NeSVoR 0.5.0 and must be matched.
 
 ## The simulated tool
 
@@ -363,8 +373,9 @@ the operator pulls the image first) or the explicit simulator.
 
 GPU use is optional. histo2mri uses CUDA when PyTorch sees a GPU and the CPU
 otherwise (much more slowly); results agree up to floating-point order. The
-server passes `--gpus all` to Docker only when it found a GPU at start that Docker
-can use and was not started with `--cpu`. A CPU-only host advertises and
+server passes `--gpus all` to Docker while `info.gpu.available` is `true`. When
+Docker refuses to pass the GPU to a job's container, the server starts the container
+again without it. A CPU-only host advertises and
 runs the tool without GPU flags; it never refuses a job for lack of a GPU. No
 device flag is added to the command line. The image is published for amd64
 only.

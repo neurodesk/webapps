@@ -41,6 +41,9 @@ pub enum RunOutcome {
     Exited(i32),
     /// The run was cancelled before the tool finished.
     Cancelled,
+    /// Docker refused to pass the GPU to the container, in its words; the tool
+    /// did not start.
+    GpuRefused(String),
     /// The run failed for a reason the runner names (`scheduler-failed`, …).
     Failed {
         /// Protocol error code.
@@ -161,9 +164,9 @@ pub struct RunRequest {
 
 impl RunRequest {
     /// Resolves a file tool's command line, GPU use and image for one job.
-    /// `cpu` is the server's `--cpu`; `gpu_available` whether it detected a
-    /// GPU at start. A GPU tool gets the GPU unless `cpu`; a tool whose GPU
-    /// use is optional gets it only when one was detected and not `cpu`.
+    /// `cpu` is the server's `--cpu`; `gpu_available` whether jobs can use a
+    /// GPU as far as the server knows. A GPU tool gets it unless `cpu`; a tool
+    /// whose GPU use is optional only when it is available and not `cpu`.
     #[allow(clippy::too_many_arguments)]
     pub fn files(
         tool: &dyn Tool,

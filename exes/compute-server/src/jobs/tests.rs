@@ -74,7 +74,7 @@ fn options(dir: &Path) -> StoreOptions {
     StoreOptions {
         simulated: true,
         cpu: false,
-        gpu_available: false,
+        gpu: Arc::default(),
         retain: Duration::from_secs(3600),
         parallel: 1,
         data_dir: dir.to_path_buf(),

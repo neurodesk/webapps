@@ -6,13 +6,16 @@ use std::time::Duration;
 
 use tokio::process::Command;
 
-use crate::config::{GpuInfo, RunnerKind};
+use crate::config::RunnerKind;
+use crate::gpu::{GpuInfo, GpuState};
 
 /// Result of running a probe command.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Probe {
     /// Whether the command exited with status 0.
     pub ok: bool,
+    /// The exit status, unless the command did not start or was stopped.
+    pub code: Option<i32>,
     /// Captured stdout (and stderr on failure).
     pub output: String,
 }
@@ -57,87 +60,165 @@ pub async fn probe(program: &str, args: &[&str], timeout: Duration) -> Probe {
             }
             Probe {
                 ok: output.status.success(),
+                code: output.status.code(),
                 output: text.trim().to_string(),
             }
         }
         Ok(Err(error)) => Probe {
             ok: false,
+            code: None,
             output: error.to_string(),
         },
         Err(_) => Probe {
             ok: false,
+            code: None,
             output: format!("{program} timed out after {}s", timeout.as_secs()),
         },
     }
 }
 
-/// The GPU that `runner` can give a tool. `images` are the images jobs run in.
-pub async fn gpu_for(runner: RunnerKind, images: &[&str]) -> GpuInfo {
-    let gpu = host_gpu().await;
-    if runner == RunnerKind::Docker && gpu.available && !docker_passes_gpu(images).await {
+/// What `nvidia-smi` is asked: one GPU name per line.
+const LIST_GPUS: [&str; 2] = ["--query-gpu=name", "--format=csv,noheader"];
+
+/// What an NVIDIA driver leaves on a host whose `nvidia-smi` is not on `PATH`.
+const NVIDIA_TRACES: [&str; 3] = [
+    "/proc/driver/nvidia/version",
+    "/dev/nvidiactl",
+    "/usr/lib/wsl/lib/nvidia-smi",
+];
+
+/// The GPU that jobs of `runner` get. `images` are the images of the tools that
+/// use it; a test container may take `limit` to run.
+pub async fn gpu_for(runner: RunnerKind, images: &[String], limit: Duration) -> GpuInfo {
+    match runner {
+        RunnerKind::Docker => docker_gpu(images, limit).await,
+        RunnerKind::Apptainer | RunnerKind::Native => host_gpu().await,
+        RunnerKind::Simulate | RunnerKind::Slurm => GpuInfo::default(),
+    }
+}
+
+/// Lists the GPUs in a container started like a job's. What Docker reports
+/// about itself is not enough: a listed NVIDIA runtime or device can fail, and
+/// a GPU can work without a listing.
+async fn docker_gpu(images: &[String], limit: Duration) -> GpuInfo {
+    let (host, info) = tokio::join!(host_gpu(), docker_info());
+    if !info.ok {
+        let reason = format!("Docker does not answer: {}", said(&info.output));
         return GpuInfo {
-            available: false,
-            blocked_by_docker: true,
-            ..gpu
+            state: GpuState::Unknown(reason),
+            ..host
         };
     }
-    gpu
-}
-
-/// Whether `docker run --gpus all` works. It does when Docker lists an NVIDIA
-/// runtime or device, but also when only the daemon finds the toolkit's hook, so
-/// without such a listing Docker is asked to start one of the `images` that is
-/// present. Without an image the hook on our own `PATH` has to do. An
-/// unreachable daemon is not a GPU problem.
-async fn docker_passes_gpu(images: &[&str]) -> bool {
-    let info = docker_info().await;
-    if !info.ok || docker_lists_nvidia(&info.output) {
-        return true;
+    let here = hostname().is_some_and(|name| docker_runs_on(&info.output, &name));
+    if here && matches!(host.state, GpuState::Missing(_)) && !docker_lists_nvidia(&info.output) {
+        return host;
     }
+    let mut present = None;
     for image in images {
         if docker_image_present(image).await {
-            let args = [
-                "run",
-                "--rm",
-                "--pull=never",
-                "--network",
-                "none",
-                "--gpus",
-                "all",
-                "--entrypoint",
-                "true",
-                image,
-            ];
-            return probe("docker", &args, Duration::from_secs(60)).await.ok;
+            present = Some(image.as_str());
+            break;
         }
     }
-    which("nvidia-container-runtime-hook").is_some()
+    let Some(image) = present else {
+        let reason = "no image that uses it is present to try it with".to_string();
+        return GpuInfo {
+            state: GpuState::Unknown(reason),
+            ..host
+        };
+    };
+    let mut args = vec!["run", "--rm", "--pull=never", "--network", "none"];
+    args.extend(["--gpus", "all", "--entrypoint", "nvidia-smi", image]);
+    args.extend(LIST_GPUS);
+    let container = probe("docker", &args, limit).await;
+    let refusal = docker_gpu_error(&container.output).filter(|_| !container.ok);
+    let found = match refusal {
+        Some(error) => GpuInfo {
+            state: GpuState::Refused(error),
+            name: None,
+        },
+        None => listed(&container),
+    };
+    GpuInfo {
+        name: found.name.or(host.name),
+        ..found
+    }
 }
 
-/// Queries the host's `nvidia-smi` for the first GPU name.
+/// The GPU that `nvidia-smi` lists on this host.
 pub async fn host_gpu() -> GpuInfo {
-    if which("nvidia-smi").is_none() {
-        return GpuInfo::default();
+    if which("nvidia-smi").is_some() {
+        return listed(&probe("nvidia-smi", &LIST_GPUS, Duration::from_secs(10)).await);
     }
-    let result = probe(
-        "nvidia-smi",
-        &["--query-gpu=name", "--format=csv,noheader"],
-        Duration::from_secs(10),
-    )
-    .await;
-    if !result.ok {
-        return GpuInfo::default();
+    let trace = NVIDIA_TRACES.iter().find(|path| Path::new(path).exists());
+    let state = match trace {
+        Some(path) => {
+            GpuState::Unknown(format!("nvidia-smi is not on PATH, although {path} exists"))
+        }
+        None => GpuState::Missing("nvidia-smi is not installed".to_string()),
+    };
+    GpuInfo { state, name: None }
+}
+
+/// Reads an `nvidia-smi` run. It exits with 6 when it finds no device and with
+/// 9 when the driver is not loaded; other failures do not rule a GPU out.
+fn listed(smi: &Probe) -> GpuInfo {
+    let none = matches!(smi.code, Some(6 | 9)) || smi.output.contains("No devices were found");
+    let name = smi.output.lines().next().map(str::trim);
+    match name.filter(|name| !name.is_empty() && smi.ok) {
+        _ if none => GpuInfo {
+            state: GpuState::Missing(said(&smi.output)),
+            name: None,
+        },
+        Some(name) => GpuInfo {
+            state: GpuState::Works,
+            name: Some(name.to_string()),
+        },
+        None => GpuInfo {
+            state: GpuState::Unknown(said(&smi.output)),
+            name: None,
+        },
     }
-    let name = result
-        .output
+}
+
+/// The line of a command's `output` that says what went wrong, for a message:
+/// Docker's own error, or else the last line.
+pub fn said(output: &str) -> String {
+    let lines = || {
+        output
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+    };
+    let line = lines()
+        .find_map(|line| line.strip_prefix("docker: "))
+        .or_else(|| lines().next_back())
+        .unwrap_or("no output");
+    let line = line
+        .strip_prefix("Error response from daemon: ")
+        .unwrap_or(line);
+    let short: String = line.chars().take(300).collect();
+    short.trim_end_matches('.').to_string()
+}
+
+/// Docker's error when it rejected a `--gpus` request: it knows no GPU driver
+/// or device, or the NVIDIA toolkit failed before the program started. Any
+/// other error says nothing about the GPU.
+pub fn docker_gpu_error(output: &str) -> Option<String> {
+    const SIGNS: [&str; 5] = [
+        "could not select device driver",
+        "gpu vendor",
+        "nvidia-container",
+        "nvidia.com/gpu",
+        "cdi device",
+    ];
+    output
         .lines()
-        .next()
-        .map(|line| line.trim().to_string());
-    GpuInfo {
-        available: true,
-        name: name.filter(|name| !name.is_empty()),
-        blocked_by_docker: false,
-    }
+        .find(|line| {
+            let line = line.to_ascii_lowercase();
+            SIGNS.iter().any(|sign| line.contains(sign))
+        })
+        .map(said)
 }
 
 /// Whether `docker info` succeeds.
@@ -146,12 +227,19 @@ pub async fn docker_info() -> Probe {
 }
 
 /// Whether `docker info` lists an `nvidia` runtime or an NVIDIA CDI device,
-/// either of which lets `--gpus all` work.
+/// which shows that it was set up for GPUs, not that they work.
 pub fn docker_lists_nvidia(info_output: &str) -> bool {
     info_output.lines().map(str::trim_start).any(|line| {
         (line.starts_with("Runtimes:") && line.contains("nvidia"))
             || (line.starts_with("cdi:") && line.contains("nvidia.com/gpu"))
     })
+}
+
+/// Whether `docker info` comes from a daemon on the host called `hostname`.
+fn docker_runs_on(info_output: &str, hostname: &str) -> bool {
+    info_output
+        .lines()
+        .any(|line| line.trim().strip_prefix("Name: ") == Some(hostname))
 }
 
 /// Whether a docker image is present locally.
@@ -170,7 +258,7 @@ pub async fn auto_detect() -> Option<RunnerKind> {
     if which("docker").is_some() && docker_info().await.ok {
         return Some(RunnerKind::Docker);
     }
-    if which("apptainer").is_some() || which("singularity").is_some() {
+    if which("apptainer").is_some() {
         return Some(RunnerKind::Apptainer);
     }
     if which("nesvor").is_some() {
@@ -232,5 +320,76 @@ mod tests {
         assert!(!docker_lists_nvidia(
             " CDI spec directories:\n  /etc/cdi\n Runtimes: io.containerd.runc.v2 runc\n"
         ));
+    }
+
+    #[test]
+    fn only_a_daemon_with_this_host_name_runs_here() {
+        let info = " Runtimes: runc\n Name: lab-1\n ID: 7f\n";
+        assert!(docker_runs_on(info, "lab-1"));
+        assert!(!docker_runs_on(info, "lab"));
+        assert!(!docker_runs_on(" Name: docker-desktop\n", "lab-1"));
+    }
+
+    /// Errors of `docker run --gpus all`, copied from Docker and the toolkit.
+    #[test]
+    fn docker_errors_about_the_gpu_are_told_from_others() {
+        for (output, error) in [
+            (
+                "docker: Error response from daemon: could not select device driver \"\" with capabilities: [[gpu]].\n",
+                "could not select device driver \"\" with capabilities: [[gpu]]",
+            ),
+            (
+                "docker: Error response from daemon: failed to discover GPU vendor from CDI: no known GPU vendor found\n\nRun 'docker run --help' for more information\n",
+                "failed to discover GPU vendor from CDI: no known GPU vendor found",
+            ),
+            (
+                "docker: Error response from daemon: failed to create shim task: OCI runtime create failed: error running prestart hook #0: exit status 1, stdout: , stderr: Auto-detected mode as 'legacy'\nnvidia-container-cli: initialization error: nvml error: driver not loaded: unknown.\n",
+                "nvidia-container-cli: initialization error: nvml error: driver not loaded: unknown",
+            ),
+        ] {
+            assert_eq!(docker_gpu_error(output).as_deref(), Some(error));
+        }
+        for output in [
+            "docker: Error response from daemon: OCI runtime create failed: exec: \"nvidia-smi\": executable file not found in $PATH: unknown.\n",
+            "docker: Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\n",
+            "docker: Error response from daemon: No such image: lab/nesvor-gpu:1\n",
+            "docker timed out after 60s",
+        ] {
+            assert_eq!(docker_gpu_error(output), None, "{output}");
+        }
+    }
+
+    #[test]
+    fn nvidia_smi_rules_a_gpu_out_only_when_it_says_so() {
+        let state = |code: Option<i32>, output: &str| {
+            listed(&Probe {
+                ok: code == Some(0),
+                code,
+                output: output.to_string(),
+            })
+        };
+        let works = state(Some(0), "NVIDIA RTX A6000\nNVIDIA RTX A6000");
+        assert_eq!(works.state, GpuState::Works);
+        assert_eq!(works.name.as_deref(), Some("NVIDIA RTX A6000"));
+        for (code, output) in [
+            (0, "No devices were found"),
+            (6, "No devices were found"),
+            (
+                9,
+                "NVIDIA-SMI has failed because it couldn't communicate with the NVIDIA driver.",
+            ),
+        ] {
+            let gpu = state(Some(code), output);
+            assert!(matches!(gpu.state, GpuState::Missing(_)), "{gpu:?}");
+        }
+        for (code, output) in [
+            (Some(0), ""),
+            (Some(14), "NVIDIA RTX A6000\nWARNING: infoROM is corrupted at gpu 0000:3B:00.0"),
+            (Some(127), "docker: Error response from daemon: exec: \"nvidia-smi\": executable file not found in $PATH"),
+            (None, "nvidia-smi timed out after 10s"),
+        ] {
+            let gpu = state(code, output);
+            assert!(matches!(gpu.state, GpuState::Unknown(_)), "{gpu:?}");
+        }
     }
 }

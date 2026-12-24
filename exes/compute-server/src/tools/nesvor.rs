@@ -49,6 +49,11 @@ const CPU_LAUNCH: &[&str] = &[
      from nesvor.cli.main import main; main()",
 ];
 
+/// The imports of [`CPU_LAUNCH`], to find out whether `python3` can run NeSVoR
+/// without a container.
+pub const CPU_IMPORTS: &str =
+    "from nesvor.utils import setup_logger; from nesvor.cli.main import main";
+
 /// Progress table: (needle, stage, fraction).
 const STAGES: &[(&str, &str, f64)] = &[
     ("Data loading starts", "Loading stacks", 0.02),
@@ -501,16 +506,18 @@ pub fn format_number(value: f64) -> String {
 }
 
 /// Returns the iteration column of a training table row: the first column is
-/// `H:MM:SS` and the third an integer.
+/// a Python `timedelta`, `H:MM:SS` after `1 day, ` or `2 days, ` from 24 hours
+/// on, and the third an integer.
 pub fn training_row_iteration(message: &str) -> Option<u64> {
-    let columns: Vec<&str> = message.split_whitespace().collect();
-    if columns.len() < 3 {
+    let mut columns = message.split_whitespace().peekable();
+    if columns.peek()?.parse::<u32>().is_ok() {
+        columns.next();
+        columns.next_if(|word| matches!(*word, "day," | "days,"))?;
+    }
+    if !is_clock(columns.next()?) {
         return None;
     }
-    if !is_clock(columns[0]) {
-        return None;
-    }
-    columns[2].parse::<u64>().ok()
+    columns.nth(1)?.parse().ok()
 }
 
 fn is_clock(value: &str) -> bool {
@@ -857,6 +864,25 @@ mod tests {
         let update = Nesvor.parse_log_line(&job_without_iterations, line);
         let (fraction, _) = update.progress.expect("training row");
         assert!((fraction - 0.65).abs() < 1e-9, "{fraction}");
+
+        // `str(timedelta(seconds=…))` just before, at and after whole days.
+        for time in [
+            "23:59:59",
+            "1 day, 0:00:00",
+            "1 day, 2:03:04",
+            "2 days, 0:00:00",
+            "11 days, 10:00:07",
+        ] {
+            let line = format!(
+                "2026-09-22 10:00:03 [INFO] {time:>12}            3         3000    1.234e-01"
+            );
+            let update = Nesvor.parse_log_line(&job, &line);
+            let (fraction, _) = update.progress.expect(time);
+            assert!((fraction - 0.65).abs() < 1e-9, "{time}: {fraction}");
+        }
+        for message in ["1 day, 3 3000", "3 0:01:12 3 3000", "1 day, 0:01:12 3"] {
+            assert_eq!(training_row_iteration(message), None, "{message}");
+        }
 
         let header =
             "2026-09-21 10:00:03 [INFO]         time        epoch         iter         loss";

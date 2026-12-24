@@ -2,9 +2,12 @@
 
 use std::path::Path;
 
+use tokio::sync::mpsc;
+
 use super::process::{run_process, KillStrategy};
-use super::{RunContext, RunFuture, RunRequest, Runner};
+use super::{RunContext, RunFuture, RunOutcome, RunRequest, Runner};
 use crate::config::RunnerKind;
+use crate::detect;
 use crate::tools::ToolPaths;
 
 /// Runs the tool inside the pinned docker image.
@@ -65,6 +68,32 @@ fn owner_of(path: &Path) -> Option<String> {
     }
 }
 
+/// Names the reason when Docker did not start the tool. Docker then exits with
+/// 125, 126 or 127 and prints its error, `errors`, where the tool would print.
+fn explain(outcome: RunOutcome, gpu: bool, errors: &str) -> RunOutcome {
+    let RunOutcome::Exited(code @ 125..=127) = outcome else {
+        return outcome;
+    };
+    if let Some(error) = detect::docker_gpu_error(errors).filter(|_| gpu) {
+        return RunOutcome::GpuRefused(error);
+    }
+    if code == 125 && !errors.is_empty() {
+        return RunOutcome::Failed {
+            code: "tool-failed",
+            message: format!(
+                "Docker could not start the container: {}",
+                detect::said(errors)
+            ),
+        };
+    }
+    outcome
+}
+
+/// Whether Docker rather than the tool may have printed `line`.
+fn from_docker(line: &str) -> bool {
+    line.starts_with("docker: ") || detect::docker_gpu_error(line).is_some()
+}
+
 impl Runner for DockerRunner {
     fn kind(&self) -> RunnerKind {
         RunnerKind::Docker
@@ -74,14 +103,31 @@ impl Runner for DockerRunner {
         ToolPaths::container()
     }
 
-    fn run(&self, request: RunRequest, context: RunContext) -> RunFuture {
+    fn run(&self, request: RunRequest, mut context: RunContext) -> RunFuture {
         let args = docker_args(&self.image, &request);
         let kill = KillStrategy::Command(vec![
             "docker".to_string(),
             "kill".to_string(),
             container_name(&request.job_id),
         ]);
-        Box::pin(async move { run_process("docker", &args, context, kill).await })
+        Box::pin(async move {
+            let (lines, mut printed) = mpsc::unbounded_channel::<String>();
+            let sink = std::mem::replace(&mut context.lines, lines);
+            let errors = tokio::spawn(async move {
+                let mut errors = String::new();
+                while let Some(line) = printed.recv().await {
+                    if from_docker(&line) {
+                        errors.push_str(&line);
+                        errors.push('\n');
+                    }
+                    let _ = sink.send(line);
+                }
+                errors
+            });
+            let outcome = run_process("docker", &args, context, kill).await;
+            let errors = errors.await.unwrap_or_default();
+            Ok(explain(outcome?, request.gpu, &errors))
+        })
     }
 }
 
@@ -130,5 +176,43 @@ mod tests {
         assert!(docker_args("img", &pinned)
             .join(" ")
             .ends_with("--pull=never pinned@sha256:abc nesvor reconstruct"));
+    }
+
+    #[test]
+    fn a_container_that_does_not_start_is_explained_and_a_tool_failure_is_not() {
+        let refused = "docker: Error response from daemon: could not select device driver \"\" with capabilities: [[gpu]].";
+        let error = "could not select device driver \"\" with capabilities: [[gpu]]";
+        assert_eq!(
+            explain(RunOutcome::Exited(125), true, refused),
+            RunOutcome::GpuRefused(error.into())
+        );
+        // The toolkit's missing library makes Docker exit with 127.
+        let library = "nvidia-container-cli: initialization error: load library failed: libnvidia-ml.so.1: no such file or directory";
+        assert_eq!(
+            explain(RunOutcome::Exited(127), true, library),
+            RunOutcome::GpuRefused(library.into())
+        );
+        assert_eq!(
+            explain(
+                RunOutcome::Exited(125),
+                true,
+                "docker: Error response from daemon: No such image: a:1\n"
+            ),
+            RunOutcome::Failed {
+                code: "tool-failed",
+                message: "Docker could not start the container: No such image: a:1".into()
+            }
+        );
+        for outcome in [
+            RunOutcome::Exited(0),
+            RunOutcome::Exited(1),
+            RunOutcome::Cancelled,
+        ] {
+            assert_eq!(explain(outcome.clone(), true, refused), outcome);
+        }
+        assert_eq!(
+            explain(RunOutcome::Exited(125), true, ""),
+            RunOutcome::Exited(125)
+        );
     }
 }
