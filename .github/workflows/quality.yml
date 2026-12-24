@@ -25,6 +25,9 @@ jobs:
       group: code-quality-${{ github.ref }}
       cancel-in-progress: true
     if: github.event_name != 'schedule' && github.event.action != 'converted_to_draft'
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -36,17 +39,29 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+      - name: Check draft validation (${{ github.event.pull_request.draft && 'draft' || 'fresh' }}, ${{ github.sha }})
+        id: draft
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          DRAFT_REUSE: ${{ vars.CI_DRAFT_REUSE }}
+        run: node scripts/verify-draft.mjs
       # Root-command canaries preserve every workspace type/syntax task; install their dependencies without runtime postinstalls.
       - run: pnpm install --frozen-lockfile --ignore-scripts
+        if: steps.draft.outputs.reuse != 'true'
       # Compiles each typed promise project (scripts/quality/typed-projects.mjs) with the pinned TS5 before linting.
       - run: pnpm lint:correctness
+        if: steps.draft.outputs.reuse != 'true'
       - run: pnpm check:test-quality
+        if: steps.draft.outputs.reuse != 'true'
 
   unused-code:
     concurrency:
       group: unused-code-${{ github.ref }}
       cancel-in-progress: true
     if: github.event_name != 'schedule' && github.event.action != 'converted_to_draft'
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -56,10 +71,18 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+      - name: Check draft validation (${{ github.event.pull_request.draft && 'draft' || 'fresh' }}, ${{ github.sha }})
+        id: draft
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          DRAFT_REUSE: ${{ vars.CI_DRAFT_REUSE }}
+        run: node scripts/verify-draft.mjs
       - run: pnpm install --frozen-lockfile --ignore-scripts
+        if: steps.draft.outputs.reuse != 'true'
       - run: pnpm quality:unused
+        if: steps.draft.outputs.reuse != 'true'
       - uses: actions/upload-artifact@v7
-        if: always()
+        if: ${{ always() && steps.draft.outputs.reuse != 'true' }}
         with:
           name: unused-code
           path: quality-artifacts/unused-code/
@@ -71,6 +94,9 @@ jobs:
       group: dependency-quality-${{ github.ref }}
       cancel-in-progress: true
     if: github.event_name != 'schedule' && github.event.action != 'converted_to_draft'
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -84,8 +110,16 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+      - name: Check draft validation (${{ github.event.pull_request.draft && 'draft' || 'fresh' }}, ${{ github.sha }})
+        id: draft
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          DRAFT_REUSE: ${{ vars.CI_DRAFT_REUSE }}
+        run: node scripts/verify-draft.mjs
       - run: pnpm install --frozen-lockfile
+        if: steps.draft.outputs.reuse != 'true'
       - run: pnpm check:dependencies
+        if: steps.draft.outputs.reuse != 'true'
 
   mutation:
     concurrency:
