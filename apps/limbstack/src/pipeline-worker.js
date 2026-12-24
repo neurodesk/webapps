@@ -1,4 +1,4 @@
-import { gunzipSync, unzipSync } from "fflate";
+import { gunzipSync, unzipSync, zipSync } from "fflate";
 import * as ort from "onnxruntime-web/webgpu";
 import ortWasmUrl from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url";
 import ortMjsUrl from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url";
@@ -687,7 +687,6 @@ function serializeOutputs(out) {
 function postResult(out) {
   progress(0.98, "Preparing outputs…");
   const result = serializeOutputs(out);
-  // Every artifact and tract overlay shares its bytes with a bundle file.
   const transfer = uniqueTransferBuffers(Object.values(result.bundleFiles).map((bytes) => bytes.buffer));
   self.postMessage({ type: "complete", result }, transfer);
 }
@@ -802,6 +801,12 @@ self.onmessage = async ({ data: msg }) => {
         ...extracted.dicomCandidates.map((e) => e.buffer),
       ]);
       self.postMessage({ type: "zip-extracted", ...extracted }, transfer);
+      return;
+    }
+
+    if (msg.type === "bundle") {
+      const bytes = zipSync(msg.files, { level: 3 });
+      self.postMessage({ type: "bundled", bytes }, [bytes.buffer]);
       return;
     }
 

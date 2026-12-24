@@ -95,8 +95,15 @@ test.describe("LimbStack MRI", () => {
     expect(csv).toContain("GM,Medial Gastrocnemius");
     expect(csv).toContain("SOL,Soleus");
 
-    // The bundle holds the same volumes as the individual downloads
-    const { bytes: bundle } = await downloadOutput(page, "#downloadAllButton");
+    // The bundle holds the same volumes as the individual downloads, and the study cannot change while it is built
+    const pendingBundle = page.waitForEvent("download");
+    const inputsHeld = await page.evaluate(() => {
+      document.querySelector("#downloadAllButton").click();
+      return document.querySelector("#imageInput").disabled;
+    });
+    expect(inputsHeld).toBe(true);
+    const bundle = readFileSync(await (await pendingBundle).path());
+    await expect(page.locator("#imageInput")).toBeEnabled();
     const { bytes: fa } = await downloadOutput(page, '#resultList [data-stage="fa"] .nd-download-btn');
     const bundled = unzipSync(new Uint8Array(bundle));
     expect(Object.keys(bundled)).toEqual(expect.arrayContaining(["DTI_FA.nii.gz", "DTI_tensor.nii.gz", "tracts/GM.tck", "muscle_metrics.csv", "provenance.json"]));

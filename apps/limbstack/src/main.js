@@ -1,7 +1,6 @@
 import { sendHandoff } from "@neurodesk/webapp-components/handoff";
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
 import NiiVue, { SLICE_TYPE } from "@niivue/niivue";
-import { zip } from "fflate";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import {
   applyLabelColormap,
@@ -213,6 +212,7 @@ function updateRunEnabled() {
   const ready = !busy && loadedFiles.length > 0;
   $("runButton").disabled = !ready;
   $("retrackButton").disabled = busy;
+  $("downloadAllButton").disabled = busy;
   $("imageInput").disabled = busy;
   segField.disabled = busy;
   transformField.disabled = busy;
@@ -256,10 +256,10 @@ function clearSecondaryInputs() {
   transformField.setHasFiles(false);
 }
 
-function extractZipInWorker(buffer, name, roleHint, signal) {
+/** Sends one request to a short-lived worker and resolves to its `replyType` message. */
+function askWorker(request, replyType, signal) {
   const worker = createWorker();
   auxWorkers.add(worker);
-  const copy = buffer.slice(0);
   return new Promise((resolve, reject) => {
     const cleanup = () => {
       signal?.removeEventListener("abort", onAbort);
@@ -268,7 +268,7 @@ function extractZipInWorker(buffer, name, roleHint, signal) {
     };
     const onAbort = () => {
       cleanup();
-      const err = new Error("Archive extraction cancelled.");
+      const err = new Error("Archive processing cancelled.");
       err.name = "AbortError";
       reject(err);
     };
@@ -276,7 +276,7 @@ function extractZipInWorker(buffer, name, roleHint, signal) {
     signal?.addEventListener("abort", onAbort, { once: true });
 
     worker.onmessage = ({ data: msg }) => {
-      if (msg.type === "zip-extracted") {
+      if (msg.type === replyType) {
         cleanup();
         resolve(msg);
       } else if (msg.type === "error") {
@@ -288,7 +288,7 @@ function extractZipInWorker(buffer, name, roleHint, signal) {
       cleanup();
       reject(new Error(ev.message || "Archive worker failed."));
     };
-    worker.postMessage({ type: "extract-zip", buffer: copy, name, roleHint }, [copy]);
+    worker.postMessage(request);
   });
 }
 
@@ -311,7 +311,11 @@ async function normalizeDroppedFiles(fileList, roleHint = null, signal = null) {
     if (lower.endsWith(".zip")) {
       const buf = await file.arrayBuffer();
       signal?.throwIfAborted();
-      const { direct, dicomCandidates } = await extractZipInWorker(buf, base, roleHint, signal);
+      const { direct, dicomCandidates } = await askWorker(
+        { type: "extract-zip", buffer: buf, name: base, roleHint },
+        "zip-extracted",
+        signal,
+      );
       for (const d of direct) entries.push(d);
       for (const c of dicomCandidates) {
         potentialDicoms.push(new File([c.buffer], c.name.split("/").pop() || "dicom"));
@@ -1225,6 +1229,35 @@ async function runRetrack(editedLabelsBytes = null) {
   }
 }
 
+async function downloadBundle() {
+  if (busy || !lastResult) return;
+  const controller = new AbortController();
+  activeAbort = controller;
+  busy = true;
+  updateRunEnabled();
+  progress.begin("Preparing the ZIP bundle…");
+  try {
+    const { bytes } = await askWorker(
+      { type: "bundle", files: lastResult.bundleFiles },
+      "bundled",
+      controller.signal,
+    );
+    downloadFile(new File([bytes], "limbstack-outputs.zip", { type: "application/zip" }));
+    progress.end("Bundle ready");
+  } catch (error) {
+    if (error.name === "AbortError") {
+      progress.reset("Bundle cancelled");
+    } else {
+      progress.reset("Bundle failed");
+      setStatus(error.message, true);
+    }
+  } finally {
+    activeAbort = null;
+    busy = false;
+    updateRunEnabled();
+  }
+}
+
 $("runButton").addEventListener("click", () => {
   void runPipeline().catch(() => {});
 });
@@ -1232,13 +1265,7 @@ $("retrackButton").addEventListener("click", () => {
   void runRetrack();
 });
 $("downloadAllButton").addEventListener("click", () => {
-  if (!lastResult) return;
-  $("downloadAllButton").disabled = true;
-  zip(lastResult.bundleFiles, { level: 3 }, (error, bytes) => {
-    $("downloadAllButton").disabled = false;
-    if (error) setStatus(`Could not create the bundle: ${error.message}`, true);
-    else downloadFile(new File([bytes], "limbstack-outputs.zip", { type: "application/zip" }));
-  });
+  void downloadBundle();
 });
 $("downloadCsvBtn").addEventListener("click", () => {
   if (!lastResult?.metrics?.length) return;
