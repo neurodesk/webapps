@@ -2411,7 +2411,7 @@ test('a push repeats no test that passed in the pull request it merges', async (
   git('update-ref', 'refs/pull/7/merge', tested);
   // Another change reaches calmar before the pull request merges.
   git('switch', '--quiet', 'main');
-  await commit('apps/calmar/later.js');
+  const later = await commit('apps/calmar/later.js');
   git('merge', '--quiet', '--squash', 'pull');
   git('commit', '--quiet', '-m', 'squash');
   const head = git('rev-parse', 'HEAD');
@@ -2420,7 +2420,7 @@ test('a push repeats no test that passed in the pull request it merges', async (
   const plannerChanged = git('rev-parse', 'HEAD');
   // The same merge as GitHub tested it, without another change before it.
   const upToDate = git('commit-tree', `${tested}^{tree}`, '-p', base, '-m', 'squash');
-  const otherMerge = git('commit-tree', `${head}^{tree}`, '-p', base, '-p', base, '-m', 'merge');
+  const otherMerge = git('commit-tree', `${head}^{tree}`, '-p', base, '-p', later, '-m', 'merge');
 
   const green = { id: 1, event: 'push', head_branch: 'main', head_sha: base, conclusion: 'success' };
   const api = {};
