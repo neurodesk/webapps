@@ -720,6 +720,10 @@ jobs:
     if: needs.composite-site.outputs.agent_site_ready == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 230
+    permissions:
+      contents: read
+      # Reads the steps an earlier run recorded.
+      actions: read
     strategy:
       fail-fast: false
       # NEURODESK_API_KEY allows four model requests at once (max_parallel_requests);
@@ -743,6 +747,29 @@ jobs:
         with:
           browsers: chromium
       - uses: ./.github/actions/composite-site
+      # The runner replays a step that passed before and asks the model only when the step
+      # is new or its page changed. Artifacts carry the recordings from run to run, because
+      # the full Actions cache evicts entries within a day. Without them every step runs live.
+      - name: Restore the steps an earlier run recorded
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RECORDINGS: agent-recordings-${{ matrix.target }}-${{ matrix.shard }}
+        run: |
+          if ! artifacts=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$RECORDINGS&per_page=100"); then
+            echo '::warning::Could not look up the recorded steps; the model runs every step.'
+            exit 0
+          fi
+          id=$(jq -r --arg branch "$GITHUB_REF_NAME" '[.artifacts[] | select(.expired | not) | select(.workflow_run | .head_repository_id == .repository_id and (.head_branch == "main" or .head_branch == $branch))] | max_by(.created_at).id // empty' <<< "$artifacts")
+          if [ -z "$id" ]; then
+            echo '::notice::No recorded steps to replay; the model runs every step.'
+            exit 0
+          fi
+          if ! gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/agent-recordings.zip"; then
+            echo '::warning::Could not download the recorded steps; the model runs every step.'
+            exit 0
+          fi
+          mkdir -p .e2e/cache
+          unzip -q "$RUNNER_TEMP/agent-recordings.zip" -d .e2e/cache
       # Each target runs the selected tests in six shards on one worker each (12 jobs
       # scheduled across a rolling max-parallel: 3 pool). With 213 apps and ~1,134 agent
       # actions per target, three shards reached 100-120 minutes and timed out at 120
@@ -771,6 +798,15 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7
+      - name: Keep the recorded steps for the next run
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: agent-recordings-${{ matrix.target }}-${{ matrix.shard }}
+          path: .e2e/cache/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 14
 
   browser-e2e:
     needs: app-plan

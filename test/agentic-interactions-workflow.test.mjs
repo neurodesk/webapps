@@ -18,6 +18,8 @@ const agentReady = site.steps.find(step => step.id === 'agent-site');
 const packageSite = builder.steps.find(step => step.name === 'Package the built site for the check jobs');
 const verifySite = unpackAction.runs.steps.find(step => step.name === 'Verify and unpack the built site');
 const interact = job.steps.find(step => step.run?.includes('pnpm test:e2e:agent'));
+const restoreSteps = job.steps.find(step => step.env?.RECORDINGS);
+const keepSteps = job.steps.find(step => step.with?.name === restoreSteps.env.RECORDINGS);
 const catalogE2e = ci.jobs['site-e2e'].steps.find(step => step.run?.includes('pnpm test:e2e:catalog'));
 
 async function scratch(t) {
@@ -79,6 +81,52 @@ test('the actual agent command runs each target shard without dropping cases and
       ...(selection ? ['--app', selection] : []),
     ]);
   }
+});
+
+test('a shard replays the newest steps its own branch or main recorded, and nothing a fork uploaded', async t => {
+  const REPOSITORY = 7;
+  const artifact = (id, day, { branch = 'main', from = REPOSITORY, expired = false } = {}) => ({
+    id, expired, created_at: `2026-12-${day}T06:00:00Z`,
+    workflow_run: { head_branch: branch, head_repository_id: from, repository_id: REPOSITORY },
+  });
+  const restore = async (artifacts, { branch = 'main', listExit = 0, downloadExit = 0 } = {}) => {
+    const root = await scratch(t);
+    const bin = join(root, 'bin');
+    await mkdir(bin);
+    for (const { id } of artifacts) {
+      await mkdir(join(root, `artifact-${id}`));
+      await writeFile(join(root, `artifact-${id}`, 'step.json'), String(id));
+      execFileSync('python3', ['-I', '-m', 'zipfile', '-c', join(root, `${id}.zip`), join(root, `artifact-${id}`, 'step.json')]);
+    }
+    await writeFile(join(root, 'list.json'), JSON.stringify({ artifacts }));
+    await writeFile(join(bin, 'gh'), `#!/usr/bin/env bash
+case "$2" in
+  "repos/owner/webapps/actions/artifacts?name=recordings&per_page=100") cat list.json; exit ${listExit} ;;
+  repos/owner/webapps/actions/artifacts/*/zip) id=\${2%/zip}; cat "\${id##*/}.zip"; exit ${downloadExit} ;;
+  *) echo "unexpected request: $*" >&2; exit 9 ;;
+esac
+`, { mode: 0o755 });
+    const annotation = shell(restoreSteps.run, root, { PATH: `${bin}${delimiter}${process.env.PATH}`, RUNNER_TEMP: root, RECORDINGS: 'recordings', GITHUB_REPOSITORY: 'owner/webapps', GITHUB_REF_NAME: branch });
+    return String(annotation) || readFile(join(root, '.e2e/cache/step.json'), 'utf8');
+  };
+  assert.equal(await restore([artifact(1, 21), artifact(2, 23), artifact(3, 22)]), '2', 'the newest recording wins');
+  assert.equal(await restore([artifact(1, 21), artifact(2, 23, { from: 8 })]), '1', 'a fork may name its branch main');
+  assert.equal(await restore([artifact(1, 21), artifact(2, 23, { branch: 'topic' })]), '1', 'main ignores other branches');
+  assert.equal(await restore([artifact(1, 21), artifact(2, 23, { branch: 'topic' })], { branch: 'topic' }), '2');
+  assert.equal(await restore([artifact(1, 21), artifact(2, 23, { expired: true })]), '1');
+  assert.match(await restore([]), /^::notice::No recorded steps/);
+  assert.match(await restore([artifact(1, 21)], { listExit: 1 }), /^::warning::Could not look up/);
+  assert.match(await restore([artifact(1, 21)], { downloadExit: 1 }), /^::warning::Could not download/);
+});
+
+test('a shard keeps what it recorded when a test fails or the step times out', async () => {
+  const order = [restoreSteps, interact, keepSteps].map(step => job.steps.indexOf(step));
+  assert.deepEqual(order, [...order].sort((a, b) => a - b));
+  assert.deepEqual(job.permissions, { contents: 'read', actions: 'read' });
+  assert.equal(keepSteps.if, '${{ !cancelled() }}');
+  assert.equal(keepSteps.with.path, '.e2e/cache/');
+  assert.equal(keepSteps.with['include-hidden-files'], true);
+  assert.match(await readFile(new URL('../e2e.config.ts', import.meta.url), 'utf8'), /cache: 'read-write',/);
 });
 
 test('the workspace e2e catalog checks the apps SMOKE_APPS lists against the built site, or every app', async t => {
