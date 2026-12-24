@@ -14,9 +14,9 @@ their own:
   Python toolchain nor their own release command.
 - `browser-e2e-batch` runs the browser tests of up to 20 apps that qualify for
   [pairing](ci-development-tiers.md#what-repeats-on-promotion), on every event.
-  When a run pairs unit tests, the batch runs those too. A batch of edited apps
-  also runs their [desktop checks](ci-development-tiers.md#desktop-checks-before-merge)
-  (`--desktop-check`).
+  When a run pairs unit tests, the batch runs those too. On ready PRs and
+  dispatches, a batch of edited apps also runs their
+  [desktop checks](ci-development-tiers.md#desktop-checks-before-merge) (`--desktop-check`).
 
 Every other app, and every shard, keeps its own `app-tests` or `browser-e2e`
 job. In December 2026 the full catalogue took 14 single and 9 batched unit
