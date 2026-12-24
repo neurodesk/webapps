@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { decode } from "fast-png";
 import { syntheticPeriapicalPng } from "../test/offline.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = regressionFixtures('bone-level');
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -35,7 +36,7 @@ test("pinned synthetic example pre-places landmarks, verifies exact 25% / 40% or
   await page.goto("./");
 
   await addRegressionFixture(page, example);
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, { timeout: 60000 });
   await expect(page.locator("#pixelsPerMm")).toHaveValue("10");
   await expect(page.locator("#toothFdi")).toHaveValue("46");

@@ -9,6 +9,7 @@ import { writeTiffStack } from "@neurodesk/webapp-components/file-io/tiff";
 import { example, exampleFile, iou, pinned, reference, routeExample, routeModels, runsToMask } from "./fixtures.mjs";
 import { MODELS } from "../src/config.js";
 import { readImage } from "../src/image-io.js";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const { width, height } = reference.image;
 const KINDS = ["point", "box", "point-negative", "box-point"];
@@ -84,8 +85,7 @@ test("clicking, boxing, accepting and undoing objects writes the label TIFF and 
   await routeModels(page);
   await routeExample(page);
   await page.goto("./");
-  await page.getByRole("combobox", { name: "Input", exact: true }).selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 90000 });
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toContainText("360 × 360");
   await page.locator("#embedButton").click();
   await expect(page.locator("#statusText")).toHaveText(/^Embeddings ready/, { timeout: 150000 });
@@ -160,7 +160,7 @@ test("cancelling the embedding stops it and a new run succeeds", async ({ page }
   await routeModels(page, { hold: () => (holding ? held : null) });
   await routeExample(page);
   await page.goto("./");
-  await page.getByRole("combobox", { name: "Input", exact: true }).selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator("#embedButton")).toBeEnabled({ timeout: 90000 });
   await page.locator("#embedButton").click();
   await expect(page.locator("#cancelButton")).toBeVisible();
@@ -196,8 +196,7 @@ test("a failed example download can be retried", async ({ page }) => {
   expect(attempts).toBe(5);
   await expect(page.locator("#embedButton")).toBeDisabled();
   failing = false;
-  await picker.selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 60000 });
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toContainText(exampleFile.name);
   await expect(page.locator("#embedButton")).toBeEnabled();
 });

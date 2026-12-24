@@ -267,6 +267,12 @@ if (typeof window === 'undefined') {
             return;
         }
 
+        // The page must make its own cross-origin CORS requests. From a worker, Chromium ignores
+        // the certificate exception a person accepted for a compute server and refuses local
+        // network access without prompting. Isolation does not need them here: COEP only checks
+        // no-cors responses, and the runtime cache holds same-origin files only.
+        if (request.mode === "cors" && new URL(request.url).origin !== self.location.origin) return;
+
         const isolatedRequest = (coepCredentialless && request.mode === "no-cors")
             ? new Request(request, { credentials: "omit" })
             : request;

@@ -10,6 +10,7 @@ import { SYNTHSTRIP_MODEL } from '@neurodesk/synthstrip/model';
 import { outputNames } from '@neurodesk/brain-extraction/outputs';
 import { browserReference, compareWithBrowser, measure } from '../validation/browser-reference.mjs';
 import { mindgrabAutoOnSoftwareRenderer } from './mindgrab-auto.mjs';
+import { selectExample } from '../../../test-utils/load-example.mjs';
 
 const fixture = new URL('../../calmar/tests/fixtures/synthstrip-mini/T1.nii.gz', import.meta.url).pathname;
 const examples = JSON.parse(await readFile(new URL('../examples.json', import.meta.url), 'utf8'));
@@ -132,8 +133,7 @@ test('examples load through the picker and BET downloads a brain mask (regressio
   await mockExampleIntegrity(page, examples.flatMap(example => example.files), await readFile(fixture));
   const picker = page.getByLabel('Input', { exact: true });
   for (const example of examples) {
-    await picker.selectOption(example.id);
-    await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready');
+    await selectExample(page, example.id);
     await expect(page.locator('#fileInfo')).toContainText(new URL(example.files[0].url).pathname.split('/').pop());
     await expect(page.locator('#outputSection')).not.toHaveAttribute('open', '');
     await expect(page.locator('#resultList .nd-volume-toggle')).toHaveCount(1);
@@ -162,7 +162,7 @@ test('failed example download can retry the same example', async ({ page }) => {
   await expect(page.locator('#statusText')).toContainText('HTTP 503');
   await expect(page.locator('#runButton')).toBeDisabled();
   await expect(picker).toBeEnabled();
-  await picker.selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator('#runButton')).toBeEnabled();
   expect(attempts).toBe(2);
 });
@@ -186,8 +186,7 @@ test('cancelling an example aborts its request and permits the same selection ag
   await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'cancelled');
   await expect(page.locator('#runButton')).toBeDisabled();
   releaseRequest();
-  await picker.selectOption(example.id);
-  await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready');
+  await selectExample(page, example.id);
   await expect(page.locator('#runButton')).toBeEnabled();
   expect(attempts).toBe(2);
 });
@@ -278,8 +277,7 @@ for (const { id, method, noCsf, tag } of REFERENCE_CASES) {
     test.setTimeout(1200000);
     const example = examples.find(({ id }) => id === browserReference.example);
     await page.goto('./');
-    await page.getByLabel('Input', { exact: true }).selectOption(example.id);
-    await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', { timeout: 600000 });
+    await selectExample(page, example.id, { timeoutMs: 600000 });
     await page.locator('#method').selectOption(method);
     if (method === 'mindgrab') {
       await page.locator('#advancedSettings summary').click();

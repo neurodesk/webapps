@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
 import { fetchPinned } from "../validation/run-example.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
@@ -52,7 +53,7 @@ test("app boots on the workspace with the shared app bar", async ({ page }) => {
 test("the cellfinder crop example finds cellfinder's 38 candidates", async ({ page }) => {
   test.setTimeout(240000);
   await page.goto("/");
-  await page.locator("select[data-neurodesk-example]").selectOption("cellfinder-crop");
+  await selectExample(page, "cellfinder-crop");
   await expect(page.locator("#fileInfo")).toContainText("cellfinder-crop.ome.tif · 26 × 1116 × 627", { timeout: 120000 });
   await expect(page.locator("#voxelZ")).toHaveValue("5");
   await expect(page.locator("#voxelX")).toHaveValue("2");
@@ -70,7 +71,7 @@ test("the cellfinder crop example finds cellfinder's 38 candidates", async ({ pa
 test("the detection threshold set in the form reaches the worker", async ({ page }) => {
   test.setTimeout(240000);
   await page.goto("/");
-  await page.locator("select[data-neurodesk-example]").selectOption("cellfinder-crop");
+  await selectExample(page, "cellfinder-crop");
   await expect(page.locator("#runButton")).toBeEnabled({ timeout: 120000 });
   await page.locator("#advancedSettings > summary").click();
   await page.locator("#nSdsAboveMeanThresh").fill("20");
@@ -120,7 +121,7 @@ test("an OME-Zarr folder chosen with the folder picker loads and runs", async ({
 test("the whole-brain example registers to the Allen atlas as the Node pipeline does", async ({ page }) => {
   test.setTimeout(600000);
   await page.goto("/");
-  await page.locator("select[data-neurodesk-example]").selectOption("brainreg-test-brain");
+  await selectExample(page, "brainreg-test-brain");
   await expect(page.locator("#fileInfo")).toContainText("brainreg-test-brain.ome.tif · 270 × 193 × 271", { timeout: 120000 });
   await expect(page.locator("#orientation")).toHaveValue("psl");
   await expect(page.locator("#detect")).not.toBeChecked();
@@ -144,7 +145,7 @@ test("the whole-brain example registers to the Allen atlas as the Node pipeline 
 test("cancelling a run stops the worker and allows a new run", async ({ page }) => {
   test.setTimeout(240000);
   await page.goto("/");
-  await page.locator("select[data-neurodesk-example]").selectOption("brainreg-test-brain");
+  await selectExample(page, "brainreg-test-brain");
   await expect(page.locator("#runButton")).toBeEnabled({ timeout: 120000 });
   await page.locator("#runButton").click();
   await expect(page.locator("#cancelButton")).toBeVisible();
@@ -156,7 +157,7 @@ test("cancelling a run stops the worker and allows a new run", async ({ page }) 
 
 test("a wrong orientation is refused at its field", async ({ page }) => {
   await page.goto("/");
-  await page.locator("select[data-neurodesk-example]").selectOption("brainreg-test-brain");
+  await selectExample(page, "brainreg-test-brain");
   await expect(page.locator("#runButton")).toBeEnabled({ timeout: 120000 });
   await page.locator("#orientation").fill("pss");
   await page.locator("#runButton").click();
@@ -183,8 +184,7 @@ test("a failed example download can be retried", async ({ page }) => {
   expect(failures).toBeGreaterThan(0);
   await expect(page.locator("#runButton")).toBeDisabled();
   failing = false;
-  await picker.selectOption(entry.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 60000 });
+  await selectExample(page, entry.id);
   await expect(page.locator("#fileInfo")).toContainText("cellfinder-crop.ome.tif");
   await expect(page.locator("#runButton")).toBeEnabled();
 });

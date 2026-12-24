@@ -2,10 +2,10 @@ import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import examples from '../examples.json' with { type: 'json' };
 import { dicomSeries } from '../../../test-utils/dicom-fixture.mjs';
+import { selectExample } from '../../../test-utils/load-example.mjs';
 
 async function loadExample(page, id = examples[0].id) {
-  await page.locator('select[data-neurodesk-example]').selectOption(id);
-  await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', { timeout: 120000 });
+  await selectExample(page, id);
   await expect(page.locator('#runButton')).toBeEnabled({ timeout: 120000 });
 }
 

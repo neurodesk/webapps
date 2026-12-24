@@ -719,7 +719,7 @@ jobs:
     needs: [composite-site, site-runtime, site-audit, site-e2e, site-mobile, site-webmcp-interaction, site-catalog]
     if: needs.composite-site.outputs.agent_site_ready == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 140
+    timeout-minutes: 230
     strategy:
       fail-fast: false
       # NEURODESK_API_KEY allows four model requests at once (max_parallel_requests);
@@ -748,8 +748,12 @@ jobs:
       # actions per target, three shards reached 100-120 minutes and timed out at 120
       # minutes (ci run 49710035230); with six shards at max-parallel: 4, ci run
       # 49967567390 completed all 12 jobs in 44-63 minutes each (~160 minutes wall time).
+      # Model calls are over 90% of a shard's time, so the limit covers a slow provider:
+      # ci run 51500624798 made the same calls at 9-17 s instead of 4-7 s each, and four
+      # shards that needed about 121-162 minutes were stopped at 120. The largest shard
+      # needs about 195 minutes at 17 s per call.
       - name: Run Neurodesk agent interactions across the catalog
-        timeout-minutes: 120
+        timeout-minutes: 210
         env:
           NEURODESK_API_KEY: ${{ secrets.NEURODESK_API_KEY }}
           AGENTIC_APPS: ${{ inputs.agentic_apps }}

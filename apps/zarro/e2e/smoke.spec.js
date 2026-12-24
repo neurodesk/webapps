@@ -4,6 +4,7 @@
 import { test, expect } from "@playwright/test";
 import { readFile } from 'node:fs/promises';
 import { decodeCompactShareState } from "../src/compact_share_state.ts";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 async function openTools(page) {
   if (!await page.locator("#toolsPanel").evaluate(panel => panel.open)) {
@@ -116,8 +117,7 @@ async function readDownload(download) {
 test('hosted cell microscopy example persists across reload and exports image values', async ({ page }) => {
   test.setTimeout(180_000);
   await page.goto('./');
-  await page.locator('[data-neurodesk-example]').selectOption('microscopy-stack');
-  await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', { timeout: 120_000 });
+  await selectExample(page, 'microscopy-stack');
   await openTools(page);
   await expect(page.locator('#downloadNifti')).toBeEnabled();
   const pending = page.waitForEvent('download');
@@ -141,8 +141,7 @@ test('hosted cell microscopy example persists across reload and exports image va
   await page.context().route(declaredAsset, blockDeclaredAsset);
   try {
     await page.reload();
-    await page.locator('[data-neurodesk-example]').selectOption('microscopy-stack');
-    await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', { timeout: 120_000 });
+    await selectExample(page, 'microscopy-stack', { retry: false });
     expect(repeatedRequests).toEqual([]);
   } finally {
     await page.context().unroute(declaredAsset, blockDeclaredAsset);
@@ -160,8 +159,8 @@ test('a rate-limited example host is retried instead of failing the example', as
     return route.continue();
   });
   await page.goto('./');
-  await page.locator('[data-neurodesk-example]').selectOption('microscopy-stack');
-  await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', { timeout: 120_000 });
+  // One attempt: the app has to recover by itself.
+  await selectExample(page, 'microscopy-stack', { retry: false });
   expect(limited).toBe(3);
 });
 
@@ -2006,8 +2005,7 @@ test('NextBrain ~8 um hippocampus and 0.2 mm H&E ROI examples render true RGB in
   page.on('pageerror', (err) => pageErrors.push(err.message));
 
   await page.goto('./');
-  await page.locator('[data-neurodesk-example]').selectOption('nextbrain-hippocampus-8um');
-  await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', { timeout: 120_000 });
+  await selectExample(page, 'nextbrain-hippocampus-8um');
   await expect(page.locator('#nvslideView')).toBeVisible();
   const axialPane = page.locator('[data-plane="axial"]');
   await expect(axialPane).toHaveAttribute('data-color-model', 'rgb');
@@ -2044,8 +2042,7 @@ test('NextBrain ~8 um hippocampus and 0.2 mm H&E ROI examples render true RGB in
   expect(hasColoredVoxel).toBe(true);
 
   // Verify the crisp 0.2 mm H&E 3D ROI example also loads cleanly in true RGB with 3 levels
-  await page.locator('[data-neurodesk-example]').selectOption('nextbrain-he-roi-02mm');
-  await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', { timeout: 120_000 });
+  await selectExample(page, 'nextbrain-he-roi-02mm');
   await expect(axialPane).toHaveAttribute('data-color-model', 'rgb');
   await expect(axialPane).toHaveAttribute('data-pending', '0', { timeout: 30_000 });
   await expect.poll(async () => {

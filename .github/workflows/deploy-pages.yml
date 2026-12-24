@@ -169,7 +169,7 @@ jobs:
           lookup-only: true
       - name: Verify threaded model loading before deployment
         env:
-          SHARED_BINARY_PARITY_VERIFIED_FINGERPRINT: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.parity-cache.outputs.cache-hit == 'true') && steps.parity-fp.outputs.fingerprint || '' }}
+          SHARED_BINARY_PARITY_VERIFIED_FINGERPRINT: ${{ ((github.event_name == 'push' || inputs.catalog_refresh) && github.ref == 'refs/heads/main' && steps.parity-cache.outputs.cache-hit == 'true') && steps.parity-fp.outputs.fingerprint || '' }}
         run: pnpm test:runtime-startup
       - name: Record verified MindGrab CPU parity fingerprint
         if: github.ref == 'refs/heads/main' && steps.parity-cache.outputs.cache-hit != 'true'

@@ -11,6 +11,7 @@ import { navigateDeployed } from "../test-utils/deployed-navigation.mjs";
 import { waitForAppIsolation } from "../test-utils/deployed-isolation.mjs";
 import { openTiffStackPages, writeTiffStack } from "../packages/components/src/file-io/tiff.js";
 import { smokeApps } from "../scripts/lib/smoke-apps.mjs";
+import { selectExample } from "../test-utils/load-example.mjs";
 import { serveSite } from "../test-utils/serve-site.mjs";
 import { imageResult, series } from "../packages/analysis-workspace/src/volume.js";
 
@@ -57,8 +58,7 @@ async function check(id, target, exercise) {
           await page.route(f.url, (r) =>
             r.fulfill({ path: exampleCachePath(cache, f.url), headers: { "access-control-allow-origin": "*" } })
           );
-      await page.locator("select[data-neurodesk-example]").selectOption(example.id);
-      await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready");
+      await selectExample(page, example.id);
     } else if (id === "cbct-ceph" || id === "limbstack") {
       // Exercise file transfer and scale on real CBCT and diffusion data. The DWI
       // is a brain acquisition, so this checks transport only, not limb anatomy.
@@ -95,11 +95,6 @@ async function check(id, target, exercise) {
     await page.close();
   }
 }
-async function selectCase(page, id) {
-  await page.locator("select[data-neurodesk-example]").selectOption(id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready");
-}
-
 async function openTable(page, stage, target) {
   await page.locator("#runButton").click();
   const picker = page.locator("#resultList .nd-result-handoff");
@@ -123,7 +118,7 @@ async function readCsv(page, stage) {
 try {
   await check("roi-statistics", "radiomics", async (page, send) => {
     const example = await firstExample("roi-statistics");
-    await selectCase(page, example.id);
+    await selectExample(page, example.id);
     await send('[data-transfer-target="radiomics"]');
     for (const file of example.files) {
       await expect(page.locator("#" + file.role + "Files")).toHaveText(file.name);
@@ -145,7 +140,7 @@ try {
   });
   for (const target of ["table-profile", "histogram"]) {
     await check("cohort-explorer", target, async (page) => {
-      await selectCase(page, "msc-longitudinal-mriqc");
+      await selectExample(page, "msc-longitudinal-mriqc");
       await openTable(page, "metrics", target);
       await expect(page.locator("#fileInfo")).toHaveText("cohort-explorer_metrics.csv");
       const csv = await readCsv(page, "table");

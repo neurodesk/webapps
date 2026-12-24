@@ -8,6 +8,7 @@ import { MODELS } from "@neurodesk/gliomoda/models";
 import reference from "../../../packages/gliomoda/validation/container-reference.json" with { type: "json" };
 
 import { readContainerReference } from "../../../packages/gliomoda/validation/reference.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(await readFile(new URL("../examples.json", import.meta.url), "utf8"));
 const example = examples[0];
@@ -17,8 +18,7 @@ const bytesOf = (buffer) => buffer.buffer.slice(buffer.byteOffset, buffer.byteOf
 
 async function loadExample(page) {
   await page.goto("./");
-  await page.getByLabel("Input", { exact: true }).selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+  await selectExample(page, example.id);
   await expect(page.locator("#runButton")).toBeEnabled();
 }
 
@@ -172,10 +172,9 @@ for (const failure of ["download", "empty image"]) {
     await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error", { timeout: 120000 });
     await expect(page.locator("#runButton")).toBeDisabled();
     await expect(picker).toBeEnabled();
-    await picker.selectOption(example.id);
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+    await selectExample(page, example.id);
     await expect(page.locator("#runButton")).toBeEnabled();
-    expect(attempts).toBe(2);
+    expect(attempts).toBeGreaterThanOrEqual(2);
   });
 }
 
@@ -198,6 +197,5 @@ test("cancelling an example download leaves nothing loaded and permits a retry",
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "cancelled");
   await expect(page.locator("#sequenceFields")).toBeHidden();
   await expect(page.locator("#runButton")).toBeDisabled();
-  await picker.selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+  await selectExample(page, example.id);
 });

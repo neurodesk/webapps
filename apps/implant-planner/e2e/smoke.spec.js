@@ -6,6 +6,7 @@ import { regressionFixtures, addRegressionFixture } from '../../../test-utils/ex
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { generateMandibleCbctPhantom } from "@neurodesk/dental-core/phantoms3d";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const automation = JSON.parse(
   readFileSync(new URL("../automation.json", import.meta.url), "utf8"),
@@ -184,11 +185,7 @@ for (const failure of ["download", "corrupt volume"]) {
     await expect(picker).toBeEnabled();
 
     await addRegressionFixture(page, example);
-    await picker.selectOption(example.id);
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute(
-      "data-example-state",
-      "ready",
-    );
+    await selectExample(page, example.id);
     await expect(page.locator("#runButton")).toBeEnabled();
     expect(attempts).toBe(2);
   });
@@ -275,8 +272,7 @@ test("bundled DentVoxel FDI 46 example clears preset landmarks on tooth change a
   test.setTimeout(120000);
   const manifest = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
   await page.goto("./");
-  await page.locator("select[data-neurodesk-example]").selectOption(manifest[0].id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 60000 });
+  await selectExample(page, manifest[0].id);
   await expect(page.locator("#fileInfo")).toContainText("Preset #46 landmarks loaded");
   await expect(page.locator("#runButton")).toBeEnabled();
 

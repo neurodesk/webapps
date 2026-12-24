@@ -1,5 +1,6 @@
 import { expect as baseExpect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { selectExample } from '../../../test-utils/load-example.mjs';
 
 // Compare: several images of one patient (for example before and after
 // surgery) side by side, each panel with its own results, linked by world
@@ -189,7 +190,7 @@ test.describe('Compare', () => {
     test.setTimeout(900000);
     await openApp(page);
     // B: the first real spinal-cord example. A: a second image with a result of its own.
-    await page.locator('select[data-neurodesk-example]').selectOption(examples[0].id);
+    await selectExample(page, examples[0].id);
     await poll(() => page.evaluate(() => app.getActiveSession()?.name), { timeout: 300000 }).toBe(examples[0].files[0].name);
     await addImage(page, 'earlier.nii', GRIDS.pre);
     await deliverCord(page, GRIDS.pre);

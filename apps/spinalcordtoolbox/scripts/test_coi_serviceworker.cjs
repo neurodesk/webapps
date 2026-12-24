@@ -22,6 +22,7 @@ const context = {
     }
   },
   self: {
+    location: new URL('https://example.test/coi-serviceworker.js'),
     addEventListener(type, listener) {
       listeners.set(type, listener);
     },
@@ -36,7 +37,8 @@ const context = {
   },
   Request,
   Response,
-  Headers
+  Headers,
+  URL
 };
 
 vm.runInNewContext(source, context, { filename: 'coi-serviceworker.js' });
@@ -60,6 +62,17 @@ async function runFetch(fetchImpl, request = new Request('https://example.test/d
 }
 
 async function main() {
+  {
+    let handled = false;
+    listeners.get('fetch')({
+      request: new Request('https://192.168.1.20:8765/api/v1/info'),
+      respondWith() {
+        handled = true;
+      }
+    });
+    assert.equal(handled, false, 'the page makes its own requests to a compute server');
+  }
+
   {
     const response = await runFetch(() => Promise.resolve(new Response('ok', { status: 200 })));
     assert.equal(response.status, 200);

@@ -6,14 +6,14 @@ import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { MODELS } from "../src/config.js";
 import { decodeReferenceLabels, examples, matchLabels, readLabelTiff, reference } from "./reference.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const cells2dExample = examples.find((item) => item.id === "allen-cells-2d");
 const cells3dExample = examples.find((item) => item.id === "allen-cells-3d");
 
 async function loadExample(page, example) {
   await page.goto("./");
-  await page.getByRole("combobox", { name: "Input", exact: true }).selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 90000 });
+  await selectExample(page, example.id);
 }
 
 async function download(page, stage) {

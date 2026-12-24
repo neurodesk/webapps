@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { vitePreviewPlaywrightConfig } from './playwright-vite-preview.mjs';
+import { selectExample } from './load-example.mjs';
 
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -366,7 +367,7 @@ export function omopWorkflowTests(example, { expected, minRows = 1, automationPa
     await expect(page.locator('#technicalLog')).toHaveClass(/collapsed/);
     await expect(page.locator('#runButton')).toBeDisabled();
 
-    await page.locator('select[data-neurodesk-example]').selectOption(example.id);
+    await selectExample(page, example.id);
     const expectedLabel = example.files.length === 1
       ? example.files[0].name
       : new RegExp(`^${example.files.length} files`);
@@ -418,8 +419,7 @@ export function omopWorkflowTests(example, { expected, minRows = 1, automationPa
     await expect(control).toHaveAttribute('data-example-state', 'error');
     await page.unroute(url);
 
-    await picker.selectOption(example.id);
-    await expect(control).toHaveAttribute('data-example-state', 'ready', { timeout: 60_000 });
+    await selectExample(page, example.id);
     await expect(page.locator('#runButton')).toBeEnabled();
   });
 

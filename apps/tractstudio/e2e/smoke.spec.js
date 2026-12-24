@@ -8,6 +8,7 @@ import { parseTck, writeTck } from "../src/io/tck.js";
 import { parseTrk } from "../src/io/trk.js";
 import { parseTrx } from "../src/io/trx.js";
 import { generateSyntheticTractogram } from "../src/tractogram/synthetic.js";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
@@ -277,7 +278,7 @@ for (const example of examples) {
   test(`example ${example.id} loads hosted tractogram + MRI and exports refined TCK`, async ({ page }) => {
     test.setTimeout(120_000);
     await page.goto("./");
-    await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+    await selectExample(page, example.id);
     await expect(page.locator("#tractInfo")).toContainText(example.files[0].name, { timeout: 120_000 });
     await expect(page.locator("#volumeInfo")).toContainText(example.files[1].name, { timeout: 120_000 });
     await expect(page.locator("#runButton")).toBeEnabled();
@@ -308,10 +309,7 @@ test("a failed example download can retry the same example", async ({ page }) =>
   await expect(picker).toBeEnabled();
 
   await page.context().unroute(example.files[0].url);
-  await picker.selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", {
-    timeout: 120_000,
-  });
+  await selectExample(page, example.id);
   await expect(page.locator("#runButton")).toBeEnabled();
 });
 
@@ -347,8 +345,5 @@ test("cancelling during tractogram reading prevents a late commit and permits re
   await expect(page.locator("#runButton")).toBeDisabled();
   await expect(picker).toBeEnabled();
 
-  await picker.selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", {
-    timeout: 120_000,
-  });
+  await selectExample(page, example.id);
 });

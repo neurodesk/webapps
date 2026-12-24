@@ -6,6 +6,7 @@ import { test, expect } from "@playwright/test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { decode as decodePng, encode as encodePng } from "fast-png";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -225,7 +226,7 @@ test("pinned ISIC nevus example loads both captures, improves NCC at unit scale,
   test.setTimeout(180000);
   const example = examples[0];
   await page.goto("./");
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator("#fixedInfo")).toContainText(example.files[0].name, { timeout: 120000 });
   await expect(page.locator("#movingInfo")).toContainText(example.files[1].name, { timeout: 120000 });
   await expect(page.locator("#runButton")).toBeEnabled();

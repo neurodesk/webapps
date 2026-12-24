@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { decodeNiftiVolume, encodeNiftiGz } from '@neurodesk/dental-core';
 import { cbctExample, cbctFile, pinned, routeExample, routeModel } from './fixtures.mjs';
+import { selectExample } from '../../../test-utils/load-example.mjs';
 
 /**
  * Extract a tight central 1-patch clinical jaw ROI (96x96x80 @ 0.50 mm = 48x48x40 mm) from the
@@ -95,8 +96,7 @@ test('runs real DentalSegmentator 3D nnU-Net ONNX WASM inference on clinical CBC
 test('example loading loads pinned STS-3D CBCT cleanly', async ({ page }) => {
   await routeExample(page, cbctFile);
   await page.goto('./');
-  await page.getByRole('combobox', { name: 'Input', exact: true }).selectOption(cbctExample.id);
-  await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', { timeout: 30000 });
+  await selectExample(page, cbctExample.id);
   await expect(page.locator('#runBtn')).toBeEnabled();
 });
 

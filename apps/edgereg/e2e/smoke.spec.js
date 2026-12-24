@@ -6,6 +6,7 @@ import { mockExampleIntegrity } from "../../../test-utils/example-fixture-catalo
 import { test, expect } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { affineDifference, downsampledExamplePair, ncc, readVolume, resampleToGrid } from "../../../test-utils/registration-similarity.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(await readFile(new URL("../examples.json", import.meta.url), "utf8"));
 const exampleUrls = new Set(examples.flatMap((example) => example.files.map((file) => file.url)));
@@ -53,8 +54,7 @@ test("affine registration aligns the example T1 with the MNI template on the tem
   await serveExamples(page, (url) => files[url.split("/").pop()]);
   await page.goto("/");
   await configureExampleFixtures(page, files);
-  await page.locator("[data-neurodesk-example]").selectOption("t1-mni");
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120_000 });
+  await selectExample(page, "t1-mni");
   await expect(page.locator("#movingInfo")).toContainText("t1_crop.nii.gz");
   await expect(page.locator("#fixedInfo")).toContainText("tpl-MNI152NLin2009cAsym_res-01_T1w.nii.gz");
   await expect(page.locator("#resultList")).toBeEmpty();
@@ -82,8 +82,7 @@ test("affine registration aligns the example T1 with the MNI template on the tem
 test("cancellation keeps controls locked until registration exits", async ({ page }) => {
   await page.goto("/");
   await configureExampleFixtures(page);
-  await page.locator("[data-neurodesk-example]").selectOption("t1-mni");
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120_000 });
+  await selectExample(page, "t1-mni");
   await expect(page.locator("#resultList")).toBeEmpty();
   await page.locator("#runButton").click();
   const cancel = page.locator("#cancelButton");
@@ -102,7 +101,7 @@ test("cancellation keeps controls locked until registration exits", async ({ pag
 test("a failed replacement keeps the previous moving image and names it", async ({ page }) => {
   await page.goto("/");
   await configureExampleFixtures(page);
-  await page.locator("[data-neurodesk-example]").selectOption("t1-mni");
+  await selectExample(page, "t1-mni");
   await expect(page.locator("#runButton")).toBeEnabled({ timeout: 120_000 });
   await page.locator("#movingInput").setInputFiles({ name: "broken.nii", mimeType: "application/octet-stream", buffer: Buffer.from("not a NIfTI image") });
   await expect(page.locator("#statusText")).toHaveClass(/error/);
@@ -118,8 +117,7 @@ test("a failed example download keeps the loaded pair and can retry", async ({ p
   await page.goto("/");
   await configureExampleFixtures(page);
   const select = page.locator("[data-neurodesk-example]");
-  await select.selectOption("t1-mni");
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120_000 });
+  await selectExample(page, "t1-mni");
   await page.evaluate(name => caches.delete(name), VERIFIED_ASSET_CACHE);
   let failedRequests = 0;
   const failDownload = route => {
@@ -134,8 +132,7 @@ test("a failed example download keeps the loaded pair and can retry", async ({ p
   await expect(page.locator("#movingInfo")).toContainText("t1_crop.nii.gz");
   expect(failedRequests).toBeGreaterThan(0);
   await page.context().unroute("**/t1_crop.nii.gz", failDownload);
-  await select.selectOption("t1-mni");
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120_000 });
+  await selectExample(page, "t1-mni");
   await expect(page.locator("#runButton")).toBeEnabled();
 });
 
