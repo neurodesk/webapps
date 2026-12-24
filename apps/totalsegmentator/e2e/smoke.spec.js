@@ -2,6 +2,7 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
@@ -41,7 +42,7 @@ test("task, resolution and subset controls stay synchronized", async ({ page }) 
 test("CT example runs 3 mm segmentation, populates Results table and downloads NIfTI + TSV", async ({ page }) => {
   test.setTimeout(180000);
   await page.goto("/");
-  await page.locator("select[data-neurodesk-example]").selectOption("ct-abdomen");
+  await selectExample(page, "ct-abdomen");
   await expect(page.locator("#fileInfo")).toContainText("example_ct_sm.nii.gz", { timeout: 120000 });
   await expect(page.locator("#runButton")).toBeEnabled();
 
@@ -96,7 +97,7 @@ test("MRI example auto-selects total_mr and runs 3 mm segmentation on LPS scan",
   test.setTimeout(180000);
   await page.goto("/");
   await expect(page.locator("#taskSelect")).toHaveValue("total");
-  await page.locator("select[data-neurodesk-example]").selectOption("mr-abdomen");
+  await selectExample(page, "mr-abdomen");
   await expect(page.locator("#fileInfo")).toContainText("example_mr_sm.nii.gz", { timeout: 120000 });
   await expect(page.locator("#taskSelect")).toHaveValue("total_mr");
   await expect(page.locator("#resolutionSelect")).toHaveValue("fast");
@@ -131,8 +132,7 @@ for (const failure of ["download", "empty image"]) {
     await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error");
     await expect(page.locator("#runButton")).toBeDisabled();
     await expect(picker).toBeEnabled();
-    await picker.selectOption(example.id);
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+    await selectExample(page, example.id);
     await expect(page.locator("#runButton")).toBeEnabled();
     expect(attempts).toBe(2);
   });
@@ -162,6 +162,5 @@ test("cancelling during image reading prevents a late commit and permits retry",
   await expect(page.locator("#fileInfo")).toBeHidden();
   await expect(page.locator("#runButton")).toBeDisabled();
   await expect(picker).toBeEnabled();
-  await picker.selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+  await selectExample(page, example.id);
 });

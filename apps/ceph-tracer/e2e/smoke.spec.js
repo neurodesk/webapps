@@ -6,6 +6,7 @@ import { regressionFixtures, addRegressionFixture } from '../../../test-utils/ex
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { syntheticCephPng } from "../test/offline.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const automation = JSON.parse(
   readFileSync(new URL("../automation.json", import.meta.url), "utf8"),
@@ -141,11 +142,7 @@ for (const failure of ["download", "corrupt image"]) {
     expect(await page.locator("#progress").evaluate((el) => el.hasAttribute("value"))).toBe(true);
 
     await addRegressionFixture(page, example);
-    await picker.selectOption(example.id);
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute(
-      "data-example-state",
-      "ready",
-    );
+    await selectExample(page, example.id);
     await expect(page.locator("#runButton")).toBeEnabled();
     expect(attempts).toBe(2);
   });
@@ -236,11 +233,7 @@ test("cancelling during radiograph reading prevents a late commit and permits re
   await expect(page.locator("#runButton")).toBeDisabled();
 
   await addRegressionFixture(page, example);
-  await picker.selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute(
-    "data-example-state",
-    "ready",
-  );
+  await selectExample(page, example.id);
   await expect(page.locator("#runButton")).toBeEnabled();
 });
 

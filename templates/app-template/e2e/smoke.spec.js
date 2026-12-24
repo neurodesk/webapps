@@ -4,6 +4,7 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
@@ -60,7 +61,7 @@ for (const example of examples) {
       while (request.redirectedFrom()) request = request.redirectedFrom();
       return request.url() === example.files[0].url && response.ok();
     });
-    await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+    await selectExample(page, example.id);
     await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, { timeout: 120000 });
     await expect(page.locator("#runButton")).toBeEnabled();
     const inputBytes = await (await responsePromise).body();
@@ -91,8 +92,7 @@ for (const failure of ["download", "empty image"]) {
     await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error");
     await expect(page.locator("#runButton")).toBeDisabled();
     await expect(picker).toBeEnabled();
-    await picker.selectOption(example.id);
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready");
+    await selectExample(page, example.id);
     await expect(page.locator("#runButton")).toBeEnabled();
     expect(attempts).toBe(2);
   });
@@ -123,6 +123,5 @@ test("cancelling during image reading prevents a late commit and permits retry",
   await expect(page.locator("#fileInfo")).toBeHidden();
   await expect(page.locator("#runButton")).toBeDisabled();
   await expect(picker).toBeEnabled();
-  await picker.selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready");
+  await selectExample(page, example.id);
 });

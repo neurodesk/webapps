@@ -9,6 +9,7 @@ import { dropFolder } from "../../../test-utils/bids-folder-drop.mjs";
 import { fetchPinnedExample } from "../../../test-utils/registration-similarity.mjs";
 import { createNiftiFromData, decodeNiftiBuffer } from "@neurodesk/webapp-components/file-io/nifti";
 import { readSeries } from "@neurodesk/hmc";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 test("example inputs and mask resets preserve page-drop routing", async ({ page }) => {
   test.setTimeout(90000);
@@ -22,10 +23,8 @@ test("example inputs and mask resets preserve page-drop routing", async ({ page 
     await page.route(file.url, route => route.fulfill({ body: bytes.get(file.url), headers: { "access-control-allow-origin": "*", "cross-origin-resource-policy": "cross-origin" } }));
   }
   await page.goto("./");
-  const selector = page.getByRole("combobox", { name: "Input", exact: true });
   const loadExample = async () => {
-    await selector.selectOption(examples[0].id);
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 30000 });
+    await selectExample(page, examples[0].id);
   };
   const dropMask = async () => {
     await dropFolder(page, { "mask/routing-mask.nii": Buffer.from(maskNifti) });

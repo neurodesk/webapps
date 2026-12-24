@@ -6,6 +6,7 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { syntheticNifti } from "../../../test-utils/nifti-fixture.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const geExample = examples.find((e) => e.id === "ge-press-phantom");
@@ -24,7 +25,7 @@ test("functional MRS workflow: windowing, BOLD matching, 2D dynamic GLM, plots, 
   await page.goto("/");
 
   // Load multi-transient GE PRESS phantom example
-  await page.getByRole("combobox", { name: "Input", exact: true }).selectOption(geExample.id);
+  await selectExample(page, geExample.id);
   await expect(page.locator("#fileInfo")).toContainText(geExample.files[0].name, { timeout: 180000 });
   await expect(page.locator("#runButton")).toBeEnabled();
 

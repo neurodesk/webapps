@@ -13,6 +13,7 @@ import { createHash } from "node:crypto";
 import { analysisSpec, createJob, exportGiis, hrf, readAnalysisInputs, readGifti, readLossless, readOldSchoolHrf, runJob, writeLossless } from "@neurodesk/samsrf/node";
 import { freeSurferSurface, giftiRun, matFile } from "../../../packages/samsrf/test/fixtures.js";
 import { serveSite } from "../../../test-utils/serve-site.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
@@ -51,8 +52,7 @@ async function exampleBytes(file) {
 async function loadExample(page) {
   await serveLocalExample(page);
   await page.goto("/");
-  await page.getByRole("combobox", { name: "Input", exact: true }).selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 300000 });
+  await selectExample(page, example.id);
   await expect(page.locator("#runsInfo")).toContainText("lh_uBars2.gii");
 }
 
@@ -332,8 +332,7 @@ test("a failed example download can be retried", async ({ page }) => {
   await picker.selectOption(example.id);
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error", { timeout: 300000 });
   await expect(page.locator("#runButton")).toBeDisabled();
-  await picker.selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 300000 });
+  await selectExample(page, example.id);
   await expect(page.locator("#runButton")).toBeEnabled();
   expect(attempts).toBe(2);
 });

@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { readNiftiFrames } from "@neurodesk/webapp-components/file-io";
 import { TRT, adoptPair, pinnedBytes, routeExample, syntheticPair } from "./fixtures.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const native = JSON.parse(readFileSync(new URL("./native-reference.json", import.meta.url), "utf8"));
@@ -279,7 +280,7 @@ for (const example of examples.filter((entry) => entry.method === "pyhysco")) {
     test.setTimeout(180000);
     await routeExample(page.context(), [...exampleUrls, native.url]);
     await page.goto("/");
-    await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+    await selectExample(page, example.id);
     await expect(page.locator("#fileInfo")).toHaveText("Image 1: sub-01_dir-AP_dwi.nii.gz · j- · b = 0 mean of 13/13", { timeout: 120000 });
     await expect(page.locator("#pairInfo")).toHaveText("Image 2: sub-01_dir-PA_epi.nii.gz · j · b = 0 mean of 8/8");
     await page.locator("#runButton").click();
@@ -319,8 +320,7 @@ for (const [failure, example] of [["download", examples[0]], ["empty image", exa
     await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error");
     await expect(page.locator("#runButton")).toBeDisabled();
     await expect(picker).toBeEnabled();
-    await picker.selectOption(example.id);
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+    await selectExample(page, example.id);
     await expect(page.locator("#runButton")).toBeEnabled();
     expect(attempts).toBe(2);
   });
@@ -351,6 +351,5 @@ test("cancelling during image reading prevents a late commit and permits retry",
   await expect(page.locator("#fileInfo")).toBeHidden();
   await expect(page.locator("#runButton")).toBeDisabled();
   await expect(picker).toBeEnabled();
-  await picker.selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+  await selectExample(page, example.id);
 });

@@ -9,6 +9,7 @@ import { readNiftiFrames } from "@neurodesk/webapp-components/file-io";
 import { oversizedHeaderDwi, squareSeries } from "./fixtures.mjs";
 import { dicomSeries } from "../../../test-utils/dicom-fixture.mjs";
 import { dropFolder, exampleBidsTree } from "../../../test-utils/bids-folder-drop.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const imageUrl = examples[0].files.find((file) => file.role === "image").url;
@@ -135,7 +136,7 @@ for (const example of examples) {
   test(`example ${example.id} removes ringing and downloads the image and gradients`, async ({ page }) => {
     test.setTimeout(180000);
     await page.goto("/");
-    await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+    await selectExample(page, example.id);
     await expect(page.locator("#fileInfo")).toContainText("sub-107_dir-AP_desc-fullbrain8vol_dwi.nii.gz · 120×120×75×8 · bval, bvec", { timeout: 120000 });
     await page.locator("#runButton").click();
     await expect(page.locator("#statusText")).toHaveText("Ringing removed from 8 volumes", { timeout: 120000 });
@@ -172,8 +173,7 @@ for (const failure of ["download", "empty image"]) {
     await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error");
     await expect(page.locator("#runButton")).toBeDisabled();
     await expect(picker).toBeEnabled();
-    await picker.selectOption(example.id);
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+    await selectExample(page, example.id);
     await expect(page.locator("#runButton")).toBeEnabled();
     expect(attempts).toBe(2);
   });
@@ -204,8 +204,7 @@ test("cancelling during image reading prevents a late commit and permits retry",
   await expect(page.locator("#fileInfo")).toBeHidden();
   await expect(page.locator("#runButton")).toBeDisabled();
   await expect(picker).toBeEnabled();
-  await picker.selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+  await selectExample(page, example.id);
 });
 
 test("the automation operation returns the image, gradients and acquisition sidecar", async ({ page }) => {

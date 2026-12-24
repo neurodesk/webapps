@@ -4,6 +4,7 @@ import { checkReportViews } from "../../../test-utils/dental-file-drop.mjs";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { syntheticWearPairFiles } from "../test/offline.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = regressionFixtures('ios-superimpose');
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -17,7 +18,7 @@ test("boots cleanly, runs pinned synthetic ICP wear superimposition, and renders
   await expect(page.locator("#runButton")).toBeDisabled();
 
   await addRegressionFixture(page, example);
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator("#t1FileInfo")).toContainText("synthetic-arch-t1.stl", { timeout: 60000 });
   await expect(page.locator("#t2FileInfo")).toContainText("synthetic-arch-t2.stl", { timeout: 60000 });
   await expect(page.locator("#runButton")).toBeEnabled();
@@ -61,8 +62,7 @@ test("example failure retries cleanly and neurodeskAutomation exports verified a
   await picker.selectOption(example.id);
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error");
   await addRegressionFixture(page, example);
-  await picker.selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready");
+  await selectExample(page, example.id);
 
   await page.locator("#neurodesk-input-transfer").setInputFiles(pair.t1);
   await page.evaluate(() => globalThis.neurodeskAutomation.dispatch("adopt", { role: "baseline" }));

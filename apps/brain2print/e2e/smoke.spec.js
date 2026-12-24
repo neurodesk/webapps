@@ -9,6 +9,7 @@ import { test, expect } from "@playwright/test";
 import { dicomSeries } from "../../../test-utils/dicom-fixture.mjs";
 import { hardwareGpu } from "../../../test-utils/hardware-gpu.mjs";
 import { inspectStl, labels, voxelVolume } from "./mesh-geometry.js";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 
@@ -197,7 +198,7 @@ test("a failed replacement disables segmentation of the previous image", async (
   await page.context().route("**/browserqc/t1_crop.nii.gz", route => route.fulfill({ body: readFileSync(fixture) }));
   await page.goto("/");
   await mockExampleIntegrity(page, examples[0].files, readFileSync(fixture));
-  await page.locator("[data-neurodesk-example]").selectOption("t1-brain");
+  await selectExample(page, "t1-brain");
   await expect(page.locator("#segmentButton")).toBeEnabled({ timeout: 30000 });
   await page.setInputFiles("#imageInput", { name: "broken.nii", mimeType: "application/octet-stream", buffer: Buffer.from("invalid nifti") });
   await expect(page.locator("#statusText")).toHaveClass(/error/);

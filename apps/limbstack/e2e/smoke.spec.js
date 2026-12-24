@@ -3,6 +3,7 @@ import { download } from "../../../test-utils/analysis-workflow.mjs";
 import { verifyOffline } from "../test/offline.mjs";
 import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = [...regressionFixtures('limbstack'), ...JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"))];
 
@@ -27,7 +28,7 @@ test.describe("LimbStack MRI", () => {
     const selector = page.locator("select[data-neurodesk-example]");
     await expect(selector).toBeVisible();
     await addRegressionFixture(page, regressionFixtures('limbstack')[0]);
-    await selector.selectOption("synthetic-lower-limb");
+    await selectExample(page, "synthetic-lower-limb");
 
     // Wait for classification summary to appear and Run to enable
     await expect(page.locator("#fileInfo")).toContainText("3 stacks", { timeout: 30_000 });
@@ -116,8 +117,7 @@ test.describe("LimbStack MRI", () => {
     // Retry should succeed once network recovers
     shouldFail = false;
     await addRegressionFixture(page, example);
-    await selector.selectOption(example.id);
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 30_000 });
+    await selectExample(page, example.id);
     await expect(page.locator("#fileInfo")).toContainText("3 stacks");
     await expect(page.locator("#runButton")).toBeEnabled();
   });
@@ -149,7 +149,7 @@ test.describe("LimbStack MRI", () => {
 
     // Retry after cancellation succeeds
     await addRegressionFixture(page, example);
-    await selector.selectOption(example.id);
+    await selectExample(page, example.id);
     await expect(page.locator("#fileInfo")).toContainText("3 stacks", { timeout: 30_000 });
     await expect(page.locator("#runButton")).toBeEnabled();
   });

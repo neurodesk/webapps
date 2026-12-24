@@ -5,6 +5,7 @@ import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { DEFAULT_MODEL_ID, modelById } from "@neurodesk/blastct/models";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const primaryExample = examples[0];
@@ -101,8 +102,7 @@ test("hosted example loads cleanly, handles download failure retry, and reaches 
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error");
   await expect(page.locator("#runButton")).toBeDisabled();
 
-  await picker.selectOption(primaryExample.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+  await selectExample(page, primaryExample.id);
   await expect(page.locator("#fileInfo")).toContainText("201 × 201 × 149");
   await expect(page.locator("#runButton")).toBeEnabled();
   expect(attempts).toBe(2);
@@ -132,8 +132,7 @@ test("cancelling during example read prevents a late commit and permits retry", 
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "cancelled");
   await expect(page.locator("#fileInfo")).toBeHidden();
   await expect(page.locator("#runButton")).toBeDisabled();
-  await picker.selectOption(primaryExample.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+  await selectExample(page, primaryExample.id);
   await expect(page.locator("#runButton")).toBeEnabled();
 });
 
@@ -146,8 +145,7 @@ test("cancelling a running segmentation terminates the worker and re-enables con
   });
   await page.goto("./");
   const picker = page.getByRole("combobox", { name: "Input", exact: true });
-  await picker.selectOption(primaryExample.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+  await selectExample(page, primaryExample.id);
   await page.locator("#runButton").click();
   await expect(page.locator("#cancelButton")).toBeVisible();
   await expect(page.locator("#statusText")).toContainText(/Starting BLAST-CT segmentation|Reading head CT volume|Downloading the BLAST-CT model/, { timeout: 30000 });
@@ -162,8 +160,7 @@ test("segments hosted head CT example matching upstream BLAST-CT v2.1.0 checkpoi
   test.setTimeout(10 * 60 * 1000);
   await page.goto("./");
   const picker = page.getByRole("combobox", { name: "Input", exact: true });
-  await picker.selectOption(primaryExample.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+  await selectExample(page, primaryExample.id);
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toHaveText(/^Segmentation complete · /, { timeout: 9 * 60 * 1000 });
   await expect(page.locator("#labelLegend")).toBeVisible();

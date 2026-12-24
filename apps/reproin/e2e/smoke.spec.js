@@ -4,6 +4,7 @@ import { test, expect } from "@playwright/test";
 import { verifyStandaloneDialog } from "../../../test-utils/standalone-dialog.mjs";
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const example = examples[0];
@@ -49,7 +50,7 @@ test("Standalone links the reproinx release with its dcm2niix prerequisite", asy
 test(`example ${example.id} converts to BIDS and downloads the dataset`, async ({ page }) => {
   test.setTimeout(300000);
   await page.goto("/");
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toHaveText(`${example.files.length} DICOM files`, { timeout: 240000 });
   await expect(page.locator("#sessionSummary")).toBeVisible();
   await expect(page.locator("#sessionRows tr").first()).toBeVisible({ timeout: 30000 });
@@ -69,7 +70,7 @@ test(`example ${example.id} converts to BIDS and downloads the dataset`, async (
 test("Undo restores an example after a replacement page drop", async ({ page }) => {
   test.setTimeout(180000);
   await page.goto("/");
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toHaveText(`${example.files.length} DICOM files`, { timeout: 120000 });
   await page.evaluate(() => {
     const transfer = new DataTransfer();
@@ -84,7 +85,7 @@ test("Undo restores an example after a replacement page drop", async ({ page }) 
 test("cancelling archive creation never publishes the dataset", async ({ page }) => {
   test.setTimeout(300000);
   await page.goto("/");
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toHaveText(`${example.files.length} DICOM files`, { timeout: 240000 });
   await page.evaluate(() => {
     const stream = Blob.prototype.stream;
@@ -137,10 +138,7 @@ test("a failed example download can retry", async ({ page }) => {
   await picker.selectOption(example.id);
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error");
   await expect(page.locator("#runButton")).toBeDisabled();
-  await picker.selectOption(example.id);
-  const selector = page.locator("[data-neurodesk-examples]");
-  await expect(selector).not.toHaveAttribute("data-example-state", "loading", { timeout: 60000 });
-  expect(await selector.getAttribute("data-example-state"), await selector.innerText()).toBe("ready");
+  await selectExample(page, example.id);
   await expect(page.locator("#runButton")).toBeEnabled();
   expect(attempts).toBe(2);
 });

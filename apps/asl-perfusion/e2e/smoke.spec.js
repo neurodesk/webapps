@@ -5,6 +5,7 @@ import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { analysisBrowserTests } from "../../../test-utils/analysis-workflows.mjs";
 import { dicomSeries } from "../../../test-utils/dicom-fixture.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
@@ -49,8 +50,8 @@ test("a new ASL acquisition restores personal timings and drops every example sc
     let request = response.request();
     while (request.redirectedFrom()) request = request.redirectedFrom();
     return response.ok() && request.url() === control.url;
-  }, { timeout: 120000 });
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  });
+  await selectExample(page, example.id);
   const buffer = await (await downloaded).body();
   await expect(page.locator("#runButton")).toBeEnabled({ timeout: 120000 });
   await expect(delay).toHaveValue(String(example.automation.parameters.delay));

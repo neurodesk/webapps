@@ -5,6 +5,7 @@ import { gunzipSync } from "node:zlib";
 import { unzipSync } from "fflate";
 import { fetchPinnedExample } from "../../../test-utils/registration-similarity.mjs";
 import { readNiftiFrames } from "@neurodesk/webapp-components/file-io/nifti";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const [example] = JSON.parse(await readFile(new URL("../examples.json", import.meta.url), "utf8"));
 const referencePath = new URL("../../../packages/hmc/validation/browser-reference.json", import.meta.url);
@@ -29,8 +30,7 @@ for (const method of ["trivial", "gp"]) {
     const failures = [];
     page.on("pageerror", error => failures.push(error.message));
     await page.goto("./");
-    await page.locator("select[data-neurodesk-example]").selectOption(example.id);
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+    await selectExample(page, example.id);
     await expect(page.locator("#runButton")).toBeEnabled({ timeout: 120000 });
     await page.locator("#method").selectOption(method);
     await page.locator("#runButton").click();

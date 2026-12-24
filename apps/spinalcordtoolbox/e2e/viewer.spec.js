@@ -1,5 +1,6 @@
 import { expect as baseExpect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { selectExample } from '../../../test-utils/load-example.mjs';
 
 // The viewer is FreeBrowse around NiiVue 1.0, mounted in an open shadow root
 // on #freebrowseViewer. Playwright locators pierce open shadow roots.
@@ -89,7 +90,7 @@ test.describe('FreeBrowse viewer', () => {
     await expect(page.locator('#viewerInfoPrimary')).toContainText('zoom');
 
     const example = examples[0];
-    await page.locator('select[data-neurodesk-example]').selectOption(example.id);
+    await selectExample(page, example.id);
     await poll(() => page.evaluate(() => app.nv.volumes.map(volume => volume.name)), { timeout: 240000 }).toEqual([example.files[0].name]);
     expect(await page.evaluate(() => app.nv.backend)).toBe('webgl2');
 

@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { aarizExample, aarizFile, routeExample, routeModel } from './fixtures.mjs';
+import { selectExample } from '../../../test-utils/load-example.mjs';
 
 test('detects 29 landmarks on real CC-BY-4.0 Aariz clinical lateral cephalogram via ONNX Runtime Web WASM and downloads report', async ({ page }) => {
   test.setTimeout(180000);
@@ -12,8 +13,7 @@ test('detects 29 landmarks on real CC-BY-4.0 Aariz clinical lateral cephalogram 
   await expect(page.locator('#runBtn')).toBeDisabled();
   expect(await page.evaluate(() => self.crossOriginIsolated)).toBe(true);
 
-  await page.getByRole('combobox', { name: 'Input', exact: true }).selectOption(aarizExample.id);
-  await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', { timeout: 30000 });
+  await selectExample(page, aarizExample.id);
   await expect(page.locator('#runBtn')).toBeEnabled();
 
   await page.locator('#settingsSection').evaluate((el) => { el.open = true; });

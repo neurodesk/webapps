@@ -7,6 +7,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { dicomSeries, explicit, localizerFile } from '../../../test-utils/dicom-fixture.mjs';
 import { PREFIX_BYTES } from '../src/dicom-index.js';
+import { selectExample } from '../../../test-utils/load-example.mjs';
 
 const [example] = JSON.parse(readFileSync(new URL('../examples.json', import.meta.url), 'utf8'));
 const EXAMPLE_SERIES = 'Series 5: anat-T1w · 1 image';
@@ -35,8 +36,7 @@ test('the shared app bar owns information actions and the page is cross-origin i
 test('the example opens as multi-series that converts, downloads and explains its header', async ({ page }) => {
   test.setTimeout(300000);
   await page.goto('./');
-  await picker(page).selectOption(example.id);
-  await expect(exampleState(page)).toHaveAttribute('data-example-state', 'ready', { timeout: 180000 });
+  await selectExample(page, example.id);
   await expect(page.locator('#emptyState')).toBeHidden();
   await expect(page.locator('#fileInfo')).toHaveText('6 images · 5 series');
   await expect(status(page)).toHaveText(EXAMPLE_SERIES, { timeout: 120000 });
@@ -217,8 +217,7 @@ for (const failure of ['download', 'corrupt download']) {
     await expect(page.locator('#protocolButton')).toBeDisabled();
     await expect(picker(page)).toBeEnabled();
     failing = false;
-    await picker(page).selectOption(example.id);
-    await expect(exampleState(page)).toHaveAttribute('data-example-state', 'ready', { timeout: 60000 });
+    await selectExample(page, example.id);
     await expect(page.locator('#fileInfo')).toHaveText('4 images · 1 series');
     await expect(status(page)).toHaveText('Series 7: test_scan_7 · 1 image', { timeout: 60000 });
   });
@@ -262,8 +261,7 @@ test('cancelling while headers are read commits nothing and permits a retry', as
   await expect(status(page)).toHaveText('Reading DICOM headers cancelled');
   await expect(page.locator('#fileInfo')).toBeHidden();
   await expect(page.locator('#seriesList .nd-volume-toggle')).toHaveCount(0);
-  await picker(page).selectOption(example.id);
-  await expect(exampleState(page)).toHaveAttribute('data-example-state', 'ready', { timeout: 60000 });
+  await selectExample(page, example.id);
   await expect(page.locator('#fileInfo')).toHaveText('4 images · 1 series');
   await expect(status(page)).toHaveText('Series 7: test_scan_7 · 1 image', { timeout: 60000 });
 });

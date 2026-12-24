@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { analyse } from "../src/pipeline.js";
 import { syntheticImage } from "../src/synthetic.js";
 import { writeTiffStack } from "../test/tiff-fixture.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
@@ -36,7 +37,7 @@ function expectBigFishSpots(rows, expected, axes) {
 
 async function loadExample(page) {
   await page.goto("/");
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toHaveText("experiment_1_smfish_fov_1.tif · 23 × 650 × 500 · uint16", { timeout: 120000 });
   await expect(page.locator("#labelField")).toContainText("experiment_1_cell_label.tif · 2 cells");
   await expect(page.locator("#runButton")).toBeEnabled();
@@ -127,8 +128,7 @@ test("a failed example download can be retried", async ({ page }) => {
   expect(failed).toBeGreaterThan(0);
   failing = false;
   await expect(picker).toBeEnabled();
-  await picker.selectOption(example.id);
-  await expect(state).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toHaveText("experiment_1_smfish_fov_1.tif · 23 × 650 × 500 · uint16");
   await expect(page.locator("#runButton")).toBeEnabled();
   expect(attempts).toBe(failed + 1);
@@ -165,8 +165,7 @@ test("cancelling an example download permits retry", async ({ page }) => {
   release();
   await expect(page.locator("#fileInfo")).toBeHidden();
   await expect(page.locator("#runButton")).toBeDisabled();
-  await picker.selectOption(example.id);
-  await expect(state).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toHaveText("experiment_1_smfish_fov_1.tif · 23 × 650 × 500 · uint16");
   await expect(page.locator("#runButton")).toBeEnabled();
   expect(attempts).toBe(2);

@@ -3,6 +3,7 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { dicomSeries } from '../../../test-utils/dicom-fixture.mjs';
+import { selectExample } from '../../../test-utils/load-example.mjs';
 
 const [example] = JSON.parse(readFileSync(new URL('../examples.json', import.meta.url), 'utf8'));
 
@@ -20,7 +21,7 @@ async function settledCanvas(canvas) {
 test('the example image can be windowed from the keyboard in FreeBrowse', async ({ page }) => {
   test.setTimeout(300000);
   await page.goto('./');
-  await page.getByRole('combobox', { name: 'Input', exact: true }).selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator('#statusText')).toHaveText('Series 5: anat-T1w · 1 image', { timeout: 240000 });
   const viewer = page.locator('#freebrowseViewer');
   const canvas = viewer.locator('canvas');

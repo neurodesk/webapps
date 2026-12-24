@@ -6,6 +6,7 @@ import { test, expect } from "@playwright/test";
 import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { unzipSync, strFromU8 } from "fflate";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const group = examples.find((e) => e.id === "philips-press-group");
@@ -42,8 +43,7 @@ async function groupFiles(request, extra = []) {
 }
 
 async function selectGroupExample(page) {
-  await page.getByRole("combobox", { name: "Input", exact: true }).selectOption(group.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+  await selectExample(page, group.id);
   await expect(page.locator("#datasetSelect option")).toHaveCount(2);
   await expect(page.locator("#runButton")).toHaveText("Fit all 2 datasets");
   await expect(page.locator("#runSelectedButton")).toBeVisible();

@@ -4,6 +4,7 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { examples, series4d } from "./fixtures.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
 const [example] = examples;
@@ -66,8 +67,7 @@ test("analysis errors and technical lifecycle messages stay in separate logs", a
 test("an areas count outside the offered range is refused at its field", async ({ page }) => {
   test.setTimeout(180000);
   await page.goto("./");
-  await page.getByRole("combobox", { name: "Input", exact: true }).selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+  await selectExample(page, example.id);
   await page.locator("#advancedSettings").evaluate((section) => { section.open = true; });
   await page.locator("#areas").fill("11");
   await page.locator("#runButton").click();
@@ -78,8 +78,7 @@ test("an areas count outside the offered range is refused at its field", async (
 test("cancelling a run stops its worker, leaves no output and permits a retry", async ({ page }) => {
   test.setTimeout(180000);
   await page.goto("./");
-  await page.getByRole("combobox", { name: "Input", exact: true }).selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+  await selectExample(page, example.id);
   const started = page.waitForEvent("worker", (worker) => worker.url().includes("/assets/worker-"));
   await page.locator("#runButton").click();
   const worker = await started;
@@ -125,8 +124,7 @@ for (const failure of ["download", "empty image"]) {
     await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error");
     await expect(page.locator("#runButton")).toBeDisabled();
     await expect(picker).toBeEnabled();
-    await picker.selectOption(example.id);
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+    await selectExample(page, example.id);
     await expect(page.locator("#runButton")).toBeEnabled();
     expect(attempts).toBe(2);
   });
@@ -156,7 +154,6 @@ test("cancelling during image reading prevents a late commit and permits retry",
   await expect(page.locator("#fileInfo")).toBeHidden();
   await expect(page.locator("#runButton")).toBeDisabled();
   await expect(picker).toBeEnabled();
-  await picker.selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+  await selectExample(page, example.id);
   await expect(page.locator("#runButton")).toBeEnabled();
 });

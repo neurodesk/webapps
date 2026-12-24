@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { decode } from "fast-png";
 import { syntheticSoftProfilePng } from "../test/offline.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const automation = JSON.parse(
   readFileSync(new URL("../automation.json", import.meta.url), "utf8"),
@@ -87,7 +88,7 @@ test("real pinned example computes all analyses, handles landmark nudge, photo m
   await page.goto("./");
 
   await addRegressionFixture(page, example);
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, {
     timeout: 60000,
   });
@@ -279,11 +280,7 @@ for (const failure of ["download", "corrupt image"]) {
     expect(await page.locator("#progress").evaluate((el) => el.hasAttribute("value"))).toBe(true);
 
     await addRegressionFixture(page, example);
-    await picker.selectOption(example.id);
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute(
-      "data-example-state",
-      "ready",
-    );
+    await selectExample(page, example.id);
     await expect(page.locator("#runButton")).toBeEnabled();
     expect(attempts).toBe(2);
   });
@@ -450,8 +447,7 @@ test("Aariz clinical example auto-applies 10 px/mm calibration and preserves it 
 
   await page.goto("./");
   const picker = page.getByRole("combobox", { name: "Input", exact: true });
-  await picker.selectOption(clinical.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 30000 });
+  await selectExample(page, clinical.id);
   await expect(page.locator("#fileInfo")).toContainText("10.0 px/mm (Aariz clinical)");
   await expect(page.locator("#pixelsPerMm")).toHaveValue("10");
 

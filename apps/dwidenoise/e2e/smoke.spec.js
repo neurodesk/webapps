@@ -10,6 +10,7 @@ import { CHUNK_VOXELS, loadDwidenoise } from "@neurodesk/dwidenoise";
 import { dwiSeries, oversizedHeaderDwi } from "./fixtures.mjs";
 import { dicomSeries } from "../../../test-utils/dicom-fixture.mjs";
 import { dropFolder, exampleBidsTree } from "../../../test-utils/bids-folder-drop.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const imageUrl = examples[0].files.find((file) => file.role === "image").url;
@@ -313,7 +314,7 @@ for (const example of examples) {
     test.setTimeout(300000);
     const run = EXAMPLE_RUNS[example.id];
     await page.goto("/");
-    await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+    await selectExample(page, example.id);
     await expect(page.locator("#fileInfo")).toContainText(run.image, { timeout: 120000 });
     await expect(page.locator("#fileInfo")).toContainText(run.info);
     await page.locator("#runButton").click();
@@ -352,12 +353,8 @@ for (const failure of ["download", "empty image"]) {
     await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error");
     await expect(page.locator("#runButton")).toBeDisabled();
     await expect(picker).toBeEnabled();
-    await picker.selectOption(example.id);
-    // Wait for either outcome, then check the status text: a failed retry names its cause.
-    const selector = page.locator("[data-neurodesk-examples]");
-    await expect(selector).toHaveAttribute("data-example-state", /^(ready|error)$/, { timeout: 120000 });
-    await expect(selector.getByRole("status")).toHaveText(`${example.label} loaded.`);
-    await expect(selector).toHaveAttribute("data-example-state", "ready");
+    await selectExample(page, example.id);
+    await expect(page.locator("[data-neurodesk-examples]").getByRole("status")).toHaveText(`${example.label} loaded.`);
     await expect(page.locator("#runButton")).toBeEnabled();
     expect(attempts).toBe(2);
   });
@@ -388,8 +385,7 @@ test("cancelling during image reading prevents a late commit and permits retry",
   await expect(page.locator("#fileInfo")).toBeHidden();
   await expect(page.locator("#runButton")).toBeDisabled();
   await expect(picker).toBeEnabled();
-  await picker.selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+  await selectExample(page, example.id);
 });
 
 test("the automation operation returns the image, gradients and acquisition sidecar", async ({ page }) => {

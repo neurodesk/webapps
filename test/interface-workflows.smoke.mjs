@@ -25,6 +25,7 @@ import { syntheticImage } from '../apps/spot-detection/src/synthetic.js';
 import { writeTiffStack as writeSpotTiff } from '../apps/spot-detection/test/tiff-fixture.mjs';
 import { syntheticMosaic } from '../apps/stitching/test/synthetic.js';
 import { encodeTiff } from '../packages/components/test/fixtures/tiff-writer.mjs';
+import { selectExample } from '../test-utils/load-example.mjs';
 
 function nifti(name, value = 20) {
   const buffer = Buffer.alloc(352 + 4096, 0);
@@ -1554,8 +1555,7 @@ try {
       await pendingExample?.abort().catch(() => {});
     }
 
-    await picker.selectOption(example.id);
-    await expect(selector).toHaveAttribute('data-example-state', 'ready', { timeout: 60000 });
+    await selectExample(page, example.id);
     await expect(file).toBeVisible();
     await expect(file).toHaveText(asset.name);
     await expect(status).toHaveText('MRI loaded');
@@ -1581,8 +1581,7 @@ try {
   await check('pipeline-builder', async page => {
     await expect(page.locator('#statusText')).toContainText('operations from the Neurodesk catalog', { timeout: 60000 });
     await expect(page.locator('#technicalLog')).toHaveClass(/collapsed/);
-    await page.getByRole('combobox', { name: 'Input', exact: true }).selectOption('t1-segmentation');
-    await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', { timeout: 60000 });
+    await selectExample(page, 't1-segmentation');
     await expect(page.locator('#validationSummary')).toHaveText('Valid · 3 steps.');
     await page.getByRole('button', { name: 'brain', exact: true }).tap();
     const parameters = page.locator('#stepEditor details');

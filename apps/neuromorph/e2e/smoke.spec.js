@@ -3,6 +3,7 @@
 // (validation/neurom-reference.json).
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
@@ -88,8 +89,7 @@ for (const example of examples) {
     const file = example.files[0];
     const expected = reference.morphologies.find((m) => m.file === file.name);
     await page.goto("/");
-    await page.locator("select[data-neurodesk-example]").selectOption(example.id);
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+    await selectExample(page, example.id);
     await expect(page.locator("#fileInfo")).toHaveText(file.name);
     await expect(page.locator("#emptyState")).toBeHidden();
     await expect(page.locator("#legend")).toContainText("Basal dendrite");
@@ -137,8 +137,7 @@ test("a failed example download can be retried", async ({ page }) => {
   await picker.selectOption(example.id);
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error");
   await expect(page.locator("#runButton")).toBeDisabled();
-  await picker.selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+  await selectExample(page, example.id);
   await expect(page.locator("#runButton")).toBeEnabled();
   expect(attempts).toBe(2);
 });
@@ -160,8 +159,7 @@ test("cancelling an example download keeps the workspace empty and permits retry
   await expect(page.locator("#fileInfo")).toBeHidden();
   await expect(page.locator("#runButton")).toBeDisabled();
   await page.unroute(example.files[0].url);
-  await picker.selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+  await selectExample(page, example.id);
   await expect(page.locator("#runButton")).toBeEnabled();
 });
 

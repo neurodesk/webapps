@@ -4,6 +4,7 @@ import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { encode as encodePng } from "fast-png";
 import examples from "../examples.json" with { type: "json" };
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
 const [example] = examples;
@@ -48,8 +49,7 @@ test("a file that is not a 2D image is refused, and the run stays unavailable", 
 test("a threshold outside 0.01-0.99 is refused at its field", async ({ page }) => {
   test.setTimeout(120000);
   await page.goto("./");
-  await page.getByRole("combobox", { name: "Input", exact: true }).selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 90000 });
+  await selectExample(page, example.id);
   await page.locator("#advancedSettings > summary").click();
   await page.locator("#probThresh").fill("1.5");
   await page.locator("#advancedSettings > summary").click();
@@ -78,8 +78,7 @@ for (const failure of ["download", "unreadable image"]) {
     await picker.selectOption(example.id);
     await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error", { timeout: 60000 });
     await expect(page.locator("#runButton")).toBeDisabled();
-    await picker.selectOption(example.id);
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 90000 });
+    await selectExample(page, example.id);
     await expect(page.locator("#fileInfo")).toHaveText(`${exampleFile.name} · 512 × 512 · TIFF`);
     await expect(page.locator("#runButton")).toBeEnabled();
     expect(attempts).toBe(2);
@@ -107,8 +106,7 @@ test("cancelling the example download leaves no input and permits a retry", asyn
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "cancelled");
   await expect(page.locator("#fileInfo")).toBeHidden();
   await expect(page.locator("#runButton")).toBeDisabled();
-  await picker.selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 90000 });
+  await selectExample(page, example.id);
 });
 
 test("contrast Auto ignores hot-pixel outliers on 16-bit microscopy while Reset restores header bounds", async ({ page }) => {

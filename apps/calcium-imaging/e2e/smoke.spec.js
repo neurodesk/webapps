@@ -9,6 +9,7 @@ import { analyse, borderMargin, motionCorrect } from "../src/core/pipeline.js";
 import { readSettings } from "../src/config.js";
 import { parseShiftsCsv, roisCsv, shiftsCsv, tracesCsv } from "../src/outputs.js";
 import { example, exampleBytes, exampleFile, omeStack, sha256, syntheticMovie, tiff } from "./fixtures.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
 const caiman = JSON.parse(readFileSync(new URL("../validation/caiman-rigid-shifts.json", import.meta.url), "utf8"));
@@ -90,7 +91,7 @@ test("page is cross-origin isolated (COOP/COEP active)", async ({ page }) => {
 test(`example ${example.id}: rigid shifts equal CaImAn's and every output equals the Node pipeline`, async ({ page }) => {
   test.setTimeout(420000);
   await page.goto("/");
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toContainText(`${exampleFile.name} · 256 × 256 · 400 frames · uint16 · 3.906 Hz`, { timeout: 180000 });
   await expect(page.locator("#frameRate")).toHaveValue("3.90625");
   await openAdvanced(page);
@@ -146,7 +147,7 @@ test(`example ${example.id}: rigid shifts equal CaImAn's and every output equals
 test("piecewise rigid motion correction writes patch shifts within the allowed deviation", async ({ page }) => {
   test.setTimeout(420000);
   await page.goto("/");
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator("#runButton")).toBeEnabled({ timeout: 180000 });
   await page.locator("#motion").selectOption("piecewise");
   await runAndWait(page);
@@ -273,7 +274,7 @@ test("the registered movie TIFF is built only when it is downloaded", async ({ p
 test("cancelling a run stops its workers, leaves no output and permits a complete retry", async ({ page }) => {
   test.setTimeout(420000);
   await page.goto("/");
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator("#runButton")).toBeEnabled({ timeout: 180000 });
   await page.locator("#motion").selectOption("piecewise");
   await page.locator("#runButton").click();
@@ -303,8 +304,7 @@ for (const failure of ["download", "corrupt bytes"]) {
     await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error");
     await expect(page.locator("#runButton")).toBeDisabled();
     await expect(picker).toBeEnabled();
-    await picker.selectOption(example.id);
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 180000 });
+    await selectExample(page, example.id);
     await expect(page.locator("#runButton")).toBeEnabled();
     expect(attempts).toBe(2);
   });
@@ -334,8 +334,7 @@ test("cancelling during movie reading prevents a late commit and permits retry",
   await expect(page.locator("#fileInfo")).toBeHidden();
   await expect(page.locator("#runButton")).toBeDisabled();
   await expect(picker).toBeEnabled();
-  await picker.selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 180000 });
+  await selectExample(page, example.id);
   await expect(page.locator("#runButton")).toBeEnabled();
 });
 

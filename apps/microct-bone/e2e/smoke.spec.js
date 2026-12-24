@@ -2,6 +2,7 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { analysisBrowserTests } from "../../../test-utils/analysis-workflows.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
@@ -37,11 +38,7 @@ analysisBrowserTests(test, automation.app, examples[0]);
 test("mode and threshold visibility, page-drop protection, and cortical mode switch", async ({ page }) => {
   test.setTimeout(120000);
   await page.goto("./");
-  const picker = page.locator("select[data-neurodesk-example]");
-  await picker.selectOption(examples[0].id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", {
-    timeout: 60000,
-  });
+  await selectExample(page, examples[0].id);
 
   // Page-drop routing protection: primary image is "image", optional VOI mask is "mask"
   await expect(page.locator("#imageInput")).toHaveAttribute("data-neurodesk-input", "image");

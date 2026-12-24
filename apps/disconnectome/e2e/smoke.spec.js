@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dicomSeries } from '../../../test-utils/dicom-fixture.mjs';
+import { selectExample } from '../../../test-utils/load-example.mjs';
 
 const golden = {
   enigma: fileURLToPath(new URL('../../../exes/nii2tvx/test/expected-examples-enigma.tsv', import.meta.url)),
@@ -67,8 +68,7 @@ test('each atlas scores, draws and downloads its own CLI table', async ({ page }
   await page.goto('./');
   // ENIGMA is the default, so the first pass exercises it without touching the selector.
   await expect(page.locator('#atlasSelect')).toHaveValue('enigma');
-  await page.locator('select[data-neurodesk-example]').selectOption('wm2208');
-  await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', { timeout: 300_000 });
+  await selectExample(page, 'wm2208');
   await expect(page.locator('#runButton')).toBeEnabled({ timeout: 180_000 });
   await expect(page.locator('#imageLabel')).toContainText('LESION');
 
@@ -127,8 +127,7 @@ test('example download failure can be retried', async ({ page }) => {
   await expect(examples).toHaveAttribute('data-example-state', 'error');
   await expect(page.locator('#runButton')).toBeDisabled();
   await page.context().unroute('**/disconnectome/examples/**');
-  await selector.selectOption('wm2017');
-  await expect(examples).toHaveAttribute('data-example-state', 'ready', { timeout: 120_000 });
+  await selectExample(page, 'wm2017');
   await expect(page.locator('#runButton')).toBeEnabled({ timeout: 60_000 });
 });
 

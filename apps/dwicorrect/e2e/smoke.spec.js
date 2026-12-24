@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { exampleFiles, fieldmapOffGrid, seriesWithNaN } from "./fixtures.mjs";
 import { INPUTS, args as agreementArgs, assertAgreement, runNative } from "../../../packages/shoreline/test/agreement.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const OUTLIER_PATTERN = /\d+ outlier slices? replaced/;
@@ -170,8 +171,7 @@ const example = examples[0];
 
 async function loadExample(page) {
   await page.goto("/");
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 300_000 });
+  await selectExample(page, example.id);
   await expect(page.locator("#runButton")).toBeEnabled({ timeout: 60_000 });
 }
 
@@ -316,8 +316,7 @@ test("a failed example download shows the error and the same example can load ag
   await expect(page.locator("#inputInfo")).toBeHidden();
   await expect(page.locator("#runButton")).toBeDisabled();
   await expect(picker).toBeEnabled();
-  await picker.selectOption(example.id);
-  await expect(selector).toHaveAttribute("data-example-state", "ready", { timeout: 240_000 });
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toHaveText(example.files[0].name);
   await expect(page.locator("#runButton")).toBeEnabled();
   expect(attempts).toBe(2);
@@ -354,8 +353,7 @@ test("cancelling an example load commits nothing and the example can load again"
   await expect(page.locator("#inputInfo")).toBeHidden();
   await expect(page.locator("#runButton")).toBeDisabled();
   await expect(picker).toBeEnabled();
-  await picker.selectOption(example.id);
-  await expect(selector).toHaveAttribute("data-example-state", "ready", { timeout: 240_000 });
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toHaveText(example.files[0].name);
   await expect(page.locator("#runButton")).toBeEnabled();
 });

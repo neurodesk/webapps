@@ -8,6 +8,7 @@ import { readNiftiFrames } from "@neurodesk/webapp-components/file-io";
 import { biasedSeries, dicomMask, tissueMask, tissueVariation } from "./fixtures.mjs";
 import { dicomSeries } from "../../../test-utils/dicom-fixture.mjs";
 import { dropFolder, exampleBidsTree } from "../../../test-utils/bids-folder-drop.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const imageUrl = examples[0].files.find((file) => file.role === "image").url;
@@ -112,7 +113,7 @@ for (const example of examples) {
     test.setTimeout(240000);
     const run = EXAMPLE_RUNS[example.id];
     await page.goto("/");
-    await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+    await selectExample(page, example.id);
     await expect(page.locator("#fileInfo")).toContainText(run.image, { timeout: 120000 });
     await page.locator("#runButton").click();
     await expect(page.locator("#statusText")).toHaveText("Bias field corrected", { timeout: 210000 });
@@ -150,7 +151,7 @@ for (const example of examples) {
 test("cancelling default MindGrab extraction permits a complete retry", async ({ page }) => {
   test.setTimeout(240000);
   await page.goto("/");
-  await page.locator("select[data-neurodesk-example]").selectOption(examples[0].id);
+  await selectExample(page, examples[0].id);
   await expect(page.locator("#runButton")).toBeEnabled({ timeout: 120000 });
   const started = page.waitForEvent("worker");
   await page.locator("#runButton").click();
@@ -184,8 +185,7 @@ for (const failure of ["download", "empty image"]) {
     await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error");
     await expect(page.locator("#runButton")).toBeDisabled();
     await expect(picker).toBeEnabled();
-    await picker.selectOption(example.id);
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+    await selectExample(page, example.id);
     await expect(page.locator("#runButton")).toBeEnabled();
     expect(attempts).toBe(2);
   });
@@ -216,8 +216,7 @@ test("cancelling during image reading prevents a late commit and permits retry",
   await expect(page.locator("#fileInfo")).toBeHidden();
   await expect(page.locator("#runButton")).toBeDisabled();
   await expect(picker).toBeEnabled();
-  await picker.selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+  await selectExample(page, example.id);
 });
 
 test("the automation operation returns the corrected image, field and mask", async ({ page }) => {

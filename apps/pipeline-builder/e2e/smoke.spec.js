@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { loadAppsRegistry } from "../../../scripts/lib/apps-registry.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const appTitle = (await loadAppsRegistry()).apps.find(app => app.id === "pipeline-builder").title;
 
@@ -59,8 +60,7 @@ test("the measurement analysis example validates and exports all four steps", as
   const workflow = JSON.parse(readFileSync(new URL("../src/workflows/measurement-analysis.workflow.json", import.meta.url), "utf8"));
   await page.goto("/");
   await expect(page.locator("#toolSelect")).toBeEnabled();
-  await page.getByRole("combobox", { name: "Input", exact: true }).selectOption("measurement-analysis");
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 60000 });
+  await selectExample(page, "measurement-analysis");
   await expect(page.locator("#stepRows tr")).toHaveCount(4);
   await expect(page.locator("#validationSummary")).toHaveText("Valid · 4 steps.");
   expect(await exported(page)).toEqual(workflow);
@@ -68,8 +68,8 @@ test("the measurement analysis example validates and exports all four steps", as
 
 test("the hosted example is the shipped template and exports unchanged", async ({ page }) => {
   await page.goto("/");
-  await chooseExample(page);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready");
+  await expect(page.locator("#toolSelect")).toBeEnabled();
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toHaveText("t1-segmentation.workflow.json");
   await expect(page.locator("#stepRows tr")).toHaveCount(3);
   await expect(page.locator("#validationSummary")).toHaveText("Valid · 3 steps.");
@@ -93,8 +93,7 @@ for (const [failure, response, message] of [
     await expect(selector).toContainText(message);
     await expect(page.locator("#stepRows tr")).toHaveCount(0);
     await expect(page.locator("#runButton")).toBeDisabled();
-    await chooseExample(page);
-    await expect(selector).toHaveAttribute("data-example-state", "ready");
+    await selectExample(page, example.id);
     await expect(page.locator("#validationSummary")).toHaveText("Valid · 3 steps.");
     expect(attempts).toBe(2);
   });
@@ -119,14 +118,14 @@ test("cancelling the example download opens nothing and permits a retry", async 
   release();
   await expect(page.locator("#stepRows tr")).toHaveCount(0);
   await expect(page.locator("#fileInfo")).toBeHidden();
-  await chooseExample(page);
-  await expect(selector).toHaveAttribute("data-example-state", "ready");
+  await selectExample(page, example.id);
   await expect(page.locator("#stepRows tr")).toHaveCount(3);
 });
 
 test("rebinding a step drops the workflow input nothing reads any more", async ({ page }) => {
   await page.goto("/");
-  await chooseExample(page);
+  await expect(page.locator("#toolSelect")).toBeEnabled();
+  await selectExample(page, example.id);
   await expect(page.locator("#validationSummary")).toHaveText("Valid · 3 steps.");
   await page.getByRole("button", { name: "n4", exact: true }).click();
   await page.locator("#bind-input_image").selectOption("new");

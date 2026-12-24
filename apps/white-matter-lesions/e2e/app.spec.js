@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { readVolume } from "@neurodesk/synthsr";
 import { dice, maskVoxels } from "../../../test-utils/dice.mjs";
 import { compareWithBrowser, measure } from "../validation/browser-reference.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(await readFile(new URL("../examples.json", import.meta.url), "utf8"));
 const manifest = JSON.parse(await readFile(new URL("../../../models/white-matter-lesions.manifest.json", import.meta.url), "utf8"));
@@ -42,8 +43,7 @@ for (const folds of [1, 5]) {
       if (navigator.gpu) navigator.gpu.requestAdapter = async () => ({});
     });
     await page.goto("./");
-    await page.getByLabel("Input", { exact: true }).selectOption(examples[0].id);
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+    await selectExample(page, examples[0].id);
     await expect(page.locator("#fileInfo")).toContainText("240 × 240 × 81 voxels");
     await expect(page.locator("#runButton")).toBeEnabled();
     const inputFile = await download(page, 0);
@@ -109,7 +109,7 @@ test("automation reports a failed model download and leaves the run available", 
   test.setTimeout(5 * 60 * 1000);
   await page.context().route(modelUrl, (route) => route.fulfill({ status: 503, body: "" }));
   await page.goto("./");
-  await page.getByLabel("Input", { exact: true }).selectOption(examples[0].id);
+  await selectExample(page, examples[0].id);
   await expect(page.locator("#runButton")).toBeEnabled({ timeout: 120000 });
   await page.locator("#advancedSettings summary").click();
   await page.locator("#skullStripped").check();
@@ -135,7 +135,7 @@ test("the ensemble downloads each fold after inference of the previous fold", { 
   const secondFold = manifest.base_url + manifest.assets[1].filename;
   await page.context().route(secondFold, (route) => route.fulfill({ status: 503, body: "" }));
   await page.goto("./");
-  await page.getByLabel("Input", { exact: true }).selectOption(examples[0].id);
+  await selectExample(page, examples[0].id);
   await expect(page.locator("#runButton")).toBeEnabled({ timeout: 120000 });
   await page.locator("#advancedSettings summary").click();
   await page.locator("#skullStripped").check();
@@ -154,7 +154,7 @@ test("cancelling a run stops it and keeps the input ready", async ({ page }) => 
   test.setTimeout(5 * 60 * 1000);
   await page.context().route(modelUrl, () => {});
   await page.goto("./");
-  await page.getByLabel("Input", { exact: true }).selectOption(examples[0].id);
+  await selectExample(page, examples[0].id);
   await expect(page.locator("#runButton")).toBeEnabled({ timeout: 120000 });
   await page.locator("#advancedSettings summary").click();
   await page.locator("#skullStripped").check();
@@ -171,7 +171,7 @@ test("automation cancellation stops the worker and permits a new run", async ({ 
   test.setTimeout(5 * 60 * 1000);
   await page.context().route(modelUrl, () => {});
   await page.goto("./");
-  await page.getByLabel("Input", { exact: true }).selectOption(examples[0].id);
+  await selectExample(page, examples[0].id);
   await expect(page.locator("#runButton")).toBeEnabled({ timeout: 120000 });
   await page.locator("#advancedSettings summary").click();
   await page.locator("#skullStripped").check();
@@ -232,8 +232,7 @@ for (const failure of ["download", "empty image"]) {
     await picker.selectOption(example.id);
     await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error");
     await expect(page.locator("#runButton")).toBeDisabled();
-    await picker.selectOption(example.id);
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+    await selectExample(page, example.id);
     await expect(page.locator("#runButton")).toBeEnabled();
     expect(attempts).toBe(2);
   });

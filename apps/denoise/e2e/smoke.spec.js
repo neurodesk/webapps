@@ -12,6 +12,7 @@ import { assertHardwareAdapter, hardwareGpu, readAdapterInfo } from "../../../te
 import { stackNifti, stackTiff } from "../src/config.js";
 import { createNormalRng, createRng, denoiseVolume } from "@neurodesk/denoise/core";
 import { readVolume } from "../src/input.js";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const [firstExample] = examples;
@@ -86,8 +87,7 @@ test("the 2D nuclei example denoises byte-for-byte with Node and downloads TIFF,
   });
 
   await page.goto("/");
-  await page.getByRole("combobox", { name: "Input", exact: true }).selectOption(firstExample.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+  await selectExample(page, firstExample.id);
   await expect(page.locator("#fileInfo")).toContainText(`${firstFile.name} · 512 × 512 (2D)`);
   await expect(page.locator("#runButton")).toBeEnabled();
 
@@ -276,8 +276,7 @@ test("a failed example download recovers on retry with the real checksummed byte
   expect(failures).toBeGreaterThan(0);
 
   failing = false;
-  await picker.selectOption(firstExample.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+  await selectExample(page, firstExample.id);
   await expect(page.locator("#fileInfo")).toContainText("512 × 512");
   await expect(page.locator("#runButton")).toBeEnabled();
   expect(served).toBe(1);
