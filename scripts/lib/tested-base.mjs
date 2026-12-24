@@ -82,7 +82,7 @@ export function carriedApps(jobs, appIds) {
 // The jobs of one attempt of a run, from the Actions API: the attempt the run
 // listing reported, so a re-run started since cannot answer with its own
 // unfinished jobs.
-async function runJobs({ repository, runId, attempt, token, apiUrl = 'https://api.github.com', fetchImpl = fetch }) {
+export async function runJobs({ repository, runId, attempt, token, apiUrl = 'https://api.github.com', fetchImpl = fetch }) {
   const jobs = [];
   for (let page = 1; ; page++) {
     const response = await fetchImpl(`${apiUrl}/repos/${repository}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=50&page=${page}`, {

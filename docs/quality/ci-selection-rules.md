@@ -58,6 +58,46 @@ edits alone, the CI and native gates require green draft checks for the same
 PR and head. A missing diff or failed graph keeps full coverage. See [readiness and budget enforcement](ci-development-tiers.md#enforcement-in-ci)
 for the evidence, fallback and explicit override. Nightly coverage is unchanged.
 
+## Tests that a merge does not repeat
+
+A ready pull request tests its merge with `main`. The push run after the merge
+used to test the same apps again. In 31 runs on `main` from 21 to 24 December
+2026, 135 of the 250 hours of app tests repeated a result that the pull request
+already had.
+
+So a ready pull request's planner logs the commit it tests and the apps whose
+unit, browser and macOS GPU tests it starts (`testsLine` in
+`scripts/lib/pull-request-tests.mjs`). For each merge since the tested base, the
+planner on `main` finds the last green ready `ci` run of the pull request's
+final head and reads that line. It leaves out a test when both of these hold:
+
+- The test passed in that run. A test with `@heavy` tests counts only if the
+  pull request ran those too.
+- No change between the tested commit and the pushed commit reaches the app.
+  The planner compares the two trees with the rules it uses for any other
+  change, so a pull request that was behind `main` still counts for the apps
+  that the newer merges do not reach. A change to the planner itself
+  (`PLANNER_FILES`) counts as reaching every app.
+
+Everything else runs as before:
+
+- The macOS GPU tests of a whole-catalogue pull request, which that run leaves
+  to `main`.
+- Apps that a failed run on `main` left untested.
+- Every selected app when an app job of another run on `main`, at the tested base
+  or since, did not pass, or when such a run was started again and is not green
+  yet. The planner cannot always tell which app the run found broken.
+- Site checks, contracts, package tests and the easter egg. The site checks
+  still cover every app the push selects.
+- Nightly runs, dispatches and "Re-run all jobs", which repeat every test they
+  select.
+
+A merge without that evidence is tested in full: no green ready run on the final
+head, an expired log, or a tested commit that GitHub no longer has. The planner
+reads only the 20 newest commits since the tested base. The plan summary gives
+the reason for each merge and the number of tests it left out. `gh workflow run ci -f scope=all` tests
+every app on `main` anyway.
+
 ## Offline assets
 
 The planner compares both revisions of the sources and lock inventories.
