@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/deface",
-  "version": "1.6.20261219",
+  "version": "1.7.20261224",
   "private": true,
   "description": "niimath affine defacing and MindGrab brain extraction for the Deface web app and the command line",
   "type": "module",

@@ -3,6 +3,7 @@ import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { analysisBrowserTests } from "../../../test-utils/analysis-workflows.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
@@ -48,10 +49,7 @@ test("preload example parity, BSW/method switching, and field-drop Undo companio
 
   // Load Example 2: UPENN-GBM-00007 (3 cc preload)
   const picker = page.locator("select[data-neurodesk-example]");
-  await picker.selectOption(examples[1].id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", {
-    timeout: 60000,
-  });
+  await selectExample(page, examples[1].id);
 
   await expect(page.locator("#teMs")).toHaveValue("45");
   await expect(page.locator("#trSec")).toHaveValue("2");

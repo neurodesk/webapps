@@ -7,6 +7,7 @@ import { loadAppsRegistry, repoRoot } from './lib/apps-registry.mjs';
 import { FULL_CI_LABEL } from './lib/ci-usage.mjs';
 import { eventPullRequest, fullPlanBudget } from './lib/full-plan-budget.mjs';
 import { OFFLINE_SOURCES, offlineImpact } from './lib/offline-impact.mjs';
+import { mergedPullRequestTests, PLANNER_FILES, testsLine, withoutPassed } from './lib/pull-request-tests.mjs';
 import { resolveCiBase, TESTED_BASE } from './lib/tested-base.mjs';
 import { loadConservativeWorkspaceGraph, reachableFrom, SITE, WorkspaceGraphConfigurationError } from './lib/workspace-graph.mjs';
 
@@ -24,6 +25,8 @@ let base = option('--base');
 let baseFallback = '';
 // Apps a failed run on main left untested at the base (resolveCiBase).
 let carried = new Map();
+// The run whose head is the base.
+let baseRun;
 // `--base merge-base` (a dispatched run): diff a branch from where it left
 // main; a commit already on main diffs from the tested base like a push.
 if (base === 'merge-base') {
@@ -42,6 +45,7 @@ if (base === TESTED_BASE) {
   console.error(`App planner: ${tested.reason}`);
   base = tested.base;
   carried = tested.carried;
+  baseRun = tested.run?.id;
   if (!base) baseFallback = tested.reason;
 }
 // A diff git cannot read is never an empty one: the run tests everything.
@@ -78,6 +82,44 @@ const draft = process.env.GITHUB_EVENT_NAME === 'pull_request' && process.env.CI
 // bumps reach, so release bookkeeping counts.
 const release = process.argv.includes('--release');
 let plan = createAppPlan(registry, fallbackReason ? [] : changedPaths, graph, manifests, { draft, release, carried });
+
+// A push repeats no test that passed in the pull request it merges. The apps a
+// failed run on main left untested run again whatever a pull request showed, and
+// so does everything on a re-run.
+const notRepeated = [];
+const rows = ({ apps, browserApps, gpuApps }) => [apps, browserApps, gpuApps].map((matrix) => matrix.include.length);
+const firstPush = process.env.GITHUB_EVENT_NAME === 'push' && (process.env.GITHUB_RUN_ATTEMPT ?? '1') === '1';
+if (firstPush && option('--base') === TESTED_BASE && !fallbackReason && rows(plan).some(Boolean)) {
+  // The apps a change between the tested merge and head reaches. That merge is
+  // not on main, so a commit with head's files on top of it is what the planner compares.
+  const reachedSince = (tested) => {
+    const top = execFileSync('git', ['-c', 'user.name=app-plan', '-c', 'user.email=app-plan@localhost', 'commit-tree', `${head}^{tree}`, '-p', tested, '-m', 'head'], { cwd: repoRoot, encoding: 'utf8' }).trim();
+    const since = { base: tested, head: top, cwd: repoRoot };
+    const paths = changedPathsFromGit(since);
+    // Without a changed path a plan selects every app.
+    if (!paths.length) return [];
+    if (paths.some((path) => PLANNER_FILES.includes(path))) return registry.apps.map((app) => app.id);
+    return createAppPlan(registry, paths, graph, changedManifests({ ...since, changedPaths: paths })).selected.map((app) => app.id);
+  };
+  try {
+    const pulls = [];
+    for (const { merge, number, run, tests, reason } of await mergedPullRequestTests({ base, baseRun, head, cwd: repoRoot })) {
+      if (!tests) {
+        notRepeated.push(`- ${merge.slice(0, 9)}: ${reason}`);
+        continue;
+      }
+      const reached = new Set([...carried.keys(), ...reachedSince(tests.commit)]);
+      pulls.push({ tests, reached });
+      notRepeated.push(`- #${number} (run ${run}): ${tests.unit.filter((app) => !reached.has(app)).length} of the ${tests.unit.length} apps it tested are unchanged since`);
+    }
+    const all = rows(plan);
+    plan = withoutPassed(plan, pulls);
+    const [unit, browser, gpu] = rows(plan).map((left, index) => `${all[index] - left} of ${all[index]}`);
+    notRepeated.unshift(`Passed in merged pull requests and not repeated: ${unit} unit, ${browser} browser and ${gpu} macOS GPU test rows.`);
+  } catch (error) {
+    notRepeated.push(`Every selected app is tested again: ${error.message}`);
+  }
+}
 
 // A withheld run fails visibly. Keep direct unit feedback only when
 // that selection is small enough to avoid another broad matrix.
@@ -212,6 +254,7 @@ if (graph && changedPaths.includes(OFFLINE_SOURCES)) {
     `Changed pin owners — ${current}. The plan above includes downstream readers and the rest of the diff.`);
 }
 summary.push(easterEgg ? `Homepage easter egg runs: ${scope === 'site' ? 'scope site' : everyRun ? `it runs on every ${process.env.GITHUB_EVENT_NAME} run` : reasons.easter_egg.join('; ')}.` : scope === 'gpu' ? 'Homepage easter egg skipped: scope gpu.' : 'Homepage easter egg skipped: every changed path lies in a tree it cannot read.');
+summary.push(...notRepeated);
 if (plan.bookkeeping.length) summary.push(`Release bookkeeping set aside (changelogs and version bumps, checked by workspace-contracts): ${plan.bookkeeping.length} ${plan.bookkeeping.length === 1 ? 'file' : 'files'}.`);
 if (scope === 'gpu') summary.unshift('Scope gpu: only the macOS GPU suite of the selected apps runs.');
 if (scope === 'site') summary.unshift('Scope site: only the composite site, its agentic checks and the homepage easter egg run.');
@@ -222,6 +265,8 @@ if (withheld) {
   if (process.env.GITHUB_ACTIONS) console.log(`::warning title=Full plan withheld::${withheldAdvice}`);
 }
 console.error(summary.join('\n'));
+// The push run after the merge reads this line.
+if (process.env.GITHUB_EVENT_NAME === 'pull_request' && !draft && !withheld) console.error(testsLine(process.env.GITHUB_SHA, plan));
 if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, `## App plan\n\n${summary.join('\n')}\n`);
 
 if (process.env.GITHUB_OUTPUT) {

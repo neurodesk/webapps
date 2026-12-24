@@ -25,11 +25,11 @@ Options:
                      mindgrab_robust8: neck crop, MindGrab and an 8 mm border
   --cache-dir DIR    Template directory (default NEURODESK_DEFACE_MODEL_DIR or
                      ~/.cache/neurodesk/deface/<template set>)
-  --offline          Never download; fail if a template is missing
+  --offline          Never download; fail if the template is missing
   -h, --help         Show this help
 
-OUTPUT_DIR must be new or empty. The allineate methods need the MNI template
-and face mask, which download once and are SHA-256 checked on every load.
+OUTPUT_DIR must be new or empty. The allineate methods need the MNI template,
+which downloads once and is SHA-256 checked on every load.
 MindGrab's weights are part of its WebAssembly module; it runs the web app's
 CPU backend on all logical cores and needs about 2.6 GB of memory. Prints a
 JSON report with the provenance. NIfTI input only: convert DICOM with dcm2niix

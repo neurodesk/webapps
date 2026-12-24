@@ -108,6 +108,7 @@ test('JS, TypeScript and worker correctness canaries report real errors', async 
     ['apps/deface/e2e/canary.spec.js', 'export const run = (test) => test.describe.parallel.only("focused", () => {});', 'no-restricted-syntax'],
     ['apps/deface/e2e/canary.spec.js', 'export const run = (test) => test.describe["parallel"].only("focused", () => {});', 'no-restricted-syntax'],
     ['apps/deface/e2e/canary.spec.js', 'export const run = (test) => test["only"]("focused", () => {});', 'no-restricted-syntax'],
+    ['apps/deface/e2e/canary.spec.js', 'export const run = (expect, state) => expect(state).toHaveAttribute("data-example-state", "ready");', 'no-restricted-syntax'],
     ['apps/simcortex/src/compute/canary.test.ts', 'export const run = (test: any) => test.concurrent.only("focused", () => {});', 'no-restricted-syntax'],
     ['apps/simcortex/src/compute/canary.test.ts', 'export const run = (describe: any) => describe.sequential.only("focused", () => {});', 'no-restricted-syntax'],
     ['apps/simcortex/src/compute/canary.test.ts', 'export const run = (describe: any) => describe.shuffle.only("focused", () => {});', 'no-restricted-syntax'],
@@ -128,6 +129,8 @@ test('JS, TypeScript and worker correctness canaries report real errors', async 
     ['packages/components/src/canary.js', 'export const ok = (a) => a == null || typeof a == "string" || "a" == "b";'],
     ['packages/components/src/canary.js', 'export const ok = (values, data, test, only, run) => [values.only, data.test.only, test[only], run({ only: true })];'],
     ['apps/deface/e2e/canary.spec.js', 'export const ok = (test) => test.describe.configure({ mode: "parallel" });'],
+    ['apps/deface/e2e/canary.spec.js', 'export const ok = (expect, state) => expect(state).toHaveAttribute("data-example-state", "error");'],
+    ['apps/deface/e2e/canary.spec.js', 'export const ok = (expect, state) => expect(state).not.toHaveAttribute("data-example-state", "ready");'],
   ]) {
     const [result] = await eslint.lintText(code, { filePath: join(root, filePath) });
     assert.deepEqual(result.messages, [], filePath);

@@ -2096,42 +2096,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.7.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/vesselboost-v0.7.20261219/vesselboost-0.7.20261219-linux-x64.tar.gz",
-          "sha256": "71ed6699c0aa8d9d690f4e86915e26079beb158a602b77dea8371e71dd233020",
-          "bytes": 172586648,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/vesselboost-v0.7.20261219/vesselboost-0.7.20261219-linux-x64.tar.gz.validation.txt",
+          "version": "0.7.20261224",
+          "url": "https://github.com/neurodesk/webapps/releases/download/vesselboost-v0.7.20261224/vesselboost-0.7.20261224-linux-x64.tar.gz",
+          "sha256": "4df924271924be84b79857b31feda3b93a1922ad3605c0788f455a696848ab6e",
+          "bytes": 172590183,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/vesselboost-v0.7.20261224/vesselboost-0.7.20261224-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf vesselboost-0.7.20261219-linux-x64.tar.gz\n./vesselboost-0.7.20261219-linux-x64/vesselboost input.nii.gz results",
+          "command": "tar -xzf vesselboost-0.7.20261224-linux-x64.tar.gz\n./vesselboost-0.7.20261224-linux-x64/vesselboost input.nii.gz results",
           "scanner": {
             "displayName": "VesselBoost",
-            "descriptorSha256": "5e321f5e718e9836196a91fe97951dcb8ba44a83f2b4235fcb7c9d8afa7d21f8"
+            "descriptorSha256": "199c0ebb060cf97ba28e71c94850758ab926155b34867125861ce378739e83db"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.7.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/vesselboost-v0.7.20261219/vesselboost-0.7.20261219-macos-arm64.pkg",
-          "sha256": "db06a3e028918d3bc8e1a79851ca98556cf349bb3f1e6f30d585738147b373a9",
-          "bytes": 174203105,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/vesselboost-v0.7.20261219/vesselboost-0.7.20261219-macos-arm64.pkg.validation.txt",
+          "version": "0.7.20261224",
+          "url": "https://github.com/neurodesk/webapps/releases/download/vesselboost-v0.7.20261224/vesselboost-0.7.20261224-macos-arm64.pkg",
+          "sha256": "e9408cf160642b456cb0c0b67fc28308dbb7584da673c7154dd031876deb39ff",
+          "bytes": 174211969,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/vesselboost-v0.7.20261224/vesselboost-0.7.20261224-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg vesselboost-0.7.20261219-macos-arm64.pkg -target /\nvesselboost self-check\nvesselboost input.nii.gz results"
+          "command": "sudo installer -pkg vesselboost-0.7.20261224-macos-arm64.pkg -target /\nvesselboost self-check\nvesselboost input.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.7.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/vesselboost-v0.7.20261219/vesselboost-0.7.20261219-windows-x64.zip",
-          "sha256": "775acdfd3be7a2a5c62079e437a6f41720f36db9affff23f032b695a7ba0f305",
-          "bytes": 175108477,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/vesselboost-v0.7.20261219/vesselboost-0.7.20261219-windows-x64.zip.validation.txt",
+          "version": "0.7.20261224",
+          "url": "https://github.com/neurodesk/webapps/releases/download/vesselboost-v0.7.20261224/vesselboost-0.7.20261224-windows-x64.zip",
+          "sha256": "25f1472e0ad08aef8260852151025611694d6ac8f8ef4d84827281591071e91b",
+          "bytes": 175111679,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/vesselboost-v0.7.20261224/vesselboost-0.7.20261224-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\vesselboost-0.7.20261219-windows-x64.zip -DestinationPath .\n.\\vesselboost-0.7.20261219-windows-x64\\vesselboost.exe input.nii.gz results",
+          "command": "Expand-Archive -Path .\\vesselboost-0.7.20261224-windows-x64.zip -DestinationPath .\n.\\vesselboost-0.7.20261224-windows-x64\\vesselboost.exe input.nii.gz results",
           "scanner": {
             "displayName": "VesselBoost",
-            "descriptorSha256": "30194df4927f6f60704113517bb6f5fdcb639214889ce7c338c01e568087aee6"
+            "descriptorSha256": "82ada4cf4f55adabaca484bc87e9a49a206ca8950dd313fdbecb4915e4be1381"
           }
         }
       ],
@@ -2172,42 +2172,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.10.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/spinalcordtoolbox-v0.10.20261219/sct-webapp-0.10.20261219-linux-x64.tar.gz",
-          "sha256": "8b2cbbfd564e914e92ebc7214d95817a27634d8958f6cde638894466a2633f9a",
-          "bytes": 179820906,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/spinalcordtoolbox-v0.10.20261219/sct-webapp-0.10.20261219-linux-x64.tar.gz.validation.txt",
+          "version": "0.10.20261224",
+          "url": "https://github.com/neurodesk/webapps/releases/download/spinalcordtoolbox-v0.10.20261224/sct-webapp-0.10.20261224-linux-x64.tar.gz",
+          "sha256": "78e9fb4ae4e19883f21914372792f0dcb617ede958fd6b4d34022715c9290c3a",
+          "bytes": 179821317,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/spinalcordtoolbox-v0.10.20261224/sct-webapp-0.10.20261224-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf sct-webapp-0.10.20261219-linux-x64.tar.gz\n./sct-webapp-0.10.20261219-linux-x64/sct-webapp segment --task spinalcord input.nii.gz results",
+          "command": "tar -xzf sct-webapp-0.10.20261224-linux-x64.tar.gz\n./sct-webapp-0.10.20261224-linux-x64/sct-webapp segment --task spinalcord input.nii.gz results",
           "scanner": {
             "displayName": "Spinal Cord Toolbox",
-            "descriptorSha256": "f584ef540f0a517175a80dc307e0d326079fdeafc50a3b43a9f108c1b2139178"
+            "descriptorSha256": "a169d649ab7537f7e1aa02870add7aebc51111a95b522e2f5e2af6e5df51db7a"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.10.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/spinalcordtoolbox-v0.10.20261219/sct-webapp-0.10.20261219-macos-arm64.pkg",
-          "sha256": "370699ba539c858a50a8209b47b533ec48c395e5e4064acf36b7fb32f7820535",
-          "bytes": 181435496,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/spinalcordtoolbox-v0.10.20261219/sct-webapp-0.10.20261219-macos-arm64.pkg.validation.txt",
+          "version": "0.10.20261224",
+          "url": "https://github.com/neurodesk/webapps/releases/download/spinalcordtoolbox-v0.10.20261224/sct-webapp-0.10.20261224-macos-arm64.pkg",
+          "sha256": "79b8b16d36820416ea29c423fcbf10d522e4f2e83843a6fce4cf348fbb137679",
+          "bytes": 181438458,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/spinalcordtoolbox-v0.10.20261224/sct-webapp-0.10.20261224-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg sct-webapp-0.10.20261219-macos-arm64.pkg -target /\nsct-webapp self-check\nsct-webapp segment --task spinalcord input.nii.gz results"
+          "command": "sudo installer -pkg sct-webapp-0.10.20261224-macos-arm64.pkg -target /\nsct-webapp self-check\nsct-webapp segment --task spinalcord input.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.10.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/spinalcordtoolbox-v0.10.20261219/sct-webapp-0.10.20261219-windows-x64.zip",
-          "sha256": "196ee792866e7d6b7901508039681526031e3bda2543c4a95cc49bdcb2064603",
-          "bytes": 182164114,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/spinalcordtoolbox-v0.10.20261219/sct-webapp-0.10.20261219-windows-x64.zip.validation.txt",
+          "version": "0.10.20261224",
+          "url": "https://github.com/neurodesk/webapps/releases/download/spinalcordtoolbox-v0.10.20261224/sct-webapp-0.10.20261224-windows-x64.zip",
+          "sha256": "7a9623a5af887e002b10213dbf817758502264cda4f59bf096f28929480667a8",
+          "bytes": 182167471,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/spinalcordtoolbox-v0.10.20261224/sct-webapp-0.10.20261224-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\sct-webapp-0.10.20261219-windows-x64.zip -DestinationPath .\n.\\sct-webapp-0.10.20261219-windows-x64\\sct-webapp.exe segment --task spinalcord input.nii.gz results",
+          "command": "Expand-Archive -Path .\\sct-webapp-0.10.20261224-windows-x64.zip -DestinationPath .\n.\\sct-webapp-0.10.20261224-windows-x64\\sct-webapp.exe segment --task spinalcord input.nii.gz results",
           "scanner": {
             "displayName": "Spinal Cord Toolbox",
-            "descriptorSha256": "035dc7fa68f6b3162d7a43a50e9f176dbf3e921c89de1f54fecdbeddd06e58ff"
+            "descriptorSha256": "049b0a26e827123bde746d5164383389316acb590b2e3333784bc68b94d06695"
           }
         }
       ],
@@ -2526,42 +2526,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "1.6.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/deface-v1.6.20261219/deface-1.6.20261219-linux-x64.tar.gz",
-          "sha256": "d424fce33506200332dfe2981553d56e175830ddcd8f1a2838470050a1a0b1fe",
-          "bytes": 90416750,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/deface-v1.6.20261219/deface-1.6.20261219-linux-x64.tar.gz.validation.txt",
+          "version": "1.7.20261224",
+          "url": "https://github.com/neurodesk/webapps/releases/download/deface-v1.7.20261224/deface-1.7.20261224-linux-x64.tar.gz",
+          "sha256": "22883be33e47066dd569649d10feb31f177addbffdae40ef30bd0bbeefa24f81",
+          "bytes": 103663621,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/deface-v1.7.20261224/deface-1.7.20261224-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf deface-1.6.20261219-linux-x64.tar.gz\n./deface-1.6.20261219-linux-x64/deface head.nii.gz results",
+          "command": "tar -xzf deface-1.7.20261224-linux-x64.tar.gz\n./deface-1.7.20261224-linux-x64/deface head.nii.gz results",
           "scanner": {
             "displayName": "Deface",
-            "descriptorSha256": "dbe2520baef496f19fa7fd2711de49cd50e405389ffb5f347a78d6413775eace"
+            "descriptorSha256": "39bdffe206beef72e0e97ffa2f6050f70cb153f2f2fce4e3ed2932e113b673a0"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "1.6.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/deface-v1.6.20261219/deface-1.6.20261219-macos-arm64.pkg",
-          "sha256": "53e6d280ffb715d23303aeb87724f92b1addcc713cafc20fc10d078459b9c743",
-          "bytes": 84241204,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/deface-v1.6.20261219/deface-1.6.20261219-macos-arm64.pkg.validation.txt",
+          "version": "1.7.20261224",
+          "url": "https://github.com/neurodesk/webapps/releases/download/deface-v1.7.20261224/deface-1.7.20261224-macos-arm64.pkg",
+          "sha256": "a3c1ed7fa880f49231a22dafd134e9a9c985e13af9f8b625cbf1959acc2c1274",
+          "bytes": 97502230,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/deface-v1.7.20261224/deface-1.7.20261224-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg deface-1.6.20261219-macos-arm64.pkg -target /\ndeface self-check\ndeface head.nii.gz results"
+          "command": "sudo installer -pkg deface-1.7.20261224-macos-arm64.pkg -target /\ndeface self-check\ndeface head.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "1.6.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/deface-v1.6.20261219/deface-1.6.20261219-windows-x64.zip",
-          "sha256": "c0df001daf48d913cf5e22a481d7972a0a370c90746c71db7229238ee0a2db1e",
-          "bytes": 82517494,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/deface-v1.6.20261219/deface-1.6.20261219-windows-x64.zip.validation.txt",
+          "version": "1.7.20261224",
+          "url": "https://github.com/neurodesk/webapps/releases/download/deface-v1.7.20261224/deface-1.7.20261224-windows-x64.zip",
+          "sha256": "4a5803bd38e0c2678e6f15686db14e24d7e5aa912b9938465cc8dbc6840087f8",
+          "bytes": 95776058,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/deface-v1.7.20261224/deface-1.7.20261224-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\deface-1.6.20261219-windows-x64.zip -DestinationPath .\n.\\deface-1.6.20261219-windows-x64\\deface.exe head.nii.gz results",
+          "command": "Expand-Archive -Path .\\deface-1.7.20261224-windows-x64.zip -DestinationPath .\n.\\deface-1.7.20261224-windows-x64\\deface.exe head.nii.gz results",
           "scanner": {
             "displayName": "Deface",
-            "descriptorSha256": "2fec67dc105c28285bc0bbd35ceff9f8493096df593b2493238caad06270e370"
+            "descriptorSha256": "723fba57d6ef66a76b7eec8d66b3262932406106723ef623973ee11c7b6f7b98"
           }
         }
       ],
@@ -3586,6 +3586,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "brain-extraction",
+          "label": "BrainExtraction"
+        },
         "pride": {
           "packageId": "brain-extraction",
           "label": "BrainExtraction",
@@ -3753,6 +3757,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "whitematterlesions",
+          "label": "FLAMeS"
+        },
         "pride": {
           "packageId": "white-matter-lesions",
           "label": "FLAMeS",
@@ -4029,6 +4037,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "degibbs",
+          "label": "Degibbs"
+        },
         "pride": {
           "packageId": "degibbs",
           "label": "Degibbs",
@@ -4092,6 +4104,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "n4",
+          "label": "N4"
+        },
         "pride": {
           "packageId": "n4",
           "label": "N4",
@@ -4729,6 +4745,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "brainchop",
+          "label": "Brainchop"
+        },
         "pride": {
           "packageId": "brainchop",
           "label": "Brainchop",

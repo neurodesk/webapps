@@ -18,6 +18,7 @@ import { verifyThighReconstruction } from '../test-utils/public-limb.mjs';
 import { genomicsStudies, verifyGenomicsStudy } from '../test-utils/public-genomics.mjs';
 import { penguinResults, studyResults } from '../test-utils/public-tables.mjs';
 import { verifyExampleTable } from '../test-utils/analysis-workflow.mjs';
+import { selectExample } from '../test-utils/load-example.mjs';
 import { serveSite } from '../test-utils/serve-site.mjs';
 import { siteUnderTest } from '../test-utils/site-catalog.mjs';
 
@@ -85,8 +86,7 @@ async function verify({ id, path, ...app }) {
         assert.equal(settings.parameters[key], value, key);
       }
     } else {
-      await picker.selectOption(example.id);
-      await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', { timeout: 120000 });
+      await selectExample(page, example.id);
       if (id === 'nesvor') {
         await verifyPublicStacks(page, example);
       } else if (id === 'limbstack') {

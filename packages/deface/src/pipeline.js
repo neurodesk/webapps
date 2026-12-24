@@ -4,6 +4,8 @@
 // niimath: `run(args, { inputs, output })` runs one niimath argv over named files and resolves to
 // the named output. mindgrab: `{ version, segment }` with @brainchop/core's `segment`.
 
+import { createFaceMask } from './face-mask.js';
+
 /** The web app's methods (apps/deface/automation.json), in its menu order. */
 export const METHODS = Object.freeze({
   allineate: { engine: 'allineate', robustfov: false, hellinger: false },
@@ -20,8 +22,10 @@ export const DEFAULT_METHOD = 'allineate';
 
 export const OUTPUT_NAMES = Object.freeze({ image: 'defaced.nii', mask: 'brain-mask.nii' });
 
-// The MNI template and face mask that -deface registers to the subject (model.manifest.json).
-export const TEMPLATE_NAMES = Object.freeze({ template: 'avg152T1.nii.gz', mask: 'avg152T1mask.nii.gz' });
+// The MNI template that -deface registers to the subject (model.manifest.json).
+export const TEMPLATE_NAME = 'tpl-MNI152NLin2009cAsym_res-01_T1w.nii.gz';
+
+const FACE_MASK_NAME = 'face-mask.nii';
 
 export function resolveMethod(name = DEFAULT_METHOD) {
   if (!Object.hasOwn(METHODS, name)) {
@@ -41,20 +45,20 @@ const command = (input, operations, output) => [input, '-gz', '0', ...operations
 
 /**
  * Deface one NIfTI image (gzipped or not) with a method from METHODS.
- * `templates` holds the bytes of TEMPLATE_NAMES, needed by the allineate methods.
+ * `template` holds the bytes of TEMPLATE_NAME, needed by the allineate methods.
  * Returns the defaced image, the brain mask for the MindGrab methods, and provenance.
  *
  * @param {object} options
  * @param {Uint8Array} options.input
  * @param {string} [options.method]
- * @param {{ template: Uint8Array, mask: Uint8Array }} [options.templates]
+ * @param {Uint8Array} [options.template]
  * @param {{ run(args: string[], files: { inputs: Record<string, Uint8Array>, output: string }): Promise<Uint8Array> }} options.niimath
  * @param {{ version: string, segment(input: Uint8Array, options: object): Promise<{ mask?: ArrayBuffer, backend: string, elapsedMs: number }> }} [options.mindgrab]
  * @param {object} [options.mindgrabOptions]
  * @param {(message: string) => void} [options.onProgress]
  * @returns {Promise<{ image: { name: string, bytes: Uint8Array }, mask?: { name: string, bytes: Uint8Array }, provenance: object }>}
  */
-export async function deface({ input, method: methodName = DEFAULT_METHOD, templates, niimath, mindgrab, mindgrabOptions = {}, onProgress = () => {} }) {
+export async function deface({ input, method: methodName = DEFAULT_METHOD, template, niimath, mindgrab, mindgrabOptions = {}, onProgress = () => {} }) {
   const method = resolveMethod(methodName);
   const source = { name: inputName(input), bytes: input };
   const niimathRun = async (name, operations, inputs) => ({
@@ -66,19 +70,19 @@ export async function deface({ input, method: methodName = DEFAULT_METHOD, templ
   });
 
   if (method.engine === 'allineate') {
-    if (!templates?.template || !templates?.mask) throw new Error('The allineate methods need the MNI template and face mask.');
+    if (!template) throw new Error('The allineate methods need the MNI template.');
     onProgress(`Defacing with allineate (${method.hellinger ? 'Hellinger' : 'fast'}${method.robustfov ? ', robustfov' : ''})…`);
     // Registers the MNI template to the subject and zeroes the voxels under its face mask.
     // -cost hel selects the exhaustive Hellinger engine; without -cost niimath uses its fast engine.
     const operations = [
       ...(method.robustfov ? ['-robustfov'] : []),
-      '-deface', TEMPLATE_NAMES.template, TEMPLATE_NAMES.mask,
+      '-deface', TEMPLATE_NAME, FACE_MASK_NAME,
       ...(method.hellinger ? ['-cost', 'hel'] : []),
     ];
     const image = await niimathRun(OUTPUT_NAMES.image, operations, [
       source,
-      { name: TEMPLATE_NAMES.template, bytes: templates.template },
-      { name: TEMPLATE_NAMES.mask, bytes: templates.mask },
+      { name: TEMPLATE_NAME, bytes: template },
+      { name: FACE_MASK_NAME, bytes: createFaceMask() },
     ]);
     return { image, provenance: { method: methodName, engine: 'niimath -deface', operations } };
   }

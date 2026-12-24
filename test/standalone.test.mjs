@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdtemp, mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
 import { catalogApps, loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
@@ -195,6 +195,7 @@ test('scanner packages match pinned scanner-releases.json and render unified MRI
   // Normalized fixture base (decoupled from live registry state so future automatic updates
   // to PRIDE, n4, or qsmbly never break simulation or schema-rejection tests).
   const normPins = structuredClone(pins);
+  delete normPins.platforms.openrecon.recipes.n4;
   normPins.platforms.pride.tag = 'v0.4.4';
   delete normPins.platforms.pride.adapter;
   normPins.platforms.pride.packages = {
@@ -707,17 +708,19 @@ test('Bunya setup writes a usable Slurm profile for every RELION step and keeps 
   await mkdir(cwd);
   const apptainer = join(cwd, 'apptainer');
   await writeFile(apptainer, '#!/bin/sh\n', { mode: 0o755 });
-  const env = { ...process.env, PATH: `${cwd}:${process.env.PATH}`, SLURM_JOB_ACCOUNT: 'a_lab' };
+  const env = { ...process.env, PATH: `${cwd}${delimiter}${process.env.PATH}`, SLURM_JOB_ACCOUNT: 'a_lab' };
   // Pasting from the opening "if" must work without a separate preamble or data folder.
   assert.match(setup, /^if /);
   const run = () => execFileSync('bash', ['-c', setup], { cwd, env, encoding: 'utf8' });
   assert.match(run(), /\.\.\/data\/slurm\.json/);
+  // The profile holds paths as bash writes them, which differs from Node on Windows.
+  const shellRoot = execFileSync('bash', ['-c', 'pwd'], { cwd: root, encoding: 'utf8' }).trim();
   const path = join(root, 'data/slurm.json');
   const config = JSON.parse(await readFile(path, 'utf8'));
-  assert.equal(config.apptainer, apptainer);
+  assert.equal(config.apptainer, `${shellRoot}/server/apptainer`);
   assert.equal(config.scratch, '$TMPDIR', 'expand scratch in each batch job');
   const image = app.containers.find(container => container.id === 'relion').apptainerUrl.split('/').at(-1);
-  assert.equal(config.image.path, join(root, 'data/images/relion', image));
+  assert.equal(config.image.path, `${shellRoot}/data/images/relion/${image}`);
   assert.equal(config.profiles.cpu.account, 'a_lab');
   assert.equal(config.profiles.cpu.partition, 'general');
   assert.equal(config.profiles.gpu.account, 'a_lab');

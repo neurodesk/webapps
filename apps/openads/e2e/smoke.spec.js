@@ -1,13 +1,9 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
-import { waitForExampleReady } from '../../../test-utils/example-ready.mjs';
+import { selectExample } from '../../../test-utils/load-example.mjs';
 
 const examples = JSON.parse(readFileSync(new URL('../examples.json', import.meta.url), 'utf8'));
-
-function loadExample(page, id) {
-  return waitForExampleReady(page, id, { selectFirst: true, timeoutMs: 90_000, maxAttempts: 5 });
-}
 
 test('app boots with shared bar, dialogs, theme switch and cross-origin isolation', async ({ page }) => {
   await page.goto('./');
@@ -42,7 +38,7 @@ test('example selector loads StrokeFAIR MNI case, runs reporting + TreeSHAP + St
   await page.goto('./');
   const select = page.locator('select[data-neurodesk-example]');
   await expect(select).toBeVisible();
-  await loadExample(page, 'strokefair-sub-02e8eb42-mni');
+  await selectExample(page, 'strokefair-sub-02e8eb42-mni');
   await expect(page.locator('#runButton')).toBeEnabled({ timeout: 15_000 });
 
   await page.locator('#runButton').click();
@@ -163,15 +159,14 @@ test('example loading handles failure and retry cleanly', async ({ page }) => {
   expect(failures).toBeGreaterThan(0);
 
   failing = false;
-  await loadExample(page, 'strokefair-sub-02e8eb42-mni');
-  await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready');
+  await selectExample(page, 'strokefair-sub-02e8eb42-mni');
   await expect(page.locator('#runButton')).toBeEnabled();
 });
 
 test('cancelling an active analysis stops the worker and restores controls', async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto('./');
-  await loadExample(page, 'strokefair-sub-02e8eb42-mni');
+  await selectExample(page, 'strokefair-sub-02e8eb42-mni');
   await expect(page.locator('#runButton')).toBeEnabled({ timeout: 15_000 });
 
   await page.locator('#runButton').click();

@@ -18,7 +18,7 @@ import { parseArgs } from 'node:util';
 import { build } from 'vite';
 import { mindgrabFromAssetPath } from '../../../scripts/lib/mindgrab-asset-path-plugin.mjs';
 import { downloadModels, MODEL_ASSETS } from '../src/node.js';
-import { TEMPLATE_NAMES } from '../src/pipeline.js';
+import { TEMPLATE_NAME } from '../src/pipeline.js';
 import { CASES, REFERENCE_URL, exampleInput, measureOutputs, packMask, readNifti, referenceMask, sha256, unpackMask } from './cases.mjs';
 
 const { values } = parseArgs({ options: { check: { type: 'boolean' }, output: { type: 'string' } } });
@@ -51,8 +51,7 @@ const { directory } = await downloadModels({ cacheDir: join(tmpdir(), 'neurodesk
 const asset = async (name) => readFile(join(directory, MODEL_ASSETS.find(({ filename }) => filename === name).filename));
 const inputs = new Map([
   ['example', example.bytes],
-  ['template', await asset(TEMPLATE_NAMES.template)],
-  ['mask', await asset(TEMPLATE_NAMES.mask)],
+  ['template', await asset(TEMPLATE_NAME)],
 ]);
 const results = new Map();
 const roots = { '/mindgrab/': mindgrabDist, '/': site };

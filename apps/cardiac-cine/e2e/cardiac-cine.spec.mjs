@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { analysisBrowserTests } from "../../../test-utils/analysis-workflows.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
@@ -34,12 +35,9 @@ test("runs both mouse and Sunnybrook examples and verifies CSV and NIfTI exports
   test.setTimeout(120000);
   await page.goto("./");
 
-  const picker = page.locator("select[data-neurodesk-example]");
-  const state = page.locator("[data-neurodesk-examples]");
 
   // Example 1: Preclinical 9.4 T mouse
-  await picker.selectOption(examples[0].id);
-  await expect(state).toHaveAttribute("data-example-state", "ready", { timeout: 60000 });
+  await selectExample(page, examples[0].id);
   await expect(page.locator("#unitScale")).toHaveValue("preclinical");
   await expect(page.locator("#heartRateBpm")).toHaveValue("");
   await expect(page.locator("#runButton")).toBeEnabled();
@@ -66,8 +64,7 @@ test("runs both mouse and Sunnybrook examples and verifies CSV and NIfTI exports
   await expect(page.locator('#resultList .nd-volume-toggle[data-stage="wall_thickness_es"]')).toBeVisible();
 
   // Example 2: Clinical 1.5 T human Sunnybrook (ES myocardium absent -> omits wall_thickness_es)
-  await picker.selectOption(examples[1].id);
-  await expect(state).toHaveAttribute("data-example-state", "ready", { timeout: 60000 });
+  await selectExample(page, examples[1].id);
   await expect(page.locator("#unitScale")).toHaveValue("clinical");
   await expect(page.locator("#heartRateBpm")).toHaveValue("67");
   await page.locator("#runButton").click();
@@ -92,10 +89,7 @@ test("toggles custom label IDs and anatomical AHA controls, and handles clear/co
   await page.locator("#anatomicalAha").selectOption("on");
   await expect(page.locator("#septalAngleDeg")).toBeVisible();
 
-  const picker = page.locator("select[data-neurodesk-example]");
-  const state = page.locator("[data-neurodesk-examples]");
-  await picker.selectOption(examples[1].id);
-  await expect(state).toHaveAttribute("data-example-state", "ready", { timeout: 60000 });
+  await selectExample(page, examples[1].id);
   await expect(page.locator("#heartRateBpm")).toHaveValue("67");
 
   // Clearing companion mask keeps primary cine and example settings
@@ -106,8 +100,7 @@ test("toggles custom label IDs and anatomical AHA controls, and handles clear/co
   await expect(page.locator("#runButton")).toBeDisabled();
 
   // Reloading and clearing primary cine clears companion mask and resets acquisition parameters
-  await picker.selectOption(examples[1].id);
-  await expect(state).toHaveAttribute("data-example-state", "ready", { timeout: 60000 });
+  await selectExample(page, examples[1].id);
   await page.locator("#cineClear").click();
   await expect(page.locator("#cineFiles")).toBeHidden();
   await expect(page.locator("#maskFiles")).toBeHidden();

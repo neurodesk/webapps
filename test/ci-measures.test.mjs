@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { closeSync, constants, openSync, readdirSync, readFileSync, readSync, writeSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { join } from 'node:path';
@@ -13,6 +13,7 @@ import {
   minutesByRole, minutesPerMergedPullRequest, READY_ONLY_CI_JOBS, readyToGreen, summarizeMeasures, TARGETS, workflowRole, WORKFLOWS,
 } from '../scripts/lib/ci-measures.mjs';
 import { LARGE_RUN_JOBS } from '../scripts/lib/ci-usage.mjs';
+import { stubCommand } from '../test-utils/stub-command.mjs';
 
 const workflowsDir = new URL('../.github/workflows/', import.meta.url);
 const workflows = readdirSync(workflowsDir).filter((file) => /\.ya?ml$/.test(file)).map((file) => ({ file, ...parse(readFileSync(new URL(file, workflowsDir), 'utf8')) }));
@@ -324,14 +325,12 @@ async function stubbed(t, { mode = [], args = [], summary = false } = {}) {
   t.after(() => rm(root, { recursive: true, force: true }));
   const bin = join(root, 'bin');
   await mkdir(bin);
-  const stub = fileURLToPath(new URL('fixtures/ci-usage-gh-stub.cjs', import.meta.url));
-  await writeFile(join(bin, 'gh'), `#!/bin/sh\nexec "${process.execPath}" "${stub}" "$@"\n`);
-  await chmod(join(bin, 'gh'), 0o755);
+  const stub = stubCommand(bin, 'gh', `require(${JSON.stringify(fileURLToPath(new URL('fixtures/ci-usage-gh-stub.cjs', import.meta.url)))});`);
   const log = join(root, 'calls.jsonl');
   await writeFile(log, '');
   const summaryPath = join(root, 'summary.md');
   const argv = [fileURLToPath(new URL('../scripts/ci-usage-report.mjs', import.meta.url)), '--hours', '2', '--until', '2026-11-18T11:00:00Z', ...args];
-  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, GH_STUB_MODE: mode.join(','), GH_STUB_LOG: log, GH_STUB_STATE: root, GITHUB_REPOSITORY: 'neurodesk/webapps', GITHUB_STEP_SUMMARY: summary ? summaryPath : '' };
+  const env = { ...process.env, ...stub, GH_STUB_MODE: mode.join(','), GH_STUB_LOG: log, GH_STUB_STATE: root, GITHUB_REPOSITORY: 'neurodesk/webapps', GITHUB_STEP_SUMMARY: summary ? summaryPath : '' };
   return { root, log, summaryPath, argv, env };
 }
 
@@ -350,6 +349,9 @@ const NO_JUNK = /undefined|NaN|#null/;
 
 test('the measures of a complete read print values, and the report counts every page and retry it sent', async (t) => {
   const result = await reportWith(t, { mode: ['retry'] });
+  // A dropped connection once emptied two daily reports. It costs one more request, like the 502.
+  const dropped = await reportWith(t, { mode: ['dropped'] });
+  assert.equal(dropped.stdout, result.stdout);
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /### Inside every budget/);
   // Deploys 3 pages, the search 2, #864's earlier runs 1, the late main runs 1,
@@ -575,6 +577,7 @@ test('a step summary that stops accepting writes leaves the exit code to the bud
     assert.match(result.stdout, /\| Runs that tested nothing \| \d+ of /);
     assert.match(result.stdout, /The measures did not complete: EISDIR/);
   }
+  if (process.platform === 'win32') return; // No FIFOs there.
   // A summary no one reads (a FIFO) fails at once instead of blocking the report.
   const result = await reportWith(t, { mode: ['fifo-summary', 'over'], summary: true });
   assert.equal(result.status, 1, result.stderr);

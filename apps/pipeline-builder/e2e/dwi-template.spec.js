@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { selectExample } from '../../../test-utils/load-example.mjs';
 
 const example = JSON.parse(readFileSync(new URL('../examples.json', import.meta.url), 'utf8')).find(value => value.id === 'dwi-preprocessing');
 const template = JSON.parse(readFileSync(new URL('../src/workflows/dwi-preprocessing.workflow.json', import.meta.url), 'utf8'));
@@ -7,8 +8,7 @@ const template = JSON.parse(readFileSync(new URL('../src/workflows/dwi-preproces
 test('the pinned DWI preprocessing example validates and exports unchanged', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('#toolSelect')).toBeEnabled();
-  await page.getByRole('combobox', { name: 'Input', exact: true }).selectOption(example.id);
-  await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready');
+  await selectExample(page, example.id);
   await expect(page.locator('#fileInfo')).toHaveText('dwi-preprocessing.workflow.json');
   await expect(page.locator('#stepRows tr')).toHaveCount(6);
   await expect(page.locator('#validationSummary')).toHaveText('Valid · 6 steps.');

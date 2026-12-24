@@ -5,6 +5,7 @@ import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { encode as encodePng, hasPngSignature } from "fast-png";
 import { syntheticDermoscopyPng, verifyOffline } from "../test/offline.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 
@@ -96,7 +97,7 @@ test("pinned example runs through worker analysis and downloads valid PNG & CSV"
   test.setTimeout(120000);
   const example = examples[1]; // ISIC_0000013.jpg (38 KB pigmented melanoma)
   await page.goto("./");
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, { timeout: 60000 });
   await expect(page.locator("#runButton")).toBeEnabled();
 
@@ -121,7 +122,7 @@ test("ISIC_0000004 excludes dark circular dermoscope vignette and records proxy 
   test.setTimeout(120000);
   const example = examples[2]; // ISIC_0000004.jpg
   await page.goto("./");
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, { timeout: 60000 });
   await expect(page.locator("#runButton")).toBeEnabled();
 

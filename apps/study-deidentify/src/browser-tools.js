@@ -8,7 +8,7 @@
 import { fetchModel } from "@neurodesk/webapp-components/worker";
 import { runAbortable } from "@neurodesk/webapp-components/automation";
 import { runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";
-import { deface, METHODS, TEMPLATE_NAMES } from "@neurodesk/deface";
+import { deface, METHODS, TEMPLATE_NAME } from "@neurodesk/deface";
 import { createNiimathCommand, mindgrab } from "@neurodesk/deface/browser";
 import { TEMPLATE_ASSETS } from "@neurodesk/deface/templates";
 import { collectConvertedVolumes } from "./converter-outputs.js";
@@ -44,17 +44,16 @@ async function sourceFiles(series) {
  */
 export function createBrowserTools({ assetBase, onStage = () => {}, report = () => {} }) {
   const niimath = createNiimathCommand();
-  let templates = null;
+  let template = null;
 
-  function loadTemplates() {
-    templates ??= Promise.all([fetchTemplate(TEMPLATE_NAMES.template), fetchTemplate(TEMPLATE_NAMES.mask)])
-      .then(([template, mask]) => ({ template, mask }))
+  function loadTemplate() {
+    template ??= fetchTemplate(TEMPLATE_NAME)
       .catch(error => {
         // A failed download must not poison the next series or the next run.
-        templates = null;
+        template = null;
         throw error;
       });
-    return templates;
+    return template;
   }
 
   /** The NIfTI images dcm2niix makes of one planned series, sidecars unscrubbed. */
@@ -74,8 +73,8 @@ export function createBrowserTools({ assetBase, onStage = () => {}, report = () 
   /** One image through the Deface pipeline. Cancelling ends the niimath worker and MindGrab's. */
   async function defaceImage({ input, method, item, signal }) {
     onStage(item, "Defacing");
-    const references = METHODS[method]?.engine === "allineate"
-      ? await runAbortable(signal, loadTemplates, () => {})
+    const reference = METHODS[method]?.engine === "allineate"
+      ? await runAbortable(signal, loadTemplate, () => {})
       : undefined;
     try {
       return await runAbortable(
@@ -83,7 +82,7 @@ export function createBrowserTools({ assetBase, onStage = () => {}, report = () 
         () => deface({
           input,
           method,
-          templates: references,
+          template: reference,
           niimath,
           mindgrab,
           mindgrabOptions: { assetPath: assetBase, signal },

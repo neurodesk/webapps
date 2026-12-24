@@ -90,7 +90,8 @@ export async function packageComputeServer({ binary, frontend, cryoEmFrontend, o
   await writeFile(join(directory, 'INSTALL.md'), `# Linux NVIDIA backend\n\nThis archive contains the compute server and production NeSVoR frontend. Docker, NVIDIA drivers, the NVIDIA Container Toolkit and the scientific container are not bundled.\n\n1. Install Docker and the NVIDIA Container Toolkit using your site's supported procedure.\n2. Run \`./neurodesk-compute doctor\` and resolve the reported prerequisites.\n3. Run \`./neurodesk-compute pull --runner docker\` while connected to the network to fetch the pinned runtime below.\n4. Run \`./start.sh\` and open the printed HTTPS URL. Open \`/nesvor/\` and pair using the installation code.\n\nPinned image: \`${image}\`.\n\nThe frontend can be served without internet access. Scientific offline readiness also requires container model assets and example data to have been staged and verified by the operator. This archive does not establish offline reconstruction readiness or include patient/example volumes. A real CUDA reconstruction must be validated before clinical deployment.\n`);
   await checkFrontend(join(directory, 'www'));
   const archive = join(out, `${name}.tar.gz`);
-  const result = spawnSync('tar', ['-czf', archive, '-C', out, name], { encoding: 'utf8' });
+  // Relative names: GNU tar reads a Windows drive letter as a remote host.
+  const result = spawnSync('tar', ['-czf', `${name}.tar.gz`, name], { cwd: out, encoding: 'utf8' });
   if (result.status !== 0) throw new Error(result.stderr || 'tar failed');
   const bytes = await readFile(archive);
   const sha256 = createHash('sha256').update(bytes).digest('hex');
@@ -103,6 +104,7 @@ export async function packageComputeServer({ binary, frontend, cryoEmFrontend, o
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const option = name => process.argv[process.argv.indexOf(name) + 1];
   for (const name of ['--binary', '--frontend', '--out', '--version']) if (!process.argv.includes(name)) throw new Error(`Missing ${name}`);
+  if (process.platform === 'win32') console.warn('Windows does not store execute permissions in the archive. Package a release on Linux.');
   const out = resolve(option('--out'));
   await mkdir(out, { recursive: true });
   const cryoEmFrontend = process.argv.includes('--cryo-em-frontend') ? resolve(option('--cryo-em-frontend')) : undefined;

@@ -71,7 +71,7 @@ await runVitePreviewSmoke({
     // so the browser offers neither WebGPU nor WebGL2. Verify that init() reaches
     // its intended fallback instead of hanging or crashing: the status says the
     // viewer cannot start, and because init returns before loading anything,
-    // Apply never enables (sourceFile/refFiles stay unset — fail-closed) and Save
+    // Apply never enables (sourceFile/refTemplate stay unset — fail-closed) and Save
     // stays disabled (the M2 privacy guard). Any handled NiiVue adapter error is
     // allowlisted; everything else stays fatal.
     if (expectWebGpuFallback) {

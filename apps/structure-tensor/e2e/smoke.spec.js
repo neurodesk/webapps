@@ -21,6 +21,7 @@ import {
 } from "./fixtures.mjs";
 import { buildTiff, omeXml } from "../test/tiff-fixtures.mjs";
 import { writeTiff } from "../src/io.js";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
 const [shg, synthetic] = examples;
@@ -63,7 +64,7 @@ test("shared app bar owns About, with the method and its conventions, and the th
 test("the SHG example gives the scipy reference's maps, distribution and dominant direction", async ({ page }) => {
   test.setTimeout(180000);
   await page.goto("/");
-  await page.locator("select[data-neurodesk-example]").selectOption(shg.id);
+  await selectExample(page, shg.id);
   await expect(page.locator("#fileInfo")).toHaveText(`${shg.files[0].name} · 2D 512 × 512`, { timeout: 120000 });
   await expect(page.locator("#runButton")).toBeEnabled();
   const started = page.waitForEvent("worker");
@@ -110,7 +111,7 @@ test("the synthetic 3D example recovers both fibre domains and writes the direct
   test.setTimeout(180000);
   await page.goto("/");
   await addRegressionFixture(page, synthetic);
-  await page.locator("select[data-neurodesk-example]").selectOption(synthetic.id);
+  await selectExample(page, synthetic.id);
   await expect(page.locator("#fileInfo")).toHaveText(`${synthetic.files[0].name} · 3D 64 × 64 × 32 · 1 × 1 × 1 micron`, { timeout: 120000 });
   await run(page);
   await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(9);
@@ -264,8 +265,7 @@ for (const failure of ["download", "unreadable image"]) {
     await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error");
     await expect(page.locator("#runButton")).toBeDisabled();
     await expect(picker).toBeEnabled();
-    await picker.selectOption(shg.id);
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 60000 });
+    await selectExample(page, shg.id);
     await expect(page.locator("#runButton")).toBeEnabled();
     expect(attempts).toBe(2);
   });
@@ -297,8 +297,7 @@ test("cancelling during image reading prevents a late commit and permits retry",
   await expect(page.locator("#fileInfo")).toBeHidden();
   await expect(page.locator("#runButton")).toBeDisabled();
   await expect(picker).toBeEnabled();
-  await picker.selectOption(shg.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 60000 });
+  await selectExample(page, shg.id);
 });
 
 test("the automation operation analyses a TIFF and reports every declared artifact", async ({ page }) => {

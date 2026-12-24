@@ -39,8 +39,8 @@ export const EMBEDDED_VERSION_SITES = Object.freeze({
   ],
   qsmbly: [
     { file: 'apps/qsmbly/js/app/config.js', pattern: /(export const VERSION = ')[^']+(')/, replace: '$1{version}$2' },
-    { file: 'apps/qsmbly/rust-wasm/Cargo.toml', pattern: /(name = "qsm_wasm"\nversion = ")[^"]+("\n)/, replace: '$1{version}$2' },
-    { file: 'apps/qsmbly/rust-wasm/Cargo.lock', pattern: /(name = "qsm_wasm"\nversion = ")[^"]+("\n)/, replace: '$1{version}$2' },
+    { file: 'apps/qsmbly/rust-wasm/Cargo.toml', pattern: /(name = "qsm_wasm"\r?\nversion = ")[^"]+("\r?\n)/, replace: '$1{version}$2' },
+    { file: 'apps/qsmbly/rust-wasm/Cargo.lock', pattern: /(name = "qsm_wasm"\r?\nversion = ")[^"]+("\r?\n)/, replace: '$1{version}$2' },
   ],
   vesselboost: [
     { file: 'apps/vesselboost/web/js/app/config.js', pattern: /(export const VERSION = ')[^']+(')/, replace: '$1{version}$2' },
@@ -62,13 +62,13 @@ export const EMBEDDED_VERSION_SITES = Object.freeze({
   ],
   greedy: [
     { file: 'exes/greedy/Cargo.toml', pattern: /(^\[workspace\.package\][\s\S]*?^version = ")[^"]+(")/m, replace: '$1{version}$2' },
-    { file: 'exes/greedy/Cargo.lock', pattern: /(name = "greedy-rs"\nversion = ")[^"]+(")/, replace: '$1{version}$2' },
+    { file: 'exes/greedy/Cargo.lock', pattern: /(name = "greedy-rs"\r?\nversion = ")[^"]+(")/, replace: '$1{version}$2' },
   ],
   syncro: [
     { file: 'exes/syncro/Cargo.toml', pattern: /(^\[workspace\.package\][\s\S]*?^version = ")[^"]+(")/m, replace: '$1{version}$2' },
-    { file: 'exes/syncro/Cargo.lock', pattern: /(name = "syncro"\nversion = ")[^"]+(")/, replace: '$1{version}$2' },
-    { file: 'exes/syncro/Cargo.lock', pattern: /(name = "syncro-core"\nversion = ")[^"]+(")/, replace: '$1{version}$2' },
-    { file: 'exes/syncro/Cargo.lock', pattern: /(name = "syncro-wasm"\nversion = ")[^"]+(")/, replace: '$1{version}$2' },
+    { file: 'exes/syncro/Cargo.lock', pattern: /(name = "syncro"\r?\nversion = ")[^"]+(")/, replace: '$1{version}$2' },
+    { file: 'exes/syncro/Cargo.lock', pattern: /(name = "syncro-core"\r?\nversion = ")[^"]+(")/, replace: '$1{version}$2' },
+    { file: 'exes/syncro/Cargo.lock', pattern: /(name = "syncro-wasm"\r?\nversion = ")[^"]+(")/, replace: '$1{version}$2' },
   ],
   musclemap: [
     { file: 'apps/musclemap/model-sources/release.json', pattern: /("appVersion":\s*")[^"]+(")/, replace: '$1{version}$2' },
@@ -83,14 +83,14 @@ export const EMBEDDED_VERSION_SITES = Object.freeze({
   ],
   synthseg: [
     { file: 'exes/synthseg/Cargo.toml', pattern: /(^\[package\][\s\S]*?^version = ")[^"]+(")/m, replace: '$1{version}$2' },
-    { file: 'exes/synthseg/Cargo.lock', pattern: /(name = "synthseg"\nversion = ")[^"]+(")/, replace: '$1{version}$2' },
+    { file: 'exes/synthseg/Cargo.lock', pattern: /(name = "synthseg"\r?\nversion = ")[^"]+(")/, replace: '$1{version}$2' },
     { file: 'packages/synthseg/src/pipeline.js', pattern: /(const VERSION = ')[^']+(')/, replace: '$1{version}$2' },
     { file: 'apps/synthseg/src/inference-worker.js', pattern: /(app: 'SynthSeg web )[^']+(')/, replace: '$1{version}$2' },
   ],
   synthsr: [
     { file: 'apps/synthsr/src/inference-worker.js', pattern: /(app: 'SynthSR web )[^']+(')/, replace: '$1{version}$2' },
     { file: 'exes/synthsr/Cargo.toml', pattern: /(^\[package\][\s\S]*?^version = ")[^"]+(")/m, replace: '$1{version}$2' },
-    { file: 'exes/synthsr/Cargo.lock', pattern: /(name = "synthsr"\nversion = ")[^"]+(")/, replace: '$1{version}$2' },
+    { file: 'exes/synthsr/Cargo.lock', pattern: /(name = "synthsr"\r?\nversion = ")[^"]+(")/, replace: '$1{version}$2' },
   ],
   topofit: [
     { file: 'apps/topofit/src/config.js', pattern: /(version: ')[^']+(')/, replace: '$1{version}$2' },

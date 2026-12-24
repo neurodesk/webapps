@@ -19,6 +19,7 @@ import { greyColours, mriGrey, readTransformGrid, sheetSliceSpan } from "../src/
 import { syntheticTransformGrid } from "../test/npz-fixture.mjs";
 import { zipEntries } from "./zip-entries.mjs";
 import { execFileSync } from "node:child_process";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
@@ -616,8 +617,7 @@ async function serveExampleFixtures(page, list = examples) {
 
 async function pickExample(page, id) {
   const picker = page.getByRole("combobox", { name: "Input", exact: true });
-  await picker.selectOption(id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 60000 });
+  await selectExample(page, id);
 }
 
 test.describe("examples", () => {

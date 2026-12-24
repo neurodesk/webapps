@@ -4,6 +4,7 @@ import { checkReportViews } from "../../../test-utils/dental-file-drop.mjs";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { syntheticPrepFiles, uploadFixture } from "../test/offline.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../../../test/example-fixtures/prep-checker.json", import.meta.url), "utf8"));
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -60,8 +61,7 @@ test("example failure retries cleanly and neurodeskAutomation exports verified P
   const picker = page.getByRole("combobox", { name: "Input", exact: true });
   await picker.selectOption(example.id);
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error");
-  await picker.selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready");
+  await selectExample(page, example.id);
 
   await page.locator("#neurodesk-input-transfer").setInputFiles(files.prep);
   await page.evaluate(() => globalThis.neurodeskAutomation.dispatch("adopt", { role: "preparation" }));

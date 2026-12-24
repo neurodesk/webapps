@@ -7,6 +7,7 @@ import { example, exampleFile, examples, pinned, routeExample, routeModels } fro
 import { extractLabelSlice, readNifti3D } from "../src/volume.js";
 import { maskIou } from "../src/segmentation.js";
 import { assertHardwareAdapter, hardwareGpu, readAdapterInfo } from "../../../test-utils/hardware-gpu.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const reference = JSON.parse(readFileSync(new URL("../validation/reference.json", import.meta.url), "utf8"));
 const ctExample = examples.find((item) => item.id === "ct-abdomen");
@@ -163,8 +164,7 @@ test("interactive click refinement matches PyTorch SAM2VideoPredictor and box/un
   await routeModels(page);
   await routeExample(page);
   await page.goto("./");
-  await page.getByRole("combobox", { name: "Input", exact: true }).selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 90000 });
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toContainText("UPENN-GBM-00002_11_T1GD.nii.gz");
   await expect(page.locator("#windowPreset")).toHaveValue("auto");
   await expect(page.locator("#sliceLabel")).toHaveText("60 / 155");
@@ -237,8 +237,7 @@ test("CT abdomen auto-selects CT soft-tissue window in UI and automation, and em
   // Switch to 3-Plane first so we also verify interactive example load returns to Prompt view
   await page.getByRole("button", { name: "3-Plane", exact: true }).click();
   const picker = page.getByRole("combobox", { name: "Input", exact: true });
-  await picker.selectOption(ctExample.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 90000 });
+  await selectExample(page, ctExample.id);
   await expect(page.locator("#promptCanvas")).toBeVisible();
   await expect(page.locator("#fileInfo")).toContainText("example_ct_sm.nii.gz");
   await expect(page.locator("#windowPreset")).toHaveValue("ct-soft");
@@ -257,8 +256,7 @@ test("CT abdomen auto-selects CT soft-tissue window in UI and automation, and em
   await expect(page.locator("#acceptButton")).toBeEnabled();
 
   // Switching back to the MRI example resets windowPreset from ct-soft to auto
-  await picker.selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 90000 });
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toContainText("UPENN-GBM-00002_11_T1GD.nii.gz");
   await expect(page.locator("#windowPreset")).toHaveValue("auto");
   await expect(page.locator("#sliceLabel")).toHaveText("60 / 155");
@@ -298,8 +296,7 @@ test("CT abdomen auto-selects CT soft-tissue window in UI and automation, and em
   expect(autoCtSnap.report.provenance.window).toEqual({ lo: -160, hi: 240 });
 
   // Reload MRI example, click empty background for warning, then verify Clear resets the footer status
-  await picker.selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 90000 });
+  await selectExample(page, example.id);
   await expect(page.locator("#windowPreset")).toHaveValue("auto");
   const box2 = await canvas.boundingBox();
   const [bx, by] = sliceToClient(box2, 240, 240, 10, 10);
@@ -319,8 +316,7 @@ test("2D prompting loads only 2D models and cooperative cancel preserves session
   });
   await routeExample(page);
   await page.goto("./");
-  await page.getByRole("combobox", { name: "Input", exact: true }).selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 90000 });
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toContainText("UPENN-GBM-00002_11_T1GD.nii.gz");
 
   await page.locator("#advancedSettings summary").click();
@@ -394,7 +390,6 @@ test("a failed example download can be retried", async ({ page }) => {
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error", { timeout: 120000 });
   expect(attempts).toBe(5);
   failing = false;
-  await picker.selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 60000 });
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toContainText(exampleFile.name);
 });

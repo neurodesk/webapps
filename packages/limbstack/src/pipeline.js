@@ -725,6 +725,5 @@ export async function runLimbStackPipeline(study, options = {}, engines = {}) {
     }
   }
 
-  onProgress(1, "Processing complete");
   return results;
 }

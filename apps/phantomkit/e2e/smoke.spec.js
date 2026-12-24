@@ -9,6 +9,7 @@ import {
   writeFloat32Nifti,
   writeUint8Nifti,
 } from '@neurodesk/phantomkit';
+import { downloadedBytes, selectExample } from '../../../test-utils/load-example.mjs';
 
 const examples = JSON.parse(readFileSync(new URL('../examples.json', import.meta.url), 'utf8'));
 const automation = JSON.parse(readFileSync(new URL('../automation.json', import.meta.url), 'utf8'));
@@ -267,14 +268,10 @@ test('hosted NEMA PET example runs real ANTs masked rigid registration in WebAss
   test.setTimeout(180000);
   const petExample = examples.find((e) => e.id === 'nema-pet');
   await page.goto('/');
-  const responsePromise = page.waitForResponse((response) => {
-    let req = response.request();
-    while (req.redirectedFrom()) req = req.redirectedFrom();
-    return req.url() === petExample.files[0].url && response.ok();
-  });
-  await page.locator('select[data-neurodesk-example]').selectOption(petExample.id);
+  const downloaded = downloadedBytes(page, petExample.files[0].url);
+  await selectExample(page, petExample.id);
   await expect(page.locator('#fileInfo')).toContainText(petExample.files[0].name, { timeout: 120000 });
-  const inputBytes = await (await responsePromise).body();
+  const inputBytes = await downloaded;
   expect(inputBytes.length).toBeGreaterThan(100000);
   await expect(page.locator('#phantomSelect')).toHaveValue('PET');
   await expect(page.locator('#runButton')).toBeEnabled();
@@ -461,8 +458,7 @@ for (const failure of ['download', 'empty image']) {
     await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'error');
     await expect(page.locator('#runButton')).toBeDisabled();
     await expect(picker).toBeEnabled();
-    await picker.selectOption(example.id);
-    await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready');
+    await selectExample(page, example.id);
     await expect(page.locator('#runButton')).toBeEnabled();
     expect(attempts).toBe(2);
   });
@@ -502,8 +498,7 @@ test('cancelling during image reading prevents a late commit and permits retry',
   await expect(page.locator('#fileInfo')).toBeHidden();
   await expect(page.locator('#runButton')).toBeDisabled();
   await expect(picker).toBeEnabled();
-  await picker.selectOption(example.id);
-  await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready');
+  await selectExample(page, example.id);
 });
 
 test('raw 4D DWI with bval/bvec computes ADC/FA maps, b0-diff SNR, PVP temperature, and Rayleigh SNR/CNR', async ({ context, page }) => {
