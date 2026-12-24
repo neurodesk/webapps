@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { runInNewContext } from 'node:vm';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import test from 'node:test';
+import test, { after } from 'node:test';
 import YAML from 'yaml';
 import { loadAppsRegistry, registryPath, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { publishNative, pullRequestSelection, sweepSelection } from '../scripts/lib/native-decision.mjs';
@@ -16,7 +16,15 @@ import { stubCommand } from '../test-utils/stub-command.mjs';
 
 // native.yml's gate may leave a workflow out only on what it read in full.
 // A wrong skip hides a regression until main; a wrong run costs one run.
-const scratch = (prefix) => mkdtempSync(join(tmpdir(), prefix));
+const scratchDirectories = [];
+after(() => {
+  for (const directory of scratchDirectories) rmSync(directory, { recursive: true, force: true });
+});
+function scratch(prefix) {
+  const directory = mkdtempSync(join(tmpdir(), prefix));
+  scratchDirectories.push(directory);
+  return directory;
+}
 const workflow = async (name) => YAML.parse(await readFile(new URL(`../.github/workflows/${name}.yml`, import.meta.url), 'utf8'));
 const calls = await dispatchedWorkflows(repoRoot);
 const callNames = calls.map(([name]) => name);
@@ -177,7 +185,10 @@ test('a sweep selection runs every workflow whose history, range or registry it 
   assert.match(late.decisions.get('b').reason, /deadline/);
   // The reviewer's case: a registry that does not validate.
   const invalid = join(scratch('registry-'), 'apps.yml');
-  writeFileSync(invalid, readFileSync(registryPath, 'utf8').replace(/^site:\n/m, 'site: invalid\nformer_site:\n'));
+  const registry = readFileSync(registryPath, 'utf8');
+  const broken = registry.replace(/^site:\r?\n/m, 'site: invalid\nformer_site:\n');
+  assert.notEqual(broken, registry);
+  writeFileSync(invalid, broken);
   await assert.rejects(loadAppsRegistry(invalid));
   assert.deepEqual(selected(await sweep({ readRegistry: () => loadAppsRegistry(invalid) })), ['a', 'b']);
 });

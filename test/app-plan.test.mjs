@@ -1610,7 +1610,7 @@ test('the app-plan CLI selects explicit apps without a base revision', () => {
   const output = execFileSync(process.execPath, ['scripts/app-plan.mjs', '--only', 'lcmodel,calmar'], {
     cwd: repoRoot,
     encoding: 'utf8',
-    env: { ...process.env, GITHUB_OUTPUT: '' },
+    env: { ...process.env, GITHUB_EVENT_PATH: '', GITHUB_OUTPUT: '' },
   });
   const plan = JSON.parse(output);
   assert.deepEqual(JSON.parse(plan.selected_ids).sort(), ['calmar', 'lcmodel']);
@@ -2082,7 +2082,7 @@ test('workflow outputs include the fallback reason and complete matrices', async
   await writeFile(join(root, '.github/workflows/ci.yml'), stringify(ci));
   const outputFile = join(root, 'github-output');
   const result = spawnSync(process.execPath, ['scripts/app-plan.mjs', '--only', 'niimath'], {
-    cwd: root, encoding: 'utf8', env: { ...process.env, GITHUB_OUTPUT: outputFile },
+    cwd: root, encoding: 'utf8', env: { ...process.env, GITHUB_EVENT_PATH: '', GITHUB_OUTPUT: outputFile },
   });
   assert.equal(result.status, 0, result.stderr);
   const outputs = Object.fromEntries((await readFile(outputFile, 'utf8')).trim().split('\n').map(line => {
@@ -2160,7 +2160,7 @@ test('the CLI compares the lockfile at the merge base and reports why it selecte
   git('commit', '--quiet', '-am', 'head');
   const summaryFile = join(root, 'step-summary');
   const result = spawnSync(process.execPath, ['scripts/app-plan.mjs', '--base', base, '--head', 'HEAD'], {
-    cwd: root, encoding: 'utf8', env: { ...process.env, GITHUB_OUTPUT: '', GITHUB_STEP_SUMMARY: summaryFile },
+    cwd: root, encoding: 'utf8', env: { ...process.env, GITHUB_EVENT_PATH: '', GITHUB_OUTPUT: '', GITHUB_STEP_SUMMARY: summaryFile },
   });
   assert.equal(result.status, 0, result.stderr);
   const output = JSON.parse(result.stdout);
@@ -2288,7 +2288,7 @@ test('a push run tests the merges whose own runs were cancelled, and falls back 
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
-  const env = { ...process.env, GITHUB_OUTPUT: '', GITHUB_REPOSITORY: 'neurodesk/webapps', GITHUB_TOKEN: 'token', GITHUB_API_URL: `http://127.0.0.1:${server.address().port}` };
+  const env = { ...process.env, GITHUB_EVENT_PATH: '', GITHUB_OUTPUT: '', GITHUB_REPOSITORY: 'neurodesk/webapps', GITHUB_TOKEN: 'token', GITHUB_API_URL: `http://127.0.0.1:${server.address().port}` };
   const plan = async () => {
     const result = await new Promise((resolve) => {
       const child = spawn(process.execPath, ['scripts/app-plan.mjs', '--base', 'last-success', '--head', head], { cwd: root, env });

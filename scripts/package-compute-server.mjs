@@ -103,6 +103,7 @@ export async function packageComputeServer({ binary, frontend, cryoEmFrontend, o
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const option = name => process.argv[process.argv.indexOf(name) + 1];
   for (const name of ['--binary', '--frontend', '--out', '--version']) if (!process.argv.includes(name)) throw new Error(`Missing ${name}`);
+  if (process.platform === 'win32') console.warn('Windows does not store execute permissions in the archive. Package a release on Linux.');
   const out = resolve(option('--out'));
   await mkdir(out, { recursive: true });
   const cryoEmFrontend = process.argv.includes('--cryo-em-frontend') ? resolve(option('--cryo-em-frontend')) : undefined;
