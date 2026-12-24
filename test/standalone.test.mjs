@@ -195,6 +195,7 @@ test('scanner packages match pinned scanner-releases.json and render unified MRI
   // Normalized fixture base (decoupled from live registry state so future automatic updates
   // to PRIDE, n4, or qsmbly never break simulation or schema-rejection tests).
   const normPins = structuredClone(pins);
+  delete normPins.platforms.openrecon.recipes.n4;
   normPins.platforms.pride.tag = 'v0.4.4';
   delete normPins.platforms.pride.adapter;
   normPins.platforms.pride.packages = {
