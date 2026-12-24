@@ -46,10 +46,18 @@ test("the workers' result equals one call on the whole series bit for bit", asyn
   assert.equal(seen.at(-1), 1);
 });
 
-test("a failed volume or a cancel rejects and stops every worker", async () => {
+test("a failed volume, a refused worker or a cancel rejects and stops every worker", async () => {
   const failing = pool((message) => (message.id === 2 ? { id: 2, error: "bad volume" } : correct(message)));
   await assert.rejects(correctVolumes({ data, dims, frames, axes, spawn: failing.spawn }), /bad volume/);
   assert.ok(failing.workers.every((worker) => worker.terminated));
+
+  const refused = pool(correct);
+  const spawnOnce = () => {
+    if (refused.workers.length) throw new Error("no more workers");
+    return refused.spawn();
+  };
+  await assert.rejects(correctVolumes({ data, dims, frames, axes, spawn: spawnOnce }), /no more workers/);
+  assert.ok(refused.workers.every((worker) => worker.terminated));
 
   const cancelled = pool(correct);
   const controller = new AbortController();
@@ -57,4 +65,10 @@ test("a failed volume or a cancel rejects and stops every worker", async () => {
   controller.abort();
   await assert.rejects(run, { name: "AbortError" });
   assert.ok(cancelled.workers.every((worker) => worker.terminated));
+});
+
+test("a series that does not fill its volumes is refused", async () => {
+  const { spawn } = pool(correct);
+  await assert.rejects(correctVolumes({ data, dims, frames: frames - 1, axes, spawn }), /Expected 3072 voxels, received 3456/);
+  await assert.rejects(correctVolumes({ data: new Float32Array(0), dims, frames: 0, axes, spawn }), /no volumes/);
 });

@@ -2,8 +2,9 @@ import { gunzipSync, unzipSync, zipSync } from "fflate";
 import * as ort from "onnxruntime-web/webgpu";
 import ortWasmUrl from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url";
 import ortMjsUrl from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url";
-import { fetchModel } from "@neurodesk/webapp-components/worker";
-import { sliceAxes } from "@neurodesk/degibbs";
+import { canStartNestedWorkers, fetchModel } from "@neurodesk/webapp-components/worker";
+import { loadDegibbs, sliceAxes } from "@neurodesk/degibbs";
+import degibbsWasmUrl from "@neurodesk/degibbs/wasm?url";
 import { correctVolumes } from "@neurodesk/degibbs/pool";
 import { loadDwidenoise } from "@neurodesk/dwidenoise";
 import dwidenoiseWasmUrl from "@neurodesk/dwidenoise/wasm?url";
@@ -53,12 +54,27 @@ const MAX_ZIP_UNCOMPRESSED_BYTES = 1.5 * 1024 * 1024 * 1024; // 1.5 GiB safety b
 const log = (message, channel = "technical") => self.postMessage({ type: "log", message, channel });
 const progress = (value, message) => self.postMessage({ type: "progress", value, message });
 
+let degibbsPromise = null;
+let nestedWorkersPromise = null;
 let dwidenoisePromise = null;
 let sdcPromise = null;
 let shorelinePromise = null;
 let greedyPromise = null;
 let lastState = null;
 let lastLabelScheme = "auto";
+
+function getDegibbs() {
+  degibbsPromise ??= loadDegibbs(fetch(degibbsWasmUrl));
+  return degibbsPromise;
+}
+
+/** One volume, or a browser that refuses workers inside this one, is corrected on this thread. */
+async function removeRinging(data, dims, frames, axes) {
+  nestedWorkersPromise ??= canStartNestedWorkers();
+  if (frames > 1 && (await nestedWorkersPromise)) return correctVolumes({ data, dims, frames, axes });
+  const { degibbs } = await getDegibbs();
+  return degibbs(data, dims, frames, { axes });
+}
 
 function getDwidenoise() {
   dwidenoisePromise ??= loadDwidenoise(fetch(dwidenoiseWasmUrl));
@@ -129,12 +145,7 @@ function gridsMatch(volA, volB, tol = 1e-2) {
 function createEngines() {
   return {
     async degibbs(dwiVol, onLog) {
-      const corrected = await correctVolumes({
-        data: dwiVol.data,
-        dims: dwiVol.dims.slice(0, 3),
-        frames: dwiVol.dims[3] ?? 1,
-        axes: sliceAxes("k"),
-      });
+      const corrected = await removeRinging(dwiVol.data, dwiVol.dims.slice(0, 3), dwiVol.dims[3] ?? 1, sliceAxes("k"));
       onLog("Applied mrdegibbs ringing removal", "technical");
       return { ...dwiVol, data: corrected };
     },
