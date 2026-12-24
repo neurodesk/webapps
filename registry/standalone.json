@@ -5313,7 +5313,41 @@
       "desktop": true,
       "profile": "batch",
       "assets": [],
-      "downloads": [],
+      "downloads": [
+        {
+          "kind": "cli",
+          "platform": "linux-x64",
+          "version": "0.2.20261224",
+          "url": "https://github.com/neurodesk/webapps/releases/download/denoise-v0.2.20261224/denoise-0.2.20261224-linux-x64.tar.gz",
+          "sha256": "ec7420e15f3d14dce817a15ee2fd6dd716a9bdefd7c01107e86aad74103dbaa9",
+          "bytes": 47822809,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/denoise-v0.2.20261224/denoise-0.2.20261224-linux-x64.tar.gz.validation.txt",
+          "modelsIncluded": true,
+          "command": "tar -xzf denoise-0.2.20261224-linux-x64.tar.gz\n./denoise-0.2.20261224-linux-x64/denoise stack.tif results --method fgr-gbdt"
+        },
+        {
+          "kind": "cli",
+          "platform": "macos-arm64",
+          "version": "0.2.20261224",
+          "url": "https://github.com/neurodesk/webapps/releases/download/denoise-v0.2.20261224/denoise-0.2.20261224-macos-arm64.pkg",
+          "sha256": "17ddb95f78cb5133023a5a729ae304ce9a63c90a455d14bb70cf2f7c62d87703",
+          "bytes": 41527668,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/denoise-v0.2.20261224/denoise-0.2.20261224-macos-arm64.pkg.validation.txt",
+          "modelsIncluded": true,
+          "command": "sudo installer -pkg denoise-0.2.20261224-macos-arm64.pkg -target /\ndenoise self-check\ndenoise stack.tif results --method fgr-gbdt"
+        },
+        {
+          "kind": "cli",
+          "platform": "windows-x64",
+          "version": "0.2.20261224",
+          "url": "https://github.com/neurodesk/webapps/releases/download/denoise-v0.2.20261224/denoise-0.2.20261224-windows-x64.zip",
+          "sha256": "78e469102f06515a03bbf6cfaf3968aeed72299400411f598c9199bcfce4f07f",
+          "bytes": 38605275,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/denoise-v0.2.20261224/denoise-0.2.20261224-windows-x64.zip.validation.txt",
+          "modelsIncluded": true,
+          "command": "Expand-Archive -Path .\\denoise-0.2.20261224-windows-x64.zip -DestinationPath .\n.\\denoise-0.2.20261224-windows-x64\\denoise.exe stack.tif results --method fgr-gbdt"
+        }
+      ],
       "containers": []
     },
     "totalsegmentator": {
