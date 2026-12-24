@@ -37,6 +37,7 @@ test.describe("LimbStack MRI", () => {
     await expect(page.locator("#fileInfo")).toContainText("UTE 2");
     await expect(page.locator("#fileInfo")).toContainText("DTI 3 AP+PA");
     await expect(page.locator("#runButton")).toBeEnabled();
+    const preview = await page.locator("#gl1").screenshot();
 
     // Run full multi-stack processing with real WASM engines (mrdegibbs, PyHySCO, Shoreline, Greedy)
     await page.locator("#tractSettings > summary").click();
@@ -146,15 +147,17 @@ test.describe("LimbStack MRI", () => {
     await expect(page.locator("#statusText")).toContainText("Process the study again");
     await expect(page.getByRole("button", { name: "Apply" })).toBeHidden();
 
-    // A new study replaces the old report, and drops views of the old results that still wait for the viewer
+    // A new study replaces the old image, tracts and report, also when their views still wait for the viewer
     await page.evaluate(() => {
-      for (const stage of ["tracts", "labels", "tracts", "labels", "tracts", "labels", "metrics"]) {
+      for (const stage of ["labels", "tracts", "metrics"]) {
         document.querySelector(`#resultList [data-stage="${stage}"] .nd-view-btn`).click();
       }
     });
     await selectExample(page, "synthetic-lower-limb");
     await expect(page.locator("#reportView")).toBeHidden();
     await expect(page.locator("#metricsBody tr")).toHaveCount(0);
+    await page.locator("#technicalLog .nd-console-title").click(); // opened by the refusal above, it makes the viewer smaller
+    await expect.poll(async () => (await page.locator("#gl1").screenshot()).equals(preview)).toBe(true);
 
     expect(errors).toEqual([]);
   });

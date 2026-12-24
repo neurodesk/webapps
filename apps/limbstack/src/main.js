@@ -80,10 +80,13 @@ try {
   nv = null;
 }
 
-async function clearMeshes() {
-  while (nv && nv.meshes.length > 0) {
+/** Removes the tracts, and the cut and shading of their 3D view, which loading other volumes would keep. */
+async function clearTracts() {
+  while (nv.meshes.length > 0) {
     await nv.removeMesh(nv.meshes.length - 1);
   }
+  nv.setClipPlanes?.([]);
+  nv.volumeIllumination = 0;
 }
 
 const toolbar = createViewerToolbar({
@@ -472,7 +475,11 @@ async function previewFirstInputVolume() {
   try {
     const base = firstFse.name.split("/").pop();
     const file = new File([firstFse.buffer], base);
+    await clearTracts();
+    setViewerMode(activeView);
     await nv.loadVolumes([{ url: file, name: file.name }]);
+    nv.crosshairPos = [0.5, 0.5, 0.5];
+    $("location").textContent = "";
     toolbar.contrast?.setAvailable?.(true);
     nv.drawScene();
     $("emptyState").hidden = true;
@@ -624,11 +631,11 @@ let viewing = Promise.resolve();
 function viewResult(artifact) {
   const result = lastResult;
   viewing = viewing
-    .then(() => result === lastResult && showResultInViewer(artifact)) // skipped once these results are replaced
+    .then(() => result === lastResult && showResultInViewer(artifact, result)) // skipped once these results are replaced
     .catch((err) => log.log(`Viewer render warning: ${err?.message || err}`, "warning", "technical"));
 }
 
-async function showResultInViewer(artifact) {
+async function showResultInViewer(artifact, result) {
   if (artifact.kind === "table" || artifact.kind === "sidecar") {
     if (artifact.kind === "table") {
       setViewerMode("report");
@@ -637,21 +644,20 @@ async function showResultInViewer(artifact) {
     return;
   }
   setViewerMode(artifact.kind === "tracts" ? "render" : activeView === "report" ? "coronal" : activeView);
-  if (!nv || !lastResult) return;
+  if (!nv || !result) return;
   await viewerReady;
 
   const baseArt = findMatchingBaseArtifact(artifact);
 
   try {
-    await clearMeshes();
-    nv.setClipPlanes?.([]);
+    await clearTracts();
     if (artifact.kind === "base" || artifact.kind === "volume") {
       const file = new File([artifact.bytes], artifact.filename);
       await nv.loadVolumes([{ url: file, name: file.name }]);
     } else if (artifact.kind === "tracts") {
       const baseFile = new File([baseArt.bytes], baseArt.filename);
       await nv.loadVolumes([{ url: baseFile, name: baseFile.name, opacity: 1 }]);
-      const meshes = lastResult.tractOverlays.map((tr) => {
+      const meshes = result.tractOverlays.map((tr) => {
         const meshFile = new File([tr.tckBytes], `${tr.code}.tck`);
         const rgba = [...tr.color, 255];
         return {
@@ -671,7 +677,7 @@ async function showResultInViewer(artifact) {
       const baseFile = new File([baseArt.bytes], baseArt.filename);
       const segVol = parseNiftiBuffer(artifact.bytes);
       const valToIdx = new Map();
-      const rois = lastResult.rois ?? [];
+      const rois = result.rois ?? [];
       for (let rIdx = 0; rIdx < rois.length; rIdx++) {
         const dispId = rIdx + 1;
         for (const lv of rois[rIdx].labelValues) valToIdx.set(lv, dispId);
@@ -965,8 +971,7 @@ const results = createResultList({
         : prepareEditableLabels(entry.artifact);
 
       setViewerMode(activeView === "report" || activeView === "render" ? "multiplanar" : activeView);
-      await clearMeshes();
-      nv.setClipPlanes?.([]);
+      await clearTracts();
       await nv.loadVolumes([
         { url: baseFile, name: baseFile.name },
         { url: editFile, name: editFile.name, isNearestInterpolation: true, opacity: isBodyMask ? 0.45 : 0.6 },
