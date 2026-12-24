@@ -8590,7 +8590,38 @@
       "desktop": true,
       "profile": "interactive",
       "assets": [],
-      "downloads": [],
+      "downloads": [
+        {
+          "kind": "cli",
+          "platform": "linux-x64",
+          "version": "0.2.20261224",
+          "url": "https://github.com/neurodesk/webapps/releases/download/flim-phasor-v0.2.20261224/flim-phasor-0.2.20261224-linux-x64.tar.gz",
+          "sha256": "c33b5857fefec815084b51ab6b9d8f850e9c4572f144886700183c91e123a356",
+          "bytes": 43311764,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/flim-phasor-v0.2.20261224/flim-phasor-0.2.20261224-linux-x64.tar.gz.validation.txt",
+          "command": "tar -xzf flim-phasor-0.2.20261224-linux-x64.tar.gz\n./flim-phasor-0.2.20261224-linux-x64/flim-phasor sample_tcspc.tif -o results --reference irf.tif --reference-lifetime-ns 4.0 --frequency-mhz 80"
+        },
+        {
+          "kind": "cli",
+          "platform": "macos-arm64",
+          "version": "0.2.20261224",
+          "url": "https://github.com/neurodesk/webapps/releases/download/flim-phasor-v0.2.20261224/flim-phasor-0.2.20261224-macos-arm64.pkg",
+          "sha256": "46650556cd7b38c60e096b1a559675bb87ed59b7e15d30bf07990f5e4882c32e",
+          "bytes": 36745655,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/flim-phasor-v0.2.20261224/flim-phasor-0.2.20261224-macos-arm64.pkg.validation.txt",
+          "command": "sudo installer -pkg flim-phasor-0.2.20261224-macos-arm64.pkg -target /\nflim-phasor self-check\nflim-phasor sample_tcspc.tif -o results --reference irf.tif --reference-lifetime-ns 4.0 --frequency-mhz 80"
+        },
+        {
+          "kind": "cli",
+          "platform": "windows-x64",
+          "version": "0.2.20261224",
+          "url": "https://github.com/neurodesk/webapps/releases/download/flim-phasor-v0.2.20261224/flim-phasor-0.2.20261224-windows-x64.zip",
+          "sha256": "79f426bab22d616fc49f37b29c94b66900a39a9082d0d8f8d83443186ee8addb",
+          "bytes": 32964142,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/flim-phasor-v0.2.20261224/flim-phasor-0.2.20261224-windows-x64.zip.validation.txt",
+          "command": "Expand-Archive -Path .\\flim-phasor-0.2.20261224-windows-x64.zip -DestinationPath .\n.\\flim-phasor-0.2.20261224-windows-x64\\flim-phasor.exe sample_tcspc.tif -o results --reference irf.tif --reference-lifetime-ns 4.0 --frequency-mhz 80"
+        }
+      ],
       "containers": []
     },
     "emg-explorer": {
