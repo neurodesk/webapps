@@ -2471,11 +2471,14 @@ test('a push repeats no test that passed in the pull request it merges', async (
     'actions/runs/2/attempts/1/jobs': { jobs },
   });
 
-  // A newer push replaced this run before it tested anything.
-  const replaced = mainRan('cancelled', [{ name: 'build', conclusion: 'success' }, { name: 'checks / app-plan', conclusion: 'cancelled' }]);
-  for (const changes of [{}, replaced]) {
+  const [planned, passed] = [{ name: 'checks / app-plan', conclusion: 'success' }, { name: 'checks / app-tests (niimath, apps/niimath)', conclusion: 'success' }];
+  for (const [name, changes] of [
+    ['no other run on main', {}],
+    ['a newer push replaced the run before it tested anything', mainRan('cancelled', [{ ...planned, conclusion: 'cancelled' }])],
+    ['a run on main failed a site check only', mainRan('failure', [planned, passed, { name: 'checks / site-audit', conclusion: 'failure' }])],
+  ]) {
     const calmar = startedTests(await push(changes));
-    assert.deepEqual([calmar.unit, calmar.browser], [['calmar'], ['calmar']]);
+    assert.deepEqual([calmar.unit, calmar.browser], [['calmar'], ['calmar']], name);
   }
   // ci.yml batches: with nothing left to run, every matrix is empty and the site checks keep their apps.
   const nothing = await push({}, { pushed: upToDate, args: ['--batch'] });
@@ -2494,10 +2497,13 @@ test('a push repeats no test that passed in the pull request it merges', async (
     }],
     // The base is then the green run before it, which does not name niimath.
     ['a newer run on main failed an app and a site check', mainRan('failure', [
-      { name: 'checks / app-tests (niimath, apps/niimath)', conclusion: 'failure' }, { name: 'checks / site-audit', conclusion: 'failure' },
+      planned, { ...passed, conclusion: 'failure' }, { name: 'checks / site-audit', conclusion: 'failure' },
     ])],
     ['a newer run on main stopped at the time limit of an app job', mainRan('cancelled', [
-      { name: 'checks / app-plan', conclusion: 'success' }, { name: 'checks / browser-e2e-batch (1/1, niimath)', conclusion: 'cancelled' },
+      planned, { name: 'checks / browser-e2e-batch (1/1, niimath)', conclusion: 'cancelled' },
+    ])],
+    ['a newer run on main failed an app and still publishes the site', mainRan(null, [
+      planned, { ...passed, conclusion: 'failure' }, { name: 'publish / deploy', conclusion: null },
     ])],
     ['a re-run', {}, { env: { GITHUB_RUN_ATTEMPT: '2' } }],
     ['a dispatched run', {}, { event: 'workflow_dispatch' }],

@@ -37,11 +37,12 @@ function parseTests(log) {
   return tests;
 }
 
-const isAppJob = ({ name }) => [...APP_JOBS, ...BATCH_JOBS].some((id) => name.startsWith(`${id} (`));
+const APP_JOB = new RegExp(`^(?:${[...APP_JOBS, ...BATCH_JOBS].join('|')}) \\(`);
 
 // What the green ready run of each pull request merged in `base..head` tested,
 // newest merge first, and why a merge has none. The tested commits are fetched.
-// Throws when a run on main in that range may have failed one of those tests.
+// Throws when an app job of a run on main in that range did not pass: the push
+// may plan from a green run before it, which does not name the app.
 export async function mergedPullRequestTests({ base, head, cwd, env = process.env }) {
   const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 20_000 }).trim();
   const { GITHUB_REPOSITORY: repository, GITHUB_TOKEN: token, GITHUB_API_URL: apiUrl = 'https://api.github.com' } = env;
@@ -68,18 +69,17 @@ export async function mergedPullRequestTests({ base, head, cwd, env = process.en
     }
     return { reason: `#${pull.number} has no green ready run that lists its tests` };
   };
+  // Jobs rather than conclusions: a run still publishes the site after its tests
+  // failed, and one job at its time limit makes GitHub call the run cancelled.
   const since = new Set(git('rev-list', `${base}..${head}`).split('\n'));
-  const listed = await Promise.all(['ci.yml', 'main-ci.yml'].map((workflow) => get(`actions/workflows/${workflow}/runs?branch=main&status=completed&per_page=100`)));
-  for (const run of listed.flatMap((list) => list.workflow_runs)) {
-    if (!since.has(run.head_sha) || run.event === 'pull_request' || run.conclusion === 'success') continue;
-    // A push that a newer one replaced started no app job. A job that reached
-    // its time limit can be the only one that did not pass in a cancelled run.
-    if (run.conclusion === 'cancelled') {
-      const jobs = await runJobs({ repository, runId: run.id, attempt: run.run_attempt, token, apiUrl });
-      if (!jobs.some((job) => isAppJob(job) && job.conclusion !== 'success')) continue;
-    }
-    throw new Error(`run ${run.id} on main did not pass since the tested base`);
-  }
+  const listed = await Promise.all(['ci.yml', 'main-ci.yml'].map((workflow) => get(`actions/workflows/${workflow}/runs?branch=main&per_page=100`)));
+  const unproven = listed.flatMap((list) => list.workflow_runs)
+    .filter((run) => since.has(run.head_sha) && run.event !== 'pull_request' && run.conclusion !== 'success');
+  await Promise.all(unproven.map(async (run) => {
+    const jobs = await runJobs({ repository, runId: run.id, attempt: run.run_attempt, token, apiUrl });
+    const job = jobs.find((each) => APP_JOB.test(each.name) && each.conclusion !== 'success');
+    if (job) throw new Error(`${job.name} did not pass in run ${run.id} on main`);
+  }));
   const merges = git('rev-list', '--first-parent', `--max-count=${MERGES}`, `${base}..${head}`).split('\n').filter(Boolean);
   const found = await Promise.all(merges.map(async (merge) => ({ merge, ...await passed(merge).catch((error) => ({ reason: error.message })) })));
   return found.map((each) => {
