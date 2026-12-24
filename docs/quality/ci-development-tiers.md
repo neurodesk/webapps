@@ -558,7 +558,7 @@ pnpm --filter <app> build && node scripts/desktop-check.mjs <app>
 
 It covers the workflow and its expected outputs. It does not cover:
 
-- the apps in `hardwareWorkflowApps` (`scripts/desktop/ci-apps.mjs`), whose desktop
+- the apps in `hardwareWorkflowApps` (`scripts/desktop/workflow-apps.mjs`), whose desktop
   checks the nightly leaves out too, because they are validated on hardware GPUs;
 - what needs the packaged suite: the offline bundle and its blocked network, macOS
   and Windows, and DICOM View's handoff to another app;

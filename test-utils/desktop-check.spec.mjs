@@ -1,8 +1,11 @@
 import { existsSync } from 'node:fs';
+import { mkdtemp, rm, symlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { failedResponse } from '../scripts/desktop/page-diagnostics.mjs';
 import { prepareWorkflow, verifyWorkflow } from '../scripts/desktop/workflows.mjs';
+import { serveSite } from './serve-site.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const id = basename(process.cwd());
@@ -30,20 +33,36 @@ function browserDesktop(page) {
   return { evaluate: async (callback, argument) => callback({}, argument) };
 }
 
-test(`the desktop check of ${id} passes in a browser`, async ({ page, baseURL }) => {
+// The site serves an app at /<id>/, and some builds only work there.
+async function serveBuild() {
+  const site = await mkdtemp(join(tmpdir(), 'desktop-check-'));
+  await symlink(join(root, 'apps', id, 'dist'), join(site, id), 'junction');
+  const { origin, close } = await serveSite(site);
+  return {
+    origin,
+    async close() {
+      await close();
+      await rm(site, { recursive: true, force: true });
+    },
+  };
+}
+
+test(`the desktop check of ${id} passes in a browser`, async ({ page }) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
+  const build = await serveBuild();
   // Only the build's own files: the desktop has the remote ones in its bundle.
   page.on('response', response => {
-    const failure = response.url().startsWith(new URL(baseURL).origin) && failedResponse(response, page);
+    const failure = response.url().startsWith(build.origin) && failedResponse(response, page);
     if (failure) errors.push(failure);
   });
   const prepared = await prepareWorkflow(id);
   try {
-    await page.goto('./');
+    await page.goto(`${build.origin}/${id}/`);
     await verifyWorkflow(id, page, { root, desktop: browserDesktop(page), ...prepared?.context });
   } finally {
     await prepared?.close();
+    await build.close();
   }
   expect(errors).toEqual([]);
 });

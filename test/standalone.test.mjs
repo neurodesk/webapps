@@ -7,7 +7,8 @@ import test from 'node:test';
 import { JSDOM } from 'jsdom';
 import { catalogApps, loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { DIALOG_FORBIDDEN, loadStandalone, validateStandalone } from '../scripts/lib/standalone.mjs';
-import { catalogWorkflowApps, ciWorkflowApps, cpuWorkflowApps, hardwareWorkflowApps, modelWorkflowApps } from '../scripts/desktop/ci-apps.mjs';
+import { catalogWorkflowApps, ciWorkflowApps, modelWorkflowApps } from '../scripts/desktop/ci-apps.mjs';
+import { cpuWorkflowApps, hardwareWorkflowApps } from '../scripts/desktop/workflow-apps.mjs';
 import { prepareWorkflow, workflowApps } from '../scripts/desktop/workflows.mjs';
 import { openStandalone } from '../packages/components/src/ui/renderStandalone.js';
 import { expectedComputeServerHeading } from './standalone-downloads.smoke.mjs';
@@ -487,7 +488,7 @@ test('an app whose browser tests need a hardware GPU keeps its desktop workflow 
     // Only a workflow that computes on a compute server (prepareWorkflow provisions one) runs without the runner's GPU.
     const prepared = await prepareWorkflow(app.id);
     await prepared?.close();
-    assert.ok(prepared, `${app.id} declares ci.hardware_gpu and computes in the browser: add it to hardwareWorkflowApps in scripts/desktop/ci-apps.mjs with its hardware evidence, or to cpuWorkflowApps with its hosted runs`);
+    assert.ok(prepared, `${app.id} declares ci.hardware_gpu and computes in the browser: add it to hardwareWorkflowApps in scripts/desktop/workflow-apps.mjs with its hardware evidence, or to cpuWorkflowApps with its hosted runs`);
   }
 });
 
