@@ -73,7 +73,7 @@ This archive contains the compute server and the web page${cryoEm ? 's of NeSVoR
 
 | App | NVIDIA GPU | Container image |
 | --- | --- | --- |
-| NeSVoR | Required, or start the server with \`--cpu\`, which takes about a day or longer per job with the default settings | \`${images.nesvor}\` |
+| NeSVoR | Required, or start the server with \`--cpu\`, which takes an estimated day or longer per job with the default settings | \`${images.nesvor}\` |
 | Spinal Cord Toolbox | Not needed | \`${images.spinalcordtoolbox}\` |
 | Histology to MRI | Optional; without one it runs on the CPU, much more slowly | \`${images.histo2mri}\` |
 ${cryoEm ? '\nCryo-EM runs on a Slurm cluster with Apptainer instead of Docker. Run `./neurodesk-compute cryo-em` on the cluster and follow "Quick start" in README.md; the steps below do not apply to it.\n' : ''}
@@ -89,10 +89,10 @@ ${cryoEm ? '\nCryo-EM runs on a Slurm cluster with Apptainer instead of Docker. 
    \`\`\`
 
    The server never downloads the Spinal Cord Toolbox and Histology to MRI images itself. \`./neurodesk-compute pull --runner docker\` pulls only the NeSVoR image.
-3. Run \`./neurodesk-compute doctor\`. It says for each app whether it is ready and how to fix what is missing. It exits with 0 when at least one app is ready, and with 1 when none is.
+3. Run \`./neurodesk-compute doctor\`. It says for each app whether it is ready and how to fix what is missing. It exits with 0 when at least one app is ready, and with 1 when none is or when the server would not start with the same flags.
 4. Run \`./start.sh --runner docker\` and leave the terminal open. It prints the server's HTTPS addresses and a pair code.
 
-Without an NVIDIA GPU that Docker can use, the server refuses NeSVoR jobs unless you add \`--cpu\`. The other apps keep working.
+Without an NVIDIA GPU that Docker can use, the server refuses NeSVoR jobs unless you add \`--cpu\`, and says what is missing. The other apps keep working.
 
 ## Connect
 
@@ -101,8 +101,9 @@ Without an NVIDIA GPU that Docker can use, the server refuses NeSVoR jobs unless
    - NeSVoR: \`/nesvor/\` on the printed address, or <https://webapps.neurodesk.org/nesvor/>
    - Spinal Cord Toolbox: <https://webapps.neurodesk.org/sct/>
    - Histology to MRI: <https://webapps.neurodesk.org/histo2mri/>
-3. In the app's compute server panel, enter the printed address, including \`:8765\`, and the pair code, then select Connect.
-4. On webapps.neurodesk.org or another hosted site, Chrome and Edge ask whether the site may connect to devices on your local network. Choose Allow. If you blocked it before, set "Local network access" to Allow in the site settings, next to the address bar, and reload. The server's own page does not need this permission.
+3. In NeSVoR, first set "Process with" to the option that starts with "Remote". It means your compute server, also one without a GPU that you started with \`--cpu\`. "Browser CPU reference (experimental)" is something else: a reduced method for software tests that runs in the browser and does not use your server.
+4. In the app's compute server panel, enter the printed address, including \`:8765\`, and the pair code, then select Connect.
+5. On webapps.neurodesk.org or another hosted site, Chrome and Edge ask whether the site may connect to devices on your local network. Choose Allow. If you blocked it before, set "Local network access" to Allow in the site settings, next to the address bar, and reload. The server's own page does not need this permission.
 
 The server accepts its own page and webapps.neurodesk.org. To use an app on any other site, name that site with \`--allow-origin\` when you start the server. For microscopyapps.sciget.org, the home of Histology to MRI${cryoEm ? ' and Cryo-EM' : ''}, run \`./start.sh --runner docker --allow-origin https://microscopyapps.sciget.org\`.
 
@@ -138,7 +139,7 @@ export async function packageComputeServer({ binary, frontend, cryoEmFrontend, o
     return [id, image];
   }));
   const image = images.nesvor;
-  await writeFile(join(directory, 'runtime.json'), `${JSON.stringify({ schemaVersion: 1, platform: 'linux-x64', image, included: ['server', 'frontend'], prerequisites: ['Linux x86-64', 'NVIDIA GPU and compatible driver', 'Docker with NVIDIA Container Toolkit'], scientificRuntimeBundled: false, firstRunRequiresImagePull: true }, null, 2)}\n`);
+  await writeFile(join(directory, 'runtime.json'), `${JSON.stringify({ schemaVersion: 1, platform: 'linux-x64', image, included: ['server', 'frontend'], prerequisites: ['Linux x86-64', 'Docker', 'For NeSVoR: NVIDIA GPU, compatible driver and NVIDIA Container Toolkit, or --cpu'], scientificRuntimeBundled: false, firstRunRequiresImagePull: true }, null, 2)}\n`);
   await writeFile(join(directory, 'start.sh'), `#!/bin/sh\nset -eu\ncd "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"\nexec ./neurodesk-compute serve --www "$PWD/www" "$@"\n`);
   await chmod(join(directory, 'start.sh'), 0o755);
   await writeFile(join(directory, 'INSTALL.md'), installGuide(images, { cryoEm: Boolean(cryoEmFrontend) }));

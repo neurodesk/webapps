@@ -53,6 +53,10 @@ test('archive contains frontend at its production base and honest runtime manife
     assert.match(install, /Local network access/);
     assert.match(install, /--allow-origin https:\/\/microscopyapps\.sciget\.org/);
     assert.doesNotMatch(install, /Cryo-EM/, 'this archive has no cryo-EM page');
+    assert.match(install, /"Process with" to the option that starts with "Remote"/);
+    const nesvor = await readFile(new URL('../apps/nesvor/index.html', import.meta.url), 'utf8');
+    const remote = [...nesvor.matchAll(/<option value="([^"]+)"[^>]*>Remote/g)].map(([, value]) => value);
+    assert.deepEqual(remote, ['remote'], 'the guide names one option of the app');
   } finally { await rm(fixtureData.directory, { recursive: true, force: true }); }
 });
 
