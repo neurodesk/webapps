@@ -14,7 +14,7 @@ import { loadAppInformation } from '../scripts/lib/app-information.mjs';
 import { hostedThemeOptions } from '../scripts/lib/catalog-sites.mjs';
 import { betNeeds } from '../test-utils/qsm-bet-runtime-startup.mjs';
 import { assertParity, parityPeers, segmentationsToRun } from '../test-utils/shared-binary-startup.mjs';
-import { APP_JOBS, carriedApps, NIGHTLY_JOBS, RERUN_JOBS, SITE_JOBS, testedBase } from '../scripts/lib/tested-base.mjs';
+import { APP_JOBS, BATCH_JOBS, carriedApps, NIGHTLY_JOBS, RERUN_JOBS, SITE_JOBS, testedBase } from '../scripts/lib/tested-base.mjs';
 import { lockfileImpact } from '../scripts/lib/lockfile-impact.mjs';
 import { loadAppsRegistry, parseAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { CATALOG, CATALOG_JOBS, loadConservativeWorkspaceGraph, reachableFrom, SITE, siteJobNames, WorkspaceGraphConfigurationError } from '../scripts/lib/workspace-graph.mjs';
@@ -1666,6 +1666,8 @@ test('deleting an imported root helper still selects the app that imports it', a
     'composite-site': { steps: [{ run: 'echo fixture' }] },
     'app-tests': { steps: [{ run: 'echo fixture' }] },
     'browser-e2e': { steps: [{ run: 'echo fixture' }] },
+    'app-tests-batch': { steps: [{ run: 'echo batch' }] },
+    'browser-e2e-batch': { steps: [{ run: 'echo batch' }] },
     'browser-e2e-gpu': { steps: [{ run: 'echo fixture' }] },
   } }));
   await writeFile(join(root, 'apps/lcmodel/main.js'), "import '../../scripts/entry.mjs';\n");
@@ -1780,6 +1782,8 @@ test('removing a root script still selects the CI job that calls it', async (t) 
     'composite-site': { steps: [{ run: 'pnpm build' }] },
     'app-tests': { steps: [{ run: 'echo fixture' }] },
     'browser-e2e': { steps: [{ run: 'echo fixture' }] },
+    'app-tests-batch': { steps: [{ run: 'echo batch' }] },
+    'browser-e2e-batch': { steps: [{ run: 'echo batch' }] },
     'browser-e2e-gpu': { steps: [{ run: 'echo fixture' }] },
   } }));
   const registry = await loadAppsRegistry();
@@ -1795,7 +1799,7 @@ async function plannerFixture(t, event = '', env = {}) {
   for (const path of ['scripts/lib', 'registry', '.github/workflows']) {
     await mkdir(join(root, path), { recursive: true });
   }
-  for (const path of ['scripts/app-plan.mjs', 'scripts/lib/app-plan.mjs', 'scripts/lib/e2e-test-data.mjs', 'scripts/lib/offline-inputs.mjs', 'scripts/lib/offline-impact.mjs', 'scripts/lib/lockfile-impact.mjs', 'scripts/lib/module-closure.mjs', 'scripts/lib/shared-module-users.mjs', 'scripts/lib/workspace-graph.mjs', 'scripts/lib/apps-registry.mjs', 'scripts/lib/tested-base.mjs', 'scripts/lib/ci-usage.mjs', 'scripts/lib/github-actions.mjs', 'scripts/lib/full-plan-budget.mjs', 'scripts/lib/release-bookkeeping.mjs', 'scripts/lib/embedded-version-sites.mjs', 'scripts/lib/standalone.mjs', 'scripts/lib/app-information.mjs', 'registry/apps.yml']) {
+  for (const path of ['scripts/app-plan.mjs', 'scripts/lib/app-plan.mjs', 'scripts/lib/e2e-test-data.mjs', 'scripts/lib/offline-inputs.mjs', 'scripts/lib/offline-impact.mjs', 'scripts/lib/lockfile-impact.mjs', 'scripts/lib/module-closure.mjs', 'scripts/lib/shared-module-users.mjs', 'scripts/lib/workspace-graph.mjs', 'scripts/lib/apps-registry.mjs', 'scripts/lib/tested-base.mjs', 'scripts/lib/app-batch.mjs', 'scripts/lib/ci-usage.mjs', 'scripts/lib/github-actions.mjs', 'scripts/lib/full-plan-budget.mjs', 'scripts/lib/release-bookkeeping.mjs', 'scripts/lib/embedded-version-sites.mjs', 'scripts/lib/standalone.mjs', 'scripts/lib/app-information.mjs', 'registry/apps.yml']) {
     await copyFile(join(repoRoot, path), join(root, path));
   }
   await writeFile(join(root, 'package.json'), JSON.stringify({ type: 'module', scripts: {} }));
@@ -1820,19 +1824,19 @@ test('ready PRs and main pair the nine dental suites while drafts and independen
   ]) {
     const { run } = await plannerFixture(t, event, { CI_DRAFT: String(draft), GITHUB_REF: 'refs/heads/main' });
     const selection = event === 'push' || event === 'schedule' ? ['--all'] : ['--only', apps.join(',')];
-    const result = run(...selection, '--split-matrices');
+    const result = run(...selection, '--batch');
     assert.equal(result.status, 0, result.stderr);
     const outputs = JSON.parse(result.stdout);
     const active = (name) => outputs[`has_${name}`] === 'true';
-    const rows = (key) => [key, `${key}_extra`].filter(active).flatMap(name => JSON.parse(outputs[name]).include);
-    const units = rows('apps');
-    const browsers = rows('browser_apps');
+    const rows = (key) => (active(key) ? JSON.parse(outputs[key]).include : []);
     const limits = JSON.parse(outputs.max_parallel);
-    const slots = Object.keys(limits).filter(active).reduce((sum, key) => sum + limits[key], 0);
-    assert.equal(slots, event === 'push' ? 40 : units.length + browsers.length, event);
+    const running = Object.keys(limits).filter(active);
+    assert.equal(running.reduce((sum, key) => sum + limits[key], 0), event === 'push' ? 40 : running.flatMap(rows).length, event);
+    const batches = (key, app) => rows(key).filter(row => row.apps.split(' ').includes(app));
     for (const app of apps) {
-      assert.equal(units.filter(row => row.app === app).length, paired ? 0 : 1, `${event} unit ${app}`);
-      assert.equal(browsers.filter(row => row.app === app && row.run_unit).length, paired ? 1 : 0, `${event} paired ${app}`);
+      assert.equal(batches('app_batches', app).length, paired ? 0 : 1, `${event} unit ${app}`);
+      assert.deepEqual(batches('browser_batches', app).map(row => row.run_unit), [paired], `${event} paired ${app}`);
+      assert.ok(![...rows('apps'), ...rows('browser_apps')].some(row => row.app === app), `${event} ${app} has no runner of its own`);
     }
   }
 });
@@ -2002,12 +2006,12 @@ test('broad ready runs need actual draft ci and quality successes on this PR hea
 test('direct edits to the whole catalogue require draft proof even with identical selections', async (t) => {
   const { plan, draft } = await budgetFixture(t);
   const apps = (await loadAppsRegistry()).apps.map(({ id }) => id);
-  const direct = ['--only', apps.join(','), '--split-matrices'];
+  const direct = ['--only', apps.join(','), '--batch'];
   const missing = { draft: { ...draft, quality: [] } };
   const held = await plan(missing, direct);
   assert.equal(held.outputs.withheld, 'true', held.stderr);
   assert.match(held.stderr, /missing successful draft quality/);
-  for (const key of ['full_plan', 'has_apps', 'has_apps_extra', 'has_browser_apps', 'has_browser_apps_extra', 'has_gpu_apps', 'has_site']) {
+  for (const key of ['full_plan', 'has_apps', 'has_app_batches', 'has_browser_apps', 'has_browser_batches', 'has_gpu_apps', 'has_site']) {
     assert.equal(held.outputs[key], 'false', key);
   }
   const ready = await plan({}, direct);
@@ -2220,19 +2224,25 @@ test('a failed run carries the apps whose jobs did not pass, and nothing it cann
   assert.deepEqual(carriedApps([{ name: 'browser-e2e (apps/calmar, calmar)', conclusion: 'failure' }], known).unattributed, ['browser-e2e (apps/calmar, calmar)']);
   assert.deepEqual(carriedApps([{ name: 'browser-e2e (calmar, apps/calmar)', conclusion: null }], known).unattributed, ['browser-e2e (calmar, apps/calmar) (not finished)']);
   assert.deepEqual([...carriedApps([{ name: 'browser-e2e (calmar, apps/calmar)', conclusion: 'failure' }], known).carried.keys()], ['calmar']);
+  // The first push after the batches merged can read a run that still had overflow jobs.
+  assert.deepEqual([...carriedApps(['app-tests-extra', 'browser-e2e-extra'].map((job) => ({ name: `${job} (calmar, apps/calmar)`, conclusion: 'failure' })), known).carried.keys()], ['calmar']);
+  // A batch carries the apps its log reports as failed; without them, or with an unknown one, it is tied to none.
+  const batch = { name: 'browser-e2e-batch (1/1, calmar zarro, true, true)', conclusion: 'failure' };
+  assert.deepEqual([...carriedApps([{ ...batch, failedApps: ['calmar'] }], known).carried], [['calmar', [batch.name]]]);
+  for (const failedApps of [undefined, [], ['calmar', 'gone']]) assert.deepEqual(carriedApps([{ ...batch, failedApps }], known), { carried: new Map(), unattributed: [batch.name] });
 });
 
 // carriedApps reads a failed run's jobs by name: every ci job must be one it knows.
 test('every ci job is the plan, a per-app job named by its app, or one a push or the nightly runs again', async () => {
   const ci = parse(await readFile(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8'));
-  const known = new Set(['app-plan', ...APP_JOBS, ...RERUN_JOBS, ...SITE_JOBS, ...NIGHTLY_JOBS]);
+  const known = new Set(['app-plan', ...APP_JOBS, ...BATCH_JOBS, ...RERUN_JOBS, ...SITE_JOBS, ...NIGHTLY_JOBS]);
   for (const id of Object.keys(ci.jobs)) assert.ok(known.has(id), `${id} is a job carriedApps cannot place`);
   // A site job checks the apps its own plan selected, so a push after its failure diffs from the last green run.
   for (const id of SITE_JOBS) assert.deepEqual(carriedApps([{ name: id, conclusion: 'failure' }]).unattributed, [id]);
   assert.deepEqual(siteJobNames(ci).filter((id) => !SITE_JOBS.includes(id)).sort(), ['agent-interactions', 'example-cache-retention', 'processing-workflows', 'turbo-cache-retention']);
-  const outputs = { 'app-tests': 'apps', 'app-tests-extra': 'apps_extra', 'browser-e2e': 'browser_apps', 'browser-e2e-extra': 'browser_apps_extra', 'browser-e2e-gpu': 'gpu_apps' };
+  const outputs = { 'app-tests': 'apps', 'app-tests-batch': 'app_batches', 'browser-e2e': 'browser_apps', 'browser-e2e-batch': 'browser_batches', 'browser-e2e-gpu': 'gpu_apps' };
   assert.equal(ci.jobs['app-plan'].outputs.max_parallel, '${{ steps.plan.outputs.max_parallel }}');
-  for (const id of APP_JOBS) {
+  for (const id of [...APP_JOBS, ...BATCH_JOBS]) {
     const job = ci.jobs[id];
     assert.equal(job.name, undefined, `${id} is named by its matrix`);
     // A job it waited for could fail and skip it unexpanded, leaving nothing to carry.
@@ -2265,13 +2275,15 @@ test('a push run tests the merges whose own runs were cancelled, and falls back 
   const head = await commit('apps/zarro/head.js');
   let runs = [];
   let jobs = {};
+  let logs = {};
   let status = 200;
   const server = createServer((request, response) => {
     const workflow = request.url.match(/^\/repos\/neurodesk\/webapps\/actions\/workflows\/(ci|main-ci)\.yml\/runs\?branch=main&status=completed/)?.[1];
     const listed = workflow && runs.filter((run) => (run.name ?? 'ci') === workflow);
     const run = request.url.match(/^\/repos\/neurodesk\/webapps\/actions\/runs\/(\d+)\/attempts\/1\/jobs\?/)?.[1];
-    response.writeHead(listed || jobs[run] ? status : 404, { 'content-type': 'application/json' });
-    response.end(JSON.stringify(listed ? { workflow_runs: listed } : { jobs: jobs[run] ?? [] }));
+    const log = logs[request.url.match(/^\/repos\/neurodesk\/webapps\/actions\/jobs\/(\d+)\/logs$/)?.[1]];
+    response.writeHead(listed || jobs[run] || log ? status : 404, { 'content-type': 'application/json' });
+    response.end(log ?? JSON.stringify(listed ? { workflow_runs: listed } : { jobs: jobs[run] ?? [] }));
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
@@ -2307,7 +2319,7 @@ test('a push run tests the merges whose own runs were cancelled, and falls back 
   runs.unshift({ id: 5, name: 'main-ci', event: 'push', head_branch: 'main', head_sha: before, conclusion: 'failure' });
   jobs[5] = ran(['build', 'checks / app-plan']);
   assert.deepEqual(JSON.parse((await plan()).selected_ids), JSON.parse(union.selected_ids));
-  jobs[5].push({ name: 'checks / browser-e2e-extra (lcmodel, apps/lcmodel)', conclusion: 'failure' });
+  jobs[5].push({ name: 'checks / browser-e2e (lcmodel, apps/lcmodel)', conclusion: 'failure' });
   assert.deepEqual(JSON.parse((await plan()).selected_ids), sorted(['lcmodel', 'zarro']));
   runs[0].conclusion = 'success';
   assert.deepEqual(JSON.parse((await plan()).selected_ids), ['zarro']);
@@ -2327,6 +2339,21 @@ test('a push run tests the merges whose own runs were cancelled, and falls back 
   assert.deepEqual(JSON.parse(carried.selected_ids), sorted(['calmar', 'zarro']));
   assert.match(carried.stderr, new RegExp(`base ${before} is the head of the last failed ci run on main \\(push run 3\\); it failed for calmar, which is selected again`));
   assert.match(carried.stderr, /- calmar: failed in the base run \(browser-e2e \(calmar/);
+  // A failed batch carries the apps its log reports as failed, or all of them when the log reports none.
+  jobs = { 3: [{ id: 31, name: 'app-tests-batch (1/1, calmar niimath)', conclusion: 'failure' }] };
+  const stamped = (...lines) => lines.map((line) => `2026-12-23T00:00:00.0000000Z ${line}\n`).join('');
+  logs = { 31: stamped('App batch: calmar niimath', 'App batch key: k1', 'App batch result k1: {"passed":["calmar"],"failed":["niimath"]}') };
+  assert.deepEqual(JSON.parse((await plan()).selected_ids), sorted(['niimath', 'zarro']));
+  logs = { 31: stamped('App batch: calmar niimath', 'App batch key: k1', 'App batch result k1: {"passed":["calmar","niimath"],"failed":[]}') };
+  assert.deepEqual(JSON.parse((await plan()).selected_ids), sorted(['calmar', 'niimath', 'zarro']));
+  // Without the log nothing names the batch's apps. A diff from the last green
+  // run would miss them when a nightly failed where the push had passed.
+  logs = {};
+  runs.push({ id: 4, name: 'main-ci', event: 'push', head_branch: 'main', head_sha: before, conclusion: 'success' });
+  const unread = await plan();
+  assert.equal(unread.all_apps, 'true');
+  assert.match(unread.fallback_reason, /^the log of app-tests-batch \(1\/1, calmar niimath\) in the failed ci run 3 does not name its apps$/);
+  runs.pop();
   // A failure no app owns (the plan itself) falls back to the last green run.
   jobs = { 3: [{ name: 'app-plan', conclusion: 'failure' }] };
   const unowned = await plan();
@@ -3338,6 +3365,8 @@ test('per-app CI scripts resolve exact .json data paths without dragging in whol
         'composite-site': { steps: [{ run: 'echo site' }] },
         'app-tests': { steps: [{ run: 'node scripts/cli.mjs' }] },
         'browser-e2e': { steps: [{ run: 'echo e2e' }] },
+        'app-tests-batch': { steps: [{ run: 'echo batch' }] },
+        'browser-e2e-batch': { steps: [{ run: 'echo batch' }] },
         'browser-e2e-gpu': { steps: [{ run: 'echo gpu' }] },
       },
     }),
@@ -3379,6 +3408,8 @@ test('per-app CI scripts resolve exact .json data paths without dragging in whol
         'composite-site': { steps: [{ run: 'node scripts/site.mjs' }] },
         'app-tests': { steps: [{ run: 'node scripts/app-ci.mjs' }] },
         'browser-e2e': { steps: [{ run: 'echo e2e' }] },
+        'app-tests-batch': { steps: [{ run: 'echo batch' }] },
+        'browser-e2e-batch': { steps: [{ run: 'echo batch' }] },
         'browser-e2e-gpu': { steps: [{ run: 'echo gpu' }] },
       },
     }),
@@ -3438,6 +3469,8 @@ test('lint runner and scripts/quality files select nothing when unreached, and h
         'composite-site': { steps: [{ run: 'node scripts/site.mjs' }] },
         'app-tests': { steps: [{ run: 'node scripts/ci.mjs' }] },
         'browser-e2e': { steps: [{ run: 'echo e2e' }] },
+        'app-tests-batch': { steps: [{ run: 'echo batch' }] },
+        'browser-e2e-batch': { steps: [{ run: 'echo batch' }] },
         'browser-e2e-gpu': { steps: [{ run: 'echo gpu' }] },
       },
     }),
@@ -3506,7 +3539,7 @@ test('e2e-test-data.mjs provisioner narrowing matches its repository callers and
   const invokingSteps = Object.entries(ci.jobs ?? {}).flatMap(([job, spec]) => (spec.steps ?? [])
     .filter((step) => /e2e-test-data\.mjs/.test(step.run ?? ''))
     .map((step) => ({ job, env: step.env ?? {}, run: step.run })));
-  assert.deepEqual(invokingSteps.map(({ job }) => job).sort(), ['browser-e2e', 'browser-e2e-extra', 'browser-e2e-gpu']);
+  assert.deepEqual(invokingSteps.map(({ job }) => job).sort(), ['browser-e2e', 'browser-e2e-gpu']);
   for (const { job, env, run } of invokingSteps) {
     assert.equal(env.APP, '${{ matrix.app }}', `${job} passes matrix.app via APP`);
     assert.match(run, /^node scripts\/e2e-test-data\.mjs "\$APP" /, `${job} invokes e2e-test-data.mjs with "$APP"`);

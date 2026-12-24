@@ -22,6 +22,8 @@ test('the planner summary line classifies a run', () => {
   assert.deepEqual(selectionFromLog('2026-10-15T00:00:00Z Full catalog and site selected: package.json: no rule classifies it\n'), { kind: 'full', reason: 'package.json: no rule classifies it' });
   assert.deepEqual(selectionFromLog('x Selected 3 of 31 apps; site build runs.'), { kind: 'narrowed', selected: 3, total: 31, site: true });
   assert.equal(selectionFromLog('x Selected 0 of 31 apps; site build skipped.').kind, 'no apps');
+  // A draft or withheld plan leaves the site for later.
+  assert.deepEqual(selectionFromLog('x Selected 3 of 31 apps; site build deferred until ready.'), { kind: 'narrowed', selected: 3, total: 31, site: false });
   assert.equal(selectionFromLog('x Selected 31 of 31 apps; site build runs.').kind, 'full');
   assert.equal(selectionFromLog('no planner output'), null);
 });
@@ -37,6 +39,7 @@ test('a run is classified only when its planner job succeeded', () => {
   const paired = (conclusion) => ({ name: 'browser-e2e (bone-level)', steps: [{ name: 'Run paired unit tests', conclusion }] });
   const jobs = [...appJobs(1), paired('failure'), paired('skipped')];
   assert.deepEqual(classifyRun({ planJob, log: '', jobs, catalogSize: 2 }), { kind: 'full (inferred)', selected: 2 });
+  assert.equal(classifyRun({ planJob, log: '', jobs: [...jobs, { name: 'app-tests-batch (1/9, calmar zarro)' }], catalogSize: 2 }), null);
   for (const conclusion of ['cancelled', 'failure', null]) {
     assert.equal(classifyRun({ planJob: { ...planJob, conclusion }, log: '', jobs: [], catalogSize: 31 }), null, String(conclusion));
   }

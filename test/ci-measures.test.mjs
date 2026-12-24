@@ -49,7 +49,7 @@ test('every workflow and every ci job has a role under the name the API lists it
   const main = workflows.find((workflow) => workflow.file === 'main-ci.yml');
   const nested = Object.keys(main.jobs).flatMap((id) => apiJobNames(main, id));
   assert.deepEqual(nested.filter((name) => jobRole('main-ci', name) === 'unclassified'), []);
-  assert.equal(jobRole('main-ci', 'checks / browser-e2e-extra (synthseg)'), 'app');
+  assert.equal(jobRole('main-ci', 'checks / browser-e2e-batch (1/2, synthseg zarro)'), 'app');
   assert.equal(jobRole('main-ci', 'publish / release / deploy'), 'deliver');
   const quality = workflows.find((workflow) => workflow.file === 'quality.yml');
   const qualityNames = Object.keys(quality.jobs).flatMap((id) => apiJobNames(quality, id));

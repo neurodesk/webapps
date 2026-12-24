@@ -26,7 +26,9 @@ import { isDispatcher } from './native-dispatcher.mjs';
 const ROLES = Object.freeze(['plan', 'fixed', 'app', 'site', 'test', 'deliver', 'report', 'unclassified']);
 const TESTED_NOTHING = new Set(['plan', 'report']);
 
-// The jobs of ci.yml, by job id. A job of the `ci` workflow not listed here is unclassified.
+// The jobs of ci.yml, by job id. A job of the `ci` workflow not listed here is
+// unclassified. The two `-extra` jobs, replaced by the batches, stay while the
+// daily report can still list their runs.
 const CI_JOBS = Object.freeze({
   'app-plan': 'plan',
   'full-plan': 'plan',
@@ -35,9 +37,11 @@ const CI_JOBS = Object.freeze({
   'package-tests': 'fixed',
   'homepage-easter-egg': 'fixed',
   'app-tests': 'app',
+  'app-tests-batch': 'app',
   'app-tests-extra': 'app',
-  'browser-e2e-extra': 'app',
   'browser-e2e': 'app',
+  'browser-e2e-batch': 'app',
+  'browser-e2e-extra': 'app',
   'browser-e2e-gpu': 'app',
   'composite-site': 'site',
   publish: 'deliver',
