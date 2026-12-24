@@ -304,9 +304,9 @@ pub fn available(
 }
 
 /// Why this server cannot run `tool` for lack of a GPU, and what to do about
-/// it. `None` when the tool does not require one, when the server detected one
-/// at start or runs on the CPU, and when jobs run elsewhere (Slurm) or are
-/// simulated.
+/// it. `None` when the tool does not require one, when the server found one it
+/// can use at start or runs on the CPU, and when jobs run elsewhere (Slurm) or
+/// are simulated.
 pub fn missing_gpu(config: &crate::config::ServeConfig, tool: &dyn Tool) -> Option<String> {
     use crate::config::RunnerKind;
     let local = matches!(
@@ -314,10 +314,20 @@ pub fn missing_gpu(config: &crate::config::ServeConfig, tool: &dyn Tool) -> Opti
         RunnerKind::Docker | RunnerKind::Apptainer | RunnerKind::Native
     );
     (local && tool.uses_gpu() && !config.cpu && !config.gpu.available).then(|| {
+        let (reason, fix) = if config.gpu.blocked_by_docker {
+            (
+                "Docker on the compute server cannot pass its GPU to containers",
+                "Install the NVIDIA Container Toolkit, then restart Docker and the server",
+            )
+        } else {
+            (
+                "none was detected on the compute server (nvidia-smi is missing or failed)",
+                "Start the server on a machine with an NVIDIA GPU and driver",
+            )
+        };
         format!(
-            "{} needs an NVIDIA GPU, and none was detected on the compute server (nvidia-smi is \
-             missing or failed). Start the server on a machine with an NVIDIA GPU and driver, or \
-             restart it with --cpu to run much more slowly on the CPU",
+            "{} needs an NVIDIA GPU, and {reason}. {fix}, or restart it with --cpu to run much \
+             more slowly on the CPU",
             tool.label()
         )
     })

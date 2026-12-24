@@ -7,15 +7,6 @@ use crate::config::{RunnerKind, ServeConfig};
 use crate::tools::{self, Layout, Tool};
 use crate::NESVOR_SIMG_URL;
 
-/// What the host checks found out about the selected runner.
-#[derive(Debug, Clone, Default)]
-pub struct Host {
-    /// Why the selected runner cannot start any job.
-    pub runner_problem: Option<String>,
-    /// Docker can pass the NVIDIA GPU to a container.
-    pub docker_gpu: bool,
-}
-
 /// One tool's line in the report.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Readiness {
@@ -71,11 +62,12 @@ pub fn pull_command(config: &ServeConfig, image: &str) -> Option<Vec<String>> {
     Some(words.iter().map(|word| word.to_string()).collect())
 }
 
-/// Whether this host can run `tool`. `image_present` says whether [`image`] is
-/// on the host; it is ignored for runners without one.
+/// Whether this host can run `tool`. `runner_problem` says why the selected
+/// runner cannot start any job; `image_present` whether [`image`] is on the
+/// host, which is ignored for runners without one.
 pub fn readiness(
     config: &ServeConfig,
-    host: &Host,
+    runner_problem: Option<&str>,
     tool: &dyn Tool,
     offered: bool,
     image_present: bool,
@@ -100,9 +92,9 @@ pub fn readiness(
             Layout::Files(_) => ("runs only with Docker", "use --runner docker"),
         };
         problem(note.into(), fix.into());
-    } else if let Some(runner_problem) = &host.runner_problem {
+    } else if let Some(runner_problem) = runner_problem {
         problem(
-            runner_problem.clone(),
+            runner_problem.to_string(),
             "see the host checks above".to_string(),
         );
     } else {
@@ -113,18 +105,16 @@ pub fn readiness(
             }
         }
         if let Some(message) = tools::missing_gpu(config, tool) {
+            let note = if config.gpu.blocked_by_docker {
+                "Docker cannot pass the GPU to containers"
+            } else {
+                "no NVIDIA GPU detected"
+            };
             problem(
-                "no NVIDIA GPU detected".to_string(),
+                note.to_string(),
                 message
                     .split_once(". ")
                     .map_or(message.clone(), |(_, advice)| advice.to_string()),
-            );
-        } else if uses_gpu(config, tool) && config.runner == RunnerKind::Docker && !host.docker_gpu
-        {
-            problem(
-                "Docker cannot pass the GPU to containers".to_string(),
-                "install the NVIDIA Container Toolkit and restart Docker, or start the server with --cpu"
-                    .to_string(),
             );
         }
     }
@@ -158,6 +148,11 @@ fn how(config: &ServeConfig, tool: &dyn Tool) -> String {
             None => "runs on the GPU".to_string(),
         },
         _ if tool.uses_gpu() => "runs on the CPU (--cpu), much more slowly".to_string(),
+        _ if tool.gpu_optional() && config.gpu.blocked_by_docker => {
+            "runs on the CPU, because Docker cannot pass the GPU to containers; install the \
+             NVIDIA Container Toolkit, then restart Docker and the server to use it"
+                .to_string()
+        }
         _ if tool.gpu_optional() => {
             "runs on the CPU; an NVIDIA GPU would make it faster".to_string()
         }
@@ -178,13 +173,13 @@ mod tests {
         config
     }
 
-    fn report(config: &ServeConfig, host: &Host, image_present: bool) -> Vec<Readiness> {
+    fn report(config: &ServeConfig, problem: Option<&str>, image_present: bool) -> Vec<Readiness> {
         let offered = tools::available(config, tools::registry());
         tools::registry()
             .iter()
             .map(|tool| {
                 let offered = tools::find(&offered, tool.id()).is_some();
-                readiness(config, host, tool.as_ref(), offered, image_present)
+                readiness(config, problem, tool.as_ref(), offered, image_present)
             })
             .collect()
     }
@@ -197,17 +192,10 @@ mod tests {
             .collect()
     }
 
-    fn with_gpu() -> Host {
-        Host {
-            runner_problem: None,
-            docker_gpu: true,
-        }
-    }
-
     #[test]
     fn a_host_without_a_gpu_is_ready_for_every_tool_but_nesvor() {
         let config = config(RunnerKind::Docker, false, false);
-        let report = report(&config, &Host::default(), true);
+        let report = report(&config, None, true);
         assert_eq!(ready(&report), ["sct", "histo2mri"]);
         let nesvor = report[0].to_string();
         assert!(
@@ -223,12 +211,12 @@ mod tests {
 
     #[test]
     fn every_docker_tool_is_ready_with_a_gpu_or_with_cpu_mode() {
-        for (config, host) in [
-            (config(RunnerKind::Docker, true, false), with_gpu()),
-            (config(RunnerKind::Docker, false, true), Host::default()),
+        for config in [
+            config(RunnerKind::Docker, true, false),
+            config(RunnerKind::Docker, false, true),
         ] {
             assert_eq!(
-                ready(&report(&config, &host, true)),
+                ready(&report(&config, None, true)),
                 ["nesvor", "sct", "histo2mri"]
             );
         }
@@ -237,7 +225,7 @@ mod tests {
     #[test]
     fn a_missing_image_names_the_pull_command_of_that_tool() {
         let config = config(RunnerKind::Docker, true, false);
-        let report = report(&config, &with_gpu(), false);
+        let report = report(&config, None, false);
         assert_eq!(ready(&report), Vec::<&str>::new());
         for (tool, image) in [
             (&report[0], crate::NESVOR_DOCKER_IMAGE),
@@ -249,24 +237,28 @@ mod tests {
     }
 
     #[test]
-    fn docker_without_the_nvidia_toolkit_stops_only_tools_given_the_gpu() {
-        let config = config(RunnerKind::Docker, true, false);
-        let report = report(&config, &Host::default(), true);
-        assert_eq!(ready(&report), ["sct"]);
-        assert!(report[0].fixes[0].contains("NVIDIA Container Toolkit"));
+    fn docker_without_the_nvidia_toolkit_stops_only_the_tool_that_needs_the_gpu() {
+        let mut config = config(RunnerKind::Docker, false, false);
+        config.gpu.blocked_by_docker = true;
+        let report = report(&config, None, true);
+        assert_eq!(ready(&report), ["sct", "histo2mri"]);
+        assert_eq!(
+            report[0].notes,
+            ["Docker cannot pass the GPU to containers"]
+        );
+        for tool in [&report[0].fixes[0], &report[2].notes[0]] {
+            assert!(tool.contains("NVIDIA Container Toolkit"), "{tool}");
+        }
     }
 
     #[test]
     fn an_unusable_runner_or_a_runner_without_the_tool_is_not_ready() {
-        let host = Host {
-            runner_problem: Some("Docker is not reachable".to_string()),
-            docker_gpu: false,
-        };
         let docker = config(RunnerKind::Docker, true, false);
-        assert_eq!(ready(&report(&docker, &host, true)), Vec::<&str>::new());
+        let unreachable = report(&docker, Some("Docker is not reachable"), true);
+        assert_eq!(ready(&unreachable), Vec::<&str>::new());
 
         let apptainer = config(RunnerKind::Apptainer, true, false);
-        let report = report(&apptainer, &Host::default(), true);
+        let report = report(&apptainer, None, true);
         assert_eq!(ready(&report), ["nesvor"]);
         assert_eq!(report[1].fixes, ["use --runner docker"]);
         assert!(report[3].fixes[0].contains("cryo-em"));

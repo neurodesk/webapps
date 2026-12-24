@@ -73,10 +73,10 @@ This archive contains the compute server and the web page${cryoEm ? 's of NeSVoR
 
 | App | NVIDIA GPU | Container image |
 | --- | --- | --- |
-| NeSVoR | Required, or start the server with \`--cpu\`, which can take hours per job | \`${images.nesvor}\` |
+| NeSVoR | Required, or start the server with \`--cpu\`, which takes about a day or longer per job with the default settings | \`${images.nesvor}\` |
 | Spinal Cord Toolbox | Not needed | \`${images.spinalcordtoolbox}\` |
 | Histology to MRI | Optional; without one it runs on the CPU, much more slowly | \`${images.histo2mri}\` |
-${cryoEm ? '\nCryo-EM runs on a Slurm cluster with Apptainer instead of Docker. Run \`./neurodesk-compute cryo-em\` on the cluster and follow "Quick start" in README.md; the steps below do not apply to it.\n' : ''}
+${cryoEm ? '\nCryo-EM runs on a Slurm cluster with Apptainer instead of Docker. Run `./neurodesk-compute cryo-em` on the cluster and follow "Quick start" in README.md; the steps below do not apply to it.\n' : ''}
 ## Set up
 
 1. Install Docker using your site's supported procedure. To use a GPU, also install the NVIDIA driver and the NVIDIA Container Toolkit.
@@ -92,7 +92,7 @@ ${cryoEm ? '\nCryo-EM runs on a Slurm cluster with Apptainer instead of Docker. 
 3. Run \`./neurodesk-compute doctor\`. It says for each app whether it is ready and how to fix what is missing. It exits with 0 when at least one app is ready, and with 1 when none is.
 4. Run \`./start.sh --runner docker\` and leave the terminal open. It prints the server's HTTPS addresses and a pair code.
 
-Without an NVIDIA GPU the server refuses NeSVoR jobs unless you add \`--cpu\`. The other apps keep working.
+Without an NVIDIA GPU that Docker can use, the server refuses NeSVoR jobs unless you add \`--cpu\`. The other apps keep working.
 
 ## Connect
 

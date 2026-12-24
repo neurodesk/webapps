@@ -6,7 +6,7 @@ send processing to it. Set up only the tools you want:
 
 | Webapp | Tool | NVIDIA GPU | Image to pull |
 | --- | --- | --- | --- |
-| [NeSVoR](https://webapps.neurodesk.org/nesvor/) | `nesvor` | Required, or start with `--cpu` (can take hours per job) | `vnmd/nesvor_0.5.0@sha256:4a9b346297bd5c10af4047745b6fa82f2912e06c8fecaab615f2adcb32599f64` |
+| [NeSVoR](https://webapps.neurodesk.org/nesvor/) | `nesvor` | Required, or start with `--cpu` (about a day per job with the default settings) | `vnmd/nesvor_0.5.0@sha256:4a9b346297bd5c10af4047745b6fa82f2912e06c8fecaab615f2adcb32599f64` |
 | [Spinal Cord Toolbox](https://webapps.neurodesk.org/sct/) | `sct` | Not needed | `vnmd/spinalcordtoolbox_7.3.3@sha256:974f6019415df81465ac03102d27b8a23945155b96a45e7b5f525a3d0d55ab83` |
 | [Histology to MRI](https://webapps.neurodesk.org/histo2mri/) | `histo2mri` | Optional; on the CPU it is much slower | `vnmd/histo2mri_0.2.0@sha256:fd1e60506ad8beae62be58f5087a6c2419b9a1d952b18280769be4f3db8e7d6a` |
 
@@ -57,9 +57,9 @@ owner-readable `sessions.json`; do not edit it while the service is running.
 will start the server with (`--runner`, `--cpu`, `--image`). It checks the host:
 Docker, the NVIDIA Container Toolkit, `nvidia-smi`, Apptainer and a native
 `nesvor`. It then reports each tool as ready or not. A tool is ready when the
-selected runner offers it, its image is present and, if it needs or would be
-given a GPU, one is detected and Docker can pass it on. Under a tool that is not
-ready it prints the command or step that fixes it:
+selected runner offers it, its image is present and, if it needs a GPU, one is
+detected and Docker can pass it on. Under a tool that is not ready it prints the
+command or step that fixes it:
 
 ```
 tools:
@@ -74,7 +74,9 @@ tools:
 | 1 | No tool is ready, or no runner is usable. |
 
 A host set up for one tool therefore passes. Read the tool's own line to find out
-about a particular one. `doctor` does not look inside images and starts no job.
+about a particular one. `doctor` does not look inside images and starts no job. It
+may start one container that exits at once, to find out whether Docker can pass the
+GPU on.
 
 ## Using it from a browser
 
@@ -109,13 +111,19 @@ always allowed unless the server runs with `--strict-origins`; other origins, su
 
 NeSVoR needs an NVIDIA GPU, a compatible driver, Docker and the
 [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/).
-`docker run --gpus all` must work. The server looks for a GPU with `nvidia-smi` when it
-starts. If it finds none, it refuses NeSVoR jobs at submission with a message that
-says so; Spinal Cord Toolbox and Histology to MRI jobs run on the CPU.
+`docker run --gpus all` must work. When the server starts, it looks for a GPU with
+`nvidia-smi` and checks that Docker can pass it to containers. If either fails, it
+refuses NeSVoR jobs at submission with a message that says what is missing; Spinal
+Cord Toolbox and Histology to MRI jobs run on the CPU. Restart the server after you
+fix it.
 
-With `--cpu` NeSVoR runs on the CPU, which can take hours. NeSVoR 0.5.0 cannot write
-its `result.json` there, so such a job returns only the volume and `log.txt`. It also
-prints no progress on the CPU, so the job shows as running without a stage.
+With `--cpu` NeSVoR runs on the CPU. Expect about a day or longer per job with the
+default settings: on 24 cores (two Xeon E5-2650 v4) a training step took 4.3 s at batch
+size 1024, and the default is 6000 steps at batch size 4096. Training time grows with
+iterations × batch size, not with the number of voxels. NeSVoR 0.5.0 cannot write its
+`result.json` there, so such a job returns only the volume and `log.txt`. The
+server starts it as `python3 -c …` instead of `nesvor`, which keeps its progress
+lines. With `--runner native`, `python3` on `PATH` must be the one that has NeSVoR.
 
 NeSVoR on the CPU, macOS, Windows, native and Apptainer paths
 are development options, not validated scientific release targets. Production
@@ -501,9 +509,9 @@ exact image on the compute host first (`docker pull` with the reference above);
 the server starts it with `--pull=never`. An `--image` override never replaces
 it.
 
-GPU use is optional. When the server detects a GPU at start and runs without
-`--cpu`, it passes `--gpus all` and histo2mri uses CUDA; otherwise the tool runs
-on the CPU, much more slowly, and is still advertised and accepted. Full-resolution
+GPU use is optional. When the server finds a GPU at start that Docker can use, and
+runs without `--cpu`, it passes `--gpus all` and histo2mri uses CUDA; otherwise the
+tool runs on the CPU, much more slowly, and is still advertised and accepted. Full-resolution
 sections can need tens of GB of memory.
 
 The client uploads the MRI and brain mask (NIfTI), the histology (TIFF or

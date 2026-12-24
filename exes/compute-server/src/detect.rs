@@ -71,6 +71,49 @@ pub async fn probe(program: &str, args: &[&str], timeout: Duration) -> Probe {
     }
 }
 
+/// The GPU that `runner` can give a tool. `images` are the images jobs run in.
+pub async fn gpu_for(runner: RunnerKind, images: &[&str]) -> GpuInfo {
+    let gpu = host_gpu().await;
+    if runner == RunnerKind::Docker && gpu.available && !docker_passes_gpu(images).await {
+        return GpuInfo {
+            available: false,
+            blocked_by_docker: true,
+            ..gpu
+        };
+    }
+    gpu
+}
+
+/// Whether `docker run --gpus all` works. It does when Docker lists an NVIDIA
+/// runtime or device, but also when only the daemon finds the toolkit's hook, so
+/// without such a listing Docker is asked to start one of the `images` that is
+/// present. Without an image the hook on our own `PATH` has to do. An
+/// unreachable daemon is not a GPU problem.
+async fn docker_passes_gpu(images: &[&str]) -> bool {
+    let info = docker_info().await;
+    if !info.ok || docker_lists_nvidia(&info.output) {
+        return true;
+    }
+    for image in images {
+        if docker_image_present(image).await {
+            let args = [
+                "run",
+                "--rm",
+                "--pull=never",
+                "--network",
+                "none",
+                "--gpus",
+                "all",
+                "--entrypoint",
+                "true",
+                image,
+            ];
+            return probe("docker", &args, Duration::from_secs(60)).await.ok;
+        }
+    }
+    which("nvidia-container-runtime-hook").is_some()
+}
+
 /// Queries the host's `nvidia-smi` for the first GPU name.
 pub async fn host_gpu() -> GpuInfo {
     if which("nvidia-smi").is_none() {
@@ -93,6 +136,7 @@ pub async fn host_gpu() -> GpuInfo {
     GpuInfo {
         available: true,
         name: name.filter(|name| !name.is_empty()),
+        blocked_by_docker: false,
     }
 }
 

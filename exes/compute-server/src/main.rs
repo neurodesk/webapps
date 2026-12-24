@@ -538,7 +538,10 @@ async fn resolve(args: &ServeArgs, need_listener: bool) -> Result<Resolved, Stri
     let gpu = if matches!(runner, RunnerKind::Simulate | RunnerKind::Slurm) || args.cpu {
         GpuInfo::default()
     } else {
-        detect::host_gpu().await
+        let registry = tools::registry();
+        let pinned = registry.iter().filter_map(|tool| tool.pinned_image());
+        let images: Vec<&str> = std::iter::once(image.as_str()).chain(pinned).collect();
+        detect::gpu_for(runner, &images).await
     };
     let www = args.www.clone().or_else(www::default_www_dir);
     let data_roots = args
@@ -690,8 +693,15 @@ async fn serve(args: ServeArgs, next_steps: Option<String>) -> Result<(), String
             println!("gpu:       per profile on the compute nodes")
         }
         (false, _) if config.runner == RunnerKind::Simulate => println!("gpu:       not used"),
-        (false, _) => {
-            println!("gpu:       not detected (nvidia-smi absent or failed)");
+        (false, name) => {
+            if config.gpu.blocked_by_docker {
+                println!(
+                    "gpu:       {}, but Docker cannot pass it to containers; install the NVIDIA Container Toolkit",
+                    name.as_deref().unwrap_or("present")
+                );
+            } else {
+                println!("gpu:       not detected (nvidia-smi absent or failed)");
+            }
             println!(
                 "           NeSVoR jobs are refused; restart with --cpu to run them on the CPU"
             );
@@ -966,7 +976,6 @@ async fn doctor(args: ServeArgs) -> Result<(), String> {
     let docker_present = detect::which("docker").is_some();
     report("docker on PATH", docker_present, yes_no(docker_present));
     let mut docker_ok = false;
-    let mut docker_gpu = false;
     if docker_present {
         let info = detect::docker_info().await;
         docker_ok = info.ok;
@@ -979,21 +988,6 @@ async fn doctor(args: ServeArgs) -> Result<(), String> {
                 info.output.lines().last().unwrap_or("failed")
             },
         );
-        if info.ok {
-            // dockerd also offers `--gpus` when it finds this hook, without
-            // listing a runtime.
-            docker_gpu = detect::docker_lists_nvidia(&info.output)
-                || detect::which("nvidia-container-runtime-hook").is_some();
-            report(
-                "NVIDIA Container Toolkit",
-                docker_gpu,
-                if docker_gpu {
-                    "present"
-                } else {
-                    "not found (only needed for GPU jobs)"
-                },
-            );
-        }
     }
     let gpu = detect::host_gpu().await;
     report(
@@ -1034,12 +1028,19 @@ async fn doctor(args: ServeArgs) -> Result<(), String> {
         runner_problem.is_none(),
         runner_problem.unwrap_or(config.runner.id()),
     );
+    if config.runner == RunnerKind::Docker && docker_ok && gpu.available && !config.cpu {
+        report(
+            "GPU in Docker containers",
+            config.gpu.available,
+            if config.gpu.available {
+                "available"
+            } else {
+                "not available; install the NVIDIA Container Toolkit and restart Docker"
+            },
+        );
+    }
 
     println!("tools:");
-    let host = doctor::Host {
-        runner_problem: runner_problem.map(str::to_string),
-        docker_gpu,
-    };
     let tools = tools::registry();
     let available = tools::available(&config, tools.clone());
     let mut ready = 0;
@@ -1052,7 +1053,13 @@ async fn doctor(args: ServeArgs) -> Result<(), String> {
             },
             _ => false,
         };
-        let line = doctor::readiness(&config, &host, tool.as_ref(), offered, image_present);
+        let line = doctor::readiness(
+            &config,
+            runner_problem,
+            tool.as_ref(),
+            offered,
+            image_present,
+        );
         ready += usize::from(line.ready);
         println!("{line}");
     }

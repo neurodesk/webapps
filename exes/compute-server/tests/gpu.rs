@@ -1,5 +1,5 @@
 //! Jobs with and without an NVIDIA GPU, run through the real runners with
-//! stand-ins for `nesvor` and `docker` on `PATH`.
+//! stand-ins for `nesvor`, `python3`, `docker` and `nvidia-smi` on `PATH`.
 #![cfg(unix)]
 
 use std::os::unix::fs::PermissionsExt;
@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use compute_server::api::new_job_id;
 use compute_server::config::{RunnerKind, ServeConfig};
+use compute_server::detect;
 use compute_server::server::{self, Running};
 use reqwest::multipart::{Form, Part};
 use reqwest::StatusCode;
@@ -36,8 +37,16 @@ fi
 echo '{}' > "$record"
 "#;
 
-/// Docker on a host without a GPU: `--gpus` fails; an SCT job writes its result.
+/// `python3 -c CODE ARGS…`, with which a CPU job enters NeSVoR.
+const PYTHON: &str = "#!/bin/sh\nshift 2\nexec nesvor \"$@\"\n";
+
+/// Docker without the NVIDIA Container Toolkit: `info` lists no NVIDIA runtime
+/// and `--gpus` fails. Every image is present; an SCT job writes its result.
 const DOCKER: &str = r#"#!/bin/sh
+case "$1" in
+  info) echo ' Runtimes: io.containerd.runc.v2 runc'; exit ;;
+  image) exit ;;
+esac
 for word; do
   case "$word" in
     --gpus) exit 125 ;;
@@ -53,7 +62,12 @@ fn stand_ins() {
     static DIR: OnceLock<tempfile::TempDir> = OnceLock::new();
     DIR.get_or_init(|| {
         let dir = tempfile::tempdir().expect("temp dir");
-        for (name, script) in [("nesvor", NESVOR), ("docker", DOCKER)] {
+        for (name, script) in [
+            ("nesvor", NESVOR),
+            ("python3", PYTHON),
+            ("docker", DOCKER),
+            ("nvidia-smi", "#!/bin/sh\necho 'Test GPU'\n"),
+        ] {
             let path = dir.path().join(name);
             std::fs::write(&path, script).unwrap();
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -204,6 +218,33 @@ async fn without_a_gpu_only_tools_that_need_one_are_refused() {
     let histo = json!({ "tool": "histo2mri", "command": "preprocess-mri", "options": {} });
     let (status, body) = server.submit(&histo, "mri", "b").await;
     assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    server.running.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_gpu_that_docker_cannot_pass_on_is_not_used() {
+    stand_ins();
+    let gpu = detect::gpu_for(RunnerKind::Docker, &["image"]).await;
+    assert!(gpu.blocked_by_docker && !gpu.available, "{gpu:?}");
+    let native = detect::gpu_for(RunnerKind::Native, &[]).await;
+    assert!(native.available && !native.blocked_by_docker, "{native:?}");
+
+    let data = tempfile::tempdir().unwrap();
+    let server = Server::start(data.path(), |config| {
+        config.runner = RunnerKind::Docker;
+        config.gpu = gpu;
+    })
+    .await;
+    assert_eq!(
+        server.get("/info").await["gpu"],
+        json!({ "available": false, "name": "Test GPU" })
+    );
+    let (status, body) = server.submit(&nesvor(), "stack-0", "a").await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    let message = body["error"]["message"].as_str().unwrap();
+    assert!(message.contains("NVIDIA Container Toolkit"), "{message}");
+    let sct = json!({ "tool": "sct", "command": "process_segmentation", "cord": "cord" });
+    assert_eq!(server.run(&sct, "cord").await["status"], "succeeded");
     server.running.shutdown().await;
 }
 

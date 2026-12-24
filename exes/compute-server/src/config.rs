@@ -69,6 +69,8 @@ pub struct GpuInfo {
     pub available: bool,
     /// Device name when known.
     pub name: Option<String>,
+    /// The host has a GPU, but Docker cannot pass it to containers.
+    pub blocked_by_docker: bool,
 }
 
 /// Everything the server needs to start.

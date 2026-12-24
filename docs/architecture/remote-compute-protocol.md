@@ -64,12 +64,14 @@ With a valid token the same object also contains:
 `simulated` is `true` when the server runs the placeholder tool instead of the
 container. `gpu.name` is `null` when unknown. A tool entry may carry
 `gpuRequired` (the tool runs on the GPU unless the server is started with
-`--cpu`) and `gpuOptional` (the tool is given the GPU only when the server
-detected one and was not started with `--cpu`, and runs on the CPU otherwise).
+`--cpu`) and `gpuOptional` (the tool is given the GPU only when one is available
+and the server was not started with `--cpu`, and runs on the CPU otherwise).
 Absent means `false`.
 
-A server that detected no GPU still advertises a `gpuRequired` tool, and refuses
-its jobs unless it was started with `--cpu` (see `POST /api/v1/jobs`).
+`gpu.available` says whether jobs are given a GPU. It is `false` with `--cpu`, when
+`nvidia-smi` finds none at start, and when Docker cannot pass the one named by
+`gpu.name` to containers. Such a server still advertises a `gpuRequired` tool, and
+refuses its jobs unless it was started with `--cpu` (see `POST /api/v1/jobs`).
 
 ### `POST /api/v1/jobs`
 
@@ -92,8 +94,8 @@ Response `202 Accepted`:
 `position` is the number of jobs ahead in the queue.
 
 A job of a `gpuRequired` tool is refused with 503 `runner-unavailable` when the
-server detected no NVIDIA GPU at start and was not started with `--cpu`. The
-message says that a GPU is needed and what the operator can do. The server
+server found no NVIDIA GPU at start that it can use and was not started with
+`--cpu`. The message says what is missing and what the operator can do. The server
 answers after it has read the whole upload, and only once the spec is valid;
 retrying an already accepted key still returns that job. `gpuOptional` and CPU
 tools are never refused for lack of a GPU, nor are simulated jobs or jobs that
@@ -246,7 +248,10 @@ rejected instead of silently discarding masks.
 With `--cpu` the server appends `--device -1` and leaves out `--output-json`.
 NeSVoR 0.5.0 writes that record last and parses its device as a CUDA index
 (`nesvor/cli/io.py`), so on the CPU it would exit with an error after the
-volume is written.
+volume is written. The Rust server also replaces the word `nesvor` with
+`python3 -c "…"`, which calls NeSVoR's `setup_logger` and then its `main`. Otherwise
+a warning logged while NeSVoR loads without CUDA would switch off the stage lines
+below.
 
 Outputs: `volume.nii.gz`, `result.json` (absent with `--cpu`) and `log.txt` (the
 complete stdout and stderr of the tool). The record holds only the resolved
@@ -358,8 +363,8 @@ the operator pulls the image first) or the explicit simulator.
 
 GPU use is optional. histo2mri uses CUDA when PyTorch sees a GPU and the CPU
 otherwise (much more slowly); results agree up to floating-point order. The
-server passes `--gpus all` to Docker only when it detected a GPU at start
-(`nvidia-smi`) and was not started with `--cpu`. A CPU-only host advertises and
+server passes `--gpus all` to Docker only when it found a GPU at start that Docker
+can use and was not started with `--cpu`. A CPU-only host advertises and
 runs the tool without GPU flags; it never refuses a job for lack of a GPU. No
 device flag is added to the command line. The image is published for amd64
 only.

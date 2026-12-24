@@ -38,6 +38,17 @@ pub const OUTPUTS: &[OutputSpec] = &[
     },
 ];
 
+/// What replaces the word `nesvor` on the CPU: the same command with its logger
+/// set up first. Without a GPU, importing NeSVoR 0.5.0's models logs a warning
+/// (tinycudann needs CUDA), which makes the later `logging.basicConfig` do
+/// nothing and hides every stage line that progress is read from.
+const CPU_LAUNCH: &[&str] = &[
+    "python3",
+    "-c",
+    "from nesvor.utils import setup_logger; setup_logger(None, 1); \
+     from nesvor.cli.main import main; main()",
+];
+
 /// Progress table: (needle, stage, fraction).
 const STAGES: &[(&str, &str, f64)] = &[
     ("Data loading starts", "Loading stacks", 0.02),
@@ -294,9 +305,13 @@ impl super::FileTool for Nesvor {
     /// a CUDA index (`nesvor/cli/io.py`), so on the CPU it raises after it has
     /// written the volume. A CPU job therefore does not ask for the record.
     fn cpu_argv(&self, job: &ValidatedJob, paths: &ToolPaths) -> Vec<String> {
-        let mut argv = command_line(job, paths, false);
-        argv.extend(["--device".to_string(), "-1".to_string()]);
-        argv
+        let arguments = command_line(job, paths, false).into_iter().skip(1);
+        CPU_LAUNCH
+            .iter()
+            .map(|word| word.to_string())
+            .chain(arguments)
+            .chain(["--device".to_string(), "-1".to_string()])
+            .collect()
     }
 
     fn outputs(&self, _job: &ValidatedJob) -> &'static [OutputSpec] {
@@ -871,7 +886,7 @@ mod tests {
     }
 
     #[test]
-    fn cpu_runs_name_the_cpu_and_leave_out_the_json_record() {
+    fn cpu_runs_launch_nesvor_with_its_logger_and_leave_out_the_json_record() {
         let job = Nesvor.validate(&example_spec(), &example_parts()).unwrap();
         let paths = ToolPaths::container();
         let gpu = crate::runner::RunRequest::files(
@@ -902,10 +917,12 @@ mod tests {
         );
         assert!(!cpu.gpu);
         let record = " --output-json /job/out/result.json";
-        let on_gpu = gpu.argv.join(" ");
+        let on_gpu = gpu.argv[1..].join(" ");
         assert!(on_gpu.contains(record));
+        let (launch, arguments) = cpu.argv.split_at(CPU_LAUNCH.len());
+        assert_eq!(launch, CPU_LAUNCH);
         assert_eq!(
-            cpu.argv.join(" "),
+            arguments.join(" "),
             on_gpu.replace(record, "") + " --device -1"
         );
     }
