@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
 import { join } from 'node:path';
 import test from 'node:test';
 import { repoRoot } from '../scripts/lib/apps-registry.mjs';
+import { downloadedBytes } from '../test-utils/load-example.mjs';
 
 // Runs `body` as a Playwright test. `load(ms)` selects an example that takes `ms` to load.
 async function runSpec(t, body) {
@@ -15,7 +15,7 @@ async function runSpec(t, body) {
   await writeFile(join(dir, 'playwright.config.mjs'), "export default { testDir: '.', outputDir: 'output', reporter: 'line' };\n");
   await writeFile(join(dir, 'load.spec.mjs'), `
     import { test } from '@playwright/test';
-    import { downloadedBytes, selectExample } from '../../test-utils/load-example.mjs';
+    import { selectExample } from '../../test-utils/load-example.mjs';
     const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     const load = (ms, options) => {
       let selectedAt;
@@ -24,7 +24,7 @@ async function runSpec(t, body) {
         locator: () => ({ selectOption: async () => { selectedAt = Date.now(); } }),
       }, 'brain', options);
     };
-    test('spec', async ({ page }) => { ${body} });
+    test('spec', async () => { ${body} });
   `);
   return new Promise((resolve) => {
     execFile(process.execPath, [join(repoRoot, 'node_modules/@playwright/test/cli.js'), 'test'], { cwd: dir },
@@ -46,28 +46,27 @@ test('loading an example does not use up the time limit of the test', async (t) 
   assert.match(stuckLoad.output, /Timed out waiting for example brain to load \(state: loading/);
 });
 
-test('the bytes of a download that broke off and was retried are the complete ones', async (t) => {
-  let requests = 0;
-  const server = createServer((request, response) => {
-    if (request.url !== '/example.nii') return response.end('page');
-    requests += 1;
-    response.writeHead(200, { 'content-length': 8 });
-    if (requests > 1) return response.end('complete');
-    response.write('comp');
-    setTimeout(() => response.destroy(), 200);
+test('only a complete download of the file gives its bytes', async () => {
+  const url = 'https://host.test/example.nii';
+  const request = (address, redirectedFrom = null) => ({ url: () => address, redirectedFrom: () => redirectedFrom });
+  const response = (body, { from = request(url), ok = true, failure = null } = {}) => ({
+    request: () => from,
+    ok: () => ok,
+    finished: async () => failure,
+    body: async () => body,
   });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => server.close());
-  const { passed, output } = await runSpec(t, `
-    await page.goto('http://127.0.0.1:${server.address().port}/');
-    const downloaded = downloadedBytes(page, page.url() + 'example.nii');
-    const fetched = () => page.evaluate(() => fetch('/example.nii').then((response) => response.text(), String).catch(String));
-    console.log('first:', await fetched());
-    console.log('second:', await fetched());
-    console.log('bytes:', String(await downloaded));
-  `);
+  const responses = [
+    response('another file', { from: request('https://host.test/other.nii') }),
+    response('unavailable', { ok: false }),
+    response('broken off', { failure: new Error('net::ERR_CONTENT_LENGTH_MISMATCH') }),
+    response('complete', { from: request('https://cdn.test/1234', request(url)) }),
+  ];
+  const page = {
+    waitForResponse: async (accepts) => {
+      for (const candidate of responses) if (await accepts(candidate)) return candidate;
+      throw new Error('No response was accepted');
+    },
+  };
 
-  assert.equal(passed, true, output);
-  assert.match(output, /first: TypeError/);
-  assert.match(output, /bytes: complete/);
+  assert.equal(await downloadedBytes(page, url), 'complete');
 });
