@@ -128,7 +128,21 @@ test("the RELION tutorial runs from import to post-processing", async ({ page })
   const particles = readFileSync(join(projectDir(project), "Select/job007/particles.star"), "utf8");
   expect(particles).toContain("@Extract/job005/");
 
-  for (const command of ["initialmodel", "refine3d", "maskcreate"]) await run(page, command);
+  await run(page, "initialmodel");
+  await page.locator("#stepSelect").selectOption("refine3d");
+  await expect(page.locator("#input-reference")).toHaveValue("InitialModel/job008/initial_model.mrc");
+  expect(await page.locator("#input-reference option").allTextContents()).toEqual([
+    "InitialModel/job008/initial_model.mrc",
+    expect.stringMatching(/^InitialModel\/job008\/run_it\d{3}_class001\.mrc$/),
+    "InitialModel/job008/run_it000_class001.mrc",
+  ]);
+  await expect(page.locator('#resultList [data-stage$="_1moment001.mrc"]')).toHaveCount(2);
+  await run(page, "refine3d");
+  await expect(page.locator("#imageLabel")).toContainText("Refine3D/job009/run_class001.mrc · 32 × 32 × 32");
+  await page.locator("#stepSelect").selectOption("maskcreate");
+  await expect(page.locator("#input-map")).toHaveValue("Refine3D/job009/run_class001.mrc");
+  await expect(page.locator('#input-map option[value="Refine3D/job009/run_it005_half1_class001.mrc"]')).toHaveCount(1);
+  await run(page, "maskcreate");
   await expect(page.locator("#imageLabel")).toContainText("MaskCreate/job010/mask.mrc");
   await page.locator("#stepSelect").selectOption("postprocess");
   await expect(page.locator("#input-halfMap")).toHaveValue("Refine3D/job009/run_half1_class001_unfil.mrc");
@@ -148,6 +162,33 @@ test("the RELION tutorial runs from import to post-processing", async ({ page })
   expect(map.bytes).toEqual(readFileSync(join(projectDir(project), "PostProcess/job011/postprocess_masked.mrc")));
   await page.locator('#resultList [data-stage$="/postprocess.mrc"] .nd-view-btn').click();
   await expect(page.locator("#imageLabel")).toContainText("× 32 × 32");
+});
+
+test("a local .mrcs stack opens as a grid and a 3D map without a space group as a volume", async ({ page }) => {
+  await page.goto("/");
+  await page.waitForFunction(() => window.neurodeskAutomation);
+  const open = async (name, bytes) => {
+    await page.locator("#neurodesk-input-transfer").setInputFiles({ name, mimeType: "application/octet-stream", buffer: bytes });
+    await page.evaluate(async () => {
+      const { dispatch } = window.neurodeskAutomation;
+      await dispatch("adopt", { role: "map" });
+      await dispatch("start", { operation: "open-map" });
+    });
+    await page.waitForFunction(() => !window.neurodeskAutomation.running());
+  };
+  const size = 16;
+  const averages = writeMrc({ nx: size, ny: size, nz: 10, data: new Float32Array(10 * size * size), stack: "whole" });
+  expect(averages.readInt32LE(36)).toBe(10);
+  await open("run_it040_classes.mrcs", averages);
+  await expect(page.locator("#classView")).toBeVisible();
+  await expect(page.locator("#classGrid img")).toHaveCount(10);
+
+  // RELION 5.0 and older leave ISPG 0 in every header.
+  const map = writeMrc({ nx: size, ny: size, nz: size, data: Float32Array.from({ length: size ** 3 }, (_, index) => index % 7) });
+  map.writeInt32LE(0, 88);
+  await open("run_class001.mrc", map);
+  await expect(page.locator("#imageLabel")).toContainText("run_class001.mrc · 16 × 16 × 16");
+  await expect(page.locator("#classView")).toBeHidden();
 });
 
 test("a step whose input file is gone fails, and runs again once the input is rebuilt", async ({ page }) => {
@@ -762,7 +803,7 @@ test("output decoding finishing after disconnect cannot replace the view", async
   await expect(page.locator("#imageLabel")).toContainText("MotionCorr/job002/Movies/");
   const previousLabel = await page.locator("#imageLabel").textContent();
   // A stack renders synchronously after decoding, so completion needs no GPU timing assumption.
-  const stack = writeMrc({ nx: 2, ny: 2, nz: 2, data: new Float32Array(8), stack: true });
+  const stack = writeMrc({ nx: 2, ny: 2, nz: 2, data: new Float32Array(8), stack: "appended" });
   await page.route(`${COMPUTE_URL}/api/v1/jobs/*/outputs/*`, route => route.fulfill({ body: stack }));
   await page.evaluate(() => {
     const original = File.prototype.arrayBuffer;
@@ -876,7 +917,7 @@ test("an output finishing after its job was deleted cannot replace the view", as
   await page.route(`${COMPUTE_URL}/api/v1/jobs/*/outputs/*`, async route => {
     reading = true;
     await held;
-    await route.fulfill({ body: writeMrc({ nx: 2, ny: 2, nz: 2, data: new Float32Array(8), stack: true }) });
+    await route.fulfill({ body: writeMrc({ nx: 2, ny: 2, nz: 2, data: new Float32Array(8), stack: "appended" }) });
   });
   await page.locator('#resultList [data-stage$=".mrc"] .nd-view-btn').nth(1).click();
   await expect.poll(() => reading).toBe(true);
@@ -996,7 +1037,7 @@ test("deletion invalidates outputs after leaving and reselecting the deleted job
   await page.route(`${COMPUTE_URL}/api/v1/jobs/*/outputs/*`, async route => {
     reading = true;
     await outputHeld;
-    await route.fulfill({ body: writeMrc({ nx: 2, ny: 2, nz: 2, data: new Float32Array(8), stack: true }) });
+    await route.fulfill({ body: writeMrc({ nx: 2, ny: 2, nz: 2, data: new Float32Array(8), stack: "appended" }) });
   });
   await page.locator('#resultList [data-stage$=".mrc"] .nd-view-btn').nth(1).click();
   await expect.poll(() => reading).toBe(true);
@@ -1202,7 +1243,7 @@ test("a pending output cannot override a newer toolbar view selection", async ({
   await page.route(`${COMPUTE_URL}/api/v1/jobs/*/outputs/*`, async route => {
     const reading = ++reads;
     if (reading === 2) await held;
-    await route.fulfill({ body: writeMrc({ nx: 2, ny: 2, nz: reading === 1 ? 2 : 1, data: new Float32Array(reading === 1 ? 8 : 4), stack: reading === 1 }) });
+    await route.fulfill({ body: writeMrc({ nx: 2, ny: 2, nz: reading === 1 ? 2 : 1, data: new Float32Array(reading === 1 ? 8 : 4), stack: reading === 1 && "appended" }) });
   });
   const view = page.locator('#resultList [data-stage$=".mrc"] .nd-view-btn').first();
   await view.click();

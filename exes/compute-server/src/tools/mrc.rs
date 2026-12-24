@@ -48,16 +48,28 @@ pub fn read_header(bytes: &[u8]) -> Option<MrcHeader> {
     })
 }
 
+/// What an MRC file holds, with the header RELION 5.1.1 gives it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Content {
+    /// A volume or single image: `ISPG` 1, `MZ` = `NZ`.
+    Volume,
+    /// An image stack written in one go, like class averages: `ISPG` 0, `MZ` = `NZ`.
+    WholeStack,
+    /// An image stack appended image by image, like extracted particles:
+    /// `ISPG` 0, `MZ` 1.
+    AppendedStack,
+}
+
 /// An MRC2014 file: mode 2 (float32), little endian, no extended header,
-/// `DMIN`, `DMAX`, `DMEAN` and `RMS` from the data. A `stack` is an image
-/// stack (`ISPG` 0, `MZ` 1); otherwise a volume or image (`ISPG` 1, `MZ` = `NZ`).
+/// `DMIN`, `DMAX`, `DMEAN` and `RMS` from the data. A stack's cell is `MZ`
+/// deep, without the pixel size.
 pub fn write(
     nx: usize,
     ny: usize,
     nz: usize,
     data: &[f32],
     angpix: f64,
-    stack: bool,
+    content: Content,
     label: &str,
 ) -> Vec<u8> {
     assert_eq!(
@@ -65,7 +77,16 @@ pub fn write(
         nx * ny * nz,
         "MRC data length does not match its dimensions"
     );
-    let mz = if stack { 1 } else { nz };
+    let mz = if content == Content::AppendedStack {
+        1
+    } else {
+        nz
+    };
+    let depth = if content == Content::Volume {
+        mz as f64 * angpix
+    } else {
+        mz as f64
+    };
     let count = data.len().max(1) as f64;
     let (minimum, maximum, sum) = data.iter().fold(
         (f64::INFINITY, f64::NEG_INFINITY, 0.0),
@@ -99,7 +120,7 @@ pub fn write(
         (64, 1),
         (68, 2),
         (72, 3),
-        (88, i32::from(!stack)),
+        (88, i32::from(content == Content::Volume)),
         (108, 20140),
         (220, 1),
     ] {
@@ -111,7 +132,7 @@ pub fn write(
     for (offset, value) in [
         (40, nx as f64 * angpix),
         (44, ny as f64 * angpix),
-        (48, mz as f64 * angpix),
+        (48, depth),
         (52, 90.0),
         (56, 90.0),
         (60, 90.0),
@@ -151,24 +172,31 @@ mod tests {
 
     #[test]
     fn writes_and_reads_mrc2014() {
-        let bytes = write(4, 2, 3, &[1.0; 24], 0.5, true, "test");
+        let bytes = write(4, 2, 3, &[1.0; 24], 0.5, Content::AppendedStack, "test");
         assert_eq!(bytes.len(), HEADER_LEN + 96);
         let header = read_header(&bytes).unwrap();
         assert_eq!((header.nx, header.ny, header.nz), (4, 2, 3));
         assert_eq!(header.angpix, 0.5);
         assert_eq!(i32::from_le_bytes(word(&bytes, 36)), 1);
         assert_eq!(i32::from_le_bytes(word(&bytes, 88)), 0);
+        assert_eq!(f32::from_le_bytes(word(&bytes, 48)), 1.0);
         assert_eq!(&bytes[212..214], &[0x44, 0x44]);
+        let averages = write(4, 2, 3, &[1.0; 24], 0.5, Content::WholeStack, "test");
+        assert_eq!(i32::from_le_bytes(word(&averages, 36)), 3);
+        assert_eq!(f32::from_le_bytes(word(&averages, 48)), 3.0);
+        assert_eq!(i32::from_le_bytes(word(&averages, 88)), 0);
         let volume = write(
             2,
             2,
             2,
             &[0.0, 2.0, 0.0, 2.0, 0.0, 2.0, 0.0, 2.0],
-            1.0,
-            false,
+            0.5,
+            Content::Volume,
             "test",
         );
         assert_eq!(i32::from_le_bytes(word(&volume, 36)), 2);
+        assert_eq!(f32::from_le_bytes(word(&volume, 48)), 1.0);
+        assert_eq!(i32::from_le_bytes(word(&volume, 88)), 1);
         assert_eq!(f32::from_le_bytes(word(&volume, 84)), 1.0);
         assert_eq!(f32::from_le_bytes(word(&volume, 216)), 1.0);
         assert!(read_header(&volume[..512]).is_none());

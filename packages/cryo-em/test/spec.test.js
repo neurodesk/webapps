@@ -238,6 +238,10 @@ test('earlier-job inputs are project-relative paths of the right job type', () =
   assert.equal(validateRelionSpec({ ...spec, inputs: { particles: 'Extract/job1234/particles.star' } }).inputs.particles, 'Extract/job1234/particles.star');
   const post = base('postprocess');
   assert.throws(() => validateRelionSpec({ ...post, inputs: { ...post.inputs, halfMap: 'Refine3D/job009/run_class001_unfil.mrc' } }), /must contain half\[12\]/);
+  const refine = base('refine3d');
+  assert.throws(() => validateRelionSpec({ ...refine, inputs: { ...refine.inputs, reference: 'InitialModel/job008/run_it020_1moment001.mrc' } }), /inputs\.reference must contain/);
+  assert.throws(() => validateRelionSpec({ ...base('maskcreate'), inputs: { map: 'InitialModel/job008/run_it020_2moment001.mrc' } }), /inputs\.map must contain/);
+  assert.throws(() => validateRelionSpec({ ...base('autopick'), inputs: { micrographs: 'Import/job001/movies.star' } }), /inputs\.micrographs must contain/);
 });
 
 test('data-root references follow the protocol rules', () => {

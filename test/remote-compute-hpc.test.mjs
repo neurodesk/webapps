@@ -401,8 +401,14 @@ test('a simulated RELION chain from import to postprocess follows real reference
 
   const class2d = await run(client, relion(p, 'class2d', { particles: 'Extract/job005/particles.star' }, { nrClasses: 4, nrIterGrad: 20 }));
   for (const suffix of ['data.star', 'model.star', 'optimiser.star', 'classes.mrcs']) assert.ok(outputNames(class2d).includes(`Class2D/job006/run_it020_${suffix}`), suffix);
-  const classes = readMrcHeader(Buffer.from(await (await client.output(class2d.id, 'Class2D/job006/run_it020_classes.mrcs')).arrayBuffer()));
-  assert.equal(classes.nz, 4);
+  const mrcFields = async (job, name) => {
+    const bytes = Buffer.from(await (await client.output(job.id, name)).arrayBuffer());
+    const { nx, ny, nz } = readMrcHeader(bytes);
+    return { size: [nx, ny, nz], mz: bytes.readInt32LE(36), depth: bytes.readFloatLE(48), ispg: bytes.readInt32LE(88) };
+  };
+  // RELION writes class averages in one go (MZ = NZ) and appends extracted particles (MZ 1).
+  assert.deepEqual(await mrcFields(class2d, 'Class2D/job006/run_it020_classes.mrcs'), { size: [32, 32, 4], mz: 4, depth: 4, ispg: 0 });
+  assert.deepEqual(await mrcFields(extract, 'Extract/job005/Movies/FoilHole_1.mrcs'), { size: [32, 32, 4], mz: 1, depth: 1, ispg: 0 });
 
   const select = await run(client, relion(p, 'select', { particles: 'Class2D/job006/run_it020_data.star' }, { mode: 'classes', classes: [3, 1] }));
   assert.ok(outputNames(select).includes('Select/job007/classes_001_001.star'));
@@ -413,12 +419,24 @@ test('a simulated RELION chain from import to postprocess follows real reference
 
   const initialmodel = await run(client, relion(p, 'initialmodel', { particles: 'Select/job007/particles.star' }, { nrIter: 10 }));
   for (const name of ['initial_model.mrc', 'run_it010_model.star', 'run_it010_data.star']) assert.ok(outputNames(initialmodel).includes(`InitialModel/job008/${name}`), name);
+  assert.deepEqual(outputNames(initialmodel).filter(name => name.endsWith('.mrc')), [
+    'initial_model.mrc',
+    ...['000', '010'].flatMap(iteration => ['1moment001', '1moment002', '2moment001', 'class001'].map(end => `run_it${iteration}_${end}.mrc`)),
+  ].map(name => `InitialModel/job008/${name}`));
+  const moment = 'InitialModel/job008/run_it010_1moment001.mrc';
+  assert.equal(initialmodel.outputs.find(output => output.name === moment).bytes, 1024 + 34 * 32 * 32 * 4, 'a moment is wider than the 32³ maps');
+  await assert.rejects(client.submit(relion(p, 'refine3d', { particles: 'Select/job007/particles.star', reference: moment }), {}), isInvalid, 'a gradient moment is no reference map');
+  await assert.rejects(client.submit(relion(p, 'maskcreate', { map: moment }), {}), isInvalid, 'a gradient moment is no map to mask');
   const initialLog = await (await client.output(initialmodel.id, 'InitialModel/job008/run.out')).text();
   assert.match(initialLog, /relion_align_symmetry --i InitialModel\/job008\/run_it010_model\.star/);
 
   const refine3d = await run(client, relion(p, 'refine3d', { particles: 'Select/job007/particles.star', reference: 'InitialModel/job008/initial_model.mrc' }));
   assert.deepEqual(refine3d.dependsOn, [select.id, initialmodel.id]);
   if (!external) assert.match(await (await client.output(refine3d.id, 'Refine3D/job009/run.out')).text(), /mpirun --bind-to none -np 3 relion_refine_mpi /);
+  assert.deepEqual(outputNames(refine3d).filter(name => name.endsWith('.mrc')), [
+    'run_class001.mrc', 'run_half1_class001_unfil.mrc', 'run_half2_class001_unfil.mrc',
+    ...[0, 1, 2, 3, 4, 5].flatMap(iteration => [1, 2].map(half => `run_it00${iteration}_half${half}_class001.mrc`)),
+  ].map(name => `Refine3D/job009/${name}`));
   const maskcreate = await run(client, relion(p, 'maskcreate', { map: 'Refine3D/job009/run_class001.mrc' }));
   const postprocess = await run(client, relion(p, 'postprocess', { halfMap: 'Refine3D/job009/run_half1_class001_unfil.mrc', mask: 'MaskCreate/job010/mask.mrc' }));
   assert.equal(postprocess.directory, 'PostProcess/job011');

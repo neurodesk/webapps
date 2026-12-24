@@ -21,7 +21,7 @@ import { ComputeError } from '@neurodesk/webapp-components/compute';
 import { registerAppAutomation } from '@neurodesk/webapp-components/automation';
 import { validateRelionSpec } from '@neurodesk/cryo-em';
 import { APP } from './config.js';
-import { ENUM_TEXT, STEPS, classSelectionInputs, defaultInput, finalIterationFirst, inputChoices, jobType, parseOption, stepForm, stepLabel, typeLabel } from './steps.js';
+import { ENUM_TEXT, STEPS, classSelectionInputs, defaultInput, finalResultFirst, inputChoices, jobType, parseOption, stepForm, stepLabel, typeLabel } from './steps.js';
 import { displayRange, imagePixels, mrcImage, readMrc } from './mrc.js';
 import { parseChecksums, postprocessFsc } from './star.js';
 import { fscChartSvg } from './fsc-chart.js';
@@ -671,7 +671,7 @@ function renderOutputs() {
 
 /** The output a finished step shows first. */
 function primaryOutput(job) {
-  const names = (job.outputs ?? []).filter(output => output.download !== false).map(output => output.name).sort(finalIterationFirst);
+  const names = (job.outputs ?? []).filter(output => output.download !== false).map(output => output.name).sort(finalResultFirst);
   const pick = pattern => names.find(name => pattern.test(name));
   return {
     motioncorr: pick(/\/Movies\/[^/]+\.mrc$/),
@@ -715,7 +715,7 @@ async function viewOutput(id, name) {
     else {
       const buffer = await file.arrayBuffer();
       if (!current()) return;
-      const mrc = readMrc(buffer);
+      const mrc = readMrc(buffer, name);
       if (mrc.stack) showStack(mrc, name, { job, name });
       else await showMrc(mrc, name, current);
     }
@@ -1231,10 +1231,10 @@ const exampleControl = createExampleSelector({
       const parsedFsc = fscFile ? postprocessFsc(await fscFile.text()) : null;
       signal?.throwIfAborted();
       assertCurrent();
-      const parsedClasses = classesFile ? readMrc(await classesFile.arrayBuffer()) : null;
+      const parsedClasses = classesFile ? readMrc(await classesFile.arrayBuffer(), classesFile.name) : null;
       signal?.throwIfAborted();
       assertCurrent();
-      const parsedMap = mapFile ? readMrc(await mapFile.arrayBuffer()) : null;
+      const parsedMap = mapFile ? readMrc(await mapFile.arrayBuffer(), mapFile.name) : null;
       signal?.throwIfAborted();
       assertCurrent();
       if (!current()) return;
@@ -1296,7 +1296,7 @@ registerAppAutomation({
     'open-map': async ({ inputs, signal }) => {
       const current = currentView(() => !signal.aborted);
       const [file] = inputs.map;
-      const mrc = readMrc(await file.arrayBuffer());
+      const mrc = readMrc(await file.arrayBuffer(), file.name);
       signal.throwIfAborted();
       if (!current()) throw new DOMException('A newer view superseded this map', 'AbortError');
       if (mrc.stack) showStack(mrc, file.name);

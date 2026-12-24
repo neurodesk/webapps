@@ -1251,6 +1251,300 @@
       "error": "inputs.particles must be a project-relative path"
     },
     {
+      "name": "reference is the initial model",
+      "spec": {
+        "tool": "relion",
+        "command": "refine3d",
+        "project": "0123456789abcdef0123456789abcdef",
+        "inputs": {
+          "particles": "Extract/job005/particles.star",
+          "reference": "InitialModel/job008/initial_model.mrc"
+        }
+      },
+      "parts": [],
+      "validated": {
+        "tool": "relion",
+        "command": "refine3d",
+        "project": "0123456789abcdef0123456789abcdef",
+        "inputs": {
+          "particles": "Extract/job005/particles.star",
+          "reference": "InitialModel/job008/initial_model.mrc"
+        },
+        "options": {
+          "refCorrectGreyscale": false,
+          "trustRefSize": true,
+          "iniHigh": 60,
+          "sym": "C1",
+          "doCtfCorrection": true,
+          "ctfIntactFirstPeak": false,
+          "particleDiameter": 200,
+          "doZeroMask": true,
+          "doSolventFsc": false,
+          "doBlush": false,
+          "blushVersion": "v1.0",
+          "sampling": "7.5 degrees",
+          "offsetRange": 5,
+          "offsetStep": 1,
+          "autoLocalSampling": "1.8 degrees",
+          "autoFaster": false,
+          "nrPool": 3,
+          "doPad1": false,
+          "doParallelDiscio": true,
+          "doPrereadImages": false,
+          "doCombineThruDisc": false
+        }
+      }
+    },
+    {
+      "name": "reference is one iteration of a class",
+      "spec": {
+        "tool": "relion",
+        "command": "refine3d",
+        "project": "0123456789abcdef0123456789abcdef",
+        "inputs": {
+          "particles": "Extract/job005/particles.star",
+          "reference": "InitialModel/job008/run_it020_class001.mrc"
+        }
+      },
+      "parts": [],
+      "validated": {
+        "tool": "relion",
+        "command": "refine3d",
+        "project": "0123456789abcdef0123456789abcdef",
+        "inputs": {
+          "particles": "Extract/job005/particles.star",
+          "reference": "InitialModel/job008/run_it020_class001.mrc"
+        },
+        "options": {
+          "refCorrectGreyscale": false,
+          "trustRefSize": true,
+          "iniHigh": 60,
+          "sym": "C1",
+          "doCtfCorrection": true,
+          "ctfIntactFirstPeak": false,
+          "particleDiameter": 200,
+          "doZeroMask": true,
+          "doSolventFsc": false,
+          "doBlush": false,
+          "blushVersion": "v1.0",
+          "sampling": "7.5 degrees",
+          "offsetRange": 5,
+          "offsetStep": 1,
+          "autoLocalSampling": "1.8 degrees",
+          "autoFaster": false,
+          "nrPool": 3,
+          "doPad1": false,
+          "doParallelDiscio": true,
+          "doPrereadImages": false,
+          "doCombineThruDisc": false
+        }
+      }
+    },
+    {
+      "name": "reference is a first gradient moment",
+      "spec": {
+        "tool": "relion",
+        "command": "refine3d",
+        "project": "0123456789abcdef0123456789abcdef",
+        "inputs": {
+          "particles": "Extract/job005/particles.star",
+          "reference": "InitialModel/job008/run_it020_1moment001.mrc"
+        }
+      },
+      "parts": [],
+      "error": "inputs.reference must contain (initial_model|_class[0-9]+)\\.mrc$"
+    },
+    {
+      "name": "reference is a second gradient moment",
+      "spec": {
+        "tool": "relion",
+        "command": "refine3d",
+        "project": "0123456789abcdef0123456789abcdef",
+        "inputs": {
+          "particles": "Extract/job005/particles.star",
+          "reference": "InitialModel/job008/run_it020_2moment001.mrc"
+        }
+      },
+      "parts": [],
+      "error": "inputs.reference must contain (initial_model|_class[0-9]+)\\.mrc$"
+    },
+    {
+      "name": "mask from the final map",
+      "spec": {
+        "tool": "relion",
+        "command": "maskcreate",
+        "project": "0123456789abcdef0123456789abcdef",
+        "inputs": {
+          "map": "Refine3D/job009/run_class001.mrc"
+        }
+      },
+      "parts": [],
+      "validated": {
+        "tool": "relion",
+        "command": "maskcreate",
+        "project": "0123456789abcdef0123456789abcdef",
+        "inputs": {
+          "map": "Refine3D/job009/run_class001.mrc"
+        },
+        "options": {
+          "lowpassFilter": 15,
+          "angpix": -1,
+          "inimaskThreshold": 0.02,
+          "extendInimask": 3,
+          "widthMaskEdge": 3
+        }
+      }
+    },
+    {
+      "name": "mask from one iteration of a half map",
+      "spec": {
+        "tool": "relion",
+        "command": "maskcreate",
+        "project": "0123456789abcdef0123456789abcdef",
+        "inputs": {
+          "map": "Refine3D/job009/run_it018_half1_class001.mrc"
+        }
+      },
+      "parts": [],
+      "validated": {
+        "tool": "relion",
+        "command": "maskcreate",
+        "project": "0123456789abcdef0123456789abcdef",
+        "inputs": {
+          "map": "Refine3D/job009/run_it018_half1_class001.mrc"
+        },
+        "options": {
+          "lowpassFilter": 15,
+          "angpix": -1,
+          "inimaskThreshold": 0.02,
+          "extendInimask": 3,
+          "widthMaskEdge": 3
+        }
+      }
+    },
+    {
+      "name": "mask from an unfiltered half map",
+      "spec": {
+        "tool": "relion",
+        "command": "maskcreate",
+        "project": "0123456789abcdef0123456789abcdef",
+        "inputs": {
+          "map": "Refine3D/job009/run_half1_class001_unfil.mrc"
+        }
+      },
+      "parts": [],
+      "validated": {
+        "tool": "relion",
+        "command": "maskcreate",
+        "project": "0123456789abcdef0123456789abcdef",
+        "inputs": {
+          "map": "Refine3D/job009/run_half1_class001_unfil.mrc"
+        },
+        "options": {
+          "lowpassFilter": 15,
+          "angpix": -1,
+          "inimaskThreshold": 0.02,
+          "extendInimask": 3,
+          "widthMaskEdge": 3
+        }
+      }
+    },
+    {
+      "name": "mask from a gradient moment",
+      "spec": {
+        "tool": "relion",
+        "command": "maskcreate",
+        "project": "0123456789abcdef0123456789abcdef",
+        "inputs": {
+          "map": "InitialModel/job008/run_it020_1moment002.mrc"
+        }
+      },
+      "parts": [],
+      "error": "inputs.map must contain (initial_model|_class[0-9]+(_unfil)?)\\.mrc$"
+    },
+    {
+      "name": "mask from the mask uploaded for a refinement",
+      "spec": {
+        "tool": "relion",
+        "command": "maskcreate",
+        "project": "0123456789abcdef0123456789abcdef",
+        "inputs": {
+          "map": "Refine3D/job009/mask.mrc"
+        }
+      },
+      "parts": [],
+      "error": "inputs.map must contain (initial_model|_class[0-9]+(_unfil)?)\\.mrc$"
+    },
+    {
+      "name": "picking from imported micrographs",
+      "spec": {
+        "tool": "relion",
+        "command": "autopick",
+        "project": "0123456789abcdef0123456789abcdef",
+        "inputs": {
+          "micrographs": "Import/job001/micrographs.star"
+        }
+      },
+      "parts": [],
+      "validated": {
+        "tool": "relion",
+        "command": "autopick",
+        "project": "0123456789abcdef0123456789abcdef",
+        "inputs": {
+          "micrographs": "Import/job001/micrographs.star"
+        },
+        "options": {
+          "logDiamMin": 200,
+          "logDiamMax": 250,
+          "logInvert": false,
+          "logMaxres": 20,
+          "logAdjustThreshold": 0,
+          "logUpperThreshold": 999
+        }
+      }
+    },
+    {
+      "name": "picking from corrected micrographs",
+      "spec": {
+        "tool": "relion",
+        "command": "autopick",
+        "project": "0123456789abcdef0123456789abcdef",
+        "inputs": {
+          "micrographs": "MotionCorr/job002/corrected_micrographs.star"
+        }
+      },
+      "parts": [],
+      "validated": {
+        "tool": "relion",
+        "command": "autopick",
+        "project": "0123456789abcdef0123456789abcdef",
+        "inputs": {
+          "micrographs": "MotionCorr/job002/corrected_micrographs.star"
+        },
+        "options": {
+          "logDiamMin": 200,
+          "logDiamMax": 250,
+          "logInvert": false,
+          "logMaxres": 20,
+          "logAdjustThreshold": 0,
+          "logUpperThreshold": 999
+        }
+      }
+    },
+    {
+      "name": "picking from movies",
+      "spec": {
+        "tool": "relion",
+        "command": "autopick",
+        "project": "0123456789abcdef0123456789abcdef",
+        "inputs": {
+          "micrographs": "Import/job001/movies.star"
+        }
+      },
+      "parts": [],
+      "error": "inputs.micrographs must contain micrographs(_ctf)?\\.star$"
+    },
+    {
       "name": "half map without half1 or half2",
       "spec": {
         "tool": "relion",

@@ -22,12 +22,24 @@ function float16(bits) {
 }
 
 /**
- * Read an MRC file. `stack` is true for an image stack (ISPG 0 with MZ 1, as
- * RELION writes .mrcs); `angpix` is the cell size over the sampling, 1 when
- * the header has none. Data are float32 in file order (x fastest).
- * @param {ArrayBuffer} buffer
+ * Whether a file holds a stack of images rather than a volume. RELION decides by
+ * name: `.mrcs` is a stack, `.mrc` a map. The header alone cannot tell them
+ * apart: class averages have ISPG 0 with MZ = NZ, and so do the 3D maps of
+ * RELION 5.0 and older, which never set ISPG. Only ISPG 0 with MZ 1 is a stack
+ * whatever the file is called.
  */
-export function readMrc(buffer) {
+function isStack({ nz, mz, ispg }, name) {
+  return nz > 1 && (/\.mrcs$/i.test(name) || (ispg === 0 && mz === 1));
+}
+
+/**
+ * Read an MRC file. `stack` is true for an image stack, which takes the file's
+ * name to recognise (see isStack); `angpix` is the cell size over the sampling,
+ * 1 when the header has none. Data are float32 in file order (x fastest).
+ * @param {ArrayBuffer} buffer
+ * @param {string} name the file's name or path
+ */
+export function readMrc(buffer, name) {
   if (buffer.byteLength < HEADER_BYTES) throw new Error('Not an MRC file: shorter than its 1024-byte header');
   const view = new DataView(buffer);
   const little = view.getUint8(212) !== 0x11;
@@ -58,7 +70,7 @@ export function readMrc(buffer) {
     nz,
     mode,
     angpix: mx > 0 && cell > 0 ? cell / mx : 1,
-    stack: nz > 1 && ispg === 0 && mz === 1,
+    stack: isStack({ nz, mz, ispg }, name),
     data,
   };
 }

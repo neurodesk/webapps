@@ -43,13 +43,16 @@ export const REFERENCE_LABELS = new Set([
 
 /**
  * An MRC2014 file: 1024-byte header, mode 2 (float32), little endian, no
- * extended header. `stack` writes an image stack (ISPG 0, MZ 1); otherwise a
- * volume or single image (ISPG 1, MZ = NZ).
+ * extended header. `stack` writes an image stack (ISPG 0) as RELION 5.1.1 does:
+ * `'whole'` in one go, like class averages (MZ = NZ), or `'appended'` image by
+ * image, like extracted particles (MZ 1). A stack's cell is MZ deep, without
+ * the pixel size. Otherwise a volume or single image (ISPG 1, MZ = NZ).
  */
 export function writeMrc({ nx, ny, nz = 1, data, angpix = 1, stack = false }) {
   if (data.length !== nx * ny * nz) throw new Error('MRC data length does not match its dimensions');
+  if (![false, 'whole', 'appended'].includes(stack)) throw new Error(`unknown MRC stack kind ${stack}`);
   const header = Buffer.alloc(MRC_HEADER_BYTES);
-  const mz = stack ? 1 : nz;
+  const mz = stack === 'appended' ? 1 : nz;
   let minimum = Infinity;
   let maximum = -Infinity;
   let sum = 0;
@@ -70,7 +73,7 @@ export function writeMrc({ nx, ny, nz = 1, data, angpix = 1, stack = false }) {
   header.writeInt32LE(mz, 36);
   header.writeFloatLE(nx * angpix, 40);
   header.writeFloatLE(ny * angpix, 44);
-  header.writeFloatLE(mz * angpix, 48);
+  header.writeFloatLE(stack ? mz : mz * angpix, 48);
   header.writeFloatLE(90, 52);
   header.writeFloatLE(90, 56);
   header.writeFloatLE(90, 60);
@@ -658,7 +661,7 @@ function extractJob(context) {
     if (!coordinates) continue;
     const picks = findBlock(readStar(context, coordinates), '', coordinates);
     const stack = `Movies/${stem(micrographName)}.mrcs`;
-    write(context, stack, writeMrc({ nx: BOX, ny: BOX, nz: picks.rows.length, data: imageStack(picks.rows.length, index => 6 + (index % 3)), angpix, stack: true }));
+    write(context, stack, writeMrc({ nx: BOX, ny: BOX, nz: picks.rows.length, data: imageStack(picks.rows.length, index => 6 + (index % 3)), angpix, stack: 'appended' }));
     picks.rows.forEach((pick, index) => {
       rows.push([
         cell(picks, pick, 'rlnCoordinateX'),
@@ -760,7 +763,7 @@ function class2dJob(context) {
     ['rlnGroupNumber', () => 1],
   ]);
   write(context, `run_it${iteration}_data.star`, formatStar([loopBlock('optics', optics.columns, optics.rows), data]));
-  write(context, `run_it${iteration}_classes.mrcs`, writeMrc({ nx: BOX, ny: BOX, nz: classes, data: imageStack(classes, index => 4 + (index % 8)), angpix, stack: true }));
+  write(context, `run_it${iteration}_classes.mrcs`, writeMrc({ nx: BOX, ny: BOX, nz: classes, data: imageStack(classes, index => 4 + (index % 8)), angpix, stack: 'whole' }));
   const counts = classCounts(data, classes);
   const total = Math.max(1, data.rows.length);
   write(context, `run_it${iteration}_model.star`, formatStar([
@@ -854,6 +857,13 @@ function writeVolume(context, name, data, angpix) {
   write(context, name, writeMrc({ nx: BOX, ny: BOX, nz: BOX, data, angpix }));
 }
 
+// A gradient moment of a VDAM reconstruction: the half Fourier transform with
+// real and imaginary parts side by side, so BOX + 2 wide and no map.
+function writeMoment(context, name) {
+  const nx = BOX + 2;
+  write(context, name, writeMrc({ nx, ny: BOX, nz: BOX, data: new Float32Array(nx * BOX * BOX) }));
+}
+
 function initialmodelJob(context) {
   const { options } = context.validated;
   const dir = context.directory;
@@ -871,12 +881,16 @@ function initialmodelJob(context) {
   write(context, `run_it${iteration}_data.star`, formatStar([loopBlock('optics', optics.columns, optics.rows), data]));
   const counts = classCounts(data, classes);
   const total = Math.max(1, data.rows.length);
-  const references = [];
-  for (let number = 1; number <= classes; number += 1) {
-    const name = `run_it${iteration}_class${pad(number, 3)}.mrc`;
-    writeVolume(context, name, sphere(BOX, 8 + (number % 4)), angpix);
-    references.push(`${dir}/${name}`);
+  // The first and the last iteration's maps; two pseudo half sets have a first moment each.
+  for (const written of ['000', iteration]) {
+    for (let number = 1; number <= classes; number += 1) {
+      writeVolume(context, `run_it${written}_class${pad(number, 3)}.mrc`, sphere(BOX, 8 + (number % 4)), angpix);
+      writeMoment(context, `run_it${written}_1moment${pad(number, 3)}.mrc`);
+      writeMoment(context, `run_it${written}_1moment${pad(number + classes, 3)}.mrc`);
+      writeMoment(context, `run_it${written}_2moment${pad(number, 3)}.mrc`);
+    }
   }
+  const references = counts.map((count, index) => `${dir}/run_it${iteration}_class${pad(index + 1, 3)}.mrc`);
   write(context, `run_it${iteration}_model.star`, formatStar([
     modelGeneral(3, classes, angpix, 12, [['rlnTau2FudgeFactor', options.tauFudge]]),
     loopBlock('model_classes', ['rlnReferenceImage', 'rlnClassDistribution', 'rlnAccuracyRotations', 'rlnAccuracyTranslationsAngst', 'rlnEstimatedResolution'], references.map((reference, index) => [reference, counts[index] / total, 5, 2, 12])),
@@ -933,6 +947,9 @@ function refine3dJob(context) {
     ['rlnNrOfSignificantSamples', () => 1],
   ]);
   write(context, 'run_data.star', formatStar([loopBlock('optics', optics.columns, optics.rows), data]));
+  for (let iteration = 0; iteration <= 5; iteration += 1) {
+    for (const half of [1, 2]) writeVolume(context, `run_it${pad(iteration, 3)}_half${half}_class001.mrc`, sphere(BOX, 10), angpix);
+  }
   writeVolume(context, 'run_class001.mrc', sphere(BOX, 10), angpix);
   writeVolume(context, 'run_half1_class001_unfil.mrc', sphere(BOX, 10, 2, 0.99), angpix);
   writeVolume(context, 'run_half2_class001_unfil.mrc', sphere(BOX, 10, 2, 1.01), angpix);

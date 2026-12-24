@@ -274,14 +274,17 @@ export function jobType(directory) {
   return directory.split('/')[0];
 }
 
-/** RELION's iteration of a `run_itNNN_*` output; -1 for other files. */
+/**
+ * RELION's iteration of a `run_itNNN_*` output. A name without one is the job's
+ * final result (`run_class001.mrc`, `initial_model.mrc`), after every iteration.
+ */
 function iteration(name) {
   const match = /_it(\d+)_[^/]*$/.exec(name);
-  return match ? Number(match[1]) : -1;
+  return match ? Number(match[1]) : Number.MAX_SAFE_INTEGER;
 }
 
-/** Sorts names by name, except that a later iteration comes before an earlier one. */
-export function finalIterationFirst(a, b) {
+/** Sorts a job's final results first, then later iterations before earlier ones, then by name. */
+export function finalResultFirst(a, b) {
   return iteration(b) - iteration(a) || (a < b ? -1 : a > b ? 1 : 0);
 }
 
@@ -301,7 +304,7 @@ export function classSelectionInputs(classes, outputs) {
 
 /**
  * Earlier outputs an input accepts, newest job first and, within a job, its
- * final iteration first: files directly in a succeeded job's directory whose
+ * final results first: files directly in a succeeded job's directory whose
  * type, suffix and pattern the input allows.
  * `jobs` are project jobs with their `outputs` (from GET /jobs/{id}).
  */
@@ -315,7 +318,7 @@ export function inputChoices(input, jobs) {
       .filter(name => name.startsWith(`${job.directory}/`) && !name.slice(job.directory.length + 1).includes('/'))
       .filter(name => !input.suffix || name.endsWith(input.suffix))
       .filter(name => !input.pattern || new RegExp(input.pattern).test(name))
-      .sort(finalIterationFirst);
+      .sort(finalResultFirst);
     for (const name of names) choices.push({ path: name, job: job.id, directory: job.directory });
   }
   return choices;
