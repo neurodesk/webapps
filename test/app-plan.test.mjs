@@ -2040,6 +2040,7 @@ test('a ready pull request over its full-plan budget is planned as a draft and m
   assert.equal(outputs.has_apps, 'false');
   assert.match(stderr, /#827 already started 2 full-plan ci runs in 24 hours \(budget 2\)/);
   assert.match(stderr, /add the full-ci label and use "Re-run all jobs"/);
+  assert.doesNotMatch(stderr, /^Pull request tests: /m, 'main must still run what this plan left out');
 });
 
 test('the full-plan budget keeps the full plan when it cannot justify withholding it', async (t) => {
@@ -2466,9 +2467,9 @@ test('a push repeats no test that passed in the pull request it merges', async (
     return plan(event, ['--base', 'last-success', '--head', pushed, ...args], env);
   };
   // A push run on main of the commit between the base and head.
-  const mainRan = (conclusion, jobs) => ({
-    'actions/workflows/main-ci.yml/runs?branch=main': { workflow_runs: [{ id: 2, name: 'main-ci', event: 'push', run_attempt: 1, head_branch: 'main', head_sha: later, conclusion }] },
-    'actions/runs/2/attempts/1/jobs': { jobs },
+  const mainRan = (conclusion, jobs, attempt = 1) => ({
+    'actions/workflows/main-ci.yml/runs?branch=main': { workflow_runs: [{ id: 2, name: 'main-ci', event: 'push', run_attempt: attempt, head_branch: 'main', head_sha: later, conclusion }] },
+    [`actions/runs/2/attempts/${attempt}/jobs`]: { jobs },
   });
 
   const [planned, passed] = [{ name: 'checks / app-plan', conclusion: 'success' }, { name: 'checks / app-tests (niimath, apps/niimath)', conclusion: 'success' }];
@@ -2489,6 +2490,8 @@ test('a push repeats no test that passed in the pull request it merges', async (
     ['the pull request has no green run', { [pullRuns]: { workflow_runs: [] } }],
     ['only a draft run is green', { 'actions/jobs/71/logs': log((await pullPlan('true')).stderr) }],
     ['the log is gone', { 'actions/jobs/71/logs': undefined }],
+    ['the log lists the tests twice', { 'actions/jobs/71/logs': ready.repeat(2) }],
+    ['the log names a ref, which can move', { 'actions/jobs/71/logs': ready.replaceAll(tested, 'refs/pull/7/merge') }],
     ['the run tested another merge', { 'actions/jobs/71/logs': ready.replaceAll(tested, otherMerge) }],
     ['the planner changed after the run', {}, { pushed: plannerChanged }],
     ['a failed run on main left the app untested', {
@@ -2505,6 +2508,7 @@ test('a push repeats no test that passed in the pull request it merges', async (
     ['a newer run on main failed an app and still publishes the site', mainRan(null, [
       planned, { ...passed, conclusion: 'failure' }, { name: 'publish / deploy', conclusion: null },
     ])],
+    ['a newer run on main was started again and has not reached its app jobs', mainRan(null, [{ name: 'build', conclusion: null }], 2)],
     ['a re-run', {}, { env: { GITHUB_RUN_ATTEMPT: '2' } }],
     ['a dispatched run', {}, { event: 'workflow_dispatch' }],
   ]) {

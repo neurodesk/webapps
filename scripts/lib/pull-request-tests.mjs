@@ -71,12 +71,14 @@ export async function mergedPullRequestTests({ base, head, cwd, env = process.en
   };
   // Jobs rather than conclusions: a run still publishes the site after its tests
   // failed, and one job at its time limit makes GitHub call the run cancelled.
+  // A re-run hides what its first attempt found, so it counts until it is green.
   const since = new Set(git('rev-list', `${base}..${head}`).split('\n'));
   const listed = await Promise.all(['ci.yml', 'main-ci.yml'].map((workflow) => get(`actions/workflows/${workflow}/runs?branch=main&per_page=100`)));
   const unproven = listed.flatMap((list) => list.workflow_runs)
     .filter((run) => since.has(run.head_sha) && run.event !== 'pull_request' && run.conclusion !== 'success');
   await Promise.all(unproven.map(async (run) => {
-    const jobs = await runJobs({ repository, runId: run.id, attempt: run.run_attempt, token, apiUrl });
+    if (run.run_attempt !== 1) throw new Error(`run ${run.id} on main was started again and is not green`);
+    const jobs = await runJobs({ repository, runId: run.id, attempt: 1, token, apiUrl, fetchImpl: (url, options) => fetch(url, { ...options, signal }) });
     const job = jobs.find((each) => APP_JOB.test(each.name) && each.conclusion !== 'success');
     if (job) throw new Error(`${job.name} did not pass in run ${run.id} on main`);
   }));
