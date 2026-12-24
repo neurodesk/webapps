@@ -616,10 +616,10 @@ function artifactGridMatches(a, b) {
   return a.affine.every((v, i) => Math.abs(v - b.affine[i]) <= 1e-2);
 }
 
-function findMatchingBaseArtifact(overlayArt) {
-  if (!lastResult) return overlayArt;
+function findMatchingBaseArtifact(overlayArt, result = lastResult) {
+  if (!result) return overlayArt;
   const candidates = ["fse-resampled", "fse-stitched", "dti-stitched", "fa"]
-    .map((id) => lastResult.artifacts.find((a) => a.id === id))
+    .map((id) => result.artifacts.find((a) => a.id === id))
     .filter(Boolean);
   return candidates.find((c) => artifactGridMatches(c, overlayArt))
     ?? candidates[0]
@@ -647,7 +647,7 @@ async function showResultInViewer(artifact, result) {
   if (!nv || !result) return;
   await viewerReady;
 
-  const baseArt = findMatchingBaseArtifact(artifact);
+  const baseArt = findMatchingBaseArtifact(artifact, result);
 
   try {
     await clearTracts();

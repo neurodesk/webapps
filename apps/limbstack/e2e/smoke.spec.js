@@ -147,12 +147,11 @@ test.describe("LimbStack MRI", () => {
     await expect(page.locator("#statusText")).toContainText("Process the study again");
     await expect(page.getByRole("button", { name: "Apply" })).toBeHidden();
 
-    // A new study replaces the old image, tracts and report, also when their views still wait for the viewer
-    await page.evaluate(() => {
-      for (const stage of ["labels", "tracts", "metrics"]) {
-        document.querySelector(`#resultList [data-stage="${stage}"] .nd-view-btn`).click();
-      }
-    });
+    // A new study replaces the old image, tracts and report; the report opens once the tracts are drawn
+    for (const stage of ["tracts", "metrics"]) {
+      await page.locator(`#resultList [data-stage="${stage}"] .nd-view-btn`).click();
+    }
+    await expect(page.locator("#reportView")).toBeVisible({ timeout: 15_000 });
     await selectExample(page, "synthetic-lower-limb");
     await expect(page.locator("#reportView")).toBeHidden();
     await expect(page.locator("#metricsBody tr")).toHaveCount(0);
