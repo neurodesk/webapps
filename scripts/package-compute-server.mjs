@@ -92,7 +92,7 @@ ${cryoEm ? '\nCryo-EM runs on a Slurm cluster with Apptainer instead of Docker. 
 3. Run \`./neurodesk-compute doctor\`. It says for each app whether it is ready and how to fix what is missing. It exits with 0 when at least one app is ready, and with 1 when none is or when the server would not start with the same flags.
 4. Run \`./start.sh --runner docker\` and leave the terminal open. It prints the server's HTTPS addresses and a pair code.
 
-Without an NVIDIA GPU that Docker can use, the server refuses NeSVoR jobs unless you add \`--cpu\`, and says what is missing. The other apps keep working.
+When the server finds that jobs cannot use an NVIDIA GPU, it refuses NeSVoR jobs unless you add \`--cpu\`, and says what is missing. When it cannot tell, it tries them. The other apps keep working.
 
 ## Connect
 
@@ -106,11 +106,11 @@ Without an NVIDIA GPU that Docker can use, the server refuses NeSVoR jobs unless
 
      Open the printed address in your browser, view the certificate and compare its SHA-256 fingerprint, ignoring colons and capital letters. Continue only if they match.
 2. Open the app:
-   - NeSVoR: \`/nesvor/\` on the printed address, or <https://webapps.neurodesk.org/nesvor/>
+   - NeSVoR: \`/nesvor/\` on the server's address from step 1, or <https://webapps.neurodesk.org/nesvor/>
    - Spinal Cord Toolbox: <https://webapps.neurodesk.org/sct/>
    - Histology to MRI: <https://webapps.neurodesk.org/histo2mri/>
 3. In NeSVoR, first set "Process with" to the option that starts with "Remote". It means your compute server, also one without a GPU that you started with \`--cpu\`. "Browser CPU reference (experimental)" is something else: a reduced method for software tests that runs in the browser and does not use your server.
-4. In the app's compute server panel, enter the printed address, including \`:8765\`, and the pair code, then select Connect.
+4. In the app's compute server panel, enter the address from step 1, including \`:8765\`, and the pair code, then select Connect.
 5. On webapps.neurodesk.org or another hosted site, Chrome and Edge ask whether the site may connect to devices on your local network. Choose Allow. If you blocked it before, set "Local network access" to Allow in the site settings, next to the address bar, and reload. The server's own page does not need this permission.
 
 The server accepts its own page and webapps.neurodesk.org. To use an app on any other site, name that site with \`--allow-origin\` when you start the server. For microscopyapps.sciget.org, the home of Histology to MRI${cryoEm ? ' and Cryo-EM' : ''}, run \`./start.sh --runner docker --allow-origin https://microscopyapps.sciget.org\`.

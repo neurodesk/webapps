@@ -372,7 +372,7 @@ async fn a_test_container_decides_whether_docker_can_use_the_gpu() {
         let names = std::fs::read_to_string(stand_ins().join("removed"));
         names.unwrap_or_default()
     };
-    let container = format!("neurodesk-compute-gpu-{}\n", std::process::id());
+    let container = format!("{}\n", detect::test_container());
     for (image, seconds, reason, removals) in [
         ("bare", 30, "executable file not found", 0),
         ("absent", 30, "not present", 0),

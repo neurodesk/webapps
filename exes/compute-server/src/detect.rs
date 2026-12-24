@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use tokio::process::Command;
@@ -99,6 +100,14 @@ pub async fn gpu_for(runner: RunnerKind, image: &str, limit: Duration) -> GpuInf
     }
 }
 
+/// The name of this process's test container. It is random, because servers in
+/// containers can share a daemon and a process ID: whatever has this name was
+/// started here and may be removed.
+pub fn test_container() -> &'static str {
+    static NAME: OnceLock<String> = OnceLock::new();
+    NAME.get_or_init(|| format!("neurodesk-compute-gpu-{}", crate::api::new_job_id()))
+}
+
 /// Lists the GPUs in a container started like a job's. What Docker reports
 /// about itself is not enough: a listed NVIDIA runtime or device can fail, and
 /// a GPU can work without a listing.
@@ -124,16 +133,16 @@ async fn docker_gpu(image: &str, limit: Duration) -> GpuInfo {
             None => said(&present.output),
         });
     }
-    let name = format!("neurodesk-compute-gpu-{}", std::process::id());
-    let mut args = vec!["run", "--rm", "--name", &name, "--pull=never"];
+    let name = test_container();
+    let mut args = vec!["run", "--rm", "--name", name, "--pull=never"];
     args.extend(["--network", "none", "--gpus", "all"]);
     args.extend(["--entrypoint", "nvidia-smi", image]);
     args.extend(LIST_GPUS);
     let container = probe("docker", &args, left()).await;
     // The limit stops only the client. If the container cannot be removed now,
     // its name keeps the next check from starting another, which tries again.
-    if container.code.is_none() || container.output.contains(&name) {
-        probe("docker", &["rm", "--force", &name], REMOVAL).await;
+    if container.code.is_none() || container.output.contains(name) {
+        probe("docker", &["rm", "--force", name], REMOVAL).await;
     }
     let refusal = docker_gpu_error(&container.output).filter(|_| !container.ok);
     let found = match refusal {

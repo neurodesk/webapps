@@ -76,9 +76,9 @@ tools:
 
 A host set up for one tool therefore passes. Read the tool's own line to find out
 about a particular one. `doctor` does not look inside images and starts no job. With
-Docker it may start one container that runs `nvidia-smi` and exits. For a Slurm
-cluster it checks only the flags, the Slurm commands and that the image exists; use
-`check-slurm` for the rest.
+Docker it may start a container that runs `nvidia-smi` and exits, once for each image
+that uses the GPU. For a Slurm cluster it checks only the flags, the Slurm commands
+and that the image exists; use `check-slurm` for the rest.
 
 ## Using it from a browser
 
