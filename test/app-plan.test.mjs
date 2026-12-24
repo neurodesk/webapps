@@ -2415,6 +2415,12 @@ test('a push repeats no test that passed in the pull request it merges', async (
   git('merge', '--quiet', '--squash', 'pull');
   git('commit', '--quiet', '-m', 'squash');
   const head = git('rev-parse', 'HEAD');
+  git('add', 'scripts/lib/app-plan.mjs');
+  git('commit', '--quiet', '-m', 'planner');
+  const plannerChanged = git('rev-parse', 'HEAD');
+  // The same merge as GitHub tested it, without another change before it.
+  const upToDate = git('commit-tree', `${tested}^{tree}`, '-p', base, '-m', 'squash');
+  const otherMerge = git('commit-tree', `${head}^{tree}`, '-p', base, '-p', base, '-m', 'merge');
 
   const green = { id: 1, event: 'push', head_branch: 'main', head_sha: base, conclusion: 'success' };
   const api = {};
@@ -2427,7 +2433,7 @@ test('a push repeats no test that passed in the pull request it merges', async (
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
   const plan = async (event, args, env = {}) => {
-    const child = spawn(process.execPath, ['scripts/app-plan.mjs', '--head', head, ...args], {
+    const child = spawn(process.execPath, ['scripts/app-plan.mjs', ...args], {
       cwd: root,
       env: { ...process.env, GITHUB_OUTPUT: '', GITHUB_STEP_SUMMARY: '', GITHUB_EVENT_PATH: '', GITHUB_EVENT_NAME: event, GITHUB_REPOSITORY: 'neurodesk/webapps', GITHUB_TOKEN: 'token', GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`, ...env },
     });
@@ -2442,29 +2448,37 @@ test('a push repeats no test that passed in the pull request it merges', async (
   const pullPlan = (draft) => plan('pull_request', ['--base', base, '--head', pullHead], { GITHUB_SHA: tested, CI_DRAFT: draft });
   const log = (text) => text.replace(/^/gm, '2026-12-24T00:00:00.0000000Z ');
   const ready = log((await pullPlan('false')).stderr);
+  const pullRuns = `actions/workflows/ci.yml/runs?event=pull_request&status=success&per_page=5&head_sha=${pullHead}`;
   const answers = {
     'actions/workflows/ci.yml/runs?branch=main': { workflow_runs: [green] },
     'actions/workflows/main-ci.yml/runs?branch=main': { workflow_runs: [] },
-    [`commits/${head}/pulls`]: [{ number: 6, merge_commit_sha: null, head: { sha: base } }, { number: 7, merge_commit_sha: head, head: { sha: pullHead } }],
+    ...Object.fromEntries([head, upToDate].map((merge) => [`commits/${merge}/pulls`, [
+      { number: 6, merge_commit_sha: null, head: { sha: base } }, { number: 7, merge_commit_sha: merge, head: { sha: pullHead } },
+    ]])),
     'commits/': [],
-    [`actions/workflows/ci.yml/runs?event=pull_request&status=success&head_sha=${pullHead}`]: { workflow_runs: [{ id: 70, run_attempt: 2 }] },
+    [pullRuns]: { workflow_runs: [{ id: 70, run_attempt: 2 }] },
     'actions/runs/70/attempts/2/jobs': { jobs: [{ id: 71, name: 'app-plan', conclusion: 'success' }, { id: 72, name: 'app-tests (niimath, apps/niimath)', conclusion: 'success' }] },
     'actions/jobs/71/logs': ready,
   };
-  const push = async (changes = {}, event = 'push') => {
+  const push = async (changes = {}, { event = 'push', pushed = head, args = [] } = {}) => {
     for (const key of Object.keys(api)) delete api[key];
     Object.assign(api, answers, changes);
-    return startedTests(await plan(event, ['--base', 'last-success']));
+    return plan(event, ['--base', 'last-success', '--head', pushed, ...args]);
   };
 
-  const calmar = await push();
+  const calmar = startedTests(await push());
   assert.deepEqual([calmar.unit, calmar.browser], [['calmar'], ['calmar']]);
+  // ci.yml batches: with nothing left to run, every matrix is empty and the site checks keep their apps.
+  const nothing = await push({}, { pushed: upToDate, args: ['--batch'] });
+  assert.deepEqual(['apps', 'app_batches', 'browser_apps', 'browser_batches', 'gpu_apps'].map((key) => nothing[`has_${key}`]), Array(5).fill('false'));
+  assert.deepEqual(JSON.parse(nothing.selected_ids).sort(), ['calmar', 'niimath']);
   const both = ['calmar', 'niimath'];
-  for (const [name, changes, event] of [
-    ['the pull request has no green run', { [`actions/workflows/ci.yml/runs?event=pull_request&status=success&head_sha=${pullHead}`]: { workflow_runs: [] } }],
+  for (const [name, changes, options] of [
+    ['the pull request has no green run', { [pullRuns]: { workflow_runs: [] } }],
     ['only a draft run is green', { 'actions/jobs/71/logs': log((await pullPlan('true')).stderr) }],
     ['the log is gone', { 'actions/jobs/71/logs': undefined }],
-    ['the run tested another merge', { 'actions/jobs/71/logs': ready.replaceAll(tested, pullHead) }],
+    ['the run tested another merge', { 'actions/jobs/71/logs': ready.replaceAll(tested, otherMerge) }],
+    ['the planner changed after the run', {}, { pushed: plannerChanged }],
     ['a failed run on main left the app untested', {
       'actions/workflows/ci.yml/runs?branch=main': { workflow_runs: [{ ...green, conclusion: 'failure' }] },
       'actions/runs/1/attempts/1/jobs': { jobs: [{ name: 'app-tests (niimath, apps/niimath)', conclusion: 'failure' }] },
@@ -2473,9 +2487,9 @@ test('a push repeats no test that passed in the pull request it merges', async (
       'actions/workflows/ci.yml/runs?branch=main': { workflow_runs: [{ ...green, conclusion: 'failure' }, { ...green, id: 2 }] },
       'actions/runs/1/attempts/1/jobs': { jobs: [{ name: 'app-tests (niimath, apps/niimath)', conclusion: 'failure' }, { name: 'site-audit', conclusion: 'failure' }] },
     }],
-    ['a dispatched run', {}, 'workflow_dispatch'],
+    ['a dispatched run', {}, { event: 'workflow_dispatch' }],
   ]) {
-    const started = await push(changes, event);
+    const started = startedTests(await push(changes, options));
     assert.deepEqual([started.unit, started.browser], [both, both], name);
   }
 });

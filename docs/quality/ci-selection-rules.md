@@ -76,7 +76,8 @@ final head and reads that line. It leaves out a test when both of these hold:
 - No change between the tested commit and the pushed commit reaches the app.
   The planner compares the two trees with the rules it uses for any other
   change, so a pull request that was behind `main` still counts for the apps
-  that the newer merges do not reach.
+  that the newer merges do not reach. A change to the planner itself
+  (`PLANNER_FILES`) counts as reaching every app.
 
 Everything else runs as before:
 
@@ -88,9 +89,9 @@ Everything else runs as before:
 - Nightly runs and dispatches, which repeat every test they select.
 
 A merge without that evidence is tested in full: no green ready run on the final
-head, an expired log, a tested commit that GitHub no longer has, or more than 20
-merges since the tested base. The plan summary gives the reason for each merge
-and the number of tests it left out. `gh workflow run ci -f scope=all` tests
+head, an expired log, or a tested commit that GitHub no longer has. The planner
+reads only the 20 newest commits since the tested base. The plan summary gives
+the reason for each merge and the number of tests it left out. `gh workflow run ci -f scope=all` tests
 every app on `main` anyway.
 
 ## Offline assets

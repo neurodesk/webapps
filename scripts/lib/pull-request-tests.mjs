@@ -1,5 +1,4 @@
 import { execFileSync } from 'node:child_process';
-import { runJobs } from './tested-base.mjs';
 
 // A ready pull request tests its merge with main, and the push run after the
 // merge would test the same apps again. So the pull request's planner logs the
@@ -8,8 +7,11 @@ import { runJobs } from './tested-base.mjs';
 
 const LABEL = 'Pull request tests';
 const SHA = /^[0-9a-f]{40}$/;
-// Merges further back than this are tested again. Each costs about six API requests.
+// Merges further back than this are tested again.
 const MERGES = 20;
+// The code that turns a plan into jobs and logs them. What an older version of
+// it logged does not count.
+export const PLANNER_FILES = Object.freeze(['scripts/app-plan.mjs', 'scripts/lib/app-plan.mjs', 'scripts/lib/pull-request-tests.mjs']);
 
 // The log line for a ready plan. `commit` is the merge its jobs check out.
 export function testsLine(commit, { apps, browserApps, gpuApps, allApps }) {
@@ -25,22 +27,26 @@ export function testsLine(commit, { apps, browserApps, gpuApps, allApps }) {
 }
 
 function parseTests(log) {
-  const text = log.match(new RegExp(`^(?:[\\dT:.-]+Z )?${LABEL}: (.*)\\r?\\n`, 'm'))?.[1];
-  if (!text) return null;
-  const tests = JSON.parse(text);
-  if (!SHA.test(tests.commit)) throw new Error('the logged commit is not a commit id');
+  const lines = [...log.matchAll(new RegExp(`^(?:[\\dT:.-]+Z )?${LABEL}: (.*)\\r?\\n`, 'gm'))];
+  if (lines.length !== 1) return null;
+  const tests = JSON.parse(lines[0][1]);
+  if (!SHA.test(tests.commit) || !['unit', 'browser', 'gpu', 'heavy'].every((key) => Array.isArray(tests[key]))) {
+    throw new Error('the log line that lists the tests is malformed');
+  }
   return tests;
 }
 
 // What the green ready run of each pull request merged in `base..head` tested,
 // newest merge first, and why a merge has none. The tested commits are fetched.
 export async function mergedPullRequestTests({ base, head, cwd, env = process.env }) {
-  const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 30_000 }).trim();
+  const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 20_000 }).trim();
   const { GITHUB_REPOSITORY: repository, GITHUB_TOKEN: token, GITHUB_API_URL: apiUrl = 'https://api.github.com' } = env;
+  // One limit for all requests: the merges it leaves unread are tested in full.
+  const signal = AbortSignal.timeout(120_000);
   const get = async (path, body = 'json') => {
     const response = await fetch(`${apiUrl}/repos/${repository}/${path}`, {
       headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${token}`, 'x-github-api-version': '2022-11-28' },
-      signal: AbortSignal.timeout(30_000),
+      signal,
     });
     if (!response.ok) throw new Error(`GitHub answered ${response.status} for ${path}`);
     return response[body]();
@@ -48,9 +54,10 @@ export async function mergedPullRequestTests({ base, head, cwd, env = process.en
   const passed = async (merge) => {
     const pull = (await get(`commits/${merge}/pulls`)).find((each) => each.merge_commit_sha === merge);
     if (!pull) return { reason: 'it merged no pull request' };
-    const { workflow_runs: runs } = await get(`actions/workflows/ci.yml/runs?event=pull_request&status=success&head_sha=${pull.head.sha}`);
+    const { workflow_runs: runs } = await get(`actions/workflows/ci.yml/runs?event=pull_request&status=success&per_page=5&head_sha=${pull.head.sha}`);
     for (const run of runs) {
-      const jobs = await runJobs({ repository, runId: run.id, attempt: run.run_attempt, token, apiUrl });
+      // The plan is one of the first jobs of every attempt.
+      const { jobs } = await get(`actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=20`);
       const planner = jobs.find((job) => job.name === 'app-plan' && job.conclusion === 'success');
       const tests = planner && parseTests(await get(`actions/jobs/${planner.id}/logs`, 'text'));
       if (tests) return { number: pull.number, pullHead: pull.head.sha, run: run.id, tests };
@@ -67,9 +74,9 @@ export async function mergedPullRequestTests({ base, head, cwd, env = process.en
       git('fetch', '--quiet', '--no-tags', 'origin', commit);
       if (git('rev-parse', `${commit}^2`) === each.pullHead) return each;
     } catch {
-      return { merge: each.merge, reason: `the commit #${each.number} tested could not be fetched` };
+      // The commit is gone or is not a merge.
     }
-    return { merge: each.merge, reason: `run ${each.run} did not test the merge of #${each.number}` };
+    return { merge: each.merge, reason: `run ${each.run} tested ${commit.slice(0, 9)}, which cannot be read as a merge of #${each.number}` };
   });
 }
 

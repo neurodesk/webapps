@@ -7,7 +7,7 @@ import { loadAppsRegistry, repoRoot } from './lib/apps-registry.mjs';
 import { FULL_CI_LABEL } from './lib/ci-usage.mjs';
 import { eventPullRequest, fullPlanBudget } from './lib/full-plan-budget.mjs';
 import { OFFLINE_SOURCES, offlineImpact } from './lib/offline-impact.mjs';
-import { mergedPullRequestTests, testsLine, withoutPassed } from './lib/pull-request-tests.mjs';
+import { mergedPullRequestTests, PLANNER_FILES, testsLine, withoutPassed } from './lib/pull-request-tests.mjs';
 import { resolveCiBase, TESTED_BASE } from './lib/tested-base.mjs';
 import { loadConservativeWorkspaceGraph, reachableFrom, SITE, WorkspaceGraphConfigurationError } from './lib/workspace-graph.mjs';
 
@@ -83,7 +83,8 @@ let plan = createAppPlan(registry, fallbackReason ? [] : changedPaths, graph, ma
 // A push repeats no test that passed in the pull request it merges. The apps a
 // failed run on main left untested run again whatever a pull request showed.
 const notRepeated = [];
-if (process.env.GITHUB_EVENT_NAME === 'push' && option('--base') === TESTED_BASE && !fallbackReason) {
+const rows = ({ apps, browserApps, gpuApps }) => [apps, browserApps, gpuApps].map((matrix) => matrix.include.length);
+if (process.env.GITHUB_EVENT_NAME === 'push' && option('--base') === TESTED_BASE && !fallbackReason && rows(plan).some(Boolean)) {
   // The apps a change between the tested merge and head reaches. That merge is
   // not on main, so a commit with head's files on top of it is what the planner compares.
   const reachedSince = (tested) => {
@@ -92,9 +93,9 @@ if (process.env.GITHUB_EVENT_NAME === 'push' && option('--base') === TESTED_BASE
     const paths = changedPathsFromGit(since);
     // Without a changed path a plan selects every app.
     if (!paths.length) return [];
+    if (paths.some((path) => PLANNER_FILES.includes(path))) return registry.apps.map((app) => app.id);
     return createAppPlan(registry, paths, graph, changedManifests({ ...since, changedPaths: paths })).selected.map((app) => app.id);
   };
-  const rows = ({ apps, browserApps, gpuApps }) => [apps, browserApps, gpuApps].map((matrix) => matrix.include.length);
   try {
     const pulls = [];
     for (const { merge, number, run, tests, reason } of await mergedPullRequestTests({ base, head, cwd: repoRoot })) {
