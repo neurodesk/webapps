@@ -10,12 +10,12 @@
   "cases": {
     "example-allineate": {
       "method": "allineate",
-      "seconds": 12.176,
+      "seconds": 10.6,
       "files": [
         "defaced.nii"
       ],
       "sha256": {
-        "defaced.nii": "7884d113e7fe2e510936ceeb3e50c5f3a509b5d2ebaf0efb58166026b5a4a1b7"
+        "defaced.nii": "f94486137e560c1ac09cd03fd7ae63f50e0df7b28e753298feb46664027f4d10"
       },
       "image": {
         "dims": [
@@ -25,17 +25,17 @@
         ],
         "datatype": 4,
         "headerSha256": "d06747b6a290ac643df811ba188c28544da0d1614725d526f7b632e974fa41dd",
-        "nonzero": 3449972
+        "nonzero": 2804936
       }
     },
     "example-allineate-robustfov": {
       "method": "allineate_robustfov",
-      "seconds": 15.047,
+      "seconds": 9.858,
       "files": [
         "defaced.nii"
       ],
       "sha256": {
-        "defaced.nii": "7884d113e7fe2e510936ceeb3e50c5f3a509b5d2ebaf0efb58166026b5a4a1b7"
+        "defaced.nii": "f94486137e560c1ac09cd03fd7ae63f50e0df7b28e753298feb46664027f4d10"
       },
       "image": {
         "dims": [
@@ -45,7 +45,7 @@
         ],
         "datatype": 4,
         "headerSha256": "d06747b6a290ac643df811ba188c28544da0d1614725d526f7b632e974fa41dd",
-        "nonzero": 3449972
+        "nonzero": 2804936
       }
     },
     "example-mindgrab": {
