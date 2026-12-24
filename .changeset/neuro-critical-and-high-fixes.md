@@ -1,8 +1,6 @@
 ---
-"@neurodesk/vesselboost": patch
 "phantomkit": patch
 "videpe": patch
-"vesselboost": patch
 "synthseg": patch
 "niimath": patch
 "easy-mp2rage": patch

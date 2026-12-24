@@ -34,7 +34,7 @@
     "@playwright/test": "^1.44.0"
   },
   "name": "vesselboost",
-  "version": "0.7.20261219",
+  "version": "0.7.20261224",
   "private": true,
   "type": "module",
   "license": "MIT",
