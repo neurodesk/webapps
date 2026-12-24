@@ -109,6 +109,7 @@ test('JS, TypeScript and worker correctness canaries report real errors', async 
     ['apps/deface/e2e/canary.spec.js', 'export const run = (test) => test.describe["parallel"].only("focused", () => {});', 'no-restricted-syntax'],
     ['apps/deface/e2e/canary.spec.js', 'export const run = (test) => test["only"]("focused", () => {});', 'no-restricted-syntax'],
     ['apps/deface/e2e/canary.spec.js', 'export const run = (expect, state) => expect(state).toHaveAttribute("data-example-state", "ready");', 'no-restricted-syntax'],
+    ['apps/deface/scripts/canary.mjs', 'export const run = (expect, state) => expect(state).toHaveAttribute("data-example-state", "ready");', 'no-restricted-syntax'],
     ['apps/simcortex/src/compute/canary.test.ts', 'export const run = (test: any) => test.concurrent.only("focused", () => {});', 'no-restricted-syntax'],
     ['apps/simcortex/src/compute/canary.test.ts', 'export const run = (describe: any) => describe.sequential.only("focused", () => {});', 'no-restricted-syntax'],
     ['apps/simcortex/src/compute/canary.test.ts', 'export const run = (describe: any) => describe.shuffle.only("focused", () => {});', 'no-restricted-syntax'],
