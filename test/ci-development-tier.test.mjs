@@ -102,7 +102,7 @@ test('ready and updated PRs run deferred native jobs; pushes and dispatches keep
       }
       const sweeps = dispatcher ? flow.jobs.gate.with.sweeps.split(' ').filter(Boolean) : null;
       for (const event_name of ['push', 'schedule', 'workflow_dispatch']) {
-        // neuroflow.yml's select job only narrows PR templates; push/schedule/dispatch skip it and run both templates.
+        // neuroflow.yml's select job only narrows PR templates; other events skip it and run both templates.
         const expected = file === 'neuroflow.yml' && id === 'select'
           ? false
           : dispatcher && id !== 'gate' && event_name === 'schedule' ? sweeps.includes(id) : true;
@@ -197,24 +197,27 @@ test('returning to draft cancels the prior run without starting CI jobs', async 
 
 test('NeuroFlow and the SDC registration gate start for a pull request only on their own paths', async () => {
   // Both take hours of runner time. A shared change reaches them nightly, and the SDC gate on main.
+  // A merge starts no NeuroFlow run: the nightly covers it, and a failure there opens an issue.
   // Their gate only sets release bookkeeping aside; with no shared filter, their nightly run is not a sweep.
   for (const file of ['neuroflow.yml', 'sdc-registration-gate.yml']) {
     const flow = await workflow(file);
     const own = flow.on.pull_request.paths;
     assert.deepEqual(own.filter(isSharedFilter), [], `${file} filters pull requests on shared paths`);
     assert.equal(flow.jobs.gate.uses, './.github/workflows/pr-gate.yml', file);
-    const push = flow.on.push.paths;
-    const covers = push.map(pathGlob);
-    // A nested file each pull request filter matches, which a push filter has to match too.
+    // A nested file each pull request filter matches, which the SDC gate's push filter has to match too.
     const sample = (filter) => filter.replace('**', 'nested/file.js').replace('*', 'name');
     for (const filter of own) assert.ok(pathGlob(filter).test(sample(filter)), `${file}: ${sample(filter)} is a file ${filter} matches`);
-    assert.deepEqual(own.filter((filter) => !covers.some((glob) => glob.test(sample(filter)))), [], `${file}: a push to main covers every pull request path`);
-    // NeuroFlow runs for hours and nearly every merge touches a tree it builds on, so its nightly
-    // run alone covers those; the SDC gate lists the few files it imports from other packages.
-    if (file === 'neuroflow.yml') assert.deepEqual(push, own, `${file} starts for a merge only on its own paths`);
-    else assert.ok(push.some(isSharedFilter), `${file} keeps its shared filters on main`);
-    assert.deepEqual(flow.on.push.branches, ['main']);
     assert.ok(flow.on.schedule.length, `${file} keeps its nightly run`);
+    if (file === 'neuroflow.yml') {
+      assert.equal(flow.on.push, undefined);
+      continue;
+    }
+    // The SDC gate also lists the few files it imports from other packages.
+    const push = flow.on.push.paths;
+    const covers = push.map(pathGlob);
+    assert.deepEqual(own.filter((filter) => !covers.some((glob) => glob.test(sample(filter)))), [], `${file}: a push to main covers every pull request path`);
+    assert.ok(push.some(isSharedFilter), `${file} keeps its shared filters on main`);
+    assert.deepEqual(flow.on.push.branches, ['main']);
   }
 });
 

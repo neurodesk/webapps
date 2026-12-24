@@ -29,8 +29,9 @@ inputs and settings through denoising, Gibbs removal, correction, masking and
 model fitting, followed by the exact independent models comparison. This manual
 mode omits tractography and the other independent comparisons. Its evidence sets
 `diagnosticModels: true` and `fullWorkflowAcceptance: false`; it cannot satisfy
-the complete exported-workflow gate. The default dispatch, push, pull-request and
-nightly routes retain both complete templates and all DWI comparisons.
+the complete exported-workflow gate. The default dispatch and nightly routes run
+both complete templates and all DWI comparisons; a pull request does too, unless it
+changes only one template's apps.
 
 The equivalent local command, with the runtime and hardware environment above,
 is `node scripts/desktop/neuroflow-smoke.mjs --dwi --diagnostic-models`.
