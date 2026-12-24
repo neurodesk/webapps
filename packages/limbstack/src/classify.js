@@ -107,19 +107,18 @@ function detectNamedMuscleMask(name) {
   return null;
 }
 
-/** Side named in the file (`left_GM`, `GM_R`), else in the nearest folder, where a bare L or R means nothing. */
-function detectSide(name) {
-  const [stem, ...folders] = normalizePathStem(name).toLowerCase().split("/").reverse();
-  const inFile = sideIn(stem, /^l(eft)?$/, /^r(ight)?$/);
-  return folders.reduce((side, folder) => side ?? sideIn(folder, /^left$/, /^right$/), inFile);
-}
-
-function sideIn(text, left, right) {
-  const words = text.split(/[\s._-]+/);
-  const isLeft = words.some((word) => left.test(word));
-  const isRight = words.some((word) => right.test(word));
-  if (isLeft === isRight) return null;
-  return isLeft ? "left" : "right";
+/**
+ * Side named in the file of a mask of muscle `code`: `left_GM`, `GM_R`, `GM-R` or BIDS `hemi-R`. Null when
+ * unsure, as in `sub-R_GM`, `GM_R_1` or `right-handed_GM`: a wrong side is worse than none.
+ */
+function detectSide(name, code) {
+  const stem = normalizeStem(name).toUpperCase();
+  const words = stem.matchAll(/(?<![A-Z])(LEFT|RIGHT)(?![A-Z]|[\s._-]*HAND)/g);
+  const letters = stem.matchAll(
+    new RegExp(`(?:^|[\\s._])(?:(?:HEMI|SIDE|${code})-)?([LR])(?=$|[\\s._]+(?![\\s._\\d])|-${code}(?:[\\s._]|$))`, "g"),
+  );
+  const sides = new Set([...words, ...letters].map(([, side]) => (side[0] === "L" ? "left" : "right")));
+  return sides.size === 1 ? [...sides][0] : null;
 }
 
 function stackContainsHint(stack, hint) {
@@ -161,7 +160,7 @@ export function classifyStudy(items, transforms = []) {
       const muscleCode = detectNamedMuscleMask(base);
       if (isBinaryVolume(vol.data)) {
         muscleMasks.push(muscleCode
-          ? { ...enriched, muscleCode, side: detectSide(item.name) }
+          ? { ...enriched, muscleCode, side: detectSide(base, muscleCode) }
           : { ...enriched, muscleCode: normalizeStem(base) });
       } else {
         if (labelMap) {
@@ -188,7 +187,7 @@ export function classifyStudy(items, transforms = []) {
     // Named individual muscle mask (leg or arm: GM, SOL, ECR, FCU, BR, ...)
     const muscleCode = detectNamedMuscleMask(base);
     if (muscleCode && isBinaryVolume(vol.data)) {
-      muscleMasks.push({ ...enriched, muscleCode, side: detectSide(item.name) });
+      muscleMasks.push({ ...enriched, muscleCode, side: detectSide(base, muscleCode) });
       continue;
     }
 

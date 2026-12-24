@@ -214,12 +214,16 @@ const NO_SIDE = { suffix: "", sideLabel: "", side: null };
 
 /** ROI codes name the tract files and key the metrics, so no two may match, even where file names ignore case. */
 function withUniqueCodes(rois) {
+  const key = (code) => code.toUpperCase();
+  const count = new Map();
+  for (const { code } of rois) count.set(key(code), (count.get(key(code)) ?? 0) + 1);
   const taken = new Set();
   return rois.map((roi) => {
     let code = roi.code;
-    for (let n = 2; taken.has(code.toUpperCase()); n++) code = `${roi.code}_${n}`;
-    taken.add(code.toUpperCase());
-    return code === roi.code ? roi : { ...roi, code, name: `${roi.name} (${roi.file ?? code})` };
+    for (let n = 2; taken.has(key(code)); n++) code = `${roi.code}_${n}`;
+    taken.add(key(code));
+    const name = count.get(key(roi.code)) > 1 ? `${roi.name} (${roi.file ?? code})` : roi.name;
+    return { ...roi, code, name };
   });
 }
 

@@ -174,10 +174,10 @@ let studySummary = null;
 let lastResult = null;
 let trackTransfer;
 $("openTractStudio").onclick = async () => {
-  if (busy || trackTransfer || !lastResult) return;
+  if (busy || editing || trackTransfer || !lastResult) return;
   const controller = new AbortController();
   trackTransfer = controller;
-  $("openTractStudio").disabled = true;
+  updateRunEnabled();
   try {
     const files = ["tracts", "fa"].map(id => lastResult.artifacts.find(item => item.id === id))
       .filter(Boolean).map(item => new File([item.bytes], item.filename));
@@ -191,7 +191,7 @@ $("openTractStudio").onclick = async () => {
     if (!controller.signal.aborted) setStatus(error.message, true);
   } finally {
     trackTransfer = null;
-    $("openTractStudio").disabled = false;
+    updateRunEnabled();
   }
 };
 let exampleLabelScheme = "auto";
@@ -213,6 +213,7 @@ function updateRunEnabled() {
   $("runButton").disabled = locked || !loadedFiles.length;
   $("retrackButton").disabled = locked || !activeWorker;
   $("downloadAllButton").disabled = locked;
+  $("openTractStudio").disabled = locked || Boolean(trackTransfer);
   $("imageInput").disabled = locked;
   segField.disabled = locked;
   transformField.disabled = locked;
@@ -614,6 +615,13 @@ function findMatchingBaseArtifact(overlayArt) {
     ?? overlayArt;
 }
 
+let viewing = Promise.resolve(); // result views load one at a time, and an edit waits for them
+function viewResult(artifact) {
+  viewing = viewing
+    .then(() => showResultInViewer(artifact))
+    .catch((err) => log.log(`Viewer render warning: ${err?.message || err}`, "warning", "technical"));
+}
+
 async function showResultInViewer(artifact) {
   if (artifact.kind === "table" || artifact.kind === "sidecar") {
     if (artifact.kind === "table") {
@@ -926,7 +934,7 @@ const results = createResultList({
       setStatus("Apply or cancel the mask edit before viewing another result");
       return;
     }
-    void showResultInViewer(entry.artifact);
+    viewResult(entry.artifact);
   },
   onDownload: (_stage, entry) => {
     downloadFile(entry.file);
@@ -939,8 +947,13 @@ const results = createResultList({
       return;
     }
     setEditing(true);
-    await viewerReady;
     try {
+      // Neither may replace the study or leave the page once the edit is open
+      exampleControl.cancel();
+      trackTransfer?.abort();
+      await viewing;
+      await viewerReady;
+      if (!nv) throw new Error("The viewer is not available, so masks cannot be edited.");
       const { baseFile, editFile, editLabelNames, editColormap, editToOrig } = isBodyMask
         ? prepareEditableBodyMask(entry.artifact)
         : prepareEditableLabels(entry.artifact);
@@ -1067,7 +1080,7 @@ function applyRunResult(result) {
   }
 
   const firstView = selectInitialResultArtifact(result.artifacts, result.rois);
-  if (firstView) void showResultInViewer(firstView);
+  if (firstView) viewResult(firstView);
 }
 
 async function runPipeline(optionOverrides = {}, externalSignal = null) {

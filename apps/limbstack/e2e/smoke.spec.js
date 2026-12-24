@@ -67,7 +67,7 @@ test.describe("LimbStack MRI", () => {
     await editButtons.first().click();
     await expect(page.getByRole("button", { name: "Apply" })).toBeVisible({ timeout: 10_000 });
     // Nothing may replace the results or start a run under an open edit
-    for (const id of ["runButton", "retrackButton", "downloadAllButton", "imageInput", "segInput"]) {
+    for (const id of ["runButton", "retrackButton", "downloadAllButton", "openTractStudio", "imageInput", "segInput", "transformInput"]) {
       await expect(page.locator(`#${id}`)).toBeDisabled();
     }
     await page.getByRole("button", { name: "Cancel" }).click();
@@ -119,12 +119,21 @@ test.describe("LimbStack MRI", () => {
     await page.locator("#retrackButton").click();
     await expect(page.locator("#statusText")).toContainText("Tractography updated", { timeout: 30_000 });
 
-    // A label edit survives a click on another result, and Apply sends it to tractography
+    // A painted label edit survives a click on another result, and Apply puts it in the outputs
+    const labels = () => downloadOutput(page, '#resultList [data-stage="labels"] .nd-download-btn').then(({ bytes }) => gunzipSync(new Uint8Array(bytes)));
+    const before = await labels();
     await editButtons.last().click();
     await expect(page.getByRole("button", { name: "Apply" })).toBeVisible({ timeout: 10_000 });
+    await page.locator('.nd-view-tab[data-view="coronal"]').click();
+    const canvas = await page.locator("#gl1").boundingBox();
+    await page.mouse.move(canvas.x + canvas.width * 0.1, canvas.y + canvas.height * 0.1);
+    await page.mouse.down();
+    await page.mouse.move(canvas.x + canvas.width * 0.4, canvas.y + canvas.height * 0.45, { steps: 12 });
+    await page.mouse.up();
     await page.locator('#resultList [data-stage="fa"] .nd-view-btn').click();
     await page.getByRole("button", { name: "Apply" }).click();
     await expect(page.locator("#statusText")).toContainText("Tractography updated", { timeout: 30_000 });
+    expect(Buffer.from(await labels()).equals(Buffer.from(before))).toBe(false);
 
     // Cancelling a new run drops the tractography state, so label editing is refused before anyone draws
     await page.locator("#runButton").click();

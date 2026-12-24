@@ -539,13 +539,20 @@ test("masks of one muscle stay separate ROIs, named by side or by file", async (
   const bothSides = [["GM_L", "Medial Gastrocnemius (L)", "left"], ["GM_R", "Medial Gastrocnemius (R)", "right"]];
   assert.deepEqual(rois("left_GM.nii.gz", "right_GM.nii.gz"), bothSides);
   assert.deepEqual(rois("sub-01_GM_L.nii.gz", "sub-01_GM_R.nii.gz"), bothSides);
-  assert.deepEqual(rois("Left leg/GM.nii.gz", "Right leg/GM.nii.gz"), bothSides);
+  assert.deepEqual(rois("sub-01_hemi-L_GM.nii.gz", "sub-01_hemi-R_GM.nii.gz"), bothSides);
+  assert.deepEqual(rois("GM-L.nii.gz", "R-GM.nii.gz"), bothSides);
 
-  assert.deepEqual(rois("left_right_GM.nii.gz"), [["GM", "Medial Gastrocnemius", null]]);
-  assert.deepEqual(rois("R/GM_R1.nii.gz"), [["GM", "Medial Gastrocnemius", null]]);
-  assert.deepEqual(rois("GM.nii.gz", "rater2_GM.nii.gz"), [
-    ["GM", "Medial Gastrocnemius", null],
-    ["GM_2", "Medial Gastrocnemius (rater2_GM.nii.gz)", null],
+  const unsure = [
+    "left_right_GM", "sub-R_GM", "dir-L_GM", "GM_R1", "GM_R-1", "GM_R_1", "GM_L.2", "GRAPPA_R_2_GM",
+    "right-handed_GM", "Left_handed_GM", "Right leg/GM", "upright_GM",
+  ];
+  for (const stem of unsure) {
+    assert.deepEqual(rois(`${stem}.nii.gz`), [["GM", "Medial Gastrocnemius", null]], stem);
+  }
+
+  assert.deepEqual(rois("Left/GM.nii.gz", "Right/GM.nii.gz"), [
+    ["GM", "Medial Gastrocnemius (Left/GM.nii.gz)", null],
+    ["GM_2", "Medial Gastrocnemius (Right/GM.nii.gz)", null],
   ]);
   assert.deepEqual(rois("a/custom.nii.gz", "b/Custom.nii.gz").map(([code]) => code), ["custom", "Custom_2"]);
 });
