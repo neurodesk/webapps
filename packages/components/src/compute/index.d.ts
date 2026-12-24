@@ -77,7 +77,7 @@ export interface ComputeInfo {
   simulated?: boolean;
   runner?: string;
   gpu?: { available: boolean; name: string | null };
-  tools?: { id: string; version: string; image: string; commands: string[]; gpuRequired?: boolean }[];
+  tools?: { id: string; version: string; image: string; commands: string[]; gpuRequired?: boolean; gpuOptional?: boolean }[];
   limits?: { maxUploadBytes: number; maxFiles: number; maxDownloadBytes?: number };
   ownership?: 'pairing' | 'single';
   features?: ('projects' | 'dataRoots' | 'scheduler')[];

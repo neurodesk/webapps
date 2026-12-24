@@ -139,7 +139,7 @@ and shown as card badges and search terms:
 | `modalities` | mri, ct, mrs, microscopy, surface | "MRI", "CT", "MRS", … |
 | `inputs` | dicom, nifti, mgz, ome-zarr, tiff, itk, gifti, freesurfer, mesh, mrs-raw, neuroflow | "DICOM", "NIfTI", … |
 | `hardware` | cpu, webgpu-optional, webgpu-required | "No GPU needed", "WebGPU optional", "Needs WebGPU" |
-| `remote_compute` | true (optional) | "Compute server option" (Spinal Cord Toolbox, NeSVoR) |
+| `remote_compute` | true (optional) | "Compute server option" (Spinal Cord Toolbox, NeSVoR, Cryo-EM, Histology to MRI) |
 
 The **Command line** badge comes from `registry/standalone.json` (a `cli`
 download), not from a new field, so it cannot drift. An "Example data" badge was

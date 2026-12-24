@@ -75,6 +75,7 @@ test('catalog.json reports CLI, remote compute, handoff, and localMounts flags a
   assert.equal(byId.get('synthseg')?.hasCli, true);
   assert.equal(byId.get('zarro')?.hasCli, false);
   assert.equal(byId.get('nesvor')?.remoteCompute, true);
+  assert.equal(byId.get('histo2mri')?.remoteCompute, true);
   assert.equal(byId.get('niimath')?.remoteCompute, false);
   assert.equal(byId.get('pipeline-builder')?.handoff, 'none');
   assert.equal(byId.get('study-deidentify')?.localMounts, 'disabled');

@@ -1033,6 +1033,8 @@ dialog.nd-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
   .nd-console-resizer { top: -36px; height: 44px; }
   .nd-console-resizer::after { top: 35px; }
   .nd-dialog-body .nd-btn, .nd-command .nd-btn { min-height: 44px; }
+  /* A one-line command still holds its 44px Copy button. */
+  .nd-command { box-sizing: border-box; min-height: 54px; }
   .nd-imaging-status .nd-btn-cancel { width: 44px; height: 44px; }
   :is(.nd-imaging-controls .nd-section-content, .nd-dialog-body, .nd-report-controls) input[type="color"].nd-color-swatch,
   input[type="color"].nd-color-swatch {
@@ -1225,6 +1227,13 @@ nd-viewer-toolbar,
 nd-file-field,
 nd-result-list {
   display: block;
+}
+
+/* The compute connection stacks its fields, button, message and notes with the section rhythm. */
+nd-compute-connection {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--nd-space-sm);
 }
 
 /* Raster viewers preserve voxel-plane aspect ratio inside the shared panels. */

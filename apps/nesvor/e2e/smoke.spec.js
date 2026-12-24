@@ -107,7 +107,7 @@ test("the fixture loads every stack with its thickness and uses segmentation mas
   await expect(page.locator("#emptyState")).toBeHidden();
 });
 
-test("connection problems are explained and a good token connects", async ({ page }) => {
+test("connection problems are explained and the pairing code connects", async ({ page }) => {
   await page.goto("/");
   const panel = await connect(page, { address: "", token: "" });
   await expect(panel).toHaveAttribute("data-state", "error");
@@ -116,11 +116,15 @@ test("connection problems are explained and a good token connects", async ({ pag
   await expect(panel).toHaveAttribute("data-state", "error", { timeout: 30000 });
   await expect(panel.locator(".nd-message")).toContainText("Could not reach 127.0.0.1:1");
   await connect(page, { token: "wrong" });
-  await expect(panel.locator(".nd-message")).toContainText("rejected the access token");
+  await expect(panel.locator(".nd-message")).toContainText("rejected the pairing code");
   await connect(page);
   await expect(panel).toHaveAttribute("data-state", "simulated");
   await expect(panel.locator(".nd-message")).toContainText("nesvor 0.5.0");
-  await expect(page.locator("#computeSection")).not.toHaveAttribute("open", "");
+  // What the server offers stays in view after connecting.
+  await expect(panel.locator(".nd-message")).toBeVisible();
+  await expect(panel.getByText("Keep this tab open and save results")).toBeVisible();
+  const [button, message] = await Promise.all([panel.getByRole("button", { name: "Disconnect" }), panel.locator(".nd-message")].map(part => part.boundingBox()));
+  expect(message.y, "the message keeps clear of the button above it").toBeGreaterThan(button.y + button.height);
   await expect(page.locator("#computeBadge")).toHaveText("simulated");
   await page.reload();
   await expect(page.locator("#computeConnection input[type=\"text\"]")).toHaveValue(COMPUTE_URL);
@@ -226,6 +230,20 @@ test('browser reference fits a small masked stack locally and downloads provenan
   await page.screenshot({ path: testInfo.outputPath('browser-reference-phone.png'), fullPage: true });
 });
 
+test('a server without a GPU says so before a job is submitted', async ({ page }) => {
+  // The real server's answer on a machine where nvidia-smi finds no GPU.
+  await page.context().route(`${COMPUTE_URL}/api/v1/info`, async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), simulated: false, runner: 'docker' } });
+  });
+  await page.goto('/');
+  const panel = await connect(page);
+  await expect(panel).toHaveAttribute('data-state', 'connected');
+  await expect(panel.locator('.nd-message.warning')).toContainText('docker, no GPU visible');
+  await expect(panel.locator('.nd-message.warning')).toBeVisible();
+  await expect(page.locator('#computeBadge')).toHaveText('no GPU');
+});
+
 test('remote run locks patient inputs and a reload can recover the owned job', async ({ page }) => {
   const { syntheticNifti } = await import('../../../test-utils/nifti-fixture.mjs');
   await page.goto('/');
@@ -322,13 +340,21 @@ test.describe('WebGPU reconstruction', () => {
 test('compute-server setup is reachable from the connection workflow', async ({ page }) => {
   await page.goto('/');
   await page.locator('#executionMode').selectOption('remote');
-  await page.locator('#standaloneLink').click();
+  await page.locator('#computeConnection').getByRole('button', { name: 'Download and set up compute server' }).click();
   const dialog = page.locator('#neurodeskStandaloneDialog');
   await expect(dialog).toBeVisible();
   await expect(dialog.locator('section').first()).toContainText('Compute server · Linux with NVIDIA GPU');
   await expect(dialog.locator('#compute-doctor')).toHaveText('./neurodesk-compute doctor');
   await expect(dialog.locator('#compute-start')).toContainText(`--allow-origin '${new URL(page.url()).origin}'`);
   await expect(dialog).toContainText('Pairing code');
+  // The step names the option as the menu shows it.
+  await expect(dialog.locator('strong', { hasText: await page.locator('#executionMode option:checked').textContent() })).toHaveCount(1);
+  // On a phone the Copy button is taller than a one-line command and must stay inside its box.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const command = dialog.locator('.nd-command', { has: page.locator('#compute-doctor') });
+  const box = await command.boundingBox();
+  const copy = await command.getByRole('button').boundingBox();
+  expect(copy.y + copy.height).toBeLessThanOrEqual(box.y + box.height);
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(page.locator('#computeConnection')).toBeVisible();
 });

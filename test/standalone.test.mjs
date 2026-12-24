@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
 import { catalogApps, loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
-import { DIALOG_FORBIDDEN, loadStandalone, validateStandalone } from '../scripts/lib/standalone.mjs';
+import { DIALOG_FORBIDDEN, loadStandalone, validateComputeServer, validateStandalone } from '../scripts/lib/standalone.mjs';
 import { catalogWorkflowApps, ciWorkflowApps, modelWorkflowApps } from '../scripts/desktop/ci-apps.mjs';
 import { cpuWorkflowApps, hardwareWorkflowApps } from '../scripts/desktop/workflow-apps.mjs';
 import { prepareWorkflow, workflowApps } from '../scripts/desktop/workflows.mjs';
@@ -548,6 +548,59 @@ test('compute server setup leads with download, startup and pairing for the curr
   dom.window.close();
 });
 
+test('every app with remote_compute explains its server from download to saved results', async () => {
+  const registry = await loadAppsRegistry();
+  const catalog = await loadStandalone(registry);
+  const remote = registry.apps.filter(app => app.remote_compute);
+  assert.ok(remote.length >= 4);
+  for (const { id, title } of remote) {
+    const app = catalog.apps[id];
+    const dom = new JSDOM('<html><body></body></html>', { url: `https://webapps.example/${id}/` });
+    const { root } = openStandalone({ title, app }, dom.window.document);
+    const section = root.querySelector('#standalone-compute').parentElement;
+    assert.equal(section.querySelector('a[download]').href, app.computeServer.download.url, id);
+    assert.ok(section.querySelector('#compute-start'), id);
+    // The server prints "pair code:"; the app's field is called Pairing code.
+    assert.match(section.textContent, /printed after “pair code:” in Pairing code, then select Connect/, id);
+    assert.match(section.textContent, /close (it|this tab)/, id);
+    assert.doesNotMatch(root.textContent, /access token|local computer|test build|not yet been/i, id);
+    if (app.computeServer.runner !== 'slurm') {
+      assert.equal(section.querySelector('#compute-start').textContent, "./start.sh --runner docker --allow-origin 'https://webapps.example'", id);
+      const headings = [...section.querySelectorAll('h4')].map(node => node.textContent);
+      const allow = headings.indexOf('4. Allow the server in your browser');
+      assert.ok(allow > 0 && headings[allow + 1].startsWith('5. Connect'), id);
+      const steps = section.querySelectorAll('ol')[0].textContent;
+      assert.match(steps, /own certificate/, id);
+      assert.match(steps, /devices on your local network\. Select Allow/, id);
+      assert.match(section.textContent, /If you blocked local network access.*Local network.*Firefox/, id);
+      assert.match(section.textContent, /deletes finished jobs after one hour.*start\.sh --runner docker.*--retain 24h/, id);
+      assert.ok(app.computeServer.connect && app.computeServer.run, `${id}: names its own controls`);
+    }
+    dom.window.close();
+  }
+  const unlisted = structuredClone(catalog);
+  delete unlisted.apps.spinalcordtoolbox.computeServer;
+  assert.throws(() => validateStandalone(unlisted, registry), /spinalcordtoolbox: remote_compute .* go together/);
+});
+
+test('the server steps name controls as the apps label them', async () => {
+  const { apps } = await loadStandalone(await loadAppsRegistry());
+  const sources = {
+    nesvor: ['index.html'],
+    spinalcordtoolbox: ['web/js/controllers/SctAnalysis.js'],
+    histo2mri: ['index.html', 'src/main.js'],
+  };
+  for (const [id, files] of Object.entries(sources)) {
+    const text = (await Promise.all(files.map(file => readFile(join(repoRoot, 'apps', id, file), 'utf8')))).join('\n');
+    const { connect, run } = apps[id].computeServer;
+    const names = [...`${connect} ${run}`.matchAll(/\*\*(.+?)\*\*/g)].map(match => match[1]);
+    assert.ok(names.length >= 2, id);
+    for (const name of names) assert.match(text, new RegExp(`[>'"]${name}\\s*[<'"]`), `${id}: no control is called ${name}`);
+  }
+  const unclosed = { name: 'neurodesk-compute', documentation: 'https://github.com/neurodesk/webapps/', connect: 'Open **Compute server.' };
+  assert.throws(() => validateComputeServer(unclosed, 'demo'), /demo: compute server connect must be text/);
+});
+
 test('Cryo-EM separates the SSH, allocation, compute shell, tmux and server prompts', async () => {
   const catalog = await loadStandalone(await loadAppsRegistry());
   const dom = new JSDOM('<html><body></body></html>', { url: 'https://microscopyapps.sciget.org/cryo-em/' });
@@ -630,7 +683,7 @@ test('compute server setup does not fabricate an unpublished backend download', 
   app.computeServer.download = null;
   const dialog = openStandalone({ title: 'NeSVoR', app }, dom.window.document);
   const section = dialog.root.querySelector('#standalone-compute').parentElement;
-  assert.match(section.textContent, /released backend download is not available/);
+  assert.match(section.textContent, /released server download is not available/);
   assert.equal(section.querySelector('a[download]'), null);
   dom.window.close();
 });
@@ -647,7 +700,7 @@ test('histo2mri Standalone shows Docker compute server (optional GPU) and histo2
   assert.equal(compute.querySelector('#compute-doctor').textContent, './neurodesk-compute doctor');
   assert.equal(compute.querySelector('#compute-pull').textContent, 'docker pull vnmd/histo2mri_0.2.0:20261216');
   assert.equal(compute.querySelector('#compute-start').textContent, "./start.sh --runner docker --allow-origin 'https://preview.example'");
-  assert.match(compute.textContent, /Run on local computer/);
+  assert.match(compute.textContent, /Run on compute server/);
   const containers = dialog.root.querySelector('#standalone-neurodesk').parentElement;
   assert.match(containers.textContent, /docker pull vnmd\/histo2mri_0\.2\.0:20261216/);
   assert.match(containers.textContent, /curl -fLO https:\/\/neurocontainers\.neurodesk\.workers\.dev\/histo2mri_0\.2\.0_20261216\.simg/);

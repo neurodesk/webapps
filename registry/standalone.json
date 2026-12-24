@@ -2221,6 +2221,22 @@
           "apptainerName": "spinalcordtoolbox_7.3.3_20260904"
         }
       ],
+      "computeServer": {
+        "name": "neurodesk-compute",
+        "documentation": "https://github.com/neurodesk/webapps/tree/main/exes/compute-server",
+        "tool": "sct",
+        "gpu": "none",
+        "connect": "In **SCT analysis**, set **Run on** to **Compute server**.",
+        "run": "Choose your masks and select **Run analysis**. After a reload, connect again and open the job under **Previous analysis jobs**.",
+        "download": {
+          "filename": "neurodesk-compute-0.4.20261218-linux-x64.tar.gz",
+          "version": "0.4.20261218",
+          "url": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.4.20261218/neurodesk-compute-0.4.20261218-linux-x64.tar.gz",
+          "checksumUrl": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.4.20261218/neurodesk-compute-0.4.20261218-linux-x64.tar.gz.sha256",
+          "bytes": 14696272,
+          "sha256": "1018cf7de421ba4004e90efc646d1d1e9954392a18497a3453f0d5d9d3a7e785"
+        }
+      },
       "scanners": {
         "openrecon": {
           "recipe": "spinalcordtoolbox",
@@ -3768,6 +3784,11 @@
       "computeServer": {
         "name": "neurodesk-compute",
         "documentation": "https://github.com/neurodesk/webapps/tree/main/exes/compute-server",
+        "tool": "nesvor",
+        "gpu": "required",
+        "image": "It includes all NeSVoR model checkpoints.",
+        "connect": "In **Processing**, set **Process with** to **Remote NVIDIA GPU**.",
+        "run": "Load your stacks and select **Reconstruct volume**. After a reload, connect again and open the job under **Previous jobs**.",
         "download": {
           "filename": "neurodesk-compute-0.4.20261218-linux-x64.tar.gz",
           "version": "0.4.20261218",
@@ -5198,6 +5219,8 @@
         "documentation": "https://github.com/neurodesk/webapps/tree/main/exes/compute-server",
         "tool": "histo2mri",
         "gpu": "optional",
+        "connect": "Open the **Compute server** section.",
+        "run": "Load your images and select **Run on compute server**. To prepare a raw MRI there, select **Preprocess MRI on compute server**. Do not reload the page during a job.",
         "download": {
           "filename": "neurodesk-compute-0.4.20261218-linux-x64.tar.gz",
           "version": "0.4.20261218",

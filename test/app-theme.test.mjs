@@ -90,7 +90,7 @@ test('disabled controls keep full opacity and readable text', () => {
 test('non-React legacy light roles are bridged into the shared dark palette', () => {
   assert.match(css, /:root\[data-neurodesk-app\]\[data-neurodesk-theme="dark"\]:not\(\[data-neurodesk-shell="react"\]\)\s*\{[^}]*--nd-brand-white:\s*var\(--nd-brand-surface\)/s);
   assert.match(css, /:is\(\.workflow-help, \.layer-list li, \.start-footer\)\s*\{[^}]*background:\s*var\(--nd-brand-pale\)/s);
-  assert.match(css, /#controls\s+:is\(select, input\[type="text"\], input\[type="number"\]\)\s*\{[^}]*background-color:\s*var\(--nd-brand-page\)/s);
+  assert.match(css, /#controls\s+:is\(select, input\[type="text"\], input\[type="password"\], input\[type="number"\]\)\s*\{[^}]*background-color:\s*var\(--nd-brand-page\)/s);
 });
 
 test('hosted apps expose the redesigned light palette as an explicit theme', () => {

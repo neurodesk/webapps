@@ -13,6 +13,7 @@ export function validateStandalone(value, registry) {
   const actual = Object.keys(value.apps).sort();
   const expected = registry.apps.map(app => app.id).sort();
   if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error('Standalone catalog must cover every registered app exactly once');
+  const remote = new Map(registry.apps.map(app => [app.id, app.remote_compute]));
   for (const [id, app] of Object.entries(value.apps)) {
     if (app.desktop !== true) throw new Error(`${id}: desktop support is required`);
     if (!['interactive', 'batch'].includes(app.profile)) throw new Error(`${id}: declare an execution profile`);
@@ -22,6 +23,8 @@ export function validateStandalone(value, registry) {
     validateDownloads(app.downloads, id);
     if (app.commandLine && (!Array.isArray(app.commandLine.notes) || !app.commandLine.links?.every(link => link.label && /^https:\/\//.test(link.url)))) throw new Error(`${id}: commandLine needs notes and https links`);
     if (app.computeServer) validateComputeServer(app.computeServer, id);
+    // The app's connection panel and catalogue card point at the dialog's server steps.
+    if (Boolean(app.computeServer) !== Boolean(remote.get(id))) throw new Error(`${id}: remote_compute in apps.yml and computeServer in standalone.json go together`);
     if (Object.hasOwn(app, 'openrecon')) throw new Error(`${id}: list OpenRecon under scanners.openrecon`);
     if (app.scanners) validateAppScanners(app.scanners, value.scanners, id, app.downloads);
   }
@@ -94,6 +97,12 @@ export function validateComputeServer(server, id) {
   if (server.runner !== undefined && server.runner !== 'slurm') throw new Error(`${id}: compute server runner must be slurm or left out`);
   if (server.tool !== undefined && (typeof server.tool !== 'string' || !server.tool.trim())) throw new Error(`${id}: compute server tool must be a non-empty string`);
   if (server.gpu !== undefined && !['required', 'optional', 'none'].includes(server.gpu)) throw new Error(`${id}: compute server gpu must be required, optional, or none`);
+  // The dialog's app-specific steps, with control names in **bold**.
+  for (const key of ['image', 'connect', 'run']) {
+    const text = server[key];
+    if (text === undefined) continue;
+    if (typeof text !== 'string' || !text.trim() || text.split('**').length % 2 === 0) throw new Error(`${id}: compute server ${key} must be text with closed **bold** names`);
+  }
   if (!server.download) return;
   const file = server.download;
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*\.tar\.gz$/.test(file.filename) || !Number.isSafeInteger(file.bytes) || file.bytes <= 0 || !/^[a-f0-9]{64}$/.test(file.sha256)) throw new Error(`${id}: compute server download requires a safe filename, size and checksum`);
