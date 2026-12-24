@@ -42,11 +42,13 @@ export async function selectExample(page, id, { timeoutMs = 300_000, retry = tru
  * @param {import('@playwright/test').Page} page
  * @param {string} url
  */
-export async function downloadedBytes(page, url) {
-  const response = await page.waitForResponse(async (candidate) => {
+export function downloadedBytes(page, url) {
+  const bytes = page.waitForResponse(async (candidate) => {
     let request = candidate.request();
     while (request.redirectedFrom()) request = request.redirectedFrom();
     return request.url() === url && candidate.ok() && await candidate.finished() === null;
-  });
-  return response.body();
+  }).then((response) => response.body());
+  // A test that fails before it reads the bytes reports only its own error.
+  bytes.catch(() => {});
+  return bytes;
 }

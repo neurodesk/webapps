@@ -3,6 +3,7 @@ import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 import { repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { downloadedBytes } from '../test-utils/load-example.mjs';
 
@@ -69,4 +70,10 @@ test('only a complete download of the file gives its bytes', async () => {
   };
 
   assert.equal(await downloadedBytes(page, url), 'complete');
+});
+
+test('a download that fails before its bytes are read raises no error of its own', async () => {
+  const bytes = downloadedBytes({ waitForResponse: async () => { throw new Error('Test ended.'); } }, 'https://host.test/example.nii');
+  await setImmediate();
+  await assert.rejects(bytes, /Test ended\./);
 });
