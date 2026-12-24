@@ -264,7 +264,8 @@ test('every workflow with shared paths, or a released tree under its push filter
     // A shared filter on pull requests would start the workflow for every change to the tree.
     assert.deepEqual((flow.on?.pull_request?.paths ?? []).filter(isSharedFilter), [], `${file}: shared paths belong in the gate's shared_paths`);
     const shared = dispatched(flow);
-    const releases = (flow.on?.push?.paths ?? []).some((filter) => RELEASED_TREE.test(filter));
+    // NeuroFlow has no push run; its gate keeps a release pull request from starting hours of macOS work.
+    const releases = file === 'neuroflow.yml' || (flow.on?.push?.paths ?? []).some((filter) => RELEASED_TREE.test(filter));
     if (!shared && !releases) {
       assert.ok(!flow.jobs.gate, `${file} has nothing for the gate to decide`);
       continue;
@@ -684,12 +685,15 @@ test('a skipped push or sweep never moves the base past a change the other would
   assert.equal(onMain('schedule', []).run, false, 'nothing changed since the last green run');
   assert.equal(onMain('schedule', ['docs/readme.md']).run, false);
   assert.equal(onMain('push', ['docs/readme.md']).run, true);
-  // A workflow without a shared pull request filter keeps a plain nightly run; its pushes still skip release bookkeeping.
-  const neuroflow = await real('neuroflow');
-  assert.equal(mainWorkflow({ flow: neuroflow, changedPaths: [], registry, event: 'schedule' }).run, true);
+  // A workflow without a shared pull request filter keeps a plain nightly run; its other runs still skip release bookkeeping.
+  const [sdc, neuroflow] = [await real('sdc-registration-gate'), await real('neuroflow')];
+  for (const plain of [sdc, neuroflow]) assert.equal(mainWorkflow({ flow: plain, changedPaths: [], registry, event: 'schedule' }).run, true);
+  const sdcRelease = new Map([versionBump('packages/sdc/package.json')]);
+  assert.equal(mainWorkflow({ flow: sdc, changedPaths: ['packages/sdc/package.json', 'packages/sdc/CHANGELOG.md'], manifests: sdcRelease, registry, event: 'push' }).run, false);
+  assert.equal(mainWorkflow({ flow: sdc, changedPaths: ['packages/sdc/src/index.js'], registry, event: 'push' }).run, true);
   const appsRelease = new Map([versionBump('apps/n4/package.json')]);
-  assert.equal(mainWorkflow({ flow: neuroflow, changedPaths: ['apps/n4/package.json', 'apps/n4/CHANGELOG.md'], manifests: appsRelease, registry, event: 'push' }).run, false);
-  assert.equal(mainWorkflow({ flow: neuroflow, changedPaths: ['apps/n4/src/main.js'], registry, event: 'push' }).run, true);
+  assert.equal(decideWorkflow({ flow: neuroflow, changedPaths: ['apps/n4/package.json', 'apps/n4/CHANGELOG.md'], manifests: appsRelease, registry }).run, false);
+  assert.equal(decideWorkflow({ flow: neuroflow, changedPaths: ['apps/n4/src/main.js'], registry }).run, true);
 });
 
 test('a ready pull request over its full-plan budget skips a gated workflow only where ci withholds too', async () => {
