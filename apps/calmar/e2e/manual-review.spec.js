@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { selectExample } from '../../../test-utils/load-example.mjs';
 
 for (const width of [1440, 390]) {
   test(`example demographics follow the loaded participant at ${width}px`, async ({ page }) => {
@@ -7,7 +8,7 @@ for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 1000 });
     await page.goto('/');
     await page.waitForFunction(() => globalThis.app?.patientBehavior);
-    await page.locator('select[data-neurodesk-example]').selectOption('stroke-lesion');
+    await selectExample(page, 'stroke-lesion');
     await expect(page.locator('#patientAge')).toHaveValue('45', { timeout: 60000 });
     await expect(page.locator('#patientSex')).toHaveValue('male');
     await expect(page.locator('#patientTpo')).toHaveValue('705');
@@ -16,7 +17,7 @@ for (const width of [1440, 390]) {
     await page.locator('#patientBehaviorOptions summary').click();
     await page.screenshot({ path: test.info().outputPath(`example-context-${width}.png`), fullPage: true, animations: 'disabled' });
     // The second chronic participant replaces the first one's context with its own.
-    await page.locator('select[data-neurodesk-example]').selectOption('stroke-lesion-m2001');
+    await selectExample(page, 'stroke-lesion-m2001');
     await expect(page.locator('#patientAge')).toHaveValue('38', { timeout: 60000 });
     await expect(page.locator('#patientSex')).toHaveValue('female');
     await expect(page.locator('#patientTpo')).toHaveValue('895');

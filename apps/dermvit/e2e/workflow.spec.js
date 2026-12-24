@@ -5,6 +5,7 @@ import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { decode as decodePng, encode as encodePng } from "fast-png";
 import { nevusExample, nevusFile, pinned, routeExample, routeModel } from "./fixtures.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 async function downloadResult(page, label) {
   const pending = page.waitForEvent("download");
@@ -33,10 +34,7 @@ test("classifies ISIC_0000000 nevus as NV, downloads CSV/provenance, and clears 
     observer.observe(bar, { attributes: true, attributeFilter: ["value"] });
   });
 
-  await page.getByRole("combobox", { name: "Input", exact: true }).selectOption(nevusExample.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", {
-    timeout: 60000,
-  });
+  await selectExample(page, nevusExample.id);
   await expect(page.locator("#fileInfo")).toContainText(nevusFile.name);
   await expect(page.locator("#runButton")).toBeEnabled();
 
@@ -141,10 +139,7 @@ test("recreates worker cleanly after a fail-once WASM runtime initialization fai
   });
 
   await page.goto("./");
-  await page.getByRole("combobox", { name: "Input", exact: true }).selectOption(nevusExample.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", {
-    timeout: 60000,
-  });
+  await selectExample(page, nevusExample.id);
 
   // Explicitly select wasm backend so the failure is deterministic regardless of GPU availability.
   await page.locator("#advancedSettings summary").click();
@@ -173,10 +168,7 @@ test("computes 5x5 occlusion saliency, shows relative sensitivity hover readout,
   await routeExample(page, nevusFile);
   await page.goto("./");
 
-  await page.getByRole("combobox", { name: "Input", exact: true }).selectOption(nevusExample.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", {
-    timeout: 60000,
-  });
+  await selectExample(page, nevusExample.id);
 
   await page.locator("#computeSaliency").check();
   await page.locator("#runButton").click();

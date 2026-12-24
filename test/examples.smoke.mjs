@@ -6,6 +6,7 @@ import { chromium, expect } from '@playwright/test';
 import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { verifyUploadPicker } from '../test-utils/upload-only.mjs';
 import { loadAppExamples } from '../scripts/lib/app-examples.mjs';
+import { selectExample } from '../test-utils/load-example.mjs';
 import { serveSite } from '../test-utils/serve-site.mjs';
 
 const id = process.argv[process.argv.indexOf('--app') + 1];
@@ -40,8 +41,7 @@ try {
     const state = page.locator('[data-neurodesk-examples]');
     await expect(state).toHaveAttribute('data-example-state', 'idle');
     for (const example of examples) {
-      await selector.selectOption(example.id);
-      await expect(state).toHaveAttribute('data-example-state', 'ready', { timeout: 180000 });
+      await selectExample(page, example.id);
       await expect(state).toHaveAttribute('data-example-id', example.rotation?.[0] ?? example.id);
       await expect(selector).toBeEnabled();
       console.log(`PASS ${app.id}: imported ${example.id}`);

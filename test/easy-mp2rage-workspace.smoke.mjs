@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, cp, rm, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium, expect } from "@playwright/test";
 import { serveSite } from "../test-utils/serve-site.mjs";
+import { selectExample } from "../test-utils/load-example.mjs";
 import { readNifti } from "../packages/easy-mp2rage/src/nifti.js";
 import { repoRoot } from "../scripts/lib/apps-registry.mjs";
 
@@ -73,9 +74,7 @@ try {
       await expect(page.locator("#run")).toBeDisabled();
       await page.context().unroute(url);
     }
-    await page
-      .locator("[data-neurodesk-example]")
-      .selectOption("marques-brain");
+    await selectExample(page, "marques-brain");
     await expect(page.locator("#run")).toBeEnabled({ timeout: 180000 });
     const primaryColour = await page.locator("#run").evaluate((el) => ({
       actual: getComputedStyle(el).backgroundColor,

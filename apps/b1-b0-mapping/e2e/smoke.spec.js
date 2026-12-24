@@ -3,6 +3,7 @@ import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { analysisBrowserTests } from "../../../test-utils/analysis-workflows.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
@@ -43,8 +44,7 @@ test("AFI, DAM, and Dual-Echo B0 examples compute verified maps and downloads", 
   const state = page.locator("[data-neurodesk-examples]");
 
   // Example 1: 3T Human Brain AFI B1+
-  await picker.selectOption(examples[0].id);
-  await expect(state).toHaveAttribute("data-example-state", "ready", { timeout: 60000 });
+  await selectExample(page, examples[0].id);
   await expect(page.locator("#runButton")).toBeEnabled();
   await page.locator("#runButton").click();
   await expect(page.locator("#report table tbody tr")).toHaveCount(1, { timeout: 60000 });
@@ -67,8 +67,7 @@ test("AFI, DAM, and Dual-Echo B0 examples compute verified maps and downloads", 
   expect(b1Dl.suggestedFilename()).toBe("b1-b0-mapping_b1_relative.nii");
 
   // Example 2: 3T Human Brain DAM B1+
-  await picker.selectOption(examples[1].id);
-  await expect(state).toHaveAttribute("data-example-state", "ready", { timeout: 60000 });
+  await selectExample(page, examples[1].id);
   await expect(page.locator("#mode")).toHaveValue("b1_dam");
   await page.locator("#runButton").click();
   await expect(page.locator("#report table tbody tr")).toHaveCount(1, { timeout: 60000 });
@@ -83,8 +82,7 @@ test("AFI, DAM, and Dual-Echo B0 examples compute verified maps and downloads", 
   expect(Math.abs(Number(damCols[5]) - 0.860131)).toBeLessThan(0.002);
 
   // Example 3: 3T Human Brain Dual-Echo B0 (NARPS)
-  await picker.selectOption(examples[2].id);
-  await expect(state).toHaveAttribute("data-example-state", "ready", { timeout: 60000 });
+  await selectExample(page, examples[2].id);
   await expect(page.locator("#mode")).toHaveValue("b0_dual_echo");
   await page.locator("#runButton").click();
   await expect(page.locator("#report table tbody tr")).toHaveCount(1, { timeout: 60000 });
@@ -133,8 +131,7 @@ test.describe("example failure, cancel, retry, and primary replacement", () => {
     await picker.selectOption(examples[0].id);
     await expect(state).toHaveAttribute("data-example-state", "error");
     await page.unroute(glob);
-    await picker.selectOption(examples[0].id);
-    await expect(state).toHaveAttribute("data-example-state", "ready", { timeout: 60000 });
+    await selectExample(page, examples[0].id);
     await expect(page.locator("#primaryFiles")).toContainText("afi_human_brain_tr1.nii.gz");
     await expect(page.locator("#secondaryFiles")).toContainText("afi_human_brain_tr2.nii.gz");
 
@@ -151,8 +148,7 @@ test.describe("example failure, cancel, retry, and primary replacement", () => {
     await expect(page.locator("#secondaryFiles")).toContainText("afi_human_brain_tr2.nii.gz");
 
     // Undo after replacing NARPS B0 example restores BOTH files AND B0 acquisition settings
-    await picker.selectOption(examples[2].id);
-    await expect(state).toHaveAttribute("data-example-state", "ready", { timeout: 60000 });
+    await selectExample(page, examples[2].id);
     await expect(page.locator("#mode")).toHaveValue("b0_dual_echo");
     await expect(page.locator("#deltaTeMs")).toHaveValue("2.46");
     await page.evaluate(() => {

@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { decode } from "fast-png";
 import { generateMandibleCbctPhantom } from "@neurodesk/dental-core/phantoms3d";
 import { verifyOffline } from "../test/offline.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = regressionFixtures('implant-planner');
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -35,7 +36,7 @@ test("pinned CBCT mandible example evaluates 8 mm wall-clearance plan, downloads
   await page.goto("./");
 
   await addRegressionFixture(page, example);
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, {
     timeout: 60000,
   });

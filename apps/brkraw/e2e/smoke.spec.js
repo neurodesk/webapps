@@ -6,6 +6,7 @@ import { test, expect } from "@playwright/test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const primaryExample = examples.find((e) => e.id === "unc-pv6-phantom") ?? examples[0];
@@ -64,13 +65,12 @@ test("hosted example handles download failure, retry, and cancel during inspecti
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error");
   await expect(page.locator("#runButton")).toBeDisabled();
 
-  await picker.selectOption(primaryExample.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 90000 });
+  await selectExample(page, primaryExample.id);
   await expect(page.locator("#fileInfo")).toContainText("ParaVision 6.0.1");
   await expect(page.locator("#scanSelect")).toHaveValue("6:1");
   await expect(page.locator("#emptyState")).toBeHidden();
   await expect(page.locator("#runButton")).toBeEnabled();
-  expect(attempts).toBe(2);
+  expect(attempts).toBeGreaterThanOrEqual(2);
 });
 
 test("cancelling a stalled example download keeps controls idle and permits retry", async ({ page }) => {
@@ -95,16 +95,14 @@ test("cancelling a stalled example download keeps controls idle and permits retr
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "cancelled");
   await expect(page.locator("#runButton")).toBeDisabled();
 
-  await picker.selectOption(primaryExample.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 90000 });
+  await selectExample(page, primaryExample.id);
   await expect(page.locator("#runButton")).toBeEnabled();
 });
 
 test("cancelling a conversion seamlessly recovers on the next Convert click", async ({ page }) => {
   await page.goto("./");
   const picker = page.getByRole("combobox", { name: "Input", exact: true });
-  await picker.selectOption(primaryExample.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 90000 });
+  await selectExample(page, primaryExample.id);
 
   // Start conversion and immediately click footer cancel so the worker is terminated mid-run
   await page.locator("#runButton").click();
@@ -126,8 +124,7 @@ test("cancelling a conversion seamlessly recovers on the next Convert click", as
 test("converts 2D TurboRARE, multi-slicepack localizer, and 3D FieldMap matching BrkRaw v0.5.7 bit-for-bit with privacy-safe outputs", async ({ page }) => {
   await page.goto("./");
   const picker = page.getByRole("combobox", { name: "Input", exact: true });
-  await picker.selectOption(primaryExample.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 90000 });
+  await selectExample(page, primaryExample.id);
 
   // Study folder/archive name must not appear in fileInfo or technical log
   await expect(page.locator("#fileInfo")).not.toContainText("UNC_PV6.0.1");

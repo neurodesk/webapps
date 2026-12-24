@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { readNifti } from '../../../packages/components/src/file-io/NiftiUtils.js';
 import { gpuBrowser, hardwareGpu, readAdapterInfo } from '../../../test-utils/hardware-gpu.mjs';
 import { downloadRow, expect, test } from './fixtures.js';
+import { selectExample } from '../../../test-utils/load-example.mjs';
 
 test.use(gpuBrowser);
 
@@ -30,8 +31,7 @@ test('the PROSTATEx example runs the default network and downloads a native-grid
   await expect(state).toHaveAttribute('data-example-state', 'error', { timeout: 30000 });
   await expect(page.locator('#runSegmentation')).toBeDisabled();
   await page.context().unroute(url, intercept);
-  await picker.selectOption(example.id);
-  await expect(state).toHaveAttribute('data-example-state', 'ready', { timeout: 90000 });
+  await selectExample(page, example.id);
   await expect(page.locator('#legacyModel')).not.toBeChecked();
   if (virtualGpu) await page.evaluate(() => window.app.runSegmentation({ backend: 'wasm' }));
   else await page.locator('#runSegmentation').click();

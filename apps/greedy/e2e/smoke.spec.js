@@ -3,6 +3,7 @@ import { verifyStandaloneDialog } from '../../../test-utils/standalone-dialog.mj
 import { affineDifference, downsampledExamplePair, ncc, readVolume, resampleToGrid } from '../../../test-utils/registration-similarity.mjs';
 import { test, expect } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(await readFile(new URL("../examples.json", import.meta.url), "utf8"));
 const exampleUrls = new Set(examples.flatMap((example) => example.files.map((file) => file.url)));
@@ -35,8 +36,7 @@ test.beforeEach(async ({ page }, testInfo) => {
 async function loadExample(page, files) {
   await page.goto("/");
   if (files) await configureExampleFixtures(page, files);
-  await page.locator("[data-neurodesk-example]").selectOption("t1-mni");
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120_000 });
+  await selectExample(page, "t1-mni");
   await expect(page.locator("#movingInfo")).toContainText(/t1_brain\.nii\.gz · .* · brain extracted/);
   await expect(page.locator("#fixedInfo")).toContainText(/tpl-MNI152NLin2009cAsym_res-01_desc-brain_T1w\.nii\.gz · .* · brain extracted/);
   await expect(page.locator(".nd-viewer-panel")).toHaveCount(3);
@@ -99,8 +99,7 @@ test("nonlinear is the default and the method selector reruns affine", async ({ 
   test.setTimeout(480_000);
   await page.goto("/");
   await configureExampleFixtures(page);
-  await page.locator("[data-neurodesk-example]").selectOption("t1-mni");
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120_000 });
+  await selectExample(page, "t1-mni");
   await expect(page.locator("#resultList")).toBeEmpty();
   await page.locator("#runButton").click();
   await expect(page.locator("#method option")).toHaveCount(2);
@@ -124,8 +123,7 @@ test("nonlinear is the default and the method selector reruns affine", async ({ 
 test("custom images are flagged and can be brain extracted per image", async ({ page }) => {
   await page.goto("/");
   await configureExampleFixtures(page);
-  await page.locator("[data-neurodesk-example]").selectOption("t1-mni");
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120_000 });
+  await selectExample(page, "t1-mni");
   await expect(page.locator("#resultList")).toBeEmpty();
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toContainText("Registration complete", { timeout: 60_000 });
@@ -189,8 +187,7 @@ test("the viewers initialize directly on WebGL2 without probing WebGPU", async (
   });
   await page.goto("/");
   await configureExampleFixtures(page);
-  await page.locator("[data-neurodesk-example]").selectOption("t1-mni");
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120_000 });
+  await selectExample(page, "t1-mni");
   const { contexts, adapterCalls } = await page.evaluate(() => ({
     contexts: window.__greedyCanvasContexts,
     adapterCalls: window.__greedyWebGpuAdapterCalls,

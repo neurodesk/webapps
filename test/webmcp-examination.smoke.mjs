@@ -15,6 +15,7 @@ import { chromium } from '@playwright/test';
 import { repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { exampleCachePath } from '../scripts/lib/example-asset-cache.mjs';
 import { dicomSeries } from '../test-utils/dicom-fixture.mjs';
+import { selectExample } from '../test-utils/load-example.mjs';
 import { syntheticNifti } from '../test-utils/nifti-fixture.mjs';
 import { serveSite } from '../test-utils/serve-site.mjs';
 
@@ -134,7 +135,7 @@ try {
     const used = await usePageFiles('image', 'niftiInput');
     assert.deepEqual(used.listed, ['new-exam.nii.gz'], 'the person sees the files before the agent gets them');
     assert.equal(used.files?.[0].name, 'new-exam.nii.gz', JSON.stringify(used));
-    await page.locator('nd-example-selector select').selectOption('t1-head');
+    await selectExample(page, 't1-head');
     await page.waitForFunction(() => document.querySelector('#fileInfo')?.textContent === 'T1_head.nii.gz', undefined, { timeout: 120000 });
     const described = await call('app_describe');
     assert.deepEqual(described.inputs, {}, 'the agent holds nothing from the scan the person replaced');

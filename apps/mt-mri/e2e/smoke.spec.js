@@ -3,6 +3,7 @@ import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { analysisBrowserTests } from "../../../test-utils/analysis-workflows.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
@@ -49,11 +50,7 @@ test("B1+-corrected MPM example, MTR mode switch, input role isolation, and Undo
   await expect(page.locator("#maskInput")).toHaveAttribute("data-neurodesk-input", "mask");
 
   // Load Example 2: 3T human brain MPM + B1+ (qMRI-BIDS ds-mpm)
-  const picker = page.locator("select[data-neurodesk-example]");
-  await picker.selectOption(examples[1].id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", {
-    timeout: 60000,
-  });
+  await selectExample(page, examples[1].id);
 
   await expect(page.locator("#mode")).toHaveValue("mtsat");
   await expect(page.locator("#b1mapFiles")).toContainText("mpm_b1_map_pct.nii.gz");

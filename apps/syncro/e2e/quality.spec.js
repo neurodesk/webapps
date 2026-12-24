@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { unzipSync } from 'fflate';
 import { readVolume } from '@neurodesk/synthsr';
 import { assertHardwareAdapter, hardwareGpu, readAdapterInfo } from '../../../test-utils/hardware-gpu.mjs';
+import { selectExample } from '../../../test-utils/load-example.mjs';
 import { TEMPLATE_FILENAME, ensureSyncroTemplatePath } from './template.mjs';
 
 const asBuffer = (bytes) => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
@@ -26,7 +27,7 @@ test('pinned T1 example completes with the WASM SynthSR backend', async ({ page 
     await page.context().route('**/synthsr-v2.onnx', route => route.fulfill({ path: process.env.SYNTHSR_MODEL }));
   }
   await page.goto('./');
-  await page.locator('#tutorial').selectOption('trace-t1');
+  await selectExample(page, 'trace-t1');
   await expect(page.locator('#runButton')).toBeEnabled({ timeout: 120000 });
   await page.locator('#settingsSection > summary').click();
   await page.locator('#synthsrBackend').selectOption('wasm');

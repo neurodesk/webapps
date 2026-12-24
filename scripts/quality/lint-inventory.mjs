@@ -51,6 +51,12 @@ export const focusedTestSelectors = [
   },
 ];
 
+// One attempt fails a browser suite whenever a CI runner briefly loses the example host.
+export const exampleLoadSelector = {
+  selector: 'CallExpression[callee.property.name="toHaveAttribute"]:not([callee.object.property.name="not"])[arguments.0.value="data-example-state"][arguments.1.value="ready"]',
+  message: 'Load examples with selectExample from test-utils/load-example.mjs, which retries when the host cannot be reached.',
+};
+
 export const jestFocusGlobals = ['fit', 'fdescribe'];
 export const jestFocusGlobalObjects = ['globalThis', 'window', 'global'];
 
