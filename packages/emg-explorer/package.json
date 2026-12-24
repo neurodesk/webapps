@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/emg-explorer",
-  "version": "0.1.20261220",
+  "version": "0.2.20261224",
   "description": "Pure-JavaScript surface EMG conditioning, amplitude envelopes, TKEO burst detection, and Welch PSD spectral fatigue analysis.",
   "license": "MIT",
   "type": "module",

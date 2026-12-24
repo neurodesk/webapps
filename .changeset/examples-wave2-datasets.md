@@ -19,7 +19,6 @@
 "dbscan": patch
 "dcm2niix": patch
 "degibbs": patch
-"denoise": patch
 "dental-airway": patch
 "dental-film-ruler": patch
 "dicompare": patch
