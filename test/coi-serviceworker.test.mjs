@@ -376,6 +376,94 @@ test('runtime caching preserves the Calmar generated-download route', async () =
   assert.equal(worker.calls.length, 0);
 });
 
+// Dispatches one fetch event and reports whether the worker took it over. `mode` is set on a plain
+// object because Node's Request cannot be constructed with every mode a browser sends.
+function dispatchFetch({ config = {}, origin = 'https://webapps.example.test' } = {}, { url, mode, method = 'GET' }) {
+  const listeners = new Map();
+  const fetched = [];
+  const configured = source.replace('/*__COI_RUNTIME_CONFIG__*/ {}', JSON.stringify(config));
+  vm.runInNewContext(configured, {
+    self: {
+      location: new URL('/app/coi-serviceworker.js', origin),
+      addEventListener: (type, listener) => listeners.set(type, listener),
+      clients: { claim: async () => {}, get: async () => undefined },
+      skipWaiting() {},
+    },
+    caches: { open: async () => ({ match: async () => undefined, put: async () => {}, delete: async () => false }) },
+    fetch: async request => {
+      fetched.push(request.url);
+      return new Response('from the worker');
+    },
+    console: { warn() {}, log() {}, error() {} },
+    URL,
+    Request,
+    Response,
+    Headers,
+  });
+  let response;
+  listeners.get('fetch')({
+    request: { url: new URL(url, origin).href, mode, method, cache: 'default', headers: new Headers() },
+    clientId: 'document-one',
+    resultingClientId: '',
+    respondWith: promise => { response = promise; },
+  });
+  return { handled: response !== undefined, response, fetched };
+}
+
+const cacheRouteConfig = { cacheRoute: '/__lnm_downloads/', cacheName: 'lnm-mask-downloads-v1', alwaysRegister: true };
+const workerConfigs = [
+  ['isolation only', {}],
+  ['runtime cache', { alwaysRegister: true, runtimeCache: true }],
+  ['runtime cache with a cache route', { ...cacheRouteConfig, runtimeCache: true }],
+];
+
+for (const [name, config] of workerConfigs) {
+  test(`${name}: the page makes its own CORS requests to a compute server`, () => {
+    for (const request of [
+      { url: 'https://192.168.1.20:8765/api/v1/info' },
+      { url: 'https://192.168.1.20:8765/api/v1/pair', method: 'POST' },
+      { url: 'https://192.168.1.20:8765/api/v1/session', method: 'DELETE' },
+      { url: 'http://127.0.0.1:8765/api/v1/info' },
+      // The same host on another port is another origin.
+      { url: 'https://webapps.example.test:8765/api/v1/info' },
+      // A model or runtime on another host: the runtime cache never holds these.
+      { url: 'https://models.example.test/model.onnx' },
+    ]) {
+      const { handled, fetched } = dispatchFetch({ config }, { mode: 'cors', ...request });
+      assert.equal(handled, false, `${request.method ?? 'GET'} ${request.url} is left to the page`);
+      assert.deepEqual(fetched, [], 'the worker sends nothing itself');
+    }
+  });
+
+  test(`${name}: same-origin and no-cors requests still get isolation headers`, async () => {
+    for (const request of [
+      { url: '/app/assets/index.js', mode: 'cors' },
+      { url: '/app/api/v1/jobs', mode: 'cors', method: 'POST' },
+      { url: '/app/assets/worker.js', mode: 'same-origin' },
+      { url: '/app/logo.svg', mode: 'no-cors' },
+      { url: 'https://images.example.test/logo.png', mode: 'no-cors' },
+    ]) {
+      const { handled, response, fetched } = dispatchFetch({ config }, request);
+      assert.equal(handled, true, `${request.mode} ${request.url} goes through the worker`);
+      assert.equal((await response).headers.get('Cross-Origin-Opener-Policy'), 'same-origin');
+      assert.equal(fetched.length, 1);
+    }
+  });
+}
+
+test('a cache route is still served by the worker, whatever the request mode or method', async () => {
+  for (const request of [
+    { url: '/app/__lnm_downloads/token/mask.nii', mode: 'cors' },
+    { url: '/app/__lnm_downloads/token/mask.nii', mode: 'navigate' },
+    { url: '/app/__lnm_downloads/token/mask.nii', mode: 'cors', method: 'POST' },
+    { url: 'https://other.example.test/__lnm_downloads/token/mask.nii', mode: 'cors' },
+  ]) {
+    const { handled, response } = dispatchFetch({ config: cacheRouteConfig }, request);
+    assert.equal(handled, true, `${request.method ?? 'GET'} ${request.url}`);
+    assert.equal((await response).status, 200);
+  }
+});
+
 test('header-isolated pages register the cache worker without reloading the application', async () => {
   let registrations = 0;
   let reloads = 0;
