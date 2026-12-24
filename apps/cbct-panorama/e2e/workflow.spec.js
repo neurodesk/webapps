@@ -14,6 +14,7 @@ import { decode as decodePng } from "fast-png";
 import { decodeNiftiVolume } from "@neurodesk/dental-core/volume3d";
 import { generateMandibleCbctPhantom } from "@neurodesk/dental-core/phantoms3d";
 import { verifyOffline } from "../test/offline.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = regressionFixtures('cbct-panorama');
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -40,7 +41,7 @@ test("real pinned mandible CBCT example reconstructs panorama and cross-sections
   await page.goto("./");
 
   await addRegressionFixture(page, example);
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, {
     timeout: 60000,
   });

@@ -12,6 +12,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { decode } from "fast-png";
 import { syntheticPediatricOpgPng } from "../test/offline.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
 const examples = [...regressionFixtures('dental-age'), ...JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"))];
@@ -171,8 +172,7 @@ for (const failure of ["download", "corrupt image"]) {
     await expect(picker).toBeEnabled();
 
     await addRegressionFixture(page, example);
-    await picker.selectOption(example.id);
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready");
+    await selectExample(page, example.id);
     await expect(page.locator("#runButton")).toBeEnabled();
     expect(attempts).toBe(2);
   });
@@ -214,8 +214,7 @@ test("cancelling during image reading prevents a late commit and permits retry",
   await expect(page.locator("#runButton")).toBeDisabled();
 
   await addRegressionFixture(page, example);
-  await picker.selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready");
+  await selectExample(page, example.id);
   await expect(page.locator("#runButton")).toBeEnabled();
 });
 
@@ -236,7 +235,7 @@ test("pinned synthetic pediatric OPG runs end-to-end, renders report, and downlo
 
   await page.goto("./");
   await addRegressionFixture(page, example);
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toContainText("synthetic-pediatric-opg.png", {
     timeout: 60000,
   });

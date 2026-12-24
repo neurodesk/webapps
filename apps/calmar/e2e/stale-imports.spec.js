@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { selectExample } from '../../../test-utils/load-example.mjs';
 
 const examples = JSON.parse(await readFile(new URL('../examples.json', import.meta.url)));
 
@@ -170,8 +171,7 @@ test.describe('an import that finishes late', () => {
     await hold('structural', 'held-T1.nii');
     await hold('lesion', 'held-lesion.nii');
     // The held imports fired `change`, which is how the selector learns of a replacement; this one must not.
-    await page.locator('select[data-neurodesk-example]').selectOption(example.id);
-    await expect(selector).toHaveAttribute('data-example-state', 'ready', { timeout: 120000 });
+    await selectExample(page, example.id);
     expect(await release('held-T1.nii')).toBe('AbortError');
     expect(await release('held-lesion.nii')).toBe('AbortError');
     await expect(selector).toHaveAttribute('data-example-id', example.id);

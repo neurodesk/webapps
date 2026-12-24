@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { analysisBrowserTests } from "../../../test-utils/analysis-workflows.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
@@ -39,8 +40,7 @@ test("runs both PROTEAS P17a and P08 examples, verifies downloads, and resets st
   const state = page.locator("[data-neurodesk-examples]");
 
   // Example 1: PROTEAS P17a enlarging metastasis
-  await picker.selectOption(examples[0].id);
-  await expect(state).toHaveAttribute("data-example-state", "ready", { timeout: 60_000 });
+  await selectExample(page, examples[0].id);
   await expect(page.locator("#timepoints")).toHaveValue("0, 52, 140, 233, 322");
   await expect(page.locator("#targetLabels")).toHaveValue("2");
   await page.locator("#runButton").click();
@@ -50,8 +50,7 @@ test("runs both PROTEAS P17a and P08 examples, verifies downloads, and resets st
   await expect(page.locator("#report")).toContainText("PD");
 
   // Example 2: PROTEAS P08 multi-lesion regressing metastases
-  await picker.selectOption(examples[1].id);
-  await expect(state).toHaveAttribute("data-example-state", "ready", { timeout: 60_000 });
+  await selectExample(page, examples[1].id);
   await expect(page.locator("#timepoints")).toHaveValue("0, 48, 105, 193, 329");
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toHaveText("Analysis complete", { timeout: 60_000 });

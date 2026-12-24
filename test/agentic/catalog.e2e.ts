@@ -69,7 +69,7 @@ for (const entry of catalog) {
         await agent.act('Choose the example labelled {label} from the Example selector. Leave processing controls untouched.', {
           params: { label: example.label },
         });
-        await waitForExampleReady(browser, example.id, { expectedLabel: example.label, timeoutMs: 300000 });
+        await waitForExampleReady(browser, example.id, { expectedLabel: example.label });
         const state = browser.locator('[data-neurodesk-examples]');
         await expect(state).toHaveAttribute('data-example-state', 'ready');
         await expect(state).toHaveAttribute('data-example-id', example.rotation?.[0] ?? example.id);
@@ -89,7 +89,7 @@ for (const entry of catalog) {
         tags: ['agent', 'pipeline'],
       }, async ({ app, agent, browser, screen }) => {
         await app.open(`/${entry.path}/`);
-        await waitForExampleReady(browser, example.id, { selectFirst: true, timeoutMs: 300000 });
+        await waitForExampleReady(browser, example.id, { selectFirst: true });
         await agent.act('Inspect the loaded reference and matching test acquisition, then open its Print options. Leave the print options open.');
         await expect(browser.locator('.uppercase').filter({ hasText: /^(Reference|Test data)$/ })).toHaveCount(2);
         await expect(screen.getByRole('heading', 'Print Options')).toBeVisible();
@@ -103,7 +103,7 @@ for (const entry of catalog) {
         const server = await startReferenceServer();
         try {
           await app.open(`/${entry.path}/`);
-          await waitForExampleReady(browser, example.id, { selectFirst: true, timeoutMs: 300000 });
+          await waitForExampleReady(browser, example.id, { selectFirst: true });
           await browser.locator('#executionMode').selectOption({ value: 'remote' });
           const panel = browser.locator('#computeConnection');
           await browser.locator('#computeConnection input[type="text"]').fill(server.origin);
@@ -127,7 +127,7 @@ for (const entry of catalog) {
         tags: ['agent', 'pipeline'],
       }, async ({ app, agent, browser, downloads }) => {
         await app.open(`/${entry.path}/`);
-        await waitForExampleReady(browser, example.id, { selectFirst: true, timeoutMs: 300000 });
+        await waitForExampleReady(browser, example.id, { selectFirst: true });
         await browser.locator('#toolsPanel > summary').click();
         await expect(browser.locator('#downloadNifti')).toBeEnabled();
         await agent.act('Explore the loaded cell microscopy by changing the zoom level or axial slice. Keep Measure & export open and leave the download action unclicked.');
@@ -147,7 +147,7 @@ for (const entry of catalog) {
         tags: ['agent', 'pipeline'],
       }, async ({ app, agent, browser, screen, downloads }) => {
         await app.open(`/${entry.path}/`);
-        await waitForExampleReady(browser, example.id, { selectFirst: true, timeoutMs: 300000 });
+        await waitForExampleReady(browser, example.id, { selectFirst: true });
         await agent.act('Choose the Closed ROI drawing tool. Leave the loaded surface visible.');
         // The text-only model cannot visually place a cortical border. Supply
         // real pointer clicks; the agent closes, saves and exports the region.
@@ -179,7 +179,7 @@ for (const entry of catalog) {
         timeout: 7200000,
       }, async ({ app, agent, browser, downloads }) => {
         await app.open(`/${entry.path}/`);
-        await waitForExampleReady(browser, example.id, { selectFirst: true, timeoutMs: 300000 });
+        await waitForExampleReady(browser, example.id, { selectFirst: true });
         if (entry.id === 'vesselboost') {
           for (const [section, skip] of [
             ['stepDownsampleSection', 'skipDownsampleBtn'],

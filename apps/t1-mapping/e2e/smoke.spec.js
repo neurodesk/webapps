@@ -3,6 +3,7 @@ import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { analysisBrowserTests } from "../../../test-utils/analysis-workflows.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
@@ -47,11 +48,7 @@ test("VFA + B1+ 3D brain example, hidden-mode parameter isolation, IR switch, pa
   await expect(page.locator("#maskInput")).toHaveAttribute("data-neurodesk-input", "mask");
 
   // Select Example 1: 3T human brain VFA SPGR + B1+ (ds-mpm)
-  const picker = page.locator("select[data-neurodesk-example]");
-  await picker.selectOption("qmri-bids-vfa-brain");
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", {
-    timeout: 60000,
-  });
+  await selectExample(page, "qmri-bids-vfa-brain");
 
   // Mode switched to VFA: B1+ map loaded & VFA controls visible, IR/MOLLI controls hidden
   await expect(page.locator("#mode")).toHaveValue("vfa");
@@ -94,10 +91,7 @@ test("VFA + B1+ 3D brain example, hidden-mode parameter isolation, IR switch, pa
   expect("t1StarMinMs" in (prov.parameters ?? {})).toBe(false);
 
   // Switch to MOLLI example, clear hidden VFA TR + MOLLI T1* min, switch to IR -> must succeed!
-  await picker.selectOption("ukrin-renal-molli");
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", {
-    timeout: 60000,
-  });
+  await selectExample(page, "ukrin-renal-molli");
   await page.locator("#mode").selectOption("vfa");
   await page.locator("#trMs").fill("");
   await page.locator("#mode").selectOption("molli");

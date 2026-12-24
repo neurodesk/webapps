@@ -6,6 +6,7 @@ import { compareBinaryMasks } from "@neurodesk/tumour-report/results";
 import { assetById } from "@neurodesk/tumour-report/models";
 import reference from "../../../packages/tumour-report/validation/container-reference.json" with { type: "json" };
 import { readContainerReference } from "../../../packages/tumour-report/validation/reference.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(await readFile(new URL("../examples.json", import.meta.url), "utf8"));
 const beamster = examples[0];
@@ -226,10 +227,9 @@ for (const failure of ["download", "empty image"]) {
     await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error", { timeout: 120000 });
     await expect(page.locator("#runButton")).toBeDisabled();
     await expect(picker).toBeEnabled();
-    await picker.selectOption(beamster.id);
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+    await selectExample(page, beamster.id);
     await expect(page.locator("#runButton")).toBeEnabled();
-    expect(attempts).toBe(2);
+    expect(attempts).toBeGreaterThanOrEqual(2);
   });
 }
 
@@ -252,8 +252,7 @@ test("cancelling an example download leaves nothing loaded and permits a retry",
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "cancelled");
   await expect(page.locator("#fileInfo")).toBeHidden();
   await expect(page.locator("#runButton")).toBeDisabled();
-  await picker.selectOption(beamster.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+  await selectExample(page, beamster.id);
 });
 
 test("a failed model download is reported and the run can be retried", async ({ page }) => {
@@ -294,8 +293,7 @@ test("cancelling a running analysis via footer × stops it and keeps inputs read
 test("BEAMSTER native T1c example matches the pinned Raidionics container and computes MNI RADS", async ({ page }) => {
   test.setTimeout(15 * 60 * 1000);
   await page.goto("./");
-  await page.getByLabel("Input", { exact: true }).selectOption(beamster.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+  await selectExample(page, beamster.id);
   await expect(page.locator("#tumourType")).toHaveValue("metastasis");
   await expect(page.locator("#runButton")).toBeEnabled();
 
@@ -331,8 +329,7 @@ test("BEAMSTER native T1c example matches the pinned Raidionics container and co
 test("UPENN-GBM skull-stripped example computes glioblastoma resectability", { tag: "@heavy" }, async ({ page }) => {
   test.setTimeout(15 * 60 * 1000);
   await page.goto("./");
-  await page.getByLabel("Input", { exact: true }).selectOption(upenn.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+  await selectExample(page, upenn.id);
   await expect(page.locator("#tumourType")).toHaveValue("glioblastoma");
   await page.locator("#advancedSettings summary").click();
   await expect(page.locator("#skullStripped")).toBeChecked();

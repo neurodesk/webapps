@@ -2,6 +2,7 @@ import { regressionFixtures, addRegressionFixture } from '../../../test-utils/ex
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
+import { selectExample } from '../../../test-utils/load-example.mjs';
 
 const examples = regressionFixtures('aria-report');
 const syntheticExample = examples[0];
@@ -54,7 +55,7 @@ test('example loading handles failed download, retry, viewer display, and cancel
 
   // Retry succeeds with real hosted bytes and NiiVue loads the preview volume without errors
   await addRegressionFixture(page, syntheticExample);
-  await page.getByLabel('Input', { exact: true }).selectOption(syntheticExample.id);
+  await selectExample(page, syntheticExample.id);
   await expect(page.locator('#runButton')).toBeEnabled({ timeout: 120000 });
   await expect(page.locator('#modeHint')).toContainText('Longitudinal ARIA-E + Longitudinal ARIA-H');
   await expect(page.locator('#gl1')).toHaveAttribute('data-volume-count', '1', { timeout: 30000 });
@@ -70,7 +71,7 @@ test('example loading handles failed download, retry, viewer display, and cancel
 test('starting an analysis locks inputs and clicking cancel aborts cleanly without stale output', async ({ page }) => {
   await page.goto('./');
   await addRegressionFixture(page, syntheticExample);
-  await page.getByLabel('Input', { exact: true }).selectOption(syntheticExample.id);
+  await selectExample(page, syntheticExample.id);
   await expect(page.locator('#runButton')).toBeEnabled({ timeout: 120000 });
   await page.locator('#runButton').click();
   await expect(page.locator('#cancelButton')).toBeVisible({ timeout: 15000 });
@@ -94,7 +95,7 @@ test('@heavy full longitudinal synthetic ARIA workflow detects ARIA-E + incident
 
   await page.goto('./');
   await addRegressionFixture(page, syntheticExample);
-  await page.getByLabel('Input', { exact: true }).selectOption(syntheticExample.id);
+  await selectExample(page, syntheticExample.id);
   await expect(page.locator('#runButton')).toBeEnabled({ timeout: 120000 });
 
   await page.locator('#advancedSettings').evaluate((el) => { el.open = true; });

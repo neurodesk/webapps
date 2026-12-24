@@ -8,6 +8,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync, gunzipSync } from "node:zlib";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const expected = JSON.parse(readFileSync(new URL("./expected.json", import.meta.url), "utf8"));
@@ -42,7 +43,7 @@ async function serveExample(page) {
 async function loadExample(page) {
   await serveExample(page);
   await page.goto("/");
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toContainText("3 echoes", { timeout: 180000 });
   await expect(page.locator("#echoTimes")).toHaveValue("15.2 35.32 55.42");
   await expect(page.locator("#runButton")).toBeEnabled();
@@ -126,7 +127,7 @@ test("the motion-corrected example with its confounds runs the motion_aroma tree
   const want = expected.motion_aroma;
   const moco = examples.find((e) => e.id === want.example);
   await page.goto("/");
-  await page.locator("select[data-neurodesk-example]").selectOption(moco.id);
+  await selectExample(page, moco.id);
   await expect(page.locator("#fileInfo")).toContainText("regressors sub-01_task-motor_desc-confounds_timeseries.tsv", { timeout: 180000 });
   await page.locator("#tree").selectOption("motion_aroma");
   await page.locator("#runButton").click();
@@ -235,8 +236,7 @@ test("a failed example download can retry", async ({ page }) => {
   await picker.selectOption(example.id);
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error", { timeout: 180000 });
   await expect(page.locator("#runButton")).toBeDisabled();
-  await picker.selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 180000 });
+  await selectExample(page, example.id);
   await expect(page.locator("#runButton")).toBeEnabled();
   expect(attempts()).toBe(2);
 });
@@ -260,8 +260,7 @@ test("cancelling an example download leaves no inputs and permits retry", async 
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "cancelled");
   await expect(page.locator("#fileInfo")).toBeHidden();
   await expect(page.locator("#runButton")).toBeDisabled();
-  await picker.selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 180000 });
+  await selectExample(page, example.id);
 });
 
 test("automation denoises declared echoes and sidecars", async ({ page }) => {

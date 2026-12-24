@@ -9,6 +9,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { createNiftiFromData, createNiftiHeaderFromVolume, readNiftiFrames } from "@neurodesk/webapp-components/file-io";
 import examples from "../examples.json" with { type: "json" };
 import { TRT, adoptPair, routeExample, syntheticPair } from "./fixtures.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 async function downloadText(page, label) {
   const event = page.waitForEvent("download");
@@ -151,7 +152,7 @@ test("loading the reverse-PE example while B-spline PE-polar is selected keeps t
   await routeExample(context, slab.files.map((file) => file.url));
   await page.goto("/");
   await page.locator("#method").selectOption("pepolar");
-  await page.locator("#exampleControl select").selectOption(slab.id);
+  await selectExample(page, slab.id);
   await expect(page.locator("#runButton")).toBeEnabled({ timeout: 60000 });
   await expect(page.locator("#method")).toHaveValue("pepolar");
   await page.locator("#runButton").click();

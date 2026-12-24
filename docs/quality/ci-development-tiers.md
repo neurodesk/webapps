@@ -22,8 +22,9 @@ native tract conversion and the remaining packages, including newly added
 packages. Locally, `pnpm test:packages` runs both sets unless
 `CI_PACKAGE_SHARD=general` or `CI_PACKAGE_SHARD=numerical` selects one.
 
-When a same-repository PR is marked ready, the workspace contracts and each
-package shard can reuse their own successful draft result. On both runs
+When a same-repository PR is marked ready, the workspace contracts, each
+package shard and the three draft `quality` jobs (`correctness`, `unused-code`,
+`dependencies`) can reuse their own successful draft result. On both runs
 `scripts/verify-draft.mjs` verifies the PR author's account ID and write access
 through GitHub's [repository permissions API](https://docs.github.com/en/rest/collaborators/collaborators#get-repository-permissions-for-a-user).
 If that lookup fails, the suite runs. The script checks the Actions run, job,

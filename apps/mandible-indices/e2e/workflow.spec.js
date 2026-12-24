@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { decode } from "fast-png";
 import { syntheticOpgPng } from "../test/offline.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = regressionFixtures('mandible-indices');
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -34,7 +35,7 @@ test("pinned synthetic OPG example pre-places 10 landmarks, computes MI/PMI/Habe
   await page.goto("./");
 
   await addRegressionFixture(page, example);
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, { timeout: 60000 });
   await expect(page.locator("#runButton")).toBeEnabled();
 

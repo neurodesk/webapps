@@ -1,13 +1,10 @@
 import { expect, test } from "@playwright/test";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 test.describe("FRAP Kinetics E2E", () => {
   test("Example 1 (OME-TIFF movie) runs through movie scrub, recovery plot, metrics, and downloads", async ({ page }) => {
     await page.goto("/");
-    const picker = page.locator("select[data-neurodesk-example]");
-    await picker.selectOption("live-cell-circle-frap");
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", {
-      timeout: 90000,
-    });
+    await selectExample(page, "live-cell-circle-frap");
     await expect(page.locator("#runButton")).toBeEnabled();
 
     await page.locator("#runButton").click();
@@ -46,11 +43,7 @@ test.describe("FRAP Kinetics E2E", () => {
 
   test("Example 2 (Grh-WT-Halo CSV) selects double-exponential recovery and suppresses uncalibrated D", async ({ page }) => {
     await page.goto("/");
-    const picker = page.locator("select[data-neurodesk-example]");
-    await picker.selectOption("chromatin-grh-frap");
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", {
-      timeout: 60000,
-    });
+    await selectExample(page, "chromatin-grh-frap");
     await page.locator("#runButton").click();
     await expect(page.locator("#statusText")).toHaveText("Analysis complete", { timeout: 60000 });
 
@@ -63,11 +56,7 @@ test.describe("FRAP Kinetics E2E", () => {
 
   test("Replacing an example resets example coordinates and Undo restores both file and parameters atomically", async ({ page }) => {
     await page.goto("/");
-    const picker = page.locator("select[data-neurodesk-example]");
-    await picker.selectOption("live-cell-circle-frap");
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", {
-      timeout: 90000,
-    });
+    await selectExample(page, "live-cell-circle-frap");
     await expect(page.locator("#bleachDelaySec")).toHaveValue("0.2345");
     await expect(page.locator("#roiMode")).toHaveValue("circle");
 

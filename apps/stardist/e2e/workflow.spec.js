@@ -9,6 +9,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { writeLabelTiff, writeTiffStack } from "@neurodesk/webapp-components/file-io/tiff";
 import { MODEL } from "../src/config.js";
 import { examples, matchLabels, readLabelTiff, reference, referenceLabels } from "./reference.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const fluoExample = examples.find((item) => item.id === "dsb2018-nuclei");
 const heExample = examples.find((item) => item.id === "skin-he-nuclei");
@@ -19,8 +20,7 @@ const expectedCount = reference.example["1x1"].count;
 async function loadExample(page, example = fluoExample) {
   await page.goto("./");
   await addRegressionFixture(page, example);
-  await page.getByRole("combobox", { name: "Input", exact: true }).selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 90000 });
+  await selectExample(page, example.id);
 }
 
 async function download(page, stage) {

@@ -349,6 +349,9 @@ const NO_JUNK = /undefined|NaN|#null/;
 
 test('the measures of a complete read print values, and the report counts every page and retry it sent', async (t) => {
   const result = await reportWith(t, { mode: ['retry'] });
+  // A dropped connection once emptied two daily reports. It costs one more request, like the 502.
+  const dropped = await reportWith(t, { mode: ['dropped'] });
+  assert.equal(dropped.stdout, result.stdout);
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /### Inside every budget/);
   // Deploys 3 pages, the search 2, #864's earlier runs 1, the late main runs 1,

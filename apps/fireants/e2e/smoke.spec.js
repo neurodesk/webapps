@@ -2,6 +2,7 @@ import { mockExampleIntegrity } from "../../../test-utils/example-fixture-catalo
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { affineDifference, downsampledExamplePair, ncc, readVolume, resampleToGrid } from "../../../test-utils/registration-similarity.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(await readFile(new URL("../examples.json", import.meta.url), "utf8"));
 const exampleUrls = new Set(examples.flatMap((example) => example.files.map((file) => file.url)));
@@ -83,8 +84,7 @@ test.beforeEach(async ({ page }) => {
 async function loadExample(page, files) {
   await page.goto("/");
   await configureExampleFixtures(page, files);
-  await page.locator("[data-neurodesk-example]").selectOption("t1-mni");
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120_000 });
+  await selectExample(page, "t1-mni");
   await expect(page.locator(".nd-viewer-panel")).toHaveCount(3);
   await expect(page.locator("#runButton")).toBeEnabled();
 }
@@ -174,8 +174,7 @@ test("CPU registration stays available without WebGPU", async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(Navigator.prototype, "gpu", { value: undefined }));
   await page.goto("/");
   await configureExampleFixtures(page);
-  await page.locator("[data-neurodesk-example]").selectOption("t1-mni");
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120_000 });
+  await selectExample(page, "t1-mni");
   await expect(page.locator("[data-neurodesk-example]")).toBeEnabled();
   await expect(page.locator("#useGpu")).toBeDisabled();
   await expect(page.locator("#gpuUnavailableNote")).toBeVisible();

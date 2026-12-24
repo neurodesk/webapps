@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import { gzipSync } from "node:zlib";
 import { evalMultiPoolLorentzian } from "@neurodesk/cest-mri";
 import { analysisBrowserTests } from "../../../test-utils/analysis-workflows.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
@@ -81,11 +82,7 @@ test("mouse m2 spline-B0 example parity and external->none->external B0 preserva
   await expect(page.locator("#maskInput")).toHaveAttribute("data-neurodesk-input", "mask");
 
   // Load Example 1 (m1 + external B0 + ROI mask) to verify external -> none -> external B0 preservation
-  const picker = page.locator("select[data-neurodesk-example]");
-  await picker.selectOption(examples[0].id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", {
-    timeout: 60000,
-  });
+  await selectExample(page, examples[0].id);
   await expect(page.locator("#b0Method")).toHaveValue("external");
   await expect(page.locator("#b0mapFiles")).toBeVisible();
   await expect(page.locator("#maskFiles")).toBeVisible();
@@ -98,10 +95,7 @@ test("mouse m2 spline-B0 example parity and external->none->external B0 preserva
   await expect(page.locator("#runButton")).toBeEnabled();
 
   // Load Example 2: 11.7T Mouse Brain m2 (auto M0 mask + self-referenced csaps spline B0)
-  await picker.selectOption(examples[1].id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", {
-    timeout: 60000,
-  });
+  await selectExample(page, examples[1].id);
 
   await expect(page.locator("#b0Method")).toHaveValue("smoothing_spline");
   await expect(page.locator("#b0mapSlot")).toBeHidden();
@@ -250,11 +244,7 @@ test("Clear series, primary slot drop, and page drop over example keep companion
   await expect(page.locator("#maskFiles")).toBeHidden();
 
   // 4. Page-wide drop over loaded Example 1 offers Undo restoring the example files
-  const picker = page.locator("select[data-neurodesk-example]");
-  await picker.selectOption(examples[0].id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", {
-    timeout: 60000,
-  });
+  await selectExample(page, examples[0].id);
   await expect(page.locator("#imageFiles")).toContainText("mouse_gbm_11p7t_cest.nii.gz");
   await expect(page.locator("#b0mapFiles")).toContainText("mouse_gbm_11p7t_b0_ppm.nii.gz");
   await expect(page.locator("#maskFiles")).toContainText("mouse_gbm_11p7t_roi_mask.nii.gz");

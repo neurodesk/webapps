@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
+import { selectExample } from './load-example.mjs';
 
 export const publicDentalApps = [
   'ceph-superimpose', 'root-resorption', 'prep-checker', 'tmj-space', 'periapical-cbct',
@@ -11,12 +12,8 @@ export const publicDentalApps = [
 export async function verifyPublicDental(page, example) {
   const picker = page.locator('select[data-neurodesk-example]');
   await expect(picker.locator('option').nth(1)).toHaveAttribute('value', example.id);
-  await picker.selectOption(example.id);
-  const publisher = example.files[0].publisher;
   const id = example.id;
-  await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', {
-    timeout: publisher ? 240000 : 90000,
-  });
+  await selectExample(page, id);
   if (id === 'totalseg-head-pa-drr') {
     expect(Number(await page.locator('#pixelsPerMm').inputValue())).toBeCloseTo(2, 5);
     // A valid report and a few coloured landmarks can still conceal a blank radiograph.

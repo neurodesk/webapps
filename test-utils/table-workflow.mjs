@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { vitePreviewPlaywrightConfig } from './playwright-vite-preview.mjs';
+import { selectExample } from './load-example.mjs';
 
 export function tableBrowserConfig(id, port) {
   return vitePreviewPlaywrightConfig({
@@ -51,7 +52,7 @@ export function tableWorkflowTests(example, { expected, rows, plot, selectColumn
     await expect(page.locator('#statusText')).toHaveText('Drag and drop files');
     await expect(page.locator('#technicalLog')).toHaveClass(/collapsed/);
     await expect(page.locator('#runButton')).toBeDisabled();
-    await page.locator('select[data-neurodesk-example]').selectOption(example.id);
+    await selectExample(page, example.id);
     await expect(page.locator('#fileInfo')).toHaveText(example.files[0].name, { timeout: 60_000 });
     if (selectColumn) {
       await page.locator('#column').selectOption(selectColumn);
@@ -104,8 +105,7 @@ export function tableWorkflowTests(example, { expected, rows, plot, selectColumn
     await picker.selectOption(example.id);
     await expect(control).toHaveAttribute('data-example-state', 'error');
     await page.unroute(url);
-    await picker.selectOption(example.id);
-    await expect(control).toHaveAttribute('data-example-state', 'ready', { timeout: 60_000 });
+    await selectExample(page, example.id);
     await expect(page.locator('#runButton')).toBeEnabled();
   });
 

@@ -244,6 +244,22 @@ test('promotion requires an identical, trusted, recent draft and positive eviden
   }
   for (const entries of [[], [job, job], [{ ...job, conclusion: 'skipped' }], [{ ...job, steps: job.steps.slice(0, 2) }]]) assert.equal(await check(run, entries), null);
   for (const log of ['', marker + '\n' + marker, marker.replace(input.key, '1'.repeat(64))]) assert.equal(await check(run, [job], log), null);
+
+  // A quality job reads its own workflow's draft run, and every command it leaves out must have passed there.
+  const quality = flow('quality').jobs;
+  for (const name of ['correctness', 'unused-code', 'dependencies']) {
+    const lint = await identity(event, { ...env, GITHUB_JOB: name }, ['22.1'], writer);
+    const left = quality[name].steps.filter((step) => step.run && step.if && !step.run.startsWith('pnpm install')).map((step) => `Run ${step.run}`);
+    const reuse = (record, passed) => passingDraft(lint, async (path) => {
+      if (path.startsWith('workflows/quality.yml/runs?')) return { workflow_runs: [record] };
+      if (path === 'jobs/10/logs') return `Validated draft inputs ${lint.key}\n`;
+      return { jobs: [{ ...job, name, steps: [`Check draft validation (draft, ${lint.merge})`, ...passed].map((each) => ({ name: each, conclusion: 'success' })) }] };
+    }, Date.parse('2026-11-11T02:00:00Z'));
+    const draftRun = { ...run, path: '.github/workflows/quality.yml' };
+    assert.equal(await reuse(draftRun, left), run.id, name);
+    assert.equal(await reuse(run, left), null, `${name}: a ci run is no quality result`);
+    for (const missing of left) assert.equal(await reuse(draftRun, left.filter((step) => step !== missing)), null, `${name}: ${missing}`);
+  }
 });
 
 test('only one capture timeout is retried and traced, with no retry for other failures', async () => {

@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { writeTiffStack } from "@neurodesk/webapp-components/file-io/tiff";
 import { beadStack } from "../test/synthetic.js";
 import { FWHM_PER_SIGMA } from "../src/core/fit.js";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
 const examples = [...JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8")), ...regressionFixtures('microscope-qc')];
@@ -47,7 +48,7 @@ async function downloadRow(page, label) {
 
 async function loadExample(page, example) {
   await addRegressionFixture(page, example);
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, { timeout: 180000 });
   await expect(page.locator("#runButton")).toBeEnabled();
 }
@@ -254,8 +255,7 @@ for (const failure of ["download", "corrupt bytes"]) {
     await expect(page.locator("#runButton")).toBeDisabled();
     await expect(picker).toBeEnabled();
     await addRegressionFixture(page, field);
-    await picker.selectOption(field.id);
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 180000 });
+    await selectExample(page, field.id);
     await expect(page.locator("#runButton")).toBeEnabled();
     expect(attempts).toBe(2);
   });
@@ -288,8 +288,7 @@ test("cancelling during image reading prevents a late commit and permits retry",
   await expect(page.locator("#fileInfo")).toBeHidden();
   await expect(page.locator("#runButton")).toBeDisabled();
   await addRegressionFixture(page, field);
-  await picker.selectOption(field.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 180000 });
+  await selectExample(page, field.id);
   await expect(page.locator("#runButton")).toBeEnabled();
 });
 
