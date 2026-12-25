@@ -340,3 +340,110 @@ test('live engine reproduces deterministic Gate 1 oracle fixture values offline'
   assert.ok(fixture.example2Channels[0].mnfSlopeHzPerSec < -0.5);
   assert.ok(fixture.example2Channels[1].mnfSlopeHzPerSec < -0.5);
 });
+
+test('Edge-case regressions: header units, duplicate time columns, rounded/overridden timestamps, Windows-1252 fallback, and timeOriginSec exports', async () => {
+  const fs = 1000;
+
+  // 1. msk-ephys-06 & 07: Delsys multi-sensor export with [V] headers and X [s].N duplicate time columns
+  const delsysRows = [
+    'X [s],R BICEPS BRACHII: EMG 1 [V],X [s].1,R DELTOID: EMG 2 [V],X [s].5,R TRICEPS: EMG 3 [V]',
+  ];
+  for (let i = 0; i < 4000; i += 1) {
+    const t = i / fs;
+    const burst = i >= 1500 && i < 3000 ? 150e-6 * Math.sin(2 * Math.PI * 80 * t) : 0;
+    const noise = 3e-6 * Math.sin(2 * Math.PI * 37 * t);
+    const v = burst + noise;
+    delsysRows.push(
+      `${t.toFixed(4)},${v.toExponential(6)},${t.toFixed(4)},${(0.5 * v).toExponential(6)},${t.toFixed(4)},${(0.8 * v).toExponential(6)}`,
+    );
+  }
+  const delsysRes = await analyzeEmg(delsysRows.join('\n'));
+  assert.equal(delsysRes.metadata.nChannels, 3);
+  assert.deepEqual(delsysRes.metadata.channelNames, [
+    'R BICEPS BRACHII: EMG 1 [V]',
+    'R DELTOID: EMG 2 [V]',
+    'R TRICEPS: EMG 3 [V]',
+  ]);
+  assert.equal(delsysRes.metadata.inputUnit, 'V');
+  assert.equal(delsysRes.metadata.detectedInputUnit, 'V');
+  // 150 µV sine has RMS ~106 µV (not ~0.0001 µV!)
+  assert.ok(delsysRes.channels[0].summary.peakRms > 90 && delsysRes.channels[0].summary.peakRms < 120);
+  assert.ok(delsysRes.metadata.warnings.some((w) => /duplicate time column/i.test(w)));
+
+  // Explicit conflicting unit warns instead of silently misreporting
+  const conflictParsed = await parseEmgInput(delsysRows.join('\n'), { inputUnit: 'uV' });
+  assert.equal(conflictParsed.inputUnit, 'uV');
+  assert.ok(conflictParsed.warnings.some((w) => /headers indicate "V".*"uV"/i.test(w)));
+
+  // First time column with .N suffix (e.g. Delsys trial_6 starting with "X [s].2")
+  const suffixedFirst = 'X [s].2,EMG 1 (mV)\n0.000,0.1\n0.001,-0.2\n0.002,0.15\n';
+  const parsedSuffixed = await parseEmgInput(suffixedFirst);
+  assert.equal(parsedSuffixed.sampleRateHz, 1000);
+  assert.equal(parsedSuffixed.inputUnit, 'mV');
+  assert.deepEqual(parsedSuffixed.channelNames, ['EMG 1 (mV)']);
+
+  // 2. msk-ephys-08: Rounded timestamps at 1925.93 Hz (4 dp) and 1024 Hz (3 dp with equal adjacent values)
+  const trignoLines = ['time_s,emg_uV'];
+  const fsTrigno = 1925.93;
+  for (let i = 0; i < 4000; i += 1) {
+    trignoLines.push(`${(i / fsTrigno).toFixed(4)},${(20 * Math.sin((2 * Math.PI * 80 * i) / fsTrigno)).toFixed(3)}`);
+  }
+  const parsedTrigno = await parseEmgInput(trignoLines.join('\n'));
+  assert.ok(Math.abs(parsedTrigno.sampleRateHz - fsTrigno) < 0.05, `got ${parsedTrigno.sampleRateHz}`);
+
+  const lines1024 = ['time_s,emg_uV'];
+  for (let i = 0; i < 2048; i += 1) {
+    lines1024.push(`${(i / 1024).toFixed(3)},${(20 * Math.sin((2 * Math.PI * 80 * i) / 1024)).toFixed(3)}`);
+  }
+  const parsed1024 = await parseEmgInput(lines1024.join('\n'));
+  assert.ok(Math.abs(parsed1024.sampleRateHz - 1024) < 0.2, `got ${parsed1024.sampleRateHz}`);
+
+  // Explicit sampleRateHz overrides an irregular time column with a warning instead of throwing
+  const irregOverride = await parseEmgInput('time_s,ch1\n0,1\n0.001,2\n0.005,3\n0.006,4\n', {
+    sampleRateHz: 1000,
+  });
+  assert.equal(irregOverride.sampleRateHz, 1000);
+  assert.equal(irregOverride.sampleRateSource, 'user_override');
+  assert.ok(irregOverride.warnings.some((w) => /time column check failed/i.test(w)));
+
+  // 3. msk-ephys-09: Windows-1252/Latin-1 header (0xB5 = µ) decodes cleanly; stray 0xED in data reports row & encoding
+  const latinStr = 'time_s,EMG (\xb5V)\n0.000,1.5\n0.001,-1.5\n0.002,2.0\n';
+  const latinBytes = Uint8Array.from(latinStr, (ch) => ch.charCodeAt(0));
+  const parsedLatin = await parseEmgInput(latinBytes);
+  assert.equal(parsedLatin.channelNames[0], 'EMG (µV)');
+  assert.equal(parsedLatin.detectedInputUnit, 'uV');
+  assert.ok(parsedLatin.warnings.some((w) => /Windows-1252/i.test(w)));
+
+  const corruptStr = '0.000 1.0\n0.001 2.0\n0.002 3.\xed5\n';
+  const corruptBytes = Uint8Array.from(corruptStr, (ch) => ch.charCodeAt(0));
+  await assert.rejects(
+    () => parseEmgInput(corruptBytes, { sampleRateHz: 1000 }),
+    /data row 3.*column 2.*Windows-1252/i,
+  );
+
+  // 4. msk-ephys-10: Offset time origin (100 s) propagates to bursts, fatigue, baseline, and envelopes CSV
+  const origin = 100.0;
+  const gauss = makeGaussianPrng(2025);
+  const offsetRows = ['time_s,biceps_uV'];
+  for (let i = 0; i < 14000; i += 1) {
+    const dt = i / fs;
+    const t = origin + dt;
+    const active = dt >= 2.0 && dt < 12.0 ? 120 * Math.sin(2 * Math.PI * 80 * dt) : 0;
+    offsetRows.push(`${t.toFixed(4)},${(active + 2 * gauss()).toFixed(4)}`);
+  }
+  const offsetRes = await analyzeEmg(offsetRows.join('\n'), { inputUnit: 'uV' });
+  assert.equal(offsetRes.metadata.timeOriginSec, origin);
+  assert.equal(offsetRes.channels[0].bursts.length, 1);
+  assert.ok(Math.abs(offsetRes.channels[0].bursts[0].onsetSec - 102.0) < 0.05);
+  assert.ok(Math.abs(offsetRes.channels[0].bursts[0].offsetSec - 112.0) < 0.05);
+  assert.ok(offsetRes.channels[0].baseline.startSec >= origin);
+  assert.equal(offsetRes.channels[0].fatigue.status, 'ok');
+  assert.ok(offsetRes.channels[0].fatigue.windows[0].startSec >= origin + 2.0 - 0.1);
+
+  const burstsLines = buildBurstsCsv(offsetRes).trim().split('\n');
+  assert.ok(Number(burstsLines[1].split(',')[5]) > 101.9);
+  const fatigueLines = buildFatigueCsv(offsetRes).trim().split('\n');
+  assert.ok(Number(fatigueLines[1].split(',')[2]) > 101.9);
+  const envLines = buildEnvelopesCsv(offsetRes, 500).trim().split('\n');
+  assert.equal(Number(envLines[1].split(',')[0]), 100);
+});

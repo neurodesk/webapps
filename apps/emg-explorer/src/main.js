@@ -109,6 +109,7 @@ let activeAutomationRun = false;
 let loadGeneration = 0;
 let undoSnapshot = null;
 let restoringUndo = false;
+let unitAutoDetected = false;
 let workerInstance = null;
 let workerJobId = 0;
 
@@ -609,18 +610,34 @@ async function loadPrimaryFile(file, opts = {}) {
 
     const rawFs = String(nextParams.sampleRateHz ?? "").trim();
     const inspectFs = rawFs === "" ? "auto" : Number(rawFs);
+    const shouldDetectUnit = !opts.presetParams && !opts.exactParams;
     const preview = await callWorker(
       "inspect",
       {
         filename: file.name,
         buffer,
-        inputUnit: nextParams.inputUnit ?? "uV",
+        inputUnit: shouldDetectUnit ? "auto" : nextParams.inputUnit ?? "uV",
+        fallbackInputUnit: unitAutoDetected ? defaultParams().inputUnit : nextParams.inputUnit ?? "uV",
         sampleRateHz: Number.isFinite(inspectFs) && inspectFs > 0 ? inspectFs : "auto",
       },
       { signal },
     );
 
     if (myGen !== loadGeneration || activeController !== ctrl) return;
+
+    let detectedUnitLog = null;
+    if (shouldDetectUnit) {
+      if (preview.detectedInputUnit) {
+        nextParams = { ...nextParams, inputUnit: preview.detectedInputUnit };
+        unitAutoDetected = true;
+        detectedUnitLog = `Detected input unit "${preview.detectedInputUnit}" from column headers.`;
+      } else if (unitAutoDetected) {
+        nextParams = { ...nextParams, inputUnit: defaultParams().inputUnit };
+        unitAutoDetected = false;
+      }
+    } else {
+      unitAutoDetected = false;
+    }
 
     // Auto-adapt default low-pass cutoff for personal files whose sampling rate puts highCutHz above 0.49*fs
     const candidateHigh = Number(nextParams.highCutHz);
@@ -676,6 +693,7 @@ async function loadPrimaryFile(file, opts = {}) {
     log.log(
       `Loaded ${file.name}: ${preview.nChannels} ch, ${preview.sampleRateHz} Hz (${preview.sampleRateSource}), ${preview.durationSec.toFixed(2)} s.`,
     );
+    if (detectedUnitLog) log.log(detectedUnitLog);
     for (const w of preview.warnings) log.log(w, "warn");
 
     renderActiveView();
@@ -687,8 +705,12 @@ async function loadPrimaryFile(file, opts = {}) {
   } catch (err) {
     if (err.name === "AbortError") return;
     const msg = err?.message || String(err);
-    // Allow loading headerless/timeless files where user still needs to type sampleRateHz
-    if (/explicit positive sampling rate/i.test(msg) && myGen === loadGeneration && activeController === ctrl) {
+    // Allow loading headerless/timeless or irregular-time files where user still needs to type sampleRateHz
+    if (
+      /(?:explicit positive sampling rate|Irregular sampling interval|Time column must be)/i.test(msg) &&
+      myGen === loadGeneration &&
+      activeController === ctrl
+    ) {
       clearResults();
       applyParamsToUi(nextParams);
       currentPrimaryFile = file;
@@ -980,7 +1002,10 @@ $("cancelButton").onclick = () => {
   activeController?.abort(new DOMException("Cancelled by user", "AbortError"));
 };
 
-const onSettingChanged = () => {
+const onSettingChanged = (event) => {
+  if (event?.target?.id === "inputUnit") {
+    unitAutoDetected = false;
+  }
   syncConditionalControls();
   if (activeMode === "analyze") {
     activeController?.abort(new DOMException("Settings changed", "AbortError"));

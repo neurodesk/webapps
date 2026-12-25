@@ -17,7 +17,7 @@ import {
   designIirNotch,
   sosfiltfilt,
 } from './filters.js';
-import { parseEmgInput, UNIT_SCALES } from './io.js';
+import { parseEmgInput, parseHeaderVoltageUnit, UNIT_SCALES } from './io.js';
 import { detectDropoutMask, selectBaselineWindow } from './qc.js';
 import {
   chooseWelchNperseg,
@@ -149,7 +149,7 @@ export function validateOptions(rawOptions, fs, nSamples) {
   return opts;
 }
 
-function analyzeSingleChannel(name, index, scaled, raw, fs, outputUnit, opts, bpSos, notchFilter) {
+function analyzeSingleChannel(name, index, scaled, raw, fs, outputUnit, opts, bpSos, notchFilter, timeOriginSec = 0) {
   const n = scaled.length;
   const dropoutInfo = detectDropoutMask(raw);
   const warnings = [];
@@ -199,8 +199,8 @@ function analyzeSingleChannel(name, index, scaled, raw, fs, outputUnit, opts, bp
         mode: opts.baselineMode,
         startSample: 0,
         endSample: 0,
-        startSec: 0,
-        endSec: 0,
+        startSec: timeOriginSec,
+        endSec: timeOriginSec,
         baselineRms: 0,
         continuousActivity: false,
       },
@@ -285,13 +285,15 @@ function analyzeSingleChannel(name, index, scaled, raw, fs, outputUnit, opts, bp
     outputUnit,
   );
 
+  const chOpts = { ...opts, timeOriginSec };
+
   // Baseline QC & TKEO bursts
-  const baseline = selectBaselineWindow(conditioned, dropoutInfo, envelopeRms, fs, opts);
+  const baseline = selectBaselineWindow(conditioned, dropoutInfo, envelopeRms, fs, chOpts);
   for (const w of baseline.warnings) {
     warnings.push(w);
   }
 
-  const burstResult = detectTkeoBursts(conditioned, envelopeRms, dropoutInfo, baseline, fs, opts);
+  const burstResult = detectTkeoBursts(conditioned, envelopeRms, dropoutInfo, baseline, fs, chOpts);
 
   // Whole-channel Welch PSD
   const nperseg = chooseWelchNperseg(fs, n);
@@ -308,7 +310,7 @@ function analyzeSingleChannel(name, index, scaled, raw, fs, outputUnit, opts, bp
     burstResult.bursts,
     baseline,
     fs,
-    opts,
+    chOpts,
   );
 
   // Summary stats & SNR
@@ -434,7 +436,8 @@ export async function analyzeEmg(input, rawOptions = {}, onProgress = null) {
 
   const fs = parsed.sampleRateHz;
   const nSamples = parsed.nSamples;
-  const opts = validateOptions(rawOptions, fs, nSamples);
+  const timeOriginSec = parsed.timeOriginSec ?? 0;
+  const opts = validateOptions({ ...rawOptions, inputUnit: parsed.inputUnit }, fs, nSamples);
 
   const bpSos = designButterworthBandpass(opts.filterOrder, opts.lowCutHz, opts.highCutHz, fs);
   const notchFilter = opts.notchHz > 0 ? designIirNotch(opts.notchHz, opts.notchQ, fs) : null;
@@ -454,6 +457,7 @@ export async function analyzeEmg(input, rawOptions = {}, onProgress = null) {
       opts,
       bpSos,
       notchFilter,
+      timeOriginSec,
     );
     channelResults.push(chRes);
   }
@@ -471,8 +475,10 @@ export async function analyzeEmg(input, rawOptions = {}, onProgress = null) {
       channelNames: [...parsed.channelNames],
       sampleRateHz: fs,
       sampleRateSource: parsed.sampleRateSource,
+      timeOriginSec,
       durationSec: parsed.durationSec,
       inputUnit: parsed.inputUnit,
+      detectedInputUnit: parsed.detectedInputUnit ?? null,
       outputUnit: parsed.outputUnit,
       effectiveBandpassOrder: opts.filterOrder * 2,
       bandpassEdgeAttenuationDb: -6.0206,
@@ -639,6 +645,7 @@ export function buildFatigueCsv(result) {
 export function buildEnvelopesCsv(result, maxRows = 4000) {
   const n = result.metadata.nSamples;
   const fs = result.metadata.sampleRateHz;
+  const timeOriginSec = result.metadata.timeOriginSec ?? 0;
   const stride = Math.max(1, Math.ceil(n / maxRows));
   const effectiveDt = stride / fs;
   const timeDigits = effectiveDt < 1e-4 ? 6 : effectiveDt < 1e-3 ? 5 : 4;
@@ -649,7 +656,7 @@ export function buildEnvelopesCsv(result, maxRows = 4000) {
   ];
   const rows = [header.map(csvEscape).join(',')];
   for (let i = 0; i < n; i += stride) {
-    const vals = [fmtNum(i / fs, timeDigits)];
+    const vals = [fmtNum(timeOriginSec + i / fs, timeDigits)];
     for (const ch of result.channels) {
       vals.push(fmtNum(ch.series.activeEnvelope[i], 4));
     }
@@ -690,6 +697,7 @@ export {
   detectTkeoBursts,
   normalizeEnvelope,
   parseEmgInput,
+  parseHeaderVoltageUnit,
   selectBaselineWindow,
   sosfiltfilt,
   trackSpectralFatigue,
