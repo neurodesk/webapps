@@ -1,6 +1,6 @@
 // 2D images and 3D Z-stacks (TIFF, OME-TIFF, ImageJ TIFF, PNG) and the channels the model sees.
 // DOM-free so Node tests can use it.
-import { omePageChannels, openTiffPlanes, parseImagejDescription, parseOmeDescription } from "@neurodesk/webapp-components/file-io/tiff";
+import { imagejDescription, inspectTiffStack, omePageChannels, openTiffPlanes, parseImagejDescription, parseOmeDescription, writeLabelTiff, writeTiffStack } from "@neurodesk/webapp-components/file-io/tiff";
 import { convertIndexedToRgb, decode as decodePng } from "fast-png";
 
 /**
@@ -118,7 +118,8 @@ export function describedLayout(name, description, ifds) {
       throw new Error(`${name} is a time series (${ome.sizeZ} slices, ${ome.sizeT} time points); save one 2D image or 3D Z-stack to segment.`);
     }
     if (ome.sizeZ > 1) return omeStackLayout(name, ome, ifds);
-    return { format: "OME-TIFF", depth: 1, names: omePageChannels(name, ome, ifds) };
+    const hasPx = ome.pixelSize && (ome.pixelSize.x || ome.pixelSize.y || ome.pixelSize.z);
+    return { format: "OME-TIFF", depth: 1, names: omePageChannels(name, ome, ifds), ...(hasPx ? { pixelSize: ome.pixelSize } : {}) };
   }
   const imagej = parseImagejDescription(description);
   if (imagej) {
@@ -164,6 +165,18 @@ async function readTiff(name, buffer) {
   if (bytes > MAX_DECODED_BYTES) {
     throw new Error(`${name} holds ${(bytes / 2 ** 30).toFixed(1)} GB of pixels in ${pages.length} pages; crop or save fewer planes first.`);
   }
+  let pixelSize = layout?.pixelSize ?? null;
+  if (!pixelSize?.x && !pixelSize?.y) {
+    try {
+      const meta = (await inspectTiffStack(buffer, { rgb: "mean" })).metadata;
+      const px = meta?.pixelSize;
+      if (px && (px.x || px.y || px.z)) {
+        pixelSize = { x: px.x ?? null, y: px.y ?? null, z: px.z ?? null };
+      }
+    } catch {
+      // Multi-sample non-RGB TIFFs keep description-only metadata.
+    }
+  }
   const decodedPages = await tiff.readPlanes();
   if (layout?.depth > 1) {
     const slices = layout.pageMap.map((channelPages) => {
@@ -178,7 +191,7 @@ async function readTiff(name, buffer) {
       });
       return slicePlanes;
     });
-    return { width, height, depth: layout.depth, format: layout.format, pixelSize: layout.pixelSize ?? null, planes: slices[0], slices };
+    return { width, height, depth: layout.depth, format: layout.format, pixelSize, planes: slices[0], slices };
   }
   const planes = [];
   for (const [index, samples] of decodedPages.entries()) {
@@ -188,7 +201,7 @@ async function readTiff(name, buffer) {
       planes.push({ label: [page, part].filter(Boolean).join(" · ") || "Intensity", kind, data });
     }
   }
-  return { width, height, depth: 1, format: layout?.format ?? "TIFF", pixelSize: layout?.pixelSize ?? null, planes, slices: [planes] };
+  return { width, height, depth: 1, format: layout?.format ?? "TIFF", pixelSize, planes, slices: [planes] };
 }
 
 /** PNG samples below 8 bits, packed from the high bit and padded to a byte per row, as bytes. */
@@ -237,6 +250,21 @@ export async function readImage(name, buffer) {
   if (isPng(bytes)) return readPng(name, buffer);
   if (isTiff(bytes)) return readTiff(name, buffer);
   throw new Error(`${name} is not a TIFF, OME-TIFF or PNG image.`);
+}
+
+/** Writes a 2D or 3D label array as an uncompressed 16-bit (or 32-bit) TIFF, preserving pixel size when known. */
+export function writeLabelsTiff(labels, width, height, depth = 1, pixelSize = null) {
+  let max = 0;
+  for (let i = 0; i < labels.length; i++) if (labels[i] > max) max = labels[i];
+  const data = max <= 0xffff ? (labels instanceof Uint16Array ? labels : Uint16Array.from(labels)) : Uint32Array.from(labels);
+  const hasX = pixelSize?.x > 0;
+  const hasY = pixelSize?.y > 0;
+  const xy = hasX || hasY ? { x: hasX ? pixelSize.x : pixelSize.y, y: hasY ? pixelSize.y : pixelSize.x } : null;
+  if (depth <= 1 && !xy) return writeLabelTiff(labels, width, height);
+  const zSpacing = depth > 1 && pixelSize?.z > 0 ? pixelSize.z : null;
+  const unit = xy || zSpacing ? "micron" : null;
+  const description = imagejDescription({ slices: depth, spacing: zSpacing, unit });
+  return writeTiffStack({ width, height, data, pixelSize: xy, description });
 }
 
 /**

@@ -169,3 +169,34 @@ test("images over 4096 × 4096 pixels are refused before decoding", async () => 
   view.setUint16(ifd + 2 + 36 + 8, 64, true);
   await assert.rejects(readImage("big.tif", uint64), /4097 × 4096; split images over 16 megapixels \(4096 × 4096\) into tiles first/);
 });
+
+test("2D ImageJ and OME-TIFF pixel sizes are read and preserved in exported 2D label TIFFs", async () => {
+  const { inspectTiffStack, writeTiffStack, imagejDescription } = await import("@neurodesk/webapp-components/file-io/tiff");
+  const { writeLabelsTiff } = await import("../src/image-io.js");
+
+  const raw = new Uint8Array(16 * 16).fill(100);
+  const ijInput = writeTiffStack({
+    width: 16,
+    height: 16,
+    data: raw,
+    pixelSize: { x: 0.65, y: 0.65 },
+    description: imagejDescription({ slices: 1, unit: "micron" }),
+  });
+  const decoded = await readImage("nuc_cal.tif", ijInput.buffer);
+  assert.ok(decoded.pixelSize, "expected pixelSize from 2D ImageJ TIFF");
+  assert.ok(Math.abs(decoded.pixelSize.x - 0.65) < 1e-6);
+  assert.ok(Math.abs(decoded.pixelSize.y - 0.65) < 1e-6);
+
+  const labels = new Uint32Array(16 * 16);
+  labels[5 * 16 + 5] = 1;
+  const labelBytes = writeLabelsTiff(labels, 16, 16, 1, decoded.pixelSize);
+  const labelInfo = await inspectTiffStack(labelBytes.buffer);
+  assert.equal(labelInfo.metadata.kind, "imagej");
+  assert.ok(Math.abs(labelInfo.metadata.pixelSize.x - 0.65) < 1e-6);
+  assert.ok(Math.abs(labelInfo.metadata.pixelSize.y - 0.65) < 1e-6);
+
+  // Uncalibrated 2D images still export valid label TIFFs without inventing a pixel size.
+  const uncalBytes = writeLabelsTiff(labels, 16, 16, 1, null);
+  const uncalInfo = await inspectTiffStack(uncalBytes.buffer);
+  assert.equal(uncalInfo.metadata.pixelSize.x, null);
+});
