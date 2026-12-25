@@ -1,7 +1,8 @@
 import { orderVisitFiles, records, table, number } from "@neurodesk/analysis-workspace/tables";
 
-export async function analyze({ tables }, _parameters = {}, meta = {}) {
-  const userOrdered = Boolean(meta?.userOrderedRoles?.includes("tables"));
+export async function analyze(inputs) {
+  const { tables } = inputs;
+  const userOrdered = Boolean(inputs.userOrderedRoles?.includes("tables"));
   const { files, method: orderMethod, warning: orderWarning } = userOrdered
     ? { files: [...tables], method: "manual", warning: null }
     : orderVisitFiles(tables);

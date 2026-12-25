@@ -39,10 +39,9 @@ test("before/after, pre/post, dd-mm-yyyy and manual order give the true change a
     assert.match(result.tables.metrics.columnLabels[4], new RegExp(lastName));
   }
 
-  const manual = await analyze(
-    { tables: [make("after_ceph_metrics.csv", 3, 2.5), make("before_ceph_metrics.csv", 7, 9)] },
-    {},
-    { userOrderedRoles: ["tables"] }
-  );
+  const manual = await analyze({
+    tables: [make("after_ceph_metrics.csv", 3, 2.5), make("before_ceph_metrics.csv", 7, 9)],
+    userOrderedRoles: ["tables"],
+  });
   assert.equal(manual.tables.metrics.rows[0][5], 4);
 });

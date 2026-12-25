@@ -38,6 +38,13 @@ export async function processFiles(app, contract, analyze, inputs, settings, met
       sources[role].push({ bytes: file.size, sha256: await sha256(await file.arrayBuffer()) });
     }
   }
+  if (meta?.userOrderedRoles?.length) {
+    Object.defineProperty(inputs, "userOrderedRoles", {
+      value: meta.userOrderedRoles,
+      enumerable: false,
+      configurable: true,
+    });
+  }
   const {
     tables,
     images = {},
@@ -45,7 +52,7 @@ export async function processFiles(app, contract, analyze, inputs, settings, met
     note = "",
     plot,
     details = {},
-  } = await analyze(inputs, parameters, meta);
+  } = await analyze(inputs, parameters);
   const provenance = {
     app: app.id,
     version: app.version,
