@@ -2616,10 +2616,11 @@ async fn r3_immediate_retry_and_sse_subscribe_after_partial_never_gets_stale_don
         mem.set_store_transform(Some(move |slot: usize, bytes: &[u8]| {
             if slot == 1 {
                 let (lock, cvar) = &*gate_worker;
-                let mut released = lock.lock().unwrap();
-                while !*released {
-                    released = cvar.wait(released).unwrap();
-                }
+                let released = lock.lock().unwrap();
+                let (_guard, wait) = cvar
+                    .wait_timeout_while(released, Duration::from_secs(10), |r| !*r)
+                    .unwrap();
+                assert!(!wait.timed_out(), "worker barrier timed out");
             }
             bytes.to_vec()
         }));
@@ -2693,15 +2694,19 @@ async fn r3_immediate_retry_and_sse_subscribe_after_partial_never_gets_stale_don
             StatusCode::ACCEPTED,
             "round {round}: immediate retry after partial conflicted"
         );
-        let sse_body = client
-            .get(format!("{base}/api/v1/dicom/transfers/{tid}/events"))
-            .bearer_auth(&tok)
-            .send()
-            .await
-            .unwrap()
-            .text()
-            .await
-            .unwrap();
+        let sse_body = tokio::time::timeout(Duration::from_secs(15), async {
+            client
+                .get(format!("{base}/api/v1/dicom/transfers/{tid}/events"))
+                .bearer_auth(&tok)
+                .send()
+                .await
+                .unwrap()
+                .text()
+                .await
+                .unwrap()
+        })
+        .await
+        .expect("SSE stream timed out waiting for retry completion");
         let done_line = sse_body
             .split("\n\n")
             .find(|block| block.contains("event: done"))
@@ -2713,6 +2718,42 @@ async fn r3_immediate_retry_and_sse_subscribe_after_partial_never_gets_stale_don
             "round {round}: retry SSE stream closed prematurely with stale event: {done_json}"
         );
         assert_eq!(done_json["counts"]["accepted"], 2);
+
+        // Both delivery-complete audit entries must carry their settled snapshot's
+        // sequence, with the retry's accepted entry strictly larger than partial.
+        let audit_path = dir.path().join("pacs/audit.jsonl");
+        let audit_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        let (partial_seq, accepted_seq) = loop {
+            let text = std::fs::read_to_string(&audit_path).unwrap_or_default();
+            let mut partial = None;
+            let mut accepted = None;
+            for line in text.lines() {
+                if let Ok(entry) = serde_json::from_str::<Value>(line) {
+                    if entry["action"] == "delivery-complete"
+                        && entry["resourceId"].as_str() == Some(tid.as_str())
+                    {
+                        let seq = entry["details"]["sequence"].as_u64();
+                        match entry["outcome"].as_str() {
+                            Some("partial") => partial = seq,
+                            Some("accepted") => accepted = seq,
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            if let (Some(p), Some(a)) = (partial, accepted) {
+                break (p, a);
+            }
+            assert!(
+                tokio::time::Instant::now() < audit_deadline,
+                "round {round}: missing delivery-complete audit sequences (partial={partial:?}, accepted={accepted:?})"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
+        assert!(
+            accepted_seq > partial_seq,
+            "round {round}: retry audit sequence ({accepted_seq}) must exceed partial ({partial_seq})"
+        );
     }
 
     running.shutdown().await;

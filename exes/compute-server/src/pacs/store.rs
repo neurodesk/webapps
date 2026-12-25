@@ -949,61 +949,55 @@ impl PacsStore {
         current_revision: &str,
         current_destination_identity: &str,
     ) {
+        let mut st = self.state.lock().unwrap();
         let mut to_emit = Vec::new();
-        {
-            let mut st = self.state.lock().unwrap();
-            let mut dirty = false;
-            let mismatched_exports: std::collections::HashSet<String> = st
-                .exports
-                .values()
-                .filter(|e| {
-                    e.node_id == node_id && e.destination_identity != current_destination_identity
-                })
-                .map(|e| e.export_id.clone())
-                .collect();
-            for transfer in st.transfers.values_mut() {
-                if transfer.direction == TransferDirection::Delivery
-                    && transfer.node_id == node_id
-                    && (transfer.profile_revision != current_revision
-                        || mismatched_exports.contains(&transfer.resource_id))
-                    && transfer.state.is_active()
-                {
-                    transfer.state = TransferState::Paused;
-                    transfer.sequence += 1;
-                    dirty = true;
-                    to_emit.push(transfer.clone());
-                }
-            }
-            if dirty {
-                let _ = self.persist_state(&st);
+        let mismatched_exports: std::collections::HashSet<String> = st
+            .exports
+            .values()
+            .filter(|e| {
+                e.node_id == node_id && e.destination_identity != current_destination_identity
+            })
+            .map(|e| e.export_id.clone())
+            .collect();
+        for transfer in st.transfers.values_mut() {
+            if transfer.direction == TransferDirection::Delivery
+                && transfer.node_id == node_id
+                && (transfer.profile_revision != current_revision
+                    || mismatched_exports.contains(&transfer.resource_id))
+                && transfer.state.is_active()
+            {
+                transfer.state = TransferState::Paused;
+                transfer.sequence += 1;
+                to_emit.push(transfer.clone());
             }
         }
-        for t in to_emit {
-            self.emit_transfer_state(&t, true);
+        if !to_emit.is_empty() {
+            let _ = self.persist_state(&st);
+            for t in &to_emit {
+                self.emit_transfer_state(t, true);
+            }
         }
     }
 
     /// Halts active transfers for an owner when their session disconnects or is revoked.
     pub fn on_owner_disconnected(&self, owner: &str) {
-        let mut to_emit = Vec::new();
         {
             let mut st = self.state.lock().unwrap();
-            let mut dirty = false;
+            let mut to_emit = Vec::new();
             for transfer in st.transfers.values_mut() {
                 if transfer.owner == owner && transfer.state.is_active() {
                     transfer.state = TransferState::Paused;
                     transfer.sequence += 1;
-                    dirty = true;
                     to_emit.push(transfer.clone());
                 }
             }
-            if dirty {
+            if !to_emit.is_empty() {
                 let _ = self.persist_state(&st);
+                for t in &to_emit {
+                    self.emit_transfer_state(t, true);
+                    self.close_channel(&t.transfer_id);
+                }
             }
-        }
-        for t in to_emit {
-            self.emit_transfer_state(&t, true);
-            self.close_channel(&t.transfer_id);
         }
         let _ = self.write_audit(owner, "session-disconnect-halt", None, None, "paused", None);
     }
@@ -5616,8 +5610,9 @@ impl PacsStore {
                 return;
             };
 
-            {
+            let persist_failed = {
                 let mut st = self.state.lock().unwrap();
+                let mut failed = false;
                 if let Some(t) = st.transfers.get_mut(transfer_id) {
                     if let Some(o) = t.objects.iter_mut().find(|o| o.slot == slot) {
                         if o.dispatch_intent_persisted || o.status != SlotTransferStatus::Unsent {
@@ -5626,9 +5621,19 @@ impl PacsStore {
                         o.dispatch_intent_persisted = true;
                     }
                     if self.persist_state(&st).is_err() {
-                        return;
+                        if let Some(t) = st.transfers.get_mut(transfer_id) {
+                            if let Some(o) = t.objects.iter_mut().find(|o| o.slot == slot) {
+                                o.dispatch_intent_persisted = false;
+                            }
+                        }
+                        failed = true;
                     }
                 }
+                failed
+            };
+            if persist_failed {
+                self.pause_transfer(transfer_id, Some(&active_guard));
+                return;
             }
 
             let blob_bytes = match fs::read(self.blobs_dir.join(&hash)) {
@@ -6075,33 +6080,37 @@ impl PacsStore {
             snap
         };
         if let Some(t) = final_snap {
+            let details = Some(json!({ "sequence": t.sequence }));
             if read_back_coerced {
-                let _ = self.write_audit(
+                let _ = self.write_audit_with_details(
                     &owner,
                     "delivery-readback-coercion",
                     Some(&node_id),
                     Some(transfer_id),
                     "coerced",
                     None,
+                    details.clone(),
                 );
             }
             if read_back_escalated {
-                let _ = self.write_audit(
+                let _ = self.write_audit_with_details(
                     &owner,
                     "delivery-readback-escalated",
                     Some(&node_id),
                     Some(transfer_id),
                     "escalated",
                     None,
+                    details.clone(),
                 );
             }
-            let _ = self.write_audit(
+            let _ = self.write_audit_with_details(
                 &owner,
                 "delivery-complete",
                 Some(&node_id),
                 Some(transfer_id),
                 &format!("{:?}", t.state).to_lowercase(),
                 None,
+                details,
             );
         }
     }
@@ -6374,6 +6383,13 @@ impl PacsStore {
                 }
                 let snap = {
                     let mut st = self.state.lock().unwrap();
+                    if self.active_transfers.lock().unwrap().contains_key(id)
+                        || st.transfers.get(id).is_some_and(|t| t.state.is_active())
+                    {
+                        return Err(ApiError::conflict(
+                            "transfer is already in progress; wait for it to settle before retrying",
+                        ));
+                    }
                     if !st.retrievals.contains_key(&resource_id) {
                         return Err(ApiError::not_found("no such retrieval"));
                     }
@@ -6461,6 +6477,13 @@ impl PacsStore {
                 }
                 let snap = {
                     let mut st = self.state.lock().unwrap();
+                    if self.active_transfers.lock().unwrap().contains_key(id)
+                        || st.transfers.get(id).is_some_and(|t| t.state.is_active())
+                    {
+                        return Err(ApiError::conflict(
+                            "transfer is already in progress; wait for it to settle before retrying",
+                        ));
+                    }
                     let t = st
                         .transfers
                         .get_mut(id)
@@ -7215,5 +7238,231 @@ mod tests {
 
         drop(guard2);
         assert!(store.try_acquire_active("t1").is_some());
+    }
+
+    #[tokio::test]
+    async fn dispatch_intent_persist_failure_reverts_pauses_and_leaves_state_intact() {
+        let dir = tempfile::tempdir().unwrap();
+        let sessions = Arc::new(
+            Sessions::load(
+                dir.path(),
+                crate::auth::SessionPolicy {
+                    single_owner: false,
+                    idle: Duration::from_secs(3600),
+                },
+            )
+            .unwrap(),
+        );
+        let (_token, owner) = sessions.pair().unwrap();
+        let config = PacsConfig {
+            limits: crate::pacs::config::PacsLimits {
+                owner_bytes: 64 * 1024,
+                installation_bytes: 128 * 1024,
+                max_instances: 8,
+                retention_seconds: 3600,
+                search_seconds: 300,
+                max_search_results: 10,
+                receiver_spool_bytes: 128 * 1024,
+            },
+            audit: crate::pacs::config::AuditPolicy {
+                enabled: true,
+                retention_days: 30,
+                include_protected_identifiers: false,
+            },
+            cleanup: crate::pacs::config::CleanupPolicy {
+                enabled: true,
+                duplicate_prevention_seconds: 3600,
+                allow_protected_delivery_records: true,
+            },
+            nodes: vec![crate::pacs::config::PacsNodeConfig {
+                id: "lab".into(),
+                profile_revision: "r1".into(),
+                destination_identity: "orthanc-lab-1".into(),
+                destination_product: None,
+                viewer_product: None,
+                operations: vec![
+                    PacsOperation::Search,
+                    PacsOperation::Retrieve,
+                    PacsOperation::Store,
+                ],
+                output_families: vec!["derivedMR".into()],
+                verification: Vec::new(),
+                accepted_sop_classes: vec![crate::pacs::dicom::SOP_MR_IMAGE_STORAGE.into()],
+                accepted_transfer_syntaxes: vec![crate::pacs::dicom::TS_EXPLICIT_VR_LE.into()],
+                duplicate_policy: "reject".into(),
+                coercion_policy: "none".into(),
+                allowed_coercions: Vec::new(),
+                pixel_tolerance: 1e-3,
+                geometry_tolerance_mm: 1e-3,
+                adapter: crate::pacs::config::AdapterConfig::Memory {
+                    name: Some("lab".into()),
+                },
+            }],
+        };
+        let store =
+            PacsStore::open_offline(dir.path(), config.clone(), None, sessions.clone()).unwrap();
+        store
+            .grant_owner(OwnerGrant {
+                owner: owner.clone(),
+                principal: "dr-test".into(),
+                node_id: "lab".into(),
+                operations: vec![
+                    PacsOperation::Search,
+                    PacsOperation::Retrieve,
+                    PacsOperation::Store,
+                ],
+                output_families: vec!["derivedMR".into()],
+                study_scope: StudyScope {
+                    allow_all_studies: true,
+                    patient_ids: Vec::new(),
+                    study_instance_uids: Vec::new(),
+                    modalities: Vec::new(),
+                },
+                granted_at: iso(now_utc()),
+                granted_by: "op".into(),
+            })
+            .unwrap();
+
+        let blob = b"fake-dicom-payload";
+        let hash = sha256_bytes(blob);
+        fs::write(store.blobs_dir.join(&hash), blob).unwrap();
+        let now = iso(now_utc());
+        let later = iso(now_utc() + chrono::Duration::hours(1));
+        {
+            let mut st = store.state.lock().unwrap();
+            st.retrievals.insert(
+                "ret-1".into(),
+                RetrievalRecord {
+                    retrieval_id: "ret-1".into(),
+                    transfer_id: "tr-ret".into(),
+                    owner: owner.clone(),
+                    principal: "dr-test".into(),
+                    node_id: "lab".into(),
+                    profile_revision: "r1".into(),
+                    destination_identity: "orthanc-lab-1".into(),
+                    patient_id: "PAT1".into(),
+                    issuer_of_patient_id: String::new(),
+                    study_instance_uid: "1.2.3".into(),
+                    original_attributes: OriginalAttributes::default(),
+                    identity_established: true,
+                    status: RetrievalStatus::Ready,
+                    created_at: now.clone(),
+                    expires_at: later.clone(),
+                    inputs: Vec::new(),
+                    manifest_digest: Some("d".into()),
+                    error: None,
+                },
+            );
+            st.exports.insert(
+                "exp-1".into(),
+                ExportRecord {
+                    export_id: "exp-1".into(),
+                    retrieval_id: "ret-1".into(),
+                    owner: owner.clone(),
+                    principal: "dr-test".into(),
+                    node_id: "lab".into(),
+                    profile_revision: "r1".into(),
+                    destination_identity: "orthanc-lab-1".into(),
+                    family: "derivedMR".into(),
+                    method: json!({}),
+                    result_digest: "res".into(),
+                    mapping: json!({}),
+                    referenced_seg: None,
+                    natural_key_digest: "nk".into(),
+                    source_inventory_digest: "si".into(),
+                    request_key_digest: "rk".into(),
+                    series_instance_uid: "1.2.3.1".into(),
+                    status: ExportStatus::Sealed,
+                    slots: vec![ExportSlotRecord {
+                        slot: 0,
+                        sop_instance_uid: "1.2.3.1.1".into(),
+                        sha256: Some(hash),
+                        bytes: blob.len() as u64,
+                        sop_class_uid: Some(crate::pacs::dicom::SOP_MR_IMAGE_STORAGE.into()),
+                        transfer_syntax_uid: Some(crate::pacs::dicom::TS_EXPLICIT_VR_LE.into()),
+                        source_image_sop_uids: Vec::new(),
+                        segment_numbers: Vec::new(),
+                    }],
+                    manifest_digest: Some("m".into()),
+                    transfer_id: Some("tr-1".into()),
+                    created_at: now.clone(),
+                    expires_at: later.clone(),
+                },
+            );
+            st.transfers.insert(
+                "tr-1".into(),
+                TransferRecord {
+                    transfer_id: "tr-1".into(),
+                    owner: owner.clone(),
+                    principal: "dr-test".into(),
+                    direction: TransferDirection::Delivery,
+                    resource_id: "exp-1".into(),
+                    node_id: "lab".into(),
+                    profile_revision: "r1".into(),
+                    state: TransferState::Queued,
+                    sequence: 1,
+                    created_at: now,
+                    expires_at: later,
+                    cancellation_requested: false,
+                    objects: vec![TransferObjectRecord {
+                        slot: 0,
+                        sop_instance_uid: "1.2.3.1.1".into(),
+                        status: SlotTransferStatus::Unsent,
+                        dispatch_intent_persisted: false,
+                        adapter_operation_id: None,
+                        adapter_local_id: None,
+                        warning: None,
+                        error: None,
+                    }],
+                    aggregate_receipt: None,
+                    verification: VerificationRecord::default(),
+                    warnings: Vec::new(),
+                    error: None,
+                    revision_authorizations: Vec::new(),
+                    operator_authorized_resume: false,
+                },
+            );
+            store.persist_state(&st).unwrap();
+        }
+
+        // Provoke durable::write failure cleanly (works even as root) by placing
+        // a directory at state.pending.
+        let pending = dir.path().join("pacs/state.pending");
+        fs::create_dir_all(&pending).unwrap();
+
+        store.run_delivery("tr-1").await;
+
+        {
+            let st = store.state.lock().unwrap();
+            let t = st.transfers.get("tr-1").unwrap();
+            assert_eq!(
+                t.state,
+                TransferState::Paused,
+                "failed dispatch-intent save must pause the transfer instead of leaving it sending"
+            );
+            assert_eq!(t.objects[0].status, SlotTransferStatus::Unsent);
+            assert!(
+                !t.objects[0].dispatch_intent_persisted,
+                "dispatch_intent_persisted must be reverted in memory when save fails"
+            );
+        }
+        assert!(
+            store.try_acquire_active("tr-1").is_some(),
+            "active guard must be released when pausing on save failure"
+        );
+        let mem = store.memory_backend("lab").unwrap();
+        assert!(
+            !mem.remote_contains("1.2.3.1.1"),
+            "slot must not be sent when persisting dispatch intent fails"
+        );
+
+        // Removing the obstacle and reopening from disk shows state.json stayed
+        // intact (never half-written) with slot 0 unsent and not persisted as dispatched.
+        fs::remove_dir(&pending).unwrap();
+        let reopened = PacsStore::open_offline(dir.path(), config, None, sessions).unwrap();
+        let st = reopened.state.lock().unwrap();
+        let t = st.transfers.get("tr-1").unwrap();
+        assert_eq!(t.objects[0].status, SlotTransferStatus::Unsent);
+        assert!(!t.objects[0].dispatch_intent_persisted);
     }
 }
