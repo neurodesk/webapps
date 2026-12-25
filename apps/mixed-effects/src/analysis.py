@@ -8,30 +8,46 @@ def _fit_random_intercept_reml(x, y, groups):
     x_mean = float(np.mean(x))
     x_scale = float(np.std(x))
     z = (x - x_mean) / x_scale
+    y_mean = float(np.mean(y))
+    yc = y - y_mean
 
     z_bar = np.bincount(inv, weights=z) / n_g
-    y_bar = np.bincount(inv, weights=y) / n_g
+    y_bar = np.bincount(inv, weights=yc) / n_g
     dz = z - z_bar[inv]
-    dy = y - y_bar[inv]
+    dy = yc - y_bar[inv]
     w_zz = float(np.dot(dz, dz))
     w_zy = float(np.dot(dz, dy))
-    w_yy = float(np.dot(dy, dy))
+    b_within = (w_zy / w_zz) if w_zz > 0.0 else 0.0
+    r_within0 = dy - b_within * dz
+    ss_within0 = float(np.dot(r_within0, r_within0))
     df_resid = n - 2
 
     def evaluate(theta):
         a = n_g / (1.0 + n_g * theta)
         m00 = float(np.sum(a))
+        if m00 <= 0.0 or not np.isfinite(m00):
+            return None
         m01 = float(np.dot(a, z_bar))
-        m11 = w_zz + float(np.dot(a, z_bar * z_bar))
-        det = m00 * m11 - m01 * m01
-        if det <= 0.0 or not np.isfinite(det):
+        z_wmean = m01 / m00
+        z_c = z_bar - z_wmean
+        denom = w_zz + float(np.dot(a, z_c * z_c))
+        det = m00 * denom
+        if denom <= 0.0 or det <= 0.0 or not np.isfinite(det):
             return None
         b0 = float(np.dot(a, y_bar))
-        b1 = w_zy + float(np.dot(a, z_bar * y_bar))
-        g0 = (m11 * b0 - m01 * b1) / det
-        g1 = (m00 * b1 - m01 * b0) / det
-        q_within = max(0.0, w_yy - 2.0 * g1 * w_zy + g1 * g1 * w_zz)
-        r_bar = y_bar - g0 - g1 * z_bar
+        y_wmean = b0 / m00
+        y_c = y_bar - y_wmean
+        if w_zz > 0.0:
+            y_res_c = y_c - b_within * z_c
+            delta_g1 = float(np.dot(a, z_c * y_res_c)) / denom
+            g1 = b_within + delta_g1
+            q_within = ss_within0 + (delta_g1 * delta_g1) * w_zz
+            r_bar = y_res_c - delta_g1 * z_c
+        else:
+            g1 = float(np.dot(a, z_c * y_c)) / denom
+            q_within = ss_within0
+            r_bar = y_c - g1 * z_c
+        g0 = y_wmean - g1 * z_wmean
         q_between = float(np.dot(a, r_bar * r_bar))
         q = q_within + q_between
         if q <= 0.0 or not np.isfinite(q):
@@ -40,7 +56,7 @@ def _fit_random_intercept_reml(x, y, groups):
         neg2ll = float(np.sum(np.log1p(n_g * theta))) + np.log(det) + df_resid * np.log(scale)
         if not np.isfinite(neg2ll):
             return None
-        return neg2ll, g0, g1, scale, m00, m01, m11, det, r_bar
+        return neg2ll, g0, g1, scale, m00, z_wmean, denom, r_bar
 
     def objective_log(log_theta):
         out = evaluate(float(np.exp(log_theta)))
@@ -95,11 +111,16 @@ def _fit_random_intercept_reml(x, y, groups):
     else:
         best_fit = evaluate(best_theta)
     require(best_fit is not None, "The model did not converge. Check the grouping and predictor.")
-    _, g0, g1, scale, m00, m01, m11, det, r_bar = best_fit
+    _, g0, g1, scale, m00, z_wmean, denom, r_bar = best_fit
 
-    cov_gamma = (scale / det) * np.array([[m11, -m01], [-m01, m00]], dtype=float)
+    cov_gamma = scale * np.array(
+        [[1.0 / m00 + (z_wmean * z_wmean) / denom, -z_wmean / denom],
+         [-z_wmean / denom, 1.0 / denom]],
+        dtype=float,
+    )
     transform = np.array([[1.0, -x_mean / x_scale], [0.0, 1.0 / x_scale]], dtype=float)
     fe_params = transform @ np.array([g0, g1], dtype=float)
+    fe_params[0] += y_mean
     cov_fe = transform @ cov_gamma @ transform.T
     bse_fe = np.sqrt(np.maximum(np.diag(cov_fe), 0.0))
     require(np.all(bse_fe > 0) and np.all(np.isfinite(bse_fe)), "The model did not converge. Check the grouping and predictor.")
@@ -110,8 +131,9 @@ def _fit_random_intercept_reml(x, y, groups):
     ci = np.column_stack([fe_params - z_crit * bse_fe, fe_params + z_crit * bse_fe])
 
     random_intercepts = (n_g * best_theta / (1.0 + n_g * best_theta)) * r_bar
-    fitted = fe_params[0] + fe_params[1] * x + random_intercepts[inv]
-    resid = y - fitted
+    fitted_centered = g0 + g1 * z + random_intercepts[inv]
+    fitted = y_mean + fitted_centered
+    resid = yc - fitted_centered
     group_variance = best_theta * scale
     return dict(
         inv=inv,
@@ -147,8 +169,8 @@ def analyze():
         messages.append("Residual variance is near zero and the variance ratio reached the upper optimization limit. Variance estimates are unreliable.")
     offsets = fit["random_intercepts"]
     inv = fit["inv"]
-    rows = [[i+1, g, offsets[gi], value, estimate, value-estimate]
-            for i, g, gi, value, estimate in zip(pos, groups, inv, y, fit["fitted"])]
+    rows = [[i+1, g, offsets[gi], value, estimate, r]
+            for i, g, gi, value, estimate, r in zip(pos, groups, inv, y, fit["fitted"], fit["resid"])]
     table = subtable(
         ["Fixed term", "Estimate", "SE", "z", "p", "Lower 95%", "Upper 95%"],
         [[name, beta, se, z, pv, lo, hi] for name, beta, se, z, pv, (lo, hi) in zip(

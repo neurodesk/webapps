@@ -5,13 +5,15 @@ def analyze():
     require(count * len(records) <= 30000000, "Reduce the number of replicates or rows.")
     if method == "Permutation":
         labels, (a, b) = two_groups()
-        observed = a.mean() - b.mean()
         values = np.r_[a, b]
+        shift = float(np.mean(values))
+        centered = values - shift
+        observed = float((a - shift).mean() - (b - shift).mean())
         estimates = []
         for _ in range(count):
-            shuffled = rng.permutation(values)
+            shuffled = rng.permutation(centered)
             estimates.append(shuffled[:len(a)].mean() - shuffled[len(a):].mean())
-        tol = 1e-12 * max(float(np.max(np.abs(values))), abs(float(observed)))
+        tol = max(1e-12 * abs(observed), 16.0 * np.finfo(float).eps * float(np.max(np.abs(centered))))
         prob = (1 + np.sum(np.abs(estimates) >= abs(observed) - tol)) / (count + 1)
         stats = {"Mean difference": observed, "Two-sided p": prob, "Permutations": count}
         note = f"{labels[0]} minus {labels[1]}. Labels are exchangeable under the null. The p-value includes the observed arrangement."

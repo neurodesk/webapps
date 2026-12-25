@@ -93,6 +93,29 @@ class EdgeModelsTests(unittest.TestCase):
         self.assertIn("warnings", res["details"])
         self.assertRegex(res["details"]["warnings"][0], "upper optimization limit")
 
+    def test_mixed_effects_preserves_within_group_ss_under_steep_slope_and_offset(self):
+        # Adding a huge linear slope (1e8 * x) and response offset (1e10) must not cancel the
+        # within-group residual sum of squares; variance components are affine-invariant.
+        rng = np.random.default_rng(123)
+        base_rows = [["g", "x", "y"]]
+        steep_rows = [["g", "x", "y"]]
+        for g in range(15):
+            u_g = rng.normal(0.0, 3.0)
+            for t in range(6):
+                x = float(t)
+                eps = rng.normal(0.0, 1.5)
+                base_y = 2.0 * x + u_g + eps
+                steep_y = 1e10 + 1e8 * x + u_g + eps
+                base_rows.append([f"G{g}", f"{x:.6f}", f"{base_y:.12f}"])
+                steep_rows.append([f"G{g}", f"{x:.6f}", f"{steep_y:.12f}"])
+
+        ref = analyze("mixed-effects", base_rows, group="g", x="x", y="y")
+        steep = analyze("mixed-effects", steep_rows, group="g", x="x", y="y")
+        self.assertNotIn("warnings", steep["details"])
+        self.assertAlmostEqual(steep["stats"]["Residual variance"], ref["stats"]["Residual variance"], delta=1e-4)
+        self.assertAlmostEqual(steep["stats"]["Group variance"], ref["stats"]["Group variance"], delta=1e-4)
+        self.assertAlmostEqual(steep["stats"]["Slope"], 1e8, delta=1.0)
+
     def test_bootstrap_permutation_counts_tied_splits_with_large_offset(self):
         # 4 vs 4 observations around 37.1 where mean difference is 0.1.
         # Exact permutation reference: enumerate all C(8,4)=70 balanced splits.
@@ -116,6 +139,16 @@ class EdgeModelsTests(unittest.TestCase):
                 extreme += 1
         exact_p = extreme / comb(8, 4)
         self.assertAlmostEqual(res["stats"]["Two-sided p"], exact_p, delta=0.025)
+
+    def test_bootstrap_permutation_is_shift_invariant_under_huge_constant_offset(self):
+        # Adding a constant offset (1e13) must not inflate the tie tolerance and force p = 1.
+        base = table("group,value\nA,0\nA,1\nA,2\nA,3\nB,10\nB,11\nB,12\nB,13")
+        shifted = [["group", "value"]] + [[g, f"{1e13 + float(v):.1f}"] for g, v in base[1:]]
+        ref = analyze("bootstrap-explorer", base, method="Permutation", column="value", group="group", repeats=1000, seed=7)
+        res = analyze("bootstrap-explorer", shifted, method="Permutation", column="value", group="group", repeats=1000, seed=7)
+        self.assertAlmostEqual(res["stats"]["Mean difference"], ref["stats"]["Mean difference"], places=9)
+        self.assertAlmostEqual(res["stats"]["Two-sided p"], ref["stats"]["Two-sided p"], places=12)
+        self.assertLess(res["stats"]["Two-sided p"], 0.08)
 
     def test_survival_median_handles_exact_half_float_product(self):
         # Uncensored n=24 has S(t_12) = 12/24 = 0.5 exactly, which accumulates as 0.5000000000000001
