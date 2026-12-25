@@ -37,7 +37,7 @@ import { stageBidsCommand } from "./bids-command.js";
 import { createBidsInput } from "./bids-input.js";
 import { APP } from "./config.js";
 import { edgeLabels, extractSlice, isMirrored, mriViewGeometry, normalizeDegrees, rotatedExtent, sliceFromVoxel, voxelIndex } from "./section-geometry.js";
-import { previewFromSums } from "./histology.js";
+import { previewFromSums, readHistology } from "./histology.js";
 import {
   DEFAULT_BACKGROUND_THRESHOLD,
   DEFAULT_RANSAC_SAMPLE_SIZE,
@@ -52,6 +52,7 @@ import { CHECKER_TILE, greyColours, isColourImage, matchMri, preparedMriSource, 
 import { histoOnSheetTiff, mriOnSheetTiff, sheetExportNames, sheetExportStem, sheetPixelSizeMm } from "./sheet-export.js";
 import { cleanPreview } from "./clean-preview.js";
 import { PREPROCESS_CHECK_FAILED, PREPROCESS_FIRST, browserRunReadiness, browserWorkerCount, cleanslideLine, cleanslideWorkingUm, engineSettings, exportMetaFor, outputNames, preparedHint, preparedSummary, progressOf, resolveSectionId, runLog, stageLine } from "./browser-run.js";
+import { assessRegistrationQuality, assessSectionContrast } from "./section-quality.js";
 import { PREPARED_OUTPUT_NAMES, createRemoteEngine, preprocessReadiness, remoteRunReadiness, remoteTool } from "./remote-run.js";
 import { createMriOnHisto, mriVolumeFromNifti, sheetBox, sheetCoverage, sheetWindow, slideFrame, volumeRange } from "./mri-on-histo.js";
 import { createMriOnHistoView } from "./mri-on-histo-view.js";
@@ -761,8 +762,16 @@ async function imageSize(file) {
 // A loaded tissue mask is the one histo2mri uses: loading one turns --cleanslide off, which
 // would otherwise make its own mask and ignore it.
 async function loadTissueMask(file) {
-  const size = await imageSize(file);
-  state.tissueMask = { file, size };
+  let size;
+  let preview = null;
+  try {
+    const info = await readHistology(file);
+    size = [info.width, info.height];
+    preview = info.preview;
+  } catch {
+    size = await imageSize(file);
+  }
+  state.tissueMask = { file, size, preview };
   showInfo("tissueMaskInfo", `${file.name} · ${size.join("×")}`);
   $("clearTissueMask").hidden = false;
   reportFiles($("tissueMaskInput"), file);
@@ -771,6 +780,13 @@ async function loadTissueMask(file) {
     log.log(`${file.name}: --cleanslide turned off, so histo2mri uses this tissue mask`, "info");
   }
 }
+
+$("enableCleanslideForContrast").addEventListener("click", () => {
+  if (busy) return;
+  $("cleanslide").checked = true;
+  changed();
+  status("Clean the raw slide (--cleanslide) turned on");
+});
 
 $("clearTissueMask").addEventListener("click", () => {
   if (busy || !state.tissueMask) return;
@@ -1148,6 +1164,15 @@ function errorList() {
   return state.histology && pixelSize ? [pixelSize, ...Object.values(rest)] : Object.values(errors);
 }
 
+function currentContrastWarning() {
+  if ($("cleanslide").checked) return null;
+  const histology = state.histology?.info;
+  const mask = state.tissueMask;
+  if (!histology?.preview || !mask?.preview) return null;
+  if (mask.size[0] !== histology.width || mask.size[1] !== histology.height) return null;
+  return assessSectionContrast(histology.preview, mask.preview);
+}
+
 function changed() {
   syncMohView();
   if (bids.enabled()) bids.showIssue(Boolean(state.brainMask));
@@ -1160,6 +1185,10 @@ function changed() {
   $("cleanslideHint").textContent = state.tissueMask
     ? "Turn off cleanslide to use the loaded tissue mask."
     : "cleanslide will make the tissue mask if none is loaded.";
+  const contrastWarning = currentContrastWarning();
+  $("contrastWarning").hidden = !contrastWarning;
+  $("contrastWarning").textContent = contrastWarning ? contrastWarning.message : "";
+  $("enableCleanslideForContrast").hidden = !contrastWarning;
 
   const mirrored = isMirrored(flipValue());
   $("mirroredValue").textContent = mirrored === null ? "Not set" : mirrored ? "Yes" : "No";
@@ -1554,6 +1583,7 @@ async function runInBrowser() {
   }
   const form = formState();
   const settings = engineSettings(form);
+  const contrastWarning = currentContrastWarning();
   // With preprocessing on, the browser registers to the prepared MRI: one prepared already (here or
   // on a compute server), or one it prepares first (readiness.prepares).
   const raw = state.mri.file;
@@ -1564,6 +1594,7 @@ async function runInBrowser() {
   const share = readiness.prepares ? (fraction) => 0.5 + 0.5 * fraction : (fraction) => fraction;
   let seconds = 0;
   let names = null;
+  let runQuality = null;
   try {
     await perform(`${readiness.prepares ? `Preparing ${raw.name}, then registering` : "Registering"} ${state.histology.file.name} in the browser…`, async (signal) => {
       if (readiness.prepares) {
@@ -1595,7 +1626,7 @@ async function runInBrowser() {
       seconds = summary.timings.total;
       const gridFile = new File([done.grid], names.grid, { type: "application/octet-stream" });
       const memory = performance.memory ? { pageJsHeapUsedBytes: performance.memory.usedJSHeapSize } : {};
-      const record = runLog({
+      const recordArgs = {
         app: { id: APP.id, title: APP.title, version: APP.version },
         engine: version,
         form,
@@ -1607,9 +1638,9 @@ async function runInBrowser() {
         environment: { userAgent: navigator.userAgent, hardwareConcurrency: navigator.hardwareConcurrency ?? null, crossOriginIsolated: globalThis.crossOriginIsolated ?? false },
         memory,
         inputs: inputSummary(),
-      });
-      const logText = `${JSON.stringify(record, null, 2)}\n`;
-      const logFile = new File([logText], names.log, { type: "application/json" });
+      };
+      const record = runLog(recordArgs);
+      const logFile = new File([`${JSON.stringify(record, null, 2)}\n`], names.log, { type: "application/json" });
       const { results: r, timingsSeconds: t } = record;
       log.log(`Scale ${r.scale.chosen.toFixed(3)} (score ${r.scale.score.toFixed(4)}), patch ${r.patchConfig.patch} px, strides ${r.patchConfig.histologyStride}/${r.patchConfig.mriStride}, z centre ${r.zCenter}, ${r.matches.clean} clean matches, plane tilt ${r.plane.tiltDeg.toFixed(2)}°, folding ${(r.refinement.foldingPct ?? 0).toFixed(3)} %`, "info");
       log.log(`Times: ${t.cleanslide !== undefined ? `cleanslide ${t.cleanslide.toFixed(1)} s, ` : ""}1A ${t["1A"].toFixed(1)} s, 1B ${t["1B"].toFixed(1)} s, 1C ${t["1C"].toFixed(2)} s, 1D ${t["1D"].toFixed(1)} s, export ${t.export.toFixed(2)} s, total ${t.total.toFixed(1)} s; ${workers} worker(s); WebAssembly memory ${mib(summary.memory.mainWasmBytes)} + ${mib(summary.memory.workerWasmBytesMax)} per worker`, "info");
@@ -1619,13 +1650,31 @@ async function runInBrowser() {
           log: { description: `Run log · ${names.log}`, file: logFile, kind: "log", viewable: false },
           ...(ready ? preparedRows(ready) : {}),
         },
+        quality: null,
       };
       await openResult(gridFile, signal, { nextBrowserRun, nextRemoteRun: null });
+      runQuality = assessRegistrationQuality({ record, grid: result.grid, contrastWarning });
+      nextBrowserRun.quality = runQuality;
+      const finalRecord = runLog({
+        ...recordArgs,
+        quality: {
+          lowConfidence: runQuality.lowConfidence,
+          inliers: runQuality.inliers,
+          inliersTotal: runQuality.inliersTotal,
+          sheetCorrelation: runQuality.sheetCorrelation,
+          inputContrastInverted: runQuality.inputContrastInverted,
+          reasons: runQuality.reasons,
+        },
+      });
+      nextBrowserRun.results.log.file = new File([`${JSON.stringify(finalRecord, null, 2)}\n`], names.log, { type: "application/json" });
+      if (runQuality.lowConfidence) log.log(runQuality.logMessage, "warning");
+      updateResultMessage();
       renderResults();
       $("outputSection").open = true;
     });
-    progress.end(`Registered in ${seconds.toFixed(1)} s`);
+    progress.end(runQuality?.lowConfidence ? runQuality.statusMessage : `Registered in ${seconds.toFixed(1)} s`, { success: !runQuality?.lowConfidence });
     if (result.match && !result.match.ok) status(result.match.reason, true);
+    else if (runQuality?.lowConfidence) status(runQuality.statusMessage, true);
     else status(`Registered in the browser in ${seconds.toFixed(1)} s · ${names.grid} loaded`);
   } catch (error) {
     progress.end(null, { success: false });
@@ -2512,6 +2561,9 @@ function updateResultMessage() {
       ? "The run used a prepared MRI: load its preproc_T1w.nii.gz, or turn on MRI preprocessing."
       : "This is not the run's MRI, so the 3D overlay is off. See the log.";
     kind = "error";
+  } else if (result.grid && browserRun?.quality?.lowConfidence) {
+    text = browserRun.quality.resultMessage;
+    kind = "warning";
   }
   message.className = `nd-message ${kind}`;
   message.textContent = text;
