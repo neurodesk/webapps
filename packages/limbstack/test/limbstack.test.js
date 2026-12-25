@@ -541,6 +541,7 @@ test("masks of one muscle stay separate ROIs, named by side or by file", async (
   assert.deepEqual(rois("sub-01_GM_L.nii.gz", "sub-01_GM_R.nii.gz"), bothSides);
   assert.deepEqual(rois("sub-01_hemi-L_GM.nii.gz", "sub-01_hemi-R_GM.nii.gz"), bothSides);
   assert.deepEqual(rois("GM-L.nii.gz", "R-GM.nii.gz"), bothSides);
+  assert.deepEqual(rois("sub-01_run-1_dir-AP_hemi-L_label-GM_mask.nii.gz", "lowerLeg_GM_R_final.nii.gz"), bothSides);
   assert.deepEqual(rois("sub-01-GM-L-mask.nii.gz", "right-leg_GM.nii.gz").map(([code]) => code), ["GM", "GM_R"]);
 
   const unsure = [
@@ -549,6 +550,7 @@ test("masks of one muscle stay separate ROIs, named by side or by file", async (
     "left-GM-R", "right-GM-L", "GM_L-right", "leftcalf_GM_R", "sub-R_left_GM",
     "Lt_GM_right", "Rt_GM_left", "RH_left_GM",
     "GM_sideRight_L", "GM_hemiLeft_R", "GM_legR_L", "Lft_GM_R", "GM_R_handed", "GM_L_handed", "handedness-R_GM_L",
+    "RCalf_GM_L", "LCalf_GM_R", "RLeg_GM_L", "lleg_GM_R", "CALFRT_GM_L", "right_LTA_GM",
   ];
   for (const stem of unsure) {
     assert.deepEqual(rois(`${stem}.nii.gz`), [["GM", "Medial Gastrocnemius", null]], stem);

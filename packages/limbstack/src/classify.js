@@ -107,23 +107,30 @@ function detectNamedMuscleMask(name) {
   return null;
 }
 
-// Any trace of a side, also in a short form or joined to another word: `Lt`, `legL`, `sideRight`, `upright`
-const LEFT_TRACE = /LEFT|(?<![A-Z\d])L(?:F?T|H)?(?![A-Z\d])/;
-const RIGHT_TRACE = /RIGHT|(?<![A-Z\d])R(?:G?T|H)?(?![A-Z\d])/;
+// Traces of the other side in a word: `R`, `Rt`, `RCalf`, `calfR` or `upright` beside a left marker
+const OTHER_SIDE = { left: /^R|R(?:G?T|H)?$|RIGHT/, right: /^L|L(?:F?T|H)?$|LEFT/ };
+// Common words that match these patterns but say nothing about a side
+const NEUTRAL_WORDS = new Set([
+  "LEG", "LEGS", "LIMB", "LOWER", "UPPER", "ANTERIOR", "POSTERIOR", "LATERAL", "MEDIAL", "LABEL", "LABELS", "LABELMAP",
+  "ROI", "ROIS", "MANUAL", "FINAL", "ORIGINAL", "RUN", "REC", "RES", "DIR", "MR", "CTRL", "CONTROL",
+]);
 
 /**
  * Side named in the file of a mask of muscle `code`: `left_GM`, `GM_R`, `GM-R` or BIDS `hemi-R`. The marker has to
- * be a field of its own, or belong to hemi, side or the code. Null when unsure, as in `sub-Right_GM`, `GM_R_1`, a
- * name with a trace of the other side, or one about handedness: a wrong side is worse than none.
+ * be a field of its own, or belong to hemi, side or the code, and no other word may point to the other side. Null
+ * when unsure, as in `sub-Right_GM`, `GM_R_1` or `right-handed_GM`: a wrong side is worse than none.
  */
 function detectSide(name, code) {
   const stem = normalizeStem(name);
-  const words = stem.replace(/([a-z])(?=[A-Z])/g, "$1 ").toUpperCase();
-  if (words.includes("HAND") || (LEFT_TRACE.test(words) && RIGHT_TRACE.test(words))) return null;
   const start = `(?:^|[\\s._]|(?:^|[\\s._-])(?:HEMI|SIDE|${code})-)`;
   const letter = `[LR](?=$|[\\s._]+(?![\\s._\\d-])|-${code}(?:[\\s._-]|$))`;
   const marker = stem.toUpperCase().match(new RegExp(`${start}((?:LEFT|RIGHT)(?![A-Z])|${letter})`))?.[1];
-  return marker ? (marker[0] === "L" ? "left" : "right") : null;
+  if (!marker) return null;
+  const side = marker[0] === "L" ? "left" : "right";
+  const words = stem.replace(/([a-z])(?=[A-Z])/g, "$1 ").toUpperCase().match(/[A-Z]+/g);
+  const unsure = words.some((word) =>
+    word.includes("HAND") || (word !== code && !NEUTRAL_WORDS.has(word) && OTHER_SIDE[side].test(word)));
+  return unsure ? null : side;
 }
 
 function stackContainsHint(stack, hint) {
