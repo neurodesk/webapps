@@ -7704,39 +7704,39 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.1.20261215",
-          "url": "https://github.com/neurodesk/webapps/releases/download/dixon-fat-v0.1.20261215/dixon-fat-0.1.20261215-linux-x64.tar.gz",
-          "sha256": "0065d689c52d83e51f4f6ae9a4680982336259e21c134dd0538d28cb6bf54e4e",
-          "bytes": 43313007,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dixon-fat-v0.1.20261215/dixon-fat-0.1.20261215-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf dixon-fat-0.1.20261215-linux-x64.tar.gz\n./dixon-fat-0.1.20261215-linux-x64/dixon-fat mag_4d.nii.gz results --phase phase_4d.nii.gz --echo-times auto",
+          "version": "0.2.20261225",
+          "url": "https://github.com/neurodesk/webapps/releases/download/dixon-fat-v0.2.20261225/dixon-fat-0.2.20261225-linux-x64.tar.gz",
+          "sha256": "8f19c080f7cfad205a9fa6a012756878395d52458565f78da97c1f7a81b8004f",
+          "bytes": 43313158,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dixon-fat-v0.2.20261225/dixon-fat-0.2.20261225-linux-x64.tar.gz.validation.txt",
+          "command": "tar -xzf dixon-fat-0.2.20261225-linux-x64.tar.gz\n./dixon-fat-0.2.20261225-linux-x64/dixon-fat mag_4d.nii.gz results --phase phase_4d.nii.gz --echo-times auto",
           "scanner": {
             "displayName": "Dixon Fat",
-            "descriptorSha256": "16fcb0dfd2da64f31cedc6f0174c14ed09b5d55bfcaa8d09ccd4c53a931e13c1"
+            "descriptorSha256": "78f387db4bf34f07cdb261fa35bb862b7a61cd6a579fcc3154e5f85a705ad905"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.1.20261215",
-          "url": "https://github.com/neurodesk/webapps/releases/download/dixon-fat-v0.1.20261215/dixon-fat-0.1.20261215-macos-arm64.pkg",
-          "sha256": "fb9fa18e65c69961ccf78798ea35401591da32fc2753dc3f3c38b6b8ec00ecbb",
-          "bytes": 36750139,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dixon-fat-v0.1.20261215/dixon-fat-0.1.20261215-macos-arm64.pkg.validation.txt",
-          "command": "sudo installer -pkg dixon-fat-0.1.20261215-macos-arm64.pkg -target /\ndixon-fat self-check\ndixon-fat mag_4d.nii.gz results --phase phase_4d.nii.gz --echo-times auto"
+          "version": "0.2.20261225",
+          "url": "https://github.com/neurodesk/webapps/releases/download/dixon-fat-v0.2.20261225/dixon-fat-0.2.20261225-macos-arm64.pkg",
+          "sha256": "6186a571f65609a3e8f5ee8db9c61d0305cfedfe940fe59d0f7ac17cd6089517",
+          "bytes": 36755366,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dixon-fat-v0.2.20261225/dixon-fat-0.2.20261225-macos-arm64.pkg.validation.txt",
+          "command": "sudo installer -pkg dixon-fat-0.2.20261225-macos-arm64.pkg -target /\ndixon-fat self-check\ndixon-fat mag_4d.nii.gz results --phase phase_4d.nii.gz --echo-times auto"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.1.20261215",
-          "url": "https://github.com/neurodesk/webapps/releases/download/dixon-fat-v0.1.20261215/dixon-fat-0.1.20261215-windows-x64.zip",
-          "sha256": "6f0057f0ada97635cd876ab873241655f3622639488ad9e5e2beecec6e98e517",
-          "bytes": 32966284,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dixon-fat-v0.1.20261215/dixon-fat-0.1.20261215-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\dixon-fat-0.1.20261215-windows-x64.zip -DestinationPath .\n.\\dixon-fat-0.1.20261215-windows-x64\\dixon-fat.exe mag_4d.nii.gz results --phase phase_4d.nii.gz --echo-times auto",
+          "version": "0.2.20261225",
+          "url": "https://github.com/neurodesk/webapps/releases/download/dixon-fat-v0.2.20261225/dixon-fat-0.2.20261225-windows-x64.zip",
+          "sha256": "2d69b710da0d728acad7b89c1cb5074a92d72f2bf877d8263520b9e3d2dad862",
+          "bytes": 32967222,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dixon-fat-v0.2.20261225/dixon-fat-0.2.20261225-windows-x64.zip.validation.txt",
+          "command": "Expand-Archive -Path .\\dixon-fat-0.2.20261225-windows-x64.zip -DestinationPath .\n.\\dixon-fat-0.2.20261225-windows-x64\\dixon-fat.exe mag_4d.nii.gz results --phase phase_4d.nii.gz --echo-times auto",
           "scanner": {
             "displayName": "Dixon Fat",
-            "descriptorSha256": "3cf9ce6d0f79432b7bf3ab64ddc70609e77133ea33f75af997278dc237fa94b9"
+            "descriptorSha256": "6846763ce7f2009274b7327f44fc4ea0eec1939007a379dfb44d70906787e7db"
           }
         }
       ],
