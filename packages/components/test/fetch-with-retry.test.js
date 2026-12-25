@@ -131,6 +131,21 @@ test('an attempt whose headers never arrive fails with a TimeoutError within the
   assert.ok(Date.now() - started < 2000);
 });
 
+test('transient downloads retry an attempt whose headers never arrive, but not a caller timeout', async () => {
+  let calls = 0;
+  const silent = (signal) => new Promise((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  });
+  const fetch = (_url, { signal }) => (++calls === 1 ? silent(signal) : Promise.resolve(new Response('bytes')));
+  const options = { fetch, retryTransient: true, baseDelay: 0, stallTimeout: 50 };
+  assert.equal(new TextDecoder().decode(await fetchBytesWithRetry('https://host/file', {}, options)), 'bytes');
+  assert.equal(calls, 2);
+  calls = 0;
+  const signal = AbortSignal.timeout(20);
+  await assert.rejects(fetchBytesWithRetry('https://host/file', { signal }, { ...options, stallTimeout: 5000 }), { name: 'TimeoutError' });
+  assert.equal(calls, 1);
+});
+
 test('the wait before a retry does not count as a stall', async () => {
   let calls = 0;
   const fetch = async () => (++calls === 1
