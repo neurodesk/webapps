@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 use tokio::process::Command;
+use tokio::sync::{oneshot, Semaphore};
 
 use super::{LineSink, RunContext, RunOutcome, RunnerEvent};
 
@@ -71,8 +72,9 @@ pub async fn run_process(
             cancelled = true;
             #[cfg(unix)]
             if let Some(pid) = child.id() {
-                let status = Command::new("kill").args(["-KILL", "--", &format!("-{pid}")]).status().await?;
-                if !status.success() {
+                let group = format!("-{pid}");
+                let killed = Command::new("kill").args(["-KILL", "--", &group]).status().await;
+                if !killed.is_ok_and(|status| status.success()) {
                     child.start_kill()?;
                 }
             }
@@ -176,16 +178,35 @@ pub fn reconcile(kind: crate::config::RunnerKind, id: &str) -> io::Result<()> {
 /// killed, or one that runs on while Docker does not answer. Nothing starts the
 /// first any more, so its job does not wait for it. On a busy host it appeared
 /// after up to 6 s. No job starts before Docker answers, and the second is gone
-/// a few seconds later. A try is short, as shutdown awaits it.
+/// a few seconds later. It stops asking once a minute has passed with answers.
 async fn remove_late_container(docker: String, name: String) {
+    /// Docker can stay away for long, and many jobs can fail meanwhile.
+    static ONE_AT_A_TIME: Semaphore = Semaphore::const_new(1);
+    let mut found = false;
     let mut pause = Duration::from_secs(1);
     while pause.as_secs() <= 32 {
         tokio::time::sleep(pause).await;
-        pause = match remove_container(&docker, &name, Duration::from_secs(5)).await {
-            Ok(true) => return,
-            Ok(false) => 2 * pause,
-            Err(_) => Duration::from_secs(5),
-        };
+        let _turn = ONE_AT_A_TIME.acquire().await;
+        let (docker, name) = (docker.clone(), name.clone());
+        let (answer, answered) = oneshot::channel();
+        // Not one of Tokio's threads, which the end of the server would wait for.
+        std::thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            answer.send(remove_if_listed(&docker, &name, deadline))
+        });
+        match answered.await {
+            Ok(Ok(false)) if found => return,
+            Ok(Ok(listed)) => {
+                found = listed;
+                pause *= 2;
+            }
+            Ok(Err(error)) if error.kind() == io::ErrorKind::NotFound => return,
+            // The next one would get no answer either.
+            _ => {
+                tokio::time::sleep(Duration::from_secs(3)).await;
+                pause = Duration::from_secs(1);
+            }
+        }
     }
 }
 
@@ -200,32 +221,11 @@ async fn remove_container(docker: &str, name: &str, limit: Duration) -> io::Resu
 /// says whether it was there. Asks again after an error, for `limit` at most.
 fn remove_container_blocking(docker: &str, name: &str, limit: Duration) -> io::Result<bool> {
     let deadline = Instant::now() + limit;
-    let filter = format!("name=^{name}$");
-    // Without a format, the user's Docker settings choose what is printed.
-    let list = [
-        "container",
-        "ls",
-        "--all",
-        "--filter",
-        &filter,
-        "--format",
-        "{{.Names}}",
-    ];
     let mut found = false;
     loop {
-        match bounded_command(docker, &list, deadline) {
-            Ok(output) if !output.status.success() => {}
-            Ok(output)
-                if String::from_utf8_lossy(&output.stdout)
-                    .lines()
-                    .any(|line| line == name) =>
-            {
-                found = true;
-                // As `docker run --rm` does, with the volumes that have no name.
-                // Listing the container again shows whether it worked.
-                let _ = bounded_command(docker, &["rm", "--force", "--volumes", name], deadline);
-            }
-            Ok(_) => return Ok(found),
+        match remove_if_listed(docker, name, deadline) {
+            Ok(true) => found = true,
+            Ok(false) => return Ok(found),
             // There is no such command: asking again does not help.
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(error),
             Err(_) => {}
@@ -237,6 +237,33 @@ fn remove_container_blocking(docker: &str, name: &str, limit: Duration) -> io::R
         }
         std::thread::sleep(Duration::from_millis(100));
     }
+}
+
+/// Removes the container `name` if `docker` lists it, and says whether it did.
+/// Only a later call shows whether the removal worked.
+fn remove_if_listed(docker: &str, name: &str, deadline: Instant) -> io::Result<bool> {
+    let filter = format!("name=^{name}$");
+    // Without a format, the user's Docker settings choose what is printed.
+    let list = [
+        "container",
+        "ls",
+        "--all",
+        "--filter",
+        &filter,
+        "--format",
+        "{{.Names}}",
+    ];
+    let output = bounded_command(docker, &list, deadline)?;
+    if !output.status.success() {
+        return Err(io::Error::other("Docker does not list its containers"));
+    }
+    let names = String::from_utf8_lossy(&output.stdout);
+    let listed = names.lines().any(|line| line == name);
+    if listed {
+        // As `docker run --rm` does, with the volumes that have no name.
+        let _ = bounded_command(docker, &["rm", "--force", "--volumes", name], deadline);
+    }
+    Ok(listed)
 }
 
 fn bounded_command(
@@ -269,6 +296,7 @@ fn bounded_command(
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
+    use std::collections::HashSet;
     use tokio_util::sync::CancellationToken;
 
     struct Ignore;
@@ -327,7 +355,7 @@ mod tests {
     /// `running` runs, `downloading` waits for its image, `late` is created
     /// half a second after `run` was asked, which `created` shows, `busy` is
     /// removed at the second try, `lost` runs on when `run` loses touch with
-    /// Docker, and with `down` nothing gets an answer.
+    /// Docker, and with `down` nothing gets an answer, which `unanswered` lists.
     const DOCKER: &str = r#"#!/bin/sh
 cd "$(dirname "$0")"
 case "$1" in
@@ -340,7 +368,7 @@ case "$1" in
     esac
     exec sleep 60 ;;
   container)
-    [ ! -e down ] || exit 1
+    [ ! -e down ] || { echo "$5" >> unanswered; exit 1; }
     name=${5#name=^}; name=${name%$}
     # Without a format, as with one of the user's own that leaves the name out.
     [ "$6 $7" = '--format {{.Names}}' ] || { echo '7f0c Up 5 seconds'; exit; }
@@ -437,5 +465,35 @@ esac
             let removed = tokio::time::timeout(Duration::from_secs(30), removed).await;
             removed.expect("the container is left behind");
         }
+    }
+
+    #[tokio::test]
+    async fn docker_is_asked_sparingly_until_it_answers() {
+        let dir = tempfile::tempdir().unwrap();
+        let docker = docker(dir.path());
+        // The first removal of `busy` fails.
+        let names = (1..20).map(|job| job.to_string());
+        let names: Vec<String> = names.chain(["busy".to_string()]).collect();
+        std::fs::write(dir.path().join("down"), "").unwrap();
+        for name in &names {
+            std::fs::write(dir.path().join(name), "").unwrap();
+            tokio::spawn(remove_late_container(docker.clone(), name.clone()));
+        }
+        let asked = || std::fs::read_to_string(dir.path().join("unanswered")).unwrap_or_default();
+        // Then the first try got no answer, and its container has to wait.
+        while asked().lines().collect::<HashSet<_>>().len() < 2 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let times = asked().lines().count();
+        assert!(times <= 3, "asked {times} times");
+        std::fs::remove_file(dir.path().join("down")).unwrap();
+        let removed = async {
+            while names.iter().any(|name| dir.path().join(name).exists()) {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        let removed = tokio::time::timeout(Duration::from_secs(30), removed).await;
+        removed.expect("a container is left behind");
     }
 }
