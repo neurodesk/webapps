@@ -29,13 +29,26 @@ function isPhaseLike(item) {
   if (types.some((t) => t === "P" || t === "PHASE" || t === "R" || t === "REAL" || t === "I" || t === "IMAGINARY")) {
     return true;
   }
-  return /(?:^|[_-])(?:ph|phase|real|imag)(?:$|[_-])/i.test(item.stem);
+  return /(?:^|[_-])(?:ph|phase|real|imag(?:inary)?)(?:$|[_-])/i.test(item.stem);
 }
 
 function isPurePhase(item) {
   const types = Array.isArray(item.sidecar?.ImageType) ? item.sidecar.ImageType.map((s) => String(s).toUpperCase()) : [];
   if (types.some((t) => t === "P" || t === "PHASE")) return true;
   return /(?:^|[_-])(?:ph|phase)(?:$|[_-])/i.test(item.stem);
+}
+
+function requestedComponent(role, description) {
+  const desc = String(description || "");
+  const mentionsMag = /\b(?:magnitude|modulus)\b/i.test(desc);
+  const mentionsPhase = /\b(?:phase|phasediff)\b/i.test(desc);
+  if (role === "phase" || (mentionsPhase && !mentionsMag && !/\b(?:AFI|DAM)\b/i.test(desc))) {
+    return "phase";
+  }
+  if (role === "magnitude" || (mentionsMag && !mentionsPhase)) {
+    return "magnitude";
+  }
+  return "ambiguous";
 }
 
 const CONTRAST_KEYS = [
@@ -45,21 +58,37 @@ const CONTRAST_KEYS = [
   { key: "EchoNumber", scale: 1, unit: null, label: "echoes" },
 ];
 
-function selectContrastOrdering(entries, role) {
+function selectContrastOrdering(entries, role, description) {
+  const component = requestedComponent(role, description);
   for (const spec of CONTRAST_KEYS) {
     const values = entries.map((entry) => entry.sidecar?.[spec.key]);
     if (!values.every((v) => typeof v === "number" && Number.isFinite(v))) continue;
     const uniqueValues = new Set(values);
     if (uniqueValues.size === entries.length) {
+      if (component === "magnitude" && entries.every(isPurePhase)) {
+        throw new Error(
+          "This series contains only phase volumes, but " + (description || role) + " expects magnitude."
+        );
+      }
       return { spec, entries };
     }
     if (spec.key === "EchoTime" && uniqueValues.size >= 2) {
-      const wantPhase = role === "phase";
-      const filtered = entries.filter((entry) => (wantPhase ? isPurePhase(entry) : !isPhaseLike(entry)));
-      if (filtered.length >= 2) {
-        const filteredUnique = new Set(filtered.map((entry) => entry.sidecar[spec.key]));
-        if (filteredUnique.size === filtered.length) {
-          return { spec, entries: filtered };
+      const hasPhase = entries.some(isPurePhase);
+      const hasMag = entries.some((entry) => !isPhaseLike(entry));
+      if (hasPhase && hasMag) {
+        if (component === "ambiguous") {
+          throw new Error(
+            "This series mixes magnitude and phase volumes across " +
+              uniqueValues.size +
+              " echoes, and this field does not specify which to use. Separate the magnitude and phase files before loading."
+          );
+        }
+        const filtered = entries.filter((entry) => (component === "phase" ? isPurePhase(entry) : !isPhaseLike(entry)));
+        if (filtered.length >= 2) {
+          const filteredUnique = new Set(filtered.map((entry) => entry.sidecar[spec.key]));
+          if (filteredUnique.size === filtered.length) {
+            return { spec, entries: filtered };
+          }
         }
       }
     }
@@ -72,24 +101,23 @@ function sameAffine(a, b) {
 }
 
 function cleanBaseStem(stem) {
-  return stem.replace(/(?:[_-](?:e|echo|ti|fa)\d+(?:[_-](?:ph|real|imag))?)+$/i, "") || stem;
+  return stem.replace(/(?:[_-](?:e|echo|ti|fa)\d+(?:[_-](?:ph|real|imag(?:inary)?))?)+$/i, "") || stem;
+}
+
+function computeUniformEchoSpacing(values) {
+  if (values.length < 2) return null;
+  const diffs = values.slice(1).map((v, i) => v - values[i]);
+  const minDiff = Math.min(...diffs);
+  const maxDiff = Math.max(...diffs);
+  if (minDiff <= 0) return null;
+  const meanDiff = diffs.reduce((a, b) => a + b, 0) / diffs.length;
+  if (maxDiff - minDiff <= Math.max(0.1, meanDiff * 0.01)) {
+    return Number(meanDiff.toPrecision(6));
+  }
+  return null;
 }
 
 export async function describeSplitVolumes(niftis, sidecars) {
-  const echoTimes = [];
-  for (const file of niftis) {
-    const sidecar = await parseSidecar(sidecars.get(niftiStem(file.name)));
-    if (typeof sidecar?.EchoTime === "number" && Number.isFinite(sidecar.EchoTime)) {
-      echoTimes.push(sidecar.EchoTime);
-    }
-  }
-  return {
-    count: niftis.length,
-    isMultiEcho: echoTimes.length === niftis.length && new Set(echoTimes).size > 1,
-  };
-}
-
-export async function stackMultiContrastVolumes(niftis, sidecars, { role = "image" } = {}) {
   const entries = await Promise.all(
     niftis.map(async (file) => {
       const stem = niftiStem(file.name);
@@ -97,6 +125,35 @@ export async function stackMultiContrastVolumes(niftis, sidecars, { role = "imag
       return { file, stem, sidecar };
     })
   );
+  const echoTimes = entries
+    .map((e) => e.sidecar?.EchoTime)
+    .filter((v) => typeof v === "number" && Number.isFinite(v));
+  const hasPhase = entries.some(isPurePhase);
+  const hasMag = entries.some((e) => !isPhaseLike(e));
+  return {
+    count: niftis.length,
+    isMultiEcho: echoTimes.length === niftis.length && new Set(echoTimes).size > 1,
+    isMixedMagnitudePhase: hasPhase && hasMag,
+  };
+}
+
+export async function stackMultiContrastVolumes(niftis, sidecars, { role = "image", description = "" } = {}) {
+  const entries = await Promise.all(
+    niftis.map(async (file) => {
+      const stem = niftiStem(file.name);
+      const sidecar = await parseSidecar(sidecars.get(stem));
+      return { file, stem, sidecar };
+    })
+  );
+
+  const hasAnySidecar = entries.some((e) => e.sidecar !== null);
+  if (!hasAnySidecar) {
+    throw new Error(
+      "Selected " +
+        niftis.length +
+        " NIfTI volumes without timing sidecars (EchoTime, InversionTime, or FlipAngle). Provide a single 4D NIfTI file or a DICOM series."
+    );
+  }
 
   const seriesNumbers = entries
     .map((e) => e.sidecar?.SeriesNumber)
@@ -106,7 +163,7 @@ export async function stackMultiContrastVolumes(niftis, sidecars, { role = "imag
     throw new Error("Multiple DICOM series found (series " + list + "). Choose one series per scan field.");
   }
 
-  const chosen = selectContrastOrdering(entries, role);
+  const chosen = selectContrastOrdering(entries, role, description);
   if (!chosen) {
     throw new Error(
       "The DICOM series produced " +
@@ -157,6 +214,14 @@ export async function stackMultiContrastVolumes(niftis, sidecars, { role = "imag
   const outName = cleanBaseStem(orderedEntries[0].stem) + "_" + orderedEntries.length + "frames.nii";
   const file = new File([buffer], outName, { type: "application/octet-stream" });
   const values = orderedEntries.map((entry) => Number((entry.sidecar[spec.key] * spec.scale).toPrecision(6)));
+  const trValues = orderedEntries
+    .map((entry) => entry.sidecar?.RepetitionTime)
+    .filter((v) => typeof v === "number" && Number.isFinite(v) && v > 0);
+  const trMs =
+    trValues.length === orderedEntries.length && Math.max(...trValues) - Math.min(...trValues) <= 1e-4
+      ? Number((trValues[0] * 1000).toPrecision(6))
+      : null;
+  const echoSpacingMs = spec.key === "EchoTime" ? computeUniformEchoSpacing(values) : null;
   return {
     file,
     key: spec.key,
@@ -164,5 +229,7 @@ export async function stackMultiContrastVolumes(niftis, sidecars, { role = "imag
     count: orderedEntries.length,
     label: spec.label,
     unit: spec.unit,
+    echoSpacingMs,
+    trMs,
   };
 }

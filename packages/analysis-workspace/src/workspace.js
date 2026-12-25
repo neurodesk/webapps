@@ -38,16 +38,43 @@ function compute(makeWorker, inputs, parameters, signal, meta) {
   });
 }
 
-function timingParameterFor(key, parameters) {
-  const candidates =
-    key === "EchoTime"
-      ? ["times", "echoTimesMs", "timesMs"]
-      : key === "InversionTime"
-      ? ["inversionTimesMs"]
-      : key === "FlipAngle"
-      ? ["flipAnglesDeg"]
-      : [];
-  return candidates.find((name) => Object.hasOwn(parameters, name)) ?? null;
+function prefillsForStacked(stacked, parameters) {
+  const updates = [];
+  const listParam =
+    stacked.key === "EchoTime"
+      ? ["times", "echoTimesMs", "timesMs"].find((name) => Object.hasOwn(parameters, name))
+      : stacked.key === "InversionTime"
+      ? Object.hasOwn(parameters, "inversionTimesMs")
+        ? "inversionTimesMs"
+        : null
+      : stacked.key === "FlipAngle"
+      ? Object.hasOwn(parameters, "flipAnglesDeg")
+        ? "flipAnglesDeg"
+        : null
+      : null;
+  if (listParam) {
+    updates.push({ param: listParam, value: stacked.values.join(",") });
+  } else if (stacked.key === "EchoTime" && Object.hasOwn(parameters, "echoSpacingMs") && stacked.echoSpacingMs != null) {
+    updates.push({ param: "echoSpacingMs", value: String(stacked.echoSpacingMs) });
+  }
+  if (stacked.key === "FlipAngle" && Object.hasOwn(parameters, "mode")) {
+    const modeSpec = parameters.mode;
+    if (modeSpec.enum?.includes("vfa")) {
+      updates.push({ param: "mode", value: "vfa" });
+    }
+    if (Object.hasOwn(parameters, "trMs") && stacked.trMs != null) {
+      const trSpec = parameters.trMs;
+      if (stacked.trMs >= (trSpec.minimum ?? 0) && stacked.trMs <= (trSpec.maximum ?? Infinity)) {
+        updates.push({ param: "trMs", value: String(stacked.trMs) });
+      }
+    }
+  } else if (stacked.key === "InversionTime" && Object.hasOwn(parameters, "mode")) {
+    const modeSpec = parameters.mode;
+    if (modeSpec.enum?.includes("ir") && $("mode")?.value === "vfa") {
+      updates.push({ param: "mode", value: "ir" });
+    }
+  }
+  return updates;
 }
 
 export function createAnalysis({
@@ -93,15 +120,17 @@ export function createAnalysis({
     const outputs = await readImageFiles(files, { signal, niftiOnly: false });
     const sidecars = new Map();
     const niftis = [];
+    const allowTiff = Array.isArray(spec.formats) && spec.formats.includes("tiff");
     for (const file of outputs) {
-      if (/\.json$/i.test(file?.name || "")) {
-        sidecars.set(niftiStem(file.name), file);
-      } else if (!/(?:^|\.)(?:bvals?|bvecs?)$/i.test(file?.name || "")) {
+      const name = file?.name || "";
+      if (/\.json$/i.test(name)) {
+        sidecars.set(niftiStem(name), file);
+      } else if (/\.nii(\.gz)?$/i.test(name) || (allowTiff && /\.tiff?$/i.test(name))) {
         niftis.push(file);
       }
     }
     if (niftis.length === 1) {
-      return { files: niftis, prefill: null, note: null };
+      return { files: niftis, prefills: [], note: null };
     }
     if (!niftis.length) {
       throw new Error("Choose one NIfTI or one DICOM series per scan field.");
@@ -109,6 +138,13 @@ export function createAnalysis({
     const expects4D = /\b4D\b/i.test(spec.description) || role === "echoes";
     if (!expects4D) {
       const split = await describeSplitVolumes(niftis, sidecars);
+      if (split.isMixedMagnitudePhase) {
+        throw new Error(
+          "This DICOM series mixes magnitude and phase volumes. Choose a single 3D volume for " +
+            spec.description +
+            "."
+        );
+      }
       if (split.isMultiEcho) {
         throw new Error(
           "This DICOM series was split into " +
@@ -121,15 +157,14 @@ export function createAnalysis({
       throw new Error("Choose one NIfTI or one DICOM series per scan field (found " + niftis.length + " volumes).");
     }
     const stacked = await stackMultiContrastVolumes(niftis, sidecars, { role, description: spec.description });
-    const param = timingParameterFor(stacked.key, operation.parameters);
-    const prefill = param ? { param, value: stacked.values.join(",") } : null;
-    const note =
-      "Stacked " +
-      stacked.count +
-      " " +
-      stacked.label +
-      (prefill ? " (" + stacked.key + ": " + prefill.value + (stacked.unit ? " " + stacked.unit : "") + ")" : "");
-    return { files: [stacked.file], prefill, note, count: stacked.count, label: stacked.label };
+    const prefills = prefillsForStacked(stacked, operation.parameters);
+    const detail = prefills.length
+      ? " (" + prefills.map((p) => p.param + "=" + p.value).join(", ") + ")"
+      : stacked.key === "EchoTime" && Object.hasOwn(operation.parameters, "echoSpacingMs") && stacked.echoSpacingMs == null
+      ? " (non-uniform echo spacing; verify echoSpacingMs)"
+      : "";
+    const note = "Stacked " + stacked.count + " " + stacked.label + detail;
+    return { files: [stacked.file], prefills, note, count: stacked.count, label: stacked.label };
   }
   function applyInitialOrder(role, files) {
     orderWarnings.delete(role);
@@ -334,6 +369,14 @@ export function createAnalysis({
     invalidate();
     progress.reset("Visit order updated");
     sync();
+    const info = $(role + "Files");
+    const preferredLabel = "Move " + item.name + (to < from ? " earlier" : " later");
+    const fallbackLabel = "Move " + item.name + (to < from ? " later" : " earlier");
+    const buttons = [...info.querySelectorAll("button")];
+    const target =
+      buttons.find((btn) => btn.getAttribute("aria-label") === preferredLabel && !btn.disabled) ??
+      buttons.find((btn) => btn.getAttribute("aria-label") === fallbackLabel && !btn.disabled);
+    target?.focus();
     void showInputPreview();
   }
   function sync() {
@@ -497,8 +540,11 @@ export function createAnalysis({
           userOrdered.delete(role);
           orderWarnings.delete(role);
         }
-        if (scanInfo?.prefill) {
-          $(scanInfo.prefill.param).value = scanInfo.prefill.value;
+        if (scanInfo?.prefills?.length) {
+          for (const { param, value } of scanInfo.prefills) {
+            const control = $(param);
+            if (control) control.value = value;
+          }
         }
         if (scanInfo?.note) {
           log.log(scanInfo.note);
