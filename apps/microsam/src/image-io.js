@@ -262,9 +262,13 @@ export function writeLabelsTiff(labels, width, height, depth = 1, pixelSize = nu
   const xy = hasX || hasY ? { x: hasX ? pixelSize.x : pixelSize.y, y: hasY ? pixelSize.y : pixelSize.x } : null;
   if (depth <= 1 && !xy) return writeLabelTiff(labels, width, height);
   const zSpacing = depth > 1 && pixelSize?.z > 0 ? pixelSize.z : null;
-  const unit = xy || zSpacing ? "micron" : null;
-  const description = imagejDescription({ slices: depth, spacing: zSpacing, unit });
-  return writeTiffStack({ width, height, data, pixelSize: xy, description });
+  const useNm = Boolean(xy && Math.min(xy.x, xy.y) < 0.001);
+  const scale = useNm ? 1000 : 1;
+  const scaledXy = xy ? { x: xy.x * scale, y: xy.y * scale } : null;
+  const scaledZ = zSpacing !== null ? zSpacing * scale : null;
+  const unit = xy || zSpacing ? (useNm ? "nm" : "micron") : null;
+  const description = imagejDescription({ slices: depth, spacing: scaledZ, unit });
+  return writeTiffStack({ width, height, data, pixelSize: scaledXy, description });
 }
 
 /**

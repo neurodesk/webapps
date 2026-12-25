@@ -211,18 +211,46 @@ function detectTimeUnit(header) {
     };
   }
 
-  const suffixMatch = trimmed.match(/(?:_|\.\.)([a-zA-Zµμ]+)\.*$/);
-  if (suffixMatch) {
-    const matched = matchTimeUnitToken(suffixMatch[1]);
-    if (matched) {
-      return {
-        scale: matched.scale,
-        unit: matched.unit,
-        hasExplicitUnit: true,
-        unknownUnit: null,
-        ambiguousUnits: null,
-      };
+  const suffixUnits = [];
+  for (const m of trimmed.matchAll(/_([a-zA-Zµμ]+)\b/g)) {
+    const matched = matchTimeUnitToken(m[1]);
+    if (!matched) continue;
+    let start = m.index;
+    while (start > 0 && /[\wµμ]/.test(trimmed[start - 1])) {
+      start--;
     }
+    const word = trimmed.slice(start, m.index + m[0].length);
+    for (const part of word.split("_").slice(1)) {
+      const u = matchTimeUnitToken(part);
+      if (u && !suffixUnits.some((s) => s.unit === u.unit)) {
+        suffixUnits.push(u);
+      }
+    }
+  }
+  const rSuffixMatch = trimmed.match(/\.\.([a-zA-Zµμ]+)\.*$/);
+  if (rSuffixMatch) {
+    const matched = matchTimeUnitToken(rSuffixMatch[1]);
+    if (matched && !suffixUnits.some((s) => s.unit === matched.unit)) {
+      suffixUnits.push(matched);
+    }
+  }
+  if (suffixUnits.length === 1) {
+    return {
+      scale: suffixUnits[0].scale,
+      unit: suffixUnits[0].unit,
+      hasExplicitUnit: true,
+      unknownUnit: null,
+      ambiguousUnits: null,
+    };
+  }
+  if (suffixUnits.length > 1) {
+    return {
+      scale: 1,
+      unit: "s",
+      hasExplicitUnit: false,
+      unknownUnit: null,
+      ambiguousUnits: suffixUnits.map((s) => s.unit),
+    };
   }
 
   if (firstUnknownBracket == null) {

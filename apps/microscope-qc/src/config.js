@@ -80,3 +80,18 @@ export function mergeHeaderMetadata(currentValues, decoded, metadataFilled = new
     .map(([k]) => k);
   return { values: nextValues, metadataFilled: nextFilled, recorded };
 }
+
+/**
+ * Removes header-filled tracking only for fields explicitly supplied by automation parameters,
+ * keeping tracking intact on fields carried over from file metadata.
+ */
+export function clearMetadataFilledForParameters(metadataFilled, parameters = null) {
+  const next = new Set(metadataFilled);
+  if (!parameters) return next;
+  for (const [id, value] of Object.entries(parameters)) {
+    if (value !== undefined && value !== null) {
+      next.delete(id);
+    }
+  }
+  return next;
+}

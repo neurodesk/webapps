@@ -18,7 +18,7 @@ import {
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { writeTiffStack } from "@neurodesk/webapp-components/file-io/tiff";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
-import { ANALYSES, APP, SettingsError, boxHalfWidth, checkFileSize, mergeHeaderMetadata, provenance, readSettings, saturationLevel, suggestedAnalysis } from "./config.js";
+import { ANALYSES, APP, SettingsError, boxHalfWidth, checkFileSize, clearMetadataFilledForParameters, mergeHeaderMetadata, provenance, readSettings, saturationLevel, suggestedAnalysis } from "./config.js";
 import { maxProjection } from "./core/psf.js";
 import {
   beadRecords,
@@ -275,13 +275,13 @@ function formValues() {
   return values;
 }
 
-function showSettings(settings) {
+function showSettings(settings, parameters = null) {
   for (const id of SETTING_IDS) {
     if (settings[id] !== undefined && settings[id] !== null) {
       $(id).value = String(settings[id]);
-      metadataFilled.delete(id);
     }
   }
+  metadataFilled = clearMetadataFilledForParameters(metadataFilled, parameters);
   for (const id of CHECK_IDS) if (settings[id] !== undefined) $(id).checked = settings[id];
   updateAnalysisFields();
 }
@@ -497,7 +497,7 @@ registerAppAutomation({
     "run-qc": async ({ inputs, parameters, signal }) => {
       await loadFiles(Promise.resolve(inputs.image), signal);
       const settings = readSettings({ ...formValues(), ...parameters });
-      showSettings(settings);
+      showSettings(settings, parameters);
       return runQc(signal, settings);
     },
   },
