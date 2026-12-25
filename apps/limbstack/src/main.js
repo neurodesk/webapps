@@ -846,14 +846,8 @@ function renderReportTable(result) {
 
 function matchBaseFileForMask(maskArtifact, maskVol) {
   const baseArt = findMatchingBaseArtifact(maskArtifact);
-  const exactGrid = Boolean(
-    baseArt?.dims && maskArtifact?.dims && baseArt?.affine && maskArtifact?.affine
-    && baseArt.dims[0] === maskArtifact.dims[0]
-    && baseArt.dims[1] === maskArtifact.dims[1]
-    && baseArt.dims[2] === maskArtifact.dims[2]
-    && baseArt.affine.every((v, i) => v === maskArtifact.affine[i]),
-  );
-  if (exactGrid) {
+  // The editor refuses a base image whose grid differs from the mask's even by float32 rounding
+  if (artifactGridMatches(baseArt, maskArtifact) && baseArt.affine.every((v, i) => v === maskArtifact.affine[i])) {
     return new File([baseArt.bytes], baseArt.filename);
   }
   const baseVol = parseNiftiBuffer(baseArt.bytes);
@@ -935,9 +929,7 @@ function prepareEditableLabels(labelArtifact) {
   };
 
   if (carriedLabels) {
-    for (const [orig, info] of carriedLabels) {
-      registerLabel(orig, info.name);
-    }
+    for (const [orig, { name }] of carriedLabels) registerLabel(orig, name);
   }
 
   const remapped = new Uint8Array(segVol.data.length);
@@ -948,7 +940,7 @@ function prepareEditableLabels(labelArtifact) {
   }
 
   const colormapRois = [
-    ...(carriedLabels ? [...carriedLabels.entries()].map(([orig, { color }]) => ({ labelValues: [orig], color })) : []),
+    ...(carriedLabels ? [...carriedLabels].map(([orig, { color }]) => ({ labelValues: [orig], color })) : []),
     ...(lastResult?.rois ?? []),
   ];
   const editColormap = buildEditableLabelColormap(editToOrig, colormapRois, editLabelNames);
@@ -1277,7 +1269,7 @@ async function runPipeline(optionOverrides = {}, externalSignal = null) {
 async function runRetrack(editedLabelsBytes = null) {
   if (busy || !activeWorker) return;
   const options = readUiOptions();
-  const tracking = Boolean(options.runTractography);
+  const tracking = options.runTractography;
   const controller = new AbortController();
   activeAbort = controller;
   busy = true;

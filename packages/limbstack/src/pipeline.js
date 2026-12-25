@@ -21,6 +21,13 @@ import { buildBinaryRoiMask, detectLabelSpace, extractMuscleRois } from "./muscl
 import { trackMuscleFibers } from "./tractography.js";
 import { computeMuscleMetrics } from "./metrics.js";
 
+function throwIfCancelled(signal) {
+  if (!signal?.aborted) return;
+  const err = new Error("Processing cancelled.");
+  err.name = "AbortError";
+  throw err;
+}
+
 /**
  * Stage 5: per-muscle deterministic fibre tractography (optional) and quantitative metrics.
  * Shared by the full pipeline and the worker's label-edit / re-tracking path.
@@ -39,13 +46,7 @@ export function runMuscleTractographyAndMetrics(state, options = {}) {
     signal = null,
   } = options;
 
-  const checkAbort = () => {
-    if (signal?.aborted) {
-      const err = new Error("Processing cancelled.");
-      err.name = "AbortError";
-      throw err;
-    }
-  };
+  const checkAbort = () => throwIfCancelled(signal);
 
   const tracts = [];
   const metrics = [];
@@ -72,7 +73,7 @@ export function runMuscleTractographyAndMetrics(state, options = {}) {
       : null;
 
     let tractResult = null;
-    const willTrack = Boolean(runTractography && state.dtiStitched && dtiMask);
+    const willTrack = runTractography && dtiMask;
     onProgress(
       progressStart + (rIdx / rois.length) * progressSpan,
       willTrack
@@ -161,13 +162,7 @@ export async function runLimbStackPipeline(study, options = {}, engines = {}) {
     signal = null,
   } = options;
 
-  const checkAbort = () => {
-    if (signal?.aborted) {
-      const err = new Error("Processing cancelled.");
-      err.name = "AbortError";
-      throw err;
-    }
-  };
+  const checkAbort = () => throwIfCancelled(signal);
 
   const results = {
     fseNative: null,
