@@ -128,12 +128,13 @@ test('a shard replays the newest steps its own branch or main recorded, and noth
   assert.deepEqual(await restore([artifact(1, 21), artifact(2, 23, { branch: 'topic' })], { branch: 'topic' }), replays('2'));
   assert.deepEqual(await restore([artifact(1, 21), artifact(2, 23, { branch: 'other' })], { branch: 'topic' }), replays('1'), 'a branch starts from main, not from another branch');
   assert.deepEqual(await restore([artifact(1, 22), artifact(2, 23, { run: 21 })]), replays('1'), 'a re-run of an older run recorded an older site');
-  assert.deepEqual(await restore([artifact(1, 21), artifact(2, 22, { run: 21 })]), replays('2'), 'a re-run of the newest run replaces its first attempt');
+  // GitHub lists the newest upload first, and jq's max_by returns the last of equals.
+  assert.deepEqual(await restore([artifact(2, 22, { run: 21 }), artifact(1, 21)]), replays('2'), 'a re-run of the newest run replaces its first attempt');
   assert.deepEqual(await restore([artifact(1, 21), artifact(2, 23, { expired: true })]), replays('1'));
   assert.deepEqual(await restore([]), { steps: null, uploads: true, annotation: '::notice::' }, 'the first run records a new set');
   assert.deepEqual(await restore([artifact(1, 21)], { cancelled: true }), { ...replays('1'), uploads: false });
 
-  // It may finish after a nightly it overlapped, and would then replace that complete set.
+  // Started during a nightly, it counts as the newer run and would replace that complete set.
   assert.deepEqual(await restore([artifact(1, 21)], { apps: 'niimath' }), { ...replays('1'), uploads: false }, 'a run of some apps on main');
   assert.deepEqual(await restore([artifact(1, 21)], { apps: 'niimath', branch: 'topic' }), replays('1'), 'a run of some apps on a branch');
 

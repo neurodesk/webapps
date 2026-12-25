@@ -803,8 +803,8 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7
-      # A run of some apps on main can finish after a nightly it overlapped, so it uploads
-      # nothing: its set would replace the complete one.
+      # A run of some apps on main uploads nothing: one started during a nightly counts as
+      # the newer run, and its set would replace the complete one.
       - name: Keep the recorded steps for the next run
         if: ${{ !cancelled() && steps.recorded.outputs.keep == 'true' && (github.ref_name != 'main' || !inputs.agentic_apps) }}
         uses: actions/upload-artifact@v7
