@@ -15,6 +15,7 @@ import { downloadBlob, downloadFile } from '@neurodesk/webapp-components/file-io
 import { readNiftiVolumeAsync, writeNiftiVolume } from '@neurodesk/webapp-components/file-io/nifti-volume';
 import { readImageFiles, runDcm2niix } from '@neurodesk/runtime-support/dcm2niix-client';
 import { createNiivueAdapter, createRunState, registerAppAutomation } from '@neurodesk/webapp-components/automation';
+import { checkRodentFov, scaleVoxelSizes } from '@neurodesk/brainchomp';
 import examples from '../examples.json';
 import { APP, DEFAULT_OPENING_RADIUS } from './config.js';
 import { applyWorldRemap, availableDirections, buildReorientMatrix, DIR_NAMES, outputNames } from './orient.js';
@@ -124,6 +125,7 @@ function refreshControls() {
   picker.disabled = busy;
   $('backend').disabled = busy;
   $('opening').disabled = busy;
+  $('divideBy10Button').disabled = busy || !source || Boolean(editing);
   $('reorientButton').disabled = busy || !source || Boolean(editing);
   $('runButton').disabled = busy || !source;
   $('reportBtn').disabled = busy || runs.snapshot().state !== 'succeeded';
@@ -283,6 +285,9 @@ async function importImages(filesSource, signal) {
   $('emptyState').hidden = false;
   $('viewerNotice').hidden = true;
   $('location').textContent = '';
+  $('fovWarning').hidden = true;
+  $('fovWarning').textContent = '';
+  $('divideBy10Button').hidden = true;
   const cancelled = resetOutputs();
   $('fileInfo').hidden = true;
   picker.setHasFiles(false);
@@ -303,10 +308,16 @@ async function importImages(filesSource, signal) {
     resetOutputs();
     $('fileInfo').hidden = false;
     $('fileInfo').textContent = `${source.name} · ${formatVoxelInfo(volume)}`;
+    const fovCheck = checkRodentFov(volume);
+    $('fovWarning').hidden = fovCheck.ok;
+    $('fovWarning').textContent = fovCheck.ok ? '' : fovCheck.message;
+    $('divideBy10Button').hidden = fovCheck.ok;
     picker.setHasFiles(true);
     await show(source, 'original');
-    job.run.ready('Image loaded · ready to extract rodent brain');
-    finish(job, { success: true, message: 'Image loaded · ready to extract rodent brain' });
+    const loadMessage = fovCheck.ok ? 'Image loaded · ready to extract rodent brain' : fovCheck.message;
+    job.run.ready(loadMessage);
+    finish(job, { success: true, message: loadMessage });
+    if (!fovCheck.ok) log.log(`Warning: ${fovCheck.message}`, 'warning');
     log.log(`Loaded ${source.name} (${formatVoxelInfo(volume)})`);
     return true;
   } catch (error) {
@@ -393,6 +404,26 @@ async function applyReorient(picks) {
 }
 
 $('reorientButton').onclick = openReorientDialog;
+
+async function applyDivideBy10() {
+  if (!source || !sourceVolume || state.phase !== 'idle' || editing) return;
+  const nextVolume = scaleVoxelSizes(sourceVolume, 0.1);
+  const bytes = writeNiftiVolume(nextVolume, 'Voxel sizes divided by 10 with Brainchomp');
+  const nextName = source.name.replace(/\.nii(\.gz)?$/i, '_div10.nii');
+  source = new File([bytes], nextName, { type: 'application/x-nifti' });
+  sourceVolume = nextVolume;
+  const cancelled = resetOutputs();
+  await cancelled;
+  const fovCheck = checkRodentFov(nextVolume);
+  $('fovWarning').hidden = fovCheck.ok;
+  $('fovWarning').textContent = fovCheck.ok ? '' : fovCheck.message;
+  $('divideBy10Button').hidden = fovCheck.ok;
+  $('fileInfo').textContent = `${source.name} · ${formatVoxelInfo(nextVolume)}`;
+  await show(source, 'original');
+  status(fovCheck.ok ? 'Divided voxel sizes by 10 · ready to extract rodent brain' : fovCheck.message);
+}
+
+$('divideBy10Button').onclick = () => void applyDivideBy10();
 
 async function extractBrain(parameters, { signal, progress: reportProgress = () => {} } = {}) {
   if (!source || state.phase !== 'idle') throw new Error('Load a rodent MRI image before extracting.');

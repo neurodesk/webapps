@@ -12,9 +12,55 @@ export const UPSTREAM_REVISION = '51a90203f497cea6b3cf01e34bd113f8c2a6292c';
 export const BRAINCHOMP_LIB_REVISION = '95c8b9bd186f0fcffabb797e1fe770c26659750e';
 export const DEFAULT_OPENING_RADIUS = 4;
 export const MAX_OPENING_RADIUS = 64;
+// Brainchomp resamples to a 256^3 0.1 mm (25.6 mm) cube; rodent head MRI FOVs are ~15-60 mm,
+// whereas x10 human-scaled rodent headers (common on OpenNeuro) have FOVs >= 120 mm.
+export const MAX_RODENT_FOV_MM = 80;
 
 export function voxelVolumeMm3(affine) {
   return Math.abs(affineDeterminant3(affine));
+}
+
+export function volumeFovMm(volume) {
+  return [0, 1, 2].map((axis) => {
+    const spacing = Math.hypot(
+      volume.affine[0][axis],
+      volume.affine[1][axis],
+      volume.affine[2][axis],
+    );
+    return spacing * volume.dims[axis];
+  });
+}
+
+export function checkRodentFov(volume) {
+  const fovMm = volumeFovMm(volume);
+  const maxFovMm = Math.max(...fovMm);
+  if (maxFovMm > MAX_RODENT_FOV_MM) {
+    const formatted = fovMm.map((v) => Math.round(v)).join(' × ');
+    return {
+      ok: false,
+      fovMm,
+      maxFovMm,
+      message: `Field of view is ${formatted} mm (above ${MAX_RODENT_FOV_MM} mm for a rodent head); voxel sizes look ×10 human-scaled. Divide voxel sizes by 10 before extracting.`,
+    };
+  }
+  return { ok: true, fovMm, maxFovMm, message: null };
+}
+
+export function scaleVoxelSizes(volume, factor) {
+  if (!Number.isFinite(factor) || factor <= 0) {
+    throw new Error(`Scale factor must be a positive finite number, got ${factor}`);
+  }
+  const scaledAffine = [0, 1, 2].map((row) =>
+    [0, 1, 2, 3].map((col) => volume.affine[row][col] * factor),
+  );
+  scaledAffine.push([0, 0, 0, 1]);
+  return {
+    data: volume.data,
+    dims: [...volume.dims],
+    affine: scaledAffine,
+    version: volume.version ?? null,
+    transforms: null,
+  };
 }
 
 export function readNifti3d(bytes, options = {}) {
@@ -46,6 +92,10 @@ export function validateOptions({
  * Prepare the temporary remapped NIfTI-1 buffer expected by brainchomp-lib.
  */
 export function prepareModelInput(volume) {
+  const fovCheck = checkRodentFov(volume);
+  if (!fovCheck.ok) {
+    throw new Error(fovCheck.message);
+  }
   const remappedAffine = applyWorldRemap(volume.affine, INPUT_WORLD_REMAP);
   return writeNiftiVolume(
     { data: volume.data, dims: volume.dims, affine: remappedAffine, version: 1 },
