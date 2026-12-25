@@ -1,5 +1,12 @@
 # @neurodesk/bison
 
+## 0.3.20261225
+
+### Patch Changes
+
+- Updated dependencies
+  - @neurodesk/ants-denoise@0.5.20261225
+
 ## 0.3.20261220
 
 ### Patch Changes

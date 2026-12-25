@@ -1,5 +1,18 @@
 # ants-denoise
 
+## 0.5.20261225
+
+### Minor Changes
+
+- Enable the shared responsive inline viewer contrast controls (Min/Max, W/L, Auto, Reset, and time-sliced background refinement) across 53 NiiVue webapps.
+
+### Patch Changes
+
+- `ants-denoise --report` writes the same envelope as the other scanner command lines (`schemaVersion`, `app`, `operation` and `ok`), so scanner wrappers can check which tool wrote the report.
+- Open a selected result directly in another app on the same site. The result picker lists apps that accept the file format, leaves original inputs out and keeps individual downloads available. Table transfers preserve the original cell text while downloaded CSV files keep their spreadsheet protection.
+- Updated dependencies
+  - @neurodesk/ants-denoise@0.5.20261225
+
 ## 0.3.20261220
 
 ### Minor Changes

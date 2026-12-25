@@ -1,5 +1,17 @@
 # @neurodesk/sdc
 
+## 0.9.20261225
+
+### Minor Changes
+
+- 4b9b3de: Add Synb0-DisCo: from one DWI series and a T1w, a synthetic undistorted b0 (the Synb0-DisCo v3.1 network's five folds in ONNX Runtime Web, with N4, MindGrab and greedy-rs in place of FreeSurfer, FSL and ANTs), then the field against it with B-spline PE-polar and the corrected DWI series. It warns when the T1w-to-MNI registration looks wrong.
+
+### Patch Changes
+
+- eddfa77: Two `sdc` runs started together on an empty cache no longer fail with `ENOENT` while downloading the prior. The Node API's Synb0-DisCo files are cached the same way.
+- Updated dependencies
+  - @neurodesk/ants-denoise@0.5.20261225
+
 ## 0.8.20261220
 
 ### Patch Changes

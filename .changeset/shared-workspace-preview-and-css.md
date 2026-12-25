@@ -1,7 +1,6 @@
 ---
 "@neurodesk/analysis-workspace": patch
 "@neurodesk/webapp-components": patch
-"dwicorrect": patch
 ---
 
 Fix shared workspace input previews, table/chart readability, contrast formatting, NIfTI display scaling, and publisher example caching:
