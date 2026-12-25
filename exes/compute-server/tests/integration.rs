@@ -1231,14 +1231,15 @@ async fn plain_http_checks_the_host_name_on_every_route() {
     let www = tempfile::tempdir().unwrap();
     std::fs::write(www.path().join("index.html"), "<html>bundled</html>").unwrap();
 
-    // Invalid --allow-host values are refused at start-up.
+    // Invalid --allow-host values are refused before start-up creates state.
     for bad in [
         "https://proxy.example",
         "proxy.example:8765",
         "proxy.example/api",
     ] {
         let dir = tempfile::tempdir().unwrap();
-        let mut config = ServeConfig::simulated(dir.path().to_path_buf(), TOKEN);
+        let data_dir = dir.path().join("data");
+        let mut config = ServeConfig::simulated(data_dir.clone(), TOKEN);
         config.allow_hosts = vec![bad.to_string()];
         assert!(
             server::start(config)
@@ -1249,6 +1250,7 @@ async fn plain_http_checks_the_host_name_on_every_route() {
                 .contains("--allow-host"),
             "{bad}"
         );
+        assert!(!data_dir.exists(), "{bad}: data_dir should not be created");
     }
 
     for strict_origins in [false, true] {
