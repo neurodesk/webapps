@@ -1,5 +1,13 @@
 # @neurodesk/limbstack
 
+## 0.2.20261225
+
+### Patch Changes
+
+- 1e9e9c5: Mask edits are no longer lost: while an edit is open, a run, download, new study or TractStudio handoff cannot start until you apply or cancel it. Left and right masks of one muscle, such as `left_GM` and `right_GM`, now give separate results (`GM_L`, `GM_R`) instead of overwriting each other. Loading a new study now clears the report, tracts and pending result views of the previous one. A study without diffusion images no longer offers a label edit that it could not apply, and the study stays locked while masks or transforms are read. When separate masks and a label map are both loaded, only the masks are used and shown.
+- 5e40942: Show "Preparing outputs…" in LimbStack while a run writes its files, and report completion only when they can be viewed and downloaded. Results appear sooner because the ZIP bundle is built when you download it instead of on every run, and the inputs of the eddy correction are no longer compressed.
+- Fix MSK webapp audit defects: pass the full discrete 28-ROI muscle colormap into NiiVue's drawing layer during `limbstack` mask editing, display the segmented muscle overlay with active result highlighting after processing, and add full MuscleMap thigh/pelvis label names and automatic anatomy detection; drive `footer#status` via `ProgressManager` on example loads and keep the example info icon inline in `musclemap`; clamp `maxOffResonanceHz` cleanly to the uniform-TE Nyquist half-period with periodic ICM wrapping and an informational note/hint in `dixon-fat`; and prevent `carotid-flow` sidebar metrics (`PI`) from wrapping mid-number.
+
 ## 0.2.20261223
 
 ### Patch Changes

@@ -1,5 +1,4 @@
 ---
-"ants-denoise": minor
 "aurora": minor
 "blastct": minor
 "brainqcnet": minor

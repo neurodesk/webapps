@@ -1,6 +1,4 @@
 ---
-"@neurodesk/limbstack": patch
-"limbstack": patch
 "musclemap": patch
 "@neurodesk/dixon-fat": patch
 "dixon-fat": patch

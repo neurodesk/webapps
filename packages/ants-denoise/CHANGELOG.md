@@ -1,5 +1,11 @@
 # @neurodesk/ants-denoise
 
+## 0.5.20261225
+
+### Patch Changes
+
+- `ants-denoise --report` writes the same envelope as the other scanner command lines (`schemaVersion`, `app`, `operation` and `ok`), so scanner wrappers can check which tool wrote the report.
+
 ## 0.3.20261220
 
 ### Minor Changes

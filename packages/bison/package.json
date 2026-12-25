@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/bison",
-  "version": "0.3.20261220",
+  "version": "0.3.20261225",
   "description": "BISON brain tissue and white matter hyperintensity segmentation for browsers and the command line",
   "type": "module",
   "private": true,
