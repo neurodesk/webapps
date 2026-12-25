@@ -201,9 +201,9 @@ fn a_chain_from_import_to_postprocess_follows_real_references() {
     );
     assert!(motion.lines[0]
         .starts_with("Simulated run of: mpirun --bind-to none -np 2 relion_run_motioncorr_mpi "));
-    let micrograph = fixture.mrc("MotionCorr/job002/Movies/a.mrc");
+    let micrograph = fixture.mrc("MotionCorr/job002/Import/job001/data/a.mrc");
     assert_eq!((micrograph.nx, micrograph.ny, micrograph.nz), (64, 64, 1));
-    let metadata = fixture.star("MotionCorr/job002/Movies/b.star");
+    let metadata = fixture.star("MotionCorr/job002/Import/job001/data/b.star");
     assert_eq!(
         metadata[0].pair("rlnMicrographGainName"),
         Some("/data/facility/gain.mrc")
@@ -237,7 +237,7 @@ fn a_chain_from_import_to_postprocess_follows_real_references() {
     let ctf = fixture.table("CtfFind/job003/micrographs_ctf.star", "micrographs");
     assert_eq!(
         column(&ctf, "rlnCtfImage")[0],
-        "CtfFind/job003/Movies/a.ctf:mrc"
+        "CtfFind/job003/Import/job001/data/a.ctf:mrc"
     );
     fixture.run(
         "autopick",
@@ -246,7 +246,7 @@ fn a_chain_from_import_to_postprocess_follows_real_references() {
     );
     assert_eq!(
         fixture
-            .table("AutoPick/job004/Movies/a_autopick.star", "")
+            .table("AutoPick/job004/Import/job001/data/a_autopick.star", "")
             .rows
             .len(),
         4
@@ -260,13 +260,16 @@ fn a_chain_from_import_to_postprocess_follows_real_references() {
     assert_eq!(particles.rows.len(), 12);
     assert_eq!(
         column(&particles, "rlnImageName")[5],
-        "000002@Extract/job005/Movies/b.mrcs"
+        "000002@Extract/job005/Import/job001/data/b.mrcs"
     );
     assert_eq!(
         column(&particles, "rlnMicrographName")[0],
-        "MotionCorr/job002/Movies/a.mrc"
+        "MotionCorr/job002/Import/job001/data/a.mrc"
     );
-    assert_eq!(fixture.mrc("Extract/job005/Movies/a.mrcs").nz, 4);
+    assert_eq!(
+        fixture.mrc("Extract/job005/Import/job001/data/a.mrcs").nz,
+        4
+    );
 
     let class2d = fixture.run(
         "class2d",
@@ -399,7 +402,7 @@ fn a_reference_to_a_vanished_file_fails_the_job() {
     };
     assert_eq!(
         message,
-        "MotionCorr/job002/Movies/b.star references Import/job001/data/b.tiff, which does not exist"
+        "MotionCorr/job002/Import/job001/data/b.star references Import/job001/data/b.tiff, which does not exist"
     );
     let directory = fixture.project.join(&failed.directory);
     assert!(directory.join("RELION_JOB_EXIT_FAILURE").is_file());
@@ -432,7 +435,7 @@ fn image_indices_beyond_a_stack_fail() {
         json!({ "micrographs": "CtfFind/job003/micrographs_ctf.star", "coordinates": "AutoPick/job004/autopick.star" }),
         json!({}),
     );
-    let stack = fixture.file("Extract/job005/Movies/a.mrcs");
+    let stack = fixture.file("Extract/job005/Import/job001/data/a.mrcs");
     std::fs::write(
         &stack,
         mrc::write(
@@ -455,7 +458,7 @@ fn image_indices_beyond_a_stack_fail() {
     assert_eq!(
         failed.end,
         SimulatedEnd::Failed(
-            "Extract/job005/particles.star references image 4 of Extract/job005/Movies/a.mrcs, which has 3".into()
+            "Extract/job005/particles.star references image 4 of Extract/job005/Import/job001/data/a.mrcs, which has 3".into()
         )
     );
 }
@@ -537,10 +540,21 @@ fn log_lines_and_launch_lines() {
         (Some(3), "Extract/job005/a.mrcs")
     );
     assert_eq!(
-        parse_reference("CtfFind/job003/Movies/a.ctf:mrc"),
-        (None, "CtfFind/job003/Movies/a.ctf")
+        parse_reference("CtfFind/job003/Import/job001/data/a.ctf:mrc"),
+        (None, "CtfFind/job003/Import/job001/data/a.ctf")
     );
-    assert_eq!(stem("/data/x/FoilHole_1.tiff"), "FoilHole_1");
+    assert_eq!(
+        without_extension("Import/job001/data/FoilHole_1.tiff"),
+        "Import/job001/data/FoilHole_1"
+    );
+    assert_eq!(
+        micrograph_base("MotionCorr/job002/Import/job001/data/FoilHole_1.mrc"),
+        "Import/job001/data/FoilHole_1"
+    );
+    assert_eq!(
+        micrograph_base("Import/job001/data/FoilHole_1.mrc"),
+        "data/FoilHole_1"
+    );
     let resolution = fsc_resolution(1.0, 0.143);
     assert!(resolution > 2.0 && resolution < 3.0, "{resolution}");
 }

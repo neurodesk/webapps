@@ -392,11 +392,11 @@ test('a simulated RELION chain from import to postprocess follows real reference
   assert.ok(fractions.length >= 3);
   assert.ok(fractions.every((value, index) => index === 0 || value >= fractions[index - 1]), 'progress never decreases');
   assert.equal(fractions.at(-1), 1);
-  for (const name of ['gain.mrc', 'corrected_micrographs.star', 'Movies/FoilHole_1.mrc', 'Movies/FoilHole_3.star']) assert.ok(outputNames(motioncorr).includes(`MotionCorr/job002/${name}`), name);
+  for (const name of ['gain.mrc', 'corrected_micrographs.star', 'Import/job001/data/FoilHole_1.mrc', 'Import/job001/data/FoilHole_3.star']) assert.ok(outputNames(motioncorr).includes(`MotionCorr/job002/${name}`), name);
   const motionLog = await (await client.output(motioncorr.id, 'MotionCorr/job002/run.out')).text();
   if (!external) assert.match(motionLog, /mpirun --bind-to none -np 2 relion_run_motioncorr_mpi /);
   assert.match(motionLog, /--gainref MotionCorr\/job002\/gain\.mrc/);
-  const micrograph = readMrcHeader(Buffer.from(await (await client.output(motioncorr.id, 'MotionCorr/job002/Movies/FoilHole_1.mrc')).arrayBuffer()));
+  const micrograph = readMrcHeader(Buffer.from(await (await client.output(motioncorr.id, 'MotionCorr/job002/Import/job001/data/FoilHole_1.mrc')).arrayBuffer()));
   assert.deepEqual([micrograph.nx, micrograph.ny, micrograph.nz], [64, 64, 1]);
 
   const ctffind = await run(client, relion(p, 'ctffind', { micrographs: 'MotionCorr/job002/corrected_micrographs.star' }));
@@ -407,8 +407,8 @@ test('a simulated RELION chain from import to postprocess follows real reference
   assert.deepEqual([...extract.dependsOn].sort(), [ctffind.id, autopick.id].sort());
   const particles = blockNamed(await star(client, extract.id, 'Extract/job005/particles.star'), 'particles');
   assert.equal(particles.rows.length, 12);
-  assert.ok(column(particles, 'rlnImageName').every(name => /^\d{6}@Extract\/job005\/Movies\/FoilHole_\d\.mrcs$/.test(name)));
-  assert.ok(column(particles, 'rlnMicrographName').every(name => /^MotionCorr\/job002\/Movies\/FoilHole_\d\.mrc$/.test(name)));
+  assert.ok(column(particles, 'rlnImageName').every(name => /^\d{6}@Extract\/job005\/Import\/job001\/data\/FoilHole_\d\.mrcs$/.test(name)));
+  assert.ok(column(particles, 'rlnMicrographName').every(name => /^MotionCorr\/job002\/Import\/job001\/data\/FoilHole_\d\.mrc$/.test(name)));
 
   const class2d = await run(client, relion(p, 'class2d', { particles: 'Extract/job005/particles.star' }, { nrClasses: 4, nrIterGrad: 20 }));
   for (const suffix of ['data.star', 'model.star', 'optimiser.star', 'classes.mrcs']) assert.ok(outputNames(class2d).includes(`Class2D/job006/run_it020_${suffix}`), suffix);
@@ -419,14 +419,14 @@ test('a simulated RELION chain from import to postprocess follows real reference
   };
   // RELION writes class averages in one go (MZ = NZ) and appends extracted particles (MZ 1).
   assert.deepEqual(await mrcFields(class2d, 'Class2D/job006/run_it020_classes.mrcs'), { size: [32, 32, 4], mz: 4, depth: 4, ispg: 0 });
-  assert.deepEqual(await mrcFields(extract, 'Extract/job005/Movies/FoilHole_1.mrcs'), { size: [32, 32, 4], mz: 1, depth: 1, ispg: 0 });
+  assert.deepEqual(await mrcFields(extract, 'Extract/job005/Import/job001/data/FoilHole_1.mrcs'), { size: [32, 32, 4], mz: 1, depth: 1, ispg: 0 });
 
   const select = await run(client, relion(p, 'select', { particles: 'Class2D/job006/run_it020_data.star' }, { mode: 'classes', classes: [3, 1] }));
   assert.ok(outputNames(select).includes('Select/job007/classes_001_001.star'));
   const selected = blockNamed(await star(client, select.id, 'Select/job007/particles.star'), 'particles');
   assert.equal(selected.rows.length, 6);
   assert.deepEqual([...new Set(column(selected, 'rlnClassNumber'))], ['1', '3']);
-  assert.ok(column(selected, 'rlnImageName').every(name => name.includes('@Extract/job005/Movies/')));
+  assert.ok(column(selected, 'rlnImageName').every(name => name.includes('@Extract/job005/Import/job001/data/')));
 
   const initialmodel = await run(client, relion(p, 'initialmodel', { particles: 'Select/job007/particles.star' }, { nrIter: 10 }));
   for (const name of ['initial_model.mrc', 'run_it010_model.star', 'run_it010_data.star']) assert.ok(outputNames(initialmodel).includes(`InitialModel/job008/${name}`), name);
@@ -539,7 +539,7 @@ test('a job whose STAR files reference a vanished file fails and lists its log',
   const p = project.id;
   const imported = await run(client, importSpec(p, 'vanishing', '*.tiff'));
   const motioncorr = await run(client, relion(p, 'motioncorr', { movies: 'Import/job001/movies.star', gain: { root: ROOT, path: 'gain/gain.mrc' } }, { dosePerFrame: 1 }));
-  const metadata = blockNamed(await star(client, motioncorr.id, 'MotionCorr/job002/Movies/b.star'), 'general');
+  const metadata = blockNamed(await star(client, motioncorr.id, 'MotionCorr/job002/Import/job001/data/b.star'), 'general');
   assert.equal(metadata.pairs.get('rlnMicrographGainName'), `/data/${ROOT}/gain/gain.mrc`);
   rmSync(join(rootDir, 'vanishing/b.tiff'));
   const receipt = await client.submit(relion(p, 'ctffind', { micrographs: 'MotionCorr/job002/corrected_micrographs.star' }), {});

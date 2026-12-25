@@ -279,12 +279,31 @@ fn parse_reference(value: &str) -> (Option<u64>, &str) {
     (index, path)
 }
 
-fn stem(path: &str) -> String {
-    let name = path.rsplit('/').next().unwrap_or(path);
-    match name.rfind('.') {
-        Some(dot) => name[..dot].to_string(),
-        None => name.to_string(),
+fn without_extension(path: &str) -> &str {
+    let slash = path.rfind('/');
+    match path.rfind('.') {
+        Some(dot) if slash.is_none_or(|slash| dot > slash) => &path[..dot],
+        _ => path,
     }
+}
+
+fn strip_job_directory(path: &str) -> &str {
+    let Some((_, after_type)) = path.split_once('/') else {
+        return path;
+    };
+    let Some((job, rest)) = after_type.split_once('/') else {
+        return path;
+    };
+    if let Some(digits) = job.strip_prefix("job") {
+        if !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit()) {
+            return rest;
+        }
+    }
+    path
+}
+
+fn micrograph_base(path: &str) -> &str {
+    without_extension(strip_job_directory(path))
 }
 
 // `path.join`: components joined and `.`/`..` resolved lexically.
@@ -766,9 +785,9 @@ impl Job<'_> {
         let mut rows = Vec::new();
         for row in &movies.rows {
             let movie = movies.text(row, "rlnMicrographMovieName")?;
-            let name = stem(&movie);
+            let base = without_extension(&movie);
             self.put_mrc(
-                &format!("Movies/{name}.mrc"),
+                &format!("{base}.mrc"),
                 size,
                 &micrograph(),
                 angpix,
@@ -801,20 +820,20 @@ impl Job<'_> {
                 ),
                 ("rlnMotionModelVersion", Cell::Num(0.0)),
             ]);
-            self.put_star(&format!("Movies/{name}.star"), &[pairs("general", general)])?;
-            let mut out = vec![Cell::Text(format!("{dir}/Movies/{name}.mrc"))];
+            self.put_star(&format!("{base}.star"), &[pairs("general", general)])?;
+            let mut out = vec![Cell::Text(format!("{dir}/{base}.mrc"))];
             if no_dw {
                 self.put_mrc(
-                    &format!("Movies/{name}_noDW.mrc"),
+                    &format!("{base}_noDW.mrc"),
                     size,
                     &micrograph(),
                     angpix,
                     Content::Volume,
                 )?;
-                out.push(Cell::Text(format!("{dir}/Movies/{name}_noDW.mrc")));
+                out.push(Cell::Text(format!("{dir}/{base}_noDW.mrc")));
             }
             out.extend([
-                Cell::Text(format!("{dir}/Movies/{name}.star")),
+                Cell::Text(format!("{dir}/{base}.star")),
                 movies.cell(row, "rlnOpticsGroup")?.clone(),
                 Cell::Num(0.5),
                 Cell::Num(0.25),
@@ -823,13 +842,13 @@ impl Job<'_> {
             if power {
                 let spectrum = disk(MICROGRAPH, 32.0, 32.0, 20.0, 1.0);
                 self.put_mrc(
-                    &format!("Movies/{name}_PS.mrc"),
+                    &format!("{base}_PS.mrc"),
                     size,
                     &spectrum,
                     angpix,
                     Content::Volume,
                 )?;
-                out.push(Cell::Text(format!("{dir}/Movies/{name}_PS.mrc")));
+                out.push(Cell::Text(format!("{dir}/{base}_PS.mrc")));
             }
             rows.push(out);
         }
@@ -873,12 +892,12 @@ impl Job<'_> {
         let angpix = optics.cell(first, "rlnMicrographPixelSize")?.number();
         let name_index = micrographs.index("rlnMicrographName")?;
         let name_of = move |row: &[Cell]| match row.get(name_index) {
-            Some(Cell::Text(text)) => stem(text),
+            Some(Cell::Text(text)) => micrograph_base(text).to_string(),
             _ => String::new(),
         };
         let mut entries = vec![
             computed("rlnCtfImage", move |row, _| {
-                Cell::Text(format!("{dir}/Movies/{}.ctf:mrc", name_of(row)))
+                Cell::Text(format!("{dir}/{}.ctf:mrc", name_of(row)))
             }),
             computed("rlnDefocusU", |_, index| {
                 Cell::Num(15000.0 + 1000.0 * index as f64)
@@ -897,7 +916,7 @@ impl Job<'_> {
         for row in &micrographs.rows {
             let ctf = disk(MICROGRAPH, 32.0, 32.0, 24.0, 1.0);
             self.put_mrc(
-                &format!("Movies/{}.ctf", name_of(row)),
+                &format!("{}.ctf", name_of(row)),
                 (MICROGRAPH, MICROGRAPH, 1),
                 &ctf,
                 angpix,
@@ -922,7 +941,7 @@ impl Job<'_> {
         let mut rows = Vec::new();
         for row in &micrographs.rows {
             let micrograph = micrographs.text(row, "rlnMicrographName")?;
-            let coordinates = format!("Movies/{}_autopick.star", stem(&micrograph));
+            let coordinates = format!("{}_autopick.star", micrograph_base(&micrograph));
             let picks = POSITIONS
                 .iter()
                 .enumerate()
@@ -1011,7 +1030,7 @@ impl Job<'_> {
             };
             let pick_blocks = self.read_star(coordinates)?;
             let picks = &find(&pick_blocks, "", coordinates)?.table;
-            let stack = format!("Movies/{}.mrcs", stem(&micrograph));
+            let stack = format!("{}.mrcs", micrograph_base(&micrograph));
             let count = picks.rows.len();
             let data = image_stack(count, |index| 6.0 + (index % 3) as f64);
             self.put_mrc(

@@ -71,6 +71,7 @@ const state = {
   exampleActivity: null,
   notice: null,
   noticeSelection: null,
+  formMessage: null,
   client: null,
   info: null,
   project: null,
@@ -95,9 +96,13 @@ const state = {
   views: { image: null, classes: null, fsc: null },
 };
 
-// All footer writes pass through this renderer and ProgressManager. Notifications
-// belong to the current context; changing prerequisites clears them.
+// All footer and form-message writes pass through state and these renderers.
+// Notifications belong to the current context; changing prerequisites clears them.
 let renderedActivity = null;
+function stepMessage(text, kind, command = state.command) {
+  return { command, client: state.client, projectSelection: state.projectSelection, text, kind };
+}
+
 function updateState(patch, { preserveNotice = false } = {}) {
   if (!preserveNotice) {
     state.notice = null;
@@ -105,6 +110,16 @@ function updateState(patch, { preserveNotice = false } = {}) {
   }
   Object.assign(state, patch);
   syncControls();
+}
+
+function renderFormMessage() {
+  const message = state.formMessage;
+  if (message && (message.command !== state.command || message.client !== state.client || message.projectSelection !== state.projectSelection)) {
+    state.formMessage = null;
+  }
+  const text = state.formMessage?.text ?? '';
+  $('formMessage').textContent = text;
+  $('formMessage').hidden = !text;
 }
 
 function footerText(message) {
@@ -490,8 +505,7 @@ function renderStack() {
 
 /** Fills Class selection from the classes clicked in one iteration's averages. */
 function chooseClasses(file, classes) {
-  settingsChanged();
-  $('formMessage').hidden = true;
+  settingsChanged({ formMessage: null });
   state.values.select.options.mode = 'classes';
   chooseClassesFor(state.values.select, file, classes);
   status(classes.length ? `Classes ${classes.join(', ')} chosen for Class selection` : 'No classes chosen');
@@ -867,7 +881,6 @@ $('deleteJob').addEventListener('click', async () => {
 const stepSelect = $('stepSelect');
 stepSelect.replaceChildren(...STEPS.map(step => new Option(step.label, step.command)));
 stepSelect.addEventListener('change', () => {
-  $('formMessage').hidden = true;
   settingsChanged({ command: stepSelect.value });
   renderForm();
 });
@@ -896,7 +909,7 @@ function optionControl(command, option) {
     const target = event.currentTarget;
     values[option.name] = parseOption(option, option.type === 'bool' ? target.checked : target.value);
     if (option.name === 'classes') chooseClassesFor(state.values.select, state.shown.file, values.classes);
-    settingsChanged();
+    settingsChanged({ formMessage: null });
     if (stepForm(command, state.values[command]).controlling.has(option.name)) renderForm();
   };
   if (option.type === 'bool') {
@@ -962,9 +975,9 @@ function inputControl(command, input) {
     const choice = select.value;
     values[input.name] = choice === '' ? null
       : choice === '@part' ? { part: input.name }
-        : choice === '@dataFile' ? { root: state.info.dataRoots[0]?.id ?? '', path: '' }
+        : choice === '@dataFile' ? { root: state.info?.dataRoots?.[0]?.id ?? '', path: '' }
           : choice;
-    settingsChanged();
+    settingsChanged({ formMessage: null });
     renderForm();
   });
   wrapper.append(fieldElement(id, input.label, '', input.help, select));
@@ -983,14 +996,19 @@ function inputControl(command, input) {
 function rootBrowser(id, input, value, onChange) {
   const pickFile = !input.accept.includes('dataRoot');
   const roots = state.info?.dataRoots ?? [];
-  const current = { root: value?.root ?? roots[0]?.id ?? '', path: value?.path ?? '', pattern: value?.pattern ?? '*.tiff' };
+  const current = { root: value?.root || roots[0]?.id || '', path: value?.path ?? '', pattern: value?.pattern ?? '*.tiff' };
   const directory = () => (pickFile ? current.path.split('/').slice(0, -1).join('/') : current.path);
   let folder = pickFile && value?.path ? directory() : current.path;
+  let loadedFiles = null;
   const box = document.createElement('div');
   const rootSelect = document.createElement('select');
   rootSelect.id = `${id}-root`;
   rootSelect.append(...roots.map(root => new Option(root.label, root.id)));
   if (current.root && !roots.some(root => root.id === current.root)) rootSelect.append(new Option(current.root, current.root));
+  if (!rootSelect.options.length) {
+    rootSelect.append(new Option(state.client ? 'No data roots on server' : 'Connect to a server first', ''));
+    rootSelect.disabled = true;
+  }
   rootSelect.value = current.root;
   const where = document.createElement('p');
   where.className = 'nd-file-info';
@@ -1003,8 +1021,22 @@ function rootBrowser(id, input, value, onChange) {
   pattern.value = current.pattern;
   const emit = (changed = true) => {
     onChange(pickFile ? { root: current.root, path: current.path } : { root: current.root, path: folder, pattern: current.pattern });
-    $('formMessage').hidden = true;
-    if (changed) settingsChanged();
+    if (changed) settingsChanged({ formMessage: null });
+  };
+  const matchCount = (text = current.pattern) => {
+    if (pickFile || !loadedFiles) return '';
+    const matcher = new RegExp(`^${text.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`);
+    return ` · ${loadedFiles.filter(entry => matcher.test(entry.name)).length} of ${loadedFiles.length} files match`;
+  };
+  const renderWhere = ({ error = '', patternText = current.pattern } = {}) => {
+    if (!state.client && !current.root) {
+      where.textContent = 'Connect to a compute server to browse data roots.';
+      return;
+    }
+    const base = `${current.root || 'No data root'} / ${folder || '(top)'}${pickFile && current.path ? ` · chosen: ${current.path}` : ''}`;
+    if (!state.client) where.textContent = `${base} · connect to list its files`;
+    else if (error) where.textContent = `${base} · ${error}`;
+    else where.textContent = `${base}${matchCount(patternText)}`;
   };
   let token = 0;
   const load = async () => {
@@ -1012,10 +1044,10 @@ function rootBrowser(id, input, value, onChange) {
     const client = state.client;
     const mine = ++token;
     const currentListing = () => mine === token && currentContextMatches() && box.isConnected;
+    loadedFiles = null;
     // The chosen file is submitted from whatever folder is open, so its name always shows.
-    where.textContent = `${current.root || 'No data root'} / ${folder || '(top)'}${pickFile && current.path ? ` · chosen: ${current.path}` : ''}`;
+    renderWhere({ patternText: pattern.value.trim() });
     list.replaceChildren();
-    if (!state.client) where.textContent += ' · connect to list its files';
     if (!state.client || !current.root) return;
     let entries = [];
     try {
@@ -1027,7 +1059,7 @@ function rootBrowser(id, input, value, onChange) {
         cursor = page.next;
       } while (cursor && entries.length < 5000);
     } catch (error) {
-      if (currentListing()) where.textContent += ` · ${error.message}`;
+      if (currentListing()) renderWhere({ error: error.message });
       return;
     }
     if (!currentListing()) return;
@@ -1047,14 +1079,14 @@ function rootBrowser(id, input, value, onChange) {
       items.push(button(`${entry.name}/`, () => { folder = folder ? `${folder}/${entry.name}` : entry.name; if (!pickFile) emit(); void load(); }));
     }
     const files = entries.filter(item => item.kind === 'file');
+    loadedFiles = files;
     if (pickFile) {
       for (const entry of files) {
         const path = folder ? `${folder}/${entry.name}` : entry.name;
         items.push(button(entry.name, () => { current.path = path; emit(); void load(); }, path === current.path));
       }
     } else {
-      const matcher = new RegExp(`^${current.pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`);
-      where.textContent += ` · ${files.filter(entry => matcher.test(entry.name)).length} of ${files.length} files match`;
+      renderWhere({ patternText: pattern.value.trim() });
     }
     list.replaceChildren(...items);
   };
@@ -1065,16 +1097,20 @@ function rootBrowser(id, input, value, onChange) {
     emit();
     void load();
   });
+  // Update the match count while typing without side effects so blur on Run does not shift layout.
+  pattern.addEventListener('input', () => {
+    renderWhere({ patternText: pattern.value.trim() });
+  });
   pattern.addEventListener('change', () => {
     const next = pattern.value.trim();
     if (next === current.pattern) return;
     current.pattern = next;
     emit();
-    void load();
+    renderWhere();
   });
   box.append(fieldElement(rootSelect.id, `${input.label} from`, '', '', rootSelect), where, list);
   if (!pickFile) box.append(fieldElement(pattern.id, 'File pattern', '', 'Matches names in this folder: * is any run of characters, ? one character.', pattern));
-  if (value === undefined || (!pickFile && value.path === undefined)) emit(false);
+  if (value === undefined || (!pickFile && value.path === undefined) || (current.root && value.root !== current.root)) emit(false);
   void load();
   return box;
 }
@@ -1086,7 +1122,7 @@ function profileControl(command) {
   select.value = state.values[command].profile;
   select.addEventListener('change', () => {
     state.values[command].profile = select.value;
-    settingsChanged();
+    settingsChanged(state.formMessage?.kind === 'refusal' ? { formMessage: null } : {});
   });
   return fieldElement(select.id, 'Resources', '', 'A resource profile the server operator configured; each step has its own default.', select);
 }
@@ -1097,7 +1133,10 @@ function confirmTyping() {
 }
 
 // Hidden while typing: hiding it once the field loses focus would move the Run button away from the click.
-$('stepForm').addEventListener('input', () => { $('formMessage').hidden = true; });
+$('stepForm').addEventListener('input', event => {
+  if (event.target?.id === 'profileSelect' && state.formMessage?.kind !== 'refusal') return;
+  if (state.formMessage) updateState({ formMessage: null }, { preserveNotice: true });
+});
 
 function renderForm() {
   confirmTyping();
@@ -1113,8 +1152,7 @@ function renderForm() {
     delete state.values.select.options.classes;
     delete state.values.select.classesFrom;
     delete chosen.optimiser;
-    $('formMessage').textContent = 'Classes cleared: they were chosen for another particle file.';
-    $('formMessage').hidden = false;
+    state.formMessage = stepMessage('Classes cleared: they were chosen for another particle file.', 'cleared', command);
   }
   // Pickers go back to their holder before the form is rebuilt.
   for (const id of Object.values(PICKERS)) $('pickers').append($(id));
@@ -1152,6 +1190,7 @@ function syncControls() {
   $('runButton').title = !connected ? 'Connect to a compute server first' : !state.project ? 'Choose or create a project first' : busy ? 'Wait for the running job to end' : '';
   document.querySelector('nd-example-selector')?.setDisabled(busy);
   syncStack();
+  renderFormMessage();
   renderStatus();
 }
 
@@ -1189,27 +1228,31 @@ $('runButton').addEventListener('click', async () => {
   try {
     request = buildSpec();
   } catch (error) {
-    $('formMessage').textContent = error.message;
-    $('formMessage').hidden = false;
-    status(`Check the step: ${error.message}`, 'error');
+    const message = `Check the step: ${error.message}`;
+    updateState({
+      notice: { message, level: 'error' },
+      formMessage: stepMessage(error.message, 'validation'),
+    });
+    log.log(message, 'error');
     return;
   }
-  $('formMessage').hidden = true;
-  const label = stepLabel(state.command);
+  const command = state.command;
+  const label = stepLabel(command);
+  const knownJobs = new Set(state.jobs.keys());
   // Only this submission clears its own guard: an earlier step's handler can
   // still be finishing its project refresh after this one starts.
   const submission = { message: `Submitting ${label}…`, cancellable: false };
   const runSelection = {};
   const client = state.client;
   exampleControl.cancel();
-  updateState({ submitting: submission, runSelection, exampleActivity: null });
+  updateState({ submitting: submission, runSelection, exampleActivity: null, formMessage: null });
   const current = currentContext({ keys: ['client', 'projectSelection', 'runSelection'] });
+  const selected = currentContext({ keys: ['jobSelection'] });
   let accepted = false;
   try {
     const receipt = await client.submit(request.spec, request.files);
     if (!current() || state.submitting !== submission) return;
     accepted = true;
-    updateState({ submitting: null });
     log.log(`Submitted ${label}: ${JSON.stringify(request.spec)}`);
     const following = follow(receipt.id, label, runSelection);
     await Promise.all([refreshProject(), following]);
@@ -1221,13 +1264,34 @@ $('runButton').addEventListener('click', async () => {
     }
     // The refresh below confirms typed text, which clears notices as any edit does.
     confirmTyping();
-    $('formMessage').textContent = error.message;
-    $('formMessage').hidden = false;
-    if (state.submitting === submission) updateState({ submitting: null });
-    status(`${label} was not accepted: ${error.message}`, 'error', false);
-    // The server may have created the job although no receipt arrived; a refresh follows it.
-    await refreshProject().catch(() => {});
-    if (current() && state.following) $('formMessage').hidden = true;
+    const message = `${label} was not accepted: ${error.message}`;
+    updateState({
+      ...(state.submitting === submission && { submitting: null }),
+      notice: { message, level: 'error', success: false },
+      ...(state.command === command && { formMessage: stepMessage(error.message, 'refusal', command) }),
+    });
+    log.log(message, 'error');
+    // The server may have created the job although no receipt arrived; a refresh follows it,
+    // or reconciles its outcome when it already finished before the refresh.
+    const refreshed = await refreshProject().catch(() => false);
+    if (!current() || !refreshed || state.following) return;
+    const created = [...(state.project?.jobs ?? [])].reverse()
+      .map(job => state.jobs.get(job.id) ?? job)
+      .find(job => !knownJobs.has(job.id) && job.command === command && TERMINAL.has(job.status));
+    if (!created) return;
+    const jobText = `${label} (${created.directory})`;
+    const clearRefusal = state.formMessage?.kind === 'refusal' && state.formMessage.command === command ? { formMessage: null } : {};
+    if (created.status === 'succeeded') {
+      const doneMessage = `${jobText} finished${created.simulated ? ' (simulated)' : ''}`;
+      updateState({ notice: { message: doneMessage, success: true }, ...clearRefusal });
+      log.log(`${jobText} finished in ${created.directory}`, 'success');
+    } else {
+      const cancelled = created.status === 'cancelled';
+      const doneMessage = cancelled ? `${jobText} cancelled` : `${jobText} failed: ${created.error?.message ?? 'Job failed'}`;
+      updateState({ notice: { message: doneMessage, success: false, level: cancelled ? 'warning' : 'error' }, ...clearRefusal });
+      log.log(doneMessage, cancelled ? 'warning' : 'error');
+    }
+    if (selected()) selectJob(created.id, { show: created.status === 'succeeded' });
   } finally {
     if (state.submitting === submission) updateState({ submitting: null }, { preserveNotice: true });
     syncControls();
@@ -1244,12 +1308,11 @@ async function follow(id, label, runSelection = {}) {
   const client = state.client;
   const controller = new AbortController();
   const following = { id, controller, message: `${label}: queued`, cancellable: true };
-  updateState({ following, runSelection, exampleActivity: null });
+  updateState({ following, submitting: null, runSelection, exampleActivity: null, formMessage: null });
   const current = currentContext({ keys: ['client', 'projectSelection', 'runSelection'] });
   const watching = () => current() && state.following === following && !controller.signal.aborted;
   const selected = currentContext({ keys: ['jobSelection'] });
   exampleControl.cancel();
-  $('formMessage').hidden = true;
   syncControls();
   try {
     const done = await client.watch(id, {
@@ -1325,7 +1388,7 @@ for (const [name, picker] of Object.entries(PICKERS)) {
     state.uploads[name] = file;
     const owner = name === 'gain' ? 'motioncorr' : state.command;
     if (state.values[owner]?.inputs) state.values[owner].inputs[name] = { part: name };
-    settingsChanged({ command: name === 'gain' ? 'motioncorr' : state.command });
+    settingsChanged({ command: name === 'gain' ? 'motioncorr' : state.command, formMessage: null });
     renderForm();
   });
 }
@@ -1400,7 +1463,7 @@ const exampleControl = createExampleSelector({
       Object.assign(state.values[command].inputs, structuredClone(settings.inputs ?? {}));
       Object.assign(state.values[command].options, structuredClone(settings.options ?? {}));
     }
-    updateState({ command: 'import', tutorial: { movies, client: checkedClient, preview }, exampleActivity: null });
+    updateState({ command: 'import', tutorial: { movies, client: checkedClient, preview }, exampleActivity: null, formMessage: null });
     renderTutorialPreview(preview);
     if (!state.client && !state.views.image) setView('image');
     renderForm();

@@ -309,6 +309,15 @@ export function openStandalone({ title, app, scanners = DEFAULT_SCANNERS, instal
     const { download, documentation } = app.computeServer;
     const root = section('standalone-compute', 'Compute server · Slurm cluster',
       'Use your own account on a Linux x86-64 host with Slurm accounting (sacct) and Apptainer.');
+    if (installed) {
+      root.append(element('p', 'This installed application does not open links. Copy the addresses below into a browser.', { className: 'nd-message' }));
+    }
+    const externalLink = (label, href, attrs = {}) => {
+      if (!installed) return element('a', label, { href, ...attrs });
+      const span = element('span');
+      span.append(doc.createTextNode(`${label} (`), element('code', href), doc.createTextNode(')'));
+      return span;
+    };
     const disclosure = title => {
       const details = element('details');
       details.append(element('summary', title));
@@ -318,7 +327,7 @@ export function openStandalone({ title, app, scanners = DEFAULT_SCANNERS, instal
     root.append(element('p', 'Movies stay on the cluster. RELION runs in separate CPU and NVIDIA GPU jobs.'));
     root.append(element('h4', '1. Open a cluster terminal'));
     const desktop = element('p', 'For UQ Bunya, launch a CPU desktop in ');
-    desktop.append(element('a', 'onBunya', { href: 'https://onbunya.rcc.uq.edu.au/', target: '_blank', rel: 'noopener' }),
+    desktop.append(externalLink('onBunya', 'https://onbunya.rcc.uq.edu.au/', { target: '_blank', rel: 'noopener' }),
       doc.createTextNode(' and open MATE Terminal.'));
     root.append(desktop);
     const ssh = disclosure('Bunya over SSH · get a compute shell for installation');
@@ -330,7 +339,7 @@ export function openStandalone({ title, app, scanners = DEFAULT_SCANNERS, instal
     command(ssh, 'compute-shell', 'srun --export=PATH,TERM,HOME,LANG --pty /bin/bash -l');
     ssh.append(element('p', 'After step 2, type exit twice to leave the compute shell and release the allocation.'));
     ssh.append(element('p', 'For steps 3 and 4, use the same onBunya desktop for the server and Firefox.'));
-    ssh.append(element('a', 'Bunya user guide', { href: 'https://github.com/UQ-RCC/hpc-docs/blob/main/guides/Bunya-User-Guide.md' }));
+    ssh.append(externalLink('Bunya user guide', 'https://github.com/UQ-RCC/hpc-docs/blob/main/guides/Bunya-User-Guide.md', { target: '_blank', rel: 'noopener' }));
     const other = disclosure('Other clusters · choose a submit host');
     other.append(element('p', 'Use a host that permits running the server and submitting Slurm jobs.'));
     other.append(element('p', 'If you use tmux, start it separately and wait for its prompt before continuing.'));
@@ -345,25 +354,33 @@ export function openStandalone({ title, app, scanners = DEFAULT_SCANNERS, instal
     const folder = download?.filename.replace(/\.tar\.gz$/, '');
     if (download) {
       if (download.preview) root.append(element('p', 'Preview build for testing.', { className: 'nd-message warning' }));
-      const links = element('p');
-      const archive = element('a', `Download Linux x86-64 server (${(download.bytes / 1e6).toFixed(1)} MB)`, { href: download.url, download: download.filename });
-      links.append(archive);
-      if (download.checksumUrl) links.append(doc.createTextNode(' · '), element('a', 'Checksum file', { href: download.checksumUrl }));
+      const archiveHref = element('a', '', { href: download.url }).href;
       root.append(element('p', 'Download and extract on the cluster. Adjust the scratch path for your site.'));
       command(root, 'compute-extract', [
         `mkdir -p "${scratch}" &&`,
         `cd "${scratch}" &&`,
-        `wget -O ${download.filename} '${archive.href.replaceAll("'", "'\\''")}' &&`,
+        `wget -O ${download.filename} '${archiveHref.replaceAll("'", "'\\''")}' &&`,
         `tar -xzf ${download.filename} &&`,
         `cd ${folder}`,
       ].join('\n'));
-      root.append(links);
+      if (installed) {
+        if (download.checksumUrl) {
+          const checksum = element('p');
+          checksum.append(externalLink('Checksum file', download.checksumUrl));
+          root.append(checksum);
+        }
+      } else {
+        const links = element('p');
+        links.append(element('a', `Download Linux x86-64 server (${(download.bytes / 1e6).toFixed(1)} MB)`, { href: download.url, download: download.filename }));
+        if (download.checksumUrl) links.append(doc.createTextNode(' · '), element('a', 'Checksum file', { href: download.checksumUrl }));
+        root.append(links);
+      }
       const manual = disclosure('Install a manually downloaded archive');
       manual.append(element('p', 'Transfer the archive to your cryo-em scratch folder and extract it there.'));
       command(manual, 'compute-unpack', `tar -xzf ${download.filename} &&\ncd ${folder}`);
     } else {
       root.append(element('p', 'Open the extracted server folder on shared scratch.'));
-      root.append(element('a', 'Source and build instructions', { href: documentation }));
+      root.append(externalLink('Source and build instructions', documentation, { target: '_blank', rel: 'noopener' }));
     }
     root.append(element('p', 'All compute nodes need read and write access. Save important results off scratch.'));
 
@@ -403,7 +420,7 @@ export function openStandalone({ title, app, scanners = DEFAULT_SCANNERS, instal
     details.append(element('p', 'The status bar × cancels a job. Its folder holds job.sbatch, run.out and run.err.'));
     details.append(element('p', 'After a crash, confirm the old server has stopped before removing a stale lock.'));
     command(details, 'compute-unlock', './neurodesk-compute unlock --data-dir ../data');
-    details.append(element('a', 'Compute server documentation', { href: documentation }));
+    details.append(externalLink('Compute server documentation', documentation, { target: '_blank', rel: 'noopener' }));
   } else if (app.computeServer) {
     renderDockerServer({ title, app, installed, section, element, command }, doc);
   }
