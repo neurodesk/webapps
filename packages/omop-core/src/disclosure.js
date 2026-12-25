@@ -2,11 +2,12 @@ import { tableAccessor } from './loader.js';
 import {
   formatIsoDate,
   isSuppressedCount,
+  normalizeId,
   parseIsoDate,
   suppressSmallCell,
   toCsv,
 } from './privacy.js';
-import { GENDER_LABELS } from './schema.js';
+import { GENDER_LABELS, OMOP_TABLES } from './schema.js';
 
 const DAY_MS = 86_400_000;
 
@@ -212,6 +213,451 @@ export function findUniquelySolvableVars(matrix, suppressed, rowTotalSuppressed,
   return leaked;
 }
 
+const LP_EPS = 1e-9;
+
+function simplexPivot(tab, basis, pivotRow, pivotCol) {
+  const nCols = tab[0].length;
+  const pVal = tab[pivotRow][pivotCol];
+  for (let j = 0; j < nCols; j += 1) {
+    tab[pivotRow][j] /= pVal;
+  }
+  for (let i = 0; i < tab.length; i += 1) {
+    if (i === pivotRow) continue;
+    const factor = tab[i][pivotCol];
+    if (Math.abs(factor) <= LP_EPS) continue;
+    for (let j = 0; j < nCols; j += 1) {
+      tab[i][j] -= factor * tab[pivotRow][j];
+    }
+  }
+  basis[pivotRow] = pivotCol;
+}
+
+function runSimplex(tab, basis, nDecisionCols, maxIter) {
+  const m = basis.length;
+  const rhsCol = tab[0].length - 1;
+  for (let iter = 0; iter < maxIter; iter += 1) {
+    // Bland's rule: smallest index entering variable with negative reduced cost
+    let enterCol = -1;
+    for (let j = 0; j < nDecisionCols; j += 1) {
+      if (tab[m][j] < -LP_EPS) {
+        enterCol = j;
+        break;
+      }
+    }
+    if (enterCol < 0) {
+      return { status: 'optimal', value: -tab[m][rhsCol] };
+    }
+    let leaveRow = -1;
+    let bestRatio = Infinity;
+    for (let i = 0; i < m; i += 1) {
+      const a = tab[i][enterCol];
+      if (a <= LP_EPS) continue;
+      const ratio = Math.max(0, tab[i][rhsCol]) / a;
+      if (ratio < bestRatio - LP_EPS || (Math.abs(ratio - bestRatio) <= LP_EPS && leaveRow >= 0 && basis[i] < basis[leaveRow])) {
+        bestRatio = ratio;
+        leaveRow = i;
+      }
+    }
+    if (leaveRow < 0) {
+      return { status: 'unbounded', value: -Infinity };
+    }
+    simplexPivot(tab, basis, leaveRow, enterCol);
+  }
+  return { status: 'limit', value: -tab[m][rhsCol] };
+}
+
+function buildSuppressedSystem(matrix, suppressed, rowTotalSuppressed, colTotalSuppressed, grandTotalSuppressed) {
+  const nRows = matrix.length;
+  const nCols = nRows ? matrix[0].length : 0;
+  const rowTotals = matrix.map(row => row.reduce((a, b) => a + b, 0));
+  const colTotals = Array.from({ length: nCols }, (_, c) => matrix.reduce((a, row) => a + row[c], 0));
+  const vars = [];
+  const trueVals = [];
+  const loBase = [];
+  const cellVarIdx = Array.from({ length: nRows }, () => new Int32Array(nCols).fill(-1));
+  const rowVarIdx = new Int32Array(nRows).fill(-1);
+  const colVarIdx = new Int32Array(nCols).fill(-1);
+
+  for (let r = 0; r < nRows; r += 1) {
+    for (let c = 0; c < nCols; c += 1) {
+      if (suppressed[r][c]) {
+        cellVarIdx[r][c] = vars.length;
+        vars.push({ kind: 'cell', r, c });
+        trueVals.push(matrix[r][c]);
+        loBase.push(matrix[r][c] >= 1 ? 1 : 0);
+      }
+    }
+  }
+  for (let r = 0; r < nRows; r += 1) {
+    if (rowTotalSuppressed[r]) {
+      rowVarIdx[r] = vars.length;
+      vars.push({ kind: 'row', r });
+      trueVals.push(rowTotals[r]);
+      loBase.push(rowTotals[r] >= 1 ? 1 : 0);
+    }
+  }
+  for (let c = 0; c < nCols; c += 1) {
+    if (colTotalSuppressed[c]) {
+      colVarIdx[c] = vars.length;
+      vars.push({ kind: 'col', c });
+      trueVals.push(colTotals[c]);
+      loBase.push(colTotals[c] >= 1 ? 1 : 0);
+    }
+  }
+
+  const nVars = vars.length;
+  const eqs = [];
+  const propEqs = [];
+  const pushEq = (coeffMap, posTerms, totalVarIdx, knownRhs) => {
+    if (!coeffMap.size) return;
+    const row = new Float64Array(nVars + 1);
+    let rhsY = 0;
+    for (const [idx, val] of coeffMap.entries()) {
+      row[idx] = val;
+      rhsY += val * (trueVals[idx] - loBase[idx]);
+    }
+    row[nVars] = rhsY;
+    eqs.push(row);
+    propEqs.push({ posTerms, totalVarIdx, knownRhs });
+  };
+
+  for (let r = 0; r < nRows; r += 1) {
+    const m = new Map();
+    const posTerms = [];
+    let visibleSum = 0;
+    for (let c = 0; c < nCols; c += 1) {
+      if (cellVarIdx[r][c] >= 0) {
+        m.set(cellVarIdx[r][c], 1);
+        posTerms.push(cellVarIdx[r][c]);
+      } else {
+        visibleSum += matrix[r][c];
+      }
+    }
+    if (rowVarIdx[r] >= 0) {
+      m.set(rowVarIdx[r], -1);
+      pushEq(m, posTerms, rowVarIdx[r], visibleSum);
+    } else {
+      pushEq(m, posTerms, -1, rowTotals[r] - visibleSum);
+    }
+  }
+
+  for (let c = 0; c < nCols; c += 1) {
+    const m = new Map();
+    const posTerms = [];
+    let visibleSum = 0;
+    for (let r = 0; r < nRows; r += 1) {
+      if (cellVarIdx[r][c] >= 0) {
+        m.set(cellVarIdx[r][c], 1);
+        posTerms.push(cellVarIdx[r][c]);
+      } else {
+        visibleSum += matrix[r][c];
+      }
+    }
+    if (colVarIdx[c] >= 0) {
+      m.set(colVarIdx[c], -1);
+      pushEq(m, posTerms, colVarIdx[c], visibleSum);
+    } else {
+      pushEq(m, posTerms, -1, colTotals[c] - visibleSum);
+    }
+  }
+
+  if (!grandTotalSuppressed) {
+    const grandTotal = rowTotals.reduce((a, b) => a + b, 0);
+    const rowSumMap = new Map();
+    const rowTerms = [];
+    let visRowSum = 0;
+    for (let r = 0; r < nRows; r += 1) {
+      if (rowVarIdx[r] >= 0) {
+        rowSumMap.set(rowVarIdx[r], 1);
+        rowTerms.push(rowVarIdx[r]);
+      } else {
+        visRowSum += rowTotals[r];
+      }
+    }
+    pushEq(rowSumMap, rowTerms, -1, grandTotal - visRowSum);
+
+    const colSumMap = new Map();
+    const colTerms = [];
+    let visColSum = 0;
+    for (let c = 0; c < nCols; c += 1) {
+      if (colVarIdx[c] >= 0) {
+        colSumMap.set(colVarIdx[c], 1);
+        colTerms.push(colVarIdx[c]);
+      } else {
+        visColSum += colTotals[c];
+      }
+    }
+    pushEq(colSumMap, colTerms, -1, grandTotal - visColSum);
+
+    const allCellsMap = new Map();
+    const cellTerms = [];
+    let visCellsSum = 0;
+    for (let r = 0; r < nRows; r += 1) {
+      for (let c = 0; c < nCols; c += 1) {
+        if (cellVarIdx[r][c] >= 0) {
+          allCellsMap.set(cellVarIdx[r][c], 1);
+          cellTerms.push(cellVarIdx[r][c]);
+        } else {
+          visCellsSum += matrix[r][c];
+        }
+      }
+    }
+    pushEq(allCellsMap, cellTerms, -1, grandTotal - visCellsSum);
+  }
+
+  return { vars, trueVals, loBase, eqs, propEqs };
+}
+
+function propagateIntervalBounds(nVars, loBase, propEqs) {
+  const lo = Float64Array.from(loBase);
+  const hi = new Float64Array(nVars).fill(Infinity);
+  for (let it = 0; it < 200; it += 1) {
+    let changed = false;
+    for (const { posTerms, totalVarIdx, knownRhs } of propEqs) {
+      let sumLo = 0;
+      let sumHi = 0;
+      let infCount = 0;
+      for (const idx of posTerms) {
+        sumLo += lo[idx];
+        if (Number.isFinite(hi[idx])) sumHi += hi[idx];
+        else infCount += 1;
+      }
+      if (totalVarIdx >= 0) {
+        // sum(posTerms) + knownRhs = totalVar
+        const minTotal = sumLo + knownRhs;
+        if (minTotal > lo[totalVarIdx]) {
+          lo[totalVarIdx] = minTotal;
+          changed = true;
+        }
+        if (infCount === 0) {
+          const maxTotal = sumHi + knownRhs;
+          if (maxTotal < hi[totalVarIdx]) {
+            hi[totalVarIdx] = maxTotal;
+            changed = true;
+          }
+        }
+        if (Number.isFinite(hi[totalVarIdx])) {
+          const rhsHi = hi[totalVarIdx] - knownRhs;
+          for (const idx of posTerms) {
+            const bound = rhsHi - (sumLo - lo[idx]);
+            if (bound < hi[idx]) {
+              hi[idx] = bound;
+              changed = true;
+            }
+          }
+        }
+        if (infCount <= 1) {
+          const rhsLo = lo[totalVarIdx] - knownRhs;
+          for (const idx of posTerms) {
+            const otherInf = infCount - (Number.isFinite(hi[idx]) ? 0 : 1);
+            if (otherInf === 0) {
+              const otherHi = sumHi - (Number.isFinite(hi[idx]) ? hi[idx] : 0);
+              const bound = rhsLo - otherHi;
+              if (bound > lo[idx]) {
+                lo[idx] = bound;
+                changed = true;
+              }
+            }
+          }
+        }
+      } else {
+        // sum(posTerms) = knownRhs
+        for (const idx of posTerms) {
+          const boundHi = knownRhs - (sumLo - lo[idx]);
+          if (boundHi < hi[idx]) {
+            hi[idx] = boundHi;
+            changed = true;
+          }
+          const otherInf = infCount - (Number.isFinite(hi[idx]) ? 0 : 1);
+          if (otherInf === 0) {
+            const otherHi = sumHi - (Number.isFinite(hi[idx]) ? hi[idx] : 0);
+            const boundLo = knownRhs - otherHi;
+            if (boundLo > lo[idx]) {
+              lo[idx] = boundLo;
+              changed = true;
+            }
+          }
+        }
+      }
+    }
+    if (!changed) break;
+  }
+  return { lo, hi };
+}
+
+/**
+ * Compute exact integer feasibility bounds [lo, hi] for every suppressed cell and marginal
+ * under all published table equations and positivity bounds (`[suppressed] >= 1` when zeros are printed).
+ * Because a 2D contingency-table incidence matrix is totally unimodular, LP optima are exact integers.
+ */
+export function computeSuppressedVarBounds(matrix, suppressed, rowTotalSuppressed, colTotalSuppressed, grandTotalSuppressed = false) {
+  const { vars, trueVals, loBase, eqs } = buildSuppressedSystem(
+    matrix,
+    suppressed,
+    rowTotalSuppressed,
+    colTotalSuppressed,
+    grandTotalSuppressed,
+  );
+  const nVars = vars.length;
+  if (!nVars) return [];
+
+  // Reduce equality system to full row rank via RREF
+  const nEqs = eqs.length;
+  let pivotRow = 0;
+  for (let col = 0; col < nVars && pivotRow < nEqs; col += 1) {
+    let best = pivotRow;
+    let bestAbs = Math.abs(eqs[pivotRow][col]);
+    for (let r = pivotRow + 1; r < nEqs; r += 1) {
+      const a = Math.abs(eqs[r][col]);
+      if (a > bestAbs) {
+        bestAbs = a;
+        best = r;
+      }
+    }
+    if (bestAbs <= LP_EPS) continue;
+    if (best !== pivotRow) {
+      const tmp = eqs[pivotRow];
+      eqs[pivotRow] = eqs[best];
+      eqs[best] = tmp;
+    }
+    const pRow = eqs[pivotRow];
+    const pVal = pRow[col];
+    for (let j = col; j <= nVars; j += 1) pRow[j] /= pVal;
+    for (let r = 0; r < nEqs; r += 1) {
+      if (r === pivotRow) continue;
+      const factor = eqs[r][col];
+      if (Math.abs(factor) <= LP_EPS) continue;
+      for (let j = col; j <= nVars; j += 1) eqs[r][j] -= factor * pRow[j];
+    }
+    pivotRow += 1;
+  }
+
+  const mOrig = pivotRow;
+  if (mOrig === 0) {
+    return vars.map((v, idx) => ({ ...v, lo: loBase[idx], hi: Infinity }));
+  }
+
+  // Phase I: find basic feasible solution for M y = d, y >= 0
+  const totalCols = nVars + mOrig + 1;
+  const p1Tab = Array.from({ length: mOrig + 1 }, () => new Float64Array(totalCols));
+  const basis = new Int32Array(mOrig);
+  for (let i = 0; i < mOrig; i += 1) {
+    const sign = eqs[i][nVars] < -LP_EPS ? -1 : 1;
+    for (let j = 0; j < nVars; j += 1) {
+      p1Tab[i][j] = sign * eqs[i][j];
+    }
+    p1Tab[i][nVars + i] = 1;
+    p1Tab[i][totalCols - 1] = Math.max(0, sign * eqs[i][nVars]);
+    basis[i] = nVars + i;
+    for (let j = 0; j < nVars; j += 1) {
+      p1Tab[mOrig][j] -= p1Tab[i][j];
+    }
+    p1Tab[mOrig][totalCols - 1] -= p1Tab[i][totalCols - 1];
+  }
+  const maxIter = Math.max(200, (nVars + mOrig) * 40);
+  runSimplex(p1Tab, basis, nVars + mOrig, maxIter);
+
+  // Drive any degenerate artificial variables out of the basis
+  const keepRows = [];
+  for (let i = 0; i < mOrig; i += 1) {
+    if (basis[i] >= nVars) {
+      let swapCol = -1;
+      for (let j = 0; j < nVars; j += 1) {
+        if (Math.abs(p1Tab[i][j]) > LP_EPS) {
+          swapCol = j;
+          break;
+        }
+      }
+      if (swapCol >= 0) {
+        simplexPivot(p1Tab, basis, i, swapCol);
+        keepRows.push(i);
+      }
+    } else {
+      keepRows.push(i);
+    }
+  }
+
+  const m = keepRows.length;
+  const baseRows = keepRows.map(i => {
+    const row = new Float64Array(nVars + 1);
+    for (let j = 0; j < nVars; j += 1) row[j] = p1Tab[i][j];
+    row[nVars] = Math.max(0, p1Tab[i][totalCols - 1]);
+    return row;
+  });
+  const baseBasis = Int32Array.from(keepRows, i => basis[i]);
+
+  const solveExtreme = (varIdx, sign) => {
+    const tab = baseRows.map(r => Float64Array.from(r));
+    const objRow = new Float64Array(nVars + 1);
+    objRow[varIdx] = sign;
+    for (let i = 0; i < m; i += 1) {
+      const bCol = baseBasis[i];
+      const coeff = objRow[bCol];
+      if (Math.abs(coeff) <= LP_EPS) continue;
+      for (let j = 0; j <= nVars; j += 1) {
+        objRow[j] -= coeff * tab[i][j];
+      }
+    }
+    tab.push(objRow);
+    const bCopy = Int32Array.from(baseBasis);
+    const res = runSimplex(tab, bCopy, nVars, maxIter);
+    if (res.status === 'unbounded') return sign > 0 ? 0 : Infinity;
+    return sign > 0 ? res.value : -res.value;
+  };
+
+  return vars.map((v, idx) => {
+    const yMin = Math.max(0, solveExtreme(idx, 1));
+    const yMax = solveExtreme(idx, -1);
+    const lo = Math.min(trueVals[idx], Math.ceil(loBase[idx] + yMin - 1e-6));
+    const hi = Number.isFinite(yMax)
+      ? Math.max(trueVals[idx], Math.floor(loBase[idx] + yMax + 1e-6))
+      : Infinity;
+    return { ...v, lo, hi };
+  });
+}
+
+/**
+ * Find suppressed variables whose integer feasibility interval [lo, hi] (under `[suppressed] >= 1`)
+ * has width strictly less than `minSpan` (so `hi === lo` exact recovery or overly narrow bounds occur).
+ */
+export function findBoundsVulnerableVars(
+  matrix,
+  suppressed,
+  rowTotalSuppressed,
+  colTotalSuppressed,
+  grandTotalSuppressed = false,
+  minSpan = 1,
+) {
+  const { vars, loBase, propEqs } = buildSuppressedSystem(
+    matrix,
+    suppressed,
+    rowTotalSuppressed,
+    colTotalSuppressed,
+    grandTotalSuppressed,
+  );
+  if (!vars.length) return [];
+
+  // Fast pass: iterative interval propagation (catches simple row/col/total integer pinning in microseconds)
+  const { lo, hi } = propagateIntervalBounds(vars.length, loBase, propEqs);
+  const fastHits = [];
+  for (let i = 0; i < vars.length; i += 1) {
+    if (hi[i] - lo[i] < minSpan - 1e-6) {
+      fastHits.push({ ...vars[i], lo: lo[i], hi: hi[i] });
+    }
+  }
+  if (fastHits.length) return fastHits;
+
+  // Exact pass: LP min/max over the full system (catches multi-row/multi-column coupled integer bounds)
+  const bounds = computeSuppressedVarBounds(
+    matrix,
+    suppressed,
+    rowTotalSuppressed,
+    colTotalSuppressed,
+    grandTotalSuppressed,
+  );
+  return bounds.filter(b => b.hi - b.lo < minSpan - 1e-6);
+}
+
 /**
  * Primary + secondary complementary small-cell suppression on a 2D contingency matrix WITH
  * published row/column marginals and grand total.
@@ -355,10 +801,15 @@ export function applyComplementarySuppression(matrix, minCellCount) {
     }
   }
 
-  // Phase 2: Exact RREF linear-disclosure closure — eliminates every algebraically recoverable cell or marginal
+  // Phase 2: Exact RREF linear-disclosure + integer-bounds LP closure — eliminates every algebraically
+  // or bounds-recoverable cell or marginal (including `[suppressed] >= 1` attacks when zeros are printed).
+  const minSpan = Math.min(2, Math.max(1, minCellCount - 1));
   const maxRepairSteps = (nRows * nCols + nRows + nCols + 4) * 2;
   for (let step = 0; step < maxRepairSteps; step += 1) {
-    const leaked = findUniquelySolvableVars(matrix, suppressed, rowTotalSuppressed, colTotalSuppressed, grandTotalSuppressed);
+    let leaked = findUniquelySolvableVars(matrix, suppressed, rowTotalSuppressed, colTotalSuppressed, grandTotalSuppressed);
+    if (!leaked.length) {
+      leaked = findBoundsVulnerableVars(matrix, suppressed, rowTotalSuppressed, colTotalSuppressed, grandTotalSuppressed, minSpan);
+    }
     if (!leaked.length) break;
 
     // If grand total is visible and exactly 1 row (or col) total is suppressed, pairing that singleton
@@ -487,6 +938,85 @@ export function applyComplementarySuppression(matrix, minCellCount) {
   };
 }
 
+function parseYearFromValue(value) {
+  const ms = parseIsoDate(value);
+  if (ms !== null) return new Date(ms).getUTCFullYear();
+  if (value !== null && value !== undefined) {
+    const m = String(value).trim().match(/^(\d{4})$/);
+    if (m) return Number(m[1]);
+  }
+  return null;
+}
+
+/**
+ * Collect per-person reference-year evidence from death, observation_period and clinical event tables
+ * so date-shifted datasets (e.g. MIMIC-IV) and deceased patients are evaluated at the right epoch.
+ */
+function buildPersonReferenceYears(tables, tableNames, todayYear) {
+  const deathYearByPerson = new Map();
+  const obsEndYearByPerson = new Map();
+  const lastEventYearByPerson = new Map();
+  let maxObservedYear = -Infinity;
+
+  const recordMax = (map, pid, yr) => {
+    if (pid === null || yr === null || !Number.isFinite(yr)) return;
+    if (yr > maxObservedYear) maxObservedYear = yr;
+    const prev = map.get(pid);
+    if (prev === undefined || yr > prev) map.set(pid, yr);
+  };
+
+  const deathTbl = tableAccessor(tables.death);
+  if (deathTbl && deathTbl.rows.length) {
+    const pCol = deathTbl.index('person_id');
+    const dCol = deathTbl.index('death_date') >= 0 ? deathTbl.index('death_date') : deathTbl.index('death_datetime');
+    if (pCol >= 0 && dCol >= 0) {
+      for (const r of deathTbl.rows) {
+        const pid = normalizeId(r[pCol]);
+        const yr = parseYearFromValue(r[dCol]);
+        recordMax(deathYearByPerson, pid, yr);
+      }
+    }
+  }
+
+  const obsTbl = tableAccessor(tables.observation_period);
+  if (obsTbl && obsTbl.rows.length) {
+    const pCol = obsTbl.index('person_id');
+    const eCol = obsTbl.index('observation_period_end_date');
+    const sCol = obsTbl.index('observation_period_start_date');
+    if (pCol >= 0 && (eCol >= 0 || sCol >= 0)) {
+      for (const r of obsTbl.rows) {
+        const pid = normalizeId(r[pCol]);
+        const yr = (eCol >= 0 ? parseYearFromValue(r[eCol]) : null)
+          ?? (sCol >= 0 ? parseYearFromValue(r[sCol]) : null);
+        recordMax(obsEndYearByPerson, pid, yr);
+      }
+    }
+  }
+
+  for (const tName of tableNames) {
+    const lower = tName.toLowerCase();
+    if (lower === 'person' || lower === 'death' || lower === 'observation_period') continue;
+    const spec = OMOP_TABLES[lower];
+    if (!spec?.hasPersonId) continue;
+    const acc = tableAccessor(tables[tName]);
+    if (!acc || !acc.rows.length) continue;
+    const pCol = acc.index('person_id');
+    if (pCol < 0) continue;
+    const endCol = spec.endDate ? acc.index(spec.endDate) : -1;
+    const startCol = spec.startDate ? acc.index(spec.startDate) : -1;
+    if (endCol < 0 && startCol < 0) continue;
+    for (const r of acc.rows) {
+      const pid = normalizeId(r[pCol]);
+      const yr = (endCol >= 0 ? parseYearFromValue(r[endCol]) : null)
+        ?? (startCol >= 0 ? parseYearFromValue(r[startCol]) : null);
+      recordMax(lastEventYearByPerson, pid, yr);
+    }
+  }
+
+  const isDateShifted = Number.isFinite(maxObservedYear) && maxObservedYear > todayYear + 1;
+  return { deathYearByPerson, obsEndYearByPerson, lastEventYearByPerson, isDateShifted };
+}
+
 /**
  * Privacy & Disclosure Audit for OMOP CDM extracts:
  * - HIPAA Safe Harbor age > 89 & birth-date element audit
@@ -510,7 +1040,13 @@ export function runDisclosureAudit(bundle, params = {}) {
   const maxDateShiftDays = Math.max(0, Math.min(365, Number(params.maxDateShiftDays ?? 30)));
   const randomSeed = params.randomSeed !== undefined && params.randomSeed !== null ? Number(params.randomSeed) : null;
 
-  const refYear = new Date().getUTCFullYear();
+  const todayYear = new Date().getUTCFullYear();
+  const {
+    deathYearByPerson,
+    obsEndYearByPerson,
+    lastEventYearByPerson,
+    isDateShifted,
+  } = buildPersonReferenceYears(tables, tableNames, todayYear);
   const totalPersons = person.rows.length;
 
   const pIdx = person.index('person_id');
@@ -523,17 +1059,48 @@ export function runDisclosureAudit(bundle, params = {}) {
   const eIdx = person.index('ethnicity_concept_id');
   const locIdx = person.index('location_id');
 
+  const resolvePersonRefYear = pid => {
+    const deathYr = pid !== null ? (deathYearByPerson.get(pid) ?? null) : null;
+    if (deathYr !== null) return deathYr;
+    if (isDateShifted) {
+      const obsYr = pid !== null ? (obsEndYearByPerson.get(pid) ?? null) : null;
+      if (obsYr !== null) return obsYr;
+      const evtYr = pid !== null ? (lastEventYearByPerson.get(pid) ?? null) : null;
+      if (evtYr !== null) return evtYr;
+      return null;
+    }
+    return todayYear;
+  };
+
   // 1) HIPAA Safe Harbor age > 89 & exact birth-date presence + Gender x Age cross-tab
   let agesOver89 = 0;
   let exactDobRows = 0;
+  let birthYearAfterRef = 0;
   const eqClasses = new Map();
   const ageBands = ['<30', '30–49', '50–64', '65–79', '80–89', '90+', 'Unknown'];
   const genderKeys = ['Female', 'Male', 'Other/Unknown'];
   const crossTab = Array.from({ length: genderKeys.length }, () => new Array(ageBands.length).fill(0));
+  const personRefYears = new Array(person.rows.length);
 
-  for (const r of person.rows) {
+  for (let i = 0; i < person.rows.length; i += 1) {
+    const r = person.rows[i];
+    const pid = pIdx >= 0 ? normalizeId(r[pIdx]) : null;
+    const personRefYear = resolvePersonRefYear(pid);
+    personRefYears[i] = personRefYear;
+
     const yob = yIdx >= 0 && r[yIdx] !== null ? Number(r[yIdx]) : null;
-    const age = yob !== null && Number.isFinite(yob) ? refYear - yob : null;
+    const obsEndYr = pid !== null ? (obsEndYearByPerson.get(pid) ?? null) : null;
+    let age = null;
+    if (yob !== null && Number.isFinite(yob)) {
+      if (personRefYear === null || yob > personRefYear) {
+        birthYearAfterRef += 1;
+      } else {
+        if (!isDateShifted && obsEndYr !== null && yob > obsEndYr) {
+          birthYearAfterRef += 1;
+        }
+        age = personRefYear - yob;
+      }
+    }
     if (age !== null && age > 89) agesOver89 += 1;
     if ((mIdx >= 0 && r[mIdx] !== null) || (dIdx >= 0 && r[dIdx] !== null) || (bdtIdx >= 0 && r[bdtIdx] !== null)) {
       exactDobRows += 1;
@@ -547,7 +1114,7 @@ export function runDisclosureAudit(bundle, params = {}) {
 
     const birthKey = yob === null
       ? 'NA'
-      : (age > 89 ? '90+' : (generalizeBirthYear ? `${Math.floor(yob / 10) * 10}s` : String(yob)));
+      : (age !== null && age > 89 ? '90+' : (generalizeBirthYear ? `${Math.floor(yob / 10) * 10}s` : String(yob)));
     const raceKey = rIdx >= 0 && r[rIdx] !== null ? String(r[rIdx]) : '0';
     const ethKey = eIdx >= 0 && r[eIdx] !== null ? String(r[eIdx]) : '0';
     const locKey = locIdx >= 0 && r[locIdx] !== null ? String(r[locIdx]) : '0';
@@ -592,6 +1159,16 @@ export function runDisclosureAudit(bundle, params = {}) {
       'year_of_birth',
       agesOver89,
       'Top-code year_of_birth to age 90+ before sharing outside a covered entity.',
+    );
+  }
+  if (birthYearAfterRef > 0) {
+    addFinding(
+      'MEDIUM',
+      'Data quality: Birth year after reference date',
+      'person',
+      'year_of_birth',
+      birthYearAfterRef,
+      'Verify date shifting or birth years that fall after death, observation end, or current year.',
     );
   }
   if (exactDobRows > 0) {
@@ -714,18 +1291,23 @@ export function runDisclosureAudit(bundle, params = {}) {
   const deidPersonRows = [];
   for (let i = 0; i < person.rows.length; i += 1) {
     const r = person.rows[i];
-    const origPid = pIdx >= 0 ? String(r[pIdx] ?? i + 1) : String(i + 1);
+    const origPid = pIdx >= 0 ? (normalizeId(r[pIdx]) ?? String(i + 1)) : String(i + 1);
     const newId = newIdForRow[i];
     const shift = pickShift(maxDateShiftDays, randomSeed, i);
+    const personRefYear = personRefYears[i];
 
     let yob = yIdx >= 0 && r[yIdx] !== null ? Number(r[yIdx]) : '';
     let minObsMs = null;
     if (typeof yob === 'number' && Number.isFinite(yob)) {
-      if (refYear - yob > 89) {
-        yob = refYear - 90;
+      if (personRefYear !== null && yob <= personRefYear) {
+        if (personRefYear - yob > 89) {
+          yob = personRefYear - 90;
+        } else if (generalizeBirthYear) {
+          // Match the k-anonymity birth-decade equivalence class without pushing <=89 into >89
+          yob = Math.max(personRefYear - 89, Math.floor(yob / 10) * 10);
+        }
       } else if (generalizeBirthYear) {
-        // Match the k-anonymity birth-decade equivalence class without pushing <=89 into >89
-        yob = Math.max(refYear - 89, Math.floor(yob / 10) * 10);
+        yob = Math.floor(yob / 10) * 10;
       }
       minObsMs = Date.UTC(yob, 0, 1);
     }
@@ -755,7 +1337,7 @@ export function runDisclosureAudit(bundle, params = {}) {
     const undatedRows = [];
     for (let i = 0; i < obsTable.rows.length; i += 1) {
       const r = obsTable.rows[i];
-      const mapEntry = personShiftMap.get(String(r[opP] ?? ''));
+      const mapEntry = personShiftMap.get(normalizeId(r[opP]) ?? '');
       if (!mapEntry) continue;
       const sMs = parseIsoDate(r[opS]);
       const eMs = parseIsoDate(r[opE]);
@@ -893,6 +1475,8 @@ export function runDisclosureAudit(bundle, params = {}) {
       riskyClasses,
       riskyPersons: displayRiskyPersons,
       agesOver89: displayAgesOver89,
+      birthYearAfterRef: grandTotalSuppressed && birthYearAfterRef === totalPersons ? '[suppressed]' : suppressSmallCell(birthYearAfterRef, minCellCount),
+      dateShiftedEpoch: isDateShifted,
       exactDobRows: grandTotalSuppressed && exactDobRows === totalPersons ? '[suppressed]' : suppressSmallCell(exactDobRows, minCellCount),
       phiPatternHits: grandTotalSuppressed && totalPhiPatternHits === totalPersons ? '[suppressed]' : suppressSmallCell(totalPhiPatternHits, minCellCount),
       primarySuppressedCells: primaryCount,
@@ -908,6 +1492,6 @@ export function runDisclosureAudit(bundle, params = {}) {
           items: kBuckets,
         }
       : null,
-    note: `Audited ${displayGrandTotal} persons across ${tableNames.length} table(s): ${highCount} high and ${medCount} medium privacy findings (min k = ${displayMinK}). Raw identifiers are never logged or exported; primary (${primaryCount}) + secondary (${secondaryCount}) RREF-verified complementary suppression applied. Note: date-shifted exports retain month/day (expert-determination / limited-dataset style, not strict Safe Harbor).`,
+    note: `Audited ${displayGrandTotal} persons across ${tableNames.length} table(s): ${highCount} high and ${medCount} medium privacy findings (min k = ${displayMinK}).${isDateShifted ? ' Date-shifted epoch detected: ages evaluated at per-person death / end of observation / last event.' : ''} Raw identifiers are never logged or exported; primary (${primaryCount}) + secondary (${secondaryCount}) RREF- and bounds-verified complementary suppression applied. Note: date-shifted exports retain month/day (expert-determination / limited-dataset style, not strict Safe Harbor).`,
   };
 }
