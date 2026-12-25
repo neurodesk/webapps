@@ -367,24 +367,49 @@ function estimateArchMidlineX(selected) {
     return { reliable: false, x: null, reason: "one-sided or incomplete arch" };
   }
 
-  // Refine with a symmetric anterior incisor pair straddling the parabola vertex when present.
+  // Prefer the midpoint of an anterior front pair straddling xParab (or within 3 mm of it)
+  // when that split puts at most 8 candidates on each side.
   const frontBandY = maxY - Math.min(6.0, ySpan * 0.3);
-  const frontRight = rightSide
-    .filter((s) => s.y >= frontBandY && s.x - xParab <= 12)
-    .sort((p, q) => (p.x - xParab) - (q.x - xParab))[0];
-  const frontLeft = leftSide
-    .filter((s) => s.y >= frontBandY && xParab - s.x <= 12)
-    .sort((p, q) => (xParab - p.x) - (xParab - q.x))[0];
+  const frontCandidates = selected
+    .filter((s) => s.y >= frontBandY)
+    .sort((p, q) => p.x - q.x);
 
-  let estX = xParab;
-  if (frontRight && frontLeft) {
-    const dR = frontRight.x - xParab;
-    const dL = xParab - frontLeft.x;
-    if (dR + dL <= 14 && Math.abs(dR - dL) <= 3.5 && Math.abs(frontRight.y - frontLeft.y) <= 5) {
-      estX = 0.5 * (frontLeft.x + frontRight.x);
+  const countSplit = (splitX) => {
+    let r = 0;
+    for (const s of selected) {
+      if (s.x >= splitX) r++;
+    }
+    return { right: r, left: selected.length - r };
+  };
+  const parabSplit = countSplit(xParab);
+  const parabOver8 = parabSplit.right > 8 || parabSplit.left > 8;
+
+  let bestPair = null;
+  for (let i = 0; i < frontCandidates.length - 1; i++) {
+    const pL = frontCandidates[i];
+    const pR = frontCandidates[i + 1];
+    if (pR.x - pL.x > 14 || Math.abs(pR.y - pL.y) > 5) continue;
+    const midX = 0.5 * (pL.x + pR.x);
+    const straddles = pL.x <= xParab && pR.x >= xParab;
+    const nearEst = Math.min(Math.abs(pL.x - xParab), Math.abs(pR.x - xParab)) <= 3.0;
+    if (!straddles && !nearEst) continue;
+    const split = countSplit(midX);
+    if (split.right < 1 || split.left < 1 || split.right > 8 || split.left > 8) continue;
+    const midOffset = Math.abs(midX - xParab);
+    // When xParab already gives <= 8 per side, avoid shifting > 3 mm for an asymmetric missing-incisor gap.
+    if (!parabOver8 && midOffset > 3.0) continue;
+    if (parabOver8 && midOffset > 6.0) continue;
+    const pairFrontY = Math.min(pL.y, pR.y);
+    if (
+      !bestPair
+      || midOffset < bestPair.midOffset - 0.5
+      || (Math.abs(midOffset - bestPair.midOffset) <= 0.5 && pairFrontY > bestPair.pairFrontY)
+    ) {
+      bestPair = { midX, midOffset, pairFrontY };
     }
   }
 
+  const estX = bestPair ? bestPair.midX : xParab;
   return { reliable: true, x: estX, reason: null };
 }
 
@@ -443,6 +468,8 @@ export async function analyze({ image }, { threshold, minimum, separation, arch,
 
   const rows = [];
   const remap = new Uint16Array(seeds.length + 1);
+  let maxAutoSideCount = 0;
+  let omitForOvercrowdedSide = false;
   if (omitForUncertainMidline) {
     const ordered = [...selected].sort((a, b) => b.y - a.y || b.x - a.x);
     ordered.forEach((s) => {
@@ -460,19 +487,33 @@ export async function analyze({ image }, { threshold, minimum, separation, arch,
     });
   } else {
     const splitX = effectiveMidline ?? 0;
-    for (const right of [true, false]) {
-      const quadrant = arch === "upper" ? (right ? 1 : 2) : right ? 4 : 3;
-      const group = selected
+    const groups = [true, false].map((right) => ({
+      right,
+      quadrant: arch === "upper" ? (right ? 1 : 2) : right ? 4 : 3,
+      items: selected
         .filter((s) => s.x >= splitX === right)
-        .sort((a, b) => b.y - a.y || Math.abs(a.x - splitX) - Math.abs(b.x - splitX));
-      group.forEach((s, k) => {
-        const fdi = arch !== "unassigned" && group.length <= 8 ? 10 * quadrant + k + 1 : null;
+        .sort((a, b) => b.y - a.y || Math.abs(a.x - splitX) - Math.abs(b.x - splitX)),
+    }));
+    maxAutoSideCount = Math.max(groups[0].items.length, groups[1].items.length);
+    omitForOvercrowdedSide = arch !== "unassigned" && useAutoMidline && maxAutoSideCount > 8;
+    for (const { quadrant, items } of groups) {
+      items.forEach((s, k) => {
+        const fdi =
+          arch !== "unassigned" && !omitForOvercrowdedSide && items.length <= 8
+            ? 10 * quadrant + k + 1
+            : null;
         const value = fdi ?? 100 + rows.length;
         remap[labels[s.i]] = value;
         rows.push([
           value,
           fdi,
-          arch === "unassigned" ? "partial arch" : group.length === 8 ? "review" : "incomplete or extra candidates",
+          arch === "unassigned"
+            ? "partial arch"
+            : omitForOvercrowdedSide
+              ? "midline uncertain"
+              : items.length === 8
+                ? "review"
+                : "incomplete or extra candidates",
           s.n * size,
           s.x,
           s.y,
@@ -497,6 +538,8 @@ export async function analyze({ image }, { threshold, minimum, separation, arch,
     note = "Partial arch. Review the candidate masks. FDI numbers are omitted.";
   } else if (omitForUncertainMidline) {
     note = `Automatic midline could not be determined reliably (${autoEstimate.reason}); FDI numbers are omitted. Enter a manual Midline RAS X in More settings if known.`;
+  } else if (omitForOvercrowdedSide) {
+    note = `FDI numbers are omitted (${maxAutoSideCount} candidates on one side; check the midline in More settings).`;
   } else if (manualOffsetWarning) {
     note = `Warning: manual midline X = ${effectiveMidline.toFixed(1)} mm differs from the estimated arch midline (X = ${autoEstimate.x.toFixed(1)} mm); verify Midline RAS X in More settings. Provisional numbering assumes a complete, level arch.`;
   } else if (useAutoMidline) {

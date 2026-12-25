@@ -193,3 +193,54 @@ test("Auto midline uses anterior arch symmetry on asymmetric arches, omits FDI o
     [41, 42, 43, 44, 45, 46, 47, 48, 31, 32, 33, 34, 35],
   );
 });
+
+test("Auto midline prefers a front pair near the parabola vertex for a 4/8 split and omits both sides when one side exceeds 8", async () => {
+  const paintCoords = (coords, shiftX = 0) => {
+    const dims = [90, 80, 12];
+    const data = new Float32Array(dims[0] * dims[1] * dims[2]);
+    for (const [cx, cy] of coords) {
+      for (let k = 4; k <= 8; k++) {
+        for (let j = 0; j < dims[1]; j++) {
+          for (let i = 0; i < dims[0]; i++) {
+            const x = i - 45;
+            const y = j - 10;
+            if (Math.hypot(x - cx, y - cy) <= 1.8) {
+              data[i + j * dims[0] + k * dims[0] * dims[1]] = 2000;
+            }
+          }
+        }
+      }
+    }
+    const aff = [1, 0, 0, -45 + shiftX, 0, 1, 0, -10, 0, 0, 1, -6, 0, 0, 0, 1];
+    return makeNiiFile(dims, aff, data, "lower_arch.nii");
+  };
+
+  // Real lower-arch candidate layout with front incisors at (2, 47) and (-3, 47):
+  // parabola vertex sits near +2.3 mm, so front-pair midpoint (-0.5 mm) restores the 4 / 8 split.
+  const bLoCoords = [
+    [8, 45], [15, 42], [20, 36], [2, 47], [-3, 47], [-10, 45],
+    [-16, 42], [-19, 36], [-23, 28], [-25, 20], [-22, 17], [-18, 16],
+  ];
+  const res = await analyze(
+    { image: paintCoords(bLoCoords) },
+    { arch: "lower", threshold: 1500, minimum: 15, separation: 3.5, midline: "" },
+  );
+  assert.deepEqual(
+    res.tables.metrics.rows.map((r) => r[1]),
+    [41, 42, 43, 44, 31, 32, 33, 34, 35, 36, 37, 38],
+  );
+  assert.ok(
+    res.details.effectiveMidlineMm >= -1.5 && res.details.effectiveMidlineMm <= 0.5,
+    `expected front-pair midline near -0.5 mm, got ${res.details.effectiveMidlineMm}`,
+  );
+
+  // When Auto still lands > 8 candidates on one side (e.g. 9 on the left), omit FDI on BOTH sides
+  const overcrowded = [...bLoCoords, [-14, 10]];
+  const overRes = await analyze(
+    { image: paintCoords(overcrowded) },
+    { arch: "lower", threshold: 1500, minimum: 15, separation: 3.5, midline: "" },
+  );
+  assert.equal(overRes.tables.metrics.rows.length, 13);
+  assert.ok(overRes.tables.metrics.rows.every((r) => r[1] === null));
+  assert.match(overRes.note, /\b(9|10) candidates on one side; check the midline/i);
+});

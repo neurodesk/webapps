@@ -284,12 +284,14 @@ test('buildQaSliceOverlays projects inserts, background, and uniformity ROIs and
   assert.ok(overlapX <= 0 || overlapY <= 0, `Expected separated labels, got overlap (${overlapX}, ${overlapY})`);
 });
 
-test('analyzeCbctQa forwards decoded volume NaN warnings into both result and report JSON', async () => {
+test('analyzeCbctQa forwards decoded volume NaN warnings into both result and report JSON without duplicating across runs', async () => {
   const phantom = await generateCbctQaPhantom();
   const vol = await decodeNiftiVolume(phantom.niftiGzBytes);
   vol.warnings = ['Replaced 12 NaN voxel(s) with volume minimum (-1000).'];
-  const res = analyzeCbctQa(vol, null);
-  assert.ok(res.warnings.some((w) => /Replaced 12 NaN voxel/i.test(w)));
-  const json = JSON.parse(buildCbctQaReportJson(res, { phantom: { name: 'nan.nii.gz' } }));
-  assert.ok(json.warnings.some((w) => /Replaced 12 NaN voxel/i.test(w)));
+  const res1 = analyzeCbctQa(vol, null);
+  const res2 = analyzeCbctQa(vol, null);
+  assert.equal(res1.warnings.filter((w) => /Replaced 12 NaN voxel/i.test(w)).length, 1);
+  assert.equal(res2.warnings.filter((w) => /Replaced 12 NaN voxel/i.test(w)).length, 1);
+  const json = JSON.parse(buildCbctQaReportJson(res2, { phantom: { name: 'nan.nii.gz' } }));
+  assert.equal(json.warnings.filter((w) => /Replaced 12 NaN voxel/i.test(w)).length, 1);
 });

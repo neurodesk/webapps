@@ -14,15 +14,10 @@ import { APP, validateFusionOptions } from '../config.js';
 
 const MAX_CBCT_ISO_QUADS = 120_000;
 // ICP-only surface acceptance thresholds (RMS <= 0.60 mm, p95 <= 1.20 mm):
-// - Clinical CBCT-to-IOS tooth-surface registrations report ~0.20-0.45 mm mean/RMS discrepancy
-//   at 0.20-0.30 mm CBCT voxel spacing (Flugge et al., Clin Oral Implants Res 2017;
-//   Deferm et al., J Dent 2022).
-// - Because extractCbctIsosurfaceMesh produces a stepped voxel-boundary mesh (step 0.25-0.50 mm,
-//   quantization error +/-0.25-0.50 mm combined in quadrature with CBCT partial-volume blur),
-//   a truly aligned IOS surface exhibits ~0.40-0.52 mm RMS and ~0.85-1.05 mm p95 against the
-//   extracted isosurface, whereas local-minimum misalignments (one-tooth shifts or gross
-//   rotations) exceed ~0.67 mm RMS and ~1.31 mm p95. The 0.60 / 1.20 mm limits sit cleanly
-//   above the voxel-discretized true-pose floor and below local-minimum failure modes.
+// Measured against the stepped voxel-boundary CBCT isosurface produced by
+// extractCbctIsosurfaceMesh, a correctly placed IOS surface yields about 0.45 mm RMS and
+// 0.9 mm p95, whereas local-minimum misalignments (single-tooth shifts or rotated poses)
+// yield 0.67 mm RMS / 1.31 mm p95 or higher.
 const ICP_ONLY_MAX_RELIABLE_RMS_MM = 0.6;
 const ICP_ONLY_MAX_RELIABLE_P95_MM = 1.2;
 const FIDUCIAL_MAX_RELIABLE_RMS_MM = 1.5;
