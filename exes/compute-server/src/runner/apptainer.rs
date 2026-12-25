@@ -132,18 +132,16 @@ impl Runner for ApptainerRunner {
     }
 
     fn run(&self, request: RunRequest, context: RunContext) -> RunFuture {
-        let image_ref = self.image.to_string_lossy().into_owned();
-        let cache =
-            cuda_cache::prepare(&self.data_dir, RunnerKind::Apptainer, &image_ref, &request);
-        let args = apptainer_args(
-            &self.image,
-            &request,
-            cache.as_ref().map(|c| c.path.as_path()),
-        );
+        let image = self.image.clone();
+        let data_dir = self.data_dir.clone();
         Box::pin(async move {
+            let image_ref = image.to_string_lossy().into_owned();
+            let cache =
+                cuda_cache::prepare(data_dir, RunnerKind::Apptainer, image_ref, &request).await;
+            let args = apptainer_args(&image, &request, cache.as_ref().map(|c| c.path.as_path()));
             let result = run_process("apptainer", &args, context, KillStrategy::Apptainer).await;
             if let Some(cache) = cache {
-                cache.finish(&result);
+                cache.finish(&result).await;
             }
             result
         })

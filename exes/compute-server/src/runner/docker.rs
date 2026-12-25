@@ -113,23 +113,17 @@ impl Runner for DockerRunner {
     }
 
     fn run(&self, request: RunRequest, mut context: RunContext) -> RunFuture {
-        let effective_image = request.image.unwrap_or(&self.image);
-        let cache = cuda_cache::prepare(
-            &self.data_dir,
-            RunnerKind::Docker,
-            effective_image,
-            &request,
-        );
-        let args = docker_args(
-            &self.image,
-            &request,
-            cache.as_ref().map(|c| c.path.as_path()),
-        );
+        let image = self.image.clone();
+        let data_dir = self.data_dir.clone();
         let kill = KillStrategy::RemoveContainer {
             name: container_name(&request.job_id),
             limit: super::process::REMOVAL,
         };
         Box::pin(async move {
+            let effective_image = request.image.unwrap_or(&image).to_string();
+            let cache =
+                cuda_cache::prepare(data_dir, RunnerKind::Docker, effective_image, &request).await;
+            let args = docker_args(&image, &request, cache.as_ref().map(|c| c.path.as_path()));
             let (lines, mut printed) = mpsc::unbounded_channel::<String>();
             let sink = std::mem::replace(&mut context.lines, lines);
             let errors = tokio::spawn(async move {
@@ -154,7 +148,7 @@ impl Runner for DockerRunner {
                 ))),
             };
             if let Some(cache) = cache {
-                cache.finish(&result);
+                cache.finish(&result).await;
             }
             result
         })
