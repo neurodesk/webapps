@@ -5641,7 +5641,7 @@ apps:
 
   format-converter:
     about:
-      - "Convert one flat table. Excel uses the first worksheet. Text fields stay text and JSON requires an array of flat objects. DuckDB and Arrow read Parquet and larger delimited files."
+      - "Convert one flat table. Excel uses the first worksheet. Text fields stay text and JSON accepts an array of flat objects or JSON Lines. DuckDB and Arrow read Parquet and larger delimited files."
       - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
