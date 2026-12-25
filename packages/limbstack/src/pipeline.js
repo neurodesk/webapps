@@ -17,9 +17,102 @@ import {
   rotateBvecs,
   synthesizeDwiFromTensor,
 } from "./dti.js";
-import { buildBinaryRoiMask, extractMuscleRois } from "./muscles.js";
+import { buildBinaryRoiMask, detectLabelSpace, extractMuscleRois } from "./muscles.js";
 import { trackMuscleFibers } from "./tractography.js";
 import { computeMuscleMetrics } from "./metrics.js";
+
+function throwIfCancelled(signal) {
+  if (!signal?.aborted) return;
+  const err = new Error("Processing cancelled.");
+  err.name = "AbortError";
+  throw err;
+}
+
+/**
+ * Stage 5: per-muscle deterministic fibre tractography (optional) and quantitative metrics.
+ * Shared by the full pipeline and the worker's label-edit / re-tracking path.
+ */
+export function runMuscleTractographyAndMetrics(state, options = {}) {
+  const {
+    runTractography = true,
+    trackScale = 1.0,
+    faCutoff = 0.1,
+    maxAngleDeg = 60,
+    seed = 1337,
+    progressStart = 0.82,
+    progressSpan = 0.16,
+    onProgress = () => {},
+    onLog = () => {},
+    signal = null,
+  } = options;
+
+  const checkAbort = () => throwIfCancelled(signal);
+
+  const tracts = [];
+  const metrics = [];
+  const rois = state.rois ?? [];
+  if (rois.length === 0) return { tracts, metrics };
+
+  checkAbort();
+  const dtiGrid = state.dtiStitched
+    ? { dims: state.dtiStitched.dims.slice(0, 3), affine: state.dtiStitched.affine }
+    : null;
+  const uteGrid = state.uteDes
+    ? { dims: state.uteDes.dims.slice(0, 3), affine: state.uteDes.affine }
+    : null;
+
+  for (let rIdx = 0; rIdx < rois.length; rIdx++) {
+    checkAbort();
+    const roi = rois[rIdx];
+    const anatMask = roi.maskVolume ?? buildBinaryRoiMask(state.segmentation, roi.labelValues);
+    const dtiMask = dtiGrid
+      ? resampleVolumeToGrid(anatMask, dtiGrid, { interpolation: "nearest" })
+      : null;
+    const uteMask = uteGrid
+      ? resampleVolumeToGrid(anatMask, uteGrid, { interpolation: "nearest" })
+      : null;
+
+    let tractResult = null;
+    const willTrack = runTractography && dtiMask;
+    onProgress(
+      progressStart + (rIdx / rois.length) * progressSpan,
+      willTrack
+        ? `Tracking ${roi.code} (${roi.name})…`
+        : `Computing metrics for ${roi.code} (${roi.name})…`,
+    );
+    if (willTrack) {
+      const targetCount = Math.max(10, Math.round(roi.defaultTracks * trackScale));
+      tractResult = trackMuscleFibers({
+        dwiVol: state.dtiStitched,
+        bvals: state.dtiBvals,
+        bvecs: state.dtiBvecs,
+        roiMask: dtiMask,
+        select: targetCount,
+        faCutoff,
+        maxAngleDeg,
+        seed: seed + rIdx * 97,
+      });
+      tracts.push({ roi, ...tractResult });
+      onLog(
+        `Tractography ${roi.code}: ${tractResult.accepted}/${targetCount} tracts (${tractResult.attempted} attempts)`,
+        "analysis",
+      );
+    }
+
+    metrics.push(computeMuscleMetrics({
+      roi,
+      anatomicalMaskVol: anatMask,
+      dtiRoiMaskVol: dtiMask,
+      tensorResult: state.tensor,
+      uteRoiMaskVol: uteMask,
+      desVol: state.uteDes,
+      desValidMask: state.uteValidMask,
+      tractResult,
+    }));
+  }
+
+  return { tracts, metrics };
+}
 
 /**
  * End-to-end DOM-free multi-stack limb MRI processing pipeline.
@@ -69,13 +162,7 @@ export async function runLimbStackPipeline(study, options = {}, engines = {}) {
     signal = null,
   } = options;
 
-  const checkAbort = () => {
-    if (signal?.aborted) {
-      const err = new Error("Processing cancelled.");
-      err.name = "AbortError";
-      throw err;
-    }
-  };
+  const checkAbort = () => throwIfCancelled(signal);
 
   const results = {
     fseNative: null,
@@ -651,8 +738,12 @@ export async function runLimbStackPipeline(study, options = {}, engines = {}) {
     onLog(`Muscles: using ${results.rois.length} ROI(s) with your label edits`, "analysis");
   } else if (study.segmentation?.labelMap || (study.segmentation?.muscleMasks?.length ?? 0) > 0) {
     results.segmentation = study.segmentation.labelMap?.volume ?? null;
+    if (results.segmentation) {
+      results.labelSpaceId = detectLabelSpace(results.segmentation, labelScheme);
+    }
     results.rois = extractMuscleRois({
       labelMapVolume: results.segmentation,
+      labelSpaceId: results.labelSpaceId,
       labelScheme,
       muscleMasks: study.segmentation.muscleMasks,
     });
@@ -679,63 +770,20 @@ export async function runLimbStackPipeline(study, options = {}, engines = {}) {
   // =========================================================================
   // STAGE 5: Per-Muscle Deterministic Tractography & Quantitative Metrics
   // =========================================================================
-  if (results.rois.length > 0) {
-    checkAbort();
-    const dtiGrid = results.dtiStitched
-      ? { dims: results.dtiStitched.dims.slice(0, 3), affine: results.dtiStitched.affine }
-      : null;
-    const uteGrid = results.uteDes
-      ? { dims: results.uteDes.dims.slice(0, 3), affine: results.uteDes.affine }
-      : null;
-
-    for (let rIdx = 0; rIdx < results.rois.length; rIdx++) {
-      checkAbort();
-      const roi = results.rois[rIdx];
-      const anatMask = roi.maskVolume ?? buildBinaryRoiMask(results.segmentation, roi.labelValues);
-      const dtiMask = dtiGrid
-        ? resampleVolumeToGrid(anatMask, dtiGrid, { interpolation: "nearest" })
-        : null;
-      const uteMask = uteGrid
-        ? resampleVolumeToGrid(anatMask, uteGrid, { interpolation: "nearest" })
-        : null;
-
-      let tractResult = null;
-      if (runTractography && results.dtiStitched && dtiMask) {
-        const targetCount = Math.max(10, Math.round(roi.defaultTracks * trackScale));
-        onProgress(
-          0.82 + (rIdx / results.rois.length) * 0.16,
-          `Tracking ${roi.code} (${roi.name})…`,
-        );
-        tractResult = trackMuscleFibers({
-          dwiVol: results.dtiStitched,
-          bvals: results.dtiBvals,
-          bvecs: results.dtiBvecs,
-          roiMask: dtiMask,
-          select: targetCount,
-          faCutoff,
-          maxAngleDeg,
-          seed: seed + rIdx * 97,
-        });
-        results.tracts.push({ roi, ...tractResult });
-        onLog(
-          `Tractography ${roi.code}: ${tractResult.accepted}/${targetCount} tracts (${tractResult.attempted} attempts)`,
-          "analysis",
-        );
-      }
-
-      const row = computeMuscleMetrics({
-        roi,
-        anatomicalMaskVol: anatMask,
-        dtiRoiMaskVol: dtiMask,
-        tensorResult: results.tensor,
-        uteRoiMaskVol: uteMask,
-        desVol: results.uteDes,
-        desValidMask: results.uteValidMask,
-        tractResult,
-      });
-      results.metrics.push(row);
-    }
-  }
+  const stage5 = runMuscleTractographyAndMetrics(results, {
+    runTractography,
+    trackScale,
+    faCutoff,
+    maxAngleDeg,
+    seed,
+    progressStart: 0.82,
+    progressSpan: 0.16,
+    onProgress,
+    onLog,
+    signal,
+  });
+  results.tracts = stage5.tracts;
+  results.metrics = stage5.metrics;
 
   return results;
 }

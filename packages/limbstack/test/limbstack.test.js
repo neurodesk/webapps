@@ -20,6 +20,7 @@ import {
   resampleVolumeToGrid,
   rotateBvecs,
   runLimbStackPipeline,
+  runMuscleTractographyAndMetrics,
   stitchStacks,
   synthesizeDwiFromTensor,
   trackMuscleFibers,
@@ -908,4 +909,134 @@ test("underscore-delimited filenames infer thigh and arm anatomy accurately and 
   });
   assert.equal(armRun.provenance.bodyPart, "arm");
   assert.equal(armRun.provenance.acqMatrix, 192);
+});
+
+test("runMuscleTractographyAndMetrics skips fibre tracking when disabled and matches pipeline tracking when enabled", async () => {
+  const { files } = buildSyntheticLimbPhantom();
+  const study = classifyStudy(loadPhantomAsItems(files));
+  const options = { labelScheme: "workshop-leg", registrationMode: "none", degibbs: false, sdcAndEddy: false };
+  const base = await runLimbStackPipeline(study, { ...options, runTractography: false });
+  const full = await runLimbStackPipeline(study, { ...options, runTractography: true, trackScale: 0.05 });
+
+  const noTrackProgress = [];
+  const noTrack = runMuscleTractographyAndMetrics(base, {
+    runTractography: false,
+    progressStart: 0.1,
+    progressSpan: 0.85,
+    onProgress: (value, message) => noTrackProgress.push({ value, message }),
+  });
+  assert.deepEqual(noTrack.tracts, []);
+  assert.deepEqual(noTrack.metrics, base.metrics);
+  assert.equal(noTrack.metrics.length, 2);
+  assert.ok(noTrack.metrics.every((row) => row.tractCount === 0 && row.meanFA > 0.2 && row.volumeMl > 0));
+  assert.ok(noTrackProgress.length === 2);
+  assert.ok(noTrackProgress.every(({ value, message }) => value >= 0.1 && value < 0.95 && !/tracking/i.test(message)));
+
+  const trackProgress = [];
+  const tracked = runMuscleTractographyAndMetrics(base, {
+    runTractography: true,
+    trackScale: 0.05,
+    faCutoff: 0.1,
+    maxAngleDeg: 60,
+    seed: 1337,
+    progressStart: 0.1,
+    progressSpan: 0.85,
+    onProgress: (value, message) => trackProgress.push({ value, message }),
+  });
+  assert.ok(tracked.metrics.find((m) => m.code === "GM").tractCount >= 10);
+  assert.ok(tracked.metrics.find((m) => m.code === "SOL").tractCount >= 20);
+  assert.deepEqual(tracked.metrics, full.metrics);
+  assert.deepEqual(tracked.tracts, full.tracts);
+  assert.ok(trackProgress.every(({ message }) => message.startsWith("Tracking ")));
+  assert.ok(Math.abs(trackProgress[0].value - 0.1) < 1e-6);
+  assert.ok(Math.abs(trackProgress[1].value - 0.525) < 1e-6);
+
+  const controller = new AbortController();
+  controller.abort();
+  assert.throws(
+    () => runMuscleTractographyAndMetrics(base, { runTractography: false, signal: controller.signal }),
+    { name: "AbortError" },
+  );
+});
+
+test("uploaded label map keeps its detected label space across edits when erasing changes the known-label ratio", async () => {
+  const aff = new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 5, 0, 0, 0, 0, 1]);
+  const makeLabelVol = (ids, voxelsPerLabel = 30) => {
+    const data = new Float32Array(Math.max(1, ids.length) * voxelsPerLabel);
+    ids.forEach((id, idx) => data.fill(id, idx * voxelsPerLabel, (idx + 1) * voxelsPerLabel));
+    return { dims: [voxelsPerLabel, Math.max(1, ids.length), 1], affine: aff, data };
+  };
+  const fseVol = { dims: [30, 5, 1], affine: aff, data: new Float32Array(150).fill(200) };
+  const opts = {
+    labelScheme: "auto",
+    registrationMode: "none",
+    bodyMaskMode: "none",
+    degibbs: false,
+    sdcAndEddy: false,
+    runTractography: false,
+  };
+
+  // 4 known whole-body muscles + 1 custom label (80% -> recognized as musclemap-wholebody-v1.4)
+  const study = classifyStudy([
+    { name: "Ax_T1_FSE_Leg1.nii.gz", volume: fseVol },
+    { name: "muscle_labels.nii.gz", volume: makeLabelVol([7101, 7102, 7111, 7112, 9999]), roleHint: "segmentation" },
+  ]);
+  const initial = await runLimbStackPipeline(study, opts);
+  assert.deepEqual(initial.rois.map((r) => r.code), ["VL_L", "VL_R", "VI_L", "VI_R", "ROI9999"]);
+  assert.equal(initial.labelSpaceId, "musclemap-wholebody-v1.4");
+
+  // Erasing one known muscle leaves 3/4 (75% < 80%), which must keep muscle names via initial.labelSpaceId
+  const erasedOne = {
+    ...initial.segmentation,
+    data: Float32Array.from(initial.segmentation.data, (v) => (v === 7112 ? 0 : v)),
+  };
+  const afterErase = await runLimbStackPipeline(study, {
+    ...opts,
+    editedLabels: {
+      volume: erasedOne,
+      labelSpaceId: initial.labelSpaceId,
+      engine: initial.provenance.engines.segmentation,
+    },
+  });
+  assert.deepEqual(afterErase.rois.map((r) => r.code), ["VL_L", "VL_R", "VI_L", "ROI9999"]);
+
+  // Reverse case: custom map [1, 2, 7101] must stay custom even after erasing 1 and 2 leaves only 7101
+  const customStudy = classifyStudy([
+    { name: "Ax_T1_FSE_Leg1.nii.gz", volume: fseVol },
+    { name: "muscle_labels.nii.gz", volume: makeLabelVol([1, 2, 7101]), roleHint: "segmentation" },
+  ]);
+  const customInitial = await runLimbStackPipeline(customStudy, opts);
+  assert.deepEqual(customInitial.rois.map((r) => r.code), ["ROI1", "ROI2", "ROI7101"]);
+  assert.equal(customInitial.labelSpaceId, "custom");
+
+  const only7101 = {
+    ...customInitial.segmentation,
+    data: Float32Array.from(customInitial.segmentation.data, (v) => (v === 7101 ? v : 0)),
+  };
+  const customAfterErase = await runLimbStackPipeline(customStudy, {
+    ...opts,
+    editedLabels: {
+      volume: only7101,
+      labelSpaceId: customInitial.labelSpaceId,
+      engine: customInitial.provenance.engines.segmentation,
+    },
+  });
+  assert.deepEqual(customAfterErase.rois.map((r) => r.code), ["ROI7101"]);
+});
+
+test("custom labels keep their own colours in the editor when others are erased", async () => {
+  const { buildEditableLabelColormap, extractMuscleRois } = await import("../src/muscles.js");
+  const editToOrig = new Map([[1, 1], [2, 2], [3, 3]]);
+  const lutFor = (present, kept) => {
+    const data = Float32Array.from({ length: 90 }, (_, i) => (present.includes(1 + Math.floor(i / 30)) ? 1 + Math.floor(i / 30) : 0));
+    const rois = extractMuscleRois({ labelMapVolume: { dims: [30, 3, 1], affine: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], data } });
+    return buildEditableLabelColormap(editToOrig, rois, {}, kept);
+  };
+  const colors = (lut) => [1, 2, 3].map((id) => [lut.R[id], lut.G[id], lut.B[id]]);
+
+  const original = colors(lutFor([1, 2, 3]));
+  const kept = new Map(original.map((color, i) => [i + 1, { color }]));
+  assert.equal(new Set(original.map(String)).size, 3);
+  assert.deepEqual(colors(lutFor([2, 3], kept)), original);
+  assert.deepEqual(colors(lutFor([3], kept)), original);
 });
