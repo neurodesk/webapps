@@ -1,3 +1,5 @@
+import { fetchWithRetry } from '@neurodesk/webapp-components/fetch';
+
 const ATLAS_CACHE = 'lnm-assets-v1';
 
 async function getNifti() {
@@ -237,7 +239,7 @@ export async function fetchCacheFirst(url, cacheKey, cache, options = {}) {
       }
     }
   }
-  const response = await (signal ? fetch(url, { signal }) : fetch(url));
+  const response = await fetchWithRetry(url, { signal }, { retryTransient: true });
   if (!response.ok) throw new Error(`fetch ${url} -> HTTP ${response.status}`);
 
   // Stream-read for progress reporting if a callback is provided AND
