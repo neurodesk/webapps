@@ -494,3 +494,64 @@ test('createPythonAnalysis caches runtime/packages, isolates errors, and flags f
   }
   assert.ok(clearedProxies.every(entry => entry.cleared && entry.destroyed));
 });
+
+test('createPythonAnalysis collects multi-line loadPackage errorCallback messages and advises retrying', async () => {
+  let attempt = 0;
+  const analyze = createPythonAnalysis('common', 'scikit-learn', 'app', {
+    loadRuntime: async () => ({
+      async loadPackage(_pkg, { errorCallback } = {}) {
+        attempt += 1;
+        if (attempt === 1) {
+          errorCallback?.('The following error occurred while loading threadpoolctl:');
+          errorCallback?.('TypeError: Failed to fetch\n    at load (pyodide.mjs:1:1)');
+          throw new Error('Failed to fetch');
+        }
+      },
+      toPy: obj => ({ data: obj, clear() {}, destroy() {} }),
+      runPython: () => JSON.stringify({ stats: { Attempt: attempt } }),
+    }),
+  });
+  const tbl = { headers: ['x'], rows: [['1']] };
+
+  await assert.rejects(
+    analyze(tbl, {}, [], () => {}),
+    err => err.fatal === true
+      && /Check the connection and run again\./.test(err.message)
+      && /threadpoolctl/.test(err.message)
+      && /Failed to fetch/.test(err.message)
+      && !err.message.trim().endsWith(':'),
+  );
+  const recovered = await analyze(tbl, {}, [], () => {});
+  assert.deepEqual(recovered, { stats: { Attempt: 2 } });
+});
+
+test('serveAnalysis reports sharedKeyMatches on preview and names the worst-missing column on complete-row errors', async () => {
+  const originalSelf = globalThis.self;
+  const posted = [];
+  const fakeSelf = {
+    onmessage: null,
+    postMessage(msg) {
+      posted.push(msg);
+    },
+  };
+  globalThis.self = fakeSelf;
+  try {
+    serveAnalysis(async () => {
+      throw new Error('Choose at most one cluster per complete observation.');
+    });
+
+    const left = new File(['iso,name,a,b\nUS,Airport1,1,NA\nAU,Airport2,2,NA\nCA,Airport3,3,4\n'], 'left.csv');
+    const right = new File(['iso,name\nUS,United States\nAU,Australia\n'], 'right.csv');
+    await fakeSelf.onmessage({ data: { id: 1, files: [left, right] } });
+    assert.deepEqual(posted[0].result.sharedKeyMatches, { iso: 2, name: 0 });
+
+    posted.length = 0;
+    await fakeSelf.onmessage({ data: { id: 2, files: [left], parameters: { features: ['a', 'b'] } } });
+    const err = posted.at(-1);
+    assert.equal(err.type, 'error');
+    assert.match(err.message, /Only 1 of 3 rows are complete/);
+    assert.match(err.message, /Most missing: b \(2 missing\)/);
+  } finally {
+    globalThis.self = originalSelf;
+  }
+});

@@ -4,8 +4,17 @@ import { registerAppAutomation } from '@neurodesk/webapp-components/automation';
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from '@neurodesk/genomics-core/report';
 import { bindCanvasHoverInspector, getCanvasHitRegions, watchThemeChange } from '@neurodesk/genomics-core/plots';
 import { operationParametersSchema } from '@neurodesk/webapp-components/automation/parameters';
-import { availableColumns, checkColumns, formatValidationIssue, resolveSettings, validationError } from './columns.js';
+import {
+  availableColumns,
+  checkColumns,
+  formatValidationIssue,
+  mergeTableFiles,
+  reconcileTargetExclusion,
+  resolveSettings,
+  validationError,
+} from './columns.js';
 export { validationError };
+import { isMostlyMissing } from './table.js';
 import { createTableRunController } from './runner.js';
 import { installSettings, installOutputActions } from './actions.js';
 import { downloadChart } from './export.js';
@@ -33,7 +42,7 @@ function updateFeatureCount() {
   byId('featureCount').textContent = 'Numeric features (' + checked + ' of ' + boxes.length + ')';
 }
 
-function setControls({ columns, secondary = [] }, schema, selectors, parameters, resetOptions) {
+function setControls({ columns, secondary = [] }, schema, selectors, parameters, resetOptions, { columnChanged = false } = {}) {
   for (const [key, field] of Object.entries(schema)) {
     const element = byId(key);
     const value = parameters[key];
@@ -57,7 +66,11 @@ function setControls({ columns, secondary = [] }, schema, selectors, parameters,
       if (!available.length) element.add(new Option(columns.length ? 'No numeric columns' : 'Load a table', ''));
       element.disabled = !available.length;
       element.value = value ?? '';
-    } else if (resetOptions || (columns.length && ['calculate', 'summary', 'colour'].includes(key))) {
+    } else if (
+      resetOptions
+      || (columns.length && ['calculate', 'summary', 'colour'].includes(key))
+      || (columnChanged && ['filter', 'value', 'rename'].includes(key))
+    ) {
       if (field.type === 'boolean') element.checked = value;
       else element.value = value;
     }
@@ -144,6 +157,48 @@ export function mountTableWorkspace({
   let outcome;
   let previewIndex = 0;
   let stopHover = null;
+  let stagedFiles = [];
+  let pendingReplace = false;
+  const previousExcluded = { target: '', group: '' };
+  const autoExcluded = new Set();
+  let tableActions = null;
+  let swapButton = null;
+  if (dataset.maximum > 1) {
+    input.setAttribute('data-appends', '');
+    input.addEventListener('nd-replace', () => {
+      pendingReplace = true;
+    });
+    tableActions = document.createElement('div');
+    tableActions.className = 'nd-row';
+    tableActions.hidden = true;
+    swapButton = document.createElement('button');
+    swapButton.type = 'button';
+    swapButton.id = 'swapTablesButton';
+    swapButton.className = 'nd-btn nd-btn-secondary nd-btn-sm';
+    swapButton.textContent = dataset.maximum === 2 ? 'Swap tables' : 'Reverse order';
+    swapButton.hidden = true;
+    swapButton.onclick = () => {
+      if (stagedFiles.length < 2) return;
+      const reordered = dataset.maximum === 2
+        ? [stagedFiles[1], stagedFiles[0]]
+        : [...stagedFiles].reverse();
+      void load(reordered, { allowPartial: true }).catch(() => {});
+    };
+    const clearTablesButton = document.createElement('button');
+    clearTablesButton.type = 'button';
+    clearTablesButton.id = 'clearTablesButton';
+    clearTablesButton.className = 'nd-btn nd-btn-secondary nd-btn-sm';
+    clearTablesButton.textContent = 'Clear';
+    clearTablesButton.onclick = () => {
+      runner.supersedeActive();
+      stagedFiles = [];
+      clearInput();
+      runner.announceFiles([], { cancelPending: true });
+      progress.reset('Drag and drop files');
+    };
+    tableActions.append(swapButton, clearTablesButton);
+    byId('fileInfo').after(tableActions);
+  }
   const actions = installOutputActions({ exportChart: saveFigure });
   const shot = toolbar.control('screenshotViewer');
   const redraw = () => {
@@ -162,8 +217,26 @@ export function mountTableWorkspace({
     }
   }
 
-  function applyControls(currentSource, parameters, resetOptions) {
-    setControls(currentSource, schema, selectors, parameters, resetOptions);
+  function syncTableActions(files) {
+    if (!tableActions) return;
+    tableActions.hidden = !files.length;
+    if (swapButton) swapButton.hidden = files.length < 2;
+  }
+
+  function applyControls(currentSource, parameters, resetOptions, { columnChanged = false, autoResolve = false } = {}) {
+    setControls(currentSource, schema, selectors, parameters, resetOptions, { columnChanged });
+    previousExcluded.target = byId('target')?.value ?? '';
+    previousExcluded.group = byId('group')?.value ?? '';
+    autoExcluded.clear();
+    if (autoResolve && byId('features') && currentSource.columns.length) {
+      for (const id of ['target', 'group']) {
+        const name = parameters[id];
+        const col = currentSource.columns.find(c => c.name === name);
+        if (col && col.numeric && !col.identifier && !isMostlyMissing(col) && !parameters.features?.includes(name)) {
+          autoExcluded.add(name);
+        }
+      }
+    }
     syncControls?.({ parameters: readControls(schema), source: currentSource });
   }
 
@@ -291,6 +364,7 @@ export function mountTableWorkspace({
     runButton.disabled = !optional;
     byId('fileInfo').hidden = true;
     byId('fileInfo').textContent = '';
+    syncTableActions([]);
     input.value = '';
     applyControls(empty, resolveSettings(empty, schema, selectors), false);
     clearOutput();
@@ -316,30 +390,86 @@ export function mountTableWorkspace({
       throw error;
     } finally {
       run.dispose();
-      if (run.isOwner()) runButton.disabled = !source;
+      if (run.isOwner()) runButton.disabled = !source || Boolean(source.incomplete);
     }
   }
 
-  async function load(files, { signal, assertCurrent, requested } = {}) {
+  function logTableNotices(preview, parameters) {
+    for (const notice of preview.notices ?? []) {
+      log.log(notice);
+    }
+    const almostNumeric = preview.columns.filter(column => column.mostlyNumeric);
+    if (almostNumeric.length) {
+      const summary = almostNumeric
+        .map(column => column.name + ' (' + column.nonNumeric + (column.nonNumeric === 1 ? ' cell is' : ' cells are') + ' not numbers)')
+        .join(', ');
+      log.log('Treated as text: ' + summary + '.');
+    }
+    if (schema.features && parameters?.features) {
+      const skippedSparse = preview.columns
+        .filter(column => column.numeric && !column.identifier && isMostlyMissing(column) && !parameters.features.includes(column.name))
+        .map(column => column.name);
+      if (skippedSparse.length) {
+        log.log('Left mostly missing numeric columns unchecked: ' + skippedSparse.join(', ') + '.');
+      }
+    }
+  }
+
+  async function load(files, { signal, assertCurrent, requested, reset = false, allowPartial = false } = {}) {
+    const previousColumn = source?.files?.length && !source.incomplete ? byId('column')?.value : '';
+    const current = !reset && !requested ? readControls(schema) : null;
+    if (current && previousColumn) current.column = previousColumn;
+    else if (current) delete current.column;
     clearInput();
     return task('Reading table…', signal, async run => {
       const selected = await files;
       run.signal.throwIfAborted();
-      if (selected.length < dataset.minimum || selected.length > dataset.maximum) {
+      if (selected.length > dataset.maximum) {
+        stagedFiles = [];
+        throw new Error(dataset.description);
+      }
+      if (selected.length < dataset.minimum) {
+        if (allowPartial && dataset.maximum > 1 && selected.length > 0) {
+          const preview = await run.executeWorker({ files: selected });
+          run.signal.throwIfAborted();
+          assertCurrent?.();
+          stagedFiles = selected;
+          previewIndex = 0;
+          source = { ...preview, files: selected, incomplete: true };
+          syncTableActions(selected);
+          runner.announceFiles(selected);
+          const remaining = dataset.minimum - selected.length;
+          byId('fileInfo').textContent = selected.map(file => file.name).join(' · ') +
+            ' (' + selected.length + ' of ' + dataset.minimum + ')';
+          byId('fileInfo').hidden = false;
+          show('data');
+          log.log('Read ' + preview.count + ' rows and ' + preview.headers.length + ' columns.');
+          logTableNotices(preview, null);
+          progress.reset('Loaded ' + selected.length + ' of ' + dataset.minimum + ' tables. Drop or choose ' + remaining + ' more.');
+          return null;
+        }
+        stagedFiles = [];
         throw new Error(dataset.description);
       }
       const preview = await run.executeWorker({ files: selected });
       run.signal.throwIfAborted();
       assertCurrent?.();
-      const parameters = resolveSettings(preview, schema, selectors, requested);
+      const parameters = resolveSettings(preview, schema, selectors, requested, { current });
+      const columnChanged = Boolean(previousColumn && parameters.column !== undefined && parameters.column !== previousColumn);
+      stagedFiles = selected;
       previewIndex = 0;
       source = { ...preview, files: selected };
-      applyControls(source, parameters, Boolean(requested));
+      applyControls(source, parameters, Boolean(requested) || reset, {
+        columnChanged,
+        autoResolve: !requested?.features,
+      });
+      syncTableActions(selected);
       runner.announceFiles(selected);
       byId('fileInfo').textContent = selected.map(file => file.name).join(' · ');
       byId('fileInfo').hidden = !selected.length;
       show('data');
       log.log('Read ' + preview.count + ' rows and ' + preview.headers.length + ' columns.');
+      logTableNotices(preview, parameters);
       progress.reset('Ready');
       return parameters;
     });
@@ -422,7 +552,7 @@ export function mountTableWorkspace({
     examples,
     footerStatus: true,
     onLoad: async (example, { signal, fetchFiles, assertCurrent, setMessage }) => {
-      await load(fetchFiles(), { signal, assertCurrent, requested: example.automation?.parameters });
+      await load(fetchFiles(), { signal, assertCurrent, requested: example.automation?.parameters, reset: true });
       setMessage('Ready', { inline: false });
     },
   });
@@ -436,11 +566,19 @@ export function mountTableWorkspace({
     runner.cancelActive();
   };
   input.addEventListener('change', () => {
+    const isReplace = pendingReplace;
+    pendingReplace = false;
     const files = Array.from(input.files);
     if (files.length) {
-      void load(files).catch(() => {});
+      const nextFiles = mergeTableFiles(stagedFiles, files, {
+        minimum: dataset.minimum,
+        maximum: dataset.maximum,
+        replace: isReplace,
+      });
+      void load(nextFiles, { allowPartial: dataset.maximum > 1 }).catch(() => {});
     } else {
       runner.supersedeActive();
+      stagedFiles = [];
       clearInput();
       runner.announceFiles([]);
       progress.reset('Drag and drop files');
@@ -450,17 +588,34 @@ export function mountTableWorkspace({
     clearTaskErrors();
     if (byId('features')) updateFeatureCount();
     syncControls?.({ parameters: readControls(schema), source: source ?? empty });
-    if (!source) return;
+    if (!source || source.incomplete) return;
     runner.supersedeActive();
     if (outcome) clearOutput();
     runButton.disabled = false;
     progress.reset('Ready');
   }
   byId('taskSection').addEventListener('input', event => {
+    if (event.target.closest?.('#features')) {
+      autoExcluded.delete(event.target.value);
+    }
     if ((event.target.id === 'target' || event.target.id === 'group') && byId('features')) {
-      for (const box of byId('features').querySelectorAll('input')) {
-        if (box.value === event.target.value) box.checked = false;
-      }
+      const id = event.target.id;
+      const prev = previousExcluded[id];
+      const next = event.target.value;
+      previousExcluded[id] = next;
+      const boxes = Array.from(byId('features').querySelectorAll('input'));
+      const reconciled = reconcileTargetExclusion({
+        checked: boxes.filter(box => box.checked).map(box => box.value),
+        available: boxes.map(box => box.value),
+        autoExcluded,
+        previous: prev,
+        next,
+        activeExcluded: excludedFeatureNames(),
+        maximum: schema.features?.maximum ?? 32,
+      });
+      autoExcluded.clear();
+      for (const name of reconciled.autoExcluded) autoExcluded.add(name);
+      for (const box of boxes) box.checked = reconciled.checked.has(box.value);
       clearFieldError(byId('features'));
     }
     settingsChanged();
@@ -468,8 +623,10 @@ export function mountTableWorkspace({
   for (const id of ['selectAll', 'clearAll']) {
     byId(id)?.addEventListener('click', () => {
       const excluded = id === 'selectAll' ? excludedFeatureNames() : null;
+      autoExcluded.clear();
       for (const box of byId('features').querySelectorAll('input')) {
         box.checked = id === 'selectAll' && !excluded.has(box.value);
+        if (id === 'selectAll' && excluded.has(box.value)) autoExcluded.add(box.value);
       }
       clearFieldError(byId('features'));
       settingsChanged();
@@ -526,7 +683,7 @@ export function mountTableWorkspace({
     operations: {
       analyze: async ({ inputs, parameters, signal }) => {
         picker.reset();
-        const resolved = await load(inputs.dataset ?? [], { signal, requested: parameters });
+        const resolved = await load(inputs.dataset ?? [], { signal, requested: parameters, reset: true });
         signal.throwIfAborted();
         return execute(resolved, signal);
       },

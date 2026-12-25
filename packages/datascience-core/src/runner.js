@@ -48,11 +48,11 @@ export function createTableRunController({ createWorker, fileInput } = {}) {
     }
   }
 
-  function announceFiles(files) {
+  function announceFiles(files, extra = {}) {
     if (!fileInput || typeof CustomEvent !== 'function') return;
     const list = Array.isArray(files) ? files : files ? [files] : [];
     fileInput.dispatchEvent(new CustomEvent('nd-files', {
-      detail: { files: list },
+      detail: { files: list, ...extra },
       bubbles: true,
     }));
   }

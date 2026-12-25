@@ -2,7 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { operationParametersSchema } from '@neurodesk/webapp-components/automation/parameters';
 import { parseTable } from '../src/table.js';
-import { resolveSettings, checkColumns, formatValidationIssue } from '../src/columns.js';
+import {
+  resolveSettings,
+  checkColumns,
+  formatValidationIssue,
+  mergeTableFiles,
+  reconcileTargetExclusion,
+} from '../src/columns.js';
 
 const featureSchema = { type: 'array', maximum: 32 };
 const column = { type: 'string' };
@@ -116,4 +122,121 @@ test('formatValidationIssue builds human-friendly field errors without raw schem
   for (const error of [tooFew, singleError, tooMany, lowClusters, nonIntClusters, nanRate, badMethod]) {
     assert.doesNotMatch(error.message, /Too small|Too big|Invalid input|Invalid option|expected array/);
   }
+});
+
+test('network selectors prefer Source/Target and fall back by node overlap instead of fewest distinct values', () => {
+  const schema = { source: column, destination: column };
+  const selectors = {
+    source: { kind: 'any', prefer: ['source', 'from', 'src', 'node1', 'node_1', 'origin', 'u'], preferOverlap: true },
+    destination: { kind: 'any', prefer: ['destination', 'target', 'to', 'dest', 'dst', 'node2', 'node_2', 'v'], overlapWith: 'source' },
+  };
+  const got = parseTable('Source,Target,Type,Weight,Season\nNED,ROBERT,Undirected,10,1\nROBERT,JON,Undirected,5,1');
+  assert.deepEqual(resolveSettings(got, schema, selectors), { source: 'Source', destination: 'Target' });
+
+  const unnamed = parseTable('season,kind,actor_a,actor_b,weight\n1,Undirected,Alice,Bob,3\n1,Undirected,Bob,Carol,4\n1,Undirected,Carol,Alice,2');
+  const picked = resolveSettings(unnamed, schema, selectors);
+  assert.deepEqual(new Set([picked.source, picked.destination]), new Set(['actor_a', 'actor_b']));
+});
+
+test('join key resolution prefers shared column names ranked by overlap over unshared low-cardinality columns', () => {
+  const left = parseTable('ident,type,name,iso_country\nA1,small,Alpha Airport,US\nA2,small,Beta Airport,AU');
+  const right = parseTable('id,iso_country,name,continent\n1,US,United States,NA\n2,AU,Australia,OC');
+  const schema = { leftKey: column, rightKey: column };
+  const selectors = {
+    leftKey: { kind: 'any', prefer: ['id'] },
+    rightKey: { kind: 'right', prefer: ['id'] },
+  };
+  const resolved = resolveSettings(
+    { ...left, secondary: [right.columns], sharedKeyMatches: { iso_country: 2, name: 0 } },
+    schema,
+    selectors,
+  );
+  assert.deepEqual(resolved, { leftKey: 'iso_country', rightKey: 'iso_country' });
+});
+
+test('method choices persist across loads when valid and filter/rename reset when the column changes', () => {
+  const numericTable = parseTable('net,magType,mag,depth\nus,mb,4.5,10\nci,ml,2.1,5');
+  const otherNumeric = parseTable('fixed acidity,volatile acidity,quality\n7.4,0.7,5\n7.8,0.88,6');
+  const textOnly = parseTable('site,group,label\nA,X,one\nB,Y,two');
+
+  const pivotSchema = { group: column, across: column, column, summary: { type: 'string', default: 'Mean', enum: ['Mean', 'Sum', 'Count', 'Median'] } };
+  const pivotSelectors = {
+    group: { kind: 'any', prefer: ['group'] },
+    across: { kind: 'any', prefer: ['outcome'] },
+    column: { kind: 'any', prefer: ['value'], preferNumeric: true },
+  };
+  assert.equal(resolveSettings(numericTable, pivotSchema, pivotSelectors, {}, { current: { summary: 'Median' } }).summary, 'Median');
+  assert.equal(resolveSettings(textOnly, pivotSchema, pivotSelectors, {}, { current: { summary: 'Median' } }).summary, 'Count');
+
+  const wranglerSchema = {
+    column,
+    operand: column,
+    filter: { type: 'string', default: 'All', enum: ['All', 'Equals', 'Greater than', 'Less than', 'Present'] },
+    value: { type: 'string', default: '' },
+    rename: { type: 'string', default: '' },
+    calculate: { type: 'string', default: 'Add', enum: ['Add', 'Subtract', 'Multiply', 'Divide', 'None'] },
+  };
+  const wranglerSelectors = {
+    column: { kind: 'any', prefer: ['x'], preferNumeric: true },
+    operand: { kind: 'any', prefer: ['y'], preferNumeric: true },
+  };
+  const next = resolveSettings(otherNumeric, wranglerSchema, wranglerSelectors, {}, {
+    current: { column: 'magType', filter: 'Equals', value: 'mb', rename: 'scale', calculate: 'None' },
+  });
+  assert.equal(next.column, 'fixed acidity');
+  assert.equal(next.calculate, 'None');
+  assert.equal(next.filter, 'All');
+  assert.equal(next.value, '');
+  assert.equal(next.rename, '');
+});
+
+test('multi-table staging appends one file at a time until minimum and replaces on complete drops', () => {
+  const first = mergeTableFiles([], ['airports.csv'], { minimum: 2, maximum: 2, replace: true });
+  assert.deepEqual(first, ['airports.csv']);
+  const second = mergeTableFiles(first, ['countries.csv'], { minimum: 2, maximum: 2, replace: true });
+  assert.deepEqual(second, ['airports.csv', 'countries.csv']);
+  const replaced = mergeTableFiles(second, ['left.csv', 'right.csv'], { minimum: 2, maximum: 2, replace: true });
+  assert.deepEqual(replaced, ['left.csv', 'right.csv']);
+  const stackThird = mergeTableFiles(['a.csv', 'b.csv'], ['c.csv'], { minimum: 2, maximum: 24, replace: false });
+  assert.deepEqual(stackThird, ['a.csv', 'b.csv', 'c.csv']);
+});
+
+test('changing target re-ticks an auto-excluded predictor without re-ticking user-excluded or identifier columns', () => {
+  const available = ['x-box', 'y-box', 'width', 'row_id'];
+  const afterChange = reconcileTargetExclusion({
+    checked: ['y-box', 'width'],
+    available,
+    autoExcluded: new Set(['x-box']),
+    previous: 'x-box',
+    next: 'lettr',
+    activeExcluded: new Set(['lettr']),
+    maximum: 32,
+  });
+  assert.deepEqual([...afterChange.checked].sort(), ['width', 'x-box', 'y-box']);
+  assert.equal(afterChange.autoExcluded.size, 0);
+
+  const keepsManualUncheck = reconcileTargetExclusion({
+    checked: ['width'],
+    available,
+    autoExcluded: new Set(),
+    previous: 'y-box',
+    next: 'lettr',
+    activeExcluded: new Set(['lettr']),
+    maximum: 32,
+  });
+  assert.deepEqual([...keepsManualUncheck.checked], ['width']);
+});
+
+test('resolveSettings leaves mostly-missing numeric columns unchecked by default', () => {
+  const owid = parseTable(
+    'country,cases,deaths,icu\n' +
+    'A,10,1,NA\n' +
+    'B,20,2,NA\n' +
+    'C,30,3,NA\n' +
+    'D,40,4,5\n' +
+    'E,50,5,NA',
+  );
+  const schema = { target: column, features: { type: 'array', minimum: 1, maximum: 32 } };
+  const selectors = { target: { kind: 'any', prefer: ['country'] } };
+  assert.deepEqual(resolveSettings(owid, schema, selectors).features, ['cases', 'deaths']);
 });
