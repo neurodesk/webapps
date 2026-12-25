@@ -54,6 +54,15 @@
           "minimum": 1,
           "maximum": 20
         },
+        "midlineMode": {
+          "type": "string",
+          "description": "Midline placement",
+          "default": "auto",
+          "enum": [
+            "auto",
+            "manual"
+          ]
+        },
         "midline": {
           "type": "number",
           "description": "Midline RAS X (mm)",

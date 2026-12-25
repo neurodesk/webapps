@@ -21,6 +21,7 @@ import {
   decodeNiftiVolume,
   encodeRgbaToPng,
   extractOrthoSlice,
+  selectSingleConvertedVolume,
   sha256Hex,
   sliceToRgba,
   voxelToWorld,
@@ -113,7 +114,7 @@ function updateProtocolReadout() {
   $('beadThresholdHu').closest('.nd-field').hidden = Boolean(activeProtocol && !activeProtocol.beads);
   $('protocolReadout').textContent = activeProtocol
     ? `Active protocol: ${activeProtocol.name || 'Custom QA ROI'}`
-    : 'Custom volume: click a uniform slice to set uniformity ROI or supply protocolJson.';
+    : 'Custom volume: click a uniform slice for noise QA or load an ROI protocol JSON.';
 }
 
 function updateRunButton() {
@@ -527,8 +528,8 @@ async function loadPhantomFiles(files, signal = null) {
   } else {
     status('Converting DICOM series via dcm2niix...');
     const out = await readImageFiles(list, { signal });
-    const nii = out[0];
-    if (!nii) throw new Error('dcm2niix did not produce a NIfTI volume.');
+    const nii = selectSingleConvertedVolume(out);
+    assertNiftiFileSize(nii);
     bytes = new Uint8Array(await nii.arrayBuffer());
     name = nii.name;
   }
@@ -698,6 +699,30 @@ $('phantomInput').addEventListener('change', async (e) => {
   }
 });
 
+async function loadProtocolFile(file) {
+  if (!file) return;
+  const text = await file.text();
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error(`Invalid JSON in ROI protocol file "${file.name}".`);
+  }
+  activeProtocol = validateQaProtocol(parsed);
+  protocolSource = 'custom';
+  updateProtocolReadout();
+  renderQaCanvas();
+  status(`Loaded QA ROI protocol "${activeProtocol.name || file.name}".`);
+}
+
+$('protocolInput').addEventListener('change', async (e) => {
+  try {
+    await loadProtocolFile(e.target.files?.[0]);
+  } catch (err) {
+    status(err instanceof Error ? err.message : String(err), true);
+  }
+});
+
 $('sliceIndex').addEventListener('input', () => renderQaCanvas());
 
 $('runBtn').addEventListener('click', () => {
@@ -705,6 +730,7 @@ $('runBtn').addEventListener('click', () => {
 });
 
 bindFileInputDrop($('phantomInput'), (err) => status(err.message, true));
+bindFileInputDrop($('protocolInput'), (err) => status(err.message, true));
 
 const exampleSelector = createExampleSelector({
   examples,

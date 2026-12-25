@@ -153,6 +153,8 @@ test('CBCT QA withholds 0-deg axis-aligned and off-center truncated MTF, validat
   assert.equal(noProto.contrast, null);
   assert.equal(noProto.geometry, null);
   assert.ok(noProto.warnings.length > 0);
+  assert.equal(noProto.warnings.some((w) => /protocolJson/.test(w)), false);
+  assert.ok(noProto.warnings.some((w) => /ROI protocol JSON file/i.test(w)));
 
   // 1. 0-degree axis-aligned sharp edge (sigma = 0.25 mm, 0.5 mm voxels, binWidth = 0.1 mm):
   // insufficient sub-voxel phase coverage MUST withhold MTF with warning instead of returning biased MTF50!

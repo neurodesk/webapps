@@ -791,7 +791,7 @@ export function analyzeCbctQa(vol, protocol = null, options = {}) {
   const warnings = [];
 
   if (!validProtocol) {
-    warnings.push('No phantom ROI protocol supplied: MTF, CNR, and 3D bead geometry are withheld. Load the verified QA phantom, supply protocolJson, or click a uniform slice for noise QA.');
+    warnings.push('No phantom ROI protocol supplied: MTF, CNR, and 3D bead geometry are withheld. Load the verified QA phantom, load an ROI protocol JSON file, or click a uniform slice for noise QA.');
     return {
       app: APP,
       options: opts,
