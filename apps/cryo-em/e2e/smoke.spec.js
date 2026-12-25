@@ -2335,6 +2335,23 @@ test("choosing a data-root gain file while disconnected explains connecting with
   await expect(page.locator("#stepForm .nd-scroll-list")).toContainText("relion-tutorial/");
 });
 
+test("changing the gain menu by keyboard keeps focus across form redraws", async ({ page }) => {
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.goto("/");
+  await page.locator("#stepSelect").selectOption("motioncorr");
+  const gain = page.locator("#input-gain");
+  await gain.focus();
+  await expect(gain).toHaveValue("");
+  await page.keyboard.press("ArrowDown");
+  await expect(gain).toHaveValue("@dataFile");
+  await expect(gain).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(gain).toHaveValue("@part");
+  await expect(gain).toBeFocused();
+  expect(errors).toEqual([]);
+});
+
 test("step form message clears on project switch, tutorial load, and page MRC drop", async ({ page }) => {
   await connect(page);
   await createProject(page, "First");

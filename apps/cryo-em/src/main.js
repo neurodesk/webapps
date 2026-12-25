@@ -973,17 +973,24 @@ function inputControl(command, input) {
     wrapper.append(rootBrowser(id, input, value, browsed));
     return wrapper;
   }
-  const select = document.createElement('select');
+  const existing = $(id);
+  const select = existing?.tagName === 'SELECT' && existing.dataset.inputSelect === command && $('stepForm').contains(existing)
+    ? existing
+    : document.createElement('select');
   select.id = id;
+  select.dataset.inputSelect = command;
+  select.removeAttribute('aria-label');
+  const options = [];
   const choices = inputChoices(input, projectJobs());
-  if (input.optional) select.append(new Option('None', ''));
-  else if (!choices.length) select.append(new Option(`Run ${input.from.map(typeLabel).join(' or ')} first`, ''));
-  for (const choice of choices) select.append(new Option(choice.path, choice.path));
-  if (input.accept.includes('dataFile')) select.append(new Option('File in a data root…', '@dataFile'));
-  if (input.accept.includes('part')) select.append(new Option('Upload an MRC file…', '@part'));
+  if (input.optional) options.push(new Option('None', ''));
+  else if (!choices.length) options.push(new Option(`Run ${input.from.map(typeLabel).join(' or ')} first`, ''));
+  for (const choice of choices) options.push(new Option(choice.path, choice.path));
+  if (input.accept.includes('dataFile')) options.push(new Option('File in a data root…', '@dataFile'));
+  if (input.accept.includes('part')) options.push(new Option('Upload an MRC file…', '@part'));
+  select.replaceChildren(...options);
   const kind = value === null || value === undefined ? '' : typeof value === 'string' ? value : value.part ? '@part' : '@dataFile';
   select.value = kind;
-  select.addEventListener('change', () => {
+  select.onchange = () => {
     const choice = select.value;
     values[input.name] = choice === '' ? null
       : choice === '@part' ? { part: input.name }
@@ -991,7 +998,7 @@ function inputControl(command, input) {
           : choice;
     settingsChanged({ formMessage: null });
     renderForm();
-  });
+  };
   wrapper.append(fieldElement(id, input.label, '', input.help, select));
   if (kind === '@dataFile') wrapper.append(rootBrowser(`${id}-file`, input, value, browsed));
   if (kind === '@part') {
@@ -1167,7 +1174,9 @@ $('stepForm').addEventListener('input', event => {
 });
 
 function renderForm() {
-  confirmTyping();
+  const active = document.activeElement;
+  const focusedSelect = active?.dataset?.inputSelect && $('stepForm').contains(active) ? active : null;
+  if (!focusedSelect) confirmTyping();
   const command = state.command;
   stepSelect.value = command;
   const form = stepForm(command, state.values[command]);
@@ -1204,6 +1213,7 @@ function renderForm() {
   bindInfoTooltips($('stepForm'));
   $('runButton').textContent = `Run ${stepLabel(command).toLowerCase()}`;
   syncControls();
+  if (focusedSelect && $('stepForm').contains(focusedSelect)) focusedSelect.focus({ preventScroll: true });
 }
 
 function syncControls() {
