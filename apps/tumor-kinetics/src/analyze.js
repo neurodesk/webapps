@@ -468,7 +468,9 @@ export async function analyze(inputs, params = {}, reportProgress) {
       "category",
       response.baselineMeasurable.recist1d
         ? `${fmt(firstVisit.sum1dMm, 2)} → ${fmt(lastVisit.sum1dMm, 2)} mm (nadir ${fmt(response.summary.recist1d.nadirMm, 2)} mm at d${response.summary.recist1d.nadirDay})`
-        : "Not evaluable at baseline",
+        : response.summary.recist1d.finalResponse === "PD"
+          ? "No measurable baseline target; PD from new lesion(s) or non-target progression"
+          : "Not evaluable at baseline",
     ],
     [
       "2D Product (RANO 2.0 glioma-derived)",
@@ -476,7 +478,9 @@ export async function analyze(inputs, params = {}, reportProgress) {
       "category",
       response.baselineMeasurable.rano2d
         ? `${fmt(firstVisit.sum2dMm2, 1)} → ${fmt(lastVisit.sum2dMm2, 1)} mm² (nadir ${fmt(response.summary.rano2d.nadirMm2, 1)} mm² at d${response.summary.rano2d.nadirDay})`
-        : "Not evaluable at baseline",
+        : response.summary.rano2d.finalResponse === "PD"
+          ? "No measurable baseline target; PD from new lesion(s) or non-target progression"
+          : "Not evaluable at baseline",
     ],
     [
       "3D Volumetric (RANO 2.0 equiv., targets)",

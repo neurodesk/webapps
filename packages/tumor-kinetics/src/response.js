@@ -49,6 +49,15 @@ function dist3(a, b) {
   return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 }
 
+function resolvePdReason(targetPd, hasNewLesion, hasNonTargetPd) {
+  const count = (targetPd ? 1 : 0) + (hasNewLesion ? 1 : 0) + (hasNonTargetPd ? 1 : 0);
+  if (count === 0) return null;
+  if (count > 1) return 'both';
+  if (hasNewLesion) return 'new_lesion';
+  if (hasNonTargetPd) return 'non_target_progression';
+  return 'target_increase';
+}
+
 function computeBestBeforePd(categories) {
   let best = null;
   for (let i = 1; i < categories.length; i += 1) {
@@ -242,6 +251,8 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
         baselineMorph: m,
         is1dMeasurable: is1dMeas,
         lastCentroidMm: [...entry.comp.centroidMm],
+        nadirL: m.recistL,
+        nadirDisappeared: false,
         reason: is1dMeas ? 'exceeds_max_targets' : 'below_measurability_threshold',
       });
     }
@@ -268,11 +279,6 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
   const baseline3dMeasurable = baseline3dTargets.length > 0;
   const baselineHasAnyVolume = frames[0].totalMaskVoxels > 0;
 
-  if (!baseline1dMeasurable) {
-    warnings.push(
-      `No baseline component reached the ${effMinMm.toFixed(1)} mm measurability threshold; target-lesion 1D/2D response categories are Not Evaluable (NE).`,
-    );
-  }
   if (baselineTargets.some((t) => t.baselineMorph.recistHollowCenter || t.baselineMorph.ranoHollowCenter)) {
     warnings.push(
       'One or more target lesions have a hollow/ring cross-section (longest diameter midpoint outside the enhancing label); 2D diameters measure the outer enhancing envelope across the central cavity.',
@@ -418,10 +424,14 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
       }
     }
 
-    // Update lastCentroidMm for baseline non-targets that were matched this visit
+    // Update lastCentroidMm and check unequivocal progression for baseline non-targets
+    const nonTargetProgressionEntries = [];
     for (let nti = 0; nti < baselineNonTargets.length; nti += 1) {
       const bnt = baselineNonTargets[nti];
       const matched = nonTargetMatchedComps.get(bnt.id);
+      let ntL = 0;
+      let ntMaxL = 0;
+      let ntVolMl = 0;
       if (matched.length > 0) {
         let voxSum = 0;
         let cx = 0;
@@ -433,8 +443,35 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
           cx += comps[ci].comp.centroidMm[0] * w;
           cy += comps[ci].comp.centroidMm[1] * w;
           cz += comps[ci].comp.centroidMm[2] * w;
+          ntL += comps[ci].morph.recistL;
+          ntMaxL = Math.max(ntMaxL, comps[ci].morph.recistL);
+          ntVolMl += comps[ci].comp.volumeMl;
         }
         if (voxSum > 0) bnt.lastCentroidMm = [cx / voxSum, cy / voxSum, cz / voxSum];
+      }
+      if (tIdx > 0) {
+        const isMeasurableNow = ntL >= effMinMm - THRESH_EPS;
+        const grewFromNadir =
+          (bnt.nadirL > 0 &&
+            (ntL - bnt.nadirL) / bnt.nadirL >= 0.2 - THRESH_EPS &&
+            ntL - bnt.nadirL >= 5.0 - THRESH_EPS) ||
+          (bnt.nadirL === 0 && !bnt.nadirDisappeared && ntL >= 5.0 - THRESH_EPS) ||
+          (bnt.nadirDisappeared && ntMaxL >= effMinMm - THRESH_EPS);
+        if (isMeasurableNow && grewFromNadir) {
+          nonTargetProgressionEntries.push({
+            nonTargetId: bnt.id,
+            baselineL: bnt.baselineMorph.recistL,
+            nadirL: bnt.nadirL,
+            currentL: ntL,
+            volumeMl: ntVolMl,
+          });
+        }
+        if (matched.length === 0) {
+          bnt.nadirDisappeared = true;
+        }
+        if (ntL < bnt.nadirL) {
+          bnt.nadirL = ntL;
+        }
       }
     }
 
@@ -572,6 +609,13 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
       );
     }
 
+    if (nonTargetProgressionEntries.length > 0) {
+      const maxCur = nonTargetProgressionEntries.reduce((m, e) => Math.max(m, e.currentL), 0);
+      warnings.push(
+        `Visit ${tIdx + 1} (day ${timepointsDays[tIdx]}): ${nonTargetProgressionEntries.length} baseline non-target lesion(s) progressed to measurable size (up to ${maxCur.toFixed(1)} mm, >= +20% and +5 mm vs nadir); classified as unequivocal non-target PD.`,
+      );
+    }
+
     // Step 4: Response categories (threshold-derived, mask-only, unconfirmed)
     let recistCategory = 'Baseline';
     let rano2dCategory = 'Baseline';
@@ -608,11 +652,17 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
       if (!baselineHasAnyVolume) volTotalCategory = 'NE';
     } else {
       const hasNewLesion = newLesionEntries.length > 0;
+      const hasNonTargetPd = nonTargetProgressionEntries.length > 0;
       const allDiseaseCleared = frame.totalMaskVoxels === 0 && !hasNewLesion;
 
       // 1D Diameter (RECIST 1.1 / RANO-BM derived)
       if (!baseline1dMeasurable) {
-        recistCategory = 'NE';
+        if (hasNewLesion || hasNonTargetPd) {
+          recistCategory = 'PD';
+          pdReason1d = resolvePdReason(false, hasNewLesion, hasNonTargetPd);
+        } else {
+          recistCategory = 'NE';
+        }
       } else {
         pctChange1dBase = base1dSum > 0 ? ((sum1dMm - base1dSum) / base1dSum) * 100 : 0;
         pctChange1dNadir = nadir1d > 0 ? ((sum1dMm - nadir1d) / nadir1d) * 100 : sum1dMm > 0 ? Infinity : 0;
@@ -624,9 +674,9 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
             sum1dMm - nadir1d >= 5.0 - THRESH_EPS) ||
           (nadir1d === 0 && !nadir1dDisappeared && sum1dMm >= 5.0 - THRESH_EPS) ||
           (nadir1dDisappeared && maxTracked1dMm >= effMinMm - THRESH_EPS);
-        if (targetPd || hasNewLesion) {
+        if (targetPd || hasNewLesion || hasNonTargetPd) {
           recistCategory = 'PD';
-          pdReason1d = targetPd && hasNewLesion ? 'both' : hasNewLesion ? 'new_lesion' : 'target_increase';
+          pdReason1d = resolvePdReason(targetPd, hasNewLesion, hasNonTargetPd);
         } else if (allDiseaseCleared) {
           recistCategory = 'CR';
         } else if (trackedTargetVoxels === 0) {
@@ -654,7 +704,12 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
 
       // 2D Bidimensional Product (RANO 2.0 glioma-derived)
       if (!baseline2dMeasurable) {
-        rano2dCategory = 'NE';
+        if (hasNewLesion || hasNonTargetPd) {
+          rano2dCategory = 'PD';
+          pdReason2d = resolvePdReason(false, hasNewLesion, hasNonTargetPd);
+        } else {
+          rano2dCategory = 'NE';
+        }
       } else {
         pctChange2dBase = base2dSum > 0 ? ((sum2dMm2 - base2dSum) / base2dSum) * 100 : 0;
         pctChange2dNadir = nadir2d > 0 ? ((sum2dMm2 - nadir2d) / nadir2d) * 100 : sum2dMm2 > 0 ? Infinity : 0;
@@ -662,9 +717,9 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
           (nadir2d > 0 && (sum2dMm2 - nadir2d) / nadir2d >= 0.25 - THRESH_EPS) ||
           (nadir2d === 0 && !nadir2dDisappeared && hasMeasurable2dReappearance) ||
           (nadir2dDisappeared && hasMeasurable2dReappearance);
-        if (targetPd || hasNewLesion) {
+        if (targetPd || hasNewLesion || hasNonTargetPd) {
           rano2dCategory = 'PD';
-          pdReason2d = targetPd && hasNewLesion ? 'both' : hasNewLesion ? 'new_lesion' : 'target_increase';
+          pdReason2d = resolvePdReason(targetPd, hasNewLesion, hasNonTargetPd);
         } else if (allDiseaseCleared) {
           rano2dCategory = 'CR';
         } else if (tracked2dVoxels === 0) {
@@ -691,7 +746,12 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
 
       // 3D Volumetric Equivalent (tracked target volume)
       if (!baseline1dMeasurable) {
-        volTargetCategory = 'NE';
+        if (hasNewLesion || hasNonTargetPd) {
+          volTargetCategory = 'PD';
+          pdReasonVol = resolvePdReason(false, hasNewLesion, hasNonTargetPd);
+        } else {
+          volTargetCategory = 'NE';
+        }
       } else {
         pctChangeVolTargetBase =
           base3dTargetVol > 0
@@ -707,9 +767,9 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
           (nadir3dTarget > 0 &&
             (trackedTargetVolumeMl - nadir3dTarget) / nadir3dTarget >= 0.4 - THRESH_EPS) ||
           (nadir3dTargetDisappeared && maxTracked1dMm >= effMinMm - THRESH_EPS);
-        if (targetPd || hasNewLesion) {
+        if (targetPd || hasNewLesion || hasNonTargetPd) {
           volTargetCategory = 'PD';
-          pdReasonVol = targetPd && hasNewLesion ? 'both' : hasNewLesion ? 'new_lesion' : 'target_increase';
+          pdReasonVol = resolvePdReason(targetPd, hasNewLesion, hasNonTargetPd);
         } else if (allDiseaseCleared) {
           volTargetCategory = 'CR';
         } else if (trackedTargetVoxels === 0) {
@@ -733,7 +793,11 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
 
       // 3D Volumetric Equivalent (total target-label compartment volume)
       if (!baselineHasAnyVolume) {
-        volTotalCategory = 'NE';
+        if (hasNewLesion || hasNonTargetPd) {
+          volTotalCategory = 'PD';
+        } else {
+          volTotalCategory = 'NE';
+        }
       } else {
         const vTot = frame.totalMaskVolumeMl;
         const maxAnyL = comps.reduce((m, e) => Math.max(m, e.morph.recistL), 0);
@@ -744,7 +808,7 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
         const totPd =
           (nadir3dTotal > 0 && (vTot - nadir3dTotal) / nadir3dTotal >= 0.4 - THRESH_EPS) ||
           (nadir3dTotalDisappeared && maxAnyL >= effMinMm - THRESH_EPS);
-        if (totPd || hasNewLesion) {
+        if (totPd || hasNewLesion || hasNonTargetPd) {
           volTotalCategory = 'PD';
         } else if (allDiseaseCleared) {
           volTotalCategory = 'CR';
@@ -794,6 +858,10 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
       coalesceEventCount,
       nonTargetCount,
       nonTargetVolumeMl,
+      nonTargetProgression: {
+        count: nonTargetProgressionEntries.length,
+        items: nonTargetProgressionEntries,
+      },
       newLesions: {
         count: newLesionEntries.length,
         totalVolumeMl: newLesionEntries.reduce((s, e) => s + e.volumeMl, 0),
@@ -808,6 +876,15 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
   const rano2dCats = visits.map((v) => v.rano2dCategory);
   const volTargetCats = visits.map((v) => v.volTargetCategory);
   const volTotalCats = visits.map((v) => v.volTotalCategory);
+
+  if (!baseline1dMeasurable) {
+    const anyFollowupPd = recistCats.slice(1).includes('PD');
+    warnings.push(
+      anyFollowupPd
+        ? `No baseline component reached the ${effMinMm.toFixed(1)} mm measurability threshold; follow-up visits without new measurable lesions or non-target progression are Not Evaluable (NE).`
+        : `No baseline component reached the ${effMinMm.toFixed(1)} mm measurability threshold; target-lesion 1D/2D response categories are Not Evaluable (NE).`,
+    );
+  }
 
   return {
     settings: {

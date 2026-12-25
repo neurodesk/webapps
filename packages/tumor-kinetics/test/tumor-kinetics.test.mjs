@@ -327,6 +327,73 @@ test('validates integer masks, strictly increasing timepoints, weeks conversion,
   assert.equal(empty.spatial.centroidShiftMm, null);
 });
 
+test('unequivocal progression of a baseline non-target lesion triggers PD with warning while stable non-targets stay SD', () => {
+  const shape = [80, 60, 40];
+  const nVol = shape[0] * shape[1] * shape[2];
+  const f0 = new Uint8Array(nVol);
+  const f1 = new Uint8Array(nVol);
+  const f2 = new Uint8Array(nVol);
+
+  // Stable measurable target lesion (20x20x10 mm) at all 3 visits
+  drawBox(f0, shape, 4, 23, 4, 23, 5, 14, 1);
+  drawBox(f1, shape, 4, 23, 4, 23, 5, 14, 1);
+  drawBox(f2, shape, 4, 23, 4, 23, 5, 14, 1);
+
+  // Baseline non-target lesion (5x5x4 mm, below 10 mm) that stays small at V2 and grows to 35x35x30 mm at V3
+  drawBox(f0, shape, 40, 44, 20, 24, 5, 8, 1);
+  drawBox(f1, shape, 40, 44, 20, 24, 5, 8, 1);
+  drawBox(f2, shape, 38, 72, 18, 52, 5, 34, 1);
+
+  const res = analyzeTumorKinetics([f0, f1, f2], shape, EYE_AFFINE, {
+    timepoints: [0, 60, 120],
+    targetLabels: '1',
+  });
+  assert.equal(res.response.baselineTargets.length, 1);
+  assert.equal(res.response.baselineNonTargetCount, 1);
+  // Visit 2: non-target unchanged -> SD
+  assert.equal(res.response.visits[1].recistCategory, 'SD');
+  assert.equal(res.response.visits[1].rano2dCategory, 'SD');
+  assert.equal(res.response.visits[1].volTargetCategory, 'SD');
+  // Visit 3: non-target progressed to 35x35x30 mm -> PD with non_target_progression
+  assert.equal(res.response.visits[2].recistCategory, 'PD');
+  assert.equal(res.response.visits[2].rano2dCategory, 'PD');
+  assert.equal(res.response.visits[2].volTargetCategory, 'PD');
+  assert.equal(res.response.visits[2].pdReason1d, 'non_target_progression');
+  assert.equal(res.response.visits[2].pdReason2d, 'non_target_progression');
+  assert.equal(res.response.visits[2].pdReasonVol, 'non_target_progression');
+  assert.equal(res.response.summary.recist1d.finalResponse, 'PD');
+  assert.ok(res.warnings.some((w) => /non-target/i.test(w) && /PD/i.test(w)));
+});
+
+test('new measurable lesion after a tumour-free or non-measurable baseline yields PD instead of NE', () => {
+  const shape = [40, 40, 12];
+  const nVol = shape[0] * shape[1] * shape[2];
+  const f0 = new Uint8Array(nVol); // post-resection tumour-free baseline
+  const f1 = new Uint8Array(nVol); // still tumour-free
+  const f2 = new Uint8Array(nVol); // measurable recurrence (15x15x6 mm)
+  drawBox(f2, shape, 10, 24, 10, 24, 3, 8, 1);
+
+  const res = analyzeTumorKinetics([f0, f1, f2], shape, EYE_AFFINE, {
+    timepoints: [0, 41, 144],
+    targetLabels: '1',
+  });
+  assert.equal(res.response.baselineMeasurable.recist1d, false);
+  assert.equal(res.response.visits[0].recistCategory, 'NE');
+  assert.equal(res.response.visits[1].recistCategory, 'NE');
+  assert.equal(res.response.visits[2].newLesions.count, 1);
+  assert.equal(res.response.visits[2].recistCategory, 'PD');
+  assert.equal(res.response.visits[2].rano2dCategory, 'PD');
+  assert.equal(res.response.visits[2].volTargetCategory, 'PD');
+  assert.equal(res.response.visits[2].volTotalCategory, 'PD');
+  assert.equal(res.response.visits[2].pdReason1d, 'new_lesion');
+  assert.equal(res.response.visits[2].pdReason2d, 'new_lesion');
+  assert.equal(res.response.visits[2].pdReasonVol, 'new_lesion');
+  assert.equal(res.response.summary.recist1d.finalResponse, 'PD');
+  assert.equal(res.response.summary.rano2d.finalResponse, 'PD');
+  assert.equal(res.response.summary.volumetricTarget.finalResponse, 'PD');
+  assert.equal(res.response.summary.volumetricTotal.finalResponse, 'PD');
+});
+
 test('hollow ring cross-section measures outer envelope and reports hollowCenter flag', () => {
   const shape = [40, 40, 6];
   const mask = new Uint8Array(shape[0] * shape[1] * shape[2]);
