@@ -299,6 +299,85 @@ test('createRadiographViewer places active landmark on click near existing marke
   }
 });
 
+test('createRadiographViewer drags untouched template markers on drag and resists touch/pen tap slip', () => {
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  globalThis.window = { devicePixelRatio: 1 };
+  globalThis.document = { createElement: () => createMockCanvas(500, 500) };
+
+  try {
+    const canvas = createMockCanvas(516, 516);
+    const pts = {
+      S: { x: 100, y: 100, template: true },
+      P: { x: 250, y: 250, template: false },
+      Me: { x: 350, y: 350, template: true },
+    };
+    let activeId = 'S';
+    const events = [];
+
+    const viewer = createRadiographViewer(canvas, {
+      getLandmarks: () => Object.entries(pts).map(([id, p]) => ({ id, ...p })),
+      getActiveLandmarkId: () => activeId,
+      onSelectLandmark: (id) => {
+        activeId = id;
+        events.push(`select:${id}`);
+      },
+      onMoveLandmark: (id, pt) => {
+        pts[id] = { ...pt, template: false };
+        events.push(`move:${id}`);
+      },
+      onPlacePoint: (id, pt) => {
+        pts[id] = { ...pt, template: false };
+        events.push(`place:${id}`);
+      },
+    });
+    viewer.setImage({ width: 500, height: 500, gray: new Float32Array(500 * 500), rgba: new Uint8ClampedArray(500 * 500 * 4) });
+
+    // 1. Drag untouched template marker Me while S is active -> moves Me, leaves S untouched
+    canvas.dispatch('pointerdown', { clientX: 8 + 350, clientY: 8 + 350, pointerType: 'mouse' });
+    canvas.dispatch('pointermove', { clientX: 8 + 390, clientY: 8 + 320, pointerType: 'mouse' });
+    canvas.dispatch('pointerup', { clientX: 8 + 390, clientY: 8 + 320, pointerType: 'mouse' });
+    assert.ok(Math.abs(pts.Me.x - 390) < 1e-6 && Math.abs(pts.Me.y - 320) < 1e-6);
+    assert.equal(pts.S.x, 100);
+    assert.equal(pts.S.template, true);
+    assert.equal(activeId, 'Me');
+
+    // 2. Touch tap 5 px from placed P with 6 px slip while S is active -> places S without dragging P
+    activeId = 'S';
+    canvas.dispatch('pointerdown', { clientX: 8 + 255, clientY: 8 + 250, pointerType: 'touch' });
+    canvas.dispatch('pointermove', { clientX: 8 + 261, clientY: 8 + 250, pointerType: 'touch' });
+    canvas.dispatch('pointerup', { clientX: 8 + 261, clientY: 8 + 250, pointerType: 'touch' });
+    assert.ok(Math.abs(pts.S.x - 255) < 1e-6 && Math.abs(pts.S.y - 250) < 1e-6);
+    assert.equal(pts.P.x, 250);
+
+    // 3. Pen tap with 5 px slip near placed P while active is Me -> places Me without dragging P
+    activeId = 'Me';
+    canvas.dispatch('pointerdown', { clientX: 8 + 254, clientY: 8 + 250, pointerType: 'pen' });
+    canvas.dispatch('pointermove', { clientX: 8 + 259, clientY: 8 + 250, pointerType: 'pen' });
+    canvas.dispatch('pointerup', { clientX: 8 + 259, clientY: 8 + 250, pointerType: 'pen' });
+    assert.ok(Math.abs(pts.Me.x - 254) < 1e-6);
+    assert.equal(pts.P.x, 250);
+
+    // 4. Control: deliberate touch drag (>10 px) on placed P still moves P
+    canvas.dispatch('pointerdown', { clientX: 8 + 250, clientY: 8 + 250, pointerType: 'touch' });
+    canvas.dispatch('pointermove', { clientX: 8 + 275, clientY: 8 + 250, pointerType: 'touch' });
+    canvas.dispatch('pointerup', { clientX: 8 + 275, clientY: 8 + 250, pointerType: 'touch' });
+    assert.ok(Math.abs(pts.P.x - 275) < 1e-6);
+
+    // 5. Control: ordinary mouse drag (5 px) on placed P moves P
+    activeId = 'S';
+    canvas.dispatch('pointerdown', { clientX: 8 + 275, clientY: 8 + 250, pointerType: 'mouse' });
+    canvas.dispatch('pointermove', { clientX: 8 + 280, clientY: 8 + 250, pointerType: 'mouse' });
+    canvas.dispatch('pointerup', { clientX: 8 + 280, clientY: 8 + 250, pointerType: 'mouse' });
+    assert.ok(Math.abs(pts.P.x - 280) < 1e-6);
+
+    viewer.destroy();
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+  }
+});
+
 test('summarizeLandmarkReview flags untouched and partially reviewed template landmarks', () => {
   const ids = ['S', 'N', 'A', 'B'];
   const none = summarizeLandmarkReview(ids, new Set());

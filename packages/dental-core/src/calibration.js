@@ -143,6 +143,59 @@ export function isCalibrated(cal) {
   return Boolean(cal && cal.kind !== 'none' && Number.isFinite(cal.pixelsPerMm) && cal.pixelsPerMm > 0);
 }
 
+export function isAnisotropicCalibration(cal) {
+  return Boolean(
+    cal?.anisotropic
+      && Number.isFinite(cal.rowMmPerPx) && cal.rowMmPerPx > 0
+      && Number.isFinite(cal.colMmPerPx) && cal.colMmPerPx > 0,
+  );
+}
+
+export function calibrationWithAnisotropicRatio({
+  calibration,
+  dicomCalibration = null,
+  rulerP1 = null,
+  rulerP2 = null,
+  knownMm = null,
+} = {}) {
+  if (!isAnisotropicCalibration(dicomCalibration)) return calibration;
+  const aspect = dicomCalibration.rowMmPerPx / dicomCalibration.colMmPerPx;
+  if (rulerP1 && rulerP2 && Number.isFinite(knownMm) && knownMm > 0) {
+    const dx = Number(rulerP2.x) - Number(rulerP1.x);
+    const dy = Number(rulerP2.y) - Number(rulerP1.y);
+    const colEquivLen = Math.hypot(dx, dy * aspect);
+    if (!Number.isFinite(colEquivLen) || colEquivLen <= 1e-6) {
+      throw new RangeError('Calibration reference endpoints must be distinct (non-zero pixel length)');
+    }
+    const colMmPerPx = knownMm / colEquivLen;
+    const rowMmPerPx = colMmPerPx * aspect;
+    return Object.freeze({
+      ...calibration,
+      pixelsPerMm: 1 / colMmPerPx,
+      rawPixelsPerMm: 1 / colMmPerPx,
+      mmPerPixel: colMmPerPx,
+      anisotropic: true,
+      rowMmPerPx,
+      colMmPerPx,
+      aspectRatio: aspect,
+      note: `${calibration.note}; preserving DICOM row/col ratio (${rowMmPerPx.toFixed(4)}×${colMmPerPx.toFixed(4)} mm/px)`,
+    });
+  }
+  if (isCalibrated(calibration)) {
+    const colMmPerPx = 1 / calibration.pixelsPerMm;
+    const rowMmPerPx = colMmPerPx * aspect;
+    return Object.freeze({
+      ...calibration,
+      anisotropic: true,
+      rowMmPerPx,
+      colMmPerPx,
+      aspectRatio: aspect,
+      note: `${calibration.note}; preserving DICOM row/col ratio (${rowMmPerPx.toFixed(4)}×${colMmPerPx.toFixed(4)} mm/px)`,
+    });
+  }
+  return dicomCalibration;
+}
+
 export function pxToMm(px, cal) {
   if (!Number.isFinite(px)) return null;
   if (!isCalibrated(cal)) return null;

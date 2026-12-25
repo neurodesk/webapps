@@ -312,7 +312,14 @@ export function createRadiographViewer(canvas, {
   let isTouchPointer = false;
 
   const HIT_RADIUS_CSS = 14;
-  const DRAG_THRESHOLD_CSS = 3;
+  const DRAG_THRESHOLD_MOUSE_CSS = 3;
+  const DRAG_THRESHOLD_TOUCH_CSS = 10;
+
+  function dragThresholdForPointer(pointerType) {
+    return pointerType === 'touch' || pointerType === 'pen'
+      ? DRAG_THRESHOLD_TOUCH_CSS
+      : DRAG_THRESHOLD_MOUSE_CSS;
+  }
 
   function ensureOffscreen() {
     if (!imageWidth || !imageHeight) return;
@@ -391,16 +398,14 @@ export function createRadiographViewer(canvas, {
     };
   }
 
-  function findHitLandmark(clientX, clientY, activeId = null) {
+  function findHitLandmark(clientX, clientY) {
     const { sx, sy, dpr } = screenToImage(clientX, clientY);
     const { scale, ox, oy } = getFitTransform(canvas.width, canvas.height);
     const threshold = HIT_RADIUS_CSS * dpr;
-    const skipOtherTemplates = Boolean(activeId && onPlacePoint);
     let best = null;
     let bestDist = threshold;
     for (const lm of getLandmarks()) {
       if (!Number.isFinite(lm.x) || !Number.isFinite(lm.y)) continue;
-      if (skipOtherTemplates && lm.template && lm.id !== activeId) continue;
       const lx = ox + lm.x * scale;
       const ly = oy + lm.y * scale;
       const d = Math.hypot(sx - lx, sy - ly);
@@ -682,12 +687,13 @@ export function createRadiographViewer(canvas, {
     const activeId = getActiveLandmarkId();
     const pt = screenToImage(e.clientX, e.clientY);
     const inImage = pt.x >= 0 && pt.y >= 0 && pt.x < imageWidth && pt.y < imageHeight;
-    const hit = findHitLandmark(e.clientX, e.clientY, activeId);
+    const hit = findHitLandmark(e.clientX, e.clientY);
     if (hit) {
       pendingHit = {
         id: hit.id,
         startX: e.clientX,
         startY: e.clientY,
+        pointerType: e.pointerType || 'mouse',
         activeId,
         imgPt: { x: pt.x, y: pt.y },
         inImage,
@@ -713,7 +719,7 @@ export function createRadiographViewer(canvas, {
     const pt = screenToImage(e.clientX, e.clientY);
     if (pendingHit) {
       const moved = Math.hypot(e.clientX - pendingHit.startX, e.clientY - pendingHit.startY);
-      if (moved >= DRAG_THRESHOLD_CSS) {
+      if (moved >= dragThresholdForPointer(pendingHit.pointerType)) {
         draggingLandmarkId = pendingHit.id;
         pendingHit = null;
         onSelectLandmark?.(draggingLandmarkId);
@@ -753,10 +759,7 @@ export function createRadiographViewer(canvas, {
       pendingHit = null;
       if (e.type !== 'pointercancel') {
         if (hitInfo.activeId && onPlacePoint && hitInfo.inImage) {
-          const upPt = screenToImage(e.clientX, e.clientY);
-          const upInImage = upPt.x >= 0 && upPt.y >= 0 && upPt.x < imageWidth && upPt.y < imageHeight;
-          const targetPt = upInImage ? { x: upPt.x, y: upPt.y } : hitInfo.imgPt;
-          onPlacePoint(hitInfo.activeId, targetPt);
+          onPlacePoint(hitInfo.activeId, hitInfo.imgPt);
         } else {
           onSelectLandmark?.(hitInfo.id);
         }

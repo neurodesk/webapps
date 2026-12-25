@@ -762,9 +762,54 @@ function decodeVerifiedPng(ihdr) {
   }
 
   if (depth === 16) {
-    const useRange = rgbMax > rgbMin;
-    const span = useRange ? rgbMax - rgbMin : 65535;
-    const base = useRange ? rgbMin : 0;
+    let base = 0;
+    let span = 65535;
+    if (rgbMax > rgbMin) {
+      let lo = rgbMin;
+      let hi = rgbMax;
+      if (count >= 64) {
+        const hist = new Uint32Array(65536);
+        let totalSamples = 0;
+        if (channels === 1) {
+          for (let i = 0; i < count; i++) hist[data[i]]++;
+          totalSamples = count;
+        } else if (channels === 2) {
+          for (let i = 0; i < count; i++) hist[data[i * 2]]++;
+          totalSamples = count;
+        } else {
+          for (let i = 0; i < count; i++) {
+            const off = i * channels;
+            hist[data[off]]++;
+            hist[data[off + 1]]++;
+            hist[data[off + 2]]++;
+          }
+          totalSamples = count * 3;
+        }
+        const loRank = Math.floor(totalSamples * 0.01);
+        const hiRank = Math.floor(totalSamples * 0.985);
+        let cum = 0;
+        let pLo = rgbMin;
+        let pHi = rgbMax;
+        let foundLo = false;
+        for (let v = rgbMin; v <= rgbMax; v++) {
+          cum += hist[v];
+          if (!foundLo && cum > loRank) {
+            pLo = v;
+            foundLo = true;
+          }
+          if (cum > hiRank) {
+            pHi = v;
+            break;
+          }
+        }
+        if (pHi > pLo) {
+          lo = pLo;
+          hi = pHi;
+        }
+      }
+      base = lo;
+      span = hi - lo;
+    }
     const alphaScale = 255 / 65535;
     for (let i = 0; i < count; i++) {
       let r = 0;
@@ -787,9 +832,9 @@ function decodeVerifiedPng(ihdr) {
         a = data[i * 4 + 3];
       }
       const o = i * 4;
-      rgba[o] = Math.round(((r - base) / span) * 255);
-      rgba[o + 1] = Math.round(((g - base) / span) * 255);
-      rgba[o + 2] = Math.round(((b - base) / span) * 255);
+      rgba[o] = Math.max(0, Math.min(255, Math.round(((r - base) / span) * 255)));
+      rgba[o + 1] = Math.max(0, Math.min(255, Math.round(((g - base) / span) * 255)));
+      rgba[o + 2] = Math.max(0, Math.min(255, Math.round(((b - base) / span) * 255)));
       rgba[o + 3] = Math.round(a * alphaScale);
     }
   }

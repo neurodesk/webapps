@@ -373,6 +373,21 @@ test('DICOM reader sign-extends signed 8-bit and signed 12-in-16 pixels and enfo
   assert.ok(dec12.rgba[4] >= 126 && dec12.rgba[4] <= 129, `midtone expected ~128, got ${dec12.rgba[4]}`);
   assert.equal(dec12.rgba[8], 255);
 
+  // 16-bit PNG with 12-bit anatomy + 1% burnt-in white text at 65535 stays readable via percentile windowing
+  const n16 = 100 * 100;
+  const outlierData = new Uint16Array(n16);
+  for (let i = 0; i < n16; i++) {
+    outlierData[i] = i < 100 ? 65535 : 500 + (i % 100) * 30;
+  }
+  const decOutlier = await decodeRadiographBytes(
+    encode({ width: 100, height: 100, channels: 1, depth: 16, data: outlierData }),
+    'ceph_12in16_outliers.png',
+  );
+  const redVals = Array.from({ length: n16 }, (_, i) => decOutlier.rgba[i * 4]).sort((a, b) => a - b);
+  const median = redVals[n16 >> 1];
+  assert.ok(median >= 115 && median <= 145, `16-bit PNG with 1% saturated outliers should keep readable midtones, got median ${median}`);
+  assert.equal(decOutlier.gray[0], 65535);
+
   // MONOCHROME1 DICOM honors WindowCenter/WindowWidth identically to MONOCHROME2
   const makeWindowedDicom = (photometric, pixels16, wc, ww) => {
     const pxBytes = new Uint8Array(pixels16.length * 2);
