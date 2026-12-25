@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { bindSidecar, readQcReport } from '../src/qc.ts';
+import { bindSidecar, readQcReport, renderQc, validateScalar3dNiftiHeader } from '../src/qc.ts';
 
 test('malformed worker JSON rejects immediately', async () => {
   await assert.rejects(readQcReport(new Blob(['not-json'])), SyntaxError);
@@ -36,4 +36,41 @@ test('separately selected JSON is consumed by either a NIfTI or a DICOM scan', (
       staged: null,
     });
   }
+});
+
+test('validateScalar3dNiftiHeader refuses 4D multi-volume and RGB images while accepting 3D and single-frame 4D', () => {
+  assert.equal(validateScalar3dNiftiHeader({ dims: [3, 160, 192, 192, 1, 1, 1, 1], datatype: 16 }), null);
+  assert.equal(validateScalar3dNiftiHeader({ dims: [4, 160, 192, 192, 1, 1, 1, 1], datatype: 16 }), null);
+  assert.match(
+    validateScalar3dNiftiHeader({ dims: [4, 64, 64, 33, 300, 1, 1, 1], datatype: 16 }) ?? '',
+    /300 volumes.*3D T1-weighted/i,
+  );
+  assert.match(
+    validateScalar3dNiftiHeader({ dims: [3, 64, 64, 33, 1, 1, 1, 1], datatype: 128 }) ?? '',
+    /not a scalar 3D volume/i,
+  );
+});
+
+test('renderQc explains that CSF in tissue composition is the brain-mask remainder while csf.nii exports ventricles only', () => {
+  const body = { innerHTML: '' };
+  renderQc(body, {
+    cjv: 0.45,
+    cnr: 3.2,
+    snrd_total: 12.1,
+    fber: 500,
+    snr_total: 9.8,
+    snr_gm: 8,
+    snr_wm: 12,
+    snr_csf: 5,
+    wm2max: 0.72,
+    efc_brain: 0.51,
+    icvs_gm: 0.34,
+    icvs_wm: 0.29,
+    icvs_csf: 0.37,
+    vol_gm_mm3: 514000,
+    vol_wm_mm3: 443000,
+    vol_csf_mm3: 572000,
+  });
+  assert.match(body.innerHTML, /CSF\*/);
+  assert.match(body.innerHTML, /brain-mask remainder outside GM and WM; csf\.nii exports ventricles only/i);
 });

@@ -7,7 +7,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createFloat32Nifti, extractNiftiHeader, readNiftiImageData } from '@neurodesk/webapp-components/file-io/nifti';
 import { readMz3, writeMz3 } from '@neurodesk/webapp-components/file-io/mesh';
-import { PARAMETERS, createMesh, meshArgs, meshOptions, orientMesh } from '../src/pipeline.js';
+import { PARAMETERS, createMesh, meshArgs, meshOptions, orientMesh, validateScalar3dHeader } from '../src/pipeline.js';
 import { ballNifti, createBrainMesh, niimathMesh, parseParameters } from '../src/node.js';
 import { flipWinding, inspectMesh } from '../src/mesh.js';
 
@@ -21,6 +21,19 @@ const scratch = () => mkdtemp(join(tmpdir(), 'brain2print-test-'));
 
 test('the command line takes exactly the web app create-mesh parameters', () => {
   assert.deepEqual(PARAMETERS, automation.operations['create-mesh'].parameters);
+});
+
+test('validateScalar3dHeader refuses 4D multi-volume and RGB images while accepting 3D and 1-frame 4D', () => {
+  assert.equal(validateScalar3dHeader({ dims: [3, 160, 192, 192, 1, 1, 1, 1], datatype: 16 }), null);
+  assert.equal(validateScalar3dHeader({ dims: [4, 160, 192, 192, 1, 1, 1, 1], datatype: 16 }), null);
+  assert.match(
+    validateScalar3dHeader({ dims: [4, 64, 64, 33, 120, 1, 1, 1], datatype: 16 }) ?? '',
+    /120 volumes.*single 3D scalar image/i,
+  );
+  assert.match(
+    validateScalar3dHeader({ dims: [3, 64, 64, 33, 1, 1, 1, 1], datatype: 128 }) ?? '',
+    /RGB\/complex datatype 128.*single 3D scalar image/i,
+  );
 });
 
 test('the command line pins the MindGrab build the web app stages', () => {
