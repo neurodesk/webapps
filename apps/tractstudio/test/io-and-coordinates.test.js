@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseTck, writeTck } from "../src/io/tck.js";
-import { parseTrk, writeTrk } from "../src/io/trk.js";
-import { parseTrx, writeTrx } from "../src/io/trx.js";
+import { buildTrkHeader, parseTrk, writeTrk } from "../src/io/trk.js";
+import { parseTrx, resolveTrxReferenceGrid, writeTrx } from "../src/io/trx.js";
 import { detectFileKind, parseTractogramBytes, sha256Hex } from "../src/io/detect.js";
 import {
   aff2axcodes,
@@ -284,4 +284,154 @@ test("Named TRX groups initialize visible with distinct colours and keep unassig
   assert.equal(tract.bundles[2].isSyntheticUnassigned, true);
   assert.ok(tract.bundles.every((b) => b.visible === true));
   assert.notDeepEqual(tract.bundles[0].color, tract.bundles[1].color);
+});
+
+test("TRK parser and writer preserve NiBabel multi-value scalar/property layouts (name\\0N)", () => {
+  // Build a binary TRK with NiBabel multi-value encoding:
+  // dpv: colors (3 cols) + fa (1 col) => n_scalars = 4, 2 slots ("colors\03", "fa\0")
+  // dps: colors (3 cols) + mean_curvature (1 col) + mean_torsion (1 col) => n_properties = 5, 3 slots
+  const nPts = 2;
+  const nScalars = 4;
+  const nProperties = 5;
+  const buf = new Uint8Array(1000 + 4 + nPts * (3 + nScalars) * 4 + nProperties * 4);
+  const view = new DataView(buf.buffer);
+  const putStr = (off, str) => {
+    for (let i = 0; i < str.length; i += 1) buf[off + i] = str.charCodeAt(i);
+  };
+  putStr(0, "TRACK");
+  view.setInt16(6, 10, true);
+  view.setInt16(8, 10, true);
+  view.setInt16(10, 10, true);
+  view.setFloat32(12, 1, true);
+  view.setFloat32(16, 1, true);
+  view.setFloat32(20, 1, true);
+  view.setInt16(36, nScalars, true);
+  putStr(38 + 0 * 20, "colors\0" + "3");
+  putStr(38 + 1 * 20, "fa");
+  view.setInt16(238, nProperties, true);
+  putStr(240 + 0 * 20, "colors\0" + "3");
+  putStr(240 + 1 * 20, "mean_curvature");
+  putStr(240 + 2 * 20, "mean_torsion");
+  for (let d = 0; d < 4; d += 1) view.setFloat32(440 + (d * 4 + d) * 4, 1, true);
+  putStr(948, "RAS");
+  view.setInt32(988, 1, true);
+  view.setInt32(992, 2, true);
+  view.setInt32(996, 1000, true);
+
+  let pos = 1000;
+  view.setInt32(pos, nPts, true);
+  pos += 4;
+  // Point 0: xyz=(1,2,3), colors=(10,20,30), fa=0.25
+  for (const v of [1, 2, 3, 10, 20, 30, 0.25]) {
+    view.setFloat32(pos, v, true);
+    pos += 4;
+  }
+  // Point 1: xyz=(4,5,6), colors=(40,50,60), fa=0.75
+  for (const v of [4, 5, 6, 40, 50, 60, 0.75]) {
+    view.setFloat32(pos, v, true);
+    pos += 4;
+  }
+  // Properties: colors=(1,0,0), mean_curvature=1.11, mean_torsion=2.22
+  for (const v of [1, 0, 0, 1.11, 2.22]) {
+    view.setFloat32(pos, v, true);
+    pos += 4;
+  }
+
+  const parsed = parseTrk(buf);
+  assert.deepEqual(Object.keys(parsed.dpv), ["colors_0", "colors_1", "colors_2", "fa"]);
+  assert.ok(Math.abs(parsed.dpv.fa[0] - 0.25) < 1e-6);
+  assert.ok(Math.abs(parsed.dpv.fa[1] - 0.75) < 1e-6);
+  assert.deepEqual(Array.from(parsed.dpv.colors_0), [10, 40]);
+  assert.deepEqual(Array.from(parsed.dpv.colors_2), [30, 60]);
+
+  assert.deepEqual(Object.keys(parsed.dps), [
+    "colors_0",
+    "colors_1",
+    "colors_2",
+    "mean_curvature",
+    "mean_torsion",
+  ]);
+  assert.ok(Math.abs(parsed.dps.mean_curvature[0] - 1.11) < 1e-5);
+  assert.ok(Math.abs(parsed.dps.mean_torsion[0] - 2.22) < 1e-5);
+
+  // Exporting back to TRK preserves the NiBabel "colors\03" + "fa" header encoding and values.
+  const reExported = writeTrk({
+    vertices: parsed.vertices,
+    offsets: parsed.offsets,
+    dpv: parsed.dpv,
+    dps: parsed.dps,
+    sourceHeader: parsed.sourceHeader,
+  });
+  const slot0 = new TextDecoder("latin1").decode(reExported.subarray(38, 38 + 8));
+  assert.equal(slot0, "colors\0" + "3");
+  const slot1 = new TextDecoder("latin1").decode(reExported.subarray(58, 60));
+  assert.equal(slot1, "fa");
+
+  const reparsed = parseTrk(reExported);
+  assert.deepEqual(Object.keys(reparsed.dpv), ["colors_0", "colors_1", "colors_2", "fa"]);
+  assert.ok(Math.abs(reparsed.dpv.fa[0] - 0.25) < 1e-6);
+  assert.ok(Math.abs(reparsed.dps.mean_curvature[0] - 1.11) < 1e-5);
+  assert.ok(Math.abs(reparsed.dps.mean_torsion[0] - 2.22) < 1e-5);
+});
+
+test("TRX <-> TRK conversion without an MRI preserves source reference grid instead of synthesizing 1 mm", () => {
+  const synth = generateSyntheticTractogram({ callosalCount: 2, cstCount: 2, arcuateCount: 0 });
+  const refAffine = [
+    [-2, 0, 0, 80],
+    [0, 2, 0, -106],
+    [0, 0, 2, -76],
+    [0, 0, 0, 1],
+  ];
+  const refDims = [81, 106, 76];
+
+  // TRX -> TRK without MRI preserves 81x106x76 at 2 mm and VOXEL_TO_RASMM.
+  const trxBytes = writeTrx({
+    vertices: synth.vertices,
+    offsets: synth.offsets,
+    referenceVolume: { dims: refDims, affine: refAffine },
+  });
+  const parsedTrx = parseTrx(trxBytes);
+  const trkHeader = buildTrkHeader({
+    vertices: parsedTrx.vertices,
+    sourceHeader: parsedTrx.sourceHeader,
+  });
+  assert.equal(trkHeader.synthesized, false);
+  assert.deepEqual(trkHeader.dim, refDims);
+  assert.deepEqual(trkHeader.voxelSize, [2, 2, 2]);
+  assert.deepEqual(trkHeader.voxToRas, refAffine);
+
+  const trkBytes = writeTrk({
+    vertices: parsedTrx.vertices,
+    offsets: parsedTrx.offsets,
+    sourceHeader: parsedTrx.sourceHeader,
+  });
+  const parsedTrk = parseTrk(trkBytes);
+  assert.deepEqual(parsedTrk.sourceHeader.dim, refDims);
+  assert.deepEqual(parsedTrk.sourceHeader.voxelSize, [2, 2, 2]);
+  assert.deepEqual(parsedTrk.sourceHeader.voxToRas, refAffine);
+
+  // TRK -> TRX without MRI preserves dim and vox_to_ras.
+  const trxGrid = resolveTrxReferenceGrid({
+    vertices: parsedTrk.vertices,
+    sourceHeader: parsedTrk.sourceHeader,
+  });
+  assert.equal(trxGrid.synthesized, false);
+  assert.deepEqual(trxGrid.dimensions, refDims);
+  assert.deepEqual(trxGrid.voxelToRasmm, refAffine);
+
+  const backToTrx = parseTrx(
+    writeTrx({
+      vertices: parsedTrk.vertices,
+      offsets: parsedTrk.offsets,
+      sourceHeader: parsedTrk.sourceHeader,
+    }),
+  );
+  assert.deepEqual(backToTrx.sourceHeader.header.DIMENSIONS, refDims);
+  assert.deepEqual(backToTrx.sourceHeader.header.VOXEL_TO_RASMM, refAffine);
+
+  // Without a reference MRI or grid-bearing source header (e.g. TCK), synthesized=true is flagged.
+  const synthTrkHeader = buildTrkHeader({ vertices: synth.vertices, sourceHeader: { format: "tck" } });
+  assert.equal(synthTrkHeader.synthesized, true);
+  const synthTrxGrid = resolveTrxReferenceGrid({ vertices: synth.vertices, sourceHeader: { format: "tck" } });
+  assert.equal(synthTrxGrid.synthesized, true);
 });

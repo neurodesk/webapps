@@ -136,3 +136,21 @@ export function renderAlongTractProfileSvg(origProfile, refinedProfile = null, l
     <text x="${w - padR}" y="${h - 4}" text-anchor="end" fill="var(--nd-color-text-muted)" font-size="8.5">100%</text>
   </svg>`;
 }
+
+/** Clear derived scalar-profile and QC panels when a new tractogram replaces the current one. */
+export function clearDerivedTractPanels({
+  scalarSummary = null,
+  profileChartHost = null,
+  qcSummary = null,
+} = {}) {
+  if (scalarSummary) {
+    scalarSummary.hidden = true;
+    scalarSummary.textContent = "";
+  }
+  if (profileChartHost) {
+    profileChartHost.innerHTML = "";
+  }
+  if (qcSummary) {
+    qcSummary.textContent = "";
+  }
+}

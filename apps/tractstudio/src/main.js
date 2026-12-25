@@ -65,6 +65,8 @@ import {
   sha256Hex,
 } from "./io/detect.js";
 import { writeTck } from "./io/tck.js";
+import { buildTrkHeader } from "./io/trk.js";
+import { resolveTrxReferenceGrid } from "./io/trx.js";
 import { SegmentSpatialIndex } from "./geometry/spatial-index.js";
 import { computeAllStreamlineMetrics, computeStreamlineMetrics } from "./geometry/metrics.js";
 import { streamlineIntersectsSlab } from "./geometry/slab.js";
@@ -81,7 +83,11 @@ import {
 } from "./tractometry/quantify.js";
 import { CAMERA_PRESETS, TractViewerBridge } from "./viewer/niivue-bridge.js";
 import { InteractionOverlay } from "./viewer/overlay-canvas.js";
-import { renderAlongTractProfileSvg, renderLengthHistogramSvg } from "./ui/charts.js";
+import {
+  clearDerivedTractPanels,
+  renderAlongTractProfileSvg,
+  renderLengthHistogramSvg,
+} from "./ui/charts.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -413,9 +419,13 @@ function populateScalarOptions() {
   for (const key of Object.keys(t.dps)) {
     sel.add(new Option(`Streamline: ${key}`, `dps:${key}`));
   }
-  if (sel.options.length > 0 && !bridge.displayOpts.scalarKey) {
-    bridge.displayOpts.scalarKey = sel.options[0].value;
+  const availableValues = Array.from(sel.options, (opt) => opt.value);
+  if (availableValues.length > 0 && !availableValues.includes(bridge.displayOpts.scalarKey)) {
+    bridge.displayOpts.scalarKey = availableValues[0];
+  } else if (availableValues.length === 0) {
+    bridge.displayOpts.scalarKey = "";
   }
+  sel.value = bridge.displayOpts.scalarKey;
 }
 
 function populateVolumeOptions() {
@@ -773,6 +783,11 @@ async function commitTractogram(parsed, filename, sha) {
   state.rois = [];
   state.clusters = [];
   state.lastScalarResult = null;
+  clearDerivedTractPanels({
+    scalarSummary: $("scalarSummary"),
+    profileChartHost: $("profileChartHost"),
+    qcSummary: $("qcSummary"),
+  });
   state.brushAnchorMM = [...tract.bounds.center];
   state.crosshairMM = [...tract.bounds.center];
   bridge.displayOpts.slabCenterMm = tract.bounds.center[bridge.displayOpts.slabAxis];
@@ -1679,6 +1694,27 @@ function buildExportArtifacts({
 
   const resolvedRefVol =
     referenceVolume !== undefined ? referenceVolume : (state.volumes[0]?.parsed ?? null);
+
+  let synthesizedGrid = false;
+  if (format === "trk") {
+    synthesizedGrid = buildTrkHeader({
+      vertices: sub.vertices,
+      sourceHeader: t.sourceHeader,
+      referenceVolume: resolvedRefVol,
+    }).synthesized;
+  } else if (format === "trx") {
+    synthesizedGrid = resolveTrxReferenceGrid({
+      vertices: sub.vertices,
+      sourceHeader: t.sourceHeader,
+      referenceVolume: resolvedRefVol,
+    }).synthesized;
+  }
+  if (synthesizedGrid) {
+    log.log(
+      `Export warning: no reference MRI or source voxel grid available; synthesized a 1 mm RAS bounding-box header for ${format.toUpperCase()} export.`,
+      "warning",
+    );
+  }
 
   const tractBytes = serializeTractogram(format, {
     vertices: sub.vertices,

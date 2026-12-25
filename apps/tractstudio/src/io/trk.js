@@ -16,8 +16,9 @@ import {
 } from "../coordinates/affine.js";
 
 const TRK_HEADER_SIZE = 1000;
-const MAX_SCALARS = 10;
-const MAX_PROPERTIES = 10;
+const MAX_SCALAR_SLOTS = 10;
+const MAX_PROPERTY_SLOTS = 10;
+const MAX_TOTAL_COLUMNS = 256;
 
 function toUint8(bufferLike) {
   if (bufferLike instanceof Uint8Array) return bufferLike;
@@ -39,6 +40,127 @@ function writeAscii(bytes, offset, length, text) {
   const encoded = new TextEncoder().encode(String(text ?? ""));
   const count = Math.min(length - 1, encoded.byteLength);
   bytes.set(encoded.subarray(0, count), offset);
+}
+
+/**
+ * Decode a 20-byte TrackVis scalar_name or property_name slot following
+ * NiBabel's `encode_value_in_name` convention ("name\0N" for multi-column arrays).
+ */
+function decodeNameAndCount(bytes, offset, length) {
+  const max = offset + length;
+  let nul = offset;
+  while (nul < max && bytes[nul] !== 0) nul += 1;
+  const name = new TextDecoder("latin1").decode(bytes.subarray(offset, nul)).trim();
+  if (!name) return { name: "", count: 0 };
+  let p = nul + 1;
+  while (p < max && bytes[p] === 0) p += 1;
+  let end = p;
+  while (end < max && bytes[end] !== 0) end += 1;
+  if (p < end) {
+    const tail = new TextDecoder("latin1").decode(bytes.subarray(p, end)).trim();
+    if (/^[1-9]\d*$/.test(tail)) {
+      return { name, count: Number.parseInt(tail, 10) };
+    }
+  }
+  return { name, count: 1 };
+}
+
+function writeNameAndCount(bytes, offset, length, name, count) {
+  const base = String(name ?? "");
+  if (count <= 1) {
+    writeAscii(bytes, offset, length, base);
+    return;
+  }
+  const suffix = String(count);
+  const maxNameBytes = Math.max(1, length - 1 - suffix.length);
+  const encodedName = new TextEncoder().encode(base);
+  const nameLen = Math.min(maxNameBytes, encodedName.byteLength);
+  bytes.set(encodedName.subarray(0, nameLen), offset);
+  bytes[offset + nameLen] = 0;
+  const encodedCount = new TextEncoder().encode(suffix);
+  const countLen = Math.min(length - nameLen - 1, encodedCount.byteLength);
+  bytes.set(encodedCount.subarray(0, countLen), offset + nameLen + 1);
+}
+
+function decodeFieldNames(bytes, tableOffset, slotLimit, totalCols, fallbackPrefix, warnings) {
+  const columnNames = [];
+  const entries = [];
+  const used = new Set();
+  const uniqueName = (candidate) => {
+    let key = candidate;
+    let suffix = 2;
+    while (used.has(key)) {
+      key = `${candidate}_${suffix++}`;
+    }
+    used.add(key);
+    return key;
+  };
+
+  for (let slot = 0; slot < slotLimit && columnNames.length < totalCols; slot += 1) {
+    const { name, count } = decodeNameAndCount(bytes, tableOffset + slot * 20, 20);
+    if (!name) {
+      const colName = uniqueName(`${fallbackPrefix}_${columnNames.length}`);
+      columnNames.push(colName);
+      entries.push({ name: colName, count: 1, keys: [colName] });
+      continue;
+    }
+    const remaining = totalCols - columnNames.length;
+    const span = Math.min(count, remaining);
+    if (count > remaining) {
+      warnings.push(
+        `TRK header field '${name}' declared ${count} columns but only ${remaining} remain.`,
+      );
+    }
+    if (span === 1) {
+      const colName = uniqueName(name);
+      columnNames.push(colName);
+      entries.push({ name, count: 1, keys: [colName] });
+    } else {
+      const keys = [];
+      for (let k = 0; k < span; k += 1) {
+        const colName = uniqueName(`${name}_${k}`);
+        columnNames.push(colName);
+        keys.push(colName);
+      }
+      entries.push({ name, count: span, keys });
+    }
+  }
+
+  while (columnNames.length < totalCols) {
+    const colName = uniqueName(`${fallbackPrefix}_${columnNames.length}`);
+    columnNames.push(colName);
+    entries.push({ name: colName, count: 1, keys: [colName] });
+  }
+  return { columnNames, entries };
+}
+
+/**
+ * Group flattened multi-column keys (`colors_0`, `colors_1`, `colors_2`) back
+ * into TrackVis/NiBabel named multi-value entries (`colors\03`) for export.
+ */
+function groupFieldEntries(fieldMap, slotLimit) {
+  const keys = Object.keys(fieldMap ?? {});
+  const entries = [];
+  let i = 0;
+  while (i < keys.length && entries.length < slotLimit) {
+    const key = keys[i];
+    const match = /^(.+)_0$/.exec(key);
+    if (match) {
+      const base = match[1];
+      let count = 1;
+      while (i + count < keys.length && keys[i + count] === `${base}_${count}`) {
+        count += 1;
+      }
+      if (count >= 2) {
+        entries.push({ name: base, count, keys: keys.slice(i, i + count) });
+        i += count;
+        continue;
+      }
+    }
+    entries.push({ name: key, count: 1, keys: [key] });
+    i += 1;
+  }
+  return entries;
 }
 
 export function parseTrk(bufferLike) {
@@ -81,25 +203,33 @@ export function parseTrk(bufferLike) {
     view.getFloat32(28, littleEndian),
     view.getFloat32(32, littleEndian),
   ];
+  const warnings = [];
   const nScalars = view.getInt16(36, littleEndian);
-  if (nScalars < 0 || nScalars > MAX_SCALARS) {
+  if (nScalars < 0 || nScalars > MAX_TOTAL_COLUMNS) {
     throw new Error(`Invalid TRK n_scalars: ${nScalars}`);
   }
-  const scalarNames = [];
-  for (let i = 0; i < nScalars; i += 1) {
-    scalarNames.push(readAscii(bytes, 38 + i * 20, 20) || `scalar_${i}`);
-  }
+  const { columnNames: scalarNames, entries: scalarEntries } = decodeFieldNames(
+    bytes,
+    38,
+    MAX_SCALAR_SLOTS,
+    nScalars,
+    "scalar",
+    warnings,
+  );
 
   const nProperties = view.getInt16(238, littleEndian);
-  if (nProperties < 0 || nProperties > MAX_PROPERTIES) {
+  if (nProperties < 0 || nProperties > MAX_TOTAL_COLUMNS) {
     throw new Error(`Invalid TRK n_properties: ${nProperties}`);
   }
-  const propertyNames = [];
-  for (let i = 0; i < nProperties; i += 1) {
-    propertyNames.push(readAscii(bytes, 240 + i * 20, 20) || `property_${i}`);
-  }
+  const { columnNames: propertyNames, entries: propertyEntries } = decodeFieldNames(
+    bytes,
+    240,
+    MAX_PROPERTY_SLOTS,
+    nProperties,
+    "property",
+    warnings,
+  );
 
-  const warnings = [];
   let voxToRas = [
     [0, 0, 0, 0],
     [0, 0, 0, 0],
@@ -225,7 +355,9 @@ export function parseTrk(bufferLike) {
       voxelSize,
       origin,
       scalarNames,
+      scalarEntries,
       propertyNames,
+      propertyEntries,
       voxToRas,
       voxToRasMissing,
       voxelOrder,
@@ -238,9 +370,38 @@ export function parseTrk(bufferLike) {
   };
 }
 
+function headerFromAffineAndDims(affine, dims) {
+  const voxelSize = [
+    Math.hypot(affine[0][0], affine[1][0], affine[2][0]) || 1,
+    Math.hypot(affine[0][1], affine[1][1], affine[2][1]) || 1,
+    Math.hypot(affine[0][2], affine[1][2], affine[2][2]) || 1,
+  ];
+  return {
+    dim: [Math.round(dims[0]), Math.round(dims[1]), Math.round(dims[2])],
+    voxelSize,
+    origin: [0, 0, 0],
+    voxToRas: clone4(affine),
+    voxelOrder: aff2axcodes(affine),
+    imageOrientationPatient: [1, 0, 0, 0, 1, 0],
+    synthesized: false,
+  };
+}
+
+function isValidReferenceGrid(affine, dims) {
+  return (
+    Array.isArray(dims) &&
+    dims.length >= 3 &&
+    dims.slice(0, 3).every((d) => Number.isFinite(d) && d > 0) &&
+    Array.isArray(affine) &&
+    affine.length === 4 &&
+    affine.every((row) => Array.isArray(row) && row.length === 4 && row.every(Number.isFinite))
+  );
+}
+
 /**
- * Derive a valid TrackVis v2 header from either an existing TRK header,
- * a reference MRI volume header, or the tractogram's own bounding box.
+ * Derive a valid TrackVis v2 header from an existing TRK or TRX source header,
+ * a reference MRI volume header, or (as a last resort) the tractogram's own
+ * bounding box.
  */
 export function buildTrkHeader({ vertices, sourceHeader = null, referenceVolume = null }) {
   if (sourceHeader?.format === "trk" && !sourceHeader.voxToRasMissing) {
@@ -251,23 +412,20 @@ export function buildTrkHeader({ vertices, sourceHeader = null, referenceVolume 
       voxToRas: clone4(sourceHeader.voxToRas),
       voxelOrder: sourceHeader.voxelOrder || "LPS",
       imageOrientationPatient: [...(sourceHeader.imageOrientationPatient ?? [1, 0, 0, 0, 1, 0])],
+      synthesized: false,
     };
   }
-  if (referenceVolume?.dims && referenceVolume?.affine) {
-    const a = referenceVolume.affine;
-    const voxelSize = [
-      Math.hypot(a[0][0], a[1][0], a[2][0]) || 1,
-      Math.hypot(a[0][1], a[1][1], a[2][1]) || 1,
-      Math.hypot(a[0][2], a[1][2], a[2][2]) || 1,
-    ];
-    return {
-      dim: [referenceVolume.dims[0], referenceVolume.dims[1], referenceVolume.dims[2]],
-      voxelSize,
-      origin: [0, 0, 0],
-      voxToRas: clone4(a),
-      voxelOrder: aff2axcodes(a),
-      imageOrientationPatient: [1, 0, 0, 0, 1, 0],
-    };
+  if (
+    sourceHeader?.format === "trx" &&
+    isValidReferenceGrid(sourceHeader.header?.VOXEL_TO_RASMM, sourceHeader.header?.DIMENSIONS)
+  ) {
+    return headerFromAffineAndDims(
+      sourceHeader.header.VOXEL_TO_RASMM,
+      sourceHeader.header.DIMENSIONS,
+    );
+  }
+  if (referenceVolume && isValidReferenceGrid(referenceVolume.affine, referenceVolume.dims)) {
+    return headerFromAffineAndDims(referenceVolume.affine, referenceVolume.dims);
   }
   // Synthesize a clean 1 mm RAS grid covering the tractogram extents.
   const bounds = computePointsBounds(vertices);
@@ -291,12 +449,14 @@ export function buildTrkHeader({ vertices, sourceHeader = null, referenceVolume 
     ],
     voxelOrder: "RAS",
     imageOrientationPatient: [1, 0, 0, 0, 1, 0],
+    synthesized: true,
   };
 }
 
 /**
  * Serialize streamlines to TrackVis v2 binary .trk.
- * Preserves per-vertex scalars (up to 10) and per-streamline properties (up to 10).
+ * Preserves per-vertex scalars (up to 10 named slots, including multi-column
+ * NiBabel entries) and per-streamline properties (up to 10 named slots).
  */
 export function writeTrk({
   vertices,
@@ -311,8 +471,10 @@ export function writeTrk({
   const streamlineCount = offsets.length - 1;
   const vertexCount = offsets[streamlineCount];
 
-  const scalarNames = Object.keys(dpv).slice(0, MAX_SCALARS);
-  const propertyNames = Object.keys(dps).slice(0, MAX_PROPERTIES);
+  const scalarEntries = groupFieldEntries(dpv, MAX_SCALAR_SLOTS);
+  const propertyEntries = groupFieldEntries(dps, MAX_PROPERTY_SLOTS);
+  const scalarNames = scalarEntries.flatMap((entry) => entry.keys);
+  const propertyNames = propertyEntries.flatMap((entry) => entry.keys);
   const nScalars = scalarNames.length;
   const nProperties = propertyNames.length;
 
@@ -333,12 +495,12 @@ export function writeTrk({
   view.setFloat32(28, header.origin[1], true);
   view.setFloat32(32, header.origin[2], true);
   view.setInt16(36, nScalars, true);
-  for (let i = 0; i < nScalars; i += 1) {
-    writeAscii(out, 38 + i * 20, 20, scalarNames[i]);
+  for (let i = 0; i < scalarEntries.length; i += 1) {
+    writeNameAndCount(out, 38 + i * 20, 20, scalarEntries[i].name, scalarEntries[i].count);
   }
   view.setInt16(238, nProperties, true);
-  for (let i = 0; i < nProperties; i += 1) {
-    writeAscii(out, 240 + i * 20, 20, propertyNames[i]);
+  for (let i = 0; i < propertyEntries.length; i += 1) {
+    writeNameAndCount(out, 240 + i * 20, 20, propertyEntries[i].name, propertyEntries[i].count);
   }
   for (let r = 0; r < 4; r += 1) {
     for (let c = 0; c < 4; c += 1) {
