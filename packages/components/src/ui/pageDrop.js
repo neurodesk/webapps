@@ -229,8 +229,9 @@ export function bindPageDrop(doc = globalThis.document) {
     view.clearTimeout(undoTimer);
     undoTimer = view.setTimeout(() => {
       // A large preview can take longer than the whole Undo interval. Keep
-      // Undo usable while loading, even before the app reports its new files.
-      if (doc[PROGRESS_MANAGER_KEY]?.isRunActive?.() && undoSnapshot?.some(([input]) => input.matches(':disabled'))) {
+      // Undo usable while loading, even before the app reports its new files. An app whose
+      // inputs stay enabled then, to queue more files, marks them busy instead.
+      if (doc[PROGRESS_MANAGER_KEY]?.isRunActive?.() && undoSnapshot?.some(([input]) => input.matches(':disabled, [aria-busy="true"] *'))) {
         scheduleUndoExpiry();
       } else {
         withdrawUndo();

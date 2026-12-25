@@ -172,6 +172,7 @@ test("a run on the compute server loads its grid in the 3D panel and the MRI on 
   await expect(page.locator("#cancelButton")).toBeVisible();
   await expect(page.locator("#orientation")).toBeDisabled();
   await expect(page.locator("#browserRunButton")).toBeDisabled();
+  for (const id of ["mriInput", "histologyInput", "tissueMaskInput", "brainMaskInput"]) await expect(page.locator(`#${id}`)).toBeDisabled();
   await expect(page.locator("#remoteRunButton")).toBeDisabled();
   await expect(page.locator("#computeConnection").getByRole("button", { name: "Disconnect" })).toBeDisabled();
   await expect(page.locator("#statusText")).toContainText("(compute server)", { timeout: 30000 });
