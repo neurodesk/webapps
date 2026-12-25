@@ -19,7 +19,7 @@ function makeTable(columns, rows) {
   return { columns, rows, rowCount: rows.length };
 }
 
-test('omop-3-01: note-deid extracts only 4-digit year from non-ISO note_date and clears unparseable or 2-digit-year dates', async () => {
+test('note-deid extracts only 4-digit year from non-ISO note_date and clears unparseable or 2-digit-year dates', async () => {
   const bundle = await loadOmopFiles([
     makeFile('note.csv', [
       'note_id,person_id,note_date,note_title,note_text',
@@ -58,7 +58,7 @@ test('omop-3-01: note-deid extracts only 4-digit year from non-ISO note_date and
   assert.ok(unredacted.scrubbedCsv.includes(',03-MAR-23,'));
 });
 
-test('omop-1-01: source-scan censors *_nbr, bare entity/UUID columns, owner_name and cross-table foreign keys while preserving clinical values', async () => {
+test('source-scan censors *_nbr, bare entity/UUID columns, owner_name and cross-table foreign keys while preserving clinical values', async () => {
   const uuids = Array.from({ length: 8 }, (_, i) => `277e995d-a4a3-1d51-9deb-c4f14724047${i}`);
   const diabeticRows = ['encounter_id,patient_nbr,race,gender,number_diagnoses'];
   for (let i = 0; i < 30; i += 1) {
@@ -115,7 +115,7 @@ test('omop-1-01: source-scan censors *_nbr, bare entity/UUID columns, owner_name
   assert.ok(getTop('conditions', 'description').includes('Diabetes mellitus (16)'));
   assert.ok(getTop('referrals', 'category').includes('Routine (16)'));
 
-  // Review 1 #2: dictionary/code tables must not seed FK pools or censor clinical code columns,
+  // Dictionary/code tables must not seed FK pools or censor clinical code columns,
   // while a renamed patient-ID column in another table is still caught via FK propagation.
   const codes = Array.from({ length: 30 }, (_, i) => String(44054000 + i));
   const codeBundle = await loadOmopFiles([
@@ -148,7 +148,7 @@ test('omop-1-01: source-scan censors *_nbr, bare entity/UUID columns, owner_name
   assert.ok(!codeScan.details.censoredColumns.some(c => c.table === 'concept' && c.column === 'concept_code'));
 });
 
-test('omop-3-02: note-deid redacts 2-digit-year, dotted, compact, lowercase and yearless dates and avoids "Verified clean" wording', async () => {
+test('note-deid redacts 2-digit-year, dotted, compact, lowercase and yearless dates and avoids "Verified clean" wording', async () => {
   const dateNotes = [
     ['Admitted 15-Mar-23 with chest pain.', '15-Mar-23'],
     ['Seen in clinic 15.03.2023 for follow-up.', '15.03.2023'],
@@ -193,8 +193,8 @@ test('omop-3-02: note-deid redacts 2-digit-year, dotted, compact, lowercase and 
   assert.ok(!/verified clean/i.test(cleanAudit.rows[0][6]));
   assert.match(cleanAudit.rows[0][6], /review.*manually/i);
 
-  // Review 2: table-driven regression for dates in sentences with score words vs genuine clinical scores and vitals
-  const review2Redact = [
+  // Table-driven regression for dates in sentences with score words vs genuine clinical scores and vitals
+  const scoreDateRedact = [
     ['Pain since 3/15', 'Pain since [REDACTED_DATE]'],
     ['Pain started 3/15, seen 3/22', 'Pain started [REDACTED_DATE], seen [REDACTED_DATE]'],
     ['Grade 2 sprain on 03/12, review 04/02', 'Grade 2 sprain on [REDACTED_DATE], review [REDACTED_DATE]'],
@@ -218,11 +218,11 @@ test('omop-3-02: note-deid redacts 2-digit-year, dotted, compact, lowercase and 
     ['GCS 12/15, transferred 12/15', 'GCS 12/15, transferred [REDACTED_DATE]'],
     ['Temp was 99 F, 93 F patient', 'Temp was 99 F, [REDACTED_AGE_90+] patient'],
   ];
-  for (const [input, expected] of review2Redact) {
+  for (const [input, expected] of scoreDateRedact) {
     assert.equal(scrubClinicalNoteText(input).scrubbed, expected, `Expected redaction for "${input}"`);
   }
 
-  const review2Keep = [
+  const scoreDateKeep = [
     'Pain 7/10 today, was 9/10',
     'BP 12/8 at rest',
     'Visual acuity OD 6/12, OS 6/18',
@@ -234,14 +234,14 @@ test('omop-3-02: note-deid redacts 2-digit-year, dotted, compact, lowercase and 
     'Vitals: 98 F',
     'Temp was 99 F',
   ];
-  for (const input of review2Keep) {
+  for (const input of scoreDateKeep) {
     const res = scrubClinicalNoteText(input);
     assert.equal(res.phiCount, 0, `False positive on "${input}" -> "${res.scrubbed}"`);
     assert.equal(res.scrubbed, input);
   }
 });
 
-test('omop-3-03: note-deid redacts Unicode/accented names, ALL-CAPS honorifics and Signed: labels without breaking radiology terms', () => {
+test('note-deid redacts Unicode/accented names, ALL-CAPS honorifics and Signed: labels without breaking radiology terms', () => {
   const cases = [
     ['Reviewed by Dr. José Exámple today.', 'José'],
     ['Mr. Müllertest was admitted.', 'Müllertest'],
@@ -273,7 +273,7 @@ test('omop-3-03: note-deid redacts Unicode/accented names, ALL-CAPS honorifics a
   }
 });
 
-test('omop-3-04: note-deid redacts Markdown-bold and varied MRN/patient-ID labels without false positives on clinical prose', () => {
+test('note-deid redacts Markdown-bold and varied MRN/patient-ID labels without false positives on clinical prose', () => {
   const cases = [
     ['**Medical Record Number:** G5361616', 'G5361616'],
     ['**MRN:** 7654321', '7654321'],
@@ -301,7 +301,7 @@ test('omop-3-04: note-deid redacts Markdown-bold and varied MRN/patient-ID label
   }
 });
 
-test('omop-3-05: note-deid redacts age+sex >89, numbered/alphanumeric/PO Box addresses and non-US phones while preserving clinical controls', () => {
+test('note-deid redacts age+sex >89, numbered/alphanumeric/PO Box addresses and non-US phones while preserving clinical controls', () => {
   const cases = [
     ['Patient is a 92F with hip fracture.', '[REDACTED_AGE_90+]', '92F'],
     ['97 y.o F admitted from nursing home.', '[REDACTED_AGE_90+]', '97'],
@@ -389,7 +389,7 @@ function recoverFromPublishedMatrix(matrix, comp) {
   return recovered;
 }
 
-test('omop-3-17: disclosure complementary suppression blocks integer-bounds [suppressed]>=1 recovery across native table and 200 random tables', () => {
+test('disclosure complementary suppression blocks integer-bounds [suppressed]>=1 recovery across native table and 200 random tables', () => {
   // Exact 14-person GiBleed native-subset cross-tab shape where Male row 1+1+1=3 previously pinned all 5 suppressed cells
   const nativeMat = [
     [0, 0, 4, 2, 0, 0, 0],
@@ -442,7 +442,7 @@ test('omop-3-17: disclosure complementary suppression blocks integer-bounds [sup
   }
 });
 
-test('omop-3-18: disclosure audit uses per-person reference year for date-shifted (MIMIC) and deceased patients and flags birth years after reference date', () => {
+test('disclosure audit uses per-person reference year for date-shifted (MIMIC) and deceased patients and flags birth years after reference date', () => {
   // Date-shifted MIMIC-style cohort: per-person shifted epochs (2110..2205), ages 25..93 with 3 persons > 89
   const personRows = [];
   const obsRows = [];
@@ -504,7 +504,7 @@ test('omop-3-18: disclosure audit uses per-person reference year for date-shifte
   const decColTotal = decRes.details.table.rows[decRes.details.table.rows.length - 1];
   assert.equal(decColTotal[4], '1', 'Deceased 75-year-old must fall in 65–79 band');
 
-  // Review 1 #1: open-end sentinel dates (2099-12-31, 9999-12-31, 2999-12-31) must NOT flip living persons to obs_end,
+  // Open-end sentinel dates (2099-12-31, 9999-12-31, 2999-12-31) must NOT flip living persons to obs_end,
   // and a single future-shifted person only shifts that person while keeping ordinary persons at todayYear.
   const yr = new Date().getUTCFullYear();
   const buildSentinelBundle = sentinelEnd => {
