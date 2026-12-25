@@ -126,3 +126,17 @@ test("the Gaussian model's Jacobian matches finite differences", () => {
     }
   });
 });
+
+test("automatic threshold works on a float32 image scaled to 0-1 instead of collapsing to 0", () => {
+  const [, expected] = synthetic[0];
+  const uint16Img = syntheticImage(expected.generator.shape, expected.generator.spots, expected.generator.seed);
+  const f32Data = new Float32Array(uint16Img.data.length);
+  for (let i = 0; i < uint16Img.data.length; i++) f32Data[i] = uint16Img.data[i] / 65535;
+  const f32Img = { data: f32Data, shape: uint16Img.shape, dtype: "float32" };
+  const result = detectSpots(f32Img, { voxelSize: expected.voxelSize, spotRadius: expected.spotRadius });
+  assert.ok(result.threshold > 0 && result.threshold < 1, `expected threshold in (0, 1), got ${result.threshold}`);
+  assert.ok(
+    Math.abs(result.spots.length - expected.spots.length) <= Math.max(5, Math.ceil(expected.spots.length * 0.15)),
+    `expected ~${expected.spots.length} spots, got ${result.spots.length}`,
+  );
+});
