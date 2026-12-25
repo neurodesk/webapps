@@ -16,6 +16,11 @@
 
 import { tableAccessor } from './loader.js';
 import {
+  extractEstimateGroupMeta,
+  formatEstimateGroupLabel,
+  resolveEstimateGroupColumns,
+} from './meta-calibration.js';
+import {
   daysBetween,
   isSuppressedCount,
   normalizeId,
@@ -305,24 +310,14 @@ function runEffectAggregation(effectTables, params) {
   const rawEntries = [];
   for (const t of effectTables) {
     const cols = t.columns;
-    const iSite = findColumnIndex(cols, ['site', 'database_id', 'database', 'source_name', 'partner', 'cdm_source']);
+    const groupCols = resolveEstimateGroupColumns(cols);
     const iType = findColumnIndex(cols, ['estimate_type', 'analysis_type', 'role']);
-    const iOut = findColumnIndex(cols, ['outcome_name', 'outcome', 'outcome_id', 'stratum', 'target_name']);
-    const iAnalysis = findColumnIndex(cols, ['analysis_id', 'analysis_name', 'analysis']);
-    const iTc = findColumnIndex(cols, ['target_comparator_id', 'comparison', 'comparison_name']);
-    const iTarget = findColumnIndex(cols, ['target_id', 'target_cohort_id']);
-    const iComp = findColumnIndex(cols, ['comparator_id', 'comparator_cohort_id']);
     const iTrue = findColumnIndex(cols, ['true_log_rr', 'true_effect_size', 'injected_log_rr']);
     const iLog = findColumnIndex(cols, ['log_rr', 'log_hr', 'log_or', 'log_irr', 'estimate', 'beta']);
     const iSe = findColumnIndex(cols, ['se_log_rr', 'se_log_hr', 'se_log_or', 'se_log_irr', 'se', 'std_error']);
     const iRr = findColumnIndex(cols, ['rr', 'hr', 'or', 'irr', 'effect_estimate', 'calibrated_rr']);
     const iLo = findColumnIndex(cols, ['ci_lower', 'ci_95_lb', 'lower_ci', 'lower']);
     const iHi = findColumnIndex(cols, ['ci_upper', 'ci_95_ub', 'upper_ci', 'upper']);
-
-    const siteColName = iSite >= 0 ? cols[iSite].toLowerCase() : '';
-    const outColName = iOut >= 0 ? cols[iOut].toLowerCase() : '';
-    const analysisColName = iAnalysis >= 0 ? cols[iAnalysis].toLowerCase() : '';
-    const tcColName = iTc >= 0 ? cols[iTc].toLowerCase() : '';
 
     for (const r of t.rows) {
       let logEst = NaN;
@@ -341,33 +336,22 @@ function runEffectAggregation(effectTables, params) {
       }
       if (!Number.isFinite(logEst) || !Number.isFinite(se) || se <= 0) continue;
 
-      const rawSite = iSite >= 0 && hasCellVal(r[iSite]) ? String(r[iSite]).trim() : '';
-      const site = rawSite
-        ? (siteColName === 'database_id' ? (normalizeId(rawSite) ?? rawSite) : rawSite)
-        : t.name;
+      const meta = extractEstimateGroupMeta(r, groupCols, t.name);
       const estType = iType >= 0 && hasCellVal(r[iType]) ? String(r[iType]).trim() : 'target';
-      const rawOut = iOut >= 0 && hasCellVal(r[iOut]) ? String(r[iOut]).trim() : '';
-      const outcome = rawOut
-        ? (outColName === 'outcome_id' ? `Outcome ${normalizeId(rawOut) ?? rawOut}` : rawOut)
-        : '';
-      const rawAnalysis = iAnalysis >= 0 && hasCellVal(r[iAnalysis]) ? String(r[iAnalysis]).trim() : '';
-      const analysis = rawAnalysis
-        ? (analysisColName === 'analysis_id' ? `Analysis ${normalizeId(rawAnalysis) ?? rawAnalysis}` : rawAnalysis)
-        : '';
-      let comparison = '';
-      if (iTc >= 0 && hasCellVal(r[iTc])) {
-        const rawTc = String(r[iTc]).trim();
-        comparison = tcColName === 'target_comparator_id' ? `TC ${normalizeId(rawTc) ?? rawTc}` : rawTc;
-      } else if (iTarget >= 0 && iComp >= 0 && hasCellVal(r[iTarget]) && hasCellVal(r[iComp])) {
-        const tVal = normalizeId(r[iTarget]) ?? String(r[iTarget]).trim();
-        const cVal = normalizeId(r[iComp]) ?? String(r[iComp]).trim();
-        comparison = `${tVal} vs ${cVal}`;
-      }
       const trueRaw = iTrue >= 0 && hasCellVal(r[iTrue]) ? Number(r[iTrue]) : NaN;
       const trueSuffix = Number.isFinite(trueRaw) && estType === 'positive_control'
         ? ` (true RR=${Math.exp(trueRaw).toFixed(1)})`
         : '';
-      rawEntries.push({ siteName: site, estType, comparison, outcome, analysis, trueSuffix, logEst, se });
+      rawEntries.push({
+        siteName: meta.siteName,
+        estType,
+        comparison: meta.comparison,
+        outcome: meta.outcome,
+        analysis: meta.analysis,
+        trueSuffix,
+        logEst,
+        se,
+      });
     }
   }
 
@@ -378,11 +362,13 @@ function runEffectAggregation(effectTables, params) {
   const distinctComparisons = new Set(rawEntries.map(e => e.comparison).filter(Boolean));
   const showComparison = distinctComparisons.size > 1;
   const allEntries = rawEntries.map(e => {
-    const labelParts = [];
-    if ((showComparison || (!e.outcome && !e.analysis)) && e.comparison) labelParts.push(e.comparison);
-    if (e.outcome) labelParts.push(e.outcome);
-    if (e.analysis && e.analysis !== e.outcome) labelParts.push(e.analysis);
-    const body = labelParts.length ? labelParts.join(' · ') : 'Primary analysis';
+    const body = formatEstimateGroupLabel({
+      comparison: e.comparison,
+      outcome: e.outcome,
+      analysis: e.analysis,
+      showComparison,
+      fallbackLabel: 'Primary analysis',
+    });
     const label = `${e.estType === 'target' ? '' : `[${e.estType}] `}${body}${e.trueSuffix}`;
     const groupKey = [e.estType, e.comparison, e.outcome, e.analysis, e.trueSuffix].join('\u0000');
     return { ...e, key: label, groupKey };
@@ -666,7 +652,8 @@ function runIncidenceAggregation(irTables, params) {
   for (const t of irTables) {
     const cols = t.columns;
     const iSite = findColumnIndex(cols, ['site', 'database_id', 'database', 'source_name', 'partner']);
-    const iCohort = findColumnIndex(cols, ['cohort_name', 'cohort_id', 'outcome_name', 'outcome_id']);
+    const iCohort = findColumnIndex(cols, ['cohort_name', 'cohort_id', 'target_cohort_name', 'target_cohort_id']);
+    const iOutcome = findColumnIndex(cols, ['outcome_name', 'outcome_id', 'outcome_cohort_name', 'outcome_cohort_id']);
     const iStratum = findColumnIndex(cols, ['stratum', 'strata_name']);
     const iAge = findColumnIndex(cols, ['age_group', 'age_decile', 'age_stratum']);
     const iGen = findColumnIndex(cols, ['gender', 'sex']);
@@ -676,6 +663,7 @@ function runIncidenceAggregation(irTables, params) {
 
     const siteColName = iSite >= 0 ? cols[iSite].toLowerCase() : '';
     const cohortColName = iCohort >= 0 ? cols[iCohort].toLowerCase() : '';
+    const outcomeColName = iOutcome >= 0 ? cols[iOutcome].toLowerCase() : '';
     const hasStratCols = iAge >= 0 || iGen >= 0 || iYear >= 0;
 
     for (const r of t.rows) {
@@ -691,9 +679,12 @@ function runIncidenceAggregation(irTables, params) {
       let cohortPart = '';
       if (iCohort >= 0 && hasCellVal(r[iCohort])) {
         const rawCohort = String(r[iCohort]).trim();
-        if (cohortColName === 'cohort_id') cohortPart = `Cohort ${normalizeId(rawCohort) ?? rawCohort}`;
-        else if (cohortColName === 'outcome_id') cohortPart = `Outcome ${normalizeId(rawCohort) ?? rawCohort}`;
-        else cohortPart = rawCohort;
+        cohortPart = cohortColName.endsWith('_id') ? `Cohort ${normalizeId(rawCohort) ?? rawCohort}` : rawCohort;
+      }
+      let outcomePart = '';
+      if (iOutcome >= 0 && hasCellVal(r[iOutcome])) {
+        const rawOut = String(r[iOutcome]).trim();
+        outcomePart = outcomeColName.endsWith('_id') ? `Outcome ${normalizeId(rawOut) ?? rawOut}` : rawOut;
       }
       const stratumPart = iStratum >= 0 && hasCellVal(r[iStratum]) ? String(r[iStratum]).trim() : '';
       const agePart = iAge >= 0 && !isBlankOrAll(r[iAge]) ? String(r[iAge]).trim() : '';
@@ -704,7 +695,8 @@ function runIncidenceAggregation(irTables, params) {
 
       const baseParts = [];
       if (cohortPart) baseParts.push(cohortPart);
-      if (stratumPart && stratumPart !== cohortPart) baseParts.push(stratumPart);
+      if (outcomePart && outcomePart !== cohortPart) baseParts.push(outcomePart);
+      if (stratumPart && stratumPart !== cohortPart && stratumPart !== outcomePart) baseParts.push(stratumPart);
       const subParts = [agePart, genPart, yearPart].filter(Boolean);
 
       let label;
@@ -717,7 +709,7 @@ function runIncidenceAggregation(irTables, params) {
       } else {
         label = 'Overall';
       }
-      const groupKey = [cohortPart, stratumPart, agePart, genPart, yearPart].join('\u0000');
+      const groupKey = [cohortPart, outcomePart, stratumPart, agePart, genPart, yearPart].join('\u0000');
 
       distinctSites.add(site);
       let g = groups.get(groupKey);

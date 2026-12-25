@@ -235,6 +235,89 @@ export function calibrateEstimate(logRr, se, empiricalNull) {
   };
 }
 
+function hasNonEmptyCell(cell) {
+  return cell !== null && cell !== undefined && String(cell).trim() !== '';
+}
+
+function findColIdx(lowerCols, candidates) {
+  for (const cand of candidates) {
+    const idx = lowerCols.indexOf(cand);
+    if (idx >= 0) return idx;
+  }
+  return -1;
+}
+
+/**
+ * Shared column resolver for multi-site effect-estimate tables (Strategus, CohortMethod,
+ * EvidenceSynthesis, custom CSVs) used by both Meta-Calibration and Network Aggregator.
+ */
+export function resolveEstimateGroupColumns(columns) {
+  const lower = columns.map(c => String(c ?? '').toLowerCase());
+  const pick = candidates => {
+    const idx = findColIdx(lower, candidates);
+    return { idx, name: idx >= 0 ? lower[idx] : '' };
+  };
+  return {
+    site: pick(['site', 'database_id', 'database', 'source_name', 'partner', 'cdm_source', 'label', 'study']),
+    outcome: pick(['outcome_name', 'outcome', 'outcome_id', 'stratum']),
+    analysis: pick(['analysis_id', 'analysis_name', 'analysis']),
+    tc: pick(['target_comparator_id', 'comparison', 'comparison_name']),
+    target: pick(['target_name', 'target_id', 'target_cohort_name', 'target_cohort_id']),
+    comparator: pick(['comparator_name', 'comparator_id', 'comparator_cohort_name', 'comparator_cohort_id']),
+  };
+}
+
+/**
+ * Extract normalized site, outcome, analysis and target-vs-comparator comparison fields from a row.
+ */
+export function extractEstimateGroupMeta(row, cols, fallbackSite) {
+  const rawSite = cols.site.idx >= 0 && hasNonEmptyCell(row[cols.site.idx]) ? String(row[cols.site.idx]).trim() : '';
+  const siteName = rawSite
+    ? (cols.site.name === 'database_id' ? (normalizeId(rawSite) ?? rawSite) : rawSite)
+    : fallbackSite;
+
+  const rawOut = cols.outcome.idx >= 0 && hasNonEmptyCell(row[cols.outcome.idx]) ? String(row[cols.outcome.idx]).trim() : '';
+  let outcome = rawOut
+    ? (cols.outcome.name === 'outcome_id' ? `Outcome ${normalizeId(rawOut) ?? rawOut}` : rawOut)
+    : '';
+
+  const rawAnalysis = cols.analysis.idx >= 0 && hasNonEmptyCell(row[cols.analysis.idx]) ? String(row[cols.analysis.idx]).trim() : '';
+  const analysis = rawAnalysis
+    ? (cols.analysis.name === 'analysis_id' ? `Analysis ${normalizeId(rawAnalysis) ?? rawAnalysis}` : rawAnalysis)
+    : '';
+
+  let comparison = '';
+  if (cols.tc.idx >= 0 && hasNonEmptyCell(row[cols.tc.idx])) {
+    const rawTc = String(row[cols.tc.idx]).trim();
+    comparison = cols.tc.name === 'target_comparator_id' ? `TC ${normalizeId(rawTc) ?? rawTc}` : rawTc;
+  } else if (
+    cols.target.idx >= 0 && cols.comparator.idx >= 0
+    && hasNonEmptyCell(row[cols.target.idx]) && hasNonEmptyCell(row[cols.comparator.idx])
+  ) {
+    const rawT = String(row[cols.target.idx]).trim();
+    const rawC = String(row[cols.comparator.idx]).trim();
+    const tVal = cols.target.name.endsWith('_id') ? (normalizeId(rawT) ?? rawT) : rawT;
+    const cVal = cols.comparator.name.endsWith('_id') ? (normalizeId(rawC) ?? rawC) : rawC;
+    comparison = `${tVal} vs ${cVal}`;
+  } else if (!outcome && !analysis && cols.target.idx >= 0 && hasNonEmptyCell(row[cols.target.idx])) {
+    const rawT = String(row[cols.target.idx]).trim();
+    outcome = cols.target.name.endsWith('_id') ? `Target ${normalizeId(rawT) ?? rawT}` : rawT;
+  }
+
+  return { siteName, outcome, analysis, comparison };
+}
+
+/**
+ * Format a concise display label for an effect-estimate group from its comparison, outcome and analysis.
+ */
+export function formatEstimateGroupLabel({ comparison, outcome, analysis, showComparison, fallbackLabel = 'Primary outcome' }) {
+  const parts = [];
+  if ((showComparison || (!outcome && !analysis)) && comparison) parts.push(comparison);
+  if (outcome) parts.push(outcome);
+  if (analysis && analysis !== outcome) parts.push(analysis);
+  return parts.length ? parts.join(' · ') : fallbackLabel;
+}
+
 function tryExtractEstimateCsv(tables) {
   for (const [name, tbl] of Object.entries(tables)) {
     const acc = tableAccessor(tbl);
@@ -248,38 +331,25 @@ function tryExtractEstimateCsv(tables) {
     const hasRrCi = Boolean(rrCol && loCol && hiCol);
     if (!hasLogSe && !hasRrCi) continue;
 
-    const siteCol = ['site', 'database', 'database_id', 'cdm_source', 'label', 'study'].find(c => acc.has(c));
+    const groupCols = resolveEstimateGroupColumns(acc.columns);
     const typeCol = ['estimate_type', 'type', 'role', 'control_type'].find(c => acc.has(c));
-    const outCol = ['outcome_name', 'outcome', 'outcome_id'].find(c => acc.has(c));
-    const analysisCol = ['analysis_id', 'analysis_name', 'analysis'].find(c => acc.has(c));
-    const tcCol = ['target_comparator_id', 'comparison', 'comparison_name'].find(c => acc.has(c));
-    const targetCol = ['target_id', 'target_name', 'target_cohort_id'].find(c => acc.has(c));
-    const compCol = ['comparator_id', 'comparator_name', 'comparator_cohort_id'].find(c => acc.has(c));
 
     const targetEsts = [];
     const negEsts = [];
-    const sIdx = siteCol ? acc.index(siteCol) : -1;
     const tIdx = typeCol ? acc.index(typeCol) : -1;
-    const oIdx = outCol ? acc.index(outCol) : -1;
-    const aIdx = analysisCol ? acc.index(analysisCol) : -1;
-    const tcIdx = tcCol ? acc.index(tcCol) : -1;
-    const tgIdx = targetCol ? acc.index(targetCol) : -1;
-    const cpIdx = compCol ? acc.index(compCol) : -1;
     const lIdx = logCol ? acc.index(logCol) : -1;
     const seIdx = seCol ? acc.index(seCol) : -1;
     const rIdx = rrCol ? acc.index(rrCol) : -1;
     const loIdx = loCol ? acc.index(loCol) : -1;
     const hiIdx = hiCol ? acc.index(hiCol) : -1;
 
-    const hasVal = cell => cell !== null && cell !== undefined && String(cell).trim() !== '';
-
     acc.rows.forEach((r, rowNum) => {
       let logRr = NaN;
       let se = NaN;
-      if (hasLogSe && hasVal(r[lIdx]) && hasVal(r[seIdx])) {
+      if (hasLogSe && hasNonEmptyCell(r[lIdx]) && hasNonEmptyCell(r[seIdx])) {
         logRr = Number(r[lIdx]);
         se = Number(r[seIdx]);
-      } else if (hasRrCi && hasVal(r[rIdx]) && hasVal(r[loIdx]) && hasVal(r[hiIdx])) {
+      } else if (hasRrCi && hasNonEmptyCell(r[rIdx]) && hasNonEmptyCell(r[loIdx]) && hasNonEmptyCell(r[hiIdx])) {
         const rr = Number(r[rIdx]);
         const lo = Number(r[loIdx]);
         const hi = Number(r[hiIdx]);
@@ -290,37 +360,23 @@ function tryExtractEstimateCsv(tables) {
       }
       if (!Number.isFinite(logRr) || !Number.isFinite(se) || se <= 0) return;
 
-      const rawSite = sIdx >= 0 && hasVal(r[sIdx]) ? String(r[sIdx]).trim() : '';
-      const siteName = rawSite
-        ? (siteCol === 'database_id' ? (normalizeId(rawSite) ?? rawSite) : rawSite)
-        : `Site ${rowNum + 1}`;
+      const meta = extractEstimateGroupMeta(r, groupCols, `Site ${rowNum + 1}`);
+      const outcome = meta.outcome || 'Primary outcome';
 
-      const rawOut = oIdx >= 0 && hasVal(r[oIdx]) ? String(r[oIdx]).trim() : '';
-      const outcome = rawOut
-        ? (outCol === 'outcome_id' ? `Outcome ${normalizeId(rawOut) ?? rawOut}` : rawOut)
-        : 'Primary outcome';
-
-      const rawAnalysis = aIdx >= 0 && hasVal(r[aIdx]) ? String(r[aIdx]).trim() : '';
-      const analysis = rawAnalysis
-        ? (analysisCol === 'analysis_id' ? `Analysis ${normalizeId(rawAnalysis) ?? rawAnalysis}` : rawAnalysis)
-        : '';
-
-      let comparison = '';
-      if (tcIdx >= 0 && hasVal(r[tcIdx])) {
-        const rawTc = String(r[tcIdx]).trim();
-        comparison = tcCol === 'target_comparator_id' ? `TC ${normalizeId(rawTc) ?? rawTc}` : rawTc;
-      } else if (tgIdx >= 0 && cpIdx >= 0 && hasVal(r[tgIdx]) && hasVal(r[cpIdx])) {
-        const tVal = targetCol.endsWith('_id') ? (normalizeId(r[tgIdx]) ?? String(r[tgIdx]).trim()) : String(r[tgIdx]).trim();
-        const cVal = compCol.endsWith('_id') ? (normalizeId(r[cpIdx]) ?? String(r[cpIdx]).trim()) : String(r[cpIdx]).trim();
-        comparison = `${tVal} vs ${cVal}`;
-      }
-
-      const rawType = tIdx >= 0 && hasVal(r[tIdx]) ? String(r[tIdx]).trim().toLowerCase() : 'target';
+      const rawType = tIdx >= 0 && hasNonEmptyCell(r[tIdx]) ? String(r[tIdx]).trim().toLowerCase() : 'target';
       // Explicitly exclude positive controls from BOTH the empirical null and primary target pooling
       // (anchored so words like "composite", "exposure" or "purpose" are NOT dropped!)
       if (/^(?:pos|positive|pc)(?:$|[_ -])|positive[_ -]?control|\bpc\b/.test(rawType)) return;
       const isNc = /^(?:neg|negative|null|nc)(?:$|[_ -])|negative[_ -]?control|\bnc\b/.test(rawType);
-      const rec = { siteName, outcome, analysis, comparison, logRr, se, isNegativeControl: isNc };
+      const rec = {
+        siteName: meta.siteName,
+        outcome,
+        analysis: meta.analysis,
+        comparison: meta.comparison,
+        logRr,
+        se,
+        isNegativeControl: isNc,
+      };
       if (isNc) negEsts.push(rec);
       else targetEsts.push(rec);
     });
@@ -330,11 +386,13 @@ function tryExtractEstimateCsv(tables) {
       const showComparison = distinctComparisons.size > 1;
       for (const rec of targetEsts) {
         rec.groupKey = [rec.comparison, rec.outcome, rec.analysis].join('\u0000');
-        const labelParts = [];
-        if (showComparison && rec.comparison) labelParts.push(rec.comparison);
-        labelParts.push(rec.outcome);
-        if (rec.analysis) labelParts.push(rec.analysis);
-        rec.groupLabel = labelParts.join(' · ');
+        rec.groupLabel = formatEstimateGroupLabel({
+          comparison: rec.comparison,
+          outcome: rec.outcome,
+          analysis: rec.analysis,
+          showComparison,
+          fallbackLabel: 'Primary outcome',
+        });
       }
       return { sourceTable: name, targetEsts, negEsts };
     }
