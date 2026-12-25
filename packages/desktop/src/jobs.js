@@ -1,6 +1,7 @@
 import { readFile, stat } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { parseContract, validateRequest } from './contracts.js';
+import { missingOutputs } from './artifact-completion.js';
 import { describeFile, verifyRunReport } from './reports.js';
 
 export async function readJob(path) {
@@ -58,10 +59,6 @@ const readRun = selector => {
   return element ? JSON.parse(element.textContent) : null;
 };
 
-/**
- * Runs the steps of a job and collects its outputs. `signal` is only for cancelling: `runJob` keeps to
- * `job.timeoutMs` itself, and its error says what was still missing.
- */
 export async function runJob(contents, job, { signal, onProgress = () => {}, artifacts }) {
   const contract = job.automation?.contract;
   const inputs = {};
@@ -164,7 +161,7 @@ export async function runJob(contents, job, { signal, onProgress = () => {}, art
     };
     if (contract) await performSteps();
     else await artifacts.collectUnlabelled(job.expectedDownloads, performSteps,
-      received => check(`Expected ${job.expectedDownloads} outputs, received ${received}`));
+      received => check(missingOutputs(job.expectedDownloads, received)));
     await check();
     if (contract && snapshot?.runId !== currentRunId) throw new Error('App run changed before its outputs were saved');
     return await artifacts.verify(({ output, downloads }) => {

@@ -161,6 +161,31 @@ test('a timeout says how many outputs arrived, whichever clock reading passes th
   }
 });
 
+test("the caller's time limit also says how many outputs arrived, wherever it ends the wait", async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'offline-job-limit-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const expired = () => new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+  const run = (name, endWait) => {
+    const limit = new AbortController();
+    let started = false;
+    const contents = fakeContents({
+      '#download': { click() {
+        started = true;
+        contents.startDownload('first.nii.gz')('completed');
+        endWait.afterClick?.(limit);
+      } },
+      get '#statusText.error'() {
+        if (started) endWait.duringCheck?.(limit);
+        return null;
+      },
+    });
+    return runCompletedJob(contents, { ...downloadJob, expectedDownloads: 2, timeoutMs: 60_000 }, join(directory, name), { signal: limit.signal });
+  };
+  await assert.rejects(run('check', { duringCheck: limit => limit.abort(expired()) }), /Expected 2 outputs, received 1/);
+  await assert.rejects(run('pause', { afterClick: limit => setTimeout(() => limit.abort(expired()), 20) }), /Expected 2 outputs, received 1/);
+  await assert.rejects(run('cancelled', { duringCheck: limit => limit.abort() }), { name: 'AbortError' });
+});
+
 test('a duplicate output still fails after the expected output completes', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'offline-job-duplicate-'));
   t.after(() => rm(directory, { recursive: true, force: true }));

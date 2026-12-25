@@ -5,6 +5,8 @@ import { basename, join, resolve } from 'node:path';
 const reservedNames = new Set(['job-result.json', '.job-result.json.partial', 'run.json']);
 const pause = () => new Promise(resolve => setTimeout(resolve, 100));
 
+export const missingOutputs = (expected, received) => `Expected ${expected} outputs, received ${received}`;
+
 export async function completeBrowserArtifacts(contents, { outputDirectory, signal, assertHostHealthy }, execute) {
   if (typeof assertHostHealthy !== 'function') throw new Error('Browser completion requires a host health check');
   signal?.throwIfAborted();
@@ -107,16 +109,25 @@ export async function completeBrowserArtifacts(contents, { outputDirectory, sign
       assertCollecting();
       if (unlabelled) throw new Error('Artifact collection is already active');
       unlabelled = true;
+      let waiting = false;
       try {
         await performSteps();
+        waiting = true;
         while (downloads.length < expectedCount) {
           await observe(downloads.length);
           assertHealthy();
           if (downloads.length < expectedCount) await pause();
         }
+        waiting = false;
         await observe(downloads.length);
         assertComplete();
         if (downloads.length !== expectedCount) throw new Error('Batch output validation failed');
+      } catch (error) {
+        // The caller's time limit covers the whole job, so it can end this wait with only "aborted due to timeout"
+        if (waiting && error === signal?.reason && error.name === 'TimeoutError') {
+          throw new Error(missingOutputs(expectedCount, downloads.length), { cause: error });
+        }
+        throw error;
       } finally {
         unlabelled = false;
       }
