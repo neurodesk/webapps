@@ -59,18 +59,16 @@ export function detectScanContrast(name) {
   const hasBidsCe = /(?:^|[_-])ce-[a-z0-9]+(?=[_-]|$)/.test(stem);
   const rawTokens = stem.split(/[^a-z0-9]+/).filter(Boolean);
   if (!rawTokens.length) return null;
-  // Truncate at registration-target markers (to, 2, in, reg, registered) so target contrasts
-  // like FLAIR_to_T1, flair_reg_t1, FLAIR_in_T1space, and T1_2_FLAIR keep the source contrast.
+  // Scan tokens and stop at registration-target markers (to, 2, in, reg, registered) only after
+  // a contrast has already been seen, so source names like FLAIR_to_T1, FLAIR_2_T1 and flair_reg_t1
+  // keep their source contrast while MS_2_FLAIR, 1_2_FLAIR and brain_in_flair still match FLAIR.
   const tokens = [];
-  for (let i = 0; i < rawTokens.length; i += 1) {
-    const token = rawTokens[i];
-    if (i > 0 && REG_TARGET_TOKENS.has(token)) break;
-    if (i > 0 && token === '2' && i + 1 < rawTokens.length && !NUMERIC_PREFIX_TOKENS.has(rawTokens[i - 1])) break;
-    tokens.push(token);
-  }
-  if (!tokens.length) return null;
   const matches = new Set();
-  for (const raw of tokens) {
+  for (let i = 0; i < rawTokens.length; i += 1) {
+    const raw = rawTokens[i];
+    if (matches.size > 0 && REG_TARGET_TOKENS.has(raw)) break;
+    if (matches.size > 0 && raw === '2' && i + 1 < rawTokens.length && !NUMERIC_PREFIX_TOKENS.has(rawTokens[i - 1])) break;
+    tokens.push(raw);
     const token = raw.replace(/^[23]d(?=[a-z])/, '');
     for (const [contrast, names] of CONTRAST_PATTERNS) {
       if (names.includes(token)) {
@@ -79,6 +77,7 @@ export function detectScanContrast(name) {
       }
     }
   }
+  if (!tokens.length) return null;
   // T2-FLAIR (e.g. T2_FLAIR.nii) is a single contrast: FLAIR.
   if (matches.size === 2 && matches.has('t2') && matches.has('flair')) {
     matches.delete('t2');

@@ -591,6 +591,7 @@ test('multi-contrast drops match BIDS and clinical contrast filenames to data-co
 test('contrast routing ignores registration targets and space-<X>, and routes ambiguous names by elimination in both drop orders', async () => {
   const { detectScanContrast } = await import('../src/ui/pageDrop.js');
   assert.equal(detectScanContrast('FLAIR_to_T1.nii.gz'), 'flair');
+  assert.equal(detectScanContrast('FLAIR_2_T1.nii.gz'), 'flair');
   assert.equal(detectScanContrast('flair_reg_t1.nii.gz'), 'flair');
   assert.equal(detectScanContrast('FLAIR_registered_to_T1w.nii.gz'), 'flair');
   assert.equal(detectScanContrast('FLAIR_in_T1space.nii.gz'), 'flair');
@@ -599,6 +600,9 @@ test('contrast routing ignores registration targets and space-<X>, and routes am
   assert.equal(detectScanContrast('T1_to_FLAIR.nii.gz'), 't1');
   assert.equal(detectScanContrast('T1_2_FLAIR.nii.gz'), 't1');
   assert.equal(detectScanContrast('sub-2_T1w.nii.gz'), 't1');
+  assert.equal(detectScanContrast('MS_2_FLAIR.nii'), 'flair');
+  assert.equal(detectScanContrast('1_2_FLAIR.nii'), 'flair');
+  assert.equal(detectScanContrast('brain_in_flair.nii'), 'flair');
   assert.equal(detectScanContrast('T2_FLAIR.nii'), 'flair');
   assert.equal(detectScanContrast('3DT1.nii'), 't1');
   assert.equal(detectScanContrast('3DFLAIR.nii'), 'flair');
