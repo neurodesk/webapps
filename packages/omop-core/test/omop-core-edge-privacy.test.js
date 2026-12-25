@@ -215,6 +215,8 @@ test('omop-3-02: note-deid redacts 2-digit-year, dotted, compact, lowercase and 
     ['Follow-up day 3 Mar 2023', 'Follow-up day [REDACTED_DATE]'],
     ['Patient admitted day of 3 Mar', 'Patient admitted day of [REDACTED_DATE]'],
     ['ward 5 Mar', 'ward [REDACTED_DATE]'],
+    ['GCS 12/15, transferred 12/15', 'GCS 12/15, transferred [REDACTED_DATE]'],
+    ['Temp was 99 F, 93 F patient', 'Temp was 99 F, [REDACTED_AGE_90+] patient'],
   ];
   for (const [input, expected] of review2Redact) {
     assert.equal(scrubClinicalNoteText(input).scrubbed, expected, `Expected redaction for "${input}"`);
@@ -230,6 +232,7 @@ test('omop-3-02: note-deid redacts 2-digit-year, dotted, compact, lowercase and 
     'Pain score rest 3/10 movement 8/10',
     'T 98 F',
     'Vitals: 98 F',
+    'Temp was 99 F',
   ];
   for (const input of review2Keep) {
     const res = scrubClinicalNoteText(input);

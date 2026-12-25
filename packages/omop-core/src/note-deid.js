@@ -202,8 +202,8 @@ const DATE_UNIT_LOOKAHEAD = '(?!\\s*(?:days?|weeks?|wks?|months?|mos?|years?|yrs
 
 const NON_DATE_FRACTION_PREFIX = /\b(?:titer|titre|dilution|ratio|bp|blood\s+pressure|score|grade|strength|pain|gcs|glasgow|visual\s+acuity|acuity|vision|va|os|od|ou|apgar|scale|motor|power|reflex|murmur)\s*[:#-]?\s*$/i;
 const DAY_COUNT_PREFIX_RE = /\b(?:day|pod|hd)\s*$/i;
-const DATE_CONTEXT_PREFIX = /\b(?:on|seen(?:\s+again)?|visit(?:ed)?|admitted|discharged|dated?|since|from|until|through|thru|after|before|next|last|due|scheduled|performed|done|drawn|collected|checked|started|onset|recorded|taken|measured|exam|review(?:ed)?|evaluated|clinic|f\/u|follow[- ]?up)\s*[:#-]?\s*$/i;
-const DIRECT_TEMP_OR_VITALS_PREFIX_RE = /\b(?:temp(?:erature)?|t|afebrile|febrile|fever|max|tmax|vitals?|vs)(?:\s*[:=#-]?\s*(?:\d+(?:[./]\d+)?\s*(?:bpm|mmhg|%|c|f|l)?\s*[,;/]\s*)*|\s*[:=#-]\s*|\s+)$/i;
+const DATE_CONTEXT_PREFIX = /\b(?:on|seen(?:\s+again)?|visit(?:ed)?|admitted|discharged|transferred|arrived|presented|referred|operated|surgery|died|born|dated?|since|from|until|through|thru|after|before|next|last|due|scheduled|performed|done|drawn|collected|checked|started|onset|recorded|taken|measured|exam|review(?:ed)?|evaluated|clinic|f\/u|follow[- ]?up)\s*[:#-]?\s*$/i;
+const DIRECT_TEMP_OR_VITALS_PREFIX_RE = /(?:\b(?:temp(?:erature)?|t|afebrile|febrile|fever|max|tmax)(?:\s+(?:was|is|of|at|up\s+to)\s+|\s*[:=#-]\s*|\s+)|\b(?:vitals?|vs)\s*[:=#-]?\s*(?:\d+(?:[./]\d+)?\s*(?:bpm|mmhg|%|l)?\s*[,;/]\s*)*)$/i;
 const SNELLEN_DENOMS = new Set([5, 6, 9, 10, 12, 15, 18, 20, 24, 25, 30]);
 const TITER_DENOMS = new Set([2, 4, 8, 10, 16, 20]);
 
