@@ -81,16 +81,23 @@ export function decodePhaseToVelocity(rawPhase, { phaseEncoding = "cm_s", vencCm
   }
 
   if (phaseEncoding === "cm_s") {
+    const warnings = [];
+    const maxAbs = Math.max(Math.abs(minRaw), Math.abs(maxRaw));
     if (venc !== null) {
       const limit = 1.05 * venc;
-      if (Math.max(Math.abs(minRaw), Math.abs(maxRaw)) > limit) {
+      if (maxAbs > limit) {
         throw new Error(
           `Input velocity range [${minRaw.toFixed(2)}, ${maxRaw.toFixed(2)}] cm/s exceeds 1.05 × VENC (${limit.toFixed(2)} cm/s). Verify VENC and phase encoding.`
         );
       }
+      if (venc > 10 && maxAbs > 0 && maxAbs <= Math.PI * 1.05) {
+        warnings.push(
+          `Input range [${minRaw.toFixed(2)}, ${maxRaw.toFixed(2)}] stays within ±π while VENC is ${venc} cm/s; if this series stores phase in radians rather than cm/s, select "Phase in radians (−π to +π)".`
+        );
+      }
     }
     for (let i = 0; i < n; i++) out[i] = rawPhase[i];
-    return { velocity: out, minRaw, maxRaw, vencCmS: venc };
+    return { velocity: out, minRaw, maxRaw, vencCmS: venc, warnings };
   }
 
   if (phaseEncoding === "radians") {

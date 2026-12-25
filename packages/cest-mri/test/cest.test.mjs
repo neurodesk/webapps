@@ -310,5 +310,22 @@ describe("multi-pool Lorentzian fitting (3-pool, 4-pool, b0Method semantics, cov
     );
     assert.equal(resEdge.diagnostics.edgePinnedB0Voxels, 1);
     assert.ok(resEdge.warnings.some((w) => /search bound/.test(w)));
+
+    // 6. Frequency offsets typed in Hz (ppm * 127.7 at 3T) are refused with a clear unit message
+    const hzOffsets = [5108, ...wideOffsets.slice(1).map((w) => +(w * 127.7).toFixed(2))];
+    assert.throws(
+      () =>
+        analyzeCestVolume(
+          { data: farData, dims: [1, 1, 1, hzOffsets.length] },
+          {
+            analysisMode: "asymmetry",
+            b0Method: "smoothing_spline",
+            offsetsPpm: hzOffsets,
+            m0OffsetMinPpm: 1000,
+            targetOffsetPpm: 3.5,
+          }
+        ),
+      /Hz rather than ppm/i
+    );
   });
 });

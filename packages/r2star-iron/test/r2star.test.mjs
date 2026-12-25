@@ -268,3 +268,42 @@ test("multi-label ROI mask overrides automatic threshold and produces per-label 
   assert.equal(res.roiSummaries[1].label, 2);
   assert.ok(Math.abs(res.roiSummaries[1].r2starS1.median - 220) < 1e-4);
 });
+
+test("refuses echo times in seconds (< 0.5 ms max TE) and withholds LIC when most voxels hit the R2* bound", () => {
+  assert.throws(
+    () =>
+      analyzeR2Star({
+        data: new Float64Array(5).fill(100),
+        dims: [1, 1, 1],
+        frames: 5,
+        voxelVolumeMm3: 1,
+        echoTimesMs: "0.00525, 0.01108, 0.01691, 0.02274, 0.02857",
+        model: "mono_exp",
+        licCalibration: "hernando_2023_30t",
+      }),
+    /seconds rather than milliseconds/i
+  );
+
+  // 3 of 4 voxels decay so steeply they saturate the 100 s^-1 upper bound -> LIC withheld
+  const tesMs = [5, 10, 15, 20];
+  const data = new Float64Array(4 * 4);
+  const rates = [300, 300, 300, 40];
+  for (let v = 0; v < 4; v += 1) {
+    for (let e = 0; e < 4; e += 1) {
+      data[e * 4 + v] = 800 * Math.exp(-rates[v] * (tesMs[e] / 1000));
+    }
+  }
+  const satRes = analyzeR2Star({
+    data,
+    dims: [2, 2, 1],
+    frames: 4,
+    voxelVolumeMm3: 1,
+    echoTimesMs: tesMs,
+    model: "mono_exp",
+    r2MaxS1: 100,
+    licCalibration: "hernando_2023_30t",
+    maskThresholdPct: 0,
+  });
+  assert.equal(satRes.wholeSummary.licMgG, null);
+  assert.ok(satRes.warnings.some((w) => /LIC summary withheld/i.test(w)));
+});
