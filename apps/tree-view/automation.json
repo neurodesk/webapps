@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "app": "tree-view",
   "title": "Tree View",
-  "description": "Parse Newick phylogenetic trees locally, apply midpoint or outgroup rerooting, join optional tip metadata, and export rerooted Newick, tip CSV, and PNG.",
+  "description": "Parse Newick or NEXUS phylogenetic trees locally, apply midpoint or outgroup rerooting, join optional tip metadata, and export rerooted Newick, tip CSV, and PNG.",
   "defaultOperation": "render",
   "operations": {
     "render": {
@@ -14,7 +14,7 @@
           "source": "files",
           "type": "file:newick",
           "formats": ["nwk", "newick", "tre", "tree", "txt", "gz"],
-          "description": "Newick phylogenetic tree file.",
+          "description": "Newick or NEXUS phylogenetic tree file.",
           "minimum": 1,
           "maximum": 1
         },

@@ -23,14 +23,247 @@ function utf8ByteLen(str) {
   return bytes;
 }
 
+const BARE_NUM_SUPPORT_RE = /^(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+const MULTI_SUPPORT_RE = /^(?:(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?|-|NA)(?:\/(?:(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?|-|NA))+$/i;
+const GTDB_SUPPORT_RE = /^(?:\d+(?:\.\d+)?|\.\d+):.+$/;
+
+function isNexusInput(text) {
+  return /^\s*#nexus(?:\s|\[|$)/i.test(text);
+}
+
+function findUnquotedChar(str, target) {
+  let inQuote = false;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str[i];
+    if (ch === "'") {
+      if (inQuote && str[i + 1] === "'") {
+        i += 1;
+        continue;
+      }
+      inQuote = !inQuote;
+      continue;
+    }
+    if (!inQuote && ch === target) return i;
+  }
+  return -1;
+}
+
+function splitUnquotedCommas(str) {
+  const parts = [];
+  let cur = '';
+  let inQuote = false;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str[i];
+    if (ch === "'") {
+      if (inQuote && str[i + 1] === "'") {
+        cur += "''";
+        i += 1;
+        continue;
+      }
+      inQuote = !inQuote;
+      cur += ch;
+      continue;
+    }
+    if (!inQuote && ch === ',') {
+      parts.push(cur);
+      cur = '';
+      continue;
+    }
+    cur += ch;
+  }
+  parts.push(cur);
+  return parts;
+}
+
+function readNexusTokens(str) {
+  const tokens = [];
+  let pos = 0;
+  const len = str.length;
+  while (pos < len) {
+    while (pos < len && /\s/.test(str[pos])) pos += 1;
+    if (pos >= len) break;
+    if (str[pos] === "'") {
+      pos += 1;
+      let val = '';
+      while (pos < len) {
+        if (str[pos] === "'") {
+          if (str[pos + 1] === "'") {
+            val += "'";
+            pos += 2;
+          } else {
+            pos += 1;
+            break;
+          }
+        } else {
+          val += str[pos++];
+        }
+      }
+      tokens.push({ value: val, quoted: true });
+    } else {
+      let val = '';
+      while (pos < len && !/\s/.test(str[pos])) val += str[pos++];
+      tokens.push({ value: val, quoted: false });
+    }
+  }
+  return tokens;
+}
+
+function parseNexusTranslate(body, map) {
+  let hasUnquotedSpacedNames = false;
+  if (findUnquotedChar(body, ',') !== -1) {
+    const entries = splitUnquotedCommas(body);
+    for (const entry of entries) {
+      const tokens = readNexusTokens(entry);
+      if (tokens.length < 2) continue;
+      const key = tokens[0].value;
+      if (tokens.length === 2) {
+        map.set(key, tokens[1].value);
+      } else {
+        map.set(key, tokens.slice(1).map((t) => t.value).join(' '));
+        hasUnquotedSpacedNames = true;
+      }
+    }
+    return { hasUnquotedSpacedNames };
+  }
+  const tokens = readNexusTokens(body);
+  for (let i = 0; i + 1 < tokens.length; i += 2) {
+    map.set(tokens[i].value, tokens[i + 1].value);
+  }
+  return { hasUnquotedSpacedNames };
+}
+
+/**
+ * Extract the first TREE statement, optional TRANSLATE map, and TAXLABELS from a NEXUS file.
+ */
+function extractNexusTree(text) {
+  const withoutMagic = text.replace(/^\s*#nexus\b/i, '');
+  let cleaned = '';
+  let inQuote = false;
+  let commentDepth = 0;
+  for (let i = 0; i < withoutMagic.length; i++) {
+    const ch = withoutMagic[i];
+    if (commentDepth === 0 && ch === "'") {
+      if (inQuote && withoutMagic[i + 1] === "'") {
+        cleaned += "''";
+        i += 1;
+        continue;
+      }
+      inQuote = !inQuote;
+      cleaned += ch;
+      continue;
+    }
+    if (!inQuote) {
+      if (ch === '[') {
+        commentDepth += 1;
+        continue;
+      }
+      if (ch === ']') {
+        if (commentDepth > 0) commentDepth -= 1;
+        continue;
+      }
+    }
+    if (commentDepth === 0) cleaned += ch;
+  }
+  if (commentDepth > 0) throw new Error('Unclosed comment "[" in NEXUS file.');
+  if (inQuote) throw new Error('Unclosed single quote in NEXUS file.');
+
+  const commands = [];
+  let cur = '';
+  inQuote = false;
+  for (let i = 0; i < cleaned.length; i++) {
+    const ch = cleaned[i];
+    if (ch === "'") {
+      if (inQuote && cleaned[i + 1] === "'") {
+        cur += "''";
+        i += 1;
+        continue;
+      }
+      inQuote = !inQuote;
+      cur += ch;
+      continue;
+    }
+    if (!inQuote && ch === ';') {
+      const trimmed = cur.trim();
+      if (trimmed) commands.push(trimmed);
+      cur = '';
+      continue;
+    }
+    cur += ch;
+  }
+  const tail = cur.trim();
+  if (tail) commands.push(tail);
+
+  let blockName = null;
+  let hasTreesBlock = false;
+  const translateMap = new Map();
+  const taxLabels = [];
+  let hasUnquotedSpacedTranslate = false;
+  let firstNewick = null;
+  let treeCount = 0;
+
+  for (const cmd of commands) {
+    const beginMatch = cmd.match(/^begin\s+([^\s;]+)/i);
+    if (beginMatch) {
+      blockName = beginMatch[1].toLowerCase();
+      if (blockName === 'trees') hasTreesBlock = true;
+      continue;
+    }
+    if (blockName && /^(?:end|endblock)\b/i.test(cmd)) {
+      blockName = null;
+      continue;
+    }
+    if (blockName === 'taxa' && /^taxlabels\b/i.test(cmd)) {
+      for (const tok of readNexusTokens(cmd.slice('taxlabels'.length))) {
+        taxLabels.push(tok.value);
+      }
+      continue;
+    }
+    if (blockName !== 'trees') continue;
+    if (/^translate\b/i.test(cmd)) {
+      const res = parseNexusTranslate(cmd.slice('translate'.length), translateMap);
+      if (res.hasUnquotedSpacedNames) hasUnquotedSpacedTranslate = true;
+      continue;
+    }
+    if (/^u?tree\b/i.test(cmd)) {
+      const eqIdx = findUnquotedChar(cmd, '=');
+      if (eqIdx === -1) continue;
+      const body = cmd.slice(eqIdx + 1).trim();
+      if (!body) continue;
+      treeCount += 1;
+      if (firstNewick === null) firstNewick = body;
+    }
+  }
+
+  if (!hasTreesBlock || firstNewick === null) {
+    throw new Error('NEXUS file has no TREES block with a tree; export a Newick tree (.nwk) instead.');
+  }
+  return { newick: firstNewick, translateMap, taxLabels, treeCount, hasUnquotedSpacedTranslate };
+}
+
+function parseInternalSupport(label) {
+  if (!label.value) return null;
+  if (!label.quoted && BARE_NUM_SUPPORT_RE.test(label.value)) {
+    return Number(label.value);
+  }
+  if (!label.quoted && MULTI_SUPPORT_RE.test(label.value) && /\d/.test(label.value)) {
+    return label.value;
+  }
+  if (label.quoted && GTDB_SUPPORT_RE.test(label.value)) {
+    return label.value;
+  }
+  return null;
+}
+
 /**
  * Strip nested `[...]` Newick comments outside single-quoted labels and locate
  * the terminating `;` outside quotes so quoted semicolons (e.g. `'A;B'`) are preserved.
+ * Also counts any additional trees following the first `;`.
  */
 function preprocessNewick(text) {
   let out = '';
   let inQuote = false;
   let commentDepth = 0;
+  let firstSemiIdx = -1;
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
     if (commentDepth === 0 && ch === "'") {
@@ -54,6 +287,7 @@ function preprocessNewick(text) {
         continue;
       }
       if (commentDepth === 0 && ch === ';') {
+        firstSemiIdx = i;
         break;
       }
     }
@@ -61,16 +295,84 @@ function preprocessNewick(text) {
   }
   if (commentDepth > 0) throw new Error('Unclosed comment "[" in Newick string.');
   if (inQuote) throw new Error('Unclosed single quote in Newick string.');
-  return out.trim();
+
+  let extraTrees = 0;
+  if (firstSemiIdx !== -1 && firstSemiIdx + 1 < text.length) {
+    let remQuote = false;
+    let remComment = 0;
+    let hasContent = false;
+    let atLineStart = true;
+    for (let i = firstSemiIdx + 1; i < text.length; i++) {
+      const ch = text[i];
+      if (remComment === 0 && !remQuote && atLineStart && ch === '#') {
+        while (i < text.length && text[i] !== '\n') i += 1;
+        atLineStart = true;
+        continue;
+      }
+      if (ch === '\n' || ch === '\r') {
+        atLineStart = true;
+        continue;
+      }
+      if (remComment === 0 && ch === "'") {
+        if (remQuote && text[i + 1] === "'") {
+          i += 1;
+          continue;
+        }
+        remQuote = !remQuote;
+        hasContent = true;
+        atLineStart = false;
+        continue;
+      }
+      if (!remQuote) {
+        if (ch === '[') {
+          remComment += 1;
+          continue;
+        }
+        if (ch === ']') {
+          if (remComment > 0) remComment -= 1;
+          continue;
+        }
+        if (remComment === 0 && ch === ';') {
+          if (hasContent) {
+            extraTrees += 1;
+            hasContent = false;
+          }
+          atLineStart = false;
+          continue;
+        }
+      }
+      if (remComment === 0 && (remQuote || !/\s/.test(ch))) {
+        hasContent = true;
+        atLineStart = false;
+      }
+    }
+    if (hasContent) extraTrees += 1;
+  }
+
+  return { source: out.trim(), extraTrees };
 }
 
 /**
- * Iterative Newick parser (safe for deep 20,000-node ladder trees without stack overflow).
+ * Iterative Newick/NEXUS parser (safe for deep 20,000-node ladder trees without stack overflow).
  * Preserves literal underscores, quoted labels, scientific-notation branch lengths, and
- * internal bootstrap support values.
+ * internal bootstrap support values (numeric, IQ-TREE a/b, and GTDB number:taxon).
  */
 export function parseNewick(text, { maxNodes = MAX_NEWICK_NODES } = {}) {
-  const source = preprocessNewick(String(text ?? ''));
+  const rawInput = String(text ?? '');
+  let nexusInfo = null;
+  let source;
+  let extraTrees = 0;
+
+  if (isNexusInput(rawInput)) {
+    nexusInfo = extractNexusTree(rawInput);
+    const prep = preprocessNewick(nexusInfo.newick);
+    source = prep.source;
+    extraTrees = Math.max(0, nexusInfo.treeCount - 1);
+  } else {
+    const prep = preprocessNewick(rawInput);
+    source = prep.source;
+    extraTrees = prep.extraTrees;
+  }
   if (!source) throw new Error('Newick input is empty.');
 
   let pos = 0;
@@ -139,8 +441,13 @@ export function parseNewick(text, { maxNodes = MAX_NEWICK_NODES } = {}) {
 
   function finishNode(node) {
     const label = readLabel();
-    if (node.children.length > 0 && label.value && !label.quoted && /^\d+(?:\.\d+)?$/.test(label.value)) {
-      node.support = Number(label.value);
+    if (node.children.length > 0) {
+      const sup = parseInternalSupport(label);
+      if (sup !== null) {
+        node.support = sup;
+      } else {
+        node.name = label.value;
+      }
     } else {
       node.name = label.value;
     }
@@ -194,15 +501,40 @@ export function parseNewick(text, { maxNodes = MAX_NEWICK_NODES } = {}) {
     throw new Error(`Unexpected trailing token "${source.slice(pos, pos + 20)}" in Newick string.`);
   }
 
-  // Iterative tip collection
+  // Iterative tip collection, NEXUS TRANSLATE / TAXLABELS mapping, and branch-length audit
   const tips = [];
+  let missingLengthCount = 0;
+  let hasInternalNames = false;
+  const translateMap = nexusInfo?.translateMap || null;
+  const taxLabels = nexusInfo?.taxLabels || [];
   const visitStack = [root];
   while (visitStack.length) {
     const n = visitStack.pop();
+    if (n !== root && n.length === null) {
+      missingLengthCount += 1;
+    }
     if (!n.children.length) {
+      if (translateMap && translateMap.size > 0 && translateMap.has(n.name)) {
+        n.name = translateMap.get(n.name);
+      }
       tips.push(n);
     } else {
+      if (n.name) hasInternalNames = true;
       for (let i = n.children.length - 1; i >= 0; i--) visitStack.push(n.children[i]);
+    }
+  }
+  if ((!translateMap || translateMap.size === 0) && taxLabels.length > 0) {
+    const taxLabelSet = new Set(taxLabels);
+    const anyTipIsTaxLabel = tips.some((t) => taxLabelSet.has(t.name));
+    if (!anyTipIsTaxLabel) {
+      for (const t of tips) {
+        if (/^[1-9]\d*$/.test(t.name)) {
+          const idx = Number(t.name) - 1;
+          if (idx >= 0 && idx < taxLabels.length) {
+            t.name = taxLabels[idx];
+          }
+        }
+      }
     }
   }
   if (tips.length < 2) {
@@ -210,7 +542,22 @@ export function parseNewick(text, { maxNodes = MAX_NEWICK_NODES } = {}) {
   }
 
   const warnings = [];
-  if (!hasBranchLengths) warnings.push('Tree has no branch lengths; displayed as a unit-length cladogram.');
+  if (nexusInfo?.hasUnquotedSpacedTranslate) {
+    warnings.push('NEXUS TRANSLATE contained unquoted taxon name(s) with spaces; quote names containing spaces for standard NEXUS compatibility.');
+  }
+  if (extraTrees > 0) {
+    const totalTrees = 1 + extraTrees;
+    warnings.push(
+      nexusInfo
+        ? `NEXUS file contains ${totalTrees} trees; showing the first.`
+        : `File contains ${totalTrees} trees; showing the first.`,
+    );
+  }
+  if (!hasBranchLengths) {
+    warnings.push('Tree has no branch lengths; displayed as a unit-length cladogram.');
+  } else if (missingLengthCount > 0) {
+    warnings.push(`${missingLengthCount} branch(es) have no length; displayed with unit length where missing.`);
+  }
   if (negativeLengths > 0) warnings.push(`Clamped ${negativeLengths} negative branch length(s) to 0.`);
 
   return {
@@ -219,6 +566,10 @@ export function parseNewick(text, { maxNodes = MAX_NEWICK_NODES } = {}) {
     tipCount: tips.length,
     tips: tips.map((t) => t.name),
     hasBranchLengths,
+    missingLengthCount,
+    hasInternalNames,
+    treeCount: 1 + extraTrees,
+    format: nexusInfo ? 'nexus' : 'newick',
     warnings,
   };
 }
@@ -252,10 +603,19 @@ function buildUndirectedGraph(root) {
     return nodes.get(n.id);
   }
 
-  function addEdge(uId, vId, length, support) {
-    const len = length !== null && length !== undefined ? Math.max(0, length) : 1;
+  function addEdge(uId, vId, length, support, uHasLength = null, vHasLength = null) {
+    const hasLength = length !== null && length !== undefined;
+    const len = hasLength ? Math.max(0, length) : 1;
     const edgeIdx = edges.length;
-    edges.push({ u: uId, v: vId, length: len, hasLength: length !== null && length !== undefined, support: support ?? null });
+    edges.push({
+      u: uId,
+      v: vId,
+      length: len,
+      hasLength,
+      uHasLength: uHasLength === null ? hasLength : uHasLength,
+      vHasLength: vHasLength === null ? hasLength : vHasLength,
+      support: support ?? null,
+    });
     nodes.get(uId).adj.push({ to: vId, edgeIdx, length: len });
     nodes.get(vId).adj.push({ to: uId, edgeIdx, length: len });
   }
@@ -265,10 +625,12 @@ function buildUndirectedGraph(root) {
     const [a, b] = root.children;
     ensure(a);
     ensure(b);
-    const hasLen = a.length !== null || b.length !== null;
+    const aHas = a.length !== null && a.length !== undefined;
+    const bHas = b.length !== null && b.length !== undefined;
+    const hasLen = aHas || bHas;
     const totalLen = hasLen ? Math.max(0, a.length ?? 0) + Math.max(0, b.length ?? 0) : null;
     // The two root-incident edges represent ONE split in the unrooted tree; preserve its single support value.
-    addEdge(a.id, b.id, totalLen, a.support ?? b.support ?? null);
+    addEdge(a.id, b.id, totalLen, a.support ?? b.support ?? null, aHas, bHas);
     stack.push(a, b);
   } else {
     ensure(root);
@@ -294,13 +656,26 @@ function buildUndirectedGraph(root) {
  */
 function rootAtEdge(graph, edgeIdx, distFromU, hasBranchLengths) {
   const edge = graph.edges[edgeIdx];
-  const dU = Math.max(0, Math.min(edge.length, distFromU));
-  const dV = Math.max(0, edge.length - dU);
+  const uIsInternal = !graph.nodes.get(edge.u).isTip;
+  const vIsInternal = !graph.nodes.get(edge.v).isTip;
+  let dU = null;
+  let dV = null;
+  if (edge.hasLength) {
+    // Only keep a lengthless tip unset when splitting a binary-root edge where the sister had a length.
+    if (!uIsInternal && edge.uHasLength === false && edge.vHasLength === true) {
+      dU = null;
+      dV = edge.length;
+    } else if (!vIsInternal && edge.uHasLength === true && edge.vHasLength === false) {
+      dU = edge.length;
+      dV = null;
+    } else {
+      dU = Math.max(0, Math.min(edge.length, distFromU));
+      dV = Math.max(0, edge.length - dU);
+    }
+  }
   let nextId = 0;
 
   const newRoot = { id: nextId++, name: '', length: null, support: null, children: [] };
-  const uIsInternal = !graph.nodes.get(edge.u).isTip;
-  const vIsInternal = !graph.nodes.get(edge.v).isTip;
   // A split edge's single support belongs to ONE internal child side at most (never duplicated onto both).
   const supportOnU = uIsInternal ? edge.support : null;
   const supportOnV = !uIsInternal && vIsInternal ? edge.support : null;
@@ -310,7 +685,7 @@ function rootAtEdge(graph, edgeIdx, distFromU, hasBranchLengths) {
     const outNode = {
       id: nextId++,
       name: gNode.name,
-      length: hasBranchLengths ? incomingLen : null,
+      length: hasBranchLengths && incomingLen !== null ? incomingLen : null,
       support: gNode.isTip ? null : (incomingSupport ?? null),
       children: [],
     };
@@ -328,7 +703,7 @@ function rootAtEdge(graph, edgeIdx, distFromU, hasBranchLengths) {
     for (const nb of gNode.adj) {
       if (nb.to === parentId) continue;
       const e = graph.edges[nb.edgeIdx];
-      const item = makeChild(nb.to, nodeId, e.length, e.support);
+      const item = makeChild(nb.to, nodeId, e.hasLength ? e.length : null, e.support);
       outNode.children.push(item.outNode);
       stack.push(item);
     }
@@ -410,10 +785,18 @@ function formatBranchLength(length) {
 export function serializeNewick(root) {
   function fmtLabel(name, isInternal) {
     if (!name) return '';
-    if (/[\s(),:;'[\]]/.test(name) || (isInternal && /^\d+(?:\.\d+)?$/.test(name))) {
+    if (/[\s(),:;'[\]]/.test(name) || (isInternal && BARE_NUM_SUPPORT_RE.test(name))) {
       return `'${name.replace(/'/g, "''")}'`;
     }
     return name;
+  }
+
+  function fmtSupport(support) {
+    const s = String(support);
+    if (/[\s(),:;'[\]]/.test(s)) {
+      return `'${s.replace(/'/g, "''")}'`;
+    }
+    return s;
   }
 
   const out = [];
@@ -433,7 +816,7 @@ export function serializeNewick(root) {
     if (node.children.length > 0) out.push(')');
     const isInternal = node.children.length > 0;
     const label = isInternal && node.support !== null && node.support !== undefined
-      ? String(node.support)
+      ? fmtSupport(node.support)
       : fmtLabel(node.name, isInternal);
     if (label) out.push(label);
     if (node.length !== null && node.length !== undefined) {
@@ -555,27 +938,162 @@ function splitMetaRow(line, sep) {
   return out;
 }
 
+function countUnquotedDelims(line) {
+  let tabs = 0;
+  let commas = 0;
+  let semis = 0;
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        i += 1;
+        continue;
+      }
+      inQuotes = !inQuotes;
+    } else if (!inQuotes) {
+      if (ch === '\t') tabs += 1;
+      else if (ch === ',') commas += 1;
+      else if (ch === ';') semis += 1;
+    }
+  }
+  return { tabs, commas, semis };
+}
+
+const META_ID_COL_RE = /^(?:taxon|tip|id|name|sample|species|label)$/i;
+const META_COLOR_COL_RE = /^(?:clade|group|lineage|host|region|type|category)$/i;
+
+function detectMetaDelimiter(lines) {
+  const headerCounts = countUnquotedDelims(lines[0]);
+  const probeLines = lines.slice(1, 21);
+  const dataCounts = probeLines.map(countUnquotedDelims);
+  const candidates = [
+    { sep: '\t', key: 'tabs' },
+    { sep: ',', key: 'commas' },
+    { sep: ';', key: 'semis' },
+  ];
+
+  // Prefer a delimiter that appears consistently across header and data rows
+  for (const { sep, key } of candidates) {
+    const h = headerCounts[key];
+    if (!dataCounts.length) continue;
+    const allConsistent = dataCounts.every((d) => {
+      const c = d[key];
+      return c >= 1 && (c === h || c === h + 1);
+    });
+    if (allConsistent && h > 0) return sep;
+  }
+  // 1-column R write.table() header (0 delimiters on header, 1 delimiter on every data row)
+  for (const { sep, key } of candidates) {
+    const h = headerCounts[key];
+    if (h === 0 && dataCounts.length && dataCounts.every((d) => d[key] === 1)) {
+      return sep;
+    }
+  }
+  // Fallback for ragged/short/stray-delimiter tables: delimiter present in both header and data rows
+  let bestSep = '\t';
+  let bestScore = -1;
+  for (const { sep, key } of candidates) {
+    const h = headerCounts[key];
+    const rowsWithDelim = dataCounts.filter((d) => d[key] > 0).length;
+    if (h > 0 && rowsWithDelim > 0) {
+      const score = rowsWithDelim * 1000 + h;
+      if (score > bestScore) {
+        bestScore = score;
+        bestSep = sep;
+      }
+    }
+  }
+  if (bestScore >= 0) return bestSep;
+
+  for (const candidate of [lines[0], lines[1]]) {
+    if (!candidate) continue;
+    const { tabs, commas, semis } = countUnquotedDelims(candidate);
+    const max = Math.max(tabs, commas, semis);
+    if (max === 0) continue;
+    if (tabs === max) return '\t';
+    if (commas === max) return ',';
+    return ';';
+  }
+  return '\t';
+}
+
+/**
+ * Detect R `write.table()` metadata headers where the row-name column has no
+ * header cell: every probed row has exactly one more cell than the header,
+ * none has the header's width, and rows carry non-empty row IDs and extra
+ * column data (ignoring trailing empty cells).
+ */
+function detectRRowNameHeader(headers, probeRows) {
+  const headerLen = headers.length;
+  if (headerLen < 1 || !probeRows.length) return false;
+  let hasNonEmptyExtra = false;
+  for (const row of probeRows) {
+    if (row.length === headerLen) return false;
+    if (row.length !== headerLen + 1) return false;
+    if (!row[0]) return false;
+    if (row[headerLen]) hasNonEmptyExtra = true;
+  }
+  return hasNonEmptyExtra;
+}
+
+function matchTipName(rawId, tipSet) {
+  if (!rawId) return null;
+  if (tipSet.has(rawId)) return rawId;
+  const spaced = rawId.replace(/_/g, ' ');
+  if (tipSet.has(spaced)) return spaced;
+  const underscored = rawId.replace(/ /g, '_');
+  if (tipSet.has(underscored)) return underscored;
+  return null;
+}
+
+function countTipMatches(rows, idIdx, tipSet) {
+  const matched = new Set();
+  for (const cols of rows) {
+    const hit = matchTipName(cols[idIdx], tipSet);
+    if (hit) matched.add(hit);
+  }
+  return matched.size;
+}
+
 /** Parse optional tip metadata table (quote-aware, prototype-safe) and match to tree tip names. */
 export function parseTipMetadata(text, tipNames) {
+  const safeTipNames = Array.isArray(tipNames) ? tipNames : [];
   const lines = String(text ?? '').split(/\r?\n/).filter((l) => l.trim().length > 0 && !l.trim().startsWith('#'));
   if (lines.length < 2) return { columns: [], byTip: Object.create(null), matchedCount: 0, warnings: ['Tip metadata table is empty.'] };
-  const sep = (lines[0].match(/\t/g) || []).length >= (lines[0].match(/,/g) || []).length ? '\t' : ',';
-  const headers = splitMetaRow(lines[0], sep);
-  const idIdx = Math.max(0, headers.findIndex((h) => /^(?:taxon|tip|id|name|sample|species|label)$/i.test(h)));
+  const sep = detectMetaDelimiter(lines);
+  const rawHeaders = splitMetaRow(lines[0], sep);
+  const allRows = lines.slice(1).map((l) => splitMetaRow(l, sep));
+  const probeRows = allRows.slice(0, 20);
+  const tipSet = new Set(safeTipNames);
+  const warnings = [];
+
+  const namedIdx = rawHeaders.findIndex((h) => META_ID_COL_RE.test(h));
+  let headers = rawHeaders;
+  let idIdx = namedIdx >= 0 ? namedIdx : 0;
+
+  if (detectRRowNameHeader(rawHeaders, probeRows)) {
+    const noShiftMatches = countTipMatches(allRows, idIdx, tipSet);
+    const shiftCol0Matches = countTipMatches(allRows, 0, tipSet);
+    const shiftNamedMatches = namedIdx >= 0 ? countTipMatches(allRows, namedIdx + 1, tipSet) : -1;
+
+    if (namedIdx >= 0 && shiftNamedMatches > noShiftMatches && shiftNamedMatches >= shiftCol0Matches) {
+      headers = ['row_id', ...rawHeaders];
+      idIdx = namedIdx + 1;
+      warnings.push(`Detected R-style row-name column (header had 1 fewer column than data rows); using "${rawHeaders[namedIdx]}" as tip ID.`);
+    } else if (shiftCol0Matches > noShiftMatches || (shiftCol0Matches === noShiftMatches && namedIdx === -1 && (shiftCol0Matches > 0 || safeTipNames.length === 0))) {
+      headers = ['row_id', ...rawHeaders];
+      idIdx = 0;
+      warnings.push('Detected R-style row-name column (header had 1 fewer column than data rows); using column 1 as tip ID.');
+    }
+  }
+
   const otherCols = headers.filter((_, i) => i !== idIdx);
-  const tipSet = new Set(tipNames);
   const byTip = Object.create(null);
   let matchedCount = 0;
 
-  for (let r = 1; r < lines.length; r++) {
-    const cols = splitMetaRow(lines[r], sep);
-    const rawId = cols[idIdx];
-    if (!rawId) continue;
-    const matchedName = tipSet.has(rawId)
-      ? rawId
-      : (tipSet.has(rawId.replace(/_/g, ' '))
-        ? rawId.replace(/_/g, ' ')
-        : (tipSet.has(rawId.replace(/ /g, '_')) ? rawId.replace(/ /g, '_') : null));
+  for (const cols of allRows) {
+    const matchedName = matchTipName(cols[idIdx], tipSet);
     if (!matchedName) continue;
     const row = Object.create(null);
     for (let c = 0; c < headers.length; c++) {
@@ -586,14 +1104,13 @@ export function parseTipMetadata(text, tipNames) {
     byTip[matchedName] = row;
   }
 
-  const warnings = [];
-  if (matchedCount < tipNames.length) {
-    warnings.push(`Metadata matched ${matchedCount} of ${tipNames.length} tips.`);
+  if (matchedCount < safeTipNames.length) {
+    warnings.push(`Metadata matched ${matchedCount} of ${safeTipNames.length} tips.`);
   }
   return {
     idColumn: headers[idIdx],
     columns: otherCols,
-    colorColumn: otherCols.find((c) => /^(?:clade|group|lineage|host|region|type|category)$/i.test(c)) || otherCols[0] || null,
+    colorColumn: otherCols.find((c) => META_COLOR_COL_RE.test(c)) || otherCols.find((c) => c !== 'row_id') || otherCols[0] || null,
     byTip,
     matchedCount,
     warnings,
@@ -626,6 +1143,14 @@ export async function analyzeTree(file, {
   let root = parsed.root;
   let effectiveRooting = rooting;
   if (rooting === 'midpoint') {
+    const halfRootEdge = parsed.root.children.length === 2
+      && ((parsed.root.children[0].length === null) !== (parsed.root.children[1].length === null));
+    const missingUnrootedEdges = Math.max(0, parsed.missingLengthCount - (halfRootEdge ? 1 : 0));
+    if (parsed.hasBranchLengths && missingUnrootedEdges > 0) {
+      warnings.push(`Midpoint rooting used unit length (1) for ${missingUnrootedEdges} branch(es) without lengths.`);
+    } else if (!parsed.hasBranchLengths) {
+      warnings.push('Midpoint rooting used unit branch lengths because the tree has no branch lengths.');
+    }
     root = rerootMidpoint(parsed);
   } else if (rooting === 'outgroup') {
     if (outgroupTip) {
@@ -634,6 +1159,9 @@ export async function analyzeTree(file, {
       warnings.push('No outgroup tip specified; kept original rooting.');
       effectiveRooting = 'as-is';
     }
+  }
+  if (effectiveRooting !== 'as-is' && parsed.hasInternalNames) {
+    warnings.push('Internal node name(s) stay on their nodes after rerooting; verify clade labels.');
   }
 
   const useBranchLengths = Boolean(showBranchLengths && parsed.hasBranchLengths);
