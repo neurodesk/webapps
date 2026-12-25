@@ -84,9 +84,9 @@ export function validateEchoTimes(echoTimesMs, model, expectedFrames = null) {
     );
   }
   const maxTeMs = tes[tes.length - 1];
-  if (maxTeMs < 0.5) {
+  if (maxTeMs < 0.1) {
     throw new Error(
-      `Largest echo time is ${maxTeMs} ms (< 0.5 ms), which looks like seconds rather than milliseconds. Enter echo times in milliseconds (e.g. ${(tes[0] * 1000).toPrecision(3)}–${(maxTeMs * 1000).toPrecision(3)} ms).`
+      `Largest echo time is ${maxTeMs} ms (< 0.1 ms), which looks like seconds rather than milliseconds. Enter echo times in milliseconds (e.g. ${(tes[0] * 1000).toPrecision(3)}–${(maxTeMs * 1000).toPrecision(3)} ms).`
     );
   }
   return tes;

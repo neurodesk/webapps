@@ -269,7 +269,7 @@ test("multi-label ROI mask overrides automatic threshold and produces per-label 
   assert.ok(Math.abs(res.roiSummaries[1].r2starS1.median - 220) < 1e-4);
 });
 
-test("refuses echo times in seconds (< 0.5 ms max TE) and withholds LIC when most voxels hit the R2* bound", () => {
+test("refuses echo times in seconds (< 0.1 ms max TE), accepts bone UTE, and withholds LIC per region while omitting empty LIC maps", () => {
   assert.throws(
     () =>
       analyzeR2Star({
@@ -284,15 +284,36 @@ test("refuses echo times in seconds (< 0.5 ms max TE) and withholds LIC when mos
     /seconds rather than milliseconds/i
   );
 
-  // 3 of 4 voxels decay so steeply they saturate the 100 s^-1 upper bound -> LIC withheld
+  // Bone UTE (0.03 to 0.45 ms) must be accepted
+  const uteTes = [0.03, 0.15, 0.3, 0.45];
+  const uteData = new Float64Array(4);
+  for (let e = 0; e < 4; e += 1) {
+    uteData[e] = 500 * Math.exp(-800 * (uteTes[e] / 1000));
+  }
+  const uteRes = analyzeR2Star({
+    data: uteData,
+    dims: [1, 1, 1],
+    frames: 4,
+    voxelVolumeMm3: 1,
+    echoTimesMs: uteTes,
+    model: "mono_exp",
+    r2MaxS1: 5000,
+    licCalibration: "none",
+    maskThresholdPct: 0,
+  });
+  assert.equal(uteRes.wholeSummary.validVoxels, 1);
+
+  // Per-region LIC withholding: ROI 1 (3 saturated voxels) withheld, ROI 2 (1 valid voxel) keeps its LIC value,
+  // whole_mask (3/4 saturated) withheld, and lic map keeps valid voxel while saturated voxels are NaN.
   const tesMs = [5, 10, 15, 20];
   const data = new Float64Array(4 * 4);
-  const rates = [300, 300, 300, 40];
+  const rates = [300, 300, 300, 80];
   for (let v = 0; v < 4; v += 1) {
     for (let e = 0; e < 4; e += 1) {
       data[e * 4 + v] = 800 * Math.exp(-rates[v] * (tesMs[e] / 1000));
     }
   }
+  const labels = new Uint8Array([1, 1, 1, 2]);
   const satRes = analyzeR2Star({
     data,
     dims: [2, 2, 1],
@@ -302,8 +323,37 @@ test("refuses echo times in seconds (< 0.5 ms max TE) and withholds LIC when mos
     model: "mono_exp",
     r2MaxS1: 100,
     licCalibration: "hernando_2023_30t",
+    labels,
     maskThresholdPct: 0,
   });
   assert.equal(satRes.wholeSummary.licMgG, null);
-  assert.ok(satRes.warnings.some((w) => /LIC summary withheld/i.test(w)));
+  assert.equal(satRes.roiSummaries[0].licMgG, null);
+  assert.ok(satRes.roiSummaries[1].licMgG !== null && satRes.roiSummaries[1].licMgG.median > 0);
+  assert.ok(Number.isNaN(satRes.maps.lic[0]));
+  assert.ok(Number.isFinite(satRes.maps.lic[3]) && satRes.maps.lic[3] > 0);
+  assert.ok(satRes.warnings.some((w) => /whole_mask/i.test(w) && /withheld/i.test(w)));
+  assert.ok(satRes.warnings.some((w) => /roi_1/i.test(w) && /withheld/i.test(w)));
+
+  // When no valid LIC voxels remain at all, omit the LIC map completely
+  const allSatData = new Float64Array(4 * 4);
+  for (let v = 0; v < 4; v += 1) {
+    for (let e = 0; e < 4; e += 1) {
+      allSatData[e * 4 + v] = 800 * Math.exp(-300 * (tesMs[e] / 1000));
+    }
+  }
+  const allSatRes = analyzeR2Star({
+    data: allSatData,
+    dims: [2, 2, 1],
+    frames: 4,
+    voxelVolumeMm3: 1,
+    echoTimesMs: tesMs,
+    model: "mono_exp",
+    r2MaxS1: 100,
+    licCalibration: "hernando_2023_30t",
+    maskThresholdPct: 0,
+  });
+  assert.equal(allSatRes.maps.lic, null);
+  assert.equal(allSatRes.exact.lic, null);
+  assert.equal(allSatRes.wholeSummary.licMgG, null);
+  assert.ok(allSatRes.warnings.some((w) => /omitted/i.test(w)));
 });
