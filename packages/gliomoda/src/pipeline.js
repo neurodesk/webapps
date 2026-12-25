@@ -6,8 +6,42 @@
 // 240 x 240 x 155 atlas grid nnU-Net neither reorients nor resamples, so neither do we.
 
 export const MODALITIES = Object.freeze(['t1c', 't2f', 't1n', 't2w']);
+export const SEQUENCE_PRESETS = Object.freeze([
+  'auto',
+  't1c',
+  't1c-t2f',
+  't1c-t1n',
+  't1c-t2w',
+  't1c-t1n-t2w',
+  't1c-t2f-t1n-t2w',
+]);
 export const ATLAS_DIMS = Object.freeze([240, 240, 155]);
 export const STEP = 0.5;
+
+export function validateSequencesOption(sequences = 'auto') {
+  if (!SEQUENCE_PRESETS.includes(sequences)) {
+    throw new Error(`Invalid --sequences value "${sequences}". Expected one of: ${SEQUENCE_PRESETS.join(', ')}.`);
+  }
+  return sequences;
+}
+
+export function assertRequestedSequences(roles, sequences = 'auto') {
+  const mode = validateSequencesOption(sequences);
+  if (mode === 'auto') return mode;
+  const expected = mode.split('-');
+  const supplied = new Set(roles);
+  const missing = expected.filter((role) => !supplied.has(role));
+  const surplus = roles.filter((role) => !expected.includes(role));
+  if (missing.length || surplus.length) {
+    const details = [];
+    if (missing.length) details.push(`missing: ${missing.join(', ')}`);
+    if (surplus.length) details.push(`surplus: ${surplus.join(', ')}`);
+    throw new Error(
+      `--sequences ${mode} requires exactly [${expected.join(', ')}], got [${MODALITIES.filter((m) => supplied.has(m)).join(', ') || 'none'}] (${details.join('; ')}).`,
+    );
+  }
+  return mode;
+}
 
 const product = (shape) => shape[0] * shape[1] * shape[2];
 

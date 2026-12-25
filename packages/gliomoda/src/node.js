@@ -19,7 +19,15 @@ import {
 } from '@neurodesk/brats-preprocess/node';
 import packageJson from '../package.json' with { type: 'json' };
 import { MODELS, manifest, modelById } from './models.js';
-import { MODALITIES, modeFor, segmentGlioma, thresholdRegionProbabilities } from './pipeline.js';
+import {
+  MODALITIES,
+  SEQUENCE_PRESETS,
+  assertRequestedSequences,
+  modeFor,
+  segmentGlioma,
+  thresholdRegionProbabilities,
+  validateSequencesOption,
+} from './pipeline.js';
 import { caseName, segmentationResults } from './results.js';
 
 process.env.ORT_DISABLE_TELEMETRY = '1';
@@ -40,6 +48,7 @@ export const BUNDLED_MODEL_IDS = Object.freeze([
   't1c-t2f-t1n-t2w',
 ]);
 export const BUNDLED_MODELS = Object.freeze(BUNDLED_MODEL_IDS.map((id) => modelById(id)));
+export { SEQUENCE_PRESETS, assertRequestedSequences, validateSequencesOption };
 
 const offlineDefault = () => process.env.NEURODESK_OFFLINE === '1';
 
@@ -194,6 +203,7 @@ export async function runGlioModa({
   resEncL = false,
   preprocess = 'auto',
   skullStrip = 'synthstrip',
+  sequences = 'auto',
   threads,
   cacheDir = defaultCacheDir(),
   offline = offlineDefault(),
@@ -204,15 +214,16 @@ export async function runGlioModa({
   if (!outputDir) throw new Error('An output directory is required.');
   validatePreprocessMode(preprocess);
   validateSkullStripMethod(skullStrip);
+  const requestedSequences = validateSequencesOption(sequences);
   const supplied = Object.entries(inputs || {}).filter(([, p]) => Boolean(p));
   if (!supplied.length) throw new Error('At least one input sequence (t1c, t2f, t1n, or t2w) is required.');
+  const roles = supplied.map(([role]) => role);
+  assertRequestedSequences(roles, requestedSequences);
+  const model = selectModelForRoles(roles, { resEncL });
   const destDir = resolve(outputDir);
   const outputClaim = await claimOutputDir(destDir, { overwrite: true, tool: 'gliomoda' });
 
   try {
-    const roles = supplied.map(([role]) => role);
-    const model = selectModelForRoles(roles, { resEncL });
-
     const volumes = {};
     for (const [role, filePath] of supplied) {
       if (!model.channels.includes(role)) continue;
@@ -307,6 +318,8 @@ export async function runGlioModa({
     const elapsedSeconds = Number(((performance.now() - started) / 1000).toFixed(2));
     const summary = {
       model: model.id,
+      sequences: model.channels,
+      requested_sequences: requestedSequences,
       channels: model.channels,
       mirror,
       preprocessed: prep.preprocessed,
@@ -356,7 +369,7 @@ export async function runGlioModa({
         schemaVersion: 1,
         app: 'gliomoda',
         operation: 'segment',
-        parameters: { mirror, resEncL, preprocess, skullStrip, threads: numThreads },
+        parameters: { mirror, resEncL, preprocess, skullStrip, sequences: requestedSequences, threads: numThreads },
         summary,
         artifacts,
       };

@@ -18,6 +18,8 @@ Options:
   --t2w <file>            T2-weighted volume (native or BraTS/SRI24)
   --preprocess <mode>     Preprocessing mode: auto (default), always, never
   --skull-strip <method>  Brain extraction: synthstrip (default), bet, mindgrab, none
+  --sequences <set>       Required sequence set: auto (default), t1c, t1c-t2f, t1c-t1n,
+                          t1c-t2w, t1c-t1n-t2w, t1c-t2f-t1n-t2w
   --no-mirror             Disable 7-pass mirror TTA (faster CPU inference)
   --res-enc-l             Use the 4-sequence ResEncL model (requires all 4 modalities)
   --threads <n>           CPU threads for ONNX Runtime
@@ -59,6 +61,7 @@ async function main() {
       t2w: { type: 'string' },
       preprocess: { type: 'string', default: 'auto' },
       'skull-strip': { type: 'string', default: 'synthstrip' },
+      sequences: { type: 'string', default: 'auto' },
       'no-mirror': { type: 'boolean', default: false },
       'res-enc-l': { type: 'boolean', default: false },
       threads: { type: 'string' },
@@ -102,6 +105,7 @@ async function main() {
     resEncL: values['res-enc-l'],
     preprocess: values.preprocess,
     skullStrip: values['skull-strip'],
+    sequences: values.sequences,
     threads,
     cacheDir,
     offline: values.offline || process.env.NEURODESK_OFFLINE === '1',

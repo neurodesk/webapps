@@ -138,6 +138,22 @@
             "default": false
           }
         },
+        "extraOptions": {
+          "sequences": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "t1c",
+              "t1c-t2f",
+              "t1c-t1n",
+              "t1c-t2w",
+              "t1c-t1n-t2w",
+              "t1c-t2f-t1n-t2w"
+            ],
+            "default": "auto",
+            "description": "Required input sequence set: auto chooses the model from supplied images; an explicit set refuses missing or surplus sequences before processing."
+          }
+        },
         "invocation": {
           "args": ["{input:t1c}", "{output_dir}", "--offline", "--threads", "{threads}", "--report", "{report}"],
           "optionalArgs": {
@@ -148,6 +164,7 @@
           "optionArgs": {
             "preprocess": ["--preprocess", "{opt:preprocess}"],
             "skullStrip": ["--skull-strip", "{opt:skullStrip}"],
+            "sequences": ["--sequences", "{opt:sequences}"],
             "mirror": { "false": ["--no-mirror"] }
           },
           "timeoutSecs": 3000,

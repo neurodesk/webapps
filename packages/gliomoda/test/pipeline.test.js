@@ -1,6 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import {
+  MODALITIES,
+  SEQUENCE_PRESETS,
+  assertRequestedSequences,
   boundingBox,
   checkAtlasGrid,
   f16round,
@@ -14,6 +24,7 @@ import {
   regionLabels,
   segmentGlioma,
   thresholdRegionProbabilities,
+  validateSequencesOption,
   windowStarts,
 } from '../src/pipeline.js';
 import { caseName, compareLabels, segmentationResults, volumeRows, volumeTable } from '../src/results.js';
@@ -212,4 +223,77 @@ test('returnProbabilities reproduces regionLabels and segmentationResults emits 
   assert.equal(pack.brainMask.name, 'case1_gliomoda_brain_mask.nii');
   assert.match(pack.table.text, /^label\tstructure\tvoxels\tvolume_ml\tgrid\n/);
   assert.match(pack.table.text, /\tnative\n/);
+});
+
+test('explicit --sequences presets accept exact sets and refuse missing or surplus sequences before processing', async (t) => {
+  assert.equal(validateSequencesOption('auto'), 'auto');
+  assert.throws(() => validateSequencesOption('bogus'), /Invalid --sequences/);
+  assert.equal(assertRequestedSequences(['t1c', 't2f'], 'auto'), 'auto');
+
+  const explicit = SEQUENCE_PRESETS.filter((p) => p !== 'auto');
+  assert.deepEqual(explicit, ['t1c', 't1c-t2f', 't1c-t1n', 't1c-t2w', 't1c-t1n-t2w', 't1c-t2f-t1n-t2w']);
+  for (const preset of explicit) {
+    const exact = preset.split('-');
+    assert.equal(assertRequestedSequences(exact, preset), preset);
+    assert.equal(assertRequestedSequences([...exact].reverse(), preset), preset);
+
+    // Missing one required sequence
+    const dropped = exact[exact.length - 1];
+    assert.throws(
+      () => assertRequestedSequences(exact.slice(0, -1), preset),
+      new RegExp(`missing:.*${dropped}`),
+      `${preset} must refuse missing ${dropped}`,
+    );
+
+    // Surplus sequence (where another modality exists)
+    const extra = MODALITIES.find((m) => !exact.includes(m));
+    if (extra) {
+      assert.throws(
+        () => assertRequestedSequences([...exact, extra], preset),
+        new RegExp(`surplus:.*${extra}`),
+        `${preset} must refuse surplus ${extra}`,
+      );
+    }
+  }
+
+  // CLI must refuse mismatched --sequences before reading nonexistent files or creating output_dir.
+  const scratch = await mkdtemp(join(tmpdir(), 'gliomoda-seq-cli-'));
+  t.after(() => rm(scratch, { recursive: true, force: true }));
+  const binPath = fileURLToPath(new URL('../bin/gliomoda.js', import.meta.url));
+  const outDir = join(scratch, 'should-not-be-created');
+  const execFileAsync = promisify(execFile);
+
+  await assert.rejects(
+    execFileAsync(process.execPath, [
+      binPath,
+      join(scratch, 'missing-t1c.nii.gz'),
+      outDir,
+      '--sequences',
+      't1c-t2f',
+      '--offline',
+    ]),
+    (err) => {
+      assert.match(err.stderr, /missing: t2f/);
+      return true;
+    },
+  );
+  assert.equal(existsSync(outDir), false, 'output dir must not be created when --sequences check fails');
+
+  await assert.rejects(
+    execFileAsync(process.execPath, [
+      binPath,
+      join(scratch, 'missing-t1c.nii.gz'),
+      outDir,
+      '--t2f',
+      join(scratch, 'missing-t2f.nii.gz'),
+      '--sequences',
+      't1c',
+      '--offline',
+    ]),
+    (err) => {
+      assert.match(err.stderr, /surplus: t2f/);
+      return true;
+    },
+  );
+  assert.equal(existsSync(outDir), false, 'output dir must not be created on surplus sequence');
 });
