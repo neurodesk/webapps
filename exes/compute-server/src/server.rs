@@ -209,17 +209,6 @@ pub fn validate(config: &ServeConfig, tools: &[Arc<dyn Tool>]) -> io::Result<Vec
     Ok(addrs)
 }
 
-/// The address that `listen` names, also by a host name.
-pub fn address(listen: &str) -> io::Result<SocketAddr> {
-    let found = listen.to_socket_addrs().map(|mut found| found.next());
-    match found {
-        Ok(Some(address)) => Ok(address),
-        Ok(None) => Err(format!("cannot listen on '{listen}': no address found")),
-        Err(error) => Err(format!("cannot listen on '{listen}': {error}")),
-    }
-    .map_err(io::Error::other)
-}
-
 /// Loads the certificate the server would present.
 pub async fn certificate(cert: &Path, key: &Path) -> io::Result<RustlsConfig> {
     RustlsConfig::from_pem_file(cert, key)

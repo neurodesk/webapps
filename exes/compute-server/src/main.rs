@@ -1295,7 +1295,7 @@ async fn pull(args: ServeArgs) -> Result<(), String> {
         .await
         .map_err(ResolveError::into_message)?
         .config;
-    if config.runner == RunnerKind::Apptainer && args.image.is_none() {
+    if config.runner == RunnerKind::Apptainer {
         std::fs::create_dir_all(&config.data_dir)
             .map_err(|error| format!("cannot create {}: {error}", config.data_dir.display()))?;
     }

@@ -158,6 +158,10 @@ esac
 /// inside another container, and `hangs` does not end; the others run anything
 /// but `true` as a job.
 const APPTAINER: &str = r#"#!/bin/sh
+if [ "$1" = pull ]; then
+  : > "$2"
+  exit
+fi
 [ "$1 $2" = 'exec --containall' ] || exit 9
 all_args="$*"
 while [ "$1" = "${1%.simg}" ]; do
@@ -725,6 +729,63 @@ fn run(arguments: &[&str], environment: &[(&str, &str)]) -> (Option<i32>, String
     (output.status.code(), String::from_utf8(text).unwrap())
 }
 
+/// Runs the binary with explicit arguments (without adding `--data-dir`) and a
+/// bounded wait + kill guard so a broken refusal that keeps serving cannot hang.
+fn run_bounded(
+    arguments: &[&str],
+    environment: &[(&str, &str)],
+    remove_env: &[&str],
+) -> (Option<i32>, String) {
+    use std::io::Read;
+    struct ChildGuard(std::process::Child);
+    impl Drop for ChildGuard {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let path = std::env::var("PATH").unwrap_or_default();
+    let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_neurodesk-compute"));
+    cmd.args(arguments)
+        .env("PATH", format!("{}:{path}", stand_ins().display()))
+        .envs(environment.iter().copied())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    for var in remove_env {
+        cmd.env_remove(var);
+    }
+    let mut child = ChildGuard(cmd.spawn().unwrap());
+    let mut stdout = child.0.stdout.take().unwrap();
+    let mut stderr = child.0.stderr.take().unwrap();
+    let out = std::thread::spawn(move || {
+        let mut buf = String::new();
+        let _ = stdout.read_to_string(&mut buf);
+        buf
+    });
+    let err = std::thread::spawn(move || {
+        let mut buf = String::new();
+        let _ = stderr.read_to_string(&mut buf);
+        buf
+    });
+    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    let status = loop {
+        if let Some(status) = child.0.try_wait().unwrap() {
+            break status;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{arguments:?} did not exit within 15s"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let text = format!(
+        "{}{}",
+        out.join().unwrap_or_default(),
+        err.join().unwrap_or_default()
+    );
+    (status.code(), text)
+}
+
 #[test]
 fn doctor_exits_with_0_only_when_serve_would_start_with_a_tool_that_is_ready() {
     let package = stand_ins().join("python").display().to_string();
@@ -937,7 +998,6 @@ fn doctor_exits_with_0_only_when_serve_would_start_with_a_tool_that_is_ready() {
     std::fs::write(&blocker, b"file").unwrap();
     let unusable = blocker.join("data");
     let unusable_str = unusable.to_str().unwrap();
-    let path = std::env::var("PATH").unwrap_or_default();
     for (subcommand, expected) in [
         (
             "doctor",
@@ -950,8 +1010,8 @@ fn doctor_exits_with_0_only_when_serve_would_start_with_a_tool_that_is_ready() {
         ),
         ("serve", &["cannot create", unusable_str][..]),
     ] {
-        let output = std::process::Command::new(env!("CARGO_BIN_EXE_neurodesk-compute"))
-            .args([
+        let (code, text) = run_bounded(
+            &[
                 subcommand,
                 "--runner",
                 "simulate",
@@ -960,12 +1020,11 @@ fn doctor_exits_with_0_only_when_serve_would_start_with_a_tool_that_is_ready() {
                 "127.0.0.1:0",
                 "--data-dir",
                 unusable_str,
-            ])
-            .env("PATH", format!("{}:{path}", stand_ins().display()))
-            .output()
-            .unwrap();
-        let text = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
-        assert_eq!(output.status.code(), Some(1), "{subcommand}\n{text}");
+            ],
+            &[],
+            &[],
+        );
+        assert_eq!(code, Some(1), "{subcommand}\n{text}");
         for part in expected {
             assert!(text.contains(part), "{subcommand} lacks {part}\n{text}");
         }
@@ -987,8 +1046,8 @@ fn doctor_exits_with_0_only_when_serve_would_start_with_a_tool_that_is_ready() {
             ),
             ("serve", &["chmod 600"][..]),
         ] {
-            let output = std::process::Command::new(env!("CARGO_BIN_EXE_neurodesk-compute"))
-                .args([
+            let (code, text) = run_bounded(
+                &[
                     subcommand,
                     "--runner",
                     "simulate",
@@ -998,13 +1057,11 @@ fn doctor_exits_with_0_only_when_serve_would_start_with_a_tool_that_is_ready() {
                     "127.0.0.1:0",
                     "--data-dir",
                     shared_str,
-                ])
-                .env("PATH", format!("{}:{path}", stand_ins().display()))
-                .env_remove("NEURODESK_COMPUTE_TOKEN")
-                .output()
-                .unwrap();
-            let text = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
-            assert_eq!(output.status.code(), Some(1), "{subcommand}\n{text}");
+                ],
+                &[],
+                &["NEURODESK_COMPUTE_TOKEN"],
+            );
+            assert_eq!(code, Some(1), "{subcommand}\n{text}");
             for part in expected {
                 assert!(text.contains(part), "{subcommand} lacks {part}\n{text}");
             }
@@ -1094,10 +1151,49 @@ fn help_hides_pairing_code_from_environment() {
 fn pull_only_pulls() {
     let directory = tempfile::tempdir().unwrap();
     let calls = directory.path().join("calls");
-    let arguments = ["pull", "--runner", "docker", "--image", "works"];
-    let (status, text) = run(&arguments, &[("DOCKER_CALLS", calls.to_str().unwrap())]);
+    let docker_data = directory.path().join("docker-data");
+    let (status, text) = run_bounded(
+        &[
+            "pull",
+            "--runner",
+            "docker",
+            "--data-dir",
+            docker_data.to_str().unwrap(),
+            "--image",
+            "works",
+        ],
+        &[("DOCKER_CALLS", calls.to_str().unwrap())],
+        &[],
+    );
     assert_eq!(status, Some(0), "{text}");
     assert_eq!(std::fs::read_to_string(calls).unwrap(), "pull works\n");
+    assert!(
+        !docker_data.exists(),
+        "docker pull should not create unused data dir"
+    );
+
+    // Apptainer pull always creates --data-dir, also with an explicit --image inside it.
+    let apptainer_data = directory.path().join("new-apptainer-data");
+    let custom_image = apptainer_data.join("custom.simg");
+    let (status, text) = run_bounded(
+        &[
+            "pull",
+            "--runner",
+            "apptainer",
+            "--data-dir",
+            apptainer_data.to_str().unwrap(),
+            "--image",
+            custom_image.to_str().unwrap(),
+        ],
+        &[],
+        &[],
+    );
+    assert_eq!(status, Some(0), "{text}");
+    assert!(
+        custom_image.is_file(),
+        "expected apptainer pull to create {}:\n{text}",
+        custom_image.display()
+    );
 }
 
 fn job_dir(data: &Path, job: &Value) -> std::path::PathBuf {
