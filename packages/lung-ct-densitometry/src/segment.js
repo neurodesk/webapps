@@ -141,18 +141,84 @@ export function segmentLungAuto(huData, dims, opts = {}) {
   const { nSlices, nu, nv, strideS, strideU, strideV } = sliceGeometry(dims, axialAxis);
   const sliceSize = nu * nv;
 
-  // Step 1: Slice-wise 4-connected exterior-air removal -> internal air mask in Uint8Array (0 or 1).
-  // Reuses a single 2D slice flag buffer + Int32Array BFS queue across all slices (~2 MB on 512x512).
+  // Step 1: Slice-wise 4-connected exterior-air & exterior-padding removal -> internal air mask.
+  // Treats non-finite border voxels (NaN/Inf) and border-connected constant padding (e.g. 0 HU
+  // from resampling/registration onto a larger grid, or circular FOV padding set to 0/NaN) as
+  // exterior so room air inside the padding is properly flooded and never counted as lung.
   const internal = new Uint8Array(nVoxels);
   const sliceAir = new Uint8Array(sliceSize);
+  const sliceFill = new Uint8Array(sliceSize);
   const sliceExt = new Uint8Array(sliceSize);
   const q2d = new Int32Array(sliceSize);
   let internalCount = 0;
+  let exteriorFillVoxels = 0;
+
+  const hasBorderRun = (baseS, targetVal) => {
+    const minRun = Math.min(6, Math.max(3, Math.min(nu, nv)));
+    // Top and bottom rows
+    for (const v of [0, nv - 1]) {
+      const baseSV = baseS + v * strideV;
+      let run = 0;
+      for (let u = 0; u < nu; u++) {
+        if (huData[baseSV + u * strideU] === targetVal) {
+          run++;
+          if (run >= minRun) return true;
+        } else {
+          run = 0;
+        }
+      }
+    }
+    // Left and right columns
+    for (const u of [0, nu - 1]) {
+      const baseSU = baseS + u * strideU;
+      let run = 0;
+      for (let v = 0; v < nv; v++) {
+        if (huData[baseSU + v * strideV] === targetVal) {
+          run++;
+          if (run >= minRun) return true;
+        } else {
+          run = 0;
+        }
+      }
+    }
+    return false;
+  };
 
   for (let s = 0; s < nSlices; s++) {
     const baseS = s * strideS;
     let qTail = 0;
+    sliceFill.fill(0);
     sliceExt.fill(0);
+
+    // Detect border-connected constant non-air padding values on this slice:
+    // - exact 0 HU with a contiguous border run (universal resampling/padding fill), or
+    // - any constant non-air value shared by all 4 corners with a contiguous border run.
+    const fillValues = [];
+    if (autoUpperHu < 0 && hasBorderRun(baseS, 0)) {
+      fillValues.push(0);
+    }
+    const c00 = huData[baseS];
+    const c10 = huData[baseS + (nu - 1) * strideU];
+    const c01 = huData[baseS + (nv - 1) * strideV];
+    const c11 = huData[baseS + (nu - 1) * strideU + (nv - 1) * strideV];
+    if (
+      Number.isFinite(c00)
+      && c00 > autoUpperHu
+      && c00 === c10
+      && c00 === c01
+      && c00 === c11
+      && !fillValues.includes(c00)
+      && hasBorderRun(baseS, c00)
+    ) {
+      fillValues.push(c00);
+    }
+
+    // Phase A: Flood-fill border-connected non-finite voxels and exact constant fill regions.
+    let fillTail = 0;
+    const hasFill0 = fillValues.length > 0;
+    const fill0 = hasFill0 ? fillValues[0] : Number.NaN;
+    const hasFill1 = fillValues.length > 1;
+    const fill1 = hasFill1 ? fillValues[1] : Number.NaN;
 
     for (let v = 0; v < nv; v++) {
       const rowOff = v * nu;
@@ -164,14 +230,78 @@ export function segmentLungAuto(huData, dims, opts = {}) {
         const isAir = Number.isFinite(h) && h <= autoUpperHu ? 1 : 0;
         const p = rowOff + u;
         sliceAir[p] = isAir;
-        if (isAir && (isBorderV || u === 0 || u === nu - 1)) {
+        if (isBorderV || u === 0 || u === nu - 1) {
+          if (!Number.isFinite(h) || (hasFill0 && h === fill0) || (hasFill1 && h === fill1)) {
+            sliceFill[p] = 1;
+            q2d[fillTail++] = p;
+          }
+        }
+      }
+    }
+
+    let fillHead = 0;
+    while (fillHead < fillTail) {
+      const p = q2d[fillHead++];
+      const u = p % nu;
+      const v = (p - u) / nu;
+      const baseUV = baseS + v * strideV + u * strideU;
+      if (u > 0) {
+        const np = p - 1;
+        if (!sliceFill[np]) {
+          const h = huData[baseUV - strideU];
+          if (!Number.isFinite(h) || (hasFill0 && h === fill0) || (hasFill1 && h === fill1)) {
+            sliceFill[np] = 1;
+            q2d[fillTail++] = np;
+          }
+        }
+      }
+      if (u + 1 < nu) {
+        const np = p + 1;
+        if (!sliceFill[np]) {
+          const h = huData[baseUV + strideU];
+          if (!Number.isFinite(h) || (hasFill0 && h === fill0) || (hasFill1 && h === fill1)) {
+            sliceFill[np] = 1;
+            q2d[fillTail++] = np;
+          }
+        }
+      }
+      if (v > 0) {
+        const np = p - nu;
+        if (!sliceFill[np]) {
+          const h = huData[baseUV - strideV];
+          if (!Number.isFinite(h) || (hasFill0 && h === fill0) || (hasFill1 && h === fill1)) {
+            sliceFill[np] = 1;
+            q2d[fillTail++] = np;
+          }
+        }
+      }
+      if (v + 1 < nv) {
+        const np = p + nu;
+        if (!sliceFill[np]) {
+          const h = huData[baseUV + strideV];
+          if (!Number.isFinite(h) || (hasFill0 && h === fill0) || (hasFill1 && h === fill1)) {
+            sliceFill[np] = 1;
+            q2d[fillTail++] = np;
+          }
+        }
+      }
+    }
+    exteriorFillVoxels += fillTail;
+
+    // Phase B: Seed exterior BFS from border air AND detected exterior fill pixels,
+    // then flood 4-connectedly through exterior air (and fill).
+    for (let v = 0; v < nv; v++) {
+      const rowOff = v * nu;
+      const isBorderV = v === 0 || v === nv - 1;
+      for (let u = 0; u < nu; u++) {
+        const p = rowOff + u;
+        if (sliceFill[p] || (sliceAir[p] && (isBorderV || u === 0 || u === nu - 1))) {
           sliceExt[p] = 1;
           q2d[qTail++] = p;
         }
       }
     }
 
-    // 4-connected BFS on exterior air
     let qHead = 0;
     while (qHead < qTail) {
       const p = q2d[qHead++];
@@ -179,28 +309,28 @@ export function segmentLungAuto(huData, dims, opts = {}) {
       const v = (p - u) / nu;
       if (u > 0) {
         const np = p - 1;
-        if (sliceAir[np] && !sliceExt[np]) {
+        if ((sliceAir[np] || sliceFill[np]) && !sliceExt[np]) {
           sliceExt[np] = 1;
           q2d[qTail++] = np;
         }
       }
       if (u + 1 < nu) {
         const np = p + 1;
-        if (sliceAir[np] && !sliceExt[np]) {
+        if ((sliceAir[np] || sliceFill[np]) && !sliceExt[np]) {
           sliceExt[np] = 1;
           q2d[qTail++] = np;
         }
       }
       if (v > 0) {
         const np = p - nu;
-        if (sliceAir[np] && !sliceExt[np]) {
+        if ((sliceAir[np] || sliceFill[np]) && !sliceExt[np]) {
           sliceExt[np] = 1;
           q2d[qTail++] = np;
         }
       }
       if (v + 1 < nv) {
         const np = p + nu;
-        if (sliceAir[np] && !sliceExt[np]) {
+        if ((sliceAir[np] || sliceFill[np]) && !sliceExt[np]) {
           sliceExt[np] = 1;
           q2d[qTail++] = np;
         }
@@ -432,5 +562,6 @@ export function segmentLungAuto(huData, dims, opts = {}) {
     keptComponents,
     topComponents,
     segmentedVoxels,
+    exteriorFillVoxels,
   };
 }

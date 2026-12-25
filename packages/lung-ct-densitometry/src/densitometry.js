@@ -265,6 +265,11 @@ export function analyzeLungCtVolume(input, options = {}) {
     throw new Error("No finite CT voxels exist inside the lung mask.");
   }
 
+  if (autoSegmented && wholeStats.volumeMl > 12000) {
+    warnings.push(
+      `Automatic lung mask volume (${wholeStats.volumeMl.toFixed(0)} mL) exceeds 12 L and may include exterior room air; review the mask overlay or supply an anatomical lung mask.`
+    );
+  }
   if (wholeStats.perc15Hu < -1000) {
     warnings.push(
       `Perc15 (${wholeStats.perc15Hu.toFixed(1)} HU) is below -1000 HU, yielding negative unadjusted PD15 (${wholeStats.pd15UnadjGL.toFixed(1)} g/L); check scanner air calibration.`
@@ -322,6 +327,7 @@ export function analyzeLungCtVolume(input, options = {}) {
       componentCount: segInfo ? segInfo.componentCount : null,
       keptComponents: segInfo ? segInfo.keptComponents : null,
       topComponents: segInfo ? segInfo.topComponents : null,
+      exteriorFillVoxels: segInfo ? segInfo.exteriorFillVoxels : 0,
       maskVoxels: wholeCount,
       validVoxels: wholeStats.voxelCount,
       nonFiniteVoxels: wholeStats.nonFiniteVoxels,

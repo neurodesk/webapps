@@ -246,4 +246,53 @@ describe("axial axis orientation, sheared affine volume, and automatic lung segm
     );
     assert.ok(resDrop.warnings.some((w) => /excluded a second component/.test(w)));
   });
+
+  it("excludes room air inside 0-HU or NaN resampled/circular border padding instead of counting it as lung", () => {
+    // 24x24x10 axial phantom:
+    // outer border ring (x<3 || x>=21 || y<3 || y>=21) = 0 HU (or NaN) padding
+    // inside ring (3..20) = -1000 HU room air
+    // patient torso (6..17) = +50 HU soft tissue
+    // enclosed lung (8..15, z=2..7) = -750 HU (8*8*6 = 384 voxels)
+    const dims = [24, 24, 10];
+    const [nx, ny, nz] = dims;
+    const ix = (x, y, z) => x + nx * (y + ny * z);
+    const buildPadded = (padValue) => {
+      const vol = new Float32Array(nx * ny * nz).fill(-1000);
+      for (let z = 0; z < nz; z++) {
+        for (let y = 0; y < ny; y++) {
+          for (let x = 0; x < nx; x++) {
+            if (x < 3 || x >= 21 || y < 3 || y >= 21) {
+              vol[ix(x, y, z)] = padValue;
+            } else if (x >= 6 && x <= 17 && y >= 6 && y <= 17) {
+              vol[ix(x, y, z)] = 50;
+            }
+          }
+        }
+      }
+      for (let z = 2; z <= 7; z++) {
+        for (let y = 8; y <= 15; y++) {
+          for (let x = 8; x <= 15; x++) {
+            vol[ix(x, y, z)] = -750;
+          }
+        }
+      }
+      return vol;
+    };
+
+    const baselineAir = buildPadded(-1000);
+    const zeroPad = buildPadded(0);
+    const nanPad = buildPadded(Number.NaN);
+
+    const resBase = analyzeLungCtVolume({ data: baselineAir, dims, spacingMm: [1, 1, 1] });
+    const resZero = analyzeLungCtVolume({ data: zeroPad, dims, spacingMm: [1, 1, 1] });
+    const resNan = analyzeLungCtVolume({ data: nanPad, dims, spacingMm: [1, 1, 1] });
+
+    for (const r of [resBase, resZero, resNan]) {
+      assert.equal(r.roiSummary[0].voxelCount, 384, "must segment only enclosed lung, not room air");
+      assert.ok(Math.abs(r.roiSummary[0].meanHu - -750) < 1e-6);
+      assert.equal(r.roiSummary[0].laa950Pct, 0);
+    }
+    assert.ok(resZero.diagnostics.exteriorFillVoxels > 0);
+    assert.ok(resNan.diagnostics.exteriorFillVoxels > 0);
+  });
 });
