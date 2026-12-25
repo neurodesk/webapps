@@ -820,22 +820,26 @@ export async function analyzeSingleCellDataset({
   const companionSuffixRe = /(?:^|[_\-.])(?:projection|umap|t-?sne|pca|embeddings?|clusters?|metadata|meta|annotations?|tissue_positions(?:_list)?)$/i;
   const barcodesSuffixRe = /(?:^|[_\-.])barcodes?$/i;
   const featuresSuffixRe = /(?:^|[_\-.])(?:features?|genes?)$/i;
-  const nameSegments = (name) => {
+  const resolveFileRole = (name) => {
     const base = String(name || '').split(/[/\\]/).pop() || '';
     const parts = base.split('.');
     let end = parts.length;
     while (end > 1 && roleExtRe.test(parts[end - 1])) end -= 1;
-    return parts.slice(0, end);
+    // Rightmost recognized role segment decides (e.g. `sample.barcodes.umap.csv` -> companion,
+    // `gene_expression_projection.v2.csv` -> companion, `x.genes.umap.csv` -> companion).
+    for (let i = end - 1; i >= 0; i--) {
+      const seg = parts[i];
+      if (companionSuffixRe.test(seg)) return 'companion';
+      if (barcodesSuffixRe.test(seg)) return 'barcodes';
+      if (featuresSuffixRe.test(seg)) return 'features';
+    }
+    return null;
   };
-  const matchesRole = (name, re) => {
-    const segs = nameSegments(name);
-    return segs.some((seg) => re.test(seg));
-  };
-  const barcodesFile = nonMtx.find((f) => matchesRole(f.name, barcodesSuffixRe))
-    ?? nonMtx.find((f) => /barcode/i.test(f.name || '') && !matchesRole(f.name, featuresSuffixRe) && !matchesRole(f.name, companionSuffixRe));
+  const barcodesFile = nonMtx.find((f) => resolveFileRole(f.name) === 'barcodes')
+    ?? nonMtx.find((f) => /barcode/i.test(f.name || '') && resolveFileRole(f.name) === null);
   const remainingForFeatures = nonMtx.filter((f) => f !== barcodesFile);
-  const featuresFile = remainingForFeatures.find((f) => matchesRole(f.name, featuresSuffixRe))
-    ?? remainingForFeatures.find((f) => /(?:feature|gene)/i.test(f.name || '') && !matchesRole(f.name, companionSuffixRe));
+  const featuresFile = remainingForFeatures.find((f) => resolveFileRole(f.name) === 'features')
+    ?? remainingForFeatures.find((f) => /(?:feature|gene)/i.test(f.name || '') && resolveFileRole(f.name) === null);
   const companionFiles = nonMtx.filter((f) => f !== barcodesFile && f !== featuresFile);
 
   let barcodes = [];

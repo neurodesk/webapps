@@ -1288,20 +1288,25 @@ test('R-style design never falls back to covariates when explicit sample has 0 m
   assert.equal(longRes.topHits[0].snp, 'rsFinal');
   assert.ok(elapsedMs < 500, `expected linear-time deferred GWAS streaming (<500ms), took ${elapsedMs.toFixed(1)}ms`);
 
-  // CHR-first R export with LOG10P + SNP must not let row numbers 1,2 override shifted SNP evidence
-  const chrFirstLog10 = [
-    'CHR,BP,LOG10P,SNP',
-    '1,2,100,NA,rs1',
-    '2,2,200,8,rsHit',
-  ].join('\n');
-  for (const res of [
-    await analyzeGwasStream(chrFirstLog10, { suggestiveP: 0.01 }),
-    analyzeGwasTable(await parseDelimitedTable(chrFirstLog10), { suggestiveP: 0.01 }),
-  ]) {
-    assert.equal(res.validRows, 1);
-    assert.equal(res.chromosomes[0].chrom, '2');
-    assert.equal(res.topHits[0].snp, 'rsHit');
-    assert.ok(Math.abs(res.topHits[0].negLog10P - 8) < 1e-9);
+  // CHR-first LOG10P + SNP parity between streaming and table across 0, 1, 50, and 400 leading NA rows, with/without R row names
+  for (const naCount of [0, 1, 50, 400]) {
+    for (const rStyle of [false, true]) {
+      const naRows = Array.from({ length: naCount }, (_, i) => (
+        rStyle ? `${i + 1},2,${100 + i},NA,rsNA${i + 1}` : `2,${100 + i},NA,rsNA${i + 1}`
+      ));
+      const hitRow = rStyle ? `${naCount + 1},2,200,8,rsHit` : '2,200,8,rsHit';
+      const csv = ['CHR,BP,LOG10P,SNP', ...naRows, hitRow].join('\n');
+      const sRes = await analyzeGwasStream(csv, { suggestiveP: 0.01 });
+      const tRes = analyzeGwasTable(await parseDelimitedTable(csv), { suggestiveP: 0.01 });
+      assert.deepEqual(sRes.columns, tRes.columns);
+      assert.equal(sRes.validRows, 1);
+      assert.equal(tRes.validRows, 1);
+      assert.equal(sRes.chromosomes[0].chrom, '2');
+      assert.equal(sRes.topHits[0].snp, 'rsHit');
+      assert.equal(tRes.topHits[0].snp, 'rsHit');
+      assert.ok(Math.abs(sRes.topHits[0].negLog10P - 8) < 1e-9);
+      assert.ok(Math.abs(tRes.topHits[0].negLog10P - 8) < 1e-9);
+    }
   }
 
   // Disqualified unshifted alignment in streaming GWAS must never win after a single numeric SNP row
@@ -1320,16 +1325,42 @@ test('R-style design never falls back to covariates when explicit sample has 0 m
     assert.ok(Math.abs(res.topHits[0].negLog10P - 8) < 1e-9);
   }
 
-  // Versioned multi-extension companion filenames (e.g. gene_expression_projection.v2.csv) stay classified as companions
+  // Rightmost recognized role segment decides for multi-extension & competing-name single-cell companions
   const mtx = '%%MatrixMarket matrix coordinate integer general\n2 3 3\n1 1 50\n1 2 40\n2 3 60\n';
+  const gzMtx = gzipSync(Buffer.from(mtx));
+  const gzFeatures = gzipSync(Buffer.from('E1\tCD3D\nE2\tMS4A1\n'));
+  const umapCsv = 'barcode,UMAP_1,UMAP_2\nC1,1.5,-2.5\nC2,3.0,4.0\nC3,-1.0,2.0\n';
+
   const verRes = await analyzeSingleCellDataset({
     files: [
       new File([mtx], 'matrix.mtx'),
       new File(['C1\nC2\nC3\n'], 'barcodes.tsv'),
-      new File(['barcode,UMAP_1,UMAP_2\nC1,1.5,-2.5\nC2,3.0,4.0\nC3,-1.0,2.0\n'], 'gene_expression_projection.v2.csv'),
+      new File([umapCsv], 'gene_expression_projection.v2.csv'),
       new File(['E1\tCD3D\nE2\tMS4A1\n'], 'gene_names.tsv'),
     ],
   });
   assert.deepEqual(verRes.genes, ['CD3D', 'MS4A1']);
   assert.ok(Math.abs(verRes.cells[0].x - 1.5) < 1e-5);
+
+  const competingRes = await analyzeSingleCellDataset({
+    files: [
+      new File([umapCsv], 'sample.barcodes.umap.csv'),
+      new File(['C1\nC2\nC3\n'], 'sample.barcodes.tsv'),
+      new File([gzMtx], 'matrix.mtx.gz'),
+      new File([gzFeatures], 'GSM123_x_features.tsv.gz'),
+    ],
+  });
+  assert.deepEqual(competingRes.genes, ['CD3D', 'MS4A1']);
+  assert.ok(Math.abs(competingRes.cells[0].x - 1.5) < 1e-5);
+
+  const competingGenesRes = await analyzeSingleCellDataset({
+    files: [
+      new File([umapCsv], 'x.genes.umap.csv'),
+      new File(['C1\nC2\nC3\n'], 'sample.barcodes.tsv'),
+      new File([gzMtx], 'matrix.mtx.gz'),
+      new File([gzFeatures], 'GSM123_x_features.tsv.gz'),
+    ],
+  });
+  assert.deepEqual(competingGenesRes.genes, ['CD3D', 'MS4A1']);
+  assert.ok(Math.abs(competingGenesRes.cells[0].x - 1.5) < 1e-5);
 });

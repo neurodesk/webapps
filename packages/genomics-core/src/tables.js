@@ -355,13 +355,13 @@ function decideGwasAlignmentFromStats(
 
   if (shiftedOk === 0 && unshiftedOk === 0) return 'inconclusive';
 
-  // Do not let weak unshifted matches with implausible chromosomes (e.g. BP=1 in P or BP in LOG10P)
+  // Do not let weak unshifted matches with implausible chromosomes or missing SNP IDs
   // finalize alignment while shifted rows show plausible chromosomes with missing P=NA.
   if (
     shiftedOk === 0
     && shiftedNaStructural > 0
     && shiftedViolations === 0
-    && unshiftedChromPlausible === 0
+    && (unshiftedChromPlausible === 0 || (shiftedSnpNonNumeric > 0 && unshiftedSnpNonNumeric === 0))
   ) {
     return 'inconclusive';
   }
@@ -369,7 +369,7 @@ function decideGwasAlignmentFromStats(
     unshiftedOk === 0
     && unshiftedNaStructural > 0
     && unshiftedViolations === 0
-    && shiftedChromPlausible === 0
+    && (shiftedChromPlausible === 0 || (unshiftedSnpNonNumeric > 0 && shiftedSnpNonNumeric === 0))
   ) {
     return 'inconclusive';
   }
@@ -1330,15 +1330,19 @@ export async function analyzeGwasStream(
   const streamStats = createGwasProbeStats();
 
   function updateDisqualification() {
+    const unshiftedNoEvidence = streamStats.unshiftedChromPlausible === 0
+      || (streamStats.shiftedSnpNonNumeric >= PROBE_ROWS && streamStats.unshiftedSnpNonNumeric === 0);
+    const shiftedNoEvidence = streamStats.shiftedChromPlausible === 0
+      || (streamStats.unshiftedSnpNonNumeric >= PROBE_ROWS && streamStats.shiftedSnpNonNumeric === 0);
     if (
       !unshiftedDisqualified
       && streamStats.shiftedOk === 0
       && streamStats.shiftedNaStructural >= PROBE_ROWS
       && streamStats.shiftedViolations === 0
-      && streamStats.unshiftedChromPlausible === 0
+      && unshiftedNoEvidence
       && (streamStats.unshiftedViolations > 0 || streamStats.unshiftedOk >= PROBE_ROWS)
     ) {
-      // Unshifted alignment has 0 plausible chromosomes across >=50 rows while shifted rows are structurally valid
+      // Unshifted alignment has no chromosome/SNP evidence across >=50 rows while shifted rows are structurally valid
       // with missing P/LOG10P; discard buffered unshifted-only rows so subsequent NA rows run in O(1) memory/time.
       unshiftedDisqualified = true;
       deferredTotalRows += informativeBuffer.length;
@@ -1349,7 +1353,7 @@ export async function analyzeGwasStream(
       && streamStats.unshiftedOk === 0
       && streamStats.unshiftedNaStructural >= PROBE_ROWS
       && streamStats.unshiftedViolations === 0
-      && streamStats.shiftedChromPlausible === 0
+      && shiftedNoEvidence
       && (streamStats.shiftedViolations > 0 || streamStats.shiftedOk >= PROBE_ROWS)
     ) {
       shiftedDisqualified = true;
