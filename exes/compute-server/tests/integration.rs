@@ -1594,29 +1594,56 @@ async fn insecure_http_refuses_non_loopback_and_leaves_no_data_dir() {
     }
 
     // CLI binary must also refuse before creating --data-dir.
-    for listen in [
-        "0.0.0.0:8765",
-        "[::]:8765",
-        "192.168.1.20:8765",
-        "compute.example:8765",
-    ] {
+    // Use port 0 with a bounded wait and ChildGuard so a broken refusal cannot hang.
+    for listen in ["0.0.0.0:0", "[::]:0", "192.168.1.20:0", "compute.example:0"] {
         let parent = tempfile::tempdir().unwrap();
         let data_dir = parent.path().join("cli-fresh-data");
-        let output = std::process::Command::new(env!("CARGO_BIN_EXE_neurodesk-compute"))
-            .args([
-                "serve",
-                "--runner",
-                "simulate",
-                "--insecure-http",
-                "--listen",
-                listen,
-                "--data-dir",
-                data_dir.to_str().unwrap(),
-            ])
-            .output()
-            .expect("spawn neurodesk-compute");
-        let text = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
-        assert_eq!(output.status.code(), Some(1), "{listen}\n{text}");
+        let mut child = ChildGuard(
+            std::process::Command::new(env!("CARGO_BIN_EXE_neurodesk-compute"))
+                .args([
+                    "serve",
+                    "--runner",
+                    "simulate",
+                    "--insecure-http",
+                    "--listen",
+                    listen,
+                    "--data-dir",
+                    data_dir.to_str().unwrap(),
+                ])
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .expect("spawn neurodesk-compute"),
+        );
+        let mut stdout = child.0.stdout.take().expect("piped stdout");
+        let mut stderr = child.0.stderr.take().expect("piped stderr");
+        let out_thread = std::thread::spawn(move || {
+            let mut buf = String::new();
+            let _ = stdout.read_to_string(&mut buf);
+            buf
+        });
+        let err_thread = std::thread::spawn(move || {
+            let mut buf = String::new();
+            let _ = stderr.read_to_string(&mut buf);
+            buf
+        });
+        let deadline = std::time::Instant::now() + Duration::from_secs(15);
+        let status = loop {
+            if let Some(status) = child.0.try_wait().expect("poll child") {
+                break status;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "{listen}: refused serve did not exit within 15s"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
+        let text = format!(
+            "{}{}",
+            out_thread.join().unwrap_or_default(),
+            err_thread.join().unwrap_or_default()
+        );
+        assert_eq!(status.code(), Some(1), "{listen}\n{text}");
         assert!(
             text.contains("--insecure-http")
                 && text.contains("SSH tunnel")
@@ -1633,7 +1660,7 @@ async fn insecure_http_refuses_non_loopback_and_leaves_no_data_dir() {
 
 #[tokio::test]
 async fn insecure_http_allows_loopback_and_https_allows_any_address() {
-    for listen in ["127.0.0.1:0", "127.0.1.1:0", "localhost:0"] {
+    for listen in ["127.0.0.1:0", "localhost:0"] {
         let data_dir = tempfile::tempdir().unwrap();
         let mut config = ServeConfig::simulated(data_dir.path().to_path_buf(), TOKEN);
         config.listen = listen.to_string();
@@ -1648,15 +1675,25 @@ async fn insecure_http_allows_loopback_and_https_allows_any_address() {
         running.shutdown().await;
     }
 
-    // IPv6 loopback is allowed by validation (and binds when the host supports IPv6).
-    let ipv6_dir = tempfile::tempdir().unwrap();
-    let mut ipv6 = ServeConfig::simulated(ipv6_dir.path().to_path_buf(), TOKEN);
-    ipv6.listen = "[::1]:0".to_string();
-    server::validate(&ipv6, &[]).expect("[::1] must pass validation");
-    if std::net::TcpListener::bind("[::1]:0").is_ok() {
-        let running = server::start(ipv6).await.expect("[::1] starts");
-        assert!(running.addr.ip().is_loopback(), "bound {}", running.addr);
-        running.shutdown().await;
+    // 127.0.0.0/8 and [::1] always pass validation, and bind where the OS configures them
+    // (macOS does not alias 127.0.1.1 on lo0 by default, and some hosts lack IPv6).
+    for listen in ["127.0.1.1:0", "[::1]:0"] {
+        let data_dir = tempfile::tempdir().unwrap();
+        let mut config = ServeConfig::simulated(data_dir.path().to_path_buf(), TOKEN);
+        config.listen = listen.to_string();
+        server::validate(&config, &[])
+            .unwrap_or_else(|error| panic!("{listen} must pass validation: {error}"));
+        if std::net::TcpListener::bind(listen).is_ok() {
+            let running = server::start(config)
+                .await
+                .unwrap_or_else(|error| panic!("{listen} starts: {error}"));
+            assert!(
+                running.addr.ip().is_loopback(),
+                "{listen} bound {}",
+                running.addr
+            );
+            running.shutdown().await;
+        }
     }
 
     // HTTPS on 0.0.0.0 remains allowed and unchanged.
@@ -1676,16 +1713,17 @@ async fn insecure_http_allows_loopback_and_https_allows_any_address() {
     running.shutdown().await;
 }
 
+struct ChildGuard(std::process::Child);
+
+impl Drop for ChildGuard {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn insecure_http_prints_only_loopback_urls_and_tunnel_command() {
-    struct ChildGuard(std::process::Child);
-    impl Drop for ChildGuard {
-        fn drop(&mut self) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
-        }
-    }
-
     let lan_ips: Vec<String> = compute_server::detect::local_ipv4_addresses()
         .into_iter()
         .filter(|ip| !ip.is_loopback())
@@ -1769,7 +1807,11 @@ async fn insecure_http_prints_only_loopback_urls_and_tunnel_command() {
                 "{listen}: printed LAN IP {lan}:\n{text}"
             );
         }
-        let expected_tunnel = format!("ssh -N -L {}:{bound} <user>@<this server>", bound.port());
+        let expected_tunnel = if bound.is_ipv6() {
+            format!("ssh -N -L '{}:{bound}' <user>@<this server>", bound.port())
+        } else {
+            format!("ssh -N -L {}:{bound} <user>@<this server>", bound.port())
+        };
         assert_eq!(
             lines
                 .iter()

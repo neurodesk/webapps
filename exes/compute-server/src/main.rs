@@ -197,7 +197,7 @@ struct CryoEmArgs {
     #[arg(long)]
     data_dir: Option<PathBuf>,
     /// Loopback port the server listens on (another user of this host needs another).
-    #[arg(long, default_value_t = 8765)]
+    #[arg(long, default_value_t = 8765, value_parser = clap::value_parser!(u16).range(1..))]
     port: u16,
     /// Partition of the GPU steps (default: the first partition with GPUs).
     #[arg(long)]
@@ -511,6 +511,21 @@ fn load_or_create_token(data_dir: &std::path::Path) -> Result<String, String> {
     Ok(token)
 }
 
+/// Prepares `<data-dir>` and its pairing code after settings are validated.
+/// Shared by `serve` and `doctor` so both catch an unusable data folder or a
+/// readable-by-others token file in the same way.
+fn prepare_data_dir(config: &mut ServeConfig) -> Result<(), String> {
+    std::fs::create_dir_all(&config.data_dir)
+        .map_err(|error| format!("cannot create {}: {error}", config.data_dir.display()))?;
+    if config.token.is_empty() {
+        config.token = load_or_create_token(&config.data_dir)?;
+        if config.single_owner {
+            require_private(&config.data_dir.join("token"))?;
+        }
+    }
+    Ok(())
+}
+
 /// Runner selection and image defaults shared by all subcommands.
 struct Resolved {
     config: ServeConfig,
@@ -541,15 +556,12 @@ async fn resolve(args: &ServeArgs) -> Result<Resolved, ResolveError> {
                 .to_string(),
         ));
     }
-    let token = match &args.token {
-        Some(token) if !token.is_empty() => token.clone(),
-        _ => {
-            if args.single_owner {
-                require_private(&data_dir.join("token")).map_err(ResolveError::Settings)?;
-            }
-            String::new()
-        }
-    };
+    let token = args
+        .token
+        .as_deref()
+        .filter(|token| !token.is_empty())
+        .unwrap_or_default()
+        .to_string();
     let runner = match &args.runner {
         Some(value) => RunnerKind::parse(value).ok_or_else(|| {
             ResolveError::Settings(format!(
@@ -693,7 +705,12 @@ fn listening_urls(config: &ServeConfig, bound: std::net::SocketAddr) -> Vec<Stri
 }
 
 fn tunnel_command(addr: std::net::SocketAddr) -> String {
-    format!("ssh -N -L {}:{addr} <user>@<this server>", addr.port())
+    let port = addr.port();
+    if addr.is_ipv6() {
+        format!("ssh -N -L '{port}:{addr}' <user>@<this server>")
+    } else {
+        format!("ssh -N -L {port}:{addr} <user>@<this server>")
+    }
 }
 
 fn insecure_tunnel_line(addr: std::net::SocketAddr, has_next_steps: bool) -> Option<String> {
@@ -755,14 +772,7 @@ async fn serve(args: ServeArgs, next_steps: Option<String>) -> Result<(), String
             .await
             .map_err(|error| format!("cannot start server: {error}"))?;
     }
-    std::fs::create_dir_all(&config.data_dir)
-        .map_err(|error| format!("cannot create {}: {error}", config.data_dir.display()))?;
-    if config.token.is_empty() {
-        config.token = load_or_create_token(&config.data_dir)?;
-        if config.single_owner {
-            require_private(&config.data_dir.join("token"))?;
-        }
-    }
+    prepare_data_dir(&mut config)?;
     if resolved.self_signed {
         let mut dns_names = vec!["localhost".to_string()];
         if let Some(hostname) = detect::hostname() {
@@ -1138,20 +1148,31 @@ async fn doctor(args: ServeArgs) -> Result<(), String> {
             return Err("neurodesk-compute serve refuses these flags".to_string());
         }
     };
-    let config = resolved.config;
+    let mut config = resolved.config;
     let tools = tools::registry();
     let available = tools::available(&config, tools.clone());
-    let refused = match server::validate(&config, &available) {
-        Err(error) => Err(error),
-        Ok(()) => match &config.tls {
-            TlsMode::Site { cert, key } => server::certificate(cert, key).await.map(|_| ()),
-            TlsMode::Insecure | TlsMode::SelfSigned => Ok(()),
-        },
+    let validated: Result<Vec<std::net::SocketAddr>, String> =
+        match server::validate(&config, &available) {
+            Err(error) => Err(error.to_string()),
+            Ok(addrs) => match &config.tls {
+                TlsMode::Site { cert, key } => server::certificate(cert, key)
+                    .await
+                    .map(|_| addrs)
+                    .map_err(|error| error.to_string()),
+                TlsMode::Insecure | TlsMode::SelfSigned => Ok(addrs),
+            },
+        }
+        .and_then(|addrs| {
+            prepare_data_dir(&mut config)?;
+            Ok(addrs)
+        });
+    let addrs = match validated {
+        Ok(addrs) => addrs,
+        Err(error) => {
+            report("start-up settings", false, &error);
+            return Err("neurodesk-compute serve refuses these flags".to_string());
+        }
     };
-    if let Err(error) = refused {
-        report("start-up settings", false, &error.to_string());
-        return Err("neurodesk-compute serve refuses these flags".to_string());
-    }
     let runner_problem: Option<(String, String)> = match config.runner {
         RunnerKind::Docker if !docker_ok => Some((
             "Docker is not reachable".into(),
@@ -1163,7 +1184,6 @@ async fn doctor(args: ServeArgs) -> Result<(), String> {
         )),
         RunnerKind::Apptainer if detect::simg_present(std::path::Path::new(&config.image)) => {
             const CHECK: &str = "container in Apptainer";
-            let _ = std::fs::create_dir_all(&config.data_dir);
             match apptainer::start(&config, APPTAINER_LIMIT).await {
                 Start::Works => {
                     report(CHECK, true, "starts");
@@ -1238,10 +1258,8 @@ async fn doctor(args: ServeArgs) -> Result<(), String> {
         println!("{line}");
     }
 
-    let bound = server::address(&config.listen)
-        .unwrap_or_else(|_| std::net::SocketAddr::from(([127, 0, 0, 1], 8765)));
     println!("urls:");
-    for url in listening_urls(&config, bound) {
+    for url in listening_urls(&config, addrs[0]) {
         println!("  {url}");
     }
     println!("data dir: {}", config.data_dir.display());
@@ -1277,7 +1295,7 @@ async fn pull(args: ServeArgs) -> Result<(), String> {
         .await
         .map_err(ResolveError::into_message)?
         .config;
-    if config.runner == RunnerKind::Apptainer {
+    if config.runner == RunnerKind::Apptainer && args.image.is_none() {
         std::fs::create_dir_all(&config.data_dir)
             .map_err(|error| format!("cannot create {}: {error}", config.data_dir.display()))?;
     }
@@ -1807,6 +1825,12 @@ mod tests {
         };
         assert_eq!(args.gpu_partition.as_deref(), Some("volta"));
         assert_eq!(args.port, 8765);
+        assert!(Cli::try_parse_from(["neurodesk-compute", "cryo-em", "--port", "0"]).is_err());
+        let min_port = Cli::parse_from(["neurodesk-compute", "cryo-em", "--port", "1"]);
+        let Some(Command::CryoEm(min_args)) = min_port.command else {
+            panic!("cryo-em");
+        };
+        assert_eq!(min_args.port, 1);
     }
 
     #[test]
@@ -1932,12 +1956,16 @@ mod tests {
         );
         assert_eq!(
             insecure_tunnel_line(v6, false).as_deref(),
-            Some("tunnel:    ssh -N -L 9123:[::1]:9123 <user>@<this server>")
+            Some("tunnel:    ssh -N -L '9123:[::1]:9123' <user>@<this server>")
         );
         // cryo-em prints its own tunnel command in next_steps and must not duplicate it.
         assert_eq!(insecure_tunnel_line(v4, true), None);
 
         config.tls = TlsMode::SelfSigned;
+        config.listen = "localhost:9123".to_string();
+        assert_eq!(listening_urls(&config, v4), vec!["https://127.0.0.1:9123"]);
+        assert_eq!(listening_urls(&config, v6), vec!["https://[::1]:9123"]);
+
         config.listen = "0.0.0.0:8765".to_string();
         let https_urls = listening_urls(&config, "0.0.0.0:8765".parse().unwrap());
         assert!(

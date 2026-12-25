@@ -85,10 +85,11 @@ export function describeConnectionError(error, { pageOrigin = '', baseUrl = '', 
     page = null;
   }
   if (page?.protocol === 'https:' && target?.protocol === 'http:' && !isLoopback(baseUrl)) {
+    const port = target.port || '8765';
     return {
       code: 'mixed-content',
       message: `This page is served over HTTPS, so the browser blocks a plain http:// server at ${target.host}. `
-        + 'Use its https:// address (neurodesk-compute makes its own certificate by default), or reach a plain-HTTP server through an SSH tunnel at http://localhost.',
+        + `Use its https:// address (neurodesk-compute makes its own certificate by default), or reach a plain-HTTP server through an SSH tunnel at http://localhost:${port}.`,
     };
   }
   const crossOrigin = Boolean(page && target && page.origin !== target.origin);

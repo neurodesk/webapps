@@ -31,7 +31,7 @@ PACS policy and an eligible isolated pairing grant.
   address) is refused before creating state or binding a port; only
   `127.0.0.0/8`, `[::1]` and `localhost` are accepted. Reach a plain-HTTP
   server from another computer through an SSH tunnel or a reverse proxy on the
-  same computer, or use HTTPS.
+  same computer that provides HTTPS, or use HTTPS directly.
 - Host names without HTTPS: when the server runs over plain HTTP
   (`--insecure-http`), it checks the host name of every request on every route
   (`/api/v1/*`, static pages and `/`), whether or not `Origin` is present. It

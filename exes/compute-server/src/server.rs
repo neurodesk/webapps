@@ -166,13 +166,10 @@ fn loopback_refusal(config: &ServeConfig) -> Option<&'static str> {
     }
 }
 
-/// Refuses settings the protocol or one of the offered `tools` does not allow.
+/// Refuses settings the protocol or one of the offered `tools` does not allow,
+/// returning the validated listen addresses (guaranteed non-empty).
 /// [`start`] and `doctor` share it.
-pub fn validate(config: &ServeConfig, tools: &[Arc<dyn Tool>]) -> io::Result<()> {
-    validate_inner(config, tools).map(|_| ())
-}
-
-fn validate_inner(config: &ServeConfig, tools: &[Arc<dyn Tool>]) -> io::Result<Vec<SocketAddr>> {
+pub fn validate(config: &ServeConfig, tools: &[Arc<dyn Tool>]) -> io::Result<Vec<SocketAddr>> {
     let refuse = |message: &str| Err(io::Error::other(message.to_string()));
     let slurm = config.runner == RunnerKind::Slurm;
     if config.parallel != 1 && !matches!(config.runner, RunnerKind::Simulate | RunnerKind::Slurm) {
@@ -306,7 +303,7 @@ pub async fn start_with_tools(
     config: ServeConfig,
     tools: Vec<Arc<dyn Tool>>,
 ) -> io::Result<Running> {
-    let addrs = validate_inner(&config, &tools)?;
+    let addrs = validate(&config, &tools)?;
     let host_policy = crate::cors::HostPolicy::from_config(&config).map_err(io::Error::other)?;
     let host_summary = host_policy.summary();
     std::fs::create_dir_all(config.data_dir.join("jobs"))?;

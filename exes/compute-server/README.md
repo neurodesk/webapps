@@ -123,8 +123,9 @@ always allowed unless the server runs with `--strict-origins`; other origins, su
 Without HTTPS (`--insecure-http`), the server listens on loopback only (`127.0.0.1:8765`
 by default; only `127.0.0.0/8`, `[::1]` and `localhost` are accepted). Reach it from
 another computer through an SSH tunnel (`ssh -N -L 8765:127.0.0.1:8765 <user>@<server>`)
-or a reverse proxy on the same computer, or use HTTPS. A server inside a container
-cannot be reached through a published port without HTTPS; use HTTPS instead.
+or a reverse proxy on the same computer that provides HTTPS, or use HTTPS directly. A
+server inside a container cannot be reached through a published port without HTTPS; use
+HTTPS instead.
 
 Without HTTPS (`--insecure-http`), the server also checks the host name of every request
 (including static pages at `/` and API routes, with or without `--strict-origins`) and

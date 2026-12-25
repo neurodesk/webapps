@@ -857,6 +857,16 @@ fn doctor_exits_with_0_only_when_serve_would_start_with_a_tool_that_is_ready() {
             ][..],
             ":9123",
         ),
+        (
+            &[
+                "doctor",
+                "--runner",
+                "simulate",
+                "--listen",
+                "localhost:9123",
+            ][..],
+            "https://",
+        ),
     ] {
         let (status, text) = run(args, &[]);
         assert_eq!(status, Some(0), "{args:?}\n{text}");
@@ -918,6 +928,87 @@ fn doctor_exits_with_0_only_when_serve_would_start_with_a_tool_that_is_ready() {
             "doctor with refused --listen {bad} created {}",
             fresh.display()
         );
+    }
+
+    // An unusable data directory (below a regular file, so this also fails as root)
+    // is refused by both doctor and serve.
+    let blocker_parent = tempfile::tempdir().unwrap();
+    let blocker = blocker_parent.path().join("not-a-dir");
+    std::fs::write(&blocker, b"file").unwrap();
+    let unusable = blocker.join("data");
+    let unusable_str = unusable.to_str().unwrap();
+    let path = std::env::var("PATH").unwrap_or_default();
+    for (subcommand, expected) in [
+        (
+            "doctor",
+            &[
+                "[--] start-up settings:",
+                "cannot create",
+                unusable_str,
+                refuses,
+            ][..],
+        ),
+        ("serve", &["cannot create", unusable_str][..]),
+    ] {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_neurodesk-compute"))
+            .args([
+                subcommand,
+                "--runner",
+                "simulate",
+                "--insecure-http",
+                "--listen",
+                "127.0.0.1:0",
+                "--data-dir",
+                unusable_str,
+            ])
+            .env("PATH", format!("{}:{path}", stand_ins().display()))
+            .output()
+            .unwrap();
+        let text = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+        assert_eq!(output.status.code(), Some(1), "{subcommand}\n{text}");
+        for part in expected {
+            assert!(text.contains(part), "{subcommand} lacks {part}\n{text}");
+        }
+    }
+
+    // With --single-owner, an existing token file readable by others is refused by doctor and serve.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let shared_dir = tempfile::tempdir().unwrap();
+        let token_file = shared_dir.path().join("token");
+        std::fs::write(&token_file, "secret-token").unwrap();
+        std::fs::set_permissions(&token_file, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let shared_str = shared_dir.path().to_str().unwrap();
+        for (subcommand, expected) in [
+            (
+                "doctor",
+                &["[--] start-up settings:", "chmod 600", refuses][..],
+            ),
+            ("serve", &["chmod 600"][..]),
+        ] {
+            let output = std::process::Command::new(env!("CARGO_BIN_EXE_neurodesk-compute"))
+                .args([
+                    subcommand,
+                    "--runner",
+                    "simulate",
+                    "--single-owner",
+                    "--insecure-http",
+                    "--listen",
+                    "127.0.0.1:0",
+                    "--data-dir",
+                    shared_str,
+                ])
+                .env("PATH", format!("{}:{path}", stand_ins().display()))
+                .env_remove("NEURODESK_COMPUTE_TOKEN")
+                .output()
+                .unwrap();
+            let text = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+            assert_eq!(output.status.code(), Some(1), "{subcommand}\n{text}");
+            for part in expected {
+                assert!(text.contains(part), "{subcommand} lacks {part}\n{text}");
+            }
+        }
     }
 
     // Apptainer can be installed where it may not start a container.
