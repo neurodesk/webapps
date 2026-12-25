@@ -1,10 +1,30 @@
-import { streamLines } from './io.js';
+import {
+  DEFAULT_MAX_DECOMPRESSED_BYTES,
+  DEFAULT_MAX_LINE_BYTES,
+  GenomicsLimitError,
+  makeBudgetExceededError,
+  streamDecodedChunks,
+} from './io.js';
 
 const MAX_DEFAULT_INTERVALS = 250_000;
 const MAX_DEFAULT_FASTA_BP = 5_000_000;
 const PLAIN_INT_RE = /^\d+$/;
 const ZERO_FRAC_INT_RE = /^\d+\.0+$/;
-const SCI_INT_RE = /^\d+(?:\.\d+)?[eE][+-]?\d+$/;
+const SCI_INT_RE = /^(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/;
+
+function isExactScientificInteger(trimmed) {
+  const match = SCI_INT_RE.exec(trimmed);
+  if (!match) return false;
+  const intPart = match[1];
+  const fracPart = match[2] || '';
+  const exp = Number.parseInt(match[3], 10);
+  if (!Number.isSafeInteger(exp)) return false;
+  const digits = intPart + fracPart;
+  let lastNz = digits.length - 1;
+  while (lastNz >= 0 && digits.charCodeAt(lastNz) === 48) lastNz -= 1;
+  if (lastNz === -1) return true;
+  return lastNz <= intPart.length - 1 + exp;
+}
 
 function parseGenomicCoord(raw) {
   if (typeof raw !== 'string') return { value: Number.NaN, scientific: false };
@@ -13,7 +33,7 @@ function parseGenomicCoord(raw) {
     const n = Number(trimmed);
     return Number.isSafeInteger(n) ? { value: n, scientific: false } : { value: Number.NaN, scientific: false };
   }
-  if (SCI_INT_RE.test(trimmed)) {
+  if (isExactScientificInteger(trimmed)) {
     const n = Number(trimmed);
     return Number.isSafeInteger(n) && n >= 0 ? { value: n, scientific: true } : { value: Number.NaN, scientific: false };
   }
@@ -89,8 +109,20 @@ export function harmonizeTrackChroms(trackA, trackB) {
     list.push(c);
   }
 
+  const bByAlias = new Map();
+  for (const c of chromsB) {
+    const alias = normalizeChromAlias(c);
+    let list = bByAlias.get(alias);
+    if (!list) {
+      list = [];
+      bByAlias.set(alias, list);
+    }
+    list.push(c);
+  }
+
   const renameMap = new Map();
   const remapped = [];
+  const ambiguous = new Map();
   let sharedCount = 0;
 
   for (const b of chromsB) {
@@ -99,14 +131,15 @@ export function harmonizeTrackChroms(trackA, trackB) {
       continue;
     }
     const alias = normalizeChromAlias(b);
-    const candidates = aByAlias.get(alias);
-    if (candidates && candidates.length === 1) {
-      const targetA = candidates[0];
-      if (!chromsB.has(targetA)) {
-        renameMap.set(b, targetA);
-        remapped.push([targetA, b]);
-        sharedCount += 1;
-      }
+    const aList = aByAlias.get(alias);
+    const bList = bByAlias.get(alias);
+    if (aList && aList.length === 1 && bList && bList.length === 1) {
+      const targetA = aList[0];
+      renameMap.set(b, targetA);
+      remapped.push([targetA, b]);
+      sharedCount += 1;
+    } else if (aList && aList.length > 0 && !ambiguous.has(alias)) {
+      ambiguous.set(alias, [aList, bList || [b]]);
     }
   }
 
@@ -115,6 +148,13 @@ export function harmonizeTrackChroms(trackA, trackB) {
     const sample = remapped.slice(0, 3).map(([a, b]) => `"${a}" vs "${b}"`).join(', ');
     const more = remapped.length > 3 ? ` (+${remapped.length - 3} more)` : '';
     warnings.push(`Matched chromosome names across "chr"-prefix styles (${sample}${more}); output keeps Track A names.`);
+  }
+  if (ambiguous.size > 0) {
+    const sample = [...ambiguous.values()]
+      .slice(0, 3)
+      .map(([aList, bList]) => `${aList.join('/')} vs ${bList.join('/')}`)
+      .join(', ');
+    warnings.push(`Skipped ambiguous chromosome alias mapping (${sample}); kept original names.`);
   }
   if (sharedCount === 0) {
     const sampleA = [...chromsA].slice(0, 3).join(', ');
@@ -156,9 +196,20 @@ export function harmonizeChromBounds(trackA, chromBounds) {
     }
     list.push(c);
   }
+  const bByAlias = new Map();
+  for (const b of boundKeys) {
+    const alias = normalizeChromAlias(b);
+    let list = bByAlias.get(alias);
+    if (!list) {
+      list = [];
+      bByAlias.set(alias, list);
+    }
+    list.push(b);
+  }
 
   const outBounds = Object.create(null);
   const remapped = [];
+  const ambiguous = new Map();
   let sharedCount = 0;
 
   for (const b of boundKeys) {
@@ -168,13 +219,18 @@ export function harmonizeChromBounds(trackA, chromBounds) {
       sharedCount += 1;
       continue;
     }
-    const candidates = aByAlias.get(normalizeChromAlias(b));
-    if (candidates && candidates.length === 1 && !Object.hasOwn(chromBounds, candidates[0])) {
-      outBounds[candidates[0]] = size;
-      remapped.push([candidates[0], b]);
+    const alias = normalizeChromAlias(b);
+    const aList = aByAlias.get(alias);
+    const bList = bByAlias.get(alias);
+    if (aList && aList.length === 1 && bList && bList.length === 1) {
+      outBounds[aList[0]] = size;
+      remapped.push([aList[0], b]);
       sharedCount += 1;
     } else {
       outBounds[b] = size;
+      if (aList && aList.length > 0 && !ambiguous.has(alias)) {
+        ambiguous.set(alias, [aList, bList || [b]]);
+      }
     }
   }
 
@@ -183,6 +239,13 @@ export function harmonizeChromBounds(trackA, chromBounds) {
     const sample = remapped.slice(0, 3).map(([a, b]) => `"${a}" vs "${b}"`).join(', ');
     const more = remapped.length > 3 ? ` (+${remapped.length - 3} more)` : '';
     warnings.push(`Matched chromosome names against genome bounds across "chr"-prefix styles (${sample}${more}); output keeps Track A names.`);
+  }
+  if (ambiguous.size > 0) {
+    const sample = [...ambiguous.values()]
+      .slice(0, 3)
+      .map(([aList, bList]) => `${aList.join('/')} vs ${bList.join('/')}`)
+      .join(', ');
+    warnings.push(`Skipped ambiguous chromosome alias mapping against genome bounds (${sample}); kept original names.`);
   }
   if (sharedCount === 0) {
     const sampleA = [...chromsA].slice(0, 3).join(', ');
@@ -613,33 +676,44 @@ function createFastaTracksParser({ maxBp = MAX_DEFAULT_FASTA_BP, name = 'referen
   let totalBp = 0;
   let truncated = false;
 
+  function pushHeader(headerText) {
+    if (current) records.push({ ...current, sequence: current.chunks.join('') });
+    const header = String(headerText ?? '').trim();
+    const chrom = header.split(/\s+/)[0] || `contig_${records.length + 1}`;
+    current = { chrom, description: header, chunks: [], length: 0 };
+  }
+
+  function pushSequenceFragment(fragment) {
+    if (!current) return true;
+    const raw = /\s/.test(fragment) ? fragment.replace(/\s+/g, '') : fragment;
+    if (!raw.length) return true;
+    if (totalBp + raw.length > maxBp) {
+      const remain = Math.max(0, maxBp - totalBp);
+      if (remain > 0) {
+        current.chunks.push(raw.slice(0, remain).toUpperCase());
+        current.length += remain;
+        totalBp += remain;
+      }
+      truncated = true;
+      return false;
+    }
+    current.chunks.push(raw.toUpperCase());
+    current.length += raw.length;
+    totalBp += raw.length;
+    return true;
+  }
+
   return {
+    pushHeader,
+    pushSequenceFragment,
     push(rawLine) {
       const line = String(rawLine ?? '').trim();
       if (!line) return true;
       if (line.startsWith('>')) {
-        if (current) records.push({ ...current, sequence: current.chunks.join('') });
-        const header = line.slice(1).trim();
-        const chrom = header.split(/\s+/)[0] || `contig_${records.length + 1}`;
-        current = { chrom, description: header, chunks: [], length: 0 };
+        pushHeader(line.slice(1));
         return true;
       }
-      if (!current) return true;
-      const clean = line.replace(/\s+/g, '').toUpperCase();
-      if (totalBp + clean.length > maxBp) {
-        const remain = Math.max(0, maxBp - totalBp);
-        if (remain > 0) {
-          current.chunks.push(clean.slice(0, remain));
-          current.length += remain;
-          totalBp += remain;
-        }
-        truncated = true;
-        return false;
-      }
-      current.chunks.push(clean);
-      current.length += clean.length;
-      totalBp += clean.length;
-      return true;
+      return pushSequenceFragment(line);
     },
     finish() {
       if (current) records.push({ ...current, sequence: current.chunks.join('') });
@@ -681,30 +755,92 @@ function createTrackParser(format, options) {
   return createBedParser(options);
 }
 
+function consumeFastaChunk(chunkText, state, parser, maxLineBytes, signal) {
+  let pos = 0;
+  while (pos < chunkText.length) {
+    signal?.throwIfAborted();
+    if (state.inHeader) {
+      const nl = chunkText.indexOf('\n', pos);
+      if (nl === -1) {
+        state.headerBuf += chunkText.slice(pos);
+        if (state.headerBuf.length > maxLineBytes) {
+          throw new GenomicsLimitError(`Single line exceeds ${maxLineBytes} byte limit`);
+        }
+        return true;
+      }
+      state.headerBuf += chunkText.slice(pos, nl);
+      if (state.headerBuf.endsWith('\r')) state.headerBuf = state.headerBuf.slice(0, -1);
+      if (state.headerBuf.length > maxLineBytes) {
+        throw new GenomicsLimitError(`Single line exceeds ${maxLineBytes} byte limit`);
+      }
+      parser.pushHeader(state.headerBuf);
+      state.headerBuf = '';
+      state.inHeader = false;
+      state.atLineStart = true;
+      pos = nl + 1;
+      continue;
+    }
+    if (state.atLineStart) {
+      while (pos < chunkText.length) {
+        const ch = chunkText.charCodeAt(pos);
+        if (ch === 32 || ch === 9 || ch === 13 || ch === 10) pos += 1;
+        else break;
+      }
+      if (pos >= chunkText.length) return true;
+      if (chunkText.charCodeAt(pos) === 62) {
+        state.inHeader = true;
+        state.atLineStart = false;
+        pos += 1;
+        continue;
+      }
+      state.atLineStart = false;
+    }
+    const nl = chunkText.indexOf('\n', pos);
+    const end = nl === -1 ? chunkText.length : nl;
+    if (!parser.pushSequenceFragment(chunkText.slice(pos, end))) return false;
+    if (nl === -1) return true;
+    state.atLineStart = true;
+    pos = nl + 1;
+  }
+  return true;
+}
+
 async function streamParseTrack(file, options = {}, { allowFormats = null } = {}) {
   const rawName = typeof file === 'string' ? (options.name || '') : (file?.name || options.name || '');
   let format = options.format || detectFormatFromName(rawName);
   if (format && allowFormats && !allowFormats.has(format)) {
     format = null;
   }
+  const canBeFasta = !allowFormats || allowFormats.has('fasta');
+  const effectiveMaxBytes = options.maxDecompressedBytes !== undefined
+    ? options.maxDecompressedBytes
+    : DEFAULT_MAX_DECOMPRESSED_BYTES;
+  const maxLineBytes = options.maxLineBytes !== undefined ? options.maxLineBytes : DEFAULT_MAX_LINE_BYTES;
+
   let decompressedBytes = 0;
+  let hitByteLimit = false;
+  let stoppedEarly = false;
   let parser = format
     ? createTrackParser(format, { ...options, name: rawName || `track.${format}` })
     : null;
   const buffered = [];
   let nonEmptyCount = 0;
 
-  const streamOpts = {
-    signal: options.signal,
-    onDecompressedBytes: (n) => {
-      decompressedBytes = n;
-    },
-  };
-  if (options.maxDecompressedBytes !== undefined) {
-    streamOpts.maxDecompressedBytes = options.maxDecompressedBytes;
+  let fastaMode = format === 'fasta';
+  const fastaState = { atLineStart: true, inHeader: false, headerBuf: '' };
+  const decoder = new TextDecoder('utf-8');
+  let carry = '';
+  let firstChunk = true;
+  let checkedFastaSniff = Boolean(format) || !canBeFasta;
+
+  const byteCounter = new TextEncoder();
+  function checkLineLength(line) {
+    if (line.length > maxLineBytes || (line.length * 3 > maxLineBytes && byteCounter.encode(line).byteLength > maxLineBytes)) {
+      throw new GenomicsLimitError(`Single line exceeds ${maxLineBytes} byte limit`);
+    }
   }
 
-  for await (const line of streamLines(file, streamOpts)) {
+  function pushLine(line) {
     if (!parser) {
       buffered.push(line);
       const trimmed = line.trim();
@@ -716,20 +852,119 @@ async function streamParseTrack(file, options = {}, { allowFormats = null } = {}
           if (allowFormats && !allowFormats.has(detected)) detected = 'bed';
           format = detected;
           parser = createTrackParser(format, { ...options, name: rawName || `track.${format}` });
-          let keepGoing = true;
           for (const prev of buffered) {
             if (!parser.push(prev)) {
-              keepGoing = false;
-              break;
+              buffered.length = 0;
+              return false;
             }
           }
           buffered.length = 0;
-          if (!keepGoing) break;
         }
+      }
+      return true;
+    }
+    return parser.push(line);
+  }
+
+  function feedLinesFromText(text) {
+    carry += text;
+    let start = 0;
+    let newline = carry.indexOf('\n', start);
+    while (newline !== -1) {
+      options.signal?.throwIfAborted();
+      let line = carry.slice(start, newline);
+      if (line.endsWith('\r')) line = line.slice(0, -1);
+      checkLineLength(line);
+      if (!pushLine(line)) return false;
+      start = newline + 1;
+      newline = carry.indexOf('\n', start);
+    }
+    carry = carry.slice(start);
+    checkLineLength(carry);
+    return true;
+  }
+
+  const streamOpts = {
+    maxDecompressedBytes: effectiveMaxBytes,
+    signal: options.signal,
+    truncateAtLimit: true,
+    onDecompressedBytes: (n) => {
+      decompressedBytes = n;
+    },
+    onTruncated: () => {
+      hitByteLimit = true;
+    },
+  };
+
+  for await (const bytes of streamDecodedChunks(file, streamOpts)) {
+    options.signal?.throwIfAborted();
+    let chunkText = decoder.decode(bytes, { stream: true });
+    if (firstChunk) {
+      firstChunk = false;
+      if (chunkText.startsWith('\uFEFF')) chunkText = chunkText.slice(1);
+    }
+    if (!checkedFastaSniff) {
+      const probe = carry + chunkText;
+      let i = 0;
+      while (i < probe.length) {
+        const ch = probe.charCodeAt(i);
+        if (ch === 32 || ch === 9 || ch === 13 || ch === 10) i += 1;
+        else break;
+      }
+      if (i < probe.length) {
+        checkedFastaSniff = true;
+        if (probe.charCodeAt(i) === 62) {
+          fastaMode = true;
+          format = 'fasta';
+          parser = createFastaTracksParser({ ...options, name: rawName || 'track.fasta' });
+          carry = '';
+          if (!consumeFastaChunk(probe, fastaState, parser, maxLineBytes, options.signal)) {
+            stoppedEarly = true;
+            break;
+          }
+          continue;
+        }
+      }
+    }
+    if (fastaMode) {
+      if (!consumeFastaChunk(chunkText, fastaState, parser, maxLineBytes, options.signal)) {
+        stoppedEarly = true;
+        break;
       }
       continue;
     }
-    if (!parser.push(line)) break;
+    if (!feedLinesFromText(chunkText)) {
+      stoppedEarly = true;
+      break;
+    }
+  }
+
+  options.signal?.throwIfAborted();
+  if (!stoppedEarly && hitByteLimit) {
+    throw makeBudgetExceededError(effectiveMaxBytes);
+  }
+
+  if (!stoppedEarly) {
+    const tail = decoder.decode();
+    if (fastaMode) {
+      if (tail && !consumeFastaChunk(tail, fastaState, parser, maxLineBytes, options.signal)) {
+        stoppedEarly = true;
+      }
+      if (!stoppedEarly && fastaState.inHeader) {
+        let hdr = fastaState.headerBuf;
+        if (hdr.endsWith('\r')) hdr = hdr.slice(0, -1);
+        checkLineLength(hdr);
+        parser.pushHeader(hdr);
+      }
+    } else {
+      if (tail) feedLinesFromText(tail);
+      if (carry.length > 0) {
+        let finalLine = carry;
+        if (finalLine.endsWith('\r')) finalLine = finalLine.slice(0, -1);
+        checkLineLength(finalLine);
+        pushLine(finalLine);
+      }
+    }
   }
 
   if (!parser) {

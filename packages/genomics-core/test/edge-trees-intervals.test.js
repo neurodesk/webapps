@@ -124,6 +124,15 @@ test('rerooting preserves IQ-TREE a/b supports and GTDB number:taxon labels on e
     const rWarn = await analyzeTree(nwk, { rooting: 'outgroup', outgroupTip: 'C' });
     assert.ok(rWarn.warnings.some((w) => /Internal node name/i.test(w)));
   }
+
+  // Quoted support-like internal node names keep quotes on serialization so they stay node names on reparse
+  const quotedName = "((A:1,B:1)'95/99':1,C:1);";
+  const qParsed = parseNewick(quotedName);
+  const qSer = serializeNewick(qParsed.root);
+  assert.ok(qSer.includes("'95/99'"), `expected quotes preserved in ${qSer}`);
+  const qReparsed = parseNewick(qSer);
+  assert.equal(qReparsed.root.children[0].name, '95/99');
+  assert.equal(qReparsed.root.children[0].support, null);
 });
 
 test('rerooting ASTRAL-III partial-length trees preserves missing terminal lengths and warns on midpoint', async () => {
@@ -135,12 +144,25 @@ test('rerooting ASTRAL-III partial-length trees preserves missing terminal lengt
   assert.ok(!/:1(?:[,);]|$)/.test(outRes.newick), `invented :1 branch length in ${outRes.newick}`);
   assert.ok(outRes.warnings.some((w) => /have no length/i.test(w)));
 
-  // 5-tip ASTRAL-III layout where all internal edges have lengths and all terminal branches have none
+  // Outgroup rerooting onto another tip keeps the exact total measured branch length
+  const outHuman = await analyzeTree(astralRooted, { rooting: 'outgroup', outgroupTip: 'Human' });
+  assert.ok(Math.abs(outHuman.totalBranchLength - 0.75) < 1e-9, `expected total 0.75, got ${outHuman.totalBranchLength}`);
+
+  // 5-tip ASTRAL-III layout: midpoint matches main (assigns unit length to missing branches) and warns explicitly
   const astralMid = '((((Chimpanzee,Human):0.5,Gorilla):0.25,Orangutan),Chicken);';
   const midRes = await analyzeTree(astralMid, { rooting: 'midpoint' });
-  assert.ok(Math.abs(midRes.totalBranchLength - 0.75) < 1e-9, `expected midpoint total 0.75, got ${midRes.totalBranchLength}`);
-  assert.ok(midRes.tips.every((t) => t.branchLength === null), 'midpoint terminal lengths must stay null');
-  assert.ok(midRes.warnings.some((w) => /Midpoint rooting used unit length/i.test(w)));
+  assert.ok(midRes.warnings.some((w) => /Midpoint rooting assigned unit length \(1\) to 5 branch/i.test(w)));
+
+  // Partial-length midpoint rooting places the root at the true midpoint (matching main)
+  const partialRoot = await analyzeTree('((A:1,B:1):9,C);', { rooting: 'midpoint' });
+  assert.deepEqual(partialRoot.tips.map((t) => t.rootToTipDistance), [5, 5, 5]);
+  assert.ok(!partialRoot.warnings.some((w) => /Midpoint rooting assigned unit length/i.test(w)));
+
+  const partialTri = await analyzeTree('(A:0.2,B:0.2,C);', { rooting: 'midpoint' });
+  for (const tip of partialTri.tips) {
+    assert.ok(Math.abs(tip.rootToTipDistance - 0.6) < 1e-9, `expected 0.6, got ${tip.rootToTipDistance}`);
+  }
+  assert.ok(partialTri.warnings.some((w) => /Midpoint rooting assigned unit length \(1\) to 1 branch/i.test(w)));
 
   // Unrooted ASTRAL-III layout (trifurcating root, internal lengths only)
   const unrootedAstral = '((Chimpanzee,Human):0.5,(Gorilla,Orangutan):0.25,Chicken);';
@@ -157,7 +179,7 @@ test('rerooting ASTRAL-III partial-length trees preserves missing terminal lengt
   const halfRoot = await analyzeTree('((A:1,B:1),(C:1,D:1):2);', { rooting: 'midpoint' });
   assert.deepEqual(halfRoot.tips.map((t) => t.rootToTipDistance), [2, 2, 2, 2]);
   assert.ok(Math.abs(halfRoot.totalBranchLength - 6) < 1e-9);
-  assert.ok(!halfRoot.warnings.some((w) => /Midpoint rooting used unit length/i.test(w)));
+  assert.ok(!halfRoot.warnings.some((w) => /Midpoint rooting assigned unit length/i.test(w)));
 });
 
 test('BED, bedGraph, and GFF3 accept R scientific-notation integers and reject non-integers', () => {
@@ -167,6 +189,8 @@ test('BED, bedGraph, and GFF3 accept R scientific-notation integers and reject n
     'chr1\t1.5e+05\t2.5e+05\twin3',
     'chr1\t100.5\t200\tbad_float',
     'chr1\t1e-02\t200\tbad_neg_exp',
+    'chr1\t1e-400\t200\tbad_underflow',
+    'chr1\t1.00000000000000001e5\t200000\tbad_rounding',
     'chr1\t100abc\t200\tbad_suffix',
   ].join('\n');
   const parsedBed = parseBed(rBed, { name: 'windows_R.bed' });
@@ -175,7 +199,7 @@ test('BED, bedGraph, and GFF3 accept R scientific-notation integers and reject n
     parsedBed.intervals.map((iv) => [iv.start, iv.end]),
     [[100000, 200000], [900000, 1000000], [150000, 250000]],
   );
-  assert.equal(parsedBed.skipped, 3);
+  assert.equal(parsedBed.skipped, 5);
   assert.ok(parsedBed.warnings.some((w) => /scientific-notation/i.test(w)));
   assert.ok(parsedBed.warnings.some((w) => /non-integer coordinates/i.test(w)));
 
@@ -229,6 +253,39 @@ test('parseIntervalFile and parseTrackFile stream past byte limit when interval 
   const trackRes = await parseTrackFile(file, { maxIntervals: 10, maxDecompressedBytes: 8192 });
   assert.equal(trackRes.intervals.length, 10);
   assert.equal(trackRes.truncated, true);
+
+  // Highly compressible plain, gzip, and BGZF inputs whose first decoded chunk crosses maxDecompressedBytes
+  // must all return the exact same capped intervals and warning without throwing.
+  const repetitive = 'chr1\t0\t10\n'.repeat(2000);
+  const repetitivePlain = new Blob([repetitive]);
+  const repetitiveGz = new Blob([gzipSync(new TextEncoder().encode(repetitive), { mtime: 0 })]);
+  const repetitiveBgz = new Blob([encodeBgzf(repetitive, 60_000)]);
+  const expectedIvs = Array.from({ length: 10 }, () => ['chr1', 0, 10]);
+  for (const src of [repetitivePlain, repetitiveGz, repetitiveBgz]) {
+    const ivOut = await parseIntervalFile(src, { name: 'rep.bed', maxIntervals: 10, maxDecompressedBytes: 8192 });
+    assert.deepEqual(ivOut.intervals.map((x) => [x.chrom, x.start, x.end]), expectedIvs);
+    assert.equal(ivOut.truncated, true);
+    assert.deepEqual(ivOut.warnings, ['rep.bed: capped at 10 intervals.']);
+    const trOut = await parseTrackFile(src, { name: 'rep.bed', maxIntervals: 10, maxDecompressedBytes: 8192 });
+    assert.deepEqual(trOut.intervals.map((x) => [x.chrom, x.start, x.end]), expectedIvs);
+    assert.deepEqual(trOut.warnings, ['rep.bed: capped at 10 intervals.']);
+  }
+  // When byte budget is genuinely exhausted before the interval cap, all three formats throw the same limit error
+  for (const src of [repetitivePlain, repetitiveGz, repetitiveBgz]) {
+    await assert.rejects(
+      () => parseIntervalFile(src, { name: 'rep.bed', maxIntervals: 5000, maxDecompressedBytes: 8192 }),
+      (err) => err instanceof GenomicsLimitError && /8 KB unpacked/i.test(err.message),
+    );
+  }
+
+  // Unwrapped >16 MiB single-line FASTA streams cleanly and caps at maxBp instead of hitting the line limit
+  const bigFasta = new File([`>chr1\n${'A'.repeat(20 * 1024 * 1024)}\n`], 'unwrapped.fa');
+  const fastaRes = await parseTrackFile(bigFasta, { name: 'unwrapped.fa' });
+  assert.equal(fastaRes.format, 'fasta');
+  assert.equal(fastaRes.records.length, 1);
+  assert.equal(fastaRes.records[0].length, 5_000_000);
+  assert.equal(fastaRes.truncated, true);
+  assert.ok(fastaRes.warnings.some((w) => /5,000,000 bp/i.test(w)));
 
   // When readBoundedText actually hits its byte budget, plain and BGZF both report the full total MB limit
   const bigRaw = new Uint8Array(1024 * 1024 + 1024).fill(65);
@@ -288,6 +345,25 @@ test('interval operations harmonize chr-prefix styles with notice and warn on di
   assert.ok(hb.warnings.some((w) => /22/.test(w) && /chr22/.test(w)));
   const comp = complementIntervals(compTrack, { chromBounds: rawBounds });
   assert.deepEqual(comp.map((x) => `${x.chrom}:${x.start}-${x.end}`), ['chr21:0-50', '22:0-10', '22:20-100']);
+
+  // Ambiguous alias groups (e.g. M and MT both present alongside chrM) must NOT merge; Jaccard stays symmetric
+  const trackChrM = [{ chrom: 'chrM', start: 0, end: 10, strand: '.' }];
+  const trackMAndMt = [
+    { chrom: 'M', start: 0, end: 10, strand: '.' },
+    { chrom: 'MT', start: 0, end: 10, strand: '.' },
+  ];
+  assert.equal(computeJaccard(trackChrM, trackMAndMt).jaccard, 0);
+  assert.equal(computeJaccard(trackMAndMt, trackChrM).jaccard, 0);
+  const ambigHarm = harmonizeTrackChroms(trackChrM, trackMAndMt);
+  assert.equal(ambigHarm.remapped.length, 0);
+  assert.ok(ambigHarm.warnings.some((w) => /ambiguous chromosome alias/i.test(w)));
+
+  // Genome bounds with both M and MT keep both contigs regardless of key order and warn
+  const ambigBounds1 = harmonizeChromBounds(trackChrM, { M: 100, MT: 200 });
+  const ambigBounds2 = harmonizeChromBounds(trackChrM, { MT: 200, M: 100 });
+  assert.deepEqual(ambigBounds1.chromBounds, { M: 100, MT: 200 });
+  assert.deepEqual(ambigBounds2.chromBounds, { MT: 200, M: 100 });
+  assert.ok(ambigBounds1.warnings.some((w) => /ambiguous chromosome alias/i.test(w)));
 });
 
 test('analyzePafSynteny primaryOnly keeps minimap2 primary inversions (tp:A:I) and excludes secondary alignments', async () => {
@@ -371,6 +447,22 @@ test('parseNewick reads NEXUS TREES with TRANSLATE, TREES-first, TAXLABELS, miss
   assert.deepEqual(parsedSpaced.tips, ['Homo sapiens', 'Pan paniscus', 'Gorilla']);
   assert.ok(parsedSpaced.warnings.some((w) => /unquoted taxon name/i.test(w)));
 
+  // Separate BEGIN TREES blocks keep their own TRANSLATE maps without later blocks overwriting earlier ones
+  const multiBlocks = [
+    '#NEXUS',
+    'BEGIN TREES;',
+    '  TRANSLATE 1 Human, 2 Cow;',
+    '  TREE first = (1:1,2:1);',
+    'END;',
+    'BEGIN TREES;',
+    '  TRANSLATE 1 Frog, 2 Dog;',
+    '  TREE second = (1:1,2:1);',
+    'END;',
+  ].join('\n');
+  const parsedMultiBlocks = parseNewick(multiBlocks);
+  assert.deepEqual(parsedMultiBlocks.tips, ['Human', 'Cow']);
+  assert.equal(parsedMultiBlocks.treeCount, 2);
+
   const noTreesNexus = '#NEXUS\nBegin data;\n  Dimensions ntax=2 nchar=4;\n  Matrix A ACGT B ACGA;\nEnd;\n';
   assert.throws(() => parseNewick(noTreesNexus), /NEXUS file has no TREES block/i);
 });
@@ -434,14 +526,22 @@ test('parseTipMetadata reads R write.table() row-name headers and semicolon deli
   assert.equal(rTaxonParsed.byTip.B.clade, 'y');
   assert.ok(rTaxonParsed.warnings.some((w) => /R-style row-name column/i.test(w)));
 
-  // Header with taxon column and an unnamed trailing extra column prefers no shift on tie
+  // Header with taxon/species column and an extra data column keeps the ordinary reading on a tie and warns
   const extraCol = 'taxon\tclade\nA\tx\tnote1\nB\ty\tnote2\n';
   const extraParsed = parseTipMetadata(extraCol, ['A', 'B']);
   assert.equal(extraParsed.idColumn, 'taxon');
   assert.equal(extraParsed.matchedCount, 2);
   assert.equal(extraParsed.byTip.A.clade, 'x');
   assert.equal(extraParsed.byTip.B.clade, 'y');
-  assert.equal(extraParsed.warnings.length, 0);
+  assert.ok(extraParsed.warnings.some((w) => /1 fewer column than data rows/i.test(w)));
+
+  const speciesAmbig = 'species\tclade\nA\tHuman\tMammal\nB\tFrog\tAmphibian\n';
+  const speciesParsed = parseTipMetadata(speciesAmbig, ['A', 'B']);
+  assert.equal(speciesParsed.idColumn, 'species');
+  assert.equal(speciesParsed.matchedCount, 2);
+  assert.equal(speciesParsed.byTip.A.clade, 'Human');
+  assert.equal(speciesParsed.byTip.B.clade, 'Frog');
+  assert.ok(speciesParsed.warnings.some((w) => /1 fewer column than data rows/i.test(w)));
 
   // Header containing commas or semicolons in column descriptions must still pick the consistent data delimiter
   const commaHeader = parseTipMetadata('taxon\tdescription, long, very\nA\tx\nB\ty\n', ['A', 'B']);

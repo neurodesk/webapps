@@ -13,7 +13,7 @@
         "dataset": {
           "source": "files",
           "type": "file:newick",
-          "formats": ["nwk", "newick", "tre", "tree", "txt", "gz"],
+          "formats": ["nwk", "newick", "tre", "tree", "nex", "nexus", "txt", "gz"],
           "description": "Newick or NEXUS phylogenetic tree file.",
           "minimum": 1,
           "maximum": 1

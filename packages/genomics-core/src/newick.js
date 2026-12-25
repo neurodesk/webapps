@@ -195,9 +195,11 @@ function extractNexusTree(text) {
 
   let blockName = null;
   let hasTreesBlock = false;
-  const translateMap = new Map();
+  let currentTranslateMap = new Map();
+  let currentHasUnquotedSpaced = false;
+  let firstTranslateMap = null;
+  let firstHasUnquotedSpaced = false;
   const taxLabels = [];
-  let hasUnquotedSpacedTranslate = false;
   let firstNewick = null;
   let treeCount = 0;
 
@@ -205,10 +207,18 @@ function extractNexusTree(text) {
     const beginMatch = cmd.match(/^begin\s+([^\s;]+)/i);
     if (beginMatch) {
       blockName = beginMatch[1].toLowerCase();
-      if (blockName === 'trees') hasTreesBlock = true;
+      if (blockName === 'trees') {
+        hasTreesBlock = true;
+        currentTranslateMap = new Map();
+        currentHasUnquotedSpaced = false;
+      }
       continue;
     }
     if (blockName && /^(?:end|endblock)\b/i.test(cmd)) {
+      if (blockName === 'trees') {
+        currentTranslateMap = new Map();
+        currentHasUnquotedSpaced = false;
+      }
       blockName = null;
       continue;
     }
@@ -220,8 +230,8 @@ function extractNexusTree(text) {
     }
     if (blockName !== 'trees') continue;
     if (/^translate\b/i.test(cmd)) {
-      const res = parseNexusTranslate(cmd.slice('translate'.length), translateMap);
-      if (res.hasUnquotedSpacedNames) hasUnquotedSpacedTranslate = true;
+      const res = parseNexusTranslate(cmd.slice('translate'.length), currentTranslateMap);
+      if (res.hasUnquotedSpacedNames) currentHasUnquotedSpaced = true;
       continue;
     }
     if (/^u?tree\b/i.test(cmd)) {
@@ -230,14 +240,24 @@ function extractNexusTree(text) {
       const body = cmd.slice(eqIdx + 1).trim();
       if (!body) continue;
       treeCount += 1;
-      if (firstNewick === null) firstNewick = body;
+      if (firstNewick === null) {
+        firstNewick = body;
+        firstTranslateMap = new Map(currentTranslateMap);
+        firstHasUnquotedSpaced = currentHasUnquotedSpaced;
+      }
     }
   }
 
   if (!hasTreesBlock || firstNewick === null) {
     throw new Error('NEXUS file has no TREES block with a tree; export a Newick tree (.nwk) instead.');
   }
-  return { newick: firstNewick, translateMap, taxLabels, treeCount, hasUnquotedSpacedTranslate };
+  return {
+    newick: firstNewick,
+    translateMap: firstTranslateMap ?? new Map(),
+    taxLabels,
+    treeCount,
+    hasUnquotedSpacedTranslate: firstHasUnquotedSpaced,
+  };
 }
 
 function parseInternalSupport(label) {
@@ -654,13 +674,16 @@ function buildUndirectedGraph(root) {
  * Each internal split keeps its exact original edge support on its single incident branch
  * (NEVER falling back to another edge's support or duplicating a split's support across both sides).
  */
-function rootAtEdge(graph, edgeIdx, distFromU, hasBranchLengths) {
+function rootAtEdge(graph, edgeIdx, distFromU, hasBranchLengths, { preserveMissingLengths = false } = {}) {
   const edge = graph.edges[edgeIdx];
   const uIsInternal = !graph.nodes.get(edge.u).isTip;
   const vIsInternal = !graph.nodes.get(edge.v).isTip;
   let dU = null;
   let dV = null;
-  if (edge.hasLength) {
+  if (!preserveMissingLengths) {
+    dU = Math.max(0, Math.min(edge.length, distFromU));
+    dV = Math.max(0, edge.length - dU);
+  } else if (edge.hasLength) {
     // Only keep a lengthless tip unset when splitting a binary-root edge where the sister had a length.
     if (!uIsInternal && edge.uHasLength === false && edge.vHasLength === true) {
       dU = null;
@@ -703,7 +726,8 @@ function rootAtEdge(graph, edgeIdx, distFromU, hasBranchLengths) {
     for (const nb of gNode.adj) {
       if (nb.to === parentId) continue;
       const e = graph.edges[nb.edgeIdx];
-      const item = makeChild(nb.to, nodeId, e.hasLength ? e.length : null, e.support);
+      const nextLen = !preserveMissingLengths || e.hasLength ? e.length : null;
+      const item = makeChild(nb.to, nodeId, nextLen, e.support);
       outNode.children.push(item.outNode);
       stack.push(item);
     }
@@ -773,7 +797,7 @@ export function rerootOutgroup(parsed, tipName) {
   const inc = tip.adj[0];
   if (!inc) return cloneTreeIterative(parsed.root);
   const edge = graph.edges[inc.edgeIdx];
-  return rootAtEdge(graph, inc.edgeIdx, edge.length / 2, parsed.hasBranchLengths);
+  return rootAtEdge(graph, inc.edgeIdx, edge.length / 2, parsed.hasBranchLengths, { preserveMissingLengths: true });
 }
 
 function formatBranchLength(length) {
@@ -785,7 +809,7 @@ function formatBranchLength(length) {
 export function serializeNewick(root) {
   function fmtLabel(name, isInternal) {
     if (!name) return '';
-    if (/[\s(),:;'[\]]/.test(name) || (isInternal && BARE_NUM_SUPPORT_RE.test(name))) {
+    if (/[\s(),:;'[\]]/.test(name) || (isInternal && (BARE_NUM_SUPPORT_RE.test(name) || MULTI_SUPPORT_RE.test(name)))) {
       return `'${name.replace(/'/g, "''")}'`;
     }
     return name;
@@ -1085,6 +1109,8 @@ export function parseTipMetadata(text, tipNames) {
       headers = ['row_id', ...rawHeaders];
       idIdx = 0;
       warnings.push('Detected R-style row-name column (header had 1 fewer column than data rows); using column 1 as tip ID.');
+    } else if (noShiftMatches > 0 && shiftCol0Matches === noShiftMatches) {
+      warnings.push(`Header has 1 fewer column than data rows (possible R-style row-name column); kept "${rawHeaders[idIdx]}" as tip ID — add a header for the row-name column if columns appear shifted.`);
     }
   }
 
@@ -1143,11 +1169,11 @@ export async function analyzeTree(file, {
   let root = parsed.root;
   let effectiveRooting = rooting;
   if (rooting === 'midpoint') {
-    const halfRootEdge = parsed.root.children.length === 2
-      && ((parsed.root.children[0].length === null) !== (parsed.root.children[1].length === null));
-    const missingUnrootedEdges = Math.max(0, parsed.missingLengthCount - (halfRootEdge ? 1 : 0));
+    const collapsedMissingRoot = parsed.root.children.length === 2
+      && (parsed.root.children[0].length === null || parsed.root.children[1].length === null);
+    const missingUnrootedEdges = Math.max(0, parsed.missingLengthCount - (collapsedMissingRoot ? 1 : 0));
     if (parsed.hasBranchLengths && missingUnrootedEdges > 0) {
-      warnings.push(`Midpoint rooting used unit length (1) for ${missingUnrootedEdges} branch(es) without lengths.`);
+      warnings.push(`Midpoint rooting assigned unit length (1) to ${missingUnrootedEdges} branch(es) without lengths.`);
     } else if (!parsed.hasBranchLengths) {
       warnings.push('Midpoint rooting used unit branch lengths because the tree has no branch lengths.');
     }

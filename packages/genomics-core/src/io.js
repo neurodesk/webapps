@@ -89,7 +89,7 @@ function formatByteLimit(bytes) {
   return `${bytes} bytes`;
 }
 
-function makeBudgetExceededError(maxDecompressedBytes) {
+export function makeBudgetExceededError(maxDecompressedBytes) {
   return new GenomicsLimitError(
     `File is larger than ${formatByteLimit(maxDecompressedBytes)} unpacked; filter or subset the input before loading.`,
   );
