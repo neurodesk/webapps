@@ -4,35 +4,48 @@ import { moments, quantile } from "@neurodesk/analysis-workspace/statistics";
 const MISSING_VALUE_RE = /^(?:|na|n\/a|nan|null|none|\.|—|-)$/i;
 const ROW_INDEX_NAME_RE = /^(?:row|rownames?|row_?id|row_?index|row_?num(?:ber)?|index|id|x|\.\.\.1|unnamed:\s*0)$/i;
 
-function isNumericEligible(data, key) {
+function inspectNumericColumn(data, key) {
   let validCount = 0;
+  let allIntegers = true;
+  const seenInts = new Set();
   for (const { row } of data) {
     const raw = String(row[key] ?? "").trim();
     if (MISSING_VALUE_RE.test(raw)) continue;
-    if (!Number.isFinite(Number(raw))) return false;
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return null;
     validCount++;
+    if (!Number.isInteger(n) || n < 0) allIntegers = false;
+    else seenInts.add(n);
   }
-  return validCount > 0;
-}
-
-function isSequentialIndex(data, key) {
-  if (data.length < 2) return false;
-  const first = Number(String(data[0].row[key] ?? "").trim());
-  if (first !== 0 && first !== 1) return false;
-  for (let i = 0; i < data.length; i++) {
-    const raw = String(data[i].row[key] ?? "").trim();
-    if (!raw || Number(raw) !== first + i) return false;
+  if (!validCount) return null;
+  let sequential = false;
+  if (data.length >= 2 && validCount === data.length && allIntegers) {
+    const first = Number(String(data[0].row[key] ?? "").trim());
+    if (first === 0 || first === 1) {
+      sequential = data.every(({ row }, i) => Number(String(row[key] ?? "").trim()) === first + i);
+    }
   }
-  return true;
+  const uniqueNonNegInts = validCount >= 2 && allIntegers && seenInts.size === validCount;
+  return { key, validCount, sequential, uniqueNonNegInts };
 }
 
 function selectMetricColumn(data, subject, visit) {
-  const candidates = Object.keys(data[0].row).filter(
-    (key) => key !== subject && key !== visit && isNumericEligible(data, key)
-  );
-  const nonNamedIndex = candidates.filter((key) => !ROW_INDEX_NAME_RE.test(key.trim()));
-  const nonSequential = nonNamedIndex.filter((key) => !isSequentialIndex(data, key));
-  return nonSequential[0] ?? nonNamedIndex[0] ?? null;
+  const candidates = [];
+  for (const [colIndex, key] of Object.keys(data[0].row).entries()) {
+    if (key === subject || key === visit) continue;
+    const stats = inspectNumericColumn(data, key);
+    if (!stats) continue;
+    const indexName = ROW_INDEX_NAME_RE.test(key.trim());
+    const looksLikeRowIndex = stats.sequential || (indexName && stats.uniqueNonNegInts);
+    candidates.push({ ...stats, colIndex, indexName, looksLikeRowIndex });
+  }
+  if (!candidates.length) return null;
+  const byCompleteness = (a, b) => b.validCount - a.validCount || a.colIndex - b.colIndex;
+  const preferred = candidates.filter((c) => !c.looksLikeRowIndex && !c.indexName);
+  if (preferred.length) return preferred.sort(byCompleteness)[0].key;
+  const nonIndexValues = candidates.filter((c) => !c.looksLikeRowIndex);
+  if (nonIndexValues.length) return nonIndexValues.sort(byCompleteness)[0].key;
+  return candidates.sort(byCompleteness)[0].key;
 }
 
 const ORDER_LABELS = {
@@ -40,6 +53,8 @@ const ORDER_LABELS = {
   "iso-date": "ISO date order",
   date: "date order",
   template: "numbered label order",
+  phase: "clinical stage order",
+  sequence: "within-subject row order",
   file: "file order",
 };
 
@@ -66,6 +81,7 @@ export async function analyze({ tables }, { metric, subject, visit, threshold })
   const byVisit = new Map();
   const seenByVisit = new Map();
   const missingByVisit = new Map();
+  const subjectSequences = new Map();
   let totalMissing = 0;
   let totalValid = 0;
   for (const { row, rowNumber, fileName } of data) {
@@ -85,6 +101,8 @@ export async function analyze({ tables }, { metric, subject, visit, threshold })
       throw new Error("Duplicate subject and visit: " + id + ", " + v);
     }
     seen.add(id);
+    if (!subjectSequences.has(id)) subjectSequences.set(id, []);
+    subjectSequences.get(id).push(v);
     const raw = String(row[metric] ?? "").trim();
     if (MISSING_VALUE_RE.test(raw)) {
       missingByVisit.set(v, missingByVisit.get(v) + 1);
@@ -112,7 +130,9 @@ export async function analyze({ tables }, { metric, subject, visit, threshold })
   if (!totalValid) {
     throw new Error("No non-missing numeric measurements in " + metric + ".");
   }
-  const { visits: orderedVisits, method: orderMethod, warning: orderWarning } = orderVisits(byVisit.keys());
+  const { visits: orderedVisits, method: orderMethod, warning: orderWarning } = orderVisits(byVisit.keys(), {
+    sequences: [...subjectSequences.values()],
+  });
   const baseline = new Map();
   const individual = [];
   const values = [];
@@ -131,10 +151,11 @@ export async function analyze({ tables }, { metric, subject, visit, threshold })
     const margin = (q3 - q1) * threshold;
     let outliers = 0;
     for (const [id, x] of group) {
-      if (!baseline.has(id)) baseline.set(id, x);
+      if (!baseline.has(id)) baseline.set(id, { value: x, visit: v });
+      const base = baseline.get(id);
       const flag = x < q1 - margin || x > q3 + margin;
       if (flag) outliers++;
-      individual.push([id, v, metric, x, baseline.get(id), x - baseline.get(id), Number(flag)]);
+      individual.push([id, v, metric, x, base.value, x - base.value, Number(flag), base.visit]);
     }
     summary.push([v, metric, n, mean, sampleSd, q1, median, q3, outliers, missing]);
     for (const x of sorted) {
@@ -142,12 +163,27 @@ export async function analyze({ tables }, { metric, subject, visit, threshold })
       labels.push(v);
     }
   }
+  const lateBaselineCount = [...baseline.values()].filter((b) => b.visit !== orderedVisits[0]).length;
   const notes = [];
   if (autoSelected) {
     notes.push("Auto-selected metric: " + metric + ".");
   }
   if (visit && orderedVisits.length > 1) {
-    notes.push("Baseline: " + orderedVisits[0] + " (" + (ORDER_LABELS[orderMethod] ?? orderMethod) + ").");
+    const orderLabel = ORDER_LABELS[orderMethod] ?? orderMethod;
+    if (lateBaselineCount > 0) {
+      notes.push(
+        "First visit: " +
+          orderedVisits[0] +
+          " (" +
+          orderLabel +
+          "); " +
+          lateBaselineCount +
+          (lateBaselineCount === 1 ? " subject starts" : " subjects start") +
+          " at a later visit (see baseline_visit)."
+      );
+    } else {
+      notes.push("Baseline: " + orderedVisits[0] + " (" + orderLabel + ").");
+    }
   }
   if (orderWarning) {
     notes.push(orderWarning);
@@ -165,7 +201,7 @@ export async function analyze({ tables }, { metric, subject, visit, threshold })
       ),
       visits: table(
         "Subject trajectories",
-        ["subject", "visit", "metric", "value", "baseline", "change", "outlier"],
+        ["subject", "visit", "metric", "value", "baseline", "change", "outlier", "baseline_visit"],
         individual
       ),
     },
@@ -176,6 +212,7 @@ export async function analyze({ tables }, { metric, subject, visit, threshold })
       visitOrder: orderedVisits,
       visitOrderMethod: orderMethod,
       baselineVisit: orderedVisits[0],
+      lateBaselineSubjects: lateBaselineCount,
       skippedMissing: totalMissing,
     },
     note: notes.join(" "),

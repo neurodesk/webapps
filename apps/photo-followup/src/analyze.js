@@ -7,6 +7,8 @@ const ORDER_LABELS = {
   "iso-date": "ISO date order",
   date: "date order",
   template: "numbered label order",
+  phase: "clinical stage order",
+  sequence: "within-lesion row order",
   file: "CSV row order",
 };
 
@@ -41,13 +43,20 @@ export async function analyze({ photos, visits }, { mode, threshold }) {
   const lesions = new Map();
   const uniqueVisits = [];
   const seenVisits = new Set();
+  const lesionSequences = new Map();
   for (const row of rows) {
     if (row.visit && !seenVisits.has(row.visit)) {
       seenVisits.add(row.visit);
       uniqueVisits.push(row.visit);
     }
+    if (row.lesion && row.visit) {
+      if (!lesionSequences.has(row.lesion)) lesionSequences.set(row.lesion, []);
+      lesionSequences.get(row.lesion).push(row.visit);
+    }
   }
-  const { visits: orderedVisits, method: orderMethod, warning: orderWarning } = orderVisits(uniqueVisits);
+  const { visits: orderedVisits, method: orderMethod, warning: orderWarning } = orderVisits(uniqueVisits, {
+    sequences: [...lesionSequences.values()],
+  });
   const visitRank = new Map(orderedVisits.map((v, i) => [v, i]));
   rows.sort((a, b) => (visitRank.get(a.visit) ?? 0) - (visitRank.get(b.visit) ?? 0));
   for (const row of rows) {

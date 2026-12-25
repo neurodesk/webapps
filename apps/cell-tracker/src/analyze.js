@@ -55,10 +55,121 @@ export function countForegroundComponents(data, width, height) {
   return components;
 }
 
+function validUtcMs(y, m, d, H = 0, M = 0, S = 0) {
+  if (y < 1900 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return null;
+  if (H < 0 || H > 23 || M < 0 || M > 59 || S < 0 || S > 59) return null;
+  const ts = Date.UTC(y, m - 1, d, H, M, S);
+  const check = new Date(ts);
+  if (check.getUTCFullYear() !== y || check.getUTCMonth() !== m - 1 || check.getUTCDate() !== d) {
+    return null;
+  }
+  return ts;
+}
+
+function tryParseCalendarOrClock(parsed) {
+  const widths = new Set(parsed.map((p) => p.raw.length));
+  if (widths.size !== 1) return null;
+  const len = parsed[0].raw.length;
+
+  // 14-digit YYYYMMDDHHMMSS
+  if (len === 14) {
+    const secs = parsed.map((p) => {
+      const s = p.raw;
+      const ts = validUtcMs(
+        Number(s.slice(0, 4)),
+        Number(s.slice(4, 6)),
+        Number(s.slice(6, 8)),
+        Number(s.slice(8, 10)),
+        Number(s.slice(10, 12)),
+        Number(s.slice(12, 14))
+      );
+      return ts === null ? null : ts / 1000;
+    });
+    if (secs.every((v) => v !== null)) {
+      return { values: secs, format: (v) => new Date(v * 1000).toISOString().replace(".000Z", "Z") };
+    }
+  }
+
+  // 12-digit YYYYMMDDHHMM
+  if (len === 12) {
+    const mins = parsed.map((p) => {
+      const s = p.raw;
+      const ts = validUtcMs(
+        Number(s.slice(0, 4)),
+        Number(s.slice(4, 6)),
+        Number(s.slice(6, 8)),
+        Number(s.slice(8, 10)),
+        Number(s.slice(10, 12))
+      );
+      return ts === null ? null : ts / 60000;
+    });
+    if (mins.every((v) => v !== null)) {
+      return { values: mins, format: (v) => new Date(v * 60000).toISOString().slice(0, 16) + "Z" };
+    }
+  }
+
+  // 8-digit YYYYMMDD
+  if (len === 8) {
+    const days = parsed.map((p) => {
+      const s = p.raw;
+      const ts = validUtcMs(Number(s.slice(0, 4)), Number(s.slice(4, 6)), Number(s.slice(6, 8)));
+      return ts === null ? null : ts / 86400000;
+    });
+    if (days.every((v) => v !== null)) {
+      return { values: days, format: (v) => new Date(v * 86400000).toISOString().slice(0, 10) };
+    }
+  }
+
+  // 6-digit HHMMSS (only when a minute/hour rollover actually occurs and makes steps cleaner)
+  if (len === 6) {
+    const times = parsed.map((p) => {
+      const H = Number(p.raw.slice(0, 2));
+      const M = Number(p.raw.slice(2, 4));
+      const S = Number(p.raw.slice(4, 6));
+      return H <= 23 && M <= 59 && S <= 59 ? H * 3600 + M * 60 + S : null;
+    });
+    if (times.every((v) => v !== null)) {
+      const rawDiffs = parsed.slice(1).map((p, i) => p.value - parsed[i].value);
+      const clockDiffs = times.slice(1).map((t, i) => t - times[i]);
+      const sawRollover = clockDiffs.some((d, i) => d > 0 && rawDiffs[i] > d);
+      if (sawRollover && clockDiffs.every((d) => d > 0)) {
+        const fmt = (sec) => {
+          const H = String(Math.floor(sec / 3600) % 24).padStart(2, "0");
+          const M = String(Math.floor((sec % 3600) / 60)).padStart(2, "0");
+          const S = String(sec % 60).padStart(2, "0");
+          return H + ":" + M + ":" + S;
+        };
+        return { values: times, format: fmt };
+      }
+    }
+  }
+
+  // 4-digit HHMM (only when an hour rollover occurs, e.g. 1050 -> 1100 has raw diff 50 vs clock diff 10)
+  if (len === 4) {
+    const mins = parsed.map((p) => {
+      const H = Number(p.raw.slice(0, 2));
+      const M = Number(p.raw.slice(2, 4));
+      return H <= 23 && M <= 59 ? H * 60 + M : null;
+    });
+    if (mins.every((v) => v !== null)) {
+      const rawDiffs = parsed.slice(1).map((p, i) => p.value - parsed[i].value);
+      const clockDiffs = mins.slice(1).map((t, i) => t - mins[i]);
+      const sawRollover = clockDiffs.some((d, i) => d > 0 && rawDiffs[i] - d >= 40);
+      if (sawRollover && clockDiffs.every((d) => d > 0)) {
+        const fmt = (m) =>
+          String(Math.floor(m / 60) % 24).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
+        return { values: mins, format: fmt };
+      }
+    }
+  }
+  return null;
+}
+
 export function analyzeFrameNumbers(files) {
   const fallback = {
     frameIndices: files.map((_, i) => i),
     dtSteps: files.map(() => 1),
+    missingCount: 0,
     missingNumbers: [],
     warning: null,
   };
@@ -66,10 +177,15 @@ export function analyzeFrameNumbers(files) {
   const parsed = files.map((file) => {
     const stem = file.name.replace(/\.[^.]+$/, "");
     const match = stem.match(/(\d+)(?!.*\d)/);
-    return match ? { value: Number(match[1]), width: match[1].length } : null;
+    return match ? { raw: match[1], value: Number(match[1]), width: match[1].length } : null;
   });
   if (parsed.some((p) => !p)) return fallback;
-  const nums = parsed.map((p) => p.value);
+
+  const calendar = tryParseCalendarOrClock(parsed);
+  const padWidth = Math.max(...parsed.map((p) => p.width));
+  const nums = calendar ? calendar.values : parsed.map((p) => p.value);
+  const formatVal = calendar ? calendar.format : (v) => String(v).padStart(padWidth, "0");
+
   for (let i = 1; i < nums.length; i++) {
     if (!(nums[i] > nums[i - 1])) return fallback;
   }
@@ -78,32 +194,36 @@ export function analyzeFrameNumbers(files) {
   if (diffs.every((d) => d === baseStep)) {
     return fallback;
   }
-  const padWidth = Math.max(...parsed.map((p) => p.width));
   const exactMultiples = diffs.every((d) => d % baseStep === 0);
   const dtSteps = [1, ...diffs.map((d) => d / baseStep)];
   if (exactMultiples) {
-    const missingNumbers = [];
+    let missingCount = 0;
+    const sampleMissing = [];
     for (let i = 1; i < nums.length; i++) {
-      for (let m = nums[i - 1] + baseStep; m < nums[i]; m += baseStep) {
-        missingNumbers.push(String(m).padStart(padWidth, "0"));
+      const gapSlots = Math.round((nums[i] - nums[i - 1]) / baseStep) - 1;
+      if (gapSlots <= 0) continue;
+      missingCount += gapSlots;
+      for (let k = 1; k <= gapSlots && sampleMissing.length < 6; k++) {
+        sampleMissing.push(formatVal(nums[i - 1] + k * baseStep));
       }
     }
     const frameIndices = nums.map((n) => (n - nums[0]) / baseStep);
     const preview =
-      missingNumbers.length > 6
-        ? missingNumbers.slice(0, 6).join(", ") + " … (" + missingNumbers.length + " total)"
-        : missingNumbers.join(", ");
+      missingCount > sampleMissing.length
+        ? sampleMissing.join(", ") + " … (" + missingCount + " total)"
+        : sampleMissing.join(", ");
     const warning =
       "Warning: Missing frame number" +
-      (missingNumbers.length === 1 ? " " : "s ") +
+      (missingCount === 1 ? " " : "s ") +
       preview +
       "; speeds across gaps use the elapsed frame interval.";
-    return { frameIndices, dtSteps, missingNumbers, warning };
+    return { frameIndices, dtSteps, missingCount, missingNumbers: sampleMissing, warning };
   }
   const frameIndices = nums.map((n) => n - nums[0]);
   return {
     frameIndices,
     dtSteps,
+    missingCount: 0,
     missingNumbers: [],
     warning: "Warning: Irregular frame numbering; speeds scale by filename number differences.",
   };
@@ -169,6 +289,42 @@ export function link(previous, current, distance, newId) {
   }
 }
 
+function checkStackAxes(metadata, pages) {
+  if (!metadata) return null;
+  const sizeC = metadata.sizeC ?? 1;
+  const sizeZ = metadata.sizeZ ?? 1;
+  const sizeT = metadata.sizeT ?? 1;
+  if (sizeC > 1) {
+    throw new Error(
+      "This TIFF stack declares " +
+        sizeC +
+        " channels" +
+        (sizeT > 1 ? " and " + sizeT + " frames" : "") +
+        (sizeZ > 1 ? " and " + sizeZ + " slices" : "") +
+        ". Split to a single-channel 2D+T label stack before tracking."
+    );
+  }
+  if (sizeZ > 1 && sizeT > 1) {
+    throw new Error(
+      "This TIFF stack declares " +
+        sizeZ +
+        " Z-slices and " +
+        sizeT +
+        " frames (4D). Project or select one Z-slice before tracking."
+    );
+  }
+  if (sizeZ > 1) {
+    return (
+      "Warning: TIFF metadata marks slices=" +
+      sizeZ +
+      " rather than time frames; all " +
+      pages +
+      " pages read as time."
+    );
+  }
+  return null;
+}
+
 async function loadFramePlanes(frames) {
   if (frames.length === 1) {
     const file = frames[0];
@@ -176,6 +332,7 @@ async function loadFramePlanes(frames) {
     if (image.pages < 2) {
       throw new Error("Choose a multi-page label TIFF stack (at least 2 frames) or at least 2 single-frame TIFF files.");
     }
+    const stackWarning = checkStackAxes(image.metadata, image.pages);
     const { width, height, pages, data } = image;
     if (width * height * pages > 100000000) throw new Error("Choose fewer or smaller frames.");
     const planeSize = width * height;
@@ -188,10 +345,10 @@ async function loadFramePlanes(frames) {
         dtSteps: 1,
       });
     }
-    return { width, height, planes, missingNumbers: [], gapWarning: null };
+    return { width, height, planes, missingCount: 0, missingNumbers: [], gapWarning: null, stackWarning };
   }
   const sorted = ordered(frames);
-  const { frameIndices, dtSteps, missingNumbers, warning: gapWarning } = analyzeFrameNumbers(sorted);
+  const { frameIndices, dtSteps, missingCount, missingNumbers, warning: gapWarning } = analyzeFrameNumbers(sorted);
   let width;
   let height;
   const planes = [];
@@ -212,7 +369,7 @@ async function loadFramePlanes(frames) {
       dtSteps: dtSteps[i],
     });
   }
-  return { width, height, planes, missingNumbers, gapWarning };
+  return { width, height, planes, missingCount, missingNumbers, gapWarning, stackWarning: null };
 }
 
 export async function analyze({ frames }, { distance, radius, units, pixel, interval }) {
@@ -221,7 +378,7 @@ export async function analyze({ frames }, { distance, radius, units, pixel, inte
     pixel = 1;
     interval = 1;
   }
-  const { width, height, planes, missingNumbers, gapWarning } = await loadFramePlanes(frames);
+  const { width, height, planes, missingCount, missingNumbers, gapWarning, stackWarning } = await loadFramePlanes(frames);
   const rows = [];
   const neighbours = [];
   const tracks = new Uint16Array(width * height * planes.length);
@@ -241,7 +398,7 @@ export async function analyze({ frames }, { distance, radius, units, pixel, inte
       nonEmptyFrames++;
       maxLabelsPerFrame = Math.max(maxLabelsPerFrame, current.length);
       for (const c of current) allLabels.add(c.id);
-      if (current.length === 1 && allLabels.size === 1) {
+      if (current.length === 1 && allLabels.size === 1 && maxComponents <= 1) {
         maxComponents = Math.max(maxComponents, countForegroundComponents(data, width, height));
       }
     }
@@ -281,7 +438,7 @@ export async function analyze({ frames }, { distance, radius, units, pixel, inte
   let binaryMaskWarning = null;
   if (nonEmptyFrames > 0 && maxLabelsPerFrame === 1 && allLabels.size === 1) {
     const [onlyLabel] = allLabels;
-    if (onlyLabel === 1 || onlyLabel === 255 || onlyLabel === 65535 || maxComponents > 1) {
+    if (maxComponents > 1 || onlyLabel === 255 || onlyLabel === 65535) {
       const regionHint = maxComponents > 1 ? " (up to " + maxComponents + " separate regions)" : "";
       binaryMaskWarning =
         "Warning: Every frame holds only label " +
@@ -306,6 +463,7 @@ export async function analyze({ frames }, { distance, radius, units, pixel, inte
     pixelSize: calibrated ? { x: pixel, y: pixel } : undefined,
   });
   const notes = [
+    stackWarning,
     gapWarning,
     binaryMaskWarning,
     "Review ambiguous links and candidate parents. Gaps start new tracks.",
@@ -347,6 +505,7 @@ export async function analyze({ frames }, { distance, radius, units, pixel, inte
     plot: { title: "Cells per frame", values: counts, labels: frameLabels, kind: "line" },
     details: {
       frameCount: planes.length,
+      missingFrameCount: missingCount,
       missingFrameNumbers: missingNumbers,
       binaryMaskSuspected: Boolean(binaryMaskWarning),
     },

@@ -110,3 +110,36 @@ test("Blank metric skips row-number columns and reports sample SD (n-1)", async 
   assert.equal(result.tables.metrics.rows[0][1], "Reaction");
   assert.equal(result.tables.metrics.rows[0][4], 20);
 });
+
+test("First subject lacking baseline preserves true visit order, reports baseline_visit, and picks the most complete metric", async () => {
+  const m6First = "subject,visit,volume\nA,M6,110\nA,M12,120\nB,M0,100\nB,M6,110\nB,M12,120\n";
+  const mResult = await analyze(
+    { tables: [new File([m6First], "m.csv")] },
+    { metric: "", subject: "subject", visit: "visit", threshold: 1.5 }
+  );
+  assert.deepEqual(
+    mResult.tables.metrics.rows.map((r) => r[0]),
+    ["M0", "M6", "M12"]
+  );
+  assert.match(mResult.note, /1 subject starts at a later visit/);
+  const rowA = mResult.tables.visits.rows.find((r) => r[0] === "A" && r[1] === "M12");
+  const rowB = mResult.tables.visits.rows.find((r) => r[0] === "B" && r[1] === "M12");
+  assert.equal(rowA[7], "M6");
+  assert.equal(rowA[5], 10);
+  assert.equal(rowB[7], "M0");
+  assert.equal(rowB[5], 20);
+
+  const sparseFirst = "subject,visit,relapse_day,volume\nA,1,,100\nA,2,12,110\nB,1,,100\nB,2,,120\n";
+  const sparseRes = await analyze(
+    { tables: [new File([sparseFirst], "s.csv")] },
+    { metric: "", subject: "subject", visit: "visit", threshold: 1.5 }
+  );
+  assert.equal(sparseRes.details.metric, "volume");
+
+  const xOnly = "subject,visit,X\nA,1,3.5\nA,2,4.5\nB,1,5.1\nB,2,6.2\n";
+  const xRes = await analyze(
+    { tables: [new File([xOnly], "x.csv")] },
+    { metric: "", subject: "subject", visit: "visit", threshold: 1.5 }
+  );
+  assert.equal(xRes.details.metric, "X");
+});

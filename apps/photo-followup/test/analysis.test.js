@@ -43,12 +43,12 @@ function withSyntheticRasterGlobals(fn) {
         },
         getImageData: () => {
           const data = new Uint8ClampedArray(this.width * this.height * 4).fill(255);
-          const cx = Math.floor(this.width / 2);
           const cy = Math.floor(this.height / 2);
+          const centers = this.width >= 40 ? [10, 31] : [Math.floor(this.width / 2)];
           const r2 = this.darkRadius * this.darkRadius;
           for (let y = 0; y < this.height; y++) {
             for (let x = 0; x < this.width; x++) {
-              if ((x - cx) ** 2 + (y - cy) ** 2 <= r2) {
+              if (centers.some((cx) => (x - cx) ** 2 + (y - cy) ** 2 <= r2)) {
                 const k = 4 * (y * this.width + x);
                 data[k] = 0;
                 data[k + 1] = 0;
@@ -124,5 +124,31 @@ test("Photo Follow-up keeps CSV visit order for Baseline/6 weeks/12 weeks and pa
       ["28/01/2024", "04/02/2024", "11/02/2024"]
     );
     assert.ok(dateResult.tables.changes.rows[2][6] < 0);
+
+    // Lesion L1 starting at V2 must not make V2 the baseline for L2.
+    const twoSpotPhotos = [
+      new File([makeFakePng(42, 21, 5)], "day0.png", { type: "image/png" }),
+      new File([makeFakePng(42, 21, 3)], "day5.png", { type: "image/png" }),
+      new File([makeFakePng(42, 21, 1)], "day9.png", { type: "image/png" }),
+    ];
+    const lateStartCsv = [
+      "file,visit,lesion,x,y,radius,px_per_mm",
+      "day5.png,V2,L1,10,10,8,2",
+      "day9.png,V3,L1,10,10,8,2",
+      "day0.png,V1,L2,31,10,8,2",
+      "day5.png,V2,L2,31,10,8,2",
+      "day9.png,V3,L2,31,10,8,2",
+    ].join("\n");
+    const lateResult = await analyze(
+      { photos: twoSpotPhotos, visits: [new File([lateStartCsv], "late.csv")] },
+      { mode: "dark areas", threshold: 125 }
+    );
+    const l2Rows = lateResult.tables.changes.rows.filter((r) => r[0] === "L2");
+    assert.deepEqual(
+      l2Rows.map((r) => r[1]),
+      ["V1", "V2", "V3"]
+    );
+    assert.equal(l2Rows[0][2], "V1");
+    assert.ok(l2Rows[2][6] < 0);
   });
 });

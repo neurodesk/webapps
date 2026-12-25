@@ -87,7 +87,7 @@ test("Multi-page TYX label TIFF stack is tracked directly, and single-page TIFF 
   );
 });
 
-test("Binary 0/255 masks trigger a warning naming label 255 and disconnected components", async () => {
+test("Binary 0/255 masks warn, while a single connected cell labelled 1 does not warn", async () => {
   const frames = [
     makeTiffFile("bin_t000.tif", 12, 12, [makePlane(12, 12, [[2, 2, 255], [9, 9, 255]])]),
     makeTiffFile("bin_t001.tif", 12, 12, [makePlane(12, 12, [[3, 2, 255], [9, 8, 255]])]),
@@ -99,4 +99,54 @@ test("Binary 0/255 masks trigger a warning naming label 255 and disconnected com
   assert.equal(result.details.binaryMaskSuspected, true);
   assert.match(result.note, /label 255/);
   assert.match(result.note, /2 separate regions/);
+
+  const oneRealCell = [
+    makeTiffFile("cell_t000.tif", 12, 12, [makePlane(12, 12, [[4, 4, 1], [5, 4, 1]])]),
+    makeTiffFile("cell_t001.tif", 12, 12, [makePlane(12, 12, [[5, 4, 1], [6, 4, 1]])]),
+  ];
+  const singleRes = await analyze(
+    { frames: oneRealCell },
+    { distance: 10, radius: 20, units: "pixels", pixel: 1, interval: 1 }
+  );
+  assert.equal(singleRes.details.binaryMaskSuspected, false);
+  assert.doesNotMatch(singleRes.note, /binary mask/i);
+});
+
+test("Date and clock-time frame names are not treated as gaps, and ImageJ Z/channel stacks warn or refuse", async () => {
+  const hhmm = analyzeFrameNumbers(["m_1040.tif", "m_1050.tif", "m_1100.tif", "m_1110.tif"].map((name) => ({ name })));
+  assert.deepEqual(hhmm.dtSteps, [1, 1, 1, 1]);
+  assert.equal(hhmm.warning, null);
+
+  const ymd = analyzeFrameNumbers(
+    ["m_20230130.tif", "m_20230131.tif", "m_20230201.tif", "m_20230202.tif"].map((name) => ({ name }))
+  );
+  assert.deepEqual(ymd.dtSteps, [1, 1, 1, 1]);
+  assert.equal(ymd.warning, null);
+
+  const dtSec = analyzeFrameNumbers(
+    ["f_20230131235957.tif", "f_20230131235958.tif", "f_20230201000000.tif"].map((name) => ({ name }))
+  );
+  assert.deepEqual(dtSec.dtSteps, [1, 1, 2]);
+  assert.equal(dtSec.missingCount, 1);
+
+  const makeDescribed = (name, pages, desc) => {
+    const data = new Uint16Array(12 * 12 * pages);
+    for (let p = 0; p < pages; p++) {
+      data.set(makePlane(12, 12, [[2 + p, 2, 1], [9, 9, 2]]), p * 144);
+    }
+    return new File([writeTiffStack({ width: 12, height: 12, data, description: desc })], name, { type: "image/tiff" });
+  };
+
+  const zStack = makeDescribed("z.tif", 3, "ImageJ=1.54\nimages=3\nslices=3\nhyperstack=true\n");
+  const zRes = await analyze(
+    { frames: [zStack] },
+    { distance: 5, radius: 20, units: "pixels", pixel: 1, interval: 1 }
+  );
+  assert.match(zRes.note, /slices=3.*pages read as time/);
+
+  const multiChan = makeDescribed("c.tif", 4, "ImageJ=1.54\nimages=4\nchannels=2\nframes=2\nhyperstack=true\n");
+  await assert.rejects(
+    analyze({ frames: [multiChan] }, { distance: 5, radius: 20, units: "pixels", pixel: 1, interval: 1 }),
+    /2 channels/
+  );
 });
