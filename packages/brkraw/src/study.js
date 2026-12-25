@@ -32,6 +32,37 @@ function isZipSource(source) {
   );
 }
 
+function isAsciiDigits(str) {
+  if (!str) return false;
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    if (c < 48 || c > 57) return false;
+  }
+  return true;
+}
+
+function splitTrailingDigits(str) {
+  let i = str.length;
+  while (i > 0) {
+    const c = str.charCodeAt(i - 1);
+    if (c < 48 || c > 57) break;
+    i--;
+  }
+  if (i === str.length) return null;
+  return { head: str.slice(0, i), digits: str.slice(i) };
+}
+
+function deriveStudyName(studyPrefix) {
+  const raw = studyPrefix.split('/').filter(Boolean).pop() || '';
+  let end = raw.length;
+  while (end > 0) {
+    const ch = raw[end - 1];
+    if (ch !== '_' && ch !== '-' && ch !== '.' && ch !== ' ') break;
+    end--;
+  }
+  return raw.slice(0, end) || 'bruker_study';
+}
+
 /**
  * Discover the study prefix inside a list of relative file paths (handles studies at root,
  * wrapped in one or more parent directories, and ignores macOS `__MACOSX` artifacts).
@@ -44,7 +75,8 @@ function findStudyEntries(paths, studyIndex = 0) {
     clean.push({ raw, norm: p });
   }
 
-  // Match `<prefix?><scanId>/pdata/<recoId>/2dseq` or `<prefix?><scanId>/pdata/<recoId>/visu_pars`
+  // Match `<prefix?><scanId>/pdata/<recoId>/2dseq` or `<prefix?><scanId>/pdata/<recoId>/visu_pars`,
+  // including renamed scan folders with a text prefix before the scan number (e.g. `T2w_5`, `<study>/E5`).
   const prefixScans = new Map();
   for (const entry of clean) {
     const parts = entry.norm.split('/');
@@ -52,11 +84,13 @@ function findStudyEntries(paths, studyIndex = 0) {
     const file = parts[parts.length - 1];
     if (file !== '2dseq' && file !== 'visu_pars') continue;
     if (parts[parts.length - 3] !== 'pdata') continue;
-    const scanSeg = parts[parts.length - 4];
     const recoSeg = parts[parts.length - 2];
-    if (!/^\d+$/.test(scanSeg) || !/^\d+$/.test(recoSeg)) continue;
-    const prefix = parts.length > 4 ? `${parts.slice(0, -4).join('/')}/` : '';
-    const scanId = Number.parseInt(scanSeg, 10);
+    if (!isAsciiDigits(recoSeg)) continue;
+    const scanSplit = splitTrailingDigits(parts[parts.length - 4]);
+    if (!scanSplit) continue;
+    const parentPrefix = parts.length > 4 ? `${parts.slice(0, -4).join('/')}/` : '';
+    const prefix = parentPrefix + scanSplit.head;
+    const scanId = Number.parseInt(scanSplit.digits, 10);
     if (!prefixScans.has(prefix)) prefixScans.set(prefix, new Set());
     prefixScans.get(prefix).add(scanId);
   }
@@ -319,7 +353,7 @@ export async function loadBrukerStudy(source, { maxBytes = MAX_CONVERT_BYTES, st
   }
 
   return {
-    studyName: studyPrefix.split('/').filter(Boolean).pop() || 'bruker_study',
+    studyName: deriveStudyName(studyPrefix),
     softwareVersion,
     subjectType: firstReco?.subjectType ?? null,
     subjectPosition: firstReco?.subjectPosition ?? null,

@@ -571,3 +571,74 @@ test('loadBrukerStudy marks spectroscopic CSI/EPSI scans non-convertible and sup
   assert.deepEqual(sum1.scans.map((s) => s.scanId), [5]);
   assert.match(sum1.warnings[0], /loaded study 2 of 2/);
 });
+
+test('loadBrukerStudy handles renamed scan folders, prefixed studies, plain root folders, and numeric parent folders', async () => {
+  const enc = new TextEncoder();
+  const makeMinimalScan = (folderPath) => {
+    const acqp = [
+      '##TITLE=Parameter List, ParaVision 6.0.1',
+      '##$ACQ_protocol_name=( 16 )\n<T2_RARE>',
+      '##$ACQ_scaling_phase=1',
+    ].join('\n');
+    const method = [
+      '##$Method=<Bruker:RARE>',
+      '##$PVM_NSPacks=1',
+      '##$PVM_SPackArrNSlices=( 1 )\n1',
+      '##$PVM_SPackArrSliceDistance=( 1 )\n1.0',
+      '##$PVM_SPackArrSliceGap=( 1 )\n0',
+      '##$PVM_SPackArrSliceOrient=( 1 )\naxial',
+    ].join('\n');
+    const visu = [
+      '##$VisuCreatorVersion=( 16 )\n<6.0.1>',
+      '##$VisuCoreDim=2',
+      '##$VisuCoreDimDesc=( 2 )\nspatial spatial',
+      '##$VisuCoreSize=( 2 )\n4 4',
+      '##$VisuCoreExtent=( 2 )\n4 4',
+      '##$VisuCoreByteOrder=littleEndian',
+      '##$VisuCoreWordType=_16BIT_SGN_INT',
+      '##$VisuCoreDataSlope=( 1 )\n1',
+      '##$VisuCoreDataOffs=( 1 )\n0',
+      '##$VisuCoreOrientation=( 1, 9 )\n1 0 0 0 1 0 0 0 1',
+      '##$VisuCorePosition=( 1, 3 )\n0 0 0',
+    ].join('\n');
+    return {
+      [`${folderPath}/acqp`]: enc.encode(acqp),
+      [`${folderPath}/method`]: enc.encode(method),
+      [`${folderPath}/pdata/1/visu_pars`]: enc.encode(visu),
+      [`${folderPath}/pdata/1/2dseq`]: new Uint8Array(4 * 4 * 2),
+    };
+  };
+
+  // 1. Renamed single scan folder (`T2w_5/pdata/1/2dseq`) trims trailing separator from studyName
+  const renamedSingle = await loadBrukerStudy(zipSync(makeMinimalScan('T2w_5')));
+  assert.equal(renamedSingle.summary().studyName, 'T2w');
+  assert.deepEqual(renamedSingle.summary().scans.map((s) => s.scanId), [5]);
+  const outRenamed = await renamedSingle.convert({ scanId: 5, recoId: 1 });
+  assert.deepEqual(outRenamed.shape, [4, 4, 1]);
+
+  // 2. Prefixed scan folders in a study (`studyX/E5/...`, `studyX/E12/...`) stay grouped as one study
+  const prefixedStudy = await loadBrukerStudy(
+    zipSync({
+      ...makeMinimalScan('studyX/E5'),
+      ...makeMinimalScan('studyX/E12'),
+      'studyX/T2w_nodigits/pdata/1/2dseq': new Uint8Array(32),
+      'studyX/E5/pdata/r1/2dseq': new Uint8Array(32),
+    }),
+  );
+  assert.equal(prefixedStudy.summary().studyCount, 1);
+  assert.deepEqual(prefixedStudy.summary().scans.map((s) => s.scanId), [5, 12]);
+  const outPrefixed = await prefixedStudy.convert({ scanId: 12, recoId: 1 });
+  assert.deepEqual(outPrefixed.shape, [4, 4, 1]);
+
+  // 3. Plain numeric folder at archive root (`3/pdata/1/2dseq`)
+  const plainRoot = await loadBrukerStudy(zipSync(makeMinimalScan('3')));
+  assert.equal(plainRoot.summary().studyName, 'bruker_study');
+  assert.deepEqual(plainRoot.summary().scans.map((s) => s.scanId), [3]);
+
+  // 4. Parent folder ending in digits (`mouse2019/5/pdata/1/2dseq`) keeps scanId=5 and studyName='mouse2019'
+  const numericParent = await loadBrukerStudy(zipSync(makeMinimalScan('mouse2019/5')));
+  assert.equal(numericParent.summary().studyName, 'mouse2019');
+  assert.deepEqual(numericParent.summary().scans.map((s) => s.scanId), [5]);
+  const outParent = await numericParent.convert({ scanId: 5, recoId: 1 });
+  assert.deepEqual(outParent.shape, [4, 4, 1]);
+});
