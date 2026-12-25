@@ -1,15 +1,17 @@
-// NIfTI-1 header validation, sform-to-qform harmonization, and WASM C++ exception decoding
-// shared by @neurodesk/registration and its callers. Pure JS, no external dependencies.
+// NIfTI-1 header validation, NaN sanitization, sform-to-qform harmonization, and WASM C++
+// exception decoding shared by @neurodesk/registration and its callers. Pure JS, no external deps.
 
 const SCALAR_TYPES = Object.freeze({
-  2: { method: 'getUint8', bytes: 1 },
-  4: { method: 'getInt16', bytes: 2 },
-  8: { method: 'getInt32', bytes: 4 },
-  16: { method: 'getFloat32', bytes: 4 },
-  64: { method: 'getFloat64', bytes: 8 },
-  256: { method: 'getInt8', bytes: 1 },
-  512: { method: 'getUint16', bytes: 2 },
-  768: { method: 'getUint32', bytes: 4 },
+  2: { read: 'getUint8', write: 'setUint8', bytes: 1, bigint: false },
+  4: { read: 'getInt16', write: 'setInt16', bytes: 2, bigint: false },
+  8: { read: 'getInt32', write: 'setInt32', bytes: 4, bigint: false },
+  16: { read: 'getFloat32', write: 'setFloat32', bytes: 4, bigint: false },
+  64: { read: 'getFloat64', write: 'setFloat64', bytes: 8, bigint: false },
+  256: { read: 'getInt8', write: 'setInt8', bytes: 1, bigint: false },
+  512: { read: 'getUint16', write: 'setUint16', bytes: 2, bigint: false },
+  768: { read: 'getUint32', write: 'setUint32', bytes: 4, bigint: false },
+  1024: { read: 'getBigInt64', write: 'setBigInt64', bytes: 8, bigint: true },
+  1280: { read: 'getBigUint64', write: 'setBigUint64', bytes: 8, bigint: true },
 });
 
 export const SHEARED_SFORM_MESSAGE =
@@ -23,7 +25,7 @@ function toUint8(value) {
 }
 
 /**
- * Returns { view, littleEndian } when bytes begin with a single-file NIfTI-1 header, else null.
+ * Returns parsed NIfTI-1 header fields when bytes begin with a single-file NIfTI-1 header, else null.
  */
 export function parseNifti1Header(bufferLike) {
   const bytes = toUint8(bufferLike);
@@ -165,64 +167,20 @@ export function affineToQuaternion(affine) {
 }
 
 /**
- * Harmonize an uncompressed NIfTI-1 buffer so ITK uses the NIfTI-preferred sform when both
- * sform and qform are present and disagree. Agreeing headers and non-NIfTI buffers are returned
- * untouched. Throws on a sheared sform with no qform.
+ * Validate, sanitize non-finite voxels (replacing NaN/Inf with 0), and harmonize conflicting
+ * sform/qform headers before ITK reads an uncompressed NIfTI-1 volume.
+ * Non-NIfTI buffers are returned unchanged so unit tests using stub buffers keep working.
  */
-export function harmonizeNiftiSform(bufferLike) {
+export function prepareNiftiForItk(
+  bufferLike,
+  { label = 'The image', allowConstant = true, sanitizeNonFinite = true } = {},
+) {
   const bytes = toUint8(bufferLike);
   const header = parseNifti1Header(bytes);
-  if (!header) return bytes;
-  const { sformCode, qformCode, sform, qform, pixDims, littleEndian } = header;
-  if (sformCode <= 0) return bytes;
-  const orthonormal = isOrthonormalAffine(sform);
-  if (!orthonormal) {
-    if (qformCode <= 0) throw new Error(SHEARED_SFORM_MESSAGE);
-    return bytes;
+  if (!header) {
+    return { bytes, harmonized: false, shearedWithQform: false, nonFiniteCount: 0, notices: [] };
   }
-  if (qformCode <= 0) return bytes;
-
-  let agrees = true;
-  for (let r = 0; r < 3 && agrees; r += 1) {
-    for (let c = 0; c < 4; c += 1) {
-      if (Math.abs(sform[r][c] - qform[r][c]) > 1e-4) {
-        agrees = false;
-        break;
-      }
-    }
-  }
-  if (agrees) {
-    const norms = [0, 1, 2].map((c) => Math.hypot(sform[0][c], sform[1][c], sform[2][c]));
-    if (norms.every((n, i) => Math.abs(n - pixDims[i + 1]) <= 1e-4)) return bytes;
-  }
-
-  const out = bytes.slice();
-  const view = new DataView(out.buffer, out.byteOffset, out.byteLength);
-  const { qfac, pixdim, quatern, qoffset } = affineToQuaternion(sform);
-  view.setFloat32(76, qfac, littleEndian);
-  view.setFloat32(80, pixdim[0], littleEndian);
-  view.setFloat32(84, pixdim[1], littleEndian);
-  view.setFloat32(88, pixdim[2], littleEndian);
-  view.setFloat32(256, quatern[0], littleEndian);
-  view.setFloat32(260, quatern[1], littleEndian);
-  view.setFloat32(264, quatern[2], littleEndian);
-  view.setFloat32(268, qoffset[0], littleEndian);
-  view.setFloat32(272, qoffset[1], littleEndian);
-  view.setFloat32(276, qoffset[2], littleEndian);
-  return out;
-}
-
-/**
- * Validate an uncompressed NIfTI-1 3D scalar image before registration or resampling.
- * Non-NIfTI buffers are ignored so callers that test kernel traps on stub buffers keep working.
- */
-export function validateNifti3D(
-  bufferLike,
-  { label = 'The image', allowConstant = true, allowNonFinite = true } = {},
-) {
-  const header = parseNifti1Header(bufferLike);
-  if (!header) return;
-  const { view, littleEndian, dims, datatype, voxOffset, sclSlope, sclInter, qformCode, sformCode, sform } = header;
+  const { view, littleEndian, dims, pixDims, datatype, voxOffset, sclSlope, sclInter, qformCode, sformCode, sform, qform } = header;
   const rank = Math.max(1, Math.min(7, dims[0]));
   let frames = 1;
   for (let d = 4; d <= rank; d += 1) frames *= Math.max(1, dims[d]);
@@ -232,40 +190,116 @@ export function validateNifti3D(
   if (rank < 3 || dims[1] < 1 || dims[2] < 1 || dims[3] < 1) {
     throw new Error(`${label} is not a 3D volume.`);
   }
-  if (sformCode > 0 && qformCode <= 0 && !isOrthonormalAffine(sform)) {
-    throw new Error(SHEARED_SFORM_MESSAGE);
-  }
-  if (allowConstant && allowNonFinite) return;
 
-  const type = SCALAR_TYPES[datatype];
-  if (!type) {
-    throw new Error(`${label} uses unsupported NIfTI datatype ${datatype}. Choose a scalar 3D image.`);
-  }
-  const offset = Math.ceil(voxOffset);
-  const count = dims[1] * dims[2] * dims[3];
-  if (!Number.isSafeInteger(offset) || offset < 348 || offset + count * type.bytes > view.byteLength) {
-    throw new Error(`${label} has truncated or invalid NIfTI voxel data.`);
-  }
-  const scaled = Number.isFinite(sclSlope) && sclSlope !== 0;
-  const slope = scaled ? sclSlope : 1;
-  const inter = scaled && Number.isFinite(sclInter) ? sclInter : 0;
-  let min = Infinity;
-  let max = -Infinity;
-  for (let i = 0; i < count; i += 1) {
-    const val = view[type.method](offset + i * type.bytes, littleEndian) * slope + inter;
-    if (!Number.isFinite(val)) {
-      if (!allowNonFinite) {
-        throw new Error(`${label} contains non-finite voxels (NaN or Infinity) and cannot be registered.`);
+  const notices = [];
+  let out = bytes;
+  let harmonized = false;
+  let shearedWithQform = false;
+
+  if (sformCode > 0) {
+    const orthonormal = isOrthonormalAffine(sform);
+    if (!orthonormal) {
+      if (qformCode <= 0) throw new Error(SHEARED_SFORM_MESSAGE);
+      shearedWithQform = true;
+      notices.push(
+        `Warning: ${label} has a sheared sform; ITK uses the orthogonal qform instead, which may differ from the viewer.`,
+      );
+    } else if (qformCode > 0) {
+      let agrees = true;
+      for (let r = 0; r < 3 && agrees; r += 1) {
+        for (let c = 0; c < 4; c += 1) {
+          if (Math.abs(sform[r][c] - qform[r][c]) > 1e-4) {
+            agrees = false;
+            break;
+          }
+        }
       }
-      continue;
+      if (agrees) {
+        const norms = [0, 1, 2].map((c) => Math.hypot(sform[0][c], sform[1][c], sform[2][c]));
+        if (!norms.every((n, i) => Math.abs(n - pixDims[i + 1]) <= 1e-4)) agrees = false;
+      }
+      if (!agrees) {
+        out = out === bytes ? bytes.slice() : out;
+        const outView = new DataView(out.buffer, out.byteOffset, out.byteLength);
+        const { qfac, pixdim, quatern, qoffset } = affineToQuaternion(sform);
+        outView.setFloat32(76, qfac, littleEndian);
+        outView.setFloat32(80, pixdim[0], littleEndian);
+        outView.setFloat32(84, pixdim[1], littleEndian);
+        outView.setFloat32(88, pixdim[2], littleEndian);
+        outView.setFloat32(256, quatern[0], littleEndian);
+        outView.setFloat32(260, quatern[1], littleEndian);
+        outView.setFloat32(264, quatern[2], littleEndian);
+        outView.setFloat32(268, qoffset[0], littleEndian);
+        outView.setFloat32(272, qoffset[1], littleEndian);
+        outView.setFloat32(276, qoffset[2], littleEndian);
+        harmonized = true;
+        notices.push(
+          `${label} header qform disagreed with sform and was rewritten to match sform; set qform equal to sform before applying exported transforms with native ANTs.`,
+        );
+      }
     }
-    if (val < min) min = val;
-    if (val > max) max = val;
   }
-  if (!allowConstant && (!Number.isFinite(min) || min === max)) {
-    const valueText = Number.isFinite(min) ? ` (all voxels equal ${min})` : '';
-    throw new Error(`${label} has no intensity variation${valueText} and cannot be registered.`);
+
+  let nonFiniteCount = 0;
+  const needVoxelScan = !allowConstant || (sanitizeNonFinite && (datatype === 16 || datatype === 64));
+  if (needVoxelScan) {
+    const type = SCALAR_TYPES[datatype];
+    if (!type) {
+      throw new Error(`${label} uses unsupported NIfTI datatype ${datatype}. Choose a scalar 3D image.`);
+    }
+    const offset = Math.ceil(voxOffset);
+    const count = dims[1] * dims[2] * dims[3];
+    if (!Number.isSafeInteger(offset) || offset < 348 || offset + count * type.bytes > view.byteLength) {
+      throw new Error(`${label} has truncated or invalid NIfTI voxel data.`);
+    }
+    const scaled = Number.isFinite(sclSlope) && sclSlope !== 0;
+    const slope = scaled ? sclSlope : 1;
+    const inter = scaled && Number.isFinite(sclInter) ? sclInter : 0;
+    let min = Infinity;
+    let max = -Infinity;
+    let finiteCount = 0;
+    for (let i = 0; i < count; i += 1) {
+      const raw = view[type.read](offset + i * type.bytes, littleEndian);
+      const val = (type.bigint ? Number(raw) : raw) * slope + inter;
+      if (!Number.isFinite(val)) {
+        nonFiniteCount += 1;
+        continue;
+      }
+      finiteCount += 1;
+      if (val < min) min = val;
+      if (val > max) max = val;
+    }
+    const hasVariation = finiteCount > 0 && (max > min || (nonFiniteCount > 0 && min !== 0));
+    if (!allowConstant && !hasVariation) {
+      const valueText = finiteCount > 0 ? ` (all finite voxels equal ${min})` : ' (no finite voxels)';
+      throw new Error(`${label} has no finite intensity variation${valueText} and cannot be registered.`);
+    }
+    if (nonFiniteCount > 0 && sanitizeNonFinite) {
+      out = out === bytes ? bytes.slice() : out;
+      const outView = new DataView(out.buffer, out.byteOffset, out.byteLength);
+      const rawZero = slope !== 0 ? -inter / slope : 0;
+      const fillRaw = Number.isFinite(rawZero) ? rawZero : 0;
+      for (let i = 0; i < count; i += 1) {
+        const raw = outView[type.read](offset + i * type.bytes, littleEndian);
+        const val = (type.bigint ? Number(raw) : raw) * slope + inter;
+        if (!Number.isFinite(val)) {
+          outView[type.write](offset + i * type.bytes, fillRaw, littleEndian);
+        }
+      }
+      const noun = nonFiniteCount === 1 ? 'voxel' : 'voxels';
+      notices.push(`Replaced ${nonFiniteCount} non-finite ${noun} with 0 in ${label}.`);
+    }
   }
+
+  return { bytes: out, harmonized, shearedWithQform, nonFiniteCount, notices };
+}
+
+export function harmonizeNiftiSform(bufferLike) {
+  return prepareNiftiForItk(bufferLike, { allowConstant: true, sanitizeNonFinite: false }).bytes;
+}
+
+export function validateNifti3D(bufferLike, options = {}) {
+  return prepareNiftiForItk(bufferLike, options);
 }
 
 function readLibcxxString(u8, view, addr) {
@@ -302,15 +336,12 @@ export function decodeCppException(heap, ptr) {
   const inner = view.getUint32(ptr + 4, true);
   if (inner < 1024 || inner + 16 > heap.length) return null;
 
-  // itk::ExceptionObject stores std::shared_ptr<const ExceptionData> at offset +4,
-  // where m_Description is at +12 and m_What is at +40.
   if (inner + 52 <= heap.length) {
     for (const offset of [12, 40]) {
       const candidate = readLibcxxString(heap, view, inner + offset);
       if (isPrintableAscii(candidate)) return candidate.trim();
     }
   }
-  // libc++ std::runtime_error stores a refcounted C-string pointer at offset +4.
   const nul = heap.indexOf(0, inner);
   if (nul > inner && nul - inner < 2048) {
     const candidate = new TextDecoder().decode(heap.subarray(inner, nul));

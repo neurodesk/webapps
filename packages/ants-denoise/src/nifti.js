@@ -150,21 +150,36 @@ export function checkOrthonormalNifti(bufferLike) {
 }
 
 /**
- * Harmonize an uncompressed NIfTI-1 buffer so ITK uses the NIfTI-preferred sform when both
- * sform and qform exist and disagree. Leaves agreeing headers and non-NIfTI buffers untouched.
+ * Inspect and harmonize an uncompressed NIfTI-1 buffer so ITK uses the NIfTI-preferred sform
+ * when both sform and qform exist and disagree. Leaves agreeing headers and non-NIfTI buffers
+ * untouched, throws on a sheared sform with no qform, and reports notices when a header was
+ * harmonized or has a sheared sform with an orthogonal qform fallback.
  */
-export function harmonizeNiftiSform(bufferLike) {
+export function inspectAndHarmonizeNifti(bufferLike, label = 'The image') {
   const bytes = toUint8(bufferLike);
   const header = parseNifti1Header(bytes);
-  if (!header) return bytes;
+  if (!header) {
+    return { bytes, harmonized: false, shearedWithQform: false, notices: [] };
+  }
   const { sformCode, qformCode, sform, qform, pixDims, littleEndian } = header;
-  if (sformCode <= 0) return bytes;
+  if (sformCode <= 0) {
+    return { bytes, harmonized: false, shearedWithQform: false, notices: [] };
+  }
   const orthonormal = isOrthonormalAffine(sform);
   if (!orthonormal) {
     if (qformCode <= 0) throw new Error(SHEARED_SFORM_MESSAGE);
-    return bytes;
+    return {
+      bytes,
+      harmonized: false,
+      shearedWithQform: true,
+      notices: [
+        `Warning: ${label} has a sheared sform; ITK uses the orthogonal qform instead, which may differ from the viewer.`,
+      ],
+    };
   }
-  if (qformCode <= 0) return bytes;
+  if (qformCode <= 0) {
+    return { bytes, harmonized: false, shearedWithQform: false, notices: [] };
+  }
 
   let agrees = true;
   for (let r = 0; r < 3 && agrees; r += 1) {
@@ -177,7 +192,9 @@ export function harmonizeNiftiSform(bufferLike) {
   }
   if (agrees) {
     const norms = [0, 1, 2].map((c) => Math.hypot(sform[0][c], sform[1][c], sform[2][c]));
-    if (norms.every((n, i) => Math.abs(n - pixDims[i + 1]) <= 1e-4)) return bytes;
+    if (norms.every((n, i) => Math.abs(n - pixDims[i + 1]) <= 1e-4)) {
+      return { bytes, harmonized: false, shearedWithQform: false, notices: [] };
+    }
   }
 
   const out = bytes.slice();
@@ -193,7 +210,16 @@ export function harmonizeNiftiSform(bufferLike) {
   view.setFloat32(268, qoffset[0], littleEndian);
   view.setFloat32(272, qoffset[1], littleEndian);
   view.setFloat32(276, qoffset[2], littleEndian);
-  return out;
+  return {
+    bytes: out,
+    harmonized: true,
+    shearedWithQform: false,
+    notices: [`${label} header qform disagreed with sform and was harmonized to match sform.`],
+  };
+}
+
+export function harmonizeNiftiSform(bufferLike) {
+  return inspectAndHarmonizeNifti(bufferLike).bytes;
 }
 
 function readLibcxxString(u8, view, addr) {

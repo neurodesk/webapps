@@ -66,8 +66,15 @@ export async function registerImages({ moving, fixed, output, onLog = () => {} }
   const started = performance.now();
   const result = capturingLog(onLog, () => ants.register({ fixed: fixedBytes, moving: movingBytes }));
   const seconds = (performance.now() - started) / 1000;
+  for (const notice of result.notices ?? []) onLog(notice);
   const files = artifactFiles(basename(moving), result);
   await mkdir(destination, { recursive: true });
   for (const file of files) await writeFile(join(destination, file.name), file.bytes, { flag: 'wx' });
-  return { output: destination, files: files.map((file) => file.name), seconds, heapBytes: ants.memoryBytes() };
+  return {
+    output: destination,
+    files: files.map((file) => file.name),
+    seconds,
+    heapBytes: ants.memoryBytes(),
+    ...(result.notices?.length ? { notices: result.notices } : {}),
+  };
 }

@@ -11,7 +11,7 @@ import { artifactFiles } from "@neurodesk/ants/outputs";
 import { readImageFiles, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";
 import { registerAppAutomation, registerViewer, createNiivueAdapter } from "@neurodesk/webapp-components/automation";
 import { inflateNifti } from "@neurodesk/registration";
-import { validateNifti3D } from "@neurodesk/registration/nifti";
+import { prepareNiftiForItk } from "@neurodesk/registration/nifti";
 import { extractBrain } from "./brain-extraction.js";
 import { createRegistrationRunner } from "./registration-runner.js";
 
@@ -222,6 +222,8 @@ async function clearOutput() {
   outputs = {};
   reslicedValue = null;
   $("outputSection").open = false;
+  $("outputWarning").hidden = true;
+  $("outputWarning").textContent = "";
   $("resultList").replaceChildren();
   $("progress").value = 0;
   await viewers.resliced.removeAllVolumes();
@@ -262,8 +264,12 @@ const pair = createImagePair({
     }
     const raw = await inflateNifti(await candidate.file.arrayBuffer());
     signal?.throwIfAborted();
-    validateNifti3D(raw, { label: candidate.file.name, allowConstant: false, allowNonFinite: false });
-    await viewers[slot].loadVolumes([{ url: candidate.file, name: candidate.file.name }]);
+    const prep = prepareNiftiForItk(raw, { label: candidate.file.name, allowConstant: false, sanitizeNonFinite: true });
+    for (const notice of prep.notices) log.log(notice);
+    const displayFile = prep.nonFiniteCount > 0
+      ? new File([prep.bytes], candidate.file.name.replace(/\.gz$/i, ""))
+      : candidate.file;
+    await viewers[slot].loadVolumes([{ url: displayFile, name: candidate.file.name }]);
     signal?.throwIfAborted();
     $("emptyState").hidden = true;
     const brainExtracted = candidate.brainExtracted ?? false;
@@ -356,10 +362,28 @@ async function register({
     });
     $("outputSection").open = true;
     $("progress").value = 1;
-    status(`Registration complete in ${((performance.now() - started) / 1000).toFixed(1)} s`);
+    const elapsed = ((performance.now() - started) / 1000).toFixed(1);
+    const notices = data.notices ?? [];
+    if (notices.length) {
+      $("outputWarning").textContent = notices.join(" ");
+      $("outputWarning").hidden = false;
+      status(`Registration complete in ${elapsed} s · ${notices.join(" ")}`);
+    } else {
+      $("outputWarning").hidden = true;
+      $("outputWarning").textContent = "";
+      status(`Registration complete in ${elapsed} s`);
+    }
     return {
       artifacts: Object.entries(outputs).map(([role, file]) => ({ role, file })),
-      provenance: { algorithm: "ANTs SyN", implementation: "@neurodesk/registration", seed: 42, affineIterations: "2100x1200x1200x0", synIterations: "40x20x0", elapsedMs: performance.now() - started },
+      provenance: {
+        algorithm: "ANTs SyN",
+        implementation: "@neurodesk/registration",
+        seed: 42,
+        affineIterations: "2100x1200x1200x0",
+        synIterations: "40x20x0",
+        elapsedMs: performance.now() - started,
+        ...(notices.length ? { notices } : {}),
+      },
     };
   } catch (error) {
     $("progress").value = 0;

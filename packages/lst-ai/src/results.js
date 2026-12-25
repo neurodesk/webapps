@@ -25,24 +25,24 @@ export function outputNames(flairName, { annotated = true, modelProbabilities = 
   return names;
 }
 
-// Binary summary CSV matching CompImg/LST-AI lst_ai/stats.py (6-connected Num_Lesions)
-// plus 26-connected Num_Lesions_26 matching the per-lesion table and headline summary.
+// Binary summary CSV matching CompImg/LST-AI lst_ai/stats.py (6-connected Num_Lesions in col 1)
+// with 26-connected Num_Lesions_26 appended as the final column so positional readers stay intact.
 export function computeBinaryStats(mask, dims, spacing) {
   const { components: c6 } = connectedComponents3D(mask, dims, 1);
   const { components: c26 } = connectedComponents3D(mask, dims, 3);
   let numVox = 0;
   for (let i = 0; i < mask.length; i++) if (mask[i]) numVox++;
   const volumeMm3 = numVox * spacing[0] * spacing[1] * spacing[2];
-  const csv = `Num_Lesions,Num_Lesions_26,Num_Vox,Lesion_Volume\n${c6.length},${c26.length},${numVox},${volumeMm3.toFixed(4)}\n`;
+  const csv = `Num_Lesions,Num_Vox,Lesion_Volume,Num_Lesions_26\n${c6.length},${numVox},${volumeMm3.toFixed(4)},${c26.length}\n`;
   return { numLesions: c6.length, numLesions26: c26.length, numVox, volumeMm3, totalMl: volumeMm3 / 1000, csv };
 }
 
 // Multi-class McDonald region CSV matching CompImg/LST-AI lst_ai/stats.py (6-connected Num_Lesions)
-// plus 26-connected Num_Lesions_26 matching the per-lesion table.
+// with 26-connected Num_Lesions_26 appended as the final column.
 export function computeAnnotatedStats(annotatedMask, dims, spacing) {
   const voxelMm3 = spacing[0] * spacing[1] * spacing[2];
   const rows = [];
-  const lines = ['Region,Num_Lesions,Num_Lesions_26,Num_Vox,Lesion_Volume'];
+  const lines = ['Region,Num_Lesions,Num_Vox,Lesion_Volume,Num_Lesions_26'];
   for (const region of MCDONALD_REGIONS) {
     const classMask = Uint8Array.from(annotatedMask, (v) => (v === region.id ? 1 : 0));
     const { components: c6 } = connectedComponents3D(classMask, dims, 1);
@@ -61,7 +61,7 @@ export function computeAnnotatedStats(annotatedMask, dims, spacing) {
       volumeMm3,
       volumeMl: volumeMm3 / 1000,
     });
-    lines.push(`${region.name},${c6.length},${c26.length},${numVox},${volumeMm3.toFixed(4)}`);
+    lines.push(`${region.name},${c6.length},${numVox},${volumeMm3.toFixed(4)},${c26.length}`);
   }
   return { rows, csv: `${lines.join('\n')}\n` };
 }

@@ -3,8 +3,16 @@ import { table, records, number } from "@neurodesk/analysis-workspace/tables";
 import { engine, itkImage, resampled } from "@neurodesk/analysis-workspace/registration";
 import { decodeNiftiBuffer } from "@neurodesk/webapp-components/file-io";
 
-const SHEARED_SFORM_MESSAGE =
+const SHEARED_NO_QFORM_MESSAGE =
   "NIfTI sform is not orthonormal (sheared) and there is no qform; resample it to an orthogonal grid.";
+const SHEARED_WITH_QFORM_MESSAGE =
+  "NIfTI sform is not orthonormal (sheared); ANTs requires an orthogonal grid. Resample the image to an orthogonal grid first.";
+
+function checkOrthonormalForAnts(vol) {
+  if (isOrthonormalAffine(vol.affine)) return;
+  const hasQform = (vol.transforms?.qformCode ?? 0) > 0;
+  throw new Error(hasQform ? SHEARED_WITH_QFORM_MESSAGE : SHEARED_NO_QFORM_MESSAGE);
+}
 
 function isOrthonormalAffine(affine, tol = 1e-4) {
   const norms = [0, 1, 2].map((c) => Math.hypot(affine[0][c], affine[1][c], affine[2][c]));
@@ -216,9 +224,8 @@ export async function analyze(
   if (/\.mat$/i.test(affine[0].name)) {
     const affineBytes = new Uint8Array(await affine[0].arrayBuffer());
     checkAntsMatBytes(affineBytes);
-    if (!isOrthonormalAffine(source.affine) || !isOrthonormalAffine(target.affine)) {
-      throw new Error(SHEARED_SFORM_MESSAGE);
-    }
+    checkOrthonormalForAnts(source);
+    checkOrthonormalForAnts(target);
     const transforms = [{ name: "affine.mat", bytes: affineBytes }];
     if (warp.length) {
       if (/inverse/i.test(warp[0].name)) throw new Error("Choose the forward ANTs warp.");

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { inspectAndHarmonizeNifti } from '../src/nifti.js';
 import { loadDenoise } from '../src/node.js';
 
 function makeNifti({
@@ -40,10 +41,14 @@ function makeNifti({
   return bytes;
 }
 
-test('n-reg-02: ants-denoise preserves sform offset when sform_code=2 and qform_code=1 disagree by 40 mm', async () => {
+test('ants-denoise preserves sform offset when sform_code=2 and qform_code=1 disagree by 40 mm', async () => {
   const denoiser = await loadDenoise();
   const expectedOffset = [-40, -52, -30];
   const conflicting = makeNifti({ sformCode: 2, qformCode: 1, sformOffset: expectedOffset, qformOffset: [0, -52, -30] });
+  const inspected = inspectAndHarmonizeNifti(conflicting, 'conflicting.nii');
+  assert.equal(inspected.harmonized, true);
+  assert.ok(inspected.notices.some((n) => /harmonized to match sform/i.test(n)));
+
   const denoised = await denoiser.denoise({ image: conflicting, patchRadius: 1, searchRadius: 1 });
   const view = new DataView(denoised.buffer, denoised.byteOffset, denoised.byteLength);
   const gotOffset = [view.getFloat32(292, true), view.getFloat32(308, true), view.getFloat32(324, true)];
@@ -55,17 +60,24 @@ test('n-reg-02: ants-denoise preserves sform offset when sform_code=2 and qform_
   }
 });
 
-test('n-reg-05: sheared sform without qform is refused cleanly without aborting the denoiser', async () => {
+test('sheared sform without qform is refused cleanly while sheared sform with qform warns', async () => {
   const denoiser = await loadDenoise();
   const sheared = makeNifti({ sformCode: 1, qformCode: 0, shearXY: 0.3 });
   await assert.rejects(denoiser.denoise({ image: sheared }), /not orthonormal \(sheared\)/);
+
+  // Sheared sform with qform warns rather than failing silently.
+  const shearedWithQform = makeNifti({ sformCode: 1, qformCode: 1, shearXY: 0.3 });
+  const inspected = inspectAndHarmonizeNifti(shearedWithQform, 'tilted.nii');
+  assert.equal(inspected.shearedWithQform, true);
+  assert.ok(inspected.notices.some((n) => /sheared sform.*orthogonal qform/i.test(n)));
+
   // Because validation ran before callMain, the denoiser stays usable for a normal control image.
   const normal = makeNifti();
   const output = await denoiser.denoise({ image: normal, patchRadius: 1, searchRadius: 1 });
   assert.ok(output.byteLength > 352);
 });
 
-test('n-reg-04: ITK abort errors report a decoded message rather than exception <pointer>', async () => {
+test('ITK abort errors report a decoded message rather than exception <pointer>', async () => {
   const denoiser = await loadDenoise();
   let caught;
   try {

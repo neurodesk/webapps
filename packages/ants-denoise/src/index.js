@@ -1,4 +1,4 @@
-import { decodeCppException, harmonizeNiftiSform, SHEARED_SFORM_MESSAGE } from './nifti.js';
+import { decodeCppException, inspectAndHarmonizeNifti, SHEARED_SFORM_MESSAGE } from './nifti.js';
 
 // ANTs DenoiseImage (adaptive non-local means, Manjón et al. 2010) in its own WebAssembly module.
 // The module runs one ITK thread, so the same input gives the same bytes on every host.
@@ -84,8 +84,11 @@ export async function createDenoiser({ createModule, wasmBinary, onLog = () => {
       const args = denoiseArguments({ input, output, mask: maskPath, noiseModel, shrinkFactor, patchRadius, searchRadius });
       // ANTs picks the image reader by file name, so gzipped NIfTI is inflated before it is written as .nii.
       // Harmonize conflicting sform/qform headers so ITK keeps the NIfTI-preferred sform.
-      const imageBytes = harmonizeNiftiSform(await inflateNifti(image));
-      const maskBytes = mask ? harmonizeNiftiSform(await inflateNifti(mask)) : null;
+      const imagePrep = inspectAndHarmonizeNifti(await inflateNifti(image), 'Input image');
+      const maskPrep = mask ? inspectAndHarmonizeNifti(await inflateNifti(mask), 'Mask image') : null;
+      for (const notice of [...imagePrep.notices, ...(maskPrep?.notices ?? [])]) onLog(notice);
+      const imageBytes = imagePrep.bytes;
+      const maskBytes = maskPrep ? maskPrep.bytes : null;
       module.FS.mkdir(dir);
       try {
         module.FS.writeFile(input, imageBytes);

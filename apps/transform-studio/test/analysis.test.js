@@ -4,7 +4,7 @@ import { writeNiftiVolume } from "@neurodesk/webapp-components/file-io/nifti-vol
 import { analyze } from "../src/analyze.js";
 import { nii } from "../../../test-utils/analysis-volume.mjs";
 
-function shearedNii(values) {
+function shearedNii(values, { withQform = false } = {}) {
   const affine = [
     [1, 0.25, 0, 0],
     [0, 1, 0, 0],
@@ -13,7 +13,10 @@ function shearedNii(values) {
   ];
   const data = new Float32Array(values.length * 4);
   data.set(values);
-  return [new File([writeNiftiVolume({ data, dims: [values.length, 2, 2], affine })], "sheared.nii")];
+  const bytes = new Uint8Array(writeNiftiVolume({ data, dims: [values.length, 2, 2], affine }));
+  const view = new DataView(bytes.buffer);
+  view.setInt16(252, withQform ? 1 : 0, true);
+  return [new File([bytes], "sheared.nii")];
 }
 
 // Minimal MATLAB v4 binary header so the .mat sniffer recognises it as binary (not text FLIRT).
@@ -44,7 +47,7 @@ test("Transform Studio · Apply transform", async () => {
   );
 });
 
-test("n-reg-04: plain-text FLIRT .mat is refused with a readable explanation instead of a pointer", async () => {
+test("plain-text FLIRT .mat is refused with a readable explanation instead of a pointer", async () => {
   const flirt = [new File(["1 0 0 0\n0 1 0 0\n0 0 1 0\n0 0 0 1\n"], "flirt.mat")];
   await assert.rejects(
     analyze({ moving: nii([1, 2, 3]), fixed: nii([0, 0, 0]), affine: flirt }, { interpolation: "linear" }),
@@ -52,19 +55,27 @@ test("n-reg-04: plain-text FLIRT .mat is refused with a readable explanation ins
   );
 });
 
-test("n-reg-05: sheared sform is refused on the ANTs .mat path with greedy's message", async () => {
-  const sheared = shearedNii([1, 2, 3]);
+test("sheared sform is refused on the ANTs .mat path with accurate qform wording", async () => {
+  const shearedNoQform = shearedNii([1, 2, 3], { withQform: false });
   await assert.rejects(
-    analyze({ moving: sheared, fixed: nii([0, 0, 0]), affine: binaryMatStub() }, { interpolation: "linear" }),
-    /not orthonormal \(sheared\)/
+    analyze({ moving: shearedNoQform, fixed: nii([0, 0, 0]), affine: binaryMatStub() }, { interpolation: "linear" }),
+    /not orthonormal \(sheared\) and there is no qform/
   );
+
+  // When a qform is present, the error must not falsely claim there is no qform.
+  const shearedWithQform = shearedNii([1, 2, 3], { withQform: true });
+  await assert.rejects(
+    analyze({ moving: shearedWithQform, fixed: nii([0, 0, 0]), affine: binaryMatStub() }, { interpolation: "linear" }),
+    (err) => /not orthonormal \(sheared\)/.test(err.message) && !/there is no qform/.test(err.message)
+  );
+
   // Control: JS RAS text-matrix reslicing still works on a sheared grid.
   const ras = [new File(["1 0 0 0\n0 1 0 0\n0 0 1 0\n0 0 0 1"], "id.txt")];
-  const res = await analyze({ moving: sheared, fixed: nii([0, 0, 0]), affine: ras }, { interpolation: "nearest" });
+  const res = await analyze({ moving: shearedNoQform, fixed: nii([0, 0, 0]), affine: ras }, { interpolation: "nearest" });
   assert.ok(res.images.resampled.bytes.byteLength > 348);
 });
 
-test("n-reg-09: a scalar 3D image in the ANTs warp or inverseWarp slot is refused", async () => {
+test("a scalar 3D image in the ANTs warp or inverseWarp slot is refused", async () => {
   const t1 = nii([5, 9, 10]);
   await assert.rejects(
     analyze(

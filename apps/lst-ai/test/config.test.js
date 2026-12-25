@@ -66,7 +66,7 @@ test("overlayLayerOptions uses NiiVue v1 camelCase calMin/calMax and hides sub-t
   assert.equal(ann.calMax, 4);
 });
 
-test("n-seg-1-08: lesionStatistics uses 26-connected region counts and result rows label connectivity", () => {
+test("lesionStatistics uses 26-connected region counts and result rows label connectivity", () => {
   const rows = lesionStatistics(
     [{ ml: 2.0 }],
     [{ region: "Subcortical", numLesions: 2, numLesions26: 1, volumeMl: 2.0 }],
@@ -80,8 +80,8 @@ test("n-seg-1-08: lesionStatistics uses 26-connected region counts and result ro
     mask: new ArrayBuffer(8),
     annotated: new ArrayBuffer(8),
     probability: new ArrayBuffer(8),
-    statsCsv: "Num_Lesions,Num_Lesions_26,Num_Vox,Lesion_Volume\n2,1,2,2.0000\n",
-    annotatedStatsCsv: "Region,Num_Lesions,Num_Lesions_26,Num_Vox,Lesion_Volume\n",
+    statsCsv: "Num_Lesions,Num_Vox,Lesion_Volume,Num_Lesions_26\n2,2,2.0000,1\n",
+    annotatedStatsCsv: "Region,Num_Lesions,Num_Vox,Lesion_Volume,Num_Lesions_26\n",
     tsv: "lesion\tregion\tvoxels\tvolume_ml\tx_mm\ty_mm\tz_mm\n",
     summary: { count: 1, count6: 2, totalMl: 2.0, regions: [] },
     lesions: [{ ml: 2.0 }],
