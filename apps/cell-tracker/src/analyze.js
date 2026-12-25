@@ -20,6 +20,95 @@ export function centroids(data, width) {
   return map;
 }
 
+export function countForegroundComponents(data, width, height) {
+  const visited = new Uint8Array(data.length);
+  const stack = new Int32Array(data.length);
+  let components = 0;
+  for (let i = 0; i < data.length; i++) {
+    if (!data[i] || visited[i]) continue;
+    components++;
+    let top = 0;
+    stack[top++] = i;
+    visited[i] = 1;
+    while (top > 0) {
+      const idx = stack[--top];
+      const x = idx % width;
+      const y = (idx - x) / width;
+      if (x > 0 && data[idx - 1] && !visited[idx - 1]) {
+        visited[idx - 1] = 1;
+        stack[top++] = idx - 1;
+      }
+      if (x + 1 < width && data[idx + 1] && !visited[idx + 1]) {
+        visited[idx + 1] = 1;
+        stack[top++] = idx + 1;
+      }
+      if (y > 0 && data[idx - width] && !visited[idx - width]) {
+        visited[idx - width] = 1;
+        stack[top++] = idx - width;
+      }
+      if (y + 1 < height && data[idx + width] && !visited[idx + width]) {
+        visited[idx + width] = 1;
+        stack[top++] = idx + width;
+      }
+    }
+  }
+  return components;
+}
+
+export function analyzeFrameNumbers(files) {
+  const fallback = {
+    frameIndices: files.map((_, i) => i),
+    dtSteps: files.map(() => 1),
+    missingNumbers: [],
+    warning: null,
+  };
+  if (files.length < 2) return fallback;
+  const parsed = files.map((file) => {
+    const stem = file.name.replace(/\.[^.]+$/, "");
+    const match = stem.match(/(\d+)(?!.*\d)/);
+    return match ? { value: Number(match[1]), width: match[1].length } : null;
+  });
+  if (parsed.some((p) => !p)) return fallback;
+  const nums = parsed.map((p) => p.value);
+  for (let i = 1; i < nums.length; i++) {
+    if (!(nums[i] > nums[i - 1])) return fallback;
+  }
+  const diffs = nums.slice(1).map((n, i) => n - nums[i]);
+  const baseStep = Math.min(...diffs);
+  if (diffs.every((d) => d === baseStep)) {
+    return fallback;
+  }
+  const padWidth = Math.max(...parsed.map((p) => p.width));
+  const exactMultiples = diffs.every((d) => d % baseStep === 0);
+  const dtSteps = [1, ...diffs.map((d) => d / baseStep)];
+  if (exactMultiples) {
+    const missingNumbers = [];
+    for (let i = 1; i < nums.length; i++) {
+      for (let m = nums[i - 1] + baseStep; m < nums[i]; m += baseStep) {
+        missingNumbers.push(String(m).padStart(padWidth, "0"));
+      }
+    }
+    const frameIndices = nums.map((n) => (n - nums[0]) / baseStep);
+    const preview =
+      missingNumbers.length > 6
+        ? missingNumbers.slice(0, 6).join(", ") + " … (" + missingNumbers.length + " total)"
+        : missingNumbers.join(", ");
+    const warning =
+      "Warning: Missing frame number" +
+      (missingNumbers.length === 1 ? " " : "s ") +
+      preview +
+      "; speeds across gaps use the elapsed frame interval.";
+    return { frameIndices, dtSteps, missingNumbers, warning };
+  }
+  const frameIndices = nums.map((n) => n - nums[0]);
+  return {
+    frameIndices,
+    dtSteps,
+    missingNumbers: [],
+    warning: "Warning: Irregular frame numbering; speeds scale by filename number differences.",
+  };
+}
+
 // Index centroids in bins as wide as the query radius.
 function nearby(cells, radius) {
   const grid = new Map();
@@ -80,30 +169,82 @@ export function link(previous, current, distance, newId) {
   }
 }
 
+async function loadFramePlanes(frames) {
+  if (frames.length === 1) {
+    const file = frames[0];
+    const image = await readTiffStack(await file.arrayBuffer(), { maxBytes: 128 * 1024 * 1024 });
+    if (image.pages < 2) {
+      throw new Error("Choose a multi-page label TIFF stack (at least 2 frames) or at least 2 single-frame TIFF files.");
+    }
+    const { width, height, pages, data } = image;
+    if (width * height * pages > 100000000) throw new Error("Choose fewer or smaller frames.");
+    const planeSize = width * height;
+    const planes = [];
+    for (let i = 0; i < pages; i++) {
+      planes.push({
+        data: data.subarray(i * planeSize, (i + 1) * planeSize),
+        fileName: file.name,
+        frameIndex: i,
+        dtSteps: 1,
+      });
+    }
+    return { width, height, planes, missingNumbers: [], gapWarning: null };
+  }
+  const sorted = ordered(frames);
+  const { frameIndices, dtSteps, missingNumbers, warning: gapWarning } = analyzeFrameNumbers(sorted);
+  let width;
+  let height;
+  const planes = [];
+  for (const [i, file] of sorted.entries()) {
+    const image = await readTiffStack(await file.arrayBuffer(), { maxBytes: 128 * 1024 * 1024 });
+    if (!i) {
+      width = image.width;
+      height = image.height;
+      if (width * height * sorted.length > 100000000) throw new Error("Choose fewer or smaller frames.");
+    }
+    if (image.width !== width || image.height !== height || image.pages !== 1) {
+      throw new Error("Use one same-sized 2D label TIFF per frame.");
+    }
+    planes.push({
+      data: image.data,
+      fileName: file.name,
+      frameIndex: frameIndices[i],
+      dtSteps: dtSteps[i],
+    });
+  }
+  return { width, height, planes, missingNumbers, gapWarning };
+}
+
 export async function analyze({ frames }, { distance, radius, units, pixel, interval }) {
   const calibrated = units === "calibrated";
   if (!calibrated) {
     pixel = 1;
     interval = 1;
   }
+  const { width, height, planes, missingNumbers, gapWarning } = await loadFramePlanes(frames);
   const rows = [];
   const neighbours = [];
-  let width, height, tracks;
+  const tracks = new Uint16Array(width * height * planes.length);
   let previous = [];
   let last = 0;
   const counts = [];
-  for (const [frame, file] of ordered(frames).entries()) {
-    const image = await readTiffStack(await file.arrayBuffer(), { maxBytes: 128 * 1024 * 1024 });
-    if (!frame) {
-      width = image.width;
-      height = image.height;
-      if (width * height * frames.length > 100000000) throw new Error("Choose fewer or smaller frames.");
-      tracks = new Uint16Array(width * height * frames.length);
-    }
-    if (image.width !== width || image.height !== height || image.pages !== 1)
-      throw new Error("Use one same-sized 2D label TIFF per frame.");
-    const map = centroids(image.data, width);
+  const frameLabels = [];
+  const allLabels = new Set();
+  let maxLabelsPerFrame = 0;
+  let nonEmptyFrames = 0;
+  let maxComponents = 0;
+  for (const [planeIndex, plane] of planes.entries()) {
+    const { data, fileName, frameIndex, dtSteps } = plane;
+    const map = centroids(data, width);
     const current = [...map.values()];
+    if (current.length) {
+      nonEmptyFrames++;
+      maxLabelsPerFrame = Math.max(maxLabelsPerFrame, current.length);
+      for (const c of current) allLabels.add(c.id);
+      if (current.length === 1 && allLabels.size === 1) {
+        maxComponents = Math.max(maxComponents, countForegroundComponents(data, width, height));
+      }
+    }
     if (rows.length + current.length > 200000) throw new Error("Choose fewer cells or frames.");
     link(previous, current, distance, () => ++last);
     if (last > 65535) throw new Error("More than 65,535 tracks. Choose a shorter sequence.");
@@ -111,8 +252,8 @@ export async function analyze({ frames }, { distance, radius, units, pixel, inte
     for (const c of current) {
       const around = find(c);
       rows.push([
-        frame,
-        file.name,
+        frameIndex,
+        fileName,
         c.id,
         c.track,
         c.parent,
@@ -120,25 +261,39 @@ export async function analyze({ frames }, { distance, radius, units, pixel, inte
         c.x,
         c.y,
         c.area * pixel ** 2,
-        c.step == null ? null : (c.step * pixel) / interval,
+        c.step == null ? null : (c.step * pixel) / (dtSteps * interval),
         c.path * pixel,
         around.length,
       ]);
       for (const { other, d } of around) {
-        if (c.track < other.track) neighbours.push([frame, c.track, other.track, d * pixel]);
+        if (c.track < other.track) neighbours.push([frameIndex, c.track, other.track, d * pixel]);
         if (neighbours.length > 500000) throw new Error("Too many pairs. Reduce the neighbour radius.");
       }
     }
-    for (let i = 0; i < image.data.length; i++)
-      if (image.data[i]) tracks[frame * width * height + i] = map.get(image.data[i]).track;
+    for (let i = 0; i < data.length; i++) {
+      if (data[i]) tracks[planeIndex * width * height + i] = map.get(data[i]).track;
+    }
     counts.push(current.length);
+    frameLabels.push(frameIndex);
     previous = current;
   }
   if (!rows.length) throw new Error("No labelled cells.");
+  let binaryMaskWarning = null;
+  if (nonEmptyFrames > 0 && maxLabelsPerFrame === 1 && allLabels.size === 1) {
+    const [onlyLabel] = allLabels;
+    if (onlyLabel === 1 || onlyLabel === 255 || onlyLabel === 65535 || maxComponents > 1) {
+      const regionHint = maxComponents > 1 ? " (up to " + maxComponents + " separate regions)" : "";
+      binaryMaskWarning =
+        "Warning: Every frame holds only label " +
+        onlyLabel +
+        regionHint +
+        ", so the files look like binary masks rather than instance-labelled cells.";
+    }
+  }
   const description = [
     "ImageJ=1.54",
-    "images=" + frames.length,
-    "frames=" + frames.length,
+    "images=" + planes.length,
+    "frames=" + planes.length,
     "hyperstack=true",
     ...(calibrated ? ["unit=um", "finterval=" + interval] : ["unit=pixel", "tunit=frame"]),
     "",
@@ -150,6 +305,11 @@ export async function analyze({ frames }, { distance, radius, units, pixel, inte
     description,
     pixelSize: calibrated ? { x: pixel, y: pixel } : undefined,
   });
+  const notes = [
+    gapWarning,
+    binaryMaskWarning,
+    "Review ambiguous links and candidate parents. Gaps start new tracks.",
+  ].filter(Boolean);
   return {
     tables: {
       metrics: table(
@@ -181,10 +341,15 @@ export async function analyze({ frames }, { distance, radius, units, pixel, inte
         title: "Track IDs",
         bytes,
         extension: "tif",
-        preview: { data: tracks, dims: [width, height, frames.length], labels: true },
+        preview: { data: tracks, dims: [width, height, planes.length], labels: true },
       },
     },
-    plot: { title: "Cells per frame", values: counts, labels: counts.map((_, i) => i), kind: "line" },
-    note: "Review ambiguous links and candidate parents. Gaps start new tracks.",
+    plot: { title: "Cells per frame", values: counts, labels: frameLabels, kind: "line" },
+    details: {
+      frameCount: planes.length,
+      missingFrameNumbers: missingNumbers,
+      binaryMaskSuspected: Boolean(binaryMaskWarning),
+    },
+    note: notes.join(" "),
   };
 }
