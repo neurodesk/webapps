@@ -37,7 +37,7 @@
                 </div>
               </div>
               <label class="nd-check"><input id="anonymize" type="checkbox" /> Anonymize sidecars
-                <span class="nd-info-icon" tabindex="0" aria-label="About anonymize">i<span class="nd-info-tooltip">Strip identifying fields, dates, times, institution metadata and descriptions from BIDS sidecars after the post-pass. Not a guarantee of complete de-identification.</span></span>
+                <span class="nd-info-icon" tabindex="0" aria-label="About anonymize">i<span class="nd-info-tooltip">Replace sub-/ses- labels with typed or neutral IDs, keep technical sidecar fields only, clear NIfTI header text, scrub participants/scans tables and redact logs. Study folder names come from the Study Description and are kept; check them before sharing. Not a guarantee of complete de-identification.</span></span>
               </label>
               <label class="nd-check"><input id="shiftDates" type="checkbox" /> Shift dates
                 <span class="nd-info-icon" tabindex="0" aria-label="About shift dates">i<span class="nd-info-tooltip">Per subject, shift acq_time and AcquisitionDateTime by whole days so the earliest scan lands on 1925-01-01. Timestamp-based ses- labels are not renamed.</span></span>
@@ -97,7 +97,7 @@
     </footer>
 
     <template id="aboutContent">
-      <p>Converts a DICOM session acquired with <a href="https://github.com/ReproNim/reproin" target="_blank" rel="noopener">ReproIn</a> protocol names into a BIDS dataset: dcm2niix (-f %H) names each series, then the reproin-rs post-pass collapses the hierarchy, rescues unnamed series, pairs fieldmaps, writes scans.tsv and dataset metadata, and removes derivatives. It reproduces the native reproinx command line; series without ReproIn names are placed by their acquisition type where possible.</p>
+      <p>Converts a DICOM session acquired with <a href="https://github.com/ReproNim/reproin" target="_blank" rel="noopener">ReproIn</a> protocol names into a BIDS dataset: dcm2niix (-f %H) names each series, then the reproin-rs post-pass collapses the hierarchy, rescues unnamed series, pairs fieldmaps, writes scans.tsv and dataset metadata, and removes derivatives. It reproduces the native reproinx command line; series without ReproIn names are placed by their acquisition type where possible. When Anonymize sidecars is checked, subject and session labels are replaced with typed or neutral IDs, scan sidecars keep technical fields only, NIfTI header text and extensions are cleared, participants/scans tables and logs are scrubbed, and study folder names from Study Description are kept (check them before sharing).</p>
     </template>
     <template id="privacyContent"><p>DICOM files are converted in this browser and are never uploaded. The BIDS dataset is assembled in memory and saved only when you download it.</p></template>
 

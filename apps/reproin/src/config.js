@@ -1,4 +1,5 @@
 // DOM-independent app logic, unit-tested under Node (test/config.test.js).
+import { clearNiftiText, decodeNiftiBuffer, isGzipped } from "@neurodesk/webapp-components/file-io/nifti";
 import packageJson from "../package.json" with { type: "json" };
 
 export const APP = Object.freeze({
@@ -134,8 +135,27 @@ const ALLOWED_SIDECAR_KEYS = new Set([
 
 const BIDS_METADATA_JSON_RE = /(?:^|\/)(?:dataset_description|participants|scans)\.json$/i;
 const TEXT_REWRITE_RE = /(?:^|\/)(?:\.bidsignore|README(?:\.md)?|CHANGES)$/i;
-const UNKNOWN_FILE_RE = /^((?:.*\/)?Unknown\/)([^/]+?)(\.nii\.gz|\.[^/.]+)?$/i;
 const DICOM_UID_RE = /\b(?:\d+\.\d+(?:\.\d+){3,}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b/gi;
+
+function splitUnknownPath(path) {
+  const idx = path.lastIndexOf("/Unknown/");
+  const prefix = idx >= 0 ? path.slice(0, idx + 9) : path.startsWith("Unknown/") ? "Unknown/" : null;
+  if (!prefix) return null;
+  const rest = path.slice(prefix.length);
+  if (!rest || rest.includes("/")) return null;
+  const stem = rest.replace(/\.nii\.gz$/i, "").replace(/\.[^.]+$/, "");
+  return stem ? `${prefix}${stem}` : null;
+}
+
+async function scrubNiftiBlob(blob, path) {
+  const raw = new Uint8Array(await blob.arrayBuffer());
+  const wasGzipped = isGzipped(raw) || /\.gz$/i.test(path);
+  const decoded = new Uint8Array(await decodeNiftiBuffer(raw));
+  const scrubbed = clearNiftiText(decoded);
+  if (!wasGzipped) return new Blob([scrubbed], { type: "application/octet-stream" });
+  const compressed = new Blob([scrubbed]).stream().pipeThrough(new CompressionStream("gzip"));
+  return new Response(compressed).blob();
+}
 
 function escapeRegex(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -210,8 +230,8 @@ function buildLabelMaps(tree, { subject = "", session = "" } = {}) {
     } else if (sesMatch) {
       orphanSessions.add(sesMatch[1]);
     }
-    const unk = UNKNOWN_FILE_RE.exec(path);
-    if (unk) unknownStems.add(`${unk[1]}${unk[2]}`);
+    const unknownStem = splitUnknownPath(path);
+    if (unknownStem) unknownStems.add(unknownStem);
   }
 
   const cleanSub = label(subject);
@@ -397,6 +417,9 @@ export async function anonymizeBidsTree(tree, { subject = "", session = "" } = {
     } else if (TEXT_REWRITE_RE.test(origPath)) {
       const rewritten = rewriteTextEntities(await blob.text(), maps, rawSub);
       out.set(newPath, new Blob([rewritten], { type: blob.type || "text/plain" }));
+      continue;
+    } else if (isNifti(origPath)) {
+      out.set(newPath, await scrubNiftiBlob(blob, origPath));
       continue;
     }
     out.set(newPath, blob);

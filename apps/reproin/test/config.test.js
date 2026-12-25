@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { gunzipSync, gzipSync } from "node:zlib";
+import { parseNiftiHeader } from "@neurodesk/webapp-components/file-io/nifti";
 import {
   anonymizeBidsTree,
   conversionOptions,
@@ -11,6 +13,40 @@ import {
   selectInitialPreviewRow,
   shortLabel,
 } from "../src/config.js";
+
+function makeNiftiGz({ descrip = "", auxFile = "", dbName = "", intentName = "", extensionText = "" } = {}) {
+  const voxOffset = extensionText ? 368 : 352;
+  const voxels = new Uint8Array([11, 22, 33, 44, 55, 66, 77, 88]);
+  const bytes = new Uint8Array(voxOffset + voxels.length);
+  const view = new DataView(bytes.buffer);
+  view.setInt32(0, 348, true);
+  view.setInt16(40, 3, true);
+  view.setInt16(42, 2, true);
+  view.setInt16(44, 2, true);
+  view.setInt16(46, 2, true);
+  view.setInt16(70, 2, true); // DT_UINT8
+  view.setInt16(72, 8, true);
+  view.setFloat32(80, 1.5, true);
+  view.setFloat32(84, 1.5, true);
+  view.setFloat32(88, 2.0, true);
+  view.setFloat32(108, voxOffset, true);
+  view.setFloat32(112, 1, true);
+  view.setInt16(254, 1, true); // sform_code
+  view.setFloat32(280, 1.5, true);
+  view.setFloat32(296, 1.5, true);
+  view.setFloat32(312, 2.0, true);
+  bytes.set(Buffer.from("n+1\0", "ascii"), 344);
+  if (dbName) bytes.set(Buffer.from(dbName, "latin1").subarray(0, 18), 14);
+  if (descrip) bytes.set(Buffer.from(descrip, "latin1").subarray(0, 80), 148);
+  if (auxFile) bytes.set(Buffer.from(auxFile, "latin1").subarray(0, 24), 228);
+  if (intentName) bytes.set(Buffer.from(intentName, "latin1").subarray(0, 16), 328);
+  if (extensionText) {
+    bytes[348] = 1;
+    bytes.set(Buffer.from(extensionText, "latin1").subarray(0, voxOffset - 352), 352);
+  }
+  bytes.set(voxels, voxOffset);
+  return { raw: bytes, gz: gzipSync(bytes), voxOffset, voxels };
+}
 
 test("conversion options trim labels and coerce flags", () => {
   assert.deepEqual(conversionOptions({ subject: " 01 ", anonymize: 1 }), {
@@ -88,6 +124,14 @@ test("anonymizeBidsTree rewrites subject/session labels, allowlists sidecars, sc
     WipMemBlock: `${cmrrUuid}||Sequence: v1`,
     UnknownVendorSecret: "ZQPRIVATE999",
   });
+  const nifti1 = makeNiftiGz({
+    descrip: "TE=3;Time=134527.250",
+    auxFile: "Zqimgcomment",
+    dbName: "ZQPID7719",
+    intentName: "Zqlast",
+    extensionText: "Zqextsecret",
+  });
+  const nifti2 = makeNiftiGz({ descrip: "TE=2.3;Time=131415.000", auxFile: "Zqimgcomment" });
   const tree = new Map([
     [".reproin_provenance.tsv", new Blob([`StudyInstanceUID\tSeriesNumber\tProtocolName\tSeriesDescription\tStudyDescription\tOutputStem\tPatientAge\tPatientSex\tStudyDate\tStudyTime\tPatientID\n${uid}\t5\tZqlast_brain\tT1 MPRAGE\tZqstudydesc\tUnknown/5_Zqlast_brain\t067Y\tF\t20170823\t131415\tZQPID7719\n`])],
     ["dataset_description.json", new Blob([JSON.stringify({ Name: "Study", BIDSVersion: "1.9.0" })])],
@@ -96,10 +140,10 @@ test("anonymizeBidsTree rewrites subject/session labels, allowlists sidecars, sc
     ["README", new Blob(["Imported sub-zqpid7719/ses-20170823T131415 and Unknown/5_Zqlast_brain.nii.gz\n"])],
     [".bidsignore", new Blob(["Unknown/5_Zqlast_brain.nii.gz\n"])],
     ["sub-zqpid7719/ses-20170823T131415/anat/sub-zqpid7719_ses-20170823T131415_T1w.json", new Blob([sidecar])],
-    ["sub-zqpid7719/ses-20170823T131415/anat/sub-zqpid7719_ses-20170823T131415_T1w.nii.gz", new Blob(["nifti"])],
+    ["sub-zqpid7719/ses-20170823T131415/anat/sub-zqpid7719_ses-20170823T131415_T1w.nii.gz", new Blob([nifti1.gz])],
     ["sub-zqpid7719/ses-20170823T131415/fmap/sub-zqpid7719_ses-20170823T131415_epi.json", new Blob(["{corrupt json ZQPID7719"])],
     ["sub-zqpid7719/ses-20170823T131415/sub-zqpid7719_ses-20170823T131415_scans.tsv", new Blob(["filename\tacq_time\toperator\trandstr\nanat/sub-zqpid7719_ses-20170823T131415_T1w.nii.gz\t1925-01-01T13:45:27\tZqoper\tABCD1234\n"])],
-    ["Unknown/5_Zqlast_brain.nii.gz", new Blob(["nifti2"])],
+    ["Unknown/5_Zqlast_brain.nii.gz", new Blob([nifti2.gz])],
   ]);
 
   // Default anonymization (no typed subject/session): neutral sub-01/ses-01 everywhere.
@@ -132,15 +176,28 @@ test("anonymizeBidsTree rewrites subject/session labels, allowlists sidecars, sc
     "filename\tacq_time\toperator\trandstr\nanat/sub-01_ses-01_T1w.nii.gz\tn/a\tn/a\tn/a\n",
   );
 
-  // Exhaustive leak check across EVERY output path and EVERY file's bytes.
+  // Decompressed NIfTI keeps identical geometry, affine and voxels while zeroing all header text & extensions.
+  const scrubbedGz = Buffer.from(await anonymized.get("sub-01/ses-01/anat/sub-01_ses-01_T1w.nii.gz").arrayBuffer());
+  const scrubbedNii = gunzipSync(scrubbedGz);
+  assert.deepEqual([...scrubbedNii.subarray(nifti1.voxOffset)], [...nifti1.voxels]);
+  assert.deepEqual(parseNiftiHeader(scrubbedNii).affine, parseNiftiHeader(nifti1.raw).affine);
+  assert.deepEqual(parseNiftiHeader(scrubbedNii).dims, parseNiftiHeader(nifti1.raw).dims);
+  assert.equal(scrubbedNii.subarray(4, 39).every((b) => b === 0), true);
+  assert.equal(scrubbedNii.subarray(148, 252).every((b) => b === 0), true);
+  assert.equal(scrubbedNii.subarray(328, 344).every((b) => b === 0), true);
+  assert.equal(scrubbedNii.subarray(348, nifti1.voxOffset).every((b) => b === 0), true);
+
+  // Exhaustive leak check across EVERY output path and EVERY decompressed file's bytes (including .nii.gz).
   const forbidden = [
     "zqpid7719", "zqlast", "zqhospital", "zqoper", "zqstudydesc", "zqprivate999",
+    "zqimgcomment", "zqextsecret",
     "20170823", "2017-08-23", "131415", "134527", "13:45:27", "abcd1234",
     uid, cmrrUuid, "yamada", "\u001b",
   ];
   for (const [path, blob] of anonymized) {
     const pathLower = path.toLowerCase();
-    const contentLower = (await blob.text()).toLowerCase();
+    const rawBytes = Buffer.from(await blob.arrayBuffer());
+    const contentLower = (path.endsWith(".gz") ? gunzipSync(rawBytes) : rawBytes).toString("latin1").toLowerCase();
     for (const needle of forbidden) {
       assert.equal(pathLower.includes(needle), false, `path ${path} leaked ${needle}`);
       assert.equal(contentLower.includes(needle), false, `file ${path} leaked ${needle}`);

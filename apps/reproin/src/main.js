@@ -261,7 +261,9 @@ async function convertSession(files, options, signal) {
     for (const line of out.log ?? []) log.log(redactLine(line));
     for (const failure of out.failures ?? []) log.log(redactLine(JSON.stringify(failure)), "warning");
     if (out.fatal) throw new Error(`Post-pass failed: ${redactLine(typeof out.fatal === "string" ? out.fatal : JSON.stringify(out.fatal))}`);
-    if (options.anonymize) log.log("Anonymized BIDS paths, sidecars and tables after post-pass.");
+    if (options.anonymize) {
+      log.log("Anonymized BIDS labels, sidecars, NIfTI headers, tables and logs. Study folder names come from Study Description and are kept; check them before sharing.");
+    }
     for (const badPath of unreadableSidecars) {
       log.log(`Warning: sidecar ${badPath} could not be parsed and was cleared.`, "warning");
     }
