@@ -9,6 +9,8 @@ import { tmpdir } from 'node:os';
 import { MODEL_ASSETS, downloadModels } from '../src/node.js';
 import { pinnedExample } from './example.mjs';
 
+export const INPUT_NAME = 'lausanne-tof-crop-192x192x64.nii';
+
 export const CASES = Object.freeze([
   {
     id: 'manual',
@@ -127,7 +129,7 @@ export async function browserReference({
       await page
         .locator('#neurodesk-input-transfer')
         .setInputFiles({
-          name: 'lausanne-tof-crop-192x192x64.nii',
+          name: INPUT_NAME,
           mimeType: 'application/x-nifti',
           buffer: example.bytes,
         });

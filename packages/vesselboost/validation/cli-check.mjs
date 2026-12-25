@@ -8,7 +8,7 @@ import { parseArgs } from 'node:util';
 import { readNifti } from '@neurodesk/webapp-components/file-io/nifti';
 import { dice, maskVoxels } from '../../../test-utils/dice.mjs';
 import { pinnedExample } from './example.mjs';
-import { browserReference, CASES } from './browser-reference.mjs';
+import { browserReference, CASES, INPUT_NAME } from './browser-reference.mjs';
 
 const { values } = parseArgs({ options: { executable: { type: 'string' } } });
 const command = values.executable
@@ -34,6 +34,7 @@ assert.equal(
 );
 const reference = await readNifti(referenceBytes);
 assert.equal(maskVoxels(reference.data), 33894);
+const browserPrefix = `${INPUT_NAME.replace(/\.(?:nii\.gz|nii)$/i, '')}_`;
 for (const scenario of CASES) {
   const output = join(work, scenario.id);
   const p = scenario.parameters;
@@ -68,10 +69,19 @@ for (const scenario of CASES) {
   const browserDirectory = join(browserOutput, scenario.id);
   const nativeNames = (await readdir(output)).sort();
   const browserNames = (await readdir(browserDirectory)).sort();
-  assert.deepEqual(nativeNames, browserNames);
+  for (const browserName of browserNames) {
+    assert.ok(
+      browserName.startsWith(browserPrefix),
+      `${scenario.id}/${browserName} must start with input stem prefix "${browserPrefix}"`
+    );
+  }
+  assert.deepEqual(
+    nativeNames,
+    browserNames.map((browserName) => browserName.slice(browserPrefix.length))
+  );
   for (const name of nativeNames) {
     const a = await readFile(join(output, name));
-    const b = await readFile(join(browserDirectory, name));
+    const b = await readFile(join(browserDirectory, `${browserPrefix}${name}`));
     assert.deepEqual(
       a.subarray(0, 352),
       b.subarray(0, 352),
