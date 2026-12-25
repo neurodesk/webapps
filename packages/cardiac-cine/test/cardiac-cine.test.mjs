@@ -417,3 +417,98 @@ test("frozen container oracle reference fixture records all 4 passing gates", ()
   assert.equal(fixture.gates.gate3_phantoms.incompletePeriodicWrapped, false);
   assert.equal(fixture.gates.gate4_contracts.passed, true);
 });
+
+test("automatic ED/ES skips partially contoured mid-slice and stray-blob frames instead of yielding bogus ~95% EF", () => {
+  const nx = 32;
+  const ny = 32;
+  const nz = 8;
+  const nt = 10;
+  const nSlice = nx * ny;
+  const nVol = nSlice * nz;
+  const msk = new Uint8Array(nVol * nt);
+  const cx = (nx - 1) / 2;
+  const cy = (ny - 1) / 2;
+
+  const paintSlice = (t, z, rLv, rMyo) => {
+    const off = t * nVol + z * nSlice;
+    for (let y = 0; y < ny; y++) {
+      for (let x = 0; x < nx; x++) {
+        const r = Math.hypot(x - cx, y - cy);
+        if (r <= rLv) msk[off + x + y * nx] = 2;
+        else if (r <= rMyo) msk[off + x + y * nx] = 1;
+      }
+    }
+  };
+
+  // Frame 0 (ED): all 8 slices contoured; Frame 4 (ES): 7 of 8 slices contoured (normal basal descent).
+  for (let z = 0; z < nz; z++) paintSlice(0, z, 8, 11);
+  for (let z = 0; z < nz - 1; z++) paintSlice(4, z, 5, 9);
+  // Other frames: only mid-slice z=4 contoured (or stray blob on frame 5) -> must be skipped!
+  for (let t = 1; t < nt; t++) {
+    if (t === 4) continue;
+    paintSlice(t, 4, t === 5 ? 2 : 6, 10);
+  }
+
+  const affine = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 8, 0], [0, 0, 0, 1]];
+  const res = analyzeCardiacCine({ maskData: msk, dims: [nx, ny, nz, nt], affine, dtSeconds: 0.05 });
+
+  assert.equal(res.global.edFrame, 0);
+  assert.equal(res.global.esFrame, 4, "must pick fully contoured ES frame 4, not mid-slice frame 5");
+  assert.ok(res.global.efPct > 55 && res.global.efPct < 75, `expected physiological EF ~65%, got ${res.global.efPct}`);
+  assert.equal(res.dynamics.available, false, "PER/PFR must not run when intermediate frames are partially contoured");
+  assert.ok(res.warnings.some((w) => /partially contoured frame/i.test(w)));
+});
+
+test("default pixdim[4]=1.0 s header is ignored for PER/PFR with warning while explicit frameDurationMs works", () => {
+  const nx = 32;
+  const ny = 32;
+  const nt = 20;
+  const msk = new Uint8Array(nx * ny * nt);
+  for (let t = 0; t < nt; t++) {
+    const vox = Math.round(400 + 150 * Math.cos((2 * Math.PI * t) / nt));
+    const tOff = t * nx * ny;
+    for (let i = 0; i < vox; i++) msk[tOff + i] = 2;
+  }
+  const affine = [[10, 0, 0, 0], [0, 10, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]];
+
+  // Default 1.0 s pixdim[4] on a 20-frame cine (20 s span) must omit PER/PFR and warn
+  const res1s = analyzeCardiacCine({ maskData: msk, dims: [nx, ny, 1, nt], affine, dtSeconds: 1.0 });
+  assert.equal(res1s.dynamics.available, false);
+  assert.equal(res1s.dynamics.perMlS, null);
+  assert.equal(res1s.dynamics.pfrMlS, null);
+  assert.ok(res1s.warnings.some((w) => /implausible for a single cardiac cycle/i.test(w)));
+
+  // True 0.045 s header computes PER/PFR normally without timing warning
+  const resTrue = analyzeCardiacCine({ maskData: msk, dims: [nx, ny, 1, nt], affine, dtSeconds: 0.045 });
+  assert.equal(resTrue.dynamics.available, true);
+  assert.ok(resTrue.dynamics.perMlS > 50);
+  assert.equal(resTrue.warnings.some((w) => /implausible/i.test(w)), false);
+
+  // Severe RR mismatch with explicit frameDurationMs (> 1.5x RR) also omits PER/PFR
+  const resBadHr = analyzeCardiacCine({
+    maskData: msk,
+    dims: [nx, ny, 1, nt],
+    affine,
+    frameDurationMs: 1000,
+    heartRateBpm: 60,
+  });
+  assert.equal(resBadHr.dynamics.available, false);
+  assert.ok(resBadHr.warnings.some((w) => /exceeds 1\.5× the RR interval/i.test(w)));
+});
+
+test("validateMaskData rejects swapped continuous intensity image (>20 labels) and warns on unexpected labels", () => {
+  const eye = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 5, 0], [0, 0, 0, 1]];
+  // Simulated swapped cine MRI with 200 distinct integer intensity levels
+  const cineAsMask = new Uint16Array(16 * 16 * 2 * 2);
+  for (let i = 0; i < cineAsMask.length; i++) cineAsMask[i] = i % 200;
+  assert.throws(
+    () => analyzeCardiacCine({ maskData: cineAsMask, dims: [16, 16, 2, 2], affine: eye }),
+    /distinct non-zero integer values.*swapped/i
+  );
+
+  // Small number of unexpected extra labels warns instead of refusing
+  const withExtra = buildAnnulusMask({ nx: 48, ny: 48, nz: 2, edRi: 10, edW: 4, esRi: 7, esW: 6 });
+  withExtra[0] = 7;
+  const resExtra = analyzeCardiacCine({ maskData: withExtra, dims: [48, 48, 2, 2], affine: eye });
+  assert.ok(resExtra.warnings.some((w) => /\[7\].*outside the selected "standard_lv" convention/i.test(w)));
+});

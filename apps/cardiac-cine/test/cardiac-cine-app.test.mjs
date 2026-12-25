@@ -155,18 +155,19 @@ test("analyze() computes tables, NIfTI outputs, handles unit conversions and 5D 
   assert.equal(resHi.images.ed_segmentation.preview.data.includes(255), false);
 });
 
-test("analyze() rejects malformed vox_offset, reserved unit codes, unitless primary cine, and grid mismatches", async () => {
+test("analyze() assumes mm with warning for unitless xyzt_units=0 cine, and rejects malformed vox_offset, reserved unit codes, and grid mismatches", async () => {
   const { cine, mask, dims } = buildCineAndMask();
   const affMm = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 5, 0], [0, 0, 0, 1]];
   const affShifted = [[1, 0, 0, 2], [0, 1, 0, 0], [0, 0, 5, 0], [0, 0, 0, 1]];
 
-  await assert.rejects(
-    analyze({
-      cine: [makeNifti1({ dims, affine: affMm, data: cine, datatype: 4, xyztUnits: 0 })],
-      mask: [makeNifti1({ dims, affine: affMm, data: mask, datatype: 2, xyztUnits: 10 })],
-    }),
-    /spatial units/i
-  );
+  const resUnitlessCine = await analyze({
+    cine: [makeNifti1({ dims, affine: affMm, data: cine, datatype: 4, xyztUnits: 0 })],
+    mask: [makeNifti1({ dims, affine: affMm, data: mask, datatype: 2, xyztUnits: 10 })],
+  });
+  assert.equal(resUnitlessCine.details.unitlessCineAssumedMm, true);
+  assert.equal(resUnitlessCine.details.provenance.assumedMillimetres, true);
+  assert.ok(resUnitlessCine.details.warnings.some((w) => /assumed millimetres/i.test(w)));
+  assert.match(resUnitlessCine.note, /assumed millimetres/i);
 
   await assert.rejects(
     analyze({
