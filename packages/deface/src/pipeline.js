@@ -124,7 +124,6 @@ function parseNifti1(bytes) {
   const srowX = [view.getFloat32(280, le), view.getFloat32(284, le), view.getFloat32(288, le)];
   const srowY = [view.getFloat32(296, le), view.getFloat32(300, le), view.getFloat32(304, le)];
   const srowZ = [view.getFloat32(312, le), view.getFloat32(316, le), view.getFloat32(320, le)];
-  let maxShearDeg = 0;
   let maxObliquityDeg = 0;
   if (sformCode > 0) {
     const cols = [0, 1, 2].map((c) => {
@@ -138,16 +137,11 @@ function parseNifti1(bytes) {
         const deg = (Math.acos(maxComp) * 180) / Math.PI;
         if (deg > maxObliquityDeg) maxObliquityDeg = deg;
       }
-      for (const [a, b] of [[0, 1], [0, 2], [1, 2]]) {
-        const dot = Math.abs(cols[a][0] * cols[b][0] + cols[a][1] * cols[b][1] + cols[a][2] * cols[b][2]);
-        const deg = (Math.asin(Math.min(1, dot)) * 180) / Math.PI;
-        if (deg > maxShearDeg) maxShearDeg = deg;
-      }
     }
   }
   const count = dims[0] * dims[1] * dims[2];
   const canReadVoxels = Boolean(read && step > 0 && voxOffset + count * step <= bytes.byteLength);
-  return { view, le, dims, pixdim, datatype, qformCode, sformCode, maxShearDeg, maxObliquityDeg, read, step, voxOffset, slope, inter, count, canReadVoxels };
+  return { view, le, dims, pixdim, datatype, qformCode, sformCode, maxObliquityDeg, read, step, voxOffset, slope, inter, count, canReadVoxels };
 }
 
 /**
@@ -246,7 +240,6 @@ export async function inspectDefaceResult(inputBytes, outputBytes, methodName = 
       removedTotalPct: Number(removedTotalPct.toFixed(2)),
       removedForegroundPct: Number(removedFgPct.toFixed(2)),
       foregroundLiters: Number(foregroundLiters.toFixed(2)),
-      maxShearDeg: Number(src.maxShearDeg.toFixed(1)),
       maxObliquityDeg: Number(src.maxObliquityDeg.toFixed(1)),
     },
   };

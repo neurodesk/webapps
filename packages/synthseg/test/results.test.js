@@ -54,6 +54,9 @@ test('looksLikeCt detects Hounsfield CTs (including padded, cropped, clipped) an
   assert.equal(looksLikeCt(fill([[-1024, 50], [-80, 5], [35, 35], [850, 10]])), true);
   assert.equal(looksLikeCt(fill([[-1500, 35], [-1000, 35], [35, 22], [900, 8]])), true);
   assert.equal(looksLikeCt(fill([[-3024, 30], [-1000, 40], [35, 20], [1000, 10]])), true);
+  // Resampled or defaced CT padded with >=40% exact zeros while retaining air near -1000 HU
+  assert.equal(looksLikeCt(fill([[0, 40], [-1024, 25], [35, 25], [850, 10]])), true);
+  assert.equal(looksLikeCt(Float32Array.of(-1024, 0, 40)), true);
   // Cropped CT with <1% air, clipped CT [-500, 1300] and [-100, 300], and skull-stripped CT (-1024 outside)
   assert.equal(looksLikeCt(fill([[-1000, 1], [-80, 10], [35, 160], [1000, 29]])), true);
   assert.equal(looksLikeCt(fill([[-500, 50], [-80, 5], [35, 35], [1300, 10]])), true);

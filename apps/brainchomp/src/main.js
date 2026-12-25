@@ -315,7 +315,7 @@ async function importImages(filesSource, signal) {
     const fovCheck = checkRodentFov(volume);
     $('fovWarning').hidden = fovCheck.ok;
     $('fovWarning').textContent = fovCheck.ok ? '' : fovCheck.message;
-    $('divideBy10Button').hidden = fovCheck.ok || fovCheck.reason === 'micrometres';
+    $('divideBy10Button').hidden = fovCheck.ok;
     $('allowLargeFovButton').hidden = fovCheck.ok;
     picker.setHasFiles(true);
     await show(source, 'original');
@@ -423,7 +423,7 @@ async function applyDivideBy10() {
   allowLargeFov = false;
   $('fovWarning').hidden = fovCheck.ok;
   $('fovWarning').textContent = fovCheck.ok ? '' : fovCheck.message;
-  $('divideBy10Button').hidden = fovCheck.ok || fovCheck.reason === 'micrometres';
+  $('divideBy10Button').hidden = fovCheck.ok;
   $('allowLargeFovButton').hidden = fovCheck.ok;
   $('fileInfo').textContent = `${source.name} · ${formatVoxelInfo(nextVolume)}`;
   await show(source, 'original');

@@ -145,7 +145,7 @@ test('prepareModelInput and applyBrainMask preserve qform+sform, support NIfTI-2
   );
 });
 
-test('prepareModelInput rejects x10 human-scaled headers, flags micrometres, and allows explicit large-FOV override', () => {
+test('prepareModelInput rejects x10 human-scaled headers and allows explicit large-FOV override', () => {
   const x10Vol = {
     data: new Float32Array(8).fill(50),
     dims: [2, 2, 2],
@@ -160,10 +160,6 @@ test('prepareModelInput rejects x10 human-scaled headers, flags micrometres, and
   // Explicit allowLargeFov lets a genuine large-FOV scan proceed without dividing by 10.
   const allowed = prepareModelInput(x10Vol, { allowLargeFov: true });
   assert.ok(allowed.byteLength >= 352);
-
-  // Micrometres header (xyzt_units & 7 === 3) reports micrometres instead of x10 human-scaled.
-  const umVol = { ...x10Vol, xyztUnits: 3 };
-  assert.throws(() => prepareModelInput(umVol), /micrometres/i);
 
   const fixed = brainchompPipeline.scaleVoxelSizes(x10Vol, 0.1);
   const fixedCheck = brainchompPipeline.checkRodentFov(fixed);
