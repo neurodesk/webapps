@@ -21,6 +21,7 @@ import {
   combineVialMasks,
   computeB0DiffSnr,
   computeSnrCnr,
+  computeTemplateSimilarity,
   decodeNifti,
   extract3dVolume,
   extractVialStats,
@@ -30,6 +31,7 @@ import {
   gzipBytes,
   padSingleSliceVolume,
   regridLabelsNearest,
+  regridVolumeNearest,
   stripNiftiExtension,
   writeFloat32Nifti,
   writeUint8Nifti,
@@ -399,6 +401,7 @@ self.onmessage = async (event) => {
     let subjectVialAtlasGz;
     let affineMatBytes = null;
     let antsRegKernel = null;
+    let templateInRefData = null;
     const dwiAtlasByIndex = new Map();
 
     if (registrationMode === 'rigid') {
@@ -501,6 +504,8 @@ self.onmessage = async (event) => {
         fill: 0,
       });
       templateScannerSpaceGz = new Uint8Array(scannerTemplateGz);
+      const scannerTemplateDecoded = await decodeNifti(templateScannerSpaceGz);
+      templateInRefData = scannerTemplateDecoded.data;
       postLog('Exported TemplatePhantom_ScannerSpace.nii.gz via inverse affine.');
     } else {
       setStage('regridding template vial atlas');
@@ -513,6 +518,21 @@ self.onmessage = async (event) => {
         dims: [ref3dDecoded.dims[0], ref3dDecoded.dims[1], ref3dDecoded.dims[2], 1],
         data: Float32Array.from(regridded),
       };
+      const templateDecoded = await decodeNifti(bundle.templateBytes);
+      templateInRefData = regridVolumeNearest(templateDecoded, ref3dDecoded);
+    }
+
+    const templateSimilarity = templateInRefData
+      ? computeTemplateSimilarity(ref3dDecoded.data, templateInRefData)
+      : null;
+    if (templateSimilarity) {
+      const summary = `Template similarity (${spec.id}): foreground Dice=${templateSimilarity.foregroundDice.toFixed(3)}, r=${templateSimilarity.pearsonR.toFixed(3)}, NMI=${templateSimilarity.nmi.toFixed(3)}.`;
+      postLog(summary, templateSimilarity.lowFit ? 'warning' : 'info');
+      if (templateSimilarity.lowFit) {
+        coverageWarnings.push(
+          `Low template alignment for ${spec.id} (Dice ${templateSimilarity.foregroundDice.toFixed(2)}, r ${templateSimilarity.pearsonR.toFixed(2)}, NMI ${templateSimilarity.nmi.toFixed(2)}): the scan may not match this phantom or registration failed; inspect the vial overlay before trusting these measurements.`,
+        );
+      }
     }
 
     // Optional rigid T1-to-DWI coregistration: strictly requires a structural T1 reference (`role === 'reference'`).
@@ -816,6 +836,7 @@ self.onmessage = async (event) => {
           diffSnr,
           rawDiffSnr,
           seriesStats,
+          templateSimilarity,
           coverageWarnings,
         },
       },

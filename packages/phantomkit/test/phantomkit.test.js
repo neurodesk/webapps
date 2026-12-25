@@ -31,6 +31,7 @@ import {
   computeB0DiffSnr,
   computeErrorBounds,
   computeSnrCnr,
+  computeTemplateSimilarity,
   decodeNifti,
   decodeNiftiHeader,
   detectAdcUnit,
@@ -800,4 +801,61 @@ test('DERIVED/TRACEW/ColFA classification, 4D per-frame TI/TE parsing, gradcheck
   assert.ok(rawProcCsv.includes('SNR,DWI (b=0),A,40,1'));
   assert.ok(rawProcCsv.includes('SNR_raw,DWI (b=0),A,32,1'));
   assert.ok(rawProcCsv.includes('b0_diff_SNR_raw,b0_0_1,A,41,1'));
+});
+
+test('computeTemplateSimilarity accepts aligned matching phantoms (including inverted contrast) and flags mismatched geometry', () => {
+  const n = 20 * 20 * 20;
+  const tpl = new Float32Array(n);
+  const sameContrast = new Float32Array(n);
+  const invertedContrast = new Float32Array(n);
+  const mismatchedObject = new Float32Array(n);
+  for (let z = 0; z < 20; z += 1) {
+    for (let y = 0; y < 20; y += 1) {
+      for (let x = 0; x < 20; x += 1) {
+        const idx = x + y * 20 + z * 400;
+        const r2 = (x - 10) ** 2 + (y - 10) ** 2 + (z - 10) ** 2;
+        if (r2 <= 49) {
+          const inner = (x - 8) ** 2 + (y - 10) ** 2 <= 9;
+          tpl[idx] = inner ? 800 : 400;
+          sameContrast[idx] = inner ? 1600 : 800;
+          invertedContrast[idx] = inner ? 250 : 900;
+        }
+        // Thin off-center slab resembling a mismatched scan / different phantom.
+        if (z >= 1 && z <= 3 && (x - 4) ** 2 + (y - 4) ** 2 <= 16) {
+          mismatchedObject[idx] = 1000;
+        }
+      }
+    }
+  }
+
+  const good = computeTemplateSimilarity(sameContrast, tpl);
+  assert.equal(good.lowFit, false);
+  assert.ok(good.foregroundDice > 0.99);
+  assert.ok(good.pearsonR > 0.99);
+
+  const inv = computeTemplateSimilarity(invertedContrast, tpl);
+  assert.equal(inv.lowFit, false);
+  assert.ok(inv.foregroundDice > 0.99);
+
+  const bad = computeTemplateSimilarity(mismatchedObject, tpl);
+  assert.equal(bad.lowFit, true);
+  assert.ok(bad.foregroundDice < 0.2);
+
+  const report = JSON.parse(
+    buildQaReportJson({
+      phantom: '120E',
+      appVersion: '0.1.0',
+      analyticsEngine: 'js',
+      registrationMode: 'rigid',
+      registrationPreset: 'fast',
+      referenceTemperatureC: 20,
+      seriesPlan: { items: [], reference: { name: 'test.nii.gz' } },
+      seriesStats: [],
+      analytics: {},
+      templateSimilarity: bad,
+      warnings: ['Low template alignment'],
+    }),
+  );
+  assert.equal(report.execution.templateSimilarity.lowFit, true);
+  assert.deepEqual(report.warnings, ['Low template alignment']);
 });
