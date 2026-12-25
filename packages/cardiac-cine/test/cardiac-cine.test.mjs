@@ -540,6 +540,73 @@ test("default pixdim[4]=1.0 s header is ignored for PER/PFR with warning while e
   assert.equal(resMultiBeatExplicit.dynamics.available, true);
   assert.ok(resMultiBeatExplicit.dynamics.perMlS > 50);
   assert.ok(resMultiBeatExplicit.warnings.some((w) => /differs from RR interval/i.test(w)));
+
+  // Genuine 2-beat cine (20 frames, 80 ms explicit duration, 75 bpm -> 1.6 s > 1.25 * 0.8 s) where
+  // global max ED is at frame 5 and global min ES is at the last frame (19): PER and PFR must both
+  // be evaluated over interior frames [1..nt-2], never collapsing PFR to 0 mL/s.
+  const nx2 = 24;
+  const ny2 = 24;
+  const nz2 = 4;
+  const nt2 = 20;
+  const radii2Beat = [6.0, 6.8, 7.5, 8.2, 8.8, 9.5, 8.5, 7.2, 6.0, 5.2, 4.6, 5.8, 7.0, 8.0, 8.8, 9.1, 8.2, 6.8, 5.4, 4.0];
+  const mask2Beat = new Uint8Array(nx2 * ny2 * nz2 * nt2);
+  for (let t = 0; t < nt2; t++) {
+    const r = radii2Beat[t];
+    for (let z = 0; z < nz2; z++) {
+      for (let y = 0; y < ny2; y++) {
+        for (let x = 0; x < nx2; x++) {
+          if (Math.hypot(x - 11.5, y - 11.5) <= r) {
+            mask2Beat[x + nx2 * (y + ny2 * (z + nz2 * t))] = 2;
+          }
+        }
+      }
+    }
+  }
+  const res2Beat = analyzeCardiacCine({
+    maskData: mask2Beat,
+    dims: [nx2, ny2, nz2, nt2],
+    affine: [[5, 0, 0, 0], [0, 5, 0, 0], [0, 0, 10, 0], [0, 0, 0, 1]],
+    frameDurationMs: 80,
+    heartRateBpm: 75,
+  });
+  assert.equal(res2Beat.global.edFrame, 5);
+  assert.equal(res2Beat.global.esFrame, 19);
+  assert.equal(res2Beat.dynamics.available, true);
+  assert.ok(res2Beat.dynamics.perMlS > 500, `expected real PER, got ${res2Beat.dynamics.perMlS}`);
+  assert.ok(res2Beat.dynamics.pfrMlS > 500, `expected real PFR on 2-beat cine, got ${res2Beat.dynamics.pfrMlS}`);
+  assert.equal(res2Beat.dynamics.pfrFrame, 12);
+
+  // Non-periodic single-beat cine (no HR given) ending at ES (frame 9 of 10): filling after ES is not
+  // captured, so PFR must be null (never 0) with an explicit reason while PER remains positive.
+  const nt10 = 10;
+  const maskEndsAtEs = new Uint8Array(nx2 * ny2 * nz2 * nt10);
+  const radiiEndEs = [9.5, 9.2, 8.8, 8.2, 7.5, 6.8, 6.0, 5.2, 4.6, 4.0];
+  for (let t = 0; t < nt10; t++) {
+    const r = radiiEndEs[t];
+    for (let z = 0; z < nz2; z++) {
+      for (let y = 0; y < ny2; y++) {
+        for (let x = 0; x < nx2; x++) {
+          if (Math.hypot(x - 11.5, y - 11.5) <= r) {
+            maskEndsAtEs[x + nx2 * (y + ny2 * (z + nz2 * t))] = 2;
+          }
+        }
+      }
+    }
+  }
+  const resEndEs = analyzeCardiacCine({
+    maskData: maskEndsAtEs,
+    dims: [nx2, ny2, nz2, nt10],
+    affine: [[5, 0, 0, 0], [0, 5, 0, 0], [0, 0, 10, 0], [0, 0, 0, 1]],
+    frameDurationMs: 40,
+  });
+  assert.equal(resEndEs.global.edFrame, 0);
+  assert.equal(resEndEs.global.esFrame, 9);
+  assert.equal(resEndEs.dynamics.available, true);
+  assert.ok(resEndEs.dynamics.perMlS > 0);
+  assert.equal(resEndEs.dynamics.pfrMlS, null);
+  assert.equal(resEndEs.dynamics.pfrEdvS, null);
+  assert.equal(resEndEs.dynamics.pfrFrame, null);
+  assert.match(resEndEs.dynamics.pfrReason, /filling after end-systole was not captured/i);
 });
 
 test("validateMaskData rejects swapped continuous intensity image (>128 labels) and allows multi-organ masks with warning", () => {

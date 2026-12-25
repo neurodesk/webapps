@@ -333,6 +333,8 @@ export function selectPhasesAndDynamics(timeVolumes, options = {}) {
   let dynamics = {
     available: false,
     reason: null,
+    perReason: null,
+    pfrReason: null,
     dtSeconds,
     timingSource,
     periodicWrapped: false,
@@ -394,11 +396,14 @@ export function selectPhasesAndDynamics(timeVolumes, options = {}) {
         }
       }
 
-      // Restrict PER strictly to systolic ejection (ED -> ES) and PFR strictly to diastolic filling (ES -> next ED)
+      // Restrict PER strictly to systolic ejection (ED -> ES) and PFR strictly to diastolic filling (ES -> next ED).
+      // For multi-beat cines (> 1.25 RR intervals), evaluate PER and PFR across interior frames [1..nt-2]
+      // so global ED/ES on different beats cannot collapse a phase window to a single boundary frame.
       const systoleFrames = [];
       const diastoleFrames = [];
       const edIdx = edEntry.frame;
       const esIdx = esEntry.frame;
+      const isMultiBeat = !periodic && heartRateBpm !== null && acquiredSpanS > (60 / heartRateBpm) * 1.25;
       if (periodic) {
         let idx = edIdx;
         while (idx !== esIdx) {
@@ -412,6 +417,11 @@ export function selectPhasesAndDynamics(timeVolumes, options = {}) {
           idx = (idx + 1) % nt;
         }
         diastoleFrames.push(edIdx);
+      } else if (isMultiBeat) {
+        for (let k = 1; k < nt - 1; k++) {
+          systoleFrames.push(k);
+          diastoleFrames.push(k);
+        }
       } else if (edIdx < esIdx) {
         for (let k = edIdx; k <= esIdx; k++) systoleFrames.push(k);
         for (let k = esIdx; k < nt; k++) diastoleFrames.push(k);
@@ -422,36 +432,84 @@ export function selectPhasesAndDynamics(timeVolumes, options = {}) {
         for (let k = esIdx; k <= edIdx; k++) diastoleFrames.push(k);
       }
 
-      let perMlS = -Infinity;
-      let perFrame = null;
+      let rawPerMlS = -Infinity;
+      let rawPerFrame = null;
       for (const k of systoleFrames) {
         const rate = -dvdt[k];
-        if (rate > perMlS) {
-          perMlS = rate;
-          perFrame = k;
+        if (rate > rawPerMlS) {
+          rawPerMlS = rate;
+          rawPerFrame = k;
         }
       }
-      let pfrMlS = -Infinity;
-      let pfrFrame = null;
+      let rawPfrMlS = -Infinity;
+      let rawPfrFrame = null;
       for (const k of diastoleFrames) {
         const rate = dvdt[k];
-        if (rate > pfrMlS) {
-          pfrMlS = rate;
-          pfrFrame = k;
+        if (rate > rawPfrMlS) {
+          rawPfrMlS = rate;
+          rawPfrFrame = k;
         }
       }
 
+      let perMlS;
+      let perEdvS;
+      let perFrame;
+      let perReason = null;
+      let pfrMlS;
+      let pfrEdvS;
+      let pfrFrame;
+      let pfrReason = null;
+
+      if (periodic) {
+        perMlS = rawPerMlS > 0 ? rawPerMlS : 0;
+        perEdvS = rawPerMlS > 0 ? rawPerMlS / edvMl : 0;
+        perFrame = rawPerFrame;
+        pfrMlS = rawPfrMlS > 0 ? rawPfrMlS : 0;
+        pfrEdvS = rawPfrMlS > 0 ? rawPfrMlS / edvMl : 0;
+        pfrFrame = rawPfrFrame;
+      } else {
+        if (systoleFrames.length >= 2 && rawPerMlS > 0) {
+          perMlS = rawPerMlS;
+          perEdvS = rawPerMlS / edvMl;
+          perFrame = rawPerFrame;
+        } else {
+          perMlS = null;
+          perEdvS = null;
+          perFrame = null;
+          perReason = systoleFrames.length < 2
+            ? "ejection before end-systole was not captured"
+            : "no systolic volume decrease was captured";
+          warnings.push(`Peak Ejection Rate (PER) unavailable: ${perReason}.`);
+        }
+        if (diastoleFrames.length >= 2 && rawPfrMlS > 0) {
+          pfrMlS = rawPfrMlS;
+          pfrEdvS = rawPfrMlS / edvMl;
+          pfrFrame = rawPfrFrame;
+        } else {
+          pfrMlS = null;
+          pfrEdvS = null;
+          pfrFrame = null;
+          pfrReason = diastoleFrames.length < 2
+            ? "filling after end-systole was not captured"
+            : "no diastolic volume increase was captured";
+          warnings.push(`Peak Filling Rate (PFR) unavailable: ${pfrReason}.`);
+        }
+      }
+
+      const unavailableReasons = [perReason, pfrReason].filter(Boolean);
       dynamics = {
-        available: true,
-        reason: null,
+        available: perMlS !== null || pfrMlS !== null,
+        reason: unavailableReasons.length ? unavailableReasons.join("; ") : null,
+        perReason,
+        pfrReason,
         dtSeconds,
         timingSource,
         periodicWrapped: periodic,
-        perMlS: perMlS > 0 ? perMlS : 0,
-        perEdvS: perMlS > 0 ? perMlS / edvMl : 0,
+        perMlS,
+        perEdvS,
         perFrame,
-        pfrMlS: pfrMlS > 0 ? pfrMlS : 0,
-        pfrEdvS: pfrMlS > 0 ? pfrMlS / edvMl : 0,
+        pfrMlS,
+        pfrEdvS,
         pfrFrame,
         dvdtMlS: dvdt,
       };

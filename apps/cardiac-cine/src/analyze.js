@@ -364,15 +364,19 @@ export async function analyze(inputs, params = {}, reportProgress) {
     metricsRows.push(
       [
         "Peak Ejection Rate (PER)",
-        fmt(res.dynamics.perMlS * volFactor, 2),
+        res.dynamics.perMlS !== null ? fmt(res.dynamics.perMlS * volFactor, 2) : null,
         `${volUnit}/s`,
-        `${fmt(res.dynamics.perEdvS, 2)} EDV/s at frame ${res.dynamics.perFrame}`,
+        res.dynamics.perMlS !== null
+          ? `${fmt(res.dynamics.perEdvS, 2)} EDV/s at frame ${res.dynamics.perFrame}`
+          : `Unavailable (${res.dynamics.perReason ?? "not captured"})`,
       ],
       [
         "Peak Filling Rate (PFR)",
-        fmt(res.dynamics.pfrMlS * volFactor, 2),
+        res.dynamics.pfrMlS !== null ? fmt(res.dynamics.pfrMlS * volFactor, 2) : null,
         `${volUnit}/s`,
-        `${fmt(res.dynamics.pfrEdvS, 2)} EDV/s at frame ${res.dynamics.pfrFrame}`,
+        res.dynamics.pfrMlS !== null
+          ? `${fmt(res.dynamics.pfrEdvS, 2)} EDV/s at frame ${res.dynamics.pfrFrame}`
+          : `Unavailable (${res.dynamics.pfrReason ?? "not captured"})`,
       ]
     );
   }
@@ -562,6 +566,8 @@ export async function analyze(inputs, params = {}, reportProgress) {
       dynamics: {
         available: res.dynamics.available,
         reason: res.dynamics.reason,
+        perReason: res.dynamics.perReason ?? null,
+        pfrReason: res.dynamics.pfrReason ?? null,
         dtSeconds: res.dynamics.dtSeconds,
         timingSource: res.dynamics.timingSource,
         periodicWrapped: res.dynamics.periodicWrapped,

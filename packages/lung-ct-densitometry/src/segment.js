@@ -302,6 +302,47 @@ export function segmentLungAuto(huData, dims, opts = {}) {
     }
     exteriorFillVoxels += fillTail;
 
+    // Propagate fill adjacency through below-cutoff slice air (e.g. -2048 HU circular scanner borders
+    // surrounded by 0/NaN resampling padding) using marker value 2 so exterior room air behind the
+    // scanner ring stays tagged touchesFill=true without modifying exteriorFillVoxels or bypassing
+    // the 3D lung-preservation rules.
+    let belowHead = 0;
+    let belowTail = fillTail;
+    while (belowHead < belowTail) {
+      const p = q2d[belowHead++];
+      const u = p % nu;
+      const v = (p - u) / nu;
+      const baseUV = baseS + v * strideV + u * strideU;
+      if (u > 0) {
+        const np = p - 1;
+        if (!sliceFill[np] && sliceAir[np] && huData[baseUV - strideU] < autoLowerHu) {
+          sliceFill[np] = 2;
+          q2d[belowTail++] = np;
+        }
+      }
+      if (u + 1 < nu) {
+        const np = p + 1;
+        if (!sliceFill[np] && sliceAir[np] && huData[baseUV + strideU] < autoLowerHu) {
+          sliceFill[np] = 2;
+          q2d[belowTail++] = np;
+        }
+      }
+      if (v > 0) {
+        const np = p - nu;
+        if (!sliceFill[np] && sliceAir[np] && huData[baseUV - strideV] < autoLowerHu) {
+          sliceFill[np] = 2;
+          q2d[belowTail++] = np;
+        }
+      }
+      if (v + 1 < nv) {
+        const np = p + nu;
+        if (!sliceFill[np] && sliceAir[np] && huData[baseUV + strideV] < autoLowerHu) {
+          sliceFill[np] = 2;
+          q2d[belowTail++] = np;
+        }
+      }
+    }
+
     // Phase B: Seed exterior BFS ONLY from direct slice-border air pixels (identical to unpadded CTs),
     // then flood 4-connectedly through exterior air. Air regions reached ONLY through border padding
     // (`sliceFill`) are tagged instead of blindly flooded away, and discarded in 3D only when they match
@@ -365,11 +406,11 @@ export function segmentLungAuto(huData, dims, opts = {}) {
           const idx3 = baseSV + u * strideU;
           if (huData[idx3] >= autoLowerHu) {
             const adjFill =
-              fillTail > 0 && (
-                (u > 0 && sliceFill[p - 1] === 1)
-                || (u + 1 < nu && sliceFill[p + 1] === 1)
-                || (v > 0 && sliceFill[p - nu] === 1)
-                || (v + 1 < nv && sliceFill[p + nu] === 1)
+              belowTail > 0 && (
+                (u > 0 && sliceFill[p - 1] > 0)
+                || (u + 1 < nu && sliceFill[p + 1] > 0)
+                || (v > 0 && sliceFill[p - nu] > 0)
+                || (v + 1 < nv && sliceFill[p + nu] > 0)
               );
             internal[idx3] = adjFill ? 3 : 1;
             internalCount++;

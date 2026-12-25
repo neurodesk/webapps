@@ -841,4 +841,64 @@ test("two unrelated lesions inside a round dermoscope vignette are refused while
   assert.equal(truePair.registered, true, "true sequential pair inside round dermoscope FOV must still align");
   assert.ok(truePair.registration.alignedNcc > 0.85, `alignedNcc=${truePair.registration.alignedNcc}`);
   assert.deepEqual(truePair.warnings, [], "high-confidence pair should emit no alignment warnings");
+
+  // Rectangular crop regression: 192x192 capture vs 144x144 tighter crop of the same large unvignetted lesion
+  // must align in BOTH directions (non-overlap is not a dark vignette).
+  const makeLargeRectLesion = (rw, rh, ox, oy) => {
+    const rgba = new Uint8ClampedArray(rw * rh * 4);
+    for (let y = 0; y < rh; y++) {
+      for (let x = 0; x < rw; x++) {
+        const inside = Math.hypot(x + ox - 96, y + oy - 96) <= 70;
+        const p = (y * rw + x) * 4;
+        rgba[p] = inside ? 85 : 215;
+        rgba[p + 1] = inside ? 55 : 175;
+        rgba[p + 2] = inside ? 40 : 150;
+        rgba[p + 3] = 255;
+      }
+    }
+    return rgba;
+  };
+  const rectFull = makeLargeRectLesion(192, 192, 0, 0);
+  const rectCrop = makeLargeRectLesion(144, 144, 24, 24);
+  const fullAsBase = runComparison({
+    baselineRgba: rectFull,
+    baselineWidth: 192,
+    baselineHeight: 192,
+    followupRgba: rectCrop,
+    followupWidth: 144,
+    followupHeight: 144,
+    settings: { normalizeColor: true, suppressHair: false, allowScale: false, maxAngle: 15 },
+  });
+  const cropAsBase = runComparison({
+    baselineRgba: rectCrop,
+    baselineWidth: 144,
+    baselineHeight: 144,
+    followupRgba: rectFull,
+    followupWidth: 192,
+    followupHeight: 192,
+    settings: { normalizeColor: true, suppressHair: false, allowScale: false, maxAngle: 15 },
+  });
+  assert.equal(fullAsBase.registered, true, "192x192 baseline vs 144x144 tighter rectangular crop must align");
+  assert.ok(fullAsBase.registration.alignedNcc > 0.99);
+  assert.equal(cropAsBase.registered, true, "144x144 baseline vs 192x192 wider capture must align");
+  assert.ok(cropAsBase.registration.alignedNcc > 0.99);
+
+  // Shifted follow-up vignette: unrelated lesions where ONLY the follow-up has a dark round bezel
+  // shifted ~10% (behind a non-overlap border strip) must still be refused.
+  const shiftedRoundFoll = transformImage(roundB, w, h, { dx: 18, dy: 0, angleDeg: 0, scale: 1 });
+  const shiftedVignetteWrong = runComparison({
+    baselineRgba: lesionA,
+    baselineWidth: w,
+    baselineHeight: h,
+    followupRgba: shiftedRoundFoll,
+    followupWidth: w,
+    followupHeight: h,
+    settings: { normalizeColor: true, suppressHair: false, allowScale: false, maxAngle: 15 },
+  });
+  assert.equal(
+    shiftedVignetteWrong.registered,
+    false,
+    "unrelated pair with a ~10%-shifted follow-up round vignette must remain refused",
+  );
+  assert.equal(shiftedVignetteWrong.reason, LOW_CORRELATION_FAILURE_REASON);
 });

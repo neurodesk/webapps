@@ -641,4 +641,42 @@ test('loadBrukerStudy handles renamed scan folders, prefixed studies, plain root
   assert.deepEqual(numericParent.summary().scans.map((s) => s.scanId), [5]);
   const outParent = await numericParent.convert({ scanId: 5, recoId: 1 });
   assert.deepEqual(outParent.shape, [4, 4, 1]);
+
+  // 5. Zero-padded scan and reco folders (`T2w_005/pdata/01/...`, `studyX/E005/pdata/01/...`) load and convert cleanly
+  const makeZeroPaddedReco = (folderPath, recoFolder) => {
+    const base = makeMinimalScan(folderPath);
+    const out = {
+      [`${folderPath}/acqp`]: base[`${folderPath}/acqp`],
+      [`${folderPath}/method`]: base[`${folderPath}/method`],
+      [`${folderPath}/pdata/${recoFolder}/visu_pars`]: base[`${folderPath}/pdata/1/visu_pars`],
+      [`${folderPath}/pdata/${recoFolder}/2dseq`]: base[`${folderPath}/pdata/1/2dseq`],
+    };
+    return out;
+  };
+  const zeroPaddedSingle = await loadBrukerStudy(zipSync(makeZeroPaddedReco('T2w_005', '01')));
+  assert.equal(zeroPaddedSingle.summary().studyName, 'T2w');
+  assert.deepEqual(zeroPaddedSingle.summary().scans.map((s) => s.scanId), [5]);
+  const outZpSingle = await zeroPaddedSingle.convert({ scanId: 5, recoId: 1 });
+  assert.deepEqual(outZpSingle.shape, [4, 4, 1]);
+
+  const zeroPaddedPrefixed = await loadBrukerStudy(zipSync(makeZeroPaddedReco('studyX/E005', '01')));
+  assert.deepEqual(zeroPaddedPrefixed.summary().scans.map((s) => s.scanId), [5]);
+  const outZpPrefixed = await zeroPaddedPrefixed.convert({ scanId: 5, recoId: 1 });
+  assert.deepEqual(outZpPrefixed.shape, [4, 4, 1]);
+
+  // 6. Duplicate numeric scan IDs (`5` and `005`) keep the first folder and emit a warning naming both
+  const dupStudy = await loadBrukerStudy(
+    zipSync({
+      ...makeMinimalScan('studyDup/5'),
+      ...makeMinimalScan('studyDup/005'),
+    }),
+  );
+  const dupSummary = dupStudy.summary();
+  assert.deepEqual(dupSummary.scans.map((s) => s.scanId), [5]);
+  assert.ok(
+    dupSummary.warnings.some((w) => /Duplicate scan ID 5.*"5".*"005"/i.test(w)),
+    `expected duplicate scan folder warning, got: ${JSON.stringify(dupSummary.warnings)}`,
+  );
+  const outDup = await dupStudy.convert({ scanId: 5, recoId: 1 });
+  assert.deepEqual(outDup.shape, [4, 4, 1]);
 });

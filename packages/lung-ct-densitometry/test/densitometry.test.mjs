@@ -437,4 +437,63 @@ describe("axial axis orientation, sheared affine volume, and automatic lung segm
       `expected rule 3 warning naming volume and overlay, got: ${JSON.stringify(resTable.warnings)}`
     );
   });
+
+  it("propagates fill adjacency through multi-voxel -2048 HU scanner borders without losing emphysema touching the ring", () => {
+    const nx = 36;
+    const ny = 36;
+    const nz = 12;
+    const dims = [nx, ny, nz];
+    const ix = (x, y, z) => x + nx * (y + ny * z);
+
+    // Build a chest CT with a 3-voxel-thick -2048 HU circular scanner border outside -1000 HU room air.
+    const buildChest = (addZeroPad) => {
+      const vol = new Float32Array(nx * ny * nz).fill(-1000);
+      for (let z = 0; z < nz; z++) {
+        for (let y = 0; y < ny; y++) {
+          for (let x = 0; x < nx; x++) {
+            const r = Math.hypot(x - 17.5, y - 17.5);
+            if (r < 5.5 && z >= 2 && z <= 9) vol[ix(x, y, z)] = -750;
+            else if (r <= 10.5 && z >= 1 && z <= 10) vol[ix(x, y, z)] = 40;
+            else if (r > 13.5) vol[ix(x, y, z)] = -2048; // multi-voxel below-cutoff scanner ring
+            if (addZeroPad && (x < 2 || x >= nx - 2 || y < 2 || y >= ny - 2)) vol[ix(x, y, z)] = 0;
+          }
+        }
+      }
+      return vol;
+    };
+
+    const unpadded = analyzeLungCtVolume({ data: buildChest(false), dims, spacingMm: [1, 1, 1] });
+    const padded = analyzeLungCtVolume({ data: buildChest(true), dims, spacingMm: [1, 1, 1] });
+    assert.equal(padded.roiSummary[0].voxelCount, unpadded.roiSummary[0].voxelCount);
+    assert.equal(padded.roiSummary[0].laa950Pct, unpadded.roiSummary[0].laa950Pct);
+    assert.equal(padded.roiSummary[0].laa950Pct, 0);
+
+    // Severe emphysema (~55% <= -950 HU, ~12% > -700 HU) directly touching a multi-voxel -2048 HU ring
+    // behind 0 HU padding must still be preserved by the 3D rule with exact volume and LAA-950.
+    const emphTouchingRing = new Float32Array(nx * ny * nz).fill(0);
+    let expectedVox = 0;
+    let expectedLaa = 0;
+    let k = 0;
+    for (let z = 2; z <= 9; z++) {
+      for (let y = 2; y <= ny - 3; y++) {
+        for (let x = 2; x <= nx - 3; x++) {
+          const r = Math.hypot(x - 17.5, y - 17.5);
+          if (r > 12.5) {
+            emphTouchingRing[ix(x, y, z)] = -2048;
+          } else if (x >= 8 && x <= 23 && y >= 8 && y <= 23) {
+            const m = k++ % 20;
+            const hu = m < 11 ? -965 : m < 17 ? -860 : -650;
+            emphTouchingRing[ix(x, y, z)] = hu;
+            expectedVox++;
+            if (hu <= -950) expectedLaa++;
+          } else {
+            emphTouchingRing[ix(x, y, z)] = 40;
+          }
+        }
+      }
+    }
+    const resEmph = analyzeLungCtVolume({ data: emphTouchingRing, dims, spacingMm: [1, 1, 1] });
+    assert.equal(resEmph.roiSummary[0].voxelCount, expectedVox);
+    assert.ok(Math.abs(resEmph.roiSummary[0].laa950Pct - (100 * expectedLaa) / expectedVox) < 0.01);
+  });
 });

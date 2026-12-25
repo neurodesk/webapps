@@ -233,16 +233,47 @@ export async function loadBrukerStudy(source, { maxBytes = MAX_CONVERT_BYTES, st
 
   const subject = await readJcamp('subject');
 
-  // Discover all scans and recos
-  const scanMap = new Map();
-  const recoRe = /^(\d+)\/pdata\/(\d+)\/(2dseq|visu_pars)$/;
+  // Discover all scans and recos, preserving original numeric folder text (e.g. `005`, `01`)
+  // for every path lookup while keeping numeric scanId/recoId for sorting and output naming.
+  const scanMap = new Map(); // scanId -> { folder, recos: Map<recoId, recoFolder> }
+  const duplicateFolderWarnings = [];
+  const seenDuplicateWarnings = new Set();
   for (const rel of byRelPath.keys()) {
-    const m = recoRe.exec(rel);
-    if (!m) continue;
-    const scanId = Number.parseInt(m[1], 10);
-    const recoId = Number.parseInt(m[2], 10);
-    if (!scanMap.has(scanId)) scanMap.set(scanId, new Set());
-    scanMap.get(scanId).add(recoId);
+    const parts = rel.split('/');
+    if (parts.length !== 4) continue;
+    if (parts[1] !== 'pdata') continue;
+    if (parts[3] !== '2dseq' && parts[3] !== 'visu_pars') continue;
+    const scanFolder = parts[0];
+    const recoFolder = parts[2];
+    if (!isAsciiDigits(scanFolder) || !isAsciiDigits(recoFolder)) continue;
+    const scanId = Number.parseInt(scanFolder, 10);
+    const recoId = Number.parseInt(recoFolder, 10);
+    if (!scanMap.has(scanId)) {
+      scanMap.set(scanId, { folder: scanFolder, recos: new Map() });
+    }
+    const scanEntry = scanMap.get(scanId);
+    if (scanEntry.folder !== scanFolder) {
+      const warnKey = `scan:${scanId}:${scanFolder}`;
+      if (!seenDuplicateWarnings.has(warnKey)) {
+        seenDuplicateWarnings.add(warnKey);
+        duplicateFolderWarnings.push(
+          `Duplicate scan ID ${scanId} folders ("${scanEntry.folder}" and "${scanFolder}"); kept "${scanEntry.folder}" and skipped "${scanFolder}".`,
+        );
+      }
+      continue;
+    }
+    if (!scanEntry.recos.has(recoId)) {
+      scanEntry.recos.set(recoId, recoFolder);
+    } else if (scanEntry.recos.get(recoId) !== recoFolder) {
+      const keptReco = scanEntry.recos.get(recoId);
+      const warnKey = `reco:${scanId}:${recoId}:${recoFolder}`;
+      if (!seenDuplicateWarnings.has(warnKey)) {
+        seenDuplicateWarnings.add(warnKey);
+        duplicateFolderWarnings.push(
+          `Duplicate reconstruction ID ${recoId} folders in scan ${scanEntry.folder} ("${keptReco}" and "${recoFolder}"); kept "${keptReco}" and skipped "${recoFolder}".`,
+        );
+      }
+    }
   }
 
   const scans = [];
@@ -250,15 +281,18 @@ export async function loadBrukerStudy(source, { maxBytes = MAX_CONVERT_BYTES, st
   const sortedScanIds = [...scanMap.keys()].sort((a, b) => a - b);
 
   for (const scanId of sortedScanIds) {
-    const acqp = await readJcamp(`${scanId}/acqp`);
-    const method = await readJcamp(`${scanId}/method`);
+    const scanEntry = scanMap.get(scanId);
+    const scanFolder = scanEntry.folder;
+    const acqp = await readJcamp(`${scanFolder}/acqp`);
+    const method = await readJcamp(`${scanFolder}/method`);
     if (!acqp || !method) continue;
 
-    const recoIds = [...scanMap.get(scanId)].sort((a, b) => a - b);
+    const recoIds = [...scanEntry.recos.keys()].sort((a, b) => a - b);
     const recos = [];
     for (const recoId of recoIds) {
-      const visuPars = await readJcamp(`${scanId}/pdata/${recoId}/visu_pars`);
-      const has2dseq = byRelPath.has(`${scanId}/pdata/${recoId}/2dseq`);
+      const recoFolder = scanEntry.recos.get(recoId);
+      const visuPars = await readJcamp(`${scanFolder}/pdata/${recoFolder}/visu_pars`);
+      const has2dseq = byRelPath.has(`${scanFolder}/pdata/${recoFolder}/2dseq`);
       if (!visuPars || !has2dseq) continue;
       if (!firstVisuPars) firstVisuPars = visuPars;
 
@@ -327,12 +361,14 @@ export async function loadBrukerStudy(source, { maxBytes = MAX_CONVERT_BYTES, st
         _visuPars: visuPars,
         _dtypeInfo: dtypeInfo,
         _shapeInfo: shapeInfo,
+        _recoFolder: recoFolder,
       });
     }
 
     if (recos.length) {
       scans.push({
         scanId,
+        _scanFolder: scanFolder,
         protocol: recos[0].protocol,
         methodName: recos[0].methodName,
         recos,
@@ -342,7 +378,7 @@ export async function loadBrukerStudy(source, { maxBytes = MAX_CONVERT_BYTES, st
 
   const softwareVersion = parseSoftwareVersion(subject, firstVisuPars);
   const firstReco = scans[0]?.recos[0] ?? null;
-  const warnings = [];
+  const warnings = [...duplicateFolderWarnings];
   if (studyCount > 1) {
     warnings.push(
       `Input contains ${studyCount} Bruker studies; loaded study ${resolvedStudyIndex + 1} of ${studyCount} (${studies[resolvedStudyIndex].scanCount} scans).`,
@@ -457,7 +493,7 @@ export async function loadBrukerStudy(source, { maxBytes = MAX_CONVERT_BYTES, st
         throw new RangeError(`Slice pack ${slicePackIndex} out of range (available: 0..${affineInfo.numSlicePacks - 1}).`);
       }
 
-      const raw2dseq = await readRelBytes(`${scan.scanId}/pdata/${reco.recoId}/2dseq`, convertMaxBytes);
+      const raw2dseq = await readRelBytes(`${scan._scanFolder}/pdata/${reco._recoFolder}/2dseq`, convertMaxBytes);
       if (!raw2dseq) {
         throw new Error(`Missing 2dseq binary for scan ${scan.scanId} reco ${reco.recoId}.`);
       }

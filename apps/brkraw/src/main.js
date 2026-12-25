@@ -566,9 +566,17 @@ async function loadStudy(chosen, signal, { autoPreview = true, studyIndex = 0 } 
     for (const reco of skipped) {
       log.log(`Scan ${reco.scanId} reco ${reco.recoId} unavailable: ${reco.error || "unsupported"}`, "warn");
     }
+    const pv = studySummary.softwareVersion ? `ParaVision ${studySummary.softwareVersion}` : "ParaVision";
+    const studyNote = studySummary.studyCount > 1
+      ? ` · Study ${(studySummary.studyIndex ?? 0) + 1} of ${studySummary.studyCount}`
+      : "";
+    const skippedNote = skipped.length ? ` · ${skipped.length} unavailable` : "";
     if (!convertible.length) {
+      $("fileInfo").hidden = false;
+      $("fileInfo").textContent = `${pv}${studyNote} · 0 scans${skippedNote}`;
       clearResults();
       syncStudySelect(studySummary);
+      populateScanSelect(studySummary);
       syncStudyWarning(studySummary);
       await previewController.invalidate("No convertible Bruker 2dseq reconstructions found.");
       throw new Error(
@@ -578,11 +586,6 @@ async function loadStudy(chosen, signal, { autoPreview = true, studyIndex = 0 } 
 
     $("studyInput").dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files: chosen } }));
     $("dropZone").classList.add("has-files");
-    const pv = studySummary.softwareVersion ? `ParaVision ${studySummary.softwareVersion}` : "ParaVision";
-    const studyNote = studySummary.studyCount > 1
-      ? ` · Study ${(studySummary.studyIndex ?? 0) + 1} of ${studySummary.studyCount}`
-      : "";
-    const skippedNote = skipped.length ? ` · ${skipped.length} unavailable` : "";
     $("fileInfo").hidden = false;
     $("fileInfo").textContent = `${pv}${studyNote} · ${convertible.length} ${convertible.length === 1 ? "scan" : "scans"}${skippedNote}`;
     syncStudySelect(studySummary);
@@ -619,6 +622,8 @@ async function loadStudy(chosen, signal, { autoPreview = true, studyIndex = 0 } 
     end(current, loadMessage);
   } catch (error) {
     const cancelled = error.name === "AbortError";
+    syncStudySelect(studySummary);
+    syncStudyWarning(studySummary);
     resetStalePreviewText(current.previewGeneration);
     end(current, cancelled ? "Loading cancelled" : error.message, { success: false, error: !cancelled });
     if (signal) throw error;
