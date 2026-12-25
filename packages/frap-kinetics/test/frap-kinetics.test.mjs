@@ -366,3 +366,57 @@ test("Regression guards: exclusive 1/2/3 masks, square-mask D suppression, blank
   // 7. Unknown mode strings are rejected
   assert.throws(() => normalizeFrapTrace({ timeSec: t, bleach: Float64Array.from(t, () => 100), bleachFrame: 3, normalization: "bogus" }), /unknown normalization/i);
 });
+
+test("CSV parser detects unbracketed time units, warns when time unit is absent, and reads semicolon decimal-comma tables", () => {
+  const trueHalfSec = 8.0;
+  const kTrue = Math.LN2 / trueHalfSec;
+  const makeRows = (header, scaleFromSec, sep = ",", decimalComma = false) => {
+    const fmt = (v) => {
+      const s = v.toFixed(6);
+      return decimalComma ? s.replace(".", ",") : s;
+    };
+    const lines = [header];
+    for (let i = 0; i < 60; i++) {
+      const tSec = i * 0.5;
+      const frac = i < 5 ? 1.0 : 0.2 + 0.7 * (1 - Math.exp(-kTrue * (tSec - 2.5)));
+      const bg = 50;
+      const ref = 2000 + bg;
+      const bl = 1800 * frac + bg;
+      lines.push([fmt(tSec * scaleFromSec), fmt(bl), fmt(ref), fmt(bg)].join(sep));
+    }
+    return lines.join("\n");
+  };
+
+  for (const [header, scaleFromSec, expectedUnit] of [
+    ["Time ms,Bleach,Reference,Background", 1000, "ms"],
+    ['"Time, ms",Bleach,Reference,Background', 1000, "ms"],
+    ["t/ms,Bleach,Reference,Background", 1000, "ms"],
+    ["Time in minutes,Bleach,Reference,Background", 1 / 60, "min"],
+    ["Time s,Bleach,Reference,Background", 1, "s"],
+  ]) {
+    const parsed = parseFrapTable(makeRows(header, scaleFromSec));
+    assert.equal(parsed.timeUnit, expectedUnit, `header ${header}`);
+    assert.equal(parsed.timeUnitExplicit, true, `header ${header}`);
+    assert.equal(parsed.warnings.length, 0, `no unit warning for ${header}`);
+    const res = analyzeFrapTable(makeRows(header, scaleFromSec), { normalization: "double" });
+    assert.ok(Math.abs(res.models.single_exp.halfTimeSec - trueHalfSec) < 1e-3, `half-time for ${header}`);
+  }
+
+  // Table with no time unit in header assumes seconds and emits an explicit warning
+  const noUnitParsed = parseFrapTable(makeRows("Time,Bleach,Reference,Background", 1));
+  assert.equal(noUnitParsed.timeUnit, "s");
+  assert.equal(noUnitParsed.timeUnitExplicit, false);
+  assert.ok(noUnitParsed.warnings.some((w) => /no time unit/i.test(w) && /assuming seconds/i.test(w)));
+
+  // Semicolon-delimited table with decimal commas parses accurately
+  const euroCsv = makeRows("Time [s];Bleach;Reference;Background", 1, ";", true);
+  const euroRes = analyzeFrapTable(euroCsv, { normalization: "double" });
+  assert.equal(euroRes.selectedModel, "single_exp");
+  assert.ok(Math.abs(euroRes.models.single_exp.halfTimeSec - trueHalfSec) < 1e-3);
+
+  // Headerless semicolon-delimited table with decimal commas still chooses ';' over ','
+  const euroHeaderless = euroCsv.split("\n").slice(1).join("\n");
+  const euroNoHeaderParsed = parseFrapTable(euroHeaderless);
+  assert.equal(euroNoHeaderParsed.rowCount, 60);
+  assert.ok(Math.abs(euroNoHeaderParsed.timeSec[10] - 5.0) < 1e-9);
+});

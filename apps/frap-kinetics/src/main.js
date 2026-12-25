@@ -495,16 +495,21 @@ async function inspectFile(file, { signal: externalSignal, isUndo = false } = {}
       activeView = "recovery";
       toolbar.setActive("recovery");
       const cols = infoRes.columns;
+      const unitNote = infoRes.timeUnitExplicit ? infoRes.timeUnit : `${infoRes.timeUnit} assumed`;
       const roles = [
-        `t=${cols.time.name}`,
+        `t=${cols.time.name} (${unitNote})`,
         `bleach=${cols.bleach.name}`,
         cols.reference ? `ref=${cols.reference.name}` : "no ref",
         cols.background ? `bg=${cols.background.name}` : "no bg",
       ].join(", ");
       $("fileInfo").textContent = `${infoRes.rowCount} rows · ${infoRes.durationSec.toFixed(1)} s (${roles})`;
       $("fileInfo").hidden = false;
+      for (const w of infoRes.warnings ?? []) log.log(w, "warn");
     }
-    if (!isUndo) progress.reset("Ready to analyze");
+    if (!isUndo) {
+      const assumedTime = infoRes.sourceKind === "table" && !infoRes.timeUnitExplicit;
+      progress.reset(assumedTime ? "Ready to analyze · time unit assumed (s)" : "Ready to analyze");
+    }
     renderActiveView();
   } catch (err) {
     if (err.name === "AbortError") {
@@ -781,7 +786,8 @@ async function runAnalysis(request = {}) {
     $("outputSection").open = true;
     setView("recovery");
 
-    progress.end("Analysis complete");
+    const assumedTime = analysis.sourceKind === "table" && analysis.tableMeta && !analysis.tableMeta.timeUnitExplicit;
+    progress.end(assumedTime ? "Analysis complete · time unit assumed (s)" : "Analysis complete");
     const sel = analysis.selectedModel !== "none" ? analysis.models[analysis.selectedModel] : null;
     log.log(
       `Analysis complete (${analysis.normalization.effectiveMode}): selected=${analysis.selectedModel}` +

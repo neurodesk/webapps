@@ -5,14 +5,47 @@
 // - Non-numeric metadata column filtering (e.g. location, filename in Zenodo 8143173 exports)
 // - Explicit exclusion of pre-normalized / collinear columns from being misclassified as reference
 
+const UNIT_BEFORE = "(?:^|[\\s(\\[/_.,:-])";
+const UNIT_AFTER = "(?=$|[\\s)\\]/_.,:-])";
 const TIME_UNIT_TO_SEC = [
-  { re: /[[(]\s*(?:ns|nsec|nanosec(?:ond)?s?)\s*[\])]|(?:_ns\b)/i, scale: 1e-9, unit: "ns" },
-  { re: /[[(]\s*(?:µs|μs|us|usec|microsec(?:ond)?s?)\s*[\])]|(?:_us\b)/i, scale: 1e-6, unit: "µs" },
-  { re: /[[(]\s*(?:ms|msec|millisec(?:ond)?s?)\s*[\])]|(?:_ms\b)/i, scale: 1e-3, unit: "ms" },
-  { re: /[[(]\s*(?:min|mins|minutes?)\s*[\])]|(?:_min\b)/i, scale: 60, unit: "min" },
-  { re: /[[(]\s*(?:h|hr|hrs|hours?)\s*[\])]|(?:_h\b)/i, scale: 3600, unit: "h" },
-  { re: /[[(]\s*(?:s|sec|secs|seconds?)\s*[\])]|(?:_s\b|_sec\b)/i, scale: 1, unit: "s" },
+  {
+    re: new RegExp(`${UNIT_BEFORE}(?:ns|nsec|nsecs|nanosec(?:ond)?s?)${UNIT_AFTER}`, "i"),
+    scale: 1e-9,
+    unit: "ns",
+  },
+  {
+    re: new RegExp(`${UNIT_BEFORE}(?:µs|μs|us|usec|usecs|microsec(?:ond)?s?)${UNIT_AFTER}`, "i"),
+    scale: 1e-6,
+    unit: "µs",
+  },
+  {
+    re: new RegExp(`${UNIT_BEFORE}(?:ms|msec|msecs|millisec(?:ond)?s?)${UNIT_AFTER}`, "i"),
+    scale: 1e-3,
+    unit: "ms",
+  },
+  {
+    re: new RegExp(`${UNIT_BEFORE}(?:min|mins|minute|minutes)${UNIT_AFTER}`, "i"),
+    scale: 60,
+    unit: "min",
+  },
+  {
+    re: new RegExp(
+      `(?:[[(]\\s*(?:h|hr|hrs|hours?)\\s*[\\])])|(?:${UNIT_BEFORE}(?:hr|hrs|hours?)${UNIT_AFTER})|(?:_h${UNIT_AFTER})|(?:(?:^|[\\s/_.,:-])h\\s*$)`,
+      "i",
+    ),
+    scale: 3600,
+    unit: "h",
+  },
+  {
+    re: new RegExp(
+      `(?:[[(]\\s*(?:s|sec|secs|seconds?)\\s*[\\])])|(?:${UNIT_BEFORE}(?:sec|secs|seconds?)${UNIT_AFTER})|(?:_s${UNIT_AFTER})|(?:(?:^|[\\s/_.,:-])s\\s*$)`,
+      "i",
+    ),
+    scale: 1,
+    unit: "s",
+  },
 ];
+const DECIMAL_COMMA_RE = /^[+-]?(?:\d+,\d*|\d*,\d+)(?:[eE][+-]?\d+)?$/;
 
 /**
  * Decode raw bytes (UTF-8 or UTF-16 LE/BE BOM) to string.
@@ -65,7 +98,8 @@ function splitDelimitedLine(line, delimiter) {
 
 function detectDelimiter(lines) {
   const sample = lines.slice(0, Math.min(lines.length, 10));
-  const candidates = ["\t", ",", ";"];
+  const dataSample = sample.length > 1 ? sample.slice(1) : sample;
+  const candidates = ["\t", ";", ","];
   let best = null;
   let bestScore = -1;
   for (const delim of candidates) {
@@ -73,7 +107,15 @@ function detectDelimiter(lines) {
     const minC = Math.min(...counts);
     const maxC = Math.max(...counts);
     if (minC >= 2 && maxC - minC <= 1) {
-      const score = minC * 10 - (maxC - minC);
+      const allowDecimalComma = delim !== ",";
+      const rows = dataSample.map((l) => splitDelimitedLine(l, delim));
+      let numericCols = 0;
+      for (let c = 0; c < minC; c++) {
+        if (rows.every((r) => Number.isFinite(parseNum(r[c], allowDecimalComma)))) {
+          numericCols++;
+        }
+      }
+      const score = numericCols * 20 + minC * 10 - (maxC - minC);
       if (score > bestScore) {
         bestScore = score;
         best = delim;
@@ -83,19 +125,24 @@ function detectDelimiter(lines) {
   return best ?? "whitespace";
 }
 
-function parseNum(token) {
+function parseNum(token, allowDecimalComma = false) {
   if (token == null) return Number.NaN;
   const s = String(token).trim();
   if (!s || /^(?:na|nan|null|none|-|--)$/i.test(s)) return Number.NaN;
   const n = Number(s);
-  return Number.isFinite(n) ? n : Number.NaN;
+  if (Number.isFinite(n)) return n;
+  if (allowDecimalComma && DECIMAL_COMMA_RE.test(s)) {
+    const m = Number(s.replace(",", "."));
+    if (Number.isFinite(m)) return m;
+  }
+  return Number.NaN;
 }
 
 function detectTimeUnit(header) {
   for (const spec of TIME_UNIT_TO_SEC) {
     if (spec.re.test(header)) return { scale: spec.scale, unit: spec.unit, hasExplicitUnit: true, unknownUnit: null };
   }
-  const bracket = header.match(/[[(]\s*([a-zA-Zµμ]+)\s*[\])]/);
+  const bracket = header.match(/[[(]\s*([a-zA-Zµμ./]+)\s*[\])]/);
   return { scale: 1, unit: "s", hasExplicitUnit: false, unknownUnit: bracket ? bracket[1] : null };
 }
 
@@ -194,8 +241,9 @@ export function parseFrapTable(input, options = {}) {
   }
 
   const delimiter = detectDelimiter(rawLines);
+  const allowDecimalComma = delimiter !== ",";
   const firstRow = splitDelimitedLine(rawLines[0], delimiter);
-  const firstNumericCount = firstRow.filter((tok) => Number.isFinite(parseNum(tok))).length;
+  const firstNumericCount = firstRow.filter((tok) => Number.isFinite(parseNum(tok, allowDecimalComma))).length;
   const hasHeader = firstNumericCount < Math.ceil(firstRow.length * 0.5);
 
   const headers = hasHeader
@@ -228,7 +276,7 @@ export function parseFrapTable(input, options = {}) {
     const arr = new Float64Array(nRows);
     let finiteCount = 0;
     for (let r = 0; r < nRows; r++) {
-      const v = parseNum(rawCols[c][r]);
+      const v = parseNum(rawCols[c][r], allowDecimalComma);
       arr[r] = v;
       if (Number.isFinite(v)) finiteCount++;
     }
@@ -243,6 +291,19 @@ export function parseFrapTable(input, options = {}) {
   }
 
   if (numericCols.length < 2) {
+    if (!allowDecimalComma) {
+      let decimalCommaTokens = 0;
+      for (let c = 0; c < nCols; c++) {
+        for (let r = 0; r < nRows; r++) {
+          if (DECIMAL_COMMA_RE.test(String(rawCols[c][r]).trim())) decimalCommaTokens++;
+        }
+      }
+      if (decimalCommaTokens >= nRows) {
+        throw new Error(
+          "FRAP table appears to use decimal commas with a comma delimiter; use semicolons or tabs as column separators, or decimal points.",
+        );
+      }
+    }
     const partial = headers.filter((_, c) => colValues[c] != null && colMissing[c] > 0);
     if (partial.length > 0) {
       throw new Error(
@@ -286,6 +347,8 @@ export function parseFrapTable(input, options = {}) {
   const timeUnit = detectTimeUnit(headers[timeIdx]);
   if (timeUnit.unknownUnit) {
     warnings.push(`Unrecognized time unit "[${timeUnit.unknownUnit}]" in column "${headers[timeIdx]}"; assuming seconds.`);
+  } else if (!timeUnit.hasExplicitUnit) {
+    warnings.push(`No time unit found in column "${headers[timeIdx]}"; assuming seconds.`);
   }
   const rawTime = colValues[timeIdx];
   const timeSec = new Float64Array(nRows);
@@ -459,6 +522,7 @@ export function parseFrapTable(input, options = {}) {
     headers,
     numericColumns: numericCols.map((c) => ({ index: c, name: headers[c] })),
     timeUnit: timeUnit.unit,
+    timeUnitExplicit: timeUnit.hasExplicitUnit,
     columns: {
       time: { index: timeIdx, name: headers[timeIdx] },
       bleach: { index: bleachIdx, name: headers[bleachIdx] },
