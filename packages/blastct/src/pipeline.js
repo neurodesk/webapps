@@ -101,6 +101,16 @@ export function checkHounsfieldUnits(data) {
     return { ok: true, warning: null, stats };
   }
 
+  // Check for HU + 1024 (lost rescale intercept) before the no-air acceptance so noisy shifted
+  // air near 24 (-1000 + 1024) is not mistaken for soft tissue when brain sits near ~1059.
+  if (min >= -100 && p99 >= 900 && shiftedFraction >= 0.05) {
+    return {
+      ok: false,
+      reason: `Intensity range (${Math.round(min)} to ${Math.round(max)}) lacks negative Hounsfield units (air near -1000 HU) and may be a CT stored at HU + 1024 (rescale intercept lost) or an MRI. Convert to Hounsfield units before running BLAST-CT.`,
+      stats,
+    };
+  }
+
   // No air (min > -200 HU): accept with a warning if non-background/non-minimum voxels sit in
   // the soft-tissue Hounsfield range (median ~10 to 65 HU), e.g. skull-stripped or clipped CT.
   if (
@@ -120,13 +130,6 @@ export function checkHounsfieldUnits(data) {
     return {
       ok: false,
       reason: `Intensity range (${Math.round(min)} to ${Math.round(max)}) looks like an 8-bit or windowed image rather than Hounsfield units (air near -1000 HU). Load the original CT in Hounsfield units.`,
-      stats,
-    };
-  }
-  if (min >= -100 && p99 >= 900 && shiftedFraction >= 0.05) {
-    return {
-      ok: false,
-      reason: `Intensity range (${Math.round(min)} to ${Math.round(max)}) lacks negative Hounsfield units (air near -1000 HU) and may be a CT stored at HU + 1024 (rescale intercept lost) or an MRI. Convert to Hounsfield units before running BLAST-CT.`,
       stats,
     };
   }

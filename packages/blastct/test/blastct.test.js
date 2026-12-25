@@ -291,4 +291,71 @@ test('checkHounsfieldUnits accepts head CTs in HU and refuses HU+1024, 8-bit win
   const clipRes = checkHounsfieldUnits(clipped);
   assert.equal(clipRes.ok, true);
   assert.match(clipRes.warning, /no air/i);
+
+  // Zero-padded HU + 1024 CT with noisy shifted air (20..28), brain (~1059), and bone (2224):
+  // must be refused with the HU + 1024 message rather than mistaking shifted air for brain tissue.
+  const paddedPlus1024 = new Float32Array(10000);
+  for (let i = 0; i < paddedPlus1024.length; i++) {
+    if (i < 2000) paddedPlus1024[i] = 0;
+    else if (i < 7000) paddedPlus1024[i] = 20 + (i % 9);
+    else if (i < 9500) paddedPlus1024[i] = 1052 + (i % 15);
+    else paddedPlus1024[i] = 2224;
+  }
+  const paddedPlus1024Res = checkHounsfieldUnits(paddedPlus1024);
+  assert.equal(paddedPlus1024Res.ok, false);
+  assert.match(paddedPlus1024Res.reason, /HU \+ 1024/);
+
+  // Unpadded HU + 1024 CT with variable air (0..24), brain (~1059), and bone (2224): refused.
+  const unpaddedPlus1024 = new Float32Array(10000);
+  for (let i = 0; i < unpaddedPlus1024.length; i++) {
+    if (i < 6500) unpaddedPlus1024[i] = i % 25;
+    else if (i < 9300) unpaddedPlus1024[i] = 1052 + (i % 15);
+    else unpaddedPlus1024[i] = 2224;
+  }
+  const unpaddedPlus1024Res = checkHounsfieldUnits(unpaddedPlus1024);
+  assert.equal(unpaddedPlus1024Res.ok, false);
+  assert.match(unpaddedPlus1024Res.reason, /HU \+ 1024/);
+
+  // Wide-FOV unpadded HU + 1024 CT with noisy air (24 +/- 8, 60%), brain (~1059, 10%), and bone:
+  // refused with the HU + 1024 message even when noisy air spreads above 30.
+  const wideFovPlus1024 = new Float32Array(10000);
+  for (let i = 0; i < wideFovPlus1024.length; i++) {
+    if (i < 6000) wideFovPlus1024[i] = 16 + (i % 17);
+    else if (i < 7000) wideFovPlus1024[i] = 1059;
+    else wideFovPlus1024[i] = 2224;
+  }
+  const wideFovPlus1024Res = checkHounsfieldUnits(wideFovPlus1024);
+  assert.equal(wideFovPlus1024Res.ok, false);
+  assert.match(wideFovPlus1024Res.reason, /HU \+ 1024/);
+
+  // Skull-stripped CT in HU (0 outside, brain 25..45): accepted with warning.
+  const strippedBrain = new Float32Array(10000);
+  for (let i = 0; i < strippedBrain.length; i++) {
+    strippedBrain[i] = i < 6500 ? 0 : 25 + (i % 21);
+  }
+  const strippedBrainRes = checkHounsfieldUnits(strippedBrain);
+  assert.equal(strippedBrainRes.ok, true);
+  assert.match(strippedBrainRes.warning, /no air/i);
+
+  // Air clipped to 0 with skull kept (brain 25..45, bone 300..1900 up to 20% of voxels): accepted with warning.
+  const clippedWithSkull = new Float32Array(10000);
+  for (let i = 0; i < clippedWithSkull.length; i++) {
+    if (i < 5000) clippedWithSkull[i] = 0;
+    else if (i < 8000) clippedWithSkull[i] = 25 + (i % 21);
+    else clippedWithSkull[i] = 300 + ((i - 8000) % 1601);
+  }
+  const clippedWithSkullRes = checkHounsfieldUnits(clippedWithSkull);
+  assert.equal(clippedWithSkullRes.ok, true);
+  assert.match(clippedWithSkullRes.warning, /no air/i);
+
+  // Normal head CT with air at -1000: accepted without warning.
+  const normalCt = new Float32Array(10000);
+  for (let i = 0; i < normalCt.length; i++) {
+    if (i < 5500) normalCt[i] = -1000;
+    else if (i < 8500) normalCt[i] = 25 + (i % 21);
+    else normalCt[i] = 300 + ((i - 8500) % 1601);
+  }
+  const normalCtRes = checkHounsfieldUnits(normalCt);
+  assert.equal(normalCtRes.ok, true);
+  assert.equal(normalCtRes.warning, null);
 });
