@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
 import { AIR_TEMPLATE } from '../src/pipeline.js';
 
 const cli = fileURLToPath(new URL('../bin/browserqc.js', import.meta.url));
@@ -116,5 +117,14 @@ test('an all-NaN float NIfTI is refused immediately before loading models or wri
   const result = run([bad, output, '--cache-dir', cache, '--offline']);
   assert.equal(result.status, 1);
   assert.match(result.stderr, /no finite voxels/i);
+  await assert.rejects(readdir(output), { code: 'ENOENT' });
+
+  const truncated = join(root, 'truncated.nii.gz');
+  const gz = gzipSync(buf);
+  await writeFile(truncated, gz.subarray(0, gz.length - 10));
+  const cutResult = run([truncated, output, '--cache-dir', cache, '--offline']);
+  assert.equal(cutResult.status, 1);
+  assert.doesNotMatch(cutResult.stderr, /failed to fetch/i);
+  assert.match(cutResult.stderr, /compress|gzip/i);
   await assert.rejects(readdir(output), { code: 'ENOENT' });
 });
