@@ -47,6 +47,7 @@ test('the panel is built from the shared field, row, button and message vocabula
   assert.equal(panel.message.getAttribute('role'), 'status');
   assert.equal(panel.dataset.state, 'idle');
   assert.equal(panel.querySelectorAll('.nd-hint').length >= 1, true);
+  for (const hint of panel.querySelectorAll('.nd-field .nd-hint')) assert.ok(hint.textContent.trim().length <= 90, `visible help keeps to 90 characters: ${hint.textContent}`);
 });
 
 test('connect validates the address, stores it, and exposes the client on success', async () => {

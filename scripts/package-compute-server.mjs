@@ -76,12 +76,12 @@ This archive contains the compute server and the web page${cryoEm ? 's of NeSVoR
 | --- | --- | --- |
 | NeSVoR | Required, or start the server with \`--cpu\`, which takes an estimated day or longer per job with the default settings | \`${images.nesvor}\` |
 | Spinal Cord Toolbox | Not needed | \`${images.spinalcordtoolbox}\` |
-| Histology to MRI | Optional; without one it runs on the CPU, much more slowly | \`${images.histo2mri}\` |
+| Histology to MRI | Optional, with driver 580 or newer; otherwise it runs on the CPU, much more slowly | \`${images.histo2mri}\` |
 ${cryoEm ? '\nCryo-EM runs on a Slurm cluster with Apptainer instead of Docker. Run `./neurodesk-compute cryo-em` on the cluster and follow "Quick start" in README.md; the steps below do not apply to it.\n' : ''}
 ## Set up
 
 1. Install Docker using your site's supported procedure. To use a GPU, also install the NVIDIA driver and the NVIDIA Container Toolkit.
-2. While connected to the internet, pull the image of each app you want:
+2. While connected to the internet, pull the image of each app you want. An image needs up to 15 GB of free disk space:
 
    \`\`\`sh
    docker pull ${images.nesvor}
@@ -91,21 +91,26 @@ ${cryoEm ? '\nCryo-EM runs on a Slurm cluster with Apptainer instead of Docker. 
 
    The server never downloads the Spinal Cord Toolbox and Histology to MRI images itself. \`./neurodesk-compute pull --runner docker\` pulls only the NeSVoR image.
 3. Run \`./neurodesk-compute doctor\`. It says for each app whether it is ready and how to fix what is missing. It exits with 0 when at least one app is ready, and with 1 when none is or when the server would not start with the same flags.
-4. Run \`./start.sh --runner docker\` and leave the terminal open. It prints the server's HTTPS addresses and a pair code.
+4. Start the server and leave the terminal open. It accepts its own page and webapps.neurodesk.org. To use an app on any other site, add that site to the command: for microscopyapps.sciget.org, the home of Histology to MRI${cryoEm ? ' and Cryo-EM' : ''}, add \`--allow-origin https://microscopyapps.sciget.org\`. Choose the certificate now too, because a second server cannot use the same port and data folder:
+   - For routine or clinical use, start it with a certificate that your browsers already trust, for example one from your site: \`./start.sh --runner docker --tls-cert /path/to/cert.pem --tls-key /path/to/key.pem\`.
+   - For testing, the server can make its own: \`./start.sh --runner docker\`.
+
+   It prints the server's HTTPS addresses and a pair code.
+5. On a cloud machine, allow incoming TCP port 8765 in the provider's firewall or security group. Allow it only from the public address of the computer with your browser, which many providers offer as "My IP".
 
 When the server finds that jobs cannot use an NVIDIA GPU, it refuses NeSVoR jobs unless you add \`--cpu\`, and says what is missing. When it cannot tell, it tries them. The other apps keep working.
 
 ## Connect
 
-1. Give the browser a certificate it can trust:
-   - For routine or clinical use, start the server with a certificate that your browsers already trust, for example one from your site: \`./start.sh --runner docker --tls-cert /path/to/cert.pem --tls-key /path/to/key.pem\`. There is then no browser warning. Use the name in the certificate as the address, for example https://compute.example.org:8765, instead of the printed one.
-   - For testing, you can accept the certificate that the server makes itself. Check first that it really comes from your server. In a second terminal on the server, show the fingerprint of the file that the server names after "tls:", by default:
+1. Find the server's address and make sure that the browser trusts its certificate:
+   - With your own certificate, the address is the name in the certificate, for example https://compute.example.org:8765, not one that the server prints. There is no browser warning.
+   - With the certificate that the server made, check first that it really comes from your server. In a second terminal on the server, show the fingerprint of the file that the server names after "tls:", by default:
 
      \`\`\`sh
      openssl x509 -noout -fingerprint -sha256 -in ~/.local/share/neurodesk-compute/cert.pem
      \`\`\`
 
-     Open the printed address in your browser, view the certificate and compare its SHA-256 fingerprint, ignoring colons and capital letters. Continue only if they match.
+     In your browser, open a printed address that your computer can reach. A cloud machine's public address is often not printed: look it up in the provider's console and open it instead, with \`https://\` in front and \`:8765\` at the end. View the certificate and compare its SHA-256 fingerprint, ignoring colons and capital letters. Continue only if they match.
 2. Open the app:
    - NeSVoR: \`/nesvor/\` on the server's address from step 1, or <https://webapps.neurodesk.org/nesvor/>
    - Spinal Cord Toolbox: <https://webapps.neurodesk.org/sct/>
@@ -113,8 +118,6 @@ When the server finds that jobs cannot use an NVIDIA GPU, it refuses NeSVoR jobs
 3. In NeSVoR, first set "Process with" to the option that starts with "Remote". It means your compute server, also one without a GPU that you started with \`--cpu\`. "Browser CPU reference (experimental)" is something else: a reduced method for software tests that runs in the browser and does not use your server.
 4. In the app's compute server panel, enter the address from step 1, including \`:8765\`, and the pair code, then select Connect.
 5. On webapps.neurodesk.org or another hosted site, Chrome and Edge ask whether the site may connect to devices on your local network. Choose Allow. If you blocked it before, set "Local network access" to Allow in the site settings, next to the address bar, and reload. The server's own page does not need this permission.
-
-The server accepts its own page and webapps.neurodesk.org. To use an app on any other site, name that site with \`--allow-origin\` when you start the server. For microscopyapps.sciget.org, the home of Histology to MRI${cryoEm ? ' and Cryo-EM' : ''}, run \`./start.sh --runner docker --allow-origin https://microscopyapps.sciget.org\`.
 
 ## Finished jobs are deleted after one hour
 
