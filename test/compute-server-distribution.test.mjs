@@ -48,6 +48,7 @@ test('archive contains frontend at its production base and honest runtime manife
     if (process.platform !== 'win32') assert.ok((await stat(join(bundle, 'start.sh'))).mode & 0o100);
     assert.match(await readFile(join(bundle, 'start.sh'), 'utf8'), /--www/);
     const install = await readFile(join(bundle, 'INSTALL.md'), 'utf8');
+    assert.match(install, /A cloud machine does not print its public address: open that one instead, with `https:\/\/` and `:8765`/);
     const { containers } = JSON.parse(await readFile(new URL('../registry/neurocontainers.json', import.meta.url), 'utf8'));
     for (const id of ['nesvor', 'spinalcordtoolbox', 'histo2mri']) assert.ok(install.includes(`docker pull ${containers[id].image}\n`), `INSTALL.md pulls ${id}`);
     assert.match(install, /--retain 24h/);

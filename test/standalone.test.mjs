@@ -541,7 +541,9 @@ test('compute server setup leads with download, startup and pairing for the curr
   assert.equal(section.getAttribute('aria-labelledby'), 'standalone-compute');
   assert.match(section.querySelector('a[download]').href, /neurodesk-compute-.*\.tar\.gz$/);
   assert.match(section.textContent, /Preview build for testing/);
-  assert.match(section.querySelector('#compute-extract').textContent, /tar -xzf neurodesk-compute/);
+  // A terminal has no page address, so the command names the whole one.
+  assert.equal(section.querySelector('#compute-extract').textContent.split('\n')[0], `curl -fLO https://preview.example/nesvor/downloads/${filename}`);
+  assert.match(section.querySelector('#compute-extract').textContent, /\ntar -xzf neurodesk-compute/);
   assert.equal(section.querySelector('#compute-doctor').textContent, './neurodesk-compute doctor');
   assert.equal(section.querySelector('#compute-start').textContent, "./start.sh --runner docker --allow-origin 'https://preview.example'");
   assert.match(section.textContent, /Pairing code/);
@@ -577,7 +579,11 @@ test('every app with remote_compute explains its server from download to saved r
       assert.deepEqual([...section.querySelectorAll('code, pre')].filter(node => /start\.sh/.test(node.textContent)).map(node => node.id), ['compute-tls', 'compute-start'], id);
       // The server's own certificate is checked before it is accepted.
       assert.match(certificate, /path that the server prints after “tls:”.*openssl x509 .*-fingerprint.*Compare its SHA-256 fingerprint.*Only if they match.*no way to continue, use a trusted certificate/s, id);
-      assert.match(certificate, /Server address, enter the name in your trusted certificate, such as https:\/\/compute\.example\.org:8765/, id);
+      assert.match(certificate, /Server address, enter the name in your trusted certificate, such as https:\/\/compute\.example\.org:8765.*enter the address that you opened in step 4/s, id);
+      // A cloud machine prints only the addresses of its own networks, and is often reached without a browser.
+      assert.match(certificate, /open a new tab with a printed address that this computer can reach.*A cloud machine does not print its public address; use that address instead, such as https:\/\/203\.0\.113\.10:8765/s, id);
+      assert.match(certificate, /cannot reach the server.*port 8765.*cloud machine, allow the port in your provider’s firewall or security group, only for the address of this computer/s, id);
+      assert.ok(section.querySelector('#compute-extract').textContent.startsWith(`curl -fLO ${app.computeServer.download.url}\ntar -xzf `), id);
       assert.match(certificate, /devices on your local network, or apps and services on this device\. Select Allow/, id);
       assert.match(certificate, /If you blocked local network access.*Local network.*Loopback network.*Firefox.*Local network devices.*same computer, open Device apps and services.*Safari does not need/s, id);
       assert.doesNotMatch(section.textContent, /checkpoint/, id);
@@ -761,6 +767,7 @@ test('histo2mri Standalone shows Docker compute server (optional GPU) and histo2
   assert.equal(compute.querySelector('#compute-doctor').textContent, './neurodesk-compute doctor');
   assert.equal(compute.querySelector('#compute-pull').textContent, 'docker pull vnmd/histo2mri_0.2.0:20261216');
   assert.equal(compute.querySelector('#compute-start').textContent, "./start.sh --runner docker --allow-origin 'https://preview.example'");
+  assert.match(compute.textContent, /one with driver 580 or newer/);
   assert.match(compute.textContent, /Run on compute server/);
   const containers = dialog.root.querySelector('#standalone-neurodesk').parentElement;
   assert.match(containers.textContent, /docker pull vnmd\/histo2mri_0\.2\.0:20261216/);

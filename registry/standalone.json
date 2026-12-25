@@ -3800,7 +3800,7 @@
         "tool": "nesvor",
         "gpu": "required",
         "connect": "In **Processing**, set **Process with** to **Remote compute server**.",
-        "run": "Load your stacks and select **Reconstruct volume**. After a reload, connect again and open the job under **Previous jobs**.",
+        "run": "Load your stacks and select **Reconstruct volume**. A job can stay at “Loading stacks” for about two minutes. After a reload, connect again and open the job under **Previous jobs**.",
         "download": {
           "filename": "neurodesk-compute-0.4.20261218-linux-x64.tar.gz",
           "version": "0.4.20261218",

@@ -403,7 +403,7 @@ export function defineComputeConnection(view = globalThis.window) {
       this.#setup.className = 'nd-btn nd-btn-secondary nd-btn-sm';
       this.#setup.textContent = SETUP;
       this.append(
-        field('Server address', this.#address, 'The address printed when neurodesk-compute starts, for example https://192.168.1.20:8765.'),
+        field('Server address', this.#address, 'Printed when the server starts, or a cloud machine’s public address: https://…:8765.'),
         field('Pairing code', this.#token, 'The server prints it after “pair code:” when it starts.'),
         row,
         this.#message,
