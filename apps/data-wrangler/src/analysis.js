@@ -1,11 +1,16 @@
 import { missing } from '@neurodesk/datascience-core/table';
 import { column, unique, checkSize } from '@neurodesk/datascience-core/transform';
 
+const DECIMAL_TEXT = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
+
 export function analyze(table, p) {
   const i = column(table, p.column);
   const numeric = table.columns[i].numeric;
   const ordered = ['Greater than', 'Less than'].includes(p.filter);
-  if (ordered && (!numeric || !p.value.trim() || !Number.isFinite(Number(p.value)))) {
+  const valueText = p.value.trim();
+  const numericEquals = numeric && valueText !== '' && DECIMAL_TEXT.test(valueText) && Number.isFinite(Number(valueText));
+  const numericValue = numericEquals ? Number(valueText) : NaN;
+  if (ordered && (!numeric || !valueText || !Number.isFinite(Number(valueText)))) {
     throw new Error('Choose a numeric filter column and enter a numeric threshold.');
   }
   const headers = [...table.headers];
@@ -14,10 +19,13 @@ export function analyze(table, p) {
   }
   let rows = table.rows.filter(row => {
     if (p.filter === 'All') return true;
-    if (p.filter === 'Equals') return row[i] === p.value;
+    if (p.filter === 'Equals') {
+      if (numericEquals) return !missing(row[i]) && Number(row[i]) === numericValue;
+      return row[i].trim() === valueText;
+    }
     if (missing(row[i])) return false;
     if (p.filter === 'Present') return true;
-    return p.filter === 'Greater than' ? Number(row[i]) > Number(p.value) : Number(row[i]) < Number(p.value);
+    return p.filter === 'Greater than' ? Number(row[i]) > Number(valueText) : Number(row[i]) < Number(valueText);
   });
   if (p.sort !== 'Original') {
     const sign = p.sort === 'Ascending' ? 1 : -1;

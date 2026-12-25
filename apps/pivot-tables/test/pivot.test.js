@@ -8,4 +8,24 @@ test('a pivot aggregates duplicate cells and leaves unobserved combinations blan
   const result = analyze(table, { group: 'g', across: 't', column: 'v', summary: 'Mean' });
   assert.deepEqual(result.headers, ['g', '1', '2']);
   assert.deepEqual(result.rows, [['A', 3, null], ['B', null, 0]]);
+  assert.equal(result.stats.Excluded, 1);
+});
+
+test('pivot reports excluded NA category rows and includes them when literalCategories is enabled', () => {
+  const table = parseTable('continent,type,elevation\nNA,small,500\nNA,large,700\nEU,small,200\n,small,100\nEU,large,NA');
+  const standard = analyze(table, { group: 'continent', across: 'type', column: 'elevation', summary: 'Count' });
+  assert.deepEqual(standard.rows, [['EU', 1]]);
+  assert.equal(standard.stats.Excluded, 4);
+  assert.match(standard.note, /2 had NA, N\/A, NaN, null or \? in continent or type/);
+
+  const literal = analyze(table, {
+    group: 'continent',
+    across: 'type',
+    column: 'elevation',
+    summary: 'Count',
+    literalCategories: true,
+  });
+  assert.deepEqual(literal.headers, ['continent', 'small', 'large']);
+  assert.deepEqual(literal.rows, [['NA', 1, 1], ['EU', 1, null]]);
+  assert.equal(literal.stats.Excluded, 2);
 });

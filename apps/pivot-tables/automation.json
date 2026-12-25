@@ -7,7 +7,7 @@
   "operations": {
     "analyze": {
       "title": "Build pivot",
-      "description": "Compute one value per row and column category pair. Empty combinations remain blank. Summaries ignore missing measurements.",
+      "description": "Compute one value per row and column category pair. Empty combinations remain blank. Summaries ignore missing measurements and report excluded rows. Literal categories keep codes such as NA.",
       "mode": "batch",
       "inputs": {
         "dataset": {
@@ -47,6 +47,11 @@
             "Maximum"
           ],
           "description": "Summary."
+        },
+        "literalCategories": {
+          "type": "boolean",
+          "default": false,
+          "description": "Treat NA, N/A, NaN and null as literal categories."
         }
       },
       "artifacts": {
