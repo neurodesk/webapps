@@ -152,47 +152,52 @@ impl Drop for KillGroup {
     }
 }
 
-/// Whether `stderr` from `sbatch` reports a known definitive Slurm refusal on
-/// its `Batch job submission failed:` line (messages from SchedMD's
-/// `src/common/slurm_errno.c`). Other lines of stderr are ignored, and every
-/// other error is reconciled by job name.
+/// Whether `stderr` from `sbatch` reports only known definitive Slurm refusals
+/// on its `Batch job submission failed:` line(s) (complete messages from
+/// SchedMD's `src/common/slurm_errno.c`, 23.11 and 25.11). Other lines of
+/// stderr are ignored, and if any `Batch job submission failed:` line is not a
+/// known refusal, the job is reconciled by name.
 fn is_sbatch_refusal(stderr: &str) -> bool {
-    const EXACT: &[&str] = &[
+    const REFUSALS: &[&str] = &[
         "invalid partition name specified",
         "no partition specified or system default partition",
         "invalid account or account/partition combination specified",
         "invalid qos specification",
+        "invalid qos specification, relative qos can only be used in a single partition per cluster.",
         "requested node configuration is not available",
         "requested partition configuration not available now",
+        "requested time limit is invalid (missing or exceeds some limit)",
         "time limit specification required, but not provided",
+        "job violates accounting/qos policy (job submit limit, user's size and/or time limits)",
         "access/permission denied",
         "user's group not permitted to use this partition",
-        "memory specification can not be satisfied",
         "memory required by task is not available",
         "invalid generic resource (gres) specification",
+        "invalid gres specification (with and without type identification)",
+        "duplicate generic resource (gres) specification",
+        "requested gres option unsupported by configured selecttype plugin",
+        "invalid trackable resource (tres) specification",
         "invalid feature specification",
         "requested reservation is invalid",
         "access denied to requested reservation",
         "node count specification invalid",
+        "cpu count specification invalid",
         "task count specification invalid",
         "more processors requested than permitted",
+        "required partition not available (inactive or drain)",
         "partition in down state",
+        "system submissions disabled",
     ];
-    const PREFIXES: &[&str] = &[
-        "requested time limit is invalid",
-        "job violates accounting/qos policy",
-        "invalid qos specification,",
-        "invalid gres specification",
-        "required partition not available",
-    ];
-    let Some(reason) = stderr.lines().find_map(|line| {
+    let mut reasons = stderr.lines().filter_map(|line| {
         let (_, rest) = line.split_once("Batch job submission failed:")?;
         Some(rest.trim().to_ascii_lowercase())
-    }) else {
+    });
+    let Some(first) = reasons.next() else {
         return false;
     };
-    EXACT.iter().any(|&msg| reason == msg)
-        || PREFIXES.iter().any(|&prefix| reason.starts_with(prefix))
+    std::iter::once(first)
+        .chain(reasons)
+        .all(|reason| REFUSALS.contains(&reason.as_str()))
 }
 
 impl Slurm {
@@ -562,7 +567,8 @@ mod tests {
         }
 
         // Only complete Slurm refusal messages on the "Batch job submission failed:"
-        // line count as immediate refusals; other stderr lines and srun/loose phrases do not.
+        // line count as immediate refusals; other stderr lines, truncated/modified
+        // prefixes, and mixed refusal+unknown lines are reconciled.
         assert!(!is_sbatch_refusal(
             "site plugin: permission denied reading optional configuration\n\
              sbatch: error: Batch job submission failed: Socket timed out on send/recv operation"
@@ -570,11 +576,22 @@ mod tests {
         assert!(!is_sbatch_refusal(
             "sbatch: error: Batch job submission failed: Unable to allocate resources"
         ));
+        assert!(!is_sbatch_refusal(
+            "sbatch: error: Batch job submission failed: Requested time limit is invalid (unexpected trailing text)"
+        ));
+        assert!(!is_sbatch_refusal(
+            "sbatch: error: Batch job submission failed: Invalid partition name specified\n\
+             sbatch: error: Batch job submission failed: Socket timed out on send/recv operation"
+        ));
         assert!(is_sbatch_refusal(
             "sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits)"
         ));
         assert!(is_sbatch_refusal(
             "sbatch: error: Batch job submission failed: Requested time limit is invalid (missing or exceeds some limit)"
+        ));
+        assert!(is_sbatch_refusal(
+            "sbatch: error: Batch job submission failed: CPU count specification invalid\n\
+             sbatch: error: Batch job submission failed: System submissions disabled"
         ));
 
         fake.mode("sbatch", Some("reject"));
@@ -613,7 +630,7 @@ mod tests {
         assert_eq!(slurm.queued_named("nd-1").await.unwrap(), vec![id]);
     }
 
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     #[tokio::test]
     async fn command_timeout_kills_wrapper_descendants() {
         use std::os::unix::fs::PermissionsExt;
@@ -647,7 +664,8 @@ mod tests {
                             return true;
                         }
                     }
-                    Err(_) => return true,
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => return true,
+                    Err(_) => {}
                 }
                 if std::time::Instant::now() >= deadline {
                     return false;
