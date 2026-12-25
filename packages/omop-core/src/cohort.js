@@ -255,16 +255,9 @@ function parseCirceDefinition(tables, circe) {
   const postObsDays = Math.max(0, Number(primary.ObservationWindow?.PostDays ?? 0));
   const entryFirstInHistory = Boolean(entryBody.First);
   const addCrit = circe.AdditionalCriteria;
-  const hasAdditionalCriteria = Boolean(
-    addCrit
-    && (
-      (addCrit.CriteriaList?.length ?? 0) > 0
-      || (addCrit.DemographicCriteriaList?.length ?? 0) > 0
-      || (addCrit.Groups?.length ?? 0) > 0
-    ),
-  );
+  const hasAdditionalCriteria = addCrit !== null && addCrit !== undefined;
   const primaryLimitType = normalizeLimitType(primary.PrimaryCriteriaLimit?.Type, 'First');
-  // In OHDSI Circe, QualifiedLimit applies only when AdditionalCriteria is present.
+  // In OHDSI Circe (CohortExpressionQueryBuilder.java), QualifiedLimit applies whenever AdditionalCriteria is non-null, even if its lists are empty.
   const qualifiedLimitType = hasAdditionalCriteria
     ? normalizeLimitType(circe.QualifiedLimit?.Type, 'First')
     : 'All';

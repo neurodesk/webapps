@@ -106,7 +106,25 @@ test('omop-2-01: Circe all-events cohort ignores QualifiedLimit when AdditionalC
   assert.ok(!res.sql.includes('q.qual_rn = 1'), 'SQL must not filter qual_rn = 1 when AdditionalCriteria is absent');
   assert.ok(!res.sql.includes('e.prim_rn = 1'), 'SQL must not filter prim_rn = 1 when PrimaryCriteriaLimit is All');
 
-  // Control: when AdditionalCriteria IS present, QualifiedLimit: First MUST still apply
+  // Control: when AdditionalCriteria IS present (including an empty group object), QualifiedLimit: First MUST still apply
+  const circeWithEmptyAdd = {
+    ...circe,
+    AdditionalCriteria: {
+      Type: 'ALL',
+      CriteriaList: [],
+      DemographicCriteriaList: [],
+      Groups: [],
+    },
+  };
+  const bundleWithEmptyAdd = await loadOmopFiles([
+    ...makeBaseTables(),
+    makeFile('CONDITION_OCCURRENCE.csv', condCsv),
+    makeFile('pharyngitis_empty_add.json', JSON.stringify(circeWithEmptyAdd)),
+  ]);
+  const resWithEmptyAdd = buildOmopCohort(bundleWithEmptyAdd, { entryConceptIds: '' });
+  assert.equal(resWithEmptyAdd.count, 2, 'QualifiedLimit: First applies when AdditionalCriteria is a non-null empty group');
+  assert.match(resWithEmptyAdd.sql, /q\.qual_rn = 1/);
+
   const circeWithAdd = {
     ...circe,
     AdditionalCriteria: {
