@@ -1402,26 +1402,27 @@ async fn wrong_hostname_env_is_ignored_and_allow_host_is_repeatable() {
     );
 
     let stdout = child.0.stdout.take().expect("piped stdout");
-    let addr: std::net::SocketAddr = tokio::time::timeout(
-        Duration::from_secs(15),
-        tokio::task::spawn_blocking(move || {
-            use std::io::BufRead;
-            for line in std::io::BufReader::new(stdout)
-                .lines()
-                .map_while(Result::ok)
-            {
-                if let Some(rest) = line.trim().strip_prefix("http://") {
-                    if let Ok(addr) = rest.parse::<std::net::SocketAddr>() {
-                        return addr;
+    let (addr_tx, addr_rx) = tokio::sync::oneshot::channel();
+    let drain = std::thread::spawn(move || {
+        use std::io::BufRead;
+        let mut addr_tx = Some(addr_tx);
+        for line in std::io::BufReader::new(stdout)
+            .lines()
+            .map_while(Result::ok)
+        {
+            if let Some(rest) = line.trim().strip_prefix("http://") {
+                if let Ok(addr) = rest.parse::<std::net::SocketAddr>() {
+                    if let Some(tx) = addr_tx.take() {
+                        let _ = tx.send(addr);
                     }
                 }
             }
-            panic!("neurodesk-compute did not print a listening address");
-        }),
-    )
-    .await
-    .expect("timed out waiting for listening address")
-    .unwrap();
+        }
+    });
+    let addr: std::net::SocketAddr = tokio::time::timeout(Duration::from_secs(15), addr_rx)
+        .await
+        .expect("timed out waiting for listening address")
+        .expect("neurodesk-compute did not print a listening address");
     let port = addr.port();
 
     let ready = async {
@@ -1484,6 +1485,8 @@ async fn wrong_hostname_env_is_ignored_and_allow_host_is_repeatable() {
         .await;
         assert!(ok.starts_with("HTTP/1.1 200 "), "{real_host}: {ok}");
     }
+    drop(child);
+    let _ = drain.join();
 }
 
 #[tokio::test]
