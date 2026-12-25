@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { readTiffImage } from '../src/file-io/tiff.js';
+import { openTiffPlanes, readTiffImage } from '../src/file-io/tiff.js';
 import { InputTooLargeError } from '../src/file-io/input-limits.js';
 
 // Fixtures from test/fixtures/make_colour_tiff_fixtures.py.
@@ -100,4 +100,65 @@ test('8-bit CMYK converts to RGB and 16-bit CMYK is refused before decoding', as
   assert.ok(green[1] > 250 && green[0] === 0 && green[2] === 0, `green ${green}`);
   assert.deepEqual(black, [0, 0, 0]);
   await assert.rejects(readTiffImage(fixture('colour-cmyk-uint16.tif')), /16-bit CMYK TIFF cannot be converted/);
+});
+
+function buildYcbcrTiff({ width, height, pixels, subsampling = [1, 1] }) {
+  const ifdOffset = 8;
+  const tags = [
+    [256, 4, 1, width],
+    [257, 4, 1, height],
+    [258, 3, 3, 0], // BitsPerSample [8,8,8]
+    [259, 3, 1, 1], // Uncompressed
+    [262, 3, 1, 6], // YCbCr
+    [273, 4, 1, 0], // StripOffsets
+    [277, 3, 1, 3], // SamplesPerPixel
+    [278, 4, 1, height],
+    [279, 4, 1, pixels.length],
+    [530, 3, 2, (subsampling[1] << 16) | subsampling[0]], // YCbCrSubSampling (2 SHORTs inline)
+  ];
+  const ifdSize = 2 + tags.length * 12 + 4;
+  const bpsOffset = ifdOffset + ifdSize;
+  const stripOffset = bpsOffset + 6;
+  const out = new Uint8Array(stripOffset + pixels.length);
+  const view = new DataView(out.buffer);
+  out.set([0x49, 0x49, 42, 0], 0);
+  view.setUint32(4, ifdOffset, true);
+  view.setUint16(ifdOffset, tags.length, true);
+  tags.forEach(([tagId, type, count, val], idx) => {
+    const at = ifdOffset + 2 + idx * 12;
+    view.setUint16(at, tagId, true);
+    view.setUint16(at + 2, type, true);
+    view.setUint32(at + 4, count, true);
+    if (tagId === 258) view.setUint32(at + 8, bpsOffset, true);
+    else if (tagId === 273) view.setUint32(at + 8, stripOffset, true);
+    else if (tagId === 530) {
+      view.setUint16(at + 8, subsampling[0], true);
+      view.setUint16(at + 10, subsampling[1], true);
+    } else if (type === 3 && count === 1) view.setUint16(at + 8, val, true);
+    else view.setUint32(at + 8, val, true);
+  });
+  for (let i = 0; i < 3; i += 1) view.setUint16(bpsOffset + i * 2, 8, true);
+  out.set(pixels, stripOffset);
+  return out.buffer;
+}
+
+test('openTiffPlanes converts 8-bit YCbCr and CMYK pages to red, green, blue planes and refuses non-JPEG chroma subsampling', async () => {
+  // Neutral grey in YCbCr (Y=100, Cb=128, Cr=128) -> RGB (100, 100, 100); pure red-ish (Y=76, Cb=85, Cr=255).
+  const ycbcr = buildYcbcrTiff({ width: 2, height: 1, pixels: new Uint8Array([100, 128, 128, 76, 85, 255]), subsampling: [1, 1] });
+  const opened = await openTiffPlanes(ycbcr, { palette: 'index' });
+  assert.deepEqual(opened.pages[0].samples, ['red', 'green', 'blue']);
+  assert.equal(opened.decodedBytes(), 2 * 1 * 3);
+  const [planes] = await opened.readPlanes();
+  assert.deepEqual(planes.map((p) => p.kind), ['red', 'green', 'blue']);
+  assert.ok(planes.every((p) => p.data instanceof Uint8Array));
+  assert.deepEqual([planes[0].data[0], planes[1].data[0], planes[2].data[0]], [100, 100, 100]);
+  assert.ok(planes[0].data[1] > 240 && planes[1].data[1] < 15 && planes[2].data[1] < 15);
+
+  const cmyk = await openTiffPlanes(fixture('colour-cmyk-uint8.tif'), { palette: 'index' });
+  assert.deepEqual(cmyk.pages[0].samples, ['red', 'green', 'blue']);
+  const [cmykPlanes] = await cmyk.readPlanes();
+  assert.ok(cmykPlanes[0].data[0] > 250 && cmykPlanes[1].data[0] === 0 && cmykPlanes[2].data[0] === 0);
+
+  const subsampled = buildYcbcrTiff({ width: 2, height: 2, pixels: new Uint8Array(6), subsampling: [2, 2] });
+  await assert.rejects(openTiffPlanes(subsampled), /chroma subsampling/);
 });

@@ -111,3 +111,43 @@ test('OME-TIFF pages of different sizes open only when the caller maps them thro
   const plain = await openTiffPages(await fixture('with-thumbnail.tif'), { unequalOme: true });
   assert.equal(plain.pageCount, 2);
 });
+
+test('a 1-bit bilevel TIFF reports 1-bit samples as unsupported (never 0 bits)', async () => {
+  const { openTiffPlanes, readTiffStack } = await import('../src/file-io/tiff.js');
+  const buildBilevel = (includeBitsTag) => {
+    const tags = [
+      [256, 4, 1, 8],
+      [257, 4, 1, 2],
+      ...(includeBitsTag ? [[258, 3, 1, 1]] : []),
+      [259, 3, 1, 1],
+      [262, 3, 1, 1],
+      [273, 4, 1, 0],
+      [278, 4, 1, 2],
+      [279, 4, 1, 2],
+    ];
+    const ifdOffset = 8;
+    const stripOffset = ifdOffset + 2 + tags.length * 12 + 4;
+    const out = new Uint8Array(stripOffset + 2);
+    const view = new DataView(out.buffer);
+    out.set([0x49, 0x49, 42, 0], 0);
+    view.setUint32(4, ifdOffset, true);
+    view.setUint16(ifdOffset, tags.length, true);
+    tags.forEach(([tagId, type, count, val], idx) => {
+      const at = ifdOffset + 2 + idx * 12;
+      const resolved = tagId === 273 ? stripOffset : val;
+      view.setUint16(at, tagId, true);
+      view.setUint16(at + 2, type, true);
+      view.setUint32(at + 4, count, true);
+      if (type === 3 && count === 1) view.setUint16(at + 8, resolved, true);
+      else view.setUint32(at + 8, resolved, true);
+    });
+    return out.buffer;
+  };
+  for (const includeBitsTag of [false, true]) {
+    const buf = buildBilevel(includeBitsTag);
+    await assert.rejects(openTiffPages(buf), /1-bit TIFF samples are not supported/);
+    await assert.rejects(readTiffStack(buf), /1-bit TIFF samples/);
+    const planes = await openTiffPlanes(buf);
+    assert.throws(() => planes.decodedBytes(), /1-bit TIFF samples are not supported/);
+  }
+});
