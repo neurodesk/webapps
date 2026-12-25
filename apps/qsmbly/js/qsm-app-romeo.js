@@ -2487,7 +2487,7 @@ class QSMApp {
 
   async runRomeoQSM(options = {}) {
     if (this.maskAlignmentActive) {
-      this.updateOutput('Apply or cancel the mask alignment preview before running.');
+      this._reportValidationFailure('Apply or cancel the mask alignment preview before running.');
       return;
     }
     if (this.fileIOController.hasMask() && !this.maskController.currentMaskData
@@ -2501,6 +2501,12 @@ class QSMApp {
     } else if (mode === 'localField') {
       await this._runLocalFieldPipeline();
     }
+  }
+
+  _reportValidationFailure(message) {
+    this.updateOutput(message);
+    this.setProgress(0, formatFailureStatus(message));
+    this._openConsole();
   }
 
   /**
@@ -2517,21 +2523,21 @@ class QSMApp {
       && (phaseCount !== magCount || !Number.isFinite(magField) || magField <= 0);
 
     if (magCount === 0 || (phaseCount === 0 && !magnitudeOnly)) {
-      this.updateOutput("Please upload both magnitude and phase files");
+      this._reportValidationFailure("Please upload both magnitude and phase files");
       return null;
     }
 
     if (!magnitudeOnly && magCount !== phaseCount) {
-      this.updateOutput(`File count mismatch: ${magCount} magnitude, ${phaseCount} phase`);
+      this._reportValidationFailure(`File count mismatch: ${magCount} magnitude, ${phaseCount} phase`);
       return null;
     }
 
     if (echoTimes.length === 0) {
-      this.updateOutput("Please enter echo times");
+      this._reportValidationFailure("Please enter echo times");
       return null;
     }
     if (echoTimes.length !== magCount) {
-      this.updateOutput(`Echo time count mismatch: ${echoTimes.length} times for ${magCount} echoes`);
+      this._reportValidationFailure(`Echo time count mismatch: ${echoTimes.length} times for ${magCount} echoes`);
       return null;
     }
 
@@ -2541,7 +2547,7 @@ class QSMApp {
     }
 
     if (!magnitudeOnly && (!magField || magField <= 0)) {
-      this.updateOutput("Please enter a valid magnetic field strength");
+      this._reportValidationFailure("Please enter a valid magnetic field strength");
       return null;
     }
 
@@ -2627,13 +2633,13 @@ class QSMApp {
   _fieldMapScanParams() {
     const magField = parseFloat(document.getElementById('magField').value);
     if (!magField || magField <= 0) {
-      this.updateOutput("Please enter a valid magnetic field strength");
+      this._reportValidationFailure("Please enter a valid magnetic field strength");
       return null;
     }
     const echoTimes = this.getEchoTimesFromInputs();
     const step = echoTimeDependentStep(this.pipelineSettings);
     if (step && echoTimes.length === 0) {
-      this.updateOutput(`${step} needs the echo time the field map was acquired at; enter it under Echo Times`);
+      this._reportValidationFailure(`${step} needs the echo time the field map was acquired at; enter it under Echo Times`);
       return null;
     }
     return { magField, echoTimes };
@@ -2642,7 +2648,7 @@ class QSMApp {
   async _runTotalFieldPipeline() {
     const totalFieldFile = this.fileIOController.getTotalFieldFile();
     if (!totalFieldFile) {
-      this.updateOutput("Please upload a total field map file");
+      this._reportValidationFailure("Please upload a total field map file");
       return;
     }
 
@@ -2657,7 +2663,7 @@ class QSMApp {
     if ((combined_method === 'qsmart' || dipoleMethod === 'medi')
         && !this.fileIOController.hasFieldMapMagnitude() && !this.maskController.preparedMagnitudeData) {
       const method = combined_method === 'qsmart' ? 'QSMART' : 'MEDI';
-      this.updateOutput(`${method} requires a magnitude image`);
+      this._reportValidationFailure(`${method} requires a magnitude image`);
       return;
     }
 
@@ -2723,7 +2729,7 @@ class QSMApp {
   async _runLocalFieldPipeline() {
     const localFieldFile = this.fileIOController.getLocalFieldFile();
     if (!localFieldFile) {
-      this.updateOutput("Please upload a local field map file");
+      this._reportValidationFailure("Please upload a local field map file");
       return;
     }
 
@@ -2738,7 +2744,7 @@ class QSMApp {
     if ((combined_method === 'qsmart' || dipoleMethod === 'medi')
         && !this.fileIOController.hasFieldMapMagnitude() && !this.maskController.preparedMagnitudeData) {
       const method = combined_method === 'qsmart' ? 'QSMART' : 'MEDI';
-      this.updateOutput(`${method} requires a magnitude image`);
+      this._reportValidationFailure(`${method} requires a magnitude image`);
       return;
     }
 
@@ -2770,7 +2776,7 @@ class QSMApp {
       }
 
       if (!maskBuffer && !customMaskBuffer && combined_method === 'none') {
-        this.updateOutput("Please provide a mask file or create one from magnitude");
+        this._reportValidationFailure("Please provide a mask file or create one from magnitude");
         return;
       }
 

@@ -28,6 +28,9 @@ export class QsmInputSet {
     // Centralized mask file storage (used by all modes, managed in Masking section)
     this.maskFile = [];
 
+    // Tracks buckets reordered by hand so removing a JSON sidecar does not discard manual order
+    this._manualOrderBuckets = new Set();
+
     // Tagify instance for echo times
     this.echoTagify = null;
   }
@@ -126,7 +129,8 @@ export class QsmInputSet {
       }
     }
 
-    // Sort all buckets alphabetically
+    // Sort all buckets (adding files resets manual order, as upstream re-sorts on add)
+    this._manualOrderBuckets.clear();
     this._sortAllBuckets();
 
     // Fire callbacks
@@ -164,36 +168,57 @@ export class QsmInputSet {
   }
 
   /**
-   * Sort a bucket's contents. Multi-echo image buckets (`magnitude`, `phase`) sort
-   * ascending by sidecar echo time when every entry provides one (then echo number),
-   * falling back to natural filename order when sidecars are absent or incomplete.
+   * Sort `magnitude` and `phase` together so both always share the same ordering basis:
+   * ascending by sidecar echo time only when every entry in both buckets has one (then by
+   * echo number when every entry in both buckets has one), otherwise by natural filename.
+   * When `respectManualOrder` is true, any bucket the user reordered by hand is left alone.
+   */
+  _sortEchoBuckets({ respectManualOrder = false } = {}) {
+    const mag = this.buckets.magnitude;
+    const phase = this.buckets.phase;
+    const hasAllTe = (arr) => arr.every(e => Number.isFinite(e.echoTime));
+    const hasAllNum = (arr) => arr.every(e => Number.isFinite(e.echoNumber));
+    const useTe = (mag.length > 0 || phase.length > 0) && hasAllTe(mag) && hasAllTe(phase);
+    const useNum = !useTe && (mag.length > 0 || phase.length > 0) && hasAllNum(mag) && hasAllNum(phase);
+    for (const [key, entries] of [['magnitude', mag], ['phase', phase]]) {
+      if (respectManualOrder && this._manualOrderBuckets.has(key)) continue;
+      if (!entries || entries.length <= 1) continue;
+      if (useTe) {
+        entries.sort((a, b) =>
+          (a.echoTime - b.echoTime)
+          || (Number.isFinite(a.echoNumber) && Number.isFinite(b.echoNumber) ? a.echoNumber - b.echoNumber : 0)
+          || a.name.localeCompare(b.name, undefined, { numeric: true }),
+        );
+      } else if (useNum) {
+        entries.sort((a, b) =>
+          (a.echoNumber - b.echoNumber)
+          || a.name.localeCompare(b.name, undefined, { numeric: true }),
+        );
+      } else {
+        entries.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+      }
+    }
+  }
+
+  /**
+   * Sort a bucket's contents. Multi-echo buckets (`magnitude`, `phase`) are coordinated
+   * through `_sortEchoBuckets()`; other buckets sort by natural filename.
    */
   _sortBucket(bucket) {
+    if (bucket === 'magnitude' || bucket === 'phase') {
+      this._sortEchoBuckets();
+      return;
+    }
     const entries = this.buckets[bucket];
     if (!entries || entries.length <= 1) return;
-    const isEchoBucket = bucket === 'magnitude' || bucket === 'phase';
-    if (isEchoBucket && entries.every(e => Number.isFinite(e.echoTime))) {
-      entries.sort((a, b) =>
-        (a.echoTime - b.echoTime)
-        || (Number.isFinite(a.echoNumber) && Number.isFinite(b.echoNumber) ? a.echoNumber - b.echoNumber : 0)
-        || a.name.localeCompare(b.name, undefined, { numeric: true }),
-      );
-      return;
-    }
-    if (isEchoBucket && entries.every(e => Number.isFinite(e.echoNumber))) {
-      entries.sort((a, b) =>
-        (a.echoNumber - b.echoNumber)
-        || a.name.localeCompare(b.name, undefined, { numeric: true }),
-      );
-      return;
-    }
     entries.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   }
 
   /**
    * Verify that per-file sidecar echo times match between magnitude/phase pairs
    * and agree with the active echo-time list (within 0.05 ms for 2-decimal rounding).
-   * Returns an error message on mismatch, or null when consistent or unannotated.
+   * Checks every individual file that carries a sidecar echo time, even when some
+   * sidecars are missing. Returns an error message on mismatch, or null when consistent.
    */
   validateEchoOrder(echoTimes, { magnitudeOnly = false, toleranceMs = 0.05 } = {}) {
     const mag = this.buckets.magnitude;
@@ -202,7 +227,7 @@ export class QsmInputSet {
       for (let i = 0; i < mag.length; i += 1) {
         if (Number.isFinite(mag[i].echoTime) && Number.isFinite(phase[i].echoTime)) {
           if (Math.abs(mag[i].echoTime - phase[i].echoTime) > toleranceMs) {
-            return `Echo pairing mismatch at echo ${i + 1}: ${mag[i].name} (TE ${mag[i].echoTime.toFixed(2)} ms) is paired with ${phase[i].name} (TE ${phase[i].echoTime.toFixed(2)} ms). Reorder the files so magnitude and phase echoes match.`;
+            return `Echo pairing mismatch at echo ${i + 1}: ${mag[i].name} (TE ${mag[i].echoTime.toFixed(2)} ms) is paired with ${phase[i].name} (TE ${phase[i].echoTime.toFixed(2)} ms). Reorder the files, or remove the JSON sidecar(s) if their echo times are wrong.`;
           }
         }
       }
@@ -210,10 +235,10 @@ export class QsmInputSet {
     const bucketsToCheck = magnitudeOnly ? [['magnitude', mag]] : [['magnitude', mag], ['phase', phase]];
     for (const [label, entries] of bucketsToCheck) {
       if (entries.length === 0 || echoTimes.length !== entries.length) continue;
-      if (!entries.every(e => Number.isFinite(e.echoTime))) continue;
       for (let i = 0; i < entries.length; i += 1) {
+        if (!Number.isFinite(entries[i].echoTime)) continue;
         if (Math.abs(entries[i].echoTime - echoTimes[i]) > toleranceMs) {
-          return `Echo time mismatch in ${label}: ${entries[i].name} has sidecar TE ${entries[i].echoTime.toFixed(2)} ms, but echo ${i + 1} is set to ${echoTimes[i].toFixed(2)} ms. Reorder the files or update Echo Times to match.`;
+          return `Echo time mismatch in ${label}: ${entries[i].name} has sidecar TE ${entries[i].echoTime.toFixed(2)} ms, but echo ${i + 1} is set to ${echoTimes[i].toFixed(2)} ms. Reorder the files, update Echo Times, or remove the JSON sidecar(s) to use typed echo times.`;
         }
       }
     }
@@ -221,10 +246,12 @@ export class QsmInputSet {
   }
 
   /**
-   * Sort all buckets alphabetically.
+   * Sort all buckets.
    */
   _sortAllBuckets() {
+    this._sortEchoBuckets();
     for (const key of Object.keys(this.buckets)) {
+      if (key === 'magnitude' || key === 'phase') continue;
       this._sortBucket(key);
     }
   }
@@ -243,6 +270,7 @@ export class QsmInputSet {
 
     const [item] = arr.splice(fromIndex, 1);
     arr.splice(toIndex, 0, item);
+    this._manualOrderBuckets.add(bucket);
 
     this._fireCallbacks();
   }
@@ -285,8 +313,13 @@ export class QsmInputSet {
     // Enforce mutual exclusivity
     this._enforceExclusivity(targetBucket);
 
-    // Sort the target bucket alphabetically
-    this._sortBucket(targetBucket);
+    // Sort the target bucket (without disturbing any other manually reordered echo bucket)
+    this._manualOrderBuckets.delete(targetBucket);
+    if (targetBucket === 'magnitude' || targetBucket === 'phase') {
+      this._sortEchoBuckets({ respectManualOrder: true });
+    } else {
+      this._sortBucket(targetBucket);
+    }
 
     // Fire callbacks
     this._fireCallbacks();
@@ -294,6 +327,9 @@ export class QsmInputSet {
 
   /**
    * Remove a file from a bucket by index.
+   * Removing an image file preserves any manual echo order. Removing a JSON sidecar clears
+   * cached echo time and echo number on matching images and re-sorts only buckets not
+   * reordered by hand.
    */
   removeFile(bucket, index) {
     if (bucket === 'mask') {
@@ -304,7 +340,27 @@ export class QsmInputSet {
     }
 
     if (!this.buckets[bucket] || index < 0 || index >= this.buckets[bucket].length) return;
-    this.buckets[bucket].splice(index, 1);
+    const [removed] = this.buckets[bucket].splice(index, 1);
+    if (this.buckets[bucket].length === 0) {
+      this._manualOrderBuckets.delete(bucket);
+    }
+    if (bucket === 'json' && removed) {
+      const removedStem = removed.name.replace(/\.json$/i, '').toLowerCase();
+      const hasReplacement = this.buckets.json.some(
+        entry => entry.name.replace(/\.json$/i, '').toLowerCase() === removedStem,
+      );
+      if (!hasReplacement) {
+        for (const key of ['magnitude', 'phase', 'totalField', 'localField', 'extra']) {
+          for (const entry of this.buckets[key]) {
+            if (entry.name.replace(/\.nii(\.gz)?$/i, '').toLowerCase() === removedStem) {
+              delete entry.echoTime;
+              delete entry.echoNumber;
+            }
+          }
+        }
+        this._sortEchoBuckets({ respectManualOrder: true });
+      }
+    }
 
     this._fireCallbacks();
   }
@@ -316,6 +372,7 @@ export class QsmInputSet {
     for (const key of Object.keys(this.buckets)) {
       this.buckets[key] = [];
     }
+    this._manualOrderBuckets.clear();
     this.maskFile = [];
     this.updateFileList('mask', []);
     this._fireCallbacks();
@@ -587,9 +644,10 @@ export class QsmInputSet {
     // DICOM always produces phase data, enforce exclusivity
     this._enforceExclusivity('phase');
 
-    // Sort buckets alphabetically
-    this._sortBucket('magnitude');
-    this._sortBucket('phase');
+    // Sort echo buckets (fresh DICOM import resets any previous manual order)
+    this._manualOrderBuckets.delete('magnitude');
+    this._manualOrderBuckets.delete('phase');
+    this._sortEchoBuckets();
 
     this.onMagnitudeFilesChanged(this.buckets.magnitude);
     this.onPhaseFilesChanged(this.buckets.phase);

@@ -404,6 +404,12 @@ export function conditionError(condition) {
       i += numMatch[0].length;
       continue;
     }
+    const contextMatch = /^context\.[A-Za-z0-9_/@:.-]+/.exec(src.slice(i));
+    if (contextMatch && !contextMatch[0].endsWith(".")) {
+      tokens.push({ kind: "ref", value: contextMatch[0] });
+      i += contextMatch[0].length;
+      continue;
+    }
     const identMatch = /^[A-Za-z_][A-Za-z0-9_.-]*/.exec(src.slice(i));
     if (identMatch) {
       const word = identMatch[0];
@@ -411,7 +417,10 @@ export function conditionError(condition) {
       if (low === "and" || low === "or") tokens.push({ kind: "op", value: low });
       else if (low === "not") tokens.push({ kind: "unary", value: low });
       else if (low === "true" || low === "false" || low === "null") tokens.push({ kind: "value", value: low });
-      else if (/^(?:inputs|context)\.[A-Za-z0-9_-]+$/.test(word) || /^steps\.[A-Za-z0-9_.-]+\.outputs\.[A-Za-z0-9_-]+$/.test(word)) {
+      else if (
+        /^inputs\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/.test(word)
+        || /^steps\.[A-Za-z0-9_.-]+\.outputs\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/.test(word)
+      ) {
         tokens.push({ kind: "ref", value: word });
       } else {
         return `Invalid condition syntax: unexpected identifier "${word}".`;
@@ -460,6 +469,27 @@ export function conditionError(condition) {
   return null;
 }
 
+function stripQuotedStrings(src) {
+  let out = "";
+  let i = 0;
+  while (i < src.length) {
+    const ch = src[i];
+    if (ch === '"' || ch === "'") {
+      const quote = ch;
+      out += " ";
+      i += 1;
+      while (i < src.length && src[i] !== quote) {
+        i += src[i] === "\\" ? 2 : 1;
+      }
+      if (i < src.length) i += 1;
+    } else {
+      out += ch;
+      i += 1;
+    }
+  }
+  return out;
+}
+
 /** Checks the app contract constraints not yet enforced by NeuroFlow's validator. */
 export function workflowIssues(doc, tools) {
   const byId = new Map(tools.map(tool => [tool.id, tool]));
@@ -479,9 +509,24 @@ export function workflowIssues(doc, tools) {
     if (step.condition !== undefined) {
       const condErr = conditionError(step.condition);
       if (condErr) {
-        issues.push({ severity: "error", code: "condition-invalid", path: `steps.${id}.condition`, message: condErr });
-      } else {
-        for (const match of step.condition.matchAll(/\bsteps\.[A-Za-z0-9_.-]+\.outputs\.[A-Za-z0-9_-]+\b/g)) {
+        warn("condition-invalid", `steps.${id}.condition`, condErr);
+      }
+      if (typeof step.condition === "string") {
+        const stripped = stripQuotedStrings(step.condition);
+        const reportedInputs = new Set();
+        for (const match of stripped.matchAll(/(?<![A-Za-z0-9_.-])inputs\.([A-Za-z0-9_-]+)/g)) {
+          const inputName = match[1];
+          if (!Object.hasOwn(doc.inputs ?? {}, inputName) && !reportedInputs.has(inputName)) {
+            reportedInputs.add(inputName);
+            issues.push({
+              severity: "error",
+              code: "condition-input-unknown",
+              path: `steps.${id}.condition`,
+              message: `Condition references undeclared workflow input "inputs.${inputName}".`,
+            });
+          }
+        }
+        for (const match of stripped.matchAll(/\bsteps\.[A-Za-z0-9_.-]+\.outputs\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*/g)) {
           const dep = referencedStepId(match[0], sortedStepIds);
           if (dep === id) {
             issues.push({
@@ -499,12 +544,7 @@ export function workflowIssues(doc, tools) {
     for (const [name, binding] of Object.entries(step.inputs ?? {})) {
       const path = `steps.${id}.inputs.${name}`;
       if (tool && !Object.hasOwn(tool.inputs ?? {}, name)) {
-        issues.push({
-          severity: "error",
-          code: "input-unknown",
-          path,
-          message: `Unknown input "${name}" is not declared by tool ${step.tool}.`,
-        });
+        warn("input-unknown", path, `Unknown input "${name}" is not declared by tool ${step.tool}.`);
       }
       const dep = referencedStepId(binding?.ref, sortedStepIds);
       if (dep === id) {

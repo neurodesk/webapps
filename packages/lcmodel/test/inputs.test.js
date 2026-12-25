@@ -104,7 +104,7 @@ test("expands multi-directory zip archives, skips macOS metadata, and rejects un
   assert.throws(() => expandArchives([{ name: "big.zip", bytes: capped, head: "" }], { maxBytes: 1024 }), /size limit/i);
 });
 
-test("pairs Philips SDAT/SPAR and other datasets with infix act/ref tokens while leaving suffix pairs to FID-A", () => {
+test("pairs infix and hyphen/dot water suffixes while leaving underscore suffixes to FID-A", () => {
   const infix = inferInfixWaterOptions([
     { name: "sub-02_ses-01_PRESS_raw-act_noID.SDAT" },
     { name: "sub-02_ses-01_PRESS_raw-act_noID.SPAR" },
@@ -118,7 +118,34 @@ test("pairs Philips SDAT/SPAR and other datasets with infix act/ref tokens while
     }],
   });
 
-  // Suffix-only pairs stay untouched so FID-A's native water_base pairing owns them.
+  // Hyphen and dot suffix pairs (Philips P-act/P-ref, P.act/P.ref, Osprey SVS.nii.gz + SVS-ref.nii.gz).
+  assert.deepEqual(
+    inferInfixWaterOptions([
+      { name: "P-act.sdat" },
+      { name: "P-act.spar" },
+      { name: "P-ref.sdat" },
+      { name: "P-ref.spar" },
+    ]),
+    { water: [{ targetPath: "P-act.sdat", files: ["P-ref.sdat", "P-ref.spar"] }] },
+  );
+  assert.deepEqual(
+    inferInfixWaterOptions([
+      { name: "P.act.sdat" },
+      { name: "P.act.spar" },
+      { name: "P.ref.sdat" },
+      { name: "P.ref.spar" },
+    ]),
+    { water: [{ targetPath: "P.act.sdat", files: ["P.ref.sdat", "P.ref.spar"] }] },
+  );
+  assert.deepEqual(
+    inferInfixWaterOptions([
+      { name: "SVS.nii.gz" },
+      { name: "SVS-ref.nii.gz" },
+    ]),
+    { water: [{ targetPath: "SVS.nii.gz", files: ["SVS-ref.nii.gz"] }] },
+  );
+
+  // Underscore suffix-only pairs stay untouched so FID-A's native water_base pairing owns them.
   const suffixOnly = inferInfixWaterOptions([
     { name: "sub-02_PRESS_35_act.sdat" },
     { name: "sub-02_PRESS_35_act.spar" },
@@ -137,9 +164,10 @@ test("pairs Philips SDAT/SPAR and other datasets with infix act/ref tokens while
   assert.equal(neutral, null);
 });
 
-test("flags an unsuppressed water spectrum but stays quiet on water-suppressed brain data", () => {
+test("flags an unsuppressed water spectrum (>120x) while staying quiet on strong residual water (~95x)", () => {
   const ppm = [];
   const suppressed = [];
+  const strongResidual = [];
   const waterOnly = [];
   for (let i = 0; i < 256; i += 1) {
     const p = 6.0 - (i / 255) * 6.0;
@@ -148,9 +176,11 @@ test("flags an unsuppressed water spectrum but stays quiet on water-suppressed b
     const naaLorentz = 1 / (1 + ((p - 2.01) / 0.03) ** 2);
     const crLorentz = 0.7 / (1 + ((p - 3.03) / 0.03) ** 2);
     suppressed.push(3 * waterLorentz + 10 * naaLorentz + 7 * crLorentz);
+    strongResidual.push(950 * waterLorentz + 10 * naaLorentz + 7 * crLorentz);
     waterOnly.push(5000 * waterLorentz + 5 * naaLorentz + 3 * crLorentz);
   }
   assert.equal(detectWaterDominatedSpectrum({ ppm, real: suppressed }), null);
+  assert.equal(detectWaterDominatedSpectrum({ ppm, real: strongResidual }), null);
   const warning = detectWaterDominatedSpectrum({ ppm, real: waterOnly });
   assert.match(warning, /unsuppressed water reference/i);
 });

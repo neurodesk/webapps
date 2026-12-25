@@ -146,6 +146,7 @@ function applyPreset(which) {
     if (e) e.value = which === "3T" ? d3 : SA_SPEC.find((s) => s[0] === id)[2];
   }
   state.presetParams.clear();
+  state.assumedParams.clear();
   state.sidecarParamCount = 0;
   $("#paramSrcNote").textContent = which + " preset";
   $("#paramSource").value = "manual";
@@ -185,7 +186,7 @@ const saParams = () => [
 
 // ---- file ingest -----------------------------------------------------------
 const ROLES = ["(ignore)", "UNI", "INV1", "INV2", "SA2RAGE", "B1 map"];
-const state = { files: [], jsons: [], presetParams: new Set(), sidecarParamCount: 0 };
+const state = { files: [], jsons: [], presetParams: new Set(), assumedParams: new Set(), sidecarParamCount: 0 };
 let appMode = "single"; // 'single' (drag/drop, DICOM) or 'bids' (whole directory)
 
 function guessRole(name) {
@@ -261,14 +262,15 @@ async function addFiles(fileList) {
 }
 
 function applySidecars(jsons) {
-  const { values, fromSidecar, presetKeys } = extractSidecarParams(jsons);
+  const { values, fromSidecar, presetKeys, assumedKeys } = extractSidecarParams(jsons);
   for (const [key, value] of Object.entries(values)) {
     const el = $(`#mp_${key}`);
     if (el) el.value = value;
   }
   state.presetParams = new Set(presetKeys);
+  state.assumedParams = new Set(assumedKeys);
   state.sidecarParamCount = fromSidecar.length;
-  $("#paramSrcNote").textContent = formatSidecarSourceNote(presetKeys, fromSidecar.length);
+  $("#paramSrcNote").textContent = formatSidecarSourceNote(presetKeys, fromSidecar.length, assumedKeys);
   if (typeof renderWarnings === "function") renderWarnings();
 }
 
@@ -287,6 +289,7 @@ $("#paramSource").onchange = () => {
   if (v === "json") reloadFromJsons();
   else {
     state.presetParams.clear();
+    state.assumedParams.clear();
     state.sidecarParamCount = 0;
     $("#paramSrcNote").textContent =
       v === "dicom" ? "from DICOM headers" : "manual";
@@ -297,10 +300,13 @@ for (const [key] of MP_SPEC) {
   const el = $(`#mp_${key}`);
   if (el) {
     el.addEventListener("change", () => {
-      if (state.presetParams.delete(key) && $("#paramSource").value === "json") {
+      const removedPreset = state.presetParams.delete(key);
+      const removedAssumed = state.assumedParams.delete(key);
+      if ((removedPreset || removedAssumed) && $("#paramSource").value === "json") {
         $("#paramSrcNote").textContent = formatSidecarSourceNote(
           [...state.presetParams],
           state.sidecarParamCount,
+          [...state.assumedParams],
         );
       }
       renderWarnings();
@@ -467,13 +473,17 @@ function renderWarnings() {
         `<b>${esc(f.name)}</b> is the B1 anatomical reference; use the FLIP ANGLE MAP.`
       );
   }
-  // 4) sequence parameters missing from loaded sidecars (left at preset)
+  // 4) sequence parameters missing from loaded sidecars (left at preset) or assumed
   const task = $("#taskSel")?.value || "t1";
   if (task !== "denoise" && $("#paramSource")?.value === "json" && state.jsons.length) {
     const missingSeq = [...state.presetParams].filter((k) => k !== "inveff");
     if (missingSeq.length) {
       const names = missingSeq.map((k) => MP2RAGE_PARAM_LABELS[k] || k).join(", ");
       msgs.push(`Sidecars did not provide ${esc(names)}; preset values are in use.`);
+    }
+    if (state.assumedParams.size) {
+      const names = [...state.assumedParams].map((k) => MP2RAGE_PARAM_LABELS[k] || k).join(", ");
+      msgs.push(`Scalar NumberShots assumed symmetric (${esc(names)}); confirm slice partial Fourier.`);
     }
   }
   // 5) invalid timing units or ordering in the parameter panel
@@ -961,10 +971,13 @@ async function runSelectedTask() {
     uniCopy = uni.data.slice();
   } else {
     const normalized = normalizeUniForT1(uni.data);
-    uniCopy = normalized.scaledFromHalf ? normalized.data : uni.data.slice();
+    uniCopy = normalized.data === uni.data ? uni.data.slice() : normalized.data;
     if (normalized.scaledFromHalf) {
       uniRange = [-0.5, 0.5];
       log("  normalised float UNI (-0.5..0.5) to 0..4095 for B1-corrected T1 mapping");
+    }
+    if (normalized.clampedCount > 0) {
+      log(`  clamped ${normalized.clampedCount} UNI overshoot voxel(s) to supported range`);
     }
   }
   outputs.uni = {

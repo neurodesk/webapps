@@ -172,16 +172,16 @@ export function inferInfixWaterOptions(files) {
     if (list.length < 2) continue;
     for (const w of list) {
       if (usedWaters.has(w.primary)) continue;
-      // Only handle tokens that have trailing text after them (infix); suffix tokens are
-      // already paired natively by FID-A detect::water_base.
+      // Skip only native underscore suffixes (`_ref`, `_wref`, etc.) that FID-A's
+      // detect::water_base already pairs; pair hyphen/dot suffixes (`-ref`, `.ref`,
+      // Osprey `SVS-ref.nii.gz`) and all infix tokens (`-ref_noID`, `_ref_1`).
       const wTokens = w.tokens;
       const matches = [];
-      for (let i = 0; i < wTokens.length - 1; i += 2) {
+      for (let i = 0; i < wTokens.length; i += 2) {
         const tok = wTokens[i].toLowerCase();
         if (!INFIX_WATER_TOKENS.has(tok)) continue;
-        // Require a non-empty token after index i.
         const hasTrailing = wTokens.slice(i + 1).some((part, offset) => offset % 2 === 1 && part.length > 0);
-        if (!hasTrailing) continue;
+        if (!hasTrailing && i >= 2 && wTokens[i - 1] === "_") continue;
         for (const m of list) {
           if (m === w || usedTargets.has(m.primary) || usedWaters.has(m.primary)) continue;
           const mTokens = m.tokens;
@@ -289,9 +289,12 @@ export function noReadableSpectroscopyError(loaded, fileHeaders = null) {
  * Uses the peak magnitude in [4.2, 5.2] ppm against the linearly detrended
  * peak magnitude in the metabolite band [1.8, 3.5] ppm (so a smooth water
  * tail does not masquerade as metabolite peaks).
+ * Good water-suppressed spectra reach ~72 (~84-97 at 1.3-1.5x residual water),
+ * whereas unsuppressed water references start around 193, so 120 separates
+ * them with margin on both sides.
  * Returns a warning message when the ratio exceeds `ratioThreshold`, else null.
  */
-export function detectWaterDominatedSpectrum(spectrum, { ratioThreshold = 80 } = {}) {
+export function detectWaterDominatedSpectrum(spectrum, { ratioThreshold = 120 } = {}) {
   const ppm = spectrum?.ppm;
   const real = spectrum?.real;
   if (!Array.isArray(ppm) || !Array.isArray(real) || ppm.length !== real.length || ppm.length < 32) {

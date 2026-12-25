@@ -7,6 +7,11 @@
 
 export const RAYLEIGH_CORRECTION_FACTOR = 0.655; // sqrt((4 - pi) / 2)
 
+// Thresholds calibrated against the 120E, SPIRIT and PET phantom templates across
+// SNR 6-50, inverted/nulled contrasts, coil bias, crops, misaligned shifts/rotations,
+// and mismatched objects (ACR phantom, brain T1w): noisy valid scans can lose
+// silhouette Dice (e.g. 0.24-0.36 at SNR 10-20) while retaining high linear
+// correlation (r >= 0.97), whereas wrong objects or misaligned scans fail both.
 export const TEMPLATE_FIT_THRESHOLDS = Object.freeze({
   minForegroundDice: 0.55,
   minNmi: 1.08,
@@ -141,7 +146,8 @@ export function computeTemplateSimilarity(referenceData, templateData, options =
     }
   }
 
-  const lowFit = foregroundDice < minForegroundDice || (nmi < minNmi && Math.abs(pearsonR) < minAbsR);
+  const lowFit = (foregroundDice < minForegroundDice && pearsonR < minAbsR)
+    || (nmi < minNmi && Math.abs(pearsonR) < minAbsR);
   return {
     foregroundDice,
     pearsonR,

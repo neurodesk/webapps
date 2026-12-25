@@ -364,13 +364,21 @@ test("scoped catalog validation matches full-catalog NeuroFlow core on edge case
   }
 });
 
-test("workflowIssues flags cycles, self-references, unknown step inputs and malformed conditions while allowing valid DAGs", () => {
+test("workflowIssues flags cycles, self-references and undeclared condition inputs as errors, warns on unknown inputs/syntax, and allows dotted NeuroFlow references", () => {
   const validDoc = {
     ...emptyWorkflow(),
-    inputs: { image: { type: "neuro:volume", formats: ["nifti"] }, runBet: { type: "core:boolean" } },
+    inputs: {
+      image: { type: "neuro:volume", formats: ["nifti"] },
+      runBet: { type: "core:boolean" },
+      opts: { type: "core:object" },
+    },
     steps: {
       n4: { tool: n4.id, inputs: { input_image: { ref: "inputs.image" }, param_iterations: { constant: 25 } } },
-      bet: { tool: bet.id, condition: "inputs.runBet && !false", inputs: { input_image: { ref: "steps.n4.outputs.output_image" } } },
+      bet: {
+        tool: bet.id,
+        condition: "inputs.runBet && inputs.opts.enabled && context.qc.passed && steps.n4.outputs.output_image.path != null",
+        inputs: { input_image: { ref: "steps.n4.outputs.output_image" } },
+      },
     },
     outputs: { brain: { type: "neuro:volume", ref: "steps.bet.outputs.output_brain" } },
   };
@@ -402,7 +410,7 @@ test("workflowIssues flags cycles, self-references, unknown step inputs and malf
   const selfIssues = workflowIssues(selfRef, tools);
   assert.ok(selfIssues.some(i => i.severity === "error" && i.code === "step-self-reference" && i.path === "steps.n4.inputs.input_image"));
 
-  // Unknown input / misspelled parameter.
+  // Unknown input / misspelled parameter warns without blocking export.
   const unknownParam = {
     ...validDoc,
     steps: {
@@ -410,9 +418,20 @@ test("workflowIssues flags cycles, self-references, unknown step inputs and malf
     },
   };
   const unknownIssues = workflowIssues(unknownParam, tools);
-  assert.ok(unknownIssues.some(i => i.severity === "error" && i.code === "input-unknown" && i.path === "steps.n4.inputs.param_nope"));
+  assert.ok(unknownIssues.some(i => i.severity === "warning" && i.code === "input-unknown" && i.path === "steps.n4.inputs.param_nope"));
+  assert.equal(unknownIssues.some(i => i.severity === "error"), false);
 
-  // Malformed condition syntax.
+  // Undeclared workflow input in a condition is an error.
+  const undeclaredCond = {
+    ...validDoc,
+    steps: {
+      n4: { tool: n4.id, condition: "inputs.nope", inputs: { input_image: { ref: "inputs.image" } } },
+    },
+  };
+  const undeclaredIssues = workflowIssues(undeclaredCond, tools);
+  assert.ok(undeclaredIssues.some(i => i.severity === "error" && i.code === "condition-input-unknown" && i.path === "steps.n4.condition"));
+
+  // Unknown/malformed condition syntax warns without blocking export.
   const badCond = {
     ...validDoc,
     steps: {
@@ -420,9 +439,12 @@ test("workflowIssues flags cycles, self-references, unknown step inputs and malf
     },
   };
   const condIssues = workflowIssues(badCond, tools);
-  assert.ok(condIssues.some(i => i.severity === "error" && i.code === "condition-invalid" && i.path === "steps.n4.condition"));
+  assert.ok(condIssues.some(i => i.severity === "warning" && i.code === "condition-invalid" && i.path === "steps.n4.condition"));
+  assert.equal(condIssues.some(i => i.severity === "error"), false);
 
   assert.equal(conditionError('inputs.mode == "fast" && (inputs.flag || !inputs.skip)'), null);
+  assert.equal(conditionError("context.qc.passed && context.org.neurodesk/qc@0.1.0/passed"), null);
+  assert.equal(conditionError("inputs.a.b && steps.n4.outputs.output_image.path"), null);
   assert.ok(conditionError("garbage ("));
   assert.ok(conditionError("inputs.a &&"));
   assert.ok(conditionError(""));

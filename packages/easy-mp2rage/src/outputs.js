@@ -45,22 +45,70 @@ function positiveFinite(value) {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
+function isNonMp2rageSidecar(name, js) {
+  const lower = String(name ?? '').toLowerCase();
+  const base = lower.split(/[/\\]/).pop() ?? lower;
+  if (/(?:^|[/\\])fmap(?:[/\\]|$)/.test(lower)) return true;
+  if (
+    /(?:^|[_\-.])(?:tb1[a-z0-9]*|rb1[a-z0-9]*|sa2rage|sa2|b1map|tfl[_-]?b1|b1[_-]?map|famp|fieldmap|phasediff)(?:[_\-.]|$)/.test(
+      base,
+    )
+  ) {
+    return true;
+  }
+  const meta = [js?.SequenceName, js?.SeriesDescription, js?.ProtocolName, js?.PulseSequenceType]
+    .filter((v) => typeof v === 'string')
+    .join(' ');
+  if (/sa2rage|tb1|rb1|b1[_ -]?map|tfl[_ -]?b1/i.test(meta) && !/mp2rage/i.test(meta)) {
+    return true;
+  }
+  return false;
+}
+
+function slicePartialFourierFactor(js) {
+  const slicePf = positiveFinite(js?.SlicePartialFourier);
+  if (slicePf != null && slicePf > 0.5 && slicePf <= 1) return slicePf;
+  const pf = positiveFinite(js?.PartialFourier);
+  if (pf == null || pf <= 0.5 || pf > 1) return null;
+  if (pf === 1) return 1;
+  const dir = String(js?.PartialFourierDirection ?? '').trim();
+  if (/slice|slc|^[+-]?[kz]$/i.test(dir)) return pf;
+  return null;
+}
+
 /**
  * Extract MP2RAGE sequence parameters from one or more BIDS / dcm2niix JSON sidecars.
+ * Ignores B1-mapping / SA2RAGE / fmap sidecars so they cannot overwrite MP2RAGE values.
  * Supports standard BIDS MP2RAGE fields (`RepetitionTimePreparation`,
- * `RepetitionTimeExcitation`, `NumberShots`) as well as dcm2niix's `RepetitionTime`,
- * and reports which parameter keys were found vs left at preset defaults.
+ * `RepetitionTimeExcitation`, `NumberShots` as a 2-element array or scalar with optional
+ * slice `PartialFourier`) as well as dcm2niix's `RepetitionTime`, and reports which
+ * parameter keys were read, assumed, or left at preset defaults.
  *
  * @param {Array<{name: string, json: object}>} jsons
- * @returns {{values: Record<string, number>, fromSidecar: string[], presetKeys: string[]}}
+ * @returns {{values: Record<string, number>, fromSidecar: string[], presetKeys: string[], assumedKeys: string[]}}
  */
 export function extractSidecarParams(jsons) {
   const values = {};
   let hasRepetitionTimePrep = false;
+  let hasRepetitionTimeExcitation = false;
+  // 0 = none, 1 = scalar symmetric assumption, 2 = scalar with slice PF, 3 = explicit [nz1, nz2]
+  let nzPriority = 0;
+
+  const mpItems = [];
+  let sharedSlicePf = null;
   for (const item of jsons || []) {
     const name = String(item?.name ?? '').toLowerCase();
     const js = item?.json;
     if (!js || typeof js !== 'object') continue;
+    if (isNonMp2rageSidecar(name, js)) continue;
+    mpItems.push({ name, js });
+    if (/mp2rage|uni|inv/.test(name) && sharedSlicePf == null) {
+      const pf = slicePartialFourierFactor(js);
+      if (pf != null) sharedSlicePf = pf;
+    }
+  }
+
+  for (const { name, js } of mpItems) {
     if (/inv-?1|inv1/.test(name)) {
       const ti1 = positiveFinite(js.InversionTime);
       const fa1 = positiveFinite(js.FlipAngle);
@@ -80,25 +128,51 @@ export function extractSidecarParams(jsons) {
         values.tr = trPrep;
         hasRepetitionTimePrep = true;
       } else if (!hasRepetitionTimePrep && trLegacy != null) {
-        values.tr = trLegacy;
+        if (trLegacy >= 0.05) {
+          values.tr = trLegacy;
+        } else if (!hasRepetitionTimeExcitation) {
+          values.trflash = trLegacy;
+        }
       }
       const trFlash = positiveFinite(js.RepetitionTimeExcitation);
-      if (trFlash != null) values.trflash = trFlash;
+      if (trFlash != null) {
+        values.trflash = trFlash;
+        hasRepetitionTimeExcitation = true;
+      }
       if (Array.isArray(js.NumberShots) && js.NumberShots.length >= 2) {
         const nz1 = positiveFinite(js.NumberShots[0]);
         const nz2 = positiveFinite(js.NumberShots[1]);
         if (nz1 != null && nz2 != null && nz1 <= 512 && nz2 <= 512) {
           values.nz1 = nz1;
           values.nz2 = nz2;
+          nzPriority = 3;
         }
-      } else if (js.NumberShots != null && !Array.isArray(js.NumberShots)) {
-        // BIDS MP2RAGE uses a 2-element [before, after] array; dcm2niix sometimes writes
-        // total shots across the whole 3D scan (e.g. >1000), which is not per-block NZslices.
-        const total = positiveFinite(js.NumberShots);
+      } else if (js.NumberShots != null) {
+        // BIDS allows NumberShots as either a 2-element [before, after] array or a scalar
+        // (or 1-element array). dcm2niix sometimes writes whole-volume shot totals (> 512),
+        // which are not per-block NZslices.
+        const rawScalar = Array.isArray(js.NumberShots)
+          ? (js.NumberShots.length === 1 ? js.NumberShots[0] : null)
+          : js.NumberShots;
+        const total = positiveFinite(rawScalar);
         if (total != null && total >= 2 && total <= 512) {
-          const rounded = Math.round(total);
-          values.nz1 = Math.floor(rounded / 2);
-          values.nz2 = rounded - values.nz1;
+          const slicePf = slicePartialFourierFactor(js) ?? sharedSlicePf;
+          if (slicePf != null && nzPriority < 3) {
+            // BIDS quantitative MRI appendix / pymp2rage: for full matrix N and slice
+            // PartialFourier f, NZ2 = N/2 and NZ1 = N * (f - 0.5).
+            const nz1 = Math.round(total * (slicePf - 0.5));
+            const nz2 = Math.round(total * 0.5);
+            if (nz1 > 0 && nz2 > 0) {
+              values.nz1 = nz1;
+              values.nz2 = nz2;
+              nzPriority = 2;
+            }
+          } else if (nzPriority < 2) {
+            const rounded = Math.round(total);
+            values.nz1 = Math.floor(rounded / 2);
+            values.nz2 = rounded - values.nz1;
+            nzPriority = 1;
+          }
         }
       }
       const invEff = positiveFinite(js.InversionEfficiency);
@@ -107,13 +181,21 @@ export function extractSidecarParams(jsons) {
   }
   const fromSidecar = MP2RAGE_PARAM_KEYS.filter((k) => values[k] != null);
   const presetKeys = MP2RAGE_PARAM_KEYS.filter((k) => values[k] == null);
-  return { values, fromSidecar, presetKeys };
+  const assumedKeys = nzPriority === 1 ? ['nz1', 'nz2'] : [];
+  return { values, fromSidecar, presetKeys, assumedKeys };
 }
 
-export function formatSidecarSourceNote(presetKeys, fromSidecarCount) {
+export function formatSidecarSourceNote(presetKeys, fromSidecarCount, assumedKeys = []) {
   if (!fromSidecarCount) return 'preset (no MP2RAGE parameters in sidecars)';
-  if (!presetKeys?.length) return 'from sidecars';
-  return `from sidecars (preset: ${presetKeys.map((k) => MP2RAGE_PARAM_LABELS[k] || k).join(', ')})`;
+  const parts = [];
+  if (assumedKeys?.length) {
+    parts.push(`assumed: ${assumedKeys.map((k) => MP2RAGE_PARAM_LABELS[k] || k).join(', ')}`);
+  }
+  if (presetKeys?.length) {
+    parts.push(`preset: ${presetKeys.map((k) => MP2RAGE_PARAM_LABELS[k] || k).join(', ')}`);
+  }
+  if (!parts.length) return 'from sidecars';
+  return `from sidecars (${parts.join('; ')})`;
 }
 
 /**
@@ -191,40 +273,97 @@ export function validateSa2rageParams(params) {
   return null;
 }
 
+function sampledPercentiles(data, finiteCount, maxSamples = 65536) {
+  const step = Math.max(1, Math.floor(data.length / maxSamples));
+  const sample = [];
+  for (let i = 0; i < data.length; i += step) {
+    const v = data[i];
+    if (Number.isFinite(v)) sample.push(v);
+  }
+  if (!sample.length && finiteCount > 0) {
+    for (let i = 0; i < data.length && sample.length < maxSamples; i += 1) {
+      const v = data[i];
+      if (Number.isFinite(v)) sample.push(v);
+    }
+  }
+  sample.sort((a, b) => a - b);
+  const at = (q) => sample[Math.min(sample.length - 1, Math.max(0, Math.floor(q * (sample.length - 1))))];
+  let p01 = at(0.01);
+  let p99 = at(0.99);
+  if (p01 === p99) {
+    // Handle sparse masked volumes where >99% of finite voxels share a constant background value.
+    const nonBg = [];
+    for (let i = 0; i < data.length && nonBg.length < maxSamples; i += 1) {
+      const v = data[i];
+      if (Number.isFinite(v) && v !== p01) nonBg.push(v);
+    }
+    if (nonBg.length) {
+      nonBg.sort((a, b) => a - b);
+      p01 = nonBg[Math.floor(0.01 * (nonBg.length - 1))];
+      p99 = nonBg[Math.floor(0.99 * (nonBg.length - 1))];
+    }
+  }
+  return { p01, p99 };
+}
+
 /**
  * Normalize a UNI volume before B1-corrected T1 mapping.
  * Accepts standard Siemens/integer scaling (0..4095) unchanged and converts
  * float-scaled UNI images (-0.5..0.5) onto 0..4095 so both the uncorrected and
  * B1-corrected paths in the WASM core see the same intensity scale.
- * Refuses volumes whose finite values fall outside both supported ranges.
+ * Chooses the scale from robust percentiles so small cubic-resampling overshoots
+ * (<= 5% of finite voxels) are clamped rather than refused, and refuses only when
+ * the bulk distribution or > 5% of finite voxels lie outside both supported ranges.
  */
-export function normalizeUniForT1(data) {
+export function normalizeUniForT1(data, { maxOutlierFraction = 0.05 } = {}) {
   let minVal = Infinity;
   let maxVal = -Infinity;
   let finiteCount = 0;
+  let outHalf = 0;
+  let out4095 = 0;
   for (let i = 0; i < data.length; i += 1) {
     const v = data[i];
     if (!Number.isFinite(v)) continue;
     finiteCount += 1;
     if (v < minVal) minVal = v;
     if (v > maxVal) maxVal = v;
+    if (v < -0.55 || v > 0.55) outHalf += 1;
+    if (v < -1.0 || v > 4096.5) out4095 += 1;
   }
   if (finiteCount === 0) {
     throw new Error('UNI image contains no finite values.');
   }
-  if (minVal >= -0.55 && maxVal <= 0.55 && maxVal > minVal) {
+  if (outHalf === 0 && maxVal > minVal) {
     const scaled = new Float32Array(data.length);
     for (let i = 0; i < data.length; i += 1) {
       const v = data[i];
-      scaled[i] = Number.isFinite(v) ? (v + 0.5) * 4095.0 : Number.NaN;
+      scaled[i] = Number.isFinite(v) ? (Math.max(-0.5, Math.min(0.5, v)) + 0.5) * 4095.0 : Number.NaN;
     }
-    return { data: scaled, scaledFromHalf: true, min: minVal, max: maxVal };
+    return { data: scaled, scaledFromHalf: true, clampedCount: 0, min: minVal, max: maxVal };
   }
-  if (minVal >= -1.0 && maxVal > 1.0 && maxVal <= 4096.5) {
-    return { data, scaledFromHalf: false, min: minVal, max: maxVal };
+  if (out4095 === 0 && maxVal > 1.0) {
+    return { data, scaledFromHalf: false, clampedCount: 0, min: minVal, max: maxVal };
+  }
+
+  const { p01, p99 } = sampledPercentiles(data, finiteCount);
+  if (p01 >= -0.55 && p99 <= 0.55 && p99 > p01 && outHalf / finiteCount <= maxOutlierFraction) {
+    const scaled = new Float32Array(data.length);
+    for (let i = 0; i < data.length; i += 1) {
+      const v = data[i];
+      scaled[i] = Number.isFinite(v) ? (Math.max(-0.5, Math.min(0.5, v)) + 0.5) * 4095.0 : Number.NaN;
+    }
+    return { data: scaled, scaledFromHalf: true, clampedCount: outHalf, min: minVal, max: maxVal };
+  }
+  if (p01 >= -1.0 && p99 > 1.0 && p99 <= 4096.5 && out4095 / finiteCount <= maxOutlierFraction) {
+    const clamped = new Float32Array(data.length);
+    for (let i = 0; i < data.length; i += 1) {
+      const v = data[i];
+      clamped[i] = Number.isFinite(v) ? Math.max(0, Math.min(4095.0, v)) : Number.NaN;
+    }
+    return { data: clamped, scaledFromHalf: false, clampedCount: out4095, min: minVal, max: maxVal };
   }
   throw new Error(
-    `UNI intensity range [${minVal.toPrecision(4)}, ${maxVal.toPrecision(4)}] is outside supported MP2RAGE UNI ranges (0..4095 or -0.5..0.5). Rescale UNI to 0..4095 or -0.5..0.5.`,
+    `UNI intensity range [${minVal.toPrecision(4)}, ${maxVal.toPrecision(4)}] (P1..P99 [${p01.toPrecision(4)}, ${p99.toPrecision(4)}]) is outside supported MP2RAGE UNI ranges (0..4095 or -0.5..0.5). Rescale UNI to 0..4095 or -0.5..0.5.`,
   );
 }
 

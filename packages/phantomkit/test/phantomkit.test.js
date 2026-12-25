@@ -837,6 +837,16 @@ test('computeTemplateSimilarity accepts aligned matching phantoms (including inv
   assert.equal(inv.lowFit, false);
   assert.ok(inv.foregroundDice > 0.99);
 
+  // Noisy aligned scan: background Rician floor lowers foreground Dice below 0.55 while r stays high (> 0.9).
+  const noisyAligned = new Float32Array(n);
+  for (let i = 0; i < n; i += 1) {
+    noisyAligned[i] = tpl[i] > 0 ? tpl[i] + ((i % 7) - 3) * 15 : 100 + (i % 20);
+  }
+  const noisy = computeTemplateSimilarity(noisyAligned, tpl);
+  assert.ok(noisy.foregroundDice < 0.55, `expected degraded Dice on noisy background, got ${noisy.foregroundDice}`);
+  assert.ok(noisy.pearsonR > 0.9, `expected high r on noisy aligned scan, got ${noisy.pearsonR}`);
+  assert.equal(noisy.lowFit, false);
+
   const bad = computeTemplateSimilarity(mismatchedObject, tpl);
   assert.equal(bad.lowFit, true);
   assert.ok(bad.foregroundDice < 0.2);

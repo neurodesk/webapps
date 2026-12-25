@@ -267,28 +267,105 @@ test('extractSidecarParams reads standard BIDS MP2RAGE fields and marks remainin
   ]);
   assert.equal(d2n.values.tr, 5);
   assert.deepEqual(d2n.presetKeys, ['nz1', 'nz2', 'trflash', 'inveff']);
+  assert.deepEqual(d2n.assumedKeys, []);
   assert.equal(
     formatSidecarSourceNote(d2n.presetKeys, d2n.fromSidecar.length),
     'from sidecars (preset: NZ1, NZ2, TRFLASH, invEff)',
   );
+
+  // B1-mapping / SA2RAGE / fmap sidecars must not overwrite MP2RAGE parameters (by filename or content).
+  const withTb1 = extractSidecarParams([
+    { name: 'sub-1_inv-1_MP2RAGE.json', json: { RepetitionTime: 5, InversionTime: 0.7, FlipAngle: 4 } },
+    { name: 'sub-1_inv-2_MP2RAGE.json', json: { RepetitionTime: 5, InversionTime: 2.5, FlipAngle: 5 } },
+    {
+      name: 'sub-1_flip-1_inv-1_TB1SRGE.json',
+      json: { RepetitionTimePreparation: 2.4, RepetitionTimeExcitation: 0.0033, NumberShots: [22, 38], InversionTime: 0.115, FlipAngle: 4 },
+    },
+    {
+      name: 'sub-1_flip-2_inv-2_TB1SRGE.json',
+      json: { RepetitionTimePreparation: 2.4, RepetitionTimeExcitation: 0.0033, NumberShots: [22, 38], InversionTime: 1.8, FlipAngle: 11 },
+    },
+    {
+      name: 'sub-1_inv-2_custom.json',
+      json: { SeriesDescription: 'SA2RAGE_B1map', RepetitionTimePreparation: 2.4, InversionTime: 1.8, FlipAngle: 11 },
+    },
+  ]);
+  assert.equal(withTb1.values.tr, 5);
+  assert.equal(withTb1.values.ti1, 0.7);
+  assert.equal(withTb1.values.ti2, 2.5);
+  assert.equal(withTb1.values.fa1, 4);
+  assert.equal(withTb1.values.fa2, 5);
+  assert.equal(withTb1.values.nz1, undefined);
+  assert.equal(withTb1.values.trflash, undefined);
+
+  // Scalar NumberShots applies slice PartialFourier (44/88 for 176 at 6/8) and marks NZ1/NZ2 assumed when absent.
+  const scalarPf = extractSidecarParams([
+    {
+      name: 'sub-1_inv-1_MP2RAGE.json',
+      json: {
+        RepetitionTimePreparation: 5,
+        RepetitionTimeExcitation: 0.0069,
+        InversionTime: 0.7,
+        FlipAngle: 4,
+        NumberShots: 176,
+        PartialFourier: 0.75,
+        PartialFourierDirection: 'SLICE_SELECT',
+      },
+    },
+    {
+      name: 'sub-1_inv-2_MP2RAGE.json',
+      json: {
+        RepetitionTimePreparation: 5,
+        RepetitionTimeExcitation: 0.0069,
+        InversionTime: 2.5,
+        FlipAngle: 5,
+        NumberShots: 176,
+        PartialFourier: 0.75,
+      },
+    },
+  ]);
+  assert.equal(scalarPf.values.nz1, 44);
+  assert.equal(scalarPf.values.nz2, 88);
+  assert.deepEqual(scalarPf.assumedKeys, []);
+
+  const scalarNoPf = extractSidecarParams([
+    { name: 'sub-1_inv-1_MP2RAGE.json', json: { RepetitionTimePreparation: 5, InversionTime: 0.7, FlipAngle: 4, NumberShots: 176 } },
+    { name: 'sub-1_inv-2_MP2RAGE.json', json: { RepetitionTimePreparation: 5, InversionTime: 2.5, FlipAngle: 5, NumberShots: 176 } },
+  ]);
+  assert.equal(scalarNoPf.values.nz1, 88);
+  assert.equal(scalarNoPf.values.nz2, 88);
+  assert.deepEqual(scalarNoPf.assumedKeys, ['nz1', 'nz2']);
+  assert.equal(
+    formatSidecarSourceNote(scalarNoPf.presetKeys, scalarNoPf.fromSidecar.length, scalarNoPf.assumedKeys),
+    'from sidecars (assumed: NZ1, NZ2; preset: TRFLASH, invEff)',
+  );
 });
 
-test('float UNI (-0.5..0.5) produces the same B1-corrected T1 map as 0..4095 UNI, and out-of-range UNI is refused', async (t) => {
+test('float UNI (-0.5..0.5) and lightly overshooting resampled UNI map cleanly while bulk out-of-range UNI is refused', async (t) => {
   const root = await workspace(t);
   const orig = await readNifti(await readFile(UNI));
   const halfData = new Float32Array(orig.data.length);
+  const resampledData = Float32Array.from(orig.data);
   for (let i = 0; i < orig.data.length; i += 1) {
     halfData[i] = orig.data[i] / 4095 - 0.5;
   }
+  // Simulate cubic-resampling ringing (~0.25% of voxels outside 0..4095).
+  resampledData[0] = -248;
+  resampledData[1] = 4361;
   const halfUni = join(root, 'half_UNIT1.nii');
+  const resampledUni = join(root, 'resampled_UNIT1.nii');
   await writeFile(halfUni, Buffer.from(writeNiftiF32(halfData, orig.dims.slice(0, 3), orig.affine)));
+  await writeFile(resampledUni, Buffer.from(writeNiftiF32(resampledData, orig.dims.slice(0, 3), orig.affine)));
 
   const outOrig = join(root, 'out-orig');
   const outHalf = join(root, 'out-half');
+  const outResampled = join(root, 'out-resampled');
   const rOrig = run(['correct', '--uni', UNI, '--inv2', INV2, '--b1', B1, '--b1-type', 'tfl', '--mp2rage', MP2RAGE, outOrig]);
   const rHalf = run(['correct', '--uni', halfUni, '--inv2', INV2, '--b1', B1, '--b1-type', 'tfl', '--mp2rage', MP2RAGE, outHalf]);
+  const rResampled = run(['correct', '--uni', resampledUni, '--inv2', INV2, '--b1', B1, '--b1-type', 'tfl', '--mp2rage', MP2RAGE, outResampled]);
   assert.equal(rOrig.status, 0, rOrig.stderr);
   assert.equal(rHalf.status, 0, rHalf.stderr);
+  assert.equal(rResampled.status, 0, rResampled.stderr);
 
   const t1Orig = await readNifti(await readFile(join(outOrig, 'T1map.nii.gz')));
   const t1Half = await readNifti(await readFile(join(outHalf, 'T1map.nii.gz')));
@@ -302,8 +379,22 @@ test('float UNI (-0.5..0.5) produces the same B1-corrected T1 map as 0..4095 UNI
   assert.ok(nonzero > 100, 'expected nonzero brain voxels in T1map');
   assert.ok(maxDiff < 1e-2, `expected -0.5..0.5 UNI to match 0..4095 UNI T1map (maxDiff=${maxDiff})`);
 
+  // Single-voxel overshoot in half-scale is clamped and converted instead of refused.
+  const halfOvershoot = new Float32Array(200);
+  for (let i = 0; i < halfOvershoot.length; i += 1) halfOvershoot[i] = -0.4 + (i / 199) * 0.8;
+  halfOvershoot[0] = 0.6;
+  const normHalf = normalizeUniForT1(halfOvershoot);
+  assert.equal(normHalf.scaledFromHalf, true);
+  assert.equal(normHalf.clampedCount, 1);
+  assert.equal(normHalf.data[0], 4095);
+
+  // Bulk out-of-range volumes (0..1, 0..10000, >5% outliers) are refused.
+  assert.throws(() => normalizeUniForT1(new Float32Array([0.05, 0.3, 0.72, 0.85])), /outside supported MP2RAGE UNI ranges/);
   assert.throws(() => normalizeUniForT1(new Float32Array([-5, 0, 5])), /outside supported MP2RAGE UNI ranges/);
   assert.throws(() => normalizeUniForT1(new Float32Array([0, 10000])), /outside supported MP2RAGE UNI ranges/);
+  const tooManyOutliers = new Float32Array(100).fill(2000);
+  for (let i = 0; i < 10; i += 1) tooManyOutliers[i] = 6000;
+  assert.throws(() => normalizeUniForT1(tooManyOutliers), /outside supported MP2RAGE UNI ranges/);
 });
 
 test('refuses millisecond MP2RAGE/SA2RAGE parameters and swapped inversion times before WASM runs', async (t) => {
