@@ -127,7 +127,14 @@ impl Runner for DockerRunner {
             });
             let outcome = run_process("docker", &args, context, kill).await;
             let errors = errors.await.unwrap_or_default();
-            Ok(explain(outcome?, request.gpu, &errors))
+            match outcome {
+                Ok(outcome) => Ok(explain(outcome, request.gpu, &errors)),
+                Err(error) if errors.is_empty() => Err(error),
+                Err(error) => Err(std::io::Error::other(format!(
+                    "{}; {error}",
+                    detect::said(&errors)
+                ))),
+            }
         })
     }
 }

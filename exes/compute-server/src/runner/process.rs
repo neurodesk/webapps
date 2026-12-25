@@ -18,7 +18,8 @@ pub enum KillStrategy {
     /// Kill the child process.
     KillChild,
     /// Kill the child process, `docker run`, and then remove its container,
-    /// which would outlive it.
+    /// which would outlive it. The container is also removed when `docker run`
+    /// fails by itself.
     RemoveContainer {
         /// Name of the container.
         name: String,
@@ -64,7 +65,6 @@ pub async fn run_process(
     let mut forwarders = Forwarders(vec![stdout_task, stderr_task]);
 
     let mut cancelled = false;
-    let mut termination = Ok(());
     let status = tokio::select! {
         status = child.wait() => status?,
         _ = cancel.cancelled() => {
@@ -78,23 +78,24 @@ pub async fn run_process(
             }
             #[cfg(not(unix))]
             child.start_kill()?;
-            let status = child.wait().await?;
-            // Only now: `docker run` could otherwise still start the container.
-            if let KillStrategy::RemoveContainer { name, limit } = kill {
-                let removed = remove_container(program, &name, limit).await;
-                if matches!(removed, Ok(false)) {
-                    tokio::spawn(remove_late_container(program.to_string(), name));
-                }
-                termination = removed.map(|_| ());
-            }
-            status
+            child.wait().await?
         }
     };
+    // Only now: `docker run` could otherwise still start the container. It can
+    // also end by itself and leave it running, when it loses touch with Docker.
+    let mut termination = Ok(());
+    if let KillStrategy::RemoveContainer { name, limit } = kill {
+        if cancelled || !status.success() {
+            let removed = remove_container(program, &name, limit).await;
+            if cancelled && matches!(removed, Ok(false)) {
+                tokio::spawn(remove_late_container(program.to_string(), name));
+            }
+            termination = removed.map(|_| ());
+        }
+    }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     for mut task in forwarders.0.drain(..) {
-        if tokio::time::timeout(Duration::from_secs(5), &mut task)
-            .await
-            .is_err()
-        {
+        if tokio::time::timeout_at(deadline, &mut task).await.is_err() {
             task.abort();
         }
     }
@@ -192,12 +193,25 @@ async fn remove_container(docker: &str, name: &str, limit: Duration) -> io::Resu
 fn remove_container_blocking(docker: &str, name: &str, limit: Duration) -> io::Result<bool> {
     let deadline = Instant::now() + limit;
     let filter = format!("name=^{name}$");
-    let list = ["container", "ls", "--all", "--filter", &filter];
+    // Without a format, the user's Docker settings choose what is printed.
+    let list = [
+        "container",
+        "ls",
+        "--all",
+        "--filter",
+        &filter,
+        "--format",
+        "{{.Names}}",
+    ];
     let mut found = false;
     loop {
         match bounded_command(docker, &list, deadline) {
             Ok(output) if !output.status.success() => {}
-            Ok(output) if String::from_utf8_lossy(&output.stdout).contains(name) => {
+            Ok(output)
+                if String::from_utf8_lossy(&output.stdout)
+                    .lines()
+                    .any(|line| line == name) =>
+            {
                 found = true;
                 // As `docker run --rm` does, with the volumes that have no name.
                 // Listing the container again shows whether it worked.
@@ -304,7 +318,8 @@ mod tests {
     /// Docker with a file for each container, all named after what they do:
     /// `running` runs, `downloading` waits for its image, `late` is created
     /// half a second after `run` was asked, which `created` shows, `busy` is
-    /// removed at the second try, and with `down` nothing gets an answer.
+    /// removed at the second try, `lost` runs on when `run` loses touch with
+    /// Docker, and with `down` nothing gets an answer.
     const DOCKER: &str = r#"#!/bin/sh
 cd "$(dirname "$0")"
 case "$1" in
@@ -312,13 +327,16 @@ case "$1" in
     case "$2" in
       late) setsid sh -c 'echo asked; sleep 0.5; : > late; : > created' ;;
       downloading) echo asked ;;
+      lost) : > lost; exit 125 ;;
       *) : > "$2"; echo asked ;;
     esac
     exec sleep 60 ;;
   container)
     [ ! -e down ] || exit 1
     name=${5#name=^}; name=${name%$}
-    [ ! -e "$name" ] || echo "7f0c nesvor $name" ;;
+    # Without a format, as with one of the user's own that leaves the name out.
+    [ "$6 $7" = '--format {{.Names}}' ] || { echo '7f0c Up 5 seconds'; exit; }
+    [ ! -e "$name" ] || echo "$name" ;;
   rm)
     [ "$4" != busy ] || [ -e tried ] || { : > tried; exit 1; }
     rm "$4" ;;
@@ -339,12 +357,9 @@ esac
         docker.display().to_string()
     }
 
-    /// Runs the container `name` and cancels it once Docker was asked for it.
-    async fn cancelled(
-        docker: String,
-        name: &'static str,
-        limit: Duration,
-    ) -> io::Result<RunOutcome> {
+    /// Runs the container `name` and, but for `lost`, cancels it once Docker was
+    /// asked for it.
+    async fn ended(docker: String, name: &'static str, limit: Duration) -> io::Result<RunOutcome> {
         let (sink, mut lines) = tokio::sync::mpsc::unbounded_channel();
         let cancel = CancellationToken::new();
         let context = context(sink, cancel.clone());
@@ -354,8 +369,10 @@ esac
             let kill = KillStrategy::RemoveContainer { name, limit };
             run_process(&docker, &args, context, kill).await
         });
-        lines.recv().await.unwrap();
-        cancel.cancel();
+        if name != "lost" {
+            lines.recv().await.unwrap();
+            cancel.cancel();
+        }
         let done = tokio::time::timeout(Duration::from_secs(30), task).await;
         done.unwrap().unwrap()
     }
@@ -364,7 +381,7 @@ esac
     async fn a_job_is_cancelled_whether_or_not_docker_had_created_its_container() {
         for name in ["running", "busy", "downloading"] {
             let dir = tempfile::tempdir().unwrap();
-            let outcome = cancelled(docker(dir.path()), name, REMOVAL).await;
+            let outcome = ended(docker(dir.path()), name, REMOVAL).await;
             assert_eq!(outcome.unwrap(), RunOutcome::Cancelled, "{name}");
             assert!(!dir.path().join(name).exists(), "{name} is left behind");
         }
@@ -373,7 +390,7 @@ esac
     #[tokio::test]
     async fn a_container_that_docker_creates_after_the_cancellation_is_removed() {
         let dir = tempfile::tempdir().unwrap();
-        let outcome = cancelled(docker(dir.path()), "late", REMOVAL).await;
+        let outcome = ended(docker(dir.path()), "late", REMOVAL).await;
         assert_eq!(outcome.unwrap(), RunOutcome::Cancelled);
         let removed = async {
             while !dir.path().join("created").exists() || dir.path().join("late").exists() {
@@ -386,12 +403,21 @@ esac
     }
 
     #[tokio::test]
-    async fn failed_container_stop_is_not_reported_as_cancelled() {
+    async fn a_container_that_outlives_docker_run_is_removed() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("down"), "").unwrap();
-        let limit = Duration::from_millis(500);
-        let error = cancelled(docker(dir.path()), "running", limit).await;
-        let error = error.unwrap_err().to_string();
-        assert!(error.contains("did not confirm"), "{error}");
+        let outcome = ended(docker(dir.path()), "lost", REMOVAL).await;
+        assert_eq!(outcome.unwrap(), RunOutcome::Exited(125));
+        assert!(!dir.path().join("lost").exists());
+    }
+
+    #[tokio::test]
+    async fn a_container_that_may_still_run_is_an_error() {
+        for name in ["running", "lost"] {
+            let dir = tempfile::tempdir().unwrap();
+            std::fs::write(dir.path().join("down"), "").unwrap();
+            let limit = Duration::from_millis(500);
+            let error = ended(docker(dir.path()), name, limit).await.unwrap_err();
+            assert!(error.to_string().contains("did not confirm"), "{error}");
+        }
     }
 }

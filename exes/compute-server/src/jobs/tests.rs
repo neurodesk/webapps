@@ -298,16 +298,23 @@ async fn a_job_is_queued_until_the_runner_reports_running() {
     store.shutdown().await;
 }
 
-/// A container that could not be stopped blocks new work, also after a restart:
-/// the job is cancelled only once its container is gone.
+/// A job that could not be stopped blocks new work, also after a restart: it is
+/// cancelled only once nothing of it runs.
 #[tokio::test]
-async fn a_restart_stops_the_container_that_a_cancelled_job_left_running() {
-    struct Docker {
+async fn a_restart_does_not_take_a_job_for_cancelled_that_may_still_run() {
+    for kind in [RunnerKind::Docker, RunnerKind::Native] {
+        cancel_without_an_answer_and_restart(kind).await;
+    }
+}
+
+async fn cancel_without_an_answer_and_restart(kind: RunnerKind) {
+    struct Stuck {
+        kind: RunnerKind,
         answers: bool,
     }
-    impl Runner for Docker {
+    impl Runner for Stuck {
         fn kind(&self) -> RunnerKind {
-            RunnerKind::Docker
+            self.kind
         }
         fn paths(&self, _dir: &Path) -> crate::tools::ToolPaths {
             crate::tools::ToolPaths::container()
@@ -334,7 +341,7 @@ async fn a_restart_stops_the_container_that_a_cancelled_job_left_running() {
     std::fs::create_dir_all(job_dir.join("out")).unwrap();
     let start = |answers| {
         JobStore::new(
-            Arc::new(Docker { answers }),
+            Arc::new(Stuck { kind, answers }),
             crate::tools::registry(),
             options(dir.path()),
         )

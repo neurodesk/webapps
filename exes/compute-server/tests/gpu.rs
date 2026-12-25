@@ -82,7 +82,7 @@ case "$1" in
   info) printf ' Runtimes: io.containerd.runc.v2 nvidia runc\n Name: elsewhere\n'; exit ;;
   image) [ "$3" != unanswered ] || exec sleep 20; [ "$3" != absent ]; exit ;;
   rm) echo "$3" >> "$(dirname "$0")/removed"; exit ;;
-  pull) exit ;;
+  pull|container) exit ;;
 esac
 gpus= smi= image= name= last=
 for word; do
