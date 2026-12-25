@@ -81,7 +81,7 @@ export function parseSidecarJsonText(text: string): unknown {
   return JSON.parse(sanitizeJsonControlChars(text))
 }
 
-const WARNING_LINE_RE = /interslice distance varies|slices not equidistant|unable to rotate 3d volume|missing\s+\d*\s*(?:slice|image)|unable to equalize|slice\s+(?:thickness|spacing)\s+varies|unequal\s+slice/i
+const WARNING_LINE_RE = /interslice distance varies|slices not equidistant|unable to rotate 3d volume|missing\s+\d*\s*(?:slice|dicom\s+image|image)|file not large enough to store image data|unable to equalize|slice\s+(?:thickness|spacing)\s+varies|unequal\s+slice/i
 
 /** Extract unique warning lines (such as missing/unequal slice spacing) from dcm2niix console output. */
 export function extractDcm2niixWarnings(logLines: readonly string[]): string[] {

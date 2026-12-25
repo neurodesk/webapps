@@ -90,11 +90,13 @@ export async function seriesFromOutputs(files, { signal, warnings = [] } = {}) {
   }
   signal?.throwIfAborted();
   if (!series.length) throw new Error('No images produced. Choose a complete MRI DICOM series.');
-  // If dcm2niix logged warnings that did not match an _Eq companion, attach them to the series when unambiguous.
-  if (warnings.length && !series.some((item) => item.warnings.length)) {
+  // Attach any remaining warnings (e.g. unreadable input files or truncated slice warnings) to non-resampled series.
+  if (warnings.length) {
     const targets = series.length === 1 ? series : series.filter((item) => !item.resampled);
+    const attached = new Set(series.flatMap((item) => item.warnings));
+    const unattached = warnings.filter((warning) => !attached.has(warning));
     for (const item of targets) {
-      for (const warning of warnings) {
+      for (const warning of unattached) {
         if (!item.warnings.includes(warning)) item.warnings.push(warning);
       }
     }
@@ -107,10 +109,8 @@ export async function seriesFromOutputs(files, { signal, warnings = [] } = {}) {
   return series;
 }
 
-const TOKEN_FLAIR = /(?:^|[^a-z0-9])flair/;
-const TOKEN_T1 = /(?:^|[^a-z0-9]|(?:2|3)d)t1(?:$|[^0-9]|[23]d)|(?:^|[^a-z0-9])(?:mp2?rage|spgr|bravo)/;
-const TOKEN_T2 = /(?:^|[^a-z0-9]|(?:2|3)d)t2(?:$|[^0-9]|[23]d)|(?:^|[^a-z0-9])(?:space|cube)(?=$|[^a-z0-9])/;
-const TOKEN_DWI = /(?:^|[^a-z0-9])(?:dwi|dti|diffusion)/;
+// Words that end in "t1"/"t2" by accident (such as REST1 or TEST1) rather than T1w/T2w contrast labels.
+const NON_CONTRAST_T12 = /(?:^|[^a-z])(?:rest|test|contrast|fast|first|last|list|best|visit|part|start|short|shift|drift|event|point|count|front|pilot|chest|wrist|breast|heart|ghost|set)[12](?=$|[^a-z])/g;
 
 export function suggestType(item) {
   if (item.resampled) return 'exclude';
@@ -125,12 +125,11 @@ export function suggestType(item) {
     return 'dwi';
   }
   if (/reverse|topup|se[_ -]?epi|\bb0\b|bzero/.test(text)) return 'epi';
-  if (TOKEN_DWI.test(text)) return 'dwi';
-  // 4D time series (e.g. BOLD fMRI) cannot be 3D anatomical scans.
-  if (item.volumes > 1) return 'exclude';
-  if (TOKEN_FLAIR.test(text)) return 'FLAIR';
-  if (TOKEN_T1.test(text)) return 'T1w';
-  if (TOKEN_T2.test(text)) return 'T2w';
+  const contrastText = text.replace(NON_CONTRAST_T12, ' ');
+  if (/flair/.test(text)) return item.volumes > 1 ? 'exclude' : 'FLAIR';
+  if (/t1|mprage|spgr|bravo/.test(contrastText)) return item.volumes > 1 ? 'exclude' : 'T1w';
+  if (/t2|space|cube/.test(contrastText)) return item.volumes > 1 ? 'exclude' : 'T2w';
+  if (/dwi|dti|diffusion/.test(text)) return 'dwi';
   return 'exclude';
 }
 

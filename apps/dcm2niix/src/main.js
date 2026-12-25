@@ -308,7 +308,11 @@ async function loadFiles(inputs, signal) {
           if (line.trim()) log.log(line, /warning|interslice|not equidistant|missing/i.test(line) ? 'warning' : 'info');
         },
       });
-      const warnings = extractDcm2niixWarnings(dcm2niixLog);
+      const converterWarnings = extractDcm2niixWarnings(dcm2niixLog);
+      const unreadableWarning = examination.unreadableCount
+        ? `${examination.unreadableCount} of ${examination.totalFiles} file${examination.totalFiles === 1 ? '' : 's'} could not be read (${examination.files.length} converted)`
+        : '';
+      const warnings = unreadableWarning ? [...converterWarnings, unreadableWarning] : converterWarnings;
       const converted = await seriesFromOutputs(outputs, { signal, warnings });
       signal.throwIfAborted();
       if (current !== generation) throw new DOMException('Input replaced', 'AbortError');
@@ -321,9 +325,9 @@ async function loadFiles(inputs, signal) {
       $('fileInfo').textContent = `${examination.files.length} DICOM files · ${series.length} acquisitions${skippedSummary}`;
       const seriesWarnings = series.flatMap((item) => item.warnings || []);
       const allWarnings = [...new Set([...warnings, ...seriesWarnings])];
-      const spacingWarn = allWarnings.some((line) => /equidistant|interslice|missing/i.test(line));
+      const spacingWarn = allWarnings.some((line) => /equidistant|interslice|missing|not large enough/i.test(line));
       $('location').textContent = allWarnings.length
-        ? `${series.length} converted acquisitions · warning: ${spacingWarn ? 'missing or unequal slices' : 'check technical log'}`
+        ? `${series.length} converted acquisitions · warning: ${spacingWarn ? 'missing or unequal slices' : unreadableWarning || 'check technical log'}`
         : `${series.length} converted acquisitions · review before export`;
       if (examination.skippedDetails?.length) {
         for (const { path, reason } of examination.skippedDetails) log.log(`Skipped ${path}: ${reason}`, 'warning');
@@ -331,9 +335,13 @@ async function loadFiles(inputs, signal) {
         log.log(`${examination.skipped} ancillary files skipped.`);
       }
       if (allWarnings.length) {
-        const message = spacingWarn
-          ? 'Conversion complete · warning: missing or unequal slices — review series before export'
-          : `Conversion complete · ${allWarnings.length} warning${allWarnings.length === 1 ? '' : 's'} — review log and series`;
+        const message = spacingWarn && unreadableWarning
+          ? `Conversion complete · warning: ${unreadableWarning}; missing or unequal slices`
+          : spacingWarn
+            ? 'Conversion complete · warning: missing or unequal slices — review series before export'
+            : unreadableWarning
+              ? `Conversion complete · warning: ${unreadableWarning}`
+              : `Conversion complete · ${allWarnings.length} warning${allWarnings.length === 1 ? '' : 's'} — review log and series`;
         progress.end(message);
         log.log(message, 'warning');
       } else {

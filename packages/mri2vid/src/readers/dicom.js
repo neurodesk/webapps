@@ -459,17 +459,32 @@ function decodeFramePixels(ctx, rows, cols, spp, bitsAllocated, pixelRep, planar
   const perFrame = nPix * spp;
   const bytesPerSample = bitsAllocated === 8 ? 1 : 2;
   const frameBytes = perFrame * bytesPerSample;
-  const base = pd.pixelOffset + frameIndex * frameBytes;
+  const frameRelBase = frameIndex * frameBytes;
+  const base = pd.pixelOffset + frameRelBase;
   if (base + frameBytes > pd.pixelOffset + pd.pixelLength) {
     throw new DicomError('Pixel data shorter than declared frame geometry');
   }
+  // In Explicit VR Big Endian with VR=OW and 8-bit samples, two 8-bit pixels are packed
+  // per 16-bit big-endian word, so each adjacent byte pair (2k, 2k+1) is swapped on disk.
+  const swapOwBytes = !littleEndian && bytesPerSample === 1 && pd.vr === 'OW';
+  if (swapOwBytes && (frameRelBase + frameBytes - 1) >= pd.pixelLength) {
+    throw new DicomError('Pixel data shorter than declared frame geometry');
+  }
+  const byteOffset = (relOffset) => {
+    const mapped = swapOwBytes ? (relOffset ^ 1) : relOffset;
+    if (mapped >= pd.pixelLength) throw new DicomError('Pixel data shorter than declared frame geometry');
+    return pd.pixelOffset + mapped;
+  };
 
   if (spp === 1) {
     const out = bitsAllocated === 8
       ? (pixelRep ? new Int8Array(nPix) : new Uint8Array(nPix))
       : (pixelRep ? new Int16Array(nPix) : new Uint16Array(nPix));
     if (bytesPerSample === 1) {
-      for (let i = 0; i < nPix; i++) out[i] = pixelRep ? view.getInt8(base + i) : view.getUint8(base + i);
+      for (let i = 0; i < nPix; i++) {
+        const off = byteOffset(frameRelBase + i);
+        out[i] = pixelRep ? view.getInt8(off) : view.getUint8(off);
+      }
     } else {
       for (let i = 0; i < nPix; i++) out[i] = pixelRep ? view.getInt16(base + i * 2, littleEndian) : view.getUint16(base + i * 2, littleEndian);
     }
@@ -481,14 +496,14 @@ function decodeFramePixels(ctx, rows, cols, spp, bitsAllocated, pixelRep, planar
   if (planar === 1) {
     // Planar: all R, then all G, then all B for this frame.
     for (let ch = 0; ch < 3; ch++) {
-      const cbase = base + ch * nPix;
-      for (let p = 0; p < nPix; p++) out[p * 3 + ch] = view.getUint8(cbase + p);
+      const cRelBase = frameRelBase + ch * nPix;
+      for (let p = 0; p < nPix; p++) out[p * 3 + ch] = view.getUint8(byteOffset(cRelBase + p));
     }
   } else {
     for (let p = 0; p < nPix; p++) {
-      out[p * 3] = view.getUint8(base + p * 3);
-      out[p * 3 + 1] = view.getUint8(base + p * 3 + 1);
-      out[p * 3 + 2] = view.getUint8(base + p * 3 + 2);
+      out[p * 3] = view.getUint8(byteOffset(frameRelBase + p * 3));
+      out[p * 3 + 1] = view.getUint8(byteOffset(frameRelBase + p * 3 + 1));
+      out[p * 3 + 2] = view.getUint8(byteOffset(frameRelBase + p * 3 + 2));
     }
   }
   return out;

@@ -410,13 +410,34 @@ test('REST1 4D fMRI is excluded rather than suggested as T1w, and 4D anatomical 
     assert.ok(errors.some((error) => error.field === 'type' && /3D \(1 volume\)/.test(error.message)), type);
   }
 
-  // Ordinary 3D anatomical names (including Philips T1W3D and GE 3D_Ax_T1_MP_RAGE) still suggest T1w/T2w.
+  // Standard scanner names keep expected T1w/T2w/FLAIR/exclude suggestions, while words ending in t1/t2 stay excluded.
   for (const [desc, expected] of [
+    ['t1_mprage_sag', 'T1w'],
+    ['T2_space', 'T2w'],
+    ['3D_FLAIR', 'FLAIR'],
+    ['T1_FLAIR', 'FLAIR'],
+    ['T2FLAIR', 'FLAIR'],
+    ['t2flair_tra', 'FLAIR'],
+    ['mp2rage_INV1', 'exclude'],
+    ['mp2rage_INV2', 'exclude'],
+    ['mp2rage_UNI', 'exclude'],
+    ['Sag FSPGR', 'T1w'],
+    ['FSPGR_3D', 'T1w'],
+    ['sT1W_3D_TFE', 'T1w'],
+    ['AXT1', 'T1w'],
+    ['MEMPRAGE_4e_p2', 'T1w'],
+    ['3DBRAVO', 'T1w'],
+    ['sT2W_TSE', 'T2w'],
+    ['AXT2', 'T2w'],
     ['05_3D_Ax_T1_MP_RAGE_R22', 'T1w'],
     ['AnatBrain_T1W3D', 'T1w'],
     ['t1_gre_fsp_3d_sag', 'T1w'],
     ['T2_SPACE_3D', 'T2w'],
+    ['REST1', 'exclude'],
     ['rfMRI_REST1', 'exclude'],
+    ['TEST1', 'exclude'],
+    ['REST2', 'exclude'],
+    ['contrast1', 'exclude'],
     ['FAST2_bold', 'exclude'],
   ]) {
     const [item] = await seriesFromOutputs([

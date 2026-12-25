@@ -288,4 +288,44 @@ test('Explicit VR Big Endian headers, sequences, numeric VRs and pixels are read
   const { readDicomFrames } = await import('../src/readers/dicom.js');
   const [frame] = readDicomFrames(arrayBuffer(buffer), 'be.dcm');
   assert.deepEqual([...frame.pixels], [1234, -56, 32000, 0]);
+
+  // Explicit VR Big Endian 8-bit OW grayscale packs two pixels per 16-bit big-endian word (byte-swapped).
+  const owGray = dicomFile('1.2.840.10008.1.2.2', [
+    explicitBE(0x0028, 0x0002, 'US', uint16BE(1)),
+    explicitBE(0x0028, 0x0004, 'CS', 'MONOCHROME2'),
+    explicitBE(0x0028, 0x0010, 'US', uint16BE(2)),
+    explicitBE(0x0028, 0x0011, 'US', uint16BE(3)),
+    explicitBE(0x0028, 0x0100, 'US', uint16BE(8)),
+    explicitBE(0x0028, 0x0103, 'US', uint16BE(0)),
+    explicitBE(0x7fe0, 0x0010, 'OW', Buffer.from([228, 87, 107, 203, 150, 146])),
+  ]);
+  assert.deepEqual([...readDicomFrames(arrayBuffer(owGray), 'u8ow_B.dcm')[0].pixels], [87, 228, 203, 107, 146, 150]);
+
+  // Explicit VR Big Endian 8-bit OW odd-length RGB (3x1x3 = 9 bytes padded to 10-byte OW): each word pair swaps.
+  const owRgbOdd = dicomFile('1.2.840.10008.1.2.2', [
+    explicitBE(0x0028, 0x0002, 'US', uint16BE(3)),
+    explicitBE(0x0028, 0x0004, 'CS', 'RGB'),
+    explicitBE(0x0028, 0x0006, 'US', uint16BE(0)),
+    explicitBE(0x0028, 0x0010, 'US', uint16BE(1)),
+    explicitBE(0x0028, 0x0011, 'US', uint16BE(3)),
+    explicitBE(0x0028, 0x0100, 'US', uint16BE(8)),
+    explicitBE(0x0028, 0x0103, 'US', uint16BE(0)),
+    explicitBE(0x7fe0, 0x0010, 'OW', Buffer.from([141, 166, 166, 52, 52, 141, 10, 20, 0, 30])),
+  ]);
+  assert.deepEqual(
+    [...readDicomFrames(arrayBuffer(owRgbOdd), 'SC_rgb_small_odd_big_endian.dcm')[0].pixels],
+    [166, 141, 52, 166, 141, 52, 20, 10, 30],
+  );
+
+  // Explicit VR Big Endian 8-bit OB is a byte stream and must NOT be byte-swapped.
+  const obGray = dicomFile('1.2.840.10008.1.2.2', [
+    explicitBE(0x0028, 0x0002, 'US', uint16BE(1)),
+    explicitBE(0x0028, 0x0004, 'CS', 'MONOCHROME2'),
+    explicitBE(0x0028, 0x0010, 'US', uint16BE(1)),
+    explicitBE(0x0028, 0x0011, 'US', uint16BE(4)),
+    explicitBE(0x0028, 0x0100, 'US', uint16BE(8)),
+    explicitBE(0x0028, 0x0103, 'US', uint16BE(0)),
+    explicitBE(0x7fe0, 0x0010, 'OB', Buffer.from([10, 20, 30, 40])),
+  ]);
+  assert.deepEqual([...readDicomFrames(arrayBuffer(obGray), 'u8ob_B.dcm')[0].pixels], [10, 20, 30, 40]);
 });

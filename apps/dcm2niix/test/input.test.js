@@ -56,16 +56,20 @@ test('non-MR secondary capture and empty or tiny .dcm files are skipped when MR 
   const screenSave = new File([otBytes], 'screensave.dcm');
   const empty = new File([], 'empty.dcm');
   const small = new File([new Uint8Array(60)], 'small.dcm');
+  const truncatedNoExt = new File([new Uint8Array(60)], 'MR.1.2.840.9999.130');
 
-  const mixed = await examinationFiles([...source, screenSave, empty, small]);
+  const mixed = await examinationFiles([...source, screenSave, empty, small, truncatedNoExt]);
   assert.equal(mixed.files.length, source.length);
-  assert.equal(mixed.skipped, 3);
+  assert.equal(mixed.skipped, 4);
+  assert.equal(mixed.unreadableCount, 3);
+  assert.equal(mixed.totalFiles, source.length + 4);
   assert.deepEqual(
-    mixed.skippedDetails.map(({ path, reason }) => [path, reason]),
+    mixed.skippedDetails.map(({ path, reason, kind }) => [path, reason, kind]),
     [
-      ['screensave.dcm', 'non-MR modality (OT)'],
-      ['empty.dcm', 'File too small to be a DICOM image'],
-      ['small.dcm', 'File too small to be a DICOM image'],
+      ['screensave.dcm', 'non-MR modality (OT)', 'non-mr'],
+      ['empty.dcm', 'File too small to be a DICOM image', 'unreadable'],
+      ['small.dcm', 'File too small to be a DICOM image', 'unreadable'],
+      ['MR.1.2.840.9999.130', 'File too small to be a DICOM image', 'unreadable'],
     ],
   );
 

@@ -250,12 +250,16 @@ test('extractDcm2niixWarnings surfaces missing-slice warnings and readImageSerie
     'Warning: Missing GE protocol data block (0025,101B)',
     'Warning: Interslice distance varies in this volume (incompatible with NIfTI format).',
     'Missing 3 slices: slices not equidistant: 1.19999 != 4.8',
+    'Warning: File not large enough to store image data: /i/0001.dcm',
+    'Error: Missing images. Found 127 images, expected 130 slices per volume',
     'Warning: Interslice distance varies in this volume (incompatible with NIfTI format).',
     'Conversion required 0.42s',
   ];
   assert.deepEqual(extractDcm2niixWarnings(log), [
     'Warning: Interslice distance varies in this volume (incompatible with NIfTI format).',
     'Missing 3 slices: slices not equidistant: 1.19999 != 4.8',
+    'Warning: File not large enough to store image data: /i/0001.dcm',
+    'Error: Missing images. Found 127 images, expected 130 slices per volume',
   ]);
   assert.equal(isEquidistantResampleName('t1_mprage_Eq_1.nii.gz'), true);
   assert.equal(isEquidistantResampleName('t1_mprage_Eq.nii'), true);
@@ -280,7 +284,7 @@ test('extractDcm2niixWarnings surfaces missing-slice warnings and readImageSerie
   } finally {
     globalThis.Worker = OriginalWorker;
   }
-  assert.equal(seen.length, 2);
+  assert.equal(seen.length, 4);
   assert.match(seen[0], /Interslice distance varies/);
 });
 

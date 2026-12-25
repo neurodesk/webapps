@@ -93,6 +93,7 @@ export async function examinationFiles(files, { signal } = {}) {
   const images = [];
   const skippedDetails = [];
   let skipped = 0;
+  let unreadableCount = 0;
   let nonMr = 0;
   for (const file of files) {
     signal?.throwIfAborted();
@@ -101,9 +102,10 @@ export async function examinationFiles(files, { signal } = {}) {
     const bytes = new Uint8Array(prefix);
     const preamble = bytes.length >= 132 && new TextDecoder().decode(bytes.subarray(128, 132)) === 'DICM';
     const group = bytes.length >= 2 ? bytes[0] | bytes[1] << 8 : 0;
-    if (!preamble && group !== 2 && group !== 8 && !/\.(dcm|ima)$/i.test(file.name)) {
+    const truncatedPreamble = bytes.length > 0 && bytes.length < 132 && bytes.every((b) => b === 0);
+    if (!preamble && !truncatedPreamble && group !== 2 && group !== 8 && !/\.(dcm|ima)$/i.test(file.name)) {
       skipped++;
-      skippedDetails.push({ path: displayPath(file), reason: 'not a DICOM file' });
+      skippedDetails.push({ path: displayPath(file), reason: 'not a DICOM file', kind: 'non-dicom' });
       continue;
     }
     let map;
@@ -113,20 +115,21 @@ export async function examinationFiles(files, { signal } = {}) {
     } catch (error) {
       if (signal?.aborted || error?.name === 'AbortError') throw error;
       skipped++;
-      skippedDetails.push({ path: displayPath(file), reason: error?.message || 'unreadable DICOM header' });
+      unreadableCount++;
+      skippedDetails.push({ path: displayPath(file), reason: error?.message || 'unreadable DICOM header', kind: 'unreadable' });
       continue;
     }
     if (!map.has(0x00280010) || !map.has(0x00280011)) {
       if (!complete && file.size > HEADER_BYTES) throw new Error('A DICOM header exceeds the supported 8 MiB prefix.');
       skipped++;
-      skippedDetails.push({ path: displayPath(file), reason: 'no image pixel rows or columns' });
+      skippedDetails.push({ path: displayPath(file), reason: 'no image pixel rows or columns', kind: 'non-dicom' });
       continue;
     }
     const modality = text(map, 0x00080060);
     if (modality && modality !== 'MR') {
       nonMr++;
       skipped++;
-      skippedDetails.push({ path: displayPath(file), reason: `non-MR modality (${modality})` });
+      skippedDetails.push({ path: displayPath(file), reason: `non-MR modality (${modality})`, kind: 'non-mr' });
       continue;
     }
     const study = text(map, 0x0020000d);
@@ -143,5 +146,5 @@ export async function examinationFiles(files, { signal } = {}) {
     if (first) throw new Error(`No MRI DICOM images found (${first.path}: ${first.reason}).`);
     throw new Error('No MRI DICOM images found in the selected input.');
   }
-  return { files: images, skipped, skippedDetails };
+  return { files: images, skipped, unreadableCount, totalFiles: files.length, skippedDetails };
 }
