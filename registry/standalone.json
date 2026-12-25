@@ -4463,39 +4463,39 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.4.20261220",
-          "url": "https://github.com/neurodesk/webapps/releases/download/ants-denoise-v0.4.20261220/ants-denoise-0.4.20261220-linux-x64.tar.gz",
-          "sha256": "fc202617e0ea3165429d45290a1ded3ebbf4eeee4c94783825724edd4122dd38",
-          "bytes": 45737872,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/ants-denoise-v0.4.20261220/ants-denoise-0.4.20261220-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf ants-denoise-0.4.20261220-linux-x64.tar.gz\n./ants-denoise-0.4.20261220-linux-x64/ants-denoise scan.nii.gz results",
+          "version": "0.5.20261225",
+          "url": "https://github.com/neurodesk/webapps/releases/download/ants-denoise-v0.5.20261225/ants-denoise-0.5.20261225-linux-x64.tar.gz",
+          "sha256": "3e099af51a00644c6284d1c3be634d8d2a9fbc9d40663586d1e731191ac312d8",
+          "bytes": 45735280,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/ants-denoise-v0.5.20261225/ants-denoise-0.5.20261225-linux-x64.tar.gz.validation.txt",
+          "command": "tar -xzf ants-denoise-0.5.20261225-linux-x64.tar.gz\n./ants-denoise-0.5.20261225-linux-x64/ants-denoise scan.nii.gz results",
           "scanner": {
             "displayName": "ANTs DenoiseImage",
-            "descriptorSha256": "33599e2a8c69f8a1a74ec5fa7bd70ec69541affc7fbdfdc70c1082ed6769ee4b"
+            "descriptorSha256": "694ebc4c7728e58953889a02ae43801715f05181e9234a0ede8d0695d4abcda2"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.4.20261220",
-          "url": "https://github.com/neurodesk/webapps/releases/download/ants-denoise-v0.4.20261220/ants-denoise-0.4.20261220-macos-arm64.pkg",
-          "sha256": "bba6c447a4b1c660fdc55f27c30ee18094f0169f83244744d92a9cdeeb5751a5",
-          "bytes": 39187916,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/ants-denoise-v0.4.20261220/ants-denoise-0.4.20261220-macos-arm64.pkg.validation.txt",
-          "command": "sudo installer -pkg ants-denoise-0.4.20261220-macos-arm64.pkg -target /\nants-denoise self-check\nants-denoise scan.nii.gz results"
+          "version": "0.5.20261225",
+          "url": "https://github.com/neurodesk/webapps/releases/download/ants-denoise-v0.5.20261225/ants-denoise-0.5.20261225-macos-arm64.pkg",
+          "sha256": "dc7d54dcff2aac3d06587720865f92a438d7ad3353e72f898bfac3d054343a4f",
+          "bytes": 39187968,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/ants-denoise-v0.5.20261225/ants-denoise-0.5.20261225-macos-arm64.pkg.validation.txt",
+          "command": "sudo installer -pkg ants-denoise-0.5.20261225-macos-arm64.pkg -target /\nants-denoise self-check\nants-denoise scan.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.4.20261220",
-          "url": "https://github.com/neurodesk/webapps/releases/download/ants-denoise-v0.4.20261220/ants-denoise-0.4.20261220-windows-x64.zip",
-          "sha256": "99643d53a895792d4ec2d3867e979cd5bb4bca12696a64be7e6f4d96426be704",
-          "bytes": 35398955,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/ants-denoise-v0.4.20261220/ants-denoise-0.4.20261220-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\ants-denoise-0.4.20261220-windows-x64.zip -DestinationPath .\n.\\ants-denoise-0.4.20261220-windows-x64\\ants-denoise.exe scan.nii.gz results",
+          "version": "0.5.20261225",
+          "url": "https://github.com/neurodesk/webapps/releases/download/ants-denoise-v0.5.20261225/ants-denoise-0.5.20261225-windows-x64.zip",
+          "sha256": "633479ce5a41542a42dc5eb40014760e61c10fe23687edf4822d2f88196a23d2",
+          "bytes": 35397536,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/ants-denoise-v0.5.20261225/ants-denoise-0.5.20261225-windows-x64.zip.validation.txt",
+          "command": "Expand-Archive -Path .\\ants-denoise-0.5.20261225-windows-x64.zip -DestinationPath .\n.\\ants-denoise-0.5.20261225-windows-x64\\ants-denoise.exe scan.nii.gz results",
           "scanner": {
             "displayName": "ANTs DenoiseImage",
-            "descriptorSha256": "af3b9631c08ec3da2bdb31728416efe2c4701678a113b5aee34691e0777c06bb"
+            "descriptorSha256": "2c345210499347add7ffad7d12d9f360415089a47a5993eca465ed8876d46107"
           }
         }
       ],
