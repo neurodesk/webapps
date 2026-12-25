@@ -187,7 +187,13 @@ function renderReportHtml(result) {
       ["Pos (1-based)", "Signal", "Support reads", "Depth", "Support %", "Est. size / clip (bp)", "Features"],
       structuralAlerts.map((a) => [
         a.pos.toLocaleString(),
-        a.kind === "ANCHOR_INS" ? "Insertion (split)" : a.kind === "ANCHOR_DEL" ? "Deletion (split)" : `Soft-clip (${a.side})`,
+        a.kind === "ANCHOR_INS"
+          ? "Insertion (split)"
+          : a.kind === "ANCHOR_DEL"
+            ? "Deletion (split)"
+            : a.kind === "MIXED_INS"
+              ? "Mixed insertions"
+              : `Soft-clip (${a.side})`,
         String(a.clipCount),
         String(a.depth),
         `${(a.clipFraction * 100).toFixed(1)}%`,
@@ -423,7 +429,7 @@ async function runAnalysis(externalSignal, overrideParams) {
     $("outputSection").open = true;
 
     const alertTag = result.structuralAlerts?.length
-      ? `, ${result.structuralAlerts.length} soft-clip breakpoint(s)`
+      ? `, ${result.structuralAlerts.length} structural alert(s)`
       : "";
     const doneMsg = `Verified ${result.plasmidName}: ${result.variants.length} discrepancy(ies), ${result.dropoutRegions.length} dropout(s)${alertTag}`;
     for (const w of result.warnings ?? []) log.log(`Notice: ${w}`, "warn", "analysis");

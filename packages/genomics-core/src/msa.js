@@ -11,13 +11,13 @@ const DNA_CHARS = new Set(['A', 'C', 'G', 'T', 'U', 'N']);
 export function detectMsaFormat(text) {
   const lines = String(text ?? '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   if (!lines.length) throw new Error('Alignment file is empty.');
+  if (lines[0].startsWith('>')) return 'fasta';
   if (
     /^(?:CLUSTAL|MUSCLE|PROBCONS|MSAPROBS|KALIGN|T-COFFEE)\b/i.test(lines[0])
     || /\b(?:multiple sequence alignment|in ClustalW format)\s*$/i.test(lines[0])
   ) {
     return 'clustal';
   }
-  if (lines[0].startsWith('>')) return 'fasta';
   throw new Error('Unsupported alignment format. Provide an aligned FASTA (>.afa/.fasta) or Clustal (.aln/.clustal) file.');
 }
 

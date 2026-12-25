@@ -446,8 +446,8 @@ export function runInSilicoPcr(templates, forwardPrimer, reversePrimer, {
           };
           if (
             !shortestOverLimit
-            || candidateOver.mismatches < shortestOverLimit.mismatches
-            || (candidateOver.mismatches === shortestOverLimit.mismatches && candidateOver.length < shortestOverLimit.length)
+            || candidateOver.length < shortestOverLimit.length
+            || (candidateOver.length === shortestOverLimit.length && candidateOver.mismatches < shortestOverLimit.mismatches)
           ) {
             shortestOverLimit = candidateOver;
           }

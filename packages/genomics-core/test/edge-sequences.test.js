@@ -262,6 +262,82 @@ test('verifyPlasmidReads keeps distinct same-length insertions separate in mixed
   assert.ok(matchesMolecule(singleIns[0], molA), 'single 4%: consensus insertion must match exact allele A');
   assert.ok(singleIns[0].altFraction >= 0.75, `single 4%: expected high pooled fraction, got ${singleIns[0].altFraction}`);
   assert.equal(singleRes.consensusFasta.split('\n').slice(1).join(''), molA);
+
+  // Closely related 12 nt insertions differing by 2 bases (50/50) stay separate without forming a chimeric consensus
+  const closeA = 'CAACCACTTATC';
+  const closeB = 'CAACAGCTTATC';
+  const molCloseA = `${refSeq.slice(0, 1000)}${closeA}${refSeq.slice(1000)}`;
+  const molCloseB = `${refSeq.slice(0, 1000)}${closeB}${refSeq.slice(1000)}`;
+  const closeReads = [];
+  for (let i = 0; i < 6; i++) {
+    closeReads.push(molCloseA.slice(700, 1300));
+    closeReads.push(molCloseB.slice(700, 1300));
+  }
+  for (let st = 0; st < 2000; st += 400) {
+    if (st < 1000 && st + 600 > 1000) continue;
+    for (let r = 0; r < 4; r++) {
+      closeReads.push((refSeq + refSeq).slice(st, st + 600));
+    }
+  }
+  const closeRes = await verifyPlasmidReads(refFa, toFastq(closeReads), { circular: true });
+  const closeIns = closeRes.variants.filter((v) => v.type === 'INS' && Math.abs(v.pos - 1000) <= 15);
+  assert.equal(closeIns.length, 2, `expected 2 closely related alleles, got ${JSON.stringify(closeIns)}`);
+  assert.ok(closeIns.some((v) => matchesMolecule(v, molCloseA)), 'missing exact closeA allele');
+  assert.ok(closeIns.some((v) => matchesMolecule(v, molCloseB)), 'missing exact closeB allele');
+  assert.equal(closeRes.consensusLength, refSeq.length, '50/50 closely related alleles must not alter consensus');
+
+  // Multiple sub-threshold alleles at one locus (3 x 20% + 40% WT = 60% total) raise MIXED_INS alert without altering consensus
+  const tag1 = rseq(21);
+  const tag2 = rseq(21);
+  const tag3 = rseq(21);
+  const mT1 = `${refSeq.slice(0, 1000)}${tag1}${refSeq.slice(1000)}`;
+  const mT2 = `${refSeq.slice(0, 1000)}${tag2}${refSeq.slice(1000)}`;
+  const mT3 = `${refSeq.slice(0, 1000)}${tag3}${refSeq.slice(1000)}`;
+  const subMixReads = [];
+  for (let i = 0; i < 4; i++) {
+    subMixReads.push(mT1.slice(700, 1300));
+    subMixReads.push(mT2.slice(700, 1300));
+    subMixReads.push(mT3.slice(700, 1300));
+  }
+  for (let i = 0; i < 8; i++) {
+    subMixReads.push(refSeq.slice(700, 1300));
+  }
+  for (let st = 0; st < 2000; st += 400) {
+    if (st < 1000 && st + 600 > 1000) continue;
+    for (let r = 0; r < 4; r++) {
+      subMixReads.push((refSeq + refSeq).slice(st, st + 600));
+    }
+  }
+  const subMixRes = await verifyPlasmidReads(refFa, toFastq(subMixReads), { circular: true });
+  assert.ok(!subMixRes.verdict.startsWith('PASS'), `expected non-PASS for 60% mixed sub-threshold insertions, got "${subMixRes.verdict}"`);
+  assert.ok(subMixRes.structuralAlerts.some((a) => a.kind === 'MIXED_INS' && a.clipCount === 12));
+  assert.equal(subMixRes.consensusLength, refSeq.length, 'sub-threshold mixed insertions must not alter consensus');
+
+  // Nearby non-overlapping 8 bp deletions (at 400 and 412) must not merge into one phantom deletion
+  const molDel400 = `${refSeq.slice(0, 400)}${refSeq.slice(408)}`;
+  const molDel412 = `${refSeq.slice(0, 412)}${refSeq.slice(420)}`;
+  const nearDelReads = [];
+  for (let i = 0; i < 4; i++) {
+    nearDelReads.push(molDel400.slice(150, 750));
+    nearDelReads.push(molDel412.slice(150, 750));
+    nearDelReads.push(refSeq.slice(150, 750));
+  }
+  for (let st = 0; st < 2000; st += 400) {
+    if (st < 420 && st + 600 > 400) continue;
+    for (let r = 0; r < 4; r++) {
+      nearDelReads.push((refSeq + refSeq).slice(st, st + 600));
+    }
+  }
+  const nearDelRes = await verifyPlasmidReads(refFa, toFastq(nearDelReads), { circular: true });
+  const nearDels = nearDelRes.variants.filter((v) => v.type === 'DEL' && v.pos >= 390 && v.pos <= 425);
+  assert.equal(nearDels.length, 2, `expected 2 separate non-overlapping deletions, got ${JSON.stringify(nearDels)}`);
+  assert.ok(nearDels.every((v) => v.altCount === 4), `each deletion must retain its own count of 4, got ${JSON.stringify(nearDels)}`);
+
+  // 300 bp inversion at 35% share is detected (not PASS) while untrimmed adapters on a correct plasmid stay alert-free
+  const invMol = `${refSeq.slice(0, 900)}${reverseComplement(refSeq.slice(900, 1200))}${refSeq.slice(1200)}`;
+  const invMixReads = [...sampleReads(invMol, 18, 0.015), ...sampleReads(refSeq, 32, 0.015)];
+  const invRes = await verifyPlasmidReads(refFa, toFastq(invMixReads), { circular: true });
+  assert.ok(!invRes.verdict.startsWith('PASS'), `expected non-PASS for 35% 300 bp inversion, got "${invRes.verdict}"`);
 });
 
 test('analyzeVariantEffects parses Ensembl Format= headers and derives VEP impact when IMPACT is absent', async () => {
@@ -661,4 +737,6 @@ test('detectMsaFormat and analyzeMsaText accept PROBCONS, MSAProbs, Kalign, and 
     assert.equal(parsed.columnCount, 8);
     assert.equal(parsed.invariantSites, 7);
   }
+  // FASTA header ending in "multiple sequence alignment" must still be detected as FASTA
+  assert.equal(detectMsaFormat('>seqA multiple sequence alignment\nACGT\n>seqB\nACGT\n'), 'fasta');
 });

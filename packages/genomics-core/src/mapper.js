@@ -1009,6 +1009,19 @@ function shiftInsertionToAnchor(refSeq, L, isCircular, itemPos, itemSeq, targetP
   return `${bridge}${itemSeq}`.slice(0, itemSeq.length);
 }
 
+function deletionsCanPool(refSeq, L, isCircular, s1, l1, s2, l2) {
+  const delta = signedCircularDelta(s1, s2, L, isCircular);
+  const overlap = Math.max(0, Math.min(l1, delta + l2) - Math.max(0, delta));
+  if (overlap >= Math.max(l1, l2) * 0.5) return true;
+  const shift = Math.abs(delta);
+  if (l1 !== l2 || shift === 0 || shift > 15) return false;
+  const lo = delta >= 0 ? s1 : s2;
+  const win = sliceRefWrapped(refSeq, L, isCircular, lo, shift + l1);
+  const off1 = delta >= 0 ? 0 : shift;
+  const off2 = delta >= 0 ? shift : 0;
+  return `${win.slice(0, off1)}${win.slice(off1 + l1)}` === `${win.slice(0, off2)}${win.slice(off2 + l2)}`;
+}
+
 function extractClipOut(seq, start, len, side, maxLen = 20) {
   const n = Math.min(len, maxLen);
   if (side === 'right') {
@@ -1858,6 +1871,8 @@ export async function verifyPlasmidReads(referenceSource, readSources, {
   // Long indels (>= 8 bp) are pooled by locus and similar length so noisy long-read copies are not fragmented
   const POOL_MIN_INDEL_LEN = 8;
   const MIN_STRUCTURAL_CLIP = 25;
+  // Only reads ending within 35% of a breakpoint soft-clip, so breakpoint clip fraction is lower than total variant allele share.
+  const MIN_STRUCTURAL_CLIP_FRACTION = 0.12;
   const indexedSeqLen = index.indexedSeqs[0].seq.length;
   const deletionsByKey = new Map(); // `${start}:${len}` -> { start, len, count }
   const insertionsByPos = new Map(); // anchorPos -> Map(insSeq -> count)
@@ -2208,7 +2223,7 @@ export async function verifyPlasmidReads(referenceSource, readSources, {
           if (cl.locusGroup !== lg) continue;
           const lenTol = Math.max(5, Math.round(cl.centerLen * 0.25));
           const diff = Math.abs(d.len - cl.centerLen);
-          if (diff <= lenTol && diff < bestDiff) {
+          if (diff <= lenTol && diff < bestDiff && deletionsCanPool(refSeq, L, isCircular, d.start, d.len, cl.centerStart, cl.centerLen)) {
             bestDiff = diff;
             target = cl;
           }
@@ -2344,7 +2359,9 @@ export async function verifyPlasmidReads(referenceSource, readSources, {
     }
   }
 
-  // Pool long insertions (>= 8 bp) by anchor locus (±15 bp), then split distinct alleles by haplotype edit distance
+  const structuralAlerts = [];
+
+  // Pool long insertions (>= 8 bp) by anchor locus (±15 bp), preserving independently supported exact haplotypes before assigning noisy reads
   if (longInsertions.length > 0) {
     longInsertions.sort((a, b) => a.anchorPos - b.anchorPos);
     const insClusters = [];
@@ -2363,6 +2380,7 @@ export async function verifyPlasmidReads(referenceSource, readSources, {
       }
     }
     for (const cl of insClusters) {
+      signal?.throwIfAborted();
       // Keep the longest insertion per read at this locus so a fragmented sub-indel does not shadow the full allele
       const byRead = new Map();
       for (const item of cl.items) {
@@ -2371,22 +2389,66 @@ export async function verifyPlasmidReads(referenceSource, readSources, {
       }
       const locusItems = [...byRead.values()];
 
-      // Seed sequence sub-clusters by most frequent exact sequence, then modal length, so noisy short fragments never split a true allele
-      const seqFreq = new Map();
-      const lenFreq = new Map();
+      // 1) Group exact reference-normalized haplotypes first so closely related supported alleles never merge
+      const exactGroups = [];
       for (const item of locusItems) {
-        seqFreq.set(item.seq, (seqFreq.get(item.seq) || 0) + 1);
-        lenFreq.set(item.len, (lenFreq.get(item.len) || 0) + 1);
+        let matched = null;
+        for (const eg of exactGroups) {
+          if (
+            item.len === eg.seedSeq.length
+            && insertionHaplotypeDistance(refSeq, L, isCircular, item.anchorPos, item.seq, eg.seedAnchor, eg.seedSeq, 0) === 0
+          ) {
+            matched = eg;
+            break;
+          }
+        }
+        if (matched) matched.items.push(item);
+        else exactGroups.push({ seedAnchor: item.anchorPos, seedSeq: item.seq, items: [item] });
       }
-      locusItems.sort((a, b) => (
-        (seqFreq.get(b.seq) - seqFreq.get(a.seq))
-        || (lenFreq.get(b.len) - lenFreq.get(a.len))
+
+      const locusPosFreq = new Map();
+      for (const item of locusItems) {
+        locusPosFreq.set(item.anchorPos, (locusPosFreq.get(item.anchorPos) || 0) + 1);
+      }
+      let locusModalAnchor = locusItems[0].anchorPos;
+      let locusModalCnt = 0;
+      for (const [ap, cnt] of locusPosFreq.entries()) {
+        if (cnt > locusModalCnt) {
+          locusModalCnt = cnt;
+          locusModalAnchor = ap;
+        }
+      }
+      const locusSpanDepth = Math.max(insSpanDepth[locusModalAnchor], locusItems.length);
+      const exactSeedMinCount = Math.max(2, minDepth);
+      const exactSeedMinFrac = minAltFraction * 0.5;
+
+      exactGroups.sort((a, b) => (
+        (b.items.length - a.items.length)
+        || (b.seedSeq.length - a.seedSeq.length)
+        || a.seedSeq.localeCompare(b.seedSeq)
+      ));
+
+      const seqGroups = [];
+      const remainingItems = [];
+      for (const eg of exactGroups) {
+        if (eg.items.length >= exactSeedMinCount && (eg.items.length / locusSpanDepth) >= exactSeedMinFrac) {
+          seqGroups.push({ seedAnchor: eg.seedAnchor, seedSeq: eg.seedSeq, items: [...eg.items] });
+        } else {
+          for (const it of eg.items) remainingItems.push(it);
+        }
+      }
+
+      const remLenFreq = new Map();
+      for (const item of remainingItems) {
+        remLenFreq.set(item.len, (remLenFreq.get(item.len) || 0) + 1);
+      }
+      remainingItems.sort((a, b) => (
+        (remLenFreq.get(b.len) - remLenFreq.get(a.len))
         || (b.len - a.len)
         || a.seq.localeCompare(b.seq)
       ));
 
-      const seqGroups = [];
-      for (const item of locusItems) {
+      for (const item of remainingItems) {
         let bestGroup = null;
         let bestDist = Infinity;
         for (const grp of seqGroups) {
@@ -2415,6 +2477,7 @@ export async function verifyPlasmidReads(referenceSource, readSources, {
       }
 
       seqGroups.sort((a, b) => b.items.length - a.items.length);
+      let reportedAnyGroup = false;
 
       for (const grp of seqGroups) {
         const uniqueItems = grp.items;
@@ -2500,6 +2563,7 @@ export async function verifyPlasmidReads(referenceSource, readSources, {
         }
 
         if (altFrac >= minAltFraction && passesMinAltCount(cnt, altFrac)) {
+          reportedAnyGroup = true;
           variants.push({
             pos: modalAnchor + 1,
             start: modalAnchor,
@@ -2515,11 +2579,35 @@ export async function verifyPlasmidReads(referenceSource, readSources, {
           });
         }
       }
+
+      // If multiple sub-threshold alleles at this locus collectively exceed minAltFraction, alert without altering consensus
+      if (!reportedAnyGroup && locusSpanDepth >= minDepth) {
+        const totalCnt = locusItems.length;
+        const totalFrac = Math.min(1, totalCnt / locusSpanDepth);
+        if (totalFrac >= minAltFraction && passesMinAltCount(totalCnt, totalFrac)) {
+          const allLens = locusItems.map((it) => it.len).sort((a, b) => a - b);
+          const medInsLen = allLens[Math.floor(allLens.length / 2)];
+          structuralAlerts.push({
+            pos: locusModalAnchor + 1,
+            start: locusModalAnchor,
+            side: 'ins',
+            kind: 'MIXED_INS',
+            clipCount: totalCnt,
+            depth: locusSpanDepth,
+            clipFraction: totalFrac,
+            medianClipLength: medInsLen,
+            estimatedSize: medInsLen,
+            features: featuresForSpan(locusModalAnchor, Math.min(L, locusModalAnchor + 1)),
+          });
+          warnings.push(
+            `Insertions of different sequence at ${ref.name}:${locusModalAnchor + 1} in ${totalCnt}/${locusSpanDepth} reads (${(totalFrac * 100).toFixed(0)}%, no single allele ≥ ${(minAltFraction * 100).toFixed(0)}%).`,
+          );
+        }
+      }
     }
   }
 
   // Pool anchor-diagonal split SV signals (large insertions/deletions exceeding the DP band)
-  const structuralAlerts = [];
   const countCleanSpanning = (pos, minReadLen) => {
     const margin = 40;
     let count = 0;
@@ -2630,6 +2718,7 @@ export async function verifyPlasmidReads(referenceSource, readSources, {
         else clipClusters.push({ centerPos: sc.pos, items: [sc] });
       }
       for (const cl of clipClusters) {
+        signal?.throwIfAborted();
         const byRead = new Map();
         for (const item of cl.items) {
           if (!byRead.has(item.readIdx)) byRead.set(item.readIdx, item);
@@ -2650,19 +2739,36 @@ export async function verifyPlasmidReads(referenceSource, readSources, {
           if (clipCount < minStack) continue;
         }
 
-        // Require clipped bases adjacent to the breakpoint to agree across reads
-        let bestRep = uniqueItems[0];
-        let bestAgreeCount = 0;
-        for (let a = 0; a < uniqueItems.length; a++) {
-          let matches = 0;
-          for (let b = 0; b < uniqueItems.length; b++) {
-            if (a === b || clipOutSimilarity(uniqueItems[a].clipOut, uniqueItems[b].clipOut) >= 0.68) {
-              matches += 1;
+        // Aggregate identical clipped sequences and bound representative search so high-depth breakpoints stay linear
+        const seqCounts = new Map();
+        for (const item of uniqueItems) {
+          seqCounts.set(item.clipOut, (seqCounts.get(item.clipOut) || 0) + 1);
+        }
+        const rankedSeqs = [...seqCounts.entries()].sort((a, b) => b[1] - a[1]);
+        const maxRepCandidates = Math.min(16, rankedSeqs.length);
+        const maxComparePeers = Math.min(128, rankedSeqs.length);
+        let bestRepSeq = rankedSeqs[0][0];
+        let bestSampleScore = 0;
+        for (let a = 0; a < maxRepCandidates; a++) {
+          const candSeq = rankedSeqs[a][0];
+          let score = rankedSeqs[a][1];
+          for (let b = 0; b < maxComparePeers; b++) {
+            if (a === b) continue;
+            if (clipOutSimilarity(candSeq, rankedSeqs[b][0]) >= 0.68) {
+              score += rankedSeqs[b][1];
             }
           }
-          if (matches > bestAgreeCount) {
-            bestAgreeCount = matches;
-            bestRep = uniqueItems[a];
+          if (score > bestSampleScore) {
+            bestSampleScore = score;
+            bestRepSeq = candSeq;
+          }
+        }
+        let bestAgreeCount = 0;
+        for (let idx = 0; idx < rankedSeqs.length; idx++) {
+          if ((idx & 255) === 0) signal?.throwIfAborted();
+          const [seq, count] = rankedSeqs[idx];
+          if (seq === bestRepSeq || clipOutSimilarity(bestRepSeq, seq) >= 0.68) {
+            bestAgreeCount += count;
           }
         }
         if (bestAgreeCount < Math.max(minDepth, 3) || (bestAgreeCount / clipCount) < 0.65) continue;
@@ -2683,20 +2789,29 @@ export async function verifyPlasmidReads(referenceSource, readSources, {
         }
 
         // Exclude global untrimmed adapters (same clipped sequence appearing at multiple distant positions)
+        const adapterLimit = Math.max(3, Math.floor(bestAgreeCount * 0.5));
         const distantMatchingReads = new Set();
+        const adapterSimCache = new Map();
         for (let idx = 0; idx < sideClips.length; idx++) {
+          if ((idx & 255) === 0) signal?.throwIfAborted();
           const other = sideClips[idx];
           if (circularDist(other.pos, modalPos) <= 15) continue;
-          if (clipOutSimilarity(bestRep.clipOut, other.clipOut) >= 0.62) {
+          let matched = adapterSimCache.get(other.clipOut);
+          if (matched === undefined) {
+            matched = other.clipOut === bestRepSeq || clipOutSimilarity(bestRepSeq, other.clipOut) >= 0.62;
+            adapterSimCache.set(other.clipOut, matched);
+          }
+          if (matched) {
             distantMatchingReads.add(other.readIdx);
-            if (distantMatchingReads.size >= Math.max(3, Math.floor(bestAgreeCount * 0.5))) break;
+            if (distantMatchingReads.size >= adapterLimit) break;
           }
         }
-        if (distantMatchingReads.size >= Math.max(3, Math.floor(bestAgreeCount * 0.5))) continue;
+        if (distantMatchingReads.size >= adapterLimit) continue;
 
         const localDepth = Math.max(depthArr[modalPos], bestAgreeCount);
         const clipFraction = bestAgreeCount / localDepth;
-        if (localDepth < minDepth || clipFraction < Math.max(minAltFraction, 0.25)) continue;
+        const minClipFrac = Math.min(minAltFraction, MIN_STRUCTURAL_CLIP_FRACTION);
+        if (localDepth < minDepth || clipFraction < minClipFrac) continue;
         const explainedByIndel = variants.some(
           (v) => (v.type === 'INS' || v.type === 'DEL') && circularDist(v.start, modalPos) <= 30,
         ) || structuralAlerts.some(
