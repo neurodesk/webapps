@@ -299,14 +299,14 @@ export function createAnalysis({
       label.textContent = index + 1 + ". " + file.name;
       const up = document.createElement("button");
       up.type = "button";
-      up.className = "nd-btn nd-btn-secondary nd-btn-sm";
+      up.className = "nd-btn-icon nd-btn-icon-sm";
       up.textContent = "↑";
       up.setAttribute("aria-label", "Move " + file.name + " earlier");
       up.disabled = busy || index === 0;
       up.onclick = () => moveFile(role, index, index - 1);
       const down = document.createElement("button");
       down.type = "button";
-      down.className = "nd-btn nd-btn-secondary nd-btn-sm";
+      down.className = "nd-btn-icon nd-btn-icon-sm";
       down.textContent = "↓";
       down.setAttribute("aria-label", "Move " + file.name + " later");
       down.disabled = busy || index === selected.length - 1;
