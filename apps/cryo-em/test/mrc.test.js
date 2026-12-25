@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeMrc } from '../../../test-utils/relion-simulator.mjs';
-import { displayRange, imagePixels, mrcImage, readMrc } from '../src/mrc.js';
+import { displayRange, imagePixels, mrcImage, mrcStatusLabel, pickMrcFile, readMrc } from '../src/mrc.js';
 
 const bytes = buffer => buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength);
 
@@ -95,4 +95,27 @@ test('display pixels put the first file row at the bottom', () => {
   const pixels = imagePixels(image, 2, 2, [0, 10]);
   assert.deepEqual([pixels[0], pixels[8]], [255, 0]);
   assert.deepEqual(displayRange(Float32Array.from({ length: 101 }, (_, index) => index)), [1, 99]);
+});
+
+test('pickMrcFile prefers .mrc and .mrcs files and formats status summaries for maps, micrographs and stacks', () => {
+  const note = { name: 'notes.txt' };
+  const map = { name: 'emd_2788.mrc' };
+  const stack = { name: 'classes.mrcs' };
+  assert.equal(pickMrcFile([note, map]), map);
+  assert.equal(pickMrcFile([note, stack]), stack);
+  assert.equal(pickMrcFile([note]), note);
+  assert.equal(pickMrcFile([]), null);
+
+  assert.equal(
+    mrcStatusLabel('emd_2788.mrc', { nx: 64, ny: 64, nz: 64, angpix: 1.5, stack: false }),
+    'Opened emd_2788.mrc · 64 × 64 × 64 · 1.500 Å/px',
+  );
+  assert.equal(
+    mrcStatusLabel('micrograph.mrc', { nx: 128, ny: 96, nz: 1, angpix: 2.25, stack: false }),
+    'Opened micrograph.mrc · 128 × 96 · 2.250 Å/px',
+  );
+  assert.equal(
+    mrcStatusLabel('classes.mrcs', { nx: 32, ny: 32, nz: 10, angpix: 3.54, stack: true }),
+    'Opened classes.mrcs · 10 images of 32 × 32',
+  );
 });

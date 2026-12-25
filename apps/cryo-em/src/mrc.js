@@ -113,3 +113,19 @@ export function imagePixels(image, nx, ny, [low, high] = displayRange(image)) {
   }
   return pixels;
 }
+
+/** Pick the first MRC/MRCS file from a dropped or chosen list, else the first file. */
+export function pickMrcFile(files) {
+  const list = Array.from(files ?? []);
+  return list.find(item => /\.mrcs?$/i.test(item.name)) ?? list[0] ?? null;
+}
+
+/** Short status text for an MRC map, micrograph or stack opened directly in the viewer. */
+export function mrcStatusLabel(name, mrc) {
+  if (mrc.stack) {
+    const images = `${mrc.nz} image${mrc.nz === 1 ? '' : 's'}`;
+    return `Opened ${name} · ${images} of ${mrc.nx} × ${mrc.ny}`;
+  }
+  const volume = mrc.nz > 1 ? ` × ${mrc.nz}` : '';
+  return `Opened ${name} · ${mrc.nx} × ${mrc.ny}${volume} · ${mrc.angpix.toFixed(3)} Å/px`;
+}

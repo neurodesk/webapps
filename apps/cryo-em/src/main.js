@@ -22,7 +22,7 @@ import { createNiivueAdapter, registerAppAutomation } from '@neurodesk/webapp-co
 import { validateRelionSpec } from '@neurodesk/cryo-em';
 import { APP } from './config.js';
 import { ENUM_TEXT, STEPS, chooseClassesFor, classSelectionInputs, classesFor, finalResultFirst, forgetProjectFiles, globMatches, inputChoices, isClassAverages, parseOption, shownInput, stepForm, stepLabel, typeLabel } from './steps.js';
-import { displayRange, imagePixels, mrcImage, readMrc } from './mrc.js';
+import { displayRange, imagePixels, mrcImage, mrcStatusLabel, pickMrcFile, readMrc } from './mrc.js';
 import { parseChecksums, postprocessFsc } from './star.js';
 import { fscChartSvg } from './fsc-chart.js';
 import { EXAMPLE_ROOT, EXAMPLE_SETTINGS, exampleMovies, tutorialPreviewData } from './example.js';
@@ -1423,6 +1423,28 @@ $('cancelButton').addEventListener('click', async () => {
     updateState({}, { preserveNotice: true });
   }
 });
+
+async function openLocalMrc(file) {
+  const current = currentView(() => true);
+  try {
+    const mrc = readMrc(await file.arrayBuffer(), file.name);
+    if (!current()) return;
+    if (mrc.stack) showStack(mrc, file.name);
+    else await showMrc(mrc, file.name, current);
+    if (!current()) return;
+    status(mrcStatusLabel(file.name, mrc));
+  } catch (error) {
+    if (current()) status(`Could not open ${file.name}: ${error.message}`, 'error');
+  }
+}
+
+for (const picker of Object.values(PICKERS)) {
+  const input = $(picker).querySelector('input');
+  input.addEventListener('change', () => {
+    const file = pickMrcFile(input.files);
+    if (file) void openLocalMrc(file);
+  });
+}
 
 // 10. Uploaded MRC inputs: their pickers, and a page drop onto the gain picker.
 for (const [name, picker] of Object.entries(PICKERS)) {
