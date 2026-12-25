@@ -283,6 +283,29 @@ test.describe("LimbStack MRI", () => {
     await expect(page.locator("#runButton")).toBeEnabled();
   });
 
+  for (const [name, script] of [["crash", 'throw new Error("refused")'], ["never answer", ""]]) {
+    test(`Gibbs correction finishes on one thread when its workers ${name}`, async ({ page }) => {
+      test.setTimeout(90_000);
+      await page.route(/pipeline-worker-[^/]*\.js/, async (route) => {
+        const response = await route.fetch();
+        const workers = `const Native = self.Worker;
+          const url = URL.createObjectURL(new Blob([${JSON.stringify(script)}], { type: "text/javascript" }));
+          self.Worker = class extends Native {
+            constructor(script, options) { super(/\\/worker-/.test(script) ? url : script, options); }
+          };`; // only the Gibbs workers; the distortion correction starts others
+        await route.fulfill({ response, body: `${workers}\n${await response.text()}` });
+      });
+      const fixture = regressionFixtures("limbstack")[0];
+      const files = fixture.files.filter((file) => /12dir_AP_Leg[12]/.test(file.name));
+      await page.goto("./");
+      await addRegressionFixture(page, { ...fixture, id: "diffusion", files });
+      await selectExample(page, "diffusion");
+      await page.locator("#runButton").click();
+      await expect(page.locator("#statusText")).toContainText("Done", { timeout: 60_000 });
+      await expect(page.locator("#technicalLog")).toContainText("Gibbs correction continues on one thread");
+    });
+  }
+
   test("cancelling an in-flight example download leaves UI clean and allows retry", async ({ page }) => {
     const example = examples[0];
     let releaseHold = null;
