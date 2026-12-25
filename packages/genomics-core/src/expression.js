@@ -6,7 +6,22 @@ const MAX_EXPRESSION_SAMPLES = 500;
 function detectDelimiter(headerLine) {
   const tabs = (headerLine.match(/\t/g) || []).length;
   const commas = (headerLine.match(/,/g) || []).length;
-  return tabs >= commas ? '\t' : ',';
+  const semis = (headerLine.match(/;/g) || []).length;
+  if (tabs >= commas && tabs >= semis && tabs > 0) return '\t';
+  if (commas >= semis && commas > 0) return ',';
+  if (semis > 0) return ';';
+  return '\t';
+}
+
+const DECIMAL_COMMA_RE = /^[+-]?(?:\d+,\d*|\d*,\d+)(?:e[+-]?\d+)?$/i;
+const ANNOTATION_COLUMN_RE = /^(?:gene_?name|gene_?symbol|symbol|hgnc_?symbol|mgi_?symbol|gene_?id|ensembl_?id|entrez_?(?:gene_?)?id|transcript_?id|description|gene_?biotype|biotype|gene_?type|chr|chrom|chromosome|seqnames?|start|end|strand|width|length|gene_?length|effective_?length|exon_?length|tx_?length|coord(?:inates)?|locus)$/i;
+
+function parseNumericCell(token, decimalComma = false) {
+  if (token === undefined || token === null || token === '' || /^(?:na|nan|null|\.?)$/i.test(token)) {
+    return NaN;
+  }
+  const normalized = decimalComma && DECIMAL_COMMA_RE.test(token) ? token.replace(',', '.') : token;
+  return Number(normalized);
 }
 
 function splitRow(line, delimiter) {
@@ -51,6 +66,7 @@ export function parseExpressionMatrix(text, { maxGenes = MAX_EXPRESSION_GENES, m
     throw new Error('Expression matrix must have a header row and at least 2 gene rows.');
   }
   const delimiter = detectDelimiter(lines[0]);
+  const decimalComma = delimiter === ';';
   let headers = splitRow(lines[0], delimiter);
   const warnings = [];
   // R's default write.table(..., row.names=TRUE) omits the header for the row-name column.
@@ -75,9 +91,62 @@ export function parseExpressionMatrix(text, { maxGenes = MAX_EXPRESSION_GENES, m
   if (headers.length < 3) {
     throw new Error('Expression matrix must have a gene ID column and at least 2 sample columns.');
   }
-  const sampleNames = headers.slice(1, 1 + maxSamples);
-  if (headers.length - 1 > maxSamples) {
-    warnings.push(`Matrix has ${headers.length - 1} samples; capped at ${maxSamples} samples.`);
+
+  // Probe up to 50 data rows to exclude non-numeric or genomic annotation columns (e.g. gene_name, Length, Chr)
+  const candidateHeaders = headers.slice(1);
+  const nCand = candidateHeaders.length;
+  const validNumCounts = new Int32Array(nCand);
+  const nonNumTextCounts = new Int32Array(nCand);
+  let probedRows = 0;
+  for (let r = 1; r < lines.length && probedRows < 50; r++) {
+    const cols = splitRow(lines[r], delimiter);
+    if (cols.length < headers.length || !cols[0]) continue;
+    probedRows += 1;
+    for (let j = 0; j < nCand; j++) {
+      const token = cols[j + 1];
+      if (Number.isFinite(parseNumericCell(token, decimalComma))) {
+        validNumCounts[j] += 1;
+      } else if (token !== '' && !/^(?:na|nan|null|\.?)$/i.test(token)) {
+        nonNumTextCounts[j] += 1;
+      }
+    }
+  }
+
+  const nonNumericMask = new Uint8Array(nCand);
+  const namedAnnotMask = new Uint8Array(nCand);
+  let nonAnnotNumericRemaining = 0;
+  for (let j = 0; j < nCand; j++) {
+    const isNonNumeric = probedRows > 0 && (validNumCounts[j] === 0 || nonNumTextCounts[j] > validNumCounts[j]);
+    if (isNonNumeric) {
+      nonNumericMask[j] = 1;
+    } else if (ANNOTATION_COLUMN_RE.test(candidateHeaders[j])) {
+      namedAnnotMask[j] = 1;
+    } else {
+      nonAnnotNumericRemaining += 1;
+    }
+  }
+  const dropNamedAnnot = nonAnnotNumericRemaining >= 2;
+  const allKeptIndices = [];
+  const allKeptNames = [];
+  const droppedColumns = [];
+  for (let j = 0; j < nCand; j++) {
+    if (nonNumericMask[j] || (dropNamedAnnot && namedAnnotMask[j])) {
+      droppedColumns.push(candidateHeaders[j] || `column_${j + 2}`);
+    } else {
+      allKeptIndices.push(j + 1);
+      allKeptNames.push(candidateHeaders[j]);
+    }
+  }
+  if (droppedColumns.length > 0) {
+    warnings.push(`Excluded annotation column(s): ${droppedColumns.join(', ')}.`);
+  }
+  if (allKeptNames.length < 2) {
+    throw new Error('Expression matrix must have a gene ID column and at least 2 numeric sample columns.');
+  }
+  const sampleNames = allKeptNames.slice(0, maxSamples);
+  const keptColIndices = allKeptIndices.slice(0, maxSamples);
+  if (allKeptNames.length > maxSamples) {
+    warnings.push(`Matrix has ${allKeptNames.length} samples; capped at ${maxSamples} samples.`);
   }
 
   const genes = [];
@@ -87,10 +156,11 @@ export function parseExpressionMatrix(text, { maxGenes = MAX_EXPRESSION_GENES, m
   let duplicateGenes = 0;
   let truncated = false;
   let hasNegative = false;
+  const minColsRequired = Math.max(...keptColIndices) + 1;
 
   for (let r = 1; r < lines.length; r++) {
     const cols = splitRow(lines[r], delimiter);
-    if (cols.length < sampleNames.length + 1) {
+    if (cols.length < minColsRequired) {
       skippedRows += 1;
       continue;
     }
@@ -103,12 +173,8 @@ export function parseExpressionMatrix(text, { maxGenes = MAX_EXPRESSION_GENES, m
     let valid = true;
     let rowHasNegative = false;
     for (let c = 0; c < sampleNames.length; c++) {
-      const token = cols[c + 1];
-      if (token === '' || /^(?:na|nan|null|\.?)$/i.test(token)) {
-        valid = false;
-        break;
-      }
-      const val = Number(token);
+      const token = cols[keptColIndices[c]];
+      const val = parseNumericCell(token, decimalComma);
       if (!Number.isFinite(val)) {
         valid = false;
         break;
@@ -163,15 +229,66 @@ export function parseSampleMetadata(text, sampleNames) {
   const lines = String(text ?? '').split(/\r?\n/).filter((l) => l.trim().length > 0 && !l.trim().startsWith('#'));
   if (lines.length < 2) return { columns: [], bySample: {}, matchedCount: 0, warnings: ['Sample metadata table is empty.'] };
   const delimiter = detectDelimiter(lines[0]);
-  const headers = splitRow(lines[0], delimiter);
-  const idIdx = Math.max(0, headers.findIndex((h) => /^(?:sample|sample_id|id|name|taxon|tip)$/i.test(h)));
-  const otherCols = headers.filter((_, i) => i !== idIdx);
+  let headers = splitRow(lines[0], delimiter);
+  const warnings = [];
+  let rStyleShifted = false;
+  if (headers.length >= 1) {
+    const probeLimit = Math.min(lines.length, 21);
+    let extraColRows = 0;
+    let nonEmptyLastColRows = 0;
+    let exactColRows = 0;
+    for (let r = 1; r < probeLimit; r++) {
+      const cols = splitRow(lines[r], delimiter);
+      if (cols.length === headers.length + 1) {
+        extraColRows += 1;
+        if (cols[cols.length - 1] !== '') nonEmptyLastColRows += 1;
+      } else if (cols.length === headers.length) {
+        exactColRows += 1;
+      }
+    }
+    if (extraColRows > 0 && nonEmptyLastColRows > 0 && exactColRows === 0) {
+      const rowHeader = headers.some((h) => h.toLowerCase() === 'row_id') ? '_row_id' : 'row_id';
+      headers = [rowHeader, ...headers];
+      rStyleShifted = true;
+      warnings.push('Detected R-style header without row-name column in sample metadata; shifted headers by 1.');
+    }
+  }
   const sampleSet = new Set(sampleNames);
+  const parsedRows = [];
+  for (let r = 1; r < lines.length; r++) {
+    parsedRows.push(splitRow(lines[r], delimiter));
+  }
+
+  let idIdx = rStyleShifted
+    ? 0
+    : Math.max(0, headers.findIndex((h) => /^(?:sample|sample_id|id|name|taxon|tip)$/i.test(h)));
+
+  const countHits = (colIdx) => {
+    const seen = new Set();
+    for (const cols of parsedRows) {
+      const id = cols[colIdx];
+      if (id && sampleSet.has(id)) seen.add(id);
+    }
+    return seen.size;
+  };
+  if (countHits(idIdx) === 0) {
+    let bestIdx = idIdx;
+    let bestHits = 0;
+    for (let c = 0; c < headers.length; c++) {
+      const hits = countHits(c);
+      if (hits > bestHits) {
+        bestHits = hits;
+        bestIdx = c;
+      }
+    }
+    idIdx = bestIdx;
+  }
+
+  const otherCols = headers.filter((_, i) => i !== idIdx);
   const bySample = Object.create(null);
   let matchedCount = 0;
 
-  for (let r = 1; r < lines.length; r++) {
-    const cols = splitRow(lines[r], delimiter);
+  for (const cols of parsedRows) {
     const id = cols[idIdx];
     if (!id || !sampleSet.has(id)) continue;
     const entry = Object.create(null);
@@ -183,7 +300,6 @@ export function parseSampleMetadata(text, sampleNames) {
     bySample[id] = entry;
   }
 
-  const warnings = [];
   if (matchedCount < sampleNames.length) {
     warnings.push(`Sample metadata matched ${matchedCount} of ${sampleNames.length} matrix samples.`);
   }
