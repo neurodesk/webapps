@@ -8049,39 +8049,39 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.1.20261218",
-          "url": "https://github.com/neurodesk/webapps/releases/download/dsc-mri-v0.1.20261218/dsc-mri-0.1.20261218-linux-x64.tar.gz",
-          "sha256": "15beb5033c1c909c2565a9aef43a6ed504efa658f4f44e880e0b0d8d96205be6",
-          "bytes": 43299092,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dsc-mri-v0.1.20261218/dsc-mri-0.1.20261218-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf dsc-mri-0.1.20261218-linux-x64.tar.gz\n./dsc-mri-0.1.20261218-linux-x64/dsc-mri dsc_4d.nii.gz results --deconvolution oSVD --leakage-correction bsw --te-ms 45 --tr-sec 2",
+          "version": "0.2.20261225",
+          "url": "https://github.com/neurodesk/webapps/releases/download/dsc-mri-v0.2.20261225/dsc-mri-0.2.20261225-linux-x64.tar.gz",
+          "sha256": "c65e9e0bc484e2387e22a3258867a5031538101a1d890214e1ef6fe35492a6a2",
+          "bytes": 43296982,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dsc-mri-v0.2.20261225/dsc-mri-0.2.20261225-linux-x64.tar.gz.validation.txt",
+          "command": "tar -xzf dsc-mri-0.2.20261225-linux-x64.tar.gz\n./dsc-mri-0.2.20261225-linux-x64/dsc-mri dsc_4d.nii.gz results --deconvolution oSVD --leakage-correction bsw --te-ms 45 --tr-sec 2",
           "scanner": {
             "displayName": "DSC-MRI Brain Perfusion",
-            "descriptorSha256": "2d20cd38a5e84af0046103966bcbdb8cae4928283e136612c37916e1eae9d406"
+            "descriptorSha256": "8d11f5115284b6147682409e7522724336066ea633b0dd3d86e1108a3cace0d9"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.1.20261218",
-          "url": "https://github.com/neurodesk/webapps/releases/download/dsc-mri-v0.1.20261218/dsc-mri-0.1.20261218-macos-arm64.pkg",
-          "sha256": "3dfcf15d8ec27179208a8d8d0076a6ebc2a21fd88c205854ca6af9d3301b13da",
-          "bytes": 36740978,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dsc-mri-v0.1.20261218/dsc-mri-0.1.20261218-macos-arm64.pkg.validation.txt",
-          "command": "sudo installer -pkg dsc-mri-0.1.20261218-macos-arm64.pkg -target /\ndsc-mri self-check\ndsc-mri dsc_4d.nii.gz results --deconvolution oSVD --leakage-correction bsw --te-ms 45 --tr-sec 2"
+          "version": "0.2.20261225",
+          "url": "https://github.com/neurodesk/webapps/releases/download/dsc-mri-v0.2.20261225/dsc-mri-0.2.20261225-macos-arm64.pkg",
+          "sha256": "43446cfc8ef90131313aef7a48fbe14224c404ff38e70b8cf715f256c8a3ca64",
+          "bytes": 36741244,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dsc-mri-v0.2.20261225/dsc-mri-0.2.20261225-macos-arm64.pkg.validation.txt",
+          "command": "sudo installer -pkg dsc-mri-0.2.20261225-macos-arm64.pkg -target /\ndsc-mri self-check\ndsc-mri dsc_4d.nii.gz results --deconvolution oSVD --leakage-correction bsw --te-ms 45 --tr-sec 2"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.1.20261218",
-          "url": "https://github.com/neurodesk/webapps/releases/download/dsc-mri-v0.1.20261218/dsc-mri-0.1.20261218-windows-x64.zip",
-          "sha256": "56b7a2b352e1144c6fa088120fd2a76e12d0dc972e64847ee4a587c4baf7c7bf",
-          "bytes": 32956124,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dsc-mri-v0.1.20261218/dsc-mri-0.1.20261218-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\dsc-mri-0.1.20261218-windows-x64.zip -DestinationPath .\n.\\dsc-mri-0.1.20261218-windows-x64\\dsc-mri.exe dsc_4d.nii.gz results --deconvolution oSVD --leakage-correction bsw --te-ms 45 --tr-sec 2",
+          "version": "0.2.20261225",
+          "url": "https://github.com/neurodesk/webapps/releases/download/dsc-mri-v0.2.20261225/dsc-mri-0.2.20261225-windows-x64.zip",
+          "sha256": "e0007645150dc7a6b7d8050aef3d91e69936e5eaa63c1892eb29f9dbd5f2a736",
+          "bytes": 32954712,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dsc-mri-v0.2.20261225/dsc-mri-0.2.20261225-windows-x64.zip.validation.txt",
+          "command": "Expand-Archive -Path .\\dsc-mri-0.2.20261225-windows-x64.zip -DestinationPath .\n.\\dsc-mri-0.2.20261225-windows-x64\\dsc-mri.exe dsc_4d.nii.gz results --deconvolution oSVD --leakage-correction bsw --te-ms 45 --tr-sec 2",
           "scanner": {
             "displayName": "DSC-MRI Brain Perfusion",
-            "descriptorSha256": "42e38ba498f848650b47ff54125b5cfa80ebe5e26878dede85116287a01c6349"
+            "descriptorSha256": "7dbe41cd074c5d13d953460b57ca06ecda26f40f04fae1680d18310b016f6f02"
           }
         }
       ],
