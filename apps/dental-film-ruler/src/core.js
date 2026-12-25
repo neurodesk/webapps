@@ -374,6 +374,14 @@ export function measureFilmRuler({
   };
 }
 
+export function activeReviewPointIds({ calibrationMode = "none", extraPoints = [] } = {}) {
+  const base = calibrationMode === "ruler" ? ["REF_1", "REF_2", "P1", "P2", "P3"] : ["P1", "P2", "P3"];
+  const extras = Array.isArray(extraPoints)
+    ? extraPoints.map((pt) => pt?.id).filter((id) => typeof id === "string" && id.length > 0)
+    : [];
+  return [...base, ...extras];
+}
+
 // Compute arc polyline points for the interior angle at vertex B between rays B->A and B->C.
 export function buildAngleArcPoints(a, b, c, radiusPx = 28, steps = 20) {
   const lenA = dist2d(b, a);

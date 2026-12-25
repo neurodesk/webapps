@@ -27,6 +27,7 @@ import {
 import { APP, SettingsError, readSettings } from "./config.js";
 import {
   MAX_EXTRA_POINTS,
+  activeReviewPointIds,
   buildOutputArtifacts,
   buildOverlays,
   defaultLandmarksForImage,
@@ -694,9 +695,10 @@ function computeAndExport(signal, rawSettings = formValues()) {
       placedPoints.add("P3");
     }
 
-    const activePointIds = settings.calibrationMode === "ruler"
-      ? ["REF_1", "REF_2", "P1", "P2", "P3"]
-      : ["P1", "P2", "P3"];
+    const activePointIds = activeReviewPointIds({
+      calibrationMode: settings.calibrationMode,
+      extraPoints: snapshotExtraPoints,
+    });
     const landmarkReview = summarizeLandmarkReview(activePointIds, placedPoints, {
       itemLabel: "point",
       itemPlural: "points",
@@ -861,7 +863,6 @@ $("addPointButton").addEventListener("click", () => {
   const nextId = `P${4 + extraPoints.length}`;
   const pos = nextExtraPointPosition(chain, input.width, input.height);
   extraPoints.push({ id: nextId, x: pos.x, y: pos.y });
-  placedPoints.add(nextId);
   invalidateRun();
   rebuildActivePointOptions(nextId);
   updateControls();

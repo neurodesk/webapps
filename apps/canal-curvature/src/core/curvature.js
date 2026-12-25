@@ -446,10 +446,12 @@ export function analyzeCanalCurvature(
       id: "calibration_scale",
       label: "Spatial calibration scale",
       group: "Calibration",
-      value: calibrated ? calibration.pixelsPerMm : null,
-      unit: calibrated ? "px/mm" : "",
+      value: isCalibrated(calibration) ? calibration.pixelsPerMm : null,
+      unit: isCalibrated(calibration) ? "px/mm" : isAnisotropic ? "mm/px (anisotropic)" : "",
       valuePx: fileRefPx,
-      status: calibration.kind,
+      status: isAnisotropic
+        ? `${calibration.rowMmPerPx.toFixed(4)}×${calibration.colMmPerPx.toFixed(4)} mm/px`
+        : calibration.kind,
       citation: calibration.note,
     },
   ];

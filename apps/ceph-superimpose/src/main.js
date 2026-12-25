@@ -31,6 +31,7 @@ import {
   LANDMARK_IDS,
   PHANTOM_GUARDS,
   readSettings,
+  resolveSlotLandmarksState,
   SettingsError,
 } from "./config.js";
 import {
@@ -207,6 +208,8 @@ function recomputeLiveRegistration() {
       t1AspectY: pairCal.t1AspectY,
       calibrated: pairCal.calibrated,
       pxPerMmT1: pairCal.pxPerMmT1,
+      placedT1: placedLandmarks.t1,
+      placedT2: placedLandmarks.t2,
     });
   } catch {
     liveRegistration = null;
@@ -376,14 +379,22 @@ function isStrictPhantomMatch(slot, filename, digest) {
   return filename === guard.name && digest === guard.sha256;
 }
 
-function initializeSlotLandmarks(slot) {
+function initializeSlotLandmarks(slot, { fromReset = false } = {}) {
   const loaded = slots[slot];
   if (!loaded) return;
+  const flippedHorizontal = Boolean(loaded.flippedHorizontal);
   if (loaded.isPhantom) {
     const ref = getPhantomReference();
     const src = slot === "t1" ? ref.t1 : ref.t2;
-    landmarks[slot] = cloneLandmarks(src.landmarks);
-    placedLandmarks[slot] = new Set(LANDMARK_IDS);
+    const state = resolveSlotLandmarksState({
+      presetLandmarks: src.landmarks,
+      width: loaded.width,
+      height: loaded.height,
+      flippedHorizontal,
+      fromReset,
+    });
+    landmarks[slot] = state.landmarks;
+    placedLandmarks[slot] = state.placedIds;
     slotScaleEl(slot).value = String(PHANTOM_GUARDS[slot].pxPerMm);
   } else {
     const role = slot === "t1" ? "baseline" : "followup";
@@ -392,8 +403,15 @@ function initializeSlotLandmarks(slot) {
     );
     const settings = readSettings(example?.automation?.parameters);
     const guides = slot === "t1" ? settings.landmarksT1Overrides : settings.landmarksT2Overrides;
-    landmarks[slot] = guides ?? defaultLandmarksForSize(loaded.width, loaded.height);
-    placedLandmarks[slot] = guides ? new Set(LANDMARK_IDS) : new Set();
+    const state = resolveSlotLandmarksState({
+      presetLandmarks: guides ?? null,
+      width: loaded.width,
+      height: loaded.height,
+      flippedHorizontal,
+      fromReset,
+    });
+    landmarks[slot] = state.landmarks;
+    placedLandmarks[slot] = state.placedIds;
     if (isCalibrated(loaded.calibration)) {
       slotScaleEl(slot).value = String(Number(loaded.calibration.pixelsPerMm.toFixed(4)));
     } else {
@@ -660,6 +678,8 @@ async function runSuperimposition(signal, rawSettings = formValues()) {
       calibrationT2: calT2,
       imageSizeT1: { width: t1Snapshot.width, height: t1Snapshot.height },
       imageSizeT2: { width: t2Snapshot.width, height: t2Snapshot.height },
+      placedT1: placedLandmarks.t1,
+      placedT2: placedLandmarks.t2,
     });
     const allSlotIds = [
       ...LANDMARK_IDS.map((id) => `T1:${id}`),
@@ -880,8 +900,8 @@ $("pxPerMmT2").addEventListener("input", handleScaleChange);
 $("pxPerMmT2").addEventListener("change", handleScaleChange);
 
 $("resetLandmarksBtn").addEventListener("click", () => {
-  if (slots.t1) initializeSlotLandmarks("t1");
-  if (slots.t2) initializeSlotLandmarks("t2");
+  if (slots.t1) initializeSlotLandmarks("t1", { fromReset: true });
+  if (slots.t2) initializeSlotLandmarks("t2", { fromReset: true });
   clearStaleRun();
   recomputeLiveRegistration();
   viewer.render();

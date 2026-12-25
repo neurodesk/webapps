@@ -280,6 +280,7 @@ const viewer = createRadiographViewer(canvas, {
       activeContactId,
       showRuler: showRulerHandles(),
       ruler,
+      rulerPlaced: isRulerPlaced(),
       calibration: currentCalibrationSafe(),
       axisMode: $("axisMode").value || "local",
       notation: $("notation").value || "fdi",
@@ -652,7 +653,13 @@ function runInWorker(payload, { signal, onProgress } = {}) {
 
 function renderAnnotatedPngBytes(
   result,
-  { contacts: snapshotContacts, ruler: snapshotRuler, showRuler: snapshotShowRuler, activeContactId: snapshotActiveContactId },
+  {
+    contacts: snapshotContacts,
+    ruler: snapshotRuler,
+    rulerPlaced: snapshotRulerPlaced = true,
+    showRuler: snapshotShowRuler,
+    activeContactId: snapshotActiveContactId,
+  },
 ) {
   const snapshotLandmarks = buildViewerLandmarks(snapshotContacts, {
     activeContactId: snapshotActiveContactId,
@@ -664,6 +671,7 @@ function renderAnnotatedPngBytes(
     activeContactId: snapshotActiveContactId,
     showRuler: snapshotShowRuler,
     ruler: snapshotRuler,
+    rulerPlaced: snapshotRulerPlaced,
     calibration: result.calibration,
     axisMode: result.axisMode,
     notation: result.notation,
@@ -733,6 +741,7 @@ async function quantifyOverlap(signal, rawSettings = formValues()) {
     const annotatedPngBytes = renderAnnotatedPngBytes(result, {
       contacts: snapshotContacts,
       ruler: snapshotRuler,
+      rulerPlaced: isRulerPlaced(),
       showRuler: snapshotShowRuler,
       activeContactId: snapshotActiveContactId,
     });

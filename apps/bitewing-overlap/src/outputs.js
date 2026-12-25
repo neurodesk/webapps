@@ -83,6 +83,31 @@ export function buildOverlapCsv(result, landmarkReview = null) {
       landmarkReview.warning,
     ]);
   }
+  if (!result.calibrated && result.calibration?.note && /template|anisotropic/i.test(result.calibration.note)) {
+    rows.push([
+      "calibration_provenance",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "uncalibrated",
+      "",
+      "",
+      "",
+      "n/a",
+      result.calibration.note,
+    ]);
+  }
 
   return buildCsv(headers, rows);
 }

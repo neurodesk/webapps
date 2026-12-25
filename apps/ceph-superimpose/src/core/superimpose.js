@@ -216,11 +216,17 @@ function tripleTurningSense(landmarks, aId, bId, cId, minSin = 0.05) {
  * (turning sense) of a shared non-collinear anatomical triple (preferring S→N→Me).
  * Proper rotations keep the sign; horizontal mirrors reverse it.
  */
-export function checkPairHandedness(landmarksT1, landmarksT2) {
+export function checkPairHandedness(landmarksT1, landmarksT2, { placedT1 = null, placedT2 = null } = {}) {
+  const set1 = placedT1 ? (placedT1 instanceof Set ? placedT1 : new Set(placedT1)) : null;
+  const set2 = placedT2 ? (placedT2 instanceof Set ? placedT2 : new Set(placedT2)) : null;
+  const isAllowed = (id) => (!set1 || set1.has(id)) && (!set2 || set2.has(id));
+
   for (const { axis: [aId, bId], refs } of HANDEDNESS_BASE_AXES) {
+    if (!isAllowed(aId) || !isAllowed(bId)) continue;
     if (!validPoint(landmarksT1, aId) || !validPoint(landmarksT1, bId)) continue;
     if (!validPoint(landmarksT2, aId) || !validPoint(landmarksT2, bId)) continue;
     for (const cId of refs) {
+      if (!isAllowed(cId)) continue;
       const s1 = tripleTurningSense(landmarksT1, aId, bId, cId);
       const s2 = tripleTurningSense(landmarksT2, aId, bId, cId);
       if (s1 !== null && s2 !== null) {
@@ -425,13 +431,15 @@ export function computeRegistration(
     t1AspectY = 1,
     calibrated = false,
     pxPerMmT1 = null,
+    placedT1 = null,
+    placedT2 = null,
   } = {},
 ) {
   const methodDef = METHOD_MAP[method];
   if (!methodDef) {
     throw new Error(`Unsupported registration method: ${method}`);
   }
-  const handedness = checkPairHandedness(landmarksT1, landmarksT2);
+  const handedness = checkPairHandedness(landmarksT1, landmarksT2, { placedT1, placedT2 });
   if (handedness.status === "opposite") {
     throw buildOppositeHandednessError(handedness, landmarksT1, landmarksT2);
   }
@@ -836,11 +844,12 @@ export function computeAngularDeltas(landmarksT1, landmarksT2) {
 export function computeLandmarkDisplacements(
   landmarksT1,
   landmarksT2Registered,
-  { calibrated = false, pxPerMm = null, facingSign = 1 } = {},
+  { calibrated = false, pxPerMm = null, facingSign = 1, t1AspectY = 1 } = {},
 ) {
   const unit = calibrated && Number.isFinite(pxPerMm) && pxPerMm > 0 ? "mm" : "px";
   const status = unit === "mm" ? "calibrated-mm" : "uncalibrated-px";
   const div = unit === "mm" ? pxPerMm : 1;
+  const effAspectY = Number.isFinite(t1AspectY) && t1AspectY > 0 ? t1AspectY : 1;
 
   return LANDMARK_DEFS.map((def) => {
     const p1 = validPoint(landmarksT1, def.id);
@@ -865,6 +874,9 @@ export function computeLandmarkDisplacements(
     const deltaAnteriorPx = facingSign * (p2.x - p1.x);
     const deltaInferiorPx = p2.y - p1.y;
     const magnitudePx = Math.hypot(deltaAnteriorPx, deltaInferiorPx);
+    const physAnterior = deltaAnteriorPx;
+    const physInferior = deltaInferiorPx * effAspectY;
+    const physMagnitude = Math.hypot(physAnterior, physInferior);
     return {
       id: def.id,
       name: def.name,
@@ -874,9 +886,9 @@ export function computeLandmarkDisplacements(
       deltaAnteriorPx,
       deltaInferiorPx,
       magnitudePx,
-      deltaAnterior: deltaAnteriorPx / div,
-      deltaInferior: deltaInferiorPx / div,
-      magnitude: magnitudePx / div,
+      deltaAnterior: physAnterior / div,
+      deltaInferior: physInferior / div,
+      magnitude: physMagnitude / div,
       unit,
       status,
     };
@@ -894,8 +906,10 @@ export function computeSuperimposition({
   calibrationT2 = null,
   imageSizeT1 = null,
   imageSizeT2 = null,
+  placedT1 = null,
+  placedT2 = null,
 }) {
-  const handedness = checkPairHandedness(landmarksT1, landmarksT2);
+  const handedness = checkPairHandedness(landmarksT1, landmarksT2, { placedT1, placedT2 });
   if (handedness.status === "opposite") {
     throw buildOppositeHandednessError(handedness, landmarksT1, landmarksT2);
   }
@@ -913,13 +927,18 @@ export function computeSuperimposition({
   const SN_SCALE_WARN_THRESHOLD = 0.07;
   const DIM_SCALE_WARN_THRESHOLD = 0.1;
   if (!pairCal.calibrated && !pairCal.warning) {
+    const set1 = placedT1 ? (placedT1 instanceof Set ? placedT1 : new Set(placedT1)) : null;
+    const set2 = placedT2 ? (placedT2 instanceof Set ? placedT2 : new Set(placedT2)) : null;
+    const snPlacedBoth =
+      (!set1 || (set1.has("S") && set1.has("N")))
+      && (!set2 || (set2.has("S") && set2.has("N")));
     const s1 = validPoint(landmarksT1, "S");
     const n1 = validPoint(landmarksT1, "N");
     const s2 = validPoint(landmarksT2, "S");
     const n2 = validPoint(landmarksT2, "N");
     const sn1 = s1 && n1 ? dist2d(s1, n1) : null;
     const sn2 = s2 && n2 ? dist2d(s2, n2) : null;
-    const hasSn = Boolean(sn1 && sn2 && sn1 > 1e-3 && sn2 > 1e-3);
+    const hasSn = Boolean(snPlacedBoth && sn1 && sn2 && sn1 > 1e-3 && sn2 > 1e-3);
     if (hasSn) {
       const snDiff = Math.abs(sn1 - sn2) / Math.max(sn1, sn2);
       if (snDiff > SN_SCALE_WARN_THRESHOLD) {
@@ -958,6 +977,8 @@ export function computeSuperimposition({
     t1AspectY: pairCal.t1AspectY,
     calibrated: pairCal.calibrated,
     pxPerMmT1: pairCal.pxPerMmT1,
+    placedT1,
+    placedT2,
   };
   const registration = computeRegistration(landmarksT1, landmarksT2, regOpts);
 
@@ -994,7 +1015,6 @@ export function computeSuperimposition({
     cranialBaseRegistration.registeredT2Landmarks,
     pairCal.t1AspectY,
   );
-  const evalT2Reg = scaleLandmarksY(registration.registeredT2Landmarks, pairCal.t1AspectY);
 
   const pancherz = computePancherzAnalysis(evalT1, evalT2CranialReg, {
     calibrated: pairCal.calibrated,
@@ -1006,11 +1026,16 @@ export function computeSuperimposition({
   }
 
   const angularDeltas = computeAngularDeltas(evalT1, evalT2);
-  const landmarkDisplacements = computeLandmarkDisplacements(evalT1, evalT2Reg, {
-    calibrated: pairCal.calibrated,
-    pxPerMm: pairCal.pxPerMmT1,
-    facingSign,
-  });
+  const landmarkDisplacements = computeLandmarkDisplacements(
+    landmarksT1,
+    registration.registeredT2Landmarks,
+    {
+      calibrated: pairCal.calibrated,
+      pxPerMm: pairCal.pxPerMmT1,
+      facingSign,
+      t1AspectY: pairCal.t1AspectY,
+    },
+  );
 
   return {
     method: registration.method,

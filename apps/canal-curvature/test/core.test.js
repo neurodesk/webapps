@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { calibrationFromDicomMeta } from "@neurodesk/dental-core/calibration";
 import { generateCurvedCanalPhantom } from "@neurodesk/dental-core/phantoms";
 import { analyzeCanalCurvature, classifySchneider } from "../src/core/curvature.js";
+import { formatCanalLength, renderCurvatureReport } from "../src/display.js";
 import { buildMetricsCsvText, buildProvenanceObject } from "../src/outputs.js";
 import {
   CLINICAL_PERIAPICAL_101,
@@ -342,4 +343,86 @@ test("anisotropic DICOM spacing recovers exact isotropic Schneider angle and wor
   assert.equal(anisoRes.calibration.anisotropic, true);
   assert.ok(anisoRes.warnings.some((w) => /anisotropic/i.test(w)));
   assert.equal(isoRes.warnings.some((w) => /anisotropic/i.test(w)), false);
+});
+
+test("anisotropic [0.2, 0.1] DICOM renders report without crashing and keeps preview, status, report, JSON, and CSV working length identical", () => {
+  const phantom = generateCurvedCanalPhantom();
+  const { points } = phantom.truth;
+  const isoLandmarks = {
+    orifice: points.orifice,
+    curveStart: points.curveStart,
+    midCurve: points.midCurve,
+    apex: points.apex,
+  };
+  const squashed = Object.fromEntries(
+    Object.entries(isoLandmarks).map(([k, p]) => [k, { x: p.x, y: p.y / 2 }]),
+  );
+  const anisoCal = calibrationFromDicomMeta({ pixelSpacing: [0.2, 0.1] });
+
+  function makeFakeDoc() {
+    const createElement = (tag) => ({
+      tag,
+      className: "",
+      textContent: "",
+      dataset: {},
+      children: [],
+      append(...items) {
+        this.children.push(...items);
+      },
+      replaceChildren(...items) {
+        this.children = [...items];
+      },
+    });
+    const collectText = (node) =>
+      [node.textContent || "", ...(node.children || []).map(collectText)].join(" ");
+    const container = createElement("div");
+    container.ownerDocument = { createElement };
+    return { container, collectText };
+  }
+
+  // Test both DICOM-only [0.2, 0.1] and manual 10 px/mm + [0.2, 0.1]
+  for (const pixelsPerMm of [0, 10]) {
+    const res = analyzeCanalCurvature({
+      landmarks: squashed,
+      settings: { notation: "fdi", toothId: "", pixelsPerMm, knownFileLengthMm: 0 },
+      imageCalibration: anisoCal,
+      imageWidth: 512,
+      imageHeight: 512,
+    });
+    assert.equal(res.pruett.radiusPx, null);
+    assert.ok(Number.isFinite(res.pruett.radiusMm) && res.pruett.radiusMm > 0);
+
+    const wlMmStr2 = `${res.lengths.workingLengthMm.toFixed(2)} mm`;
+    const wlMmStr1 = `${res.lengths.workingLengthMm.toFixed(1)} mm`;
+    const rMmStr2 = `${res.pruett.radiusMm.toFixed(2)} mm`;
+    const rMmStr1 = `${res.pruett.radiusMm.toFixed(1)} mm`;
+
+    // Preview & status formatter matches core mm values (not raw px / 10)
+    assert.equal(
+      formatCanalLength(res.lengths.workingLengthMm, res.lengths.workingLengthPx, res.calibration, 1),
+      wlMmStr1,
+    );
+    assert.equal(
+      formatCanalLength(res.pruett.radiusMm, res.pruett.radiusPx, res.calibration, 1),
+      rMmStr1,
+    );
+
+    // Report renders cleanly without null.toFixed crash and shows identical mm values
+    const doc = makeFakeDoc();
+    renderCurvatureReport(doc.container, { analysis: res, settings: { notation: "fdi", toothFdi: null } }, "aniso.dcm");
+    const reportText = doc.collectText(doc.container);
+    assert.ok(reportText.includes(wlMmStr2), `report should show ${wlMmStr2}`);
+    assert.ok(reportText.includes(rMmStr2), `report should show ${rMmStr2}`);
+    assert.match(reportText, /0\.2000×0\.1000 mm\/px/);
+
+    // CSV and JSON provenance agree on working length and radius
+    const csv = buildMetricsCsvText(res);
+    const prov = buildProvenanceObject(res, {
+      inputName: "aniso.dcm",
+      settings: { notation: "fdi", toothId: "", toothFdi: null, pixelsPerMm, knownFileLengthMm: 0 },
+    });
+    assert.ok(csv.includes(res.lengths.workingLengthMm.toFixed(3)));
+    assert.ok(Math.abs(prov.results.lengths.workingLengthMm - res.lengths.workingLengthMm) < 1e-9);
+    assert.ok(Math.abs(prov.results.pruett.radiusMm - res.pruett.radiusMm) < 1e-9);
+  }
 });

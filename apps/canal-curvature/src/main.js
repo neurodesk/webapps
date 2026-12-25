@@ -14,7 +14,6 @@ import {
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
-import { formatLength } from "@neurodesk/dental-core/calibration";
 import { generateCurvedCanalPhantom } from "@neurodesk/dental-core/phantoms";
 import {
   decodeRadiographBytes,
@@ -42,6 +41,7 @@ import { analyzeCanalCurvature } from "./core/curvature.js";
 import {
   buildViewerLandmarks,
   buildViewerOverlays,
+  formatCanalLength,
   renderCurvatureReport,
 } from "./display.js";
 import { buildOutputFiles } from "./outputs.js";
@@ -224,8 +224,8 @@ function formatLiveLocation(hoverPt = null) {
   if (previewAnalysis) {
     const rText = previewAnalysis.pruett.isInfinite
       ? "R ∞"
-      : `R ${formatLength(previewAnalysis.pruett.radiusPx, previewAnalysis.calibration, 1)}`;
-    const wlText = `WL ${formatLength(previewAnalysis.lengths.workingLengthPx, previewAnalysis.calibration, 1)}`;
+      : `R ${formatCanalLength(previewAnalysis.pruett.radiusMm, previewAnalysis.pruett.radiusPx, previewAnalysis.calibration, 1)}`;
+    const wlText = `WL ${formatCanalLength(previewAnalysis.lengths.workingLengthMm, previewAnalysis.lengths.workingLengthPx, previewAnalysis.calibration, 1)}`;
     parts.push(`Schneider ${previewAnalysis.schneider.angleDeg.toFixed(1)}° · Weine ${previewAnalysis.weine.angleDeg.toFixed(1)}° · ${rText} · ${wlText}`);
   }
   $("location").textContent = parts.join(" · ");
@@ -723,8 +723,8 @@ async function measureCurvature(signal, rawSettings = formValues()) {
     const seconds = (performance.now() - started) / 1000;
     const rSummary = analysis.pruett.isInfinite
       ? "R ∞"
-      : `R ${formatLength(analysis.pruett.radiusPx, analysis.calibration, 1)}`;
-    const wlSummary = `WL ${formatLength(analysis.lengths.workingLengthPx, analysis.calibration, 1)}`;
+      : `R ${formatCanalLength(analysis.pruett.radiusMm, analysis.pruett.radiusPx, analysis.calibration, 1)}`;
+    const wlSummary = `WL ${formatCanalLength(analysis.lengths.workingLengthMm, analysis.lengths.workingLengthPx, analysis.calibration, 1)}`;
     const done = `${landmarkReview.statusPrefix}Measurement complete · Schneider ${analysis.schneider.angleDeg.toFixed(1)}° · ${rSummary} · ${wlSummary}`;
 
     log.log(

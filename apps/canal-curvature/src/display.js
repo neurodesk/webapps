@@ -1,8 +1,17 @@
 // Viewer overlay builders and HTML report renderer for Canal Curvature.
-import { formatLength } from "@neurodesk/dental-core/calibration";
 import { dist2d, sub2d, unit2d } from "@neurodesk/dental-core/geometry2d";
 import { describeTooth, formatTooth } from "@neurodesk/dental-core/notation";
 import { APP, LANDMARK_DEFS, SCHNEIDER_BAND_EXTENSION_NOTE } from "./config.js";
+
+export function formatCanalLength(mm, px, cal, decimals = 2) {
+  if (cal?.calibrated && Number.isFinite(mm)) {
+    return `${mm.toFixed(decimals)} mm`;
+  }
+  if (Number.isFinite(px)) {
+    return `${px.toFixed(1)} px`;
+  }
+  return "—";
+}
 
 function isPoint(pt) {
   return Boolean(pt && Number.isFinite(pt.x) && Number.isFinite(pt.y));
@@ -179,8 +188,8 @@ export function renderCurvatureReport(container, run, inputName) {
 
   const radiusSummary = analysis.pruett.isInfinite
     ? "Pruett R = ∞ (straight)"
-    : `Pruett R = ${formatLength(analysis.pruett.radiusPx, cal, 2)}`;
-  const wlSummary = `WL = ${formatLength(analysis.lengths.workingLengthPx, cal, 2)}`;
+    : `Pruett R = ${formatCanalLength(analysis.pruett.radiusMm, analysis.pruett.radiusPx, cal, 2)}`;
+  const wlSummary = `WL = ${formatCanalLength(analysis.lengths.workingLengthMm, analysis.lengths.workingLengthPx, cal, 2)}`;
 
   const lead = doc.createElement("p");
   lead.className = "nd-report-lead";
@@ -216,8 +225,12 @@ export function renderCurvatureReport(container, run, inputName) {
           "Pruett radius (3-point B–M–C)",
           analysis.pruett.isInfinite
             ? "∞ (straight)"
-            : formatLength(analysis.pruett.radiusPx, cal, 2),
-          analysis.pruett.isInfinite ? "∞" : `${analysis.pruett.radiusPx.toFixed(1)} px`,
+            : formatCanalLength(analysis.pruett.radiusMm, analysis.pruett.radiusPx, cal, 2),
+          analysis.pruett.isInfinite
+            ? "∞"
+            : Number.isFinite(analysis.pruett.radiusPx)
+              ? `${analysis.pruett.radiusPx.toFixed(1)} px`
+              : "—",
           analysis.pruett.isInfinite
             ? "Collinear curved segment"
             : `Arc sweep ${analysis.pruett.sweepAngleDeg.toFixed(1)}° · Pruett et al. 1997`,
@@ -227,20 +240,24 @@ export function renderCurvatureReport(container, run, inputName) {
         cells: [
           "Spline least-squares radius",
           analysis.pruett.leastSquares
-            ? formatLength(analysis.pruett.leastSquares.radiusPx, cal, 2)
+            ? formatCanalLength(analysis.pruett.leastSquares.radiusMm, analysis.pruett.leastSquares.radiusPx, cal, 2)
             : "∞ (straight)",
-          analysis.pruett.leastSquares
+          analysis.pruett.leastSquares && Number.isFinite(analysis.pruett.leastSquares.radiusPx)
             ? `${analysis.pruett.leastSquares.radiusPx.toFixed(1)} px`
             : "—",
           analysis.pruett.leastSquares
-            ? `RMS fit residual ${analysis.pruett.leastSquares.rmsErrorPx.toFixed(2)} px`
+            ? Number.isFinite(analysis.pruett.leastSquares.rmsErrorMm)
+              ? `RMS fit residual ${analysis.pruett.leastSquares.rmsErrorMm.toFixed(3)} mm`
+              : Number.isFinite(analysis.pruett.leastSquares.rmsErrorPx)
+                ? `RMS fit residual ${analysis.pruett.leastSquares.rmsErrorPx.toFixed(2)} px`
+                : "Fitted circle"
             : "Collinear curved segment",
         ],
       },
       {
         cells: [
           "Curved working length (A→B→M→C)",
-          formatLength(analysis.lengths.workingLengthPx, cal, 2),
+          formatCanalLength(analysis.lengths.workingLengthMm, analysis.lengths.workingLengthPx, cal, 2),
           `${analysis.lengths.workingLengthPx.toFixed(1)} px`,
           cal.calibrated ? "Calibrated Catmull-Rom path" : "Uncalibrated pixels",
         ],
@@ -248,7 +265,7 @@ export function renderCurvatureReport(container, run, inputName) {
       {
         cells: [
           "Coronal straight segment (A→B)",
-          formatLength(analysis.lengths.coronalPx, cal, 2),
+          formatCanalLength(analysis.lengths.coronalMm, analysis.lengths.coronalPx, cal, 2),
           `${analysis.lengths.coronalPx.toFixed(1)} px`,
           "Straight coronal axis",
         ],
@@ -256,7 +273,7 @@ export function renderCurvatureReport(container, run, inputName) {
       {
         cells: [
           "Curved apical segment (B→M→C)",
-          formatLength(analysis.lengths.curvedPx, cal, 2),
+          formatCanalLength(analysis.lengths.curvedMm, analysis.lengths.curvedPx, cal, 2),
           `${analysis.lengths.curvedPx.toFixed(1)} px`,
           "Catmull-Rom arc length",
         ],
@@ -264,7 +281,7 @@ export function renderCurvatureReport(container, run, inputName) {
       {
         cells: [
           "Straight-line chord (A→C)",
-          formatLength(analysis.lengths.chordPx, cal, 2),
+          formatCanalLength(analysis.lengths.chordMm, analysis.lengths.chordPx, cal, 2),
           `${analysis.lengths.chordPx.toFixed(1)} px`,
           "Euclidean orifice-to-apex",
         ],
@@ -294,8 +311,16 @@ export function renderCurvatureReport(container, run, inputName) {
     {
       cells: [
         "Spatial scale",
-        cal.calibrated ? `${cal.pixelsPerMm.toFixed(3)} px/mm` : "Uncalibrated",
-        cal.calibrated ? `${cal.mmPerPixel.toFixed(4)} mm/px (${cal.plane || "object plane"})` : "Set F1–F2 file reference or px/mm",
+        cal.anisotropic && Number.isFinite(cal.rowMmPerPx) && Number.isFinite(cal.colMmPerPx)
+          ? `${cal.rowMmPerPx.toFixed(4)}×${cal.colMmPerPx.toFixed(4)} mm/px`
+          : cal.calibrated && Number.isFinite(cal.pixelsPerMm)
+            ? `${cal.pixelsPerMm.toFixed(3)} px/mm`
+            : "Uncalibrated",
+        cal.anisotropic && Number.isFinite(cal.rowMmPerPx) && Number.isFinite(cal.colMmPerPx)
+          ? `Anisotropic row×col (${(1 / cal.rowMmPerPx).toFixed(2)}×${(1 / cal.colMmPerPx).toFixed(2)} px/mm; ${cal.plane || "DICOM pixel spacing"})`
+          : cal.calibrated && Number.isFinite(cal.mmPerPixel)
+            ? `${cal.mmPerPixel.toFixed(4)} mm/px (${cal.plane || "object plane"})`
+            : "Set F1–F2 file reference or px/mm",
       ],
     },
   ];

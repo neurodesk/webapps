@@ -18,6 +18,8 @@ import {
   fitRigid2dKabsch,
   resolveTimepointCalibration,
 } from "../src/core/superimpose.js";
+import { defaultLandmarksForSize, resolveSlotLandmarksState } from "../src/config.js";
+import { renderSuperimposeReport } from "../src/display.js";
 import { buildOutputFiles, buildPancherzCsv } from "../src/outputs.js";
 
 function mirrorLandmarks(landmarks, width) {
@@ -519,4 +521,118 @@ test("anisotropic DICOM spacing on T2 recovers exact zero rotation in mm and rec
   assert.equal(unflippedOut.record.parameters.t2FlippedHorizontal, false);
   assert.equal(unflippedOut.record.results.followup.flippedHorizontal, false);
   assert.doesNotMatch(unflippedOut.csvText, /t2_orientation/);
+});
+
+test("handedness check uses only placed landmarks so partial 180-deg T2 placement is not falsely refused", () => {
+  const phantom = generateSerialCephPairPhantom();
+  const cal = calibrationFromPixelsPerMm(phantom.t1.pxPerMm);
+  const T1 = phantom.t1.landmarks;
+  const rot180 = (p) => ({ x: phantom.t1.width - p.x, y: phantom.t1.height - p.y });
+
+  // User rotated T2 by 180° and placed only S and N, leaving Me at its default upright template
+  const T2partial = {
+    ...defaultLandmarksForSize(phantom.t1.width, phantom.t1.height),
+    S: rot180(T1.S),
+    N: rot180(T1.N),
+  };
+  const partialRes = computeSuperimposition({
+    landmarksT1: T1,
+    landmarksT2: T2partial,
+    method: "sn-at-sella",
+    calibrationT1: cal,
+    calibrationT2: cal,
+    placedT1: new Set(Object.keys(T1)),
+    placedT2: new Set(["S", "N"]),
+  });
+  assert.ok(partialRes.registration.rms < 1e-6);
+  assert.ok(partialRes.warnings.some((w) => /handedness/i.test(w)));
+
+  // Control: once a mirrored Me IS placed on T2, opposite handedness IS refused
+  const mirroredT2 = mirrorLandmarks(T1, phantom.t1.width);
+  assert.throws(
+    () =>
+      computeSuperimposition({
+        landmarksT1: T1,
+        landmarksT2: mirroredT2,
+        method: "sn-at-sella",
+        calibrationT1: cal,
+        calibrationT2: cal,
+        placedT1: new Set(["S", "N", "Me"]),
+        placedT2: new Set(["S", "N", "Me"]),
+      }),
+    /Flip Follow-up T2 horizontally/i,
+  );
+});
+
+test("anisotropic [0.2, 0.1] DICOM preserves raw image pixel coordinates in landmarkDisplacements and labels axis scale ratios", () => {
+  const phantom = generateSerialCephPairPhantom();
+  const cAniso = calibrationFromDicomMeta({ pixelSpacing: [0.2, 0.1] });
+  const T1 = phantom.t1.landmarks;
+  // Shift Me downward by 10 image rows (10 * 0.2 mm/row = 2.0 mm) while keeping cranial base identical
+  const T2 = { ...T1, Me: { x: T1.Me.x, y: T1.Me.y + 10 } };
+
+  const res = computeSuperimposition({
+    landmarksT1: T1,
+    landmarksT2: T2,
+    method: "cranial-base-kabsch",
+    calibrationT1: cAniso,
+    calibrationT2: cAniso,
+  });
+  const meDisp = res.landmarkDisplacements.find((d) => d.id === "Me");
+  assert.ok(Math.abs(meDisp.t1Px.x - T1.Me.x) < 1e-9);
+  assert.ok(Math.abs(meDisp.t1Px.y - T1.Me.y) < 1e-9, `t1Px.y must stay raw image px (${T1.Me.y}), got ${meDisp.t1Px.y}`);
+  assert.ok(Math.abs(meDisp.t2RegPx.y - (T1.Me.y + 10)) < 1e-9);
+  assert.ok(Math.abs(meDisp.deltaInferiorPx - 10) < 1e-9);
+  assert.ok(Math.abs(meDisp.deltaInferior - 2.0) < 1e-6);
+
+  // Report shows axis scale ratios for anisotropic pairs
+  const mkEl = (tag) => ({
+    tag,
+    className: "",
+    textContent: "",
+    children: [],
+    append(...items) {
+      this.children.push(...items);
+    },
+    replaceChildren(...items) {
+      this.children = [...items];
+    },
+  });
+  const collectText = (n) => [n.textContent || "", ...(n.children || []).map(collectText)].join(" ");
+  const container = mkEl("div");
+  container.ownerDocument = { createElement: mkEl };
+  renderSuperimposeReport(container, {
+    analysis: res,
+    t1Info: { name: "t1.dcm", flippedHorizontal: false },
+    t2Info: { name: "t2.dcm", flippedHorizontal: false },
+  });
+  assert.match(collectText(container), /Axis scale ratios \(X \/ Y\)/);
+});
+
+test("resetting preset landmarks after Flip T2 mirrors preset coordinates and marks them unplaced", () => {
+  const phantom = generateSerialCephPairPhantom();
+  const width = phantom.t2.width;
+  const height = phantom.t2.height;
+
+  const afterResetFlipped = resolveSlotLandmarksState({
+    presetLandmarks: phantom.t2.landmarks,
+    width,
+    height,
+    flippedHorizontal: true,
+    fromReset: true,
+  });
+  assert.equal(afterResetFlipped.placedIds.size, 0);
+  assert.ok(Math.abs(afterResetFlipped.landmarks.S.x - (width - 1 - phantom.t2.landmarks.S.x)) < 1e-9);
+  assert.equal(afterResetFlipped.landmarks.S.y, phantom.t2.landmarks.S.y);
+
+  // Control: initial load of unflipped preset keeps original coordinates and marks them placed
+  const initialUnflipped = resolveSlotLandmarksState({
+    presetLandmarks: phantom.t2.landmarks,
+    width,
+    height,
+    flippedHorizontal: false,
+    fromReset: false,
+  });
+  assert.equal(initialUnflipped.placedIds.size, Object.keys(phantom.t2.landmarks).length);
+  assert.equal(initialUnflipped.landmarks.S.x, phantom.t2.landmarks.S.x);
 });

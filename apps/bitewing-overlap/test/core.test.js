@@ -16,6 +16,7 @@ import {
   gradeOverlap,
   resolveCalibration,
 } from "../src/core/overlap.js";
+import { buildViewerOverlays } from "../src/display.js";
 import { buildOverlapCsv, buildProvenanceRecord } from "../src/outputs.js";
 
 test("disjoint, touching, and overlapping intervals compute exact spans, overlap, gap, and normalized percentages", () => {
@@ -245,7 +246,7 @@ test("calibration resolution handles manual px/mm, two-point ruler, DICOM metada
   assert.equal(ruler.kind, "ruler");
   assert.equal(ruler.pixelsPerMm, 10);
 
-  // Untouched default ruler does not count as spatial calibration
+  // Untouched default ruler does not count as spatial calibration and omits physical mm overlay label
   const untouchedRuler = resolveCalibration({
     calibrationMode: "ruler",
     knownMm: 10,
@@ -255,6 +256,22 @@ test("calibration resolution handles manual px/mm, two-point ruler, DICOM metada
   assert.equal(untouchedRuler.kind, "none");
   assert.equal(untouchedRuler.pixelsPerMm, null);
   assert.match(untouchedRuler.note, /default template positions/i);
+
+  const rulerArg = { p1: { x: 500, y: 36 }, p2: { x: 600, y: 36 }, knownMm: 10 };
+  const unplacedOverlay = buildViewerOverlays([], null, { showRuler: true, ruler: rulerArg, rulerPlaced: false });
+  assert.equal(unplacedOverlay.length, 1);
+  assert.doesNotMatch(unplacedOverlay[0].label, /10 mm/);
+  assert.match(unplacedOverlay[0].label, /not placed/i);
+
+  const placedOverlay = buildViewerOverlays([], null, { showRuler: true, ruler: rulerArg, rulerPlaced: true });
+  assert.match(placedOverlay[0].label, /10 mm/);
+
+  const uncalCsv = buildOverlapCsv({
+    contacts: [],
+    calibrated: false,
+    calibration: untouchedRuler,
+  });
+  assert.match(uncalCsv, /calibration_provenance.*default template positions/i);
 
   const dicomCal = calibrationFromDicomMeta({ pixelSpacing: [0.05, 0.05] }); // 20 px/mm
   const autoDicom = resolveCalibration({

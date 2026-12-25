@@ -84,6 +84,7 @@ export function buildViewerOverlays(
     activeContactId = null,
     showRuler = false,
     ruler = null,
+    rulerPlaced = true,
     calibration = null,
     axisMode = "local",
     notation = "fdi",
@@ -177,7 +178,9 @@ export function buildViewerOverlays(
       color: RULER_COLOR,
       width: 2.2,
       dash: [6, 3],
-      label: `${ruler.knownMm} mm (${pxLen.toFixed(1)} px)`,
+      label: rulerPlaced
+        ? `${ruler.knownMm} mm (${pxLen.toFixed(1)} px)`
+        : `Calibration bar (${pxLen.toFixed(1)} px, not placed)`,
     });
   }
 
