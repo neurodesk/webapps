@@ -311,7 +311,8 @@ describe("multi-pool Lorentzian fitting (3-pool, 4-pool, b0Method semantics, cov
     assert.equal(resEdge.diagnostics.edgePinnedB0Voxels, 1);
     assert.ok(resEdge.warnings.some((w) => /search bound/.test(w)));
 
-    // 6. Frequency offsets typed in Hz (ppm * 127.7 at 3T) are refused with a clear unit message
+    // 6. Frequency offsets typed in Hz (3T and high-field 7T/11.7T with default M0 threshold 100 ppm)
+    // are refused as Hz before M0 separation can trigger "At least 5 unique saturation offsets".
     const hzOffsets = [5108, ...wideOffsets.slice(1).map((w) => +(w * 127.7).toFixed(2))];
     assert.throws(
       () =>
@@ -322,6 +323,20 @@ describe("multi-pool Lorentzian fitting (3-pool, 4-pool, b0Method semantics, cov
             b0Method: "smoothing_spline",
             offsetsPpm: hzOffsets,
             m0OffsetMinPpm: 1000,
+            targetOffsetPpm: 3.5,
+          }
+        ),
+      /Hz rather than ppm/i
+    );
+    const hz7t = [5000, ...wideOffsets.slice(1).map((w) => +(w * 298.0).toFixed(2))];
+    assert.throws(
+      () =>
+        analyzeCestVolume(
+          { data: farData, dims: [1, 1, 1, hz7t.length] },
+          {
+            analysisMode: "asymmetry",
+            b0Method: "none",
+            offsetsPpm: hz7t,
             targetOffsetPpm: 3.5,
           }
         ),

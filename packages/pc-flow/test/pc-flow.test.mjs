@@ -1,6 +1,10 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   analyzePcFlow,
   computeVesselMetrics,
@@ -460,5 +464,73 @@ describe("@neurodesk/pc-flow", () => {
       backgroundOrder: "none",
     });
     assert.equal(resCms.warnings.length, 0);
+  });
+
+  it("CLI accepts x*y*frames (3D and 4D*1) ROI masks and reports frame-count mismatch instead of single-slice", () => {
+    const buildSimpleNii = (dims, data, datatype = 16) => {
+      const bpe = datatype === 2 ? 1 : 4;
+      const buf = Buffer.alloc(352 + data.length * bpe);
+      buf.writeInt32LE(348, 0);
+      buf.writeInt16LE(dims.length, 40);
+      for (let i = 0; i < dims.length; i += 1) buf.writeInt16LE(dims[i], 42 + i * 2);
+      buf.writeInt16LE(datatype, 70);
+      buf.writeInt16LE(bpe * 8, 72);
+      buf.writeFloatLE(1, 76);
+      buf.writeFloatLE(1, 80);
+      buf.writeFloatLE(1, 84);
+      buf.writeFloatLE(1, 88);
+      buf.writeFloatLE(352, 108);
+      buf.writeFloatLE(1, 112);
+      buf[123] = 2; // mm
+      buf.writeInt16LE(1, 254); // sform_code
+      buf.writeFloatLE(1, 280);
+      buf.writeFloatLE(1, 300);
+      buf.writeFloatLE(1, 320);
+      buf.write("n+1\0", 344, "latin1");
+      for (let i = 0; i < data.length; i += 1) {
+        if (datatype === 2) buf[352 + i] = data[i];
+        else buf.writeFloatLE(data[i], 352 + i * 4);
+      }
+      return buf;
+    };
+
+    const dir = mkdtempSync(join(tmpdir(), "pc-flow-cli-"));
+    try {
+      const nx = 8;
+      const ny = 8;
+      const nt = 6;
+      const nPix = nx * ny;
+      const phaseData = new Float32Array(nPix * nt).fill(40);
+      const maskData = new Uint8Array(nPix * nt);
+      for (let t = 0; t < nt; t += 1) maskData[t * nPix + 3 * nx + 3] = 1;
+      const phasePath = join(dir, "phase.nii");
+      const mask3dPath = join(dir, "mask3d.nii");
+      const mask4dPath = join(dir, "mask4d.nii");
+      const badMaskPath = join(dir, "mask_bad.nii");
+      writeFileSync(phasePath, buildSimpleNii([nx, ny, 1, nt], phaseData, 16));
+      writeFileSync(mask3dPath, buildSimpleNii([nx, ny, nt], maskData, 2));
+      writeFileSync(mask4dPath, buildSimpleNii([nx, ny, nt, 1], maskData, 2));
+      writeFileSync(badMaskPath, buildSimpleNii([nx, ny, 3], new Uint8Array(nPix * 3).fill(1), 2));
+
+      const cli = fileURLToPath(new URL("../bin/pc-flow.js", import.meta.url));
+      const out3d = JSON.parse(
+        execFileSync(process.execPath, [cli, phasePath, join(dir, "out3d"), "--mask", mask3dPath, "--phase-encoding", "cm_s", "--venc", "100", "--background-order", "none"], { encoding: "utf8" })
+      );
+      assert.equal(out3d.ok, true);
+      const out4d = JSON.parse(
+        execFileSync(process.execPath, [cli, phasePath, join(dir, "out4d"), "--mask", mask4dPath, "--phase-encoding", "cm_s", "--venc", "100", "--background-order", "none"], { encoding: "utf8" })
+      );
+      assert.equal(out4d.ok, true);
+      assert.throws(
+        () =>
+          execFileSync(process.execPath, [cli, phasePath, join(dir, "outBad"), "--mask", badMaskPath, "--phase-encoding", "cm_s", "--venc", "100"], {
+            encoding: "utf8",
+            stdio: "pipe",
+          }),
+        /ROI mask has 3 slices\/frames.*phase series frame count \(6\)/i
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

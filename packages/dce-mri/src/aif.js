@@ -152,6 +152,16 @@ export function buildCsvAif(frameTimesMin, cpMm) {
   if (!(peak > 0)) {
     throw new Error('CSV AIF has zero peak concentration.');
   }
+  if (minVal < 0 && Math.abs(minVal) > peak) {
+    throw new Error(
+      `CSV AIF minimum (${minVal.toPrecision(3)} mM) exceeds positive peak (${peak.toPrecision(3)} mM); check concentration sign or baseline subtraction.`,
+    );
+  }
+  if (negativeCount > cpMm.length / 2) {
+    throw new Error(
+      `CSV AIF has ${negativeCount}/${cpMm.length} negative samples (min ${minVal.toPrecision(3)} mM); check baseline subtraction or concentration sign.`,
+    );
+  }
   const clipped = new Float64Array(cpMm.length);
   for (let i = 0; i < cpMm.length; i++) {
     clipped[i] = cpMm[i] < 0 ? 0.0 : cpMm[i];

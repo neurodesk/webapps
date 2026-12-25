@@ -96,10 +96,16 @@ async function readPcNifti(file, { kind = "phase", reference = null } = {}) {
   if (!Number.isInteger(nx) || nx < 2 || !Number.isInteger(ny) || ny < 2 || !Number.isInteger(nz) || nz < 1) {
     throw new Error(`${roleLabel} has invalid spatial dimensions [${hdr.dims.slice(1, 4).join(", ")}].`);
   }
-  if (kind === "roiMask" && reference && ndim === 3 && frames === 1 && nz === reference.frames) {
-    frames = nz;
-    nz = 1;
-    interpreted3dAsFrames = true;
+  if (kind === "roiMask" && reference && frames === 1 && nz > 1) {
+    if (nz === reference.frames) {
+      frames = nz;
+      nz = 1;
+      interpreted3dAsFrames = true;
+    } else {
+      throw new Error(
+        `ROI mask has ${nz} slices/frames on dim[3] (with dim[4]=1), which neither is a single-slice static ROI (dim[3]=1) nor matches the phase series frame count (${reference.frames}).`
+      );
+    }
   }
   if (nz !== 1) {
     throw new Error(`${roleLabel} must be a single-slice 2D cine volume (dim[3]=1, got ${nz}).`);

@@ -289,6 +289,15 @@ test("phase unit conversion, deterministic pi ties, 3D congruent/sunwrap unwrapp
     () => convertPhaseToRadians(Float64Array.from([-4096, 0, 4092]), "radians"),
     /outside radians/i
   );
+  // Siemens modes reject radian-range data (±2pi) and tell the user it looks like radians
+  assert.throws(
+    () => convertPhaseToRadians(Float64Array.from([-3.14, 0, 3.14]), "siemens_unsigned"),
+    /looks like radians/i
+  );
+  assert.throws(
+    () => convertPhaseToRadians(Float64Array.from([-3.14, 0, 3.14]), "siemens_signed"),
+    /looks like radians/i
+  );
   // Valid explicit choices still succeed
   assert.equal(convertPhaseToRadians(Float64Array.from([0, 2048, 4095]), "siemens_unsigned").resolvedPhaseUnits, "siemens_unsigned");
   assert.equal(convertPhaseToRadians(Float64Array.from([-4096, 0, 4092]), "siemens_signed").resolvedPhaseUnits, "siemens_signed");
