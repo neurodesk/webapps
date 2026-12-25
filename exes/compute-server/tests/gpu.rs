@@ -796,6 +796,18 @@ fn doctor_exits_with_0_only_when_serve_would_start_with_a_tool_that_is_ready() {
         "/none.pem",
     ];
     doctor(&certificate, "", 1, &["cannot use certificate", refuses]);
+    doctor(
+        &["simulate", "--retain", "bogus"],
+        "",
+        1,
+        &["invalid --retain", "[--] start-up settings:", refuses],
+    );
+    doctor(
+        &["unknown"],
+        "",
+        1,
+        &["unknown runner", "[--] start-up settings:", refuses],
+    );
 
     // Apptainer can be installed where it may not start a container.
     let images = tempfile::tempdir().unwrap();
@@ -835,6 +847,129 @@ fn serve_refuses_its_flags_before_it_tries_apptainer() {
     assert_eq!(status, Some(1), "{text}");
     assert!(text.contains("require --parallel 1"), "{text}");
     assert!(start.elapsed() < Duration::from_secs(30));
+
+    let cert_args = [
+        "serve",
+        "--runner",
+        "apptainer",
+        "--image",
+        image.to_str().unwrap(),
+        "--tls-cert",
+        "/none.pem",
+        "--tls-key",
+        "/none.pem",
+    ];
+    let start = std::time::Instant::now();
+    let (status, text) = run(&cert_args, &[]);
+    assert_eq!(status, Some(1), "{text}");
+    assert!(text.contains("cannot use certificate"), "{text}");
+    assert!(
+        start.elapsed() < Duration::from_secs(10),
+        "bad --tls-cert waited for Apptainer check: {:?}",
+        start.elapsed()
+    );
+}
+
+#[test]
+fn stopping_serve_while_gpu_check_hangs_removes_test_container() {
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("bin");
+    let data = dir.path().join("data");
+    std::fs::create_dir_all(&bin).unwrap();
+    let started = dir.path().join("started");
+    let removed = dir.path().join("removed");
+    let docker = bin.join("docker");
+    let script = format!(
+        r#"#!/bin/sh
+case "$1" in
+  info) printf ' Runtimes: io.containerd.runc.v2 nvidia runc\n Name: elsewhere\n'; exit 0 ;;
+  image) exit 0 ;;
+  rm) echo "$3" >> "{removed}"; exit 0 ;;
+  run)
+    name= last=
+    for word; do
+      [ "$last" != --name ] || name=$word
+      last=$word
+    done
+    echo "$name" > "{started}"
+    exec sleep 60 ;;
+  *) exit 0 ;;
+esac
+"#,
+        started = started.display(),
+        removed = removed.display()
+    );
+    std::fs::write(&docker, script).unwrap();
+    std::fs::set_permissions(&docker, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let path = std::env::var("PATH").unwrap_or_default();
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_neurodesk-compute"))
+        .args([
+            "serve",
+            "--runner",
+            "docker",
+            "--image",
+            "works",
+            "--insecure-http",
+            "--listen",
+            "127.0.0.1:0",
+            "--data-dir",
+        ])
+        .arg(&data)
+        .env("PATH", format!("{}:{path}", bin.display()))
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+
+    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    let container_name = loop {
+        if let Ok(text) = std::fs::read_to_string(&started) {
+            let trimmed = text.trim();
+            if !trimmed.is_empty() {
+                break trimmed.to_string();
+            }
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "GPU check never started docker run"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    };
+
+    // Send SIGTERM to stop the server while the GPU check is hanging.
+    let status = std::process::Command::new("kill")
+        .args(["-TERM", &child.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        if child.try_wait().unwrap().is_some() {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "server did not exit on SIGTERM"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let was_removed = loop {
+        let text = std::fs::read_to_string(&removed).unwrap_or_default();
+        if text.lines().any(|line| line == container_name) {
+            break true;
+        }
+        if std::time::Instant::now() >= deadline {
+            break false;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert!(
+        was_removed,
+        "test container {container_name} was left running after server stop"
+    );
 }
 
 #[test]

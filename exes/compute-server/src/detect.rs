@@ -112,10 +112,56 @@ pub async fn gpu_for(
     min_cuda: Option<&str>,
     limit: Duration,
 ) -> GpuInfo {
+    gpu_for_named(runner, image, min_cuda, limit, test_container()).await
+}
+
+/// [`gpu_for`] with an explicit test-container name so checks of distinct
+/// images can run concurrently without contending on one container name.
+pub async fn gpu_for_named(
+    runner: RunnerKind,
+    image: &str,
+    min_cuda: Option<&str>,
+    limit: Duration,
+    container: &str,
+) -> GpuInfo {
     match runner {
-        RunnerKind::Docker => docker_gpu(image, min_cuda, limit).await,
+        RunnerKind::Docker => docker_gpu(image, min_cuda, limit, container).await,
         RunnerKind::Apptainer | RunnerKind::Native => host_gpu().await,
         RunnerKind::Simulate | RunnerKind::Slurm => GpuInfo::default(),
+    }
+}
+
+/// Removes the GPU test container if the check future is dropped while
+/// `docker run` is still hanging (for example on server shutdown or a
+/// cancelled submission request).
+struct RemoveOnDrop {
+    name: String,
+    armed: bool,
+}
+
+impl RemoveOnDrop {
+    fn new(name: &str) -> Self {
+        Self {
+            name: name.to_string(),
+            armed: true,
+        }
+    }
+
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for RemoveOnDrop {
+    fn drop(&mut self) {
+        if self.armed {
+            let _ = std::process::Command::new("docker")
+                .args(["rm", "--force", &self.name])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn();
+        }
     }
 }
 
@@ -130,7 +176,7 @@ pub fn test_container() -> &'static str {
 /// Lists the GPUs in a container started like a job's. What Docker reports
 /// about itself is not enough: a listed NVIDIA runtime or device can fail, and
 /// a GPU can work without a listing.
-async fn docker_gpu(image: &str, min_cuda: Option<&str>, limit: Duration) -> GpuInfo {
+async fn docker_gpu(image: &str, min_cuda: Option<&str>, limit: Duration, name: &str) -> GpuInfo {
     let start = Instant::now();
     let left = || limit.saturating_sub(start.elapsed());
     let (host, info) = tokio::join!(host_gpu(), probe("docker", &["info"], left()));
@@ -152,19 +198,20 @@ async fn docker_gpu(image: &str, min_cuda: Option<&str>, limit: Duration) -> Gpu
             None => said(&present.output),
         });
     }
-    let name = test_container();
     let mut args = vec!["run", "--rm", "--name", name, "--pull=never"];
     args.extend(["--network", "none"]);
     let gpus = gpu_args(min_cuda);
     args.extend(gpus.iter().map(String::as_str));
     args.extend(["--entrypoint", "nvidia-smi", image]);
     args.extend(LIST_GPUS);
+    let mut cleanup = RemoveOnDrop::new(name);
     let container = probe("docker", &args, left()).await;
     // The limit stops only the client. If the container cannot be removed now,
     // its name keeps the next check from starting another, which tries again.
     if container.code.is_none() || container.output.contains(name) {
         probe("docker", &["rm", "--force", name], REMOVAL).await;
     }
+    cleanup.disarm();
     let refusal = docker_gpu_error(&container.output).filter(|_| !container.ok);
     let found = match refusal {
         Some(error) => GpuInfo {

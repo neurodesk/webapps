@@ -2,8 +2,13 @@
 //! again.
 
 use std::collections::HashMap;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
+
+#[cfg(test)]
+use std::future::Future;
+#[cfg(test)]
+use std::pin::Pin;
 
 use crate::config::RunnerKind;
 use crate::detect;
@@ -93,8 +98,11 @@ pub type Pinned = Option<&'static str>;
 /// An image that a tool pins, with the tool's `min_cuda`.
 pub type PinnedImage = (&'static str, Option<&'static str>);
 
+#[cfg(test)]
+type ProbeFn = Arc<dyn Fn(Pinned) -> Pin<Box<dyn Future<Output = GpuInfo> + Send>> + Send + Sync>;
+
 /// The server's view of the GPU, shared by submissions and running jobs.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct Gpu {
     /// The runner, its own image and the pinned images of the tools that use
     /// the GPU; `None` when there is nothing to check.
@@ -102,8 +110,20 @@ pub struct Gpu {
     /// What holds for an image that was not tried.
     untried: GpuInfo,
     found: Mutex<HashMap<Pinned, (GpuInfo, Instant)>>,
-    checking: tokio::sync::Mutex<()>,
+    checking: Mutex<HashMap<Pinned, Arc<tokio::sync::Mutex<()>>>>,
     recheck_after: Duration,
+    #[cfg(test)]
+    probe: Option<ProbeFn>,
+}
+
+impl std::fmt::Debug for Gpu {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Gpu")
+            .field("source", &self.source)
+            .field("untried", &self.untried)
+            .field("recheck_after", &self.recheck_after)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Gpu {
@@ -168,17 +188,47 @@ impl Gpu {
         }
     }
 
+    fn cached_settled(&self, image: Pinned) -> Option<GpuInfo> {
+        self.found().get(&image).and_then(|(info, at)| {
+            (info.state == GpuState::Works || at.elapsed() < self.recheck_after)
+                .then(|| info.clone())
+        })
+    }
+
+    fn lock_for(&self, image: Pinned) -> Arc<tokio::sync::Mutex<()>> {
+        let mut locks = self.checking.lock().unwrap_or_else(PoisonError::into_inner);
+        Arc::clone(
+            locks
+                .entry(image)
+                .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(()))),
+        )
+    }
+
+    fn container_name(&self, image: Pinned) -> String {
+        let base = detect::test_container();
+        let Some((_, _, pinned)) = &self.source else {
+            return base.to_string();
+        };
+        match image.and_then(|img| pinned.iter().position(|(p, _)| *p == img)) {
+            Some(index) => format!("{base}-{index}"),
+            None => base.to_string(),
+        }
+    }
+
     /// For a job that would use the GPU: looks again unless it works or the
     /// last check is recent, so that a repaired driver or toolkit takes effect
-    /// without a restart.
+    /// without a restart. Settled images return without waiting, and distinct
+    /// images check independently so one slow image does not stall another.
     pub async fn settled(&self, image: Pinned) -> GpuInfo {
-        let _one_at_a_time = self.checking.lock().await;
-        let settled = self.found().get(&image).is_some_and(|(info, at)| {
-            info.state == GpuState::Works || at.elapsed() < self.recheck_after
-        });
-        if !settled {
-            self.look(image, BRIEF).await;
+        if let Some(info) = self.cached_settled(image) {
+            return info;
         }
+        let lock = self.lock_for(image);
+        let _one_at_a_time = lock.lock().await;
+        if let Some(info) = self.cached_settled(image) {
+            return info;
+        }
+        self.look(image, BRIEF).await;
         self.info(image)
     }
 
@@ -192,11 +242,111 @@ impl Gpu {
     }
 
     async fn look(&self, image: Pinned, limit: Duration) {
+        #[cfg(test)]
+        if let Some(probe) = &self.probe {
+            let info = probe(image).await;
+            self.found().insert(image, (info, Instant::now()));
+            return;
+        }
         if let Some((runner, own, pinned)) = &self.source {
             let tool = pinned.iter().find(|(pinned, _)| Some(*pinned) == image);
             let min_cuda = tool.and_then(|(_, min_cuda)| *min_cuda);
-            let info = detect::gpu_for(*runner, image.unwrap_or(own), min_cuda, limit).await;
+            let container = self.container_name(image);
+            let info =
+                detect::gpu_for_named(*runner, image.unwrap_or(own), min_cuda, limit, &container)
+                    .await;
             self.found().insert(image, (info, Instant::now()));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::*;
+
+    #[tokio::test]
+    async fn slow_gpu_check_for_one_image_does_not_block_another_image() {
+        let slow_started = Arc::new(tokio::sync::Notify::new());
+        let slow_release = Arc::new(tokio::sync::Notify::new());
+        let calls_none = Arc::new(AtomicUsize::new(0));
+        let calls_pinned = Arc::new(AtomicUsize::new(0));
+
+        let probe: ProbeFn = {
+            let slow_started = Arc::clone(&slow_started);
+            let slow_release = Arc::clone(&slow_release);
+            let calls_none = Arc::clone(&calls_none);
+            let calls_pinned = Arc::clone(&calls_pinned);
+            Arc::new(move |image| {
+                let slow_started = Arc::clone(&slow_started);
+                let slow_release = Arc::clone(&slow_release);
+                let calls_none = Arc::clone(&calls_none);
+                let calls_pinned = Arc::clone(&calls_pinned);
+                Box::pin(async move {
+                    if image.is_none() {
+                        calls_none.fetch_add(1, Ordering::SeqCst);
+                        slow_started.notify_one();
+                        slow_release.notified().await;
+                        GpuInfo {
+                            state: GpuState::Unknown("slow".into()),
+                            name: None,
+                        }
+                    } else {
+                        calls_pinned.fetch_add(1, Ordering::SeqCst);
+                        GpuInfo {
+                            state: GpuState::Works,
+                            name: Some("Fast GPU".into()),
+                        }
+                    }
+                })
+            })
+        };
+
+        let gpu = Arc::new(Gpu {
+            source: Some((
+                RunnerKind::Docker,
+                "slow-img".into(),
+                vec![("fast-img", None)],
+            )),
+            recheck_after: RECHECK_AFTER,
+            probe: Some(probe),
+            ..Gpu::fixed(GpuState::Unknown("not checked yet".into()))
+        });
+
+        // Start a hung GPU check on image None.
+        let slow_task = {
+            let gpu = Arc::clone(&gpu);
+            tokio::spawn(async move { gpu.settled(None).await })
+        };
+        // Also start a duplicate check on image None to confirm same-image coalescing.
+        slow_started.notified().await;
+        let dup_task = {
+            let gpu = Arc::clone(&gpu);
+            tokio::spawn(async move { gpu.settled(None).await })
+        };
+
+        // While image None is blocked, another unsettled image checks immediately.
+        let fast = tokio::time::timeout(Duration::from_secs(2), gpu.settled(Some("fast-img")))
+            .await
+            .expect("pinned image was blocked by slow check of another image");
+        assert_eq!(fast.state, GpuState::Works);
+        assert_eq!(calls_pinned.load(Ordering::SeqCst), 1);
+
+        // And a settled Works image returns immediately without probing again.
+        let cached = tokio::time::timeout(Duration::from_secs(2), gpu.settled(Some("fast-img")))
+            .await
+            .expect("settled Works image was blocked");
+        assert_eq!(cached.state, GpuState::Works);
+        assert_eq!(calls_pinned.load(Ordering::SeqCst), 1);
+
+        slow_release.notify_waiters();
+        let _ = slow_task.await.unwrap();
+        let _ = dup_task.await.unwrap();
+        assert_eq!(
+            calls_none.load(Ordering::SeqCst),
+            1,
+            "same-image concurrent checks should coalesce"
+        );
     }
 }

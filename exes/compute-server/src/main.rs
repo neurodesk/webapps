@@ -501,33 +501,54 @@ struct Resolved {
     self_signed: bool,
 }
 
-async fn resolve(args: &ServeArgs, need_listener: bool) -> Result<Resolved, String> {
+/// Why resolving command-line arguments failed.
+enum ResolveError {
+    /// Auto-detection found no runner on this host.
+    NoRunner(String),
+    /// A flag, path or configuration value is invalid or unusable.
+    Settings(String),
+}
+
+impl ResolveError {
+    fn into_message(self) -> String {
+        match self {
+            ResolveError::NoRunner(message) | ResolveError::Settings(message) => message,
+        }
+    }
+}
+
+async fn resolve(args: &ServeArgs, need_listener: bool) -> Result<Resolved, ResolveError> {
     let data_dir = args.data_dir.clone().unwrap_or_else(default_data_dir);
-    std::fs::create_dir_all(&data_dir)
-        .map_err(|error| format!("cannot create {}: {error}", data_dir.display()))?;
+    std::fs::create_dir_all(&data_dir).map_err(|error| {
+        ResolveError::Settings(format!("cannot create {}: {error}", data_dir.display()))
+    })?;
     if args.single_owner && token_on_command_line(std::env::args_os()) {
-        return Err(
+        return Err(ResolveError::Settings(
             "--single-owner refuses --token on the command line, where other users can read it; use <data-dir>/token (mode 0600) or NEURODESK_COMPUTE_TOKEN"
                 .to_string(),
-        );
+        ));
     }
     let token = match &args.token {
         Some(token) if !token.is_empty() => token.clone(),
         _ => {
-            let token = load_or_create_token(&data_dir)?;
+            let token = load_or_create_token(&data_dir).map_err(ResolveError::Settings)?;
             if args.single_owner {
-                require_private(&data_dir.join("token"))?;
+                require_private(&data_dir.join("token")).map_err(ResolveError::Settings)?;
             }
             token
         }
     };
     let runner = match &args.runner {
         Some(value) => RunnerKind::parse(value).ok_or_else(|| {
-            format!("unknown runner '{value}' (docker, apptainer, native, simulate, slurm)")
+            ResolveError::Settings(format!(
+                "unknown runner '{value}' (docker, apptainer, native, simulate, slurm)"
+            ))
         })?,
         None => detect::auto_detect().await.ok_or_else(|| {
-            "no runner found: install docker, apptainer or nesvor, or pass --runner simulate"
-                .to_string()
+            ResolveError::NoRunner(
+                "no runner found: install docker, apptainer or nesvor, or pass --runner simulate"
+                    .to_string(),
+            )
         })?,
     };
     let image = match (&args.image, runner) {
@@ -535,8 +556,9 @@ async fn resolve(args: &ServeArgs, need_listener: bool) -> Result<Resolved, Stri
         (None, RunnerKind::Apptainer) => data_dir.join(NESVOR_SIMG_NAME).display().to_string(),
         (None, _) => NESVOR_DOCKER_IMAGE.to_string(),
     };
-    let retain = humantime::parse_duration(&args.retain)
-        .map_err(|error| format!("invalid --retain '{}': {error}", args.retain))?;
+    let retain = humantime::parse_duration(&args.retain).map_err(|error| {
+        ResolveError::Settings(format!("invalid --retain '{}': {error}", args.retain))
+    })?;
     let gpu = if matches!(runner, RunnerKind::Simulate | RunnerKind::Slurm) || args.cpu {
         Gpu::default()
     } else {
@@ -553,12 +575,14 @@ async fn resolve(args: &ServeArgs, need_listener: bool) -> Result<Resolved, Stri
         .data_root
         .iter()
         .map(|argument| DataRoot::parse(argument))
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(ResolveError::Settings)?;
     let slurm_config = args
         .slurm_config
         .as_deref()
         .map(SlurmConfig::load)
-        .transpose()?;
+        .transpose()
+        .map_err(ResolveError::Settings)?;
     let profiles = slurm_config
         .as_ref()
         .map(|config| config.profiles.clone())
@@ -568,7 +592,7 @@ async fn resolve(args: &ServeArgs, need_listener: bool) -> Result<Resolved, Stri
             config,
             timings: SlurmTimings::default(),
             path: None,
-            user: current_user().await?,
+            user: current_user().await.map_err(ResolveError::Settings)?,
         }),
         _ => None,
     };
@@ -591,8 +615,10 @@ async fn resolve(args: &ServeArgs, need_listener: bool) -> Result<Resolved, Stri
             .into_iter()
             .map(IpAddr::V4)
             .collect();
-        let files = tls::load_or_create_self_signed(&data_dir, &dns_names, &ips)
-            .map_err(|error| format!("cannot create self-signed certificate: {error}"))?;
+        let files =
+            tls::load_or_create_self_signed(&data_dir, &dns_names, &ips).map_err(|error| {
+                ResolveError::Settings(format!("cannot create self-signed certificate: {error}"))
+            })?;
         TlsMode::Site {
             cert: files.cert,
             key: files.key,
@@ -605,7 +631,7 @@ async fn resolve(args: &ServeArgs, need_listener: bool) -> Result<Resolved, Stri
     let pacs = match &args.pacs_config {
         Some(path) => Some(
             compute_server::pacs::config::PacsConfig::load(path)
-                .map_err(|error| format!("{}: {error}", path.display()))?,
+                .map_err(|error| ResolveError::Settings(format!("{}: {error}", path.display())))?,
         ),
         None => None,
     };
@@ -716,15 +742,31 @@ fn gpu_line(tool: &dyn tools::Tool, gpu: &GpuInfo) -> String {
 }
 
 async fn serve(args: ServeArgs, next_steps: Option<String>) -> Result<(), String> {
-    let resolved = resolve(&args, true).await?;
+    let resolved = resolve(&args, true)
+        .await
+        .map_err(ResolveError::into_message)?;
     let config = resolved.config;
     server::validate(&config, &tools::available(&config, tools::registry()))
         .map_err(|error| format!("cannot start server: {error}"))?;
-    // Before the server accepts jobs, which a stop must end even while Apptainer hangs.
-    let apptainer = apptainer_problem(&config).await;
-    let running = server::start(config.clone())
-        .await
-        .map_err(|error| format!("cannot start server: {error}"))?;
+    if let TlsMode::Site { cert, key } = &config.tls {
+        server::certificate(cert, key)
+            .await
+            .map_err(|error| format!("cannot start server: {error}"))?;
+    }
+    // Before the server accepts jobs, which a stop must end even while Apptainer or Docker GPU checks hang.
+    let (apptainer, running) = tokio::select! {
+        started = async {
+            let apptainer = apptainer_problem(&config).await;
+            let running = server::start(config.clone())
+                .await
+                .map_err(|error| format!("cannot start server: {error}"))?;
+            Ok::<_, String>((apptainer, running))
+        } => started?,
+        _ = wait_for_shutdown() => {
+            println!("shutting down");
+            return Ok(());
+        }
+    };
     let port = running.addr.port();
 
     println!("neurodesk-compute {}", compute_server::VERSION);
@@ -1056,9 +1098,13 @@ async fn doctor(args: ServeArgs) -> Result<(), String> {
 
     let resolved = match resolve(&args, false).await {
         Ok(resolved) => resolved,
-        Err(message) => {
+        Err(ResolveError::NoRunner(message)) => {
             report("runner", false, &message);
             return Err("no usable runner".to_string());
+        }
+        Err(ResolveError::Settings(message)) => {
+            report("start-up settings", false, &message);
+            return Err("neurodesk-compute serve refuses these flags".to_string());
         }
     };
     let config = resolved.config;
@@ -1195,7 +1241,10 @@ fn slurm_problem(config: &ServeConfig) -> Option<(String, String)> {
 }
 
 async fn pull(args: ServeArgs) -> Result<(), String> {
-    let config = resolve(&args, false).await?.config;
+    let config = resolve(&args, false)
+        .await
+        .map_err(ResolveError::into_message)?
+        .config;
     let Some(command) = doctor::pull_command(&config, &config.image) else {
         println!("nothing to pull for runner '{}'", config.runner.id());
         return Ok(());
