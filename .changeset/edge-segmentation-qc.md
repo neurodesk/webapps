@@ -8,6 +8,7 @@
 "brainqcnet": patch
 "@neurodesk/brainqcnet": patch
 "browserqc": patch
+"@neurodesk/browserqc": patch
 "brain2print": patch
 "@neurodesk/brain2print": patch
 "limbstack": patch
@@ -26,7 +27,7 @@ Fix edge-case handling across segmentation and image quality-control apps:
 - **VesselBoost**: prefix downloaded vessel and brain masks with the input file stem.
 - **Deface**: warn in the output panel, log, and status bar when the input header lacks anatomical orientation or when an implausible fraction of voxels or tissue is removed.
 - **BrainQCNet**: replace non-finite (NaN/Inf) voxels with zero during foreground cropping with an analysis-log warning instead of turning affected slices black, and validate areas-per-axis limits immediately after cropping before model download or slice classification.
-- **BrowserQC**: reject 4D multi-volume and non-scalar images at load with a clear message, forward the last line of MindGrab's error log on worker failure, and explain that tissue-composition CSF is the brain-mask remainder outside GM and WM while `csf.nii` exports ventricles only.
+- **BrowserQC**: reject 4D multi-volume and non-scalar images at load with a clear message, replace non-finite (NaN/Inf) float voxels with 0 in calculation data with a status and log warning (refusing all-non-finite or zero-contrast images immediately), forward the last line of MindGrab's error log on worker failure, and explain that tissue-composition CSF is the brain-mask remainder outside GM and WM while `csf.nii` exports ventricles only.
 - **Brain2Print**: reject 4D multi-volume and RGB/complex images at load with a clear message.
 - **LimbStack**: warn in the status bar, analysis log, seam notes, and metrics table when stitched stations leave a slice gap, and refuse 4D series missing `.bval`/`.bvec` files instead of finishing with zero outputs.
 - **MuscleMap**: catch per-scan segmentation errors so completed segmentations stay listed and downloadable, name the failing file, and continue processing remaining scans.

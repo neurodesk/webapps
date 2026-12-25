@@ -88,3 +88,21 @@ test('renderQc explains that CSF in tissue composition is the brain-mask remaind
   assert.match(body.innerHTML, /CSF\*/);
   assert.match(body.innerHTML, /brain-mask remainder outside GM and WM; csf\.nii exports ventricles only/i);
 });
+
+test('non-finite float voxels are replaced with 0 while all-NaN images are refused', async () => {
+  const buf = new Uint8Array(352 + 8 * 4);
+  const view = new DataView(buf.buffer);
+  view.setInt32(0, 348, true);
+  [3, 2, 2, 2, 1, 1, 1, 1].forEach((d, i) => view.setInt16(40 + i * 2, d, true));
+  view.setInt16(70, 16, true);
+  view.setInt16(72, 32, true);
+  view.setFloat32(108, 352, true);
+  [NaN, 10, 20, Infinity, 30, 40, 50, 60].forEach((v, i) => view.setFloat32(352 + i * 4, v, true));
+  const result = await qc.sanitizeNiftiNonFinite(buf);
+  assert.equal(result.nonFiniteCount, 2);
+  assert.equal(new DataView(result.bytes.buffer, result.bytes.byteOffset).getFloat32(352, true), 0);
+  assert.equal(new DataView(result.bytes.buffer, result.bytes.byteOffset).getFloat32(352 + 12, true), 0);
+  assert.ok(Number.isNaN(view.getFloat32(352, true)));
+  for (let i = 0; i < 8; i++) view.setFloat32(352 + i * 4, NaN, true);
+  await assert.rejects(qc.sanitizeNiftiNonFinite(buf), /no finite voxels/i);
+});
