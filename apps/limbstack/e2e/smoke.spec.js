@@ -9,6 +9,18 @@ import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = [...regressionFixtures('limbstack'), ...JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"))];
 
+/** A small volume with a bright cylinder. */
+const nifti = (name, outside, inside, z = 0) => ({
+  name,
+  mimeType: "application/octet-stream",
+  buffer: Buffer.from(writeNiftiBuffer({
+    dims: [32, 32, 8],
+    affine: [2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 5, z, 0, 0, 0, 1],
+    data: Float32Array.from({ length: 8192 }, (_, i) => (Math.hypot((i % 32) - 16, (Math.floor(i / 32) % 32) - 16) < 10 ? inside : outside)),
+    datatype: "float32",
+  })),
+});
+
 test.describe("LimbStack MRI", () => {
   test("boots into workspace with COOP/COEP cross-origin isolation active", async ({ page }) => {
     await page.goto("./");
@@ -176,6 +188,27 @@ test.describe("LimbStack MRI", () => {
     expect(errors).toEqual([]);
   });
 
+  test("added masks replace the label map, and a scan is not taken for a transform", async ({ page }) => {
+    const fixture = regressionFixtures("limbstack")[0];
+    const files = fixture.files.filter(({ name }) => /fse|label/i.test(name));
+    const status = page.locator("#statusText");
+    await page.goto("./");
+    await addRegressionFixture(page, { ...fixture, id: "no-diffusion", files });
+    await selectExample(page, "no-diffusion");
+    await page.locator("#transformInput").setInputFiles(nifti("Ax_T1_FSE_Leg4.nii", 1, 200));
+    await expect(status).toContainText("No Slicer transform found");
+    await expect(page.locator("#fileInfo")).toContainText("3 stacks");
+
+    await page.locator("#segInput").setInputFiles([nifti("left_GM.nii", 0, 1), nifti("right_GM.nii", 0, 1)]);
+    await expect(status).toContainText("Added 2 muscle segmentation file(s)");
+    await page.locator("#runButton").click();
+    await expect(status).toContainText("Done", { timeout: 60_000 });
+    await expect(page.locator("#technicalLog")).toContainText("muscle_labels.nii.gz is not used");
+    await expect(page.locator("#metricsBody")).toContainText("GM_L");
+    await expect(page.locator("#metricsBody")).toContainText("GM_R");
+    await expect(page.locator('#resultList [data-stage="labels"]')).toHaveCount(0);
+  });
+
   test("a study without diffusion offers no label edit, and stays locked while transforms are read", async ({ page }) => {
     const fixture = regressionFixtures("limbstack")[0];
     const files = fixture.files.filter(({ name }) => /fse|label/i.test(name));
@@ -213,16 +246,7 @@ test.describe("LimbStack MRI", () => {
   });
 
   test("a drop with a table and an automation run both use their own study", async ({ page }) => {
-    const image = (leg) => ({
-      name: `Ax_T1_FSE_Leg${leg}.nii`,
-      mimeType: "application/octet-stream",
-      buffer: Buffer.from(writeNiftiBuffer({
-        dims: [32, 32, 8],
-        affine: [2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 5, leg * 30, 0, 0, 0, 1],
-        data: Float32Array.from({ length: 8192 }, (_, i) => (Math.hypot((i % 32) - 16, (Math.floor(i / 32) % 32) - 16) < 10 ? 200 : 1)),
-        datatype: "float32",
-      })),
-    });
+    const image = (leg) => nifti(`Ax_T1_FSE_Leg${leg}.nii`, 1, 200, leg * 30);
     const loaded = (study) => expect(page.locator("#statusText")).toContainText(`Loaded ${study} `);
     await page.goto("./");
     await page.locator("#imageInput").setInputFiles([image(1), image(2)]);

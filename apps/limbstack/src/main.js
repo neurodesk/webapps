@@ -554,8 +554,8 @@ $("imageInput").addEventListener("change", (event) => {
   if (files.length) void importPrimaryFiles(files);
 });
 
-/** Adds masks or transforms to the study, which stays locked while they are read. */
-async function importStudyFiles(field, filesPromise, roleHint, noun, store) {
+/** Adds the masks or transforms (names like `pattern`) to the study, which stays locked while they are read. */
+async function importStudyFiles(field, filesPromise, { role, noun, pattern, store }) {
   if (busy) return;
   const controller = new AbortController();
   activeAbort = controller;
@@ -566,12 +566,13 @@ async function importStudyFiles(field, filesPromise, roleHint, noun, store) {
     if (!files.length) return;
     progress.begin(`Reading ${noun} files…`);
     progress.setCancellable(true);
-    const entries = await normalizeDroppedFiles(files, roleHint, controller.signal);
+    const entries = (await normalizeDroppedFiles(files, role, controller.signal)).filter(({ name }) => pattern.test(name));
     controller.signal.throwIfAborted();
+    if (!entries.length) throw new Error(`No ${noun} found in the selected files.`);
     progress.setCancellable(false);
     store(entries);
     field.setText(`${entries.length} ${noun} file(s)`);
-    field.setHasFiles(entries.length > 0);
+    field.setHasFiles(true);
     if (loadedFiles.length) await classifyLoadedStudy();
     progress.end("Files added");
     setStatus(`Added ${entries.length} ${noun} file(s)`);
@@ -588,14 +589,18 @@ async function importStudyFiles(field, filesPromise, roleHint, noun, store) {
   }
 }
 
-segField.onFiles((files) =>
-  importStudyFiles(segField, files, "segmentation", "muscle segmentation", (entries) => {
-    extraSegFiles = entries;
-  }));
-transformField.onFiles((files) =>
-  importStudyFiles(transformField, files, "transform", "Slicer transform", (entries) => {
-    extraTransformFiles = entries;
-  }));
+segField.onFiles((files) => importStudyFiles(segField, files, {
+  role: "segmentation",
+  noun: "muscle segmentation",
+  pattern: /\.nii(\.gz)?$/i,
+  store: (entries) => { extraSegFiles = entries; },
+}));
+transformField.onFiles((files) => importStudyFiles(transformField, files, {
+  role: "transform",
+  noun: "Slicer transform",
+  pattern: /\.(mat|tfm)$/i,
+  store: (entries) => { extraTransformFiles = entries; },
+}));
 
 $("bodyPart").addEventListener("change", () => {
   if (!studySummary?.acqMatrixFromSidecar) {

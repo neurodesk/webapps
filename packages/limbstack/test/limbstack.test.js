@@ -558,6 +558,14 @@ test("masks of one muscle stay separate ROIs, named by side or by file", async (
     ["GM_2", "Medial Gastrocnemius (Right/GM.nii.gz)", null],
   ]);
   assert.deepEqual(rois("a/custom.nii.gz", "b/Custom.nii.gz").map(([code]) => code), ["custom", "Custom_2"]);
+
+  const labels = { name: "labels.nii.gz", volume: { ...volume, data: volume.data.map((v, i) => v * (1 + (i % 3))) } };
+  const left = { name: "left_GM.nii.gz", volume };
+  assert.equal(classifyStudy([labels]).segmentation.labelMap.base, "labels.nii.gz");
+  const both = classifyStudy([left, labels]);
+  assert.equal(both.segmentation.labelMap, null, "results come from the masks, so the map must not be shown or edited");
+  assert.equal(both.segmentation.muscleMasks.length, 1);
+  assert.match(both.warnings.join(), /labels\.nii\.gz is not used/);
 });
 
 test("arm muscle masks, bilateral MuscleMap L/R ROIs, generic integer labels, and full-ROI DTI coverage work accurately", async () => {

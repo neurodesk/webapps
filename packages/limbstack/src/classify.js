@@ -359,6 +359,12 @@ export function classifyStudy(items, transforms = []) {
     }
   }
 
+  if (labelMap && muscleMasks.length > 0) {
+    // The results come from the masks, so a label map shown or edited beside them would name other muscles
+    warnings.push(`Separate muscle masks supplied; ${labelMap.base} is not used.`);
+    labelMap = null;
+  }
+
   const bodyPart = detectedBodyPart ?? "leg";
   const acqMatrixFromSidecar = detectedAcqMatrix !== null;
   const acqMatrix = detectedAcqMatrix ?? (bodyPart === "arm" ? 192 : 256);
