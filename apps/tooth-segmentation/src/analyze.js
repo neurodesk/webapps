@@ -605,11 +605,11 @@ export async function analyze({ image }, { threshold, minimum, separation, arch,
   } else if (omitForOvercrowdedSide) {
     note = `FDI numbers are omitted (${maxAutoSideCount} candidates on one side; check the midline in More settings).`;
   } else if (manualOffsetWarning) {
-    note = `Warning: manual midline X = ${effectiveMidline.toFixed(1)} mm differs from the estimated arch midline (X = ${autoEstimate.x.toFixed(1)} mm); verify Midline RAS X in More settings. Provisional numbering assumes a complete, level arch.`;
+    note = `Warning: manual midline X = ${effectiveMidline.toFixed(1)} mm differs from the estimated arch midline (X = ${autoEstimate.x.toFixed(1)} mm); verify Midline RAS X in More settings. Provisional numbering assumes a complete, level arch that is not turned.`;
   } else if (useAutoMidline) {
-    note = `Provisional numbering uses detected arch midline X = ${effectiveMidline.toFixed(1)} mm (adjust in More settings) and assumes a complete, level arch. Check every mask and number.`;
+    note = `Provisional numbering uses detected arch midline X = ${effectiveMidline.toFixed(1)} mm (adjust in More settings) and assumes a complete, level arch that is not turned. Check every mask and number.`;
   } else {
-    note = `Provisional numbering uses manual midline X = ${effectiveMidline.toFixed(1)} mm and assumes a complete, level arch. Check every mask and number.`;
+    note = `Provisional numbering uses manual midline X = ${effectiveMidline.toFixed(1)} mm and assumes a complete, level arch that is not turned. Check every mask and number.`;
   }
 
   return {

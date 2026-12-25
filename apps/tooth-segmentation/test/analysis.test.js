@@ -188,6 +188,7 @@ test("Auto midline uses anterior arch symmetry on asymmetric arches, omits FDI o
   );
   assert.equal(manualShifted.details.midlineSource, "manual");
   assert.equal(manualShifted.details.effectiveMidlineMm, 6);
+  assert.match(manualShifted.note, /complete, level arch that is not turned/i);
   assert.deepEqual(
     manualShifted.tables.metrics.rows.map((r) => r[1]),
     [41, 42, 43, 44, 45, 46, 47, 48, 31, 32, 33, 34, 35],
