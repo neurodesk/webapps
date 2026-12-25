@@ -8,6 +8,10 @@
       "exchangeUrl": "https://webclient.us.api.teamplay.siemens-healthineers.com/c2p",
       "guideUrl": "https://github.com/neurodesk/openrecon/",
       "recipes": {
+        "ants-denoise": {
+          "recipe": "ants-denoise",
+          "label": "ANTsDenoise"
+        },
         "brain-extraction": {
           "recipe": "brain-extraction",
           "label": "BrainExtraction"
@@ -15,6 +19,10 @@
         "brainchop": {
           "recipe": "brainchop",
           "label": "Brainchop"
+        },
+        "brainqcnet": {
+          "recipe": "brainqcnet",
+          "label": "BrainQCNet"
         },
         "degibbs": {
           "recipe": "degibbs",
@@ -32,6 +40,10 @@
           "recipe": "n4",
           "label": "N4"
         },
+        "niimath": {
+          "recipe": "niimath",
+          "label": "niimath"
+        },
         "qsmbly": {
           "recipe": "qsmxt",
           "label": "QSMxT",
@@ -48,6 +60,10 @@
         "topofit": {
           "recipe": "topofit",
           "label": "TopoFit"
+        },
+        "totalsegmentator": {
+          "recipe": "totalsegmentator-mr",
+          "label": "TotalSegmentatorMR"
         },
         "vesselboost": {
           "recipe": "vesselboost",
