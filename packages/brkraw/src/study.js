@@ -282,6 +282,7 @@ export async function loadBrukerStudy(source, { maxBytes = MAX_CONVERT_BYTES, st
         trMs: Array.isArray(tr) ? tr[0] : tr ?? null,
         convertible: Boolean(dtypeInfo && shapeInfo && affineInfo && !error),
         error,
+        warnings: affineInfo?.warnings ?? [],
         // Internal parsed parameter handles kept for fast conversion
         _acqp: acqp,
         _method: method,
@@ -364,6 +365,7 @@ export async function loadBrukerStudy(source, { maxBytes = MAX_CONVERT_BYTES, st
             trMs: r.trMs,
             convertible: r.convertible,
             error: r.error,
+            warnings: r.warnings ?? [],
           })),
         })),
       };
@@ -483,6 +485,7 @@ export async function loadBrukerStudy(source, { maxBytes = MAX_CONVERT_BYTES, st
         niftiBytes,
         sidecar,
         sidecarJson: `${JSON.stringify(sidecar, null, 2)}\n`,
+        warnings: affineInfo.warnings ?? [],
       };
     },
   };

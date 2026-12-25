@@ -248,6 +248,7 @@ function resolveMatvecAndShape(visuPars, spackIdx, numSlices, sliceThickness) {
   let col;
   let slc;
   let vec;
+  const warnings = [];
 
   if (dim === 2) {
     const numSlicePack = numSlices.length;
@@ -297,16 +298,26 @@ function resolveMatvecAndShape(visuPars, spackIdx, numSlices, sliceThickness) {
         }
       }
       vec = [...packOrig[bestIdx]];
+      projections.sort((a, b) => a - b);
+      const diffs = [];
+      for (let i = 1; i < projections.length; i++) {
+        const d = projections[i] - projections[i - 1];
+        if (d > 1e-6) diffs.push(d);
+      }
+      let posStep = null;
+      if (diffs.length) {
+        diffs.sort((a, b) => a - b);
+        posStep = diffs[Math.floor(diffs.length / 2)];
+      }
       if (!(Number.isFinite(stepSpacing) && stepSpacing > 0)) {
-        projections.sort((a, b) => a - b);
-        const diffs = [];
-        for (let i = 1; i < projections.length; i++) {
-          const d = projections[i] - projections[i - 1];
-          if (d > 1e-6) diffs.push(d);
-        }
-        if (diffs.length) {
-          diffs.sort((a, b) => a - b);
-          stepSpacing = diffs[Math.floor(diffs.length / 2)];
+        if (posStep !== null) stepSpacing = posStep;
+      } else if (posStep !== null) {
+        // Warn when Bruker method slice distance disagrees with VisuCorePosition step by > 2% or > 0.02 mm.
+        const tol = Math.max(0.02, 0.02 * posStep);
+        if (Math.abs(stepSpacing - posStep) > tol) {
+          warnings.push(
+            `Slice pack ${spackIdx + 1}: method slice distance (${stepSpacing.toFixed(3)} mm) disagrees with VisuCorePosition spacing (${posStep.toFixed(3)} mm); verify slice spacing.`,
+          );
         }
       }
     } else {
@@ -342,7 +353,7 @@ function resolveMatvecAndShape(visuPars, spackIdx, numSlices, sliceThickness) {
     [row[1] * resols[0], col[1] * resols[1], slc[1] * resols[2]],
     [row[2] * resols[0], col[2] * resols[1], slc[2] * resols[2]],
   ];
-  return { mat, vec, shape };
+  return { mat, vec, shape, warnings };
 }
 
 function roundHalfToEven(x) {
@@ -403,10 +414,12 @@ export function resolveAffines({
   const subjPose = visuPars.get('VisuSubjectPosition') || 'Head_Supine';
 
   const rawAffines = [];
+  const warnings = [];
   let lastShape = null;
   for (let spackIdx = 0; spackIdx < numSlicePacks; spackIdx++) {
     const spackOrient = numSlicePacks === 1 ? sliceOrientArr[0] : sliceOrientArr[spackIdx];
-    const { mat, vec, shape } = resolveMatvecAndShape(visuPars, spackIdx, numSlices, sliceThickness);
+    const { mat, vec, shape, warnings: packWarnings } = resolveMatvecAndShape(visuPars, spackIdx, numSlices, sliceThickness);
+    warnings.push(...packWarnings);
     lastShape = shape;
     let affine = fromMatvec(mat, vec);
     if (phaseDir < 0) {
@@ -447,5 +460,6 @@ export function resolveAffines({
     effectiveSubjectPosition: overrideSubjectPose || subjPose,
     space,
     detSigns: affines.map((a) => (det3(toMatvec(a).mat) < 0 ? -1 : 1)),
+    warnings,
   };
 }

@@ -208,7 +208,8 @@ function syncStudySelect(summary) {
 
 function syncStudyWarning(summary) {
   const el = $("studyWarning");
-  const warnings = summary?.warnings ?? [];
+  const recoWarnings = selectedReco()?.warnings ?? [];
+  const warnings = [...(summary?.warnings ?? []), ...recoWarnings];
   if (!warnings.length) {
     el.hidden = true;
     el.textContent = "";
@@ -585,8 +586,8 @@ async function loadStudy(chosen, signal, { autoPreview = true, studyIndex = 0 } 
     $("fileInfo").hidden = false;
     $("fileInfo").textContent = `${pv}${studyNote} · ${convertible.length} ${convertible.length === 1 ? "scan" : "scans"}${skippedNote}`;
     syncStudySelect(studySummary);
-    syncStudyWarning(studySummary);
     populateScanSelect(studySummary);
+    syncStudyWarning(studySummary);
     clearResults();
     log.log(`Loaded Bruker study (${pv}${studyNote}, ${convertible.length} convertible reconstructions; subject ${studySummary.subjectType || "unspecified"}, ${studySummary.subjectPosition || "Head_Supine"})`);
 
@@ -657,6 +658,7 @@ $("studySelect").addEventListener("change", () => {
 });
 $("scanSelect").addEventListener("change", () => {
   syncSlicePackControl();
+  syncStudyWarning(studySummary);
   clearResults();
   refreshControls();
   void requestSelectionPreview();

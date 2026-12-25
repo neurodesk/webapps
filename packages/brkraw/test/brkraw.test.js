@@ -437,6 +437,37 @@ test('resolveAffines uses PVM_SPackArrSliceDistance directly without double-addi
   const resMulti = resolveAffines({ acqp, method: methodMulti, visuPars: visuMulti, space: 'raw' });
   assert.equal(Number(affineToQform(resMulti.affines[0]).zooms[2].toFixed(4)), 1.5);
   assert.equal(Number(affineToQform(resMulti.affines[1]).zooms[2].toFixed(4)), 2.4);
+  assert.equal(resMulti.warnings.length, 0, 'matching VisuCorePosition and SliceDistance must emit no warning');
+
+  // Disagreement between PVM_SPackArrSliceDistance (1.0 mm) and VisuCorePosition step (1.3 mm) emits warning naming both
+  const methodMismatch = parseJcampText([
+    '##$PVM_NSPacks=1',
+    '##$PVM_SPackArrNSlices=( 1 )',
+    '3',
+    '##$PVM_SliceThick=1.0',
+    '##$PVM_SPackArrSliceGap=( 1 )',
+    '0.3',
+    '##$PVM_SPackArrSliceDistance=( 1 )',
+    '1.0',
+    '##$PVM_SPackArrSliceOrient=( 1 )',
+    'axial',
+  ].join('\n'));
+  const visuMismatch = parseJcampText([
+    '##$VisuCoreDim=2',
+    '##$VisuCoreSize=( 2 )',
+    '8 8',
+    '##$VisuCoreExtent=( 2 )',
+    '8.0 8.0',
+    '##$VisuCoreOrientation=( 3, 9 )',
+    '1 0 0 0 1 0 0 0 1 1 0 0 0 1 0 0 0 1 1 0 0 0 1 0 0 0 1',
+    '##$VisuCorePosition=( 3, 3 )',
+    '0 0 0 0 0 1.3 0 0 2.6',
+  ].join('\n'));
+  const resMismatch = resolveAffines({ acqp, method: methodMismatch, visuPars: visuMismatch, space: 'raw' });
+  assert.ok(
+    resMismatch.warnings.some((w) => w.includes('1.000 mm') && w.includes('1.300 mm')),
+    `expected warning naming both 1.000 mm and 1.300 mm, got: ${JSON.stringify(resMismatch.warnings)}`,
+  );
 });
 
 test('resolveShape and decode2dseq support PV5.1 derived reconstructions lacking VisuCoreFrameType', () => {
