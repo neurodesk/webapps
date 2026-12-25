@@ -454,10 +454,84 @@ test('non-target lesion touching a target at visit 2 and separating unchanged at
     targetLabels: '1',
     maxTargets: 1,
   });
+  assert.equal(res.response.visits[1].recistCategory, 'SD');
+  assert.equal(res.response.visits[1].rano2dCategory, 'SD');
+  assert.equal(res.response.visits[1].volTargetCategory, 'SD');
+  assert.equal(res.response.visits[1].volTotalCategory, 'SD');
   assert.equal(res.response.visits[2].recistCategory, 'SD');
   assert.equal(res.response.visits[2].rano2dCategory, 'SD');
   assert.equal(res.response.visits[2].volTargetCategory, 'SD');
+  assert.equal(res.response.visits[2].volTotalCategory, 'SD');
   assert.equal(res.response.visits[2].nonTargetProgression.count, 0);
+  assert.equal(res.response.summary.recist1d.bestResponseBeforePd, 'SD');
+  assert.equal(res.response.summary.recist1d.finalResponse, 'SD');
+  assert.equal(res.response.summary.rano2d.bestResponseBeforePd, 'SD');
+  assert.equal(res.response.summary.volumetricTarget.bestResponseBeforePd, 'SD');
+  assert.ok(res.warnings.some((w) => /coalesced with 1 baseline non-target/i.test(w)));
+});
+
+test('mixed measurable/non-measurable disease keeps PR and warns when target shrinks dramatically while small non-target grows', () => {
+  const shape = [80, 70, 50];
+  const nVol = shape[0] * shape[1] * shape[2];
+  const f0 = new Uint8Array(nVol);
+  const f1 = new Uint8Array(nVol);
+  // Target shrinks 40x40x30 (48 mL) -> 20x20x10 (4 mL)
+  drawBox(f0, shape, 2, 41, 2, 41, 5, 34, 1);
+  drawBox(f1, shape, 12, 31, 12, 31, 15, 24, 1);
+  // Small non-target grows 5x5x5 (0.125 mL) -> 9x9x5 (0.405 mL); overall burden drops 90.8%
+  drawBox(f0, shape, 55, 59, 50, 54, 15, 19, 1);
+  drawBox(f1, shape, 55, 63, 50, 58, 15, 19, 1);
+
+  const res = analyzeTumorKinetics([f0, f1], shape, EYE_AFFINE, {
+    timepoints: [0, 60],
+    targetLabels: '1',
+  });
+  assert.equal(res.response.visits[1].recistCategory, 'PR');
+  assert.equal(res.response.visits[1].rano2dCategory, 'PR');
+  assert.equal(res.response.visits[1].volTargetCategory, 'PR');
+  assert.equal(res.response.visits[1].volTotalCategory, 'PR');
+  assert.equal(res.response.visits[1].nonTargetProgression.count, 0);
+  assert.ok(res.warnings.some((w) => /Non-target lesion grew from .* a reader must decide/i.test(w)));
+});
+
+test('non-measurable-only disease declares PD when non-target reaches measurable size with >= 73% volume rise', () => {
+  const shape = [50, 50, 25];
+  const nVol = shape[0] * shape[1] * shape[2];
+  const f0 = new Uint8Array(nVol);
+  const f1 = new Uint8Array(nVol);
+  // Only non-measurable baseline disease (5x5x4 mm = 0.10 mL) -> grows to 15x15x10 mm (2.25 mL)
+  drawBox(f0, shape, 20, 24, 20, 24, 5, 8, 1);
+  drawBox(f1, shape, 15, 29, 15, 29, 5, 14, 1);
+
+  const res = analyzeTumorKinetics([f0, f1], shape, EYE_AFFINE, {
+    timepoints: [0, 60],
+    targetLabels: '1',
+  });
+  assert.equal(res.response.baselineMeasurable.recist1d, false);
+  assert.equal(res.response.visits[1].recistCategory, 'PD');
+  assert.equal(res.response.visits[1].pdReason1d, 'non_target_progression');
+  assert.equal(res.response.visits[1].nonTargetProgression.count, 1);
+});
+
+test('purely through-plane non-target volume growth warns for reader assessment without false auto-PD', () => {
+  const shape = [70, 50, 50];
+  const nVol = shape[0] * shape[1] * shape[2];
+  const f0 = new Uint8Array(nVol);
+  const f1 = new Uint8Array(nVol);
+  // Stable target (20x20x10 mm)
+  drawBox(f0, shape, 4, 23, 4, 23, 5, 14, 1);
+  drawBox(f1, shape, 4, 23, 4, 23, 5, 14, 1);
+  // Non-target grows purely along Z: 6x6x2 (0.072 mL) -> 6x6x38 (1.368 mL), in-plane diameter unchanged
+  drawBox(f0, shape, 40, 45, 20, 25, 5, 6, 1);
+  drawBox(f1, shape, 40, 45, 20, 25, 5, 42, 1);
+
+  const res = analyzeTumorKinetics([f0, f1], shape, EYE_AFFINE, {
+    timepoints: [0, 60],
+    targetLabels: '1',
+  });
+  assert.equal(res.response.visits[1].recistCategory, 'SD');
+  assert.equal(res.response.visits[1].nonTargetProgression.count, 0);
+  assert.ok(res.warnings.some((w) => /Non-target lesion volume grew from 0\.07 to 1\.37 mL/i.test(w)));
 });
 
 test('modest growth of one among several non-targets warns without flipping SD to PD when total volume is below +73%', () => {

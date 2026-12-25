@@ -263,5 +263,23 @@ describe("pc-flow analyze()", () => {
     );
     assert.ok(outUnitless.details.warnings.some((w) => /assumed millimetres/i.test(w)));
     assert.match(outUnitless.note, /assumed millimetres/i);
+
+    // Shifted 3D x*y*frames ROI mask exceeding 0.01 mm corner displacement is rejected consistently with CLI
+    const shiftedMask = buildNifti1({
+      dims: [nx, ny, nt],
+      data: roiData,
+      datatype: 2,
+      xyztUnits: 0,
+      affine: [
+        [1, 0, 0, 0.05],
+        [0, 1, 0, 0],
+        [0, 0, 1, 0],
+        [0, 0, 0, 1],
+      ],
+    });
+    await assert.rejects(
+      () => analyze({ phase: [phaseFile], mask: [shiftedMask] }, { phaseEncoding: "cm_s", vencCmS: "100", backgroundOrder: "none" }),
+      /corner displacement/i
+    );
   });
 });

@@ -342,5 +342,22 @@ describe("multi-pool Lorentzian fitting (3-pool, 4-pool, b0Method semantics, cov
         ),
       /Hz rather than ppm/i
     );
+
+    // 7. Valid ppm acquisitions with interleaved repeated M0 reference frames are accepted
+    const interleavedOffsets = [300, -4, 300, -2, 300, 0, 300, 2, 300, 4];
+    const interData = new Float32Array(interleavedOffsets.length);
+    for (let t = 0; t < interleavedOffsets.length; t++) {
+      interData[t] = Math.abs(interleavedOffsets[t]) >= 200 ? 1000 : 800;
+    }
+    const resInter = analyzeCestVolume(
+      { data: interData, dims: [1, 1, 1, interleavedOffsets.length] },
+      {
+        analysisMode: "asymmetry",
+        b0Method: "none",
+        offsetsPpm: interleavedOffsets,
+        targetOffsetPpm: 2.0,
+      }
+    );
+    assert.equal(resInter.diagnostics.validVoxels, 1);
   });
 });

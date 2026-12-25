@@ -61,17 +61,37 @@ function inPlanePixelAreaMm2(affine) {
 
 const ROLE_LABELS = { phase: "Phase series", magnitude: "Magnitude series", roiMask: "ROI mask" };
 
-function requireInPlaneGrid(reference, candidate, roleLabel) {
+function requireInPlaneGrid(reference, candidate, roleLabel, maxCornerErrorMm = 0.01) {
   if (reference.dims[0] !== candidate.dims[0] || reference.dims[1] !== candidate.dims[1]) {
     throw new Error(
       `${roleLabel} in-plane dimensions (${candidate.dims[0]}×${candidate.dims[1]}) do not match phase series (${reference.dims[0]}×${reference.dims[1]}).`
     );
   }
-  for (let r = 0; r < 3; r += 1) {
-    for (const c of [0, 1, 3]) {
-      if (Math.abs(reference.affine[r][c] - candidate.affine[r][c]) > 1e-4) {
-        throw new Error(`${roleLabel} in-plane spatial grid differs from the phase series.`);
+  const [nx, ny] = reference.dims;
+  const corners = [
+    [0, 0, 0],
+    [nx - 1, 0, 0],
+    [0, ny - 1, 0],
+    [nx - 1, ny - 1, 0],
+  ];
+  for (const [i, j, k] of corners) {
+    let distSq = 0;
+    for (let r = 0; r < 3; r += 1) {
+      const p1 =
+        reference.affine[r][0] * i + reference.affine[r][1] * j + reference.affine[r][2] * k + reference.affine[r][3];
+      const p2 =
+        candidate.affine[r][0] * i + candidate.affine[r][1] * j + candidate.affine[r][2] * k + candidate.affine[r][3];
+      const diff = p1 - p2;
+      if (!Number.isFinite(diff)) {
+        throw new Error(`${roleLabel} has a non-finite spatial transform.`);
       }
+      distSq += diff * diff;
+    }
+    const dist = Math.sqrt(distSq);
+    if (dist > maxCornerErrorMm) {
+      throw new Error(
+        `${roleLabel} in-plane spatial grid differs from the phase series (corner displacement ${dist.toFixed(4)} mm > ${maxCornerErrorMm} mm).`
+      );
     }
   }
 }

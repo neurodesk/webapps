@@ -48,18 +48,12 @@ function inputRequirements(params) {
 }
 
 let svdThresholdUserEdited = false;
-let trUserEdited = false;
 const svdThresholdEl = document.getElementById("svdThreshold");
 const trSecEl = document.getElementById("trSec");
 const methodEl = document.getElementById("deconvolutionMethod");
 svdThresholdEl.addEventListener("input", () => {
   svdThresholdUserEdited = true;
 });
-for (const evt of ["input", "change"]) {
-  trSecEl.addEventListener(evt, () => {
-    trUserEdited = trSecEl.value.trim() !== "";
-  });
-}
 methodEl.addEventListener("change", () => {
   if (svdThresholdUserEdited) return;
   if (methodEl.value === "sSVD") svdThresholdEl.value = "0.2";
@@ -147,32 +141,38 @@ const ALL_ROLES = ["image", "mask", "aifMask"].map((role) => {
   };
 });
 
-async function tryPopulateTrFromHeader(file, { force = false } = {}) {
-  const exampleState = document
-    .querySelector("[data-neurodesk-examples]")
-    ?.getAttribute("data-example-state");
-  if (exampleState === "loading") return;
-  if (!force && trUserEdited && trSecEl?.value?.trim() !== "") return;
-  if (!file || !/\.nii(\.gz)?$/i.test(file.name)) return;
-  try {
-    const bytes = await decodeNiftiBuffer(await file.arrayBuffer(), { maxBytes: 512 * 1024 * 1024 });
-    const header = parseNiftiVolumeHeader(bytes);
-    const rawTr = header.pixDims?.[4];
-    if (!Number.isFinite(rawTr) || rawTr <= 0) return;
-    const timeCode = (header.xyztUnits ?? 0) & 0x38;
-    let trSec = null;
-    if (timeCode === 8) trSec = rawTr;
-    else if (timeCode === 16) trSec = rawTr / 1000;
-    else if (timeCode === 24) trSec = rawTr / 1e6;
-    else if (timeCode === 0 && rawTr <= 30) trSec = rawTr;
-    if (trSec !== null && trSec >= 0.05 && trSec <= 30) {
-      if (trSecEl && (force || !(trUserEdited && trSecEl.value.trim() !== ""))) {
-        trSecEl.value = String(Number(trSec.toFixed(4)));
-      }
-    }
-  } catch {
-    // Non-NIfTI or placeholder test files simply keep the current TR field value.
+const ALL_PARAMS = Object.keys(contract.operations.analyze.parameters);
+
+function captureParams() {
+  const out = {};
+  for (const id of ALL_PARAMS) {
+    const el = document.getElementById(id);
+    if (el) out[id] = el.value;
   }
+  return out;
+}
+
+function restoreParams(snapshot) {
+  if (!snapshot) return;
+  for (const [id, value] of Object.entries(snapshot)) {
+    const el = document.getElementById(id);
+    if (el && el.value !== value) el.value = value;
+  }
+  syncVisibleControls();
+}
+
+async function readHeaderTrSec(file) {
+  if (!file || !/\.nii(\.gz)?$/i.test(file.name)) return null;
+  const bytes = await decodeNiftiBuffer(await file.arrayBuffer(), { maxBytes: 512 * 1024 * 1024 });
+  const header = parseNiftiVolumeHeader(bytes);
+  const rawTr = header.pixDims?.[4];
+  if (!Number.isFinite(rawTr) || rawTr <= 0) return null;
+  const timeCode = (header.xyztUnits ?? 0) & 0x38;
+  if (timeCode === 8) return rawTr;
+  if (timeCode === 16) return rawTr / 1000;
+  if (timeCode === 24) return rawTr / 1e6;
+  if (timeCode === 0 && rawTr <= 30) return rawTr;
+  return null;
 }
 
 wireDscCompanions({
@@ -183,19 +183,13 @@ wireDscCompanions({
     document.querySelector("[data-neurodesk-examples]")?.getAttribute("data-example-state") === "loading",
   log,
   getStatusEl: () => document.getElementById("statusText"),
-  onPrimaryClear: () => {
-    trUserEdited = false;
-  },
-  onPrimaryLoaded: async (files, { replacedPrimary, samePrimary }) => {
-    if (replacedPrimary && !samePrimary) {
-      trUserEdited = false;
-      await tryPopulateTrFromHeader(files[0], { force: true });
-    } else if (!replacedPrimary) {
-      await tryPopulateTrFromHeader(files[0]);
-    }
-  },
-  onAfterUpdate: ({ source } = {}) => {
-    if (source === "example") trUserEdited = false;
+  trSecEl,
+  readHeaderTrSec,
+  taskSection: document.getElementById("taskSection"),
+  statusContainer: document.getElementById("status"),
+  captureParams,
+  restoreParams,
+  onAfterUpdate: () => {
     syncVisibleControls();
   },
 });
