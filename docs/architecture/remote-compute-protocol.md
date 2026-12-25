@@ -253,11 +253,18 @@ nesvor reconstruct
   --single-precision
   --weight-transformation 0.1 --weight-deform 0.1 --weight-image 1.0
   --batch-size 4096 --log2-hashmap-size 19
+  --inference-batch-size 8192                     # 8 x batch size, 8192 at most
   --verbose 1
 ```
 
 Masks must be supplied for every stack or for none. Partial mask bundles are
 rejected instead of silently discarding masks.
+
+The inference batch is the number of points of the volume that NeSVoR samples at once.
+It only splits the work, so it does not change what is computed. NeSVoR would take 8 times
+the training batch, which ran out of GPU memory with the default settings (a peak of
+12.3 GB, against 8.3 GB with 8192). It is not an option of the job. Servers up to
+0.4.20261218 leave it to NeSVoR.
 
 The server never passes `--output-json`. NeSVoR 0.5.0 writes that record of its
 arguments last and cannot serialize the torch dtype among them

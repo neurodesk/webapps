@@ -15,6 +15,14 @@ pub const MAX_STACKS: usize = 20;
 /// Default `--n-iter` of NeSVoR, used for progress when the spec omits it.
 pub const DEFAULT_ITERATIONS: u64 = 6000;
 
+/// Default `--batch-size` of NeSVoR.
+const DEFAULT_BATCH_SIZE: i64 = 4096;
+
+/// Most points of the volume that NeSVoR samples at once, each 512 times. Its
+/// own choice, 8 times the training batch, needs 12 GB of GPU memory by default
+/// and fails where that is not free; 8192 needs no more than 8.3 GB in all.
+const MAX_INFERENCE_BATCH_SIZE: i64 = 8192;
+
 /// Accepted values of `options.registration`.
 pub const REGISTRATIONS: &[&str] = &["svort", "svort-only", "svort-stack", "stack", "none"];
 
@@ -374,6 +382,10 @@ fn command_line(job: &ValidatedJob, paths: &ToolPaths) -> Vec<String> {
             }
         }
     }
+    let batch_size = job.options.get("batchSize").and_then(integer_value);
+    let sampled = 8 * batch_size.unwrap_or(DEFAULT_BATCH_SIZE);
+    argv.push("--inference-batch-size".to_string());
+    argv.push(sampled.min(MAX_INFERENCE_BATCH_SIZE).to_string());
     argv.push("--verbose".to_string());
     argv.push("1".to_string());
     argv
@@ -717,8 +729,34 @@ mod tests {
             --n-iter 6000 \
             --weight-transformation 0.1 --weight-deform 0.1 --weight-image 1.0 \
             --batch-size 4096 --log2-hashmap-size 19 \
+            --inference-batch-size 8192 \
             --verbose 1";
         assert_eq!(argv.join(" "), expected);
+    }
+
+    #[test]
+    fn sampling_never_takes_more_points_at_once_than_fit_on_the_gpu() {
+        for (batch_size, sampled) in [
+            (None, "8192"),
+            (Some(256), "2048"),
+            (Some(1024), "8192"),
+            (Some(32768), "8192"),
+        ] {
+            let mut spec = example_spec();
+            let options = spec["options"].as_object_mut().unwrap();
+            options.remove("batchSize");
+            if let Some(size) = batch_size {
+                options.insert("batchSize".into(), json!(size));
+            }
+            let job = Nesvor.validate(&spec, &example_parts()).unwrap();
+            let paths = ToolPaths::container();
+            for argv in [Nesvor.argv(&job, &paths), Nesvor.cpu_argv(&job, &paths)] {
+                let flag = argv
+                    .iter()
+                    .position(|word| word == "--inference-batch-size");
+                assert_eq!(argv[flag.unwrap() + 1], sampled, "{batch_size:?}");
+            }
+        }
     }
 
     #[test]

@@ -137,11 +137,16 @@ function number(value) {
   return Number.isInteger(value) ? `${value}.0` : String(value);
 }
 
+/** Most points of the volume that NeSVoR samples at once; see `nesvorArgv`. */
+const MAX_INFERENCE_BATCH_SIZE = 8192;
+
 /**
  * The argv after `nesvor` for a validated spec. `gzipped` tells which parts
  * arrived gzipped so the file names match what the server stored. `cpu` is the
  * server's `--cpu` mode. The server never passes `--output-json`: NeSVoR 0.5.0
- * cannot write that record and fails after it has written the volume.
+ * cannot write that record and fails after it has written the volume. It limits
+ * the inference batch, which is 8 times the training batch if left to NeSVoR and
+ * then runs out of GPU memory with the default settings.
  */
 export function nesvorArgv(validated, gzipped = () => true, { cpu = false } = {}) {
   const { stacks, options } = validated;
@@ -164,6 +169,7 @@ export function nesvorArgv(validated, gzipped = () => true, { cpu = false } = {}
     '--weight-image', number(options.weightImage),
     '--batch-size', String(options.batchSize),
     '--log2-hashmap-size', String(options.log2HashmapSize),
+    '--inference-batch-size', String(Math.min(8 * options.batchSize, MAX_INFERENCE_BATCH_SIZE)),
     '--verbose', '1',
   );
   if (cpu) argv.push('--device', '-1');

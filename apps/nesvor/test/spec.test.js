@@ -48,6 +48,16 @@ test("validation fills defaults and rejects what the servers reject", () => {
   assert.equal(validateNesvorSpec(spec({ options: { iterations: 400, log2HashmapSize: 22 } }), parts).options.log2HashmapSize, 22);
 });
 
+test("sampling never takes more points at once than fit on the GPU", () => {
+  for (const [batchSize, sampled] of [[undefined, "8192"], [256, "2048"], [1024, "8192"], [32768, "8192"]]) {
+    const valid = validateNesvorSpec(spec({ options: batchSize ? { batchSize } : {} }), parts);
+    for (const cpu of [false, true]) {
+      const argv = nesvorArgv(valid, undefined, { cpu });
+      assert.equal(argv[argv.indexOf("--inference-batch-size") + 1], sampled, `batch size ${batchSize}`);
+    }
+  }
+});
+
 test("the command line matches the protocol document", () => {
   const valid = validateNesvorSpec({
     tool: "nesvor",
@@ -65,7 +75,8 @@ test("the command line matches the protocol document", () => {
     "--segmentation", "--bias-field-correction",
     "--n-iter", "6000",
     "--weight-transformation", "0.1", "--weight-deform", "0.1", "--weight-image", "1.0",
-    "--batch-size", "4096", "--log2-hashmap-size", "19", "--verbose", "1",
+    "--batch-size", "4096", "--log2-hashmap-size", "19",
+    "--inference-batch-size", "8192", "--verbose", "1",
   ]);
   const partial = validateNesvorSpec(spec(), parts);
   assert.ok(!nesvorArgv(partial).includes("--stack-masks"), "masks are passed only when every stack has one");
