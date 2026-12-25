@@ -89,3 +89,33 @@ test("the viewer's NIfTI spacing is the voxel size in millimetres", () => {
   assert.deepEqual(displaySpacing({ x: 0.126, y: 0.126, z: 0.133 }), [0.000126, 0.000126, 0.000133]);
   assert.deepEqual(displayAffine(512, [0.000126, 0.000126, 0.000133])[1], [0, -0.000126, 0, 511 * 0.000126]);
 });
+
+test("loading a file without metadata clears fields filled from the previous file's header but keeps user-typed fields", async () => {
+  const { mergeHeaderMetadata } = await import("../src/config.js");
+  const blank = { microscope: "widefield", na: "", refractiveIndex: "", emission: "", excitation: "", pixelX: "", pixelY: "", zStep: "" };
+  const ijDecoded = { metadata: { pixelSize: { x: 0.065, y: 0.065, z: 0.2 } }, optics: { type: null, na: null, refractiveIndex: null, emission: null, excitation: null } };
+  const plainDecoded = { metadata: { pixelSize: { x: null, y: null, z: null } }, optics: { type: null, na: null, refractiveIndex: null, emission: null, excitation: null } };
+
+  // 1. Load calibrated ImageJ file -> voxel fields filled from header
+  const step1 = mergeHeaderMetadata(blank, ijDecoded, new Set());
+  assert.equal(step1.values.pixelX, "0.065");
+  assert.equal(step1.values.pixelY, "0.065");
+  assert.equal(step1.values.zStep, "0.2");
+
+  // 2. User types NA, immersion, emission (not in metadataFilled)
+  const afterUserTyped = { ...step1.values, na: "1.4", refractiveIndex: "1.518", emission: "520" };
+
+  // 3. Load uncalibrated file -> previous file's header voxel fields are cleared, user-typed optics kept
+  const step2 = mergeHeaderMetadata(afterUserTyped, plainDecoded, step1.metadataFilled);
+  assert.equal(step2.values.pixelX, "");
+  assert.equal(step2.values.pixelY, "");
+  assert.equal(step2.values.zStep, "");
+  assert.equal(step2.values.na, "1.4");
+  assert.equal(step2.values.refractiveIndex, "1.518");
+  assert.equal(step2.values.emission, "520");
+
+  // 4. If the user explicitly typed pixelX, loading another uncalibrated file keeps it
+  const userEdited = { ...step2.values, pixelX: "0.1" };
+  const step3 = mergeHeaderMetadata(userEdited, plainDecoded, step2.metadataFilled);
+  assert.equal(step3.values.pixelX, "0.1");
+});

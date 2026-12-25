@@ -25,3 +25,58 @@ export const APP = Object.freeze({
 export function provenance(args) {
   return baseProvenance({ ...args, version: APP.version });
 }
+
+const HEADER_DEFAULTS = Object.freeze({
+  microscope: "widefield",
+  na: "",
+  refractiveIndex: "",
+  emission: "",
+  excitation: "",
+  pixelX: "",
+  pixelY: "",
+  zStep: "",
+});
+
+/**
+ * Merges header-recorded voxel size and optics into the current form values:
+ * fields recorded by the new file overwrite the form and are marked as metadata-filled;
+ * fields not recorded by the new file are cleared back to their default if they came from
+ * the previous file's metadata, while user-typed fields keep their value.
+ */
+export function mergeHeaderMetadata(currentValues, decoded, metadataFilled = new Set()) {
+  const { pixelSize } = decoded.metadata;
+  const { optics } = decoded;
+  const incoming = {
+    pixelX: pixelSize?.x,
+    pixelY: pixelSize?.y ?? pixelSize?.x,
+    zStep: pixelSize?.z,
+    microscope: optics.type,
+    na: optics.na,
+    refractiveIndex: optics.refractiveIndex,
+    emission: optics.emission,
+    excitation: optics.excitation,
+  };
+  const nextValues = { ...currentValues };
+  const nextFilled = new Set(metadataFilled);
+  for (const [id, raw] of Object.entries(incoming)) {
+    if (raw !== null && raw !== undefined) {
+      nextValues[id] = id === "microscope" ? String(raw) : String(Number(Number(raw).toPrecision(8)));
+      nextFilled.add(id);
+    } else if (nextFilled.has(id)) {
+      nextValues[id] = HEADER_DEFAULTS[id];
+      nextFilled.delete(id);
+    }
+  }
+  const recorded = Object.entries({
+    pixel: pixelSize?.x,
+    "z step": pixelSize?.z,
+    NA: optics.na,
+    "refractive index": optics.refractiveIndex,
+    emission: optics.emission,
+    excitation: optics.excitation,
+    type: optics.type,
+  })
+    .filter(([, v]) => v !== null && v !== undefined)
+    .map(([k]) => k);
+  return { values: nextValues, metadataFilled: nextFilled, recorded };
+}

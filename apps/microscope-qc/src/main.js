@@ -18,7 +18,7 @@ import {
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { writeTiffStack } from "@neurodesk/webapp-components/file-io/tiff";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
-import { ANALYSES, APP, SettingsError, boxHalfWidth, checkFileSize, provenance, readSettings, saturationLevel, suggestedAnalysis } from "./config.js";
+import { ANALYSES, APP, SettingsError, boxHalfWidth, checkFileSize, mergeHeaderMetadata, provenance, readSettings, saturationLevel, suggestedAnalysis } from "./config.js";
 import { maxProjection } from "./core/psf.js";
 import {
   beadRecords,
@@ -91,12 +91,18 @@ function viewerReady() {
   return attached;
 }
 
-// State: the loaded image, the last result, and the operation in progress.
+// State: the loaded image, the last result, the operation in progress, and fields filled from metadata.
 let input = null;
 let run = null;
 let loading = null;
 let running = null;
 let runCount = 0;
+let metadataFilled = new Set();
+
+for (const id of OPTIC_IDS) {
+  $(id).addEventListener("input", () => metadataFilled.delete(id));
+  $(id).addEventListener("change", () => metadataFilled.delete(id));
+}
 
 function status(message, error = false) {
   $("statusText").textContent = message;
@@ -212,25 +218,15 @@ function clearRun() {
   setView("image");
 }
 
-function setValue(id, value) {
-  if (value !== null && value !== undefined) $(id).value = String(Number(Number(value).toPrecision(8)));
-}
-
-/** Copies what the header records into the form; fields it does not record keep their value. */
+/** Copies what the header records into the form, clearing values filled from a previous file's header. */
 function applyMetadata(decoded) {
-  const { pixelSize } = decoded.metadata;
-  setValue("pixelX", pixelSize?.x);
-  setValue("pixelY", pixelSize?.y ?? pixelSize?.x);
-  setValue("zStep", pixelSize?.z);
-  const { optics } = decoded;
-  if (optics.type) $("microscope").value = optics.type;
-  setValue("na", optics.na);
-  setValue("refractiveIndex", optics.refractiveIndex);
-  setValue("emission", optics.emission);
-  setValue("excitation", optics.excitation);
+  const current = Object.fromEntries(OPTIC_IDS.map((id) => [id, $(id).value]));
+  const merged = mergeHeaderMetadata(current, decoded, metadataFilled);
+  for (const id of OPTIC_IDS) $(id).value = merged.values[id];
+  metadataFilled = merged.metadataFilled;
   $("analysis").value = suggestedAnalysis(decoded.pages);
   updateAnalysisFields();
-  return Object.entries({ pixel: pixelSize?.x, "z step": pixelSize?.z, NA: optics.na, "refractive index": optics.refractiveIndex, emission: optics.emission, excitation: optics.excitation, type: optics.type }).filter(([, v]) => v !== null && v !== undefined).map(([k]) => k);
+  return merged.recorded;
 }
 
 async function loadFiles(filesPromise, signal) {
@@ -280,7 +276,12 @@ function formValues() {
 }
 
 function showSettings(settings) {
-  for (const id of SETTING_IDS) if (settings[id] !== undefined && settings[id] !== null) $(id).value = String(settings[id]);
+  for (const id of SETTING_IDS) {
+    if (settings[id] !== undefined && settings[id] !== null) {
+      $(id).value = String(settings[id]);
+      metadataFilled.delete(id);
+    }
+  }
   for (const id of CHECK_IDS) if (settings[id] !== undefined) $(id).checked = settings[id];
   updateAnalysisFields();
 }
