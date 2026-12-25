@@ -188,13 +188,14 @@ async fn remove_late_container(docker: String, name: String) {
         tokio::time::sleep(pause).await;
         let _turn = ONE_AT_A_TIME.acquire().await;
         let (docker, name) = (docker.clone(), name.clone());
-        let (answer, answered) = oneshot::channel();
-        // Not one of Tokio's threads, which the end of the server would wait for.
-        std::thread::spawn(move || {
+        // Closed when the server ends and drops this task. It then ends the
+        // command and does not wait for Docker.
+        let (server, _running) = oneshot::channel::<()>();
+        let asked = tokio::task::spawn_blocking(move || {
             let deadline = Instant::now() + Duration::from_secs(5);
-            answer.send(remove_if_listed(&docker, &name, deadline))
+            remove_if_listed(&docker, &name, deadline, &|| server.is_closed())
         });
-        match answered.await {
+        match asked.await {
             Ok(Ok(false)) if found => return,
             Ok(Ok(listed)) => {
                 found = listed;
@@ -223,7 +224,7 @@ fn remove_container_blocking(docker: &str, name: &str, limit: Duration) -> io::R
     let deadline = Instant::now() + limit;
     let mut found = false;
     loop {
-        match remove_if_listed(docker, name, deadline) {
+        match remove_if_listed(docker, name, deadline, &|| false) {
             Ok(true) => found = true,
             Ok(false) => return Ok(found),
             // There is no such command: asking again does not help.
@@ -240,8 +241,14 @@ fn remove_container_blocking(docker: &str, name: &str, limit: Duration) -> io::R
 }
 
 /// Removes the container `name` if `docker` lists it, and says whether it did.
-/// Only a later call shows whether the removal worked.
-fn remove_if_listed(docker: &str, name: &str, deadline: Instant) -> io::Result<bool> {
+/// Only a later call shows whether the removal worked. Gives up at the
+/// `deadline` or once `stop` says so.
+fn remove_if_listed(
+    docker: &str,
+    name: &str,
+    deadline: Instant,
+    stop: &dyn Fn() -> bool,
+) -> io::Result<bool> {
     let filter = format!("name=^{name}$");
     // Without a format, the user's Docker settings choose what is printed.
     let list = [
@@ -253,7 +260,7 @@ fn remove_if_listed(docker: &str, name: &str, deadline: Instant) -> io::Result<b
         "--format",
         "{{.Names}}",
     ];
-    let output = bounded_command(docker, &list, deadline)?;
+    let output = bounded_command(docker, &list, deadline, stop)?;
     if !output.status.success() {
         return Err(io::Error::other("Docker does not list its containers"));
     }
@@ -261,7 +268,12 @@ fn remove_if_listed(docker: &str, name: &str, deadline: Instant) -> io::Result<b
     let listed = names.lines().any(|line| line == name);
     if listed {
         // As `docker run --rm` does, with the volumes that have no name.
-        let _ = bounded_command(docker, &["rm", "--force", "--volumes", name], deadline);
+        let _ = bounded_command(
+            docker,
+            &["rm", "--force", "--volumes", name],
+            deadline,
+            stop,
+        );
     }
     Ok(listed)
 }
@@ -270,6 +282,7 @@ fn bounded_command(
     program: &str,
     args: &[&str],
     deadline: Instant,
+    stop: &dyn Fn() -> bool,
 ) -> io::Result<std::process::Output> {
     let mut child = std::process::Command::new(program)
         .args(args)
@@ -281,7 +294,7 @@ fn bounded_command(
         if child.try_wait()?.is_some() {
             return child.wait_with_output();
         }
-        if Instant::now() >= deadline {
+        if Instant::now() >= deadline || stop() {
             let _ = child.kill();
             let _ = child.wait();
             return Err(io::Error::new(
@@ -355,7 +368,8 @@ mod tests {
     /// `running` runs, `downloading` waits for its image, `late` is created
     /// half a second after `run` was asked, which `created` shows, `busy` is
     /// removed at the second try, `lost` runs on when `run` loses touch with
-    /// Docker, and with `down` nothing gets an answer, which `unanswered` lists.
+    /// Docker, with `down` nothing gets an answer, which `unanswered` lists, and
+    /// with `hangs` the answer never comes, as `asking` shows.
     const DOCKER: &str = r#"#!/bin/sh
 cd "$(dirname "$0")"
 case "$1" in
@@ -368,6 +382,7 @@ case "$1" in
     esac
     exec sleep 60 ;;
   container)
+    [ ! -e hangs ] || { echo $$ > pid; mv pid asking; exec sleep 60; }
     [ ! -e down ] || { echo "$5" >> unanswered; exit 1; }
     name=${5#name=^}; name=${name%$}
     # Without a format, as with one of the user's own that leaves the name out.
@@ -481,9 +496,13 @@ esac
         }
         let asked = || std::fs::read_to_string(dir.path().join("unanswered")).unwrap_or_default();
         // Then the first try got no answer, and its container has to wait.
-        while asked().lines().collect::<HashSet<_>>().len() < 2 {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
+        let second = async {
+            while asked().lines().collect::<HashSet<_>>().len() < 2 {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        let second = tokio::time::timeout(Duration::from_secs(30), second).await;
+        second.expect("Docker is not asked for a second container");
         tokio::time::sleep(Duration::from_secs(1)).await;
         let times = asked().lines().count();
         assert!(times <= 3, "asked {times} times");
@@ -495,5 +514,27 @@ esac
         };
         let removed = tokio::time::timeout(Duration::from_secs(30), removed).await;
         removed.expect("a container is left behind");
+    }
+
+    #[test]
+    fn the_end_of_the_server_ends_a_question_to_a_docker_that_hangs() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("hangs"), "").unwrap();
+        let docker = docker(dir.path());
+        let server = tokio::runtime::Runtime::new().unwrap();
+        server.spawn(remove_late_container(docker, "running".to_string()));
+        let start = Instant::now();
+        let pid = loop {
+            if let Ok(pid) = std::fs::read_to_string(dir.path().join("asking")) {
+                break pid;
+            }
+            assert!(start.elapsed().as_secs() < 30, "Docker is not asked");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let start = Instant::now();
+        drop(server);
+        assert!(start.elapsed().as_secs() < 3, "{:?}", start.elapsed());
+        let command = std::path::Path::new("/proc").join(pid.trim());
+        assert!(!command.exists(), "the command goes on");
     }
 }
