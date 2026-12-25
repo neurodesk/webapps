@@ -207,6 +207,24 @@ class EdgeModelsTests(unittest.TestCase):
         res_off = analyze("bootstrap-explorer", offset_rows, method="Permutation", column="value", group="group", repeats=3000, seed=13)
         self.assertAlmostEqual(res_off["stats"]["Two-sided p"], exact_p, delta=0.03)
 
+        # Equal-mean decimal change scores (e.g. -0.3, 0.1, 0.2) have exact p = 1.0 even when
+        # the global mean is 0.
+        equal_means = table("group,value\nA,-0.3\nA,0.1\nA,0.2\nB,-0.3\nB,0.1\nB,0.2")
+        res_eq = analyze("bootstrap-explorer", equal_means, method="Permutation", column="value", group="group", repeats=1000, seed=17)
+        self.assertEqual(res_eq["stats"]["Two-sided p"], 1.0)
+
+        # Exact integers at 1e15 vs 1e15 + 1 (5 vs 5) have exact p = 2/252 = 0.00794;
+        # no decimal-storage tolerance should conflate distinct integer splits.
+        int15 = [["group", "value"]] + [["A", "1e15"]] * 5 + [["B", repr(1e15 + 1.0)]] * 5
+        res_15 = analyze("bootstrap-explorer", int15, method="Permutation", column="value", group="group", repeats=4000, seed=19)
+        self.assertAlmostEqual(res_15["stats"]["Mean difference"], -1.0, places=12)
+        self.assertAlmostEqual(res_15["stats"]["Two-sided p"], 2 / comb(10, 5), delta=0.006)
+
+        # Unequal groups with cancelling 1e17 terms: exact mean difference is 32/3, not 8.
+        unequal_cancel = [["group", "value"], ["A", "1e17"], ["A", "1e17"], ["A", repr(-2e17 + 32.0)]] + [["B", "0"]] * 4
+        res_uc = analyze("bootstrap-explorer", unequal_cancel, method="Permutation", column="value", group="group", repeats=1000, seed=23)
+        self.assertAlmostEqual(res_uc["stats"]["Mean difference"], 32.0 / 3.0, places=12)
+
     def test_survival_median_handles_exact_half_float_product(self):
         # Uncensored n=24 has S(t_12) = 12/24 = 0.5 exactly, which accumulates as 0.5000000000000001
         # in IEEE-754 float64. Reference: lifelines / exact KM definition min{t : S(t) <= 0.5}.
@@ -293,6 +311,43 @@ class EdgeModelsTests(unittest.TestCase):
         logit_two = analyze("logistic-regression", rows, target="cls", features=["x1", "x2"])
         self.assertGreater(logit_two["details"]["table"]["rows"][1][2], 1.5)
         self.assertLess(logit_two["details"]["table"]["rows"][2][2], 0.9)
+
+        # Balanced [1e14 + b, t, 12*t + u] has condition number ~24; the unrelated large offset
+        # on column 1 must not trigger rejection along the (t, 12*t+u) direction.
+        grid = [(bb, tt, uu) for bb in (0.0, 1.0) for tt in (-1.0, 1.0) for uu in (-1.0, 1.0)] * 25
+        gb = np.array([g[0] for g in grid])
+        gt = np.array([g[1] for g in grid])
+        gu = np.array([g[2] for g in grid])
+        yg = 1.0 + 0.5 * gb + 2.0 * gt - 0.4 * gu + rng.normal(0.0, 0.2, size=len(grid))
+        cg = (rng.uniform(size=len(grid)) < 1.0 / (1.0 + np.exp(-(0.5 * gb + 1.0 * gt - 0.5 * gu)))).astype(int)
+        grid_rows = [["y", "cls", "b", "t", "tu"]] + [
+            [f"{yi:.6f}", str(ci), repr(float(1e14 + bi)), repr(float(ti)), repr(float(12.0 * ti + ui))]
+            for yi, ci, bi, ti, ui in zip(yg, cg, gb, gt, gu)
+        ]
+        ols_grid = analyze("multiple-regression", grid_rows, target="y", features=["b", "t", "tu"])
+        self.assertGreater(ols_grid["stats"]["R²"], 0.95)
+        logit_grid = analyze("logistic-regression", grid_rows, target="cls", features=["b", "t", "tu"])
+        self.assertGreater(logit_grid["stats"]["Pseudo R²"], 0.1)
+
+        # Constant predictor with float rounding noise (0.3 vs 0.1 + 0.2) must be refused in
+        # both apps, while genuinely varying offset predictors (100 +/- 1e-9 in OLS) are accepted.
+        noise_rows = [["y", "cls", "const_noise", "tiny_spread", "small_spread"]] + [
+            [
+                f"{1.0 + 0.5 * (i % 2) + 0.01 * i:.6f}",
+                str(1 if (i % 4 in (1, 2)) else 0),
+                repr(0.3 if i % 2 == 0 else 0.1 + 0.2),
+                repr(100.0 + (1e-9 if i % 2 else -1e-9)),
+                repr(100.0 + (0.5 if i % 2 else -0.5)),
+            ]
+            for i in range(40)
+        ]
+        for app_id, tgt in (("multiple-regression", "y"), ("logistic-regression", "cls")):
+            with self.assertRaisesRegex(Exception, "Remove constant or linearly dependent predictors\\."):
+                analyze(app_id, noise_rows, target=tgt, features=["const_noise"])
+        ols_tiny = analyze("multiple-regression", noise_rows, target="y", features=["tiny_spread"])
+        self.assertEqual(ols_tiny["stats"]["Complete"], 40)
+        logit_small = analyze("logistic-regression", noise_rows, target="cls", features=["small_spread"])
+        self.assertEqual(logit_small["stats"]["Complete"], 40)
 
     def test_multiple_and_logistic_regression_reject_collinear_and_accept_scaled_predictors(self):
         # Centring large-offset collinear predictors (Unix seconds vs days, metres vs kilometres,

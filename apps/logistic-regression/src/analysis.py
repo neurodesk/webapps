@@ -9,14 +9,15 @@ def analyze():
     raw_x = numeric([row[1:] for row in values])
     x_mean = raw_x.mean(axis=0)
     x_scale = raw_x.std(axis=0)
-    require(np.all(x_scale > 0), "Remove constant or linearly dependent predictors.")
-    x = np.column_stack([np.ones(len(y)), (raw_x - x_mean) / x_scale])
-    sv = np.linalg.svd(x, compute_uv=False)
     eps = np.finfo(float).eps
+    raw_max = np.abs(raw_x).max(axis=0)
+    require(np.all(x_scale > 4.0 * eps * raw_max), "Remove constant or linearly dependent predictors.")
+    x = np.column_stack([np.ones(len(y)), (raw_x - x_mean) / x_scale])
+    _, sv, vt = np.linalg.svd(x, full_matrices=False)
     tol = sv[0] * max(x.shape) * eps
     if raw_x.shape[1] >= 2:
-        rel = np.abs(raw_x).max(axis=0) / x_scale
-        tol = max(tol, min(np.sqrt(len(y)) * 8.0 * eps * float(np.linalg.norm(rel)), 0.05 * sv[0]))
+        rel = raw_max / x_scale
+        tol = max(tol, np.sqrt(len(y)) * 4.0 * eps * float(np.dot(np.abs(vt[-1, 1:]), rel)))
     require(sv[-1] > tol, "Remove constant or linearly dependent predictors.")
     fit = Logit(y.astype(int), x).fit(disp=False, maxiter=100)
     require(fit.mle_retvals["converged"] and not any("separation" in w.lower() for w in messages),
