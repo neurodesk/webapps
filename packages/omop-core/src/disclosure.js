@@ -1018,12 +1018,13 @@ function buildPersonReferenceYears(tables, tableNames) {
   const deathTbl = tableAccessor(tables.death);
   if (deathTbl && deathTbl.rows.length) {
     const pCol = deathTbl.index('person_id');
-    const dCol = deathTbl.index('death_date') >= 0 ? deathTbl.index('death_date') : deathTbl.index('death_datetime');
-    if (pCol >= 0 && dCol >= 0) {
+    const dDateCol = deathTbl.index('death_date');
+    const dDtCol = deathTbl.index('death_datetime');
+    if (pCol >= 0 && (dDateCol >= 0 || dDtCol >= 0)) {
       for (const r of deathTbl.rows) {
         const pid = normalizeId(r[pCol]);
-        const yr = parseYearFromValue(r[dCol]);
-        recordMax(deathYearByPerson, pid, yr);
+        if (dDateCol >= 0) recordMax(deathYearByPerson, pid, parseYearFromValue(r[dDateCol]));
+        if (dDtCol >= 0) recordMax(deathYearByPerson, pid, parseYearFromValue(r[dDtCol]));
       }
     }
   }
@@ -1052,14 +1053,16 @@ function buildPersonReferenceYears(tables, tableNames) {
     const pCol = acc.index('person_id');
     if (pCol < 0) continue;
     const endCol = spec.endDate ? acc.index(spec.endDate) : -1;
+    const endDtCol = spec.endDate && spec.endDate.endsWith('_date') ? acc.index(`${spec.endDate}time`) : -1;
     const startCol = spec.startDate ? acc.index(spec.startDate) : -1;
-    if (endCol < 0 && startCol < 0) continue;
+    const startDtCol = spec.startDate && spec.startDate.endsWith('_date') ? acc.index(`${spec.startDate}time`) : -1;
+    if (endCol < 0 && endDtCol < 0 && startCol < 0 && startDtCol < 0) continue;
     for (const r of acc.rows) {
       const pid = normalizeId(r[pCol]);
-      const endYr = endCol >= 0 ? parseYearFromValue(r[endCol]) : null;
-      const startYr = startCol >= 0 ? parseYearFromValue(r[startCol]) : null;
-      recordMax(lastEventYearByPerson, pid, endYr);
-      recordMax(lastEventYearByPerson, pid, startYr);
+      if (endCol >= 0) recordMax(lastEventYearByPerson, pid, parseYearFromValue(r[endCol]));
+      if (endDtCol >= 0) recordMax(lastEventYearByPerson, pid, parseYearFromValue(r[endDtCol]));
+      if (startCol >= 0) recordMax(lastEventYearByPerson, pid, parseYearFromValue(r[startCol]));
+      if (startDtCol >= 0) recordMax(lastEventYearByPerson, pid, parseYearFromValue(r[startDtCol]));
     }
   }
 
@@ -1311,8 +1314,6 @@ export function runDisclosureAudit(bundle, params = {}) {
     rowTotalSuppressed,
     colTotalSuppressed,
     grandTotalSuppressed,
-    primaryCount,
-    secondaryCount,
   } = applyComplementarySuppression(crossTab, minCellCount);
   const crossHeaders = ['Gender', ...ageBands, 'Row Total'];
   const crossRows = genderKeys.map((gLabel, r) => {
@@ -1506,7 +1507,10 @@ export function runDisclosureAudit(bundle, params = {}) {
     || isSuppressedCount(shiftedPersonCount, minCellCount)
     || (shiftedPersonCount > 0 && shiftedPersonCount < totalPersons && isSuppressedCount(totalPersons - shiftedPersonCount, minCellCount));
   const displayShiftedPersons = shiftedPersonsSup ? '[suppressed]' : String(shiftedPersonCount);
-  const totalSuppressedCells = primaryCount + secondaryCount;
+  const totalSuppressedCells = suppressed.reduce((sum, row) => sum + row.filter(Boolean).length, 0)
+    + rowTotalSuppressed.filter(Boolean).length
+    + colTotalSuppressed.filter(Boolean).length
+    + (grandTotalSuppressed ? 1 : 0);
 
   return {
     headers,

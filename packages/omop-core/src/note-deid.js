@@ -194,8 +194,8 @@ const CLINICAL_TRAILING_STOP_WORDS = new Set([
 // Title-Case, ALL-CAPS, McDonald/MacArthur, O'Connor/O\u2019Connor, O\u2019Neill-Jones, Jean-Luc without ReDoS).
 const NAME_TOK_SRC = "\\p{Lu}(?:\\p{Ll}[\\p{Ll}'\\u2019-]{0,20}(?:\\p{Lu}[\\p{Ll}'\\u2019-]{1,20}){0,2}|['\\u2019](?:\\p{Lu}[\\p{Ll}'\\u2019-]{1,20}(?:\\p{Lu}[\\p{Ll}'\\u2019-]{1,20})?|\\p{Lu}{2,20})|\\p{Lu}[\\p{Lu}'\\u2019-]{0,21})";
 
-// Lowercase nobiliary/compound surname particles (e.g. "María del Río", "Jan van der Berg")
-const SURNAME_PARTICLE_SRC = '(?:(?:de[ \\t]+(?:la|las|los)|van[ \\t]+(?:de[ \\t]+|der|den)|von[ \\t]+der|de|del|da|di|du|dos|das|la|le|van|von|der|den|ter|ten|al|el|ben|bin|ibn)[ \\t]+)';
+// Lowercase nobiliary/compound surname particles (e.g. "María del Río", "Jan van der Berg", "Dr. van de Berg")
+const SURNAME_PARTICLE_SRC = '(?:(?:de[ \\t]+(?:la|las|los)|van[ \\t]+(?:de|der|den)|von[ \\t]+der|de|del|da|di|du|dos|das|la|le|van|von|der|den|ter|ten|al|el|ben|bin|ibn)[ \\t]+)';
 
 const STREET_DOSAGE_UNITS = new Set([
   'MG', 'MCG', 'UG', 'ML', 'DL', 'CC', 'IU', 'MEQ', 'MMOL', 'UNITS', 'TABS', 'CAPS', 'BPM', 'MMHG',
@@ -373,12 +373,12 @@ const PHI_TEXT_RULES = [
     // Requires >=1 digit so prose like "Patient identified" or "Patient Identification OK" never matches.
     customScrub(text) {
       let count = 0;
-      const attachedMrnRe = /\b(?:MRN|MR#|PatientID|PtID|Acct#?)(?=[0-9])[A-Z0-9-]{4,20}\b/gi;
+      const attachedMrnRe = /\b(?:MRN|MR#|PatientID|PtID|Acct#?)(?=[A-Z0-9-]{4,20}\b)(?=[A-Z0-9-]{0,19}\d)[A-Z0-9-]{4,20}\b/gi;
       let out = text.replace(attachedMrnRe, () => {
         count += 1;
         return '[REDACTED_MRN]';
       });
-      const labeledMrnRe = /\b(?:MRN(?:[ \t]{0,4}(?:Number|Num\.?|No\.?|#))?|MR(?:#|(?=[ \t]{0,4}[*_]{0,2}[:#-]))|Med(?:ical)?\.?[ \t]{0,4}Rec(?:ord)?\.?(?:[ \t]{0,4}(?:ID(?![A-Za-z])|Number|Num\.?|No\.?|#))?|(?:Patient|Pt\.?|Member|Subject|Person)[ \t_-]{0,4}ID(?![A-Za-z])(?:[ \t]{0,4}(?:Number|Num\.?|No\.?|#))?|(?:Patient|Hospital|Chart|Unit|Medical|Health[ \t]{1,4}Record|Record|Case|Visit|Encounter|Claim|Policy|Beneficiary)[ \t]{1,4}(?:ID(?![A-Za-z])|Number|Num\.?|No\.?|#)|(?:Acct\.?|Account)(?:[ \t]{0,4}(?:ID(?![A-Za-z])|Number|Num\.?|No\.?|#))?|(?:FIN|CSN|HAR|MPI|EMPI|URN|NHI|NHS)(?:[ \t]{0,4}(?:Number|Num\.?|No\.?|#))?)(?:(?:[ \t]{1,4}is)?[ \t]*[*_]{0,2}[:#-]{1,2}[*_]{0,2}[ \t]*[*_]{0,2}|[ \t]+(?:is[ \t]+)?[*_]{0,2})(?=[A-Z0-9-]{4,20}\b)(?=[A-Z0-9-]{0,19}\d)[A-Z0-9-]{4,20}\b/gi;
+      const labeledMrnRe = /\b(?:MRN(?:[ \t]{0,4}(?:Number|Num\.?|No\.?|#))?|MR(?:#|(?=[ \t]{0,4}[*_]{0,2}[:#-]))|Med(?:ical)?\.?[ \t]{0,4}Rec(?:ord)?\.?(?:[ \t]{0,4}(?:ID(?![A-Za-z])|Number|Num\.?|No\.?|#))?|(?:Patient|Pt\.?|Member|Subject|Person)[ \t_-]{0,4}ID(?![A-Za-z])(?:[ \t]{0,4}(?:Number|Num\.?|No\.?|#))?|(?:Patient|Hospital|Chart|Unit|Medical|Health[ \t]{1,4}Record|Record|Case|Visit|Encounter|Claim|Policy|Beneficiary)[ \t]{1,4}(?:ID(?![A-Za-z])|Number|Num\.?|No\.?|#)|(?:Acct\.?|Account)(?:[ \t]{0,4}(?:ID(?![A-Za-z])|Number|Num\.?|No\.?|#))?|(?:FIN|CSN|HAR|MPI|EMPI|URN|NHI|NHS)(?:[ \t]{0,4}(?:Number|Num\.?|No\.?|#))?)(?:(?:[ \t]{1,4}is)?[ \t]*[*_]{0,2}[:#-]{1,2}[*_]{0,2}\s*[*_]{0,2}|[ \t]+(?:is[ \t]+)?[*_]{0,2})(?=[A-Z0-9-]{4,20}\b)(?=[A-Z0-9-]{0,19}\d)[A-Z0-9-]{4,20}\b/gi;
       out = out.replace(labeledMrnRe, () => {
         count += 1;
         return '[REDACTED_MRN]';
@@ -400,12 +400,22 @@ const PHI_TEXT_RULES = [
         return '[REDACTED_PHONE]';
       });
       // 1b: Grouped international E.164-style numbers (+44 20 7946 0958, +44 (0)20 7946 0958, +61 7 3365 1111, +1-617-555-1234)
-      const intlPhoneRe = /(?<![\dA-Za-z])\+[1-9]\d{0,2}(?:[-.\s]+(?:\(0\)\d{1,4}|\(?\d{1,4}\)?)){2,5}(?!\d)/g;
+      // Stop before an ISO date ("+44 20 7946 0958 2024-05-05") and trim trailing groups if a following number pushes digits > 15.
+      const intlPhoneRe = /(?<![\dA-Za-z])\+[1-9]\d{0,2}(?:[-.\s]+(?!\d{4}-\d{2}-\d{2}\b)(?:\(0\)\d{1,4}|\(?\d{1,4}\)?)){2,5}(?!\d)/g;
       out = out.replace(intlPhoneRe, match => {
-        const digits = match.replace(/\D/g, '').length;
+        let candidate = match;
+        let digits = candidate.replace(/\D/g, '').length;
+        let suffix = '';
+        while (digits > 15) {
+          const cut = candidate.match(/([\s]+\(?\d{1,4}\)?)$/);
+          if (!cut) break;
+          suffix = cut[1] + suffix;
+          candidate = candidate.slice(0, candidate.length - cut[1].length);
+          digits = candidate.replace(/\D/g, '').length;
+        }
         if (digits < 7 || digits > 15) return match;
         count += 1;
-        return '[REDACTED_PHONE]';
+        return `[REDACTED_PHONE]${suffix}`;
       });
       // 2: Non-US parenthesized area code numbers ((07) 3365 1111, (020) 7946 0958, (02) 9876-5432)
       const nonUsParenRe = /(?<!\d)\(0\d{1,4}\)[-.\s]?\d{3,4}[-.\s]\d{3,4}(?!\d)/g;
@@ -504,7 +514,7 @@ const PHI_TEXT_RULES = [
       });
       // 8: Short numeric M/D (e.g. 3/15, 03/05, or date-context "Seen again 3/5", "Seen on 3/5 and 3/6") — exclude direct-prefix
       // clinical fractions, dosage units ("On 1/2 tablet daily") and shape-matched scores in the same sentence.
-      const shortMdRe = /(?<![\d/])(0?[1-9]|1[0-2])\/(0?[1-9]|[12]\d|3[01])(?![\d/])(?!\s*(?:mg|mcg|ug|g|ml|mmhg|hz|bpm|%|of|murmur|strength|pain|motor|power|reflex|tablets?|tabs?|caps?(?:ules?)?|pills?|cups?|tsp|tbsp|oz|scoops?|puffs?|drops?|lozenges?|patches?|vials?|doses?|ampoules?|ampules?|syringes?|packs?|bottles?|units?|liters?|litres?|gallons?|patients?)\b)/gi;
+      const shortMdRe = /(?<![\d/])(0?[1-9]|1[0-2])\/(0?[1-9]|[12]\d|3[01])(?![\d/])(?!\s*(?:mg|mcg|ug|g|ml|l|mmhg|hz|bpm|%|of|murmur|strength|pain|motor|power|reflex|tablets?|tabs?|caps?(?:ules?)?|pills?|cups?|tsp|tbsp|oz|scoops?|puffs?|drops?|lozenges?|patches?|vials?|doses?|ampoules?|ampules?|syringes?|packs?|bottles?|units?|liters?|litres?|gallons?|normal[ \t]+saline|ns|saline|patients?)\b)/gi;
       const dateConjRe = /^[ \t]*(?:,[ \t]*(?:and|or)[ \t]*|(?:,|and|or|to|thru|through|until|-|–|&)[ \t]*)$/i;
       const priorRedactedDateConjRe = /\[REDACTED_DATE\][ \t]*(?:,[ \t]*(?:and|or)[ \t]*|(?:,|and|or|to|thru|through|until|-|–|&)[ \t]*)$/i;
       let lastRedactedEnd = -1;
@@ -543,9 +553,9 @@ const PHI_TEXT_RULES = [
     token: '[REDACTED_AGE_90+]',
     customScrub(text) {
       let count = 0;
-      // 1: Explicit age > 89 phrasing ("92-year-old", "102-year-old", "Age: 95", "aged 93", "92 y.o.", "97 y.o F", "93 y/o", "92 female")
+      // 1: Explicit age > 89 phrasing ("92-year-old", "102-year-old", "Age: 95", "Age:\n92", "aged 93", "92    years old", "97 y.o F", "92 female")
       // Disjoint whitespace branches prevent quadratic backtracking; (?<![.\d°/]) guards BP fractions like "BP 120/90 male".
-      const explicitAgeRe = /\bage(?:d)?(?:[ \t]*[:#-][ \t]*|[ \t]+(?:of[ \t]+)?)(?:9\d|1[01]\d)\b|(?<![.\d°/])\b(?:9\d|1[01]\d)(?:[ \t-]{0,3}(?:years?(?:[ \t-]{0,3}old)?|yrs?\.?(?:[ \t-]{0,3}old)?|y\/o|y\.o\.?|yo)(?=\s|$|[,;.)\]])|[ \t-]{0,3}(?:male|female|man|woman)\b)/gi;
+      const explicitAgeRe = /\bage(?:d)?(?:[ \t]*[:#-]\s*|\s+(?:of\s+)?)(?:9\d|1[01]\d)\b|(?<![.\d°/])\b(?:9\d|1[01]\d)(?:[ \t-]*(?:years?(?:[ \t-]*old)?|yrs?\.?(?:[ \t-]*old)?|y\/o|y\.o\.?|yo)(?=\s|$|[,;.)\]])|[ \t-]*(?:male|female|man|woman)\b)/gi;
       let out = text.replace(explicitAgeRe, () => {
         count += 1;
         return '[REDACTED_AGE_90+]';

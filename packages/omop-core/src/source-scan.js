@@ -18,7 +18,30 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const SSN_VALUE_RE = /\b(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}\b/;
 const EMAIL_VALUE_RE = /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}\b/;
 const PHONE_VALUE_RE = /(?:\+?1[-.\s]?)?\(\d{3}\)[-.\s]?\d{3}[-.\s]\d{4}\b|\b\d{3}[-.\s]\d{3}[-.\s]\d{4}\b/;
+const COMPACT_INTL_PHONE_RE = /(?<![\dA-Za-z])\+[1-9]\d{7,14}(?!\d)/;
+const GROUPED_INTL_PHONE_RE = /(?<![\dA-Za-z])\+[1-9]\d{0,2}(?:[-.\s]+(?!\d{4}-\d{2}-\d{2}\b)(?:\(0\)\d{1,4}|\(?\d{1,4}\)?)){2,5}(?!\d)/;
+const NON_US_PAREN_PHONE_RE = /(?<!\d)\(0\d{1,4}\)[-.\s]?\d{3,4}[-.\s]\d{3,4}(?!\d)/;
 const LONG_INT_ID_RE = /^\d{6,}$/;
+
+function isPhoneValue(trimmed) {
+  if (PHONE_VALUE_RE.test(trimmed)) return true;
+  if (trimmed.includes('+')) {
+    if (COMPACT_INTL_PHONE_RE.test(trimmed)) return true;
+    const gm = trimmed.match(GROUPED_INTL_PHONE_RE);
+    if (gm) {
+      const digits = gm[0].replace(/\D/g, '').length;
+      if (digits >= 7 && digits <= 15) return true;
+    }
+  }
+  if (trimmed.includes('(0')) {
+    const pm = trimmed.match(NON_US_PAREN_PHONE_RE);
+    if (pm) {
+      const digits = pm[0].replace(/\D/g, '').length;
+      if (digits >= 8 && digits <= 13) return true;
+    }
+  }
+  return false;
+}
 
 // Identifier and direct person-name columns whose raw values should never be echoed in top-value frequency lists.
 // Preserves unanchored matches for concatenated and numbered forms (e.g. address1, homephone, mrn2, patient_name_1).
@@ -51,7 +74,7 @@ const NON_PHI_BARE_NAME_TABLES = new Set([
 ]);
 
 // Numeric measure/quantity column names excluded from high-cardinality integer-ID heuristics
-const NUMERIC_MEASURE_COL_RE = /(?:cost|charge|amount|price|revenue|salary|income|payment|paid|total|count|cnt|sum|qty|quantity|dose|value|result|score|rate|ratio|days|duration|time|age|weight|height|bmi|bp|hr|rr|temp|glucose|hba1c|a1c|year|month|day|pct|percent|lat|lon|latitude|longitude)/i;
+const NUMERIC_MEASURE_COL_RE = /(?:^|[_-])(?:cost|charge|amount|price|revenue|salary|income|payment|paid|total|count|cnt|sum|qty|quantity|dose|value|result|score|rate|ratio|days|duration|time|age|weight|height|bmi|bp|hr|rr|temp|glucose|hba1c|a1c|year|month|day|pct|percent|lat|lon|latitude|longitude)(?:$|[_-]|\d)/i;
 
 // Dictionary, vocabulary, lookup and clinical-code columns/tables must not become FK identifier pools
 // or be censored through foreign-key propagation (unless their values match a UUID or PHI pattern).
@@ -71,9 +94,16 @@ function isClinicalCodeColumn(colName) {
     || lower.endsWith('_source_value');
 }
 
+const PLACEHOLDER_VALUES = new Set([
+  'unknown', 'missing', 'other', 'none', 'null', 'pending', 'unspecified',
+  'default', 'empty', 'blank', 'unassigned', 'invalid', 'error', 'false', 'true',
+]);
+
 function isStrongIdentifierValue(trimmed, colType) {
   if (colType === 'string') {
-    return UUID_RE.test(trimmed) || (trimmed.length >= 5 && !/^\d{1,4}$/.test(trimmed));
+    if (UUID_RE.test(trimmed)) return true;
+    if (trimmed.length < 5 || /^\d{1,4}$/.test(trimmed)) return false;
+    return !PLACEHOLDER_VALUES.has(trimmed.toLowerCase());
   }
   if (colType === 'integer') {
     return /^\d{5,}$/.test(trimmed);
@@ -85,7 +115,7 @@ function isRawPhiValue(trimmed, isRefTable) {
   if (!isRefTable && UUID_RE.test(trimmed)) return true;
   if (SSN_VALUE_RE.test(trimmed)) return true;
   if (trimmed.includes('@') && EMAIL_VALUE_RE.test(trimmed)) return true;
-  if (PHONE_VALUE_RE.test(trimmed)) return true;
+  if (isPhoneValue(trimmed)) return true;
   return false;
 }
 
@@ -323,7 +353,7 @@ export function scanSourceSchema(bundle, params = {}) {
         if (!hasSsnOrEmail && (SSN_VALUE_RE.test(trimmed) || (trimmed.includes('@') && EMAIL_VALUE_RE.test(trimmed)))) {
           hasSsnOrEmail = true;
         }
-        if (PHONE_VALUE_RE.test(trimmed)) phoneCount += 1;
+        if (isPhoneValue(trimmed)) phoneCount += 1;
         if (LONG_INT_ID_RE.test(trimmed)) longIntCount += 1;
       }
 
@@ -341,7 +371,7 @@ export function scanSourceSchema(bundle, params = {}) {
 
       const lowerCol = colName.toLowerCase();
       const isBarePersonName = lowerCol === 'name' && !NON_PHI_BARE_NAME_TABLES.has(lowerTable);
-      const isRefTable = REFERENCE_CODE_TABLE_RE.test(lowerTable);
+      const isRefTable = REFERENCE_CODE_TABLE_RE.test(lowerTable) && !ENTITY_TABLE_RE.test(lowerTable);
       const isVocabMetadataId = isRefTable && VOCAB_METADATA_ID_COLS.has(lowerCol);
       const isCodeCol = isClinicalCodeColumn(colName);
       let censorReason = null;
@@ -389,6 +419,7 @@ export function scanSourceSchema(bundle, params = {}) {
 
   // Pass 2: propagate censoring to foreign-key columns referencing a person/encounter/record identifier pool
   const censoredKeyPools = [];
+  const censoredIdValues = new Set();
   for (const pt of profiledTables) {
     for (const col of pt.cols) {
       if (col.isRefTable || col.isCodeCol) continue;
@@ -400,6 +431,12 @@ export function scanSourceSchema(bundle, params = {}) {
         );
       if (isEntityPool && isNonTrivialKeyPool(col)) {
         censoredKeyPools.push(col);
+        for (const key of col.freq.keys()) {
+          const trimmedKey = key.trim();
+          if (isStrongIdentifierValue(trimmedKey, col.type)) {
+            censoredIdValues.add(trimmedKey);
+          }
+        }
       }
     }
   }
@@ -408,7 +445,7 @@ export function scanSourceSchema(bundle, params = {}) {
       for (const col of pt.cols) {
         if (col.censorReason || col.isRefTable || col.isCodeCol) continue;
         if (col.nonNull === 0 || (col.type !== 'string' && col.type !== 'integer')) continue;
-        if (NUMERIC_MEASURE_COL_RE.test(col.colName)) continue;
+        if (col.type === 'integer' && NUMERIC_MEASURE_COL_RE.test(col.colName)) continue;
         if (col.distinct < 1) continue;
         for (const pool of censoredKeyPools) {
           if (pool.type !== col.type) continue;
@@ -437,7 +474,7 @@ export function scanSourceSchema(bundle, params = {}) {
   for (const { tableName, tbl, rowCount, sampleLen, targetTable, cols } of profiledTables) {
     const colSpecs = [];
     for (const col of cols) {
-      const { colName, freq, nonNull, missing, type, dateFormat, distinct, isKey, isRefTable, censorReason } = col;
+      const { colName, freq, nonNull, missing, type, dateFormat, distinct, isKey, isRefTable, isCodeCol, censorReason } = col;
       const isIdentifierColumn = Boolean(censorReason);
       const safeTop = [];
       if (isIdentifierColumn) {
@@ -448,7 +485,11 @@ export function scanSourceSchema(bundle, params = {}) {
         let censoredCount = 0;
         let phiOmitted = false;
         for (const [val, cnt] of sortedFreq) {
-          if (isRawPhiValue(val.trim(), isRefTable)) {
+          const trimmedVal = val.trim();
+          if (
+            isRawPhiValue(trimmedVal, isRefTable)
+            || (!isRefTable && !isCodeCol && censoredIdValues.has(trimmedVal))
+          ) {
             phiOmitted = true;
             continue;
           }

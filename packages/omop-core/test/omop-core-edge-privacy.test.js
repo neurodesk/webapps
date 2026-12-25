@@ -575,7 +575,35 @@ test('disclosure audit hides primary/secondary split, aligns k-anonymity with ex
   assert.equal('primarySuppressedCells' in pairRes.details, false);
   assert.equal('secondarySuppressedCells' in pairRes.details, false);
   assert.ok(!/primary\s*\(\d+\)/i.test(pairRes.note), 'Note must not publish primary vs secondary suppression counts');
-  assert.equal(Number(pairRes.stats['Suppressed Cells']), pairRes.details.suppressedCells);
+  // Compare [4,4] vs [3,5] with threshold 5: identical masked cross-tab must report identical Suppressed Cells count
+  const splitRows = [];
+  for (let i = 1; i <= 3; i += 1) splitRows.push([i, 8532, yr - 25, 8527, 0]);
+  for (let i = 4; i <= 8; i += 1) splitRows.push([i, 8532, yr - 40, 8527, 0]);
+  const splitRes = runDisclosureAudit({
+    tableNames: ['person'],
+    tables: {
+      person: makeTable(['person_id', 'gender_concept_id', 'year_of_birth', 'race_concept_id', 'ethnicity_concept_id'], splitRows),
+    },
+  }, { minCellCount: 5, randomSeed: 1 });
+  assert.deepEqual(pairRes.details.table.rows, splitRes.details.table.rows);
+  assert.equal(pairRes.details.suppressedCells, splitRes.details.suppressedCells, 'Identical masked tables must report identical Suppressed Cells count');
+  assert.equal(pairRes.stats['Suppressed Cells'], splitRes.stats['Suppressed Cells']);
+  assert.equal(pairRes.details.suppressedCells, 4, 'Must count final masked interior + marginal cells directly');
+
+  // 2) death_datetime fallback when death_date column exists but is null
+  const deathDtRes = runDisclosureAudit({
+    tableNames: ['person', 'death'],
+    tables: {
+      person: makeTable(['person_id', 'gender_concept_id', 'year_of_birth', 'race_concept_id', 'ethnicity_concept_id'], [
+        [1, 8532, 2031, 8527, 0],
+      ]),
+      death: makeTable(['person_id', 'death_date', 'death_datetime'], [
+        [1, null, '2126-05-01T10:00:00'],
+      ]),
+    },
+  }, { minCellCount: 0, generalizeBirthYear: false, maxDateShiftDays: 0, randomSeed: 1 });
+  assert.equal(deathDtRes.details.agesOver89, '1');
+  assert.ok(deathDtRes.deidPersonCsv.includes(',2036,'), 'Null death_date must fall back to populated death_datetime for age>89 top-coding');
 
   // 2) Shifted persons top-coded to distinct exported birth years (2031..2035) must report minK=1 and riskyPersons=5
   const topCodePRows = [];
@@ -645,9 +673,17 @@ test('source-scan censors concatenated/numbered identifier columns, omits indivi
   for (let i = 0; i < 10; i += 1) {
     phiRows.push(`12 Baker Street,0455123456,ABC1234,Jane Smith,PAT998877,${i < 5 ? repeatedUuid : 'unknown'}`);
   }
-  const singleFkRows = ['alias_ref,status'];
+  const singleFkRows = ['alias_ref,ehr_ref,other_ref,contact_text,status'];
   for (let i = 0; i < 10; i += 1) {
-    singleFkRows.push('PAT998877,active');
+    singleFkRows.push(`PAT998877,PAT998877,${i < 5 ? 'PAT998877' : 'unknown'},${i < 5 ? '+442079460958' : '+44 (0)20 7946 0958'},active`);
+  }
+  const patMapRows = ['patient_code,mixed_col'];
+  for (let i = 0; i < 10; i += 1) {
+    patMapRows.push(`MAPID7788,${i < 5 ? repeatedUuid : 'unknown'}`);
+  }
+  const patMapRefRows = ['ext_ref,note'];
+  for (let i = 0; i < 10; i += 1) {
+    patMapRefRows.push('MAPID7788,ok');
   }
   const vocabRows = ['concept_id,concept_name,domain_id,vocabulary_id,concept_class_id,concept_code'];
   for (let i = 0; i < 10; i += 1) {
@@ -656,6 +692,8 @@ test('source-scan censors concatenated/numbered identifier columns, omits indivi
   const bundle = await loadOmopFiles([
     makeFile('intake.csv', phiRows.join('\n')),
     makeFile('linked.csv', singleFkRows.join('\n')),
+    makeFile('patient_mapping.csv', patMapRows.join('\n')),
+    makeFile('patient_links.csv', patMapRefRows.join('\n')),
     makeFile('concept.csv', vocabRows.join('\n')),
   ]);
 
@@ -667,14 +705,23 @@ test('source-scan censors concatenated/numbered identifier columns, omits indivi
     assert.equal(getTop('intake', col), '[identifier values omitted]', `Column ${col} must be censored`);
   }
   assert.equal(getTop('linked', 'alias_ref'), '[identifier values omitted]', 'Single-value FK matching patient_code pool must be censored');
+  assert.equal(getTop('linked', 'ehr_ref'), '[identifier values omitted]', 'ehr_ref must not be skipped by measure-name heuristic');
+  assert.equal(getTop('patient_mapping', 'patient_code'), '[identifier values omitted]', 'patient_mapping must not be treated as a vocabulary table');
+  assert.equal(getTop('patient_links', 'ext_ref'), '[identifier values omitted]', 'patient_mapping.patient_code must propagate to foreign keys');
   assert.ok(!scan.csv.includes('12 Baker Street'));
   assert.ok(!scan.csv.includes('0455123456'));
   assert.ok(!scan.csv.includes('ABC1234'));
   assert.ok(!scan.csv.includes('Jane Smith'));
-  assert.ok(!scan.csv.includes('PAT998877'));
+  assert.ok(!scan.csv.includes('PAT998877'), 'Mixed other_ref must not expose pooled identifier PAT998877');
+  assert.ok(!scan.csv.includes('MAPID7788'));
+  assert.ok(!scan.csv.includes('79460958'), 'International E.164 phone must be omitted/censored');
+  assert.ok(!scan.csv.includes('7946 0958'), 'Grouped international phone must be omitted/censored');
   assert.ok(!scan.csv.includes(repeatedUuid), 'Individual UUID in mixed column must be omitted from frequency output');
   assert.ok(!scan.transferCsv.includes(repeatedUuid));
+  assert.ok(!scan.transferCsv.includes('PAT998877'));
   assert.ok(getTop('intake', 'mixed_col').includes('unknown (5)'), 'Non-PHI value in mixed column stays visible');
+  assert.ok(getTop('linked', 'other_ref').includes('unknown (5)'), 'Non-PHI value in mixed other_ref stays visible');
+  assert.ok(getTop('patient_mapping', 'mixed_col').includes('unknown (5)'), 'Non-PHI value in patient_mapping stays visible');
   assert.ok(getTop('concept', 'domain_id').includes('Condition (10)'), 'Vocabulary domain_id retains frequencies');
   assert.ok(getTop('concept', 'vocabulary_id').includes('SNOMED (10)'), 'Vocabulary vocabulary_id retains frequencies');
 
@@ -692,11 +739,18 @@ test('source-scan censors concatenated/numbered identifier columns, omits indivi
 test('note-deid covers attached/spaced MRNs, international phones, initials/particles, shifted years, uppercase streets, calendar validation, clinical exclusions and linear age performance', () => {
   const redactCases = [
     ['MRN1234567 seen in clinic.', '[REDACTED_MRN]', '1234567'],
+    ['MRNAB12345 seen in clinic.', '[REDACTED_MRN]', 'AB12345'],
     ['MRN:         1234567 admitted.', '[REDACTED_MRN]', '1234567'],
+    ['MRN:\n1234567 admitted.', '[REDACTED_MRN]', '1234567'],
+    ['Patient ID:\r\nABC12345 admitted.', '[REDACTED_MRN]', 'ABC12345'],
+    ['Age:\n92 with chest pain.', '[REDACTED_AGE_90+]', '92'],
+    ['Patient is 92    years old.', '[REDACTED_AGE_90+]', '92'],
     ['Call +442079460958 for records.', '[REDACTED_PHONE]', '79460958'],
     ['Call +44 (0)20 7946 0958 today.', '[REDACTED_PHONE]', '7946'],
+    ['Call +44 20 7946 0958 2024-05-05.', '[REDACTED_PHONE] [REDACTED_DATE]', '7946'],
     ['Signed: J. Müller, MD', '[REDACTED_NAME]', 'Müller'],
     ['Signed: María del Río, MD', '[REDACTED_NAME]', 'Río'],
+    ['Seen by Dr. van de Berg today.', '[REDACTED_NAME]', 'Berg'],
     ['Visit 2150-03-05 scheduled.', '[REDACTED_DATE]', '2150-03-05'],
     ['Patient is 92f with chest pain.', '[REDACTED_AGE_90+]', '92f'],
     ['Lives at 123 5TH AVENUE.', '[REDACTED_ADDRESS]', '5TH AVENUE'],
@@ -711,6 +765,8 @@ test('note-deid covers attached/spaced MRNs, international phones, initials/part
   // Clinical exclusions must not be erased
   const clinicalKeep = [
     'On 1/2 tablet daily.',
+    'On 1/2 L oxygen.',
+    'On 1/2 normal saline.',
     'BP 120/90 male noted.',
     'MR PELVIS WITHOUT CONTRAST.',
     'Start 500 MG DR daily.',
@@ -726,9 +782,11 @@ test('note-deid covers attached/spaced MRNs, international phones, initials/part
   assert.deepEqual(extractSafeNoteYear('31-APR-2023'), { year: '', unparsed: true });
   assert.deepEqual(extractSafeNoteYear('29 Feb 2024'), { year: '2024', unparsed: false });
 
-  // Linear-time adversarial age-rule input guard (no quadratic backtracking)
+  // Linear-time adversarial age and surname-particle input guards (no quadratic backtracking)
   const advAge = 'age  '.repeat(16000);
+  const advParticle = `Dr. van de${' '.repeat(16000)}x`;
   const t0 = performance.now();
   scrubClinicalNoteText(advAge);
-  assert.ok(performance.now() - t0 < 500, 'Adversarial age string must scrub in linear time');
+  scrubClinicalNoteText(advParticle);
+  assert.ok(performance.now() - t0 < 500, 'Adversarial age and particle strings must scrub in linear time');
 });
