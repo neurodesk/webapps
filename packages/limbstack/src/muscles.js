@@ -254,7 +254,7 @@ function pushBilateralRois(rois, def, values, counts, minVoxels, source) {
   }
 }
 
-function detectLabelSpace(counts) {
+function detectLabelSpaceFromCounts(counts) {
   let knownMuscle = 0;
   let knownBone = 0;
   let total = 0;
@@ -274,6 +274,17 @@ function detectLabelSpace(counts) {
     return "musclemap-wholebody-v1.4";
   }
   return "custom";
+}
+
+export function detectLabelSpace(labelMapVolume, labelScheme = "auto") {
+  if (!labelMapVolume?.data || labelScheme !== "auto") return "custom";
+  const counts = new Map();
+  const data = labelMapVolume.data;
+  for (let i = 0; i < data.length; i++) {
+    const v = Math.round(data[i]);
+    if (v > 0) counts.set(v, (counts.get(v) ?? 0) + 1);
+  }
+  return detectLabelSpaceFromCounts(counts);
 }
 
 /**
@@ -299,7 +310,7 @@ export function inferAnatomicalRegion({
       if (region === "thigh" || region === "pelvis") thighPelvis++;
       else if (region === "leg") leg++;
     }
-    if (detectLabelSpace(sampledCounts) === "musclemap-wholebody-v1.4") {
+    if (detectLabelSpaceFromCounts(sampledCounts) === "musclemap-wholebody-v1.4") {
       if (thighPelvis > 0 && thighPelvis >= leg) return "thigh";
       if (leg > 0 && leg > thighPelvis) return "leg";
     }
@@ -363,7 +374,7 @@ export function extractMuscleRois({
   }
   if (counts.size === 0) return [];
 
-  const detectedSpace = labelSpaceId ?? (labelScheme === "auto" ? detectLabelSpace(counts) : "custom");
+  const detectedSpace = labelSpaceId ?? (labelScheme === "auto" ? detectLabelSpaceFromCounts(counts) : "custom");
 
   if (detectedSpace === "musclemap-wholebody-v1.4") {
     const rois = [];

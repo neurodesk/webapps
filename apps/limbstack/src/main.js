@@ -205,7 +205,7 @@ let busy = false;
 let editing = false; // an open mask edit holds the viewer and the results it was opened on
 let maskEditor = null;
 let editedBodyMaskBytes = null; // Uint8Array | null (manual MaskEditor body mask override)
-let editedLabels = null; // the last applied label edit: { bytes, labelSpaceId, engine, source }
+let editedLabels = null; // the last applied label edit: { bytes, labelSpaceId, engine, source, offeredLabels }
 let resultLabelSource = null; // what the labels of `lastResult` were made from, see labelSource()
 
 function setStatus(message, isError = false, channel = "analysis") {
@@ -217,7 +217,7 @@ function setStatus(message, isError = false, channel = "analysis") {
 function updateRunEnabled() {
   const locked = busy || editing;
   $("runButton").disabled = locked || !loadedFiles.length;
-  $("retrackButton").disabled = locked || !activeWorker;
+  $("retrackButton").disabled = locked || !activeWorker || !$("optTrack").checked;
   $("downloadAllButton").disabled = locked;
   $("openTractStudio").disabled = locked || Boolean(trackTransfer);
   $("imageInput").disabled = locked;
@@ -616,6 +616,7 @@ $("bodyMaskMode").addEventListener("change", () => {
 $("bodyMaskThreshold").addEventListener("change", () => {
   editedBodyMaskBytes = null;
 });
+$("optTrack").addEventListener("change", updateRunEnabled);
 
 const exampleControl = createExampleSelector({
   examples,
@@ -845,7 +846,14 @@ function renderReportTable(result) {
 
 function matchBaseFileForMask(maskArtifact, maskVol) {
   const baseArt = findMatchingBaseArtifact(maskArtifact);
-  if (artifactGridMatches(baseArt, maskArtifact)) {
+  const exactGrid = Boolean(
+    baseArt?.dims && maskArtifact?.dims && baseArt?.affine && maskArtifact?.affine
+    && baseArt.dims[0] === maskArtifact.dims[0]
+    && baseArt.dims[1] === maskArtifact.dims[1]
+    && baseArt.dims[2] === maskArtifact.dims[2]
+    && baseArt.affine.every((v, i) => v === maskArtifact.affine[i]),
+  );
+  if (exactGrid) {
     return new File([baseArt.bytes], baseArt.filename);
   }
   const baseVol = parseNiftiBuffer(baseArt.bytes);
@@ -907,23 +915,49 @@ function prepareEditableLabels(labelArtifact) {
   for (const r of lastResult?.rois ?? []) {
     for (const v of r.labelValues) roiNameByVal.set(v, `${r.code} (${r.name})`);
   }
+  const carriedLabels = lastResult?.provenance?.labelsEdited ? editedLabels?.offeredLabels : null;
 
   let nextId = 1;
+  const registerLabel = (orig, fallbackName) => {
+    let editId = origToEdit.get(orig);
+    if (editId !== undefined) return editId;
+    if (nextId > 254) {
+      throw new Error("Label map has more than 254 distinct labels and cannot be edited interactively.");
+    }
+    editId = nextId++;
+    origToEdit.set(orig, editId);
+    editToOrig.set(editId, orig);
+    editLabelNames[editId] = roiNameByVal.get(orig)
+      ?? fallbackName
+      ?? WHOLEBODY_BONE_NAMES.get(orig)
+      ?? `Label ${orig}`;
+    return editId;
+  };
+
+  if (carriedLabels) {
+    for (const [orig, info] of carriedLabels) {
+      registerLabel(orig, info.name);
+    }
+  }
+
   const remapped = new Uint8Array(segVol.data.length);
   for (let i = 0; i < segVol.data.length; i++) {
     const orig = Math.round(segVol.data[i]);
     if (orig <= 0) continue;
-    let editId = origToEdit.get(orig);
-    if (editId === undefined) {
-      if (nextId > 254) {
-        throw new Error("Label map has more than 254 distinct labels and cannot be edited interactively.");
-      }
-      editId = nextId++;
-      origToEdit.set(orig, editId);
-      editToOrig.set(editId, orig);
-      editLabelNames[editId] = roiNameByVal.get(orig) ?? WHOLEBODY_BONE_NAMES.get(orig) ?? `Label ${orig}`;
-    }
-    remapped[i] = editId;
+    remapped[i] = registerLabel(orig);
+  }
+
+  const colormapRois = [
+    ...(carriedLabels ? [...carriedLabels.entries()].map(([orig, { color }]) => ({ labelValues: [orig], color })) : []),
+    ...(lastResult?.rois ?? []),
+  ];
+  const editColormap = buildEditableLabelColormap(editToOrig, colormapRois, editLabelNames);
+  const offeredLabels = new Map();
+  for (const [editId, orig] of editToOrig) {
+    offeredLabels.set(orig, {
+      name: editLabelNames[editId],
+      color: [editColormap.R[editId], editColormap.G[editId], editColormap.B[editId]],
+    });
   }
 
   const editNifti = writeNiftiBuffer({
@@ -938,8 +972,9 @@ function prepareEditableLabels(labelArtifact) {
     baseFile: matchBaseFileForMask(labelArtifact, segVol),
     editFile: new File([editNifti], "editable_labels.nii.gz"),
     editLabelNames,
-    editColormap: buildEditableLabelColormap(editToOrig, lastResult?.rois ?? [], editLabelNames),
+    editColormap,
     editToOrig,
+    offeredLabels,
   };
 }
 
@@ -988,7 +1023,7 @@ const results = createResultList({
       await viewing;
       await viewerReady;
       if (!nv) throw new Error("The viewer is not available, so masks cannot be edited.");
-      const { baseFile, editFile, editLabelNames, editColormap, editToOrig } = isBodyMask
+      const { baseFile, editFile, editLabelNames, editColormap, editToOrig, offeredLabels } = isBodyMask
         ? prepareEditableBodyMask(entry.artifact)
         : prepareEditableLabels(entry.artifact);
 
@@ -1030,6 +1065,7 @@ const results = createResultList({
               labelSpaceId: lastResult.labelSpaceId,
               engine: lastResult.provenance.engines.segmentation,
               source: resultLabelSource,
+              offeredLabels,
             };
             void runRetrack(editedLabels.bytes);
           }
@@ -1240,20 +1276,21 @@ async function runPipeline(optionOverrides = {}, externalSignal = null) {
 
 async function runRetrack(editedLabelsBytes = null) {
   if (busy || !activeWorker) return;
+  const options = readUiOptions();
+  const tracking = Boolean(options.runTractography);
   const controller = new AbortController();
   activeAbort = controller;
   busy = true;
   updateRunEnabled();
-  progress.begin("Re-running tractography…");
+  progress.begin(tracking ? "Re-running tractography…" : "Updating muscle metrics…");
   progress.setCancellable(true);
 
-  const options = readUiOptions();
   const worker = activeWorker;
   const kept = editedLabelsBytes ? " (your label edits are kept)" : "";
   try {
     const result = await new Promise((resolve, reject) => {
       const onAbort = () => {
-        const err = new Error("Tractography cancelled.");
+        const err = new Error(tracking ? "Tractography cancelled." : "Muscle metrics update cancelled.");
         err.name = "AbortError";
         reject(err);
       };
@@ -1272,7 +1309,7 @@ async function runRetrack(editedLabelsBytes = null) {
       };
       worker.onerror = (ev) => {
         controller.signal.removeEventListener("abort", onAbort);
-        reject(new Error(ev.message || "Tractography worker crashed."));
+        reject(new Error(ev.message || (tracking ? "Tractography worker crashed." : "Muscle metrics worker crashed.")));
       };
 
       const transfer = [];
@@ -1285,15 +1322,15 @@ async function runRetrack(editedLabelsBytes = null) {
       worker.postMessage(payload, transfer);
     });
     applyRunResult(result);
-    progress.end("Tractography updated");
-    setStatus(`Tractography updated · ${result.metrics.length} ROI(s)`);
+    progress.end(tracking ? "Tractography updated" : "Muscle metrics updated");
+    setStatus(`${tracking ? "Tractography" : "Muscle metrics"} updated · ${result.metrics.length} ROI(s)`);
   } catch (error) {
     terminatePipelineWorker(); // it may not have the label edit, so only a full run may follow
     if (error.name === "AbortError") {
-      progress.reset("Tractography cancelled");
-      setStatus(`Tractography cancelled${kept}`);
+      progress.reset(tracking ? "Tractography cancelled" : "Muscle metrics update cancelled");
+      setStatus(`${tracking ? "Tractography" : "Muscle metrics update"} cancelled${kept}`);
     } else {
-      progress.reset("Tractography failed");
+      progress.reset(tracking ? "Tractography failed" : "Muscle metrics update failed");
       setStatus(`${error.message}${kept}`, true);
     }
   } finally {

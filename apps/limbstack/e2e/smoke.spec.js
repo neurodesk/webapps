@@ -225,9 +225,25 @@ test.describe("LimbStack MRI", () => {
     await page.locator("#optTrack").uncheck();
     await page.locator("#trackScale").selectOption("0.25");
     await run(() => page.locator("#runButton").click());
+    await expect(page.locator("#retrackButton")).toBeDisabled();
+    await expect(page.locator('#resultList [data-stage="tracts"]')).toHaveCount(0);
     const original = await labels();
     await edit("labels", 0.3);
-    await expect(status).toContainText("Tractography updated", { timeout: 120_000 });
+    await expect(status).toContainText("Muscle metrics updated", { timeout: 120_000 });
+    await expect(page.locator('#resultList [data-stage="tracts"]')).toHaveCount(0);
+    await expect(page.locator("#openTractStudio")).toBeHidden();
+    const [bundleDownload] = await Promise.all([
+      page.waitForEvent("download"),
+      page.locator("#downloadAllButton").click(),
+    ]);
+    const bundled = unzipSync(new Uint8Array(readFileSync(await bundleDownload.path())));
+    expect(Object.keys(bundled).filter((name) => /\.(tck|vtk|trx)$/i.test(name))).toEqual([]);
+    expect(JSON.parse(Buffer.from(bundled["provenance.json"]).toString("utf8")).retracked).toBe(false);
+    await expect(page.locator("#retrackButton")).toBeDisabled();
+    await page.locator("#optTrack").check();
+    await expect(page.locator("#retrackButton")).toBeEnabled();
+    await page.locator("#optTrack").uncheck();
+    await expect(page.locator("#retrackButton")).toBeDisabled();
     const edited = await labels();
     expect(edited).not.toBe(original);
 
@@ -242,7 +258,7 @@ test.describe("LimbStack MRI", () => {
       }).observe(button, { attributes: true });
     });
     await edit("labels", 0.5);
-    await expect(status).toHaveText("Tractography cancelled (your label edits are kept)", { timeout: 30_000 });
+    await expect(status).toHaveText("Muscle metrics update cancelled (your label edits are kept)", { timeout: 30_000 });
     await run(() => page.locator("#runButton").click());
     const editedTwice = await labels();
     expect([original, edited].includes(editedTwice), "a cancelled re-tracking keeps the label edit").toBe(false);
@@ -257,7 +273,9 @@ test.describe("LimbStack MRI", () => {
     });
     await edit("labels", 0.7);
     await expect(status).toHaveText("Re-tracking failed (your label edits are kept)", { timeout: 30_000 });
+    await page.locator("#optTrack").check();
     await expect(page.locator("#retrackButton")).toBeDisabled(); // its worker still has the labels from before the edit
+    await page.locator("#optTrack").uncheck();
     await page.locator("#bodyPart").selectOption("thigh");
     await run(() => page.locator("#runButton").click());
     const last = await labels();
@@ -274,6 +292,134 @@ test.describe("LimbStack MRI", () => {
     await selectExample(page, "one-direction");
     await run(() => page.locator("#runButton").click());
     expect(await labels() === original, "a newly loaded study starts without label edits").toBe(true);
+  });
+
+  test("erasing all muscle labels keeps their names selectable so repainted regions keep their muscle name", async ({ page }) => {
+    test.setTimeout(180_000);
+    const fixture = regressionFixtures("limbstack")[0];
+    const baseFiles = fixture.files.filter(({ name }) => /FSE_Leg1|12dir_AP_Leg1/i.test(name));
+    const labelData = new Uint16Array(32 * 32 * 3);
+    const sliceOffset = 32 * 32; // middle slice k = 1 only, so one axial erase clears every label
+    for (let j = 12; j < 18; j++) {
+      for (let i = 10; i < 16; i++) labelData[sliceOffset + j * 32 + i] = 8141; // GM_L
+      for (let i = 17; i < 23; i++) labelData[sliceOffset + j * 32 + i] = 8131; // SOL_L
+    }
+    const labelBytes = writeNiftiBuffer({
+      dims: [32, 32, 3],
+      affine: [-3, 0, 0, 46.5, 0, 3, 0, -46.5, 0, 0, 5, 5, 0, 0, 0, 1],
+      data: labelData,
+      datatype: "uint16",
+    });
+
+    await page.goto("./");
+    await addRegressionFixture(page, { ...fixture, id: "one-stack-labels", files: baseFiles, automation: undefined });
+    await selectExample(page, "one-stack-labels");
+    await page.locator("#segInput").setInputFiles({
+      name: "muscle_labels.nii.gz",
+      mimeType: "application/octet-stream",
+      buffer: Buffer.from(labelBytes),
+    });
+    await expect(page.locator("#statusText")).toContainText("Added 1 muscle segmentation file(s)");
+    await page.locator("#dtiSettings > summary").click();
+    await page.locator("#optDegibbs").uncheck();
+    await page.locator("#optSdcEddy").uncheck();
+    await page.locator("#tractSettings > summary").click();
+    await page.locator("#optTrack").uncheck();
+    await page.locator("#runButton").click();
+    await expect(page.locator("#statusText")).toContainText("Done", { timeout: 120_000 });
+    await expect(page.locator("#metricsBody")).toContainText("GM_L");
+    await expect(page.locator("#metricsBody")).toContainText("SOL_L");
+
+    const openLabelEditor = async () => {
+      await page.locator('#resultList [data-stage="labels"]').getByRole("button", { name: "Edit" }).click();
+      await expect(page.getByRole("button", { name: "Apply" })).toBeVisible({ timeout: 10_000 });
+    };
+
+    // Erase every labeled voxel on the single populated axial slice
+    await openLabelEditor();
+    await page.locator('.nd-view-tab[data-view="axial"]').click();
+    await page.locator('nd-mask-editor button[data-tool="erase"]').click();
+    await page.locator('nd-mask-editor input[type="range"]').fill("25");
+    const canvas = await page.locator("#gl1").boundingBox();
+    for (const fy of [0.3, 0.5, 0.7]) {
+      await page.mouse.move(canvas.x + canvas.width * 0.15, canvas.y + canvas.height * fy);
+      await page.mouse.down();
+      await page.mouse.move(canvas.x + canvas.width * 0.85, canvas.y + canvas.height * fy, { steps: 12 });
+      await page.mouse.up();
+    }
+    await page.getByRole("button", { name: "Apply" }).click();
+    await expect(page.locator("#statusText")).toContainText("Muscle metrics updated · 0 ROI(s)", { timeout: 60_000 });
+    await expect(page.locator("#metricsBody tr")).toHaveCount(0);
+
+    // Re-open the editor: previously offered muscle names must still be in the Label select
+    await openLabelEditor();
+    const labelSelect = page.locator("nd-mask-editor select");
+    await expect(labelSelect).toBeVisible();
+    const options = await labelSelect.locator("option").allTextContents();
+    expect(options).toEqual([
+      "1 — GM_L (Medial Gastrocnemius (L))",
+      "2 — SOL_L (Soleus (L))",
+    ]);
+
+    // Paint SOL_L back and apply: metrics table must show SOL_L / Soleus (L), not ROI1
+    await labelSelect.selectOption("2");
+    await page.locator('nd-mask-editor input[type="range"]').fill("15");
+    await page.locator('.nd-view-tab[data-view="axial"]').click();
+    await page.mouse.move(canvas.x + canvas.width * 0.35, canvas.y + canvas.height * 0.5);
+    await page.mouse.down();
+    await page.mouse.move(canvas.x + canvas.width * 0.65, canvas.y + canvas.height * 0.5, { steps: 12 });
+    await page.mouse.up();
+    await page.getByRole("button", { name: "Apply" }).click();
+    await expect(page.locator("#statusText")).toContainText("Muscle metrics updated · 1 ROI(s)", { timeout: 60_000 });
+    await expect(page.locator("#metricsBody")).toContainText("SOL_L");
+    await expect(page.locator("#metricsBody")).toContainText("Soleus (L)");
+    await expect(page.locator("#metricsBody")).not.toContainText("ROI1");
+    await expect(page.locator("#metricsBody")).not.toContainText("Region 1");
+
+    // Repeated edits keep every previously offered muscle name
+    await openLabelEditor();
+    await expect(labelSelect.locator("option")).toHaveText([
+      "1 — GM_L (Medial Gastrocnemius (L))",
+      "2 — SOL_L (Soleus (L))",
+    ]);
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByRole("button", { name: "Apply" })).toBeHidden({ timeout: 5_000 });
+  });
+
+  test("label editor opens when the label map affine differs from FSE by float32 rounding", async ({ page }) => {
+    test.setTimeout(120_000);
+    const fixture = regressionFixtures("limbstack")[0];
+    const baseFiles = fixture.files.filter(({ name }) => /FSE_Leg1|12dir_AP_Leg1/i.test(name));
+    const labelData = new Uint16Array(32 * 32 * 14);
+    labelData.fill(8141, 7 * 32 * 32, 7 * 32 * 32 + 40);
+    const shiftedLabels = writeNiftiBuffer({
+      dims: [32, 32, 14],
+      affine: [-3, 0, 0, 46.5, 0, 3, 0, -46.5, 0, 0, 5, -20 + 2e-5, 0, 0, 0, 1],
+      data: labelData,
+      datatype: "uint16",
+    });
+
+    await page.goto("./");
+    await addRegressionFixture(page, { ...fixture, id: "shifted-affine", files: baseFiles });
+    await selectExample(page, "shifted-affine");
+    await page.locator("#segInput").setInputFiles({
+      name: "muscle_labels.nii.gz",
+      mimeType: "application/octet-stream",
+      buffer: Buffer.from(shiftedLabels),
+    });
+    await expect(page.locator("#statusText")).toContainText("Added 1 muscle segmentation file(s)");
+    await page.locator("#dtiSettings > summary").click();
+    await page.locator("#optDegibbs").uncheck();
+    await page.locator("#optSdcEddy").uncheck();
+    await page.locator("#tractSettings > summary").click();
+    await page.locator("#optTrack").uncheck();
+    await page.locator("#runButton").click();
+    await expect(page.locator("#statusText")).toContainText("Done", { timeout: 60_000 });
+
+    await page.locator('#resultList [data-stage="labels"]').getByRole("button", { name: "Edit" }).click();
+    await expect(page.getByRole("button", { name: "Apply" })).toBeVisible({ timeout: 10_000 });
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByRole("button", { name: "Apply" })).toBeHidden({ timeout: 5_000 });
   });
 
   test("added masks replace the label map, and a scan is not taken for a transform", async ({ page }) => {
