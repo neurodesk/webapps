@@ -2,6 +2,7 @@ import reference from '../validation/reference.json' with { type: 'json' };
 import assert from 'node:assert/strict';
 import { expect } from '@playwright/test';
 import { writeLabelTiff } from '@neurodesk/webapp-components/file-io/tiff';
+import { selectExample } from '../../../test-utils/load-example.mjs';
 
 // Nine bright discs (radius 8 px, soft edges) on a dim background: a synthetic 16-bit
 // fluorescence image whose nuclei StarDist must find with the bundled model.
@@ -26,8 +27,8 @@ export function syntheticNuclei() {
 // The installed desktop app segments the synthetic image with the bundled model and returns a
 // label image and a table with one row per disc.
 export async function verifyOffline(page, { download }) {
-  await page.locator('select[data-neurodesk-example]').selectOption('dsb2018-nuclei');
-  await expect(page.locator('#runButton')).toBeEnabled({ timeout: 90000 });
+  await selectExample(page, 'dsb2018-nuclei');
+  await expect(page.locator('#runButton')).toBeEnabled();
   await page.locator('#runButton').click();
   const nuclei = reference.example['1x1'].nuclei;
   await expect(page.locator('#statusText')).toHaveText(`${nuclei.length} nuclei segmented`, { timeout: 180000 });
