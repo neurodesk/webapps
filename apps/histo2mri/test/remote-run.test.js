@@ -327,7 +327,8 @@ test("standalone preprocess-mri readiness names what is missing", () => {
   assert.equal(preprocessReadiness(mri, null).reason, PREPROCESS_UNAVAILABLE);
   assert.ok(PREPROCESS_UNAVAILABLE.length <= 90);
   assert.match(preprocessReadiness(null, PREP_INFO).reason, /Load the raw MRI/);
-  assert.match(preprocessReadiness({ name: "t1.mgz" }, PREP_INFO).reason, /NIfTI/);
+  // Shown as a hint beside the loaded file, whose name can be of any length.
+  assert.equal(preprocessReadiness({ name: `${"long-".repeat(30)}t1.mgz` }, PREP_INFO).reason, "Use a NIfTI MRI (.nii or .nii.gz).");
   assert.match(preprocessReadiness({ name: "t1.nii", size: 5000 }, PREP_INFO).reason, /upload limit/);
   assert.equal(preprocessTool(INFO), null);
   assert.equal(preprocessTool(PREP_INFO).id, "histo2mri");

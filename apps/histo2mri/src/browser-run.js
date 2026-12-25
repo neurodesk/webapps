@@ -38,6 +38,22 @@ export function browserWorkerCount(hardwareConcurrency) {
 
 /** Why Run in browser waits when the raw MRI is to be prepared and this browser has not been checked yet. */
 export const PREPROCESS_FIRST = "Checking whether this browser can preprocess the raw MRI…";
+/** Said when that check itself fails; the error goes to the hint's tooltip and the log. */
+export const PREPROCESS_CHECK_FAILED = "The in-browser preprocessing check failed. Use Run on compute server or Export CLI.";
+
+const formatList = (values, digits = 4) => values.map((value) => Number(Number(value).toPrecision(digits))).join("×");
+
+/**
+ * Measurements of a prepared MRI, from its sidecar: geometry and mask volume only. It is shown as
+ * a hint, so it stays within 90 characters.
+ */
+export function preparedSummary({ sidecar, mri, simulated }) {
+  const m = sidecar?.Measurements ?? {};
+  const size = m.final_size ?? mri.dims;
+  const spacing = m.final_spacing_mm ?? mri.header.voxelSize.map(Math.abs);
+  const mask = Number.isFinite(m.brain_mask_cm3) ? ` · mask ${m.brain_mask_cm3.toFixed(1)} cm³` : "";
+  return `${simulated ? "Simulated" : "Prepared"} MRI: ${formatList(size)} voxels at ${formatList(spacing, 3)} mm${mask}`;
+}
 
 /**
  * Whether the form's case can be registered in this browser. With `preprocessMri` it needs the

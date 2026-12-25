@@ -44,8 +44,9 @@ export const MAX_N4_NATIVE_VOXELS = 96_000_000;
 /** WebGPU buffer ceiling SynthSeg's planner uses when the adapter allows more. */
 export const MAX_GPU_BUFFER_BYTES = 2 ** 31 - 1;
 
-/** Said whenever the browser cannot prepare the MRI: where it can be done instead. */
-export const ELSEWHERE = 'Use Run on compute server or Export CLI to preprocess this MRI.';
+/** Said when the browser cannot prepare the MRI: where it can be done instead. */
+export const ELSEWHERE = 'Use Run on compute server or Export CLI.';
+const HEADER_UNREADABLE = 'The MRI header could not be read.';
 
 /**
  * N4BiasFieldCorrection argv equal to mriprep.n4_correct: `-x` takes the Otsu foreground mask
@@ -75,7 +76,7 @@ export function mriPreprocessN4Arguments({ input, weight, corrected, bias }) {
  */
 export function niftiXformProblem(headerBytes) {
   const bytes = headerBytes instanceof Uint8Array ? headerBytes : new Uint8Array(headerBytes);
-  if (bytes.byteLength < 348) return 'The MRI header could not be read.';
+  if (bytes.byteLength < 348) return HEADER_UNREADABLE;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const little = view.getInt32(0, true) === 348;
   const i16 = (at) => view.getInt16(at, little);
@@ -125,31 +126,42 @@ const mib = (bytes) => `${Math.round(bytes / 2 ** 20)} MiB`;
  * @param {number} [options.maxBufferBytes] min(adapter maxBufferSize, maxStorageBufferBindingSize)
  * @param {number} [options.maxNativeVoxels]
  * @param {string|null} [options.xformProblem] qform/sform conflict found by the module, if any
- * @returns {{ ok: boolean, reason: string|null, plan: object|null, voxels: number }}
+ * @returns {{ ok: boolean, reason: string|null, detail: string|null, plan: object|null, voxels: number }}
+ *   `reason` is one line for the interface, what is wrong and what to do about it, in at most 88
+ *   characters: a visible hint has 90, and an info icon follows it. `detail` explains it (the
+ *   measurements and limits) for that icon's tooltip and the log, or is null.
  */
 export function assessBrowserMriPreprocess({ header, hasWebGpu, maxBufferBytes = MAX_GPU_BUFFER_BYTES,
   maxNativeVoxels = MAX_N4_NATIVE_VOXELS, xformProblem = null }) {
-  const fail = (reason, plan = null, voxels = 0) => ({ ok: false, reason: `${reason} ${ELSEWHERE}`, plan, voxels });
-  if (!header?.dims) return fail('The MRI header could not be read.');
+  const fail = (problem, { detail = null, next = ELSEWHERE, plan = null, voxels = 0 } = {}) => (
+    { ok: false, reason: `${problem} ${next}`, detail, plan, voxels });
+  if (!header?.dims || xformProblem === HEADER_UNREADABLE) return fail(HEADER_UNREADABLE);
   const dims = header.dims.slice(1, 4);
   if (header.dims[0] > 4 || (header.dims[0] === 4 && header.dims[4] > 1)) return fail('The MRI is not one 3D volume.');
   const voxels = product(dims);
-  if (xformProblem) return fail(xformProblem, null, voxels);
-  if (!hasWebGpu) return fail('In-browser MRI preprocessing needs WebGPU for SynthSeg 2.0, and this browser has none.', null, voxels);
+  if (xformProblem) {
+    return fail("The MRI's qform and sform disagree.", { detail: xformProblem, next: 'Make them equal and load it again.', voxels });
+  }
+  if (!hasWebGpu) {
+    return fail('This browser has no WebGPU for preprocessing.', {
+      detail: 'In the browser, SynthSeg 2.0 makes the brain mask on WebGPU only. There is no slower fallback.', voxels });
+  }
   let plan;
   try {
     plan = planInputMemory(header, SYNTHSEG_OPTIONS.voxelSizeMm);
   } catch (error) {
-    return fail(`SynthSeg cannot read this MRI's voxel size (${error.message})`, null, voxels);
+    return fail("SynthSeg cannot use this MRI's voxel size.", { detail: error.message, voxels });
   }
   const limit = Math.min(MAX_GPU_BUFFER_BYTES, Number.isFinite(maxBufferBytes) ? maxBufferBytes : MAX_GPU_BUFFER_BYTES);
   if (plan.requiredBufferBytes > limit) {
-    return fail(`SynthSeg 2.0 at 1 mm needs a ${mib(plan.requiredBufferBytes)} GPU buffer (${plan.paddedShape.join(' × ')} grid); this GPU allows ${mib(limit)}.`, plan, voxels);
+    return fail('SynthSeg needs more GPU memory for this MRI.', {
+      detail: `SynthSeg 2.0 at 1 mm needs a ${mib(plan.requiredBufferBytes)} GPU buffer (${plan.paddedShape.join(' × ')} grid); this GPU allows ${mib(limit)}.`, plan, voxels });
   }
   if (voxels > maxNativeVoxels) {
-    return fail(`The MRI has ${(voxels / 1e6).toFixed(1)} M voxels (${dims.join(' × ')}); N4 in the browser handles at most ${(maxNativeVoxels / 1e6).toFixed(1)} M.`, plan, voxels);
+    return fail('This MRI has too many voxels for the browser.', {
+      detail: `The MRI has ${(voxels / 1e6).toFixed(1)} M voxels (${dims.join(' × ')}); N4 in the browser handles at most ${(maxNativeVoxels / 1e6).toFixed(1)} M.`, plan, voxels });
   }
-  return { ok: true, reason: null, plan, voxels };
+  return { ok: true, reason: null, detail: null, plan, voxels };
 }
 
 function throwIfAborted(signal) {

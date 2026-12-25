@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  PREPROCESS_CHECK_FAILED,
   PREPROCESS_FIRST,
   REFERENCE_VERSION,
   browserRunReadiness,
@@ -11,6 +12,7 @@ import {
   engineSettings,
   exportMetaFor,
   outputNames,
+  preparedSummary,
   progressOf,
   resolveSectionId,
   runLog,
@@ -271,6 +273,19 @@ test("selected BIDS entities and cleaned crop reach the browser's export metadat
   assert.equal(exportMetaFor("raw.tif", "t1.nii", null, section).cropOriginXy, null);
 });
 
+test("what the app itself says about MRI preparation fits a visible hint", () => {
+  // The failed check carries the error in an info icon's tooltip, " i" in the visible text.
+  assert.ok(PREPROCESS_CHECK_FAILED.length + " i".length <= 90, `${PREPROCESS_CHECK_FAILED.length} characters`);
+  assert.match(PREPROCESS_CHECK_FAILED, /Run on compute server or Export CLI/);
+  const sidecar = { Measurements: { final_size: [1024, 1024, 1024], final_spacing_mm: [0.05012, 0.05012, 0.05012], brain_mask_cm3: 12345.67 } };
+  assert.equal(preparedSummary({ sidecar }), "Prepared MRI: 1024×1024×1024 voxels at 0.0501×0.0501×0.0501 mm · mask 12345.7 cm³");
+  const simulated = preparedSummary({ sidecar, simulated: true });
+  assert.match(simulated, /^Simulated MRI: 1024×/);
+  assert.ok(simulated.length <= 90, `${simulated.length} characters`);
+  // Without a sidecar: the geometry of the file itself.
+  assert.equal(preparedSummary({ sidecar: null, mri: { dims: [24, 28, 20], header: { voxelSize: [-1, 1, 1.5] } } }), "Prepared MRI: 24×28×20 voxels at 1×1×1.5 mm");
+});
+
 test("with --preprocess-mri the browser registers a prepared MRI, or prepares it first when it can", () => {
   const raw = complete({ preprocessMri: true, brainMask: null });
   // Not yet checked: waits, and says so.
@@ -283,7 +298,7 @@ test("with --preprocess-mri the browser registers a prepared MRI, or prepares it
   assert.deepEqual(browserRunReadiness({ ...raw, browserPreprocess: { ok: true, reason: null } }), { ready: true, blocker: false, reason: null, prepares: true });
   assert.equal(browserRunReadiness({ ...raw, cleanslide: true, tissueMask: null, browserPreprocess: { ok: true } }).prepares, true);
   // It cannot: the preflight's own reason, which names the other routes.
-  const reason = "In-browser MRI preprocessing needs WebGPU for SynthSeg 2.0, and this browser has none. Use Run on compute server or Export CLI to preprocess this MRI.";
+  const reason = "This browser has no WebGPU for preprocessing. Use Run on compute server or Export CLI.";
   assert.deepEqual(browserRunReadiness({ ...raw, browserPreprocess: { ok: false, reason } }), { ready: false, blocker: true, reason, prepares: false });
   // The form's own errors come first.
   assert.equal(browserRunReadiness({ ...raw, pixelSize: { text: "" } }).blocker, false);
