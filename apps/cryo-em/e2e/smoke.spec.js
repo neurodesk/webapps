@@ -1120,50 +1120,89 @@ test("a refresh that sees a just-submitted job leaves following it to the submit
   expect(streams).toBe(2);
 });
 
-test("a job the server created is followed although both submit responses were lost", async ({ page }) => {
+test("when both submit responses fail, Run stays disabled until refresh and the message stays", async ({ page }) => {
+  await connect(page);
+  const projectId = await createProject(page, "Lost receipt no job");
+  await loadExample(page);
+  const keys = [];
+  let releaseRefresh;
+  let refreshHeld = false;
+  await page.route(`${COMPUTE_URL}/api/v1/jobs`, async route => {
+    if (route.request().method() !== "POST") return route.fallback();
+    keys.push(route.request().headers()["idempotency-key"]);
+    return route.abort("connectionreset");
+  });
+  await page.route(`${COMPUTE_URL}/api/v1/projects/${projectId}`, async route => {
+    if (route.request().method() !== "GET") return route.fallback();
+    refreshHeld = true;
+    await new Promise(resolve => { releaseRefresh = resolve; });
+    await route.fallback();
+  });
+  await page.locator("#stepSelect").selectOption("import");
+  await page.locator("#runButton").click();
+  await expect.poll(() => keys.length).toBe(2);
+  await expect.poll(() => refreshHeld).toBe(true);
+  expect(keys[0]).toBeTruthy();
+  expect(keys[1]).toBe(keys[0]);
+  await expect(page.locator("#formMessage")).toHaveText("No answer arrived. Check the job list before running this step again.");
+  await expect(page.locator("#runButton")).toBeDisabled();
+
+  releaseRefresh();
+  await expect(page.locator("#runButton")).toBeEnabled();
+  await expect(page.locator("#statusText")).toContainText("Import movies: no answer arrived. Check the job list before running again.");
+  await expect(page.locator("#formMessage")).toHaveText("No answer arrived. Check the job list before running this step again.");
+  expect(keys.length).toBe(2);
+});
+
+test("when both submit responses are lost after the job finishes, it appears in the list and the message stays", async ({ page }) => {
   test.setTimeout(120000);
   await connect(page);
-  await createProject(page, "Lost receipt");
+  const projectId = await createProject(page, "Lost receipt finished");
   await loadExample(page);
-  // The server creates the job (the retry finds it by its idempotency key), and both initial responses are lost.
+  const paired = await page.request.post(`${COMPUTE_URL}/api/v1/pair`, { data: { code: COMPUTE_TOKEN } });
+  const { token } = await paired.json();
   let submissions = 0;
   await page.route(`${COMPUTE_URL}/api/v1/jobs`, async route => {
     if (route.request().method() !== "POST") return route.fallback();
     submissions += 1;
-    if (submissions <= 2) {
-      await route.fetch();
-      return route.abort("connectionreset");
-    }
-    return route.fallback();
+    await route.fetch();
+    return route.abort("connectionreset");
+  });
+  await page.route(`${COMPUTE_URL}/api/v1/projects/${projectId}`, async route => {
+    if (route.request().method() !== "GET") return route.fallback();
+    await expect.poll(async () => {
+      const response = await page.request.get(`${COMPUTE_URL}/api/v1/projects/${projectId}`, { headers: { Authorization: `Bearer ${token}` } });
+      return (await response.json()).jobs[0]?.status;
+    }).toBe("succeeded");
+    await route.fallback();
   });
   await page.locator("#stepSelect").selectOption("import");
   await page.locator("#runButton").click();
-  await expect(page.locator("#statusText")).toContainText("Import movies (Import/job001) finished", { timeout: STEP_TIMEOUT });
-  expect(submissions).toBeGreaterThanOrEqual(2);
-  expect(submissions).toBeLessThanOrEqual(3);
-  await expect(page.locator("#jobList .nd-volume-toggle")).toHaveCount(1);
-  await expect(page.locator("#formMessage")).toBeHidden();
-  await expect(page.locator("#jobSummary")).toContainText("Import/job001 · succeeded");
+  await expect(page.locator("#jobList")).toContainText("Import/job001 · succeeded", { timeout: STEP_TIMEOUT });
+  await expect(page.locator("#formMessage")).toHaveText("No answer arrived. Check the job list before running this step again.");
+  await expect(page.locator("#statusText")).toContainText("no answer arrived");
+  await expect(page.locator("#runButton")).toBeEnabled();
+  expect(submissions).toBe(2);
 });
 
-test("a lost-receipt job still running on refresh is followed over its event stream", async ({ page }) => {
-  let created = false;
+test("after a lost answer while another window has an active job, Run stays disabled and the message stays", async ({ page }) => {
   let submissions = 0;
   let streams = 0;
   let finish;
   const ended = new Promise(resolve => { finish = resolve; });
-  const project = { id: "0".repeat(31) + "1", name: "Lost receipt running" };
+  const project = { id: "0".repeat(31) + "1", name: "Lost receipt active" };
   const job = { id: "0".repeat(30) + "64", directory: "Import/job001", command: "import", status: "running", outputs: [] };
+  let active = false;
   await page.route(`${COMPUTE_URL}/api/v1/**`, async route => {
     const [kind, key] = new URL(route.request().url()).pathname.replace("/api/v1/", "").split("/").map(decodeURIComponent);
     const method = route.request().method();
     if (kind === "projects" && method === "GET") {
       if (!key) return route.fulfill({ json: { projects: [project] } });
-      return route.fulfill({ json: { ...project, jobs: created ? [job] : [] } });
+      return route.fulfill({ json: { ...project, jobs: active ? [job] : [] } });
     }
     if (kind === "jobs" && method === "POST") {
       submissions += 1;
-      created = true;
+      active = true;
       return route.abort("connectionreset");
     }
     if (kind === "jobs" && key === job.id) {
@@ -1184,90 +1223,29 @@ test("a lost-receipt job still running on refresh is followed over its event str
   await page.locator("#runButton").click();
   await expect.poll(() => streams).toBe(1);
   await expect(page.locator("#cancelButton")).toBeVisible();
-  await expect(page.locator("#formMessage")).toBeHidden();
+  await expect(page.locator("#runButton")).toBeDisabled();
+  await expect(page.locator("#formMessage")).toHaveText("No answer arrived. Check the job list before running this step again.");
+  expect(submissions).toBe(2);
+
   finish();
   await expect(page.locator("#statusText")).toContainText("Import movies (Import/job001) finished", { timeout: STEP_TIMEOUT });
+  await expect(page.locator("#runButton")).toBeEnabled();
+  await expect(page.locator("#formMessage")).toHaveText("No answer arrived. Check the job list before running this step again.");
   expect(submissions).toBe(2);
   expect(streams).toBe(1);
-  await expect(page.locator("#formMessage")).toBeHidden();
 });
 
-test("a lost-receipt job that already finished before refresh is recovered by idempotency key", async ({ page }) => {
-  test.setTimeout(120000);
-  await connect(page);
-  const projectId = await createProject(page, "Lost receipt finished");
-  await loadExample(page);
-  const paired = await page.request.post(`${COMPUTE_URL}/api/v1/pair`, { data: { code: COMPUTE_TOKEN } });
-  const { token } = await paired.json();
-  let submissions = 0;
-  await page.route(`${COMPUTE_URL}/api/v1/jobs`, async route => {
-    if (route.request().method() !== "POST") return route.fallback();
-    submissions += 1;
-    if (submissions <= 2) {
-      await route.fetch();
-      return route.abort("connectionreset");
-    }
-    return route.fallback();
-  });
-  await page.route(`${COMPUTE_URL}/api/v1/projects/${projectId}`, async route => {
-    if (route.request().method() !== "GET") return route.fallback();
-    // Hold the recovery refresh until the server job has already reached succeeded.
-    await expect.poll(async () => {
-      const response = await page.request.get(`${COMPUTE_URL}/api/v1/projects/${projectId}`, { headers: { Authorization: `Bearer ${token}` } });
-      return (await response.json()).jobs[0]?.status;
-    }).toBe("succeeded");
-    await route.fallback();
-  });
-  await page.locator("#stepSelect").selectOption("import");
-  await page.locator("#runButton").click();
-  await expect(page.locator("#statusText")).toContainText("Import movies (Import/job001) finished", { timeout: STEP_TIMEOUT });
-  expect(submissions).toBe(3);
-  await expect(page.locator("#jobList .nd-volume-toggle")).toHaveCount(1);
-  await expect(page.locator("#formMessage")).toBeHidden();
-  await expect(page.locator("#jobSummary")).toContainText("Import/job001 · succeeded");
-  await expect(page.locator("#resultList")).toContainText("movies.star");
-});
-
-test("lost submit responses with no recovery receipt tell the user to check the job list", async ({ page }) => {
-  test.setTimeout(120000);
-  await connect(page);
-  const projectId = await createProject(page, "Lost receipt no retry");
-  await loadExample(page);
-  const paired = await page.request.post(`${COMPUTE_URL}/api/v1/pair`, { data: { code: COMPUTE_TOKEN } });
-  const { token } = await paired.json();
-  let submissions = 0;
-  await page.route(`${COMPUTE_URL}/api/v1/jobs`, async route => {
-    if (route.request().method() !== "POST") return route.fallback();
-    submissions += 1;
-    if (submissions === 1) await route.fetch();
-    return route.abort("connectionreset");
-  });
-  await page.route(`${COMPUTE_URL}/api/v1/projects/${projectId}`, async route => {
-    if (route.request().method() !== "GET") return route.fallback();
-    await expect.poll(async () => {
-      const response = await page.request.get(`${COMPUTE_URL}/api/v1/projects/${projectId}`, { headers: { Authorization: `Bearer ${token}` } });
-      return (await response.json()).jobs[0]?.status;
-    }).toBe("succeeded");
-    await route.fallback();
-  });
-  await page.locator("#stepSelect").selectOption("import");
-  await page.locator("#runButton").click();
-  await expect(page.locator("#statusText")).toContainText("no answer arrived", { timeout: STEP_TIMEOUT });
-  await expect(page.locator("#statusText")).toContainText("Check the job list");
-  await expect(page.locator("#formMessage")).toContainText("Check the job list");
-  await expect(page.locator("#jobList")).toContainText("Import/job001 · succeeded");
-  await expect(page.locator("#jobSummary")).toBeHidden();
-});
-
-test("a real 400 refusal stays refused even when another window finishes a job of the same step", async ({ page }) => {
+test("a real 400 refusal stays refused with one POST even when another window finishes a job of the same step", async ({ page }) => {
   test.setTimeout(120000);
   await connect(page);
   const projectId = await createProject(page, "Concurrent 400");
   await loadExample(page);
   const paired = await page.request.post(`${COMPUTE_URL}/api/v1/pair`, { data: { code: COMPUTE_TOKEN } });
   const { token } = await paired.json();
+  let submissions = 0;
   await page.route(`${COMPUTE_URL}/api/v1/jobs`, async route => {
     if (route.request().method() !== "POST") return route.fallback();
+    submissions += 1;
     // Another window submits and finishes an Import job in the same project while this request is refused.
     const spec = {
       tool: "relion",
@@ -1299,6 +1277,7 @@ test("a real 400 refusal stays refused even when another window finishes a job o
   await expect(page.locator("#statusText")).toContainText("Import movies was not accepted: Refused by server");
   await expect(page.locator("#formMessage")).toHaveText("Refused by server");
   await expect(page.locator("#jobSummary")).toBeHidden();
+  expect(submissions).toBe(1);
 });
 
 test("a project read from before a step ended does not follow that step again", async ({ page }) => {
@@ -2480,24 +2459,32 @@ for (const [label, viewport] of [
     await loadExample(page);
 
     let release;
-    let held = false;
+    let held = 0;
     await page.route(`${COMPUTE_URL}/api/v1/roots/examples/entries*`, async route => {
-      if (held) return route.fallback();
-      held = true;
+      held += 1;
       await new Promise(resolve => { release = resolve; });
       await route.fallback();
     });
 
     await page.locator('#stepForm [role="list"]').getByText(".. (up)", { exact: true }).click();
-    await expect.poll(() => held).toBe(true);
+    await expect.poll(() => held).toBe(1);
     const button = page.locator("#runButton");
     await button.scrollIntoViewIfNeeded();
-    const before = await button.boundingBox();
-    expect(before).not.toBeNull();
+    const beforeUp = await button.boundingBox();
+    expect(beforeUp).not.toBeNull();
     release();
     await expect(page.locator('#stepForm [role="list"]')).toContainText("Movies/");
-    const after = await button.boundingBox();
-    expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(1);
+    const afterUp = await button.boundingBox();
+    expect(Math.abs(afterUp.y - beforeUp.y)).toBeLessThanOrEqual(1);
+
+    await page.locator('#stepForm [role="list"]').getByText("Movies/", { exact: true }).click();
+    await expect.poll(() => held).toBe(2);
+    await button.scrollIntoViewIfNeeded();
+    const beforeMovies = await button.boundingBox();
+    release();
+    await expect(page.locator("#stepForm .nd-file-info")).toContainText("24 of 25 files match");
+    const afterMovies = await button.boundingBox();
+    expect(Math.abs(afterMovies.y - beforeMovies.y)).toBeLessThanOrEqual(1);
   });
 }
 

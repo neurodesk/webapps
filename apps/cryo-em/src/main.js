@@ -626,6 +626,13 @@ async function openProject(id) {
   syncControls();
 }
 
+function followActiveJob() {
+  const active = [...(state.project?.jobs ?? [])].reverse().find(job => ACTIVE.has(job.status));
+  if (active && !state.following && !state.submitting && !state.ended.has(active.id)) {
+    void follow(active.id, `${stepLabel(active.command)} (${active.directory})`);
+  }
+}
+
 /** Re-read the project and the details (outputs) of jobs that changed. */
 async function refreshProject() {
   const client = state.client;
@@ -653,10 +660,7 @@ async function refreshProject() {
     updateState({ project, valuesProject: project.id }, { preserveNotice: true });
     renderJobs();
     renderForm();
-    const active = [...project.jobs].reverse().find(job => ACTIVE.has(job.status));
-    if (active && !state.following && !state.submitting && !state.ended.has(active.id)) {
-      void follow(active.id, `${stepLabel(active.command)} (${active.directory})`, {}, active.command);
-    }
+    followActiveJob();
     return true;
   } catch (error) {
     if (current()) throw error;
@@ -1014,7 +1018,10 @@ function rootBrowser(id, input, value, onChange) {
   }
   rootSelect.value = current.root;
   const where = document.createElement('p');
-  where.className = 'nd-file-info';
+  where.className = pickFile ? 'nd-file-info' : 'nd-file-info nd-file-info-lines';
+  const locationLine = document.createElement('span');
+  const countLine = document.createElement('span');
+  if (!pickFile) where.append(locationLine, countLine);
   const list = document.createElement('div');
   list.className = 'nd-scroll-list';
   list.setAttribute('role', 'list');
@@ -1028,17 +1035,25 @@ function rootBrowser(id, input, value, onChange) {
   };
   const matchCount = (text = current.pattern) => {
     if (pickFile || !loadedFiles) return '';
-    return ` · ${loadedFiles.filter(entry => globMatches(text, entry.name)).length} of ${loadedFiles.length} files match`;
+    return `${loadedFiles.filter(entry => globMatches(text, entry.name)).length} of ${loadedFiles.length} files match`;
   };
   const renderWhere = ({ error = listError, patternText = current.pattern } = {}) => {
     if (!state.client && !current.root) {
-      where.textContent = 'Connect to a compute server to browse data roots.';
+      if (pickFile) where.textContent = 'Connect to a compute server to browse data roots.';
+      else {
+        locationLine.textContent = 'Connect to a compute server to browse data roots.';
+        countLine.hidden = true;
+      }
       return;
     }
     const base = `${current.root || 'No data root'} / ${folder || '(top)'}${pickFile && current.path ? ` · chosen: ${current.path}` : ''}`;
-    if (!state.client) where.textContent = `${base} · connect to list its files`;
-    else if (error) where.textContent = `${base} · ${error}`;
-    else where.textContent = `${base}${matchCount(patternText)}`;
+    if (pickFile) {
+      where.textContent = !state.client ? `${base} · connect to list its files` : error ? `${base} · ${error}` : base;
+      return;
+    }
+    locationLine.textContent = !state.client ? `${base} · connect to list its files` : base;
+    countLine.hidden = !state.client;
+    countLine.textContent = error || matchCount(patternText) || '\u00a0';
   };
   let token = 0;
   const load = async () => {
@@ -1245,7 +1260,6 @@ $('runButton').addEventListener('click', async () => {
   }
   const command = state.command;
   const label = stepLabel(command);
-  const idempotencyKey = crypto.randomUUID();
   // Only this submission clears its own guard: an earlier step's handler can
   // still be finishing its project refresh after this one starts.
   const submission = { message: `Submitting ${label}…`, cancellable: false };
@@ -1256,11 +1270,11 @@ $('runButton').addEventListener('click', async () => {
   const current = currentContext({ keys: ['client', 'projectSelection', 'runSelection'] });
   let accepted = false;
   try {
-    const receipt = await client.submit(request.spec, request.files, { idempotencyKey });
+    const receipt = await client.submit(request.spec, request.files);
     if (!current() || state.submitting !== submission) return;
     accepted = true;
     log.log(`Submitted ${label}: ${JSON.stringify(request.spec)}`);
-    const following = follow(receipt.id, label, runSelection, command);
+    const following = follow(receipt.id, label, runSelection);
     await Promise.all([refreshProject(), following]);
   } catch (error) {
     if (!current()) return;
@@ -1280,21 +1294,17 @@ $('runButton').addEventListener('click', async () => {
       log.log(message, 'error');
       return;
     }
-    const message = `${label}: no answer arrived (${error.message}). Check the job list before running it again.`;
+    const noticeMessage = `${label}: no answer arrived. Check the job list before running again.`;
+    submission.message = `${label}: no answer arrived; checking the job list…`;
     updateState({
-      ...(state.submitting === submission && { submitting: null }),
-      notice: { message, level: 'error', success: false },
+      notice: { message: noticeMessage, level: 'error', success: false },
       ...(state.command === command && { formMessage: stepMessage('No answer arrived. Check the job list before running this step again.', 'refusal', command) }),
     });
-    log.log(message, 'error');
-    // No HTTP answer arrived, so the server may have created the job: refresh to follow an active one,
-    // or ask once more with the same idempotency key to get the exact receipt if it already ended.
+    log.log(`${label}: no answer arrived (${error.message}). Check the job list before running again.`, 'error');
     const refreshed = await refreshProject().catch(() => false);
-    if (!current() || !refreshed || state.following) return;
-    const receipt = await client.submit(request.spec, request.files, { idempotencyKey }).catch(() => null);
-    if (!current() || state.following || !receipt) return;
-    const found = state.jobs.get(receipt.id);
-    await follow(receipt.id, found ? `${label} (${found.directory})` : label, runSelection, command);
+    if (!current()) return;
+    if (state.submitting === submission) updateState({ submitting: null }, { preserveNotice: true });
+    if (refreshed) followActiveJob();
   } finally {
     if (state.submitting === submission) updateState({ submitting: null }, { preserveNotice: true });
     syncControls();
@@ -1307,12 +1317,11 @@ function queuedText(label, event, job) {
   return event.position > 0 ? `${label}: queued behind ${event.position}` : `${label}: queued`;
 }
 
-async function follow(id, label, runSelection = {}, command = null) {
+async function follow(id, label, runSelection = {}) {
   const client = state.client;
   const controller = new AbortController();
   const following = { id, controller, message: `${label}: queued`, cancellable: true };
-  const clearMessage = command && state.formMessage?.command === command ? { formMessage: null } : {};
-  updateState({ following, submitting: null, runSelection, exampleActivity: null, ...clearMessage });
+  updateState({ following, submitting: null, runSelection, exampleActivity: null });
   const current = currentContext({ keys: ['client', 'projectSelection', 'runSelection'] });
   const watching = () => current() && state.following === following && !controller.signal.aborted;
   const selected = currentContext({ keys: ['jobSelection'] });
