@@ -24,6 +24,10 @@
           "recipe": "asl-perfusion",
           "label": "ASLPerfusion"
         },
+        "b1-b0-mapping": {
+          "recipe": "b1-b0-mapping",
+          "label": "B1+ & B0 Field Mapping"
+        },
         "bison": {
           "recipe": "bison",
           "label": "BISON"
@@ -44,6 +48,10 @@
           "recipe": "brainqcnet",
           "label": "BrainQCNet"
         },
+        "browserqc": {
+          "recipe": "browserqc",
+          "label": "BrowserQC"
+        },
         "calmar": {
           "recipe": "calmar",
           "label": "CALMaR"
@@ -52,6 +60,18 @@
           "recipe": "carotid-flow",
           "label": "CarotidFlow"
         },
+        "cartilage-t1rho": {
+          "recipe": "cartilage-t1rho",
+          "label": "Cartilage T1rho"
+        },
+        "cest-mri": {
+          "recipe": "cest-mri",
+          "label": "CEST-MRI"
+        },
+        "dce-mri": {
+          "recipe": "dce-mri",
+          "label": "DCE-MRI"
+        },
         "deface": {
           "recipe": "defacing",
           "label": "Defacing (SynthStrip, Quickshear)"
@@ -59,6 +79,14 @@
         "degibbs": {
           "recipe": "degibbs",
           "label": "Degibbs"
+        },
+        "dixon-fat": {
+          "recipe": "dixon-fat",
+          "label": "Dixon Fat"
+        },
+        "dsc-mri": {
+          "recipe": "dsc-mri",
+          "label": "DSC-MRI Brain Perfusion"
         },
         "dwi2trx": {
           "recipe": "dwi2trx",
@@ -116,6 +144,10 @@
           "recipe": "musclemap",
           "label": "MuscleMap"
         },
+        "myelin-water": {
+          "recipe": "myelin-water",
+          "label": "Myelin Water Imaging"
+        },
         "n4": {
           "recipe": "n4",
           "label": "N4"
@@ -137,6 +169,10 @@
           "label": "QSMxT",
           "relationship": "related"
         },
+        "r2star-iron": {
+          "recipe": "r2star-iron",
+          "label": "R2* & Iron"
+        },
         "seedseg": {
           "recipe": "prostatefiducialseg",
           "label": "ProstateFiducialSeg"
@@ -156,6 +192,14 @@
         "synthsr": {
           "recipe": "synthsr",
           "label": "SynthSR"
+        },
+        "t1-mapping": {
+          "recipe": "t1-mapping",
+          "label": "T1 Mapping"
+        },
+        "t2-mapping": {
+          "recipe": "t2-mapping",
+          "label": "T2 Mapping"
         },
         "topofit": {
           "recipe": "topofit",

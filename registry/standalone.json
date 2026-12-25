@@ -2833,6 +2833,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "browserqc",
+          "label": "BrowserQC"
+        },
         "pride": {
           "packageId": "browserqc",
           "label": "BrowserQC",
@@ -7354,6 +7358,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "t2-mapping",
+          "label": "T2 Mapping"
+        },
         "pride": {
           "packageId": "t2-mapping",
           "label": "T2 Mapping",
@@ -7774,6 +7782,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "dce-mri",
+          "label": "DCE-MRI"
+        },
         "pride": {
           "packageId": "dce-mri",
           "label": "DCE-MRI",
@@ -7834,6 +7846,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "dixon-fat",
+          "label": "Dixon Fat"
+        },
         "pride": {
           "packageId": "dixon-fat",
           "label": "Dixon Fat",
@@ -7996,6 +8012,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "t1-mapping",
+          "label": "T1 Mapping"
+        },
         "pride": {
           "packageId": "t1-mapping",
           "label": "T1 Mapping",
@@ -8127,6 +8147,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "myelin-water",
+          "label": "Myelin Water Imaging"
+        },
         "pride": {
           "packageId": "myelin-water",
           "label": "Myelin Water Imaging",
@@ -8187,6 +8211,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "dsc-mri",
+          "label": "DSC-MRI Brain Perfusion"
+        },
         "pride": {
           "packageId": "dsc-mri",
           "label": "DSC-MRI Brain Perfusion",
@@ -8247,6 +8275,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "cest-mri",
+          "label": "CEST-MRI"
+        },
         "pride": {
           "packageId": "cest-mri",
           "label": "CEST-MRI",
@@ -8471,6 +8503,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "cartilage-t1rho",
+          "label": "Cartilage T1rho"
+        },
         "pride": {
           "packageId": "cartilage-t1rho",
           "label": "Cartilage T1rho",
@@ -8664,6 +8700,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "b1-b0-mapping",
+          "label": "B1+ & B0 Field Mapping"
+        },
         "pride": {
           "packageId": "b1-b0-mapping",
           "label": "B1+ & B0 Field Mapping",
@@ -8724,6 +8764,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "r2star-iron",
+          "label": "R2* & Iron"
+        },
         "pride": {
           "packageId": "r2star-iron",
           "label": "R2* & Iron",
