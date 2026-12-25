@@ -53,9 +53,17 @@ export function renderSuperimposeReport(container, run) {
 
   for (const msg of analysis.warnings ?? []) {
     const alert = doc.createElement("p");
-    alert.className = "nd-message info";
+    alert.className = "nd-message warning";
     alert.textContent = msg;
     stack.append(alert);
+  }
+
+  if (t2Info?.flippedHorizontal) {
+    const flipNote = doc.createElement("p");
+    flipNote.className = "nd-message info";
+    flipNote.textContent =
+      "Follow-up T2 was flipped horizontally before registration; exported T2 coordinates are in flipped image space (x_flipped = width − 1 − x_file).";
+    stack.append(flipNote);
   }
 
   const lead = doc.createElement("p");
@@ -77,8 +85,23 @@ export function renderSuperimposeReport(container, run) {
       { cells: ["Reference landmarks", registration.landmarksUsed.join(", "), `det(R) = ${registration.det.toFixed(4)} (proper rotation)`] },
       { cells: ["Rotation θ (T2 → T1)", `${fmtNum(registration.rotationDeg, 3, true)}°`, `${fmtNum(registration.thetaRad, 4)} rad`] },
       { cells: ["Translation (tx, ty)", `${fmtNum(registration.tx, 2, true)}, ${fmtNum(registration.ty, 2, true)} ${registration.unit}`, `${fmtNum(registration.txPx, 2, true)}, ${fmtNum(registration.tyPx, 2, true)} px`] },
-      { cells: ["Isotropic scale ratio", `${registration.scaleRatio.toFixed(4)}×`, calibration.calibrated ? `T1 ${calibration.pxPerMmT1.toFixed(2)} / T2 ${calibration.pxPerMmT2.toFixed(2)} px/mm` : "Uncalibrated (1:1 px)"] },
+      {
+        cells: [
+          calibration.anisotropic ? "Axis scale ratios (X / Y)" : "Isotropic scale ratio",
+          calibration.anisotropic && Number.isFinite(registration.scaleX) && Number.isFinite(registration.scaleY)
+            ? `${registration.scaleX.toFixed(4)}× / ${registration.scaleY.toFixed(4)}×`
+            : `${registration.scaleRatio.toFixed(4)}×`,
+          calibration.anisotropic
+            ? calibration.note
+            : calibration.calibrated
+              ? `T1 ${calibration.pxPerMmT1.toFixed(2)} / T2 ${calibration.pxPerMmT2.toFixed(2)} px/mm`
+              : "Uncalibrated (1:1 px)",
+        ],
+      },
       { cells: ["Registration RMS residual", `${fmtNum(registration.rms, 3)} ${registration.unit}`, `${fmtNum(registration.rmsPx, 3)} px (${registration.status})`] },
+      ...(t2Info?.flippedHorizontal
+        ? [{ cells: ["Follow-up T2 orientation", "Flipped horizontally", "Mirrored before registration (x_flipped = width − 1 − x_file)"] }]
+        : []),
     ],
     { numeric: [1] },
   );

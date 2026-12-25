@@ -78,19 +78,22 @@
             <div class="nd-section-content">
               <div class="nd-field">
                 <label for="pxPerMmT1">T1 scale <small>px/mm</small>
-                  <span class="nd-info-icon" tabindex="0" aria-label="About T1 scale">i<span class="nd-info-tooltip">Baseline T1 calibration in pixels per millimetre. Independent T1 and T2 scales apply isotropic physical scaling (pxPerMmT1 / pxPerMmT2) before rigid alignment without shear.</span></span>
+                  <span class="nd-info-icon" tabindex="0" aria-label="About T1 scale">i<span class="nd-info-tooltip">Baseline T1 calibration in pixels per millimetre. Independent T1 and T2 scales apply physical scaling before rigid alignment. When DICOM row and column spacing are unequal, a manual px/mm value applies horizontally (columns) and the vertical scale follows from the DICOM ratio.</span></span>
                 </label>
                 <input id="pxPerMmT1" type="number" min="0" max="1000" step="any" value="0" inputmode="decimal" />
               </div>
 
               <div class="nd-field">
                 <label for="pxPerMmT2">T2 scale <small>px/mm</small>
-                  <span class="nd-info-icon" tabindex="0" aria-label="About T2 scale">i<span class="nd-info-tooltip">Follow-up T2 calibration in pixels per millimetre. Leave both at 0 to keep linear outputs in uncalibrated pixels without fabricating millimetres.</span></span>
+                  <span class="nd-info-icon" tabindex="0" aria-label="About T2 scale">i<span class="nd-info-tooltip">Follow-up T2 calibration in pixels per millimetre. Leave both at 0 to keep linear outputs in uncalibrated pixels without fabricating millimetres. When DICOM row and column spacing are unequal, a manual px/mm value applies horizontally (columns) and the vertical scale follows from the DICOM ratio.</span></span>
                 </label>
                 <input id="pxPerMmT2" type="number" min="0" max="1000" step="any" value="0" inputmode="decimal" />
               </div>
 
-              <button id="resetViewBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Reset zoom &amp; pan</button>
+              <div class="nd-row">
+                <button id="flipT2Btn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Flip T2 horizontally</button>
+                <button id="resetViewBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Reset zoom &amp; pan</button>
+              </div>
             </div>
           </details>
 

@@ -25,7 +25,10 @@ import {
   readImageFileChecked,
   sha256Hex,
 } from "@neurodesk/dental-core/raster";
-import { createRadiographViewer } from "@neurodesk/dental-core/viewer2d";
+import {
+  createRadiographViewer,
+  summarizeLandmarkReview,
+} from "@neurodesk/dental-core/viewer2d";
 import workerUrl from "./worker.js?worker&url";
 import {
   APP,
@@ -95,6 +98,7 @@ $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 // Application state
 let input = null;
 let landmarks = {};
+let placedLandmarks = new Set();
 let activeLandmarkId = LANDMARK_IDS[0];
 let run = null;
 let loading = null;
@@ -197,7 +201,11 @@ canvas.addEventListener("pointerdown", blockCanvasEditsWhenBusy, true);
 canvas.addEventListener("keydown", blockCanvasEditsWhenBusy, true);
 
 const viewer = createRadiographViewer(canvas, {
-  getLandmarks: () => buildViewerLandmarks(landmarks, viewerTokens()),
+  getLandmarks: () =>
+    buildViewerLandmarks(landmarks, viewerTokens()).map((item) => ({
+      ...item,
+      template: !placedLandmarks.has(item.id),
+    })),
   getOverlays: () =>
     buildViewerOverlays(landmarks, {
       width: input?.width ?? 0,
@@ -220,6 +228,7 @@ const viewer = createRadiographViewer(canvas, {
     const prev = landmarks[id];
     if (prev && prev.x === nextX && prev.y === nextY) return;
     landmarks[id] = { x: nextX, y: nextY };
+    placedLandmarks.add(id);
     invalidateRun();
     refreshLandmarkSelectLabels();
     updateControls();
@@ -227,6 +236,7 @@ const viewer = createRadiographViewer(canvas, {
   onPlacePoint: (id, pt) => {
     if (loading || running) return;
     landmarks[id] = { x: Number(pt.x.toFixed(2)), y: Number(pt.y.toFixed(2)) };
+    placedLandmarks.add(id);
     activeLandmarkId = nextUnplacedLandmarkId(id);
     invalidateRun();
     refreshLandmarkSelectLabels();
@@ -354,6 +364,7 @@ function applyInitialLandmarksForFile(isSyntheticOpg, width, height, isClinicalS
     landmarks = Object.fromEntries(
       Object.entries(truth.landmarks).map(([id, pt]) => [id, { x: pt.x, y: pt.y }]),
     );
+    placedLandmarks = new Set(Object.keys(landmarks));
     $("pixelsPerMm").value = String(truth.pixelsPerMm);
     return true;
   }
@@ -362,6 +373,7 @@ function applyInitialLandmarksForFile(isSyntheticOpg, width, height, isClinicalS
     landmarks = preset.landmarksJson
       ? normalizeLandmarks(preset.landmarksJson, { width, height })
       : defaultLandmarksForSize(width, height);
+    placedLandmarks = preset.landmarksJson ? new Set(Object.keys(landmarks)) : new Set();
     applyFormSettings(preset);
     return false;
   }
@@ -369,9 +381,11 @@ function applyInitialLandmarksForFile(isSyntheticOpg, width, height, isClinicalS
     landmarks = Object.fromEntries(
       Object.entries(CLINICAL_STS2D_OPG.landmarks).map(([id, pt]) => [id, { x: pt.x, y: pt.y }]),
     );
+    placedLandmarks = new Set(Object.keys(landmarks));
     return false;
   }
   landmarks = defaultLandmarksForSize(width, height);
+  placedLandmarks = new Set();
   return false;
 }
 
@@ -560,6 +574,7 @@ async function computeIndices(signal, rawSettings = formValues(), landmarkOverri
       height: input.height,
     });
     landmarks = { ...landmarks, ...parsed };
+    for (const id of Object.keys(parsed)) placedLandmarks.add(id);
     refreshLandmarkSelectLabels();
   } else if (settings.landmarksJson) {
     const parsed = normalizeLandmarks(settings.landmarksJson, {
@@ -567,6 +582,7 @@ async function computeIndices(signal, rawSettings = formValues(), landmarkOverri
       height: input.height,
     });
     landmarks = { ...landmarks, ...parsed };
+    for (const id of Object.keys(parsed)) placedLandmarks.add(id);
     refreshLandmarkSelectLabels();
   }
 
@@ -614,6 +630,12 @@ async function computeIndices(signal, rawSettings = formValues(), landmarkOverri
       refreshLandmarkSelectLabels();
     }
 
+    const activeIds = LANDMARK_IDS.filter((id) => Boolean(snapshotInputLandmarks[id]));
+    const landmarkReview = summarizeLandmarkReview(activeIds, placedLandmarks);
+    if (landmarkReview.hasUntouched) {
+      result.warnings.unshift(landmarkReview.warning);
+    }
+
     const annotatedBytes = exportAnnotatedPngBytes(result);
 
     const { record, profilesPayload, csvText, files } = buildOutputFiles(
@@ -622,10 +644,11 @@ async function computeIndices(signal, rawSettings = formValues(), landmarkOverri
         name: input.file.name,
         size: input.file.size,
         format: input.meta?.format || "image",
+        landmarkReview,
       },
       annotatedBytes,
     );
-    run = { ...result, record, profilesPayload, csvText, files };
+    run = { ...result, landmarkReview, record, profilesPayload, csvText, files };
 
     renderMandibleReport($("report"), run, input.file.name);
     results.render(run.files);
@@ -640,13 +663,16 @@ async function computeIndices(signal, rawSettings = formValues(), landmarkOverri
     const habets = Number.isFinite(s.bilateral.habetsSignedPct)
       ? `${s.bilateral.habetsSignedPct >= 0 ? "+" : ""}${s.bilateral.habetsSignedPct.toFixed(2)}%`
       : "—";
-    const done = `Indices ready · Right MI ${rMi}, Left MI ${lMi}, Ramus height asymmetry (Co–Go, Habets-type index) ${habets}`;
+    const done = `${landmarkReview.statusPrefix}Indices ready · Right MI ${rMi}, Left MI ${lMi}, Ramus height asymmetry (Co–Go, Habets-type index) ${habets}`;
 
     log.log(
       `${LATERALITY.R.label}: MI=${rMi}, PMI=${s.right.pmi?.toFixed(3) ?? "—"}, MCI=${s.right.mciClass} | ${LATERALITY.L.label}: MI=${lMi}, PMI=${s.left.pmi?.toFixed(3) ?? "—"}, MCI=${s.left.mciClass} | Ramus height asymmetry (Co–Go, Habets-type index)=${habets} (|${s.bilateral.habetsAbsPct?.toFixed(2) ?? "—"}%|)`,
       "info",
       "analysis",
     );
+    for (const warningMsg of run.warnings ?? []) {
+      log.log(warningMsg, "warning", "analysis");
+    }
     log.log(
       `Computed ${run.measures.length} measures (autoRefineCortex=${settings.autoRefineCortex}, scale=${settings.pixelsPerMm} px/mm) in ${seconds.toFixed(2)} s`,
       "info",
@@ -716,6 +742,7 @@ $("defaultLandmarksBtn").addEventListener("click", () => {
 $("clearLandmarksBtn").addEventListener("click", () => {
   if (!input || loading || running) return;
   landmarks = {};
+  placedLandmarks = new Set();
   activeLandmarkId = LANDMARK_IDS[0];
   clearRun();
   refreshLandmarkSelectLabels();

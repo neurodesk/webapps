@@ -21,6 +21,7 @@ import {
   isCalibrated,
   MAX_RASTER_FILE_BYTES,
   sha256Hex,
+  summarizeLandmarkReview,
 } from "@neurodesk/dental-core";
 import {
   APP,
@@ -30,6 +31,7 @@ import {
   LANDMARK_IDS,
   PHANTOM_GUARDS,
   readSettings,
+  resolveSlotLandmarksState,
   SettingsError,
 } from "./config.js";
 import {
@@ -112,6 +114,7 @@ function getPhantomReference() {
 // Application state
 const slots = { t1: null, t2: null };
 const landmarks = { t1: {}, t2: {} };
+const placedLandmarks = { t1: new Set(), t2: new Set() };
 const loadSeq = { t1: 0, t2: 0 };
 const activeLoadControllers = { t1: null, t2: null };
 
@@ -200,8 +203,13 @@ function recomputeLiveRegistration() {
     liveRegistration = computeRegistration(landmarks.t1, landmarks.t2, {
       method: $("method").value,
       scaleRatio: pairCal.scaleRatio,
+      scaleX: pairCal.scaleX,
+      scaleY: pairCal.scaleY,
+      t1AspectY: pairCal.t1AspectY,
       calibrated: pairCal.calibrated,
       pxPerMmT1: pairCal.pxPerMmT1,
+      placedT1: placedLandmarks.t1,
+      placedT2: placedLandmarks.t2,
     });
   } catch {
     liveRegistration = null;
@@ -219,6 +227,7 @@ function handleLandmarkEdit(id, tp, pt) {
   if (!LANDMARK_IDS.includes(id)) return;
   const key = tp === "t2" ? "t2" : "t1";
   landmarks[key][id] = { x: Number(pt.x), y: Number(pt.y) };
+  placedLandmarks[key].add(id);
   activeTimepoint = key;
   $("activeTimepoint").value = key;
   activeLandmarkId = id;
@@ -312,11 +321,13 @@ function applyFormSettings(settings) {
   if (settings.landmarksT1Overrides) {
     for (const [id, pt] of Object.entries(settings.landmarksT1Overrides)) {
       landmarks.t1[id] = { x: pt.x, y: pt.y };
+      placedLandmarks.t1.add(id);
     }
   }
   if (settings.landmarksT2Overrides) {
     for (const [id, pt] of Object.entries(settings.landmarksT2Overrides)) {
       landmarks.t2[id] = { x: pt.x, y: pt.y };
+      placedLandmarks.t2.add(id);
     }
   }
 }
@@ -342,6 +353,7 @@ function updateControls() {
   }
   $("flickerBtn").disabled = busy || !hasBoth;
   $("flickerBtn").textContent = flickerTarget === "t2" ? "Flicker: T2" : "Flicker: T1";
+  $("flipT2Btn").disabled = busy || !slots.t2;
   $("resetLandmarksBtn").disabled = busy || !hasAny;
   $("resetViewBtn").disabled = busy || !hasAny;
   exampleControl?.setDisabled(busy);
@@ -367,13 +379,22 @@ function isStrictPhantomMatch(slot, filename, digest) {
   return filename === guard.name && digest === guard.sha256;
 }
 
-function initializeSlotLandmarks(slot) {
+function initializeSlotLandmarks(slot, { fromReset = false } = {}) {
   const loaded = slots[slot];
   if (!loaded) return;
+  const flippedHorizontal = Boolean(loaded.flippedHorizontal);
   if (loaded.isPhantom) {
     const ref = getPhantomReference();
     const src = slot === "t1" ? ref.t1 : ref.t2;
-    landmarks[slot] = cloneLandmarks(src.landmarks);
+    const state = resolveSlotLandmarksState({
+      presetLandmarks: src.landmarks,
+      width: loaded.width,
+      height: loaded.height,
+      flippedHorizontal,
+      fromReset,
+    });
+    landmarks[slot] = state.landmarks;
+    placedLandmarks[slot] = state.placedIds;
     slotScaleEl(slot).value = String(PHANTOM_GUARDS[slot].pxPerMm);
   } else {
     const role = slot === "t1" ? "baseline" : "followup";
@@ -382,7 +403,15 @@ function initializeSlotLandmarks(slot) {
     );
     const settings = readSettings(example?.automation?.parameters);
     const guides = slot === "t1" ? settings.landmarksT1Overrides : settings.landmarksT2Overrides;
-    landmarks[slot] = guides ?? defaultLandmarksForSize(loaded.width, loaded.height);
+    const state = resolveSlotLandmarksState({
+      presetLandmarks: guides ?? null,
+      width: loaded.width,
+      height: loaded.height,
+      flippedHorizontal,
+      fromReset,
+    });
+    landmarks[slot] = state.landmarks;
+    placedLandmarks[slot] = state.placedIds;
     if (isCalibrated(loaded.calibration)) {
       slotScaleEl(slot).value = String(Number(loaded.calibration.pixelsPerMm.toFixed(4)));
     } else {
@@ -405,9 +434,12 @@ function updateSlotFileBadge(slot) {
     ? `${PHANTOM_GUARDS[slot].pxPerMm.toFixed(1)} px/mm (synthetic truth)`
     : isCalibrated(loaded.calibration)
       ? `${loaded.calibration.pixelsPerMm.toFixed(2)} px/mm (DICOM)`
-      : "uncalibrated (px)";
+      : loaded.calibration?.anisotropic
+        ? `anisotropic ${loaded.calibration.rowMmPerPx.toFixed(3)}×${loaded.calibration.colMmPerPx.toFixed(3)} mm/px (DICOM)`
+        : "uncalibrated (px)";
+  const flipBadge = loaded.flippedHorizontal ? " · flipped horizontally" : "";
   infoEl.hidden = false;
-  infoEl.textContent = `${loaded.file.name} · ${loaded.width} × ${loaded.height} · ${loaded.format.toUpperCase()} · ${calBadge}`;
+  infoEl.textContent = `${loaded.file.name} · ${loaded.width} × ${loaded.height} · ${loaded.format.toUpperCase()} · ${calBadge}${flipBadge}`;
   zoneEl.classList.add("has-files");
 }
 
@@ -487,6 +519,7 @@ async function loadSlotFile(
       ...decoded,
       digest,
       isPhantom,
+      flippedHorizontal: false,
       format: decoded.meta?.format || "image",
     };
 
@@ -643,7 +676,23 @@ async function runSuperimposition(signal, rawSettings = formValues()) {
       method: settings.method,
       calibrationT1: calT1,
       calibrationT2: calT2,
+      imageSizeT1: { width: t1Snapshot.width, height: t1Snapshot.height },
+      imageSizeT2: { width: t2Snapshot.width, height: t2Snapshot.height },
+      placedT1: placedLandmarks.t1,
+      placedT2: placedLandmarks.t2,
     });
+    const allSlotIds = [
+      ...LANDMARK_IDS.map((id) => `T1:${id}`),
+      ...LANDMARK_IDS.map((id) => `T2:${id}`),
+    ];
+    const placedSlotIds = new Set([
+      ...Array.from(placedLandmarks.t1, (id) => `T1:${id}`),
+      ...Array.from(placedLandmarks.t2, (id) => `T2:${id}`),
+    ]);
+    const landmarkReview = summarizeLandmarkReview(allSlotIds, placedSlotIds);
+    if (landmarkReview.hasUntouched) {
+      analysis.warnings.unshift(landmarkReview.warning);
+    }
     if (examples.some(example => example.files.some(file =>
       file.sha256 === t1Snapshot.digest || file.sha256 === t2Snapshot.digest))) {
       analysis.warnings.push("The starting landmarks are estimates on published figures. Review placement and scale before interpreting displacements.");
@@ -682,6 +731,7 @@ async function runSuperimposition(signal, rawSettings = formValues()) {
       width: t1Snapshot.width,
       height: t1Snapshot.height,
       format: t1Snapshot.format,
+      flippedHorizontal: Boolean(t1Snapshot.flippedHorizontal),
     };
     const t2Info = {
       name: t2Snapshot.file.name,
@@ -689,6 +739,7 @@ async function runSuperimposition(signal, rawSettings = formValues()) {
       width: t2Snapshot.width,
       height: t2Snapshot.height,
       format: t2Snapshot.format,
+      flippedHorizontal: Boolean(t2Snapshot.flippedHorizontal),
     };
 
     const { record, csvText, files } = buildOutputFiles(analysis, {
@@ -696,11 +747,12 @@ async function runSuperimposition(signal, rawSettings = formValues()) {
       t2Info,
       landmarksT1: lmT1Snapshot,
       landmarksT2: lmT2Snapshot,
+      landmarkReview,
       settings,
       overlayPngBytes,
     });
 
-    run = { analysis, t1Info, t2Info, record, csvText, files };
+    run = { analysis, t1Info, t2Info, landmarkReview, record, csvText, files };
     renderSuperimposeReport($("report"), run);
     results.render(run.files);
     $("outputSection").open = true;
@@ -713,10 +765,13 @@ async function runSuperimposition(signal, rawSettings = formValues()) {
       ? ` · ΔOverjet ${ojDelta >= 0 ? "+" : ""}${ojDelta.toFixed(2)} ${analysis.unit}`
       : "";
     const done =
-      `Superimposition complete · θ ${reg.rotationDeg >= 0 ? "+" : ""}${reg.rotationDeg.toFixed(2)}° · ` +
+      `${landmarkReview.statusPrefix}Superimposition complete · θ ${reg.rotationDeg >= 0 ? "+" : ""}${reg.rotationDeg.toFixed(2)}° · ` +
       `RMS ${reg.rms.toFixed(3)} ${reg.unit}${ojStr}`;
 
     log.log(`${done} (${reg.label})`, "info", "analysis");
+    for (const warningMsg of analysis.warnings ?? []) {
+      log.log(warningMsg, "warning", "analysis");
+    }
     log.log(
       `Completed in ${seconds.toFixed(2)} s · ${analysis.calibration.note}`,
       "info",
@@ -734,6 +789,7 @@ async function runSuperimposition(signal, rawSettings = formValues()) {
     results.render();
     $("outputSection").open = false;
     progress.reset(slots.t1 && slots.t2 ? "Ready" : "Drag and drop files");
+    reportError(error);
     throw error;
   } finally {
     signal?.removeEventListener("abort", abort);
@@ -844,13 +900,74 @@ $("pxPerMmT2").addEventListener("input", handleScaleChange);
 $("pxPerMmT2").addEventListener("change", handleScaleChange);
 
 $("resetLandmarksBtn").addEventListener("click", () => {
-  if (slots.t1) initializeSlotLandmarks("t1");
-  if (slots.t2) initializeSlotLandmarks("t2");
+  if (slots.t1) initializeSlotLandmarks("t1", { fromReset: true });
+  if (slots.t2) initializeSlotLandmarks("t2", { fromReset: true });
   clearStaleRun();
   recomputeLiveRegistration();
   viewer.render();
   updateControls();
   status("Landmarks reset to initial positions", false, "analysis");
+});
+
+function mirrorSlotHorizontal(slot) {
+  const loaded = slots[slot];
+  if (!loaded) return;
+  const { width, height, gray, rgba } = loaded;
+  if (gray) {
+    const flippedGray = new Float32Array(gray.length);
+    for (let y = 0; y < height; y++) {
+      const rowOff = y * width;
+      for (let x = 0; x < width; x++) {
+        flippedGray[rowOff + x] = gray[rowOff + (width - 1 - x)];
+      }
+    }
+    loaded.gray = flippedGray;
+  }
+  if (rgba) {
+    const flippedRgba = new Uint8ClampedArray(rgba.length);
+    for (let y = 0; y < height; y++) {
+      const rowOff = y * width;
+      for (let x = 0; x < width; x++) {
+        const src = (rowOff + (width - 1 - x)) * 4;
+        const dst = (rowOff + x) * 4;
+        flippedRgba[dst] = rgba[src];
+        flippedRgba[dst + 1] = rgba[src + 1];
+        flippedRgba[dst + 2] = rgba[src + 2];
+        flippedRgba[dst + 3] = rgba[src + 3];
+      }
+    }
+    loaded.rgba = flippedRgba;
+  }
+  loaded.flippedHorizontal = !loaded.flippedHorizontal;
+  const guideDefaults = defaultLandmarksForSize(width, height);
+  for (const id of LANDMARK_IDS) {
+    const pt = landmarks[slot]?.[id];
+    if (placedLandmarks[slot]?.has(id) && pt) {
+      landmarks[slot][id] = { x: width - 1 - pt.x, y: pt.y };
+    } else if (guideDefaults[id]) {
+      landmarks[slot][id] = { ...guideDefaults[id] };
+    }
+  }
+  updateSlotFileBadge(slot);
+  const imgPayload = {
+    width: loaded.width,
+    height: loaded.height,
+    gray: loaded.gray,
+    rgba: loaded.rgba,
+    min: loaded.min,
+    max: loaded.max,
+  };
+  if (slot === "t1") viewer.setT1Image(imgPayload);
+  else viewer.setT2Image(imgPayload);
+}
+
+$("flipT2Btn").addEventListener("click", () => {
+  if (!slots.t2 || isLoadingAny() || running) return;
+  mirrorSlotHorizontal("t2");
+  clearStaleRun();
+  recomputeLiveRegistration();
+  viewer.render();
+  status("Mirrored Follow-up T2 horizontally", false, "analysis");
 });
 
 $("resetViewBtn").addEventListener("click", () => {

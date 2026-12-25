@@ -637,9 +637,10 @@ export function grayFloatToRgba(gray, width, height, windowCenter = null, window
   }
   let wLo = lo;
   let wHi = hi;
-  if (Number.isFinite(windowCenter) && Number.isFinite(windowWidth) && windowWidth > 0 && !inverted) {
-    wLo = windowCenter - 0.5 * windowWidth;
-    wHi = windowCenter + 0.5 * windowWidth;
+  if (Number.isFinite(windowCenter) && Number.isFinite(windowWidth) && windowWidth > 0) {
+    const effCenter = inverted ? lo + hi - windowCenter : windowCenter;
+    wLo = effCenter - 0.5 * windowWidth;
+    wHi = effCenter + 0.5 * windowWidth;
   }
   const span = wHi > wLo ? wHi - wLo : 1;
   const rgba = new Uint8ClampedArray(width * height * 4);
@@ -716,6 +717,8 @@ function decodeVerifiedPng(ihdr) {
   const rgba = new Uint8ClampedArray(count * 4);
   let min = Infinity;
   let max = -Infinity;
+  let rgbMin = Infinity;
+  let rgbMax = -Infinity;
 
   for (let i = 0; i < count; i++) {
     let r = 0;
@@ -742,12 +745,98 @@ function decodeVerifiedPng(ihdr) {
     if (lum < min) min = lum;
     if (lum > max) max = lum;
 
-    const scale = depth === 16 ? 255 / 65535 : 1;
-    const o = i * 4;
-    rgba[o] = Math.round(r * scale);
-    rgba[o + 1] = Math.round(g * scale);
-    rgba[o + 2] = Math.round(b * scale);
-    rgba[o + 3] = Math.round(a * scale);
+    if (depth === 16) {
+      if (r < rgbMin) rgbMin = r;
+      if (g < rgbMin) rgbMin = g;
+      if (b < rgbMin) rgbMin = b;
+      if (r > rgbMax) rgbMax = r;
+      if (g > rgbMax) rgbMax = g;
+      if (b > rgbMax) rgbMax = b;
+    } else {
+      const o = i * 4;
+      rgba[o] = r;
+      rgba[o + 1] = g;
+      rgba[o + 2] = b;
+      rgba[o + 3] = a;
+    }
+  }
+
+  if (depth === 16) {
+    let base = 0;
+    let span = 65535;
+    if (rgbMax > rgbMin) {
+      let lo = rgbMin;
+      let hi = rgbMax;
+      if (count >= 64) {
+        const hist = new Uint32Array(65536);
+        let totalSamples = 0;
+        if (channels === 1) {
+          for (let i = 0; i < count; i++) hist[data[i]]++;
+          totalSamples = count;
+        } else if (channels === 2) {
+          for (let i = 0; i < count; i++) hist[data[i * 2]]++;
+          totalSamples = count;
+        } else {
+          for (let i = 0; i < count; i++) {
+            const off = i * channels;
+            hist[data[off]]++;
+            hist[data[off + 1]]++;
+            hist[data[off + 2]]++;
+          }
+          totalSamples = count * 3;
+        }
+        const loRank = Math.floor(totalSamples * 0.01);
+        const hiRank = Math.floor(totalSamples * 0.985);
+        let cum = 0;
+        let pLo = rgbMin;
+        let pHi = rgbMax;
+        let foundLo = false;
+        for (let v = rgbMin; v <= rgbMax; v++) {
+          cum += hist[v];
+          if (!foundLo && cum > loRank) {
+            pLo = v;
+            foundLo = true;
+          }
+          if (cum > hiRank) {
+            pHi = v;
+            break;
+          }
+        }
+        if (pHi > pLo) {
+          lo = pLo;
+          hi = pHi;
+        }
+      }
+      base = lo;
+      span = hi - lo;
+    }
+    const alphaScale = 255 / 65535;
+    for (let i = 0; i < count; i++) {
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      let a = 65535;
+      if (channels === 1) {
+        r = g = b = data[i];
+      } else if (channels === 2) {
+        r = g = b = data[i * 2];
+        a = data[i * 2 + 1];
+      } else if (channels === 3) {
+        r = data[i * 3];
+        g = data[i * 3 + 1];
+        b = data[i * 3 + 2];
+      } else {
+        r = data[i * 4];
+        g = data[i * 4 + 1];
+        b = data[i * 4 + 2];
+        a = data[i * 4 + 3];
+      }
+      const o = i * 4;
+      rgba[o] = Math.max(0, Math.min(255, Math.round(((r - base) / span) * 255)));
+      rgba[o + 1] = Math.max(0, Math.min(255, Math.round(((g - base) / span) * 255)));
+      rgba[o + 2] = Math.max(0, Math.min(255, Math.round(((b - base) / span) * 255)));
+      rgba[o + 3] = Math.round(a * alphaScale);
+    }
   }
 
   return {

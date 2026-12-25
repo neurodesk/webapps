@@ -1,5 +1,5 @@
 // DOM-independent app configuration, validation, and strict phantom guard for Dental Age.
-import { DENTAL_DISCLAIMER, dist2d } from "@neurodesk/dental-core";
+import { DENTAL_DISCLAIMER, dist2d, summarizeLandmarkReview } from "@neurodesk/dental-core";
 import automation from "../automation.json" with { type: "json" };
 import packageJson from "../package.json" with { type: "json" };
 
@@ -342,4 +342,47 @@ export function mergeTeethOverrides(baseTeeth, overridesRaw) {
     });
   }
   return merged;
+}
+
+const CALIPER_OVERRIDE_KEYS = [
+  "lengthPx",
+  "openApexPx",
+  "closed",
+  "crownTip",
+  "apexCenter",
+  "apexLeft",
+  "apexRight",
+];
+
+export const DENTAL_AGE_REVIEW_IDS = Object.freeze(
+  TOOTH_FDIS.flatMap((fdi) => [`${fdi}:stage`, `${fdi}:caliper`]),
+);
+
+/** Record stage vs caliper review flags from a parsed or serialized teethJson override. */
+export function recordTeethJsonReviews(teethJson, { reviewedStages, reviewedCalipers }) {
+  if (!teethJson) return;
+  const parsed = typeof teethJson === "string" ? JSON.parse(teethJson) : teethJson;
+  if (!parsed || typeof parsed !== "object") return;
+  for (const [fdi, entry] of Object.entries(parsed)) {
+    if (!TOOTH_FDIS.includes(fdi) || !entry || typeof entry !== "object") continue;
+    if (entry.stage !== undefined) reviewedStages.add(fdi);
+    if (CALIPER_OVERRIDE_KEYS.some((k) => entry[k] !== undefined)) {
+      reviewedCalipers.add(fdi);
+    }
+  }
+}
+
+/** Summarize independent review coverage of Demirjian stages and Cameriere calipers. */
+export function summarizeDentalAgeReview({ reviewedStages, reviewedCalipers }) {
+  const placed = new Set();
+  for (const fdi of reviewedStages || []) {
+    if (TOOTH_FDIS.includes(fdi)) placed.add(`${fdi}:stage`);
+  }
+  for (const fdi of reviewedCalipers || []) {
+    if (TOOTH_FDIS.includes(fdi)) placed.add(`${fdi}:caliper`);
+  }
+  return summarizeLandmarkReview(DENTAL_AGE_REVIEW_IDS, placed, {
+    itemLabel: "tooth staging/caliper",
+    itemPlural: "tooth stagings/calipers",
+  });
 }
