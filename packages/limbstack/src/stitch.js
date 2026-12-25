@@ -419,6 +419,7 @@ export function stitchStacks(entries, {
       overlapSlices,
       gapSlices,
       overlapMm: overlapSlices * dz,
+      gapMm: gapSlices * dz,
       gainFactor,
       correlation,
       blendMode: seamBlend,
