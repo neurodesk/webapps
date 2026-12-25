@@ -273,71 +273,186 @@ export function noReadableSpectroscopyError(loaded, fileHeaders = null) {
     return "Only a water reference was found. Load its spectrum first, then add the reference.";
   }
   const firstErr = loaded?.errors?.[0];
-  if (firstErr) return `${firstErr.file}: ${firstErr.error}`;
+  if (firstErr) {
+    const detail = String(firstErr.error ?? "").replace(/\.+$/, "");
+    return `No readable spectroscopy data found. ${firstErr.file}: ${detail}.`;
+  }
   const firstIgnored = loaded?.ignored?.[0];
   if (firstIgnored) {
     const info = fileHeaders instanceof Map ? fileHeaders.get(firstIgnored.file) : fileHeaders?.[firstIgnored.file];
     const reason = diagnoseIgnoredFile(firstIgnored.file, firstIgnored.reason, info);
-    return `${firstIgnored.file}: ${reason}`;
+    if (reason !== firstIgnored.reason) {
+      return `${firstIgnored.file}: ${reason}`;
+    }
+    const detail = String(reason ?? "").replace(/\.+$/, "");
+    return `No readable spectroscopy data found. ${firstIgnored.file}: ${detail}.`;
   }
   return "No readable spectroscopy data found.";
+}
+
+function magnitudeSpectrumFromRaw(rawText, deltat, hzpppm) {
+  if (typeof rawText !== "string" || !(deltat > 0) || !(hzpppm > 0)) return null;
+  let values;
+  try {
+    values = rawValues(rawText);
+  } catch {
+    return null;
+  }
+  const n = values.length >> 1;
+  if (n < 32) return null;
+  let m = 1;
+  while (m < n) m <<= 1;
+  const re = new Float64Array(m);
+  const im = new Float64Array(m);
+  for (let i = 0; i < n; i += 1) {
+    re[i] = values[2 * i];
+    im[i] = values[2 * i + 1];
+  }
+  for (let i = 1, j = 0; i < m; i += 1) {
+    let bit = m >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) {
+      [re[i], re[j]] = [re[j], re[i]];
+      [im[i], im[j]] = [im[j], im[i]];
+    }
+  }
+  for (let len = 2; len <= m; len <<= 1) {
+    const angle = (-2 * Math.PI) / len;
+    const wr = Math.cos(angle);
+    const wi = Math.sin(angle);
+    const half = len >> 1;
+    for (let i = 0; i < m; i += len) {
+      let cr = 1;
+      let ci = 0;
+      for (let j = 0; j < half; j += 1) {
+        const uRe = re[i + j];
+        const uIm = im[i + j];
+        const vRe = re[i + j + half] * cr - im[i + j + half] * ci;
+        const vIm = re[i + j + half] * ci + im[i + j + half] * cr;
+        re[i + j] = uRe + vRe;
+        im[i + j] = uIm + vIm;
+        re[i + j + half] = uRe - vRe;
+        im[i + j + half] = uIm - vIm;
+        const nextCr = cr * wr - ci * wi;
+        ci = cr * wi + ci * wr;
+        cr = nextCr;
+      }
+    }
+  }
+  const bw = 1 / deltat;
+  const ppm = new Array(m);
+  const mag = new Array(m);
+  const halfM = m >> 1;
+  for (let idx = 0; idx < m; idx += 1) {
+    const k = (idx + halfM) % m;
+    const freqHz = ((idx - halfM) / m) * bw;
+    ppm[idx] = 4.65 - freqHz / hzpppm;
+    mag[idx] = Math.hypot(re[k], im[k]);
+  }
+  return { ppm, mag };
 }
 
 /**
  * Detect when a spectrum loaded as a metabolite scan is overwhelmingly
  * dominated by an unsuppressed water peak around 4.65 ppm.
- * Uses the peak magnitude in [4.2, 5.2] ppm against the linearly detrended
- * peak magnitude in the metabolite band [1.8, 3.5] ppm (so a smooth water
- * tail does not masquerade as metabolite peaks).
- * Good water-suppressed spectra reach ~72 (~84-97 at 1.3-1.5x residual water),
- * whereas unsuppressed water references start around 193, so 120 separates
- * them with margin on both sides.
+ * When given an LCModel `.RAW` FID (`{ raw, deltat, hzpppm }`), computes the
+ * complex magnitude spectrum via FFT so the check is invariant to 0th/1st-order
+ * phase (including runs with `phaseAndReference: false`); otherwise uses the
+ * supplied `{ ppm, real, imag? }` arrays.
+ * Centers the water window on the global maximum if it falls in [3.8, 5.5] ppm
+ * (absorbing small unreferenced frequency shifts) and compares the water peak
+ * against the local-baseline-subtracted (rolling +/-0.25 ppm median) peak
+ * prominence in the relative metabolite band [wCenter - 2.85, wCenter - 1.15] ppm
+ * (corresponding to [1.8, 3.5] ppm at 4.65 ppm), removing the curved 1/|df|
+ * water tail while preserving sharp metabolite resonances.
+ * Calibrated across all bundled water-suppressed scans (0.4-85.8 for brain,
+ * 135-144 for the GE phantom even without phasing/referencing) versus real
+ * unsuppressed water references (1269-3479), so 400 separates them cleanly.
  * Returns a warning message when the ratio exceeds `ratioThreshold`, else null.
  */
-export function detectWaterDominatedSpectrum(spectrum, { ratioThreshold = 120 } = {}) {
-  const ppm = spectrum?.ppm;
-  const real = spectrum?.real;
-  if (!Array.isArray(ppm) || !Array.isArray(real) || ppm.length !== real.length || ppm.length < 32) {
-    return null;
-  }
-  let waterPeak = 0;
-  let waterCount = 0;
-  const metabPpm = [];
-  const metabVal = [];
-  for (let i = 0; i < ppm.length; i += 1) {
-    const p = ppm[i];
-    const v = real[i];
-    if (!Number.isFinite(p) || !Number.isFinite(v)) continue;
-    if (p >= 4.2 && p <= 5.2) {
-      const a = Math.abs(v);
-      if (a > waterPeak) waterPeak = a;
-      waterCount += 1;
-    } else if (p >= 1.8 && p <= 3.5) {
-      metabPpm.push(p);
-      metabVal.push(v);
+export function detectWaterDominatedSpectrum(spectrum, { ratioThreshold = 400 } = {}) {
+  let ppm;
+  let mag;
+  if (spectrum?.raw) {
+    const built = magnitudeSpectrumFromRaw(spectrum.raw, spectrum.deltat, spectrum.hzpppm);
+    if (!built) return null;
+    ({ ppm, mag } = built);
+  } else {
+    ppm = spectrum?.ppm;
+    const real = spectrum?.real;
+    const imag = spectrum?.imag;
+    if (!Array.isArray(ppm) || !Array.isArray(real) || ppm.length !== real.length || ppm.length < 32) {
+      return null;
+    }
+    const hasImag = Array.isArray(imag) && imag.length === real.length;
+    mag = new Array(real.length);
+    for (let i = 0; i < real.length; i += 1) {
+      const r = real[i];
+      if (!Number.isFinite(r)) {
+        mag[i] = Number.NaN;
+      } else if (hasImag && Number.isFinite(imag[i])) {
+        mag[i] = Math.hypot(r, imag[i]);
+      } else {
+        mag[i] = Math.abs(r);
+      }
     }
   }
-  if (waterCount < 3 || metabVal.length < 8 || !(waterPeak > 0)) return null;
-  // Remove a linear trend across [1.8, 3.5] ppm so a dispersive water tail
-  // does not inflate the metabolite-band amplitude.
-  const n = metabVal.length;
-  let sx = 0;
-  let sy = 0;
-  let sxx = 0;
-  let sxy = 0;
-  for (let i = 0; i < n; i += 1) {
-    sx += metabPpm[i];
-    sy += metabVal[i];
-    sxx += metabPpm[i] * metabPpm[i];
-    sxy += metabPpm[i] * metabVal[i];
+
+  let maxMag = 0;
+  let maxPpm = 4.65;
+  for (let i = 0; i < ppm.length; i += 1) {
+    const p = ppm[i];
+    const v = mag[i];
+    if (!Number.isFinite(p) || !Number.isFinite(v)) continue;
+    if (v > maxMag) {
+      maxMag = v;
+      maxPpm = p;
+    }
   }
-  const denom = n * sxx - sx * sx;
-  const slope = Math.abs(denom) > 1e-12 ? (n * sxy - sx * sy) / denom : 0;
-  const intercept = (sy - slope * sx) / n;
+  if (!(maxMag > 0)) return null;
+
+  const wCenter = maxPpm >= 3.8 && maxPpm <= 5.5 ? maxPpm : 4.65;
+  const metabLo = wCenter - 2.85;
+  const metabHi = wCenter - 1.15;
+  let waterPeak = 0;
+  let waterCount = 0;
+  const bandIndices = [];
+  for (let i = 0; i < ppm.length; i += 1) {
+    const p = ppm[i];
+    const v = mag[i];
+    if (!Number.isFinite(p) || !Number.isFinite(v)) continue;
+    if (Math.abs(p - wCenter) <= 0.55) {
+      if (v > waterPeak) waterPeak = v;
+      waterCount += 1;
+    }
+    if (p >= metabLo && p <= metabHi) {
+      bandIndices.push(i);
+    }
+  }
+  if (waterCount < 3 || bandIndices.length < 8 || !(waterPeak > 0)) return null;
+
+  // Estimate the smooth local baseline at each metabolite-band sample as the
+  // median within +/-0.25 ppm so a curved unsuppressed water tail is removed
+  // while sharp metabolite resonances retain their prominence.
   let metabPeak = 0;
-  for (let i = 0; i < n; i += 1) {
-    const residual = Math.abs(metabVal[i] - (slope * metabPpm[i] + intercept));
-    if (residual > metabPeak) metabPeak = residual;
+  const win = [];
+  for (const idx of bandIndices) {
+    const p0 = ppm[idx];
+    win.length = 0;
+    for (let j = idx; j >= 0; j -= 1) {
+      if (Math.abs(ppm[j] - p0) > 0.25) break;
+      if (Number.isFinite(mag[j])) win.push(mag[j]);
+    }
+    for (let j = idx + 1; j < ppm.length; j += 1) {
+      if (Math.abs(ppm[j] - p0) > 0.25) break;
+      if (Number.isFinite(mag[j])) win.push(mag[j]);
+    }
+    if (win.length < 3) continue;
+    win.sort((a, b) => a - b);
+    const localMedian = win[win.length >> 1];
+    const prominence = mag[idx] - localMedian;
+    if (prominence > metabPeak) metabPeak = prominence;
   }
   if (!(metabPeak > 0)) return null;
   const ratio = waterPeak / metabPeak;

@@ -585,7 +585,7 @@ export async function fitDataset(engine, { input, index: k, choice, range, setti
         : "Preprocessing with FID-A…";
     onStep(ppName);
     fida = await engine.process(k, preprocessingOptions(input, k, settings.preprocessing, settings.ecc));
-    const waterWarn = detectWaterDominatedSpectrum(fida.spectrum);
+    const waterWarn = detectWaterDominatedSpectrum(fida.lcmodel?.raw ? fida.lcmodel : fida.spectrum);
     if (waterWarn) {
       fida.report.warnings = [...(fida.report.warnings ?? []), waterWarn];
     }

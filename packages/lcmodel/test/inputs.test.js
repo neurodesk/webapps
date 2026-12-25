@@ -164,7 +164,25 @@ test("pairs infix and hyphen/dot water suffixes while leaving underscore suffixe
   assert.equal(neutral, null);
 });
 
-test("flags an unsuppressed water spectrum (>120x) while staying quiet on strong residual water (~95x)", () => {
+function buildSyntheticRaw(peaks, { n = 512, deltat = 0.0005, hzpppm = 123.25, phaseRad = 0, shiftPpm = 0 } = {}) {
+  const lines = [" $NMID", " id='synthetic'", " $END"];
+  for (let k = 0; k < n; k += 1) {
+    const t = k * deltat;
+    let re = 0;
+    let im = 0;
+    for (const { ppm, amp, dampHz } of peaks) {
+      const hz = (4.65 - (ppm + shiftPpm)) * hzpppm;
+      const env = amp * Math.exp(-Math.PI * dampHz * t);
+      const ang = 2 * Math.PI * hz * t + phaseRad;
+      re += env * Math.cos(ang);
+      im += env * Math.sin(ang);
+    }
+    lines.push(` ${re.toExponential(6)} ${im.toExponential(6)}`);
+  }
+  return { raw: `${lines.join("\n")}\n`, deltat, hzpppm };
+}
+
+test("flags an unsuppressed water spectrum regardless of phase or small frequency shift while staying quiet on residual water", () => {
   const ppm = [];
   const suppressed = [];
   const strongResidual = [];
@@ -181,11 +199,41 @@ test("flags an unsuppressed water spectrum (>120x) while staying quiet on strong
   }
   assert.equal(detectWaterDominatedSpectrum({ ppm, real: suppressed }), null);
   assert.equal(detectWaterDominatedSpectrum({ ppm, real: strongResidual }), null);
-  const warning = detectWaterDominatedSpectrum({ ppm, real: waterOnly });
-  assert.match(warning, /unsuppressed water reference/i);
+  assert.match(detectWaterDominatedSpectrum({ ppm, real: waterOnly }), /unsuppressed water reference/i);
+
+  // Unphased (phase = 1.9 rad) and frequency-shifted (-0.08 ppm) phantom FID with strong residual water stays quiet.
+  const unphasedPhantom = buildSyntheticRaw(
+    [
+      { ppm: 4.65, amp: 140, dampHz: 6 },
+      { ppm: 2.01, amp: 1.0, dampHz: 5 },
+      { ppm: 3.03, amp: 0.7, dampHz: 5 },
+    ],
+    { phaseRad: 1.9, shiftPpm: -0.08 },
+  );
+  assert.equal(detectWaterDominatedSpectrum(unphasedPhantom), null);
+
+  // Unphased, shifted unsuppressed water FID still triggers the warning.
+  const unphasedWater = buildSyntheticRaw(
+    [
+      { ppm: 4.65, amp: 2500, dampHz: 6 },
+      { ppm: 2.01, amp: 1.0, dampHz: 5 },
+    ],
+    { phaseRad: 2.3, shiftPpm: 0.12 },
+  );
+  assert.match(detectWaterDominatedSpectrum(unphasedWater), /unsuppressed water reference/i);
 });
 
-test("surfaces specific ignored-file reasons including missing partner files and truncated TWIX", () => {
+test("surfaces specific ignored-file reasons while preserving the general message on unreadable files", () => {
+  assert.equal(
+    noReadableSpectroscopyError({
+      datasets: [],
+      errors: [],
+      unpairedWater: [],
+      ignored: [{ file: "unreadable.dat", reason: "not a spectroscopy format FID-A reads" }],
+    }),
+    "No readable spectroscopy data found. unreadable.dat: not a spectroscopy format FID-A reads.",
+  );
+
   assert.equal(
     noReadableSpectroscopyError({
       datasets: [],
@@ -193,7 +241,17 @@ test("surfaces specific ignored-file reasons including missing partner files and
       unpairedWater: [],
       ignored: [{ file: "sub-02_PRESS_35_act.sdat", reason: "SDAT file without its SPAR header (same name, .SPAR)" }],
     }),
-    "sub-02_PRESS_35_act.sdat: SDAT file without its SPAR header (same name, .SPAR)",
+    "No readable spectroscopy data found. sub-02_PRESS_35_act.sdat: SDAT file without its SPAR header (same name, .SPAR).",
+  );
+
+  assert.equal(
+    noReadableSpectroscopyError({
+      datasets: [],
+      errors: [],
+      unpairedWater: ["water.sdat"],
+      ignored: [],
+    }),
+    "Only a water reference was found. Load its spectrum first, then add the reference.",
   );
 
   // Synthetic truncated VD/VE TWIX file: 2 measurements, second measurement starts past EOF.
@@ -205,11 +263,16 @@ test("surfaces specific ignored-file reasons including missing partner files and
   view.setBigUint64(24, 500000n, true);
   view.setBigUint64(16 + 152, 40000000n, true);
   view.setBigUint64(16 + 152 + 8, 20000000n, true);
-  const reason = diagnoseIgnoredFile("cut.dat", "not a spectroscopy format FID-A reads", {
-    byteLength: 30_000_000,
-    headBytes: twixHead,
-  });
-  assert.match(reason, /truncated/i);
+  const truncatedMsg = noReadableSpectroscopyError(
+    {
+      datasets: [],
+      errors: [],
+      unpairedWater: [],
+      ignored: [{ file: "cut.dat", reason: "not a spectroscopy format FID-A reads" }],
+    },
+    new Map([["cut.dat", { byteLength: 30_000_000, headBytes: twixHead }]]),
+  );
+  assert.match(truncatedMsg, /^cut\.dat:.*truncated/i);
 
   const emptyReason = diagnoseIgnoredFile("empty.dat", "not a spectroscopy format FID-A reads", {
     byteLength: 0,
