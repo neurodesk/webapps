@@ -618,3 +618,72 @@ test("composite TDS stays null when border sectors are unavailable due to frame 
   assert.match(csv, /tds_total_dermoscopy_score,,score,not computed \(\d+\/8 border sectors unavailable\)/);
   assert.doesNotMatch(csv, /enter D to calculate/);
 });
+
+test("dark skin with peripheral illumination falloff segments the central lesion instead of edge shadow", () => {
+  const w = 200;
+  const h = 200;
+  const rgba = new Uint8ClampedArray(w * h * 4);
+  const cx = 100;
+  const cy = 100;
+  // Fitzpatrick VI dark skin with smooth radial illumination falloff (darker toward edges, above vignette cutoff 22)
+  // and a clearly visible dark central pigmented lesion (radius 22).
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const nx = (x - cx) / 100;
+      const ny = (y - cy) / 100;
+      const r2 = nx * nx + ny * ny;
+      const shade = Math.max(0.45, 1 - 0.42 * r2);
+      let r = Math.round(108 * shade);
+      let g = Math.round(76 * shade);
+      let b = Math.round(58 * shade);
+      if (Math.hypot(x - cx, y - cy) <= 22) {
+        r = 46;
+        g = 30;
+        b = 22;
+      }
+      const o = (y * w + x) * 4;
+      rgba[o] = r;
+      rgba[o + 1] = g;
+      rgba[o + 2] = b;
+      rgba[o + 3] = 255;
+    }
+  }
+
+  const run = runDermoscopyPipeline(rgba, w, h, {
+    removeHair: false,
+    colorConstancy: false,
+  });
+  assert.equal(run.segmented, true, "central lesion on shaded dark skin must be segmented");
+  assert.equal(run.mask[cy * w + cx], 1, "central lesion center must be inside mask");
+  assert.equal(run.mask[2 * w + 2], 0, "shaded corner must not be inside mask");
+  assert.equal(run.abcd.border.unavailableSectors, 0, "interior lesion must have complete border");
+  assert.ok(Math.abs(run.abcd.geometry.centroid[0] - cx) < 4);
+  assert.ok(Math.abs(run.abcd.geometry.centroid[1] - cy) < 4);
+});
+
+test("pure edge shadow strip with no central lesion is refused instead of reporting bogus ABCD scores", () => {
+  const w = 160;
+  const h = 160;
+  const rgba = makeCanvas(w, h, [112, 82, 64]);
+  // Dark shaded rim hugging the entire top and left edges (no interior lesion).
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (x < 18 || y < 18) {
+        const o = (y * w + x) * 4;
+        rgba[o] = 48;
+        rgba[o + 1] = 34;
+        rgba[o + 2] = 26;
+      }
+    }
+  }
+
+  const run = runDermoscopyPipeline(rgba, w, h, {
+    removeHair: false,
+    colorConstancy: false,
+  });
+  assert.equal(run.segmented, false, "edge-hugging shadow strip must be refused");
+  assert.match(run.failureReason, /edge/i);
+  assert.equal(run.abcd.scores.A, null);
+  assert.equal(run.abcd.scores.B, null);
+  assert.equal(run.abcd.scores.C, null);
+});

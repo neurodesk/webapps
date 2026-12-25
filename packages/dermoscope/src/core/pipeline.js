@@ -33,7 +33,9 @@ export function runDermoscopyPipeline(rgba, width, height, rawSettings = {}, { o
 
   onProgress?.(0.75, segmented.segmented ? "Computing ABCD morphometry…" : "No lesion detected");
 
-  const abcd = segmented.segmented
+  let segmentedOk = segmented.segmented;
+  let failureReason = segmented.failureReason;
+  let abcd = segmentedOk
     ? computeAbcdMetrics({
         mask: segmented.mask,
         contour: segmented.contour,
@@ -55,15 +57,30 @@ export function runDermoscopyPipeline(rgba, width, height, rawSettings = {}, { o
         scaleX: preprocessed.scaleX,
         scaleY: preprocessed.scaleY,
         differentialStructures: settings.differentialStructures,
-        failureReason: segmented.failureReason,
+        failureReason,
       });
 
-  onProgress?.(1, segmented.segmented ? "Analysis complete" : segmented.failureReason);
+  if (segmentedOk && abcd.border.availableSectors < 4) {
+    segmentedOk = false;
+    failureReason = "No reliable lesion detected: most of the lesion border is cut off by the image or vignette edge.";
+    abcd = emptyAbcdMetrics({
+      width: preprocessed.width,
+      height: preprocessed.height,
+      pixelsPerMm: settings.pixelsPerMm,
+      scaleFactor: preprocessed.scaleFactor,
+      scaleX: preprocessed.scaleX,
+      scaleY: preprocessed.scaleY,
+      differentialStructures: settings.differentialStructures,
+      failureReason,
+    });
+  }
+
+  onProgress?.(1, segmentedOk ? "Analysis complete" : failureReason);
 
   return {
     settings,
-    segmented: segmented.segmented,
-    failureReason: segmented.failureReason,
+    segmented: segmentedOk,
+    failureReason,
     contourComplete: segmented.contourComplete,
     foregroundBackgroundDeltaE: segmented.foregroundBackgroundDeltaE,
     originalWidth: preprocessed.originalWidth,
@@ -86,9 +103,9 @@ export function runDermoscopyPipeline(rgba, width, height, rawSettings = {}, { o
     hairPixelCount: preprocessed.hairPixelCount,
     illuminant: preprocessed.illuminant,
     gains: preprocessed.gains,
-    mask: segmented.mask,
-    boundaryMask: segmented.boundaryMask,
-    contour: segmented.contour,
+    mask: segmentedOk ? segmented.mask : new Uint8Array(preprocessed.width * preprocessed.height),
+    boundaryMask: segmentedOk ? segmented.boundaryMask : new Uint8Array(preprocessed.width * preprocessed.height),
+    contour: segmentedOk ? segmented.contour : [],
     perilesionalSkin: segmented.perilesionalSkin,
     otsuThreshold: segmented.otsuThreshold,
     appliedThreshold: segmented.appliedThreshold,

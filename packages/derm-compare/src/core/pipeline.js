@@ -6,6 +6,8 @@ import { analyzeChange } from "./change.js";
 export const DEFAULT_MAX_WORKING_DIMENSION = 1024;
 export const MIN_SMALLER_WORKING_DIMENSION = 256;
 export const MAX_WORKING_PIXELS = 4_194_304;
+export const LOW_CONFIDENCE_NCC_WARNING = 0.70;
+export const HIGH_OVERLAP_DELTA_E_WARNING = 15;
 
 /**
  * Compute one shared uniform downscale factor across both images so unequal crop dimensions
@@ -217,11 +219,24 @@ export function runComparison({
     }
   }
 
+  const warnings = [];
+  if (registration.alignedNcc !== null && registration.alignedNcc < LOW_CONFIDENCE_NCC_WARNING) {
+    warnings.push(
+      `Low alignment correlation (NCC ${registration.alignedNcc.toFixed(3)} < ${LOW_CONFIDENCE_NCC_WARNING.toFixed(2)}); verify the curtain or flicker overlay before interpreting change.`,
+    );
+  }
+  if (change.metrics.overlapMeanDeltaE !== null && change.metrics.overlapMeanDeltaE > HIGH_OVERLAP_DELTA_E_WARNING) {
+    warnings.push(
+      `Large frame-wide color difference (overlap mean ΔE2000 ${change.metrics.overlapMeanDeltaE.toFixed(2)} > ${HIGH_OVERLAP_DELTA_E_WARNING}); verify both images show the same lesion under comparable lighting.`,
+    );
+  }
+
   onProgress?.(1.0, "Comparison complete");
 
   return {
     registered: true,
     reason: null,
+    warnings,
     width: workBaseW,
     height: workBaseH,
     followupWidth: workFollW,

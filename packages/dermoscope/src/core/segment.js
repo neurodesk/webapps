@@ -224,8 +224,236 @@ function morphErode3x3(mask, width, height, validMask) {
   return out;
 }
 
-/** Keep the single 8-connected component with highest area * center-proximity. */
-function keepPrimaryLesionComponent(mask, width, height) {
+function solveLinear6(A, b) {
+  const M = A.map((row, i) => [...row, b[i]]);
+  for (let col = 0; col < 6; col++) {
+    let pivot = col;
+    let best = Math.abs(M[col][col]);
+    for (let r = col + 1; r < 6; r++) {
+      const v = Math.abs(M[r][col]);
+      if (v > best) {
+        best = v;
+        pivot = r;
+      }
+    }
+    if (best < 1e-10) return null;
+    if (pivot !== col) {
+      const tmp = M[col];
+      M[col] = M[pivot];
+      M[pivot] = tmp;
+    }
+    const diag = M[col][col];
+    for (let j = col; j <= 6; j++) M[col][j] /= diag;
+    for (let r = 0; r < 6; r++) {
+      if (r === col) continue;
+      const factor = M[r][col];
+      if (factor === 0) continue;
+      for (let j = col; j <= 6; j++) M[r][j] -= factor * M[col][j];
+    }
+  }
+  return M.map((row) => row[6]);
+}
+
+/**
+ * Fit a smooth 2D quadratic illumination background surface to the perilesional outer ring
+ * using 2-pass Huber-reweighted least squares. On uniform skin backgrounds the fitted surface
+ * collapses identically to the constant perilesional skin value, leaving synthetic/flat tests
+ * bit-for-bit unchanged while removing smooth dark-skin peripheral vignette shading.
+ */
+function fitPeripheralBackground(lab, rgba, width, height, validMask, skin) {
+  let minX = width;
+  let maxX = -1;
+  let minY = height;
+  let maxY = -1;
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    for (let x = 0; x < width; x++) {
+      if (!validMask[row + x]) continue;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  if (maxX <= minX || maxY <= minY) return null;
+
+  const boxW = maxX - minX;
+  const boxH = maxY - minY;
+  const cx = 0.5 * (minX + maxX);
+  const cy = 0.5 * (minY + maxY);
+  const rx = Math.max(1, 0.5 * boxW);
+  const ry = Math.max(1, 0.5 * boxH);
+  const stride = Math.max(1, Math.floor(Math.sqrt((boxW * boxH) / 4096)));
+
+  const us = [];
+  const vs = [];
+  const Ls = [];
+  const as = [];
+  const bs = [];
+  const blues = [];
+
+  for (let y = minY; y <= maxY; y += stride) {
+    const dyEdge = Math.min(y - minY, maxY - y) / Math.max(1, boxH);
+    const v = (y - cy) / ry;
+    const row = y * width;
+    for (let x = minX; x <= maxX; x += stride) {
+      const idx = row + x;
+      if (!validMask[idx]) continue;
+      const dxEdge = Math.min(x - minX, maxX - x) / Math.max(1, boxW);
+      const u = (x - cx) / rx;
+      // Sample the peripheral skin band (outer 22% edge or outside central 55% ellipse).
+      if (Math.min(dxEdge, dyEdge) <= 0.22 || u * u + v * v >= 0.3025) {
+        us.push(u);
+        vs.push(v);
+        Ls.push(lab.L[idx]);
+        as.push(lab.a[idx]);
+        bs.push(lab.b[idx]);
+        blues.push(rgba[idx * 4 + 2]);
+      }
+    }
+  }
+
+  const n = us.length;
+  if (n < 24) return null;
+
+  const sortedL = Float32Array.from(Ls).sort();
+  const lSpan = sortedL[Math.floor(n * 0.95)] - sortedL[Math.floor(n * 0.05)];
+  // Flat/uniform background: skip surface fitting so uniform cases stay bit-exact.
+  if (lSpan < 2.0) return null;
+
+  const fitChannel = (vals, minClamp, maxClamp) => {
+    let weights = new Float64Array(n).fill(1);
+    let coeffs = null;
+    for (let pass = 0; pass < 3; pass++) {
+      const A = Array.from({ length: 6 }, () => new Float64Array(6));
+      const rhs = new Float64Array(6);
+      for (let i = 0; i < n; i++) {
+        const w = weights[i];
+        if (w <= 0) continue;
+        const u = us[i];
+        const v = vs[i];
+        const basis = [1, u, v, u * u, u * v, v * v];
+        const yVal = vals[i];
+        for (let r = 0; r < 6; r++) {
+          const wr = w * basis[r];
+          rhs[r] += wr * yVal;
+          for (let c = r; c < 6; c++) A[r][c] += wr * basis[c];
+        }
+      }
+      for (let r = 0; r < 6; r++) {
+        A[r][r] += 1e-4;
+        for (let c = 0; c < r; c++) A[r][c] = A[c][r];
+      }
+      coeffs = solveLinear6(A, rhs);
+      if (!coeffs) return null;
+      if (pass < 2) {
+        const res = new Float32Array(n);
+        for (let i = 0; i < n; i++) {
+          const u = us[i];
+          const v = vs[i];
+          const pred = coeffs[0] + coeffs[1] * u + coeffs[2] * v + coeffs[3] * u * u + coeffs[4] * u * v + coeffs[5] * v * v;
+          res[i] = Math.abs(vals[i] - pred);
+        }
+        const sortedRes = Float32Array.from(res).sort();
+        const mad = Math.max(1.5, sortedRes[Math.floor(n * 0.5)] * 1.4826);
+        const huberK = 1.5 * mad;
+        for (let i = 0; i < n; i++) {
+          weights[i] = res[i] <= huberK ? 1 : huberK / res[i];
+        }
+      }
+    }
+    return { coeffs, minClamp, maxClamp };
+  };
+
+  const bounds = (arr) => {
+    const s = Float32Array.from(arr).sort();
+    return [s[Math.floor(n * 0.02)], s[Math.min(n - 1, Math.floor(n * 0.98))]];
+  };
+  const [lLo, lHi] = bounds(Ls);
+  const [aLo, aHi] = bounds(as);
+  const [bLo, bHi] = bounds(bs);
+  const [blLo, blHi] = bounds(blues);
+
+  const fitL = fitChannel(Ls, lLo, lHi);
+  const fitA = fitChannel(as, aLo, aHi);
+  const fitB = fitChannel(bs, bLo, bHi);
+  const fitBlue = fitChannel(blues, blLo, blHi);
+  if (!fitL || !fitA || !fitB || !fitBlue) return null;
+
+  const evalCh = (fit, u, v) => {
+    const c = fit.coeffs;
+    const val = c[0] + c[1] * u + c[2] * v + c[3] * u * u + c[4] * u * v + c[5] * v * v;
+    return val < fit.minClamp ? fit.minClamp : val > fit.maxClamp ? fit.maxClamp : val;
+  };
+
+  return {
+    cx,
+    cy,
+    rx,
+    ry,
+    evalAt(x, y) {
+      const u = (x - cx) / rx;
+      const v = (y - cy) / ry;
+      return {
+        L: evalCh(fitL, u, v),
+        a: evalCh(fitA, u, v),
+        b: evalCh(fitB, u, v),
+        blue: evalCh(fitBlue, u, v),
+      };
+    },
+    fallback: { L: skin.L, a: skin.a, b: skin.b, blue: medianOf(blues) },
+  };
+}
+
+/** Measure fraction of a binary mask's 4-connected boundary that touches the image edge or invalid/vignette pixels, plus centroid proximity to the frame edge. */
+function measureFrameTouchFraction(mask, width, height, validMask) {
+  let boundaryPx = 0;
+  let frameTouchPx = 0;
+  let areaPx = 0;
+  let sumX = 0;
+  let sumY = 0;
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    for (let x = 0; x < width; x++) {
+      const idx = row + x;
+      if (!mask[idx]) continue;
+      areaPx++;
+      sumX += x;
+      sumY += y;
+      const atImageEdge = x === 0 || x === width - 1 || y === 0 || y === height - 1;
+      const adjInvalid =
+        (x > 0 && !validMask[idx - 1])
+        || (x + 1 < width && !validMask[idx + 1])
+        || (y > 0 && !validMask[idx - width])
+        || (y + 1 < height && !validMask[idx + width]);
+      const adjBg =
+        atImageEdge
+        || !mask[idx - 1]
+        || !mask[idx + 1]
+        || !mask[idx - width]
+        || !mask[idx + width];
+      if (adjBg) {
+        boundaryPx++;
+        if (atImageEdge || adjInvalid) frameTouchPx++;
+      }
+    }
+  }
+  const cxFrac = areaPx > 0 ? sumX / areaPx / Math.max(1, width - 1) : 0.5;
+  const cyFrac = areaPx > 0 ? sumY / areaPx / Math.max(1, height - 1) : 0.5;
+  const centroidEdgeFrac = Math.min(cxFrac, 1 - cxFrac, cyFrac, 1 - cyFrac);
+  return {
+    boundaryPx,
+    frameTouchPx,
+    frameTouchFrac: boundaryPx > 0 ? frameTouchPx / boundaryPx : 0,
+    centroidEdgeFrac,
+  };
+}
+
+/**
+ * Keep the primary 8-connected lesion component, strongly penalizing edge-hugging shadow strips
+ * and preferring interior components over border-hugging artifacts when an interior lesion exists.
+ */
+function keepPrimaryLesionComponent(mask, width, height, validMask, validCount) {
   const count = width * height;
   const labels = new Int32Array(count);
   const queue = new Int32Array(count);
@@ -235,8 +463,7 @@ function keepPrimaryLesionComponent(mask, width, height) {
   const ry = Math.max(1, height / 2);
 
   let nextLabel = 0;
-  let bestLabel = 0;
-  let bestScore = -1;
+  const components = [];
 
   for (let start = 0; start < count; start++) {
     if (!mask[start] || labels[start]) continue;
@@ -249,6 +476,8 @@ function keepPrimaryLesionComponent(mask, width, height) {
     let area = 0;
     let sumX = 0;
     let sumY = 0;
+    let boundaryPx = 0;
+    let frameTouchPx = 0;
 
     while (head < tail) {
       const idx = queue[head++];
@@ -257,6 +486,23 @@ function keepPrimaryLesionComponent(mask, width, height) {
       area++;
       sumX += x;
       sumY += y;
+
+      const atImageEdge = x === 0 || x === width - 1 || y === 0 || y === height - 1;
+      const adjInvalid =
+        (x > 0 && !validMask[idx - 1])
+        || (x + 1 < width && !validMask[idx + 1])
+        || (y > 0 && !validMask[idx - width])
+        || (y + 1 < height && !validMask[idx + width]);
+      const adjOutside =
+        atImageEdge
+        || !mask[idx - 1]
+        || !mask[idx + 1]
+        || !mask[idx - width]
+        || !mask[idx + width];
+      if (adjOutside) {
+        boundaryPx++;
+        if (atImageEdge || adjInvalid) frameTouchPx++;
+      }
 
       const y0 = Math.max(0, y - 1);
       const y1 = Math.min(height - 1, y + 1);
@@ -278,10 +524,30 @@ function keepPrimaryLesionComponent(mask, width, height) {
     const meanY = sumY / area;
     const dist2 = ((meanX - cxImg) / rx) ** 2 + ((meanY - cyImg) / ry) ** 2;
     const centerProximity = Math.exp(-dist2);
-    const score = area * centerProximity;
-    if (score > bestScore) {
-      bestScore = score;
-      bestLabel = label;
+    const frameTouchFrac = boundaryPx > 0 ? frameTouchPx / boundaryPx : 0;
+    const borderPenalty = (1 - Math.min(0.95, frameTouchFrac)) ** 3;
+    const score = area * centerProximity * borderPenalty;
+    components.push({ label, area, frameTouchFrac, score });
+  }
+
+  const minInteriorArea = Math.max(MIN_LESION_AREA_PX, Math.round(validCount * 0.0005));
+  const hasInteriorCandidate = components.some((c) => c.area >= minInteriorArea && c.frameTouchFrac < 0.08);
+
+  let bestLabel = 0;
+  let bestScore = -1;
+  for (const comp of components) {
+    if (hasInteriorCandidate && comp.frameTouchFrac >= 0.25) continue;
+    if (comp.score > bestScore) {
+      bestScore = comp.score;
+      bestLabel = comp.label;
+    }
+  }
+  if (bestLabel === 0 && components.length > 0) {
+    for (const comp of components) {
+      if (comp.score > bestScore) {
+        bestScore = comp.score;
+        bestLabel = comp.label;
+      }
     }
   }
 
@@ -498,18 +764,36 @@ export function segmentLesion(
     );
   }
 
+  const bgSurface = fitPeripheralBackground(labPlanes, rgba, width, height, effectiveValid, skin);
   const distRaw = new Float32Array(count);
   const invLRaw = new Float32Array(count);
   const invBRaw = new Float32Array(count);
 
-  for (let i = 0; i < count; i++) {
-    if (!effectiveValid[i]) continue;
-    const dL = labPlanes.L[i] - skin.L;
-    const da = labPlanes.a[i] - skin.a;
-    const db = labPlanes.b[i] - skin.b;
-    distRaw[i] = Math.hypot(dL, da, db);
-    invLRaw[i] = 100 - labPlanes.L[i];
-    invBRaw[i] = 255 - rgba[i * 4 + 2];
+  if (bgSurface) {
+    for (let y = 0; y < height; y++) {
+      const row = y * width;
+      for (let x = 0; x < width; x++) {
+        const i = row + x;
+        if (!effectiveValid[i]) continue;
+        const bg = bgSurface.evalAt(x, y);
+        const dL = labPlanes.L[i] - bg.L;
+        const da = labPlanes.a[i] - bg.a;
+        const db = labPlanes.b[i] - bg.b;
+        distRaw[i] = Math.hypot(dL, da, db);
+        invLRaw[i] = bg.L - labPlanes.L[i];
+        invBRaw[i] = bg.blue - rgba[i * 4 + 2];
+      }
+    }
+  } else {
+    for (let i = 0; i < count; i++) {
+      if (!effectiveValid[i]) continue;
+      const dL = labPlanes.L[i] - skin.L;
+      const da = labPlanes.a[i] - skin.a;
+      const db = labPlanes.b[i] - skin.b;
+      distRaw[i] = Math.hypot(dL, da, db);
+      invLRaw[i] = 100 - labPlanes.L[i];
+      invBRaw[i] = 255 - rgba[i * 4 + 2];
+    }
   }
 
   const normDist = robustNormalize(distRaw, effectiveValid, { minSpan: 8 });
@@ -550,7 +834,7 @@ export function segmentLesion(
   const closed = morphErode3x3(morphDilate3x3(binary, width, height, effectiveValid), width, height, effectiveValid);
   const cleaned = morphDilate3x3(morphErode3x3(closed, width, height, effectiveValid), width, height, effectiveValid);
 
-  const primary = keepPrimaryLesionComponent(cleaned, width, height);
+  const primary = keepPrimaryLesionComponent(cleaned, width, height, effectiveValid, validCount);
   const mask = fillInternalHoles(primary, width, height, effectiveValid);
 
   let areaPx = 0;
@@ -615,6 +899,20 @@ export function segmentLesion(
       appliedThreshold,
       contrastScore,
       "No lesion detected: insufficient foreground-to-background contrast.",
+      { foregroundBackgroundDeltaE },
+    );
+  }
+
+  const { frameTouchFrac, centroidEdgeFrac } = measureFrameTouchFraction(mask, width, height, effectiveValid);
+  if (frameTouchFrac >= 0.40 || (frameTouchFrac >= 0.20 && centroidEdgeFrac < 0.08)) {
+    return failedSegmentation(
+      count,
+      labPlanes,
+      skin,
+      autoThreshold,
+      appliedThreshold,
+      contrastScore,
+      "No reliable lesion detected: most of the segmented boundary lies along the image or vignette edge.",
       { foregroundBackgroundDeltaE },
     );
   }

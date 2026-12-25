@@ -48,6 +48,119 @@ function computeSignedGradientCorrelation(bGray, fGray, width, height, validMask
   return dot / Math.sqrt(normB * normF);
 }
 
+function computePearsonNcc(bGray, fGray, validMask) {
+  let count = 0;
+  let sumB = 0;
+  let sumF = 0;
+  for (let i = 0; i < validMask.length; i++) {
+    if (!validMask[i]) continue;
+    sumB += bGray[i];
+    sumF += fGray[i];
+    count++;
+  }
+  if (count < 16) return 0;
+  const meanB = sumB / count;
+  const meanF = sumF / count;
+  let num = 0;
+  let denB = 0;
+  let denF = 0;
+  for (let i = 0; i < validMask.length; i++) {
+    if (!validMask[i]) continue;
+    const db = bGray[i] - meanB;
+    const df = fGray[i] - meanF;
+    num += db * df;
+    denB += db * db;
+    denF += df * df;
+  }
+  if (denB <= 1e-6 || denF <= 1e-6) return 0;
+  return num / Math.sqrt(denB * denF);
+}
+
+/**
+ * When either image has a dark border-connected circular/corner dermoscope vignette,
+ * build an interior verification mask eroded inward from the dark-vignette boundary
+ * so smooth lens-edge falloff cannot produce spurious alignment between unrelated lesions.
+ * Returns null for ordinary unvignetted rectangular frames.
+ */
+function buildInteriorVerificationMask(bGray, fGray, mutualValid, width, height) {
+  const n = width * height;
+  const darkCutoff = 35;
+  const isBorderDark = (idx) => !mutualValid[idx] || bGray[idx] < darkCutoff || fGray[idx] < darkCutoff;
+
+  const vignette = new Uint8Array(n);
+  const queue = new Int32Array(n);
+  let head = 0;
+  let tail = 0;
+  const seed = (idx) => {
+    if (!vignette[idx] && isBorderDark(idx)) {
+      vignette[idx] = 1;
+      queue[tail++] = idx;
+    }
+  };
+  for (let x = 0; x < width; x++) {
+    seed(x);
+    seed((height - 1) * width + x);
+  }
+  for (let y = 1; y < height - 1; y++) {
+    seed(y * width);
+    seed(y * width + (width - 1));
+  }
+  while (head < tail) {
+    const idx = queue[head++];
+    const x = idx % width;
+    const y = (idx - x) / width;
+    if (x > 0) seed(idx - 1);
+    if (x + 1 < width) seed(idx + 1);
+    if (y > 0) seed(idx - width);
+    if (y + 1 < height) seed(idx + width);
+  }
+
+  // Only erode when a genuine dark vignette covers >= 1.5% of the frame (leaves normal rectangular scans untouched).
+  if (tail < n * 0.015) return null;
+
+  // 2-pass Manhattan distance transform from the dark vignette mask.
+  const inf = width + height;
+  const dist = new Int32Array(n);
+  for (let i = 0; i < n; i++) dist[i] = vignette[i] ? 0 : inf;
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    for (let x = 0; x < width; x++) {
+      const idx = row + x;
+      let d = dist[idx];
+      if (x > 0 && dist[idx - 1] + 1 < d) d = dist[idx - 1] + 1;
+      if (y > 0 && dist[idx - width] + 1 < d) d = dist[idx - width] + 1;
+      dist[idx] = d;
+    }
+  }
+  for (let y = height - 1; y >= 0; y--) {
+    const row = y * width;
+    for (let x = width - 1; x >= 0; x--) {
+      const idx = row + x;
+      let d = dist[idx];
+      if (x + 1 < width && dist[idx + 1] + 1 < d) d = dist[idx + 1] + 1;
+      if (y + 1 < height && dist[idx + width] + 1 < d) d = dist[idx + width] + 1;
+      dist[idx] = d;
+    }
+  }
+
+  const margin = Math.max(8, Math.round(Math.min(width, height) * 0.12));
+  const interior = new Uint8Array(n);
+  let mutualCount = 0;
+  let interiorCount = 0;
+  for (let i = 0; i < n; i++) {
+    if (!mutualValid[i]) continue;
+    mutualCount++;
+    if (dist[i] > margin) {
+      interior[i] = 1;
+      interiorCount++;
+    }
+  }
+  if (interiorCount < Math.max(MIN_ABS_SUPPORT, Math.round(mutualCount * 0.15))) {
+    return null;
+  }
+  return interior;
+}
+
 /**
  * Compute the minimum Pearson NCC across all RGB channels that carry non-trivial variance
  * in both aligned images. Rejects random color textures that accidentally align luminance
@@ -919,6 +1032,20 @@ export function registerImages(
   if (gradientNcc < minGradientNcc || minChNcc < minChannelNcc) {
     onProgress?.(1.0);
     return fail(LOW_CORRELATION_FAILURE_REASON);
+  }
+  const interiorMask = buildInteriorVerificationMask(bGray, warpedGray, mutualValid, bw, bh);
+  if (interiorMask) {
+    const interiorNcc = computePearsonNcc(bGray, warpedGray, interiorMask);
+    const interiorGradNcc = computeSignedGradientCorrelation(bGray, warpedGray, bw, bh, interiorMask);
+    const interiorMinChNcc = computeMinChannelNcc(baselineRgba, warped.rgba, bw, bh, interiorMask);
+    if (
+      interiorNcc < minAlignedNcc
+      || interiorGradNcc < minGradientNcc
+      || interiorMinChNcc < minChannelNcc
+    ) {
+      onProgress?.(1.0);
+      return fail(LOW_CORRELATION_FAILURE_REASON);
+    }
   }
   onProgress?.(1.0);
 

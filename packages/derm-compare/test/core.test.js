@@ -760,3 +760,85 @@ test("exact 63x63 crop from a 4096x512 frame stays at source pitch and reports 0
   assert.equal(res.height, bh);
   assert.ok(Math.abs(res.metrics.areaChangePct) < 1, `expected ~0% area change, got ${res.metrics.areaChangePct}%`);
 });
+
+test("two unrelated lesions inside a round dermoscope vignette are refused while a true pair in a round FOV aligns", () => {
+  const w = 224;
+  const h = 224;
+  const applyRoundFov = (rgba) => {
+    const out = new Uint8ClampedArray(rgba);
+    const cx = (w - 1) * 0.5;
+    const cy = (h - 1) * 0.5;
+    const rBlack = 98;
+    const rShade = 72;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const r = Math.hypot(x - cx, y - cy);
+        const p = (y * w + x) * 4;
+        if (r >= rBlack) {
+          out[p] = 2;
+          out[p + 1] = 2;
+          out[p + 2] = 2;
+        } else if (r > rShade) {
+          const t = (r - rShade) / (rBlack - rShade);
+          const factor = Math.max(0.06, 1 - 0.88 * t * t);
+          out[p] = Math.round(out[p] * factor);
+          out[p + 1] = Math.round(out[p + 1] * factor);
+          out[p + 2] = Math.round(out[p + 2] * factor);
+        }
+      }
+    }
+    return out;
+  };
+
+  // Unrelated lesion A (horizontal dark bar on upper-left) vs unrelated lesion B (vertical bright/dark split on lower-right).
+  const lesionA = makeSyntheticDermoscopy({
+    width: w,
+    height: h,
+    centerOffsetX: -22,
+    centerOffsetY: -18,
+    radiusX: 34,
+    radiusY: 16,
+    lesionRgb: [65, 38, 28],
+    skinRgb: [215, 178, 154],
+  });
+  const lesionB = makeSyntheticDermoscopy({
+    width: w,
+    height: h,
+    centerOffsetX: 24,
+    centerOffsetY: 20,
+    radiusX: 16,
+    radiusY: 34,
+    lesionRgb: [148, 86, 62],
+    skinRgb: [190, 152, 134],
+  });
+
+  const roundA = applyRoundFov(lesionA);
+  const roundB = applyRoundFov(lesionB);
+  const wrongPair = runComparison({
+    baselineRgba: roundA,
+    baselineWidth: w,
+    baselineHeight: h,
+    followupRgba: roundB,
+    followupWidth: w,
+    followupHeight: h,
+    settings: { normalizeColor: true, suppressHair: false, allowScale: false, maxAngle: 15 },
+  });
+  assert.equal(wrongPair.registered, false, "unrelated lesions sharing a round dermoscope vignette must be refused");
+  assert.equal(wrongPair.reason, LOW_CORRELATION_FAILURE_REASON);
+  assert.equal(wrongPair.metrics, null);
+
+  // Control: true sequential pair of the same lesion inside a round dermoscope FOV must still align cleanly.
+  const shiftedSame = applyRoundFov(transformImage(lesionA, w, h, { dx: 5, dy: -4, angleDeg: 6, scale: 1 }));
+  const truePair = runComparison({
+    baselineRgba: roundA,
+    baselineWidth: w,
+    baselineHeight: h,
+    followupRgba: shiftedSame,
+    followupWidth: w,
+    followupHeight: h,
+    settings: { normalizeColor: true, suppressHair: false, allowScale: false, maxAngle: 15 },
+  });
+  assert.equal(truePair.registered, true, "true sequential pair inside round dermoscope FOV must still align");
+  assert.ok(truePair.registration.alignedNcc > 0.85, `alignedNcc=${truePair.registration.alignedNcc}`);
+  assert.deepEqual(truePair.warnings, [], "high-confidence pair should emit no alignment warnings");
+});
