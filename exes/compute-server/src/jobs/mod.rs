@@ -215,8 +215,12 @@ struct ProjectFiles {
 
 /// The line in a job's log that says why it does not get the GPU, which it could
 /// also have used.
-fn on_the_cpu(gpu: &GpuInfo) -> Option<String> {
-    let reason = gpu.problem()?.reason;
+fn on_the_cpu(gpu: &GpuInfo, cpu: bool) -> Option<String> {
+    let reason = if cpu {
+        "The server was started with --cpu".to_string()
+    } else {
+        gpu.problem()?.reason
+    };
     let note = format!("{reason}; running on the CPU");
     Some(crate::runner::simulate::log_line("WARNING", &note))
 }
@@ -902,7 +906,7 @@ impl JobStore {
         request.resume = resume;
         Ok(Started {
             gpu_optional: job.tool.gpu_optional(),
-            on_the_cpu: on_the_cpu(&gpu).filter(|_| job.tool.gpu_optional()),
+            on_the_cpu: on_the_cpu(&gpu, self.options.cpu).filter(|_| job.tool.gpu_optional()),
             request,
             cancel: job.cancel.clone(),
             log_path: Some(job.dir.join("out").join("log.txt")),
@@ -961,7 +965,7 @@ impl JobStore {
                     state: GpuState::Refused(error.clone()),
                     name: None,
                 };
-                let _ = on_the_cpu(&refused).map(|line| context.lines.send(line));
+                let _ = on_the_cpu(&refused, false).map(|line| context.lines.send(line));
                 request.gpu = false;
                 outcome = self.runner.run(request, context.clone()).await;
             }
@@ -1065,11 +1069,12 @@ impl JobStore {
                 }
             },
             Ok(RunOutcome::Exited(code)) => {
+                let mut message = format!("{tool_name} exited with status {code}");
+                if let Some(error) = last_error(job) {
+                    message = format!("{message}: {error}");
+                }
                 job.state = State::Failed;
-                job.error = Some(JobError::new(
-                    "tool-failed",
-                    format!("{tool_name} exited with status {code}"),
-                ));
+                job.error = Some(JobError::new("tool-failed", message));
             }
             Ok(RunOutcome::GpuRefused(error)) => {
                 let gpu = GpuInfo {
@@ -1230,6 +1235,20 @@ fn rename_outputs(out_dir: &Path, names: &[(&str, &str)]) -> std::io::Result<()>
         }
     }
     Ok(())
+}
+
+/// The error among the last lines of a failed job's log, which says more than
+/// the exit status. In a Python traceback that is the line after the indented ones.
+fn last_error(job: &Job) -> Option<String> {
+    const LAST: usize = 10;
+    // The message is the last line even when the kept log is full.
+    let lines = job.log.iter().rev().take(LAST).map(|(line, _)| line);
+    job.message.iter().chain(lines).find_map(|line| {
+        let level = job.tool.parse_log_line(&job.validated, line).level;
+        let (_, text) = tools::split_python_log(line);
+        let context = text.starts_with(char::is_whitespace) || text.starts_with("Traceback");
+        (level == LogLevel::Error && !context).then(|| crate::detect::said(text))
+    })
 }
 
 /// The declared outputs of a succeeded file tool's job.

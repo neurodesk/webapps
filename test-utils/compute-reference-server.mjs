@@ -531,7 +531,7 @@ export function startReferenceServer({
     if (job.cancelled) return finish(job, 'cancelled');
     if (wantsFailure) {
       log(job, 'error', `Unhandled exception:\n${wantsFailure}`);
-      return finish(job, 'failed', { code: 'tool-failed', message: 'nesvor exited with status 1' });
+      return finish(job, 'failed', { code: 'tool-failed', message: `nesvor exited with status 1: ${wantsFailure}` });
     }
     log(job, 'info', 'Results saving starts ...');
     progress(job, 0.92, 'Sampling volume');

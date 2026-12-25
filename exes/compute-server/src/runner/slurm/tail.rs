@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
+use crate::runner::process::plain;
 use crate::runner::LineSink;
 
 struct Followed {
@@ -104,7 +105,7 @@ impl Tail {
                 text.push_str(&String::from_utf8_lossy(&std::mem::take(&mut file.partial)));
             }
             for line in text.split('\n') {
-                for piece in line.split('\r') {
+                for piece in plain(line).split('\r') {
                     let piece = piece.trim_end();
                     if !piece.is_empty() {
                         let _ = sink.send(piece.to_string());

@@ -216,7 +216,8 @@ fn listed(smi: &Probe) -> GpuInfo {
 }
 
 /// The line of a command's `output` that says what went wrong, for a message:
-/// Docker's own error, or else the last line.
+/// Docker's own error, or else the last one marked as an error, as Apptainer's
+/// are, or else the last line.
 pub fn said(output: &str) -> String {
     let lines = || {
         output
@@ -226,6 +227,12 @@ pub fn said(output: &str) -> String {
     };
     let line = lines()
         .find_map(|line| line.strip_prefix("docker: "))
+        .or_else(|| {
+            lines().rev().find_map(|line| {
+                let (level, error) = line.split_once(':')?;
+                matches!(level.trim_end(), "FATAL" | "ERROR").then(|| error.trim_start())
+            })
+        })
         .or_else(|| lines().next_back())
         .unwrap_or("no output");
     let line = line

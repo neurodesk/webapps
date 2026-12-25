@@ -18,6 +18,8 @@ pub const REMOVAL: Duration = Duration::from_secs(20);
 pub enum KillStrategy {
     /// Kill the child process.
     KillChild,
+    /// Let Apptainer end the container, so that it also unmounts the image.
+    Apptainer,
     /// Kill the child process, `docker run`, and then remove its container,
     /// which would outlive it. The container is also removed when `docker run`
     /// fails by itself.
@@ -28,6 +30,10 @@ pub enum KillStrategy {
         limit: Duration,
     },
 }
+
+/// How long Apptainer may take to end after each of the two ways to ask it.
+#[cfg(unix)]
+const APPTAINER_END: Duration = Duration::from_secs(3);
 
 /// Spawns `program args…` with piped stdout and stderr, reports the job
 /// running once spawned, forwards every line, and resolves when the process
@@ -71,6 +77,11 @@ pub async fn run_process(
         _ = cancel.cancelled() => {
             cancelled = true;
             #[cfg(unix)]
+            if matches!(kill, KillStrategy::Apptainer) {
+                // Without a `kill` program only the way below is left.
+                let _ = end_apptainer(&mut child).await;
+            }
+            #[cfg(unix)]
             if let Some(pid) = child.id() {
                 let group = format!("-{pid}");
                 let killed = Command::new("kill").args(["-KILL", "--", &group]).status().await;
@@ -112,6 +123,56 @@ pub async fn run_process(
     Ok(RunOutcome::Exited(exit_code(status)))
 }
 
+/// Ends `apptainer exec` in a way that lets it unmount its image. The program
+/// that serves the mount, `squashfuse_ll`, has a process group of its own: a
+/// kill of the job's group misses it and stops Apptainer before it can end it.
+/// Leaves an Apptainer that does not end to the caller.
+#[cfg(unix)]
+async fn end_apptainer(child: &mut tokio::process::Child) -> io::Result<()> {
+    let Some(pid) = child.id() else {
+        return Ok(());
+    };
+    let kill = |signal: &str, pid: u32| {
+        let mut command = Command::new("kill");
+        command.args([signal, &pid.to_string()]);
+        command.stderr(Stdio::null()).status()
+    };
+    kill("-TERM", pid).await?;
+    if tokio::time::timeout(APPTAINER_END, child.wait())
+        .await
+        .is_ok()
+    {
+        return Ok(());
+    }
+    // Apptainer ignores the request while it starts, and the tool may ignore it
+    // too. Without its first process the container is gone.
+    for first in first_processes(pid) {
+        kill("-KILL", first).await?;
+    }
+    let _ = tokio::time::timeout(APPTAINER_END, child.wait()).await;
+    Ok(())
+}
+
+/// The children of `leader` in its own process group.
+#[cfg(unix)]
+fn first_processes(leader: u32) -> Vec<u32> {
+    let Ok(processes) = std::fs::read_dir("/proc") else {
+        return Vec::new();
+    };
+    let leader = leader.to_string();
+    processes
+        .flatten()
+        .filter_map(|entry| entry.file_name().to_str()?.parse().ok())
+        .filter(|pid: &u32| {
+            // `pid (name) state parent group …`, where the name can hold anything.
+            let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+            let fields = stat.rsplit_once(") ").map_or("", |(_, fields)| fields);
+            let mut fields = fields.split_whitespace().skip(1);
+            fields.next() == Some(&leader) && fields.next() == Some(&leader)
+        })
+        .collect()
+}
+
 struct Forwarders(Vec<tokio::task::JoinHandle<()>>);
 
 impl Drop for Forwarders {
@@ -136,6 +197,18 @@ fn exit_code(status: std::process::ExitStatus) -> i32 {
     -1
 }
 
+/// `text` without terminal codes such as colours, which Apptainer prints into
+/// a pipe too.
+pub(super) fn plain(text: &str) -> String {
+    let mut parts = text.split("\x1b[");
+    let mut plain = parts.next().unwrap_or_default().to_string();
+    for part in parts {
+        let code = part.find(|end: char| ('@'..='~').contains(&end));
+        plain.push_str(code.map_or("", |end| &part[end + 1..]));
+    }
+    plain
+}
+
 async fn forward_lines<R: AsyncRead + Unpin + Send + 'static>(reader: Option<R>, sink: LineSink) {
     let Some(reader) = reader else {
         return;
@@ -144,7 +217,7 @@ async fn forward_lines<R: AsyncRead + Unpin + Send + 'static>(reader: Option<R>,
     loop {
         match lines.next_line().await {
             Ok(Some(line)) => {
-                for piece in line.split('\r') {
+                for piece in plain(&line).split('\r') {
                     let trimmed = piece.trim_end();
                     if trimmed.is_empty() {
                         continue;
@@ -301,18 +374,16 @@ fn bounded_command(
     if let Some(mut stdout) = child.stdout.take() {
         std::thread::spawn(move || {
             let mut bytes = Vec::new();
-            let _ = stdout.read_to_end(&mut bytes);
-            read.send(bytes)
+            read.send(stdout.read_to_end(&mut bytes).map(|_| bytes))
         });
     }
     loop {
         if let Some(status) = child.try_wait()? {
             if let Ok(stdout) = output.try_recv() {
-                let stderr = Vec::new();
                 return Ok(std::process::Output {
                     status,
-                    stdout,
-                    stderr,
+                    stdout: stdout?,
+                    stderr: Vec::new(),
                 });
             }
         }
@@ -381,6 +452,45 @@ mod tests {
                 "descendant still live: {stat}"
             );
         }
+    }
+
+    /// `script` stands in for Apptainer and removes the file `$0`, its mount,
+    /// when it can end by itself.
+    async fn left_behind_by_cancelled_apptainer(script: &str) -> bool {
+        let dir = tempfile::tempdir().unwrap();
+        let mount = dir.path().join("mount");
+        std::fs::write(&mount, "").unwrap();
+        let (sink, mut lines) = tokio::sync::mpsc::unbounded_channel();
+        let cancel = CancellationToken::new();
+        let context = context(sink, cancel.clone());
+        let args = ["-c".into(), script.into(), mount.display().to_string()];
+        let task = tokio::spawn(async move {
+            run_process("sh", &args, context, KillStrategy::Apptainer).await
+        });
+        assert_eq!(lines.recv().await.unwrap(), "ready");
+        cancel.cancel();
+        let outcome = tokio::time::timeout(4 * APPTAINER_END, task).await;
+        assert_eq!(outcome.unwrap().unwrap().unwrap(), RunOutcome::Cancelled);
+        mount.exists()
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_apptainer_can_unmount_its_image() {
+        let (asked, stubborn, stuck) = tokio::join!(
+            left_behind_by_cancelled_apptainer(
+                r#"trap 'rm "$0"; exit 143' TERM; echo ready; while :; do sleep 0.1; done"#
+            ),
+            left_behind_by_cancelled_apptainer(r#"trap '' TERM; echo ready; sleep 60; rm "$0""#),
+            left_behind_by_cancelled_apptainer(
+                r#"trap '' TERM; echo ready; while :; do sleep 60; done"#
+            ),
+        );
+        assert!(!asked, "Apptainer ends when it is asked to");
+        assert!(
+            !stubborn,
+            "Apptainer ends after the container's first process"
+        );
+        assert!(stuck, "an Apptainer that does not end is killed");
     }
 
     /// Docker with a file for each container, all named after what they do:

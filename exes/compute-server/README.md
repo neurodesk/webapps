@@ -56,11 +56,12 @@ owner-readable `sessions.json`; do not edit it while the service is running.
 `neurodesk-compute doctor` takes the same flags as `serve`, so pass the ones you
 will start the server with (`--runner`, `--cpu`, `--image`). It checks the host:
 Docker, `nvidia-smi`, Apptainer and a native `nesvor`, whether `serve` accepts the
-flags, and whether Docker can pass the GPU to a container. It then reports each tool
-as ready or not. A tool is ready when the selected runner offers it, its image is
-present and, if it needs a GPU, nothing shows that its jobs cannot use one. When the
-check of the GPU does not settle it, `doctor` says so and why; jobs are then tried on
-the GPU. Under a tool that is not ready it prints the command or step that fixes it:
+flags, whether Docker can pass the GPU to a container, and whether Apptainer starts a
+container with the flags of a job. It then reports each tool as ready or not. A tool is
+ready when the selected runner offers it, its image is present and, if it needs a GPU,
+nothing shows that its jobs cannot use one. When the check of the GPU does not settle
+it, `doctor` says so and why; jobs are then tried on the GPU. Under a tool that is not
+ready it prints the command or step that fixes it:
 
 ```
 tools:
@@ -77,8 +78,9 @@ tools:
 A host set up for one tool therefore passes. Read the tool's own line to find out
 about a particular one. `doctor` does not look inside images and starts no job. With
 Docker it may start a container that runs `nvidia-smi` and exits, once for each image
-that uses the GPU. For a Slurm cluster it checks only the flags, the Slurm commands
-and that the image exists; use `check-slurm` for the rest.
+that uses the GPU. With Apptainer it runs `true` in the image. For a Slurm cluster it
+checks only the flags, the Slurm commands and that the image exists; use `check-slurm`
+for the rest.
 
 ## Using it from a browser
 

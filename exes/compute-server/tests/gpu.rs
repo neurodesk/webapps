@@ -12,6 +12,7 @@ use compute_server::api::new_job_id;
 use compute_server::config::{RunnerKind, ServeConfig};
 use compute_server::detect;
 use compute_server::gpu::{Gpu, GpuState};
+use compute_server::runner::apptainer::{self, Start};
 use compute_server::server::{self, Running};
 use compute_server::tools;
 use reqwest::multipart::{Form, Part};
@@ -148,6 +149,37 @@ case "$image" in
 esac
 "#;
 
+/// Apptainer for images named after what they show. `refused` never starts, as
+/// inside another container, and `hangs` does not end; the others run anything
+/// but `true` as a job.
+const APPTAINER: &str = r#"#!/bin/sh
+[ "$1 $2" = 'exec --containall' ] || exit 9
+while [ "$1" = "${1%.simg}" ]; do
+  case "$1" in *:/job) out=${1%:/job}/out ;; esac
+  shift
+done
+if [ "$(basename "$1")" = refused.simg ]; then
+  echo 'INFO:    Converting SIF file to temporary sandbox...' >&2
+  printf '\033[31mFATAL:  \033[0m container creation failed: %s\n\033[0m\n' \
+    'mount proc->/proc error: operation not permitted' >&2
+  printf '\033[34mINFO:   \033[0m Cleaning up image...\n' >&2
+  exit 255
+fi
+[ "$(basename "$1")" != hangs.simg ] || exec sleep 60
+[ "$2" != true ] || exit 0
+case "$(basename "$1")" in
+  works.simg) echo volume > "$out/volume.nii.gz" ;;
+  killed.simg) echo '2026-01-01 10:00:00 [INFO] NeSVoR training starts.'; exit 137 ;;
+  raises.simg) cat >&2 <<'END'
+Traceback (most recent call last):
+  File "/usr/local/bin/nesvor", line 8, in <module>
+    raise RuntimeError("CUDA out of memory")
+RuntimeError: CUDA out of memory
+END
+    exit 1 ;;
+esac
+"#;
+
 /// Puts the stand-ins first on `PATH`, and the package where Python finds it;
 /// every test calls this before it starts a server, so nothing reads the
 /// environment while it changes.
@@ -158,6 +190,7 @@ fn stand_ins() -> &'static Path {
         for (name, script) in [
             ("nesvor", NESVOR),
             ("docker", DOCKER),
+            ("apptainer", APPTAINER),
             ("nvidia-smi", "#!/bin/sh\necho 'Test GPU'\n"),
         ] {
             let path = dir.path().join(name);
@@ -349,6 +382,45 @@ async fn nesvor_succeeds_on_the_gpu() {
 }
 
 #[tokio::test]
+async fn a_failed_job_says_why_its_tool_or_apptainer_stopped() {
+    for (image, error) in [
+        ("works", Value::Null),
+        (
+            "refused",
+            json!("nesvor exited with status 255: container creation failed: mount proc->/proc error: operation not permitted"),
+        ),
+        (
+            "raises",
+            json!("nesvor exited with status 1: RuntimeError: CUDA out of memory"),
+        ),
+        // The last line of its log is no error.
+        ("killed", json!("nesvor exited with status 137")),
+    ] {
+        let data = tempfile::tempdir().unwrap();
+        let server = Server::start(data.path(), |config| {
+            config.runner = RunnerKind::Apptainer;
+            config.image = format!("/images/{image}.simg");
+        })
+        .await;
+        let job = server.run(&nesvor(), "stack-0").await;
+        assert_eq!(job["error"]["message"], error, "{job}");
+        server.running.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn the_check_of_apptainer_ends_when_apptainer_hangs() {
+    stand_ins();
+    let data = tempfile::tempdir().unwrap();
+    let mut config = ServeConfig::simulated(data.path().to_path_buf(), CODE);
+    config.image = "/images/hangs.simg".into();
+    let limit = Duration::from_millis(300);
+    let check = apptainer::start(&config, limit);
+    let start = tokio::time::timeout(Duration::from_secs(30), check).await;
+    assert_eq!(start.unwrap(), Start::Unknown(limit));
+}
+
+#[tokio::test]
 async fn without_a_gpu_only_tools_that_need_one_are_refused() {
     let data = tempfile::tempdir().unwrap();
     let missing = Gpu::fixed(GpuState::Missing("nvidia-smi is not installed".into()));
@@ -367,6 +439,25 @@ async fn without_a_gpu_only_tools_that_need_one_are_refused() {
     for (spec, part) in [(sct(), "cord"), (histo2mri(), "mri")] {
         let job = server.run(&spec, part).await;
         assert_eq!(job["status"], "succeeded", "{job}");
+    }
+    server.running.shutdown().await;
+}
+
+#[tokio::test]
+async fn the_log_says_that_the_server_was_started_for_the_cpu() {
+    let data = tempfile::tempdir().unwrap();
+    let server = Server::start(data.path(), |config| {
+        config.runner = RunnerKind::Docker;
+        config.image = "works".into();
+        config.cpu = true;
+    })
+    .await;
+    for (spec, part, note) in [(histo2mri(), "mri", true), (sct(), "cord", false)] {
+        let job = server.run(&spec, part).await;
+        assert_eq!(job["status"], "succeeded", "{job}");
+        let log = server.text(&job, "outputs/log.txt").await;
+        let named = log.contains("The server was started with --cpu; running on the CPU");
+        assert_eq!(named, note, "{log}");
     }
     server.running.shutdown().await;
 }
@@ -674,6 +765,24 @@ fn doctor_exits_with_0_only_when_serve_would_start_with_a_tool_that_is_ready() {
         "/none.pem",
     ];
     doctor(&certificate, "", 1, &["cannot use certificate", refuses]);
+
+    // Apptainer can be installed where it may not start a container.
+    let images = tempfile::tempdir().unwrap();
+    let image = |name: &str| images.path().join(name).display().to_string();
+    for name in ["works.simg", "refused.simg"] {
+        std::fs::write(image(name), "").unwrap();
+    }
+    let starts = "[ok] container in Apptainer: starts";
+    let works = image("works.simg");
+    doctor(&["apptainer", "--image", &works], "", 0, &[starts, ready]);
+    let refused = image("refused.simg");
+    let error = "[--] NeSVoR (nesvor): not ready; Apptainer cannot start a container (container \
+                 creation failed: mount proc->/proc error: operation not permitted)";
+    let fix = "fix: run the server where Apptainer may create isolated containers";
+    doctor(&["apptainer", "--image", &refused], "", 1, &[error, fix]);
+    let missing = image("missing.simg");
+    let pull = format!("fix: apptainer pull {missing}");
+    doctor(&["apptainer", "--image", &missing], "", 1, &[&pull]);
 
     // A CPU job outside a container starts python3, whose NeSVoR counts.
     let cpu = ["native", "--cpu"];

@@ -344,6 +344,8 @@ test("the log names the GPU that histo2mri gets, which can differ from the serve
   await expect(log).toContainText("Run on compute server", { timeout: 30000 });
   const lines = (await log.textContent()).match(/(?:CPU, cannot use|GPU) Test GPU/g);
   expect(lines).toEqual(["CPU, cannot use Test GPU", "CPU, cannot use Test GPU"]);
+  await page.locator("#cancelButton").click();
+  await expect(page.locator("#statusText")).toHaveText("Compute server run cancelled", { timeout: 30000 });
 });
 
 test("the footer × cancels the server job, the form unlocks, and a re-run succeeds", async ({ page }) => {
