@@ -33,13 +33,34 @@ function fatalError(message, cause) {
   return error;
 }
 
+function summarizePackageErrors(lines, fallback) {
+  const cleaned = [];
+  for (const raw of lines) {
+    for (const part of String(raw ?? '').split(/\r?\n/)) {
+      const line = part.trim();
+      if (!line || /^at\s/.test(line)) continue;
+      if (!cleaned.includes(line)) cleaned.push(line);
+    }
+  }
+  if (fallback) {
+    const joined = cleaned.join(' ');
+    const first = String(fallback).split(/\r?\n/).map(s => s.trim()).find(s => s && !/^at\s/.test(s));
+    if (first && !cleaned.includes(first) && !joined.includes(first)) cleaned.push(first);
+  }
+  const detail = cleaned.join(' ').replace(/\s+/g, ' ').trim();
+  const base = 'Could not download the analysis software. Check the connection and run again.';
+  if (!detail) return base;
+  const trimmed = detail.length > 220 ? detail.slice(0, 217) + '…' : detail;
+  return base + ' (' + trimmed + ')';
+}
+
 function getPyodide() {
   if (!pyodidePromise) {
     pyodidePromise = import(/* @vite-ignore */ indexURL + 'pyodide.mjs')
       .then(({ loadPyodide }) => loadPyodide({ indexURL }))
       .catch(error => {
         pyodidePromise = null;
-        throw fatalError(error?.message || 'Failed to load Python runtime.', error);
+        throw fatalError(summarizePackageErrors([], error?.message || 'Failed to load Python runtime.'), error);
       });
   }
   return pyodidePromise;
@@ -87,15 +108,20 @@ export function createPythonAnalysis(commonSource, library, source, { loadRuntim
     }
     const py = await acquireRuntime();
     if (pkg && !localPackages.has(pkg)) {
+      const loadErrors = [];
       try {
         await py.loadPackage(pkg, {
-          errorCallback: error => {
-            throw new Error(String(error));
+          errorCallback: message => {
+            const text = String(message ?? '').trim();
+            if (text) loadErrors.push(text);
           },
         });
+        if (loadErrors.length) {
+          throw new Error(loadErrors.join(' '));
+        }
       } catch (error) {
         resetRuntime();
-        throw fatalError(error?.message || 'Failed to load ' + pkg + '.', error);
+        throw fatalError(summarizePackageErrors(loadErrors, error?.message || 'Failed to load ' + pkg + '.'), error);
       }
       localPackages.add(pkg);
     }

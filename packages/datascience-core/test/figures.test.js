@@ -686,3 +686,33 @@ test('25-category confusion matrix fits inside 320x250 phone canvas, distributio
   assert.ok(svgTexts(nullBar.svg).includes('—'));
   assert.match(nullBar.regions[2].label, /const · Corrected item-total correlation unavailable/);
 });
+
+test('ISO timestamp and shared-prefix x-axis ticks render distinct readable labels without collapsing to a common prefix', () => {
+  const multiDayLabels = Array.from({ length: 800 }, (_, i) => {
+    const day = String(1 + Math.floor(i / 27)).padStart(2, '0');
+    const hour = String(i % 24).padStart(2, '0');
+    return `2026-10-${day}T${hour}:15:00.000Z`;
+  });
+  const values = multiDayLabels.map((_, i) => 1 + (i % 5));
+  const multiDay = renderSvg({ type: 'line', x: 'time', y: 'mag', labels: multiDayLabels, values }, 800, 352);
+  const dateTicks = svgTexts(multiDay.svg).filter(t => /^2026-10-\d{2}$/.test(t));
+  assert.ok(dateTicks.length >= 4);
+  assert.equal(new Set(dateTicks).size, dateTicks.length);
+  assert.ok(svgTexts(multiDay.svg).every(t => t !== '2026-1…'));
+
+  const sameDayLabels = Array.from({ length: 120 }, (_, i) => {
+    const hour = String(Math.floor(i / 5)).padStart(2, '0');
+    const min = String((i % 5) * 12).padStart(2, '0');
+    return `2026-10-15T${hour}:${min}:00.000Z`;
+  });
+  const sameDay = renderSvg({ type: 'line', x: 'time', y: 'mag', labels: sameDayLabels, values: sameDayLabels.map((_, i) => i) }, 800, 352);
+  const timeTicks = svgTexts(sameDay.svg).filter(t => /^\d{2}:\d{2}$/.test(t));
+  assert.ok(timeTicks.length >= 4);
+  assert.equal(new Set(timeTicks).size, timeTicks.length);
+
+  const prefixed = Array.from({ length: 120 }, (_, i) => `experiment_cohort_2026_sample_${String(i + 1).padStart(3, '0')}`);
+  const prefChart = renderSvg({ type: 'line', x: 'sample', y: 'score', labels: prefixed, values: prefixed.map((_, i) => i) }, 640, 320);
+  const prefTicks = svgTexts(prefChart.svg).filter(t => t.startsWith('…'));
+  assert.ok(prefTicks.length >= 4);
+  assert.equal(new Set(prefTicks).size, prefTicks.length);
+});
