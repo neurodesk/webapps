@@ -8109,39 +8109,39 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.1.20261218",
-          "url": "https://github.com/neurodesk/webapps/releases/download/cest-mri-v0.1.20261218/cest-mri-0.1.20261218-linux-x64.tar.gz",
-          "sha256": "ef84b90fe0be65c747b7a67c16e6dda53210ab203688f92457881871bc4a3bed",
-          "bytes": 43302914,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/cest-mri-v0.1.20261218/cest-mri-0.1.20261218-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf cest-mri-0.1.20261218-linux-x64.tar.gz\n./cest-mri-0.1.20261218-linux-x64/cest-mri cest_4d.nii.gz results --offsets-ppm auto --analysis-mode asymmetry",
+          "version": "0.2.20261225",
+          "url": "https://github.com/neurodesk/webapps/releases/download/cest-mri-v0.2.20261225/cest-mri-0.2.20261225-linux-x64.tar.gz",
+          "sha256": "7fb7569dfdf07acf669355f3c7b02c22d959745b422642e800da947847ed0b95",
+          "bytes": 43301108,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/cest-mri-v0.2.20261225/cest-mri-0.2.20261225-linux-x64.tar.gz.validation.txt",
+          "command": "tar -xzf cest-mri-0.2.20261225-linux-x64.tar.gz\n./cest-mri-0.2.20261225-linux-x64/cest-mri cest_4d.nii.gz results --offsets-ppm auto --analysis-mode asymmetry",
           "scanner": {
             "displayName": "CEST-MRI",
-            "descriptorSha256": "4b98dc649c655477f3722fb9e85aee7cce7c4f6e6c236131c506e100945487da"
+            "descriptorSha256": "59cd90c179621545a6aed908f52cf5b19a59e5f6e4e7647e42dbe7e6ea29e5b9"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.1.20261218",
-          "url": "https://github.com/neurodesk/webapps/releases/download/cest-mri-v0.1.20261218/cest-mri-0.1.20261218-macos-arm64.pkg",
-          "sha256": "1a1688bf07e27a315279a138379e54fa950f2852b24c15e7ea828449063ebc1c",
-          "bytes": 36739635,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/cest-mri-v0.1.20261218/cest-mri-0.1.20261218-macos-arm64.pkg.validation.txt",
-          "command": "sudo installer -pkg cest-mri-0.1.20261218-macos-arm64.pkg -target /\ncest-mri self-check\ncest-mri cest_4d.nii.gz results --offsets-ppm auto --analysis-mode asymmetry"
+          "version": "0.2.20261225",
+          "url": "https://github.com/neurodesk/webapps/releases/download/cest-mri-v0.2.20261225/cest-mri-0.2.20261225-macos-arm64.pkg",
+          "sha256": "78b3e162863f0f3865e3620e02aca40f6133c948aa72d9f3d480e09088dbbfaa",
+          "bytes": 36739947,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/cest-mri-v0.2.20261225/cest-mri-0.2.20261225-macos-arm64.pkg.validation.txt",
+          "command": "sudo installer -pkg cest-mri-0.2.20261225-macos-arm64.pkg -target /\ncest-mri self-check\ncest-mri cest_4d.nii.gz results --offsets-ppm auto --analysis-mode asymmetry"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.1.20261218",
-          "url": "https://github.com/neurodesk/webapps/releases/download/cest-mri-v0.1.20261218/cest-mri-0.1.20261218-windows-x64.zip",
-          "sha256": "a3f265df1031646609493fd28fe19682abeb1061fc6e5ecb487d43e659d2312e",
-          "bytes": 32958385,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/cest-mri-v0.1.20261218/cest-mri-0.1.20261218-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\cest-mri-0.1.20261218-windows-x64.zip -DestinationPath .\n.\\cest-mri-0.1.20261218-windows-x64\\cest-mri.exe cest_4d.nii.gz results --offsets-ppm auto --analysis-mode asymmetry",
+          "version": "0.2.20261225",
+          "url": "https://github.com/neurodesk/webapps/releases/download/cest-mri-v0.2.20261225/cest-mri-0.2.20261225-windows-x64.zip",
+          "sha256": "a60a5c64ead36d36712540702c7a147ef89ec997bdfce55b4fb1b6c3bc15b50e",
+          "bytes": 32956969,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/cest-mri-v0.2.20261225/cest-mri-0.2.20261225-windows-x64.zip.validation.txt",
+          "command": "Expand-Archive -Path .\\cest-mri-0.2.20261225-windows-x64.zip -DestinationPath .\n.\\cest-mri-0.2.20261225-windows-x64\\cest-mri.exe cest_4d.nii.gz results --offsets-ppm auto --analysis-mode asymmetry",
           "scanner": {
             "displayName": "CEST-MRI",
-            "descriptorSha256": "52c9644acb04330722d2dea0dbc957721975e916fcbc691828f43c85e5f473c0"
+            "descriptorSha256": "6628d8c3bd83ba6ec2b39421d852a3f9e5a65b389bd88cc239ce76cb88ad531f"
           }
         }
       ],
