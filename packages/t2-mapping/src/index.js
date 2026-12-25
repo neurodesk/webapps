@@ -129,8 +129,9 @@ export function analyzeT2Mapping({ data, dims, frames, timesMs, floor = 0, minR2
     );
   }
   if (aboveCeiling > 0) {
+    const ceilingNote = maxT2Ms == null ? ' (10× last echo time)' : '';
     warnings.push(
-      `Excluded ${aboveCeiling} voxel(s) with unbounded T2 above ${maxT2.toFixed(1)} ms (10× last echo time).`,
+      `Excluded ${aboveCeiling} voxel(s) with unbounded T2 above ${maxT2.toFixed(1)} ms${ceilingNote}.`,
     );
   }
   return {

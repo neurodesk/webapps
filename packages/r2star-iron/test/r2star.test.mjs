@@ -327,8 +327,14 @@ test("refuses echo times in seconds (< 0.1 ms max TE), accepts bone UTE, and wit
     maskThresholdPct: 0,
   });
   assert.equal(satRes.wholeSummary.licMgG, null);
+  assert.equal(satRes.wholeSummary.licWithheld, true);
+  assert.equal(satRes.wholeSummary.licValidVoxels, 1);
   assert.equal(satRes.roiSummaries[0].licMgG, null);
+  assert.equal(satRes.roiSummaries[0].licWithheld, true);
+  assert.equal(satRes.roiSummaries[0].licValidVoxels, 0);
   assert.ok(satRes.roiSummaries[1].licMgG !== null && satRes.roiSummaries[1].licMgG.median > 0);
+  assert.equal(satRes.roiSummaries[1].licWithheld, false);
+  assert.equal(satRes.roiSummaries[1].licValidVoxels, 1);
   assert.ok(Number.isNaN(satRes.maps.lic[0]));
   assert.ok(Number.isFinite(satRes.maps.lic[3]) && satRes.maps.lic[3] > 0);
   assert.ok(satRes.warnings.some((w) => /whole_mask/i.test(w) && /withheld/i.test(w)));

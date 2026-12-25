@@ -79,6 +79,15 @@ test('analyzeT2Mapping recovers exact synthetic T2, S0, and fit R2 and excludes 
     minR2: 0,
   });
   assert.ok(secRes.warnings.some((w) => /milliseconds.*seconds/i.test(w)));
+
+  const customCeilingRes = analyzeT2Mapping({
+    data: Float32Array.from([1000, 999, 998, 997]),
+    dims: [1, 1, 1],
+    frames: 4,
+    timesMs: [10, 20, 30, 40],
+    maxT2Ms: 250,
+  });
+  assert.ok(customCeilingRes.warnings.some((w) => /250\.0 ms/.test(w) && !/10× last echo time/.test(w)));
 });
 
 test('t2-mapping CLI reads BIDS EchoTimes sidecar, writes NIfTI maps and --report JSON', async () => {

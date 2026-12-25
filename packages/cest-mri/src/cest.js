@@ -66,9 +66,19 @@ export function prepareOffsets(offsetsRaw, opts = {}) {
 
   // Check offset units before splitting M0 frames so high-field Hz lists (e.g. 7–11.7 T)
   // are rejected as Hz rather than failing with "At least 5 unique saturation offsets".
+  // Deduplicate signed offsets within duplicateTolPpm first so repeated M0 reference frames
+  // (e.g. interleaved 300 ppm references) cannot dominate the median.
+  const sortedOffsets = Array.from(offsets).sort((a, b) => a - b);
+  const uniqueSigned = [];
+  for (let i = 0; i < sortedOffsets.length; i++) {
+    const w = sortedOffsets[i];
+    if (uniqueSigned.length === 0 || Math.abs(w - uniqueSigned[uniqueSigned.length - 1]) > duplicateTolPpm) {
+      uniqueSigned.push(w);
+    }
+  }
   const nonZeroAbs = [];
-  for (let i = 0; i < offsets.length; i++) {
-    const a = Math.abs(offsets[i]);
+  for (let i = 0; i < uniqueSigned.length; i++) {
+    const a = Math.abs(uniqueSigned[i]);
     if (a > 1e-6) nonZeroAbs.push(a);
   }
   if (nonZeroAbs.length > 0) {

@@ -65,69 +65,131 @@ function createDscDom() {
 
 const settle = () => new Promise((r) => setTimeout(r, 25));
 
-test("dsc-mri keeps mask, AIF mask, and user TR on byte-identical re-pick, clears on different patient, and avoids async race", async () => {
+test("dsc-mri keeps mask/TR on byte-identical re-pick, blanks stale TR on different scan, guards async TR races, and restores settings on Undo", async () => {
   const dom = createDscDom();
-  let trSec = "";
-  let trUserEdited = false;
-  const headerTrByName = { "patA_dsc.nii.gz": "1.5", "patB_dsc.nii.gz": "2.0", "patC_big.nii.gz": "1.8" };
+  const trSecEl = new EventTarget();
+  trSecEl.value = "";
+  const teMsEl = new EventTarget();
+  teMsEl.value = "";
+  const taskSection = new EventTarget();
+  const statusContainer = new EventTarget();
+  statusContainer.querySelector = () => null;
+  const undoBtn = new EventTarget();
+  undoBtn.closest = (sel) => (sel === ".nd-status-undo" ? undoBtn : null);
 
-  wireDscCompanions({
+  const editTr = (val) => {
+    trSecEl.value = val;
+    trSecEl.dispatchEvent(new Event("input"));
+    taskSection.dispatchEvent(new Event("input"));
+  };
+
+  let headerResolvers = {};
+  const headerTrByName = {
+    "patA_dsc.nii.gz": 1.5,
+    "patB_missing_tr.nii.gz": null,
+    "patC_dsc.nii.gz": 1.8,
+  };
+
+  const guard = wireDscCompanions({
     roles: dom.roles,
     inputSection: dom.inputSection,
     log: { log: (m) => dom.logs.push(m) },
     getStatusEl: () => dom.statusEl,
-    onPrimaryClear: () => {
-      trUserEdited = false;
+    trSecEl,
+    taskSection,
+    statusContainer,
+    captureParams: () => ({ teMs: teMsEl.value, trSec: trSecEl.value }),
+    restoreParams: (snap) => {
+      teMsEl.value = snap.teMs;
+      trSecEl.value = snap.trSec;
     },
-    onPrimaryLoaded: (files, { replacedPrimary, samePrimary }) => {
-      if (replacedPrimary && !samePrimary) {
-        trUserEdited = false;
-        trSec = headerTrByName[files[0].name] ?? trSec;
-      } else if (!replacedPrimary && !trUserEdited) {
-        trSec = headerTrByName[files[0].name] ?? trSec;
+    readHeaderTrSec: (file) => {
+      if (headerResolvers[file.name]) {
+        return new Promise((resolve) => {
+          headerResolvers[file.name].push(resolve);
+        });
       }
+      return Promise.resolve(headerTrByName[file.name] ?? null);
     },
   });
 
   const patA = makeFakeFile("patA_dsc.nii.gz", "dsc-patient-A-grid-64x64x1");
   const patACopy = makeFakeFile("patA_dsc.nii.gz", "dsc-patient-A-grid-64x64x1");
-  const patB = makeFakeFile("patB_dsc.nii.gz", "dsc-patient-B-grid-64x64x1");
+  const patBMissing = makeFakeFile("patB_missing_tr.nii.gz", "dsc-patient-B-grid-64x64x1");
 
   await dom.pick("image", patA);
   await dom.pick("mask", makeFakeFile("patA_mask.nii.gz", "maskA"));
   await dom.pick("aifMask", makeFakeFile("patA_aif.nii.gz", "aifA"));
   await settle();
-  assert.equal(trSec, "1.5");
+  assert.equal(trSecEl.value, "1.5");
 
   // User edits TR and re-picks exact same scan -> keep masks and user TR
-  trSec = "1.243";
-  trUserEdited = true;
+  teMsEl.value = "45";
+  editTr("1.243");
   await dom.pick("image", patACopy);
   await settle();
   assert.equal(dom.roles[1].filesInfo.hidden, false);
   assert.equal(dom.roles[2].filesInfo.hidden, false);
-  assert.equal(trSec, "1.243");
+  assert.equal(trSecEl.value, "1.243");
 
-  // User loads patient B (same byte size & grid, different bytes) -> clear both masks & apply B's TR
-  await dom.pick("image", patB);
+  // Replace with different patient whose header has missing/invalid TR -> clear masks AND blank stale TR
+  await dom.pick("image", patBMissing);
   await settle();
   assert.equal(dom.roles[1].filesInfo.hidden, true);
   assert.equal(dom.roles[2].filesInfo.hidden, true);
-  assert.equal(trSec, "2.0");
+  assert.equal(trSecEl.value, "");
   assert.ok(dom.logs.some((m) => m === "Cleared ROI mask, AIF mask (different file)."));
   assert.match(dom.statusEl.textContent, /Cleared ROI mask, AIF mask \(different file\)\./);
   assert.ok(dom.undoCalls.some((u) => u.role === "aifMask" && u.detail.restoreWithUndo === true));
 
-  // Race: user picks patC_mask while slow patC_big is still reading -> patC_mask must stay loaded
-  await dom.pick("mask", makeFakeFile("patB_mask.nii.gz", "maskB"));
+  // Click Undo -> restores previous TR (1.243) and TE (45) even when Undo reloads patA (header TR 1.5)
+  const undoEv = new Event("click");
+  Object.defineProperty(undoEv, "target", { value: undoBtn });
+  statusContainer.dispatchEvent(undoEv);
+  await dom.pick("image", patA);
   await settle();
-  let finishSlowC;
-  dom.pick("image", new Promise((res) => { finishSlowC = res; }));
+  assert.equal(teMsEl.value, "45");
+  assert.equal(trSecEl.value, "1.243");
+
+  // Delayed header read for slowB must NOT overwrite user edit made after reading began
+  headerResolvers["slowB.nii.gz"] = [];
+  await dom.pick("image", makeFakeFile("slowB.nii.gz", "slow-B-bytes"));
   await settle();
-  await dom.pick("mask", makeFakeFile("patC_mask.nii.gz", "maskC"));
+  assert.equal(trSecEl.value, "");
+  assert.equal(headerResolvers["slowB.nii.gz"].length, 1);
+  editTr("2.25");
+  headerResolvers["slowB.nii.gz"][0](1.11);
   await settle();
-  finishSlowC([makeFakeFile("patC_big.nii.gz", "dsc-patient-C-much-bigger-series")]);
+  assert.equal(trSecEl.value, "2.25");
+
+  // Delayed header read for slowB2 must NOT overwrite subsequent scan patC's TR
+  headerResolvers["slowB2.nii.gz"] = [];
+  await dom.pick("image", makeFakeFile("slowB2.nii.gz", "slow-B2-bytes"));
+  await settle();
+  assert.equal(headerResolvers["slowB2.nii.gz"].length, 1);
+  await dom.pick("image", makeFakeFile("patC_dsc.nii.gz", "patC-bytes"));
+  await settle();
+  assert.equal(trSecEl.value, "1.8");
+  headerResolvers["slowB2.nii.gz"][0](0.99);
+  await settle();
+  assert.equal(trSecEl.value, "1.8");
+
+  // Race: user picks patC_mask while slow patD_big is still reading -> patC_mask must stay loaded
+  await dom.pick("mask", makeFakeFile("patC_mask_old.nii.gz", "maskOld"));
+  await settle();
+  let finishSlowD;
+  dom.pick(
+    "image",
+    new Promise((res) => {
+      finishSlowD = res;
+    })
+  );
+  await settle();
+  await dom.pick("mask", makeFakeFile("patD_mask.nii.gz", "maskD"));
+  await settle();
+  finishSlowD([makeFakeFile("patD_big.nii.gz", "dsc-patient-D-much-bigger-series")]);
   await settle();
   assert.equal(dom.roles[1].filesInfo.hidden, false);
-  assert.equal(dom.roles[1].filesInfo.textContent, "patC_mask.nii.gz");
+  assert.equal(dom.roles[1].filesInfo.textContent, "patD_mask.nii.gz");
+  guard.dispose();
 });

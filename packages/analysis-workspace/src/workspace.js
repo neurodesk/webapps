@@ -251,7 +251,8 @@ export function createAnalysis({
     }
     exampleControl.setDisabled(busy);
     for (const key of Object.keys(operation.parameters)) $(key).disabled = busy;
-    $("runButton").disabled = busy || imports.size > 0 || missing.length > 0;
+    const validatingCompanions = $("inputSection")?.dataset?.companionValidationPending === "1";
+    $("runButton").disabled = busy || imports.size > 0 || missing.length > 0 || validatingCompanions;
     $("emptyState").textContent = missing.length
       ? "Choose " + missing[0]
       : busy
@@ -381,6 +382,7 @@ export function createAnalysis({
     if (clear) clear.onclick = () => setFiles(Promise.resolve([]));
   }
   $("exampleControl").append(exampleControl);
+  $("inputSection")?.addEventListener("nd-companion-validation-settled", () => sync());
   $("taskSection").addEventListener("input", () => {
     invalidate();
     progress.reset("Settings changed");
@@ -407,6 +409,11 @@ export function createAnalysis({
     if (wasResult && !request.inputs && Object.keys(inputs).length) void showInputPreview();
     progress.begin("Analysing…");
     try {
+      const pendingCompanionValidation = $("inputSection")?.__ndCompanionValidationPromise;
+      if (pendingCompanionValidation) {
+        await pendingCompanionValidation;
+        signal.throwIfAborted();
+      }
       const rawParameters = currentParameters();
       const { activeRoles, requiredRoles, activeParameters } = activeInputRules(rawParameters);
       const runInputs = filterActiveInputs(inputs, activeRoles);

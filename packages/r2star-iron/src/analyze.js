@@ -410,7 +410,7 @@ export function analyzeR2Star({
       saturatedVoxels: regSaturated,
       zeroRateVoxels: regZeroRate,
       t2starFiniteVoxels: t2sVals.length,
-      licValidVoxels: regLicWithheld ? 0 : licMgVals.length,
+      licValidVoxels: licMgVals.length,
       licWithheld: regLicWithheld,
       validVolumeMl: regValid * voxelMl,
       r2starS1: summarizeValues(r2sVals),

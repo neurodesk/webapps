@@ -277,3 +277,148 @@ test("bindPrimaryCompanionGuard still reports restoreWithUndo when workspace exa
     h.undoEvents.some((e) => e.role === "secondary" && e.detail.restoreWithUndo === true && e.detail.files.length === 0)
   );
 });
+
+test("bindPrimaryCompanionGuard rapid A->B->B replacement still compares against verified A and gates Run until settled", async () => {
+  const h = makeHarness([
+    { role: "image", label: "DSC series", isPrimary: true },
+    { role: "mask", label: "ROI mask", isPrimary: false },
+  ]);
+  h.inputSection.dataset = {};
+  const runBtn = { disabled: false };
+  let settledCount = 0;
+  h.inputSection.addEventListener("nd-companion-validation-settled", () => {
+    settledCount += 1;
+  });
+
+  const resolvers = [];
+  const guard = bindPrimaryCompanionGuard({
+    roles: h.roles,
+    inputSection: h.inputSection,
+    getStatusEl: () => h.statusEl,
+    getRunButton: () => runBtn,
+    log: { log: (msg) => h.logs.push(msg) },
+    compareFiles: (prev, next) =>
+      new Promise((resolve) => {
+        resolvers.push({ prev, next, resolve });
+      }),
+  });
+
+  const fileA = makeFile("scan.nii.gz", "patient-A-bytes");
+  const fileB1 = makeFile("scan.nii.gz", "patient-B-bytes");
+  const fileB2 = makeFile("scan.nii.gz", "patient-B-bytes");
+  const maskA = makeFile("maskA.nii.gz", "mask-A");
+
+  await h.pick("image", fileA);
+  await h.pick("mask", maskA);
+  await flush();
+  assert.equal(h.roles[1].filesInfo.hidden, false);
+
+  // First replacement: A -> B1 (delayed comparison)
+  await h.pick("image", fileB1);
+  await flush();
+  assert.equal(resolvers.length, 1);
+  assert.equal(resolvers[0].prev[0], fileA);
+  assert.equal(resolvers[0].next[0], fileB1);
+  assert.equal(guard.isValidationPending(), true);
+  assert.equal(h.inputSection.dataset.companionValidationPending, "1");
+  assert.equal(runBtn.disabled, true);
+
+  // Second rapid replacement before first finishes: select B2 (same name/size/bytes as B1, different from A)
+  await h.pick("image", fileB2);
+  await flush();
+  assert.equal(resolvers.length, 2);
+  assert.equal(resolvers[1].prev[0], fileA);
+  assert.equal(resolvers[1].next[0], fileB2);
+
+  // Resolve superseded comparison 1 (ignored), then resolve comparison 2 as false (A !== B2)
+  resolvers[0].resolve(false);
+  await flush();
+  assert.equal(guard.isValidationPending(), true);
+  assert.equal(h.roles[1].filesInfo.hidden, false);
+
+  resolvers[1].resolve(false);
+  await guard.waitForValidation();
+  await flush();
+  assert.equal(guard.isValidationPending(), false);
+  assert.equal(h.inputSection.dataset.companionValidationPending, undefined);
+  assert.equal(h.roles[1].filesInfo.hidden, true);
+  assert.ok(settledCount >= 1);
+  guard.dispose();
+});
+
+test("bindPrimaryCompanionGuard clears stale companions conservatively when compareFiles throws", async () => {
+  const h = makeHarness([
+    { role: "image", label: "DSC series", isPrimary: true },
+    { role: "mask", label: "ROI mask", isPrimary: false },
+  ]);
+  h.inputSection.dataset = {};
+  const guard = bindPrimaryCompanionGuard({
+    roles: h.roles,
+    inputSection: h.inputSection,
+    getStatusEl: () => h.statusEl,
+    log: { log: (msg) => h.logs.push(msg) },
+    compareFiles: async () => {
+      throw new Error("digest failed");
+    },
+  });
+
+  await h.pick("image", makeFile("scan.nii.gz", "patient-A"));
+  await h.pick("mask", makeFile("maskA.nii.gz", "mask-A"));
+  await flush();
+  assert.equal(h.roles[1].filesInfo.hidden, false);
+
+  await h.pick("image", makeFile("scan.nii.gz", "patient-A"));
+  await guard.waitForValidation();
+  await flush();
+  assert.equal(h.roles[1].filesInfo.hidden, true);
+  assert.equal(guard.isValidationPending(), false);
+  guard.dispose();
+});
+
+test("bindPrimaryCompanionGuard ignores late-resolving file promises after newer pick or clear", async () => {
+  const h = makeHarness([
+    { role: "image", label: "DSC series", isPrimary: true },
+    { role: "mask", label: "ROI mask", isPrimary: false },
+  ]);
+  const guard = bindPrimaryCompanionGuard({
+    roles: h.roles,
+    inputSection: h.inputSection,
+    getStatusEl: () => h.statusEl,
+  });
+
+  // Reversed resolution: slowMask selected first, freshMask selected second and resolves first
+  let resolveSlow;
+  const slowPromise = new Promise((r) => {
+    resolveSlow = r;
+  });
+  const slowMask = makeFile("slowMask.nii", "slow");
+  const freshMask = makeFile("freshMask.nii", "fresh");
+  h.pick("mask", slowPromise);
+  await h.pick("mask", freshMask);
+  await flush();
+  const undoCountAfterFresh = h.undoEvents.filter((e) => e.role === "mask").length;
+
+  resolveSlow([slowMask]);
+  await flush();
+  assert.equal(guard.getTrackedFiles(h.roles[1].input)[0], freshMask);
+  const maskEventsAfterSlow = h.undoEvents.filter((e) => e.role === "mask");
+  assert.equal(maskEventsAfterSlow.length, undoCountAfterFresh);
+  assert.ok(!maskEventsAfterSlow.some((e) => e.detail.files?.[0] === slowMask));
+
+  // Clear-while-pending: pendingMask selected then Clear clicked before promise resolves
+  let resolveCleared;
+  const clearedPromise = new Promise((r) => {
+    resolveCleared = r;
+  });
+  const pendingMask = makeFile("pendingMask.nii", "pending");
+  h.pick("mask", clearedPromise);
+  h.roles[1].clearBtn.click();
+  await flush();
+  const countAfterClear = h.undoEvents.filter((e) => e.role === "mask").length;
+
+  resolveCleared([pendingMask]);
+  await flush();
+  assert.deepEqual(guard.getTrackedFiles(h.roles[1].input), []);
+  assert.equal(h.undoEvents.filter((e) => e.role === "mask").length, countAfterClear);
+  guard.dispose();
+});
