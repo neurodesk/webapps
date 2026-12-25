@@ -1228,3 +1228,63 @@ test('Volcano accepts 0-100 pct.1/pct.2 in R layout, and GWAS resolves BP=1 + le
   assert.equal(tableGwas.columns.snp, 'SNP');
   assert.deepEqual(tableGwas.topHits.map((h) => [h.snp, h.p]), [['rsA', 0.01], ['rsB', 0.05]]);
 });
+
+test('R-style design never falls back to covariates when explicit sample has 0 matches, and GWAS handles repeated BP=1 + LOG10P in linear time', async () => {
+  // Explicit sample column with 0 matches must NOT fall back to covariate `batch` (4,3,2,1)
+  const batchDesign = [
+    'sample,batch,condition',
+    '1,A,4,control',
+    '2,B,3,control',
+    '3,C,2,treated',
+    '4,D,1,treated',
+  ].join('\n');
+  const numCounts = 'gene\t1\t2\t3\t4\nG1\t100\t110\t200\t210\nG2\t200\t210\t100\t110\nG3\t150\t160\t155\t145\n';
+  assert.equal(parseSampleMetadata(batchDesign, ['1', '2', '3', '4']).matchedCount, 0);
+  await assert.rejects(
+    () => analyzeDifferentialExpression(numCounts, batchDesign),
+    (err) => err instanceof GenomicsFormatError && /Matched only 0 sample/i.test(err.message),
+  );
+
+  // GWAS with two BP=1 NA rows + 1 genuine hit (both P and LOG10P, streaming and non-streaming)
+  const twoBp1P = [
+    'SNP,CHR,BP,P',
+    ...Array.from({ length: 55 }, (_, i) => `${i + 1},rs${i + 1},${i === 0 ? 1 : 2},${Math.max(1, i)},NA`),
+    '56,rsHit,2,200,1e-8',
+  ].join('\n');
+  const pStream = await analyzeGwasStream(twoBp1P, { suggestiveP: 0.01 });
+  const pTable = analyzeGwasTable(await parseDelimitedTable(twoBp1P), { suggestiveP: 0.01 });
+  for (const res of [pStream, pTable]) {
+    assert.equal(res.validRows, 1);
+    assert.equal(res.chromosomes[0].chrom, '2');
+    assert.deepEqual(res.topHits.map((h) => [h.snp, h.p]), [['rsHit', 1e-8]]);
+  }
+
+  const twoBp1Log10 = [
+    'SNP,CHR,BP,LOG10P',
+    ...Array.from({ length: 55 }, (_, i) => `${i + 1},rs${i + 1},${i === 0 ? 1 : 2},${Math.max(1, i)},NA`),
+    '56,rsHit,2,200,8',
+  ].join('\n');
+  const lpStream = await analyzeGwasStream(twoBp1Log10, { suggestiveP: 0.01 });
+  const lpTable = analyzeGwasTable(await parseDelimitedTable(twoBp1Log10), { suggestiveP: 0.01 });
+  for (const res of [lpStream, lpTable]) {
+    assert.equal(res.validRows, 1);
+    assert.equal(res.chromosomes[0].chrom, '2');
+    assert.equal(res.topHits[0].snp, 'rsHit');
+    assert.ok(Math.abs(res.topHits[0].negLog10P - 8) < 1e-9);
+  }
+
+  // Linear-time streaming on 55 BP=2..56 NA rows followed by 2,400 repeated BP=1 NA rows + 1 genuine hit
+  const longBp1Na = [
+    'SNP,CHR,BP,P',
+    ...Array.from({ length: 55 }, (_, i) => `${i + 1},rs${i + 1},2,${i + 2},NA`),
+    ...Array.from({ length: 2400 }, (_, i) => `${56 + i},rsRep${i},2,1,NA`),
+    '2456,rsFinal,2,500,1e-8',
+  ].join('\n');
+  const t0 = performance.now();
+  const longRes = await analyzeGwasStream(longBp1Na, { suggestiveP: 0.01 });
+  const elapsedMs = performance.now() - t0;
+  assert.equal(longRes.validRows, 1);
+  assert.equal(longRes.skippedRows, 2455);
+  assert.equal(longRes.topHits[0].snp, 'rsFinal');
+  assert.ok(elapsedMs < 500, `expected linear-time deferred GWAS streaming (<500ms), took ${elapsedMs.toFixed(1)}ms`);
+});

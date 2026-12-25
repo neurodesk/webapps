@@ -103,19 +103,17 @@ export function resolveSampleIdColumn(
       };
     }
 
+    // Never fall back to synthetic sequential 1..N R row numbers or arbitrary covariates
+    // when an explicit sample column exists with zero matches.
+    if (explicitHeaderCols.length > 0 && col0.isSeqRowNum) {
+      return { idIdx: explicitHeaderCols[0].c, ambiguous: false, conflictColumns: [] };
+    }
+
     // No explicit sample header matched: check whether another non-row-number column matches
     const otherMatches = stats
       .filter((s) => s.c > 0 && (!requireUnique || s.unique) && s.hits > 0 && !s.isSeqRowNum)
       .sort((a, b) => b.hits - a.hits || a.c - b.c);
     const bestOther = otherMatches[0] ?? null;
-
-    // Never fall back to synthetic sequential 1..N R row numbers when an explicit sample column exists
-    if (explicitHeaderCols.length > 0 && col0.isSeqRowNum) {
-      if (bestOther) {
-        return { idIdx: bestOther.c, ambiguous: false, conflictColumns: [] };
-      }
-      return { idIdx: explicitHeaderCols[0].c, ambiguous: false, conflictColumns: [] };
-    }
 
     if (col0.hits > 0) {
       if (bestOther && col0.isSeqRowNum && bestOther.hits >= col0.hits && !rowsAgreeOnMatched(0, bestOther.c)) {
