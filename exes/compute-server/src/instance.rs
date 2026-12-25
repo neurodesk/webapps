@@ -198,7 +198,16 @@ mod tests {
         assert!(error.contains("login2 (pid 4242"), "{error}");
         assert!(error.contains("neurodesk-compute unlock"), "{error}");
         assert!(acquire(dir.path(), false).is_ok());
-        assert!(unlock(dir.path()).unwrap().contains("login2"));
+        // As in `acquire`: a process that another test starts shares the lock briefly.
+        let mut unlocked = unlock(dir.path());
+        for _ in 0..40 {
+            if unlocked.is_ok() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            unlocked = unlock(dir.path());
+        }
+        assert!(unlocked.unwrap().contains("login2"));
         assert!(acquire(dir.path(), true).is_ok());
     }
 }

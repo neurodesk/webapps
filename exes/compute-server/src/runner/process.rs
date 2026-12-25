@@ -1,6 +1,6 @@
 //! Shared child-process handling for the docker, apptainer and native runners.
 
-use std::io;
+use std::io::{self, Read};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
@@ -284,23 +284,42 @@ fn bounded_command(
     deadline: Instant,
     stop: &dyn Fn() -> bool,
 ) -> io::Result<std::process::Output> {
+    let expired = || Instant::now() >= deadline || stop();
+    let timed_out = || io::Error::new(io::ErrorKind::TimedOut, "container cleanup timed out");
+    if expired() {
+        return Err(timed_out());
+    }
     let mut child = std::process::Command::new(program)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()?;
+    // Read elsewhere: a process that the command starts and leaves behind can
+    // keep the output open for longer than the deadline.
+    let (read, output) = std::sync::mpsc::channel();
+    if let Some(mut stdout) = child.stdout.take() {
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            let _ = stdout.read_to_end(&mut bytes);
+            read.send(bytes)
+        });
+    }
     loop {
-        if child.try_wait()?.is_some() {
-            return child.wait_with_output();
+        if let Some(status) = child.try_wait()? {
+            if let Ok(stdout) = output.try_recv() {
+                let stderr = Vec::new();
+                return Ok(std::process::Output {
+                    status,
+                    stdout,
+                    stderr,
+                });
+            }
         }
-        if Instant::now() >= deadline || stop() {
+        if expired() {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "container cleanup timed out",
-            ));
+            return Err(timed_out());
         }
         std::thread::sleep(Duration::from_millis(25));
     }
@@ -369,7 +388,8 @@ mod tests {
     /// half a second after `run` was asked, which `created` shows, `busy` is
     /// removed at the second try, `lost` runs on when `run` loses touch with
     /// Docker, with `down` nothing gets an answer, which `unanswered` lists, and
-    /// with `hangs` the answer never comes, as `asking` shows.
+    /// with `hangs` or `held` the answer never ends, as `asking` shows: the
+    /// command goes on, or a process that it left behind keeps its output open.
     const DOCKER: &str = r#"#!/bin/sh
 cd "$(dirname "$0")"
 case "$1" in
@@ -383,6 +403,7 @@ case "$1" in
     exec sleep 60 ;;
   container)
     [ ! -e hangs ] || { echo $$ > pid; mv pid asking; exec sleep 60; }
+    [ ! -e held ] || { sleep 10 & echo $$ > pid; mv pid asking; exit; }
     [ ! -e down ] || { echo "$5" >> unanswered; exit 1; }
     name=${5#name=^}; name=${name%$}
     # Without a format, as with one of the user's own that leaves the name out.
@@ -518,23 +539,26 @@ esac
 
     #[test]
     fn the_end_of_the_server_ends_a_question_to_a_docker_that_hangs() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("hangs"), "").unwrap();
-        let docker = docker(dir.path());
-        let server = tokio::runtime::Runtime::new().unwrap();
-        server.spawn(remove_late_container(docker, "running".to_string()));
-        let start = Instant::now();
-        let pid = loop {
-            if let Ok(pid) = std::fs::read_to_string(dir.path().join("asking")) {
-                break pid;
-            }
-            assert!(start.elapsed().as_secs() < 30, "Docker is not asked");
-            std::thread::sleep(Duration::from_millis(20));
-        };
-        let start = Instant::now();
-        drop(server);
-        assert!(start.elapsed().as_secs() < 3, "{:?}", start.elapsed());
-        let command = std::path::Path::new("/proc").join(pid.trim());
-        assert!(!command.exists(), "the command goes on");
+        for state in ["hangs", "held"] {
+            let dir = tempfile::tempdir().unwrap();
+            std::fs::write(dir.path().join(state), "").unwrap();
+            let docker = docker(dir.path());
+            let server = tokio::runtime::Runtime::new().unwrap();
+            server.spawn(remove_late_container(docker, "running".to_string()));
+            let start = Instant::now();
+            let pid = loop {
+                if let Ok(pid) = std::fs::read_to_string(dir.path().join("asking")) {
+                    break pid;
+                }
+                assert!(start.elapsed().as_secs() < 30, "Docker is not asked");
+                std::thread::sleep(Duration::from_millis(20));
+            };
+            let start = Instant::now();
+            drop(server);
+            let took = start.elapsed();
+            assert!(took.as_secs() < 3, "{state}: {took:?}");
+            let command = std::path::Path::new("/proc").join(pid.trim());
+            assert!(!command.exists(), "{state}: the command goes on");
+        }
     }
 }
