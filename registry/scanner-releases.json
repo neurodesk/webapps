@@ -12,6 +12,10 @@
           "recipe": "ants-denoise",
           "label": "ANTsDenoise"
         },
+        "aria-report": {
+          "recipe": "aria-report",
+          "label": "ARIA Report"
+        },
         "brain-extraction": {
           "recipe": "brain-extraction",
           "label": "BrainExtraction"
@@ -53,9 +57,17 @@
           "recipe": "spinalcordtoolbox",
           "label": "Spinal Cord Toolbox"
         },
+        "syncro": {
+          "recipe": "syncro-webapp",
+          "label": "SYNcro"
+        },
         "synthseg": {
           "recipe": "synthseg",
           "label": "SynthSeg"
+        },
+        "synthsr": {
+          "recipe": "synthsr",
+          "label": "SynthSR"
         },
         "topofit": {
           "recipe": "topofit",
@@ -64,6 +76,10 @@
         "totalsegmentator": {
           "recipe": "totalsegmentator-mr",
           "label": "TotalSegmentatorMR"
+        },
+        "tumour-report": {
+          "recipe": "tumour-report",
+          "label": "TumourReport"
         },
         "vesselboost": {
           "recipe": "vesselboost",
