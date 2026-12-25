@@ -189,6 +189,93 @@ test.describe("LimbStack MRI", () => {
     expect(errors).toEqual([]);
   });
 
+  test("an applied label edit stays in use for later runs of the study", async ({ page }) => {
+    test.setTimeout(300_000);
+    const fixture = regressionFixtures("limbstack")[0];
+    const files = fixture.files.filter(({ name }) => /fse|12dir_AP|label/i.test(name));
+    const status = page.locator("#statusText");
+    const run = async (click) => {
+      await click();
+      await expect(page.locator("#cancelButton")).toBeVisible({ timeout: 30_000 });
+      await expect(status).toContainText("Done", { timeout: 120_000 });
+    };
+    const labels = () => downloadOutput(page, '#resultList [data-stage="labels"] .nd-download-btn')
+      .then(({ bytes }) => Buffer.from(gunzipSync(new Uint8Array(bytes))).toString("base64"));
+    // Each edit paints a line at its own height, so that every edit changes other voxels
+    const edit = async (stage, height) => {
+      await page.locator(`#resultList [data-stage="${stage}"]`).getByRole("button", { name: "Edit" }).click();
+      await expect(page.getByRole("button", { name: "Apply" })).toBeVisible({ timeout: 10_000 });
+      await page.locator('.nd-view-tab[data-view="coronal"]').click();
+      const canvas = await page.locator("#gl1").boundingBox();
+      const y = canvas.y + canvas.height * height;
+      await page.mouse.move(canvas.x + canvas.width * 0.3, y);
+      await page.mouse.down();
+      await page.mouse.move(canvas.x + canvas.width * 0.7, y, { steps: 12 });
+      await page.mouse.up();
+      await page.getByRole("button", { name: "Apply" }).click();
+    };
+    await page.goto("./");
+    await addRegressionFixture(page, { ...fixture, id: "one-direction", files });
+    await selectExample(page, "one-direction");
+    // Keep the runs short: this test is about the labels
+    await page.locator("#dtiSettings > summary").click();
+    await page.locator("#optDegibbs").uncheck();
+    await page.locator("#optSdcEddy").uncheck();
+    await page.locator("#tractSettings > summary").click();
+    await page.locator("#optTrack").uncheck();
+    await page.locator("#trackScale").selectOption("0.25");
+    await run(() => page.locator("#runButton").click());
+    const original = await labels();
+    await edit("labels", 0.3);
+    await expect(status).toContainText("Tractography updated", { timeout: 120_000 });
+    const edited = await labels();
+    expect(edited).not.toBe(original);
+
+    await run(() => edit("body-mask", 0.4));
+    expect(await labels() === edited, "a body mask edit keeps the label edit").toBe(true);
+
+    await page.locator("#cancelButton").evaluate((button) => {
+      new MutationObserver((_, observer) => {
+        if (button.hidden) return;
+        observer.disconnect();
+        button.click();
+      }).observe(button, { attributes: true });
+    });
+    await edit("labels", 0.5);
+    await expect(status).toHaveText("Tractography cancelled (your label edits are kept)", { timeout: 30_000 });
+    await run(() => page.locator("#runButton").click());
+    const editedTwice = await labels();
+    expect([original, edited].includes(editedTwice), "a cancelled re-tracking keeps the label edit").toBe(false);
+
+    await page.evaluate(() => {
+      const { postMessage } = Worker.prototype;
+      Worker.prototype.postMessage = function (message, ...rest) {
+        if (message?.type !== "retrack") return postMessage.call(this, message, ...rest);
+        Worker.prototype.postMessage = postMessage;
+        throw new Error("Re-tracking failed");
+      };
+    });
+    await edit("labels", 0.7);
+    await expect(status).toHaveText("Re-tracking failed (your label edits are kept)", { timeout: 30_000 });
+    await expect(page.locator("#retrackButton")).toBeDisabled(); // its worker still has the labels from before the edit
+    await page.locator("#bodyPart").selectOption("thigh");
+    await run(() => page.locator("#runButton").click());
+    const last = await labels();
+    expect([original, edited, editedTwice].includes(last), "a failed re-tracking or a switch to the thigh keeps the label edit").toBe(false);
+
+    await page.locator("#segmentationMode").selectOption("uploaded");
+    await run(() => page.locator("#runButton").click());
+    await expect(status).toContainText("label edits not used");
+    expect(await labels() === original, "another segmentation setting does not use the label edit").toBe(true);
+    await page.locator("#segmentationMode").selectOption("auto");
+    await run(() => page.locator("#runButton").click());
+    expect(await labels() === last, "the first setting uses the label edit again").toBe(true);
+
+    await selectExample(page, "one-direction");
+    await run(() => page.locator("#runButton").click());
+    expect(await labels() === original, "a newly loaded study starts without label edits").toBe(true);
+  });
+
   test("added masks replace the label map, and a scan is not taken for a transform", async ({ page }) => {
     const fixture = regressionFixtures("limbstack")[0];
     const files = fixture.files.filter(({ name }) => /fse|label/i.test(name));
