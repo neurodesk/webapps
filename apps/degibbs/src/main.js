@@ -17,7 +17,7 @@ import { assertNiftiDecodedSize, createNiftiFromData, decodeNiftiBuffer, downloa
 import { bidsDiffusionSeries, chooseBidsRun, chosenBidsRun } from "@neurodesk/webapp-components/file-io/bids";
 import { imageFiles, registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { readDiffusionSeries, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";
-import { sliceAxes } from "@neurodesk/degibbs";
+import { sanitizeNonFinite, sliceAxes } from "@neurodesk/degibbs";
 import { gzipFile, sidecarText } from "@neurodesk/webapp-components/file-io/bids-derivatives";
 import { derivativeSidecar, outputNames } from "@neurodesk/degibbs/outputs";
 import { correctVolumes } from "@neurodesk/degibbs/pool";
@@ -138,11 +138,12 @@ async function loadFiles(filesPromise, signal, runIndex = null) {
     const buffer = await decodeNiftiBuffer(await image.arrayBuffer());
     controller.signal.throwIfAborted();
     const frames = readNiftiFrames(buffer);
+    const { data: cleanData, nonFiniteCount } = sanitizeNonFinite(frames.data);
     const axes = sliceAxes(sidecar?.SliceEncodingDirection);
     const inputRange = computeDisplayWindow(volumeFrameSlice(frames.data, frames.dims));
     await showVolume({ file: image, range: inputRange }, { signal: controller.signal });
     controller.signal.throwIfAborted();
-    input = { name: image.name, buffer, ...frames, bval, bvec, sidecar };
+    input = { name: image.name, buffer, ...frames, data: cleanData, nonFiniteCount, bval, bvec, sidecar };
     if (runs) chooseBidsRun(runs, index);
     folder = runs ? { files, runs, index } : null;
     showRuns(runs, index);
@@ -150,11 +151,19 @@ async function loadFiles(filesPromise, signal, runIndex = null) {
     $("sliceAxes").value = axes.join(",");
     $("fileInfo").hidden = false;
     const gradients = [bval && "bval", bvec && "bvec"].filter(Boolean).join(", ");
-    $("fileInfo").textContent = `${image.name} · ${frames.dims.join("×")}${frames.frames > 1 ? `×${frames.frames}` : ""}${gradients ? ` · ${gradients}` : ""}`;
+    const nonFiniteNote = nonFiniteCount > 0
+      ? `${nonFiniteCount} non-finite voxel${nonFiniteCount === 1 ? "" : "s"} (will be treated as 0)`
+      : "";
+    $("fileInfo").textContent = `${image.name} · ${frames.dims.join("×")}${frames.frames > 1 ? `×${frames.frames}` : ""}${gradients ? ` · ${gradients}` : ""}${nonFiniteNote ? ` · ${nonFiniteNote}` : ""}`;
     $("dropZone").classList.add("has-files");
     $("imageInput").dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files } }));
     progress.setProgress(0);
-    status(`${image.name} loaded`);
+    if (nonFiniteCount > 0) {
+      log.log(`Warning: ${image.name} has ${nonFiniteCount} non-finite voxel${nonFiniteCount === 1 ? "" : "s"}; they will be treated as 0 during ringing removal.`, "warn");
+      status(`${image.name} loaded (${nonFiniteNote})`);
+    } else {
+      status(`${image.name} loaded`);
+    }
   } finally {
     signal?.removeEventListener("abort", abort);
     loading = null;
@@ -200,7 +209,7 @@ async function removeRinging(signal) {
       rows[role] = { description, file, viewable: false };
       artifacts.push({ role, file });
     }
-    const sidecar = new File([sidecarText(derivativeSidecar(input.sidecar))], names.sidecar, { type: "application/json" });
+    const sidecar = new File([sidecarText(derivativeSidecar(input.sidecar, { nonFiniteReplaced: input.nonFiniteCount }))], names.sidecar, { type: "application/json" });
     rows.sidecar = { description: "Sidecar", file: sidecar, viewable: false };
     artifacts.push({ role: "sidecar", file: sidecar });
     await showVolume({ file: image, range: imageRange }, { signal: controller.signal });
@@ -208,9 +217,23 @@ async function removeRinging(signal) {
     outputs = rows;
     results.render(rows);
     $("outputSection").open = true;
+    const warning = input.nonFiniteCount > 0
+      ? ` (warning: ${input.nonFiniteCount} non-finite voxel${input.nonFiniteCount === 1 ? "" : "s"} treated as 0)`
+      : "";
     progress.end("Ringing removed");
-    status(`Ringing removed from ${input.frames} volume${input.frames === 1 ? "" : "s"}`);
-    return { artifacts, provenance: { method: "mrdegibbs-3.0.8-port", sliceAxes: axes, nshifts: 20, minW: 1, maxW: 3 } };
+    if (input.nonFiniteCount > 0) log.log(`Warning: ${input.nonFiniteCount} non-finite voxel${input.nonFiniteCount === 1 ? "" : "s"} treated as 0 before filtering.`, "warn");
+    status(`Ringing removed from ${input.frames} volume${input.frames === 1 ? "" : "s"}${warning}`);
+    return {
+      artifacts,
+      provenance: {
+        method: "mrdegibbs-3.0.8-port",
+        sliceAxes: axes,
+        nshifts: 20,
+        minW: 1,
+        maxW: 3,
+        ...(input.nonFiniteCount > 0 ? { nonFiniteVoxelsReplaced: input.nonFiniteCount } : {}),
+      },
+    };
   } catch (error) {
     progress.reset();
     throw error;

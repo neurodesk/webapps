@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { loadDegibbs, sliceAxes } from "../src/wasm.js";
+import { loadDegibbs, sanitizeNonFinite, sliceAxes } from "../src/wasm.js";
 
 const { degibbs } = await loadDegibbs(readFileSync(new URL("../src/degibbs.wasm", import.meta.url)));
 
@@ -32,4 +32,31 @@ test("SliceEncodingDirection selects the in-plane axes", () => {
   assert.deepEqual(sliceAxes("j"), [0, 2]);
   assert.deepEqual(sliceAxes("i"), [1, 2]);
   assert.throws(() => sliceAxes("x"), /Unknown/);
+});
+
+test("non-finite voxels are treated as 0 without wiping out the slice, and all-non-finite images are refused", () => {
+  const dims = [16, 12, 2];
+  const sliceLen = dims[0] * dims[1];
+  const data = new Float32Array(sliceLen * dims[2]);
+  for (let z = 0; z < dims[2]; z++) {
+    for (let y = 3; y < 9; y++) {
+      for (let x = 4; x < 12; x++) data[x + dims[0] * (y + dims[1] * z)] = 100;
+    }
+  }
+  // Place a few NaN voxels in slice 0 and leave slice 1 clean; also test NaN background.
+  const withNans = data.slice();
+  withNans[0] = Number.NaN;
+  withNans[1] = Number.POSITIVE_INFINITY;
+  withNans[2] = Number.NaN;
+  const sanitized = sanitizeNonFinite(withNans);
+  assert.equal(sanitized.nonFiniteCount, 3);
+  const out = degibbs(withNans, dims, 1);
+  assert.ok(out.every(Number.isFinite), "output must have no NaN/Inf voxels");
+  // Slice 0 must match clean slice 1 since the 3 NaNs were on background voxels that became 0.
+  assert.deepEqual(out.subarray(0, sliceLen), out.subarray(sliceLen));
+
+  // All-NaN input is refused clearly.
+  const allNan = new Float32Array(sliceLen * dims[2]).fill(Number.NaN);
+  assert.throws(() => sanitizeNonFinite(allNan), /no finite voxels/);
+  assert.throws(() => degibbs(allNan, dims, 1), /no finite voxels/);
 });

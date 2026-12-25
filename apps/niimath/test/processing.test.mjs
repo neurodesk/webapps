@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import {
+  STAGED_INPUT_NAME,
   applyOverlayAppearance,
   classifyCommand,
   clearProcessedViewerState,
@@ -155,7 +156,7 @@ test('repeated overlay runs replace stale overlays and meshes instead of stackin
   assert.deepEqual(nv.meshes, []);
 });
 
-test('ensureSourceVolumeForProcessing restores the unedited volume after bitmap or empty-volume mesh runs', () => {
+test('ensureSourceVolumeForProcessing always restores the unedited volume before processing', () => {
   const unedited = { id: 'unedited' };
   const bitmapVol = { id: 'bitmap-png' };
   const meshOnly = { id: 'mesh-only' };
@@ -169,9 +170,23 @@ test('ensureSourceVolumeForProcessing restores the unedited volume after bitmap 
   assert.deepEqual(afterNonOverlayMesh.volumes.map((v) => v.id), ['unedited']);
   assert.deepEqual(afterNonOverlayMesh.meshes, []);
 
-  const normalChain = createMockViewer([{ id: 'processed-vol' }]);
-  assert.equal(ensureSourceVolumeForProcessing(normalChain, unedited, { kind: 'volume' }), true);
-  assert.deepEqual(normalChain.volumes.map((v) => v.id), ['processed-vol']);
+  // Non-overlay volume run replaced volume 0 with the previous result: restore unedited so commands do not silently chain.
+  const afterNonOverlayVolume = createMockViewer([{ id: 'processed-vol' }]);
+  assert.equal(ensureSourceVolumeForProcessing(afterNonOverlayVolume, unedited, { kind: 'volume' }), true);
+  assert.deepEqual(afterNonOverlayVolume.volumes.map((v) => v.id), ['unedited']);
+
+  // Overlay volume run kept unedited at volume 0: no restore needed.
+  const afterOverlayVolume = createMockViewer([unedited, { id: 'overlay-vol' }]);
+  assert.equal(ensureSourceVolumeForProcessing(afterOverlayVolume, unedited, { kind: 'volume' }), true);
+  assert.deepEqual(afterOverlayVolume.volumes.map((v) => v.id), ['unedited', 'overlay-vol']);
+});
+
+test('staged input filename cannot collide with volume output stem', async () => {
+  const stem = (name) => name.replace(/\.nii(\.gz)?$/i, '');
+  const volumeOut = classifyCommand('-add').outName;
+  assert.notEqual(stem(STAGED_INPUT_NAME), stem(volumeOut));
+  const mainSource = await readFile(new URL('../main.js', import.meta.url), 'utf8');
+  assert.match(mainSource, /new File\(\[niiBuffer\],\s*STAGED_INPUT_NAME\)/);
 });
 
 test('populateMoreCommands aligns the initial command input with dropdown option 0', async () => {

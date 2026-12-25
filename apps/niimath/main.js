@@ -9,6 +9,7 @@ import { Niimath } from "@niivue/niimath"
 
 import examples from './examples.json'
 import {
+  STAGED_INPUT_NAME,
   applyOverlayAppearance,
   classifyCommand,
   clearProcessedViewerState,
@@ -161,10 +162,11 @@ async function processImage(isOverlay, { command = $('command').value, signal, t
     }
     const imageIndex = 0;
     const niiBuffer = await nv.saveImage({ volumeByIndex: imageIndex })
-    const niiFile = new File([niiBuffer], 'image.nii')
+    const niiFile = new File([niiBuffer], STAGED_INPUT_NAME)
     const imageProcessor = niimath.image(niiFile)
     imageProcessor.commands = [...spec.commands]
     log.log(`niimath ${spec.commands.join(' ')} → ${spec.outName}`, 'info')
+    processedOutput = null;
     const processedBlob = await runAbortable(signal, () => imageProcessor.run(spec.outName), cancelNiimath)
     log.log(`niimath produced ${spec.outName} (${processedBlob.size} bytes)`, 'info')
 

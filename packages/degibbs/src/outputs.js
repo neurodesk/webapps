@@ -11,6 +11,11 @@ export function outputNames(fileName) {
 }
 
 /** The sidecar of a corrected image: the input's, with the step recorded as BIDS derivatives do. */
-export function derivativeSidecar(sidecar) {
-  return stepSidecar(sidecar, "Gibbs-ringing removal by local subvoxel shifts (MRtrix mrdegibbs 3.0.8 port)");
+export function derivativeSidecar(sidecar, { nonFiniteReplaced = 0 } = {}) {
+  const note = nonFiniteReplaced > 0
+    ? ` (${nonFiniteReplaced} non-finite voxel${nonFiniteReplaced === 1 ? "" : "s"} treated as 0 before filtering)`
+    : "";
+  const out = stepSidecar(sidecar, `Gibbs-ringing removal by local subvoxel shifts (MRtrix mrdegibbs 3.0.8 port)${note}`);
+  if (nonFiniteReplaced > 0) out.NonFiniteVoxelsReplaced = nonFiniteReplaced;
+  return out;
 }
