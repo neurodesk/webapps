@@ -203,8 +203,13 @@ function extractExportedFunctionBudgetMs(source, fnName, context, helperBudgets 
       && node.declaration.id?.name === fnName,
   );
   assert.ok(exported, `expected exported function ${fnName} in ${context}`);
-  const paramDefaults = extractParamDefaults(exported.declaration.params);
-  return sumNodeBudgetMs(exported.declaration.body, source, context, helperBudgets, paramDefaults);
+  const constants = ast.body
+    .filter(node => node.type === 'VariableDeclaration' && node.kind === 'const')
+    .flatMap(node => node.declarations)
+    .filter(item => item.id.type === 'Identifier')
+    .map(item => [item.id.name, item.init]);
+  const defaults = new Map([...constants, ...extractParamDefaults(exported.declaration.params)]);
+  return sumNodeBudgetMs(exported.declaration.body, source, context, helperBudgets, defaults);
 }
 
 function matchedBranchAppIds(testNode) {
@@ -382,10 +387,16 @@ test('every offline workflow sequential budget fits inside resolveAppTimeoutMs w
   assert.equal(budgets.get('vesselboost'), 14 * 60 * 1000, 'vesselboost must multiply its 3 skip-button readiness waits');
   assert.equal(budgets.get('musclemap'), 7 * 60 * 1000, 'musclemap must include imported verifyMuscleMapFullPipeline budget');
 
-  const offlineHelpers = new Map([['download', downloadBudgetMs]]);
+  const offlineHelpers = new Map([
+    ['download', downloadBudgetMs],
+    ['downloadMember', downloadBudgetMs],
+    ['selectExample', 5 * 60 * 1000],
+  ]);
   for (const [name, path] of [
     ['dentalReportWorkflow', 'test-utils/dental-offline.mjs'],
     ['verifyThighReconstruction', 'test-utils/public-limb.mjs'],
+    ['loadCatalogueMRI', 'apps/simcortex/test/released-workflow.mjs'],
+    ['verifyReleasedReconstruction', 'apps/simcortex/test/released-workflow.mjs'],
   ]) {
     const source = await readFile(join(repoRoot, path), 'utf8');
     offlineHelpers.set(name, extractExportedFunctionBudgetMs(source, name, path, offlineHelpers));
@@ -454,7 +465,9 @@ test('every offline workflow sequential budget fits inside resolveAppTimeoutMs w
   assert.ok(checkedOfflineModules >= 20, `expected to inspect app offline.mjs modules, found ${checkedOfflineModules}`);
   assert.equal(budgets.get('samsrf'), 36 * 60 * 1000, 'samsrf must include example load, run, and download budgets');
   assert.equal(budgets.get('arch-analysis'), 5 * 60 * 1000, 'dental workflows must include example load, Run readiness, analysis, and report download');
-  assert.equal(budgets.get('limbstack'), 6 * 60 * 1000, 'LimbStack must include example load, reconstruction, and desktop download');
+  assert.equal(budgets.get('limbstack'), 10 * 60 * 1000, 'LimbStack must include example load, reconstruction, and desktop download');
+  // One minute more than the 16 downloads take: the body of downloadMember counts as well.
+  assert.equal(budgets.get('simcortex'), 62 * 60 * 1000, 'SimCortex must include example load, reconstruction, and every download');
 
   for (const [appId, sequentialBudgetMs] of budgets) {
     const outerMs = resolveAppTimeoutMs(appId, { workflows: true });

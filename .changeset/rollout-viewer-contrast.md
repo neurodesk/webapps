@@ -1,11 +1,9 @@
 ---
-"ants-denoise": minor
 "aurora": minor
 "blastct": minor
 "brainqcnet": minor
 "brkraw": minor
 "calcium-imaging": minor
-"carotid-flow": minor
 "cellpose": minor
 "cryo-em": minor
 "deconvolution": minor

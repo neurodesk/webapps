@@ -6,7 +6,6 @@
 "ceph-ai": patch
 "coverage-qc": patch
 "eeg-explorer": patch
-"fastprep": patch
 "fnirs-explorer": patch
 "implant-planner": patch
 "interval-tools": patch

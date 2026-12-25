@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium, expect } from '@playwright/test';
+import { selectExample } from '../../../test-utils/load-example.mjs';
 import { serveSite } from '../../../test-utils/serve-site.mjs';
 
 const appRoot = new URL('../', import.meta.url);
@@ -22,8 +23,7 @@ try {
   await expect(about).toContainText('Ashley Stewart');
   await page.screenshot({ path: join(artifacts, 'about-desktop.png'), animations: 'disabled' });
   await about.locator('.modal-close').click();
-  await selector.selectOption('real-brain-qsm');
-  await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', { timeout: 180000 });
+  await selectExample(page, 'real-brain-qsm');
   await page.locator('#prepareMaskInput').click();
   await expect(page.locator('#runHdBet')).toBeEnabled({ timeout: 120000 });
   await page.locator('#runHdBet').click();

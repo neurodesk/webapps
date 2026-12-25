@@ -73,6 +73,7 @@ try {
   check(run.status === 0, `ivim mode exited 0 (got ${run.status}: ${run.stderr?.trim() ?? ''})`);
   if (run.status === 0) {
     const rep = JSON.parse(await readFile(repIvim, 'utf8'));
+    check(rep.schemaVersion === 1 && rep.app === 'ivim-dki' && rep.operation === 'analyze', 'IVIM report includes standard scanner envelope');
     const dArt = rep.artifacts.find((a) => a.role === 'ivim_d');
     const fArt = rep.artifacts.find((a) => a.role === 'ivim_f');
     check(Boolean(dArt && fArt), 'report includes ivim_d and ivim_f artifacts');
@@ -117,6 +118,7 @@ try {
   check(runDki.status === 0, `dki mode exited 0 (got ${runDki.status}: ${runDki.stderr?.trim() ?? ''})`);
   if (runDki.status === 0) {
     const rep = JSON.parse(await readFile(repDki, 'utf8'));
+    check(rep.schemaVersion === 1 && rep.app === 'ivim-dki' && rep.operation === 'analyze', 'DKI report includes standard scanner envelope');
     const mdArt = rep.artifacts.find((a) => a.role === 'md');
     const faArt = rep.artifacts.find((a) => a.role === 'fa');
     const mkArt = rep.artifacts.find((a) => a.role === 'mk');

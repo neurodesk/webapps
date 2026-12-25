@@ -386,7 +386,20 @@ try {
   files.push(provPath);
   artifacts.push({ role: 'provenance', path: provPath, mediaType: 'application/json' });
 
-  const report = { output: outputDir, files, artifacts, provenance };
+  const report = {
+    schemaVersion: 1,
+    app: 'pc-flow',
+    operation: 'analyze',
+    ok: true,
+    output: outputDir,
+    files,
+    artifacts,
+    metrics: {
+      summary: `Mean flow ${res.vessels.map((v) => `${v.labelId}: ${fmt(v.meanFlowMlMin, 1)} mL/min`).join(', ')}`,
+      vessels: provenance.vessels,
+    },
+    provenance,
+  };
   if (reportPath) {
     await mkdir(dirname(reportPath), { recursive: true });
     await writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8');

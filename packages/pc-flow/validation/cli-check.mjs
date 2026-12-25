@@ -101,6 +101,8 @@ try {
   ]);
 
   const rep = JSON.parse(readFileSync(reportPath, 'utf8'));
+  assert.ok(rep.schemaVersion === 1 && rep.app === 'pc-flow' && rep.operation === 'analyze' && rep.ok === true, 'report has the scanner envelope');
+  assert.match(rep.metrics.summary, /^Mean flow 1: 57\d\.\d mL\/min$/);
   const byRole = new Map(rep.artifacts.map((a) => [a.role, a.path]));
   for (const role of ['mean_velocity', 'peak_speed', 'background_offset', 'lumen_mask', 'metrics', 'waveforms', 'provenance']) {
     assert.ok(byRole.has(role), `missing ${role}`);

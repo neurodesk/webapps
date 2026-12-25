@@ -127,6 +127,17 @@ test('a download that never completes is bounded by the job timeout', async t =>
   await assert.rejects(job, /Expected 1 outputs, received 0/);
 });
 
+test('cancelling while outputs are missing ends the job without waiting for its timeout', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'offline-job-cancel-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const contents = fakeContents({ '#statusText': { textContent: 'Labels ready' } });
+  const cancelled = new AbortController();
+  const job = runCompletedJob(contents, { ...waitForReady, timeoutMs: 60_000 }, directory, { signal: cancelled.signal });
+  await tick(20);
+  cancelled.abort();
+  await assert.rejects(job, { name: 'AbortError' });
+});
+
 const downloadJob = {
   schemaVersion: 1,
   app: 'synthseg',
@@ -134,6 +145,59 @@ const downloadJob = {
   timeoutMs: 400,
   steps: [{ action: 'click', selector: '#download' }],
 };
+
+test('a timeout says how many outputs arrived, whichever clock reading passes the deadline', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'offline-job-deadline-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const start = Date.now();
+  for (const readings of [0, 1, 2, 3, 4]) {
+    let left = Infinity;
+    const clock = t.mock.method(Date, 'now', () => (left-- > 0 ? start : start + downloadJob.timeoutMs + 1));
+    // The last step starts no download, so the job then only waits for its output
+    const contents = fakeContents({ '#download': { click() { left = readings; } } });
+    await assert.rejects(runCompletedJob(contents, downloadJob, join(directory, String(readings))),
+      /Expected 1 outputs, received 0/, `${readings} readings before the deadline`);
+    clock.mock.restore();
+  }
+});
+
+test("the caller's time limit names the outputs that were missing when it ended the wait", async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'offline-job-limit-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  // One of two outputs arrives at once. `afterClick` and `duringCheck` then decide when the limit and the other output come.
+  const run = (name, { afterClick = () => {}, duringCheck = () => {} }) => {
+    const limit = new AbortController();
+    const page = {
+      expire: () => limit.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError')),
+      cancel: () => limit.abort(),
+      finish: () => contents.startDownload('second.nii.gz')('completed'),
+    };
+    let clicked = false;
+    let checked = false;
+    const contents = fakeContents({
+      '#download': { click() {
+        clicked = true;
+        contents.startDownload('first.nii.gz')('completed');
+        afterClick(page);
+      } },
+      get '#statusText.error'() {
+        if (clicked && !checked) {
+          checked = true;
+          duringCheck(page);
+        }
+        return null;
+      },
+    });
+    const job = { ...downloadJob, expectedDownloads: 2, timeoutMs: 60_000 };
+    return runCompletedJob(contents, job, join(directory, name), { signal: limit.signal });
+  };
+  const oneMissing = /Expected 2 outputs, received 1/;
+  await assert.rejects(run('check', { duringCheck: page => page.expire() }), oneMissing);
+  await assert.rejects(run('pause', { afterClick: page => setTimeout(page.expire, 20) }), oneMissing);
+  await assert.rejects(run('late', { duringCheck: page => setTimeout(() => { page.expire(); page.finish(); }, 20) }), oneMissing);
+  await assert.rejects(run('complete', { duringCheck: page => { page.finish(); page.expire(); } }), { name: 'TimeoutError' });
+  await assert.rejects(run('cancelled', { duringCheck: page => page.cancel() }), { name: 'AbortError' });
+});
 
 test('a duplicate output still fails after the expected output completes', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'offline-job-duplicate-'));

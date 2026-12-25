@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/dwicorrect",
-  "version": "0.3.20261222",
+  "version": "0.3.20261225",
   "description": "Eddy-like DWI correction command line: native multi-threaded shoreline (motion, eddy currents, slice outliers), MindGrab CPU brain masking, and PyHySCO susceptibility field estimation",
   "type": "module",
   "private": true,

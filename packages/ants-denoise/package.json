@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/ants-denoise",
-  "version": "0.4.20261220",
+  "version": "0.5.20261225",
   "description": "ANTs DenoiseImage (adaptive non-local means) in WebAssembly",
   "type": "module",
   "private": true,
