@@ -73,6 +73,24 @@ export function assertTotalInputSize(files, maxBytes = MAX_NIFTI_FILE_BYTES) {
 }
 
 /**
+ * Require exactly one NIfTI volume from a file/DICOM conversion list.
+ * Refuses empty or multi-series results instead of silently dropping extra volumes.
+ */
+export function selectSingleConvertedVolume(volumes) {
+  const list = Array.from(volumes || []);
+  if (list.length === 0) {
+    throw new Error('dcm2niix did not produce a NIfTI volume.');
+  }
+  if (list.length > 1) {
+    const names = list.map((f) => f?.name || 'unnamed').join(', ');
+    throw new Error(
+      `Selection produced ${list.length} volumes (${names}); choose one NIfTI file or one DICOM series.`,
+    );
+  }
+  return list[0];
+}
+
+/**
  * Bounded streaming gzip inflation using DecompressionStream('gzip').
  * Fails closed if DecompressionStream is unavailable or output exceeds maxBytes.
  */
@@ -490,11 +508,17 @@ export async function decodeNiftiVolume(inputBytes, options = {}) {
   const data = new Float32Array(voxelCount);
   let minVal = Infinity;
   let maxVal = -Infinity;
+  let nanCount = 0;
   const stride = dtInfo.bytes;
   const readFn = dtInfo.read;
   for (let idx = 0; idx < voxelCount; idx++) {
     if ((idx & 0x3ffff) === 0) checkAbort(signal);
     const rawVal = readFn(dv, voxOffset + idx * stride, littleEndian);
+    if (Number.isNaN(rawVal)) {
+      data[idx] = Number.NaN;
+      nanCount++;
+      continue;
+    }
     const scaled = rawVal * sclSlope + sclInter;
     const f32 = Math.fround(scaled);
     if (!Number.isFinite(f32)) {
@@ -503,6 +527,19 @@ export async function decodeNiftiVolume(inputBytes, options = {}) {
     data[idx] = f32;
     if (f32 < minVal) minVal = f32;
     if (f32 > maxVal) maxVal = f32;
+  }
+  if (nanCount > 0) {
+    if (!Number.isFinite(minVal)) {
+      throw new Error('NIfTI volume contains only NaN voxels.');
+    }
+    for (let idx = 0; idx < voxelCount; idx++) {
+      if (Number.isNaN(data[idx])) {
+        data[idx] = minVal;
+      }
+    }
+    warnings.push(
+      `Replaced ${nanCount.toLocaleString()} NaN voxel(s) with volume minimum (${minVal.toFixed(0)}).`,
+    );
   }
 
   const spacing = spacingFromAffine(affine);
@@ -670,6 +707,169 @@ export function sampleVolumeTrilinear(vol, fi, fj, fk, fillValue = -1000) {
 export function sampleVolumeWorld(vol, x, y, z, fillValue = -1000) {
   const [fi, fj, fk] = worldToVoxel(vol.invAffine, x, y, z);
   return sampleVolumeTrilinear(vol, fi, fj, fk, fillValue);
+}
+
+/**
+ * Derive dominant anatomical orientation letters ({ neg, pos }) for a 3D RAS+ direction vector.
+ * RAS+ convention: +X = Right (R), +Y = Anterior (A), +Z = Superior (S).
+ */
+export function axisOrientationLabels(vec) {
+  const ax = Math.abs(vec[0]);
+  const ay = Math.abs(vec[1]);
+  const az = Math.abs(vec[2]);
+  if (ax >= ay && ax >= az) {
+    return vec[0] >= 0 ? { neg: 'L', pos: 'R' } : { neg: 'R', pos: 'L' };
+  }
+  if (ay >= az) {
+    return vec[1] >= 0 ? { neg: 'P', pos: 'A' } : { neg: 'A', pos: 'P' };
+  }
+  return vec[2] >= 0 ? { neg: 'I', pos: 'S' } : { neg: 'S', pos: 'I' };
+}
+
+/**
+ * Derive screen-edge anatomical orientation letters ({ left, right, top, bottom }) for a raw
+ * orthogonal slice returned by `extractOrthoSlice(vol, plane, index)`.
+ */
+export function deriveOrthoOrientationLabels(affine, plane = 'axial') {
+  if (!Array.isArray(affine) || affine.length < 12) {
+    if (plane === 'coronal') return { left: 'L', right: 'R', top: 'S', bottom: 'I' };
+    if (plane === 'sagittal') return { left: 'P', right: 'A', top: 'S', bottom: 'I' };
+    return { left: 'L', right: 'R', top: 'A', bottom: 'P' };
+  }
+  const col0 = [affine[0], affine[4], affine[8]];
+  const col1 = [affine[1], affine[5], affine[9]];
+  const col2 = [affine[2], affine[6], affine[10]];
+  let horiz;
+  let vertUp;
+  if (plane === 'coronal') {
+    horiz = axisOrientationLabels(col0);
+    vertUp = axisOrientationLabels(col2);
+  } else if (plane === 'sagittal') {
+    horiz = axisOrientationLabels(col1);
+    vertUp = axisOrientationLabels(col2);
+  } else {
+    horiz = axisOrientationLabels(col0);
+    vertUp = axisOrientationLabels(col1);
+  }
+  return {
+    left: horiz.neg,
+    right: horiz.pos,
+    top: vertUp.pos,
+    bottom: vertUp.neg,
+  };
+}
+
+const AXIS_PERMUTATIONS = [
+  [0, 1, 2],
+  [0, 2, 1],
+  [1, 0, 2],
+  [1, 2, 0],
+  [2, 0, 1],
+  [2, 1, 0],
+];
+
+/**
+ * Map world RAS+ axes (R=0, A=1, S=2) bijectively to the closest array axes (0, 1, 2) and signs (+1/-1).
+ */
+export function resolveAnatomicalAxes(affine) {
+  if (!Array.isArray(affine) || affine.length < 12) {
+    return {
+      r: { axis: 0, sign: 1 },
+      a: { axis: 1, sign: 1 },
+      s: { axis: 2, sign: 1 },
+    };
+  }
+  const cols = [0, 1, 2].map((c) => {
+    const v = [affine[c], affine[4 + c], affine[8 + c]];
+    const len = Math.hypot(v[0], v[1], v[2]) || 1;
+    return [v[0] / len, v[1] / len, v[2] / len];
+  });
+  let bestPerm = AXIS_PERMUTATIONS[0];
+  let bestScore = -1;
+  for (const perm of AXIS_PERMUTATIONS) {
+    const score = Math.abs(cols[perm[0]][0]) + Math.abs(cols[perm[1]][1]) + Math.abs(cols[perm[2]][2]);
+    if (score > bestScore) {
+      bestScore = score;
+      bestPerm = perm;
+    }
+  }
+  return {
+    r: { axis: bestPerm[0], sign: cols[bestPerm[0]][0] >= 0 ? 1 : -1 },
+    a: { axis: bestPerm[1], sign: cols[bestPerm[1]][1] >= 0 ? 1 : -1 },
+    s: { axis: bestPerm[2], sign: cols[bestPerm[2]][2] >= 0 ? 1 : -1 },
+  };
+}
+
+/**
+ * Extract an anatomical orthogonal slice aligned to world RAS+ planes regardless of voxel storage order.
+ * - axial: slices along +S; left=L, right=R, top=A, bottom=P
+ * - coronal: slices along +A; left=L, right=R, top=S, bottom=I
+ * - sagittal: slices along +R; left=P, right=A, top=S, bottom=I
+ */
+export function extractAnatomicalSlice(vol, plane, index) {
+  const anat = resolveAnatomicalAxes(vol.affine);
+  let horiz;
+  let vertUp;
+  let depthSpec;
+  let labels;
+  if (plane === 'coronal') {
+    horiz = anat.r;
+    vertUp = anat.s;
+    depthSpec = anat.a;
+    labels = { left: 'L', right: 'R', top: 'S', bottom: 'I' };
+  } else if (plane === 'sagittal') {
+    horiz = anat.a;
+    vertUp = anat.s;
+    depthSpec = anat.r;
+    labels = { left: 'P', right: 'A', top: 'S', bottom: 'I' };
+  } else {
+    horiz = anat.r;
+    vertUp = anat.a;
+    depthSpec = anat.s;
+    labels = { left: 'L', right: 'R', top: 'A', bottom: 'P' };
+  }
+
+  const [nx, ny, nz] = vol.dims;
+  const strides = [1, nx, nx * ny];
+  const width = vol.dims[horiz.axis];
+  const height = vol.dims[vertUp.axis];
+  const depth = vol.dims[depthSpec.axis];
+  const clampedIdx = Math.max(0, Math.min(depth - 1, Math.round(index)));
+  const srcDepthCoord = depthSpec.sign > 0 ? clampedIdx : (depth - 1 - clampedIdx);
+  const depthOffset = srcDepthCoord * strides[depthSpec.axis];
+  const hStride = strides[horiz.axis];
+  const vStride = strides[vertUp.axis];
+  const d = vol.data;
+  const out = new Float32Array(width * height);
+
+  for (let row = 0; row < height; row++) {
+    // row=0 is top of display (+vertUp in world space)
+    const srcV = vertUp.sign > 0 ? (height - 1 - row) : row;
+    const rowBase = depthOffset + srcV * vStride;
+    const dstRow = row * width;
+    if (horiz.sign > 0) {
+      for (let col = 0; col < width; col++) {
+        out[dstRow + col] = d[rowBase + col * hStride];
+      }
+    } else {
+      for (let col = 0; col < width; col++) {
+        out[dstRow + col] = d[rowBase + (width - 1 - col) * hStride];
+      }
+    }
+  }
+
+  return {
+    width,
+    height,
+    depth,
+    index: clampedIdx,
+    spacingX: vol.spacing[horiz.axis],
+    spacingY: vol.spacing[vertUp.axis],
+    sliceAxis: depthSpec.axis,
+    sliceSign: depthSpec.sign,
+    labels,
+    data: out,
+  };
 }
 
 /** Extract an axis-aligned orthogonal slice (axial=z, coronal=y, sagittal=x). */
@@ -1025,7 +1225,7 @@ export function traceTubularCenterline(vol, startVox, endVox, {
   intensitySigma = 350,
   marginMm = null,
   marginVoxels = null,
-  maxExpanded = 400_000,
+  maxExpanded = null,
   signal = null,
 } = {}) {
   checkAbort(signal);
@@ -1095,8 +1295,17 @@ export function traceTubularCenterline(vol, startVox, endVox, {
   const endId = bIdx(e[0], e[1], e[2]);
   distArr[startId] = 0;
 
+  // Scale default expansion budget with voxel density (0.125 mm^3 = 0.5 mm isotropic reference)
+  // so high-resolution 0.2-0.25 mm CBCT scans do not exhaust a fixed 400k-voxel budget.
+  const voxelVolMm3 = Math.max(1e-4, sx * sy * sz);
+  const densityScale = Math.max(1, 0.125 / voxelVolMm3);
+  const effectiveMaxExpanded = Number.isFinite(maxExpanded)
+    ? Math.max(0, Math.floor(maxExpanded))
+    : Math.min(bSize, Math.min(4_000_000, Math.round(400_000 * densityScale)));
+
   const heap = new MinHeap();
-  heap.push(0, startId);
+  const startH = Math.hypot((s[0] - e[0]) * sx, (s[1] - e[1]) * sy, (s[2] - e[2]) * sz);
+  heap.push(startH, startId);
 
   const neighbors = [];
   for (let dz = -1; dz <= 1; dz++) {
@@ -1111,13 +1320,16 @@ export function traceTubularCenterline(vol, startVox, endVox, {
   const invSigma = 1 / Math.max(25, intensitySigma);
   const xy = nx * ny;
   const vData = vol.data;
+  const ex = e[0];
+  const ey = e[1];
+  const ez = e[2];
   let expanded = 0;
   let reachedTarget = startId === endId;
 
   while (heap.size > 0) {
     if ((expanded & 4095) === 0) checkAbort(signal);
-    if (expanded >= maxExpanded) break;
-    const { key: curDist, val: cur } = heap.pop();
+    if (expanded >= effectiveMaxExpanded) break;
+    const { val: cur } = heap.pop();
     if (visited[cur]) continue;
     visited[cur] = 1;
     expanded++;
@@ -1125,6 +1337,7 @@ export function traceTubularCenterline(vol, startVox, endVox, {
       reachedTarget = true;
       break;
     }
+    const curDist = distArr[cur];
 
     const czLocal = Math.floor(cur / (bx * by));
     const rem = cur - czLocal * bx * by;
@@ -1144,13 +1357,15 @@ export function traceTubularCenterline(vol, startVox, endVox, {
       if (visited[nid]) continue;
       const intensity = vData[ux + uy * nx + uz * xy];
       const delta = (intensity - targetIntensity) * invSigma;
-      // Dark lumen (near targetIntensity) has cost ~1.0; bright cortical bone has high penalty
+      // Dark lumen (near targetIntensity) has cost ~1.0; bright cortical bone has high penalty.
+      // Because penalty >= 1 everywhere, Euclidean distance to target is an admissible, consistent A* heuristic.
       const penalty = 1 + 12 * delta * delta + (intensity > targetIntensity + 650 ? 40 : 0);
       const cand = curDist + stepMm * penalty;
       if (cand < distArr[nid]) {
         distArr[nid] = cand;
         prevArr[nid] = cur;
-        heap.push(cand, nid);
+        const h = Math.hypot((ux - ex) * sx, (uy - ey) * sy, (uz - ez) * sz);
+        heap.push(cand + h, nid);
       }
     }
   }
@@ -1185,7 +1400,7 @@ export function traceTubularCenterline(vol, startVox, endVox, {
       ptsMm[i] = [...smoothed[i]];
     }
   }
-  return { pointsMm: smoothed, expandedVoxels: expanded, reachedTarget };
+  return { pointsMm: smoothed, expandedVoxels: expanded, maxExpanded: effectiveMaxExpanded, reachedTarget };
 }
 
 /**
