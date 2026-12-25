@@ -1,7 +1,28 @@
-import { readBoundedText } from './io.js';
+import { streamLines } from './io.js';
 
 const MAX_DEFAULT_INTERVALS = 250_000;
 const MAX_DEFAULT_FASTA_BP = 5_000_000;
+const PLAIN_INT_RE = /^\d+$/;
+const ZERO_FRAC_INT_RE = /^\d+\.0+$/;
+const SCI_INT_RE = /^\d+(?:\.\d+)?[eE][+-]?\d+$/;
+
+function parseGenomicCoord(raw) {
+  if (typeof raw !== 'string') return { value: Number.NaN, scientific: false };
+  const trimmed = raw.trim();
+  if (PLAIN_INT_RE.test(trimmed) || ZERO_FRAC_INT_RE.test(trimmed)) {
+    const n = Number(trimmed);
+    return Number.isSafeInteger(n) ? { value: n, scientific: false } : { value: Number.NaN, scientific: false };
+  }
+  if (SCI_INT_RE.test(trimmed)) {
+    const n = Number(trimmed);
+    return Number.isSafeInteger(n) && n >= 0 ? { value: n, scientific: true } : { value: Number.NaN, scientific: false };
+  }
+  return { value: Number.NaN, scientific: false };
+}
+
+function isGenomicCoordString(raw) {
+  return Number.isSafeInteger(parseGenomicCoord(raw).value);
+}
 
 /**
  * Parse a genomic region string such as `chr1:100-5000` (1-based inclusive display
@@ -27,12 +48,154 @@ export function parseRegionString(regionText) {
   return { chrom, start: start1 - 1, end: end1 };
 }
 
+function normalizeChromAlias(c) {
+  const s = String(c ?? '').toLowerCase().replace(/^chr/, '');
+  return s === 'mt' ? 'm' : s;
+}
+
 function sameChrom(a, b) {
   if (a === b) return true;
   if (!a || !b) return false;
-  const na = String(a).toLowerCase().replace(/^chr/, '');
-  const nb = String(b).toLowerCase().replace(/^chr/, '');
-  return na === nb;
+  return normalizeChromAlias(a) === normalizeChromAlias(b);
+}
+
+/**
+ * Harmonize Track B chromosome names against Track A when the tracks differ only
+ * by "chr"-prefix style (e.g. Ensembl "22" vs UCSC "chr22", or "MT" vs "chrM").
+ * Keeps Track A's chromosome names in output and returns clear notices when
+ * prefixes were matched or when the tracks share no chromosomes at all.
+ */
+export function harmonizeTrackChroms(trackA, trackB) {
+  const chromsA = new Set();
+  for (const iv of trackA || []) {
+    if (iv?.chrom) chromsA.add(iv.chrom);
+  }
+  const chromsB = new Set();
+  for (const iv of trackB || []) {
+    if (iv?.chrom) chromsB.add(iv.chrom);
+  }
+  if (!chromsA.size || !chromsB.size) {
+    return { trackB: trackB || [], remapped: [], sharedCount: 0, warnings: [] };
+  }
+
+  const aByAlias = new Map();
+  for (const c of chromsA) {
+    const alias = normalizeChromAlias(c);
+    let list = aByAlias.get(alias);
+    if (!list) {
+      list = [];
+      aByAlias.set(alias, list);
+    }
+    list.push(c);
+  }
+
+  const renameMap = new Map();
+  const remapped = [];
+  let sharedCount = 0;
+
+  for (const b of chromsB) {
+    if (chromsA.has(b)) {
+      sharedCount += 1;
+      continue;
+    }
+    const alias = normalizeChromAlias(b);
+    const candidates = aByAlias.get(alias);
+    if (candidates && candidates.length === 1) {
+      const targetA = candidates[0];
+      if (!chromsB.has(targetA)) {
+        renameMap.set(b, targetA);
+        remapped.push([targetA, b]);
+        sharedCount += 1;
+      }
+    }
+  }
+
+  const warnings = [];
+  if (remapped.length > 0) {
+    const sample = remapped.slice(0, 3).map(([a, b]) => `"${a}" vs "${b}"`).join(', ');
+    const more = remapped.length > 3 ? ` (+${remapped.length - 3} more)` : '';
+    warnings.push(`Matched chromosome names across "chr"-prefix styles (${sample}${more}); output keeps Track A names.`);
+  }
+  if (sharedCount === 0) {
+    const sampleA = [...chromsA].slice(0, 3).join(', ');
+    const sampleB = [...chromsB].slice(0, 3).join(', ');
+    warnings.push(`Track A and Track B share no chromosome names (Track A: ${sampleA}; Track B: ${sampleB}).`);
+  }
+
+  const harmonizedB = renameMap.size > 0
+    ? trackB.map((iv) => (iv && renameMap.has(iv.chrom) ? { ...iv, chrom: renameMap.get(iv.chrom) } : iv))
+    : trackB;
+
+  return { trackB: harmonizedB, remapped, sharedCount, warnings };
+}
+
+/**
+ * Harmonize genome bounds keys (`{ chrom: size }`) against Track A chromosome names
+ * across "chr"-prefix styles (e.g. Track A "22" with sizes file "chr22").
+ */
+export function harmonizeChromBounds(trackA, chromBounds) {
+  if (!chromBounds || typeof chromBounds !== 'object') {
+    return { chromBounds, remapped: [], sharedCount: 0, warnings: [] };
+  }
+  const boundKeys = Object.keys(chromBounds);
+  const chromsA = new Set();
+  for (const iv of trackA || []) {
+    if (iv?.chrom) chromsA.add(iv.chrom);
+  }
+  if (!chromsA.size || !boundKeys.length) {
+    return { chromBounds, remapped: [], sharedCount: 0, warnings: [] };
+  }
+
+  const aByAlias = new Map();
+  for (const c of chromsA) {
+    const alias = normalizeChromAlias(c);
+    let list = aByAlias.get(alias);
+    if (!list) {
+      list = [];
+      aByAlias.set(alias, list);
+    }
+    list.push(c);
+  }
+
+  const outBounds = Object.create(null);
+  const remapped = [];
+  let sharedCount = 0;
+
+  for (const b of boundKeys) {
+    const size = chromBounds[b];
+    if (chromsA.has(b)) {
+      outBounds[b] = size;
+      sharedCount += 1;
+      continue;
+    }
+    const candidates = aByAlias.get(normalizeChromAlias(b));
+    if (candidates && candidates.length === 1 && !Object.hasOwn(chromBounds, candidates[0])) {
+      outBounds[candidates[0]] = size;
+      remapped.push([candidates[0], b]);
+      sharedCount += 1;
+    } else {
+      outBounds[b] = size;
+    }
+  }
+
+  const warnings = [];
+  if (remapped.length > 0) {
+    const sample = remapped.slice(0, 3).map(([a, b]) => `"${a}" vs "${b}"`).join(', ');
+    const more = remapped.length > 3 ? ` (+${remapped.length - 3} more)` : '';
+    warnings.push(`Matched chromosome names against genome bounds across "chr"-prefix styles (${sample}${more}); output keeps Track A names.`);
+  }
+  if (sharedCount === 0) {
+    const sampleA = [...chromsA].slice(0, 3).join(', ');
+    const sampleB = boundKeys.slice(0, 3).join(', ');
+    warnings.push(`Track A and genome sizes file share no chromosome names (Track A: ${sampleA}; genome: ${sampleB}).`);
+  }
+
+  return {
+    chromBounds: remapped.length > 0 ? { ...outBounds } : chromBounds,
+    remapped,
+    sharedCount,
+    warnings,
+  };
 }
 
 /**
@@ -77,13 +240,19 @@ export function resolveGenomeRegion(chromBounds, chromOrder, regionText, { defau
   return { region: { chrom, start: 0, end }, warnings };
 }
 
-/** Detect genomic track format from filename and optional leading text lines. */
-export function detectTrackFormat(name = '', sampleText = '') {
+function detectFormatFromName(name = '') {
   const lower = String(name).toLowerCase().replace(/\.gz$/, '');
   if (lower.endsWith('.bedgraph') || lower.endsWith('.bg')) return 'bedgraph';
   if (lower.endsWith('.bed') || lower.endsWith('.narrowpeak') || lower.endsWith('.broadpeak')) return 'bed';
   if (lower.endsWith('.gff3') || lower.endsWith('.gff') || lower.endsWith('.gtf')) return 'gff';
   if (lower.endsWith('.fa') || lower.endsWith('.fasta') || lower.endsWith('.fna')) return 'fasta';
+  return null;
+}
+
+/** Detect genomic track format from filename and optional leading text lines. */
+export function detectTrackFormat(name = '', sampleText = '') {
+  const byName = detectFormatFromName(name);
+  if (byName) return byName;
 
   const lines = String(sampleText).split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   for (const line of lines.slice(0, 20)) {
@@ -92,11 +261,11 @@ export function detectTrackFormat(name = '', sampleText = '') {
     if (/^track\b[^\n]*type=bedGraph/i.test(line)) return 'bedgraph';
     if (line.startsWith('#') || line.startsWith('track ') || line.startsWith('browser ')) continue;
     const cols = line.split('\t');
-    if (cols.length >= 9 && /^\d+$/.test(cols[3]) && /^\d+$/.test(cols[4])) return 'gff';
-    if (cols.length === 4 && /^\d+$/.test(cols[1]) && /^\d+$/.test(cols[2]) && Number.isFinite(Number(cols[3]))) {
+    if (cols.length >= 9 && isGenomicCoordString(cols[3]) && isGenomicCoordString(cols[4])) return 'gff';
+    if (cols.length === 4 && isGenomicCoordString(cols[1]) && isGenomicCoordString(cols[2]) && Number.isFinite(Number(cols[3]))) {
       return 'bedgraph';
     }
-    if (cols.length >= 3 && /^\d+$/.test(cols[1]) && /^\d+$/.test(cols[2])) return 'bed';
+    if (cols.length >= 3 && isGenomicCoordString(cols[1]) && isGenomicCoordString(cols[2])) return 'bed';
     break;
   }
   return 'bed';
@@ -143,296 +312,465 @@ function parseGffAttributes(attrText = '') {
   return { attrs, parents };
 }
 
-/**
- * Parse BED3–BED12 text into validated 0-based half-open intervals.
- */
-export function parseBed(text, { maxIntervals = MAX_DEFAULT_INTERVALS, name = 'track.bed' } = {}) {
-  const lines = String(text ?? '').split(/\r?\n/);
+function createBedParser({ maxIntervals = MAX_DEFAULT_INTERVALS, name = 'track.bed' } = {}) {
   const intervals = [];
   const warnings = [];
   const chromBounds = new Map();
   let skipped = 0;
+  let nonIntSkipped = 0;
+  let scientificCoords = 0;
   let truncated = false;
 
-  for (let i = 0; i < lines.length; i++) {
-    const raw = lines[i].trim();
-    if (!raw || raw.startsWith('#') || raw.startsWith('track ') || raw.startsWith('track\t') || raw.startsWith('browser ')) {
-      continue;
-    }
-    const cols = raw.includes('\t') ? raw.split('\t') : raw.split(/\s+/);
-    if (cols.length < 3) {
-      skipped += 1;
-      continue;
-    }
-    const chrom = cols[0].trim();
-    const start = Number.parseInt(cols[1], 10);
-    const end = Number.parseInt(cols[2], 10);
-    if (!chrom || !Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start) {
-      skipped += 1;
-      continue;
-    }
-    if (intervals.length >= maxIntervals) {
-      truncated = true;
-      break;
-    }
-    const scoreRaw = cols[4] !== undefined && cols[4] !== '.' ? Number(cols[4]) : null;
-    const interval = {
-      chrom,
-      start,
-      end,
-      name: cols[3] && cols[3] !== '.' ? cols[3] : `${chrom}:${start + 1}-${end}`,
-      score: Number.isFinite(scoreRaw) ? scoreRaw : null,
-      strand: normalizeStrand(cols[5]),
-    };
-    if (cols.length >= 12) {
-      const blockCount = Number.parseInt(cols[9], 10);
-      const sizes = cols[10].split(',').filter(Boolean).map((n) => Number.parseInt(n, 10));
-      const starts = cols[11].split(',').filter(Boolean).map((n) => Number.parseInt(n, 10));
-      if (Number.isInteger(blockCount) && blockCount > 0 && sizes.length >= blockCount && starts.length >= blockCount) {
-        const blocks = [];
-        for (let b = 0; b < blockCount; b++) {
-          if (Number.isInteger(sizes[b]) && sizes[b] > 0 && Number.isInteger(starts[b]) && starts[b] >= 0) {
-            blocks.push({ start: start + starts[b], end: Math.min(end, start + starts[b] + sizes[b]) });
-          }
-        }
-        if (blocks.length) interval.blocks = blocks;
+  return {
+    push(rawLine) {
+      const raw = String(rawLine ?? '').trim();
+      if (!raw || raw.startsWith('#') || raw.startsWith('track ') || raw.startsWith('track\t') || raw.startsWith('browser ')) {
+        return true;
       }
-    }
-    intervals.push(interval);
-    const prev = chromBounds.get(chrom);
-    if (!prev || end > prev) chromBounds.set(chrom, end);
-  }
+      const cols = raw.includes('\t') ? raw.split('\t') : raw.split(/\s+/);
+      if (cols.length < 3) {
+        skipped += 1;
+        return true;
+      }
+      const chrom = cols[0].trim();
+      const startParsed = parseGenomicCoord(cols[1]);
+      const endParsed = parseGenomicCoord(cols[2]);
+      const start = startParsed.value;
+      const end = endParsed.value;
+      if (!chrom || !Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start) {
+        skipped += 1;
+        if (!Number.isInteger(start) || !Number.isInteger(end)) nonIntSkipped += 1;
+        return true;
+      }
+      if (intervals.length >= maxIntervals) {
+        truncated = true;
+        return false;
+      }
+      if (startParsed.scientific) scientificCoords += 1;
+      if (endParsed.scientific) scientificCoords += 1;
+      const scoreRaw = cols[4] !== undefined && cols[4] !== '.' ? Number(cols[4]) : null;
+      const interval = {
+        chrom,
+        start,
+        end,
+        name: cols[3] && cols[3] !== '.' ? cols[3] : `${chrom}:${start + 1}-${end}`,
+        score: Number.isFinite(scoreRaw) ? scoreRaw : null,
+        strand: normalizeStrand(cols[5]),
+      };
+      if (cols.length >= 12) {
+        const blockCount = parseGenomicCoord(cols[9]).value;
+        const sizes = cols[10].split(',').filter(Boolean).map((n) => parseGenomicCoord(n).value);
+        const starts = cols[11].split(',').filter(Boolean).map((n) => parseGenomicCoord(n).value);
+        if (Number.isInteger(blockCount) && blockCount > 0 && sizes.length >= blockCount && starts.length >= blockCount) {
+          const blocks = [];
+          for (let b = 0; b < blockCount; b++) {
+            if (Number.isInteger(sizes[b]) && sizes[b] > 0 && Number.isInteger(starts[b]) && starts[b] >= 0) {
+              blocks.push({ start: start + starts[b], end: Math.min(end, start + starts[b] + sizes[b]) });
+            }
+          }
+          if (blocks.length) interval.blocks = blocks;
+        }
+      }
+      intervals.push(interval);
+      const prev = chromBounds.get(chrom);
+      if (!prev || end > prev) chromBounds.set(chrom, end);
+      return true;
+    },
+    finish() {
+      if (scientificCoords > 0) {
+        warnings.push(`${name}: parsed ${scientificCoords.toLocaleString()} scientific-notation coordinate(s) as integers.`);
+      }
+      if (skipped > 0) {
+        const detail = nonIntSkipped > 0 ? ` (${nonIntSkipped.toLocaleString()} with non-integer coordinates)` : '';
+        warnings.push(`${name}: skipped ${skipped} malformed BED line(s)${detail}.`);
+      }
+      if (truncated) warnings.push(`${name}: capped at ${maxIntervals.toLocaleString()} intervals.`);
 
-  if (skipped > 0) warnings.push(`${name}: skipped ${skipped} malformed BED line(s).`);
-  if (truncated) warnings.push(`${name}: capped at ${maxIntervals.toLocaleString()} intervals.`);
+      return {
+        format: 'bed',
+        name,
+        intervals,
+        chroms: [...chromBounds.keys()],
+        chromBounds: Object.fromEntries(chromBounds),
+        skipped,
+        truncated,
+        warnings,
+      };
+    },
+  };
+}
+
+/**
+ * Parse BED3–BED12 text into validated 0-based half-open intervals.
+ */
+export function parseBed(text, options = {}) {
+  const parser = createBedParser(options);
+  const lines = String(text ?? '').split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    if (!parser.push(lines[i])) break;
+  }
+  return parser.finish();
+}
+
+function createBedGraphParser({ maxIntervals = MAX_DEFAULT_INTERVALS, name = 'signal.bedgraph' } = {}) {
+  const bins = [];
+  const warnings = [];
+  const chromBounds = new Map();
+  let skipped = 0;
+  let nonIntSkipped = 0;
+  let scientificCoords = 0;
+  let truncated = false;
+  let minVal = Infinity;
+  let maxVal = -Infinity;
 
   return {
-    format: 'bed',
-    name,
-    intervals,
-    chroms: [...chromBounds.keys()],
-    chromBounds: Object.fromEntries(chromBounds),
-    skipped,
-    truncated,
-    warnings,
+    push(rawLine) {
+      const raw = String(rawLine ?? '').trim();
+      if (!raw || raw.startsWith('#') || raw.startsWith('track ') || raw.startsWith('track\t') || raw.startsWith('browser ')) {
+        return true;
+      }
+      const cols = raw.split(/\s+/);
+      if (cols.length < 4) {
+        skipped += 1;
+        return true;
+      }
+      const chrom = cols[0];
+      const startParsed = parseGenomicCoord(cols[1]);
+      const endParsed = parseGenomicCoord(cols[2]);
+      const start = startParsed.value;
+      const end = endParsed.value;
+      const value = Number(cols[3]);
+      if (!chrom || !Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start || !Number.isFinite(value)) {
+        skipped += 1;
+        if (!Number.isInteger(start) || !Number.isInteger(end)) nonIntSkipped += 1;
+        return true;
+      }
+      if (bins.length >= maxIntervals) {
+        truncated = true;
+        return false;
+      }
+      if (startParsed.scientific) scientificCoords += 1;
+      if (endParsed.scientific) scientificCoords += 1;
+      bins.push({ chrom, start, end, value });
+      if (value < minVal) minVal = value;
+      if (value > maxVal) maxVal = value;
+      const prev = chromBounds.get(chrom);
+      if (!prev || end > prev) chromBounds.set(chrom, end);
+      return true;
+    },
+    finish() {
+      if (scientificCoords > 0) {
+        warnings.push(`${name}: parsed ${scientificCoords.toLocaleString()} scientific-notation coordinate(s) as integers.`);
+      }
+      if (skipped > 0) {
+        const detail = nonIntSkipped > 0 ? ` (${nonIntSkipped.toLocaleString()} with non-integer coordinates)` : '';
+        warnings.push(`${name}: skipped ${skipped} malformed bedGraph line(s)${detail}.`);
+      }
+      if (truncated) warnings.push(`${name}: capped at ${maxIntervals.toLocaleString()} bins.`);
+
+      return {
+        format: 'bedgraph',
+        name,
+        bins,
+        minValue: Number.isFinite(minVal) ? minVal : 0,
+        maxValue: Number.isFinite(maxVal) ? maxVal : 0,
+        chroms: [...chromBounds.keys()],
+        chromBounds: Object.fromEntries(chromBounds),
+        skipped,
+        truncated,
+        warnings,
+      };
+    },
   };
 }
 
 /**
  * Parse bedGraph (`chrom start end value`) into validated 0-based half-open signal bins.
  */
-export function parseBedGraph(text, { maxIntervals = MAX_DEFAULT_INTERVALS, name = 'signal.bedgraph' } = {}) {
+export function parseBedGraph(text, options = {}) {
+  const parser = createBedGraphParser(options);
   const lines = String(text ?? '').split(/\r?\n/);
-  const bins = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!parser.push(lines[i])) break;
+  }
+  return parser.finish();
+}
+
+function createGff3Parser({ maxIntervals = MAX_DEFAULT_INTERVALS, name = 'annotations.gff3' } = {}) {
+  const features = [];
   const warnings = [];
   const chromBounds = new Map();
   let skipped = 0;
+  let nonIntSkipped = 0;
+  let scientificCoords = 0;
   let truncated = false;
-  let minVal = Infinity;
-  let maxVal = -Infinity;
-
-  for (let i = 0; i < lines.length; i++) {
-    const raw = lines[i].trim();
-    if (!raw || raw.startsWith('#') || raw.startsWith('track ') || raw.startsWith('track\t') || raw.startsWith('browser ')) {
-      continue;
-    }
-    const cols = raw.split(/\s+/);
-    if (cols.length < 4) {
-      skipped += 1;
-      continue;
-    }
-    const chrom = cols[0];
-    const start = Number.parseInt(cols[1], 10);
-    const end = Number.parseInt(cols[2], 10);
-    const value = Number(cols[3]);
-    if (!chrom || !Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start || !Number.isFinite(value)) {
-      skipped += 1;
-      continue;
-    }
-    if (bins.length >= maxIntervals) {
-      truncated = true;
-      break;
-    }
-    bins.push({ chrom, start, end, value });
-    if (value < minVal) minVal = value;
-    if (value > maxVal) maxVal = value;
-    const prev = chromBounds.get(chrom);
-    if (!prev || end > prev) chromBounds.set(chrom, end);
-  }
-
-  if (skipped > 0) warnings.push(`${name}: skipped ${skipped} malformed bedGraph line(s).`);
-  if (truncated) warnings.push(`${name}: capped at ${maxIntervals.toLocaleString()} bins.`);
 
   return {
-    format: 'bedgraph',
-    name,
-    bins,
-    minValue: Number.isFinite(minVal) ? minVal : 0,
-    maxValue: Number.isFinite(maxVal) ? maxVal : 0,
-    chroms: [...chromBounds.keys()],
-    chromBounds: Object.fromEntries(chromBounds),
-    skipped,
-    truncated,
-    warnings,
+    push(rawLine) {
+      const raw = String(rawLine ?? '').trim();
+      if (!raw) return true;
+      if (raw === '##FASTA') return false;
+      if (raw.startsWith('#')) return true;
+      const cols = raw.split('\t');
+      if (cols.length < 9) {
+        skipped += 1;
+        return true;
+      }
+      const chrom = cols[0];
+      const source = cols[1];
+      const type = cols[2];
+      const startParsed = parseGenomicCoord(cols[3]);
+      const endParsed = parseGenomicCoord(cols[4]);
+      const start1 = startParsed.value;
+      const end1 = endParsed.value;
+      if (!chrom || !Number.isInteger(start1) || !Number.isInteger(end1) || start1 < 1 || end1 < start1) {
+        skipped += 1;
+        if (!Number.isInteger(start1) || !Number.isInteger(end1)) nonIntSkipped += 1;
+        return true;
+      }
+      if (features.length >= maxIntervals) {
+        truncated = true;
+        return false;
+      }
+      if (startParsed.scientific) scientificCoords += 1;
+      if (endParsed.scientific) scientificCoords += 1;
+      const { attrs, parents } = parseGffAttributes(cols[8]);
+      const scoreRaw = cols[5] !== '.' ? Number(cols[5]) : null;
+      const start = start1 - 1;
+      const end = end1;
+      const label = attrs.Name || attrs.gene_name || attrs.ID || attrs.gene_id || attrs.transcript_id || type;
+      features.push({
+        chrom,
+        source,
+        type,
+        start,
+        end,
+        score: Number.isFinite(scoreRaw) ? scoreRaw : null,
+        strand: normalizeStrand(cols[6]),
+        phase: cols[7] === '.' ? null : cols[7],
+        id: attrs.ID || attrs.transcript_id || attrs.gene_id || null,
+        parent: attrs.Parent || attrs.transcript_id || attrs.gene_id || null,
+        parents,
+        name: label,
+        attributes: attrs,
+      });
+      const prev = chromBounds.get(chrom);
+      if (!prev || end > prev) chromBounds.set(chrom, end);
+      return true;
+    },
+    finish() {
+      if (scientificCoords > 0) {
+        warnings.push(`${name}: parsed ${scientificCoords.toLocaleString()} scientific-notation coordinate(s) as integers.`);
+      }
+      if (skipped > 0) {
+        const detail = nonIntSkipped > 0 ? ` (${nonIntSkipped.toLocaleString()} with non-integer coordinates)` : '';
+        warnings.push(`${name}: skipped ${skipped} malformed GFF/GTF line(s)${detail}.`);
+      }
+      if (truncated) warnings.push(`${name}: capped at ${maxIntervals.toLocaleString()} features.`);
+
+      return {
+        format: 'gff',
+        name,
+        features,
+        intervals: features,
+        chroms: [...chromBounds.keys()],
+        chromBounds: Object.fromEntries(chromBounds),
+        skipped,
+        truncated,
+        warnings,
+      };
+    },
   };
 }
 
 /**
  * Parse GFF3/GTF annotations (1-based closed `[start, end]`) into 0-based half-open intervals.
  */
-export function parseGff3(text, { maxIntervals = MAX_DEFAULT_INTERVALS, name = 'annotations.gff3' } = {}) {
+export function parseGff3(text, options = {}) {
+  const parser = createGff3Parser(options);
   const lines = String(text ?? '').split(/\r?\n/);
-  const features = [];
-  const warnings = [];
-  const chromBounds = new Map();
-  let skipped = 0;
-  let truncated = false;
-
   for (let i = 0; i < lines.length; i++) {
-    const raw = lines[i].trim();
-    if (!raw) continue;
-    if (raw === '##FASTA') break;
-    if (raw.startsWith('#')) continue;
-    const cols = raw.split('\t');
-    if (cols.length < 9) {
-      skipped += 1;
-      continue;
-    }
-    const chrom = cols[0];
-    const source = cols[1];
-    const type = cols[2];
-    const start1 = Number.parseInt(cols[3], 10);
-    const end1 = Number.parseInt(cols[4], 10);
-    if (!chrom || !Number.isInteger(start1) || !Number.isInteger(end1) || start1 < 1 || end1 < start1) {
-      skipped += 1;
-      continue;
-    }
-    if (features.length >= maxIntervals) {
-      truncated = true;
-      break;
-    }
-    const { attrs, parents } = parseGffAttributes(cols[8]);
-    const scoreRaw = cols[5] !== '.' ? Number(cols[5]) : null;
-    const start = start1 - 1;
-    const end = end1;
-    const label = attrs.Name || attrs.gene_name || attrs.ID || attrs.gene_id || attrs.transcript_id || type;
-    features.push({
-      chrom,
-      source,
-      type,
-      start,
-      end,
-      score: Number.isFinite(scoreRaw) ? scoreRaw : null,
-      strand: normalizeStrand(cols[6]),
-      phase: cols[7] === '.' ? null : cols[7],
-      id: attrs.ID || attrs.transcript_id || attrs.gene_id || null,
-      parent: attrs.Parent || attrs.transcript_id || attrs.gene_id || null,
-      parents,
-      name: label,
-      attributes: attrs,
-    });
-    const prev = chromBounds.get(chrom);
-    if (!prev || end > prev) chromBounds.set(chrom, end);
+    if (!parser.push(lines[i])) break;
   }
-
-  if (skipped > 0) warnings.push(`${name}: skipped ${skipped} malformed GFF/GTF line(s).`);
-  if (truncated) warnings.push(`${name}: capped at ${maxIntervals.toLocaleString()} features.`);
-
-  return {
-    format: 'gff',
-    name,
-    features,
-    intervals: features,
-    chroms: [...chromBounds.keys()],
-    chromBounds: Object.fromEntries(chromBounds),
-    skipped,
-    truncated,
-    warnings,
-  };
+  return parser.finish();
 }
 
-/**
- * Parse a FASTA file into contig sequence records (capped to protect browser memory).
- */
-export function parseFastaTracks(text, { maxBp = MAX_DEFAULT_FASTA_BP, name = 'reference.fa' } = {}) {
-  const lines = String(text ?? '').split(/\r?\n/);
+function createFastaTracksParser({ maxBp = MAX_DEFAULT_FASTA_BP, name = 'reference.fa' } = {}) {
   const records = [];
   const warnings = [];
   let current = null;
   let totalBp = 0;
   let truncated = false;
 
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (!line) continue;
-    if (line.startsWith('>')) {
-      if (current) records.push({ ...current, sequence: current.chunks.join('') });
-      const header = line.slice(1).trim();
-      const chrom = header.split(/\s+/)[0] || `contig_${records.length + 1}`;
-      current = { chrom, description: header, chunks: [], length: 0 };
-      continue;
-    }
-    if (!current) continue;
-    const clean = line.replace(/\s+/g, '').toUpperCase();
-    if (totalBp + clean.length > maxBp) {
-      const remain = Math.max(0, maxBp - totalBp);
-      if (remain > 0) {
-        current.chunks.push(clean.slice(0, remain));
-        current.length += remain;
-        totalBp += remain;
-      }
-      truncated = true;
-      break;
-    }
-    current.chunks.push(clean);
-    current.length += clean.length;
-    totalBp += clean.length;
-  }
-  if (current) records.push({ ...current, sequence: current.chunks.join('') });
-  if (truncated) warnings.push(`${name}: truncated sequence display at ${maxBp.toLocaleString()} bp.`);
-
-  const chromBounds = {};
-  for (const rec of records) chromBounds[rec.chrom] = rec.length;
-
   return {
-    format: 'fasta',
-    name,
-    records: records.map(({ chrom, description, length, sequence }) => ({ chrom, description, length, sequence })),
-    chroms: records.map((r) => r.chrom),
-    chromBounds,
-    totalBp,
-    truncated,
-    warnings,
+    push(rawLine) {
+      const line = String(rawLine ?? '').trim();
+      if (!line) return true;
+      if (line.startsWith('>')) {
+        if (current) records.push({ ...current, sequence: current.chunks.join('') });
+        const header = line.slice(1).trim();
+        const chrom = header.split(/\s+/)[0] || `contig_${records.length + 1}`;
+        current = { chrom, description: header, chunks: [], length: 0 };
+        return true;
+      }
+      if (!current) return true;
+      const clean = line.replace(/\s+/g, '').toUpperCase();
+      if (totalBp + clean.length > maxBp) {
+        const remain = Math.max(0, maxBp - totalBp);
+        if (remain > 0) {
+          current.chunks.push(clean.slice(0, remain));
+          current.length += remain;
+          totalBp += remain;
+        }
+        truncated = true;
+        return false;
+      }
+      current.chunks.push(clean);
+      current.length += clean.length;
+      totalBp += clean.length;
+      return true;
+    },
+    finish() {
+      if (current) records.push({ ...current, sequence: current.chunks.join('') });
+      if (truncated) warnings.push(`${name}: truncated sequence display at ${maxBp.toLocaleString()} bp.`);
+
+      const chromBounds = {};
+      for (const rec of records) chromBounds[rec.chrom] = rec.length;
+
+      return {
+        format: 'fasta',
+        name,
+        records: records.map(({ chrom, description, length, sequence }) => ({ chrom, description, length, sequence })),
+        chroms: records.map((r) => r.chrom),
+        chromBounds,
+        totalBp,
+        truncated,
+        warnings,
+      };
+    },
   };
 }
 
-const UTF8_ENCODER = new TextEncoder();
+/**
+ * Parse a FASTA file into contig sequence records (capped to protect browser memory).
+ */
+export function parseFastaTracks(text, options = {}) {
+  const parser = createFastaTracksParser(options);
+  const lines = String(text ?? '').split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    if (!parser.push(lines[i])) break;
+  }
+  return parser.finish();
+}
+
+function createTrackParser(format, options) {
+  if (format === 'bedgraph') return createBedGraphParser(options);
+  if (format === 'gff') return createGff3Parser(options);
+  if (format === 'fasta') return createFastaTracksParser(options);
+  return createBedParser(options);
+}
+
+async function streamParseTrack(file, options = {}, { allowFormats = null } = {}) {
+  const rawName = typeof file === 'string' ? (options.name || '') : (file?.name || options.name || '');
+  let format = options.format || detectFormatFromName(rawName);
+  if (format && allowFormats && !allowFormats.has(format)) {
+    format = null;
+  }
+  let decompressedBytes = 0;
+  let parser = format
+    ? createTrackParser(format, { ...options, name: rawName || `track.${format}` })
+    : null;
+  const buffered = [];
+  let nonEmptyCount = 0;
+
+  const streamOpts = {
+    signal: options.signal,
+    onDecompressedBytes: (n) => {
+      decompressedBytes = n;
+    },
+  };
+  if (options.maxDecompressedBytes !== undefined) {
+    streamOpts.maxDecompressedBytes = options.maxDecompressedBytes;
+  }
+
+  for await (const line of streamLines(file, streamOpts)) {
+    if (!parser) {
+      buffered.push(line);
+      const trimmed = line.trim();
+      if (trimmed) {
+        nonEmptyCount += 1;
+        const isMeta = trimmed.startsWith('#') || trimmed.startsWith('track ') || trimmed.startsWith('track\t') || trimmed.startsWith('browser ');
+        if (!isMeta || nonEmptyCount >= 20) {
+          let detected = detectTrackFormat(rawName, buffered.join('\n'));
+          if (allowFormats && !allowFormats.has(detected)) detected = 'bed';
+          format = detected;
+          parser = createTrackParser(format, { ...options, name: rawName || `track.${format}` });
+          let keepGoing = true;
+          for (const prev of buffered) {
+            if (!parser.push(prev)) {
+              keepGoing = false;
+              break;
+            }
+          }
+          buffered.length = 0;
+          if (!keepGoing) break;
+        }
+      }
+      continue;
+    }
+    if (!parser.push(line)) break;
+  }
+
+  if (!parser) {
+    let detected = detectTrackFormat(rawName, buffered.join('\n'));
+    if (allowFormats && !allowFormats.has(detected)) detected = 'bed';
+    format = detected;
+    parser = createTrackParser(format, { ...options, name: rawName || `track.${format}` });
+    for (const prev of buffered) {
+      if (!parser.push(prev)) break;
+    }
+  }
+
+  return { ...parser.finish(), decompressedBytes };
+}
 
 /** Parse any supported text genomic track (BED, bedGraph, GFF3/GTF, FASTA), plain or gzipped. */
 export async function parseTrackFile(file, options = {}) {
-  const text = await readBoundedText(file, {
-    maxDecompressedBytes: options.maxDecompressedBytes,
-    signal: options.signal,
-  });
-  const format = options.format || detectTrackFormat(file?.name || options.name || '', text);
-  const name = file?.name || options.name || `track.${format}`;
-  const parsed = format === 'bedgraph'
-    ? parseBedGraph(text, { ...options, name })
-    : format === 'gff'
-      ? parseGff3(text, { ...options, name })
-      : format === 'fasta'
-        ? parseFastaTracks(text, { ...options, name })
-        : parseBed(text, { ...options, name });
-  return { ...parsed, decompressedBytes: UTF8_ENCODER.encode(text).byteLength };
+  return streamParseTrack(file, options);
 }
+
+const INTERVAL_FORMATS = new Set(['bed', 'gff']);
 
 /** Parse BED or GFF3/GTF into normalized interval records for interval algebra. */
 export async function parseIntervalFile(file, options = {}) {
-  const text = typeof file === 'string' ? file : await readBoundedText(file, { signal: options.signal });
   const name = typeof file === 'string' ? (options.name || 'intervals.bed') : (file?.name || options.name || 'intervals.bed');
-  const format = detectTrackFormat(name, text);
-  if (format === 'gff') {
-    const parsed = parseGff3(text, { ...options, name });
+  if (typeof file === 'string') {
+    const format = detectTrackFormat(name, file);
+    if (format === 'gff') {
+      const parsed = parseGff3(file, { ...options, name });
+      return {
+        format: 'gff',
+        name,
+        intervals: parsed.features.map((f) => ({
+          chrom: f.chrom,
+          start: f.start,
+          end: f.end,
+          name: f.name,
+          score: f.score,
+          strand: f.strand,
+          type: f.type,
+        })),
+        chromBounds: parsed.chromBounds,
+        skipped: parsed.skipped,
+        truncated: parsed.truncated,
+        warnings: parsed.warnings,
+      };
+    }
+    return parseBed(file, { ...options, name });
+  }
+
+  const parsed = await streamParseTrack(file, { ...options, name }, { allowFormats: INTERVAL_FORMATS });
+  if (parsed.format === 'gff') {
     return {
       format: 'gff',
       name,
@@ -451,7 +789,7 @@ export async function parseIntervalFile(file, options = {}) {
       warnings: parsed.warnings,
     };
   }
-  return parseBed(text, { ...options, name });
+  return parsed;
 }
 
 function groupByKey(intervals, strandSpecific) {
@@ -534,11 +872,13 @@ export function intersectIntervals(trackA, trackB, {
   minOverlapBp = 1,
   maxOutput = MAX_DEFAULT_INTERVALS,
   onTruncate = null,
+  matchChrPrefix = true,
 } = {}) {
   const minBp = Math.max(1, Number.isFinite(minOverlapBp) ? Math.floor(minOverlapBp) : 1);
   const cap = Math.max(1, Number.isFinite(maxOutput) ? Math.floor(maxOutput) : MAX_DEFAULT_INTERVALS);
+  const effectiveB = matchChrPrefix ? harmonizeTrackChroms(trackA, trackB).trackB : trackB;
   const groupsA = groupByKey(trackA, strandSpecific);
-  const groupsB = groupByKey(trackB, strandSpecific);
+  const groupsB = groupByKey(effectiveB, strandSpecific);
   const out = [];
   let truncated = false;
 
@@ -578,9 +918,10 @@ export function intersectIntervals(trackA, trackB, {
 /**
  * Subtract all intervals of Track B from Track A (`bedtools subtract` exact piece removal).
  */
-export function subtractIntervals(trackA, trackB, { strandSpecific = false } = {}) {
+export function subtractIntervals(trackA, trackB, { strandSpecific = false, matchChrPrefix = true } = {}) {
+  const effectiveB = matchChrPrefix ? harmonizeTrackChroms(trackA, trackB).trackB : trackB;
   const groupsA = groupByKey(trackA, strandSpecific);
-  const mergedB = mergeIntervals(trackB, { mergeDistance: 0, strandSpecific });
+  const mergedB = mergeIntervals(effectiveB, { mergeDistance: 0, strandSpecific });
   const groupsB = groupByKey(mergedB, strandSpecific);
   const out = [];
 
@@ -623,21 +964,24 @@ export function subtractIntervals(trackA, trackB, { strandSpecific = false } = {
 /**
  * Compute genomic complement (uncovered gaps from 0 to chromBound on each contig).
  */
-export function complementIntervals(trackA, { chromBounds = null } = {}) {
+export function complementIntervals(trackA, { chromBounds = null, matchChrPrefix = true } = {}) {
+  const effectiveBounds = chromBounds && matchChrPrefix
+    ? harmonizeChromBounds(trackA, chromBounds).chromBounds
+    : chromBounds;
   const merged = mergeIntervals(trackA, { mergeDistance: 0, strandSpecific: false });
   const byChrom = groupByKey(merged, false);
   const out = [];
 
   const allChroms = new Set(byChrom.keys());
-  if (chromBounds) {
-    for (const c of Object.keys(chromBounds)) allChroms.add(c);
+  if (effectiveBounds) {
+    for (const c of Object.keys(effectiveBounds)) allChroms.add(c);
   }
   const sortedChroms = [...allChroms].sort(compareChroms);
 
   for (const chrom of sortedChroms) {
     const list = byChrom.get(chrom) || [];
-    const maxEnd = chromBounds && Object.hasOwn(chromBounds, chrom)
-      ? Math.max(0, chromBounds[chrom])
+    const maxEnd = effectiveBounds && Object.hasOwn(effectiveBounds, chrom)
+      ? Math.max(0, effectiveBounds[chrom])
       : (list.length ? list[list.length - 1].end : 0);
     if (maxEnd <= 0) continue;
     let cursor = 0;
@@ -673,9 +1017,11 @@ export function computeJaccard(trackA, trackB, {
   strandSpecific = false,
   maxOutput = Infinity,
   onTruncate = null,
+  matchChrPrefix = true,
 } = {}) {
+  const effectiveB = matchChrPrefix ? harmonizeTrackChroms(trackA, trackB).trackB : trackB;
   const mergedA = mergeIntervals(trackA, { mergeDistance: 0, strandSpecific });
-  const mergedB = mergeIntervals(trackB, { mergeDistance: 0, strandSpecific });
+  const mergedB = mergeIntervals(effectiveB, { mergeDistance: 0, strandSpecific });
   const groupsA = groupByKey(mergedA, strandSpecific);
   const groupsB = groupByKey(mergedB, strandSpecific);
   const intersections = [];
