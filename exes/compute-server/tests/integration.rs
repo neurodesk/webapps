@@ -761,7 +761,13 @@ async fn upload_limits() {
 
 /// Opens a job upload by hand: a head that announces `length` bytes, then the spec
 /// and the start of a file. Returns the connection and the bytes still to send.
-fn open_upload(server: &TestServer, token: &str, tool: &str, length: usize) -> (TcpStream, usize) {
+fn open_upload(
+    server: &TestServer,
+    host: &str,
+    token: &str,
+    tool: &str,
+    length: usize,
+) -> (TcpStream, usize) {
     let start = format!(
         "--x\r\nContent-Disposition: form-data; name=\"spec\"\r\n\r\n{}\r\n--x\r\n\
          Content-Disposition: form-data; name=\"stack-0\"; filename=\"a.nii\"\r\n\r\n",
@@ -772,7 +778,7 @@ fn open_upload(server: &TestServer, token: &str, tool: &str, length: usize) -> (
         set(&connection, Some(Duration::from_secs(20))).unwrap();
     }
     let head = format!(
-        "POST /api/v1/jobs HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {token}\r\n\
+        "POST /api/v1/jobs HTTP/1.1\r\nHost: {host}\r\nAuthorization: Bearer {token}\r\n\
          Idempotency-Key: k\r\nContent-Type: multipart/form-data; boundary=x\r\n\
          Content-Length: {length}\r\n\r\n{start}"
     );
@@ -802,12 +808,41 @@ async fn a_refusal_reaches_a_client_that_first_sends_everything() {
     const MB: usize = 1024 * 1024;
     let server = TestServer::start_with(|config| config.max_upload_bytes = 50 * MB as u64).await;
     let token = server.token.clone();
-    for (token, tool, length, status, reason) in [
-        ("wrong", "nesvor", 40 * MB, "401", "invalid or revoked"),
-        (&token, "nesvor", 60 * MB, "413", "exceeds maxUploadBytes"),
-        (&token, "none", 40 * MB, "400", "unknown tool 'none'"),
+    for (host, token, tool, length, status, reason) in [
+        (
+            "localhost",
+            "wrong",
+            "nesvor",
+            40 * MB,
+            "401",
+            "invalid or revoked",
+        ),
+        (
+            "localhost",
+            &token,
+            "nesvor",
+            60 * MB,
+            "413",
+            "exceeds maxUploadBytes",
+        ),
+        (
+            "localhost",
+            &token,
+            "none",
+            40 * MB,
+            "400",
+            "unknown tool 'none'",
+        ),
+        (
+            "other.example",
+            &token,
+            "nesvor",
+            40 * MB,
+            "421",
+            "--allow-host",
+        ),
     ] {
-        let (mut connection, rest) = open_upload(&server, token, tool, length);
+        let (mut connection, rest) = open_upload(&server, host, token, tool, length);
         let answer = tokio::task::spawn_blocking(move || {
             connection
                 .write_all(&vec![0; rest])
@@ -827,7 +862,7 @@ async fn a_refusal_reaches_a_client_that_first_sends_everything() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_refusal_does_not_wait_for_the_rest_of_the_upload() {
     let server = TestServer::start().await;
-    let (mut connection, _) = open_upload(&server, "wrong", "nesvor", 40_000_000);
+    let (mut connection, _) = open_upload(&server, "localhost", "wrong", "nesvor", 40_000_000);
     let begin = std::time::Instant::now();
     let (answered, closed) = tokio::task::spawn_blocking(move || {
         read_answer(&mut connection);
@@ -1158,4 +1193,336 @@ async fn a_second_server_cannot_reconcile_an_active_data_directory() {
         .to_string()
         .contains("already in use"));
     server.stop().await;
+}
+
+/// Sends a raw HTTP request over a real TCP connection and returns the response.
+async fn send_raw(addr: std::net::SocketAddr, request: String) -> String {
+    tokio::task::spawn_blocking(move || {
+        let mut stream = TcpStream::connect(addr).expect("connect");
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        stream
+            .set_write_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        stream.write_all(request.as_bytes()).unwrap();
+        let mut response = String::new();
+        let _ = stream.read_to_string(&mut response);
+        response
+    })
+    .await
+    .unwrap()
+}
+
+fn raw_http(method: &str, target: &str, version: &str, headers: &[&str], body: &str) -> String {
+    let mut lines = vec![format!("{method} {target} {version}")];
+    lines.extend(headers.iter().map(|header| (*header).to_string()));
+    if !body.is_empty() {
+        lines.push(format!("Content-Length: {}", body.len()));
+    }
+    lines.push("Connection: close".to_string());
+    lines.push(String::new());
+    lines.push(body.to_string());
+    lines.join("\r\n")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn plain_http_checks_the_host_name_on_every_route() {
+    let www = tempfile::tempdir().unwrap();
+    std::fs::write(www.path().join("index.html"), "<html>bundled</html>").unwrap();
+
+    // Invalid --allow-host values are refused before start-up creates state.
+    for bad in [
+        "https://proxy.example",
+        "proxy.example:8765",
+        "proxy.example/api",
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let data_dir = dir.path().join("data");
+        let mut config = ServeConfig::simulated(data_dir.clone(), TOKEN);
+        config.allow_hosts = vec![bad.to_string()];
+        assert!(
+            server::start(config)
+                .await
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("--allow-host"),
+            "{bad}"
+        );
+        assert!(!data_dir.exists(), "{bad}: data_dir should not be created");
+    }
+
+    for strict_origins in [false, true] {
+        let www_path = www.path().to_path_buf();
+        let server = TestServer::start_with(|config| {
+            config.www = Some(www_path);
+            config.strict_origins = strict_origins;
+            config.single_owner = true;
+            config.allow_origins = vec!["https://app.example".to_string()];
+            config.allow_hosts = vec!["proxy.example".to_string()];
+        })
+        .await;
+        let addr = server.running.addr;
+        let auth = format!("Authorization: Bearer {}", server.token);
+
+        // Own host passes on API and static page.
+        for (target, host) in [
+            ("/api/v1/info", "localhost:19999"),
+            ("/", "proxy.example:8765"),
+        ] {
+            let header = format!("Host: {host}");
+            let ok = send_raw(addr, raw_http("GET", target, "HTTP/1.1", &[&header], "")).await;
+            assert!(
+                ok.starts_with("HTTP/1.1 200 "),
+                "strict={strict_origins} {target} {host}: {ok}"
+            );
+        }
+
+        // Empty host with port and missing Host with absolute target return 400.
+        for (version, target, headers) in [
+            ("HTTP/1.1", "/api/v1/info", vec!["Host: :8765"]),
+            ("HTTP/1.1", "http://localhost:19999/api/v1/info", vec![]),
+            ("HTTP/1.0", "http://localhost:19999/api/v1/info", vec![]),
+        ] {
+            let bad = send_raw(addr, raw_http("GET", target, version, &headers, "")).await;
+            assert!(
+                bad.starts_with("HTTP/1.1 400 ") || bad.starts_with("HTTP/1.0 400 "),
+                "{version} {target} {headers:?}: {bad}"
+            );
+        }
+
+        // One refusal case each: static page, API GET/POST, preflight, projects, PACS,
+        // and --allow-origin host (which must not grant Host access).
+        for (method, target, headers, body) in [
+            ("GET", "/", vec!["Host: other.example:8765"], ""),
+            (
+                "GET",
+                "/api/v1/info",
+                vec![
+                    "Host: other.example:8765",
+                    "Origin: http://other.example:8765",
+                ],
+                "",
+            ),
+            ("GET", "/api/v1/info", vec!["Host: app.example:8765"], ""),
+            (
+                "POST",
+                "/api/v1/jobs",
+                vec![
+                    "Host: other.example:8765",
+                    "Origin: http://other.example:8765",
+                    &auth,
+                ],
+                "{}",
+            ),
+            (
+                "OPTIONS",
+                "/api/v1/jobs",
+                vec![
+                    "Host: other.example:8765",
+                    "Origin: http://other.example:8765",
+                    "Access-Control-Request-Method: POST",
+                ],
+                "",
+            ),
+            (
+                "GET",
+                "/api/v1/projects",
+                vec!["Host: other.example:8765", &auth],
+                "",
+            ),
+            (
+                "POST",
+                "/api/v1/dicom/searches",
+                vec!["Host: other.example:8765", &auth],
+                "{}",
+            ),
+        ] {
+            let answer = send_raw(addr, raw_http(method, target, "HTTP/1.1", &headers, body)).await;
+            let lower = answer.to_ascii_lowercase();
+            assert!(
+                answer.starts_with("HTTP/1.1 421 "),
+                "strict={strict_origins} {method} {target}: {answer}"
+            );
+            assert!(lower.contains("cache-control: no-store\r\n"), "{answer}");
+            assert!(!lower.contains("access-control-allow-origin:"), "{answer}");
+            assert!(answer.contains("--allow-host"), "{answer}");
+            let (_, resp_body) = answer.split_once("\r\n\r\n").unwrap();
+            assert!(!resp_body.contains("other.example"), "{resp_body}");
+            assert!(!resp_body.contains("app.example"), "{resp_body}");
+            if target.contains("/api/v1/") {
+                let parsed: Value = serde_json::from_str(resp_body).expect("JSON error");
+                assert_eq!(parsed["error"]["code"], "host-not-allowed");
+            } else {
+                assert!(
+                    lower.contains("content-type: text/plain; charset=utf-8\r\n"),
+                    "{answer}"
+                );
+                assert!(!resp_body.contains("bundled"), "{resp_body}");
+            }
+        }
+
+        server.stop().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn wrong_hostname_env_is_ignored_and_allow_host_is_repeatable() {
+    let data_dir = tempfile::tempdir().unwrap();
+    struct ChildGuard(std::process::Child);
+    impl Drop for ChildGuard {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let mut child = ChildGuard(
+        std::process::Command::new(env!("CARGO_BIN_EXE_neurodesk-compute"))
+            .args([
+                "serve",
+                "--runner",
+                "simulate",
+                "--insecure-http",
+                "--listen",
+                "127.0.0.1:0",
+                "--data-dir",
+                data_dir.path().to_str().unwrap(),
+                "--token",
+                TOKEN,
+                "--allow-host",
+                "first-extra.example",
+                "--allow-host",
+                "second-extra.example",
+            ])
+            .env("HOSTNAME", "wrong-env.example")
+            .env("COMPUTERNAME", "wrong-env.example")
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("spawn neurodesk-compute"),
+    );
+
+    let stdout = child.0.stdout.take().expect("piped stdout");
+    let (addr_tx, addr_rx) = tokio::sync::oneshot::channel();
+    let drain = std::thread::spawn(move || {
+        use std::io::BufRead;
+        let mut addr_tx = Some(addr_tx);
+        for line in std::io::BufReader::new(stdout)
+            .lines()
+            .map_while(Result::ok)
+        {
+            if let Some(rest) = line.trim().strip_prefix("http://") {
+                if let Ok(addr) = rest.parse::<std::net::SocketAddr>() {
+                    if let Some(tx) = addr_tx.take() {
+                        let _ = tx.send(addr);
+                    }
+                }
+            }
+        }
+    });
+    let addr: std::net::SocketAddr = tokio::time::timeout(Duration::from_secs(15), addr_rx)
+        .await
+        .expect("timed out waiting for listening address")
+        .expect("neurodesk-compute did not print a listening address");
+    let port = addr.port();
+
+    let ready = async {
+        for _ in 0..50 {
+            let check = tokio::task::spawn_blocking(move || {
+                let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(2)).ok()?;
+                stream.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
+                stream
+                    .set_write_timeout(Some(Duration::from_secs(2)))
+                    .ok()?;
+                stream
+                    .write_all(
+                        b"GET /api/v1/info HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+                    )
+                    .ok()?;
+                let mut buf = String::new();
+                stream.read_to_string(&mut buf).ok()?;
+                Some(buf.starts_with("HTTP/1.1 200 "))
+            })
+            .await
+            .unwrap();
+            if check == Some(true) {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        false
+    }
+    .await;
+    assert!(ready, "neurodesk-compute did not answer on {addr}");
+
+    let wrong = send_raw(
+        addr,
+        raw_http(
+            "GET",
+            "/api/v1/info",
+            "HTTP/1.1",
+            &["Host: wrong-env.example:8765"],
+            "",
+        ),
+    )
+    .await;
+    assert!(wrong.starts_with("HTTP/1.1 421 "), "{wrong}");
+
+    for host in ["first-extra.example:8765", "second-extra.example:8765"] {
+        let header = format!("Host: {host}");
+        let ok = send_raw(
+            addr,
+            raw_http("GET", "/api/v1/info", "HTTP/1.1", &[&header], ""),
+        )
+        .await;
+        assert!(ok.starts_with("HTTP/1.1 200 "), "{host}: {ok}");
+    }
+    if let Some(real_host) = compute_server::detect::hostname() {
+        let header = format!("Host: {real_host}:{port}");
+        let ok = send_raw(
+            addr,
+            raw_http("GET", "/api/v1/info", "HTTP/1.1", &[&header], ""),
+        )
+        .await;
+        assert!(ok.starts_with("HTTP/1.1 200 "), "{real_host}: {ok}");
+    }
+    drop(child);
+    let _ = drain.join();
+}
+
+#[tokio::test]
+async fn https_with_self_signed_certificate_still_serves_alias_names_on_all_routes() {
+    let data_dir = tempfile::tempdir().unwrap();
+    let www = tempfile::tempdir().unwrap();
+    std::fs::write(www.path().join("index.html"), "<html>https-page</html>").unwrap();
+    let alias = "alias-cert.example";
+    let files = tls::load_or_create_self_signed(data_dir.path(), &[alias.into()], &[]).unwrap();
+    let cert_pem = std::fs::read(&files.cert).unwrap();
+    let mut config = ServeConfig::simulated(data_dir.path().to_path_buf(), TOKEN);
+    config.www = Some(www.path().to_path_buf());
+    config.tls = TlsMode::Site {
+        cert: files.cert,
+        key: files.key,
+    };
+    let running = server::start(config).await.unwrap();
+    let cert = reqwest::Certificate::from_pem(&cert_pem).expect("pem cert");
+    let client = reqwest::Client::builder()
+        .add_root_certificate(cert)
+        .resolve(alias, running.addr)
+        .build()
+        .unwrap();
+    let base = format!("https://{alias}:{}", running.addr.port());
+    let page = client.get(format!("{base}/")).send().await.unwrap();
+    assert_eq!(page.status(), StatusCode::OK);
+    assert_eq!(page.text().await.unwrap(), "<html>https-page</html>");
+    let info = client
+        .get(format!("{base}/api/v1/info"))
+        .header("Origin", &base)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(info.status(), StatusCode::OK);
+    assert_eq!(info.headers()["access-control-allow-origin"], base);
+    running.shutdown().await;
 }

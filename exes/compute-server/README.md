@@ -119,6 +119,20 @@ connection. A reverse proxy can terminate trusted TLS.
 always allowed unless the server runs with `--strict-origins`; other origins, such as
 `https://microscopyapps.sciget.org`, need `--allow-origin`.
 
+Without HTTPS (`--insecure-http`), the server checks the host name of every request
+(including static pages at `/` and API routes, with or without `--strict-origins`) and
+answers only for IP addresses (IPv4 and IPv6, any port), `localhost` and `.localhost`
+names, this computer's configured host name (plus its first label and `.local`), the
+host in `--listen`, and extra bare host names passed with `--allow-host`. Requests for
+other host names are refused with HTTP 421. Pass `--allow-host <name>` when reaching a
+plain-HTTP server by another DNS name — such as a full domain name not set as the OS
+host name, a VPN alias (for example Tailscale), or a container service name. A reverse
+proxy in front of a plain-HTTP server must either rewrite `Host` to `127.0.0.1:<port>`
+(while enforcing its own host allowlist) or forward its public host name with
+`--allow-host <name>` on `neurodesk-compute` (and `--allow-origin https://<name>` when
+serving the bundled page behind HTTPS). Over HTTPS, the certificate governs host names,
+so this host list is not applied.
+
 ## GPU requirements
 
 NeSVoR needs an NVIDIA GPU, a compatible driver, Docker and the
@@ -236,8 +250,10 @@ analytics. Model acquisition must be completed separately before offline operati
 | `--parallel N` | 1 | Must be 1 for production runners; larger values are simulator-only. |
 | `--retain DUR` | `1h` | Delete finished jobs after this, except project jobs. |
 | `--allow-origin O` | — | Extra CORS origin (repeatable). |
+| `--allow-host NAME` | — | Extra bare host name accepted without HTTPS (repeatable; no scheme, port or path). |
+| `--strict-origins` | off | Admit only explicit `--allow-origin` entries and the server's own origin. |
 | `--tls-cert PEM --tls-key PEM` | self-signed | Site certificate. |
-| `--insecure-http` | off | Plain HTTP. |
+| `--insecure-http` | off | Plain HTTP; checks request host names against IP addresses, `localhost`, configured host name, `--listen`, and `--allow-host`. |
 | `--www DIR` | `www` beside the executable | Static files served at `/`. |
 | `--max-upload-bytes N` | 4 GiB | Request body limit. |
 | `--max-files N` | 40 | File parts per job. |
