@@ -49,6 +49,24 @@ export function detectPhaseUnits(volumeArrays, phaseUnits = "auto") {
         `Ambiguous phase range [${min.toFixed(2)}, ${max.toFixed(2)}]; select explicit phaseUnits ('radians', 'siemens_signed', or 'siemens_unsigned') or rescale to radians.`
       );
     }
+  } else if (phaseUnits === "siemens_unsigned") {
+    if (min < -50 || max > 4200) {
+      throw new Error(
+        `Phase range [${min.toFixed(1)}, ${max.toFixed(1)}] is outside Siemens unsigned 12-bit [0, 4095]. Select "Siemens signed (-4096 to 4094)", "Radians", or "Auto".`
+      );
+    }
+  } else if (phaseUnits === "siemens_signed") {
+    if (min < -4200 || max > 4200) {
+      throw new Error(
+        `Phase range [${min.toFixed(1)}, ${max.toFixed(1)}] is outside Siemens signed 12-bit [-4096, 4094]. Verify phase units.`
+      );
+    }
+  } else if (phaseUnits === "radians") {
+    if (min < -100 || max > 100) {
+      throw new Error(
+        `Phase range [${min.toFixed(1)}, ${max.toFixed(1)}] is far outside radians (±2π). Select Siemens 12-bit phase units or "Auto".`
+      );
+    }
   }
   return { resolvedPhaseUnits: resolved, note, minRaw: min, maxRaw: max };
 }
