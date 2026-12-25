@@ -18,7 +18,7 @@ fn timings() -> SlurmTimings {
     SlurmTimings {
         poll: Duration::from_millis(40),
         sacct_margin: Duration::from_secs(300),
-        retry_window: Duration::from_millis(600),
+        retry_window: Duration::from_secs(2),
         marker_grace: Duration::from_millis(300),
         unavailable_after: Duration::from_millis(200),
         tail: Duration::from_millis(20),
@@ -488,17 +488,34 @@ async fn cancelling_pending_jobs_waits_for_accounting() {
 
 #[tokio::test]
 async fn a_failing_scancel_is_retried_once_per_poll() {
-    let (mut harness, fake) = cluster(4).await;
+    let poll = Duration::from_millis(100);
+    let mut harness = Harness::start(|config, base| {
+        configure(config, base, 4);
+        config.slurm.as_mut().unwrap().timings.poll = poll;
+    })
+    .await;
+    let fake = FakeSlurm::new(&harness.data_dir.path().join("slurm"));
     let project = harness.project("cancel-retry").await;
     let (id, slurm_id, _) = accepted(&harness, &fake, &project).await;
     fake.queue(&slurm_id, "RUNNING", None);
     harness.wait_status(&id, "running").await;
     fake.mode("scancel_fail", Some(""));
+    let before_cancel = std::time::Instant::now();
     harness.post(&format!("/api/v1/jobs/{id}/cancel")).await;
-    tokio::time::sleep(Duration::from_millis(400)).await;
-    // 400 ms at one retry per 40 ms poll; unthrottled it was hundreds.
+    // Wait for retries rather than a fixed duration; check the throttle rate against real elapsed time.
+    until(&harness, &id, |_| fake.cancelled().len() >= 3).await;
+    let elapsed = before_cancel.elapsed();
     let attempts = fake.cancelled().len();
-    assert!((2..=20).contains(&attempts), "{attempts} scancel calls");
+    assert!(
+        elapsed >= 2 * poll,
+        "{attempts} scancel calls finished in {elapsed:?} (< 2 * poll {:?})",
+        poll
+    );
+    let max_allowed = (elapsed.as_millis() / poll.as_millis()) as usize + 2;
+    assert!(
+        attempts <= max_allowed,
+        "{attempts} scancel calls in {elapsed:?} (limit {max_allowed})"
+    );
     fake.mode("scancel_fail", None);
     harness.wait_status(&id, "cancelled").await;
     harness.stop().await;
@@ -521,8 +538,19 @@ async fn lost_sbatch_answers_are_reconciled_by_name() {
     fake.mode("initial_queue", Some("none"));
     fake.mode("unaccounted", Some(""));
     let delayed = harness.accepted(&import(&project)).await;
-    until(&harness, &delayed, |_| fake.id_of(&delayed).is_some()).await;
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    let squeue_query = format!("squeue --me --states=all --noheader --name nd-{delayed} ");
+    // Wait until a second squeue lookup starts, proving round 1 of squeue+sacct returned empty
+    // without prematurely concluding absence.
+    until(&harness, &delayed, |_| {
+        fake.id_of(&delayed).is_some()
+            && fake
+                .calls()
+                .iter()
+                .filter(|call| call.starts_with(&squeue_query))
+                .count()
+                >= 2
+    })
+    .await;
     let job = harness.json(&format!("/api/v1/jobs/{delayed}")).await;
     assert_eq!(job["status"], "queued");
     assert!(job["scheduler"].is_null());

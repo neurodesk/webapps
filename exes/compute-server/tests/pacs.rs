@@ -2463,8 +2463,7 @@ async fn r3_cancel_paused_delivery_then_authorize_settles_partial() {
         "partial"
     );
 
-    // Bump profile revision -> retry pauses transfer (wait briefly for ActiveTransferGuard to drop).
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    // Bump profile revision -> retry pauses transfer immediately once settled.
     pacs.update_node_profile_revision("lab", "r2").unwrap();
     let retry_paused = client
         .post(format!("{base}/api/v1/dicom/transfers/{tid}/retry"))

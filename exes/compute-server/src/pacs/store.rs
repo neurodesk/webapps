@@ -534,11 +534,23 @@ enum WorkItem {
 struct ActiveTransferGuard {
     active: Arc<Mutex<BTreeSet<String>>>,
     id: String,
+    released: bool,
+}
+
+impl ActiveTransferGuard {
+    /// Marks the transfer inactive while the caller still holds `self.state`,
+    /// so clients observing the settled state never hit a spurious conflict.
+    fn release(&mut self) {
+        if !self.released {
+            self.released = true;
+            self.active.lock().unwrap().remove(&self.id);
+        }
+    }
 }
 
 impl Drop for ActiveTransferGuard {
     fn drop(&mut self) {
-        self.active.lock().unwrap().remove(&self.id);
+        self.release();
     }
 }
 
@@ -1173,6 +1185,7 @@ impl PacsStore {
             Some(ActiveTransferGuard {
                 active: self.active_transfers.clone(),
                 id: transfer_id.to_string(),
+                released: false,
             })
         } else {
             None
@@ -2441,7 +2454,7 @@ impl PacsStore {
     }
 
     async fn run_retrieval(&self, transfer_id: &str) {
-        let Some(_active_guard) = self.try_acquire_active(transfer_id) else {
+        let Some(mut active_guard) = self.try_acquire_active(transfer_id) else {
             return;
         };
         self.reload_external_files();
@@ -2480,7 +2493,7 @@ impl PacsStore {
                     && g.study_scope.allows_identity(&pat_id, &study_uid, &mods)
             });
         if grant_ok.filter(|_| eligible).is_none() {
-            self.pause_transfer(transfer_id);
+            self.pause_transfer_releasing(transfer_id, Some(&mut active_guard));
             return;
         }
         if self.adapter(&node_id).is_none() {
@@ -2493,6 +2506,7 @@ impl PacsStore {
                 0,
                 "adapter-unavailable",
                 "PACS adapter unavailable",
+                &mut active_guard,
             );
             return;
         }
@@ -2516,6 +2530,7 @@ impl PacsStore {
                     &node_id,
                     vec![],
                     0,
+                    &mut active_guard,
                 )
                 .await;
             }
@@ -2569,6 +2584,7 @@ impl PacsStore {
                         &node_id,
                         vec![],
                         0,
+                        &mut active_guard,
                     )
                     .await;
                 }
@@ -2584,7 +2600,7 @@ impl PacsStore {
                 }) {
                 Some((g, _)) => g,
                 None => {
-                    self.pause_transfer(transfer_id);
+                    self.pause_transfer_releasing(transfer_id, Some(&mut active_guard));
                     return;
                 }
             };
@@ -2598,6 +2614,7 @@ impl PacsStore {
                     0,
                     "adapter-unavailable",
                     "PACS adapter unavailable",
+                    &mut active_guard,
                 );
                 return;
             };
@@ -2617,6 +2634,7 @@ impl PacsStore {
                         0,
                         failure.code,
                         &failure.message,
+                        &mut active_guard,
                     );
                     return;
                 }
@@ -2642,6 +2660,7 @@ impl PacsStore {
                         &node_id,
                         batch_local_ids,
                         batch_adapter_bytes,
+                        &mut active_guard,
                     )
                     .await;
                 } else {
@@ -2727,6 +2746,7 @@ impl PacsStore {
                     batch_adapter_bytes,
                     code,
                     &msg,
+                    &mut active_guard,
                 );
                 return;
             }
@@ -2900,6 +2920,7 @@ impl PacsStore {
                             None
                         };
                         let _ = self.persist_state(&st);
+                        active_guard.release();
                         CommitOutcome::Terminal {
                             snap,
                             queued_cleanup,
@@ -2959,6 +2980,7 @@ impl PacsStore {
                     &node_id,
                     vec![],
                     0,
+                    &mut active_guard,
                 )
                 .await;
             }
@@ -3016,6 +3038,7 @@ impl PacsStore {
                         None
                     };
                     let _ = self.persist_state(&st);
+                    active_guard.release();
                     match snap {
                         Some(s) => FinalOutcome::Ready(Box::new(s)),
                         None => FinalOutcome::Stop,
@@ -3035,6 +3058,7 @@ impl PacsStore {
                     &node_id,
                     vec![],
                     0,
+                    &mut active_guard,
                 )
                 .await;
                 return;
@@ -3049,6 +3073,7 @@ impl PacsStore {
                     0,
                     "incomplete-inventory",
                     "received SOP inventory does not match frozen expected inventory",
+                    &mut active_guard,
                 );
                 return;
             }
@@ -3151,6 +3176,7 @@ impl PacsStore {
         true
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn cancel_retrieval_cleanup(
         &self,
         transfer_id: &str,
@@ -3159,6 +3185,7 @@ impl PacsStore {
         node_id: &str,
         extra_local_ids: Vec<String>,
         extra_bytes: u64,
+        active_guard: &mut ActiveTransferGuard,
     ) {
         let (snap, queued) = {
             let mut st = self.state.lock().unwrap();
@@ -3186,6 +3213,7 @@ impl PacsStore {
                 None
             };
             let _ = self.persist_state(&st);
+            active_guard.release();
             (snap, queued)
         };
         if queued {
@@ -3207,6 +3235,7 @@ impl PacsStore {
         extra_bytes: u64,
         code: &str,
         message: &str,
+        active_guard: &mut ActiveTransferGuard,
     ) {
         let (snap, queued) = {
             let mut st = self.state.lock().unwrap();
@@ -3238,6 +3267,7 @@ impl PacsStore {
                 None
             };
             let _ = self.persist_state(&st);
+            active_guard.release();
             (snap, queued)
         };
         if queued {
@@ -3277,6 +3307,14 @@ impl PacsStore {
     }
 
     fn pause_transfer(&self, transfer_id: &str) {
+        self.pause_transfer_releasing(transfer_id, None);
+    }
+
+    fn pause_transfer_releasing(
+        &self,
+        transfer_id: &str,
+        active_guard: Option<&mut ActiveTransferGuard>,
+    ) {
         let snap = {
             let mut st = self.state.lock().unwrap();
             let snap = if let Some(t) = st.transfers.get_mut(transfer_id) {
@@ -3287,6 +3325,9 @@ impl PacsStore {
                 None
             };
             let _ = self.persist_state(&st);
+            if let Some(guard) = active_guard {
+                guard.release();
+            }
             snap
         };
         if let Some(t) = snap {
@@ -5366,7 +5407,7 @@ impl PacsStore {
     }
 
     async fn run_delivery(&self, transfer_id: &str) {
-        let Some(_active_guard) = self.try_acquire_active(transfer_id) else {
+        let Some(mut active_guard) = self.try_acquire_active(transfer_id) else {
             return;
         };
         self.reload_external_files();
@@ -5470,7 +5511,7 @@ impl PacsStore {
         };
 
         if check_dispatch_auth().is_none() {
-            self.pause_transfer(transfer_id);
+            self.pause_transfer_releasing(transfer_id, Some(&mut active_guard));
             return;
         }
 
@@ -5516,7 +5557,7 @@ impl PacsStore {
             for (slot, sop) in unknown_slots {
                 self.reload_external_files();
                 let Some(reconcile_adapter) = check_dispatch_auth() else {
-                    self.pause_transfer(transfer_id);
+                    self.pause_transfer_releasing(transfer_id, Some(&mut active_guard));
                     return;
                 };
                 if reconcile_adapter
@@ -5585,7 +5626,7 @@ impl PacsStore {
             // Reload config and re-resolve BOTH revision authorization AND adapter before every slot!
             self.reload_external_files();
             let Some(slot_adapter) = check_dispatch_auth() else {
-                self.pause_transfer(transfer_id);
+                self.pause_transfer_releasing(transfer_id, Some(&mut active_guard));
                 return;
             };
 
@@ -5607,7 +5648,7 @@ impl PacsStore {
             let blob_bytes = match fs::read(self.blobs_dir.join(&hash)) {
                 Ok(b) => b,
                 Err(_) => {
-                    self.pause_transfer(transfer_id);
+                    self.pause_transfer_releasing(transfer_id, Some(&mut active_guard));
                     return;
                 }
             };
@@ -5707,7 +5748,7 @@ impl PacsStore {
             for sop in &sops {
                 self.reload_external_files();
                 let Some(q_adapter) = check_dispatch_auth() else {
-                    self.pause_transfer(transfer_id);
+                    self.pause_transfer_releasing(transfer_id, Some(&mut active_guard));
                     return;
                 };
                 query_adapter_kind = q_adapter.kind_name();
@@ -5736,7 +5777,7 @@ impl PacsStore {
             // and store grant IMMEDIATELY before outbound read-back (after query_verify!).
             self.reload_external_files();
             let Some(rb_adapter) = check_dispatch_auth() else {
-                self.pause_transfer(transfer_id);
+                self.pause_transfer_releasing(transfer_id, Some(&mut active_guard));
                 return;
             };
             let (read_back_cfg, spool_limit) = {
@@ -5851,11 +5892,11 @@ impl PacsStore {
                     // Recheck authorization right before firing the remote read-back retrieve.
                     self.reload_external_files();
                     let Some(rb_adapter_live) = check_dispatch_auth() else {
-                        self.pause_transfer(transfer_id);
+                        self.pause_transfer_releasing(transfer_id, Some(&mut active_guard));
                         return;
                     };
                     if check_retrieve_verify_grant().is_none() {
-                        self.pause_transfer(transfer_id);
+                        self.pause_transfer_releasing(transfer_id, Some(&mut active_guard));
                         return;
                     }
                     match rb_adapter_live
@@ -6045,6 +6086,7 @@ impl PacsStore {
                 None
             };
             let _ = self.persist_state(&st);
+            active_guard.release();
             snap
         };
         if let Some(t) = final_snap {
