@@ -97,6 +97,23 @@ test('noddiModel refuses a single shell', () => {
   assert.throws(() => noddi.noddiModel(g.bvals, g.bvecs), /two or more non-zero b-value shells/);
 });
 
+test('single-shell b-values jittered around a multiple of 50 (745/750/755) form one shell and disable NODDI', () => {
+  const jit = scheme([745, 750, 755]);
+  const summary = noddi.describe(jit.bvals, jit.bvecs);
+  assert.deepEqual(summary.shells, [750]);
+  assert.deepEqual(summary.shellCounts, [30]);
+  assert.equal(summary.dtiError, null);
+  assert.equal(summary.dtiVolumes.length, 32);
+  assert.match(summary.noddiError, /two or more non-zero b-value shells/);
+  assert.throws(() => noddi.noddiModel(jit.bvals, jit.bvecs), /two or more non-zero b-value shells/);
+
+  // Ordinary multi-shell with jitter around 750 and 1500 remains two shells and enables NODDI.
+  const multiJit = scheme([745, 755, 1495, 1505]);
+  const two = noddi.describe(multiJit.bvals, multiJit.bvecs);
+  assert.deepEqual(two.shells, [750, 1500]);
+  assert.equal(two.noddiError, null);
+});
+
 test('noddiModel fits a multi-shell voxel and skips masked voxels', () => {
   const g = scheme([700, 2800]);
   const values = signal(g, 1000, [1.7e-3, 0.3e-3, 0.3e-3]);

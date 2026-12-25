@@ -16,7 +16,7 @@ import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { zipStore } from "./zip.js";
 import { APP } from "./config.js";
-import { groupEchoes, parseEchoTimes } from "./inputs.js";
+import { formatFileSummary, groupEchoes, parseEchoTimes } from "./inputs.js";
 import { createRunner } from "./runner.js";
 import examples from "../examples.json";
 
@@ -86,6 +86,7 @@ function status(message, error = false) {
 
 // Workflow state: echoes in TE order, optional brain mask, then the last run's outputs.
 let echoes = [];
+let ignoredFiles = [];
 let outputs = null;
 let busy = false;
 let active = null;
@@ -117,6 +118,12 @@ function setBusy(value) {
   $("zipButton").disabled = value || !outputs;
 }
 
+function renderFileInfo() {
+  const summary = formatFileSummary({ echoes, regressors, mask: maskFile, ignored: ignoredFiles });
+  $("fileInfo").hidden = !summary;
+  $("fileInfo").textContent = summary;
+}
+
 function setMask(file, { clearPending = false } = {}) {
   maskFile = file ?? null;
   if (maskFile) {
@@ -132,6 +139,7 @@ function setMask(file, { clearPending = false } = {}) {
     $("clearMaskButton").hidden = true;
     $("maskInput").dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files: [], ...(clearPending && { cancelPending: true }) } }));
   }
+  renderFileInfo();
 }
 
 // tedana caps T2* fits at 10x the 99.5th percentile, so the map has outliers to hundreds of seconds
@@ -217,13 +225,19 @@ async function loadFiles(files, signal) {
     clearOutputs();
     echoes = grouped.echoes;
     regressors = grouped.regressors;
+    ignoredFiles = grouped.ignored;
+    setMask(null);
     $("echoTimes").value = grouped.echoTimes;
-    $("fileInfo").hidden = false;
-    $("fileInfo").textContent = `${echoes.length} echoes: ${echoes.map((e) => e.file.name).join(", ")}${regressors ? ` · regressors ${regressors.name}` : ""}${grouped.ignored.length ? ` · ignored ${grouped.ignored.join(", ")}` : ""}`;
+    renderFileInfo();
     $("dropZone").classList.add("has-files");
     $("runButton").disabled = false;
     $("imageInput").dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files: [...files] } }));
-    status(grouped.echoTimes ? `${echoes.length} echoes loaded; echo times from sidecars` : `${echoes.length} echoes loaded; enter their echo times`);
+    if (grouped.echoTimeWarning) {
+      log.log(`Warning: ${grouped.echoTimeWarning}`, "warn");
+      status(`${echoes.length} echoes loaded; ${grouped.echoTimeWarning}`);
+    } else {
+      status(grouped.echoTimes ? `${echoes.length} echoes loaded; echo times from sidecars` : `${echoes.length} echoes loaded; enter their echo times`);
+    }
   } finally {
     signal?.removeEventListener("abort", abort);
     if (importController === controller) {
