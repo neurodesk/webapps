@@ -67,49 +67,46 @@ pub fn parse_allow_host(value: &str) -> Result<String, String> {
 /// the certificate governs host names.
 #[derive(Debug, Clone)]
 pub struct HostPolicy {
-    /// Whether to restrict request host names (true for plain HTTP).
-    pub enforce: bool,
-    /// Scheme of this server (`"http"` or `"https"`).
-    pub scheme: &'static str,
-    /// Additional normalized DNS host names accepted over plain HTTP.
-    pub allowed_names: BTreeSet<String>,
+    enforce: bool,
+    scheme: &'static str,
+    allowed_names: BTreeSet<String>,
 }
 
 impl HostPolicy {
-    /// Builds the policy for a server configuration. Skips host-name lookup
+    /// Builds and validates the host policy for a server configuration.
+    /// Derives enforcement from `config.tls` and skips OS host-name lookup
     /// when running over HTTPS.
-    pub fn from_config(config: &ServeConfig) -> HostPolicy {
-        if config.tls != TlsMode::Insecure {
-            return HostPolicy {
-                enforce: false,
-                scheme: config.scheme(),
-                allowed_names: BTreeSet::new(),
-            };
-        }
+    pub fn from_config(config: &ServeConfig) -> Result<HostPolicy, String> {
+        let enforce = config.tls == TlsMode::Insecure;
+        let hostname = enforce.then(detect::hostname).flatten();
         HostPolicy::new(
-            true,
+            enforce,
             config.scheme(),
-            detect::hostname().as_deref(),
+            hostname.as_deref(),
             Some(&config.listen),
             &config.allow_hosts,
         )
     }
 
-    /// Builds a host policy from explicit inputs (for startup and unit tests).
+    /// Builds and validates a host policy from explicit inputs.
     pub fn new(
         enforce: bool,
         scheme: &'static str,
         hostname: Option<&str>,
         listen: Option<&str>,
         allow_hosts: &[String],
-    ) -> HostPolicy {
+    ) -> Result<HostPolicy, String> {
+        let parsed_allow_hosts: Vec<String> = allow_hosts
+            .iter()
+            .map(|host| parse_allow_host(host))
+            .collect::<Result<_, _>>()?;
         let mut allowed_names = BTreeSet::new();
         if !enforce {
-            return HostPolicy {
+            return Ok(HostPolicy {
                 enforce,
                 scheme,
                 allowed_names,
-            };
+            });
         }
         let mut insert_dns = |name: String| {
             if name != "localhost" && !name.ends_with(".localhost") {
@@ -126,16 +123,14 @@ impl HostPolicy {
         if let Some(host) = listen.and_then(authority_dns_host) {
             insert_dns(host);
         }
-        for host in allow_hosts {
-            if let Ok(name) = parse_allow_host(host) {
-                insert_dns(name);
-            }
+        for name in parsed_allow_hosts {
+            insert_dns(name);
         }
-        HostPolicy {
+        Ok(HostPolicy {
             enforce,
             scheme,
             allowed_names,
-        }
+        })
     }
 
     /// Whether `host` (the host part of an authority, without port) is
@@ -156,11 +151,15 @@ impl HostPolicy {
         self.allowed_names.contains(&name)
     }
 
-    /// Short human-readable summary of accepted hosts for the startup banner.
-    pub fn summary(&self) -> String {
+    /// Short human-readable summary of accepted hosts when enforcing plain-HTTP
+    /// host checks, or `None` over HTTPS.
+    pub fn summary(&self) -> Option<String> {
+        if !self.enforce {
+            return None;
+        }
         let mut items = vec!["IP addresses".to_string(), "localhost".to_string()];
         items.extend(self.allowed_names.iter().cloned());
-        items.join(", ")
+        Some(items.join(", "))
     }
 }
 
@@ -301,8 +300,8 @@ fn parse_authority(value: &str, scheme: &str) -> Option<ParsedHost> {
         }
     };
     let host = authority.host().to_ascii_lowercase();
-    // Refuse IPv6 literals with zone identifiers or invalid bracketed syntax.
-    if host.starts_with('[') && !is_ip_host(&host) {
+    // Refuse empty hosts (e.g. `:8765`) and IPv6 literals with zone identifiers.
+    if host.is_empty() || (host.starts_with('[') && !is_ip_host(&host)) {
         return None;
     }
     let default = if scheme == "https" { 443 } else { 80 };
@@ -433,22 +432,18 @@ pub async fn check_host(
 }
 
 /// Middleware that answers preflights and decorates responses.
+/// Reads the request host stored by [`check_host`].
 pub async fn cors(State(policy): State<CorsPolicy>, request: Request, next: Next) -> Response {
     let origin = request
         .headers()
         .get(ORIGIN)
         .and_then(|value| value.to_str().ok())
         .map(str::to_string);
-    let host = match request.extensions().get::<CachedHost>() {
-        Some(cached) => cached.0.clone(),
-        None => match request_host(&request, policy.scheme) {
-            Ok(parsed) => parsed.host.map(|value| value.normal),
-            Err(status) => return status.into_response(),
-        },
-    };
-    let allowed = origin
-        .as_deref()
-        .map(|origin| policy.allows(origin, host.as_deref()));
+    let host = request
+        .extensions()
+        .get::<CachedHost>()
+        .and_then(|cached| cached.0.as_deref());
+    let allowed = origin.as_deref().map(|origin| policy.allows(origin, host));
 
     if request.method() == Method::OPTIONS && origin.is_some() {
         let mut response = StatusCode::NO_CONTENT.into_response();
@@ -591,6 +586,7 @@ mod tests {
             ("/", &["lab.example:+80"]),
             ("/", &["lab.example:-80"]),
             ("/", &["lab.example:"]),
+            ("/", &[":8765"]),
             ("/", &["[fe80::1%25eth0]:8765"]),
             ("/", &["[fe80::1%eth0]:8765"]),
             ("/", &["lab.example/path"]),
@@ -625,6 +621,14 @@ mod tests {
 
     #[test]
     fn plain_http_host_policy() {
+        assert!(HostPolicy::new(
+            true,
+            "http",
+            None,
+            None,
+            &["https://proxy.example".to_string()]
+        )
+        .is_err());
         let policy = HostPolicy::new(
             true,
             "http",
@@ -634,7 +638,8 @@ mod tests {
                 "proxy.example".to_string(),
                 "vpn-alias.example.".to_string(),
             ],
-        );
+        )
+        .unwrap();
         for allowed in [
             "127.0.0.1",
             "192.168.1.5",
@@ -685,7 +690,7 @@ mod tests {
         ] {
             assert!(!policy.allows_host(refused), "expected {refused} to fail");
         }
-        let summary = policy.summary();
+        let summary = policy.summary().unwrap();
         assert!(
             summary.starts_with("IP addresses, localhost, "),
             "{summary}"
@@ -693,8 +698,9 @@ mod tests {
         assert!(summary.contains("gpu-box.local"), "{summary}");
         assert!(summary.contains("proxy.example"), "{summary}");
 
-        let https = HostPolicy::new(false, "https", Some("gpu-box"), Some("0.0.0.0:8765"), &[]);
-        assert!(https.allowed_names.is_empty());
+        let https =
+            HostPolicy::new(false, "https", Some("gpu-box"), Some("0.0.0.0:8765"), &[]).unwrap();
+        assert_eq!(https.summary(), None);
         assert!(https.allows_host("cert-alias.example"));
         assert!(https.allows_host("other.example"));
     }

@@ -119,8 +119,8 @@ fn app_with_pacs_and_sessions(
         Some(dir) => www::router(dir),
         None => www::placeholder_router(),
     };
-    let host_policy = crate::cors::HostPolicy::from_config(&config);
-    let host_summary = host_policy.enforce.then(|| host_policy.summary());
+    let host_policy = crate::cors::HostPolicy::from_config(&config).map_err(io::Error::other)?;
+    let host_summary = host_policy.summary();
     let router = Router::new()
         .nest("/api/v1", api::router(state))
         .merge(www_router)
@@ -175,9 +175,7 @@ pub fn validate(config: &ServeConfig, tools: &[Arc<dyn Tool>]) -> io::Result<()>
         return refuse("--runner slurm listens on loopback only (--listen 127.0.0.1:<port>); reach it through an SSH tunnel");
     }
     address(&config.listen)?;
-    for host in &config.allow_hosts {
-        crate::cors::parse_allow_host(host).map_err(io::Error::other)?;
-    }
+    crate::cors::HostPolicy::from_config(config).map_err(io::Error::other)?;
     if slurm {
         checks::paths(&config.data_dir, &config.data_roots).map_err(io::Error::other)?;
     }

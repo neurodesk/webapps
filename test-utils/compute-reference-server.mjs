@@ -241,6 +241,7 @@ export function startReferenceServer({
   strictOrigins = false,
   cpu = false,
 } = {}) {
+  const allowedHostNames = buildAllowedHosts({ host, allowHosts });
   const jobs = new Map();
   const sessions = new Map();
   const owners = new Map();
@@ -313,8 +314,6 @@ export function startReferenceServer({
   let runningJob = Promise.resolve();
   let closed = false;
   const queue = [];
-
-  const allowedHostNames = buildAllowedHosts({ host, allowHosts });
 
   // The one host the request names (`undefined` when it names none), or `null`
   // when `Host` is repeated, malformed, or conflicts with an absolute target.
@@ -982,7 +981,7 @@ export function startReferenceServer({
     }
   };
 
-  const server = createServer(async (request, response) => {
+  const server = createServer({ requireHostHeader: false }, async (request, response) => {
     const parsedHost = requestHost(request);
     if (parsedHost === null) {
       rejectHost(request, response, 400, 'invalid-host', 'Invalid or conflicting Host header.');
@@ -1185,6 +1184,15 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     const index = process.argv.indexOf(name);
     return index < 0 ? fallback : process.argv[index + 1];
   };
+  const repeated = name => {
+    const values = [];
+    process.argv.forEach((value, index) => {
+      if (value === name && process.argv[index + 1] !== undefined) {
+        values.push(...process.argv[index + 1].split(',').filter(Boolean));
+      }
+    });
+    return values;
+  };
   const dataRoots = {};
   process.argv.forEach((value, index) => {
     if (value !== '--data-root') return;
@@ -1195,8 +1203,8 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     port: Number(argument('--port', 8766)),
     host: argument('--host', '127.0.0.1'),
     token: argument('--token', 'test-token'),
-    allowOrigins: (argument('--allow-origin', '') || '').split(',').filter(Boolean),
-    allowHosts: (argument('--allow-host', '') || '').split(',').filter(Boolean),
+    allowOrigins: repeated('--allow-origin'),
+    allowHosts: repeated('--allow-host'),
     stageDelayMs: Number(argument('--stage-delay-ms', 400)),
     singleOwner: process.argv.includes('--single-owner'),
     dataRoots,

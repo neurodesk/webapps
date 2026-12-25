@@ -1258,87 +1258,30 @@ async fn plain_http_checks_the_host_name_on_every_route() {
             config.strict_origins = strict_origins;
             config.single_owner = true;
             config.allow_origins = vec!["https://app.example".to_string()];
-            config.allow_hosts = vec!["proxy.example".to_string(), "alias.example.".to_string()];
+            config.allow_hosts = vec!["proxy.example".to_string()];
         })
         .await;
         let addr = server.running.addr;
-        let port = addr.port();
         let auth = format!("Authorization: Bearer {}", server.token);
 
-        // Own hosts pass: IPv4, IPv6, localhost/.localhost, odd ports, upper case,
-        // trailing dot, configured OS host name (+ .local), --allow-host, and absolute target.
-        let mut allowed_hosts = vec![
-            format!("127.0.0.1:{port}"),
-            "127.0.0.1:19999".to_string(),
-            "192.168.1.5:19999".to_string(),
-            format!("[::1]:{port}"),
-            "[fd00::1]:19999".to_string(),
-            format!("localhost:{port}"),
-            "LOCALHOST:19999".to_string(),
-            "localhost.:8765".to_string(),
-            "sub.localhost:19999".to_string(),
-            "SUB.LOCALHOST.:19999".to_string(),
-            "proxy.example:8765".to_string(),
-            "PROXY.EXAMPLE.:19999".to_string(),
-            "alias.example:19999".to_string(),
-        ];
-        if let Some(local) = compute_server::detect::hostname() {
-            let short = local.split('.').next().unwrap_or(&local);
-            allowed_hosts.push(format!("{local}:{port}"));
-            allowed_hosts.push(format!("{short}.local:19999"));
-            allowed_hosts.push(format!("{}.:19999", short.to_ascii_uppercase()));
-        }
-        for host in &allowed_hosts {
-            let host_header = format!("Host: {host}");
-            let api = send_raw(
-                addr,
-                raw_http("GET", "/api/v1/info", "HTTP/1.1", &[&host_header], ""),
-            )
-            .await;
+        // Own host passes on API and static page.
+        for (target, host) in [
+            ("/api/v1/info", "localhost:19999"),
+            ("/", "proxy.example:8765"),
+        ] {
+            let header = format!("Host: {host}");
+            let ok = send_raw(addr, raw_http("GET", target, "HTTP/1.1", &[&header], "")).await;
             assert!(
-                api.starts_with("HTTP/1.1 200 "),
-                "strict={strict_origins} host={host}: {api}"
-            );
-            let page = send_raw(addr, raw_http("GET", "/", "HTTP/1.1", &[&host_header], "")).await;
-            assert!(
-                page.starts_with("HTTP/1.1 200 "),
-                "strict={strict_origins} page host={host}: {page}"
+                ok.starts_with("HTTP/1.1 200 "),
+                "strict={strict_origins} {target} {host}: {ok}"
             );
         }
 
-        // Absolute request target with a matching own Host passes in HTTP/1.1 and HTTP/1.0.
-        for version in ["HTTP/1.1", "HTTP/1.0"] {
-            let absolute_ok = send_raw(
-                addr,
-                raw_http(
-                    "GET",
-                    "http://localhost:19999/api/v1/info",
-                    version,
-                    &["Host: LOCALHOST:19999"],
-                    "",
-                ),
-            )
-            .await;
-            assert!(
-                absolute_ok.starts_with("HTTP/1.1 200 ")
-                    || absolute_ok.starts_with("HTTP/1.0 200 "),
-                "{version}: {absolute_ok}"
-            );
-        }
-
-        // Missing Host (including with an absolute target), signed ports, and IPv6 zones are 400.
+        // Empty host with port and missing Host with absolute target return 400.
         for (version, target, headers) in [
-            ("HTTP/1.1", "/api/v1/info", vec![]),
-            ("HTTP/1.0", "/api/v1/info", vec![]),
-            ("HTTP/1.0", "/", vec![]),
+            ("HTTP/1.1", "/api/v1/info", vec!["Host: :8765"]),
             ("HTTP/1.1", "http://localhost:19999/api/v1/info", vec![]),
             ("HTTP/1.0", "http://localhost:19999/api/v1/info", vec![]),
-            ("HTTP/1.1", "/api/v1/info", vec!["Host: localhost:+80"]),
-            (
-                "HTTP/1.1",
-                "/api/v1/info",
-                vec!["Host: [fe80::1%25eth0]:8765"],
-            ),
         ] {
             let bad = send_raw(addr, raw_http("GET", target, version, &headers, "")).await;
             assert!(
@@ -1347,34 +1290,10 @@ async fn plain_http_checks_the_host_name_on_every_route() {
             );
         }
 
-        // Unrecognised host names (including --allow-origin hosts) are refused with 421
-        // across every route group and method, without repeating the requested name.
-        let project_body = json!({ "name": "test-project" }).to_string();
-        let search_body = json!({ "nodeId": "hosp" }).to_string();
-        let foreign_cases: Vec<(&str, &str, Vec<&str>, &str)> = vec![
+        // One refusal case each: static page, API GET/POST, preflight, projects, PACS,
+        // and --allow-origin host (which must not grant Host access).
+        for (method, target, headers, body) in [
             ("GET", "/", vec!["Host: other.example:8765"], ""),
-            ("GET", "/index.html", vec!["Host: other.example:8765"], ""),
-            ("GET", "/api/v1/info", vec!["Host: other.example:8765"], ""),
-            ("GET", "/api/v1/info", vec!["Host: app.example:8765"], ""),
-            (
-                "GET",
-                "/api/v1/info",
-                vec!["Host: OTHER.EXAMPLE.:19999"],
-                "",
-            ),
-            (
-                "GET",
-                "/api/v1/info",
-                vec!["Host: localhost.other.example:8765"],
-                "",
-            ),
-            (
-                "GET",
-                "/api/v1/info",
-                vec!["Host: 127.0.0.1.other.example:8765"],
-                "",
-            ),
-            ("GET", "/api/v1/info", vec!["Host: 127.0.0.1.:8765"], ""),
             (
                 "GET",
                 "/api/v1/info",
@@ -1384,21 +1303,7 @@ async fn plain_http_checks_the_host_name_on_every_route() {
                 ],
                 "",
             ),
-            (
-                "GET",
-                "/api/v1/info",
-                vec![
-                    "Host: other.example:8765",
-                    "Origin: https://webapps.neurodesk.org",
-                ],
-                "",
-            ),
-            (
-                "GET",
-                "http://other.example:8765/api/v1/info",
-                vec!["Host: other.example:8765"],
-                "",
-            ),
+            ("GET", "/api/v1/info", vec!["Host: app.example:8765"], ""),
             (
                 "POST",
                 "/api/v1/jobs",
@@ -1407,12 +1312,6 @@ async fn plain_http_checks_the_host_name_on_every_route() {
                     "Origin: http://other.example:8765",
                     &auth,
                 ],
-                "{}",
-            ),
-            (
-                "POST",
-                "http://other.example:8765/api/v1/jobs",
-                vec!["Host: other.example:8765", &auth],
                 "{}",
             ),
             (
@@ -1427,62 +1326,26 @@ async fn plain_http_checks_the_host_name_on_every_route() {
             ),
             (
                 "GET",
-                "/api/v1/jobs",
-                vec!["Host: other.example:8765", &auth],
-                "",
-            ),
-            (
-                "GET",
                 "/api/v1/projects",
-                vec!["Host: other.example:8765", &auth],
-                "",
-            ),
-            (
-                "POST",
-                "/api/v1/projects",
-                vec![
-                    "Host: other.example:8765",
-                    "Origin: http://other.example:8765",
-                    "Content-Type: application/json",
-                    &auth,
-                ],
-                &project_body,
-            ),
-            (
-                "GET",
-                "/api/v1/roots",
                 vec!["Host: other.example:8765", &auth],
                 "",
             ),
             (
                 "POST",
                 "/api/v1/dicom/searches",
-                vec![
-                    "Host: other.example:8765",
-                    "Origin: http://other.example:8765",
-                    "Content-Type: application/json",
-                    &auth,
-                ],
-                &search_body,
+                vec!["Host: other.example:8765", &auth],
+                "{}",
             ),
-        ];
-
-        for (method, target, headers, body) in foreign_cases {
+        ] {
             let answer = send_raw(addr, raw_http(method, target, "HTTP/1.1", &headers, body)).await;
             let lower = answer.to_ascii_lowercase();
             assert!(
                 answer.starts_with("HTTP/1.1 421 "),
-                "strict={strict_origins} {method} {target} {headers:?}: {answer}"
+                "strict={strict_origins} {method} {target}: {answer}"
             );
-            assert!(
-                lower.contains("cache-control: no-store\r\n"),
-                "missing no-store: {answer}"
-            );
-            assert!(
-                !lower.contains("access-control-allow-origin:"),
-                "unexpected CORS header: {answer}"
-            );
-            assert!(answer.contains("--allow-host"), "missing hint: {answer}");
+            assert!(lower.contains("cache-control: no-store\r\n"), "{answer}");
+            assert!(!lower.contains("access-control-allow-origin:"), "{answer}");
+            assert!(answer.contains("--allow-host"), "{answer}");
             let (_, resp_body) = answer.split_once("\r\n\r\n").unwrap();
             assert!(!resp_body.contains("other.example"), "{resp_body}");
             assert!(!resp_body.contains("app.example"), "{resp_body}");
@@ -1499,6 +1362,97 @@ async fn plain_http_checks_the_host_name_on_every_route() {
         }
 
         server.stop().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn wrong_hostname_env_is_ignored_and_allow_host_is_repeatable() {
+    let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = probe.local_addr().unwrap().port();
+    drop(probe);
+    let addr: std::net::SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
+    let data_dir = tempfile::tempdir().unwrap();
+    struct ChildGuard(std::process::Child);
+    impl Drop for ChildGuard {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let _child = ChildGuard(
+        std::process::Command::new(env!("CARGO_BIN_EXE_neurodesk-compute"))
+            .args([
+                "serve",
+                "--runner",
+                "simulate",
+                "--insecure-http",
+                "--listen",
+                &format!("127.0.0.1:{port}"),
+                "--data-dir",
+                data_dir.path().to_str().unwrap(),
+                "--token",
+                TOKEN,
+                "--allow-host",
+                "first-extra.example",
+                "--allow-host",
+                "second-extra.example",
+            ])
+            .env("HOSTNAME", "wrong-env.example")
+            .env("COMPUTERNAME", "wrong-env.example")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("spawn neurodesk-compute"),
+    );
+
+    let ready = async {
+        for _ in 0..100 {
+            if let Ok(mut stream) = TcpStream::connect(addr) {
+                let _ = stream.write_all(
+                    b"GET /api/v1/info HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+                );
+                let mut buf = String::new();
+                if stream.read_to_string(&mut buf).is_ok() && buf.starts_with("HTTP/1.1 200 ") {
+                    return true;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        false
+    }
+    .await;
+    assert!(ready, "neurodesk-compute did not start");
+
+    let wrong = send_raw(
+        addr,
+        raw_http(
+            "GET",
+            "/api/v1/info",
+            "HTTP/1.1",
+            &["Host: wrong-env.example:8765"],
+            "",
+        ),
+    )
+    .await;
+    assert!(wrong.starts_with("HTTP/1.1 421 "), "{wrong}");
+
+    for host in ["first-extra.example:8765", "second-extra.example:8765"] {
+        let header = format!("Host: {host}");
+        let ok = send_raw(
+            addr,
+            raw_http("GET", "/api/v1/info", "HTTP/1.1", &[&header], ""),
+        )
+        .await;
+        assert!(ok.starts_with("HTTP/1.1 200 "), "{host}: {ok}");
+    }
+    if let Some(real_host) = compute_server::detect::hostname() {
+        let header = format!("Host: {real_host}:{port}");
+        let ok = send_raw(
+            addr,
+            raw_http("GET", "/api/v1/info", "HTTP/1.1", &[&header], ""),
+        )
+        .await;
+        assert!(ok.starts_with("HTTP/1.1 200 "), "{real_host}: {ok}");
     }
 }
 

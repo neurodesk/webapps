@@ -3,8 +3,13 @@
 // to run the same checks against a running `neurodesk-compute --runner simulate`,
 // and COMPUTE_SERVER_CPU=1 when that server was started with `--cpu`.
 import assert from 'node:assert/strict';
-import { connect } from 'node:net';
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { connect, createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test, { after, before } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { startReferenceServer } from '../test-utils/compute-reference-server.mjs';
 import { syntheticNifti, readVolume } from '../test-utils/nifti-fixture.mjs';
@@ -113,6 +118,7 @@ test('a request that names its host twice or in conflicting ways is refused', as
     [path, ['localhost', 'localhost']],
     [path, ['localhost/path']],
     [path, ['localhost:']],
+    [path, [':8765']],
     [path, ['localhost:+80']],
     [path, ['[fe80::1%25eth0]:8765']],
     [`http://localhost${path}`, ['other.example']],
@@ -158,7 +164,10 @@ test('plain HTTP checks the host name of every request', async () => {
   ]) {
     const answer = await rawRequest({ target, version });
     assert.match(answer, /^HTTP\/1\.[01] 400 /, `${version} ${target}`);
-    if (version === 'HTTP/1.0') assert.match(answer, /^cache-control: no-store\r$/im);
+    if (version === 'HTTP/1.0' || target.startsWith('http://') || !external) {
+      assert.match(answer, /^cache-control: no-store\r$/im, `${version} ${target}`);
+      assert.equal(JSON.parse(answer.split('\r\n\r\n')[1]).error.code, 'invalid-host');
+    }
   }
 
   // Unrecognised host names are refused with 421 across methods and routes, without repeating the name.
@@ -189,9 +198,11 @@ test('plain HTTP checks the host name of every request', async () => {
 });
 
 test('plain HTTP host list uses --allow-host separately from --allow-origin and applies with --strict-origins', { skip: Boolean(external) }, async () => {
+  const unusedDir = join(tmpdir(), `nd-invalid-allow-host-${crypto.randomUUID()}`);
   for (const bad of ['https://proxy.example', 'proxy.example:8765', 'proxy.example/api']) {
-    assert.throws(() => startReferenceServer({ token: pairingCode, allowHosts: [bad] }), /--allow-host/);
+    assert.throws(() => startReferenceServer({ token: pairingCode, dataDir: unusedDir, allowHosts: [bad] }), /--allow-host/);
   }
+  assert.equal(existsSync(unusedDir), false, 'invalid allowHosts must fail before creating dataDir');
   const strict = await startReferenceServer({
     token: pairingCode,
     allowOrigins: ['https://app.example'],
@@ -217,6 +228,39 @@ test('plain HTTP host list uses --allow-host separately from --allow-origin and 
     }
   } finally {
     await strict.close();
+  }
+
+  // CLI --allow-host is repeatable and accepts every named host.
+  const cliPort = await new Promise((resolve, reject) => {
+    const s = createServer();
+    s.on('error', reject);
+    s.listen(0, '127.0.0.1', () => {
+      const chosen = s.address().port;
+      s.close(() => resolve(chosen));
+    });
+  });
+  const cliPath = fileURLToPath(new URL('../test-utils/compute-reference-server.mjs', import.meta.url));
+  const cliUrl = `http://127.0.0.1:${cliPort}`;
+  const child = spawn(process.execPath, [
+    cliPath, '--port', String(cliPort), '--host', '127.0.0.1',
+    '--allow-host', 'first-cli.example', '--allow-host', 'second-cli.example',
+  ], { stdio: ['ignore', 'pipe', 'pipe'] });
+  try {
+    await new Promise((resolve, reject) => {
+      let out = '';
+      const timer = setTimeout(() => reject(new Error(`reference CLI did not start: ${out}`)), 10000);
+      child.stdout.on('data', chunk => {
+        out += chunk;
+        if (out.includes('listening at')) { clearTimeout(timer); resolve(); }
+      });
+      child.once('exit', code => { clearTimeout(timer); reject(new Error(`reference CLI exited ${code}: ${out}`)); });
+    });
+    for (const host of ['first-cli.example:8765', 'second-cli.example:8765']) {
+      assert.match(await rawRequest({ url: cliUrl, target: '/api/v1/info', headers: [`Host: ${host}`] }), /^HTTP\/1\.1 200 /, host);
+    }
+    assert.match(await rawRequest({ url: cliUrl, target: '/api/v1/info', headers: ['Host: third-cli.example:8765'] }), /^HTTP\/1\.1 421 /);
+  } finally {
+    child.kill();
   }
 });
 

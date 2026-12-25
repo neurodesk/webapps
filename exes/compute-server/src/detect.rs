@@ -332,20 +332,30 @@ pub fn local_ipv4_addresses() -> Vec<std::net::Ipv4Addr> {
     addresses
 }
 
-/// The host name, when the OS reports one.
+/// The host name reported by the operating system (environment variables are
+/// used only as a last resort).
 pub fn hostname() -> Option<String> {
-    if let Ok(name) = std::env::var("HOSTNAME") {
-        if !name.is_empty() {
-            return Some(name);
-        }
-    }
-    if let Ok(name) = std::env::var("COMPUTERNAME") {
-        if !name.is_empty() {
-            return Some(name);
-        }
-    }
-    for path in ["/etc/hostname", "/proc/sys/kernel/hostname"] {
+    for path in ["/proc/sys/kernel/hostname", "/etc/hostname"] {
         if let Ok(name) = std::fs::read_to_string(path) {
+            let trimmed = name.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    if let Ok(output) = std::process::Command::new("hostname")
+        .stdin(Stdio::null())
+        .output()
+    {
+        if output.status.success() {
+            let trimmed = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            if !trimmed.is_empty() {
+                return Some(trimmed);
+            }
+        }
+    }
+    for var in ["HOSTNAME", "COMPUTERNAME"] {
+        if let Ok(name) = std::env::var(var) {
             let trimmed = name.trim();
             if !trimmed.is_empty() {
                 return Some(trimmed.to_string());
