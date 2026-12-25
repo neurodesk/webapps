@@ -3351,6 +3351,9 @@ async function openOmezarrSource(
     }),
   )
   const resolvedSpacings = resolvePyramidLevelSpacings(rawLevels)
+  if (rawLevels[0]?.axes.fallbackNote) {
+    technicalLog.log(rawLevels[0].axes.fallbackNote, 'info')
+  }
   const levels: OmezarrLevel[] = rawLevels.map((raw, index) => {
     const spacing = resolvedSpacings[index]!
     return {

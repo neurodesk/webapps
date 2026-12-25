@@ -31,6 +31,8 @@ export interface OmezarrAxisLayout {
   viewOrder: readonly [number, number, number]
   isNative3dZyx: boolean
   unitsMm: number[]
+  /** One-line diagnostic when axes metadata fell back to trailing z, y, x. */
+  fallbackNote: string | null
 }
 
 export interface LevelSpacingInput {
@@ -41,9 +43,22 @@ export interface LevelSpacingInput {
 
 function inferAxisType(name: string): string | undefined {
   if (name === 'x' || name === 'y' || name === 'z') return 'space'
-  if (name === 'c') return 'channel'
-  if (name === 't') return 'time'
+  if (name === 'c' || name === 'channel' || name === 'ch') return 'channel'
+  if (name === 't' || name === 'time') return 'time'
   return undefined
+}
+
+function isChannelAxis(axis: NormalizedNgffAxis): boolean {
+  return (
+    axis.type === 'channel' ||
+    axis.name === 'c' ||
+    axis.name === 'channel' ||
+    axis.name === 'ch'
+  )
+}
+
+function isTimeAxis(axis: NormalizedNgffAxis): boolean {
+  return axis.type === 'time' || axis.name === 't' || axis.name === 'time'
 }
 
 export function unitToMm(unit: string | undefined): number {
@@ -139,6 +154,7 @@ function buildAxisLayout(
   zAxis: number,
   channelAxis: number | null,
   unitsMm: number[],
+  fallbackNote: string | null = null,
 ): OmezarrAxisLayout {
   const slicedAxes = [xAxis, yAxis, zAxis].sort((a, b) => a - b)
   const viewOrder: readonly [number, number, number] = [
@@ -155,34 +171,102 @@ function buildAxisLayout(
     viewOrder,
     isNative3dZyx: ndim === 3 && zAxis === 0 && yAxis === 1 && xAxis === 2,
     unitsMm,
+    fallbackNote,
   }
+}
+
+function resolveChannelAxis(
+  axes: readonly NormalizedNgffAxis[] | null,
+  ndim: number,
+  xAxis: number,
+  yAxis: number,
+  zAxis: number,
+): number | null {
+  const spatial = new Set([xAxis, yAxis, zAxis])
+  if (axes && axes.length === ndim) {
+    for (let i = 0; i < axes.length; i++) {
+      if (!spatial.has(i) && isChannelAxis(axes[i]!)) {
+        return i
+      }
+    }
+  }
+  const candidate = Math.min(xAxis, yAxis, zAxis) - 1
+  if (candidate < 0) return null
+  if (axes && axes.length === ndim && isTimeAxis(axes[candidate]!)) {
+    return null
+  }
+  return candidate
+}
+
+function alignedUnitsMm(
+  axes: readonly NormalizedNgffAxis[] | null,
+  ndim: number,
+): number[] {
+  if (!axes || axes.length === 0) {
+    return Array.from({ length: ndim }, () => 1)
+  }
+  if (axes.length === ndim) {
+    return axes.map((axis) => unitToMm(axis.unit))
+  }
+  const units = Array.from({ length: ndim }, () => 1)
+  const count = Math.min(axes.length, ndim)
+  for (let i = 0; i < count; i++) {
+    const axis = axes[axes.length - count + i]!
+    units[ndim - count + i] = unitToMm(axis.unit)
+  }
+  return units
 }
 
 /**
  * Resolve X, Y, Z, and optional channel dimension indices from NGFF axes
- * metadata (0.3 string axes, 0.4/0.5 object axes, or 0.1/0.2 implicit TCZYX).
- * Refuses stores without three spatial axes rather than silently treating time
- * or channel dimensions as Z.
+ * metadata (0.3 string axes, 0.4/0.5 object axes, RFC-5 coordinateSystems,
+ * Zarr v3 dimension_names, or 0.1/0.2 implicit TCZYX).
+ *
+ * Refuses only when the array has fewer than 3 dimensions, declares duplicate
+ * x/y/z axes, or positively declares x and y with no third spatial axis (e.g.
+ * t,y,x or c,y,x). Unrecognised or mismatched axis lists fall back to the last
+ * three dimensions as z, y, x and record a one-line `fallbackNote` for the log.
  */
 export function resolveOmezarrAxisLayout(
   rawAxes: readonly RawNgffAxis[] | undefined,
   ndim: number,
 ): OmezarrAxisLayout {
   const axes = normalizeNgffAxes(rawAxes)
-  if (!axes) {
-    if (ndim < 3) {
+  if (ndim < 3) {
+    if (axes) {
+      const declared = axes.map((axis) => axis.name || axis.type || '?').join(', ')
       throw new Error(
-        `OME-Zarr array has ${ndim} dimension(s); Zarro requires a 3D volume with x, y, and z spatial axes`,
+        `OME-Zarr store has axes (${declared}) with ${ndim} dimension(s); Zarro requires a 3D volume with x, y, and z spatial axes`,
       )
     }
-    const channelAxis = ndim === 4 ? 0 : ndim >= 5 ? ndim - 4 : null
-    const unitsMm = Array.from({ length: ndim }, () => 1)
-    return buildAxisLayout(ndim, ndim - 1, ndim - 2, ndim - 3, channelAxis, unitsMm)
+    throw new Error(
+      `OME-Zarr array has ${ndim} dimension(s); Zarro requires a 3D volume with x, y, and z spatial axes`,
+    )
   }
 
+  if (!axes) {
+    const xAxis = ndim - 1
+    const yAxis = ndim - 2
+    const zAxis = ndim - 3
+    const channelAxis = resolveChannelAxis(null, ndim, xAxis, yAxis, zAxis)
+    return buildAxisLayout(ndim, xAxis, yAxis, zAxis, channelAxis, alignedUnitsMm(null, ndim))
+  }
+
+  const declared = axes.map((axis) => axis.name || axis.type || '?').join(', ')
   if (axes.length !== ndim) {
-    throw new Error(
-      `OME-Zarr axes metadata defines ${axes.length} axes, but the array has ${ndim} dimension(s)`,
+    const xAxis = ndim - 1
+    const yAxis = ndim - 2
+    const zAxis = ndim - 3
+    const channelAxis = resolveChannelAxis(null, ndim, xAxis, yAxis, zAxis)
+    const fallbackNote = `Axis names (${declared}) are not known for ${ndim} dimensions; using the last three dimensions as z, y, x`
+    return buildAxisLayout(
+      ndim,
+      xAxis,
+      yAxis,
+      zAxis,
+      channelAxis,
+      alignedUnitsMm(axes, ndim),
+      fallbackNote,
     )
   }
 
@@ -190,7 +274,6 @@ export function resolveOmezarrAxisLayout(
   const yIndices: number[] = []
   const zIndices: number[] = []
   const spaceIndices: number[] = []
-  let channelAxis: number | null = null
 
   for (let i = 0; i < axes.length; i++) {
     const axis = axes[i]!
@@ -200,53 +283,63 @@ export function resolveOmezarrAxisLayout(
     if (axis.type === 'space' || axis.name === 'x' || axis.name === 'y' || axis.name === 'z') {
       spaceIndices.push(i)
     }
-    if (channelAxis === null && (axis.type === 'channel' || axis.name === 'c')) {
-      channelAxis = i
-    }
   }
 
-  const declared = axes.map((axis) => axis.name || axis.type || '?').join(', ')
   if (xIndices.length > 1 || yIndices.length > 1 || zIndices.length > 1) {
     throw new Error(
       `OME-Zarr store declares duplicate spatial axes (${declared}); Zarro requires unique x, y, and z axes`,
     )
   }
 
-  let xAxis: number
-  let yAxis: number
-  let zAxis: number
+  const unitsMm = alignedUnitsMm(axes, ndim)
+
+  if (xIndices.length === 1 && yIndices.length === 1 && zIndices.length === 1) {
+    const xAxis = xIndices[0]!
+    const yAxis = yIndices[0]!
+    const zAxis = zIndices[0]!
+    const channelAxis = resolveChannelAxis(axes, ndim, xAxis, yAxis, zAxis)
+    return buildAxisLayout(ndim, xAxis, yAxis, zAxis, channelAxis, unitsMm)
+  }
+
+  if (xIndices.length === 1 && yIndices.length === 1 && zIndices.length === 0) {
+    const xAxis = xIndices[0]!
+    const yAxis = yIndices[0]!
+    const otherSpace = spaceIndices.filter((i) => i !== xAxis && i !== yAxis)
+    if (otherSpace.length === 1) {
+      const zAxis = otherSpace[0]!
+      const channelAxis = resolveChannelAxis(axes, ndim, xAxis, yAxis, zAxis)
+      return buildAxisLayout(ndim, xAxis, yAxis, zAxis, channelAxis, unitsMm)
+    }
+    const remaining = axes.filter((_, i) => i !== xAxis && i !== yAxis)
+    if (
+      otherSpace.length === 0 &&
+      remaining.every((axis) => isTimeAxis(axis) || isChannelAxis(axis))
+    ) {
+      throw new Error(
+        `OME-Zarr store has axes (${declared}) with 2 spatial axes (y, x); Zarro requires a 3D volume with x, y, and z spatial axes`,
+      )
+    }
+  }
+
   if (
-    xIndices.length === 1 &&
-    yIndices.length === 1 &&
-    zIndices.length === 1 &&
-    spaceIndices.length === 3
-  ) {
-    xAxis = xIndices[0]!
-    yAxis = yIndices[0]!
-    zAxis = zIndices[0]!
-  } else if (
     xIndices.length === 0 &&
     yIndices.length === 0 &&
     zIndices.length === 0 &&
     spaceIndices.length === 3
   ) {
-    zAxis = spaceIndices[0]!
-    yAxis = spaceIndices[1]!
-    xAxis = spaceIndices[2]!
-  } else {
-    const spatialNames = spaceIndices
-      .map((index) => axes[index]!.name || axes[index]!.type || `axis ${index}`)
-      .join(', ')
-    const spatialDesc = spatialNames
-      ? `${spaceIndices.length} spatial axis/axes (${spatialNames})`
-      : `${spaceIndices.length} spatial axes`
-    throw new Error(
-      `OME-Zarr store has axes (${declared}) with ${spatialDesc}; Zarro requires a 3D volume with x, y, and z spatial axes`,
-    )
+    const zAxis = spaceIndices[0]!
+    const yAxis = spaceIndices[1]!
+    const xAxis = spaceIndices[2]!
+    const channelAxis = resolveChannelAxis(axes, ndim, xAxis, yAxis, zAxis)
+    return buildAxisLayout(ndim, xAxis, yAxis, zAxis, channelAxis, unitsMm)
   }
 
-  const unitsMm = axes.map((axis) => unitToMm(axis.unit))
-  return buildAxisLayout(ndim, xAxis, yAxis, zAxis, channelAxis, unitsMm)
+  const xAxis = ndim - 1
+  const yAxis = ndim - 2
+  const zAxis = ndim - 3
+  const channelAxis = resolveChannelAxis(axes, ndim, xAxis, yAxis, zAxis)
+  const fallbackNote = `Axis names (${declared}) are not known; using the last three dimensions as z, y, x`
+  return buildAxisLayout(ndim, xAxis, yAxis, zAxis, channelAxis, unitsMm, fallbackNote)
 }
 
 /** Extract [x, y, z] shape or chunk dimensions using the resolved axis layout. */

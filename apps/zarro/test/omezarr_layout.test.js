@@ -299,6 +299,63 @@ test('resolveOmezarrAxisLayout maps 3D-5D transposed axes and refuses 2D or non-
     /axes \(c, y, x\).*x, y, and z spatial axes/i,
   )
   assert.throws(() => resolveOmezarrAxisLayout(undefined, 2), /2 dimension\(s\)/i)
+  assert.throws(
+    () =>
+      resolveOmezarrAxisLayout(
+        [
+          { name: 'x', type: 'space' },
+          { name: 'x', type: 'space' },
+          { name: 'y', type: 'space' },
+          { name: 'z', type: 'space' },
+        ],
+        4,
+      ),
+    /duplicate spatial axes/i,
+  )
+})
+
+test('resolveOmezarrAxisLayout keeps unusual valid axes metadata and channel fallbacks working', () => {
+  const sp = (name, unit) => ({ name, type: 'space', ...(unit ? { unit } : {}) })
+  const cases = [
+    ['0.1/0.2 no axes 5D', undefined, 5, [4, 3, 2, 1, false, false]],
+    ['0.1 no axes 3D', undefined, 3, [2, 1, 0, null, true, false]],
+    ['0.1 no axes 4D', undefined, 4, [3, 2, 1, 0, false, false]],
+    ['0.3 tczyx', ['t', 'c', 'z', 'y', 'x'], 5, [4, 3, 2, 1, false, false]],
+    ['0.3 zyx on 5D', ['z', 'y', 'x'], 5, [4, 3, 2, 1, false, true]],
+    ['0.3 tczyx on 3D', ['t', 'c', 'z', 'y', 'x'], 3, [2, 1, 0, null, true, true]],
+    ['0.4 zyx objects on 4D', [sp('z'), sp('y'), sp('x')], 4, [3, 2, 1, 0, false, true]],
+    ['0.4 czyx', [{ name: 'c', type: 'channel' }, sp('z', 'micrometer'), sp('y', 'micrometer'), sp('x', 'micrometer')], 4, [3, 2, 1, 0, false, false]],
+    ['0.4 no types zyx', [{ name: 'z' }, { name: 'y' }, { name: 'x' }], 3, [2, 1, 0, null, true, false]],
+    ['0.4 upper case ZYX', [sp('Z'), sp('Y'), sp('X')], 3, [2, 1, 0, null, true, false]],
+    ['dim_0..2 with space type', [sp('dim_0'), sp('dim_1'), sp('dim_2')], 3, [2, 1, 0, null, true, false]],
+    ['v3 dimension_names dim_0..2', ['dim_0', 'dim_1', 'dim_2'], 3, [2, 1, 0, null, true, true]],
+    ['plane,row,column', ['plane', 'row', 'column'], 3, [2, 1, 0, null, true, true]],
+    ['depth,height,width', [{ name: 'depth' }, { name: 'height' }, { name: 'width' }], 3, [2, 1, 0, null, true, true]],
+    ['channel,z,y,x', ['channel', 'z', 'y', 'x'], 4, [3, 2, 1, 0, false, false]],
+    ['ch,z,y,x', ['ch', 'z', 'y', 'x'], 4, [3, 2, 1, 0, false, false]],
+    ['time,z,y,x', ['time', 'z', 'y', 'x'], 4, [3, 2, 1, null, false, false]],
+    ['x,y,z anatomical', [sp('x'), sp('y'), sp('z')], 3, [0, 1, 2, null, false, false]],
+    ['c,x,y,z', [{ name: 'c', type: 'channel' }, sp('x'), sp('y'), sp('z')], 4, [1, 2, 3, 0, false, false]],
+    ['z typed as other', [{ name: 'z', type: 'custom' }, sp('y'), sp('x')], 3, [2, 1, 0, null, true, false]],
+    ['s,y,x serial sections', [sp('s'), sp('y'), sp('x')], 3, [2, 1, 0, null, true, false]],
+    ['e,z,y,x sample axis', [{ name: 'e' }, sp('z'), sp('y'), sp('x')], 4, [3, 2, 1, 0, false, false]],
+    ['zyx + c last', [sp('z'), sp('y'), sp('x'), { name: 'c', type: 'channel' }], 4, [2, 1, 0, 3, false, false]],
+    ['null dim names', axesFromMultiscale({}, [], [null, null, null]), 3, [2, 1, 0, null, true, false]],
+    ['empty dim names', axesFromMultiscale({}, [], ['', '', '']), 3, [2, 1, 0, null, true, false]],
+    ['i,j,k space names', [sp('i'), sp('j'), sp('k')], 3, [2, 1, 0, null, true, false]],
+  ]
+  for (const [label, axes, ndim, [x, y, z, channel, native, expectsNote]] of cases) {
+    const layout = resolveOmezarrAxisLayout(axes, ndim)
+    assert.deepEqual(
+      [layout.xAxis, layout.yAxis, layout.zAxis, layout.channelAxis, layout.isNative3dZyx],
+      [x, y, z, channel, native],
+      label,
+    )
+    assert.equal(Boolean(layout.fallbackNote), expectsNote, `${label} fallbackNote`)
+    if (expectsNote) {
+      assert.match(layout.fallbackNote, /using the last three dimensions as z, y, x/i, label)
+    }
+  }
 })
 
 test('resolvePyramidLevelSpacings derives shape-ratio spacing for NGFF 0.1-0.3 without altering explicit 0.4/0.5 scales', () => {
