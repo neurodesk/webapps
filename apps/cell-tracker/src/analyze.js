@@ -86,7 +86,12 @@ function tryParseCalendarOrClock(parsed) {
       return ts === null ? null : ts / 1000;
     });
     if (secs.every((v) => v !== null)) {
-      return { values: secs, format: (v) => new Date(v * 1000).toISOString().replace(".000Z", "Z") };
+      return {
+        values: secs,
+        format: (v) => new Date(v * 1000).toISOString().replace(".000Z", "Z"),
+        reading: "calendar-date",
+        readingLabel: "calendar timestamps",
+      };
     }
   }
 
@@ -104,7 +109,12 @@ function tryParseCalendarOrClock(parsed) {
       return ts === null ? null : ts / 60000;
     });
     if (mins.every((v) => v !== null)) {
-      return { values: mins, format: (v) => new Date(v * 60000).toISOString().slice(0, 16) + "Z" };
+      return {
+        values: mins,
+        format: (v) => new Date(v * 60000).toISOString().slice(0, 16) + "Z",
+        reading: "calendar-date",
+        readingLabel: "calendar timestamps",
+      };
     }
   }
 
@@ -116,11 +126,20 @@ function tryParseCalendarOrClock(parsed) {
       return ts === null ? null : ts / 86400000;
     });
     if (days.every((v) => v !== null)) {
-      return { values: days, format: (v) => new Date(v * 86400000).toISOString().slice(0, 10) };
+      return {
+        values: days,
+        format: (v) => new Date(v * 86400000).toISOString().slice(0, 10),
+        reading: "calendar-date",
+        readingLabel: "calendar dates",
+      };
     }
   }
 
-  // 6-digit HHMMSS (only when a minute/hour rollover actually occurs and makes steps cleaner)
+  const rawDiffs = parsed.slice(1).map((p, i) => p.value - parsed[i].value);
+  const rawUniformPositive = rawDiffs.every((d) => d > 0 && d === rawDiffs[0]);
+  if (rawUniformPositive) return null;
+
+  // 6-digit HHMMSS (only when valid clock times, raw integers are not evenly spaced, and rollover occurs)
   if (len === 6) {
     const times = parsed.map((p) => {
       const H = Number(p.raw.slice(0, 2));
@@ -129,22 +148,44 @@ function tryParseCalendarOrClock(parsed) {
       return H <= 23 && M <= 59 && S <= 59 ? H * 3600 + M * 60 + S : null;
     });
     if (times.every((v) => v !== null)) {
-      const rawDiffs = parsed.slice(1).map((p, i) => p.value - parsed[i].value);
-      const clockDiffs = times.slice(1).map((t, i) => t - times[i]);
-      const sawRollover = clockDiffs.some((d, i) => d > 0 && rawDiffs[i] > d);
-      if (sawRollover && clockDiffs.every((d) => d > 0)) {
+      let dayOffset = 0;
+      let wrappedMidnight = false;
+      const unwrapped = [times[0]];
+      for (let i = 1; i < times.length; i++) {
+        if (times[i] <= times[i - 1]) {
+          dayOffset += 86400;
+          wrappedMidnight = true;
+        }
+        unwrapped.push(times[i] + dayOffset);
+      }
+      const clockDiffs = unwrapped.slice(1).map((t, i) => t - unwrapped[i]);
+      const validSteps = clockDiffs.every((d) => d > 0 && d <= 43200);
+      const sawRollover = wrappedMidnight || clockDiffs.some((d, i) => rawDiffs[i] > d);
+      const rawMin = Math.min(...rawDiffs);
+      const clockMin = Math.min(...clockDiffs);
+      const rawExact = rawMin > 0 && rawDiffs.every((d) => d % rawMin === 0);
+      const clockExact = clockMin > 0 && clockDiffs.every((d) => d % clockMin === 0);
+      const improvesRegularity =
+        wrappedMidnight ||
+        ((clockExact || !rawExact) && new Set(clockDiffs).size <= new Set(rawDiffs).size);
+      if (validSteps && sawRollover && improvesRegularity) {
         const fmt = (sec) => {
           const H = String(Math.floor(sec / 3600) % 24).padStart(2, "0");
           const M = String(Math.floor((sec % 3600) / 60)).padStart(2, "0");
           const S = String(sec % 60).padStart(2, "0");
           return H + ":" + M + ":" + S;
         };
-        return { values: times, format: fmt };
+        return {
+          values: unwrapped,
+          format: fmt,
+          reading: "clock-time",
+          readingLabel: "clock times (HHMMSS)",
+        };
       }
     }
   }
 
-  // 4-digit HHMM (only when an hour rollover occurs, e.g. 1050 -> 1100 has raw diff 50 vs clock diff 10)
+  // 4-digit HHMM (only when valid clock times, raw integers are not evenly spaced, and hour/midnight rollover occurs)
   if (len === 4) {
     const mins = parsed.map((p) => {
       const H = Number(p.raw.slice(0, 2));
@@ -152,47 +193,116 @@ function tryParseCalendarOrClock(parsed) {
       return H <= 23 && M <= 59 ? H * 60 + M : null;
     });
     if (mins.every((v) => v !== null)) {
-      const rawDiffs = parsed.slice(1).map((p, i) => p.value - parsed[i].value);
-      const clockDiffs = mins.slice(1).map((t, i) => t - mins[i]);
-      const sawRollover = clockDiffs.some((d, i) => d > 0 && rawDiffs[i] - d >= 40);
-      if (sawRollover && clockDiffs.every((d) => d > 0)) {
+      let dayOffset = 0;
+      let wrappedMidnight = false;
+      const unwrapped = [mins[0]];
+      for (let i = 1; i < mins.length; i++) {
+        if (mins[i] <= mins[i - 1]) {
+          dayOffset += 1440;
+          wrappedMidnight = true;
+        }
+        unwrapped.push(mins[i] + dayOffset);
+      }
+      const clockDiffs = unwrapped.slice(1).map((t, i) => t - unwrapped[i]);
+      const validSteps = clockDiffs.every((d) => d > 0 && d <= 720);
+      const sawRollover = wrappedMidnight || clockDiffs.some((d, i) => rawDiffs[i] - d >= 40);
+      const rawMin = Math.min(...rawDiffs);
+      const clockMin = Math.min(...clockDiffs);
+      const rawExact = rawMin > 0 && rawDiffs.every((d) => d % rawMin === 0);
+      const clockExact = clockMin > 0 && clockDiffs.every((d) => d % clockMin === 0);
+      const improvesRegularity =
+        wrappedMidnight ||
+        ((clockExact || !rawExact) && new Set(clockDiffs).size <= new Set(rawDiffs).size);
+      if (validSteps && sawRollover && improvesRegularity) {
         const fmt = (m) =>
           String(Math.floor(m / 60) % 24).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
-        return { values: mins, format: fmt };
+        return {
+          values: unwrapped,
+          format: fmt,
+          reading: "clock-time",
+          readingLabel: "clock times (HHMM)",
+        };
       }
     }
   }
   return null;
 }
 
+function rotateMidnightClockOrder(files) {
+  if (files.length < 3) return files;
+  const parsed = files.map((file) => {
+    const stem = file.name.replace(/\.[^.]+$/, "");
+    const match = stem.match(/(\d+)(?!.*\d)/);
+    return match ? { raw: match[1], value: Number(match[1]) } : null;
+  });
+  if (parsed.some((p) => !p)) return files;
+  const len = parsed[0].raw.length;
+  if ((len !== 4 && len !== 6) || parsed.some((p) => p.raw.length !== len)) return files;
+  const rawDiffs = parsed.slice(1).map((p, i) => p.value - parsed[i].value);
+  if (rawDiffs.every((d) => d > 0 && d === rawDiffs[0])) return files;
+
+  const dayLength = len === 4 ? 1440 : 86400;
+  const times = parsed.map((p) => {
+    const H = Number(p.raw.slice(0, 2));
+    const M = Number(p.raw.slice(2, 4));
+    const S = len === 6 ? Number(p.raw.slice(4, 6)) : 0;
+    return H <= 23 && M <= 59 && S <= 59 ? (len === 4 ? H * 60 + M : H * 3600 + M * 60 + S) : null;
+  });
+  if (times.some((t) => t === null)) return files;
+  for (let i = 1; i < times.length; i++) {
+    if (!(times[i] > times[i - 1])) return files;
+  }
+  const wrapGap = dayLength - times[times.length - 1] + times[0];
+  let maxGap = wrapGap;
+  let splitAfter = -1;
+  let minOtherGap = Infinity;
+  for (let i = 0; i + 1 < times.length; i++) {
+    const gap = times[i + 1] - times[i];
+    if (gap > maxGap) {
+      maxGap = gap;
+      splitAfter = i;
+    }
+  }
+  if (splitAfter < 0 || maxGap <= dayLength / 2) return files;
+  for (let i = 0; i + 1 < times.length; i++) {
+    if (i !== splitAfter) minOtherGap = Math.min(minOtherGap, times[i + 1] - times[i]);
+  }
+  if (wrapGap > minOtherGap * 6) return files;
+  return [...files.slice(splitAfter + 1), ...files.slice(0, splitAfter + 1)];
+}
+
 export function analyzeFrameNumbers(files) {
-  const fallback = {
+  const fallback = (reading = "file-order", readingLabel = "file order") => ({
     frameIndices: files.map((_, i) => i),
     dtSteps: files.map(() => 1),
     missingCount: 0,
     missingNumbers: [],
     warning: null,
-  };
-  if (files.length < 2) return fallback;
+    reading,
+    readingLabel,
+  });
+  if (files.length < 2) return fallback();
   const parsed = files.map((file) => {
     const stem = file.name.replace(/\.[^.]+$/, "");
     const match = stem.match(/(\d+)(?!.*\d)/);
     return match ? { raw: match[1], value: Number(match[1]), width: match[1].length } : null;
   });
-  if (parsed.some((p) => !p)) return fallback;
+  if (parsed.some((p) => !p)) return fallback();
 
   const calendar = tryParseCalendarOrClock(parsed);
   const padWidth = Math.max(...parsed.map((p) => p.width));
   const nums = calendar ? calendar.values : parsed.map((p) => p.value);
   const formatVal = calendar ? calendar.format : (v) => String(v).padStart(padWidth, "0");
+  const reading = calendar ? calendar.reading : "frame-numbers";
+  const readingLabel = calendar ? calendar.readingLabel : "frame numbers";
 
   for (let i = 1; i < nums.length; i++) {
-    if (!(nums[i] > nums[i - 1])) return fallback;
+    if (!(nums[i] > nums[i - 1])) return fallback();
   }
   const diffs = nums.slice(1).map((n, i) => n - nums[i]);
   const baseStep = Math.min(...diffs);
   if (diffs.every((d) => d === baseStep)) {
-    return fallback;
+    return fallback(reading, readingLabel);
   }
   const exactMultiples = diffs.every((d) => d % baseStep === 0);
   const dtSteps = [1, ...diffs.map((d) => d / baseStep)];
@@ -217,7 +327,7 @@ export function analyzeFrameNumbers(files) {
       (missingCount === 1 ? " " : "s ") +
       preview +
       "; speeds across gaps use the elapsed frame interval.";
-    return { frameIndices, dtSteps, missingCount, missingNumbers: sampleMissing, warning };
+    return { frameIndices, dtSteps, missingCount, missingNumbers: sampleMissing, warning, reading, readingLabel };
   }
   const frameIndices = nums.map((n) => n - nums[0]);
   return {
@@ -226,6 +336,8 @@ export function analyzeFrameNumbers(files) {
     missingCount: 0,
     missingNumbers: [],
     warning: "Warning: Irregular frame numbering; speeds scale by filename number differences.",
+    reading,
+    readingLabel,
   };
 }
 
@@ -345,10 +457,21 @@ async function loadFramePlanes(frames) {
         dtSteps: 1,
       });
     }
-    return { width, height, planes, missingCount: 0, missingNumbers: [], gapWarning: null, stackWarning };
+    return {
+      width,
+      height,
+      planes,
+      missingCount: 0,
+      missingNumbers: [],
+      gapWarning: null,
+      stackWarning,
+      reading: "tiff-stack",
+      readingLabel: "multi-page TIFF stack",
+    };
   }
-  const sorted = ordered(frames);
-  const { frameIndices, dtSteps, missingCount, missingNumbers, warning: gapWarning } = analyzeFrameNumbers(sorted);
+  const sorted = rotateMidnightClockOrder(ordered(frames));
+  const { frameIndices, dtSteps, missingCount, missingNumbers, warning: gapWarning, reading, readingLabel } =
+    analyzeFrameNumbers(sorted);
   let width;
   let height;
   const planes = [];
@@ -369,7 +492,7 @@ async function loadFramePlanes(frames) {
       dtSteps: dtSteps[i],
     });
   }
-  return { width, height, planes, missingCount, missingNumbers, gapWarning, stackWarning: null };
+  return { width, height, planes, missingCount, missingNumbers, gapWarning, stackWarning: null, reading, readingLabel };
 }
 
 export async function analyze({ frames }, { distance, radius, units, pixel, interval }) {
@@ -378,7 +501,17 @@ export async function analyze({ frames }, { distance, radius, units, pixel, inte
     pixel = 1;
     interval = 1;
   }
-  const { width, height, planes, missingCount, missingNumbers, gapWarning, stackWarning } = await loadFramePlanes(frames);
+  const {
+    width,
+    height,
+    planes,
+    missingCount,
+    missingNumbers,
+    gapWarning,
+    stackWarning,
+    reading,
+    readingLabel,
+  } = await loadFramePlanes(frames);
   const rows = [];
   const neighbours = [];
   const tracks = new Uint16Array(width * height * planes.length);
@@ -439,7 +572,7 @@ export async function analyze({ frames }, { distance, radius, units, pixel, inte
   if (nonEmptyFrames > 0 && maxLabelsPerFrame === 1 && allLabels.size === 1) {
     const [onlyLabel] = allLabels;
     if (maxComponents > 1 || onlyLabel === 255 || onlyLabel === 65535) {
-      const regionHint = maxComponents > 1 ? " (up to " + maxComponents + " separate regions)" : "";
+      const regionHint = maxComponents > 1 ? " (at least " + maxComponents + " separate regions)" : "";
       binaryMaskWarning =
         "Warning: Every frame holds only label " +
         onlyLabel +
@@ -462,10 +595,12 @@ export async function analyze({ frames }, { distance, radius, units, pixel, inte
     description,
     pixelSize: calibrated ? { x: pixel, y: pixel } : undefined,
   });
+  const readingNote = "Frame order read as " + readingLabel + ".";
   const notes = [
     stackWarning,
     gapWarning,
     binaryMaskWarning,
+    readingNote,
     "Review ambiguous links and candidate parents. Gaps start new tracks.",
   ].filter(Boolean);
   return {
@@ -505,6 +640,7 @@ export async function analyze({ frames }, { distance, radius, units, pixel, inte
     plot: { title: "Cells per frame", values: counts, labels: frameLabels, kind: "line" },
     details: {
       frameCount: planes.length,
+      frameNumberReading: reading,
       missingFrameCount: missingCount,
       missingFrameNumbers: missingNumbers,
       binaryMaskSuspected: Boolean(binaryMaskWarning),

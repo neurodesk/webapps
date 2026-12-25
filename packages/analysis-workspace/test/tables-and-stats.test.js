@@ -149,4 +149,38 @@ test("orderVisitFiles handles dates, durations, clinical phases, separators, and
   }
   const fallback = orderVisitFiles([{ name: "zebra.csv" }, { name: "alpha.csv" }]);
   assert.match(fallback.warning, /Could not infer visit order/);
+
+  // Same-day files: clinical stage breaks ties; otherwise natural name order with a warning naming the tied files.
+  const sameDayPrePost = orderVisitFiles([{ name: "post_2026-02-10.csv" }, { name: "pre_2026-02-10.csv" }]);
+  assert.deepEqual(
+    sameDayPrePost.files.map((f) => f.name),
+    ["pre_2026-02-10.csv", "post_2026-02-10.csv"]
+  );
+  assert.equal(sameDayPrePost.warning, null);
+
+  const sameDayBaseFu = orderVisitFiles([
+    { name: "2026-02-10_followup.csv" },
+    { name: "2026-02-10_baseline.csv" },
+  ]);
+  assert.deepEqual(
+    sameDayBaseFu.files.map((f) => f.name),
+    ["2026-02-10_baseline.csv", "2026-02-10_followup.csv"]
+  );
+  assert.equal(sameDayBaseFu.warning, null);
+
+  const sameDayUnknown = orderVisitFiles([{ name: "scan_b_2026-02-10.csv" }, { name: "scan_a_2026-02-10.csv" }]);
+  assert.deepEqual(
+    sameDayUnknown.files.map((f) => f.name),
+    ["scan_a_2026-02-10.csv", "scan_b_2026-02-10.csv"]
+  );
+  assert.match(sameDayUnknown.warning, /scan_a_2026-02-10\.csv/);
+  assert.match(sameDayUnknown.warning, /scan_b_2026-02-10\.csv/);
+});
+
+test("orderVisits merges large free-text visit sequences in deterministic order", () => {
+  const labels = Array.from({ length: 1500 }, (_, i) => "lbl_" + i.toString(36) + "_x");
+  const merged = orderVisits(labels, { sequences: [["lbl_2_x", "lbl_0_x"], ...labels.map((l) => [l])] });
+  assert.equal(merged.method, "sequence");
+  assert.equal(merged.visits.length, 1500);
+  assert.ok(merged.visits.indexOf("lbl_2_x") < merged.visits.indexOf("lbl_0_x"));
 });

@@ -98,7 +98,7 @@ test("Binary 0/255 masks warn, while a single connected cell labelled 1 does not
   );
   assert.equal(result.details.binaryMaskSuspected, true);
   assert.match(result.note, /label 255/);
-  assert.match(result.note, /2 separate regions/);
+  assert.match(result.note, /at least 2 separate regions/);
 
   const oneRealCell = [
     makeTiffFile("cell_t000.tif", 12, 12, [makePlane(12, 12, [[4, 4, 1], [5, 4, 1]])]),
@@ -116,12 +116,65 @@ test("Date and clock-time frame names are not treated as gaps, and ImageJ Z/chan
   const hhmm = analyzeFrameNumbers(["m_1040.tif", "m_1050.tif", "m_1100.tif", "m_1110.tif"].map((name) => ({ name })));
   assert.deepEqual(hhmm.dtSteps, [1, 1, 1, 1]);
   assert.equal(hhmm.warning, null);
+  assert.equal(hhmm.reading, "clock-time");
+
+  const halfHour = analyzeFrameNumbers(["m_0000.tif", "m_0030.tif", "m_0100.tif", "m_0130.tif"].map((name) => ({ name })));
+  assert.deepEqual(halfHour.dtSteps, [1, 1, 1, 1]);
+  assert.equal(halfHour.warning, null);
+  assert.equal(halfHour.reading, "clock-time");
+
+  // Evenly spaced 4-digit and 6-digit integers must remain frame numbers, not clock rollovers.
+  const even4 = analyzeFrameNumbers(["t0000.tif", "t0050.tif", "t0100.tif"].map((name) => ({ name })));
+  assert.deepEqual(even4.dtSteps, [1, 1, 1]);
+  assert.equal(even4.missingCount, 0);
+  assert.equal(even4.warning, null);
+  assert.equal(even4.reading, "frame-numbers");
+
+  const even6 = analyzeFrameNumbers(["t000000.tif", "t000050.tif", "t000100.tif"].map((name) => ({ name })));
+  assert.deepEqual(even6.dtSteps, [1, 1, 1]);
+  assert.equal(even6.missingCount, 0);
+  assert.equal(even6.warning, null);
+  assert.equal(even6.reading, "frame-numbers");
+
+  const gap50 = analyzeFrameNumbers(["t0000.tif", "t0050.tif", "t0150.tif"].map((name) => ({ name })));
+  assert.deepEqual(gap50.dtSteps, [1, 1, 2]);
+  assert.equal(gap50.missingCount, 1);
+  assert.deepEqual(gap50.missingNumbers, ["0100"]);
+  assert.equal(gap50.reading, "frame-numbers");
+
+  // Midnight rollover (HHMM and HHMMSS) works directly and through analyze().
+  const midnight = analyzeFrameNumbers(["m_2330.tif", "m_0000.tif", "m_0030.tif"].map((name) => ({ name })));
+  assert.deepEqual(midnight.dtSteps, [1, 1, 1]);
+  assert.equal(midnight.warning, null);
+  assert.equal(midnight.reading, "clock-time");
+
+  const midnightSec = analyzeFrameNumbers(["m_235930.tif", "m_000000.tif", "m_000030.tif"].map((name) => ({ name })));
+  assert.deepEqual(midnightSec.dtSteps, [1, 1, 1]);
+  assert.equal(midnightSec.warning, null);
+  assert.equal(midnightSec.reading, "clock-time");
+
+  const midnightFiles = [
+    makeTiffFile("m_0030.tif", 12, 12, [makePlane(12, 12, [[6, 5, 1], [10, 10, 2]])]),
+    makeTiffFile("m_2330.tif", 12, 12, [makePlane(12, 12, [[2, 5, 1], [10, 10, 2]])]),
+    makeTiffFile("m_0000.tif", 12, 12, [makePlane(12, 12, [[4, 5, 1], [10, 10, 2]])]),
+  ];
+  const midRes = await analyze(
+    { frames: midnightFiles },
+    { distance: 5, radius: 20, units: "pixels", pixel: 1, interval: 1 }
+  );
+  assert.equal(midRes.details.frameNumberReading, "clock-time");
+  assert.match(midRes.note, /clock times \(HHMM\)/);
+  assert.deepEqual(
+    midRes.tables.metrics.rows.filter((r) => r[2] === 1).map((r) => r[1]),
+    ["m_2330.tif", "m_0000.tif", "m_0030.tif"]
+  );
 
   const ymd = analyzeFrameNumbers(
     ["m_20230130.tif", "m_20230131.tif", "m_20230201.tif", "m_20230202.tif"].map((name) => ({ name }))
   );
   assert.deepEqual(ymd.dtSteps, [1, 1, 1, 1]);
   assert.equal(ymd.warning, null);
+  assert.equal(ymd.reading, "calendar-date");
 
   const dtSec = analyzeFrameNumbers(
     ["f_20230131235957.tif", "f_20230131235958.tif", "f_20230201000000.tif"].map((name) => ({ name }))

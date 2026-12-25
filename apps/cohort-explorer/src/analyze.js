@@ -29,9 +29,9 @@ function inspectNumericColumn(data, key) {
   return { key, validCount, sequential, uniqueNonNegInts };
 }
 
-function selectMetricColumn(data, subject, visit) {
+function selectMetricColumn(data, subject, visit, columnKeys) {
   const candidates = [];
-  for (const [colIndex, key] of Object.keys(data[0].row).entries()) {
+  for (const [colIndex, key] of columnKeys.entries()) {
     if (key === subject || key === visit) continue;
     const stats = inspectNumericColumn(data, key);
     if (!stats) continue;
@@ -60,23 +60,43 @@ const ORDER_LABELS = {
 
 export async function analyze({ tables }, { metric, subject, visit, threshold }) {
   const data = [];
+  const fileTables = [];
   for (const file of tables) {
     const rows = await records(file, visit ? [subject, visit] : [subject]);
     if (data.length + rows.length > 200000) throw new Error("Choose fewer than 200,000 rows.");
+    fileTables.push({ fileName: file.name, firstRow: rows[0], rows });
     for (let i = 0; i < rows.length; i++) {
       data.push({ row: rows[i], rowNumber: i + 1, fileName: file.name });
     }
   }
   let autoSelected = false;
   if (!metric) {
-    metric = selectMetricColumn(data, subject, visit);
+    const firstKeys = Object.keys(fileTables[0].firstRow);
+    const commonKeys = firstKeys.filter((key) => fileTables.every((ft) => Object.hasOwn(ft.firstRow, key)));
+    metric = selectMetricColumn(data, subject, visit, commonKeys);
+    if (!metric && fileTables.length > 1) {
+      const firstOnlyData = fileTables[0].rows.map((row, i) => ({
+        row,
+        rowNumber: i + 1,
+        fileName: fileTables[0].fileName,
+      }));
+      const firstOnlyMetric = selectMetricColumn(firstOnlyData, subject, visit, firstKeys);
+      if (firstOnlyMetric) {
+        const missingFile = fileTables.find((ft) => !Object.hasOwn(ft.firstRow, firstOnlyMetric));
+        if (missingFile) {
+          throw new Error("Missing column " + firstOnlyMetric + " in " + missingFile.fileName);
+        }
+      }
+    }
     autoSelected = Boolean(metric);
   }
   if (!metric || new Set([metric, subject, visit]).size < 3) {
     throw new Error("Use distinct subject, visit and numeric metric columns.");
   }
-  if (!Object.hasOwn(data[0].row, metric)) {
-    throw new Error("Missing column " + metric + " in " + data[0].fileName);
+  for (const ft of fileTables) {
+    if (!Object.hasOwn(ft.firstRow, metric)) {
+      throw new Error("Missing column " + metric + " in " + ft.fileName);
+    }
   }
   const byVisit = new Map();
   const seenByVisit = new Map();

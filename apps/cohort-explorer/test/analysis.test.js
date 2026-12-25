@@ -142,4 +142,24 @@ test("First subject lacking baseline preserves true visit order, reports baselin
     { metric: "", subject: "subject", visit: "visit", threshold: 1.5 }
   );
   assert.equal(xRes.details.metric, "X");
+
+  // Multi-file tables validate metric in every file rather than silently counting missing rows.
+  const fileA = new File(["subject,visit,height\nA,1,100\nA,2,110\n"], "a.csv");
+  const fileB = new File(["subject,visit,height_cm\nB,1,120\nB,2,130\n"], "b.csv");
+  await assert.rejects(
+    analyze({ tables: [fileA, fileB] }, { metric: "height", subject: "subject", visit: "visit", threshold: 1.5 }),
+    /Missing column height in b\.csv/
+  );
+  await assert.rejects(
+    analyze({ tables: [fileA, fileB] }, { metric: "", subject: "subject", visit: "visit", threshold: 1.5 }),
+    /Missing column height in b\.csv/
+  );
+  const fileAWithWeight = new File(["subject,visit,height,weight\nA,1,100,65\nA,2,110,66\n"], "a_weight.csv");
+  const fileBWithWeight = new File(["subject,visit,height_cm,weight\nB,1,120,70\nB,2,130,72\n"], "b_weight.csv");
+  const sharedRes = await analyze(
+    { tables: [fileAWithWeight, fileBWithWeight] },
+    { metric: "", subject: "subject", visit: "visit", threshold: 1.5 }
+  );
+  assert.equal(sharedRes.details.metric, "weight");
+  assert.equal(sharedRes.details.skippedMissing, 0);
 });

@@ -80,6 +80,44 @@ test("stackMultiContrastVolumes selects magnitude or phase when explicit and ref
     /mixes magnitude and phase/
   );
 
+  // Mixed magnitude and phase at distinct echo times must never be stacked on any field.
+  const distinctSidecars = new Map([m1, p2].map(({ json }) => [niftiStem(json.name), json]));
+  await assert.rejects(
+    stackMultiContrastVolumes([m1.nifti, p2.nifti], distinctSidecars, { role: "primary", description: "4D GRE" }),
+    /mixes magnitude and phase/
+  );
+  await assert.rejects(
+    stackMultiContrastVolumes([m1.nifti, p2.nifti], distinctSidecars, { role: "magnitude", description: "4D magnitude" }),
+    /gre_e2_ph\.nii.*phase/
+  );
+  await assert.rejects(
+    stackMultiContrastVolumes([m1.nifti, p2.nifti], distinctSidecars, { role: "phase", description: "4D phase" }),
+    /gre_e1\.nii.*magnitude/
+  );
+
+  // Single-kind fields must refuse volumes of the other kind, naming file and kind.
+  const magOnlySidecars = new Map([m1, m2].map(({ json }) => [niftiStem(json.name), json]));
+  await assert.rejects(
+    stackMultiContrastVolumes([m1.nifti, m2.nifti], magOnlySidecars, { role: "phase", description: "4D phase" }),
+    /gre_e1\.nii.*magnitude/
+  );
+  const phaseOnlySidecars = new Map([p1, p2].map(({ json }) => [niftiStem(json.name), json]));
+  await assert.rejects(
+    stackMultiContrastVolumes([p1.nifti, p2.nifti], phaseOnlySidecars, { role: "magnitude", description: "4D magnitude" }),
+    /gre_e1_ph\.nii.*phase/
+  );
+
+  // Headers without image type keep stacking with a note.
+  const u1 = makeEcho("unk_e1", 10, { SeriesNumber: 8, EchoTime: 0.005 });
+  const u2 = makeEcho("unk_e2", 20, { SeriesNumber: 8, EchoTime: 0.01 });
+  const unkSidecars = new Map([u1, u2].map(({ json }) => [niftiStem(json.name), json]));
+  const unkStacked = await stackMultiContrastVolumes([u1.nifti, u2.nifti], unkSidecars, {
+    role: "phase",
+    description: "4D phase",
+  });
+  assert.equal(unkStacked.count, 2);
+  assert.match(unkStacked.note, /not declared/i);
+
   // Plain NIfTI files without sidecars must not say "DICOM series".
   await assert.rejects(
     stackMultiContrastVolumes([m1.nifti, m2.nifti], new Map(), { role: "echoes" }),

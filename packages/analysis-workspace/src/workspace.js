@@ -163,7 +163,13 @@ export function createAnalysis({
       : stacked.key === "EchoTime" && Object.hasOwn(operation.parameters, "echoSpacingMs") && stacked.echoSpacingMs == null
       ? " (non-uniform echo spacing; verify echoSpacingMs)"
       : "";
-    const note = "Stacked " + stacked.count + " " + stacked.label + detail;
+    const note =
+      "Stacked " +
+      stacked.count +
+      " " +
+      stacked.label +
+      detail +
+      (stacked.note ? ". " + stacked.note : "");
     return { files: [stacked.file], prefills, note, count: stacked.count, label: stacked.label };
   }
   function applyInitialOrder(role, files) {

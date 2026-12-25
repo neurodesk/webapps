@@ -569,37 +569,72 @@ function compareNumberTuples(a, b) {
 }
 
 function mergeSubjectSequences(unique, sequences) {
+  const n = unique.length;
   const indexOf = new Map(unique.map((v, i) => [v, i]));
-  const adj = new Map(unique.map((v) => [v, new Set()]));
-  const indeg = new Map(unique.map((v) => [v, 0]));
+  const adj = Array.from({ length: n }, () => []);
+  const seenEdge = Array.from({ length: n }, () => new Set());
+  const indeg = new Int32Array(n);
   for (const seq of sequences) {
     for (let i = 0; i + 1 < seq.length; i++) {
-      const u = seq[i];
-      const v = seq[i + 1];
-      if (u === v || !adj.has(u) || !adj.has(v)) continue;
-      if (!adj.get(u).has(v)) {
-        adj.get(u).add(v);
-        indeg.set(v, indeg.get(v) + 1);
+      const u = indexOf.get(seq[i]);
+      const v = indexOf.get(seq[i + 1]);
+      if (u === undefined || v === undefined || u === v) continue;
+      if (!seenEdge[u].has(v)) {
+        seenEdge[u].add(v);
+        adj[u].push(v);
+        indeg[v]++;
       }
     }
   }
-  const ready = unique.filter((v) => indeg.get(v) === 0);
+  // Binary min-heap keyed by original index (0..n-1) for O((V + E) log V) topological merge.
+  const heap = [];
+  for (let i = 0; i < n; i++) {
+    if (indeg[i] === 0) heap.push(i);
+  }
+  const heapPush = (val) => {
+    let i = heap.length;
+    heap.push(val);
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (heap[p] <= heap[i]) break;
+      const tmp = heap[p];
+      heap[p] = heap[i];
+      heap[i] = tmp;
+      i = p;
+    }
+  };
+  const heapPop = () => {
+    const top = heap[0];
+    const last = heap.pop();
+    if (heap.length) {
+      heap[0] = last;
+      let i = 0;
+      const len = heap.length;
+      while (true) {
+        const left = i * 2 + 1;
+        const right = left + 1;
+        let smallest = i;
+        if (left < len && heap[left] < heap[smallest]) smallest = left;
+        if (right < len && heap[right] < heap[smallest]) smallest = right;
+        if (smallest === i) break;
+        const tmp = heap[i];
+        heap[i] = heap[smallest];
+        heap[smallest] = tmp;
+        i = smallest;
+      }
+    }
+    return top;
+  };
   const result = [];
-  while (ready.length) {
-    ready.sort((a, b) => indexOf.get(a) - indexOf.get(b));
-    const current = ready.shift();
-    result.push(current);
-    for (const next of adj.get(current)) {
-      const nextDeg = indeg.get(next) - 1;
-      indeg.set(next, nextDeg);
-      if (nextDeg === 0) ready.push(next);
+  while (heap.length) {
+    const current = heapPop();
+    result.push(unique[current]);
+    for (const next of adj[current]) {
+      indeg[next]--;
+      if (indeg[next] === 0) heapPush(next);
     }
   }
-  if (result.length < unique.length) {
-    const placed = new Set(result);
-    for (const v of unique) {
-      if (!placed.has(v)) result.push(v);
-    }
+  if (result.length < n) {
     return {
       visits: unique,
       method: "file",
@@ -834,9 +869,9 @@ export function orderVisitFiles(files) {
   // 1. Dates in filenames (ISO, compact YYYYMMDD[THHMM], DD-MM-YYYY, DD-MM-YY), optionally with a baseline file.
   const dateEntries = list.map((file, i) => {
     const date = extractFilenameDate(file.name);
-    if (date) return { file, date, base: null };
+    if (date) return { file, date, base: null, phase: phaseRankForText(stems[i]) };
     const base = baselineWordRank(stems[i]);
-    if (base !== null) return { file, date: null, base };
+    if (base !== null) return { file, date: null, base, phase: phaseRankForText(stems[i]) };
     return null;
   });
   const datedOnly = dateEntries.filter((e) => e && e.date);
@@ -848,24 +883,54 @@ export function orderVisitFiles(files) {
       if (a.base !== null && b.base !== null) return a.base - b.base || byName.compare(a.file.name, b.file.name);
       if (a.base !== null) return -1;
       if (b.base !== null) return 1;
-      return a.date[field] - b.date[field] || byName.compare(a.file.name, b.file.name);
+      const diff = a.date[field] - b.date[field];
+      if (diff !== 0) return diff;
+      if (a.phase !== null && b.phase !== null && a.phase !== b.phase) {
+        return a.phase - b.phase;
+      }
+      return byName.compare(a.file.name, b.file.name);
+    };
+    const sameDateWarning = (sortedEntries, field) => {
+      const tied = [];
+      const seen = new Set();
+      for (let i = 1; i < sortedEntries.length; i++) {
+        const prev = sortedEntries[i - 1];
+        const curr = sortedEntries[i];
+        if (!prev.date || !curr.date || prev.date[field] !== curr.date[field]) continue;
+        if (prev.phase !== null && curr.phase !== null && prev.phase !== curr.phase) continue;
+        if (!seen.has(prev.file.name)) {
+          seen.add(prev.file.name);
+          tied.push(prev.file.name);
+        }
+        if (!seen.has(curr.file.name)) {
+          seen.add(curr.file.name);
+          tied.push(curr.file.name);
+        }
+      }
+      if (!tied.length) return null;
+      return "Same date in " + tied.join(", ") + "; ordered by filename. Verify or reorder visits.";
     };
     if (allIso) {
-      return { files: [...dateEntries].sort(cmpBy("dmy")).map((e) => e.file), method: "date", warning: null };
+      const sorted = [...dateEntries].sort(cmpBy("dmy"));
+      return { files: sorted.map((e) => e.file), method: "date", warning: sameDateWarning(sorted, "dmy") };
     }
     if (allDmy) {
-      const dmySorted = [...dateEntries].sort(cmpBy("dmy")).map((e) => e.file);
-      let warning = null;
+      const dmySortedEntries = [...dateEntries].sort(cmpBy("dmy"));
+      const dmySorted = dmySortedEntries.map((e) => e.file);
+      const warnings = [];
       if (allMdy) {
         const mdySorted = [...dateEntries].sort(cmpBy("mdy")).map((e) => e.file);
         if (!dmySorted.every((f, i) => f === mdySorted[i])) {
-          warning = "Assumed day-first (DD-MM-YYYY) dates in filenames. Use ISO dates (YYYY-MM-DD) or reorder visits.";
+          warnings.push("Assumed day-first (DD-MM-YYYY) dates in filenames. Use ISO dates (YYYY-MM-DD) or reorder visits.");
         }
       }
-      return { files: dmySorted, method: "date", warning };
+      const tieWarn = sameDateWarning(dmySortedEntries, "dmy");
+      if (tieWarn) warnings.push(tieWarn);
+      return { files: dmySorted, method: "date", warning: warnings.length ? warnings.join(" ") : null };
     }
     if (allMdy) {
-      return { files: [...dateEntries].sort(cmpBy("mdy")).map((e) => e.file), method: "date", warning: null };
+      const sorted = [...dateEntries].sort(cmpBy("mdy"));
+      return { files: sorted.map((e) => e.file), method: "date", warning: sameDateWarning(sorted, "mdy") };
     }
   }
 

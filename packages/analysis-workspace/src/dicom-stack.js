@@ -24,18 +24,26 @@ async function parseSidecar(file) {
   }
 }
 
-function isPhaseLike(item) {
+function classifyComponent(item) {
   const types = Array.isArray(item.sidecar?.ImageType) ? item.sidecar.ImageType.map((s) => String(s).toUpperCase()) : [];
-  if (types.some((t) => t === "P" || t === "PHASE" || t === "R" || t === "REAL" || t === "I" || t === "IMAGINARY")) {
-    return true;
-  }
-  return /(?:^|[_-])(?:ph|phase|real|imag(?:inary)?)(?:$|[_-])/i.test(item.stem);
+  if (types.some((t) => t === "P" || t === "PHASE")) return "phase";
+  if (types.some((t) => t === "R" || t === "REAL")) return "real";
+  if (types.some((t) => t === "I" || t === "IMAGINARY")) return "imaginary";
+  if (types.some((t) => t === "M" || t === "MAGNITUDE" || t === "MODULUS")) return "magnitude";
+  if (/(?:^|[_-])(?:ph|phase)(?:$|[_-])/i.test(item.stem)) return "phase";
+  if (/(?:^|[_-])real(?:$|[_-])/i.test(item.stem)) return "real";
+  if (/(?:^|[_-])imag(?:inary)?(?:$|[_-])/i.test(item.stem)) return "imaginary";
+  if (/(?:^|[_-])(?:mag|magnitude)(?:$|[_-])/i.test(item.stem)) return "magnitude";
+  return "unknown";
+}
+
+function isPhaseLike(item) {
+  const kind = classifyComponent(item);
+  return kind === "phase" || kind === "real" || kind === "imaginary";
 }
 
 function isPurePhase(item) {
-  const types = Array.isArray(item.sidecar?.ImageType) ? item.sidecar.ImageType.map((s) => String(s).toUpperCase()) : [];
-  if (types.some((t) => t === "P" || t === "PHASE")) return true;
-  return /(?:^|[_-])(?:ph|phase)(?:$|[_-])/i.test(item.stem);
+  return classifyComponent(item) === "phase";
 }
 
 function requestedComponent(role, description) {
@@ -58,42 +66,109 @@ const CONTRAST_KEYS = [
   { key: "EchoNumber", scale: 1, unit: null, label: "echoes" },
 ];
 
-function selectContrastOrdering(entries, role, description) {
-  const component = requestedComponent(role, description);
+function findPairedContrast(matching, others) {
+  if (matching.length < 2 || !others.length) return null;
   for (const spec of CONTRAST_KEYS) {
-    const values = entries.map((entry) => entry.sidecar?.[spec.key]);
-    if (!values.every((v) => typeof v === "number" && Number.isFinite(v))) continue;
-    const uniqueValues = new Set(values);
-    if (uniqueValues.size === entries.length) {
-      if (component === "magnitude" && entries.every(isPurePhase)) {
-        throw new Error(
-          "This series contains only phase volumes, but " + (description || role) + " expects magnitude."
-        );
-      }
-      return { spec, entries };
-    }
-    if (spec.key === "EchoTime" && uniqueValues.size >= 2) {
-      const hasPhase = entries.some(isPurePhase);
-      const hasMag = entries.some((entry) => !isPhaseLike(entry));
-      if (hasPhase && hasMag) {
-        if (component === "ambiguous") {
-          throw new Error(
-            "This series mixes magnitude and phase volumes across " +
-              uniqueValues.size +
-              " echoes, and this field does not specify which to use. Separate the magnitude and phase files before loading."
-          );
-        }
-        const filtered = entries.filter((entry) => (component === "phase" ? isPurePhase(entry) : !isPhaseLike(entry)));
-        if (filtered.length >= 2) {
-          const filteredUnique = new Set(filtered.map((entry) => entry.sidecar[spec.key]));
-          if (filteredUnique.size === filtered.length) {
-            return { spec, entries: filtered };
-          }
-        }
-      }
+    const matchVals = matching.map((e) => e.sidecar?.[spec.key]);
+    const otherVals = others.map((e) => e.sidecar?.[spec.key]);
+    if (!matchVals.every((v) => typeof v === "number" && Number.isFinite(v))) continue;
+    if (!otherVals.every((v) => typeof v === "number" && Number.isFinite(v))) continue;
+    const matchSet = new Set(matchVals);
+    if (matchSet.size !== matching.length) continue;
+    if (otherVals.every((v) => matchSet.has(v))) {
+      return { spec, entries: matching, note: null };
     }
   }
   return null;
+}
+
+function findUniqueContrast(entries, note = null) {
+  for (const spec of CONTRAST_KEYS) {
+    const values = entries.map((entry) => entry.sidecar?.[spec.key]);
+    if (!values.every((v) => typeof v === "number" && Number.isFinite(v))) continue;
+    if (new Set(values).size === entries.length) {
+      return { spec, entries, note };
+    }
+  }
+  return null;
+}
+
+function selectContrastOrdering(entries, role, description) {
+  const component = requestedComponent(role, description);
+  const annotated = entries.map((entry) => ({ ...entry, kind: classifyComponent(entry) }));
+  const allUnknown = annotated.every((e) => e.kind === "unknown");
+
+  if (allUnknown) {
+    return findUniqueContrast(
+      entries,
+      "Image type (magnitude/phase) not declared in DICOM headers."
+    );
+  }
+
+  const phaseEntries = annotated.filter((e) => e.kind === "phase");
+  const magLikeEntries = annotated.filter((e) => e.kind === "magnitude" || e.kind === "unknown");
+  const realEntries = annotated.filter((e) => e.kind === "real");
+  const imagEntries = annotated.filter((e) => e.kind === "imaginary");
+  const distinctGroups = [
+    magLikeEntries.length ? { label: "magnitude", sample: magLikeEntries[0] } : null,
+    phaseEntries.length ? { label: "phase", sample: phaseEntries[0] } : null,
+    realEntries.length ? { label: "real", sample: realEntries[0] } : null,
+    imagEntries.length ? { label: "imaginary", sample: imagEntries[0] } : null,
+  ].filter(Boolean);
+
+  if (component === "phase") {
+    const wrong = annotated.find((e) => e.kind !== "phase");
+    if (wrong) {
+      const paired = findPairedContrast(
+        phaseEntries,
+        annotated.filter((e) => e.kind !== "phase")
+      );
+      if (paired) return paired;
+      const wrongKind = wrong.kind === "unknown" ? "magnitude" : wrong.kind;
+      throw new Error(
+        "This field expects phase volumes, but " + wrong.file.name + " is " + wrongKind + "."
+      );
+    }
+    return findUniqueContrast(entries, null);
+  }
+
+  if (component === "magnitude") {
+    const wrong = annotated.find((e) => e.kind !== "magnitude" && e.kind !== "unknown");
+    if (wrong) {
+      const paired = findPairedContrast(
+        magLikeEntries,
+        annotated.filter((e) => e.kind !== "magnitude" && e.kind !== "unknown")
+      );
+      if (paired) return paired;
+      throw new Error(
+        "This field expects magnitude volumes, but " + wrong.file.name + " is " + wrong.kind + "."
+      );
+    }
+    const partialUnknown = annotated.some((e) => e.kind === "unknown");
+    return findUniqueContrast(
+      entries,
+      partialUnknown ? "Some DICOM headers did not declare image type (magnitude/phase)." : null
+    );
+  }
+
+  // Ambiguous field: never mix incompatible component kinds (e.g. magnitude + phase), even at distinct TEs.
+  if (distinctGroups.length > 1) {
+    const names = distinctGroups.map((g) => g.label);
+    const labels =
+      names.length === 2
+        ? names[0] + " and " + names[1]
+        : names.slice(0, -1).join(", ") + ", and " + names[names.length - 1];
+    const samples = distinctGroups.map((g) => g.sample.file.name + " (" + g.label + ")").join(", ");
+    throw new Error(
+      "This series mixes " +
+        labels +
+        " volumes (" +
+        samples +
+        "), and this field does not specify which to use. Separate the magnitude and phase files before loading."
+    );
+  }
+
+  return findUniqueContrast(entries, null);
 }
 
 function sameAffine(a, b) {
@@ -172,7 +247,7 @@ export async function stackMultiContrastVolumes(niftis, sidecars, { role = "imag
     );
   }
 
-  const { spec, entries: selected } = chosen;
+  const { spec, entries: selected, note: componentNote } = chosen;
   const orderedEntries = [...selected].sort((a, b) => a.sidecar[spec.key] - b.sidecar[spec.key]);
 
   let refDims = null;
@@ -231,5 +306,6 @@ export async function stackMultiContrastVolumes(niftis, sidecars, { role = "imag
     unit: spec.unit,
     echoSpacingMs,
     trMs,
+    note: componentNote ?? null,
   };
 }
