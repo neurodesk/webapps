@@ -22,6 +22,7 @@ import {
   DEFAULT_READOUT_SECONDS,
   SESSION,
   acqpRow,
+  assessCorrectionAlignment,
   confoundsTsv,
   defaultSettings,
   describeSeries,
@@ -340,6 +341,16 @@ export async function correctDwi({
 
     const correctedBuf = await decodeNiftiBuffer(new Uint8Array(correctedBytes));
     const correctedFrames = readNiftiFrames(correctedBuf);
+    const alignment = assessCorrectionAlignment({
+      before: dwiFrames.data,
+      after: correctedFrames.data,
+      voxels,
+      frames: correctedFrames.frames,
+      bvals,
+      mask: maskData,
+      parametersText,
+    });
+    for (const warning of alignment.warnings) onProgress(`Warning: ${warning}`);
     const correctedMeanB0 = meanB0Data(correctedFrames.data, voxels, correctedFrames.frames, bvals);
     const correctedMeanB0Gz = gzipSync(
       new Uint8Array(createNiftiFromData(Float32Array.from(correctedMeanB0), dwiBuffer, { dims: correctedFrames.dims })),
@@ -367,6 +378,7 @@ export async function correctDwi({
         Threads: threads,
         Seconds: seconds,
         CommandLine: `shoreline ${args.join(' ')}`,
+        ...(alignment.warnings.length ? { Warnings: alignment.warnings } : {}),
       },
     };
 
@@ -409,6 +421,7 @@ export async function correctDwi({
         max_rms_mm: Number(maxRmsMm.toFixed(4)),
         elapsed_s: seconds,
       },
+      ...(alignment.warnings.length ? { warnings: alignment.warnings } : {}),
       artifacts,
     };
 

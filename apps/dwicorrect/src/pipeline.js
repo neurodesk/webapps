@@ -108,7 +108,7 @@ const shownB = (b) => Math.round(b / 50) * 50;
  * `entered` holds the phase encoding, readout and multiband factor given in the fields when the
  * sidecar lacks them.
  */
-export function inputSummary({ name, series, reverse = null, field = null, entered = {} }) {
+export function inputSummary({ name, series, reverse = null, field = null, entered = {}, ignoredDetails = [] }) {
   // Non-breaking spaces inside an item, so that a narrow sidebar wraps only between items.
   const nb = (text) => text.replaceAll(" ", "\u00a0");
   const shells = series.shelled
@@ -123,11 +123,15 @@ export function inputSummary({ name, series, reverse = null, field = null, enter
     ...(!series.multibandKnown && entered.multiband > 1 ? [`multiband ${entered.multiband} (set below)`] : []),
     ...(series.sliceTiming ? ["slice timing"] : []),
   ];
+  const fieldParts = [
+    ...(field ? [`Field map: ${field}`] : reverse ? [`Reverse-PE b0: ${reverse}`] : []),
+    ...ignoredDetails.map((item) => `Not used: ${item.name} (${item.reason})`),
+  ];
   return [
     name,
     `${series.volumes} vol: ${[nb(`${series.b0} b0`), ...shells].join(" · ")}`,
     acquisition.join(" · "),
-    ...(field ? [`Field map: ${field}`] : reverse ? [`Reverse-PE b0: ${reverse}`] : []),
+    ...(fieldParts.length ? [fieldParts.join(" · ")] : []),
   ];
 }
 
@@ -323,7 +327,7 @@ export function fieldmapSidecar({ pe, readout, reverse, version }) {
 }
 
 /** The sidecar of the corrected series: the input's, plus what was done. */
-export function preprocSidecar({ input, settings, args, field, fieldUnits = null, threads, seconds, mask, version }) {
+export function preprocSidecar({ input, settings, args, field, fieldUnits = null, threads, seconds, mask, version, warnings = [] }) {
   const sidecar = { ...input };
   sidecar.SkullStripped = false;
   sidecar.Sources = [input.Sources ?? []].flat();
@@ -348,6 +352,7 @@ export function preprocSidecar({ input, settings, args, field, fieldUnits = null
     Threads: threads,
     Seconds: Math.round(seconds),
     CommandLine: `shoreline ${args.join(" ")}`,
+    ...(warnings.length ? { Warnings: warnings } : {}),
   };
   return sidecar;
 }
@@ -376,7 +381,49 @@ export function chooseDwi(series) {
  * Hz). `series` entries are { image, sidecar, bval, bvec, frames, intent }, and `sameGrid(entry,
  * dwi)` says whether an image is on the series' grid (else each entry's `sameGrid`).
  */
-export function classifyInputs(series, { sameGrid = (entry) => Boolean(entry.sameGrid) } = {}) {
+/**
+ * Largest physical distance (mm) across the 8 grid corners and largest axis angle difference
+ * (degrees) between two affines on the same matrix size.
+ */
+export function describeGridDifference(entry, dwi) {
+  if (!entry.dims || !dwi.dims) return "grid differs from DWI";
+  if (entry.dims.join() !== dwi.dims.join()) {
+    return `dimensions ${entry.dims.join("×")} differ from DWI ${dwi.dims.join("×")}; resample to the DWI grid`;
+  }
+  if (!entry.affine || !dwi.affine) return "affine differs from DWI; resample to the DWI grid";
+  const world = (a, [i, j, k]) => [
+    a[0][0] * i + a[0][1] * j + a[0][2] * k + a[0][3],
+    a[1][0] * i + a[1][1] * j + a[1][2] * k + a[1][3],
+    a[2][0] * i + a[2][1] * j + a[2][2] * k + a[2][3],
+  ];
+  let maxCornerMm = 0;
+  for (const i of [0, Math.max(0, dwi.dims[0] - 1)]) {
+    for (const j of [0, Math.max(0, dwi.dims[1] - 1)]) {
+      for (const k of [0, Math.max(0, dwi.dims[2] - 1)]) {
+        const p = world(entry.affine, [i, j, k]);
+        const q = world(dwi.affine, [i, j, k]);
+        const distance = Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+        if (distance > maxCornerMm) maxCornerMm = distance;
+      }
+    }
+  }
+  let maxAngleDeg = 0;
+  for (let axis = 0; axis < 3; axis++) {
+    const n1 = Math.hypot(entry.affine[0][axis], entry.affine[1][axis], entry.affine[2][axis]);
+    const n2 = Math.hypot(dwi.affine[0][axis], dwi.affine[1][axis], dwi.affine[2][axis]);
+    if (n1 > 0 && n2 > 0) {
+      const dot = (entry.affine[0][axis] * dwi.affine[0][axis] + entry.affine[1][axis] * dwi.affine[1][axis] + entry.affine[2][axis] * dwi.affine[2][axis]) / (n1 * n2);
+      const angle = (Math.acos(Math.min(1, Math.max(-1, dot))) * 180) / Math.PI;
+      if (angle > maxAngleDeg) maxAngleDeg = angle;
+    }
+  }
+  const parts = [];
+  if (maxAngleDeg >= 0.05) parts.push(`${maxAngleDeg.toFixed(1)}°`);
+  parts.push(`up to ${maxCornerMm.toFixed(1)} mm`);
+  return `grid differs from DWI (${parts.join(", ")}); resample to the DWI grid`;
+}
+
+export function classifyInputs(series, { sameGrid = (entry) => Boolean(entry.sameGrid), gridReason = describeGridDifference } = {}) {
   const fields = series.filter(isField);
   const images = series.filter((entry) => !fields.includes(entry));
   const dwi = chooseDwi(series);
@@ -401,12 +448,133 @@ export function classifyInputs(series, { sameGrid = (entry) => Boolean(entry.sam
     if (!onGrid(entry)) throw new Error(`${entry.image.name} is not on the series' grid; give a field map in Hz on the DWI grid, or topup's _fieldcoef image.`);
     field = { entry, kind: "hz", scale, units, sameGrid: true };
   }
+  const ignoredEntries = images.filter((item) => item !== dwi && item !== reverse[0]);
+  const reasonOf = (item) => {
+    const itemPe = item.sidecar?.PhaseEncodingDirection;
+    if (!pe) return "DWI sidecar has no PhaseEncodingDirection";
+    if (!itemPe) return "no PhaseEncodingDirection in sidecar";
+    if (isReversePair(pe, itemPe)) return gridReason(item, dwi);
+    return `PhaseEncodingDirection ${itemPe} does not oppose DWI (${pe})`;
+  };
+  const ignoredDetails = ignoredEntries.map((item) => ({ name: item.image.name, reason: reasonOf(item) }));
   return {
     dwi,
     reverse: reverse[0] ?? null,
     field,
-    ignored: images.filter((entry) => entry !== dwi && entry !== reverse[0]).map((entry) => entry.image.name),
+    ignored: ignoredDetails.map((item) => item.name),
+    ignoredDetails,
   };
+}
+
+/**
+ * Within-mask Pearson correlation of each diffusion-weighted volume against the leave-one-out
+ * mean of the other volumes in the same shell. Used before and after correction to detect volumes
+ * that remain poorly aligned after the final iteration.
+ */
+export function shellLeaveOneOutCorrelations(data, voxels, frames, bvals, mask) {
+  const shells = shellOf(bvals);
+  const byShell = new Map();
+  for (let v = 0; v < frames; v++) {
+    if (shells[v] > 0) {
+      if (!byShell.has(shells[v])) byShell.set(shells[v], []);
+      byShell.get(shells[v]).push(v);
+    }
+  }
+  const indices = [];
+  for (let i = 0; i < voxels; i++) if (!mask || mask[i]) indices.push(i);
+  const n = indices.length;
+  const out = new Map();
+  if (n < 2) return out;
+  for (const [shell, vols] of byShell) {
+    if (vols.length < 4) continue;
+    const sum = new Float64Array(n);
+    for (const v of vols) {
+      const off = v * voxels;
+      for (let k = 0; k < n; k++) sum[k] += data[off + indices[k]];
+    }
+    const denomCount = vols.length - 1;
+    for (const v of vols) {
+      const off = v * voxels;
+      let meanX = 0;
+      let meanY = 0;
+      for (let k = 0; k < n; k++) {
+        const x = data[off + indices[k]];
+        const y = (sum[k] - x) / denomCount;
+        meanX += x;
+        meanY += y;
+      }
+      meanX /= n;
+      meanY /= n;
+      let sxx = 0;
+      let syy = 0;
+      let sxy = 0;
+      for (let k = 0; k < n; k++) {
+        const dx = data[off + indices[k]] - meanX;
+        const dy = (sum[k] - data[off + indices[k]]) / denomCount - meanY;
+        sxx += dx * dx;
+        syy += dy * dy;
+        sxy += dx * dy;
+      }
+      const r = sxx > 0 && syy > 0 ? sxy / Math.sqrt(sxx * syy) : 0;
+      out.set(v, { volume: v, shell, r });
+    }
+  }
+  return out;
+}
+
+/**
+ * Checks post-correction within-shell alignment and motion consistency.
+ * Flags:
+ *  - Volumes whose leave-one-out shell correlation dropped after correction (rAfter < rBefore - 0.02)
+ *    or remains markedly below the shell median (rAfter < median - 0.06 and rAfter < 0.90), which
+ *    happens when motion estimation settles in a split/local minimum.
+ *  - Small-scheme series (< 30 DWI volumes) with a large estimated rotation (>= 3 deg) whose
+ *    volumes still show residual disagreement (min within-shell correlation < 0.90).
+ */
+export function assessCorrectionAlignment({ before, after, voxels, frames, bvals, mask, summary }) {
+  const beforeMap = before ? shellLeaveOneOutCorrelations(before, voxels, frames, bvals, mask) : new Map();
+  const afterMap = shellLeaveOneOutCorrelations(after, voxels, frames, bvals, mask);
+  const byShell = new Map();
+  for (const entry of afterMap.values()) {
+    if (!byShell.has(entry.shell)) byShell.set(entry.shell, []);
+    byShell.get(entry.shell).push(entry);
+  }
+  const poorVolumes = [];
+  const degradedVolumes = [];
+  let minAfterR = 1;
+  for (const entries of byShell.values()) {
+    const sorted = entries.map((e) => e.r).sort((a, b) => a - b);
+    const median = sorted[Math.floor(sorted.length / 2)];
+    for (const entry of entries) {
+      if (entry.r < minAfterR) minAfterR = entry.r;
+      const rBefore = beforeMap.get(entry.volume)?.r;
+      if (rBefore !== undefined && entry.r < rBefore - 0.02) {
+        degradedVolumes.push({ volume: entry.volume + 1, rBefore, rAfter: entry.r });
+      } else if (entry.r < 0.90 && median - entry.r > 0.06) {
+        poorVolumes.push({ volume: entry.volume + 1, rAfter: entry.r, median });
+      }
+    }
+  }
+  const dwiCount = afterMap.size;
+  const maxRotationDeg = (summary ?? []).reduce(
+    (max, row) => Math.max(max, ...row.rotationDegrees.map((deg) => Math.abs(deg))),
+    0,
+  );
+  const warnings = [];
+  if (degradedVolumes.length) {
+    const list = degradedVolumes.slice(0, 5).map((v) => `#${v.volume} (r ${v.rBefore.toFixed(2)}→${v.rAfter.toFixed(2)})`).join(", ");
+    const more = degradedVolumes.length > 5 ? ` and ${degradedVolumes.length - 5} more` : "";
+    warnings.push(`Possible residual misalignment: ${degradedVolumes.length} volume${degradedVolumes.length === 1 ? "" : "s"} correlated worse with the shell mean after correction (${list}${more}). Inspect the preview and Motion tab.`);
+  }
+  if (poorVolumes.length) {
+    const list = poorVolumes.slice(0, 5).map((v) => `#${v.volume} (r=${v.rAfter.toFixed(2)})`).join(", ");
+    const more = poorVolumes.length > 5 ? ` and ${poorVolumes.length - 5} more` : "";
+    warnings.push(`Possible residual misalignment: ${poorVolumes.length} volume${poorVolumes.length === 1 ? "" : "s"} disagree with the rest of the shell after correction (${list}${more}). Inspect the preview and Motion tab.`);
+  }
+  if (!warnings.length && dwiCount > 0 && dwiCount < 30 && maxRotationDeg >= 3 && minAfterR < 0.90) {
+    warnings.push(`Large estimated rotation (${maxRotationDeg.toFixed(1)}°) with only ${dwiCount} diffusion directions and residual volume disagreement (min r=${minAfterR.toFixed(2)}). Inspect the preview and Motion tab.`);
+  }
+  return { warnings, degradedVolumes, poorVolumes, minAfterR, maxRotationDeg };
 }
 
 /** The b = 0 mean of a series' frames (Float64), or of every frame without b-values. */

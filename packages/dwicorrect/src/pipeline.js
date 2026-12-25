@@ -222,3 +222,101 @@ export function fieldmapSidecar({ pe, readout, reverse, version }) {
     GeneratedBy: [{ Name: 'dwicorrect', Version: version, CodeURL: 'https://github.com/neurodesk/webapps' }],
   };
 }
+
+export function shellLeaveOneOutCorrelations(data, voxels, frames, bvals, mask) {
+  const shells = shellOf(bvals);
+  const byShell = new Map();
+  for (let v = 0; v < frames; v += 1) {
+    if (shells[v] > 0) {
+      if (!byShell.has(shells[v])) byShell.set(shells[v], []);
+      byShell.get(shells[v]).push(v);
+    }
+  }
+  const indices = [];
+  for (let i = 0; i < voxels; i += 1) if (!mask || mask[i]) indices.push(i);
+  const n = indices.length;
+  const out = new Map();
+  if (n < 2) return out;
+  for (const [shell, vols] of byShell) {
+    if (vols.length < 4) continue;
+    const sum = new Float64Array(n);
+    for (const v of vols) {
+      const off = v * voxels;
+      for (let k = 0; k < n; k += 1) sum[k] += data[off + indices[k]];
+    }
+    const denomCount = vols.length - 1;
+    for (const v of vols) {
+      const off = v * voxels;
+      let meanX = 0;
+      let meanY = 0;
+      for (let k = 0; k < n; k += 1) {
+        const x = data[off + indices[k]];
+        const y = (sum[k] - x) / denomCount;
+        meanX += x;
+        meanY += y;
+      }
+      meanX /= n;
+      meanY /= n;
+      let sxx = 0;
+      let syy = 0;
+      let sxy = 0;
+      for (let k = 0; k < n; k += 1) {
+        const dx = data[off + indices[k]] - meanX;
+        const dy = (sum[k] - data[off + indices[k]]) / denomCount - meanY;
+        sxx += dx * dx;
+        syy += dy * dy;
+        sxy += dx * dy;
+      }
+      const r = sxx > 0 && syy > 0 ? sxy / Math.sqrt(sxx * syy) : 0;
+      out.set(v, { volume: v, shell, r });
+    }
+  }
+  return out;
+}
+
+export function assessCorrectionAlignment({ before, after, voxels, frames, bvals, mask, parametersText }) {
+  const beforeMap = before ? shellLeaveOneOutCorrelations(before, voxels, frames, bvals, mask) : new Map();
+  const afterMap = shellLeaveOneOutCorrelations(after, voxels, frames, bvals, mask);
+  const byShell = new Map();
+  for (const entry of afterMap.values()) {
+    if (!byShell.has(entry.shell)) byShell.set(entry.shell, []);
+    byShell.get(entry.shell).push(entry);
+  }
+  const poorVolumes = [];
+  const degradedVolumes = [];
+  let minAfterR = 1;
+  for (const entries of byShell.values()) {
+    const sorted = entries.map((e) => e.r).sort((a, b) => a - b);
+    const median = sorted[Math.floor(sorted.length / 2)];
+    for (const entry of entries) {
+      if (entry.r < minAfterR) minAfterR = entry.r;
+      const rBefore = beforeMap.get(entry.volume)?.r;
+      if (rBefore !== undefined && entry.r < rBefore - 0.02) {
+        degradedVolumes.push({ volume: entry.volume + 1, rBefore, rAfter: entry.r });
+      } else if (entry.r < 0.90 && median - entry.r > 0.06) {
+        poorVolumes.push({ volume: entry.volume + 1, rAfter: entry.r, median });
+      }
+    }
+  }
+  const dwiCount = afterMap.size;
+  const rows = table(parametersText);
+  const maxRotationDeg = rows.reduce(
+    (max, row) => Math.max(max, ...row.slice(3, 6).map((rad) => Math.abs((rad * 180) / Math.PI))),
+    0,
+  );
+  const warnings = [];
+  if (degradedVolumes.length) {
+    const list = degradedVolumes.slice(0, 5).map((v) => `#${v.volume} (r ${v.rBefore.toFixed(2)}->${v.rAfter.toFixed(2)})`).join(', ');
+    const more = degradedVolumes.length > 5 ? ` and ${degradedVolumes.length - 5} more` : '';
+    warnings.push(`Possible residual misalignment: ${degradedVolumes.length} volume${degradedVolumes.length === 1 ? '' : 's'} correlated worse with the shell mean after correction (${list}${more}).`);
+  }
+  if (poorVolumes.length) {
+    const list = poorVolumes.slice(0, 5).map((v) => `#${v.volume} (r=${v.rAfter.toFixed(2)})`).join(', ');
+    const more = poorVolumes.length > 5 ? ` and ${poorVolumes.length - 5} more` : '';
+    warnings.push(`Possible residual misalignment: ${poorVolumes.length} volume${poorVolumes.length === 1 ? '' : 's'} disagree with the rest of the shell after correction (${list}${more}).`);
+  }
+  if (!warnings.length && dwiCount > 0 && dwiCount < 30 && maxRotationDeg >= 3 && minAfterR < 0.90) {
+    warnings.push(`Large estimated rotation (${maxRotationDeg.toFixed(1)} deg) with only ${dwiCount} diffusion directions and residual volume disagreement (min r=${minAfterR.toFixed(2)}).`);
+  }
+  return { warnings, degradedVolumes, poorVolumes, minAfterR, maxRotationDeg };
+}

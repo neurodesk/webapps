@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_READOUT, b0Frames, bidsStem, chosenReadout, fieldExecution, fieldProvenance, fieldSidecar, meanFrames, outputNames, pairReadout, selectPair, sidecarReadout, voxelSizes } from "../src/pipeline.js";
+import { DEFAULT_READOUT, affineMismatch, b0Frames, bidsStem, chosenReadout, describeGridMismatch, fieldExecution, fieldProvenance, fieldSidecar, meanFrames, outputNames, pairReadout, selectPair, sidecarReadout, voxelSizes } from "../src/pipeline.js";
 
 const entry = (name, pe, bval = null) => ({ image: { name }, sidecar: pe ? { PhaseEncodingDirection: pe, TotalReadoutTime: 0.04 } : null, bval });
 
@@ -105,4 +105,24 @@ test("explicit image roles preserve image1 as the field reference despite sortin
   const first = entry("z.nii.gz", "j-");
   const second = entry("a.nii.gz", "j", {});
   assert.deepEqual(selectPair([first, second], { ordered: true }).map(value => value.image.name), ["z.nii.gz", "a.nii.gz"]);
+});
+
+test("describeGridMismatch reports orientation angle and corner distance when matrix sizes match", () => {
+  const dims = [96, 96, 60];
+  const a1 = [[2, 0, 0, -96], [0, 2, 0, -96], [0, 0, 2, -60], [0, 0, 0, 1]];
+  const rad = (0.6 * Math.PI) / 180;
+  const [c, s] = [Math.cos(rad), Math.sin(rad)];
+  const a2 = [[2, 0, 0, -96], [0, 2 * c, -2 * s, -96], [0, 2 * s, 2 * c, -60], [0, 0, 0, 1]];
+  const { maxCornerMm, maxAngleDeg } = affineMismatch(dims, a1, a2);
+  assert.ok(Math.abs(maxAngleDeg - 0.6) < 0.05, `angle ${maxAngleDeg}`);
+  assert.ok(maxCornerMm > 1.5 && maxCornerMm < 3.0, `corner ${maxCornerMm}`);
+
+  const sameDimsMsg = describeGridMismatch({ dims, affine: a1 }, { dims, affine: a2 });
+  assert.match(sameDimsMsg, /share matrix size \(96×96×60\)/);
+  assert.match(sameDimsMsg, /0\.6° orientation offset/);
+  assert.match(sameDimsMsg, /mm at the grid corners/);
+  assert.match(sameDimsMsg, /resample/i);
+
+  const diffDimsMsg = describeGridMismatch({ dims, affine: a1 }, { dims: [64, 64, 40], affine: a1 });
+  assert.match(diffDimsMsg, /different dimensions \(96×96×60 and 64×64×40\)/);
 });

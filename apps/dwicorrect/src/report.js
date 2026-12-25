@@ -56,8 +56,8 @@ function svgElement(markup) {
   return new DOMParser().parseFromString(markup, "image/svg+xml").documentElement;
 }
 
-/** Fills `section` with the chart and the table. */
-export function renderMotionReport(section, summary) {
+/** Fills `section` with the chart, any alignment warnings, and the table. */
+export function renderMotionReport(section, summary, { warnings = [] } = {}) {
   const replaced = summary.filter((row) => row.outlierSlices.length);
   const slices = replaced.reduce((sum, row) => sum + row.outlierSlices.length, 0);
   const worst = summary.reduce((max, row) => Math.max(max, Number.isFinite(row.rms) ? row.rms : 0), 0);
@@ -65,6 +65,7 @@ export function renderMotionReport(section, summary) {
     className: "nd-report-lead",
     textContent: `Largest displacement ${worst.toFixed(2)} mm. ${slices} outlier slice${slices === 1 ? "" : "s"} replaced in ${replaced.length} volume${replaced.length === 1 ? "" : "s"}.`,
   });
+  const warningNodes = warnings.map((text) => element("p", { className: "nd-message warning", textContent: text }));
   const legend = element("ul", { className: "nd-chart-legend" }, [
     element("li", { textContent: "Solid: RMS displacement from the reference (mm)" }),
     element("li", { textContent: "Dotted: from the previous volume" }),
@@ -88,5 +89,5 @@ export function renderMotionReport(section, summary) {
     });
   }
   const scroll = element("div", { className: "nd-table-scroll" }, [table]);
-  section.replaceChildren(lead, legend, figure, scroll);
+  section.replaceChildren(lead, ...warningNodes, legend, figure, scroll);
 }

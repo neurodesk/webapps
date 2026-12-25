@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   acqpRow,
+  assessCorrectionAlignment,
   bidsStem,
   classifyInputs,
   confoundsTsv,
   defaultSettings,
+  describeGridDifference,
   describeSeries,
   motionSummary,
   multibandFactor,
@@ -291,4 +293,53 @@ test("the estimated field's sidecar gives Units Hz and the sign convention", asy
   const converted = preprocSidecar({ input: {}, settings, args: [], field: "hz", fieldUnits: "rad/s, divided by 2π to Hz", threads: 1, seconds: 1, mask: "m", version: "v" });
   assert.equal(converted.DwicorrectSettings.SusceptibilityFieldUnits, "rad/s, divided by 2π to Hz");
   assert.equal("SusceptibilityFieldUnits" in preprocSidecar({ input: {}, settings, args: [], field: "none", threads: 1, seconds: 1, mask: "m", version: "v" }).DwicorrectSettings, false);
+});
+
+test("ignored reverse-PE image on a slightly tilted grid reports the reason in classifyInputs and inputSummary", async () => {
+  const { inputSummary } = await import("../src/pipeline.js");
+  const dims = [96, 96, 60];
+  const a1 = [[2, 0, 0, -96], [0, 2, 0, -96], [0, 0, 2, -60], [0, 0, 0, 1]];
+  const rad = (0.6 * Math.PI) / 180;
+  const [c, s] = [Math.cos(rad), Math.sin(rad)];
+  const a2 = [[2, 0, 0, -96], [0, 2 * c, -2 * s, -96], [0, 2 * s, 2 * c, -60], [0, 0, 0, 1]];
+  const dwi = { image: file("ds001226_AP_dwi.nii.gz"), sidecar: { PhaseEncodingDirection: "j-" }, bval: file("a.bval"), bvec: file("a.bvec"), frames: 102, dims, affine: a1, sameGrid: true };
+  const pa = { image: file("ds001226_PA_dwi.nii.gz"), sidecar: { PhaseEncodingDirection: "j" }, bval: file("p.bval"), bvec: file("p.bvec"), frames: 1, dims, affine: a2, sameGrid: false };
+  const found = classifyInputs([dwi, pa]);
+  assert.equal(found.reverse, null);
+  assert.equal(found.ignoredDetails.length, 1);
+  assert.equal(found.ignoredDetails[0].name, "ds001226_PA_dwi.nii.gz");
+  assert.match(found.ignoredDetails[0].reason, /0\.6°/);
+  assert.match(found.ignoredDetails[0].reason, /mm/);
+  assert.match(describeGridDifference(pa, dwi), /resample/);
+
+  const summarySeries = describeSeries({ bvals: [0, ...Array(30).fill(1000)], sidecar: { PhaseEncodingDirection: "j-", TotalReadoutTime: 0.05 }, dims });
+  const lines = inputSummary({ name: "ds001226_AP_dwi.nii.gz", series: summarySeries, ignoredDetails: found.ignoredDetails });
+  assert.match(lines[3], /ds001226_PA_dwi\.nii\.gz/);
+  assert.match(lines[3], /0\.6°/);
+});
+
+test("assessCorrectionAlignment warns when volumes correlate poorly after correction and stays quiet when aligned", () => {
+  const voxels = 64;
+  const frames = 8;
+  const bvals = [0, 1200, 1200, 1200, 1200, 1200, 1200, 1200];
+  const mask = new Uint8Array(voxels).fill(1);
+  const base = Float32Array.from({ length: voxels }, (_, i) => 50 + (i % 8) * 30 + Math.floor(i / 8) * 15);
+  const shifted = Float32Array.from({ length: voxels }, (_, i) => base[(i + 17) % voxels]);
+
+  const aligned = new Float32Array(voxels * frames);
+  for (let v = 0; v < frames; v++) aligned.set(base, v * voxels);
+  const goodSummary = Array.from({ length: frames }, (_, v) => ({ volume: v, rotationDegrees: [0, 0, 0] }));
+  const clean = assessCorrectionAlignment({ before: aligned, after: aligned, voxels, frames, bvals, mask, summary: goodSummary });
+  assert.deepEqual(clean.warnings, []);
+
+  // Simulate a misaligned run where volumes 1-2 got pushed away from volumes 3-7.
+  const misaligned = new Float32Array(voxels * frames);
+  misaligned.set(base, 0);
+  misaligned.set(shifted, 1 * voxels);
+  misaligned.set(shifted, 2 * voxels);
+  for (let v = 3; v < frames; v++) misaligned.set(base, v * voxels);
+  const badSummary = Array.from({ length: frames }, (_, v) => ({ volume: v, rotationDegrees: [v < 3 ? 3.6 : 0.2, 0, 0] }));
+  const flagged = assessCorrectionAlignment({ before: aligned, after: misaligned, voxels, frames, bvals, mask, summary: badSummary });
+  assert.ok(flagged.warnings.length > 0, "expected residual misalignment warning");
+  assert.match(flagged.warnings[0], /misalignment/i);
 });
