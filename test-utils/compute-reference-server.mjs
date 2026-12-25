@@ -122,7 +122,7 @@ function pad3(value) {
  * `maxDownloadBytes` marks larger project outputs `download: false`;
  * `localProfile` is the built-in `local` resource profile; `clock` returns
  * the time in milliseconds for session idle expiry. `cpu` is the server's
- * `--cpu` mode, where nesvor has no result.json.
+ * `--cpu` mode.
  */
 export function startReferenceServer({
   port = 0,
@@ -550,12 +550,10 @@ export function startReferenceServer({
       }
       for (let index = 0; index < sum.length; index += 1) sum[index] /= count;
       const volume = writeFloat32Volume(first.header, sum);
-      const result = Buffer.from(JSON.stringify({ simulated: true, stacks: job.validated.stacks.length, options: job.validated.options }, null, 2));
       log(job, 'info', "Command 'nesvor reconstruct' finished, overall time: 0.4 s");
       progress(job, 1, 'Finished');
       job.outputs = [
         { name: 'volume.nii.gz', bytes: volume, contentType: 'application/gzip' },
-        ...(cpu ? [] : [{ name: 'result.json', bytes: result, contentType: 'application/json' }]),
         { name: 'log.txt', bytes: Buffer.from(`${job.log.join('\n')}\n`), contentType: 'text/plain' },
       ];
       finish(job, 'succeeded');

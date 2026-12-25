@@ -499,16 +499,11 @@ async function collectJob(client, id, controller, stamp, spec) {
     }, { signal: controller.signal });
     status('Downloading the reconstructed volume…');
     const volume = new File([await client.output(done.id, 'volume.nii.gz', { signal: controller.signal })], `${stamp}_nesvor.nii.gz`, { type: 'application/gzip' });
-    // A server started with --cpu has no result.json.
-    const record = done.outputs.some(output => output.name === 'result.json')
-      ? new File([await client.output(done.id, 'result.json', { signal: controller.signal })], `${stamp}_nesvor.json`, { type: 'application/json' })
-      : null;
     const logFile = new File([await client.output(done.id, 'log.txt', { signal: controller.signal })], `${stamp}_nesvor.log`, { type: 'text/plain' });
     results.render({
       volume: { description: done.simulated ? 'Simulated placeholder (mean of the stacks), not a reconstruction' : `Reconstructed volume, ${spec?.options.outputResolution ?? "recorded"} mm isotropic`, file: volume },
-      ...(record && { result: { description: 'Inputs and results recorded by nesvor', file: record, viewable: false } }),
-      log: { description: 'Complete output of the compute server', file: logFile, viewable: false },
-    }, record ? ['volume', 'result', 'log'] : ['volume', 'log']);
+      log: { description: 'Command line and complete output of the compute server', file: logFile, viewable: false },
+    }, ['volume', 'log']);
     $('outputSection').open = true;
     $('progress').value = 1;
     await show(volume, `${volume.name} · reconstructed`);

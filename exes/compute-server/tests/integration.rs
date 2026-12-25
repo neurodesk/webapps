@@ -496,7 +496,7 @@ async fn full_job_lifecycle() {
         .iter()
         .map(|output| output["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, vec!["volume.nii.gz", "result.json", "log.txt"]);
+    assert_eq!(names, vec!["volume.nii.gz", "log.txt"]);
 
     let job: Value = server
         .get(&format!("/api/v1/jobs/{id}"))
@@ -509,7 +509,7 @@ async fn full_job_lifecycle() {
     assert_eq!(job["status"], "succeeded");
     assert_eq!(job["tool"], "nesvor");
     assert_eq!(job["command"], "reconstruct");
-    assert_eq!(job["outputs"][1]["contentType"], "application/json");
+    assert_eq!(job["outputs"][1]["contentType"], "text/plain");
     assert!(job["createdAt"].as_str().unwrap().ends_with('Z'));
 
     let response = server
@@ -540,19 +540,6 @@ async fn full_job_lifecycle() {
     for voxel in decoded[352..].as_chunks::<4>().0 {
         assert_eq!(f32::from_le_bytes(*voxel), 2.0);
     }
-
-    let response = server
-        .client
-        .get(server.url(&format!("/api/v1/jobs/{id}/outputs/result.json")))
-        .bearer_auth(&server.token)
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    let result: Value = response.json().await.unwrap();
-    assert_eq!(result["simulated"], true);
-    assert_eq!(result["stacks"], 2);
-    assert_eq!(result["options"]["iterations"], 3000);
 
     let log = server
         .get(&format!("/api/v1/jobs/{id}/outputs/log.txt"))
