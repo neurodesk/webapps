@@ -438,3 +438,34 @@ test("a diagnostic table of ten lines or more is read whole", () => {
   const text = coordText().replace(/ {3}3 lines in following diagnostic table:\n.*\n.*\n\n/, `  11 lines in following diagnostic table:\n${lines.join("\n")}\n`);
   assert.deepEqual(parseCoord(text).diagnostics, lines.map((line) => line.trim()));
 });
+
+test("parses concentration rows marked with LCModel + or - prior outlier flags", () => {
+  const tableText = [
+    "$$CONC 8 lines in following concentration table = NCONC+1",
+    "    Conc.  %SD /Cr+PCr  Metabolite",
+    "   2.913  12%   0.571+GABA",
+    "   7.630  25%   7.63-CrCH2",
+    "   0.450  40%   0.120 -CrCH2",
+    "   1.200  18%   0.310+-CrCH2",
+    "   0.800  30%   0.200--CrCH2",
+    " 2.50E-02 15% 1.2E-02+MM17",
+    "   5.100   4%   1.000 Cr+PCr",
+  ].join("\n");
+  const { ratioTo, rows } = parseTable(tableText);
+  assert.equal(ratioTo, "Cr+PCr");
+  assert.equal(rows.length, 7);
+  assert.deepEqual(rows[0], { name: "GABA", concentration: 2.913, sdPercent: 12, ratio: 0.571, ratioFlag: "+", combination: false });
+  assert.deepEqual(rows[1], { name: "CrCH2", concentration: 7.63, sdPercent: 25, ratio: 7.63, ratioFlag: "-", combination: false });
+  assert.deepEqual(rows[2], { name: "-CrCH2", concentration: 0.45, sdPercent: 40, ratio: 0.12, combination: false });
+  assert.deepEqual(rows[3], { name: "-CrCH2", concentration: 1.2, sdPercent: 18, ratio: 0.31, ratioFlag: "+", combination: false });
+  assert.deepEqual(rows[4], { name: "-CrCH2", concentration: 0.8, sdPercent: 30, ratio: 0.2, ratioFlag: "-", combination: false });
+  assert.deepEqual(rows[5], { name: "MM17", concentration: 0.025, sdPercent: 15, ratio: 0.012, ratioFlag: "+", combination: false });
+  assert.deepEqual(rows[6], { name: "Cr+PCr", concentration: 5.1, sdPercent: 4, ratio: 1, combination: true });
+
+  const shown = presentRows(rows);
+  const csv = concentrationsCsv(shown, ratioTo);
+  assert.match(csv, /^Metabolite,Concentration,SD \(%\),\/Cr\+PCr,Note\n/);
+  assert.match(csv, /\nGABA,2\.913,12,0\.571,ratio above LCModel soft-constraint prior \(\+\)\n/);
+  assert.match(csv, /\n-CrCH2,0\.45,40,0\.12,\n/);
+  assert.match(csv, /\n-CrCH2,0\.8,30,0\.2,ratio below LCModel soft-constraint prior \(-\)\n/);
+});

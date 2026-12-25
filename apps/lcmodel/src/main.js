@@ -28,7 +28,8 @@ import { APP } from "./config.js";
 import { basisLibrary } from "@neurodesk/lcmodel/library";
 import { rankBases, assessBasis, hasBasisMacromolecules } from "@neurodesk/lcmodel/basis-select";
 import { expandArchives } from "@neurodesk/lcmodel/archives";
-import { sortInputs, textHead, parseControl } from "@neurodesk/lcmodel/inputs";
+import { inferInfixWaterOptions, noReadableSpectroscopyError, sortInputs, textHead, parseControl } from "@neurodesk/lcmodel/inputs";
+import { RATIO_FLAG_NOTES } from "@neurodesk/lcmodel/lcmodel-io";
 import { spectrumSvg, fitSeries, metaboliteSeries } from "@neurodesk/lcmodel/spectrum-plot";
 import { STATUS, fileStem, groupCsvLong, groupCsvWide, metaboliteNames } from "@neurodesk/lcmodel/group";
 import { parseEventsText } from "@neurodesk/lcmodel/fmrs";
@@ -1130,6 +1131,7 @@ async function loadFiles(request, signal) {
     let images = [];
     let sources = [];
     let wildcardWater = null;
+    let fileHeaders = null;
     if (extendedMrsi && sorted.other.length) {
       // Stage any companion anatomical NIfTI / DICOM series alongside the extended MRSI study.
       const companionNii = sorted.other.filter((f) => /\.nii(\.gz)?$/i.test(f.name));
@@ -1254,19 +1256,23 @@ async function loadFiles(request, signal) {
       } else {
         inputs = sorted.other;
       }
-      candidate = await stageFida(inputs, importSignal, assignment?.options ?? restoredWaterOptions ?? undefined);
+      fileHeaders = new Map(inputs.map((f) => [f.name, { byteLength: f.bytes.byteLength, headBytes: new Uint8Array(f.bytes.subarray(0, 10240)) }]));
+      const autoWaterOptions = !assignment && !restoredWaterOptions ? inferInfixWaterOptions(inputs) : null;
+      const stageOptions = assignment?.options ?? restoredWaterOptions ?? autoWaterOptions ?? undefined;
+      candidate = await stageFida(inputs, importSignal, stageOptions, fileHeaders);
       if (!automation && !water && !candidate.loaded.datasets.length && candidate.loaded.unpairedWater?.length && input?.kind === "fida") {
         candidate.session.terminate();
         assignment = waterSources(files);
         inputs = await readSources(assignment.sources, importSignal);
         assignment = { ...assignment, options: resolveWaterOptions(assignment.options, inputs) };
-        candidate = await stageFida(inputs, importSignal, assignment.options);
+        fileHeaders = new Map(inputs.map((f) => [f.name, { byteLength: f.bytes.byteLength, headBytes: new Uint8Array(f.bytes.subarray(0, 10240)) }]));
+        candidate = await stageFida(inputs, importSignal, assignment.options, fileHeaders);
         water = true;
       }
       let loaded = candidate.loaded;
       wildcardWater = assignment ? (loaded.wildcardWater ?? null) : null;
       let finalSources = inputs;
-      let finalOptions = assignment?.options ?? restoredWaterOptions ?? undefined;
+      let finalOptions = assignment?.options ?? restoredWaterOptions ?? autoWaterOptions ?? undefined;
       if (assignment?.applyAll && loaded.datasets.length) {
         // Materialize wildcard "*" into per-dataset targetPath entries for the datasets that
         // accepted the shared file, preserving any previously attached references on skipped
@@ -1363,9 +1369,7 @@ async function loadFiles(request, signal) {
     }
     const anatomy = await stageAnatomy({ request, change, images, sources, pairedT1, signal: importSignal });
     if (!unchangedSpectrum && change.kind === "none" && !basis && anatomy.kind !== "replace") {
-      const loaded = candidate?.loaded;
-      const first = loaded?.errors[0];
-      throw new Error(loaded?.unpairedWater?.length ? "Only a water reference was found. Load its spectrum first, then add the reference." : first ? `${first.file}: ${first.error}` : "No readable spectroscopy data found.");
+      throw new Error(noReadableSpectroscopyError(candidate?.loaded, fileHeaders));
     }
     if (automation && change.kind !== "replacement") throw new Error("No spectroscopy data found among the supplied spectra files.");
     const next = change.kind === "none" ? null : change.input;
@@ -1695,7 +1699,7 @@ async function loadT1Files(files, signal) {
   }
 }
 
-async function stageFida(files, signal, options) {
+async function stageFida(files, signal, options, fileHeaders = null) {
   progress.setIndeterminate("Reading the data with FID-A…");
   const session = createWorkerSession(reportWorkerProgress);
   const abort = () => session.terminate();
@@ -1706,7 +1710,7 @@ async function stageFida(files, signal, options) {
     const loaded = await session.run({ type: "load", files: payload, options }, payload.map((f) => f.bytes));
     signal.throwIfAborted();
     if (loaded.error) throw new Error(loaded.error);
-    for (const { text, level } of loadMessages(loaded)) log.log(text, level);
+    for (const { text, level } of loadMessages(loaded, fileHeaders)) log.log(text, level);
     return { session, loaded };
   } catch (error) {
     session.terminate();
@@ -2467,7 +2471,8 @@ function renderConcentrations() {
     if (r.combination) tr.className = "lcm-combination";
     if (r.sdPercent > 20) tr.classList.add("lcm-uncertain");
     const cells = [r.name, formatConc(r.concentration), `${r.sdPercent}%`];
-    if (showRatio) cells.push(r.ratio == null ? "" : formatConc(r.ratio));
+    const ratioColumn = showRatio ? cells.length : -1;
+    if (showRatio) cells.push(r.ratio == null ? "" : `${formatConc(r.ratio)}${r.ratioFlag ?? ""}`);
     if (showTissue) cells.push(formatConc(fit.correction.rows[k].corrected));
     cells.forEach((text, column) => {
       const td = document.createElement("td");
@@ -2479,6 +2484,10 @@ function renderConcentrations() {
       tr.append(td);
     });
     if (r.modelDependent) tr.cells[0].append(" ", renderInfoIcon(r.note, { label: `${r.name} depends on the macromolecule model` }));
+    if (r.ratioFlag && ratioColumn >= 0) {
+      const flagText = RATIO_FLAG_NOTES[r.ratioFlag] ?? `LCModel prior flag (${r.ratioFlag})`;
+      tr.cells[ratioColumn].append(" ", renderInfoIcon(flagText, { label: `${r.name} ${flagText}` }));
+    }
     return tr;
   }));
   bindInfoTooltips($("concBody"));
@@ -2805,6 +2814,11 @@ function showView(id) {
       plot.innerHTML = spectrumSvg({ ppm: fit.coord.ppm, series: fitSeries(fit.coord), range, gaps: fit.coord.gaps, ariaLabel: `${label}: data, fit, baseline and residual` });
     }
     $("plotLabel").textContent = `Data (grey), ${label} (coloured), baseline (dashed), residual (top)${fit.coord.gaps.length ? "; shaded: not fitted" : ""}`;
+    const waterWarning = processed?.report?.warnings?.find((w) => /unsuppressed water reference/i.test(w));
+    if (waterWarning) {
+      notice.hidden = false;
+      notice.textContent = waterWarning;
+    }
   } else {
     const preview = id === "fit" ? currentRawPreview() : null;
     const failedEntry = input && input.kind !== "mrsi" ? fits.get(input.kind === "fida" ? input.index : 0) : null;

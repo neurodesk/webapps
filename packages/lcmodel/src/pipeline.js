@@ -18,7 +18,7 @@ import {
 } from "./fmrs.js";
 import { STATUS, fileStem, groupRecord, planBases, uniqueNames } from "./group.js";
 import { FILES, buildControl, concentrationsCsv, explainDiagnostic, fillGaps, parseCoord, parseTable, presentRows } from "./lcmodel-io.js";
-import { parseRaw } from "./inputs.js";
+import { detectWaterDominatedSpectrum, diagnoseIgnoredFile, parseRaw } from "./inputs.js";
 import { buildReport } from "./report.js";
 import { computeErrorBudget, errorBudgetCsv, summarizePairedJackknife } from "./error-budget.js";
 
@@ -139,16 +139,18 @@ export function acquisitionMessage(name, header) {
  * references, and for each dataset the parameters the fit will rely on and
  * where its voxel is, or why it has none.
  */
-export function loadMessages(loaded) {
+export function loadMessages(loaded, fileHeaders = null) {
   const lines = [];
   for (const e of loaded.errors) lines.push({ text: `${e.file}: ${e.error}`, level: "warning" });
   const skipped = new Map();
   for (const e of loaded.ignored) {
+    const info = fileHeaders instanceof Map ? fileHeaders.get(e.file) : fileHeaders?.[e.file];
+    const reason = diagnoseIgnoredFile(e.file, e.reason, info);
     const folder = e.file.includes("/")
       ? e.file.slice(0, e.file.lastIndexOf("/") + 1)
-      : e.reason.startsWith("DICOM without Siemens spectroscopy data") ? "" : e.file;
-    const key = `${folder}\0${e.reason}`;
-    const entry = skipped.get(key) ?? { folder, reason: e.reason, count: 0 };
+      : reason.startsWith("DICOM without Siemens spectroscopy data") ? "" : e.file;
+    const key = `${folder}\0${reason}`;
+    const entry = skipped.get(key) ?? { folder, reason, count: 0 };
     entry.count += 1;
     skipped.set(key, entry);
   }
@@ -583,6 +585,10 @@ export async function fitDataset(engine, { input, index: k, choice, range, setti
         : "Preprocessing with FID-A…";
     onStep(ppName);
     fida = await engine.process(k, preprocessingOptions(input, k, settings.preprocessing, settings.ecc));
+    const waterWarn = detectWaterDominatedSpectrum(fida.spectrum);
+    if (waterWarn) {
+      fida.report.warnings = [...(fida.report.warnings ?? []), waterWarn];
+    }
     for (const w of fida.report.warnings ?? []) log(`${name}: ${w}`, "warning");
     for (const w of fida.lcmodel.warnings ?? []) log(`${name}: ${w}`, "warning");
     const prefix = typeof fida.report.pipeline === "string" && fida.report.pipeline.startsWith("mr_spectros") ? "MR_spectroS" : "FID-A";

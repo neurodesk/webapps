@@ -3,7 +3,17 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { strToU8, zipSync } from "fflate";
 import { expandArchives } from "../src/archives.js";
-import { classifyText, parseControl, parseRaw, sortInputs, textHead } from "../src/inputs.js";
+import {
+  classifyText,
+  detectWaterDominatedSpectrum,
+  diagnoseIgnoredFile,
+  inferInfixWaterOptions,
+  noReadableSpectroscopyError,
+  parseControl,
+  parseRaw,
+  sortInputs,
+  textHead,
+} from "../src/inputs.js";
 
 const native = new URL("../../../exes/lcmodel/tests/data/test_lcm/", import.meta.url);
 
@@ -92,4 +102,88 @@ test("expands multi-directory zip archives, skips macOS metadata, and rejects un
 
   const capped = zipSync({ "a.bin": new Uint8Array(2048) }, { level: 0 });
   assert.throws(() => expandArchives([{ name: "big.zip", bytes: capped, head: "" }], { maxBytes: 1024 }), /size limit/i);
+});
+
+test("pairs Philips SDAT/SPAR and other datasets with infix act/ref tokens while leaving suffix pairs to FID-A", () => {
+  const infix = inferInfixWaterOptions([
+    { name: "sub-02_ses-01_PRESS_raw-act_noID.SDAT" },
+    { name: "sub-02_ses-01_PRESS_raw-act_noID.SPAR" },
+    { name: "sub-02_ses-01_PRESS_raw-ref_noID.SDAT" },
+    { name: "sub-02_ses-01_PRESS_raw-ref_noID.SPAR" },
+  ]);
+  assert.deepEqual(infix, {
+    water: [{
+      targetPath: "sub-02_ses-01_PRESS_raw-act_noID.SDAT",
+      files: ["sub-02_ses-01_PRESS_raw-ref_noID.SDAT", "sub-02_ses-01_PRESS_raw-ref_noID.SPAR"],
+    }],
+  });
+
+  // Suffix-only pairs stay untouched so FID-A's native water_base pairing owns them.
+  const suffixOnly = inferInfixWaterOptions([
+    { name: "sub-02_PRESS_35_act.sdat" },
+    { name: "sub-02_PRESS_35_act.spar" },
+    { name: "sub-02_PRESS_35_ref.sdat" },
+    { name: "sub-02_PRESS_35_ref.spar" },
+  ]);
+  assert.equal(suffixOnly, null);
+
+  // Neutral names without water tokens do not falsely pair.
+  const neutral = inferInfixWaterOptions([
+    { name: "metab.sdat" },
+    { name: "metab.spar" },
+    { name: "scan2.sdat" },
+    { name: "scan2.spar" },
+  ]);
+  assert.equal(neutral, null);
+});
+
+test("flags an unsuppressed water spectrum but stays quiet on water-suppressed brain data", () => {
+  const ppm = [];
+  const suppressed = [];
+  const waterOnly = [];
+  for (let i = 0; i < 256; i += 1) {
+    const p = 6.0 - (i / 255) * 6.0;
+    ppm.push(p);
+    const waterLorentz = 1 / (1 + ((p - 4.65) / 0.04) ** 2);
+    const naaLorentz = 1 / (1 + ((p - 2.01) / 0.03) ** 2);
+    const crLorentz = 0.7 / (1 + ((p - 3.03) / 0.03) ** 2);
+    suppressed.push(3 * waterLorentz + 10 * naaLorentz + 7 * crLorentz);
+    waterOnly.push(5000 * waterLorentz + 5 * naaLorentz + 3 * crLorentz);
+  }
+  assert.equal(detectWaterDominatedSpectrum({ ppm, real: suppressed }), null);
+  const warning = detectWaterDominatedSpectrum({ ppm, real: waterOnly });
+  assert.match(warning, /unsuppressed water reference/i);
+});
+
+test("surfaces specific ignored-file reasons including missing partner files and truncated TWIX", () => {
+  assert.equal(
+    noReadableSpectroscopyError({
+      datasets: [],
+      errors: [],
+      unpairedWater: [],
+      ignored: [{ file: "sub-02_PRESS_35_act.sdat", reason: "SDAT file without its SPAR header (same name, .SPAR)" }],
+    }),
+    "sub-02_PRESS_35_act.sdat: SDAT file without its SPAR header (same name, .SPAR)",
+  );
+
+  // Synthetic truncated VD/VE TWIX file: 2 measurements, second measurement starts past EOF.
+  const twixHead = new Uint8Array(512);
+  const view = new DataView(twixHead.buffer);
+  view.setUint32(0, 0, true);
+  view.setUint32(4, 2, true);
+  view.setBigUint64(16, 10240n, true);
+  view.setBigUint64(24, 500000n, true);
+  view.setBigUint64(16 + 152, 40000000n, true);
+  view.setBigUint64(16 + 152 + 8, 20000000n, true);
+  const reason = diagnoseIgnoredFile("cut.dat", "not a spectroscopy format FID-A reads", {
+    byteLength: 30_000_000,
+    headBytes: twixHead,
+  });
+  assert.match(reason, /truncated/i);
+
+  const emptyReason = diagnoseIgnoredFile("empty.dat", "not a spectroscopy format FID-A reads", {
+    byteLength: 0,
+    headBytes: new Uint8Array(0),
+  });
+  assert.match(emptyReason, /empty/i);
 });

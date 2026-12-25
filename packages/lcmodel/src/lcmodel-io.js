@@ -167,17 +167,24 @@ function numbersAfter(lines, start, count) {
 
 /** One row of LCModel's concentration table. */
 function parseConcentrationRow(line) {
-  const m = line.match(/^\s*(\S+)\s+(\d+)%\s+(\S+)\s+(.+?)\s*$/);
+  const m = line.match(
+    /^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][+-]?\d+)?)\s+(\d+)%\s+(?:([+-]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][+-]?\d+)?)(?:\s+|([+-]))|(\S+)\s+)(.+?)\s*$/,
+  );
   if (!m) return null;
-  const concentration = Number(m[1]);
-  const ratio = Number(m[3]);
+  const concentration = Number(m[1].replace(/[dD]/, "e"));
+  const rawRatio = m[3] ?? m[5];
+  const ratio = Number(rawRatio.replace(/[dD]/, "e"));
   if (!Number.isFinite(concentration)) return null;
+  const name = m[6].trim();
+  if (!name) return null;
+  const ratioFlag = m[4] ?? null;
   return {
-    name: m[4],
+    name,
     concentration,
     sdPercent: Number(m[2]),
     ratio: Number.isFinite(ratio) ? ratio : null,
-    combination: m[4].includes("+"),
+    ...(ratioFlag ? { ratioFlag } : {}),
+    combination: name.includes("+"),
   };
 }
 
@@ -323,17 +330,31 @@ export const MODEL_NOTES = Object.freeze({
   MM3co: "model-dependent: co-edited macromolecules under GABA at 3.0 ppm",
 });
 
+export const RATIO_FLAG_NOTES = Object.freeze({
+  "+": "ratio above LCModel soft-constraint prior (+)",
+  "-": "ratio below LCModel soft-constraint prior (-)",
+});
+
 /**
  * Rows in the order to show them. A fit with the co-edited macromolecule
  * model leads with GABA+, then GABA and MM3co, which carry a note because
  * they rest on the model's assumptions; the rest keep LCModel's order.
+ * Rows flagged with "+" or "-" by LCModel (prior disagreement) carry that note.
  */
 export function presentRows(rows) {
+  const withFlagNote = (row, extraNote) => {
+    const flagNote = row.ratioFlag ? RATIO_FLAG_NOTES[row.ratioFlag] : null;
+    const note = [extraNote, flagNote].filter(Boolean).join("; ");
+    return note ? { ...row, note } : row;
+  };
   const plus = rows.find((r) => r.name === GABA_PLUS);
-  if (!plus) return rows;
+  if (!plus) return rows.map((r) => withFlagNote(r, null));
   const lead = [GABA_PLUS, "GABA", "MM3co"].map((name) => rows.find((r) => r.name === name)).filter(Boolean);
   const rest = rows.filter((r) => !lead.includes(r));
-  return [...lead.map((r) => ({ ...r, note: MODEL_NOTES[r.name], primary: r.name === GABA_PLUS, modelDependent: r.name !== GABA_PLUS })), ...rest];
+  return [
+    ...lead.map((r) => ({ ...withFlagNote(r, MODEL_NOTES[r.name]), primary: r.name === GABA_PLUS, modelDependent: r.name !== GABA_PLUS })),
+    ...rest.map((r) => withFlagNote(r, null)),
+  ];
 }
 
 // LCModel's ppm axis is centred on PPMCEN, which the app leaves at its default.
