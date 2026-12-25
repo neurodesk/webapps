@@ -5,6 +5,7 @@ import { GenomicsFormatError, GenomicsLimitError } from '../src/io.js';
 import {
   analyzeGwasStream,
   analyzeVolcanoTable,
+  detectRStyleHeader,
   parseDelimitedTable,
 } from '../src/tables.js';
 import {
@@ -14,7 +15,7 @@ import {
 import { analyzeDifferentialExpression } from '../src/de.js';
 import { analyzeExpressionMap, parseExpressionMatrix } from '../src/expression.js';
 
-test('gen-2-01: R write.table() DE results without row-name header align columns and reject ragged tables', async () => {
+test('R write.table() DE results without row-name header align columns and reject unusable tables', async () => {
   const stdTsv = [
     'gene\tbaseMean\tlog2FoldChange\tlfcSE\tstat\tpvalue\tpadj',
     'G1\t500.5\t2.4\t0.3\t8.0\t1e-6\t5e-5',
@@ -43,11 +44,12 @@ test('gen-2-01: R write.table() DE results without row-name header align columns
   assert.equal(rRes.points[0].pvalue, 5e-5);
   assert.ok(rRes.warnings.some((w) => /row-name/i.test(w)));
 
-  const ragged = 'a\tb\tc\n1\t2\t3\t4\t5\n6\t7\t8\t9\t10\n';
-  await assert.rejects(() => parseDelimitedTable(ragged), (err) => err instanceof GenomicsFormatError);
+  const unusable = 'gene\tlog2FoldChange\tpvalue\nA\tnotnum\tbad\nB\ttext\tbad\n';
+  const unusableTable = await parseDelimitedTable(unusable);
+  assert.throws(() => analyzeVolcanoTable(unusableTable), (err) => err instanceof GenomicsFormatError);
 });
 
-test('gen-2-02: headerless Space Ranger 1.x tissue_positions_list.csv uses pixel coordinates and filters off-tissue spots', async () => {
+test('headerless Space Ranger 1.x tissue_positions_list.csv uses pixel coordinates and filters off-tissue spots', async () => {
   const rows = [
     'BARCODE_OFF-1,0,0,0,100,100',
     'S1-1,1,0,2,100,200',
@@ -90,7 +92,7 @@ test('gen-2-02: headerless Space Ranger 1.x tissue_positions_list.csv uses pixel
   );
 });
 
-test('gen-2-03: spatial gene-by-spot matrix in R write.table() layout aligns every spot without shifting', async () => {
+test('spatial gene-by-spot matrix in R write.table() layout aligns every spot without shifting', async () => {
   const coords = [
     'barcode,x,y',
     'S1,0,0',
@@ -122,7 +124,7 @@ test('gen-2-03: spatial gene-by-spot matrix in R write.table() layout aligns eve
   assert.ok(rRes.warnings.some((w) => /R-style/i.test(w)));
 });
 
-test('gen-2-04: GWAS TEST column keeps additive SNP tests only and reports filtered covariate rows', async () => {
+test('GWAS TEST column keeps additive SNP tests only and reports filtered covariate rows', async () => {
   const addOnly = [
     '#CHROM\tPOS\tID\tREF\tALT\tA1\tTEST\tOBS_CT\tOR\tP',
     '21\t1000\trs1\tA\tG\tG\tADD\t500\t2.5\t1e-10',
@@ -152,7 +154,7 @@ test('gen-2-04: GWAS TEST column keeps additive SNP tests only and reports filte
   assert.equal(ref.warnings.length, 0);
 });
 
-test('gen-2-06: GWAS parses whitespace-separated PLINK .assoc, REGENIE, and ##-prefixed PGC files', async () => {
+test('GWAS parses whitespace-separated PLINK .assoc, REGENIE, and ##-prefixed PGC files', async () => {
   const plinkAssoc = [
     ' CHR          SNP         BP   A1      F_A      F_U   A2        CHISQ            P           OR ',
     '   1    rs1000001      10500    A    0.42     0.18    G        42.10    8.67e-11        3.30 ',
@@ -186,7 +188,7 @@ test('gen-2-06: GWAS parses whitespace-separated PLINK .assoc, REGENIE, and ##-p
   assert.equal(pgcRes.topHits[0].snp, 'rsP1');
 });
 
-test('gen-2-07: Seurat FetchData table excludes QC/metadata columns, detects seurat_clusters, and preserves count normalization', async () => {
+test('Seurat FetchData table excludes QC/metadata columns, detects seurat_clusters, and preserves count normalization', async () => {
   const seuratCsv = [
     'barcode,orig.ident,nCount_RNA,nFeature_RNA,percent.mt,seurat_clusters,tSNE_1,tSNE_2,CD3D,MS4A1,LYZ',
     'C1,pbmc3k,2400,850,3.25,0,-5.1,1.2,80,0,1',
@@ -209,7 +211,7 @@ test('gen-2-07: Seurat FetchData table excludes QC/metadata columns, detects seu
   assert.ok(res.warnings.some((w) => /nCount_RNA/.test(w) && /percent\.mt/.test(w)));
 });
 
-test('gen-2-08: MatrixMarket rejects mismatched barcode/feature lengths and auto-transposes cells x genes matrices', async () => {
+test('MatrixMarket rejects mismatched barcode/feature lengths and auto-transposes cells x genes matrices', async () => {
   const mtx = [
     '%%MatrixMarket matrix coordinate integer general',
     '3 4 4',
@@ -259,7 +261,7 @@ test('gen-2-08: MatrixMarket rejects mismatched barcode/feature lengths and auto
   assert.ok(resT.warnings.some((w) => /transpos/i.test(w)));
 });
 
-test('gen-2-09: MatrixMarket streams gzipped matrices and reports limit errors in MB with guidance', async () => {
+test('MatrixMarket streams gzipped matrices and reports limit errors in MB with guidance', async () => {
   const lines = ['%%MatrixMarket matrix coordinate integer general', '3 3 3', '1 1 25', '2 2 30', '3 3 35'];
   const gz = gzipSync(Buffer.from(`${lines.join('\n')}\n`));
   const res = await analyzeSingleCellDataset({
@@ -285,7 +287,7 @@ test('gen-2-09: MatrixMarket streams gzipped matrices and reports limit errors i
   );
 });
 
-test('gen-2-10: Cell Ranger projection.csv and clusters.csv companions are matched by header and joined', async () => {
+test('Cell Ranger projection.csv and clusters.csv companions are matched by header and joined', async () => {
   const mtx = [
     '%%MatrixMarket matrix coordinate integer general',
     '3 4 4',
@@ -325,7 +327,7 @@ test('gen-2-10: Cell Ranger projection.csv and clusters.csv companions are match
   assert.ok(Math.abs(both.cells[2].x - 5.1) < 1e-4);
 });
 
-test('gen-2-11: count matrices with non-numeric gene_name column succeed in Expression DE and Expression Map', async () => {
+test('count matrices with non-numeric gene_name column succeed in Expression DE and Expression Map', async () => {
   const countsWithName = [
     'gene_id\tgene_name\tC1\tC2\tC3\tT1\tT2\tT3',
     'ENSMUSG001\tGnai3\t100\t110\t105\t600\t620\t590',
@@ -357,7 +359,7 @@ test('gen-2-11: count matrices with non-numeric gene_name column succeed in Expr
   assert.ok(mapRes.warnings.some((w) => /gene_name/.test(w)));
 });
 
-test('gen-2-13: R write.table() sample metadata without row-name header aligns group columns in DE and Expression Map', async () => {
+test('R write.table() sample metadata without row-name header aligns group columns in DE and Expression Map', async () => {
   const counts = [
     'gene,SRR1,SRR2,SRR3,SRR4',
     'G1,100,110,600,620',
@@ -385,7 +387,7 @@ test('gen-2-13: R write.table() sample metadata without row-name header aligns g
   assert.ok(mapRes.warnings.some((w) => /R-style/i.test(w)));
 });
 
-test('gen-2-16: Space Ranger 2+ prefers pxl_*_in_fullres over array_row/array_col, and array-only scales array_row by sqrt(3)', async () => {
+test('Space Ranger 2+ prefers pxl_*_in_fullres over array_row/array_col, and array-only scales array_row by sqrt(3)', async () => {
   // Hex lattice where row±2 (S4 at (2,0)) ties with col±2 (S2 at (0,2)) in unscaled array units,
   // but is √3 times farther in physical pixel space (and after √3 scaling of array_row).
   const s3 = 100 * Math.sqrt(3);
@@ -417,7 +419,7 @@ test('gen-2-16: Space Ranger 2+ prefers pxl_*_in_fullres over array_row/array_co
   assert.ok(arrRes.warnings.some((w) => /array_row|sqrt\(3\)|√3/i.test(w)));
 });
 
-test('gen-2-20: numeric Length annotation column is excluded from Expression Map samples with a notice', async () => {
+test('numeric Length annotation column is excluded from Expression Map samples with a notice', async () => {
   const withLength = [
     'EntrezGeneID\tLength\tS1\tS2\tS3\tS4',
     '1001\t4500\t10\t12\t50\t52',
@@ -443,7 +445,7 @@ test('gen-2-20: numeric Length annotation column is excluded from Expression Map
   assert.ok(Math.abs(resWith.pca.varianceExplained[0] - resClean.pca.varianceExplained[0]) < 1e-9);
 });
 
-test('gen-2-21: European semicolon CSV with decimal commas parses in Volcano, Expression DE, and Expression Map', async () => {
+test('European semicolon CSV with decimal commas parses in Volcano, Expression DE, and Expression Map', async () => {
   const euVolcano = [
     'gene;baseMean;log2FoldChange;padj',
     'G1;450,5;2,45;1,2e-4',
@@ -476,4 +478,281 @@ test('gen-2-21: European semicolon CSV with decimal commas parses in Volcano, Ex
   assert.equal(mapRes.totalGenes, 5);
   assert.equal(mapRes.totalSamples, 6);
   assert.equal(mapRes.metadata.matchedCount, 6);
+});
+
+test('parseDelimitedTable preserves trailing delimiters, short rows, and unquoted description commas', async () => {
+  const genes = Array.from({ length: 20 }, (_, i) => `G${i}`);
+
+  // Trailing delimiter in header only
+  const trailHdr = ['gene\tlog2FoldChange\tpvalue\t', ...genes.map((g, i) => `${g}\t${(i - 10) / 5}\t0.001`)].join('\n');
+  const resTrail = analyzeVolcanoTable(await parseDelimitedTable(trailHdr));
+  assert.equal(resTrail.validRows, 20);
+  assert.equal(resTrail.warnings.length, 0);
+
+  // Short rows (empty trailing description dropped)
+  const shortRows = ['gene,log2FoldChange,pvalue,description', ...genes.map((g, i) => `${g},${(i - 10) / 5},0.001`)].join('\n');
+  const resShort = analyzeVolcanoTable(await parseDelimitedTable(shortRows));
+  assert.equal(resShort.validRows, 20);
+  assert.equal(resShort.warnings.length, 0);
+
+  // One row with an unquoted comma in trailing description
+  const oneComma = [
+    'gene,log2FoldChange,pvalue,description',
+    ...genes.map((g, i) => `${g},${(i - 10) / 5},0.001,${i === 3 ? 'kinase, putative' : 'ok'}`),
+  ].join('\n');
+  const resOne = analyzeVolcanoTable(await parseDelimitedTable(oneComma));
+  assert.equal(resOne.validRows, 20);
+  assert.ok(resOne.warnings.some((w) => /1 row\(s\) had more columns/.test(w)));
+
+  // Every row has an unquoted comma in trailing description (must NOT mis-shift as R layout)
+  const allComma = [
+    'gene,log2FoldChange,pvalue,description',
+    ...genes.map((g, i) => `${g},${(i - 10) / 5},0.001,kinase, putative`),
+  ].join('\n');
+  const resAll = analyzeVolcanoTable(await parseDelimitedTable(allComma));
+  assert.equal(resAll.validRows, 20);
+  assert.equal(resAll.columns.gene, 'gene');
+  assert.ok(resAll.warnings.some((w) => /20 row\(s\) had more columns/.test(w)));
+});
+
+test('GWAS TEST filter handles REGENIE methods, fallback genetic models, NA/blank, and rejects covariates-only', async () => {
+  const mkGwas = (tests) => [
+    'CHR\tSNP\tBP\tA1\tTEST\tBETA\tP',
+    ...Array.from({ length: 10 }, (_, i) => i).flatMap((i) => (
+      tests.map((t, k) => `1\trs${i}\t${1000 + i}\tA\t${t}\t0.2\t${(0.4 / (i + 1 + k)).toPrecision(4)}`)
+    )),
+  ].join('\n');
+
+  // DOM-only and REC-only succeed with a warning naming the model
+  const domRes = await analyzeGwasStream(mkGwas(['DOM']));
+  assert.equal(domRes.validRows, 10);
+  assert.ok(domRes.warnings.some((w) => /TEST=DOM/.test(w)));
+
+  const recRes = await analyzeGwasStream(mkGwas(['REC']));
+  assert.equal(recRes.validRows, 10);
+  assert.ok(recRes.warnings.some((w) => /TEST=REC/.test(w)));
+
+  // PLINK .model selects TREND only (never mixes models)
+  const modelRes = await analyzeGwasStream(mkGwas(['GENO', 'TREND', 'ALLELIC', 'DOM', 'REC']));
+  const trendControl = await analyzeGwasStream(mkGwas(['TREND']));
+  assert.equal(modelRes.validRows, 10);
+  assert.ok(modelRes.warnings.some((w) => /TEST=TREND/.test(w) && /40/.test(w)));
+  assert.equal(trendControl.validRows, 10);
+
+  // REGENIE ADD-WGR-FIRTH kept; ADD-INT_SNP / ADD-CONDTL filtered
+  const wgrRes = await analyzeGwasStream(mkGwas(['ADD-WGR-FIRTH']));
+  assert.equal(wgrRes.validRows, 10);
+  assert.equal(wgrRes.warnings.length, 0);
+
+  const wgrMix = await analyzeGwasStream(mkGwas(['ADD-WGR-LR', 'ADD-INT_SNP']));
+  assert.equal(wgrMix.validRows, 10);
+  assert.ok(wgrMix.warnings.some((w) => /ADD-INT_SNP/.test(w)));
+
+  // NA and blank TEST treated equivalently with no warning
+  const naRes = await analyzeGwasStream(mkGwas(['NA']));
+  const blankRes = await analyzeGwasStream(mkGwas(['']));
+  assert.equal(naRes.validRows, 10);
+  assert.equal(naRes.warnings.length, 0);
+  assert.equal(naRes.lambdaGc, blankRes.lambdaGc);
+
+  // Covariates-only refused
+  await assert.rejects(() => analyzeGwasStream(mkGwas(['SEX', 'AGE'])), (err) => err instanceof GenomicsFormatError);
+});
+
+test('Cell Atlas companions are order-independent, warn on duplicates, and strip barcode/feature headers', async () => {
+  const cells = ['C1-1', 'C2-1', 'C3-1', 'C4-1', 'C5-1', 'C6-1'];
+  const mtx = [
+    '%%MatrixMarket matrix coordinate integer general',
+    '3 6 6',
+    '1 1 50',
+    '1 2 45',
+    '2 3 60',
+    '2 4 55',
+    '3 5 70',
+    '3 6 65',
+  ].join('\n');
+  const base = [
+    new File([mtx], 'matrix.mtx'),
+    new File([cells.join('\n')], 'barcodes.tsv'),
+    new File(['E1\tCD3D\nE2\tMS4A1\nE3\tLYZ\n'], 'features.tsv'),
+  ];
+  const umap = new File([['barcode,UMAP_1,UMAP_2', ...cells.map((c, i) => `${c},${i + 1},${-(i + 1)}`)].join('\n')], 'umap.csv');
+  const tsne = new File([['Barcode,TSNE-1,TSNE-2', ...cells.map((c, i) => `${c},${(i + 1) * 5},${i + 1}`)].join('\n')], 'tsne.csv');
+  const meta = new File([['barcode,orig.ident,nCount_RNA,nFeature_RNA,seurat_clusters', ...cells.map((c, i) => `${c},pbmc,${1000 + i},${200 + i},${i % 3}`)].join('\n')], 'metadata.csv');
+  const cl2 = new File([['Barcode,Cluster', ...cells.map((c, i) => `${c},g${i % 2}`)].join('\n')], 'clusters2.csv');
+
+  // Order independence: umap + metadata === metadata + umap
+  const orderA = await analyzeSingleCellDataset({ files: [...base, umap, meta] });
+  const orderB = await analyzeSingleCellDataset({ files: [...base, meta, umap] });
+  assert.deepEqual(orderA.clusters.map((c) => c.name), ['0', '1', '2']);
+  assert.deepEqual(orderB.clusters.map((c) => c.name), ['0', '1', '2']);
+  assert.equal(orderA.cells[0].x, 1);
+  assert.equal(orderB.cells[0].x, 1);
+  assert.equal(orderA.cells[0].y, -1);
+  assert.equal(orderB.cells[0].y, -1);
+
+  // Metadata alone: QC coordinates + supplied clusters (never nCount_RNA/nFeature_RNA as coordinates)
+  const metaOnly = await analyzeSingleCellDataset({ files: [...base, meta] });
+  assert.deepEqual(metaOnly.clusters.map((c) => c.name), ['0', '1', '2']);
+  assert.ok(metaOnly.cells[0].x < 10, `expected log10(UMI) QC x, got ${metaOnly.cells[0].x}`);
+  assert.ok(metaOnly.warnings.some((w) => /metadata\.csv/.test(w)));
+
+  // Two embedding files and two cluster files warn which is used and which is ignored
+  const twoEmb = await analyzeSingleCellDataset({ files: [...base, tsne, umap] });
+  assert.ok(twoEmb.warnings.some((w) => /tsne\.csv/.test(w) && /umap\.csv/.test(w)));
+
+  const twoCl = await analyzeSingleCellDataset({ files: [...base, umap, meta, cl2] });
+  assert.ok(twoCl.warnings.some((w) => /metadata\.csv/.test(w) && /clusters2\.csv/.test(w)));
+
+  // barcodes.tsv and features.tsv with a header line drop the header with a notice
+  const withHeaders = await analyzeSingleCellDataset({
+    files: [
+      new File([mtx], 'matrix.mtx'),
+      new File([['barcode', ...cells].join('\n')], 'barcodes.tsv'),
+      new File(['gene_id\tgene_name\nE1\tCD3D\nE2\tMS4A1\nE3\tLYZ\n'], 'features.tsv'),
+    ],
+  });
+  assert.equal(withHeaders.nCells, 6);
+  assert.equal(withHeaders.nGenes, 3);
+  assert.ok(withHeaders.warnings.some((w) => /Dropped header line "barcode"/.test(w)));
+  assert.ok(withHeaders.warnings.some((w) => /Dropped header line "gene_name"/.test(w)));
+});
+
+test('shared detectRStyleHeader, time-course start/end kept, featureCounts Start/End dropped, and non-numeric notice wording', async () => {
+  // Exported shared R-header detector works directly on metadata rows
+  const rProbe = detectRStyleHeader(['clade', 'aquatic'], [['Sp1', 'A', 'yes'], ['Sp2', 'B', 'no']]);
+  assert.equal(rProbe.isRStyle, true);
+  const stdProbe = detectRStyleHeader(['tip', 'clade', 'aquatic'], [['Sp1', 'A', 'yes'], ['Sp2', 'B', 'no']]);
+  assert.equal(stdProbe.isRStyle, false);
+
+  // Time-course samples named start/end are preserved in Expression Map
+  const timeCourse = [
+    'gene\tstart\tend\tmid\tlate',
+    'G1\t10\t20\t30\t40',
+    'G2\t50\t45\t35\t25',
+    'G3\t12\t18\t22\t28',
+  ].join('\n');
+  const tcParsed = parseExpressionMatrix(timeCourse);
+  assert.deepEqual(tcParsed.sampleNames, ['start', 'end', 'mid', 'late']);
+  assert.equal(tcParsed.warnings.length, 0);
+
+  // Control: featureCounts Start/End with Chr/Strand/Length are dropped
+  const fcMatrix = [
+    'Geneid\tChr\tStart\tEnd\tStrand\tLength\tS1\tS2\tS3',
+    'G1\tchr1\t1000\t2500\t+\t1500\t10\t20\t30',
+    'G2\tchr1\t5000\t7000\t-\t2000\t40\t50\t60',
+  ].join('\n');
+  const fcParsed = parseExpressionMatrix(fcMatrix);
+  assert.deepEqual(fcParsed.sampleNames, ['S1', 'S2', 'S3']);
+  assert.ok(fcParsed.warnings.some((w) => /non-numeric or annotation column\(s\)/.test(w)));
+
+  // All-NA sample column notice reports "non-numeric or annotation column(s)"
+  const naCol = 'gene\ta\tb\tc\nG1\t10\t20\tNA\nG2\t30\t40\tNA\n';
+  const naParsed = parseExpressionMatrix(naCol);
+  assert.deepEqual(naParsed.sampleNames, ['a', 'b']);
+  assert.ok(naParsed.warnings.some((w) => /non-numeric or annotation column\(s\): c/.test(w)));
+});
+
+test('mostly-NA DESeq2 R write.table() results match regardless of NA row order and refuse unusable extra-width tables', async () => {
+  const hdr = 'baseMean\tlog2FoldChange\tlfcSE\tstat\tpvalue\tpadj';
+  const naRows = Array.from({ length: 55 }, (_, i) => `NA_G${i}\t10\tNA\t1\t1\tNA\tNA`);
+  const validRows = [
+    'SIG_1\t10\t2.5\t1\t1\t0.001\t0.002',
+    'SIG_2\t10\t-2.2\t1\t1\t0.001\t0.003',
+    'SIG_3\t10\t0.3\t1\t1\t0.400\t0.600',
+    'SIG_4\t10\t1.8\t1\t1\t0.001\t0.004',
+    'SIG_5\t10\t-1.6\t1\t1\t0.001\t0.005',
+  ];
+
+  const naFirst = analyzeVolcanoTable(await parseDelimitedTable([hdr, ...naRows, ...validRows].join('\n')));
+  const naLast = analyzeVolcanoTable(await parseDelimitedTable([hdr, ...validRows, ...naRows].join('\n')));
+
+  assert.equal(naFirst.validRows, 5);
+  assert.equal(naFirst.upCount, naLast.upCount);
+  assert.equal(naFirst.downCount, naLast.downCount);
+  assert.equal(naFirst.columns.gene, 'id');
+  assert.deepEqual(
+    naFirst.points.map((pt) => [pt.gene, pt.log2fc, pt.pvalue]),
+    naLast.points.map((pt) => [pt.gene, pt.log2fc, pt.pvalue]),
+  );
+
+  // All rows one cell wider and neither alignment yields valid numbers -> refused
+  const allBad = [hdr, ...Array.from({ length: 5 }, (_, i) => `G${i}\tbad\tbad\tbad\tbad\tbad\tbad`)].join('\n');
+  await assert.rejects(() => parseDelimitedTable(allBad), (err) => err instanceof GenomicsFormatError);
+});
+
+test('Volcano detects Seurat FindAllMarkers columns and prefers explicit gene column over integer R row names', async () => {
+  const seuratR = [
+    '"p_val"\t"avg_log2FC"\t"pct.1"\t"pct.2"\t"p_val_adj"\t"cluster"\t"gene"',
+    '"CD3D.1"\t0.0001\t2.4\t0.8\t0.1\t0.001\t"0"\t"CD3D"',
+    '"MS4A1.1"\t0.0002\t-2.1\t0.7\t0.2\t0.002\t"1"\t"MS4A1"',
+    '"ACTB.1"\t0.5000\t0.1\t0.9\t0.9\t0.800\t"0"\t"ACTB"',
+  ].join('\n');
+  const sRes = analyzeVolcanoTable(await parseDelimitedTable(seuratR));
+  assert.equal(sRes.columns.gene, 'gene');
+  assert.equal(sRes.columns.log2fc, 'avg_log2FC');
+  assert.equal(sRes.columns.pvalue, 'p_val_adj');
+  assert.equal(sRes.pvalueType, 'adjusted');
+  assert.equal(sRes.upCount, 1);
+  assert.equal(sRes.downCount, 1);
+  assert.deepEqual(sRes.points.map((pt) => pt.gene), ['CD3D', 'MS4A1', 'ACTB']);
+
+  // R data.frame with explicit gene column and 1..N row numbers must label points with gene symbols
+  const dfWithGene = [
+    'gene\tlog2FC\tpvalue',
+    '1\tTP53\t-2.5\t0.001',
+    '2\tMYC\t2.8\t0.0005',
+    '3\tGAPDH\t0.1\t0.75',
+  ].join('\n');
+  const dfRes = analyzeVolcanoTable(await parseDelimitedTable(dfWithGene));
+  assert.equal(dfRes.columns.gene, 'gene');
+  assert.deepEqual(dfRes.points.map((pt) => pt.gene), ['TP53', 'MYC', 'GAPDH']);
+});
+
+test('GWAS stream aligns R write.table() qqman files while leaving PLINK and standard files unchanged', async () => {
+  const rows = Array.from({ length: 12 }, (_, i) => ({
+    idx: i + 1,
+    snp: `rs${i}`,
+    chr: 1 + (i % 3),
+    bp: 1000 + i * 100,
+    p: (0.2 / (i * i + 1)).toExponential(3),
+  }));
+
+  const qqmanSpace = [
+    '"SNP" "CHR" "BP" "P"',
+    ...rows.map((r) => `"${r.idx}" "${r.snp}" ${r.chr} ${r.bp} ${r.p}`),
+  ].join('\n');
+  const qqmanTab = [
+    'SNP\tCHR\tBP\tP',
+    ...rows.map((r) => `${r.idx}\t${r.snp}\t${r.chr}\t${r.bp}\t${r.p}`),
+  ].join('\n');
+  const chrFirstR = [
+    'CHR\tSNP\tBP\tP',
+    ...rows.map((r) => `${r.idx}\t${r.chr}\t${r.snp}\t${r.bp}\t${r.p}`),
+  ].join('\n');
+  const stdControl = [
+    'SNP\tCHR\tBP\tP',
+    ...rows.map((r) => `${r.snp}\t${r.chr}\t${r.bp}\t${r.p}`),
+  ].join('\n');
+  const plinkControl = [
+    ' CHR         SNP         BP   A1            P ',
+    ...rows.map((r) => `   ${r.chr}   ${r.snp}  ${r.bp}    A    ${r.p} `),
+  ].join('\n');
+
+  const ref = await analyzeGwasStream(stdControl);
+  const spRes = await analyzeGwasStream(qqmanSpace);
+  const tabRes = await analyzeGwasStream(qqmanTab);
+  const chrRes = await analyzeGwasStream(chrFirstR);
+  const plinkRes = await analyzeGwasStream(plinkControl);
+
+  for (const res of [spRes, tabRes, chrRes]) {
+    assert.equal(res.validRows, 12);
+    assert.equal(res.chromosomes.length, 3);
+    assert.equal(res.columns.snp, 'SNP');
+    assert.ok(Math.abs(res.lambdaGc - ref.lambdaGc) < 1e-12);
+    assert.ok(res.warnings.some((w) => /R-style/i.test(w)));
+  }
+  assert.equal(plinkRes.validRows, 12);
+  assert.equal(plinkRes.warnings.length, 0);
+  assert.ok(Math.abs(plinkRes.lambdaGc - ref.lambdaGc) < 1e-12);
 });

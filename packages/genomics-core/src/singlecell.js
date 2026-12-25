@@ -1,11 +1,19 @@
 import { GenomicsFormatError, GenomicsLimitError, readBoundedText, streamDecodedChunks } from './io.js';
+import {
+  detectDelimitedSep,
+  detectRStyleHeader,
+  parseDecimalNumber,
+  prependUniqueHeader,
+  trimTrailingEmptyHeaders,
+} from './table-helpers.js';
 
 export const DEFAULT_MAX_MTX_ENTRIES = 30_000_000;
 export const DEFAULT_MAX_MTX_DECOMPRESSED_BYTES = 512 * 1024 * 1024;
 
 const HDF5_MAGIC = [0x89, 0x48, 0x44, 0x46, 0x0d, 0x0a, 0x1a, 0x0a];
 const SQRT3 = Math.sqrt(3);
-const DECIMAL_COMMA_RE = /^[+-]?(?:\d+,\d*|\d*,\d+)(?:e[+-]?\d+)?$/i;
+const BARCODE_HEADER_RE = /^(?:barcode|barcodes|cell|cell_?id|spot|spot_?id|id|name|index|v1)$/i;
+const FEATURE_HEADER_RE = /^(?:gene|genes|gene_?id|gene_?name|gene_?symbol|symbol|feature|feature_?id|feature_?name|ensembl_?id|id|name|v1)$/i;
 const X_COORD_PATTERNS = [
   /^(?:pxl_col_in_fullres|pxl_col|imagecol)$/i,
   /^(?:umap[-_.\s]?1|umap[-_.]?x|t-?sne[-_.\s]?1|t-?sne[-_.]?x|pc[-_.\s]?1|pca[-_.\s]?1|coord[-_]?x|spatial[-_]?1|x[-_]?coord|x)$/i,
@@ -62,21 +70,11 @@ function splitDelimited(line, sep) {
 }
 
 function detectSep(headerLine) {
-  const tabs = (headerLine.match(/\t/g) || []).length;
-  const commas = (headerLine.match(/,/g) || []).length;
-  const semis = (headerLine.match(/;/g) || []).length;
-  if (tabs >= commas && tabs >= semis && tabs > 0) return '\t';
-  if (commas >= semis && commas > 0) return ',';
-  if (semis > 0) return ';';
-  return '\t';
+  return detectDelimitedSep(headerLine);
 }
 
 function parseNumericToken(token, decimalComma = false) {
-  if (token === undefined || token === null || token === '' || /^(?:na|nan|null|\.?)$/i.test(token)) {
-    return NaN;
-  }
-  const normalized = decimalComma && DECIMAL_COMMA_RE.test(token) ? token.replace(',', '.') : token;
-  return Number(normalized);
+  return parseDecimalNumber(token, { decimalComma });
 }
 
 function findHeaderByPriority(headers, patterns) {
@@ -94,21 +92,20 @@ function findClusterColumn(headers) {
 }
 
 function detectRStyleShift(lines, sep, headers) {
-  if (headers.length < 1 || lines.length < 2) return false;
-  const probeLimit = Math.min(lines.length, 21);
-  let extraColRows = 0;
-  let nonEmptyLastColRows = 0;
-  let exactColRows = 0;
-  for (let r = 1; r < probeLimit; r++) {
-    const cols = splitDelimited(lines[r], sep);
-    if (cols.length === headers.length + 1) {
-      extraColRows += 1;
-      if (cols[cols.length - 1] !== '') nonEmptyLastColRows += 1;
-    } else if (cols.length === headers.length) {
-      exactColRows += 1;
-    }
+  const probeRows = [];
+  for (let r = 1; r < Math.min(lines.length, 21); r++) {
+    probeRows.push(splitDelimited(lines[r], sep));
   }
-  return extraColRows > 0 && nonEmptyLastColRows > 0 && exactColRows === 0;
+  return detectRStyleHeader(headers, probeRows, { probeLimit: 20 }).isRStyle;
+}
+
+function maybeStripListHeader(list, expectedLen, headerRe, firstCol0 = null) {
+  if (!list || list.length !== expectedLen + 1) return { list, dropped: null };
+  const candidate = list[0];
+  if (headerRe.test(candidate) || (firstCol0 && headerRe.test(firstCol0))) {
+    return { list: list.slice(1), dropped: candidate };
+  }
+  return { list, dropped: null };
 }
 
 /**
@@ -531,7 +528,11 @@ function isHeaderlessSpaceRangerPositions(lines, sep) {
   return true;
 }
 
-function parseEmbeddingsTable(text, { rejectDuplicateIds = false, missingCluster = 'Cluster_1' } = {}) {
+function parseEmbeddingsTable(text, {
+  rejectDuplicateIds = false,
+  missingCluster = 'Cluster_1',
+  allowUnnamedNumericFallback = true,
+} = {}) {
   const lines = String(text ?? '').split(/\r?\n/).filter((l) => l.trim().length > 0 && !l.trim().startsWith('#'));
   if (lines.length < 2) throw new GenomicsFormatError('Embeddings/metadata table must contain a header and data rows.');
   const sep = detectSep(lines[0]);
@@ -540,6 +541,7 @@ function parseEmbeddingsTable(text, { rejectDuplicateIds = false, missingCluster
   let headers;
   let dataStart = 1;
   let scaleYBySqrt3 = false;
+  let explicitCoords = true;
 
   if (isHeaderlessSpaceRangerPositions(lines, sep)) {
     headers = ['barcode', 'in_tissue', 'array_row', 'array_col', 'pxl_row_in_fullres', 'pxl_col_in_fullres'];
@@ -548,10 +550,9 @@ function parseEmbeddingsTable(text, { rejectDuplicateIds = false, missingCluster
       'Detected headerless Space Ranger 1.x tissue_positions_list layout; using pxl_col_in_fullres (x) and pxl_row_in_fullres (y).',
     );
   } else {
-    headers = splitDelimited(lines[0], sep);
+    headers = trimTrailingEmptyHeaders(splitDelimited(lines[0], sep));
     if (detectRStyleShift(lines, sep, headers)) {
-      const rowHeader = headers.some((h) => h.toLowerCase() === 'id') ? '_row_id' : 'id';
-      headers = [rowHeader, ...headers];
+      headers = prependUniqueHeader(headers, 'id', '_row_id').headers;
       warnings.push('Detected R-style header without row-name column in coordinate table; shifted headers by 1.');
     }
   }
@@ -573,7 +574,7 @@ function parseEmbeddingsTable(text, { rejectDuplicateIds = false, missingCluster
     }
   }
 
-  if (xIdx < 0 || yIdx < 0) {
+  if ((xIdx < 0 || yIdx < 0) && allowUnnamedNumericFallback) {
     // Only allow numeric fallback when row 0 is a non-numeric header and there are exactly 2 numeric non-metadata columns
     const headerHasNumeric = headers.some((h, idx) => idx !== idIdx && h !== '' && Number.isFinite(parseNumericToken(h, decimalComma)));
     if (!headerHasNumeric && dataStart < lines.length) {
@@ -581,11 +582,13 @@ function parseEmbeddingsTable(text, { rejectDuplicateIds = false, missingCluster
       const numCols = [];
       for (let c = 0; c < headers.length; c++) {
         if (c === idIdx || c === clusterIdx || c === tissueIdx) continue;
+        if (SC_METADATA_COLUMN_RE.test(headers[c] || '')) continue;
         if (Number.isFinite(parseNumericToken(firstCols[c], decimalComma))) numCols.push(c);
       }
       if (numCols.length === 2) {
         xIdx = numCols[0];
         yIdx = numCols[1];
+        explicitCoords = false;
         warnings.push(`No standard coordinate headers found; using "${headers[xIdx]}" (x) and "${headers[yIdx]}" (y).`);
       }
     }
@@ -623,6 +626,7 @@ function parseEmbeddingsTable(text, { rejectDuplicateIds = false, missingCluster
     yIdx,
     clusterIdx,
     tissueIdx,
+    explicitCoords,
     xColumn: headers[xIdx],
     yColumn: headers[yIdx],
     clusterColumn: clusterIdx >= 0 ? headers[clusterIdx] : null,
@@ -636,10 +640,9 @@ function parseClusterAnnotationTable(text) {
   const lines = String(text ?? '').split(/\r?\n/).filter((l) => l.trim().length > 0 && !l.trim().startsWith('#'));
   if (lines.length < 2) return null;
   const sep = detectSep(lines[0]);
-  let headers = splitDelimited(lines[0], sep);
+  let headers = trimTrailingEmptyHeaders(splitDelimited(lines[0], sep));
   if (detectRStyleShift(lines, sep, headers)) {
-    const rowHeader = headers.some((h) => h.toLowerCase() === 'id') ? '_row_id' : 'id';
-    headers = [rowHeader, ...headers];
+    headers = prependUniqueHeader(headers, 'id', '_row_id').headers;
   }
   const idIdx = Math.max(0, headers.findIndex((h) => /^(?:barcode|cell|cell_id|spot|spot_id|id|name)$/i.test(h)));
   const clusterIdx = findClusterColumn(headers);
@@ -709,10 +712,13 @@ export async function analyzeSingleCellDataset({
       rawBarcodes = parseListFile(await readBoundedText(barcodesFile, { signal }), 0);
     }
     let rawGenes = null;
+    let rawGeneFirstCol0 = null;
     if (featuresFile) {
       const fText = await readBoundedText(featuresFile, { signal });
       const firstLine = fText.split(/\r?\n/).find((l) => l.trim().length > 0 && !l.trim().startsWith('#')) || '';
-      const nameCol = firstLine.split('\t').length >= 2 ? 1 : 0;
+      const firstParts = firstLine.split('\t');
+      rawGeneFirstCol0 = firstParts[0]?.trim() || null;
+      const nameCol = firstParts.length >= 2 ? 1 : 0;
       rawGenes = parseListFile(fText, nameCol);
     }
 
@@ -722,32 +728,54 @@ export async function analyzeSingleCellDataset({
     let colIdx = mtx.colIdx;
     let values = mtx.values;
 
-    // Detect unambiguous cells × genes orientation (e.g. scipy.io.mmwrite(adata.X))
-    if (
-      rawBarcodes
-      && rawGenes
-      && mtx.nRows !== mtx.nCols
-      && rawBarcodes.length === mtx.nRows
-      && rawGenes.length === mtx.nCols
-    ) {
-      nGenes = mtx.nCols;
-      nRawCells = mtx.nRows;
-      rowIdx = mtx.colIdx;
-      colIdx = mtx.rowIdx;
-      warnings.push(
-        `Detected cells × genes MatrixMarket orientation (${mtx.nRows.toLocaleString()} × ${mtx.nCols.toLocaleString()}); transposed to genes × cells (${nGenes.toLocaleString()} × ${nRawCells.toLocaleString()}).`,
-      );
-    } else {
-      const geneMismatch = rawGenes !== null && rawGenes.length !== nGenes;
-      const barcodeMismatch = rawBarcodes !== null && rawBarcodes.length !== nRawCells;
-      if (geneMismatch || barcodeMismatch) {
+    const normGenes = maybeStripListHeader(rawGenes, mtx.nRows, FEATURE_HEADER_RE, rawGeneFirstCol0);
+    const normBarcodes = maybeStripListHeader(rawBarcodes, mtx.nCols, BARCODE_HEADER_RE);
+    const normalMatches = (!normGenes.list || normGenes.list.length === mtx.nRows)
+      && (!normBarcodes.list || normBarcodes.list.length === mtx.nCols);
+
+    if (normalMatches) {
+      rawGenes = normGenes.list;
+      rawBarcodes = normBarcodes.list;
+      if (normGenes.dropped) {
+        warnings.push(`Dropped header line "${normGenes.dropped}" from ${featuresFile?.name || 'features.tsv'}.`);
+      }
+      if (normBarcodes.dropped) {
+        warnings.push(`Dropped header line "${normBarcodes.dropped}" from ${barcodesFile?.name || 'barcodes.tsv'}.`);
+      }
+    } else if (rawBarcodes && rawGenes && mtx.nRows !== mtx.nCols) {
+      const transBarcodes = maybeStripListHeader(rawBarcodes, mtx.nRows, BARCODE_HEADER_RE);
+      const transGenes = maybeStripListHeader(rawGenes, mtx.nCols, FEATURE_HEADER_RE, rawGeneFirstCol0);
+      if (transBarcodes.list.length === mtx.nRows && transGenes.list.length === mtx.nCols) {
+        nGenes = mtx.nCols;
+        nRawCells = mtx.nRows;
+        rowIdx = mtx.colIdx;
+        colIdx = mtx.rowIdx;
+        rawGenes = transGenes.list;
+        rawBarcodes = transBarcodes.list;
+        if (transGenes.dropped) {
+          warnings.push(`Dropped header line "${transGenes.dropped}" from ${featuresFile?.name || 'features.tsv'}.`);
+        }
+        if (transBarcodes.dropped) {
+          warnings.push(`Dropped header line "${transBarcodes.dropped}" from ${barcodesFile?.name || 'barcodes.tsv'}.`);
+        }
+        warnings.push(
+          `Detected cells × genes MatrixMarket orientation (${mtx.nRows.toLocaleString()} × ${mtx.nCols.toLocaleString()}); transposed to genes × cells (${nGenes.toLocaleString()} × ${nRawCells.toLocaleString()}).`,
+        );
+      } else {
         const parts = [];
-        if (rawGenes !== null) parts.push(`features: ${rawGenes.length.toLocaleString()} (expected ${nGenes.toLocaleString()})`);
-        if (rawBarcodes !== null) parts.push(`barcodes: ${rawBarcodes.length.toLocaleString()} (expected ${nRawCells.toLocaleString()})`);
+        parts.push(`features: ${rawGenes.length.toLocaleString()} (expected ${nGenes.toLocaleString()})`);
+        parts.push(`barcodes: ${rawBarcodes.length.toLocaleString()} (expected ${nRawCells.toLocaleString()})`);
         throw new GenomicsFormatError(
           `MatrixMarket dimensions (${nGenes.toLocaleString()} rows × ${nRawCells.toLocaleString()} columns) do not match companion files (${parts.join(', ')}). Ensure matrix.mtx, features/genes.tsv, and barcodes.tsv come from the same export.`,
         );
       }
+    } else {
+      const parts = [];
+      if (rawGenes !== null) parts.push(`features: ${rawGenes.length.toLocaleString()} (expected ${nGenes.toLocaleString()})`);
+      if (rawBarcodes !== null) parts.push(`barcodes: ${rawBarcodes.length.toLocaleString()} (expected ${nRawCells.toLocaleString()})`);
+      throw new GenomicsFormatError(
+        `MatrixMarket dimensions (${nGenes.toLocaleString()} rows × ${nRawCells.toLocaleString()} columns) do not match companion files (${parts.join(', ')}). Ensure matrix.mtx, features/genes.tsv, and barcodes.tsv come from the same export.`,
+      );
     }
 
     const nCells = Math.min(nRawCells, maxCells);
@@ -905,33 +933,57 @@ export async function analyzeSingleCellDataset({
     coordsY = new Float32Array(nCells);
     clusterLabels = new Array(nCells).fill('Unassigned');
 
-    // Classify and join all companion files by header (coordinates, clusters, or combined embeddings)
-    const coordTables = [];
+    // Classify and join all companion files by header (order-independent):
+    // prefer explicit coordinate headers over 2-numeric-column fallback, and collect cluster labels from every companion.
+    const explicitCoordTables = [];
+    const fallbackCoordTables = [];
     const clusterTables = [];
+
     for (const compFile of companionFiles) {
+      const compName = compFile.name || 'companion';
       const text = await readBoundedText(compFile, { signal });
       let parsedEmb = null;
       try {
-        parsedEmb = parseEmbeddingsTable(text);
+        parsedEmb = parseEmbeddingsTable(text, { allowUnnamedNumericFallback: false });
       } catch {
         parsedEmb = null;
       }
-      if (parsedEmb) {
-        coordTables.push({ name: compFile.name || 'embedding', parsed: parsedEmb });
-        continue;
+      if (!parsedEmb) {
+        try {
+          parsedEmb = parseEmbeddingsTable(text, { allowUnnamedNumericFallback: true });
+        } catch {
+          parsedEmb = null;
+        }
       }
       const parsedCl = parseClusterAnnotationTable(text);
-      if (parsedCl) {
-        clusterTables.push({ name: compFile.name || 'clusters', parsed: parsedCl });
-        continue;
+      if (parsedEmb) {
+        if (parsedEmb.explicitCoords) explicitCoordTables.push({ name: compName, parsed: parsedEmb });
+        else fallbackCoordTables.push({ name: compName, parsed: parsedEmb });
       }
-      warnings.push(`Ignored unrecognized companion file "${compFile.name || 'companion'}".`);
+      if (parsedCl) {
+        clusterTables.push({ name: compName, parsed: parsedCl });
+      }
+      if (!parsedEmb && !parsedCl) {
+        warnings.push(`Ignored unrecognized companion file "${compName}".`);
+      }
+    }
+
+    const chosenCoordPool = explicitCoordTables.length > 0 ? explicitCoordTables : fallbackCoordTables;
+    const primaryCoord = chosenCoordPool[0] ?? null;
+    const ignoredCoordNames = [
+      ...chosenCoordPool.slice(1).map((e) => e.name),
+      ...(explicitCoordTables.length > 0
+        ? fallbackCoordTables
+          .filter((e) => !clusterTables.some((cl) => cl.name === e.name))
+          .map((e) => e.name)
+        : []),
+    ];
+    if (primaryCoord && ignoredCoordNames.length > 0) {
+      warnings.push(`Multiple embedding files supplied; using "${primaryCoord.name}" and ignoring ${ignoredCoordNames.join(', ')}.`);
     }
 
     let hasCoords = false;
-    let hasClusters = false;
-    if (coordTables.length > 0) {
-      const primaryCoord = coordTables[0];
+    if (primaryCoord) {
       const emb = primaryCoord.parsed;
       warnings.push(...emb.warnings);
       let matched = 0;
@@ -940,19 +992,25 @@ export async function analyzeSingleCellDataset({
         if (hit) {
           coordsX[c] = hit.x;
           coordsY[c] = hit.y;
-          if (emb.clusterIdx >= 0) clusterLabels[c] = hit.cluster;
           matched += 1;
         }
       }
       hasCoords = true;
-      if (emb.clusterIdx >= 0) hasClusters = true;
       if (matched < nCells) warnings.push(`Embedding (${primaryCoord.name}) matched ${matched} of ${nCells} cell barcodes.`);
     }
 
-    for (const clEntry of clusterTables) {
+    let hasClusters = false;
+    let clusterSourceName = null;
+    if (clusterTables.length > 0) {
+      const primaryCl = clusterTables[0];
+      clusterSourceName = primaryCl.name;
+      if (clusterTables.length > 1) {
+        const ignoredCl = clusterTables.slice(1).map((e) => e.name);
+        warnings.push(`Multiple cluster tables supplied; using "${primaryCl.name}" and ignoring ${ignoredCl.join(', ')}.`);
+      }
       let matched = 0;
       for (let c = 0; c < nCells; c++) {
-        const label = clEntry.parsed.byId.get(barcodes[c]);
+        const label = primaryCl.parsed.byId.get(barcodes[c]);
         if (label !== undefined) {
           clusterLabels[c] = label;
           matched += 1;
@@ -960,9 +1018,9 @@ export async function analyzeSingleCellDataset({
       }
       if (matched > 0) {
         hasClusters = true;
-        if (matched < nCells) warnings.push(`Cluster table (${clEntry.name}) matched ${matched} of ${nCells} cell barcodes.`);
+        if (matched < nCells) warnings.push(`Cluster table (${primaryCl.name}) matched ${matched} of ${nCells} cell barcodes.`);
       } else {
-        warnings.push(`Cluster table (${clEntry.name}) matched 0 of ${nCells} cell barcodes.`);
+        warnings.push(`Cluster table (${primaryCl.name}) matched 0 of ${nCells} cell barcodes.`);
       }
     }
 
@@ -972,7 +1030,9 @@ export async function analyzeSingleCellDataset({
         coordsY[c] = detectedGenes[c];
       }
       if (hasClusters) {
-        warnings.push('No embedding coordinates supplied; plotted log10(UMI) vs detected genes with supplied cluster labels.');
+        warnings.push(
+          `No embedding coordinates supplied; plotted log10(UMI) vs detected genes with cluster labels from ${clusterSourceName}.`,
+        );
       } else {
         clusterLabels.fill('All cells');
         warnings.push('No embedding file supplied; plotted log10(UMI) vs detected genes as QC coordinates.');

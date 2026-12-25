@@ -1,4 +1,13 @@
 import { GenomicsFormatError, GenomicsLimitError, streamLines } from './io.js';
+import {
+  detectDelimitedSep,
+  detectRStyleHeader,
+  parseDecimalNumber,
+  prependUniqueHeader,
+  trimTrailingEmptyHeaders,
+} from './table-helpers.js';
+
+export { detectRStyleHeader };
 
 export const DEFAULT_MAX_TABLE_ROWS = 1_000_000;
 export const MAX_TABLE_COLUMNS = 512;
@@ -83,27 +92,121 @@ export function splitDelimitedLine(line, delimiter, { strict = false } = {}) {
 }
 
 export function detectDelimiter(headerLine) {
-  const tabs = (headerLine.match(/\t/g) ?? []).length;
-  const commas = (headerLine.match(/,/g) ?? []).length;
-  const semis = (headerLine.match(/;/g) ?? []).length;
-  if (tabs >= commas && tabs >= semis && tabs > 0) return '\t';
-  if (commas >= semis && commas > 0) return ',';
-  if (semis > 0) return ';';
-  if (/\s/.test(headerLine.trim())) return 'whitespace';
-  return '\t';
+  return detectDelimitedSep(headerLine, { allowWhitespace: true });
 }
 
-const DECIMAL_COMMA_RE = /^[+-]?(?:\d+,\d*|\d*,\d+)(?:e[+-]?\d+)?$/i;
-
 export function parseNullableNumber(value, { decimalComma = false } = {}) {
-  if (value === undefined || value === null) return null;
-  let t = String(value).trim();
-  if (!t || /^(na|nan|null|\.|inf|-inf)$/i.test(t)) return null;
-  if (decimalComma && DECIMAL_COMMA_RE.test(t)) {
-    t = t.replace(',', '.');
-  }
-  const num = Number(t);
+  const num = parseDecimalNumber(value, { decimalComma });
   return Number.isFinite(num) ? num : null;
+}
+
+const ROW_ID_HEADER_RE = /^(?:gene|symbol|gene_name|gene_id|id|feature|name|ensembl|probe|snp|rsid|chr|#chr|chrom|#chrom|chromosome|sample|sample_?id|barcode|spot|cell)$/i;
+
+/**
+ * Evaluate whether an all-(headers.length + 1) table should prepend a row-name header.
+ * Scans across `allRows` until up to 50 rows with usable numeric entries in either alignment
+ * are found so leading all-NA rows (e.g. unsorted DESeq2 tables) never hide an R layout.
+ * Returns `'shift'`, `'keep'`, or `'refuse'` (neither alignment yields usable numbers).
+ */
+function judgeDelimitedRStyleShift(rawHeaders, allRows, decimalComma) {
+  const numOpts = decimalComma ? { decimalComma: true } : undefined;
+  const shiftedHeaders = ['id', ...rawHeaders];
+  const firstIsId = ROW_ID_HEADER_RE.test(rawHeaders[0] || '');
+
+  // Volcano / differential expression tables
+  const shiftedVolc = guessVolcanoColumns(shiftedHeaders);
+  if (shiftedVolc.log2fc >= 0 && shiftedVolc.pvalue >= 0) {
+    const shiftedRawP = findColumn(shiftedHeaders, [/^(pvalue|pval|p_val|p\.value|p)$/], -1);
+    const unshiftedVolc = guessVolcanoColumns(rawHeaders);
+    const unshiftedRawP = findColumn(rawHeaders, [/^(pvalue|pval|p_val|p\.value|p)$/], -1);
+    const hasUnshiftedVolc = unshiftedVolc.log2fc >= 0 && unshiftedVolc.pvalue >= 0;
+
+    let shiftedOk = 0;
+    let unshiftedOk = 0;
+    for (let r = 0; r < allRows.length; r++) {
+      if (shiftedOk >= 50 && (!hasUnshiftedVolc || unshiftedOk >= 50)) break;
+      const row = allRows[r];
+      if (shiftedOk < 50) {
+        const sFc = parseNullableNumber(row[shiftedVolc.log2fc], numOpts);
+        const sP = parseNullableNumber(row[shiftedVolc.pvalue], numOpts);
+        const sAltP = shiftedRawP >= 0 ? parseNullableNumber(row[shiftedRawP], numOpts) : null;
+        const sPVal = sP !== null ? sP : sAltP;
+        if (sFc !== null && sPVal !== null && sPVal >= 0 && sPVal <= 1) shiftedOk += 1;
+      }
+      if (hasUnshiftedVolc && unshiftedOk < 50) {
+        const uFc = parseNullableNumber(row[unshiftedVolc.log2fc], numOpts);
+        const uP = parseNullableNumber(row[unshiftedVolc.pvalue], numOpts);
+        const uAltP = unshiftedRawP >= 0 ? parseNullableNumber(row[unshiftedRawP], numOpts) : null;
+        const uPVal = uP !== null ? uP : uAltP;
+        if (uFc !== null && uPVal !== null && uPVal >= 0 && uPVal <= 1) unshiftedOk += 1;
+      }
+    }
+
+    if (shiftedOk === 0 && unshiftedOk === 0) return 'refuse';
+    if (shiftedOk > 0 && unshiftedOk === 0) return 'shift';
+    if (shiftedOk > 0 && !firstIsId) return 'shift';
+    return 'keep';
+  }
+
+  // GWAS summary statistics tables
+  const gwasDecision = judgeGwasRStyleShift(rawHeaders, allRows, decimalComma);
+  if (gwasDecision !== null) return gwasDecision;
+
+  // Generic table fallback: shift only if col 0 header is not an ID and col 0 data is non-numeric while shifted cells are numeric
+  if (firstIsId) return 'keep';
+  let col0NonNumeric = 0;
+  let shiftedNumeric = 0;
+  let shiftedChecked = 0;
+  const limit = Math.min(allRows.length, 50);
+  for (let r = 0; r < limit; r++) {
+    const row = allRows[r];
+    if (parseNullableNumber(row[0], numOpts) === null && String(row[0] ?? '').trim() !== '') {
+      col0NonNumeric += 1;
+    }
+    for (let c = 1; c <= rawHeaders.length; c++) {
+      const cell = String(row[c] ?? '').trim();
+      if (!cell) continue;
+      shiftedChecked += 1;
+      if (parseNullableNumber(cell, numOpts) !== null) shiftedNumeric += 1;
+    }
+  }
+  return col0NonNumeric > 0 && shiftedChecked > 0 && (shiftedNumeric / shiftedChecked) >= 0.5 ? 'shift' : 'keep';
+}
+
+function judgeGwasRStyleShift(rawHeaders, rows, decimalComma) {
+  const numOpts = decimalComma ? { decimalComma: true } : undefined;
+  const shiftedHeaders = ['row_id', ...rawHeaders];
+  const sGwas = guessGwasColumns(shiftedHeaders);
+  if (sGwas.chrom < 0 || sGwas.pos < 0 || (sGwas.pvalue < 0 && sGwas.log10p < 0)) {
+    return null;
+  }
+  const uGwas = guessGwasColumns(rawHeaders);
+  const hasUnshifted = uGwas.chrom >= 0 && uGwas.pos >= 0 && (uGwas.pvalue >= 0 || uGwas.log10p >= 0);
+
+  const isRowValid = (row, g) => {
+    const chr = String(row[g.chrom] ?? '').trim();
+    const pos = parseNullableNumber(row[g.pos], numOpts);
+    if (!chr || pos === null || !Number.isSafeInteger(pos) || pos < 1) return false;
+    if (g.pvalue >= 0) {
+      const p = parseNullableNumber(row[g.pvalue], numOpts);
+      return p !== null && p >= 0 && p <= 1;
+    }
+    const lp = parseNullableNumber(row[g.log10p], numOpts);
+    return lp !== null && lp >= 0;
+  };
+
+  let shiftedOk = 0;
+  let unshiftedOk = 0;
+  for (let r = 0; r < rows.length; r++) {
+    if (shiftedOk >= 50 && (!hasUnshifted || unshiftedOk >= 50)) break;
+    const row = rows[r];
+    if (shiftedOk < 50 && isRowValid(row, sGwas)) shiftedOk += 1;
+    if (hasUnshifted && unshiftedOk < 50 && isRowValid(row, uGwas)) unshiftedOk += 1;
+  }
+
+  if (shiftedOk > 0 && unshiftedOk === 0) return 'shift';
+  if (shiftedOk === 0 && unshiftedOk === 0) return 'refuse';
+  return 'keep';
 }
 
 /**
@@ -124,7 +227,7 @@ export async function parseDelimitedTable(
     if (headers === null) {
       if (line.trimStart().startsWith('##')) continue;
       if (resolvedDelimiter === 'auto') resolvedDelimiter = detectDelimiter(line);
-      headers = splitDelimitedLine(line, resolvedDelimiter).map((h) => h.trim());
+      headers = trimTrailingEmptyHeaders(splitDelimitedLine(line, resolvedDelimiter).map((h) => h.trim()));
       if (headers.length < 2) {
         throw new GenomicsFormatError('Delimited table must contain at least 2 columns');
       }
@@ -142,34 +245,32 @@ export async function parseDelimitedTable(
   }
 
   if (rows.length > 0) {
-    const probeLimit = Math.min(rows.length, 50);
-    let exactWidth = 0;
-    let extraNonEmpty = 0;
-    let extraTrailingEmpty = 0;
-    let otherWidth = 0;
-    for (let r = 0; r < probeLimit; r++) {
-      const row = rows[r];
-      if (row.length === headers.length) {
-        exactWidth += 1;
-      } else if (row.length === headers.length + 1) {
-        if (String(row[row.length - 1] ?? '').trim() !== '') extraNonEmpty += 1;
-        else extraTrailingEmpty += 1;
-      } else {
-        otherWidth += 1;
-      }
+    const decimalComma = resolvedDelimiter === ';';
+    const rCheck = detectRStyleHeader(headers, rows, { probeLimit: 50 });
+    const shiftDecision = rCheck.isRStyle ? judgeDelimitedRStyleShift(headers, rows, decimalComma) : 'keep';
+    if (shiftDecision === 'refuse') {
+      throw new GenomicsFormatError(
+        `Tabular header has ${headers.length} column(s) while rows have ${headers.length + 1} column(s), and neither alignment yields valid numeric values.`,
+      );
     }
-    if (extraNonEmpty > 0 && exactWidth === 0 && otherWidth === 0) {
-      const rowHeader = headers.some((h) => h.toLowerCase() === 'id') ? '_row_id' : 'id';
-      headers = [rowHeader, ...headers];
-      warnings.push(`Detected R-style header without row-name column; prepended "${rowHeader}" header.`);
-    } else if (exactWidth === 0 && extraTrailingEmpty === 0) {
-      throw new GenomicsFormatError(
-        `Tabular header has ${headers.length} column(s), but data rows have ${rows[0].length} column(s).`,
-      );
-    } else if (extraNonEmpty > 0 && exactWidth > 0) {
-      throw new GenomicsFormatError(
-        `Inconsistent column counts across rows: header has ${headers.length} column(s), but data rows vary between ${headers.length} and ${headers.length + 1}.`,
-      );
+    if (shiftDecision === 'shift') {
+      const shifted = prependUniqueHeader(headers, 'id', '_row_id');
+      headers = shifted.headers;
+      warnings.push(`Detected R-style header without row-name column; prepended "${shifted.name}" header.`);
+    } else {
+      let extraWidthRows = 0;
+      for (let r = 0; r < rows.length; r++) {
+        const row = rows[r];
+        if (row.length < headers.length) {
+          while (row.length < headers.length) row.push('');
+        } else if (row.length > headers.length) {
+          const isSingleTrailingEmpty = row.length === headers.length + 1 && String(row[headers.length] ?? '').trim() === '';
+          if (!isSingleTrailingEmpty) extraWidthRows += 1;
+        }
+      }
+      if (extraWidthRows > 0) {
+        warnings.push(`${extraWidthRows.toLocaleString()} row(s) had more columns than the ${headers.length}-column header.`);
+      }
     }
   }
 
@@ -188,14 +289,30 @@ function findColumn(headers, patterns, fallback = -1) {
 const LOG_MEAN_HEADER_RE = /^(aveexpr|logcpm|log2mean|log10mean|log_expr|a_mean)$/i;
 
 export function guessVolcanoColumns(headers) {
-  const log2fc = findColumn(headers, [/^(log2foldchange|log2fc|logfc|lfc|beta|effect|log2_fc)$/], -1);
-  const padj = findColumn(headers, [/^(padj|fdr|adj\.?p\.?val|qvalue|q_val|p_adj|bh|bonferroni)$/], -1);
+  const log2fc = findColumn(
+    headers,
+    [/^(log2foldchange|log2fc|avg_log2fc|avg_log2_fc|avg_logfc|logfc|lfc|beta|effect|log2_fc)$/],
+    -1,
+  );
+  const padj = findColumn(
+    headers,
+    [/^(padj|fdr|adj\.?p\.?val|adj_p_val|p_val_adj|qvalue|q_val|p_adj|bh|bonferroni)$/],
+    -1,
+  );
   const rawP = findColumn(headers, [/^(pvalue|pval|p_val|p\.value|p)$/], -1);
   const pvalue = padj !== -1 ? padj : rawP;
   const pvalueType = padj !== -1 ? 'adjusted' : rawP !== -1 ? 'raw' : null;
   const baseMean = findColumn(headers, [/^(basemean|aveexpr|logcpm|log2mean|log10mean|mean_expr|mean|a_mean)$/], -1);
   const baseMeanScale = baseMean >= 0 && LOG_MEAN_HEADER_RE.test(headers[baseMean].trim()) ? 'log' : 'linear';
-  let gene = findColumn(headers, [/^(gene|symbol|gene_name|gene_id|id|feature|name|ensembl|probe)$/], -1);
+  let gene = findColumn(
+    headers,
+    [
+      /^(gene|symbol|gene_name|gene_symbol|gene_id|hgnc_symbol|mgi_symbol)$/,
+      /^(feature|ensembl|probe|name)$/,
+      /^(id|row_id|_row_id)$/,
+    ],
+    -1,
+  );
   if (gene === -1 && log2fc !== 0 && pvalue !== 0) gene = 0;
   return { gene, log2fc, pvalue, pvalueType, baseMean, baseMeanScale };
 }
@@ -234,7 +351,7 @@ export function analyzeVolcanoTable(
   }
   const baseMeanScale = iMean >= 0 && LOG_MEAN_HEADER_RE.test(table.headers[iMean].trim()) ? 'log' : 'linear';
   const pvalueType = pvalueCol !== undefined
-    ? (/^(padj|fdr|adj|qval|q_val|p_adj|bh|bonf)/i.test(table.headers[iP]) ? 'adjusted' : 'raw')
+    ? (/^(padj|fdr|adj|p_val_adj|qval|q_val|p_adj|bh|bonf)/i.test(table.headers[iP]) ? 'adjusted' : 'raw')
     : guessed.pvalueType ?? 'raw';
 
   const decimalComma = table.delimiter === ';';
@@ -419,13 +536,33 @@ function growArray(arr, TypedCtor) {
   return next;
 }
 
+const ADDITIVE_TEST_RE = /^ADD(?:-(?:FIRTH|SPA|WGR|LR|HYBRID|APPROX|SCORE|WALD|LRT))+$/;
+const FALLBACK_GWAS_MODELS = ['TREND', 'ALLELIC', 'DOM', 'REC', 'GENO'];
+
+function classifyGwasTest(rawValue) {
+  const trimmed = String(rawValue ?? '').trim();
+  const upper = trimmed.toUpperCase();
+  if (!upper || upper === 'NA' || upper === 'NAN' || upper === '.' || upper === 'NULL') {
+    return { priority: 6, category: 'BLANK', label: trimmed };
+  }
+  if (upper === 'ADD' || ADDITIVE_TEST_RE.test(upper)) {
+    return { priority: 0, category: 'ADD', label: trimmed };
+  }
+  const modelIdx = FALLBACK_GWAS_MODELS.indexOf(upper);
+  if (modelIdx >= 0) {
+    return { priority: modelIdx + 1, category: FALLBACK_GWAS_MODELS[modelIdx], label: trimmed };
+  }
+  return { priority: -1, category: 'OTHER', label: trimmed };
+}
+
 function finalizeGwas(state) {
   const {
     n,
     totalRows,
     skippedRows,
-    skippedNonAdd,
-    nonAddTests,
+    activeTestCategory,
+    filteredTestRows,
+    filteredTestNames,
     initialWarnings,
     underflowCount,
     truncated,
@@ -445,9 +582,9 @@ function finalizeGwas(state) {
   } = state;
 
   if (n === 0) {
-    if (skippedNonAdd > 0) {
+    if (filteredTestRows > 0) {
       throw new GenomicsFormatError(
-        `No additive (TEST=ADD) GWAS rows found; filtered ${skippedNonAdd.toLocaleString()} row(s) with TEST values: ${[...nonAddTests].join(', ')}.`,
+        `No primary genetic association rows found in TEST column; filtered ${filteredTestRows.toLocaleString()} covariate/interaction row(s) (${[...filteredTestNames].join(', ')}).`,
       );
     }
     throw new GenomicsFormatError('No valid GWAS rows (chromosome, positive integer position, p-value) found');
@@ -567,9 +704,21 @@ function finalizeGwas(state) {
   }
 
   const warnings = [...(initialWarnings ?? [])];
-  if (skippedNonAdd > 0) {
+  if (activeTestCategory === 'ADD' && filteredTestRows > 0) {
     warnings.push(
-      `Filtered ${skippedNonAdd.toLocaleString()} non-ADD row(s) from TEST column (${[...nonAddTests].join(', ')}) to keep additive SNP tests only.`,
+      `Filtered ${filteredTestRows.toLocaleString()} non-ADD row(s) from TEST column (${[...filteredTestNames].join(', ')}) to keep additive SNP tests only.`,
+    );
+  } else if (FALLBACK_GWAS_MODELS.includes(activeTestCategory)) {
+    if (filteredTestRows > 0) {
+      warnings.push(
+        `No additive (TEST=ADD) rows found; using TEST=${activeTestCategory} genetic model and filtered ${filteredTestRows.toLocaleString()} row(s) from other TEST values (${[...filteredTestNames].join(', ')}).`,
+      );
+    } else {
+      warnings.push(`No additive (TEST=ADD) rows found; using TEST=${activeTestCategory} genetic model.`);
+    }
+  } else if (activeTestCategory === 'BLANK' && filteredTestRows > 0) {
+    warnings.push(
+      `Filtered ${filteredTestRows.toLocaleString()} covariate/interaction row(s) from TEST column (${[...filteredTestNames].join(', ')}).`,
     );
   }
   if (truncated) {
@@ -601,6 +750,86 @@ function finalizeGwas(state) {
     qqPoints,
     warnings,
     columns,
+  };
+}
+
+function createGwasBucket(initialCapacity, { suggestiveP, maxTopHits }) {
+  let cap = Math.max(256, initialCapacity);
+  let rawChrIds = new Uint16Array(cap);
+  let rawPositions = new Float64Array(cap);
+  let rawPValues = new Float64Array(cap);
+  let rawNegLog10P = new Float64Array(cap);
+
+  const chromIdMap = new Map();
+  const chromNamesRaw = [];
+  const chromMax = new Map();
+  const topHitsRaw = [];
+  const hitPoolLimit = Math.max(maxTopHits * 4, 2000);
+
+  let n = 0;
+  let underflowCount = 0;
+  let minNonZeroP = Infinity;
+
+  function add(chrom, pos, p, negLog10, isUnderflow, snpLabel) {
+    if (isUnderflow) underflowCount += 1;
+    else if (p > 0 && p < minNonZeroP) minNonZeroP = p;
+
+    if (n === cap) {
+      rawChrIds = growArray(rawChrIds, Uint16Array);
+      rawPositions = growArray(rawPositions, Float64Array);
+      rawPValues = growArray(rawPValues, Float64Array);
+      rawNegLog10P = growArray(rawNegLog10P, Float64Array);
+      cap *= 2;
+    }
+
+    let cid = chromIdMap.get(chrom);
+    if (cid === undefined) {
+      cid = chromNamesRaw.length;
+      if (cid >= 65535) {
+        throw new GenomicsLimitError('GWAS input exceeds 65,535 distinct contigs/chromosomes');
+      }
+      chromIdMap.set(chrom, cid);
+      chromNamesRaw.push(chrom);
+    }
+
+    rawChrIds[n] = cid;
+    rawPositions[n] = pos;
+    rawPValues[n] = p;
+    rawNegLog10P[n] = negLog10;
+    n += 1;
+
+    const prevMax = chromMax.get(chrom) ?? 0;
+    if (pos > prevMax) chromMax.set(chrom, pos);
+
+    if (p <= suggestiveP) {
+      topHitsRaw.push({
+        snp: snpLabel,
+        chrom,
+        pos,
+        p,
+        negLog10P: negLog10,
+      });
+      if (topHitsRaw.length > hitPoolLimit) {
+        topHitsRaw.sort((a, b) => a.p - b.p || (Number.isFinite(b.negLog10P) ? b.negLog10P : Infinity) - (Number.isFinite(a.negLog10P) ? a.negLog10P : Infinity));
+        topHitsRaw.length = maxTopHits;
+      }
+    }
+  }
+
+  return {
+    add,
+    getState: () => ({
+      n,
+      underflowCount,
+      minNonZeroP,
+      chromNamesRaw,
+      chromMax,
+      rawChrIds,
+      rawPositions,
+      rawPValues,
+      rawNegLog10P,
+      topHitsRaw,
+    }),
   };
 }
 
@@ -648,37 +877,34 @@ function createGwasCollector(headers, options = {}) {
 
   const useLog10P = iP < 0 && iLog10P >= 0;
   const numOpts = decimalComma ? { decimalComma: true } : undefined;
-  let cap = Math.max(256, initialCapacity);
-  let rawChrIds = new Uint16Array(cap);
-  let rawPositions = new Float64Array(cap);
-  let rawPValues = new Float64Array(cap);
-  let rawNegLog10P = new Float64Array(cap);
+  const bucketOpts = { suggestiveP, maxTopHits };
 
-  const chromIdMap = new Map();
-  const chromNamesRaw = [];
-  const chromMax = new Map();
-  const topHitsRaw = [];
-  const hitPoolLimit = Math.max(maxTopHits * 4, 2000);
-  const nonAddTests = new Set();
-
-  let n = 0;
   let totalRows = 0;
   let skippedRows = 0;
-  let skippedNonAdd = 0;
-  let underflowCount = 0;
-  let minNonZeroP = Infinity;
+  let filteredTestRows = 0;
+  const filteredTestNames = new Set();
+
+  let bestPriority = iTest >= 0 ? 7 : 0;
+  let activeCategory = iTest >= 0 ? null : 'NONE';
+  let activeBucket = iTest >= 0 ? null : createGwasBucket(initialCapacity, bucketOpts);
+
+  function recordFilteredTest(label, count = 1) {
+    filteredTestRows += count;
+    skippedRows += count;
+    if (label && filteredTestNames.size < 6) filteredTestNames.add(label);
+  }
 
   function pushRow(row) {
     totalRows += 1;
+    let testInfo = null;
     if (iTest >= 0) {
-      const testVal = String(row[iTest] ?? '').trim();
-      if (testVal && !/^ADD(?:-(?:FIRTH|SPA))?$/i.test(testVal)) {
-        skippedNonAdd += 1;
-        skippedRows += 1;
-        if (nonAddTests.size < 5) nonAddTests.add(testVal);
+      testInfo = classifyGwasTest(row[iTest]);
+      if (testInfo.priority < 0 || testInfo.priority > bestPriority) {
+        recordFilteredTest(testInfo.label || testInfo.category);
         return;
       }
     }
+
     const chrom = String(row[iChr] ?? '').trim();
     const pos = parseNullableNumber(row[iPos], numOpts);
     if (!chrom || pos === null || !Number.isSafeInteger(pos) || pos < 1) {
@@ -688,6 +914,7 @@ function createGwasCollector(headers, options = {}) {
 
     let p;
     let negLog10;
+    let isUnderflow = false;
     if (useLog10P) {
       const lp = parseNullableNumber(row[iLog10P], numOpts);
       if (lp === null || lp < 0) {
@@ -696,8 +923,7 @@ function createGwasCollector(headers, options = {}) {
       }
       negLog10 = lp;
       p = 10 ** (-lp);
-      if (p === 0) underflowCount += 1;
-      else if (p < minNonZeroP) minNonZeroP = p;
+      if (p === 0) isUnderflow = true;
     } else {
       const parsedP = parseNullableNumber(row[iP], numOpts);
       if (parsedP === null || parsedP < 0 || parsedP > 1) {
@@ -706,78 +932,54 @@ function createGwasCollector(headers, options = {}) {
       }
       p = parsedP;
       if (p === 0) {
-        underflowCount += 1;
+        isUnderflow = true;
         negLog10 = NaN; // resolved against zeroPFloor during finalize
       } else {
-        if (p < minNonZeroP) minNonZeroP = p;
         negLog10 = -Math.log10(p);
       }
     }
 
-    if (n === cap) {
-      rawChrIds = growArray(rawChrIds, Uint16Array);
-      rawPositions = growArray(rawPositions, Float64Array);
-      rawPValues = growArray(rawPValues, Float64Array);
-      rawNegLog10P = growArray(rawNegLog10P, Float64Array);
-      cap *= 2;
-    }
-
-    let cid = chromIdMap.get(chrom);
-    if (cid === undefined) {
-      cid = chromNamesRaw.length;
-      if (cid >= 65535) {
-        throw new GenomicsLimitError('GWAS input exceeds 65,535 distinct contigs/chromosomes');
+    if (iTest >= 0 && testInfo.priority < bestPriority) {
+      if (activeBucket) {
+        const prevCount = activeBucket.getState().n;
+        if (prevCount > 0) recordFilteredTest(activeCategory, prevCount);
       }
-      chromIdMap.set(chrom, cid);
-      chromNamesRaw.push(chrom);
+      bestPriority = testInfo.priority;
+      activeCategory = testInfo.category;
+      activeBucket = createGwasBucket(initialCapacity, bucketOpts);
     }
 
-    rawChrIds[n] = cid;
-    rawPositions[n] = pos;
-    rawPValues[n] = p;
-    rawNegLog10P[n] = negLog10;
-    n += 1;
-
-    const prevMax = chromMax.get(chrom) ?? 0;
-    if (pos > prevMax) chromMax.set(chrom, pos);
-
-    if (p <= suggestiveP) {
-      topHitsRaw.push({
-        snp: iSnp >= 0 ? String(row[iSnp] ?? `${chrom}:${pos}`).trim() : `${chrom}:${pos}`,
-        chrom,
-        pos,
-        p,
-        negLog10P: negLog10,
-      });
-      if (topHitsRaw.length > hitPoolLimit) {
-        topHitsRaw.sort((a, b) => a.p - b.p || (Number.isFinite(b.negLog10P) ? b.negLog10P : Infinity) - (Number.isFinite(a.negLog10P) ? a.negLog10P : Infinity));
-        topHitsRaw.length = maxTopHits;
-      }
-    }
+    const snpLabel = iSnp >= 0 ? String(row[iSnp] ?? `${chrom}:${pos}`).trim() : `${chrom}:${pos}`;
+    activeBucket.add(chrom, pos, p, negLog10, isUnderflow, snpLabel);
   }
 
   function finish({ truncated = false, maxRowsLimit = null } = {}) {
+    const emptyState = {
+      n: 0,
+      underflowCount: 0,
+      minNonZeroP: Infinity,
+      chromNamesRaw: [],
+      chromMax: new Map(),
+      rawChrIds: new Uint16Array(0),
+      rawPositions: new Float64Array(0),
+      rawPValues: new Float64Array(0),
+      rawNegLog10P: new Float64Array(0),
+      topHitsRaw: [],
+    };
+    const bucketState = activeBucket ? activeBucket.getState() : emptyState;
     return finalizeGwas({
-      n,
+      ...bucketState,
       totalRows,
       skippedRows,
-      skippedNonAdd,
-      nonAddTests,
+      activeTestCategory: activeCategory,
+      filteredTestRows,
+      filteredTestNames,
       initialWarnings,
-      underflowCount,
       truncated,
       maxRowsLimit,
       genomeWideP,
       suggestiveP,
       maxTopHits,
-      chromNamesRaw,
-      chromMax,
-      rawChrIds,
-      rawPositions,
-      rawPValues,
-      rawNegLog10P,
-      minNonZeroP,
-      topHitsRaw,
       columns: {
         snp: iSnp >= 0 ? headers[iSnp] : null,
         chrom: headers[iChr],
@@ -829,20 +1031,54 @@ export async function analyzeGwasStream(
   let resolvedDelimiter = delimiter;
   let collector = null;
   let truncated = false;
+  const initialBuffer = [];
+  const PROBE_ROWS = 50;
+
+  function initCollector() {
+    const decimalComma = resolvedDelimiter === ';';
+    const initialWarnings = [];
+    if (initialBuffer.length > 0) {
+      const rCheck = detectRStyleHeader(headers, initialBuffer, { probeLimit: PROBE_ROWS });
+      if (rCheck.isRStyle) {
+        const decision = judgeGwasRStyleShift(headers, initialBuffer, decimalComma);
+        if (decision === 'shift') {
+          const shifted = prependUniqueHeader(headers, 'row_id', '_row_id');
+          headers = shifted.headers;
+          initialWarnings.push(`Detected R-style header without row-name column; prepended "${shifted.name}" header.`);
+        }
+      }
+    }
+    collector = createGwasCollector(headers, {
+      ...analysisOptions,
+      decimalComma,
+      initialWarnings,
+    });
+    for (let i = 0; i < initialBuffer.length; i++) {
+      collector.pushRow(initialBuffer[i]);
+    }
+    initialBuffer.length = 0;
+  }
 
   for await (const line of streamLines(source, { maxDecompressedBytes, signal, onRawBytes })) {
     if (!line.trim()) continue;
     if (headers === null) {
       if (line.trimStart().startsWith('##')) continue;
       if (resolvedDelimiter === 'auto') resolvedDelimiter = detectDelimiter(line);
-      headers = splitDelimitedLine(line, resolvedDelimiter).map((h) => h.trim());
+      headers = trimTrailingEmptyHeaders(splitDelimitedLine(line, resolvedDelimiter).map((h) => h.trim()));
       if (headers.length < 3) {
         throw new GenomicsFormatError('GWAS table must contain at least 3 columns (CHR, BP, P)');
       }
-      collector = createGwasCollector(headers, {
-        ...analysisOptions,
-        decimalComma: resolvedDelimiter === ';',
-      });
+      continue;
+    }
+    if (!collector) {
+      if (initialBuffer.length >= maxRows) {
+        truncated = true;
+        break;
+      }
+      initialBuffer.push(splitDelimitedLine(line, resolvedDelimiter));
+      if (initialBuffer.length >= PROBE_ROWS) {
+        initCollector();
+      }
       continue;
     }
     if (collector.getRowCount() >= maxRows) {
@@ -852,8 +1088,11 @@ export async function analyzeGwasStream(
     collector.pushRow(splitDelimitedLine(line, resolvedDelimiter));
   }
 
-  if (!collector) {
+  if (headers === null) {
     throw new GenomicsFormatError('Empty GWAS summary file', 'EMPTY_TABLE');
+  }
+  if (!collector) {
+    initCollector();
   }
   return collector.finish({ truncated, maxRowsLimit: maxRows });
 }

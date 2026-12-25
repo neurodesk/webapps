@@ -1,4 +1,12 @@
 import { GenomicsFormatError, readBoundedText } from './io.js';
+import {
+  detectDelimitedSep,
+  detectRStyleHeader,
+  parseDecimalNumber,
+  prependUniqueHeader,
+  probeMatrixColumns,
+  trimTrailingEmptyHeaders,
+} from './table-helpers.js';
 
 function splitDelimited(line, sep) {
   const out = [];
@@ -32,21 +40,11 @@ function splitDelimited(line, sep) {
 }
 
 function detectSep(line) {
-  const tabs = (line.match(/\t/g) || []).length;
-  const commas = (line.match(/,/g) || []).length;
-  const semis = (line.match(/;/g) || []).length;
-  if (tabs >= commas && tabs >= semis && tabs > 0) return '\t';
-  if (commas >= semis && commas > 0) return ',';
-  if (semis > 0) return ';';
-  return '\t';
+  return detectDelimitedSep(line);
 }
 
-const DECIMAL_COMMA_RE = /^[+-]?(?:\d+,\d*|\d*,\d+)(?:e[+-]?\d+)?$/i;
-
 function parseCountNumber(cell, decimalComma = false) {
-  if (cell === undefined || cell === null || cell === '') return NaN;
-  const text = decimalComma && DECIMAL_COMMA_RE.test(cell) ? cell.replace(',', '.') : cell;
-  return Number(text);
+  return parseDecimalNumber(cell, { decimalComma });
 }
 
 /** Log-gamma via Lanczos approximation (g = 7, accurate to ~1e-14). */
@@ -319,29 +317,17 @@ function parseDesignTable(text) {
   const lines = String(text ?? '').split(/\r?\n/).filter((l) => l.trim().length > 0 && !l.trim().startsWith('#'));
   if (lines.length < 3) throw new GenomicsFormatError('Design table must contain a header and at least 2 samples.');
   const sep = detectSep(lines[0]);
-  let headers = splitDelimited(lines[0], sep);
+  let headers = trimTrailingEmptyHeaders(splitDelimited(lines[0], sep));
   const warnings = [];
+  const sampleRows = [];
+  for (let r = 1; r < Math.min(lines.length, 21); r++) {
+    sampleRows.push(splitDelimited(lines[r], sep));
+  }
   let rStyleShifted = false;
-  if (headers.length >= 1) {
-    const probeLimit = Math.min(lines.length, 21);
-    let extraColRows = 0;
-    let nonEmptyLastColRows = 0;
-    let exactColRows = 0;
-    for (let r = 1; r < probeLimit; r++) {
-      const cols = splitDelimited(lines[r], sep);
-      if (cols.length === headers.length + 1) {
-        extraColRows += 1;
-        if (cols[cols.length - 1] !== '') nonEmptyLastColRows += 1;
-      } else if (cols.length === headers.length) {
-        exactColRows += 1;
-      }
-    }
-    if (extraColRows > 0 && nonEmptyLastColRows > 0 && exactColRows === 0) {
-      const rowHeader = headers.some((h) => h.toLowerCase() === 'row_id') ? '_row_id' : 'row_id';
-      headers = [rowHeader, ...headers];
-      rStyleShifted = true;
-      warnings.push('Detected R-style header without row-name column in design table; shifted headers by 1.');
-    }
+  if (detectRStyleHeader(headers, sampleRows, { probeLimit: 20 }).isRStyle) {
+    headers = prependUniqueHeader(headers, 'row_id', '_row_id').headers;
+    rStyleShifted = true;
+    warnings.push('Detected R-style header without row-name column in design table; shifted headers by 1.');
   }
   if (headers.length < 2) throw new GenomicsFormatError('Design table requires at least 2 columns (sample ID and condition/group).');
   const sampleIdx = rStyleShifted
@@ -379,7 +365,6 @@ function parseDesignTable(text) {
 }
 
 const SUMMARY_ROW_RE = /^(?:__(?:no_feature|ambiguous|too_low_aQual|not_aligned|alignment_not_unique)|N_(?:unmapped|multimapping|noFeature|ambiguous))$/i;
-const ANNOTATION_COLUMN_RE = /^(?:gene_?name|gene_?symbol|symbol|hgnc_?symbol|mgi_?symbol|gene_?id|ensembl_?id|entrez_?(?:gene_?)?id|transcript_?id|description|gene_?biotype|biotype|gene_?type|chr|chrom|chromosome|seqnames?|start|end|strand|width|length|gene_?length|effective_?length|exon_?length|tx_?length|coord(?:inates)?|locus)$/i;
 
 function isValidCountCell(cell, decimalComma = false) {
   if (cell === undefined || cell === null || cell === '') return false;
@@ -403,11 +388,7 @@ function parseCountMatrix(text, designSampleSet = null) {
   if (lines.length < 3) throw new GenomicsFormatError('Count matrix must contain a header and at least 2 genes.');
   const sep = detectSep(lines[0]);
   const decimalComma = sep === ';';
-  const rawHeaders = splitDelimited(lines[0], sep);
-  // Strip single trailing empty header cell if present (e.g. Excel trailing delimiter)
-  const trimmedHeaders = (rawHeaders.length > 1 && rawHeaders[rawHeaders.length - 1] === '')
-    ? rawHeaders.slice(0, -1)
-    : rawHeaders;
+  const trimmedHeaders = trimTrailingEmptyHeaders(splitDelimited(lines[0], sep));
 
   // Vote across up to 50 valid data rows to distinguish standard (N+1 headers) vs R-style (N sample headers)
   // and disambiguate mixed-width tables using the design table's known sample IDs.
@@ -464,54 +445,26 @@ function parseCountMatrix(text, designSampleSet = null) {
 
   // Probe up to 50 rows to exclude non-numeric or genomic annotation columns (e.g. gene_name, Length, Chr)
   const nCand = candidateNames.length;
-  const validNumCounts = new Int32Array(nCand);
-  const nonNumTextCounts = new Int32Array(nCand);
-  let probedRows = 0;
-  for (let r = 1; r < lines.length && probedRows < 50; r++) {
+  const probedRows = [];
+  for (let r = 1; r < lines.length && probedRows.length < 50; r++) {
     let cols = splitDelimited(lines[r], sep);
     if (cols.length === nCand + 2 && cols[cols.length - 1] === '') {
       cols = cols.slice(0, -1);
     }
     if (cols.length !== nCand + 1 || !cols[0] || SUMMARY_ROW_RE.test(cols[0])) continue;
-    probedRows += 1;
-    for (let j = 0; j < nCand; j++) {
-      const cell = cols[j + 1];
-      if (isValidCountCell(cell, decimalComma)) {
-        validNumCounts[j] += 1;
-      } else if (cell !== '' && !/^(?:na|nan|null|\.?)$/i.test(cell)) {
-        nonNumTextCounts[j] += 1;
-      }
-    }
+    probedRows.push(cols);
   }
 
-  const nonNumericMask = new Uint8Array(nCand);
-  const namedAnnotMask = new Uint8Array(nCand);
-  let numericRemaining = 0;
-  let nonAnnotNumericRemaining = 0;
-  for (let j = 0; j < nCand; j++) {
-    const isNonNumeric = probedRows > 0 && (validNumCounts[j] === 0 || nonNumTextCounts[j] > validNumCounts[j]);
-    if (isNonNumeric) {
-      nonNumericMask[j] = 1;
-    } else {
-      numericRemaining += 1;
-      const isNamedAnnot = ANNOTATION_COLUMN_RE.test(candidateNames[j])
-        && !(designSampleSet && designSampleSet.has(candidateNames[j]));
-      if (isNamedAnnot) namedAnnotMask[j] = 1;
-      else nonAnnotNumericRemaining += 1;
-    }
-  }
-  const dropNamedAnnot = nonAnnotNumericRemaining >= 2;
-  const keptColIndices = [];
-  const sampleNames = [];
-  const droppedColumns = [];
-  for (let j = 0; j < nCand; j++) {
-    if (nonNumericMask[j] || (dropNamedAnnot && namedAnnotMask[j])) {
-      droppedColumns.push(candidateNames[j] || `column_${j + 2}`);
-    } else {
-      keptColIndices.push(j + 1);
-      sampleNames.push(candidateNames[j]);
-    }
-  }
+  const {
+    keptIndices: keptColIndices,
+    keptNames: sampleNames,
+    droppedColumns,
+    numericRemaining,
+  } = probeMatrixColumns(candidateNames, probedRows, {
+    decimalComma,
+    nonNegativeOnly: true,
+    protectedNames: designSampleSet,
+  });
   if (sampleNames.length < 2 || numericRemaining < 2) {
     throw new GenomicsFormatError('Count matrix must have a gene column and at least 2 numeric sample columns.');
   }
@@ -616,7 +569,7 @@ export async function analyzeDifferentialExpression(countsSource, designSource, 
   const mat = parseCountMatrix(countsText, designSampleSet);
   const warnings = [...(design.warnings ?? [])];
   if (mat.droppedColumns?.length > 0) {
-    warnings.push(`Excluded annotation column(s) from count matrix: ${mat.droppedColumns.join(', ')}.`);
+    warnings.push(`Excluded non-numeric or annotation column(s) from count matrix: ${mat.droppedColumns.join(', ')}.`);
   }
   if (mat.skippedSummary > 0) {
     warnings.push(`Skipped ${mat.skippedSummary.toLocaleString()} aligner summary row(s) (e.g. __no_feature, N_unmapped).`);
