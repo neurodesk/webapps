@@ -441,26 +441,31 @@ test("a diagnostic table of ten lines or more is read whole", () => {
 
 test("parses concentration rows marked with LCModel + or - prior outlier flags", () => {
   const tableText = [
-    "$$CONC 8 lines in following concentration table = NCONC+1",
+    "$$CONC 11 lines in following concentration table = NCONC+1",
     "    Conc.  %SD /Cr+PCr  Metabolite",
     "   2.913  12%   0.571+GABA",
     "   7.630  25%   7.63-CrCH2",
     "   0.450  40%   0.120 -CrCH2",
     "   1.200  18%   0.310+-CrCH2",
     "   0.800  30%   0.200--CrCH2",
-    " 2.50E-02 15% 1.2E-02+MM17",
+    " 2.50D-02 15% 1.2D-02+MM17",
+    "   0.000 999%   0.000+Lac",
     "   5.100   4%   1.000 Cr+PCr",
+    "   1.100  10%   0.250 Myo Ins",
+    `   1.000   5%   0.500 ${"X".repeat(5000)}`,
   ].join("\n");
   const { ratioTo, rows } = parseTable(tableText);
   assert.equal(ratioTo, "Cr+PCr");
-  assert.equal(rows.length, 7);
+  assert.equal(rows.length, 9);
   assert.deepEqual(rows[0], { name: "GABA", concentration: 2.913, sdPercent: 12, ratio: 0.571, ratioFlag: "+", combination: false });
   assert.deepEqual(rows[1], { name: "CrCH2", concentration: 7.63, sdPercent: 25, ratio: 7.63, ratioFlag: "-", combination: false });
   assert.deepEqual(rows[2], { name: "-CrCH2", concentration: 0.45, sdPercent: 40, ratio: 0.12, combination: false });
   assert.deepEqual(rows[3], { name: "-CrCH2", concentration: 1.2, sdPercent: 18, ratio: 0.31, ratioFlag: "+", combination: false });
   assert.deepEqual(rows[4], { name: "-CrCH2", concentration: 0.8, sdPercent: 30, ratio: 0.2, ratioFlag: "-", combination: false });
   assert.deepEqual(rows[5], { name: "MM17", concentration: 0.025, sdPercent: 15, ratio: 0.012, ratioFlag: "+", combination: false });
-  assert.deepEqual(rows[6], { name: "Cr+PCr", concentration: 5.1, sdPercent: 4, ratio: 1, combination: true });
+  assert.deepEqual(rows[6], { name: "Lac", concentration: 0, sdPercent: 999, ratio: 0, ratioFlag: "+", combination: false });
+  assert.deepEqual(rows[7], { name: "Cr+PCr", concentration: 5.1, sdPercent: 4, ratio: 1, combination: true });
+  assert.deepEqual(rows[8], { name: "Myo Ins", concentration: 1.1, sdPercent: 10, ratio: 0.25, combination: false });
 
   const shown = presentRows(rows);
   const csv = concentrationsCsv(shown, ratioTo);

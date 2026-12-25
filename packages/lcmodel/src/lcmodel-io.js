@@ -165,23 +165,68 @@ function numbersAfter(lines, start, count) {
   return values;
 }
 
+function decimalNumberEnd(token) {
+  let i = 0;
+  if (token[i] === "+" || token[i] === "-") i += 1;
+  let digits = 0;
+  while (i < token.length && token[i] >= "0" && token[i] <= "9") {
+    i += 1;
+    digits += 1;
+  }
+  if (token[i] === ".") {
+    i += 1;
+    while (i < token.length && token[i] >= "0" && token[i] <= "9") {
+      i += 1;
+      digits += 1;
+    }
+  }
+  if (digits === 0) return -1;
+  if (token[i] === "e" || token[i] === "E" || token[i] === "d" || token[i] === "D") {
+    let j = i + 1;
+    if (token[j] === "+" || token[j] === "-") j += 1;
+    let expDigits = 0;
+    while (j < token.length && token[j] >= "0" && token[j] <= "9") {
+      j += 1;
+      expDigits += 1;
+    }
+    if (expDigits > 0) i = j;
+  }
+  return i;
+}
+
 /** One row of LCModel's concentration table. */
 function parseConcentrationRow(line) {
-  const m = line.match(
-    /^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][+-]?\d+)?)\s+(\d+)%\s+(?:([+-]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][+-]?\d+)?)(?:\s+|([+-]))|(\S+)\s+)(.+?)\s*$/,
-  );
-  if (!m) return null;
-  const concentration = Number(m[1].replace(/[dD]/, "e"));
-  const rawRatio = m[3] ?? m[5];
-  const ratio = Number(rawRatio.replace(/[dD]/, "e"));
-  if (!Number.isFinite(concentration)) return null;
-  const name = m[6].trim();
+  if (typeof line !== "string" || line.length > 4096) return null;
+  const trimmed = line.trim();
+  if (!trimmed) return null;
+  const parts = trimmed.split(/\s+/);
+  if (parts.length < 3 || decimalNumberEnd(parts[0]) !== parts[0].length) return null;
+  const concentration = Number(parts[0].replace(/[dD]/, "e"));
+  if (!Number.isFinite(concentration) || !/^\d+%$/.test(parts[1])) return null;
+  const rest = trimmed.slice(parts[0].length).trimStart().slice(parts[1].length).trimStart();
+  const ratioEnd = decimalNumberEnd(parts[2]);
+  const hasGluedFlag = ratioEnd > 0
+    && ratioEnd + 1 < parts[2].length
+    && (parts[2][ratioEnd] === "+" || parts[2][ratioEnd] === "-");
+  let rawRatio;
+  let ratioFlag = null;
+  let name;
+  if (hasGluedFlag) {
+    rawRatio = parts[2].slice(0, ratioEnd);
+    ratioFlag = parts[2][ratioEnd];
+    name = rest.slice(ratioEnd + 1).trim();
+  } else if (parts.length >= 4) {
+    rawRatio = parts[2];
+    name = rest.slice(rawRatio.length).trim();
+  } else {
+    return null;
+  }
   if (!name) return null;
-  const ratioFlag = m[4] ?? null;
+  const ratio = Number(rawRatio.replace(/[dD]/, "e"));
   return {
     name,
     concentration,
-    sdPercent: Number(m[2]),
+    sdPercent: Number(parts[1].slice(0, -1)),
     ratio: Number.isFinite(ratio) ? ratio : null,
     ...(ratioFlag ? { ratioFlag } : {}),
     combination: name.includes("+"),
