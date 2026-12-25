@@ -15,7 +15,7 @@
 
 Fix microscopy analysis edge cases across seven apps:
 
-- **FRAP Kinetics**: detect unbracketed time units in table headers (such as `Time ms`, `Time, ms`, `t/ms`, and `Time in minutes`), show and warn when seconds are assumed, and read semicolon- or tab-delimited tables that use decimal commas.
+- **FRAP Kinetics**: detect unbracketed time units in table headers (such as `Time ms`, `Time, ms`, `t/ms`, and `Time in minutes`), show and warn when seconds are assumed, and read semicolon- or tab-delimited tables that use decimal commas; tables whose commas could be thousands separators (such as `1,020`) are refused with a message.
 - **Spot detection**: keep floating-point candidate thresholds when the LoG response of a 0–1 scaled float stack is below 1 instead of collapsing the automatic elbow threshold to 0.
 - **StarDist**: refuse float images containing `NaN` or infinite pixels before normalization and inference.
 - **Tile stitching**: show a visible warning in the status bar, output panel, pairs report, and provenance when unlinked tile groups keep their approximate layout positions.
