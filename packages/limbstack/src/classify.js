@@ -107,19 +107,22 @@ function detectNamedMuscleMask(name) {
   return null;
 }
 
+// Any trace of a side, also in a short form or joined to another word: `Lt`, `legL`, `sideRight`, `upright`
+const LEFT_TRACE = /LEFT|(?<![A-Z\d])L(?:F?T|H)?(?![A-Z\d])/;
+const RIGHT_TRACE = /RIGHT|(?<![A-Z\d])R(?:G?T|H)?(?![A-Z\d])/;
+
 /**
  * Side named in the file of a mask of muscle `code`: `left_GM`, `GM_R`, `GM-R` or BIDS `hemi-R`. The marker has to
- * be a field of its own, or belong to hemi, side or the code. Null when unsure, as in `sub-Right_GM`, `GM_R_1`,
- * `right-handed_GM` or a name with both sides: a wrong side is worse than none.
+ * be a field of its own, or belong to hemi, side or the code. Null when unsure, as in `sub-Right_GM`, `GM_R_1`, a
+ * name with a trace of the other side, or one about handedness: a wrong side is worse than none.
  */
 function detectSide(name, code) {
-  const stem = normalizeStem(name).toUpperCase();
-  const mentions = (side) => new RegExp(`(?<![A-Z])${side}|(?<![A-Z\\d])${side[0]}[TH]?(?![A-Z\\d])`).test(stem);
-  if (mentions("LEFT") && mentions("RIGHT")) return null;
+  const stem = normalizeStem(name);
+  const words = stem.replace(/([a-z])(?=[A-Z])/g, "$1 ").toUpperCase();
+  if (words.includes("HAND") || (LEFT_TRACE.test(words) && RIGHT_TRACE.test(words))) return null;
   const start = `(?:^|[\\s._]|(?:^|[\\s._-])(?:HEMI|SIDE|${code})-)`;
-  const word = "(?:LEFT|RIGHT)(?![A-Z]|[\\s._-]*HAND)";
   const letter = `[LR](?=$|[\\s._]+(?![\\s._\\d-])|-${code}(?:[\\s._-]|$))`;
-  const marker = stem.match(new RegExp(`${start}(${word}|${letter})`))?.[1];
+  const marker = stem.toUpperCase().match(new RegExp(`${start}((?:LEFT|RIGHT)(?![A-Z])|${letter})`))?.[1];
   return marker ? (marker[0] === "L" ? "left" : "right") : null;
 }
 
