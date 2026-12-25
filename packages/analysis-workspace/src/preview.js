@@ -1,6 +1,7 @@
 import { decodeNiftiBuffer, readNiftiFrames } from "@neurodesk/webapp-components/file-io";
 import { parseNiftiVolumeHeader } from "@neurodesk/webapp-components/file-io/nifti-volume";
 import { bestNonEmptySlice, robustDisplayWindow } from "./slice-stats.js";
+import { detectSeparator } from "./tables.js";
 
 let tiffModulePromise;
 function loadTiffModule() {
@@ -299,7 +300,7 @@ function parseTablePreview(text, filename) {
     .split("\n")
     .filter((line) => line.trim().length > 0);
   if (!lines.length) return null;
-  const delim = lines[0].includes("\t") ? "\t" : ",";
+  const delim = detectSeparator(lines[0]);
   const split = (line) => line.split(delim).map((cell) => cell.trim().replace(/^"|"$/g, ""));
   const columns = split(lines[0]);
   if (!columns.length) return null;

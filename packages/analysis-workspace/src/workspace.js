@@ -11,11 +11,12 @@ import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { withTableHandoff } from "./tables.js";
 import { buildInputPreview, hasPreviewableInput } from "./preview.js";
 import { showImagePreview, showReport, showSlices } from "./view.js";
+import { describeSplitVolumes, niftiStem, stackMultiContrastVolumes } from "./dicom-stack.js";
 
 const $ = (id) => document.getElementById(id);
 const INPUT_PREVIEW_ROLE = "__input__";
 
-function compute(makeWorker, inputs, parameters, signal) {
+function compute(makeWorker, inputs, parameters, signal, meta) {
   return new Promise((resolve, reject) => {
     signal.throwIfAborted();
     const worker = makeWorker();
@@ -30,11 +31,23 @@ function compute(makeWorker, inputs, parameters, signal) {
     worker.onerror = (e) => finish(new Error(e.message || "Worker could not start."));
     worker.onmessage = ({ data }) => finish(data.error ? new Error(data.error) : null, data);
     try {
-      worker.postMessage({ inputs, parameters });
+      worker.postMessage({ inputs, parameters, meta });
     } catch (error) {
       finish(error);
     }
   });
+}
+
+function timingParameterFor(key, parameters) {
+  const candidates =
+    key === "EchoTime"
+      ? ["times", "echoTimesMs", "timesMs"]
+      : key === "InversionTime"
+      ? ["inversionTimesMs"]
+      : key === "FlipAngle"
+      ? ["flipAnglesDeg"]
+      : [];
+  return candidates.find((name) => Object.hasOwn(parameters, name)) ?? null;
 }
 
 export function createAnalysis({
@@ -45,6 +58,7 @@ export function createAnalysis({
   readImageFiles,
   makeWorker,
   inputRequirements,
+  orderFiles,
   toolbar,
   info,
   log,
@@ -66,16 +80,64 @@ export function createAnalysis({
   let controller;
   let generation = 0;
   let previewToken = 0;
+  let loadError = false;
+  const userOrdered = new Set();
+  const orderWarnings = new Map();
   const previewCache = new WeakMap();
   const imports = new Map();
   function cancelImports() {
     for (const pending of imports.values()) pending.abort();
     imports.clear();
   }
-  async function readScan(files, signal) {
-    const images = await readImageFiles(files, { signal });
-    if (images.length !== 1) throw new Error("Choose one NIfTI or one DICOM series per scan field.");
-    return images;
+  async function readScan(role, spec, files, signal) {
+    const outputs = await readImageFiles(files, { signal, niftiOnly: false });
+    const sidecars = new Map();
+    const niftis = [];
+    for (const file of outputs) {
+      if (/\.json$/i.test(file?.name || "")) {
+        sidecars.set(niftiStem(file.name), file);
+      } else if (!/(?:^|\.)(?:bvals?|bvecs?)$/i.test(file?.name || "")) {
+        niftis.push(file);
+      }
+    }
+    if (niftis.length === 1) {
+      return { files: niftis, prefill: null, note: null };
+    }
+    if (!niftis.length) {
+      throw new Error("Choose one NIfTI or one DICOM series per scan field.");
+    }
+    const expects4D = /\b4D\b/i.test(spec.description) || role === "echoes";
+    if (!expects4D) {
+      const split = await describeSplitVolumes(niftis, sidecars);
+      if (split.isMultiEcho) {
+        throw new Error(
+          "This DICOM series was split into " +
+            split.count +
+            " echoes. Choose a single 3D volume for " +
+            spec.description +
+            "."
+        );
+      }
+      throw new Error("Choose one NIfTI or one DICOM series per scan field (found " + niftis.length + " volumes).");
+    }
+    const stacked = await stackMultiContrastVolumes(niftis, sidecars, { role, description: spec.description });
+    const param = timingParameterFor(stacked.key, operation.parameters);
+    const prefill = param ? { param, value: stacked.values.join(",") } : null;
+    const note =
+      "Stacked " +
+      stacked.count +
+      " " +
+      stacked.label +
+      (prefill ? " (" + stacked.key + ": " + prefill.value + (stacked.unit ? " " + stacked.unit : "") + ")" : "");
+    return { files: [stacked.file], prefill, note, count: stacked.count, label: stacked.label };
+  }
+  function applyInitialOrder(role, files) {
+    orderWarnings.delete(role);
+    userOrdered.delete(role);
+    if (!orderFiles?.[role] || files.length < 2) return files;
+    const ordered = orderFiles[role](files);
+    if (ordered.warning) orderWarnings.set(role, ordered.warning);
+    return ordered.files;
   }
   $("viewer").prepend(toolbar);
   $("viewer").append(log);
@@ -223,6 +285,57 @@ export function createAnalysis({
     }
     return false;
   }
+  function renderOrderList(info, role, selected, busy) {
+    info.replaceChildren();
+    const list = document.createElement("div");
+    list.setAttribute("role", "list");
+    list.setAttribute("aria-label", "Visit order");
+    selected.forEach((file, index) => {
+      const row = document.createElement("div");
+      row.className = "nd-volume-toggle";
+      row.setAttribute("role", "listitem");
+      const label = document.createElement("span");
+      label.className = "nd-stage-label";
+      label.textContent = index + 1 + ". " + file.name;
+      const up = document.createElement("button");
+      up.type = "button";
+      up.className = "nd-btn nd-btn-secondary nd-btn-sm";
+      up.textContent = "↑";
+      up.setAttribute("aria-label", "Move " + file.name + " earlier");
+      up.disabled = busy || index === 0;
+      up.onclick = () => moveFile(role, index, index - 1);
+      const down = document.createElement("button");
+      down.type = "button";
+      down.className = "nd-btn nd-btn-secondary nd-btn-sm";
+      down.textContent = "↓";
+      down.setAttribute("aria-label", "Move " + file.name + " later");
+      down.disabled = busy || index === selected.length - 1;
+      down.onclick = () => moveFile(role, index, index + 1);
+      row.append(label, up, down);
+      list.append(row);
+    });
+    info.append(list);
+    const warning = orderWarnings.get(role);
+    if (warning) {
+      const warn = document.createElement("span");
+      warn.textContent = warning;
+      info.append(warn);
+    }
+  }
+  function moveFile(role, from, to) {
+    const list = inputs[role];
+    if (!list || from < 0 || to < 0 || from >= list.length || to >= list.length) return;
+    const next = [...list];
+    const [item] = next.splice(from, 1);
+    next.splice(to, 0, item);
+    inputs[role] = next;
+    userOrdered.add(role);
+    orderWarnings.delete(role);
+    invalidate();
+    progress.reset("Visit order updated");
+    sync();
+    void showInputPreview();
+  }
   function sync() {
     const busy = !!controller;
     const { activeRoles, requiredRoles } = activeInputRules();
@@ -239,19 +352,39 @@ export function createAnalysis({
       field.disabled = busy;
       field.setHasFiles(selected.length > 0);
       const info = $(role + "Files");
-      info.textContent =
-        selected.length > 3
-          ? selected.length + " files · " + selected[0].name + " …"
-          : selected.map((f) => f.name).join(", ");
-      info.hidden = !selected.length;
       const minRequired = !active ? 0 : requiredRoles ? (requiredRoles.has(role) ? Math.max(1, spec.minimum) : spec.minimum) : spec.minimum;
-      if (selected.length < minRequired) missing.push(spec.description);
+      const shortCount = selected.length > 0 && selected.length < minRequired;
+      if (orderFiles?.[role] && selected.length > 1) {
+        renderOrderList(info, role, selected, busy);
+      } else {
+        const baseText =
+          selected.length > 3
+            ? selected.length + " files · " + selected[0].name + " …"
+            : selected.map((f) => f.name).join(", ");
+        info.textContent = shortCount
+          ? baseText + " · Choose at least " + minRequired + " files"
+          : baseText;
+      }
+      info.hidden = !selected.length;
+      if (selected.length < minRequired) {
+        missing.push(
+          shortCount
+            ? "at least " + minRequired + " files for " + spec.description
+            : spec.description
+        );
+      }
       const clear = $(role + "Clear");
       if (clear) clear.hidden = !selected.length || busy;
     }
     exampleControl.setDisabled(busy);
     for (const key of Object.keys(operation.parameters)) $(key).disabled = busy;
-    $("runButton").disabled = busy || imports.size > 0 || missing.length > 0;
+    const runBtn = $("runButton");
+    runBtn.disabled = busy || imports.size > 0 || missing.length > 0;
+    if (missing.length) {
+      runBtn.title = "Choose " + missing[0];
+    } else {
+      runBtn.removeAttribute("title");
+    }
     $("emptyState").textContent = missing.length
       ? "Choose " + missing[0]
       : busy
@@ -263,6 +396,7 @@ export function createAnalysis({
     $("fileInfo").textContent = count + (count === 1 ? " file selected" : " files selected");
   }
   function failure(error) {
+    loadError = true;
     const message = error.name === "AbortError" ? "Cancelled" : error.message;
     progress.end(message, { success: false });
     if (error.name !== "AbortError") progress.setError(message);
@@ -289,8 +423,12 @@ export function createAnalysis({
         if (!file?.size) throw new Error("Missing " + entry.name);
         (next[entry.role] ??= []).push(file);
       }
-      for (const [role, group] of Object.entries(next)) validate(role, group);
+      for (const [role, group] of Object.entries(next)) {
+        validate(role, group);
+        next[role] = applyInitialOrder(role, group);
+      }
       invalidate();
+      loadError = false;
       inputs = next;
       beforeExample ??= Object.fromEntries(Object.keys(operation.parameters).map((key) => [key, $(key).value]));
       setParameters(example.automation?.parameters);
@@ -341,25 +479,44 @@ export function createAnalysis({
           inputs = {};
         }
         delete inputs[role];
+        let scanInfo = null;
         if (scan && files.length) {
           const conversion = new AbortController();
           imports.set(role, conversion);
           sync();
           progress.begin("Reading " + spec.description);
-          files = await readScan(files, conversion.signal);
+          scanInfo = await readScan(role, spec, files, conversion.signal);
+          files = scanInfo.files;
           if (own !== revision || current !== generation || conversion.signal.aborted) return;
           imports.delete(role);
         }
         validate(role, files);
-        if (files.length) inputs[role] = files;
+        if (files.length) {
+          inputs[role] = applyInitialOrder(role, files);
+        } else {
+          userOrdered.delete(role);
+          orderWarnings.delete(role);
+        }
+        if (scanInfo?.prefill) {
+          $(scanInfo.prefill.param).value = scanInfo.prefill.value;
+        }
+        if (scanInfo?.note) {
+          log.log(scanInfo.note);
+        }
+        loadError = false;
         if (beforeExample && !Object.keys(inputs).length) {
           setParameters(beforeExample);
           beforeExample = undefined;
         }
         if (!imports.size) {
-          progress.reset(
-            files.length ? "Loaded " + files[0].name : Object.keys(inputs).length ? "Ready" : "Drag and drop files"
-          );
+          const loadedLabel = scanInfo?.count
+            ? "Loaded " + files[0].name + " (" + scanInfo.count + " " + scanInfo.label + ")"
+            : files.length
+            ? "Loaded " + files[0].name
+            : Object.keys(inputs).length
+            ? "Ready"
+            : "Drag and drop files";
+          progress.reset(loadedLabel);
         }
       } catch (error) {
         if (own === revision && current === generation) failure(error);
@@ -383,7 +540,9 @@ export function createAnalysis({
   $("exampleControl").append(exampleControl);
   $("taskSection").addEventListener("input", () => {
     invalidate();
-    progress.reset("Settings changed");
+    if (!loadError || Object.keys(inputs).length) {
+      progress.reset("Settings changed");
+    }
     sync();
     void showInputPreview({ allowTable: false });
   });
@@ -395,10 +554,13 @@ export function createAnalysis({
     exampleControl.cancel();
     const wasResult = activeViewKind === "result";
     if (request.inputs) {
-      inputs = { ...request.inputs };
+      inputs = Object.fromEntries(
+        Object.entries(request.inputs).map(([role, group]) => [role, applyInitialOrder(role, group)])
+      );
       beforeExample = undefined;
       setParameters(request.parameters);
     }
+    loadError = false;
     if (request.inputs || wasResult) invalidate();
     else clearResults();
     controller = new AbortController();
@@ -418,7 +580,8 @@ export function createAnalysis({
           }
         }
       }
-      const result = await compute(makeWorker, runInputs, runParameters, signal);
+      const meta = userOrdered.size ? { userOrderedRoles: [...userOrdered] } : {};
+      const result = await compute(makeWorker, runInputs, runParameters, signal, meta);
       signal.throwIfAborted();
       output = result;
       results.render(Object.fromEntries(Object.entries(result.results).map(([role, item]) => [role, withTableHandoff(item)])));
