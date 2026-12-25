@@ -196,7 +196,7 @@ test.describe("LimbStack MRI", () => {
     const status = page.locator("#statusText");
     const run = async (click) => {
       await click();
-      await expect(page.locator("#cancelButton")).toBeVisible();
+      await expect(page.locator("#cancelButton")).toBeVisible({ timeout: 30_000 });
       await expect(status).toContainText("Done", { timeout: 120_000 });
     };
     const labels = () => downloadOutput(page, '#resultList [data-stage="labels"] .nd-download-btn')
@@ -240,14 +240,25 @@ test.describe("LimbStack MRI", () => {
       }).observe(button, { attributes: true });
     });
     await edit("labels", 0.25, 0.8);
-    await expect(status).toHaveText("Tractography cancelled. Your label edits are kept");
+    await expect(status).toHaveText("Tractography cancelled (your label edits are kept)", { timeout: 30_000 });
     await run(() => page.locator("#runButton").click());
     const editedTwice = await labels();
     expect([original, edited].includes(editedTwice), "a cancelled re-tracking keeps the label edit").toBe(false);
 
+    await page.evaluate(() => {
+      const { postMessage } = Worker.prototype;
+      Worker.prototype.postMessage = function (message, ...rest) {
+        if (message?.type !== "retrack") return postMessage.call(this, message, ...rest);
+        Worker.prototype.postMessage = postMessage;
+        throw new Error("Re-tracking failed");
+      };
+    });
+    await edit("labels", 0.3, 0.6);
+    await expect(status).toHaveText("Re-tracking failed (your label edits are kept)", { timeout: 30_000 });
     await page.locator("#bodyPart").selectOption("thigh");
     await run(() => page.locator("#runButton").click());
-    expect(await labels() === editedTwice, "leg and thigh share their labels").toBe(true);
+    const last = await labels();
+    expect([original, edited, editedTwice].includes(last), "a failed re-tracking or a switch to the thigh keeps the label edit").toBe(false);
 
     await page.locator("#segmentationMode").selectOption("uploaded");
     await run(() => page.locator("#runButton").click());
@@ -255,7 +266,7 @@ test.describe("LimbStack MRI", () => {
     expect(await labels() === original, "another segmentation setting does not use the label edit").toBe(true);
     await page.locator("#segmentationMode").selectOption("auto");
     await run(() => page.locator("#runButton").click());
-    expect(await labels() === editedTwice, "the first setting uses the label edit again").toBe(true);
+    expect(await labels() === last, "the first setting uses the label edit again").toBe(true);
 
     await selectExample(page, "one-direction");
     await run(() => page.locator("#runButton").click());

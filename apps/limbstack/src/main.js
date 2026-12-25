@@ -1249,6 +1249,7 @@ async function runRetrack(editedLabelsBytes = null) {
 
   const options = readUiOptions();
   const worker = activeWorker;
+  const kept = editedLabelsBytes ? " (your label edits are kept)" : "";
   try {
     const result = await new Promise((resolve, reject) => {
       const onAbort = () => {
@@ -1291,10 +1292,10 @@ async function runRetrack(editedLabelsBytes = null) {
   } catch (error) {
     if (error.name === "AbortError") {
       progress.reset("Tractography cancelled");
-      setStatus(`Tractography cancelled${editedLabelsBytes ? ". Your label edits are kept" : ""}`);
+      setStatus(`Tractography cancelled${kept}`);
     } else {
       progress.reset("Tractography failed");
-      setStatus(error.message, true);
+      setStatus(`${error.message}${kept}`, true);
     }
   } finally {
     activeAbort = null;
