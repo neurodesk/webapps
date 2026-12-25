@@ -54,7 +54,12 @@ function safeRString(text, fallback = 'strategus_study') {
 }
 
 function safeFileStem(text, fallback = 'strategus_spec') {
-  const cleaned = stripControlChars(text, '').replace(/[^\p{L}\p{N}_.-]+/gu, '_').replace(/^_+|_+$/g, '').slice(0, 80);
+  const normalized = stripControlChars(text, '').replace(/[^\p{L}\p{N}_.-]+/gu, '_');
+  let start = 0;
+  while (start < normalized.length && normalized[start] === '_') start += 1;
+  let end = normalized.length;
+  while (end > start && normalized[end - 1] === '_') end -= 1;
+  const cleaned = normalized.slice(start, end).slice(0, 80);
   return cleaned || fallback;
 }
 
@@ -653,7 +658,9 @@ export function runStrategusStudio(bundle, params = {}) {
 
   const overallStatus = modulesFail > 0 ? 'FAIL' : (modulesWarn > 0 ? 'WARNING' : 'PASS');
   const primaryName = bundle.fileNames?.[0] ?? jsonArtifacts[0]?.name ?? 'omop';
-  const specStem = safeFileStem(primaryName.replace(/\.[^.]+$/, ''), 'omop');
+  const dotIdx = primaryName.lastIndexOf('.');
+  const baseName = dotIdx >= 0 && dotIdx < primaryName.length - 1 ? primaryName.slice(0, dotIdx) : primaryName;
+  const specStem = safeFileStem(baseName, 'omop');
   const specFilename = `${specStem}_omop-strategus-studio_governed_strategus.json`;
 
   const rScript = [
