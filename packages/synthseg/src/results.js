@@ -165,7 +165,6 @@ export function looksLikeCt(voxels) {
     || belowAir / valid >= 0.05
     || aboveBone / valid >= 0.05
     || midNeg / valid >= 0.15
-    || zeroExact / valid >= 0.25
   ) {
     return false;
   }
@@ -173,9 +172,11 @@ export function looksLikeCt(voxels) {
   const symmetricZeroBg = nearZeroNeg >= 0.35 * brainHu;
   if (symmetricZeroBg) return false;
 
-  const hasAirAndSoft = airHu / valid >= 0.01 && brainHu / valid >= 0.01;
+  const nonZeroValid = valid - zeroExact;
+  const hasAirAndSoft = airHu / valid >= 0.01 && nonZeroValid > 0 && brainHu / nonZeroValid >= 0.01;
   const hasCroppedOrClippedCt = (
-    minValid <= -50
+    zeroExact / valid < 0.25
+    && minValid <= -50
     && (airHu + midNeg + clippedFloor + fatNeg) / valid >= 0.01
     && brainHu / valid >= 0.05
     && brainHu > midPos
