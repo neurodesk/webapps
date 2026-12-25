@@ -5,6 +5,7 @@ import {
   computeFallbackAffine,
   parseNiftiVolumeHeader,
   readNiftiVolume,
+  readNiftiVolumeAsync,
   writeNiftiVolume,
 } from '../src/file-io/nifti-volume.js';
 
@@ -394,4 +395,44 @@ test('near-180 degree qform matches NiBabel 5.3.3 fillpositive thresholds for NI
     qoffset: [0, 0, 0],
   });
   assert.throws(() => parseNiftiVolumeHeader(rawN2Bad), /Invalid NIfTI quaternion in qform/);
+});
+
+test('allowSingleSlice accepts 3D single-slice and 2D dim[0]=2 volumes while default mode refuses them', () => {
+  const oneSlice3d = makeNifti1Raw({ dims: [4, 3, 1], sformCode: 1 });
+  assert.throws(() => readNiftiVolume(oneSlice3d), /Unsupported image dimensions: 4x3x1/);
+  const vol3d = readNiftiVolume(oneSlice3d, { allowSingleSlice: true });
+  assert.deepEqual(vol3d.dims, [4, 3, 1]);
+  assert.equal(vol3d.data.length, 12);
+
+  const twoD = makeNifti1Raw({ dims: [4, 3, 1], sformCode: 1 });
+  const dv = new DataView(twoD.buffer, twoD.byteOffset, twoD.byteLength);
+  dv.setInt16(40, 2, true); // dim[0] = 2
+  dv.setInt16(46, 0, true); // dim[3] = 0 (common in 2D NIfTI)
+  assert.throws(() => readNiftiVolume(twoD), /dim\[0\]=2/);
+  const vol2d = readNiftiVolume(twoD, { allowSingleSlice: true });
+  assert.deepEqual(vol2d.dims, [4, 3, 1]);
+  assert.equal(vol2d.data.length, 12);
+});
+
+test('allowNaN preserves NaN background voxels and reports nanCount while still rejecting infinities', () => {
+  const values = Array.from({ length: 16 }, (_, i) => (i < 3 ? Number.NaN : i));
+  const withNaN = makeNifti1Raw({ dims: [2, 2, 4], datatype: 16, sformCode: 1, values });
+  assert.throws(() => readNiftiVolume(withNaN), /non-finite/);
+  const vol = readNiftiVolume(withNaN, { allowNaN: true });
+  assert.equal(vol.nanCount, 3);
+  assert.ok(Number.isNaN(vol.data[0]));
+  assert.equal(vol.data[3], 3);
+
+  const withInf = makeNifti1Raw({ dims: [2, 2, 4], datatype: 16, sformCode: 1, values: [Infinity, ...values.slice(1)] });
+  assert.throws(() => readNiftiVolume(withInf, { allowNaN: true }), /non-finite/);
+});
+
+test('readNiftiVolumeAsync reports truncated gzip clearly rather than Failed to fetch', async () => {
+  const raw = makeNifti1Raw({ dims: [4, 4, 4], sformCode: 1 });
+  const gz = gzipSync(raw);
+  const truncated = gz.subarray(0, Math.floor(gz.length / 2));
+  await assert.rejects(
+    readNiftiVolumeAsync(truncated),
+    (err) => /truncated|damaged/i.test(err.message) && !/Failed to fetch/i.test(err.message),
+  );
 });

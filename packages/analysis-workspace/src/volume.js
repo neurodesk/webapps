@@ -26,26 +26,56 @@ export function checkLabels(values) {
   return [...ids].sort((a, b) => a - b);
 }
 
-function checkGeometry(v) {
-  if (!(v.xyztUnits & 7) || (v.xyztUnits & 7) > 3 || v.affineSource === "fallback") {
-    throw new Error("Physical measurements need a coded NIfTI affine and spatial units.");
+function checkGeometry(v, name = "") {
+  const prefix = name ? `${name}: ` : "";
+  const unit = v.xyztUnits & 7;
+  if (unit > 3 || v.affineSource === "fallback") {
+    throw new Error(
+      `${prefix}Physical measurements need a coded NIfTI affine (sform or qform) and valid spatial units (mm, m, or µm).`
+    );
   }
   if (v.affine.flat().some((x) => !Number.isFinite(x)) || Math.abs(affineDeterminant3(v.affine)) < 1e-12)
-    throw new Error("Invalid spatial transform.");
+    throw new Error(`${prefix}Invalid spatial transform.`);
   return v;
 }
 
+export function volumeWarnings(volumes) {
+  const list = Array.isArray(volumes) ? volumes.filter(Boolean) : [volumes].filter(Boolean);
+  const warnings = [];
+  const unitless = list.filter((v) => v.assumedUnitsMm);
+  if (unitless.length) {
+    const names = unitless.map((v) => v.fileName).filter(Boolean);
+    warnings.push(
+      names.length
+        ? `Spatial units unspecified (xyzt_units=0) in ${names.join(", ")}; assumed millimetres.`
+        : "Spatial units unspecified (xyzt_units=0); assumed millimetres."
+    );
+  }
+  const nanTotal = list.reduce((sum, v) => sum + (v.nanCount || 0), 0);
+  if (nanTotal > 0) {
+    warnings.push(`Excluded ${nanTotal} NaN ${nanTotal === 1 ? "voxel" : "voxels"}.`);
+  }
+  return warnings;
+}
+
 export async function volume(file, reference) {
-  const v = checkGeometry(
-    await readNiftiVolumeAsync(await file.arrayBuffer(), { maxVoxels: 64 * 1024 * 1024 })
-  );
+  const raw = await readNiftiVolumeAsync(await file.arrayBuffer(), {
+    maxVoxels: 64 * 1024 * 1024,
+    allowSingleSlice: true,
+    allowNaN: true,
+  });
+  const v = checkGeometry(raw, file?.name);
   if (reference) requireGrid(reference, v);
-  return v;
+  return {
+    ...v,
+    fileName: file?.name || "",
+    assumedUnitsMm: (v.xyztUnits & 7) === 0,
+  };
 }
 
 export async function series(file) {
   const bytes = await decodeNiftiBuffer(await file.arrayBuffer(), { maxBytes: 512 * 1024 * 1024 });
-  const geometry = checkGeometry(parseNiftiVolumeHeader(bytes));
+  const geometry = checkGeometry(parseNiftiVolumeHeader(bytes), file?.name);
   const dims = geometry.dims;
   if (
     dims[0] !== 4 ||
@@ -54,8 +84,23 @@ export async function series(file) {
   )
     throw new Error("Choose a 4D NIfTI series of up to 128 million samples.");
   const { data, frames } = readNiftiFrames(bytes);
-  if (!data.every(Number.isFinite)) throw new Error("The series contains non-finite values.");
-  return { ...geometry, dims: dims.slice(1, 4), data, frames };
+  let nanCount = 0;
+  for (let i = 0; i < data.length; i++) {
+    const v = data[i];
+    if (Number.isNaN(v)) nanCount++;
+    else if (!Number.isFinite(v)) {
+      throw new Error(`${file?.name ? `${file.name}: ` : ""}The series contains infinite or float32-overflowing values.`);
+    }
+  }
+  return {
+    ...geometry,
+    dims: dims.slice(1, 4),
+    data,
+    frames,
+    nanCount,
+    fileName: file?.name || "",
+    assumedUnitsMm: (geometry.xyztUnits & 7) === 0,
+  };
 }
 
 export function voxelSize({ affine }) {

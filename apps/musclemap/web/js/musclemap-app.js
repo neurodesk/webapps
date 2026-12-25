@@ -651,27 +651,43 @@ class MuscleMapApp {
     // The input set calls onFilesChanged in the same turn. Mark this file
     // immediately so the list refresh does not start a second preview.
     this.inputFile = file;
+    this._invalidInputFiles ??= new WeakSet();
     await this.maskEditor.cancel();
     if (this.inputFile !== file) return;
+    let loaded = false;
     if (this.isViewerAvailable()) {
-      const loaded = await this.viewerController.loadBaseVolume(file);
+      loaded = await this.viewerController.loadBaseVolume(file);
       if (this.inputFile !== file) return;
       if (loaded) {
         this.fallbackPreview?.clear?.();
-      } else {
-        await this.renderFallbackPreview(file, { stageName: 'Input image' });
+      } else if (!this.viewerController?.lastLoadError) {
+        loaded = Boolean(await this.renderFallbackPreview(file, { stageName: 'Input image' }));
       }
       this.syncWindowControls();
     } else {
-      await this.renderFallbackPreview(file, { stageName: 'Input image' });
+      loaded = Boolean(await this.renderFallbackPreview(file, { stageName: 'Input image' }));
     }
 
     if (this.inputFile !== file) return;
+    if (loaded) {
+      this._invalidInputFiles.delete(file);
+      if (document.getElementById('statusText')?.classList.contains('error')) {
+        this.progress.reset('Drag and drop files');
+      } else {
+        this.setStatusError(false);
+      }
+    } else {
+      this._invalidInputFiles.add(file);
+      const reason = this.viewerController?.lastLoadError?.message
+        || this.fallbackPreview?.lastError?.message
+        || 'the file is truncated or unreadable';
+      this.progress.setError(`Could not read ${file.name}: ${reason}`);
+    }
     if (typeof this.syncRunButtonState === 'function') {
       this.syncRunButtonState();
     } else {
       const runBtn = this.elements?.runButton || document.getElementById('runSegmentation');
-      if (runBtn) runBtn.disabled = false;
+      if (runBtn) runBtn.disabled = !loaded;
     }
 
     this.currentResultTab = 'input';
@@ -795,7 +811,10 @@ class MuscleMapApp {
   syncRunButtonState() {
     const runBtn = document.getElementById('runSegmentation');
     if (runBtn) {
-      runBtn.disabled = this.isActionLocked() || this.fileIOController.getSegmentEntries().length === 0;
+      const validSegments = this.fileIOController
+        .getSegmentEntries()
+        .filter(entry => !this._invalidInputFiles?.has(entry.file));
+      runBtn.disabled = this.isActionLocked() || validSegments.length === 0;
     }
   }
 

@@ -13,14 +13,30 @@ export class MuscleMapViewer extends ViewerController {
   }
 
   async loadBaseVolume(file, options = {}) {
-    let displayFile = await this.createBaseDisplayFile(file);
+    this.lastLoadError = null;
+    let displayFile = file;
+    try {
+      displayFile = await this.createBaseDisplayFile(file);
+    } catch (error) {
+      this.lastLoadError = error;
+      this.updateOutput(`Error loading ${file.name}: ${error.message}`);
+      return false;
+    }
     let loaded = await super.loadBaseVolume(displayFile, options);
     if (!loaded && displayFile === file && this.isNiftiFile(file)) {
+      const initialError = this.lastLoadError;
       this.updateOutput('Retrying viewer load with an 8-bit display preview...');
-      displayFile = await this.createBaseDisplayFile(file, true);
-      loaded = await super.loadBaseVolume(displayFile, options);
+      try {
+        displayFile = await this.createBaseDisplayFile(file, true);
+        loaded = await super.loadBaseVolume(displayFile, options);
+      } catch (error) {
+        this.lastLoadError = error || initialError;
+        this.updateOutput(`Error loading ${file.name}: ${this.lastLoadError.message}`);
+        loaded = false;
+      }
     }
     if (loaded) {
+      this.lastLoadError = null;
       this.currentBaseFile = file;
       this.currentBaseDisplayFile = displayFile;
       this.currentFile = file;

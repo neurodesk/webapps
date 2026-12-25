@@ -36,6 +36,12 @@ test('loadVolumeStack reports a failed base load and clears partial state', asyn
   assert.equal(await viewer.loadVolumeStack([{ file: file('base.nii'), stage: 'input' }]), false);
   assert.deepEqual(nv.volumes, []);
   assert.equal(viewer.currentVolumeStackSignature, null);
+  assert.match(viewer.lastLoadError?.message ?? '', /base failed/);
+
+  // A subsequent successful load clears lastLoadError.
+  const okViewer = new ViewerController({ nv: niivue() });
+  assert.equal(await okViewer.loadBaseVolume(file('ok.nii')), true);
+  assert.equal(okViewer.lastLoadError, null);
 });
 
 test('loadVolumeStack reports a failed overlay load and clears the loaded base', async () => {

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { gzipSync } from 'node:zlib';
 import {
   FileIOController,
   allocateNifti,
@@ -10,6 +11,7 @@ import {
   createRgb24Nifti,
   createNiftiHeaderFromVolume,
   createNiftiFromVolume,
+  decodeNiftiBuffer,
   filesFromDataTransferItems,
   isNiftiFile,
   parseNiftiHeader,
@@ -400,4 +402,21 @@ test('createNiftiFromData keeps exact raw max by default and supports opt-in rob
   for (let i = 0; i < 140; i++) labels16[i] = 1 + (i % 50);
   labels16[140] = 2035;
   assert.equal(calMaxOf(createNiftiFromData(labels16, header)), 2035);
+});
+
+test('decodeNiftiBuffer reports truncated gzip cleanly instead of Failed to fetch and readNiftiImageData reports truncated payloads', async () => {
+  const valid = createNiftiFromVolume({ dims: [4, 4, 4], img: new Float32Array(64) });
+  const gz = gzipSync(new Uint8Array(valid));
+  const truncatedGz = gz.subarray(0, Math.floor(gz.length / 2));
+  await assert.rejects(
+    decodeNiftiBuffer(truncatedGz),
+    (err) => /truncated|damaged/i.test(err.message) && !/Failed to fetch/i.test(err.message),
+  );
+  // Valid gzip still decodes completely.
+  const full = await decodeNiftiBuffer(gz);
+  assert.equal(full.byteLength, valid.byteLength);
+
+  // Uncompressed NIfTI cut short in its voxel payload reports truncation, not "Invalid image size."
+  const truncatedRaw = valid.slice(0, valid.byteLength - 16);
+  assert.throws(() => readNiftiImageData(truncatedRaw), /truncated/i);
 });

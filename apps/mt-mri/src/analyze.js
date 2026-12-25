@@ -1,5 +1,5 @@
 import { analyzeMtVolumes } from "@neurodesk/mt-mri";
-import { volume, checkLabels, voxelSize, imageResult } from "@neurodesk/analysis-workspace/volume";
+import { volume, checkLabels, voxelSize, imageResult, volumeWarnings } from "@neurodesk/analysis-workspace/volume";
 import { table } from "@neurodesk/analysis-workspace/tables";
 
 function numVal(v) {
@@ -103,7 +103,8 @@ export async function analyze(inputs, params) {
       `${result.overall.mtr.count}/${result.overall.maskedVoxels} valid voxels`,
       `median MTR = ${result.overall.mtr.median !== null ? result.overall.mtr.median.toFixed(1) + "%" : "n/a"}`,
     ];
-    if (result.warnings.length) noteParts.push(result.warnings.join(" "));
+    const allWarnings = [...volumeWarnings([mtwVol, pdwVol, t1wVol, b1Vol, maskVol]), ...result.warnings];
+    if (allWarnings.length) noteParts.push(allWarnings.join(" "));
 
     return {
       tables: { metrics: metricsTable },
@@ -115,7 +116,7 @@ export async function analyze(inputs, params) {
         maskSource: result.maskSource,
         foregroundThreshold: result.foregroundThreshold,
         exclusions: result.exclusions,
-        warnings: result.warnings,
+        warnings: allWarnings,
         overall: result.overall,
         regions: result.regions,
       },
@@ -182,7 +183,8 @@ export async function analyze(inputs, params) {
   if (result.exportMtr && w.mtr?.median !== null) {
     noteParts.push(`MTR = ${w.mtr.median.toFixed(1)}%`);
   }
-  if (result.warnings.length) noteParts.push(result.warnings.join(" "));
+  const allWarnings = [...volumeWarnings([mtwVol, pdwVol, t1wVol, b1Vol, maskVol]), ...result.warnings];
+  if (allWarnings.length) noteParts.push(allWarnings.join(" "));
 
   return {
     tables: { metrics: metricsTable },
@@ -196,7 +198,7 @@ export async function analyze(inputs, params) {
       maskSource: result.maskSource,
       foregroundThreshold: result.foregroundThreshold,
       exclusions: result.exclusions,
-      warnings: result.warnings,
+      warnings: allWarnings,
       overall: result.overall,
       regions: result.regions,
     },

@@ -17,7 +17,8 @@
     "SeedSeg loads dicompare's controller, worker and schema from the locally staged web/vendor/dicompare copies. The rewrite points any remaining upstream reference to dicompare.neurodesk.org, which stopped serving in October 2026, at https://webapps.neurodesk.org/dicompare instead.",
     "Keep NiiVue on the app's own origin: web/index.html loads wasm/niivue.umd.js, which prebuild fetches and checksums through runtime-assets/manifest.json (niivue-umd). Upstream loads it from unpkg with a classic script; when that request fails the page has no `niivue` global and startup throws. Do not restore the CDN script tag; move the manifest pin when upstream changes the NiiVue version.",
     "Keep the shared selector and pinned PROSTATEx T1 acquisition. Preserve model selection and the end-to-end example download check. Keep the geometric localisation fixture separate from the public example.",
-    "Escape filenames in _renderFileTriage and use textContent for intensity coordinates and dicompare validation error messages in web/js/seedseg-app.js. Keep upstream's non-SRI Cloudflare Web Analytics beacon removed from web/index.html so analytics go exclusively through @neurodesk/analytics."
+    "Escape filenames in _renderFileTriage and use textContent for intensity coordinates and dicompare validation error messages in web/js/seedseg-app.js. Keep upstream's non-SRI Cloudflare Web Analytics beacon removed from web/index.html so analytics go exclusively through @neurodesk/analytics.",
+    "Surface NIfTI viewer load failures (such as truncated .nii.gz files) in the status bar via progress.setError and keep #runSegmentation disabled until loadBaseVolume succeeds."
   ],
   "citationSnapshot": {
     "file": "web/index.html",

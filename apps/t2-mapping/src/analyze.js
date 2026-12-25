@@ -1,4 +1,4 @@
-import { series, imageResult } from "@neurodesk/analysis-workspace/volume";
+import { series, imageResult, volumeWarnings } from "@neurodesk/analysis-workspace/volume";
 import { moments } from "@neurodesk/analysis-workspace/statistics";
 import { number, table } from "@neurodesk/analysis-workspace/tables";
 
@@ -20,7 +20,7 @@ export function fitEchoes(grid, times, floor, minR2 = 0) {
     let variance = 0;
     for (let k = 0; k < n; k++) {
       const signal = grid.data[k * count + i];
-      if (signal <= floor) continue voxels;
+      if (!Number.isFinite(signal) || signal <= floor) continue voxels;
       const log = Math.log(signal);
       const diff = log - mean;
       mean += diff / (k + 1);
@@ -49,6 +49,7 @@ export async function analyze({ echoes }, { times, floor, minR2 }) {
     .map((t) => number(t, "echo time"));
   const { t2, s0, fit, valid } = fitEchoes(grid, te, floor, minR2);
   const { n, mean, sd, min, max } = moments(t2.filter((v) => v > 0));
+  const warnings = volumeWarnings([grid]);
   return {
     tables: {
       metrics: table(
@@ -63,8 +64,11 @@ export async function analyze({ echoes }, { times, floor, minR2 }) {
       fit: imageResult("Log fit R²", grid, fit),
       valid: imageResult("Valid voxels", grid, valid, true),
     },
-    note:
+    ...(warnings.length ? { details: { warnings } } : {}),
+    note: [
       "Excluded voxels are zero in all maps." +
-      (te.length === 2 ? " Two echoes give no independent fit check." : ""),
+        (te.length === 2 ? " Two echoes give no independent fit check." : ""),
+      ...warnings,
+    ].join(" "),
   };
 }

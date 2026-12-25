@@ -446,11 +446,11 @@ class SeedSegApp {
     // Update triage UI
     this._renderFileTriage();
 
-    // Update active file and run button
+    // Update active file and run button (enable Run only once the file loads cleanly)
     const runBtn = document.getElementById('runSegmentation');
     if (t1w.length === 1) {
+      if (runBtn) runBtn.disabled = true;
       loading = this.fileIOController.setFile(t1w[0]);
-      if (runBtn) runBtn.disabled = false;
     } else {
       if (this.fileIOController.hasValidData()) {
         if (this.inferenceExecutor.isRunning()) this.cancelSegmentation();
@@ -670,8 +670,16 @@ class SeedSegApp {
     }
     if (file !== this.fileIOController.getActiveFile()) return;
     this.inputFile = file;
-    await this.viewerController.loadBaseVolume(file);
+    const loaded = await this.viewerController.loadBaseVolume(file);
     if (file !== this.fileIOController.getActiveFile()) return;
+    if (!loaded && this.viewerController.isAvailable()) {
+      const reason = this.viewerController.lastLoadError?.message || 'the file is truncated or unreadable';
+      this.progress.setError(`Could not read ${file.name}: ${reason}`);
+      this.exampleSelector?.setDisabled(false);
+      const runBtn = document.getElementById('runSegmentation');
+      if (runBtn) runBtn.disabled = true;
+      return;
+    }
 
     // Sync viewer controls to loaded volume
     this.syncWindowControls();
@@ -680,6 +688,9 @@ class SeedSegApp {
     this.exampleSelector?.setDisabled(false);
     const runBtn = document.getElementById('runSegmentation');
     if (runBtn) runBtn.disabled = false;
+    if (document.getElementById('statusText')?.classList.contains('error')) {
+      this.progress.reset('Ready');
+    }
 
     // Update result tab state without reloading the volume
     this.currentResultTab = 'input';

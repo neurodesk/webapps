@@ -116,11 +116,19 @@ test("analyze rejects Float64 fractional labels, unitless headers, and mismatche
     /non-integer/
   );
 
-  const fUnitless = makeNifti1([...shape, 2], new Uint8Array(nVol * 2), { xyztUnits: 0 });
+  const fBadUnits = makeNifti1([...shape, 2], new Uint8Array(nVol * 2), { xyztUnits: 4 });
   await assert.rejects(
-    () => analyze({ masks: [fUnitless] }, { timepoints: "0, 10" }),
+    () => analyze({ masks: [fBadUnits] }, { timepoints: "0, 10" }),
     /spatial units/
   );
+
+  // xyzt_units=0 (nibabel/MATLAB default) is assumed mm and noted in warnings.
+  const u0Data = new Uint8Array(nVol * 2);
+  u0Data[10] = 1;
+  u0Data[nVol + 10] = 1;
+  const fUnitless = makeNifti1([...shape, 2], u0Data, { xyztUnits: 0 });
+  const rUnitless = await analyze({ masks: [fUnitless] }, { timepoints: "0, 10" });
+  assert.ok(rUnitless.details.warnings.some((w) => /xyzt_units=0.*millimetres/i.test(w)));
 
   const fGood = makeNifti1([...shape, 2], new Uint8Array(nVol * 2), { xyztUnits: 10 });
   const refMismatch = makeNifti1([8, 8, 5], new Int16Array(8 * 8 * 5), { datatype: 4, xyztUnits: 2 });

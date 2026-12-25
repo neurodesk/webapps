@@ -56,10 +56,35 @@ export function readFreeSurferCurv(bytes) {
   return values;
 }
 
+async function gunzipBytes(input) {
+  const reader = new Blob([input]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      total += value.byteLength;
+    }
+  } catch (error) {
+    await reader.cancel().catch(() => {});
+    const msg = String(error?.message ?? error ?? '');
+    throw new Error(/truncat|unexpected end|eof/i.test(msg) ? 'Compressed input was truncated.' : 'This compressed file is damaged or incomplete.');
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
+
 export async function readMz3(bytes) {
   const input = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   const raw = input[0] === 0x1f && input[1] === 0x8b // niimath gzips the mz3 it writes
-    ? new Uint8Array(await new Response(new Blob([input]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())
+    ? await gunzipBytes(input)
     : input;
   const view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
   if (raw.byteLength < 16 || view.getUint16(0, true) !== MZ3_SIGNATURE) throw new Error('Not an mz3 mesh.');

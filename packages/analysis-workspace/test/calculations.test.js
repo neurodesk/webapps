@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { table, csv, parseTable, ordered, withTableHandoff } from "../src/tables.js";
 import { moments, correlation, quantile } from "../src/statistics.js";
-import { requireGrid, checkLabels, voxelSize, volume, series } from "../src/volume.js";
+import { requireGrid, checkLabels, voxelSize, volume, series, volumeWarnings } from "../src/volume.js";
 import { writeNiftiVolume } from "@neurodesk/webapp-components/file-io/nifti-volume";
 import { regionsOf, shape } from "../src/regions.js";
 import { processFiles } from "../src/worker.js";
@@ -120,4 +120,48 @@ test("oversized NIfTI dimensions are rejected before allocating or reading missi
   };
   await assert.rejects(volume(file([512, 512, 257])), /voxel limit/);
   await assert.rejects(series(file([256, 256, 128, 17])), /128 million samples/);
+});
+
+test("volume and series assume mm when xyzt_units=0, accept single-slice and NaN background voxels, and refuse invalid units or Infinity", async () => {
+  const affine = [[2, 0, 0, 0], [0, 2, 0, 0], [0, 0, 3, 0], [0, 0, 0, 1]];
+  const singleSlice = writeNiftiVolume({ data: new Float32Array([Number.NaN, 10, 20, 30]), dims: [2, 2, 1], affine });
+  new Uint8Array(singleSlice)[123] = 0; // xyzt_units = 0 (nibabel/MATLAB default)
+  const vol = await volume(new File([singleSlice], "nibabel_1sl.nii"));
+  assert.deepEqual(vol.dims, [2, 2, 1]);
+  assert.equal(voxelSize(vol), 12);
+  assert.equal(vol.assumedUnitsMm, true);
+  assert.equal(vol.nanCount, 1);
+  const warns = volumeWarnings([vol]);
+  assert.ok(warns.some((w) => /xyzt_units=0.*millimetres/i.test(w)));
+  assert.ok(warns.some((w) => /Excluded 1 NaN voxel/i.test(w)));
+
+  // 2D dim[0]=2 NIfTI is also read as one slice.
+  const twoD = new Uint8Array(singleSlice).slice();
+  const dv2d = new DataView(twoD.buffer);
+  dv2d.setInt16(40, 2, true);
+  dv2d.setInt16(46, 0, true);
+  const vol2d = await volume(new File([twoD], "b1_2d.nii"));
+  assert.deepEqual(vol2d.dims, [2, 2, 1]);
+
+  // Invalid spatial unit code (4) is still refused and names the file.
+  const badUnit = new Uint8Array(singleSlice).slice();
+  badUnit[123] = 4;
+  await assert.rejects(volume(new File([badUnit], "bad_unit.nii")), /bad_unit\.nii.*spatial units/i);
+
+  // 4D series with xyzt_units=0 and NaN background is accepted; Infinity is still refused.
+  const buf4d = new ArrayBuffer(352 + 2 * 2 * 1 * 2 * 4);
+  new Uint8Array(buf4d).set(new Uint8Array(singleSlice, 0, 352));
+  const dv4d = new DataView(buf4d);
+  dv4d.setInt16(40, 4, true);
+  dv4d.setInt16(48, 2, true);
+  const samples = [Number.NaN, 100, 80, 60, Number.NaN, 50, 40, 30];
+  samples.forEach((v, i) => dv4d.setFloat32(352 + i * 4, v, true));
+  const ser = await series(new File([buf4d], "t2_nan_u0.nii"));
+  assert.deepEqual(ser.dims, [2, 2, 1]);
+  assert.equal(ser.frames, 2);
+  assert.equal(ser.nanCount, 2);
+  assert.equal(ser.assumedUnitsMm, true);
+
+  dv4d.setFloat32(352 + 4, Infinity, true);
+  await assert.rejects(series(new File([buf4d], "inf_series.nii")), /inf_series\.nii.*infinite/i);
 });
