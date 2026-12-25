@@ -491,3 +491,93 @@ test("fitArchControlPointsFromVolume tracks unilateral hemi-jaw bone and falls b
   const fallback = buildDefaultArchControlPoints(emptyVol);
   assert.equal(fallback.length, 7);
 });
+
+test("fitArchControlPointsFromVolume ignores posterior cervical spine and stays invariant across RAS, LPS, sagittal, and uint16-offset storages", async () => {
+  // Synthetic 160x160x80 mm head volume (2 mm isotropic = 80x80x40 voxels):
+  // - Anterior horseshoe dental arch at radius ~30 mm centered at (0, +18, 0), teeth at 2100 HU
+  // - Posterior cervical spine cylinder at (0, -52, z), bone at 850 HU
+  const [nx, ny, nz] = [80, 80, 40];
+  const sp = 2.0;
+  const rasData = new Float32Array(nx * ny * nz).fill(-1000);
+  const xy = nx * ny;
+  for (let k = 0; k < nz; k++) {
+    const z = -40 + k * sp;
+    for (let j = 0; j < ny; j++) {
+      const y = -80 + j * sp;
+      for (let i = 0; i < nx; i++) {
+        const x = -80 + i * sp;
+        // Soft tissue head ellipsoid
+        if (Math.hypot(x / 68, y / 74, z / 38) <= 1.0) {
+          rasData[i + j * nx + k * xy] = 40;
+        }
+        // Cervical spine posteriorly (y around -52 mm)
+        if (Math.hypot(x / 14, (y + 52) / 14) <= 1.0 && Math.abs(z) <= 34) {
+          rasData[i + j * nx + k * xy] = 850;
+        }
+        // Anterior horseshoe dental arch (y in [12, 52], x in [-32, +32], z in [-8, +8])
+        const ang = Math.atan2(y - 18, x);
+        const rArch = Math.hypot(x, y - 18);
+        if (ang >= 0.1 && ang <= Math.PI - 0.1 && Math.abs(rArch - 30) <= 4.5 && Math.abs(z) <= 8) {
+          rasData[i + j * nx + k * xy] = 2100;
+        }
+      }
+    }
+  }
+
+  const rasAff = [sp, 0, 0, -80, 0, sp, 0, -80, 0, 0, sp, -40, 0, 0, 0, 1];
+  const lpsAff = [-sp, 0, 0, -80 + (nx - 1) * sp, 0, -sp, 0, -80 + (ny - 1) * sp, 0, 0, sp, -40, 0, 0, 0, 1];
+  const sagAff = [0, 0, sp, -80, sp, 0, 0, -80, 0, sp, 0, -40, 0, 0, 0, 1];
+
+  const lpsData = new Float32Array(nx * ny * nz);
+  const sagData = new Float32Array(ny * nz * nx);
+  const u16Data = new Float32Array(nx * ny * nz);
+  for (let k = 0; k < nz; k++) {
+    for (let j = 0; j < ny; j++) {
+      for (let i = 0; i < nx; i++) {
+        const v = rasData[i + j * nx + k * xy];
+        lpsData[(nx - 1 - i) + (ny - 1 - j) * nx + k * xy] = v;
+        sagData[j + k * ny + i * ny * nz] = v;
+        u16Data[i + j * nx + k * xy] = v + 1024;
+      }
+    }
+  }
+
+  const rasVol = await decodeNiftiVolume(await encodeNiftiGz({ dims: [nx, ny, nz], affine: rasAff, data: rasData, datatype: "INT16" }));
+  const lpsVol = await decodeNiftiVolume(await encodeNiftiGz({ dims: [nx, ny, nz], affine: lpsAff, data: lpsData, datatype: "INT16" }));
+  const sagVol = await decodeNiftiVolume(await encodeNiftiGz({ dims: [ny, nz, nx], affine: sagAff, data: sagData, datatype: "INT16" }));
+  const u16Vol = await decodeNiftiVolume(await encodeNiftiGz({ dims: [nx, ny, nz], affine: rasAff, data: u16Data, datatype: "INT16" }));
+
+  const fits = [rasVol, lpsVol, sagVol, u16Vol].map((v) => fitArchControlPointsFromVolume(v));
+  const lengths = [];
+  for (const fit of fits) {
+    assert.ok(fit, "expected valid anterior dental arch fit");
+    assert.equal(fit.points.length, 7);
+    // Every control point must sit in the anterior arch (y > 5 mm), never back in the spine (y ~ -52 mm)
+    for (const [, y] of fit.points) {
+      assert.ok(y > 5, `expected anterior arch point y > 5 mm, got ${y}`);
+    }
+    // Apex must be anterior to posterior ends
+    assert.ok(fit.points[3][1] > fit.points[0][1] + 15);
+    let len = 0;
+    for (let p = 1; p < fit.points.length; p++) {
+      len += Math.hypot(fit.points[p][0] - fit.points[p - 1][0], fit.points[p][1] - fit.points[p - 1][1]);
+    }
+    lengths.push(len);
+  }
+  const maxDiff = Math.max(...lengths) - Math.min(...lengths);
+  assert.ok(maxDiff < 5.0, `expected consistent arch length across 4 storages, got ${lengths.map((l) => l.toFixed(1)).join(", ")}`);
+
+  // Spine-only volume without an anterior dental arch must refuse auto-fit (return null)
+  const spineOnly = new Float32Array(nx * ny * nz).fill(-1000);
+  for (let k = 0; k < nz; k++) {
+    for (let j = 0; j < ny; j++) {
+      const y = -80 + j * sp;
+      for (let i = 0; i < nx; i++) {
+        const x = -80 + i * sp;
+        if (Math.hypot(x / 12, (y + 52) / 12) <= 1.0) spineOnly[i + j * nx + k * xy] = 900;
+      }
+    }
+  }
+  const spineVol = await decodeNiftiVolume(await encodeNiftiGz({ dims: [nx, ny, nz], affine: rasAff, data: spineOnly, datatype: "INT16" }));
+  assert.equal(fitArchControlPointsFromVolume(spineVol), null);
+});

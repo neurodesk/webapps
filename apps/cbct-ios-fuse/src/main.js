@@ -25,6 +25,7 @@ import {
   encodeRgbaToPng,
   extractOrthoSlice,
   generateCbctIosFusePhantom,
+  selectSingleConvertedVolume,
   sha256Hex,
   sliceToRgba,
   voxelToWorld,
@@ -356,8 +357,8 @@ async function loadCbctFiles(files, { signal = null } = {}) {
   } else {
     status('Converting DICOM series via dcm2niix...');
     const out = await readImageFiles(list, { signal });
-    const nii = out[0];
-    if (!nii) throw new Error('dcm2niix did not produce a NIfTI volume.');
+    const nii = selectSingleConvertedVolume(out);
+    assertNiftiFileSize(nii);
     bytes = new Uint8Array(await nii.arrayBuffer());
     name = nii.name;
   }
@@ -555,8 +556,11 @@ async function runFusion(overrideOptions = null, signal = null) {
     results.render(files);
     $('outputSection').open = true;
     renderFusionReport($('reportView'), result);
-    progress.end(`Fusion complete · Surface RMS ${result.surfaceDiscrepancy.rmsMm} mm`);
-    status(`Fusion complete · Surface RMS ${result.surfaceDiscrepancy.rmsMm} mm`);
+    const doneMsg = result.reliable
+      ? `Fusion complete · Surface RMS ${result.surfaceDiscrepancy.rmsMm} mm`
+      : `Fusion completed with alignment warning · Surface RMS ${result.surfaceDiscrepancy.rmsMm} mm (p95 ${result.surfaceDiscrepancy.p95Mm} mm — verify overlay or use fiducials)`;
+    progress.end(doneMsg);
+    status(doneMsg);
     return {
       result,
       artifacts: Object.entries(files).map(([role, { file }]) => ({ role, file })),

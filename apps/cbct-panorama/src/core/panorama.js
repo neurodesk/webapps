@@ -2,11 +2,14 @@
 // cross-section reconstruction engine, metrics, and export serializers.
 import {
   buildCurvedMpr,
+  deriveOrthoOrientationLabels,
   encodeNiftiGz,
   extractObliqueSlice,
   norm3,
   resampleArchSpline3d,
+  sampleVolumeWorld,
   voxelToWorld,
+  worldToVoxel,
 } from "@neurodesk/dental-core/volume3d";
 import { encodeRgbaToPng, sliceToRgba } from "@neurodesk/dental-core/mprViewer";
 import { buildCsv, buildProvenanceReport, DENTAL_DISCLAIMER } from "@neurodesk/dental-core/report";
@@ -131,160 +134,349 @@ function resamplePolyline2d(pts, count) {
   return out;
 }
 
+function estimateIntensityQuantiles(vol) {
+  const data = vol.data;
+  const n = data.length;
+  const stride = Math.max(1, Math.floor(n / 32768));
+  const sample = [];
+  for (let i = 0; i < n; i += stride) {
+    const v = data[i];
+    if (Number.isFinite(v)) sample.push(v);
+  }
+  if (sample.length === 0) return { bg: -1000, p998: -1000, range: 0 };
+  sample.sort((a, b) => a - b);
+  const bg = sample[Math.floor(sample.length * 0.05)];
+  const p998 = sample[Math.min(sample.length - 1, Math.floor(sample.length * 0.998))];
+  return { bg, p998, range: Math.max(0, p998 - bg) };
+}
+
+function findConnectedComponents2d(mask, nx, ny) {
+  const visited = new Uint8Array(nx * ny);
+  const comps = [];
+  const queue = new Int32Array(nx * ny);
+  for (let idx = 0; idx < nx * ny; idx++) {
+    if (!mask[idx] || visited[idx]) continue;
+    let head = 0;
+    let tail = 0;
+    visited[idx] = 1;
+    queue[tail++] = idx;
+    const pixels = [];
+    while (head < tail) {
+      const cur = queue[head++];
+      pixels.push(cur);
+      const cx = cur % nx;
+      const cy = Math.floor(cur / nx);
+      for (let dy = -1; dy <= 1; dy++) {
+        const nyi = cy + dy;
+        if (nyi < 0 || nyi >= ny) continue;
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const nxi = cx + dx;
+          if (nxi < 0 || nxi >= nx) continue;
+          const nIdx = nyi * nx + nxi;
+          if (mask[nIdx] && !visited[nIdx]) {
+            visited[nIdx] = 1;
+            queue[tail++] = nIdx;
+          }
+        }
+      }
+    }
+    comps.push(pixels);
+  }
+  return comps;
+}
+
+function weightedMedian(items) {
+  if (items.length === 0) return 0;
+  items.sort((a, b) => a.v - b.v);
+  let totalW = 0;
+  for (const it of items) totalW += it.w;
+  const half = totalW * 0.5;
+  let acc = 0;
+  for (const it of items) {
+    acc += it.w;
+    if (acc >= half) return it.v;
+  }
+  return items[items.length - 1].v;
+}
+
 /**
- * Dynamically detect high-intensity bone/dental voxels in the mid-axial slab and fit
- * 7 smooth editable arch control points inside the occupied anatomical bone arc.
- * Works for both bilateral full-arch CBCTs and unilateral hemi-jaw ROIs, falling back
- * to a centered mid-axial horseshoe only when bone voxels are absent.
+ * Dynamically detect high-intensity dental/jawbone voxels in world RAS space (invariant to
+ * voxel storage order and additive grey-value offsets) and fit 7 smooth editable arch control
+ * points. Excludes posterior non-dental structures (e.g., cervical spine in full-head CBCTs)
+ * and returns null if no anatomically plausible dental arch can be fitted.
  */
 export function fitArchControlPointsFromVolume(vol) {
-  if (!vol?.data || !Array.isArray(vol.dims) || vol.dims.length !== 3) {
+  if (!vol?.data || !Array.isArray(vol.dims) || vol.dims.length !== 3 || !vol.invAffine) {
     return null;
   }
-  const [nx, ny, nz] = vol.dims;
-  const xy = nx * ny;
-  const kLo = Math.max(0, Math.floor(nz * 0.35));
-  const kHi = Math.min(nz - 1, Math.ceil(nz * 0.65));
+  const bounds = volumeWorldBounds(vol);
+  if (bounds.extentX < 10 || bounds.extentY < 10 || bounds.extentZ < 5) {
+    return null;
+  }
 
-  let bestK = Math.floor((nz - 1) / 2);
+  const { bg, range } = estimateIntensityQuantiles(vol);
+  if (range < 300) return null;
+
+  const isLargeHeadFov = bounds.extentY > 110;
+  // Relative thresholds above background (p05) keep fitting invariant to +1024 uint16 shifts.
+  const boneRelThresh = Math.min(1400, Math.max(300, range * 0.45));
+  const toothRelThresh = Math.max(boneRelThresh + 200, Math.min(2200, range * 0.62));
+
+  // Build fixed world-RAS XY grid so sampling is identical across RAS / LAS / LPS / sagittal / oblique.
+  const stepXY = Math.max(1.25, Math.min(2.2, Math.max(bounds.extentX, bounds.extentY) / 76));
+  const nxG = Math.max(8, Math.floor(bounds.extentX / stepXY) + 1);
+  const nyG = Math.max(8, Math.floor(bounds.extentY / stepXY) + 1);
+  const gxCoord = (ix) => bounds.minX + ix * stepXY;
+  const gyCoord = (iy) => bounds.minY + iy * stepXY;
+
+  // For full-head CBCTs, restrict occlusal-plane Z search to the anterior 65% of FOV to avoid spine/occiput.
+  const zSearchLo = bounds.minZ + bounds.extentZ * 0.25;
+  const zSearchHi = bounds.maxZ - bounds.extentZ * 0.25;
+  const zSteps = Math.max(7, Math.min(27, Math.round((zSearchHi - zSearchLo) / 2.5) + 1));
+  const scoreYMin = isLargeHeadFov ? bounds.minY + bounds.extentY * 0.35 : bounds.minY;
+
+  let bestZ = bounds.centerZ;
   let bestScore = -1;
-  for (let k = kLo; k <= kHi; k++) {
+  for (let iz = 0; iz < zSteps; iz++) {
+    const z = zSteps > 1 ? zSearchLo + ((zSearchHi - zSearchLo) * iz) / (zSteps - 1) : bounds.centerZ;
     let score = 0;
-    for (let j = 0; j < ny; j += 2) {
-      const row = k * xy + j * nx;
-      for (let i = 0; i < nx; i += 2) {
-        const v = vol.data[row + i];
-        if (v >= 800) score += 2;
-        else if (v >= 400) score += 1;
+    for (let iy = 0; iy < nyG; iy += 2) {
+      const y = gyCoord(iy);
+      if (y < scoreYMin) continue;
+      for (let ix = 0; ix < nxG; ix += 2) {
+        const x = gxCoord(ix);
+        const vRel = sampleVolumeWorld(vol, x, y, z, bg) - bg;
+        if (vRel >= toothRelThresh) score += 3;
+        else if (vRel >= boneRelThresh) score += 1;
       }
     }
     if (score > bestScore) {
       bestScore = score;
-      bestK = k;
+      bestZ = z;
     }
   }
-  if (bestScore < 20) return null;
+  if (bestScore < 18) return null;
 
-  const zWorld = voxelToWorld(vol.affine, (nx - 1) * 0.5, (ny - 1) * 0.5, bestK)[2];
-  const slabHalf = Math.max(1, Math.round(nz * 0.08));
-  const sk0 = Math.max(0, bestK - slabHalf);
-  const sk1 = Math.min(nz - 1, bestK + slabHalf);
-  const step = Math.max(1, Math.floor(Math.max(nx, ny) / 96));
+  // Build 2D world-space MIP slab around bestZ.
+  const slabHalfMm = Math.max(2.0, Math.min(7.0, bounds.extentZ * 0.06));
+  const slabZs = [-1, -0.5, 0, 0.5, 1].map((f) =>
+    Math.max(bounds.minZ, Math.min(bounds.maxZ, bestZ + f * slabHalfMm)),
+  );
+  const mipRel = new Float32Array(nxG * nyG);
+  for (let iy = 0; iy < nyG; iy++) {
+    const y = gyCoord(iy);
+    for (let ix = 0; ix < nxG; ix++) {
+      const x = gxCoord(ix);
+      let maxV = -Infinity;
+      for (let sz = 0; sz < slabZs.length; sz++) {
+        const v = sampleVolumeWorld(vol, x, y, slabZs[sz], bg);
+        if (v > maxV) maxV = v;
+      }
+      mipRel[iy * nxG + ix] = maxV - bg;
+    }
+  }
 
-  const pts = [];
-  for (const thresh of [600, 350]) {
-    pts.length = 0;
-    for (let j = 0; j < ny; j += step) {
-      for (let i = 0; i < nx; i += step) {
-        let maxV = -Infinity;
-        for (let k = sk0; k <= sk1; k++) {
-          const v = vol.data[k * xy + j * nx + i];
-          if (v > maxV) maxV = v;
-        }
-        if (maxV >= thresh) {
-          const [wx, wy] = voxelToWorld(vol.affine, i, j, bestK);
-          pts.push([wx, wy, Math.min(2500, maxV - thresh + 100)]);
+  // Select dense dental/cortical threshold; fall back to bone threshold when no enamel peak exists.
+  const candidateThresholds = [
+    Math.min(2200, Math.max(1550, range * 0.58)),
+    Math.min(1400, Math.max(300, range * 0.45)),
+  ];
+  let activeThresh = candidateThresholds[candidateThresholds.length - 1];
+  const mask = new Uint8Array(nxG * nyG);
+  for (const th of candidateThresholds) {
+    mask.fill(0);
+    let count = 0;
+    for (let idx = 0; idx < mipRel.length; idx++) {
+      if (mipRel[idx] >= th) {
+        mask[idx] = 1;
+        count++;
+      }
+    }
+    if (count >= 35) {
+      activeThresh = th;
+      break;
+    }
+  }
+
+  // Dilate mask by 1 cell (~1.5-2 mm) for component grouping so adjacent teeth unite while
+  // posterior cervical spine behind the pharyngeal airway remains separate.
+  const dilated = new Uint8Array(nxG * nyG);
+  for (let iy = 0; iy < nyG; iy++) {
+    for (let ix = 0; ix < nxG; ix++) {
+      if (!mask[iy * nxG + ix]) continue;
+      for (let dy = -1; dy <= 1; dy++) {
+        const nyi = iy + dy;
+        if (nyi < 0 || nyi >= nyG) continue;
+        for (let dx = -1; dx <= 1; dx++) {
+          const nxi = ix + dx;
+          if (nxi < 0 || nxi >= nxG) continue;
+          dilated[nyi * nxG + nxi] = 1;
         }
       }
     }
-    if (pts.length >= 40) break;
   }
-  if (pts.length < 40) return null;
 
-  let sw = 0;
-  let mx = 0;
-  let my = 0;
-  for (const [x, y, w] of pts) {
-    sw += w;
-    mx += x * w;
-    my += y * w;
-  }
-  mx /= sw;
-  my /= sw;
-
-  let cxx = 0;
-  let cxy = 0;
-  let cyy = 0;
-  for (const [x, y, w] of pts) {
-    const dx = x - mx;
-    const dy = y - my;
-    cxx += w * dx * dx;
-    cxy += w * dx * dy;
-    cyy += w * dy * dy;
-  }
-  const angle = 0.5 * Math.atan2(2 * cxy, cxx - cyy);
-  let ux = Math.cos(angle);
-  let uy = Math.sin(angle);
-  if (ux > 0) {
-    ux = -ux;
-    uy = -uy;
-  }
-  const vx = -uy;
-  const vy = ux;
-
-  const proj = pts.map(([x, y, w]) => {
-    const dx = x - mx;
-    const dy = y - my;
-    return { t: dx * ux + dy * uy, s: dx * vx + dy * vy, w, x, y };
-  });
-  proj.sort((a, b) => a.t - b.t);
-  const tMin = proj[Math.floor(proj.length * 0.03)].t;
-  const tMax = proj[Math.floor(proj.length * 0.97)].t;
-  const tSpan = tMax - tMin;
-  if (tSpan < 8) return null;
-
-  const endS = [];
-  const midS = [];
-  for (const p of proj) {
-    const f = (p.t - tMin) / tSpan;
-    if (f < 0.2 || f > 0.8) endS.push(p.s);
-    else if (f > 0.35 && f < 0.65) midS.push(p.s);
-  }
-  const mean = (arr) => arr.reduce((a, b) => a + b, 0) / Math.max(1, arr.length);
-  const sCurve = mean(midS) - mean(endS);
-  const concaveSign = sCurve >= 0 ? -1 : 1;
-  const sVals = proj.map((p) => p.s).sort((a, b) => a - b);
-  const sSpan = sVals[Math.floor(sVals.length * 0.95)] - sVals[Math.floor(sVals.length * 0.05)];
-  const isDeepArch = Math.abs(sCurve) > tSpan * 0.18 && sSpan > tSpan * 0.35;
-
-  const rawCtrl = [];
-  if (isDeepArch) {
-    const focusS = mean(endS) - concaveSign * sSpan * 0.1;
-    const fx = mx + focusS * vx;
-    const fy = my + focusS * vy;
-    const refAngle = Math.atan2(-concaveSign * vy, -concaveSign * vx);
-    const angPts = pts.map(([x, y, w]) => {
-      let da = Math.atan2(y - fy, x - fx) - refAngle;
-      while (da > Math.PI) da -= 2 * Math.PI;
-      while (da < -Math.PI) da += 2 * Math.PI;
-      return { x, y, w, da, r: Math.hypot(x - fx, y - fy) };
-    });
-    angPts.sort((a, b) => a.da - b.da);
-    const aLo = angPts[Math.floor(angPts.length * 0.03)].da;
-    const aHi = angPts[Math.floor(angPts.length * 0.97)].da;
-    const nBins = 7;
-    const binHalf = (aHi - aLo) / (nBins * 1.4);
-    for (let b = 0; b < nBins; b++) {
-      const target = aLo + (aHi - aLo) * (b / (nBins - 1));
+  const comps = findConnectedComponents2d(dilated, nxG, nyG);
+  const compStats = comps
+    .map((pixels) => {
+      const origPixels = pixels.filter((p) => mask[p]);
+      let maxY = -Infinity;
+      let sumY = 0;
       let wSum = 0;
-      let rSum = 0;
-      for (const p of angPts) {
-        if (Math.abs(p.da - target) <= binHalf) {
-          wSum += p.w;
-          rSum += p.r * p.w;
-        }
+      for (const p of origPixels) {
+        const y = gyCoord(Math.floor(p / nxG));
+        const w = Math.min(2500, mipRel[p] - activeThresh + 100);
+        if (y > maxY) maxY = y;
+        sumY += y * w;
+        wSum += w;
       }
-      if (wSum > 0) {
-        const rMean = rSum / wSum;
-        const ang = refAngle + target;
-        rawCtrl.push([fx + rMean * Math.cos(ang), fy + rMean * Math.sin(ang)]);
+      return {
+        pixels: origPixels,
+        count: origPixels.length,
+        maxY,
+        meanY: wSum > 0 ? sumY / wSum : -Infinity,
+      };
+    })
+    .filter((c) => c.count >= 4);
+
+  if (compStats.length === 0) return null;
+
+  let keptPixels = [];
+  if (isLargeHeadFov) {
+    // Identify anterior jaw front from components in the anterior 65% of the head, then drop
+    // cervical spine / occipital components posterior to the dental arch.
+    const anteriorYs = [];
+    for (const c of compStats) {
+      if (c.count < 10) continue;
+      for (const p of c.pixels) {
+        const y = gyCoord(Math.floor(p / nxG));
+        if (y >= scoreYMin) anteriorYs.push(y);
+      }
+    }
+    if (anteriorYs.length < 25) return null;
+    anteriorYs.sort((a, b) => a - b);
+    const yArchFront = anteriorYs[Math.floor(anteriorYs.length * 0.96)];
+    const yArchBackLimit = yArchFront - 66;
+
+    for (const c of compStats) {
+      if (c.maxY < yArchFront - 45) continue;
+      if (c.meanY < yArchFront - 62) continue;
+      for (const p of c.pixels) {
+        const y = gyCoord(Math.floor(p / nxG));
+        if (y >= yArchBackLimit) keptPixels.push(p);
       }
     }
   } else {
+    for (const c of compStats) {
+      for (const p of c.pixels) keptPixels.push(p);
+    }
+  }
+
+  if (keptPixels.length < 25) return null;
+
+  const pts = keptPixels.map((p) => {
+    const ix = p % nxG;
+    const iy = Math.floor(p / nxG);
+    const x = gxCoord(ix);
+    const y = gyCoord(iy);
+    const w = Math.min(2500, mipRel[p] - activeThresh + 100);
+    return { x, y, w };
+  });
+
+  const xsSorted = pts.map((p) => p.x).sort((a, b) => a - b);
+  const ysSorted = pts.map((p) => p.y).sort((a, b) => a - b);
+  const xLo = xsSorted[Math.floor(xsSorted.length * 0.03)];
+  const xHi = xsSorted[Math.floor(xsSorted.length * 0.97)];
+  const yLo = ysSorted[Math.floor(ysSorted.length * 0.03)];
+  const yHi = ysSorted[Math.floor(ysSorted.length * 0.97)];
+  const xSpan = xHi - xLo;
+  const ySpan = yHi - yLo;
+  if (Math.hypot(xSpan, ySpan) < 12) return null;
+
+  // Test whether the kept points form an anterior-curving bilateral horseshoe arch in RAS (+Y anterior).
+  let endY = 0;
+  let endW = 0;
+  let midY = 0;
+  let midW = 0;
+  for (const p of pts) {
+    const fxFrac = xSpan > 1e-3 ? (p.x - xLo) / xSpan : 0.5;
+    if (fxFrac < 0.22 || fxFrac > 0.78) {
+      endY += p.y * p.w;
+      endW += p.w;
+    } else if (fxFrac > 0.35 && fxFrac < 0.65) {
+      midY += p.y * p.w;
+      midW += p.w;
+    }
+  }
+  const yCurve = endW > 0 && midW > 0 ? midY / midW - endY / endW : 0;
+  const isBilateralArch = xSpan >= 25 && ySpan >= 12 && yCurve > xSpan * 0.12;
+
+  const rawCtrl = [];
+  if (isBilateralArch) {
+    // Polar sweep around posterior midline focus in known RAS orientation (+X right -> +Y anterior -> -X left).
+    const fx = 0.5 * (xLo + xHi);
+    const fy = yLo - Math.max(4, ySpan * 0.1);
+    const angPts = pts.map((p) => ({
+      ...p,
+      ang: Math.atan2(p.y - fy, p.x - fx),
+      r: Math.hypot(p.x - fx, p.y - fy),
+    }));
+    angPts.sort((a, b) => a.ang - b.ang);
+    const aLo = Math.max(-0.2, angPts[Math.floor(angPts.length * 0.03)].ang);
+    const aHi = Math.min(Math.PI + 0.2, angPts[Math.floor(angPts.length * 0.97)].ang);
+    if (aHi - aLo < 0.6) return null;
+    const nBins = 7;
+    const binHalf = (aHi - aLo) / (nBins * 1.35);
+    for (let b = 0; b < nBins; b++) {
+      const target = aLo + ((aHi - aLo) * b) / (nBins - 1);
+      const radii = [];
+      for (const p of angPts) {
+        if (Math.abs(p.ang - target) <= binHalf) {
+          radii.push({ v: p.r, w: p.w });
+        }
+      }
+      if (radii.length > 0) {
+        const rMed = weightedMedian(radii);
+        rawCtrl.push([fx + rMed * Math.cos(target), fy + rMed * Math.sin(target)]);
+      }
+    }
+  } else {
+    // Unilateral hemi-jaw or narrow arch crop: bin along principal axis.
+    let sw = 0;
+    let mx = 0;
+    let my = 0;
+    for (const p of pts) {
+      sw += p.w;
+      mx += p.x * p.w;
+      my += p.y * p.w;
+    }
+    mx /= sw;
+    my /= sw;
+    let cxx = 0;
+    let cxy = 0;
+    let cyy = 0;
+    for (const p of pts) {
+      const dx = p.x - mx;
+      const dy = p.y - my;
+      cxx += p.w * dx * dx;
+      cxy += p.w * dx * dy;
+      cyy += p.w * dy * dy;
+    }
+    const angle = 0.5 * Math.atan2(2 * cxy, cxx - cyy);
+    const ux = Math.cos(angle);
+    const uy = Math.sin(angle);
+    const proj = pts
+      .map((p) => ({ ...p, t: (p.x - mx) * ux + (p.y - my) * uy }))
+      .sort((a, b) => a.t - b.t);
+    const tMin = proj[Math.floor(proj.length * 0.03)].t;
+    const tMax = proj[Math.floor(proj.length * 0.97)].t;
+    const tSpan = tMax - tMin;
+    if (tSpan < 10) return null;
     const nBins = 7;
     const binHalf = tSpan / (nBins * 1.3);
     for (let b = 0; b < nBins; b++) {
-      const targetT = tMin + tSpan * (b / (nBins - 1));
+      const targetT = tMin + (tSpan * b) / (nBins - 1);
       let wSum = 0;
       let xSum = 0;
       let ySum = 0;
@@ -299,18 +491,78 @@ export function fitArchControlPointsFromVolume(vol) {
     }
   }
 
-  if (rawCtrl.length < 3) return null;
+  if (rawCtrl.length < 4) return null;
   const seven = resamplePolyline2d(rawCtrl, 7);
+  // Ensure consistent patient Right (+X) -> Left (-X) ordering
   if (seven[0][0] < seven[seven.length - 1][0]) seven.reverse();
-  const bounds = volumeWorldBounds(vol);
-  const clampedZ = Math.max(bounds.minZ, Math.min(bounds.maxZ, zWorld));
+
+  // Plausibility checks: reject implausible straight lines, spine-spanning arcs, or empty-space fits.
+  const clampedZ = Math.max(bounds.minZ, Math.min(bounds.maxZ, bestZ));
+  const points3d = seven.map(([x, y]) => [
+    Number(Math.max(bounds.minX, Math.min(bounds.maxX, x)).toFixed(2)),
+    Number(Math.max(bounds.minY, Math.min(bounds.maxY, y)).toFixed(2)),
+    Number(clampedZ.toFixed(2)),
+  ]);
+
+  let splineCheck;
+  try {
+    splineCheck = resampleArchSpline3d(points3d, 2.0, {
+      maxLengthMm: LIMITS.maxArchLengthMm,
+      maxSamples: LIMITS.maxArchSamples,
+    });
+  } catch {
+    return null;
+  }
+
+  const lenMm = splineCheck.totalLengthMm;
+  if (isLargeHeadFov) {
+    if (!isBilateralArch || lenMm < 55 || lenMm > 175) return null;
+    const midPt = points3d[3];
+    const endMaxY = Math.max(points3d[0][1], points3d[6][1]);
+    if (midPt[1] <= endMaxY + 6) return null;
+    const archXSpan = Math.abs(points3d[0][0] - points3d[6][0]);
+    if (archXSpan < 30 || archXSpan > 130) return null;
+  } else if (lenMm < 15 || lenMm > 200) {
+    return null;
+  }
+
+  // Reject sharp zig-zags (adjacent segment turning > 100 degrees).
+  for (let i = 1; i < points3d.length - 1; i++) {
+    const v0x = points3d[i][0] - points3d[i - 1][0];
+    const v0y = points3d[i][1] - points3d[i - 1][1];
+    const v1x = points3d[i + 1][0] - points3d[i][0];
+    const v1y = points3d[i + 1][1] - points3d[i][1];
+    const n0 = Math.hypot(v0x, v0y);
+    const n1 = Math.hypot(v1x, v1y);
+    if (n0 < 1e-3 || n1 < 1e-3) return null;
+    const cosAng = (v0x * v1x + v0y * v1y) / (n0 * n1);
+    if (cosAng < -0.17) return null;
+  }
+
+  // Verify the fitted arch actually traverses dense bone/teeth rather than tongue/airway.
+  const supportThresh = Math.min(1200, Math.max(250, range * 0.35));
+  const checkStep = Math.max(1, Math.floor(splineCheck.samples.length / 25));
+  let supported = 0;
+  let checked = 0;
+  for (let i = 0; i < splineCheck.samples.length; i += checkStep) {
+    const [sx, sy] = splineCheck.samples[i].point;
+    let bestV = -Infinity;
+    for (let sz = 0; sz < slabZs.length; sz++) {
+      const v = sampleVolumeWorld(vol, sx, sy, slabZs[sz], bg);
+      if (v > bestV) bestV = v;
+    }
+    checked++;
+    if (bestV - bg >= supportThresh) supported++;
+  }
+  if (checked === 0 || supported / checked < 0.45) return null;
+
+  const midArch = points3d[3];
+  const [, , fk] = worldToVoxel(vol.invAffine, midArch[0], midArch[1], clampedZ);
+  const sliceIndex = Math.max(0, Math.min(vol.dims[2] - 1, Math.round(fk)));
+
   return {
-    sliceIndex: bestK,
-    points: seven.map(([x, y]) => [
-      Number(Math.max(bounds.minX, Math.min(bounds.maxX, x)).toFixed(2)),
-      Number(Math.max(bounds.minY, Math.min(bounds.maxY, y)).toFixed(2)),
-      Number(clampedZ.toFixed(2)),
-    ]),
+    sliceIndex,
+    points: points3d,
   };
 }
 
@@ -340,35 +592,12 @@ export function describeArchOrigin(origin) {
   }
 }
 
-function axisLabelsFromVector(vec) {
-  const ax = Math.abs(vec[0]);
-  const ay = Math.abs(vec[1]);
-  const az = Math.abs(vec[2]);
-  if (ax >= ay && ax >= az) {
-    return vec[0] >= 0 ? { neg: "L", pos: "R" } : { neg: "R", pos: "L" };
-  }
-  if (ay >= az) {
-    return vec[1] >= 0 ? { neg: "P", pos: "A" } : { neg: "A", pos: "P" };
-  }
-  return vec[2] >= 0 ? { neg: "I", pos: "S" } : { neg: "S", pos: "I" };
-}
-
 /**
  * Derive anatomical orientation labels for the axial display panel (where +col = +i
  * and upward = +j) from the volume's RAS+ affine matrix.
  */
 export function deriveAxialOrientationLabels(affine) {
-  if (!Array.isArray(affine) || affine.length < 12) {
-    return { left: "L", right: "R", top: "A", bottom: "P" };
-  }
-  const horiz = axisLabelsFromVector([affine[0], affine[4], affine[8]]);
-  const vert = axisLabelsFromVector([affine[1], affine[5], affine[9]]);
-  return {
-    left: horiz.neg,
-    right: horiz.pos,
-    top: vert.pos,
-    bottom: vert.neg,
-  };
+  return deriveOrthoOrientationLabels(affine, "axial");
 }
 
 /**

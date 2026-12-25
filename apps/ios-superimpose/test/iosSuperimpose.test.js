@@ -125,3 +125,39 @@ test("Unconverged ICP unconditionally withholds quantitative wear metrics with w
   assert.equal(res.wear.maxLossMm, null);
   assert.ok(res.warnings.length > 0);
 });
+
+test("Unit mismatches (mm vs inches or metres) are refused, and moderate scale/coverage mismatch withholds wear", () => {
+  const pair = generateWearPairPhantom();
+  const scaleMesh = (mesh, factor) =>
+    buildMeshObject(
+      Float32Array.from(mesh.vertices, (v) => v * factor),
+      new Uint32Array(mesh.indices),
+      { format: "scaled" },
+    );
+
+  // mm vs inches (25.4x) and mm vs metres (1000x) must refuse with clear unit/scale error
+  assert.throws(
+    () => computeIosSuperimposition({ t1Mesh: pair.t1Mesh, t2Mesh: scaleMesh(pair.t1Mesh, 1 / 25.4) }),
+    /unit or scale mismatch.*millimetres/i,
+  );
+  assert.throws(
+    () => computeIosSuperimposition({ t1Mesh: pair.t1Mesh, t2Mesh: scaleMesh(pair.t1Mesh, 1 / 1000) }),
+    /unit or scale mismatch.*millimetres/i,
+  );
+
+  // Moderate 1.5x scale mismatch (> 30%, <= 2x) must mark unreliable and withhold wear with warning
+  const smaller = scaleMesh(pair.t1Mesh, 0.65);
+  const modRes = computeIosSuperimposition({ t1Mesh: pair.t1Mesh, t2Mesh: smaller });
+  assert.equal(modRes.registration.reliable, false);
+  assert.equal(modRes.wear.quantificationValid, false);
+  assert.equal(modRes.wear.maxLossMm, null);
+  assert.equal(modRes.wear.volumeLossMm3, null);
+  assert.ok(modRes.warnings.some((w) => /extents differ|covers only/i.test(w)));
+
+  // Both scans in inches (< 5 mm extent) flag suspicious physical unit range
+  const bothInches = computeIosSuperimposition({
+    t1Mesh: scaleMesh(pair.t1Mesh, 1 / 25.4),
+    t2Mesh: scaleMesh(pair.t1Mesh, 1 / 25.4),
+  });
+  assert.ok(bothInches.warnings.some((w) => /5–200 mm/i.test(w)));
+});

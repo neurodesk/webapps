@@ -7,6 +7,7 @@
 
 import {
   buildCsv,
+  buildMeshBvh,
   buildProvenanceReport,
   checkMeshOrientation,
   clipPolygonByHalfSpace,
@@ -15,6 +16,7 @@ import {
   encodeAsciiPly,
   encodeMeshToBinaryStl,
   integrateLinearFieldOnPolygon,
+  queryClosestPoint,
   runTrimmedIcp3d,
   scalarsToVertexColors,
 } from "@neurodesk/dental-core";
@@ -22,6 +24,63 @@ import { APP, readSuperimposeSettings } from "../config.js";
 
 const WEAR_RMS_TOLERANCE_MM = 0.15;
 const WEAR_RMS_WARN_MM = 0.05;
+const SCALE_REFUSE_RATIO = 2.0;
+const SCALE_WITHHOLD_RATIO = 1.3;
+const MIN_PLAUSIBLE_IOS_EXTENT_MM = 5.0;
+const MAX_PLAUSIBLE_IOS_EXTENT_MM = 200.0;
+const MIN_T1_COVERAGE_FRACTION = 0.5;
+
+function computeMeshScaleMetrics(mesh) {
+  const b = mesh.bounds;
+  const dx = b.max[0] - b.min[0];
+  const dy = b.max[1] - b.min[1];
+  const dz = b.max[2] - b.min[2];
+  const maxExtentMm = Math.max(dx, dy, dz);
+  const diagMm = Math.hypot(dx, dy, dz);
+  const n = mesh.vertexCount;
+  const v = mesh.vertices;
+  let cx = 0;
+  let cy = 0;
+  let cz = 0;
+  for (let i = 0; i < n; i++) {
+    cx += v[i * 3];
+    cy += v[i * 3 + 1];
+    cz += v[i * 3 + 2];
+  }
+  cx /= Math.max(1, n);
+  cy /= Math.max(1, n);
+  cz /= Math.max(1, n);
+  let sumSq = 0;
+  for (let i = 0; i < n; i++) {
+    const rx = v[i * 3] - cx;
+    const ry = v[i * 3 + 1] - cy;
+    const rz = v[i * 3 + 2] - cz;
+    sumSq += rx * rx + ry * ry + rz * rz;
+  }
+  const rmsRadiusMm = Math.sqrt(sumSq / Math.max(1, n));
+  return { maxExtentMm, diagMm, rmsRadiusMm };
+}
+
+function computeTargetCoverageFraction(targetMesh, alignedSourceMesh, maxDistanceMm) {
+  const srcBvh = buildMeshBvh(alignedSourceMesh);
+  const n = targetMesh.vertexCount;
+  const step = Math.max(1, Math.floor(n / 1000));
+  let total = 0;
+  let covered = 0;
+  for (let i = 0; i < n; i += step) {
+    const p = [
+      targetMesh.vertices[i * 3],
+      targetMesh.vertices[i * 3 + 1],
+      targetMesh.vertices[i * 3 + 2],
+    ];
+    const hit = queryClosestPoint(srcBvh, p);
+    total++;
+    if (Number.isFinite(hit.distance) && hit.distance <= maxDistanceMm) {
+      covered++;
+    }
+  }
+  return total > 0 ? covered / total : 0;
+}
 
 function selectReferenceIndices(mesh, region) {
   if (region === "trimmed-whole") return null;
@@ -40,6 +99,20 @@ export function computeIosSuperimposition({ t1Mesh, t2Mesh, settings = {}, onPro
     throw new Error("Both baseline T1 and follow-up T2 3D intraoral scans are required.");
   }
   const cfg = readSuperimposeSettings(settings);
+  const t1Scale = computeMeshScaleMetrics(t1Mesh);
+  const t2Scale = computeMeshScaleMetrics(t2Mesh);
+  const rmsScaleRatio = Math.max(t1Scale.rmsRadiusMm, t2Scale.rmsRadiusMm)
+    / Math.max(1e-9, Math.min(t1Scale.rmsRadiusMm, t2Scale.rmsRadiusMm));
+  const extentRatio = Math.max(t1Scale.maxExtentMm, t2Scale.maxExtentMm)
+    / Math.max(1e-9, Math.min(t1Scale.maxExtentMm, t2Scale.maxExtentMm));
+  const maxScaleRatio = Math.max(rmsScaleRatio, extentRatio);
+
+  if (maxScaleRatio > SCALE_REFUSE_RATIO) {
+    throw new Error(
+      `Scan unit or scale mismatch: baseline T1 extent (${t1Scale.maxExtentMm.toFixed(2)} mm) and follow-up T2 extent (${t2Scale.maxExtentMm.toFixed(2)} mm) differ by ${maxScaleRatio.toFixed(1)}×. Convert both scans to millimetres before superimposition.`,
+    );
+  }
+
   const sourceRoiIndices = selectReferenceIndices(t2Mesh, cfg.referenceRegion);
 
   const t1Orient = checkMeshOrientation(t1Mesh);
@@ -62,7 +135,21 @@ export function computeIosSuperimposition({ t1Mesh, t2Mesh, settings = {}, onPro
     onProgress: onProgress ? (f) => onProgress(0.65 + f * 0.35) : null,
   });
 
-  const registrationReliable = icp.converged && icp.trimmedRmsMm <= WEAR_RMS_TOLERANCE_MM && dist.matchedVertexCount > 0;
+  const t1CoveredFraction = computeTargetCoverageFraction(t1Mesh, alignedT2Mesh, maxDistanceMm);
+  const scaleMismatchModerate = maxScaleRatio > SCALE_WITHHOLD_RATIO;
+  const lowT1Coverage = t1CoveredFraction < MIN_T1_COVERAGE_FRACTION;
+  const unitRangeSuspicious =
+    t1Scale.maxExtentMm < MIN_PLAUSIBLE_IOS_EXTENT_MM
+    || t1Scale.maxExtentMm > MAX_PLAUSIBLE_IOS_EXTENT_MM
+    || t2Scale.maxExtentMm < MIN_PLAUSIBLE_IOS_EXTENT_MM
+    || t2Scale.maxExtentMm > MAX_PLAUSIBLE_IOS_EXTENT_MM;
+
+  const registrationReliable =
+    icp.converged
+    && icp.trimmedRmsMm <= WEAR_RMS_TOLERANCE_MM
+    && dist.matchedVertexCount > 0
+    && !scaleMismatchModerate
+    && !lowT1Coverage;
 
   let wornAreaMm2 = 0;
   let volumeLossMm3 = 0;
@@ -150,6 +237,21 @@ export function computeIosSuperimposition({ t1Mesh, t2Mesh, settings = {}, onPro
   });
 
   const warnings = [];
+  if (unitRangeSuspicious) {
+    warnings.push(
+      `Scan extent (T1 ${t1Scale.maxExtentMm.toFixed(1)} mm, T2 ${t2Scale.maxExtentMm.toFixed(1)} mm) is outside the expected ${MIN_PLAUSIBLE_IOS_EXTENT_MM}–${MAX_PLAUSIBLE_IOS_EXTENT_MM} mm intraoral scan range; verify both scans are in millimetres.`,
+    );
+  }
+  if (scaleMismatchModerate) {
+    warnings.push(
+      `Baseline T1 (${t1Scale.maxExtentMm.toFixed(1)} mm) and follow-up T2 (${t2Scale.maxExtentMm.toFixed(1)} mm) extents differ by ${((maxScaleRatio - 1) * 100).toFixed(0)}%; quantitative wear metrics are withheld.`,
+    );
+  }
+  if (lowT1Coverage) {
+    warnings.push(
+      `Follow-up T2 covers only ${(t1CoveredFraction * 100).toFixed(1)}% of baseline T1 surface (< ${(MIN_T1_COVERAGE_FRACTION * 100).toFixed(0)}%); quantitative wear metrics are withheld.`,
+    );
+  }
   if (!t1Orient.hasConsistentWinding || !t2Orient.hasConsistentWinding) {
     warnings.push("Inconsistent triangle winding detected; signed loss vs gain direction may be unreliable.");
   }
@@ -187,6 +289,10 @@ export function computeIosSuperimposition({ t1Mesh, t2Mesh, settings = {}, onPro
       converged: icp.converged,
       reliable: registrationReliable,
       matchedFractionPct: Number((dist.matchedFraction * 100).toFixed(1)),
+      t1CoveredFractionPct: Number((t1CoveredFraction * 100).toFixed(1)),
+      t1ExtentMm: Number(t1Scale.maxExtentMm.toFixed(2)),
+      t2ExtentMm: Number(t2Scale.maxExtentMm.toFixed(2)),
+      scaleRatio: Number(maxScaleRatio.toFixed(3)),
       eulerConvention: "Rx(pitch) * Ry(roll) * Rz(yaw)",
       yawDeg: Number(icp.eulerDeg.yawDeg.toFixed(2)),
       pitchDeg: Number(icp.eulerDeg.pitchDeg.toFixed(2)),
