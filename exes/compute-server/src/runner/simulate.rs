@@ -1,6 +1,6 @@
 //! The simulated tool: averages the input stacks that share the first
-//! stack's dimensions and writes a float32 NIfTI-1 volume, `result.json`
-//! and the stage log lines of the nesvor progress table.
+//! stack's dimensions and writes a float32 NIfTI-1 volume and the stage log
+//! lines of the nesvor progress table.
 
 use std::fs::File;
 use std::io::{self, Read, Write};
@@ -514,21 +514,8 @@ async fn simulate(
         );
     }
     let out_dir = request.job_dir.join("out");
-    let result = json!({
-        "simulated": true,
-        "stacks": request.job.stacks().len(),
-        "options": request.job.options,
-    });
-    // Like the real tool, write the record only when the command line asks for it.
-    let record = request.argv.iter().any(|flag| flag == "--output-json");
     let written = tokio::task::spawn_blocking(move || {
-        write_mean_volume(&out_dir.join("volume.nii.gz"), &volumes)?;
-        if !record {
-            return Ok(());
-        }
-        let result_text = serde_json::to_string_pretty(&result)
-            .map_err(|error| io::Error::other(error.to_string()))?;
-        std::fs::write(out_dir.join("result.json"), result_text)
+        write_mean_volume(&out_dir.join("volume.nii.gz"), &volumes)
     })
     .await
     .map_err(|error| io::Error::other(error.to_string()))?;

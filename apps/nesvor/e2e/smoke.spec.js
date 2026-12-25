@@ -130,11 +130,22 @@ test("connection problems are explained and the pairing code connects", async ({
   await expect(page.locator("#computeConnection input[type=\"text\"]")).toHaveValue(COMPUTE_URL);
 });
 
-test("a compute server in CPU mode returns the volume without result.json", async ({ page }) => {
+test("an older compute server that also lists result.json still delivers the volume and the log", async ({ page }) => {
   const { syntheticNifti } = await import("../../../test-utils/nifti-fixture.mjs");
   const { startReferenceServer } = await import("../../../test-utils/compute-reference-server.mjs");
-  const server = await startReferenceServer({ token: COMPUTE_TOKEN, stageDelayMs: 10, cpu: true });
+  const server = await startReferenceServer({ token: COMPUTE_TOKEN, stageDelayMs: 10 });
+  const listed = JSON.stringify({ name: "result.json", bytes: 2, contentType: "application/json" });
+  let edited = 0;
   try {
+    // The file itself is not there, so the app must not fetch it.
+    await page.route("**/api/v1/jobs/*/events", async route => {
+      const response = await route.fetch();
+      const body = (await response.text()).replaceAll('"outputs":[{', () => {
+        edited += 1;
+        return `"outputs":[${listed},{`;
+      });
+      await route.fulfill({ response, body });
+    });
     await page.goto("/");
     await page.locator("#imageInput").setInputFiles({ name: "stack.nii.gz", mimeType: "application/gzip", buffer: syntheticNifti({ dims: [5, 5, 5] }) });
     await expect(page.locator("#stackRows [data-stack]")).toHaveCount(1);
@@ -144,6 +155,7 @@ test("a compute server in CPU mode returns the volume without result.json", asyn
     await expect(page.locator("#resultList button:has-text(\"Download\")")).toHaveCount(2);
     expect((await download(page, 0)).filename).toBe("stack_nesvor.nii.gz");
     expect((await download(page, 1)).filename).toBe("stack_nesvor.log");
+    expect(edited).toBeGreaterThan(0);
   } finally {
     await server.close();
   }
@@ -165,9 +177,7 @@ test("the uploaded fixture reconstructs on the compute server and downloads a NI
   expect(raw.readInt32LE(0)).toBe(348);
   expect(raw.toString("latin1", 344, 347)).toBe("n+1");
   expect(raw.length).toBeGreaterThan(352);
-  const record = await download(page, 1);
-  expect(JSON.parse(record.bytes.toString()).simulated).toBe(true);
-  const logFile = await download(page, 2);
+  const logFile = await download(page, 1);
   expect(logFile.bytes.toString()).toContain("--registration svort");
   expect(logFile.bytes.toString()).toContain("--segmentation");
   await expect(page.locator("#technicalLog")).toContainText("Registration starts");

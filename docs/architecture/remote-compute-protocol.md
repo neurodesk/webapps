@@ -144,7 +144,6 @@ has, so read it before fetching an output that a tool marks optional:
 ```json
 "outputs": [
   { "name": "volume.nii.gz", "bytes": 2334211, "contentType": "application/gzip" },
-  { "name": "result.json", "bytes": 812, "contentType": "application/json" },
   { "name": "log.txt", "bytes": 15320, "contentType": "text/plain" }
 ]
 ```
@@ -243,7 +242,6 @@ nesvor reconstruct
   --stack-masks /job/in/mask-0.nii.gz            # only when every stack has a mask
   --thicknesses 3.0 3.0
   --output-volume /job/out/volume.nii.gz
-  --output-json /job/out/result.json
   --output-resolution 0.8
   --registration svort
   --segmentation                                  # flags only when true
@@ -261,18 +259,18 @@ nesvor reconstruct
 Masks must be supplied for every stack or for none. Partial mask bundles are
 rejected instead of silently discarding masks.
 
-With `--cpu` the server appends `--device -1` and leaves out `--output-json`.
-NeSVoR 0.5.0 writes that record last and parses its device as a CUDA index
-(`nesvor/cli/io.py`), so on the CPU it would exit with an error after the
-volume is written. The Rust server also replaces the word `nesvor` with
-`python3 -c "…"`, which calls NeSVoR's `setup_logger` and then its `main`. Otherwise
+The server never passes `--output-json`. NeSVoR 0.5.0 writes that record of its
+arguments last and cannot serialize the torch dtype among them
+(`nesvor/cli/io.py`), so it would exit with an error after the volume is written.
+
+With `--cpu` the server appends `--device -1`. The Rust server also replaces the
+word `nesvor` with `python3 -c "…"`, which calls NeSVoR's `setup_logger` and then its `main`. Otherwise
 a warning logged while NeSVoR loads without CUDA would switch off the stage lines
 below.
 
-Outputs: `volume.nii.gz`, `result.json` (absent with `--cpu`) and `log.txt` (the
-complete stdout and stderr of the tool). The record holds only the resolved
-arguments of the run; `log.txt` starts with the command line in both modes. A
-failed job still exposes `log.txt` through the events
+Outputs: `volume.nii.gz` and `log.txt` (the command line, then the complete stdout
+and stderr of the tool). Servers up to 0.4.20261218 also list `result.json`; clients
+ignore it. A failed job still exposes `log.txt` through the events
 stream's log lines and in `GET /jobs/{id}`'s `error.message`.
 
 ## Progress mapping for `nesvor`
@@ -302,9 +300,7 @@ the first column. The upstream spelling `Reconsturction` is a typo in NeSVoR 0.5
 With `--runner simulate` (Rust) or by default (Node reference server) the `nesvor`
 tool is replaced by a placeholder: the server decompresses every stack, averages the
 voxels of all stacks that share the first stack's dimensions, writes the mean as a
-float32 NIfTI-1 gzipped volume with the first stack's header, and writes
-`result.json` as `{ "simulated": true, "stacks": N, "options": {…} }` (not with
-`--cpu`). It logs the
+float32 NIfTI-1 gzipped volume with the first stack's header. It logs the
 `argv` it would have run and the stage lines of the table above so that progress
 parsing is exercised. `info.simulated` and every job's `simulated` are `true`.
 

@@ -6,7 +6,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createComputeClient } from '../packages/components/src/compute/index.js';
 import examples from '../apps/nesvor/examples.json' with { type: 'json' };
-import { presetOptions } from '../apps/nesvor/src/spec.js';
+import { nesvorArgv, presetOptions, validateNesvorSpec } from '../apps/nesvor/src/spec.js';
 import { readVolume } from '../packages/synthsr/src/volume.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -21,7 +21,8 @@ export function requireScientificBackend(info, expectedImage) {
   if (tool?.version !== '0.5.0' || tool.image !== expectedImage) throw new Error('Backend NeSVoR version or container digest differs from the pinned release.');
 }
 
-export function validateScientificOutput(bytes, provenance, log, options) {
+/** `command` is the `nesvor` command line that the server must have run. */
+export function validateScientificOutput(bytes, command, log, options) {
   const volume = readVolume(arrayBuffer(Buffer.from(bytes)));
   const spacing = [0, 1, 2].map(column => Math.hypot(...volume.affine.slice(0, 3).map(row => row[column])));
   if (spacing.some(value => Math.abs(value - options.outputResolution) > 1e-4)) throw new Error('Reconstruction voxel spacing does not match the requested isotropic resolution.');
@@ -38,20 +39,9 @@ export function validateScientificOutput(bytes, provenance, log, options) {
     sum += value;
   }
   if (!(maximum > minimum) || !(maximum > 0)) throw new Error('Reconstruction is empty or constant.');
-  if (provenance?.simulated) throw new Error('Output provenance identifies a simulated result.');
-  const required = {
-    registration: options.registration, svort_version: 'v2', segmentation: true,
-    bias_field_correction: true, n_iter: options.iterations,
-    output_resolution: options.outputResolution, batch_size: options.batchSize,
-    log2_hashmap_size: options.log2HashmapSize, single_precision: options.singlePrecision,
-    weight_transformation: options.weightTransformation, weight_image: options.weightImage,
-    n_samples: 256, n_levels_bias: 0, no_slice_scale: false,
-    no_slice_variance: false, no_pixel_variance: false, no_transformation_optimization: false,
-  };
-  for (const [key, expected] of Object.entries(required)) {
-    if (provenance?.[key] !== expected) throw new Error(`Upstream result.json has an unexpected or missing ${key}.`);
-  }
-  if (!Number.isInteger(provenance.device) || provenance.device < 0) throw new Error('Upstream provenance does not confirm CUDA execution.');
+  const ran = /\bargv: (.*)/.exec(log)?.[1];
+  if (ran !== command) throw new Error(`The server ran an unexpected command line: ${ran ?? 'none in the log'}`);
+  if (log.includes('running in CPU mode')) throw new Error('NeSVoR did not run on CUDA.');
   for (const stage of ['Registration starts', 'NeSVoR training starts', 'Results saving starts']) {
     if (!log.includes(stage)) throw new Error(`Scientific log is missing ${stage}.`);
   }
@@ -135,19 +125,19 @@ export async function runScientificValidation({ baseUrl, credential, pairingCode
   const startedAt = new Date().toISOString();
   const idempotencyKey = randomUUID();
   await writeFile(join(reportDirectory, 'submission.json'), `${JSON.stringify({ idempotencyKey, baseUrl: client.baseUrl, startedAt, inputs, options }, null, 2)}\n`);
-  const job = await client.submit({ tool: 'nesvor', command: 'reconstruct', stacks, options }, files, { signal, idempotencyKey });
+  const spec = { tool: 'nesvor', command: 'reconstruct', stacks, options };
+  const command = ['nesvor', ...nesvorArgv(validateNesvorSpec(spec, Object.keys(files)))].join(' ');
+  const job = await client.submit(spec, files, { signal, idempotencyKey });
   await writeFile(join(reportDirectory, 'receipt.json'), `${JSON.stringify(job, null, 2)}\n`);
   try {
     const done = await client.watch(job.id, { onProgress }, { signal });
     if (done.status !== 'succeeded' || done.simulated !== false) throw new Error('Real reconstruction did not succeed or was marked simulated.');
-    const [volume, result, logs] = await Promise.all(['volume.nii.gz', 'result.json', 'log.txt'].map(name => client.output(job.id, name, { signal })));
+    const [volume, logs] = await Promise.all(['volume.nii.gz', 'log.txt'].map(name => client.output(job.id, name, { signal })));
     const bytes = Buffer.from(await volume.arrayBuffer());
-    const provenance = JSON.parse(await result.text());
     const log = await logs.text();
-    const metrics = validateScientificOutput(bytes, provenance, log, options);
-    const report = { schemaVersion: 1, validation: 'real-neural-reconstruction-smoke', passed: true, parityEstablished: false, startedAt, finishedAt: new Date().toISOString(), jobId: job.id, serverVersion: info.version, runner: info.runner, gpu: info.gpu, upstreamVersion: '0.5.0', image: expectedImage, example: example.id, inputs, options, output: { sha256: digest(bytes), bytes: bytes.length, ...metrics }, provenance, logSha256: digest(log) };
+    const metrics = validateScientificOutput(bytes, command, log, options);
+    const report = { schemaVersion: 1, validation: 'real-neural-reconstruction-smoke', passed: true, parityEstablished: false, startedAt, finishedAt: new Date().toISOString(), jobId: job.id, serverVersion: info.version, runner: info.runner, gpu: info.gpu, upstreamVersion: '0.5.0', image: expectedImage, example: example.id, inputs, options, output: { sha256: digest(bytes), bytes: bytes.length, ...metrics }, command, logSha256: digest(log) };
     await writeFile(join(reportDirectory, 'volume.nii.gz'), bytes);
-    await writeFile(join(reportDirectory, 'result.json'), `${JSON.stringify(provenance, null, 2)}\n`);
     await writeFile(join(reportDirectory, 'log.txt'), log);
     await writeFile(join(reportDirectory, 'report.json'), `${JSON.stringify(report, null, 2)}\n`);
     return report;

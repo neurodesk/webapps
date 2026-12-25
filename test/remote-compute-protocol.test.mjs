@@ -127,7 +127,7 @@ test('a job streams status, progress, log and done, then serves its outputs', as
   assert.ok(seen.progress.every((value, index) => index === 0 || value >= seen.progress[index - 1]), 'progress never decreases');
   assert.equal(seen.progress.at(-1), 1);
   assert.ok(seen.log.some(line => /\[INFO\] Registration starts/.test(line)));
-  assert.deepEqual(done.outputs.map(output => output.name), externalCpu ? ['volume.nii.gz', 'log.txt'] : ['volume.nii.gz', 'result.json', 'log.txt']);
+  assert.deepEqual(done.outputs.map(output => output.name), ['volume.nii.gz', 'log.txt']);
   const detail = await client.job(submitted.id);
   assert.equal(detail.status, 'succeeded');
   assert.equal(detail.tool, 'nesvor');
@@ -138,17 +138,14 @@ test('a job streams status, progress, log and done, then serves its outputs', as
   const parsed = readVolume(bytes);
   assert.deepEqual(parsed.dims, [4, 4, 4]);
   if (detail.simulated) assert.ok(parsed.data.every(value => Math.abs(value - 3) < 1e-6), 'simulated output is the mean of the stacks');
-  if (!externalCpu) {
-    const result = JSON.parse(await (await client.output(submitted.id, 'result.json')).text());
-    assert.equal(result.simulated, detail.simulated);
-  }
   const log = await (await client.output(submitted.id, 'log.txt')).text();
   assert.match(log, /nesvor/);
+  assert.doesNotMatch(log, /--output-json/, 'NeSVoR 0.5.0 fails when it is asked for its JSON record');
   await client.remove(submitted.id);
   await assert.rejects(client.job(submitted.id), error => error.status === 404 && error.code === 'not-found');
 });
 
-test('a server started with --cpu runs nesvor on the CPU and lists no result.json', { skip: external && !externalCpu && 'the external server runs on the GPU; scripts/conformance.sh also starts one with --cpu' }, async () => {
+test('a server started with --cpu runs nesvor on the CPU', { skip: external && !externalCpu && 'the external server runs on the GPU; scripts/conformance.sh also starts one with --cpu' }, async () => {
   const cpuServer = externalCpu ? null : await startReferenceServer({ token: pairingCode, stageDelayMs: 1, cpu: true });
   try {
     const client = createComputeClient({ baseUrl: cpuServer?.origin ?? baseUrl });
@@ -159,8 +156,6 @@ test('a server started with --cpu runs nesvor on the CPU and lists no result.jso
     assert.deepEqual(done.outputs.map(output => output.name), ['volume.nii.gz', 'log.txt']);
     const log = await (await client.output(submitted.id, 'log.txt')).text();
     assert.match(log, /--device -1/);
-    assert.doesNotMatch(log, /--output-json/);
-    await assert.rejects(client.output(submitted.id, 'result.json'), error => error.status === 404);
   } finally {
     await cpuServer?.close();
   }

@@ -18,18 +18,12 @@ pub const DEFAULT_ITERATIONS: u64 = 6000;
 /// Accepted values of `options.registration`.
 pub const REGISTRATIONS: &[&str] = &["svort", "svort-only", "svort-stack", "stack", "none"];
 
-/// Outputs of `nesvor reconstruct`. A server started with `--cpu` does not
-/// produce `result.json` (see `cpu_argv`).
+/// Outputs of `nesvor reconstruct`.
 pub const OUTPUTS: &[OutputSpec] = &[
     OutputSpec {
         name: "volume.nii.gz",
         content_type: "application/gzip",
         required: true,
-    },
-    OutputSpec {
-        name: "result.json",
-        content_type: "application/json",
-        required: false,
     },
     OutputSpec {
         name: "log.txt",
@@ -303,14 +297,12 @@ impl Tool for Nesvor {
 
 impl super::FileTool for Nesvor {
     fn argv(&self, job: &ValidatedJob, paths: &ToolPaths) -> Vec<String> {
-        command_line(job, paths, true)
+        command_line(job, paths)
     }
 
-    /// NeSVoR 0.5.0 writes its JSON record last and parses the device in it as
-    /// a CUDA index (`nesvor/cli/io.py`), so on the CPU it raises after it has
-    /// written the volume. A CPU job therefore does not ask for the record.
+    /// The same arguments with [`CPU_LAUNCH`] and NeSVoR's CPU device.
     fn cpu_argv(&self, job: &ValidatedJob, paths: &ToolPaths) -> Vec<String> {
-        let arguments = command_line(job, paths, false).into_iter().skip(1);
+        let arguments = command_line(job, paths).into_iter().skip(1);
         CPU_LAUNCH
             .iter()
             .map(|word| word.to_string())
@@ -324,8 +316,11 @@ impl super::FileTool for Nesvor {
     }
 }
 
-/// The `nesvor` command line; `record` asks for `result.json`.
-fn command_line(job: &ValidatedJob, paths: &ToolPaths, record: bool) -> Vec<String> {
+/// The `nesvor` command line. It never asks for `--output-json`: NeSVoR 0.5.0
+/// writes that record of its arguments last and cannot serialize the torch
+/// dtype among them (`nesvor/cli/io.py`), so it would exit with an error after
+/// it has written the volume.
+fn command_line(job: &ValidatedJob, paths: &ToolPaths) -> Vec<String> {
     let mut argv = vec!["nesvor".to_string(), job.command.clone()];
     argv.push("--input-stacks".to_string());
     for stack in job.stacks() {
@@ -349,10 +344,6 @@ fn command_line(job: &ValidatedJob, paths: &ToolPaths, record: bool) -> Vec<Stri
     }
     argv.push("--output-volume".to_string());
     argv.push(ToolPaths::join(&paths.output_dir, "volume.nii.gz"));
-    if record {
-        argv.push("--output-json".to_string());
-        argv.push(ToolPaths::join(&paths.output_dir, "result.json"));
-    }
     for (key, kind, flag) in OPTIONS {
         let Some(value) = job.options.get(*key) else {
             continue;
@@ -719,7 +710,6 @@ mod tests {
             --stack-masks /job/in/mask-0.nii.gz /job/in/mask-1.nii \
             --thicknesses 3.0 3.0 \
             --output-volume /job/out/volume.nii.gz \
-            --output-json /job/out/result.json \
             --output-resolution 0.8 \
             --registration svort \
             --segmentation \
@@ -942,14 +932,11 @@ mod tests {
             true,
         );
         assert!(!cpu.gpu);
-        let record = " --output-json /job/out/result.json";
-        let on_gpu = gpu.argv[1..].join(" ");
-        assert!(on_gpu.contains(record));
         let (launch, arguments) = cpu.argv.split_at(CPU_LAUNCH.len());
         assert_eq!(launch, CPU_LAUNCH);
         assert_eq!(
             arguments.join(" "),
-            on_gpu.replace(record, "") + " --device -1"
+            gpu.argv[1..].join(" ") + " --device -1"
         );
     }
 }
