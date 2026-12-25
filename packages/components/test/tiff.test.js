@@ -280,6 +280,79 @@ test('a plain TIFF declares its resolution tags in their own unit, never as micr
   assert.deepEqual(metadata.declaredSpacing, { x: 0.5, y: 0.25, z: null, unit: null });
 });
 
+test('writeTiffStack scales resolution denominators for sub-nanometre EM pixel sizes without changing normal files', async () => {
+  const readRationals = (bytes) => {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const ifd = view.getUint32(4, true);
+    const count = view.getUint16(ifd, true);
+    const out = {};
+    for (let i = 0; i < count; i++) {
+      const at = ifd + 2 + i * 12;
+      const tag = view.getUint16(at, true);
+      if (tag === 282 || tag === 283) {
+        const off = view.getUint32(at + 8, true);
+        out[tag] = [view.getUint32(off, true), view.getUint32(off + 4, true)];
+      }
+    }
+    return out;
+  };
+
+  for (const [nm, expectedDenom] of [[0.05, 1e5], [0.2, 1e5], [0.233, 1e6], [0.234, 1e6]]) {
+    const um = nm / 1000;
+    const bytes = writeTiffStack({
+      width: 2,
+      height: 2,
+      data: new Uint8Array([1, 2, 3, 4]),
+      pixelSize: { x: um, y: um },
+      description: imagejDescription({ frames: 1, unit: 'micron' }),
+    });
+    const rationals = readRationals(bytes);
+    assert.equal(rationals[282][1], expectedDenom, `${nm} nm XResolution denominator`);
+    assert.equal(rationals[283][1], expectedDenom, `${nm} nm YResolution denominator`);
+    const stack = await readTiffStack(buffer(bytes));
+    assert.ok(Math.abs(stack.metadata.pixelSize.x - um) <= um * 1e-6, `${nm} nm x=${stack.metadata.pixelSize.x}`);
+    assert.ok(Math.abs(stack.metadata.pixelSize.y - um) <= um * 1e-6, `${nm} nm y=${stack.metadata.pixelSize.y}`);
+  }
+
+  // Different x and y pixel sizes each choose their own power-of-ten denominator.
+  const aniso = writeTiffStack({
+    width: 2,
+    height: 2,
+    data: new Uint8Array([5, 6, 7, 8]),
+    pixelSize: { x: 0.0002, y: 0.5 },
+    description: imagejDescription({ frames: 1, unit: 'micron' }),
+  });
+  const anisoRationals = readRationals(aniso);
+  assert.deepEqual(anisoRationals[282], [500000000, 1e5]);
+  assert.deepEqual(anisoRationals[283], [2000000, 1e6]);
+  const anisoStack = await readTiffStack(buffer(aniso));
+  assert.ok(Math.abs(anisoStack.metadata.pixelSize.x - 0.0002) <= 1e-10);
+  assert.ok(Math.abs(anisoStack.metadata.pixelSize.y - 0.5) <= 1e-10);
+
+  // Normal pixel sizes produce byte-identical output with the original 1e6 denominator.
+  const normal = writeTiffStack({
+    width: 3,
+    height: 2,
+    data: new Uint8Array([10, 20, 30, 40, 50, 60]),
+    pixelSize: { x: 0.65, y: 0.325 },
+    description: imagejDescription({ frames: 1, unit: 'micron' }),
+  });
+  const expectedNormal = normal.slice();
+  const normalView = new DataView(expectedNormal.buffer);
+  const normalIfd = normalView.getUint32(4, true);
+  const normalCount = normalView.getUint16(normalIfd, true);
+  for (let i = 0; i < normalCount; i++) {
+    const at = normalIfd + 2 + i * 12;
+    const tag = normalView.getUint16(at, true);
+    if (tag === 282 || tag === 283) {
+      const off = normalView.getUint32(at + 8, true);
+      normalView.setUint32(off, Math.round((1 / (tag === 282 ? 0.65 : 0.325)) * 1e6), true);
+      normalView.setUint32(off + 4, 1e6, true);
+    }
+  }
+  assert.deepEqual(Array.from(normal), Array.from(expectedNormal));
+});
+
 test('openTiffPlanes keeps colour and extra samples as planes and leaves alpha out', async () => {
   const tiff = await openTiffPlanes(fixture('rgb-alpha-extra.tif'));
   assert.deepEqual(tiff.pages, [{ ifd: 0, width: 6, height: 4, samples: ['red', 'green', 'blue', 'alpha', 'sample 5'] }]);

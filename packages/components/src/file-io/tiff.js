@@ -842,6 +842,20 @@ export function imagejDescription({ frames = 1, slices = 1, frameInterval = null
   return `${lines.join('\n')}\n`;
 }
 
+const MAX_UINT32 = 0xffffffff;
+
+function resolutionRational(value) {
+  let denominator = 1e6;
+  while (denominator > 1 && Math.round(value * denominator) > MAX_UINT32) {
+    denominator /= 10;
+  }
+  const numerator = Math.round(value * denominator);
+  if (!Number.isFinite(numerator) || numerator < 0 || numerator > MAX_UINT32) {
+    throw new RangeError(`TIFF resolution ${value} does not fit in a 32-bit unsigned rational.`);
+  }
+  return [numerator, denominator];
+}
+
 /**
  * Writes a stack as an uncompressed little-endian baseline TIFF, one strip per page.
  * `pixelSize` (micrometres) becomes X/YResolution with ImageJ's `unit=micron` convention.
@@ -879,7 +893,7 @@ export function writeTiffStack({ width, height, data, description = '', pixelSiz
   if (hasText && !inlineText) out.set(text, 8);
   view.setUint32(4, headerBytes, true);
   const source = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-  const resolution = hasResolution ? [1 / pixelSize.x, 1 / pixelSize.y] : null;
+  const resolution = hasResolution ? [resolutionRational(1 / pixelSize.x), resolutionRational(1 / pixelSize.y)] : null;
   for (let page = 0; page < pages; page++) {
     const ifd = headerBytes + page * pageBytes;
     const extra = ifd + ifdBytes;
@@ -912,9 +926,9 @@ export function writeTiffStack({ width, height, data, description = '', pixelSiz
     });
     view.setUint32(ifd + 2 + tags.length * 12, page + 1 < pages ? ifd + pageBytes : 0, true);
     if (resolution) {
-      for (const [index, value] of resolution.entries()) {
-        view.setUint32(extra + index * 8, Math.round(value * 1e6), true);
-        view.setUint32(extra + index * 8 + 4, 1e6, true);
+      for (const [index, [numerator, denominator]] of resolution.entries()) {
+        view.setUint32(extra + index * 8, numerator, true);
+        view.setUint32(extra + index * 8 + 4, denominator, true);
       }
     }
     if (rgb) for (let k = 0; k < 3; k++) view.setUint16(extra + bitsAt + 2 * k, 8, true);

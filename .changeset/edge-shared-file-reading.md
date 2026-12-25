@@ -30,7 +30,8 @@
 Fix shared file reading, page-drop routing, and progress-bar edge cases across webapps:
 
 - Decode big-endian 16/32-bit horizontal-predictor (predictor 2) and float floating-point-predictor (predictor 3) TIFFs accurately instead of corrupting pixels.
-- Convert 8-bit YCbCr, CMYK, and CIELab TIFF pages (including JPEG-compressed H&E slides) to RGB planes in `openTiffPlanes`, and refuse non-JPEG chroma-subsampled YCbCr cleanly.
+- Convert 8-bit YCbCr and 4-ink CMYK (`InkSet` 1) TIFF pages (including JPEG-compressed H&E slides) to RGB planes in `openTiffPlanes`, keep CIELab and custom/multi-ink separated TIFFs as raw sample planes, and refuse non-JPEG chroma-subsampled YCbCr cleanly.
+- Scale `writeTiffStack` X/YResolution denominators by powers of ten so sub-nanometre electron microscopy pixel sizes round-trip without uint32 overflow while keeping normal TIFF output byte-identical.
 - Report unsupported 1-bit bilevel TIFF masks as 1-bit rather than 0-bit.
 - Read JPEG EXIF orientation so portrait/rotated phone photos load upright instead of failing with a header dimension mismatch.
 - Treat unspecified NIfTI spatial units (`xyzt_units = 0`, nibabel/MATLAB default) as millimetres with a report warning, accept single-slice 3D/2D NIfTI volumes and NaN background voxels in quantitative apps, and report truncated `.nii.gz` files clearly instead of "Failed to fetch" or "Invalid image size".
