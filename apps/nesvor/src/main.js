@@ -21,7 +21,7 @@ import { readImageFiles } from '@neurodesk/runtime-support/dcm2niix-client';
 import { runBrowserReference, runBrowserReconstruction } from '@neurodesk/nesvor/browser';
 import { APP } from './config.js';
 import { PRESETS, DEFAULT_OPTIONS, presetOptions, validateNesvorSpec } from './spec.js';
-import { assembleJob, describeStack, formatDims, isNiftiName, matchMasks } from './stacks.js';
+import { assembleJob, describeStack, formatDims, matchMasks, partitionInputFiles } from './stacks.js';
 import examples from '../examples.json';
 import { sha256File } from '@neurodesk/webapp-components/file-io/hash';
 import { createProgressReporter } from './progress.js';
@@ -337,8 +337,7 @@ async function loadFiles(filesPromise, signal, { replace = false, asMasks = fals
   try {
     const files = await readImageFiles(await filesPromise, { signal: controller.signal });
     controller.signal.throwIfAborted();
-    const stacks = asMasks ? [] : files.filter(file => isNiftiName(file.name) && !/mask/i.test(file.name));
-    const maskFiles = asMasks ? files : files.filter(file => isNiftiName(file.name) && /mask/i.test(file.name));
+    const { stacks, maskFiles } = partitionInputFiles(files, { asMasks });
     if (!stacks.length && !maskFiles.length) throw new Error('Choose NIfTI stacks (.nii or .nii.gz).');
     const prepared = [];
     for (const file of stacks) {

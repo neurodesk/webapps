@@ -15,6 +15,7 @@ import { sliceLabel } from '../vendor/mri2vid/src/raster.js';
 import { volumeToNifti } from './nifti_write.js';
 import { encodeVideo, probeEncoders } from './encode.js';
 import { drawFrame, drawAnnotation } from './annotate.js';
+import { loadedVolumeStatus, resetSliceRange } from './range_state.js';
 import { Niivue } from './vendor/niivue.js';
 
 const $ = (id) => document.getElementById(id);
@@ -201,8 +202,13 @@ async function selectSource(id, { signal, throwOnError = false, mosaicReduce = $
     S.volume = volume;
     S.volumeBase = outputBaseName(src.label);
     onVolumeLoaded(gen);
-    const [x, y, z] = volume.dims;
-    setStatus(`Loaded ${src.label} · ${x}×${y}×${z}${volume.channels === 3 ? ' RGB' : ''}`);
+    const loadedMessage = loadedVolumeStatus({
+      label: src.label,
+      dims: volume.dims,
+      channels: volume.channels,
+      rangeError: S.rangeError,
+    });
+    if (loadedMessage) setStatus(loadedMessage);
     return volume;
   } catch (e) {
     if (gen === loadGen) setStatus(`Could not load: ${e.message}`, true);
@@ -229,6 +235,7 @@ function onVolumeLoaded(gen = loadGen) {
   S.rotate = 0;
   $('rotateBtn').textContent = 'Rotate 90°';
   resetStretch();
+  resetSliceRange($('startSlice'), $('endSlice'), S.preview);
 
   const sel = $('orientation');
   if (!sel.options.length) {

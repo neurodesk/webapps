@@ -193,7 +193,7 @@ function decodeMaskVoxels(bytes, header, threshold, requireBinary = false) {
           firstPositive = val;
         } else if (val !== firstPositive) {
           throw new Error(
-            'Input appears to be a greyscale image rather than a binary vessel mask (multiple distinct positive intensities found). Pass a binary vessel mask or supply --mask-threshold explicitly.',
+            'Input appears to be a greyscale image rather than a binary vessel mask (multiple distinct positive intensities found). Pass a binary vessel mask or set a mask threshold explicitly (--mask-threshold in the CLI).',
           );
         }
       }
@@ -247,7 +247,7 @@ function decodeMaskVoxels(bytes, header, threshold, requireBinary = false) {
         firstPositive = scaled;
       } else if (scaled !== firstPositive) {
         throw new Error(
-          'Input appears to be a greyscale image rather than a binary vessel mask (multiple distinct positive intensities found). Pass a binary vessel mask or supply --mask-threshold explicitly.',
+          'Input appears to be a greyscale image rather than a binary vessel mask (multiple distinct positive intensities found). Pass a binary vessel mask or set a mask threshold explicitly (--mask-threshold in the CLI).',
         );
       }
     }

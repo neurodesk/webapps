@@ -3,6 +3,9 @@
 import { decodeNiftiBuffer, isValidNifti1, parseNiftiHeader } from '@neurodesk/webapp-components/file-io';
 
 const NIFTI_NAME = /\.nii(\.gz)?$/i;
+// Match standalone or prefixed/suffixed mask tokens (e.g. `_mask`, `-mask`,
+// `_brainmask`, `mask_01`, `mask1`) without matching `masked` or `unmasked`.
+const MASK_TOKEN = /(?:^|[._-])(?:[a-z]*mask\d*)(?:[._-]|$)/i;
 
 export function stem(name) {
   return String(name).replace(NIFTI_NAME, '');
@@ -10,6 +13,24 @@ export function stem(name) {
 
 export function isNiftiName(name) {
   return NIFTI_NAME.test(String(name));
+}
+
+export function isMaskName(name) {
+  return MASK_TOKEN.test(stem(name));
+}
+
+export function partitionInputFiles(files, { asMasks = false } = {}) {
+  if (asMasks) {
+    return { stacks: [], maskFiles: files };
+  }
+  const stacks = [];
+  const maskFiles = [];
+  for (const file of files) {
+    if (!isNiftiName(file.name)) continue;
+    if (isMaskName(file.name)) maskFiles.push(file);
+    else stacks.push(file);
+  }
+  return { stacks, maskFiles };
 }
 
 /** Read what the stack table shows: dimensions, spacing and the default thickness. */

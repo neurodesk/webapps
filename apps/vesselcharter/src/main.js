@@ -32,6 +32,7 @@ import {
   buildColorMapCssGradient,
   formatDiameterTicks,
   formatDiameterValue,
+  shouldRequireBinary,
 } from './config.js';
 import { renderVesselReport } from './report.js';
 import examples from '../examples.json';
@@ -1126,6 +1127,7 @@ function runCharacterisation(parametersOverride = null, signal = null) {
           vesselBytes: vesselBuffer,
           brainMaskBytes: brainMaskBuffer,
           parameters,
+          requireBinary: shouldRequireBinary(parameters),
           baseName: currentVesselFile.name,
         },
         transfers,
