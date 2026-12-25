@@ -2,9 +2,11 @@ import { readBoundedText } from './io.js';
 import {
   detectDelimitedSep,
   detectRStyleHeader,
+  isSequentialOneBasedIntegers,
   parseDecimalNumber,
   prependUniqueHeader,
   probeMatrixColumns,
+  resolveSampleIdColumn,
   trimTrailingEmptyHeaders,
 } from './table-helpers.js';
 
@@ -79,10 +81,12 @@ export function parseExpressionMatrix(text, { maxGenes = MAX_EXPRESSION_GENES, m
     throw new Error('Expression matrix must have a gene ID column and at least 2 sample columns.');
   }
 
-  // Probe up to 50 data rows to exclude non-numeric or genomic annotation columns (e.g. gene_name, Length, Chr)
+  // Probe up to 50 data rows (extending past 50 for any all-missing column) to exclude non-numeric or genomic annotation columns
   const candidateHeaders = headers.slice(1);
   const probedRows = [];
+  let probeEndLine = 1;
   for (let r = 1; r < lines.length && probedRows.length < 50; r++) {
+    probeEndLine = r;
     const cols = splitRow(lines[r], delimiter);
     if (cols.length < headers.length || !cols[0]) continue;
     probedRows.push(cols);
@@ -91,7 +95,16 @@ export function parseExpressionMatrix(text, { maxGenes = MAX_EXPRESSION_GENES, m
     keptIndices: allKeptIndices,
     keptNames: allKeptNames,
     droppedColumns,
-  } = probeMatrixColumns(candidateHeaders, probedRows, { decimalComma });
+  } = probeMatrixColumns(candidateHeaders, probedRows, {
+    decimalComma,
+    scanUnresolvedRow: (visit) => {
+      for (let r = probeEndLine + 1; r < lines.length; r++) {
+        const cols = splitRow(lines[r], delimiter);
+        if (cols.length < headers.length || !cols[0]) continue;
+        if (!visit(cols)) break;
+      }
+    },
+  });
   if (droppedColumns.length > 0) {
     warnings.push(`Excluded non-numeric or annotation column(s): ${droppedColumns.join(', ')}.`);
   }
@@ -197,33 +210,21 @@ export function parseSampleMetadata(text, sampleNames) {
     warnings.push('Detected R-style header without row-name column in sample metadata; shifted headers by 1.');
   }
   const sampleSet = new Set(sampleNames);
-
-  let idIdx = rStyleShifted
-    ? 0
-    : Math.max(0, headers.findIndex((h) => /^(?:sample|sample_id|id|name|taxon|tip)$/i.test(h)));
-
-  const countHits = (colIdx) => {
-    const seen = new Set();
-    for (const cols of parsedRows) {
-      const id = cols[colIdx];
-      if (id && sampleSet.has(id)) seen.add(id);
-    }
-    return seen.size;
-  };
-  if (countHits(idIdx) === 0) {
-    let bestIdx = idIdx;
-    let bestHits = 0;
-    for (let c = 0; c < headers.length; c++) {
-      const hits = countHits(c);
-      if (hits > bestHits) {
-        bestHits = hits;
-        bestIdx = c;
-      }
-    }
-    idIdx = bestIdx;
+  const idResolution = resolveSampleIdColumn(headers, parsedRows, sampleSet, {
+    rStyleShifted,
+    sampleHeaderRe: /^(?:sample|sample_?id|id|name|taxon|tip)$/i,
+    minDirectHits: 1,
+  });
+  if (idResolution.ambiguous) {
+    throw new Error(
+      `Ambiguous sample ID mapping in R-style sample metadata: both "${idResolution.conflictColumns[0]}" and "${idResolution.conflictColumns[1]}" match matrix sample names in different orders.`,
+    );
   }
+  const idIdx = idResolution.idIdx;
+  const hideSyntheticRowId = rStyleShifted && idIdx !== 0
+    && isSequentialOneBasedIntegers(parsedRows, 0, { limit: parsedRows.length });
 
-  const otherCols = headers.filter((_, i) => i !== idIdx);
+  const otherCols = headers.filter((_, i) => i !== idIdx && !(hideSyntheticRowId && i === 0));
   const bySample = Object.create(null);
   let matchedCount = 0;
 
@@ -232,7 +233,7 @@ export function parseSampleMetadata(text, sampleNames) {
     if (!id || !sampleSet.has(id)) continue;
     const entry = Object.create(null);
     for (let c = 0; c < headers.length; c++) {
-      if (c === idIdx) continue;
+      if (c === idIdx || (hideSyntheticRowId && c === 0)) continue;
       entry[headers[c]] = cols[c] ?? '';
     }
     if (!Object.hasOwn(bySample, id)) matchedCount += 1;

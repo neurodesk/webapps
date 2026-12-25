@@ -7,13 +7,16 @@ import {
   analyzeVolcanoTable,
   detectRStyleHeader,
   parseDelimitedTable,
+  serializeDelimited,
 } from '../src/tables.js';
 import {
   analyzeSingleCellDataset,
   analyzeSpatialDataset,
+  parseMatrixMarket,
+  parseMatrixMarketStream,
 } from '../src/singlecell.js';
 import { analyzeDifferentialExpression } from '../src/de.js';
-import { analyzeExpressionMap, parseExpressionMatrix } from '../src/expression.js';
+import { analyzeExpressionMap, parseExpressionMatrix, parseSampleMetadata } from '../src/expression.js';
 
 test('R write.table() DE results without row-name header align columns and reject unusable tables', async () => {
   const stdTsv = [
@@ -532,12 +535,34 @@ test('GWAS TEST filter handles REGENIE methods, fallback genetic models, NA/blan
   assert.equal(recRes.validRows, 10);
   assert.ok(recRes.warnings.some((w) => /TEST=REC/.test(w)));
 
-  // PLINK .model selects TREND only (never mixes models)
-  const modelRes = await analyzeGwasStream(mkGwas(['GENO', 'TREND', 'ALLELIC', 'DOM', 'REC']));
-  const trendControl = await analyzeGwasStream(mkGwas(['TREND']));
+  // PLINK .model selects TREND only (never mixes models) and retains identical p-values to TREND-only
+  const mkModelGwas = (tests) => [
+    'CHR\tSNP\tBP\tA1\tTEST\tBETA\tP',
+    ...Array.from({ length: 10 }, (_, i) => i).flatMap((i) => (
+      tests.map((t) => {
+        const pByTest = {
+          GENO: (0.9 / (i + 2)).toPrecision(4),
+          TREND: (0.04 / (i + 1)).toPrecision(4),
+          ALLELIC: (0.7 / (i + 2)).toPrecision(4),
+          DOM: (0.5 / (i + 2)).toPrecision(4),
+          REC: (0.3 / (i + 2)).toPrecision(4),
+        };
+        return `1\trs${i}\t${1000 + i}\tA\t${t}\t0.2\t${pByTest[t]}`;
+      })
+    )),
+  ].join('\n');
+  const modelRes = await analyzeGwasStream(mkModelGwas(['GENO', 'TREND', 'ALLELIC', 'DOM', 'REC']), { suggestiveP: 0.1 });
+  const trendControl = await analyzeGwasStream(mkModelGwas(['TREND']), { suggestiveP: 0.1 });
   assert.equal(modelRes.validRows, 10);
   assert.ok(modelRes.warnings.some((w) => /TEST=TREND/.test(w) && /40/.test(w)));
   assert.equal(trendControl.validRows, 10);
+  assert.ok(Math.abs(modelRes.lambdaGc - trendControl.lambdaGc) < 1e-12);
+  assert.deepEqual(Array.from(modelRes.yCoords), Array.from(trendControl.yCoords));
+  assert.equal(modelRes.topHits.length, 10);
+  assert.deepEqual(
+    modelRes.topHits.map((h) => [h.snp, h.p]),
+    trendControl.topHits.map((h) => [h.snp, h.p]),
+  );
 
   // REGENIE ADD-WGR-FIRTH kept; ADD-INT_SNP / ADD-CONDTL filtered
   const wgrRes = await analyzeGwasStream(mkGwas(['ADD-WGR-FIRTH']));
@@ -755,4 +780,277 @@ test('GWAS stream aligns R write.table() qqman files while leaving PLINK and sta
   assert.equal(plinkRes.validRows, 12);
   assert.equal(plinkRes.warnings.length, 0);
   assert.ok(Math.abs(plinkRes.lambdaGc - ref.lambdaGc) < 1e-12);
+});
+
+test('Volcano R write.table() with explicit gene column and baseMean aligns log2FoldChange and padj instead of shifting', async () => {
+  const tsv = [
+    'gene\tbaseMean\tlog2FoldChange\tlfcSE\tstat\tpvalue\tpadj',
+    '1\tTP53\t500\t-2.5\t0.3\t-8.3\t0.001\t0.02',
+    '2\tMYC\t300\t2.8\t0.4\t7.0\t0.002\t0.03',
+    '3\tACTB\t900\t0.1\t0.2\t0.5\t0.600\t0.80',
+  ].join('\n');
+  const res = analyzeVolcanoTable(await parseDelimitedTable(tsv));
+  assert.equal(res.columns.gene, 'gene');
+  assert.equal(res.columns.log2fc, 'log2FoldChange');
+  assert.equal(res.columns.pvalue, 'padj');
+  assert.equal(res.columns.baseMean, 'baseMean');
+  assert.equal(res.points[0].gene, 'TP53');
+  assert.equal(res.points[0].log2fc, -2.5);
+  assert.equal(res.points[0].pvalue, 0.02);
+  assert.equal(res.points[0].baseMean, 500);
+  assert.equal(res.points[0].direction, 'down');
+  assert.equal(res.points[1].gene, 'MYC');
+  assert.equal(res.points[1].log2fc, 2.8);
+  assert.equal(res.points[1].pvalue, 0.03);
+  assert.equal(res.points[1].direction, 'up');
+
+  // Control: CSV with unquoted comma in trailing description keeps unshifted alignment even with baseMean/pvalue/padj
+  const csvDesc = [
+    'gene,baseMean,log2FoldChange,pvalue,padj,description',
+    'TP53,500,-2.5,0.001,0.02,tumor protein, p53',
+    'MYC,300,2.8,0.002,0.03,myc proto-oncogene, bHLH',
+  ].join('\n');
+  const descRes = analyzeVolcanoTable(await parseDelimitedTable(csvDesc));
+  assert.equal(descRes.points[0].gene, 'TP53');
+  assert.equal(descRes.points[0].log2fc, -2.5);
+  assert.equal(descRes.points[0].pvalue, 0.02);
+});
+
+test('DE and Expression Map prefer explicit sample column over numeric R row names and refuse conflicting mappings', async () => {
+  // Samples named 1, 2, 3, 4: group {3,4} = control (low), group {1,2} = treated (high) for G1
+  const counts = [
+    'gene\t1\t2\t3\t4',
+    'G1\t900\t950\t20\t25',
+    'G2\t20\t25\t900\t950',
+    'G3\t200\t210\t205\t195',
+    'G4\t150\t160\t155\t145',
+    'G5\t300\t310\t305\t295',
+    'G6\t400\t410\t405\t395',
+  ].join('\n');
+  const rDesignReversed = [
+    'sample,condition',
+    '1,4,control',
+    '2,3,control',
+    '3,2,treated',
+    '4,1,treated',
+  ].join('\n');
+
+  const deRes = await analyzeDifferentialExpression(counts, rDesignReversed, {
+    controlGroup: 'control',
+    treatedGroup: 'treated',
+  });
+  const g1 = deRes.genes.find((r) => r.gene === 'G1');
+  const g2 = deRes.genes.find((r) => r.gene === 'G2');
+  assert.ok(g1 && g1.log2FoldChange > 3, `expected G1 upregulated in treated (samples 1,2), got log2FC=${g1?.log2FoldChange}`);
+  assert.ok(g2 && g2.log2FoldChange < -3, `expected G2 downregulated in treated (samples 1,2), got log2FC=${g2?.log2FoldChange}`);
+
+  const meta = parseSampleMetadata(rDesignReversed, ['1', '2', '3', '4']);
+  assert.equal(meta.idColumn, 'sample');
+  assert.equal(meta.bySample['1'].condition, 'treated');
+  assert.equal(meta.bySample['2'].condition, 'treated');
+  assert.equal(meta.bySample['3'].condition, 'control');
+  assert.equal(meta.bySample['4'].condition, 'control');
+
+  // Genuinely conflicting non-sequential R row names vs explicit sample column must be refused
+  const countsNamed = counts.replace('gene\t1\t2\t3\t4', 'gene\tS1\tS2\tS3\tS4');
+  const conflictingDesign = [
+    'sample,condition',
+    'S1,S4,control',
+    'S2,S3,control',
+    'S3,S2,treated',
+    'S4,S1,treated',
+  ].join('\n');
+  await assert.rejects(
+    () => analyzeDifferentialExpression(countsNamed, conflictingDesign),
+    (err) => err instanceof GenomicsFormatError && /Ambiguous sample ID/i.test(err.message),
+  );
+  assert.throws(
+    () => parseSampleMetadata(conflictingDesign, ['S1', 'S2', 'S3', 'S4']),
+    /Ambiguous sample ID/i,
+  );
+});
+
+test('Expression Map drops Length even with only 1 sample, preserves start/end with Length, and retains samples with >50 leading NAs', () => {
+  // Single sample + Length must exclude Length and reject (<2 biological samples)
+  const oneSamplePlusLength = [
+    'gene\tLength\tS1',
+    'G1\t300\t5',
+    'G2\t800\t9',
+    'G3\t450\t2',
+  ].join('\n');
+  assert.throws(() => parseExpressionMatrix(oneSamplePlusLength), /at least 2 numeric sample columns/i);
+
+  // Length alongside time-course start/end samples drops Length only and preserves start/end
+  const lengthPlusTimeCourse = [
+    'gene\tLength\tstart\tend\tmid\tlate',
+    'G1\t1500\t10.2\t20.4\t30.1\t40.8',
+    'G2\t2200\t50.5\t45.0\t35.2\t25.9',
+    'G3\t980\t12.1\t18.7\t22.3\t28.4',
+  ].join('\n');
+  const tcRes = parseExpressionMatrix(lengthPlusTimeCourse);
+  assert.deepEqual(tcRes.sampleNames, ['start', 'end', 'mid', 'late']);
+  assert.ok(tcRes.warnings.some((w) => /Length/.test(w)));
+
+  // Sample with 55 leading NA values followed by valid measurements is retained (not dropped at row 50)
+  const leadingNaRows = Array.from({ length: 55 }, (_, i) => `NA_G${i}\t10\t20\tNA`);
+  const validRows = [
+    'V1\t15\t25\t35',
+    'V2\t18\t28\t38',
+    'V3\t21\t31\t41',
+  ];
+  const sparseRes = parseExpressionMatrix(['gene\tS1\tS2\tS3', ...leadingNaRows, ...validRows].join('\n'));
+  assert.deepEqual(sparseRes.sampleNames, ['S1', 'S2', 'S3']);
+  assert.equal(sparseRes.genes.length, 3);
+});
+
+test('GWAS R-layout prefers stronger alignment on BP=1 and resolves after >50 leading NA rows in streaming mode', async () => {
+  const bpOneR = [
+    'SNP\tCHR\tBP\tP',
+    '1\trsA\t1\t1\t0.01',
+    '2\trsB\t1\t1000\t0.05',
+  ].join('\n');
+  const bpOneRes = await analyzeGwasStream(bpOneR, { suggestiveP: 0.1 });
+  assert.equal(bpOneRes.validRows, 2);
+  assert.equal(bpOneRes.chromosomes.length, 1);
+  assert.equal(bpOneRes.chromosomes[0].chrom, '1');
+  assert.equal(bpOneRes.topHits[0].snp, 'rsA');
+  assert.equal(bpOneRes.topHits[0].p, 0.01);
+  assert.deepEqual(
+    bpOneRes.topHits.map((h) => [h.snp, h.p]),
+    [['rsA', 0.01], ['rsB', 0.05]],
+  );
+
+  // 55 leading P=NA rows followed by valid R-layout rows must resolve to shifted alignment
+  const naPrefix = Array.from({ length: 55 }, (_, i) => `${i + 1}\trsNA${i}\t1\t${100 + i}\tNA`);
+  const validSuffix = [
+    '56\trsHit1\t1\t5000\t1e-8',
+    '57\trsHit2\t2\t6000\t0.02',
+    '58\trsHit3\t3\t7000\t0.25',
+  ];
+  const streamRes = await analyzeGwasStream(['SNP\tCHR\tBP\tP', ...naPrefix, ...validSuffix].join('\n'));
+  assert.equal(streamRes.validRows, 3);
+  assert.equal(streamRes.skippedRows, 55);
+  assert.equal(streamRes.topHits[0].snp, 'rsHit1');
+  assert.ok(streamRes.warnings.some((w) => /R-style/i.test(w)));
+
+  // All-NA R-width GWAS file must refuse instead of silently falling back to unshifted headers
+  await assert.rejects(
+    () => analyzeGwasStream(['SNP\tCHR\tBP\tP', ...naPrefix].join('\n')),
+    (err) => err instanceof GenomicsFormatError,
+  );
+});
+
+test('parseDelimitedTable keeps short rows sparse and enforces cell cap without memory amplification', async () => {
+  const wideHeader = Array.from({ length: 200 }, (_, i) => `c${i}`).join('\t');
+  const shortBody = Array.from({ length: 100 }, (_, i) => `row${i}`).join('\n');
+  const parsed = await parseDelimitedTable(`${wideHeader}\n${shortBody}\n`);
+  assert.equal(parsed.headers.length, 200);
+  assert.equal(parsed.rows.length, 100);
+  assert.equal(parsed.rows[0].length, 1, 'short rows must remain sparse rather than padded to header length');
+  const serialized = serializeDelimited(['a', 'b', 'c'], [['1'], ['2', '3', '4']], ',');
+  assert.equal(serialized, 'a,b,c\n1,,\n2,3,4\n');
+
+  await assert.rejects(
+    () => parseDelimitedTable('a\tb\tc\n1\t2\t3\n4\t5\t6\n7\t8\t9\n', { maxCells: 5 }),
+    (err) => err instanceof GenomicsLimitError,
+  );
+});
+
+test('MatrixMarket streaming enforces line limits linearly and rejects unsupported formats, symmetry, trailing tokens, and float32 overflow', async () => {
+  // Chunked oversized unterminated comment line fails quickly with GenomicsLimitError
+  const bigLine = `%${'x'.repeat(2048)}\n`;
+  const encoder = new TextEncoder();
+  const payload = encoder.encode(`%%MatrixMarket matrix coordinate integer general\n${bigLine}1 1 1\n1 1 5\n`);
+  const chunkedSource = {
+    stream() {
+      return new ReadableStream({
+        start(controller) {
+          for (let i = 0; i < payload.byteLength; i += 64) {
+            controller.enqueue(payload.subarray(i, Math.min(i + 64, payload.byteLength)));
+          }
+          controller.close();
+        },
+      });
+    },
+  };
+  await assert.rejects(
+    () => parseMatrixMarketStream(chunkedSource, { maxLineBytes: 512 }),
+    (err) => err instanceof GenomicsLimitError && /line limit/i.test(err.message),
+  );
+
+  // Reject complex field, symmetric storage, trailing tokens, and float32 overflow
+  await assert.rejects(
+    () => parseMatrixMarketStream('%%MatrixMarket matrix coordinate complex general\n2 2 1\n1 1 1 2\n'),
+    (err) => err instanceof GenomicsFormatError && /field type/i.test(err.message),
+  );
+  await assert.rejects(
+    () => parseMatrixMarketStream('%%MatrixMarket matrix coordinate real symmetric\n2 2 1\n1 2 3.5\n'),
+    (err) => err instanceof GenomicsFormatError && /symmetry/i.test(err.message),
+  );
+  await assert.rejects(
+    () => parseMatrixMarketStream('%%MatrixMarket matrix coordinate real general\n2 2 1\n1 1 1 2\n'),
+    (err) => err instanceof GenomicsFormatError && /trailing/i.test(err.message),
+  );
+  await assert.rejects(
+    () => parseMatrixMarketStream('%%MatrixMarket matrix coordinate real general\n2 2 1\n1 1 1e60\n'),
+    (err) => err instanceof GenomicsFormatError && /overflows 32-bit float/i.test(err.message),
+  );
+  assert.throws(
+    () => parseMatrixMarket('%%MatrixMarket matrix coordinate real symmetric\n2 2 1\n1 2 3.5\n'),
+    (err) => err instanceof GenomicsFormatError && /symmetry/i.test(err.message),
+  );
+  assert.throws(
+    () => parseMatrixMarket('%%MatrixMarket matrix coordinate real general\n2 2 1\n1 1 1e60\n'),
+    (err) => err instanceof GenomicsFormatError && /overflows 32-bit float/i.test(err.message),
+  );
+});
+
+test('Cell Atlas handles shared filename prefixes, R-style barcode companions, 0-match QC fallback, and PCA whitespace headers', async () => {
+  const mtx = [
+    '%%MatrixMarket matrix coordinate integer general',
+    '2 3 4',
+    '1 1 50',
+    '1 2 30',
+    '2 2 40',
+    '2 3 60',
+  ].join('\n');
+  const barcodes = 'C1\nC2\nC3\n';
+  const features = 'E1\tCD3D\nE2\tMS4A1\n';
+  const rUmap = [
+    'barcode,PCA 1,PCA 2',
+    '1,C1,-4.5,1.2',
+    '2,C2,5.1,-2.0',
+    '3,C3,0.4,3.3',
+  ].join('\n');
+
+  // Prefix containing "gene" in every filename must classify identically in any order
+  const bundleA = [
+    new File([mtx], 'sample_gene_matrix.mtx'),
+    new File([barcodes], 'sample_gene_barcodes.tsv'),
+    new File([features], 'sample_gene_features.tsv'),
+    new File([rUmap], 'sample_gene_projection.csv'),
+  ];
+  const bundleB = [...bundleA].reverse();
+
+  const resA = await analyzeSingleCellDataset({ files: bundleA });
+  const resB = await analyzeSingleCellDataset({ files: bundleB });
+  assert.deepEqual(resA.genes, ['CD3D', 'MS4A1']);
+  assert.deepEqual(resB.genes, ['CD3D', 'MS4A1']);
+  assert.ok(Math.abs(resA.cells[0].x - (-4.5)) < 1e-5);
+  assert.ok(Math.abs(resA.cells[0].y - 1.2) < 1e-5);
+  assert.ok(Math.abs(resB.cells[1].x - 5.1) < 1e-5);
+  assert.ok(Math.abs(resB.cells[1].y - (-2.0)) < 1e-5);
+
+  // Zero-match embedding must fall back to QC coordinates rather than plotting all cells at (0, 0)
+  const mismatchedUmap = new File(['barcode,UMAP_1,UMAP_2\nNO1,1,2\nNO2,3,4\n'], 'umap.csv');
+  const zeroMatch = await analyzeSingleCellDataset({
+    files: [
+      new File([mtx], 'matrix.mtx'),
+      new File([barcodes], 'barcodes.tsv'),
+      new File([features], 'features.tsv'),
+      mismatchedUmap,
+    ],
+  });
+  assert.ok(zeroMatch.warnings.some((w) => /matched 0 of 3.*QC coordinates/i.test(w)));
+  assert.ok(zeroMatch.cells.every((c) => c.x > 0 && c.y > 0), 'expected non-zero QC coordinates on 0-match embedding');
 });

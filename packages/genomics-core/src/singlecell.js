@@ -9,6 +9,14 @@ import {
 
 export const DEFAULT_MAX_MTX_ENTRIES = 30_000_000;
 export const DEFAULT_MAX_MTX_DECOMPRESSED_BYTES = 512 * 1024 * 1024;
+export const DEFAULT_MAX_MTX_LINE_BYTES = 1024 * 1024;
+
+const SUPPORTED_MTX_FIELDS = new Set(['real', 'integer', 'pattern']);
+const ID_HEADER_PATTERNS = [
+  /^(?:barcode|cell|cell_?id|spot|spot_?id)$/i,
+  /^(?:id|name)$/i,
+  /^(?:row_id|_row_id)$/i,
+];
 
 const HDF5_MAGIC = [0x89, 0x48, 0x44, 0x46, 0x0d, 0x0a, 0x1a, 0x0a];
 const SQRT3 = Math.sqrt(3);
@@ -20,7 +28,7 @@ const X_COORD_PATTERNS = [
 ];
 const Y_COORD_PATTERNS = [
   /^(?:pxl_row_in_fullres|pxl_row|imagerow)$/i,
-  /^(?:umap[-_.\s]?2|umap[-_.]?y|t-?sne[-_.\s]?2|t-?sne[-_.]?y|pc[-_.\s]?2|pca[-_.]?2|coord[-_]?y|spatial[-_]?2|y[-_]?coord|y)$/i,
+  /^(?:umap[-_.\s]?2|umap[-_.]?y|t-?sne[-_.\s]?2|t-?sne[-_.]?y|pc[-_.\s]?2|pca[-_.\s]?2|coord[-_]?y|spatial[-_]?2|y[-_]?coord|y)$/i,
 ];
 const CLUSTER_PRIMARY_RE = /^(?:seurat_clusters|clusters?|cell_?types?|leiden|louvain|annotation|cell_?class|domain|region|group|label|ident|active\.ident)$/i;
 const CLUSTER_SECONDARY_RE = /^(?:rna_snn_res\..+|sct_snn_res\..+|integrated_snn_res\..+)$/i;
@@ -117,6 +125,7 @@ export async function parseMatrixMarketStream(source, {
   maxRows = 100_000,
   maxCols = 100_000,
   maxDecompressedBytes = DEFAULT_MAX_MTX_DECOMPRESSED_BYTES,
+  maxLineBytes = DEFAULT_MAX_MTX_LINE_BYTES,
   signal,
 } = {}) {
   const limitMb = Math.max(1, Math.round(maxDecompressedBytes / (1024 * 1024)));
@@ -147,10 +156,20 @@ export async function parseMatrixMarketStream(source, {
     if (t.startsWith('%%MatrixMarket')) {
       headerFound = true;
       const parts = t.toLowerCase().split(/\s+/);
+      if (parts[1] !== 'matrix') {
+        throw new GenomicsFormatError(`Unsupported MatrixMarket object "${parts[1] || ''}"; expected matrix.`);
+      }
       if (parts[2] !== 'coordinate') {
         throw new GenomicsFormatError(`Unsupported MatrixMarket format "${parts[2] || ''}"; expected coordinate.`);
       }
       fieldType = parts[3] || 'real';
+      if (!SUPPORTED_MTX_FIELDS.has(fieldType)) {
+        throw new GenomicsFormatError(`Unsupported MatrixMarket field type "${fieldType}"; expected real, integer, or pattern.`);
+      }
+      const symmetry = parts[4] || 'general';
+      if (symmetry !== 'general') {
+        throw new GenomicsFormatError(`Unsupported MatrixMarket symmetry "${symmetry}"; only general matrices are supported.`);
+      }
       return;
     }
     if (t.startsWith('%')) return;
@@ -224,7 +243,9 @@ export async function parseMatrixMarketStream(source, {
     let v = 1;
     if (fieldType !== 'pattern') {
       while (p < end && bytes[p] <= 0x20) p += 1;
-      if (p >= end) return;
+      if (p >= end) {
+        throw new GenomicsFormatError('Malformed MatrixMarket coordinate entry: missing numeric value.');
+      }
       const vStart = p;
       let intVal = 0;
       let allDigits = true;
@@ -237,12 +258,23 @@ export async function parseMatrixMarketStream(source, {
         }
         p += 1;
       }
+      let rawValText = null;
       if (allDigits && p - vStart <= 15) {
         v = intVal;
       } else {
-        v = Number(decoder.decode(bytes.subarray(vStart, p)));
+        rawValText = decoder.decode(bytes.subarray(vStart, p));
+        v = Number(rawValText);
       }
-      if (!Number.isFinite(v)) return;
+      if (!Number.isFinite(v)) {
+        throw new GenomicsFormatError(`Malformed numeric value "${rawValText ?? v}" in MatrixMarket coordinate entry.`);
+      }
+      if (!Number.isFinite(Math.fround(v))) {
+        throw new GenomicsFormatError(`MatrixMarket entry value "${rawValText ?? v}" overflows 32-bit float range.`);
+      }
+    }
+    while (p < end && bytes[p] <= 0x20) p += 1;
+    if (p < end) {
+      throw new GenomicsFormatError('Malformed MatrixMarket coordinate entry: unexpected trailing value(s).');
     }
 
     if (rawCount >= declaredNnz) {
@@ -255,29 +287,59 @@ export async function parseMatrixMarketStream(source, {
     rawCount += 1;
   }
 
-  let carry = null;
+  function dispatchLine(bytes, start, end) {
+    const lineEnd = end > start && bytes[end - 1] === 0x0d ? end - 1 : end;
+    if (!dimsParsed) processHeaderLine(bytes, start, lineEnd);
+    else processCoordLine(bytes, start, lineEnd);
+  }
+
+  const carryChunks = [];
+  let carryLen = 0;
+
+  function flushCarryWithTail(tailBytes, tailEnd) {
+    const totalLen = carryLen + tailEnd;
+    if (totalLen > maxLineBytes) {
+      throw new GenomicsLimitError(`MatrixMarket line exceeds the ${maxLineBytes.toLocaleString()}-byte line limit.`);
+    }
+    const combined = new Uint8Array(totalLen);
+    let offset = 0;
+    for (let i = 0; i < carryChunks.length; i++) {
+      combined.set(carryChunks[i], offset);
+      offset += carryChunks[i].byteLength;
+    }
+    if (tailEnd > 0) {
+      combined.set(tailBytes.subarray(0, tailEnd), offset);
+    }
+    carryChunks.length = 0;
+    carryLen = 0;
+    dispatchLine(combined, 0, totalLen);
+  }
+
   try {
     for await (const chunk of streamDecodedChunks(source, { maxDecompressedBytes, signal })) {
       signal?.throwIfAborted();
-      let buf = chunk;
-      if (carry && carry.byteLength > 0) {
-        buf = new Uint8Array(carry.byteLength + chunk.byteLength);
-        buf.set(carry, 0);
-        buf.set(chunk, carry.byteLength);
-        carry = null;
-      }
-      let lineStart = 0;
-      const len = buf.byteLength;
-      for (let i = 0; i < len; i++) {
-        if (buf[i] === 0x0a) {
-          const lineEnd = i > lineStart && buf[i - 1] === 0x0d ? i - 1 : i;
-          if (!dimsParsed) processHeaderLine(buf, lineStart, lineEnd);
-          else processCoordLine(buf, lineStart, lineEnd);
-          lineStart = i + 1;
+      let chunkStart = 0;
+      const len = chunk.byteLength;
+      while (chunkStart < len) {
+        const nl = chunk.indexOf(0x0a, chunkStart);
+        if (nl === -1) break;
+        if (carryLen > 0) {
+          flushCarryWithTail(chunk.subarray(chunkStart, nl), nl - chunkStart);
+        } else {
+          if (nl - chunkStart > maxLineBytes) {
+            throw new GenomicsLimitError(`MatrixMarket line exceeds the ${maxLineBytes.toLocaleString()}-byte line limit.`);
+          }
+          dispatchLine(chunk, chunkStart, nl);
         }
+        chunkStart = nl + 1;
       }
-      if (lineStart < len) {
-        carry = buf.slice(lineStart);
+      if (chunkStart < len) {
+        const rem = len - chunkStart;
+        if (carryLen + rem > maxLineBytes) {
+          throw new GenomicsLimitError(`MatrixMarket line exceeds the ${maxLineBytes.toLocaleString()}-byte line limit.`);
+        }
+        carryChunks.push(chunk.slice(chunkStart));
+        carryLen += rem;
       }
     }
   } catch (error) {
@@ -289,10 +351,8 @@ export async function parseMatrixMarketStream(source, {
     throw error;
   }
 
-  if (carry && carry.byteLength > 0) {
-    const lineEnd = carry[carry.byteLength - 1] === 0x0d ? carry.byteLength - 1 : carry.byteLength;
-    if (!dimsParsed) processHeaderLine(carry, 0, lineEnd);
-    else processCoordLine(carry, 0, lineEnd);
+  if (carryLen > 0) {
+    flushCarryWithTail(new Uint8Array(0), 0);
   }
 
   if (!headerFound || !dimsParsed) {
@@ -336,10 +396,20 @@ export function parseMatrixMarket(text, {
     if (t.startsWith('%%MatrixMarket')) {
       headerFound = true;
       const parts = t.toLowerCase().split(/\s+/);
+      if (parts[1] !== 'matrix') {
+        throw new GenomicsFormatError(`Unsupported MatrixMarket object "${parts[1] || ''}"; expected matrix.`);
+      }
       if (parts[2] !== 'coordinate') {
         throw new GenomicsFormatError(`Unsupported MatrixMarket format "${parts[2] || ''}"; expected coordinate.`);
       }
       fieldType = parts[3] || 'real';
+      if (!SUPPORTED_MTX_FIELDS.has(fieldType)) {
+        throw new GenomicsFormatError(`Unsupported MatrixMarket field type "${fieldType}"; expected real, integer, or pattern.`);
+      }
+      const symmetry = parts[4] || 'general';
+      if (symmetry !== 'general') {
+        throw new GenomicsFormatError(`Unsupported MatrixMarket symmetry "${symmetry}"; only general matrices are supported.`);
+      }
       continue;
     }
     if (t.startsWith('%')) continue;
@@ -390,8 +460,14 @@ export function parseMatrixMarket(text, {
     const c = Number(parts[1]) - 1;
     if (!Number.isSafeInteger(r) || !Number.isSafeInteger(c) || r < 0 || r >= nRows || c < 0 || c >= nCols) continue;
     if (fieldType !== 'pattern' && (parts.length < 3 || parts[2] === '')) continue;
+    if ((fieldType === 'pattern' && parts.length > 2) || (fieldType !== 'pattern' && parts.length > 3)) {
+      throw new GenomicsFormatError('Malformed MatrixMarket coordinate entry: unexpected trailing value(s).');
+    }
     const v = fieldType === 'pattern' ? 1 : Number(parts[2]);
     if (!Number.isFinite(v)) continue;
+    if (!Number.isFinite(Math.fround(v))) {
+      throw new GenomicsFormatError(`MatrixMarket entry value "${parts[2]}" overflows 32-bit float range.`);
+    }
     if (rawCount >= declaredNnz) {
       extraLines += 1;
       continue;
@@ -528,10 +604,46 @@ function isHeaderlessSpaceRangerPositions(lines, sep) {
   return true;
 }
 
+function resolveCompanionIdIndex(headers, lines, dataStart, sep, knownIds) {
+  const preferred = findHeaderByPriority(headers, ID_HEADER_PATTERNS);
+  const fallbackIdx = preferred >= 0 ? preferred : 0;
+  if (!knownIds || knownIds.size === 0) return fallbackIdx;
+
+  const candidateIndices = [];
+  for (let c = 0; c < headers.length; c++) {
+    if (c === fallbackIdx || ID_HEADER_PATTERNS.some((re) => re.test(headers[c] || '')) || c === 0) {
+      if (!candidateIndices.includes(c)) candidateIndices.push(c);
+    }
+  }
+  const probeEnd = Math.min(lines.length, dataStart + 200);
+  const countMatches = (colIdx) => {
+    let hits = 0;
+    for (let r = dataStart; r < probeEnd; r++) {
+      const cols = splitDelimited(lines[r], sep);
+      if (knownIds.has(cols[colIdx])) hits += 1;
+    }
+    return hits;
+  };
+  const fallbackHits = countMatches(fallbackIdx);
+  if (fallbackHits > 0) return fallbackIdx;
+  let bestIdx = fallbackIdx;
+  let bestHits = 0;
+  for (const c of candidateIndices) {
+    if (c === fallbackIdx) continue;
+    const hits = countMatches(c);
+    if (hits > bestHits) {
+      bestHits = hits;
+      bestIdx = c;
+    }
+  }
+  return bestIdx;
+}
+
 function parseEmbeddingsTable(text, {
   rejectDuplicateIds = false,
   missingCluster = 'Cluster_1',
   allowUnnamedNumericFallback = true,
+  knownIds = null,
 } = {}) {
   const lines = String(text ?? '').split(/\r?\n/).filter((l) => l.trim().length > 0 && !l.trim().startsWith('#'));
   if (lines.length < 2) throw new GenomicsFormatError('Embeddings/metadata table must contain a header and data rows.');
@@ -552,12 +664,12 @@ function parseEmbeddingsTable(text, {
   } else {
     headers = trimTrailingEmptyHeaders(splitDelimited(lines[0], sep));
     if (detectRStyleShift(lines, sep, headers)) {
-      headers = prependUniqueHeader(headers, 'id', '_row_id').headers;
+      headers = prependUniqueHeader(headers, 'row_id', '_row_id').headers;
       warnings.push('Detected R-style header without row-name column in coordinate table; shifted headers by 1.');
     }
   }
 
-  const idIdx = Math.max(0, headers.findIndex((h) => /^(?:barcode|cell|cell_id|spot|spot_id|id|name)$/i.test(h)));
+  const idIdx = resolveCompanionIdIndex(headers, lines, dataStart, sep, knownIds);
   let xIdx = findHeaderByPriority(headers, X_COORD_PATTERNS);
   let yIdx = findHeaderByPriority(headers, Y_COORD_PATTERNS);
   const clusterIdx = findClusterColumn(headers);
@@ -636,15 +748,15 @@ function parseEmbeddingsTable(text, {
   };
 }
 
-function parseClusterAnnotationTable(text) {
+function parseClusterAnnotationTable(text, { knownIds = null } = {}) {
   const lines = String(text ?? '').split(/\r?\n/).filter((l) => l.trim().length > 0 && !l.trim().startsWith('#'));
   if (lines.length < 2) return null;
   const sep = detectSep(lines[0]);
   let headers = trimTrailingEmptyHeaders(splitDelimited(lines[0], sep));
   if (detectRStyleShift(lines, sep, headers)) {
-    headers = prependUniqueHeader(headers, 'id', '_row_id').headers;
+    headers = prependUniqueHeader(headers, 'row_id', '_row_id').headers;
   }
-  const idIdx = Math.max(0, headers.findIndex((h) => /^(?:barcode|cell|cell_id|spot|spot_id|id|name)$/i.test(h)));
+  const idIdx = resolveCompanionIdIndex(headers, lines, 1, sep, knownIds);
   const clusterIdx = findClusterColumn(headers);
   if (clusterIdx < 0 || clusterIdx === idIdx) return null;
   const byId = new Map();
@@ -679,9 +791,16 @@ export async function analyzeSingleCellDataset({
 
   const warnings = [];
   const mtxFile = files.find((f) => /\.mtx(?:\.gz)?$/i.test(f.name || ''));
-  const barcodesFile = files.find((f) => /barcode/i.test(f.name || ''));
-  const featuresFile = files.find((f) => /(?:feature|gene)/i.test(f.name || ''));
-  const companionFiles = files.filter((f) => f !== mtxFile && f !== barcodesFile && f !== featuresFile);
+  const nonMtx = files.filter((f) => f !== mtxFile);
+  const companionSuffixRe = /(?:^|[_\-./\\])(?:projection|umap|t-?sne|pca|embeddings?|clusters?|metadata|meta|annotations?|tissue_positions(?:_list)?)(?:\.[^/\\]+)*$/i;
+  const barcodesSuffixRe = /(?:^|[_\-./\\])barcodes?(?:\.(?:tsv|txt|csv))?(?:\.gz)?$/i;
+  const featuresSuffixRe = /(?:^|[_\-./\\])(?:features?|genes?)(?:\.(?:tsv|txt|csv))?(?:\.gz)?$/i;
+  const barcodesFile = nonMtx.find((f) => barcodesSuffixRe.test(f.name || ''))
+    ?? nonMtx.find((f) => /barcode/i.test(f.name || '') && !featuresSuffixRe.test(f.name || '') && !companionSuffixRe.test(f.name || ''));
+  const remainingForFeatures = nonMtx.filter((f) => f !== barcodesFile);
+  const featuresFile = remainingForFeatures.find((f) => featuresSuffixRe.test(f.name || ''))
+    ?? remainingForFeatures.find((f) => /(?:feature|gene)/i.test(f.name || '') && !companionSuffixRe.test(f.name || ''));
+  const companionFiles = nonMtx.filter((f) => f !== barcodesFile && f !== featuresFile);
 
   let barcodes = [];
   let genes = [];
@@ -935,6 +1054,7 @@ export async function analyzeSingleCellDataset({
 
     // Classify and join all companion files by header (order-independent):
     // prefer explicit coordinate headers over 2-numeric-column fallback, and collect cluster labels from every companion.
+    const barcodeSet = new Set(barcodes);
     const explicitCoordTables = [];
     const fallbackCoordTables = [];
     const clusterTables = [];
@@ -944,18 +1064,18 @@ export async function analyzeSingleCellDataset({
       const text = await readBoundedText(compFile, { signal });
       let parsedEmb = null;
       try {
-        parsedEmb = parseEmbeddingsTable(text, { allowUnnamedNumericFallback: false });
+        parsedEmb = parseEmbeddingsTable(text, { allowUnnamedNumericFallback: false, knownIds: barcodeSet });
       } catch {
         parsedEmb = null;
       }
       if (!parsedEmb) {
         try {
-          parsedEmb = parseEmbeddingsTable(text, { allowUnnamedNumericFallback: true });
+          parsedEmb = parseEmbeddingsTable(text, { allowUnnamedNumericFallback: true, knownIds: barcodeSet });
         } catch {
           parsedEmb = null;
         }
       }
-      const parsedCl = parseClusterAnnotationTable(text);
+      const parsedCl = parseClusterAnnotationTable(text, { knownIds: barcodeSet });
       if (parsedEmb) {
         if (parsedEmb.explicitCoords) explicitCoordTables.push({ name: compName, parsed: parsedEmb });
         else fallbackCoordTables.push({ name: compName, parsed: parsedEmb });
@@ -983,6 +1103,7 @@ export async function analyzeSingleCellDataset({
     }
 
     let hasCoords = false;
+    let zeroMatchCoordName = null;
     if (primaryCoord) {
       const emb = primaryCoord.parsed;
       warnings.push(...emb.warnings);
@@ -995,8 +1116,13 @@ export async function analyzeSingleCellDataset({
           matched += 1;
         }
       }
-      hasCoords = true;
-      if (matched < nCells) warnings.push(`Embedding (${primaryCoord.name}) matched ${matched} of ${nCells} cell barcodes.`);
+      if (matched > 0) {
+        hasCoords = true;
+        if (matched < nCells) warnings.push(`Embedding (${primaryCoord.name}) matched ${matched} of ${nCells} cell barcodes.`);
+      } else {
+        zeroMatchCoordName = primaryCoord.name;
+        warnings.push(`Embedding (${primaryCoord.name}) matched 0 of ${nCells} cell barcodes; falling back to QC coordinates.`);
+      }
     }
 
     let hasClusters = false;
@@ -1030,12 +1156,16 @@ export async function analyzeSingleCellDataset({
         coordsY[c] = detectedGenes[c];
       }
       if (hasClusters) {
-        warnings.push(
-          `No embedding coordinates supplied; plotted log10(UMI) vs detected genes with cluster labels from ${clusterSourceName}.`,
-        );
+        if (!zeroMatchCoordName) {
+          warnings.push(
+            `No embedding coordinates supplied; plotted log10(UMI) vs detected genes with cluster labels from ${clusterSourceName}.`,
+          );
+        }
       } else {
         clusterLabels.fill('All cells');
-        warnings.push('No embedding file supplied; plotted log10(UMI) vs detected genes as QC coordinates.');
+        if (!zeroMatchCoordName) {
+          warnings.push('No embedding file supplied; plotted log10(UMI) vs detected genes as QC coordinates.');
+        }
       }
     } else if (!hasClusters) {
       clusterLabels.fill('Cluster_1');
@@ -1048,13 +1178,13 @@ export async function analyzeSingleCellDataset({
     if (lines.length < 3) throw new GenomicsFormatError('Single-cell table must have a header and at least 2 cells.');
     const sep = detectSep(lines[0]);
     const decimalComma = sep === ';';
-    let headers = splitDelimited(lines[0], sep);
+    let headers = trimTrailingEmptyHeaders(splitDelimited(lines[0], sep));
     if (detectRStyleShift(lines, sep, headers)) {
-      const rowHeader = headers.some((h) => h.toLowerCase() === 'barcode') ? '_row_id' : 'barcode';
-      headers = [rowHeader, ...headers];
+      headers = prependUniqueHeader(headers, 'row_id', '_row_id').headers;
       warnings.push('Detected R-style header without row-name column in cell table; shifted headers by 1.');
     }
-    const idIdx = Math.max(0, headers.findIndex((h) => /^(?:barcode|cell|cell_id|id|name)$/i.test(h)));
+    const preferredId = findHeaderByPriority(headers, ID_HEADER_PATTERNS);
+    const idIdx = preferredId >= 0 ? preferredId : 0;
     const xIdx = findHeaderByPriority(headers, X_COORD_PATTERNS);
     const yIdx = findHeaderByPriority(headers, Y_COORD_PATTERNS);
     const clIdx = findClusterColumn(headers);

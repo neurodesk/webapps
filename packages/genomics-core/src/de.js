@@ -2,9 +2,11 @@ import { GenomicsFormatError, readBoundedText } from './io.js';
 import {
   detectDelimitedSep,
   detectRStyleHeader,
+  isSequentialOneBasedIntegers,
   parseDecimalNumber,
   prependUniqueHeader,
   probeMatrixColumns,
+  resolveSampleIdColumn,
   trimTrailingEmptyHeaders,
 } from './table-helpers.js';
 
@@ -330,17 +332,29 @@ function parseDesignTable(text) {
     warnings.push('Detected R-style header without row-name column in design table; shifted headers by 1.');
   }
   if (headers.length < 2) throw new GenomicsFormatError('Design table requires at least 2 columns (sample ID and condition/group).');
-  const sampleIdx = rStyleShifted
-    ? 0
-    : Math.max(0, headers.findIndex((h) => /^(?:sample|sample_?id|id|name|library|run)$/i.test(h)));
-  const groupCols = headers.map((h, idx) => ({ name: h, idx })).filter((c) => c.idx !== sampleIdx);
+  const rawRows = [];
+  for (let r = 1; r < lines.length; r++) {
+    rawRows.push(splitDelimited(lines[r], sep));
+  }
+  const explicitSampleIdx = headers.findIndex((h, idx) => !(rStyleShifted && idx === 0) && /^(?:sample|sample_?id|id|name|library|run)$/i.test(h));
+  const preferExplicitOverRIndex = rStyleShifted
+    && explicitSampleIdx > 0
+    && isSequentialOneBasedIntegers(rawRows, 0, { limit: rawRows.length });
+  const sampleIdx = preferExplicitOverRIndex
+    ? explicitSampleIdx
+    : rStyleShifted
+      ? 0
+      : Math.max(0, explicitSampleIdx);
+  const groupCols = headers
+    .map((h, idx) => ({ name: h, idx }))
+    .filter((c) => c.idx !== sampleIdx && !(preferExplicitOverRIndex && c.idx === 0));
   const defaultGroupCol = groupCols.find((c) => /^(?:condition|group|treatment|phenotype|status|class|contrast)$/i.test(c.name)) || groupCols[0];
 
   const rows = [];
-  const rawRows = [];
+  const keptRawRows = [];
   const seen = new Set();
-  for (let r = 1; r < lines.length; r++) {
-    const cols = splitDelimited(lines[r], sep);
+  for (let r = 0; r < rawRows.length; r++) {
+    const cols = rawRows[r];
     const sample = cols[sampleIdx];
     if (!sample) continue;
     if (seen.has(sample)) {
@@ -350,16 +364,17 @@ function parseDesignTable(text) {
     const values = Object.create(null);
     for (let c = 0; c < headers.length; c++) values[headers[c]] = cols[c] ?? '';
     rows.push({ sample, values });
-    rawRows.push(cols);
+    keptRawRows.push(cols);
   }
   return {
     headers,
+    rStyleShifted,
     sampleIdx,
     sampleColumn: headers[sampleIdx],
     groupColumns: groupCols.map((c) => c.name),
     defaultGroupColumn: defaultGroupCol.name,
     rows,
-    rawRows,
+    rawRows: keptRawRows,
     warnings,
   };
 }
@@ -443,10 +458,12 @@ function parseCountMatrix(text, designSampleSet = null) {
     throw new GenomicsFormatError('Count matrix must have a gene column and at least 2 numeric sample columns.');
   }
 
-  // Probe up to 50 rows to exclude non-numeric or genomic annotation columns (e.g. gene_name, Length, Chr)
+  // Probe up to 50 rows (extending past 50 for any all-missing column) to exclude non-numeric or genomic annotation columns
   const nCand = candidateNames.length;
   const probedRows = [];
+  let probeEndLine = 1;
   for (let r = 1; r < lines.length && probedRows.length < 50; r++) {
+    probeEndLine = r;
     let cols = splitDelimited(lines[r], sep);
     if (cols.length === nCand + 2 && cols[cols.length - 1] === '') {
       cols = cols.slice(0, -1);
@@ -464,6 +481,16 @@ function parseCountMatrix(text, designSampleSet = null) {
     decimalComma,
     nonNegativeOnly: true,
     protectedNames: designSampleSet,
+    scanUnresolvedRow: (visit) => {
+      for (let r = probeEndLine + 1; r < lines.length; r++) {
+        let cols = splitDelimited(lines[r], sep);
+        if (cols.length === nCand + 2 && cols[cols.length - 1] === '') {
+          cols = cols.slice(0, -1);
+        }
+        if (cols.length !== nCand + 1 || !cols[0] || SUMMARY_ROW_RE.test(cols[0])) continue;
+        if (!visit(cols)) break;
+      }
+    },
   });
   if (sampleNames.length < 2 || numericRemaining < 2) {
     throw new GenomicsFormatError('Count matrix must have a gene column and at least 2 numeric sample columns.');
@@ -579,46 +606,34 @@ export async function analyzeDifferentialExpression(countsSource, designSource, 
   }
 
   const sampleIdxByName = new Map(mat.sampleNames.map((s, idx) => [s, idx]));
+  const sampleSet = new Set(mat.sampleNames);
+  const idResolution = resolveSampleIdColumn(design.headers, design.rawRows, sampleSet, {
+    rStyleShifted: design.rStyleShifted,
+    sampleHeaderRe: /^(?:sample|sample_?id|id|name|library|run)$/i,
+    minDirectHits: 4,
+  });
+  if (idResolution.ambiguous) {
+    throw new GenomicsFormatError(
+      `Ambiguous sample ID mapping in R-style design table: both "${idResolution.conflictColumns[0]}" and "${idResolution.conflictColumns[1]}" match count matrix sample names in different orders.`,
+    );
+  }
+
   let designRows = design.rows;
   let designGroupCols = design.groupColumns;
   let designDefaultGroupCol = design.defaultGroupColumn;
-
-  // If the default sample ID column matched <4 samples (e.g. R numeric row names 1,2,3...), check if another design column matches better.
-  const initialMatches = designRows.filter((row) => sampleIdxByName.has(row.sample)).length;
-  if (initialMatches < 4) {
-    let bestCol = -1;
-    let bestMatches = initialMatches;
-    for (let c = 0; c < design.headers.length; c++) {
-      if (c === design.sampleIdx) continue;
-      const uniqueIds = new Set();
-      let dup = false;
-      let hits = 0;
-      for (const cols of design.rawRows) {
-        const id = cols[c];
-        if (!id) continue;
-        if (uniqueIds.has(id)) {
-          dup = true;
-          break;
-        }
-        uniqueIds.add(id);
-        if (sampleIdxByName.has(id)) hits += 1;
-      }
-      if (!dup && hits > bestMatches) {
-        bestMatches = hits;
-        bestCol = c;
-      }
-    }
-    if (bestCol >= 0) {
-      designRows = design.rawRows
-        .filter((cols) => Boolean(cols[bestCol]))
-        .map((cols) => {
-          const values = Object.create(null);
-          for (let c = 0; c < design.headers.length; c++) values[design.headers[c]] = cols[c] ?? '';
-          return { sample: cols[bestCol], values };
-        });
-      designGroupCols = design.headers.filter((_, idx) => idx !== bestCol);
-      designDefaultGroupCol = designGroupCols.find((name) => /^(?:condition|group|treatment|phenotype|status|class|contrast)$/i.test(name)) || designGroupCols[0];
-    }
+  if (idResolution.idIdx !== design.sampleIdx) {
+    const resolvedIdx = idResolution.idIdx;
+    const hideSyntheticRowId = design.rStyleShifted && resolvedIdx !== 0
+      && isSequentialOneBasedIntegers(design.rawRows, 0, { limit: design.rawRows.length });
+    designRows = design.rawRows
+      .filter((cols) => Boolean(cols[resolvedIdx]))
+      .map((cols) => {
+        const values = Object.create(null);
+        for (let c = 0; c < design.headers.length; c++) values[design.headers[c]] = cols[c] ?? '';
+        return { sample: cols[resolvedIdx], values };
+      });
+    designGroupCols = design.headers.filter((_, idx) => idx !== resolvedIdx && !(hideSyntheticRowId && idx === 0));
+    designDefaultGroupCol = designGroupCols.find((name) => /^(?:condition|group|treatment|phenotype|status|class|contrast)$/i.test(name)) || designGroupCols[0];
   }
 
   const reqGroupCol = String(groupColumn ?? '').trim();

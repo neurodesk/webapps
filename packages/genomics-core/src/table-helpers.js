@@ -12,9 +12,135 @@ export const UNCONDITIONAL_ANNOTATION_COLUMN_RE = /^(?:gene_?name|gene_?symbol|s
 
 export const COORD_GROUP_COLUMN_RE = /^(?:start|end|width)$/i;
 
-const GENOMIC_CONTEXT_COLUMN_RE = /^(?:chr|chrom|chromosome|seqnames?|strand|length|gene_?length|effective_?length|exon_?length|tx_?length|coord(?:inates)?|locus)$/i;
+const GENOMIC_LOCUS_COLUMN_RE = /^(?:chr|chrom|chromosome|seqnames?|strand|coord(?:inates)?|locus)$/i;
 
 const MISSING_TOKEN_RE = /^(?:na|nan|null|\.?)$/i;
+
+export function isSequentialOneBasedIntegers(rows, colIdx, { limit = 50 } = {}) {
+  let count = 0;
+  const max = Math.min(rows.length, limit);
+  for (let r = 0; r < max; r++) {
+    const val = String(rows[r]?.[colIdx] ?? '').trim();
+    if (!val) return false;
+    count += 1;
+    if (val !== String(count)) return false;
+  }
+  return count > 0;
+}
+
+/**
+ * Resolve which column in a design or sample-metadata table holds the sample IDs matching `sampleSet`.
+ * Handles R `write.table(..., row.names=TRUE)` exports where a synthetic 1..N row-number column
+ * precedes an explicit `sample` column (including numeric matrix sample IDs such as `1,2,3,4`),
+ * and flags genuinely conflicting mappings instead of silently reversing experimental groups.
+ */
+export function resolveSampleIdColumn(
+  headers,
+  rawRows,
+  sampleSet,
+  {
+    rStyleShifted = false,
+    sampleHeaderRe = /^(?:sample|sample_?id|id|name|library|run|taxon|tip)$/i,
+    minDirectHits = 1,
+  } = {},
+) {
+  const stats = headers.map((header, c) => {
+    const seen = new Set();
+    let unique = true;
+    let nonEmpty = 0;
+    let hits = 0;
+    for (let r = 0; r < rawRows.length; r++) {
+      const id = String(rawRows[r]?.[c] ?? '').trim();
+      if (!id) continue;
+      nonEmpty += 1;
+      if (seen.has(id)) {
+        unique = false;
+      } else {
+        seen.add(id);
+        if (sampleSet.has(id)) hits += 1;
+      }
+    }
+    return {
+      c,
+      header,
+      nonEmpty,
+      unique,
+      hits,
+      isExplicitHeader: !(rStyleShifted && c === 0) && sampleHeaderRe.test(header || ''),
+      isSeqRowNum: isSequentialOneBasedIntegers(rawRows, c, { limit: rawRows.length }),
+    };
+  });
+
+  const rowsAgreeOnMatched = (colA, colB) => {
+    for (let r = 0; r < rawRows.length; r++) {
+      const a = String(rawRows[r]?.[colA] ?? '').trim();
+      const b = String(rawRows[r]?.[colB] ?? '').trim();
+      if ((sampleSet.has(a) || sampleSet.has(b)) && a !== b) return false;
+    }
+    return true;
+  };
+
+  if (rStyleShifted && stats.length > 1) {
+    const col0 = stats[0];
+    const explicitCandidates = stats
+      .filter((s) => s.c > 0 && s.isExplicitHeader && s.unique && s.hits > 0)
+      .sort((a, b) => b.hits - a.hits || a.c - b.c);
+    const bestExplicit = explicitCandidates[0] ?? null;
+
+    if (bestExplicit) {
+      if (col0.hits === 0 || rowsAgreeOnMatched(0, bestExplicit.c)) {
+        return { idIdx: bestExplicit.c, ambiguous: false, conflictColumns: [] };
+      }
+      if (col0.isSeqRowNum && bestExplicit.hits >= col0.hits) {
+        return { idIdx: bestExplicit.c, ambiguous: false, conflictColumns: [] };
+      }
+      return {
+        idIdx: -1,
+        ambiguous: true,
+        conflictColumns: [col0.header, bestExplicit.header],
+      };
+    }
+
+    // No explicit sample header matched: check whether col 0 (R row names) conflicts with another unique matching column
+    const otherUniqueMatches = stats
+      .filter((s) => s.c > 0 && s.unique && s.hits > 0 && !s.isSeqRowNum)
+      .sort((a, b) => b.hits - a.hits || a.c - b.c);
+    const bestOther = otherUniqueMatches[0] ?? null;
+    if (col0.hits > 0) {
+      if (bestOther && col0.isSeqRowNum && bestOther.hits >= col0.hits && !rowsAgreeOnMatched(0, bestOther.c)) {
+        return {
+          idIdx: -1,
+          ambiguous: true,
+          conflictColumns: [col0.header, bestOther.header],
+        };
+      }
+      if (col0.hits >= minDirectHits || !bestOther || bestOther.hits <= col0.hits) {
+        return { idIdx: 0, ambiguous: false, conflictColumns: [] };
+      }
+      return { idIdx: bestOther.c, ambiguous: false, conflictColumns: [] };
+    }
+    if (bestOther) {
+      return { idIdx: bestOther.c, ambiguous: false, conflictColumns: [] };
+    }
+    return { idIdx: 0, ambiguous: false, conflictColumns: [] };
+  }
+
+  const defaultIdx = Math.max(0, headers.findIndex((h) => sampleHeaderRe.test(h || '')));
+  const defaultStat = stats[defaultIdx];
+  if (defaultStat && defaultStat.hits >= minDirectHits) {
+    return { idIdx: defaultIdx, ambiguous: false, conflictColumns: [] };
+  }
+  let bestIdx = defaultIdx;
+  let bestHits = defaultStat ? defaultStat.hits : 0;
+  for (const s of stats) {
+    if (s.c === defaultIdx || !s.unique) continue;
+    if (s.hits > bestHits) {
+      bestHits = s.hits;
+      bestIdx = s.c;
+    }
+  }
+  return { idIdx: bestIdx, ambiguous: false, conflictColumns: [] };
+}
 
 export function detectDelimitedSep(headerLine, { allowWhitespace = false } = {}) {
   const tabs = (headerLine.match(/\t/g) ?? []).length;
@@ -120,6 +246,17 @@ function valuesLookLikeGenomicCoordinates(probedRows, startColIdx, endColIdx, de
   return (validOrder / pairs) >= 0.95 && maxEnd >= 10_000 && (spanSum / pairs) >= 50;
 }
 
+function valuesLookLikeNonNegIntegers(probedRows, colIdx, decimalComma) {
+  let seen = 0;
+  for (let r = 0; r < probedRows.length; r++) {
+    const val = parseDecimalNumber(probedRows[r]?.[colIdx], { decimalComma });
+    if (!Number.isFinite(val)) continue;
+    if (!Number.isInteger(val) || val < 0) return false;
+    seen += 1;
+  }
+  return seen > 0;
+}
+
 /**
  * Probe candidate columns (columns after column 0) of an expression or count matrix
  * to exclude non-numeric columns (empty/NA/text such as `gene_name`) and genomic annotation
@@ -134,6 +271,7 @@ export function probeMatrixColumns(
     nonNegativeOnly = false,
     protectedNames = null,
     colOffset = 1,
+    scanUnresolvedRow = null,
   } = {},
 ) {
   const nCand = candidateHeaders.length;
@@ -141,31 +279,60 @@ export function probeMatrixColumns(
   const nonNumTextCounts = new Int32Array(nCand);
   const nProbed = probedRows.length;
 
+  const inspectCell = (j, rawToken) => {
+    const token = String(rawToken ?? '').trim();
+    const val = parseDecimalNumber(token, { decimalComma });
+    const isValid = Number.isFinite(val) && (!nonNegativeOnly || val >= 0);
+    if (isValid) {
+      validNumCounts[j] += 1;
+    } else if (token !== '' && !MISSING_TOKEN_RE.test(token)) {
+      nonNumTextCounts[j] += 1;
+    }
+  };
+
   for (let r = 0; r < nProbed; r++) {
     const cols = probedRows[r];
     for (let j = 0; j < nCand; j++) {
-      const token = String(cols[j + colOffset] ?? '').trim();
-      const val = parseDecimalNumber(token, { decimalComma });
-      const isValid = Number.isFinite(val) && (!nonNegativeOnly || val >= 0);
-      if (isValid) {
-        validNumCounts[j] += 1;
-      } else if (token !== '' && !MISSING_TOKEN_RE.test(token)) {
-        nonNumTextCounts[j] += 1;
-      }
+      inspectCell(j, cols[j + colOffset]);
     }
   }
 
-  // Decide whether Start/End/Width columns represent genomic coordinates vs time-course samples
-  let hasGenomicContext = false;
+  // If any column had only missing/NA tokens in the initial probe window, continue scanning
+  // remaining rows for those unresolved columns so leading NAs never drop valid samples.
+  if (typeof scanUnresolvedRow === 'function') {
+    const unresolved = new Set();
+    for (let j = 0; j < nCand; j++) {
+      if (validNumCounts[j] === 0 && nonNumTextCounts[j] === 0) unresolved.add(j);
+    }
+    if (unresolved.size > 0) {
+      const targetObs = 5;
+      scanUnresolvedRow((cols) => {
+        for (const j of unresolved) {
+          inspectCell(j, cols[j + colOffset]);
+          if (validNumCounts[j] + nonNumTextCounts[j] >= targetObs) {
+            unresolved.delete(j);
+          }
+        }
+        return unresolved.size > 0;
+      });
+    }
+  }
+
+  // Decide whether Start/End/Width columns represent genomic coordinates vs time-course samples.
+  // Require a true locus/chromosome/strand column (not merely `Length`), integer GRanges coordinates,
+  // or genomic-scale Start/End intervals.
+  let hasGenomicLocus = false;
   let coordGroupCount = 0;
   let hasWidth = false;
   let startIdx = -1;
   let endIdx = -1;
+  const coordGroupIndices = [];
   for (let j = 0; j < nCand; j++) {
     const h = candidateHeaders[j] || '';
-    if (GENOMIC_CONTEXT_COLUMN_RE.test(h)) hasGenomicContext = true;
+    if (GENOMIC_LOCUS_COLUMN_RE.test(h)) hasGenomicLocus = true;
     if (COORD_GROUP_COLUMN_RE.test(h)) {
       coordGroupCount += 1;
+      coordGroupIndices.push(j);
       if (/^width$/i.test(h)) hasWidth = true;
       if (/^start$/i.test(h)) startIdx = j;
       if (/^end$/i.test(h)) endIdx = j;
@@ -174,36 +341,46 @@ export function probeMatrixColumns(
   const hasStartEndCoords = startIdx >= 0
     && endIdx >= 0
     && valuesLookLikeGenomicCoordinates(probedRows, startIdx + colOffset, endIdx + colOffset, decimalComma);
-  const treatCoordGroupAsAnnot = hasGenomicContext || coordGroupCount >= 3 || (hasWidth && coordGroupCount >= 2) || hasStartEndCoords;
+  const coordGroupAllIntegers = coordGroupIndices.length >= 2
+    && coordGroupIndices.every((j) => valuesLookLikeNonNegIntegers(probedRows, j + colOffset, decimalComma));
+  const treatCoordGroupAsAnnot = hasGenomicLocus
+    || hasStartEndCoords
+    || ((coordGroupCount >= 3 || (hasWidth && coordGroupCount >= 2)) && coordGroupAllIntegers);
 
   const nonNumericMask = new Uint8Array(nCand);
   const namedAnnotMask = new Uint8Array(nCand);
   let numericRemaining = 0;
-  let nonAnnotNumericRemaining = 0;
 
   for (let j = 0; j < nCand; j++) {
-    const isNonNumeric = nProbed > 0 && (validNumCounts[j] === 0 || nonNumTextCounts[j] > validNumCounts[j]);
+    const h = candidateHeaders[j] || '';
+    const isProtected = Boolean(protectedNames && protectedNames.has(h));
+    const hasOnlyMissing = validNumCounts[j] === 0 && nonNumTextCounts[j] === 0;
+    const isNonNumeric = nProbed > 0 && (
+      nonNumTextCounts[j] > validNumCounts[j]
+      || (hasOnlyMissing && !isProtected)
+    );
     if (isNonNumeric) {
       nonNumericMask[j] = 1;
     } else {
-      numericRemaining += 1;
-      const h = candidateHeaders[j] || '';
-      const isProtected = Boolean(protectedNames && protectedNames.has(h));
       const isNamedAnnot = !isProtected && (
         UNCONDITIONAL_ANNOTATION_COLUMN_RE.test(h)
         || (treatCoordGroupAsAnnot && COORD_GROUP_COLUMN_RE.test(h))
       );
-      if (isNamedAnnot) namedAnnotMask[j] = 1;
-      else nonAnnotNumericRemaining += 1;
+      if (isNamedAnnot) {
+        namedAnnotMask[j] = 1;
+      } else {
+        numericRemaining += 1;
+      }
     }
   }
 
-  const dropNamedAnnot = nonAnnotNumericRemaining >= 2;
+  // Always exclude non-numeric and known genomic annotation columns unless protected as samples;
+  // callers validate the minimum biological sample count afterward.
   const keptIndices = [];
   const keptNames = [];
   const droppedColumns = [];
   for (let j = 0; j < nCand; j++) {
-    if (nonNumericMask[j] || (dropNamedAnnot && namedAnnotMask[j])) {
+    if (nonNumericMask[j] || namedAnnotMask[j]) {
       droppedColumns.push(candidateHeaders[j] || `column_${j + colOffset + 1}`);
     } else {
       keptIndices.push(j + colOffset);
