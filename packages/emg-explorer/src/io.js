@@ -7,9 +7,13 @@ const MAX_DECOMPRESSED_BYTES = 128 * 1024 * 1024;
 const MAX_CHANNELS = 64;
 const STRICT_NUMBER_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
 const INDEX_HEADER_RE = /^(?:frame|index|sample|sample_idx|row)$/i;
-const TIME_HEADER_RE =
-  /^(?:(?:time|t|sec|seconds|time_s|time_sec|time_ms|timestamp)(?:\s*[([]\s*(?:s|sec|seconds|ms|msec|milliseconds)\s*[)\]])?|x\s*[([]\s*(?:s|sec|seconds|ms|msec|milliseconds)\s*[)\]])(?:[._]\d+)?$/i;
+const TIME_EXACT_RE =
+  /^(?:(?:time|t|sec|seconds|time_s|time_sec|time_ms|timestamp)(?:\s*[([]\s*(?:s|sec|seconds|ms|msec|milliseconds)\s*[)\]])?|x\s*[([]\s*(?:s|sec|seconds|ms|msec|milliseconds)\s*[)\]])$/i;
+const TIME_BRACKETED_SUFFIX_RE =
+  /^(?:time|t|sec|seconds|time_s|time_sec|time_ms|timestamp|x)\s*[([]\s*(?:s|sec|seconds|ms|msec|milliseconds)\s*[)\]](?:[._]\d+)$/i;
+const TIME_WORD_SUFFIX_RE = /^(?:time|timestamp|time_s|time_sec|time_ms)(?:[._]\d+)$/i;
 const TIME_MS_RE = /(?:_ms|[([]\s*(?:ms|msec|milliseconds)\s*[)\]])(?:[._]\d+)?$/i;
+const MAX_ROUNDED_GRID_RES_RATIO = 0.005;
 const HEADER_BRACKET_UNIT_RE =
   /[([]\s*(uV|µV|μV|mV|V|microvolts?|millivolts?|volts?)\s*[)\]](?:[._]\d+)?$/i;
 const HEADER_SUFFIX_UNIT_RE = /_(uV|µV|μV|mV)(?:[._]\d+)?$/i;
@@ -260,7 +264,7 @@ function medianOfSorted(sorted) {
   return n % 2 === 1 ? sorted[mid] : 0.5 * (sorted[mid - 1] + sorted[mid]);
 }
 
-function inferSampleRateFromTime(timeSec, timeQuantumSec = 0) {
+function inferSampleRateFromTime(timeSec, timeQuantumSec = 0, { allowCoarseRounded = false } = {}) {
   const n = timeSec.length;
   if (n < 2) {
     throw new Error('At least 2 samples are required to infer sampling rate from time column');
@@ -342,6 +346,11 @@ function inferSampleRateFromTime(timeSec, timeQuantumSec = 0) {
       }
       const residualSpread = rMax - rMin;
       if (stepsWithinQuantum && residualSpread <= 1.05 * timeQuantumSec + 1e-9) {
+        if (!allowCoarseRounded && timeQuantumSec / totalSpan > MAX_ROUNDED_GRID_RES_RATIO) {
+          throw new Error(
+            `Time column resolution (${timeQuantumSec} s over ${totalSpan.toFixed(2)} s) is too coarse to infer sampling rate reliably; enter an explicit positive sampling rate (Hz).`,
+          );
+        }
         const rawFs = 1 / dtFit;
         const nearestInt = Math.round(rawFs);
         const snapped = nearestInt > 0 && Math.abs(rawFs - nearestInt) / rawFs <= 1e-6;
@@ -442,31 +451,96 @@ export async function parseEmgInput(input, options = {}) {
     throw new Error('Input sEMG file has fewer than 2 numeric data rows');
   }
 
-  // Classify columns (recognize all time columns, including duplicate multi-sensor axes like "X [s].1")
-  const timeCols = [];
+  // Classify columns:
+  // - Exact time headers and bracketed-unit suffixed headers (e.g. "X [s].1") are always time.
+  // - Bare-word suffixed headers without a bracketed unit (e.g. "time.1", "time_s.1") are only
+  //   treated as time if their parsed values increase steadily; otherwise they remain channels.
+  // - Bare "T_1", "T.1", "sec_1", "x.1" are never treated as time columns.
+  const colKind = new Array(colCount).fill('channel');
   let indexCol = -1;
   if (hasHeader) {
     for (let c = 0; c < colCount; c += 1) {
-      if (TIME_HEADER_RE.test(headers[c])) {
-        timeCols.push({ col: c, isMs: TIME_MS_RE.test(headers[c]), name: headers[c] });
+      if (TIME_EXACT_RE.test(headers[c]) || TIME_BRACKETED_SUFFIX_RE.test(headers[c])) {
+        colKind[c] = 'time_certain';
+      } else if (TIME_WORD_SUFFIX_RE.test(headers[c])) {
+        colKind[c] = 'time_maybe';
       } else if (indexCol < 0 && INDEX_HEADER_RE.test(headers[c])) {
         indexCol = c;
+        colKind[c] = 'index';
       }
     }
   }
-  const timeCol = timeCols.length > 0 ? timeCols[0].col : -1;
-  const timeIsMs = timeCols.length > 0 ? timeCols[0].isMs : false;
-  const timeColSet = new Set(timeCols.map((t) => t.col));
-  const extraTimeCols = timeCols.slice(1);
 
+  const nonIndexCols = [];
+  for (let c = 0; c < colCount; c += 1) {
+    if (c !== indexCol) nonIndexCols.push(c);
+  }
+  const certainTimeCount = nonIndexCols.filter((c) => colKind[c] === 'time_certain').length;
+  const maxPossibleChannels = nonIndexCols.length - certainTimeCount;
+  if (maxPossibleChannels === 0) {
+    throw new Error('No EMG signal columns found after separating time/index metadata columns');
+  }
+
+  // Parse all non-index columns so candidate suffixed time columns can be checked by data monotonicity
+  const parsedCols = new Map();
+  const colMaxDecimals = new Map();
+  for (const c of nonIndexCols) {
+    parsedCols.set(c, new Float64Array(nSamples));
+    if (colKind[c] === 'time_certain' || colKind[c] === 'time_maybe') {
+      colMaxDecimals.set(c, 0);
+    }
+  }
+
+  for (let r = 0; r < nSamples; r += 1) {
+    const tokens = splitDelimitedLine(lines[startRow + r], delimiter);
+    if (tokens.length !== colCount) {
+      throw new Error(
+        `Ragged table at data row ${r + 1}: expected ${colCount} columns, got ${tokens.length}`,
+      );
+    }
+    if (indexCol >= 0) {
+      parseStrictNumber(tokens[indexCol], r + 1, indexCol, usedFallbackEncoding);
+    }
+    for (const c of nonIndexCols) {
+      const tok = tokens[c];
+      const val = parseStrictNumber(tok, r + 1, c, usedFallbackEncoding);
+      parsedCols.get(c)[r] = val;
+      if (colMaxDecimals.has(c)) {
+        const dec = decimalPlacesOfToken(tok);
+        if (dec > colMaxDecimals.get(c)) colMaxDecimals.set(c, dec);
+      }
+    }
+  }
+
+  // Finalize time columns vs signal channels
+  const timeCols = [];
   const channelCols = [];
   const channelNames = [];
-  for (let c = 0; c < colCount; c += 1) {
-    if (timeColSet.has(c) || c === indexCol) {
-      continue;
+  for (const c of nonIndexCols) {
+    const isMs = TIME_MS_RE.test(headers[c]);
+    if (colKind[c] === 'time_certain') {
+      timeCols.push({ col: c, isMs, name: headers[c] });
+    } else if (colKind[c] === 'time_maybe') {
+      const raw = parsedCols.get(c);
+      const sec = isMs ? Float64Array.from(raw, (v) => v / 1000) : raw;
+      const qSec = 10 ** -(colMaxDecimals.get(c) ?? 0) * (isMs ? 1e-3 : 1);
+      let isSteadyTime = false;
+      try {
+        inferSampleRateFromTime(sec, qSec, { allowCoarseRounded: true });
+        isSteadyTime = true;
+      } catch {
+        isSteadyTime = false;
+      }
+      if (isSteadyTime) {
+        timeCols.push({ col: c, isMs, name: headers[c] });
+      } else {
+        channelCols.push(c);
+        channelNames.push(headers[c]);
+      }
+    } else {
+      channelCols.push(c);
+      channelNames.push(headers[c]);
     }
-    channelCols.push(c);
-    channelNames.push(headers[c]);
   }
 
   if (channelCols.length === 0) {
@@ -476,19 +550,48 @@ export async function parseEmgInput(input, options = {}) {
     throw new Error(`Found ${channelCols.length} EMG channels; maximum supported is ${MAX_CHANNELS}`);
   }
 
-  // Detect voltage units declared in EMG channel headers (e.g. "[V]", "(mV)", "(µV)", "_mV")
+  const timeCol = timeCols.length > 0 ? timeCols[0].col : -1;
+  const timeIsMs = timeCols.length > 0 ? timeCols[0].isMs : false;
+  const extraTimeCols = timeCols.slice(1);
+  const maxTimeDecimals = timeCol >= 0 ? (colMaxDecimals.get(timeCol) ?? 0) : 0;
+
+  let timeValues = null;
+  const extraTimeMaxDiffs = extraTimeCols.map(() => 0);
+  if (timeCol >= 0) {
+    const rawPrimary = parsedCols.get(timeCol);
+    timeValues = timeIsMs ? Float64Array.from(rawPrimary, (v) => v / 1000) : rawPrimary;
+    for (let k = 0; k < extraTimeCols.length; k += 1) {
+      const extra = extraTimeCols[k];
+      const rawExtra = parsedCols.get(extra.col);
+      let maxDiff = 0;
+      for (let r = 0; r < nSamples; r += 1) {
+        const extraSec = extra.isMs ? rawExtra[r] / 1000 : rawExtra[r];
+        const diff = Math.abs(extraSec - timeValues[r]);
+        if (diff > maxDiff) maxDiff = diff;
+      }
+      extraTimeMaxDiffs[k] = maxDiff;
+    }
+  }
+
+  const rawChannels = channelCols.map((c) => parsedCols.get(c));
+
+  // Detect voltage units declared in EMG channel headers (e.g. "[V]", "(mV)", "(µV)", "_mV").
+  // Apply automatically ONLY when every signal channel declares the same unit; if only some
+  // channels declare a unit (e.g. an auxiliary "Trigger (V)" alongside unlabelled EMG), keep
+  // the fallback/selected unit and warn.
+  const labelledChannels = [];
   const headerUnits = new Set();
   for (const name of channelNames) {
     const unit = parseHeaderVoltageUnit(name);
-    if (unit) headerUnits.add(unit);
+    if (unit) {
+      labelledChannels.push({ name, unit });
+      headerUnits.add(unit);
+    }
   }
   let detectedInputUnit = null;
-  if (headerUnits.size === 1) {
+  const allChannelsLabelled = labelledChannels.length === channelNames.length;
+  if (allChannelsLabelled && headerUnits.size === 1) {
     [detectedInputUnit] = headerUnits;
-  } else if (headerUnits.size > 1) {
-    warnings.push(
-      `Channel headers declare mixed voltage units (${[...headerUnits].join(', ')}); verify the Input unit setting.`,
-    );
   }
 
   const inputUnit = isAutoUnit ? (detectedInputUnit ?? fallbackUnit) : requestedUnit;
@@ -497,45 +600,23 @@ export async function parseEmgInput(input, options = {}) {
       ? 'header'
       : 'default'
     : 'explicit';
-  if (!isAutoUnit && detectedInputUnit && inputUnit !== detectedInputUnit) {
+  const unitDisplay = inputUnit === 'uV' ? 'µV' : inputUnit === 'au' ? 'a.u.' : inputUnit;
+
+  if (headerUnits.size > 1) {
+    warnings.push(
+      `Channel headers declare mixed voltage units (${[...headerUnits].join(', ')}); the setting ${unitDisplay} is used for all channels.`,
+    );
+  } else if (labelledChannels.length > 0 && !allChannelsLabelled) {
+    const namesPreview = labelledChannels.slice(0, 6).map((x) => x.name).join(', ');
+    const more = labelledChannels.length > 6 ? ` and ${labelledChannels.length - 6} more` : '';
+    const verb = labelledChannels.length === 1 ? 'declares' : 'declare';
+    warnings.push(
+      `Only ${namesPreview}${more} ${verb} a unit; the setting ${unitDisplay} is used for all channels.`,
+    );
+  } else if (!isAutoUnit && detectedInputUnit && inputUnit !== detectedInputUnit) {
     warnings.push(
       `Column headers indicate "${detectedInputUnit}" but Input unit is set to "${inputUnit}"; verify the unit setting.`,
     );
-  }
-
-  const timeValues = timeCol >= 0 ? new Float64Array(nSamples) : null;
-  const extraTimeMaxDiffs = extraTimeCols.map(() => 0);
-  const rawChannels = channelCols.map(() => new Float64Array(nSamples));
-  let maxTimeDecimals = 0;
-
-  for (let r = 0; r < nSamples; r += 1) {
-    const tokens = splitDelimitedLine(lines[startRow + r], delimiter);
-    if (tokens.length !== colCount) {
-      throw new Error(
-        `Ragged table at data row ${r + 1}: expected ${colCount} columns, got ${tokens.length}`,
-      );
-    }
-    if (timeCol >= 0) {
-      const tok = tokens[timeCol];
-      const tv = parseStrictNumber(tok, r + 1, timeCol, usedFallbackEncoding);
-      const dec = decimalPlacesOfToken(tok);
-      if (dec > maxTimeDecimals) maxTimeDecimals = dec;
-      timeValues[r] = timeIsMs ? tv / 1000 : tv;
-      for (let k = 0; k < extraTimeCols.length; k += 1) {
-        const extra = extraTimeCols[k];
-        const ev = parseStrictNumber(tokens[extra.col], r + 1, extra.col, usedFallbackEncoding);
-        const extraSec = extra.isMs ? ev / 1000 : ev;
-        const diff = Math.abs(extraSec - timeValues[r]);
-        if (diff > extraTimeMaxDiffs[k]) extraTimeMaxDiffs[k] = diff;
-      }
-    }
-    if (indexCol >= 0) {
-      parseStrictNumber(tokens[indexCol], r + 1, indexCol, usedFallbackEncoding);
-    }
-    for (let ch = 0; ch < channelCols.length; ch += 1) {
-      const c = channelCols[ch];
-      rawChannels[ch][r] = parseStrictNumber(tokens[c], r + 1, c, usedFallbackEncoding);
-    }
   }
 
   // Scale into internal units (µV for voltage units, unchanged for a.u.)

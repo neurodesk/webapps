@@ -447,3 +447,97 @@ test('Edge-case regressions: header units, duplicate time columns, rounded/overr
   const envLines = buildEnvelopesCsv(offsetRes, 500).trim().split('\n');
   assert.equal(Number(envLines[1].split(',')[0]), 100);
 });
+
+test('Review 1 regressions: partial/mixed header units, muscle channels T_1/T.1/time.1, and coarse rounded timestamp refusal', async () => {
+  const fs = 1000;
+  const makeBurstVal = (i) => {
+    const t = i / fs;
+    return i >= 1000 && i < 2000 ? 100 * Math.sin(2 * Math.PI * 80 * t) : 0;
+  };
+
+  // 1a. Some channels labelled (e.g. auxiliary "Trigger (V)" alongside unlabelled EMG in µV)
+  const partialRows = ['time_s,EMG1,EMG2,Trigger (V)'];
+  for (let i = 0; i < 4000; i += 1) {
+    const t = i / fs;
+    const v = makeBurstVal(i);
+    const trig = i >= 1000 && i < 2000 ? 5 : 0;
+    partialRows.push(`${t.toFixed(3)},${v.toFixed(3)},${v.toFixed(3)},${trig}`);
+  }
+  const partialRes = await analyzeEmg(partialRows.join('\n'), { inputUnit: 'auto' });
+  assert.equal(partialRes.metadata.inputUnit, 'uV');
+  assert.equal(partialRes.metadata.detectedInputUnit, null);
+  assert.ok(
+    partialRes.channels[0].summary.peakRms > 60 && partialRes.channels[0].summary.peakRms < 85,
+    `expected ~71 µV peak RMS, got ${partialRes.channels[0].summary.peakRms}`,
+  );
+  assert.ok(
+    partialRes.metadata.warnings.some((w) => /Only Trigger \(V\) declares a unit; the setting µV is used/i.test(w)),
+  );
+  const partialFallbackMv = await parseEmgInput(partialRows.join('\n'), {
+    inputUnit: 'auto',
+    fallbackInputUnit: 'mV',
+  });
+  assert.equal(partialFallbackMv.inputUnit, 'mV');
+  assert.ok(
+    partialFallbackMv.warnings.some((w) => /Only Trigger \(V\) declares a unit; the setting mV is used/i.test(w)),
+  );
+
+  // 1b. All signal channels labelled with the same unit -> adopts header unit cleanly
+  const allLabelled = 'time_s,EMG1 [mV],EMG2 [mV]\n0.000,0.1,0.2\n0.001,-0.1,-0.2\n0.002,0.15,0.25\n';
+  const allParsed = await parseEmgInput(allLabelled, { inputUnit: 'auto' });
+  assert.equal(allParsed.inputUnit, 'mV');
+  assert.equal(allParsed.detectedInputUnit, 'mV');
+  assert.equal(allParsed.warnings.length, 0);
+
+  // 1c. Mixed units across channels -> keeps fallback and warns
+  const mixedUnits = 'time_s,EMG1 (uV),Force (V)\n0.000,10,1.2\n0.001,-10,1.2\n0.002,15,1.2\n';
+  const mixedParsed = await parseEmgInput(mixedUnits, { inputUnit: 'auto' });
+  assert.equal(mixedParsed.inputUnit, 'uV');
+  assert.equal(mixedParsed.detectedInputUnit, null);
+  assert.ok(mixedParsed.warnings.some((w) => /mixed voltage units \(uV, V\).*µV/i.test(w)));
+
+  // 2a. Muscle channels named T_1, T_2, T.1, sec_1, x.1 are kept as EMG channels
+  const tUnderscore = 'time,T_1,T_2\n0.000,10,20\n0.001,-10,-20\n0.002,15,25\n';
+  const parsedTUnderscore = await parseEmgInput(tUnderscore);
+  assert.deepEqual(parsedTUnderscore.channelNames, ['T_1', 'T_2']);
+  assert.equal(parsedTUnderscore.warnings.length, 0);
+
+  const tDot = 'time,T.1,TA,sec_1,x.1\n0.000,10,20,30,40\n0.001,-10,-20,-30,-40\n0.002,15,25,35,45\n';
+  const parsedTDot = await parseEmgInput(tDot);
+  assert.deepEqual(parsedTDot.channelNames, ['T.1', 'TA', 'sec_1', 'x.1']);
+  assert.equal(parsedTDot.warnings.length, 0);
+
+  // 2b. Unbracketed "time.1" is excluded only when its values increase steadily; otherwise kept as channel
+  const steadyTime1 = 'time,time.1,EMG1\n0.000,0.000,10\n0.001,0.001,-10\n0.002,0.002,15\n0.003,0.003,-15\n';
+  const parsedSteady = await parseEmgInput(steadyTime1);
+  assert.deepEqual(parsedSteady.channelNames, ['EMG1']);
+  assert.ok(parsedSteady.warnings.some((w) => /duplicate time column.*time\.1/i.test(w)));
+
+  const signalTime1 = 'time,time.1,EMG1\n0.000,12.5,10\n0.001,-8.2,-10\n0.002,19.1,15\n0.003,-4.0,-15\n';
+  const parsedSignalTime1 = await parseEmgInput(signalTime1);
+  assert.deepEqual(parsedSignalTime1.channelNames, ['time.1', 'EMG1']);
+  assert.equal(parsedSignalTime1.warnings.length, 0);
+
+  // 3. Coarse rounded timestamps (whole seconds over 20 s at 1000 Hz: res/dur = 1/19 > 0.005) are refused in auto mode
+  const coarseRows = ['time_s,EMG1'];
+  for (let i = 0; i < 20000; i += 1) {
+    coarseRows.push(`${Math.floor(i / fs)},${(10 * Math.sin((2 * Math.PI * 80 * i) / fs)).toFixed(2)}`);
+  }
+  const coarseCsv = coarseRows.join('\n');
+  await assert.rejects(
+    () => parseEmgInput(coarseCsv),
+    /too coarse to infer sampling rate reliably.*explicit positive sampling rate/i,
+  );
+  const coarseExplicit = await parseEmgInput(coarseCsv, { sampleRateHz: 1000 });
+  assert.equal(coarseExplicit.sampleRateHz, 1000);
+  assert.equal(coarseExplicit.durationSec, 20);
+  assert.ok(coarseExplicit.warnings.some((w) => /too coarse/i.test(w)));
+
+  // Finer rounded timestamps (0.01 s over 6 s: res/dur = 0.00167 <= 0.005) are still accepted
+  const fineRows = ['time_s,EMG1'];
+  for (let i = 0; i < 6000; i += 1) {
+    fineRows.push(`${(i / fs).toFixed(2)},${(10 * Math.sin((2 * Math.PI * 80 * i) / fs)).toFixed(2)}`);
+  }
+  const fineParsed = await parseEmgInput(fineRows.join('\n'));
+  assert.ok(Math.abs(fineParsed.sampleRateHz - 1000) < 0.05, `got ${fineParsed.sampleRateHz}`);
+});
