@@ -1009,13 +1009,25 @@ function shiftInsertionToAnchor(refSeq, L, isCircular, itemPos, itemSeq, targetP
   return `${bridge}${itemSeq}`.slice(0, itemSeq.length);
 }
 
-function collapseHomopolymers(seq) {
-  if (!seq) return '';
-  let out = seq[0];
-  for (let i = 1; i < seq.length; i++) {
-    if (seq[i] !== seq[i - 1]) out += seq[i];
+function homopolymerRunsEqual(a, b, minRunLen = 4) {
+  let ia = 0;
+  let ib = 0;
+  const na = a.length;
+  const nb = b.length;
+  while (ia < na && ib < nb) {
+    const ch = a[ia];
+    if (ch !== b[ib]) return false;
+    let ea = ia + 1;
+    while (ea < na && a[ea] === ch) ea += 1;
+    let eb = ib + 1;
+    while (eb < nb && b[eb] === ch) eb += 1;
+    const lenA = ea - ia;
+    const lenB = eb - ib;
+    if (lenA !== lenB && Math.max(lenA, lenB) < minRunLen) return false;
+    ia = ea;
+    ib = eb;
   }
-  return out;
+  return ia === na && ib === nb;
 }
 
 function insertionHomopolymerEqual(refSeq, L, isCircular, aPos, aSeq, bPos, bSeq) {
@@ -1027,7 +1039,7 @@ function insertionHomopolymerEqual(refSeq, L, isCircular, aPos, aSeq, bPos, bSeq
   const leftFlank = sliceRefWrapped(refSeq, L, isCircular, lo, 1);
   const rightFlank = sliceRefWrapped(refSeq, L, isCircular, hi + 1, 1);
   if (delta === 0) {
-    return collapseHomopolymers(`${leftFlank}${aSeq}${rightFlank}`) === collapseHomopolymers(`${leftFlank}${bSeq}${rightFlank}`);
+    return homopolymerRunsEqual(`${leftFlank}${aSeq}${rightFlank}`, `${leftFlank}${bSeq}${rightFlank}`);
   }
   let hapA;
   let hapB;
@@ -1040,7 +1052,7 @@ function insertionHomopolymerEqual(refSeq, L, isCircular, aPos, aSeq, bPos, bSeq
     hapA = `${leftFlank}${bridge}${aSeq}${rightFlank}`;
     hapB = `${leftFlank}${bSeq}${bridge}${rightFlank}`;
   }
-  return collapseHomopolymers(hapA) === collapseHomopolymers(hapB);
+  return homopolymerRunsEqual(hapA, hapB);
 }
 
 function deletionsCanPool(refSeq, L, isCircular, s1, l1, s2, l2) {
@@ -2453,7 +2465,7 @@ export async function verifyPlasmidReads(referenceSource, readSources, {
         }
       }
       const locusSpanDepth = Math.max(insSpanDepth[locusModalAnchor], locusItems.length);
-      const exactSeedMinCount = Math.max(2, minDepth);
+      const exactSeedMinCount = 2;
       const exactSeedMinFrac = minAltFraction * 0.5;
 
       exactGroups.sort((a, b) => (

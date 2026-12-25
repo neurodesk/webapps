@@ -371,6 +371,59 @@ test('verifyPlasmidReads keeps distinct same-length insertions separate in mixed
   assert.ok(hpIns[0].altFraction >= 0.9, `expected pooled homopolymer fraction >= 0.9, got ${hpIns[0].altFraction}`);
   assert.ok(matchesMolecule(hpIns[0], molHpFull), 'pooled homopolymer allele must use most frequent exact sequence');
   assert.equal(hpRes.consensusFasta.split('\n').slice(1).join(''), molHpFull);
+
+  // Equal-length alleles differing by a substitution at a 2 bp run boundary (CAACCACTTATC vs CAAACACTTATC) stay separate
+  const boundA = 'CAACCACTTATC';
+  const boundB = 'CAAACACTTATC';
+  const molBoundA = `${refSeq.slice(0, 1000)}${boundA}${refSeq.slice(1000)}`;
+  const molBoundB = `${refSeq.slice(0, 1000)}${boundB}${refSeq.slice(1000)}`;
+  const boundReads = [];
+  for (let i = 0; i < 6; i++) {
+    boundReads.push(molBoundA.slice(700, 1300));
+    boundReads.push(molBoundB.slice(700, 1300));
+  }
+  for (let st = 0; st < 2000; st += 400) {
+    if (st <= 1000 && st + 600 >= 1000) continue;
+    for (let r = 0; r < 4; r++) {
+      boundReads.push((refSeq + refSeq).slice(st, st + 600));
+    }
+  }
+  const boundRes = await verifyPlasmidReads(refFa, toFastq(boundReads), { circular: true });
+  const boundIns = boundRes.variants.filter((v) => v.type === 'INS' && Math.abs(v.pos - 1000) <= 15);
+  assert.equal(boundIns.length, 2, `expected 2 boundary-sub alleles, got ${JSON.stringify(boundIns)}`);
+  assert.ok(boundIns.some((v) => matchesMolecule(v, molBoundA)), 'missing exact boundA allele');
+  assert.ok(boundIns.some((v) => matchesMolecule(v, molBoundB)), 'missing exact boundB allele');
+  assert.equal(boundRes.consensusLength, refSeq.length, '50/50 boundary-sub alleles must not alter consensus');
+
+  // Higher minDepth (10x) must not disable exact-haplotype seeding on 6+6 split reads (total depth 12x)
+  const highMinDepthRes = await verifyPlasmidReads(refFa, toFastq(closeReads), { circular: true, minDepth: 10 });
+  const highMinDepthIns = highMinDepthRes.variants.filter((v) => v.type === 'INS' && Math.abs(v.pos - 1000) <= 15);
+  assert.equal(highMinDepthIns.length, 2, `minDepth=10: expected 2 alleles, got ${JSON.stringify(highMinDepthIns)}`);
+  assert.ok(highMinDepthIns.some((v) => matchesMolecule(v, molCloseA)), 'minDepth=10: missing exact closeA allele');
+  assert.ok(highMinDepthIns.some((v) => matchesMolecule(v, molCloseB)), 'minDepth=10: missing exact closeB allele');
+  assert.equal(highMinDepthRes.consensusLength, refSeq.length, 'minDepth=10: 50/50 alleles must not alter consensus');
+
+  // Low depth (8 reads of one 36 nt insert at 2% errors across several seeds) stays pooled into one allele
+  const lowDepthBg = [];
+  for (let st = 0; st < 2000; st += 400) {
+    if (st <= 1000 && st + 600 >= 1000) continue;
+    for (let r = 0; r < 4; r++) {
+      lowDepthBg.push((refSeq + refSeq).slice(st, st + 600));
+    }
+  }
+  for (let s = 1; s <= 5; s++) {
+    const ins36 = rseq(36);
+    const mol36 = `${refSeq.slice(0, 1000)}${ins36}${refSeq.slice(1000)}`;
+    const lowReads = [...lowDepthBg];
+    for (let i = 0; i < 8; i++) {
+      lowReads.push(noisy(mol36.slice(700, 1336), 0.02));
+    }
+    const lowRes = await verifyPlasmidReads(refFa, toFastq(lowReads), { circular: true });
+    const lowIns = lowRes.variants.filter((v) => v.type === 'INS' && Math.abs(v.pos - 1000) <= 15);
+    assert.equal(lowIns.length, 1, `low-depth seed ${s}: expected 1 pooled allele, got ${JSON.stringify(lowIns)}`);
+    assert.ok(lowIns[0].altFraction > 0.5, `low-depth seed ${s}: expected >50% pooled fraction, got ${lowIns[0].altFraction}`);
+    assert.equal(lowRes.consensusLength, mol36.length, `low-depth seed ${s}: pooled 36 nt insert must enter consensus`);
+  }
 });
 
 test('analyzeVariantEffects parses Ensembl Format= headers and derives VEP impact when IMPACT is absent', async () => {
