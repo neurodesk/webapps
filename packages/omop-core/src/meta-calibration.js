@@ -258,7 +258,7 @@ export function resolveEstimateGroupColumns(columns) {
     return { idx, name: idx >= 0 ? lower[idx] : '' };
   };
   return {
-    site: pick(['site', 'database_id', 'database', 'source_name', 'partner', 'cdm_source', 'label', 'study']),
+    siteCol: pick(['site', 'database_id', 'database', 'source_name', 'partner', 'cdm_source', 'label', 'study']),
     outcome: pick(['outcome_name', 'outcome', 'outcome_id', 'stratum']),
     analysis: pick(['analysis_id', 'analysis_name', 'analysis']),
     tc: pick(['target_comparator_id', 'comparison', 'comparison_name']),
@@ -271,9 +271,9 @@ export function resolveEstimateGroupColumns(columns) {
  * Extract normalized site, outcome, analysis and target-vs-comparator comparison fields from a row.
  */
 export function extractEstimateGroupMeta(row, cols, fallbackSite) {
-  const rawSite = cols.site.idx >= 0 && hasNonEmptyCell(row[cols.site.idx]) ? String(row[cols.site.idx]).trim() : '';
+  const rawSite = cols.siteCol.idx >= 0 && hasNonEmptyCell(row[cols.siteCol.idx]) ? String(row[cols.siteCol.idx]).trim() : '';
   const siteName = rawSite
-    ? (cols.site.name === 'database_id' ? (normalizeId(rawSite) ?? rawSite) : rawSite)
+    ? (cols.siteCol.name === 'database_id' ? (normalizeId(rawSite) ?? rawSite) : rawSite)
     : fallbackSite;
 
   const rawOut = cols.outcome.idx >= 0 && hasNonEmptyCell(row[cols.outcome.idx]) ? String(row[cols.outcome.idx]).trim() : '';
