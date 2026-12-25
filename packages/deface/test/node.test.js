@@ -214,7 +214,7 @@ test('self-check runs the vendored niimath WebAssembly and loads MindGrab', asyn
   assert.equal(report.mindgrab, '1.0.0');
 });
 
-function makeSyntheticNifti({ dims = [10, 10, 10], pixdim = [2, 2, 2], qform = 1, sform = 1, fill }) {
+function makeSyntheticNifti({ dims = [10, 10, 10], pixdim = [2, 2, 2], qform = 1, sform = 1, srows = null, fill }) {
   const n = dims[0] * dims[1] * dims[2];
   const bytes = new Uint8Array(352 + n * 4);
   const view = new DataView(bytes.buffer);
@@ -233,6 +233,13 @@ function makeSyntheticNifti({ dims = [10, 10, 10], pixdim = [2, 2, 2], qform = 1
   view.setFloat32(112, 1, true);
   view.setInt16(252, qform, true);
   view.setInt16(254, sform, true);
+  if (srows) {
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 3; c++) {
+        view.setFloat32(280 + r * 16 + c * 4, srows[r][c], true);
+      }
+    }
+  }
   bytes.set([0x6e, 0x2b, 0x31, 0], 344);
   const voxels = new Float32Array(bytes.buffer, 352, n);
   for (let i = 0; i < n; i++) voxels[i] = fill(i, n);
@@ -262,4 +269,22 @@ test('inspectDefaceResult stays silent on ordinary defacing and warns on missing
   const excessiveOut = makeSyntheticNifti({ fill: (i) => (i >= 350 && i < 500 ? 100 : 0) });
   const excessiveCheck = await inspectDefaceResult(headIn, excessiveOut, 'allineate');
   assert.ok(excessiveCheck.warnings.some((w) => /foreground tissue.*removed/i.test(w)));
+
+  // Oblique 16.5-deg hollow skull phantom (~1.2 L foreground): warns even when removal share is 18%.
+  const rad = (16.5 * Math.PI) / 180;
+  const pitchRows = [
+    [10, 0, 0],
+    [0, 10 * Math.cos(rad), 10 * Math.sin(rad)],
+    [0, -10 * Math.sin(rad), 10 * Math.cos(rad)],
+  ];
+  const tiltedSkullIn = makeSyntheticNifti({ pixdim: [15, 15, 15], srows: pitchRows, fill: (i) => (i < 360 ? 100 : 0) });
+  const tiltedSkullOut = makeSyntheticNifti({ pixdim: [15, 15, 15], srows: pitchRows, fill: (i) => (i >= 65 && i < 360 ? 100 : 0) });
+  const tiltedCheck = await inspectDefaceResult(tiltedSkullIn, tiltedSkullOut, 'allineate');
+  assert.ok(tiltedCheck.warnings.some((w) => /oblique.*from plumb/i.test(w)));
+
+  // Ordinary oblique full-head MRI (16.5-deg pitch, ~3.4 L foreground, 18% removed): stays silent.
+  const obliqueHeadIn = makeSyntheticNifti({ pixdim: [20, 20, 20], srows: pitchRows, fill: (i) => (i < 425 ? 100 : 0) });
+  const obliqueHeadOut = makeSyntheticNifti({ pixdim: [20, 20, 20], srows: pitchRows, fill: (i) => (i >= 80 && i < 425 ? 100 : 0) });
+  const obliqueHeadCheck = await inspectDefaceResult(obliqueHeadIn, obliqueHeadOut, 'allineate');
+  assert.deepEqual(obliqueHeadCheck.warnings, []);
 });
