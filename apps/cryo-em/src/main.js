@@ -762,11 +762,13 @@ function renderOutputs() {
 
 /** The output a finished step shows first. */
 function primaryOutput(job) {
-  const names = (job.outputs ?? []).filter(output => output.download !== false).map(output => output.name).sort(finalResultFirst);
+  const outputs = job.outputs ?? [];
+  const names = outputs.filter(output => output.download !== false).map(output => output.name).sort(finalResultFirst);
   const pick = pattern => names.find(name => pattern.test(name));
+  const written = new Set(outputs.map(output => output.name));
   return {
-    // RELION repeats the movie's own path under the job; a micrograph sorts before its _noDW and _PS files.
-    motioncorr: pick(/\.mrc$/),
+    // RELION repeats the movie's own path under the job. Only a micrograph has a .star of its name, not its _noDW and _PS images or the gain.
+    motioncorr: names.find(name => name.endsWith('.mrc') && written.has(name.replace(/mrc$/, 'star'))),
     ctffind: pick(/\.ctf$/),
     extract: pick(/\.mrcs$/),
     class2d: pick(/_classes\.mrcs$/),
