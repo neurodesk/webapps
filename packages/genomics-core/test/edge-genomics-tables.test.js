@@ -1287,4 +1287,49 @@ test('R-style design never falls back to covariates when explicit sample has 0 m
   assert.equal(longRes.skippedRows, 2455);
   assert.equal(longRes.topHits[0].snp, 'rsFinal');
   assert.ok(elapsedMs < 500, `expected linear-time deferred GWAS streaming (<500ms), took ${elapsedMs.toFixed(1)}ms`);
+
+  // CHR-first R export with LOG10P + SNP must not let row numbers 1,2 override shifted SNP evidence
+  const chrFirstLog10 = [
+    'CHR,BP,LOG10P,SNP',
+    '1,2,100,NA,rs1',
+    '2,2,200,8,rsHit',
+  ].join('\n');
+  for (const res of [
+    await analyzeGwasStream(chrFirstLog10, { suggestiveP: 0.01 }),
+    analyzeGwasTable(await parseDelimitedTable(chrFirstLog10), { suggestiveP: 0.01 }),
+  ]) {
+    assert.equal(res.validRows, 1);
+    assert.equal(res.chromosomes[0].chrom, '2');
+    assert.equal(res.topHits[0].snp, 'rsHit');
+    assert.ok(Math.abs(res.topHits[0].negLog10P - 8) < 1e-9);
+  }
+
+  // Disqualified unshifted alignment in streaming GWAS must never win after a single numeric SNP row
+  const disqGwas = [
+    'SNP,CHR,BP,LOG10P',
+    ...Array.from({ length: 50 }, (_, i) => `${i + 1},rs${i + 1},2,${100 + i},NA`),
+    '51,1,2,150,NA',
+    '52,rsHit,2,200,8',
+  ].join('\n');
+  const disqStream = await analyzeGwasStream(disqGwas, { suggestiveP: 0.01 });
+  const disqTable = analyzeGwasTable(await parseDelimitedTable(disqGwas), { suggestiveP: 0.01 });
+  for (const res of [disqStream, disqTable]) {
+    assert.equal(res.validRows, 1);
+    assert.equal(res.chromosomes[0].chrom, '2');
+    assert.equal(res.topHits[0].snp, 'rsHit');
+    assert.ok(Math.abs(res.topHits[0].negLog10P - 8) < 1e-9);
+  }
+
+  // Versioned multi-extension companion filenames (e.g. gene_expression_projection.v2.csv) stay classified as companions
+  const mtx = '%%MatrixMarket matrix coordinate integer general\n2 3 3\n1 1 50\n1 2 40\n2 3 60\n';
+  const verRes = await analyzeSingleCellDataset({
+    files: [
+      new File([mtx], 'matrix.mtx'),
+      new File(['C1\nC2\nC3\n'], 'barcodes.tsv'),
+      new File(['barcode,UMAP_1,UMAP_2\nC1,1.5,-2.5\nC2,3.0,4.0\nC3,-1.0,2.0\n'], 'gene_expression_projection.v2.csv'),
+      new File(['E1\tCD3D\nE2\tMS4A1\n'], 'gene_names.tsv'),
+    ],
+  });
+  assert.deepEqual(verRes.genes, ['CD3D', 'MS4A1']);
+  assert.ok(Math.abs(verRes.cells[0].x - 1.5) < 1e-5);
 });

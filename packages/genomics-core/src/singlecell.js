@@ -816,18 +816,26 @@ export async function analyzeSingleCellDataset({
   const warnings = [];
   const mtxFile = files.find((f) => /\.mtx(?:\.gz)?$/i.test(f.name || ''));
   const nonMtx = files.filter((f) => f !== mtxFile);
-  const fileStem = (name) => {
-    const base = String(name || '').split(/[/\\]/).pop() || '';
-    return base.replace(/\.gz$/i, '').replace(/\.(?:tsv|csv|txt|tab|mtx)$/i, '');
-  };
+  const roleExtRe = /^(?:gz|tsv|csv|txt|tab|mtx)$/i;
   const companionSuffixRe = /(?:^|[_\-.])(?:projection|umap|t-?sne|pca|embeddings?|clusters?|metadata|meta|annotations?|tissue_positions(?:_list)?)$/i;
   const barcodesSuffixRe = /(?:^|[_\-.])barcodes?$/i;
   const featuresSuffixRe = /(?:^|[_\-.])(?:features?|genes?)$/i;
-  const barcodesFile = nonMtx.find((f) => barcodesSuffixRe.test(fileStem(f.name)))
-    ?? nonMtx.find((f) => /barcode/i.test(f.name || '') && !featuresSuffixRe.test(fileStem(f.name)) && !companionSuffixRe.test(fileStem(f.name)));
+  const nameSegments = (name) => {
+    const base = String(name || '').split(/[/\\]/).pop() || '';
+    const parts = base.split('.');
+    let end = parts.length;
+    while (end > 1 && roleExtRe.test(parts[end - 1])) end -= 1;
+    return parts.slice(0, end);
+  };
+  const matchesRole = (name, re) => {
+    const segs = nameSegments(name);
+    return segs.some((seg) => re.test(seg));
+  };
+  const barcodesFile = nonMtx.find((f) => matchesRole(f.name, barcodesSuffixRe))
+    ?? nonMtx.find((f) => /barcode/i.test(f.name || '') && !matchesRole(f.name, featuresSuffixRe) && !matchesRole(f.name, companionSuffixRe));
   const remainingForFeatures = nonMtx.filter((f) => f !== barcodesFile);
-  const featuresFile = remainingForFeatures.find((f) => featuresSuffixRe.test(fileStem(f.name)))
-    ?? remainingForFeatures.find((f) => /(?:feature|gene)/i.test(f.name || '') && !companionSuffixRe.test(fileStem(f.name)));
+  const featuresFile = remainingForFeatures.find((f) => matchesRole(f.name, featuresSuffixRe))
+    ?? remainingForFeatures.find((f) => /(?:feature|gene)/i.test(f.name || '') && !matchesRole(f.name, companionSuffixRe));
   const companionFiles = nonMtx.filter((f) => f !== barcodesFile && f !== featuresFile);
 
   let barcodes = [];

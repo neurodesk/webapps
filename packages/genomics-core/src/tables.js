@@ -320,13 +320,18 @@ function createGwasProbeStats() {
     shiftedViolations: 0,
     unshiftedOk: 0,
     unshiftedChromPlausible: 0,
+    unshiftedSnpNonNumeric: 0,
     unshiftedNaStructural: 0,
     unshiftedViolations: 0,
     seqRowNums: false,
   };
 }
 
-function decideGwasAlignmentFromStats(rawHeaders, stats) {
+function decideGwasAlignmentFromStats(
+  rawHeaders,
+  stats,
+  { unshiftedDisqualified = false, shiftedDisqualified = false } = {},
+) {
   const {
     shiftedOk,
     shiftedChromPlausible,
@@ -335,10 +340,18 @@ function decideGwasAlignmentFromStats(rawHeaders, stats) {
     shiftedViolations,
     unshiftedOk,
     unshiftedChromPlausible,
+    unshiftedSnpNonNumeric,
     unshiftedNaStructural,
     unshiftedViolations,
     seqRowNums,
   } = stats;
+
+  if (unshiftedDisqualified) {
+    return shiftedOk > 0 ? 'shift' : 'inconclusive';
+  }
+  if (shiftedDisqualified) {
+    return unshiftedOk > 0 ? 'keep' : 'inconclusive';
+  }
 
   if (shiftedOk === 0 && unshiftedOk === 0) return 'inconclusive';
 
@@ -364,6 +377,24 @@ function decideGwasAlignmentFromStats(rawHeaders, stats) {
   // Prefer chromosome plausibility over raw accidental matches (e.g. rsIDs landing in CHR with BP in P/LOG10P)
   if (shiftedChromPlausible > 0 && unshiftedChromPlausible === 0) return 'shift';
   if (unshiftedChromPlausible > 0 && shiftedChromPlausible === 0) return 'keep';
+
+  // When both alignments have plausible chromosomes (e.g. CHR-first R export where 1..N row numbers
+  // pass chromosome plausibility while BP lands in LOG10P), prefer the alignment whose SNP column
+  // holds non-numeric variant IDs and covers all rows without violations.
+  if (shiftedOk > 0 && shiftedViolations === 0 && unshiftedViolations === 0) {
+    if (
+      shiftedSnpNonNumeric > unshiftedSnpNonNumeric
+      && (shiftedOk + shiftedNaStructural) >= unshiftedOk
+    ) {
+      return 'shift';
+    }
+    if (
+      unshiftedSnpNonNumeric > shiftedSnpNonNumeric
+      && (unshiftedOk + unshiftedNaStructural) >= shiftedOk
+    ) {
+      return 'keep';
+    }
+  }
 
   // Both or neither have plausible chromosomes: compare violations and valid-row counts
   if (shiftedOk > 0 && shiftedViolations === 0 && unshiftedViolations > 0) return 'shift';
@@ -405,6 +436,9 @@ function judgeGwasRStyleShift(rawHeaders, rows, decimalComma) {
         }
       } else if (sInfo.status === 'na_structural') {
         stats.shiftedNaStructural += 1;
+        if (sGwas.snp >= 0 && !isMissingCell(row[sGwas.snp]) && parseNullableNumber(row[sGwas.snp], numOpts) === null) {
+          stats.shiftedSnpNonNumeric += 1;
+        }
       } else if (sInfo.status === 'violation') {
         stats.shiftedViolations += 1;
       }
@@ -414,8 +448,14 @@ function judgeGwasRStyleShift(rawHeaders, rows, decimalComma) {
       if (uInfo.status === 'valid') {
         stats.unshiftedOk += 1;
         if (uInfo.chromPlausible) stats.unshiftedChromPlausible += 1;
+        if (uGwas.snp >= 0 && !isMissingCell(row[uGwas.snp]) && parseNullableNumber(row[uGwas.snp], numOpts) === null) {
+          stats.unshiftedSnpNonNumeric += 1;
+        }
       } else if (uInfo.status === 'na_structural') {
         stats.unshiftedNaStructural += 1;
+        if (uGwas.snp >= 0 && !isMissingCell(row[uGwas.snp]) && parseNullableNumber(row[uGwas.snp], numOpts) === null) {
+          stats.unshiftedSnpNonNumeric += 1;
+        }
       } else if (uInfo.status === 'violation') {
         stats.unshiftedViolations += 1;
       }
@@ -1320,32 +1360,45 @@ export async function analyzeGwasStream(
   }
 
   function recordDeferredProbeRow(row, numOpts) {
-    const sInfo = hasShiftedCols
+    const sInfo = (!shiftedDisqualified && hasShiftedCols)
       ? classifyGwasRowForGuess(row, shiftedGuess, numOpts)
       : { status: 'missing', chromPlausible: false };
-    const uInfo = hasUnshiftedCols
+    const uInfo = (!unshiftedDisqualified && hasUnshiftedCols)
       ? classifyGwasRowForGuess(row, unshiftedGuess, numOpts)
       : { status: 'missing', chromPlausible: false };
 
-    if (sInfo.status === 'valid') {
-      streamStats.shiftedOk += 1;
-      if (sInfo.chromPlausible) streamStats.shiftedChromPlausible += 1;
-      if (shiftedGuess.snp >= 0 && !isMissingCell(row[shiftedGuess.snp]) && parseNullableNumber(row[shiftedGuess.snp], numOpts) === null) {
-        streamStats.shiftedSnpNonNumeric += 1;
+    if (!shiftedDisqualified) {
+      if (sInfo.status === 'valid') {
+        streamStats.shiftedOk += 1;
+        if (sInfo.chromPlausible) streamStats.shiftedChromPlausible += 1;
+        if (shiftedGuess.snp >= 0 && !isMissingCell(row[shiftedGuess.snp]) && parseNullableNumber(row[shiftedGuess.snp], numOpts) === null) {
+          streamStats.shiftedSnpNonNumeric += 1;
+        }
+      } else if (sInfo.status === 'na_structural') {
+        streamStats.shiftedNaStructural += 1;
+        if (shiftedGuess.snp >= 0 && !isMissingCell(row[shiftedGuess.snp]) && parseNullableNumber(row[shiftedGuess.snp], numOpts) === null) {
+          streamStats.shiftedSnpNonNumeric += 1;
+        }
+      } else if (sInfo.status === 'violation') {
+        streamStats.shiftedViolations += 1;
       }
-    } else if (sInfo.status === 'na_structural') {
-      streamStats.shiftedNaStructural += 1;
-    } else if (sInfo.status === 'violation') {
-      streamStats.shiftedViolations += 1;
     }
 
-    if (uInfo.status === 'valid') {
-      streamStats.unshiftedOk += 1;
-      if (uInfo.chromPlausible) streamStats.unshiftedChromPlausible += 1;
-    } else if (uInfo.status === 'na_structural') {
-      streamStats.unshiftedNaStructural += 1;
-    } else if (uInfo.status === 'violation') {
-      streamStats.unshiftedViolations += 1;
+    if (!unshiftedDisqualified) {
+      if (uInfo.status === 'valid') {
+        streamStats.unshiftedOk += 1;
+        if (uInfo.chromPlausible) streamStats.unshiftedChromPlausible += 1;
+        if (unshiftedGuess.snp >= 0 && !isMissingCell(row[unshiftedGuess.snp]) && parseNullableNumber(row[unshiftedGuess.snp], numOpts) === null) {
+          streamStats.unshiftedSnpNonNumeric += 1;
+        }
+      } else if (uInfo.status === 'na_structural') {
+        streamStats.unshiftedNaStructural += 1;
+        if (unshiftedGuess.snp >= 0 && !isMissingCell(row[unshiftedGuess.snp]) && parseNullableNumber(row[unshiftedGuess.snp], numOpts) === null) {
+          streamStats.unshiftedSnpNonNumeric += 1;
+        }
+      } else if (uInfo.status === 'violation') {
+        streamStats.unshiftedViolations += 1;
+      }
     }
 
     const keepForShift = !shiftedDisqualified && sInfo.status === 'valid';
@@ -1454,7 +1507,10 @@ export async function analyzeGwasStream(
       const buffered = recordDeferredProbeRow(row, numOpts);
       updateDisqualification();
       if (buffered) {
-        const decision = decideGwasAlignmentFromStats(headers, streamStats);
+        const decision = decideGwasAlignmentFromStats(headers, streamStats, {
+          unshiftedDisqualified,
+          shiftedDisqualified,
+        });
         if (decision === 'shift' || decision === 'keep') {
           initCollector(decision, informativeBuffer, deferredTotalRows, deferredSkippedRows);
           resolvingRStyle = false;
@@ -1478,7 +1534,10 @@ export async function analyzeGwasStream(
   }
   if (!collector) {
     if (resolvingRStyle) {
-      const decision = decideGwasAlignmentFromStats(headers, streamStats);
+      const decision = decideGwasAlignmentFromStats(headers, streamStats, {
+        unshiftedDisqualified,
+        shiftedDisqualified,
+      });
       if (decision !== 'shift' && decision !== 'keep') {
         throw new GenomicsFormatError(
           `GWAS header has ${headers.length} column(s) while rows have ${headers.length + 1} column(s), and neither alignment yields valid chromosome, position, and p-value rows.`,
