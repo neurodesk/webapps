@@ -14,5 +14,5 @@
   - Always exports a binary `usable_mask.nii` (`0/1`) separately from categorical `validity_mask.nii` (`0/1/2`) so downstream nonzero-mask readers never treat out-of-domain code `2` as valid tissue.
   - Relative B1+ (`b1_relative.nii`) matches `t1-mapping`, `mt-mri`, and `myelin-water`; `b0_ppm.nii` + `usable_mask.nii` match `cest-mri`.
 - **UI & Undo:**
-  - Secondary/magnitude/mask slots use `kind="mask"`; replacing an already-loaded `primary` clears stale companions with `restoreWithUndo` while reporting direct drops on all roles (including `primary`) to `pageDrop`.
+  - Secondary/magnitude/mask slots use `kind="mask"`; keep companions only when the re-picked `primary` is byte-identical (same size and SHA-256), and replacing an already-loaded `primary` with a different file clears stale companions (including paired `secondary` images) with `restoreWithUndo` and a status/log notice while reporting direct drops on all roles (including `primary`) to `pageDrop`.
   - Version string in `apps/b1-b0-mapping/src/config.js` is imported from `../package.json`.

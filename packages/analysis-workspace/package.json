@@ -11,7 +11,8 @@
     "./tables": "./src/tables.js",
     "./statistics": "./src/statistics.js",
     "./registration": "./src/registration.js",
-    "./regions": "./src/regions.js"
+    "./regions": "./src/regions.js",
+    "./companions": "./src/companions.js"
   },
   "scripts": {
     "test": "node --test test/*.test.js",
