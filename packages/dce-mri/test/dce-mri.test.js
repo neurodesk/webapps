@@ -234,6 +234,86 @@ test('ExtendedTofts, Tofts, Patlak, and iAUC recover exact synthetic kinetics an
   assert.equal(csvAif.source, 'csv');
 });
 
+test('CSV AIF accepts small negative pre-contrast noise with a note and warns on large negatives or minute-scale timing', () => {
+  const rows = uniformTimingRows(45, 4.0);
+  const timing = parseTimingTable(rows);
+  const parker = buildParkerAif(timing.timeMin, { bolusArrivalS: 20, hct: 0.42 });
+  const conv = convolveAifAtFrames(parker, 0.5);
+
+  // Tiny negative pre-contrast sample (e.g. -2.6e-14 mM as in OSIPI DRO) is accepted and clipped with a note
+  const noisyRows = rows.map((r, i) => ({
+    time_s: r.time_s,
+    aif_mM: i === 0 ? -2.6107062639670348e-14 : parker.cpAtFrames[i],
+  }));
+  const parsedNoisy = parseTimingTable(noisyRows, 45);
+  assert.equal(parsedNoisy.hasAif, true);
+  assert.equal(parsedNoisy.cpMm[0], -2.6107062639670348e-14);
+
+  const N = 2;
+  const dceData = new Float32Array(45 * N);
+  for (let t = 0; t < 45; t++) {
+    dceData[t * N + 0] = 0.15 * conv[t];
+    dceData[t * N + 1] = 0.15 * conv[t];
+  }
+  const resTiny = analyzeDceMri({
+    dceData,
+    timingRows: noisyRows,
+    expectedFrames: 45,
+    model: 'Tofts',
+    signalMode: 'concentration',
+    aifSource: 'csv',
+    minR2: 0.9,
+  });
+  assert.equal(resTiny.voxelSummary.validVoxels, 2);
+  assert.ok(Math.abs(resTiny.maps.ktrans[0] - 0.15) < 0.005);
+  assert.ok(resTiny.warnings.some((w) => /negative/i.test(w) && /clipped/i.test(w)));
+
+  // Large negative AIF sample (> 5% of peak) produces a stronger warning
+  const peak = Math.max(...parker.cpAtFrames);
+  const largeNegRows = rows.map((r, i) => ({
+    time_s: r.time_s,
+    aif_mM: i === 0 ? -0.2 * peak : parker.cpAtFrames[i],
+  }));
+  const resLarge = analyzeDceMri({
+    dceData,
+    timingRows: largeNegRows,
+    expectedFrames: 45,
+    model: 'Tofts',
+    signalMode: 'concentration',
+    aifSource: 'csv',
+    minR2: 0.9,
+  });
+  assert.ok(resLarge.warnings.some((w) => /% of peak/i.test(w)));
+
+  // Timing entered in minutes (total duration 3.0 s instead of 180 s) warns about seconds vs minutes
+  const minuteRows = rows.map((r, i) => ({
+    time_s: r.time_s / 60,
+    aif_mM: parker.cpAtFrames[i],
+  }));
+  const resMin = analyzeDceMri({
+    dceData,
+    timingRows: minuteRows,
+    expectedFrames: 45,
+    model: 'Tofts',
+    signalMode: 'concentration',
+    aifSource: 'csv',
+    minR2: 0.0,
+  });
+  assert.ok(resMin.warnings.some((w) => /seconds.*minutes/i.test(w)));
+
+  // Ordinary scan duration (176 s) emits no duration warning
+  const resOk = analyzeDceMri({
+    dceData,
+    timingRows: rows.map((r, i) => ({ time_s: r.time_s, aif_mM: parker.cpAtFrames[i] })),
+    expectedFrames: 45,
+    model: 'Tofts',
+    signalMode: 'concentration',
+    aifSource: 'csv',
+    minR2: 0.9,
+  });
+  assert.equal(resOk.warnings.length, 0);
+});
+
 test('analyzeDceMri supports all four optional mask / T10 combinations and all four models', () => {
   const rows = uniformTimingRows(45, 3.5);
   const timing = parseTimingTable(rows);

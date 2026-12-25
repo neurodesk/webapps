@@ -116,6 +116,12 @@ export function analyzeDceMri({
   }
 
   const timing = parseTimingTable(timingRows, expectedFrames);
+  const warnings = [];
+  if (timing.totalDurationS < 60) {
+    warnings.push(
+      `Total DCE-MRI scan duration is ${timing.totalDurationS.toFixed(2)} s (< 60 s); verify that time_s is in seconds and not minutes.`,
+    );
+  }
   const T = timing.frames;
   if (dceData.length % T !== 0) {
     throw new Error(`4D DCE sample count (${dceData.length}) is not divisible by ${T} timing rows.`);
@@ -168,6 +174,7 @@ export function analyzeDceMri({
   if (model !== 'iAUC') {
     if (aifSource === 'csv') {
       aif = buildCsvAif(timing.timeMin, timing.cpMm);
+      if (aif.warnings?.length) warnings.push(...aif.warnings);
     } else {
       aif = buildParkerAif(timing.timeMin, { bolusArrivalS, hct, doseScale });
     }
@@ -466,5 +473,6 @@ export function analyzeDceMri({
       boundaryHitVoxels,
       exclusionCounts,
     },
+    warnings,
   };
 }

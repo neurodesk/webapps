@@ -138,17 +138,39 @@ export function buildCsvAif(frameTimesMin, cpMm) {
     throw new Error('CSV AIF mode requires a non-empty cp_mM (or aif_mM) column in the timing table.');
   }
   let peak = 0.0;
+  let minVal = Infinity;
+  let negativeCount = 0;
   for (let i = 0; i < cpMm.length; i++) {
-    if (!Number.isFinite(cpMm[i]) || cpMm[i] < 0) {
-      throw new Error(`Invalid CSV AIF value at frame ${i + 1} (${cpMm[i]}).`);
+    const v = cpMm[i];
+    if (!Number.isFinite(v)) {
+      throw new Error(`Invalid CSV AIF value at frame ${i + 1} (${v}).`);
     }
-    if (cpMm[i] > peak) peak = cpMm[i];
+    if (v > peak) peak = v;
+    if (v < minVal) minVal = v;
+    if (v < 0) negativeCount++;
   }
   if (!(peak > 0)) {
     throw new Error('CSV AIF has zero peak concentration.');
   }
+  const clipped = new Float64Array(cpMm.length);
+  for (let i = 0; i < cpMm.length; i++) {
+    clipped[i] = cpMm[i] < 0 ? 0.0 : cpMm[i];
+  }
+  const warnings = [];
+  if (negativeCount > 0) {
+    const relNeg = Math.abs(minVal) / peak;
+    if (relNeg > 0.05) {
+      warnings.push(
+        `CSV AIF had ${negativeCount} negative sample(s) down to ${minVal.toPrecision(3)} mM (${(relNeg * 100).toFixed(1)}% of peak); clipped to 0 mM — check baseline subtraction or concentration sign.`,
+      );
+    } else {
+      warnings.push(
+        `Clipped ${negativeCount} small negative CSV AIF sample(s) (min ${minVal.toExponential(2)} mM) to 0 mM.`,
+      );
+    }
+  }
   const fineTimeMin = Float64Array.from(frameTimesMin);
-  const fineCp = Float64Array.from(cpMm);
+  const fineCp = Float64Array.from(clipped);
   const frameToFineIdx = Int32Array.from(frameTimesMin, (_, i) => i);
   return {
     source: 'csv',
@@ -158,7 +180,8 @@ export function buildCsvAif(frameTimesMin, cpMm) {
     fineTimeMin,
     fineCp,
     frameToFineIdx,
-    cpAtFrames: Float64Array.from(cpMm),
+    cpAtFrames: clipped,
+    warnings,
   };
 }
 
