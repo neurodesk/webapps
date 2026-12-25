@@ -349,6 +349,60 @@ test("anisotropic DICOM pixel spacing preserves exact physical angles, distances
   assert.match(csvText, /landmark_review.*template-unreviewed/);
 });
 
+test("anisotropic DICOM preserves row/col aspect ratio when manual scale or 2-point ruler is given, while isotropic DICOM stays unwarned", () => {
+  const isoCal = calibrationFromDicomMeta({ pixelSpacing: [0.1, 0.1] });
+  const isoRes = computeCephalometricAnalysis(truthLandmarks, isoCal, { preset: "all" });
+  const isoMap = mapById(isoRes.measures);
+
+  // Simulate row=0.2 mm/px, col=0.1 mm/px (y compressed 2x relative to x)
+  const squashed = {};
+  for (const [id, pt] of Object.entries(truthLandmarks)) {
+    squashed[id] = { x: pt.x, y: pt.y * 0.5 };
+  }
+  const anisoDicom = calibrationFromDicomMeta({ pixelSpacing: [0.2, 0.1] });
+
+  // 1. Typed manual scale (10 px/mm along columns) keeps 2:1 row/col ratio and matches all 24 measures
+  const manualCal = resolveCalibration({ pixelsPerMm: 10, dicomCalibration: anisoDicom });
+  assert.equal(manualCal.anisotropic, true);
+  assert.ok(Math.abs(manualCal.rowMmPerPx - 0.2) < 1e-9);
+  assert.ok(Math.abs(manualCal.colMmPerPx - 0.1) < 1e-9);
+  const manualRes = computeCephalometricAnalysis(squashed, manualCal, { preset: "all" });
+  assert.ok(manualRes.warnings.some((w) => /anisotropic/i.test(w)));
+  const manualMap = mapById(manualRes.measures);
+  for (const spec of CEPH_MEASURE_SPECS) {
+    assert.ok(
+      Math.abs(manualMap[spec.id].value - isoMap[spec.id].value) < 1e-6,
+      `manual anisotropic mismatch for ${spec.id}`,
+    );
+  }
+
+  // 2. 2-point ruler (vertical 30 mm = 150 row px at 0.2 mm/row) preserves aspect ratio and matches all 24 measures
+  const rulerCal = resolveCalibration({
+    rulerP1: { x: 10, y: 10 },
+    rulerP2: { x: 10, y: 160 },
+    knownMm: 30,
+    dicomCalibration: anisoDicom,
+  });
+  assert.equal(rulerCal.anisotropic, true);
+  assert.ok(Math.abs(rulerCal.rowMmPerPx - 0.2) < 1e-9);
+  assert.ok(Math.abs(rulerCal.colMmPerPx - 0.1) < 1e-9);
+  const rulerRes = computeCephalometricAnalysis(squashed, rulerCal, { preset: "all" });
+  assert.ok(rulerRes.warnings.some((w) => /anisotropic/i.test(w)));
+  const rulerMap = mapById(rulerRes.measures);
+  for (const spec of CEPH_MEASURE_SPECS) {
+    assert.ok(
+      Math.abs(rulerMap[spec.id].value - isoMap[spec.id].value) < 1e-6,
+      `ruler anisotropic mismatch for ${spec.id}`,
+    );
+  }
+
+  // 3. Control: isotropic DICOM with manual scale or ruler stays isotropic with no anisotropy warning
+  const isoManual = resolveCalibration({ pixelsPerMm: 10, dicomCalibration: isoCal });
+  assert.equal(Boolean(isoManual.anisotropic), false);
+  const isoManualRes = computeCephalometricAnalysis(truthLandmarks, isoManual, { preset: "all" });
+  assert.equal(isoManualRes.warnings.some((w) => /anisotropic/i.test(w)), false);
+});
+
 test("calibrated Aariz clinical starter landmarks reproduce skeletal Class II cephalometry at 10 px/mm", () => {
   const cal = resolveCalibration({ pixelsPerMm: 10.0 });
   const res = computeCephalometricAnalysis(CLINICAL_AARIZ_LANDMARKS, cal, { preset: "all" });

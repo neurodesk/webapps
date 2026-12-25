@@ -310,3 +310,36 @@ test("loading a new radiograph resets manual px/mm and toothId so DICOM PixelSpa
   });
   assert.match(csvWithReview, /landmark_review.*template-unreviewed/);
 });
+
+test("anisotropic DICOM spacing recovers exact isotropic Schneider angle and working length with warning", () => {
+  const phantom = generateCurvedCanalPhantom();
+  const { points } = phantom.truth;
+  const isoLandmarks = {
+    orifice: points.orifice,
+    curveStart: points.curveStart,
+    midCurve: points.midCurve,
+    apex: points.apex,
+  };
+  const isoRes = analyzeCanalCurvature({
+    landmarks: isoLandmarks,
+    settings: { notation: "fdi", toothId: "", pixelsPerMm: 0, knownFileLengthMm: 0 },
+    imageCalibration: calibrationFromDicomMeta({ pixelSpacing: [0.1, 0.1] }),
+  });
+
+  // Compress y by 2x with 0.2 mm/row x 0.1 mm/col DICOM spacing
+  const squashed = Object.fromEntries(
+    Object.entries(isoLandmarks).map(([k, p]) => [k, { x: p.x, y: p.y / 2 }]),
+  );
+  const anisoRes = analyzeCanalCurvature({
+    landmarks: squashed,
+    settings: { notation: "fdi", toothId: "", pixelsPerMm: 0, knownFileLengthMm: 0 },
+    imageCalibration: calibrationFromDicomMeta({ pixelSpacing: [0.2, 0.1] }),
+  });
+
+  assert.ok(Math.abs(anisoRes.schneider.angleDeg - isoRes.schneider.angleDeg) < 1e-6);
+  assert.ok(Math.abs(anisoRes.weine.angleDeg - isoRes.weine.angleDeg) < 1e-6);
+  assert.ok(Math.abs(anisoRes.lengths.workingLengthMm - isoRes.lengths.workingLengthMm) < 1e-4);
+  assert.equal(anisoRes.calibration.anisotropic, true);
+  assert.ok(anisoRes.warnings.some((w) => /anisotropic/i.test(w)));
+  assert.equal(isoRes.warnings.some((w) => /anisotropic/i.test(w)), false);
+});

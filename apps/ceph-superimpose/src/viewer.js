@@ -48,12 +48,12 @@ function buildOffscreenBuffers(img) {
   const n = width * height;
   for (let i = 0; i < n; i++) {
     let v;
-    if (gray) {
-      const t = Math.max(0, Math.min(1, (gray[i] - min) / span));
-      v = Math.round(t * 255);
-    } else if (rgba) {
+    if (rgba) {
       const o = i * 4;
       v = Math.round(0.299 * rgba[o] + 0.587 * rgba[o + 1] + 0.114 * rgba[o + 2]);
+    } else if (gray) {
+      const t = Math.max(0, Math.min(1, (gray[i] - min) / span));
+      v = Math.round(t * 255);
     } else {
       v = 0;
     }
@@ -286,7 +286,14 @@ export function createSuperimposeViewer(canvas, {
   let isTouch = false;
 
   const HIT_RADIUS_CSS = 14;
-  const DRAG_THRESHOLD_CSS = 3;
+  const DRAG_THRESHOLD_MOUSE_CSS = 3;
+  const DRAG_THRESHOLD_TOUCH_CSS = 10;
+
+  function dragThresholdForPointer(pointerType) {
+    return pointerType === "touch" || pointerType === "pen"
+      ? DRAG_THRESHOLD_TOUCH_CSS
+      : DRAG_THRESHOLD_MOUSE_CSS;
+  }
 
   function referenceSize() {
     if (t1Buf) return { width: t1Buf.width, height: t1Buf.height };
@@ -704,6 +711,8 @@ export function createSuperimposeViewer(canvas, {
           inverseFromT1Point: state.registration?.inverseFromT1Point ?? null,
           startX: event.clientX,
           startY: event.clientY,
+          pointerType: event.pointerType || "mouse",
+          basePt: pos,
         };
         return;
       }
@@ -713,6 +722,8 @@ export function createSuperimposeViewer(canvas, {
     panning = {
       startX: event.clientX,
       startY: event.clientY,
+      pointerType: event.pointerType || "mouse",
+      basePt: pos,
       origPanX: panX,
       origPanY: panY,
       moved: false,
@@ -726,7 +737,7 @@ export function createSuperimposeViewer(canvas, {
 
     if (pendingHit) {
       const moved = Math.hypot(event.clientX - pendingHit.startX, event.clientY - pendingHit.startY);
-      if (moved >= DRAG_THRESHOLD_CSS) {
+      if (moved >= dragThresholdForPointer(pendingHit.pointerType)) {
         dragging = {
           id: pendingHit.id,
           timepoint: pendingHit.timepoint,
@@ -751,7 +762,7 @@ export function createSuperimposeViewer(canvas, {
     if (panning) {
       const dx = event.clientX - panning.startX;
       const dy = event.clientY - panning.startY;
-      if (Math.hypot(dx, dy) > 4) panning.moved = true;
+      if (Math.hypot(dx, dy) >= dragThresholdForPointer(panning.pointerType)) panning.moved = true;
       if (panning.moved) {
         const rect = canvas.getBoundingClientRect();
         const dpr = canvas.width / Math.max(1, rect.width);
@@ -772,7 +783,6 @@ export function createSuperimposeViewer(canvas, {
       canvas.releasePointerCapture?.(event.pointerId);
       if (event.type !== "pointercancel" && !isBusy()) {
         const state = getState();
-        const pos = clientToBaseCoords(event.clientX, event.clientY);
         const tp =
           state.activeTimepoint === "t2" && t2Buf
             ? "t2"
@@ -780,7 +790,11 @@ export function createSuperimposeViewer(canvas, {
               ? "t1"
               : "t2";
         if (state.activeLandmarkId && onPlaceLandmark) {
-          const mapped = mapBaseToTimepoint(pos, tp, state.registration?.inverseFromT1Point ?? null);
+          const mapped = mapBaseToTimepoint(
+            hitInfo.basePt,
+            tp,
+            state.registration?.inverseFromT1Point ?? null,
+          );
           onPlaceLandmark(state.activeLandmarkId, tp, mapped);
         } else {
           onSelectLandmark?.(hitInfo.id, hitInfo.timepoint);
@@ -796,19 +810,23 @@ export function createSuperimposeViewer(canvas, {
       return;
     }
     if (panning) {
-      const wasClick = !panning.moved && event.button === 0 && !event.altKey;
+      const panInfo = panning;
+      const wasClick = !panInfo.moved && event.button === 0 && !event.altKey;
       panning = null;
       canvas.releasePointerCapture?.(event.pointerId);
       if (wasClick && !isBusy()) {
         const state = getState();
-        const pos = clientToBaseCoords(event.clientX, event.clientY);
         const tp =
           state.activeTimepoint === "t2" && t2Buf
             ? "t2"
             : t1Buf
               ? "t1"
               : "t2";
-        const mapped = mapBaseToTimepoint(pos, tp, state.registration?.inverseFromT1Point ?? null);
+        const mapped = mapBaseToTimepoint(
+          panInfo.basePt,
+          tp,
+          state.registration?.inverseFromT1Point ?? null,
+        );
         onPlaceLandmark?.(state.activeLandmarkId, tp, mapped);
         render();
       }

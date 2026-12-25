@@ -240,9 +240,21 @@ test("calibration resolution handles manual px/mm, two-point ruler, DICOM metada
     calibrationMode: "ruler",
     knownMm: 10,
     ruler: { p1: { x: 500, y: 36 }, p2: { x: 600, y: 36 } },
+    rulerPlaced: true,
   });
   assert.equal(ruler.kind, "ruler");
   assert.equal(ruler.pixelsPerMm, 10);
+
+  // Untouched default ruler does not count as spatial calibration
+  const untouchedRuler = resolveCalibration({
+    calibrationMode: "ruler",
+    knownMm: 10,
+    ruler: { p1: { x: 500, y: 36 }, p2: { x: 600, y: 36 } },
+    rulerPlaced: false,
+  });
+  assert.equal(untouchedRuler.kind, "none");
+  assert.equal(untouchedRuler.pixelsPerMm, null);
+  assert.match(untouchedRuler.note, /default template positions/i);
 
   const dicomCal = calibrationFromDicomMeta({ pixelSpacing: [0.05, 0.05] }); // 20 px/mm
   const autoDicom = resolveCalibration({

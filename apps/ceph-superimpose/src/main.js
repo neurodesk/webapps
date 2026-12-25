@@ -202,6 +202,9 @@ function recomputeLiveRegistration() {
     liveRegistration = computeRegistration(landmarks.t1, landmarks.t2, {
       method: $("method").value,
       scaleRatio: pairCal.scaleRatio,
+      scaleX: pairCal.scaleX,
+      scaleY: pairCal.scaleY,
+      t1AspectY: pairCal.t1AspectY,
       calibrated: pairCal.calibrated,
       pxPerMmT1: pairCal.pxPerMmT1,
     });
@@ -413,9 +416,12 @@ function updateSlotFileBadge(slot) {
     ? `${PHANTOM_GUARDS[slot].pxPerMm.toFixed(1)} px/mm (synthetic truth)`
     : isCalibrated(loaded.calibration)
       ? `${loaded.calibration.pixelsPerMm.toFixed(2)} px/mm (DICOM)`
-      : "uncalibrated (px)";
+      : loaded.calibration?.anisotropic
+        ? `anisotropic ${loaded.calibration.rowMmPerPx.toFixed(3)}×${loaded.calibration.colMmPerPx.toFixed(3)} mm/px (DICOM)`
+        : "uncalibrated (px)";
+  const flipBadge = loaded.flippedHorizontal ? " · flipped horizontally" : "";
   infoEl.hidden = false;
-  infoEl.textContent = `${loaded.file.name} · ${loaded.width} × ${loaded.height} · ${loaded.format.toUpperCase()} · ${calBadge}`;
+  infoEl.textContent = `${loaded.file.name} · ${loaded.width} × ${loaded.height} · ${loaded.format.toUpperCase()} · ${calBadge}${flipBadge}`;
   zoneEl.classList.add("has-files");
 }
 
@@ -495,6 +501,7 @@ async function loadSlotFile(
       ...decoded,
       digest,
       isPhantom,
+      flippedHorizontal: false,
       format: decoded.meta?.format || "image",
     };
 
@@ -704,6 +711,7 @@ async function runSuperimposition(signal, rawSettings = formValues()) {
       width: t1Snapshot.width,
       height: t1Snapshot.height,
       format: t1Snapshot.format,
+      flippedHorizontal: Boolean(t1Snapshot.flippedHorizontal),
     };
     const t2Info = {
       name: t2Snapshot.file.name,
@@ -711,6 +719,7 @@ async function runSuperimposition(signal, rawSettings = formValues()) {
       width: t2Snapshot.width,
       height: t2Snapshot.height,
       format: t2Snapshot.format,
+      flippedHorizontal: Boolean(t2Snapshot.flippedHorizontal),
     };
 
     const { record, csvText, files } = buildOutputFiles(analysis, {
@@ -909,12 +918,17 @@ function mirrorSlotHorizontal(slot) {
     }
     loaded.rgba = flippedRgba;
   }
+  loaded.flippedHorizontal = !loaded.flippedHorizontal;
+  const guideDefaults = defaultLandmarksForSize(width, height);
   for (const id of LANDMARK_IDS) {
     const pt = landmarks[slot]?.[id];
-    if (pt) {
+    if (placedLandmarks[slot]?.has(id) && pt) {
       landmarks[slot][id] = { x: width - 1 - pt.x, y: pt.y };
+    } else if (guideDefaults[id]) {
+      landmarks[slot][id] = { ...guideDefaults[id] };
     }
   }
+  updateSlotFileBadge(slot);
   const imgPayload = {
     width: loaded.width,
     height: loaded.height,

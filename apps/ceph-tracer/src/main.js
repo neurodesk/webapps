@@ -292,7 +292,12 @@ function updateRulerCalibrationDisplay() {
   const knownMm = Number($("knownMm").value);
   if (!Number.isFinite(knownMm) || knownMm <= 0) return;
   try {
-    const cal = resolveCalibration({ rulerP1, rulerP2, knownMm });
+    const cal = resolveCalibration({
+      rulerP1,
+      rulerP2,
+      knownMm,
+      dicomCalibration: input?.calibration ?? null,
+    });
     if (isCalibrated(cal)) {
       $("pixelsPerMm").value = cal.pixelsPerMm.toFixed(3);
       status(

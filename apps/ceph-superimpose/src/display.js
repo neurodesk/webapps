@@ -58,6 +58,14 @@ export function renderSuperimposeReport(container, run) {
     stack.append(alert);
   }
 
+  if (t2Info?.flippedHorizontal) {
+    const flipNote = doc.createElement("p");
+    flipNote.className = "nd-message info";
+    flipNote.textContent =
+      "Follow-up T2 was flipped horizontally before registration; exported T2 coordinates are in flipped image space (x_flipped = width − 1 − x_file).";
+    stack.append(flipNote);
+  }
+
   const lead = doc.createElement("p");
   lead.className = "nd-report-lead";
   lead.textContent =
@@ -79,6 +87,9 @@ export function renderSuperimposeReport(container, run) {
       { cells: ["Translation (tx, ty)", `${fmtNum(registration.tx, 2, true)}, ${fmtNum(registration.ty, 2, true)} ${registration.unit}`, `${fmtNum(registration.txPx, 2, true)}, ${fmtNum(registration.tyPx, 2, true)} px`] },
       { cells: ["Isotropic scale ratio", `${registration.scaleRatio.toFixed(4)}×`, calibration.calibrated ? `T1 ${calibration.pxPerMmT1.toFixed(2)} / T2 ${calibration.pxPerMmT2.toFixed(2)} px/mm` : "Uncalibrated (1:1 px)"] },
       { cells: ["Registration RMS residual", `${fmtNum(registration.rms, 3)} ${registration.unit}`, `${fmtNum(registration.rmsPx, 3)} px (${registration.status})`] },
+      ...(t2Info?.flippedHorizontal
+        ? [{ cells: ["Follow-up T2 orientation", "Flipped horizontally", "Mirrored before registration (x_flipped = width − 1 − x_file)"] }]
+        : []),
     ],
     { numeric: [1] },
   );

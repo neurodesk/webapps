@@ -12,6 +12,8 @@
 import {
   calibrationFromPixelsPerMm,
   calibrationFromRuler,
+  calibrationWithAnisotropicRatio,
+  isAnisotropicCalibration,
   isCalibrated,
   pxToMm,
   uncalibrated,
@@ -77,22 +79,33 @@ export function resolveCalibration({
   dicomCalibration = null,
 } = {}) {
   if (rulerP1 && rulerP2 && Number.isFinite(knownMm) && knownMm > 0) {
-    return calibrationFromRuler(rulerP1, rulerP2, knownMm, {
+    const base = calibrationFromRuler(rulerP1, rulerP2, knownMm, {
       kind: "ruler",
       plane: "calibration bar plane",
       label: "2-point calibration ruler",
     });
+    return calibrationWithAnisotropicRatio({
+      calibration: base,
+      dicomCalibration,
+      rulerP1,
+      rulerP2,
+      knownMm,
+    });
   }
   if (Number.isFinite(pixelsPerMm) && pixelsPerMm > 0) {
-    return calibrationFromPixelsPerMm(pixelsPerMm, {
+    const base = calibrationFromPixelsPerMm(pixelsPerMm, {
       plane: "image plane",
       note: `Manual scale (${pixelsPerMm} px/mm)`,
+    });
+    return calibrationWithAnisotropicRatio({
+      calibration: base,
+      dicomCalibration,
     });
   }
   if (dicomCalibration && isCalibrated(dicomCalibration)) {
     return dicomCalibration;
   }
-  if (dicomCalibration?.anisotropic) {
+  if (isAnisotropicCalibration(dicomCalibration)) {
     return dicomCalibration;
   }
   return uncalibrated("Uncalibrated radiograph; linear measures remain in pixels (px).");
@@ -552,13 +565,7 @@ export function classifySkeletalAnb(anbDeg) {
 export function computeCephalometricAnalysis(landmarks, calibration, { preset = "all" } = {}) {
   const safePreset = PRESET_IDS.includes(preset) ? preset : "all";
   const cal = calibration ?? uncalibrated();
-  const isAnisotropic = Boolean(
-    cal?.anisotropic
-      && Number.isFinite(cal.rowMmPerPx)
-      && cal.rowMmPerPx > 0
-      && Number.isFinite(cal.colMmPerPx)
-      && cal.colMmPerPx > 0,
-  );
+  const isAnisotropic = isAnisotropicCalibration(cal);
   const calibrated = isCalibrated(cal) || isAnisotropic;
 
   let evalLandmarks = landmarks;

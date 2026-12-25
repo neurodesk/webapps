@@ -123,6 +123,7 @@ $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 let input = null;
 let contacts = buildDefaultContacts(640, 480);
 let placedHandles = new Set();
+let placedRulerHandles = new Set();
 let ruler = buildDefaultRuler(640, 480);
 let activeContactId = "c1";
 let activeHandle = "aLeft";
@@ -174,6 +175,10 @@ function currentActiveLandmarkId() {
   return `${activeContactId}:${activeHandle}`;
 }
 
+function isRulerPlaced() {
+  return placedRulerHandles.has("ruler:p1") && placedRulerHandles.has("ruler:p2");
+}
+
 function currentCalibrationSafe() {
   try {
     const settings = readSettings(formValues());
@@ -182,6 +187,7 @@ function currentCalibrationSafe() {
       pixelsPerMm: settings.pixelsPerMm,
       knownMm: settings.knownMm,
       ruler,
+      rulerPlaced: isRulerPlaced(),
       dicomCalibration: input?.calibration ?? null,
     });
   } catch {
@@ -239,6 +245,7 @@ function updateLandmarkPosition(landmarkId, pt) {
   const [group, key] = landmarkId.split(":");
   if (group === "ruler" && (key === "p1" || key === "p2")) {
     ruler[key] = { x: pt.x, y: pt.y };
+    placedRulerHandles.add(landmarkId);
   } else {
     const contact = contacts.find((c) => c.id === group);
     if (contact && HANDLE_SEQUENCE.includes(key)) {
@@ -262,7 +269,9 @@ const viewer = createRadiographViewer(canvas, {
       notation: $("notation").value || "fdi",
     }).map((item) => ({
       ...item,
-      template: !item.id.startsWith("ruler:") && !placedHandles.has(item.id),
+      template: item.id.startsWith("ruler:")
+        ? !placedRulerHandles.has(item.id)
+        : !placedHandles.has(item.id),
     }));
   },
   getOverlays: () => {
@@ -501,6 +510,7 @@ function applyInitialPresetForImage(isSyntheticPhantom, width, height) {
     const preset = buildPhantomPreset();
     contacts = preset.contacts;
     placedHandles = new Set(allContactHandleIds(contacts));
+    placedRulerHandles = new Set(["ruler:p1", "ruler:p2"]);
     ruler = preset.ruler;
     $("pixelsPerMm").value = String(preset.pixelsPerMm);
     $("knownMm").value = String(preset.ruler.knownMm);
@@ -508,6 +518,7 @@ function applyInitialPresetForImage(isSyntheticPhantom, width, height) {
   } else {
     contacts = buildDefaultContacts(width, height);
     placedHandles = new Set();
+    placedRulerHandles = new Set();
     ruler = buildDefaultRuler(width, height);
     $("pixelsPerMm").value = "0";
     $("calibrationMode").value = "auto";
@@ -682,6 +693,7 @@ async function quantifyOverlap(signal, rawSettings = formValues()) {
     pixelsPerMm: settings.pixelsPerMm,
     knownMm: settings.knownMm,
     ruler: snapshotRuler,
+    rulerPlaced: isRulerPlaced(),
     dicomCalibration: input.calibration ?? null,
   });
 

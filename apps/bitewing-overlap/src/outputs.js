@@ -93,7 +93,12 @@ export function buildProvenanceRecord(result, inputMeta, { contacts = [], ruler 
     warnings.push(landmarkReview.warning);
   }
   if (!result.calibrated) {
-    warnings.push("Spatial calibration not set; linear outputs are reported in pixels only.");
+    const calNote = result.calibration?.note;
+    if (calNote && /template|anisotropic/i.test(calNote)) {
+      warnings.push(calNote);
+    } else {
+      warnings.push("Spatial calibration not set; linear outputs are reported in pixels only.");
+    }
   }
   if (result.summary.invalidCount > 0) {
     warnings.push(
