@@ -252,14 +252,44 @@ function readControlValues(schema) {
   return params;
 }
 
-function writeControlValues(schema, values = {}) {
+function getActionableWarnings(warnings) {
+  if (!Array.isArray(warnings)) return [];
+  return warnings.filter(w => typeof w === 'string' && w.trim() && !w.startsWith('Non-standard tables loaded:'));
+}
+
+function renderWarningsBanner(warnings) {
+  const list = getActionableWarnings(warnings);
+  if (!list.length) return '';
+  return list.map(w => `<p class="nd-message warning" role="status">${escapeHtml(w)}</p>`).join('');
+}
+
+function writeControlValues(schema, values = {}, { applyDefaults = true } = {}) {
   for (const [key, field] of Object.entries(schema ?? {})) {
     const el = byId(key);
     if (!el) continue;
-    const val = values[key] !== undefined ? values[key] : field.default;
+    const hasRequested = Object.hasOwn(values, key) && values[key] !== undefined;
+    if (!hasRequested && !applyDefaults) continue;
+    const val = hasRequested ? values[key] : field.default;
     if (val === undefined) continue;
     if (field.type === 'boolean') el.checked = Boolean(val);
     else el.value = String(val);
+  }
+}
+
+function restorePreservedSelects(schema, previousValues) {
+  for (const [key, field] of Object.entries(schema ?? {})) {
+    const el = byId(key);
+    if (!el || el.tagName !== 'SELECT') continue;
+    const options = Array.from(el.options);
+    const prev = previousValues[key];
+    const prevStr = prev !== undefined && prev !== null ? String(prev) : null;
+    if (prevStr !== null && options.some(opt => opt.value === prevStr)) {
+      el.value = prevStr;
+    } else if (!options.some(opt => opt.value === el.value)) {
+      const defStr = field.default !== undefined ? String(field.default) : '';
+      if (options.some(opt => opt.value === defStr)) el.value = defStr;
+      else if (options.length) el.selectedIndex = 0;
+    }
   }
 }
 
@@ -333,7 +363,9 @@ export function mountOmopWorkspace({
     if (!shown) return;
 
     if (view === 'data') {
-      report.innerHTML = renderStatCards(buildPreviewCards(source)) + displayTable(source);
+      report.innerHTML = renderWarningsBanner(source.warnings)
+        + renderStatCards(buildPreviewCards(source))
+        + displayTable(source);
       return;
     }
 
@@ -357,7 +389,8 @@ export function mountOmopWorkspace({
       ? `<details class="nd-sidebar-section"><summary class="nd-section-title">Reproducible DuckDB SQL</summary><pre class="nd-sequence-block">${escapeHtml(outcome.sql)}</pre></details>`
       : '';
 
-    report.innerHTML = renderStatCards(cards)
+    report.innerHTML = renderWarningsBanner(source.warnings)
+      + renderStatCards(cards)
       + chartHtml
       + `<p class="nd-report-notes">${escapeHtml(outcome.note ?? '')}</p>`
       + extraTable
@@ -433,7 +466,7 @@ export function mountOmopWorkspace({
     }
   }
 
-  async function load(files, { signal, assertCurrent, requested } = {}) {
+  async function load(files, { signal, assertCurrent, requested, applyDefaults = false } = {}) {
     clearInput();
     return runTask('Reading OMOP files…', signal, async run => {
       const selected = await files;
@@ -458,13 +491,27 @@ export function mountOmopWorkspace({
         : `${selected.length} files (${multiSummary})`;
       byId('fileInfo').textContent = label;
       byId('fileInfo').hidden = false;
+      const previousValues = applyDefaults ? null : readControlValues(schema);
       onPreviewLoaded?.(preview);
-      writeControlValues(schema, requested ?? {});
+      if (!applyDefaults && previousValues) {
+        restorePreservedSelects(schema, previousValues);
+      }
+      writeControlValues(schema, requested ?? {}, { applyDefaults });
       show('data');
       const summaryText = preview.captionSummary
         ?? `${preview.tableNames.length} table(s)${preview.jsonArtifacts?.length ? `, ${preview.jsonArtifacts.length} artifact(s)` : ''}, ${preview.totalRows} total rows (${preview.showCdmVersion === false ? (preview.inputFormat ?? 'tabular') : preview.cdmVersion})`;
       log.log(`Loaded ${summaryText}.`);
-      progress.reset('Ready');
+      const allWarnings = Array.isArray(preview.warnings) ? preview.warnings : [];
+      const actionableWarnings = getActionableWarnings(allWarnings);
+      for (const w of allWarnings) {
+        const isActionable = actionableWarnings.includes(w);
+        log.log(isActionable ? `Warning: ${w}` : w, isActionable ? 'warning' : 'info');
+      }
+      progress.reset(
+        actionableWarnings.length
+          ? `Ready (${actionableWarnings.length} warning${actionableWarnings.length === 1 ? '' : 's'})`
+          : 'Ready',
+      );
       return readControlValues(schema);
     });
   }
@@ -518,6 +565,7 @@ export function mountOmopWorkspace({
           },
           note: result.note,
         }),
+        ...(source.warnings?.length ? { warnings: source.warnings } : {}),
         disclaimer: RESEARCH_DISCLAIMER,
       };
 
@@ -565,7 +613,12 @@ export function mountOmopWorkspace({
       results.setActive('table');
       byId('outputSection').open = true;
       log.log(`Created ${Object.values(entries).map(e => e.file.name).join(', ')}.`);
-      progress.end('Analysis complete');
+      const actionableWarnings = getActionableWarnings(source.warnings);
+      progress.end(
+        actionableWarnings.length
+          ? `Analysis complete (${actionableWarnings.length} warning${actionableWarnings.length === 1 ? '' : 's'})`
+          : 'Analysis complete',
+      );
 
       const artifacts = Object.entries(entries).map(([key, entry]) => ({ role: entry.role ?? key, file: entry.file }));
       return { artifacts, provenance };
@@ -576,7 +629,12 @@ export function mountOmopWorkspace({
     examples,
     footerStatus: true,
     onLoad: async (example, { signal, fetchFiles, assertCurrent, setMessage }) => {
-      await load(fetchFiles(), { signal, assertCurrent, requested: example.automation?.parameters });
+      await load(fetchFiles(), {
+        signal,
+        assertCurrent,
+        requested: example.automation?.parameters,
+        applyDefaults: true,
+      });
       setMessage('Ready', { inline: false });
     },
   });
@@ -622,7 +680,11 @@ export function mountOmopWorkspace({
     operations: {
       [contract.defaultOperation]: async ({ inputs, parameters, signal }) => {
         picker.reset();
-        const resolved = await load(inputs.dataset ?? [], { signal, requested: parameters });
+        const resolved = await load(inputs.dataset ?? [], {
+          signal,
+          requested: parameters,
+          applyDefaults: true,
+        });
         signal.throwIfAborted();
         return execute({ ...resolved, ...(parameters ?? {}) }, signal);
       },
