@@ -13,7 +13,7 @@
 
 Fix edge cases across plasmid, variant, read mapping, coverage, Sanger, and alignment webapps:
 
-- **Plasmid Verify**: pool noisy long insertions and deletions by locus and similar length, detect large band-exceeding indels from same-strand anchor-diagonal splits and sequence-consistent soft-clip breakpoints (ignoring circular origin and global adapter clips), and warn when most reads do not map.
+- **Plasmid Verify**: pool noisy long insertions and deletions by locus, modal length, and haplotype sequence similarity (keeping distinct co-located alleles separate), detect large band-exceeding indels from same-strand anchor-diagonal splits and sequence-consistent soft-clip breakpoints (ignoring circular origin and global adapter clips), and warn when most reads do not map.
 - **Variant Effects**: parse Ensembl `Format=` CSQ schemas and gnomAD `INFO/vep` tags, derive VEP/SO impact levels with a notice when the `IMPACT` column is absent, and stop cleanly at the record or byte cap instead of failing on large VCF streams.
 - **Read Mapper & Plasmid Verify**: skip reads longer than 50,000 bp, truncate at the 20 Mb base cap with a warning instead of aborting Nanopore runs, speed up banded DP and seed filtering, and report per-second progress with ETA estimates.
 - **Plasmid Map**: parse Benchling-style indented GenBank qualifiers, export fixed-column GenBank `LOCUS` headers that preserve circular topology in Biopython, deduplicate circular origin-spanning ORFs per stop codon, and add a topology override (`Auto`/`Circular`/`Linear`).

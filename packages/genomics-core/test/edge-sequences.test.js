@@ -171,6 +171,97 @@ test('verifyPlasmidReads ignores circular dimer ends and untrimmed adapters whil
   const delRes = await verifyPlasmidReads(refFa, `${mixDelReads.join('\n')}\n`, { circular: true });
   assert.ok(!delRes.verdict.startsWith('PASS'), `expected non-PASS for 50% 400 bp deletion, got "${delRes.verdict}"`);
   assert.ok(delRes.structuralAlerts.some((a) => a.kind === 'ANCHOR_DEL' && Math.abs(a.estimatedSize - 400) <= 40));
+
+  // 5) Leading soft-clip >= 25 bp raises a left-side SOFT_CLIP structural alert
+  const foreignHead = deterministicDna(80, 405);
+  const leftClipReads = [];
+  for (let st = 0; st < 2000; st += 250) {
+    const seg = dbl.slice(st, st + 500);
+    for (let r = 0; r < 3; r++) {
+      leftClipReads.push(`@lbg_${st}_${r}\n${seg}\n+\n${'I'.repeat(seg.length)}`);
+    }
+  }
+  for (let c = 0; c < 6; c++) {
+    const seq = `${foreignHead}${refSeq.slice(1000, 1400)}`;
+    leftClipReads.push(`@lclip_${c}\n${seq}\n+\n${'I'.repeat(seq.length)}`);
+  }
+  const leftClipRes = await verifyPlasmidReads(refFa, `${leftClipReads.join('\n')}\n`, { circular: true });
+  assert.ok(leftClipRes.structuralAlerts.some((a) => a.kind === 'SOFT_CLIP' && a.side === 'left' && Math.abs(a.pos - 1001) <= 3));
+  assert.ok(!leftClipRes.verdict.startsWith('PASS'));
+});
+
+test('verifyPlasmidReads keeps distinct same-length insertions separate in mixed samples while pooling noisy copies of one allele', async () => {
+  let seed = 41;
+  const rnd = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const bases = 'ACGT';
+  const rseq = (n) => Array.from({ length: n }, () => bases[Math.floor(rnd() * 4)]).join('');
+  const noisy = (seq, errRate) => {
+    let out = '';
+    for (let i = 0; i < seq.length; i++) {
+      const r = rnd();
+      if (r < errRate * 0.6) out += bases[Math.floor(rnd() * 4)];
+      else if (r < errRate * 0.8) continue;
+      else if (r < errRate) out += `${seq[i]}${rseq(1)}`;
+      else out += seq[i];
+    }
+    return out;
+  };
+  const sampleReads = (mol, depth, errRate) => {
+    const L = mol.length;
+    const reads = [];
+    let total = 0;
+    while (total < depth * L) {
+      const st = Math.floor(rnd() * L);
+      const len = Math.max(350, Math.round(1000 * (0.5 + rnd())));
+      let c = mol;
+      while (c.length < st + len) c += mol;
+      let s = noisy(c.slice(st, st + len), errRate);
+      if (rnd() < 0.5) s = reverseComplement(s);
+      reads.push(s);
+      total += s.length;
+    }
+    return reads;
+  };
+  const toFastq = (reads) => reads.map((r, i) => `@r${i}\n${r}\n+\n${'I'.repeat(r.length)}\n`).join('');
+
+  const refSeq = rseq(2000);
+  const insA = rseq(20);
+  const insB = rseq(20);
+  const molA = `${refSeq.slice(0, 1000)}${insA}${refSeq.slice(1000)}`;
+  const molB = `${refSeq.slice(0, 1000)}${insB}${refSeq.slice(1000)}`;
+  const refFa = `>pMix circular\n${refSeq}\n`;
+  const matchesMolecule = (v, mol) => `${refSeq.slice(0, v.start + 1)}${v.alt.slice(1)}${refSeq.slice(v.start + 1)}` === mol;
+
+  for (const [depthA, depthB, errRate, label] of [
+    [30, 30, 0.005, '50/50 at 0.5%'],
+    [30, 30, 0.04, '50/50 at 4%'],
+    [36, 24, 0.005, '60/40 at 0.5%'],
+    [36, 24, 0.04, '60/40 at 4%'],
+  ]) {
+    const reads = [...sampleReads(molA, depthA, errRate), ...sampleReads(molB, depthB, errRate)];
+    const res = await verifyPlasmidReads(refFa, toFastq(reads), { circular: true });
+    const insVars = res.variants.filter((v) => v.type === 'INS' && Math.abs(v.pos - 1000) <= 15);
+    assert.equal(insVars.length, 2, `${label}: expected 2 distinct INS alleles, got ${JSON.stringify(insVars)}`);
+    assert.ok(insVars.some((v) => matchesMolecule(v, molA)), `${label}: missing exact allele A`);
+    assert.ok(insVars.some((v) => matchesMolecule(v, molB)), `${label}: missing exact allele B`);
+    const consSeq = res.consensusFasta.split('\n').slice(1).join('');
+    const maxAf = Math.max(...insVars.map((v) => v.altFraction));
+    if (maxAf <= 0.5) {
+      assert.equal(consSeq.length, refSeq.length, `${label}: sub-50% alleles must not enter plasmid consensus`);
+    }
+  }
+
+  // Single 20 nt insertion at 4% error stays pooled into one allele with exact consensus sequence
+  const singleReads = sampleReads(molA, 60, 0.04);
+  const singleRes = await verifyPlasmidReads(refFa, toFastq(singleReads), { circular: true });
+  const singleIns = singleRes.variants.filter((v) => v.type === 'INS' && Math.abs(v.pos - 1000) <= 15);
+  assert.equal(singleIns.length, 1, `single 4%: expected 1 pooled INS allele, got ${JSON.stringify(singleIns)}`);
+  assert.ok(matchesMolecule(singleIns[0], molA), 'single 4%: consensus insertion must match exact allele A');
+  assert.ok(singleIns[0].altFraction >= 0.75, `single 4%: expected high pooled fraction, got ${singleIns[0].altFraction}`);
+  assert.equal(singleRes.consensusFasta.split('\n').slice(1).join(''), molA);
 });
 
 test('analyzeVariantEffects parses Ensembl Format= headers and derives VEP impact when IMPACT is absent', async () => {

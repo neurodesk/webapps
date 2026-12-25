@@ -635,7 +635,7 @@ function bandedSemiGlobalAlign(query, refSlice, {
       }
       let mVal = mPrev + sub;
       // Allow free local start if preceding score was negative (produces leading soft-clip)
-      if (sub > mVal && i <= Math.min(25, Math.floor(m * 0.35))) {
+      if (sub > mVal && i <= Math.floor(m * 0.35)) {
         mVal = sub;
         mFrom = 3; // restart
       }
@@ -918,6 +918,95 @@ function formatEtaSuffix(elapsedMs, done, total) {
   const mins = Math.floor(etaSec / 60);
   const secs = etaSec % 60;
   return secs > 0 ? ` (~${mins}m ${secs}s left)` : ` (~${mins}m left)`;
+}
+
+function boundedEditDistance(a, b, maxDist) {
+  const m = a.length;
+  const n = b.length;
+  if (Math.abs(m - n) > maxDist) return maxDist + 1;
+  if (m === 0) return n;
+  if (n === 0) return m;
+  let prev = new Int32Array(n + 1);
+  let curr = new Int32Array(n + 1);
+  for (let j = 0; j <= n; j++) prev[j] = j;
+  for (let i = 1; i <= m; i++) {
+    const lo = Math.max(1, i - maxDist);
+    const hi = Math.min(n, i + maxDist);
+    curr.fill(maxDist + 1);
+    if (lo === 1) curr[0] = i;
+    const ca = a.charCodeAt(i - 1);
+    let rowMin = curr[0];
+    for (let j = lo; j <= hi; j++) {
+      const cost = ca === b.charCodeAt(j - 1) ? 0 : 1;
+      let val = prev[j - 1] + cost;
+      const del = prev[j] + 1;
+      const ins = curr[j - 1] + 1;
+      if (del < val) val = del;
+      if (ins < val) val = ins;
+      curr[j] = val;
+      if (val < rowMin) rowMin = val;
+    }
+    if (rowMin > maxDist) return maxDist + 1;
+    const tmp = prev;
+    prev = curr;
+    curr = tmp;
+  }
+  return prev[n];
+}
+
+function sliceRefWrapped(refSeq, L, isCircular, start, len) {
+  if (len <= 0) return '';
+  if (!isCircular) {
+    return refSeq.slice(Math.max(0, start), Math.min(L, start + len));
+  }
+  let out = '';
+  for (let t = 0; t < len; t++) {
+    out += refSeq[((start + t) % L + L) % L];
+  }
+  return out;
+}
+
+function signedCircularDelta(aPos, bPos, L, isCircular) {
+  let delta = bPos - aPos;
+  if (isCircular) {
+    if (delta > L / 2) delta -= L;
+    else if (delta < -L / 2) delta += L;
+  }
+  return delta;
+}
+
+function insertionHaplotypeDistance(refSeq, L, isCircular, aPos, aSeq, bPos, bSeq, maxDist) {
+  const delta = signedCircularDelta(aPos, bPos, L, isCircular);
+  if (delta === 0) {
+    return boundedEditDistance(aSeq, bSeq, maxDist);
+  }
+  const shift = Math.abs(delta);
+  if (shift > 15) return maxDist + 1;
+  let hapA;
+  let hapB;
+  if (delta > 0) {
+    const bridge = sliceRefWrapped(refSeq, L, isCircular, aPos + 1, shift);
+    hapA = `${aSeq}${bridge}`;
+    hapB = `${bridge}${bSeq}`;
+  } else {
+    const bridge = sliceRefWrapped(refSeq, L, isCircular, bPos + 1, shift);
+    hapA = `${bridge}${aSeq}`;
+    hapB = `${bSeq}${bridge}`;
+  }
+  return boundedEditDistance(hapA, hapB, maxDist);
+}
+
+function shiftInsertionToAnchor(refSeq, L, isCircular, itemPos, itemSeq, targetPos) {
+  const delta = signedCircularDelta(itemPos, targetPos, L, isCircular);
+  if (delta === 0) return itemSeq;
+  const shift = Math.abs(delta);
+  if (shift >= itemSeq.length || shift > 15) return itemSeq;
+  if (delta > 0) {
+    const bridge = sliceRefWrapped(refSeq, L, isCircular, itemPos + 1, shift);
+    return `${itemSeq}${bridge}`.slice(shift);
+  }
+  const bridge = sliceRefWrapped(refSeq, L, isCircular, targetPos + 1, shift);
+  return `${bridge}${itemSeq}`.slice(0, itemSeq.length);
 }
 
 function extractClipOut(seq, start, len, side, maxLen = 20) {
@@ -1838,12 +1927,8 @@ export async function verifyPlasmidReads(referenceSource, readSources, {
     }
 
     const alignedRefSpan = hit.rawEnd - hit.rawStart;
-    const firstOp = hit.cigarOps[0];
-    const lastOp = hit.cigarOps[hit.cigarOps.length - 1];
     const fullPlasmidCut = isCircular
       && alignedRefSpan >= L - 30
-      && firstOp?.[0] === 4 && firstOp[1] >= MIN_STRUCTURAL_CLIP
-      && lastOp?.[0] === 4 && lastOp[1] >= MIN_STRUCTURAL_CLIP
       && circularDist(((hit.rawStart % L) + L) % L, (((hit.rawEnd - 1) % L) + L) % L) <= 15;
 
     // Walk exact CIGAR onto circular/linear pileup with strict quality filtering on bases & indels
@@ -2093,24 +2178,43 @@ export async function verifyPlasmidReads(referenceSource, readSources, {
     });
   }
 
-  // Pool long deletions (>= 8 bp) by locus (±15 bp) and similar length (±25% or ±5 bp)
+  // Pool long deletions (>= 8 bp) by locus (±15 bp), seeding length sub-clusters by modal length first
   const pooledDelAlleles = [];
   if (longDeletions.length > 0) {
-    longDeletions.sort((a, b) => (a.start - b.start) || (a.len - b.len));
-    const delClusters = [];
+    longDeletions.sort((a, b) => a.start - b.start);
+    const delLocusGroups = [];
     for (const d of longDeletions) {
       let target = null;
-      for (const cl of delClusters) {
-        const lenTol = Math.max(5, Math.round(cl.centerLen * 0.25));
-        if (circularDist(d.start, cl.centerStart) <= 15 && Math.abs(d.len - cl.centerLen) <= lenTol) {
-          target = cl;
+      for (const lg of delLocusGroups) {
+        if (circularDist(d.start, lg.centerStart) <= 15) {
+          target = lg;
           break;
         }
       }
-      if (target) {
-        target.items.push(d);
-      } else {
-        delClusters.push({ centerStart: d.start, centerLen: d.len, items: [d] });
+      if (target) target.items.push(d);
+      else delLocusGroups.push({ centerStart: d.start, items: [d] });
+    }
+    const delClusters = [];
+    for (const lg of delLocusGroups) {
+      const lenFreq = new Map();
+      for (const d of lg.items) {
+        lenFreq.set(d.len, (lenFreq.get(d.len) || 0) + 1);
+      }
+      lg.items.sort((a, b) => (lenFreq.get(b.len) - lenFreq.get(a.len)) || (b.len - a.len));
+      for (const d of lg.items) {
+        let target = null;
+        let bestDiff = Infinity;
+        for (const cl of delClusters) {
+          if (cl.locusGroup !== lg) continue;
+          const lenTol = Math.max(5, Math.round(cl.centerLen * 0.25));
+          const diff = Math.abs(d.len - cl.centerLen);
+          if (diff <= lenTol && diff < bestDiff) {
+            bestDiff = diff;
+            target = cl;
+          }
+        }
+        if (target) target.items.push(d);
+        else delClusters.push({ locusGroup: lg, centerStart: d.start, centerLen: d.len, items: [d] });
       }
     }
     for (const cl of delClusters) {
@@ -2240,15 +2344,14 @@ export async function verifyPlasmidReads(referenceSource, readSources, {
     }
   }
 
-  // Pool long insertions (>= 8 bp) by anchor locus (±15 bp) and similar length (±25% or ±5 bp)
+  // Pool long insertions (>= 8 bp) by anchor locus (±15 bp), then split distinct alleles by haplotype edit distance
   if (longInsertions.length > 0) {
-    longInsertions.sort((a, b) => (a.anchorPos - b.anchorPos) || (a.len - b.len));
+    longInsertions.sort((a, b) => a.anchorPos - b.anchorPos);
     const insClusters = [];
     for (const ins of longInsertions) {
       let target = null;
       for (const cl of insClusters) {
-        const lenTol = Math.max(5, Math.round(cl.centerLen * 0.25));
-        if (circularDist(ins.anchorPos, cl.centerPos) <= 15 && Math.abs(ins.len - cl.centerLen) <= lenTol) {
+        if (circularDist(ins.anchorPos, cl.centerPos) <= 15) {
           target = cl;
           break;
         }
@@ -2256,89 +2359,161 @@ export async function verifyPlasmidReads(referenceSource, readSources, {
       if (target) {
         target.items.push(ins);
       } else {
-        insClusters.push({ centerPos: ins.anchorPos, centerLen: ins.len, items: [ins] });
+        insClusters.push({ centerPos: ins.anchorPos, items: [ins] });
       }
     }
     for (const cl of insClusters) {
+      // Keep the longest insertion per read at this locus so a fragmented sub-indel does not shadow the full allele
       const byRead = new Map();
       for (const item of cl.items) {
-        if (!byRead.has(item.readIdx)) byRead.set(item.readIdx, item);
+        const prev = byRead.get(item.readIdx);
+        if (!prev || item.len > prev.len) byRead.set(item.readIdx, item);
       }
-      const uniqueItems = [...byRead.values()];
-      const posFreq = new Map();
-      const lens = [];
-      for (const item of uniqueItems) {
-        posFreq.set(item.anchorPos, (posFreq.get(item.anchorPos) || 0) + 1);
-        lens.push(item.len);
+      const locusItems = [...byRead.values()];
+
+      // Seed sequence sub-clusters by most frequent exact sequence, then modal length, so noisy short fragments never split a true allele
+      const seqFreq = new Map();
+      const lenFreq = new Map();
+      for (const item of locusItems) {
+        seqFreq.set(item.seq, (seqFreq.get(item.seq) || 0) + 1);
+        lenFreq.set(item.len, (lenFreq.get(item.len) || 0) + 1);
       }
-      let modalAnchor = uniqueItems[0].anchorPos;
-      let modalAnchorCnt = 0;
-      for (const [ap, cnt] of posFreq.entries()) {
-        if (cnt > modalAnchorCnt) {
-          modalAnchorCnt = cnt;
-          modalAnchor = ap;
+      locusItems.sort((a, b) => (
+        (seqFreq.get(b.seq) - seqFreq.get(a.seq))
+        || (lenFreq.get(b.len) - lenFreq.get(a.len))
+        || (b.len - a.len)
+        || a.seq.localeCompare(b.seq)
+      ));
+
+      const seqGroups = [];
+      for (const item of locusItems) {
+        let bestGroup = null;
+        let bestDist = Infinity;
+        for (const grp of seqGroups) {
+          const maxLen = Math.max(item.len, grp.seedSeq.length);
+          const maxDist = Math.max(2, Math.floor(maxLen * 0.30));
+          const dist = insertionHaplotypeDistance(
+            refSeq,
+            L,
+            isCircular,
+            item.anchorPos,
+            item.seq,
+            grp.seedAnchor,
+            grp.seedSeq,
+            maxDist,
+          );
+          if (dist <= maxDist && dist < bestDist) {
+            bestDist = dist;
+            bestGroup = grp;
+          }
+        }
+        if (bestGroup) {
+          bestGroup.items.push(item);
+        } else {
+          seqGroups.push({ seedAnchor: item.anchorPos, seedSeq: item.seq, items: [item] });
         }
       }
-      lens.sort((a, b) => a - b);
-      const medLen = lens[Math.floor(lens.length / 2)];
-      const exactMed = uniqueItems.filter((item) => item.len === medLen);
-      let repSeq;
-      if (exactMed.length >= 2) {
-        // Column-wise majority consensus across copies matching the median insertion length
-        const chars = new Array(medLen);
-        for (let k = 0; k < medLen; k++) {
-          const counts = [0, 0, 0, 0];
-          for (const item of exactMed) {
-            const b = BASE_TO_2BIT[item.seq.charCodeAt(k)];
-            if (b >= 0) counts[b] += 1;
-          }
-          let bestB = 0;
-          for (let b = 1; b < 4; b++) {
-            if (counts[b] > counts[bestB]) bestB = b;
-          }
-          chars[k] = counts[bestB] > 0 ? LETTERS[bestB] : exactMed[0].seq[k];
-        }
-        repSeq = chars.join('');
-      } else if (exactMed.length === 1) {
-        repSeq = exactMed[0].seq;
-      } else {
-        let bestItem = uniqueItems[0];
-        let bestDiff = Math.abs(bestItem.len - medLen);
+
+      seqGroups.sort((a, b) => b.items.length - a.items.length);
+
+      for (const grp of seqGroups) {
+        const uniqueItems = grp.items;
+        const posFreq = new Map();
+        const lens = [];
         for (const item of uniqueItems) {
-          const diff = Math.abs(item.len - medLen);
-          if (diff < bestDiff) {
-            bestDiff = diff;
-            bestItem = item;
+          posFreq.set(item.anchorPos, (posFreq.get(item.anchorPos) || 0) + 1);
+          lens.push(item.len);
+        }
+        let modalAnchor = uniqueItems[0].anchorPos;
+        let modalAnchorCnt = 0;
+        for (const [ap, cnt] of posFreq.entries()) {
+          if (cnt > modalAnchorCnt) {
+            modalAnchorCnt = cnt;
+            modalAnchor = ap;
           }
         }
-        repSeq = bestItem.seq;
-      }
+        lens.sort((a, b) => a - b);
+        const medianLen = lens[Math.floor(lens.length / 2)];
+        const grpLenFreq = new Map();
+        for (const l of lens) {
+          grpLenFreq.set(l, (grpLenFreq.get(l) || 0) + 1);
+        }
+        let modalLen = medianLen;
+        let modalLenCnt = 0;
+        for (const [l, cnt] of grpLenFreq.entries()) {
+          if (cnt > modalLenCnt || (cnt === modalLenCnt && Math.abs(l - medianLen) < Math.abs(modalLen - medianLen))) {
+            modalLenCnt = cnt;
+            modalLen = l;
+          }
+        }
+        const repLen = modalLenCnt >= 2 ? modalLen : medianLen;
+        const exactMed = uniqueItems.filter((item) => item.len === repLen);
+        let repSeq;
+        if (exactMed.length >= 2) {
+          // Normalize shifted anchors into modalAnchor's frame before column-wise majority consensus
+          const alignedSeqs = exactMed.map((item) => shiftInsertionToAnchor(
+            refSeq,
+            L,
+            isCircular,
+            item.anchorPos,
+            item.seq,
+            modalAnchor,
+          ));
+          const chars = new Array(repLen);
+          for (let k = 0; k < repLen; k++) {
+            const counts = [0, 0, 0, 0];
+            for (const seq of alignedSeqs) {
+              const b = BASE_TO_2BIT[seq.charCodeAt(k)];
+              if (b >= 0) counts[b] += 1;
+            }
+            let bestB = 0;
+            for (let b = 1; b < 4; b++) {
+              if (counts[b] > counts[bestB]) bestB = b;
+            }
+            chars[k] = counts[bestB] > 0 ? LETTERS[bestB] : alignedSeqs[0][k];
+          }
+          repSeq = chars.join('');
+        } else if (exactMed.length === 1) {
+          repSeq = shiftInsertionToAnchor(refSeq, L, isCircular, exactMed[0].anchorPos, exactMed[0].seq, modalAnchor);
+        } else {
+          let bestItem = uniqueItems[0];
+          let bestDiff = Math.abs(bestItem.len - repLen);
+          for (const item of uniqueItems) {
+            const diff = Math.abs(item.len - repLen);
+            if (diff < bestDiff) {
+              bestDiff = diff;
+              bestItem = item;
+            }
+          }
+          repSeq = shiftInsertionToAnchor(refSeq, L, isCircular, bestItem.anchorPos, bestItem.seq, modalAnchor);
+        }
 
-      const cnt = uniqueItems.length;
-      const denom = Math.max(insSpanDepth[modalAnchor], cnt);
-      if (denom < minDepth) continue;
-      const altFrac = Math.min(1, cnt / denom);
-      const refBase = refSeq[modalAnchor];
+        const cnt = uniqueItems.length;
+        const denom = Math.max(insSpanDepth[modalAnchor], cnt);
+        if (denom < minDepth) continue;
+        const altFrac = Math.min(1, cnt / denom);
+        const refBase = refSeq[modalAnchor];
 
-      if (!appliedInsertionAnchors.has(modalAnchor) && altFrac > 0.5 && consensusChars[modalAnchor] !== '') {
-        consensusChars[modalAnchor] = `${consensusChars[modalAnchor]}${repSeq}`;
-        appliedInsertionAnchors.add(modalAnchor);
-      }
+        if (!appliedInsertionAnchors.has(modalAnchor) && altFrac > 0.5 && consensusChars[modalAnchor] !== '') {
+          consensusChars[modalAnchor] = `${consensusChars[modalAnchor]}${repSeq}`;
+          appliedInsertionAnchors.add(modalAnchor);
+        }
 
-      if (altFrac >= minAltFraction && passesMinAltCount(cnt, altFrac)) {
-        variants.push({
-          pos: modalAnchor + 1,
-          start: modalAnchor,
-          end: modalAnchor + 1,
-          type: 'INS',
-          ref: refBase,
-          alt: `${refBase}${repSeq}`,
-          lengthDelta: repSeq.length,
-          depth: denom,
-          altCount: cnt,
-          altFraction: altFrac,
-          features: featuresForSpan(modalAnchor, modalAnchor + 1),
-        });
+        if (altFrac >= minAltFraction && passesMinAltCount(cnt, altFrac)) {
+          variants.push({
+            pos: modalAnchor + 1,
+            start: modalAnchor,
+            end: modalAnchor + 1,
+            type: 'INS',
+            ref: refBase,
+            alt: `${refBase}${repSeq}`,
+            lengthDelta: repSeq.length,
+            depth: denom,
+            altCount: cnt,
+            altFraction: altFrac,
+            features: featuresForSpan(modalAnchor, modalAnchor + 1),
+          });
+        }
       }
     }
   }
