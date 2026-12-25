@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { gunzipSync } from 'node:zlib';
 import { expect } from '@playwright/test';
+import { selectExample } from '../../../test-utils/load-example.mjs';
 
 export async function verifyOffline(page, { download }) {
-  await page.locator('select[data-neurodesk-example]').selectOption('strokefair-sub-02e8eb42-mni');
+  await selectExample(page, 'strokefair-sub-02e8eb42-mni');
   await expect(page.locator('#runButton')).toBeEnabled({ timeout: 60_000 });
   await page.locator('#runButton').click();
   await expect(page.locator('#reportView')).toContainText('Automatic Radiological Report', { timeout: 120_000 });

@@ -10,6 +10,7 @@ import { gunzipSync } from 'node:zlib';
 import { verifyNiftiOffset } from './check-nifti.mjs';
 import { dicomSeries } from '../../test-utils/dicom-fixture.mjs';
 import { syntheticNifti } from '../../test-utils/nifti-fixture.mjs';
+import { selectExample } from '../../test-utils/load-example.mjs';
 import { expect } from '@playwright/test';
 import { verifyMuscleMapFullPipeline, createSyntheticMuscleMapNifti } from '../../test/musclemap-full-pipeline-smoke.mjs';
 import { startReferenceServer } from '../../test-utils/compute-reference-server.mjs';
@@ -118,10 +119,7 @@ export async function verifyWorkflow(id, page, { root, resources, desktop, compu
   };
   if (['deface', 'brain2print', 'dwi2trx', 'ants', 'greedy', 'edgereg', 'fireants', 'elastix', 'disconnectome', 'carotid-flow', 'white-matter-lesions', 'lcmodel', 'dicomview', 'fastprep', 'hmc', 'noddi', 'degibbs', 'n4', 'dcm2niix', 'dwidenoise', 'sdc', 'dwicorrect', 'me-ica', 'pipeline-builder', 'bison'].includes(id)) {
     const examples = JSON.parse(await readFile(join(root, 'apps', id, 'examples.json')));
-    const selector = page.getByRole('combobox', { name: 'Input', exact: true });
-    await expect(selector).toBeEnabled({ timeout: 120000 });
-    await selector.selectOption(id === 'me-ica' ? 'motor-3echo' : examples[0].id);
-    await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', { timeout: 120000 });
+    await selectExample(page, id === 'me-ica' ? 'motor-3echo' : examples[0].id);
   }
   if (id === 'bison') {
     // A whole run takes 15 to 20 minutes. The registration starts only after every model file
@@ -230,8 +228,7 @@ export async function verifyWorkflow(id, page, { root, resources, desktop, compu
     await page.locator('#projectName').fill('Desktop workflow');
     await page.locator('#createProject').click();
     await expect(page.locator('#projectSelect option:checked')).toHaveText('Desktop workflow');
-    await page.getByRole('combobox', { name: 'Input', exact: true }).selectOption('relion-tutorial');
-    await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', { timeout: 120000 });
+    await selectExample(page, 'relion-tutorial');
     for (const [command, label] of [['import', 'Import movies'], ['motioncorr', 'Motion correction']]) {
       await page.locator('#stepSelect').selectOption(command);
       await page.locator('#runButton').click();
