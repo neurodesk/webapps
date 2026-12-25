@@ -761,7 +761,13 @@ async fn upload_limits() {
 
 /// Opens a job upload by hand: a head that announces `length` bytes, then the spec
 /// and the start of a file. Returns the connection and the bytes still to send.
-fn open_upload(server: &TestServer, token: &str, tool: &str, length: usize) -> (TcpStream, usize) {
+fn open_upload(
+    server: &TestServer,
+    host: &str,
+    token: &str,
+    tool: &str,
+    length: usize,
+) -> (TcpStream, usize) {
     let start = format!(
         "--x\r\nContent-Disposition: form-data; name=\"spec\"\r\n\r\n{}\r\n--x\r\n\
          Content-Disposition: form-data; name=\"stack-0\"; filename=\"a.nii\"\r\n\r\n",
@@ -772,7 +778,7 @@ fn open_upload(server: &TestServer, token: &str, tool: &str, length: usize) -> (
         set(&connection, Some(Duration::from_secs(20))).unwrap();
     }
     let head = format!(
-        "POST /api/v1/jobs HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {token}\r\n\
+        "POST /api/v1/jobs HTTP/1.1\r\nHost: {host}\r\nAuthorization: Bearer {token}\r\n\
          Idempotency-Key: k\r\nContent-Type: multipart/form-data; boundary=x\r\n\
          Content-Length: {length}\r\n\r\n{start}"
     );
@@ -802,12 +808,41 @@ async fn a_refusal_reaches_a_client_that_first_sends_everything() {
     const MB: usize = 1024 * 1024;
     let server = TestServer::start_with(|config| config.max_upload_bytes = 50 * MB as u64).await;
     let token = server.token.clone();
-    for (token, tool, length, status, reason) in [
-        ("wrong", "nesvor", 40 * MB, "401", "invalid or revoked"),
-        (&token, "nesvor", 60 * MB, "413", "exceeds maxUploadBytes"),
-        (&token, "none", 40 * MB, "400", "unknown tool 'none'"),
+    for (host, token, tool, length, status, reason) in [
+        (
+            "localhost",
+            "wrong",
+            "nesvor",
+            40 * MB,
+            "401",
+            "invalid or revoked",
+        ),
+        (
+            "localhost",
+            &token,
+            "nesvor",
+            60 * MB,
+            "413",
+            "exceeds maxUploadBytes",
+        ),
+        (
+            "localhost",
+            &token,
+            "none",
+            40 * MB,
+            "400",
+            "unknown tool 'none'",
+        ),
+        (
+            "other.example",
+            &token,
+            "nesvor",
+            40 * MB,
+            "421",
+            "--allow-host",
+        ),
     ] {
-        let (mut connection, rest) = open_upload(&server, token, tool, length);
+        let (mut connection, rest) = open_upload(&server, host, token, tool, length);
         let answer = tokio::task::spawn_blocking(move || {
             connection
                 .write_all(&vec![0; rest])
@@ -827,7 +862,7 @@ async fn a_refusal_reaches_a_client_that_first_sends_everything() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_refusal_does_not_wait_for_the_rest_of_the_upload() {
     let server = TestServer::start().await;
-    let (mut connection, _) = open_upload(&server, "wrong", "nesvor", 40_000_000);
+    let (mut connection, _) = open_upload(&server, "localhost", "wrong", "nesvor", 40_000_000);
     let begin = std::time::Instant::now();
     let (answered, closed) = tokio::task::spawn_blocking(move || {
         read_answer(&mut connection);
@@ -1196,16 +1231,34 @@ async fn plain_http_checks_the_host_name_on_every_route() {
     let www = tempfile::tempdir().unwrap();
     std::fs::write(www.path().join("index.html"), "<html>bundled</html>").unwrap();
 
+    // Invalid --allow-host values are refused at start-up.
+    for bad in [
+        "https://proxy.example",
+        "proxy.example:8765",
+        "proxy.example/api",
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = ServeConfig::simulated(dir.path().to_path_buf(), TOKEN);
+        config.allow_hosts = vec![bad.to_string()];
+        assert!(
+            server::start(config)
+                .await
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("--allow-host"),
+            "{bad}"
+        );
+    }
+
     for strict_origins in [false, true] {
         let www_path = www.path().to_path_buf();
         let server = TestServer::start_with(|config| {
             config.www = Some(www_path);
             config.strict_origins = strict_origins;
             config.single_owner = true;
-            config.allow_origins = vec![
-                "https://proxy.example".to_string(),
-                "http://alias.example:9000".to_string(),
-            ];
+            config.allow_origins = vec!["https://app.example".to_string()];
+            config.allow_hosts = vec!["proxy.example".to_string(), "alias.example.".to_string()];
         })
         .await;
         let addr = server.running.addr;
@@ -1213,7 +1266,7 @@ async fn plain_http_checks_the_host_name_on_every_route() {
         let auth = format!("Authorization: Bearer {}", server.token);
 
         // Own hosts pass: IPv4, IPv6, localhost/.localhost, odd ports, upper case,
-        // trailing dot, local OS host name(s), --allow-origin hosts, and absolute target.
+        // trailing dot, configured OS host name (+ .local), --allow-host, and absolute target.
         let mut allowed_hosts = vec![
             format!("127.0.0.1:{port}"),
             "127.0.0.1:19999".to_string(),
@@ -1229,9 +1282,11 @@ async fn plain_http_checks_the_host_name_on_every_route() {
             "PROXY.EXAMPLE.:19999".to_string(),
             "alias.example:19999".to_string(),
         ];
-        for local in compute_server::detect::local_hostnames() {
+        if let Some(local) = compute_server::detect::hostname() {
+            let short = local.split('.').next().unwrap_or(&local);
             allowed_hosts.push(format!("{local}:{port}"));
-            allowed_hosts.push(format!("{}.:19999", local.to_ascii_uppercase()));
+            allowed_hosts.push(format!("{short}.local:19999"));
+            allowed_hosts.push(format!("{}.:19999", short.to_ascii_uppercase()));
         }
         for host in &allowed_hosts {
             let host_header = format!("Host: {host}");
@@ -1251,51 +1306,56 @@ async fn plain_http_checks_the_host_name_on_every_route() {
             );
         }
 
-        // Absolute request target with an own host passes.
-        let absolute_ok = send_raw(
-            addr,
-            raw_http(
-                "GET",
-                "http://localhost:19999/api/v1/info",
-                "HTTP/1.1",
-                &["Host: LOCALHOST:19999"],
-                "",
-            ),
-        )
-        .await;
-        assert!(absolute_ok.starts_with("HTTP/1.1 200 "), "{absolute_ok}");
-
-        // Missing Host is refused with 400 over both HTTP/1.1 and HTTP/1.0.
-        for (version, target) in [
-            ("HTTP/1.1", "/api/v1/info"),
-            ("HTTP/1.0", "/api/v1/info"),
-            ("HTTP/1.0", "/"),
-        ] {
-            let missing = send_raw(addr, raw_http("GET", target, version, &[], "")).await;
+        // Absolute request target with a matching own Host passes in HTTP/1.1 and HTTP/1.0.
+        for version in ["HTTP/1.1", "HTTP/1.0"] {
+            let absolute_ok = send_raw(
+                addr,
+                raw_http(
+                    "GET",
+                    "http://localhost:19999/api/v1/info",
+                    version,
+                    &["Host: LOCALHOST:19999"],
+                    "",
+                ),
+            )
+            .await;
             assert!(
-                missing.starts_with("HTTP/1.1 400 ") || missing.starts_with("HTTP/1.0 400 "),
-                "missing Host {version} {target}: {missing}"
+                absolute_ok.starts_with("HTTP/1.1 200 ")
+                    || absolute_ok.starts_with("HTTP/1.0 200 "),
+                "{version}: {absolute_ok}"
             );
-            if version == "HTTP/1.0" {
-                assert!(
-                    missing
-                        .to_ascii_lowercase()
-                        .contains("cache-control: no-store\r\n"),
-                    "{missing}"
-                );
-            }
         }
 
-        // Foreign host names are refused with 421 across every route group,
-        // method, with and without Origin, odd ports, upper case, trailing dot,
-        // and absolute request targets.
-        let pair_body = json!({ "code": TOKEN }).to_string();
+        // Missing Host (including with an absolute target), signed ports, and IPv6 zones are 400.
+        for (version, target, headers) in [
+            ("HTTP/1.1", "/api/v1/info", vec![]),
+            ("HTTP/1.0", "/api/v1/info", vec![]),
+            ("HTTP/1.0", "/", vec![]),
+            ("HTTP/1.1", "http://localhost:19999/api/v1/info", vec![]),
+            ("HTTP/1.0", "http://localhost:19999/api/v1/info", vec![]),
+            ("HTTP/1.1", "/api/v1/info", vec!["Host: localhost:+80"]),
+            (
+                "HTTP/1.1",
+                "/api/v1/info",
+                vec!["Host: [fe80::1%25eth0]:8765"],
+            ),
+        ] {
+            let bad = send_raw(addr, raw_http("GET", target, version, &headers, "")).await;
+            assert!(
+                bad.starts_with("HTTP/1.1 400 ") || bad.starts_with("HTTP/1.0 400 "),
+                "{version} {target} {headers:?}: {bad}"
+            );
+        }
+
+        // Unrecognised host names (including --allow-origin hosts) are refused with 421
+        // across every route group and method, without repeating the requested name.
         let project_body = json!({ "name": "test-project" }).to_string();
         let search_body = json!({ "nodeId": "hosp" }).to_string();
         let foreign_cases: Vec<(&str, &str, Vec<&str>, &str)> = vec![
             ("GET", "/", vec!["Host: other.example:8765"], ""),
             ("GET", "/index.html", vec!["Host: other.example:8765"], ""),
             ("GET", "/api/v1/info", vec!["Host: other.example:8765"], ""),
+            ("GET", "/api/v1/info", vec!["Host: app.example:8765"], ""),
             (
                 "GET",
                 "/api/v1/info",
@@ -1341,19 +1401,19 @@ async fn plain_http_checks_the_host_name_on_every_route() {
             ),
             (
                 "POST",
-                "/api/v1/pair",
+                "/api/v1/jobs",
                 vec![
                     "Host: other.example:8765",
                     "Origin: http://other.example:8765",
-                    "Content-Type: application/json",
+                    &auth,
                 ],
-                &pair_body,
+                "{}",
             ),
             (
                 "POST",
-                "http://other.example:8765/api/v1/pair",
-                vec!["Host: other.example:8765", "Content-Type: application/json"],
-                &pair_body,
+                "http://other.example:8765/api/v1/jobs",
+                vec!["Host: other.example:8765", &auth],
+                "{}",
             ),
             (
                 "OPTIONS",
@@ -1422,8 +1482,10 @@ async fn plain_http_checks_the_host_name_on_every_route() {
                 !lower.contains("access-control-allow-origin:"),
                 "unexpected CORS header: {answer}"
             );
-            assert!(answer.contains("--allow-origin"), "missing hint: {answer}");
+            assert!(answer.contains("--allow-host"), "missing hint: {answer}");
             let (_, resp_body) = answer.split_once("\r\n\r\n").unwrap();
+            assert!(!resp_body.contains("other.example"), "{resp_body}");
+            assert!(!resp_body.contains("app.example"), "{resp_body}");
             if target.contains("/api/v1/") {
                 let parsed: Value = serde_json::from_str(resp_body).expect("JSON error");
                 assert_eq!(parsed["error"]["code"], "host-not-allowed");

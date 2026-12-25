@@ -31,7 +31,7 @@ use crate::tools::{self, Tool};
 
 mod hpc;
 mod pacs;
-mod unread;
+pub(crate) mod unread;
 mod uploads;
 
 /// Maximum size of the `spec` part.
@@ -212,7 +212,6 @@ pub fn router(state: AppState) -> Router {
         .fallback(api_not_found)
         .layer(middleware::from_fn_with_state(policy, cors::cors))
         .layer(middleware::from_fn(no_store))
-        .layer(middleware::map_request(unread::read_on))
         .with_state(state)
 }
 

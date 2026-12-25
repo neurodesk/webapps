@@ -113,6 +113,8 @@ test('a request that names its host twice or in conflicting ways is refused', as
     [path, ['localhost', 'localhost']],
     [path, ['localhost/path']],
     [path, ['localhost:']],
+    [path, ['localhost:+80']],
+    [path, ['[fe80::1%25eth0]:8765']],
     [`http://localhost${path}`, ['other.example']],
     [`http://localhost${path}`, ['localhost:8765']],
   ]) {
@@ -142,15 +144,25 @@ test('plain HTTP checks the host name of every request', async () => {
     const answer = await answerTo(target, [host]);
     assert.match(answer, /^HTTP\/1\.1 200 /, `${target} ${host}`);
   }
+  assert.match(
+    await rawRequest({ target: `http://localhost:19999${path}`, version: 'HTTP/1.0', headers: ['Host: LOCALHOST:19999'] }),
+    /^HTTP\/1\.[01] 200 /,
+  );
 
-  // Requests without Host are refused.
-  assert.match(await rawRequest({ target: path, version: 'HTTP/1.1' }), /^HTTP\/1\.1 400 /);
-  const http10 = await rawRequest({ target: path, version: 'HTTP/1.0' });
-  assert.match(http10, /^HTTP\/1\.[01] 400 /);
-  assert.match(http10, /^cache-control: no-store\r$/im);
+  // HTTP/1.x requests without Host are refused, including with an absolute request target.
+  for (const [version, target] of [
+    ['HTTP/1.1', path],
+    ['HTTP/1.0', path],
+    ['HTTP/1.1', `http://localhost:19999${path}`],
+    ['HTTP/1.0', `http://localhost:19999${path}`],
+  ]) {
+    const answer = await rawRequest({ target, version });
+    assert.match(answer, /^HTTP\/1\.[01] 400 /, `${version} ${target}`);
+    if (version === 'HTTP/1.0') assert.match(answer, /^cache-control: no-store\r$/im);
+  }
 
-  // Unrecognised host names are refused with 421 across methods and routes, with or without Origin.
-  const pairBody = JSON.stringify({ code: pairingCode });
+  // Unrecognised host names are refused with 421 across methods and routes, without repeating the name.
+  const auth = `Authorization: Bearer ${token}`;
   for (const request of [
     { method: 'GET', target: path, headers: ['Host: other.example:8765'] },
     { method: 'GET', target: path, headers: ['Host: OTHER.EXAMPLE.:19999'] },
@@ -158,7 +170,7 @@ test('plain HTTP checks the host name of every request', async () => {
     { method: 'GET', target: path, headers: ['Host: 127.0.0.1.other.example:8765'] },
     { method: 'GET', target: path, headers: ['Host: other.example:8765', 'Origin: http://other.example:8765'] },
     { method: 'GET', target: `http://other.example:8765${path}`, headers: ['Host: other.example:8765'] },
-    { method: 'POST', target: '/api/v1/pair', headers: ['Host: other.example:8765', 'Origin: http://other.example:8765', 'Content-Type: application/json'], body: pairBody },
+    { method: 'POST', target: '/api/v1/jobs', headers: ['Host: other.example:8765', 'Origin: http://other.example:8765', auth], body: '{}' },
     { method: 'OPTIONS', target: '/api/v1/jobs', headers: ['Host: other.example:8765', 'Origin: http://other.example:8765', 'Access-Control-Request-Method: POST'] },
     { method: 'GET', target: '/', headers: ['Host: other.example:8765'] },
   ]) {
@@ -166,18 +178,24 @@ test('plain HTTP checks the host name of every request', async () => {
     assert.match(answer, /^HTTP\/1\.1 421 /, `${request.method} ${request.target} ${request.headers.join('; ')}`);
     assert.match(answer, /^cache-control: no-store\r$/im);
     assert.doesNotMatch(answer, /^access-control-allow-origin:/im);
-    assert.match(answer, /--allow-origin/);
+    assert.match(answer, /--allow-host/);
+    const body = answer.split('\r\n\r\n')[1];
+    assert.doesNotMatch(body, /other\.example/i);
     if (request.target.includes('/api/v1/')) {
-      const payload = JSON.parse(answer.split('\r\n\r\n')[1]);
+      const payload = JSON.parse(body);
       assert.equal(payload.error.code, 'host-not-allowed');
     }
   }
 });
 
-test('plain HTTP host list admits --allow-origin hosts and still applies with --strict-origins', { skip: Boolean(external) }, async () => {
+test('plain HTTP host list uses --allow-host separately from --allow-origin and applies with --strict-origins', { skip: Boolean(external) }, async () => {
+  for (const bad of ['https://proxy.example', 'proxy.example:8765', 'proxy.example/api']) {
+    assert.throws(() => startReferenceServer({ token: pairingCode, allowHosts: [bad] }), /--allow-host/);
+  }
   const strict = await startReferenceServer({
     token: pairingCode,
-    allowOrigins: ['https://proxy.example', 'http://alias.example:9000'],
+    allowOrigins: ['https://app.example'],
+    allowHosts: ['proxy.example', 'alias.example.'],
     strictOrigins: true,
     singleOwner: true,
   });
@@ -186,10 +204,10 @@ test('plain HTTP host list admits --allow-origin hosts and still applies with --
       const ok = await rawRequest({ url: strict.origin, target: '/api/v1/info', headers: [`Host: ${host}`] });
       assert.match(ok, /^HTTP\/1\.1 200 /, host);
     }
-    const pairBody = JSON.stringify({ code: pairingCode });
     for (const req of [
+      { method: 'GET', target: '/api/v1/info', headers: ['Host: app.example:8765'] },
       { method: 'GET', target: '/api/v1/info', headers: ['Host: other.example:8765', 'Origin: http://other.example:8765'] },
-      { method: 'POST', target: '/api/v1/pair', headers: ['Host: other.example:8765', 'Origin: http://other.example:8765', 'Content-Type: application/json'], body: pairBody },
+      { method: 'POST', target: '/api/v1/jobs', headers: ['Host: other.example:8765', 'Origin: http://other.example:8765'], body: '{}' },
       { method: 'GET', target: '/api/v1/projects', headers: ['Host: other.example:8765'] },
       { method: 'GET', target: '/api/v1/roots', headers: ['Host: other.example:8765'] },
     ]) {

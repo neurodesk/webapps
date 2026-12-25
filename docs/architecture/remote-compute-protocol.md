@@ -28,15 +28,15 @@ PACS policy and an eligible isolated pairing grant.
   (`--insecure-http`), it checks the host name of every request on every route
   (`/api/v1/*`, static pages and `/`), whether or not `Origin` is present. It
   accepts IPv4 and IPv6 addresses (with any port), `localhost` and names under
-  `.localhost`, the computer's own host name (also with `.local` or its
-  configured local domains), the host named by `--listen`, and hosts named by
-  `--allow-origin` (case-insensitive, with an optional single trailing dot).
-  Requests without `Host` over plain HTTP are refused with 400 (`invalid-host`),
-  and requests for other host names are refused with 421 (`host-not-allowed` in
-  JSON on `/api/v1/*`, plain text elsewhere, `Cache-Control: no-store`, no CORS
-  headers) with a message explaining how to connect or add a host via
-  `--allow-origin`. Over HTTPS the certificate governs host names, so this host
-  list is not applied.
+  `.localhost`, the machine's configured host name (plus its first label and
+  `<first label>.local`), the host named by `--listen`, and bare host names
+  added with `--allow-host` (case-insensitive, with an optional single trailing
+  dot). HTTP/1.x requests without a `Host` header (including absolute request
+  targets) are refused with 400 (`invalid-host`), and requests for other host
+  names are refused with 421 (`host-not-allowed` in JSON on `/api/v1/*`, plain
+  text elsewhere, `Cache-Control: no-store`, no CORS headers) with a message
+  naming `--allow-host`. Over HTTPS the certificate governs host names, so this
+  host list is not applied.
 - CORS: the server answers preflights for allowed origins with
   `Access-Control-Allow-Origin: <origin>`, `Access-Control-Allow-Headers: Authorization, Content-Type, Idempotency-Key`,
   `Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS`,

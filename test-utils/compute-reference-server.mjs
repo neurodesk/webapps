@@ -31,7 +31,7 @@ const SINGLE_OWNER = 'single-owner';
 const LOCAL_PROFILE = 'local';
 const ACTIVE = ['queued', 'running', 'cancelling'];
 const ALWAYS_ALLOWED = ['https://webapps.neurodesk.org', 'https://neurodesk.github.io'];
-const HOST_NOT_ALLOWED_MESSAGE = 'Without HTTPS, this server only answers requests for its own host names, localhost, or IP addresses. Open the server by IP address or localhost, use HTTPS, or pass --allow-origin for this host.';
+const HOST_NOT_ALLOWED_MESSAGE = 'This server does not know the name in the address. Open it by IP address or localhost, use HTTPS, or start it with --allow-host <name>.';
 
 function isIpHost(host) {
   if (host.startsWith('[') && host.endsWith(']')) return isIP(host.slice(1, -1)) === 6;
@@ -46,6 +46,17 @@ function normalizeDnsName(host) {
   if (!stripped.split('.').every(label => /^[a-z0-9_-]+$/.test(label))) return null;
   if (isIP(stripped) === 4) return null;
   return stripped;
+}
+
+function parseAllowHost(value) {
+  const trimmed = String(value ?? '').trim();
+  if (trimmed.includes('://')) throw new Error(`invalid --allow-host '${value}': omit the scheme and pass only the host name`);
+  if (/[/?#]/.test(trimmed)) throw new Error(`invalid --allow-host '${value}': omit any path and pass only the host name`);
+  if (trimmed.includes(':')) throw new Error(`invalid --allow-host '${value}': omit the port and pass only the host name (IP addresses are already accepted)`);
+  if (isIpHost(trimmed)) throw new Error(`invalid --allow-host '${value}': IP addresses are already accepted; pass a host name`);
+  const name = normalizeDnsName(trimmed);
+  if (!name) throw new Error(`invalid --allow-host '${value}': expected a host name without scheme, port or path`);
+  return name;
 }
 
 function parseAuthority(raw, scheme) {
@@ -87,103 +98,26 @@ function parseAuthority(raw, scheme) {
   return { host, normal, origin: `${scheme}://${normal}` };
 }
 
-function parseResolvConfDomains(text) {
-  const domains = [];
-  for (const rawLine of text.split(/\r?\n/)) {
-    const line = rawLine.split(/[#;]/)[0].trim();
-    if (!line) continue;
-    const [directive, ...rest] = line.split(/\s+/);
-    const key = directive.toLowerCase();
-    if (key === 'domain' && rest[0]) {
-      const domain = rest[0].replace(/\.+$/, '').toLowerCase();
-      if (domain) domains.push(domain);
-    } else if (key === 'search') {
-      for (const token of rest) {
-        const domain = token.replace(/\.+$/, '').toLowerCase();
-        if (domain) domains.push(domain);
-      }
-    }
-  }
-  return domains;
-}
-
-function parseHostsAliases(text, short) {
-  const prefix = `${short}.`;
-  const aliases = [];
-  for (const rawLine of text.split(/\r?\n/)) {
-    const line = rawLine.split('#')[0].trim();
-    if (!line) continue;
-    const [ip, ...rest] = line.split(/\s+/);
-    const names = rest
-      .map(token => token.toLowerCase().replace(/\.$/, ''))
-      .filter(Boolean);
-    if (ip !== '127.0.1.1' && !names.includes(short)) continue;
-    for (const name of names) {
-      if (name.startsWith(prefix)) aliases.push(name);
-    }
-  }
-  return aliases;
-}
-
-function localHostnames() {
-  const raw = [];
-  for (const candidate of [osHostname(), process.env.HOSTNAME, process.env.COMPUTERNAME]) {
-    if (candidate?.trim()) raw.push(candidate.trim());
-  }
-  for (const path of ['/proc/sys/kernel/hostname', '/etc/hostname']) {
-    try {
-      const text = readFileSync(path, 'utf8').trim();
-      if (text) raw.push(text);
-    } catch { /* absent on non-Linux */ }
-  }
-  const domains = [];
-  try { domains.push(...parseResolvConfDomains(readFileSync('/etc/resolv.conf', 'utf8'))); } catch { /* absent */ }
-  try {
-    const domain = readFileSync('/proc/sys/kernel/domainname', 'utf8').trim();
-    if (domain && domain !== '(none)') domains.push(domain);
-  } catch { /* absent */ }
-  if (process.env.USERDNSDOMAIN?.trim()) domains.push(process.env.USERDNSDOMAIN.trim());
-  let hostsText = null;
-  try { hostsText = readFileSync('/etc/hosts', 'utf8'); } catch { /* absent */ }
-
-  const names = new Set();
-  for (const entry of raw) {
-    const lower = entry.trim().toLowerCase();
-    const full = lower.endsWith('.') ? lower.slice(0, -1) : lower;
-    if (!full) continue;
-    names.add(full);
-    const short = full.split('.')[0];
-    if (!short) continue;
-    names.add(short);
-    names.add(`${short}.local`);
-    for (const domain of domains) {
-      const dom = domain.trim().toLowerCase().replace(/\.$/, '');
-      if (dom) names.add(`${short}.${dom}`);
-    }
-    if (hostsText) {
-      for (const alias of parseHostsAliases(hostsText, short)) names.add(alias);
-    }
-  }
-  return [...names];
-}
-
-function buildAllowedHosts({ host, allowOrigins }) {
+function buildAllowedHosts({ host, allowHosts }) {
   const allowed = new Set();
   const addDns = value => {
     const name = normalizeDnsName(value);
     if (name && name !== 'localhost' && !name.endsWith('.localhost')) allowed.add(name);
   };
-  for (const name of localHostnames()) addDns(name);
+  const full = normalizeDnsName(osHostname());
+  if (full) {
+    addDns(full);
+    const short = full.split('.')[0];
+    if (short) {
+      addDns(short);
+      addDns(`${short}.local`);
+    }
+  }
   if (host) {
     const parsed = parseAuthority(host, 'http');
     if (parsed) addDns(parsed.host);
   }
-  for (const origin of allowOrigins) {
-    const trimmed = String(origin ?? '').trim().replace(/\/+$/, '');
-    const match = /^https?:\/\/(.+)$/i.exec(trimmed);
-    const parsed = match ? parseAuthority(match[1], 'http') : null;
-    if (parsed) addDns(parsed.host);
-  }
+  for (const name of allowHosts) addDns(parseAllowHost(name));
   return allowed;
 }
 
@@ -293,6 +227,7 @@ export function startReferenceServer({
   host = '127.0.0.1',
   token = 'test-token',
   allowOrigins = [],
+  allowHosts = [],
   stageDelayMs = 40,
   maxUploadBytes = 512 * 1024 * 1024,
   maxFiles = 40,
@@ -379,7 +314,7 @@ export function startReferenceServer({
   let closed = false;
   const queue = [];
 
-  const allowedHostNames = buildAllowedHosts({ host, allowOrigins });
+  const allowedHostNames = buildAllowedHosts({ host, allowHosts });
 
   // The one host the request names (`undefined` when it names none), or `null`
   // when `Host` is repeated, malformed, or conflicts with an absolute target.
@@ -387,11 +322,13 @@ export function startReferenceServer({
     const scheme = request.socket?.encrypted ? 'https' : 'http';
     const hosts = request.headersDistinct.host ?? [];
     if (hosts.length > 1) return null;
+    const hasHostHeader = hosts.length > 0;
     const target = /^https?:\/\/([^/?#]*)/i.exec(request.url)?.[1];
     const parsed = [...hosts, ...(target === undefined ? [] : [target])].map(entry => parseAuthority(entry, scheme));
     if (parsed.some(item => item === null)) return null;
-    if (parsed.length === 0) return undefined;
-    return parsed.every(item => item.normal === parsed[0].normal) ? parsed[0] : null;
+    if (parsed.length === 0) return { host: undefined, hasHostHeader };
+    if (!parsed.every(item => item.normal === parsed[0].normal)) return null;
+    return { host: parsed[0], hasHostHeader };
   };
 
   const allowed = (origin, own) => {
@@ -1046,13 +983,14 @@ export function startReferenceServer({
   };
 
   const server = createServer(async (request, response) => {
-    const named = requestHost(request);
-    if (named === null) {
+    const parsedHost = requestHost(request);
+    if (parsedHost === null) {
       rejectHost(request, response, 400, 'invalid-host', 'Invalid or conflicting Host header.');
       return;
     }
+    const { host: named, hasHostHeader } = parsedHost;
     if (!request.socket?.encrypted) {
-      if (named === undefined) {
+      if ((request.httpVersionMajor < 2 && !hasHostHeader) || !named) {
         rejectHost(request, response, 400, 'invalid-host', 'Host header is required.');
         return;
       }
@@ -1258,6 +1196,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     host: argument('--host', '127.0.0.1'),
     token: argument('--token', 'test-token'),
     allowOrigins: (argument('--allow-origin', '') || '').split(',').filter(Boolean),
+    allowHosts: (argument('--allow-host', '') || '').split(',').filter(Boolean),
     stageDelayMs: Number(argument('--stage-delay-ms', 400)),
     singleOwner: process.argv.includes('--single-owner'),
     dataRoots,

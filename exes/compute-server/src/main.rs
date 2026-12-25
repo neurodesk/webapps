@@ -291,6 +291,9 @@ struct ServeArgs {
     /// Additional origin allowed by CORS (repeatable).
     #[arg(long = "allow-origin")]
     allow_origin: Vec<String>,
+    /// Additional host name accepted without HTTPS (repeatable, bare host name only).
+    #[arg(long = "allow-host")]
+    allow_host: Vec<String>,
     /// Admit only explicit `--allow-origin` entries and the server's own origin (blocks built-in public/loopback origins).
     #[arg(long)]
     strict_origins: bool,
@@ -621,6 +624,7 @@ async fn resolve(args: &ServeArgs, need_listener: bool) -> Result<Resolved, Stri
             parallel: args.parallel.max(1),
             retain,
             allow_origins: args.allow_origin.clone(),
+            allow_hosts: args.allow_host.clone(),
             strict_origins: args.strict_origins,
             tls: tls_mode,
             www,
@@ -767,8 +771,9 @@ async fn serve(args: ServeArgs, next_steps: Option<String>) -> Result<(), String
     match &config.tls {
         TlsMode::Insecure => {
             println!("tls:       off (--insecure-http); use site-trusted HTTPS for supported clinical connections");
-            let hosts = compute_server::cors::HostPolicy::from_config(&config).summary();
-            println!("hosts:     {hosts} (pass --allow-origin for other names)");
+            if let Some(hosts) = &running.host_summary {
+                println!("hosts:     {hosts} (pass --allow-host for other names)");
+            }
         }
         TlsMode::Site { .. } if resolved.self_signed => {
             println!(
@@ -1747,6 +1752,10 @@ mod tests {
             "/etc/nd/slurm.json",
             "--runner",
             "slurm",
+            "--allow-host",
+            "compute.example",
+            "--allow-host",
+            "alias.example",
         ]);
         let Some(Command::Serve(args)) = cli.command else {
             panic!("serve");
@@ -1754,6 +1763,7 @@ mod tests {
         assert!(args.single_owner);
         assert_eq!(args.data_root.len(), 2);
         assert_eq!(args.max_download_bytes, 1024);
+        assert_eq!(args.allow_host, ["compute.example", "alias.example"]);
         let cli = Cli::parse_from(["neurodesk-compute", "unlock", "--data-dir", "/d"]);
         assert!(matches!(cli.command, Some(Command::Unlock(_))));
         let cli = Cli::parse_from([

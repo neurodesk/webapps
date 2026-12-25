@@ -26,6 +26,8 @@ pub struct Running {
     pub store: Arc<JobStore>,
     /// Opt-in PACS gateway store (for tests and shutdown).
     pub pacs: Option<Arc<PacsStore>>,
+    /// Summary of accepted plain-HTTP hosts, when running without HTTPS.
+    pub host_summary: Option<String>,
     handle: JoinHandle<io::Result<()>>,
     shutdown: CancellationToken,
     _locks: crate::instance::Locks,
@@ -70,7 +72,7 @@ pub fn app_with_pacs(
     store: Arc<JobStore>,
     tools: Vec<Arc<dyn Tool>>,
 ) -> io::Result<(Router, Option<Arc<PacsStore>>)> {
-    let (router, pacs, _sessions, _pairing_token) =
+    let (router, pacs, _sessions, _pairing_token, _host_summary) =
         app_with_pacs_and_sessions(config, store, tools)?;
     Ok((router, pacs))
 }
@@ -85,6 +87,7 @@ fn app_with_pacs_and_sessions(
     Option<Arc<PacsStore>>,
     Arc<crate::auth::Sessions>,
     Arc<std::sync::RwLock<String>>,
+    Option<String>,
 )> {
     let policy = crate::auth::SessionPolicy {
         single_owner: config.single_owner,
@@ -117,6 +120,7 @@ fn app_with_pacs_and_sessions(
         None => www::placeholder_router(),
     };
     let host_policy = crate::cors::HostPolicy::from_config(&config);
+    let host_summary = host_policy.enforce.then(|| host_policy.summary());
     let router = Router::new()
         .nest("/api/v1", api::router(state))
         .merge(www_router)
@@ -124,8 +128,9 @@ fn app_with_pacs_and_sessions(
             host_policy,
             crate::cors::check_host,
         ))
+        .layer(axum::middleware::map_request(crate::api::unread::read_on))
         .layer(tower_http::trace::TraceLayer::new_for_http());
-    Ok((router, pacs, sessions, pairing_token))
+    Ok((router, pacs, sessions, pairing_token, host_summary))
 }
 
 /// Creates the job store for a configuration, recovers it and starts it.
@@ -170,6 +175,9 @@ pub fn validate(config: &ServeConfig, tools: &[Arc<dyn Tool>]) -> io::Result<()>
         return refuse("--runner slurm listens on loopback only (--listen 127.0.0.1:<port>); reach it through an SSH tunnel");
     }
     address(&config.listen)?;
+    for host in &config.allow_hosts {
+        crate::cors::parse_allow_host(host).map_err(io::Error::other)?;
+    }
     if slurm {
         checks::paths(&config.data_dir, &config.data_roots).map_err(io::Error::other)?;
     }
@@ -251,7 +259,7 @@ pub async fn start_with_tools(
     config.gpu.check().await;
     let config = Arc::new(config);
     let store = store(&config, tools.clone())?;
-    let (app, pacs, sessions, pairing_token) =
+    let (app, pacs, sessions, pairing_token, host_summary) =
         app_with_pacs_and_sessions(config.clone(), store.clone(), tools)?;
     let shutdown = CancellationToken::new();
     if pacs.is_some() {
@@ -306,6 +314,7 @@ pub async fn start_with_tools(
         addr,
         store,
         pacs,
+        host_summary,
         handle,
         shutdown,
         _locks: locks,
