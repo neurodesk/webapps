@@ -369,7 +369,7 @@ mod tests {
             false,
             true,
         );
-        let args = crate::runner::docker::docker_args("custom-nesvor-image", &request);
+        let args = crate::runner::docker::docker_args("custom-nesvor-image", &request, None);
         assert!(args.contains(&IMAGE.to_string()));
         for invalid in ["--gpus", "--device", "custom-nesvor-image"] {
             assert!(!args.contains(&invalid.to_string()));

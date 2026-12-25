@@ -1,9 +1,10 @@
 //! `docker run` runner.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use tokio::sync::mpsc;
 
+use super::cuda_cache::{self, Lease};
 use super::process::{run_process, KillStrategy};
 use super::{RunContext, RunFuture, RunOutcome, RunRequest, Runner};
 use crate::config::RunnerKind;
@@ -15,6 +16,8 @@ use crate::tools::ToolPaths;
 pub struct DockerRunner {
     /// Image reference passed to `docker run`.
     pub image: String,
+    /// Server data directory, holding the per-image CUDA JIT cache.
+    pub data_dir: PathBuf,
 }
 
 /// Name of the container for a job, so that cancellation can remove it.
@@ -23,7 +26,7 @@ pub fn container_name(job_id: &str) -> String {
 }
 
 /// Builds the `docker` arguments for a request.
-pub fn docker_args(image: &str, request: &RunRequest) -> Vec<String> {
+pub fn docker_args(image: &str, request: &RunRequest, cache: Option<&Path>) -> Vec<String> {
     let mut args = vec![
         "run".to_string(),
         "--rm".to_string(),
@@ -46,6 +49,16 @@ pub fn docker_args(image: &str, request: &RunRequest) -> Vec<String> {
     }
     args.push("-v".to_string());
     args.push(format!("{}:/job", request.job_dir.display()));
+    if let Some(cache_dir) = cache.filter(|_| request.gpu) {
+        args.extend([
+            "--env".to_string(),
+            format!("CUDA_CACHE_PATH={}", cuda_cache::CONTAINER_PATH),
+            "--env".to_string(),
+            format!("CUDA_CACHE_MAXSIZE={}", cuda_cache::MAX_SIZE_BYTES),
+            "-v".to_string(),
+            format!("{}:{}", cache_dir.display(), cuda_cache::CONTAINER_PATH),
+        ]);
+    }
     match request.image {
         // A pinned scientific runtime is never pulled implicitly mid-job.
         Some(pinned) => args.extend(["--pull=never".to_string(), pinned.to_string()]),
@@ -107,7 +120,15 @@ impl Runner for DockerRunner {
     }
 
     fn run(&self, request: RunRequest, mut context: RunContext) -> RunFuture {
-        let args = docker_args(&self.image, &request);
+        let effective_image = request.image.unwrap_or(&self.image);
+        let lease = cuda_cache::prepare(
+            &self.data_dir,
+            RunnerKind::Docker,
+            effective_image,
+            None,
+            &request,
+        );
+        let args = docker_args(&self.image, &request, lease.as_ref().map(Lease::path));
         let kill = KillStrategy::RemoveContainer {
             name: container_name(&request.job_id),
             limit: super::process::REMOVAL,
@@ -128,14 +149,18 @@ impl Runner for DockerRunner {
             });
             let outcome = run_process("docker", &args, context, kill).await;
             let errors = errors.await.unwrap_or_default();
-            match outcome {
+            let result = match outcome {
                 Ok(outcome) => Ok(explain(outcome, request.gpu, &errors)),
                 Err(error) if errors.is_empty() => Err(error),
                 Err(error) => Err(std::io::Error::other(format!(
                     "{}; {error}",
                     detect::said(&errors)
                 ))),
+            };
+            if let Some(lease) = lease {
+                lease.finish(&result);
             }
+            result
         })
     }
 }
@@ -164,19 +189,26 @@ mod tests {
             project: None,
             resume: None,
         };
-        let args = docker_args("img", &request);
+        let args = docker_args("img", &request, None);
         let joined = args.join(" ");
         assert!(joined.starts_with(
             "run --rm --network none --ipc=host --name neurodesk-compute-abc --gpus all"
         ));
         assert!(joined.ends_with("-v /data/jobs/abc:/job img nesvor reconstruct"));
 
+        let cached = docker_args("img", &request, Some(Path::new("/data/cuda-cache/k"))).join(" ");
+        assert!(cached.contains(
+            "-v /data/jobs/abc:/job --env CUDA_CACHE_PATH=/cuda-cache --env CUDA_CACHE_MAXSIZE=536870912 -v /data/cuda-cache/k:/cuda-cache img nesvor reconstruct"
+        ));
+
         let cpu_request = RunRequest {
             gpu: false,
             ..request.clone()
         };
-        let cpu = docker_args("img", &cpu_request).join(" ");
+        let cpu = docker_args("img", &cpu_request, Some(Path::new("/data/cuda-cache/k"))).join(" ");
         assert!(!cpu.contains("--gpus"));
+        assert!(!cpu.contains("CUDA_CACHE_"));
+        assert!(!cpu.contains(":/cuda-cache"));
         assert!(cpu.contains("--env NVIDIA_VISIBLE_DEVICES=void -v /data/jobs/abc:/job img"));
 
         let pinned = RunRequest {
@@ -184,7 +216,7 @@ mod tests {
             min_cuda: Some("13.0"),
             ..request
         };
-        let args = docker_args("img", &pinned).join(" ");
+        let args = docker_args("img", &pinned, None).join(" ");
         assert!(args.contains("--gpus all --env NVIDIA_REQUIRE_CUDA=cuda>=13.0 -v"));
         assert!(args.ends_with("--pull=never pinned@sha256:abc nesvor reconstruct"));
     }
