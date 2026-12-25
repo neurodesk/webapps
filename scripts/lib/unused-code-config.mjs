@@ -59,7 +59,7 @@ export function validateLiteralEntries(root, workspaces) {
 // Only these generated/vendor exclusions are part of the coverage contract.
 export const projectExclusions = ['!**/node_modules/**', '!**/dist/**', '!**/vendor/**', '!**/public/**', '!**/wasm/pkg/**', '!**/validation/results/**', '!**/*.generated.{js,ts}'];
 const workspaceExclusions = {
-  'apps/qsmbly': ['!niivue/**'],
+  'apps/qsmbly': ['!niivue/**', '!tagify/**'],
   'packages/vesselboost': ['!preprocessing/**'],
   'packages/easy-mp2rage': ['!wasm/**'],
 };

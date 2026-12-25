@@ -32,13 +32,10 @@
   <link rel="icon" href="favicon.ico" type="image/x-icon" sizes="16x16 32x32 48x48">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="css/inter.css">
-  <!-- Tagify (load before our CSS so we can override). Third-party CDN files are pinned to an exact
-       version with subresource integrity; when bumping a version, recompute the hash with
-       curl -s <url> | openssl dgst -sha384 -binary | openssl base64 -A -->
-  <link rel="stylesheet" href="https://unpkg.com/@yaireo/tagify@4.39.0/dist/tagify.css"
-        integrity="sha384-WFLqESDcLYQRlWIJnQc7vNZt6kigZgDqJ/sXg9DXtHJk3/lPW5nD0Br5VN8TvOAm" crossorigin="anonymous">
-  <script src="https://unpkg.com/@yaireo/tagify@4.39.0/dist/tagify.js"
-          integrity="sha384-l3Fn0B60NCHpAg1Z2EH4w/F7+T4eTOnKFeu3RjlbNLbZsivRi3VnbcN2YCvoQqoS" crossorigin="anonymous"></script>
+  <!-- Tagify (load before our CSS so we can override). Served with the app, because the app cannot
+       start without it; version and license are in THIRD_PARTY_NOTICES.md -->
+  <link rel="stylesheet" href="tagify/tagify.css">
+  <script src="tagify/tagify.js"></script>
 
   <!-- Our styles last to override -->
   <link rel="stylesheet" href="vendor/webapp-components/src/styles/base.css">
@@ -2005,7 +2002,7 @@
         <h4>Other network requests</h4>
         <p>QSMbly does not use cookies, fingerprinting, or any other tracking. Besides the application itself and the analytics beacon, the page downloads code and data from these services; none of them receives your images:</p>
         <ul class="privacy-list">
-          <li>The Inter font from Google Fonts, and the Tagify library from the unpkg CDN</li>
+          <li>The Inter font from Google Fonts</li>
           <li>The QSMxT project navigation bar from qsmxt.github.io</li>
           <li>Deep-learning model weights from Hugging Face, the first time you use a deep-learning method (then cached in your browser)</li>
           <li>Example data from Hugging Face, if you choose to load it</li>

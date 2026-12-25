@@ -115,11 +115,11 @@ them and their page loads, checked like the examples: lock kinds `runtime`,
 `python-runtime`, `python-wheel`, `runtime-cdn`, `font`, `example-template`
 and `example-or-support-data`. For dicompare that is Pyodide 0.27.0, its
 packages and the five PyPI wheels (37 files and 143 MB, the same files
-QSMbly's lock entry lists); for the other five apps it adds 13 files and
-4.0 MB: QSMbly's Tagify script and stylesheet and its Inter fonts,
-SurfAnnotate's Pontano Sans font, and Deface's avg152T1 template, face mask
-and support image. Disconnectome's MNI template is already in the cache as the
-first example of ANTs, Elastix, Greedy and FireANTs. Models (QSMbly's 1.2 GB
+QSMbly's lock entry lists); for the other five apps it adds 8 files and
+0.2 MB: QSMbly's Inter fonts and SurfAnnotate's Pontano Sans font. Deface's
+and Disconnectome's MNI templates are already in the cache as files of other
+apps' first examples, and QSMbly serves its Tagify script and stylesheet
+itself. Models (QSMbly's 1.2 GB
 of ONNX weights), Disconnectome's atlases and tract geometry load only when a
 method runs, so the cache leaves them out.
 
