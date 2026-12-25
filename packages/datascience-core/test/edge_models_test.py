@@ -69,6 +69,8 @@ class EdgeModelsTests(unittest.TestCase):
         design = np.column_stack([np.ones(len(x_arr)), x_arr])
         mlm = MixedLM(y_arr, design, groups)
         mlm.reml = True
+        mlm.cov_pen = None
+        mlm.fe_pen = None
         fe = np.array([row[1] for row in res["details"]["table"]["rows"]])
         theta = stats["Group variance"] / stats["Residual variance"]
 
@@ -80,6 +82,16 @@ class EdgeModelsTests(unittest.TestCase):
         self.assertGreaterEqual(ll_opt, reml_ll(theta * 0.9) - 1e-6)
         self.assertGreaterEqual(ll_opt, reml_ll(theta * 1.1) - 1e-6)
         self.assertGreaterEqual(ll_opt, reml_ll(theta * 10.0) + 1.0)
+
+    def test_mixed_effects_warns_when_residual_variance_hits_upper_limit(self):
+        # Exact linear fit with group offsets has zero within-group residual variance, so the
+        # variance ratio hits the upper bound and must warn the user.
+        rows = [["g", "x", "y"]] + [
+            [f"G{i % 10}", str(i % 4), str(2.0 + 2.0 * (i % 4) + (i % 10) * 1.0)] for i in range(40)
+        ]
+        res = analyze("mixed-effects", rows, group="g", x="x", y="y")
+        self.assertIn("warnings", res["details"])
+        self.assertRegex(res["details"]["warnings"][0], "upper optimization limit")
 
     def test_bootstrap_permutation_counts_tied_splits_with_large_offset(self):
         # 4 vs 4 observations around 37.1 where mean difference is 0.1.
@@ -165,13 +177,78 @@ class EdgeModelsTests(unittest.TestCase):
         expected_or_year = float(np.exp(ref_logit.params[2] / sd[1]))
         self.assertAlmostEqual(logit_res["details"]["table"]["rows"][2][2], expected_or_year, places=6)
 
-        # Truly collinear predictors must still be rejected.
-        collinear = [["y", "a", "b"]] + [[str(i), str(i), str(2 * i)] for i in range(1, 20)]
-        with self.assertRaisesRegex(ValueError, "linearly dependent"):
-            analyze("multiple-regression", collinear, target="y", features=["a", "b"])
+    def test_multiple_and_logistic_regression_reject_collinear_and_accept_scaled_predictors(self):
+        # Centring large-offset collinear predictors (Unix seconds vs days, metres vs kilometres,
+        # Celsius vs Kelvin, etc.) leaves floating-point noise; both apps must still reject them
+        # with the collinearity message while accepting valid polynomial and multi-scale predictors.
+        rng = np.random.default_rng(5)
+        n = 60
+        a, b = rng.normal(size=(2, n))
+        yr = np.linspace(1950.0, 2020.0, n).round()
+        d = np.sort(rng.integers(0, 1440, n))
+        sec = 1.6e9 + d * 60.0
+        pr = np.round(rng.uniform(100.0, 101.0, n), 2)
+        temp_c = np.round(rng.normal(15.0, 8.0, n), 1)
+        gdp = np.exp(rng.uniform(np.log(1e9), np.log(1e13), n))
+        y = 1.5 + 0.8 * a - 0.5 * b + rng.normal(0.0, 0.5, size=n)
+        cls = (rng.uniform(size=n) < 1.0 / (1.0 + np.exp(-(0.6 * a - 0.4 * b)))).astype(int)
 
-    def test_reliability_kappa_matches_int_and_float_spellings_and_warns_on_disjoint_strings(self):
-        # Independent reference: sklearn.metrics.cohen_kappa_score on integer ratings.
+        collinear_sets = {
+            "sec_days": [sec, sec / 86400.0],
+            "sec_jd": [sec, sec / 86400.0 + 2440587.5],
+            "m_km": [5e5 + pr, (5e5 + pr) / 1000.0],
+            "C_K": [temp_c, np.round(temp_c + 273.15, 2)],
+            "net_gross": [pr, pr * 1.19],
+            "total": [temp_c, pr, temp_c + pr],
+        }
+        valid_ols = {
+            "ordinary": [a, b],
+            "gdp_year": [gdp, yr],
+            "year_sq": [yr, yr ** 2],
+            "year_cu": [yr, yr ** 2, yr ** 3],
+            "tiny": [a * 1e-9, b],
+            "day_and_sec": [sec, b],
+            "big_offset": [1e6 + a, 1e6 + b],
+        }
+        yr_c = yr - 1985.0
+        valid_logit = {
+            "ordinary": [a, b],
+            "gdp_year": [gdp, yr],
+            "gdp_small": [gdp, a],
+            "year_sq_centered": [yr_c, yr_c ** 2],
+            "year_cu_centered": [yr_c, yr_c ** 2, yr_c ** 3],
+        }
+
+        def make_table(cols):
+            names = [f"x{i}" for i in range(len(cols))]
+            header = ["y", "cls", *names]
+            body = [
+                [repr(float(y[r])), str(int(cls[r])), *[repr(float(c[r])) for c in cols]]
+                for r in range(n)
+            ]
+            return [header, *body], names
+
+        for label, cols in collinear_sets.items():
+            tbl, names = make_table(cols)
+            for app, target in (("multiple-regression", "y"), ("logistic-regression", "cls")):
+                with self.subTest(kind="collinear", app=app, case=label):
+                    with self.assertRaisesRegex(ValueError, "Remove constant or linearly dependent predictors."):
+                        analyze(app, tbl, target=target, features=names)
+
+        for label, cols in valid_ols.items():
+            tbl, names = make_table(cols)
+            with self.subTest(kind="valid", app="multiple-regression", case=label):
+                res = analyze("multiple-regression", tbl, target="y", features=names)
+                self.assertEqual(res["stats"]["Complete"], n)
+
+        for label, cols in valid_logit.items():
+            tbl, names = make_table(cols)
+            with self.subTest(kind="valid", app="logistic-regression", case=label):
+                res = analyze("logistic-regression", tbl, target="cls", features=names)
+                self.assertEqual(res["stats"]["Complete"], n)
+
+    def test_reliability_kappa_normalizes_trailing_zero_without_merging_distinct_codes(self):
+        # Independent reference: sklearn.metrics.cohen_kappa_score.
         int_data = table("r1,r2\n1,1\n2,2\n3,2\n1,2\n2,1\n3,3\n1,1\n2,3")
         flt_data = table("r1,r2\n1,1.0\n2,2.0\n3,2.0\n1,2.0\n2,1.0\n3,3.0\n1,1.0\n2,3.0")
         expected = float(cohen_kappa_score([1, 2, 3, 1, 2, 3, 1, 2], [1, 2, 2, 2, 1, 3, 1, 3]))
@@ -179,6 +256,26 @@ class EdgeModelsTests(unittest.TestCase):
         res_flt = analyze("reliability-analysis", flt_data, method="Cohen kappa", first="r1", second="r2", features=[])
         self.assertAlmostEqual(res_int["stats"]["Estimate"], expected, places=12)
         self.assertAlmostEqual(res_flt["stats"]["Estimate"], expected, places=12)
+
+        # Mixed integer/float + shared text label ("unsure") still matches 1 with 1.0 and 2 with 2.0.
+        mixed = table("r1,r2\n1,1.0\n2,2.0\n1,1.0\n2,2.0\nunsure,unsure")
+        res_mixed = analyze("reliability-analysis", mixed, method="Cohen kappa", first="r1", second="r2", features=[])
+        self.assertAlmostEqual(res_mixed["stats"]["Estimate"], 1.0, places=12)
+
+        # Non-integer outline codes (1.1 vs 1.10), leading zeros (01 vs 1), and underscores (1_1 vs 11)
+        # must remain distinct labels.
+        outline = table("r1,r2\n1.1,1.1\n1.1,1.10\n1.2,1.2\n1.2,1.2\n1.10,1.10")
+        expected_outline = float(cohen_kappa_score(["1.1", "1.1", "1.2", "1.2", "1.10"], ["1.1", "1.10", "1.2", "1.2", "1.10"]))
+        res_outline = analyze("reliability-analysis", outline, method="Cohen kappa", first="r1", second="r2", features=[])
+        self.assertAlmostEqual(res_outline["stats"]["Estimate"], expected_outline, places=12)
+
+        padded = table("r1,r2\n01,1\n01,01\n02,02\n02,02")
+        res_padded = analyze("reliability-analysis", padded, method="Cohen kappa", first="r1", second="r2", features=[])
+        self.assertLess(res_padded["stats"]["Estimate"], 1.0)
+
+        underscore = table("r1,r2\n1_1,11\n2,2\n2,2")
+        res_under = analyze("reliability-analysis", underscore, method="Cohen kappa", first="r1", second="r2", features=[])
+        self.assertLess(res_under["stats"]["Estimate"], 1.0)
 
         disjoint = table("r1,r2\nyes,true\nno,false\nyes,false\nno,true")
         res_disjoint = analyze("reliability-analysis", disjoint, method="Cohen kappa", first="r1", second="r2", features=[])
@@ -202,12 +299,18 @@ class EdgeModelsTests(unittest.TestCase):
         ref_next = float(y_csv.mean() + y_csv.std() * ref.forecast(1)[0])
         self.assertAlmostEqual(res["stats"]["Next"], ref_next, delta=250.0)
 
-    def test_feature_selection_names_constant_columns(self):
+    def test_feature_selection_skips_constant_columns_with_notice_and_refuses_all_constant(self):
         rows = [["target", "a01", "a02", "a03"]] + [
             ["good" if i % 2 == 0 else "bad", str(i), "0", str(i * 0.5)] for i in range(20)
         ]
+        res = analyze("feature-selection", rows, target="target", features=["a01", "a02", "a03"])
+        self.assertEqual([r[0] for r in res["rows"]], ["a01", "a03"] if res["rows"][0][0] == "a01" else ["a03", "a01"])
+        self.assertEqual(res["stats"]["Features"], 2)
+        self.assertIn("warnings", res["details"])
+        self.assertRegex(res["details"]["warnings"][0], "Skipped constant feature: a02")
+
         with self.assertRaisesRegex(ValueError, "a02"):
-            analyze("feature-selection", rows, target="target", features=["a01", "a02", "a03"])
+            analyze("feature-selection", rows, target="target", features=["a02"])
 
     def test_nearest_neighbours_reports_plain_error_when_k_exceeds_training_rows(self):
         rows = [["target", "x", "z"]] + [

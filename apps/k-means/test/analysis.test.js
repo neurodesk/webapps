@@ -74,3 +74,15 @@ test('genuinely isolated singleton cluster is flagged in stats details and note'
   assert.equal(result.details.singletonClusters, 1);
   assert.match(result.note, /1 cluster contains a single row/);
 });
+
+test('reports per-restart progress and records restart count', () => {
+  const table = parseTable('x,y\n0,0\n0,1\n10,10\n10,11');
+  const updates = [];
+  const result = analyze(table, { features: ['x', 'y'], k: 2, standardize: false }, [], (fraction, message) => {
+    updates.push({ fraction, message });
+  });
+  assert.equal(result.details.restarts, 10);
+  assert.equal(updates.length, 10);
+  assert.match(updates[0].message, /Clustering start 1 of 10/);
+  assert.match(updates[9].message, /Clustering start 10 of 10/);
+});
