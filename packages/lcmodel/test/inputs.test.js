@@ -237,6 +237,16 @@ test("surfaces specific ignored-file reasons while preserving the general messag
   assert.equal(
     noReadableSpectroscopyError({
       datasets: [],
+      errors: [{ file: "bad.dat", error: "header truncated..." }],
+      unpairedWater: [],
+      ignored: [],
+    }),
+    "No readable spectroscopy data found. bad.dat: header truncated.",
+  );
+
+  assert.equal(
+    noReadableSpectroscopyError({
+      datasets: [],
       errors: [],
       unpairedWater: [],
       ignored: [{ file: "sub-02_PRESS_35_act.sdat", reason: "SDAT file without its SPAR header (same name, .SPAR)" }],

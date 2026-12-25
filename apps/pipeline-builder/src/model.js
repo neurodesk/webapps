@@ -398,7 +398,7 @@ export function conditionError(condition) {
       i = j + 1;
       continue;
     }
-    const numMatch = /^-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/.exec(src.slice(i));
+    const numMatch = /^-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/.exec(src.slice(i));
     if (numMatch && (ch !== "-" || tokens.length === 0 || ["(", "op", "unary"].includes(tokens[tokens.length - 1].kind))) {
       tokens.push({ kind: "value", value: numMatch[0] });
       i += numMatch[0].length;

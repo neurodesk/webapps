@@ -264,6 +264,13 @@ export function diagnoseIgnoredFile(name, reason, info) {
   return reason;
 }
 
+function trimTrailingDots(text) {
+  const s = String(text ?? "");
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 46) end -= 1;
+  return s.slice(0, end);
+}
+
 /**
  * Specific user-facing error when FID-A loaded zero datasets, surfacing
  * unpaired water references, loader errors, or the first ignored-file reason.
@@ -274,7 +281,7 @@ export function noReadableSpectroscopyError(loaded, fileHeaders = null) {
   }
   const firstErr = loaded?.errors?.[0];
   if (firstErr) {
-    const detail = String(firstErr.error ?? "").replace(/\.+$/, "");
+    const detail = trimTrailingDots(firstErr.error);
     return `No readable spectroscopy data found. ${firstErr.file}: ${detail}.`;
   }
   const firstIgnored = loaded?.ignored?.[0];
@@ -284,7 +291,7 @@ export function noReadableSpectroscopyError(loaded, fileHeaders = null) {
     if (reason !== firstIgnored.reason) {
       return `${firstIgnored.file}: ${reason}`;
     }
-    const detail = String(reason ?? "").replace(/\.+$/, "");
+    const detail = trimTrailingDots(reason);
     return `No readable spectroscopy data found. ${firstIgnored.file}: ${detail}.`;
   }
   return "No readable spectroscopy data found.";

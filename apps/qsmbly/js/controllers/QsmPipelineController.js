@@ -16,8 +16,14 @@ export function formatFailureStatus(message, prefix = 'Failed') {
   const firstLine = raw.split(/\r?\n/).map(line => line.trim()).find(Boolean) || '';
   const cleaned = firstLine.replace(/^(?:Error|Failed):\s*/i, '').trim();
   if (!cleaned) return prefix;
-  const match = cleaned.match(/^(.+?[.!?])(?:\s+|$)/);
-  let sentence = match ? match[1] : cleaned;
+  let sentence = cleaned;
+  for (let i = 0; i < cleaned.length; i += 1) {
+    const ch = cleaned[i];
+    if ((ch === '.' || ch === '!' || ch === '?') && (i + 1 === cleaned.length || /\s/.test(cleaned[i + 1]))) {
+      sentence = cleaned.slice(0, i + 1);
+      break;
+    }
+  }
   if (sentence.length > 180) sentence = `${sentence.slice(0, 177).trimEnd()}…`;
   return `${prefix}: ${sentence}`;
 }
