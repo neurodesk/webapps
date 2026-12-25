@@ -265,7 +265,9 @@ export async function analyze(inputs, params, reportProgress) {
     roiMask = toIntMask(roiVol.data);
     isDynamicRoi = roiVol.frames === phaseVol.frames;
     if (!roiVol.hasValidUnits) {
-      unitlessRoiNote = "ROI mask had xyzt_units=0; affine matched phase series in mm within 1e-4 mm.";
+      unitlessRoiNote = roiVol.interpreted3dAsFrames
+        ? "ROI mask had xyzt_units=0; in-plane affine matched phase series in mm within 0.01 mm."
+        : "ROI mask had xyzt_units=0; affine matched phase series in mm within 1e-4 mm.";
     }
     if (roiVol.interpreted3dAsFrames) {
       dynamic3dRoiNote = `Interpreted 3D ROI mask (${roiVol.dims[0]}×${roiVol.dims[1]}×${roiVol.frames}) as ${roiVol.frames} dynamic 2D frames matching the phase series.`;

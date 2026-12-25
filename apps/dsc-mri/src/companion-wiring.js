@@ -129,6 +129,8 @@ export function wireDscCompanions({
       trReadGen += 1;
       trUserEdited = false;
       pendingUndoRestore = null;
+      if (trSecEl) trSecEl.value = "";
+      if (captureParams) activeParamsSnapshot = captureParams();
       onPrimaryClear?.();
     },
     onPrimaryLoaded: async (files, { replacedPrimary, samePrimary }) => {

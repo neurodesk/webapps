@@ -422,3 +422,50 @@ test("bindPrimaryCompanionGuard ignores late-resolving file promises after newer
   assert.equal(h.undoEvents.filter((e) => e.role === "mask").length, countAfterClear);
   guard.dispose();
 });
+
+test("bindPrimaryCompanionGuard refreshes companion snapshot on A->B(pending)->maskB->C and clears maskB for C", async () => {
+  const h = makeHarness([
+    { role: "image", label: "DSC series", isPrimary: true },
+    { role: "mask", label: "ROI mask", isPrimary: false },
+  ]);
+  h.inputSection.dataset = {};
+  const resolvers = [];
+  const guard = bindPrimaryCompanionGuard({
+    roles: h.roles,
+    inputSection: h.inputSection,
+    getStatusEl: () => h.statusEl,
+    compareFiles: (prev, next) =>
+      new Promise((resolve) => {
+        resolvers.push({ prev, next, resolve });
+      }),
+  });
+
+  const fileA = makeFile("scan.nii.gz", "patient-A");
+  const fileB = makeFile("scan.nii.gz", "patient-B");
+  const fileC = makeFile("scan.nii.gz", "patient-C");
+  const maskA = makeFile("maskA.nii.gz", "mask-A");
+  const maskB = makeFile("maskB.nii.gz", "mask-B");
+
+  await h.pick("image", fileA);
+  await h.pick("mask", maskA);
+  await flush();
+
+  // Start B (comparison pending), pick maskB for B, then replace with C
+  await h.pick("image", fileB);
+  await flush();
+  await h.pick("mask", maskB);
+  await flush();
+  await h.pick("image", fileC);
+  await flush();
+
+  // Resolve superseded B comparison and all C comparisons as false (different bytes)
+  for (const r of resolvers) r.resolve(false);
+  await flush();
+  for (const r of resolvers) r.resolve(false);
+  await guard.waitForValidation();
+  await flush();
+
+  assert.equal(h.roles[1].filesInfo.hidden, true);
+  assert.deepEqual(guard.getTrackedFiles(h.roles[1].input), []);
+  guard.dispose();
+});
