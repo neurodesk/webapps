@@ -8526,39 +8526,39 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.1.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/b1-b0-mapping-v0.1.20261219/b1-b0-mapping-0.1.20261219-linux-x64.tar.gz",
-          "sha256": "b609db4d99cf684e8f02797e71578db0e35648ce52477d21fb09c3e0d61c8cbb",
-          "bytes": 43310321,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/b1-b0-mapping-v0.1.20261219/b1-b0-mapping-0.1.20261219-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf b1-b0-mapping-0.1.20261219-linux-x64.tar.gz\n./b1-b0-mapping-0.1.20261219-linux-x64/b1-b0-mapping afi_4d.nii.gz results --mode b1_afi --nominal-flip-deg 60 --tr1-ms 20 --tr2-ms 100",
+          "version": "0.2.20261225",
+          "url": "https://github.com/neurodesk/webapps/releases/download/b1-b0-mapping-v0.2.20261225/b1-b0-mapping-0.2.20261225-linux-x64.tar.gz",
+          "sha256": "087d6271c2972223b71681038bcdab28bdbb3cf908a77a0627dd63f4da7553c2",
+          "bytes": 43308499,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/b1-b0-mapping-v0.2.20261225/b1-b0-mapping-0.2.20261225-linux-x64.tar.gz.validation.txt",
+          "command": "tar -xzf b1-b0-mapping-0.2.20261225-linux-x64.tar.gz\n./b1-b0-mapping-0.2.20261225-linux-x64/b1-b0-mapping afi_4d.nii.gz results --mode b1_afi --nominal-flip-deg 60 --tr1-ms 20 --tr2-ms 100",
           "scanner": {
             "displayName": "B1+ & B0 Field Mapping",
-            "descriptorSha256": "a5e3c2e53a61194a43c25e54976e65030793a8c2c77525092f4e11e4dd615052"
+            "descriptorSha256": "b9e09c51017d29f53f4d797cb88ff75b74e41d6b971ae00b3299904d126fc457"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.1.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/b1-b0-mapping-v0.1.20261219/b1-b0-mapping-0.1.20261219-macos-arm64.pkg",
-          "sha256": "91408009c44fc7a3b2599dc03c1864df1bf06459b816221a53e635d13ea34270",
-          "bytes": 36743166,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/b1-b0-mapping-v0.1.20261219/b1-b0-mapping-0.1.20261219-macos-arm64.pkg.validation.txt",
-          "command": "sudo installer -pkg b1-b0-mapping-0.1.20261219-macos-arm64.pkg -target /\nb1-b0-mapping self-check\nb1-b0-mapping afi_4d.nii.gz results --mode b1_afi --nominal-flip-deg 60 --tr1-ms 20 --tr2-ms 100"
+          "version": "0.2.20261225",
+          "url": "https://github.com/neurodesk/webapps/releases/download/b1-b0-mapping-v0.2.20261225/b1-b0-mapping-0.2.20261225-macos-arm64.pkg",
+          "sha256": "d07d8fb0cab314223a45b48bdeea7ed89bad57516e4fade1f05ebc6c8840c054",
+          "bytes": 36743461,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/b1-b0-mapping-v0.2.20261225/b1-b0-mapping-0.2.20261225-macos-arm64.pkg.validation.txt",
+          "command": "sudo installer -pkg b1-b0-mapping-0.2.20261225-macos-arm64.pkg -target /\nb1-b0-mapping self-check\nb1-b0-mapping afi_4d.nii.gz results --mode b1_afi --nominal-flip-deg 60 --tr1-ms 20 --tr2-ms 100"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.1.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/b1-b0-mapping-v0.1.20261219/b1-b0-mapping-0.1.20261219-windows-x64.zip",
-          "sha256": "0ad0d02d37c1f33dea2fd30390bb1264047e16fc9ee3728f01342af193a23b05",
-          "bytes": 32964320,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/b1-b0-mapping-v0.1.20261219/b1-b0-mapping-0.1.20261219-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\b1-b0-mapping-0.1.20261219-windows-x64.zip -DestinationPath .\n.\\b1-b0-mapping-0.1.20261219-windows-x64\\b1-b0-mapping.exe afi_4d.nii.gz results --mode b1_afi --nominal-flip-deg 60 --tr1-ms 20 --tr2-ms 100",
+          "version": "0.2.20261225",
+          "url": "https://github.com/neurodesk/webapps/releases/download/b1-b0-mapping-v0.2.20261225/b1-b0-mapping-0.2.20261225-windows-x64.zip",
+          "sha256": "e15a99c18faa346b428a971d796d9055fa871457385e4e0257dc945156681265",
+          "bytes": 32962910,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/b1-b0-mapping-v0.2.20261225/b1-b0-mapping-0.2.20261225-windows-x64.zip.validation.txt",
+          "command": "Expand-Archive -Path .\\b1-b0-mapping-0.2.20261225-windows-x64.zip -DestinationPath .\n.\\b1-b0-mapping-0.2.20261225-windows-x64\\b1-b0-mapping.exe afi_4d.nii.gz results --mode b1_afi --nominal-flip-deg 60 --tr1-ms 20 --tr2-ms 100",
           "scanner": {
             "displayName": "B1+ & B0 Field Mapping",
-            "descriptorSha256": "14c651e3fdae1dfe338caf01a9fc70ccb3ebd3f65be709cce07cdf98b3d66d8b"
+            "descriptorSha256": "ee9c1f088cc3a00a76e8e1dfb5e164bde4afbddae65023ac7339cd252c1db1f3"
           }
         }
       ],
