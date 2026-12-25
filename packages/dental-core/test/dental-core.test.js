@@ -351,10 +351,80 @@ test('DICOM reader sign-extends signed 8-bit and signed 12-in-16 pixels and enfo
   const parsed8 = parseSimpleDicom(makeDicom({ bitsAllocated: 8, bitsStored: 8, highBit: 7, pixelRep: 1, pixelBytes: px8 }));
   assert.deepEqual([...parsed8.gray], [-42, 42]);
 
-  // Unequal row/column spacing withheld from isotropic calibration
+  // Unequal row/column spacing withheld from isotropic calibration but carries per-axis spacing
   const aniso = parseSimpleDicom(makeDicom({ pixelSpacing: '0.1\\0.2', pixelBytes: px12 }));
   assert.equal(isCalibrated(aniso.calibration), false);
   assert.match(aniso.calibration.note, /anisotropic/i);
+  assert.equal(aniso.calibration.anisotropic, true);
+  assert.equal(aniso.calibration.rowMmPerPx, 0.1);
+  assert.equal(aniso.calibration.colMmPerPx, 0.2);
+
+  // 12-bit radiograph stored in 16-bit PNG auto-windows display RGBA to [0, 255] while keeping raw gray
+  const png12in16 = encode({
+    width: 3,
+    height: 1,
+    channels: 1,
+    depth: 16,
+    data: new Uint16Array([0, 2048, 4095]),
+  });
+  const dec12 = await decodeRadiographBytes(png12in16, 'ceph_12in16.png');
+  assert.deepEqual([...dec12.gray], [0, 2048, 4095]);
+  assert.equal(dec12.rgba[0], 0);
+  assert.ok(dec12.rgba[4] >= 126 && dec12.rgba[4] <= 129, `midtone expected ~128, got ${dec12.rgba[4]}`);
+  assert.equal(dec12.rgba[8], 255);
+
+  // MONOCHROME1 DICOM honors WindowCenter/WindowWidth identically to MONOCHROME2
+  const makeWindowedDicom = (photometric, pixels16, wc, ww) => {
+    const pxBytes = new Uint8Array(pixels16.length * 2);
+    const dv = new DataView(pxBytes.buffer);
+    pixels16.forEach((v, idx) => dv.setUint16(idx * 2, v, true));
+    const pushAsciiTag = (g, e, vr, str) => {
+      const raw = Uint8Array.from([...str].map((c) => c.charCodeAt(0)));
+      const pad = raw.length % 2 === 1 ? 1 : 0;
+      const buf = new Uint8Array(8 + raw.length + pad);
+      const bdv = new DataView(buf.buffer);
+      bdv.setUint16(0, g, true);
+      bdv.setUint16(2, e, true);
+      buf[4] = vr.charCodeAt(0);
+      buf[5] = vr.charCodeAt(1);
+      bdv.setUint16(6, raw.length + pad, true);
+      buf.set(raw, 8);
+      if (pad) buf[8 + raw.length] = 0x20;
+      return buf;
+    };
+    const chunks = [
+      pushAsciiTag(0x0028, 0x1050, 'DS', String(wc)),
+      pushAsciiTag(0x0028, 0x1051, 'DS', String(ww)),
+    ];
+    // Build with explicit photometric by replacing MONOCHROME2 in makeDicom output
+    const dcm = makeDicom({
+      rows: 1,
+      cols: pixels16.length,
+      bitsAllocated: 16,
+      bitsStored: 12,
+      highBit: 11,
+      pixelRep: 0,
+      pixelBytes: pxBytes,
+      extraChunks: chunks,
+    });
+    if (photometric === 'MONOCHROME1') {
+      const m2 = Uint8Array.from([...('MONOCHROME2')].map((c) => c.charCodeAt(0)));
+      for (let i = 132; i < dcm.length - m2.length; i++) {
+        if (m2.every((b, k) => dcm[i + k] === b)) {
+          dcm[i + 10] = '1'.charCodeAt(0);
+          break;
+        }
+      }
+    }
+    return parseSimpleDicom(dcm);
+  };
+  // Bright/dark border pixels (0 and 4095) with anatomy in [1000, 3000], window center 2000, width 2000
+  const m2 = makeWindowedDicom('MONOCHROME2', [0, 1000, 2000, 3000, 4095], 2000, 2000);
+  const m1 = makeWindowedDicom('MONOCHROME1', [4095, 3095, 2095, 1095, 0], 2095, 2000);
+  assert.deepEqual([...m1.rgba], [...m2.rgba]);
+  assert.equal(m1.rgba[4], 0);
+  assert.equal(m1.rgba[8], 128);
+  assert.equal(m1.rgba[12], 255);
 
   // Nested undefined-length sequence skipped structurally without losing outer alignment
   const nestedSq = new Uint8Array([
