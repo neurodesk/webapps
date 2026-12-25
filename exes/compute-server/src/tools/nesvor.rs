@@ -902,7 +902,7 @@ mod tests {
     }
 
     #[test]
-    fn cpu_runs_launch_nesvor_with_its_logger_and_leave_out_the_json_record() {
+    fn cpu_runs_launch_nesvor_with_its_logger() {
         let job = Nesvor.validate(&example_spec(), &example_parts()).unwrap();
         let paths = ToolPaths::container();
         let gpu = crate::runner::RunRequest::files(

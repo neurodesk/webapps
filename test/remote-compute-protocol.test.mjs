@@ -156,6 +156,7 @@ test('a server started with --cpu runs nesvor on the CPU', { skip: external && !
     assert.deepEqual(done.outputs.map(output => output.name), ['volume.nii.gz', 'log.txt']);
     const log = await (await client.output(submitted.id, 'log.txt')).text();
     assert.match(log, /--device -1/);
+    assert.doesNotMatch(log, /--output-json/);
   } finally {
     await cpuServer?.close();
   }

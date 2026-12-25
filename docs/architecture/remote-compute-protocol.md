@@ -270,7 +270,9 @@ below.
 
 Outputs: `volume.nii.gz` and `log.txt` (the command line, then the complete stdout
 and stderr of the tool). Servers up to 0.4.20261218 also list `result.json`; clients
-ignore it. A failed job still exposes `log.txt` through the events
+ignore it. Older versions of the NeSVoR app, for example in an installed desktop suite,
+always fetch `result.json` and show an error with newer servers, so update the app before
+the server. A failed job still exposes `log.txt` through the events
 stream's log lines and in `GET /jobs/{id}`'s `error.message`.
 
 ## Progress mapping for `nesvor`

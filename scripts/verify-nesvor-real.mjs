@@ -21,7 +21,10 @@ export function requireScientificBackend(info, expectedImage) {
   if (tool?.version !== '0.5.0' || tool.image !== expectedImage) throw new Error('Backend NeSVoR version or container digest differs from the pinned release.');
 }
 
-/** `command` is the `nesvor` command line that the server must have run. */
+/**
+ * `command` is the `nesvor` command line that the server must have run. It holds the settings
+ * that were sent, not all those NeSVoR ended up with: the pinned image fixes its defaults.
+ */
 export function validateScientificOutput(bytes, command, log, options) {
   const volume = readVolume(arrayBuffer(Buffer.from(bytes)));
   const spacing = [0, 1, 2].map(column => Math.hypot(...volume.affine.slice(0, 3).map(row => row[column])));
@@ -39,7 +42,8 @@ export function validateScientificOutput(bytes, command, log, options) {
     sum += value;
   }
   if (!(maximum > minimum) || !(maximum > 0)) throw new Error('Reconstruction is empty or constant.');
-  const ran = /\bargv: (.*)/.exec(log)?.[1];
+  if (log.includes('simulated run of:')) throw new Error('Scientific validation refuses a simulated run.');
+  const ran = /^.*\[INFO\] argv: ([^\r\n]*)/m.exec(log)?.[1];
   if (ran !== command) throw new Error(`The server ran an unexpected command line: ${ran ?? 'none in the log'}`);
   if (log.includes('running in CPU mode')) throw new Error('NeSVoR did not run on CUDA.');
   for (const stage of ['Registration starts', 'NeSVoR training starts', 'Results saving starts']) {

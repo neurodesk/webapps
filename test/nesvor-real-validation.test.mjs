@@ -33,6 +33,9 @@ test('output gate checks numerical sanity, affine spacing and the command line t
   assert.throws(() => validateScientificOutput(good, command, logOf(commandWith({ ...options, iterations: 100 })), options), /command line: .*--n-iter 100 /);
   assert.throws(() => validateScientificOutput(good, command, `${log}NeSVoR is running in CPU mode.`, options), /CUDA/);
   assert.throws(() => validateScientificOutput(good, command, 'fake output', options), /none in the log/);
+  assert.throws(() => validateScientificOutput(good, command, `argv: ${command}\n`, options), /none in the log/, 'only the server writes the line at INFO level');
+  assert.doesNotThrow(() => validateScientificOutput(good, command, log.replaceAll('\n', '\r\n'), options));
+  assert.throws(() => validateScientificOutput(good, command, `${log}2026-01-01 10:00:01 [INFO] simulated run of: ${command}\n`, options), /refuses a simulated run/);
   assert.throws(() => validateScientificOutput(good, command, log.replace('Registration starts', ''), options), /log is missing Registration/);
   assert.throws(() => validateScientificOutput(good, command, log, { ...options, outputResolution: 1 }), /spacing/);
 });
