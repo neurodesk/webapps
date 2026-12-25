@@ -5,6 +5,7 @@ import ortMjsUrl from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url";
 import { fetchModel } from "@neurodesk/webapp-components/worker";
 import { loadDegibbs, sliceAxes } from "@neurodesk/degibbs";
 import degibbsWasmUrl from "@neurodesk/degibbs/wasm?url";
+import { correctVolumes } from "@neurodesk/degibbs/pool";
 import { loadDwidenoise } from "@neurodesk/dwidenoise";
 import dwidenoiseWasmUrl from "@neurodesk/dwidenoise/wasm?url";
 import { loadSdc } from "@neurodesk/sdc";
@@ -54,6 +55,7 @@ const log = (message, channel = "technical") => self.postMessage({ type: "log", 
 const progress = (value, message) => self.postMessage({ type: "progress", value, message });
 
 let degibbsPromise = null;
+let gibbsPoolFailed = false;
 let dwidenoisePromise = null;
 let sdcPromise = null;
 let shorelinePromise = null;
@@ -64,6 +66,20 @@ let lastLabelScheme = "auto";
 function getDegibbs() {
   degibbsPromise ??= loadDegibbs(fetch(degibbsWasmUrl));
   return degibbsPromise;
+}
+
+/** One volume is corrected on this thread, and so is a series if this browser cannot run workers inside this one. */
+async function removeRinging(data, dims, frames, axes) {
+  if (frames > 1 && !gibbsPoolFailed) {
+    try {
+      return await correctVolumes({ data, dims, frames, axes, startTimeoutMs: 10_000 });
+    } catch (error) {
+      gibbsPoolFailed = true;
+      log(`Gibbs correction continues on one thread: ${error.message}`);
+    }
+  }
+  const { degibbs } = await getDegibbs();
+  return degibbs(data, dims, frames, { axes });
 }
 
 function getDwidenoise() {
@@ -135,9 +151,7 @@ function gridsMatch(volA, volB, tol = 1e-2) {
 function createEngines() {
   return {
     async degibbs(dwiVol, onLog) {
-      const { degibbs } = await getDegibbs();
-      const axes = sliceAxes("k");
-      const corrected = degibbs(dwiVol.data, dwiVol.dims.slice(0, 3), dwiVol.dims[3] ?? 1, { axes });
+      const corrected = await removeRinging(dwiVol.data, dwiVol.dims.slice(0, 3), dwiVol.dims[3] ?? 1, sliceAxes("k"));
       onLog("Applied mrdegibbs ringing removal", "technical");
       return { ...dwiVol, data: corrected };
     },
@@ -603,13 +617,14 @@ function serializeOutputs(out) {
     bundleFiles["DTI_tensor.nii.gz"] = writeNiftiBuffer({ dims: out.tensor.tensor.dims, affine: out.tensor.tensor.affine, data: out.tensor.tensor.data, datatype: "float32" });
   }
   if (out.segmentation) {
+    // An edit is applied by tracking again, which needs the diffusion stacks
     pushArtifact(
       "labels",
       "labels",
       "muscle_segmentation.nii.gz",
       `Muscle labels (${out.rois.length} ROIs)`,
       writeNiftiBuffer({ dims: out.segmentation.dims, affine: out.segmentation.affine, data: out.segmentation.data, datatype: "uint16" }),
-      { kind: "labels", editable: true, dims: out.segmentation.dims.slice(0, 3), affine: Array.from(out.segmentation.affine) },
+      { kind: "labels", editable: Boolean(out.dtiStitched), dims: out.segmentation.dims.slice(0, 3), affine: Array.from(out.segmentation.affine) },
     );
   }
 

@@ -4,9 +4,22 @@ import { verifyOffline } from "../test/offline.mjs";
 import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { gunzipSync, unzipSync } from "fflate";
+import { writeNiftiBuffer } from "@neurodesk/limbstack/nifti";
 import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = [...regressionFixtures('limbstack'), ...JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"))];
+
+/** A small volume with a bright cylinder. */
+const nifti = (name, outside, inside, z = 0) => ({
+  name,
+  mimeType: "application/octet-stream",
+  buffer: Buffer.from(writeNiftiBuffer({
+    dims: [32, 32, 8],
+    affine: [2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 5, z, 0, 0, 0, 1],
+    data: Float32Array.from({ length: 8192 }, (_, i) => (Math.hypot((i % 32) - 16, (Math.floor(i / 32) % 32) - 16) < 10 ? inside : outside)),
+    datatype: "float32",
+  })),
+});
 
 test.describe("LimbStack MRI", () => {
   test("boots into workspace with COOP/COEP cross-origin isolation active", async ({ page }) => {
@@ -37,6 +50,7 @@ test.describe("LimbStack MRI", () => {
     await expect(page.locator("#fileInfo")).toContainText("UTE 2");
     await expect(page.locator("#fileInfo")).toContainText("DTI 3 AP+PA");
     await expect(page.locator("#runButton")).toBeEnabled();
+    const preview = await page.locator("#gl1").screenshot();
 
     // Run full multi-stack processing with real WASM engines (mrdegibbs, PyHySCO, Shoreline, Greedy)
     await page.locator("#tractSettings > summary").click();
@@ -48,6 +62,8 @@ test.describe("LimbStack MRI", () => {
     }, null, { timeout: 120_000 });
     expect((await outputsAtFullProgress.jsonValue()).outputs).toBeGreaterThan(0);
     await expect(page.locator("#statusText")).toContainText("Done");
+    await expect(page.locator("#technicalLog")).toContainText("Applied mrdegibbs ringing removal");
+    await expect(page.locator("#technicalLog")).not.toContainText("Gibbs correction continues on one thread");
     await expect(page.locator("#outputSection")).toHaveAttribute("open", "");
 
     // Verify LabelLegend rendered color swatches for GM and SOL and NiiVue viewer loaded output
@@ -67,8 +83,14 @@ test.describe("LimbStack MRI", () => {
     // Open the built-in MaskEditor on the limb body mask and cancel cleanly
     await editButtons.first().click();
     await expect(page.getByRole("button", { name: "Apply" })).toBeVisible({ timeout: 10_000 });
+    // Nothing may replace the results or start a run under an open edit
+    for (const id of ["runButton", "retrackButton", "downloadAllButton", "openTractStudio", "imageInput", "segInput", "transformInput"]) {
+      await expect(page.locator(`#${id}`)).toBeDisabled();
+    }
     await page.getByRole("button", { name: "Cancel" }).click();
     await expect(page.getByRole("button", { name: "Apply" })).toBeHidden({ timeout: 5_000 });
+    await expect(page.locator("#runButton")).toBeEnabled();
+    await expect(page.locator("#openTractStudio")).toBeEnabled();
 
     // Verify Shoreline + PyHySCO + Greedy succeeded without falling back silently or viewer render errors
     const logText = await page.locator("#technicalLog").textContent();
@@ -115,7 +137,152 @@ test.describe("LimbStack MRI", () => {
     await page.locator("#retrackButton").click();
     await expect(page.locator("#statusText")).toContainText("Tractography updated", { timeout: 30_000 });
 
+    // A painted label edit survives a click on another result, and Apply puts it in the outputs
+    const labels = () => downloadOutput(page, '#resultList [data-stage="labels"] .nd-download-btn').then(({ bytes }) => gunzipSync(new Uint8Array(bytes)));
+    const before = await labels();
+    await editButtons.last().click();
+    await expect(page.getByRole("button", { name: "Apply" })).toBeVisible({ timeout: 10_000 });
+    await page.locator('.nd-view-tab[data-view="coronal"]').click();
+    const canvas = await page.locator("#gl1").boundingBox();
+    await page.mouse.move(canvas.x + canvas.width * 0.1, canvas.y + canvas.height * 0.1);
+    await page.mouse.down();
+    await page.mouse.move(canvas.x + canvas.width * 0.7, canvas.y + canvas.height * 0.7, { steps: 12 });
+    await page.mouse.up();
+    await page.locator('#resultList [data-stage="fa"] .nd-view-btn').click();
+    await page.getByRole("button", { name: "Apply" }).click();
+    await expect(page.locator("#statusText")).toContainText("Tractography updated", { timeout: 30_000 });
+    expect(Buffer.from(await labels()).equals(Buffer.from(before))).toBe(false);
+
+    // Cancelling a new run drops the tractography state, so label editing is refused before anyone draws
+    await page.locator("#runButton").click();
+    await page.locator("#cancelButton").click();
+    await expect(page.locator("#statusText")).toContainText("Processing cancelled");
+    await expect(page.locator("#retrackButton")).toBeDisabled();
+    await editButtons.last().click();
+    await expect(page.locator("#statusText")).toContainText("Process the study again");
+    await expect(page.getByRole("button", { name: "Apply" })).toBeHidden();
+
+    // A new study replaces the old results while the tracts still load, the report waits for them and its tab is open
+    await page.evaluate(() => {
+      const send = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function (...args) {
+        if (args[0]?.type || globalThis.releaseView) send.apply(this, args); // the app's own workers have a type
+        else globalThis.releaseView = () => send.apply(this, args);
+      };
+    });
+    await page.locator('#resultList [data-stage="tracts"] .nd-view-btn').click();
+    await page.waitForFunction(() => globalThis.releaseView);
+    await page.locator('#resultList [data-stage="metrics"] .nd-view-btn').click();
+    await page.locator('.nd-view-tab[data-view="report"]').click();
+    await expect(page.locator("#metricsBody")).toContainText("Soleus");
+    const loaded = selectExample(page, "synthetic-lower-limb");
+    await expect(page.locator("#resultList [data-stage]")).toHaveCount(0, { timeout: 30_000 });
+    const early = await Promise.race([loaded.then(() => true), page.waitForTimeout(3000)]);
+    expect(early, "the new study waits for the view in progress").toBeUndefined();
+    await page.evaluate(() => globalThis.releaseView());
+    await loaded;
+    await expect(page.locator("#reportView")).toBeHidden();
+    await expect(page.locator("#metricsBody tr")).toHaveCount(0);
+    await page.locator("#technicalLog .nd-console-title").click(); // opened by the refusal above, it makes the viewer smaller
+    await expect.poll(async () => (await page.locator("#gl1").screenshot()).equals(preview)).toBe(true);
+
     expect(errors).toEqual([]);
+  });
+
+  test("added masks replace the label map, and a scan is not taken for a transform", async ({ page }) => {
+    const fixture = regressionFixtures("limbstack")[0];
+    const files = fixture.files.filter(({ name }) => /fse|label/i.test(name));
+    const status = page.locator("#statusText");
+    await page.goto("./");
+    await addRegressionFixture(page, { ...fixture, id: "no-diffusion", files });
+    await selectExample(page, "no-diffusion");
+    await page.locator("#transformInput").setInputFiles(nifti("Ax_T1_FSE_Leg4.nii", 1, 200));
+    await expect(status).toContainText("No Slicer transform found");
+    await expect(page.locator("#fileInfo")).toContainText("3 stacks");
+
+    await page.locator("#segInput").setInputFiles([nifti("left_GM.nii", 0, 1), nifti("right_GM.nii", 0, 1)]);
+    await expect(status).toContainText("Added 2 muscle segmentation file(s)");
+    await page.locator("#runButton").click();
+    await expect(status).toContainText("Done", { timeout: 60_000 });
+    await expect(page.locator("#technicalLog")).toContainText("muscle_labels.nii.gz is not used");
+    await expect(page.locator("#metricsBody")).toContainText("GM_L");
+    await expect(page.locator("#metricsBody")).toContainText("GM_R");
+    await expect(page.locator('#resultList [data-stage="labels"]')).toHaveCount(0);
+  });
+
+  test("a study without diffusion offers no label edit, and stays locked while transforms are read", async ({ page }) => {
+    const fixture = regressionFixtures("limbstack")[0];
+    const files = fixture.files.filter(({ name }) => /fse|label/i.test(name));
+    await page.goto("./");
+    await addRegressionFixture(page, { ...fixture, id: "no-diffusion", files });
+    await selectExample(page, "no-diffusion");
+    await expect(page.locator("#fileInfo")).toContainText("labels loaded");
+    await page.locator("#runButton").click();
+    await expect(page.locator("#statusText")).toContainText("Done", { timeout: 60_000 });
+    await expect(page.locator('#resultList [data-stage="labels"]')).toBeVisible();
+    await expect(page.locator("#resultList").getByRole("button", { name: "Edit" })).toHaveCount(1);
+
+    // Files that are still being read cannot end up in the next study
+    await page.evaluate(() => {
+      const read = File.prototype.arrayBuffer;
+      File.prototype.arrayBuffer = async function () {
+        await new Promise((resolve) => { globalThis.finishReading = resolve; });
+        return read.call(this);
+      };
+    });
+    const transform = { name: "leg.tfm", mimeType: "text/plain", buffer: Buffer.from("#Insight Transform File V1.0\n") };
+    await page.locator("#transformInput").setInputFiles(transform);
+    await page.waitForFunction(() => globalThis.finishReading);
+    await expect(page.locator("#imageInput")).toBeDisabled();
+    await expect(page.locator("#runButton")).toBeDisabled();
+    await page.locator("#cancelButton").click();
+    await page.evaluate(() => globalThis.finishReading());
+    await expect(page.locator("#statusText")).toContainText("Import cancelled");
+    await expect(page.locator("#imageInput")).toBeEnabled();
+
+    await page.locator("#transformInput").setInputFiles(transform);
+    await page.evaluate(() => globalThis.finishReading());
+    await expect(page.locator("#statusText")).toContainText("Added 1 Slicer transform file(s)");
+    await expect(page.locator("#runButton")).toBeEnabled();
+  });
+
+  test("a drop with a table and an automation run both use their own study", async ({ page }) => {
+    const image = (leg) => nifti(`Ax_T1_FSE_Leg${leg}.nii`, 1, 200, leg * 30);
+    const loaded = (study) => expect(page.locator("#statusText")).toContainText(`Loaded ${study} `);
+    await page.goto("./");
+    await page.locator("#imageInput").setInputFiles([image(1), image(2)]);
+    await loaded("2 stacks");
+    await page.evaluate(([name, base64]) => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(["id,age"], "demographics.csv"));
+      transfer.items.add(new File([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], name));
+      document.body.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    }, [image(3).name, image(3).buffer.toString("base64")]);
+    await loaded("1 stack");
+
+    // The user opens another study while the run still reads its transform
+    const transfer = page.locator("#neurodesk-input-transfer");
+    const automation = (command, request) =>
+      page.evaluate((args) => globalThis.neurodeskAutomation.dispatch(...args), [command, request]);
+    await transfer.setInputFiles(image(3));
+    await automation("adopt", { role: "images" });
+    await transfer.setInputFiles({ name: "leg.tfm", mimeType: "text/plain", buffer: Buffer.from("1 0 0 0\n0 1 0 0\n0 0 1 0\n0 0 0 1\n") });
+    await automation("adopt", { role: "transform" });
+    await page.evaluate(() => {
+      const read = File.prototype.arrayBuffer;
+      let reads = 0; // the first is for the checksum in the report
+      File.prototype.arrayBuffer = async function () {
+        if (this.name === "leg.tfm" && ++reads === 2) await new Promise((resolve) => { globalThis.finishReading = resolve; });
+        return read.call(this);
+      };
+    });
+    await automation("start", { operation: "process", parameters: { segmentationMode: "none" } });
+    await page.waitForFunction(() => globalThis.finishReading);
+    await page.locator("#imageInput").setInputFiles([image(1), image(2)]);
+    await loaded("2 stacks");
+    await page.evaluate(() => globalThis.finishReading());
+    await expect.poll(async () => (await automation("snapshot")).state, { timeout: 30_000 }).toBe("succeeded");
+    await expect(page.locator("#fileInfo")).toContainText("1 stack ");
   });
 
   test("handles example download failure and retries cleanly", async ({ page }) => {
@@ -141,6 +308,29 @@ test.describe("LimbStack MRI", () => {
     await expect(page.locator("#fileInfo")).toContainText("3 stacks");
     await expect(page.locator("#runButton")).toBeEnabled();
   });
+
+  for (const [name, script] of [["crash", 'throw new Error("refused")'], ["never answer", ""]]) {
+    test(`Gibbs correction finishes on one thread when its workers ${name}`, async ({ page }) => {
+      test.setTimeout(90_000);
+      await page.route(/pipeline-worker-[^/]*\.js/, async (route) => {
+        const response = await route.fetch();
+        const workers = `const Native = self.Worker;
+          const url = URL.createObjectURL(new Blob([${JSON.stringify(script)}], { type: "text/javascript" }));
+          self.Worker = class extends Native {
+            constructor(script, options) { super(/\\/worker-/.test(script) ? url : script, options); }
+          };`; // only the Gibbs workers; the distortion correction starts others
+        await route.fulfill({ response, body: `${workers}\n${await response.text()}` });
+      });
+      const fixture = regressionFixtures("limbstack")[0];
+      const files = fixture.files.filter((file) => /12dir_AP_Leg[12]/.test(file.name));
+      await page.goto("./");
+      await addRegressionFixture(page, { ...fixture, id: "diffusion", files });
+      await selectExample(page, "diffusion");
+      await page.locator("#runButton").click();
+      await expect(page.locator("#statusText")).toContainText("Done", { timeout: 60_000 });
+      await expect(page.locator("#technicalLog")).toContainText("Gibbs correction continues on one thread");
+    });
+  }
 
   test("cancelling an in-flight example download leaves UI clean and allows retry", async ({ page }) => {
     const example = examples[0];

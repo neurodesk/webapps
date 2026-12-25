@@ -2013,6 +2013,7 @@ apps:
     modalities: [microscopy, mri]
     inputs: [nifti, tiff, png, jpeg]
     hardware: webgpu-optional
+    remote_compute: true
     legacy_domain: null
     runtime: react-vite
     model_manifest: null

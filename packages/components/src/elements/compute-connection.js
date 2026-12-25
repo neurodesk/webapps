@@ -1,7 +1,22 @@
 import { defineElement, upgradeProperties } from './define.js';
 import { createComputeClient, describeConnectionError, normalizeBaseUrl } from '../compute/client.js';
+import { PAIRING_CODE_REJECTED } from '../compute/errors.js';
+import { bindInfoTooltips, renderInfoIcon } from '../ui/bindInfoTooltips.js';
 
 let nextId = 0;
+
+const SETUP = 'Download and set up compute server';
+const JOBS_HINT = 'Keep this tab open and save results: finished jobs are deleted after 1 hour by default. ';
+const JOBS_HELP = 'The server ties your jobs to this tab. If you close the tab or disconnect, you lose access to them, '
+  + 'even to a job that is still running, and pairing again does not bring them back. '
+  + 'The Standalone dialog shows how to make the server keep finished jobs longer.';
+
+function describeGpu(info, tool) {
+  if (info.gpu?.available) return info.gpu.name || 'GPU available';
+  if (info.runner === 'slurm') return '';
+  if (tool?.gpuOptional) return 'no GPU visible, runs on the CPU';
+  return tool?.gpuRequired === false ? 'no GPU needed' : 'no GPU visible';
+}
 
 /** Paired credentials live in tab session storage and are cleared on disconnect. */
 export function defineComputeConnection(view = globalThis.window) {
@@ -12,7 +27,9 @@ export function defineComputeConnection(view = globalThis.window) {
     #connect;
     #disconnect;
     #message;
-    #detail;
+    #jobsHint;
+    #setup;
+    #jobs = true;
     #client = null;
     #info = null;
     #state = 'idle';
@@ -27,12 +44,15 @@ export function defineComputeConnection(view = globalThis.window) {
       this.#initialize();
       this.#connect.addEventListener('click', this.#onConnect);
       this.#disconnect.addEventListener('click', this.#onDisconnect);
+      this.#setup.addEventListener('click', this.#onSetup);
+      bindInfoTooltips(this);
       this.#restore();
     }
 
     disconnectedCallback() {
       this.#connect?.removeEventListener('click', this.#onConnect);
       this.#disconnect?.removeEventListener('click', this.#onDisconnect);
+      this.#setup?.removeEventListener('click', this.#onSetup);
       this.#controller?.abort();
     }
 
@@ -40,12 +60,14 @@ export function defineComputeConnection(view = globalThis.window) {
       if (this.#address) this.#sync();
     }
 
-    configure({ createClient, autodetect, fetch, tool, beforeDisconnect } = {}) {
+    configure({ createClient, autodetect, fetch, tool, jobs, beforeDisconnect } = {}) {
       if (tool !== undefined) this.setAttribute('tool', tool);
       if (createClient) this.#createClient = createClient;
       if (autodetect !== undefined) this.#autodetect = Boolean(autodetect);
       if (fetch) this.#fetch = fetch;
+      if (jobs !== undefined) this.#jobs = Boolean(jobs);
       if (beforeDisconnect !== undefined) this.#beforeDisconnect = typeof beforeDisconnect === 'function' ? beforeDisconnect : null;
+      if (this.#address) this.#sync();
       return this;
     }
 
@@ -115,7 +137,8 @@ export function defineComputeConnection(view = globalThis.window) {
         if (info?.service !== 'neurodesk-compute') return false;
         this.#address.value = origin;
         this.#persist();
-        this.#show('info', `This page is served by a compute server at ${new URL(origin).host}. Enter its access token to connect.`);
+        this.#sync();
+        this.#show('info', `This page is served by a compute server at ${new URL(origin).host}. Enter its pairing code to connect.`);
         return true;
       } catch {
         return false;
@@ -150,9 +173,7 @@ export function defineComputeConnection(view = globalThis.window) {
         if (info?.service !== 'neurodesk-compute') throw new Error(`${baseUrl} is not a Neurodesk compute server`);
         if (!Array.isArray(info.tools)) {
           this.#session(baseUrl, '');
-          this.#set('error', pairingCode || savedToken
-            ? 'The server rejected the access token. Copy the token printed when the server started.'
-            : 'The server needs an access token. Copy the token printed when the server started.');
+          this.#set('error', this.#pairingProblem(pairingCode, savedToken));
           return null;
         }
         this.#token.value = '';
@@ -164,10 +185,14 @@ export function defineComputeConnection(view = globalThis.window) {
         return client;
       } catch (error) {
         if (controller.signal.aborted) return null;
-        if (error.status === 401) this.#session(baseUrl, '');
+        if (error.status === 401) {
+          this.#session(baseUrl, '');
+          this.#set('error', this.#pairingProblem(pairingCode, savedToken));
+          return null;
+        }
         const pageOrigin = this.ownerDocument.defaultView?.location?.origin || '';
         const isDesktopOffline = Boolean(this.ownerDocument.documentElement?.hasAttribute('data-neurodesk-offline'));
-        this.#set('error', describeConnectionError(error, { pageOrigin, baseUrl, isDesktopOffline }).message);
+        this.#set('error', describeConnectionError(error, { pageOrigin, baseUrl, isDesktopOffline, setupSteps: this.#setup.hidden ? '' : SETUP }).message);
         return null;
       }
     }
@@ -196,16 +221,38 @@ export function defineComputeConnection(view = globalThis.window) {
       this.disabled = value;
     }
 
+    #pairingProblem(pairingCode, savedToken) {
+      if (savedToken) return 'This tab is no longer paired with the server. Enter the pairing code to connect again.';
+      if (pairingCode) return PAIRING_CODE_REJECTED;
+      return 'Enter the pairing code. The server prints it after “pair code:” when it starts.';
+    }
+
+    #tool(info) {
+      if (!this.#jobs) return undefined;
+      const selected = this.getAttribute('tool');
+      return selected ? info?.tools?.find(item => item.id === selected) : info?.tools?.[0];
+    }
+
+    /** Whether the connected server lacks the GPU this app's jobs need. Slurm jobs get theirs from the cluster. */
+    get missingGpu() {
+      const info = this.#info;
+      if (!info || info.simulated || info.runner === 'slurm' || info.gpu?.available) return false;
+      return Boolean(this.#tool(info)?.gpuRequired);
+    }
+
     #describe(info) {
       const selected = this.getAttribute('tool');
-      const tool = selected ? info.tools?.find(item => item.id === selected) : info.tools?.[0];
-      const gpu = info.gpu?.available ? (info.gpu.name || 'GPU available') : 'no GPU visible';
+      const tool = this.#tool(info);
       const parts = [`Connected to ${new URL(this.#client.baseUrl).host}`];
-      if (selected && !tool) parts.push(`${selected} unavailable`);
-      if (tool) parts.push(`${tool.id} ${tool.version}`);
-      parts.push(`${info.runner || 'unknown runner'}, ${gpu}`);
+      if (this.#jobs) {
+        if (selected && !tool) parts.push(`${selected} unavailable`);
+        if (tool) parts.push(`${tool.id} ${tool.version}`);
+        parts.push([info.runner || 'unknown runner', describeGpu(info, tool)].filter(Boolean).join(', '));
+      }
       const text = parts.join(' · ');
-      return info.simulated ? `${text}. Simulated mode: results are placeholders, not scientific results.` : text;
+      if (info.simulated) return `${text}. Simulated mode: results are placeholders, not scientific results.`;
+      if (this.missingGpu) return `${text}. These jobs normally need an NVIDIA GPU. Run ./neurodesk-compute doctor on the server to check it.`;
+      return text;
     }
 
     #restore() {
@@ -229,6 +276,7 @@ export function defineComputeConnection(view = globalThis.window) {
       }
       if (!this.#address.value) void this.detect();
       else if (this.#session(this.#address.value)) this.#show('info', 'A paired session is available in this tab. Connect to recover its jobs.');
+      this.#sync();
     }
 
     #session(baseUrl, token) {
@@ -261,7 +309,7 @@ export function defineComputeConnection(view = globalThis.window) {
     #set(state, message) {
       this.#state = state;
       this.dataset.state = state;
-      const tone = { connected: 'success', simulated: 'warning', error: 'error', connecting: 'info', idle: '', info: 'info' }[state] ?? '';
+      const tone = { connected: this.missingGpu ? 'warning' : 'success', simulated: 'warning', error: 'error', connecting: 'info', idle: '', info: 'info' }[state] ?? '';
       this.#show(tone, message);
       this.#sync();
       this.dispatchEvent(new window.CustomEvent('nd-compute-change', {
@@ -285,6 +333,21 @@ export function defineComputeConnection(view = globalThis.window) {
       this.#connect.hidden = connected;
       this.#disconnect.hidden = !connected;
       this.#disconnect.disabled = this.disabled;
+      // The code is spent once the tab is paired.
+      this.#token.closest('.nd-field').hidden = connected;
+      this.#setup.hidden = !this.#jobs || connected || this.#servedHere();
+      this.#setup.disabled = this.disabled;
+      // A single-owner server shows every pairing the same projects and keeps them.
+      this.#jobsHint.hidden = !this.#jobs || !connected || this.#info?.ownership === 'single';
+    }
+
+    /** Whether this page comes from the compute server it names, so one is already set up. */
+    #servedHere() {
+      try {
+        return normalizeBaseUrl(this.#address.value) === this.ownerDocument.defaultView?.location?.origin;
+      } catch {
+        return false;
+      }
     }
 
     #initialize() {
@@ -316,7 +379,6 @@ export function defineComputeConnection(view = globalThis.window) {
       this.#token.type = 'password';
       this.#token.id = `${id}-token`;
       this.#token.autocomplete = 'off';
-      this.#token.placeholder = 'Token printed by neurodesk-compute';
       this.#connect = doc.createElement('button');
       this.#connect.type = 'button';
       this.#connect.className = 'nd-btn nd-btn-secondary';
@@ -333,15 +395,20 @@ export function defineComputeConnection(view = globalThis.window) {
       this.#message.className = 'nd-message';
       this.#message.setAttribute('role', 'status');
       this.#message.textContent = 'Not connected. Processing runs on the compute server you name here.';
-      this.#detail = doc.createElement('p');
-      this.#detail.className = 'nd-hint';
-      this.#detail.hidden = true;
+      this.#jobsHint = doc.createElement('p');
+      this.#jobsHint.className = 'nd-hint';
+      this.#jobsHint.append(JOBS_HINT, renderInfoIcon(JOBS_HELP, { label: 'About keeping results', button: true }, doc));
+      this.#setup = doc.createElement('button');
+      this.#setup.type = 'button';
+      this.#setup.className = 'nd-btn nd-btn-secondary nd-btn-sm';
+      this.#setup.textContent = SETUP;
       this.append(
         field('Server address', this.#address, 'The address printed when neurodesk-compute starts, for example https://192.168.1.20:8765.'),
-        field('Pairing code', this.#token),
+        field('Pairing code', this.#token, 'The server prints it after “pair code:” when it starts.'),
         row,
         this.#message,
-        this.#detail,
+        this.#jobsHint,
+        this.#setup,
       );
       this.dataset.state = this.#state;
       this.#sync();
@@ -365,6 +432,13 @@ export function defineComputeConnection(view = globalThis.window) {
 
     #onDisconnect = () => {
       this.disconnect();
+    };
+
+    // The shell's Standalone dialog holds the setup steps (registry/standalone.json, computeServer).
+    #onSetup = () => {
+      // Safari does not focus a clicked button; the dialog returns focus to what had it.
+      this.#setup.focus({ preventScroll: true });
+      this.ownerDocument.querySelector('[data-neurodesk-shell-control="standalone"]')?.click();
     };
   }, view);
 }

@@ -67,7 +67,6 @@ $('viewer').append(log);
 const info = createInfoDialog();
 $('aboutBtn').onclick = () => info.open('About NeSVoR', $('aboutContent'));
 $('privacyBtn').onclick = () => info.open('Privacy', $('privacyContent'));
-$('standaloneLink').onclick = () => document.querySelector('[data-neurodesk-shell-control="standalone"]')?.click();
 
 // 4. State.
 const rows = [];
@@ -130,16 +129,16 @@ function show(file, label) {
 }
 
 // 5. Compute server connection.
-const connection = createComputeConnection({ id: 'computeConnection', storageKey: 'nesvor.compute', autodetect: false });
+const connection = createComputeConnection({ id: 'computeConnection', storageKey: 'nesvor.compute', autodetect: false, tool: 'nesvor' });
 $('computeControl').append(connection);
 connection.addEventListener('nd-compute-change', ({ detail }) => {
   const badge = $('computeBadge');
   const labels = { connected: 'connected', simulated: 'simulated', connecting: 'connecting', error: 'not connected' };
-  badge.textContent = labels[detail.state] || '';
+  badge.textContent = connection.missingGpu ? 'no GPU' : labels[detail.state] || '';
   badge.hidden = !badge.textContent;
   if (detail.state === 'connected' || detail.state === 'simulated') {
-    $('computeSection').open = false;
-    log.log(`Compute server ready: ${connection.message.textContent}`, detail.state === 'simulated' ? 'warning' : 'success');
+    const warning = detail.state === 'simulated' || connection.missingGpu;
+    log.log(`Compute server: ${connection.message.textContent}`, warning ? 'warning' : 'success');
   } else if (detail.state === 'idle') {
     $('computeSection').open = true;
   }

@@ -162,6 +162,7 @@ The examples use pinned spinal-cord reference cases (axial T2* gray-matter and T
 ## Native mask analysis
 
 - `SctAnalysis` owns independent mask inputs, compute jobs and unchanged native artifacts. It uses the shared compute connection/client and works without an anatomy image. Selecting or generating a mask never submits a job.
+- The setup steps in the Standalone dialog come from this app's `computeServer` entry in `registry/standalone.json`; the shared connection panel's **Download and set up compute server** button opens them. When a control named there in `**bold**` changes its label, change the entry too (`test/standalone.test.mjs`).
 - `analysis-spec.js` is the Node reference server's schema; `exes/compute-server/src/tools/sct.rs` mirrors it. Update the protocol document before changing either. `test:analysis` and the shared protocol suite cover it.
 - Native analysis uses the pinned registry container, whose tag is `7.3.3` but whose `sct_version` reports `7.3`. `test:analysis` fails unless the image and version agree across `analysis-spec.js`, `sct.rs`, `registry/neurocontainers.json`, the protocol document and both READMEs. Docker and simulation advertise the tool; native/Apptainer do not guarantee this dependency pin. Simulation is a transport test only.
 - Cord morphometry preserves upstream CSV bytes. Lesion analysis preserves upstream XLSX, pickle and label NIfTI bytes; label compression follows the uploaded lesion mask. Do not rename a derived table CSV as native output.
