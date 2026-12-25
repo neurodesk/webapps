@@ -133,6 +133,8 @@ jobs:
           - os: macos-15
             platform: macos-arm64
     runs-on: ${{ matrix.os }}
+    # One OIDC subject for every release tag: docs/architecture/windows-signing.md.
+    environment: ${{ matrix.platform == 'windows-x64' && github.event_name != 'pull_request' && vars.WINDOWS_SIGNING_ENABLED == 'true' && 'windows-signing' || '' }}
     timeout-minutes: 60
     permissions:
       contents: read
