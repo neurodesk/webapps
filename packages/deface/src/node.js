@@ -186,6 +186,7 @@ export async function defaceImage({
   const mindgrab = engine === 'mindgrab' ? await loadMindgrab() : undefined;
   const started = performance.now();
   const result = await deface({ input: bytes, method, template, niimath, mindgrab, onProgress });
+  for (const warning of result.warnings ?? []) onProgress(`Warning: ${warning}`);
   const files = [result.image, ...(result.mask ? [result.mask] : [])];
   await publish(destination, files);
   return {

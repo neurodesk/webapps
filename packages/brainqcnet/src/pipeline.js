@@ -5,7 +5,7 @@
 // browser and any other runtime.
 import manifest from '../model.manifest.json' with { type: 'json' };
 import { IMG_SIZE, cropToForeground, modelSlice, readVolume, slicePlan, volumeFromNifti, writeInputTensor } from './slices.js';
-import { summarize } from './summary.js';
+import { DEFAULT_AREAS, DEFAULT_METHOD, summarize, validateAreasForDims } from './summary.js';
 
 export { manifest };
 export const MODEL = Object.freeze({ ...manifest.assets[0], url: manifest.base_url + manifest.assets[0].filename });
@@ -26,6 +26,7 @@ export * from './summary.js';
  */
 export async function runBrainQCNet(volume, { classify, batchSize = 4, method, areas, signal, onProgress }) {
   const cropped = cropToForeground(volume);
+  validateAreasForDims(cropped.dims, areas ?? DEFAULT_AREAS, method ?? DEFAULT_METHOD);
   const plan = [...slicePlan(cropped)];
   const predictions = [];
   const input = new Float32Array(batchSize * SLICE_FLOATS);
@@ -42,7 +43,12 @@ export async function runBrainQCNet(volume, { classify, batchSize = 4, method, a
     });
     onProgress?.(predictions.length, plan.length);
   }
-  return { crop: { offset: cropped.offset, dims: cropped.dims }, predictions, summary: summarize(predictions, { method, areas }) };
+  return {
+    crop: { offset: cropped.offset, dims: cropped.dims },
+    nonFiniteVoxels: cropped.nonFiniteVoxels,
+    predictions,
+    summary: summarize(predictions, { method, areas }),
+  };
 }
 
 /**

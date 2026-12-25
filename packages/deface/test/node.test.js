@@ -7,7 +7,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { MODEL_ASSETS, checkInstallation, defaultCacheDir, downloadModels } from '../src/node.js';
 import { createFaceMask, isKept } from '../src/face-mask.js';
-import { METHODS, TEMPLATE_NAME, deface } from '../src/pipeline.js';
+import { METHODS, TEMPLATE_NAME, deface, inspectDefaceResult } from '../src/pipeline.js';
 
 const cli = fileURLToPath(new URL('../bin/deface.js', import.meta.url));
 const fixture = fileURLToPath(new URL('../../../apps/calmar/tests/fixtures/synthstrip-mini/T1.nii.gz', import.meta.url));
@@ -212,4 +212,54 @@ test('self-check runs the vendored niimath WebAssembly and loads MindGrab', asyn
   const report = await checkInstallation();
   assert.equal(report.niimathSmokeTestVoxels, 512);
   assert.equal(report.mindgrab, '1.0.0');
+});
+
+function makeSyntheticNifti({ dims = [10, 10, 10], pixdim = [2, 2, 2], qform = 1, sform = 1, fill }) {
+  const n = dims[0] * dims[1] * dims[2];
+  const bytes = new Uint8Array(352 + n * 4);
+  const view = new DataView(bytes.buffer);
+  view.setInt32(0, 348, true);
+  view.setInt16(40, 3, true);
+  view.setInt16(42, dims[0], true);
+  view.setInt16(44, dims[1], true);
+  view.setInt16(46, dims[2], true);
+  view.setInt16(70, 16, true);
+  view.setInt16(72, 32, true);
+  view.setFloat32(76, 1, true);
+  view.setFloat32(80, pixdim[0], true);
+  view.setFloat32(84, pixdim[1], true);
+  view.setFloat32(88, pixdim[2], true);
+  view.setFloat32(108, 352, true);
+  view.setFloat32(112, 1, true);
+  view.setInt16(252, qform, true);
+  view.setInt16(254, sform, true);
+  bytes.set([0x6e, 0x2b, 0x31, 0], 344);
+  const voxels = new Float32Array(bytes.buffer, 352, n);
+  for (let i = 0; i < n; i++) voxels[i] = fill(i, n);
+  return bytes;
+}
+
+test('inspectDefaceResult stays silent on ordinary defacing and warns on missing orientation or implausible removal', async () => {
+  // 50% foreground (voxels 0..499 = 100), 50% background (500..999 = 0).
+  const headIn = makeSyntheticNifti({ fill: (i) => (i < 500 ? 100 : 0) });
+
+  // Normal head defacing: 20% of foreground (100 of 500 voxels = 10% total) removed.
+  const normalOut = makeSyntheticNifti({ fill: (i) => (i >= 100 && i < 500 ? 100 : 0) });
+  const normalCheck = await inspectDefaceResult(headIn, normalOut, 'allineate');
+  assert.deepEqual(normalCheck.warnings, []);
+
+  // Missing qform & sform (Analyze-style): warns even when removal share looks normal.
+  const noFormIn = makeSyntheticNifti({ qform: 0, sform: 0, fill: (i) => (i < 500 ? 100 : 0) });
+  const noFormCheck = await inspectDefaceResult(noFormIn, normalOut, 'allineate');
+  assert.ok(noFormCheck.warnings.some((w) => /no anatomical orientation/i.test(w)));
+
+  // Tilted/failed registration: only 1.5% of total voxels (3% of foreground) removed.
+  const tinyRemovalOut = makeSyntheticNifti({ fill: (i) => (i >= 15 && i < 500 ? 100 : 0) });
+  const tinyCheck = await inspectDefaceResult(headIn, tinyRemovalOut, 'allineate');
+  assert.ok(tinyCheck.warnings.some((w) => /facial features may remain/i.test(w)));
+
+  // Abdominal/non-head scan: 70% of foreground erased.
+  const excessiveOut = makeSyntheticNifti({ fill: (i) => (i >= 350 && i < 500 ? 100 : 0) });
+  const excessiveCheck = await inspectDefaceResult(headIn, excessiveOut, 'allineate');
+  assert.ok(excessiveCheck.warnings.some((w) => /foreground tissue.*removed/i.test(w)));
 });

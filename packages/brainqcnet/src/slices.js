@@ -43,16 +43,22 @@ export function volumeFromNifti(buffer) {
   return { dims, data, precision };
 }
 
-/** crop_nii.py: the bounding box of voxels > 0, upper bounds exclusive. */
+/** crop_nii.py: the bounding box of voxels > 0, upper bounds exclusive. Non-finite voxels are zeroed so a single NaN outside the FOV does not turn every slice black. */
 export function cropToForeground(volume) {
   const [nx, ny, nz] = volume.dims;
   const lo = [nx, ny, nz];
   const hi = [-1, -1, -1];
   const { data } = volume;
+  let nonFiniteVoxels = 0;
   for (let k = 0, v = 0; k < nz; k++) {
     for (let j = 0; j < ny; j++) {
       for (let i = 0; i < nx; i++, v++) {
-        if (!(data[v] > 0)) continue;
+        const value = data[v];
+        if (!Number.isFinite(value)) {
+          nonFiniteVoxels++;
+          continue;
+        }
+        if (!(value > 0)) continue;
         if (i < lo[0]) lo[0] = i;
         if (i > hi[0]) hi[0] = i;
         if (j < lo[1]) lo[1] = j;
@@ -68,11 +74,13 @@ export function cropToForeground(volume) {
   for (let k = 0, v = 0; k < dims[2]; k++) {
     for (let j = 0; j < dims[1]; j++) {
       const row = lo[0] + nx * (lo[1] + j + ny * (lo[2] + k));
-      out.set(data.subarray(row, row + dims[0]), v);
-      v += dims[0];
+      for (let i = 0; i < dims[0]; i++, v++) {
+        const value = data[row + i];
+        out[v] = Number.isFinite(value) ? value : 0;
+      }
     }
   }
-  return { dims, data: out, precision: volume.precision, offset: lo };
+  return { dims, data: out, precision: volume.precision, offset: lo, nonFiniteVoxels };
 }
 
 export function sliceCount(volume, axis) {

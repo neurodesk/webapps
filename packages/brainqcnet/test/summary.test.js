@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { flaggedSliceMap } from '../src/pipeline.js';
+import { flaggedSliceMap, runBrainQCNet } from '../src/pipeline.js';
 import { localCsv, pyFloat, round2, roundNumpy2, subjectId, summarize, tableCsv, totCsv } from '../src/summary.js';
 
 test('round2 is Python round(x, 2): exact ties go to even', () => {
@@ -74,4 +74,24 @@ test('summaries equal transform_log_to_csv.py on random predictions', async () =
     assert.equal(totCsv(summary, 'sub-01', 12.3456), files['tot_df.csv'], label);
     for (const axis of ['x', 'y', 'z']) assert.equal(localCsv(summary, axis), files[`${axis}_results_locally.csv`], `${label}, ${axis}`);
   }
+});
+
+test('runBrainQCNet rejects too many areas before classifying any slice and names the axis and limit', async () => {
+  const dims = [10, 12, 12];
+  const data = new Float64Array(dims[0] * dims[1] * dims[2]).fill(50);
+  let classifyCalls = 0;
+  const classify = async (_input, count) => {
+    classifyCalls += 1;
+    return new Float32Array(count * 2);
+  };
+  await assert.rejects(
+    runBrainQCNet({ dims, data, precision: 'float32' }, { classify, areas: 5 }),
+    /Too few slices along the x axis \(10 after foreground crop\) for 5 areas; use at most 4/,
+  );
+  assert.equal(classifyCalls, 0);
+
+  // 4 areas is the exact maximum for 10 slices: trunc(9 / 4) = 2 > 1.
+  const ok = await runBrainQCNet({ dims, data, precision: 'float32' }, { classify, areas: 4 });
+  assert.ok(classifyCalls > 0);
+  assert.equal(ok.summary.areas, 4);
 });
