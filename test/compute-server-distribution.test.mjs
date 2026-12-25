@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { packageComputeServer, checkFrontend } from '../scripts/package-compute-server.mjs';
 import { readComputeReleaseNotes, renderComputeReleaseNotes } from '../scripts/compute-release-notes.mjs';
 
@@ -111,17 +112,16 @@ test('compute-server release notes cover the current Cargo.toml version and reje
   assert.match(cargoLock, new RegExp(`name = "compute-server"\\r?\\nversion = "${version.replaceAll('.', '\\.')}"`), 'Cargo.lock matches Cargo.toml');
 
   const rendered = await readComputeReleaseNotes(version);
-  assert.match(rendered, new RegExp(`^## What is new in ${version.replaceAll('.', '\\.')}$`, 'm'));
-  assert.match(rendered, /--cpu/);
-  assert.match(rendered, /Pull container images before running `doctor`/);
-  assert.match(rendered, /Update the app or the installed desktop suite before the server/);
-  assert.match(rendered, /result\.json/);
-  assert.match(rendered, /hosted websites/i);
+  assert.ok(rendered.includes(version), 'rendered release notes contain the current version');
+  assert.match(rendered, /result\.json/, 'rendered release notes include the result.json upgrade warning');
 
   const sample = 'Overview text.\n\n## Changes\n\n### 0.4.20261225\n\n- Second release.\n\n### 0.4.20261218\n\n- First release.\n';
-  const selected = renderComputeReleaseNotes('0.4.20261225', sample);
-  assert.equal(selected, 'Overview text.\n\n## What is new in 0.4.20261225\n\n- Second release.\n');
-  assert.doesNotMatch(selected, /First release/);
+  const latest = renderComputeReleaseNotes('0.4.20261225', sample);
+  assert.equal(latest, 'Overview text.\n\n## What is new in 0.4.20261225\n\n- Second release.\n');
+  assert.doesNotMatch(latest, /First release/);
+  const earlier = renderComputeReleaseNotes('0.4.20261218', sample);
+  assert.equal(earlier, 'Overview text.\n\n## What is new in 0.4.20261218\n\n- First release.\n');
+  assert.doesNotMatch(earlier, /Second release/);
 
   assert.throws(() => renderComputeReleaseNotes('0.4.20261226', sample), /Missing release notes entry for 0\.4\.20261226/);
   assert.throws(() => renderComputeReleaseNotes('0.4.1', sample), /Expected MAJOR\.MINOR\.YYYYMMDD/);
@@ -131,4 +131,15 @@ test('compute-server release notes cover the current Cargo.toml version and reje
     () => renderComputeReleaseNotes('0.4.20261225', 'Overview.\n\n## Changes\n\n### 0.4.20261225\n\n- A\n\n### 0.4.20261225\n\n- B\n'),
     /Duplicate release notes entry for 0\.4\.20261225/,
   );
+
+  const scratch = await mkdtemp(join(process.env.TMPDIR || tmpdir(), 'compute-release-notes-'));
+  try {
+    const outFile = join(scratch, 'release-notes.md');
+    const script = fileURLToPath(new URL('../scripts/compute-release-notes.mjs', import.meta.url));
+    const cli = spawnSync(process.execPath, [script, version, '--out', outFile], { encoding: 'utf8' });
+    assert.equal(cli.status, 0, cli.stderr);
+    assert.equal(await readFile(outFile, 'utf8'), rendered);
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
 });

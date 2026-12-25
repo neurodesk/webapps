@@ -69,14 +69,13 @@ if (entryPath && import.meta.url === pathToFileURL(entryPath).href) {
     allowPositionals: true,
     options: {
       out: { type: 'string' },
-      file: { type: 'string' },
     },
   });
   const [version] = positionals;
   if (!version) {
     throw new Error('Usage: node scripts/compute-release-notes.mjs <version> [--out <file>]');
   }
-  const rendered = await readComputeReleaseNotes(version, values.file ? { path: resolve(values.file) } : undefined);
+  const rendered = await readComputeReleaseNotes(version);
   if (values.out) {
     await writeFile(resolve(values.out), rendered, 'utf8');
   } else {
