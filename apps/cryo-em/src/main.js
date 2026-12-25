@@ -22,7 +22,7 @@ import { createNiivueAdapter, registerAppAutomation } from '@neurodesk/webapp-co
 import { validateRelionSpec } from '@neurodesk/cryo-em';
 import { APP } from './config.js';
 import { ENUM_TEXT, STEPS, chooseClassesFor, classSelectionInputs, classesFor, finalResultFirst, forgetProjectFiles, globMatches, inputChoices, isClassAverages, parseOption, shownInput, stepForm, stepLabel, typeLabel } from './steps.js';
-import { displayRange, imagePixels, mrcImage, readMrc } from './mrc.js';
+import { displayRange, imagePixels, localMrcFeedback, mrcImage, pickMrcFile, readMrc } from './mrc.js';
 import { parseChecksums, postprocessFsc } from './star.js';
 import { fscChartSvg } from './fsc-chart.js';
 import { EXAMPLE_ROOT, EXAMPLE_SETTINGS, exampleMovies, tutorialPreviewData } from './example.js';
@@ -1424,11 +1424,42 @@ $('cancelButton').addEventListener('click', async () => {
   }
 });
 
+async function openLocalMrc(file, footerCurrent = currentContext({ keys: ['noticeSelection'] })) {
+  const current = currentView(() => true);
+  try {
+    const mrc = readMrc(await file.arrayBuffer(), file.name);
+    if (!current()) return;
+    if (mrc.stack) showStack(mrc, file.name);
+    else await showMrc(mrc, file.name, current);
+    if (!current()) return;
+    const feedback = localMrcFeedback({
+      name: file.name,
+      mrc,
+      connected: Boolean(state.client),
+      busy: Boolean(state.following || state.submitting),
+      stale: !footerCurrent(),
+    });
+    if (feedback.target === 'status') status(feedback.message, feedback.level);
+    else log.log(feedback.message, feedback.level);
+  } catch (error) {
+    if (!current()) return;
+    const feedback = localMrcFeedback({
+      name: file.name,
+      error,
+      connected: Boolean(state.client),
+      busy: Boolean(state.following || state.submitting),
+      stale: !footerCurrent(),
+    });
+    if (feedback.target === 'status') status(feedback.message, feedback.level);
+    else log.log(feedback.message, feedback.level);
+  }
+}
+
 // 10. Uploaded MRC inputs: their pickers, and a page drop onto the gain picker.
 for (const [name, picker] of Object.entries(PICKERS)) {
   const input = $(picker).querySelector('input');
   input.addEventListener('change', () => {
-    const file = [...input.files].find(item => /\.mrc$/i.test(item.name)) ?? input.files[0];
+    const file = pickMrcFile(input.files);
     input.value = '';
     if (!file) return;
     state.uploads[name] = file;
@@ -1436,6 +1467,7 @@ for (const [name, picker] of Object.entries(PICKERS)) {
     if (state.values[owner]?.inputs) state.values[owner].inputs[name] = { part: name };
     settingsChanged({ command: name === 'gain' ? 'motioncorr' : state.command, formMessage: null });
     renderForm();
+    void openLocalMrc(file, currentContext({ keys: ['noticeSelection'] }));
   });
 }
 
