@@ -58,6 +58,10 @@ const readRun = selector => {
   return element ? JSON.parse(element.textContent) : null;
 };
 
+/**
+ * Runs the steps of a job and collects its outputs. `signal` is only for cancelling: `runJob` keeps to
+ * `job.timeoutMs` itself, and its error says what was still missing.
+ */
 export async function runJob(contents, job, { signal, onProgress = () => {}, artifacts }) {
   const contract = job.automation?.contract;
   const inputs = {};

@@ -329,8 +329,8 @@ try {
   if (job) {
     const windowClosed = new AbortController();
     window.once('closed', () => windowClosed.abort());
-    const signal = AbortSignal.any([windowClosed.signal,
-      AbortSignal.timeout(job.schemaVersion === 2 ? job.request.timeoutMs : job.timeoutMs ?? 900000)]);
+    // Both runners keep to the job's time limit themselves. A second timer here would end the job first and hide their message.
+    const { signal } = windowClosed;
     const { report } = await completeBrowserArtifacts(window.webContents, {
       outputDirectory: argument('--output') || resolve('results'),
       signal,

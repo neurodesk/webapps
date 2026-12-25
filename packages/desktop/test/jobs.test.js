@@ -127,6 +127,17 @@ test('a download that never completes is bounded by the job timeout', async t =>
   await assert.rejects(job, /Expected 1 outputs, received 0/);
 });
 
+test('cancelling while outputs are missing ends the job without waiting for its timeout', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'offline-job-cancel-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const contents = fakeContents({ '#statusText': { textContent: 'Labels ready' } });
+  const cancelled = new AbortController();
+  const job = runCompletedJob(contents, { ...waitForReady, timeoutMs: 60_000 }, directory, { signal: cancelled.signal });
+  await tick(20);
+  cancelled.abort();
+  await assert.rejects(job, { name: 'AbortError' });
+});
+
 const downloadJob = {
   schemaVersion: 1,
   app: 'synthseg',
@@ -134,6 +145,21 @@ const downloadJob = {
   timeoutMs: 400,
   steps: [{ action: 'click', selector: '#download' }],
 };
+
+test('a timeout says how many outputs arrived, whichever clock reading passes the deadline', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'offline-job-deadline-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const start = Date.now();
+  for (const readings of [0, 1, 2, 3, 4]) {
+    let left = Infinity;
+    const clock = t.mock.method(Date, 'now', () => (left-- > 0 ? start : start + downloadJob.timeoutMs + 1));
+    // The last step starts no download, so the job then only waits for its output
+    const contents = fakeContents({ '#download': { click() { left = readings; } } });
+    await assert.rejects(runCompletedJob(contents, downloadJob, join(directory, String(readings))),
+      /Expected 1 outputs, received 0/, `${readings} readings before the deadline`);
+    clock.mock.restore();
+  }
+});
 
 test('a duplicate output still fails after the expected output completes', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'offline-job-duplicate-'));
