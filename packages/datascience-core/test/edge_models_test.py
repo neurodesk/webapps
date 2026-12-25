@@ -1,0 +1,221 @@
+"""Regression tests for data science statistical models and edge-case fixes (F07)."""
+
+import csv
+import io
+from itertools import combinations
+import json
+from math import comb
+from pathlib import Path
+import unittest
+import warnings
+
+import numpy as np
+from sklearn.metrics import cohen_kappa_score
+from statsmodels.discrete.discrete_model import Logit
+from statsmodels.duration.hazard_regression import PHReg
+from statsmodels.regression.linear_model import OLS
+from statsmodels.regression.mixed_linear_model import MixedLM, MixedLMParams
+from statsmodels.tsa.holtwinters import Holt
+
+core = Path(__file__).resolve().parents[1] / "src"
+apps = core.parents[2] / "apps"
+models = ("decision-trees", "random-forest", "gradient-boosting", "support-vector-machines", "nearest-neighbours")
+
+
+def analyze(app, table, **settings):
+    directory = apps / app
+    schema = json.loads((directory / "automation.json").read_text())["operations"]["analyze"]["parameters"]
+    parameters = {name: field["default"] for name, field in schema.items() if "default" in field}
+    parameters.update(settings)
+    payload = {"headers": table[0], "rows": table[1:], "parameters": parameters}
+    scope = {"payload": json.dumps(payload)}
+    sources = [core / "common.py"]
+    if app in models or app == "model-benchmark":
+        sources.append(core / "models.py")
+    sources.append(directory / "src" / "analysis.py")
+    with warnings.catch_warnings():
+        for path in sources:
+            exec(compile(path.read_text(), str(path), "exec"), scope)
+        return json.loads(scope["encode"](scope["analyze"]()))
+
+
+def table(data):
+    return list(csv.reader(io.StringIO(data)))
+
+
+class EdgeModelsTests(unittest.TestCase):
+    def test_mixed_effects_matches_independent_reml_profile_and_avoids_singular_trap(self):
+        # Unbalanced groups with large response scale where MixedLM.fit(method=["lbfgs","powell"])
+        # frequently stalls far from the REML optimum. Reference: statsmodels MixedLM.loglike.
+        rng = np.random.default_rng(2026)
+        rows = [["group", "time", "weight"]]
+        for g in range(30):
+            u_g = rng.normal(0.0, 25.0)
+            n_g = 6 + (g % 5)
+            for t in range(n_g):
+                x = float(t * 2)
+                y = 40.0 + 8.5 * x + u_g + rng.normal(0.0, 28.0)
+                rows.append([f"G{g}", f"{x:.6f}", f"{y:.6f}"])
+
+        res = analyze("mixed-effects", rows, group="group", x="time", y="weight")
+        stats = res["stats"]
+        self.assertGreater(stats["Group variance"], 0.0)
+        self.assertNotIn("warnings", res["details"])
+
+        # Independent reference: statsmodels MixedLM REML log-likelihood at the reported optimum.
+        groups = np.array([r[0] for r in rows[1:]])
+        x_arr = np.array([float(r[1]) for r in rows[1:]])
+        y_arr = np.array([float(r[2]) for r in rows[1:]])
+        design = np.column_stack([np.ones(len(x_arr)), x_arr])
+        mlm = MixedLM(y_arr, design, groups)
+        mlm.reml = True
+        fe = np.array([row[1] for row in res["details"]["table"]["rows"]])
+        theta = stats["Group variance"] / stats["Residual variance"]
+
+        def reml_ll(th):
+            params = MixedLMParams.from_components(fe_params=fe, cov_re=np.array([[th]]))
+            return float(mlm.loglike(params, profile_fe=True))
+
+        ll_opt = reml_ll(theta)
+        self.assertGreaterEqual(ll_opt, reml_ll(theta * 0.9) - 1e-6)
+        self.assertGreaterEqual(ll_opt, reml_ll(theta * 1.1) - 1e-6)
+        self.assertGreaterEqual(ll_opt, reml_ll(theta * 10.0) + 1.0)
+
+    def test_bootstrap_permutation_counts_tied_splits_with_large_offset(self):
+        # 4 vs 4 observations around 37.1 where mean difference is 0.1.
+        # Exact permutation reference: enumerate all C(8,4)=70 balanced splits.
+        data = table(
+            "beaver,temp\n"
+            "1,37.10\n1,37.15\n1,37.20\n1,37.25\n"
+            "2,37.00\n2,37.05\n2,37.10\n2,37.15"
+        )
+        res = analyze("bootstrap-explorer", data, method="Permutation", column="temp", group="beaver", repeats=2000, seed=42)
+        min_possible = 2 / comb(8, 4)
+        self.assertGreaterEqual(res["stats"]["Two-sided p"], min_possible)
+
+        vals = np.array([37.10, 37.15, 37.20, 37.25, 37.00, 37.05, 37.10, 37.15])
+        obs = abs(vals[:4].mean() - vals[4:].mean())
+        extreme = 0
+        for idx in combinations(range(8), 4):
+            mask = np.zeros(8, dtype=bool)
+            mask[list(idx)] = True
+            diff = abs(vals[mask].mean() - vals[~mask].mean())
+            if diff >= obs - 1e-10:
+                extreme += 1
+        exact_p = extreme / comb(8, 4)
+        self.assertAlmostEqual(res["stats"]["Two-sided p"], exact_p, delta=0.025)
+
+    def test_survival_median_handles_exact_half_float_product(self):
+        # Uncensored n=24 has S(t_12) = 12/24 = 0.5 exactly, which accumulates as 0.5000000000000001
+        # in IEEE-754 float64. Reference: lifelines / exact KM definition min{t : S(t) <= 0.5}.
+        rows = [["time", "event"]] + [[str(i * 10), "1"] for i in range(1, 25)]
+        res = analyze("survival-analysis", rows, time="time", event="event", cox=False)
+        self.assertEqual(res["stats"]["Median"], 120.0)
+
+    def test_survival_cox_converges_for_large_scale_predictor(self):
+        # Predictor around 263,000 (like platelet counts) previously failed raw score < 1e-4.
+        # Reference: statsmodels PHReg on scaled covariate with beta = gamma / scale.
+        rng = np.random.default_rng(11)
+        n = 120
+        x = 263000.0 + 95000.0 * rng.normal(size=n)
+        lin = 3e-6 * (x - 263000.0)
+        t = rng.exponential(scale=100.0 * np.exp(-lin))
+        e = (t < 150.0).astype(int)
+        t = np.minimum(t, 150.0)
+        rows = [["time", "event", "platelets"]] + [[f"{ti:.6f}", str(ei), f"{xi:.4f}"] for ti, ei, xi in zip(t, e, x)]
+        res = analyze("survival-analysis", rows, time="time", event="event", cox=True, covariate="platelets")
+
+        t_csv = np.array([float(r[0]) for r in rows[1:]])
+        e_csv = np.array([int(r[1]) for r in rows[1:]])
+        x_csv = np.array([float(r[2]) for r in rows[1:]])
+        x_std = (x_csv - x_csv.mean()) / x_csv.std()
+        ref = PHReg(t_csv, x_std[:, None], status=e_csv, ties="breslow").fit(disp=False)
+        expected_hr = float(np.exp(ref.params[0] / x_csv.std()))
+        self.assertAlmostEqual(res["stats"]["Hazard ratio"], expected_hr, places=9)
+        self.assertAlmostEqual(res["details"]["table"]["rows"][0][4], float(ref.pvalues[0]), places=9)
+
+    def test_multiple_and_logistic_regression_handle_extreme_predictor_scales(self):
+        # Predictors differing by 10 orders of magnitude (1e13 vs 2000) are full-rank.
+        # Reference: statsmodels OLS and Logit on standardized predictors transformed back.
+        rng = np.random.default_rng(7)
+        n = 120
+        year = np.linspace(1952.0, 2007.0, n)
+        gdp = np.exp(rng.uniform(np.log(1e9), np.log(1e13), size=n))
+        y = 40.0 + 0.3 * (year - 1952.0) + 2e-12 * gdp + rng.normal(0.0, 2.0, size=n)
+        cls = (y > np.median(y)).astype(int)
+        rows = [["lifeExp", "high", "gdp", "year"]] + [
+            [f"{yi:.6f}", str(ci), f"{gi:.2f}", f"{yr:.4f}"] for yi, ci, gi, yr in zip(y, cls, gdp, year)
+        ]
+
+        y_csv = np.array([float(r[0]) for r in rows[1:]])
+        cls_csv = np.array([int(r[1]) for r in rows[1:]])
+        raw_x = np.column_stack([[float(r[2]) for r in rows[1:]], [float(r[3]) for r in rows[1:]]])
+        mu, sd = raw_x.mean(axis=0), raw_x.std(axis=0)
+        design_std = np.column_stack([np.ones(n), (raw_x - mu) / sd])
+
+        ols_res = analyze("multiple-regression", rows, target="lifeExp", features=["gdp", "year"])
+        ref_ols = OLS(y_csv, design_std).fit()
+        self.assertAlmostEqual(ols_res["stats"]["R²"], ref_ols.rsquared, places=10)
+        expected_slope_year = ref_ols.params[2] / sd[1]
+        self.assertAlmostEqual(ols_res["details"]["table"]["rows"][2][1], expected_slope_year, places=9)
+
+        logit_res = analyze("logistic-regression", rows, target="high", features=["gdp", "year"])
+        ref_logit = Logit(cls_csv, design_std).fit(disp=False)
+        self.assertAlmostEqual(logit_res["stats"]["Pseudo R²"], ref_logit.prsquared, places=8)
+        expected_or_year = float(np.exp(ref_logit.params[2] / sd[1]))
+        self.assertAlmostEqual(logit_res["details"]["table"]["rows"][2][2], expected_or_year, places=6)
+
+        # Truly collinear predictors must still be rejected.
+        collinear = [["y", "a", "b"]] + [[str(i), str(i), str(2 * i)] for i in range(1, 20)]
+        with self.assertRaisesRegex(ValueError, "linearly dependent"):
+            analyze("multiple-regression", collinear, target="y", features=["a", "b"])
+
+    def test_reliability_kappa_matches_int_and_float_spellings_and_warns_on_disjoint_strings(self):
+        # Independent reference: sklearn.metrics.cohen_kappa_score on integer ratings.
+        int_data = table("r1,r2\n1,1\n2,2\n3,2\n1,2\n2,1\n3,3\n1,1\n2,3")
+        flt_data = table("r1,r2\n1,1.0\n2,2.0\n3,2.0\n1,2.0\n2,1.0\n3,3.0\n1,1.0\n2,3.0")
+        expected = float(cohen_kappa_score([1, 2, 3, 1, 2, 3, 1, 2], [1, 2, 2, 2, 1, 3, 1, 3]))
+        res_int = analyze("reliability-analysis", int_data, method="Cohen kappa", first="r1", second="r2", features=[])
+        res_flt = analyze("reliability-analysis", flt_data, method="Cohen kappa", first="r1", second="r2", features=[])
+        self.assertAlmostEqual(res_int["stats"]["Estimate"], expected, places=12)
+        self.assertAlmostEqual(res_flt["stats"]["Estimate"], expected, places=12)
+
+        disjoint = table("r1,r2\nyes,true\nno,false\nyes,false\nno,true")
+        res_disjoint = analyze("reliability-analysis", disjoint, method="Cohen kappa", first="r1", second="r2", features=[])
+        self.assertIn("warnings", res_disjoint["details"])
+        self.assertRegex(res_disjoint["details"]["warnings"][0], "share no matching")
+
+    def test_forecast_holt_converges_on_oscillatory_large_scale_series(self):
+        # Cyclic large-scale series (modeled on lynx) where default unscaled Holt fails or stalls.
+        # Independent reference: statsmodels Holt fit on standardized series.
+        t = np.arange(80, dtype=float)
+        y = 1800.0 + 1500.0 * np.sin(2.0 * np.pi * t / 9.6) + 250.0 * np.cos(2.0 * np.pi * t / 4.8)
+        rows = [["value"]] + [[f"{v:.4f}"] for v in y]
+        res = analyze("forecast-studio", rows, column="value", method="Holt", horizon=6)
+        self.assertEqual(len(res["rows"]), 6)
+        self.assertTrue(np.isfinite(res["stats"]["Next"]))
+        self.assertNotIn("warnings", res["details"])
+
+        y_csv = np.array([float(r[0]) for r in rows[1:]])
+        z = (y_csv - y_csv.mean()) / y_csv.std()
+        ref = Holt(z, initialization_method="estimated").fit(optimized=True, use_brute=True)
+        ref_next = float(y_csv.mean() + y_csv.std() * ref.forecast(1)[0])
+        self.assertAlmostEqual(res["stats"]["Next"], ref_next, delta=250.0)
+
+    def test_feature_selection_names_constant_columns(self):
+        rows = [["target", "a01", "a02", "a03"]] + [
+            ["good" if i % 2 == 0 else "bad", str(i), "0", str(i * 0.5)] for i in range(20)
+        ]
+        with self.assertRaisesRegex(ValueError, "a02"):
+            analyze("feature-selection", rows, target="target", features=["a01", "a02", "a03"])
+
+    def test_nearest_neighbours_reports_plain_error_when_k_exceeds_training_rows(self):
+        rows = [["target", "x", "z"]] + [
+            ["A" if i % 2 == 0 else "B", str(i), str(i * 2)] for i in range(20)
+        ]
+        with self.assertRaisesRegex(ValueError, "Use at most 15 neighbours: this split has 15 training rows"):
+            analyze("nearest-neighbours", rows, target="target", features=["x", "z"], neighbours=50, testFraction=0.25)
+
+
+if __name__ == "__main__":
+    unittest.main()
