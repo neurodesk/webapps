@@ -52,6 +52,28 @@ function addCheck(list, {
   });
 }
 
+function isDqdCheckFailed(item) {
+  const rawFailed = item.FAILED ?? item.failed;
+  if (
+    rawFailed !== undefined
+    && rawFailed !== null
+    && String(rawFailed).trim() !== ''
+    && String(rawFailed).trim().toUpperCase() !== 'NA'
+  ) {
+    return Number(rawFailed) === 1 || String(rawFailed).trim().toUpperCase() === 'TRUE';
+  }
+  const rawPassed = item.PASSED ?? item.passed;
+  if (
+    rawPassed !== undefined
+    && rawPassed !== null
+    && String(rawPassed).trim() !== ''
+    && String(rawPassed).trim().toUpperCase() !== 'NA'
+  ) {
+    return Number(rawPassed) === 0 || String(rawPassed).trim().toUpperCase() === 'FALSE';
+  }
+  return false;
+}
+
 function summarizeImportedDqdJson(artifact) {
   const raw = artifact.data;
   const entries = Array.isArray(raw)
@@ -62,10 +84,7 @@ function summarizeImportedDqdJson(artifact) {
   const checks = entries.map((item, idx) => {
     const isError = Number(item.IS_ERROR ?? item.isError ?? 0) === 1;
     const isNa = Number(item.NOT_APPLICABLE ?? item.notApplicable ?? 0) === 1;
-    const failed = Number(item.FAILED ?? item.failed ?? 0) === 1
-      || item.PASSED === 0
-      || item.passed === 0
-      || String(item.PASSED ?? item.passed ?? '').toUpperCase() === 'FALSE';
+    const failed = isDqdCheckFailed(item);
 
     let status = 'PASS';
     if (isError) status = 'ERROR';
