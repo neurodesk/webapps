@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import {
-  addStep, autoBind, bindInput, bindNewWorkflowInput, candidateSources, compatibleSources, elementType, emptyWorkflow,
+  addStep, autoBind, bindInput, bindNewWorkflowInput, candidateSources, compatibleSources, conditionError, elementType, emptyWorkflow,
   issuesByStep, parameterText, parseParameter, parseWorkflow, preferredSource, removeStep, serializeWorkflow, setParameter, setWorkflowOutput,
   toolCatalog, toolLabel, workflowIssues,
 } from "../src/model.js";
@@ -362,4 +362,68 @@ test("scoped catalog validation matches full-catalog NeuroFlow core on edge case
       );
     }
   }
+});
+
+test("workflowIssues flags cycles, self-references, unknown step inputs and malformed conditions while allowing valid DAGs", () => {
+  const validDoc = {
+    ...emptyWorkflow(),
+    inputs: { image: { type: "neuro:volume", formats: ["nifti"] }, runBet: { type: "core:boolean" } },
+    steps: {
+      n4: { tool: n4.id, inputs: { input_image: { ref: "inputs.image" }, param_iterations: { constant: 25 } } },
+      bet: { tool: bet.id, condition: "inputs.runBet && !false", inputs: { input_image: { ref: "steps.n4.outputs.output_image" } } },
+    },
+    outputs: { brain: { type: "neuro:volume", ref: "steps.bet.outputs.output_brain" } },
+  };
+  assert.deepEqual(workflowIssues(validDoc, tools), []);
+
+  // Reversed key order is still a valid DAG (no cycle).
+  const reversedDag = { ...validDoc, steps: { bet: validDoc.steps.bet, n4: validDoc.steps.n4 } };
+  assert.deepEqual(workflowIssues(reversedDag, tools), []);
+
+  // Circular dependency: n4 reads bet, bet reads n4.
+  const cyclic = {
+    ...validDoc,
+    steps: {
+      n4: { tool: n4.id, inputs: { input_image: { ref: "steps.bet.outputs.output_brain" } } },
+      bet: { tool: bet.id, inputs: { input_image: { ref: "steps.n4.outputs.output_image" } } },
+    },
+  };
+  const cycleIssues = workflowIssues(cyclic, tools);
+  assert.ok(cycleIssues.some(i => i.severity === "error" && i.code === "workflow-cycle" && i.path === "steps.n4"));
+  assert.ok(cycleIssues.some(i => i.severity === "error" && i.code === "workflow-cycle" && i.path === "steps.bet"));
+
+  // Self-reference: n4 reads its own output.
+  const selfRef = {
+    ...validDoc,
+    steps: {
+      n4: { tool: n4.id, inputs: { input_image: { ref: "steps.n4.outputs.output_image" } } },
+    },
+  };
+  const selfIssues = workflowIssues(selfRef, tools);
+  assert.ok(selfIssues.some(i => i.severity === "error" && i.code === "step-self-reference" && i.path === "steps.n4.inputs.input_image"));
+
+  // Unknown input / misspelled parameter.
+  const unknownParam = {
+    ...validDoc,
+    steps: {
+      n4: { tool: n4.id, inputs: { input_image: { ref: "inputs.image" }, param_nope: { constant: 3 } } },
+    },
+  };
+  const unknownIssues = workflowIssues(unknownParam, tools);
+  assert.ok(unknownIssues.some(i => i.severity === "error" && i.code === "input-unknown" && i.path === "steps.n4.inputs.param_nope"));
+
+  // Malformed condition syntax.
+  const badCond = {
+    ...validDoc,
+    steps: {
+      n4: { tool: n4.id, condition: "garbage (", inputs: { input_image: { ref: "inputs.image" } } },
+    },
+  };
+  const condIssues = workflowIssues(badCond, tools);
+  assert.ok(condIssues.some(i => i.severity === "error" && i.code === "condition-invalid" && i.path === "steps.n4.condition"));
+
+  assert.equal(conditionError('inputs.mode == "fast" && (inputs.flag || !inputs.skip)'), null);
+  assert.ok(conditionError("garbage ("));
+  assert.ok(conditionError("inputs.a &&"));
+  assert.ok(conditionError(""));
 });
