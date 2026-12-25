@@ -1,4 +1,5 @@
 import { unzipSync } from 'fflate';
+import { isDqdCheckFailed } from './dqd.js';
 import { parseDelimited } from './loader.js';
 import {
   isSuppressedCount,
@@ -68,28 +69,6 @@ function getField(obj, ...names) {
     if (hit !== undefined) return hit;
   }
   return undefined;
-}
-
-function isDqdCheckFailed(item) {
-  const rawFailed = item.FAILED ?? item.failed;
-  if (
-    rawFailed !== undefined
-    && rawFailed !== null
-    && String(rawFailed).trim() !== ''
-    && String(rawFailed).trim().toUpperCase() !== 'NA'
-  ) {
-    return Number(rawFailed) === 1 || String(rawFailed).trim().toUpperCase() === 'TRUE';
-  }
-  const rawPassed = item.PASSED ?? item.passed;
-  if (
-    rawPassed !== undefined
-    && rawPassed !== null
-    && String(rawPassed).trim() !== ''
-    && String(rawPassed).trim().toUpperCase() !== 'NA'
-  ) {
-    return Number(rawPassed) === 0 || String(rawPassed).trim().toUpperCase() === 'FALSE';
-  }
-  return false;
 }
 
 function normalizeAresDomainLabel(raw) {
@@ -479,7 +458,9 @@ function extractReleaseMetrics(rel) {
           conceptId: cid,
           name: label,
           persons: pCount,
-          pct: Number.isFinite(pct) ? (pct <= 1 ? pct * 100 : pct) : (persons > 0 ? (pCount / persons) * 100 : null),
+          pct: persons > 0
+            ? (pCount / persons) * 100
+            : (Number.isFinite(pct) ? (pct <= 1 ? pct * 100 : pct) : null),
         });
       }
     }

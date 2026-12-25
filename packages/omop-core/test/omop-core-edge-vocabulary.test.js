@@ -71,17 +71,123 @@ test('omop-1-02: DQD JSON with failed:0 and passed:0 is imported as PASS in omop
   assert.equal(res.stats['Pass Rate'], '50.0%');
 
   const aresZip = makeZipFile('ares_dqd_zero.zip', {
-    'ReleaseA/person.json': JSON.stringify({ SUMMARY: { ATTRIBUTE_NAME: ['Number of persons'], ATTRIBUTE_VALUE: ['100'] } }),
+    'ReleaseA/person.json': JSON.stringify({ SUMMARY: { ATTRIBUTE_NAME: ['Number of persons'], ATTRIBUTE_VALUE: ['1000'] } }),
+    'ReleaseA/condition_treemap.json': JSON.stringify({
+      CONCEPT_ID: [320128],
+      CONCEPT_PATH: ['Circulatory||Hypertension'],
+      NUM_PERSONS: [5],
+      PERCENT_PERSONS: [0.5],
+    }),
     'ReleaseA/dqd_results.json': JSON.stringify({
       CheckResults: [
         { checkId: 'chk_1', category: 'Conformance', passed: 0, failed: 0, isError: 0, notApplicable: 0 },
         { checkId: 'chk_2', category: 'Completeness', passed: 0, failed: 0, isError: 0, notApplicable: 0 },
       ],
     }),
+    'ReleaseB/person.json': JSON.stringify({ SUMMARY: { ATTRIBUTE_NAME: ['Number of persons'], ATTRIBUTE_VALUE: ['1000'] } }),
+    'ReleaseB/condition_treemap.json': JSON.stringify({
+      CONCEPT_ID: [320128],
+      CONCEPT_PATH: ['Circulatory||Hypertension'],
+      NUM_PERSONS: [55],
+      PERCENT_PERSONS: [5.5],
+    }),
   });
   const aresRes = runAresExplorer(await loadAresBundle([aresZip]), { minCellCount: 0 });
   assert.equal(aresRes.rows[0][8], '100.0%');
   assert.equal(aresRes.rows[0][9], '0 / 2');
+  // Treemap with PERCENT_PERSONS=0.5 (already in %) uses NUM_PERSONS/persons = 0.5%, not 50%
+  assert.equal(aresRes.details.topPrevalenceDrift[0].minPct, 0.5);
+  assert.equal(aresRes.details.topPrevalenceDrift[0].maxPct, 5.5);
+  assert.equal(aresRes.details.topPrevalenceDrift[0].spreadPct, 5);
+});
+
+test('omop-1-09: DQD checks date datatypes and marks unevaluable temporal checks NOT_APPLICABLE', async () => {
+  const personCsv = [
+    'person_id,gender_concept_id,year_of_birth,race_concept_id,ethnicity_concept_id',
+    ...Array.from({ length: 10 }, (_, i) => `${i + 1},8532,1980,0,0`),
+  ].join('\n');
+  const obsCsv = [
+    'observation_period_id,person_id,observation_period_start_date,observation_period_end_date,period_type_concept_id',
+    ...Array.from({ length: 10 }, (_, i) => `${i + 1},${i + 1},2019-01-01,2022-12-31,44814724`),
+  ].join('\n');
+  const deathCsv = [
+    'person_id,death_date',
+    '1,2021-06-01',
+    '2,2021-06-01',
+  ].join('\n');
+
+  // 1. ISO dates: 2 inverted out of 6 filled end dates, 4 empty end dates; 2 of 10 rows have a death date
+  const isoCondCsv = [
+    'condition_occurrence_id,person_id,condition_concept_id,condition_start_date,condition_end_date,condition_type_concept_id',
+    '1,1,201,2020-02-01,2020-01-01,32817',
+    '2,2,201,2020-02-01,2020-01-01,32817',
+    '3,3,201,2020-01-01,2020-01-05,32817',
+    '4,4,201,2020-01-01,2020-01-05,32817',
+    '5,5,201,2020-01-01,2020-01-05,32817',
+    '6,6,201,2020-01-01,2020-01-05,32817',
+    '7,7,201,2020-01-01,,32817',
+    '8,8,201,2020-01-01,,32817',
+    '9,9,201,2020-01-01,,32817',
+    '10,10,201,2020-01-01,,32817',
+  ].join('\n');
+  const isoRes = evaluateOmopDqd(await loadOmopFiles([
+    makeFile('person.csv', personCsv),
+    makeFile('observation_period.csv', obsCsv),
+    makeFile('death.csv', deathCsv),
+    makeFile('condition_occurrence.csv', isoCondCsv),
+  ]));
+  const isoById = new Map(isoRes.dqdJson.CheckResults.map(c => [c.checkId, c]));
+  assert.equal(isoById.get('datatype_date_condition_occurrence_condition_start_date').status, 'PASS');
+  assert.equal(isoById.get('datatype_date_condition_occurrence_condition_start_date').total, '10');
+  assert.equal(isoById.get('datatype_date_condition_occurrence_condition_end_date').status, 'PASS');
+  assert.equal(isoById.get('datatype_date_condition_occurrence_condition_end_date').total, '6');
+  assert.equal(isoById.get('temporal_order_condition_occurrence').status, 'FAIL');
+  assert.equal(isoById.get('temporal_order_condition_occurrence').violated, '2');
+  assert.equal(isoById.get('temporal_order_condition_occurrence').total, '6');
+  assert.equal(isoById.get('temporal_birth_condition_occurrence').status, 'PASS');
+  assert.equal(isoById.get('temporal_birth_condition_occurrence').total, '10');
+  assert.equal(isoById.get('temporal_death_condition_occurrence').status, 'PASS');
+  assert.equal(isoById.get('temporal_death_condition_occurrence').total, '2');
+  assert.equal(isoById.get('temporal_obs_period_condition_occurrence').status, 'PASS');
+  assert.equal(isoById.get('temporal_obs_period_condition_occurrence').total, '10');
+
+  // 2. Unreadable D-MON-YY dates: date datatype checks FAIL; temporal checks are NOT_APPLICABLE (excluded from pass rate)
+  const badDateCondCsv = [
+    'condition_occurrence_id,person_id,condition_concept_id,condition_start_date,condition_end_date,condition_type_concept_id',
+    ...Array.from({ length: 10 }, (_, i) => `${i + 1},${i + 1},201,01-JAN-20,05-JAN-20,32817`),
+  ].join('\n');
+  const badRes = evaluateOmopDqd(await loadOmopFiles([
+    makeFile('person.csv', personCsv),
+    makeFile('observation_period.csv', obsCsv),
+    makeFile('death.csv', deathCsv),
+    makeFile('condition_occurrence.csv', badDateCondCsv),
+  ]));
+  const badById = new Map(badRes.dqdJson.CheckResults.map(c => [c.checkId, c]));
+  assert.equal(badById.get('datatype_date_condition_occurrence_condition_start_date').status, 'FAIL');
+  assert.equal(badById.get('datatype_date_condition_occurrence_condition_start_date').violated, '10');
+  assert.equal(badById.get('datatype_date_condition_occurrence_condition_start_date').total, '10');
+  assert.equal(badById.get('datatype_date_condition_occurrence_condition_end_date').status, 'FAIL');
+  assert.equal(badById.get('temporal_order_condition_occurrence').status, 'NOT_APPLICABLE');
+  assert.equal(badById.get('temporal_order_condition_occurrence').total, '0');
+  assert.equal(badById.get('temporal_birth_condition_occurrence').status, 'NOT_APPLICABLE');
+  assert.equal(badById.get('temporal_death_condition_occurrence').status, 'NOT_APPLICABLE');
+  assert.equal(badById.get('temporal_obs_period_condition_occurrence').status, 'NOT_APPLICABLE');
+  assert.equal(badRes.details.notApplicableCount, 4);
+
+  // 3. Empty end dates: start date datatype PASS, end date datatype NOT_APPLICABLE, temporal_order NOT_APPLICABLE
+  const emptyEndCondCsv = [
+    'condition_occurrence_id,person_id,condition_concept_id,condition_start_date,condition_end_date,condition_type_concept_id',
+    ...Array.from({ length: 10 }, (_, i) => `${i + 1},${i + 1},201,2020-01-01,,32817`),
+  ].join('\n');
+  const emptyEndRes = evaluateOmopDqd(await loadOmopFiles([
+    makeFile('person.csv', personCsv),
+    makeFile('condition_occurrence.csv', emptyEndCondCsv),
+  ]));
+  const emptyById = new Map(emptyEndRes.dqdJson.CheckResults.map(c => [c.checkId, c]));
+  assert.equal(emptyById.get('datatype_date_condition_occurrence_condition_start_date').status, 'PASS');
+  assert.equal(emptyById.get('datatype_date_condition_occurrence_condition_end_date').status, 'NOT_APPLICABLE');
+  assert.equal(emptyById.get('temporal_order_condition_occurrence').status, 'NOT_APPLICABLE');
+  assert.equal(emptyById.get('temporal_birth_condition_occurrence').status, 'PASS');
 });
 
 test('omop-1-19: code-mapper emits one row per standard target for multi-target Maps to relationships', async () => {
@@ -328,25 +434,40 @@ test('omop-1-16: vocab-audit marks Standard & Valid as Not assessable without co
   assert.match(res.csv, /LOAD_ATHENA_VOCAB/);
 });
 
-test('omop-1-14: Achilles uses record total for x01 analyses and omits share_pct on non-person imported analyses', async () => {
+test('omop-1-14: Achilles uses record total for x01/119 analyses and omits share_pct on non-person imported analyses', async () => {
   const impCsv = [
     'analysis_id,stratum_1,count_value',
     '1,,100',
+    '118,,5',
+    '119,44814724,120',
+    '119,32817,80',
+    '209,,4',
     '400,4281516,80',
     '401,4281516,400',
     '401,40481087,100',
+    '409,,6',
     '701,1118084,300',
     '402,202001,250',
   ].join('\n');
   const impRes = runAchillesExplorer(await loadOmopFiles([makeFile('achilles_results.csv', impCsv)]), { minCellCount: 0 });
+  const r118 = impRes.rows.find(r => r[0] === 118);
+  const r119a = impRes.rows.find(r => r[0] === 119 && r[2] === '44814724');
+  const r119b = impRes.rows.find(r => r[0] === 119 && r[2] === '32817');
+  const r209 = impRes.rows.find(r => r[0] === 209);
   const r400 = impRes.rows.find(r => r[0] === 400 && r[2] === '4281516');
   const r401a = impRes.rows.find(r => r[0] === 401 && r[2] === '4281516');
   const r401b = impRes.rows.find(r => r[0] === 401 && r[2] === '40481087');
+  const r409 = impRes.rows.find(r => r[0] === 409);
   const r701 = impRes.rows.find(r => r[0] === 701 && r[2] === '1118084');
   const r402 = impRes.rows.find(r => r[0] === 402 && r[2] === '202001');
+  assert.equal(r118[5], '—');
+  assert.equal(r119a[5], '60.0%');
+  assert.equal(r119b[5], '40.0%');
+  assert.equal(r209[5], '—');
   assert.equal(r400[5], '80.0%');
   assert.equal(r401a[5], '80.0%');
   assert.equal(r401b[5], '20.0%');
+  assert.equal(r409[5], '—');
   assert.equal(r701[5], '100.0%');
   assert.equal(r402[5], '—');
 });

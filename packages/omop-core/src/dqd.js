@@ -52,7 +52,7 @@ function addCheck(list, {
   });
 }
 
-function isDqdCheckFailed(item) {
+export function isDqdCheckFailed(item) {
   const rawFailed = item.FAILED ?? item.failed;
   if (
     rawFailed !== undefined
@@ -348,14 +348,42 @@ export function evaluateOmopDqd(bundle, { unmappedThresholdPct = 5, minCellCount
         });
       }
 
+      const dateCols = [spec.startDate, spec.endDate].filter(
+        (col, idx, arr) => col && arr.indexOf(col) === idx && acc.has(col),
+      );
+      for (const dateCol of dateCols) {
+        const dIdx = acc.index(dateCol);
+        let filledDates = 0;
+        let unreadableDates = 0;
+        for (const r of table.rows) {
+          const rawVal = r[dIdx];
+          if (rawVal === null || rawVal === undefined || String(rawVal).trim() === '') continue;
+          filledDates += 1;
+          if (parseIsoDate(rawVal) === null) unreadableDates += 1;
+        }
+        addCheck(checks, {
+          checkId: `datatype_date_${name}_${dateCol}`,
+          category: 'Conformance',
+          subcategory: 'Value',
+          table: name,
+          description: `${dateCol} values are readable ISO dates (YYYY-MM-DD or YYYYMMDD).`,
+          violated: unreadableDates,
+          total: filledDates,
+        });
+      }
+
       if (spec.startDate && spec.endDate && acc.has(spec.startDate) && acc.has(spec.endDate)) {
         const sIdx = acc.index(spec.startDate);
         const eIdx = acc.index(spec.endDate);
         let invertedDates = 0;
+        let orderEvaluable = 0;
         for (const r of table.rows) {
           const s = parseIsoDate(r[sIdx]);
           const e = parseIsoDate(r[eIdx]);
-          if (s !== null && e !== null && e < s) invertedDates += 1;
+          if (s !== null && e !== null) {
+            orderEvaluable += 1;
+            if (e < s) invertedDates += 1;
+          }
         }
         addCheck(checks, {
           checkId: `temporal_order_${name}`,
@@ -364,7 +392,7 @@ export function evaluateOmopDqd(bundle, { unmappedThresholdPct = 5, minCellCount
           table: name,
           description: `${spec.endDate} is on or after ${spec.startDate}.`,
           violated: invertedDates,
-          total,
+          total: orderEvaluable,
         });
       }
 
@@ -372,19 +400,31 @@ export function evaluateOmopDqd(bundle, { unmappedThresholdPct = 5, minCellCount
         const pIdx = acc.index('person_id');
         const sIdx = acc.index(spec.startDate);
         let beforeBirth = 0;
+        let birthEvaluable = 0;
         let afterDeath = 0;
+        let deathEvaluable = 0;
         let outsideObs = 0;
+        let obsEvaluable = 0;
         for (const r of table.rows) {
           const pid = r[pIdx];
           const s = parseIsoDate(r[sIdx]);
           if (pid === null || s === null) continue;
           const yob = personBirthYear.get(pid);
-          if (yob !== undefined && new Date(s).getUTCFullYear() < yob) beforeBirth += 1;
+          if (yob !== undefined) {
+            birthEvaluable += 1;
+            if (new Date(s).getUTCFullYear() < yob) beforeBirth += 1;
+          }
           const dDate = deathByPerson.get(pid);
-          if (dDate !== undefined && s > dDate + 60 * 86_400_000) afterDeath += 1;
+          if (dDate !== undefined) {
+            deathEvaluable += 1;
+            if (s > dDate + 60 * 86_400_000) afterDeath += 1;
+          }
           if (obsByPerson.size > 0 && name !== 'death') {
             const spans = obsByPerson.get(pid);
-            if (!spans || !spans.some(([lo, hi]) => s >= lo && s <= hi)) outsideObs += 1;
+            if (spans) {
+              obsEvaluable += 1;
+              if (!spans.some(([lo, hi]) => s >= lo && s <= hi)) outsideObs += 1;
+            }
           }
         }
         if (personBirthYear.size > 0) {
@@ -395,7 +435,7 @@ export function evaluateOmopDqd(bundle, { unmappedThresholdPct = 5, minCellCount
             table: name,
             description: `${spec.startDate} occurs on or after year_of_birth.`,
             violated: beforeBirth,
-            total,
+            total: birthEvaluable,
           });
         }
         if (deathByPerson.size > 0 && name !== 'death') {
@@ -406,7 +446,7 @@ export function evaluateOmopDqd(bundle, { unmappedThresholdPct = 5, minCellCount
             table: name,
             description: `${spec.startDate} does not occur more than 60 days after death_date.`,
             violated: afterDeath,
-            total,
+            total: deathEvaluable,
           });
         }
         if (obsByPerson.size > 0 && name !== 'death') {
@@ -417,7 +457,7 @@ export function evaluateOmopDqd(bundle, { unmappedThresholdPct = 5, minCellCount
             table: name,
             description: `${spec.startDate} falls inside an observation_period.`,
             violated: outsideObs,
-            total,
+            total: obsEvaluable,
             thresholdPct: 5,
           });
         }
