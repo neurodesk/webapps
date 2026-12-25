@@ -225,6 +225,12 @@ class EdgeModelsTests(unittest.TestCase):
         res_uc = analyze("bootstrap-explorer", unequal_cancel, method="Permutation", column="value", group="group", repeats=1000, seed=23)
         self.assertAlmostEqual(res_uc["stats"]["Mean difference"], 32.0 / 3.0, places=12)
 
+        # Two-level Unix timestamps separated by 1 microsecond (5 vs 5) have exact p = 2/252;
+        # storage-error tolerance must not swallow the 1us difference and force p = 1.
+        unix_1us = [["group", "value"]] + [["A", "1700000000"]] * 5 + [["B", "1700000000.000001"]] * 5
+        res_us = analyze("bootstrap-explorer", unix_1us, method="Permutation", column="value", group="group", repeats=4000, seed=29)
+        self.assertAlmostEqual(res_us["stats"]["Two-sided p"], 2 / comb(10, 5), delta=0.006)
+
     def test_survival_median_handles_exact_half_float_product(self):
         # Uncensored n=24 has S(t_12) = 12/24 = 0.5 exactly, which accumulates as 0.5000000000000001
         # in IEEE-754 float64. Reference: lifelines / exact KM definition min{t : S(t) <= 0.5}.

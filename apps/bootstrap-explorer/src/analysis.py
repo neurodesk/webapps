@@ -25,8 +25,8 @@ def analyze():
         for _ in range(count):
             shuffled = rng.permutation(work)
             estimates.append(_mean_diff(shuffled[:na], shuffled[na:]))
-        fractional = np.abs(values[values != np.rint(values)])
-        tol = max(1e-12 * abs(observed), 4.0 * np.finfo(float).eps * float(fractional.max()) if len(fractional) else 0.0)
+        fractional = np.abs(values[values != np.rint(values)]) if len(np.unique(values)) > 2 else ()
+        tol = max(1e-12 * abs(observed), float(np.spacing(float(fractional.max()))) if len(fractional) else 0.0)
         prob = (1 + np.sum(np.abs(estimates) >= abs(observed) - tol)) / (count + 1)
         stats = {"Mean difference": observed, "Two-sided p": prob, "Permutations": count}
         note = f"{labels[0]} minus {labels[1]}. Labels are exchangeable under the null. The p-value includes the observed arrangement."
