@@ -211,7 +211,7 @@ const encodings = {
   '166': 'windows-874',
   '13': 'iso-2022-jp', '87': 'iso-2022-jp', '159': 'iso-2022-jp',
   '149': 'iso-2022-kr',
-  '58': 'gb18030', 'gb18030': 'gb18030', 'gbk': 'gbk',
+  '58': 'iso-2022-cn', 'gb18030': 'gb18030', 'gbk': 'gbk',
 };
 
 function resolveCharset(specificCharacterSet = '') {
@@ -222,28 +222,32 @@ function resolveCharset(specificCharacterSet = '') {
     const id = part.replace(/^ISO[_\s]+(?:2022\s+)?IR\s*/i, '').replace(/^ASCII$/i, '').toLowerCase();
     if (!Object.hasOwn(encodings, id)) return null;
     const enc = encodings[id];
-    if (enc === 'iso-2022-jp' || enc === 'iso-2022-kr') chosen = enc;
+    if (enc === 'iso-2022-jp' || enc === 'iso-2022-kr' || enc === 'iso-2022-cn') chosen = enc;
     else if (chosen === null || chosen === 'ascii') chosen = enc;
   }
   return chosen;
 }
 
-// DICOM ISO 2022 IR 149 (Korean) designates KS X 1001 into G1 via ESC $ ) C with high-bit
-// bytes (identical to EUC-KR). Strip the designation escapes and decode via TextDecoder('euc-kr').
-function decodeIso2022Kr(bytes) {
+// DICOM ISO 2022 IR 149 (Korean: ESC $ ) C -> EUC-KR) and ISO 2022 IR 58 (Chinese: ESC $ ) A -> GB2312/GB18030)
+// designate G1 with high-bit multibyte sequences. Strip only the expected designation and ASCII reset escapes;
+// reject any unrecognized ESC byte so unsupported character sets keep their manual-review warning.
+function decodeIso2022G1(bytes, g1DesignatorByte, decoderLabel) {
   const stripped = [];
   for (let i = 0; i < bytes.length; i++) {
-    if (bytes[i] === 0x1b && i + 3 < bytes.length && bytes[i + 1] === 0x24 && bytes[i + 2] === 0x29 && bytes[i + 3] === 0x43) {
-      i += 3;
-      continue;
-    }
-    if (bytes[i] === 0x1b && i + 2 < bytes.length && bytes[i + 1] === 0x28 && bytes[i + 2] === 0x42) {
-      i += 2;
-      continue;
+    if (bytes[i] === 0x1b) {
+      if (i + 3 < bytes.length && bytes[i + 1] === 0x24 && bytes[i + 2] === 0x29 && bytes[i + 3] === g1DesignatorByte) {
+        i += 3;
+        continue;
+      }
+      if (i + 2 < bytes.length && bytes[i + 1] === 0x28 && bytes[i + 2] === 0x42) {
+        i += 2;
+        continue;
+      }
+      throw new Error('Unsupported ISO 2022 escape sequence.');
     }
     stripped.push(bytes[i]);
   }
-  return new TextDecoder('euc-kr', { fatal: true }).decode(new Uint8Array(stripped));
+  return new TextDecoder(decoderLabel, { fatal: true }).decode(new Uint8Array(stripped));
 }
 
 export function decodeDicomText(element, specificCharacterSet = '', { binary = false } = {}) {
@@ -260,7 +264,7 @@ export function decodeDicomText(element, specificCharacterSet = '', { binary = f
   const encoding = resolveCharset(specificCharacterSet);
   let text = rawLatin1;
   let unsupportedCharset = !binary && !encoding;
-  const isIso2022 = encoding === 'iso-2022-jp' || encoding === 'iso-2022-kr';
+  const isIso2022 = encoding === 'iso-2022-jp' || encoding === 'iso-2022-kr' || encoding === 'iso-2022-cn';
   const needsDecode = (isIso2022 && rawLatin1.includes('\u001b')) || /[\u0080-\uffff]/.test(rawLatin1);
   if (!binary && encoding && needsDecode) {
     try {
@@ -268,9 +272,10 @@ export function decodeDicomText(element, specificCharacterSet = '', { binary = f
         unsupportedCharset = true;
       } else {
         const rawBytes = Uint8Array.from(rawLatin1, c => c.charCodeAt(0));
-        text = encoding === 'iso-2022-kr'
-          ? decodeIso2022Kr(rawBytes)
-          : new TextDecoder(encoding, { fatal: true }).decode(rawBytes);
+        if (encoding === 'iso-2022-kr') text = decodeIso2022G1(rawBytes, 0x43, 'euc-kr');
+        else if (encoding === 'iso-2022-cn') text = decodeIso2022G1(rawBytes, 0x41, 'gb18030');
+        else text = new TextDecoder(encoding, { fatal: true }).decode(rawBytes);
+        if (text.includes('\u001b')) unsupportedCharset = true;
       }
     } catch {
       unsupportedCharset = true;

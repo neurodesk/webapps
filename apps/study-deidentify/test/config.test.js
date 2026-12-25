@@ -458,4 +458,11 @@ test("failureReason names colliding standard residual fields without exposing so
     failureReason({ status: "failed", reasonCode: "unequal-slice-spacing" }),
     "missing or unequal slices in source series",
   );
+  const notedRows = planRows(plan, {
+    results: new Map([
+      ["s1", { id: "s1", status: "completed", defaced: true, removedCount: 4, outputs: ["sub-01/anat/sub-01_T1w.nii.gz"], notes: ["dropped-roi-overlay", "used-tilt-corrected-image"] }],
+    ]),
+  });
+  assert.match(notedRows[0].scrubbed, /ROI overlay omitted/);
+  assert.match(notedRows[0].scrubbed, /tilt-corrected image used/);
 });

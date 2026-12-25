@@ -2178,8 +2178,9 @@ test('converter _ROI overlays are dropped, CT _Tilt is exported cleanly, and _Eq
   });
   assert.equal(roiRes.report.completed, 1);
   assert.equal(roiRes.report.series[0].outputs.length, 2);
+  assert.deepEqual(roiRes.report.series[0].notes, ['dropped-roi-overlay']);
 
-  // CT with gantry tilt (_Tilt_1): tilt-corrected volume exported under clean CT path.
+  // CT with plain gantry tilt (_Tilt_1): tilt-corrected volume exported under clean CT path and noted in report.
   const ctPlan = planOf(1);
   ctPlan.items[0].series.modality = 'CT';
   ctPlan.items[0].deface = 'none';
@@ -2197,11 +2198,33 @@ test('converter _ROI overlays are dropped, CT _Tilt is exported cleanly, and _Eq
   });
   assert.equal(tiltRes.report.completed, 1);
   assert.deepEqual(tiltRes.report.series[0].outputs, ['sub-01/anat/sub-01_CT.nii.gz', 'sub-01/anat/sub-01_CT.json']);
+  assert.deepEqual(tiltRes.report.series[0].notes, ['used-tilt-corrected-image']);
   const tiltZip = unzipSync(new Uint8Array(await tiltRes.output.arrayBuffer()));
   assert.equal(gunzipSync(tiltZip['sub-01/anat/sub-01_CT.nii.gz'])[368], 99);
   const tiltSidecar = JSON.parse(decode(tiltZip['sub-01/anat/sub-01_CT.json']));
   assert.equal(tiltSidecar.Modality, 'CT');
   assert.equal(tiltSidecar.Manufacturer, 'GE Healthcare');
+
+  // CT with interpolated _Tilt_Eq_1 (or _Eq_1 alongside _Tilt_1): refused as unequal-slice-spacing, never silently exported.
+  for (const outputs of [
+    [
+      { suffix: '', nifti: image(), json: { Modality: 'CT' } },
+      { suffix: '_Tilt_Eq_1', nifti: tiltImg, json: { Modality: 'CT' } },
+    ],
+    [
+      { suffix: '', nifti: image(), json: { Modality: 'CT' } },
+      { suffix: '_Eq_1', nifti: image(), json: { Modality: 'CT' } },
+      { suffix: '_Tilt_1', nifti: tiltImg, json: { Modality: 'CT' } },
+    ],
+  ]) {
+    const tiltEqRes = await runStudy({
+      plan: ctPlan,
+      allowUndefaced: true,
+      convert: async () => outputs,
+    });
+    assert.equal(tiltEqRes.report.completed, 0);
+    assert.equal(tiltEqRes.report.series[0].reasonCode, 'unequal-slice-spacing');
+  }
 
   // Missing / unequal slices (_Eq_1): refused with dedicated unequal-slice-spacing reasonCode.
   const eqRes = await runStudy({
@@ -2287,4 +2310,79 @@ test('United Imaging InstitutionName=UIH does not block Manufacturer=UIH, while 
   assert.equal(blockedRes.report.blocked, 1);
   assert.equal(blockedRes.report.series[0].reasonCode, 'residual-identifier');
   assert.deepEqual(blockedRes.report.series[0].residualFields, ['Manufacturer']);
+});
+
+test('exported study ZIP contains no patient ID, dates, times, names or UIDs in any path or decompressed file bytes', async () => {
+  const { indexStudy, filesToEntries } = await import('../src/index.js');
+  const explicitTag = (tag, vr, value) => {
+    const raw = Buffer.isBuffer(value) ? value : Buffer.from(String(value), 'latin1');
+    const len = raw.length + (raw.length % 2);
+    const bytes = Buffer.alloc(8 + len, vr === 'UI' ? 0 : 32);
+    bytes.writeUInt16LE(tag >>> 16, 0);
+    bytes.writeUInt16LE(tag & 0xffff, 2);
+    bytes.write(vr, 4);
+    bytes.writeUInt16LE(len, 6);
+    raw.copy(bytes, 8);
+    return bytes;
+  };
+  const studyUid = '1.2.840.9999.7719001';
+  const seriesUid = '1.2.840.9999.7719002';
+  const sopPrefix = '1.2.840.9999.7719003.';
+  const cnNameBytes = Buffer.from([
+    0x5a, 0x71, 0x6c, 0x61, 0x73, 0x74, 0x3d,
+    0x1b, 0x24, 0x29, 0x41, 0xd5, 0xc5, 0x5e,
+    0x1b, 0x24, 0x29, 0x41, 0xd0, 0xa1, 0xb6, 0xab,
+  ]);
+  const dcmFiles = Array.from({ length: 32 }, (_, i) => new File([
+    Buffer.alloc(128), 'DICM',
+    explicitTag(0x00020002, 'UI', '1.2.840.10008.5.1.4.1.1.4'),
+    explicitTag(0x00020010, 'UI', '1.2.840.10008.1.2.1'),
+    explicitTag(0x00080005, 'CS', '\\ISO 2022 IR 58'),
+    explicitTag(0x00080016, 'UI', '1.2.840.10008.5.1.4.1.1.4'),
+    explicitTag(0x00080018, 'UI', `${sopPrefix}${i}`),
+    explicitTag(0x00080020, 'DA', '20170823'),
+    explicitTag(0x00080030, 'TM', '131415'),
+    explicitTag(0x00080060, 'CS', 'MR'),
+    explicitTag(0x00080070, 'LO', 'UIH'),
+    explicitTag(0x00080080, 'LO', 'UIH'),
+    explicitTag(0x0008103e, 'LO', 't1_mprage'),
+    explicitTag(0x00100010, 'PN', cnNameBytes),
+    explicitTag(0x00100020, 'LO', 'ZQPID7719'),
+    explicitTag(0x00100030, 'DA', '19430712'),
+    explicitTag(0x0020000d, 'UI', studyUid),
+    explicitTag(0x0020000e, 'UI', seriesUid),
+    Buffer.from([224, 127, 16, 0, 79, 87, 0, 0, 64, 0, 0, 0]), Buffer.alloc(64),
+  ], `ZQPID7719_20170823_${i}.dcm`));
+  const study = await indexStudy(filesToEntries(dcmFiles));
+  assert.equal(study.participants[0].patientName, 'Zqlast=张^小东');
+  assert.deepEqual(study.warnings, []);
+  const ledger = createLedger(study.ledgerSeeds);
+  const plan = buildPlan(study, null, { ledger });
+  const rawSidecar = '{"Modality":"MR","Manufacturer":"UIH","InstitutionName":"UIH","InstitutionalDepartmentName":"None","SequenceVariant":"NONE","PatientName":"Zqlast=\x1b$)A\u00d5\u00c5^\x1b$)A\u00d0\u00a1\u00b6\u00ab","PatientID":"ZQPID7719","StudyDate":"20170823","AcquisitionDateTime":"2017-08-23T13:45:27","StudyInstanceUID":"1.2.840.9999.7719001","SeriesInstanceUID":"1.2.840.9999.7719002","CMRRMeasurementUUID":"50cc7664-f743-42b0-89be-eb786be3ce7d"}';
+  const res = await runStudy({
+    plan,
+    ledger,
+    convert: async () => [
+      { suffix: '', nifti: image(), json: rawSidecar },
+      { suffix: '_ROI', nifti: image(), json: rawSidecar },
+    ],
+    deface,
+  });
+  assert.equal(res.report.completed, 1);
+  assert.deepEqual(res.report.series[0].notes, ['dropped-roi-overlay']);
+  const entries = unzipSync(new Uint8Array(await res.output.arrayBuffer()));
+  const forbidden = [
+    'zqpid7719', 'zqlast', '张', '小东', '20170823', '2017-08-23', '19430712', '1943-07-12',
+    '131415', '13:14:15', '134527', '13:45:27', studyUid, seriesUid, sopPrefix,
+    '50cc7664-f743-42b0-89be-eb786be3ce7d', '\u001b',
+  ];
+  for (const [path, bytes] of Object.entries(entries)) {
+    const raw = path.endsWith('.gz') ? gunzipSync(bytes) : bytes;
+    const text = decode(raw).toLowerCase();
+    const pathLower = path.toLowerCase();
+    for (const needle of forbidden) {
+      assert.equal(pathLower.includes(needle), false, `path ${path} leaked ${needle}`);
+      assert.equal(text.includes(needle), false, `file ${path} leaked ${needle}`);
+    }
+  }
 });

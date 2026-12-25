@@ -20,6 +20,7 @@ export const REASON_CODES = Object.freeze([
 ]);
 export const REPORT_TSV_HEADER = 'participant\tsession\tstatus\tdefaced\toutputs';
 export const RESIDUAL_LOCATIONS = Object.freeze(['NIfTI header', 'output path', 'gradients']);
+export const SERIES_NOTES = Object.freeze(['dropped-roi-overlay', 'used-tilt-corrected-image']);
 
 const oneOf = (...values) => value => values.includes(value);
 const flag = value => typeof value === 'boolean';
@@ -43,6 +44,7 @@ const closed = [
     method: value => value === 'none' || Object.hasOwn(METHODS, value),
     defaced: flag, reviewRequired: flag, removedCount: count, keptExemptCount: count,
     residualFields: value => Array.isArray(value) && value.every(safeResidualField),
+    notes: value => Array.isArray(value) && value.every(note => SERIES_NOTES.includes(note)),
   },
 ];
 // Keys that hold source-derived values, which are always scanned; the keys themselves are ours.

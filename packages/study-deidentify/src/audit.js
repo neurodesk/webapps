@@ -6,13 +6,14 @@ import { isSequenceToken } from './metadata.js';
 import { toCsv } from './csv.js';
 import { scanResidual } from './ledger.js';
 import { ResidualIdentifierError } from './outputs.js';
-import { REASON_CODES, REPORT_TSV_HEADER, RESIDUAL_LOCATIONS } from './report-schema.js';
+import { REASON_CODES, REPORT_TSV_HEADER, RESIDUAL_LOCATIONS, SERIES_NOTES } from './report-schema.js';
 
 export { REASON_CODES, REPORT_TSV_HEADER };
 const reasons = new Set(REASON_CODES);
 const knownFields = new Set([...DIRECT_IDENTIFIERS, ...Object.keys(TECHNICAL_FIELDS),
   ...Array.from(DICOM_TAGS.values(), tag => tag.keyword)]);
 const safeResidualLocations = new Set(RESIDUAL_LOCATIONS);
+const safeSeriesNotes = new Set(SERIES_NOTES);
 
 // Unknown vendor keys can themselves contain PHI. Count all removed fields but
 // publish names only from the known vocabulary and the approved extra fields.
@@ -24,6 +25,9 @@ export function buildReport(results, policy, options = {}) {
     const residualFields = row.status === 'blocked' && row.residualFields?.length
       ? [...new Set(row.residualFields)].filter(key => knownFields.has(key) || safeResidualLocations.has(key)).sort()
       : [];
+    const notes = row.status === 'completed' && row.notes?.length
+      ? [...new Set(row.notes)].filter(note => safeSeriesNotes.has(note)).sort()
+      : [];
     return {
       id: row.id,
       participant: row.participant,
@@ -31,6 +35,7 @@ export function buildReport(results, policy, options = {}) {
       status: row.status,
       reasonCode: row.status === 'completed' ? null : reasons.has(row.reasonCode) ? row.reasonCode : 'conversion-failed',
       ...(residualFields.length ? { residualFields } : {}),
+      ...(notes.length ? { notes } : {}),
       method: Object.hasOwn(METHODS, row.method) ? row.method : 'none',
       defaced: !!row.defaced,
       outputs: row.outputs ?? [],

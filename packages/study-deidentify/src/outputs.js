@@ -10,18 +10,23 @@ const encoder = new TextEncoder();
 const textFile = (path, text) => ({ path, bytes: encoder.encode(text) });
 
 const ROI_SUFFIX = /_ROI(?:\d+|_\d+)?$/i;
-const TILT_SUFFIX = /_Tilt(?:_Eq)?(?:_\d+)?$/i;
-const EQ_SUFFIX = /_Eq(?:_\d+)?$/i;
+const TILT_SUFFIX = /_Tilt(?:_\d+)?$/i;
+const EQ_SUFFIX = /(?:_Tilt)?_Eq(?:_\d+)?$/i;
 
 /**
  * Filter dcm2niix companion outputs after all sidecars have been harvested:
  * - drop `_ROI` overlay masks when main image(s) exist (overlays may carry burned-in text)
- * - for gantry-tilted CT, export the tilt-corrected `_Tilt` volume under the clean base name
- * - refuse remaining `_Eq` outputs with a dedicated `UNEQUAL_SLICE_SPACING` code
+ * - refuse `_Eq` and `_Tilt_Eq` interpolated outputs with `UNEQUAL_SLICE_SPACING`
+ * - for gantry-tilted CT without `_Eq`, export the tilt-corrected `_Tilt` volume under the clean base name
  */
 export function selectExportVolumes(volumes, modality = 'MR') {
+  const notes = [];
   const nonRoi = volumes.filter(v => !ROI_SUFFIX.test(v.suffix ?? ''));
   let active = nonRoi.length ? nonRoi : volumes;
+  if (nonRoi.length && nonRoi.length < volumes.length) notes.push('dropped-roi-overlay');
+  if (active.some(v => EQ_SUFFIX.test(v.suffix ?? ''))) {
+    throw Object.assign(new Error('Missing or unequal slices in source series.'), { code: 'UNEQUAL_SLICE_SPACING' });
+  }
   if (String(modality ?? '').trim().toUpperCase() === 'CT' && active.some(v => TILT_SUFFIX.test(v.suffix ?? ''))) {
     const tiltByBase = new Map();
     for (const v of active) {
@@ -50,16 +55,13 @@ export function selectExportVolumes(volumes, modality = 'MR') {
             ...(fallback?.sidecar != null ? { sidecar: fallback.sidecar } : {}),
           }];
         }
-        const strippedEq = suffix.replace(EQ_SUFFIX, '');
-        if (unambiguous.has(suffix) || unambiguous.has(strippedEq)) return [];
+        if (unambiguous.has(suffix)) return [];
         return [v];
       });
+      notes.push('used-tilt-corrected-image');
     }
   }
-  if (active.some(v => EQ_SUFFIX.test(v.suffix ?? ''))) {
-    throw Object.assign(new Error('Missing or unequal slices in source series.'), { code: 'UNEQUAL_SLICE_SPACING' });
-  }
-  return active;
+  return { volumes: active, notes };
 }
 
 function outputBase(item, suffix) {

@@ -271,11 +271,19 @@ export const SKIP_LABELS = Object.freeze({
 
 export const skipLabel = reason => SKIP_LABELS[reason] ?? "not used";
 
-/** What the run did to one saved series: fields removed, sequence words kept, and a face left in. */
+const NOTE_LABELS = Object.freeze({
+  "dropped-roi-overlay": "ROI overlay omitted",
+  "used-tilt-corrected-image": "tilt-corrected image used",
+});
+
+/** What the run did to one saved series: fields removed, sequence words kept, converter adjustments, and a face left in. */
 function scrubSummary(result) {
   const count = result.removedCount ?? 0;
   const parts = [`${count} field${count === 1 ? "" : "s"} removed`];
   if (result.keptFreeTextTokens?.length) parts.push(`kept: ${result.keptFreeTextTokens.join(", ")}`);
+  for (const note of result.notes ?? []) {
+    if (NOTE_LABELS[note]) parts.push(NOTE_LABELS[note]);
+  }
   if (result.defaced === false) parts.push("undefaced");
   return parts.join(" · ");
 }

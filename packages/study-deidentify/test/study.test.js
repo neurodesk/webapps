@@ -35,6 +35,19 @@ test('VR lookup, text decoding and calendar validation', () => {
   const krDecoded = decodeDicomText({ bytes: krBytes }, '\\ISO 2022 IR 149');
   assert.equal(krDecoded.unsupportedCharset, false);
   assert.equal(krDecoded.text, 'Hong=홍');
+  // Chinese ISO 2022 IR 58 (ESC $ ) A + GB2312 GR bytes) decodes cleanly with no stray ESC sequence.
+  const cnBytes = new Uint8Array([
+    0x5a, 0x68, 0x61, 0x6e, 0x67, 0x3d,
+    0x1b, 0x24, 0x29, 0x41, 0xd5, 0xc5, 0x5e,
+    0x1b, 0x24, 0x29, 0x41, 0xd0, 0xa1, 0xb6, 0xab,
+  ]);
+  const cnDecoded = decodeDicomText({ bytes: cnBytes }, '\\ISO 2022 IR 58');
+  assert.equal(cnDecoded.unsupportedCharset, false);
+  assert.equal(cnDecoded.text, 'Zhang=张^小东');
+  assert.equal(cnDecoded.text.includes('\u001b'), false);
+  // Unknown ISO 2022 escape sequence keeps the manual-review charset warning.
+  const badEsc = new Uint8Array([0x41, 0x1b, 0x24, 0x29, 0x5a, 0xd5, 0xc5]);
+  assert.equal(decodeDicomText({ bytes: badEsc }, '\\ISO 2022 IR 58').unsupportedCharset, true);
   assert.equal(normalizeDicomDate('2024.02.29'), '2024-02-29');
   assert.equal(normalizeDicomDate('20230229'), null);
 });

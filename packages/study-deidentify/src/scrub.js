@@ -2,7 +2,7 @@ import { gzip } from 'fflate';
 import { parseNiftiHeader, clearNiftiText } from '@neurodesk/webapp-components/file-io/nifti';
 import { parseBval } from '@neurodesk/webapp-components/file-io/gradients';
 import { createSha256 } from '@neurodesk/webapp-components/file-io/hash';
-import { DICOM_TAGS, normalizeDicomDate, resolveDicomTag } from './dicom-tags.js';
+import { DICOM_TAGS, decodeDicomText, normalizeDicomDate, resolveDicomTag } from './dicom-tags.js';
 import { TECHNICAL_FIELDS, finite, isPhysicsValue, isSequenceToken, token } from './metadata.js';
 import { createLedger, matchesPaddedId, ResidualIdentifierError, scanResidual } from './ledger.js';
 
@@ -200,13 +200,11 @@ export function harvestSidecar(json = {}, ledger, { allowPatientIdAsCode = false
         const finiteNum = typeof value === 'number' && Number.isFinite(value);
         const fourDigitNum = finiteNum && String(Math.trunc(Math.abs(value))).length >= 4;
         const addDecodedIso2022 = target => {
-          if (typeof value === 'string' && value.includes('\x1b')) {
-            try {
-              const decoded = new TextDecoder('iso-2022-jp', { fatal: true }).decode(Uint8Array.from(value, c => c.charCodeAt(0)));
-              if (decoded && decoded !== value) target?.add(effectiveKey, decoded);
-            } catch {
-              // Keep the raw bytes already added.
-            }
+          if (typeof value !== 'string' || !value.includes('\u001b')) return;
+          const bytes = Uint8Array.from(value, c => c.charCodeAt(0));
+          for (const charset of ['\\ISO 2022 IR 87', '\\ISO 2022 IR 149', '\\ISO 2022 IR 58']) {
+            const { text: decoded, unsupportedCharset } = decodeDicomText({ bytes }, charset);
+            if (!unsupportedCharset && decoded && decoded !== value) target?.add(effectiveKey, decoded);
           }
         };
         if (DIRECT_IDENTIFIERS.has(effectiveKey) || ['patientId', 'accession', 'uids'].includes(category)

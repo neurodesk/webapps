@@ -557,7 +557,7 @@ async function processSeries(item, options) {
     }
     if (sidecarFailure) throw sidecarFailure;
     stage = 'invalid-sidecar';
-    const exportVolumes = selectExportVolumes(volumes, item.series.modality);
+    const { volumes: exportVolumes, notes: exportNotes } = selectExportVolumes(volumes, item.series.modality);
     const files = [];
     const keptDatesByPath = new Map();
     const rawGradientsByPath = new Map();
@@ -579,7 +579,7 @@ async function processSeries(item, options) {
       for (const key of Object.keys(audit)) audit[key].push(...result[key]);
     }
     const defaced = exportVolumes.length > 0 && defacedFlags.every(Boolean);
-    return { files, keptDatesByPath, rawGradientsByPath, ...audit, defaced };
+    return { files, keptDatesByPath, rawGradientsByPath, ...audit, notes: exportNotes, defaced };
   } catch (error) {
     if (error instanceof SeriesError || error instanceof ResidualIdentifierError || error?.name === 'AbortError') throw error;
     if (error?.code === 'UNEQUAL_SLICE_SPACING') throw new SeriesError('unequal-slice-spacing');
@@ -669,6 +669,7 @@ async function exportStudy(options, sink) {
       row.removedFields = processed.removedFields;
       row.keptExemptFields = processed.keptExemptFields;
       row.keptFreeTextTokens = processed.keptFreeTextTokens;
+      if (processed.notes?.length) row.notes = processed.notes;
       await write(processed.files, processed.keptDatesByPath, processed.rawGradientsByPath);
       completed.push(item);
     }
