@@ -139,7 +139,9 @@ function syncComputeBadge() {
     return;
   }
   const labels = { connected: 'connected', simulated: 'simulated', connecting: 'connecting', error: 'not connected' };
-  badge.textContent = connection.missingGpu ? 'no GPU' : connection.cpuOnly ? 'CPU' : labels[connection.state] || '';
+  badge.textContent = connection.state === 'connected'
+    ? (connection.missingGpu ? 'no GPU' : connection.cpuOnly ? 'CPU' : labels.connected)
+    : labels[connection.state] || '';
   badge.hidden = !badge.textContent;
 }
 

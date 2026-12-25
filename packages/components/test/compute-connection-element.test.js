@@ -231,7 +231,7 @@ test('a server started with --cpu explains processor execution without a GPU rep
     });
     const panel = createComputeConnection({ storageKey: Math.random().toString(36), autodetect: false, createClient, tool }, window.document);
     window.document.body.append(panel);
-    panel.address = 'https://compute.example:8765';
+    panel.address = panel.addressInput.placeholder;
     panel.token = 'code';
     await panel.connect();
     return panel;
@@ -241,16 +241,16 @@ test('a server started with --cpu explains processor execution without a GPU rep
   assert.equal(nesvor.cpuOnly, true);
   assert.equal(nesvor.missingGpu, false);
   assert.equal(nesvor.message.className, 'nd-message success');
-  assert.match(nesvor.message.textContent, /docker, CPU\. Much slower than a GPU\.$/);
-  assert.ok(nesvor.message.textContent.length <= 90, `status message stays within 90 characters: ${nesvor.message.textContent}`);
+  assert.match(nesvor.message.textContent, /docker, CPU\. Slower than a GPU\.$/);
+  assert.ok(nesvor.message.textContent.length <= 90, `status message stays within 90 characters (${nesvor.message.textContent.length}): ${nesvor.message.textContent}`);
   assert.doesNotMatch(nesvor.message.textContent, /no GPU|doctor|normally need/);
 
   const histo = await connect('histo2mri');
   assert.equal(histo.cpuOnly, true);
   assert.equal(histo.missingGpu, false);
   assert.equal(histo.message.className, 'nd-message success');
-  assert.match(histo.message.textContent, /docker, CPU\. Much slower than a GPU\.$/);
-  assert.ok(histo.message.textContent.length <= 90, `status message stays within 90 characters: ${histo.message.textContent}`);
+  assert.match(histo.message.textContent, /docker, CPU\. Slower than a GPU\.$/);
+  assert.ok(histo.message.textContent.length <= 90, `status message stays within 90 characters (${histo.message.textContent.length}): ${histo.message.textContent}`);
   assert.doesNotMatch(histo.message.textContent, /no GPU visible/);
 
   const sct = await connect('sct');
@@ -258,7 +258,7 @@ test('a server started with --cpu explains processor execution without a GPU rep
   assert.equal(sct.missingGpu, false);
   assert.equal(sct.message.className, 'nd-message success');
   assert.match(sct.message.textContent, /docker, no GPU needed$/);
-  assert.doesNotMatch(sct.message.textContent, /Much slower/);
+  assert.doesNotMatch(sct.message.textContent, /Slower/);
 
   // Simulated and Slurm servers do not report cpuOnly.
   assert.equal((await connect('nesvor', { simulated: true, runner: 'simulate' })).cpuOnly, false);

@@ -281,7 +281,7 @@ test('a server started with --cpu explains processor execution without a GPU rep
   await page.goto('/');
   const panel = await connect(page);
   await expect(panel).toHaveAttribute('data-state', 'connected');
-  await expect(panel.locator('.nd-message.success')).toContainText('docker, CPU. Much slower than a GPU.');
+  await expect(panel.locator('.nd-message.success')).toContainText('docker, CPU. Slower than a GPU.');
   await expect(panel.locator('.nd-message.success')).not.toContainText(/no GPU|doctor/i);
   await expect(page.locator('#computeBadge')).toHaveText('CPU');
   await page.locator('#executionMode').selectOption('browser-webgpu');
@@ -290,6 +290,10 @@ test('a server started with --cpu explains processor execution without a GPU rep
   await expect(page.locator('#computeBadge')).toBeHidden();
   await page.locator('#executionMode').selectOption('remote');
   await expect(page.locator('#computeBadge')).toHaveText('CPU');
+  await page.context().route(`${COMPUTE_URL}/**`, route => route.abort('connectionrefused'));
+  await panel.evaluate(el => el.connect());
+  await expect(panel).toHaveAttribute('data-state', 'error');
+  await expect(page.locator('#computeBadge')).toHaveText('not connected');
 });
 
 test('remote run locks patient inputs and a reload can recover the owned job', async ({ page }) => {
@@ -398,8 +402,9 @@ test('compute-server setup is reachable from the connection workflow', async ({ 
     root.querySelector('#compute-pull').compareDocumentPosition(root.querySelector('#compute-doctor')) & Node.DOCUMENT_POSITION_FOLLOWING,
   ))).toBe(true);
   await expect(dialog).toContainText('Check that NeSVoR is reported as ready.');
+  await expect(dialog).toContainText('without a GPU, see step 2');
   await expect(dialog).toContainText('add --cpu to doctor and to the start command in step 3');
-  await expect(dialog).toContainText('and you did not start the server with --cpu');
+  await expect(dialog).toContainText('If you did not start the server with --cpu, check that the message names your GPU.');
   await expect(dialog.locator('#compute-start')).toContainText(`--allow-origin '${new URL(page.url()).origin}'`);
   await expect(dialog).toContainText('Pairing code');
   // The step names the option as the menu shows it.

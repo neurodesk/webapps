@@ -289,7 +289,7 @@ export function defineComputeConnection(view = globalThis.window) {
       const text = parts.join(' · ');
       if (this.#jobs && info.simulated) return `${text}. Simulated mode: results are placeholders, not scientific results.`;
       if (this.#jobs && this.cpuOnly && (tool?.gpuRequired || tool?.gpuOptional)) {
-        return `${text}. Much slower than a GPU.`;
+        return `${text}. Slower than a GPU.`;
       }
       if (this.missingGpu) return `${text}. These jobs normally need an NVIDIA GPU. Run ./neurodesk-compute doctor on the server to check it.`;
       return text;

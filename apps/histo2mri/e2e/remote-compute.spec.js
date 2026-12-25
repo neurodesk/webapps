@@ -111,7 +111,7 @@ test("a server started with --cpu reports processor execution without saying no 
   await page.goto("/");
   const panel = await connect(page);
   await expect(panel).toHaveAttribute("data-state", "connected");
-  await expect(panel.locator(".nd-message.success")).toContainText("docker, CPU. Much slower than a GPU.");
+  await expect(panel.locator(".nd-message.success")).toContainText("docker, CPU. Slower than a GPU.");
   await expect(panel.locator(".nd-message.success")).not.toContainText("no GPU visible");
   await expect(page.locator("#technicalLog")).toContainText("CPU (--cpu)");
 });
