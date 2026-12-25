@@ -261,12 +261,15 @@ struct CheckSlurmArgs {
     timeout: String,
 }
 
+const DEFAULT_LISTEN_HTTPS: &str = "0.0.0.0:8765";
+const DEFAULT_LISTEN_INSECURE: &str = "127.0.0.1:8765";
+
 /// Flags of `serve` (also accepted by `doctor` and `pull`).
 #[derive(Debug, Clone, Args)]
 struct ServeArgs {
-    /// Socket address to listen on.
-    #[arg(long, default_value = "0.0.0.0:8765")]
-    listen: String,
+    /// Socket address to listen on (default: 0.0.0.0:8765 with HTTPS, 127.0.0.1:8765 with --insecure-http).
+    #[arg(long)]
+    listen: Option<String>,
     /// Pairing code (default: read or generate <data-dir>/token).
     #[arg(long, env = "NEURODESK_COMPUTE_TOKEN", hide_env_values = true)]
     token: Option<String>,
@@ -303,7 +306,7 @@ struct ServeArgs {
     /// Site private key (PEM); requires --tls-cert.
     #[arg(long, requires = "tls_cert")]
     tls_key: Option<PathBuf>,
-    /// Serve plain HTTP instead of TLS.
+    /// Serve plain HTTP instead of TLS (loopback only; defaults --listen to 127.0.0.1:8765).
     #[arg(long, conflicts_with = "tls_cert")]
     insecure_http: bool,
     /// Directory of static files served at / (default: www beside the executable).
@@ -330,6 +333,16 @@ struct ServeArgs {
     /// Opt-in PACS gateway configuration (JSON): private nodes, limits, audit and cleanup policies.
     #[arg(long)]
     pacs_config: Option<PathBuf>,
+}
+
+impl ServeArgs {
+    fn listen(&self) -> &str {
+        match self.listen.as_deref() {
+            Some(addr) => addr,
+            None if self.insecure_http => DEFAULT_LISTEN_INSECURE,
+            None => DEFAULT_LISTEN_HTTPS,
+        }
+    }
 }
 
 #[tokio::main]
@@ -520,11 +533,8 @@ impl ResolveError {
     }
 }
 
-async fn resolve(args: &ServeArgs, need_listener: bool) -> Result<Resolved, ResolveError> {
+async fn resolve(args: &ServeArgs) -> Result<Resolved, ResolveError> {
     let data_dir = args.data_dir.clone().unwrap_or_else(default_data_dir);
-    std::fs::create_dir_all(&data_dir).map_err(|error| {
-        ResolveError::Settings(format!("cannot create {}: {error}", data_dir.display()))
-    })?;
     if args.single_owner && token_on_command_line(std::env::args_os()) {
         return Err(ResolveError::Settings(
             "--single-owner refuses --token on the command line, where other users can read it; use <data-dir>/token (mode 0600) or NEURODESK_COMPUTE_TOKEN"
@@ -534,11 +544,10 @@ async fn resolve(args: &ServeArgs, need_listener: bool) -> Result<Resolved, Reso
     let token = match &args.token {
         Some(token) if !token.is_empty() => token.clone(),
         _ => {
-            let token = load_or_create_token(&data_dir).map_err(ResolveError::Settings)?;
             if args.single_owner {
                 require_private(&data_dir.join("token")).map_err(ResolveError::Settings)?;
             }
-            token
+            String::new()
         }
     };
     let runner = match &args.runner {
@@ -608,24 +617,6 @@ async fn resolve(args: &ServeArgs, need_listener: bool) -> Result<Resolved, Reso
             cert: cert.clone(),
             key: key.clone(),
         }
-    } else if need_listener {
-        self_signed = true;
-        let mut dns_names = vec!["localhost".to_string()];
-        if let Some(hostname) = detect::hostname() {
-            dns_names.push(hostname);
-        }
-        let ips: Vec<IpAddr> = detect::local_ipv4_addresses()
-            .into_iter()
-            .map(IpAddr::V4)
-            .collect();
-        let files =
-            tls::load_or_create_self_signed(&data_dir, &dns_names, &ips).map_err(|error| {
-                ResolveError::Settings(format!("cannot create self-signed certificate: {error}"))
-            })?;
-        TlsMode::Site {
-            cert: files.cert,
-            key: files.key,
-        }
     } else {
         self_signed = true;
         TlsMode::SelfSigned
@@ -641,7 +632,7 @@ async fn resolve(args: &ServeArgs, need_listener: bool) -> Result<Resolved, Reso
 
     Ok(Resolved {
         config: ServeConfig {
-            listen: args.listen.clone(),
+            listen: args.listen().to_string(),
             token,
             data_dir,
             runner,
@@ -686,18 +677,27 @@ async fn current_user() -> Result<String, String> {
     }
 }
 
-fn listening_urls(config: &ServeConfig, port: u16) -> Vec<String> {
+fn listening_urls(config: &ServeConfig, bound: std::net::SocketAddr) -> Vec<String> {
     let scheme = config.scheme();
-    let bound: Option<std::net::SocketAddr> = config.listen.parse().ok();
-    match bound {
-        Some(addr) if !addr.ip().is_unspecified() => {
-            vec![format!("{scheme}://{}:{port}", addr.ip())]
-        }
-        _ => detect::local_ipv4_addresses()
+    let port = bound.port();
+    if !bound.ip().is_unspecified() {
+        vec![format!("{scheme}://{bound}")]
+    } else if config.tls == TlsMode::Insecure {
+        vec![format!("{scheme}://127.0.0.1:{port}")]
+    } else {
+        detect::local_ipv4_addresses()
             .into_iter()
             .map(|ip| format!("{scheme}://{ip}:{port}"))
-            .collect(),
+            .collect()
     }
+}
+
+fn tunnel_command(addr: std::net::SocketAddr) -> String {
+    format!("ssh -N -L {}:{addr} <user>@<this server>", addr.port())
+}
+
+fn insecure_tunnel_line(addr: std::net::SocketAddr, has_next_steps: bool) -> Option<String> {
+    (!has_next_steps).then(|| format!("tunnel:    {}", tunnel_command(addr)))
 }
 
 /// How long Apptainer may take to run `true`; it can have to unpack the image.
@@ -746,10 +746,8 @@ fn gpu_line(tool: &dyn tools::Tool, gpu: &GpuInfo) -> String {
 }
 
 async fn serve(args: ServeArgs, next_steps: Option<String>) -> Result<(), String> {
-    let resolved = resolve(&args, true)
-        .await
-        .map_err(ResolveError::into_message)?;
-    let config = resolved.config;
+    let resolved = resolve(&args).await.map_err(ResolveError::into_message)?;
+    let mut config = resolved.config;
     server::validate(&config, &tools::available(&config, tools::registry()))
         .map_err(|error| format!("cannot start server: {error}"))?;
     if let TlsMode::Site { cert, key } = &config.tls {
@@ -757,15 +755,43 @@ async fn serve(args: ServeArgs, next_steps: Option<String>) -> Result<(), String
             .await
             .map_err(|error| format!("cannot start server: {error}"))?;
     }
+    std::fs::create_dir_all(&config.data_dir)
+        .map_err(|error| format!("cannot create {}: {error}", config.data_dir.display()))?;
+    if config.token.is_empty() {
+        config.token = load_or_create_token(&config.data_dir)?;
+        if config.single_owner {
+            require_private(&config.data_dir.join("token"))?;
+        }
+    }
+    if resolved.self_signed {
+        let mut dns_names = vec!["localhost".to_string()];
+        if let Some(hostname) = detect::hostname() {
+            dns_names.push(hostname);
+        }
+        let ips: Vec<IpAddr> = detect::local_ipv4_addresses()
+            .into_iter()
+            .map(IpAddr::V4)
+            .collect();
+        let files = tls::load_or_create_self_signed(&config.data_dir, &dns_names, &ips)
+            .map_err(|error| format!("cannot create self-signed certificate: {error}"))?;
+        config.tls = TlsMode::Site {
+            cert: files.cert,
+            key: files.key,
+        };
+        if let TlsMode::Site { cert, key } = &config.tls {
+            server::certificate(cert, key)
+                .await
+                .map_err(|error| format!("cannot start server: {error}"))?;
+        }
+    }
     let apptainer = apptainer_problem(&config).await;
     let running = server::start(config.clone())
         .await
         .map_err(|error| format!("cannot start server: {error}"))?;
-    let port = running.addr.port();
 
     println!("neurodesk-compute {}", compute_server::VERSION);
     println!("listening on:");
-    for url in listening_urls(&config, port) {
+    for url in listening_urls(&config, running.addr) {
         println!("  {url}");
     }
     println!("pair code: {}", config.token);
@@ -802,7 +828,10 @@ async fn serve(args: ServeArgs, next_steps: Option<String>) -> Result<(), String
     }
     match &config.tls {
         TlsMode::Insecure => {
-            println!("tls:       off (--insecure-http); use site-trusted HTTPS for supported clinical connections");
+            println!("tls:       off (--insecure-http); loopback only, use site-trusted HTTPS for supported clinical connections");
+            if let Some(line) = insecure_tunnel_line(running.addr, next_steps.is_some()) {
+                println!("{line}");
+            }
             if let Some(hosts) = &running.host_summary {
                 println!("hosts:     {hosts} (pass --allow-host for other names)");
             }
@@ -1098,7 +1127,7 @@ async fn doctor(args: ServeArgs) -> Result<(), String> {
     let nesvor = detect::which("nesvor");
     report("nesvor on PATH", nesvor.is_some(), yes_no(nesvor.is_some()));
 
-    let resolved = match resolve(&args, false).await {
+    let resolved = match resolve(&args).await {
         Ok(resolved) => resolved,
         Err(ResolveError::NoRunner(message)) => {
             report("runner", false, &message);
@@ -1134,6 +1163,7 @@ async fn doctor(args: ServeArgs) -> Result<(), String> {
         )),
         RunnerKind::Apptainer if detect::simg_present(std::path::Path::new(&config.image)) => {
             const CHECK: &str = "container in Apptainer";
+            let _ = std::fs::create_dir_all(&config.data_dir);
             match apptainer::start(&config, APPTAINER_LIMIT).await {
                 Start::Works => {
                     report(CHECK, true, "starts");
@@ -1208,9 +1238,10 @@ async fn doctor(args: ServeArgs) -> Result<(), String> {
         println!("{line}");
     }
 
-    let port = server::address(&config.listen).map_or(8765, |address| address.port());
+    let bound = server::address(&config.listen)
+        .unwrap_or_else(|_| std::net::SocketAddr::from(([127, 0, 0, 1], 8765)));
     println!("urls:");
-    for url in listening_urls(&config, port) {
+    for url in listening_urls(&config, bound) {
         println!("  {url}");
     }
     println!("data dir: {}", config.data_dir.display());
@@ -1242,10 +1273,14 @@ fn slurm_problem(config: &ServeConfig) -> Option<(String, String)> {
 }
 
 async fn pull(args: ServeArgs) -> Result<(), String> {
-    let config = resolve(&args, false)
+    let config = resolve(&args)
         .await
         .map_err(ResolveError::into_message)?
         .config;
+    if config.runner == RunnerKind::Apptainer {
+        std::fs::create_dir_all(&config.data_dir)
+            .map_err(|error| format!("cannot create {}: {error}", config.data_dir.display()))?;
+    }
     let Some(command) = doctor::pull_command(&config, &config.image) else {
         println!("nothing to pull for runner '{}'", config.runner.id());
         return Ok(());
@@ -1758,7 +1793,7 @@ mod tests {
         .unwrap();
         assert!(args.single_owner && args.insecure_http);
         assert_eq!(args.runner.as_deref(), Some("slurm"));
-        assert_eq!(args.listen, "127.0.0.1:8790");
+        assert_eq!(args.listen(), "127.0.0.1:8790");
         assert_eq!(args.slurm_config, Some(PathBuf::from("/d/slurm.json")));
         assert_eq!(args.data_dir, Some(PathBuf::from("/d")));
         assert_eq!(
@@ -1847,5 +1882,67 @@ mod tests {
         };
         assert_eq!(args.name, "relion");
         assert_eq!(args.dest, PathBuf::from("/shared/images"));
+    }
+
+    #[test]
+    fn default_listen_depends_on_tls_mode_and_help_explains_it() {
+        use clap::CommandFactory;
+
+        let https = Cli::parse_from(["neurodesk-compute", "serve"]);
+        let Some(Command::Serve(https_args)) = https.command else {
+            panic!("serve");
+        };
+        assert_eq!(https_args.listen(), "0.0.0.0:8765");
+
+        let insecure = Cli::parse_from(["neurodesk-compute", "serve", "--insecure-http"]);
+        let Some(Command::Serve(insecure_args)) = insecure.command else {
+            panic!("serve");
+        };
+        assert_eq!(insecure_args.listen(), "127.0.0.1:8765");
+
+        let explicit = Cli::parse_from([
+            "neurodesk-compute",
+            "serve",
+            "--insecure-http",
+            "--listen",
+            "[::1]:9123",
+        ]);
+        let Some(Command::Serve(explicit_args)) = explicit.command else {
+            panic!("serve");
+        };
+        assert_eq!(explicit_args.listen(), "[::1]:9123");
+
+        let help = Cli::command().render_help().to_string();
+        assert!(help.contains("0.0.0.0:8765"), "{help}");
+        assert!(help.contains("127.0.0.1:8765"), "{help}");
+        assert!(help.contains("--insecure-http"), "{help}");
+    }
+
+    #[test]
+    fn listening_urls_and_tunnel_line_match_loopback_and_cryo_em_rules() {
+        let mut config = ServeConfig::simulated(PathBuf::from("/nonexistent"), "token");
+        config.listen = "localhost:9123".to_string();
+        let v4: std::net::SocketAddr = "127.0.0.1:9123".parse().unwrap();
+        let v6: std::net::SocketAddr = "[::1]:9123".parse().unwrap();
+        assert_eq!(listening_urls(&config, v4), vec!["http://127.0.0.1:9123"]);
+        assert_eq!(listening_urls(&config, v6), vec!["http://[::1]:9123"]);
+        assert_eq!(
+            insecure_tunnel_line(v4, false).as_deref(),
+            Some("tunnel:    ssh -N -L 9123:127.0.0.1:9123 <user>@<this server>")
+        );
+        assert_eq!(
+            insecure_tunnel_line(v6, false).as_deref(),
+            Some("tunnel:    ssh -N -L 9123:[::1]:9123 <user>@<this server>")
+        );
+        // cryo-em prints its own tunnel command in next_steps and must not duplicate it.
+        assert_eq!(insecure_tunnel_line(v4, true), None);
+
+        config.tls = TlsMode::SelfSigned;
+        config.listen = "0.0.0.0:8765".to_string();
+        let https_urls = listening_urls(&config, "0.0.0.0:8765".parse().unwrap());
+        assert!(
+            https_urls.contains(&"https://127.0.0.1:8765".to_string()),
+            "{https_urls:?}"
+        );
     }
 }

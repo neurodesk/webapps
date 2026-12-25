@@ -835,6 +835,91 @@ fn doctor_exits_with_0_only_when_serve_would_start_with_a_tool_that_is_ready() {
         &["unknown runner", "[--] start-up settings:", refuses],
     );
 
+    // --insecure-http defaults to 127.0.0.1:8765 (no LAN addresses) and refuses non-loopback.
+    let lan_ips: Vec<String> = compute_server::detect::local_ipv4_addresses()
+        .into_iter()
+        .filter(|ip| !ip.is_loopback())
+        .map(|ip| ip.to_string())
+        .collect();
+    for (args, expected_part) in [
+        (
+            &["doctor", "--runner", "simulate", "--insecure-http"][..],
+            "http://127.0.0.1:8765",
+        ),
+        (
+            &[
+                "doctor",
+                "--runner",
+                "simulate",
+                "--insecure-http",
+                "--listen",
+                "localhost:9123",
+            ][..],
+            ":9123",
+        ),
+    ] {
+        let (status, text) = run(args, &[]);
+        assert_eq!(status, Some(0), "{args:?}\n{text}");
+        assert!(text.contains(expected_part), "{args:?}\n{text}");
+        let urls: Vec<&str> = text
+            .lines()
+            .skip_while(|line| *line != "urls:")
+            .skip(1)
+            .take_while(|line| line.starts_with("  "))
+            .collect();
+        assert_eq!(
+            urls.len(),
+            1,
+            "{args:?}: expected one loopback URL:\n{text}"
+        );
+        for lan in &lan_ips {
+            assert!(
+                !urls[0].contains(lan),
+                "{args:?}: printed LAN IP {lan}:\n{text}"
+            );
+        }
+    }
+    for bad in [
+        "0.0.0.0:8765",
+        "[::]:8765",
+        "192.168.1.20:8765",
+        "other.example:8765",
+    ] {
+        let parent = tempfile::tempdir().unwrap();
+        let fresh = parent.path().join("doctor-refused");
+        let path = std::env::var("PATH").unwrap_or_default();
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_neurodesk-compute"))
+            .args([
+                "doctor",
+                "--runner",
+                "simulate",
+                "--insecure-http",
+                "--listen",
+                bad,
+                "--data-dir",
+                fresh.to_str().unwrap(),
+            ])
+            .env("PATH", format!("{}:{path}", stand_ins().display()))
+            .output()
+            .unwrap();
+        let text = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+        assert_eq!(output.status.code(), Some(1), "{bad}\n{text}");
+        for part in [
+            "[--] start-up settings:",
+            "--insecure-http",
+            "SSH tunnel",
+            "HTTPS",
+            refuses,
+        ] {
+            assert!(text.contains(part), "{bad} lacks {part}\n{text}");
+        }
+        assert!(
+            !fresh.exists(),
+            "doctor with refused --listen {bad} created {}",
+            fresh.display()
+        );
+    }
+
     // Apptainer can be installed where it may not start a container.
     let images = tempfile::tempdir().unwrap();
     let image = |name: &str| images.path().join(name).display().to_string();

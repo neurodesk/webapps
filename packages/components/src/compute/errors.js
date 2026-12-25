@@ -88,7 +88,7 @@ export function describeConnectionError(error, { pageOrigin = '', baseUrl = '', 
     return {
       code: 'mixed-content',
       message: `This page is served over HTTPS, so the browser blocks a plain http:// server at ${target.host}. `
-        + 'Start the server with its HTTPS address (it makes its own certificate) or open the app from the server\'s own address.',
+        + 'Use its https:// address (neurodesk-compute makes its own certificate by default), or reach a plain-HTTP server through an SSH tunnel at http://localhost.',
     };
   }
   const crossOrigin = Boolean(page && target && page.origin !== target.origin);

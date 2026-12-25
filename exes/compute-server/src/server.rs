@@ -151,9 +151,28 @@ pub fn store(config: &ServeConfig, tools: Vec<Arc<dyn Tool>>) -> io::Result<Arc<
     Ok(store)
 }
 
+const SLURM_LOOPBACK_REFUSAL: &str =
+    "--runner slurm listens on loopback only (--listen 127.0.0.1:<port>); reach it through an SSH tunnel";
+const INSECURE_LOOPBACK_REFUSAL: &str =
+    "--insecure-http listens on this computer only (--listen 127.0.0.1:<port>); reach it through an SSH tunnel, or use HTTPS";
+
+fn loopback_refusal(config: &ServeConfig) -> Option<&'static str> {
+    if config.runner == RunnerKind::Slurm {
+        Some(SLURM_LOOPBACK_REFUSAL)
+    } else if config.tls == TlsMode::Insecure {
+        Some(INSECURE_LOOPBACK_REFUSAL)
+    } else {
+        None
+    }
+}
+
 /// Refuses settings the protocol or one of the offered `tools` does not allow.
 /// [`start`] and `doctor` share it.
 pub fn validate(config: &ServeConfig, tools: &[Arc<dyn Tool>]) -> io::Result<()> {
+    validate_inner(config, tools).map(|_| ())
+}
+
+fn validate_inner(config: &ServeConfig, tools: &[Arc<dyn Tool>]) -> io::Result<Vec<SocketAddr>> {
     let refuse = |message: &str| Err(io::Error::other(message.to_string()));
     let slurm = config.runner == RunnerKind::Slurm;
     if config.parallel != 1 && !matches!(config.runner, RunnerKind::Simulate | RunnerKind::Slurm) {
@@ -170,10 +189,7 @@ pub fn validate(config: &ServeConfig, tools: &[Arc<dyn Tool>]) -> io::Result<()>
     if slurm && config.slurm.is_none() {
         return refuse("--runner slurm requires --slurm-config");
     }
-    if slurm && !is_loopback(&config.listen) {
-        return refuse("--runner slurm listens on loopback only (--listen 127.0.0.1:<port>); reach it through an SSH tunnel");
-    }
-    address(&config.listen)?;
+    let addrs = resolve_listen(config)?;
     if slurm {
         checks::paths(&config.data_dir, &config.data_roots).map_err(io::Error::other)?;
     }
@@ -193,7 +209,7 @@ pub fn validate(config: &ServeConfig, tools: &[Arc<dyn Tool>]) -> io::Result<()>
                 .map_err(|error| io::Error::other(format!("{}: {error}", tool.id())))?;
         }
     }
-    Ok(())
+    Ok(addrs)
 }
 
 /// The address that `listen` names, also by a host name.
@@ -219,10 +235,62 @@ pub async fn certificate(cert: &Path, key: &Path) -> io::Result<RustlsConfig> {
         })
 }
 
-fn is_loopback(listen: &str) -> bool {
-    listen
-        .parse::<std::net::SocketAddr>()
-        .is_ok_and(|addr| addr.ip().is_loopback())
+fn resolve_listen(config: &ServeConfig) -> io::Result<Vec<SocketAddr>> {
+    resolve_listen_with(&config.listen, loopback_refusal(config), |listen| {
+        listen.to_socket_addrs().map(Iterator::collect)
+    })
+}
+
+fn resolve_listen_with<F>(
+    listen: &str,
+    loopback_refusal: Option<&str>,
+    resolve: F,
+) -> io::Result<Vec<SocketAddr>>
+where
+    F: FnOnce(&str) -> io::Result<Vec<SocketAddr>>,
+{
+    if let Ok(addr) = listen.parse::<SocketAddr>() {
+        if let Some(refusal) = loopback_refusal {
+            if !addr.ip().is_loopback() {
+                return Err(io::Error::other(refusal.to_string()));
+            }
+        }
+        return Ok(vec![addr]);
+    }
+    if let Some(refusal) = loopback_refusal {
+        if let Some((host, port)) = split_host_port(listen) {
+            if port.parse::<u16>().is_ok() && !is_loopback_name(host) {
+                return Err(io::Error::other(refusal.to_string()));
+            }
+        }
+    }
+    let addrs = resolve(listen)
+        .map_err(|error| io::Error::other(format!("cannot listen on '{listen}': {error}")))?;
+    if addrs.is_empty() {
+        return Err(io::Error::other(format!(
+            "cannot listen on '{listen}': no address found"
+        )));
+    }
+    if let Some(refusal) = loopback_refusal {
+        if !addrs.iter().all(|addr| addr.ip().is_loopback()) {
+            return Err(io::Error::other(format!(
+                "cannot listen on '{listen}': resolved to a non-loopback address; {refusal}"
+            )));
+        }
+    }
+    Ok(addrs)
+}
+
+fn split_host_port(listen: &str) -> Option<(&str, &str)> {
+    let (host, port) = listen.rsplit_once(':')?;
+    if host.is_empty() {
+        return None;
+    }
+    Some((host, port))
+}
+
+fn is_loopback_name(host: &str) -> bool {
+    host.eq_ignore_ascii_case("localhost")
 }
 
 /// Binds the listener and starts serving the registered tools available to
@@ -238,7 +306,7 @@ pub async fn start_with_tools(
     config: ServeConfig,
     tools: Vec<Arc<dyn Tool>>,
 ) -> io::Result<Running> {
-    validate(&config, &tools)?;
+    let addrs = validate_inner(&config, &tools)?;
     let host_policy = crate::cors::HostPolicy::from_config(&config).map_err(io::Error::other)?;
     let host_summary = host_policy.summary();
     std::fs::create_dir_all(config.data_dir.join("jobs"))?;
@@ -270,9 +338,14 @@ pub async fn start_with_tools(
         )?;
     }
 
-    let std_listener = std::net::TcpListener::bind(&config.listen)?;
+    let std_listener = std::net::TcpListener::bind(addrs.as_slice())?;
     std_listener.set_nonblocking(true)?;
     let addr = std_listener.local_addr()?;
+    if loopback_refusal(&config).is_some() && !addr.ip().is_loopback() {
+        return Err(io::Error::other(
+            "refusing to listen on a non-loopback address",
+        ));
+    }
 
     let handle: JoinHandle<io::Result<()>> = match &config.tls {
         TlsMode::Insecure => {
@@ -317,4 +390,89 @@ pub async fn start_with_tools(
         shutdown,
         _locks: locks,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    #[test]
+    fn localhost_resolving_to_non_loopback_is_refused_and_other_names_do_not_resolve() {
+        let non_loopback: SocketAddr = "192.168.1.20:8765".parse().unwrap();
+        let v4_loopback: SocketAddr = "127.0.0.1:8765".parse().unwrap();
+        let v6_loopback: SocketAddr = "[::1]:8765".parse().unwrap();
+
+        let err = resolve_listen_with("localhost:8765", Some(INSECURE_LOOPBACK_REFUSAL), |_| {
+            Ok(vec![non_loopback])
+        })
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("non-loopback"), "{err}");
+        assert!(err.contains("--insecure-http"), "{err}");
+
+        let mixed_err =
+            resolve_listen_with("localhost:8765", Some(INSECURE_LOOPBACK_REFUSAL), |_| {
+                Ok(vec![v4_loopback, non_loopback])
+            })
+            .unwrap_err()
+            .to_string();
+        assert!(mixed_err.contains("non-loopback"), "{mixed_err}");
+
+        let ok = resolve_listen_with("LOCALHOST:8765", Some(INSECURE_LOOPBACK_REFUSAL), |_| {
+            Ok(vec![v4_loopback, v6_loopback])
+        })
+        .unwrap();
+        assert_eq!(ok, vec![v4_loopback, v6_loopback]);
+
+        // Any name other than localhost is refused before resolution runs.
+        let mut resolved = false;
+        let err = resolve_listen_with(
+            "compute.example:8765",
+            Some(INSECURE_LOOPBACK_REFUSAL),
+            |_| {
+                resolved = true;
+                Ok(vec![v4_loopback])
+            },
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(!resolved, "non-localhost name should not be resolved");
+        assert!(err.contains("--insecure-http"), "{err}");
+    }
+
+    #[test]
+    fn validate_checks_loopback_for_insecure_http_and_allows_https_wildcard() {
+        let mut config = ServeConfig::simulated(PathBuf::from("/nonexistent"), "token");
+        for allowed in [
+            "127.0.0.1:8765",
+            "127.255.0.1:8765",
+            "[::1]:8765",
+            "localhost:8765",
+        ] {
+            config.listen = allowed.to_string();
+            assert!(validate(&config, &[]).is_ok(), "{allowed} should pass");
+        }
+        for refused in [
+            "0.0.0.0:8765",
+            "[::]:8765",
+            "192.168.1.20:8765",
+            "[fd00::1]:8765",
+            "host.local:8765",
+        ] {
+            config.listen = refused.to_string();
+            let err = validate(&config, &[]).unwrap_err().to_string();
+            assert!(err.contains("--insecure-http"), "{refused}: {err}");
+        }
+
+        // HTTPS keeps 0.0.0.0 and [::] allowed.
+        config.tls = TlsMode::SelfSigned;
+        for allowed in ["0.0.0.0:8765", "[::]:8765", "192.168.1.20:8765"] {
+            config.listen = allowed.to_string();
+            assert!(
+                validate(&config, &[]).is_ok(),
+                "HTTPS {allowed} should pass"
+            );
+        }
+    }
 }

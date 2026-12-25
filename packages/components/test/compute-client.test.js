@@ -109,6 +109,8 @@ test('describeConnectionError explains mixed content, certificates, tokens and u
   const mixed = describeConnectionError(failed, { pageOrigin: 'https://webapps.neurodesk.org', baseUrl: 'http://192.168.1.20:8765' });
   assert.equal(mixed.code, 'mixed-content');
   assert.match(mixed.message, /HTTPS/);
+  assert.match(mixed.message, /SSH tunnel/);
+  assert.doesNotMatch(mixed.message, /server's own address/);
   const loopback = describeConnectionError(failed, { pageOrigin: 'https://webapps.neurodesk.org', baseUrl: 'http://localhost:8765' });
   assert.equal(loopback.code, 'unreachable');
   const tls = describeConnectionError(failed, { pageOrigin: 'https://webapps.neurodesk.org', baseUrl: 'https://192.168.1.20:8765' });
