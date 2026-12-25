@@ -221,15 +221,37 @@ class EdgeModelsTests(unittest.TestCase):
         self.assertAlmostEqual(res_15["stats"]["Two-sided p"], 2 / comb(10, 5), delta=0.006)
 
         # Unequal groups with cancelling 1e17 terms: exact mean difference is 32/3, not 8.
-        unequal_cancel = [["group", "value"], ["A", "1e17"], ["A", "1e17"], ["A", repr(-2e17 + 32.0)]] + [["B", "0"]] * 4
+        unequal_cancel = [["group", "value"], ["A", "1e17"], ["A", "1e17"], ["A", "-199999999999999968"]] + [["B", "0"]] * 4
         res_uc = analyze("bootstrap-explorer", unequal_cancel, method="Permutation", column="value", group="group", repeats=1000, seed=23)
         self.assertAlmostEqual(res_uc["stats"]["Mean difference"], 32.0 / 3.0, places=12)
 
-        # Two-level Unix timestamps separated by 1 microsecond (5 vs 5) have exact p = 2/252;
-        # storage-error tolerance must not swallow the 1us difference and force p = 1.
+        # Two-level and three-level Unix timestamps separated by 1 microsecond: exact integer
+        # comparison preserves significance without float64 storage-tolerance inflation.
         unix_1us = [["group", "value"]] + [["A", "1700000000"]] * 5 + [["B", "1700000000.000001"]] * 5
         res_us = analyze("bootstrap-explorer", unix_1us, method="Permutation", column="value", group="group", repeats=4000, seed=29)
         self.assertAlmostEqual(res_us["stats"]["Two-sided p"], 2 / comb(10, 5), delta=0.006)
+
+        unix_3val = (
+            [["group", "value"]]
+            + [["A", "1700000000"]] * 10
+            + [["B", "1700000000"]] * 5
+            + [["B", "1700000000.000001"]] * 4
+            + [["B", "1700000000.000002"]]
+        )
+        res_3val = analyze("bootstrap-explorer", unix_3val, method="Permutation", column="value", group="group", repeats=6000, seed=31)
+        self.assertAlmostEqual(res_3val["stats"]["Mean difference"], -6e-7, places=15)
+        self.assertAlmostEqual(res_3val["stats"]["Two-sided p"], 0.03251, delta=0.01)
+
+        # Unequal groups with 3e16 mixed with 1: exact mean difference is 1/3, not 0.
+        mixed_3e16 = [["group", "value"], ["A", "0"], ["A", "3e16"], ["A", "1"]] + [["B", "1e16"]] * 4
+        res_3e16 = analyze("bootstrap-explorer", mixed_3e16, method="Permutation", column="value", group="group", repeats=1000, seed=37)
+        self.assertAlmostEqual(res_3e16["stats"]["Mean difference"], 1.0 / 3.0, places=12)
+
+        # Exact dyadic 0.5-step on 1e15 (5 vs 5): exact p = 2/252, not 1.
+        dyadic_15 = [["group", "value"]] + [["A", "1000000000000000.5"]] * 5 + [["B", "1000000000000001"]] * 5
+        res_d15 = analyze("bootstrap-explorer", dyadic_15, method="Permutation", column="value", group="group", repeats=4000, seed=41)
+        self.assertAlmostEqual(res_d15["stats"]["Mean difference"], -0.5, places=12)
+        self.assertAlmostEqual(res_d15["stats"]["Two-sided p"], 2 / comb(10, 5), delta=0.006)
 
     def test_survival_median_handles_exact_half_float_product(self):
         # Uncensored n=24 has S(t_12) = 12/24 = 0.5 exactly, which accumulates as 0.5000000000000001
