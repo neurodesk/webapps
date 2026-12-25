@@ -3,8 +3,13 @@
 // to run the same checks against a running `neurodesk-compute --runner simulate`,
 // and COMPUTE_SERVER_CPU=1 when that server was started with `--cpu`.
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { connect } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test, { after, before } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { startReferenceServer } from '../test-utils/compute-reference-server.mjs';
 import { syntheticNifti, readVolume } from '../test-utils/nifti-fixture.mjs';
@@ -78,9 +83,18 @@ test('CORS preflights admit the hosted site with private network access and refu
 });
 
 // `fetch` sets `Host` itself, so this writes the request. Resolves to the raw answer.
-function answerTo(target, hosts) {
-  const { hostname, port } = new URL(baseUrl);
-  const lines = [`GET ${target} HTTP/1.1`, ...hosts.map(host => `Host: ${host}`), 'Connection: close', '', ''];
+function rawRequest({
+  url = baseUrl,
+  method = 'GET',
+  target = '/api/v1/info',
+  version = 'HTTP/1.1',
+  headers = [],
+  body = '',
+} = {}) {
+  const { hostname, port } = new URL(url);
+  const lines = [`${method} ${target} ${version}`, ...headers];
+  if (body) lines.push(`Content-Length: ${Buffer.byteLength(body)}`);
+  lines.push('Connection: close', '', body);
   return new Promise((resolve, reject) => {
     let answer = '';
     const socket = connect(Number(port), hostname, () => socket.write(lines.join('\r\n')));
@@ -90,21 +104,161 @@ function answerTo(target, hosts) {
   });
 }
 
+function answerTo(target, hosts) {
+  return rawRequest({ target, headers: hosts.map(host => `Host: ${host}`) });
+}
+
 test('a request that names its host twice or in conflicting ways is refused', async () => {
   const path = '/api/v1/info';
-  assert.match(await answerTo(path, ['lab.example:8765']), /^HTTP\/1\.1 200 /);
+  assert.match(await answerTo(path, ['localhost:8765']), /^HTTP\/1\.1 200 /);
   // The default port and case do not matter.
-  assert.match(await answerTo(`http://lab.example${path}`, ['LAB.example:80']), /^HTTP\/1\.1 200 /);
+  assert.match(await answerTo(`http://localhost${path}`, ['LOCALHOST:80']), /^HTTP\/1\.1 200 /);
   for (const [target, hosts] of [
-    [path, ['lab.example', 'evil.example']],
-    [path, ['lab.example', 'lab.example']],
-    [path, ['lab.example/path']],
-    [`http://lab.example${path}`, ['evil.example']],
-    [`http://lab.example${path}`, ['lab.example:8765']],
+    [path, ['localhost', 'other.example']],
+    [path, ['localhost', 'localhost']],
+    [path, ['localhost/path']],
+    [path, ['localhost:']],
+    [path, [':8765']],
+    [path, ['localhost:+80']],
+    [path, ['[fe80::1%25eth0]:8765']],
+    [`http://localhost${path}`, ['other.example']],
+    [`http://localhost${path}`, ['localhost:8765']],
   ]) {
     const answer = await answerTo(target, hosts);
     assert.match(answer, /^HTTP\/1\.1 400 /, `${target} ${hosts}`);
     assert.match(answer, /^cache-control: no-store\r$/im);
+  }
+});
+
+test('plain HTTP checks the host name of every request', async () => {
+  const { protocol, port } = new URL(baseUrl);
+  if (protocol !== 'http:') return;
+  const path = '/api/v1/info';
+  for (const [target, host] of [
+    [path, `127.0.0.1:${port}`],
+    [path, '127.0.0.1:19999'],
+    [path, '192.168.1.5:19999'],
+    [path, '[::1]:19999'],
+    [path, '[fd00::1]:8765'],
+    [path, 'localhost:19999'],
+    [path, 'LOCALHOST:80'],
+    [path, 'localhost.:8765'],
+    [path, 'app.localhost:19999'],
+    [path, 'APP.LOCALHOST.:19999'],
+    [`http://localhost:19999${path}`, 'LOCALHOST:19999'],
+  ]) {
+    const answer = await answerTo(target, [host]);
+    assert.match(answer, /^HTTP\/1\.1 200 /, `${target} ${host}`);
+  }
+  assert.match(
+    await rawRequest({ target: `http://localhost:19999${path}`, version: 'HTTP/1.0', headers: ['Host: LOCALHOST:19999'] }),
+    /^HTTP\/1\.[01] 200 /,
+  );
+
+  // HTTP/1.x requests without Host are refused, including with an absolute request target.
+  for (const [version, target] of [
+    ['HTTP/1.1', path],
+    ['HTTP/1.0', path],
+    ['HTTP/1.1', `http://localhost:19999${path}`],
+    ['HTTP/1.0', `http://localhost:19999${path}`],
+  ]) {
+    const answer = await rawRequest({ target, version });
+    assert.match(answer, /^HTTP\/1\.[01] 400 /, `${version} ${target}`);
+    if (version === 'HTTP/1.0' || target.startsWith('http://') || !external) {
+      assert.match(answer, /^cache-control: no-store\r$/im, `${version} ${target}`);
+      assert.equal(JSON.parse(answer.split('\r\n\r\n')[1]).error.code, 'invalid-host');
+    }
+  }
+
+  // Unrecognised host names are refused with 421 across methods and routes, without repeating the name.
+  const auth = `Authorization: Bearer ${token}`;
+  for (const request of [
+    { method: 'GET', target: path, headers: ['Host: other.example:8765'] },
+    { method: 'GET', target: path, headers: ['Host: OTHER.EXAMPLE.:19999'] },
+    { method: 'GET', target: path, headers: ['Host: localhost.other.example:8765'] },
+    { method: 'GET', target: path, headers: ['Host: 127.0.0.1.other.example:8765'] },
+    { method: 'GET', target: path, headers: ['Host: other.example:8765', 'Origin: http://other.example:8765'] },
+    { method: 'GET', target: `http://other.example:8765${path}`, headers: ['Host: other.example:8765'] },
+    { method: 'POST', target: '/api/v1/jobs', headers: ['Host: other.example:8765', 'Origin: http://other.example:8765', auth], body: '{}' },
+    { method: 'OPTIONS', target: '/api/v1/jobs', headers: ['Host: other.example:8765', 'Origin: http://other.example:8765', 'Access-Control-Request-Method: POST'] },
+    { method: 'GET', target: '/', headers: ['Host: other.example:8765'] },
+  ]) {
+    const answer = await rawRequest(request);
+    assert.match(answer, /^HTTP\/1\.1 421 /, `${request.method} ${request.target} ${request.headers.join('; ')}`);
+    assert.match(answer, /^cache-control: no-store\r$/im);
+    assert.doesNotMatch(answer, /^access-control-allow-origin:/im);
+    assert.match(answer, /--allow-host/);
+    const body = answer.split('\r\n\r\n')[1];
+    assert.doesNotMatch(body, /other\.example/i);
+    if (request.target.includes('/api/v1/')) {
+      const payload = JSON.parse(body);
+      assert.equal(payload.error.code, 'host-not-allowed');
+    }
+  }
+});
+
+test('plain HTTP host list uses --allow-host separately from --allow-origin and applies with --strict-origins', { skip: Boolean(external) }, async () => {
+  const unusedDir = join(tmpdir(), `nd-invalid-allow-host-${crypto.randomUUID()}`);
+  for (const bad of ['https://proxy.example', 'proxy.example:8765', 'proxy.example/api']) {
+    assert.throws(() => startReferenceServer({ token: pairingCode, dataDir: unusedDir, allowHosts: [bad] }), /--allow-host/);
+  }
+  assert.equal(existsSync(unusedDir), false, 'invalid allowHosts must fail before creating dataDir');
+  const strict = await startReferenceServer({
+    token: pairingCode,
+    allowOrigins: ['https://app.example'],
+    allowHosts: ['proxy.example', 'alias.example.'],
+    strictOrigins: true,
+    singleOwner: true,
+  });
+  try {
+    for (const host of ['proxy.example:8765', 'PROXY.EXAMPLE.:19999', 'alias.example:8765']) {
+      const ok = await rawRequest({ url: strict.origin, target: '/api/v1/info', headers: [`Host: ${host}`] });
+      assert.match(ok, /^HTTP\/1\.1 200 /, host);
+    }
+    for (const req of [
+      { method: 'GET', target: '/api/v1/info', headers: ['Host: app.example:8765'] },
+      { method: 'GET', target: '/api/v1/info', headers: ['Host: other.example:8765', 'Origin: http://other.example:8765'] },
+      { method: 'POST', target: '/api/v1/jobs', headers: ['Host: other.example:8765', 'Origin: http://other.example:8765'], body: '{}' },
+      { method: 'GET', target: '/api/v1/projects', headers: ['Host: other.example:8765'] },
+      { method: 'GET', target: '/api/v1/roots', headers: ['Host: other.example:8765'] },
+    ]) {
+      const refused = await rawRequest({ url: strict.origin, ...req });
+      assert.match(refused, /^HTTP\/1\.1 421 /, `${req.method} ${req.target}`);
+      assert.doesNotMatch(refused, /^access-control-allow-origin:/im);
+    }
+  } finally {
+    await strict.close();
+  }
+
+  // CLI --allow-host is repeatable and accepts every named host.
+  const cliDataDir = mkdtempSync(join(tmpdir(), 'nd-compute-cli-'));
+  const cliPath = fileURLToPath(new URL('../test-utils/compute-reference-server.mjs', import.meta.url));
+  const child = spawn(process.execPath, [
+    cliPath, '--port', '0', '--host', '127.0.0.1', '--data-dir', cliDataDir,
+    '--allow-host', 'first-cli.example', '--allow-host', 'second-cli.example',
+  ], { stdio: ['ignore', 'pipe', 'pipe'] });
+  try {
+    const cliUrl = await new Promise((resolve, reject) => {
+      let out = '';
+      const timer = setTimeout(() => reject(new Error(`reference CLI did not start: ${out}`)), 10000);
+      child.stdout.on('data', chunk => {
+        out += chunk;
+        const match = /listening at (http:\/\/127\.0\.0\.1:\d+)/.exec(out);
+        if (match) { clearTimeout(timer); resolve(match[1]); }
+      });
+      child.once('exit', code => { clearTimeout(timer); reject(new Error(`reference CLI exited ${code}: ${out}`)); });
+    });
+    for (const host of ['first-cli.example:8765', 'second-cli.example:8765']) {
+      assert.match(await rawRequest({ url: cliUrl, target: '/api/v1/info', headers: [`Host: ${host}`] }), /^HTTP\/1\.1 200 /, host);
+    }
+    assert.match(await rawRequest({ url: cliUrl, target: '/api/v1/info', headers: ['Host: third-cli.example:8765'] }), /^HTTP\/1\.1 421 /);
+  } finally {
+    const exited = child.exitCode !== null || child.signalCode !== null
+      ? Promise.resolve()
+      : new Promise(resolve => child.once('exit', resolve));
+    child.kill();
+    await exited;
+    rmSync(cliDataDir, { recursive: true, force: true });
   }
 });
 

@@ -94,7 +94,7 @@ case "$1" in
   rm) echo "$3" >> "$(dirname "$0")/removed"; exit ;;
   pull|container) exit ;;
 esac
-gpus= smi= image= name= last= record= cuda=
+gpus= smi= image= name= last= record= cuda= job= cache=
 for word; do
   [ "$last" != --name ] || name=$word
   last=$word
@@ -102,11 +102,13 @@ for word; do
     --gpus) gpus=yes ;;
     nvidia-smi) smi=yes ;;
     NVIDIA_REQUIRE_CUDA=*) cuda=${word#*=} ;;
-    *:/job) out=${word%:/job}/out ;;
+    *:/job) job=${word%:/job}; out=$job/out ;;
+    *:/cuda-cache) cache=${word%:/cuda-cache} ;;
     --output-json) record=yes ;;
     works|refused|hook|repaired:*|later|bare|slow|taken|vnmd/*) image=$word ;;
   esac
 done
+[ -z "$job" ] || [ ! -d "$job" ] || printf '%s\n' "$@" > "$job/docker-args"
 refuse() {
   echo 'docker: Error response from daemon: could not select device driver "" with capabilities: [[gpu]].' >&2
   exit 125
@@ -144,7 +146,10 @@ fi
 case "$image" in
   vnmd/spinalcordtoolbox*) echo 'MEAN(area)' > "$out/morphometry.csv" ;;
   vnmd/histo2mri*) for name in preproc_T1w.nii.gz brain_mask.nii.gz preproc_T1w.json qc_00_mri_preproc.png; do echo x > "$out/$name"; done ;;
-  *) echo volume > "$out/volume.nii.gz"
+  *) if [ -n "$cache" ] && [ -d "$cache" ]; then
+       if [ -f "$cache/cached" ]; then echo hit > "$job/cache-status"; else echo miss > "$job/cache-status"; echo compiled > "$cache/cached"; fi
+     fi
+    echo volume > "$out/volume.nii.gz"
     [ -z "$record" ] || { echo 'TypeError: Object of type dtype is not JSON serializable' >&2; exit 1; } ;;
 esac
 "#;
@@ -154,6 +159,7 @@ esac
 /// but `true` as a job.
 const APPTAINER: &str = r#"#!/bin/sh
 [ "$1 $2" = 'exec --containall' ] || exit 9
+all_args="$*"
 while [ "$1" = "${1%.simg}" ]; do
   case "$1" in *:/job) job=${1%:/job}; out=$job/out ;; esac
   shift
@@ -173,6 +179,7 @@ if [ "$2" = true ]; then
   : > "$job/left by the image"
   [ "$(ls -A "$job")" = 'left by the image' ]; exit
 fi
+printf '%s\n' "$all_args" > "$job/apptainer-args"
 case "$(basename "$1")" in
   works.simg) echo volume > "$out/volume.nii.gz" ;;
   below.simg) printf 'ERROR: \nNot enough memory\n'; exit 1 ;;
@@ -915,4 +922,193 @@ fn pull_only_pulls() {
     let (status, text) = run(&arguments, &[("DOCKER_CALLS", calls.to_str().unwrap())]);
     assert_eq!(status, Some(0), "{text}");
     assert_eq!(std::fs::read_to_string(calls).unwrap(), "pull works\n");
+}
+
+fn job_dir(data: &Path, job: &Value) -> std::path::PathBuf {
+    data.join("jobs").join(job["id"].as_str().unwrap())
+}
+
+fn read_job_file(data: &Path, job: &Value, name: &str) -> String {
+    std::fs::read_to_string(job_dir(data, job).join(name)).unwrap()
+}
+
+fn cache_mount(args: &str) -> Option<&str> {
+    args.split_whitespace()
+        .find_map(|word| word.strip_suffix(":/cuda-cache"))
+}
+
+fn assert_no_cache(args: &str) {
+    assert!(!args.contains("CUDA_CACHE_"), "{args}");
+    assert!(!args.contains(":/cuda-cache"), "{args}");
+}
+
+#[tokio::test]
+async fn nesvor_gpu_jobs_in_docker_mount_an_owned_cuda_cache_and_others_do_not() {
+    use std::os::unix::fs::MetadataExt;
+
+    let data = tempfile::tempdir().unwrap();
+    let server = docker(data.path(), "works", gpu("works")).await;
+
+    let first = server.run(&nesvor(), "stack-0").await;
+    assert_eq!(first["status"], "succeeded", "{first}");
+    let first_args = read_job_file(data.path(), &first, "docker-args");
+    assert!(
+        first_args.contains("CUDA_CACHE_PATH=/cuda-cache"),
+        "{first_args}"
+    );
+    assert!(
+        first_args.contains("CUDA_CACHE_MAXSIZE=536870912"),
+        "{first_args}"
+    );
+    let mount = cache_mount(&first_args)
+        .unwrap_or_else(|| panic!("missing :/cuda-cache mount:\n{first_args}"));
+    let cache_path = Path::new(mount);
+    assert!(
+        cache_path.starts_with(data.path().join("cuda-cache")),
+        "{mount}"
+    );
+    let cache_meta = std::fs::symlink_metadata(cache_path).unwrap();
+    let job_meta = std::fs::metadata(job_dir(data.path(), &first)).unwrap();
+    assert!(cache_meta.is_dir() && !cache_meta.file_type().is_symlink());
+    assert_eq!(
+        (cache_meta.uid(), cache_meta.gid()),
+        (job_meta.uid(), job_meta.gid())
+    );
+    assert_eq!(cache_meta.mode() & 0o700, 0o700);
+    assert_eq!(
+        read_job_file(data.path(), &first, "cache-status").trim(),
+        "miss"
+    );
+
+    // Second job reuses the same folder and sees what the first wrote.
+    let second = server.run(&nesvor(), "stack-0").await;
+    assert_eq!(second["status"], "succeeded", "{second}");
+    assert_eq!(
+        cache_mount(&read_job_file(data.path(), &second, "docker-args")),
+        Some(mount)
+    );
+    assert_eq!(
+        read_job_file(data.path(), &second, "cache-status").trim(),
+        "hit"
+    );
+
+    // A leftover `.dirty` marker (as after a crash or cancel) resets the folder on the next run.
+    std::fs::write(format!("{mount}.dirty"), b"").unwrap();
+    let after_crash = server.run(&nesvor(), "stack-0").await;
+    assert_eq!(after_crash["status"], "succeeded", "{after_crash}");
+    assert_eq!(
+        read_job_file(data.path(), &after_crash, "cache-status").trim(),
+        "miss"
+    );
+
+    // SCT never uses a GPU, and histo2mri has no measured JIT cache need.
+    for (spec, part) in [(sct(), "cord"), (histo2mri(), "mri")] {
+        let job = server.run(&spec, part).await;
+        assert_eq!(job["status"], "succeeded", "{job}");
+        assert_no_cache(&read_job_file(data.path(), &job, "docker-args"));
+    }
+    server.running.shutdown().await;
+
+    // --cpu jobs never get the GPU or the cache.
+    let cpu_data = tempfile::tempdir().unwrap();
+    let cpu_server = Server::start(cpu_data.path(), |config| {
+        config.runner = RunnerKind::Docker;
+        config.image = "works".into();
+        config.cpu = true;
+    })
+    .await;
+    let cpu_job = cpu_server.run(&nesvor(), "stack-0").await;
+    assert_eq!(cpu_job["status"], "succeeded", "{cpu_job}");
+    assert_no_cache(&read_job_file(cpu_data.path(), &cpu_job, "docker-args"));
+    assert!(!cpu_data.path().join("cuda-cache").exists());
+    cpu_server.running.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_unwritable_cuda_cache_folder_does_not_stop_a_gpu_job() {
+    for read_only_dir in [true, false] {
+        let data = tempfile::tempdir().unwrap();
+        let cache = data.path().join("cuda-cache");
+        if read_only_dir {
+            std::fs::create_dir(&cache).unwrap();
+            std::fs::set_permissions(&cache, std::fs::Permissions::from_mode(0o500)).unwrap();
+        } else {
+            std::fs::write(&cache, "not a dir").unwrap();
+        }
+        let server = docker(data.path(), "works", gpu("works")).await;
+        let job = server.run(&nesvor(), "stack-0").await;
+        assert_eq!(job["status"], "succeeded", "{job}");
+        assert_no_cache(&read_job_file(data.path(), &job, "docker-args"));
+        server.running.shutdown().await;
+        if read_only_dir {
+            std::fs::set_permissions(&cache, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+    }
+}
+
+#[tokio::test]
+async fn job_retention_and_startup_recovery_keep_the_cuda_cache() {
+    let data = tempfile::tempdir().unwrap();
+    let server = Server::start(data.path(), |config| {
+        config.runner = RunnerKind::Docker;
+        config.image = "works".into();
+        config.gpu = gpu("works").into();
+        config.retain = Duration::from_millis(500);
+        config.sweep_interval = Duration::from_millis(50);
+    })
+    .await;
+    let job = server.run(&nesvor(), "stack-0").await;
+    assert_eq!(job["status"], "succeeded", "{job}");
+    let dir = job_dir(data.path(), &job);
+    let args = read_job_file(data.path(), &job, "docker-args");
+    let cache_dir = Path::new(cache_mount(&args).unwrap()).to_path_buf();
+    assert!(cache_dir.join("cached").is_file());
+
+    let mut swept = false;
+    for _ in 0..250 {
+        if !dir.exists() {
+            swept = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(swept, "finished job was not removed by retention");
+    assert!(cache_dir.join("cached").is_file());
+    server.running.shutdown().await;
+
+    let restarted = docker(data.path(), "works", gpu("works")).await;
+    assert!(cache_dir.join("cached").is_file());
+    restarted.running.shutdown().await;
+}
+
+#[tokio::test]
+async fn nesvor_gpu_jobs_in_apptainer_mount_the_cuda_cache_and_cpu_jobs_do_not() {
+    use std::os::unix::fs::MetadataExt;
+
+    for cpu in [false, true] {
+        let data = tempfile::tempdir().unwrap();
+        let server = Server::start(data.path(), |config| {
+            config.runner = RunnerKind::Apptainer;
+            config.image = "/images/works.simg".into();
+            config.cpu = cpu;
+        })
+        .await;
+        let job = server.run(&nesvor(), "stack-0").await;
+        assert_eq!(job["status"], "succeeded", "{job}");
+        let args = read_job_file(data.path(), &job, "apptainer-args");
+        if cpu {
+            assert_no_cache(&args);
+            assert!(!data.path().join("cuda-cache").exists());
+        } else {
+            assert!(args.contains("CUDA_CACHE_PATH=/cuda-cache"), "{args}");
+            assert!(args.contains("CUDA_CACHE_MAXSIZE=536870912"), "{args}");
+            let mount =
+                cache_mount(&args).unwrap_or_else(|| panic!("missing :/cuda-cache bind:\n{args}"));
+            let cache_meta = std::fs::symlink_metadata(mount).unwrap();
+            let job_meta = std::fs::metadata(job_dir(data.path(), &job)).unwrap();
+            assert!(cache_meta.is_dir() && !cache_meta.file_type().is_symlink());
+            assert_eq!(cache_meta.uid(), job_meta.uid());
+        }
+        server.running.shutdown().await;
+    }
 }

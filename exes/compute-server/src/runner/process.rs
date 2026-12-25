@@ -72,6 +72,9 @@ pub async fn run_with(
     cancel: CancellationToken,
     kill: KillStrategy,
 ) -> io::Result<RunOutcome> {
+    if cancel.is_cancelled() {
+        return Ok(RunOutcome::Cancelled);
+    }
     let mut command = Command::new(program);
     command.args(args);
     command.stdin(Stdio::null());
@@ -781,6 +784,33 @@ esac
             let command = std::path::Path::new("/proc").join(pid.trim());
             assert!(!command.exists(), "{state}: the command goes on");
         }
+    }
+
+    #[tokio::test]
+    async fn a_job_cancelled_before_spawn_never_starts_or_reports_running() {
+        struct RejectRunning;
+        impl StatusReporter for RejectRunning {
+            fn report(&self, event: RunnerEvent) -> io::Result<()> {
+                panic!("unexpected status report: {event:?}");
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("started");
+        let cancel = CancellationToken::new();
+        cancel.cancel();
+        let args = vec!["-c".into(), format!("touch '{}'", marker.display())];
+        let outcome = run_with(
+            "sh",
+            &args,
+            |_| true,
+            Arc::new(RejectRunning),
+            cancel,
+            KillStrategy::KillChild,
+        )
+        .await
+        .unwrap();
+        assert_eq!(outcome, RunOutcome::Cancelled);
+        assert!(!marker.exists());
     }
 
     #[tokio::test]

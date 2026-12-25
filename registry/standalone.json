@@ -2230,12 +2230,12 @@
         "connect": "In **SCT analysis**, set **Run on** to **Compute server**.",
         "run": "Choose your masks and select **Run analysis**. After a reload, connect again and open the job under **Previous analysis jobs**.",
         "download": {
-          "filename": "neurodesk-compute-0.4.20261218-linux-x64.tar.gz",
-          "version": "0.4.20261218",
-          "url": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.4.20261218/neurodesk-compute-0.4.20261218-linux-x64.tar.gz",
-          "checksumUrl": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.4.20261218/neurodesk-compute-0.4.20261218-linux-x64.tar.gz.sha256",
-          "bytes": 14696272,
-          "sha256": "1018cf7de421ba4004e90efc646d1d1e9954392a18497a3453f0d5d9d3a7e785"
+          "filename": "neurodesk-compute-0.4.20261225-linux-x64.tar.gz",
+          "version": "0.4.20261225",
+          "url": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.4.20261225/neurodesk-compute-0.4.20261225-linux-x64.tar.gz",
+          "checksumUrl": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.4.20261225/neurodesk-compute-0.4.20261225-linux-x64.tar.gz.sha256",
+          "bytes": 14945683,
+          "sha256": "953b72a69b63152df50d86b572d790e02332b2952292116d4247167ff1838d65"
         }
       },
       "scanners": {
@@ -2386,11 +2386,11 @@
           "distribution": "bundle",
           "download": {
             "platform": "windows-x64",
-            "version": "v0.4.4",
-            "url": "https://github.com/neurodesk/pride/releases/download/v0.4.4/neurodesk-pride-qsmxt-v0.4.4-windows-x64.zip",
-            "sha256": "e5d7d7c46c56bd98044baa82fee5cfd287fc099b23a49585e0cccd1c8a86d4c3",
-            "bytes": 25857313,
-            "command": "Expand-Archive -Path .\\neurodesk-pride-qsmxt-v0.4.4-windows-x64.zip -DestinationPath ."
+            "version": "v0.4.5",
+            "url": "https://github.com/neurodesk/pride/releases/download/v0.4.5/neurodesk-pride-qsmxt-v0.4.5-windows-x64.zip",
+            "sha256": "1be3ee9d63d7d50d4595417e76fe85be551d252d573c2fd520ea11839575cb7a",
+            "bytes": 25857652,
+            "command": "Expand-Archive -Path .\\neurodesk-pride-qsmxt-v0.4.5-windows-x64.zip -DestinationPath ."
           }
         },
         "signaworks": {
@@ -3846,12 +3846,12 @@
         "connect": "In **Processing**, set **Process with** to **Remote compute server**.",
         "run": "Load your stacks and select **Reconstruct volume**. A job can stay at “Loading stacks” for about two minutes. After a reload, connect again and open the job under **Previous jobs**.",
         "download": {
-          "filename": "neurodesk-compute-0.4.20261218-linux-x64.tar.gz",
-          "version": "0.4.20261218",
-          "url": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.4.20261218/neurodesk-compute-0.4.20261218-linux-x64.tar.gz",
-          "checksumUrl": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.4.20261218/neurodesk-compute-0.4.20261218-linux-x64.tar.gz.sha256",
-          "bytes": 14696272,
-          "sha256": "1018cf7de421ba4004e90efc646d1d1e9954392a18497a3453f0d5d9d3a7e785"
+          "filename": "neurodesk-compute-0.4.20261225-linux-x64.tar.gz",
+          "version": "0.4.20261225",
+          "url": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.4.20261225/neurodesk-compute-0.4.20261225-linux-x64.tar.gz",
+          "checksumUrl": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.4.20261225/neurodesk-compute-0.4.20261225-linux-x64.tar.gz.sha256",
+          "bytes": 14945683,
+          "sha256": "953b72a69b63152df50d86b572d790e02332b2952292116d4247167ff1838d65"
         }
       }
     },
@@ -5211,12 +5211,12 @@
         "runner": "slurm",
         "documentation": "https://github.com/neurodesk/webapps/tree/main/exes/compute-server#hpc-single-owner-mode-and-slurm",
         "download": {
-          "filename": "neurodesk-compute-0.4.20261218-linux-x64.tar.gz",
-          "version": "0.4.20261218",
-          "url": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.4.20261218/neurodesk-compute-0.4.20261218-linux-x64.tar.gz",
-          "checksumUrl": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.4.20261218/neurodesk-compute-0.4.20261218-linux-x64.tar.gz.sha256",
-          "bytes": 14696272,
-          "sha256": "1018cf7de421ba4004e90efc646d1d1e9954392a18497a3453f0d5d9d3a7e785"
+          "filename": "neurodesk-compute-0.4.20261225-linux-x64.tar.gz",
+          "version": "0.4.20261225",
+          "url": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.4.20261225/neurodesk-compute-0.4.20261225-linux-x64.tar.gz",
+          "checksumUrl": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.4.20261225/neurodesk-compute-0.4.20261225-linux-x64.tar.gz.sha256",
+          "bytes": 14945683,
+          "sha256": "953b72a69b63152df50d86b572d790e02332b2952292116d4247167ff1838d65"
         }
       }
     },
@@ -5322,12 +5322,12 @@
         "connect": "Open the **Compute server** section.",
         "run": "For a first run, choose an example under **Input**, then select **Run on compute server**. For your own images, load the MRI, a TIFF slide, a brain mask and a tissue mask, and fill in **Section mounting**. Without a brain mask, turn on **Preprocess raw MRI**; without a tissue mask, turn on cleaning of the raw slide. Do not reload the page during a job.",
         "download": {
-          "filename": "neurodesk-compute-0.4.20261218-linux-x64.tar.gz",
-          "version": "0.4.20261218",
-          "url": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.4.20261218/neurodesk-compute-0.4.20261218-linux-x64.tar.gz",
-          "checksumUrl": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.4.20261218/neurodesk-compute-0.4.20261218-linux-x64.tar.gz.sha256",
-          "bytes": 14696272,
-          "sha256": "1018cf7de421ba4004e90efc646d1d1e9954392a18497a3453f0d5d9d3a7e785"
+          "filename": "neurodesk-compute-0.4.20261225-linux-x64.tar.gz",
+          "version": "0.4.20261225",
+          "url": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.4.20261225/neurodesk-compute-0.4.20261225-linux-x64.tar.gz",
+          "checksumUrl": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.4.20261225/neurodesk-compute-0.4.20261225-linux-x64.tar.gz.sha256",
+          "bytes": 14945683,
+          "sha256": "953b72a69b63152df50d86b572d790e02332b2952292116d4247167ff1838d65"
         }
       }
     },
@@ -9078,18 +9078,18 @@
       "vendor": "Philips",
       "platform": "PRIDE",
       "repository": "neurodesk/pride",
-      "tag": "v0.4.4",
-      "releaseUrl": "https://github.com/neurodesk/pride/releases/tag/v0.4.4",
+      "tag": "v0.4.5",
+      "releaseUrl": "https://github.com/neurodesk/pride/releases/tag/v0.4.5",
       "guideUrl": "https://github.com/neurodesk/pride#readme",
       "catalogUrl": "https://github.com/neurodesk/webapps/releases/tag/scanner-catalog",
       "toolsBundle": {
         "platform": "windows-x64",
-        "version": "v0.4.4",
-        "url": "https://github.com/neurodesk/pride/releases/download/v0.4.4/neurodesk-pride-qsmxt-v0.4.4-windows-x64.zip",
-        "sha256": "e5d7d7c46c56bd98044baa82fee5cfd287fc099b23a49585e0cccd1c8a86d4c3",
-        "bytes": 25857313,
+        "version": "v0.4.5",
+        "url": "https://github.com/neurodesk/pride/releases/download/v0.4.5/neurodesk-pride-qsmxt-v0.4.5-windows-x64.zip",
+        "sha256": "1be3ee9d63d7d50d4595417e76fe85be551d252d573c2fd520ea11839575cb7a",
+        "bytes": 25857652,
         "toolsDir": "inlineQSMxTPride",
-        "command": "Expand-Archive -Path .\\neurodesk-pride-qsmxt-v0.4.4-windows-x64.zip -DestinationPath ."
+        "command": "Expand-Archive -Path .\\neurodesk-pride-qsmxt-v0.4.5-windows-x64.zip -DestinationPath ."
       }
     },
     "signaworks": {

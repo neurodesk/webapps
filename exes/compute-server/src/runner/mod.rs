@@ -7,6 +7,7 @@
 //! before the runner says so.
 
 pub mod apptainer;
+pub mod cuda_cache;
 pub mod docker;
 pub mod native;
 pub mod process;
@@ -248,9 +249,11 @@ pub fn build(config: &ServeConfig) -> io::Result<Arc<dyn Runner>> {
     Ok(match config.runner {
         RunnerKind::Docker => Arc::new(docker::DockerRunner {
             image: config.image.clone(),
+            data_dir: config.data_dir.clone(),
         }),
         RunnerKind::Apptainer => Arc::new(apptainer::ApptainerRunner {
             image: PathBuf::from(&config.image),
+            data_dir: config.data_dir.clone(),
         }),
         RunnerKind::Native => Arc::new(native::NativeRunner),
         RunnerKind::Simulate => Arc::new(simulate::SimulateRunner {
