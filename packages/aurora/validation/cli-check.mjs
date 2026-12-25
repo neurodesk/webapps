@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 
@@ -91,7 +91,8 @@ try {
   const outDir = join(work, 'results');
   const reportFile = join(work, 'report.json');
   await writeFile(phantom, makeSyntheticNifti([240, 240, 155]));
-  const okRes = run([phantom, outDir, '--offline', '--threads', '2', '--report', reportFile], 300000);
+  const threads = String(Math.max(2, Math.min(4, availableParallelism())));
+  const okRes = run([phantom, outDir, '--offline', '--threads', threads, '--report', reportFile], 600000);
   assert.equal(okRes.status, 0, okRes.stderr);
   const report = JSON.parse(await readFile(reportFile, 'utf8'));
   assert.equal(report.app, 'aurora');

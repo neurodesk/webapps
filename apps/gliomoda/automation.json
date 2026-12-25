@@ -131,7 +131,7 @@
         "description": "Multi-sequence BraTS glioma segmentation (NCR, oedema, enhancing tumour) on native or SRI24 MRI",
         "selfCheck": {
           "args": ["self-check"],
-          "minFreeRamMiB": 6144
+          "minFreeRamMiB": 7168
         },
         "optionOverrides": {
           "mirror": {
