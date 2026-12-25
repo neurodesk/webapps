@@ -5,47 +5,27 @@
 // - Non-numeric metadata column filtering (e.g. location, filename in Zenodo 8143173 exports)
 // - Explicit exclusion of pre-normalized / collinear columns from being misclassified as reference
 
-const UNIT_BEFORE = "(?:^|[\\s(\\[/_.,:-])";
-const UNIT_AFTER = "(?=$|[\\s)\\]/_.,:-])";
-const TIME_UNIT_TO_SEC = [
-  {
-    re: new RegExp(`${UNIT_BEFORE}(?:ns|nsec|nsecs|nanosec(?:ond)?s?)${UNIT_AFTER}`, "i"),
-    scale: 1e-9,
-    unit: "ns",
-  },
-  {
-    re: new RegExp(`${UNIT_BEFORE}(?:µs|μs|us|usec|usecs|microsec(?:ond)?s?)${UNIT_AFTER}`, "i"),
-    scale: 1e-6,
-    unit: "µs",
-  },
-  {
-    re: new RegExp(`${UNIT_BEFORE}(?:ms|msec|msecs|millisec(?:ond)?s?)${UNIT_AFTER}`, "i"),
-    scale: 1e-3,
-    unit: "ms",
-  },
-  {
-    re: new RegExp(`${UNIT_BEFORE}(?:min|mins|minute|minutes)${UNIT_AFTER}`, "i"),
-    scale: 60,
-    unit: "min",
-  },
-  {
-    re: new RegExp(
-      `(?:[[(]\\s*(?:h|hr|hrs|hours?)\\s*[\\])])|(?:${UNIT_BEFORE}(?:hr|hrs|hours?)${UNIT_AFTER})|(?:_h${UNIT_AFTER})|(?:(?:^|[\\s/_.,:-])h\\s*$)`,
-      "i",
-    ),
-    scale: 3600,
-    unit: "h",
-  },
-  {
-    re: new RegExp(
-      `(?:[[(]\\s*(?:s|sec|secs|seconds?)\\s*[\\])])|(?:${UNIT_BEFORE}(?:sec|secs|seconds?)${UNIT_AFTER})|(?:_s${UNIT_AFTER})|(?:(?:^|[\\s/_.,:-])s\\s*$)`,
-      "i",
-    ),
-    scale: 1,
-    unit: "s",
-  },
+const TIME_UNIT_SPECS = [
+  { re: /^(?:ns|nsec|nsecs|nanosec(?:ond)?s?)\.?$/i, scale: 1e-9, unit: "ns" },
+  { re: /^(?:µs|μs|us|usec|usecs|microsec(?:ond)?s?)\.?$/i, scale: 1e-6, unit: "µs" },
+  { re: /^(?:ms|msec|msecs|millisec(?:ond)?s?)\.?$/i, scale: 1e-3, unit: "ms" },
+  { re: /^(?:min|mins|minute|minutes)\.?$/i, scale: 60, unit: "min" },
+  { re: /^(?:h|hr|hrs|hours?)\.?$/i, scale: 3600, unit: "h" },
+  { re: /^(?:s|sec|secs|seconds?)\.?$/i, scale: 1, unit: "s" },
 ];
+const DOT_DECIMAL_RE = /^[+-]?(?:\d+\.\d*|\d*\.\d+)(?:[eE][+-]?\d+)?$/;
 const DECIMAL_COMMA_RE = /^[+-]?(?:\d+,\d*|\d*,\d+)(?:[eE][+-]?\d+)?$/;
+const THOUSANDS_COMMA_RE = /^[+-]?[1-9]\d{0,2}(?:,\d{3})+$/;
+
+function matchTimeUnitToken(token) {
+  const t = token.trim();
+  for (const spec of TIME_UNIT_SPECS) {
+    if (spec.re.test(t)) {
+      return { scale: spec.scale, unit: spec.unit };
+    }
+  }
+  return null;
+}
 
 /**
  * Decode raw bytes (UTF-8 or UTF-16 LE/BE BOM) to string.
@@ -101,7 +81,7 @@ function detectDelimiter(lines) {
   const dataSample = sample.length > 1 ? sample.slice(1) : sample;
   const candidates = ["\t", ";", ","];
   let best = null;
-  let bestScore = -1;
+  let bestScore = -Infinity;
   for (const delim of candidates) {
     const counts = sample.map((l) => splitDelimitedLine(l, delim).length);
     const minC = Math.min(...counts);
@@ -115,7 +95,8 @@ function detectDelimiter(lines) {
           numericCols++;
         }
       }
-      const score = numericCols * 20 + minC * 10 - (maxC - minC);
+      const allNumeric = maxC === minC && numericCols === minC ? 1 : 0;
+      const score = allNumeric * 1000 + numericCols * 20 - (minC - numericCols) * 10 + minC * 5 - (maxC - minC);
       if (score > bestScore) {
         bestScore = score;
         best = delim;
@@ -123,6 +104,64 @@ function detectDelimiter(lines) {
     }
   }
   return best ?? "whitespace";
+}
+
+function resolveDecimalCommaPolicy(rawCols, delimiter) {
+  if (delimiter === ",") {
+    return false;
+  }
+  let hasDotDecimal = false;
+  let hasCommaNumber = false;
+  let hasUnambiguousDecimalComma = false;
+  let hasMultiCommaThousands = false;
+  let ambiguousSample = null;
+  let firstCommaSample = null;
+
+  for (let c = 0; c < rawCols.length; c++) {
+    const col = rawCols[c];
+    for (let r = 0; r < col.length; r++) {
+      const s = String(col[r] ?? "").trim();
+      if (!s) continue;
+      if (DOT_DECIMAL_RE.test(s)) {
+        hasDotDecimal = true;
+      } else if (DECIMAL_COMMA_RE.test(s)) {
+        hasCommaNumber = true;
+        if (firstCommaSample == null) firstCommaSample = s;
+        if (THOUSANDS_COMMA_RE.test(s)) {
+          if (ambiguousSample == null) ambiguousSample = s;
+        } else {
+          hasUnambiguousDecimalComma = true;
+        }
+      } else if (THOUSANDS_COMMA_RE.test(s)) {
+        hasCommaNumber = true;
+        hasMultiCommaThousands = true;
+        if (firstCommaSample == null) firstCommaSample = s;
+        if (ambiguousSample == null) ambiguousSample = s;
+      }
+    }
+  }
+
+  if (!hasCommaNumber) {
+    return false;
+  }
+  if (!hasDotDecimal && hasUnambiguousDecimalComma && !hasMultiCommaThousands) {
+    return true;
+  }
+  if (ambiguousSample != null) {
+    const asThousands = ambiguousSample.replace(/,/g, "");
+    if ((ambiguousSample.match(/,/g) || []).length === 1) {
+      const asDecimal = String(Number(ambiguousSample.replace(",", ".")));
+      throw new Error(
+        `Ambiguous comma in numeric value "${ambiguousSample}" (${ambiguousSample} can mean ${asThousands} or ${asDecimal}); remove thousands separators or use decimal points.`,
+      );
+    }
+    throw new Error(
+      `Thousands separator found in numeric value "${ambiguousSample}" (${asThousands}); remove thousands separators before importing.`,
+    );
+  }
+  throw new Error(
+    `FRAP table mixes decimal points and decimal commas (e.g. "${firstCommaSample}"); use a single decimal separator throughout.`,
+  );
 }
 
 function parseNum(token, allowDecimalComma = false) {
@@ -139,11 +178,94 @@ function parseNum(token, allowDecimalComma = false) {
 }
 
 function detectTimeUnit(header) {
-  for (const spec of TIME_UNIT_TO_SEC) {
-    if (spec.re.test(header)) return { scale: spec.scale, unit: spec.unit, hasExplicitUnit: true, unknownUnit: null };
+  const trimmed = header.trim();
+  const bracketMatches = [];
+  let firstUnknownBracket = null;
+  for (const m of trimmed.matchAll(/[[(]\s*([^[\]()]+?)\s*[\])]/g)) {
+    const inner = m[1].trim();
+    const matched = matchTimeUnitToken(inner);
+    if (matched) {
+      if (!bracketMatches.some((b) => b.unit === matched.unit)) {
+        bracketMatches.push(matched);
+      }
+    } else if (firstUnknownBracket == null && /^[a-zA-Zµμ./:]+$/.test(inner)) {
+      firstUnknownBracket = inner;
+    }
   }
-  const bracket = header.match(/[[(]\s*([a-zA-Zµμ./]+)\s*[\])]/);
-  return { scale: 1, unit: "s", hasExplicitUnit: false, unknownUnit: bracket ? bracket[1] : null };
+  if (bracketMatches.length === 1) {
+    return {
+      scale: bracketMatches[0].scale,
+      unit: bracketMatches[0].unit,
+      hasExplicitUnit: true,
+      unknownUnit: null,
+      ambiguousUnits: null,
+    };
+  }
+  if (bracketMatches.length > 1) {
+    return {
+      scale: 1,
+      unit: "s",
+      hasExplicitUnit: false,
+      unknownUnit: null,
+      ambiguousUnits: bracketMatches.map((b) => b.unit),
+    };
+  }
+
+  const suffixMatch = trimmed.match(/(?:_|\.\.)([a-zA-Zµμ]+)\.*$/);
+  if (suffixMatch) {
+    const matched = matchTimeUnitToken(suffixMatch[1]);
+    if (matched) {
+      return {
+        scale: matched.scale,
+        unit: matched.unit,
+        hasExplicitUnit: true,
+        unknownUnit: null,
+        ambiguousUnits: null,
+      };
+    }
+  }
+
+  if (firstUnknownBracket == null) {
+    const endMatch = trimmed.match(/(?:^|[\s/_.,:-])([a-zA-Zµμ]+)\.?$/);
+    if (endMatch) {
+      const matched = matchTimeUnitToken(endMatch[1]);
+      if (matched) {
+        const bareUnits = [];
+        for (const part of trimmed.split(/[\s/_.,:;()[\]-]+/)) {
+          const u = matchTimeUnitToken(part);
+          if (u && !bareUnits.some((b) => b.unit === u.unit)) {
+            bareUnits.push(u);
+          }
+        }
+        if (bareUnits.length === 1) {
+          return {
+            scale: matched.scale,
+            unit: matched.unit,
+            hasExplicitUnit: true,
+            unknownUnit: null,
+            ambiguousUnits: null,
+          };
+        }
+        if (bareUnits.length > 1) {
+          return {
+            scale: 1,
+            unit: "s",
+            hasExplicitUnit: false,
+            unknownUnit: null,
+            ambiguousUnits: bareUnits.map((b) => b.unit),
+          };
+        }
+      }
+    }
+  }
+
+  return {
+    scale: 1,
+    unit: "s",
+    hasExplicitUnit: false,
+    unknownUnit: firstUnknownBracket,
+    ambiguousUnits: null,
+  };
 }
 
 function pearsonR(a, b) {
@@ -241,9 +363,8 @@ export function parseFrapTable(input, options = {}) {
   }
 
   const delimiter = detectDelimiter(rawLines);
-  const allowDecimalComma = delimiter !== ",";
   const firstRow = splitDelimitedLine(rawLines[0], delimiter);
-  const firstNumericCount = firstRow.filter((tok) => Number.isFinite(parseNum(tok, allowDecimalComma))).length;
+  const firstNumericCount = firstRow.filter((tok) => Number.isFinite(parseNum(tok, delimiter !== ","))).length;
   const hasHeader = firstNumericCount < Math.ceil(firstRow.length * 0.5);
 
   const headers = hasHeader
@@ -268,6 +389,8 @@ export function parseFrapTable(input, options = {}) {
   if (nRows < 6) {
     throw new Error(`FRAP table has only ${nRows} data rows; at least 6 are required.`);
   }
+
+  const allowDecimalComma = resolveDecimalCommaPolicy(rawCols, delimiter);
 
   const numericCols = [];
   const colValues = new Array(nCols).fill(null);
@@ -345,7 +468,11 @@ export function parseFrapTable(input, options = {}) {
     throw new Error(`Time column "${headers[timeIdx]}" contains missing or non-numeric values.`);
   }
   const timeUnit = detectTimeUnit(headers[timeIdx]);
-  if (timeUnit.unknownUnit) {
+  if (timeUnit.ambiguousUnits) {
+    warnings.push(
+      `Ambiguous time units (${timeUnit.ambiguousUnits.join(", ")}) in column "${headers[timeIdx]}"; assuming seconds.`,
+    );
+  } else if (timeUnit.unknownUnit) {
     warnings.push(`Unrecognized time unit "[${timeUnit.unknownUnit}]" in column "${headers[timeIdx]}"; assuming seconds.`);
   } else if (!timeUnit.hasExplicitUnit) {
     warnings.push(`No time unit found in column "${headers[timeIdx]}"; assuming seconds.`);

@@ -391,32 +391,93 @@ test("CSV parser detects unbracketed time units, warns when time unit is absent,
     ["Time ms,Bleach,Reference,Background", 1000, "ms"],
     ['"Time, ms",Bleach,Reference,Background', 1000, "ms"],
     ["t/ms,Bleach,Reference,Background", 1000, "ms"],
+    ["Zeit/min,Bleach,Reference,Background", 1 / 60, "min"],
     ["Time in minutes,Bleach,Reference,Background", 1 / 60, "min"],
+    ["min,Bleach,Reference,Background", 1 / 60, "min"],
     ["Time s,Bleach,Reference,Background", 1, "s"],
+    ["Time..s.,Bleach,Reference,Background", 1, "s"],
+    ["Time..ms.,Bleach,Reference,Background", 1000, "ms"],
+    ["Time min [s],Bleach,Reference,Background", 1, "s"],
+    ['"Time after bleach (s), 5 min",Bleach,Reference,Background', 1, "s"],
+    ["TIME US [s],Bleach,Reference,Background", 1, "s"],
   ]) {
-    const parsed = parseFrapTable(makeRows(header, scaleFromSec));
+    const tableText = makeRows(header, scaleFromSec);
+    const parsed = parseFrapTable(tableText);
     assert.equal(parsed.timeUnit, expectedUnit, `header ${header}`);
     assert.equal(parsed.timeUnitExplicit, true, `header ${header}`);
     assert.equal(parsed.warnings.length, 0, `no unit warning for ${header}`);
-    const res = analyzeFrapTable(makeRows(header, scaleFromSec), { normalization: "double" });
+    assert.ok(Math.abs(parsed.timeSec[10] - 5.0) < 1e-4, `scaled time for ${header}`);
+    const res = analyzeFrapTable(tableText, { normalization: "double" });
     assert.ok(Math.abs(res.models.single_exp.halfTimeSec - trueHalfSec) < 1e-3, `half-time for ${header}`);
   }
 
-  // Table with no time unit in header assumes seconds and emits an explicit warning
-  const noUnitParsed = parseFrapTable(makeRows("Time,Bleach,Reference,Background", 1));
-  assert.equal(noUnitParsed.timeUnit, "s");
-  assert.equal(noUnitParsed.timeUnitExplicit, false);
-  assert.ok(noUnitParsed.warnings.some((w) => /no time unit/i.test(w) && /assuming seconds/i.test(w)));
+  // Missing, non-unit-position, compound, or conflicting bare units assume seconds with an explicit warning
+  for (const header of [
+    "Time",
+    "Time since min intensity",
+    "Time s-1",
+    "Time (min:s)",
+    "Time (h:min:s)",
+    "Time (hh:mm:ss)",
+    "Time min s",
+    "Time ms / s",
+  ]) {
+    const parsed = parseFrapTable(makeRows(`${header}\tBleach\tReference\tBackground`, 1, "\t"));
+    assert.equal(parsed.timeUnit, "s", `assumed unit for ${header}`);
+    assert.equal(parsed.timeUnitExplicit, false, `assumed flag for ${header}`);
+    assert.ok(Math.abs(parsed.timeSec[10] - 5.0) < 1e-9, `unscaled seconds for ${header}`);
+    assert.ok(
+      parsed.warnings.some((w) => /assuming seconds/i.test(w)),
+      `expected assuming-seconds warning for ${header}`,
+    );
+  }
 
-  // Semicolon-delimited table with decimal commas parses accurately
-  const euroCsv = makeRows("Time [s];Bleach;Reference;Background", 1, ";", true);
-  const euroRes = analyzeFrapTable(euroCsv, { normalization: "double" });
-  assert.equal(euroRes.selectedModel, "single_exp");
-  assert.ok(Math.abs(euroRes.models.single_exp.halfTimeSec - trueHalfSec) < 1e-3);
+  // Semicolon- and tab-delimited tables with unambiguous decimal commas parse accurately
+  for (const sep of [";", "\t"]) {
+    const euroTable = makeRows(["Time [s]", "Bleach", "Reference", "Background"].join(sep), 1, sep, true);
+    const euroRes = analyzeFrapTable(euroTable, { normalization: "double" });
+    assert.equal(euroRes.selectedModel, "single_exp");
+    assert.ok(Math.abs(euroRes.models.single_exp.halfTimeSec - trueHalfSec) < 1e-3);
+  }
 
-  // Headerless semicolon-delimited table with decimal commas still chooses ';' over ','
-  const euroHeaderless = euroCsv.split("\n").slice(1).join("\n");
-  const euroNoHeaderParsed = parseFrapTable(euroHeaderless);
+  // Headerless 2-column semicolon table with decimal commas splits on ';' (not ',') and keeps full intensities
+  const euro2ColNoHeader = Array.from({ length: 60 }, (_, i) => {
+    const tSec = i * 0.5;
+    const frac = i < 5 ? 1.0 : 0.2 + 0.7 * (1 - Math.exp(-kTrue * (tSec - 2.5)));
+    const bl = 1000 * frac;
+    return `${tSec.toFixed(3).replace(".", ",")};${bl.toFixed(3).replace(".", ",")}`;
+  }).join("\n");
+  const euroNoHeaderParsed = parseFrapTable(euro2ColNoHeader);
   assert.equal(euroNoHeaderParsed.rowCount, 60);
+  assert.equal(euroNoHeaderParsed.columns.time.name, "col_0");
+  assert.equal(euroNoHeaderParsed.columns.bleach.name, "col_1");
   assert.ok(Math.abs(euroNoHeaderParsed.timeSec[10] - 5.0) < 1e-9);
+  assert.ok(Math.abs(euroNoHeaderParsed.bleach[0] - 1000) < 1e-9);
+  const euroNoHeaderRes = analyzeFrapTable(euro2ColNoHeader, { normalization: "single" });
+  assert.ok(Math.abs(euroNoHeaderRes.models.single_exp.halfTimeSec - trueHalfSec) < 1e-3);
+
+  // Thousands separators in tab and semicolon tables are refused and name both readings
+  const tabThousands = [
+    "Time [s]\tROI1",
+    ...Array.from({ length: 20 }, (_, i) => `${i}\t${i < 5 ? "1,020" : String(980 - i * 5)}`),
+  ].join("\n");
+  assert.throws(() => parseFrapTable(tabThousands), /1,020.*1020.*1\.02/i);
+
+  const semiThousands = [
+    "Time [s];ROI1",
+    ...Array.from({ length: 20 }, (_, i) => `${i.toFixed(1)};${i < 5 ? "1,020" : String(980 - i * 5)}`),
+  ].join("\n");
+  assert.throws(() => parseFrapTable(semiThousands), /1,020.*1020.*1\.02/i);
+
+  const tabAllThousands = [
+    "Time [s]\tROI1",
+    ...Array.from({ length: 20 }, (_, i) => `${i.toFixed(2)}\t${(10000 - i * 100).toLocaleString("en-US")}`),
+  ].join("\n");
+  assert.throws(() => parseFrapTable(tabAllThousands), /10,000.*10000.*10/i);
+
+  const mixedDecimalSeps = [
+    "Time [s];ROI1",
+    ...Array.from({ length: 20 }, (_, i) => `${(i * 0.5).toFixed(1)};${(0.25 + i * 0.01).toFixed(2).replace(".", ",")}`),
+  ].join("\n");
+  assert.throws(() => parseFrapTable(mixedDecimalSeps), /mixes decimal points and decimal commas/i);
 });
