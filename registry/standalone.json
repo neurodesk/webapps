@@ -2713,6 +2713,10 @@
         }
       ],
       "scanners": {
+        "openrecon": {
+          "recipe": "niimath",
+          "label": "niimath"
+        },
         "pride": {
           "packageId": "niimath",
           "label": "NiiMath",
@@ -4510,6 +4514,10 @@
         }
       ],
       "scanners": {
+        "openrecon": {
+          "recipe": "ants-denoise",
+          "label": "ANTsDenoise"
+        },
         "pride": {
           "packageId": "ants-denoise",
           "label": "ANTs DenoiseImage",
@@ -4580,6 +4588,10 @@
         }
       ],
       "scanners": {
+        "openrecon": {
+          "recipe": "brainqcnet",
+          "label": "BrainQCNet"
+        },
         "pride": {
           "packageId": "brainqcnet",
           "label": "BrainQCNet",
@@ -5451,6 +5463,10 @@
         }
       ],
       "scanners": {
+        "openrecon": {
+          "recipe": "totalsegmentator-mr",
+          "label": "TotalSegmentatorMR"
+        },
         "pride": {
           "packageId": "totalsegmentator",
           "label": "TotalSegmentator",
