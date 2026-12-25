@@ -434,4 +434,57 @@ test("TRX <-> TRK conversion without an MRI preserves source reference grid inst
   assert.equal(synthTrkHeader.synthesized, true);
   const synthTrxGrid = resolveTrxReferenceGrid({ vertices: synth.vertices, sourceHeader: { format: "tck" } });
   assert.equal(synthTrxGrid.synthesized, true);
+
+  // TRK with invalid zero dimensions falls back to a synthesized bounding-box grid for TRX export.
+  const zeroDimGrid = resolveTrxReferenceGrid({
+    vertices: synth.vertices,
+    sourceHeader: { format: "trk", dim: [0, 0, 0], voxToRas: refAffine, voxToRasMissing: false, voxelOrder: "RAS" },
+  });
+  assert.equal(zeroDimGrid.synthesized, true);
+  assert.ok(zeroDimGrid.dimensions.every((d) => d > 0));
+
+  // TRK whose header voxelOrder (LPS) permutes the affine axes (PSR) reorders TRX dimensions to affine axis order.
+  const psrAffine = [
+    [0, 0, 1.5, -30],
+    [-2, 0, 0, 60],
+    [0, 2.5, 0, -40],
+    [0, 0, 0, 1],
+  ];
+  const permutedGrid = resolveTrxReferenceGrid({
+    vertices: synth.vertices,
+    sourceHeader: { format: "trk", dim: [60, 72, 48], voxToRas: psrAffine, voxToRasMissing: false, voxelOrder: "LPS" },
+  });
+  assert.equal(permutedGrid.synthesized, false);
+  assert.deepEqual(permutedGrid.dimensions, [72, 48, 60]);
+});
+
+test("TRK writer keeps separate numbered single-column scalars (fa_0, fa_1) separate instead of merging them", () => {
+  const synth = generateSyntheticTractogram({ callosalCount: 1, cstCount: 0, arcuateCount: 0 });
+  const nVerts = synth.vertices.length / 3;
+  const dpv = {
+    fa_0: new Float32Array(nVerts).fill(0.25),
+    fa_1: new Float32Array(nVerts).fill(0.75),
+    md: new Float32Array(nVerts).fill(0.5),
+  };
+  const trkBytes = writeTrk({ vertices: synth.vertices, offsets: synth.offsets, dpv });
+  const parsed = parseTrk(trkBytes);
+  assert.deepEqual(Object.keys(parsed.dpv), ["fa_0", "fa_1", "md"]);
+  assert.deepEqual(parsed.sourceHeader.scalarEntries.map((e) => [e.name, e.count]), [
+    ["fa_0", 1],
+    ["fa_1", 1],
+    ["md", 1],
+  ]);
+
+  // Round-tripping again keeps all three as distinct 1-column slots.
+  const second = parseTrk(writeTrk({
+    vertices: parsed.vertices,
+    offsets: parsed.offsets,
+    dpv: parsed.dpv,
+    sourceHeader: parsed.sourceHeader,
+  }));
+  assert.deepEqual(second.sourceHeader.scalarEntries.map((e) => [e.name, e.count]), [
+    ["fa_0", 1],
+    ["fa_1", 1],
+    ["md", 1],
+  ]);
 });

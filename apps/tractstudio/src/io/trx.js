@@ -2,7 +2,13 @@
 // Coordinates in TRX are stored in RAS+ millimetres (voxel-center origin).
 
 import { unzipSync, zipSync } from "fflate";
-import { computePointsBounds } from "../coordinates/affine.js";
+import {
+  axcodes2ornt,
+  computePointsBounds,
+  ioOrientation,
+  isValidReferenceGrid,
+  orntTransform,
+} from "../coordinates/affine.js";
 
 function toUint8(bufferLike) {
   if (bufferLike instanceof Uint8Array) return bufferLike;
@@ -215,6 +221,22 @@ function toLittleEndianBytes(typedArray) {
   return bytes;
 }
 
+function trkDimsInAffineOrder(sourceHeader) {
+  const raw = sourceHeader.dim.slice(0, 3).map((d) => Math.round(d));
+  try {
+    const headerOrnt = axcodes2ornt(sourceHeader.voxelOrder || "LPS");
+    const affineOrnt = ioOrientation(sourceHeader.voxToRas);
+    const ornt = orntTransform(headerOrnt, affineOrnt);
+    const reordered = [0, 0, 0];
+    for (let i = 0; i < 3; i += 1) {
+      reordered[ornt[i][0]] = raw[i];
+    }
+    return reordered;
+  } catch {
+    return raw;
+  }
+}
+
 /**
  * Resolve the reference grid (VOXEL_TO_RASMM, DIMENSIONS) for a TRX export,
  * preserving TRX or TRK source headers when present and flagging when a
@@ -223,8 +245,7 @@ function toLittleEndianBytes(typedArray) {
 export function resolveTrxReferenceGrid({ vertices, sourceHeader = null, referenceVolume = null }) {
   if (
     sourceHeader?.format === "trx" &&
-    sourceHeader.header?.VOXEL_TO_RASMM &&
-    sourceHeader.header?.DIMENSIONS
+    isValidReferenceGrid(sourceHeader.header?.VOXEL_TO_RASMM, sourceHeader.header?.DIMENSIONS)
   ) {
     return {
       voxelToRasmm: sourceHeader.header.VOXEL_TO_RASMM,
@@ -235,16 +256,15 @@ export function resolveTrxReferenceGrid({ vertices, sourceHeader = null, referen
   if (
     sourceHeader?.format === "trk" &&
     !sourceHeader.voxToRasMissing &&
-    sourceHeader.voxToRas &&
-    sourceHeader.dim
+    isValidReferenceGrid(sourceHeader.voxToRas, sourceHeader.dim)
   ) {
     return {
       voxelToRasmm: sourceHeader.voxToRas.map((row) => [...row]),
-      dimensions: sourceHeader.dim.slice(0, 3).map((d) => Math.round(d)),
+      dimensions: trkDimsInAffineOrder(sourceHeader),
       synthesized: false,
     };
   }
-  if (referenceVolume?.affine && referenceVolume?.dims) {
+  if (isValidReferenceGrid(referenceVolume?.affine, referenceVolume?.dims)) {
     return {
       voxelToRasmm: referenceVolume.affine,
       dimensions: referenceVolume.dims.slice(0, 3),

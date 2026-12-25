@@ -12,6 +12,7 @@ import {
   getAffineRasmmToTrackvis,
   getAffineTrackvisToRasmm,
   identity4,
+  isValidReferenceGrid,
   transformPoint,
 } from "../coordinates/affine.js";
 
@@ -135,30 +136,42 @@ function decodeFieldNames(bytes, tableOffset, slotLimit, totalCols, fallbackPref
 }
 
 /**
- * Group flattened multi-column keys (`colors_0`, `colors_1`, `colors_2`) back
- * into TrackVis/NiBabel named multi-value entries (`colors\03`) for export.
+ * Map per-vertex or per-streamline arrays back to TrackVis header slots.
+ * Uses the entries recorded when the source TRK was parsed so multi-column
+ * NiBabel fields (`colors\03`) stay grouped while distinct numbered scalars
+ * (`fa_0`, `fa_1`) stay separate single-column slots.
  */
-function groupFieldEntries(fieldMap, slotLimit) {
+function resolveFieldEntries(fieldMap, slotLimit, recordedEntries = null) {
   const keys = Object.keys(fieldMap ?? {});
+  const keySet = new Set(keys);
+  const used = new Set();
   const entries = [];
-  let i = 0;
-  while (i < keys.length && entries.length < slotLimit) {
-    const key = keys[i];
-    const match = /^(.+)_0$/.exec(key);
-    if (match) {
-      const base = match[1];
-      let count = 1;
-      while (i + count < keys.length && keys[i + count] === `${base}_${count}`) {
-        count += 1;
-      }
-      if (count >= 2) {
-        entries.push({ name: base, count, keys: keys.slice(i, i + count) });
-        i += count;
-        continue;
+
+  if (Array.isArray(recordedEntries)) {
+    for (const entry of recordedEntries) {
+      if (entries.length >= slotLimit) break;
+      const entryKeys = Array.isArray(entry?.keys)
+        ? entry.keys.filter((k) => keySet.has(k) && !used.has(k))
+        : [];
+      if (entryKeys.length === 0) continue;
+      if (entryKeys.length === entry.count && entry.count > 1) {
+        entries.push({ name: entry.name, count: entry.count, keys: entryKeys });
+        for (const k of entryKeys) used.add(k);
+      } else {
+        for (const k of entryKeys) {
+          if (entries.length >= slotLimit) break;
+          entries.push({ name: k, count: 1, keys: [k] });
+          used.add(k);
+        }
       }
     }
+  }
+
+  for (const key of keys) {
+    if (entries.length >= slotLimit) break;
+    if (used.has(key)) continue;
     entries.push({ name: key, count: 1, keys: [key] });
-    i += 1;
+    used.add(key);
   }
   return entries;
 }
@@ -387,17 +400,6 @@ function headerFromAffineAndDims(affine, dims) {
   };
 }
 
-function isValidReferenceGrid(affine, dims) {
-  return (
-    Array.isArray(dims) &&
-    dims.length >= 3 &&
-    dims.slice(0, 3).every((d) => Number.isFinite(d) && d > 0) &&
-    Array.isArray(affine) &&
-    affine.length === 4 &&
-    affine.every((row) => Array.isArray(row) && row.length === 4 && row.every(Number.isFinite))
-  );
-}
-
 /**
  * Derive a valid TrackVis v2 header from an existing TRK or TRX source header,
  * a reference MRI volume header, or (as a last resort) the tractogram's own
@@ -471,8 +473,8 @@ export function writeTrk({
   const streamlineCount = offsets.length - 1;
   const vertexCount = offsets[streamlineCount];
 
-  const scalarEntries = groupFieldEntries(dpv, MAX_SCALAR_SLOTS);
-  const propertyEntries = groupFieldEntries(dps, MAX_PROPERTY_SLOTS);
+  const scalarEntries = resolveFieldEntries(dpv, MAX_SCALAR_SLOTS, sourceHeader?.scalarEntries);
+  const propertyEntries = resolveFieldEntries(dps, MAX_PROPERTY_SLOTS, sourceHeader?.propertyEntries);
   const scalarNames = scalarEntries.flatMap((entry) => entry.keys);
   const propertyNames = propertyEntries.flatMap((entry) => entry.keys);
   const nScalars = scalarNames.length;
