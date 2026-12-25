@@ -74,6 +74,28 @@ export const OMOP_SQL_TEMPLATES = {
 
 const FORBIDDEN_SQL_KEYWORD = /\b(?:DROP|DELETE|UPDATE|INSERT|ALTER|CREATE|TRUNCATE|ATTACH|DETACH|COPY|PRAGMA|EXEC|EXECUTE|CALL|MERGE|REPLACE|GRANT|REVOKE)\b/i;
 
+const OPTIONAL_VOCAB_TABLES = new Set([
+  'concept',
+  'vocabulary',
+  'domain',
+  'concept_class',
+  'concept_relationship',
+  'relationship',
+  'concept_synonym',
+  'concept_ancestor',
+  'source_to_concept_map',
+  'drug_strength',
+  'pack_content',
+  'concept_metadata',
+  'concept_relationship_metadata',
+]);
+
+const TEXT_CODE_COLUMN_RE = /(?:^|_)(?:source_value|code|name|text|string)$/i;
+const INT_STR_RE = /^[+-]?(?:0|[1-9]\d*)$/;
+const STRICT_NUM_STR_RE = /^[+-]?(?:0|[1-9]\d*)(?:\.\d+)?$/;
+const MAX_SAFE_BIGINT = BigInt(Number.MAX_SAFE_INTEGER);
+const MIN_SAFE_BIGINT = -MAX_SAFE_BIGINT;
+
 /**
  * Substitute OHDSI SqlRender `@param` placeholders cleanly (stripping schema prefixes
  * like `@cdmDatabaseSchema.` for local in-memory table resolution while keeping numeric/identifier values safe).
@@ -203,20 +225,69 @@ function normalizeExprKey(expr) {
   return String(expr ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
-function parseLiteral(raw) {
+function parseLiteralMeta(raw) {
   const s = raw.trim();
-  if (/^NULL$/i.test(s)) return null;
-  if (/^'(?:[^']|'')*'$/.test(s)) return s.slice(1, -1).replace(/''/g, '\'');
-  if (/^[+-]?\d+(?:\.\d+)?$/.test(s)) return Number(s);
-  return undefined;
+  if (/^NULL$/i.test(s)) return { kind: 'null', value: null };
+  if (/^'(?:[^']|'')*'$/.test(s)) return { kind: 'string', value: s.slice(1, -1).replace(/''/g, '\'') };
+  if (/^[+-]?\d+(?:\.\d+)?$/.test(s)) return { kind: 'number', value: s };
+  return null;
 }
 
-function toComparable(val) {
-  if (val === null || val === undefined || val === '') return null;
-  if (typeof val === 'number') return val;
-  const s = String(val).trim();
-  if (/^[+-]?\d+(?:\.\d+)?$/.test(s)) return Number(s);
-  return s;
+function isTextColumnRef(ref) {
+  const clean = String(ref ?? '').trim();
+  if (!clean) return false;
+  const col = unquoteIdent(clean.includes('.') ? clean.split('.').pop() : clean);
+  return TEXT_CODE_COLUMN_RE.test(col);
+}
+
+function isSqlNull(val) {
+  return val === null || val === undefined || val === '';
+}
+
+function isSafeIntVal(val) {
+  if (typeof val === 'number') return Number.isSafeInteger(val);
+  if (typeof val === 'string') return INT_STR_RE.test(val.trim());
+  return false;
+}
+
+function isStrictNumVal(val) {
+  if (typeof val === 'number') return Number.isFinite(val);
+  if (typeof val === 'string') return STRICT_NUM_STR_RE.test(val.trim());
+  return false;
+}
+
+function compareSortValues(a, b) {
+  const aNull = isSqlNull(a);
+  const bNull = isSqlNull(b);
+  if (aNull && bNull) return 0;
+  if (aNull) return 1;
+  if (bNull) return -1;
+  if (isSafeIntVal(a) && isSafeIntVal(b)) {
+    const ba = BigInt(typeof a === 'number' ? a : a.trim());
+    const bb = BigInt(typeof b === 'number' ? b : b.trim());
+    return ba < bb ? -1 : ba > bb ? 1 : 0;
+  }
+  if (isStrictNumVal(a) && isStrictNumVal(b)) {
+    return Number(a) - Number(b);
+  }
+  return String(a).localeCompare(String(b));
+}
+
+function not3(v) {
+  if (v === null) return null;
+  return !v;
+}
+
+function and3(a, b) {
+  if (a === false || b === false) return false;
+  if (a === null || b === null) return null;
+  return true;
+}
+
+function or3(a, b) {
+  if (a === true || b === true) return true;
+  if (a === null || b === null) return null;
+  return false;
 }
 
 /**
@@ -312,22 +383,28 @@ function splitBooleanTopLevel(text, keyword) {
 const IDENT_REF_RE = /^[A-Za-z_"`][A-Za-z0-9_.\-"`]*$/;
 const AGG_CALL_RE = /^(COUNT|SUM|AVG|MIN|MAX)\s*\(\s*(DISTINCT\s+)?(\*|[A-Za-z_"`][A-Za-z0-9_.\-"`]*)\s*\)$/i;
 
-function compareValues(lhs, op, rhs) {
-  if (lhs === null || rhs === null) return false;
-  if (op === '=') return lhs === rhs || String(lhs) === String(rhs);
-  if (op === '!=' || op === '<>') return lhs !== rhs && String(lhs) !== String(rhs);
-  if (typeof lhs === 'number' && typeof rhs === 'number') {
-    if (op === '<') return lhs < rhs;
-    if (op === '<=') return lhs <= rhs;
-    if (op === '>') return lhs > rhs;
-    if (op === '>=') return lhs >= rhs;
+function compareSqlValues(lhsRaw, op, rhsRaw, { forceText = false } = {}) {
+  if (isSqlNull(lhsRaw) || isSqlNull(rhsRaw)) return null;
+  const ls = typeof lhsRaw === 'string' ? lhsRaw.trim() : String(lhsRaw);
+  const rs = typeof rhsRaw === 'string' ? rhsRaw.trim() : String(rhsRaw);
+  let cmp;
+  if (!forceText && isSafeIntVal(lhsRaw) && isSafeIntVal(rhsRaw)) {
+    const ba = BigInt(typeof lhsRaw === 'number' ? lhsRaw : ls);
+    const bb = BigInt(typeof rhsRaw === 'number' ? rhsRaw : rs);
+    cmp = ba < bb ? -1 : ba > bb ? 1 : 0;
+  } else if (!forceText && isStrictNumVal(lhsRaw) && isStrictNumVal(rhsRaw)) {
+    const na = Number(lhsRaw);
+    const nb = Number(rhsRaw);
+    cmp = na < nb ? -1 : na > nb ? 1 : 0;
+  } else {
+    cmp = ls < rs ? -1 : ls > rs ? 1 : 0;
   }
-  const ls = String(lhs);
-  const rs = String(rhs);
-  if (op === '<') return ls < rs;
-  if (op === '<=') return ls <= rs;
-  if (op === '>') return ls > rs;
-  if (op === '>=') return ls >= rs;
+  if (op === '=') return cmp === 0;
+  if (op === '!=' || op === '<>') return cmp !== 0;
+  if (op === '<') return cmp < 0;
+  if (op === '<=') return cmp <= 0;
+  if (op === '>') return cmp > 0;
+  if (op === '>=') return cmp >= 0;
   return false;
 }
 
@@ -338,19 +415,33 @@ function compilePredicate(rawText, validateRef = null) {
   const orParts = splitBooleanTopLevel(s, 'OR');
   if (orParts.length > 1) {
     const fns = orParts.map(p => compilePredicate(p, validateRef));
-    return getVal => fns.some(fn => fn(getVal));
+    return getVal => {
+      let acc = false;
+      for (const fn of fns) {
+        acc = or3(acc, fn(getVal));
+        if (acc === true) return true;
+      }
+      return acc;
+    };
   }
 
   const andParts = splitBooleanTopLevel(s, 'AND');
   if (andParts.length > 1) {
     const fns = andParts.map(p => compilePredicate(p, validateRef));
-    return getVal => fns.every(fn => fn(getVal));
+    return getVal => {
+      let acc = true;
+      for (const fn of fns) {
+        acc = and3(acc, fn(getVal));
+        if (acc === false) return false;
+      }
+      return acc;
+    };
   }
 
   const notM = s.match(/^NOT\s+(.+)$/i);
   if (notM) {
     const inner = compilePredicate(notM[1], validateRef);
-    return getVal => !inner(getVal);
+    return getVal => not3(inner(getVal));
   }
 
   const isNullM = s.match(/^(.+?)\s+IS\s+(NOT\s+)?NULL$/i);
@@ -359,8 +450,7 @@ function compilePredicate(rawText, validateRef = null) {
     if (validateRef) validateRef(lhsRef);
     const negated = Boolean(isNullM[2]);
     return getVal => {
-      const val = getVal(lhsRef);
-      const isNull = val === null || val === undefined || val === '';
+      const isNull = isSqlNull(getVal(lhsRef));
       return negated ? !isNull : isNull;
     };
   }
@@ -370,19 +460,26 @@ function compilePredicate(rawText, validateRef = null) {
     const lhsRef = betweenM[1].trim();
     if (validateRef) validateRef(lhsRef);
     const negated = Boolean(betweenM[2]);
-    const loLit = parseLiteral(betweenM[3]);
-    const hiLit = parseLiteral(betweenM[4]);
-    const loRef = loLit === undefined ? betweenM[3].trim() : null;
-    const hiRef = hiLit === undefined ? betweenM[4].trim() : null;
+    const loLit = parseLiteralMeta(betweenM[3]);
+    const hiLit = parseLiteralMeta(betweenM[4]);
+    const loRef = loLit === null ? betweenM[3].trim() : null;
+    const hiRef = hiLit === null ? betweenM[4].trim() : null;
     if (loRef && validateRef) validateRef(loRef);
     if (hiRef && validateRef) validateRef(hiRef);
+    const forceText = isTextColumnRef(lhsRef)
+      || loLit?.kind === 'string'
+      || hiLit?.kind === 'string'
+      || (loRef ? isTextColumnRef(loRef) : false)
+      || (hiRef ? isTextColumnRef(hiRef) : false);
     return getVal => {
-      const lhs = toComparable(getVal(lhsRef));
-      const lo = toComparable(loRef ? getVal(loRef) : loLit);
-      const hi = toComparable(hiRef ? getVal(hiRef) : hiLit);
-      if (lhs === null || lo === null || hi === null) return false;
-      const inRange = compareValues(lhs, '>=', lo) && compareValues(lhs, '<=', hi);
-      return negated ? !inRange : inRange;
+      const lhs = getVal(lhsRef);
+      const lo = loRef ? getVal(loRef) : loLit.value;
+      const hi = hiRef ? getVal(hiRef) : hiLit.value;
+      const inRange = and3(
+        compareSqlValues(lhs, '>=', lo, { forceText }),
+        compareSqlValues(lhs, '<=', hi, { forceText }),
+      );
+      return negated ? not3(inRange) : inRange;
     };
   }
 
@@ -391,16 +488,21 @@ function compilePredicate(rawText, validateRef = null) {
     const lhsRef = inM[1].trim();
     if (validateRef) validateRef(lhsRef);
     const negated = Boolean(inM[2]);
-    const vals = splitTopLevelCommas(inM[3]).map(v => {
-      const lit = parseLiteral(v);
-      if (lit === undefined) throw new Error(`Unsupported IN list value: "${v}"`);
-      return toComparable(lit);
+    const lhsText = isTextColumnRef(lhsRef);
+    const items = splitTopLevelCommas(inM[3]).map(v => {
+      const lit = parseLiteralMeta(v);
+      if (lit === null) throw new Error(`Unsupported IN list value: "${v}"`);
+      return lit;
     });
     return getVal => {
-      const lhs = toComparable(getVal(lhsRef));
-      if (lhs === null) return false;
-      const hit = vals.some(v => v === lhs || String(v) === String(lhs));
-      return negated ? !hit : hit;
+      const lhs = getVal(lhsRef);
+      let acc = false;
+      for (const item of items) {
+        const forceText = lhsText || item.kind === 'string';
+        acc = or3(acc, compareSqlValues(lhs, '=', item.value, { forceText }));
+        if (acc === true) break;
+      }
+      return negated ? not3(acc) : acc;
     };
   }
 
@@ -409,12 +511,12 @@ function compilePredicate(rawText, validateRef = null) {
     const lhsRef = likeM[1].trim();
     if (validateRef) validateRef(lhsRef);
     const negated = Boolean(likeM[2]);
-    const pat = parseLiteral(likeM[3]);
+    const pat = parseLiteralMeta(likeM[3]).value;
     const reStr = '^' + String(pat).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*').replace(/_/g, '.') + '$';
     const regex = new RegExp(reStr, 'i');
     return getVal => {
       const lhs = getVal(lhsRef);
-      if (lhs === null || lhs === undefined) return false;
+      if (isSqlNull(lhs)) return null;
       const hit = regex.test(String(lhs));
       return negated ? !hit : hit;
     };
@@ -426,14 +528,18 @@ function compilePredicate(rawText, validateRef = null) {
     const lhsRef = cmpM[1].trim();
     const op = cmpM[2];
     const rhsRaw = cmpM[3].trim();
-    const lhsLit = parseLiteral(lhsRef);
-    const rhsLit = parseLiteral(rhsRaw);
-    if (lhsLit === undefined && validateRef) validateRef(lhsRef);
-    if (rhsLit === undefined && validateRef) validateRef(rhsRaw);
+    const lhsLit = parseLiteralMeta(lhsRef);
+    const rhsLit = parseLiteralMeta(rhsRaw);
+    if (lhsLit === null && validateRef) validateRef(lhsRef);
+    if (rhsLit === null && validateRef) validateRef(rhsRaw);
+    const forceText = lhsLit?.kind === 'string'
+      || rhsLit?.kind === 'string'
+      || (lhsLit === null && isTextColumnRef(lhsRef))
+      || (rhsLit === null && isTextColumnRef(rhsRaw));
     return getVal => {
-      const lhs = toComparable(lhsLit !== undefined ? lhsLit : getVal(lhsRef));
-      const rhs = toComparable(rhsLit !== undefined ? rhsLit : getVal(rhsRaw));
-      return compareValues(lhs, op, rhs);
+      const lhs = lhsLit !== null ? lhsLit.value : getVal(lhsRef);
+      const rhs = rhsLit !== null ? rhsLit.value : getVal(rhsRaw);
+      return compareSqlValues(lhs, op, rhs, { forceText });
     };
   }
 
@@ -478,28 +584,194 @@ function parseSelectItem(raw) {
   };
 }
 
-/**
- * Pure-JS read-only OMOP SQL executor supporting SELECT [DISTINCT], FROM, [LEFT|INNER] JOIN ON,
- * WHERE (nested parentheses, AND/OR/NOT, =, !=, <>, <, <=, >, >=, BETWEEN, IN, IS [NOT] NULL, LIKE),
- * GROUP BY, aggregates (COUNT(*), COUNT(DISTINCT), SUM, AVG, MIN, MAX), HAVING, ORDER BY
- * (by alias or aggregate expression), and LIMIT ... [OFFSET ...].
- */
-export function executeOmopSql(tables, sqlInput, { maxRows = 5000, minCellCount = 0 } = {}) {
-  const cleaned = stripSqlComments(sqlInput).replace(/;\s*$/, '').trim();
-  if (!cleaned) throw new Error('Enter a SELECT SQL query or choose a built-in OMOP template.');
+function splitTopLevelSetOps(sql) {
+  const opRegex = /\b(UNION\s+ALL|UNION|INTERSECT\s+ALL|INTERSECT|EXCEPT\s+ALL|EXCEPT)\b/gi;
+  const branches = [];
+  const ops = [];
+  let inSingle = false;
+  let inDouble = false;
+  let depth = 0;
+  let lastStart = 0;
+  for (let i = 0; i < sql.length; i += 1) {
+    const ch = sql[i];
+    if (ch === '\'' && !inDouble) {
+      if (inSingle && sql[i + 1] === '\'') {
+        i += 1;
+        continue;
+      }
+      inSingle = !inSingle;
+    } else if (ch === '"' && !inSingle) {
+      inDouble = !inDouble;
+    } else if (!inSingle && !inDouble) {
+      if (ch === '(') depth += 1;
+      else if (ch === ')') depth = Math.max(0, depth - 1);
+      else if (depth === 0) {
+        opRegex.lastIndex = i;
+        const m = opRegex.exec(sql);
+        if (m && m.index === i) {
+          branches.push(sql.slice(lastStart, m.index).trim());
+          ops.push(m[1].toUpperCase().replace(/\s+/g, ' '));
+          lastStart = m.index + m[0].length;
+          i = lastStart - 1;
+        }
+      }
+    }
+  }
+  branches.push(sql.slice(lastStart).trim());
+  return { branches, ops };
+}
 
-  const unquotedScan = stripQuotedLiterals(cleaned);
-  if (unquotedScan.includes(';')) {
-    throw new Error('Only a single read-only SELECT statement is allowed per execution.');
+function extractTrailingOrderLimit(sql) {
+  const trimmed = sql.trim();
+  if (trimmed.startsWith('(') && stripBalancedParens(trimmed) !== trimmed) {
+    return { body: trimmed, trailing: {} };
   }
-  if (FORBIDDEN_SQL_KEYWORD.test(unquotedScan)) {
-    throw new Error('Write/DDL SQL statements are blocked; OMOP SQL Workbench is strictly read-only.');
+  const tailRe = /\b(ORDER\s+BY|LIMIT|OFFSET)\b/gi;
+  const matches = [];
+  let inSingle = false;
+  let inDouble = false;
+  let depth = 0;
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const ch = trimmed[i];
+    if (ch === '\'' && !inDouble) {
+      if (inSingle && trimmed[i + 1] === '\'') {
+        i += 1;
+        continue;
+      }
+      inSingle = !inSingle;
+    } else if (ch === '"' && !inSingle) {
+      inDouble = !inDouble;
+    } else if (!inSingle && !inDouble) {
+      if (ch === '(') depth += 1;
+      else if (ch === ')') depth = Math.max(0, depth - 1);
+      else if (depth === 0) {
+        tailRe.lastIndex = i;
+        const m = tailRe.exec(trimmed);
+        if (m && m.index === i) {
+          matches.push({ key: m[1].toUpperCase().replace(/\s+/g, ' '), start: m.index, end: m.index + m[0].length });
+          i = m.index + m[0].length - 1;
+        }
+      }
+    }
   }
+  if (!matches.length) return { body: trimmed, trailing: {} };
+  const trailing = {};
+  for (let i = 0; i < matches.length; i += 1) {
+    const cur = matches[i];
+    if (Object.hasOwn(trailing, cur.key)) {
+      throw new Error(`Duplicate ${cur.key} clause is not supported.`);
+    }
+    const nextStart = i + 1 < matches.length ? matches[i + 1].start : trimmed.length;
+    trailing[cur.key] = trimmed.slice(cur.end, nextStart).trim();
+  }
+  return { body: trimmed.slice(0, matches[0].start).trim(), trailing };
+}
+
+function computeMinMax(vals, fn, colRef) {
+  const textCol = isTextColumnRef(colRef);
+  if (!textCol && vals.every(isSafeIntVal)) {
+    let best = BigInt(typeof vals[0] === 'number' ? vals[0] : vals[0].trim());
+    for (let i = 1; i < vals.length; i += 1) {
+      const cur = BigInt(typeof vals[i] === 'number' ? vals[i] : vals[i].trim());
+      if (fn === 'MIN' ? cur < best : cur > best) best = cur;
+    }
+    if (best < MIN_SAFE_BIGINT || best > MAX_SAFE_BIGINT) {
+      return best.toString();
+    }
+    return Number(best);
+  }
+  if (!textCol && vals.every(isStrictNumVal)) {
+    let best = Number(vals[0]);
+    for (let i = 1; i < vals.length; i += 1) {
+      const cur = Number(vals[i]);
+      if (fn === 'MIN' ? cur < best : cur > best) best = cur;
+    }
+    return best;
+  }
+  let best = String(vals[0]);
+  for (let i = 1; i < vals.length; i += 1) {
+    const cur = String(vals[i]);
+    if (fn === 'MIN' ? cur < best : cur > best) best = cur;
+  }
+  return best;
+}
+
+function rowRecordKey(vals) {
+  return vals.map(v => (v === null || v === undefined ? '\u0000' : String(v))).join('\u0001');
+}
+
+function combineSetRecords(left, op, right) {
+  if (op === 'UNION ALL') {
+    return [...left, ...right];
+  }
+  if (op === 'UNION') {
+    const seen = new Set();
+    const out = [];
+    for (const rec of [...left, ...right]) {
+      const k = rowRecordKey(rec.vals);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push(rec);
+    }
+    return out;
+  }
+  if (op === 'INTERSECT' || op === 'INTERSECT ALL') {
+    const counts = new Map();
+    for (const rec of right) {
+      const k = rowRecordKey(rec.vals);
+      counts.set(k, (counts.get(k) ?? 0) + 1);
+    }
+    const seen = new Set();
+    const out = [];
+    for (const rec of left) {
+      const k = rowRecordKey(rec.vals);
+      const rem = counts.get(k) ?? 0;
+      if (rem <= 0) continue;
+      if (op === 'INTERSECT') {
+        if (seen.has(k)) continue;
+        seen.add(k);
+      } else {
+        counts.set(k, rem - 1);
+      }
+      out.push(rec);
+    }
+    return out;
+  }
+  if (op === 'EXCEPT' || op === 'EXCEPT ALL') {
+    const counts = new Map();
+    for (const rec of right) {
+      const k = rowRecordKey(rec.vals);
+      counts.set(k, (counts.get(k) ?? 0) + 1);
+    }
+    const seen = new Set();
+    const out = [];
+    for (const rec of left) {
+      const k = rowRecordKey(rec.vals);
+      const rem = counts.get(k) ?? 0;
+      if (op === 'EXCEPT ALL') {
+        if (rem > 0) {
+          counts.set(k, rem - 1);
+          continue;
+        }
+        out.push(rec);
+      } else {
+        if (rem > 0 || seen.has(k)) continue;
+        seen.add(k);
+        out.push(rec);
+      }
+    }
+    return out;
+  }
+  throw new Error(`Unsupported SQL set operator: "${op}"`);
+}
+
+function executeSingleSelect(tables, rawSql, { maxRows = 5000, minCellCount = 0 } = {}) {
+  const cleaned = stripBalancedParens(rawSql);
   if (!/^SELECT\b/i.test(cleaned)) {
     throw new Error('Query must start with SELECT.');
   }
 
-  // Parse top-level clauses cleanly
+  // Parse top-level clauses cleanly and reject repeated clauses
   const clauseRegex = /\b(SELECT\s+DISTINCT|SELECT|FROM|WHERE|GROUP\s+BY|HAVING|ORDER\s+BY|LIMIT|OFFSET)\b/gi;
   const matches = [];
   let inSingle = false;
@@ -532,6 +804,10 @@ export function executeOmopSql(tables, sqlInput, { maxRows = 5000, minCellCount 
   const clauses = {};
   for (let i = 0; i < matches.length; i += 1) {
     const cur = matches[i];
+    const isSelectKey = cur.key === 'SELECT' || cur.key === 'SELECT DISTINCT';
+    if (Object.hasOwn(clauses, cur.key) || (isSelectKey && ('SELECT' in clauses || 'SELECT DISTINCT' in clauses))) {
+      throw new Error(`Duplicate ${cur.key} clause is not supported; combine conditions or use a valid set operator.`);
+    }
     const nextStart = i + 1 < matches.length ? matches[i + 1].start : cleaned.length;
     clauses[cur.key] = cleaned.slice(cur.end, nextStart).trim();
   }
@@ -648,6 +924,7 @@ export function executeOmopSql(tables, sqlInput, { maxRows = 5000, minCellCount 
   };
 
   // Execute hash-joins (O(N+M)) for each JOIN clause
+  const missingOptionalTables = [];
   for (let ji = 1; ji < joinParts.length; ji += 1) {
     const jp = joinParts[ji];
     const isLeft = jp.joinType.startsWith('LEFT');
@@ -657,12 +934,15 @@ export function executeOmopSql(tables, sqlInput, { maxRows = 5000, minCellCount 
     const rightTable = tables[rightRef.tblName];
     const leftResolver = makeResolver(tableAliases);
     if (!rightTable) {
-      if (isLeft) {
+      if (isLeft && OPTIONAL_VOCAB_TABLES.has(rightRef.tblName)) {
+        if (!missingOptionalTables.includes(rightRef.tblName)) {
+          missingOptionalTables.push(rightRef.tblName);
+        }
         tableAliases.push({ tbl: { columns: [] }, alias: rightRef.alias, missingOptional: true, colMap: new Map() });
         for (const tup of workingTuples) tup.push(null);
         continue;
       }
-      throw new Error(`Joined table "${rightRef.tblName}" not found in loaded bundle.`);
+      throw new Error(`Joined table "${rightRef.tblName}" not found in loaded bundle. Available tables: ${Object.keys(tables).sort().slice(0, 12).join(', ')}.`);
     }
 
     const leftExpr = onM[2].trim();
@@ -714,10 +994,10 @@ export function executeOmopSql(tables, sqlInput, { maxRows = 5000, minCellCount 
 
   const getField = makeResolver(tableAliases);
 
-  // WHERE filter (compiled recursive-descent parser with full parenthesized boolean precedence)
+  // WHERE filter (compiled recursive-descent parser with full parenthesized boolean precedence & SQL 3VL)
   if (clauses.WHERE) {
     const whereFn = compilePredicate(clauses.WHERE, getField.validate);
-    workingTuples = workingTuples.filter(tup => whereFn(ref => getField(tup, ref)));
+    workingTuples = workingTuples.filter(tup => whereFn(ref => getField(tup, ref)) === true);
   }
 
   // Expand SELECT * / alias.* and validate all SELECT expressions
@@ -862,14 +1142,7 @@ export function executeOmopSql(tables, sqlInput, { maxRows = 5000, minCellCount 
             const sum = nums.reduce((a, b) => a + b, 0);
             outVals[colIdx] = nums.length ? (it.fn === 'SUM' ? Number(sum.toFixed(4)) : Number((sum / nums.length).toFixed(4))) : null;
           } else if (it.fn === 'MIN' || it.fn === 'MAX') {
-            const allNum = vals.every(v => Number.isFinite(Number(v)));
-            if (allNum) {
-              const nums = vals.map(Number);
-              outVals[colIdx] = it.fn === 'MIN' ? Math.min(...nums) : Math.max(...nums);
-            } else {
-              const strs = vals.map(String).sort();
-              outVals[colIdx] = it.fn === 'MIN' ? strs[0] : strs[strs.length - 1];
-            }
+            outVals[colIdx] = computeMinMax(vals, it.fn, it.arg);
           }
         }
       }
@@ -883,7 +1156,7 @@ export function executeOmopSql(tables, sqlInput, { maxRows = 5000, minCellCount 
           havingBlockedSmallGroups += 1;
           continue;
         }
-        if (!havingFn(ref => outVals[resolveOutputColIdx(ref)])) continue;
+        if (havingFn(ref => outVals[resolveOutputColIdx(ref)]) !== true) continue;
       }
       resultRecords.push({ vals: outVals, groupSize: bucket.length, isSmallGroup });
     }
@@ -916,12 +1189,7 @@ export function executeOmopSql(tables, sqlInput, { maxRows = 5000, minCellCount 
     });
     resultRecords.sort((a, b) => {
       for (const { colIdx, desc } of specs) {
-        const av = toComparable(a.vals[colIdx]);
-        const bv = toComparable(b.vals[colIdx]);
-        if (av === bv) continue;
-        if (av === null) return 1;
-        if (bv === null) return -1;
-        const cmp = (typeof av === 'number' && typeof bv === 'number') ? av - bv : String(av).localeCompare(String(bv));
+        const cmp = compareSortValues(a.vals[colIdx], b.vals[colIdx]);
         if (cmp !== 0) return desc ? -cmp : cmp;
       }
       return 0;
@@ -953,12 +1221,136 @@ export function executeOmopSql(tables, sqlInput, { maxRows = 5000, minCellCount 
   return {
     headers,
     rows,
+    records: sliced,
     suppressedRowFlags,
     groupKeyColIndices,
     totalBeforeLimit,
     isAggregate: hasAgg,
     countColIndices,
     havingBlockedSmallGroups,
+    missingOptionalTables,
+    truncated: totalBeforeLimit > offset + limit,
+  };
+}
+
+/**
+ * Pure-JS read-only OMOP SQL executor supporting SELECT [DISTINCT], FROM, [LEFT|INNER] JOIN ON,
+ * WHERE (nested parentheses, SQL 3-valued AND/OR/NOT, =, !=, <>, <, <=, >, >=, BETWEEN, IN,
+ * IS [NOT] NULL, LIKE), GROUP BY, aggregates (COUNT(*), COUNT(DISTINCT), SUM, AVG, MIN, MAX),
+ * HAVING, UNION [ALL] / INTERSECT [ALL] / EXCEPT [ALL], ORDER BY, and LIMIT ... [OFFSET ...].
+ */
+export function executeOmopSql(tables, sqlInput, { maxRows = 5000, minCellCount = 0 } = {}) {
+  const cleaned = stripSqlComments(sqlInput).replace(/;\s*$/, '').trim();
+  if (!cleaned) throw new Error('Enter a SELECT SQL query or choose a built-in OMOP template.');
+
+  const unquotedScan = stripQuotedLiterals(cleaned);
+  if (unquotedScan.includes(';')) {
+    throw new Error('Only a single read-only SELECT statement is allowed per execution.');
+  }
+  if (FORBIDDEN_SQL_KEYWORD.test(unquotedScan)) {
+    throw new Error('Write/DDL SQL statements are blocked; OMOP SQL Workbench is strictly read-only.');
+  }
+
+  const { branches, ops } = splitTopLevelSetOps(cleaned);
+  if (!ops.length) {
+    return executeSingleSelect(tables, cleaned, { maxRows, minCellCount });
+  }
+
+  const lastExtracted = extractTrailingOrderLimit(branches[branches.length - 1]);
+  const branchSqls = [...branches.slice(0, -1), lastExtracted.body];
+  const branchResults = branchSqls.map(sql => executeSingleSelect(tables, sql, { maxRows: 500_000, minCellCount }));
+  const first = branchResults[0];
+  for (let i = 1; i < branchResults.length; i += 1) {
+    if (branchResults[i].headers.length !== first.headers.length) {
+      throw new Error(`Set operator branches must return the same number of columns (got ${branchResults[i].headers.length}, expected ${first.headers.length}).`);
+    }
+  }
+
+  const anyAggregate = branchResults.some(b => b.isAggregate);
+  const hasNonAllOp = ops.some(op => op !== 'UNION ALL');
+  if (minCellCount > 0 && anyAggregate && hasNonAllOp) {
+    throw new Error('UNION, INTERSECT and EXCEPT on grouped/aggregate queries require minCellCount = 0; use UNION ALL or run each SELECT separately.');
+  }
+
+  // Evaluate INTERSECT first (standard SQL precedence), then UNION/EXCEPT left-to-right
+  const stageRecords = [branchResults[0].records];
+  const stageOps = [];
+  for (let i = 0; i < ops.length; i += 1) {
+    const op = ops[i];
+    const right = branchResults[i + 1].records;
+    if (op === 'INTERSECT' || op === 'INTERSECT ALL') {
+      stageRecords[stageRecords.length - 1] = combineSetRecords(stageRecords[stageRecords.length - 1], op, right);
+    } else {
+      stageOps.push(op);
+      stageRecords.push(right);
+    }
+  }
+  let combined = stageRecords[0];
+  for (let i = 0; i < stageOps.length; i += 1) {
+    combined = combineSetRecords(combined, stageOps[i], stageRecords[i + 1]);
+  }
+
+  const aliasToIdx = new Map();
+  first.headers.forEach((h, idx) => {
+    const key = unquoteIdent(h);
+    if (!aliasToIdx.has(key)) aliasToIdx.set(key, idx);
+  });
+  const trailing = lastExtracted.trailing;
+  if (trailing['ORDER BY']) {
+    const specs = splitTopLevelCommas(trailing['ORDER BY']).map(part => {
+      const m = part.match(/^(.+?)(?:\s+(ASC|DESC))?$/i);
+      const rawKey = m[1].trim();
+      const short = unquoteIdent(rawKey.includes('.') ? rawKey.split('.').pop() : rawKey);
+      const colIdx = aliasToIdx.get(unquoteIdent(rawKey)) ?? aliasToIdx.get(short) ?? -1;
+      if (colIdx < 0) {
+        throw new Error(`Unknown ORDER BY column or expression: "${rawKey}"`);
+      }
+      return { colIdx, desc: (m[2] ?? 'ASC').toUpperCase() === 'DESC' };
+    });
+    combined.sort((a, b) => {
+      for (const { colIdx, desc } of specs) {
+        const cmp = compareSortValues(a.vals[colIdx], b.vals[colIdx]);
+        if (cmp !== 0) return desc ? -cmp : cmp;
+      }
+      return 0;
+    });
+  }
+
+  const totalBeforeLimit = combined.length;
+  let limit = maxRows;
+  let offset = 0;
+  if (trailing.LIMIT) {
+    const limM = trailing.LIMIT.match(/^(\d+)(?:\s+OFFSET\s+(\d+))?$/i);
+    if (limM) {
+      limit = Math.min(maxRows, Number.parseInt(limM[1], 10));
+      if (limM[2]) offset = Number.parseInt(limM[2], 10);
+    } else {
+      throw new Error(`Invalid LIMIT clause: "${trailing.LIMIT}"`);
+    }
+  }
+  if (trailing.OFFSET) {
+    const offVal = Number.parseInt(trailing.OFFSET, 10);
+    if (!Number.isFinite(offVal) || offVal < 0) throw new Error(`Invalid OFFSET clause: "${trailing.OFFSET}"`);
+    offset = offVal;
+  }
+
+  const sliced = combined.slice(offset, offset + limit);
+  const groupKeyColIndices = new Set(
+    [...first.groupKeyColIndices].filter(idx => branchResults.every(b => b.groupKeyColIndices.has(idx))),
+  );
+  const missingOptionalTables = [...new Set(branchResults.flatMap(b => b.missingOptionalTables))];
+  const havingBlockedSmallGroups = branchResults.reduce((s, b) => s + b.havingBlockedSmallGroups, 0);
+
+  return {
+    headers: first.headers,
+    rows: sliced.map(rec => rec.vals.map(v => v ?? '')),
+    suppressedRowFlags: sliced.map(rec => rec.isSmallGroup),
+    groupKeyColIndices,
+    totalBeforeLimit,
+    isAggregate: anyAggregate,
+    countColIndices: first.countColIndices,
+    havingBlockedSmallGroups,
+    missingOptionalTables,
     truncated: totalBeforeLimit > offset + limit,
   };
 }
@@ -1061,6 +1453,9 @@ export function runSqlStudio(bundle, params = {}) {
   const suppressionNote = exec.isAggregate && minCellCount > 0
     ? ` Small-cell suppression (<${minCellCount}) applied to all non-key columns in small groups (${suppressedRows} row(s) masked${exec.havingBlockedSmallGroups ? `; ${exec.havingBlockedSmallGroups} small group(s) withheld before HAVING` : ''}).`
     : ' Row-level SELECT results are unsuppressed and can be downloaded or handed off locally; verify privacy rules before sharing.';
+  const optionalVocabNote = exec.missingOptionalTables?.length
+    ? ` Optional vocabulary table(s) not loaded (${exec.missingOptionalTables.join(', ')}); LEFT JOIN columns returned blank.`
+    : '';
 
   return {
     headers: exec.headers,
@@ -1086,9 +1481,10 @@ export function runSqlStudio(bundle, params = {}) {
       elapsedMs,
       suppressedRows,
       havingBlockedSmallGroups: exec.havingBlockedSmallGroups,
+      missingOptionalTables: exec.missingOptionalTables ?? [],
       minCellCount,
     },
     plot,
-    note: `Executed read-only OMOP SQL query in ${elapsedMs} ms (${displayRows.length} of ${exec.totalBeforeLimit} row(s) returned across ${exec.headers.length} column(s)).${suppressionNote}`,
+    note: `Executed read-only OMOP SQL query in ${elapsedMs} ms (${displayRows.length} of ${exec.totalBeforeLimit} row(s) returned across ${exec.headers.length} column(s)).${suppressionNote}${optionalVocabNote}`,
   };
 }
