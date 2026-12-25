@@ -505,10 +505,12 @@ function runSegmentation(overrideParams = {}) {
       const viewStage = outputs.annotated ? "annotated" : "mask";
       void show(viewStage);
       const summary = lesionSummary(data.summary);
-      logMessage(`LST-AI (${mode}, ${data.provenance.backend}): ${summary} in ${data.provenance.seconds} s`, { channel: "analysis" });
+      const count6Note = data.summary.count6 !== undefined ? ` (26-connected; ${data.summary.count6} 6-connected)` : "";
+      logMessage(`LST-AI (${mode}, ${data.provenance.backend}): ${summary}${count6Note} in ${data.provenance.seconds} s`, { channel: "analysis" });
       if (data.summary.regions) {
         for (const r of data.summary.regions) {
-          logMessage(`  ${r.region}: ${r.numLesions} lesions (${r.volumeMl.toFixed(2)} mL)`, { channel: "analysis" });
+          const regionCount = r.numLesions26 ?? r.numLesions;
+          logMessage(`  ${r.region}: ${regionCount} lesions (26-connected; ${r.numLesions} 6-connected, ${r.volumeMl.toFixed(2)} mL)`, { channel: "analysis" });
         }
       }
       end(current, `Done · ${summary}`, {

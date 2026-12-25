@@ -10,7 +10,7 @@ import {
   parseThreshold,
   readinessHint,
 } from "../src/config.js";
-import { lesionStatistics, lesionSummary } from "../src/outputs.js";
+import { buildOutputEntries, lesionStatistics, lesionSummary } from "../src/outputs.js";
 
 test("McDonald colormap and legend expose all four anatomical classes", () => {
   assert.equal(APP.id, "lst-ai");
@@ -64,4 +64,30 @@ test("overlayLayerOptions uses NiiVue v1 camelCase calMin/calMax and hides sub-t
   const ann = overlayLayerOptions("annotated", file, 0.7);
   assert.equal(ann.calMin, 0);
   assert.equal(ann.calMax, 4);
+});
+
+test("n-seg-1-08: lesionStatistics uses 26-connected region counts and result rows label connectivity", () => {
+  const rows = lesionStatistics(
+    [{ ml: 2.0 }],
+    [{ region: "Subcortical", numLesions: 2, numLesions26: 1, volumeMl: 2.0 }],
+  );
+  assert.deepEqual(rows[0], ["Lesions", "1"]);
+  assert.deepEqual(rows.at(-1), ["Subcortical", "1 · 2.00 mL"]);
+
+  const flair = new File([new Uint8Array(8)], "sub-01_FLAIR.nii.gz");
+  const t1 = new File([new Uint8Array(8)], "sub-01_T1w.nii.gz");
+  const entries = buildOutputEntries(flair, t1, {
+    mask: new ArrayBuffer(8),
+    annotated: new ArrayBuffer(8),
+    probability: new ArrayBuffer(8),
+    statsCsv: "Num_Lesions,Num_Lesions_26,Num_Vox,Lesion_Volume\n2,1,2,2.0000\n",
+    annotatedStatsCsv: "Region,Num_Lesions,Num_Lesions_26,Num_Vox,Lesion_Volume\n",
+    tsv: "lesion\tregion\tvoxels\tvolume_ml\tx_mm\ty_mm\tz_mm\n",
+    summary: { count: 1, count6: 2, totalMl: 2.0, regions: [] },
+    lesions: [{ ml: 2.0 }],
+    provenance: {},
+  });
+  assert.match(entries.stats.description, /6- & 26-connected/);
+  assert.match(entries.annotatedStats.description, /6- & 26-connected/);
+  assert.match(entries.table.description, /26-connected/);
 });

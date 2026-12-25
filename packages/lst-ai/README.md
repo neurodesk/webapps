@@ -18,7 +18,7 @@ Outputs are written in native FLAIR space:
 - `<FLAIR>_space-flair_seg-lst.nii` — binary MS lesion mask
 - `<FLAIR>_space-flair_desc-annotated_seg-lst.nii` — 4-class McDonald region mask (`1` Periventricular, `2` Juxtacortical, `3` Subcortical, `4` Infratentorial)
 - `<FLAIR>_space-flair_seg-lst_prob.nii` — ensemble lesion probability map
-- `<FLAIR>_lesion_stats.csv` and `<FLAIR>_annotated_lesion_stats.csv` — summary statistics matching upstream LST-AI
+- `<FLAIR>_lesion_stats.csv` and `<FLAIR>_annotated_lesion_stats.csv` — summary statistics with `Num_Lesions` (6-connected, matching upstream `lst_ai/stats.py`) and `Num_Lesions_26` (26-connected, matching `lesions.tsv` and the web summary)
 - `<FLAIR>_lesions.tsv` — per-lesion table (26-connected components, region, voxels, volume in mL, scanner centroid)
 
 ## Validation

@@ -1,4 +1,4 @@
-import { gunzip, gzip, loadGreedy, registerGreedy } from "@neurodesk/greedy";
+import { computeRegistrationOverlap, gunzip, gzip, loadGreedy, registerGreedy } from "@neurodesk/greedy";
 
 const threads = Math.min(8, navigator.hardwareConcurrency || 1);
 let apiPromise;
@@ -27,11 +27,12 @@ self.onmessage = async ({ data }) => {
       mode: data.mode,
       onProgress: (phase) => self.postMessage({ phase }),
     });
+    const overlap = computeRegistrationOverlap(fixed, result.image);
     const image = await gzip(result.image);
     const warp = result.warp ? await gzip(result.warp) : null;
     const transfer = [image.buffer];
     if (warp) transfer.push(warp.buffer);
-    self.postMessage({ image: image.buffer, matrix: result.matrix, warp: warp?.buffer ?? null }, transfer);
+    self.postMessage({ image: image.buffer, matrix: result.matrix, warp: warp?.buffer ?? null, overlap }, transfer);
   } catch (error) {
     self.postMessage({ error: error instanceof Error ? error.message : String(error) });
   }
