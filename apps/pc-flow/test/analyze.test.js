@@ -227,6 +227,7 @@ describe("pc-flow analyze()", () => {
     );
     assert.equal(out3d.details.maskSource, "dynamic_4d_roi");
     assert.match(out3d.note, /3D ROI mask/i);
+    assert.match(out3d.note, /within 0\.01 mm/i);
 
     // 4D mask stored as nx x ny x nt x 1 (dim[0]=4, dim[3]=nt, dim[4]=1) is also accepted
     const mask4dFrames = buildNifti1({

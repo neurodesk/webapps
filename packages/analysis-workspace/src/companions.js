@@ -280,11 +280,24 @@ export function bindPrimaryCompanionGuard({
           if (replacedPrimary) {
             for (const other of roles) {
               if (!touched.has(other.field) && hadBefore.has(other.field) && other.clearBtn) {
-                if (!mergedSnapshots.has(other.input)) {
+                const curFiles = prevFiles.get(other.input) ?? [];
+                const curVersion = prevVersions.get(other.input) ?? 0;
+                const existing = mergedSnapshots.get(other.input);
+                if (!existing) {
                   mergedSnapshots.set(other.input, {
                     other,
-                    files: prevFiles.get(other.input) ?? [],
-                    version: prevVersions.get(other.input) ?? 0,
+                    files: curFiles,
+                    version: curVersion,
+                    ownerPrimary: baselinePrimaryFiles,
+                  });
+                } else if (existing.version !== curVersion || !sameFileRefs(existing.files, curFiles)) {
+                  // Companion changed while an earlier primary replacement was pending;
+                  // it belongs to prevPrimaryFiles rather than the older baselinePrimaryFiles.
+                  mergedSnapshots.set(other.input, {
+                    other,
+                    files: curFiles,
+                    version: curVersion,
+                    ownerPrimary: prevPrimaryFiles.length > 0 ? prevPrimaryFiles : baselinePrimaryFiles,
                   });
                 }
               }
@@ -314,7 +327,6 @@ export function bindPrimaryCompanionGuard({
               const hasNewPrimaryFiles =
                 !primaryRejected && Array.isArray(newPrimaryFiles) && newPrimaryFiles.length > 0;
               let effectiveFiles = hasNewPrimaryFiles ? newPrimaryFiles : [];
-              let callPrimaryLoaded = hasNewPrimaryFiles;
 
               // If reading the new primary failed, or yielded no files while the old primary stays loaded,
               // keep companions only when the slot still holds the last verified primary.
@@ -330,32 +342,49 @@ export function bindPrimaryCompanionGuard({
                   return;
                 }
                 // An earlier unverified primary was already in the slot before this read failed;
-                // finish verifying that primary against the last verified baseline.
+                // finish verifying that primary against the last verified baseline and run onPrimaryLoaded for it.
                 effectiveFiles = currentPrimary;
-                callPrimaryLoaded = false;
               }
 
               const hasEffectiveFiles = Array.isArray(effectiveFiles) && effectiveFiles.length > 0;
+              const matchesPrimary = async (refFiles) => {
+                if (!hasEffectiveFiles || !Array.isArray(refFiles) || refFiles.length !== effectiveFiles.length) {
+                  return false;
+                }
+                const sameNames = refFiles.every((f, i) => f?.name === effectiveFiles[i]?.name);
+                if (!sameNames) return false;
+                try {
+                  return Boolean(await compareFiles(refFiles, effectiveFiles));
+                } catch {
+                  return false;
+                }
+              };
+
               let samePrimary = false;
               if (effectiveReplacedPrimary && hasEffectiveFiles) {
-                const sameNames =
-                  baselinePrimaryFiles.length === effectiveFiles.length &&
-                  baselinePrimaryFiles.every((f, i) => f?.name === effectiveFiles[i]?.name);
-                if (sameNames) {
-                  try {
-                    samePrimary = Boolean(await compareFiles(baselinePrimaryFiles, effectiveFiles));
-                  } catch {
-                    samePrimary = false;
-                  }
-                  if (replaceToken !== primaryReplaceSeq) return;
-                }
+                samePrimary = await matchesPrimary(baselinePrimaryFiles);
+                if (replaceToken !== primaryReplaceSeq) return;
               }
 
-              if (effectiveReplacedPrimary && !samePrimary && candidateSnapshots.length > 0) {
+              if (effectiveReplacedPrimary && candidateSnapshots.length > 0) {
+                const ownerMatchCache = new Map();
+                ownerMatchCache.set(baselinePrimaryFiles, samePrimary);
+                const staleSnapshots = [];
+                for (const snap of candidateSnapshots) {
+                  const ownerRef = snap.ownerPrimary ?? baselinePrimaryFiles;
+                  let ownerMatches = ownerMatchCache.get(ownerRef);
+                  if (ownerMatches === undefined) {
+                    ownerMatches = await matchesPrimary(ownerRef);
+                    if (replaceToken !== primaryReplaceSeq) return;
+                    ownerMatchCache.set(ownerRef, ownerMatches);
+                  }
+                  if (!ownerMatches) staleSnapshots.push(snap);
+                }
+
                 const clearedRoles = [];
                 autoClearing = true;
                 try {
-                  for (const { other, files: snapFiles, version: snapVersion } of candidateSnapshots) {
+                  for (const { other, files: snapFiles, version: snapVersion } of staleSnapshots) {
                     if ((slotVersion.get(other.input) ?? 0) !== snapVersion) continue;
                     const curFiles = trackedFiles.get(other.input) ?? [];
                     if (!sameFileRefs(curFiles, snapFiles)) continue;
@@ -431,8 +460,8 @@ export function bindPrimaryCompanionGuard({
               pendingCandidateSnapshots = null;
               verifiedPrimaryFiles = hasEffectiveFiles ? [...effectiveFiles] : [];
 
-              if (callPrimaryLoaded) {
-                await onPrimaryLoaded?.(newPrimaryFiles, {
+              if (hasEffectiveFiles) {
+                await onPrimaryLoaded?.(effectiveFiles, {
                   replacedPrimary: effectiveReplacedPrimary,
                   samePrimary,
                 });

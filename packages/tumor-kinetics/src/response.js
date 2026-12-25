@@ -312,6 +312,7 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
   let warnedCrDowngrade = false;
 
   const visits = [];
+  const visitMetricsHistory = [];
 
   for (let tIdx = 0; tIdx < T; tIdx += 1) {
     const frame = frames[tIdx];
@@ -464,6 +465,7 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
     const nonTargetDiameterGrowthEntries = [];
     const nonTargetVolumeOnlyGrowthEntries = [];
     const matchedNtCompSet = new Set();
+    const visitNtGroups = [];
 
     for (let nti = 0; nti < baselineNonTargets.length; nti += 1) {
       const startBnt = baselineNonTargets[nti];
@@ -529,6 +531,12 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
       if (groupNts.length === 1 && voxSum > 0) {
         groupNts[0].lastCentroidMm = [cx / voxSum, cy / voxSum, cz / voxSum];
       }
+      visitNtGroups.push({
+        ntIds: new Set(groupNtIds),
+        recistL: ntMaxL,
+        ranoProduct: ntMaxRanoP,
+        volumeMl: ntVolMl,
+      });
 
       if (tIdx > 0) {
         const refNadirL = groupNts.reduce((s, b) => s + b.nadirL, 0);
@@ -717,10 +725,43 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
         hasMeasurable2dReappearance = true;
       }
     }
-    const mergedNt1dRefL = [...mergedNt1dIds].reduce((s, id) => s + (ntById.get(id)?.nadirL ?? 0), 0);
-    const mergedNt1dRefVol = [...mergedNt1dIds].reduce((s, id) => s + (ntById.get(id)?.nadirVolMl ?? 0), 0);
-    const mergedNt2dRefP = [...mergedNt2dIds].reduce((s, id) => s + (ntById.get(id)?.nadirRanoProduct ?? 0), 0);
-    const mergedNt2dRefVol = [...mergedNt2dIds].reduce((s, id) => s + (ntById.get(id)?.nadirVolMl ?? 0), 0);
+    const computeCommonVisitNadir = (mergedSet, targetField, ntField, historyMergedKey) => {
+      let minCombined = Infinity;
+      for (let v = 0; v < visitMetricsHistory.length; v += 1) {
+        const hist = visitMetricsHistory[v];
+        let combined = hist[targetField];
+        const alreadyInTarget = hist[historyMergedKey];
+        for (let gi = 0; gi < hist.ntGroups.length; gi += 1) {
+          const g = hist.ntGroups[gi];
+          let overlaps = false;
+          for (const ntId of mergedSet) {
+            if (!alreadyInTarget.has(ntId) && g.ntIds.has(ntId)) {
+              overlaps = true;
+              break;
+            }
+          }
+          if (overlaps) combined += g[ntField];
+        }
+        if (combined < minCombined) minCombined = combined;
+      }
+      return minCombined;
+    };
+    const effNadir1dMerged =
+      mergedNt1dIds.size > 0
+        ? computeCommonVisitNadir(mergedNt1dIds, 'sum1dMm', 'recistL', 'mergedNt1dIds')
+        : nadir1d;
+    const effNadir3dTargetMerged =
+      mergedNt1dIds.size > 0
+        ? computeCommonVisitNadir(mergedNt1dIds, 'trackedTargetVolumeMl', 'volumeMl', 'mergedNt1dIds')
+        : nadir3dTarget;
+    const effNadir2dMerged =
+      mergedNt2dIds.size > 0
+        ? computeCommonVisitNadir(mergedNt2dIds, 'sum2dMm2', 'ranoProduct', 'mergedNt2dIds')
+        : nadir2d;
+    const effNadir2dVolMerged =
+      mergedNt2dIds.size > 0
+        ? computeCommonVisitNadir(mergedNt2dIds, 'tracked2dVolumeMl', 'volumeMl', 'mergedNt2dIds')
+        : null;
 
     // Baseline non-targets, sub-threshold unassigned components, and new measurable lesions
     let nonTargetCount = 0;
@@ -848,7 +889,7 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
         absChange1dNadir = sum1dMm - nadir1d;
         // Reappearance after true CR requires measurable size (>= effMinMm); residual 0-mm speck never flips PR->PD
         const hasMergedNt1d = mergedNt1dIds.size > 0;
-        const effNadir1d = hasMergedNt1d ? nadir1d + mergedNt1dRefL : nadir1d;
+        const effNadir1d = hasMergedNt1d ? effNadir1dMerged : nadir1d;
         const targetPd =
           (effNadir1d > 0 &&
             (sum1dMm - effNadir1d) / effNadir1d >= 0.2 - THRESH_EPS &&
@@ -895,8 +936,8 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
         pctChange2dBase = base2dSum > 0 ? ((sum2dMm2 - base2dSum) / base2dSum) * 100 : 0;
         pctChange2dNadir = nadir2d > 0 ? ((sum2dMm2 - nadir2d) / nadir2d) * 100 : sum2dMm2 > 0 ? Infinity : 0;
         const hasMergedNt2d = mergedNt2dIds.size > 0;
-        const effNadir2d = hasMergedNt2d ? nadir2d + mergedNt2dRefP : nadir2d;
-        const effNadir2dVol = nadir3dTarget + mergedNt2dRefVol;
+        const effNadir2d = hasMergedNt2d ? effNadir2dMerged : nadir2d;
+        const effNadir2dVol = hasMergedNt2d ? effNadir2dVolMerged : null;
         const merged2dVolConfirmed =
           !hasMergedNt2d ||
           (effNadir2dVol > 0 && (tracked2dVolumeMl - effNadir2dVol) / effNadir2dVol >= 0.25 - THRESH_EPS);
@@ -951,7 +992,7 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
               ? Infinity
               : 0;
         const hasMergedNtVol = mergedNt1dIds.size > 0;
-        const effNadir3dTarget = hasMergedNtVol ? nadir3dTarget + mergedNt1dRefVol : nadir3dTarget;
+        const effNadir3dTarget = hasMergedNtVol ? effNadir3dTargetMerged : nadir3dTarget;
         const targetPd =
           (effNadir3dTarget > 0 &&
             (trackedTargetVolumeMl - effNadir3dTarget) / effNadir3dTarget >= 0.4 - THRESH_EPS) ||
@@ -1015,6 +1056,16 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
         }
       }
     }
+
+    visitMetricsHistory.push({
+      sum1dMm,
+      sum2dMm2,
+      trackedTargetVolumeMl,
+      tracked2dVolumeMl,
+      mergedNt1dIds: new Set(mergedNt1dIds),
+      mergedNt2dIds: new Set(mergedNt2dIds),
+      ntGroups: visitNtGroups,
+    });
 
     visits.push({
       visitIndex: tIdx,

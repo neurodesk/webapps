@@ -389,7 +389,39 @@ export function createAnalysis({
     sync();
     void showInputPreview({ allowTable: false });
   });
+  let runStarting = false;
+  async function awaitCompanionValidation(signal) {
+    while ($("inputSection")?.__ndCompanionValidationPromise) {
+      const pending = $("inputSection").__ndCompanionValidationPromise;
+      if (signal) {
+        await new Promise((resolve, reject) => {
+          if (signal.aborted) {
+            reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
+            return;
+          }
+          const onAbort = () => reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
+          signal.addEventListener("abort", onAbort, { once: true });
+          pending.finally(() => {
+            signal.removeEventListener("abort", onAbort);
+            resolve();
+          });
+        });
+      } else {
+        await pending;
+      }
+      signal?.throwIfAborted();
+      if (controller) throw new Error("An analysis is in progress.");
+    }
+  }
   async function run(request = {}) {
+    if (controller || runStarting) throw new Error("An analysis is in progress.");
+    request.signal?.throwIfAborted();
+    runStarting = true;
+    try {
+      await awaitCompanionValidation(request.signal);
+    } finally {
+      runStarting = false;
+    }
     if (controller) throw new Error("An analysis is in progress.");
     request.signal?.throwIfAborted();
     generation++;
@@ -409,11 +441,6 @@ export function createAnalysis({
     if (wasResult && !request.inputs && Object.keys(inputs).length) void showInputPreview();
     progress.begin("Analysing…");
     try {
-      const pendingCompanionValidation = $("inputSection")?.__ndCompanionValidationPromise;
-      if (pendingCompanionValidation) {
-        await pendingCompanionValidation;
-        signal.throwIfAborted();
-      }
       const rawParameters = currentParameters();
       const { activeRoles, requiredRoles, activeParameters } = activeInputRules(rawParameters);
       const runInputs = filterActiveInputs(inputs, activeRoles);

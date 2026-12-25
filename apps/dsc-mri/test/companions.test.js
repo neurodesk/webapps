@@ -191,5 +191,56 @@ test("dsc-mri keeps mask/TR on byte-identical re-pick, blanks stale TR on differ
   await settle();
   assert.equal(dom.roles[1].filesInfo.hidden, false);
   assert.equal(dom.roles[1].filesInfo.textContent, "patD_mask.nii.gz");
+
+  // Explicit Clear blanks TR so a subsequent scan without header TR does not inherit stale TR
+  editTr("1.243");
+  dom.roles[0].clearBtn.click();
+  await settle();
+  assert.equal(trSecEl.value, "");
+  await dom.pick("image", patBMissing);
+  await settle();
+  assert.equal(trSecEl.value, "");
+  guard.dispose();
+});
+
+test("dsc-mri populates B header TR when A->B(pending)->C(rejected) leaves B loaded", async () => {
+  const dom = createDscDom();
+  const trSecEl = new EventTarget();
+  trSecEl.value = "";
+  const compareResolvers = [];
+  const headerTrByName = { "scan.nii.gz": 1.6 };
+  const fileA = makeFakeFile("scan.nii.gz", "patient-A-bytes");
+  const fileB = makeFakeFile("scan.nii.gz", "patient-B-bytes");
+
+  const guard = wireDscCompanions({
+    roles: dom.roles,
+    inputSection: dom.inputSection,
+    getStatusEl: () => dom.statusEl,
+    trSecEl,
+    readHeaderTrSec: (file) => Promise.resolve(file === fileA ? 1.243 : headerTrByName[file.name] ?? null),
+    compareFiles: (prev, next) =>
+      new Promise((resolve) => {
+        compareResolvers.push({ prev, next, resolve });
+      }),
+  });
+
+  await dom.pick("image", fileA);
+  await settle();
+  assert.equal(trSecEl.value, "1.243");
+
+  // Select B (same name/size, comparison pending), then C whose promise rejects before B finishes
+  await dom.pick("image", fileB);
+  await settle();
+  const rejectC = Promise.reject(new Error("unreadable C"));
+  rejectC.catch(() => {});
+  const ev = new CustomEvent("nd-files", { detail: { files: rejectC } });
+  Object.defineProperty(ev, "target", { value: dom.roles[0].field });
+  dom.inputSection.dispatchEvent(ev);
+  await settle();
+
+  for (const r of compareResolvers) r.resolve(false);
+  await guard.waitForValidation();
+  await settle();
+  assert.equal(trSecEl.value, "1.6");
   guard.dispose();
 });

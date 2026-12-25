@@ -534,6 +534,62 @@ test('purely through-plane non-target volume growth warns for reader assessment 
   assert.ok(res.warnings.some((w) => /Non-target lesion volume grew from 0\.07 to 1\.37 mL/i.test(w)));
 });
 
+test('coalescence uses common-visit combined nadir instead of independent target and non-target minima', () => {
+  const shape = [80, 60, 20];
+  const nVol = shape[0] * shape[1] * shape[2];
+  const f0 = new Uint8Array(nVol);
+  const f1 = new Uint8Array(nVol);
+  const f2 = new Uint8Array(nVol);
+  const f3 = new Uint8Array(nVol);
+  // V0: target 12x12x10 (1.44 mL) + NT 12x12x10 (1.44 mL) -> combined 2.88 mL
+  drawBox(f0, shape, 4, 15, 10, 21, 5, 14, 1);
+  drawBox(f0, shape, 17, 28, 10, 21, 5, 14, 1);
+  // V1: target shrinks 10x10x10 (1.00 mL), NT grows 14x14x10 (1.96 mL) -> combined 2.96 mL
+  drawBox(f1, shape, 5, 14, 11, 20, 5, 14, 1);
+  drawBox(f1, shape, 17, 30, 9, 22, 5, 14, 1);
+  // V2: target returns 14x14x10 (1.96 mL), NT shrinks 10x10x10 (1.00 mL) -> combined 2.96 mL
+  drawBox(f2, shape, 2, 15, 9, 22, 5, 14, 1);
+  drawBox(f2, shape, 18, 27, 11, 20, 5, 14, 1);
+  // V3: back to 12x12x10 + 12x12x10 joined by a single 1-voxel bridge (2.881 mL)
+  drawBox(f3, shape, 4, 15, 10, 21, 5, 14, 1);
+  drawBox(f3, shape, 17, 28, 10, 21, 5, 14, 1);
+  drawBox(f3, shape, 16, 16, 15, 15, 10, 10, 1);
+
+  const res = analyzeTumorKinetics([f0, f1, f2, f3], shape, EYE_AFFINE, {
+    timepoints: [0, 30, 60, 90],
+    targetLabels: '1',
+    maxTargets: 1,
+  });
+  assert.equal(res.response.visits[3].recistCategory, 'SD');
+  assert.equal(res.response.visits[3].rano2dCategory, 'SD');
+  assert.equal(res.response.visits[3].volTargetCategory, 'SD');
+  assert.equal(res.response.visits[3].volTotalCategory, 'SD');
+});
+
+test('2D coalescence volume confirmation compares only the 2D-measurable target population', () => {
+  const shape = [90, 80, 25];
+  const nVol = shape[0] * shape[1] * shape[2];
+  const f0 = new Uint8Array(nVol);
+  const f1 = new Uint8Array(nVol);
+  // Target 1 (2D-measurable): 16x16x10 -> grows massively to 30x30x10 and touches adjacent NT
+  drawBox(f0, shape, 4, 19, 4, 19, 5, 14, 1);
+  drawBox(f1, shape, 4, 33, 4, 33, 5, 14, 1);
+  // Adjacent non-target (5x5x4) swallowed at V1
+  drawBox(f0, shape, 21, 25, 4, 8, 5, 8, 1);
+  // Target 2 (1D-only, width < 10 mm so excluded from 2D targets): large 60x6x10 unchanged
+  drawBox(f0, shape, 10, 69, 50, 55, 5, 14, 1);
+  drawBox(f1, shape, 10, 69, 50, 55, 5, 14, 1);
+
+  const res = analyzeTumorKinetics([f0, f1], shape, EYE_AFFINE, {
+    timepoints: [0, 60],
+    targetLabels: '1',
+    maxTargets: 2,
+  });
+  assert.equal(res.response.baselineTargets.length, 2);
+  assert.equal(res.response.baselineTargets.filter((t) => t.is2dMeasurable).length, 1);
+  assert.equal(res.response.visits[1].rano2dCategory, 'PD');
+});
+
 test('modest growth of one among several non-targets warns without flipping SD to PD when total volume is below +73%', () => {
   const shape = [90, 70, 30];
   const nVol = shape[0] * shape[1] * shape[2];
