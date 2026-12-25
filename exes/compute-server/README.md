@@ -103,7 +103,10 @@ the inputs again for this comparison. Use a new key for a changed examination or
 Unfinished upload directories are removed after an interrupted request or at startup.
 
 `POST /jobs/{id}/cancel` requests cancellation. A running job remains `cancelling`
-until its process exits; `DELETE /jobs/{id}` accepts only terminal jobs. Failed
+until its process exits; `DELETE /jobs/{id}` accepts only terminal jobs. A job can
+also be cancelled while Docker is still downloading its image. When Docker does not
+confirm within 20 seconds that the container is gone, restart the server: it removes the
+container before it accepts work again. Failed
 container termination leaves the job nonterminal and stops admission of new work.
 A finished job's directory is removed on DELETE or after `--retain` (default 1 h).
 Shutdown stops active jobs and preserves records and results. Restart recovers

@@ -9,6 +9,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::model::Record;
 use super::{Job, JobError, JobStore, Placement, State};
+use crate::config::RunnerKind;
 use crate::runner::Recovery;
 
 fn time(value: &str) -> std::io::Result<DateTime<Utc>> {
@@ -93,7 +94,7 @@ impl JobStore {
         };
         let (events, _) = broadcast::channel(4096);
         Ok(Job {
-            runner: crate::config::RunnerKind::parse(&record.runner)
+            runner: RunnerKind::parse(&record.runner)
                 .ok_or_else(|| std::io::Error::other("unknown persisted runner"))?,
             owner: record.owner,
             key: record.key,
@@ -129,7 +130,12 @@ impl JobStore {
             return Ok(None);
         }
         if job.cancel_requested && job.submitted_at.is_none() {
+            // Its container still runs when the earlier server could not stop it.
+            if job.runner == RunnerKind::Docker {
+                self.runner.recover(&job.id, false)?;
+            }
             job.state = State::Cancelled;
+            job.error = None;
             job.finished_at = Some(Utc::now());
             job.persist()?;
             return Ok(None);

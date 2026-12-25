@@ -209,3 +209,86 @@ async fn a_job_is_queued_until_the_runner_reports_running() {
     assert!(view.scheduler.is_none());
     store.shutdown().await;
 }
+
+/// A container that could not be stopped blocks new work, also after a restart:
+/// the job is cancelled only once its container is gone.
+#[tokio::test]
+async fn a_restart_stops_the_container_that_a_cancelled_job_left_running() {
+    struct Docker {
+        answers: bool,
+    }
+    impl Runner for Docker {
+        fn kind(&self) -> RunnerKind {
+            RunnerKind::Docker
+        }
+        fn paths(&self, _dir: &Path) -> crate::tools::ToolPaths {
+            crate::tools::ToolPaths::container()
+        }
+        fn run(&self, _request: RunRequest, context: RunContext) -> RunFuture {
+            Box::pin(async move {
+                context
+                    .status
+                    .report(RunnerEvent::Running { state: None })?;
+                context.cancel.cancelled().await;
+                Err(std::io::Error::other("no answer"))
+            })
+        }
+        fn recover(&self, id: &str, submitted: bool) -> std::io::Result<crate::runner::Recovery> {
+            assert_eq!((id, submitted), ("id", false));
+            match self.answers {
+                true => Ok(crate::runner::Recovery::Interrupted),
+                false => Err(std::io::Error::other("no answer")),
+            }
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let job_dir = dir.path().join("jobs/id");
+    std::fs::create_dir_all(job_dir.join("out")).unwrap();
+    let start = |answers| {
+        JobStore::new(
+            Arc::new(Docker { answers }),
+            crate::tools::registry(),
+            options(dir.path()),
+        )
+    };
+    let store = start(false);
+    store.start(Duration::from_secs(60));
+    store
+        .submit(
+            SubmissionIdentity {
+                owner: "owner".into(),
+                key: "key".into(),
+                fingerprint: "test".into(),
+            },
+            "id".into(),
+            crate::tools::registry()[0].clone(),
+            ValidatedJob {
+                tool: "nesvor".into(),
+                command: "reconstruct".into(),
+                inputs: crate::tools::JobInputs::Nesvor { stacks: vec![] },
+                options: serde_json::Map::new(),
+                warnings: vec![],
+            },
+            job_dir,
+        )
+        .unwrap();
+    while store.view("id").unwrap().status != Status::Running {
+        tokio::task::yield_now().await;
+    }
+    store.cancel("id").unwrap();
+    while store.view("id").unwrap().error.is_none() {
+        tokio::task::yield_now().await;
+    }
+    let view = store.view("id").unwrap();
+    assert_eq!(view.status, Status::Cancelling);
+    assert_eq!(view.error.unwrap().code, "termination-unconfirmed");
+    assert!(store.runner_health().is_err());
+
+    assert!(start(false).recover().is_err());
+    let restarted = start(true);
+    restarted.recover().unwrap();
+    let view = restarted.view("id").unwrap();
+    assert_eq!(view.status, Status::Cancelled);
+    assert!(view.error.is_none());
+    assert!(restarted.runner_health().is_ok());
+}

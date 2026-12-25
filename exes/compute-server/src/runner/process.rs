@@ -2,19 +2,29 @@
 
 use std::io;
 use std::process::Stdio;
+use std::time::{Duration, Instant};
 
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 use tokio::process::Command;
 
 use super::{LineSink, RunContext, RunOutcome, RunnerEvent};
 
+/// How long removing a container may take; shutdown waits 30 s for its jobs.
+pub const REMOVAL: Duration = Duration::from_secs(20);
+
 /// How a running process is stopped on cancellation.
 #[derive(Debug, Clone)]
 pub enum KillStrategy {
-    /// Kill the child process directly.
+    /// Kill the child process.
     KillChild,
-    /// Run another command (e.g. `docker kill <name>`) and then wait for the child.
-    Command(Vec<String>),
+    /// Kill the child process, `docker run`, and then remove its container,
+    /// which would outlive it.
+    RemoveContainer {
+        /// Name of the container.
+        name: String,
+        /// How long that may take.
+        limit: Duration,
+    },
 }
 
 /// Spawns `program args…` with piped stdout and stderr, reports the job
@@ -54,21 +64,11 @@ pub async fn run_process(
     let mut forwarders = Forwarders(vec![stdout_task, stderr_task]);
 
     let mut cancelled = false;
-    let mut termination_error = None;
+    let mut termination = Ok(());
     let status = tokio::select! {
         status = child.wait() => status?,
         _ = cancel.cancelled() => {
             cancelled = true;
-            if let KillStrategy::Command(argv) = &kill {
-                if let Some((kill_program, kill_args)) = argv.split_first() {
-                    let mut stopper = Command::new(kill_program);
-                    stopper.args(kill_args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).kill_on_drop(true);
-                    let result = tokio::time::timeout(std::time::Duration::from_secs(10), stopper.status()).await;
-                    if !matches!(result, Ok(Ok(status)) if status.success()) {
-                        termination_error = Some(io::Error::other("container termination could not be confirmed"));
-                    }
-                }
-            }
             #[cfg(unix)]
             if let Some(pid) = child.id() {
                 let status = Command::new("kill").args(["-KILL", "--", &format!("-{pid}")]).status().await?;
@@ -78,20 +78,27 @@ pub async fn run_process(
             }
             #[cfg(not(unix))]
             child.start_kill()?;
-            child.wait().await?
+            let status = child.wait().await?;
+            // Only now: `docker run` could otherwise still start the container.
+            if let KillStrategy::RemoveContainer { name, limit } = kill {
+                let removed = remove_container(program, &name, limit).await;
+                if matches!(removed, Ok(false)) {
+                    tokio::spawn(remove_late_container(program.to_string(), name));
+                }
+                termination = removed.map(|_| ());
+            }
+            status
         }
     };
     for mut task in forwarders.0.drain(..) {
-        if tokio::time::timeout(std::time::Duration::from_secs(5), &mut task)
+        if tokio::time::timeout(Duration::from_secs(5), &mut task)
             .await
             .is_err()
         {
             task.abort();
         }
     }
-    if let Some(error) = termination_error {
-        return Err(error);
-    }
+    termination?;
     if cancelled {
         return Ok(RunOutcome::Cancelled);
     }
@@ -153,32 +160,79 @@ pub fn reconcile(kind: crate::config::RunnerKind, id: &str) -> io::Result<()> {
         crate::config::RunnerKind::Simulate => Ok(()),
         crate::config::RunnerKind::Slurm => Err(io::Error::other("an unfinished Slurm job requires --runner slurm to re-attach")),
         crate::config::RunnerKind::Docker => {
-            let name = super::docker::container_name(id);
-            let output = bounded_command("docker", &["container", "ls", "--all", "--filter", &format!("name=^{name}$"), "--format", "{{.Names}}"])?;
-            if !output.status.success() { return Err(io::Error::other("cannot inspect interrupted container")); }
-            if String::from_utf8_lossy(&output.stdout).lines().any(|line| line == name) {
-                let output = bounded_command("docker", &["rm", "--force", &name])?;
-                if !output.status.success() { return Err(io::Error::other("cannot stop interrupted container")); }
-            }
-            Ok(())
+            remove_container_blocking("docker", &super::docker::container_name(id), REMOVAL)
+                .map(|_| ())
         }
         _ => Err(io::Error::other("interrupted native/apptainer process requires operator termination before recovery; use the Docker runner for managed crash recovery")),
     }
 }
 
-fn bounded_command(program: &str, args: &[&str]) -> io::Result<std::process::Output> {
+/// Removes a container that Docker was still creating when its `docker run` was
+/// killed. Nothing starts it any more, so its job does not wait for it. On a
+/// busy host it appeared after up to 6 s. A try is short, as shutdown awaits it.
+async fn remove_late_container(docker: String, name: String) {
+    let limit = Duration::from_secs(5);
+    for seconds in [1, 2, 4, 8, 16, 32] {
+        tokio::time::sleep(Duration::from_secs(seconds)).await;
+        if let Ok(true) = remove_container(&docker, &name, limit).await {
+            return;
+        }
+    }
+}
+
+async fn remove_container(docker: &str, name: &str, limit: Duration) -> io::Result<bool> {
+    let (docker, name) = (docker.to_string(), name.to_string());
+    tokio::task::spawn_blocking(move || remove_container_blocking(&docker, &name, limit))
+        .await
+        .map_err(io::Error::other)?
+}
+
+/// Removes the container `name`, returns once `docker` no longer lists it, and
+/// says whether it was there. Asks again after an error, for `limit` at most.
+fn remove_container_blocking(docker: &str, name: &str, limit: Duration) -> io::Result<bool> {
+    let deadline = Instant::now() + limit;
+    let filter = format!("name=^{name}$");
+    let list = ["container", "ls", "--all", "--filter", &filter];
+    let mut found = false;
+    loop {
+        match bounded_command(docker, &list, deadline) {
+            Ok(output) if !output.status.success() => {}
+            Ok(output) if String::from_utf8_lossy(&output.stdout).contains(name) => {
+                found = true;
+                // As `docker run --rm` does, with the volumes that have no name.
+                // Listing the container again shows whether it worked.
+                let _ = bounded_command(docker, &["rm", "--force", "--volumes", name], deadline);
+            }
+            Ok(_) => return Ok(found),
+            // There is no such command: asking again does not help.
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(error),
+            Err(_) => {}
+        }
+        if Instant::now() >= deadline {
+            return Err(io::Error::other(format!(
+                "Docker did not confirm that the container {name} is gone"
+            )));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+fn bounded_command(
+    program: &str,
+    args: &[&str],
+    deadline: Instant,
+) -> io::Result<std::process::Output> {
     let mut child = std::process::Command::new(program)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()?;
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
     loop {
         if child.try_wait()?.is_some() {
             return child.wait_with_output();
         }
-        if std::time::Instant::now() >= deadline {
+        if Instant::now() >= deadline {
             let _ = child.kill();
             let _ = child.wait();
             return Err(io::Error::new(
@@ -186,7 +240,7 @@ fn bounded_command(program: &str, args: &[&str]) -> io::Result<std::process::Out
                 "container cleanup timed out",
             ));
         }
-        std::thread::sleep(std::time::Duration::from_millis(25));
+        std::thread::sleep(Duration::from_millis(25));
     }
 }
 
@@ -228,7 +282,7 @@ mod tests {
         });
         let pid = lines.recv().await.unwrap();
         cancel.cancel();
-        let outcome = tokio::time::timeout(std::time::Duration::from_secs(3), task)
+        let outcome = tokio::time::timeout(Duration::from_secs(3), task)
             .await
             .unwrap()
             .unwrap()
@@ -247,29 +301,97 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn failed_container_stop_is_not_reported_as_cancelled() {
+    /// Docker with a file for each container, all named after what they do:
+    /// `running` runs, `downloading` waits for its image, `late` is created
+    /// half a second after `run` was asked, which `created` shows, `busy` is
+    /// removed at the second try, and with `down` nothing gets an answer.
+    const DOCKER: &str = r#"#!/bin/sh
+cd "$(dirname "$0")"
+case "$1" in
+  run)
+    case "$2" in
+      late) setsid sh -c 'echo asked; sleep 0.5; : > late; : > created' ;;
+      downloading) echo asked ;;
+      *) : > "$2"; echo asked ;;
+    esac
+    exec sleep 60 ;;
+  container)
+    [ ! -e down ] || exit 1
+    name=${5#name=^}; name=${name%$}
+    [ ! -e "$name" ] || echo "7f0c nesvor $name" ;;
+  rm)
+    [ "$4" != busy ] || [ -e tried ] || { : > tried; exit 1; }
+    rm "$4" ;;
+  *) exit 1 ;;
+esac
+"#;
+
+    fn docker(dir: &std::path::Path) -> String {
+        let (script, docker) = (dir.join("script"), dir.join("docker"));
+        std::fs::write(&script, DOCKER).unwrap();
+        // Not written here: a command that another test starts at that moment
+        // would hold the file open, and it could not run ("text file busy").
+        let installed = std::process::Command::new("install")
+            .args(["-m", "755"])
+            .args([&script, &docker])
+            .status();
+        assert!(installed.unwrap().success());
+        docker.display().to_string()
+    }
+
+    /// Runs the container `name` and cancels it once Docker was asked for it.
+    async fn cancelled(
+        docker: String,
+        name: &'static str,
+        limit: Duration,
+    ) -> io::Result<RunOutcome> {
         let (sink, mut lines) = tokio::sync::mpsc::unbounded_channel();
         let cancel = CancellationToken::new();
-        let task_cancel = cancel.clone();
+        let context = context(sink, cancel.clone());
         let task = tokio::spawn(async move {
-            run_process(
-                "sh",
-                &["-c".into(), "echo ready; sleep 60".into()],
-                context(sink, task_cancel),
-                KillStrategy::Command(vec!["sh".into(), "-c".into(), "exit 1".into()]),
-            )
-            .await
+            let args = ["run".to_string(), name.to_string()];
+            let name = name.to_string();
+            let kill = KillStrategy::RemoveContainer { name, limit };
+            run_process(&docker, &args, context, kill).await
         });
         lines.recv().await.unwrap();
         cancel.cancel();
-        let outcome = tokio::time::timeout(std::time::Duration::from_secs(3), task)
+        let done = tokio::time::timeout(Duration::from_secs(30), task).await;
+        done.unwrap().unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_job_is_cancelled_whether_or_not_docker_had_created_its_container() {
+        for name in ["running", "busy", "downloading"] {
+            let dir = tempfile::tempdir().unwrap();
+            let outcome = cancelled(docker(dir.path()), name, REMOVAL).await;
+            assert_eq!(outcome.unwrap(), RunOutcome::Cancelled, "{name}");
+            assert!(!dir.path().join(name).exists(), "{name} is left behind");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_container_that_docker_creates_after_the_cancellation_is_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let outcome = cancelled(docker(dir.path()), "late", REMOVAL).await;
+        assert_eq!(outcome.unwrap(), RunOutcome::Cancelled);
+        let removed = async {
+            while !dir.path().join("created").exists() || dir.path().join("late").exists() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(30), removed)
             .await
-            .unwrap()
-            .unwrap();
-        assert!(outcome
-            .unwrap_err()
-            .to_string()
-            .contains("could not be confirmed"));
+            .expect("the late container is left behind");
+    }
+
+    #[tokio::test]
+    async fn failed_container_stop_is_not_reported_as_cancelled() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("down"), "").unwrap();
+        let limit = Duration::from_millis(500);
+        let error = cancelled(docker(dir.path()), "running", limit).await;
+        let error = error.unwrap_err().to_string();
+        assert!(error.contains("did not confirm"), "{error}");
     }
 }
